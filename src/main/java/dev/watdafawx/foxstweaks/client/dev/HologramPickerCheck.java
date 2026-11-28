@@ -152,7 +152,8 @@ public final class HologramPickerCheck {
                     dev.watdafawx.foxstweaks.client.HologramCamera.isActive()
                             || HologramClient.previewAnchored(),
                     "camera inactive");
-            check("tabs present", p.devHasHit("tab:BLOCK") && p.devHasHit("tab:ENTITY") && p.devHasHit("tab:PARTICLE"),
+            check("tabs present", p.devHasHit("tab:BLOCK") && p.devHasHit("tab:ITEM")
+                            && p.devHasHit("tab:ENTITY") && p.devHasHit("tab:PARTICLE"),
                     p.devLabels("tab:").toString());
             check("collections present", p.devHasHit("col:FAVOURITES") && p.devHasHit("col:RECENT")
                     && p.devHasHit("col:IN_HOLOGRAM"), p.devLabels("col:").toString());
@@ -559,6 +560,36 @@ public final class HologramPickerCheck {
             HologramLayer last = spec.layers().get(spec.layers().size() - 1);
             check("particle layer added", spec.layers().size() == 5 && last.kind() == HologramLayer.Kind.PARTICLE
                     && last.id().equals("minecraft:flame"), spec.layers().size() + " " + last.kind() + " " + last.id());
+        });
+
+        // ---- items tab ----
+        add(4, () -> editor.devClick("Browse"));
+        add(12, () -> {
+            HologramPickerScreen p = picker();
+            if (p == null) {
+                check("picker reopened for items", false, String.valueOf(Minecraft.getInstance().screen));
+                return;
+            }
+            check("item tab pressed", p.devClick("tab:ITEM"), "no tab:ITEM hit");
+        });
+        add(10, () -> {
+            HologramPickerScreen p = picker();
+            check("item list has entries", p.devKind().equals("ITEM") && p.devResultCount() > 100,
+                    p.devKind() + " results=" + p.devResultCount());
+            p.devSelect("minecraft:diamond_sword");
+        });
+        add(14, () -> {
+            HologramPickerScreen p = picker();
+            check("diamond sword selected", p.devSelectedId().equals("minecraft:diamond_sword"), p.devSelectedId());
+            shoot("picker-s3-item.png");
+            p.devClick("btn:add");
+        });
+        add(14, () -> {
+            HologramSpec spec = editor.current();
+            HologramLayer last = spec.layers().get(spec.layers().size() - 1);
+            check("item layer added", spec.layers().size() == 6 && last.kind() == HologramLayer.Kind.ITEM
+                    && last.id().equals("minecraft:diamond_sword"), spec.layers().size() + " " + last.kind() + " " + last.id());
+            shoot("picker-s3-item-world.png");
         });
 
         // ---- recent ----

@@ -863,6 +863,7 @@ public final class HologramGrab {
                     case IMAGE -> "[I] ";
                     case MODEL -> "[M] ";
                     case PARTICLE -> "[P] ";
+                    case ITEM -> "[It] ";
                     case BLOCK -> "[B] ";
                 };
                 lines.add((i + 1) + ". " + tag + e.label());

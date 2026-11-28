@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.61.5
+
+- **Hologram picker — Items tab & item-frame hologram layers:** added an **Items** tab to the hologram browser (`@mod`, `#tip`, `$tag`, `&id` search, favourites/recents, and orbitable 3D preview) and a new `ITEM` layer kind that renders any item in-world like an item frame (`ItemDisplayContext.FIXED`) with full hologram transforms, spin/hover, fullbright, and FX support.
+
 ## 1.61.4
 
 - **Redesigned wand item sprites (16×16 2D `item/handheld`):** replaced the blocky 3D swatch models for the **Hologram Wand**, **Biome Changer Wand**, and **Terrain Flattener** with crisp vanilla-style pixel art sprites (faceted amethyst/teal projector wand, oak & emerald biome wand, and forged-iron leveling bar with a diamond spirit-level vial).

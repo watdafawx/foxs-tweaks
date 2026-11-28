@@ -46,6 +46,7 @@ public record HologramLayer(
 ) {
     public enum Kind {
         BLOCK,
+        ITEM,
         ENTITY,
         PARTICLE,
         STRUCTURE,
@@ -110,6 +111,12 @@ public record HologramLayer(
 
     public static HologramLayer block(String blockId, Map<String, String> props, float offsetY) {
         return new HologramLayer(Kind.BLOCK, blockId, props, new CompoundTag(), "", true,
+                0.0F, offsetY, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F,
+                0.0F, HologramSpec.AXIS_Y, 0.0F, 4.0F, false, List.of(), 10.0F, 0.01F);
+    }
+
+    public static HologramLayer item(String itemId, float offsetY) {
+        return new HologramLayer(Kind.ITEM, itemId, Map.of(), new CompoundTag(), "", true,
                 0.0F, offsetY, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F,
                 0.0F, HologramSpec.AXIS_Y, 0.0F, 4.0F, false, List.of(), 10.0F, 0.01F);
     }
@@ -262,6 +269,7 @@ public record HologramLayer(
             return false;
         return switch (this.kind) {
             case BLOCK -> BuiltInRegistries.BLOCK.containsKey(key);
+            case ITEM -> BuiltInRegistries.ITEM.containsKey(key);
             case ENTITY -> BuiltInRegistries.ENTITY_TYPE.containsKey(key);
             case PARTICLE -> BuiltInRegistries.PARTICLE_TYPE.containsKey(key);
             case STRUCTURE, IMAGE, MODEL -> true;
@@ -286,6 +294,7 @@ public record HologramLayer(
     public String label() {
         String k = switch (this.kind) {
             case BLOCK -> "B";
+            case ITEM -> "It";
             case ENTITY -> "E";
             case PARTICLE -> "P";
             case STRUCTURE -> "S";

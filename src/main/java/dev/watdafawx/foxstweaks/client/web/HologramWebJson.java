@@ -343,6 +343,10 @@ final class HologramWebJson {
                         props.put(e.getKey(), value);
                     }
                 }
+                case ITEM -> {
+                    if (!BuiltInRegistries.ITEM.containsKey(key))
+                        throw new Invalid("unknown item '" + id + "'");
+                }
                 case ENTITY -> {
                     if (!BuiltInRegistries.ENTITY_TYPE.containsKey(key))
                         throw new Invalid("unknown entity '" + id + "'");

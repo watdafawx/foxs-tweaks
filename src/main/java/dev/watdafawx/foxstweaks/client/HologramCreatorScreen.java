@@ -2185,6 +2185,11 @@ public final class HologramCreatorScreen extends Screen {
                 if (block != null)
                     icon = new ItemStack(block.asItem());
             }
+            case ITEM -> {
+                var item = BuiltInRegistries.ITEM.getOptional(ResourceLocation.tryParse(layer.id())).orElse(null);
+                if (item != null && item != Items.AIR)
+                    icon = new ItemStack(item);
+            }
             case ENTITY -> {
                 var type = BuiltInRegistries.ENTITY_TYPE.getOptional(ResourceLocation.tryParse(layer.id())).orElse(null);
                 SpawnEggItem egg = type == null ? null : SpawnEggItem.byId(type);

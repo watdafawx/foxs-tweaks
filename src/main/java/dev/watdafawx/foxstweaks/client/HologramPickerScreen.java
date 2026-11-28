@@ -17,6 +17,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.SpawnEggItem;
@@ -142,6 +143,7 @@ public class HologramPickerScreen extends Screen {
 
     // ---- data shared by every opening
     private static List<Entry> BLOCKS;
+    private static List<Entry> ITEMS;
     private static List<Entry> MOBS;
     private static List<Entry> PARTICLES;
     private static List<Entry> EFFECTS;
@@ -231,6 +233,7 @@ public class HologramPickerScreen extends Screen {
         this.returnTo = editor;
         this.current = current;
         this.kind = switch (mode) {
+            case HologramScreen.PICK_ITEMS -> HologramLayer.Kind.ITEM;
             case HologramScreen.PICK_ENTITIES -> HologramLayer.Kind.ENTITY;
             case HologramScreen.PICK_PARTICLES -> HologramLayer.Kind.PARTICLE;
             default -> HologramLayer.Kind.BLOCK;
@@ -301,11 +304,24 @@ public class HologramPickerScreen extends Screen {
         }
         effects.sort(Comparator.comparing(Entry::name, String.CASE_INSENSITIVE_ORDER));
 
-        for (List<Entry> list : List.of(blocks, mobs, particles)) {
+        List<Entry> items = new ArrayList<>();
+        for (Item item : BuiltInRegistries.ITEM) {
+            if (item == Items.AIR)
+                continue;
+            ResourceLocation key = BuiltInRegistries.ITEM.getKey(item);
+            ItemStack stack = new ItemStack(item);
+            String name = stack.getHoverName().getString();
+            items.add(new Entry(HologramLayer.Kind.ITEM, key.toString(), name, key.getNamespace(), null, null,
+                    stack, name.toLowerCase(Locale.ROOT)));
+        }
+        items.sort(Comparator.comparing(Entry::id));
+
+        for (List<Entry> list : List.of(blocks, items, mobs, particles)) {
             for (Entry e : list)
                 INDEX.put(HologramPickerFavorites.key(e.kind(), e.id()), e);
         }
         BLOCK_LIST = List.copyOf(blockList);
+        ITEMS = List.copyOf(items);
         MOBS = List.copyOf(mobs);
         PARTICLES = List.copyOf(particles);
         EFFECTS = List.copyOf(effects);
@@ -334,6 +350,7 @@ public class HologramPickerScreen extends Screen {
     private static List<Entry> all(HologramLayer.Kind kind) {
         return switch (kind) {
             case BLOCK -> BLOCKS;
+            case ITEM -> ITEMS;
             case ENTITY -> MOBS;
             case PARTICLE -> PARTICLES;
             case STRUCTURE, IMAGE, MODEL -> List.of();
@@ -455,6 +472,7 @@ public class HologramPickerScreen extends Screen {
 
     private void updateHint() {
         String hint = this.effectTab ? "search status effects (@mod)..." : switch (this.kind) {
+            case ITEM -> "search items (@mod #tip $tag)...";
             case ENTITY -> "search mobs (@mod $tag)...";
             case PARTICLE -> "search particles (@mod)...";
             default -> "search blocks (@mod #tip $tag)...";
@@ -500,6 +518,7 @@ public class HologramPickerScreen extends Screen {
                 continue;
             boolean ok = query.isEmpty() || switch (e.kind()) {
                 case BLOCK -> query.matchesBlock(e.block());
+                case ITEM -> query.matchesItem(e.icon().getItem());
                 case ENTITY -> query.matchesEntity(e.type(), e.id(), e.name());
                 case PARTICLE -> query.matchesParticle(e.id());
                 case STRUCTURE, IMAGE, MODEL -> false;
@@ -888,6 +907,10 @@ public class HologramPickerScreen extends Screen {
                 setEffectTab();
                 return true;
             }
+            if (keyCode == GLFW.GLFW_KEY_5) {
+                setKind(HologramLayer.Kind.ITEM);
+                return true;
+            }
         }
         if (keyCode == GLFW.GLFW_KEY_F && hasControlDown()) {
             setFocused(this.search);
@@ -900,7 +923,7 @@ public class HologramPickerScreen extends Screen {
     @Override
     public boolean charTyped(char c, int modifiers) {
         if (this.search != null && !this.search.isFocused() && Character.isLetterOrDigit(c)
-                && c != 'f' && c != 'F' && (c < '1' || c > '4')) {
+                && c != 'f' && c != 'F' && (c < '1' || c > '5')) {
             setFocused(this.search);
             this.search.setFocused(true);
             return this.search.charTyped(c, modifiers);
@@ -1033,9 +1056,9 @@ public class HologramPickerScreen extends Screen {
         g.drawString(this.font, "TYPE", x + 8, y, DIMMED, false);
         y += 11;
         HologramLayer.Kind[] kinds = {
-                HologramLayer.Kind.BLOCK, HologramLayer.Kind.ENTITY, HologramLayer.Kind.PARTICLE
+                HologramLayer.Kind.BLOCK, HologramLayer.Kind.ITEM, HologramLayer.Kind.ENTITY, HologramLayer.Kind.PARTICLE
         };
-        String[] names = { "Blocks", "Mobs", "Particles" };
+        String[] names = { "Blocks", "Items", "Mobs", "Particles" };
         for (int i = 0; i < kinds.length; i++) {
             HologramLayer.Kind k = kinds[i];
             String count = String.valueOf(all(k).size());
@@ -1136,6 +1159,7 @@ public class HologramPickerScreen extends Screen {
         panel(g, this.midX, this.py0, this.midW, this.py1 - this.py0);
         String title = switch (this.kind) {
             case BLOCK -> "Blocks";
+            case ITEM -> "Items";
             case ENTITY -> "Mobs";
             case PARTICLE -> "Particles";
             case STRUCTURE -> "Structures";
@@ -1227,7 +1251,7 @@ public class HologramPickerScreen extends Screen {
         this.gridX = this.midX + 6;
         this.gridY = y + 1;
         // The hint wraps onto a second line on a narrow centre column rather than being cut off.
-        String foot = this.results.size() + " results · arrows move · Enter replace · Shift+Enter add · F fav · 1-4 tabs";
+        String foot = this.results.size() + " results · arrows move · Enter replace · Shift+Enter add · F fav · 1-5 tabs";
         if (this.kind == HologramLayer.Kind.BLOCK && this.hue != null && !HologramBlockColors.done())
             foot = this.results.size() + " results · colouring "
                     + Math.round(HologramBlockColors.progress() * 100.0F) + "%";
@@ -1317,7 +1341,7 @@ public class HologramPickerScreen extends Screen {
         }
 
         switch (e.kind()) {
-            case BLOCK -> drawStack(g, e.icon(), x + 4, y + 2);
+            case BLOCK, ITEM -> drawStack(g, e.icon(), x + 4, y + 2);
             case ENTITY -> {
                 if (e.mobEffect() != null) {
                     var holder = BuiltInRegistries.MOB_EFFECT.getHolder(e.mobEffect()).orElse(null);
@@ -1342,7 +1366,7 @@ public class HologramPickerScreen extends Screen {
             }
         }
 
-        String sub = e.kind() == HologramLayer.Kind.BLOCK
+        String sub = (e.kind() == HologramLayer.Kind.BLOCK || e.kind() == HologramLayer.Kind.ITEM)
                 ? ("minecraft".equals(e.ns()) ? "" : e.ns())
                 : e.name();
         if (!sub.isEmpty()) {
@@ -1557,9 +1581,11 @@ public class HologramPickerScreen extends Screen {
     }
 
     private int drawNote(GuiGraphics g, int x, int y, int w) {
-        String note = this.kind == HologramLayer.Kind.ENTITY
-                ? "Mobs have no variants. Use Replace to swap the selected layer, or + Add layer."
-                : "Particles have no variants. Use Replace to swap the selected layer, or + Add layer.";
+        String note = switch (this.kind) {
+            case ITEM -> "Items render like in an item frame. Use Replace to swap the selected layer, or + Add layer.";
+            case ENTITY -> "Mobs have no variants. Use Replace to swap the selected layer, or + Add layer.";
+            default -> "Particles have no variants. Use Replace to swap the selected layer, or + Add layer.";
+        };
         for (var line : this.font.split(Component.literal(note), w)) {
             g.drawString(this.font, line, x, y, MUTED, false);
             y += 10;
@@ -1579,6 +1605,7 @@ public class HologramPickerScreen extends Screen {
                 if (state != null)
                     drawBlock3d(g, state, e.block(), x + w / 2.0F, y + h / 2.0F, size * 0.58F * this.previewZoom, this.yaw, this.pitch);
             }
+            case ITEM -> drawItem3d(g, e.icon(), x + w / 2.0F, y + h / 2.0F, size * 0.72F * this.previewZoom, this.yaw, this.pitch);
             case ENTITY -> {
                 if (e.mobEffect() != null) {
                     int fit = Math.round(size * 0.86F);
@@ -1612,6 +1639,28 @@ public class HologramPickerScreen extends Screen {
             }
             case STRUCTURE -> {
             }
+        }
+    }
+
+    /** Draws an item in 3D using {@link ItemDisplayContext#FIXED}, matching how it renders in an item frame. */
+    private void drawItem3d(GuiGraphics g, ItemStack stack, float cx, float cy, float size,
+                            float yawDeg, float pitchDeg) {
+        if (stack.isEmpty())
+            return;
+        PoseStack pose = g.pose();
+        pose.pushPose();
+        pose.translate(cx, cy, 120.0F);
+        pose.scale(size, -size, size);
+        pose.mulPose(new Quaternionf().rotationXYZ((float) Math.toRadians(pitchDeg), (float) Math.toRadians(yawDeg), 0.0F));
+        Lighting.setupFor3DItems();
+        try {
+            Minecraft mc = Minecraft.getInstance();
+            mc.getItemRenderer().renderStatic(stack, ItemDisplayContext.FIXED, 0xF000F0,
+                    OverlayTexture.NO_OVERLAY, pose, g.bufferSource(), mc.level, 0);
+            g.flush();
+        } finally {
+            Lighting.setupFor3DItems();
+            pose.popPose();
         }
     }
 

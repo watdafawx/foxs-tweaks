@@ -26,8 +26,13 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -732,6 +737,25 @@ public final class HologramRenderer {
                 HologramModels.draw(pose, out, layer, light, mediaClock(spec, seconds, partialTick), movingOnPath,
                         hasPerVertexFx ? null : lastView, hasPerVertexFx ? null : lastProjection,
                         rgb[0], rgb[1], rgb[2]);
+                pose.popPose();
+            }
+            case ITEM -> {
+                ResourceLocation itemKey = ResourceLocation.tryParse(layer.id());
+                Item item = itemKey == null ? null : BuiltInRegistries.ITEM.getOptional(itemKey).orElse(null);
+                if (item == null || item == Items.AIR)
+                    return;
+                ItemStack stack = new ItemStack(item);
+                pose.pushPose();
+                pose.translate(offX, offY, offZ);
+                pose.mulPose(Axis.YP.rotationDegrees(lAngleY));
+                pose.mulPose(Axis.XP.rotationDegrees(lAngleX));
+                pose.mulPose(Axis.ZP.rotationDegrees(lAngleZ));
+                pose.scale(sx, sy, sz);
+                pose.translate(0.0, 0.5, 0.0);
+                Minecraft mc = Minecraft.getInstance();
+                mc.getItemRenderer().renderStatic(
+                        stack, ItemDisplayContext.FIXED, light, OverlayTexture.NO_OVERLAY,
+                        pose, out, mc.level, 0);
                 pose.popPose();
             }
             case PARTICLE -> {

@@ -33,6 +33,8 @@ final class HologramSearch {
     private static Map<String, String> MOD_NAMES;
     private static final Map<Block, String> BLOCK_TOOLTIPS = new HashMap<>();
     private static final Map<Block, String> BLOCK_TAGS = new HashMap<>();
+    private static final Map<Item, String> ITEM_TOOLTIPS = new HashMap<>();
+    private static final Map<Item, String> ITEM_TAGS = new HashMap<>();
     private static final Map<EntityType<?>, String> ENTITY_TAGS = new HashMap<>();
 
     private enum Prefix {
@@ -205,6 +207,36 @@ final class HologramSearch {
         return false;
     }
 
+    boolean matchesItem(Item item) {
+        if (this.branches.isEmpty())
+            return true;
+        ResourceLocation key = BuiltInRegistries.ITEM.getKey(item);
+        String id = key.toString().toLowerCase(Locale.ROOT);
+        String ns = key.getNamespace().toLowerCase(Locale.ROOT);
+        String modName = modName(ns);
+        String name = item.getDescription().getString().toLowerCase(Locale.ROOT);
+
+        for (List<Token> branch : this.branches) {
+            boolean allOk = true;
+            for (Token tok : branch) {
+                boolean hit = switch (tok.prefix) {
+                    case MOD -> ns.contains(tok.value) || modName.contains(tok.value);
+                    case TOOLTIP -> itemTooltip(item).contains(tok.value);
+                    case TAG -> itemTags(item).contains(tok.value);
+                    case ID -> id.contains(tok.value);
+                    case ANY -> name.contains(tok.value) || id.contains(tok.value) || modName.contains(tok.value);
+                };
+                if (tok.negated ? hit : !hit) {
+                    allOk = false;
+                    break;
+                }
+            }
+            if (allOk)
+                return true;
+        }
+        return false;
+    }
+
     boolean matchesEntity(EntityType<?> type, String id, String displayName) {
         if (this.branches.isEmpty())
             return true;
@@ -295,6 +327,34 @@ final class HologramSearch {
         return BLOCK_TAGS.computeIfAbsent(block, b -> {
             StringBuilder sb = new StringBuilder();
             BuiltInRegistries.BLOCK.wrapAsHolder(b).tags()
+                    .forEach(tag -> sb.append(tag.location().toString().toLowerCase(Locale.ROOT)).append(' '));
+            return sb.toString();
+        });
+    }
+
+    private static String itemTooltip(Item item) {
+        return ITEM_TOOLTIPS.computeIfAbsent(item, it -> {
+            try {
+                Minecraft mc = Minecraft.getInstance();
+                ItemStack stack = new ItemStack(it);
+                if (stack.isEmpty())
+                    return "";
+                List<Component> lines = stack.getTooltipLines(Item.TooltipContext.of(mc.level), mc.player,
+                        TooltipFlag.Default.NORMAL);
+                StringBuilder sb = new StringBuilder();
+                for (Component line : lines)
+                    sb.append(line.getString().toLowerCase(Locale.ROOT)).append('\n');
+                return sb.toString();
+            } catch (Throwable t) {
+                return "";
+            }
+        });
+    }
+
+    private static String itemTags(Item item) {
+        return ITEM_TAGS.computeIfAbsent(item, it -> {
+            StringBuilder sb = new StringBuilder();
+            BuiltInRegistries.ITEM.wrapAsHolder(it).tags()
                     .forEach(tag -> sb.append(tag.location().toString().toLowerCase(Locale.ROOT)).append(' '));
             return sb.toString();
         });

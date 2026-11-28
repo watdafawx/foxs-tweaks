@@ -96,6 +96,7 @@ public class HologramScreen extends Screen {
     public static final int PICK_BLOCKS = 0;
     public static final int PICK_ENTITIES = 1;
     public static final int PICK_PARTICLES = 2;
+    public static final int PICK_ITEMS = 3;
     private static final String[] PICK_LABELS = { "Block", "Entity", "Particle" };
 
     private static final int[] TINT_COLORS = {
@@ -3098,7 +3099,9 @@ public class HologramScreen extends Screen {
         if (this.minecraft == null)
             return;
         commitInlineBox();
-        this.minecraft.setScreen(new HologramPickerScreen(this, this.pickMode, currentLayer()));
+        HologramLayer cur = currentLayer();
+        int initialMode = cur != null && cur.kind() == HologramLayer.Kind.ITEM ? PICK_ITEMS : this.pickMode;
+        this.minecraft.setScreen(new HologramPickerScreen(this, initialMode, cur));
     }
 
     /**
@@ -3122,6 +3125,7 @@ public class HologramScreen extends Screen {
             for (HologramLayer l : this.layers)
                 topY = Math.max(topY, l.offsetY() + layerStackHeight(l));
             HologramLayer created = switch (kind) {
+                case ITEM -> HologramLayer.item(id, topY);
                 case ENTITY -> props.isEmpty()
                         ? HologramLayer.entity(id, topY)
                         : HologramLayer.entity(id, topY).withContent(HologramLayer.Kind.ENTITY, id, props, new CompoundTag());
@@ -4209,6 +4213,7 @@ public class HologramScreen extends Screen {
             return;
         pushUndo();
         HologramLayer layer = switch (kind) {
+            case ITEM -> HologramLayer.item(id, 1.0F);
             case ENTITY -> HologramLayer.entity(id, 1.0F);
             case PARTICLE -> HologramLayer.particle(id, 1.5F);
             case IMAGE -> HologramLayer.image(id, 1.0F);
