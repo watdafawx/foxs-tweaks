@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.61.4
+
+- **Redesigned wand item sprites (16×16 2D `item/handheld`):** replaced the blocky 3D swatch models for the **Hologram Wand**, **Biome Changer Wand**, and **Terrain Flattener** with crisp vanilla-style pixel art sprites (faceted amethyst/teal projector wand, oak & emerald biome wand, and forged-iron leveling bar with a diamond spirit-level vial).
+
 ## 1.61.3
 
 - **Fixed `Whole Biome` mode jumping into wrong biomes past view distance:** `WholeBiomeScanner` now reads the actual saved biome palette from unloaded Anvil chunk NBT (`ChunkMap#read`) before falling back to live `BiomeSource` noise for truly ungenerated chunks, and runs the preview scan off-thread so even large saved biomes match the explored map accurately with zero TPS stutter.
