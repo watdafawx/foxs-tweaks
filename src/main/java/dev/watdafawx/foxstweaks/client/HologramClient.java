@@ -352,11 +352,16 @@ public final class HologramClient {
                 double vy = layer.particleSpeed();
 
                 for (int p = 0; p < count; p++) {
-                    mc.level.addParticle(particleOpt,
-                            posBuf.x + (mc.level.random.nextDouble() - 0.5) * 2.0 * spread,
-                            posBuf.y + (mc.level.random.nextDouble() - 0.5) * 2.0 * spread,
-                            posBuf.z + (mc.level.random.nextDouble() - 0.5) * 2.0 * spread,
-                            0.0, vy, 0.0);
+                    try {
+                        mc.level.addParticle(particleOpt,
+                                posBuf.x + (mc.level.random.nextDouble() - 0.5) * 2.0 * spread,
+                                posBuf.y + (mc.level.random.nextDouble() - 0.5) * 2.0 * spread,
+                                posBuf.z + (mc.level.random.nextDouble() - 0.5) * 2.0 * spread,
+                                0.0, vy, 0.0);
+                    } catch (Throwable ignored) {
+                        HologramParticles.markUnsupported(key);
+                        break;
+                    }
                 }
             }
         }

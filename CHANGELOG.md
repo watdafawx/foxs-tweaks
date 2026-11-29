@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.61.6
+
+- **Fixed missing modded particles in the hologram picker:** `HologramParticles` now uses a synthesizing DFU `DynamicOps` (wrapped with `RegistryOps`) to discover and fill custom required codec fields on demand while preserving optional field defaults, so parameterized modded particles (such as Create: Steam 'n' Rails smokestack smoke and Create's custom particles) appear in the picker and spawn safely.
+
 ## 1.61.5
 
 - **Hologram picker — Items tab & item-frame hologram layers:** added an **Items** tab to the hologram browser (`@mod`, `#tip`, `$tag`, `&id` search, favourites/recents, and orbitable 3D preview) and a new `ITEM` layer kind that renders any item in-world like an item frame (`ItemDisplayContext.FIXED`) with full hologram transforms, spin/hover, fullbright, and FX support.
