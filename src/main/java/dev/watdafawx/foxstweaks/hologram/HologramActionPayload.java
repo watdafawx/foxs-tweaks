@@ -59,6 +59,14 @@ public record HologramActionPayload(Action action, CompoundTag spec) implements 
         return new HologramActionPayload(Action.CREATE, tag);
     }
 
+    /** A paste that is one of several in a row: the server must not open an editor for each. */
+    public static HologramActionPayload createQuiet(BlockPos pos, HologramSpec style) {
+        CompoundTag tag = style.toTag();
+        tag.putLong("pos", pos.asLong());
+        tag.putBoolean("quiet", true);
+        return new HologramActionPayload(Action.CREATE, tag);
+    }
+
     public static HologramActionPayload recapture(String id, int layerIndex) {
         CompoundTag tag = new CompoundTag();
         tag.putString("id", id);

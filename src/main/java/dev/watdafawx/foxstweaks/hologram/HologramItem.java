@@ -155,6 +155,23 @@ public class HologramItem extends Item {
         return InteractionResult.CONSUME;
     }
 
+    /**
+     * The wand click Create swallowed: Create's client handler cancels the use key whenever the look ray touches a
+     * contraption block, so a hologram riding a train never reached {@link #use} / {@link #useOn}. The client
+     * sends this instead, and the server re-picks from the player's own eye and look like any other click.
+     */
+    public static void wandClick(ServerPlayer player) {
+        ServerLevel server = player.serverLevel();
+        if (!ServerConfig.hologramsEnabled())
+            return;
+        if (!(player.getMainHandItem().getItem() instanceof HologramItem)
+                && !(player.getOffhandItem().getItem() instanceof HologramItem))
+            return;
+        HologramSpec hit = pick(server, player);
+        if (hit != null)
+            useOnHologram(server, player, hit);
+    }
+
     private static InteractionResult useOnHologram(ServerLevel server, Player player, HologramSpec spec) {
         if (player.isShiftKeyDown()) {
             long now = System.currentTimeMillis();

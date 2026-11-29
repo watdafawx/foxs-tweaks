@@ -9,6 +9,9 @@ import dev.watdafawx.foxstweaks.hologram.HologramSpec;
 import dev.watdafawx.foxstweaks.hologram.HologramSyncPayload;
 import dev.watdafawx.foxstweaks.hologram.Holograms;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.core.particles.SimpleParticleType;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -52,6 +55,10 @@ public final class HologramClient {
     public static void init() {
         NeoForge.EVENT_BUS.addListener(HologramRenderer::onRenderLevel);
         NeoForge.EVENT_BUS.addListener(HologramClient::onClientTick);
+        // Before Create's own use-key handler (normal priority): it cancels the click whenever the look ray
+        // touches a contraption block, which is exactly where a train's hologram is.
+        NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.HIGHEST,
+                HologramClient::onUseKey);
         NeoForge.EVENT_BUS.addListener(HologramClient::onRenderGui);
         HologramEditorScale.init();
         NeoForge.EVENT_BUS.addListener(HologramClient::onLevelUnload);
@@ -377,6 +384,22 @@ public final class HologramClient {
                 || mc.player.getOffhandItem().getItem() instanceof dev.watdafawx.foxstweaks.hologram.HologramItem);
     }
 
+    private static void onUseKey(net.neoforged.neoforge.client.event.InputEvent.InteractionKeyMappingTriggered event) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!event.isUseItem() || mc.screen != null || mc.player == null || !holdingWand(mc))
+            return;
+        HologramSpec hit = HologramClient.hovered;
+        // Only a hologram riding a contraption needs this; every other click already reaches the wand.
+        if (hit == null || hit.contraption() == null)
+            return;
+        var connection = mc.getConnection();
+        if (connection == null || !connection.hasChannel(dev.watdafawx.foxstweaks.hologram.HologramWandPayload.TYPE))
+            return;
+        event.setCanceled(true);
+        event.setSwingHand(true);
+        HologramNetwork.sendWandClick();
+    }
+
     public static void onWandUseAir() {
         Minecraft mc = Minecraft.getInstance();
         if (mc.screen != null || HologramClient.hovered != null)
@@ -399,7 +422,24 @@ public final class HologramClient {
         if (HologramClient.hovered != null)
             return;
 
-        HologramNetwork.sendCreate(context.getClickedPos().relative(context.getClickedFace()), clip);
+        BlockPos base = context.getClickedPos().relative(context.getClickedFace());
+        int count = HologramClipboard.repeat();
+        if (count <= 1) {
+            HologramNetwork.sendCreate(base, clip);
+            return;
+        }
+        // A row: one copy per footprint along the way the player faces, so a long stretch is one click.
+        Direction dir = player.getXRot() > 60.0F ? Direction.DOWN : player.getXRot() < -60.0F ? Direction.UP
+                : player.getDirection();
+        AABB box = clip.box();
+        double size = dir.getAxis() == Direction.Axis.X ? box.getXsize()
+                : dir.getAxis() == Direction.Axis.Y ? box.getYsize() : box.getZsize();
+        int step = Math.max(1, (int) Math.ceil(size - 0.01));
+        for (int i = 0; i < count; i++)
+            HologramNetwork.sendCreateQuiet(base.relative(dir, i * step), clip);
+        player.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                "Pasted " + count + " in a row, " + step + " block" + (step == 1 ? "" : "s") + " apart (" + dir.getName() + ").")
+                .withStyle(net.minecraft.ChatFormatting.AQUA), true);
     }
 
     private static void onLevelUnload(LevelEvent.Unload event) {

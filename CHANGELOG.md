@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.64.0
+
+- **Hologram Creator polish:**
+  - Top bar wraps across the full width above the panels when the gap between them is too narrow (GUI scale 3-4), instead of running under the inspector.
+  - Inspector header has a divider, so scrolled rows no longer peek out beneath the title.
+  - 3D handles (and their X/Y/Z labels) are clipped to the free middle of the screen.
+  - Music presets switch to one column when two would cut words off; the layer icons drop to their own row in a narrow panel; the selected button is brighter.
+- **Paste a row:** the new **Paste ×N** button in the Creator bar sets how many copies Shift+RClick with the Wand pastes in one go, along the way you face, one footprint apart. No editor opens for each.
+- **Wand on trains:** holograms riding a Create contraption can be edited and deleted with the Wand again. Create swallowed the click whenever the look ray touched a contraption block; the click now goes to the server directly.
+
 ## 1.63.0
 
 - **Terrain Flattener rework:**

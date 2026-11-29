@@ -28,6 +28,18 @@ public final class HologramClipboard {
         return copied;
     }
 
+    private static final int[] REPEATS = { 1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 24, 32 };
+    private static int repeatIndex;
+
+    /** How many copies one paste puts down, in a row along the way the player faces. */
+    public static int repeat() {
+        return REPEATS[repeatIndex];
+    }
+
+    public static void cycleRepeat() {
+        repeatIndex = (repeatIndex + 1) % REPEATS.length;
+    }
+
     public static boolean has() {
         return copied != null;
     }

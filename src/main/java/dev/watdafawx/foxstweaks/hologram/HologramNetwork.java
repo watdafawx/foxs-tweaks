@@ -44,6 +44,12 @@ public final class HologramNetwork {
                         handle(player, payload);
                 }));
 
+        registrar.playToServer(HologramWandPayload.TYPE, HologramWandPayload.CODEC, (payload, context) ->
+                context.enqueueWork(() -> {
+                    if (context.player() instanceof ServerPlayer player)
+                        HologramItem.wandClick(player);
+                }));
+
         registrar.playToServer(HologramGrabPayload.TYPE, HologramGrabPayload.CODEC, (payload, context) ->
                 context.enqueueWork(() -> {
                     if (context.player() instanceof ServerPlayer player)
@@ -243,7 +249,8 @@ public final class HologramNetwork {
 
         Holograms.save(level, created);
         level.playSound(null, pos, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 0.7F, 1.2F);
-        openEditor(player, created);
+        if (!tag.getBoolean("quiet"))
+            openEditor(player, created);
     }
 
     private static final org.slf4j.Logger LOG = com.mojang.logging.LogUtils.getLogger();
@@ -375,6 +382,15 @@ public final class HologramNetwork {
 
     public static void sendCreate(BlockPos pos, HologramSpec style) {
         PacketDistributor.sendToServer(HologramActionPayload.create(pos, style));
+    }
+
+    public static void sendCreateQuiet(BlockPos pos, HologramSpec style) {
+        PacketDistributor.sendToServer(HologramActionPayload.createQuiet(pos, style));
+    }
+
+    /** The wand was clicked while Create's own handler would have eaten it (a hologram riding a contraption). */
+    public static void sendWandClick() {
+        PacketDistributor.sendToServer(HologramWandPayload.INSTANCE);
     }
 
     public static void sendRecapture(String id, int layerIndex) {
