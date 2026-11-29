@@ -181,16 +181,22 @@ public final class HologramNearbyScreen extends Screen {
                         spec.enabled() ? TEXT : FAINT, false);
 
                 String sub;
+                boolean accentSub = e.attachedToSelf();
                 if (spec.attach() != null) {
                     HologramAttach a = spec.attach();
                     String who = e.attachedToSelf() ? "you" : (a.playerName().isEmpty() ? "player" : a.playerName());
                     sub = "Attached: " + who + " · " + a.follow().label + " · " + spec.layers().size() + "L";
+                } else if (spec.contraption() != null) {
+                    String kind = spec.contraption().isTrain() ? "train" : "contraption";
+                    String distStr = Double.isFinite(e.dist()) ? String.format(Locale.ROOT, "%.1fm", e.dist()) : "?";
+                    sub = "On " + kind + " · " + distStr + " · " + spec.layers().size() + "L";
+                    accentSub = true;
                 } else {
                     String distStr = Double.isFinite(e.dist()) ? String.format(Locale.ROOT, "%.1fm", e.dist()) : "?";
                     sub = distStr + " · " + spec.layers().size() + "L · " + spec.primaryId();
                 }
                 g.drawString(this.font, this.font.plainSubstrByWidth(sub, textMax), rowX + 6, y + 14,
-                        e.attachedToSelf() ? ACCENT : MUTED, false);
+                        accentSub ? ACCENT : MUTED, false);
 
                 // Edit button
                 boolean overEdit = hover && mx >= editX && mx < editX + editW && my >= btnY && my < btnY + btnH;
@@ -209,9 +215,9 @@ public final class HologramNearbyScreen extends Screen {
                 g.fill(copyX, btnY, copyX + copyW, btnY + btnH, overCopy ? 0xFF2E4054 : 0xFF212C3B);
                 g.drawCenteredString(this.font, "Copy", copyX + copyW / 2, btnY + 4, TEXT);
 
-                // Attach / Detach button
+                // Attach / Detach button (Shift+click attaches to nearest Create contraption)
                 boolean overAtt = hover && mx >= attX && mx < attX + attW && my >= btnY && my < btnY + btnH;
-                boolean isAttached = spec.isAttached();
+                boolean isAttached = spec.isAttached() || spec.isContraptionAttached();
                 g.fill(attX, btnY, attX + attW, btnY + btnH,
                         isAttached ? (overAtt ? 0xFF395066 : 0xFF28394A) : (overAtt ? 0xFF2E4054 : 0xFF212C3B));
                 g.drawCenteredString(this.font, isAttached ? "Detach" : "Attach", attX + attW / 2, btnY + 4, TEXT);
@@ -232,7 +238,10 @@ public final class HologramNearbyScreen extends Screen {
             g.fill(this.px1 - 6, barY, this.px1 - 4, barY + barH, FAINT);
         }
 
-        g.drawString(this.font, "Click any hologram to edit · Esc closes", this.px0 + 8, this.py1 - 14, FAINT, false);
+        String footer = dev.watdafawx.foxstweaks.hologram.HologramContraption.isCreateAvailable()
+                ? "Click to edit · Shift+Attach = contraption · Esc closes"
+                : "Click any hologram to edit · Esc closes";
+        g.drawString(this.font, footer, this.px0 + 8, this.py1 - 14, FAINT, false);
     }
 
     @Override
@@ -287,9 +296,13 @@ public final class HologramNearbyScreen extends Screen {
                 return true;
             }
             if (mx >= attX && mx < attX + attW && my >= btnY && my < btnY + btnH) {
-                runCmd(spec.isAttached()
-                        ? "foxstweaks hologram detach " + spec.id()
-                        : "foxstweaks hologram attach " + spec.id());
+                if (spec.isAttached() || spec.isContraptionAttached()) {
+                    runCmd("foxstweaks hologram detach " + spec.id());
+                } else if (hasShiftDown() && dev.watdafawx.foxstweaks.hologram.HologramContraption.isCreateAvailable()) {
+                    runCmd("foxstweaks hologram attach " + spec.id() + " contraption");
+                } else {
+                    runCmd("foxstweaks hologram attach " + spec.id());
+                }
                 return true;
             }
             if (mx >= copyX && mx < copyX + copyW && my >= btnY && my < btnY + btnH) {

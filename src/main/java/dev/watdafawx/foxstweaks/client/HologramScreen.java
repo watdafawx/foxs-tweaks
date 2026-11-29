@@ -3298,7 +3298,8 @@ public class HologramScreen extends Screen {
                 this.rootYaw, this.rootPitch, this.rootRoll, this.rootScale,
                 true, this.renderDistance, this.owner, this.ownerName,
                 this.appearRadius, this.appearSeconds, this.appearStyle,
-                this.groups, this.layers, this.timeline, this.attach, this.path);
+                this.groups, this.layers, this.timeline, this.attach, this.path,
+                this.attach == null ? this.initialSpec.contraption() : null);
     }
 
     @Nullable

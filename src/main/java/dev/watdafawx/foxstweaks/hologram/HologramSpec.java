@@ -42,7 +42,8 @@ public record HologramSpec(
         List<HologramLayer> layers,
         @Nullable HologramTimeline timeline,
         @Nullable HologramAttach attach,
-        @Nullable HologramPath path
+        @Nullable HologramPath path,
+        @Nullable HologramContraption contraption
 ) {
     public static final int AXIS_Y = 0;
     public static final int AXIS_X = 1;
@@ -78,6 +79,18 @@ public record HologramSpec(
                 : layers);
         if (timeline != null)
             timeline = timeline.boundTo(groups, layers);
+        if (attach != null && contraption != null)
+            contraption = null;
+    }
+
+    /** The pre-contraption shape. */
+    public HologramSpec(String id, BlockPos pos, float offsetX, float offsetY, float offsetZ, float yaw, float pitch,
+                        float roll, float scale, boolean enabled, int renderDistance, @Nullable UUID owner,
+                        String ownerName, float appearRadius, float appearSeconds, int appearStyle,
+                        List<HologramGroup> groups, List<HologramLayer> layers, @Nullable HologramTimeline timeline,
+                        @Nullable HologramAttach attach, @Nullable HologramPath path) {
+        this(id, pos, offsetX, offsetY, offsetZ, yaw, pitch, roll, scale, enabled, renderDistance, owner, ownerName,
+                appearRadius, appearSeconds, appearStyle, groups, layers, timeline, attach, path, null);
     }
 
     /** The pre-path shape. */
@@ -87,7 +100,7 @@ public record HologramSpec(
                         List<HologramGroup> groups, List<HologramLayer> layers, @Nullable HologramTimeline timeline,
                         @Nullable HologramAttach attach) {
         this(id, pos, offsetX, offsetY, offsetZ, yaw, pitch, roll, scale, enabled, renderDistance, owner, ownerName,
-                appearRadius, appearSeconds, appearStyle, groups, layers, timeline, attach, null);
+                appearRadius, appearSeconds, appearStyle, groups, layers, timeline, attach, null, null);
     }
 
     /** The pre-attach shape. */
@@ -96,7 +109,7 @@ public record HologramSpec(
                         String ownerName, float appearRadius, float appearSeconds, int appearStyle,
                         List<HologramGroup> groups, List<HologramLayer> layers, @Nullable HologramTimeline timeline) {
         this(id, pos, offsetX, offsetY, offsetZ, yaw, pitch, roll, scale, enabled, renderDistance, owner, ownerName,
-                appearRadius, appearSeconds, appearStyle, groups, layers, timeline, null, null);
+                appearRadius, appearSeconds, appearStyle, groups, layers, timeline, null, null, null);
     }
 
     /** The pre-timeline shape. */
@@ -105,7 +118,7 @@ public record HologramSpec(
                         String ownerName, float appearRadius, float appearSeconds, int appearStyle,
                         List<HologramGroup> groups, List<HologramLayer> layers) {
         this(id, pos, offsetX, offsetY, offsetZ, yaw, pitch, roll, scale, enabled, renderDistance, owner, ownerName,
-                appearRadius, appearSeconds, appearStyle, groups, layers, null, null, null);
+                appearRadius, appearSeconds, appearStyle, groups, layers, null, null, null, null);
     }
 
     /**
@@ -151,21 +164,39 @@ public record HologramSpec(
                 this.yaw, this.pitch, this.roll, this.scale,
                 enabled, this.renderDistance, this.owner, this.ownerName,
                 this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, this.layers,
-                this.timeline, this.attach, this.path);
+                this.timeline, this.attach, this.path, this.contraption);
     }
 
     public HologramSpec withTimeline(@Nullable HologramTimeline timeline) {
         return new HologramSpec(this.id, this.pos, this.offsetX, this.offsetY, this.offsetZ,
                 this.yaw, this.pitch, this.roll, this.scale,
                 this.enabled, this.renderDistance, this.owner, this.ownerName,
-                this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, this.layers, timeline, this.attach, this.path);
+                this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, this.layers, timeline, this.attach, this.path, this.contraption);
     }
 
     public HologramSpec withAttach(@Nullable HologramAttach attach) {
         return new HologramSpec(this.id, this.pos, this.offsetX, this.offsetY, this.offsetZ,
                 this.yaw, this.pitch, this.roll, this.scale,
                 this.enabled, this.renderDistance, this.owner, this.ownerName,
-                this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, this.layers, this.timeline, attach, this.path);
+                this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, this.layers, this.timeline, attach, this.path,
+                attach != null ? null : this.contraption);
+    }
+
+    public HologramSpec withContraption(@Nullable HologramContraption contraption) {
+        return new HologramSpec(this.id, this.pos, this.offsetX, this.offsetY, this.offsetZ,
+                this.yaw, this.pitch, this.roll, this.scale,
+                this.enabled, this.renderDistance, this.owner, this.ownerName,
+                this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, this.layers, this.timeline,
+                contraption != null ? null : this.attach, this.path, contraption);
+    }
+
+    public HologramSpec withPose(BlockPos newPos, float newOffsetX, float newOffsetY, float newOffsetZ,
+                                 float newYaw, float newPitch, float newRoll, @Nullable HologramContraption newContraption) {
+        return new HologramSpec(this.id, newPos, newOffsetX, newOffsetY, newOffsetZ,
+                newYaw, newPitch, newRoll, this.scale,
+                this.enabled, this.renderDistance, this.owner, this.ownerName,
+                this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, this.layers, this.timeline,
+                newContraption != null ? null : this.attach, this.path, newContraption);
     }
 
     public HologramSpec withPath(@Nullable HologramPath path) {
@@ -173,11 +204,15 @@ public record HologramSpec(
         return new HologramSpec(this.id, this.pos, this.offsetX, this.offsetY, this.offsetZ,
                 this.yaw, this.pitch, this.roll, this.scale,
                 this.enabled, this.renderDistance, this.owner, this.ownerName,
-                this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, this.layers, this.timeline, this.attach, clean);
+                this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, this.layers, this.timeline, this.attach, clean, this.contraption);
     }
 
     public boolean isAttached() {
         return this.attach != null;
+    }
+
+    public boolean isContraptionAttached() {
+        return this.contraption != null;
     }
 
     @Nullable
@@ -199,28 +234,28 @@ public record HologramSpec(
         return new HologramSpec(newId, newPos, this.offsetX, this.offsetY, this.offsetZ,
                 this.yaw, this.pitch, this.roll, this.scale,
                 this.enabled, this.renderDistance, newOwner, newOwnerName,
-                this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, this.layers, this.timeline, this.attach, this.path);
+                this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, this.layers, this.timeline, this.attach, this.path, this.contraption);
     }
 
     public HologramSpec withRenderDistance(int distance) {
         return new HologramSpec(this.id, this.pos, this.offsetX, this.offsetY, this.offsetZ,
                 this.yaw, this.pitch, this.roll, this.scale,
                 this.enabled, distance, this.owner, this.ownerName,
-                this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, this.layers, this.timeline, this.attach, this.path);
+                this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, this.layers, this.timeline, this.attach, this.path, this.contraption);
     }
 
     public HologramSpec withGroups(List<HologramGroup> groups) {
         return new HologramSpec(this.id, this.pos, this.offsetX, this.offsetY, this.offsetZ,
                 this.yaw, this.pitch, this.roll, this.scale,
                 this.enabled, this.renderDistance, this.owner, this.ownerName,
-                this.appearRadius, this.appearSeconds, this.appearStyle, groups, this.layers, this.timeline, this.attach, this.path);
+                this.appearRadius, this.appearSeconds, this.appearStyle, groups, this.layers, this.timeline, this.attach, this.path, this.contraption);
     }
 
     public HologramSpec withLayers(List<HologramLayer> layers) {
         return new HologramSpec(this.id, this.pos, this.offsetX, this.offsetY, this.offsetZ,
                 this.yaw, this.pitch, this.roll, this.scale,
                 this.enabled, this.renderDistance, this.owner, this.ownerName,
-                this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, layers, this.timeline, this.attach, this.path);
+                this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, layers, this.timeline, this.attach, this.path, this.contraption);
     }
 
     /** Replaces layer 0's props/data/effects helpers for single-layer call sites. */
@@ -266,11 +301,22 @@ public record HologramSpec(
     }
 
     /**
-     * World-space root matrix resolving player attachment against {@code level} when attached.
-     * Returns {@code null} when attached to a player who is not currently present in {@code level}.
+     * World-space root matrix resolving player or contraption attachment against {@code level} when attached.
+     * Returns {@code null} when attached to a player or contraption not currently present in {@code level}.
      */
     @Nullable
     public Matrix4f rootMatrix(@Nullable net.minecraft.world.level.Level level, float partialTick) {
+        if (this.contraption != null) {
+            Matrix4f anchor = this.contraption.anchorMatrix(level, partialTick);
+            if (anchor == null)
+                return null;
+            return anchor
+                    .translate(this.offsetX, this.offsetY, this.offsetZ)
+                    .rotateY((float) Math.toRadians(this.yaw))
+                    .rotateX((float) Math.toRadians(this.pitch))
+                    .rotateZ((float) Math.toRadians(this.roll))
+                    .scale(this.scale);
+        }
         if (this.attach == null)
             return rootMatrix();
         if (level == null)
@@ -450,6 +496,8 @@ public record HologramSpec(
             tag.put("attach", this.attach.toTag());
         if (this.path != null && !this.path.points().isEmpty())
             tag.put("path", this.path.toTag());
+        if (this.contraption != null)
+            tag.put("contraption", this.contraption.toTag());
         return tag;
     }
 
@@ -489,10 +537,13 @@ public record HologramSpec(
             HologramPath path = tag.contains("path", Tag.TAG_COMPOUND)
                     ? HologramPath.fromTag(tag.getCompound("path"))
                     : null;
+            HologramContraption contraption = tag.contains("contraption", Tag.TAG_COMPOUND)
+                    ? HologramContraption.fromTag(tag.getCompound("contraption"))
+                    : null;
             return new HologramSpec(id, pos, ox, oy, oz,
                     tag.getFloat("yaw"), tag.getFloat("pitch"), tag.getFloat("roll"), scale,
                     enabled, renderDist, owner, ownerName, appearRadius, appearSeconds, appearStyle,
-                    groups, layers, timeline, attach, path);
+                    groups, layers, timeline, attach, path, contraption);
         }
 
         // Legacy v1 migration: base block + parts[] -> unified layers (+ group if multi-part)

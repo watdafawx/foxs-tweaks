@@ -261,6 +261,17 @@ public final class HologramRenderer {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null)
             return;
+        if (spec.contraption() != null) {
+            Matrix4f anchorMat = spec.contraption().anchorMatrix(mc.level, partialTick);
+            if (anchorMat == null)
+                return;
+            Vector3f worldPt = anchorMat.transformPosition(new Vector3f(spec.offsetX(), spec.offsetY() + 0.5F, spec.offsetZ()));
+            Vec3 origin = new Vec3(worldPt.x - 0.5, worldPt.y - 0.5, worldPt.z - 0.5);
+            int worldLight = LevelRenderer.getLightColor(mc.level, BlockPos.containing(worldPt.x, worldPt.y, worldPt.z));
+            drawAt(pose, buffer, spec, seconds, camera, origin, anchorMat, worldLight,
+                    HologramClient.appearProgress(spec.id()), partialTick);
+            return;
+        }
         if (spec.attach() != null) {
             net.minecraft.world.entity.player.Player target = mc.level.getPlayerByUUID(spec.attach().playerUuid());
             if (target == null)

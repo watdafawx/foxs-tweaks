@@ -16,6 +16,8 @@
     "BotanyPotsCropMixin",
     "ChickensRadiationLootMixin",
     "ChunkMapAnchorMixin",
+    "CreateCarriageContraptionEntityMixin",
+    "CreateContraptionMixin",
     "CurioParticleSuppressMixin",
     "DynamicRegistryMixin",
     "ExtraHnnModelingMixin",

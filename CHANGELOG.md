@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.62.0
+
+- **Holograms on Create contraptions (optional Create integration):** holograms placed inside, on top of, or floating beside a Create contraption now automatically attach when it assembles (floor-standing holograms next to a contraption are left untouched), move and rotate smoothly with the contraption at zero per-tick server cost, and bake their rotated position and orientation back into world coordinates on disassembly.
+  - Works on bearings, pistons, gantries, minecart contraptions, and trains (train holograms track `(trainId, carriageIndex)` so they survive chunk reloads and portals).
+  - **Commands & UI:** `/foxstweaks hologram attach <id> contraption` attaches a hologram to the nearest contraption; `/foxstweaks hologram detach <id>` detaches it at its live world pose; the Nearby Holograms screen shows `On contraption` / `On train` status, supports **Shift+Attach** to attach to the nearest contraption, and **Detach** to release it.
+
 ## 1.61.6
 
 - **Fixed missing modded particles in the hologram picker:** `HologramParticles` now uses a synthesizing DFU `DynamicOps` (wrapped with `RegistryOps`) to discover and fill custom required codec fields on demand while preserving optional field defaults, so parameterized modded particles (such as Create: Steam 'n' Rails smokestack smoke and Create's custom particles) appear in the picker and spawn safely.

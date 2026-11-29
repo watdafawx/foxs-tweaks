@@ -77,7 +77,7 @@ public final class HologramNetwork {
 
         // The client can send any position it likes; only the stored one (anchor or offset box) is trusted.
         double distSq;
-        if (stored.isAttached()) {
+        if (stored.isAttached() || stored.isContraptionAttached()) {
             var liveBox = stored.box(level, 1.0F);
             if (liveBox != null) {
                 distSq = player.distanceToSqr(liveBox.getCenter());
@@ -181,6 +181,7 @@ public final class HologramNetwork {
                     : player.blockPosition();
         }
         HologramSpec sanitized = incoming.at(stored.id(), savePos, stored.owner(), stored.ownerName())
+                .withContraption(sanitizedAttach == null ? stored.contraption() : null)
                 .withAttach(sanitizedAttach)
                 .withRenderDistance(Math.min(incoming.renderDistance(), ServerConfig.hologramsMaxRenderDistance()));
 
@@ -237,6 +238,7 @@ public final class HologramNetwork {
         HologramSpec created = style.at(Holograms.newId(level, style.primaryId()), pos,
                         player.getUUID(), player.getGameProfile().getName())
                 .withAttach(null)
+                .withContraption(null)
                 .withRenderDistance(Math.min(style.renderDistance(), ServerConfig.hologramsMaxRenderDistance()));
 
         Holograms.save(level, created);

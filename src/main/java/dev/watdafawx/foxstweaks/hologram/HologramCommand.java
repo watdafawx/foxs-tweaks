@@ -68,6 +68,9 @@ public final class HologramCommand {
                                                 .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(ids(ctx.getSource()), builder))
                                                 .executes(ctx -> attachSelf(ctx.getSource(),
                                                         StringArgumentType.getString(ctx, "id"), HologramAttach.Follow.BODY_YAW))
+                                                .then(Commands.literal("contraption")
+                                                        .executes(ctx -> attachContraption(ctx.getSource(),
+                                                                StringArgumentType.getString(ctx, "id"))))
                                                 .then(Commands.argument("player", EntityArgument.player())
                                                         .requires(s -> s.hasPermission(Commands.LEVEL_GAMEMASTERS))
                                                         .executes(ctx -> attach(ctx.getSource(),
@@ -222,6 +225,39 @@ public final class HologramCommand {
         return 1;
     }
 
+    private static int attachContraption(CommandSourceStack source, String id) {
+        HologramContraption.ContraptionOps ops = HologramContraption.ops;
+        if (ops == null) {
+            source.sendFailure(Component.literal("Create is not installed."));
+            return 0;
+        }
+        ServerLevel level = source.getLevel();
+        HologramSpec spec = Holograms.get(level, id);
+        if (spec == null) {
+            source.sendFailure(Component.literal("No hologram '" + id + "'."));
+            return 0;
+        }
+        if (source.getEntity() instanceof ServerPlayer caller && !caller.hasPermissions(Commands.LEVEL_GAMEMASTERS)
+                && spec.owner() != null && !spec.owner().equals(caller.getUUID())) {
+            source.sendFailure(Component.literal("You do not own hologram '" + id + "'."));
+            return 0;
+        }
+        var box = spec.box(level, 1.0F);
+        Vec3 origin = box != null ? box.getCenter() : source.getPosition();
+        HologramSpec updated = ops.attachNearest(level, spec, origin, 16.0);
+        if (updated == null && source.getEntity() != null) {
+            updated = ops.attachNearest(level, spec, source.getPosition(), 16.0);
+        }
+        if (updated == null) {
+            source.sendFailure(Component.literal("No Create contraption found within 16 blocks."));
+            return 0;
+        }
+        Holograms.save(level, updated);
+        String kind = updated.contraption() != null && updated.contraption().isTrain() ? "train" : "contraption";
+        source.sendSuccess(() -> Component.literal("Attached hologram '" + id + "' to nearest " + kind + "."), true);
+        return 1;
+    }
+
     private static int detach(CommandSourceStack source, String id) {
         ServerLevel level = source.getLevel();
         HologramSpec spec = Holograms.get(level, id);
@@ -229,14 +265,22 @@ public final class HologramCommand {
             source.sendFailure(Component.literal("No hologram '" + id + "'."));
             return 0;
         }
-        if (!spec.isAttached()) {
-            source.sendFailure(Component.literal("Hologram '" + id + "' is not attached to a player."));
+        if (!spec.isAttached() && !spec.isContraptionAttached()) {
+            source.sendFailure(Component.literal("Hologram '" + id + "' is not attached to a player or contraption."));
             return 0;
         }
         if (source.getEntity() instanceof ServerPlayer caller && !caller.hasPermissions(Commands.LEVEL_GAMEMASTERS)
                 && spec.owner() != null && !spec.owner().equals(caller.getUUID())) {
             source.sendFailure(Component.literal("You do not own hologram '" + id + "'."));
             return 0;
+        }
+        if (spec.isContraptionAttached()) {
+            HologramContraption.ContraptionOps ops = HologramContraption.ops;
+            HologramSpec updated = ops != null ? ops.detach(level, spec) : spec.withContraption(null);
+            Holograms.save(level, updated);
+            source.sendSuccess(() -> Component.literal("Detached hologram '" + id + "' from contraption at "
+                    + updated.pos().toShortString() + "."), true);
+            return 1;
         }
         ServerPlayer target = source.getServer().getPlayerList().getPlayer(spec.attach().playerUuid());
         ServerLevel dropLevel = target != null ? target.serverLevel() : level;
@@ -436,9 +480,12 @@ public final class HologramCommand {
             return 0;
         }
         for (HologramSpec spec : dimSpecs) {
+            String where = spec.isContraptionAttached()
+                    ? (spec.contraption().isTrain() ? "[train]" : "[contraption]")
+                    : spec.pos().toShortString();
             source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT,
                     "- %s  %s  %s  %d layer(s)  %d group(s)  range %d",
-                    spec.id(), spec.primaryId(), spec.pos().toShortString(),
+                    spec.id(), spec.primaryId(), where,
                     spec.layers().size(), spec.groups().size(), spec.renderDistance())), false);
         }
         for (HologramSpec spec : attachedSpecs) {
@@ -473,7 +520,8 @@ public final class HologramCommand {
             player.teleportTo(target.serverLevel(), at.x, at.y, at.z, player.getYRot(), player.getXRot());
             return 1;
         }
-        Vec3 at = spec.box().getCenter().add(0.0, 0.5, 3.0);
+        var liveBox = spec.isContraptionAttached() ? spec.box(player.serverLevel(), 1.0F) : null;
+        Vec3 at = (liveBox != null ? liveBox : spec.box()).getCenter().add(0.0, 0.5, 3.0);
         player.teleportTo(player.serverLevel(), at.x, at.y, at.z, player.getYRot(), player.getXRot());
         return 1;
     }

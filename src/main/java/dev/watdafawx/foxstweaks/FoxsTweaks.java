@@ -88,6 +88,10 @@ public class FoxsTweaks {
         if (ModList.get().isLoaded("ae2"))
             dev.watdafawx.foxstweaks.ae2variant.Ae2VariantIntegration.init(modBus);
 
+        // Create contraption holograms (auto-capture on assemble, live transform, bake on disassemble).
+        if (ModList.get().isLoaded("create"))
+            dev.watdafawx.foxstweaks.compat.CreateHologramCompat.init();
+
         // FTB sidebar clicks on owo-lib screens (Accessories). Client only; imports FTB types.
         if (FMLEnvironment.dist.isClient() && ModList.get().isLoaded("ftblibrary"))
             dev.watdafawx.foxstweaks.client.compat.FtbSidebarRelease.init();
@@ -157,6 +161,9 @@ public class FoxsTweaks {
 
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramEntityAnimCheck"))
             dev.watdafawx.foxstweaks.client.dev.HologramEntityAnimCheck.install();
+
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.createHologramCheck") && ModList.get().isLoaded("create"))
+            dev.watdafawx.foxstweaks.client.dev.CreateHologramCheck.install();
 
         // Dev-only end-to-end check of holograms; `build.bat runHologramCheck` sets the property.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramCheck"))
