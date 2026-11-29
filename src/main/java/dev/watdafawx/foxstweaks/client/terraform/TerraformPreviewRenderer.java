@@ -56,10 +56,20 @@ public final class TerraformPreviewRenderer {
     @Nullable
     private static volatile dev.watdafawx.foxstweaks.terraform.TerraformNetwork.WholeBiomePreviewPayload wholeBiomePreview;
 
+    public record FlattenStats(int columns, int raiseCols, int lowerCols, int fillBlocks, int cutBlocks, int targetY) {
+    }
+
     @Nullable
     private static FlattenWandConfig cachedFlattenCfg;
     @Nullable
     private static TerrainFlattener.Plan cachedFlattenPlan;
+    @Nullable
+    private static FlattenStats cachedFlattenStats;
+
+    @Nullable
+    public static FlattenStats lastFlattenStats() {
+        return cachedFlattenStats;
+    }
 
     public static void setWholeBiomePreview(@Nullable dev.watdafawx.foxstweaks.terraform.TerraformNetwork.WholeBiomePreviewPayload payload) {
         wholeBiomePreview = payload;
@@ -78,6 +88,7 @@ public final class TerraformPreviewRenderer {
         wholeBiomePreview = null;
         cachedFlattenCfg = null;
         cachedFlattenPlan = null;
+        cachedFlattenStats = null;
     }
 
     public static void render(PoseStack poseStack, Camera camera) {
@@ -208,11 +219,26 @@ public final class TerraformPreviewRenderer {
     }
 
     private static void renderFlattenPreview(ClientLevel level, ItemStack stack, PoseStack poseStack, MultiBufferSource buffers) {
-        FlattenWandConfig cfg = FlattenWandItem.getConfig(stack);
+        Minecraft mc = Minecraft.getInstance();
+        FlattenWandConfig rawCfg = FlattenWandItem.getConfig(stack);
+
+        // Live crosshair hover preview in Brush mode (when Instant Stamp is on, or no center is pinned yet).
+        FlattenWandConfig cfg = rawCfg;
+        boolean liveHover = false;
+        if (rawCfg.mode() == FlattenWandConfig.Mode.BRUSH
+                && (rawCfg.instantStamp() || !rawCfg.hasSelection())
+                && mc.screen == null
+                && mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult bhr
+                && bhr.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK) {
+            cfg = rawCfg.withPositions(Optional.of(bhr.getBlockPos()), Optional.empty());
+            liveHover = true;
+        }
+
         if (!cfg.hasSelection()) {
             if (cfg.mode() == FlattenWandConfig.Mode.BOX && cfg.pos1().isPresent()) {
                 drawBlockOutline(poseStack, buffers.getBuffer(RenderType.lines()), cfg.pos1().get(), 1.0F, 0.75F, 0.2F, 0.9F);
             }
+            cachedFlattenStats = null;
             MapPreviewBridge.clear();
             return;
         }
@@ -220,11 +246,12 @@ public final class TerraformPreviewRenderer {
         if (!Objects.equals(cfg, cachedFlattenCfg) || cachedFlattenPlan == null) {
             cachedFlattenCfg = cfg;
             cachedFlattenPlan = TerrainFlattener.computePlan(level, cfg, ServerConfig.flattenWandMaxRadius());
-            if (cachedFlattenPlan != null) {
+            cachedFlattenStats = computeStats(cachedFlattenPlan);
+            if (cachedFlattenPlan != null && !liveHover) {
                 List<BlockPos> poly = buildFlattenMapPolygon(cachedFlattenPlan);
                 MapPreviewBridge.update(level.dimension(), poly, 0xFFAA33,
                         "Flatten " + Math.round(cfg.flatness() * 100) + "% (Y=" + cachedFlattenPlan.targetY() + ")");
-            } else {
+            } else if (cachedFlattenPlan == null) {
                 MapPreviewBridge.clear();
             }
         }
@@ -236,6 +263,38 @@ public final class TerraformPreviewRenderer {
         PoseStack.Pose pose = poseStack.last();
         Matrix4f mat = pose.pose();
 
+        // 1) Crisp outer perimeter ring at targetY + 1.12 so the footprint and target elevation read instantly.
+        float ringY = plan.targetY() + 1.12F;
+        if (cfg.mode() == FlattenWandConfig.Mode.BRUSH && cfg.pos1().isPresent()) {
+            BlockPos c = cfg.pos1().get();
+            float cx = c.getX() + 0.5F;
+            float cz = c.getZ() + 0.5F;
+            float rad = cfg.radius() + 0.5F;
+            int segs = Math.max(24, Math.min(72, cfg.radius() * 3));
+            for (int i = 0; i < segs; i++) {
+                double a0 = (Math.PI * 2.0 * i) / segs;
+                double a1 = (Math.PI * 2.0 * (i + 1)) / segs;
+                float x0 = cx + (float) (Math.cos(a0) * rad);
+                float z0 = cz + (float) (Math.sin(a0) * rad);
+                float x1 = cx + (float) (Math.cos(a1) * rad);
+                float z1 = cz + (float) (Math.sin(a1) * rad);
+                line(vc, mat, pose, x0, ringY, z0, x1, ringY, z1, 1.0F, 0.82F, 0.25F, 0.95F);
+            }
+            // Center crosshair marker at aimed/pinned block
+            float cy = Math.max(ringY, c.getY() + 1.15F);
+            line(vc, mat, pose, cx - 0.6F, cy, cz, cx + 0.6F, cy, cz, 1.0F, 0.95F, 0.45F, 1.0F);
+            line(vc, mat, pose, cx, cy, cz - 0.6F, cx, cy, cz + 0.6F, 1.0F, 0.95F, 0.45F, 1.0F);
+            line(vc, mat, pose, cx, c.getY() + 1.02F, cz, cx, cy + 0.8F, cz, 1.0F, 0.95F, 0.45F, 0.9F);
+        } else {
+            float x0 = plan.minX(), x1 = plan.minX() + plan.width();
+            float z0 = plan.minZ(), z1 = plan.minZ() + plan.depth();
+            line(vc, mat, pose, x0, ringY, z0, x1, ringY, z0, 1.0F, 0.82F, 0.25F, 0.95F);
+            line(vc, mat, pose, x1, ringY, z0, x1, ringY, z1, 1.0F, 0.82F, 0.25F, 0.95F);
+            line(vc, mat, pose, x1, ringY, z1, x0, ringY, z1, 1.0F, 0.82F, 0.25F, 0.95F);
+            line(vc, mat, pose, x0, ringY, z1, x0, ringY, z0, 1.0F, 0.82F, 0.25F, 0.95F);
+        }
+
+        // 2) Target heightmap grid + above-hill cut posts so cuts are visible ABOVE terrain, never buried!
         int step = (plan.width() * plan.depth() > 2500) ? 4 : 2;
         for (int lz = 0; lz < plan.depth(); lz += step) {
             for (int lx = 0; lx < plan.width(); lx += step) {
@@ -244,14 +303,21 @@ public final class TerraformPreviewRenderer {
 
                 float x = plan.minX() + lx + 0.5F;
                 float z = plan.minZ() + lz + 0.5F;
-                float y = plan.newH()[idx] + 1.08F;
+                float newY = plan.newH()[idx] + 1.08F;
+                float oldY = plan.oldH()[idx] + 1.12F;
                 int delta = plan.newH()[idx] - plan.oldH()[idx];
 
                 float r, g, b;
                 if (delta > 0) {
                     r = 0.25F; g = 0.95F; b = 0.45F; // Raising: green
+                    // Fill stem down to current ground so fill depth is visible
+                    line(vc, mat, pose, x, oldY, z, x, newY, z, r, g, b, 0.45F);
                 } else if (delta < 0) {
-                    r = 1.0F; g = 0.55F; b = 0.20F;  // Lowering: orange
+                    r = 1.0F; g = 0.48F; b = 0.16F;  // Lowering/cut: orange
+                    // Above-hill cut post + top cap above current ground so it is never hidden inside hills
+                    line(vc, mat, pose, x, newY, z, x, oldY + 0.35F, z, r, g, b, 0.85F);
+                    line(vc, mat, pose, x - 0.28F, oldY + 0.15F, z, x + 0.28F, oldY + 0.15F, z, r, g, b, 0.95F);
+                    line(vc, mat, pose, x, oldY + 0.15F, z - 0.28F, x, oldY + 0.15F, z + 0.28F, r, g, b, 0.95F);
                 } else {
                     r = 0.35F; g = 0.80F; b = 1.0F;  // Unchanged/feathered: cyan
                 }
@@ -260,18 +326,40 @@ public final class TerraformPreviewRenderer {
                 if (lx + step < plan.width()) {
                     int nIdx = plan.index(lx + step, lz);
                     if (plan.inMask()[nIdx]) {
-                        line(vc, mat, pose, x, y, z, x + step, plan.newH()[nIdx] + 1.08F, z, r, g, b, 0.85F);
+                        line(vc, mat, pose, x, newY, z, x + step, plan.newH()[nIdx] + 1.08F, z, r, g, b, 0.85F);
                     }
                 }
                 // Connect to +Z neighbor
                 if (lz + step < plan.depth()) {
                     int nIdx = plan.index(lx, lz + step);
                     if (plan.inMask()[nIdx]) {
-                        line(vc, mat, pose, x, y, z, x, plan.newH()[nIdx] + 1.08F, z + step, r, g, b, 0.85F);
+                        line(vc, mat, pose, x, newY, z, x, plan.newH()[nIdx] + 1.08F, z + step, r, g, b, 0.85F);
                     }
                 }
             }
         }
+    }
+
+    @Nullable
+    private static FlattenStats computeStats(@Nullable TerrainFlattener.Plan plan) {
+        if (plan == null) return null;
+        int cols = 0, raise = 0, lower = 0, fill = 0, cut = 0;
+        boolean[] mask = plan.inMask();
+        int[] oldH = plan.oldH();
+        int[] newH = plan.newH();
+        for (int i = 0; i < mask.length; i++) {
+            if (!mask[i]) continue;
+            cols++;
+            int d = newH[i] - oldH[i];
+            if (d > 0) {
+                raise++;
+                fill += d;
+            } else if (d < 0) {
+                lower++;
+                cut += -d;
+            }
+        }
+        return new FlattenStats(cols, raise, lower, fill, cut, plan.targetY());
     }
 
     private static List<BlockPos> buildFlattenMapPolygon(TerrainFlattener.Plan plan) {

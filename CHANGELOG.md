@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.63.0
+
+- **Terrain Flattener rework:**
+  - **Live brush + Stamp mode:** Brush shows a live circle and target-Y ring under the crosshair; with **Stamp: ON** a right-click flattens right where you aim (Box mode keeps its two-corner + confirm flow).
+  - **Quick adjust without the menu:** `Shift + Scroll` changes brush radius, `Alt + Scroll` nudges Target Y; a HUD pill above the hotbar shows mode, radius, Y and key hints. `Shift + Right-click` opens the menu.
+  - **Readable 3D preview:** perimeter ring, target-Y plane and vertical cut markers that rise above hills, colour-keyed Fill (green) / Cut (orange) / Flat (blue).
+  - **Compact dark GUI:** presets (Build Pad, Gentle, Smooth, Crisp), segmented Mode / Stamp / Trees / Water buttons and a live `+fill / -cut` readout.
+
 ## 1.62.3
 
 - **Relics visual effects hiding (wings, halo, screen shaders, sky overlays, and particles):**

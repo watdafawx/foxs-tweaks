@@ -64,6 +64,7 @@ Two survival-craftable terraforming tools with live side-docked no-dim GUIs, `+2
   - **Exact 1×1×1 biome borders:** writes directly to vanilla 4×4×4 quart cells inside the region and stores compact per-block overrides only on partial border cells (`BiomeManagerMixin`) — no 4-block bleed.
   - **Surface (Keep Caves)** default mode (paints from 8 blocks below ground to world top while preserving cave biomes), `Full Y Column`, `Custom Y-Slice`, optional `Clear Snow & Ice`, and live polygon map overlays on **JourneyMap** and **FTB Chunks**.
 - **Terrain Flattener (`foxstweaks:terrain_flattener`):**
+  - **Live brush + Stamp:** hover to see the circle and target-Y ring, right-click to flatten where you aim; `Shift+Scroll` = radius, `Alt+Scroll` = Target Y, `Shift+Right-click` = menu. Presets: Build Pad, Gentle, Smooth, Crisp.
   - **Gradual flattening:** configurable `Flatness`, `Smoothness`, `Edge Feather`, and `Target Y` (`Clicked Y` / `Area Average` / `Custom Y`).
   - **Natural terrain preservation:** keeps surface/subsurface strata, handles trees (`Remove` / `Keep` / `Replant Saplings`) and water (`Fill/Drain` / `Keep Water` / `Smooth Pond`), and protects player builds & block entities (`Natural: ON`, `Protect BEs: ON`).
 
@@ -71,9 +72,9 @@ Two survival-craftable terraforming tools with live side-docked no-dim GUIs, `+2
 | --- | --- |
 | ![Biome Changer GUI](docs/screenshots/biome-wand-gui.png) | ![Biome Changer Applied](docs/screenshots/biome-wand-applied.png) |
 
-| Terrain Flattener GUI | Terrain Flattener Applied |
-| --- | --- |
-| ![Terrain Flattener GUI](docs/screenshots/terrain-flattener-gui.png) | ![Terrain Flattener Applied](docs/screenshots/terrain-flattener-applied.png) |
+| Terrain Flattener GUI | Live Brush Preview | Applied |
+| --- | --- | --- |
+| ![Terrain Flattener GUI](docs/screenshots/terrain-flattener-gui.png) | ![Terrain Flattener Preview](docs/screenshots/terrain-flattener-preview.png) | ![Terrain Flattener Applied](docs/screenshots/terrain-flattener-applied.png) |
 
 ---
 

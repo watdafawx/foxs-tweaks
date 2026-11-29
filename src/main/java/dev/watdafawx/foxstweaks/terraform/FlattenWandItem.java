@@ -97,6 +97,12 @@ public class FlattenWandItem extends Item {
             }
         } else {
             updated = cfg.withPositions(Optional.of(clicked), Optional.empty());
+            setConfig(stack, updated);
+            if (cfg.instantStamp() && player instanceof ServerPlayer sp) {
+                level.playSound(null, clicked, SoundEvents.STONE_PLACE, SoundSource.PLAYERS, 0.6F, 1.3F);
+                TerrainFlattener.enqueue(sp, updated);
+                return InteractionResult.CONSUME;
+            }
             msg = "Center set (Y=" + clicked.getY() + ", r=" + cfg.radius() + "). Right-click air to flatten.";
         }
 
