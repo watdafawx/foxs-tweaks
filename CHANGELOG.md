@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.62.3
+
+- **Relics visual effects hiding (wings, halo, screen shaders, sky overlays, and particles):**
+  - Upgraded the per-relic **Show relic effects** checkbox in Relics' Options tab so turning it off also hides Relics' 3D **Wings + Halo** layer (`WingsLayer`, e.g. Ring of the Seven Deadly Sins / Immortality), full-screen post-processing shaders (`SevenDeadlySinsPostEffect`, `GlitchPostEffect`, `EntityGlitchPostEffect`), and the Midnight Mantle sky overlay for that relic — client-side, even on servers without Fox's Tweaks.
+  - Added three global client-side toggles under **Settings → Relics**: **Hide Relic Wings & Halo** (`hideRelicWings`), **Hide Relic Screen Shaders** (`hideRelicPostEffects`), and **Hide All Relic Particles** (`hideAllRelicParticles`).
+
 ## 1.62.2
 
 - **Create train client crash guard (`CreateTravellingPointMixin`):** guards `TravellingPoint#travel` against a null reverse `TrackEdge` from half-synced/asymmetric `TrackGraph` connections on multiplayer servers, preventing client crashes in `CarriageSyncData#approach` when ticking trains.

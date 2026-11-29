@@ -80,14 +80,32 @@ public final class Config {
 
     public static final ModConfigSpec.BooleanValue RELIC_PARTICLE_TOGGLE = BUILDER
             .comment(
-                    "Add a 'Show relic particles' checkbox to Relics' Relic Options tab (right below",
-                    "'Show visual effects for flawless relics'). Turning it off suppresses particles spawned",
-                    "by that relic while worn (Relics, Reliquified Artifacts, MoreRelics, etc.) without",
-                    "changing any of its abilities or stats.",
+                    "Add a 'Show relic effects' checkbox to Relics' Relic Options tab (right below",
+                    "'Show visual effects for flawless relics'). Turning it off suppresses particles, wings/halo",
+                    "(Ring of the Seven Deadly Sins), screen shaders, and sky overlays from that relic while worn",
+                    "without changing any of its abilities or stats.",
                     "",
-                    "Both sides need this mod for server-spawned particles; client-spawned particles stop",
-                    "with the client alone.")
+                    "Both sides need this mod for server-spawned curioTick particles; wings, shaders, sky overlays,",
+                    "and client-spawned particles stop with the client alone.")
             .define("relicParticleToggle", true);
+
+    public static final ModConfigSpec.BooleanValue HIDE_RELIC_WINGS = BUILDER
+            .comment(
+                    "Hide Relics' glowing wings and halo layer (from Ring of the Seven Deadly Sins / Immortality)",
+                    "globally on all players. Client-side only; works on any server.")
+            .define("hideRelicWings", false);
+
+    public static final ModConfigSpec.BooleanValue HIDE_RELIC_POST_EFFECTS = BUILDER
+            .comment(
+                    "Hide Relics' full-screen post-processing shaders (Seven Deadly Sins, Glitch, Chromatic",
+                    "Aberration, Lens) and the Midnight Mantle sky overlay globally. Client-side only.")
+            .define("hideRelicPostEffects", false);
+
+    public static final ModConfigSpec.BooleanValue HIDE_ALL_RELIC_PARTICLES = BUILDER
+            .comment(
+                    "Hide all Relics particles globally on the client (Relics S2CSpawnParticle packets and",
+                    "Relics' own particle types). Client-side only; works on any server.")
+            .define("hideAllRelicParticles", false);
 
     static {
         BUILDER.pop();

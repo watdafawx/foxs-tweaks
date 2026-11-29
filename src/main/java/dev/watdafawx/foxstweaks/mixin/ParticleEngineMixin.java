@@ -1,5 +1,6 @@
 package dev.watdafawx.foxstweaks.mixin;
 
+import dev.watdafawx.foxstweaks.Config;
 import dev.watdafawx.foxstweaks.client.ParticleDebug;
 import dev.watdafawx.foxstweaks.relics.RelicParticles;
 import net.minecraft.client.particle.Particle;
@@ -23,7 +24,7 @@ public class ParticleEngineMixin {
     private void foxstweaks$onCreateParticle(ParticleOptions options, double x, double y, double z,
                                              double xd, double yd, double zd,
                                              CallbackInfoReturnable<Particle> cir) {
-        if (RelicParticles.isSuppressed()) {
+        if (RelicParticles.isSuppressed() || (Config.enabled(Config.HIDE_ALL_RELIC_PARTICLES) && isRelicsClass(options))) {
             cir.setReturnValue(null);
             return;
         }
@@ -32,10 +33,17 @@ public class ParticleEngineMixin {
 
     @Inject(method = "add(Lnet/minecraft/client/particle/Particle;)V", at = @At("HEAD"), cancellable = true)
     private void foxstweaks$onAddParticle(Particle particle, CallbackInfo ci) {
-        if (RelicParticles.isSuppressed()) {
+        if (RelicParticles.isSuppressed() || (Config.enabled(Config.HIDE_ALL_RELIC_PARTICLES) && isRelicsClass(particle))) {
             ci.cancel();
             return;
         }
         ParticleDebug.recordDirect(particle);
+    }
+
+    private static boolean isRelicsClass(Object obj) {
+        if (obj == null)
+            return false;
+        String name = obj.getClass().getName();
+        return name.startsWith("it.hurts.sskirillss.relics.") || name.startsWith("it.hurts.sskirillss.reliquified");
     }
 }
