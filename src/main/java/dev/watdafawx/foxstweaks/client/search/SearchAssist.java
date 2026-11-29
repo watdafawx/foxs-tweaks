@@ -2,13 +2,17 @@ package dev.watdafawx.foxstweaks.client.search;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
+import com.mojang.logging.LogUtils;
 import dev.watdafawx.foxstweaks.Config;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
+import org.slf4j.Logger;
 
 /**
  * Decides which text boxes are search boxes, for {@code EditBoxSearchAssistMixin}. No mod is named anywhere:
@@ -16,6 +20,10 @@ import net.minecraft.network.chat.contents.TranslatableContents;
  * the creative inventory and most others. Names that fail can be added in {@code searchAssistExtraBoxes}.
  */
 public final class SearchAssist {
+    private static final Logger LOG = LogUtils.getLogger();
+    /** Box classes whose responder threw when handed a length-changed autocorrected query. */
+    private static final Set<Class<?>> AUTOCORRECT_BLOCKED = ConcurrentHashMap.newKeySet();
+
     private SearchAssist() {
     }
 
@@ -23,12 +31,28 @@ public final class SearchAssist {
         return Config.enabled(Config.SEARCH_ASSIST);
     }
 
+    public static boolean canAutocorrect(EditBox box) {
+        return !AUTOCORRECT_BLOCKED.contains(box.getClass());
+    }
+
+    public static void blockAutocorrect(EditBox box, Throwable cause) {
+        if (AUTOCORRECT_BLOCKED.add(box.getClass())) {
+            LOG.warn("Search Assist disabled silent autocorrect for {} after listener rejected rewritten query: {}",
+                    box.getClass().getName(), cause.toString());
+        }
+    }
+
     public static boolean isSearchBox(EditBox box, Component hint) {
         if (!enabled() || !box.isActive()) {
             return false;
         }
+        String boxClass = boxChain(box.getClass());
+        // Searchables' AutoCompletingEditBox (Controlling, etc.) has its own autocomplete and indexes
+        // the responder string with the EditBox's raw cursor range.
+        if (boxClass.contains("com.blamejared.searchables.")) {
+            return false;
+        }
         Screen screen = Minecraft.getInstance().screen;
-        String boxClass = box.getClass().getName().toLowerCase(Locale.ROOT);
         String screenClass = screen == null ? "" : classChain(screen.getClass());
         if (matchesAny(Config.SEARCH_ASSIST_SKIP_BOXES.get(), boxClass, screenClass)) {
             return false;
@@ -37,6 +61,18 @@ public final class SearchAssist {
             return true;
         }
         return looksLikeSearch(label(box.getMessage())) || looksLikeSearch(label(hint)) || looksLikeSearch(boxClass);
+    }
+
+    /** The EditBox's class and parents up to EditBox, so subclasses of skipped boxes match too. */
+    private static String boxChain(Class<?> c) {
+        StringBuilder sb = new StringBuilder();
+        for (; c != null && c != EditBox.class && c != Object.class; c = c.getSuperclass()) {
+            sb.append(c.getName().toLowerCase(Locale.ROOT)).append(' ');
+        }
+        if (sb.isEmpty()) {
+            sb.append(EditBox.class.getName().toLowerCase(Locale.ROOT));
+        }
+        return sb.toString();
     }
 
     /** The screen's class and every parent up to Screen, so a terminal subclass still matches its base's name. */

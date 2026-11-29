@@ -2,12 +2,13 @@ package dev.watdafawx.foxstweaks.mixin;
 
 import java.util.function.Consumer;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -52,16 +53,23 @@ public abstract class EditBoxSearchAssistMixin extends AbstractWidget {
     }
 
     /** What the listener gets: the corrected query when autocorrect is on and something was misspelled. */
-    @ModifyArg(method = "onValueChange", index = 0, require = 0, at = @At(value = "INVOKE",
+    @WrapOperation(method = "onValueChange", require = 0, at = @At(value = "INVOKE",
             target = "Ljava/util/function/Consumer;accept(Ljava/lang/Object;)V"))
-    private Object foxstweaks$effectiveQuery(Object text) {
-        if (text instanceof String typed && Config.enabled(Config.SEARCH_ASSIST_AUTOCORRECT) && foxstweaks$search()) {
+    private void foxstweaks$effectiveQuery(Consumer<Object> instance, Object text, Operation<Void> original) {
+        EditBox self = (EditBox) (Object) this;
+        if (text instanceof String typed && Config.enabled(Config.SEARCH_ASSIST_AUTOCORRECT)
+                && SearchAssist.canAutocorrect(self) && foxstweaks$search()) {
             String fixed = SearchVocab.correct(typed);
-            if (fixed != null) {
-                return fixed;
+            if (fixed != null && !fixed.equals(typed)) {
+                try {
+                    original.call(instance, fixed);
+                    return;
+                } catch (IndexOutOfBoundsException | IllegalArgumentException e) {
+                    SearchAssist.blockAutocorrect(self, e);
+                }
             }
         }
-        return text;
+        original.call(instance, text);
     }
 
     @Inject(method = "onValueChange", at = @At("TAIL"), require = 0)

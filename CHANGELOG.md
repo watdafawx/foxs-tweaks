@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.62.1
+
+- **Fixed crash when typing in Searchables / Controlling search boxes (`StringIndexOutOfBoundsException`):** Search Assist now skips `com.blamejared.searchables.*` boxes (which have their own autocomplete and index responder text with the raw cursor range) and wraps silent autocorrect listener calls with an automatic fallback + per-box-class blocklist so no modded `EditBox` listener can ever crash from a length-changed autocorrected query.
+
 ## 1.62.0
 
 - **Holograms on Create contraptions (optional Create integration):** holograms placed inside, on top of, or floating beside a Create contraption now automatically attach when it assembles (floor-standing holograms next to a contraption are left untouched), move and rotate smoothly with the contraption at zero per-tick server cost, and bake their rotated position and orientation back into world coordinates on disassembly.
