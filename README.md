@@ -1,262 +1,240 @@
 # Fox's Tweaks
 
-Quality-of-life tweaks for gear mods on NeoForge 1.21.1, built as **independent optional
-integrations** — install whichever parent mods you use and the rest stays dormant. Neither parent
-mod is required.
+A NeoForge **1.21.1** quality-of-life, building, and performance mod built as **independent optional integrations** — install whichever parent mods you use and the rest stays dormant. Every parent mod is optional; nothing is required beyond NeoForge `21.1.248+`.
 
-Built against NeoForge `21.1.248`, Minecraft `1.21.1`, Relics `0.12.8`, Apotheosis `8.7.0`.
+## Contents
 
-## Relics — no more star puzzle
+- [Holograms](#holograms) (Blocks, Items, Mobs, Particles, Auras, Structures, Images/Videos, 3D Models, Paths, Player Bone Attach, Create Contraptions & Trains, Audio-Reactive)
+- [Biome Changer Wand & Terrain Flattener](#biome-changer-wand--terrain-flattener)
+- [ME Variant Crafter (AE2)](#me-variant-crafter-ae2)
+- [Attribute Dial](#attribute-dial)
+- [Overworld Copy & Dyed Portals](#overworld-copy--dyed-portals)
+- [Mob & Chunk Loader (Spawn Anchors)](#mob--chunk-loader-spawn-anchors)
+- [Performance HUD & FPS Hotspot Tools](#performance-hud--fps-hotspot-tools)
+- [Search Box Assist](#search-box-assist)
+- [Relics](#relics)
+- [Apotheosis & Add-ons](#apotheosis--add-ons)
+- [Vic's Point Blank & TACZ](#vics-point-blank--tacz)
+- [Other Mod Integrations & Fixes](#other-mod-integrations--fixes)
+- [Settings Screen](#settings-screen)
+- [Which Side Needs What](#which-side-needs-what)
+- [Building](#building)
 
-**Solves relics as you get them** (on by default). Any relic you pick up, or are already carrying,
-has its research completed for every ability. Set `autoSolveOnPickup = false` in
-`config/foxstweaks-common.toml` to turn this off and solve by hand instead.
+---
 
-This only clears the *research* gate. Ability unlocks still cost relic levels and upgrade points
-exactly as they normally do; no progression is skipped.
+## Holograms
 
-**An auto-solve button**, for when that setting is off. A second shelf appears directly below the
-hint button, carrying a purple star instead of a light bulb. Clicking it draws the entire correct
-constellation at once: wrong lines are erased first, then every missing line is connected, and
-Relics itself finishes the research on the last one — same particles, sounds and completion jingle
-as solving it manually.
+Craft the **Hologram Wand** (`foxstweaks:hologram_wand`) to project decorative, zero-collision, zero-tick holograms anywhere in the world — or attach them to players and moving Create contraptions.
 
-### How it finds the answer
+- **Layer types:**
+  - **Blocks & Block Entities** (full blockstate properties, chest/sign/AE2 drive data capture).
+  - **Items** (`ItemDisplayContext.FIXED` item-frame style layers with full transforms & FX).
+  - **Mobs & Entities** (editable mob states — baby, sitting, sheared, sheep colors/`jeb_`, creeper charge/swell, villager jobs, frog/axolotl/wolf/cat/fox/horse/parrot/panda variants — plus auto-discovered `AnimationState` & procedural clips).
+  - **Particles** (vanilla & parameterized modded particles via DFU codec synthesis, including Create / Steam 'n' Rails / Ars Nouveau / Iron's Spellbooks / Cataclysm).
+  - **Status Effect Auras** (`MobEffect` overlays & standalone invisible-body auras).
+  - **Multi-Block Structures** (compiled GPU VBO mesh cache for fast rendering).
+  - **Images, GIFs, Videos & Streams** (drag-and-drop upload, online Wallhaven / Wikimedia / Openverse search, billboard facing, plus optional **WATERMeDIA** direct URL video & live stream playback).
+  - **3D Models** (`.glb`, `.gltf` with external `.bin`/textures, `.obj`+`.mtl`, `.bbmodel`, optional Blender `.fbx`, and drop-a-`.zip` pack browser with folders, batch import, 3D thumbnails, and GPU VBO fast path).
+- **Editors & Management:** in-game **Creator** (simple editor with 3D Move/Rotate/Scale gizmos), **Studio** (groups, layers, keyframes), **Web Editor** (full timeline & asset library in your browser), **Content Picker** (Blocks, Items, Mobs, Particles, Effects tabs with `@mod`, `#tip`, `$tag`, `&id` search & 3D preview), and **Nearby Holograms** manager (right-click air with Wand or press the hotkey).
+- **Motion, Paths & Audio:** multi-waypoint **Hologram Paths** (Loop / Ping-Pong, Catmull-Rom Smooth, Face movement, auto-walk on entities & 3D models, `K` to drop waypoints while flying), **Walk-in Reveal** animations, and **Music/Audio-Reactive** modulation (jukebox, game music, or opt-in system audio).
+- **Player-Attached Holograms:** attach to `Position`, `Body`, `Head`, `R-Hand`, `L-Hand`, `R-Leg`, or `L-Leg` with live Emotecraft / `playerAnimator` / PAL bone tracking, Shrink/Pehkui `Scale with me`, 1st-person hide toggle, and 1-click presets (`Halo`, `Back`, `R-Hand`, `L-Hand`, `Pet`).
+- **Create Contraptions & Trains (optional Create integration):** holograms inside, on top of, or floating beside a Create contraption **auto-capture on assemble** (floor-standing holograms next to a contraption are never stolen), move and rotate smoothly via Create's own `applyLocalTransforms` at zero per-tick server cost, and bake their rotated position and orientation back to world space on **disassemble**. Works on bearings, pistons, gantries, minecart contraptions, and trains (tracks `(trainId, carriageIndex)` across chunk reloads and portals).
+  - Commands & UI: `/foxstweaks hologram attach <id> contraption`, `/foxstweaks hologram detach <id>`, and **Shift+Attach** / **Detach** in the Nearby Holograms screen.
 
-It does not ship a table of solutions. A relic declares its constellation in its own ability
-template, which is part of the item definition and therefore loaded on the client as well as the
-server — that is how Relics' hint button already knows which line to reveal.
+| Content Picker (Blocks / Items / Mobs / Particles / Effects) | Item-Frame Hologram Layers |
+| --- | --- |
+| ![Hologram Picker](docs/screenshots/hologram-picker.png) | ![Item Holograms](docs/screenshots/hologram-items.png) |
 
-`ResearchSolver` reads that template through the public `IRelicItem` API:
+| Creator Editor (3D Gizmos) | Web Editor (Timeline & Layers) |
+| --- | --- |
+| ![Hologram Creator](docs/qa/holograms-1.43.0/game-cr_gui2.jpg) | ![Hologram Web Editor](docs/qa/holograms-1.43.0/web-02-1920.png) |
 
-```text
-IRelicItem -> RelicData -> AbilitiesData -> AbilityData -> AbilityTemplate -> ResearchTemplate.getLinks()
-```
+| Create Contraption (Auto-Captured & Rotating) | Create Contraption (Baked on Disassemble) |
+| --- | --- |
+| ![Create Contraption Rotating](docs/screenshots/hologram-create-rotating.png) | ![Create Contraption Disassembled](docs/screenshots/hologram-create-disassembled.png) |
 
-Because it goes through the interface rather than any particular relic, **every relic is handled the
-same way** — the ones Relics ships, ones added by other addons, and ones added by future updates.
+---
 
-## Apotheosis — affixes and gem sockets on demand
+## Biome Changer Wand & Terrain Flattener
 
-Hold **Left Ctrl** (rebindable: Options → Controls → *Fox's Tweaks*) over any item and a second
-tooltip appears beside the main one, listing its affixes and gem sockets. The main tooltip is never
-touched.
+Two survival-craftable terraforming tools with live side-docked no-dim GUIs, `+28` block extended interaction reach, cached 3D perimeter previews, and **zero-RAM persistent GZIP Undo** (`<world>/data/foxstweaks_undo/`, survives server restarts).
 
-This exists because Apotheosis hides affix-granted attribute lines from the normal tooltip (via
-`GatherSkippedAttributeTooltipsEvent`) since it renders its own affix block instead — and on a relic
-that block is easy to miss, while Relics has already claimed Shift for opening its description
-screen. Rather than fight either mod over the same tooltip, the information gets its own panel.
+- **Biome Changer Wand (`foxstweaks:biome_wand`):**
+  - **Four selection modes:** `Box`, `Radius Brush`, `Flood-Fill Biome` (up to 512 radius), and **`Whole Biome`** (pure-math scan across unloaded chunks using saved Anvil NBT + `BiomeSource` noise, with lazy `ChunkEvent.Load` apply and huge-biome warnings).
+  - **Exact 1×1×1 biome borders:** writes directly to vanilla 4×4×4 quart cells inside the region and stores compact per-block overrides only on partial border cells (`BiomeManagerMixin`) — no 4-block bleed.
+  - **Surface (Keep Caves)** default mode (paints from 8 blocks below ground to world top while preserving cave biomes), `Full Y Column`, `Custom Y-Slice`, optional `Clear Snow & Ice`, and live polygon map overlays on **JourneyMap** and **FTB Chunks**.
+- **Terrain Flattener (`foxstweaks:terrain_flattener`):**
+  - **Gradual flattening:** configurable `Flatness`, `Smoothness`, `Edge Feather`, and `Target Y` (`Clicked Y` / `Area Average` / `Custom Y`).
+  - **Natural terrain preservation:** keeps surface/subsurface strata, handles trees (`Remove` / `Keep` / `Replant Saplings`) and water (`Fill/Drain` / `Keep Water` / `Smooth Pond`), and protects player builds & block entities (`Natural: ON`, `Protect BEs: ON`).
 
-**It applies to any item from any mod** — the only condition is that the item actually has affixes
-or sockets. There is no relic check.
+| Biome Changer GUI (Live Preview) | Biome Changer Applied (1×1 Exact Edges) |
+| --- | --- |
+| ![Biome Changer GUI](docs/screenshots/biome-wand-gui.png) | ![Biome Changer Applied](docs/screenshots/biome-wand-applied.png) |
 
-The panel is built from Apotheosis' own helpers (`AffixHelper.streamAffixes`,
-`AffixInstance.getDescription`, its `dotPrefix`/`starPrefix` styling and its real `SocketComponent`),
-so sockets render as actual gem icons and the lines match what Apotheosis would have drawn. If they
-change their formatting, this follows.
+| Terrain Flattener GUI | Terrain Flattener Applied |
+| --- | --- |
+| ![Terrain Flattener GUI](docs/screenshots/terrain-flattener-gui.png) | ![Terrain Flattener Applied](docs/screenshots/terrain-flattener-applied.png) |
 
-### `/foxstweaks testhotbar [sockets]`
+---
 
-Op-only. Fills your hotbar with random relics, each rolled at the highest loot rarity Apotheosis has
-loaded and filled with random gems at `PERFECT` purity — for exercising the tooltip without hunting
-for affixed gear. `sockets` is `0–16` (16 is the real ceiling: `SocketHelper.setSockets` clamps
-there), default 4.
+## ME Variant Crafter (AE2)
 
-It doubles as a diagnostic. Each line reports the `LootCategory` the relic resolved to:
+A single AE2 machine (`foxstweaks:me_variant_crafter`, 1 channel) that exposes block-variant conversions directly to ME autocrafting with **zero pattern encoding** and **zero external pattern providers**.
 
-```text
-Jellyfish Necklace - apothic_compats:necklace, 4 affixes, 8/8 gems
-Jellyfish Necklace - no loot category - cannot be affixed or socketed
-```
+- **Automatic mod discovery (no hard deps):** Chipped, Rechiseled (including Rechiseled:AE2 / Create / Chipped), Chisel Reborn, Factory Blocks, optional vanilla Stonecutter, plus configurable `ae2VariantCustomTags`.
+- **Three exposure modes:** **Family Filter** (default — 63-slot config grid), **In-Stock Only** (auto-exposes variants of base blocks currently in ME storage), and **All Variants**.
+- **Native AE2 styling:** uses AE2's own `AEBaseScreen` textures & palette, automatically theming with AE2 Darkmode resource packs.
 
-Apotheosis refuses to affix or socket anything mapping to no category, so the second form is the
-direct explanation for relics not getting affixes.
+| ME Variant Crafter in World | ME Variant Crafter GUI (Family Filter) |
+| --- | --- |
+| ![ME Variant Crafter Block](docs/screenshots/me-variant-crafter-block.png) | ![ME Variant Crafter GUI](docs/screenshots/me-variant-crafter-gui.png) |
 
-## Apotheosis add-ons — extra rarities for third-party affixes
+---
 
-An Apotheosis affix only exists at rarities it lists a value for, so mods that add rarities are
-invisible to affix packs written before them. Two server-side patches, applied to the affix JSON as
-it loads (nothing is shipped or overwritten; configurable in `foxstweaks-common.toml`):
+## Attribute Dial
 
-- **Apothic Ascension** (`ascensionCompat`): Ascension only hand-tunes Apotheosis' own affixes, so
-  Apothic Compats / Iron's Apothic / Fallen Gems / Ragnarok affixes vanish above Mythic. Each gets
-  values for Ascension's 13 rarities, extrapolated from its own top tier on Ascension's curve. The
-  numbers are heuristics, not Ascension's.
-- **Ancient Reforging, any pack** (`ancientReforgingCompat`): Ancient Reforging's Ancient rarity is level
-  with Ascension's Legendary, so third-party affixes (Apothic Point Blank, Apothic Compats, ...) get the
-  values extrapolated for Legendary. Without it, a gun reforged at the Ancient table has no affixes from
-  those packs ("no affixes available" in the server log). Works without Ascension.
-- **Ragnarok x Ancient Reforging** (`ragnarokAncientReforging`): Ragnarok's gun affixes only know its
-  own `ancient` rarity, so a gun reforged at the Ancient Reforging table got no affixes. They now
-  accept `ancientreforging:ancient` with Ragnarok's Ancient values.
+Turn any of your own attributes **down** between its vanilla default and what your gear gives you (e.g., drop a 200-block reach or excessive movement speed without unequipping gear).
 
-- **Gun damage scaling** (`gunDamageScaling`, `gunDamageMaxMultiplier`): a gun's damage is fixed by its
-  gun pack (TACZ) or its own base stat (Vic's Point Blank), so it falls behind Ascension's mobs, which
-  are tuned for melee gear. Bullet hits from a player holding a gun of an Ascension rarity are
-  multiplied, from about 3x at Legendary up to `gunDamageMaxMultiplier` (default 20) at Apotheotic, on
-  the same curve as the affix extrapolation. Works with either or both gun mods installed. Never shows
-  in a tooltip's `Damage:` line - it only scales the number at the moment of a hit. A starting point to
-  tune, not a balanced number.
+- Open from the **inventory button** (top-right) or the **Attribute Dial** hotkey.
+- Searchable list, **Hide unchanged** toggle, slider + `Base`/`Off` / `25%` / `50%` / `75%` / `Full` presets, mouse-wheel fine steps, and **Reset all dials**.
+- Hover tooltips show current/base/min/max and every modifier with **Apothic Attributes** source icons and formatted lines. Persists across death and relogs; never raises past gear values.
 
-## Vic's Point Blank — weapon printer pulls from nearby storage
+![Attribute Dial](docs/screenshots/attribute-dial.png)
 
-Point Blank's weapon printer only takes a recipe's ingredients from the player's pockets. With
-`printerNearbyStorage` it also draws from storage within `printerStorageRange` blocks of the printer
-(default 6), the way Ars Nouveau's scribe's table does. Chests, barrels and any block with an item
-inventory work. So does Applied Energistics 2: an ME Interface with nothing configured serves anything
-in its network, with no setup, and addons built on AE2's interfaces (ExtendedAE, Advanced AE, ...)
-behave the same. A configured interface offers only the items it is set to stock. The player's own
-items are used first.
+---
 
-Point Blank enables the Craft button on the client from the player's own inventory, so the server also
-sends the client what is nearby while the printer is open (an optional network payload - a client
-without this mod can still join, it just keeps the stock behaviour). Both sides need this mod for the
-button to enable.
+## Overworld Copy & Dyed Portals
 
-## TACZ — gunsmith tables pull from nearby storage too
+Adds an optional second overworld dimension (`foxstweaks:overworld_copy`, gated by `overworldCopy` in common config) accessed through vanilla `nether_portal` blocks built in a configurable frame block.
 
-The same idea for TACZ's own gunsmith table, `taczWorkbenchNearbyStorage` / `taczWorkbenchStorageRange`
-(same defaults and same storage rules as the printer, chests through AE2 alike). This covers every gun
-pack's own workbench - Applied Armorer, Ars Armorer, and any other pack's table - since they all share
-TACZ's own table block under the hood; there's nothing to install or configure per pack.
+- Instant teleportation, optional flat arrival pad, and **dyeable portals** synced to all clients (`PortalColors`).
+- Admin commands: `/foxstweaks portal frame [set|add|remove|reset]` and `/foxstweaks portal regenerate [cancel]` (schedules clean dimension wipe on next server start).
 
-TACZ's table doesn't disable its Craft button on ingredient shortage the way Point Blank's printer does
-- clicking it always asks the server, which alone decides. Its own per-ingredient count display would
-otherwise still say "not enough" for something nearby storage covers, so that's topped up too, the same
-way the printer's Craft button is. Both sides need this mod for the display to be accurate; without it
-on the client, the display just goes back to counting pockets only, same as vanilla TACZ.
+![Dyed Overworld Copy Portal](docs/screenshots/overworld-copy-portal.png)
 
-## TACZ — clear a locked ammo box
+---
 
-TACZ's ammo box (creative ones included) locks to whichever ammo it's first right-clicked on, with no
-built-in way to change it. Sneak + right-click in the air with a held box, and `ammoBoxReset` clears
-its stocked type so a different one can be set.
+## Mob & Chunk Loader (Spawn Anchors)
 
-## TACZ — faster gun model rendering
+Craftable virtual **Spawn Anchor** dummy (plus `/foxstweaks anchor add|remove|list|tp`) that force-loads a configurable chunk square, runs random ticks (crops, Dreadful Dirt), activates spawners, and prevents mob despawning — and can carry its owner's **Apotheosis world tier** so off-site mob farms keep spawning tiered loot.
 
-TACZ draws every gun, attachment and ammo model cube by cube each frame, allocating as it goes and
-emitting sides with zero area (about a quarter of the default gun pack's quads). With
-`taczFastModelRender` each cube is copied once when it loads, minus those invisible sides, and drawn
-with no per-frame allocation. Output is identical; checked vertex by vertex against TACZ's own
-drawing for all 62k cubes of the default gun pack. Changing the setting takes F3+T.
+![Spawn Anchor GUI](docs/screenshots/spawn-anchor-gui.png)
 
-## EMI — less memory (EMI Slim)
+---
 
-EMI keeps a separate copy of the item list for every recipe ingredient that uses a tag, and separate
-copies of identical item data. With `emiShareTagLists` every ingredient of a tag shares one list (if
-EMI or a plugin changes a stack for one recipe, that recipe gets its own copy first, so nothing leaks
-between recipes), and with `emiInternPatches` identical item component data is kept once. On TNP
-Limitless 8 that was about 470 MB less heap. Replaces the separate EMI Slim mod; remove its jar.
-Settings apply on the next EMI reload.
+## Performance HUD & FPS Hotspot Tools
 
-## EZActions — instant icon picker
+- **Tab Performance Overlay & Mini-HUD:** live client FPS / frame-time / memory / entity & chunk telemetry in the Tab list or a compact draggable corner Mini-HUD.
+- **FPS Hotspot Profiler:** client-side entity, block-entity, and GPU shift breakdown to pinpoint what's actually eating frames in heavy modpacks.
 
-EZActions' icon picker indexes every item and resolves every name slowly in the background after each
-launch — on a big pack, tens of seconds of "Indexing icons" / "Preparing names", none of it kept across
-restarts. With `iconPickerCache` the item list is built at once and names are remembered in
-`cache/foxstweaks_icon_names.json` (per mod: only items from mods you updated, added or removed are
-re-resolved; language and resource packs are ignored, so delete the file after switching language). It also stops the picker rescanning its whole list every frame once names are done.
+| Tab Performance Overlay | Compact Mini-HUD |
+| --- | --- |
+| ![Tab Performance Overlay](docs/screenshots/perf-tab-overlay.png) | ![Performance Mini-HUD](docs/screenshots/perf-minihud.png) |
 
-## Bedrock Ores — no crash with Distant Horizons on the server
+---
 
-Bedrock Ores queues unconfigured bedrock ores for removal in a list only the server thread may touch.
-Distant Horizons' server-side world generation places bedrock ores from its own threads, which breaks
-that list and crashes the server ("pos is null" in `UnconfiguredOreCleanup`). Those calls now go to
-the server thread. Always on; server only.
+## Search Box Assist
 
-## Inventory Profiles Next — buttons that stay put
+Every search box (EMI, JEI, AE2 terminals, creative tab search, and more) gets:
 
-IPN's editor and settings buttons get placed per screen, so they wander and pile onto other mods' UI.
-With **FTB Library** installed, two IPN buttons join FTB's sidebar instead (top-left, next to the FTB
-icons), drawn in FTB's style and moved or hidden in FTB's sidebar edit mode like any FTB button.
-
-- **Editor** (grid + pencil): click opens IPN's editor for the current screen. **Shift+click** toggles
-  IPN *ignore* for this screen, **Ctrl+click** for this container, **Alt+click** *player side only*. A red
-  corner dot means IPN ignores this screen, yellow means player side only. Saved to IPN's own
-  `player-defined.json`, so IPN's editor shows the same settings.
-- **Settings** (grid + gear): opens IPN's general config.
-
-Turn IPN's own buttons off in its GUI settings (*Enable Overlay Editor Button*, *Enable Settings Button
-in Inventory*). Toggle: `ipnSidebarButtons`. Client-side only.
-
-## Search boxes — typo-forgiving, autocomplete, "did you mean"
-
-Every search box (EMI, JEI, AE2 terminals, creative tab search, most others) gets three things:
-
-- **Typo fix:** a misspelled word still finds things. `diamnod` searches `diamond`; the box keeps what
-  you typed. Toggle: `searchAssistAutocorrect`.
-- **Autocomplete:** grey text finishes item, mob, effect and mod names. **Tab** takes it.
-- **Did you mean:** a gold "Did you mean: diamond [Tab]" line appears under the box; **Tab** takes it.
-
-After a search prefix, only that kind of thing completes (Tab accepts): `@ae` → mod id `@ae2`, `#ingo` → tag `#ingots`, `$diam` → tooltip word `$diamond`. A misspelled `@mod` id gets "Did you mean" too. `%`, `^`, `&`, quotes and `-` are left as typed. EMI, JEI and AE2 all use `@` mod, `#` tag, `$` tooltip text.
-name; add misses to `searchAssistExtraBoxes`, exclude with `searchAssistSkipBoxes` (matched against the
-box class or the screen's class chain). Master toggle: `searchAssist`. Client-side only.
+- **Typo fix (`searchAssistAutocorrect`):** `diamnod` still finds `diamond` while keeping what you typed.
+- **Autocomplete:** grey inline completion for items, mobs, effects, and mod names (`Tab` accepts).
+- **Did you mean:** gold suggestion line under the box (`Tab` accepts).
+- **Prefix-aware:** `@mod`, `#tag`, `$tooltip` complete only their matching category. Master toggle: `searchAssist`.
 
 | | Typed `diamnod` | Typed `iron ing` |
-|---|---|---|
+| --- | --- | --- |
 | EMI | ![EMI](docs/search-assist/emi-1-misspelled.png) | ![EMI](docs/search-assist/emi-2-autocomplete.png) |
 | JEI | ![JEI](docs/search-assist/jei-1-misspelled.png) | ![JEI](docs/search-assist/jei-2-autocomplete.png) |
 | AE2 | ![AE2](docs/search-assist/ae2-1-misspelled.png) | ![AE2](docs/search-assist/ae2-2-autocomplete.png) |
 
-(EMI and JEI show the corrected results on the right; the AE2 terminal here has no network, so no items.)
+---
 
-## Which side needs what
+## Relics
 
-| Feature | Needs | Side |
+- **Auto-solve star puzzle:** solves relic research on pickup (`autoSolveOnPickup = true`), or adds a one-click purple-star **Auto-Solve** button below the hint button when turned off. Reads `IRelicItem`'s own `ResearchTemplate` so every addon relic works automatically.
+- **Quick Open:** right-click / hotkey opens a relic's research screen directly.
+- **Auto-Level & Rank-Up:** mark abilities on the relic ability screen (left-click star to toggle, right/Shift-click to switch **In Order** vs **Round Robin**) to automatically level, unlock, and rank up server-side while respecting a minimum XP reserve.
+
+---
+
+## Apotheosis & Add-ons
+
+- **Second Affix & Socket Tooltip Panel:** hold **Left Ctrl** (rebindable) over any affixed/socketed item to show its affixes, attributes, and gem sockets in a side panel without touching the main tooltip.
+- **Clickable Affix Toggles Overlay:** press the hotkey to open any item's tooltip as a clickable overlay and disable/re-enable individual affixes on any item (not just the subset Apotheosis normally allows).
+- **Rarity Compatibility Patches (server-side):**
+  - **Apothic Ascension (`ascensionCompat`):** extrapolates third-party affix packs (Apothic Compats, Iron's Apothic, Fallen Gems, Ragnarok, etc.) across Ascension's 13 rarities.
+  - **Ancient Reforging (`ancientReforgingCompat` & `ragnarokAncientReforging`):** maps third-party & Ragnarok gun affixes to `ancientreforging:ancient`.
+  - **Gun Damage Scaling (`gunDamageScaling`):** scales TACZ and Vic's Point Blank bullet hits for Ascension-rarity guns up to `gunDamageMaxMultiplier` (default `20×`).
+- **Diagnostic command:** `/foxstweaks testhotbar [sockets]` fills your hotbar with top-rarity socketed relics and reports each item's `LootCategory`.
+
+![Apotheosis Affix Toggle Overlay](docs/screenshots/apotheosis-affix-toggle.png)
+
+---
+
+## Vic's Point Blank & TACZ
+
+- **Nearby Storage Crafting (Point Blank Printer & TACZ Gunsmith Tables):** pulls ingredients from nearby chests, barrels, and **AE2 ME Interfaces** (including ExtendedAE / Advanced AE) within range (default 6 blocks), syncing availability to the client Craft button and ingredient counts. Covers all TACZ gun-pack workbenches automatically.
+- **TACZ Ammo Box Reset (`ammoBoxReset`):** sneak + right-click in air to clear a locked creative/normal ammo box's ammo type.
+- **TACZ Fast Model Render (`taczFastModelRender`):** draws gun/attachment/ammo cubes from a flat pre-baked copy without zero-area quads or per-frame allocations (vertex-for-vertex identical).
+
+---
+
+## Other Mod Integrations & Fixes
+
+- **EMI Slim (`emiShareTagLists`, `emiInternPatches`):** shares tag stack lists (copy-on-write) and interns identical item component patches — saved ~470 MB heap on TNP Limitless 8.
+- **Sophisticated Backpacks in EMI:** makes EMI's `+` recipe fill work with Sophisticated Core's split crafting recipes.
+- **EZActions Icon Picker Cache (`iconPickerCache`):** caches resolved item names per mod in `cache/foxstweaks_icon_names.json` so the icon picker opens instantly.
+- **IPN Buttons in FTB Library Sidebar (`ipnSidebarButtons`) + owo-lib Fix:** moves Inventory Profiles Next's editor & settings buttons into FTB's sidebar (Shift/Ctrl/Alt+click toggles ignore / container ignore / player-only) and fixes FTB sidebar clicks & tooltip clipping on owo-lib screens (e.g. Accessories).
+- **Iris Shader Settings Search:** adds a live search box inside Iris' shader pack settings screen.
+- **Ars Nouveau Source from Simulations:** Botany Pots harvests feed Agronomic Sourcelinks; ApotSpawner kills and Hostile Neural Networks (plus ExtraHNN / HNI) simulations feed Vitalic Sourcelinks.
+- **GAG Temporal Pouch Curio:** adds a Curios slot where Gadgets Against Grind's Temporal Pouch keeps charging, plus a hotkey to use it on the looked-at block.
+- **Shrink Hotkey:** shrinks the looked-at mob/player or yourself using a Shrinking Device from anywhere in your inventory or Curios (Shift+key sets scale).
+- **Emotecraft Move While Emoting (`allowEmoteWhileMoving`):** keeps emotes playing while walking, sprinting, or jumping.
+- **Stability & Performance Fixes:**
+  - **Stale Mixin Guard (bundled MixinSquared):** automatically disables broken third-party mixins targeting removed classes (e.g. ExtendedAE Plus vs JEI 19.64) so the target mod still loads.
+  - **Bedrock Ores Thread Fix:** marshals Distant Horizons' off-thread bedrock ore cleanup onto the server thread to stop `pos is null` server crashes.
+  - **Kaleidoscope Grilling Skewer Cache:** stops Grilling from rebuilding its skewer recipe list on every drawn item.
+  - **Taverns & Adventurers Rumor Locate Timeout (`tavernsLocateWaitMs`):** moves structure lookups off the server thread with a bounded wait so rumor maps never trip the server watchdog.
+  - **TrashSlot Slotless Menu Guard:** prevents GuiTween crashes on slotless container screens (e.g. Waystones settings).
+
+---
+
+## Settings Screen
+
+Open from the **Mods → Fox's Tweaks → Config** button or via its configurable hotkey. Both common and server configs are grouped into clean sections (`relics`, `world`, `apotheosis`, `storage`, `performance`, `integrations`, `misc`, `holograms`, `portal`, `spawnAnchors`, `media`, `assets`).
+
+![Settings Screen](docs/screenshots/config-screen.png)
+
+---
+
+## Which Side Needs What
+
+| Feature | Optional Parent Mod(s) | Side |
 | --- | --- | --- |
-| Solve on pickup | Relics | Server (integrated server counts) |
-| Auto-solve button | Relics | Client |
-| Affix/socket tooltip | Apotheosis | Client |
-| Ascension / Ragnarok rarity patches | Apothic Ascension and/or Ragnarok + Ancient Reforging | Server |
-| Gun damage scaling | Apotheosis + Apothic Ascension (+ TACZ) | Server |
-| Printer nearby storage | Vic's Point Blank | Both (server crafts, client enables the button) |
-| Gunsmith table nearby storage | TACZ | Both (server crafts, client shows accurate counts) |
-| Ammo box reset | TACZ | Server |
-| Faster gun model rendering | TACZ | Client |
-| Icon picker cache | EZActions | Client |
-| EMI memory savings (EMI Slim) | EMI | Client |
-| Bedrock Ores thread fix | Bedrock Ores | Server |
+| Holograms (all layers, paths, player attach, audio) | None (WATERMeDIA optional for streams; Create optional for contraptions) | Both |
+| Biome Changer Wand & Terrain Flattener | None (JourneyMap / FTB Chunks optional for map overlays) | Both |
+| ME Variant Crafter | AE2 (+ Chipped / Rechiseled / Chisel Reborn / Factory Blocks) | Both |
+| Attribute Dial | None (Apothic Attributes optional for icons/tooltips) | Both |
+| Overworld Copy & Dyed Portals | None | Both |
+| Mob & Chunk Loader (Spawn Anchors) | None (Apotheosis optional for world tier) | Both |
+| Performance Overlay, Mini-HUD & FPS Profiler | None | Client |
+| Search Box Assist | None (EMI, JEI, AE2, vanilla, etc.) | Client |
+| Relics auto-solve / auto-level / quick open | Relics | Both (auto-solve button & quick open: Client; pickup solve & auto-level: Server) |
+| Apotheosis affix tooltip / affix toggles / rarity patches / gun scaling | Apotheosis (+ Ascension / Ancient Reforging / Ragnarok / TACZ / Point Blank) | Tooltip: Client; Toggles: Both; Patches & Scaling: Server |
+| Point Blank & TACZ nearby storage | Vic's Point Blank / TACZ (+ AE2 optional) | Both |
+| TACZ ammo box reset / fast model render | TACZ | Reset: Server; Fast render: Client |
+| EMI Slim & Sophisticated Backpacks EMI fill | EMI (+ Sophisticated Core) | Client |
+| EZActions icon picker cache | EZActions | Client |
+| IPN FTB sidebar & owo-lib sidebar fix | FTB Library (+ IPN / Accessories) | Client |
+| Iris shader settings search | Iris | Client |
+| Ars Nouveau simulation source | Ars Nouveau (+ Botany Pots / ApotSpawner / HNN) | Server |
+| GAG Temporal Pouch Curio + hotkey | GAG + Curios | Both |
+| Shrink hotkey | Shrink (+ Curios optional) | Both |
+| Emotecraft move while emoting | Emotecraft | Client |
+| Stale Mixin Guard / Bedrock Ores / Grilling / Taverns / TrashSlot fixes | Respective mods | Both / Server / Client |
 
-Research is kept in a server-authoritative data attachment keyed by `<item id>#<ability id>`, and
-`ResearchData` refuses to write unless handed a `ServerPlayer` — so solving on pickup needs this
-installed server-side. Because that key is per *item type* rather than per stack, solving is
-one-and-done per relic type per player: later sweeps short-circuit on `isResearched`.
-
-The auto-solve button is client-only. It invents no packet: it calls `AbilityResearchScreen#addLink`
-/ `#removeLink`, the same public methods the screen uses when you drag a line between stars, so any
-server already running Relics accepts it unchanged.
-
-## Notes for future me
-
-**Optional dependencies are wired by hand.** FML loads `@EventBusSubscriber` classes whether or not
-their dependencies exist, so anything touching Relics is registered programmatically from the mod
-constructor behind a `ModList.isLoaded` check (`RelicsIntegration`, and `RelicsClientIntegration`
-for the client-only screen classes). Apotheosis needs no such care — those handlers hang off vanilla
-events and only reach Apotheosis classes inside method bodies, which classload lazily.
-
-**The tooltip panel depends on no mixin and on no other mod.** NeoForge 1.21.1 has no
-`RenderTooltipEvent.Post` — only `Pre`, `Color` and `GatherComponents`, none of which report the
-tooltip's final geometry. But `Pre` exposes `getTooltipPositioner()`, so `AffixTooltipHandler`
-reproduces vanilla's measurement from `GuiGraphics#renderTooltipInternal` (note the `-2` height when
-there is exactly one component) and runs the very positioner about to be used. That yields the exact
-final position with no mixin. An earlier version hooked Relics' `TooltipDisplayEvent` for this,
-which worked but tied a general-purpose feature to Relics being installed.
-
-**Rendering a tooltip re-fires the tooltip event**, so there is a re-entrancy guard. Without it the
-first hover recurses until the stack overflows.
-
-**Known Relics bug (not ours):** solving in the *creative* inventory fails with "Working with a
-relic in this inventory is not possible". `DescriptionHandler` captures the hovered slot as an index
-into whichever menu is open, and creative's `ItemPickerMenu` puts the hotbar at indices 45–53 — but
-the server validates against `InventoryMenu`, which only has 0–45. Index 45 hits the offhand and
-46–53 are out of range. Dragging the stars by hand fails identically. Use the survival inventory, or
-leave `autoSolveOnPickup` on, which bypasses the packet path entirely.
-
-**Known apothic_compats bug (not ours):** on world load Apotheosis rejects ~11 `affix_loot_entries`
-for apothic_compats' own curio items with "Items without a valid loot category are not permitted".
-`ModLootCategories` registers those categories with tag-based predicates, and the entries are parsed
-before item tags are bound. It is parse-time only — at runtime tags are bound and
-`LootCategory.forItem` resolves normally.
+---
 
 ## Building
 
@@ -264,32 +242,6 @@ before item tags are bound. It is parse-time only — at runtime tags are bound 
 build.bat build
 ```
 
-`build.bat` points `JAVA_HOME` at the JDK in `toolchain/` and calls `gradlew`. That folder exists
-because this machine had no JDK, only the JREs bundled with the Minecraft launcher, and a JRE has no
-`javax.tools` compiler — NeoForm cannot recompile Minecraft without one. It is a plain unpacked
-Temurin 21; nothing is installed system-wide and deleting the folder undoes it. With a JDK 21
-installed, `gradlew build` works directly and `toolchain/` can go.
+All optional parent-mod dependencies resolve automatically via Maven (Shadows-of-Fire, Curios, Architectury, FTB, JourneyMap, MixinSquared, and Modrinth Maven) — no manual `libs/` folder is needed. `build.bat` picks up a portable JDK 21 in `toolchain/` if no system JDK 21 is on `PATH`; otherwise `./gradlew build` works directly.
 
-Output: `build/libs/foxstweaks-neoforge-1.21.1-1.0.0.jar`.
-
-Also needed here: `systemProp.java.net.preferIPv4Stack=true` in `gradle.properties`, because the
-Maven hosts publish AAAA records but there is no working IPv6 route on this machine and the JVM
-stalls until it falls back.
-
-### `libs/`
-
-None of the parent mods are on a public Maven, so `libs/` holds the jars they are compiled against,
-copied out of the modpack instance: Relics, Curios, OctoLib, Apotheosis, Placebo, ApothicAttributes.
-They are `compileOnly` and `.gitignore`d — at runtime the real mods are already loaded. NeoForge mod
-jars for 1.21.1 ship in Mojang mappings, which is why production jars work as compile dependencies.
-
-### Access transformer
-
-`src/main/resources/META-INF/accesstransformer.cfg` widens `Screen#addRenderableWidget`, which is
-`protected` and unreachable from an addon's package. That is what lets the auto-solve button be a
-first-class widget on Relics' screen instead of something drawn over the top of it.
-
-It also widens the same method on `CreateWorldScreen`, the one class that overrides it. Java forbids
-an override from being less visible than the method it overrides, so widening only the parent makes
-Minecraft itself fail to recompile with *"attempting to assign weaker access privileges"*. Both
-lines are needed together.
+Output jar: `build/libs/foxstweaks-<version>+neoforge-1.21.1.jar`.
