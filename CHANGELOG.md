@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.62.2
+
+- **Create train client crash guard (`CreateTravellingPointMixin`):** guards `TravellingPoint#travel` against a null reverse `TrackEdge` from half-synced/asymmetric `TrackGraph` connections on multiplayer servers, preventing client crashes in `CarriageSyncData#approach` when ticking trains.
+
 ## 1.62.1
 
 - **Fixed crash when typing in Searchables / Controlling search boxes (`StringIndexOutOfBoundsException`):** Search Assist now skips `com.blamejared.searchables.*` boxes (which have their own autocomplete and index responder text with the raw cursor range) and wraps silent autocorrect listener calls with an automatic fallback + per-box-class blocklist so no modded `EditBox` listener can ever crash from a length-changed autocorrected query.
