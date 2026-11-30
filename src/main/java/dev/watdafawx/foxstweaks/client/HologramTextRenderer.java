@@ -1276,6 +1276,18 @@ public final class HologramTextRenderer {
             // Without a slab the two faces would share one plane and the back one shows through the front
             // (a ticker's badge appeared mirrored at the other end), so split them a little.
             pose.translate(0.0F, 0.0F, (depth > 0.0F ? depth : faces == 2 ? 0.024F : 0.0F) * 0.5F);
+            // No slab means nothing hides the far face, and its letters show mirrored through the near one (glow and
+            // letter motion make that obvious), so draw only the face that looks at the camera. The pose is
+            // camera-relative: the face is visible when its normal points back at the origin.
+            if (faces == 2 && depth <= 0.0F) {
+                var m = pose.last().pose();
+                Vector3f pos = m.transformPosition(new Vector3f());
+                Vector3f nrm = m.transformDirection(new Vector3f(0.0F, 0.0F, 1.0F));
+                if (nrm.dot(pos) > 0.0F) {
+                    pose.popPose();
+                    continue;
+                }
+            }
             drawFace(pose.last(), out, b, c, lit, seconds, face == 1);
             pose.popPose();
         }
@@ -1542,6 +1554,8 @@ public final class HologramTextRenderer {
         }
 
         static synchronized RenderType glass(ResourceLocation tex) {
+            // No depth write: letter cells overlap by their glow margin, and a transparent halo that wrote depth cut
+            // notches out of the neighbouring letter. The far face of a board-less sign is skipped in drawLayer instead.
             return CACHE.computeIfAbsent(tex, t -> build(t, true));
         }
 

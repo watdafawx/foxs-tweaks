@@ -414,6 +414,16 @@ public final class HologramTextCheck {
                     else
                         over.put(cs[k], cs[k + 1]);
                 }
+                if (cs[0].endsWith("-back")) { // look at the back face: take the wall away and stand behind the sign
+                    onServer(player -> {
+                        var level = player.serverLevel();
+                        for (int x = -9; x <= 9; x++)
+                            for (int y = -62; y <= -54; y++)
+                                level.setBlock(new BlockPos(x, y, -2), Blocks.AIR.defaultBlockState(), 3);
+                        player.teleportTo(level, 0.5, -60.0, -3.2, 0.0F, 6.0F);
+                        return null;
+                    });
+                }
                 onServer(player -> {
                     HologramSpec spec = Holograms.get(player.serverLevel(), hologramId);
                     Holograms.save(player.serverLevel(), spec.withLayers(List.of(HologramLayer.text(cs[1], over, 1.2F))));
@@ -449,6 +459,8 @@ public final class HologramTextCheck {
             {"neontext", "[wave]NEON[/wave] [fire]FIRE[/fire]", "neontext"},
             {"diner", HologramText.sampleFor("diner"), "diner"},
             {"hacker", HologramText.sampleFor("hacker"), "hacker"},
+            {"neontext-back", "[wave]NEON[/wave] [fire]FIRE[/fire]", "neontext", "sides", "true"},
+            {"cyberpunk-back", "[wave]NEON[/wave] DISTRICT", "cyberpunk", "sides", "true"},
     };
 
     private static HologramCreatorScreen creator;
