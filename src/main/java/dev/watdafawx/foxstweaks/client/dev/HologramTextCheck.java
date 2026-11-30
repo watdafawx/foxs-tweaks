@@ -141,7 +141,7 @@ public final class HologramTextCheck {
                 mc.options.guiScale().set(2);
                 mc.resizeDisplay();
                 HologramEditorPrefs.setStartInCreator(true);
-                setLayer("sign");
+                setLayer("wooden");
                 wait(30, 8);
             }
             case 8 -> {
@@ -197,7 +197,7 @@ public final class HologramTextCheck {
                 wait(6, 17);
             }
             case 17 -> {
-                check("Background chip cycles twice", !"wood".equals(props().get("bg")), String.valueOf(props().get("bg")));
+                check("Background chip cycles twice", !"solid".equals(props().get("bg")), String.valueOf(props().get("bg")));
                 reveal("Frame (");
                 shot("creator-text-3-board.png");
                 wait(6, 18);

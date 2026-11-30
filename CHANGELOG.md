@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.67.0
+
+- **Shop signs and cyberpunk looks (text holograms):** `sign` is now a painted shop fascia (gold lettering on a bevelled green board); the old wooden sign is `wooden`. New looks: `cafe` (chalkboard), `diner` (neon script in a bulb frame), `cyberpunk` (pink-to-cyan neon over a dark grid, broken-tube flicker), `cyberticker` (scrolling neon ad board with a NET badge) and `hacker` (green terminal that types itself).
+
 ## 1.66.1
 
 - **Text hologram Creator panel:** shorter slider labels so they no longer sit under the slider track; the Creator panel is now covered by the text check (Look chip, Scroll, Background, Badge, `T` button).

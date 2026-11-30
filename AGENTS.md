@@ -1275,7 +1275,7 @@ real model poses, backward seeks, tick boundaries and instance isolation; the mo
 
 `HologramLayer.Kind.TEXT`: `id` is the text (the two characters `\n` = newline), everything else is string props with
 client-side defaults, normalised and capped in the common `HologramText` (`MAX_TEXT` 400, 8 lines, 48 props). `PRESETS`
-(sign, hanging, neon, billboard, ticker, led, marquee, retro, hazard, plain) are just prop maps; the Creator's Look chip
+(sign = shop fascia, cafe, diner, cyberpunk, cyberticker, hacker, neon, billboard, ticker, led, marquee, retro, hazard, wooden, hanging, plain) are just prop maps; the Creator's Look chip
 replaces the style and keeps the text unless it is still the preset's sample. Works on any server (no assets).
 
 - **Bake, then quads.** `HologramTextRenderer` paints with Java2D on the render thread into DynamicTextures: a **panel**

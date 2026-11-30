@@ -66,13 +66,19 @@ public final class HologramText {
     // ------------------------------------------------------------------ presets
 
     /** Looks the Creator and the command offer, in cycling order. */
-    public static final List<String> PRESETS = List.of("sign", "hanging", "neon", "billboard", "ticker", "led",
-            "marquee", "retro", "hazard", "plain");
+    public static final List<String> PRESETS = List.of("sign", "cafe", "diner", "cyberpunk", "cyberticker", "hacker", "neon", "billboard", "ticker",
+            "led", "marquee", "retro", "hazard", "wooden", "hanging", "plain");
 
     /** The sample text each preset shows, so picking a look on a fresh layer reads well straight away. */
     public static String sampleFor(String preset) {
         return switch (preset) {
-            case "sign" -> "WELCOME";
+            case "sign" -> "CORNER SHOP";
+            case "cafe" -> "Café Luna";
+            case "diner" -> "Joe's Diner";
+            case "cyberpunk" -> "NEON DISTRICT";
+            case "cyberticker" -> "MEGACORP NEWS :: NEW CHROME IN STOCK   //   RIPPERDOC OPEN 24H   //   STAY SHARP, CHOOM   //";
+            case "hacker" -> "SYSTEM ONLINE_";
+            case "wooden" -> "WELCOME";
             case "hanging" -> "OPEN";
             case "neon" -> "OPEN 24/7";
             case "billboard" -> "VISIT US\\nTODAY";
@@ -99,7 +105,39 @@ public final class HologramText {
     public static Map<String, String> preset(String name) {
         Map<String, String> m = new LinkedHashMap<>();
         switch (name == null ? "" : name.toLowerCase(Locale.ROOT)) {
-            case "sign" -> {
+            case "sign" -> { // a shop fascia
+                kv(m, "font", "serif", "b", "1", "size", "0.5", "color", "F2D27A", "edge", "2A1A00", "edgew", "0.03",
+                        "shadow", "1", "bg", "gradient", "bgc", "1F4A36", "bgc2", "0E2218", "frame", "bevel",
+                        "framec", "C9A34A", "framew", "0.08", "pad", "0.28", "round", "0.02", "slab", "1", "sides", "1");
+            }
+            case "cafe" -> { // chalkboard
+                kv(m, "font", "script", "b", "1", "size", "0.55", "color", "F4F1E8", "bg", "solid", "bgc", "26302B",
+                        "frame", "bevel", "framec", "8A5A2B", "framew", "0.09", "pad", "0.3", "round", "0.03",
+                        "slab", "1", "sides", "1");
+            }
+            case "diner" -> { // neon script in a bulb frame
+                kv(m, "font", "script", "b", "1", "size", "0.65", "color", "FF4A4A", "neon", "1", "glow", "0.85",
+                        "bg", "solid", "bgc", "10151C", "frame", "marquee", "framec", "FFF0C0", "framew", "0.12",
+                        "pad", "0.35", "round", "0.05", "lit", "1", "sides", "1");
+            }
+            case "cyberpunk" -> { // pink to cyan neon over a dark grid
+                kv(m, "font", "block", "b", "0", "size", "0.7", "color", "FF2AA0", "color2", "2AF0FF", "fill", "gradient",
+                        "neon", "1", "glow", "1", "bg", "grid", "bgc", "07000F", "bgc2", "3A0A66", "frame", "tube",
+                        "framec", "2AF0FF", "framew", "0.05", "pad", "0.3", "round", "0.04", "fx", "broken", "fxs", "1.2",
+                        "lit", "1", "sides", "1");
+            }
+            case "cyberticker" -> { // scrolling neon ad board with a NET badge
+                kv(m, "font", "mono", "b", "1", "size", "0.34", "color", "2AF0FF", "neon", "1", "glow", "0.8",
+                        "bg", "solid", "bgc", "06000F", "frame", "tube", "framec", "FF2AA0", "framew", "0.04",
+                        "pad", "0.1", "w", "7", "h", "0.45", "scroll", "left", "speed", "1.6", "gap", "2", "fade", "1",
+                        "badge", "NET", "badgec", "FF2AA0", "badgetc", "000000", "lit", "1", "sides", "1");
+            }
+            case "hacker" -> { // green terminal, typing
+                kv(m, "font", "mono", "b", "1", "size", "0.5", "color", "00FF66", "glow", "0.6", "bg", "grid",
+                        "bgc", "001A0A", "bgc2", "00552A", "frame", "line", "framec", "00FF66", "framew", "0.03",
+                        "pad", "0.25", "fx", "type", "fxs", "1", "lit", "1", "sides", "1");
+            }
+            case "wooden" -> {
                 kv(m, "font", "serif", "b", "1", "size", "0.42", "color", "2B1A0C", "bg", "wood", "bgc", "9A6A38",
                         "frame", "bevel", "framec", "5A3A1A", "framew", "0.07", "pad", "0.2", "round", "0.03",
                         "mount", "post", "mh", "1.1", "mc", "5A3A1A", "slab", "1", "sides", "1");
