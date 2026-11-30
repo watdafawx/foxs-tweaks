@@ -246,6 +246,7 @@ public final class HologramTextRenderer {
         // Per-letter drawing (only when some letter has a motion effect): one rect of the strip per visible letter.
         int gn, gtotal;
         float[] gx0, gx1, gy0, gy1; // blocks, from the strip's top-left
+        float[] gu0, gu1;           // each letter's u range in its texture (its own atlas cell, or its strip slice)
         int[] gfx, gord;            // effect mask and letter number (spaces count) of each rect
         int[] gmirror;              // the rect on the front that sits in the same column as this one on the back
     }
@@ -697,6 +698,10 @@ public final class HologramTextRenderer {
                 b.gy1 = new float[n];
                 b.gfx = new int[n];
                 b.gord = new int[n];
+                b.gu0 = new float[n];
+                b.gu1 = new float[n];
+                float[] sx0 = new float[n], sx1 = new float[n];
+                int[] gidx = new int[n];
                 int r = 0;
                 for (int i = 0; i < lines.length; i++) {
                     Line l = lines[i];
@@ -716,9 +721,45 @@ public final class HologramTextRenderer {
                             b.gy1[r] = bot / ppb;
                             b.gfx[r] = gfx[l.first + k];
                             b.gord[r] = l.first + k;
+                            sx0[r] = prev;
+                            sx1[r] = right;
+                            gidx[r] = l.first + k;
                             r++;
                         }
                         prev = right;
+                    }
+                }
+                // Each letter gets its own padded cell in an atlas, so its glow is never cut by the neighbour's slice and a
+                // letter moving alone drags only its own glow. Too wide an atlas keeps the shared strip (cut glow).
+                int atlasW = 0;
+                for (int k = 0; k < n; k++)
+                    atlasW += (int) Math.ceil(sx1[k] - sx0[k]) + 2 * marg;
+                if (atlasW <= MAX_STRIP_W) {
+                    BufferedImage atlas = new BufferedImage(Math.max(4, atlasW), stripH, BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D ag = atlas.createGraphics();
+                    int off = 0;
+                    for (int k = 0; k < n; k++) {
+                        int cw2 = (int) Math.ceil(sx1[k] - sx0[k]) + 2 * marg;
+                        BufferedImage cell = new BufferedImage(cw2, stripH, BufferedImage.TYPE_INT_ARGB);
+                        int gi = gidx[k];
+                        AffineTransform mv = AffineTransform.getTranslateInstance(marg - sx0[k], 0);
+                        List<Path2D.Float> moved = new ArrayList<>();
+                        for (Path2D.Float s : shapes(lines, xs, bl, g2 -> g2 == gi))
+                            moved.add(new Path2D.Float(s, mv));
+                        ink(cell, moved, c, gcol[gi], gedge[gi], fontPx, ppb, haloR);
+                        ag.drawImage(cell, off, 0, null);
+                        b.gu0[k] = off / (float) atlas.getWidth();
+                        b.gu1[k] = (off + cw2) / (float) atlas.getWidth();
+                        b.gx0[k] = (sx0[k] - marg) / ppb;
+                        b.gx1[k] = (sx1[k] + marg) / ppb;
+                        off += cw2;
+                    }
+                    ag.dispose();
+                    main = atlas;
+                } else {
+                    for (int k = 0; k < n; k++) {
+                        b.gu0[k] = b.gx0[k] / b.sw;
+                        b.gu1[k] = b.gx1[k] / b.sw;
                     }
                 }
                 // The back face (Both sides) is the same quads turned about the board's centre, so a letter there sits
@@ -1461,7 +1502,7 @@ public final class HologramTextRenderer {
             float cx = wx0 + (b.gx0[k] + b.gx1[k]) * 0.5F + dx, hw = (b.gx1[k] - b.gx0[k]) * 0.5F * sx;
             float cy = (y0 + y1) * 0.5F, hh = (y1 - y0) * 0.5F * sy;
             quad(vc, p, cx - hw, cy - hh, cx + hw, cy + hh, zStrip,
-                    b.gx0[k] / b.sw, b.gx1[k] / b.sw, b.gy0[k] / b.sh, b.gy1[k] / b.sh, col, col, col, col, light);
+                    b.gu0[k], b.gu1[k], b.gy0[k] / b.sh, b.gy1[k] / b.sh, col, col, col, col, light);
         }
     }
 

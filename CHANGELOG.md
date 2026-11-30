@@ -3,8 +3,8 @@
 ## Unreleased
 
 - **Text holograms, glow and board fixed:** the text was drawn before its board, so a letter's soft glow cut brick-coloured blobs (and holes where letters should be) out of the board. Each pass (board, bulbs, text, flicker) now draws in order, the glow no longer writes depth, and baked text is smoothed instead of nearest-filtered and baked at a higher resolution (`quality` 1-4 = 64 / 96 / 128 / 192 px per block, default 128).
+- **Letter effects:** each letter now has its own padded glow cell, so wave/bounce/etc. no longer show square seams at letter edges.
 - **Creator:** slider labels no longer run into their bars; right-click on any cycle control goes back one (same as Shift+click).
-- Known: with per-letter motion (wave, bounce...) each letter's glow is cut at its slice of the strip, so a faint seam can show where neighbours sit at different heights.
 
 ## 1.70.0
 
