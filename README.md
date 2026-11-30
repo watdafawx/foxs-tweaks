@@ -4,7 +4,7 @@ A NeoForge **1.21.1** quality-of-life, building, and performance mod built as **
 
 ## Contents
 
-- [Holograms](#holograms) (Blocks, Items, Mobs, Particles, Auras, Structures, Images/Videos, 3D Models, Paths, Player Bone Attach, Create Contraptions & Trains, Audio-Reactive)
+- [Holograms](#holograms) (Blocks, Items, Mobs, Particles, Auras, Structures, Images/Videos, 3D Models, Text, Paths, Player Bone Attach, Create Contraptions & Trains, Audio-Reactive)
 - [Biome Changer Wand & Terrain Flattener](#biome-changer-wand--terrain-flattener)
 - [ME Variant Crafter (AE2)](#me-variant-crafter-ae2)
 - [Attribute Dial](#attribute-dial)
@@ -36,6 +36,20 @@ Craft the **Hologram Wand** (`foxstweaks:hologram_wand`) to project decorative, 
   - **Images, GIFs, Videos & Streams** (drag-and-drop upload, online Wallhaven / Wikimedia / Openverse search, billboard facing, plus optional **WATERMeDIA** direct URL video & live stream playback).
   - **3D Models** (`.glb`, `.gltf` with external `.bin`/textures, `.obj`+`.mtl`, `.bbmodel`, optional Blender `.fbx`, and drop-a-`.zip` pack browser with folders, batch import, 3D thumbnails, and GPU VBO fast path).
 - **Editors & Management:** in-game **Creator** (simple editor with 3D Move/Rotate/Scale gizmos), **Studio** (groups, layers, keyframes), **Web Editor** (full timeline & asset library in your browser), **Content Picker** (Blocks, Items, Mobs, Particles, Effects tabs with `@mod`, `#tip`, `$tag`, `&id` search & 3D preview), and **Nearby Holograms** manager (right-click air with Wand or press the hotkey).
+- **Text Holograms:** signs, hanging signs, neon signs, billboards, news tickers, LED dot-matrix boards, marquees, retro and hazard signs, from one `T` layer. Pick a **Look**, then tune font, colour, gradient/rainbow fill, outline, glow, **scrolling** (any direction, bounce, loop gap, faded edges), effects (blink, pulse, flicker, broken neon, typing), **backgrounds** (solid, gradient, wood, metal, grid, stripes, checker), frames (line, double, bevel, tube, marquee bulbs), a ticker badge, LED dots, mounts (post, posts, chains), slab and billboard facing. Stored as text plus settings, so it works on any server. `/foxstweaks hologram text <preset> [text...]`.
+
+| Sign | Hanging | Neon |
+| --- | --- | --- |
+| ![Sign](docs/text-holograms/sign.png) | ![Hanging sign](docs/text-holograms/hanging.png) | ![Neon](docs/text-holograms/neon.png) |
+
+| Billboard | News ticker | LED board |
+| --- | --- | --- |
+| ![Billboard](docs/text-holograms/billboard.png) | ![Ticker](docs/text-holograms/ticker.png) | ![LED](docs/text-holograms/led.png) |
+
+| Marquee | Creator: text panel | Creator: board and extras |
+| --- | --- | --- |
+| ![Marquee](docs/text-holograms/marquee.png) | ![Creator text panel](docs/text-holograms/creator-top.png) | ![Creator extras](docs/text-holograms/creator-extras.png) |
+
 - **Motion, Paths & Audio:** multi-waypoint **Hologram Paths** (Loop / Ping-Pong, Catmull-Rom Smooth, Face movement, auto-walk on entities & 3D models, `K` to drop waypoints while flying), **Walk-in Reveal** animations, and **Music/Audio-Reactive** modulation (jukebox, game music, or opt-in system audio).
 - **Player-Attached Holograms:** attach to `Position`, `Body`, `Head`, `R-Hand`, `L-Hand`, `R-Leg`, or `L-Leg` with live Emotecraft / `playerAnimator` / PAL bone tracking, Shrink/Pehkui `Scale with me`, 1st-person hide toggle, and 1-click presets (`Halo`, `Back`, `R-Hand`, `L-Hand`, `Pet`).
 - **Create Contraptions & Trains (optional Create integration):** holograms inside, on top of, or floating beside a Create contraption **auto-capture on assemble** (floor-standing holograms next to a contraption are never stolen), move and rotate smoothly via Create's own `applyLocalTransforms` at zero per-tick server cost, and bake their rotated position and orientation back to world space on **disassemble**. Works on bearings, pistons, gantries, minecart contraptions, and trains (tracks `(trainId, carriageIndex)` across chunk reloads and portals).

@@ -1125,7 +1125,7 @@ public final class HologramCreatorScreen extends Screen {
                 TextOpt.flag("Shadow", "shadow", "0"), TextOpt.flag("Neon", "neon", "0"));
         y = propSlider(g, mx, my, layer, sel, x, y, w, "Size", "size", 0.5F, 0.1F, 4.0F, 0.05F, "Letter height in blocks.");
         y = propSlider(g, mx, my, layer, sel, x, y, w, "Glow", "glow", 0.0F, 0.0F, 1.0F, 0.05F, "Soft glow around the letters.");
-        y = propSlider(g, mx, my, layer, sel, x, y, w, "Line gap", "ls", 1.0F, 0.8F, 2.0F, 0.05F, "Space between lines.");
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Gap", "ls", 1.0F, 0.8F, 2.0F, 0.05F, "Space between lines.");
 
         textHeading(g, "MOTION", x, y);
         y += 11;
@@ -1133,9 +1133,9 @@ public final class HologramCreatorScreen extends Screen {
                 TextOpt.of("Scroll", "scroll", "none", "none|left|right|up|down|bounce"),
                 TextOpt.of("Effect", "fx", "none", "none|blink|pulse|flicker|broken|type"),
                 TextOpt.flag("Edge fade", "fade", "1"), TextOpt.flag("Lit", "lit", "0"));
-        y = propSlider(g, mx, my, layer, sel, x, y, w, "Scroll speed", "speed", 1.0F, 0.1F, 8.0F, 0.1F, "Blocks per second.");
-        y = propSlider(g, mx, my, layer, sel, x, y, w, "Loop gap", "gap", 1.0F, 0.0F, 6.0F, 0.1F, "Empty space before a ticker repeats.");
-        y = propSlider(g, mx, my, layer, sel, x, y, w, "Effect speed", "fxs", 1.0F, 0.1F, 6.0F, 0.1F, "Blink, pulse and flicker rate.");
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Speed", "speed", 1.0F, 0.1F, 8.0F, 0.1F, "Blocks per second.");
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Loop", "gap", 1.0F, 0.0F, 6.0F, 0.1F, "Empty space before a ticker repeats.");
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "FX rate", "fxs", 1.0F, 0.1F, 6.0F, 0.1F, "Blink, pulse and flicker rate.");
 
         textHeading(g, "BOARD", x, y);
         y += 11;
@@ -1146,10 +1146,10 @@ public final class HologramCreatorScreen extends Screen {
                 TextOpt.colour("Frame colour", "framec", "C8C8C8"));
         y = propSlider(g, mx, my, layer, sel, x, y, w, "Width", "w", 0.0F, 0.0F, 24.0F, 0.25F, "Window width in blocks. 0 fits the text (a scrolling board uses 6).");
         y = propSlider(g, mx, my, layer, sel, x, y, w, "Height", "h", 0.0F, 0.0F, 12.0F, 0.1F, "Window height in blocks. 0 fits the text.");
-        y = propSlider(g, mx, my, layer, sel, x, y, w, "Bg opacity", "bga", 1.0F, 0.0F, 1.0F, 0.05F, "Background opacity.");
-        y = propSlider(g, mx, my, layer, sel, x, y, w, "Rounding", "round", 0.0F, 0.0F, 0.6F, 0.02F, "Corner radius.");
-        y = propSlider(g, mx, my, layer, sel, x, y, w, "Padding", "pad", 0.15F, 0.0F, 1.0F, 0.05F, "Space around the text.");
-        y = propSlider(g, mx, my, layer, sel, x, y, w, "Frame width", "framew", 0.06F, 0.01F, 0.4F, 0.01F, "Frame thickness.");
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Opacity", "bga", 1.0F, 0.0F, 1.0F, 0.05F, "Background opacity.");
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Round", "round", 0.0F, 0.0F, 0.6F, 0.02F, "Corner radius.");
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Pad", "pad", 0.15F, 0.0F, 1.0F, 0.05F, "Space around the text.");
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Border", "framew", 0.06F, 0.01F, 0.4F, 0.01F, "Frame thickness.");
 
         textHeading(g, "EXTRAS", x, y);
         y += 11;
@@ -1161,7 +1161,7 @@ public final class HologramCreatorScreen extends Screen {
                 TextOpt.flag("Slab", "slab", "0"), TextOpt.flag("Both sides", "sides", "0"),
                 TextOpt.of("Facing", "bb", "fixed", "fixed|face|facey"), TextOpt.of("Quality", "q", "3", "1|2|3|4"));
         if (!layer.props().getOrDefault("matrix", "none").equals("none"))
-            y = propSlider(g, mx, my, layer, sel, x, y, w, "LED rows", "rows", 9.0F, 5.0F, 24.0F, 1.0F, "Dot rows. More rows = finer letters.");
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Rows", "rows", 9.0F, 5.0F, 24.0F, 1.0F, "Dot rows. More rows = finer letters.");
         return y;
     }
 

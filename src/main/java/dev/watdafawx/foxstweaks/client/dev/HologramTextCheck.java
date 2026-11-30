@@ -2,6 +2,8 @@ package dev.watdafawx.foxstweaks.client.dev;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.logging.LogUtils;
+import dev.watdafawx.foxstweaks.client.HologramCreatorScreen;
+import dev.watdafawx.foxstweaks.client.HologramEditorPrefs;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
 import dev.watdafawx.foxstweaks.hologram.HologramSpec;
 import dev.watdafawx.foxstweaks.hologram.HologramText;
@@ -130,12 +132,135 @@ public final class HologramTextCheck {
                 next(presets);
             }
             case 7 -> {
+                // Creator phase: a big window so the panel is readable.
+                try {
+                    mc.getWindow().setWindowed(1920, 1080);
+                } catch (Throwable t) {
+                    LOG.warn("could not resize the window", t);
+                }
+                mc.options.guiScale().set(2);
+                mc.resizeDisplay();
+                HologramEditorPrefs.setStartInCreator(true);
+                setLayer("sign");
+                wait(30, 8);
+            }
+            case 8 -> {
+                onServer(player -> {
+                    player.server.getCommands().performPrefixedCommand(
+                            player.createCommandSourceStack().withPermission(4), "foxstweaks hologram edit " + hologramId);
+                    return null;
+                });
+                wait(20, 9);
+            }
+            case 9 -> {
+                creator = mc.screen instanceof HologramCreatorScreen c ? c : null;
+                check("edit opens the Creator on a text layer", creator != null, String.valueOf(mc.screen));
+                if (creator == null) {
+                    finish();
+                    stage = 99;
+                    return;
+                }
+                shot("creator-text-1-top.png");
+                wait(10, 10);
+            }
+            case 10 -> { // Look chip twice: sign -> hanging
+                click("Sign, hanging", 0);
+                wait(4, 11);
+            }
+            case 11 -> {
+                click("Sign, hanging", 0);
+                wait(6, 12);
+            }
+            case 12 -> {
+                String font = props().getOrDefault("font", "");
+                check("Look chip applies a preset (hanging = script font)", font.equals("script"), "font=" + font);
+                check("Look chip keeps the sample text swapped", HologramText.isSample(layerId()), layerId());
+                shot("creator-text-2-hanging.png");
+                reveal("Scroll (");
+                wait(4, 13);
+            }
+            case 13 -> {
+                click("Scroll (", 0);
+                wait(6, 14);
+            }
+            case 14 -> {
+                check("Scroll chip cycles none -> left", "left".equals(props().get("scroll")), String.valueOf(props().get("scroll")));
+                reveal("Background (");
+                wait(4, 15);
+            }
+            case 15 -> {
+                click("Background (", 0);
+                wait(4, 16);
+            }
+            case 16 -> {
+                click("Background (", 0);
+                wait(6, 17);
+            }
+            case 17 -> {
+                check("Background chip cycles twice", !"wood".equals(props().get("bg")), String.valueOf(props().get("bg")));
+                reveal("Frame (");
+                shot("creator-text-3-board.png");
+                wait(6, 18);
+            }
+            case 18 -> {
+                click("Frame (", 0);
+                wait(4, 19);
+            }
+            case 19 -> {
+                reveal("Badge (");
+                wait(4, 20);
+            }
+            case 20 -> {
+                click("Badge (", 0);
+                wait(6, 21);
+            }
+            case 21 -> {
+                check("Badge chip sets a badge", !props().getOrDefault("badge", "").isEmpty(), String.valueOf(props().get("badge")));
+                shot("creator-text-4-extras.png");
+                wait(4, 22);
+            }
+            case 22 -> {
+                int before = creator.editor().current().layers().size();
+                // the T button in the layer icon row adds a fresh text layer
+                boolean ok = creator.devClick("Add text", 0);
+                check("T button clickable", ok, "not found");
+                layersBefore = before;
+                wait(8, 23);
+            }
+            case 23 -> {
+                int now = creator.editor().current().layers().size();
+                check("T button adds a text layer", now == layersBefore + 1, layersBefore + " -> " + now);
+                shot("creator-text-5-added.png");
+                wait(4, 24);
+            }
+            case 24 -> {
                 finish();
                 stage = 99;
             }
             default -> {
             }
         }
+    }
+
+    private static HologramCreatorScreen creator;
+    private static int layersBefore;
+
+    private static java.util.Map<String, String> props() {
+        return creator.editor().current().layers().get(0).props();
+    }
+
+    private static String layerId() {
+        return creator.editor().current().layers().get(0).id();
+    }
+
+    private static void click(String tooltip, int button) {
+        if (!creator.devClick(tooltip, button))
+            check("control clickable: " + tooltip, false, "not found or out of view");
+    }
+
+    private static void reveal(String tooltip) {
+        if (!creator.devReveal(tooltip))
+            check("control exists: " + tooltip, false, "not found");
     }
 
     private static void next(List<String> presets) {
