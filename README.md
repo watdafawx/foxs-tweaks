@@ -54,6 +54,12 @@ Craft the **Hologram Wand** (`foxstweaks:hologram_wand`) to project decorative, 
 | --- | --- | --- |
 | ![LED](docs/text-holograms/led.png) | ![Marquee](docs/text-holograms/marquee.png) | ![Creator text panel](docs/text-holograms/creator-top.png) |
 
+Just the lettering, no board (`plain`, `neontext`, `cybertext`, `shoptext`; any look also goes bare with Background, Frame and Mount set to `none` and Slab off):
+
+| Neon text | Cyberpunk text | Shop lettering |
+| --- | --- | --- |
+| ![Neon text](docs/text-holograms/neontext.png) | ![Cyberpunk text](docs/text-holograms/cybertext.png) | ![Shop lettering](docs/text-holograms/shoptext.png) |
+
 - **Motion, Paths & Audio:** multi-waypoint **Hologram Paths** (Loop / Ping-Pong, Catmull-Rom Smooth, Face movement, auto-walk on entities & 3D models, `K` to drop waypoints while flying), **Walk-in Reveal** animations, and **Music/Audio-Reactive** modulation (jukebox, game music, or opt-in system audio).
 - **Player-Attached Holograms:** attach to `Position`, `Body`, `Head`, `R-Hand`, `L-Hand`, `R-Leg`, or `L-Leg` with live Emotecraft / `playerAnimator` / PAL bone tracking, Shrink/Pehkui `Scale with me`, 1st-person hide toggle, and 1-click presets (`Halo`, `Back`, `R-Hand`, `L-Hand`, `Pet`).
 - **Create Contraptions & Trains (optional Create integration):** holograms inside, on top of, or floating beside a Create contraption **auto-capture on assemble** (floor-standing holograms next to a contraption are never stolen), move and rotate smoothly via Create's own `applyLocalTransforms` at zero per-tick server cost, and bake their rotated position and orientation back to world space on **disassemble**. Works on bearings, pistons, gantries, minecart contraptions, and trains (tracks `(trainId, carriageIndex)` across chunk reloads and portals).

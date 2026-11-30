@@ -67,7 +67,7 @@ public final class HologramText {
 
     /** Looks the Creator and the command offer, in cycling order. */
     public static final List<String> PRESETS = List.of("sign", "cafe", "diner", "cyberpunk", "cyberticker", "hacker", "neon", "billboard", "ticker",
-            "led", "marquee", "retro", "hazard", "wooden", "hanging", "plain");
+            "led", "marquee", "retro", "hazard", "wooden", "hanging", "plain", "neontext", "cybertext", "shoptext");
 
     /** The sample text each preset shows, so picking a look on a fresh layer reads well straight away. */
     public static String sampleFor(String preset) {
@@ -87,6 +87,9 @@ public final class HologramText {
             case "marquee" -> "NOW SHOWING";
             case "retro" -> "PLAYER ONE";
             case "hazard" -> "DANGER";
+            case "neontext" -> "OPEN 24/7";
+            case "cybertext" -> "NEON DISTRICT";
+            case "shoptext" -> "CORNER SHOP";
             default -> SAMPLE;
         };
     }
@@ -186,6 +189,19 @@ public final class HologramText {
                 kv(m, "font", "block", "b", "0", "size", "0.6", "color", "FFFFFF", "edge", "000000", "edgew", "0.05",
                         "bg", "stripes", "bgc", "FFC800", "bgc2", "111111", "frame", "line", "framec", "111111",
                         "framew", "0.06", "pad", "0.25", "fx", "blink", "fxs", "1", "sides", "1");
+            }
+            // The three below are lettering only: no background, frame, slab or mount.
+            case "neontext" -> {
+                kv(m, "font", "round", "b", "0", "size", "0.62", "color", "FF2AA0", "neon", "1", "glow", "0.95",
+                        "lit", "1", "sides", "1");
+            }
+            case "cybertext" -> {
+                kv(m, "font", "block", "b", "0", "size", "0.7", "color", "FF2AA0", "color2", "2AF0FF", "fill", "gradient",
+                        "neon", "1", "glow", "1", "fx", "broken", "fxs", "1.2", "lit", "1", "sides", "1");
+            }
+            case "shoptext" -> {
+                kv(m, "font", "serif", "b", "1", "size", "0.5", "color", "F2D27A", "edge", "2A1A00", "edgew", "0.03",
+                        "shadow", "1", "lit", "1", "sides", "1");
             }
             default -> {
                 kv(m, "font", "sans", "b", "1", "size", "0.5", "color", "FFFFFF", "shadow", "1", "lit", "1");

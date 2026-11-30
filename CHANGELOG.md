@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.68.0
+
+- **Board-less text looks:** `neontext` (glowing neon letters), `cybertext` (pink-to-cyan neon letters) and `shoptext` (gold shop lettering) draw just the letters, with no background, frame, slab or mount. `plain` was already bare. Any look can also go bare by setting Background, Frame and Mount to `none` and Slab off.
+
 ## 1.67.0
 
 - **Shop signs and cyberpunk looks (text holograms):** `sign` is now a painted shop fascia (gold lettering on a bevelled green board); the old wooden sign is `wooden`. New looks: `cafe` (chalkboard), `diner` (neon script in a bulb frame), `cyberpunk` (pink-to-cyan neon over a dark grid, broken-tube flicker), `cyberticker` (scrolling neon ad board with a NET badge) and `hacker` (green terminal that types itself).

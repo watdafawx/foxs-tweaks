@@ -1111,7 +1111,7 @@ public final class HologramCreatorScreen extends Screen {
                 String text = HologramText.isSample(l.id()) ? HologramText.sampleFor(next) : l.id();
                 return l.withContent(l.kind(), text, m, l.data());
             });
-        }).tooltip = "Sign, hanging sign, neon, billboard, news ticker, LED board, marquee, retro, hazard, plain. Replaces the style, keeps your text.";
+        }).tooltip = "Sign, hanging sign, neon, billboard, news ticker, LED board, marquee, retro, hazard, plain, and board-less neontext / cybertext / shoptext. Replaces the style, keeps your text.";
         y += ROW + 2;
 
         textHeading(g, "TEXT", x, y);
