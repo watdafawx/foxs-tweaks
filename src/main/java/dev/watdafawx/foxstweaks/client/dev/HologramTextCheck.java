@@ -272,7 +272,63 @@ public final class HologramTextCheck {
                 String id = layerId();
                 check("Wave chip wraps the text in tags", id.startsWith("[wave]") && id.endsWith("[/wave]"), id);
                 shot("creator-text-6-letters.png");
-                wait(6, 22);
+                plainText = dev.watdafawx.foxstweaks.hologram.HologramTextMarkup.strip(id);
+                creator.devSelectText(6, 9); // first three letters, inside the [wave] pair
+                wait(4, 42);
+            }
+            case 42 -> {
+                click("Select letters in the text box, then click: wraps them in a colour tag", 0);
+                wait(6, 43);
+            }
+            case 43 -> {
+                String id = layerId();
+                check("Colour chip wraps only the selection", id.matches("(?s)\\[wave]\\[c=[0-9A-Fa-f]{6}].{3}\\[/c].*\\[/wave]"), id);
+                check("tag wrap keeps the letters", dev.watdafawx.foxstweaks.hologram.HologramTextMarkup.strip(id).equals(plainText), id);
+                wait(2, 44);
+            }
+            case 44 -> {
+                click("Select letters in the text box, then click: wraps them in an outline tag", 0);
+                wait(6, 45);
+            }
+            case 45 -> {
+                String id = layerId();
+                check("Outline chip wraps the whole text with nothing selected", id.startsWith("[e=") && id.endsWith("[/e]") && id.contains("[wave]"), id);
+                wait(2, 46);
+            }
+            case 46 -> {
+                click("Remove every tag", 0);
+                wait(6, 47);
+            }
+            case 47 -> {
+                check("Clear tags removes them all", layerId().equals(plainText), layerId() + " vs " + plainText);
+                var p = dev.watdafawx.foxstweaks.hologram.HologramTextMarkup.parse("[wave]TOP\\nBOTTOM[/wave]");
+                check("hand-typed tag runs across a line break", p.lines.length == 2
+                        && p.styles[0][0].fx() == dev.watdafawx.foxstweaks.hologram.HologramTextMarkup.WAVE
+                        && p.styles[1][5].fx() == dev.watdafawx.foxstweaks.hologram.HologramTextMarkup.WAVE, String.join("|", p.lines));
+                guiScale(3);
+                wait(10, 48);
+            }
+            case 48 -> {
+                check("window really is at GUI scale 3", mc.getWindow().getGuiScale() == 3, String.valueOf(mc.getWindow().getGuiScale()));
+                reveal("Remove every tag");
+                wait(4, 49);
+            }
+            case 49 -> {
+                check("Letters chips reachable at GUI scale 3", creator.devClick("Remove every tag", 1), "Clear tags not in view");
+                shot("creator-text-s3-letters.png");
+                guiScale(4);
+                wait(10, 50);
+            }
+            case 50 -> {
+                check("window really is at GUI scale 4", mc.getWindow().getGuiScale() == 4, String.valueOf(mc.getWindow().getGuiScale()));
+                reveal("Remove every tag");
+                wait(4, 51);
+            }
+            case 51 -> {
+                check("Letters chips reachable at GUI scale 4", creator.devClick("Remove every tag", 1), "Clear tags not in view");
+                shot("creator-text-s4-letters.png");
+                guiScale(2);
+                wait(10, 22);
             }
             case 22 -> {
                 int before = creator.editor().current().layers().size();
@@ -299,6 +355,12 @@ public final class HologramTextCheck {
 
     private static HologramCreatorScreen creator;
     private static int layersBefore;
+    private static String plainText = "";
+
+    private static void guiScale(int n) {
+        Minecraft.getInstance().options.guiScale().set(n);
+        Minecraft.getInstance().resizeDisplay();
+    }
 
     private static java.util.Map<String, String> props() {
         return creator.editor().current().layers().get(0).props();

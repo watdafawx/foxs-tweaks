@@ -1179,7 +1179,7 @@ public final class HologramCreatorScreen extends Screen {
                 wrapText(open, tg[2]);
             }).tooltip = tg[1] != null && tg[1].isEmpty()
                     ? "Remove every tag from the text."
-                    : "Select letters in the text box, then click: wraps them in " + (tg[1] == null ? "a colour tag (each click picks the next colour)" : tg[1])
+                    : "Select letters in the text box, then click: wraps them in " + (tg[1] == null ? (tg[2].equals("[/c]") ? "a colour tag" : "an outline tag") + " (each click picks the next colour)" : tg[1])
                             + ". With nothing selected it wraps the whole text. Tags can be typed by hand too.";
         }
         y += ((tags.length + 1) / 2) * (ROW + 2);
@@ -2446,6 +2446,12 @@ public final class HologramCreatorScreen extends Screen {
     public void devRecordFits() {
         this.recordFits = true;
         this.fits.clear();
+    }
+
+    /** Dev check: select characters {@code from..to} in the text layer's text box, as a drag would. */
+    public void devSelectText(int from, int to) {
+        this.textBox.setCursorPosition(to);
+        this.textBox.setHighlightPos(from);
     }
 
     public List<TextFit> devFits() {
