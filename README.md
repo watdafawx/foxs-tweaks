@@ -60,11 +60,23 @@ Just the lettering, no board (`plain`, `neontext`, `cybertext`, `shoptext`; any 
 | --- | --- | --- |
 | ![Neon text](docs/text-holograms/neontext.png) | ![Cyberpunk text](docs/text-holograms/cybertext.png) | ![Shop lettering](docs/text-holograms/shoptext.png) |
 
-**Per-letter styles and motion.** Tags in the text style single letters or words: `[c=FF0000]red[/c]`, `[e=000000]outline[/e]`, and motion `[wave]`, `[bounce]`, `[shake]`, `[rainbow]`, `[drop]` (close with `[/wave]` and so on; tags nest, an unclosed tag lasts to the end, anything unrecognised stays literal text). The Creator's *Letters* section has the same as buttons: select letters in the text box and click, or click with nothing selected to wrap everything. *All letters* applies one effect to the whole text, with speed and amount sliders. Letter motion needs a still text (no scrolling, LED dots, type or broken-tube effect).
+Looks with built-in letter motion or a new board (`gold`, `frost`, `inferno`, `graffiti`, `bubble`, `horror`, `outrun`, `subtitle`, `glitch`):
+
+| Gold | Frost | Inferno |
+| --- | --- | --- |
+| ![Gold](docs/text-holograms/gold.png) | ![Frost](docs/text-holograms/frost.png) | ![Inferno](docs/text-holograms/inferno.png) |
+| **Graffiti** | **Bubble** | **Horror** |
+| ![Graffiti](docs/text-holograms/graffiti.png) | ![Bubble](docs/text-holograms/bubble.png) | ![Horror](docs/text-holograms/horror.png) |
+| **Outrun** | **Subtitle** | **Glitch** |
+| ![Outrun](docs/text-holograms/outrun.png) | ![Subtitle](docs/text-holograms/subtitle.png) | ![Glitch](docs/text-holograms/glitch.png) |
+
+**Per-letter styles and motion.** Tags in the text style single letters or words: `[c=FF0000]red[/c]`, `[e=000000]outline[/e]`, and motion `[wave]`, `[bounce]`, `[shake]`, `[rainbow]`, `[drop]`, `[pulse]` (letters swell in turn), `[type]` (typewriter, loops), `[glitch]` (bursts of jitter and cyan/magenta tint), `[flip]` (letters turn around), `[fire]` (flickering orange) and `[flicker]` (letters blink on their own) (close with `[/wave]` and so on; tags nest, an unclosed tag lasts to the end, anything unrecognised stays literal text). The Creator's *Letters* section has the same as buttons: select letters in the text box and click, or click with nothing selected to wrap everything. *All letters* applies one effect to the whole text, with speed and amount sliders. Letter motion needs a still text (no scrolling, LED dots, type or broken-tube effect).
 
 | Wave (`[wave]WAVY TEXT[/wave]`) | Colours, outline, rainbow |
 | --- | --- |
 | ![Wave](docs/text-holograms/letters-wave.png) | ![Letter colours](docs/text-holograms/letters-colour.png) |
+
+![More letter effects](docs/text-holograms/letters-more.png)
 
 - **Motion, Paths & Audio:** multi-waypoint **Hologram Paths** (Loop / Ping-Pong, Catmull-Rom Smooth, Face movement, auto-walk on entities & 3D models, `K` to drop waypoints while flying), **Walk-in Reveal** animations, and **Music/Audio-Reactive** modulation (jukebox, game music, or opt-in system audio).
 - **Player-Attached Holograms:** attach to `Position`, `Body`, `Head`, `R-Hand`, `L-Hand`, `R-Leg`, or `L-Leg` with live Emotecraft / `playerAnimator` / PAL bone tracking, Shrink/Pehkui `Scale with me`, 1st-person hide toggle, and 1-click presets (`Halo`, `Back`, `R-Hand`, `L-Hand`, `Pet`).

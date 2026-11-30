@@ -67,7 +67,8 @@ public final class HologramText {
 
     /** Looks the Creator and the command offer, in cycling order. */
     public static final List<String> PRESETS = List.of("sign", "cafe", "diner", "cyberpunk", "cyberticker", "hacker", "neon", "billboard", "ticker",
-            "led", "marquee", "retro", "hazard", "wooden", "hanging", "plain", "neontext", "cybertext", "shoptext");
+            "led", "marquee", "retro", "hazard", "wooden", "hanging", "plain", "neontext", "cybertext", "shoptext", "gold", "frost",
+            "inferno", "graffiti", "bubble", "horror", "outrun", "subtitle", "glitch");
 
     /** The sample text each preset shows, so picking a look on a fresh layer reads well straight away. */
     public static String sampleFor(String preset) {
@@ -90,6 +91,15 @@ public final class HologramText {
             case "neontext" -> "OPEN 24/7";
             case "cybertext" -> "NEON DISTRICT";
             case "shoptext" -> "CORNER SHOP";
+            case "gold" -> "GRAND OPENING";
+            case "frost" -> "FROSTBITE";
+            case "inferno" -> "INFERNO";
+            case "graffiti" -> "Tag Team";
+            case "bubble" -> "Bouncy!";
+            case "horror" -> "BEHIND YOU";
+            case "outrun" -> "OUTRUN 1986";
+            case "subtitle" -> "Subtitles type out one letter at a time";
+            case "glitch" -> "SIGNAL LOST";
             default -> SAMPLE;
         };
     }
@@ -202,6 +212,46 @@ public final class HologramText {
             case "shoptext" -> {
                 kv(m, "font", "serif", "b", "1", "size", "0.5", "color", "F2D27A", "edge", "2A1A00", "edgew", "0.03",
                         "shadow", "1", "lit", "1", "sides", "1");
+            }
+            case "gold" -> { // luxury: gold gradient lettering on black, double frame
+                kv(m, "font", "serif", "b", "1", "size", "0.55", "color", "F6D774", "color2", "B8862B", "fill", "gradient",
+                        "edge", "3A2600", "edgew", "0.03", "shadow", "1", "bg", "solid", "bgc", "0B0B0B", "frame", "double",
+                        "framec", "D4AF37", "framew", "0.06", "pad", "0.3", "round", "0.02", "slab", "1", "lit", "1", "sides", "1");
+            }
+            // Board-less, with a built-in letter effect (lfx) so the letters move on their own.
+            case "frost" -> {
+                kv(m, "font", "round", "b", "0", "size", "0.62", "color", "D8F6FF", "color2", "4FC3FF", "fill", "gradient",
+                        "neon", "1", "glow", "0.8", "lfx", "pulse", "lfxs", "0.6", "lfxa", "0.5", "lit", "1", "sides", "1");
+            }
+            case "inferno" -> {
+                kv(m, "font", "block", "b", "0", "size", "0.7", "color", "FFD23A", "edge", "2A0500", "edgew", "0.03",
+                        "glow", "0.7", "lfx", "fire", "lfxs", "1.2", "lit", "1", "sides", "1");
+            }
+            case "graffiti" -> {
+                kv(m, "font", "script", "b", "1", "size", "0.7", "fill", "rainbow", "edge", "000000", "edgew", "0.05",
+                        "shadow", "1", "lit", "1", "sides", "1");
+            }
+            case "bubble" -> {
+                kv(m, "font", "round", "b", "1", "size", "0.6", "color", "7CFFB0", "edge", "0B3D2A", "edgew", "0.04",
+                        "shadow", "1", "lfx", "bounce", "lfxs", "0.8", "lit", "1", "sides", "1");
+            }
+            case "horror" -> {
+                kv(m, "font", "serif", "b", "1", "size", "0.6", "color", "B3121A", "edge", "000000", "edgew", "0.04",
+                        "glow", "0.5", "lfx", "flicker", "lfxs", "1.5", "lit", "1", "sides", "1");
+            }
+            case "outrun" -> {
+                kv(m, "font", "block", "b", "0", "size", "0.7", "color", "00F0FF", "color2", "FF00C8", "fill", "gradient",
+                        "edge", "1A0033", "edgew", "0.03", "neon", "1", "glow", "0.7", "lfx", "pulse", "lfxs", "0.7",
+                        "lit", "1", "sides", "1");
+            }
+            case "subtitle" -> { // a dark caption bar, typed out in a loop
+                kv(m, "font", "sans", "b", "1", "size", "0.35", "color", "FFFFFF", "shadow", "1", "bg", "solid",
+                        "bgc", "000000", "bga", "0.6", "round", "0.08", "pad", "0.12", "lfx", "type", "lfxs", "1.5",
+                        "lit", "1", "sides", "1");
+            }
+            case "glitch" -> {
+                kv(m, "font", "mono", "b", "1", "size", "0.6", "color", "2AF0FF", "edge", "FF2AA0", "edgew", "0.02",
+                        "glow", "0.6", "lfx", "glitch", "lfxs", "1.2", "lit", "1", "sides", "1");
             }
             default -> {
                 kv(m, "font", "sans", "b", "1", "size", "0.5", "color", "FFFFFF", "shadow", "1", "lit", "1");

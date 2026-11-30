@@ -1107,7 +1107,7 @@ public final class HologramCreatorScreen extends Screen {
             this.textUndoMs = now;
             this.editor.creatorUpdateLayer(sel, l -> l.withContent(l.kind(), text.isEmpty() ? " " : text, l.props(), l.data()));
         });
-        hit(x, y, w, 13).tooltip = "Type the text. Write \\n for a new line. Tags style single letters: [c=FF0000]red[/c] [e=000000]outline[/e] [wave] [bounce] [shake] [rainbow] [drop] (close with [/wave] ...).";
+        hit(x, y, w, 13).tooltip = "Type the text. Write \\n for a new line. Tags style single letters: [c=FF0000]red[/c] [e=000000]outline[/e] [wave] [bounce] [shake] [rainbow] [drop] [pulse] [type] [glitch] [flip] [fire] [flicker] (close with [/wave] ...).";
         y += 16;
 
         // look presets
@@ -1123,7 +1123,7 @@ public final class HologramCreatorScreen extends Screen {
                 String text = HologramText.isSample(l.id()) ? HologramText.sampleFor(next) : l.id();
                 return l.withContent(l.kind(), text, m, l.data());
             });
-        }).tooltip = "Sign, hanging sign, neon, billboard, news ticker, LED board, marquee, retro, hazard, plain, and board-less neontext / cybertext / shoptext. Replaces the style, keeps your text.";
+        }).tooltip = "Sign, hanging sign, neon, billboard, news ticker, LED board, marquee, retro, hazard, plain, board-less neontext / cybertext / shoptext, gold, and moving looks (frost, inferno, graffiti, bubble, horror, outrun, subtitle, glitch). Replaces the style, keeps your text.";
         y += ROW + 2;
 
         textHeading(g, "TEXT", x, y);
@@ -1152,12 +1152,14 @@ public final class HologramCreatorScreen extends Screen {
         textHeading(g, "LETTERS", x, y);
         y += 11;
         y = textOptions(g, mx, my, layer, sel, x, y, w,
-                TextOpt.of("All letters", "lfx", "none", "none|wave|bounce|shake|rainbow|drop"));
+                TextOpt.of("All letters", "lfx", "none", "none|wave|bounce|shake|rainbow|drop|pulse|type|glitch|flip|fire|flicker"));
         y = propSlider(g, mx, my, layer, sel, x, y, w, "Letter speed", "lfxs", 1.0F, 0.1F, 6.0F, 0.1F, "Speed of the letter effects.");
         y = propSlider(g, mx, my, layer, sel, x, y, w, "Amount", "lfxa", 1.0F, 0.2F, 3.0F, 0.1F, "How far the letters move.");
         String[][] tags = { { "Wave", "[wave]", "[/wave]" }, { "Bounce", "[bounce]", "[/bounce]" },
                 { "Shake", "[shake]", "[/shake]" }, { "Rainbow", "[rainbow]", "[/rainbow]" },
-                { "Drop in", "[drop]", "[/drop]" }, { "Colour", null, "[/c]" }, { "Outline", null, "[/e]" },
+                { "Drop in", "[drop]", "[/drop]" }, { "Pulse", "[pulse]", "[/pulse]" }, { "Typewriter", "[type]", "[/type]" },
+                { "Glitch", "[glitch]", "[/glitch]" }, { "Flip", "[flip]", "[/flip]" }, { "Fire", "[fire]", "[/fire]" },
+                { "Flicker", "[flicker]", "[/flicker]" }, { "Colour", null, "[/c]" }, { "Outline", null, "[/e]" },
                 { "Clear tags", "", "" } };
         int cwTag = (w - 4) / 2;
         for (int i = 0; i < tags.length; i++) {

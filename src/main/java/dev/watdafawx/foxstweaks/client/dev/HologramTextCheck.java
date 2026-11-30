@@ -173,6 +173,41 @@ public final class HologramTextCheck {
             }
             case 37 -> {
                 check("drop-in draws", diff(baseline, pixels("letters-drop.png")) > 50, "no change");
+                var q = dev.watdafawx.foxstweaks.hologram.HologramTextMarkup.parse("[pulse]a[/pulse][type]b[/type][glitch]c[/glitch][flip]d[/flip][fire]e[/fire][flicker]f[/flicker]");
+                int[] want = { dev.watdafawx.foxstweaks.hologram.HologramTextMarkup.PULSE, dev.watdafawx.foxstweaks.hologram.HologramTextMarkup.TYPE,
+                        dev.watdafawx.foxstweaks.hologram.HologramTextMarkup.GLITCH, dev.watdafawx.foxstweaks.hologram.HologramTextMarkup.FLIP,
+                        dev.watdafawx.foxstweaks.hologram.HologramTextMarkup.FIRE, dev.watdafawx.foxstweaks.hologram.HologramTextMarkup.FLICKER };
+                boolean tags = q.lines[0].equals("abcdef");
+                for (int k = 0; k < 6 && tags; k++)
+                    tags = q.styles[0][k].fx() == want[k];
+                check("tags: pulse, type, glitch, flip, fire, flicker parse", tags, String.join("|", q.lines));
+                setText("[pulse]PULSE[/pulse] [flip]FLIP[/flip]\\n[glitch]GLITCH[/glitch] [fire]FIRE[/fire] [flicker]FLICKER[/flicker]", "neontext");
+                wait(50, 38);
+            }
+            case 38 -> {
+                shot("letters-more-a.png");
+                wait(11, 39);
+            }
+            case 39 -> {
+                shot("letters-more-b.png");
+                wait(15, 53);
+            }
+            case 53 -> {
+                check("new letter effects draw", diff(baseline, pixels("letters-more-a.png")) > 300, "no change");
+                check("new letter effects move", diff(pixels("letters-more-a.png"), pixels("letters-more-b.png")) > 100, "no change");
+                setText("[type]TYPEWRITER LOOP[/type]", "plain");
+                wait(12, 54);
+            }
+            case 54 -> {
+                shot("letters-type-a.png");
+                wait(40, 55);
+            }
+            case 55 -> {
+                shot("letters-type-b.png");
+                wait(15, 56); // the PNG is written a moment after the shot
+            }
+            case 56 -> {
+                check("typewriter reveals letters over time", diff(pixels("letters-type-a.png"), pixels("letters-type-b.png")) > 60, "no change");
                 wait(2, 7);
             }
             case 7 -> {

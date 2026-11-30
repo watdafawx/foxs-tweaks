@@ -11,13 +11,15 @@ import java.util.regex.Pattern;
 /**
  * Inline tags in a text layer's text, so single letters or words can have their own look and motion:
  * {@code [c=FF0000]red[/c]}, {@code [e=000000]outlined[/e]}, {@code [wave]..[/wave]}, {@code [bounce]}, {@code [shake]},
- * {@code [rainbow]} and {@code [drop]} (letters fall in one after another). Tags nest and may overlap; an unclosed tag
+ * {@code [rainbow]}, {@code [drop]} (letters fall in one after another), {@code [pulse]}, {@code [type]}, {@code [glitch]}, {@code [flip]}, {@code [fire]} and {@code [flicker]}. Tags nest and may overlap; an unclosed tag
  * lasts to the end. Anything that is not a known tag (a lone {@code [}, {@code [x]}, {@code [c=zz]}) stays literal text,
  * so existing texts are unchanged. Pure Java: the server never needs it, the renderer and the Creator do.
  */
 public final class HologramTextMarkup {
-    public static final int WAVE = 1, BOUNCE = 2, SHAKE = 4, RAINBOW = 8, DROP = 16;
-    public static final String[] FX_NAMES = { "wave", "bounce", "shake", "rainbow", "drop" };
+    public static final int WAVE = 1, BOUNCE = 2, SHAKE = 4, RAINBOW = 8, DROP = 16, PULSE = 32, TYPE = 64, GLITCH = 128,
+            FLIP = 256, FIRE = 512, FLICKER = 1024;
+    public static final String[] FX_NAMES = { "wave", "bounce", "shake", "rainbow", "drop", "pulse", "type", "glitch", "flip", "fire",
+            "flicker" };
 
     /** What one letter looks like: {@code color}/{@code edge} are RGB or -1 for the layer's own, {@code fx} a bit mask. */
     public record Style(int color, int edge, int fx) {
@@ -40,7 +42,7 @@ public final class HologramTextMarkup {
     }
 
     private static final Pattern TAG = Pattern.compile(
-            "\\[(/?)(c|e|wave|bounce|shake|rainbow|drop)(?:=#?([0-9A-Fa-f]{6}|[0-9A-Fa-f]{3}))?]", Pattern.CASE_INSENSITIVE);
+            "\\[(/?)(c|e|wave|bounce|shake|rainbow|drop|pulse|type|glitch|flip|fire|flicker)(?:=#?([0-9A-Fa-f]{6}|[0-9A-Fa-f]{3}))?]", Pattern.CASE_INSENSITIVE);
 
     private HologramTextMarkup() {
     }

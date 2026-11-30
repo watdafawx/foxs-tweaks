@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.70.0
+
+- **More letter effects (text holograms):** new tags `[pulse]` (letters swell in turn), `[type]` (typewriter: letters appear one by one, then it starts over), `[glitch]` (bursts of horizontal jitter with cyan/magenta tint), `[flip]` (letters turn around their vertical axis), `[fire]` (flickering orange-red, rising a little) and `[flicker]` (each letter blinks on its own). They are also in the Creator's *All letters* list and as buttons in the Letters section. Same limits as the other letter effects: still text only.
+- **Nine new looks:** `gold` (gold gradient on black, double frame), `frost` (pulsing icy neon), `inferno` (fiery block letters), `graffiti` (rainbow script with outline), `bubble` (bouncing round letters), `horror` (flickering blood red), `outrun` (pulsing pink-to-cyan neon), `subtitle` (dark caption bar, typed out in a loop) and `glitch` (glitching cyan with pink edge). All but `gold` and `subtitle` are board-less.
+
 ## 1.69.1
 
 - Creator: the Colour and Outline tag buttons now have their own tooltips ("a colour tag" / "an outline tag"). Checked on a shader pack (Iris + Complementary Reimagined: letters, glow and wave draw as without), at GUI scale 3 and 4, and with a partial text selection.

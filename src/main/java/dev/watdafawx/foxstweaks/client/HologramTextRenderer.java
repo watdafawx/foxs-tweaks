@@ -447,7 +447,7 @@ public final class HologramTextRenderer {
                     HologramTextMarkup.Style st = c.styles[i][k];
                     int gi = lines[i].first + k;
                     gfx[gi] = st.fx() | c.lfx;
-                    gcol[gi] = (gfx[gi] & HologramTextMarkup.RAINBOW) != 0 ? 0xFFFFFF : st.color() >= 0 ? st.color() : c.color;
+                    gcol[gi] = (gfx[gi] & (HologramTextMarkup.RAINBOW | HologramTextMarkup.FIRE)) != 0 ? 0xFFFFFF : st.color() >= 0 ? st.color() : c.color;
                     gedge[gi] = st.edge() >= 0 ? st.edge() : c.edge;
                 }
             }
@@ -1388,6 +1388,34 @@ public final class HologramTextRenderer {
                 dy += (1.0F - e) * unit * 2.5F;
                 a *= e;
             }
+            float sx = 1.0F, sy = 1.0F;
+            int tint = 0xFFFFFF;
+            if ((fx & HologramTextMarkup.PULSE) != 0) {
+                float s = 1.0F + 0.45F * c.lfxa * (float) Math.max(0.0, Math.sin(t * sp * 3.0 - i * 0.5));
+                sx *= s;
+                sy *= s;
+            }
+            if ((fx & HologramTextMarkup.FLIP) != 0)
+                sx *= Math.max(0.04F, (float) Math.abs(Math.cos(t * sp * 2.5 - i * 0.4)));
+            if ((fx & HologramTextMarkup.FIRE) != 0)
+                dy += (float) Math.abs(Math.sin(t * sp * 7.0 + i * 1.7)) * unit * 0.12F;
+            if ((fx & HologramTextMarkup.TYPE) != 0) {
+                double d = 0.12 / sp;
+                if (t % (b.gtotal * d + 1.8 / sp) < i * d)
+                    a = 0.0F;
+            }
+            if ((fx & HologramTextMarkup.FLICKER) != 0) {
+                int step = (int) Math.floor(t * sp * 8.0);
+                if (hash01(step * 7 + i * 53) < 0.25F)
+                    a *= 0.12F;
+            }
+            if ((fx & HologramTextMarkup.GLITCH) != 0) {
+                int step = (int) Math.floor(t * sp * 10.0);
+                if (hash01(step * 13 + 5) > 0.78F) { // a burst for everyone, then calm again
+                    dx += (hash01(step * 31 + i * 71) - 0.5F) * unit * 0.9F;
+                    tint = hash01(step * 19 + i * 11) > 0.5F ? 0x40FFFF : 0xFF40FF;
+                }
+            }
             if (back)
                 dx = -dx;
             int rgb = 0xFFFFFF;
@@ -1395,12 +1423,20 @@ public final class HologramTextRenderer {
             i = b.gord[k];
             if ((fx & HologramTextMarkup.RAINBOW) != 0)
                 rgb = Mth.hsvToRgb((float) ((i * 0.07 + t * sp * 0.3) % 1.0), 0.85F, 1.0F);
+            else if ((fx & HologramTextMarkup.FIRE) != 0)
+                rgb = Mth.hsvToRgb(0.02F + 0.1F * (0.5F + 0.5F * (float) Math.sin(t * sp * 5.0 - i * 0.9)), 0.95F,
+                        0.85F + 0.15F * hash01((int) Math.floor(t * sp * 9.0) + i * 41));
             else if (c.fill == RAINBOW)
                 rgb = Mth.hsvToRgb((float) (((b.gx0[k] / Math.max(0.01F, b.sw)) * 0.8 + t * 0.15) % 1.0), 0.85F, 1.0F);
+            if (tint != 0xFFFFFF)
+                rgb = ((rgb >> 16 & 0xFF) * (tint >> 16 & 0xFF) / 255) << 16 | ((rgb >> 8 & 0xFF) * (tint >> 8 & 0xFF) / 255) << 8
+                        | (rgb & 0xFF) * (tint & 0xFF) / 255;
             int col = argb(rgb, a);
             float y1 = wy0 + ih - b.gy0[k] + dy;
             float y0 = wy0 + ih - b.gy1[k] + dy;
-            quad(vc, p, wx0 + b.gx0[k] + dx, y0, wx0 + b.gx1[k] + dx, y1, zStrip,
+            float cx = wx0 + (b.gx0[k] + b.gx1[k]) * 0.5F + dx, hw = (b.gx1[k] - b.gx0[k]) * 0.5F * sx;
+            float cy = (y0 + y1) * 0.5F, hh = (y1 - y0) * 0.5F * sy;
+            quad(vc, p, cx - hw, cy - hh, cx + hw, cy + hh, zStrip,
                     b.gx0[k] / b.sw, b.gx1[k] / b.sw, b.gy0[k] / b.sh, b.gy1[k] / b.sh, col, col, col, col, light);
         }
     }
