@@ -980,14 +980,14 @@ public final class HologramTextRenderer {
         if (c.neon) {
             float core = Math.max(1.5F, fontPx * 0.05F);
             for (Path2D.Float s : shapes) {
-                g.setColor(col(tinted ? 0xA0A0A0 : color, 1.0F));
+                g.setColor(col(tinted ? 0x484848 : color, 1.0F));
                 g.fill(s);
                 g.setStroke(new BasicStroke(core, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                 g.setColor(col(lerpRgb(color, 0xFFFFFF, 0.8F), 1.0F));
                 g.draw(s);
             }
             g.dispose();
-            halo(img, color, Math.max(c.glow, 0.6F) * (tinted ? 0.55F : 1.0F), haloR);
+            halo(img, color, Math.max(c.glow, 0.6F) * (tinted ? 0.28F : 1.0F), haloR);
             return;
         }
         float shOff = Math.max(1.0F, fontPx * 0.05F);
@@ -1010,7 +1010,7 @@ public final class HologramTextRenderer {
         }
         g.dispose();
         if (c.glow > 0.0F)
-            halo(img, color, c.glow * (tinted ? 0.55F : 1.0F), haloR);
+            halo(img, color, c.glow * (tinted ? 0.28F : 1.0F), haloR);
     }
 
     /** Draws the LED strip: lit dots (with a bright core) for every set cell of the rasterised text. */

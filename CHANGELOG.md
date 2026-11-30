@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.70.3
+
+- **Fire and rainbow letters, again:** the neon tube body is darker and its halo weaker, so each letter keeps a clear outline inside the tint.
+
 ## 1.70.2
 
 - **Fire and rainbow letters readable:** they melted into their own glow (a white-baked neon tube tinted by colour). The tube body is now a darker tint with a bright core and a weaker halo.
