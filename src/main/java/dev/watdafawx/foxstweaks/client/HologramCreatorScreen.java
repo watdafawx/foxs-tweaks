@@ -437,7 +437,7 @@ public final class HologramCreatorScreen extends Screen {
         List<HologramLayer> layers = this.editor.creatorLayers();
         int sel = this.editor.creatorSelectedLayer();
         // Five icons are ~80 px; in a narrow panel they drop to their own row instead of clipping the title.
-        boolean iconsBelow = w - 16 - 80 < this.font.width("LAYERS") + 4;
+        boolean iconsBelow = w - 16 - 128 < this.font.width("LAYERS") + 4;
         int iy = iconsBelow ? y + 11 : y - 3;
         int bx = x + w - 8;
         bx -= 14;
@@ -454,6 +454,15 @@ public final class HologramCreatorScreen extends Screen {
         bx -= 16;
         iconButton(g, mx, my, bx, iy, 14, 13, "+", true,
                 "Browse blocks, mobs and particles (B)", () -> this.editor.creatorOpenPicker(this));
+        bx -= 16;
+        iconButton(g, mx, my, bx, iy, 14, 13, "◎", layers.size() < HologramLayer.MAX_LAYERS,
+                "Add a magic circle", () -> this.editor.creatorAddLayer(HologramLayer.circle("arcane", java.util.Map.of(), 0.0F)));
+        bx -= 16;
+        iconButton(g, mx, my, bx, iy, 14, 13, "▦", layers.size() < HologramLayer.MAX_LAYERS,
+                "Add a pixel-art effect (fire, portal, lightning, frost, heal...)", () -> this.editor.creatorAddLayer(HologramLayer.pixel("campfire", java.util.Map.of(), 0.0F)));
+        bx -= 16;
+        iconButton(g, mx, my, bx, iy, 14, 13, "✦", layers.size() < HologramLayer.MAX_LAYERS,
+                "Add generated particles", () -> this.editor.creatorAddLayer(HologramLayer.fx("vortex", java.util.Map.of(), 0.0F)));
         bx -= 16;
         iconButton(g, mx, my, bx, iy, 14, 13, "▣", layers.size() < HologramLayer.MAX_LAYERS,
                 "Pictures: add an image, GIF or video from this world's library, or upload one", this::openPictures);
@@ -807,6 +816,9 @@ public final class HologramCreatorScreen extends Screen {
         }
         if (layer.kind() == HologramLayer.Kind.MODEL)
             y = renderModelShape(g, mx, my, layer, sel, x, y, w);
+        if (layer.kind() == HologramLayer.Kind.FX || layer.kind() == HologramLayer.Kind.CIRCLE
+                || layer.kind() == HologramLayer.Kind.PIXEL)
+            y = renderGeneratedShape(g, mx, my, layer, sel, x, y, w);
         if (layer.kind() == HologramLayer.Kind.ENTITY)
             y = renderEntityShape(g, mx, my, layer, sel, x, y, w);
         if (layer.kind() == HologramLayer.Kind.BLOCK)
@@ -888,6 +900,95 @@ public final class HologramCreatorScreen extends Screen {
                 v -> setModelHeight(sel, round((float) v * 16.0F, 0.25F)),
                 d -> setModelHeight(sel, Mth.clamp(layer.model().height() + (float) d * wheelStep(0.25F), 0.0F, 16.0F)),
                 "Height in blocks. 0 keeps the model's own size.");
+        return y;
+    }
+
+    private static final java.util.List<String> FX_STYLES =
+            java.util.List.of("vortex", "fountain", "helix", "galaxy", "burst", "rain", "orb");
+    private static final java.util.List<String> CIRCLE_STYLES = java.util.List.of("seal", "arcane", "sun", "clock");
+    private static final String[] PALETTE_NAMES = { "Ice", "Ember", "Forest", "Void", "Gold", "Rose", "Storm" };
+    private static final String[][] PALETTES = {
+            { "7FD6FF", "C48CFF" }, { "FF9A3C", "FF3C3C" }, { "7FFFA0", "3CC8FF" }, { "C48CFF", "FF3CF0" },
+            { "FFD27F", "FFF5C8" }, { "FF8CC8", "FFD0E8" }, { "9CB4FF", "FFFFFF" } };
+
+    private void setProp(int sel, String key, String value) {
+        this.editor.creatorUpdateLayer(sel, l -> {
+            java.util.Map<String, String> m = new java.util.HashMap<>(l.props());
+            m.put(key, value);
+            return l.withProps(m);
+        });
+    }
+
+    private int propSlider(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w,
+                           String label, String key, float def, float min, float max, float step, String tip) {
+        float v = HologramProcedural.num(layer, key, def, min, max);
+        return slider(g, mx, my, x, y, w, label, String.format(Locale.ROOT, step >= 1.0F ? "%.0f" : "%.2f", v),
+                (v - min) / (max - min), ACCENT, false,
+                d -> setProp(sel, key, Float.toString(Mth.clamp(round(min + (float) d * (max - min), step), min, max))),
+                d -> setProp(sel, key, Float.toString(Mth.clamp(HologramProcedural.num(layer, key, def, min, max)
+                        + (float) d * wheelStep(step), min, max))),
+                tip);
+    }
+
+    private int renderGeneratedShape(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
+        boolean circle = layer.kind() == HologramLayer.Kind.CIRCLE;
+        if (layer.kind() == HologramLayer.Kind.PIXEL) {
+            java.util.List<String> names = HologramPixel.NAMES;
+            chip(g, mx, my, x, y, w, "Effect: " + layer.id(), false, () -> {
+                int i = names.indexOf(layer.id());
+                String next = names.get((i + 1) % names.size());
+                this.editor.creatorPushUndo();
+                this.editor.creatorUpdateLayer(sel, l -> l.withContent(l.kind(), next, l.props(), l.data()));
+            }).tooltip = "Click to cycle the effect";
+            y += ROW + 2;
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Size", "size", 3.0F, 0.5F, 12.0F, 0.1F, "Height in blocks.");
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Speed", "speed", 1.0F, 0.2F, 3.0F, 0.1F, "Playback speed.");
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Hue", "hue", 0.0F, 0.0F, 345.0F, 15.0F, "Recolour: rotates every colour (degrees).");
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Glow", "glow", 1.0F, 0.2F, 1.0F, 0.05F, "Opacity.");
+            return y;
+        }
+        java.util.List<String> styles = circle ? CIRCLE_STYLES : FX_STYLES;
+        int cw = (w - 4) / 2;
+        chip(g, mx, my, x, y, cw, "Style: " + layer.id(), false, () -> {
+            int i = styles.indexOf(layer.id());
+            String next = styles.get((i + 1) % styles.size());
+            this.editor.creatorPushUndo();
+            this.editor.creatorUpdateLayer(sel, l -> l.withContent(l.kind(), next, l.props(), l.data()));
+        }).tooltip = "Click to cycle the style";
+        String c1 = layer.props().getOrDefault("color", "");
+        int pi = -1;
+        for (int i = 0; i < PALETTES.length; i++)
+            if (PALETTES[i][0].equalsIgnoreCase(c1))
+                pi = i;
+        int cur = pi;
+        chip(g, mx, my, x + cw + 4, y, w - cw - 4, "Colour: " + (pi < 0 ? "default" : PALETTE_NAMES[pi]), pi >= 0, () -> {
+            int n = (cur + 1) % PALETTES.length;
+            this.editor.creatorPushUndo();
+            this.editor.creatorUpdateLayer(sel, l -> {
+                java.util.Map<String, String> m = new java.util.HashMap<>(l.props());
+                m.put("color", PALETTES[n][0]);
+                m.put("color2", PALETTES[n][1]);
+                return l.withProps(m);
+            });
+        }).tooltip = "Click to cycle colour pairs";
+        y += ROW + 2;
+        if (circle) {
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Width", "size", 5.0F, 1.0F, 16.0F, 0.5F, "Diameter in blocks.");
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Spin", "spin", 1.0F, 0.0F, 4.0F, 0.1F, "Rotation speed. 0 holds still.");
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Glow", "glow", 1.0F, 0.3F, 1.0F, 0.05F, "Brightness.");
+        } else {
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Count", "count", 260.0F, 20.0F, 800.0F, 10.0F, "Number of particles.");
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Radius", "radius", 1.0F, 0.2F, 6.0F, 0.1F, "Width of the effect in blocks.");
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Height", "height", 2.0F, 0.5F, 8.0F, 0.1F, "Height in blocks.");
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Particle", "size", 0.17F, 0.04F, 0.6F, 0.01F, "Size of each particle.");
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Speed", "speed", 1.0F, 0.2F, 4.0F, 0.1F, "Animation speed.");
+        }
+        int seed = (int) HologramProcedural.num(layer, "seed", 1, 0, 9999);
+        chip(g, mx, my, x, y, w, "Reroll pattern (seed " + seed + ")", false, () -> {
+            this.editor.creatorPushUndo();
+            setProp(sel, "seed", Integer.toString((seed * 7 + 13) % 10000));
+        }).tooltip = "Same style, different random layout";
+        y += ROW + 2;
         return y;
     }
 
@@ -2306,6 +2407,18 @@ public final class HologramCreatorScreen extends Screen {
             }
             case MODEL -> {
                 g.drawString(this.font, "M", x + 5, y + 4, ACCENT, false);
+                return;
+            }
+            case FX -> {
+                g.drawString(this.font, "✦", x + 4, y + 4, GOLD, false);
+                return;
+            }
+            case PIXEL -> {
+                g.drawString(this.font, "▦", x + 4, y + 4, GOLD, false);
+                return;
+            }
+            case CIRCLE -> {
+                g.drawString(this.font, "◎", x + 4, y + 4, ACCENT, false);
                 return;
             }
         }

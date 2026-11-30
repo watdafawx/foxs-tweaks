@@ -124,6 +124,9 @@ quality-of-life features sharing a jar, among them:
     `client/AttributeDialClient`. A screen (inventory button or the `open_attribute_dial` key) that turns any of the
     player's own attributes down from what gear gives to its vanilla default. See [Attribute Dial](#attribute-dial-attributeattributedial-clientattributedialscreen).
 
+29. **Generated hologram layers** - `HologramLayer.Kind.FX` (maths particles), `CIRCLE` (procedural magic circle) and `PIXEL`
+    (baked PixelFX sprite sheets). See [Generated layers](#generated-layers-clienthologramprocedural-clienthologrampixel).
+
 **Every parent mod is optional.** The mod must load and behave correctly with either, both, or
 neither installed. This is the single most important invariant in the codebase — see
 [Optional dependencies](#optional-dependencies).
@@ -1264,6 +1267,28 @@ axolotl's model history before sampling. `offered(id)` decides which mob-specifi
 transformer widens the fields it writes. Dev check `runHologramEntityAnimCheck` (`run-hologram-entity-anim/`) verifies
 real model poses, backward seeks, tick boundaries and instance isolation; the mob matrix is in
 `docs/hologram-entity-animations.md`. Not verified: GeckoLib/AzureLib mobs.
+
+### Generated layers (`client/HologramProcedural`, `client/HologramPixel`)
+
+Three layer kinds that need no upload and store only an id plus string props (so they work on any server):
+
+- **FX** (`HologramProcedural.particle`): pure function of time and a seeded hash, drawn as glow billboards
+  (`entityTranslucentEmissive`). Styles vortex, fountain, helix, galaxy, burst, rain, orb. Props count, radius, height,
+  size, speed, seed, color, color2.
+- **CIRCLE**: three counter-rotating Java2D-painted textures (rings, ticks, spikes, star polygons, runes, nodes), cached
+  per style and colour. Styles seal, arcane, sun, clock.
+- **PIXEL** (`HologramPixel`): plays a baked PixelFX sheet (`assets/foxstweaks/pixelfx/<name>.png` + `.json` with
+  `w h n ms cols`) as a camera-facing billboard. Props size (height in blocks), speed, hue (15 degree steps, recoloured on the
+  CPU at load and cached, 12 sheets max), glow. PixelFX is MIT (Patch, Hugo Duprez): `PIXELFX-LICENSE.txt` and
+  `PIXELFX-NOTICE.md` must stay in that folder. **Render type must be `entityTranslucent`, not the emissive one**: under
+  Iris the emissive type washes every sprite to white. `clean()` drops dark, not-quite-opaque pixels: PixelFX bakes its
+  shadow pool into the colour layer and it shows as a black blob at night.
+- **Adding an effect**: in a PixelFX clone run `node tools/render.mjs <id> --sheet --no-actor --bg none --out DIR`, write
+  the small `.json` (cell w/h from `frames[0].frame`, `n` frame count, `ms` = `duration`, `cols` = image width / cell w),
+  and add the name to `HologramPixel.NAMES` and the `pixel` command suggestions. `heal` was left out: it bakes in an actor.
+- Creator: header buttons `▦ ✦ ◎`, `renderGeneratedShape` has the chips and sliders. Commands `/foxstweaks hologram pixel|fx|circle`.
+- Checked on rig (`runHologramQa`, Iris + Sodium + Complementary Unbound): all seven sheets, hue shift, Creator buttons,
+  effect chip and sliders. Not checked: other shader packs, dedicated servers, many pixel layers at once.
 
 ### Music-reactive holograms (`client/audio/*`, `hologram/HologramAudioMod`)
 

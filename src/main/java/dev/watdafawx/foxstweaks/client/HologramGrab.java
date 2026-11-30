@@ -864,6 +864,9 @@ public final class HologramGrab {
                     case STRUCTURE -> "[S] ";
                     case IMAGE -> "[I] ";
                     case MODEL -> "[M] ";
+                    case FX -> "[F] ";
+                    case CIRCLE -> "[C] ";
+                    case PIXEL -> "[Px] ";
                     case PARTICLE -> "[P] ";
                     case ITEM -> "[It] ";
                     case BLOCK -> "[B] ";

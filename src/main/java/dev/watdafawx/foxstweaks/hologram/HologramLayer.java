@@ -53,7 +53,13 @@ public record HologramLayer(
         /** A flat picture or animation from the asset store; {@code id} is the asset hash, settings in {@link HologramImage}. */
         IMAGE,
         /** A 3D model from the asset store; {@code id} is the asset hash, settings in {@link HologramModelSettings}. */
-        MODEL
+        MODEL,
+        /** Generated particles: a pure function of time, drawn as glowing billboards; settings in {@code props} (client/HologramProcedural). */
+        FX,
+        /** A procedural magic circle: layered, counter-rotating rings, runes and star polygons; settings in {@code props}. */
+        CIRCLE,
+        /** A baked pixel-art effect (PixelFX, MIT) played as an emissive billboard; {@code id} is the effect name. */
+        PIXEL
     }
 
     public static final int MAX_LAYERS = 16;
@@ -131,6 +137,27 @@ public record HologramLayer(
         return new HologramLayer(Kind.PARTICLE, particleId, Map.of(), new CompoundTag(), "", true,
                 0.0F, offsetY, 0.0F, 0.0F, 0.0F, 0.0F, 0.35F,
                 0.0F, HologramSpec.AXIS_Y, 0.0F, 4.0F, false, List.of(), 10.0F, 0.01F);
+    }
+
+    /** Generated particles; {@code style} is vortex, fountain, helix, galaxy, burst, rain or orb. */
+    public static HologramLayer fx(String style, Map<String, String> props, float offsetY) {
+        return new HologramLayer(Kind.FX, style, props, new CompoundTag(), "", true,
+                0.0F, offsetY, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F,
+                0.0F, HologramSpec.AXIS_Y, 0.0F, 4.0F, true, List.of(), 10.0F, 0.01F);
+    }
+
+    /** A baked pixel-art effect; {@code id} is its name under assets/foxstweaks/pixelfx. */
+    public static HologramLayer pixel(String id, Map<String, String> props, float offsetY) {
+        return new HologramLayer(Kind.PIXEL, id, props, new CompoundTag(), "", true,
+                0.0F, offsetY, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F,
+                0.0F, HologramSpec.AXIS_Y, 0.0F, 4.0F, true, List.of(), 10.0F, 0.01F);
+    }
+
+    /** A magic circle; {@code style} is seal, arcane, sun or clock. */
+    public static HologramLayer circle(String style, Map<String, String> props, float offsetY) {
+        return new HologramLayer(Kind.CIRCLE, style, props, new CompoundTag(), "", true,
+                0.0F, offsetY, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F,
+                0.0F, HologramSpec.AXIS_Y, 0.0F, 4.0F, true, List.of(), 10.0F, 0.01F);
     }
 
     public static HologramLayer structure(HologramStructure structure) {
@@ -256,12 +283,15 @@ public record HologramLayer(
      * uploaded asset), so picking a block, entity or particle must never overwrite them.
      */
     public boolean fixedContent() {
-        return this.kind == Kind.STRUCTURE || this.kind == Kind.IMAGE || this.kind == Kind.MODEL;
+        return this.kind == Kind.STRUCTURE || this.kind == Kind.IMAGE || this.kind == Kind.MODEL
+                || this.kind == Kind.FX || this.kind == Kind.CIRCLE || this.kind == Kind.PIXEL;
     }
 
     public boolean resolvable() {
         if (this.kind == Kind.STRUCTURE)
             return HologramStructure.isValidTag(this.data);
+        if (this.kind == Kind.FX || this.kind == Kind.CIRCLE || this.kind == Kind.PIXEL)
+            return true;
         if (this.kind == Kind.IMAGE || this.kind == Kind.MODEL)
             return dev.watdafawx.foxstweaks.hologram.asset.AssetFrames.validId(this.id);
         ResourceLocation key = ResourceLocation.tryParse(this.id);
@@ -272,13 +302,19 @@ public record HologramLayer(
             case ITEM -> BuiltInRegistries.ITEM.containsKey(key);
             case ENTITY -> BuiltInRegistries.ENTITY_TYPE.containsKey(key);
             case PARTICLE -> BuiltInRegistries.PARTICLE_TYPE.containsKey(key);
-            case STRUCTURE, IMAGE, MODEL -> true;
+            case STRUCTURE, IMAGE, MODEL, FX, CIRCLE, PIXEL -> true;
         };
     }
 
     public String shortName() {
         if (this.kind == Kind.MODEL)
             return "Model " + (this.id.length() >= 8 ? this.id.substring(0, 8) : this.id);
+        if (this.kind == Kind.FX)
+            return "Particles " + this.id;
+        if (this.kind == Kind.CIRCLE)
+            return "Circle " + this.id;
+        if (this.kind == Kind.PIXEL)
+            return "Pixel " + this.id;
         if (this.kind == Kind.IMAGE)
             return "Image " + (this.id.length() >= 8 ? this.id.substring(0, 8) : this.id);
         if (this.kind == Kind.STRUCTURE) {
@@ -300,6 +336,9 @@ public record HologramLayer(
             case STRUCTURE -> "S";
             case IMAGE -> "I";
             case MODEL -> "M";
+            case FX -> "Fx";
+            case CIRCLE -> "C";
+            case PIXEL -> "Px";
         };
         return "[" + k + "] " + shortName();
     }

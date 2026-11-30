@@ -46,6 +46,39 @@ public final class HologramCommand {
                                                 .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(blockNames(), builder))
                                                 .executes(ctx -> add(ctx.getSource(),
                                                         StringArgumentType.getString(ctx, "block")))))
+                                .then(Commands.literal("fx")
+                                        .requires(s -> s.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                                        .then(Commands.argument("style", StringArgumentType.word())
+                                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                                        List.of("vortex", "fountain", "helix", "galaxy", "burst", "rain", "orb"), builder))
+                                                .executes(ctx -> addGenerated(ctx.getSource(), false,
+                                                        StringArgumentType.getString(ctx, "style"), ""))
+                                                .then(Commands.argument("props", StringArgumentType.greedyString())
+                                                        .executes(ctx -> addGenerated(ctx.getSource(), false,
+                                                                StringArgumentType.getString(ctx, "style"),
+                                                                StringArgumentType.getString(ctx, "props"))))))
+                                .then(Commands.literal("pixel")
+                                        .requires(s -> s.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                                        .then(Commands.argument("effect", StringArgumentType.word())
+                                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                                        List.of("campfire", "fire-ring", "portal", "rune-circle", "spell-charge", "lightning-strike", "frost-nova"), builder))
+                                                .executes(ctx -> addGenerated(ctx.getSource(), false,
+                                                        "px:" + StringArgumentType.getString(ctx, "effect"), ""))
+                                                .then(Commands.argument("props", StringArgumentType.greedyString())
+                                                        .executes(ctx -> addGenerated(ctx.getSource(), false,
+                                                                "px:" + StringArgumentType.getString(ctx, "effect"),
+                                                                StringArgumentType.getString(ctx, "props"))))))
+                                .then(Commands.literal("circle")
+                                        .requires(s -> s.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                                        .then(Commands.argument("style", StringArgumentType.word())
+                                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                                        List.of("seal", "arcane", "sun", "clock"), builder))
+                                                .executes(ctx -> addGenerated(ctx.getSource(), true,
+                                                        StringArgumentType.getString(ctx, "style"), ""))
+                                                .then(Commands.argument("props", StringArgumentType.greedyString())
+                                                        .executes(ctx -> addGenerated(ctx.getSource(), true,
+                                                                StringArgumentType.getString(ctx, "style"),
+                                                                StringArgumentType.getString(ctx, "props"))))))
                                 .then(Commands.literal("remove")
                                         .requires(s -> s.hasPermission(Commands.LEVEL_GAMEMASTERS))
                                         .then(Commands.argument("id", StringArgumentType.word())
@@ -157,6 +190,50 @@ public final class HologramCommand {
         HologramSpec spec = Holograms.create(level, pos, block.defaultBlockState(), pos, player);
         source.sendSuccess(() -> Component.literal("Hologram '" + spec.id() + "' at " + pos.toShortString()
                 + ", showing " + spec.primaryId() + "."), false);
+        return 1;
+    }
+
+    /** A hologram holding only one generated layer: base block air, so nothing else draws. */
+    private static HologramSpec createGenerated(CommandSourceStack source, HologramLayer layer, Vec3 at) {
+        ServerLevel level = source.getLevel();
+        if (!(source.getEntity() instanceof ServerPlayer player)) {
+            source.sendFailure(Component.literal("Run this as a player."));
+            return null;
+        }
+        if (Holograms.capacityLeft(level) <= 0) {
+            source.sendFailure(Component.literal("This dimension has reached its hologram limit."));
+            return null;
+        }
+        BlockPos pos = BlockPos.containing(at);
+        HologramSpec spec = Holograms.create(level, pos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), pos, player);
+        HologramSpec updated = spec.withLayers(List.of(layer));
+        Holograms.save(level, updated);
+        return updated;
+    }
+
+    private static int addGenerated(CommandSourceStack source, boolean circle, String style, String rawProps) {
+        if (!(source.getEntity() instanceof ServerPlayer player)) {
+            source.sendFailure(Component.literal("Run this as a player."));
+            return 0;
+        }
+        String s = style.toLowerCase(Locale.ROOT);
+        Vec3 at = player.getEyePosition().add(player.getViewVector(1.0F).scale(4.0));
+        if (circle)
+            at = new Vec3(at.x, Math.floor(player.getY()) + 0.05, at.z);
+        java.util.Map<String, String> props = new java.util.HashMap<>();
+        for (String kv : rawProps.trim().split("\s+")) {
+            int eq = kv.indexOf('=');
+            if (eq > 0 && eq < kv.length() - 1)
+                props.put(kv.substring(0, eq), kv.substring(eq + 1));
+        }
+        boolean pixel = s.startsWith("px:");
+        HologramLayer layer = pixel ? HologramLayer.pixel(s.substring(3), props, 0.0F)
+                : circle ? HologramLayer.circle(s, props, 0.0F)
+                : HologramLayer.fx(s, props, 0.0F);
+        HologramSpec spec = createGenerated(source, layer, at);
+        if (spec == null)
+            return 0;
+        source.sendSuccess(() -> Component.literal((circle ? "Circle '" : "Particles '") + s + "' as hologram '" + spec.id() + "'."), false);
         return 1;
     }
 

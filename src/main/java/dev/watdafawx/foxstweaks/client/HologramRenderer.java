@@ -589,6 +589,8 @@ public final class HologramRenderer {
             case STRUCTURE -> HologramStructure.dimensions(layer.data())[1];
             case IMAGE -> layer.image().heightFor(layer.id());
             case MODEL -> layer.model().height() > 0.0F ? layer.model().height() : HologramModels.nativeHeight(layer.id());
+            case FX -> HologramProcedural.height(layer);
+            case PIXEL -> HologramPixel.height(layer);
             default -> 1.0F;
         };
         var mat = pose.last().pose();
@@ -775,6 +777,26 @@ public final class HologramRenderer {
                 mc.getItemRenderer().renderStatic(
                         stack, ItemDisplayContext.FIXED, light, OverlayTexture.NO_OVERLAY,
                         pose, out, mc.level, 0);
+                pose.popPose();
+            }
+            case PIXEL -> {
+                pose.pushPose();
+                pose.translate(offX, offY, offZ);
+                pose.mulPose(Axis.YP.rotationDegrees(lAngleY));
+                pose.mulPose(Axis.XP.rotationDegrees(lAngleX));
+                pose.mulPose(Axis.ZP.rotationDegrees(lAngleZ));
+                pose.scale(sx, sy, sz);
+                HologramPixel.draw(pose, out, layer, seconds);
+                pose.popPose();
+            }
+            case FX, CIRCLE -> {
+                pose.pushPose();
+                pose.translate(offX, offY, offZ);
+                pose.mulPose(Axis.YP.rotationDegrees(lAngleY));
+                pose.mulPose(Axis.XP.rotationDegrees(lAngleX));
+                pose.mulPose(Axis.ZP.rotationDegrees(lAngleZ));
+                pose.scale(sx, sy, sz);
+                HologramProcedural.draw(pose, out, layer, light, seconds);
                 pose.popPose();
             }
             case PARTICLE -> {

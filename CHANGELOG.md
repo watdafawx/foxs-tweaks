@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.65.0
+
+- **Pixel-art effects (hologram layer):** a new `▦` button in the Creator adds an animated pixel-art effect (campfire, fire ring, portal, rune circle, spell charge, lightning strike, frost nova), baked from [PixelFX](https://github.com/patch-gg/pixelfx) (MIT, Patch and Hugo Duprez; licence shipped in the jar). Pick the effect with the chip, set Size, Speed, Glow and a Hue slider to recolour it. The layer stores only the effect name and settings, so it works on a server. Also `/foxstweaks hologram pixel <effect> [size=5 hue=120]`. Drawn fullbright, checked under Iris + Sodium + Complementary Unbound.
+- **Generated particles (hologram layer):** `✦` adds a particle effect made from maths, not sprites (vortex, fountain, helix, galaxy, burst, rain, orb) with style, colour pair, count, radius, height, particle size, speed and a reroll button. Also `/foxstweaks hologram fx <style> [key=value ...]`.
+- **Magic circles (hologram layer):** `◎` adds a procedural circle of counter-rotating rings, runes and star polygons (seal, arcane, sun, clock) with colour, width, spin and glow. Also `/foxstweaks hologram circle <style> [key=value ...]`.
+
 ## 1.64.3
 
 - **Shadows from overlays under shader packs (Iris):** the Terrain Flattener / Biome Changer preview lines, hologram outlines, paths and placeholder frames, Grab Mode highlights and the FPS hotspot overlay were also drawn into the shader pack's shadow map, so a grid of their lines showed up as a shadow on the terrain. Iris and Sodium post the level render stages from inside the shadow pass; those overlays now skip it. Holograms no longer cast shadows under a shader pack. Without a shader pack nothing changes.

@@ -4219,6 +4219,9 @@ public class HologramScreen extends Screen {
             case PARTICLE -> HologramLayer.particle(id, 1.5F);
             case IMAGE -> HologramLayer.image(id, 1.0F);
             case MODEL -> HologramLayer.model(id, 0.0F);
+            case FX -> HologramLayer.fx(id, Map.of(), 0.0F);
+            case CIRCLE -> HologramLayer.circle(id, Map.of(), 0.0F);
+            case PIXEL -> HologramLayer.pixel(id, Map.of(), 0.0F);
             case BLOCK, STRUCTURE -> HologramLayer.block(id, Map.of(), 1.0F);
         };
         this.layers.add(layer);
