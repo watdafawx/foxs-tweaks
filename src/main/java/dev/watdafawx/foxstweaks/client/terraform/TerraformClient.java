@@ -33,6 +33,8 @@ public final class TerraformClient {
     public static void init() {
         NeoForge.EVENT_BUS.addListener((RenderLevelStageEvent e) -> {
             if (e.getStage() == RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) {
+                // Iris/Sodium post this stage from inside the shadow-map pass too; a preview drawn there casts a shadow.
+                if (dev.watdafawx.foxstweaks.client.compat.IrisShadowPass.active()) return;
                 TerraformPreviewRenderer.render(e.getPoseStack(), e.getCamera());
             }
         });

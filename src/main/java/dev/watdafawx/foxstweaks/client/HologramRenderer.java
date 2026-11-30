@@ -146,6 +146,10 @@ public final class HologramRenderer {
                 ? RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES : RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS;
         if (event.getStage() != stage)
             return;
+        // Iris posts this stage from inside its shadow-map pass as well, with a blank pose; drawing there made holograms
+        // (and their outline/path/placeholder lines) cast shadows and overwrote lastView/lastProjection with identity.
+        if (dev.watdafawx.foxstweaks.client.compat.IrisShadowPass.active())
+            return;
 
         long started = System.nanoTime();
         try {

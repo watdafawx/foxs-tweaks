@@ -58,6 +58,8 @@ public final class FpsOverlayRenderer {
     public static void onRenderLevelStage(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS)
             return;
+        if (dev.watdafawx.foxstweaks.client.compat.IrisShadowPass.active())
+            return; // shader shadow pass: an overlay drawn there casts a shadow
         if (!FpsProfiler.isShowingOverlay())
             return;
 

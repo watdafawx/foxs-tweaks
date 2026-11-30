@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.64.3
+
+- **Shadows from overlays under shader packs (Iris):** the Terrain Flattener / Biome Changer preview lines, hologram outlines, paths and placeholder frames, Grab Mode highlights and the FPS hotspot overlay were also drawn into the shader pack's shadow map, so a grid of their lines showed up as a shadow on the terrain. Iris and Sodium post the level render stages from inside the shadow pass; those overlays now skip it. Holograms no longer cast shadows under a shader pack. Without a shader pack nothing changes.
+
 ## 1.64.2
 
 - **Holograms under shader packs (Iris):** with a shader pack on, holograms are drawn with the solid entities instead of after the translucent pass. Shader packs composited that late pass washed out and see-through (3D models especially, against the sky). Without a shader pack nothing changes.

@@ -658,6 +658,8 @@ public final class HologramGrab {
     private static void onRenderLevel(RenderLevelStageEvent event) {
         if (!active || event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS)
             return;
+        if (dev.watdafawx.foxstweaks.client.compat.IrisShadowPass.active())
+            return; // shader shadow pass: an overlay drawn there casts a shadow
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null || mc.screen != null)
             return;
