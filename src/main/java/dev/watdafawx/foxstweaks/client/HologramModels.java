@@ -64,6 +64,8 @@ public final class HologramModels {
         final ModelPose pose;
         final List<DynamicTexture> textures = new ArrayList<>();
         final List<ResourceLocation> locations = new ArrayList<>();
+        /** Per texture: has any pixel that is not (nearly) opaque. */
+        final List<Boolean> hasAlpha = new ArrayList<>();
         /** Scratch per mesh (identity: a prim is one object). */
         final Map<ModelData.Prim, float[][]> scratch = new IdentityHashMap<>();
         /** Rest-pose bounds {minX, minY, minZ, maxX, maxY, maxZ}. */
@@ -84,12 +86,22 @@ public final class HologramModels {
             int n = ++counter;
             for (int i = 0; i < model.textures.size(); i++) {
                 try (NativeImage image = NativeImage.read(new ByteArrayInputStream(model.textures.get(i).png))) {
+                    boolean translucent = false;
+                    scan:
+                    for (int y = 0; y < image.getHeight(); y++)
+                        for (int x = 0; x < image.getWidth(); x++)
+                            if ((image.getPixelRGBA(x, y) >>> 24) < 250) {
+                                translucent = true;
+                                break scan;
+                            }
+                    this.hasAlpha.add(translucent);
                     DynamicTexture tex = new DynamicTexture(image);
                     ResourceLocation loc = ResourceLocation.fromNamespaceAndPath(FoxsTweaks.MODID, "model/" + n + "/" + i);
                     Minecraft.getInstance().getTextureManager().register(loc, tex);
                     this.textures.add(tex);
                     this.locations.add(loc);
                 } catch (IOException | RuntimeException e) {
+                    this.hasAlpha.add(false);
                     this.textures.add(null);
                     this.locations.add(null);
                 }
@@ -119,8 +131,7 @@ public final class HologramModels {
                             ? this.locations.get(p.texture) : null;
                     if (tex == null)
                         tex = white();
-                    RenderType type = p.alphaMode == ModelData.ALPHA_BLEND ? RenderType.entityTranslucent(tex)
-                            : p.doubleSided ? RenderType.entityCutoutNoCull(tex) : RenderType.entityCutout(tex);
+                    RenderType type = renderType(this, p, tex);
                     byType.computeIfAbsent(type, k -> new ArrayList<>()).add(p);
                 }
             }
@@ -252,8 +263,7 @@ public final class HologramModels {
                 ResourceLocation tex = p.texture >= 0 && p.texture < r.locations.size() ? r.locations.get(p.texture) : null;
                 if (tex == null)
                     tex = white();
-                RenderType type = p.alphaMode == ModelData.ALPHA_BLEND ? RenderType.entityTranslucent(tex)
-                        : p.doubleSided ? RenderType.entityCutoutNoCull(tex) : RenderType.entityCutout(tex);
+                RenderType type = renderType(r, p, tex);
                 VertexConsumer vc = out.getBuffer(type);
                 int cr = to255(p.cr), cg = to255(p.cg), cb = to255(p.cb), ca = to255(p.ca);
                 float[] pos = s[0], nrm = s[1];
@@ -393,8 +403,7 @@ public final class HologramModels {
                 ResourceLocation tex = p.texture >= 0 && p.texture < r.locations.size() ? r.locations.get(p.texture) : null;
                 if (tex == null)
                     tex = white();
-                RenderType type = p.alphaMode == ModelData.ALPHA_BLEND ? RenderType.entityTranslucent(tex)
-                        : p.doubleSided ? RenderType.entityCutoutNoCull(tex) : RenderType.entityCutout(tex);
+                RenderType type = renderType(r, p, tex);
                 VertexConsumer vc = out.getBuffer(type);
                 int cr = to255(p.cr), cg = to255(p.cg), cb = to255(p.cb), ca = to255(p.ca);
                 float[] pos = s[0], nrm = s[1];
@@ -432,6 +441,18 @@ public final class HologramModels {
             }
         }
         return 0;
+    }
+
+    /**
+     * glTF exporters often mark a whole material BLEND although its texture is fully opaque. entityTranslucent is drawn
+     * by shader packs in their translucent/water pass (see-through, dithered, no depth), so only use it when the
+     * texture or the vertex colour really has alpha; everything else goes through the cutout path.
+     */
+    private static RenderType renderType(Runtime r, ModelData.Prim p, ResourceLocation tex) {
+        boolean blend = p.alphaMode == ModelData.ALPHA_BLEND
+                && (p.ca < 0.99F || (p.texture >= 0 && p.texture < r.hasAlpha.size() && r.hasAlpha.get(p.texture)));
+        return blend ? RenderType.entityTranslucent(tex)
+                : p.doubleSided ? RenderType.entityCutoutNoCull(tex) : RenderType.entityCutout(tex);
     }
 
     private static int to255(float f) {

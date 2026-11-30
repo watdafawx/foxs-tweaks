@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.64.1
+
+- **3D model holograms under shader packs:** a model whose material was marked "blend" but whose texture is fully opaque is now drawn as solid cutout instead of translucent, so shader packs no longer render it see-through. Models with real alpha still draw translucent.
+
 ## 1.64.0
 
 - **Hologram Creator polish:**
