@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.70.2
 
 - **Fire and rainbow letters readable:** they melted into their own glow (a white-baked neon tube tinted by colour). The tube body is now a darker tint with a bright core and a weaker halo.
 
