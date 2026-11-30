@@ -39,7 +39,7 @@ import java.util.Random;
  */
 public final class HologramProcedural {
     private static final ResourceLocation WHITE = ResourceLocation.withDefaultNamespace("textures/misc/white.png");
-    private static final ResourceLocation GLOW = ResourceLocation.fromNamespaceAndPath("foxstweaks", "proc/glow");
+    static final ResourceLocation GLOW = ResourceLocation.fromNamespaceAndPath("foxstweaks", "proc/glow");
     private static boolean glowReady;
 
     private HologramProcedural() {
@@ -84,7 +84,7 @@ public final class HologramProcedural {
 
     // ------------------------------------------------------------------ particles
 
-    private static void ensureGlow() {
+    static void ensureGlow() {
         if (glowReady)
             return;
         glowReady = true;

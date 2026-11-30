@@ -353,7 +353,7 @@ public class HologramPickerScreen extends Screen {
             case ITEM -> ITEMS;
             case ENTITY -> MOBS;
             case PARTICLE -> PARTICLES;
-            case STRUCTURE, IMAGE, MODEL, FX, CIRCLE, PIXEL -> List.of();
+            case STRUCTURE, IMAGE, MODEL, FX, CIRCLE, PIXEL, TEXT -> List.of();
         };
     }
 
@@ -521,7 +521,7 @@ public class HologramPickerScreen extends Screen {
                 case ITEM -> query.matchesItem(e.icon().getItem());
                 case ENTITY -> query.matchesEntity(e.type(), e.id(), e.name());
                 case PARTICLE -> query.matchesParticle(e.id());
-                case STRUCTURE, IMAGE, MODEL, FX, CIRCLE, PIXEL -> false;
+                case STRUCTURE, IMAGE, MODEL, FX, CIRCLE, PIXEL, TEXT -> false;
             };
             if (!ok)
                 continue;
@@ -1168,6 +1168,7 @@ public class HologramPickerScreen extends Screen {
             case FX -> "Particles";
             case CIRCLE -> "Circles";
             case PIXEL -> "Pixel effects";
+            case TEXT -> "Text";
         };
         g.drawString(this.font, title, this.midX + 8, this.py0 + 6, ACCENT, false);
         String closeLabel = "Close (Esc)";

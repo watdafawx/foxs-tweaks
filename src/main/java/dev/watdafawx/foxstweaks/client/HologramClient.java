@@ -458,6 +458,7 @@ public final class HologramClient {
         HologramBlockEntities.clear();
         HologramStructureMesh.clear();
         HologramModels.clear();
+        HologramTextRenderer.clear();
         HologramPlayerPose.clear();
         if (net.neoforged.fml.ModList.get().isLoaded("watermedia"))
             dev.watdafawx.foxstweaks.client.compat.WaterMediaBridge.clear();

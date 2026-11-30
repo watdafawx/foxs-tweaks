@@ -59,7 +59,9 @@ public record HologramLayer(
         /** A procedural magic circle: layered, counter-rotating rings, runes and star polygons; settings in {@code props}. */
         CIRCLE,
         /** A baked pixel-art effect (PixelFX, MIT) played as an emissive billboard; {@code id} is the effect name. */
-        PIXEL
+        PIXEL,
+        /** Sign / neon / billboard / ticker text; {@code id} is the text ({@code \n} = new line), settings in {@code props} ({@link HologramText}). */
+        TEXT
     }
 
     public static final int MAX_LAYERS = 16;
@@ -68,7 +70,10 @@ public record HologramLayer(
         id = id == null ? "" : id;
         // Image settings are untrusted strings until normalised; clamping here covers every way a layer is made.
         props = kind == Kind.IMAGE ? Map.copyOf(HologramImage.normalize(props))
-                : kind == Kind.MODEL ? Map.copyOf(HologramModelSettings.normalize(props)) : Map.copyOf(props);
+                : kind == Kind.MODEL ? Map.copyOf(HologramModelSettings.normalize(props))
+                : kind == Kind.TEXT ? Map.copyOf(HologramText.normalize(props)) : Map.copyOf(props);
+        if (kind == Kind.TEXT)
+            id = HologramText.cleanText(id);
         int maxBytes = Holograms.maxDataBytes(kind);
         data = (data == null || data.sizeInBytes() > maxBytes) ? new CompoundTag() : data.copy();
         groupId = groupId == null ? "" : groupId;
@@ -158,6 +163,13 @@ public record HologramLayer(
         return new HologramLayer(Kind.CIRCLE, style, props, new CompoundTag(), "", true,
                 0.0F, offsetY, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F,
                 0.0F, HologramSpec.AXIS_Y, 0.0F, 4.0F, true, List.of(), 10.0F, 0.01F);
+    }
+
+    /** A text layer ({@code \n} in {@code text} = new line); {@code props} usually come from {@link HologramText#preset}. */
+    public static HologramLayer text(String text, Map<String, String> props, float offsetY) {
+        return new HologramLayer(Kind.TEXT, text, props, new CompoundTag(), "", true,
+                0.0F, offsetY, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F,
+                0.0F, HologramSpec.AXIS_Y, 0.0F, 4.0F, "1".equals(props.get("lit")), List.of(), 10.0F, 0.01F);
     }
 
     public static HologramLayer structure(HologramStructure structure) {
@@ -284,13 +296,13 @@ public record HologramLayer(
      */
     public boolean fixedContent() {
         return this.kind == Kind.STRUCTURE || this.kind == Kind.IMAGE || this.kind == Kind.MODEL
-                || this.kind == Kind.FX || this.kind == Kind.CIRCLE || this.kind == Kind.PIXEL;
+                || this.kind == Kind.FX || this.kind == Kind.CIRCLE || this.kind == Kind.PIXEL || this.kind == Kind.TEXT;
     }
 
     public boolean resolvable() {
         if (this.kind == Kind.STRUCTURE)
             return HologramStructure.isValidTag(this.data);
-        if (this.kind == Kind.FX || this.kind == Kind.CIRCLE || this.kind == Kind.PIXEL)
+        if (this.kind == Kind.FX || this.kind == Kind.CIRCLE || this.kind == Kind.PIXEL || this.kind == Kind.TEXT)
             return true;
         if (this.kind == Kind.IMAGE || this.kind == Kind.MODEL)
             return dev.watdafawx.foxstweaks.hologram.asset.AssetFrames.validId(this.id);
@@ -302,7 +314,7 @@ public record HologramLayer(
             case ITEM -> BuiltInRegistries.ITEM.containsKey(key);
             case ENTITY -> BuiltInRegistries.ENTITY_TYPE.containsKey(key);
             case PARTICLE -> BuiltInRegistries.PARTICLE_TYPE.containsKey(key);
-            case STRUCTURE, IMAGE, MODEL, FX, CIRCLE, PIXEL -> true;
+            case STRUCTURE, IMAGE, MODEL, FX, CIRCLE, PIXEL, TEXT -> true;
         };
     }
 
@@ -315,6 +327,10 @@ public record HologramLayer(
             return "Circle " + this.id;
         if (this.kind == Kind.PIXEL)
             return "Pixel " + this.id;
+        if (this.kind == Kind.TEXT) {
+            String t = this.id.replace("\\n", " ");
+            return t.length() > 18 ? t.substring(0, 17) + "…" : t;
+        }
         if (this.kind == Kind.IMAGE)
             return "Image " + (this.id.length() >= 8 ? this.id.substring(0, 8) : this.id);
         if (this.kind == Kind.STRUCTURE) {
@@ -339,6 +355,7 @@ public record HologramLayer(
             case FX -> "Fx";
             case CIRCLE -> "C";
             case PIXEL -> "Px";
+            case TEXT -> "T";
         };
         return "[" + k + "] " + shortName();
     }

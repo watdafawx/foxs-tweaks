@@ -591,6 +591,7 @@ public final class HologramRenderer {
             case MODEL -> layer.model().height() > 0.0F ? layer.model().height() : HologramModels.nativeHeight(layer.id());
             case FX -> HologramProcedural.height(layer);
             case PIXEL -> HologramPixel.height(layer);
+            case TEXT -> HologramTextRenderer.height(layer);
             default -> 1.0F;
         };
         var mat = pose.last().pose();
@@ -789,6 +790,8 @@ public final class HologramRenderer {
                 HologramPixel.draw(pose, out, layer, seconds);
                 pose.popPose();
             }
+            case TEXT -> HologramTextRenderer.draw(pose, out, layer, offX, offY, offZ, lAngleX, lAngleY, lAngleZ,
+                    sx, sy, light, seconds);
             case FX, CIRCLE -> {
                 pose.pushPose();
                 pose.translate(offX, offY, offZ);

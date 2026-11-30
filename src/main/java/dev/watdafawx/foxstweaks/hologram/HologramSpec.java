@@ -417,6 +417,23 @@ public record HologramSpec(
                     minY = h * 0.5F - r;
                     maxY = h * 0.5F + r;
                 }
+            } else if (layer.kind() == HologramLayer.Kind.TEXT) {
+                // The server has no fonts: a generous box from the text length and the size settings.
+                float[] est = HologramText.estimate(layer);
+                boolean billboard = !"fixed".equals(layer.props().getOrDefault("bb", "fixed"));
+                float extra = layer.props().containsKey("mount") ? 0.6F : 0.0F;
+                if (!billboard) {
+                    halfX = est[0] * 0.5F + 0.1F + extra;
+                    halfZ = 0.12F;
+                    minY = -0.05F;
+                    maxY = est[2] + est[1] + 0.1F + extra;
+                } else {
+                    float r = (float) Math.sqrt(est[0] * est[0] + est[1] * est[1]) * 0.5F + 0.1F;
+                    halfX = r;
+                    halfZ = r;
+                    minY = est[2] + est[1] * 0.5F - r;
+                    maxY = est[2] + est[1] * 0.5F + r;
+                }
             } else if (layer.kind() == HologramLayer.Kind.PARTICLE) {
                 halfX = Math.max(0.35F, layer.scale());
                 halfZ = halfX;

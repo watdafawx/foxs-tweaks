@@ -79,6 +79,18 @@ public final class HologramCommand {
                                                         .executes(ctx -> addGenerated(ctx.getSource(), true,
                                                                 StringArgumentType.getString(ctx, "style"),
                                                                 StringArgumentType.getString(ctx, "props"))))))
+                                .then(Commands.literal("text")
+                                        .requires(s -> s.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                                        .then(Commands.argument("preset", StringArgumentType.word())
+                                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(HologramText.PRESETS, builder))
+                                                .executes(ctx -> addText(ctx.getSource(),
+                                                        StringArgumentType.getString(ctx, "preset"), ""))
+                                                // Write \n for a new line, then key=value pairs are not supported here:
+                                                // the Creator edits the rest.
+                                                .then(Commands.argument("text", StringArgumentType.greedyString())
+                                                        .executes(ctx -> addText(ctx.getSource(),
+                                                                StringArgumentType.getString(ctx, "preset"),
+                                                                StringArgumentType.getString(ctx, "text"))))))
                                 .then(Commands.literal("remove")
                                         .requires(s -> s.hasPermission(Commands.LEVEL_GAMEMASTERS))
                                         .then(Commands.argument("id", StringArgumentType.word())
@@ -234,6 +246,27 @@ public final class HologramCommand {
         if (spec == null)
             return 0;
         source.sendSuccess(() -> Component.literal((circle ? "Circle '" : "Particles '") + s + "' as hologram '" + spec.id() + "'."), false);
+        return 1;
+    }
+
+    private static int addText(CommandSourceStack source, String preset, String rawText) {
+        if (!(source.getEntity() instanceof ServerPlayer player)) {
+            source.sendFailure(Component.literal("Run this as a player."));
+            return 0;
+        }
+        String name = preset.toLowerCase(Locale.ROOT);
+        if (!HologramText.PRESETS.contains(name)) {
+            source.sendFailure(Component.literal("Unknown look '" + preset + "'. Try: " + String.join(", ", HologramText.PRESETS)));
+            return 0;
+        }
+        String text = rawText.isBlank() ? HologramText.sampleFor(name) : rawText;
+        Vec3 look = player.getEyePosition().add(player.getViewVector(1.0F).scale(4.0));
+        Vec3 at = new Vec3(look.x, Math.floor(player.getY()) + 0.05, look.z);
+        HologramLayer layer = HologramLayer.text(text, HologramText.preset(name), 0.0F);
+        HologramSpec spec = createGenerated(source, layer, at);
+        if (spec == null)
+            return 0;
+        source.sendSuccess(() -> Component.literal("Text '" + name + "' as hologram '" + spec.id() + "'."), false);
         return 1;
     }
 

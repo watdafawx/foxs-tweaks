@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.66.0
+
+- **Text holograms:** a new `T` button in the Creator adds a text layer: signs, hanging signs, neon signs, billboards, news tickers, LED dot-matrix boards, marquee boards, retro and hazard signs. Pick a **Look** preset, then change anything: font (sans, block, serif, mono, script, round), bold/italic, colour, solid/gradient/rainbow fill, outline, shadow, neon tube, glow, line gap; **scroll** left/right/up/down/bounce at any speed with a loop gap and faded edges; effects (blink, pulse, flicker, broken neon, typing); **board** background (solid, gradient, wood, metal, grid, stripes, checker) with opacity, rounding and padding; frames (line, double, bevel, tube, marquee bulbs); a ticker badge (BREAKING, LIVE, NEWS...); LED dots (round/square) with row count; mounts (post, posts, chains), a slab with sides, both-sided, and billboard facing. `\n` in the text is a new line. Stored as the text plus string settings, so it works on a server. Also `/foxstweaks hologram text <preset> [text...]`.
+
+
 ## 1.65.0
 
 - **Pixel-art effects (hologram layer):** a new `▦` button in the Creator adds an animated pixel-art effect (campfire, fire ring, portal, rune circle, spell charge, lightning strike, frost nova), baked from [PixelFX](https://github.com/patch-gg/pixelfx) (MIT, Patch and Hugo Duprez; licence shipped in the jar). Pick the effect with the chip, set Size, Speed, Glow and a Hue slider to recolour it. The layer stores only the effect name and settings, so it works on a server. Also `/foxstweaks hologram pixel <effect> [size=5 hue=120]`. Drawn fullbright, checked under Iris + Sodium + Complementary Unbound.

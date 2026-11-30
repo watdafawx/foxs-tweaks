@@ -127,6 +127,9 @@ quality-of-life features sharing a jar, among them:
 29. **Generated hologram layers** - `HologramLayer.Kind.FX` (maths particles), `CIRCLE` (procedural magic circle) and `PIXEL`
     (baked PixelFX sprite sheets). See [Generated layers](#generated-layers-clienthologramprocedural-clienthologrampixel).
 
+30. **Text holograms** - `HologramLayer.Kind.TEXT`: signs, neon, billboards, tickers, LED boards. See
+    [Text layers](#text-layers-hologramhologramtext-clienthologramtextrenderer).
+
 **Every parent mod is optional.** The mod must load and behave correctly with either, both, or
 neither installed. This is the single most important invariant in the codebase — see
 [Optional dependencies](#optional-dependencies).
@@ -1267,6 +1270,30 @@ axolotl's model history before sampling. `offered(id)` decides which mob-specifi
 transformer widens the fields it writes. Dev check `runHologramEntityAnimCheck` (`run-hologram-entity-anim/`) verifies
 real model poses, backward seeks, tick boundaries and instance isolation; the mob matrix is in
 `docs/hologram-entity-animations.md`. Not verified: GeckoLib/AzureLib mobs.
+
+### Text layers (`hologram/HologramText`, `client/HologramTextRenderer`)
+
+`HologramLayer.Kind.TEXT`: `id` is the text (the two characters `\n` = newline), everything else is string props with
+client-side defaults, normalised and capped in the common `HologramText` (`MAX_TEXT` 400, 8 lines, 48 props). `PRESETS`
+(sign, hanging, neon, billboard, ticker, led, marquee, retro, hazard, plain) are just prop maps; the Creator's Look chip
+replaces the style and keeps the text unless it is still the preset's sample. Works on any server (no assets).
+
+- **Bake, then quads.** `HologramTextRenderer` paints with Java2D on the render thread into DynamicTextures: a **panel**
+  (background pattern, frame, badge, unlit LED dots), a **strip** (the text, glow, outline) and, for broken neon, a second
+  **flick** strip. Per frame it only emits quads: scroll = UV offset on the repeating strip (LED boards step whole dots),
+  edge fade / rainbow / blink / pulse / flicker = per-vertex colour and alpha. Bake cache keyed by id + sorted props,
+  10 entries, failures remembered; `HologramTextRenderer.clear()` (from `HologramClient`'s clear hook) frees the textures.
+  `q` picks pixels-per-block (48..128) and the bake steps it down when panel or strip would exceed the texture caps.
+- **Render type is `entityTranslucent`** for every quad (the emissive type washes out under Iris); `lit` = `FULL_BRIGHT`.
+  The text goes through `TintedBuffer`, so hologram effects tint it. Mounts and the slab are flat-colour boxes on the white texture.
+- **`sides` without a slab** splits the two faces by 0.024 blocks; on one plane the back face showed through the front
+  (a ticker's badge appeared mirrored at the far end).
+- Billboard facing (`bb`) rebuilds the pose the way `drawImage` does.
+- Creator: `T` button, `renderTextShape` (text box, Look chip, option chips, sliders). Command
+  `/foxstweaks hologram text <preset> [text...]`.
+- **Dev check**: `build.bat runHologramTextCheck` (`run-hologram-text/`, run on rig with `-Wait`): draws every preset against
+  an empty baseline, checks the ticker scrolls, screenshots in `run-hologram-text/screenshots/`. Not verified: shader packs,
+  the Creator panel in a live client, many text layers at once.
 
 ### Generated layers (`client/HologramProcedural`, `client/HologramPixel`)
 

@@ -4222,6 +4222,7 @@ public class HologramScreen extends Screen {
             case FX -> HologramLayer.fx(id, Map.of(), 0.0F);
             case CIRCLE -> HologramLayer.circle(id, Map.of(), 0.0F);
             case PIXEL -> HologramLayer.pixel(id, Map.of(), 0.0F);
+            case TEXT -> HologramLayer.text(id, dev.watdafawx.foxstweaks.hologram.HologramText.preset("sign"), 0.0F);
             case BLOCK, STRUCTURE -> HologramLayer.block(id, Map.of(), 1.0F);
         };
         this.layers.add(layer);

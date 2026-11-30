@@ -8,6 +8,7 @@ import dev.watdafawx.foxstweaks.hologram.HologramImage;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
 import dev.watdafawx.foxstweaks.hologram.HologramSpec;
 import dev.watdafawx.foxstweaks.hologram.HologramStructure;
+import dev.watdafawx.foxstweaks.hologram.HologramText;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
@@ -174,6 +175,10 @@ public final class HologramCreatorScreen extends Screen {
     private static final long DELETE_ARM_MS = 3000L;
     private long deleteArmedUntil;
     private boolean hexVisible;
+    /** The text layer's own text field, shown only while a text layer's shape section is on screen. */
+    private EditBox textBox;
+    private boolean textVisible;
+    private long textUndoMs;
     @Nullable
     private String toast;
     private long toastUntil;
@@ -203,6 +208,12 @@ public final class HologramCreatorScreen extends Screen {
         this.hexBox.setTextColor(TEXT);
         this.hexBox.visible = false;
         addRenderableWidget(this.hexBox);
+        this.textBox = new EditBox(this.font, 0, 0, 50, 10, Component.literal("text"));
+        this.textBox.setBordered(false);
+        this.textBox.setMaxLength(HologramText.MAX_TEXT);
+        this.textBox.setTextColor(TEXT);
+        this.textBox.visible = false;
+        addRenderableWidget(this.textBox);
         ensureWheelTexture();
     }
 
@@ -237,7 +248,7 @@ public final class HologramCreatorScreen extends Screen {
         this.fits.clear();
         layoutBar();
         HologramCamera.setAnchor(this.editor.creatorTargetCenter());
-        HologramCamera.setMovementBlocked(this.hexBox.isFocused() || this.activeDrag != null
+        HologramCamera.setMovementBlocked(this.hexBox.isFocused() || this.textBox.isFocused() || this.activeDrag != null
                 || this.editor.creatorGizmoDragging() || insidePanels(mx, my));
         renderBackground(g, mx, my, pt);
 
@@ -263,6 +274,7 @@ public final class HologramCreatorScreen extends Screen {
         }
 
         this.hexBox.visible = this.hexVisible;
+        this.textBox.visible = this.textVisible;
         super.render(g, mx, my, pt);
 
         if (this.toast != null && System.currentTimeMillis() < this.toastUntil) {
@@ -437,7 +449,7 @@ public final class HologramCreatorScreen extends Screen {
         List<HologramLayer> layers = this.editor.creatorLayers();
         int sel = this.editor.creatorSelectedLayer();
         // Five icons are ~80 px; in a narrow panel they drop to their own row instead of clipping the title.
-        boolean iconsBelow = w - 16 - 128 < this.font.width("LAYERS") + 4;
+        boolean iconsBelow = w - 16 - 144 < this.font.width("LAYERS") + 4;
         int iy = iconsBelow ? y + 11 : y - 3;
         int bx = x + w - 8;
         bx -= 14;
@@ -466,6 +478,10 @@ public final class HologramCreatorScreen extends Screen {
         bx -= 16;
         iconButton(g, mx, my, bx, iy, 14, 13, "▣", layers.size() < HologramLayer.MAX_LAYERS,
                 "Pictures: add an image, GIF or video from this world's library, or upload one", this::openPictures);
+        bx -= 16;
+        iconButton(g, mx, my, bx, iy, 14, 13, "T", layers.size() < HologramLayer.MAX_LAYERS,
+                "Add text: signs, neon, billboards, news tickers, LED boards",
+                () -> this.editor.creatorAddLayer(HologramLayer.text(HologramText.sampleFor("sign"), HologramText.preset("sign"), 0.0F)));
         y += iconsBelow ? 28 : 14;
 
         // The whole hologram as one thing to move, turn and resize (the Studio's root).
@@ -685,6 +701,7 @@ public final class HologramCreatorScreen extends Screen {
                 Math.max(0, this.rightContentH - viewH));
 
         this.hexVisible = false;
+        this.textVisible = false;
         if (layer == null && !root) {
             this.rightContentH = 0;
             return;
@@ -819,6 +836,8 @@ public final class HologramCreatorScreen extends Screen {
         if (layer.kind() == HologramLayer.Kind.FX || layer.kind() == HologramLayer.Kind.CIRCLE
                 || layer.kind() == HologramLayer.Kind.PIXEL)
             y = renderGeneratedShape(g, mx, my, layer, sel, x, y, w);
+        if (layer.kind() == HologramLayer.Kind.TEXT)
+            y = renderTextShape(g, mx, my, layer, sel, x, y, w);
         if (layer.kind() == HologramLayer.Kind.ENTITY)
             y = renderEntityShape(g, mx, my, layer, sel, x, y, w);
         if (layer.kind() == HologramLayer.Kind.BLOCK)
@@ -989,6 +1008,160 @@ public final class HologramCreatorScreen extends Screen {
             setProp(sel, "seed", Integer.toString((seed * 7 + 13) % 10000));
         }).tooltip = "Same style, different random layout";
         y += ROW + 2;
+        return y;
+    }
+
+    // ------------------------------------------------------------------ text layers
+
+    private static final String[] TEXT_COLOURS = { "FFFFFF", "FFD84A", "FF8A00", "FF3030", "FF2AA0", "B050FF", "4A7BFF",
+            "2AF0FF", "30FF70", "9A6A38", "2B1A0C", "0A0A14" };
+
+    /** One cycling option: label, prop key, default, values (colours when {@code colour}). */
+    private record TextOpt(String label, String key, String def, String[] values, boolean colour) {
+        static TextOpt of(String label, String key, String def, String values) {
+            return new TextOpt(label, key, def, values.split("\\|"), false);
+        }
+
+        static TextOpt colour(String label, String key, String def) {
+            return new TextOpt(label, key, def, TEXT_COLOURS, true);
+        }
+
+        static TextOpt flag(String label, String key, String def) {
+            return new TextOpt(label, key, def, new String[] { "0", "1" }, false);
+        }
+    }
+
+    private int textOptions(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w, TextOpt... opts) {
+        int cw = (w - 4) / 2;
+        for (int i = 0; i < opts.length; i++) {
+            TextOpt o = opts[i];
+            String cur = layer.props().getOrDefault(o.key(), o.def());
+            boolean isFlag = o.values().length == 2 && o.values()[0].equals("0");
+            String shown = isFlag ? ("1".equals(cur) || "true".equalsIgnoreCase(cur) ? "On" : "Off") : cur;
+            int px = x + (i % 2) * (cw + 4);
+            int py = y + (i / 2) * (ROW + 2);
+            int pw = i % 2 == 0 ? (i == opts.length - 1 ? w : cw) : w - cw - 4;
+            boolean on = !cur.equalsIgnoreCase(o.def());
+            String label = o.colour() ? o.label() + ":" : o.label() + ": " + shown;
+            Hit hit = chip(g, mx, my, px, py, pw, label, on, () -> {
+                int idx = -1;
+                for (int k = 0; k < o.values().length; k++)
+                    if (o.values()[k].equalsIgnoreCase(cur))
+                        idx = k;
+                int dir = hasShiftDown() ? -1 : 1;
+                String next = o.values()[Math.floorMod(idx + dir, o.values().length)];
+                this.editor.creatorPushUndo();
+                setProp(sel, o.key(), next);
+            });
+            hit.tooltip = o.label() + " (click to cycle, Shift+click reverses)";
+            if (o.colour()) {
+                int sx = px + pw - 14;
+                int rgb;
+                try {
+                    rgb = Integer.parseInt(cur, 16);
+                } catch (NumberFormatException e) {
+                    rgb = 0;
+                }
+                g.fill(sx, py + 2, sx + 10, py + ROW - 3, 0xFF000000 | rgb);
+                outline(g, sx - 1, py + 1, 12, ROW - 3, 0x60FFFFFF);
+            }
+        }
+        return y + ((opts.length + 1) / 2) * (ROW + 2);
+    }
+
+    private void textHeading(GuiGraphics g, String title, int x, int y) {
+        g.drawString(this.font, title, x, y + 1, MUTED, false);
+    }
+
+    /** Text field, look presets and every setting of a TEXT layer. */
+    private int renderTextShape(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
+        // text field
+        g.fill(x, y, x + w, y + 13, SURFACE);
+        outline(g, x, y, w, 13, this.textBox.isFocused() ? ACCENT : 0x25FFFFFF);
+        this.textVisible = y >= this.hitClipTop && y + 13 <= this.hitClipBottom;
+        this.textBox.setX(x + 3);
+        this.textBox.setY(y + 2);
+        this.textBox.setWidth(w - 6);
+        if (!this.textBox.isFocused() && !layer.id().equals(this.textBox.getValue())) {
+            this.textBox.setResponder(null);
+            this.textBox.setValue(layer.id());
+        }
+        this.textBox.setResponder(text -> {
+            if (text.equals(layer.id()))
+                return;
+            long now = System.currentTimeMillis();
+            if (now - this.textUndoMs > 800L)
+                this.editor.creatorPushUndo();
+            this.textUndoMs = now;
+            this.editor.creatorUpdateLayer(sel, l -> l.withContent(l.kind(), text.isEmpty() ? " " : text, l.props(), l.data()));
+        });
+        hit(x, y, w, 13).tooltip = "Type the text. Write \\n for a new line.";
+        y += 16;
+
+        // look presets
+        String pre = layer.props().getOrDefault("pre", "");
+        chip(g, mx, my, x, y, w, "Look: " + (pre.isEmpty() ? "custom" : pre) + "  (click to cycle)", !pre.isEmpty(), () -> {
+            List<String> all = HologramText.PRESETS;
+            int idx = all.indexOf(pre);
+            String next = all.get(Math.floorMod(idx + (hasShiftDown() ? -1 : 1), all.size()));
+            this.editor.creatorPushUndo();
+            this.editor.creatorUpdateLayer(sel, l -> {
+                Map<String, String> m = new LinkedHashMap<>(HologramText.preset(next));
+                m.put("pre", next);
+                String text = HologramText.isSample(l.id()) ? HologramText.sampleFor(next) : l.id();
+                return l.withContent(l.kind(), text, m, l.data());
+            });
+        }).tooltip = "Sign, hanging sign, neon, billboard, news ticker, LED board, marquee, retro, hazard, plain. Replaces the style, keeps your text.";
+        y += ROW + 2;
+
+        textHeading(g, "TEXT", x, y);
+        y += 11;
+        y = textOptions(g, mx, my, layer, sel, x, y, w,
+                TextOpt.of("Font", "font", "sans", "sans|block|serif|mono|script|round"),
+                TextOpt.of("Align", "align", "center", "left|center|right"),
+                TextOpt.flag("Bold", "b", "1"), TextOpt.flag("Italic", "i", "0"),
+                TextOpt.colour("Colour", "color", "FFFFFF"), TextOpt.of("Fill", "fill", "solid", "solid|gradient|rainbow"),
+                TextOpt.colour("Colour 2", "color2", "FF2AA0"), TextOpt.colour("Outline", "edge", ""),
+                TextOpt.flag("Shadow", "shadow", "0"), TextOpt.flag("Neon", "neon", "0"));
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Size", "size", 0.5F, 0.1F, 4.0F, 0.05F, "Letter height in blocks.");
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Glow", "glow", 0.0F, 0.0F, 1.0F, 0.05F, "Soft glow around the letters.");
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Line gap", "ls", 1.0F, 0.8F, 2.0F, 0.05F, "Space between lines.");
+
+        textHeading(g, "MOTION", x, y);
+        y += 11;
+        y = textOptions(g, mx, my, layer, sel, x, y, w,
+                TextOpt.of("Scroll", "scroll", "none", "none|left|right|up|down|bounce"),
+                TextOpt.of("Effect", "fx", "none", "none|blink|pulse|flicker|broken|type"),
+                TextOpt.flag("Edge fade", "fade", "1"), TextOpt.flag("Lit", "lit", "0"));
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Scroll speed", "speed", 1.0F, 0.1F, 8.0F, 0.1F, "Blocks per second.");
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Loop gap", "gap", 1.0F, 0.0F, 6.0F, 0.1F, "Empty space before a ticker repeats.");
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Effect speed", "fxs", 1.0F, 0.1F, 6.0F, 0.1F, "Blink, pulse and flicker rate.");
+
+        textHeading(g, "BOARD", x, y);
+        y += 11;
+        y = textOptions(g, mx, my, layer, sel, x, y, w,
+                TextOpt.of("Background", "bg", "none", "none|solid|gradient|wood|metal|grid|stripes|checker"),
+                TextOpt.colour("Bg colour", "bgc", "202020"), TextOpt.colour("Bg colour 2", "bgc2", "000000"),
+                TextOpt.of("Frame", "frame", "none", "none|line|double|bevel|tube|marquee"),
+                TextOpt.colour("Frame colour", "framec", "C8C8C8"));
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Width", "w", 0.0F, 0.0F, 24.0F, 0.25F, "Window width in blocks. 0 fits the text (a scrolling board uses 6).");
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Height", "h", 0.0F, 0.0F, 12.0F, 0.1F, "Window height in blocks. 0 fits the text.");
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Bg opacity", "bga", 1.0F, 0.0F, 1.0F, 0.05F, "Background opacity.");
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Rounding", "round", 0.0F, 0.0F, 0.6F, 0.02F, "Corner radius.");
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Padding", "pad", 0.15F, 0.0F, 1.0F, 0.05F, "Space around the text.");
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Frame width", "framew", 0.06F, 0.01F, 0.4F, 0.01F, "Frame thickness.");
+
+        textHeading(g, "EXTRAS", x, y);
+        y += 11;
+        y = textOptions(g, mx, my, layer, sel, x, y, w,
+                TextOpt.of("Badge", "badge", "", "|BREAKING|LIVE|NEWS|SALE|OPEN|ALERT"),
+                TextOpt.colour("Badge colour", "badgec", "D01818"),
+                TextOpt.of("LED dots", "matrix", "none", "none|round|square"),
+                TextOpt.of("Mount", "mount", "none", "none|post|posts|chains"),
+                TextOpt.flag("Slab", "slab", "0"), TextOpt.flag("Both sides", "sides", "0"),
+                TextOpt.of("Facing", "bb", "fixed", "fixed|face|facey"), TextOpt.of("Quality", "q", "3", "1|2|3|4"));
+        if (!layer.props().getOrDefault("matrix", "none").equals("none"))
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "LED rows", "rows", 9.0F, 5.0F, 24.0F, 1.0F, "Dot rows. More rows = finer letters.");
         return y;
     }
 
@@ -1908,12 +2081,20 @@ public final class HologramCreatorScreen extends Screen {
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
         if (this.hexBox.visible && this.hexBox.isMouseOver(mx, my)) {
+            this.textBox.setFocused(false);
             setFocused(this.hexBox);
             this.hexBox.setFocused(true);
             return super.mouseClicked(mx, my, button);
         }
-        if (this.hexBox.isFocused()) {
+        if (this.textBox.visible && this.textBox.isMouseOver(mx, my)) {
             this.hexBox.setFocused(false);
+            setFocused(this.textBox);
+            this.textBox.setFocused(true);
+            return super.mouseClicked(mx, my, button);
+        }
+        if (this.hexBox.isFocused() || this.textBox.isFocused()) {
+            this.hexBox.setFocused(false);
+            this.textBox.setFocused(false);
             setFocused(null);
         }
         for (int i = this.hits.size() - 1; i >= 0; i--) {
@@ -2029,6 +2210,14 @@ public final class HologramCreatorScreen extends Screen {
 
     @Override
     public boolean keyPressed(int key, int scan, int mods) {
+        if (this.textBox.isFocused()) {
+            if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER || key == GLFW.GLFW_KEY_ESCAPE) {
+                this.textBox.setFocused(false);
+                setFocused(null);
+                return true;
+            }
+            return super.keyPressed(key, scan, mods);
+        }
         if (this.hexBox.isFocused()) {
             if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER || key == GLFW.GLFW_KEY_ESCAPE) {
                 this.hexBox.setFocused(false);
@@ -2419,6 +2608,10 @@ public final class HologramCreatorScreen extends Screen {
             }
             case CIRCLE -> {
                 g.drawString(this.font, "◎", x + 4, y + 4, ACCENT, false);
+                return;
+            }
+            case TEXT -> {
+                g.drawString(this.font, "T", x + 6, y + 4, GOLD, false);
                 return;
             }
         }

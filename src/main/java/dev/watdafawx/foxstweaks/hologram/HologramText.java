@@ -1,0 +1,209 @@
+package dev.watdafawx.foxstweaks.hologram;
+
+import net.minecraft.util.Mth;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * The shared (client and server) side of {@link HologramLayer.Kind#TEXT} layers: the caps every text layer is cut to,
+ * the ready-made looks ("presets": wooden sign, neon sign, billboard, news ticker, LED board ...) and the rough size
+ * the server uses for a text layer's reach box (it has no fonts). Everything about a text layer is a plain string prop
+ * read with a default by {@code client/HologramTextRenderer}, so a bad value can never break a hologram; the layer's
+ * {@code id} is the text itself ({@code \n} in it starts a new line).
+ */
+public final class HologramText {
+    public static final int MAX_TEXT = 400;
+    public static final int MAX_LINES = 8;
+    public static final int MAX_KEY = 16;
+    public static final int MAX_VALUE = 64;
+    public static final int MAX_PROPS = 48;
+
+    public static final String SAMPLE = "YOUR TEXT";
+
+    private HologramText() {
+    }
+
+    /** Text with control characters removed (a real newline becomes the {@code \n} marker) and cut to {@link #MAX_TEXT}. */
+    public static String cleanText(String text) {
+        if (text == null)
+            return SAMPLE;
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < text.length() && out.length() < MAX_TEXT; i++) {
+            char ch = text.charAt(i);
+            if (ch == '\n' || ch == '\r') {
+                if (ch == '\n')
+                    out.append("\\n");
+            } else if (!Character.isISOControl(ch)) {
+                out.append(ch);
+            }
+        }
+        String s = out.toString();
+        return s.isBlank() ? SAMPLE : s;
+    }
+
+    /** Props with every key and value cut to a sane length and at most {@link #MAX_PROPS} entries. */
+    public static Map<String, String> normalize(Map<String, String> props) {
+        Map<String, String> out = new LinkedHashMap<>();
+        for (Map.Entry<String, String> e : props.entrySet()) {
+            if (out.size() >= MAX_PROPS)
+                break;
+            String k = e.getKey();
+            String v = e.getValue();
+            if (k == null || v == null || k.isEmpty() || k.length() > MAX_KEY)
+                continue;
+            StringBuilder clean = new StringBuilder();
+            for (int i = 0; i < v.length() && clean.length() < MAX_VALUE; i++)
+                if (!Character.isISOControl(v.charAt(i)))
+                    clean.append(v.charAt(i));
+            out.put(k, clean.toString());
+        }
+        return out;
+    }
+
+    // ------------------------------------------------------------------ presets
+
+    /** Looks the Creator and the command offer, in cycling order. */
+    public static final List<String> PRESETS = List.of("sign", "hanging", "neon", "billboard", "ticker", "led",
+            "marquee", "retro", "hazard", "plain");
+
+    /** The sample text each preset shows, so picking a look on a fresh layer reads well straight away. */
+    public static String sampleFor(String preset) {
+        return switch (preset) {
+            case "sign" -> "WELCOME";
+            case "hanging" -> "OPEN";
+            case "neon" -> "OPEN 24/7";
+            case "billboard" -> "VISIT US\\nTODAY";
+            case "ticker" -> "Breaking: the hologram wand now writes scrolling news tickers   +++   Stay tuned   +++";
+            case "led" -> "LED SCROLLER 123";
+            case "marquee" -> "NOW SHOWING";
+            case "retro" -> "PLAYER ONE";
+            case "hazard" -> "DANGER";
+            default -> SAMPLE;
+        };
+    }
+
+    /** True for the text a preset put there, which a new preset may replace; typed text is never overwritten. */
+    public static boolean isSample(String text) {
+        if (SAMPLE.equals(text) || "TEXT".equals(text))
+            return true;
+        for (String p : PRESETS)
+            if (sampleFor(p).equals(text))
+                return true;
+        return false;
+    }
+
+    /** The props of a preset; unknown names give the plain look. */
+    public static Map<String, String> preset(String name) {
+        Map<String, String> m = new LinkedHashMap<>();
+        switch (name == null ? "" : name.toLowerCase(Locale.ROOT)) {
+            case "sign" -> {
+                kv(m, "font", "serif", "b", "1", "size", "0.42", "color", "2B1A0C", "bg", "wood", "bgc", "9A6A38",
+                        "frame", "bevel", "framec", "5A3A1A", "framew", "0.07", "pad", "0.2", "round", "0.03",
+                        "mount", "post", "mh", "1.1", "mc", "5A3A1A", "slab", "1", "sides", "1");
+            }
+            case "hanging" -> {
+                kv(m, "font", "script", "b", "1", "size", "0.5", "color", "FFF1D0", "edge", "3A2008", "edgew", "0.03",
+                        "bg", "wood", "bgc", "7A4E26", "frame", "line", "framec", "3A2008", "framew", "0.05",
+                        "pad", "0.22", "round", "0.05", "mount", "chains", "mh", "0.9", "mc", "55585E", "slab", "1",
+                        "sides", "1");
+            }
+            case "neon" -> {
+                kv(m, "font", "round", "b", "0", "size", "0.62", "color", "FF2AA0", "neon", "1", "glow", "0.9",
+                        "bg", "solid", "bgc", "0A0A14", "bga", "0.88", "round", "0.1", "frame", "tube",
+                        "framec", "2AF0FF", "framew", "0.05", "pad", "0.28", "fx", "broken", "fxs", "1", "lit", "1",
+                        "sides", "1");
+            }
+            case "billboard" -> {
+                kv(m, "font", "block", "b", "0", "size", "0.9", "color", "FFFFFF", "edge", "0A1230", "edgew", "0.03",
+                        "bg", "gradient", "bgc", "2A4FA8", "bgc2", "0B1230", "frame", "bevel", "framec", "8A8F99",
+                        "framew", "0.12", "pad", "0.35", "w", "6", "h", "2.6", "mount", "posts", "mh", "2.2",
+                        "mc", "55585E", "slab", "1", "sides", "1");
+            }
+            case "ticker" -> {
+                kv(m, "font", "sans", "b", "1", "size", "0.34", "color", "FFFFFF", "bg", "solid", "bgc", "0C1426",
+                        "frame", "line", "framec", "D01818", "framew", "0.04", "pad", "0.1", "w", "7", "h", "0.42",
+                        "scroll", "left", "speed", "1.4", "gap", "1.5", "fade", "1", "badge", "BREAKING",
+                        "badgec", "D01818", "lit", "1", "sides", "1");
+            }
+            case "led" -> {
+                kv(m, "matrix", "round", "rows", "9", "size", "0.7", "color", "FF8A00", "glow", "0.45", "bg", "solid",
+                        "bgc", "070707", "frame", "bevel", "framec", "2A2A2A", "framew", "0.06", "pad", "0.1",
+                        "w", "6", "scroll", "left", "speed", "2", "gap", "1", "off", "1", "lit", "1", "sides", "1");
+            }
+            case "marquee" -> {
+                kv(m, "font", "block", "b", "0", "size", "0.7", "color", "FFD84A", "edge", "5A0A0A", "edgew", "0.03",
+                        "bg", "gradient", "bgc", "B01818", "bgc2", "5A0808", "frame", "marquee", "framec", "FFD84A",
+                        "framew", "0.13", "pad", "0.3", "fx", "pulse", "fxs", "1", "lit", "1", "sides", "1");
+            }
+            case "retro" -> {
+                kv(m, "font", "block", "b", "0", "size", "0.7", "color", "00F0FF", "color2", "FF00C8",
+                        "fill", "gradient", "edge", "1A0033", "edgew", "0.03", "glow", "0.55", "bg", "grid",
+                        "bgc", "170033", "bgc2", "7A1FCC", "frame", "tube", "framec", "FF00C8", "framew", "0.04",
+                        "pad", "0.3", "round", "0.06", "lit", "1", "sides", "1");
+            }
+            case "hazard" -> {
+                kv(m, "font", "block", "b", "0", "size", "0.6", "color", "FFFFFF", "edge", "000000", "edgew", "0.05",
+                        "bg", "stripes", "bgc", "FFC800", "bgc2", "111111", "frame", "line", "framec", "111111",
+                        "framew", "0.06", "pad", "0.25", "fx", "blink", "fxs", "1", "sides", "1");
+            }
+            default -> {
+                kv(m, "font", "sans", "b", "1", "size", "0.5", "color", "FFFFFF", "shadow", "1", "lit", "1");
+            }
+        }
+        return m;
+    }
+
+    private static void kv(Map<String, String> m, String... pairs) {
+        for (int i = 0; i + 1 < pairs.length; i += 2)
+            m.put(pairs[i], pairs[i + 1]);
+    }
+
+    // ------------------------------------------------------------------ size estimate
+
+    static float num(Map<String, String> p, String key, float def, float min, float max) {
+        String v = p.get(key);
+        if (v == null)
+            return def;
+        try {
+            float f = Float.parseFloat(v.trim());
+            return Float.isFinite(f) ? Mth.clamp(f, min, max) : def;
+        } catch (NumberFormatException e) {
+            return def;
+        }
+    }
+
+    /**
+     * A generous guess at {@code {width, height, lift}} of a text layer in blocks (lift = how far a post or posts raise
+     * it). The real size depends on the font, which only the client has; this only has to cover the reach box.
+     */
+    public static float[] estimate(HologramLayer layer) {
+        Map<String, String> p = layer.props();
+        float size = num(p, "size", 0.5F, 0.1F, 4.0F);
+        float pad = num(p, "pad", 0.15F, 0.0F, 1.0F);
+        float ls = num(p, "ls", 1.0F, 0.8F, 2.0F);
+        String[] lines = layer.id().split("\\\\n", -1);
+        int longest = 1;
+        for (String l : lines)
+            longest = Math.max(longest, l.length());
+        boolean matrix = !"".equals(p.getOrDefault("matrix", "")) && !"none".equals(p.get("matrix"));
+        float textW = longest * size * (matrix ? 0.7F : 0.62F);
+        float textH = Math.min(lines.length, MAX_LINES) * size * ls;
+        String scroll = p.getOrDefault("scroll", "none");
+        float w = num(p, "w", 0.0F, 0.0F, 24.0F);
+        float h = num(p, "h", 0.0F, 0.0F, 12.0F);
+        if (w <= 0.0F)
+            w = "none".equals(scroll) || "up".equals(scroll) || "down".equals(scroll) ? textW : 6.0F;
+        if (h <= 0.0F)
+            h = "up".equals(scroll) || "down".equals(scroll) ? Math.min(textH, size * 3.0F) : textH;
+        String badge = p.getOrDefault("badge", "");
+        float badgeW = badge.isEmpty() ? 0.0F : badge.length() * size * 0.7F + pad * 2.0F + 0.12F;
+        float lift = switch (p.getOrDefault("mount", "none")) {
+            case "post", "posts" -> num(p, "mh", 1.0F, 0.0F, 6.0F);
+            default -> 0.0F;
+        };
+        return new float[] { Math.min(badgeW + w + pad * 2.0F + 0.3F, 40.0F), Math.min(h + pad * 2.0F + 0.3F, 20.0F), lift };
+    }
+}

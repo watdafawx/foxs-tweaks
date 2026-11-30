@@ -242,6 +242,14 @@ neoForge {
             systemProperty 'foxstweaks.hologramModelCheck', 'true'
         }
 
+        // Dev-only check of TEXT hologram layers (client/dev/HologramTextCheck): every preset drawn + screenshotted,
+        // ticker scroll. Report + screenshots in run-hologram-text/.
+        hologramTextCheck {
+            client()
+            gameDirectory = file('run-hologram-text')
+            systemProperty 'foxstweaks.hologramTextCheck', 'true'
+        }
+
         // Dev-only interactive QA driver (client/dev/HologramQaDev): flat world, then runs one-line commands from
         // run-hologram-qa/qa-cmd.txt until told to quit. Put iris/sodium in run-hologram-qa/mods for shader QA.
         hologramQa {
