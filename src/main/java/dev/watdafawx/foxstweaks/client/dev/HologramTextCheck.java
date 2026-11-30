@@ -131,6 +131,50 @@ public final class HologramTextCheck {
                 check("ticker scrolls between shots", diff > 100, "diff pixels " + diff);
                 next(presets);
             }
+            case 30 -> { // per-letter tags: parser, then a waving letter run
+                var p = dev.watdafawx.foxstweaks.hologram.HologramTextMarkup.parse("[c=F00]a[/c]b\\n[wave]c[/wave]d[e=#00FF00]e");
+                check("tags: text and lines", p.lines.length == 2 && p.lines[0].equals("ab") && p.lines[1].equals("cde"), String.join("|", p.lines));
+                check("tags: 3-digit colour", p.styles[0][0].color() == 0xFF0000 && p.styles[0][1].color() == -1, String.valueOf(p.styles[0][0]));
+                check("tags: wave on c only", p.styles[1][0].fx() == dev.watdafawx.foxstweaks.hologram.HologramTextMarkup.WAVE && p.styles[1][1].fx() == 0, String.valueOf(p.styles[1][0]));
+                check("tags: unclosed outline lasts", p.styles[1][2].edge() == 0x00FF00, String.valueOf(p.styles[1][2]));
+                var lit = dev.watdafawx.foxstweaks.hologram.HologramTextMarkup.parse("[x] [c] [c=zz] [/c=F00] [wave=1]");
+                check("tags: unknown or malformed stay literal", !lit.tagged && lit.lines[0].equals("[x] [c] [c=zz] [/c=F00] [wave=1]"), String.join("|", lit.lines));
+                setText("[wave]WAVY TEXT[/wave]", "neontext");
+                wait(60, 31);
+            }
+            case 31 -> {
+                shot("letters-a.png");
+                wait(9, 32);
+            }
+            case 32 -> {
+                shot("letters-b.png");
+                wait(15, 33);
+            }
+            case 33 -> {
+                int moved = diff(pixels("letters-a.png"), pixels("letters-b.png"));
+                int drawn = diff(baseline, pixels("letters-a.png"));
+                check("letter wave draws text", drawn > 150, "diff pixels " + drawn);
+                check("letter wave moves between shots", moved > 40, "diff pixels " + moved);
+                setText("[c=FF3030]R[/c][c=FFD84A]E[/c][c=30FF70]D[/c] [e=000000][c=4A7BFF]blue[/c][/e] [rainbow]rainbow[/rainbow]", "shoptext");
+                wait(60, 34);
+            }
+            case 34 -> {
+                shot("letters-colour.png");
+                wait(15, 35);
+            }
+            case 35 -> {
+                check("per-letter colours draw", diff(baseline, pixels("letters-colour.png")) > 300, "no change");
+                setText("[drop]D R O P[/drop]", "plain");
+                wait(25, 36);
+            }
+            case 36 -> {
+                shot("letters-drop.png");
+                wait(15, 37);
+            }
+            case 37 -> {
+                check("drop-in draws", diff(baseline, pixels("letters-drop.png")) > 50, "no change");
+                wait(2, 7);
+            }
             case 7 -> {
                 // Creator phase: a big window so the panel is readable.
                 try {
@@ -217,7 +261,18 @@ public final class HologramTextCheck {
             case 21 -> {
                 check("Badge chip sets a badge", !props().getOrDefault("badge", "").isEmpty(), String.valueOf(props().get("badge")));
                 shot("creator-text-4-extras.png");
-                wait(4, 22);
+                reveal("Select letters");
+                wait(6, 40);
+            }
+            case 40 -> {
+                click("Select letters in the text box, then click: wraps them in [wave]", 0); // first tag chip: Wave, wraps the whole text when nothing is selected
+                wait(6, 41);
+            }
+            case 41 -> {
+                String id = layerId();
+                check("Wave chip wraps the text in tags", id.startsWith("[wave]") && id.endsWith("[/wave]"), id);
+                shot("creator-text-6-letters.png");
+                wait(6, 22);
             }
             case 22 -> {
                 int before = creator.editor().current().layers().size();
@@ -266,7 +321,7 @@ public final class HologramTextCheck {
     private static void next(List<String> presets) {
         presetIndex++;
         if (presetIndex >= presets.size()) {
-            stage = 7;
+            stage = 30;
             waitUntil = tick + 2;
             return;
         }
@@ -275,9 +330,13 @@ public final class HologramTextCheck {
     }
 
     private static void setLayer(String preset) {
+        setText(HologramText.sampleFor(preset), preset);
+    }
+
+    private static void setText(String text, String preset) {
         onServer(player -> {
             HologramSpec spec = Holograms.get(player.serverLevel(), hologramId);
-            HologramLayer layer = HologramLayer.text(HologramText.sampleFor(preset), HologramText.preset(preset), 1.2F);
+            HologramLayer layer = HologramLayer.text(text, HologramText.preset(preset), 1.2F);
             Holograms.save(player.serverLevel(), spec.withLayers(List.of(layer)));
             Holograms.sync(player.serverLevel());
             return null;

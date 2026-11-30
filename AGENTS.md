@@ -1289,6 +1289,7 @@ replaces the style and keeps the text unless it is still the preset's sample. Wo
 - **`sides` without a slab** splits the two faces by 0.024 blocks; on one plane the back face showed through the front
   (a ticker's badge appeared mirrored at the far end).
 - Billboard facing (`bb`) rebuilds the pose the way `drawImage` does.
+- **Per-letter styles** (`hologram/HologramTextMarkup`, pure Java): `[c=hex]`, `[e=hex]`, `[wave]`, `[bounce]`, `[shake]`, `[rainbow]`, `[drop]` tags, parsed by `HologramTextRenderer.Cfg`; unknown tags stay literal. Bake: glyphs of equal colour+outline are inked together (own glow each); per-glyph styles only when every glyph is one char (`aligned`), else tags are ignored. Letter motion (`lfx`, `lfxs`, `lfxa` props, or tags): only for still text (scroll none, not LED/type/broken); the bake keeps one strip rect per non-space glyph (`Baked.g*`) and `drawLetters` emits one moving quad each. **Back face (`sides`) must use the front letter in the same column (`gmirror`)**, or the two faces leave different gaps and the back text shows through the front (seen as ghost rows). Creator: LETTERS section, `wrapText` wraps the EditBox selection. Check: `runHologramTextCheck` stages 30-37 and 40-41.
 - Creator: `T` button, `renderTextShape` (text box, Look chip, option chips, sliders). Command
   `/foxstweaks hologram text <preset> [text...]`.
 - **Dev check**: `build.bat runHologramTextCheck` (`run-hologram-text/`, run on rig with `-Wait`): draws every preset against

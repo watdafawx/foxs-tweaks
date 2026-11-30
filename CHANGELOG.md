@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.69.0
+
+- **Per-letter text styles and motion (text holograms):** inline tags style single letters or words: `[c=RRGGBB]` colour, `[e=RRGGBB]` outline, `[wave]`, `[bounce]`, `[shake]`, `[rainbow]` and `[drop]` (letters fall in one after another), each closed with `[/name]`. Letters of different colours get their own glow colour. New **Letters** section in the Creator: *All letters* (one effect for the whole text), *Letter speed*, *Amount*, and buttons that wrap the selected letters (or all the text) in a tag, plus *Clear tags*. Letter motion applies to still text only (no scroll, LED dots, type or broken-tube effect). Existing texts are unchanged: unknown or malformed tags stay as text.
+
 ## 1.68.0
 
 - **Board-less text looks:** `neontext` (glowing neon letters), `cybertext` (pink-to-cyan neon letters) and `shoptext` (gold shop lettering) draw just the letters, with no background, frame, slab or mount. `plain` was already bare. Any look can also go bare by setting Background, Frame and Mount to `none` and Slab off.

@@ -60,6 +60,12 @@ Just the lettering, no board (`plain`, `neontext`, `cybertext`, `shoptext`; any 
 | --- | --- | --- |
 | ![Neon text](docs/text-holograms/neontext.png) | ![Cyberpunk text](docs/text-holograms/cybertext.png) | ![Shop lettering](docs/text-holograms/shoptext.png) |
 
+**Per-letter styles and motion.** Tags in the text style single letters or words: `[c=FF0000]red[/c]`, `[e=000000]outline[/e]`, and motion `[wave]`, `[bounce]`, `[shake]`, `[rainbow]`, `[drop]` (close with `[/wave]` and so on; tags nest, an unclosed tag lasts to the end, anything unrecognised stays literal text). The Creator's *Letters* section has the same as buttons: select letters in the text box and click, or click with nothing selected to wrap everything. *All letters* applies one effect to the whole text, with speed and amount sliders. Letter motion needs a still text (no scrolling, LED dots, type or broken-tube effect).
+
+| Wave (`[wave]WAVY TEXT[/wave]`) | Colours, outline, rainbow |
+| --- | --- |
+| ![Wave](docs/text-holograms/letters-wave.png) | ![Letter colours](docs/text-holograms/letters-colour.png) |
+
 - **Motion, Paths & Audio:** multi-waypoint **Hologram Paths** (Loop / Ping-Pong, Catmull-Rom Smooth, Face movement, auto-walk on entities & 3D models, `K` to drop waypoints while flying), **Walk-in Reveal** animations, and **Music/Audio-Reactive** modulation (jukebox, game music, or opt-in system audio).
 - **Player-Attached Holograms:** attach to `Position`, `Body`, `Head`, `R-Hand`, `L-Hand`, `R-Leg`, or `L-Leg` with live Emotecraft / `playerAnimator` / PAL bone tracking, Shrink/Pehkui `Scale with me`, 1st-person hide toggle, and 1-click presets (`Halo`, `Back`, `R-Hand`, `L-Hand`, `Pet`).
 - **Create Contraptions & Trains (optional Create integration):** holograms inside, on top of, or floating beside a Create contraption **auto-capture on assemble** (floor-standing holograms next to a contraption are never stolen), move and rotate smoothly via Create's own `applyLocalTransforms` at zero per-tick server cost, and bake their rotated position and orientation back to world space on **disassemble**. Works on bearings, pistons, gantries, minecart contraptions, and trains (tracks `(trainId, carriageIndex)` across chunk reloads and portals).

@@ -9,6 +9,7 @@ import dev.watdafawx.foxstweaks.hologram.HologramLayer;
 import dev.watdafawx.foxstweaks.hologram.HologramSpec;
 import dev.watdafawx.foxstweaks.hologram.HologramStructure;
 import dev.watdafawx.foxstweaks.hologram.HologramText;
+import dev.watdafawx.foxstweaks.hologram.HologramTextMarkup;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
@@ -1069,6 +1070,17 @@ public final class HologramCreatorScreen extends Screen {
         return y + ((opts.length + 1) / 2) * (ROW + 2);
     }
 
+    private int tagColour;
+
+    /** Wraps the text box's selection (or all of the text when nothing is selected) in a tag pair. */
+    private void wrapText(String open, String close) {
+        String selected = this.textBox.getHighlighted();
+        if (selected.isEmpty())
+            this.textBox.setValue(open + this.textBox.getValue() + close);
+        else
+            this.textBox.insertText(open + selected + close);
+    }
+
     private void textHeading(GuiGraphics g, String title, int x, int y) {
         g.drawString(this.font, title, x, y + 1, MUTED, false);
     }
@@ -1095,7 +1107,7 @@ public final class HologramCreatorScreen extends Screen {
             this.textUndoMs = now;
             this.editor.creatorUpdateLayer(sel, l -> l.withContent(l.kind(), text.isEmpty() ? " " : text, l.props(), l.data()));
         });
-        hit(x, y, w, 13).tooltip = "Type the text. Write \\n for a new line.";
+        hit(x, y, w, 13).tooltip = "Type the text. Write \\n for a new line. Tags style single letters: [c=FF0000]red[/c] [e=000000]outline[/e] [wave] [bounce] [shake] [rainbow] [drop] (close with [/wave] ...).";
         y += 16;
 
         // look presets
@@ -1136,6 +1148,41 @@ public final class HologramCreatorScreen extends Screen {
         y = propSlider(g, mx, my, layer, sel, x, y, w, "Speed", "speed", 1.0F, 0.1F, 8.0F, 0.1F, "Blocks per second.");
         y = propSlider(g, mx, my, layer, sel, x, y, w, "Loop", "gap", 1.0F, 0.0F, 6.0F, 0.1F, "Empty space before a ticker repeats.");
         y = propSlider(g, mx, my, layer, sel, x, y, w, "FX rate", "fxs", 1.0F, 0.1F, 6.0F, 0.1F, "Blink, pulse and flicker rate.");
+
+        textHeading(g, "LETTERS", x, y);
+        y += 11;
+        y = textOptions(g, mx, my, layer, sel, x, y, w,
+                TextOpt.of("All letters", "lfx", "none", "none|wave|bounce|shake|rainbow|drop"));
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Letter speed", "lfxs", 1.0F, 0.1F, 6.0F, 0.1F, "Speed of the letter effects.");
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Amount", "lfxa", 1.0F, 0.2F, 3.0F, 0.1F, "How far the letters move.");
+        String[][] tags = { { "Wave", "[wave]", "[/wave]" }, { "Bounce", "[bounce]", "[/bounce]" },
+                { "Shake", "[shake]", "[/shake]" }, { "Rainbow", "[rainbow]", "[/rainbow]" },
+                { "Drop in", "[drop]", "[/drop]" }, { "Colour", null, "[/c]" }, { "Outline", null, "[/e]" },
+                { "Clear tags", "", "" } };
+        int cwTag = (w - 4) / 2;
+        for (int i = 0; i < tags.length; i++) {
+            String[] tg = tags[i];
+            int px = x + (i % 2) * (cwTag + 4);
+            int py = y + (i / 2) * (ROW + 2);
+            int pw = i % 2 == 0 ? cwTag : w - cwTag - 4;
+            chip(g, mx, my, px, py, pw, tg[0], false, () -> {
+                this.editor.creatorPushUndo();
+                if (tg[1] != null && tg[1].isEmpty()) {
+                    this.textBox.setValue(HologramTextMarkup.strip(this.textBox.getValue()));
+                    return;
+                }
+                String open = tg[1];
+                if (open == null) {
+                    String hex = TEXT_COLOURS[this.tagColour++ % TEXT_COLOURS.length];
+                    open = tg[2].equals("[/c]") ? "[c=" + hex + "]" : "[e=" + hex + "]";
+                }
+                wrapText(open, tg[2]);
+            }).tooltip = tg[1] != null && tg[1].isEmpty()
+                    ? "Remove every tag from the text."
+                    : "Select letters in the text box, then click: wraps them in " + (tg[1] == null ? "a colour tag (each click picks the next colour)" : tg[1])
+                            + ". With nothing selected it wraps the whole text. Tags can be typed by hand too.";
+        }
+        y += ((tags.length + 1) / 2) * (ROW + 2);
 
         textHeading(g, "BOARD", x, y);
         y += 11;

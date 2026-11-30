@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
+import dev.watdafawx.foxstweaks.hologram.HologramTextMarkup;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -82,6 +83,9 @@ public final class HologramTextRenderer {
     private static final class Cfg {
         final Map<String, String> p;
         final String[] lines;
+        final HologramTextMarkup.Style[][] styles;
+        final int lfx;
+        final float lfxs, lfxa;
         final String font;
         final boolean bold, italic, neon, shadow, fade, off, lit, sides, slab;
         final float size, glow, edgeW, ls, w, h, speed, gap, fxs, bga, round, pad, framew, mh;
@@ -90,8 +94,12 @@ public final class HologramTextRenderer {
 
         Cfg(HologramLayer layer) {
             this.p = layer.props();
-            String[] raw = layer.id().split("\\\\n", -1);
-            this.lines = raw.length > 8 ? java.util.Arrays.copyOf(raw, 8) : raw;
+            HologramTextMarkup.Parsed mk = HologramTextMarkup.parse(layer.id());
+            this.lines = mk.lines;
+            this.styles = mk.styles;
+            this.lfx = HologramTextMarkup.fxMask(str("lfx", "none"));
+            this.lfxs = num("lfxs", 1.0F, 0.1F, 6.0F);
+            this.lfxa = num("lfxa", 1.0F, 0.2F, 3.0F);
             this.font = str("font", "sans");
             this.bold = flag("b", true);
             this.italic = flag("i", false);
@@ -233,6 +241,11 @@ public final class HologramTextRenderer {
         float lift;            // how far posts raise the panel off the layer origin
         float[] bulbs = new float[0]; // marquee bulbs, x,y pairs from the panel's bottom-left
         float bulbSize;
+        // Per-letter drawing (only when some letter has a motion effect): one rect of the strip per visible letter.
+        int gn, gtotal;
+        float[] gx0, gx1, gy0, gy1; // blocks, from the strip's top-left
+        int[] gfx, gord;            // effect mask and letter number (spaces count) of each rect
+        int[] gmirror;              // the rect on the front that sits in the same column as this one on the back
     }
 
     private static final Map<String, Baked> CACHE = new LinkedHashMap<>(16, 0.75F, true);
@@ -415,6 +428,30 @@ public final class HologramTextRenderer {
         float asc = lm.getAscent(), desc = lm.getDescent();
         float lineHD = mat ? rows : c.size * ppb * c.ls;      // line pitch in font units (dots for a matrix)
         Line[] lines = layout(c.lines, f, frc);
+        // Per-glyph look (tags and the layer-wide letter effect). Only when every glyph is exactly one character, so a
+        // ligature or surrogate pair can never shift the styles onto the wrong letters.
+        int totalGlyphs = 0;
+        boolean aligned = !mat;
+        for (int i = 0; i < lines.length; i++) {
+            totalGlyphs += lines[i].n;
+            if (lines[i].n != c.lines[i].length())
+                aligned = false;
+        }
+        int[] gcol = null, gedge = null, gfx = null;
+        if (aligned && totalGlyphs > 0) {
+            gcol = new int[totalGlyphs];
+            gedge = new int[totalGlyphs];
+            gfx = new int[totalGlyphs];
+            for (int i = 0; i < lines.length; i++) {
+                for (int k = 0; k < lines[i].n; k++) {
+                    HologramTextMarkup.Style st = c.styles[i][k];
+                    int gi = lines[i].first + k;
+                    gfx[gi] = st.fx() | c.lfx;
+                    gcol[gi] = (gfx[gi] & HologramTextMarkup.RAINBOW) != 0 ? 0xFFFFFF : st.color() >= 0 ? st.color() : c.color;
+                    gedge[gi] = st.edge() >= 0 ? st.edge() : c.edge;
+                }
+            }
+        }
         float textWD = 1.0F;
         for (Line l : lines)
             textWD = Math.max(textWD, l.w);
@@ -636,9 +673,73 @@ public final class HologramTextRenderer {
             b.tx0 = (minX == Float.MAX_VALUE ? 0.0F : minX) / ppb;
             b.tx1 = Math.max(b.tx0 + 0.01F, maxX / ppb);
             IntPredicate chosen = gi -> (gi * 5 + 2) % 7 < 2;
-            ink(main, shapes(lines, xs, bl, broken ? chosen.negate() : gi -> true), c, fontPx, ppb, haloR);
+            inkGroups(main, lines, xs, bl, broken ? chosen.negate() : gi -> true, c, gcol, gedge, fontPx, ppb, haloR);
             if (broken)
-                ink(flick, shapes(lines, xs, bl, chosen), c, fontPx, ppb, haloR);
+                inkGroups(flick, lines, xs, bl, chosen, c, gcol, gedge, fontPx, ppb, haloR);
+            // Per-letter rects: only for a still, un-typed, un-broken text with some letter effect.
+            boolean any = false;
+            if (gfx != null)
+                for (int v : gfx)
+                    any |= v != 0;
+            if (any && c.scroll == NONE && !broken && c.fx != FX_TYPE) {
+                int n = 0;
+                for (int i = 0; i < lines.length; i++)
+                    for (int k = 0; k < lines[i].n; k++)
+                        if (!Character.isWhitespace(c.lines[i].charAt(k)))
+                            n++;
+                b.gn = n;
+                b.gtotal = totalGlyphs;
+                b.gx0 = new float[n];
+                b.gx1 = new float[n];
+                b.gy0 = new float[n];
+                b.gy1 = new float[n];
+                b.gfx = new int[n];
+                b.gord = new int[n];
+                int r = 0;
+                for (int i = 0; i < lines.length; i++) {
+                    Line l = lines[i];
+                    if (l.n == 0)
+                        continue;
+                    float top = i == 0 ? 0.0F : yTop + i * lineHD;
+                    float bot = i == lines.length - 1 ? stripH : yTop + (i + 1) * lineHD;
+                    float prev = Math.max(0.0F, xs[i] - marg);
+                    for (int k = 0; k < l.n; k++) {
+                        float right = k == l.n - 1 ? Math.min(stripW, xs[i] + l.w + marg)
+                                : xs[i] + (float) l.gv.getGlyphLogicalBounds(k + 1).getBounds2D().getMinX();
+                        right = Math.max(right, prev);
+                        if (!Character.isWhitespace(c.lines[i].charAt(k))) {
+                            b.gx0[r] = prev / ppb;
+                            b.gx1[r] = right / ppb;
+                            b.gy0[r] = top / ppb;
+                            b.gy1[r] = bot / ppb;
+                            b.gfx[r] = gfx[l.first + k];
+                            b.gord[r] = l.first + k;
+                            r++;
+                        }
+                        prev = right;
+                    }
+                }
+                // The back face (Both sides) is the same quads turned about the board's centre, so a letter there sits
+                // where a different letter sits on the front. It must move with the front letter in its column, or the
+                // two faces leave different gaps and the back text shows through the front.
+                b.gmirror = new int[n];
+                float mid = -b.pw * 0.5F + b.wx;
+                for (int k = 0; k < n; k++) {
+                    float target = -(mid + (b.gx0[k] + b.gx1[k]) * 0.5F);
+                    int best = k;
+                    float bestD = Float.MAX_VALUE;
+                    for (int j = 0; j < n; j++) {
+                        if (b.gy0[j] != b.gy0[k])
+                            continue;
+                        float d = Math.abs(mid + (b.gx0[j] + b.gx1[j]) * 0.5F - target);
+                        if (d < bestD) {
+                            bestD = d;
+                            best = j;
+                        }
+                    }
+                    b.gmirror[k] = best;
+                }
+            }
         }
         b.strip = register(main, c.color);
         if (flick != null)
@@ -796,21 +897,51 @@ public final class HologramTextRenderer {
         g.setComposite(old);
     }
 
+    /**
+     * Inks the glyphs {@code keep} accepts. With per-glyph colours ({@code gcol}/{@code gedge}, set when any tag or letter
+     * effect is in use) glyphs of one colour and outline are inked together, each group in its own image so its glow has
+     * its own colour, and the groups are laid over each other.
+     */
+    private static void inkGroups(BufferedImage img, Line[] lines, float[] xs, float[] bl, IntPredicate keep, Cfg c,
+                                  int[] gcol, int[] gedge, float fontPx, int ppb, int haloR) {
+        if (gcol == null) {
+            ink(img, shapes(lines, xs, bl, keep), c, c.color, c.edge, fontPx, ppb, haloR);
+            return;
+        }
+        Set<Long> keys = new java.util.LinkedHashSet<>();
+        for (int gi = 0; gi < gcol.length; gi++)
+            if (keep.test(gi))
+                keys.add(((long) gcol[gi] << 32) | (gedge[gi] & 0xFFFFFFFFL));
+        if (keys.size() == 1) {
+            long k = keys.iterator().next();
+            ink(img, shapes(lines, xs, bl, keep), c, (int) (k >> 32), (int) k, fontPx, ppb, haloR);
+            return;
+        }
+        Graphics2D out = img.createGraphics();
+        for (long k : keys) {
+            BufferedImage layer = new BufferedImage(img.getWidth(), img.getHeight(), BufferedImage.TYPE_INT_ARGB);
+            IntPredicate mine = gi -> keep.test(gi) && (((long) gcol[gi] << 32) | (gedge[gi] & 0xFFFFFFFFL)) == k;
+            ink(layer, shapes(lines, xs, bl, mine), c, (int) (k >> 32), (int) k, fontPx, ppb, haloR);
+            out.drawImage(layer, 0, 0, null);
+        }
+        out.dispose();
+    }
+
     /** Draws text shapes with the layer's look (shadow, outline, fill, neon, glow) onto a transparent image. */
-    private static void ink(BufferedImage img, List<Path2D.Float> shapes, Cfg c, float fontPx, int ppb, int haloR) {
+    private static void ink(BufferedImage img, List<Path2D.Float> shapes, Cfg c, int color, int edge, float fontPx, int ppb, int haloR) {
         Graphics2D g = img.createGraphics();
         aa(g, true);
         if (c.neon) {
             float core = Math.max(1.5F, fontPx * 0.05F);
             for (Path2D.Float s : shapes) {
-                g.setColor(col(c.color, 1.0F));
+                g.setColor(col(color, 1.0F));
                 g.fill(s);
                 g.setStroke(new BasicStroke(core, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                g.setColor(col(lerpRgb(c.color, 0xFFFFFF, 0.8F), 1.0F));
+                g.setColor(col(lerpRgb(color, 0xFFFFFF, 0.8F), 1.0F));
                 g.draw(s);
             }
             g.dispose();
-            halo(img, c.color, Math.max(c.glow, 0.6F), haloR);
+            halo(img, color, Math.max(c.glow, 0.6F), haloR);
             return;
         }
         float shOff = Math.max(1.0F, fontPx * 0.05F);
@@ -819,21 +950,21 @@ public final class HologramTextRenderer {
                 g.setColor(col(0x000000, 0.6F));
                 g.fill(AffineTransform.getTranslateInstance(shOff, shOff).createTransformedShape(s));
             }
-            if (c.edge >= 0 && c.edgeW > 0.0F) {
-                g.setColor(col(c.edge, 1.0F));
+            if (edge >= 0 && c.edgeW > 0.0F) {
+                g.setColor(col(edge, 1.0F));
                 g.setStroke(new BasicStroke(c.edgeW * ppb * 2.0F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                 g.draw(s);
             }
             Rectangle2D bb = s.getBounds2D();
             if (c.fill == GRADIENT && bb.getHeight() > 1.0)
-                g.setPaint(new GradientPaint(0, (float) bb.getMinY(), col(c.color, 1.0F), 0, (float) bb.getMaxY(), col(c.color2, 1.0F)));
+                g.setPaint(new GradientPaint(0, (float) bb.getMinY(), col(color, 1.0F), 0, (float) bb.getMaxY(), col(c.color2, 1.0F)));
             else
-                g.setColor(c.fill == RAINBOW ? Color.WHITE : col(c.color, 1.0F));
+                g.setColor(c.fill == RAINBOW ? Color.WHITE : col(color, 1.0F));
             g.fill(s);
         }
         g.dispose();
         if (c.glow > 0.0F)
-            halo(img, c.color, c.glow, haloR);
+            halo(img, color, c.glow, haloR);
     }
 
     /** Draws the LED strip: lit dots (with a bright core) for every set cell of the rasterised text. */
@@ -1099,13 +1230,13 @@ public final class HologramTextRenderer {
             // Without a slab the two faces would share one plane and the back one shows through the front
             // (a ticker's badge appeared mirrored at the other end), so split them a little.
             pose.translate(0.0F, 0.0F, (depth > 0.0F ? depth : faces == 2 ? 0.024F : 0.0F) * 0.5F);
-            drawFace(pose.last(), out, b, c, lit, seconds);
+            drawFace(pose.last(), out, b, c, lit, seconds, face == 1);
             pose.popPose();
         }
         pose.popPose();
     }
 
-    private static void drawFace(PoseStack.Pose p, MultiBufferSource out, Baked b, Cfg c, int light, double t) {
+    private static void drawFace(PoseStack.Pose p, MultiBufferSource out, Baked b, Cfg c, int light, double t, boolean back) {
         float hw = b.pw * 0.5F;
         float y0 = b.lift;
         int white = 0xFFFFFFFF;
@@ -1190,6 +1321,12 @@ public final class HologramTextRenderer {
 
         VertexConsumer vc = out.getBuffer(RenderType.entityTranslucent(b.strip));
         float zStrip = 0.004F;
+        if (b.gn > 0) {
+            drawLetters(vc, p, b, c, wx0, wy0, ih, alpha, t, light, back);
+            ts.clear();
+            ts.add(0.0F);
+            ts.add(0.0F);
+        }
         for (int i = 0; i + 1 < ts.size(); i++) {
             float ta = ts.get(i), tb = ts.get(i + 1);
             if (tb - ta < 1.0e-4F)
@@ -1215,6 +1352,56 @@ public final class HologramTextRenderer {
             int col = argb(0xFFFFFF, on * buzz);
             VertexConsumer fv = out.getBuffer(RenderType.entityTranslucent(b.flick));
             quad(fv, p, wx0, wy0, wx0 + iw, wy0 + ih, 0.006F, 0.0F, 1.0F, 0.0F, 1.0F, col, col, col, col, light);
+        }
+    }
+
+    /**
+     * Draws a still text letter by letter: each rect of the baked strip is one quad that can move, tint and fade on its
+     * own. Wave and bounce run along the letter number; shake jitters; drop lets the letters fall in one after another
+     * and then rests before it starts over.
+     */
+    private static void drawLetters(VertexConsumer vc, PoseStack.Pose p, Baked b, Cfg c, float wx0, float wy0, float ih,
+                                    float alpha, double t, int light, boolean back) {
+        float zStrip = 0.004F;
+        float unit = c.size * 0.5F * c.lfxa;
+        double sp = c.lfxs;
+        double delay = 0.1 / sp, fall = 0.4 / sp;
+        double phase = t % (b.gtotal * delay + fall + 1.5);
+        for (int k = 0; k < b.gn; k++) {
+            // On the back face the motion is the front letter's in the same column (see the bake), the look is its own.
+            int m = back ? b.gmirror[k] : k;
+            int fx = b.gfx[m];
+            int i = b.gord[m];
+            float dx = 0.0F, dy = 0.0F, a = alpha;
+            if ((fx & HologramTextMarkup.WAVE) != 0)
+                dy += (float) Math.sin(t * sp * 3.0 - i * 0.55) * unit * 0.5F;
+            if ((fx & HologramTextMarkup.BOUNCE) != 0)
+                dy += (float) Math.abs(Math.sin(t * sp * 3.0 - i * 0.5)) * unit * 0.8F;
+            if ((fx & HologramTextMarkup.SHAKE) != 0) {
+                int step = (int) Math.floor(t * sp * 18.0);
+                dx += (hash01(step * 31 + i * 131) - 0.5F) * unit * 0.35F;
+                dy += (hash01(step * 17 + i * 977) - 0.5F) * unit * 0.35F;
+            }
+            if ((fx & HologramTextMarkup.DROP) != 0) {
+                float pr = (float) Mth.clamp((phase - i * delay) / fall, 0.0, 1.0);
+                float e = 1.0F - (1.0F - pr) * (1.0F - pr) * (1.0F - pr);
+                dy += (1.0F - e) * unit * 2.5F;
+                a *= e;
+            }
+            if (back)
+                dx = -dx;
+            int rgb = 0xFFFFFF;
+            fx = b.gfx[k];
+            i = b.gord[k];
+            if ((fx & HologramTextMarkup.RAINBOW) != 0)
+                rgb = Mth.hsvToRgb((float) ((i * 0.07 + t * sp * 0.3) % 1.0), 0.85F, 1.0F);
+            else if (c.fill == RAINBOW)
+                rgb = Mth.hsvToRgb((float) (((b.gx0[k] / Math.max(0.01F, b.sw)) * 0.8 + t * 0.15) % 1.0), 0.85F, 1.0F);
+            int col = argb(rgb, a);
+            float y1 = wy0 + ih - b.gy0[k] + dy;
+            float y0 = wy0 + ih - b.gy1[k] + dy;
+            quad(vc, p, wx0 + b.gx0[k] + dx, y0, wx0 + b.gx1[k] + dx, y1, zStrip,
+                    b.gx0[k] / b.sw, b.gx1[k] / b.sw, b.gy0[k] / b.sh, b.gy1[k] / b.sh, col, col, col, col, light);
         }
     }
 
