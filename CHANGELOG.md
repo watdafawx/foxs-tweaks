@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.70.1
 
 - **Text holograms, glow and board fixed:** the text was drawn before its board, so a letter's soft glow cut brick-coloured blobs (and holes where letters should be) out of the board. Each pass (board, bulbs, text, flicker) now draws in order, the glow no longer writes depth, and baked text is smoothed instead of nearest-filtered and baked at a higher resolution (`quality` 1-4 = 64 / 96 / 128 / 192 px per block, default 128).
 - **Letter effects:** each letter now has its own padded glow cell, so wave/bounce/etc. no longer show square seams at letter edges.
