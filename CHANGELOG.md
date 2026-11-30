@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.64.2
+
+- **Holograms under shader packs (Iris):** with a shader pack on, holograms are drawn with the solid entities instead of after the translucent pass. Shader packs composited that late pass washed out and see-through (3D models especially, against the sky). Without a shader pack nothing changes.
+
 ## 1.64.1
 
 - **3D model holograms under shader packs:** a model whose material was marked "blend" but whose texture is fully opaque is now drawn as solid cutout instead of translucent, so shader packs no longer render it see-through. Models with real alpha still draw translucent.

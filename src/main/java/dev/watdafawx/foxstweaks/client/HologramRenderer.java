@@ -140,7 +140,11 @@ public final class HologramRenderer {
     }
 
     public static void onRenderLevel(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS)
+        // A shader pack composites geometry drawn after its translucent pass as washed-out, see-through (the model
+        // layers lose their depth against the sky), so with shaders on we draw with the solid entities instead.
+        RenderLevelStageEvent.Stage stage = dev.watdafawx.foxstweaks.client.compat.IrisState.shadersActive()
+                ? RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES : RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS;
+        if (event.getStage() != stage)
             return;
 
         long started = System.nanoTime();
