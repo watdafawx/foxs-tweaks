@@ -974,17 +974,20 @@ public final class HologramTextRenderer {
     private static void ink(BufferedImage img, List<Path2D.Float> shapes, Cfg c, int color, int edge, float fontPx, int ppb, int haloR) {
         Graphics2D g = img.createGraphics();
         aa(g, true);
+        // A white bake is tinted by vertex colour (rainbow, fire). Then a neon tube must keep its light-on-dark contrast
+        // inside the tint: a grey body with a white core, and a weaker halo, or the letters melt into their own glow.
+        boolean tinted = color == 0xFFFFFF && (c.fill == RAINBOW || c.color != 0xFFFFFF);
         if (c.neon) {
             float core = Math.max(1.5F, fontPx * 0.05F);
             for (Path2D.Float s : shapes) {
-                g.setColor(col(color, 1.0F));
+                g.setColor(col(tinted ? 0xA0A0A0 : color, 1.0F));
                 g.fill(s);
                 g.setStroke(new BasicStroke(core, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                 g.setColor(col(lerpRgb(color, 0xFFFFFF, 0.8F), 1.0F));
                 g.draw(s);
             }
             g.dispose();
-            halo(img, color, Math.max(c.glow, 0.6F), haloR);
+            halo(img, color, Math.max(c.glow, 0.6F) * (tinted ? 0.55F : 1.0F), haloR);
             return;
         }
         float shOff = Math.max(1.0F, fontPx * 0.05F);
@@ -1007,7 +1010,7 @@ public final class HologramTextRenderer {
         }
         g.dispose();
         if (c.glow > 0.0F)
-            halo(img, color, c.glow, haloR);
+            halo(img, color, c.glow * (tinted ? 0.55F : 1.0F), haloR);
     }
 
     /** Draws the LED strip: lit dots (with a bright core) for every set cell of the rasterised text. */

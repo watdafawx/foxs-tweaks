@@ -1283,11 +1283,26 @@ replaces the style and keeps the text unless it is still the preset's sample. Wo
   **flick** strip. Per frame it only emits quads: scroll = UV offset on the repeating strip (LED boards step whole dots),
   edge fade / rainbow / blink / pulse / flicker = per-vertex colour and alpha. Bake cache keyed by id + sorted props,
   10 entries, failures remembered; `HologramTextRenderer.clear()` (from `HologramClient`'s clear hook) frees the textures.
-  `q` picks pixels-per-block (48..128) and the bake steps it down when panel or strip would exceed the texture caps.
+  `q` picks pixels-per-block (1-4 = 64 / 96 / 128 / 192, default 128) and the bake steps it down when panel or strip would exceed the texture caps.
+- **Draw order is explicit.** `drawFace` emits panel (z 0), bulbs (0.003), strip (0.004), flick (0.006), and `flush` runs
+  `bufferSource().endBatch()` after each pass: the buffer source otherwise draws started types in its own order, and the
+  text came out before its board (the board then covered it). `endBatch(type)` alone left the batch pending, so use the
+  no-argument form. Slab and mounts flush before the faces.
+- **Glow/strip render types (`TextTypes.glass`) are linear-filtered and do not write depth** (`COLOR_WRITE`); the panel type
+  writes depth. Do not make glass write depth: letter cells overlap by their glow margin, and a transparent halo that wrote
+  depth cut notches out of the next letter (and left streaks). Hard-edged nearest filtering made the glow blocky.
+- **Letter atlas:** with letter effects each glyph is inked into its own padded cell of an atlas (`Baked.gu0/gu1` = atlas u,
+  `gx0/gx1` extended by the glow margin), so moving letters have no square seams. If the atlas would exceed `MAX_STRIP_W`
+  the bake falls back to slicing the strip (`gu = gx / sw`).
 - **Render type is `entityTranslucent`** for every quad (the emissive type washes out under Iris); `lit` = `FULL_BRIGHT`.
   The text goes through `TintedBuffer`, so hologram effects tint it. Mounts and the slab are flat-colour boxes on the white texture.
 - **`sides` without a slab** splits the two faces by 0.024 blocks; on one plane the back face showed through the front
-  (a ticker's badge appeared mirrored at the far end).
+  (a ticker's badge appeared mirrored at the far end). Since nothing hides the far face either, `drawLayer` also skips the
+  face whose normal points away from the camera (camera-relative pose: skip when `normal . position > 0`); otherwise the
+  front letters show mirrored through the back one. With a slab both faces draw (the slab occludes).
+- **Close-up check:** `build.bat runHologramTextClose` (run on rig; `HologramTextCheck` stage 60/61, `CLOSE` array, entries
+  ending `-back` view the sign from behind with the wall removed) writes 18-frame sequences `close-<name>-NN.png` under
+  `run-hologram-text/screenshots/`; use it with Iris + a pack to look at shader output.
 - Billboard facing (`bb`) rebuilds the pose the way `drawImage` does.
 - **Per-letter styles** (`hologram/HologramTextMarkup`, pure Java): `[c=hex]`, `[e=hex]`, `[wave]`, `[bounce]`, `[shake]`, `[rainbow]`, `[drop]`, `[pulse]`, `[type]`, `[glitch]`, `[flip]`, `[fire]`, `[flicker]` tags (bit mask = 1 << index in `FX_NAMES`; `fire` and `rainbow` glyphs bake white and take their colour from the vertex colour; scale effects pulse and flip shrink the quad about its centre), parsed by `HologramTextRenderer.Cfg`; unknown tags stay literal. Bake: glyphs of equal colour+outline are inked together (own glow each); per-glyph styles only when every glyph is one char (`aligned`), else tags are ignored. Letter motion (`lfx`, `lfxs`, `lfxa` props, or tags): only for still text (scroll none, not LED/type/broken); the bake keeps one strip rect per non-space glyph (`Baked.g*`) and `drawLetters` emits one moving quad each. **Back face (`sides`) must use the front letter in the same column (`gmirror`)**, or the two faces leave different gaps and the back text shows through the front (seen as ghost rows). Creator: LETTERS section, `wrapText` wraps the EditBox selection. Check: `runHologramTextCheck` stages 30-39, 40-51 and 53-56.
 - Creator: `T` button, `renderTextShape` (text box, Look chip, option chips, sliders). Command

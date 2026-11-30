@@ -451,7 +451,8 @@ public final class HologramTextCheck {
     private static int closeIdx;
     private static int closeFrame;
     /** name, text, preset, then prop overrides (an empty value removes the prop). */
-    private static final String[][] CLOSE = {
+    private static final String[] EFFECTS = {"wave", "bounce", "shake", "rainbow", "drop", "pulse", "type", "glitch", "flip", "fire", "flicker"};
+    private static final String[][] CLOSE_BASE = {
             {"cyberpunk", "NEON DISTRICT", "cyberpunk"},
             {"cyberpunk-wave", "[wave]NEON DISTRICT[/wave]", "cyberpunk", "fx", ""},
             {"cyberticker", HologramText.sampleFor("cyberticker"), "cyberticker"},
@@ -459,9 +460,16 @@ public final class HologramTextCheck {
             {"neontext", "[wave]NEON[/wave] [fire]FIRE[/fire]", "neontext"},
             {"diner", HologramText.sampleFor("diner"), "diner"},
             {"hacker", HologramText.sampleFor("hacker"), "hacker"},
-            {"neontext-back", "[wave]NEON[/wave] [fire]FIRE[/fire]", "neontext", "sides", "true"},
-            {"cyberpunk-back", "[wave]NEON[/wave] DISTRICT", "cyberpunk", "sides", "true"},
     };
+    /** Base looks, then every letter effect from the front, then from behind (a "-back" case moves the camera for the rest). */
+    private static final String[][] CLOSE = java.util.stream.Stream.of(
+            java.util.Arrays.stream(CLOSE_BASE),
+            java.util.Arrays.stream(EFFECTS).map(e -> new String[]{"fx-" + e, "[" + e + "]" + e.toUpperCase() + " TEXT[/" + e + "]", "neontext"}),
+            java.util.stream.Stream.of(
+                    new String[]{"neontext-back", "[wave]NEON[/wave] [fire]FIRE[/fire]", "neontext"},
+                    new String[]{"cyberpunk-back", "[wave]NEON[/wave] DISTRICT", "cyberpunk"}),
+            java.util.Arrays.stream(EFFECTS).map(e -> new String[]{"fx-" + e + "-back", "[" + e + "]" + e.toUpperCase() + " TEXT[/" + e + "]", "neontext"}))
+            .flatMap(x -> x).toArray(String[][]::new);
 
     private static HologramCreatorScreen creator;
     private static int layersBefore;

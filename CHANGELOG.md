@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Fire and rainbow letters readable:** they melted into their own glow (a white-baked neon tube tinted by colour). The tube body is now a darker tint with a bright core and a weaker halo.
+
 ## 1.70.1
 
 - **Text holograms, glow and board fixed:** the text was drawn before its board, so a letter's soft glow cut brick-coloured blobs (and holes where letters should be) out of the board. Each pass (board, bulbs, text, flicker) now draws in order, the glow no longer writes depth, and baked text is smoothed instead of nearest-filtered and baked at a higher resolution (`quality` 1-4 = 64 / 96 / 128 / 192 px per block, default 128).
