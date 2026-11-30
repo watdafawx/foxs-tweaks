@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Text holograms, glow and board fixed:** the text was drawn before its board, so a letter's soft glow cut brick-coloured blobs (and holes where letters should be) out of the board. Each pass (board, bulbs, text, flicker) now draws in order, the glow no longer writes depth, and baked text is smoothed instead of nearest-filtered and baked at a higher resolution (`quality` 1-4 = 64 / 96 / 128 / 192 px per block, default 128).
+- **Creator:** slider labels no longer run into their bars; right-click on any cycle control goes back one (same as Shift+click).
+- Known: with per-letter motion (wave, bounce...) each letter's glow is cut at its slice of the strip, so a faint seam can show where neighbours sit at different heights.
+
 ## 1.70.0
 
 - **More letter effects (text holograms):** new tags `[pulse]` (letters swell in turn), `[type]` (typewriter: letters appear one by one, then it starts over), `[glitch]` (bursts of horizontal jitter with cyan/magenta tint), `[flip]` (letters turn around their vertical axis), `[fire]` (flickering orange-red, rising a little) and `[flicker]` (each letter blinks on its own). They are also in the Creator's *All letters* list and as buttons in the Letters section. Same limits as the other letter effects: still text only.

@@ -869,11 +869,8 @@ public final class HologramCreatorScreen extends Screen {
             chip(g, mx, my, x, y, w, label, mode != HologramImage.Billboard.FIXED, () -> {
                 this.editor.creatorPushUndo();
                 this.editor.creatorUpdateLayer(sel, l -> {
-                    var next = switch (l.image().billboard()) {
-                        case FIXED -> HologramImage.Billboard.FACE_Y;
-                        case FACE_Y -> HologramImage.Billboard.FACE;
-                        case FACE -> HologramImage.Billboard.FIXED;
-                    };
+                    var bbs = HologramImage.Billboard.values();
+                    var next = bbs[Math.floorMod(java.util.Arrays.asList(bbs).indexOf(l.image().billboard()) + dir(), bbs.length)];
                     return l.withImage(l.image().withBillboard(next));
                 });
             }).tooltip = "Click to cycle: as placed, always faces you upright, always faces you fully";
@@ -897,7 +894,7 @@ public final class HologramCreatorScreen extends Screen {
                 cycle.add("");
                 cycle.addAll(names);
                 int i = cycle.indexOf(m.animation());
-                String next = cycle.get((i + 1) % cycle.size());
+                String next = cycle.get(Math.floorMod(i + dir(), cycle.size()));
                 this.editor.creatorPushUndo();
                 this.editor.creatorUpdateLayer(sel, l -> l.withModel(l.model().withAnimation(next)));
             }).tooltip = "Click to cycle the model's animations";
@@ -905,7 +902,7 @@ public final class HologramCreatorScreen extends Screen {
             int cw = (w - 4) / 2;
             chip(g, mx, my, x, y, cw, "Loop: " + m.playback().name().toLowerCase(Locale.ROOT), false, () -> {
                 var all = HologramImage.Playback.values();
-                var next = all[(m.playback().ordinal() + 1) % all.length];
+                var next = all[Math.floorMod(m.playback().ordinal() + dir(), all.length)];
                 this.editor.creatorPushUndo();
                 this.editor.creatorUpdateLayer(sel, l -> l.withModel(l.model().withPlayback(next, l.model().speed(), l.model().start())));
             }).tooltip = "Click to cycle: loop, once, ping-pong";
@@ -956,7 +953,7 @@ public final class HologramCreatorScreen extends Screen {
             java.util.List<String> names = HologramPixel.NAMES;
             chip(g, mx, my, x, y, w, "Effect: " + layer.id(), false, () -> {
                 int i = names.indexOf(layer.id());
-                String next = names.get((i + 1) % names.size());
+                String next = names.get(Math.floorMod(i + dir(), names.size()));
                 this.editor.creatorPushUndo();
                 this.editor.creatorUpdateLayer(sel, l -> l.withContent(l.kind(), next, l.props(), l.data()));
             }).tooltip = "Click to cycle the effect";
@@ -971,7 +968,7 @@ public final class HologramCreatorScreen extends Screen {
         int cw = (w - 4) / 2;
         chip(g, mx, my, x, y, cw, "Style: " + layer.id(), false, () -> {
             int i = styles.indexOf(layer.id());
-            String next = styles.get((i + 1) % styles.size());
+            String next = styles.get(Math.floorMod(i + dir(), styles.size()));
             this.editor.creatorPushUndo();
             this.editor.creatorUpdateLayer(sel, l -> l.withContent(l.kind(), next, l.props(), l.data()));
         }).tooltip = "Click to cycle the style";
@@ -982,7 +979,7 @@ public final class HologramCreatorScreen extends Screen {
                 pi = i;
         int cur = pi;
         chip(g, mx, my, x + cw + 4, y, w - cw - 4, "Colour: " + (pi < 0 ? "default" : PALETTE_NAMES[pi]), pi >= 0, () -> {
-            int n = (cur + 1) % PALETTES.length;
+            int n = Math.floorMod(cur + dir(), PALETTES.length);
             this.editor.creatorPushUndo();
             this.editor.creatorUpdateLayer(sel, l -> {
                 java.util.Map<String, String> m = new java.util.HashMap<>(l.props());
@@ -1049,12 +1046,12 @@ public final class HologramCreatorScreen extends Screen {
                 for (int k = 0; k < o.values().length; k++)
                     if (o.values()[k].equalsIgnoreCase(cur))
                         idx = k;
-                int dir = hasShiftDown() ? -1 : 1;
+                int dir = dir();
                 String next = o.values()[Math.floorMod(idx + dir, o.values().length)];
                 this.editor.creatorPushUndo();
                 setProp(sel, o.key(), next);
             });
-            hit.tooltip = o.label() + " (click to cycle, Shift+click reverses)";
+            hit.tooltip = o.label() + " (click to cycle, right-click or Shift+click goes back)";
             if (o.colour()) {
                 int sx = px + pw - 14;
                 int rgb;
@@ -1071,6 +1068,12 @@ public final class HologramCreatorScreen extends Screen {
     }
 
     private int tagColour;
+    private boolean backward;
+
+    /** Which way a cycling control steps: back on Shift or a right click. */
+    private int dir() {
+        return this.backward || hasShiftDown() ? -1 : 1;
+    }
 
     /** Wraps the text box's selection (or all of the text when nothing is selected) in a tag pair. */
     private void wrapText(String open, String close) {
@@ -1115,7 +1118,7 @@ public final class HologramCreatorScreen extends Screen {
         chip(g, mx, my, x, y, w, "Look: " + (pre.isEmpty() ? "custom" : pre) + "  (click to cycle)", !pre.isEmpty(), () -> {
             List<String> all = HologramText.PRESETS;
             int idx = all.indexOf(pre);
-            String next = all.get(Math.floorMod(idx + (hasShiftDown() ? -1 : 1), all.size()));
+            String next = all.get(Math.floorMod(idx + (dir()), all.size()));
             this.editor.creatorPushUndo();
             this.editor.creatorUpdateLayer(sel, l -> {
                 Map<String, String> m = new LinkedHashMap<>(HologramText.preset(next));
@@ -1123,7 +1126,7 @@ public final class HologramCreatorScreen extends Screen {
                 String text = HologramText.isSample(l.id()) ? HologramText.sampleFor(next) : l.id();
                 return l.withContent(l.kind(), text, m, l.data());
             });
-        }).tooltip = "Sign, hanging sign, neon, billboard, news ticker, LED board, marquee, retro, hazard, plain, board-less neontext / cybertext / shoptext, gold, and moving looks (frost, inferno, graffiti, bubble, horror, outrun, subtitle, glitch). Replaces the style, keeps your text.";
+        }).tooltip = "Sign, hanging sign, neon, billboard, news ticker, LED board, marquee, retro, hazard, plain, board-less neontext / cybertext / shoptext, gold, and moving looks (frost, inferno, graffiti, bubble, horror, outrun, subtitle, glitch). Replaces the style, keeps your text. Click to cycle, right-click goes back.";
         y += ROW + 2;
 
         textHeading(g, "TEXT", x, y);
@@ -1233,7 +1236,7 @@ public final class HologramCreatorScreen extends Screen {
                 cycle.add("");
                 cycle.addAll(clips);
                 int idx = cycle.indexOf(curAnim);
-                int dir = hasShiftDown() ? -1 : 1;
+                int dir = dir();
                 String next = cycle.get(Math.floorMod(idx + dir, cycle.size()));
                 this.editor.creatorPushUndo();
                 this.editor.creatorUpdateLayer(sel, l -> {
@@ -1244,7 +1247,7 @@ public final class HologramCreatorScreen extends Screen {
                         p.put(HologramEntityStates.ANIM_KEY, next);
                     return l.withProps(p);
                 });
-            }).tooltip = "Click to cycle mob animation (" + clips.size() + " available). Shift+click reverses.";
+            }).tooltip = "Click to cycle mob animation (" + clips.size() + " available). Right-click or Shift+click goes back.";
             y += ROW + 2;
             if (!curAnim.isEmpty()) {
                 float spd = HologramEntityStates.animSpeed(layer.props());
@@ -1268,7 +1271,7 @@ public final class HologramCreatorScreen extends Screen {
                 int py = y + (i / 2) * (ROW + 2);
                 int pw = i % 2 == 0 ? cw : w - cw - 4;
                 chip(g, mx, my, px, py, pw, text, modified, () -> {
-                    int dir = hasShiftDown() ? -1 : 1;
+                    int dir = dir();
                     String next = HologramEntityStates.cycle(prop, val, dir);
                     this.editor.creatorPushUndo();
                     this.editor.creatorUpdateLayer(sel, l -> {
@@ -1279,7 +1282,7 @@ public final class HologramCreatorScreen extends Screen {
                             nextProps.put(prop.key(), next);
                         return l.withProps(nextProps);
                     });
-                }).tooltip = prop.label() + ": " + displayVal + " (click to cycle, Shift+click reverses)";
+                }).tooltip = prop.label() + ": " + displayVal + " (click to cycle, right-click or Shift+click goes back)";
             }
             y += ((props.size() + 1) / 2) * (ROW + 2);
         }
@@ -1318,7 +1321,7 @@ public final class HologramCreatorScreen extends Screen {
             int py = y + (i / 2) * (ROW + 2);
             int pw = i % 2 == 0 ? cw : w - cw - 4;
             chip(g, mx, my, px, py, pw, text, modified, () -> {
-                int dir = hasShiftDown() ? -1 : 1;
+                int dir = dir();
                 String next = dev.watdafawx.foxstweaks.hologram.HologramStates.cycle(prop, val, dir);
                 this.editor.creatorPushUndo();
                 this.editor.creatorUpdateLayer(sel, l -> {
@@ -1329,7 +1332,7 @@ public final class HologramCreatorScreen extends Screen {
                         nextProps.put(prop.getName(), next);
                     return l.withProps(nextProps);
                 });
-            }).tooltip = prop.getName() + ": " + val + " (click to cycle, Shift+click reverses)";
+            }).tooltip = prop.getName() + ": " + val + " (click to cycle, right-click or Shift+click goes back)";
         }
         return y + ((props.size() + 1) / 2) * (ROW + 2);
     }
@@ -2154,6 +2157,16 @@ public final class HologramCreatorScreen extends Screen {
                 h.rightClick.run();
                 return true;
             }
+            // A control that cycles through values goes the other way on a right click.
+            if (button == 1 && h.click != null && h.tooltip != null && h.tooltip.toLowerCase(Locale.ROOT).contains("cycle")) {
+                this.backward = true;
+                try {
+                    h.click.run();
+                } finally {
+                    this.backward = false;
+                }
+                return true;
+            }
             if (button == 0 && h.drag != null) {
                 this.editor.creatorPushUndo();
                 this.activeDrag = h.drag;
@@ -2557,7 +2570,7 @@ public final class HologramCreatorScreen extends Screen {
     /** Label, value and a draggable bar on one row. Returns the next row's y. */
     private int slider(GuiGraphics g, int mx, int my, int x, int y, int w, String label, String value, float t,
                        int color, boolean compact, DoubleConsumer set, DoubleConsumer wheel, String tooltip) {
-        int labelW = compact ? 38 : 34;
+        int labelW = Math.max(compact ? 38 : 34, this.font.width(label) + 6);
         g.drawString(this.font, label, x, y + 3, MUTED, false);
         int vw = this.font.width(value);
         g.drawString(this.font, value, x + w - vw, y + 3, TEXT, false);

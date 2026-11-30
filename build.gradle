@@ -250,6 +250,15 @@ neoForge {
             systemProperty 'foxstweaks.hologramTextCheck', 'true'
         }
 
+        // Close-ups against a brick wall with frame sequences for GIFs; put iris + sodium in run-hologram-text/mods and a
+        // pack in shaderpacks/ (config/iris.properties) to run them with shaders.
+        hologramTextClose {
+            client()
+            gameDirectory = file('run-hologram-text')
+            systemProperty 'foxstweaks.hologramTextCheck', 'true'
+            systemProperty 'foxstweaks.textCloseOnly', 'true'
+        }
+
         // Dev-only interactive QA driver (client/dev/HologramQaDev): flat world, then runs one-line commands from
         // run-hologram-qa/qa-cmd.txt until told to quit. Put iris/sodium in run-hologram-qa/mods for shader QA.
         hologramQa {

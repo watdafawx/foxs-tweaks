@@ -97,7 +97,7 @@ public final class HologramTextCheck {
                     return null;
                 });
                 check("hologram created", !hologramId.isEmpty(), "none");
-                wait(40, 1);
+                wait(40, Boolean.getBoolean("foxstweaks.textCloseOnly") ? 60 : 1);
             }
             case 1 -> {
                 shot("base.png");
@@ -380,13 +380,76 @@ public final class HologramTextCheck {
                 wait(4, 24);
             }
             case 24 -> {
-                finish();
-                stage = 99;
+                stage = 60;
+            }
+            case 60 -> { // close-ups against a brick wall, frames for GIFs (run with Iris + a pack to prove shaders)
+                if (closeIdx == 0) {
+                    onServer(player -> {
+                        var level = player.serverLevel();
+                        for (int x = -9; x <= 9; x++)
+                            for (int y = -62; y <= -54; y++)
+                                level.setBlock(new BlockPos(x, y, -2), Blocks.BRICKS.defaultBlockState(), 3);
+                        player.teleportTo(level, 0.5, -60.0, 3.2, 180.0F, 6.0F);
+                        return null;
+                    });
+                    var mc2 = Minecraft.getInstance();
+                    mc2.getWindow().setWindowed(1920, 1080);
+                    mc2.options.hideGui = true;
+                    guiScale(2);
+                    wait(40, 60);
+                    closeIdx = 1;
+                    return;
+                }
+                int ci = closeIdx - 1;
+                if (ci >= CLOSE.length) {
+                    finish();
+                    stage = 99;
+                    return;
+                }
+                String[] cs = CLOSE[ci];
+                var over = new java.util.LinkedHashMap<>(HologramText.preset(cs[2]));
+                for (int k = 3; k + 1 < cs.length; k += 2) {
+                    if (cs[k + 1].isEmpty())
+                        over.remove(cs[k]);
+                    else
+                        over.put(cs[k], cs[k + 1]);
+                }
+                onServer(player -> {
+                    HologramSpec spec = Holograms.get(player.serverLevel(), hologramId);
+                    Holograms.save(player.serverLevel(), spec.withLayers(List.of(HologramLayer.text(cs[1], over, 1.2F))));
+                    Holograms.sync(player.serverLevel());
+                    return null;
+                });
+                closeFrame = 0;
+                wait(80, 61);
+            }
+            case 61 -> {
+                String nm = CLOSE[closeIdx - 1][0];
+                shot(String.format("close-%s-%02d.png", nm, closeFrame));
+                closeFrame++;
+                if (closeFrame >= 18) {
+                    closeIdx++;
+                    wait(3, 60);
+                } else
+                    wait(3, 61);
             }
             default -> {
             }
         }
     }
+
+    private static int closeIdx;
+    private static int closeFrame;
+    /** name, text, preset, then prop overrides (an empty value removes the prop). */
+    private static final String[][] CLOSE = {
+            {"cyberpunk", "NEON DISTRICT", "cyberpunk"},
+            {"cyberpunk-wave", "[wave]NEON DISTRICT[/wave]", "cyberpunk", "fx", ""},
+            {"cyberticker", HologramText.sampleFor("cyberticker"), "cyberticker"},
+            {"led", HologramText.sampleFor("led"), "led"},
+            {"neontext", "[wave]NEON[/wave] [fire]FIRE[/fire]", "neontext"},
+            {"diner", HologramText.sampleFor("diner"), "diner"},
+            {"hacker", HologramText.sampleFor("hacker"), "hacker"},
+    };
 
     private static HologramCreatorScreen creator;
     private static int layersBefore;

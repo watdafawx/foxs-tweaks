@@ -9,6 +9,8 @@ import dev.watdafawx.foxstweaks.hologram.HologramTextMarkup;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.OverlayTexture;
@@ -64,10 +66,10 @@ import java.util.function.IntPredicate;
 public final class HologramTextRenderer {
     private static final ResourceLocation WHITE = ResourceLocation.withDefaultNamespace("textures/misc/white.png");
 
-    private static final int MAX_PANEL_W = 2048;
-    private static final int MAX_PANEL_H = 1024;
-    private static final int MAX_STRIP_W = 4096;
-    private static final int MAX_STRIP_H = 1024;
+    private static final int MAX_PANEL_W = 4096;
+    private static final int MAX_PANEL_H = 2048;
+    private static final int MAX_STRIP_W = 8192;
+    private static final int MAX_STRIP_H = 2048;
     private static final int MAX_CACHE = 10;
 
     private HologramTextRenderer() {
@@ -219,10 +221,10 @@ public final class HologramTextRenderer {
 
         int ppb() {
             return switch (q) {
-                case 1 -> 48;
-                case 2 -> 72;
-                case 4 -> 128;
-                default -> 96;
+                case 1 -> 64;
+                case 2 -> 96;
+                case 4 -> 192;
+                default -> 128;
             };
         }
     }
@@ -1222,6 +1224,9 @@ public final class HologramTextRenderer {
             }
         }
 
+        if (c.slab || !c.mount.equals("none"))
+            flush(RenderType.entityTranslucent(WHITE));
+
         int faces = c.sides ? 2 : 1;
         for (int face = 0; face < faces; face++) {
             pose.pushPose();
@@ -1236,6 +1241,17 @@ public final class HologramTextRenderer {
         pose.popPose();
     }
 
+    /**
+     * Ends one render type's batch now. The buffer source otherwise draws its started types in no order we control, and
+     * these layers depend on it: board, then bulbs, then text, then the flicker pass. With the text drawn before the
+     * board, the board covers it (or, where it wrote depth, the text cut holes in the board).
+     */
+    private static void flush(RenderType type) {
+        // endBatch(type) alone left the batch pending here (the text still drew before its board), so end everything
+        // started so far; at each call only the batch just written is waiting.
+        Minecraft.getInstance().renderBuffers().bufferSource().endBatch();
+    }
+
     private static void drawFace(PoseStack.Pose p, MultiBufferSource out, Baked b, Cfg c, int light, double t, boolean back) {
         float hw = b.pw * 0.5F;
         float y0 = b.lift;
@@ -1243,14 +1259,17 @@ public final class HologramTextRenderer {
 
         // panel (background, frame, badge, unlit LEDs)
         if (b.panel != null) {
-            VertexConsumer vc = out.getBuffer(RenderType.entityTranslucent(b.panel));
+            RenderType pt = TextTypes.panel(b.panel);
+            VertexConsumer vc = out.getBuffer(pt);
             quad(vc, p, -hw, y0, hw, y0 + b.ph, 0.0F, 0.0F, 1.0F, 0.0F, 1.0F, white, white, white, white, light);
+            flush(pt);
         }
 
         // marquee bulbs
         if (b.bulbs.length > 0) {
             HologramProcedural.ensureGlow();
-            VertexConsumer vc = out.getBuffer(RenderType.entityTranslucent(HologramProcedural.GLOW));
+            RenderType bt = TextTypes.glass(HologramProcedural.GLOW);
+            VertexConsumer vc = out.getBuffer(bt);
             int bulbRgb = lerpRgb(c.framec, 0xFFFFFF, 0.5F);
             int phase = (int) Math.floor(t * c.fxs * 4.0);
             float s = b.bulbSize * 0.5F;
@@ -1262,6 +1281,7 @@ public final class HologramTextRenderer {
                 float sz = on ? s : s * 0.55F;
                 quad(vc, p, cx - sz, cy - sz, cx + sz, cy + sz, 0.003F, 0.0F, 1.0F, 0.0F, 1.0F, col, col, col, col, LightTexture.FULL_BRIGHT);
             }
+            flush(bt);
         }
 
         // text window
@@ -1319,7 +1339,8 @@ public final class HologramTextRenderer {
         ts.add(1.0F);
         Collections.sort(ts);
 
-        VertexConsumer vc = out.getBuffer(RenderType.entityTranslucent(b.strip));
+        RenderType st = TextTypes.glass(b.strip);
+        VertexConsumer vc = out.getBuffer(st);
         float zStrip = 0.004F;
         if (b.gn > 0) {
             drawLetters(vc, p, b, c, wx0, wy0, ih, alpha, t, light, back);
@@ -1346,12 +1367,15 @@ public final class HologramTextRenderer {
             }
         }
 
+        flush(st);
         if (b.flick != null) {
             float on = hash01((int) Math.floor(t * c.fxs * 7.0) + 31) > 0.4F ? 1.0F : 0.07F;
             float buzz = 0.9F + 0.1F * hash01((int) Math.floor(t * 40.0));
             int col = argb(0xFFFFFF, on * buzz);
-            VertexConsumer fv = out.getBuffer(RenderType.entityTranslucent(b.flick));
+            RenderType ft = TextTypes.glass(b.flick);
+            VertexConsumer fv = out.getBuffer(ft);
             quad(fv, p, wx0, wy0, wx0 + iw, wy0 + ih, 0.006F, 0.0F, 1.0F, 0.0F, 1.0F, col, col, col, col, light);
+            flush(ft);
         }
     }
 
@@ -1447,5 +1471,59 @@ public final class HologramTextRenderer {
             return argb(Mth.hsvToRgb(hue, 0.85F, 1.0F), alpha);
         }
         return argb(0xFFFFFF, alpha);
+    }
+
+    /**
+     * Render types for the text quads that carry soft, mostly transparent glow: entity-translucent, but they do not write
+     * depth. A depth-writing quad blocks everything drawn behind it afterwards, glow pixels included, so a halo (or a
+     * letter rect) cut the board's own panel out and the wall behind showed through as a brick-coloured blob. The panel
+     * keeps its depth write, which still hides the back face's quads behind it.
+     */
+    private static final class TextTypes extends RenderType {
+        private static final Map<ResourceLocation, RenderType> CACHE = new LinkedHashMap<>(16, 0.75F, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<ResourceLocation, RenderType> e) {
+                return size() > 96;
+            }
+        };
+
+        private static final Map<ResourceLocation, RenderType> PANELS = new LinkedHashMap<>(16, 0.75F, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<ResourceLocation, RenderType> e) {
+                return size() > 96;
+            }
+        };
+
+        private TextTypes() {
+            super("foxstweaks_text", DefaultVertexFormat.NEW_ENTITY, VertexFormat.Mode.QUADS, 1536, false, false, () -> {
+            }, () -> {
+            });
+        }
+
+        static synchronized RenderType glass(ResourceLocation tex) {
+            return CACHE.computeIfAbsent(tex, t -> build(t, true));
+        }
+
+        /** The board itself: smooth like the text, and it does write depth. */
+        static synchronized RenderType panel(ResourceLocation tex) {
+            return PANELS.computeIfAbsent(tex, t -> build(t, false));
+        }
+
+        // The stock entity types bind their texture with blur = false, which makes every baked texture nearest-filtered:
+        // blocky edges and stair-stepped glow up close. These bind it with linear filtering.
+        private static RenderType build(ResourceLocation t, boolean noDepth) {
+            RenderType.CompositeState.CompositeStateBuilder st = RenderType.CompositeState.builder()
+                    .setShaderState(RENDERTYPE_ENTITY_TRANSLUCENT_SHADER)
+                    .setTextureState(new TextureStateShard(t, true, false))
+                    .setTransparencyState(TRANSLUCENT_TRANSPARENCY)
+                    .setCullState(NO_CULL)
+                    .setLightmapState(LIGHTMAP)
+                    .setOverlayState(OVERLAY);
+            if (noDepth)
+                st.setWriteMaskState(COLOR_WRITE);
+            // A unique name per texture and mode: the buffer source keys its started batches by type equality.
+            return RenderType.create("foxstweaks_text_" + (noDepth ? "g_" : "p_") + t.getPath(), DefaultVertexFormat.NEW_ENTITY,
+                    VertexFormat.Mode.QUADS, 1536, true, true, st.createCompositeState(false));
+        }
     }
 }
