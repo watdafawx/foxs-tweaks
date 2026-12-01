@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Simple editor reaches what only the old editors had:** the top bar gets a visible Play/Pause and a *…* menu (Frame camera, Restart clock T=0, editor GUI scale, Copy/Paste part, Copy/Paste hologram, Wand paste ×N, Place copy beside me); at narrow widths the bar switches to short labels and moves the rest into the menu instead of running off the screen.
+- **All settings, part:** a *Convert old spin/hover* chip for parts saved with the old fields, *Copy stack* / *Paste stack* for the effect stack, From/To colour swatches for a tint that sits next to a gradient, picture settings (width, height, front-only or both sides, play mode, speed, start) and a model *Start* offset.
+- **All settings, whole hologram:** *Ease* (how long the walk-in reveal takes) and the music presets plus the full music panel for the whole hologram. The drawer's timeline line now says where keyframes are edited and opens the strip when clicked.
+- **Fixes:** the Minecraft font chip and the *Letters* tab no longer cut their labels at large GUI scales; the whole-hologram timeline note no longer ends mid-word.
+
 ## 1.76.0
 
 - **Keyframes in the simple editor:** *◆ Timeline* under the parts list opens a strip in place of the bottom bar: play/pause, a scrubber, the clip length, play mode (loop, ping-pong, once) and start trigger, and one row per part plus the whole hologram. Pose a part with Move/Turn/Size and press *Key* (or K) to record it at the playhead; after that, moving that part at another time keys it there by itself. Click a key to select it, drag to move it in time, right-click (or Del) to delete it; the selected key gets an easing chip. With the strip open the eye button hides or shows the part from the playhead on. A timeline over the server's track or key limit is refused with a message instead of failing on save.

@@ -3548,6 +3548,43 @@ public class HologramScreen extends Screen {
         HologramClipboard.copy(buildSpec());
     }
 
+    // Simple editor parity bridge: paste, reveal ease, legacy motion.
+
+    boolean creatorCanPasteHologram() {
+        return HologramClipboard.has();
+    }
+
+    void creatorPasteHologram() {
+        applyClipboard();
+    }
+
+    void creatorPlaceCopyBesideMe() {
+        duplicateBesideMe();
+    }
+
+    float creatorAppearSeconds() {
+        return this.appearSeconds;
+    }
+
+    void creatorSetAppearSeconds(float seconds) {
+        this.appearSeconds = (float) clamp(seconds, 0.0, 10.0);
+        refresh();
+    }
+
+    /** True when the selected layer or group still carries the old single spin/hover fields. */
+    boolean creatorHasLegacyMotion() {
+        return this.targetKind != TargetKind.ROOT && hasLegacyMotion();
+    }
+
+    /** Turns legacy spin/hover into effects; false (nothing changed) when the effect list has no room. */
+    boolean creatorConvertLegacyMotion() {
+        int need = (getTargetSpin() != 0.0 ? 1 : 0) + (getTargetHover() != 0.0 ? 1 : 0);
+        if (need == 0 || getTargetEffects().size() + need > MAX_EFFECTS)
+            return false;
+        convertLegacyMotion();
+        return true;
+    }
+
     // Placement: the whole hologram (root) or the selected layer, as numbers. Index 0-2 = offset X/Y/Z, 3-5 = yaw/pitch/roll.
 
     boolean creatorRootSelected() {

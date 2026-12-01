@@ -217,6 +217,15 @@ neoForge {
             systemProperty 'foxstweaks.hologramTimelineCheck', 'true'
         }
 
+        // Dev-only check that the simple Creator reaches what only the old editors had (client/dev/HologramSimpleMoreCheck):
+        // copy/paste, reveal ease, music on the root, legacy convert, stack copy, picture/model settings, top bar menu.
+        // Report + screenshots land in run-hologram-simple-more/.
+        hologramSimpleMoreCheck {
+            client()
+            gameDirectory = file('run-hologram-simple-more')
+            systemProperty 'foxstweaks.hologramSimpleMoreCheck', 'true'
+        }
+
         // Dev-only check of player-attached holograms (client/dev/HologramAttachCheck): attach, 1st-person hide,
         // 3rd-person render + tracking, follow modes, Overworld->Nether travel, detach.
         hologramAttachCheck {
