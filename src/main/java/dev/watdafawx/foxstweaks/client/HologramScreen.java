@@ -3999,6 +3999,11 @@ public class HologramScreen extends Screen {
         }
     }
 
+    /** Dev checks: the screen point of a handle of the selected target (see {@link HologramGizmo#devPoint}). */
+    double[] creatorGizmoPoint(int axis, double v) {
+        return this.gizmo.devPoint(axis, v, targetWorldCenter(), (float) getTargetScale(), this.width, this.height);
+    }
+
     /** Esc during a drag: drop the handle and take the drag back. */
     void creatorGizmoCancel() {
         if (this.gizmo.isDragging()) {

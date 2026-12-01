@@ -90,7 +90,7 @@ public final class HologramCreatorScreen extends Screen {
     };
     private static final String[] REVEALS = { "Rise", "Pop", "Unfold", "Spin", "Drop", "Glitch" };
 
-    private enum Section { SHAPE, PLACE, COLOUR, FX, MOTION, STACK, MUSIC, REVEAL }
+    private enum Section { SHAPE, PLACE, LOOKS, COLOUR, FX, MOTION, STACK, MUSIC, REVEAL }
 
     /** Collapsed sections survive closing the editor, like a designer's panel layout would. */
     private static final Set<Section> collapsed = EnumSet.of(Section.PLACE);
@@ -243,8 +243,14 @@ public final class HologramCreatorScreen extends Screen {
         if (Math.abs(c - n.cur()) < 1.0E-6)
             return;
         this.editor.creatorPushUndo();
+        this.hsvTyped = false;
         n.apply().accept(c);
-        this.hsvSource = -1;
+        // A typed hue/saturation/brightness keeps the HSV the wheel shows: rebuilding it from the RGB loses the hue
+        // at brightness 0 and the hue at saturation 0 (grey has none).
+        if (this.hsvTyped)
+            this.hsvTyped = false;
+        else
+            this.hsvSource = -1;
         if (Math.abs(c - v) > 1.0E-9)
             toast(label + " limited to " + trimNumber(c));
     }
@@ -281,6 +287,8 @@ public final class HologramCreatorScreen extends Screen {
     private float hue, sat = 1.0F, val = 1.0F;
     /** The colour the HSV fields were last synced from, so an outside change (undo, look) re-syncs them. */
     private int hsvSource = -1;
+    /** Set by a typed hue/saturation/brightness so {@link #commitNumber} leaves the wheel's HSV alone. */
+    private boolean hsvTyped;
     private EditBox hexBox;
     private static final long DELETE_ARM_MS = 3000L;
     private long deleteArmedUntil;
@@ -2171,12 +2179,7 @@ public final class HologramCreatorScreen extends Screen {
                 g.drawString(this.font, "★", tx + tile - 8, ty + 1, GOLD, false);
                 label(g, look.name(), tx, ty + tileH + 2, tile, hover ? ACCENT : MUTED);
                 Hit h = hit(tx, ty, tile, tileH + 11);
-                h.click = () -> {
-                    this.editor.creatorPushUndo();
-                    this.editor.creatorSetEffects(look.effects());
-                    this.hsvSource = -1;
-                    toast("Applied " + look.name());
-                };
+                h.click = () -> applySaved(look);
                 h.rightClick = () -> {
                     HologramEditorPrefs.removeLook(si);
                     toast("Deleted " + look.name());
@@ -2192,10 +2195,7 @@ public final class HologramCreatorScreen extends Screen {
                 noteFit("save tile", plusX, plusX + this.font.width(plus), tx + 3, tx + tile - 3);
                 label(g, "yours", tx, ty + tileH + 2, tile, FAINT);
                 Hit h = hit(tx, ty, tile, tileH + 11);
-                h.click = () -> {
-                    HologramEditorPrefs.addLook(this.editor.creatorEffects());
-                    toast("Saved as a look");
-                };
+                h.click = this::saveLook;
                 h.tooltip = "Save this layer's colour, FX and motion as one of your looks";
             }
         }
@@ -2325,6 +2325,11 @@ public final class HologramCreatorScreen extends Screen {
         y = section(g, mx, my, Section.PLACE, "PLACE", cx, y, cw);
         if (!collapsed.contains(Section.PLACE))
             y = renderPlace(g, mx, my, cx, y, cw);
+        if (this.simple) {
+            y = section(g, mx, my, Section.LOOKS, "LOOKS", cx, y, cw);
+            if (!collapsed.contains(Section.LOOKS))
+                y = renderLooks(g, mx, my, cx, y, cw);
+        }
         y = section(g, mx, my, Section.COLOUR, "COLOUR", cx, y, cw);
         if (!collapsed.contains(Section.COLOUR))
             y = renderColour(g, mx, my, effects, cx, y, cw, clipTop, clipBottom);
@@ -2402,6 +2407,11 @@ public final class HologramCreatorScreen extends Screen {
                 d -> this.editor.creatorSetTargetScale(Mth.clamp(this.editor.creatorTargetScale() + (float) d * wheelStep(0.05F), 0.1F, 8.0F)),
                 "Group size: scales every part around the group's centre. Drag or scroll.", targetScaleNum(0.1));
         List<HologramEffect> effects = this.editor.creatorEffects();
+        if (this.simple) {
+            y = section(g, mx, my, Section.LOOKS, "LOOKS", x, y, w);
+            if (!collapsed.contains(Section.LOOKS))
+                y = renderLooks(g, mx, my, x, y, w);
+        }
         y = section(g, mx, my, Section.COLOUR, "COLOUR", x, y, w);
         if (!collapsed.contains(Section.COLOUR))
             y = renderColour(g, mx, my, effects, x, y, w, clipTop, clipBottom);
@@ -3787,7 +3797,47 @@ public final class HologramCreatorScreen extends Screen {
                 this.hsvSource = -1;
             };
         }
-        return y + sw + 6;
+        y += sw + 6;
+        if (!this.simple)
+            return y;
+        // Exact hue / saturation / brightness: the wheel is a drag, these three can also be typed (double-click or
+        // right-click the value). They edit the same HSV the wheel does.
+        int hDeg = Math.round(this.hue * 360.0F) % 360;
+        noteSliderFit("Hue", hDeg + "°", x, w);
+        noteSliderFit("Sat", Math.round(this.sat * 100.0F) + "%", x, w);
+        noteSliderFit("Bright", Math.round(this.val * 100.0F) + "%", x, w);
+        y = slider(g, mx, my, x, y, w, "Hue", hDeg + "°", this.hue, ACCENT, false,
+                v -> setHsv(fEffIdx, stop, (float) v, this.sat, this.val),
+                d -> setHsv(fEffIdx, stop, (this.hue + (float) d * wheelStep(0.02F) + 1.0F) % 1.0F, this.sat, this.val),
+                "Hue: the colour's place on the wheel. Drag or scroll.",
+                new Num(0, 360, hDeg, nv -> setHsv(fEffIdx, stop, (float) (nv / 360.0) % 1.0F, this.sat, this.val)));
+        int sPct = Math.round(this.sat * 100.0F);
+        y = slider(g, mx, my, x, y, w, "Sat", sPct + "%", this.sat, ACCENT, false,
+                v -> setHsv(fEffIdx, stop, this.hue, (float) v, this.val),
+                d -> setHsv(fEffIdx, stop, this.hue, Mth.clamp(this.sat + (float) d * wheelStep(0.02F), 0.0F, 1.0F), this.val),
+                "Saturation: 0 is grey, 100 is the purest colour. Drag or scroll.",
+                new Num(0, 100, sPct, nv -> setHsv(fEffIdx, stop, this.hue, (float) nv / 100.0F, this.val)));
+        int bPct = Math.round(this.val * 100.0F);
+        y = slider(g, mx, my, x, y, w, "Bright", bPct + "%", this.val, ACCENT, false,
+                v -> setHsv(fEffIdx, stop, this.hue, this.sat, (float) v),
+                d -> setHsv(fEffIdx, stop, this.hue, this.sat, Mth.clamp(this.val + (float) d * wheelStep(0.02F), 0.0F, 1.0F)),
+                "Brightness: 0 is black, 100 is full. Drag or scroll.",
+                new Num(0, 100, bPct, nv -> setHsv(fEffIdx, stop, this.hue, this.sat, (float) nv / 100.0F)));
+        return y + 2;
+    }
+
+    /** The slider row keeps room for its bar (label + value + 9 px); recorded for the dev check only. */
+    private void noteSliderFit(String label, String value, int x, int w) {
+        int labelW = Math.max(34, this.font.width(label) + 6);
+        noteFit("slider " + label, x, x + labelW + this.font.width(value) + 6 + 9, x, x + w);
+    }
+
+    private void setHsv(int effIdx, int stop, float h, float s, float v) {
+        this.hue = h;
+        this.sat = s;
+        this.val = v;
+        this.hsvTyped = true;
+        writeColour(effIdx, stop);
     }
 
     private int currentColour() {
@@ -4184,6 +4234,82 @@ public final class HologramCreatorScreen extends Screen {
         this.hsvSource = -1;
         this.gradStop = 0;
         toast(look.fx.isEmpty() ? "Look cleared" : "Applied " + look.name);
+    }
+
+    /** A saved look replaces the whole stack (colour, FX and motion), as it does in the full panel. */
+    private void applySaved(HologramEditorPrefs.Look look) {
+        this.editor.creatorPushUndo();
+        this.editor.creatorSetEffects(look.effects());
+        this.hsvSource = -1;
+        this.gradStop = 0;
+        toast("Applied " + look.name());
+    }
+
+    private void saveLook() {
+        HologramEditorPrefs.addLook(this.editor.creatorEffects());
+        toast("Saved as a look");
+    }
+
+    /**
+     * LOOKS in the simple drawer: the same tiles as the full panel's left side (built-in looks, your saved looks, a
+     * save tile) for the selected part or group. A built-in look replaces the FX and keeps the motion; one undo step.
+     */
+    private int renderLooks(GuiGraphics g, int mx, int my, int x, int y, int w) {
+        int gap = 4;
+        int cols = w >= 190 ? 4 : 3;
+        int tile = (w - gap * (cols - 1)) / cols;
+        int tileH = Math.max(16, tile * 2 / 3);
+        List<HologramEditorPrefs.Look> saved = HologramEditorPrefs.looks();
+        int nb = BUILTIN_LOOKS.size();
+        int count = nb + saved.size() + 1;
+        for (int i = 0; i < count; i++) {
+            int tx = x + (i % cols) * (tile + gap);
+            int ty = y + (i / cols) * (tileH + 13);
+            boolean hover = mx >= tx && mx < tx + tile && my >= ty && my < ty + tileH
+                    && my >= this.hitClipTop && my < this.hitClipBottom;
+            if (i < nb) {
+                BuiltinLook look = BUILTIN_LOOKS.get(i);
+                drawLookTile(g, tx, ty, tile, tileH, look.c1, look.c2, look.stripes, look.name.equals("Prism"), hover);
+                lookLabel(g, look.name, tx, ty + tileH + 2, tile, hover ? ACCENT : MUTED, "look " + look.name);
+                Hit h = hit(tx, ty, tile, tileH + 11);
+                h.click = () -> applyBuiltin(look);
+                h.tooltip = look.fx.isEmpty() ? "Remove every look effect (keeps motion)" : "Apply " + look.name + " (keeps motion)";
+            } else if (i < nb + saved.size()) {
+                int si = i - nb;
+                HologramEditorPrefs.Look look = saved.get(si);
+                int[] c = lookColours(look.effects());
+                drawLookTile(g, tx, ty, tile, tileH, c[0], c[1], false, false, hover);
+                g.drawString(this.font, "★", tx + tile - 8, ty + 1, GOLD, false);
+                lookLabel(g, look.name(), tx, ty + tileH + 2, tile, hover ? ACCENT : MUTED, "saved look " + look.name());
+                Hit h = hit(tx, ty, tile, tileH + 11);
+                h.click = () -> applySaved(look);
+                h.rightClick = () -> {
+                    HologramEditorPrefs.removeLook(si);
+                    toast("Deleted " + look.name());
+                };
+                h.tooltip = "Apply your look " + look.name() + " (colour, FX and motion)  ·  right-click deletes";
+            } else {
+                g.fill(tx, ty, tx + tile, ty + tileH, hover ? SURFACE_HOT : SURFACE);
+                outline(g, tx, ty, tile, tileH, hover ? ACCENT : 0x30FFFFFF);
+                String plus = this.font.width("+ Save") <= tile - 8 ? "+ Save" : "+";
+                int plusX = tx + (tile - this.font.width(plus)) / 2;
+                g.drawString(this.font, plus, plusX, ty + (tileH - 8) / 2, hover ? ACCENT : MUTED, false);
+                noteFit("save look tile", plusX, plusX + this.font.width(plus), tx + 3, tx + tile - 3);
+                lookLabel(g, "yours", tx, ty + tileH + 2, tile, FAINT, "yours label");
+                Hit h = hit(tx, ty, tile, tileH + 11);
+                h.click = this::saveLook;
+                h.tooltip = "Save look: keep this colour, FX and motion as one of your looks";
+            }
+        }
+        int rows = (count + cols - 1) / cols;
+        return y + rows * (tileH + 13) + 2;
+    }
+
+    /** A tile caption, centred; the fit check sees the whole name, so a caption cut by a narrow tile fails it. */
+    private void lookLabel(GuiGraphics g, String text, int x, int y, int w, int color, String what) {
+        int tw = this.font.width(text);
+        noteFit(what, x + (w - tw) / 2, x + (w - tw) / 2 + tw, x, x + w);
+        label(g, text, x, y, w, color);
     }
 
     private static int indexOf(List<HologramEffect> effects, HologramEffect.Type type) {
@@ -7385,6 +7511,53 @@ public final class HologramCreatorScreen extends Screen {
 
     public boolean devNumberKey(int glfwKey) {
         return keyPressed(glfwKey, 0, 0);
+    }
+
+    // ---- dev hooks for HologramSimpleDCheck ----
+
+    /** Dev checks: screen point of a gizmo handle of the selected target, or null (see {@link HologramGizmo#devPoint}). */
+    @Nullable
+    public int[] devGizmoPoint(int axis, double v) {
+        double[] p = this.editor.creatorGizmoPoint(axis, v);
+        return p == null ? null : new int[] { (int) Math.round(p[0]), (int) Math.round(p[1]) };
+    }
+
+    /** Dev checks: true when a click here lands on the world (not on a panel, the bar or the dock). */
+    public boolean devOverWorld(double x, double y) {
+        if (insidePanels(x, y))
+            return false;
+        for (Hit h : this.hits)
+            if (h.contains(x, y) && (h.click != null || h.drag != null || h.rightClick != null))
+                return false;
+        return x >= 0 && y >= 0 && x < this.width && y < this.height;
+    }
+
+    /** Dev checks: press the left button at a point through the real path; true when a handle drag began. */
+    public boolean devGizmoPress(double x, double y) {
+        mouseClicked(x, y, 0);
+        return this.editor.creatorGizmoDragging();
+    }
+
+    public void devGizmoMove(double x, double y) {
+        mouseDragged(x, y, 0, 0, 0);
+    }
+
+    public void devGizmoRelease(double x, double y) {
+        mouseReleased(x, y, 0);
+    }
+
+    public boolean devGizmoDragging() {
+        return this.editor.creatorGizmoDragging();
+    }
+
+    /** Dev checks: Esc through the real key path. */
+    public boolean devEscape() {
+        return keyPressed(GLFW.GLFW_KEY_ESCAPE, 0, 0);
+    }
+
+    /** Dev checks: the colour wheel's current hue (0..1), saturation and brightness. */
+    public float[] devHsv() {
+        return new float[] { this.hue, this.sat, this.val };
     }
 
     /** Dev checks: left-click an empty spot of the inspector panel (no control there), through the real mouse path. */
