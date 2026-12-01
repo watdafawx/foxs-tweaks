@@ -1,7 +1,8 @@
 # Changelog
 
-## 1.75.1
+## 1.76.0
 
+- **Keyframes in the simple editor:** *◆ Timeline* under the parts list opens a strip in place of the bottom bar: play/pause, a scrubber, the clip length, play mode (loop, ping-pong, once) and start trigger, and one row per part plus the whole hologram. Pose a part with Move/Turn/Size and press *Key* (or K) to record it at the playhead; after that, moving that part at another time keys it there by itself. Click a key to select it, drag to move it in time, right-click (or Del) to delete it; the selected key gets an easing chip. With the strip open the eye button hides or shows the part from the playhead on. A timeline over the server's track or key limit is refused with a message instead of failing on save.
 - **Edit camera no longer starts inside walls:** opening the editor (or re-framing with F) now looks for an open spot with a clear view of the hologram: your side first, then other angles and heights, moving closer when a wall is in the way, and from your own eyes when nothing is free. A sign against a wall or under a low roof used to put the camera in the ceiling.
 
 ## 1.75.0
