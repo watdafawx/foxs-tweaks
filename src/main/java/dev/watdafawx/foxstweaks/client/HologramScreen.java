@@ -3442,7 +3442,11 @@ public class HologramScreen extends Screen {
     /** Replaces the selected layer's (or group's) effects. The caller pushes undo first when this starts a new edit. */
     void creatorSetEffects(List<HologramEffect> effects) {
         ensureEffectTarget();
-        setTargetEffects(List.copyOf(effects));
+        List<HologramEffect> old = getTargetEffects();
+        List<HologramEffect> next = List.copyOf(effects);
+        tlRemapEffects(audioTargetKind(), audioTargetId(), tlEffectMap(old, next));
+        setTargetEffects(next);
+        tlAutoKey();
         refresh();
     }
 
@@ -4163,7 +4167,16 @@ public class HologramScreen extends Screen {
     }
 
     private static String tlKey(HologramTimeline.TargetKind kind, String id, HologramTimeline.Prop prop) {
-        return kind.name() + ':' + id + ':' + prop.name();
+        return tlKey(kind, id, prop, 0);
+    }
+
+    private static String tlKey(HologramTimeline.TargetKind kind, String id, HologramTimeline.Prop prop, int effect) {
+        return kind.name() + ':' + id + ':' + prop.name() + (prop == HologramTimeline.Prop.EFFECT ? "#" + effect : "");
+    }
+
+    /** Pose and effect-strength tracks mirror into a static value; VISIBLE and TINT have none to mirror. */
+    private static boolean tlMirrors(HologramTimeline.Prop prop) {
+        return tlIsPose(prop) || prop == HologramTimeline.Prop.EFFECT;
     }
 
     private void tlEnsureUids() {
@@ -4179,17 +4192,17 @@ public class HologramScreen extends Screen {
             return false;
         boolean changed = false;
         for (HologramTimeline.Track t : this.timeline.tracks()) {
-            if (!tlIsPose(t.prop()) || t.keys().isEmpty())
+            if (!tlMirrors(t.prop()) || t.keys().isEmpty())
                 continue;
-            float before = tlBase(t.target(), t.id(), t.prop());
+            float before = tlBase(t.target(), t.id(), t.prop(), t.effect());
             if (Float.isNaN(before))
                 continue;
             float v = dev.watdafawx.foxstweaks.hologram.HologramTimelineEval.sample(t, this.tlTime);
             if (before != v)
-                tlSetBase(t.target(), t.id(), t.prop(), v);
-            float after = tlBase(t.target(), t.id(), t.prop());
+                tlSetBase(t.target(), t.id(), t.prop(), t.effect(), v);
+            float after = tlBase(t.target(), t.id(), t.prop(), t.effect());
             changed |= after != before;
-            this.tlSynced.put(tlKey(t.target(), t.id(), t.prop()), after);
+            this.tlSynced.put(tlKey(t.target(), t.id(), t.prop(), t.effect()), after);
         }
         return changed;
     }
@@ -4202,10 +4215,10 @@ public class HologramScreen extends Screen {
         List<HologramTimeline.Track> cur = this.timeline.tracks();
         for (int i = 0; i < cur.size(); i++) {
             HologramTimeline.Track t = cur.get(i);
-            if (!tlIsPose(t.prop()) || t.keys().isEmpty())
+            if (!tlMirrors(t.prop()) || t.keys().isEmpty())
                 continue;
-            Float synced = this.tlSynced.get(tlKey(t.target(), t.id(), t.prop()));
-            float now = tlBase(t.target(), t.id(), t.prop());
+            Float synced = this.tlSynced.get(tlKey(t.target(), t.id(), t.prop(), t.effect()));
+            float now = tlBase(t.target(), t.id(), t.prop(), t.effect());
             if (synced == null || Float.isNaN(now) || Math.abs(now - synced) < 1.0E-5F)
                 continue;
             float v = now;
@@ -4229,6 +4242,141 @@ public class HologramScreen extends Screen {
         }
         this.timeline = next;
         tlSync();
+    }
+
+    /**
+     * The static value a track of this property starts from: pose fields, the effect's strength (EFFECT), white
+     * (TINT: a tint track multiplies, so white is "no tint") or the visible flag (VISIBLE, layers and groups). NaN
+     * when the target or effect does not exist.
+     */
+    float creatorTimelineBase(HologramTimeline.TargetKind kind, String id, HologramTimeline.Prop prop, int effect) {
+        return switch (prop) {
+            case TINT -> kind == HologramTimeline.TargetKind.ROOT || tlTargetExists(kind, id) ? 0xFFFFFF : Float.NaN;
+            case VISIBLE -> {
+                if (kind == HologramTimeline.TargetKind.GROUP) {
+                    int gi = indexOfGroup(id);
+                    yield gi < 0 ? Float.NaN : this.groups.get(gi).visible() ? 1.0F : 0.0F;
+                }
+                if (kind == HologramTimeline.TargetKind.LAYER)
+                    for (HologramLayer l : this.layers)
+                        if (l.uid().equals(id))
+                            yield l.visible() ? 1.0F : 0.0F;
+                yield Float.NaN;
+            }
+            default -> tlBase(kind, id, prop, effect);
+        };
+    }
+
+    private boolean tlTargetExists(HologramTimeline.TargetKind kind, String id) {
+        if (kind == HologramTimeline.TargetKind.GROUP)
+            return indexOfGroup(id) >= 0;
+        for (HologramLayer l : this.layers)
+            if (l.uid().equals(id))
+                return true;
+        return false;
+    }
+
+    /** Effects of any target by timeline address (the root has none). */
+    List<HologramEffect> creatorTargetEffects(HologramTimeline.TargetKind kind, String id) {
+        if (kind == HologramTimeline.TargetKind.GROUP) {
+            int gi = indexOfGroup(id);
+            return gi < 0 ? List.of() : this.groups.get(gi).effects();
+        }
+        if (kind == HologramTimeline.TargetKind.LAYER)
+            for (HologramLayer l : this.layers)
+                if (l.uid().equals(id))
+                    return l.effects();
+        return List.of();
+    }
+
+    private float tlBase(HologramTimeline.TargetKind kind, String id, HologramTimeline.Prop prop, int effect) {
+        if (prop == HologramTimeline.Prop.EFFECT) {
+            List<HologramEffect> fx = creatorTargetEffects(kind, id);
+            return effect >= 0 && effect < fx.size() ? fx.get(effect).strength() : Float.NaN;
+        }
+        return tlBase(kind, id, prop);
+    }
+
+    private void tlSetBase(HologramTimeline.TargetKind kind, String id, HologramTimeline.Prop prop, int effect, float v) {
+        if (prop != HologramTimeline.Prop.EFFECT) {
+            tlSetBase(kind, id, prop, v);
+            return;
+        }
+        List<HologramEffect> fx = creatorTargetEffects(kind, id);
+        if (effect < 0 || effect >= fx.size())
+            return;
+        List<HologramEffect> next = new ArrayList<>(fx);
+        HologramEffect e = fx.get(effect);
+        next.set(effect, e.withStrength(Mth.clamp(v, e.type().isFx() ? 0.0F : e.type().minAmount(), e.type().isFx() ? 2.0F : e.type().maxAmount())));
+        if (kind == HologramTimeline.TargetKind.GROUP) {
+            int gi = indexOfGroup(id);
+            if (gi >= 0)
+                this.groups.set(gi, this.groups.get(gi).withEffects(next));
+        } else {
+            for (int i = 0; i < this.layers.size(); i++)
+                if (this.layers.get(i).uid().equals(id)) {
+                    this.layers.set(i, this.layers.get(i).withEffects(next));
+                    break;
+                }
+        }
+    }
+
+    /**
+     * Old effect index -> new index after an edit of one effect list (-1 = removed). Effects have no id, so an
+     * effect is followed by identity (a move or a removal keeps the other instances), else by an equal type at the
+     * same index (an edit makes a new instance in place). The web editor's {@code effectRemoved/effectsSwapped}.
+     */
+    static int[] tlEffectMap(List<HologramEffect> old, List<HologramEffect> now) {
+        int[] map = new int[old.size()];
+        java.util.Arrays.fill(map, -1);
+        boolean[] taken = new boolean[now.size()];
+        for (int i = 0; i < old.size(); i++)
+            for (int j = 0; j < now.size(); j++)
+                if (!taken[j] && now.get(j) == old.get(i)) {
+                    map[i] = j;
+                    taken[j] = true;
+                    break;
+                }
+        for (int i = 0; i < old.size(); i++)
+            if (map[i] < 0 && i < now.size() && !taken[i] && now.get(i).type() == old.get(i).type()) {
+                map[i] = i;
+                taken[i] = true;
+            }
+        return map;
+    }
+
+    /** Moves (or drops) the EFFECT tracks of one target, and their synced values, by {@link #tlEffectMap}. */
+    private void tlRemapEffects(HologramTimeline.TargetKind kind, String id, int[] map) {
+        if (this.timeline != null)
+            this.timeline = tlRemapEffects(this.timeline, kind, id, map);
+        Map<String, Float> moved = new java.util.HashMap<>();
+        for (int i = 0; i < map.length; i++) {
+            Float v = this.tlSynced.remove(tlKey(kind, id, HologramTimeline.Prop.EFFECT, i));
+            if (v != null && map[i] >= 0)
+                moved.put(tlKey(kind, id, HologramTimeline.Prop.EFFECT, map[i]), v);
+        }
+        this.tlSynced.putAll(moved);
+    }
+
+    static HologramTimeline tlRemapEffects(HologramTimeline tl, HologramTimeline.TargetKind kind, String id, int[] map) {
+        boolean identity = true;
+        for (int i = 0; i < map.length; i++)
+            identity &= map[i] == i;
+        if (identity)
+            return tl;
+        List<HologramTimeline.Track> out = new ArrayList<>(tl.tracks().size());
+        boolean changed = false;
+        for (HologramTimeline.Track t : tl.tracks()) {
+            if (t.prop() != HologramTimeline.Prop.EFFECT || t.target() != kind || !t.id().equals(id)) {
+                out.add(t);
+                continue;
+            }
+            int to = t.effect() < map.length ? map[t.effect()] : -1;
+            changed |= to != t.effect();
+            if (to >= 0)
+                out.add(to == t.effect() ? t : new HologramTimeline.Track(t.target(), t.id(), t.prop(), to, t.keys()));
+        }
+        return changed ? tl.withTracks(out) : tl;
     }
 
     private float tlBase(HologramTimeline.TargetKind kind, String id, HologramTimeline.Prop prop) {
