@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Several parts at once with the 3D handles:** Shift- or Ctrl-click part rows to pick more than one. Move shifts them all by the same amount, Turn turns each around its own centre, Size scales each from its own size. One undo step per drag, Esc takes the whole drag back, and keyed parts get their keys updated. The PARTS header shows how many are selected. The side panels still edit the first picked part only.
+- **Handles no longer hide under panels:** clicking where a panel covers a handle goes to the panel, and a handle is not drawn over it. When the centre of your selection is behind a panel or off screen, a *Gizmo hidden - F to frame* chip appears and re-frames on click.
+- **Type curve handles:** the timeline curve editor has four boxes (x1, y1, x2, y2). Double-click or right-click one to type a value; it is clamped to the allowed range. Mixed selections change the primary key only, matching drag.
+- **Double-click Length and BPM:** a double-click on the timeline's Length or BPM chip opens the typed box, starting from the value before your first click. A single click still cycles.
+- **Text layers in the web editor:** text holograms now round-trip through the browser companion instead of being refused, with a `T` badge and their text as the layer name.
 - **Look tiles in the simple editor:** a new *LOOKS* section in *All settings* (parts and groups) has tiles for the built-in looks (they replace the glow/colour effects and keep your motion), your saved looks (right-click deletes one) and *+ Save* to keep the current colour, effects and motion as a look. One undo step each.
 - **Gizmo on a group:** select a group header and drag the 3D Move, Turn and Size handles to change the group itself. One undo step per drag, Esc takes a drag back, and a group with a keyed pose gets its key updated.
 - **Type exact colours:** Hue, Sat and Bright rows under the colour wheel can be typed (double-click or right-click the value). Hue and saturation survive brightness 0.

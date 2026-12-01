@@ -16,6 +16,7 @@ import dev.watdafawx.foxstweaks.client.web.HologramWebSession;
 import dev.watdafawx.foxstweaks.hologram.HologramEffect;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
 import dev.watdafawx.foxstweaks.hologram.HologramSpec;
+import dev.watdafawx.foxstweaks.hologram.HologramText;
 import dev.watdafawx.foxstweaks.hologram.HologramTimeline;
 import dev.watdafawx.foxstweaks.hologram.HologramTimelineEval;
 import dev.watdafawx.foxstweaks.ServerConfig;
@@ -108,6 +109,9 @@ public final class HologramWebCheck {
     private static Client extra;
     private static long seq;
     private static int statesBeforeIngameEdit;
+    /** A text layer's id is its text; the two characters backslash-n are a line break. */
+    private static final String TEXT_ID = "HELLO\\nWORLD";
+    private static long textErrorsBefore;
     private static HologramTimeline sentTimeline;
     private static double heldTime;
     private static long errBase;
@@ -376,6 +380,78 @@ public final class HologramWebCheck {
             check("selection pushed back", msg != null && msg.get("layer").getAsInt() == 1, String.valueOf(msg));
             send("{\"type\":\"select\",\"kind\":\"layer\",\"layer\":0,\"seq\":" + (++seq) + "}");
         });
+
+        // ---- a TEXT layer (its id is the text, not a registry id) round-trips through the socket ----
+        add(4, () -> {
+            JsonObject spec = spec(ws.last("state")).deepCopy();
+            JsonObject t = spec.getAsJsonArray("layers").get(0).getAsJsonObject().deepCopy();
+            t.addProperty("kind", "TEXT");
+            t.addProperty("id", TEXT_ID);
+            JsonObject p = new JsonObject();
+            p.addProperty("font", "mc");
+            p.addProperty("bg", "none");
+            t.add("props", p);
+            t.add("effects", new JsonArray());
+            t.remove("data");
+            t.remove("uid");
+            JsonArray off = new JsonArray();
+            off.add(0);
+            off.add(4);
+            off.add(0);
+            t.add("offset", off);
+            spec.getAsJsonArray("layers").add(t);
+            sendEdit("gText", spec);
+        });
+        add(6, () -> {
+            HologramSpec cur = editor.current();
+            check("TEXT layer from the browser reaches the editor", cur.layers().size() == 3
+                    && cur.layers().get(2).kind() == HologramLayer.Kind.TEXT, cur.layers().toString());
+            check("TEXT layer keeps its text, newline marker included", cur.layers().size() == 3
+                    && cur.layers().get(2).id().equals(TEXT_ID), cur.layers().size() == 3 ? cur.layers().get(2).id() : "-");
+            check("TEXT layer keeps its look settings", cur.layers().size() == 3
+                    && "mc".equals(cur.layers().get(2).props().get("font")), cur.layers().size() == 3 ? cur.layers().get(2).props().toString() : "-");
+            JsonObject state = ws.last("state");
+            JsonObject echoed = state == null || layers(state).size() < 3 ? null : layers(state).get(2).getAsJsonObject();
+            check("state sends the TEXT layer back unchanged", echoed != null && "TEXT".equals(echoed.get("kind").getAsString())
+                    && TEXT_ID.equals(echoed.get("id").getAsString()), String.valueOf(echoed));
+            // The page edits the whole spec it was sent: an unrelated edit with the TEXT layer inside must be accepted too.
+            JsonObject again = spec(state).deepCopy();
+            again.getAsJsonArray("layers").get(0).getAsJsonObject().addProperty("scale", 1.5);
+            sendEdit("gText2", again);
+        });
+        add(6, () -> {
+            HologramSpec cur = editor.current();
+            check("an edit that carries the TEXT layer is accepted", cur.layers().size() == 3
+                    && Math.abs(cur.layers().get(0).scale() - 1.5F) < 1e-3, "scale " + cur.layers().get(0).scale());
+            textErrorsBefore = ws.msgs.stream().filter(m -> "error".equals(type(m))).count();
+            for (String bad : new String[] { "bad\u0007text", "   ", "x".repeat(HologramText.MAX_TEXT + 1) }) {
+                JsonObject spec = spec(ws.last("state")).deepCopy();
+                spec.getAsJsonArray("layers").get(2).getAsJsonObject().addProperty("id", bad);
+                sendEdit("gTextBad", spec);
+            }
+            JsonObject longKey = spec(ws.last("state")).deepCopy();
+            longKey.getAsJsonArray("layers").get(2).getAsJsonObject().getAsJsonObject("props")
+                    .addProperty("k".repeat(HologramText.MAX_KEY + 1), "1");
+            sendEdit("gTextBad", longKey);
+            // A registry-id layer is still held to the registry: text rules did not loosen the others.
+            JsonObject block = spec(ws.last("state")).deepCopy();
+            block.getAsJsonArray("layers").get(1).getAsJsonObject().addProperty("id", "just some words");
+            sendEdit("gTextBad", block);
+        });
+        add(8, () -> {
+            long errors = ws.msgs.stream().filter(m -> "error".equals(type(m))).count();
+            check("bad TEXT ids/settings and a non-registry block id are refused", errors - textErrorsBefore >= 5,
+                    (errors - textErrorsBefore) + " new errors");
+            HologramSpec cur = editor.current();
+            check("refused edits change nothing", cur.layers().size() == 3 && cur.layers().get(2).id().equals(TEXT_ID)
+                    && cur.layers().get(1).id().equals("minecraft:glowstone"), cur.layers().toString());
+            JsonObject spec = spec(ws.last("state")).deepCopy();
+            spec.getAsJsonArray("layers").remove(2);
+            spec.getAsJsonArray("layers").get(0).getAsJsonObject().addProperty("scale", 1.75);
+            sendEdit("gText3", spec);
+        });
+        add(6, () -> check("TEXT layer removed again from the browser", editor.current().layers().size() == 2,
+                editor.current().layers().toString()));
 
         // ---- refused input ----
         add(4, () -> {

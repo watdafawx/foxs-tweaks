@@ -16,12 +16,17 @@ export function layerName(l: Layer): string {
     case 'IMAGE':
       // The id is a hash; the library knows the file name it was uploaded as.
       return ASSETS.get(l.id)?.name ?? `image ${l.id.slice(0, 8)}`;
+    case 'TEXT':
+      // The id is the text itself; its line breaks are the two characters backslash-n.
+      return l.id.replace(/\\n/g, ' / ');
     default:
       return l.id.replace(/^minecraft:/, '').replace(/_/g, ' ');
   }
 }
 
-export const KIND_BADGE: Record<Layer['kind'], string> = { BLOCK: 'B', ENTITY: 'E', PARTICLE: 'P', STRUCTURE: 'S', IMAGE: 'I', MODEL: 'M' };
+export const KIND_BADGE: Record<Layer['kind'], string> = {
+  BLOCK: 'B', ENTITY: 'E', PARTICLE: 'P', STRUCTURE: 'S', IMAGE: 'I', MODEL: 'M', FX: 'F', CIRCLE: 'C', PIXEL: 'X', TEXT: 'T',
+};
 
 type Drag = { type: 'layer'; index: number } | { type: 'group'; id: string };
 let dragging: Drag | null = null;

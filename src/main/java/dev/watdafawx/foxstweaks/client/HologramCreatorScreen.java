@@ -404,6 +404,7 @@ public final class HologramCreatorScreen extends Screen {
         this.hits.clear();
         this.fits.clear();
         this.tlBoxShown = false;
+        this.editor.creatorGizmoClip(this::gizmoCovered);
         layoutBar();
         HologramCamera.setAnchor(this.editor.creatorTargetCenter());
         HologramCamera.setMovementBlocked(this.hexBox.isFocused() || this.textBox.isFocused() || this.groupBox.isFocused()
@@ -435,6 +436,7 @@ public final class HologramCreatorScreen extends Screen {
             g.fill(hx - 5, this.height - 15, hx + this.font.width(hint) + 5, this.height - 3, 0xA00D1117);
             g.drawString(this.font, hint, hx, this.height - 13, MUTED, false);
         }
+        gizmoHiddenChip(g, mx, my, midL, midR, this.height - 32);
 
         this.hexBox.visible = this.hexVisible;
         this.textBox.visible = this.textVisible;
@@ -718,6 +720,7 @@ public final class HologramCreatorScreen extends Screen {
                 g.fill(hx - 5, this.panelTop + 2, hx + hw + 5, this.panelTop + 14, 0x900D1117);
                 g.drawString(this.font, hint, hx, this.panelTop + 4, 0xFFFFE9A8, false);
             }
+            gizmoHiddenChip(g, mx, my, midL, midR, this.panelTop + 18);
         }
 
         renderBarMenu(g, mx, my);
@@ -748,6 +751,50 @@ public final class HologramCreatorScreen extends Screen {
                 break;
             }
         }
+    }
+
+    /**
+     * Where the handles are neither drawn nor grabbable: everything the render scissor cuts off, plus every panel. One
+     * predicate for both, so a handle that is not visible can never take a click meant for (or behind) a panel.
+     */
+    private boolean gizmoCovered(double x, double y) {
+        if (this.simple) {
+            if (this.startOpen || this.addOpen)
+                return true;
+            if (x < this.leftX + this.leftW || y < this.panelTop || y >= this.dockY)
+                return true;
+            if (this.rightW > 0 && x >= this.rightX)
+                return true;
+            return insideSimple(x, y);
+        }
+        if (x < this.leftX + this.leftW || x >= this.rightX)
+            return true;
+        if (this.barNarrow && y < this.panelTop)
+            return true;
+        return insidePanels(x, y);
+    }
+
+    private boolean gizmoChipShown;
+    private int gizmoChipX, gizmoChipY, gizmoChipW;
+
+    /** "Gizmo hidden - F to frame": shown while the handles' pivot is off screen or under a panel; a click re-frames. */
+    private void gizmoHiddenChip(GuiGraphics g, int mx, int my, int midL, int midR, int y) {
+        this.gizmoChipShown = false;
+        if (!this.editor.creatorGizmoHidden(this.width, this.height))
+            return;
+        String label = "Gizmo hidden · F to frame";
+        if (this.font.width(label) + 14 > midR - midL)
+            label = "Gizmo hidden · F";
+        int w = Math.min(midR - midL, this.font.width(label) + 14);
+        if (w < 40)
+            return;
+        int x = midL + (midR - midL - w) / 2;
+        this.gizmoChipShown = true;
+        this.gizmoChipX = x;
+        this.gizmoChipY = y;
+        this.gizmoChipW = w;
+        button(g, mx, my, x, y, w, 15, label, true, true, this.editor::creatorFrameCamera).tooltip =
+                "The handles' pivot is off screen or behind a panel. Click (or press F) to frame the hologram";
     }
 
     private boolean insideSimple(double mx, double my) {
@@ -1072,6 +1119,10 @@ public final class HologramCreatorScreen extends Screen {
     private int partDragFrom = -1;
     private double partDragY0;
     private boolean partDragMoved;
+    /** The press that started {@link #partDragFrom} toggled the part in the multi-selection: no move on release. */
+    private boolean partDragMulti;
+    /** Dev checks: treat every part-row press as Shift/Ctrl held (a real key cannot be held on an unfocused window). */
+    private static boolean devMultiKey;
     /** The group header being dragged in the list, or null; like a part drag it needs a few pixels of travel first. */
     @Nullable
     private String groupDragFrom;
@@ -1144,6 +1195,18 @@ public final class HologramCreatorScreen extends Screen {
         this.partsH += 18;
         int y = top + 5;
         g.drawString(this.font, "PARTS", x + 7, y, MUTED, false);
+        int picked = this.editor.creatorSelectionCount();
+        if (picked > 1) {
+            int from = x + 7 + this.font.width("PARTS") + 5;
+            int limit = maxScroll > 0
+                    ? x + w - 7 - this.font.width((this.partsScroll + 1) + "-" + (this.partsScroll + shown) + "/" + rows.size()) - 6
+                    : x + w - 7;
+            String full = "· " + picked + " selected";
+            String sc = from + this.font.width(full) <= limit ? full
+                    : from + this.font.width("· " + picked) <= limit ? "· " + picked : String.valueOf(picked);
+            g.drawString(this.font, sc, from, y, GOLD, false);
+            noteFit("selection count", from, from + this.font.width(sc), x, limit);
+        }
         if (maxScroll > 0) {
             String more = (this.partsScroll + 1) + "-" + (this.partsScroll + shown) + "/" + rows.size();
             g.drawString(this.font, more, x + w - 7 - this.font.width(more), y, FAINT, false);
@@ -1161,7 +1224,8 @@ public final class HologramCreatorScreen extends Screen {
             if (row.layer < 0)
                 groupHeader(g, mx, my, x, y, w, groupById(groups, row.group), layers, groups, row.group.equals(gsel));
             else
-                layerRow(g, mx, my, x, y, w, layers, groups, row, !root && gsel == null && row.layer == sel);
+                layerRow(g, mx, my, x, y, w, layers, groups, row,
+                        !root && gsel == null && (row.layer == sel || this.editor.creatorSelectionHas(row.layer)));
             y += 16;
         }
         if (maxScroll > 0) {
@@ -1343,7 +1407,7 @@ public final class HologramCreatorScreen extends Screen {
         if (this.editor.creatorSoloed(li))
             g.drawString(this.font, "◎", x + w - 12, y + 4, ACCENT, false);
         h.tooltip = "Part: " + layer.shortName() + (layer.visible() ? "" : " (hidden)")
-                + (layers.size() > 1 ? " · right-click removes" : "") + " · drag onto a group to move it there";
+                + (layers.size() > 1 ? " · right-click removes · Shift-click picks several" : "") + " · drag onto a group to move it there";
         // Press selects (as a click did); moving the mouse turns it into a drag onto a group header or another part.
         h.noUndo = true;
         h.drag = (ax, ay) -> {
@@ -1351,11 +1415,16 @@ public final class HologramCreatorScreen extends Screen {
                 this.partDragFrom = li;
                 this.partDragY0 = ay;
                 this.partDragMoved = false;
-                this.editor.creatorSelectLayer(li);
+                // Shift or Ctrl adds the part to the selection (or takes it out); the handles then act on all of them.
+                this.partDragMulti = devMultiKey || hasShiftDown() || hasControlDown();
+                if (this.partDragMulti)
+                    this.editor.creatorToggleLayerSelection(li);
+                else
+                    this.editor.creatorSelectLayer(li);
                 this.hsvSource = -1;
                 return;
             }
-            if (Math.abs(ay - this.partDragY0) > 3.0)
+            if (!this.partDragMulti && Math.abs(ay - this.partDragY0) > 3.0)
                 this.partDragMoved = true;
         };
         if (layers.size() > 1)
@@ -1420,9 +1489,10 @@ public final class HologramCreatorScreen extends Screen {
     /** Mouse released after a part drag: join the group under the mouse, or reorder inside the same group. */
     private void finishPartDrag(double mx, double my) {
         int from = this.partDragFrom;
-        boolean moved = this.partDragMoved;
+        boolean moved = this.partDragMoved && !this.partDragMulti;
         this.partDragFrom = -1;
         this.partDragMoved = false;
+        this.partDragMulti = false;
         if (!moved)
             return;
         List<HologramLayer> layers = this.editor.creatorLayers();
@@ -5043,6 +5113,33 @@ public final class HologramCreatorScreen extends Screen {
         this.numberBox.setTextColor(bad ? NUM_BAD : TEXT);
     }
 
+    /** The chip's value before the first click of a possible double click (the first click already cycled it). */
+    private double tlDblBefore;
+
+    /**
+     * A double click on a chip whose single click cycles (Length, BPM) opens the typed box too. The first click cycles as
+     * ever; the second, within 400 ms, puts the value back to what it was before the first click and opens the box on
+     * that, so Esc leaves the chip exactly as it was and Enter sets what was typed.
+     */
+    private void tlDoubleClickChip(Hit h, String label, Num num) {
+        String key = "tl|" + label;
+        Runnable single = h.click;
+        h.click = () -> {
+            long t = System.currentTimeMillis();
+            if (key.equals(this.lastNumClick) && t - this.lastNumClickMs < 400L) {
+                this.lastNumClick = "";
+                num.apply().accept(this.tlDblBefore);
+                openNumber(key, label, new Num(num.min(), num.max(), this.tlDblBefore, num.apply(), num.noUndo()));
+            } else {
+                this.lastNumClick = key;
+                this.lastNumClickMs = t;
+                this.tlDblBefore = num.cur();
+                if (single != null)
+                    single.run();
+            }
+        };
+    }
+
     /** Moves the paused playhead; the preview and the handles follow. */
     private void tlSeek(double t) {
         t = Mth.clamp(Math.round(t * 1000.0) / 1000.0, 0.0, tlLength());
@@ -6022,7 +6119,9 @@ public final class HologramCreatorScreen extends Screen {
         });
         lh.tooltip = String.format(Locale.ROOT, "Length: %.1f s. Click to cycle, scroll to change, right-click to type (0.5 to 120 s)", len);
         lh.wheel = d -> tlSetLength(tlLength() + (float) d * wheelStep(0.5F));
-        tlTyped(g, lh, "Length", new Num(0.5, 120.0, len, v -> tlSetLength((float) v)), false);
+        Num lenNum = new Num(0.5, 120.0, len, v -> tlSetLength((float) v));
+        tlTyped(g, lh, "Length", lenNum, false);
+        tlDoubleClickChip(lh, "Length", lenNum);
         noteFit("timeline length", bx + (lw - this.font.width(lenLabel)) / 2, bx + (lw + this.font.width(lenLabel)) / 2, bx, bx + lw);
         bx += lw + 4;
         chip(g, mx, my, bx, y, mw, modeLabel, false, () -> {
@@ -6117,7 +6216,9 @@ public final class HologramCreatorScreen extends Screen {
                     + " s. Click to cycle, scroll to change by 1, right-click to type";
             bpm.wheel = d -> tlBpm = Mth.clamp(tlBpm + (int) Math.signum(d), 20, 300);
             bpm.noUndo = true;
-            tlTyped(g, bpm, "BPM", new Num(20.0, 300.0, tlBpm, v -> tlBpm = (int) Math.round(v), true), false);
+            Num bpmNum = new Num(20.0, 300.0, tlBpm, v -> tlBpm = (int) Math.round(v), true);
+            tlTyped(g, bpm, "BPM", bpmNum, false);
+            tlDoubleClickChip(bpm, "BPM", bpmNum);
         }
         tlTool(g, mx, my, "Fit", tlZoomed(), this::tlFit).tooltip =
                 tlZoomed() ? "Fit: show the whole clip again" : "Fit: zoom the ruler to the keys";
@@ -6588,7 +6689,7 @@ public final class HologramCreatorScreen extends Screen {
             }
             cxw += cw + 3;
         }
-        ph = 14 + chipRows * ROW + 4 + gh + 6;
+        ph = 14 + chipRows * ROW + 4 + gh + 6 + 2 * (ROW + 1) + 2;
         int px = Mth.clamp(this.dockX + this.dockW - pw - 6, 4, this.width - pw - 4);
         int py = Math.max(4, this.dockY - ph - 4);
         panel(g, px, py, pw, ph);
@@ -6663,6 +6764,61 @@ public final class HologramCreatorScreen extends Screen {
             int which = h;
             hh.drag = (ax, ay) -> tlDragHandle(which, ax, ay);
         }
+        // The four handle values as typeable chips: x clamps to 0..1, y to -2..3, like dragging.
+        String[] vn = { "x1", "y1", "x2", "y2" };
+        int chipW = (pw - 12) / 2;
+        for (int i = 0; i < 4; i++) {
+            int idx = i;
+            int qx = px + 4 + (i % 2) * (chipW + 4), qy = gy + gh + 4 + (i / 2) * (ROW + 1);
+            String label = vn[i] + " " + String.format(Locale.ROOT, "%.2f", hd[i]);
+            Hit ch = chip(g, mx, my, qx, qy, chipW, label, false, () -> {
+            });
+            ch.tooltip = "Curve " + vn[i] + (i % 2 == 0 ? " (0 to 1)" : " (-2 to 3)") + ": double-click or right-click to type"
+                    + (mixed ? " · changes this key only (curves differ)" : "");
+            double lo = i % 2 == 0 ? 0.0 : -2.0, hi = i % 2 == 0 ? 1.0 : 3.0;
+            tlTyped(g, ch, "Curve " + vn[i], new Num(lo, hi, hd[idx], v -> tlCurveSetHandle(idx, (float) v), false), true);
+        }
+    }
+
+    /** Typed handle value: same rule as dragging (mixed: the primary key only; shared: every selected key). No undo here. */
+    private void tlCurveSetHandle(int idx, float v) {
+        HologramTimeline tl = tlBase();
+        TlRef kr = tlCurveRef(tl);
+        HologramTimeline.Key k = kr == null ? null : tlFind(tl, kr);
+        if (k == null)
+            return;
+        float[] hd = tlHandles(k);
+        hd[idx] = idx % 2 == 0 ? Mth.clamp(v, 0.0F, 1.0F) : Mth.clamp(v, -2.0F, 3.0F);
+        tlCurveCommit(tl, kr, hd, tlCurveMixed(tl));
+    }
+
+    private void tlCurveCommit(HologramTimeline tl, TlRef kr, float[] hd, boolean mixed) {
+        if (mixed)
+            tlApply(tlEdit(tl, List.of(kr), o -> new HologramTimeline.Key(o.time(), o.value(), HologramTimeline.Ease.CUBIC,
+                    hd[0], hd[1], hd[2], hd[3])), false);
+        else
+            tlSetEase(HologramTimeline.Ease.CUBIC, hd[0], hd[1], hd[2], hd[3], false);
+    }
+
+    /** Dev checks: the primary key's curve handles x1, y1, x2, y2, or null with no curve popover key. */
+    @Nullable
+    public float[] devCurveHandles() {
+        HologramTimeline tl = tlBase();
+        TlRef kr = tlCurveRef(tl);
+        HologramTimeline.Key k = kr == null ? null : tlFind(tl, kr);
+        return k == null ? null : tlHandles(k);
+    }
+
+    /** Dev checks: every selected key's handles (x1, y1, x2, y2 each), in selection order. */
+    public List<float[]> devSelectedCurves() {
+        HologramTimeline tl = tlBase();
+        List<float[]> out = new ArrayList<>();
+        for (TlRef r : tlSelection(tl)) {
+            HologramTimeline.Key k = tlFind(tl, r);
+            if (k != null && r.prop() != HologramTimeline.Prop.VISIBLE)
+                out.add(tlHandles(k));
+        }
+        return out;
     }
 
     private int tlCurveY(float v) {
@@ -6693,12 +6849,7 @@ public final class HologramCreatorScreen extends Screen {
         float[] hd = tlHandles(k);
         hd[which * 2] = hx;
         hd[which * 2 + 1] = hy;
-        if (this.tlCurveDragMixed) {
-            float[] h = hd;
-            tlApply(tlEdit(tl, List.of(kr), o -> new HologramTimeline.Key(o.time(), o.value(), HologramTimeline.Ease.CUBIC,
-                    h[0], h[1], h[2], h[3])), false);
-        } else
-            tlSetEase(HologramTimeline.Ease.CUBIC, hd[0], hd[1], hd[2], hd[3], false);
+        tlCurveCommit(tl, kr, hd, this.tlCurveDragMixed);
     }
 
     private static void tlLine(GuiGraphics g, int x0, int y0, int x1, int y1, int color) {
@@ -7651,6 +7802,86 @@ public final class HologramCreatorScreen extends Screen {
 
     public boolean devNumberKey(int glfwKey) {
         return keyPressed(glfwKey, 0, 0);
+    }
+
+    // ---- dev hooks for HologramSimpleECheck ----
+
+    /** Dev checks: pretend Shift/Ctrl is held for part-row presses. */
+    public static void devMultiKey(boolean on) {
+        devMultiKey = on;
+    }
+
+    /** Dev checks: press a part row (by 0-based part index) through the real mouse path; false when it is not listed. */
+    public boolean devClickPart(int layerIndex, boolean multi) {
+        String name = null;
+        List<HologramLayer> layers = this.editor.creatorLayers();
+        if (layerIndex < 0 || layerIndex >= layers.size())
+            return false;
+        name = layers.get(layerIndex).shortName();
+        String prefix = "Part: " + name;
+        for (int i = this.hits.size() - 1; i >= 0; i--) {
+            Hit h = this.hits.get(i);
+            if (h.tooltip == null || !h.tooltip.startsWith(prefix) || h.drag == null)
+                continue;
+            double cx = h.x + h.w / 2.0, cy = h.y + h.h / 2.0;
+            if (!h.contains(cx, cy))
+                continue;
+            boolean before = devMultiKey;
+            devMultiKey = multi;
+            try {
+                mouseClicked(cx, cy, 0);
+                mouseReleased(cx, cy, 0);
+            } finally {
+                devMultiKey = before;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /** Dev checks: the selection count shown in the PARTS header. */
+    public int devSelectionCount() {
+        return this.editor.creatorSelectionCount();
+    }
+
+    /** Dev checks: true when the hidden-handles chip was drawn this frame. */
+    public boolean devGizmoChipShown() {
+        return this.gizmoChipShown;
+    }
+
+    /** Dev checks: click the hidden-handles chip through the real mouse path. */
+    public boolean devClickGizmoChip() {
+        if (!this.gizmoChipShown)
+            return false;
+        double cx = this.gizmoChipX + this.gizmoChipW / 2.0, cy = this.gizmoChipY + 7;
+        mouseClicked(cx, cy, 0);
+        mouseReleased(cx, cy, 0);
+        return true;
+    }
+
+    /** Dev checks: true when {@link #gizmoCovered} says a handle here would be hidden. */
+    public boolean devGizmoCovered(double x, double y) {
+        return gizmoCovered(x, y);
+    }
+
+    /** Dev checks: true when (x, y) is on a panel, the bar or the dock (a click there belongs to it). */
+    public boolean devInsidePanel(double x, double y) {
+        return insidePanels(x, y);
+    }
+
+    /** Dev checks: the primary selected part's index, or -1. */
+    public int devSelectedLayerIndex() {
+        return this.editor.creatorSelectedLayer();
+    }
+
+    /** Dev checks: true when part {@code index} is in the selection (primary or picked with Shift/Ctrl). */
+    public boolean devPartSelected(int index) {
+        return this.editor.creatorSelectionHas(index);
+    }
+
+    /** Dev checks (mutation): turn the handle clip off, as before this fix, to prove the panel check can fail. */
+    public static void devGizmoClipOff(boolean off) {
+        HologramGizmo.devClipOff = off;
     }
 
     // ---- dev hooks for HologramSimpleDCheck ----

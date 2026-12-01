@@ -12,6 +12,7 @@ import dev.watdafawx.foxstweaks.hologram.HologramLayer;
 import dev.watdafawx.foxstweaks.hologram.asset.AssetFrames;
 import dev.watdafawx.foxstweaks.hologram.HologramSpec;
 import dev.watdafawx.foxstweaks.hologram.HologramStates;
+import dev.watdafawx.foxstweaks.hologram.HologramText;
 import dev.watdafawx.foxstweaks.hologram.HologramTimeline;
 import dev.watdafawx.foxstweaks.hologram.Holograms;
 import net.minecraft.core.particles.SimpleParticleType;
@@ -338,11 +339,17 @@ public final class HologramWebJson {
             // is an asset hash. Neither is looked up in a registry.
             boolean structure = kind == HologramLayer.Kind.STRUCTURE;
             boolean image = kind == HologramLayer.Kind.IMAGE || kind == HologramLayer.Kind.MODEL;
-            ResourceLocation key = structure || image ? null : ResourceLocation.tryParse(id);
-            if (key == null && !structure && !image)
+            // A text layer's id is the text itself (the two characters \n = a new line). It is held to the game's own
+            // limits (HologramText#cleanText: no control characters, at most MAX_TEXT, not blank) instead of being
+            // parsed as a registry id; every other kind is validated exactly as before.
+            boolean text = kind == HologramLayer.Kind.TEXT;
+            ResourceLocation key = structure || image || text ? null : ResourceLocation.tryParse(id);
+            if (key == null && !structure && !image && !text)
                 throw new Invalid("bad id '" + id + "'");
             if (image && !AssetFrames.validId(id))
                 throw new Invalid("bad asset id '" + id + "'");
+            if (text && !HologramText.cleanText(id).equals(id))
+                throw new Invalid("bad text (control characters, blank, or over " + HologramText.MAX_TEXT + " characters)");
             Map<String, String> props = new LinkedHashMap<>();
             switch (kind) {
                 case BLOCK -> {
@@ -390,7 +397,19 @@ public final class HologramWebJson {
                     for (var e : p.entrySet())
                         props.put(e.getKey(), asStr(e.getValue(), "asset setting", 64));
                 }
-                case STRUCTURE -> {
+                case TEXT -> {
+                    // Look settings are plain strings (HologramText#normalize clamps them in the layer); the caps
+                    // here are the same ones, so an over-long key or value is refused rather than cut silently.
+                    JsonObject p = l.has("props") ? asObj(l.get("props"), "props") : new JsonObject();
+                    if (p.size() > HologramText.MAX_PROPS)
+                        throw new Invalid("too many text settings");
+                    for (var e : p.entrySet()) {
+                        if (e.getKey().isEmpty() || e.getKey().length() > HologramText.MAX_KEY)
+                            throw new Invalid("bad text setting name '" + e.getKey() + "'");
+                        props.put(e.getKey(), asStr(e.getValue(), "text setting", HologramText.MAX_VALUE));
+                    }
+                }
+                case STRUCTURE, FX, CIRCLE, PIXEL -> {
                 }
             }
             String group = l.has("group") && !l.get("group").isJsonNull() ? str(l, "group", 24) : "";
@@ -412,7 +431,7 @@ public final class HologramWebJson {
 
             float[] lo = vec3(l, "offset", -16, 16);
             float[] lr = vec3(l, "rotation", -360, 360);
-            layers.add(new HologramLayer(kind, structure || image ? id : key.toString(), props, data, group, bool(l, "visible", true),
+            layers.add(new HologramLayer(kind, structure || image || text ? id : key.toString(), props, data, group, bool(l, "visible", true),
                     lo[0], lo[1], lo[2], lr[0], lr[1], lr[2],
                     num(l, "scale", kind == HologramLayer.Kind.PARTICLE ? 0.35F : 1.0F, 0.05F, 8),
                     num(l, "spin", 0, -360, 360), axis(l, "spinAxis"),
