@@ -93,7 +93,9 @@ public final class HologramClient {
         var font = mc.font;
         int tw = font.width(line);
         int x = (g.guiWidth() - tw) / 2;
-        int y = g.guiHeight() - 56;
+        // Under the crosshair, not above the hotbar: packs stack extra heart/armour/mana rows there and a fixed
+        // offset from the bottom ran into them.
+        int y = g.guiHeight() / 2 + 16;
         g.fill(x - 6, y - 3, x + tw + 6, y + 11, 0xCC0D1117);
         g.renderOutline(x - 6, y - 3, tw + 12, 14, (accent & 0x00FFFFFF) | 0x66000000);
         g.drawString(font, line, x, y, accent, false);
