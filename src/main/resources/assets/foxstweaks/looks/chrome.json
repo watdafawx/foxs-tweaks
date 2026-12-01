@@ -1,0 +1,23 @@
+{
+  "name": "chrome",
+  "sample": "PREMIUM",
+  "props": {
+    "font": "serif",
+    "b": "1",
+    "size": "0.55",
+    "color": "1A1C20",
+    "edge": "E8ECF0",
+    "edgew": "0.015",
+    "bg": "metal",
+    "bgc": "B8BEC6",
+    "frame": "bevel",
+    "framec": "6A7078",
+    "framew": "0.07",
+    "pad": "0.28",
+    "round": "0.03",
+    "banim": "shimmer",
+    "bas": "1",
+    "slab": "1",
+    "sides": "1"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "name": "wooden",
+  "sample": "WELCOME",
+  "props": {
+    "font": "mc",
+    "b": "1",
+    "size": "0.42",
+    "color": "2B1A0C",
+    "bg": "wood",
+    "bgc": "9A6A38",
+    "frame": "bevel",
+    "framec": "5A3A1A",
+    "framew": "0.07",
+    "pad": "0.2",
+    "round": "0.03",
+    "mount": "post",
+    "mh": "1.1",
+    "mc": "5A3A1A",
+    "slab": "1",
+    "sides": "1"
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "name": "neon",
+  "sample": "OPEN 24/7",
+  "props": {
+    "font": "round",
+    "b": "0",
+    "size": "0.62",
+    "color": "FF2AA0",
+    "neon": "1",
+    "glow": "0.9",
+    "bg": "solid",
+    "bgc": "0A0A14",
+    "bga": "0.88",
+    "round": "0.1",
+    "frame": "tube",
+    "framec": "2AF0FF",
+    "framew": "0.05",
+    "pad": "0.28",
+    "fx": "broken",
+    "fxs": "1",
+    "lit": "1",
+    "sides": "1"
+  }
+}

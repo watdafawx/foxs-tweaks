@@ -1,0 +1,25 @@
+{
+  "name": "hotel",
+  "sample": "HOTEL",
+  "props": {
+    "dir": "v",
+    "font": "block",
+    "b": "0",
+    "size": "0.6",
+    "color": "FF3A5A",
+    "neon": "1",
+    "glow": "0.9",
+    "bg": "solid",
+    "bgc": "0A0710",
+    "frame": "tube",
+    "framec": "FFC24A",
+    "framew": "0.05",
+    "pad": "0.25",
+    "round": "0.08",
+    "banim": "chase",
+    "bas": "1",
+    "lit": "1",
+    "slab": "1",
+    "sides": "1"
+  }
+}

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.73.0
+
+- **Simple editor (new default):** the hologram editor now opens in a simple mode. A new hologram starts with "What do you want to make?" (Sign, Block display, Mob statue, Picture, Magic effect, Copy from world); after that there is a parts list, Move / Turn / Size handles and one bar at the bottom with the main settings of the selected part (text: words, looks as pictures, colour, size, motion; other parts: change, size, glow, spin, float). *Advanced ▸* opens the full editor on the same hologram and *◂ Simple* goes back; the choice is remembered.
+- **Holograms stay on re-assembled contraptions:** a hologram that came off a Create contraption (a train taken apart at a station, a bearing stopped) goes back on when the same blocks are assembled again, even if it floats away from the blocks or was attached by hand. Before, only holograms touching a contraption block were picked up again.
+- **Minecraft font:** new font choice *Minecraft* (`font=mc`, first in the Font row) draws the game's own pixel font, read from the font bitmaps (so a resource pack's font applies). Letters are pixel-crisp, look the same on every computer, and work with glow, outline, colour, letter effects, stacked text, curves and per-line sizes. Characters the game font lacks fall back to a normal font. The looks `sign`, `wooden`, `hanging` and `plain` now use it.
+- **Looks are files:** every look is a small JSON file (`assets/foxstweaks/looks/<name>.json`), so a resource pack can change or add looks. Your own looks go in `config/foxstweaks/looks/*.json` (same name = replaces the built-in one). Bad files are skipped with a warning in the log.
+- **Save look:** the `+` button next to the Look picker saves the current text style (not the text) as a look in `config/foxstweaks/looks`; the `↻` button re-reads the files without restarting. Server-side `config/foxstweaks/looks` files are sent to players when they join (shown as server looks, needs this mod on both sides).
+
 ## 1.72.0
 
 - **Look grid:** the ▦ button next to the Look picker opens every text look as a small picture of itself; click one to use it.

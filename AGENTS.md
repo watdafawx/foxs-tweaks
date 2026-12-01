@@ -1116,6 +1116,9 @@ follows `SoundSource.RECORDS` sounds (the client block entity does not carry the
 `PlaySoundEvent` and pruned by `SoundManager.isActive`; deaths are scanned from `deathTime` only while a MOB_DIED effect is drawn.
 The rig has no audio device, so the check injects the record with `HologramTriggers.devRecord`.
 
+**Simple mode (1.73.0).** The Creator opens in simple mode by default (`HologramEditorPrefs.simpleEditor`, `renderSimple`): start cards on a fresh hologram (one effect-less BLOCK layer, `looksFresh`), a parts list, Move/Turn/Size, and one bottom bar per part kind (`simpleDock`, `textDock`). *Advanced ▸* / *◂ Simple* swap by reopening the Creator on the same `HologramScreen`. Any `foxstweaks.*Check` system property forces Advanced so older checks keep their layout; `foxstweaks.hologramSimpleCheck` keeps the saved choice. Dev check `build.bat runHologramSimpleCheck` (`run-hologram-simple/`).
+**Create contraptions:** `compat/CreateHologramCompat` captures holograms touching a contraption on assembly and bakes them back on disassembly. `compat/ContraptionHomes` (SavedData) remembers, per hologram, the contraption block it rode on, so the next assembly of that block takes it back even when it floats away from the blocks or was attached by hand (trains reassembled at a station). Dev check `build.bat runCreateHologramCheck` (Create jar in `run-create/mods`) reassembles a bearing; a real train is not covered.
+
 **Creator (1.43.0).** `client/HologramCreatorScreen` is the default editor (`HologramEditorPrefs.startInCreator`, saved looks
 live there too). It owns no state: it wraps a `HologramScreen` instance and edits through that screen's package-private
 `creator*` bridge methods, so undo, preview and saving stay in one place; Studio ›/< Simple swap screens on the same instance.
@@ -1274,7 +1277,7 @@ real model poses, backward seeks, tick boundaries and instance isolation; the mo
 ### Text layers (`hologram/HologramText`, `client/HologramTextRenderer`)
 
 `HologramLayer.Kind.TEXT`: `id` is the text (the two characters `\n` = newline), everything else is string props with
-client-side defaults, normalised and capped in the common `HologramText` (`MAX_TEXT` 400, 8 lines, 48 props). `PRESETS`
+client-side defaults, normalised and capped in the common `HologramText` (`MAX_TEXT` 400, 8 lines, 48 props). The looks (see "Looks are JSON files" below; formerly the `PRESETS` list)
 (sign = shop fascia, cafe, diner, cyberpunk, cyberticker, hacker, neon, billboard, ticker, led, marquee, retro, hazard, wooden, hanging, plain, and the board-less neontext, cybertext, shoptext, plus gold, frost, inferno, graffiti, bubble, horror, outrun, subtitle, glitch, hotel (stacked), terminal, synthwave, chrome, starry, tubeneon, circus (arc), poster (per-line), club (music): several carry a built-in `lfx` letter effect) are just prop maps; the Creator's Look chip
 replaces the style and keeps the text unless it is still the preset's sample. Works on any server (no assets).
 
@@ -1320,6 +1323,32 @@ replaces the style and keeps the text unless it is still the preset's sample. Wo
 - **Look grid** (Creator ▦ next to the Look chip, `lookGrid`): `HologramTextRenderer.drawPreview(g, preset, ...)` bakes
   a still, motion-free copy of each preset (prop `_pv`, q=1, first line only) into a 64-entry cache freed by `clear()`.
   Tooltips `Look tile: <name>`.
+- **Looks are JSON files** (`hologram/HologramLookStore`, common code; client side `client/HologramLooks`). The built-in
+  looks are `assets/foxstweaks/looks/<name>.json` (`{"name", "sample", "props"}`) in the order of `_order.json`; the
+  hand-written `PRESETS` list is gone. Order of merging: built-in < `config/foxstweaks/looks/*.json` on this machine (a
+  config look of the same name replaces the built-in one in place) < the server's own config looks (only add new names;
+  they never change what a player's own look means). A bad file or name (`[a-z0-9_-]{1,24}`) is warned and skipped.
+  The client reads built-ins through the resource manager (a resource pack can replace or add looks: names missing
+  from `_order.json` follow in file order) on every resource reload and from the Creator's ↻ button; common code (the
+  `/foxstweaks hologram text` command, `HologramText.preset/normalize`, a dedicated server) reads the same files from
+  the jar classpath and installs them lazily. **Sync:** `HologramLooksNetwork` sends the server's config looks on join
+  (`foxstweaks:hologram_looks`, registrar "1", `optional()`, skipped for a client without the channel, cap 64 looks /
+  64 KB, re-validated by the client); they show as "(server)" / an `S` tile marker and are dropped on disconnect. A
+  dedicated server re-reads its folders on `ServerAboutToStartEvent`. **Save look** (Creator "+" next to the Look chip,
+  `HologramLooks.save`) writes the layer's style props (no text, no `pre`) to `config/foxstweaks/looks/<first word>[-n].json`
+  and reloads; config tiles carry a `C`. Adding a look = drop one JSON file and list it in `_order.json`.
+- **Minecraft font** (`font=mc`, first choice in the Creator, label "Minecraft"; the look of sign, wooden, hanging, plain):
+  `client/HologramMcFont` reads the game's bitmap font (`font/default.json` and its `reference`s, `bitmap` and `space`
+  providers, through the resource manager so packs apply; ttf/unihex are skipped) and turns each lit pixel into a unit
+  square, merged per glyph into one `Path2D`. The unit is `max(1, round(px/9))` texture pixels and pen/baseline are rounded
+  to whole pixels, so letters are pixel-crisp (check: an mc strip holds <= 3 alpha levels with glow/edge/shadow off, an OS
+  font many). `HologramTextRenderer.Line` hides whether a line is an AWT `GlyphVector` or an mc `Laid`, so glow, outline,
+  per-letter styles, letter effects, stacked text, arcs and per-line sizes work unchanged. Advance = vanilla's
+  (`(int)(0.5 + width * scale) + 1`); bold = the glyph drawn twice one font pixel apart (+1 advance); italic = shear.
+  Characters the bitmaps lack fall back to an OS font sized to match. `HologramText.estimate` uses ~0.6 board widths per
+  em per character for mc. `HologramMcFont.clear()` runs from `HologramTextRenderer.clear()` (resource reload).
+  Dev hook `HologramTextRenderer.devBakeStrip(layer, ppb)` returns the strip image. Not verified: other resource packs'
+  fonts, glyph-heavy ttf/unihex text (CJK uses the OS fallback, anti-aliased).
 - Check stages 100-109, 140, 141 (`idea-*.png`, text vs. no text on a fixed black board) cover these: arc ends lower than the middle, top line taller than the bottom
   on a fixed black board, loud board brighter than quiet; Creator stages 120-139 click the grid, a tile, a line size and
   colour, the tube font and Music.

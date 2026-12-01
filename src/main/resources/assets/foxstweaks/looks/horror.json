@@ -1,0 +1,17 @@
+{
+  "name": "horror",
+  "sample": "BEHIND YOU",
+  "props": {
+    "font": "serif",
+    "b": "1",
+    "size": "0.6",
+    "color": "B3121A",
+    "edge": "000000",
+    "edgew": "0.04",
+    "glow": "0.5",
+    "lfx": "flicker",
+    "lfxs": "1.5",
+    "lit": "1",
+    "sides": "1"
+  }
+}

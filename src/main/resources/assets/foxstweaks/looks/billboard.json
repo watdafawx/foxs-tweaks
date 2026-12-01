@@ -1,0 +1,26 @@
+{
+  "name": "billboard",
+  "sample": "VISIT US\\nTODAY",
+  "props": {
+    "font": "block",
+    "b": "0",
+    "size": "0.9",
+    "color": "FFFFFF",
+    "edge": "0A1230",
+    "edgew": "0.03",
+    "bg": "gradient",
+    "bgc": "2A4FA8",
+    "bgc2": "0B1230",
+    "frame": "bevel",
+    "framec": "8A8F99",
+    "framew": "0.12",
+    "pad": "0.35",
+    "w": "6",
+    "h": "2.6",
+    "mount": "posts",
+    "mh": "2.2",
+    "mc": "55585E",
+    "slab": "1",
+    "sides": "1"
+  }
+}

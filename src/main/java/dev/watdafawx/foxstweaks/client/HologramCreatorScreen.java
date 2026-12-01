@@ -6,6 +6,7 @@ import dev.watdafawx.foxstweaks.hologram.HologramAudioMod;
 import dev.watdafawx.foxstweaks.hologram.HologramEffect;
 import dev.watdafawx.foxstweaks.hologram.HologramImage;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
+import dev.watdafawx.foxstweaks.hologram.HologramLookStore;
 import dev.watdafawx.foxstweaks.hologram.HologramSpec;
 import dev.watdafawx.foxstweaks.hologram.HologramStructure;
 import dev.watdafawx.foxstweaks.hologram.HologramText;
@@ -924,7 +925,7 @@ public final class HologramCreatorScreen extends Screen {
         g.fill(ax, y, ax + allW, y + th, this.simpleLooks ? ACCENT_BG : ah ? SURFACE_HOT : SURFACE);
         outline(g, ax, y, allW, th, this.simpleLooks ? ACCENT : 0x40FFFFFF);
         g.drawString(this.font, "All", ax + (allW - this.font.width("All")) / 2, y + 8, TEXT, false);
-        g.drawString(this.font, HologramText.PRESETS.size() + "", ax + (allW - this.font.width(HologramText.PRESETS.size() + "")) / 2,
+        g.drawString(this.font, HologramText.presets().size() + "", ax + (allW - this.font.width(HologramText.presets().size() + "")) / 2,
                 y + 19, FAINT, false);
         Hit all = hit(ax, y, allW, th);
         all.click = () -> this.simpleLooks = !this.simpleLooks;
@@ -982,7 +983,7 @@ public final class HologramCreatorScreen extends Screen {
             this.simpleLooks = false;
             return;
         }
-        int n = HologramText.PRESETS.size();
+        int n = HologramText.presets().size();
         int avail = this.dockY - this.panelTop - 30;
         int cols = 4;
         while (cols < 10 && ((n + cols - 1) / cols) * 32 + 22 > avail)
@@ -1728,7 +1729,7 @@ public final class HologramCreatorScreen extends Screen {
         for (int s = 0; s < 2; s++) {
             int d = s == 0 ? -1 : 1;
             step[s] = () -> {
-                List<String> all = HologramText.PRESETS;
+                List<String> all = HologramText.presets();
                 String next = all.get(Math.floorMod(all.indexOf(pre) + d, all.size()));
                 this.editor.creatorPushUndo();
                 this.editor.creatorUpdateLayer(sel, l -> {
@@ -1740,14 +1741,25 @@ public final class HologramCreatorScreen extends Screen {
             };
         }
         chip(g, mx, my, x, y, 16, "◂", false, step[0]).tooltip = "Previous look";
-        int n = HologramText.PRESETS.indexOf(pre);
-        String lookLabel = "Look: " + (pre.isEmpty() ? "custom" : pre) + (n >= 0 ? "  " + (n + 1) + "/" + HologramText.PRESETS.size() : "");
+        int n = HologramText.presets().indexOf(pre);
+        var preLook = HologramLookStore.get(pre);
+        String lookLabel = "Look: " + (pre.isEmpty() ? "custom" : pre) + (preLook != null && preLook.source() == HologramLookStore.Source.SERVER ? " (server)" : "")
+                + (n >= 0 ? "  " + (n + 1) + "/" + HologramText.presets().size() : "");
         chip(g, mx, my, x + w - 34, y, 16, "▦", lookGrid, () -> lookGrid = !lookGrid).tooltip =
                 "Look grid (on/off). Shows every look as a picture; click one to use it.";
-        chip(g, mx, my, x + 18, y, w - 54, lookLabel, !pre.isEmpty(), () -> step[dir() < 0 ? 0 : 1].run()).tooltip =
-                "Sign, hanging sign, neon, billboard, news ticker, LED board, marquee, retro, hazard, plain, board-less neontext / cybertext / shoptext, gold, moving looks (frost, inferno, graffiti, bubble, horror, outrun, subtitle, glitch) and hotel (vertical), terminal, synthwave, chrome, starry. Replaces the style, keeps your text. Click or the arrows to step, right-click goes back.";
+        chip(g, mx, my, x + w - 52, y, 16, "↻", false, () -> {
+            HologramLooks.reload();
+            lookNotice("Reloaded " + HologramText.presets().size() + " looks");
+        }).tooltip = "Reload looks";
+        chip(g, mx, my, x + w - 70, y, 16, "+", false, () -> saveLook(layer, sel)).tooltip = "Save look";
+        chip(g, mx, my, x + 18, y, w - 90, lookLabel, !pre.isEmpty(), () -> step[dir() < 0 ? 0 : 1].run()).tooltip =
+                "Every look: the mod's own, the ones in config/foxstweaks/looks and the server's. Replaces the style, keeps your text. Click or the arrows to step, right-click goes back.";
         chip(g, mx, my, x + w - 16, y, 16, "▸", false, step[1]).tooltip = "Next look";
         y += ROW + 3;
+        if (System.currentTimeMillis() < lookNoticeUntil) {
+            g.drawString(this.font, this.font.plainSubstrByWidth(lookNotice, w), x, y, ACCENT, false);
+            y += 10;
+        }
         if (lookGrid)
             y = lookTiles(g, mx, my, layer, sel, x, y, w, pre);
 
@@ -1777,8 +1789,8 @@ public final class HologramCreatorScreen extends Screen {
     }
 
     private int textPage(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
-        y = seg(g, mx, my, layer, sel, x, y, w, "Font", "font", "sans", "sans|block|serif|mono|script|round|tube",
-                "Sans|Block|Serif|Mono|Script|Round|Tube", 4, "Tube draws every letter as one bent glass neon tube");
+        y = seg(g, mx, my, layer, sel, x, y, w, "Font", "font", "sans", "mc|sans|block|serif|mono|script|round|tube",
+                "Minecraft|Sans|Block|Serif|Mono|Script|Round|Tube", 4, "Minecraft is the game's own font, the same on every computer. Tube draws every letter as one bent glass neon tube");
         boolean stacked = layer.props().getOrDefault("dir", "h").startsWith("v");
         y = seg(g, mx, my, layer, sel, x, y, w, "Flow", "dir", "h", "h|v", "→ Across|↓ Down", 2,
                 "Down stacks the letters top to bottom; each line becomes a column");
@@ -1812,6 +1824,37 @@ public final class HologramCreatorScreen extends Screen {
         return y;
     }
 
+    private static String lookNotice = "";
+    private static long lookNoticeUntil;
+
+    private static void lookNotice(String text) {
+        lookNotice = text;
+        lookNoticeUntil = System.currentTimeMillis() + 4000L;
+    }
+
+    /** Writes the layer's style (no text) to config/foxstweaks/looks as a new look and selects it. */
+    private void saveLook(HologramLayer layer, int sel) {
+        try {
+            String name = HologramLooks.save(layer.id(), layer.props());
+            this.editor.creatorPushUndo();
+            this.editor.creatorUpdateLayer(sel, l -> {
+                Map<String, String> m = new LinkedHashMap<>(l.props());
+                m.put("pre", name);
+                return l.withContent(l.kind(), l.id(), m, l.data());
+            });
+            lookNotice("Saved look '" + name + "' to config/foxstweaks/looks");
+        } catch (java.io.IOException | RuntimeException e) {
+            lookNotice("Could not save the look: " + e.getMessage());
+        }
+    }
+
+    /** Dev check: the same as the + button, on the first layer. */
+    public String devSaveLook() {
+        var layer = this.editor.current().layers().get(0);
+        saveLook(layer, 0);
+        return lookNotice;
+    }
+
     /** The look grid's open state; static like the tab, so it stays open across layers. */
     private static boolean lookGrid;
 
@@ -1835,7 +1878,7 @@ public final class HologramCreatorScreen extends Screen {
     }
 
     private int lookTiles(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w, String pre, int cols) {
-        List<String> all = HologramText.PRESETS;
+        List<String> all = HologramText.presets();
         int th = 30;
         for (int i = 0; i < all.size(); i++) {
             String name = all.get(i);
@@ -1852,9 +1895,14 @@ public final class HologramCreatorScreen extends Screen {
                 outline(g, px, py, pw, th, ACCENT);
             else if (hover)
                 outline(g, px, py, pw, th, 0x60FFFFFF);
+            var src = HologramLookStore.get(name);
+            if (src != null && src.source() != HologramLookStore.Source.BUILT_IN)
+                g.drawString(this.font, src.source() == HologramLookStore.Source.SERVER ? "S" : "C", px + pw - 7, py + 2,
+                        src.source() == HologramLookStore.Source.SERVER ? 0xFFFFC24A : 0xFF7CFFB0, false);
             Hit h = hit(px, py, pw, th);
             h.click = () -> applyLook(sel, name);
-            h.tooltip = "Look tile: " + name;
+            h.tooltip = "Look tile: " + name + (src == null || src.source() == HologramLookStore.Source.BUILT_IN ? ""
+                    : src.source() == HologramLookStore.Source.SERVER ? " (server look)" : " (your look, config/foxstweaks/looks)");
         }
         return y + ((all.size() + cols - 1) / cols) * (th + 2) + 3;
     }

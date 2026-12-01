@@ -82,7 +82,7 @@ public final class HologramCommand {
                                 .then(Commands.literal("text")
                                         .requires(s -> s.hasPermission(Commands.LEVEL_GAMEMASTERS))
                                         .then(Commands.argument("preset", StringArgumentType.word())
-                                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(HologramText.PRESETS, builder))
+                                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(HologramText.presets(), builder))
                                                 .executes(ctx -> addText(ctx.getSource(),
                                                         StringArgumentType.getString(ctx, "preset"), ""))
                                                 // Write \n for a new line, then key=value pairs are not supported here:
@@ -255,8 +255,8 @@ public final class HologramCommand {
             return 0;
         }
         String name = preset.toLowerCase(Locale.ROOT);
-        if (!HologramText.PRESETS.contains(name)) {
-            source.sendFailure(Component.literal("Unknown look '" + preset + "'. Try: " + String.join(", ", HologramText.PRESETS)));
+        if (!HologramText.presets().contains(name)) {
+            source.sendFailure(Component.literal("Unknown look '" + preset + "'. Try: " + String.join(", ", HologramText.presets())));
             return 0;
         }
         String text = rawText.isBlank() ? HologramText.sampleFor(name) : rawText;

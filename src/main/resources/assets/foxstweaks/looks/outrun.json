@@ -1,0 +1,20 @@
+{
+  "name": "outrun",
+  "sample": "OUTRUN 1986",
+  "props": {
+    "font": "block",
+    "b": "0",
+    "size": "0.7",
+    "color": "00F0FF",
+    "color2": "FF00C8",
+    "fill": "gradient",
+    "edge": "1A0033",
+    "edgew": "0.03",
+    "neon": "1",
+    "glow": "0.7",
+    "lfx": "pulse",
+    "lfxs": "0.7",
+    "lit": "1",
+    "sides": "1"
+  }
+}

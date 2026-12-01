@@ -1,0 +1,12 @@
+{
+  "name": "tubeneon",
+  "sample": "Live Music",
+  "props": {
+    "font": "tube",
+    "size": "0.7",
+    "color": "FF3A8A",
+    "glow": "0.9",
+    "lit": "1",
+    "sides": "1"
+  }
+}

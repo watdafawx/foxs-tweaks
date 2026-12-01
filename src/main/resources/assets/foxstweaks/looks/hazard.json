@@ -1,0 +1,22 @@
+{
+  "name": "hazard",
+  "sample": "DANGER",
+  "props": {
+    "font": "block",
+    "b": "0",
+    "size": "0.6",
+    "color": "FFFFFF",
+    "edge": "000000",
+    "edgew": "0.09",
+    "bg": "stripes",
+    "bgc": "D9A800",
+    "bgc2": "1A1A1A",
+    "frame": "line",
+    "framec": "111111",
+    "framew": "0.06",
+    "pad": "0.25",
+    "fx": "pulse",
+    "fxs": "1",
+    "sides": "1"
+  }
+}

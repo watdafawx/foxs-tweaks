@@ -1,0 +1,17 @@
+{
+  "name": "glitch",
+  "sample": "SIGNAL LOST",
+  "props": {
+    "font": "mono",
+    "b": "1",
+    "size": "0.6",
+    "color": "2AF0FF",
+    "edge": "FF2AA0",
+    "edgew": "0.02",
+    "glow": "0.6",
+    "lfx": "glitch",
+    "lfxs": "1.2",
+    "lit": "1",
+    "sides": "1"
+  }
+}

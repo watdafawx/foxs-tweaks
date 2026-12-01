@@ -1,0 +1,26 @@
+{
+  "name": "terminal",
+  "sample": "> LOGIN OK",
+  "props": {
+    "font": "mono",
+    "b": "1",
+    "size": "0.45",
+    "color": "5BFF8F",
+    "glow": "0.7",
+    "bg": "crt",
+    "bgc": "031208",
+    "bgc2": "0B3A1A",
+    "frame": "bevel",
+    "framec": "2A2E2A",
+    "framew": "0.1",
+    "pad": "0.3",
+    "round": "0.12",
+    "fx": "type",
+    "fxs": "1",
+    "banim": "scan",
+    "bas": "1",
+    "lit": "1",
+    "slab": "1",
+    "sides": "1"
+  }
+}

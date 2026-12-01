@@ -1,0 +1,17 @@
+{
+  "name": "inferno",
+  "sample": "INFERNO",
+  "props": {
+    "font": "block",
+    "b": "0",
+    "size": "0.7",
+    "color": "FFD23A",
+    "edge": "2A0500",
+    "edgew": "0.03",
+    "glow": "0.7",
+    "lfx": "fire",
+    "lfxs": "1.2",
+    "lit": "1",
+    "sides": "1"
+  }
+}

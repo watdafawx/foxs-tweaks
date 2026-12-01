@@ -1,0 +1,25 @@
+{
+  "name": "retro",
+  "sample": "PLAYER ONE",
+  "props": {
+    "font": "block",
+    "b": "0",
+    "size": "0.7",
+    "color": "00F0FF",
+    "color2": "FF00C8",
+    "fill": "gradient",
+    "edge": "1A0033",
+    "edgew": "0.03",
+    "glow": "0.55",
+    "bg": "grid",
+    "bgc": "170033",
+    "bgc2": "7A1FCC",
+    "frame": "tube",
+    "framec": "FF00C8",
+    "framew": "0.04",
+    "pad": "0.3",
+    "round": "0.06",
+    "lit": "1",
+    "sides": "1"
+  }
+}

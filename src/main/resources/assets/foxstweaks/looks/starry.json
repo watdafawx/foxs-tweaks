@@ -1,0 +1,23 @@
+{
+  "name": "starry",
+  "sample": "GOODNIGHT",
+  "props": {
+    "font": "script",
+    "b": "1",
+    "size": "0.6",
+    "color": "FFF6D8",
+    "glow": "0.6",
+    "bg": "stars",
+    "bgc": "070B24",
+    "bgc2": "9FB8FF",
+    "frame": "line",
+    "framec": "3A4A8A",
+    "framew": "0.03",
+    "pad": "0.35",
+    "round": "0.1",
+    "banim": "scroll",
+    "bas": "0.5",
+    "lit": "1",
+    "sides": "1"
+  }
+}
