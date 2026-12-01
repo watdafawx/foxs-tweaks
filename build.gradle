@@ -217,6 +217,14 @@ neoForge {
             systemProperty 'foxstweaks.hologramTimelineCheck', 'true'
         }
 
+        // Dev-only check of the timeline strip's tint/effect tracks, key editing, snap, fit, clock and curve editor
+        // (client/dev/HologramTimeline2Check). Report + screenshots land in run-hologram-timeline2/.
+        hologramTimeline2Check {
+            client()
+            gameDirectory = file('run-hologram-timeline2')
+            systemProperty 'foxstweaks.hologramTimeline2Check', 'true'
+        }
+
         // Dev-only check of hologram groups in the simple Creator (client/dev/HologramGroupsCheck): make, rename, hide,
         // solo, drag in, ungroup, place, effects, timeline lane, delete + undo, cap, save vs server. Report + screenshots
         // land in run-hologram-groups/.
