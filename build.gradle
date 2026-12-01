@@ -201,6 +201,14 @@ neoForge {
             systemProperty 'foxstweaks.hologramCreatorCheck', 'true'
         }
 
+        // Dev-only check of the simple (default) hologram editor (client/dev/HologramSimpleCheck): start cards,
+        // bottom bar, + Add, Advanced and back, save. Report + screenshots land in run-hologram-simple/.
+        hologramSimpleCheck {
+            client()
+            gameDirectory = file('run-hologram-simple')
+            systemProperty 'foxstweaks.hologramSimpleCheck', 'true'
+        }
+
         // Dev-only check of player-attached holograms (client/dev/HologramAttachCheck): attach, 1st-person hide,
         // 3rd-person render + tracking, follow modes, Overworld->Nether travel, detach.
         hologramAttachCheck {

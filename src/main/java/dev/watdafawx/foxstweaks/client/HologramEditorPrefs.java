@@ -31,6 +31,8 @@ public final class HologramEditorPrefs {
 
     private static boolean loaded;
     private static boolean startInCreator = true;
+    /** Simple editor (start cards, one bottom bar) instead of the full Creator panels. */
+    private static boolean simpleEditor = true;
     private static int guiScale;
     private static final List<Look> looks = new ArrayList<>();
 
@@ -61,6 +63,28 @@ public final class HologramEditorPrefs {
         load();
         if (startInCreator != creator) {
             startInCreator = creator;
+            save();
+        }
+    }
+
+    /**
+     * The simple editor is the default. Every older dev check drives the full Creator panels, so any
+     * {@code foxstweaks.*Check} property pins the full one, except the simple editor's own check.
+     */
+    public static boolean simpleEditor() {
+        load();
+        if (Boolean.getBoolean("foxstweaks.hologramSimpleCheck"))
+            return simpleEditor;
+        for (String key : System.getProperties().stringPropertyNames())
+            if (key.startsWith("foxstweaks.") && key.endsWith("Check") && Boolean.getBoolean(key))
+                return false;
+        return simpleEditor;
+    }
+
+    public static void setSimpleEditor(boolean simple) {
+        load();
+        if (simpleEditor != simple) {
+            simpleEditor = simple;
             save();
         }
     }
@@ -127,6 +151,8 @@ public final class HologramEditorPrefs {
                 return;
             if (root.contains("startInCreator"))
                 startInCreator = root.getBoolean("startInCreator");
+            if (root.contains("simpleEditor"))
+                simpleEditor = root.getBoolean("simpleEditor");
             if (root.contains("guiScale"))
                 guiScale = Math.max(0, Math.min(HologramEditorScale.MAX, root.getInt("guiScale")));
             ListTag list = root.getList("looks", Tag.TAG_COMPOUND);
@@ -144,6 +170,7 @@ public final class HologramEditorPrefs {
         CompoundTag root = new CompoundTag();
         root.putBoolean("startInCreator", startInCreator);
         root.putInt("guiScale", guiScale);
+        root.putBoolean("simpleEditor", simpleEditor);
         ListTag list = new ListTag();
         for (Look l : looks) {
             CompoundTag t = new CompoundTag();

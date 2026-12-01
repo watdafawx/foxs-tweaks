@@ -70,10 +70,13 @@ public final class CreateHologramCheck {
     private static final BlockPos TOP_HOLO_POS = new BlockPos(2, -56, 0);
     private static final BlockPos SIDE_HOLO_POS = new BlockPos(3, -57, 0);
     private static final BlockPos FLOOR_HOLO_POS = new BlockPos(-2, -59, 0);
+    /** Three blocks over the diamond, air all round: never auto-captured, only by hand. */
+    private static final BlockPos HIGH_HOLO_POS = new BlockPos(2, -54, 0);
 
     private static String topId;
     private static String sideId;
     private static String floorId;
+    private static String highId;
     private static org.joml.Matrix4f beforeDisassembleMatrix;
 
     public static void install() {
@@ -119,6 +122,10 @@ public final class CreateHologramCheck {
                 // 3) Hologram standing on the stationary grass floor beside the rig -> must NOT capture.
                 HologramSpec floor = Holograms.create(level, FLOOR_HOLO_POS, Blocks.REDSTONE_BLOCK.defaultBlockState(), player);
                 floorId = floor.id();
+
+                // 4) Hologram high over the arm -> not captured; attached by hand later, must come back on reassembly.
+                HologramSpec high = Holograms.create(level, HIGH_HOLO_POS, Blocks.GLOWSTONE.defaultBlockState(), player);
+                highId = high.id();
             });
         });
 
@@ -221,6 +228,13 @@ public final class CreateHologramCheck {
                 if (detached != null) {
                     Holograms.save(level, detached.withPose(FLOOR_HOLO_POS, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, null));
                 }
+
+                HologramSpec highBefore = Holograms.get(level, highId);
+                check("high hologram NOT auto-captured", highBefore != null && !highBefore.isContraptionAttached(),
+                        String.valueOf(highBefore));
+                server.getCommands().performPrefixedCommand(src, "foxstweaks hologram attach " + highId + " contraption");
+                HologramSpec high = Holograms.get(level, highId);
+                check("command: high hologram attached by hand", high != null && high.isContraptionAttached(), String.valueOf(high));
             }).join();
         });
 
@@ -286,7 +300,38 @@ public final class CreateHologramCheck {
             Screenshot.grab(mc.gameDirectory, "create-hologram-3-disassembled.png", mc.getMainRenderTarget(), m -> {});
         });
 
-        // Step 6: write report and quit.
+        // Step 6: assemble again. Everything that came off must go back on, including the hand-attached one floating
+        // three blocks over the arm (trains: disassemble at a station, assemble again).
+        add(5, () -> {
+            var server = Minecraft.getInstance().getSingleplayerServer();
+            server.submit(() -> {
+                ServerLevel level = server.overworld();
+                HologramSpec high = Holograms.get(level, highId);
+                check("disassemble: high detached", high != null && !high.isContraptionAttached(), String.valueOf(high));
+                var be = level.getBlockEntity(BEARING_POS);
+                if (be != null)
+                    invoke(be, "assemble");
+            }).join();
+        });
+        add(15, () -> {
+            var mc = Minecraft.getInstance();
+            var server = mc.getSingleplayerServer();
+            server.submit(() -> {
+                ServerLevel level = server.overworld();
+                var bearing = level.getBlockEntity(BEARING_POS);
+                check("reassemble: bearing running again", bearing != null && Boolean.TRUE.equals(invoke(bearing, "isRunning")),
+                        bearing == null ? "no bearing" : "exc=" + invoke(bearing, "getLastAssemblyException"));
+                for (String[] h : new String[][] { { "top", topId }, { "side", sideId }, { "high (hand-attached)", highId } }) {
+                    HologramSpec s = Holograms.get(level, h[1]);
+                    check("reassemble: " + h[0] + " back on the contraption", s != null && s.isContraptionAttached(), String.valueOf(s));
+                }
+                HologramSpec floor = Holograms.get(level, floorId);
+                check("reassemble: floor still not stolen", floor != null && !floor.isContraptionAttached(), String.valueOf(floor));
+            }).join();
+            Screenshot.grab(mc.gameDirectory, "create-hologram-4-reassembled.png", mc.getMainRenderTarget(), m -> {});
+        });
+
+        // Step 7: write report and quit.
         add(10, CreateHologramCheck::finish);
     }
 

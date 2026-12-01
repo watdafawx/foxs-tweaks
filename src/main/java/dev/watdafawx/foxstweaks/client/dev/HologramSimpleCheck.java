@@ -1,0 +1,282 @@
+package dev.watdafawx.foxstweaks.client.dev;
+
+import com.mojang.logging.LogUtils;
+import dev.watdafawx.foxstweaks.client.HologramCreatorScreen;
+import dev.watdafawx.foxstweaks.client.HologramEditorPrefs;
+import dev.watdafawx.foxstweaks.hologram.HologramLayer;
+import dev.watdafawx.foxstweaks.hologram.HologramSpec;
+import dev.watdafawx.foxstweaks.hologram.Holograms;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.screens.AccessibilityOnboardingScreen;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.LevelSettings;
+import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.common.NeoForge;
+import org.slf4j.Logger;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Function;
+
+/**
+ * Dev-only check of the simple hologram editor (simple mode of {@link HologramCreatorScreen}): start cards on a fresh
+ * hologram, a sign from the Sign card, the bottom bar's looks/motion/All looks, + Add, the whole-hologram row, the switch
+ * to Advanced and back, then save. Screenshots at GUI scale 2 and 3.
+ *
+ * <p>Run with {@code build.bat runHologramSimpleCheck} on rig. Report:
+ * {@code run-hologram-simple/foxstweaks-hologram-simple-check.txt}.
+ */
+public final class HologramSimpleCheck {
+    private static final Logger LOG = LogUtils.getLogger();
+
+    private record Step(int waitTicks, Runnable run) {
+    }
+
+    private static final List<Step> STEPS = new ArrayList<>();
+    private static final List<String> REPORT = new ArrayList<>();
+    private static int failures;
+    private static boolean worldRequested;
+    private static int tick;
+    private static int nextAt;
+    private static int index;
+    private static String hologramId = "";
+
+    public static void install() {
+        NeoForge.EVENT_BUS.addListener(HologramSimpleCheck::onTick);
+        scenarios();
+    }
+
+    private static HologramCreatorScreen creator() {
+        return Minecraft.getInstance().screen instanceof HologramCreatorScreen c ? c : null;
+    }
+
+    private static List<HologramLayer> layers() {
+        var c = creator();
+        return c == null ? List.of() : c.editor().current().layers();
+    }
+
+    private static void click(String tooltip) {
+        var c = creator();
+        boolean ok = c != null && c.devClick(tooltip, 0);
+        check("click " + tooltip, ok, "screen=" + Minecraft.getInstance().screen);
+    }
+
+    private static void shot(String name) {
+        Minecraft mc = Minecraft.getInstance();
+        Screenshot.grab(mc.gameDirectory, name, mc.getMainRenderTarget(), message -> {
+        });
+    }
+
+    private static void guiScale(int scale) {
+        Minecraft mc = Minecraft.getInstance();
+        mc.options.guiScale().set(scale);
+        mc.resizeDisplay();
+    }
+
+    private static void scenarios() {
+        add(2, () -> {
+            Minecraft mc = Minecraft.getInstance();
+            try {
+                mc.getWindow().setWindowed(1920, 1080);
+            } catch (Throwable t) {
+                LOG.warn("could not resize the window", t);
+            }
+            mc.resizeDisplay();
+        });
+        add(40, () -> onServer(player -> {
+            player.serverLevel().setDayTime(6000);
+            player.teleportTo(player.serverLevel(), 0.5, -60.0, 5.5, 180.0F, 0.0F);
+            return null;
+        }));
+        add(20, () -> {
+            onServer(player -> {
+                player.server.getCommands().performPrefixedCommand(
+                        player.createCommandSourceStack().withPermission(4), "foxstweaks hologram add minecraft:amethyst_block");
+                return null;
+            });
+            hologramId = onServer(player -> {
+                List<HologramSpec> all = Holograms.list(player.serverLevel());
+                return all.isEmpty() ? "" : all.get(0).id();
+            });
+            check("hologram created", !hologramId.isEmpty(), "none");
+        });
+        add(10, () -> {
+            HologramEditorPrefs.setStartInCreator(true);
+            HologramCreatorScreen.devSimple(true);
+            guiScale(2);
+            edit();
+        });
+
+        // ---- start cards on a fresh hologram ----
+        add(10, () -> {
+            var c = creator();
+            check("edit opens the simple editor with start cards", c != null && c.devStartOpen(),
+                    String.valueOf(Minecraft.getInstance().screen));
+        });
+        add(4, () -> shot("simple-s2-start.png"));
+        add(2, () -> guiScale(3));
+        add(8, () -> shot("simple-s3-start.png"));
+        add(2, () -> guiScale(2));
+        add(6, () -> click("Start: Sign"));
+        add(6, () -> {
+            var l = layers();
+            check("Sign card replaces the block with one text part",
+                    l.size() == 1 && l.get(0).kind() == HologramLayer.Kind.TEXT, l.toString());
+            var c = creator();
+            check("start cards closed", c != null && !c.devStartOpen(), "still open");
+        });
+        add(10, () -> shot("simple-s2-sign.png"));
+
+        // ---- the bottom bar ----
+        add(4, () -> click("Simple look: neon"));
+        add(4, () -> check("look applied", "neon".equals(layers().get(0).props().get("pre")), layers().get(0).props().toString()));
+        add(2, () -> click("Motion: Scroll"));
+        add(4, () -> check("motion scroll", "left".equals(layers().get(0).props().get("scroll")), layers().get(0).props().toString()));
+        add(10, () -> shot("simple-s2-neon-scroll.png"));
+        add(2, () -> click("Motion: Still"));
+        add(2, () -> click("All looks"));
+        add(8, () -> shot("simple-s2-all-looks.png"));
+        add(2, () -> click("Simple look: cafe"));
+        add(2, () -> click("All looks"));
+
+        // ---- + Add a magic circle ----
+        add(4, () -> click("Add a part"));
+        add(6, () -> shot("simple-s2-add.png"));
+        add(4, () -> click("Start: Magic effect"));
+        add(6, () -> {
+            var l = layers();
+            check("+ Add adds a second part", l.size() == 2 && l.get(1).kind() == HologramLayer.Kind.CIRCLE, l.toString());
+        });
+        add(8, () -> shot("simple-s2-circle.png"));
+        add(2, () -> click("Part: Everything"));
+        add(8, () -> shot("simple-s2-everything.png"));
+        add(2, () -> guiScale(3));
+        add(8, () -> shot("simple-s3-everything.png"));
+        add(2, () -> click("Part: Caf"));
+        add(8, () -> shot("simple-s3-text.png"));
+        add(2, () -> guiScale(2));
+
+        // ---- Advanced and back, nothing lost ----
+        add(4, () -> click("Advanced editor"));
+        add(8, () -> {
+            check("Advanced keeps both parts", layers().size() == 2, layers().toString());
+            shot("simple-s2-advanced.png");
+        });
+        add(4, () -> click("Simple editor"));
+        add(6, () -> check("back in simple with both parts", layers().size() == 2 && creator() != null, layers().toString()));
+
+        // ---- save ----
+        add(4, () -> click("Save and close"));
+        add(10, () -> {
+            int n = onServer(player -> Holograms.list(player.serverLevel()).stream()
+                    .filter(s -> s.id().equals(hologramId)).findFirst().map(s -> s.layers().size()).orElse(-1));
+            check("server has the two parts", n == 2, "layers=" + n);
+        });
+        add(2, HologramSimpleCheck::finish);
+    }
+
+    private static void edit() {
+        onServer(player -> {
+            player.server.getCommands().performPrefixedCommand(
+                    player.createCommandSourceStack().withPermission(4), "foxstweaks hologram edit " + hologramId);
+            return null;
+        });
+    }
+
+    private static void finish() {
+        log("RESULT " + (failures == 0 ? "PASS" : "FAIL (" + failures + ")"));
+        try {
+            Files.write(Minecraft.getInstance().gameDirectory.toPath().resolve("foxstweaks-hologram-simple-check.txt"), REPORT);
+        } catch (IOException e) {
+            LOG.error("could not write the report", e);
+        }
+        Minecraft.getInstance().stop();
+    }
+
+    private static void add(int waitTicks, Runnable run) {
+        STEPS.add(new Step(waitTicks, run));
+    }
+
+    private static <T> T onServer(Function<ServerPlayer, T> fn) {
+        var mc = Minecraft.getInstance();
+        var server = mc.getSingleplayerServer();
+        return server.submit(() -> fn.apply(server.getPlayerList().getPlayer(mc.player.getUUID()))).join();
+    }
+
+    private static void log(String line) {
+        LOG.info("HologramSimpleCheck {}", line);
+        REPORT.add(line);
+    }
+
+    private static void check(String name, boolean ok, String detail) {
+        if (!ok)
+            failures++;
+        log((ok ? "PASS " : "FAIL ") + name + (ok ? "" : "  -> " + detail));
+    }
+
+    private static void onTick(ClientTickEvent.Post event) {
+        var mc = Minecraft.getInstance();
+        mc.options.pauseOnLostFocus = false;
+        mc.options.getSoundSourceOptionInstance(SoundSource.MASTER).set(0.0);
+
+        if (!worldRequested && mc.getOverlay() == null
+                && (mc.screen instanceof TitleScreen || mc.screen instanceof AccessibilityOnboardingScreen)) {
+            worldRequested = true;
+            createWorld(mc);
+        }
+        if (mc.player == null || mc.getSingleplayerServer() == null || index >= STEPS.size())
+            return;
+
+        tick++;
+        if (nextAt == 0)
+            nextAt = tick + STEPS.get(0).waitTicks;
+        if (tick < nextAt)
+            return;
+
+        var step = STEPS.get(index++);
+        try {
+            step.run.run();
+        } catch (Throwable t) {
+            LOG.error("HologramSimpleCheck crashed", t);
+            check("no exception", false, t.toString());
+            index = STEPS.size() - 1;
+            nextAt = tick;
+            return;
+        }
+        if (index < STEPS.size())
+            nextAt = tick + STEPS.get(index).waitTicks;
+    }
+
+    private static void createWorld(Minecraft mc) {
+        var world = "foxstweaks-simplecheck";
+        Path dir = mc.gameDirectory.toPath().resolve("saves").resolve(world);
+        if (Files.exists(dir)) {
+            try (var walk = Files.walk(dir)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
+            } catch (IOException ignored) {
+            }
+        }
+        var settings = new LevelSettings(world, GameType.CREATIVE, false, Difficulty.PEACEFUL, true,
+                new GameRules(), WorldDataConfiguration.DEFAULT);
+        mc.createWorldOpenFlows().createFreshLevel(world, settings, new WorldOptions(0L, false, false),
+                access -> access.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.FLAT)
+                        .value().createWorldDimensions(),
+                new TitleScreen());
+    }
+
+    private HologramSimpleCheck() {
+    }
+}

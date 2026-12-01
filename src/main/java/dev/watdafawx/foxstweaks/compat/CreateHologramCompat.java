@@ -219,6 +219,7 @@ public final class CreateHologramCompat {
 
         BlockPos origin = contraption.anchor.offset(offset);
         List<PendingCapture> captured = null;
+        ContraptionHomes homes = ContraptionHomes.get(level);
 
         for (HologramSpec spec : data.all()) {
             if (spec.isAttached() || spec.isContraptionAttached())
@@ -230,7 +231,12 @@ public final class CreateHologramCompat {
                     spec.pos().getY() + 0.5 + spec.offsetY(),
                     spec.pos().getZ() + 0.5 + spec.offsetZ());
 
-            if (!belongsToContraption(level, blocks, origin, effWorld, spec.pos()))
+            // A hologram that came off a contraption goes back on when the block it rode on is in this one and
+            // nobody moved it since, however far it floats from the blocks (a sign high over a train roof).
+            ContraptionHomes.Home home = homes.isEmpty() ? null : homes.get(spec.id());
+            boolean returning = home != null && home.placedAt().equals(spec.pos())
+                    && blocks.containsKey(home.block().subtract(origin));
+            if (!returning && !belongsToContraption(level, blocks, origin, effWorld, spec.pos()))
                 continue;
 
             BlockPos localPos = spec.pos().subtract(origin);
@@ -312,6 +318,7 @@ public final class CreateHologramCompat {
                     ? HologramContraption.ofTrain(entityUuid, trainId, carriageIndex, cap.localPos())
                     : HologramContraption.ofEntity(entityUuid, cap.localPos());
             data.put(spec.withContraption(ref));
+            ContraptionHomes.get(serverLevel).remove(spec.id());
             changed = true;
         }
 
@@ -397,6 +404,9 @@ public final class CreateHologramCompat {
             if (updates == null)
                 updates = new ArrayList<>();
             updates.add(placed);
+            BlockPos rode = nearestBlock(contraption.getBlocks(), ref.localPos());
+            if (rode != null)
+                ContraptionHomes.get(level).put(spec.id(), new ContraptionHomes.Home(transform.apply(rode), placed.pos()));
         }
 
         if (updates != null) {
@@ -404,6 +414,25 @@ public final class CreateHologramCompat {
                 data.put(u);
             Holograms.sync(level);
         }
+    }
+
+    /** The contraption block closest to {@code local} (the hologram may float in air, away from every block). */
+    @Nullable
+    private static BlockPos nearestBlock(@Nullable Map<BlockPos, StructureBlockInfo> blocks, BlockPos local) {
+        if (blocks == null || blocks.isEmpty())
+            return null;
+        if (blocks.containsKey(local))
+            return local;
+        BlockPos best = null;
+        long bestD = Long.MAX_VALUE;
+        for (BlockPos p : blocks.keySet()) {
+            long d = (long) p.distManhattan(local);
+            if (d < bestD) {
+                bestD = d;
+                best = p;
+            }
+        }
+        return best;
     }
 
     /**

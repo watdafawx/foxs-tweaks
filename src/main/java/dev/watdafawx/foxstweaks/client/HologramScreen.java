@@ -3526,6 +3526,15 @@ public class HologramScreen extends Screen {
         this.minecraft.setScreen(new HologramPickerScreen(this, this.pickMode, currentLayer()).returnTo(returnTo));
     }
 
+    /** The picker opened on one kind (blocks, mobs, particles), for the simple editor's start cards. */
+    void creatorOpenPicker(Screen returnTo, int mode) {
+        setPickMode(mode);
+        creatorOpenPicker(returnTo);
+    }
+
+    /** Set once the simple editor's "What do you want to make?" cards were answered for this editing session. */
+    boolean creatorStartSeen;
+
     void creatorFrameCamera() {
         frameCamera();
     }
