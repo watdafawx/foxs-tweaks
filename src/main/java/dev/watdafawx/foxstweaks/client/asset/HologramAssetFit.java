@@ -4,6 +4,7 @@ import dev.watdafawx.foxstweaks.hologram.asset.AssetFrames;
 import dev.watdafawx.foxstweaks.hologram.asset.AssetLimits;
 import org.w3c.dom.Node;
 
+import javax.annotation.Nullable;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
@@ -19,10 +20,13 @@ import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.zip.CRC32;
 
 /**
  * Makes a picture fit the server's upload rules before it is sent, the in-game counterpart of the web page's
@@ -45,15 +49,107 @@ public final class HologramAssetFit {
     public record Result(byte[] bytes, String note) {
     }
 
+    /** A client-decoded multi-frame animation (GIF or APNG), ready for trim preview and range fitting. */
+    public record DecodedAnimation(List<BufferedImage> frames, List<Integer> delaysMs, int width, int height,
+                                   int totalMs, boolean apng) {
+        /** Index of the frame showing at {@code timeMs} (clamped to {@code [0, totalMs - 1]}). */
+        public int frameAt(int timeMs) {
+            if (this.frames.isEmpty())
+                return 0;
+            int t = Math.max(0, Math.min(timeMs, Math.max(0, this.totalMs - 1)));
+            int pos = 0;
+            for (int i = 0; i < this.delaysMs.size(); i++) {
+                pos += Math.max(10, this.delaysMs.get(i));
+                if (t < pos)
+                    return i;
+            }
+            return this.frames.size() - 1;
+        }
+
+        /** How many frames overlap {@code [startMs, startMs + lengthMs)} after fps thinning against {@code limits}. */
+        public int plannedFrames(int startMs, int lengthMs, AssetLimits limits) {
+            int maxCapMs = Math.max(1, limits.seconds()) * 1000;
+            int wantedMs = lengthMs <= 0 ? maxCapMs : Math.min(lengthMs, maxCapMs);
+            int start = Math.max(0, Math.min(startMs, Math.max(0, this.totalMs - 1)));
+            int end = Math.min(this.totalMs, start + Math.max(100, wantedMs));
+            int minDelay = (int) Math.ceil(1000.0 / Math.max(1, limits.fps()));
+            int kept = 0;
+            int lastDelay = 0;
+            int pos = 0;
+            for (int i = 0; i < this.delaysMs.size(); i++) {
+                int d = Math.max(10, this.delaysMs.get(i));
+                int s = Math.max(pos, start);
+                int e = Math.min(pos + d, end);
+                pos += d;
+                if (e <= s)
+                    continue;
+                int overlap = e - s;
+                if (kept > 0 && lastDelay < minDelay) {
+                    lastDelay += overlap;
+                } else {
+                    kept++;
+                    lastDelay = overlap;
+                }
+            }
+            return Math.min(AssetLimits.MAX_FRAMES, Math.max(1, kept));
+        }
+    }
+
     private HologramAssetFit() {
     }
 
     /**
-     * @param bytes a PNG, JPEG, BMP or GIF (anything ImageIO opens)
+     * Decodes a multi-frame animation (GIF or APNG) on the client; returns {@code null} for still images or
+     * unreadable formats.
+     */
+    @Nullable
+    public static DecodedAnimation decodeAnimation(byte[] bytes) throws IOException {
+        if (isPng(bytes) && hasPngChunk(bytes, "acTL")) {
+            DecodedAnimation apng = readApng(bytes);
+            if (apng != null)
+                return apng;
+        }
+        try (ImageInputStream in = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
+            Iterator<ImageReader> readers = ImageIO.getImageReaders(in);
+            if (!readers.hasNext())
+                return null;
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(in, false, false);
+                if (!"gif".equalsIgnoreCase(reader.getFormatName()))
+                    return null;
+                int width = reader.getWidth(0);
+                int height = reader.getHeight(0);
+                if (width < 1 || height < 1 || (long) width * height > OPEN_PIXELS)
+                    throw new IOException("Picture is too large to open (" + width + "x" + height + ")");
+                List<BufferedImage> frames = new ArrayList<>();
+                List<Integer> delaysMs = new ArrayList<>();
+                readGif(reader, frames, delaysMs);
+                if (frames.size() <= 1)
+                    return null;
+                int total = 0;
+                for (int d : delaysMs)
+                    total += Math.max(10, d);
+                int sw = frames.getFirst().getWidth();
+                int sh = frames.getFirst().getHeight();
+                return new DecodedAnimation(frames, delaysMs, sw, sh, total, false);
+            } finally {
+                reader.dispose();
+            }
+        }
+    }
+
+    /**
+     * @param bytes a PNG, JPEG, BMP, GIF or APNG (anything ImageIO opens)
      * @return the bytes to upload and a short note on what changed (empty when nothing did)
      * @throws IOException when the picture cannot be read or cannot be made to fit
      */
     public static Result fit(byte[] bytes, AssetLimits limits) throws IOException {
+        if (isPng(bytes) && hasPngChunk(bytes, "acTL")) {
+            DecodedAnimation apng = readApng(bytes);
+            if (apng != null)
+                return fitAnimationRange(apng, 0, apng.totalMs(), limits);
+        }
         List<BufferedImage> frames = new ArrayList<>();
         List<Integer> delaysMs = new ArrayList<>();
         int width;
@@ -85,7 +181,7 @@ public final class HologramAssetFit {
 
         if (frames.size() == 1)
             return fitStill(bytes, frames.getFirst(), width, height, limits);
-        return fitAnimation(bytes, frames, delaysMs, width, height, limits);
+        return fitAnimation(bytes, frames, delaysMs, frames.getFirst().getWidth(), frames.getFirst().getHeight(), limits);
     }
 
     // ---------------------------------------------------------------- stills
@@ -126,40 +222,77 @@ public final class HologramAssetFit {
             total += Math.max(d, minDelay);
         boolean fine = original.length <= limits.fileBytes() && width <= Math.min(limits.dimension(), BOMB_SIDE)
                 && height <= Math.min(limits.dimension(), BOMB_SIDE) && (long) width * height <= BOMB_PIXELS
-                && frames.size() <= AssetLimits.MAX_FRAMES && total <= limits.seconds() * 1000L
+                && frames.size() <= AssetLimits.MAX_FRAMES && (long) width * height * frames.size() <= AssetLimits.PIXEL_BUDGET
+                && total <= limits.seconds() * 1000L
                 && delaysMs.stream().allMatch(d -> d >= minDelay);
         if (fine)
             return new Result(original, "");
 
-        // Thin the frames first: merge the time of dropped frames into the kept ones and cut at the length cap.
+        int realTotal = 0;
+        for (int d : delaysMs)
+            realTotal += Math.max(10, d);
+        return fitAnimationRange(new DecodedAnimation(frames, delaysMs, width, height, realTotal, false), 0, realTotal, limits);
+    }
+
+    /**
+     * Builds an FTAS bundle from only the frames overlapping {@code [startMs, startMs + lengthMs)}, thinning fast
+     * frames and shrinking dimensions so the bundle fits {@code limits}.
+     */
+    public static Result fitAnimationRange(DecodedAnimation anim, int startMs, int lengthMs, AssetLimits limits)
+            throws IOException {
+        int minDelay = (int) Math.ceil(1000.0 / Math.max(1, limits.fps()));
+        int maxCapMs = Math.max(1, limits.seconds()) * 1000;
+        int start = Math.max(0, Math.min(startMs, Math.max(0, anim.totalMs() - 1)));
+        int wantedMs = lengthMs <= 0 ? maxCapMs : Math.min(lengthMs, maxCapMs);
+        int end = Math.min(anim.totalMs(), start + Math.max(100, wantedMs));
+
+        // Keep the source's own timing within [start, end); merge sub-minDelay frames into the preceding kept frame
+        // so the first kept frame is always the real frame at startMs.
+        List<BufferedImage> rawKept = new ArrayList<>();
+        List<Integer> rawDelay = new ArrayList<>();
+        int pos = 0;
+        for (int i = 0; i < anim.frames().size(); i++) {
+            int d = Math.max(anim.delaysMs().get(i), 10);
+            int s = Math.max(pos, start);
+            int e = Math.min(pos + d, end);
+            pos += d;
+            if (e <= s)
+                continue;
+            int overlap = e - s;
+            if (!rawKept.isEmpty() && rawDelay.getLast() < minDelay) {
+                rawDelay.set(rawDelay.size() - 1, rawDelay.getLast() + overlap);
+            } else {
+                rawKept.add(anim.frames().get(i));
+                rawDelay.add(overlap);
+            }
+        }
+        if (rawKept.isEmpty()) {
+            int idx = anim.frameAt(start);
+            rawKept.add(anim.frames().get(idx));
+            rawDelay.add(Math.max(minDelay, Math.min(wantedMs, 1000)));
+        }
+
+        // Enforce server's exact duration & frame-count ceilings: AssetFrames sums max(delay, minDelay) <= seconds*1000.
         List<BufferedImage> kept = new ArrayList<>();
         List<Integer> keptDelay = new ArrayList<>();
-        long budget = (long) (limits.seconds() * 1000L * 0.98);
-        long used = 0;
-        int carry = 0;
-        for (int i = 0; i < frames.size(); i++) {
-            carry += Math.max(delaysMs.get(i), 10);
-            boolean last = i == frames.size() - 1;
-            if (carry < minDelay && !last)
-                continue;
-            int d = Math.max(carry, minDelay);
-            if (used + d > budget)
+        int elapsed = 0;
+        for (int i = 0; i < rawKept.size() && kept.size() < AssetLimits.MAX_FRAMES; i++) {
+            int d = Math.max(minDelay, Math.min(30000, rawDelay.get(i)));
+            if (elapsed + d > maxCapMs && !kept.isEmpty())
                 break;
-            kept.add(frames.get(i));
+            if (d > maxCapMs)
+                d = maxCapMs;
+            kept.add(rawKept.get(i));
             keptDelay.add(d);
-            used += d;
-            carry = 0;
+            elapsed += d;
         }
         if (kept.isEmpty())
             throw new IOException("Could not fit this animation inside " + limits.seconds() + " seconds");
-        while (kept.size() > AssetLimits.MAX_FRAMES) {
-            kept.removeLast();
-            keptDelay.removeLast();
-        }
 
         boolean alpha = kept.stream().anyMatch(HologramAssetFit::hasAlpha);
         int maxSide = Math.max(16, Math.min(limits.dimension(), BOMB_SIDE));
-        int[] size = within(width, height, maxSide, BOMB_PIXELS);
+        long framePixelCap = Math.min(BOMB_PIXELS, AssetLimits.PIXEL_BUDGET / Math.max(1, kept.size()));
+        int[] size = within(anim.width(), anim.height(), maxSide, framePixelCap);
         long target = (long) (limits.fileBytes() * BUNDLE_TARGET);
         double factor = 1.0;
         for (int round = 0; round < 8; round++) {
@@ -178,12 +311,176 @@ public final class HologramAssetFit {
             if (sum <= target) {
                 byte[] bundle = new AssetFrames(encoded, keptDelay, w, h).encode();
                 if (bundle.length <= target)
-                    return new Result(bundle, "thinned " + frames.size() + " frames " + width + "x" + height + " to "
-                            + kept.size() + " frames " + w + "x" + h);
+                    return new Result(bundle, "fitted " + kept.size() + " frames " + w + "x" + h);
             }
             factor *= 0.8;
         }
         throw new IOException("Could not shrink this animation under the " + limits.fileBytes() / 1024 + " KB limit");
+    }
+
+    // ---------------------------------------------------------------- APNG
+
+    private static boolean isPng(byte[] b) {
+        return b.length >= 24 && b[0] == (byte) 137 && b[1] == 80 && b[2] == 78 && b[3] == 71
+                && b[4] == 13 && b[5] == 10 && b[6] == 26 && b[7] == 10;
+    }
+
+    private static boolean hasPngChunk(byte[] b, String name) {
+        int pos = 8;
+        while (pos + 12 <= b.length) {
+            int len = ByteBuffer.wrap(b, pos, 4).getInt();
+            if (len < 0 || pos + 12L + len > b.length)
+                return false;
+            if (b[pos + 4] == name.charAt(0) && b[pos + 5] == name.charAt(1)
+                    && b[pos + 6] == name.charAt(2) && b[pos + 7] == name.charAt(3))
+                return true;
+            pos += 12 + len;
+        }
+        return false;
+    }
+
+    /**
+     * Decodes an APNG by re-wrapping each frame's {@code IDAT}/{@code fdAT} chunks into a standalone PNG for ImageIO
+     * and compositing frames onto the logical canvas. Returns {@code null} if malformed or single-frame.
+     */
+    @Nullable
+    private static DecodedAnimation readApng(byte[] b) {
+        try {
+            byte[] ihdr = null;
+            List<byte[]> shared = new ArrayList<>();
+            record Fctl(int w, int h, int x, int y, int delayMs, int dispose, int blend) {}
+            List<Fctl> fctls = new ArrayList<>();
+            List<List<byte[]>> frameData = new ArrayList<>();
+            boolean seenFctl = false;
+            int numFrames = 0;
+
+            int pos = 8;
+            while (pos + 12 <= b.length) {
+                int len = ByteBuffer.wrap(b, pos, 4).getInt();
+                if (len < 0 || pos + 12L + len > b.length)
+                    return null;
+                String type = new String(b, pos + 4, 4, java.nio.charset.StandardCharsets.US_ASCII);
+                int dataOff = pos + 8;
+                if ("IHDR".equals(type) && len == 13) {
+                    ihdr = new byte[13];
+                    System.arraycopy(b, dataOff, ihdr, 0, 13);
+                } else if ("PLTE".equals(type) || "tRNS".equals(type) || "gAMA".equals(type)
+                        || "cHRM".equals(type) || "sRGB".equals(type)) {
+                    byte[] raw = new byte[12 + len];
+                    System.arraycopy(b, pos, raw, 0, raw.length);
+                    shared.add(raw);
+                } else if ("acTL".equals(type) && len >= 8) {
+                    numFrames = ByteBuffer.wrap(b, dataOff, 4).getInt();
+                    if (numFrames <= 1 || numFrames > 4000)
+                        return null;
+                } else if ("fcTL".equals(type) && len == 26) {
+                    ByteBuffer buf = ByteBuffer.wrap(b, dataOff, 26);
+                    buf.getInt(); // seq
+                    int fw = buf.getInt(), fh = buf.getInt(), fx = buf.getInt(), fy = buf.getInt();
+                    int dNum = buf.getShort() & 0xFFFF;
+                    int dDen = buf.getShort() & 0xFFFF;
+                    int dispose = buf.get() & 0xFF;
+                    int blend = buf.get() & 0xFF;
+                    int delayMs = Math.max(10, Math.round(dNum * 1000.0F / (dDen == 0 ? 100 : dDen)));
+                    fctls.add(new Fctl(fw, fh, fx, fy, delayMs, dispose, blend));
+                    frameData.add(new ArrayList<>());
+                    seenFctl = true;
+                } else if ("IDAT".equals(type) && seenFctl && !frameData.isEmpty()) {
+                    byte[] d = new byte[len];
+                    System.arraycopy(b, dataOff, d, 0, len);
+                    frameData.getLast().add(d);
+                } else if ("fdAT".equals(type) && len > 4 && !frameData.isEmpty()) {
+                    byte[] d = new byte[len - 4];
+                    System.arraycopy(b, dataOff + 4, d, 0, len - 4);
+                    frameData.getLast().add(d);
+                } else if ("IEND".equals(type)) {
+                    break;
+                }
+                pos += 12 + len;
+            }
+            if (ihdr == null || fctls.size() <= 1)
+                return null;
+            int sw = ByteBuffer.wrap(ihdr, 0, 4).getInt();
+            int sh = ByteBuffer.wrap(ihdr, 4, 4).getInt();
+            if (sw < 1 || sh < 1 || (long) sw * sh > OPEN_PIXELS)
+                return null;
+
+            BufferedImage canvas = new BufferedImage(sw, sh, BufferedImage.TYPE_INT_ARGB);
+            List<BufferedImage> out = new ArrayList<>(fctls.size());
+            List<Integer> delays = new ArrayList<>(fctls.size());
+            int total = 0;
+            for (int i = 0; i < fctls.size(); i++) {
+                Fctl f = fctls.get(i);
+                List<byte[]> chunks = frameData.get(i);
+                if (chunks.isEmpty() || f.w < 1 || f.h < 1 || f.x < 0 || f.y < 0 || f.x + f.w > sw || f.y + f.h > sh)
+                    continue;
+                byte[] framePng = buildSinglePng(ihdr, f.w, f.h, shared, chunks);
+                BufferedImage decoded = ImageIO.read(new ByteArrayInputStream(framePng));
+                if (decoded == null)
+                    return null;
+                BufferedImage previous = null;
+                if (f.dispose == 2) {
+                    previous = new BufferedImage(sw, sh, BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D pg = previous.createGraphics();
+                    pg.drawImage(canvas, 0, 0, null);
+                    pg.dispose();
+                }
+                Graphics2D g = canvas.createGraphics();
+                g.setComposite(f.blend == 0 ? AlphaComposite.Src : AlphaComposite.SrcOver);
+                g.drawImage(decoded, f.x, f.y, null);
+                g.dispose();
+
+                BufferedImage copy = new BufferedImage(sw, sh, BufferedImage.TYPE_INT_ARGB);
+                Graphics2D cg = copy.createGraphics();
+                cg.setComposite(AlphaComposite.Src);
+                cg.drawImage(canvas, 0, 0, null);
+                cg.dispose();
+                out.add(copy);
+                delays.add(f.delayMs);
+                total += f.delayMs;
+
+                if (f.dispose == 1) {
+                    Graphics2D clr = canvas.createGraphics();
+                    clr.setComposite(AlphaComposite.Clear);
+                    clr.fillRect(f.x, f.y, f.w, f.h);
+                    clr.dispose();
+                } else if (f.dispose == 2 && previous != null) {
+                    canvas = previous;
+                }
+            }
+            if (out.size() <= 1)
+                return null;
+            return new DecodedAnimation(out, delays, sw, sh, total, true);
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static byte[] buildSinglePng(byte[] baseIhdr, int w, int h, List<byte[]> shared, List<byte[]> idats)
+            throws IOException {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(baos);
+        out.write(new byte[] { (byte) 137, 80, 78, 71, 13, 10, 26, 10 });
+        byte[] ihdr = baseIhdr.clone();
+        ByteBuffer.wrap(ihdr).putInt(0, w).putInt(4, h);
+        writePngChunk(out, "IHDR", ihdr);
+        for (byte[] raw : shared)
+            out.write(raw);
+        for (byte[] data : idats)
+            writePngChunk(out, "IDAT", data);
+        writePngChunk(out, "IEND", new byte[0]);
+        return baos.toByteArray();
+    }
+
+    private static void writePngChunk(DataOutputStream out, String type, byte[] data) throws IOException {
+        byte[] tb = type.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        out.writeInt(data.length);
+        out.write(tb);
+        out.write(data);
+        CRC32 crc = new CRC32();
+        crc.update(tb);
+        crc.update(data);
+        out.writeInt((int) crc.getValue());
     }
 
     /** All frames drawn onto the logical screen, honouring offsets, disposal and transparency. */

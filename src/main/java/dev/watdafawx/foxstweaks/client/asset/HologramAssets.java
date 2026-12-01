@@ -583,6 +583,14 @@ public final class HologramAssets {
      * GIF or an FTAS bundle) or {@link AssetPayload#MODE_VIDEO} (converted by the server's ffmpeg).
      */
     public static void uploadBytes(String name, byte[] bytes, int mode, UploadListener listener) throws IOException {
+        uploadBytes(name, bytes, mode, 0, 0, listener);
+    }
+
+    /**
+     * Sends {@code bytes} with optional video trim metadata ({@code trimStartMs >= 0}, {@code trimLengthMs > 0}).
+     */
+    public static void uploadBytes(String name, byte[] bytes, int mode, int trimStartMs, int trimLengthMs,
+                                   UploadListener listener) throws IOException {
         if (!available())
             throw new IOException("Server has no asset channel");
         if (upload != null)
@@ -593,7 +601,7 @@ public final class HologramAssets {
         upload = new Upload(bytes, listener);
         lastResult = "";
         String safeName = name.length() > 128 ? name.substring(0, 128) : name;
-        PacketDistributor.sendToServer(AssetPayload.request(AssetPayload.BEGIN, mode, bytes.length, safeName));
+        PacketDistributor.sendToServer(AssetPayload.begin(mode, bytes.length, safeName, trimStartMs, trimLengthMs));
     }
 
     /** Asks for one library page from {@code offset}; the callback gets the page JSON or {@code {error}}. */

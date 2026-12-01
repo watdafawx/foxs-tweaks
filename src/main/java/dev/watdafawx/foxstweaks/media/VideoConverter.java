@@ -109,6 +109,27 @@ public final class VideoConverter {
         }
     }
 
+    /**
+     * Optional trim window in milliseconds: {@code startMs} is clamped to {@code [0, MAX_START_MS]} and
+     * {@code lengthMs} (when positive) to {@code [MIN_LENGTH_MS, limits.maxSeconds() * 1000]}.
+     */
+    public record Trim(int startMs, int lengthMs) {
+        public static final int MAX_START_MS = 24 * 60 * 60 * 1000;
+        public static final int MIN_LENGTH_MS = 100;
+        public static final Trim NONE = new Trim(0, 0);
+
+        public boolean active() {
+            return this.startMs > 0 || this.lengthMs > 0;
+        }
+
+        public Trim clamped(int maxSeconds) {
+            int maxMs = Math.max(1, maxSeconds) * 1000;
+            int start = Math.max(0, Math.min(this.startMs, MAX_START_MS));
+            int length = this.lengthMs <= 0 ? 0 : Math.max(MIN_LENGTH_MS, Math.min(this.lengthMs, maxMs));
+            return new Trim(start, length);
+        }
+    }
+
     /** The containers the gate accepts, decided from the first bytes of the file - not from its name. */
     public enum Container {
         MP4, WEBM, GIF, AVI
@@ -126,17 +147,22 @@ public final class VideoConverter {
     }
 
     public Conversion convert(Path input, Path outDir, Limits limits) {
-        return convert(input, outDir, limits, List.of());
+        return convert(input, outDir, limits, Trim.NONE, List.of());
+    }
+
+    public Conversion convert(Path input, Path outDir, Limits limits, Trim trim) {
+        return convert(input, outDir, limits, trim, List.of());
     }
 
     /**
      * Same as {@link #convert(Path, Path, Limits)}, with extra ffmpeg <em>input</em> options placed right
      * before {@code -i}.
-     *
-     * <p>Exists for the dev self-test, which passes {@code -re} to be able to hit the timeout with a tiny
-     * timeout instead of a huge video; nothing in the mod calls it.
      */
     public Conversion convert(Path input, Path outDir, Limits limits, List<String> extraInputOptions) {
+        return convert(input, outDir, limits, Trim.NONE, extraInputOptions);
+    }
+
+    public Conversion convert(Path input, Path outDir, Limits limits, Trim trim, List<String> extraInputOptions) {
         if (!settings.enabled()) {
             return Conversion.failure("video import is disabled (mediaFfmpegEnabled = false)");
         }
@@ -171,7 +197,7 @@ public final class VideoConverter {
             }
 
             try {
-                return run(ffmpeg.get(), input, outDir, limits, extraInputOptions);
+                return run(ffmpeg.get(), input, outDir, limits, trim, extraInputOptions);
             } finally {
                 SLOT.release();
             }
@@ -193,6 +219,13 @@ public final class VideoConverter {
      */
     public static List<String> arguments(FfmpegLocator.Ffmpeg ffmpeg, Path input, Path framesPattern,
                                          Limits limits, List<String> extraInputOptions) {
+        return arguments(ffmpeg, input, framesPattern, limits, Trim.NONE, extraInputOptions);
+    }
+
+    public static List<String> arguments(FfmpegLocator.Ffmpeg ffmpeg, Path input, Path framesPattern,
+                                         Limits limits, Trim trim, List<String> extraInputOptions) {
+        Trim clean = trim == null ? Trim.NONE : trim.clamped(limits.maxSeconds());
+        int durationMs = clean.lengthMs() > 0 ? clean.lengthMs() : limits.maxSeconds() * 1000;
         List<String> args = new ArrayList<>();
         args.add(ffmpeg.path().toString());
         args.add("-nostdin");
@@ -205,10 +238,15 @@ public final class VideoConverter {
             args.addAll(extraInputOptions);
         }
 
+        if (clean.startMs() > 0) {
+            args.add("-ss");
+            args.add(formatSeconds(clean.startMs()));
+        }
+
         args.add("-i");
         args.add(input.toAbsolutePath().toString()); // absolute: a name starting with "-" must never read as an option
         args.add("-t");
-        args.add(Integer.toString(limits.maxSeconds()));
+        args.add(clean.lengthMs() > 0 ? formatSeconds(durationMs) : Integer.toString(limits.maxSeconds()));
         args.add("-an");
         args.add("-sn");
         args.add("-dn");
@@ -223,7 +261,7 @@ public final class VideoConverter {
                 + ":force_original_aspect_ratio=decrease:force_divisible_by=2");
 
         args.add("-frames:v");
-        args.add(Integer.toString(frameCap(limits)));
+        args.add(Integer.toString(frameCap(limits, durationMs)));
         // No -fs here on purpose: with the image2 muxer it limits each output *file*, and ffmpeg writes
         // one file per frame, so it would cap every frame instead of the sequence. The total is enforced
         // by watching the temp folder while ffmpeg runs (frameBytes) and by the final sum.
@@ -234,7 +272,10 @@ public final class VideoConverter {
     }
 
     private Conversion run(FfmpegLocator.Ffmpeg ffmpeg, Path input, Path outDir, Limits limits,
-                           List<String> extraInputOptions) {
+                           Trim trim, List<String> extraInputOptions) {
+        Trim clean = trim == null ? Trim.NONE : trim.clamped(limits.maxSeconds());
+        int durationMs = clean.lengthMs() > 0 ? clean.lengthMs() : limits.maxSeconds() * 1000;
+        int cap = frameCap(limits, durationMs);
         Path work = null;
         Process process = null;
         try {
@@ -243,7 +284,7 @@ public final class VideoConverter {
             Path log = work.resolve("ffmpeg.log");
             Path pattern = work.resolve(FRAME_PATTERN);
 
-            List<String> args = arguments(ffmpeg, input, pattern, limits, extraInputOptions);
+            List<String> args = arguments(ffmpeg, input, pattern, limits, clean, extraInputOptions);
             LOG.log(System.Logger.Level.DEBUG, "ffmpeg {0}", args);
 
             process = new ProcessBuilder(args)
@@ -280,9 +321,9 @@ public final class VideoConverter {
                 return Conversion.failure("ffmpeg produced no frames: " + tail(log));
             }
 
-            if (produced.size() > frameCap(limits)) {
+            if (produced.size() > cap) {
                 return Conversion.failure("ffmpeg produced " + produced.size() + " frames, more than the "
-                        + frameCap(limits) + " frame cap");
+                        + cap + " frame cap");
             }
 
             long total = totalBytes(produced);
@@ -355,9 +396,17 @@ public final class VideoConverter {
         }
     }
 
-    private static int frameCap(Limits limits) {
-        long byTime = (long) limits.maxSeconds() * limits.maxFps() + 2L;
-        return (int) Math.min(limits.maxFrames(), byTime);
+    private static int frameCap(Limits limits, int durationMs) {
+        long byTime = (long) Math.ceil((durationMs / 1000.0) * limits.maxFps()) + 2L;
+        return (int) Math.min(limits.maxFrames(), Math.max(1L, byTime));
+    }
+
+    private static String formatSeconds(int ms) {
+        if (ms % 1000 == 0) {
+            return Integer.toString(ms / 1000);
+        }
+
+        return String.format(Locale.ROOT, "%.3f", ms / 1000.0);
     }
 
     /**
