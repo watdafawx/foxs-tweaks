@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.75.1
+
+- **Edit camera no longer starts inside walls:** opening the editor (or re-framing with F) now looks for an open spot with a clear view of the hologram: your side first, then other angles and heights, moving closer when a wall is in the way, and from your own eyes when nothing is free. A sign against a wall or under a low roof used to put the camera in the ceiling.
+
 ## 1.75.0
 
 - **Part actions in the simple editor:** select a part and a strip under the list moves it up or down, duplicates it, hides or shows it, solos it (only that part shows while editing) or removes it. Hidden parts stay in the list, dimmed. Long part lists scroll with the mouse wheel.

@@ -3,6 +3,9 @@ package dev.watdafawx.foxstweaks.client;
 import com.mojang.blaze3d.platform.Window;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.lwjgl.glfw.GLFW;
 
@@ -60,10 +63,61 @@ public final class HologramCamera {
             away = new Vec3(0.0, 0.0, 1.0);
         away = away.normalize();
 
-        pos = center.add(away.scale(dist)).add(0.0, dist * 0.28, 0.0);
-        Vec3 d = center.subtract(pos).normalize();
+        pos = clearSpot(mc, center, away, dist);
+        Vec3 d = center.subtract(pos);
+        if (d.lengthSqr() < 1.0E-6)
+            d = mc.player.getViewVector(1.0F);
+        d = d.normalize();
         pitch = (float) Math.toDegrees(-Math.asin(d.y));
         yaw = (float) Math.toDegrees(Math.atan2(-d.x, d.z));
+    }
+
+    /** Closest the camera may be pulled in toward the hologram before a direction counts as blocked. */
+    private static final double MIN_DIST = 1.5;
+    /** Kept between the camera and a wall it was pulled in front of. */
+    private static final double WALL_GAP = 0.3;
+    /** Half size of the box that must be free of collision around the camera. */
+    private static final double CLEAR = 0.2;
+
+    /**
+     * Where to start the camera: the preferred spot when it is open air with a clear line to the hologram,
+     * else the best of a fan of other directions and heights (pulled in in front of whatever blocks the line),
+     * else the player's own eye. Without this a sign on a wall or under a roof put the camera inside blocks.
+     */
+    static Vec3 clearSpot(Minecraft mc, Vec3 center, Vec3 away, double dist) {
+        var level = mc.level;
+        if (level == null)
+            return center.add(away.scale(dist)).add(0.0, dist * 0.28, 0.0);
+
+        Vec3 best = null;
+        double bestReach = MIN_DIST;
+        int[] angles = {0, 45, -45, 90, -90, 135, -135, 180};
+        double[] lifts = {0.28, 0.0, 0.6};
+        for (double lift : lifts) {
+            for (int angle : angles) {
+                double r = Math.toRadians(angle);
+                Vec3 dir = new Vec3(away.x * Math.cos(r) - away.z * Math.sin(r), 0.0,
+                        away.x * Math.sin(r) + away.z * Math.cos(r)).add(0.0, lift, 0.0).normalize();
+                double full = dist * Math.sqrt(1.0 + lift * lift);
+                Vec3 target = center.add(dir.scale(full));
+                var hit = level.clip(new ClipContext(center, target, ClipContext.Block.COLLIDER,
+                        ClipContext.Fluid.NONE, mc.player));
+                double reach = hit.getType() == HitResult.Type.MISS ? full
+                        : hit.getLocation().distanceTo(center) - WALL_GAP;
+                if (reach < MIN_DIST)
+                    continue;
+                Vec3 spot = center.add(dir.scale(reach));
+                if (!level.noCollision(new AABB(spot, spot).inflate(CLEAR)))
+                    continue;
+                if (reach >= full - 1.0E-3)
+                    return spot;
+                if (reach > bestReach + 0.5) {
+                    best = spot;
+                    bestReach = reach;
+                }
+            }
+        }
+        return best != null ? best : mc.player.getEyePosition();
     }
 
     public static void resetToPlayer() {

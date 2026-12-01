@@ -272,6 +272,39 @@ public final class HologramSimpleCheck {
             boolean stillThere = onServer(player -> Holograms.list(player.serverLevel()).stream().anyMatch(s -> s.id().equals(hologramId)));
             check("second click deletes the hologram", !stillThere, "still on the server");
         });
+
+        // ---- edit camera never starts inside blocks ----
+        // A 2-high corridor, hologram against its north wall, player further south: the old fixed spot
+        // (4.6 blocks back, 1.3 up) sat inside the ceiling. A one-block shaft leaves no spot at all.
+        add(4, () -> onServer(player -> {
+            var src = player.createCommandSourceStack().withPermission(4);
+            var cmds = player.server.getCommands();
+            cmds.performPrefixedCommand(src, "fill -3 -61 0 3 -58 12 minecraft:stone hollow");
+            cmds.performPrefixedCommand(src, "fill 20 -61 20 22 -57 22 minecraft:stone hollow");
+            return null;
+        }));
+        add(20, () -> {
+            Minecraft mc = Minecraft.getInstance();
+            var center = new net.minecraft.world.phys.Vec3(0.5, -59.0, 1.6);
+            var naive = center.add(0.0, 0.0, 4.6).add(0.0, 4.6 * 0.28, 0.0);
+            check("corridor: old fixed spot was inside a block",
+                    !mc.level.noCollision(new net.minecraft.world.phys.AABB(naive, naive).inflate(0.2)), naive.toString());
+            dev.watdafawx.foxstweaks.client.HologramCamera.frame(center, 1.0F);
+            var pos = dev.watdafawx.foxstweaks.client.HologramCamera.pos();
+            check("corridor: camera starts in open air",
+                    mc.level.noCollision(new net.minecraft.world.phys.AABB(pos, pos).inflate(0.2)), pos.toString());
+            var hit = mc.level.clip(new net.minecraft.world.level.ClipContext(center, pos,
+                    net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, mc.player));
+            check("corridor: camera sees the hologram",
+                    hit.getType() == net.minecraft.world.phys.HitResult.Type.MISS, hit.getLocation().toString());
+            check("corridor: camera is on the player's side", pos.z > center.z + 1.4, pos.toString());
+
+            var shaft = new net.minecraft.world.phys.Vec3(21.5, -59.0, 21.5);
+            dev.watdafawx.foxstweaks.client.HologramCamera.frame(shaft, 1.0F);
+            var fallback = dev.watdafawx.foxstweaks.client.HologramCamera.pos();
+            check("shaft: no clear spot falls back to the player's eye",
+                    fallback.distanceTo(mc.player.getEyePosition()) < 1.0E-3, fallback.toString());
+        });
         add(2, HologramSimpleCheck::finish);
     }
 

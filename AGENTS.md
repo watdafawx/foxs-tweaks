@@ -1103,7 +1103,7 @@ SLIDE, BREATHE, HEARTBEAT, FLIP, BOUNCE) and entity animations (WALK, ATTACK, HU
 axis and phase. `HologramAnim.motion(effects, seconds)` is the pure maths, `HologramEntities.applyAnimations` drives the
 entity pose. Legacy `spin`/`hover` fields still render (saves are not migrated; the editor offers a convert button).
 Entity age **must** come from the hologram clock for both ticks and partial tick, never the game timer's partial tick,
-or idle animation stutters. The editor opens the studio camera framed on the hologram (`HologramCamera.frame`, key F);
+or idle animation stutters. The editor opens the studio camera framed on the hologram (`HologramCamera.frame`, key F; `clearSpot` picks the first collision-free spot with a clear ray to the hologram from a fan of angles/heights, pulls in before walls down to 1.5 blocks, else the player's eye; checked by the corridor/shaft steps of `runHologramSimpleCheck`);
 chat opens through `HologramChatScreen`, which restores the same editor instance. `runHologramCheck` covers the editor UI
 (`devClick` presses real buttons) and frame smoothness (`HologramRenderer.lastEntityTicks`).
 
