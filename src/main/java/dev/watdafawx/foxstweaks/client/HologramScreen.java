@@ -3900,6 +3900,18 @@ public class HologramScreen extends Screen {
         refresh();
     }
 
+    /** Moves the group to {@code toIndex} in the group list (the parts list order), one undo step; nothing when it is already there. */
+    void creatorMoveGroup(String groupId, int toIndex) {
+        int from = indexOfGroup(groupId);
+        if (from < 0 || toIndex < 0 || toIndex >= this.groups.size() || toIndex == from)
+            return;
+        pushUndo();
+        HologramGroup moved = this.groups.remove(from);
+        this.groups.add(toIndex, moved);
+        rebuildInspector();
+        refresh();
+    }
+
     void creatorToggleGroupVisible(String groupId) {
         toggleGroupVisible(groupId);
     }

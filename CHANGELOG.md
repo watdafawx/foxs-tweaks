@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Type exact numbers in the simple editor:** double-click (or right-click) the value next to any slider (move, turn, size, width/height/depth, group size, effect speed/mix/offset, image and model settings, reveal radius and ease) and type it, e.g. `1.5`, `-3`, `45°` or `2x`. Enter applies, Esc cancels, clicking elsewhere applies. Values outside the slider's range are limited and say so; text that is not a number turns the box red and changes nothing. One undo step per typed edit.
+- **Drag groups to reorder them:** drag a group header above or below another group (or onto an ungrouped part to send it to the end). One undo step.
+- **Fix:** the *Ungroup* button in the parts list is no longer cut off at GUI scale 3.
 - **Groups in the simple editor:** groups show in the parts list as headers you can fold, with their parts indented under them. Select a part and press *+ Group* to put it in a new group, *Into ▸* to move it into another group (right-click goes back), or *Ungroup*. You can also drag a part onto a group's header; dragging it onto a part in the same group changes the order. Each header has hide/show and solo buttons. Double-click a header (or press ✎) to rename the group; deleting a group keeps its parts, ungrouped.
 - Selecting a group opens *All settings* for it: glow, visibility, place (move and turn), size, colour, effects, motion and music. The bottom bar gets size, glow, spin and float for the group.
 - With *◆ Timeline* open, each group has its own lane. *Key*, auto-key, moving keys and the eye button work there as they do for parts.
