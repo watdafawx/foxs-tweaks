@@ -2829,9 +2829,15 @@ public class HologramScreen extends Screen {
         if (PRIMARY_ONLY || this.replicating > 0)
             return false;
         pruneMulti();
-        return (!this.multi.isEmpty() || !this.multiGroups.isEmpty())
-                && Minecraft.getInstance().screen instanceof HologramCreatorScreen;
+        if (this.multi.isEmpty() && this.multiGroups.isEmpty())
+            return false;
+        var screen = Minecraft.getInstance().screen;
+        // The ♪ panel is its own screen: edits made there still belong to the Creator's selection.
+        return screen instanceof HologramCreatorScreen || (screen instanceof HologramAudioScreen && this.audioFromCreator);
     }
+
+    /** True while the ♪ panel was opened from the Creator, so its edits reach the whole selection. */
+    private boolean audioFromCreator;
 
     /** True when one of the part's own group is selected (the primary group or another picked one). */
     private boolean covered(HologramLayer l) {
@@ -2948,6 +2954,8 @@ public class HologramScreen extends Screen {
     /** Remembers the pose of every selected item that follows the primary when a handle drag starts. */
     private void multiBegin() {
         this.multiStart.clear();
+        if (PRIMARY_ONLY)
+            return;
         pruneMulti();
         if (this.multi.isEmpty() && this.multiGroups.isEmpty())
             return;
@@ -3805,6 +3813,276 @@ public class HologramScreen extends Screen {
 
     void creatorDuplicateLayer(int index) {
         duplicateLayer(index);
+    }
+
+    // ---- actions on the whole selection (Simple-mode G)
+    //
+    // A row button acts on the whole selection when its row is part of a selection of several items, else on that
+    // row only. Rename and reorder stay single-item on purpose (one name, one position); timeline keys have their own
+    // key selection. -PprimaryOnly (PRIMARY_ONLY) switches all of this back to the row only.
+
+    /** True when the action started on part {@code index} reaches more than that part. */
+    private boolean bulkFor(int index) {
+        return !PRIMARY_ONLY && creatorSelectionHas(index) && creatorSelectionCount() > 1;
+    }
+
+    /** Uids of every selected part (the primary one first when it is a part, covered parts included). */
+    private List<String> selectedUids() {
+        pruneMulti();
+        List<String> out = new ArrayList<>();
+        HologramLayer p = currentLayer();
+        if (p != null)
+            out.add(p.uid());
+        out.addAll(this.multi);
+        return out;
+    }
+
+    /** Uids the action started on part {@code index} reaches: the selected parts when it is one of them, else just it. */
+    private List<String> bulkUids(int index) {
+        tlEnsureUids();
+        return bulkFor(index) ? selectedUids() : List.of(this.layers.get(index).uid());
+    }
+
+    /**
+     * Removes every selected part when {@code index} is one of several (one undo step); else just that part. At least
+     * one part always stays: when the selection holds every part, the main one is kept.
+     */
+    void creatorRemoveSelection(int index) {
+        if (index < 0 || index >= this.layers.size())
+            return;
+        List<String> uids = bulkUids(index);
+        if (uids.size() <= 1) {
+            creatorRemoveLayer(index);
+            return;
+        }
+        java.util.Set<String> gone = new java.util.HashSet<>(uids);
+        if (gone.size() >= this.layers.size())
+            gone.remove(uids.get(0));
+        if (gone.isEmpty())
+            return;
+        pushUndo();
+        int removedBefore = 0;
+        for (int i = 0; i < index; i++)
+            if (gone.contains(this.layers.get(i).uid()))
+                removedBefore++;
+        this.layers.removeIf(l -> gone.contains(l.uid()));
+        clearSoloIfInvalid();
+        selectLayer(Mth.clamp(index - removedBefore, 0, this.layers.size() - 1));
+        refresh();
+    }
+
+    /**
+     * Duplicates every selected part when {@code index} is one of several (one undo step, each copy next to its source,
+     * all copies become the selection); else just that part. Nothing when the copies would not fit.
+     */
+    void creatorDuplicateSelection(int index) {
+        if (index < 0 || index >= this.layers.size())
+            return;
+        List<String> uids = bulkUids(index);
+        if (uids.size() <= 1) {
+            duplicateLayer(index);
+            return;
+        }
+        if (this.layers.size() + uids.size() > HologramLayer.MAX_LAYERS)
+            return;
+        pushUndo();
+        java.util.Set<String> old = new java.util.HashSet<>();
+        for (HologramLayer l : this.layers)
+            old.add(l.uid());
+        for (int i = this.layers.size() - 1; i >= 0; i--) {
+            HologramLayer src = this.layers.get(i);
+            if (uids.contains(src.uid()))
+                this.layers.add(i + 1, src.withOffset(src.offsetX(), src.offsetY() + 0.5F, src.offsetZ()));
+        }
+        tlEnsureUids();
+        List<String> fresh = new ArrayList<>();
+        for (HologramLayer l : this.layers)
+            if (!old.contains(l.uid()))
+                fresh.add(l.uid());
+        selectLayer(Math.max(0, indexOfUid(fresh.get(0))));
+        for (int i = 1; i < fresh.size(); i++)
+            this.multi.add(fresh.get(i));
+        rebuildInspector();
+        refresh();
+    }
+
+    /** New group holding every selected part when {@code index} is one of several (else just that part); null at the cap. */
+    @Nullable
+    String creatorAddGroupFromSelection(int index) {
+        if (index < 0 || index >= this.layers.size())
+            return null;
+        List<String> uids = bulkUids(index);
+        String gid = creatorAddGroup(index);
+        if (gid == null)
+            return null;
+        for (int i = 0; i < this.layers.size(); i++)
+            if (uids.contains(this.layers.get(i).uid()))
+                this.layers.set(i, this.layers.get(i).withGroupId(gid));
+        this.multi.clear();
+        this.multiGroups.clear();
+        rebuildInspector();
+        refresh();
+        return gid;
+    }
+
+    /** Puts every selected part into the group ("" = ungrouped) when {@code index} is one of several, one undo step. */
+    void creatorSetSelectionGroup(int index, String groupId) {
+        if (index < 0 || index >= this.layers.size())
+            return;
+        List<String> uids = bulkUids(index);
+        if (uids.size() <= 1) {
+            creatorSetLayerGroup(index, groupId);
+            return;
+        }
+        String gid = groupId == null || indexOfGroup(groupId) < 0 ? "" : groupId;
+        boolean any = false;
+        for (HologramLayer l : this.layers)
+            any |= uids.contains(l.uid()) && !gid.equals(l.groupId());
+        if (!any)
+            return;
+        pushUndo();
+        for (int i = 0; i < this.layers.size(); i++)
+            if (uids.contains(this.layers.get(i).uid()))
+                this.layers.set(i, this.layers.get(i).withGroupId(gid));
+        rebuildInspector();
+        refresh();
+    }
+
+    /** Eye of part {@code index}: on a selected row every selected part and group takes the new state, else just the row. */
+    void creatorToggleLayerEye(int index) {
+        if (index < 0 || index >= this.layers.size())
+            return;
+        boolean to = !this.layers.get(index).visible();
+        boolean bulk = bulkFor(index);
+        pushUndo();
+        if (bulk)
+            setSelectionVisible(to);
+        else
+            this.layers.set(index, this.layers.get(index).withVisible(to));
+        rebuildInspector();
+        refresh();
+    }
+
+    /** Eye of a group header: same rule as {@link #creatorToggleLayerEye}. */
+    void creatorToggleGroupEye(String groupId) {
+        int idx = indexOfGroup(groupId);
+        if (idx < 0)
+            return;
+        boolean to = !this.groups.get(idx).visible();
+        boolean bulk = !PRIMARY_ONLY && creatorGroupSelected(groupId) && creatorSelectionCount() > 1;
+        pushUndo();
+        if (bulk)
+            setSelectionVisible(to);
+        else
+            this.groups.set(idx, this.groups.get(idx).withVisible(to));
+        rebuildInspector();
+        refresh();
+    }
+
+    private void setSelectionVisible(boolean to) {
+        for (int i = 0; i < this.layers.size(); i++)
+            if (creatorSelectionHas(i))
+                this.layers.set(i, this.layers.get(i).withVisible(to));
+        for (int i = 0; i < this.groups.size(); i++)
+            if (creatorGroupSelected(this.groups.get(i).id()))
+                this.groups.set(i, this.groups.get(i).withVisible(to));
+    }
+
+    /** One chip of the multi banner: a kind of selected part (or the selected groups) the primary can switch to. */
+    record KindChip(String label, boolean current, @Nullable String uid, @Nullable String groupId, int count) {
+    }
+
+    /**
+     * The kinds in the selection, for the banner's chip row: "Text (1)", "Block (2)" ... plus "Group (n)" when groups
+     * are selected. Parts whose own group is selected are covered (they cannot be the primary), so they are left out.
+     * Empty unless there are at least two chips. A block chip is per block id.
+     */
+    List<KindChip> creatorKindChips() {
+        List<KindChip> out = new ArrayList<>();
+        if (this.targetKind == TargetKind.ROOT)
+            return out;
+        pruneMulti();
+        HologramLayer primary = currentLayer();
+        java.util.LinkedHashMap<String, List<HologramLayer>> classes = new java.util.LinkedHashMap<>();
+        // In part-list order, so the chips (and the part a chip picks) do not change as the primary changes.
+        List<HologramLayer> sel = new ArrayList<>();
+        for (int i = 0; i < this.layers.size(); i++) {
+            HologramLayer l = this.layers.get(i);
+            if (l == primary || (!l.uid().isEmpty() && this.multi.contains(l.uid())))
+                sel.add(l);
+        }
+        java.util.Set<String> blockIds = new java.util.HashSet<>();
+        for (HologramLayer l : sel)
+            if (!covered(l)) {
+                classes.computeIfAbsent(kindKey(l), k -> new ArrayList<>()).add(l);
+                if (l.kind() == HologramLayer.Kind.BLOCK)
+                    blockIds.add(l.id());
+            }
+        for (List<HologramLayer> group : classes.values()) {
+            HologramLayer first = group.get(0);
+            String name = kindName(first.kind());
+            if (first.kind() == HologramLayer.Kind.BLOCK && blockIds.size() > 1)
+                name += " " + first.id().substring(first.id().indexOf(':') + 1);
+            boolean cur = primary != null && group.contains(primary);
+            out.add(new KindChip(name + " (" + group.size() + ")", cur, (cur ? primary : first).uid(), null, group.size()));
+        }
+        int groupsSel = (this.targetKind == TargetKind.GROUP ? 1 : 0) + this.multiGroups.size();
+        if (groupsSel > 0) {
+            String gid = this.targetKind == TargetKind.GROUP ? this.selectedGroupId : this.multiGroups.iterator().next();
+            out.add(new KindChip("Group (" + groupsSel + ")", this.targetKind == TargetKind.GROUP, null, gid, groupsSel));
+        }
+        if (out.size() < 2)
+            out.clear();
+        return out;
+    }
+
+    private static String kindKey(HologramLayer l) {
+        return l.kind() == HologramLayer.Kind.BLOCK ? "BLOCK:" + l.id() : l.kind().name();
+    }
+
+    static String kindName(HologramLayer.Kind kind) {
+        String n = kind.name().toLowerCase(java.util.Locale.ROOT);
+        return Character.toUpperCase(n.charAt(0)) + n.substring(1);
+    }
+
+    /**
+     * Makes part {@code uid} the main item without touching the selection: its own controls show, and edits reach the
+     * other selected parts of the same kind as before. The old main item stays selected. Covered parts are refused.
+     */
+    void creatorMakePrimaryPart(String uid) {
+        commitInlineBox();
+        pruneMulti();
+        int i = indexOfUid(uid);
+        HologramLayer cur = currentLayer();
+        if (i < 0 || this.targetKind == TargetKind.ROOT || (cur != null && uid.equals(cur.uid())) || covered(this.layers.get(i)))
+            return;
+        if (cur != null)
+            this.multi.add(cur.uid());
+        else if (this.selectedGroupId != null)
+            this.multiGroups.add(this.selectedGroupId);
+        this.multi.remove(uid);
+        this.targetKind = TargetKind.LAYER;
+        this.selectedLayer = i;
+        syncPickerToSelection();
+        rebuildInspector();
+        refresh();
+    }
+
+    /** Makes the group the main item without touching the selection (see {@link #creatorMakePrimaryPart}). */
+    void creatorMakePrimaryGroup(String groupId) {
+        commitInlineBox();
+        pruneMulti();
+        if (indexOfGroup(groupId) < 0 || this.targetKind == TargetKind.ROOT
+                || (this.targetKind == TargetKind.GROUP && groupId.equals(this.selectedGroupId)))
+            return;
+        HologramLayer cur = currentLayer();
+        if (cur != null)
+            this.multi.add(cur.uid());
+        this.multiGroups.remove(groupId);
+        this.targetKind = TargetKind.GROUP;
+        this.selectedGroupId = groupId;
+        rebuildInspector();
+        refresh();
     }
 
     float creatorScale() {
@@ -5145,6 +5423,7 @@ public class HologramScreen extends Screen {
         List<HologramAudioMod.Param> params = new ArrayList<>(HologramAudioMod.Param.propParams());
         if (this.targetKind == TargetKind.ROOT)
             params.add(HologramAudioMod.Param.RATE);
+        this.audioFromCreator = returnTo instanceof HologramCreatorScreen;
         this.minecraft.setScreen(new HologramAudioScreen(returnTo, this, audioTargetName(), this::audioTargetMods,
                 this::audioSetTargetMods, params, param, 0.0F, this::audioApplyPreset));
     }
@@ -5425,6 +5704,11 @@ public class HologramScreen extends Screen {
 
     public void devPickEntity(String id) {
         pickEntity(id);
+    }
+
+    /** Gives every part its id now (a part gets one when it first meets a timeline or a copy), so a check can tell parts apart. */
+    public void devEnsureUids() {
+        tlEnsureUids();
     }
 
     public void devAddLayer(HologramLayer.Kind kind, String id) {

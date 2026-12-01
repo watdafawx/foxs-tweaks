@@ -1123,6 +1123,8 @@ public final class HologramCreatorScreen extends Screen {
     private boolean partDragMoved;
     /** The press that started {@link #partDragFrom} toggled the part in the multi-selection: no move on release. */
     private boolean partDragMulti;
+    /** The press was on a row of a several-item selection and left it as it was (see the row's drag). */
+    private boolean partDragKeep;
     /** Dev checks: treat every part-row press as Shift/Ctrl held (a real key cannot be held on an unfocused window). */
     private static boolean devMultiKey;
     /** The group header being dragged in the list, or null; like a part drag it needs a few pixels of travel first. */
@@ -1384,7 +1386,7 @@ public final class HologramCreatorScreen extends Screen {
                 tlKeyVisibleGroup(gid);
                 return;
             }
-            this.editor.creatorToggleGroupVisible(gid);
+            this.editor.creatorToggleGroupEye(gid);
             toast((vis ? "Hidden " : "Visible ") + group.name());
         });
         boolean solo = this.editor.creatorGroupSoloed(gid);
@@ -1436,9 +1438,13 @@ public final class HologramCreatorScreen extends Screen {
                 this.partDragMoved = false;
                 // Shift or Ctrl adds the part to the selection (or takes it out); the handles then act on all of them.
                 this.partDragMulti = devMultiKey || hasShiftDown() || hasControlDown();
+                // A press on a row of a several-item selection keeps the selection, so the whole thing can be dragged onto
+                // a group; releasing without moving narrows it to that row (what a plain click always did).
+                this.partDragKeep = !this.partDragMulti && this.editor.creatorSelectionHas(li)
+                        && this.editor.creatorSelectionCount() > 1 && !HologramScreen.PRIMARY_ONLY;
                 if (this.partDragMulti)
                     this.editor.creatorToggleLayerSelection(li);
-                else
+                else if (!this.partDragKeep)
                     this.editor.creatorSelectLayer(li);
                 this.hsvSource = -1;
                 return;
@@ -1448,7 +1454,7 @@ public final class HologramCreatorScreen extends Screen {
         };
         if (layers.size() > 1)
             h.rightClick = () -> {
-                this.editor.creatorRemoveLayer(li);
+                this.editor.creatorRemoveSelection(li);
                 toast("Removed " + layer.shortName());
             };
         this.dropRows.add(new DropRow(x + 2, y, w - 4, 15, row.group, li));
@@ -1510,11 +1516,16 @@ public final class HologramCreatorScreen extends Screen {
     private void finishPartDrag(double mx, double my) {
         int from = this.partDragFrom;
         boolean moved = this.partDragMoved && !this.partDragMulti;
+        boolean keep = this.partDragKeep;
         this.partDragFrom = -1;
         this.partDragMoved = false;
         this.partDragMulti = false;
-        if (!moved)
+        this.partDragKeep = false;
+        if (!moved) {
+            if (keep && from >= 0)
+                this.editor.creatorSelectLayer(from);
             return;
+        }
         List<HologramLayer> layers = this.editor.creatorLayers();
         List<HologramGroup> groups = this.editor.creatorGroups();
         if (from < 0 || from >= layers.size())
@@ -1527,14 +1538,15 @@ public final class HologramCreatorScreen extends Screen {
             return;
         HologramLayer layer = layers.get(from);
         String own = groupOf(layer, groups);
+        boolean several = keep && this.editor.creatorSelectionCount() > 1;
         if (target.layer >= 0 && target.group.equals(own)) {
-            if (target.layer != from)
+            if (target.layer != from && !several)
                 this.editor.creatorMoveLayer(from, target.layer - from);
             return;
         }
-        if (target.group.equals(own))
+        if (target.group.equals(own) && !several)
             return;
-        this.editor.creatorSetLayerGroup(from, target.group);
+        this.editor.creatorSetSelectionGroup(from, target.group);
         HologramGroup to = groupById(groups, target.group);
         toast(to == null ? "Ungrouped " + layer.shortName() : "Moved " + layer.shortName() + " into " + to.name());
     }
@@ -1568,7 +1580,7 @@ public final class HologramCreatorScreen extends Screen {
         bx += bw + gap;
         iconButton(g, mx, my, bx, y, bw, 14, "⧉", can, can ? "Duplicate part (Ctrl+D)" : "Duplicate part: this hologram is full",
                 () -> {
-                    this.editor.creatorDuplicateLayer(sel);
+                    this.editor.creatorDuplicateSelection(sel);
                     toast("Copied " + layer.shortName());
                 });
         bx += bw + gap;
@@ -1579,8 +1591,7 @@ public final class HologramCreatorScreen extends Screen {
                         tlKeyVisible(sel);
                         return;
                     }
-                    this.editor.creatorPushUndo();
-                    this.editor.creatorUpdateLayer(sel, l -> l.withVisible(!l.visible()));
+                    this.editor.creatorToggleLayerEye(sel);
                     toast((visible ? "Hidden " : "Visible ") + layer.shortName());
                 });
         bx += bw + gap;
@@ -1592,7 +1603,7 @@ public final class HologramCreatorScreen extends Screen {
         bx += bw + gap;
         iconButton(g, mx, my, bx, y, bw, 14, "✕", layers.size() > 1,
                 layers.size() > 1 ? "Remove part" : "Remove part: a hologram needs at least one part", () -> {
-                    this.editor.creatorRemoveLayer(sel);
+                    this.editor.creatorRemoveSelection(sel);
                     toast("Removed " + layer.shortName());
                 });
         y += 16;
@@ -1612,7 +1623,7 @@ public final class HologramCreatorScreen extends Screen {
                     toast("Groups full: " + HologramGroup.MAX_GROUPS + " per hologram");
                     return;
                 }
-                String gid = this.editor.creatorAddGroup(sel);
+                String gid = this.editor.creatorAddGroupFromSelection(sel);
                 HologramGroup made = groupById(this.editor.creatorGroups(), gid);
                 if (made != null)
                     toast("New group " + made.name() + " with " + layer.shortName());
@@ -1620,7 +1631,7 @@ public final class HologramCreatorScreen extends Screen {
                     : "New group: this hologram has " + HologramGroup.MAX_GROUPS + " groups, the most it can hold";
         } else {
             button(g, mx, my, x + 5, y, half, 14, "Ungroup", false, true, () -> {
-                this.editor.creatorSetLayerGroup(sel, "");
+                this.editor.creatorSetSelectionGroup(sel, "");
                 toast("Ungrouped " + layer.shortName());
             }).tooltip = "Ungroup part: take " + layer.shortName() + " out of " + ownGroup.name();
         }
@@ -1633,7 +1644,7 @@ public final class HologramCreatorScreen extends Screen {
                 order.add(gr.id());
             int at = Math.max(0, order.indexOf(own));
             String next = order.get(Math.floorMod(at + dir(), order.size()));
-            this.editor.creatorSetLayerGroup(sel, next);
+            this.editor.creatorSetSelectionGroup(sel, next);
             HologramGroup to = groupById(groups, next);
             toast(to == null ? "Ungrouped " + layer.shortName() : "Moved " + layer.shortName() + " into " + to.name());
         }).tooltip = any ? "Move into group: cycle " + layer.shortName() + " through the groups. Right-click goes back"
@@ -1740,7 +1751,61 @@ public final class HologramCreatorScreen extends Screen {
 
     /** Height of the "Editing N parts" line over the bottom bar; 0 with a single selection. */
     private int multiBannerHeight() {
-        return !this.editor.creatorRootSelected() && this.editor.creatorSelectionCount() > 1 ? 12 : 0;
+        return !this.editor.creatorRootSelected() && this.editor.creatorSelectionCount() > 1 ? 12 + kindRowHeight(this.dockW - 16) : 0;
+    }
+
+    private static final int KIND_GAP = 3;
+
+    private String kindChipText(String label, int w) {
+        return ellipsize(label, Math.max(10, w - 10));
+    }
+
+    /** Height of the kind chip row under the banner for a row {@code w} wide (chips wrap); 0 when it is not shown. */
+    private int kindRowHeight(int w) {
+        List<HologramScreen.KindChip> chips = this.editor.creatorKindChips();
+        if (chips.size() < 2)
+            return 0;
+        int lines = 1, x = 0;
+        for (HologramScreen.KindChip c : chips) {
+            int cw = Math.min(w, this.font.width(kindChipText(c.label(), w)) + 10);
+            if (x > 0 && x + cw > w) {
+                lines++;
+                x = 0;
+            }
+            x += cw + KIND_GAP;
+        }
+        return lines * ROW + 1;
+    }
+
+    /**
+     * One chip per kind in the selection ("Text (1)", "Block (2)", "Group (1)"): a click makes the first part of that
+     * kind the main item, so its own controls show, while the selection stays whole. Returns the height used.
+     */
+    private int drawKindRow(GuiGraphics g, int mx, int my, int x, int y, int w) {
+        List<HologramScreen.KindChip> chips = this.editor.creatorKindChips();
+        if (chips.size() < 2)
+            return 0;
+        int cx = x, cy = y;
+        for (HologramScreen.KindChip c : chips) {
+            String label = kindChipText(c.label(), w);
+            int cw = Math.min(w, this.font.width(label) + 10);
+            if (cx > x && cx + cw > x + w) {
+                cx = x;
+                cy += ROW;
+            }
+            String uid = c.uid(), gid = c.groupId();
+            Hit h = chip(g, mx, my, cx, cy, cw, label, c.current(), () -> {
+                if (uid != null)
+                    this.editor.creatorMakePrimaryPart(uid);
+                else if (gid != null)
+                    this.editor.creatorMakePrimaryGroup(gid);
+            });
+            h.noUndo = true;
+            h.tooltip = "Kind: " + c.label() + (c.current() ? " (shown)" : "")
+                    + ". Click to show this kind's own controls. The selection stays, and edits reach the parts of this kind too.";
+            cx += cw + KIND_GAP;
+        }
+        return cy + ROW + 1 - y;
     }
 
     /** "Editing 3 parts" / "Editing 2 parts, 1 group", shortened until it fits {@code max} pixels. */
@@ -1780,11 +1845,12 @@ public final class HologramCreatorScreen extends Screen {
         return null;
     }
 
-    private void drawMultiBanner(GuiGraphics g, int x, int y, int w, String what, boolean withApplies) {
+    private void drawMultiBanner(GuiGraphics g, int mx, int my, int x, int y, int w, String what, boolean withApplies) {
         String t = multiBannerText(w, withApplies);
         this.drawnBanners.put(what, t);
         g.drawString(this.font, t, x, y + 1, GOLD, false);
         noteFit(what, x, x + this.font.width(t), x, x + w);
+        drawKindRow(g, mx, my, x, y + 12, w);
         Hit h = hit(x, y, w, 11);
         h.tooltip = "Several items are selected: pose, colour, glow, looks and effects change all of them. "
                 + "Text, picture, mob and style settings reach only parts of the same kind. Shift/Ctrl-click a row to add or remove one.";
@@ -1812,7 +1878,7 @@ public final class HologramCreatorScreen extends Screen {
         int x = this.dockX + 8, w = this.dockW - 16, y = this.dockY + 8;
         panel(g, this.dockX, this.dockY, this.dockW, this.dockH);
         if (multiBannerHeight() > 0) {
-            drawMultiBanner(g, x, y - 2, w, "dock banner", true);
+            drawMultiBanner(g, mx, my, x, y - 2, w, "dock banner", true);
             y += multiBannerHeight();
         }
         if (this.editor.creatorRootSelected()) {
@@ -2175,12 +2241,12 @@ public final class HologramCreatorScreen extends Screen {
         int bx = x + w - 8;
         bx -= 14;
         iconButton(g, mx, my, bx, iy, 14, 13, "✕", layers.size() > 1 && sel >= 0, "Remove layer (Del)", () -> {
-            this.editor.creatorRemoveLayer(this.editor.creatorSelectedLayer());
+            this.editor.creatorRemoveSelection(this.editor.creatorSelectedLayer());
             this.expanded = -1;
         });
         bx -= 16;
         iconButton(g, mx, my, bx, iy, 14, 13, "⧉", sel >= 0 && layers.size() < HologramLayer.MAX_LAYERS,
-                "Duplicate layer (Ctrl+D)", () -> this.editor.creatorDuplicateLayer(this.editor.creatorSelectedLayer()));
+                "Duplicate layer (Ctrl+D)", () -> this.editor.creatorDuplicateSelection(this.editor.creatorSelectedLayer()));
         bx -= 16;
         iconButton(g, mx, my, bx, iy, 14, 13, "\u2316", layers.size() < HologramLayer.MAX_LAYERS,
                 "Grab from world: click a block or mob (Shift = several)", () -> this.editor.creatorGrab(this));
@@ -2250,10 +2316,7 @@ public final class HologramCreatorScreen extends Screen {
             String eye = layer.visible() ? "◉" : "○";
             g.drawString(this.font, eye, x + 7, ry + 4, layer.visible() ? TEXT : FAINT, false);
             Hit eyeHit = hit(x + 5, ry, 11, 15);
-            eyeHit.click = () -> {
-                this.editor.creatorPushUndo();
-                this.editor.creatorUpdateLayerOnly(li, l -> l.withVisible(!l.visible()));
-            };
+            eyeHit.click = () -> this.editor.creatorToggleLayerEye(li);
             eyeHit.tooltip = layer.visible() ? "Hide layer" : "Show layer";
             drawLayerIcon(g, layer, x + 18, ry);
             int fx = layer.effects().size();
@@ -2290,8 +2353,7 @@ public final class HologramCreatorScreen extends Screen {
                     this.editor.creatorOpenPicker(this);
             };
             row.rightClick = () -> {
-                this.editor.creatorPushUndo();
-                this.editor.creatorUpdateLayerOnly(li, l -> l.withVisible(!l.visible()));
+                this.editor.creatorToggleLayerEye(li);
                 toast(layer.visible() ? "Hidden " + fullName : "Visible " + fullName);
             };
             if (showMove) {
@@ -2485,8 +2547,8 @@ public final class HologramCreatorScreen extends Screen {
         List<HologramEffect> effects = this.editor.creatorEffects();
 
         if (this.editor.creatorSelectionCount() > 1) {
-            drawMultiBanner(g, cx, y, cw, "drawer banner", false);
-            y += 13;
+            drawMultiBanner(g, mx, my, cx, y, cw, "drawer banner", false);
+            y += 13 + kindRowHeight(cw);
         }
         y = section(g, mx, my, Section.SHAPE, "SHAPE", cx, y, cw);
         if (!collapsed.contains(Section.SHAPE))
@@ -2551,12 +2613,13 @@ public final class HologramCreatorScreen extends Screen {
             if (gid.equals(l.groupId()))
                 count++;
         String cap = count + (count == 1 ? " part" : " parts") + " move, turn and glow together";
-        if (this.editor.creatorSelectionCount() > 1) {
-            drawMultiBanner(g, x, y + 1, w, "drawer banner", false);
+        boolean banner = this.editor.creatorSelectionCount() > 1;
+        if (banner) {
+            drawMultiBanner(g, mx, my, x, y + 1, w, "drawer banner", false);
         } else {
             g.drawString(this.font, ellipsize(cap, w), x, y + 2, FAINT, false);
         }
-        y += 13;
+        y += 13 + (banner ? kindRowHeight(w) : 0);
         int hw = (w - 4) / 2;
         chip(g, mx, my, x, y, hw, "Glow" + mix(HologramScreen.Mixed.GLOW), group.fullbright(), () -> {
             this.editor.creatorPushUndo();
@@ -4873,7 +4936,7 @@ public final class HologramCreatorScreen extends Screen {
             if (!this.editor.creatorRootSelected() && this.editor.creatorSelectedGroup() == null && sel >= 0 && sel < layers.size()) {
                 if (layers.size() > 1) {
                     String removed = layers.get(sel).shortName();
-                    this.editor.creatorRemoveLayer(sel);
+                    this.editor.creatorRemoveSelection(sel);
                     this.expanded = -1;
                     this.hsvSource = -1;
                     toast("Removed " + removed);
@@ -4887,7 +4950,7 @@ public final class HologramCreatorScreen extends Screen {
             int sel = this.editor.creatorSelectedLayer();
             List<HologramLayer> layers = this.editor.creatorLayers();
             if (!this.editor.creatorRootSelected() && sel >= 0 && layers.size() < HologramLayer.MAX_LAYERS) {
-                this.editor.creatorDuplicateLayer(sel);
+                this.editor.creatorDuplicateSelection(sel);
                 toast("Duplicated layer");
                 return true;
             }
@@ -7204,6 +7267,11 @@ public final class HologramCreatorScreen extends Screen {
         return this.tlGameClock;
     }
 
+    /** Scrolls the strip's lane list so row {@code rows} is the first one shown (clamped when drawn). */
+    public void devTlScroll(int rows) {
+        this.tlScroll = Math.max(0, rows);
+    }
+
     public void devExpand(HologramTimeline.TargetKind kind, String id, boolean open) {
         if (open)
             tlExpanded.add(kind.name() + ":" + id);
@@ -7918,15 +7986,14 @@ public final class HologramCreatorScreen extends Screen {
         devMultiKey = on;
     }
 
-    /** Dev checks: press a part row (by 0-based part index) through the real mouse path; false when it is not listed. */
-    public boolean devClickPart(int layerIndex, boolean multi) {
-        String name = null;
+    /** The drawn list row of part {@code layerIndex}: rows are listed in part order, so same-named parts count off in turn. */
+    @Nullable
+    private Hit partRowHit(int layerIndex) {
         List<HologramLayer> layers = this.editor.creatorLayers();
         if (layerIndex < 0 || layerIndex >= layers.size())
-            return false;
-        name = layers.get(layerIndex).shortName();
+            return null;
+        String name = layers.get(layerIndex).shortName();
         String prefix = "Part: " + name;
-        // Two parts can share a name (two oak stairs): rows are listed in part order, so the k-th row is the k-th part of that name.
         int nth = 0;
         for (PartRow row : partRows(layers, this.editor.creatorGroups())) {
             if (row.layer == layerIndex)
@@ -7938,22 +8005,68 @@ public final class HologramCreatorScreen extends Screen {
         for (Hit h : this.hits)
             if (h.tooltip != null && h.tooltip.startsWith(prefix) && h.drag != null)
                 rows.add(h);
-        if (!rows.isEmpty()) {
-            Hit h = rows.get(Math.min(nth, rows.size() - 1));
-            double cx = h.x + h.w / 2.0, cy = h.y + h.h / 2.0;
-            if (!h.contains(cx, cy))
-                return false;
-            boolean before = devMultiKey;
-            devMultiKey = multi;
-            try {
-                mouseClicked(cx, cy, 0);
-                mouseReleased(cx, cy, 0);
-            } finally {
-                devMultiKey = before;
-            }
-            return true;
+        return rows.isEmpty() ? null : rows.get(Math.min(nth, rows.size() - 1));
+    }
+
+    @Nullable
+    private Hit groupRowHit(String gid) {
+        for (int i = this.hits.size() - 1; i >= 0; i--) {
+            Hit h = this.hits.get(i);
+            if (h.tooltip == null || h.drag == null || !h.tooltip.startsWith("Group: "))
+                continue;
+            for (HologramGroup cand : this.editor.creatorGroups())
+                if (cand.id().equals(gid) && h.tooltip.startsWith("Group: " + cand.name() + " ("))
+                    return h;
         }
-        return false;
+        return null;
+    }
+
+    /**
+     * Dev checks: press (and release) the list row of part {@code layerIndex} through the real mouse path, holding
+     * Shift/Ctrl when {@code multi}. False when its row is not on screen.
+     */
+    public boolean devClickPart(int layerIndex, boolean multi) {
+        return devPressPart(layerIndex, multi, 0);
+    }
+
+    /** Same with a mouse button: 1 = right-click (removes the part, or the whole selection when the row is part of one). */
+    public boolean devPressPart(int layerIndex, boolean multi, int button) {
+        Hit h = partRowHit(layerIndex);
+        if (h == null)
+            return false;
+        double cx = h.x + h.w / 2.0, cy = h.y + h.h / 2.0;
+        if (!h.contains(cx, cy))
+            return false;
+        boolean before = devMultiKey;
+        devMultiKey = multi;
+        try {
+            mouseClicked(cx, cy, button);
+            mouseReleased(cx, cy, button);
+        } finally {
+            devMultiKey = before;
+        }
+        return true;
+    }
+
+    /** Dev checks: press part {@code layerIndex}'s row, drag in steps onto group {@code gid}'s header and release there. */
+    public boolean devDragPartToGroup(int layerIndex, String gid) {
+        Hit from = partRowHit(layerIndex), to = groupRowHit(gid);
+        if (from == null || to == null)
+            return false;
+        double fx = from.x + from.w / 2.0, fy = from.y + from.h / 2.0, tx = to.x + to.w / 2.0, ty = to.y + to.h / 2.0;
+        mouseClicked(fx, fy, 0);
+        for (int st = 1; st <= 6; st++)
+            mouseDragged(fx + (tx - fx) * st / 6.0, fy + (ty - fy) * st / 6.0, 0, 0, 0);
+        mouseReleased(tx, ty, 0);
+        return true;
+    }
+
+    /** Dev checks: the kind chips the banner row offers ("Text (1)", "Block (2)", "Group (1)"), the shown one first marked with *. */
+    public List<String> devKindChips() {
+        List<String> out = new ArrayList<>();
+        for (HologramScreen.KindChip c : this.editor.creatorKindChips())
+            out.add(c.label() + (c.current() ? "*" : ""));
+        return out;
     }
 
     /** Dev checks: press a group header (by group id) through the real mouse path; false when it is not listed. */
