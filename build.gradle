@@ -290,6 +290,17 @@ neoForge {
                 systemProperty 'foxstweaks.multiPrimaryOnly', 'true'
         }
 
+        // Dev-only check of the batch-G simple Creator features (client/dev/HologramSimpleGCheck): music links, typed timeline
+        // values and curve handles over several parts, the kind chip row, Remove / Duplicate / group / eye on the whole
+        // selection. Mutation run: -PprimaryOnly switches every multi-item path off (edits, music, actions, gizmo).
+        hologramSimpleGCheck {
+            client()
+            gameDirectory = file('run-hologram-simple-g')
+            systemProperty 'foxstweaks.hologramSimpleGCheck', 'true'
+            if (project.hasProperty('primaryOnly'))
+                systemProperty 'foxstweaks.multiPrimaryOnly', 'true'
+        }
+
         // Dev-only check of player-attached holograms (client/dev/HologramAttachCheck): attach, 1st-person hide,
         // 3rd-person render + tracking, follow modes, Overworld->Nether travel, detach.
         hologramAttachCheck {
