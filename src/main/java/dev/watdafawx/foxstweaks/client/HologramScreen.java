@@ -3771,6 +3771,14 @@ public class HologramScreen extends Screen {
         moveLayer(index, delta);
     }
 
+    void creatorToggleSolo(int index) {
+        toggleSoloLayer(index);
+    }
+
+    boolean creatorSoloed(int index) {
+        return this.soloLayerIndex == index;
+    }
+
     // The 3D gizmo (Move / Rotate / Scale handles over the hologram), shared with the Creator so both editors
     // drag the same selected layer through the same maths.
 

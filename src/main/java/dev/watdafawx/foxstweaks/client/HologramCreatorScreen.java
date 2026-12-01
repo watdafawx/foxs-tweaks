@@ -473,6 +473,7 @@ public final class HologramCreatorScreen extends Screen {
     private static boolean simpleDrawer;
     /** The drawer sits beside the bottom bar; false = it ends above the bar because the screen is too narrow. */
     private boolean drawerSide;
+    private int partsScroll;
 
     public static void devDrawer(boolean open) {
         simpleDrawer = open;
@@ -756,19 +757,29 @@ public final class HologramCreatorScreen extends Screen {
         int sel = this.editor.creatorSelectedLayer();
         boolean root = this.editor.creatorRootSelected();
         int x = this.leftX, w = this.leftW, top = this.panelTop + 18;
-        int shown = Math.min(layers.size(), Math.max(1, (this.dockY - top - 60) / 16));
-        this.partsH = 18 + 14 + 16 * (layers.size() > 1 ? 1 : 0) + shown * 16 + 20;
+        boolean tools = !root && sel >= 0 && sel < layers.size();
+        int fit = Math.max(1, (this.dockY - top - 60 - (tools ? 18 : 0)) / 16);
+        int shown = Math.min(layers.size(), fit);
+        int maxScroll = Math.max(0, layers.size() - shown);
+        this.partsScroll = Mth.clamp(this.partsScroll, 0, maxScroll);
+        this.partsH = 18 + 6 + 16 * (layers.size() > 1 ? 1 : 0) + shown * 16 + 20 + (tools ? 18 : 0);
         panel(g, x, top, w, this.partsH);
         this.partsH += 18;
         int y = top + 5;
         g.drawString(this.font, "PARTS", x + 7, y, MUTED, false);
+        if (maxScroll > 0) {
+            String more = (this.partsScroll + 1) + "-" + (this.partsScroll + shown) + "/" + layers.size();
+            g.drawString(this.font, more, x + w - 7 - this.font.width(more), y, FAINT, false);
+        }
         y += 13;
         if (layers.size() > 1) {
             partRow(g, mx, my, x, y, w, root, "◈", "Everything", () -> this.editor.creatorSelectRoot())
                     .tooltip = "Part: Everything. Move, turn and resize all parts together";
             y += 16;
         }
-        for (int i = 0; i < shown; i++) {
+        int listTop = y;
+        for (int r = 0; r < shown; r++) {
+            int i = r + this.partsScroll;
             HologramLayer layer = layers.get(i);
             int li = i;
             boolean on = !root && i == sel;
@@ -777,7 +788,15 @@ public final class HologramCreatorScreen extends Screen {
                 this.hsvSource = -1;
             });
             drawLayerIcon(g, layer, x + 4, y);
-            h.tooltip = "Part: " + layer.shortName() + (layers.size() > 1 ? " · right-click removes" : "");
+            if (!layer.visible()) {
+                // Hidden parts stay in the list, dimmed and struck through, so they can be shown again.
+                g.fill(x + 3, y, x + w - 3, y + 15, 0x80101418);
+                g.fill(x + 23, y + 7, x + 23 + Math.min(this.font.width(layer.shortName()), w - 28), y + 8, FAINT);
+            }
+            if (this.editor.creatorSoloed(li))
+                g.drawString(this.font, "◎", x + w - 12, y + 4, ACCENT, false);
+            h.tooltip = "Part: " + layer.shortName() + (layer.visible() ? "" : " (hidden)")
+                    + (layers.size() > 1 ? " · right-click removes" : "");
             if (layers.size() > 1)
                 h.rightClick = () -> {
                     this.editor.creatorRemoveLayer(li);
@@ -785,6 +804,13 @@ public final class HologramCreatorScreen extends Screen {
                 };
             y += 16;
         }
+        if (maxScroll > 0) {
+            Hit scroller = hit(x, listTop, w, shown * 16);
+            scroller.wheel = d -> this.partsScroll = Mth.clamp(this.partsScroll - (int) Math.signum(d), 0, maxScroll);
+            scrollbar(g, x + w - 4, listTop, shown * 16, this.partsScroll * 16, maxScroll * 16);
+        }
+        if (tools)
+            y = partTools(g, mx, my, x, y + 2, w, layers, sel);
         y += 3;
         boolean can = layers.size() < HologramLayer.MAX_LAYERS;
         boolean hover = can && mx >= x + 5 && mx < x + w - 5 && my >= y && my < y + 15;
@@ -796,6 +822,48 @@ public final class HologramCreatorScreen extends Screen {
         h.tooltip = can ? "Add a part: text, block, mob, picture, effect" : "This hologram is full";
         if (can)
             h.click = () -> this.addOpen = true;
+    }
+
+    /** One strip of actions for the selected part: order, copy, hide, solo, remove. Returns the y below it. */
+    private int partTools(GuiGraphics g, int mx, int my, int x, int y, int w, List<HologramLayer> layers, int sel) {
+        HologramLayer layer = layers.get(sel);
+        boolean visible = layer.visible();
+        boolean solo = this.editor.creatorSoloed(sel);
+        boolean can = layers.size() < HologramLayer.MAX_LAYERS;
+        int n = 6, gap = 2;
+        int bw = (w - 10 - gap * (n - 1)) / n;
+        int bx = x + 5;
+        iconButton(g, mx, my, bx, y, bw, 14, "▲", sel > 0, "Part up: draw earlier in the list",
+                () -> this.editor.creatorMoveLayer(sel, -1));
+        bx += bw + gap;
+        iconButton(g, mx, my, bx, y, bw, 14, "▼", sel < layers.size() - 1, "Part down: draw later in the list",
+                () -> this.editor.creatorMoveLayer(sel, 1));
+        bx += bw + gap;
+        iconButton(g, mx, my, bx, y, bw, 14, "⧉", can, can ? "Duplicate part (Ctrl+D)" : "Duplicate part: this hologram is full",
+                () -> {
+                    this.editor.creatorDuplicateLayer(sel);
+                    toast("Copied " + layer.shortName());
+                });
+        bx += bw + gap;
+        iconButton(g, mx, my, bx, y, bw, 14, visible ? "●" : "○", true,
+                visible ? "Hide part (it stays in the list)" : "Show part again", () -> {
+                    this.editor.creatorPushUndo();
+                    this.editor.creatorUpdateLayer(sel, l -> l.withVisible(!l.visible()));
+                    toast((visible ? "Hidden " : "Visible ") + layer.shortName());
+                });
+        bx += bw + gap;
+        iconButton(g, mx, my, bx, y, bw, 14, "◎", true,
+                solo ? "Solo off: show every part again" : "Solo: show only this part while editing",
+                () -> this.editor.creatorToggleSolo(sel));
+        if (solo)
+            outline(g, bx, y, bw, 14, ACCENT);
+        bx += bw + gap;
+        iconButton(g, mx, my, bx, y, bw, 14, "✕", layers.size() > 1,
+                layers.size() > 1 ? "Remove part" : "Remove part: a hologram needs at least one part", () -> {
+                    this.editor.creatorRemoveLayer(sel);
+                    toast("Removed " + layer.shortName());
+                });
+        return y + 16;
     }
 
     private Hit partRow(GuiGraphics g, int mx, int my, int x, int y, int w, boolean on, @Nullable String glyph, String name,
@@ -822,7 +890,7 @@ public final class HologramCreatorScreen extends Screen {
         this.dockX = areaL + (areaR - areaL - this.dockW) / 2;
         HologramLayer layer = selectedLayer();
         boolean text = !this.editor.creatorRootSelected() && layer != null && layer.kind() == HologramLayer.Kind.TEXT;
-        this.dockH = text ? 8 + 15 + 4 + 32 + 4 + fontRows(this.dockW - 16) * (ROW + 1) + 1 + ROW + 2 + ROW + 6
+        this.dockH = text ? 8 + 15 + 4 + 32 + 4 + fontRows(this.dockW - 16) * (ROW + 1) + 1 + ROW + 2 + ROW + 6 + (motionOwnRow(this.dockW - 16) ? ROW + 2 : 0)
                 : this.editor.creatorRootSelected() ? 8 + ROW + 4 + ROW + 4 : 8 + ROW + 4 + ROW + 4 + ROW + 6;
         this.dockY = this.height - 8 - this.dockH;
     }
@@ -982,6 +1050,15 @@ public final class HologramCreatorScreen extends Screen {
     private static final String FONT_VALUES = "mc|sans|block|serif|mono|script|round|tube";
     private static final String FONT_NAMES = "Minecraft|Sans|Block|Serif|Mono|Script|Round|Tube";
 
+    /** Motion chips go on their own full-width row when five of them beside the size slider would cut their names. */
+    private boolean motionOwnRow(int w) {
+        int mw = w - (w - 8) * 45 / 100 - 8;
+        int widest = 0;
+        for (String name : MOTION_NAMES)
+            widest = Math.max(widest, this.font.width(name));
+        return mw / MOTION_NAMES.length - 5 < widest;
+    }
+
     /** The dock's font row: one row of eight when wide enough to read "Minecraft", else two of four. */
     private static int fontRows(int w) {
         return w - LABEL_W >= 8 * 52 ? 1 : 2;
@@ -1054,9 +1131,12 @@ public final class HologramCreatorScreen extends Screen {
         y = swatches(g, mx, my, layer, sel, x, y, w, "Colour", "color", "FFFFFF", false, null) + 2;
 
         // size + motion
-        int half = (w - 8) * 45 / 100;
+        boolean ownRow = motionOwnRow(w);
+        int half = ownRow ? w : (w - 8) * 45 / 100;
         propSlider(g, mx, my, layer, sel, x, y, half, "Size", "size", 0.5F, 0.1F, 4.0F, 0.05F, "Simple size: letter height in blocks.");
-        int mxs = x + half + 8, mw = w - half - 8;
+        int mxs = ownRow ? x : x + half + 8, mw = ownRow ? w : w - half - 8;
+        if (ownRow)
+            y += ROW + 2;
         int cur = motionOf(layer);
         int segW = mw / MOTION_NAMES.length;
         for (int i = 0; i < MOTION_NAMES.length; i++) {

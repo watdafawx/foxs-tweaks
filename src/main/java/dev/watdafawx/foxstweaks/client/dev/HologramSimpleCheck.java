@@ -59,6 +59,12 @@ public final class HologramSimpleCheck {
         scenarios();
     }
 
+    private static String orderBefore = "";
+
+    private static String kinds() {
+        return layers().stream().map(l -> l.kind() + ":" + l.id()).toList().toString();
+    }
+
     private static HologramCreatorScreen creator() {
         return Minecraft.getInstance().screen instanceof HologramCreatorScreen c ? c : null;
     }
@@ -210,6 +216,27 @@ public final class HologramSimpleCheck {
         add(2, () -> click("Part: Caf"));
         add(8, () -> shot("simple-s3-text.png"));
         add(2, () -> guiScale(2));
+
+        // ---- part actions: duplicate, reorder, hide, solo, remove ----
+        add(2, () -> click("Part: Caf"));
+        add(4, () -> click("Duplicate part"));
+        add(4, () -> check("duplicate adds a second text part", layers().size() == 5
+                && layers().stream().filter(l -> l.kind() == HologramLayer.Kind.TEXT).count() == 2, layers().toString()));
+        add(2, () -> {
+            orderBefore = kinds();
+            click("Part down");
+        });
+        add(4, () -> check("Part down reorders", !kinds().equals(orderBefore), orderBefore + " -> " + kinds()));
+        add(2, () -> click("Hide part"));
+        add(4, () -> check("Hide part hides one part", layers().stream().filter(l -> !l.visible()).count() == 1, layers().toString()));
+        add(8, () -> shot("simple-s2-part-hidden.png"));
+        add(2, () -> click("Show part again"));
+        add(4, () -> check("Show part again", layers().stream().allMatch(HologramLayer::visible), layers().toString()));
+        add(2, () -> click("Solo: show only"));
+        add(8, () -> shot("simple-s2-part-solo.png"));
+        add(2, () -> click("Solo off"));
+        add(2, () -> click("Remove part"));
+        add(4, () -> check("Remove part removes the copy", layers().size() == 4, layers().toString()));
 
         // ---- Advanced and back, nothing lost ----
         add(4, () -> click("Advanced editor"));
