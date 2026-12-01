@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.75.0
+
+- **Part actions in the simple editor:** select a part and a strip under the list moves it up or down, duplicates it, hides or shows it, solos it (only that part shows while editing) or removes it. Hidden parts stay in the list, dimmed. Long part lists scroll with the mouse wheel.
+- **New block browser:** the picker for blocks, mobs, particles, items and effects now matches the simple editor: one panel over the world, kind tabs, filter chips, a tile grid (right-click a tile for favourite) and *Pick* / *Add as new* / *Cancel*. Fits GUI scales 2 to 4 without cut text.
+- **Trim pictures and videos in game:** GIFs, animated PNGs and videos longer than the server allows open a trim screen (start and length sliders, previews of the first and last frame) before upload. The *Trim* button in the picture library opens it for any clip. Server-side video conversion uses the chosen window.
+- **Picture library restyled** to match the simple editor, with duration badges, hover playback and a highlighted two-step delete.
+- **Fixes:** the hologram hint shown while holding the wand now sits under the crosshair instead of over modded health/armour bars; motion chips in the text bar no longer cut their names at large GUI scales.
+
 ## 1.74.1
 
 - **Game particles stretch per axis too:** *Height* (bottom bar) and *Width* / *Depth* (All settings) now shape the area a game particle part emits from, so a tall thin column of smoke over a chimney or train works. *Size* still scales all three.
