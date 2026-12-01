@@ -6,6 +6,10 @@
 - Selecting a group opens *All settings* for it: glow, visibility, place (move and turn), size, colour, effects, motion and music. The bottom bar gets size, glow, spin and float for the group.
 - With *◆ Timeline* open, each group has its own lane. *Key*, auto-key, moving keys and the eye button work there as they do for parts.
 - Every group action can be undone. When a hologram already has 8 groups, adding another shows a message instead of being dropped without one.
+- **Simple editor reaches what only the old editors had:** the top bar gets a visible Play/Pause and a *…* menu (Frame camera, Restart clock T=0, editor GUI scale, Copy/Paste part, Copy/Paste hologram, Wand paste ×N, Place copy beside me); at narrow widths the bar switches to short labels and moves the rest into the menu instead of running off the screen.
+- **All settings, part:** a *Convert old spin/hover* chip for parts saved with the old fields, *Copy stack* / *Paste stack* for the effect stack, From/To colour swatches for a tint that sits next to a gradient, picture settings (width, height, front-only or both sides, play mode, speed, start) and a model *Start* offset.
+- **All settings, whole hologram:** *Ease* (how long the walk-in reveal takes) and the music presets plus the full music panel for the whole hologram. The drawer's timeline line now says where keyframes are edited and opens the strip when clicked.
+- **Fixes:** the Minecraft font chip and the *Letters* tab no longer cut their labels at large GUI scales; the whole-hologram timeline note no longer ends mid-word.
 
 ## 1.76.0
 
