@@ -134,6 +134,8 @@ public final class HologramCreatorScreen extends Screen {
         @Nullable String tooltip;
         /** Pressing it is not an edit: no undo step (scrubbing, selecting). */
         boolean noUndo;
+        /** Set on a slider's value text: the slider's label, so a dev check can find the number box's trigger. */
+        @Nullable String numLabel;
         /** Vertical clip the hit was drawn under: a row half scrolled out must not steal clicks below it. */
         int clipTop = Integer.MIN_VALUE, clipBottom = Integer.MAX_VALUE;
 
@@ -152,6 +154,105 @@ public final class HologramCreatorScreen extends Screen {
     @FunctionalInterface
     private interface DragFn {
         void at(double mx, double my);
+    }
+
+    /**
+     * What typing a number into a slider needs: the range a typed value is clamped to (display units, the widest the
+     * slider itself accepts), the value now, and how to apply a value. {@code apply} must not push undo.
+     */
+    private record Num(double min, double max, double cur, DoubleConsumer apply) {
+    }
+
+    // ---- typed numbers: one box shared by every slider ----
+    private static final int NUM_BAD = 0xFFE5484D;
+    private static final java.util.regex.Pattern NUM_TEXT = java.util.regex.Pattern.compile(
+            "^\\s*([+-]?(?:\\d+\\.?\\d*|\\.\\d+))\\s*(?:°|deg|x|×|m|s|hz|%|/s|b/s|blocks?)?\\s*$",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+    private EditBox numberBox;
+    /** Which slider the box is open on (label, x, y of the row) or null; the slider drawing that row owns the box. */
+    @Nullable
+    private String numKey;
+    /** The open slider's Num, refreshed every frame it is drawn so its setter is never older than the frame. */
+    @Nullable
+    private Num numActive;
+    private String numLabel = "";
+    private boolean numShown;
+    private String lastNumClick = "";
+    private long lastNumClickMs;
+
+    /** "1.5", "-3", "45°", "2x", "1,5" -> the number; null for anything else. */
+    @Nullable
+    static Double parseNumber(@Nullable String text) {
+        if (text == null)
+            return null;
+        var m = NUM_TEXT.matcher(text.replace(',', '.'));
+        if (!m.matches())
+            return null;
+        try {
+            double v = Double.parseDouble(m.group(1));
+            return Double.isFinite(v) ? v : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private static String trimNumber(double v) {
+        String s = String.format(Locale.ROOT, "%.3f", v);
+        if (s.indexOf('.') >= 0) {
+            s = s.replaceAll("0+$", "");
+            if (s.endsWith("."))
+                s = s.substring(0, s.length() - 1);
+        }
+        return s.equals("-0") ? "0" : s;
+    }
+
+    private void openNumber(String key, String label, Num num) {
+        if (this.renamingGroup != null)
+            commitRename();
+        this.hexBox.setFocused(false);
+        this.textBox.setFocused(false);
+        this.numKey = key;
+        this.numLabel = label;
+        this.numActive = num;
+        this.numberBox.setValue(trimNumber(num.cur()));
+        this.numberBox.moveCursorToEnd(false);
+        this.numberBox.setHighlightPos(0);
+        setFocused(this.numberBox);
+        this.numberBox.setFocused(true);
+    }
+
+    private void closeNumber() {
+        this.numKey = null;
+        this.numActive = null;
+        this.numberBox.setFocused(false);
+        if (getFocused() == this.numberBox)
+            setFocused(null);
+    }
+
+    /** Applies what was typed (clamped, one undo step) and closes the box; bad text just closes it. */
+    private void commitNumber() {
+        Num n = this.numActive;
+        String text = this.numberBox.getValue();
+        String label = this.numLabel;
+        closeNumber();
+        Double v = parseNumber(text);
+        if (n == null || v == null)
+            return;
+        double c = Mth.clamp(v, n.min(), n.max());
+        if (Math.abs(c - n.cur()) < 1.0E-6)
+            return;
+        this.editor.creatorPushUndo();
+        n.apply().accept(c);
+        this.hsvSource = -1;
+        if (Math.abs(c - v) > 1.0E-9)
+            toast(label + " limited to " + trimNumber(c));
+    }
+
+    private void syncNumberBox() {
+        this.numberBox.visible = this.numShown;
+        if (!this.numShown && this.numKey != null)
+            closeNumber(); // the slider scrolled away or its row changed under the box
+        this.numShown = false;
     }
 
     private final HologramScreen editor;
@@ -244,6 +345,14 @@ public final class HologramCreatorScreen extends Screen {
         this.groupBox.setTextColor(TEXT);
         this.groupBox.visible = false;
         addRenderableWidget(this.groupBox);
+        this.numberBox = new EditBox(this.font, 0, 0, 50, 10, Component.literal("number"));
+        this.numberBox.setBordered(false);
+        this.numberBox.setMaxLength(14);
+        this.numberBox.setTextColor(TEXT);
+        this.numberBox.visible = false;
+        this.numKey = null;
+        this.numActive = null;
+        addRenderableWidget(this.numberBox);
         ensureWheelTexture();
     }
 
@@ -278,7 +387,7 @@ public final class HologramCreatorScreen extends Screen {
         this.fits.clear();
         layoutBar();
         HologramCamera.setAnchor(this.editor.creatorTargetCenter());
-        HologramCamera.setMovementBlocked(this.hexBox.isFocused() || this.textBox.isFocused() || this.groupBox.isFocused() || this.activeDrag != null
+        HologramCamera.setMovementBlocked(this.hexBox.isFocused() || this.textBox.isFocused() || this.groupBox.isFocused() || this.numberBox.isFocused() || this.activeDrag != null
                 || this.editor.creatorGizmoDragging() || insidePanels(mx, my));
         renderBackground(g, mx, my, pt);
         if (this.simple) {
@@ -309,6 +418,7 @@ public final class HologramCreatorScreen extends Screen {
 
         this.hexBox.visible = this.hexVisible;
         this.textBox.visible = this.textVisible;
+        syncNumberBox();
         super.render(g, mx, my, pt);
 
         if (this.toast != null && System.currentTimeMillis() < this.toastUntil) {
@@ -596,6 +706,7 @@ public final class HologramCreatorScreen extends Screen {
         this.groupBox.visible = this.groupBoxShown;
         if (!this.groupBoxShown && this.renamingGroup != null)
             commitRename(); // scrolled away or the list changed under it
+        syncNumberBox();
         super.render(g, mx, my, pt);
 
         if (this.toast != null && System.currentTimeMillis() < this.toastUntil) {
@@ -936,6 +1047,10 @@ public final class HologramCreatorScreen extends Screen {
     private int partDragFrom = -1;
     private double partDragY0;
     private boolean partDragMoved;
+    /** The group header being dragged in the list, or null; like a part drag it needs a few pixels of travel first. */
+    @Nullable
+    private String groupDragFrom;
+    private boolean groupDragMoved;
     private String lastHeaderClick = "";
     private long lastHeaderClickMs;
 
@@ -1041,6 +1156,21 @@ public final class HologramCreatorScreen extends Screen {
                 g.drawString(this.font, name, mx + 8, my - 2, TEXT, false);
             }
         }
+        if (this.groupDragFrom != null && this.groupDragMoved) {
+            GroupDrop drop = groupDropAt(mx, my, groups);
+            if (drop != null) {
+                DropRow d = drop.row;
+                if (d.layer < 0)
+                    g.fill(d.x, drop.before ? d.y - 1 : d.y + d.h - 1, d.x + d.w, drop.before ? d.y + 1 : d.y + d.h + 1, GOLD);
+                else
+                    outline(g, d.x, d.y, d.w, d.h, GOLD);
+            }
+            HologramGroup moving = groupById(groups, this.groupDragFrom);
+            if (moving != null) {
+                g.fill(mx + 6, my - 4, mx + 10 + this.font.width(moving.name()), my + 8, 0xE0201018);
+                g.drawString(this.font, moving.name(), mx + 8, my - 2, 0xFFE8D7A0, false);
+            }
+        }
         if (gsel != null && groupById(groups, gsel) != null)
             y = groupTools(g, mx, my, x, y + 2, w, groupById(groups, gsel), layers);
         else if (layerTools)
@@ -1079,8 +1209,9 @@ public final class HologramCreatorScreen extends Screen {
             g.fill(x + 2, y, x + 4, y + 15, GOLD);
         // The row itself selects (double-click renames); the small controls on it are drawn after so they win the click.
         Hit row = hit(x + 2, y, w - 4, 15);
-        row.tooltip = "Group: " + group.name() + " (" + count + (count == 1 ? " part" : " parts") + "). Double-click renames";
-        row.click = () -> {
+        row.tooltip = "Group: " + group.name() + " (" + count + (count == 1 ? " part" : " parts") + "). Double-click renames · drag onto another group to reorder";
+        // Press selects (and a second press renames); moving the mouse turns it into a drag that reorders the groups.
+        Runnable select = () -> {
             long now = System.currentTimeMillis();
             if (gid.equals(this.lastHeaderClick) && now - this.lastHeaderClickMs < 350L)
                 startRename(gid, group.name());
@@ -1093,6 +1224,17 @@ public final class HologramCreatorScreen extends Screen {
             this.hsvSource = -1;
         };
         row.noUndo = true;
+        row.drag = (ax, ay) -> {
+            if (this.groupDragFrom == null) {
+                this.groupDragFrom = gid;
+                this.partDragY0 = ay;
+                this.groupDragMoved = false;
+                select.run();
+                return;
+            }
+            if (Math.abs(ay - this.partDragY0) > 3.0)
+                this.groupDragMoved = true;
+        };
         this.dropRows.add(new DropRow(x + 2, y, w - 4, 15, gid, -1));
         String arrow = folded ? "▸" : "▾";
         g.drawString(this.font, arrow, x + 6, y + 4, GOLD, false);
@@ -1199,6 +1341,57 @@ public final class HologramCreatorScreen extends Screen {
         this.dropRows.add(new DropRow(x + 2, y, w - 4, 15, row.group, li));
     }
 
+    /** Where a dragged group header would land: the row under the mouse, and the insertion slot (index in the list now). */
+    private record GroupDrop(DropRow row, int slot, boolean before) {
+    }
+
+    @Nullable
+    private GroupDrop groupDropAt(double mx, double my, List<HologramGroup> groups) {
+        DropRow target = null;
+        for (DropRow d : this.dropRows)
+            if (d.contains(mx, my))
+                target = d;
+        if (target == null)
+            return null;
+        if (target.layer < 0) {
+            int at = indexOfGroupId(groups, target.group);
+            boolean before = my < target.y + target.h / 2.0;
+            return at < 0 ? null : new GroupDrop(target, before ? at : at + 1, before);
+        }
+        // A part of a group counts as the group itself, below it; an ungrouped part means "after every group".
+        if (target.group.isEmpty())
+            return new GroupDrop(target, groups.size(), false);
+        int at = indexOfGroupId(groups, target.group);
+        return at < 0 ? null : new GroupDrop(target, at + 1, false);
+    }
+
+    private static int indexOfGroupId(List<HologramGroup> groups, String id) {
+        for (int i = 0; i < groups.size(); i++)
+            if (groups.get(i).id().equals(id))
+                return i;
+        return -1;
+    }
+
+    /** Mouse released after a group header drag: move the group to the slot under the mouse (one undo step). */
+    private void finishGroupDrag(double mx, double my) {
+        String gid = this.groupDragFrom;
+        boolean moved = this.groupDragMoved;
+        this.groupDragFrom = null;
+        this.groupDragMoved = false;
+        if (!moved || gid == null)
+            return;
+        List<HologramGroup> groups = this.editor.creatorGroups();
+        int from = indexOfGroupId(groups, gid);
+        GroupDrop drop = groupDropAt(mx, my, groups);
+        if (from < 0 || drop == null)
+            return;
+        int to = drop.slot > from ? drop.slot - 1 : drop.slot;
+        if (to == from)
+            return;
+        this.editor.creatorMoveGroup(gid, to);
+        toast("Moved group " + groups.get(from).name() + (to == 0 ? " to the top" : to == groups.size() - 1 ? " to the bottom" : ""));
+    }
+
     /** Mouse released after a part drag: join the group under the mouse, or reorder inside the same group. */
     private void finishPartDrag(double mx, double my) {
         int from = this.partDragFrom;
@@ -1292,10 +1485,14 @@ public final class HologramCreatorScreen extends Screen {
         // Second strip: the part's group.
         String own = groupOf(layer, groups);
         HologramGroup ownGroup = groupById(groups, own);
-        int half = (w - 10 - gap) / 2;
+        // Not an even split: "Ungroup" / "+ Group" take what their text needs (the list is only 96 px wide at GUI 3 and 4),
+        // "Into ▸" gets the rest, and both labels are measured so neither is cut.
+        int intoNeed = this.font.width("Into ▸") + 6;
+        int half = Mth.clamp(this.font.width(ownGroup == null ? "+ Group" : "Ungroup") + 6, (w - 10 - gap) / 2,
+                Math.max((w - 10 - gap) / 2, w - 10 - gap - intoNeed));
         if (ownGroup == null) {
             boolean room = groups.size() < HologramGroup.MAX_GROUPS;
-            button(g, mx, my, x + 5, y, half, 14, ellipsize("+ Group", half - 4), false, true, () -> {
+            button(g, mx, my, x + 5, y, half, 14, "+ Group", false, true, () -> {
                 if (!room) {
                     toast("Groups full: " + HologramGroup.MAX_GROUPS + " per hologram");
                     return;
@@ -1307,13 +1504,13 @@ public final class HologramCreatorScreen extends Screen {
             }).tooltip = room ? "New group from part: " + layer.shortName() + " goes into a new group"
                     : "New group: this hologram has " + HologramGroup.MAX_GROUPS + " groups, the most it can hold";
         } else {
-            button(g, mx, my, x + 5, y, half, 14, ellipsize("Ungroup", half - 4), false, true, () -> {
+            button(g, mx, my, x + 5, y, half, 14, "Ungroup", false, true, () -> {
                 this.editor.creatorSetLayerGroup(sel, "");
                 toast("Ungrouped " + layer.shortName());
             }).tooltip = "Ungroup part: take " + layer.shortName() + " out of " + ownGroup.name();
         }
         boolean any = !groups.isEmpty();
-        button(g, mx, my, x + 5 + half + gap, y, w - 10 - half - gap, 14, ellipsize("Into ▸", w - 14 - half - gap), false, any, () -> {
+        button(g, mx, my, x + 5 + half + gap, y, w - 10 - half - gap, 14, "Into ▸", false, any, () -> {
             // Cycle: ungrouped -> first group -> ... -> last group -> ungrouped (right-click goes back).
             List<String> order = new ArrayList<>();
             order.add("");
@@ -1442,7 +1639,7 @@ public final class HologramCreatorScreen extends Screen {
             y = slider(g, mx, my, x, y, w, "Size", String.format(Locale.ROOT, "%.2f×", s), (s - 0.1F) / 3.9F, ACCENT, false,
                     v -> this.editor.creatorSetTargetScale(round(0.1F + (float) v * 3.9F, 0.05F)),
                     d -> this.editor.creatorSetTargetScale(Mth.clamp(this.editor.creatorTargetScale() + (float) d * wheelStep(0.05F), 0.05F, 8.0F)),
-                    "Simple size: the whole hologram. Drag or scroll.");
+                    "Simple size: the whole hologram. Drag or scroll.", targetScaleNum(0.05));
             return;
         }
         HologramGroup group = selectedGroup();
@@ -1490,7 +1687,7 @@ public final class HologramCreatorScreen extends Screen {
         slider(g, mx, my, x, y, sw, "Size", String.format(Locale.ROOT, "%.2f×", scale), (scale - 0.1F) / 3.9F, ACCENT, false,
                 v -> this.editor.creatorSetScale(round(0.1F + (float) v * 3.9F, 0.05F)),
                 d -> this.editor.creatorSetScale(Mth.clamp(this.editor.creatorScale() + (float) d * wheelStep(0.05F), 0.05F, 8.0F)),
-                "Simple size. Drag or scroll.");
+                "Simple size. Drag or scroll.", new Num(0.05, 8.0, scale, v -> this.editor.creatorSetScale((float) v)));
         stretchSlider(g, mx, my, layer, sel, x + sw + 8, y, w - sw - 8, "Height", 1, particle
                 ? "Simple height: emit over a taller area only, e.g. a smoke column (Width and Depth are in More)."
                 : "Simple height: stretch up and down only (Width and Depth are in More).");
@@ -1528,7 +1725,7 @@ public final class HologramCreatorScreen extends Screen {
         y = slider(g, mx, my, x, y, w, "Size", String.format(Locale.ROOT, "%.2f×", s), (s - 0.1F) / 3.9F, ACCENT, false,
                 v -> this.editor.creatorSetTargetScale(round(0.1F + (float) v * 3.9F, 0.05F)),
                 d -> this.editor.creatorSetTargetScale(Mth.clamp(this.editor.creatorTargetScale() + (float) d * wheelStep(0.05F), 0.1F, 8.0F)),
-                "Simple size: the whole group. Drag or scroll.");
+                "Simple size: the whole group. Drag or scroll.", targetScaleNum(0.1));
         y += 4;
         List<HologramEffect> effects = this.editor.creatorEffects();
         int cw = (w - 8) / 3;
@@ -1583,7 +1780,12 @@ public final class HologramCreatorScreen extends Screen {
         return slider(g, mx, my, x, y, w, label, String.format(Locale.ROOT, "%.2f×", v), t, ACCENT, false,
                 d -> setStretch(sel, axis, round((float) Math.exp(STRETCH_LO + d * (STRETCH_HI - STRETCH_LO)), 0.05F)),
                 d -> setStretch(sel, axis, Mth.clamp(v + (float) d * wheelStep(0.05F), 0.1F, 8.0F)),
-                tip + " Drag or scroll.");
+                tip + " Drag or scroll.", new Num(0.1, 8.0, v, nv -> setStretch(sel, axis, (float) nv)));
+    }
+
+    /** Typed size of the current target (root, group or layer): {@code min}..8. */
+    private Num targetScaleNum(double min) {
+        return new Num(min, 8.0, this.editor.creatorTargetScale(), v -> this.editor.creatorSetTargetScale((float) v));
     }
 
     private void setStretch(int sel, int axis, float v) {
@@ -1598,13 +1800,15 @@ public final class HologramCreatorScreen extends Screen {
         int y1 = slider(g, mx, my, x, y, w1, "Rate", String.format(Locale.ROOT, "%.0f/s", rate), (rate - 1.0F) / 39.0F, ACCENT, false,
                 d -> this.editor.creatorUpdateLayer(sel, l -> l.withParticle(Math.round(1.0F + (float) d * 39.0F), l.particleSpeed())),
                 d -> this.editor.creatorUpdateLayer(sel, l -> l.withParticle(Mth.clamp(l.particleRate() + (float) d * wheelStep(1.0F), 1.0F, 40.0F), l.particleSpeed())),
-                "Particles per second. Drag or scroll.");
+                "Particles per second. Drag or scroll.",
+                new Num(1, 40, rate, v -> this.editor.creatorUpdateLayer(sel, l -> l.withParticle(Math.round((float) v), l.particleSpeed()))));
         int x2 = half < w ? x + half + 8 : x, y2 = half < w ? y : y1;
         int y3 = slider(g, mx, my, x2, y2, half < w ? w - half - 8 : w, "Speed", String.format(Locale.ROOT, "%.2f", speed),
                 (speed + 0.5F), ACCENT, false,
                 d -> this.editor.creatorUpdateLayer(sel, l -> l.withParticle(l.particleRate(), round(-0.5F + (float) d, 0.01F))),
                 d -> this.editor.creatorUpdateLayer(sel, l -> l.withParticle(l.particleRate(), Mth.clamp(l.particleSpeed() + (float) d * wheelStep(0.01F), -0.5F, 0.5F))),
-                "How fast each particle flies off (smoke rises faster). Drag or scroll.");
+                "How fast each particle flies off (smoke rises faster). Drag or scroll.",
+                new Num(-0.5, 0.5, speed, v -> this.editor.creatorUpdateLayer(sel, l -> l.withParticle(l.particleRate(), (float) v))));
         return Math.max(y1, y3);
     }
 
@@ -2184,7 +2388,7 @@ public final class HologramCreatorScreen extends Screen {
         y = slider(g, mx, my, x, y, w, "Size", String.format(Locale.ROOT, "%.2f×", s), (s - 0.1F) / 7.9F, ACCENT, false,
                 v -> this.editor.creatorSetTargetScale(round(0.1F + (float) v * 7.9F, 0.05F)),
                 d -> this.editor.creatorSetTargetScale(Mth.clamp(this.editor.creatorTargetScale() + (float) d * wheelStep(0.05F), 0.1F, 8.0F)),
-                "Group size: scales every part around the group's centre. Drag or scroll.");
+                "Group size: scales every part around the group's centre. Drag or scroll.", targetScaleNum(0.1));
         List<HologramEffect> effects = this.editor.creatorEffects();
         y = section(g, mx, my, Section.COLOUR, "COLOUR", x, y, w);
         if (!collapsed.contains(Section.COLOUR))
@@ -2285,7 +2489,7 @@ public final class HologramCreatorScreen extends Screen {
         y = slider(g, mx, my, x, y, w, "Size", String.format(Locale.ROOT, "%.2f×", scale),
                 (scale - 0.1F) / 3.9F, ACCENT, false, v -> this.editor.creatorSetScale(round(0.1F + (float) v * 3.9F, 0.05F)),
                 d -> this.editor.creatorSetScale(Mth.clamp(this.editor.creatorScale() + (float) d * wheelStep(0.05F), 0.05F, 8.0F)),
-                "Drag or scroll. Shift = fine, Ctrl = coarse.");
+                "Drag or scroll. Shift = fine, Ctrl = coarse.", new Num(0.05, 8.0, scale, v -> this.editor.creatorSetScale((float) v)));
         if (layer.kind() == HologramLayer.Kind.PARTICLE) {
             y = particleSliders(g, mx, my, layer, sel, x, y, w, w);
         }
@@ -2334,12 +2538,14 @@ public final class HologramCreatorScreen extends Screen {
                 (im.width() - HologramImage.MIN_SIZE) / span, ACCENT, false,
                 v -> setImage(sel, i -> i.withSize(round(HologramImage.MIN_SIZE + (float) v * span, 0.05F), i.height())),
                 d -> setImage(sel, i -> i.withSize(i.width() + (float) d * wheelStep(0.05F), i.height())),
-                "Picture width in blocks (before Size)");
+                "Picture width in blocks (before Size)",
+                new Num(HologramImage.MIN_SIZE, HologramImage.MAX_SIZE, im.width(), nv -> setImage(sel, i -> i.withSize((float) nv, i.height()))));
         y = slider(g, mx, my, x, y, w, "Tall", im.keepAspect() ? "auto" : String.format(Locale.ROOT, "%.2f", im.height()),
                 im.keepAspect() ? 0.0F : im.height() / HologramImage.MAX_SIZE, ACCENT, false,
                 v -> setImage(sel, i -> i.withSize(i.width(), (float) v < 0.01 ? 0.0F : round((float) v * HologramImage.MAX_SIZE, 0.05F))),
                 d -> setImage(sel, i -> i.withSize(i.width(), Math.max(0.0F, i.height() + (float) d * wheelStep(0.05F)))),
-                "Picture height in blocks. Drag all the way left (0) to keep the picture's own proportions");
+                "Picture height in blocks. Drag all the way left (0) to keep the picture's own proportions",
+                new Num(0, HologramImage.MAX_SIZE, im.height(), nv -> setImage(sel, i -> i.withSize(i.width(), (float) nv))));
         int half = (w - 4) / 2;
         chip(g, mx, my, x, y, half, im.doubleSided() ? "Sides: both" : "Sides: front", !im.doubleSided(), () -> {
             this.editor.creatorPushUndo();
@@ -2357,12 +2563,14 @@ public final class HologramCreatorScreen extends Screen {
                 (im.speed() + 8.0F) / 16.0F, ACCENT, false,
                 v -> setImage(sel, i -> i.withPlayback(i.playback(), round((float) v * 16.0F - 8.0F, 0.1F), i.start())),
                 d -> setImage(sel, i -> i.withPlayback(i.playback(), i.speed() + (float) d * wheelStep(0.1F), i.start())),
-                "Playback speed of an animated picture. Negative runs backwards");
+                "Playback speed of an animated picture. Negative runs backwards",
+                new Num(-8, 8, im.speed(), nv -> setImage(sel, i -> i.withPlayback(i.playback(), (float) nv, i.start()))));
         y = slider(g, mx, my, x, y, w, "Start", String.format(Locale.ROOT, "%.1f s", im.start()),
                 Math.min(1.0F, im.start() / 60.0F), ACCENT, false,
                 v -> setImage(sel, i -> i.withPlayback(i.playback(), i.speed(), round((float) v * 60.0F, 0.1F))),
                 d -> setImage(sel, i -> i.withPlayback(i.playback(), i.speed(), i.start() + (float) d * wheelStep(0.1F))),
-                "Start offset: how many seconds into the animation it begins (drag covers 0-60 s, scroll up to 600 s)");
+                "Start offset: how many seconds into the animation it begins (drag covers 0-60 s, scroll up to 600 s)",
+                new Num(0, 600, im.start(), nv -> setImage(sel, i -> i.withPlayback(i.playback(), i.speed(), (float) nv))));
         return y;
     }
 
@@ -2397,20 +2605,21 @@ public final class HologramCreatorScreen extends Screen {
                     (m.speed() + 4.0F) / 8.0F, ACCENT, false,
                     v -> setModelSpeed(sel, round((float) v * 8.0F - 4.0F, 0.1F)),
                     d -> setModelSpeed(sel, Mth.clamp(layer.model().speed() + (float) d * wheelStep(0.1F), -4.0F, 4.0F)),
-                    "Playback speed. Negative runs backwards.");
+                    "Playback speed. Negative runs backwards.", new Num(-4, 4, m.speed(), nv -> setModelSpeed(sel, (float) nv)));
         }
         if (!names.isEmpty()) {
             y = slider(g, mx, my, x, y, w, "Start", String.format(Locale.ROOT, "%.1f s", m.start()),
                     Math.min(1.0F, m.start() / 60.0F), ACCENT, false,
                     v -> setModelStart(sel, round((float) v * 60.0F, 0.1F)),
                     d -> setModelStart(sel, Mth.clamp(layer.model().start() + (float) d * wheelStep(0.1F), 0.0F, 600.0F)),
-                    "Start offset: how many seconds into the animation it begins (drag covers 0-60 s, scroll up to 600 s)");
+                    "Start offset: how many seconds into the animation it begins (drag covers 0-60 s, scroll up to 600 s)",
+                    new Num(0, 600, m.start(), nv -> setModelStart(sel, (float) nv)));
         }
         y = slider(g, mx, my, x, y, w, "Height", m.height() <= 0.0F ? "native" : String.format(Locale.ROOT, "%.2f", m.height()),
                 m.height() / 16.0F, ACCENT, false,
                 v -> setModelHeight(sel, round((float) v * 16.0F, 0.25F)),
                 d -> setModelHeight(sel, Mth.clamp(layer.model().height() + (float) d * wheelStep(0.25F), 0.0F, 16.0F)),
-                "Height in blocks. 0 keeps the model's own size.");
+                "Height in blocks. 0 keeps the model's own size.", new Num(0, 16, m.height(), nv -> setModelHeight(sel, (float) nv)));
         return y;
     }
 
@@ -2439,7 +2648,8 @@ public final class HologramCreatorScreen extends Screen {
                 d -> setProp(sel, key, Float.toString(Mth.clamp(round(min + (float) d * (max - min), step), min, max))),
                 d -> setProp(sel, key, Float.toString(Mth.clamp(HologramProcedural.num(layer, key, def, min, max)
                         + (float) d * wheelStep(step), min, max))),
-                tip);
+                tip, new Num(min, max, v, nv -> setProp(sel, key, Float.toString(
+                        step >= 1.0F ? Math.round((float) nv) : (float) nv))));
     }
 
     private int renderGeneratedShape(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
@@ -3119,7 +3329,7 @@ public final class HologramCreatorScreen extends Screen {
                         (spd - 0.1F) / 3.9F, ACCENT, false,
                         v -> setEntityAnimSpeed(sel, round(0.1F + (float) v * 3.9F, 0.1F)),
                         d -> setEntityAnimSpeed(sel, Mth.clamp(HologramEntityStates.animSpeed(layer.props()) + (float) d * wheelStep(0.1F), 0.1F, 4.0F)),
-                        "Mob animation playback speed.");
+                        "Mob animation playback speed.", new Num(0.1, 4.0, spd, nv -> setEntityAnimSpeed(sel, (float) nv)));
             }
         }
         List<HologramEntityStates.Prop> props = HologramEntityStates.properties(layer.id());
@@ -3221,7 +3431,8 @@ public final class HologramCreatorScreen extends Screen {
                     d -> this.editor.creatorSetPlace(idx,
                             Mth.clamp(this.editor.creatorPlace(idx) + (float) d * wheelStep(step), min, max)),
                     (angle ? "Degrees" : "Blocks") + ". Drag or scroll. Shift = fine, Ctrl = coarse. "
-                            + "The 3D handles move the same values.");
+                            + "The 3D handles move the same values.",
+                    new Num(min, max, v, nv -> this.editor.creatorSetPlace(idx, (float) nv)));
         }
         boolean can = this.editor.creatorCanZero();
         chip(g, mx, my, x, y, w, "Zero position", false, () -> {
@@ -3241,13 +3452,14 @@ public final class HologramCreatorScreen extends Screen {
                 (scale - 0.25F) / 7.75F, ACCENT, true,
                 v -> this.editor.creatorSetTargetScale(round(0.25F + (float) v * 7.75F, 0.05F)),
                 d -> this.editor.creatorSetTargetScale(Mth.clamp(this.editor.creatorTargetScale() + (float) d * wheelStep(0.05F), 0.25F, 8.0F)),
-                "Drag or scroll. Shift = fine, Ctrl = coarse.");
+                "Drag or scroll. Shift = fine, Ctrl = coarse.", targetScaleNum(0.25));
         int range = this.editor.creatorRange();
         int maxRange = this.editor.creatorMaxRange();
         y = slider(g, mx, my, x, y, w, "Range", range + " m", (range - 8.0F) / Math.max(1.0F, maxRange - 8.0F), ACCENT, true,
                 v -> this.editor.creatorSetRange(Math.round((8.0F + (float) v * (maxRange - 8)) / 8.0F) * 8),
                 d -> this.editor.creatorSetRange(range + (int) Math.signum(d) * 8),
-                "How far away the hologram is still drawn (server cap " + maxRange + " m).");
+                "How far away the hologram is still drawn (server cap " + maxRange + " m).",
+                new Num(8, Math.max(8, maxRange), range, v -> this.editor.creatorSetRange((int) Math.round(v))));
         boolean front = HologramClient.previewAnchored();
         chip(g, mx, my, x, y, w, "In-front preview: " + (front ? "On" : "Off"), front,
                 () -> HologramClient.setPreviewAnchored(!HologramClient.previewAnchored()))
@@ -3358,7 +3570,7 @@ public final class HologramCreatorScreen extends Screen {
                     (spd - 0.1F) / 19.9F, ACCENT, true,
                     v -> this.editor.creatorSetPathSpeed(round(0.1F + (float) v * 19.9F, 0.1F)),
                     d -> this.editor.creatorSetPathSpeed(Mth.clamp(spd + (float) d * wheelStep(0.2F), 0.1F, 20.0F)),
-                    "Movement speed in blocks per second.");
+                    "Movement speed in blocks per second.", new Num(0.1, 20.0, spd, nv -> this.editor.creatorSetPathSpeed((float) nv)));
             int tw = (w - 4) / 3;
             chip(g, mx, my, x, y, tw, path.mode().label, true, this.editor::creatorCyclePathMode)
                     .tooltip = "Loop back to start, or Ping-Pong back and forth.";
@@ -3544,7 +3756,8 @@ public final class HologramCreatorScreen extends Screen {
         slider(g, mx, my, rx, ry, rw, "Mix", Math.round(eff.strength() * 100) + "%", eff.strength(), ACCENT, false,
                 v -> updateEffect(fEffIdx, e -> e.withStrength((float) v)),
                 d -> updateEffect(fEffIdx, e -> e.withStrength(Mth.clamp(e.strength() + (float) d * wheelStep(0.05F), 0.0F, 1.0F))),
-                "How strongly the colour replaces the block's own");
+                "How strongly the colour replaces the block's own",
+                new Num(0, 100, Math.round(eff.strength() * 100), nv -> updateEffect(fEffIdx, e -> e.withStrength((float) nv / 100.0F))));
 
         y = wy + WHEEL + 5;
         // swatches
@@ -3855,13 +4068,14 @@ public final class HologramCreatorScreen extends Screen {
                             (float) (Math.log(sp / 0.05) / Math.log(20.0 / 0.05)), VIOLET, true,
                             v -> updateEffect(fIdx, ef -> ef.withSpeed((float) (0.05 * Math.pow(20.0 / 0.05, v)))),
                             d -> updateEffect(fIdx, ef -> ef.withSpeed(Mth.clamp(ef.speed() * (float) Math.pow(1.1, d), 0.05F, 20.0F))),
-                            "Cycles per second (log scale)");
+                            "Cycles per second (log scale)", new Num(0.05, 20.0, sp, nv -> updateEffect(fIdx, ef -> ef.withSpeed((float) nv))));
                 }
                 if (e.type().usesPhase()) {
                     y = slider(g, mx, my, x + 4, y + 1, w - 8, "Offset", Math.round(e.phase() * 100) + "%", e.phase(),
                             VIOLET, true, v -> updateEffect(fIdx, ef -> ef.withPhase((float) Math.min(v, 0.999))),
                             d -> updateEffect(fIdx, ef -> ef.withPhase(ef.phase() + (float) d * 0.05F)),
-                            "Where in its cycle it starts, so copies run out of step");
+                            "Where in its cycle it starts, so copies run out of step",
+                            new Num(0, 99, Math.round(e.phase() * 100), nv -> updateEffect(fIdx, ef -> ef.withPhase((float) nv / 100.0F))));
                 } else {
                     y += 2;
                 }
@@ -3924,12 +4138,14 @@ public final class HologramCreatorScreen extends Screen {
             y = slider(g, mx, my, x, y, w, "Radius", Math.round(radius) + " blocks", radius / 64.0F, ACCENT, false,
                     v -> this.editor.creatorSetAppear(Math.max(1.0F, Math.round((float) v * 64.0F)), this.editor.creatorAppearStyle()),
                     d -> this.editor.creatorSetAppear(Mth.clamp(this.editor.creatorAppearRadius() + (float) d, 1.0F, 64.0F),
-                            this.editor.creatorAppearStyle()), "How close a player must be");
+                            this.editor.creatorAppearStyle()), "How close a player must be",
+                    new Num(1, 64, radius, nv -> this.editor.creatorSetAppear((float) Math.round(nv), this.editor.creatorAppearStyle())));
             float ease = this.editor.creatorAppearSeconds();
             y = slider(g, mx, my, x, y, w, "Ease", String.format(Locale.ROOT, "%.1f s", ease), ease / 5.0F, ACCENT, false,
                     v -> this.editor.creatorSetAppearSeconds(round((float) v * 5.0F, 0.1F)),
                     d -> this.editor.creatorSetAppearSeconds(Mth.clamp(this.editor.creatorAppearSeconds() + (float) d * wheelStep(0.1F), 0.0F, 10.0F)),
-                    "Ease: how many seconds the reveal takes to play when a player walks into the radius (0 = instant)");
+                    "Ease: how many seconds the reveal takes to play when a player walks into the radius (0 = instant)",
+                    new Num(0, 10, ease, nv -> this.editor.creatorSetAppearSeconds((float) nv)));
         }
         return y + 2;
     }
@@ -4053,6 +4269,13 @@ public final class HologramCreatorScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
+        if (this.numberBox.visible && this.numberBox.isMouseOver(mx, my)) {
+            setFocused(this.numberBox);
+            this.numberBox.setFocused(true);
+            return super.mouseClicked(mx, my, button);
+        }
+        if (this.numKey != null)
+            commitNumber(); // a click anywhere else applies what was typed, then does its own job
         if (this.groupBox.visible && this.groupBox.isMouseOver(mx, my)) {
             setFocused(this.groupBox);
             this.groupBox.setFocused(true);
@@ -4161,6 +4384,8 @@ public final class HologramCreatorScreen extends Screen {
     public boolean mouseReleased(double mx, double my, int button) {
         if (this.partDragFrom >= 0)
             finishPartDrag(mx, my);
+        if (this.groupDragFrom != null)
+            finishGroupDrag(mx, my);
         if (this.reorderFrom >= 0) {
             int from = this.reorderFrom;
             int to = this.reorderTo;
@@ -4215,6 +4440,19 @@ public final class HologramCreatorScreen extends Screen {
 
     @Override
     public boolean keyPressed(int key, int scan, int mods) {
+        if (this.numKey != null && this.numberBox.isFocused()) {
+            // First of all: Esc closes the number box before it closes the drawer, the menu or the editor.
+            if (key == GLFW.GLFW_KEY_ESCAPE) {
+                closeNumber();
+                return true;
+            }
+            if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
+                if (parseNumber(this.numberBox.getValue()) != null)
+                    commitNumber();
+                return true; // bad text stays open with its red border
+            }
+            return super.keyPressed(key, scan, mods);
+        }
         if (this.groupBox.isFocused()) {
             if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
                 commitRename();
@@ -5228,21 +5466,68 @@ public final class HologramCreatorScreen extends Screen {
         return hit;
     }
 
-    /** Label, value and a draggable bar on one row. Returns the next row's y. */
     private int slider(GuiGraphics g, int mx, int my, int x, int y, int w, String label, String value, float t,
                        int color, boolean compact, DoubleConsumer set, DoubleConsumer wheel, String tooltip) {
+        return slider(g, mx, my, x, y, w, label, value, t, color, compact, set, wheel, tooltip, null);
+    }
+
+    /**
+     * Label, value and a draggable bar on one row. Returns the next row's y. With {@code num} the value text can be
+     * typed: double-click it, or right-click it or the bar, and a box opens on it ({@link #commitNumber}).
+     */
+    private int slider(GuiGraphics g, int mx, int my, int x, int y, int w, String label, String value, float t,
+                       int color, boolean compact, DoubleConsumer set, DoubleConsumer wheel, String tooltip,
+                       @Nullable Num num) {
         int labelW = Math.max(compact ? 38 : 34, this.font.width(label) + 6);
+        String key = num == null ? null : label + "|" + x + "|" + y;
+        boolean editing = key != null && key.equals(this.numKey);
         g.drawString(this.font, label, x, y + 3, MUTED, false);
         int vw = this.font.width(value);
-        g.drawString(this.font, value, x + w - vw, y + 3, TEXT, false);
+        if (!editing)
+            g.drawString(this.font, value, x + w - vw, y + 3, TEXT, false);
         int bx = x + labelW;
         int bw = w - labelW - vw - 6;
+        Runnable open = num == null ? null : () -> openNumber(key, label, num);
         if (bw > 8) {
             bar(g, bx, y + 6, bw, t, 0.0F, color);
             Hit h = hit(bx - 3, y, bw + 6, ROW - 1);
             h.drag = (ax, ay) -> set.accept(Mth.clamp((ax - bx) / bw, 0.0, 1.0));
             h.wheel = wheel;
             h.tooltip = tooltip;
+            if (open != null)
+                h.rightClick = open;
+        }
+        if (num != null) {
+            Hit vh = hit(x + w - vw - 2, y, vw + 2, ROW - 1);
+            vh.noUndo = true;
+            vh.numLabel = label;
+            vh.wheel = wheel;
+            vh.tooltip = label + ": double-click or right-click to type a number";
+            vh.rightClick = open;
+            vh.click = () -> {
+                long now = System.currentTimeMillis();
+                if (key.equals(this.lastNumClick) && now - this.lastNumClickMs < 400L) {
+                    this.lastNumClick = "";
+                    open.run();
+                } else {
+                    this.lastNumClick = key;
+                    this.lastNumClickMs = now;
+                }
+            };
+            if (editing) {
+                // The shared box sits over the value: red border while the text is not a number.
+                this.numShown = true;
+                this.numActive = num;
+                int bw2 = Math.max(vw + 12, 50);
+                int bx2 = x + w - bw2;
+                boolean bad = parseNumber(this.numberBox.getValue()) == null;
+                g.fill(bx2, y, x + w, y + ROW - 1, 0xFF0D1117);
+                outline(g, bx2, y, bw2, ROW - 1, bad ? NUM_BAD : ACCENT);
+                this.numberBox.setX(bx2 + 3);
+                this.numberBox.setY(y + 3);
+                this.numberBox.setWidth(bw2 - 6);
+                this.numberBox.setTextColor(bad ? NUM_BAD : TEXT);
+            }
         }
         return y + ROW;
     }
@@ -5549,6 +5834,11 @@ public final class HologramCreatorScreen extends Screen {
      * {@code toPrefix} and release there, through the real mouse path. Returns false when either is not on screen.
      */
     public boolean devDragTo(String fromPrefix, String toPrefix) {
+        return devDragToAt(fromPrefix, toPrefix, 0.5);
+    }
+
+    /** Like {@link #devDragTo} but releases at fraction {@code frac} (0 top .. 1 bottom) of the target's height. */
+    public boolean devDragToAt(String fromPrefix, String toPrefix, double frac) {
         Hit from = null, to = null;
         for (int i = this.hits.size() - 1; i >= 0; i--) {
             Hit h = this.hits.get(i);
@@ -5562,11 +5852,131 @@ public final class HologramCreatorScreen extends Screen {
         if (from == null || to == null)
             return false;
         double fx = from.x + from.w / 2.0, fy = from.y + from.h / 2.0;
-        double tx = to.x + to.w / 2.0, ty = to.y + to.h / 2.0;
+        double tx = to.x + to.w / 2.0, ty = to.y + to.h * frac;
         mouseClicked(fx, fy, 0);
         for (int s = 1; s <= 6; s++)
             mouseDragged(fx + (tx - fx) * s / 6.0, fy + (ty - fy) * s / 6.0, 0, 0, 0);
         mouseReleased(tx, ty, 0);
         return true;
+    }
+
+    // ---- dev hooks for HologramTypedCheck ----
+
+    /**
+     * Dev checks: open the number box on the {@code nth} (0-based, drawing order) slider labelled {@code label} that is
+     * on screen, with a right click or a double click on its value text, through the real mouse path.
+     */
+    public boolean devOpenNumber(String label, int nth, boolean rightClick) {
+        int seen = 0;
+        for (Hit h : this.hits) {
+            if (!label.equals(h.numLabel))
+                continue;
+            if (seen++ != nth)
+                continue;
+            double cx = h.x + h.w / 2.0;
+            double cy = h.y + h.h / 2.0;
+            if (!h.contains(cx, cy))
+                return false; // scrolled out of view: a user could not click it either
+            if (rightClick) {
+                mouseClicked(cx, cy, 1);
+                mouseReleased(cx, cy, 1);
+            } else {
+                for (int i = 0; i < 2; i++) {
+                    mouseClicked(cx, cy, 0);
+                    mouseReleased(cx, cy, 0);
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /** Dev checks: scroll the inspector so the {@code nth} slider labelled {@code label} is in view (next frame). */
+    public boolean devRevealNumber(String label, int nth) {
+        int seen = 0;
+        for (Hit h : this.hits) {
+            if (!label.equals(h.numLabel))
+                continue;
+            if (seen++ != nth)
+                continue;
+            if (h.clipTop != Integer.MIN_VALUE && !(h.y >= h.clipTop && h.y + h.h <= h.clipBottom))
+                this.rightScroll = Math.max(0, this.rightScroll + (h.y + h.h / 2) - (h.clipTop + h.clipBottom) / 2);
+            return true;
+        }
+        return false;
+    }
+
+    /** Dev checks: append a default effect of {@code type} to the selected target and return its index. */
+    public int devAddEffect(HologramEffect.Type type) {
+        List<HologramEffect> cur = new ArrayList<>(this.editor.creatorEffects());
+        cur.add(HologramEffect.of(type));
+        this.editor.creatorSetEffects(cur);
+        return cur.size() - 1;
+    }
+
+    /** Dev checks: expand the stack row of effect {@code index} (what a click on its name does). */
+    public void devExpandEffect(int index) {
+        this.expanded = index;
+    }
+
+    public void devSelectRoot() {
+        this.editor.creatorSelectRoot();
+    }
+
+    /** Dev checks: how many sliders labelled {@code label} are on screen with a typeable value. */
+    public int devNumberSliders(String label) {
+        int n = 0;
+        for (Hit h : this.hits)
+            if (label.equals(h.numLabel) && h.contains(h.x + h.w / 2.0, h.y + h.h / 2.0))
+                n++;
+        return n;
+    }
+
+    public boolean devNumberOpen() {
+        return this.numKey != null && this.numberBox.isFocused();
+    }
+
+    public String devNumberText() {
+        return this.numberBox.getValue();
+    }
+
+    public String devNumberLabel() {
+        return this.numKey == null ? "" : this.numLabel;
+    }
+
+    /** True while the open box holds text that is not a number (drawn with the red border). */
+    public boolean devNumberInvalid() {
+        return this.numKey != null && parseNumber(this.numberBox.getValue()) == null;
+    }
+
+    /** Dev checks: replace the open box's text, one real key char at a time. */
+    public void devNumberType(String text) {
+        this.numberBox.setValue("");
+        for (char c : text.toCharArray())
+            charTyped(c, 0);
+    }
+
+    public boolean devNumberKey(int glfwKey) {
+        return keyPressed(glfwKey, 0, 0);
+    }
+
+    /** Dev checks: left-click an empty spot of the inspector panel (no control there), through the real mouse path. */
+    public boolean devClickAway() {
+        for (int y = this.panelTop + 6; y < this.panelBottom - 4; y += 3) {
+            for (int x = this.rightX + 3; x < this.rightX + this.rightW - 3; x += 5) {
+                boolean free = true;
+                for (Hit h : this.hits)
+                    if (h.contains(x, y)) {
+                        free = false;
+                        break;
+                    }
+                if (free && insidePanels(x, y) && !this.numberBox.isMouseOver(x, y)) {
+                    mouseClicked(x, y, 0);
+                    mouseReleased(x, y, 0);
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 }
