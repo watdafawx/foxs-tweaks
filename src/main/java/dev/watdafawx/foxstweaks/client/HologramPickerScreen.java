@@ -61,22 +61,24 @@ import java.util.function.IntConsumer;
  * the last-drawn rectangle under the cursor. The dev check clicks through the very same list by label.
  */
 public class HologramPickerScreen extends Screen {
-    private static final int PANEL = 0xF0141619;
-    private static final int BORDER = 0xFF323744;
-    private static final int ACCENT = 0xFF3EE6FF;
-    private static final int TEXT = 0xFFE8EDF5;
-    private static final int MUTED = 0xFF8B97A8;
-    private static final int DIMMED = 0xFF5A6372;
-    private static final int STAR = 0xFFFFD84D;
-    private static final int CHIP = 0xFF1E222A;
-    private static final int CHIP_HOT = 0xFF2C333F;
-    private static final int CHIP_ON = 0xFF174852;
-    private static final int TILE_BG = 0xFF1B1F27;
-    private static final int WELL = 0xFF0E1013;
+    // The simple editor's palette (HologramSimpleTheme), under the names this screen always used.
+    private static final int ACCENT = HologramSimpleTheme.ACCENT;
+    private static final int ACCENT_BG = HologramSimpleTheme.ACCENT_BG;
+    private static final int TEXT = HologramSimpleTheme.TEXT;
+    private static final int MUTED = HologramSimpleTheme.MUTED;
+    private static final int FAINT = HologramSimpleTheme.FAINT;
+    private static final int GOLD = HologramSimpleTheme.GOLD;
+    private static final int SURFACE = HologramSimpleTheme.SURFACE;
+    private static final int SURFACE_HOT = HologramSimpleTheme.SURFACE_HOT;
+    private static final int OUTLINE_HOT = HologramSimpleTheme.OUTLINE_HOT;
+    private static final int ON_ACCENT = HologramSimpleTheme.ON_ACCENT;
+    private static final int ACCENT_HOT = HologramSimpleTheme.ACCENT_HOT;
+    private static final int WELL = HologramSimpleTheme.WELL;
 
-    private static final int TILE = 28;
-    private static final int PITCH = 30;
-    private static final int SIDE_W = 104;
+    /** Smallest tile cell, its height, and the scale of the two-line name under the icon. */
+    private static final int CELL_MIN_W = 46;
+    private static final int CELL_H = 48;
+    private static final float NAME_SCALE = 0.8F;
 
     private static final int F_FULL = 1;
     private static final int F_STAIR = 2;
@@ -118,6 +120,8 @@ public class HologramPickerScreen extends Screen {
         IntConsumer wheel;
         @Nullable
         Drag drag;
+        @Nullable
+        String tooltip;
 
         Hit(int x, int y, int w, int h, int[] clip, String label, Runnable click) {
             this.x = x;
@@ -215,8 +219,14 @@ public class HologramPickerScreen extends Screen {
 
     // ---- layout, set in init()
     private int px0, py0, px1, py1;
-    private int sideX, midX, midW, rightX, rightW;
+    private int midX, midW, rightX, rightW;
+    private int searchY, searchW, modW;
+    private int closeX, tabsRight;
+    private int cellW = CELL_MIN_W;
     private int gridX, gridY, gridW, gridH;
+    private int flowX0, flowX1, flowX, flowY;
+    private final List<String> cutText = new ArrayList<>();
+    private final Map<String, String[]> nameCache = new HashMap<>();
     private int pvH;
     private int regionX, regionY, regionW, regionH;
 
@@ -413,20 +423,26 @@ public class HologramPickerScreen extends Screen {
 
     @Override
     protected void init() {
-        this.px0 = 8;
-        this.py0 = 8;
-        this.px1 = this.width - 8;
-        this.py1 = this.height - 8;
-        this.sideX = this.px0;
-        this.rightW = Mth.clamp(this.width * 27 / 100, 164, 220);
-        this.rightX = this.px1 - this.rightW;
-        this.midX = this.sideX + SIDE_W + 4;
-        this.midW = this.rightX - 4 - this.midX;
+        // One centred panel; the world stays visible around it.
+        int pw = Math.min(this.width - 16, 720);
+        int ph = Math.min(this.height - 16, 460);
+        this.px0 = (this.width - pw) / 2;
+        this.py0 = (this.height - ph) / 2;
+        this.px1 = this.px0 + pw;
+        this.py1 = this.py0 + ph;
+        this.rightW = Mth.clamp(pw * 34 / 100, 150, 210);
+        this.rightX = this.px1 - 8 - this.rightW;
+        this.midX = this.px0 + 8;
+        this.midW = this.rightX - 8 - this.midX;
+        this.searchY = this.py0 + 26;
+        this.modW = Mth.clamp(this.midW * 30 / 100, 70, 120);
+        this.searchW = this.midW - this.modW - 4;
 
         int panelH = this.py1 - this.py0;
-        this.pvH = Mth.clamp(panelH * 34 / 100, 70, 140);
+        this.pvH = Mth.clamp((panelH - 90) * 40 / 100, 56, 130);
+        this.nameCache.clear();
 
-        this.search = new EditBox(this.font, this.midX + 9, this.py0 + 22, this.midW - 18, 10, Component.literal("Query"));
+        this.search = new EditBox(this.font, this.midX + 5, this.searchY + 4, this.searchW - 24, 10, Component.literal("Query"));
         this.search.setBordered(false);
         this.search.setTextColor(TEXT);
         this.search.setMaxLength(80);
@@ -467,7 +483,7 @@ public class HologramPickerScreen extends Screen {
         if (this.backgroundDrawn)
             return;
         this.backgroundDrawn = true;
-        graphics.fill(0, 0, this.width, this.height, 0x8C000000);
+        graphics.fill(0, 0, this.width, this.height, HologramSimpleTheme.DIM);
     }
 
     private void updateHint() {
@@ -477,7 +493,7 @@ public class HologramPickerScreen extends Screen {
             case PARTICLE -> "search particles (@mod)...";
             default -> "search blocks (@mod #tip $tag)...";
         };
-        this.search.setHint(Component.literal(hint).withStyle(style -> style.withColor(DIMMED)));
+        this.search.setHint(Component.literal(hint).withStyle(style -> style.withColor(FAINT)));
     }
 
     // ================================================================ filtering
@@ -860,7 +876,10 @@ public class HologramPickerScreen extends Screen {
         }
         boolean typing = this.search != null && this.search.isFocused();
         if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
-            apply(hasShiftDown() || hasControlDown());
+            if (hasShiftDown() || hasControlDown())
+                apply(true);
+            else
+                pick();
             return true;
         }
         if (keyCode == GLFW.GLFW_KEY_TAB) {
@@ -968,6 +987,10 @@ public class HologramPickerScreen extends Screen {
         this.clip = new int[] { 0, 0, 100000, 100000 };
     }
 
+    private boolean unclipped() {
+        return this.clip[2] > 90000;
+    }
+
     private static boolean over(double mx, double my, int x, int y, int w, int h) {
         return mx >= x && mx < x + w && my >= y && my < y + h;
     }
@@ -976,17 +999,37 @@ public class HologramPickerScreen extends Screen {
                      boolean on, Runnable click) {
         boolean hot = over(mx, my, x, y, w, h) && over(mx, my, this.clip[0], this.clip[1],
                 this.clip[2] - this.clip[0], this.clip[3] - this.clip[1]);
-        g.fill(x, y, x + w, y + h, on ? CHIP_ON : (hot ? CHIP_HOT : CHIP));
-        g.renderOutline(x, y, w, h, on ? ACCENT : (hot ? 0x66FFFFFF : 0x33FFFFFF));
-        String text = this.font.plainSubstrByWidth(label, w - 4);
+        g.fill(x, y, x + w, y + h, on ? ACCENT_BG : (hot ? SURFACE_HOT : SURFACE));
+        outline(g, x, y, w, h, on ? ACCENT : (hot ? OUTLINE_HOT : 0x20FFFFFF));
+        // a chip that is on screen and still too narrow for its words is a layout bug (scrolled-away ones are not)
+        if (this.font.width(label) > w - 4 && y >= this.clip[1] && y + h <= this.clip[3])
+            this.cutText.add(hitLabel + ": " + label);
+        String text = ellipsize(label, w - 4);
         g.drawString(this.font, text, x + (w - this.font.width(text)) / 2, y + (h - 8) / 2 + 1,
-                on ? TEXT : (hot ? TEXT : MUTED), false);
+                on ? ACCENT : TEXT, false);
         return addHit(x, y, w, h, hitLabel, click);
     }
 
+    /** The filled accent button (the Creator's primary button); a disabled one has no hit at all. */
+    private void primary(GuiGraphics g, int mx, int my, int x, int y, int w, int h, String label, String hitLabel,
+                         boolean enabled, Runnable click, String tip) {
+        boolean hot = enabled && over(mx, my, x, y, w, h);
+        g.fill(x, y, x + w, y + h, enabled ? (hot ? ACCENT_HOT : ACCENT) : SURFACE);
+        if (!enabled)
+            outline(g, x, y, w, h, 0x15FFFFFF);
+        String text = this.font.plainSubstrByWidth(label, w - 4);
+        g.drawString(this.font, text, x + (w - this.font.width(text)) / 2, y + (h - 8) / 2 + 1,
+                enabled ? ON_ACCENT : FAINT, false);
+        if (enabled)
+            addHit(x, y, w, h, hitLabel, click).tooltip = tip;
+    }
+
     private void panel(GuiGraphics g, int x, int y, int w, int h) {
-        g.fill(x, y, x + w, y + h, PANEL);
-        g.renderOutline(x, y, w, h, BORDER);
+        HologramSimpleTheme.panel(g, x, y, w, h);
+    }
+
+    private static void outline(GuiGraphics g, int x, int y, int w, int h, int color) {
+        HologramSimpleTheme.outline(g, x, y, w, h, color);
     }
 
     private void tiny(GuiGraphics g, String text, float x, float y, int color) {
@@ -995,6 +1038,44 @@ public class HologramPickerScreen extends Screen {
         g.pose().scale(0.5F, 0.5F, 1.0F);
         g.drawString(this.font, text, 0, 0, color, false);
         g.pose().popPose();
+    }
+
+    private void scaledCentered(GuiGraphics g, String text, float cx, float y, float scale, int color) {
+        g.pose().pushPose();
+        g.pose().translate(Math.round(cx - this.font.width(text) * scale / 2.0F), Math.round(y), 0.0F);
+        g.pose().scale(scale, scale, 1.0F);
+        g.drawString(this.font, text, 0, 0, color, false);
+        g.pose().popPose();
+    }
+
+    // ---------------------------------------------------------------- wrapping chip rows
+
+    private void flowStart(int x0, int y, int x1) {
+        this.flowX0 = x0;
+        this.flowX1 = x1;
+        this.flowX = x0;
+        this.flowY = y;
+    }
+
+    /** Reserves a {@code w}-wide slot in the row, wrapping to the next row (15 px lower) when it does not fit. */
+    private int flowSlot(int w) {
+        if (this.flowX != this.flowX0 && this.flowX + w > this.flowX1) {
+            this.flowX = this.flowX0;
+            this.flowY += 15;
+        }
+        int x = this.flowX;
+        this.flowX += w + 3;
+        return x;
+    }
+
+    private int flowEnd() {
+        return this.flowY + 15;
+    }
+
+    private Hit flowChip(GuiGraphics g, int mx, int my, String label, String hitLabel, boolean on, Runnable click) {
+        int w = Math.min(this.flowX1 - this.flowX0, this.font.width(label) + 12);
+        int x = flowSlot(w);
+        return chip(g, mx, my, x, this.flowY, w, 13, label, hitLabel, on, click);
     }
 
     // ================================================================ render
@@ -1011,6 +1092,7 @@ public class HologramPickerScreen extends Screen {
         HologramCamera.setMovementBlocked(true);
 
         this.hits.clear();
+        this.cutText.clear();
         clearClip();
         this.hovered = null;
         this.hoverNow = this.hoverNext;
@@ -1025,268 +1107,209 @@ public class HologramPickerScreen extends Screen {
         renderBackground(g, mx, my, partial);
         double secs = HologramRenderer.animSeconds();
 
-        drawSidebar(g, mx, my);
-        drawCentre(g, mx, my, secs);
+        panel(g, this.px0, this.py0, this.px1 - this.px0, this.py1 - this.py0);
+        drawHeader(g, mx, my);
+        drawLeft(g, mx, my, secs);
         drawRight(g, mx, my, secs);
         if (this.dropdownOpen)
             drawDropdown(g, mx, my);
 
         super.render(g, mx, my, partial);
 
-        if (!this.dropdownOpen && this.hovered != null && !this.orbiting) {
+        if (this.dropdownOpen || this.orbiting)
+            return;
+        if (this.hovered != null) {
             Entry h = this.hovered;
             List<Component> tip = List.of(
                     Component.literal(h.name()).withStyle(net.minecraft.ChatFormatting.WHITE),
                     Component.literal(h.id()).withStyle(net.minecraft.ChatFormatting.AQUA),
-                    Component.literal("Click select · 2x-click replace · Shift+click add · RClick fav")
+                    Component.literal(modName(h.ns())).withStyle(net.minecraft.ChatFormatting.GRAY),
+                    Component.literal("Click select · 2x-click pick · Shift+click add · RClick favourite")
                             .withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
             g.renderComponentTooltip(this.font, tip, mx, my);
+            return;
+        }
+        for (int i = this.hits.size() - 1; i >= 0; i--) {
+            Hit hit = this.hits.get(i);
+            if (hit.tooltip != null && hit.contains(mx, my)) {
+                g.renderTooltip(this.font, Component.literal(hit.tooltip), mx, my);
+                break;
+            }
         }
     }
 
-    // ---------------------------------------------------------------- sidebar
+    // ---------------------------------------------------------------- header
 
-    private void drawSidebar(GuiGraphics g, int mx, int my) {
-        int x = this.sideX;
-        int w = SIDE_W;
-        panel(g, x, this.py0, w, this.py1 - this.py0);
-        g.drawString(this.font, "Browse", x + 8, this.py0 + 6, ACCENT, false);
-
-        int y = this.py0 + 20;
-        g.drawString(this.font, "TYPE", x + 8, y, DIMMED, false);
-        y += 11;
-        HologramLayer.Kind[] kinds = {
-                HologramLayer.Kind.BLOCK, HologramLayer.Kind.ITEM, HologramLayer.Kind.ENTITY, HologramLayer.Kind.PARTICLE
+    private String titleText() {
+        if (this.effectTab)
+            return "Pick a status effect";
+        return switch (this.kind) {
+            case ITEM -> "Pick an item";
+            case ENTITY -> "Pick a mob";
+            case PARTICLE -> "Pick a particle";
+            default -> "Pick a block";
         };
-        String[] names = { "Blocks", "Items", "Mobs", "Particles" };
+    }
+
+    private void drawHeader(GuiGraphics g, int mx, int my) {
+        int y = this.py0 + 5;
+        int closeW = 16;
+        this.closeX = this.px1 - 8 - closeW;
+        chip(g, mx, my, this.closeX, y, closeW, 15, "×", "close", false, this::onClose).tooltip = "Cancel and go back (Esc)";
+
+        record Tab(String label, String hit, boolean on, Runnable click, String tip) {
+        }
+        List<Tab> tabs = new ArrayList<>();
+        HologramLayer.Kind[] kinds = {
+                HologramLayer.Kind.BLOCK, HologramLayer.Kind.ENTITY, HologramLayer.Kind.PARTICLE, HologramLayer.Kind.ITEM
+        };
+        String[] names = { "Blocks", "Mobs", "Particles", "Items" };
+        String[] keys = { "1", "2", "3", "5" };
         for (int i = 0; i < kinds.length; i++) {
             HologramLayer.Kind k = kinds[i];
-            String count = String.valueOf(all(k).size());
-            row(g, mx, my, x + 4, y, w - 8, names[i], count, !this.effectTab && this.kind == k, "tab:" + k.name(), () -> setKind(k));
-            y += 16;
+            tabs.add(new Tab(names[i], "tab:" + k.name(), !this.effectTab && this.kind == k, () -> setKind(k),
+                    names[i] + " (" + keys[i] + "): " + all(k).size() + " to choose from"));
         }
-        row(g, mx, my, x + 4, y, w - 8, "Effects", String.valueOf(EFFECTS == null ? 0 : EFFECTS.size()),
-                this.effectTab, "tab:EFFECTS", this::setEffectTab);
-        y += 16;
+        tabs.add(new Tab("Effects", "tab:EFFECTS", this.effectTab, this::setEffectTab,
+                "Status effects (4): " + (EFFECTS == null ? 0 : EFFECTS.size()) + " to choose from"));
 
-        y += 6;
-        g.drawString(this.font, "COLLECTIONS", x + 8, y, DIMMED, false);
-        y += 11;
-        for (Collection c : Collection.values()) {
-            String count = switch (c) {
-                case ALL -> String.valueOf(all(this.kind).size());
-                case FAVOURITES -> String.valueOf(byIds(HologramPickerFavorites.favourites(this.kind)).size());
-                case RECENT -> String.valueOf(byIds(HologramPickerFavorites.recent(this.kind)).size());
-                case IN_HOLOGRAM -> String.valueOf(this.inHologram.getOrDefault(this.kind, List.of()).size());
-            };
-            row(g, mx, my, x + 4, y, w - 8, c.label, count, this.collection == c, "col:" + c.name(),
-                    () -> setCollection(c));
-            y += 16;
+        int total = 0;
+        for (Tab t : tabs)
+            total += this.font.width(t.label()) + 14 + 3;
+        int x = this.px0 + 8;
+        String title = titleText();
+        int titleW = this.font.width(title);
+        if (x + titleW + 12 + total <= this.closeX - 6) {
+            g.drawString(this.font, title, x, y + 4, TEXT, false);
+            x += titleW + 12;
         }
-
-        y += 6;
-        g.drawString(this.font, "MOD", x + 8, y, DIMMED, false);
-        y += 11;
-        String modLabel = this.modFilter == null ? "All mods" : modName(this.modFilter);
-        chip(g, mx, my, x + 4, y, w - 8, 15, modLabel + " ▾", "mod", this.modFilter != null,
-                () -> {
-                    this.dropdownOpen = !this.dropdownOpen;
-                    this.dropdownScroll = 0;
-                });
-        this.popupX = x + 4;
-        this.popupY = y + 17;
+        for (Tab t : tabs) {
+            int w = this.font.width(t.label()) + 14;
+            chip(g, mx, my, x, y, w, 15, t.label(), t.hit(), t.on(), t.click()).tooltip = t.tip();
+            x += w + 3;
+        }
+        this.tabsRight = x - 3;
     }
 
-    private void row(GuiGraphics g, int mx, int my, int x, int y, int w, String label, String count, boolean on,
-                     String hitLabel, Runnable click) {
-        boolean hot = over(mx, my, x, y, w, 15);
-        g.fill(x, y, x + w, y + 15, on ? CHIP_ON : (hot ? CHIP_HOT : 0x00000000));
-        if (on)
-            g.fill(x, y, x + 2, y + 15, ACCENT);
-        int countW = this.font.width(count);
-        String text = this.font.plainSubstrByWidth(label, w - countW - 12);
-        g.drawString(this.font, text, x + 6, y + 4, on ? TEXT : (hot ? TEXT : MUTED), false);
-        g.drawString(this.font, count, x + w - countW - 4, y + 4, DIMMED, false);
-        addHit(x, y, w, 15, hitLabel, click);
-    }
+    // ---------------------------------------------------------------- left: search, filters, grid
 
-    private void drawDropdown(GuiGraphics g, int mx, int my) {
-        List<String> options = new ArrayList<>();
-        options.add(null);
-        TreeMap<String, Integer> counts = modCounts(this.kind);
-        List<String> namespaces = new ArrayList<>(counts.keySet());
-        namespaces.sort(Comparator.comparing(ns -> modName(ns).toLowerCase(Locale.ROOT)));
-        options.addAll(namespaces);
-
-        int rowH = 12;
-        int fit = Math.max(3, (this.py1 - this.popupY - 6) / rowH);
-        int rows = Math.min(options.size(), fit);
-        this.dropdownScroll = Mth.clamp(this.dropdownScroll, 0, Math.max(0, options.size() - rows));
-        this.popupW = 176;
-        this.popupH = rows * rowH + 4;
-
-        // Added first so the option rows (added after it) win the click and the backdrop only takes the wheel.
-        Hit wheel = addHit(this.popupX, this.popupY, this.popupW, this.popupH, "popup", () -> {
-        });
-        wheel.wheel = dir -> this.dropdownScroll = Mth.clamp(this.dropdownScroll + dir * 2, 0,
-                Math.max(0, options.size() - rows));
-
-        g.pose().pushPose();
-        g.pose().translate(0.0F, 0.0F, 400.0F);
-        g.fill(this.popupX, this.popupY, this.popupX + this.popupW, this.popupY + this.popupH, 0xFF0F1115);
-        g.renderOutline(this.popupX, this.popupY, this.popupW, this.popupH, ACCENT);
-        for (int i = 0; i < rows; i++) {
-            String ns = options.get(this.dropdownScroll + i);
-            int y = this.popupY + 2 + i * rowH;
-            boolean hot = over(mx, my, this.popupX + 2, y, this.popupW - 4, rowH);
-            boolean on = ns == null ? this.modFilter == null : ns.equals(this.modFilter);
-            if (hot || on)
-                g.fill(this.popupX + 2, y, this.popupX + this.popupW - 2, y + rowH, on ? CHIP_ON : CHIP_HOT);
-            String label = ns == null ? "All mods" : modName(ns);
-            String count = ns == null ? String.valueOf(all(this.kind).size()) : String.valueOf(counts.get(ns));
-            int countW = this.font.width(count);
-            g.drawString(this.font, this.font.plainSubstrByWidth(label, this.popupW - countW - 16),
-                    this.popupX + 6, y + 2, hot || on ? TEXT : MUTED, false);
-            g.drawString(this.font, count, this.popupX + this.popupW - countW - 6, y + 2, DIMMED, false);
-            addHit(this.popupX + 2, y, this.popupW - 4, rowH, "modopt:" + (ns == null ? "" : ns), () -> setMod(ns));
-        }
-        g.pose().popPose();
-    }
-
-    // ---------------------------------------------------------------- centre
-
-    private void drawCentre(GuiGraphics g, int mx, int my, double secs) {
-        panel(g, this.midX, this.py0, this.midW, this.py1 - this.py0);
-        String title = switch (this.kind) {
-            case BLOCK -> "Blocks";
-            case ITEM -> "Items";
-            case ENTITY -> "Mobs";
-            case PARTICLE -> "Particles";
-            case STRUCTURE -> "Structures";
-            case IMAGE -> "Images";
-            case MODEL -> "Models";
-            case FX -> "Particles";
-            case CIRCLE -> "Circles";
-            case PIXEL -> "Pixel effects";
-            case TEXT -> "Text";
-        };
-        g.drawString(this.font, title, this.midX + 8, this.py0 + 6, ACCENT, false);
-        String closeLabel = "Close (Esc)";
-        int closeW = this.font.width(closeLabel) + 10;
-        chip(g, mx, my, this.midX + this.midW - closeW - 6, this.py0 + 3, closeW, 13, closeLabel, "close", false, this::onClose);
-        boolean hasFilters = this.modFilter != null || this.hue != null || this.shapeMask != 0
-                || this.mobsEggsOnly || !this.searchText.isEmpty();
-        if (hasFilters) {
-            String resetLabel = "Reset filters";
-            int rw = this.font.width(resetLabel) + 10;
-            chip(g, mx, my, this.midX + this.midW - closeW - rw - 10, this.py0 + 3, rw, 13, resetLabel, "filters:reset",
-                    false, () -> {
-                        this.modFilter = null;
-                        this.hue = null;
-                        this.shapeMask = 0;
-                        this.mobsEggsOnly = false;
-                        if (this.search != null)
-                            this.search.setValue("");
-                        this.scroll = 0;
-                        refilter(false);
-                    });
-        }
-
-        // search
-        int sy = this.py0 + 18;
-        g.fill(this.midX + 6, sy, this.midX + this.midW - 6, sy + 15, WELL);
-        g.renderOutline(this.midX + 6, sy, this.midW - 12, 15,
-                this.search != null && this.search.isFocused() ? ACCENT : 0x33FFFFFF);
+    private void drawLeft(GuiGraphics g, int mx, int my, double secs) {
+        int sy = this.searchY;
+        g.fill(this.midX, sy, this.midX + this.searchW, sy + 15, WELL);
+        outline(g, this.midX, sy, this.searchW, 15,
+                this.search != null && this.search.isFocused() ? ACCENT : HologramSimpleTheme.OUTLINE);
         if (!this.searchText.isEmpty() && this.search != null) {
-            int cx = this.midX + this.midW - 20;
-            chip(g, mx, my, cx, sy + 1, 13, 13, "×", "search:clear", false, () -> {
+            chip(g, mx, my, this.midX + this.searchW - 15, sy + 1, 13, 13, "×", "search:clear", false, () -> {
                 this.search.setValue("");
                 setFocused(this.search);
                 this.search.setFocused(true);
-            });
+            }).tooltip = "Clear the search";
         }
 
-        int y = sy + 19;
+        String modLabel = this.modFilter == null ? "All mods" : modName(this.modFilter);
+        int modX = this.midX + this.midW - this.modW;
+        chip(g, mx, my, modX, sy, this.modW, 15, modLabel + " ▾", "mod", this.modFilter != null, () -> {
+            this.dropdownOpen = !this.dropdownOpen;
+            this.dropdownScroll = 0;
+        }).tooltip = "Only show the entries of one mod";
+
+        // ---- quick filters: collections, then the kind's own (colour and shape, spawn eggs)
+        flowStart(this.midX, sy + 19, this.midX + this.midW);
+        if (!this.effectTab) {
+            for (Collection c : Collection.values()) {
+                int count = switch (c) {
+                    case ALL -> all(this.kind).size();
+                    case FAVOURITES -> byIds(HologramPickerFavorites.favourites(this.kind)).size();
+                    case RECENT -> byIds(HologramPickerFavorites.recent(this.kind)).size();
+                    case IN_HOLOGRAM -> this.inHologram.getOrDefault(this.kind, List.of()).size();
+                };
+                flowChip(g, mx, my, c.label, "col:" + c.name(), this.collection == c, () -> setCollection(c))
+                        .tooltip = c.label + ": " + count;
+            }
+        }
         if (this.kind == HologramLayer.Kind.ENTITY && !this.effectTab) {
-            int x = this.midX + 6;
-            chip(g, mx, my, x, y, 32, 13, "All", "mobs:all", !this.mobsEggsOnly, () -> {
+            flowChip(g, mx, my, "All mobs", "mobs:all", !this.mobsEggsOnly, () -> {
                 if (this.mobsEggsOnly) {
                     this.mobsEggsOnly = false;
                     this.scroll = 0;
                     refilter(false);
                 }
             });
-            chip(g, mx, my, x + 36, y, 76, 13, "Spawn eggs", "mobs:eggs", this.mobsEggsOnly, () -> {
+            flowChip(g, mx, my, "Spawn eggs", "mobs:eggs", this.mobsEggsOnly, () -> {
                 if (!this.mobsEggsOnly) {
                     this.mobsEggsOnly = true;
                     this.scroll = 0;
                     refilter(false);
                 }
-            });
-            y += 17;
+            }).tooltip = "Only mobs that have a spawn egg";
         }
-        if (this.kind == HologramLayer.Kind.BLOCK) {
-            int x = this.midX + 6;
-            int swatch = 13;
-            chip(g, mx, my, x, y, 24, swatch, "All", "hue:all", this.hue == null, () -> setHue(null));
-            x += 28;
+        if (this.kind == HologramLayer.Kind.BLOCK && !this.effectTab) {
+            flowChip(g, mx, my, "All colours", "hue:all", this.hue == null, () -> setHue(null));
+            int swatch = 12;
             for (HologramBlockColors.Hue h : HologramBlockColors.Hue.values()) {
+                int x = flowSlot(swatch);
+                int y = this.flowY + 1;
                 boolean hot = over(mx, my, x, y, swatch, swatch);
                 g.fill(x, y, x + swatch, y + swatch, h.swatch);
-                g.renderOutline(x - 1, y - 1, swatch + 2, swatch + 2,
+                outline(g, x - 1, y - 1, swatch + 2, swatch + 2,
                         this.hue == h ? ACCENT : (hot ? 0xAAFFFFFF : 0x44000000));
                 if (this.hue == h)
-                    g.renderOutline(x - 2, y - 2, swatch + 4, swatch + 4, ACCENT);
-                addHit(x, y, swatch, swatch, "hue:" + h.label, () -> setHue(h));
-                x += swatch + 4;
+                    outline(g, x - 2, y - 2, swatch + 4, swatch + 4, ACCENT);
+                addHit(x, y, swatch, swatch, "hue:" + h.label, () -> setHue(h)).tooltip = "Colour: " + h.label;
             }
-            y += 17;
-            x = this.midX + 6;
+            String[] shortShapes = { "Full", "Slab/stair", "Animated", "Light" };
             for (int i = 0; i < SHAPE_LABELS.length; i++) {
                 int bit = 1 << i;
-                int cw = this.font.width(SHAPE_LABELS[i]) + 10;
-                chip(g, mx, my, x, y, cw, 13, SHAPE_LABELS[i], "shape:" + bit, (this.shapeMask & bit) != 0,
-                        () -> toggleShape(bit));
-                x += cw + 4;
+                flowChip(g, mx, my, shortShapes[i], "shape:" + bit, (this.shapeMask & bit) != 0,
+                        () -> toggleShape(bit)).tooltip = "Shape: " + SHAPE_LABELS[i];
             }
-            y += 17;
+        }
+        boolean hasFilters = this.modFilter != null || this.hue != null || this.shapeMask != 0
+                || this.mobsEggsOnly || !this.searchText.isEmpty();
+        if (hasFilters) {
+            flowChip(g, mx, my, "Reset filters", "filters:reset", false, () -> {
+                this.modFilter = null;
+                this.hue = null;
+                this.shapeMask = 0;
+                this.mobsEggsOnly = false;
+                if (this.search != null)
+                    this.search.setValue("");
+                this.scroll = 0;
+                refilter(false);
+            }).tooltip = "Clear the search and every filter";
         }
 
-        this.gridX = this.midX + 6;
-        this.gridY = y + 1;
-        // The hint wraps onto a second line on a narrow centre column rather than being cut off.
-        String foot = this.results.size() + " results · arrows move · Enter replace · Shift+Enter add · F fav · 1-5 tabs";
-        if (this.kind == HologramLayer.Kind.BLOCK && this.hue != null && !HologramBlockColors.done())
-            foot = this.results.size() + " results · colouring "
-                    + Math.round(HologramBlockColors.progress() * 100.0F) + "%";
-        var footLines = this.font.split(Component.literal(foot), Math.max(40, this.midW - 16));
-        int footN = Math.max(1, Math.min(2, footLines.size()));
-        int footer = this.py1 - 5 - 10 * footN;
-        this.gridW = Math.max(PITCH, ((this.midW - 12 - 8) / PITCH) * PITCH);
-        this.cols = Math.max(1, this.gridW / PITCH);
-        this.gridH = footer - 3 - this.gridY;
-        this.visRows = Math.max(1, this.gridH / PITCH);
+        // ---- grid
+        this.gridX = this.midX;
+        this.gridY = flowEnd() + 1;
+        int gridBottom = this.py1 - 18;
+        this.cols = Math.max(1, (this.midW - 8) / CELL_MIN_W);
+        this.cellW = (this.midW - 8) / this.cols;
+        this.gridW = this.cols * this.cellW;
+        this.gridH = gridBottom - this.gridY;
+        this.visRows = Math.max(1, this.gridH / CELL_H);
         this.scroll = Mth.clamp(this.scroll, 0, maxScroll());
 
-        g.fill(this.gridX - 1, this.gridY - 1, this.gridX + this.gridW + 1, this.gridY + this.visRows * PITCH + 1, WELL);
+        int gridPx = this.visRows * CELL_H;
+        g.fill(this.gridX, this.gridY, this.gridX + this.midW, this.gridY + gridPx + 1, WELL);
 
-        // tiles
         int first = this.scroll * this.cols;
-        g.enableScissor(this.gridX, this.gridY, this.gridX + this.gridW, this.gridY + this.visRows * PITCH);
-        setClip(this.gridX, this.gridY, this.gridX + this.gridW, this.gridY + this.visRows * PITCH);
+        g.enableScissor(this.gridX, this.gridY, this.gridX + this.gridW, this.gridY + gridPx);
+        setClip(this.gridX, this.gridY, this.gridX + this.gridW, this.gridY + gridPx);
         for (int i = 0; i < this.cols * this.visRows; i++) {
             int index = first + i;
             if (index >= this.results.size())
                 break;
             Entry e = this.results.get(index);
-            int tx = this.gridX + (i % this.cols) * PITCH + 1;
-            int ty = this.gridY + (i / this.cols) * PITCH + 1;
-            boolean hot = over(mx, my, tx, ty, TILE, TILE)
-                    && over(mx, my, this.gridX, this.gridY, this.gridW, this.visRows * PITCH);
+            int tx = this.gridX + (i % this.cols) * this.cellW + 1;
+            int ty = this.gridY + (i / this.cols) * CELL_H + 1;
+            int tw = this.cellW - 2;
+            int th = CELL_H - 2;
+            boolean hot = over(mx, my, tx, ty, tw, th) && over(mx, my, this.gridX, this.gridY, this.gridW, gridPx);
             if (hot)
                 this.hovered = e;
-            drawTile(g, e, tx, ty, e == this.selected, hot, secs);
-            Hit hit = addHit(tx, ty, TILE, TILE, "tile:" + e.id(), () -> clickTile(e));
+            drawTile(g, e, tx, ty, tw, th, e == this.selected, hot, secs);
+            Hit hit = addHit(tx, ty, tw, th, "tile:" + e.id(), () -> clickTile(e));
             hit.right = () -> toggleFavourite(e);
         }
         g.flush();
@@ -1301,24 +1324,33 @@ public class HologramPickerScreen extends Screen {
         // scrollbar
         int max = maxScroll();
         int barX = this.gridX + this.gridW + 3;
-        int barH = this.visRows * PITCH;
-        g.fill(barX, this.gridY, barX + 4, this.gridY + barH, 0x22FFFFFF);
+        g.fill(barX, this.gridY, barX + 3, this.gridY + gridPx, 0x22FFFFFF);
         if (max > 0) {
             int total = (this.results.size() + this.cols - 1) / this.cols;
-            int thumb = Math.max(14, barH * this.visRows / Math.max(1, total));
-            int thumbY = this.gridY + (barH - thumb) * this.scroll / max;
-            g.fill(barX, thumbY, barX + 4, thumbY + thumb, ACCENT);
+            int thumb = Math.max(14, gridPx * this.visRows / Math.max(1, total));
+            int thumbY = this.gridY + (gridPx - thumb) * this.scroll / max;
+            g.fill(barX, thumbY, barX + 3, thumbY + thumb, ACCENT);
             int top = this.gridY;
-            int travel = Math.max(1, barH - thumb);
-            Hit bar = addHit(barX - 2, this.gridY, 8, barH, "scrollbar", () -> {
+            int travel = Math.max(1, gridPx - thumb);
+            Hit bar = addHit(barX - 3, this.gridY, 9, gridPx, "scrollbar", () -> {
             });
             bar.drag = (dx, dy, ddx, ddy) -> this.scroll = Mth.clamp(
                     (int) Math.round((dy - top - thumb / 2.0) / travel * max), 0, max);
         }
 
         // footer
-        for (int i = 0; i < footN && i < footLines.size(); i++)
-            g.drawString(this.font, footLines.get(i), this.midX + 8, footer + 3 + i * 10, MUTED, false);
+        String foot = this.results.size() + " results";
+        for (String more : new String[]{" · arrows move · Enter pick · Shift+Enter add · F favourite",
+                " · Enter pick · Shift+Enter add · F favourite", " · Enter pick · F favourite", " · Enter pick"}) {
+            if (this.font.width(foot + more) <= this.midW - 4) {
+                foot += more;
+                break;
+            }
+        }
+        if (this.kind == HologramLayer.Kind.BLOCK && this.hue != null && !HologramBlockColors.done())
+            foot = this.results.size() + " results · colouring "
+                    + Math.round(HologramBlockColors.progress() * 100.0F) + "%";
+        g.drawString(this.font, this.font.plainSubstrByWidth(foot, this.midW - 4), this.midX + 2, this.py1 - 14, MUTED, false);
     }
 
     private void clickTile(Entry e) {
@@ -1332,58 +1364,98 @@ public class HologramPickerScreen extends Screen {
         if (hasShiftDown())
             apply(true);
         else if (twice)
-            apply(false);
+            pick();
     }
 
-    private void drawTile(GuiGraphics g, Entry e, int x, int y, boolean sel, boolean hot, double secs) {
-        g.fill(x, y, x + TILE, y + TILE, sel ? 0xFF16363C : (hot ? CHIP_HOT : TILE_BG));
-        if (sel) {
-            g.fill(x, y, x + TILE, y + 2, ACCENT);
-            g.fill(x, y + TILE - 2, x + TILE, y + TILE, ACCENT);
-            g.fill(x, y, x + 2, y + TILE, ACCENT);
-            g.fill(x + TILE - 2, y, x + TILE, y + TILE, ACCENT);
-        }
+    private void drawTile(GuiGraphics g, Entry e, int x, int y, int w, int h, boolean sel, boolean hot, double secs) {
+        g.fill(x, y, x + w, y + h, hot && !sel ? SURFACE_HOT : SURFACE);
+        if (sel)
+            g.fill(x, y, x + w, y + h, ACCENT_BG);
+        outline(g, x, y, w, h, sel ? ACCENT : (hot ? OUTLINE_HOT : 0x18FFFFFF));
 
+        int ix = x + (w - 20) / 2;
+        int iy = y + 3;
         switch (e.kind()) {
-            case BLOCK, ITEM -> drawStack(g, e.icon(), x + 4, y + 2);
+            case BLOCK, ITEM -> drawStack(g, e.icon(), ix, iy);
             case ENTITY -> {
                 if (e.mobEffect() != null) {
                     var holder = BuiltInRegistries.MOB_EFFECT.getHolder(e.mobEffect()).orElse(null);
                     if (holder != null && this.minecraft != null) {
                         var sprite = this.minecraft.getMobEffectTextures().get(holder);
-                        g.blit(x + 5, y + 3, 0, 18, 18, sprite);
+                        g.blit(ix + 1, iy + 1, 0, 18, 18, sprite);
                     }
                 } else if (!e.icon().isEmpty()) {
-                    drawStack(g, e.icon(), x + 4, y + 2);
+                    drawStack(g, e.icon(), ix, iy);
                 } else {
                     int hash = Math.abs(e.ns().hashCode());
-                    float h = (hash % 360) / 360.0F;
-                    int badgeRgb = Mth.hsvToRgb(h, 0.38F, 0.32F);
-                    int textRgb = Mth.hsvToRgb(h, 0.45F, 0.88F);
-                    g.fill(x + 4, y + 3, x + TILE - 4, y + TILE - 9, 0xCC000000 | badgeRgb);
+                    float hue = (hash % 360) / 360.0F;
+                    int badgeRgb = Mth.hsvToRgb(hue, 0.38F, 0.32F);
+                    int textRgb = Mth.hsvToRgb(hue, 0.45F, 0.88F);
+                    g.fill(ix, iy, ix + 20, iy + 18, 0xCC000000 | badgeRgb);
                     String letters = e.name().length() >= 2 ? e.name().substring(0, 2) : e.name();
-                    g.drawString(this.font, letters, x + (TILE - this.font.width(letters)) / 2, y + 7, 0xFF000000 | textRgb, false);
+                    g.drawString(this.font, letters, ix + (20 - this.font.width(letters)) / 2, iy + 5, 0xFF000000 | textRgb, false);
                 }
             }
-            case PARTICLE -> HologramPickerPreview.drawParticleIcon(g, e.id(), x + 4, y + 2, 20, secs);
-            case STRUCTURE -> {
+            case PARTICLE -> HologramPickerPreview.drawParticleIcon(g, e.id(), ix, iy, 20, secs);
+            case STRUCTURE, IMAGE, MODEL, FX, CIRCLE, PIXEL, TEXT -> {
             }
         }
 
-        String sub = (e.kind() == HologramLayer.Kind.BLOCK || e.kind() == HologramLayer.Kind.ITEM)
-                ? ("minecraft".equals(e.ns()) ? "" : e.ns())
-                : e.name();
-        if (!sub.isEmpty()) {
-            String cut = this.font.plainSubstrByWidth(sub, (TILE - 2) * 2);
-            tiny(g, cut, x + 2, y + TILE - 6, DIMMED);
+        String[] lines = nameLines(e.name(), (int) ((w - 4) / NAME_SCALE));
+        int color = sel || hot ? TEXT : MUTED;
+        for (int i = 0; i < lines.length; i++) {
+            if (!lines[i].isEmpty())
+                scaledCentered(g, lines[i], x + w / 2.0F, y + 26 + i * 7, NAME_SCALE, color);
         }
 
         if (HologramPickerFavorites.isFavourite(e.kind(), e.id())) {
             g.pose().pushPose();
             g.pose().translate(0.0F, 0.0F, 300.0F);
-            g.drawString(this.font, "★", x + TILE - 9, y + 2, STAR, true);
+            g.drawString(this.font, "★", x + w - 9, y + 2, GOLD, true);
             g.pose().popPose();
         }
+    }
+
+    private String[] nameLines(String name, int maxPx) {
+        if (this.nameCache.size() > 4000)
+            this.nameCache.clear();
+        return this.nameCache.computeIfAbsent(maxPx + "|" + name, k -> wrapName(name, maxPx));
+    }
+
+    /** Two lines at most: words wrap greedily, whatever does not fit is cut with "...". */
+    private String[] wrapName(String name, int maxPx) {
+        List<String> lines = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        for (String word : name.split(" ")) {
+            if (word.isEmpty())
+                continue;
+            String trial = cur.length() == 0 ? word : cur + " " + word;
+            if (this.font.width(trial) <= maxPx) {
+                cur.setLength(0);
+                cur.append(trial);
+                continue;
+            }
+            if (cur.length() > 0) {
+                lines.add(cur.toString());
+                cur.setLength(0);
+            }
+            cur.append(word);
+        }
+        if (cur.length() > 0)
+            lines.add(cur.toString());
+        String[] out = { "", "" };
+        if (lines.isEmpty())
+            return out;
+        out[0] = ellipsize(lines.get(0), maxPx);
+        if (lines.size() > 1)
+            out[1] = ellipsize(String.join(" ", lines.subList(1, lines.size())), maxPx);
+        return out;
+    }
+
+    private String ellipsize(String text, int maxPx) {
+        if (this.font.width(text) <= maxPx)
+            return text;
+        return this.font.plainSubstrByWidth(text, Math.max(0, maxPx - this.font.width("..."))) + "...";
     }
 
     private void drawStack(GuiGraphics g, ItemStack stack, int x, int y) {
@@ -1394,17 +1466,75 @@ public class HologramPickerScreen extends Screen {
         g.pose().popPose();
     }
 
-    // ---------------------------------------------------------------- right panel
+    private void drawDropdown(GuiGraphics g, int mx, int my) {
+        List<String> options = new ArrayList<>();
+        options.add(null);
+        TreeMap<String, Integer> counts = modCounts(this.kind);
+        List<String> namespaces = new ArrayList<>(counts.keySet());
+        namespaces.sort(Comparator.comparing(ns -> modName(ns).toLowerCase(Locale.ROOT)));
+        options.addAll(namespaces);
+
+        this.popupW = Math.min(190, this.midW);
+        this.popupX = this.midX + this.midW - this.popupW;
+        this.popupY = this.searchY + 17;
+        int rowH = 12;
+        int fit = Math.max(3, (this.py1 - this.popupY - 6) / rowH);
+        int rows = Math.min(options.size(), fit);
+        this.dropdownScroll = Mth.clamp(this.dropdownScroll, 0, Math.max(0, options.size() - rows));
+        this.popupH = rows * rowH + 4;
+
+        // Added first so the option rows (added after it) win the click and the backdrop only takes the wheel.
+        Hit wheel = addHit(this.popupX, this.popupY, this.popupW, this.popupH, "popup", () -> {
+        });
+        wheel.wheel = dir -> this.dropdownScroll = Mth.clamp(this.dropdownScroll + dir * 2, 0,
+                Math.max(0, options.size() - rows));
+
+        g.pose().pushPose();
+        g.pose().translate(0.0F, 0.0F, 400.0F);
+        g.fill(this.popupX, this.popupY, this.popupX + this.popupW, this.popupY + this.popupH, 0xFF0D1117);
+        outline(g, this.popupX, this.popupY, this.popupW, this.popupH, ACCENT);
+        for (int i = 0; i < rows; i++) {
+            String ns = options.get(this.dropdownScroll + i);
+            int y = this.popupY + 2 + i * rowH;
+            boolean hot = over(mx, my, this.popupX + 2, y, this.popupW - 4, rowH);
+            boolean on = ns == null ? this.modFilter == null : ns.equals(this.modFilter);
+            if (hot || on)
+                g.fill(this.popupX + 2, y, this.popupX + this.popupW - 2, y + rowH, on ? ACCENT_BG : SURFACE_HOT);
+            String label = ns == null ? "All mods" : modName(ns);
+            String count = ns == null ? String.valueOf(all(this.kind).size()) : String.valueOf(counts.get(ns));
+            int countW = this.font.width(count);
+            g.drawString(this.font, this.font.plainSubstrByWidth(label, this.popupW - countW - 16),
+                    this.popupX + 6, y + 2, hot || on ? TEXT : MUTED, false);
+            g.drawString(this.font, count, this.popupX + this.popupW - countW - 6, y + 2, FAINT, false);
+            addHit(this.popupX + 2, y, this.popupW - 4, rowH, "modopt:" + (ns == null ? "" : ns), () -> setMod(ns));
+        }
+        g.pose().popPose();
+    }
+
+    // ---------------------------------------------------------------- right: preview, pick buttons, variants
+
+    private boolean canReplace() {
+        return this.selected != null && this.current != null && this.current.kind() != HologramLayer.Kind.STRUCTURE
+                && !(this.current.fixedContent() && this.selected.mobEffect() == null);
+    }
+
+    private boolean canAdd() {
+        return this.selected != null && this.editorLayerCount < HologramLayer.MAX_LAYERS;
+    }
+
+    /** What Enter, a double click and the Pick button do: replace the part being edited, else add a new one. */
+    private void pick() {
+        apply(!canReplace());
+    }
 
     private void drawRight(GuiGraphics g, int mx, int my, double secs) {
-        panel(g, this.rightX, this.py0, this.rightW, this.py1 - this.py0);
         Entry shown = this.hovered != null ? this.hovered : this.selected;
 
-        int bx = this.rightX + 6;
-        int bw = this.rightW - 12;
-        int by = this.py0 + 6;
+        int bx = this.rightX;
+        int bw = this.rightW;
+        int by = this.searchY;
         g.fill(bx, by, bx + bw, by + this.pvH, WELL);
-        g.renderOutline(bx, by, bw, this.pvH, 0x33FFFFFF);
+        outline(g, bx, by, bw, this.pvH, HologramSimpleTheme.OUTLINE);
 
         if (shown == null) {
             g.drawString(this.font, "Nothing selected", bx + 8, by + 8, MUTED, false);
@@ -1423,39 +1553,55 @@ public class HologramPickerScreen extends Screen {
         String pvHint = Math.abs(this.previewZoom - 1.0F) > 0.02F
                 ? String.format(Locale.ROOT, "drag orbit · scroll zoom (%.1f× · r-click reset)", this.previewZoom)
                 : "drag orbit · scroll zoom";
-        tiny(g, pvHint, bx + 4, by + this.pvH - 8, DIMMED);
+        tiny(g, pvHint, bx + 4, by + this.pvH - 8, FAINT);
         g.pose().popPose();
 
-        int y = by + this.pvH + 5;
+        int y = by + this.pvH + 4;
         Entry target = this.selected;
         if (shown != null) {
             g.drawString(this.font, this.font.plainSubstrByWidth(shown.name(), bw), bx, y, TEXT, false);
             g.drawString(this.font, this.font.plainSubstrByWidth(shown.id(), bw), bx, y + 10, MUTED, false);
+            g.drawString(this.font, this.font.plainSubstrByWidth(modName(shown.ns()), bw), bx, y + 20, FAINT, false);
         }
-        y += 23;
+        y += 32;
 
-        // buttons
+        // ---- favourite, Pick, Add as new, Cancel
         boolean fav = target != null && HologramPickerFavorites.isFavourite(target.kind(), target.id());
         int star = 18;
         Hit starHit = chip(g, mx, my, bx, y, star, 15, "★", "btn:fav", fav, () -> toggleFavourite(this.selected));
-        if (fav) {
-            g.drawString(this.font, "★", bx + (star - this.font.width("★")) / 2, y + 4, STAR, false);
-        }
+        starHit.tooltip = "Favourite (F, or right-click a tile)";
+        if (fav)
+            g.drawString(this.font, "★", bx + (star - this.font.width("★")) / 2, y + 4, GOLD, false);
         starHit.right = starHit.click;
-        int rest = bw - star - 4;
-        int replaceW = rest * 40 / 100;
-        boolean canReplace = target != null && this.current != null
-                && this.current.kind() != HologramLayer.Kind.STRUCTURE;
-        boolean canAdd = target != null && this.editorLayerCount < HologramLayer.MAX_LAYERS;
-        drawAction(g, mx, my, bx + star + 2, y, replaceW, "Replace", "btn:replace", canReplace, () -> apply(false));
-        drawAction(g, mx, my, bx + star + 4 + replaceW, y, rest - replaceW, "+ Add layer", "btn:add", canAdd,
-                () -> apply(true));
-        y += 20;
+
+        boolean replace = canReplace();
+        boolean add = canAdd();
+        int pickX = bx + star + 4;
+        int pickW = bw - star - 4;
+        if (replace)
+            primary(g, mx, my, pickX, y, pickW, 15, "Pick", "btn:replace", true, () -> apply(false),
+                    "Use this for the part you are editing (Enter, or double-click)");
+        else
+            primary(g, mx, my, pickX, y, pickW, 15, "Pick", "btn:add", add, () -> apply(true),
+                    "Add this as a new part (Enter, or double-click)");
+        y += 18;
+
+        if (replace && add) {
+            int half = (bw - 3) / 2;
+            chip(g, mx, my, bx, y, half, 15, "Add as new", "btn:add", false, () -> apply(true)).tooltip =
+                    "Keep the current part and add this as another (Shift+Enter, or Shift+click)";
+            chip(g, mx, my, bx + half + 3, y, bw - half - 3, 15, "Cancel", "btn:cancel", false, this::onClose)
+                    .tooltip = "Go back without changing anything (Esc)";
+        } else {
+            chip(g, mx, my, bx, y, bw, 15, "Cancel", "btn:cancel", false, this::onClose).tooltip =
+                    "Go back without changing anything (Esc)";
+        }
+        y += 19;
 
         this.regionX = bx;
         this.regionY = y;
         this.regionW = bw;
-        this.regionH = Math.max(0, this.py1 - 5 - y);
+        this.regionH = Math.max(0, this.py1 - 6 - y);
         if (this.regionH < 12)
             return;
 
@@ -1483,18 +1629,6 @@ public class HologramPickerScreen extends Screen {
             g.fill(barX, this.regionY, barX + 3, this.regionY + this.regionH, 0x22FFFFFF);
             g.fill(barX, thumbY, barX + 3, thumbY + thumb, ACCENT);
         }
-    }
-
-    private void drawAction(GuiGraphics g, int mx, int my, int x, int y, int w, String label, String hitLabel,
-                            boolean enabled, Runnable click) {
-        if (!enabled) {
-            g.fill(x, y, x + w, y + 15, 0x55161C24);
-            g.renderOutline(x, y, w, 15, 0x22FFFFFF);
-            String text = this.font.plainSubstrByWidth(label, w - 4);
-            g.drawString(this.font, text, x + (w - this.font.width(text)) / 2, y + 4, 0xFF556070, false);
-            return;
-        }
-        chip(g, mx, my, x, y, w, 15, label, hitLabel, true, click);
     }
 
     private static String cleanEntityName(String raw, ResourceLocation key) {
@@ -1538,20 +1672,27 @@ public class HologramPickerScreen extends Screen {
                     ? "STATE (" + this.selected.name() + ")" : "STATE";
             g.drawString(this.font, this.font.plainSubstrByWidth(stateTitle, w), x, y + 1, MUTED, false);
             y += 11;
+            // two columns while every "Label: value" fits one, else one per row
             int cw = (w - 4) / 2;
+            boolean twoCols = true;
+            for (HologramEntityStates.Prop prop : eProps)
+                for (String v : prop.values())
+                    if (this.font.width(prop.label() + ": " + v.replace('_', ' ')) > cw - 4)
+                        twoCols = false;
+            int cols = twoCols ? 2 : 1;
             for (int i = 0; i < eProps.size(); i++) {
                 HologramEntityStates.Prop prop = eProps.get(i);
                 String val = HologramEntityStates.valueOf(this.props, prop);
                 boolean mod = !val.equals(prop.defaultValue());
                 String text = prop.label() + ": " + val.replace('_', ' ');
-                int px = x + (i % 2) * (cw + 4);
-                int py = y + (i / 2) * 17;
-                int pw = i % 2 == 0 ? cw : w - cw - 4;
+                int px = x + (i % cols) * (cw + 4);
+                int py = y + (i / cols) * 17;
+                int pw = cols == 1 ? w : (i % 2 == 0 ? cw : w - cw - 4);
                 Hit h = chip(g, mx, my, px, py, pw, 15, text, "eprop:" + prop.key(), mod,
                         () -> cyclePickerEntityProp(prop, hasShiftDown() ? -1 : 1));
                 h.right = () -> cyclePickerEntityProp(prop, -1);
             }
-            y += ((eProps.size() + 1) / 2) * 17 + 2;
+            y += ((eProps.size() + cols - 1) / cols) * 17 + 2;
         }
         if (!this.props.isEmpty()) {
             chip(g, mx, my, x, y, w, 14, "Reset state", "eprop:reset", false, () -> this.props.clear());
@@ -1740,8 +1881,8 @@ public class HologramPickerScreen extends Screen {
                 if (hot)
                     this.hoverNext = vp;
                 if (cy + cell >= this.regionY && cy <= this.regionY + this.regionH) {
-                    g.fill(cx, cy, cx + cell - 2, cy + cell - 2, on ? CHIP_ON : (hot ? CHIP_HOT : TILE_BG));
-                    g.renderOutline(cx, cy, cell - 2, cell - 2, on ? ACCENT : 0x22FFFFFF);
+                    g.fill(cx, cy, cx + cell - 2, cy + cell - 2, on ? ACCENT_BG : (hot ? SURFACE_HOT : SURFACE));
+                    outline(g, cx, cy, cell - 2, cell - 2, on ? ACCENT : 0x22FFFFFF);
                     BlockState st = HologramStates.resolve(sel.id(), vp);
                     if (st != null)
                         drawBlock3d(g, st, block, cx + (cell - 2) / 2.0F, cy + (cell - 2) / 2.0F, (cell - 2) * 0.5F, 225.0F, 30.0F);
@@ -1766,7 +1907,7 @@ public class HologramPickerScreen extends Screen {
     }
 
     private int section(GuiGraphics g, int x, int y, String title) {
-        g.drawString(this.font, title, x, y + 2, ACCENT, false);
+        g.drawString(this.font, title, x, y + 2, TEXT, false);
         return y + 13;
     }
 
@@ -1817,10 +1958,10 @@ public class HologramPickerScreen extends Screen {
             int sx = x;
             int sw = w - 2;
             g.fill(sx, y, sx + sw, y + 11, WELL);
-            g.renderOutline(sx, y, sw, 11, 0x33FFFFFF);
+            outline(g, sx, y, sw, 11, HologramSimpleTheme.OUTLINE);
             int idx = Math.max(0, values.indexOf(now));
             int fill = (int) Math.round((sw - 2) * (n <= 1 ? 1.0 : idx / (double) (n - 1)));
-            g.fill(sx + 1, y + 1, sx + 1 + Math.max(1, fill), y + 10, 0x663EE6FF);
+            g.fill(sx + 1, y + 1, sx + 1 + Math.max(1, fill), y + 10, HologramSimpleTheme.ACCENT_FILL);
             String label = now;
             g.drawString(this.font, label, sx + sw / 2 - this.font.width(label) / 2, y + 2, TEXT, false);
             Hit hit = addHit(sx, y, sw, 11, "prop:" + name, () -> {
@@ -2029,6 +2170,61 @@ public class HologramPickerScreen extends Screen {
 
     public int devFreeWidth() {
         return this.midW;
+    }
+
+    public int devRegionHeight() {
+        return this.regionH;
+    }
+
+    public String devCurrentTitle() {
+        return titleText();
+    }
+
+    /** The label of the main button ("Pick"), and which hit it answers to (btn:replace or btn:add). */
+    public boolean devCanReplace() {
+        return canReplace();
+    }
+
+    public void devPick() {
+        pick();
+    }
+
+    /**
+     * What the last frame drew wrong: the panel leaving the screen, a control that is not inside the panel or runs
+     * under another, and chip text cut off. Controls inside a scrolling region (the grid, the variants) may be
+     * partly hidden by design and are not checked.
+     */
+    public List<String> devLayoutProblems() {
+        List<String> out = new ArrayList<>();
+        if (this.px0 < 0 || this.py0 < 0 || this.px1 > this.width || this.py1 > this.height)
+            out.add("panel leaves the screen: " + this.px0 + "," + this.py0 + " - " + this.px1 + "," + this.py1
+                    + " of " + this.width + "x" + this.height);
+        for (Hit hit : this.hits) {
+            if (hit.cx1 < 90000 || hit.label.equals("popup") || hit.label.startsWith("modopt:"))
+                continue;
+            if (hit.x < this.px0 || hit.y < this.py0 || hit.x + hit.w > this.px1 || hit.y + hit.h > this.py1)
+                out.add(hit.label + " leaves the panel");
+        }
+        if (this.tabsRight > this.closeX - 2)
+            out.add("tabs run into the close button: " + this.tabsRight + " > " + this.closeX);
+        if (this.cols < 2)
+            out.add("grid has one column");
+        for (String cut : this.cutText)
+            out.add("cut text " + cut);
+        return out;
+    }
+
+    /** Where the first tile sits, for a check that has to hover it. */
+    public int[] devTileRect(String id) {
+        for (Hit hit : this.hits) {
+            if (hit.label.equals("tile:" + id))
+                return new int[] { hit.x, hit.y, hit.w, hit.h };
+        }
+        return null;
+    }
+
+    public String devSearchText() {
+        return this.searchText;
     }
 
     public boolean devDropdownOpen() {

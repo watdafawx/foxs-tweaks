@@ -36,10 +36,11 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 /**
- * Dev-only end-to-end check of the hologram asset browser ({@link HologramPickerScreen}): opens it from the
- * real editor with the Browse button, then drives search, colour and shape chips, favourites (and their JSON
- * file), the in-hologram / recent collections, the mod filter, variants, family and swap chips, and the three
- * ways out (Replace, + Add layer, Esc). Screenshots at GUI scale 3 and 2.
+ * Dev-only end-to-end check of the hologram asset browser ({@link HologramPickerScreen}, the simple editor's look):
+ * opens it from the real editor with the Browse button, then drives the kind tabs, search, colour and shape chips,
+ * favourites (tile right-click, the star, their JSON file), the in-hologram / recent collections, the mod filter,
+ * variants, family and swap chips, and the ways out (Pick, Add as new, Enter, Cancel, Esc). Asserts the layout
+ * fits (nothing outside the panel, no cut chip text) and takes screenshots at GUI scale 3, 2 and 4.
  *
  * <p>Run with {@code build.bat runHologramPickerCheck} on rig. Report:
  * {@code foxstweaks-hologram-picker-check.txt}, screenshots in {@code screenshots/}.
@@ -164,6 +165,15 @@ public final class HologramPickerCheck {
             check("centre column stays usable", p.devFreeWidth() >= 200, "midW=" + p.devFreeWidth());
             check("hue chips present", p.devLabels("hue:").size() >= 13, p.devLabels("hue:").toString());
             check("shape chips present", p.devLabels("shape:").size() == 4, p.devLabels("shape:").toString());
+            check("effects tab present", p.devHasHit("tab:EFFECTS"), p.devLabels("tab:").toString());
+            check("title says what to pick", p.devCurrentTitle().equals("Pick a block"), p.devCurrentTitle());
+            check("main button is Pick (replaces the layer being edited)", p.devHasHit("btn:replace") && p.devCanReplace(),
+                    p.devLabels("btn:").toString());
+            check("Add as new and Cancel are there", p.devHasHit("btn:add") && p.devHasHit("btn:cancel"),
+                    p.devLabels("btn:").toString());
+            check("scale 3: room for the variants under the buttons", p.devRegionHeight() >= 60,
+                    "regionH=" + p.devRegionHeight());
+            check("scale 3: layout fits", p.devLayoutProblems().isEmpty(), p.devLayoutProblems().toString());
         });
         add(8, () -> shoot("picker-s3-main.png"));
 
@@ -176,6 +186,9 @@ public final class HologramPickerCheck {
             check("search 'stairs' narrows the grid", all && p.devResultCount() > 20 && p.devResultCount() < 100,
                     "results=" + p.devResultCount() + " first=" + (ids.isEmpty() ? "-" : ids.get(0)));
             check("search keeps a valid selection", !p.devSelectedId().isEmpty(), p.devSelectedId());
+            check("search shows a clear button", p.devHasHit("search:clear"), p.devLabels("search").toString());
+            check("scale 3: layout fits with a search", p.devLayoutProblems().isEmpty(), p.devLayoutProblems().toString());
+            shoot("picker-s3-search.png");
         });
         // ---- ranking: the exact name beats a longer name that merely contains the words ----
         add(4, () -> picker().devSetSearch("oak stairs"));
@@ -228,6 +241,20 @@ public final class HologramPickerCheck {
             check("fuzzy search finds diamond blocks", p.devResultIds(500).stream().anyMatch(id -> id.contains("diamond")),
                     "results=" + p.devResultIds(8));
             p.devSetSearch("");
+        });
+
+        // ---- right-click a tile = favourite ----
+        add(4, () -> picker().devSetSearch("birch stairs"));
+        add(8, () -> {
+            HologramPickerScreen p = picker();
+            check("Birch Stairs tile is in the grid", p.devHasHit("tile:minecraft:birch_stairs"),
+                    p.devLabels("tile:").toString());
+            check("right-click on a tile favourites it", p.devRightClick("tile:minecraft:birch_stairs")
+                    && HologramPickerScreen.devIsFavourite(HologramLayer.Kind.BLOCK, "minecraft:birch_stairs"), "not fav");
+            check("right-click again removes it", p.devRightClick("tile:minecraft:birch_stairs")
+                    && !HologramPickerScreen.devIsFavourite(HologramLayer.Kind.BLOCK, "minecraft:birch_stairs"), "still fav");
+            check("the clear button empties the search", p.devClick("search:clear") && p.devSearchText().isEmpty(),
+                    "text=" + p.devSearchText());
         });
 
         // ---- favourites, persisted to disk ----
@@ -523,6 +550,8 @@ public final class HologramPickerCheck {
         add(14, () -> {
             HologramPickerScreen p = picker();
             check("zombie selected", p.devSelectedId().equals("minecraft:zombie"), p.devSelectedId());
+            check("mob tab layout fits", p.devLayoutProblems().isEmpty(), p.devLayoutProblems().toString());
+            check("mob tab has the spawn egg filter", p.devHasHit("mobs:eggs"), p.devLabels("mobs:").toString());
             shoot("picker-s3-entity.png");
         });
         add(8, () -> check("+ Add layer pressed for the entity", picker().devClick("btn:add"), "no hit"));
@@ -541,6 +570,16 @@ public final class HologramPickerCheck {
                 check("picker reopened for particles", false, String.valueOf(Minecraft.getInstance().screen));
                 return;
             }
+            check("effects tab pressed", p.devClick("tab:EFFECTS"), "no tab:EFFECTS hit");
+        });
+        add(10, () -> {
+            HologramPickerScreen p = picker();
+            check("effects list has entries", p.devResultCount() > 20 && p.devCurrentTitle().equals("Pick a status effect"),
+                    p.devResultCount() + " " + p.devCurrentTitle());
+            check("effects hide the block filters", !p.devHasHit("hue:all") && !p.devHasHit("col:ALL"),
+                    p.devLabels("hue:").toString());
+            check("effects layout fits", p.devLayoutProblems().isEmpty(), p.devLayoutProblems().toString());
+            shoot("picker-s3-effects.png");
             check("particle tab pressed", p.devClick("tab:PARTICLE"), "no tab:PARTICLE hit");
         });
         add(10, () -> {
@@ -617,6 +656,46 @@ public final class HologramPickerCheck {
         add(8, () -> check("Esc closes the recent view", Minecraft.getInstance().screen == editor,
                 String.valueOf(Minecraft.getInstance().screen)));
 
+        // ---- Enter picks (replaces the selected layer), Cancel leaves it alone ----
+        add(4, () -> editor.devClick("Browse"));
+        add(12, () -> {
+            HologramPickerScreen p = picker();
+            if (p == null) {
+                check("picker reopened for Enter", false, String.valueOf(Minecraft.getInstance().screen));
+                return;
+            }
+            p.devClick("tab:BLOCK");
+            p.devSelect("minecraft:andesite");
+            check("Enter: andesite selected", p.devSelectedId().equals("minecraft:andesite"), p.devSelectedId());
+            check("Enter: the editor has a layer to replace", p.devCanReplace(), "no current layer");
+            p.devKey(GLFW.GLFW_KEY_ENTER);
+        });
+        add(10, () -> {
+            check("Enter returns to the editor", Minecraft.getInstance().screen == editor,
+                    String.valueOf(Minecraft.getInstance().screen));
+            HologramSpec spec = editor.current();
+            check("Enter replaced a layer instead of adding one", spec.layers().size() == 6
+                    && spec.layers().stream().anyMatch(l -> l.id().equals("minecraft:andesite")),
+                    spec.layers().size() + " " + spec.layers());
+            editor.devClick("Browse");
+        });
+        add(12, () -> {
+            HologramPickerScreen p = picker();
+            if (p == null) {
+                check("picker reopened for Cancel", false, String.valueOf(Minecraft.getInstance().screen));
+                return;
+            }
+            p.devClick("tab:BLOCK");
+            p.devSelect("minecraft:diorite");
+            check("Cancel pressed", p.devClick("btn:cancel"), "no btn:cancel hit");
+        });
+        add(10, () -> {
+            HologramSpec spec = editor.current();
+            check("Cancel returns to the editor unchanged", Minecraft.getInstance().screen == editor
+                    && spec.layers().size() == 6 && spec.layers().stream().noneMatch(l -> l.id().equals("minecraft:diorite")),
+                    Minecraft.getInstance().screen + " " + spec.layers());
+        });
+
         // ---- GUI scale 2 ----
         add(4, () -> {
             Minecraft mc = Minecraft.getInstance();
@@ -640,6 +719,7 @@ public final class HologramPickerCheck {
             HologramPickerScreen p = picker();
             check("scale 2: grid has columns", p.devGridCols() >= 5, "cols=" + p.devGridCols());
             check("scale 2: centre column stays usable", p.devFreeWidth() >= 300, "midW=" + p.devFreeWidth());
+            check("scale 2: layout fits", p.devLayoutProblems().isEmpty(), p.devLayoutProblems().toString());
             p.devSelect("minecraft:oak_stairs");
         });
         add(14, () -> shoot("picker-s2-main.png"));
@@ -662,6 +742,49 @@ public final class HologramPickerCheck {
                 p.devSelect("minecraft:creeper");
         });
         add(14, () -> shoot("picker-s2-entity.png"));
+        add(6, () -> picker().devKey(GLFW.GLFW_KEY_ESCAPE));
+
+        // ---- GUI scale 4: the cramped one (480x270 gui pixels) ----
+        add(4, () -> {
+            Minecraft mc = Minecraft.getInstance();
+            mc.options.guiScale().set(4);
+            mc.resizeDisplay();
+        });
+        add(14, () -> {
+            check("scale 4: the window really is 480 wide", Minecraft.getInstance().getWindow().getGuiScaledWidth() == 480,
+                    "w=" + Minecraft.getInstance().getWindow().getGuiScaledWidth());
+            editor.devClick("Browse");
+        });
+        add(14, () -> {
+            HologramPickerScreen p = picker();
+            if (p == null) {
+                check("picker opened at scale 4", false, String.valueOf(Minecraft.getInstance().screen));
+                return;
+            }
+            p.devClick("tab:BLOCK");
+            p.devSelect("minecraft:oak_stairs");
+        });
+        add(10, () -> {
+            HologramPickerScreen p = picker();
+            check("scale 4: grid has columns", p.devGridCols() >= 4, "cols=" + p.devGridCols());
+            check("scale 4: variants still have room", p.devRegionHeight() >= 40, "regionH=" + p.devRegionHeight());
+            check("scale 4: layout fits", p.devLayoutProblems().isEmpty(), p.devLayoutProblems().toString());
+            shoot("picker-s4-main.png");
+            p.devClick("tab:ENTITY");
+            p.devSelect("minecraft:creeper");
+        });
+        add(14, () -> {
+            HologramPickerScreen p = picker();
+            check("scale 4: mob tab layout fits", p.devLayoutProblems().isEmpty(), p.devLayoutProblems().toString());
+            shoot("picker-s4-entity.png");
+            p.devClick("mod");
+        });
+        add(8, () -> {
+            HologramPickerScreen p = picker();
+            check("scale 4: the mod list opens", p.devDropdownOpen(), "closed");
+            shoot("picker-s4-mod-dropdown.png");
+            p.devKey(GLFW.GLFW_KEY_ESCAPE);
+        });
         add(6, () -> picker().devKey(GLFW.GLFW_KEY_ESCAPE));
 
         // ---- done ----
