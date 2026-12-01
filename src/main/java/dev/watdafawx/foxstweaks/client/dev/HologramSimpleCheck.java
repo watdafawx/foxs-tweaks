@@ -195,6 +195,14 @@ public final class HologramSimpleCheck {
         add(6, () -> check("Particle swirl adds an FX part", layers().size() == 3 && layers().get(2).kind() == HologramLayer.Kind.FX,
                 layers().toString()));
         add(8, () -> shot("simple-s2-swirl.png"));
+        // Game particle: Height must stretch its emission area (a chimney smoke column), not just block layers.
+        add(2, () -> creator().editor().devAddLayer(HologramLayer.Kind.PARTICLE, "minecraft:campfire_cosy_smoke"));
+        add(4, () -> check("particle part has a Height slider", creator() != null && creator().devDrag("Simple height", 0.85), "no slider"));
+        add(4, () -> check("particle Height stretches only Y", layers().size() == 4 && layers().get(3).stretchY() > 2.0F
+                && layers().get(3).stretchX() == 1.0F, layers().size() + " " + (layers().size() > 3 ? layers().get(3).stretchY() : -1)));
+        add(2, () -> HologramCreatorScreen.devDrawer(true));
+        add(30, () -> shot("simple-s2-particle-column.png"));
+        add(2, () -> HologramCreatorScreen.devDrawer(false));
         add(2, () -> click("Part: Everything"));
         add(8, () -> shot("simple-s2-everything.png"));
         add(2, () -> guiScale(3));
@@ -206,21 +214,36 @@ public final class HologramSimpleCheck {
         // ---- Advanced and back, nothing lost ----
         add(4, () -> click("Advanced editor"));
         add(8, () -> {
-            check("Advanced keeps all parts", layers().size() == 3, layers().toString());
+            check("Advanced keeps all parts", layers().size() == 4, layers().toString());
             shot("simple-s2-advanced.png");
         });
         add(4, () -> click("Simple editor"));
-        add(6, () -> check("back in simple with all parts", layers().size() == 3 && creator() != null, layers().toString()));
+        add(6, () -> check("back in simple with all parts", layers().size() == 4 && creator() != null, layers().toString()));
 
         // ---- save ----
         add(4, () -> click("Save and close"));
         add(10, () -> {
             int n = onServer(player -> Holograms.list(player.serverLevel()).stream()
                     .filter(s -> s.id().equals(hologramId)).findFirst().map(s -> s.layers().size()).orElse(-1));
-            check("server has the three parts", n == 3, "layers=" + n);
+            check("server has the four parts", n == 4, "layers=" + n);
             float sy = onServer(player -> Holograms.list(player.serverLevel()).stream()
                     .filter(s -> s.id().equals(hologramId)).findFirst().map(s -> s.layers().get(1).stretchY()).orElse(-1.0F));
             check("server kept the height stretch", sy > 2.0F, "stretchY=" + sy);
+        });
+
+        // ---- delete the whole hologram from the simple top bar (two clicks) ----
+        add(2, HologramSimpleCheck::edit);
+        add(10, () -> check("editor reopened in simple", creator() != null && !layers().isEmpty(), "no creator"));
+        add(2, () -> click("Delete this hologram"));
+        add(4, () -> {
+            boolean stillThere = onServer(player -> Holograms.list(player.serverLevel()).stream().anyMatch(s -> s.id().equals(hologramId)));
+            check("one click does not delete", stillThere, "gone after one click");
+            shot("simple-s2-delete-armed.png");
+        });
+        add(2, () -> click("Click again to delete"));
+        add(10, () -> {
+            boolean stillThere = onServer(player -> Holograms.list(player.serverLevel()).stream().anyMatch(s -> s.id().equals(hologramId)));
+            check("second click deletes the hologram", !stillThere, "still on the server");
         });
         add(2, HologramSimpleCheck::finish);
     }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.74.1
+
+- **Game particles stretch per axis too:** *Height* (bottom bar) and *Width* / *Depth* (All settings) now shape the area a game particle part emits from, so a tall thin column of smoke over a chimney or train works. *Size* still scales all three.
+- **Delete in the simple editor:** a *Del* button in the top bar removes the whole hologram (click twice: the first click turns it into *Sure?*).
+
 ## 1.74.0
 
 - **All settings in the simple editor:** *All settings* (top bar) or *More ▸* (bottom bar) opens a panel on the right with every option of the selected part: fonts, the Text / Motion / Letters / Board / More tabs, colour, look FX, motion, effect stack, place, music and reveal. Esc or ✕ closes it.

@@ -357,13 +357,15 @@ public final class HologramClient {
 
                 double spread = layer.scale() * spec.scale() * (group != null ? group.scale() : 1.0F);
                 double vy = layer.particleSpeed();
+                // Stretch shapes the emission box per axis (a tall thin column for chimney smoke).
+                double sx = spread * layer.stretchX(), sy = spread * layer.stretchY(), sz = spread * layer.stretchZ();
 
                 for (int p = 0; p < count; p++) {
                     try {
                         mc.level.addParticle(particleOpt,
-                                posBuf.x + (mc.level.random.nextDouble() - 0.5) * 2.0 * spread,
-                                posBuf.y + (mc.level.random.nextDouble() - 0.5) * 2.0 * spread,
-                                posBuf.z + (mc.level.random.nextDouble() - 0.5) * 2.0 * spread,
+                                posBuf.x + (mc.level.random.nextDouble() - 0.5) * 2.0 * sx,
+                                posBuf.y + (mc.level.random.nextDouble() - 0.5) * 2.0 * sy,
+                                posBuf.z + (mc.level.random.nextDouble() - 0.5) * 2.0 * sz,
                                 0.0, vy, 0.0);
                     } catch (Throwable ignored) {
                         HologramParticles.markUnsupported(key);

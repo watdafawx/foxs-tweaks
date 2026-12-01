@@ -649,6 +649,10 @@ public final class HologramCreatorScreen extends Screen {
             simpleDrawer = !simpleDrawer;
             this.simpleLooks = false;
         }).tooltip = "All settings (on/off): fonts, motion, letters, board, effects, place, music, reveal for the selected part";
+        // Whole-hologram delete, as the Advanced footer has it; two clicks, so it is safe next to the other buttons.
+        int dw = this.font.width("Sure?") + 14;
+        rx -= dw + 10;
+        deleteButton(g, mx, my, rx, y, dw, 15);
     }
 
     private record Card(String title, String sub, String icon, int bg, int fg) {
@@ -881,14 +885,14 @@ public final class HologramCreatorScreen extends Screen {
         // Row 2: size, plus height alone (a smoke column, a tall banner)
         float scale = this.editor.creatorScale();
         boolean particle = layer.kind() == HologramLayer.Kind.PARTICLE;
-        int sw = particle ? w : (w - 8) / 2;
+        int sw = (w - 8) / 2;
         slider(g, mx, my, x, y, sw, "Size", String.format(Locale.ROOT, "%.2f×", scale), (scale - 0.1F) / 3.9F, ACCENT, false,
                 v -> this.editor.creatorSetScale(round(0.1F + (float) v * 3.9F, 0.05F)),
                 d -> this.editor.creatorSetScale(Mth.clamp(this.editor.creatorScale() + (float) d * wheelStep(0.05F), 0.05F, 8.0F)),
                 "Simple size. Drag or scroll.");
-        if (!particle)
-            stretchSlider(g, mx, my, layer, sel, x + sw + 8, y, w - sw - 8, "Height", 1,
-                    "Simple height: stretch up and down only (Width and Depth are in More).");
+        stretchSlider(g, mx, my, layer, sel, x + sw + 8, y, w - sw - 8, "Height", 1, particle
+                ? "Simple height: emit over a taller area only, e.g. a smoke column (Width and Depth are in More)."
+                : "Simple height: stretch up and down only (Width and Depth are in More).");
         y += ROW + 4;
         if (particle) {
             particleSliders(g, mx, my, layer, sel, x, y, w, (w - 8) / 2);
@@ -1533,7 +1537,8 @@ public final class HologramCreatorScreen extends Screen {
                 "Drag or scroll. Shift = fine, Ctrl = coarse.");
         if (layer.kind() == HologramLayer.Kind.PARTICLE) {
             y = particleSliders(g, mx, my, layer, sel, x, y, w, w);
-        } else {
+        }
+        {
             y = stretchSlider(g, mx, my, layer, sel, x, y, w, "Width", 0, "Stretch sideways only. 1 = no stretch.");
             y = stretchSlider(g, mx, my, layer, sel, x, y, w, "Height", 1, "Stretch up and down only: a tall smoke column, a long banner. 1 = no stretch.");
             y = stretchSlider(g, mx, my, layer, sel, x, y, w, "Depth", 2, "Stretch front to back only. 1 = no stretch.");
