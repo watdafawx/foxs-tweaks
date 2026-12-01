@@ -3350,6 +3350,7 @@ public class HologramScreen extends Screen {
     }
 
     public void saveAndClose() {
+        tlEnd();
         commitInlineBox();
         this.finalized = true;
         this.liveDirty = false;
@@ -3362,6 +3363,7 @@ public class HologramScreen extends Screen {
     }
 
     public void cancelAndClose() {
+        tlEnd();
         cancelInlineBox();
         this.finalized = true;
         this.liveDirty = false;
@@ -3374,6 +3376,7 @@ public class HologramScreen extends Screen {
     }
 
     public void deleteAndClose() {
+        tlEnd();
         cancelInlineBox();
         this.finalized = true;
         this.liveDirty = false;
@@ -3387,6 +3390,7 @@ public class HologramScreen extends Screen {
 
     @Override
     public void onClose() {
+        tlEnd();
         cancelInlineBox();
         HologramCamera.end();
         HologramRenderer.setPaused(false);
@@ -3486,6 +3490,7 @@ public class HologramScreen extends Screen {
     void creatorSetScale(float scale) {
         ensureLayerTarget();
         setTargetScale(scale);
+        tlAutoKey();
         refresh();
     }
 
@@ -3573,6 +3578,7 @@ public class HologramScreen extends Screen {
             case 4 -> setTargetPitch(v);
             default -> setTargetRoll(v);
         }
+        tlAutoKey();
         refresh();
     }
 
@@ -3583,6 +3589,7 @@ public class HologramScreen extends Screen {
 
     void creatorSetTargetScale(float scale) {
         setTargetScale(scale);
+        tlAutoKey();
         refresh();
     }
 
@@ -3814,8 +3821,10 @@ public class HologramScreen extends Screen {
     }
 
     void creatorGizmoDrag(double mx, double my) {
-        if (this.gizmo.isDragging())
+        if (this.gizmo.isDragging()) {
             gizmoUpdate(mx, my);
+            tlAutoKey();
+        }
     }
 
     void creatorGizmoEnd() {
@@ -3846,6 +3855,330 @@ public class HologramScreen extends Screen {
         Block block = BuiltInRegistries.BLOCK.getOptional(ResourceLocation.tryParse(blockId)).orElse(null);
         if (block != null)
             pickBlock(block);
+    }
+
+    // ---------------------------------------------------------------- timeline bridge (the simple Creator's strip)
+    //
+    // While the strip is open (tlTime is a number) the static base of every keyed pose property mirrors the timeline
+    // at the playhead (tlSync), so the handles and sliders start from what is on screen. An edit of a keyed property
+    // then writes a key at the playhead (After Effects' stopwatch rule, as the web editor does with a track present);
+    // an edit of a property without a track only changes the static base, which applies at every time. Keyed values
+    // replace the static base when drawn, so mirroring them into it changes nothing on screen or in the save.
+
+    static final HologramTimeline.Prop[] TL_POSE = {
+            HologramTimeline.Prop.OFFSET_X, HologramTimeline.Prop.OFFSET_Y, HologramTimeline.Prop.OFFSET_Z,
+            HologramTimeline.Prop.ROT_X, HologramTimeline.Prop.ROT_Y, HologramTimeline.Prop.ROT_Z,
+            HologramTimeline.Prop.SCALE };
+
+    private double tlTime = Double.NaN;
+    /** Static base value of each keyed pose property right after the last sync, by {@link #tlKey}. */
+    private final Map<String, Float> tlSynced = new java.util.HashMap<>();
+    @Nullable
+    private String tlRefused;
+
+    String creatorId() {
+        return this.id;
+    }
+
+    @Nullable
+    HologramTimeline creatorTimeline() {
+        return this.timeline;
+    }
+
+    /**
+     * Replaces the timeline (the caller pushes undo). Refused, with the reason, when it would grow past the server's
+     * caps: the server would reject the whole save. A timeline that only shrinks is always taken.
+     */
+    @Nullable
+    String creatorTimelineApply(@Nullable HologramTimeline next) {
+        String problem = tlCapProblem(next);
+        if (problem != null)
+            return problem;
+        this.timeline = next;
+        tlSync();
+        refresh();
+        return null;
+    }
+
+    /** Starts (a time) or ends (NaN) keying at the playhead. */
+    void creatorTimelineSetTime(double t) {
+        this.tlTime = Double.isNaN(t) ? Double.NaN : Math.round(t * 1000.0) / 1000.0;
+        this.tlSynced.clear();
+        if (!Double.isNaN(this.tlTime)) {
+            tlEnsureUids();
+            if (tlSync())
+                refresh();
+        }
+    }
+
+    double creatorTimelineTime() {
+        return this.tlTime;
+    }
+
+    /** Re-mirrors the keyed values; the Creator calls it every frame while the strip is open (undo, redo, key moves). */
+    void creatorTimelineSync() {
+        if (Double.isNaN(this.tlTime))
+            return;
+        tlEnsureUids();
+        if (tlSync())
+            refresh();
+    }
+
+    /** The layer's stable id for timeline tracks, assigned first when it has none (fresh or duplicated layers). */
+    String creatorLayerUid(int index) {
+        tlEnsureUids();
+        return index >= 0 && index < this.layers.size() ? this.layers.get(index).uid() : "";
+    }
+
+    /** Why the last auto-key was dropped (caps), once; null when nothing was refused. */
+    @Nullable
+    String creatorTimelineRefused() {
+        String r = this.tlRefused;
+        this.tlRefused = null;
+        return r;
+    }
+
+    /**
+     * The "Key" button: keys all seven pose properties of one target (root or a layer) at the playhead with its
+     * current values. Null on success, else why not (caps, strip closed, unknown target).
+     */
+    @Nullable
+    String creatorTimelineKeyPose(HologramTimeline.TargetKind kind, String id) {
+        if (Double.isNaN(this.tlTime))
+            return "Open the timeline first";
+        HologramTimeline base = this.timeline == null ? HologramTimeline.empty(4.0F) : this.timeline;
+        List<HologramTimeline.Track> tracks = new ArrayList<>(base.tracks());
+        for (HologramTimeline.Prop prop : TL_POSE) {
+            float v = tlBase(kind, id, prop);
+            if (Float.isNaN(v))
+                return "Nothing to key";
+            int at = tlTrackIndex(tracks, kind, id, prop);
+            if (at < 0)
+                tracks.add(new HologramTimeline.Track(kind, id, prop, 0, List.of(HologramTimeline.Key.linear((float) this.tlTime, v))));
+            else
+                tracks.set(at, tracks.get(at).withKeys(tlUpsert(tracks.get(at).keys(), (float) this.tlTime, v)));
+        }
+        return creatorTimelineApply(base.withTracks(tracks));
+    }
+
+    static int tlTrackIndex(List<HologramTimeline.Track> tracks, HologramTimeline.TargetKind kind, String id,
+                            HologramTimeline.Prop prop) {
+        for (int i = 0; i < tracks.size(); i++) {
+            HologramTimeline.Track t = tracks.get(i);
+            if (t.target() == kind && t.id().equals(id) && t.prop() == prop)
+                return i;
+        }
+        return -1;
+    }
+
+    /** {@code keys} with a key at {@code time} set to {@code value}: an existing one keeps its easing. */
+    static List<HologramTimeline.Key> tlUpsert(List<HologramTimeline.Key> keys, float time, float value) {
+        List<HologramTimeline.Key> out = new ArrayList<>(keys.size() + 1);
+        boolean placed = false;
+        for (HologramTimeline.Key k : keys) {
+            if (!placed && Math.abs(k.time() - time) < 5.0E-4F) {
+                out.add(new HologramTimeline.Key(k.time(), value, k.ease(), k.x1(), k.y1(), k.x2(), k.y2()));
+                placed = true;
+            } else {
+                out.add(k);
+            }
+        }
+        if (!placed)
+            out.add(HologramTimeline.Key.linear(time, value));
+        out.sort(Comparator.comparingDouble(HologramTimeline.Key::time));
+        return out;
+    }
+
+    @Nullable
+    private static String tlCapProblem(@Nullable HologramTimeline next) {
+        if (next == null)
+            return null;
+        return next.checkCaps(dev.watdafawx.foxstweaks.ServerConfig.hologramTimelineMaxTracks(),
+                dev.watdafawx.foxstweaks.ServerConfig.hologramTimelineMaxKeys());
+    }
+
+    private static boolean tlIsPose(HologramTimeline.Prop prop) {
+        return prop.ordinal() <= HologramTimeline.Prop.SCALE.ordinal();
+    }
+
+    private static String tlKey(HologramTimeline.TargetKind kind, String id, HologramTimeline.Prop prop) {
+        return kind.name() + ':' + id + ':' + prop.name();
+    }
+
+    private void tlEnsureUids() {
+        List<HologramLayer> fixed = HologramSpec.withUids(this.layers);
+        for (int i = 0; i < fixed.size() && i < this.layers.size(); i++)
+            if (!fixed.get(i).uid().equals(this.layers.get(i).uid()))
+                this.layers.set(i, this.layers.get(i).withUid(fixed.get(i).uid()));
+    }
+
+    /** Writes every keyed pose value at the playhead into the static base. True when something changed. */
+    private boolean tlSync() {
+        if (Double.isNaN(this.tlTime) || this.timeline == null)
+            return false;
+        boolean changed = false;
+        for (HologramTimeline.Track t : this.timeline.tracks()) {
+            if (!tlIsPose(t.prop()) || t.keys().isEmpty())
+                continue;
+            float before = tlBase(t.target(), t.id(), t.prop());
+            if (Float.isNaN(before))
+                continue;
+            float v = dev.watdafawx.foxstweaks.hologram.HologramTimelineEval.sample(t, this.tlTime);
+            if (before != v)
+                tlSetBase(t.target(), t.id(), t.prop(), v);
+            float after = tlBase(t.target(), t.id(), t.prop());
+            changed |= after != before;
+            this.tlSynced.put(tlKey(t.target(), t.id(), t.prop()), after);
+        }
+        return changed;
+    }
+
+    /** After an edit: every keyed pose property whose static value moved away from its synced value gets a key. */
+    private void tlAutoKey() {
+        if (Double.isNaN(this.tlTime) || this.timeline == null)
+            return;
+        List<HologramTimeline.Track> tracks = null;
+        List<HologramTimeline.Track> cur = this.timeline.tracks();
+        for (int i = 0; i < cur.size(); i++) {
+            HologramTimeline.Track t = cur.get(i);
+            if (!tlIsPose(t.prop()) || t.keys().isEmpty())
+                continue;
+            Float synced = this.tlSynced.get(tlKey(t.target(), t.id(), t.prop()));
+            float now = tlBase(t.target(), t.id(), t.prop());
+            if (synced == null || Float.isNaN(now) || Math.abs(now - synced) < 1.0E-5F)
+                continue;
+            float v = now;
+            if (t.prop() == HologramTimeline.Prop.ROT_X || t.prop() == HologramTimeline.Prop.ROT_Y
+                    || t.prop() == HologramTimeline.Prop.ROT_Z) {
+                // The base is wrapped to +-180; a key may hold several turns. Add the turn the user made instead.
+                float s = dev.watdafawx.foxstweaks.hologram.HologramTimelineEval.sample(t, this.tlTime);
+                v = s + Mth.wrapDegrees(now - synced);
+            }
+            if (tracks == null)
+                tracks = new ArrayList<>(cur);
+            tracks.set(i, t.withKeys(tlUpsert(t.keys(), (float) this.tlTime, v)));
+        }
+        if (tracks == null)
+            return;
+        HologramTimeline next = this.timeline.withTracks(tracks);
+        String problem = tlCapProblem(next);
+        if (problem != null) {
+            this.tlRefused = problem;
+            return;
+        }
+        this.timeline = next;
+        tlSync();
+    }
+
+    private float tlBase(HologramTimeline.TargetKind kind, String id, HologramTimeline.Prop prop) {
+        switch (kind) {
+            case ROOT -> {
+                return switch (prop) {
+                    case OFFSET_X -> this.rootOffsetX;
+                    case OFFSET_Y -> this.rootOffsetY;
+                    case OFFSET_Z -> this.rootOffsetZ;
+                    case ROT_X -> this.rootPitch;
+                    case ROT_Y -> this.rootYaw;
+                    case ROT_Z -> this.rootRoll;
+                    case SCALE -> this.rootScale;
+                    default -> Float.NaN;
+                };
+            }
+            case GROUP -> {
+                int gi = indexOfGroup(id);
+                if (gi < 0)
+                    return Float.NaN;
+                HologramGroup g = this.groups.get(gi);
+                return switch (prop) {
+                    case OFFSET_X -> g.offsetX();
+                    case OFFSET_Y -> g.offsetY();
+                    case OFFSET_Z -> g.offsetZ();
+                    case ROT_X -> g.pitch();
+                    case ROT_Y -> g.yaw();
+                    case ROT_Z -> g.roll();
+                    case SCALE -> g.scale();
+                    default -> Float.NaN;
+                };
+            }
+            default -> {
+                for (HologramLayer l : this.layers) {
+                    if (!l.uid().equals(id))
+                        continue;
+                    return switch (prop) {
+                        case OFFSET_X -> l.offsetX();
+                        case OFFSET_Y -> l.offsetY();
+                        case OFFSET_Z -> l.offsetZ();
+                        case ROT_X -> l.pitch();
+                        case ROT_Y -> l.yaw();
+                        case ROT_Z -> l.roll();
+                        case SCALE -> l.scale();
+                        default -> Float.NaN;
+                    };
+                }
+                return Float.NaN;
+            }
+        }
+    }
+
+    private void tlSetBase(HologramTimeline.TargetKind kind, String id, HologramTimeline.Prop prop, float v) {
+        switch (kind) {
+            case ROOT -> {
+                switch (prop) {
+                    case OFFSET_X -> this.rootOffsetX = Mth.clamp(v, -16.0F, 16.0F);
+                    case OFFSET_Y -> this.rootOffsetY = Mth.clamp(v, -16.0F, 16.0F);
+                    case OFFSET_Z -> this.rootOffsetZ = Mth.clamp(v, -16.0F, 16.0F);
+                    case ROT_X -> this.rootPitch = Mth.wrapDegrees(v);
+                    case ROT_Y -> this.rootYaw = Mth.wrapDegrees(v);
+                    case ROT_Z -> this.rootRoll = Mth.wrapDegrees(v);
+                    case SCALE -> this.rootScale = Mth.clamp(v, 0.25F, 8.0F);
+                    default -> {
+                    }
+                }
+            }
+            case GROUP -> {
+                int gi = indexOfGroup(id);
+                if (gi >= 0)
+                    this.groups.set(gi, tlWithProp(this.groups.get(gi), prop, v));
+            }
+            default -> {
+                for (int i = 0; i < this.layers.size(); i++) {
+                    HologramLayer l = this.layers.get(i);
+                    if (!l.uid().equals(id))
+                        continue;
+                    this.layers.set(i, switch (prop) {
+                        case OFFSET_X -> l.withOffset(v, l.offsetY(), l.offsetZ());
+                        case OFFSET_Y -> l.withOffset(l.offsetX(), v, l.offsetZ());
+                        case OFFSET_Z -> l.withOffset(l.offsetX(), l.offsetY(), v);
+                        case ROT_X -> l.withRotation(l.yaw(), v, l.roll());
+                        case ROT_Y -> l.withRotation(v, l.pitch(), l.roll());
+                        case ROT_Z -> l.withRotation(l.yaw(), l.pitch(), v);
+                        case SCALE -> l.withScale(v);
+                        default -> l;
+                    });
+                    return;
+                }
+            }
+        }
+    }
+
+    private static HologramGroup tlWithProp(HologramGroup g, HologramTimeline.Prop prop, float v) {
+        return switch (prop) {
+            case OFFSET_X -> g.withOffset(v, g.offsetY(), g.offsetZ());
+            case OFFSET_Y -> g.withOffset(g.offsetX(), v, g.offsetZ());
+            case OFFSET_Z -> g.withOffset(g.offsetX(), g.offsetY(), v);
+            case ROT_X -> g.withRotation(g.yaw(), v, g.roll());
+            case ROT_Y -> g.withRotation(v, g.pitch(), g.roll());
+            case ROT_Z -> g.withRotation(g.yaw(), g.pitch(), v);
+            case SCALE -> g.withScale(v);
+            default -> g;
+        };
+    }
+
+    /** Ends the strip's preview playhead when the editor closes; the game clock takes the hologram back. */
+    private void tlEnd() {
+        this.tlTime = Double.NaN;
+        if (HologramTimelinePlayer.playheadMode(this.id) != HologramTimelinePlayer.PlayheadMode.LIVE)
+            HologramTimelinePlayer.clearPlayhead();
     }
 
     /** Switches to the full editor, remembering the choice for the next time a hologram is opened. */

@@ -126,7 +126,7 @@ public record HologramSpec(
      * of two equal ones (a duplicated layer) get the smallest free {@code lN}. Deterministic, so the same list always
      * gets the same ids.
      */
-    private static List<HologramLayer> withUids(List<HologramLayer> layers) {
+    public static List<HologramLayer> withUids(List<HologramLayer> layers) {
         java.util.Set<String> used = new java.util.HashSet<>();
         boolean ok = true;
         for (HologramLayer l : layers) {

@@ -209,6 +209,14 @@ neoForge {
             systemProperty 'foxstweaks.hologramSimpleCheck', 'true'
         }
 
+        // Dev-only check of the simple Creator's timeline strip (client/dev/HologramTimelineCheck): keys, move, easing,
+        // delete, visibility, play, caps, save vs server. Report + screenshots land in run-hologram-timeline/.
+        hologramTimelineCheck {
+            client()
+            gameDirectory = file('run-hologram-timeline')
+            systemProperty 'foxstweaks.hologramTimelineCheck', 'true'
+        }
+
         // Dev-only check of player-attached holograms (client/dev/HologramAttachCheck): attach, 1st-person hide,
         // 3rd-person render + tracking, follow modes, Overworld->Nether travel, detach.
         hologramAttachCheck {

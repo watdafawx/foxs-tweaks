@@ -11,6 +11,8 @@ import dev.watdafawx.foxstweaks.hologram.HologramSpec;
 import dev.watdafawx.foxstweaks.hologram.HologramStructure;
 import dev.watdafawx.foxstweaks.hologram.HologramText;
 import dev.watdafawx.foxstweaks.hologram.HologramTextMarkup;
+import dev.watdafawx.foxstweaks.hologram.HologramTimeline;
+import dev.watdafawx.foxstweaks.hologram.HologramTimelineEval;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
@@ -128,6 +130,8 @@ public final class HologramCreatorScreen extends Screen {
         /** Receives (mouseX, mouseY) on press and while dragging. */
         @Nullable DragFn drag;
         @Nullable String tooltip;
+        /** Pressing it is not an edit: no undo step (scrubbing, selecting). */
+        boolean noUndo;
         /** Vertical clip the hit was drawn under: a row half scrolled out must not steal clicks below it. */
         int clipTop = Integer.MIN_VALUE, clipBottom = Integer.MAX_VALUE;
 
@@ -534,7 +538,10 @@ public final class HologramCreatorScreen extends Screen {
             this.drawerSide = false;
         }
         if (!cards) {
-            layoutDock();
+            if (this.tlOpen)
+                layoutStrip();
+            else
+                layoutDock();
             this.panelBottom = this.drawerSide ? this.height - 8 : this.dockY - 4;
             g.enableScissor(this.leftX + this.leftW, this.panelTop, drawer ? this.rightX : this.width, this.dockY);
             this.editor.creatorGizmoRender(g, this.font, mx, my, this.width, this.height);
@@ -546,7 +553,10 @@ public final class HologramCreatorScreen extends Screen {
             startCards(g, mx, my);
         } else {
             simpleParts(g, mx, my);
-            simpleDock(g, mx, my);
+            if (this.tlOpen)
+                timelineStrip(g, mx, my);
+            else
+                simpleDock(g, mx, my);
             if (this.simpleLooks)
                 allLooks(g, mx, my);
             if (drawer)
@@ -758,11 +768,11 @@ public final class HologramCreatorScreen extends Screen {
         boolean root = this.editor.creatorRootSelected();
         int x = this.leftX, w = this.leftW, top = this.panelTop + 18;
         boolean tools = !root && sel >= 0 && sel < layers.size();
-        int fit = Math.max(1, (this.dockY - top - 60 - (tools ? 18 : 0)) / 16);
+        int fit = Math.max(1, (this.dockY - top - 78 - (tools ? 18 : 0)) / 16);
         int shown = Math.min(layers.size(), fit);
         int maxScroll = Math.max(0, layers.size() - shown);
         this.partsScroll = Mth.clamp(this.partsScroll, 0, maxScroll);
-        this.partsH = 18 + 6 + 16 * (layers.size() > 1 ? 1 : 0) + shown * 16 + 20 + (tools ? 18 : 0);
+        this.partsH = 18 + 6 + 16 * (layers.size() > 1 ? 1 : 0) + shown * 16 + 20 + 18 + (tools ? 18 : 0);
         panel(g, x, top, w, this.partsH);
         this.partsH += 18;
         int y = top + 5;
@@ -788,6 +798,10 @@ public final class HologramCreatorScreen extends Screen {
                 this.hsvSource = -1;
             });
             drawLayerIcon(g, layer, x + 4, y);
+            // With the timeline open a part hidden by its visibility keys at the playhead dims too.
+            boolean keyedHidden = this.tlOpen && layer.visible() && !tlVisibleAt(tlBase(), this.editor.creatorLayerUid(i), tlNow());
+            if (keyedHidden)
+                g.fill(x + 3, y, x + w - 3, y + 15, 0x80101418);
             if (!layer.visible()) {
                 // Hidden parts stay in the list, dimmed and struck through, so they can be shown again.
                 g.fill(x + 3, y, x + w - 3, y + 15, 0x80101418);
@@ -822,6 +836,10 @@ public final class HologramCreatorScreen extends Screen {
         h.tooltip = can ? "Add a part: text, block, mob, picture, effect" : "This hologram is full";
         if (can)
             h.click = () -> this.addOpen = true;
+        y += 18;
+        String tlLabel = this.tlOpen ? "◆ Timeline ▾" : "◆ Timeline";
+        button(g, mx, my, x + 5, y, w - 10, 15, ellipsize(tlLabel, w - 14), this.tlOpen, true, () -> tlSetOpen(!this.tlOpen))
+                .tooltip = "Timeline (" + (this.tlOpen ? "on" : "off") + "): keyframes. Pose a part, press Key, move the playhead, pose again";
     }
 
     /** One strip of actions for the selected part: order, copy, hide, solo, remove. Returns the y below it. */
@@ -846,7 +864,12 @@ public final class HologramCreatorScreen extends Screen {
                 });
         bx += bw + gap;
         iconButton(g, mx, my, bx, y, bw, 14, visible ? "●" : "○", true,
-                visible ? "Hide part (it stays in the list)" : "Show part again", () -> {
+                this.tlOpen ? "Hide/show part from the playhead on (keys visibility)"
+                        : visible ? "Hide part (it stays in the list)" : "Show part again", () -> {
+                    if (this.tlOpen) {
+                        tlKeyVisible(sel);
+                        return;
+                    }
                     this.editor.creatorPushUndo();
                     this.editor.creatorUpdateLayer(sel, l -> l.withVisible(!l.visible()));
                     toast((visible ? "Hidden " : "Visible ") + layer.shortName());
@@ -3297,7 +3320,8 @@ public final class HologramCreatorScreen extends Screen {
                 return true;
             }
             if (button == 0 && h.drag != null) {
-                this.editor.creatorPushUndo();
+                if (!h.noUndo)
+                    this.editor.creatorPushUndo();
                 this.activeDrag = h.drag;
                 h.drag.at(mx, my);
                 return true;
@@ -3386,7 +3410,7 @@ public final class HologramCreatorScreen extends Screen {
             }
         }
         if (best != null) {
-            boolean adjusts = best.w * best.h < 4000;
+            boolean adjusts = !best.noUndo && best.w * best.h < 4000;
             if (adjusts)
                 this.editor.creatorPushUndo();
             best.wheel.accept(Math.signum(sy));
@@ -3428,6 +3452,25 @@ public final class HologramCreatorScreen extends Screen {
         if (key == GLFW.GLFW_KEY_ESCAPE && this.editor.creatorGizmoDragging()) {
             this.editor.creatorGizmoCancel();
             return true;
+        }
+        if (this.simple && this.tlOpen) {
+            if (key == GLFW.GLFW_KEY_ESCAPE) {
+                tlSetOpen(false);
+                return true;
+            }
+            if (key == GLFW.GLFW_KEY_SPACE) {
+                tlTogglePlay();
+                return true;
+            }
+            if (key == GLFW.GLFW_KEY_K) {
+                tlKey();
+                return true;
+            }
+            if ((key == GLFW.GLFW_KEY_DELETE || key == GLFW.GLFW_KEY_BACKSPACE) && this.tlSelKind != null
+                    && !Float.isNaN(this.tlSelTime)) {
+                tlDeleteColumn(this.tlSelKind, this.tlSelId, this.tlSelTime);
+                return true;
+            }
         }
         if (key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_4) {
             this.editor.creatorSetGizmoMode(HologramGizmo.Mode.values()[key - GLFW.GLFW_KEY_1]);
@@ -3614,6 +3657,584 @@ public final class HologramCreatorScreen extends Screen {
     private void toast(String text) {
         this.toast = text;
         this.toastUntil = System.currentTimeMillis() + 1800L;
+    }
+
+
+    // ---------------------------------------------------------------- simple mode: timeline strip
+    //
+    // Keyframes without the web editor. The strip replaces the bottom bar while open. One row for the whole hologram
+    // and one per part; a diamond is a key column, i.e. every key of that part at that time (move, turn, size and
+    // visibility together). Editing goes through HologramScreen's creatorTimeline* bridge, which also mirrors the keyed
+    // pose at the playhead into the static values the handles read, and keys handle edits made on a key's time.
+
+    private boolean tlOpen;
+    private boolean tlPlaying;
+    private int tlScroll;
+    /** The selected key column: target and time; NaN time = none. */
+    @Nullable
+    private HologramTimeline.TargetKind tlSelKind;
+    private String tlSelId = "";
+    private float tlSelTime = Float.NaN;
+    private int tlLaneX, tlLaneW;
+    private static final float TL_SNAP = 0.05F;
+    private static final float[] TL_LENGTHS = { 1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30, 45, 60, 90, 120 };
+
+    private HologramTimeline tlBase() {
+        HologramTimeline tl = this.editor.creatorTimeline();
+        return tl == null ? HologramTimeline.empty(4.0F) : tl;
+    }
+
+    private float tlLength() {
+        return tlBase().length();
+    }
+
+    /** Where the playhead is: the paused time, or the time the renderer last drew while playing. */
+    private double tlNow() {
+        double t = this.tlPlaying ? HologramTimelinePlayer.lastTime(this.editor.creatorId()) : this.editor.creatorTimelineTime();
+        return Double.isNaN(t) ? 0.0 : Mth.clamp(t, 0.0, tlLength());
+    }
+
+    private void tlSetOpen(boolean open) {
+        if (open == this.tlOpen)
+            return;
+        this.tlOpen = open;
+        this.tlPlaying = false;
+        String id = this.editor.creatorId();
+        if (open) {
+            simpleDrawer = false;
+            this.simpleLooks = false;
+            tlSeek(0.0);
+            return;
+        }
+        this.editor.creatorTimelineSetTime(Double.NaN);
+        HologramTimelinePlayer.setPlayhead(id, HologramTimelinePlayer.PlayheadMode.LIVE, 0.0);
+        HologramTimeline tl = this.editor.creatorTimeline();
+        // A timeline nobody keyed is not worth saving.
+        if (tl != null && tl.tracks().isEmpty() && tl.audio().isEmpty())
+            this.editor.creatorTimelineApply(null);
+    }
+
+    /** Moves the paused playhead; the preview and the handles follow. */
+    private void tlSeek(double t) {
+        t = Mth.clamp(Math.round(t * 1000.0) / 1000.0, 0.0, tlLength());
+        this.tlPlaying = false;
+        this.editor.creatorTimelineSetTime(t);
+        HologramTimelinePlayer.setPlayhead(this.editor.creatorId(), HologramTimelinePlayer.PlayheadMode.PAUSE, t);
+    }
+
+    private void tlTogglePlay() {
+        String id = this.editor.creatorId();
+        if (this.tlPlaying) {
+            tlSeek(tlNow());
+            return;
+        }
+        double from = this.editor.creatorTimelineTime();
+        if (Double.isNaN(from) || (tlBase().mode() == HologramTimeline.Mode.ONCE && from >= tlLength() - 1.0E-3))
+            from = 0.0;
+        // Keying is off while playing: the playhead does not stand still, so there is no "on a key".
+        this.editor.creatorTimelineSetTime(Double.NaN);
+        HologramTimelinePlayer.setPlayhead(id, HologramTimelinePlayer.PlayheadMode.PLAY, from);
+        this.tlPlaying = true;
+    }
+
+    /** Applies a timeline change with one undo step; false (and a toast) when the caps refuse it. */
+    private boolean tlApply(HologramTimeline next, boolean undo) {
+        if (undo)
+            this.editor.creatorPushUndo();
+        String problem = this.editor.creatorTimelineApply(next);
+        if (problem != null) {
+            toast("Timeline full: " + problem);
+            return false;
+        }
+        return true;
+    }
+
+    private void tlSetLength(float len) {
+        HologramTimeline b = tlBase();
+        float l = Mth.clamp(Math.round(len * 10.0F) / 10.0F, HologramTimeline.MIN_LENGTH, HologramTimeline.MAX_LENGTH);
+        if (l == b.length())
+            return;
+        tlApply(new HologramTimeline(l, b.mode(), b.start(), b.tracks(), b.audio()), false);
+        if (!this.tlPlaying && this.editor.creatorTimelineTime() > l)
+            tlSeek(l);
+    }
+
+    private static String tlModeName(HologramTimeline.Mode m) {
+        return switch (m) {
+            case LOOP -> "Loop";
+            case PINGPONG -> "Ping-pong";
+            case ONCE -> "Once";
+        };
+    }
+
+    private static String tlEaseName(HologramTimeline.Ease e) {
+        return switch (e) {
+            case LINEAR -> "Linear";
+            case HOLD -> "Hold";
+            case EASE_IN -> "Ease in";
+            case EASE_OUT -> "Ease out";
+            case EASE_IN_OUT -> "Smooth";
+            case CUBIC -> "Curve";
+        };
+    }
+
+    private static boolean tlColumnTrack(HologramTimeline.Track t, HologramTimeline.TargetKind kind, String id) {
+        return t.target() == kind && t.id().equals(id) && t.prop().ordinal() <= HologramTimeline.Prop.VISIBLE.ordinal();
+    }
+
+    /** Distinct key times of one target's pose and visibility tracks, sorted. */
+    private static List<Float> tlColumns(HologramTimeline tl, HologramTimeline.TargetKind kind, String id) {
+        List<Float> out = new ArrayList<>();
+        for (HologramTimeline.Track t : tl.tracks()) {
+            if (!tlColumnTrack(t, kind, id))
+                continue;
+            for (HologramTimeline.Key k : t.keys()) {
+                boolean dup = false;
+                for (float f : out)
+                    dup |= Math.abs(f - k.time()) < 5.0E-4F;
+                if (!dup)
+                    out.add(k.time());
+            }
+        }
+        out.sort(Float::compare);
+        return out;
+    }
+
+    /** The column's keys moved to {@code to} (null = deleted), replacing whatever sat at {@code to}. */
+    private static HologramTimeline tlMoveColumn(HologramTimeline tl, HologramTimeline.TargetKind kind, String id, float from,
+                                                 @Nullable Float to) {
+        List<HologramTimeline.Track> tracks = new ArrayList<>();
+        for (HologramTimeline.Track t : tl.tracks()) {
+            if (!tlColumnTrack(t, kind, id)) {
+                tracks.add(t);
+                continue;
+            }
+            List<HologramTimeline.Key> keys = new ArrayList<>();
+            HologramTimeline.Key moved = null;
+            for (HologramTimeline.Key k : t.keys()) {
+                if (Math.abs(k.time() - from) < 5.0E-4F)
+                    moved = k;
+                else if (to == null || Math.abs(k.time() - to) >= 5.0E-4F)
+                    keys.add(k);
+            }
+            if (moved == null) {
+                tracks.add(t);
+                continue;
+            }
+            if (to != null)
+                keys.add(new HologramTimeline.Key(to, moved.value(), moved.ease(), moved.x1(), moved.y1(), moved.x2(), moved.y2()));
+            keys.sort((a, b) -> Float.compare(a.time(), b.time()));
+            if (!keys.isEmpty())
+                tracks.add(t.withKeys(keys));
+        }
+        return tl.withTracks(tracks);
+    }
+
+    @Nullable
+    private HologramTimeline.Ease tlColumnEase(HologramTimeline tl) {
+        if (this.tlSelKind == null || Float.isNaN(this.tlSelTime))
+            return null;
+        for (HologramTimeline.Track t : tl.tracks())
+            if (tlColumnTrack(t, this.tlSelKind, this.tlSelId) && t.prop() != HologramTimeline.Prop.VISIBLE)
+                for (HologramTimeline.Key k : t.keys())
+                    if (Math.abs(k.time() - this.tlSelTime) < 5.0E-4F)
+                        return k.ease();
+        return null;
+    }
+
+    private void tlCycleEase() {
+        HologramTimeline tl = tlBase();
+        HologramTimeline.Ease cur = tlColumnEase(tl);
+        if (cur == null)
+            return;
+        HologramTimeline.Ease[] order = { HologramTimeline.Ease.LINEAR, HologramTimeline.Ease.EASE_IN,
+                HologramTimeline.Ease.EASE_OUT, HologramTimeline.Ease.EASE_IN_OUT, HologramTimeline.Ease.HOLD };
+        int i = 0;
+        for (int k = 0; k < order.length; k++)
+            if (order[k] == cur)
+                i = k;
+        HologramTimeline.Ease next = cur == HologramTimeline.Ease.CUBIC ? order[0]
+                : order[Math.floorMod(i + dir(), order.length)];
+        List<HologramTimeline.Track> tracks = new ArrayList<>();
+        for (HologramTimeline.Track t : tl.tracks()) {
+            if (!tlColumnTrack(t, this.tlSelKind, this.tlSelId)) {
+                tracks.add(t);
+                continue;
+            }
+            List<HologramTimeline.Key> keys = new ArrayList<>();
+            for (HologramTimeline.Key k : t.keys())
+                keys.add(Math.abs(k.time() - this.tlSelTime) < 5.0E-4F ? HologramTimeline.Key.of(k.time(), k.value(), next) : k);
+            tracks.add(t.withKeys(keys));
+        }
+        tlApply(tl.withTracks(tracks), true);
+    }
+
+    private void tlDeleteColumn(HologramTimeline.TargetKind kind, String id, float time) {
+        tlApply(tlMoveColumn(tlBase(), kind, id, time, null), true);
+        if (kind == this.tlSelKind && id.equals(this.tlSelId) && Math.abs(time - this.tlSelTime) < 5.0E-4F)
+            this.tlSelTime = Float.NaN;
+        toast(String.format(Locale.ROOT, "Deleted key at %.2f s", time));
+    }
+
+    /** Selected part as a timeline target. */
+    private HologramTimeline.TargetKind tlTargetKind() {
+        return this.editor.creatorRootSelected() ? HologramTimeline.TargetKind.ROOT : HologramTimeline.TargetKind.LAYER;
+    }
+
+    private String tlTargetId() {
+        return this.editor.creatorRootSelected() ? "" : this.editor.creatorLayerUid(this.editor.creatorSelectedLayer());
+    }
+
+    private String tlTargetName() {
+        if (this.editor.creatorRootSelected())
+            return "Whole hologram";
+        HologramLayer l = selectedLayer();
+        return l == null ? "part" : l.shortName();
+    }
+
+    private void tlKey() {
+        if (this.tlPlaying)
+            tlSeek(tlNow());
+        this.editor.creatorPushUndo();
+        String problem = this.editor.creatorTimelineKeyPose(tlTargetKind(), tlTargetId());
+        if (problem != null) {
+            toast("Timeline full: " + problem);
+            return;
+        }
+        this.tlSelKind = tlTargetKind();
+        this.tlSelId = tlTargetId();
+        this.tlSelTime = (float) this.editor.creatorTimelineTime();
+        toast(String.format(Locale.ROOT, "Keyed %s at %.2f s", tlTargetName(), this.tlSelTime));
+    }
+
+    /** Whether layer {@code uid} is shown at {@code t} by its visibility track (true without one). */
+    private static boolean tlVisibleAt(HologramTimeline tl, String uid, double t) {
+        for (HologramTimeline.Track tr : tl.tracks())
+            if (tr.target() == HologramTimeline.TargetKind.LAYER && tr.id().equals(uid) && tr.prop() == HologramTimeline.Prop.VISIBLE)
+                return HologramTimelineEval.sample(tr, t) >= 0.5F;
+        return true;
+    }
+
+    /** The eye button while the strip is open: hide or show the part from the playhead on, as a key. */
+    private void tlKeyVisible(int sel) {
+        HologramLayer layer = this.editor.creatorLayers().get(sel);
+        if (this.tlPlaying)
+            tlSeek(tlNow());
+        String uid = this.editor.creatorLayerUid(sel);
+        float t = (float) this.editor.creatorTimelineTime();
+        HologramTimeline tl = tlBase();
+        boolean shown = layer.visible() && tlVisibleAt(tl, uid, t);
+        List<HologramTimeline.Track> tracks = new ArrayList<>(tl.tracks());
+        int at = HologramScreen.tlTrackIndex(tracks, HologramTimeline.TargetKind.LAYER, uid, HologramTimeline.Prop.VISIBLE);
+        List<HologramTimeline.Key> keys = at < 0 ? new ArrayList<>() : new ArrayList<>(tracks.get(at).keys());
+        // Before the first key the track holds that key's value, so a first key later than 0 needs one at 0 that
+        // keeps what was there; otherwise "hide from 2 s" would hide the part from the start.
+        if (at < 0 && t > 5.0E-4F)
+            keys.add(HologramTimeline.Key.linear(0.0F, shown ? 1.0F : 0.0F));
+        keys = HologramScreen.tlUpsert(keys, t, shown ? 0.0F : 1.0F);
+        HologramTimeline.Track track = new HologramTimeline.Track(HologramTimeline.TargetKind.LAYER, uid, HologramTimeline.Prop.VISIBLE, 0, keys);
+        if (at < 0)
+            tracks.add(track);
+        else
+            tracks.set(at, track);
+        if (!tlApply(tl.withTracks(tracks), true))
+            return;
+        // Visibility is now the track's; a statically hidden part would never draw at all.
+        if (!layer.visible())
+            this.editor.creatorUpdateLayer(sel, l -> l.withVisible(true));
+        this.tlSelKind = HologramTimeline.TargetKind.LAYER;
+        this.tlSelId = uid;
+        this.tlSelTime = t;
+        toast(String.format(Locale.ROOT, "%s %s from %.2f s", shown ? "Hidden" : "Shown", layer.shortName(), t));
+    }
+
+    private void layoutStrip() {
+        int areaL = this.leftX + this.leftW + 8;
+        int areaR = this.drawerSide ? this.rightX - 8 : this.width - 8;
+        this.dockW = Math.min(areaR - areaL, 640);
+        this.dockX = areaL + (areaR - areaL - this.dockW) / 2;
+        int rows = this.editor.creatorLayers().size() + 1;
+        int fit = Math.max(2, (this.height * 2 / 5 - 54) / 12);
+        this.dockH = 5 + ROW + 2 + ROW + 4 + 11 + Math.min(rows, fit) * 12 + 5;
+        this.dockY = this.height - 8 - this.dockH;
+    }
+
+    private void timelineStrip(GuiGraphics g, int mx, int my) {
+        if (!this.tlPlaying)
+            this.editor.creatorTimelineSync();
+        String refused = this.editor.creatorTimelineRefused();
+        if (refused != null)
+            toast("Not keyed, timeline full: " + refused);
+        HologramTimeline tl = tlBase();
+        float len = tl.length();
+        double now = tlNow();
+        int x = this.dockX + 6, w = this.dockW - 12, y = this.dockY + 5;
+        panel(g, this.dockX, this.dockY, this.dockW, this.dockH);
+
+        // Row 1: play, time, length, mode, start, close
+        int bx = x;
+        iconButton(g, mx, my, bx, y, 16, ROW - 1, this.tlPlaying ? "❚❚" : "▶", true,
+                this.tlPlaying ? "Pause timeline (Space)" : "Play timeline (Space)", this::tlTogglePlay);
+        bx += 20;
+        String time = String.format(Locale.ROOT, "%.2f s", now);
+        g.drawString(this.font, time, bx, y + 3, ACCENT, false);
+        bx += this.font.width("000.00 s") + 4;
+        int closeW = 16;
+        int right = x + w - closeW - 4;
+        String lenLabel = String.format(Locale.ROOT, "Length %.1f s", len);
+        String modeLabel = tlModeName(tl.mode());
+        String startLabel = "Start: " + tl.start().label();
+        int lw = this.font.width(lenLabel) + 10, mw = this.font.width(modeLabel) + 10, sw = this.font.width(startLabel) + 10;
+        int avail = right - bx;
+        if (lw + mw + sw + 8 > avail) {
+            // Narrow: short labels, then share what is left.
+            lenLabel = String.format(Locale.ROOT, "%.1f s", len);
+            startLabel = tl.start() == HologramEffect.Trigger.ALWAYS ? "Always" : tl.start().label();
+            lw = this.font.width(lenLabel) + 10;
+            mw = this.font.width(modeLabel) + 10;
+            sw = Math.max(20, Math.min(this.font.width(startLabel) + 10, avail - lw - mw - 8));
+        }
+        Hit lh = chip(g, mx, my, bx, y, lw, lenLabel, false, () -> {
+            float cur = tlLength();
+            int i = 0;
+            while (i < TL_LENGTHS.length && TL_LENGTHS[i] <= cur + 1.0E-3F)
+                i++;
+            if (dir() < 0) {
+                i = TL_LENGTHS.length - 1;
+                while (i > 0 && TL_LENGTHS[i] >= cur - 1.0E-3F)
+                    i--;
+            }
+            this.editor.creatorPushUndo();
+            tlSetLength(TL_LENGTHS[Mth.clamp(i, 0, TL_LENGTHS.length - 1)]);
+        });
+        lh.tooltip = String.format(Locale.ROOT, "Length: %.1f s. Click to cycle, scroll to change (0.5 to 120 s)", len);
+        lh.wheel = d -> tlSetLength(tlLength() + (float) d * wheelStep(0.5F));
+        noteFit("timeline length", bx + (lw - this.font.width(lenLabel)) / 2, bx + (lw + this.font.width(lenLabel)) / 2, bx, bx + lw);
+        bx += lw + 4;
+        chip(g, mx, my, bx, y, mw, modeLabel, false, () -> {
+            HologramTimeline b = tlBase();
+            HologramTimeline.Mode[] modes = HologramTimeline.Mode.values();
+            HologramTimeline.Mode m = modes[Math.floorMod(b.mode().ordinal() + dir(), modes.length)];
+            tlApply(new HologramTimeline(b.length(), m, b.start(), b.tracks(), b.audio()), true);
+        }).tooltip = "Play mode: " + modeLabel + ". Click to cycle (loop, ping-pong, once)";
+        noteFit("timeline mode", bx + (mw - this.font.width(modeLabel)) / 2, bx + (mw + this.font.width(modeLabel)) / 2, bx, bx + mw);
+        bx += mw + 4;
+        chip(g, mx, my, bx, y, sw, startLabel, tl.start() != HologramEffect.Trigger.ALWAYS, () -> {
+            HologramTimeline b = tlBase();
+            HologramEffect.Trigger[] ts = HologramEffect.Trigger.values();
+            HologramEffect.Trigger s = ts[Math.floorMod(b.start().ordinal() + dir(), ts.length)];
+            tlApply(new HologramTimeline(b.length(), b.mode(), s, b.tracks(), b.audio()), true);
+        }).tooltip = "Start: " + tl.start().label() + ". Click to cycle: when the clip starts playing in the world";
+        noteFit("timeline start", bx + (sw - this.font.width(startLabel)) / 2, bx + (sw + this.font.width(startLabel)) / 2, bx, bx + sw);
+        iconButton(g, mx, my, x + w - closeW, y, closeW, ROW - 1, "✕", true, "Close timeline (keys stay)",
+                () -> tlSetOpen(false));
+        y += ROW + 2;
+
+        // Row 2: Key, the selected key's easing and delete, a hint
+        String keyLabel = "◆ Key";
+        int kw = this.font.width(keyLabel) + 12;
+        primaryButton(g, mx, my, x, y, kw, ROW - 1, keyLabel, this::tlKey).tooltip =
+                "Key: record " + tlTargetName() + "'s move, turn and size at the playhead (K)";
+        bx = x + kw + 4;
+        HologramTimeline.Ease ease = tlColumnEase(tl);
+        if (ease != null) {
+            String el = "Ease: " + tlEaseName(ease);
+            int ew = this.font.width(el) + 10;
+            chip(g, mx, my, bx, y, ew, el, false, this::tlCycleEase).tooltip =
+                    "Ease: " + tlEaseName(ease) + ". How the move out of the selected key runs. Click to cycle";
+            bx += ew + 4;
+            String dl = "Delete key";
+            int dw = this.font.width(dl) + 10;
+            HologramTimeline.TargetKind k = this.tlSelKind;
+            String id = this.tlSelId;
+            float st = this.tlSelTime;
+            chip(g, mx, my, bx, y, dw, dl, false, () -> tlDeleteColumn(k, id, st)).tooltip =
+                    "Delete key: the selected key (Del). Right-click a key does the same";
+            bx += dw + 6;
+        }
+        String hint = this.tlPlaying ? "Playing. Pause to edit keys"
+                : tlColumns(tl, tlTargetKind(), tlTargetId()).isEmpty()
+                ? "Pick a part, pose it with Move/Turn/Size, press Key; repeat at another time"
+                : "Moves on a key time change that key";
+        int hintW = x + w - bx;
+        if (hintW > 30)
+            g.drawString(this.font, ellipsize(hint, hintW), bx, y + 3, FAINT, false);
+        y += ROW + 4;
+
+        // Ruler + rows
+        int labelW = Mth.clamp(w * 22 / 100, 56, 96);
+        int laneX = x + labelW + 4, laneW = x + w - laneX - 4;
+        this.tlLaneX = laneX;
+        this.tlLaneW = laneW;
+        float pxPerSec = laneW / len;
+        float[] steps = { 0.1F, 0.25F, 0.5F, 1, 2, 5, 10, 15, 30, 60 };
+        float step = 60;
+        for (float s : steps)
+            if (s * pxPerSec >= 26) {
+                step = s;
+                break;
+            }
+        g.fill(laneX, y, laneX + laneW, y + 10, 0x30FFFFFF);
+        for (int i = 0; i * step <= len + 1.0E-3F; i++) {
+            int tx = laneX + Math.round(i * step * pxPerSec);
+            g.fill(tx, y + 6, tx + 1, y + 10, MUTED);
+            String lbl = step < 1 ? String.format(Locale.ROOT, "%.2f", i * step).replaceAll("0+$", "").replaceAll("\\.$", "")
+                    : String.valueOf(Math.round(i * step));
+            if (tx + 2 + this.font.width(lbl) * 3 / 4 <= laneX + laneW)
+                small(g, lbl, tx + 2 + this.font.width(lbl) * 3 / 8, y + 1, MUTED);
+        }
+        Hit ruler = hit(laneX - 3, y, laneW + 6, 10);
+        ruler.tooltip = "Scrub: drag to move the playhead, scroll to step";
+        ruler.noUndo = true;
+        ruler.drag = (ax, ay) -> tlSeek(tlTimeAt(ax));
+        ruler.wheel = d -> tlSeek(tlNow() + d * wheelStep(0.1F));
+        y += 11;
+
+        List<HologramLayer> layers = this.editor.creatorLayers();
+        int rows = layers.size() + 1;
+        int shown = (this.dockY + this.dockH - 5 - y) / 12;
+        int maxScroll = Math.max(0, rows - shown);
+        this.tlScroll = Mth.clamp(this.tlScroll, 0, maxScroll);
+        int rowsTop = y;
+        boolean rootSel = this.editor.creatorRootSelected();
+        int sel = this.editor.creatorSelectedLayer();
+        for (int r = 0; r < shown && r + this.tlScroll < rows; r++) {
+            int idx = r + this.tlScroll - 1; // -1 = whole hologram
+            HologramTimeline.TargetKind kind = idx < 0 ? HologramTimeline.TargetKind.ROOT : HologramTimeline.TargetKind.LAYER;
+            String id = idx < 0 ? "" : this.editor.creatorLayerUid(idx);
+            String name = idx < 0 ? "Whole hologram" : layers.get(idx).shortName();
+            boolean on = idx < 0 ? rootSel : !rootSel && sel == idx;
+            if (on)
+                g.fill(x, y, x + w, y + 11, ACCENT_BG);
+            boolean hidden = idx >= 0 && (!layers.get(idx).visible() || !tlVisibleAt(tl, id, now));
+            g.drawString(this.font, ellipsize(name, labelW - 4), x + 3, y + 2, on ? TEXT : hidden ? FAINT : MUTED, false);
+            int li = idx;
+            Runnable select = () -> {
+                if (li < 0)
+                    this.editor.creatorSelectRoot();
+                else
+                    this.editor.creatorSelectLayer(li);
+                this.hsvSource = -1;
+            };
+            Hit lab = hit(x, y, labelW, 11);
+            lab.tooltip = "Track: " + name + ". Click to select this part";
+            lab.click = select;
+            lab.wheel = d -> this.tlScroll = Mth.clamp(this.tlScroll - (int) Math.signum(d), 0, maxScroll);
+            lab.noUndo = true;
+            g.fill(laneX, y + 5, laneX + laneW, y + 6, 0x30FFFFFF);
+            Hit lane = hit(laneX - 3, y, laneW + 6, 11);
+            lane.tooltip = "Lane: " + name + ". Click to select it and move the playhead there";
+            lane.noUndo = true;
+            lane.drag = (ax, ay) -> {
+                select.run();
+                tlSeek(tlTimeAt(ax));
+            };
+            lane.wheel = ruler.wheel;
+            for (float kt : tlColumns(tl, kind, id)) {
+                int kx = laneX + Math.round(kt / len * laneW);
+                boolean picked = kind == this.tlSelKind && id.equals(this.tlSelId) && Math.abs(kt - this.tlSelTime) < 5.0E-4F;
+                boolean hover = mx >= kx - 4 && mx <= kx + 4 && my >= y && my < y + 11;
+                diamond(g, kx, y + 5, picked ? GOLD : hover ? 0xFFFFFFFF : ACCENT);
+                Hit kh = hit(kx - 4, y, 9, 11);
+                kh.tooltip = String.format(Locale.ROOT, "Key at %.2f s on %s. Click selects, drag moves, right-click deletes", kt, name);
+                float[] cur = { kt };
+                kh.drag = (ax, ay) -> {
+                    // NaN (nothing selected) must count as "not this key": a NaN comparison is always false.
+                    if (this.tlSelKind != kind || !this.tlSelId.equals(id) || !(Math.abs(this.tlSelTime - cur[0]) < 5.0E-4F)) {
+                        select.run();
+                        this.tlSelKind = kind;
+                        this.tlSelId = id;
+                        this.tlSelTime = cur[0];
+                        tlSeek(cur[0]);
+                        return; // the press selects; moving starts with the drag
+                    }
+                    float to = (float) tlTimeAt(ax);
+                    if (Math.abs(to - cur[0]) < 5.0E-4F)
+                        return;
+                    if (this.editor.creatorTimelineApply(tlMoveColumn(tlBase(), kind, id, cur[0], to)) == null) {
+                        cur[0] = to;
+                        this.tlSelTime = to;
+                        tlSeek(to);
+                    }
+                };
+                kh.rightClick = () -> tlDeleteColumn(kind, id, cur[0]);
+            }
+            y += 12;
+        }
+        if (maxScroll > 0)
+            scrollbar(g, x + labelW, rowsTop, shown * 12, this.tlScroll * 12, maxScroll * 12);
+        // Playhead over ruler and rows
+        int px = laneX + (int) Math.round(now / len * laneW);
+        g.fill(px, rowsTop - 11, px + 1, y, GOLD);
+        g.fill(px - 2, rowsTop - 11, px + 3, rowsTop - 9, GOLD);
+    }
+
+    /** Clip time under screen x on the lanes, snapped to 0.05 s (Shift: free). */
+    private double tlTimeAt(double ax) {
+        double t = (ax - this.tlLaneX) / Math.max(1, this.tlLaneW) * tlLength();
+        if (!hasShiftDown())
+            t = Math.round(t / TL_SNAP) * TL_SNAP;
+        return Mth.clamp(t, 0.0, tlLength());
+    }
+
+    private static void diamond(GuiGraphics g, int cx, int cy, int color) {
+        for (int d = 0; d <= 3; d++)
+            g.fill(cx - 3 + d, cy - d, cx + 4 - d, cy + d + 1, color);
+    }
+
+    // ---- dev hooks for HologramTimelineCheck ----
+
+    public boolean devTimelineOpen() {
+        return this.tlOpen;
+    }
+
+    @Nullable
+    public HologramTimeline devTimeline() {
+        return this.editor.creatorTimeline();
+    }
+
+    public double devTimelineTime() {
+        return tlNow();
+    }
+
+    public float devSelectedKeyTime() {
+        return this.tlSelTime;
+    }
+
+    /** Tooltips of every control drawn last frame (diagnostics for a failed dev click). */
+    public List<String> devTooltips() {
+        List<String> out = new ArrayList<>();
+        for (Hit h : this.hits)
+            if (h.tooltip != null)
+                out.add(h.tooltip.length() > 24 ? h.tooltip.substring(0, 24) : h.tooltip);
+        return out;
+    }
+
+    public void devSelectLayer(int index) {
+        this.editor.creatorSelectLayer(index);
+    }
+
+    @Nullable
+    public String devToast() {
+        return this.toast != null && System.currentTimeMillis() < this.toastUntil ? this.toast : null;
+    }
+
+    /** Drags the key whose tooltip starts with {@code prefix} to clip time {@code seconds}, through the mouse path. */
+    public boolean devDragKey(String prefix, double seconds) {
+        for (int i = this.hits.size() - 1; i >= 0; i--) {
+            Hit h = this.hits.get(i);
+            if (h.tooltip != null && h.tooltip.startsWith(prefix) && h.drag != null) {
+                double cx = h.x + h.w / 2.0, cy = h.y + h.h / 2.0;
+                double tx = this.tlLaneX + seconds / tlLength() * this.tlLaneW;
+                mouseClicked(cx, cy, 0);
+                mouseReleased(cx, cy, 0);
+                mouseClicked(cx, cy, 0);
+                mouseDragged(tx, cy, 0, 0, 0);
+                mouseReleased(tx, cy, 0);
+                return true;
+            }
+        }
+        return false;
     }
 
     // ---------------------------------------------------------------- drawing primitives
