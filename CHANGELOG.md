@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Look tiles in the simple editor:** a new *LOOKS* section in *All settings* (parts and groups) has tiles for the built-in looks (they replace the glow/colour effects and keep your motion), your saved looks (right-click deletes one) and *+ Save* to keep the current colour, effects and motion as a look. One undo step each.
+- **Gizmo on a group:** select a group header and drag the 3D Move, Turn and Size handles to change the group itself. One undo step per drag, Esc takes a drag back, and a group with a keyed pose gets its key updated.
+- **Type exact colours:** Hue, Sat and Bright rows under the colour wheel can be typed (double-click or right-click the value). Hue and saturation survive brightness 0.
 - **Type exact numbers in the simple editor:** double-click (or right-click) the value next to any slider (move, turn, size, width/height/depth, group size, effect speed/mix/offset, image and model settings, reveal radius and ease) and type it, e.g. `1.5`, `-3`, `45°` or `2x`. Enter applies, Esc cancels, clicking elsewhere applies. Values outside the slider's range are limited and say so; text that is not a number turns the box red and changes nothing. One undo step per typed edit.
 - **Drag groups to reorder them:** drag a group header above or below another group (or onto an ungrouped part to send it to the end). One undo step.
 - **Fix:** the *Ungroup* button in the parts list is no longer cut off at GUI scale 3.

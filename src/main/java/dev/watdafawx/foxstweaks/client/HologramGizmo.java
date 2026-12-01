@@ -85,6 +85,25 @@ final class HologramGizmo {
         return this.mode == Mode.SCALE ? Math.max(0.75, 0.65 * scale) : Math.max(0.9, 0.75 * scale);
     }
 
+    /**
+     * Dev checks only: where a handle is on screen. Axis 0..2 at {@code v} = a fraction of the handle's length (Move,
+     * Scale) or an angle in degrees round the ring (Rotate); axis 3 is the centre handle. Null when behind the camera.
+     */
+    @Nullable
+    double[] devPoint(int axis, double v, Vec3 center, float scale, int screenW, int screenH) {
+        double len = handleLength(scale);
+        Vec3 p;
+        if (axis >= 3)
+            p = center;
+        else if (this.mode == Mode.ROTATE) {
+            double a = Math.toRadians(v);
+            p = center.add(axisVec((axis + 1) % 3).scale(Math.cos(a) * len)).add(axisVec((axis + 2) % 3).scale(Math.sin(a) * len));
+        } else
+            p = center.add(axisVec(axis).scale(len * v));
+        Vector2d s = project(p, screenW, screenH);
+        return s == null ? null : new double[] { s.x, s.y };
+    }
+
     private static Vec3 axisVec(int axis) {
         return switch (axis) {
             case 0 -> new Vec3(1.0, 0.0, 0.0);

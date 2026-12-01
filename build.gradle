@@ -251,6 +251,14 @@ neoForge {
             systemProperty 'foxstweaks.hologramTypedCheck', 'true'
         }
 
+        // Dev-only check of FX look tiles, the gizmo on a group and typed colour values in the simple Creator
+        // (client/dev/HologramSimpleDCheck). Report + screenshots land in run-hologram-simple-d/.
+        hologramSimpleDCheck {
+            client()
+            gameDirectory = file('run-hologram-simple-d')
+            systemProperty 'foxstweaks.hologramSimpleDCheck', 'true'
+        }
+
         // Dev-only check of player-attached holograms (client/dev/HologramAttachCheck): attach, 1st-person hide,
         // 3rd-person render + tracking, follow modes, Overworld->Nether travel, detach.
         hologramAttachCheck {

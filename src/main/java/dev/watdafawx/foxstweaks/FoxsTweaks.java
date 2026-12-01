@@ -186,6 +186,8 @@ public class FoxsTweaks {
             dev.watdafawx.foxstweaks.client.dev.HologramSimpleMoreCheck.install();
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramTypedCheck"))
             dev.watdafawx.foxstweaks.client.dev.HologramTypedCheck.install();
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramSimpleDCheck"))
+            dev.watdafawx.foxstweaks.client.dev.HologramSimpleDCheck.install();
         // Dev-only check of player-attached holograms; `build.bat runHologramAttachCheck` sets the property.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramAttachCheck"))
             dev.watdafawx.foxstweaks.client.dev.HologramAttachCheck.install();
