@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.71.0
+
+- **Creator text panel reworked:** the text controls are now five tabs (Text, Motion, Letters, Board, More) under the text box and the Look picker (◂ / ▸ step through looks). Choices are shown side by side instead of cycled one click at a time, colours are swatches, and rows such as scroll speed, frame colour or badge colour only appear when they apply. A dot marks tabs that hold active settings.
+- **Vertical text:** Direction → *Down* stacks the letters in a column (hotel-sign style); several lines become side-by-side columns. New **V-align** (top / middle / bottom) places the text inside a board taller than it.
+- **New backgrounds:** gradient, glass, wood, metal, marble, paper, grid, stripes, checker, hex, carbon, halftone, circuit, stars, CRT, brick, rays and synth (most take a second colour).
+- **Board animations:** shimmer (a sheen sweeps across), scan (a CRT refresh bar), breathe (the board glows up and down), chase (lights run round the edge) and, on patterned boards, slide / rise (the pattern moves). Own speed setting.
+- **Four new letter effects:** `[jelly]` (squash and stretch), `[swing]` (letters swing from their top like hanging signs), `[sweep]` (a spotlight walks the letters) and `[zoom]` (letters pop in, loops).
+- **Five new looks:** `hotel` (vertical neon with chasing bulbs), `terminal` (green CRT, typed), `synthwave`, `chrome` (metal with a sheen) and `starry` (drifting starfield).
+- **Readability (checked under Iris + Complementary):** blinking, flickering and broken-neon text no longer drops to nearly invisible on its off beats (`horror` lost whole letters); `hazard` pulses instead of blinking and has a heavy outline (its text vanished into the stripes); `frost` and `plain` got a thin outline so they read against a bright sky.
+
 ## 1.70.3
 
 - **Fire and rainbow letters, again:** the neon tube body is darker and its halo weaker, so each letter keeps a clear outline inside the tint.

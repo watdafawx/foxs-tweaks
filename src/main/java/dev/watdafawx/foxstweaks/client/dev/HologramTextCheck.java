@@ -7,6 +7,7 @@ import dev.watdafawx.foxstweaks.client.HologramEditorPrefs;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
 import dev.watdafawx.foxstweaks.hologram.HologramSpec;
 import dev.watdafawx.foxstweaks.hologram.HologramText;
+import dev.watdafawx.foxstweaks.hologram.HologramTextMarkup;
 import dev.watdafawx.foxstweaks.hologram.Holograms;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
@@ -208,7 +209,81 @@ public final class HologramTextCheck {
             }
             case 56 -> {
                 check("typewriter reveals letters over time", diff(pixels("letters-type-a.png"), pixels("letters-type-b.png")) > 60, "no change");
-                wait(2, 7);
+                var q = HologramTextMarkup.parse("[jelly]a[/jelly][swing]b[/swing][sweep]c[/sweep][zoom]d[/zoom]");
+                check("tags: jelly, swing, sweep, zoom parse", q.lines[0].equals("abcd") && q.styles[0][0].fx() == HologramTextMarkup.JELLY
+                        && q.styles[0][1].fx() == HologramTextMarkup.SWING && q.styles[0][2].fx() == HologramTextMarkup.SWEEP
+                        && q.styles[0][3].fx() == HologramTextMarkup.ZOOM, String.join("|", q.lines));
+                setText("[jelly]JELLY[/jelly] [swing]SWING[/swing]\\n[sweep]SWEEP[/sweep] [zoom]ZOOM[/zoom]", "neontext");
+                wait(50, 70);
+            }
+            case 70 -> {
+                shot("letters-new-a.png");
+                wait(7, 71);
+            }
+            case 71 -> {
+                shot("letters-new-b.png");
+                wait(15, 72);
+            }
+            case 72 -> {
+                check("jelly/swing/sweep/zoom draw", diff(baseline, pixels("letters-new-a.png")) > 300, "no change");
+                check("jelly/swing/sweep/zoom move", diff(pixels("letters-new-a.png"), pixels("letters-new-b.png")) > 100, "no change");
+                setProps(" ", java.util.Map.of("bg", "none")); // empty text: a fresh baseline, the sky has drifted since the first one
+                wait(40, 90);
+            }
+            case 90 -> {
+                shot("vertical-base.png");
+                setText("HOTEL", "hotel");
+                wait(60, 73);
+            }
+            case 73 -> {
+                shot("vertical-hotel.png");
+                wait(15, 74);
+            }
+            case 74 -> {
+                int[] box = bbox(pixels("vertical-base.png"), pixels("vertical-hotel.png"));
+                check("vertical text stands taller than wide", box != null && box[3] - box[1] > 1.6F * (box[2] - box[0]),
+                        box == null ? "nothing drawn" : (box[2] - box[0]) + "x" + (box[3] - box[1]));
+                setProps("UP", valignProps("top"));
+                wait(60, 75);
+            }
+            case 75 -> {
+                shot("valign-top.png");
+                setProps("UP", valignProps("bottom"));
+                wait(60, 76);
+            }
+            case 76 -> {
+                shot("valign-bottom.png");
+                wait(15, 77);
+            }
+            case 77 -> {
+                int[] a = pixels("valign-top.png"), b = pixels("valign-bottom.png");
+                float ya = brightCentroidY(a, b), yb = brightCentroidY(b, a);
+                check("valign top sits above valign bottom", ya >= 0 && yb >= 0 && ya + 10 < yb, "top y " + ya + ", bottom y " + yb);
+                animIndex = 0;
+                wait(2, 78);
+            }
+            case 78 -> { // board animations: two shots of each must differ
+                if (animIndex >= ANIMS.length) {
+                    wait(2, 7);
+                    return;
+                }
+                setLayer(ANIMS[animIndex]);
+                wait(60, 79);
+            }
+            case 79 -> {
+                shot("anim-" + ANIMS[animIndex] + "-a.png");
+                wait(9, 80);
+            }
+            case 80 -> {
+                shot("anim-" + ANIMS[animIndex] + "-b.png");
+                wait(15, 81);
+            }
+            case 81 -> {
+                String nm = ANIMS[animIndex];
+                int d = diff(pixels("anim-" + nm + "-a.png"), pixels("anim-" + nm + "-b.png"));
+                check("board animation moves: " + nm, d > 40, "diff pixels " + d);
+                animIndex++;
+                wait(2, 78);
             }
             case 7 -> {
                 // Creator phase: a big window so the panel is readable.
@@ -255,47 +330,105 @@ public final class HologramTextCheck {
                 check("Look chip applies a preset (hanging = script font)", font.equals("script"), "font=" + font);
                 check("Look chip keeps the sample text swapped", HologramText.isSample(layerId()), layerId());
                 shot("creator-text-2-hanging.png");
-                reveal("Scroll (");
+                click("Tab: Motion", 0);
                 wait(4, 13);
             }
             case 13 -> {
-                click("Scroll (", 0);
+                reveal("Scroll: left");
+                wait(4, 82);
+            }
+            case 82 -> {
+                click("Scroll: left", 0);
                 wait(6, 14);
             }
             case 14 -> {
-                check("Scroll chip cycles none -> left", "left".equals(props().get("scroll")), String.valueOf(props().get("scroll")));
-                reveal("Background (");
+                check("Scroll segment picks left", "left".equals(props().get("scroll")), String.valueOf(props().get("scroll")));
+                check("scroll speed appears with a scroll", creator.devReveal("Blocks per second"), "Speed row missing");
+                shot("creator-text-3-motion.png");
+                click("Tab: Board", 0);
                 wait(4, 15);
             }
             case 15 -> {
-                click("Background (", 0);
-                wait(4, 16);
+                reveal("bg: stripes");
+                wait(4, 83);
+            }
+            case 83 -> {
+                click("bg: stripes", 0);
+                wait(6, 16);
             }
             case 16 -> {
-                click("Background (", 0);
+                check("Background segment picks stripes", "stripes".equals(props().get("bg")), String.valueOf(props().get("bg")));
+                check("second colour row shows for a pattern", creator.devReveal("Accent: "), "no Colour 2 swatches");
+                wait(4, 84);
+            }
+            case 84 -> {
+                click("Accent: #2AF0FF", 0);
                 wait(6, 17);
             }
             case 17 -> {
-                check("Background chip cycles twice", !"solid".equals(props().get("bg")), String.valueOf(props().get("bg")));
-                reveal("Frame (");
-                shot("creator-text-3-board.png");
-                wait(6, 18);
+                check("swatch sets the colour", "2AF0FF".equalsIgnoreCase(props().get("bgc2")), String.valueOf(props().get("bgc2")));
+                reveal("frame: tube");
+                wait(4, 85);
             }
-            case 18 -> {
-                click("Frame (", 0);
-                wait(4, 19);
+            case 85 -> {
+                shot("creator-text-3-board.png");
+                click("frame: tube", 0);
+                wait(6, 19);
             }
             case 19 -> {
-                reveal("Badge (");
+                check("Frame segment picks tube", "tube".equals(props().get("frame")), String.valueOf(props().get("frame")));
+                click("Tab: Motion", 0);
+                wait(4, 57);
+            }
+            case 57 -> {
+                reveal("Anim: rise");
+                wait(4, 86);
+            }
+            case 86 -> {
+                click("Anim: rise", 0);
+                wait(6, 58);
+            }
+            case 58 -> {
+                check("board animation picks rise (stripes can move)", "rise".equals(props().get("banim")), String.valueOf(props().get("banim")));
+                click("Tab: Text", 0);
+                wait(4, 59);
+            }
+            case 59 -> {
+                reveal("Flow: v");
+                wait(4, 87);
+            }
+            case 87 -> {
+                click("Flow: v", 0);
+                wait(6, 62);
+            }
+            case 62 -> {
+                check("Direction segment stacks the text", "v".equals(props().get("dir")), String.valueOf(props().get("dir")));
+                check("align becomes Column when stacked", creator.devReveal("Column: "), "no Column row");
+                shot("creator-text-3b-vertical.png");
+                reveal("Flow: h");
+                wait(4, 88);
+            }
+            case 88 -> {
+                click("Flow: h", 0);
+                click("Tab: More", 0);
                 wait(4, 20);
             }
             case 20 -> {
-                click("Badge (", 0);
+                reveal("Badge: LIVE");
+                wait(4, 89);
+            }
+            case 89 -> {
+                click("Badge: LIVE", 0);
                 wait(6, 21);
             }
             case 21 -> {
-                check("Badge chip sets a badge", !props().getOrDefault("badge", "").isEmpty(), String.valueOf(props().get("badge")));
+                check("Badge segment sets a badge", "LIVE".equals(props().getOrDefault("badge", "")), String.valueOf(props().get("badge")));
+                check("badge colour shows with a badge", creator.devReveal("Badge: #"), "no badge swatches");
                 shot("creator-text-4-extras.png");
+                click("Tab: Letters", 0);
+                wait(4, 63);
+            }
+            case 63 -> {
                 reveal("Select letters");
                 wait(6, 40);
             }
@@ -380,6 +513,7 @@ public final class HologramTextCheck {
                 wait(4, 24);
             }
             case 24 -> {
+                creator.onClose(); // its live preview would otherwise replace the close-up layers
                 stage = 60;
             }
             case 60 -> { // close-ups against a brick wall, frames for GIFs (run with Iris + a pack to prove shaders)
@@ -413,6 +547,13 @@ public final class HologramTextCheck {
                         over.remove(cs[k]);
                     else
                         over.put(cs[k], cs[k + 1]);
+                }
+                if (!cs[0].endsWith("-back")) { // tall (stacked, valign) signs need a step back and a look up to fit
+                    boolean tall = cs[0].startsWith("hotel") || cs[0].startsWith("valign");
+                    onServer(player -> {
+                        player.teleportTo(player.serverLevel(), 0.5, -60.0, tall ? 5.0 : 3.2, 180.0F, tall ? -14.0F : 6.0F);
+                        return null;
+                    });
                 }
                 if (cs[0].endsWith("-back")) { // look at the back face: take the wall away and stand behind the sign
                     onServer(player -> {
@@ -448,10 +589,14 @@ public final class HologramTextCheck {
         }
     }
 
+    private static int animIndex;
+    /** Presets with a board animation: two shots of each must differ. */
+    private static final String[] ANIMS = { "hotel", "terminal", "chrome", "starry", "synthwave" };
     private static int closeIdx;
     private static int closeFrame;
     /** name, text, preset, then prop overrides (an empty value removes the prop). */
-    private static final String[] EFFECTS = {"wave", "bounce", "shake", "rainbow", "drop", "pulse", "type", "glitch", "flip", "fire", "flicker"};
+    private static final String[] EFFECTS = {"wave", "bounce", "shake", "rainbow", "drop", "pulse", "type", "glitch", "flip", "fire", "flicker",
+            "jelly", "swing", "sweep", "zoom"};
     private static final String[][] CLOSE_BASE = {
             {"cyberpunk", "NEON DISTRICT", "cyberpunk"},
             {"cyberpunk-wave", "[wave]NEON DISTRICT[/wave]", "cyberpunk", "fx", ""},
@@ -460,6 +605,18 @@ public final class HologramTextCheck {
             {"neontext", "[wave]NEON[/wave] [fire]FIRE[/fire]", "neontext"},
             {"diner", HologramText.sampleFor("diner"), "diner"},
             {"hacker", HologramText.sampleFor("hacker"), "hacker"},
+            {"hotel", "HOTEL", "hotel"},
+            {"hotel-2col", "BAR\\nINN", "hotel"},
+            {"terminal", HologramText.sampleFor("terminal"), "terminal"},
+            {"synthwave", HologramText.sampleFor("synthwave"), "synthwave"},
+            {"chrome", HologramText.sampleFor("chrome"), "chrome"},
+            {"starry", HologramText.sampleFor("starry"), "starry"},
+            {"frost", HologramText.sampleFor("frost"), "frost"},
+            {"plain", HologramText.sampleFor("plain"), "plain"},
+            {"horror", HologramText.sampleFor("horror"), "horror"},
+            {"cybertext", HologramText.sampleFor("cybertext"), "cybertext"},
+            {"hazard", HologramText.sampleFor("hazard"), "hazard"},
+            {"valign-top", "TOP", "sign", "h", "2.4", "valign", "top"},
     };
     /** Base looks, then every letter effect from the front, then from behind (a "-back" case moves the camera for the rest). */
     private static final String[][] CLOSE = java.util.stream.Stream.of(
@@ -513,6 +670,89 @@ public final class HologramTextCheck {
         setText(HologramText.sampleFor(preset), preset);
     }
 
+    private static java.util.Map<String, String> valignProps(String where) {
+        var over = new java.util.LinkedHashMap<>(HologramText.preset("plain"));
+        over.put("bg", "solid");
+        over.put("bgc", "000000");
+        over.put("h", "3");
+        over.put("valign", where);
+        return over;
+    }
+
+    private static void setProps(String text, java.util.Map<String, String> props) {
+        onServer(player -> {
+            HologramSpec spec = Holograms.get(player.serverLevel(), hologramId);
+            Holograms.save(player.serverLevel(), spec.withLayers(List.of(HologramLayer.text(text, props, 1.2F))));
+            Holograms.sync(player.serverLevel());
+            return null;
+        });
+    }
+
+    private static int lastWidth;
+
+    /**
+     * Box {x0, y0, x1, y1} of the dense part of the difference, or null. Only rows and columns holding at least 30% of
+     * the busiest one count: drifting clouds differ too, but thinly, and a plain bounding box spanned the whole sky.
+     */
+    private static int[] bbox(int[] a, int[] b) {
+        if (a.length == 0 || a.length != b.length || lastWidth <= 0)
+            return null;
+        int w = lastWidth, h = a.length / w;
+        int[] cols = new int[w], rows = new int[h];
+        for (int i = 0; i < a.length; i++)
+            if (differs(a[i], b[i]))
+                cols[i % w]++;
+        int[] xs = denseSpan(cols);
+        if (xs == null)
+            return null;
+        for (int i = 0; i < a.length; i++) { // rows only inside the dense columns, so a cloud edge cannot widen them
+            int x = i % w;
+            if (x >= xs[0] && x <= xs[1] && differs(a[i], b[i]))
+                rows[i / w]++;
+        }
+        int[] ys = denseSpan(rows);
+        return xs == null || ys == null ? null : new int[] { xs[0], ys[0], xs[1], ys[1] };
+    }
+
+    private static int[] denseSpan(int[] counts) {
+        int max = 0;
+        for (int n : counts)
+            max = Math.max(max, n);
+        if (max < 5)
+            return null;
+        int lo = -1, hi = -1;
+        for (int i = 0; i < counts.length; i++) {
+            if (counts[i] >= max * 0.3F) {
+                if (lo < 0)
+                    lo = i;
+                hi = i;
+            }
+        }
+        return new int[] { lo, hi };
+    }
+
+    /** Mean y of the bright pixels of {@code a} where it differs from {@code b} (the text that moved), or -1. */
+    private static float brightCentroidY(int[] a, int[] b) {
+        if (a.length == 0 || a.length != b.length || lastWidth <= 0)
+            return -1;
+        long sum = 0;
+        int n = 0;
+        for (int i = 0; i < a.length; i++) {
+            int p = a[i];
+            int luma = ((p & 0xFF) + (p >> 8 & 0xFF) + (p >> 16 & 0xFF)) / 3;
+            if (luma > 170 && differs(a[i], b[i])) {
+                sum += i / lastWidth;
+                n++;
+            }
+        }
+        return n < 20 ? -1 : sum / (float) n;
+    }
+
+    private static boolean differs(int p, int q) {
+        return Math.abs((p & 0xFF) - (q & 0xFF)) + Math.abs(((p >> 8) & 0xFF) - ((q >> 8) & 0xFF))
+                + Math.abs(((p >> 16) & 0xFF) - ((q >> 16) & 0xFF)) > 60;
+    }
+
     private static void setText(String text, String preset) {
         onServer(player -> {
             HologramSpec spec = Holograms.get(player.serverLevel(), hologramId);
@@ -532,6 +772,7 @@ public final class HologramTextCheck {
         try (InputStream in = Files.newInputStream(Minecraft.getInstance().gameDirectory.toPath().resolve("screenshots").resolve(name));
              NativeImage img = NativeImage.read(in)) {
             int[] out = new int[img.getWidth() * img.getHeight()];
+            lastWidth = img.getWidth();
             for (int y = 0; y < img.getHeight(); y++)
                 for (int x = 0; x < img.getWidth(); x++)
                     out[y * img.getWidth() + x] = img.getPixelRGBA(x, y);

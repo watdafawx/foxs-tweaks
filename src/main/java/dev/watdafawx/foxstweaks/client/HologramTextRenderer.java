@@ -80,6 +80,8 @@ public final class HologramTextRenderer {
     private static final int SOLID = 0, GRADIENT = 1, RAINBOW = 2;
     private static final int NONE = 0, LEFT = 1, RIGHT = 2, UP = 3, DOWN = 4, BOUNCE = 5;
     private static final int FX_NONE = 0, FX_BLINK = 1, FX_PULSE = 2, FX_FLICKER = 3, FX_BROKEN = 4, FX_TYPE = 5;
+    /** Board animations ({@code banim}): drawn as extra quads over (or, for scroll/rise, instead of) the baked background. */
+    private static final int BA_NONE = 0, BA_SHIMMER = 1, BA_SCAN = 2, BA_BREATHE = 3, BA_SCROLL = 4, BA_RISE = 5, BA_CHASE = 6;
 
     /** Every prop of a text layer, parsed once with clamping and defaults. */
     private static final class Cfg {
@@ -93,13 +95,86 @@ public final class HologramTextRenderer {
         final float size, glow, edgeW, ls, w, h, speed, gap, fxs, bga, round, pad, framew, mh;
         final int color, color2, edge, fill, align, scroll, fx, bgc, bgc2, framec, badgec, badgetc, matrix, rows, bb, q, mc;
         final String bg, frame, badge, mount;
+        /** Vertical text: every letter its own row, each source line a column ({@code cellCol}/{@code cellRow}). */
+        final boolean stacked;
+        final int[] cellCol, cellRow, colLen;
+        final int cols, maxRows;
+        final int valign, banim;
+        final float bas;
 
         Cfg(HologramLayer layer) {
             this.p = layer.props();
             HologramTextMarkup.Parsed mk = HologramTextMarkup.parse(layer.id());
-            this.lines = mk.lines;
-            this.styles = mk.styles;
-            this.lfx = HologramTextMarkup.fxMask(str("lfx", "none"));
+            int lfxMask = HologramTextMarkup.fxMask(str("lfx", "none"));
+            this.matrix = switch (str("matrix", "none")) {
+                case "round" -> 1;
+                case "square" -> 2;
+                default -> 0;
+            };
+            // An LED board is one row of dots high, so it cannot stack letters.
+            this.stacked = this.matrix == 0 && (str("dir", "h").equals("v") || str("dir", "h").equals("vertical"));
+            int fxSel = switch (str("fx", "none")) {
+                case "blink" -> FX_BLINK;
+                case "pulse" -> FX_PULSE;
+                case "flicker" -> FX_FLICKER;
+                case "broken" -> FX_BROKEN;
+                case "type" -> FX_TYPE;
+                default -> FX_NONE;
+            };
+            if (this.stacked) {
+                // One cell per character. The window's typing reveal runs left to right, which on a column would show
+                // whole columns at once, so typing becomes the per-letter one (top to bottom).
+                if (fxSel == FX_TYPE) {
+                    fxSel = FX_NONE;
+                    lfxMask |= HologramTextMarkup.TYPE;
+                }
+                List<String> cl = new ArrayList<>();
+                List<HologramTextMarkup.Style[]> cs = new ArrayList<>();
+                List<Integer> cc = new ArrayList<>(), cr = new ArrayList<>();
+                int[] len = new int[mk.lines.length];
+                int most = 1;
+                for (int j = 0; j < mk.lines.length; j++) {
+                    String line = mk.lines[j];
+                    len[j] = line.length();
+                    most = Math.max(most, line.length());
+                    for (int r = 0; r < line.length(); r++) {
+                        cl.add(String.valueOf(line.charAt(r)));
+                        cs.add(new HologramTextMarkup.Style[] { mk.styles[j][r] });
+                        cc.add(j);
+                        cr.add(r);
+                    }
+                }
+                this.lines = cl.toArray(String[]::new);
+                this.styles = cs.toArray(HologramTextMarkup.Style[][]::new);
+                this.cellCol = cc.stream().mapToInt(Integer::intValue).toArray();
+                this.cellRow = cr.stream().mapToInt(Integer::intValue).toArray();
+                this.colLen = len;
+                this.cols = Math.max(1, mk.lines.length);
+                this.maxRows = most;
+            } else {
+                this.lines = mk.lines;
+                this.styles = mk.styles;
+                this.cellCol = this.cellRow = this.colLen = null;
+                this.cols = 1;
+                this.maxRows = mk.lines.length;
+            }
+            this.fx = fxSel;
+            this.lfx = lfxMask;
+            this.valign = switch (str("valign", "middle")) {
+                case "top" -> 0;
+                case "bottom" -> 2;
+                default -> 1;
+            };
+            this.banim = switch (str("banim", "none")) {
+                case "shimmer" -> BA_SHIMMER;
+                case "scan" -> BA_SCAN;
+                case "breathe" -> BA_BREATHE;
+                case "scroll" -> BA_SCROLL;
+                case "rise" -> BA_RISE;
+                case "chase" -> BA_CHASE;
+                default -> BA_NONE;
+            };
+            this.bas = num("bas", 1.0F, 0.1F, 6.0F);
             this.lfxs = num("lfxs", 1.0F, 0.1F, 6.0F);
             this.lfxa = num("lfxa", 1.0F, 0.2F, 3.0F);
             this.font = str("font", "sans");
@@ -148,14 +223,6 @@ public final class HologramTextRenderer {
                 case "bounce" -> BOUNCE;
                 default -> NONE;
             };
-            this.fx = switch (str("fx", "none")) {
-                case "blink" -> FX_BLINK;
-                case "pulse" -> FX_PULSE;
-                case "flicker" -> FX_FLICKER;
-                case "broken" -> FX_BROKEN;
-                case "type" -> FX_TYPE;
-                default -> FX_NONE;
-            };
             this.bg = str("bg", "none");
             this.bgc = rgb("bgc", 0x202020);
             this.bgc2 = rgb("bgc2", 0x000000);
@@ -164,11 +231,6 @@ public final class HologramTextRenderer {
             this.badge = bd == null ? "" : bd.trim();
             this.badgec = rgb("badgec", 0xD01818);
             this.badgetc = p.containsKey("badgetc") ? rgb("badgetc", 0xFFFFFF) : -1;
-            this.matrix = switch (str("matrix", "none")) {
-                case "round" -> 1;
-                case "square" -> 2;
-                default -> 0;
-            };
             this.rows = (int) num("rows", 9, 5, 24);
             this.bb = switch (str("bb", "fixed")) {
                 case "face" -> 1;
@@ -235,6 +297,8 @@ public final class HologramTextRenderer {
     private static final class Baked {
         Cfg cfg;
         ResourceLocation panel, strip, flick;
+        ResourceLocation base, marks; // a moving background: base fill + repeating pattern (panel then has no bg)
+        float tileW, tileH, radius;
         float pw, ph;          // whole panel
         float wx, wy, iw, ih;  // the text window inside it (from the panel's bottom-left)
         float sw, sh;          // strip texture size
@@ -272,6 +336,10 @@ public final class HologramTextRenderer {
             tm.release(b.strip);
         if (b.flick != null)
             tm.release(b.flick);
+        if (b.base != null)
+            tm.release(b.base);
+        if (b.marks != null)
+            tm.release(b.marks);
     }
 
     private static Baked baked(HologramLayer layer) {
@@ -456,9 +524,17 @@ public final class HologramTextRenderer {
             }
         }
         float textWD = 1.0F;
-        for (Line l : lines)
-            textWD = Math.max(textWD, l.w);
-        float textHD = lines.length * lineHD;
+        float colW = 1.0F, colGap = 0.0F;
+        if (c.stacked) {
+            for (Line l : lines)
+                colW = Math.max(colW, l.w);
+            colGap = c.size * ppb * 0.3F;
+            textWD = c.cols * colW + (c.cols - 1) * colGap;
+        } else {
+            for (Line l : lines)
+                textWD = Math.max(textWD, l.w);
+        }
+        float textHD = c.maxRows * lineHD;
 
         boolean glowing = !mat && (c.glow > 0.0F || c.neon);
         int haloR = (int) Mth.clamp(fontPx * 0.18F, 3.0F, 40.0F);
@@ -559,8 +635,31 @@ public final class HologramTextRenderer {
         float rad = c.round * ppb * 2.0F;
         Shape body = new RoundRectangle2D.Float(0, 0, panelW, panelH, rad, rad);
         g.setClip(body);
-        if (!c.bg.equals("none"))
-            paintBg(g, c, panelW, panelH, ppb);
+        BufferedImage tile = tileable(c.bg) ? tile(c, ppb) : null;
+        // A sliding pattern cannot live in the panel texture: the base goes into its own texture, the marks into a
+        // repeating one drawn over it with a moving UV, and the panel keeps only frame, badge and LED dots on top.
+        boolean moving = tile != null && (c.banim == BA_SCROLL || c.banim == BA_RISE);
+        if (moving) {
+            BufferedImage base = new BufferedImage(panelW, panelH, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D bg2 = base.createGraphics();
+            aa(bg2, true);
+            bg2.setClip(body);
+            bg2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, c.bga));
+            paintBase(bg2, c, panelW, panelH);
+            bg2.dispose();
+            b.base = register(base, c.bgc);
+            BufferedImage marks = new BufferedImage(tile.getWidth(), tile.getHeight(), BufferedImage.TYPE_INT_ARGB);
+            Graphics2D mg2 = marks.createGraphics();
+            mg2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, c.bga));
+            mg2.drawImage(tile, 0, 0, null);
+            mg2.dispose();
+            b.marks = register(marks, c.bgc2);
+            b.tileW = tile.getWidth() / (float) ppb;
+            b.tileH = tile.getHeight() / (float) ppb;
+        } else if (!c.bg.equals("none")) {
+            paintBg(g, c, panelW, panelH, ppb, tile);
+        }
+        b.radius = Math.min(c.round, Math.min(pwB, phB) * 0.5F);
         int wxPx = Math.round(b.wx * ppb);
         int wyTop = panelH - Math.round(b.wy * ppb) - ihPx; // image y of the window's top edge
         if (mat && c.off) {
@@ -662,12 +761,31 @@ public final class HologramTextRenderer {
         } else {
             float[] xs = new float[lines.length];
             float[] bl = new float[lines.length];
+            // Each line's (or, stacked, each letter's) slot along y: what a moving letter's rect covers.
+            float[] rowTop = new float[lines.length];
+            float[] rowBot = new float[lines.length];
             float cw = c.scroll == LEFT || c.scroll == RIGHT ? textWD : stripW - 2 * marg;
-            float yTop = vertical ? marg : (stripH - textHD) / 2.0F;
+            float room = stripH - textHD;
+            // Vertical alignment only matters when the window is taller than the text (a set height).
+            float yTop = vertical ? marg : c.valign == 1 ? room / 2.0F
+                    : c.valign == 0 ? Math.min(room / 2.0F, marg) : room - Math.min(room / 2.0F, marg);
             float minX = Float.MAX_VALUE, maxX = 0.0F;
+            float blockX = marg + alignOff(c.stacked ? 1 : c.align, cw - textWD);
             for (int i = 0; i < lines.length; i++) {
-                xs[i] = marg + alignOff(c.align, cw - lines[i].w);
-                bl[i] = yTop + i * lineHD + (lineHD - (asc + desc)) / 2.0F + asc;
+                int row = i;
+                float top = yTop;
+                if (c.stacked) {
+                    int col = c.cellCol[i];
+                    row = c.cellRow[i];
+                    // Align moves a short column along its length: left = top, centre, right = bottom.
+                    top = yTop + alignOff(c.align, (c.maxRows - c.colLen[col]) * lineHD);
+                    xs[i] = blockX + col * (colW + colGap) + (colW - lines[i].w) / 2.0F;
+                } else {
+                    xs[i] = marg + alignOff(c.align, cw - lines[i].w);
+                }
+                bl[i] = top + row * lineHD + (lineHD - (asc + desc)) / 2.0F + asc;
+                rowTop[i] = top + row * lineHD;
+                rowBot[i] = top + (row + 1) * lineHD;
                 if (lines[i].n > 0) {
                     minX = Math.min(minX, xs[i]);
                     maxX = Math.max(maxX, xs[i] + lines[i].w);
@@ -707,8 +825,10 @@ public final class HologramTextRenderer {
                     Line l = lines[i];
                     if (l.n == 0)
                         continue;
-                    float top = i == 0 ? 0.0F : yTop + i * lineHD;
-                    float bot = i == lines.length - 1 ? stripH : yTop + (i + 1) * lineHD;
+                    boolean firstRow = c.stacked ? c.cellRow[i] == 0 : i == 0;
+                    boolean lastRow = c.stacked ? c.cellRow[i] == c.colLen[c.cellCol[i]] - 1 : i == lines.length - 1;
+                    float top = firstRow ? 0.0F : rowTop[i];
+                    float bot = lastRow ? stripH : rowBot[i];
                     float prev = Math.max(0.0F, xs[i] - marg);
                     for (int k = 0; k < l.n; k++) {
                         float right = k == l.n - 1 ? Math.min(stripW, xs[i] + l.w + marg)
@@ -752,6 +872,10 @@ public final class HologramTextRenderer {
                         b.gu1[k] = (off + cw2) / (float) atlas.getWidth();
                         b.gx0[k] = (sx0[k] - marg) / ppb;
                         b.gx1[k] = (sx1[k] + marg) / ppb;
+                        // Its own cell holds only this letter, so the rect can take in the whole glow above and below
+                        // (a slot-tall rect cut the halo of stacked letters and of every line in multi-line text).
+                        b.gy0[k] = Math.max(0.0F, b.gy0[k] - marg / (float) ppb);
+                        b.gy1[k] = Math.min(stripH / (float) ppb, b.gy1[k] + marg / (float) ppb);
                         off += cw2;
                     }
                     ag.dispose();
@@ -850,10 +974,202 @@ public final class HologramTextRenderer {
         return arr;
     }
 
-    private static void paintBg(Graphics2D g, Cfg c, int w, int h, int ppb) {
+    /** Background patterns that repeat (a tile of marks over a base fill), so a board animation can slide them. */
+    static boolean tileable(String bg) {
+        return switch (bg) {
+            case "grid", "stripes", "checker", "hex", "carbon", "halftone", "circuit", "stars", "crt", "brick" -> true;
+            default -> false;
+        };
+    }
+
+    /** The base fill under a tileable pattern: a vertical gradient for the glowing ones, plain colour otherwise. */
+    private static void paintBase(Graphics2D g, Cfg c, int w, int h) {
+        switch (c.bg) {
+            case "grid", "stars", "crt", "circuit" -> {
+                g.setPaint(new GradientPaint(0, 0, col(c.bgc, 1.0F), 0, h, col(c.bgc2, 1.0F)));
+                g.fillRect(0, 0, w, h);
+            }
+            case "brick" -> { // the mortar
+                g.setColor(col(c.bgc2, 1.0F));
+                g.fillRect(0, 0, w, h);
+            }
+            default -> {
+                g.setColor(col(c.bgc, 1.0F));
+                g.fillRect(0, 0, w, h);
+            }
+        }
+    }
+
+    /**
+     * One repeating tile of a pattern's marks on a transparent image (null for a pattern that does not repeat). Marks
+     * that cross an edge are drawn again on the far side, so tiles join with no seam.
+     */
+    private static BufferedImage tile(Cfg c, int ppb) {
+        int tw, th;
+        switch (c.bg) {
+            case "grid" -> tw = th = Math.max(8, Math.round(0.3F * ppb));
+            case "stripes" -> tw = th = 2 * Math.max(8, Math.round(0.35F * ppb));
+            case "checker" -> tw = th = 2 * Math.max(8, Math.round(0.3F * ppb));
+            case "hex" -> {
+                float r = Math.max(5.0F, 0.17F * ppb);
+                tw = Math.max(8, Math.round(r * 1.7320508F));
+                th = Math.max(8, Math.round(r * 3.0F));
+            }
+            case "carbon" -> tw = th = 2 * Math.max(4, Math.round(0.09F * ppb));
+            case "halftone" -> tw = th = Math.max(6, Math.round(0.16F * ppb));
+            case "circuit" -> tw = th = Math.max(24, Math.round(1.2F * ppb));
+            case "stars" -> tw = th = Math.max(24, Math.round(1.0F * ppb));
+            case "crt" -> {
+                tw = 4;
+                th = Math.max(3, Math.round(ppb / 40.0F));
+            }
+            case "brick" -> {
+                tw = Math.max(12, Math.round(0.5F * ppb));
+                th = 2 * Math.max(6, Math.round(0.2F * ppb));
+            }
+            default -> {
+                return null;
+            }
+        }
+        BufferedImage img = new BufferedImage(tw, th, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        aa(g, true);
+        Random rnd = new Random(77);
+        switch (c.bg) {
+            case "grid" -> {
+                g.setColor(col(lerpRgb(c.bgc2, 0xFFFFFF, 0.45F), 0.5F));
+                float sw = Math.max(1.0F, ppb / 60.0F);
+                g.fill(new Rectangle2D.Float(0, 0, sw, th));
+                g.fill(new Rectangle2D.Float(0, 0, tw, sw));
+            }
+            case "stripes" -> {
+                g.setColor(col(c.bgc2, 1.0F));
+                int sw = tw / 2;
+                for (int ox = -2 * tw; ox <= 2 * tw; ox += tw) {
+                    Path2D.Float s = new Path2D.Float();
+                    s.moveTo(ox, th);
+                    s.lineTo(ox + sw, th);
+                    s.lineTo(ox + sw + th, 0);
+                    s.lineTo(ox + th, 0);
+                    s.closePath();
+                    g.fill(s);
+                }
+            }
+            case "checker" -> {
+                g.setColor(col(c.bgc2, 1.0F));
+                g.fillRect(tw / 2, 0, tw - tw / 2, th / 2);
+                g.fillRect(0, th / 2, tw / 2, th - th / 2);
+            }
+            case "hex" -> {
+                // Pointy-top honeycomb; the tile is one cell wide and two rows high, neighbours drawn for the wrap.
+                float ry = th / 3.0F, rx = tw / 1.7320508F;
+                g.setColor(col(lerpRgb(c.bgc2, 0xFFFFFF, 0.2F), 0.85F));
+                g.setStroke(new BasicStroke(Math.max(1.0F, ppb / 50.0F)));
+                for (int iy = -1; iy <= 3; iy++)
+                    for (int ix = -1; ix <= 2; ix++) {
+                        float cx = ix * tw + ((iy & 1) != 0 ? tw / 2.0F : 0.0F);
+                        float cy = iy * th / 2.0F;
+                        Path2D.Float hx = new Path2D.Float();
+                        for (int k = 0; k < 6; k++) {
+                            double a = Math.PI / 3.0 * k + Math.PI / 6.0;
+                            float px = cx + (float) Math.cos(a) * rx * 0.97F;
+                            float py = cy + (float) Math.sin(a) * ry * 0.97F;
+                            if (k == 0)
+                                hx.moveTo(px, py);
+                            else
+                                hx.lineTo(px, py);
+                        }
+                        hx.closePath();
+                        g.draw(hx);
+                    }
+            }
+            case "carbon" -> {
+                // A 2x2 twill weave: each cell shaded across one way, the next the other way.
+                int q = tw / 2;
+                int hi = lerpRgb(c.bgc, 0xFFFFFF, 0.16F), lo = lerpRgb(c.bgc, 0x000000, 0.35F);
+                for (int k = 0; k < 4; k++) {
+                    int x = (k & 1) * q, y = (k >> 1) * q;
+                    boolean across = ((k & 1) ^ (k >> 1)) == 0;
+                    g.setPaint(across ? new GradientPaint(x, y, col(hi, 1.0F), x, y + q, col(lo, 1.0F))
+                            : new GradientPaint(x, y, col(hi, 1.0F), x + q, y, col(lo, 1.0F)));
+                    g.fillRect(x, y, q, q);
+                }
+            }
+            case "halftone" -> {
+                g.setColor(col(c.bgc2, 1.0F));
+                float r = tw * 0.26F;
+                for (float[] p : new float[][] { { tw / 2.0F, th / 2.0F }, { 0, 0 }, { tw, 0 }, { 0, th }, { tw, th } })
+                    g.fill(new Ellipse2D.Float(p[0] - r, p[1] - r, 2 * r, 2 * r));
+            }
+            case "circuit" -> {
+                int lc = lerpRgb(c.bgc2, 0xFFFFFF, 0.35F);
+                float sw = Math.max(1.0F, ppb / 64.0F);
+                g.setStroke(new BasicStroke(sw, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                // Two buses run across the whole tile (so through every tile), short traces with pads hang between.
+                float b1 = th * 0.3F, b2 = tw * 0.7F;
+                g.setColor(col(lc, 0.55F));
+                g.draw(new java.awt.geom.Line2D.Float(0, b1, tw, b1));
+                g.draw(new java.awt.geom.Line2D.Float(b2, 0, b2, th));
+                for (int i = 0; i < 9; i++) {
+                    float x = tw * (0.08F + 0.7F * rnd.nextFloat());
+                    float y = th * (0.08F + 0.7F * rnd.nextFloat());
+                    float len = tw * (0.06F + 0.12F * rnd.nextFloat());
+                    boolean horiz = rnd.nextBoolean();
+                    float x2 = horiz ? x + len : x;
+                    float y2 = horiz ? y : y + len;
+                    Path2D.Float tr = new Path2D.Float();
+                    tr.moveTo(x, y);
+                    tr.lineTo(x2, y2);
+                    tr.lineTo(x2 + len * 0.3F, y2 + len * 0.3F);
+                    g.setColor(col(lc, 0.5F));
+                    g.draw(tr);
+                    float pr = sw * 1.8F;
+                    g.setColor(col(lc, 0.8F));
+                    g.fill(new Ellipse2D.Float(x - pr, y - pr, pr * 2, pr * 2));
+                }
+            }
+            case "stars" -> {
+                for (int i = 0; i < 26; i++) {
+                    float x = 2 + rnd.nextFloat() * (tw - 4), y = 2 + rnd.nextFloat() * (th - 4);
+                    float r = Math.max(0.6F, ppb / 128.0F * (0.5F + rnd.nextFloat() * (i < 3 ? 2.2F : 1.0F)));
+                    g.setColor(col(i % 5 == 0 ? lerpRgb(c.bgc2, 0xFFFFFF, 0.6F) : 0xFFFFFF, 0.4F + 0.6F * rnd.nextFloat()));
+                    g.fill(new Ellipse2D.Float(x - r, y - r, 2 * r, 2 * r));
+                }
+            }
+            case "crt" -> {
+                g.setColor(col(0x000000, 0.38F));
+                g.fillRect(0, 0, tw, Math.max(1, th / 2));
+            }
+            case "brick" -> {
+                int bh = th / 2;
+                float m = Math.max(1.0F, ppb / 64.0F);
+                int[][] bricks = { { 0, 0 }, { -tw / 2, bh }, { tw / 2, bh } };
+                for (int[] br : bricks) {
+                    g.setColor(col(lerpRgb(c.bgc, rnd.nextBoolean() ? 0x000000 : 0xFFFFFF, 0.1F * rnd.nextFloat()), 1.0F));
+                    g.fill(new Rectangle2D.Float(br[0] + m, br[1] + m, tw - 2 * m, bh - 2 * m));
+                }
+            }
+            default -> {
+            }
+        }
+        g.dispose();
+        return img;
+    }
+
+    /** The whole background; {@code tile} is the pattern's repeating marks (null for the patterns that do not repeat). */
+    private static void paintBg(Graphics2D g, Cfg c, int w, int h, int ppb, BufferedImage tile) {
         java.awt.Composite old = g.getComposite();
         g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, c.bga));
         Random rnd = new Random(1234);
+        if (tileable(c.bg)) {
+            paintBase(g, c, w, h);
+            if (tile != null) {
+                g.setPaint(new java.awt.TexturePaint(tile, new Rectangle2D.Float(0, 0, tile.getWidth(), tile.getHeight())));
+                g.fillRect(0, 0, w, h);
+            }
+            g.setComposite(old);
+            return;
+        }
         switch (c.bg) {
             case "gradient" -> {
                 g.setPaint(new GradientPaint(0, 0, col(c.bgc, 1.0F), 0, h, col(c.bgc2, 1.0F)));
@@ -897,40 +1213,87 @@ public final class HologramTextRenderer {
                 for (int[] p : new int[][] { { m, m }, { w - m, m }, { m, h - m }, { w - m, h - m } })
                     g.fill(new Ellipse2D.Float(p[0] - r, p[1] - r, r * 2, r * 2));
             }
-            case "grid" -> {
-                g.setPaint(new GradientPaint(0, 0, col(c.bgc, 1.0F), 0, h, col(c.bgc2, 1.0F)));
+            case "marble" -> {
+                g.setColor(col(c.bgc, 1.0F));
                 g.fillRect(0, 0, w, h);
-                int step = Math.max(8, Math.round(0.3F * ppb));
-                g.setColor(col(lerpRgb(c.bgc2, 0xFFFFFF, 0.45F), 0.5F));
-                g.setStroke(new BasicStroke(Math.max(1.0F, ppb / 60.0F)));
-                for (int x = 0; x < w; x += step)
-                    g.drawLine(x, 0, x, h);
-                for (int y = 0; y < h; y += step)
-                    g.drawLine(0, y, w, y);
+                for (int i = 0; i < 14; i++) {
+                    Path2D.Float v = new Path2D.Float();
+                    float y = rnd.nextFloat() * h, x = -10;
+                    v.moveTo(x, y);
+                    while (x < w + 10) {
+                        x += 6 + rnd.nextFloat() * ppb * 0.25F;
+                        y += (rnd.nextFloat() - 0.5F) * ppb * 0.22F;
+                        v.lineTo(x, y);
+                    }
+                    g.setColor(col(lerpRgb(c.bgc, c.bgc2, 0.5F + 0.5F * rnd.nextFloat()), 0.12F + 0.25F * rnd.nextFloat()));
+                    g.setStroke(new BasicStroke(0.6F + rnd.nextFloat() * (i < 3 ? 3.5F : 1.4F), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                    g.draw(v);
+                }
             }
-            case "stripes" -> {
+            case "paper" -> {
+                g.setColor(col(c.bgc, 1.0F));
+                g.fillRect(0, 0, w, h);
+                for (int i = 0; i < w * h / 90; i++) {
+                    g.setColor(col(rnd.nextBoolean() ? 0x000000 : 0xFFFFFF, 0.03F + 0.05F * rnd.nextFloat()));
+                    g.fillRect(rnd.nextInt(w), rnd.nextInt(h), 1 + rnd.nextInt(2), 1);
+                }
+                // darker, aged edges
+                float rr = Math.max(w, h) * 0.75F;
+                g.setPaint(new java.awt.RadialGradientPaint(w / 2.0F, h / 2.0F, rr, new float[] { 0.45F, 1.0F },
+                        new Color[] { col(c.bgc2, 0.0F), col(c.bgc2, 0.55F) }));
+                g.fillRect(0, 0, w, h);
+            }
+            case "rays" -> { // sunburst from the centre
                 g.setColor(col(c.bgc, 1.0F));
                 g.fillRect(0, 0, w, h);
                 g.setColor(col(c.bgc2, 1.0F));
-                int sw = Math.max(8, Math.round(0.35F * ppb));
-                for (int x = -h; x < w + h; x += sw * 2) {
-                    Path2D.Float s = new Path2D.Float();
-                    s.moveTo(x, h);
-                    s.lineTo(x + sw, h);
-                    s.lineTo(x + sw + h, 0);
-                    s.lineTo(x + h, 0);
-                    s.closePath();
-                    g.fill(s);
+                float cx = w / 2.0F, cy = h / 2.0F, far = (float) Math.hypot(w, h);
+                for (int k = 0; k < 24; k += 2) {
+                    double a0 = Math.PI * 2.0 * k / 24.0, a1 = Math.PI * 2.0 * (k + 1) / 24.0;
+                    Path2D.Float wedge = new Path2D.Float();
+                    wedge.moveTo(cx, cy);
+                    wedge.lineTo(cx + Math.cos(a0) * far, cy + Math.sin(a0) * far);
+                    wedge.lineTo(cx + Math.cos(a1) * far, cy + Math.sin(a1) * far);
+                    wedge.closePath();
+                    g.fill(wedge);
+                }
+                g.setPaint(new java.awt.RadialGradientPaint(cx, cy, far * 0.5F, new float[] { 0.0F, 1.0F },
+                        new Color[] { col(0xFFFFFF, 0.25F), col(0x000000, 0.35F) }));
+                g.fillRect(0, 0, w, h);
+            }
+            case "synth" -> { // retro sunset: sky, a striped sun on the horizon, a perspective grid floor
+                float hz = h * 0.62F;
+                g.setPaint(new GradientPaint(0, 0, col(c.bgc, 1.0F), 0, hz, col(c.bgc2, 1.0F)));
+                g.fillRect(0, 0, w, Math.round(hz) + 1);
+                float sr = Math.min(w * 0.22F, h * 0.42F);
+                Area sun = new Area(new Ellipse2D.Float(w / 2.0F - sr, hz - sr * 1.15F, sr * 2, sr * 2));
+                sun.intersect(new Area(new Rectangle2D.Float(0, 0, w, hz)));
+                float band = Math.max(2.0F, sr * 0.09F);
+                for (int k = 0; k < 6; k++) {
+                    float by = hz - sr * 0.15F - k * band * 2.2F;
+                    float bh = band * (0.3F + 0.12F * (6 - k));
+                    sun.subtract(new Area(new Rectangle2D.Float(0, by - bh, w, bh)));
+                }
+                g.setPaint(new GradientPaint(0, hz - sr * 1.15F, col(0xFFE14A, 1.0F), 0, hz, col(0xFF2A8A, 1.0F)));
+                g.fill(sun);
+                g.setColor(col(0x0A0018, 1.0F));
+                g.fillRect(0, Math.round(hz), w, h - Math.round(hz));
+                g.setColor(col(lerpRgb(c.bgc2, 0xFFFFFF, 0.3F), 0.9F));
+                g.setStroke(new BasicStroke(Math.max(1.0F, ppb / 70.0F)));
+                for (int k = -14; k <= 14; k++)
+                    g.draw(new java.awt.geom.Line2D.Float(w / 2.0F + k * w * 0.02F, hz, w / 2.0F + k * w * 0.16F, h));
+                for (int k = 1; k < 9; k++) {
+                    float y = hz + (h - hz) * (float) Math.pow(k / 8.0, 1.8);
+                    g.draw(new java.awt.geom.Line2D.Float(0, y, w, y));
                 }
             }
-            case "checker" -> {
-                int sq = Math.max(8, Math.round(0.3F * ppb));
-                for (int y = 0; y * sq < h; y++) {
-                    for (int x = 0; x * sq < w; x++) {
-                        g.setColor(col((x + y) % 2 == 0 ? c.bgc : c.bgc2, 1.0F));
-                        g.fillRect(x * sq, y * sq, sq, sq);
-                    }
-                }
+            case "glass" -> { // frosted pane: tinted, a soft sheen from the top left, a bright rim along the top
+                g.setColor(col(c.bgc, 0.55F));
+                g.fillRect(0, 0, w, h);
+                g.setPaint(new GradientPaint(0, 0, col(0xFFFFFF, 0.28F), w * 0.45F, h, col(0xFFFFFF, 0.0F)));
+                g.fillRect(0, 0, w, h);
+                g.setColor(col(0xFFFFFF, 0.5F));
+                g.fillRect(0, 0, w, Math.max(1, ppb / 64));
             }
             default -> {
                 g.setColor(col(c.bgc, 1.0F));
@@ -1129,7 +1492,7 @@ public final class HologramTextRenderer {
 
     private static float fxAlpha(Cfg c, double t) {
         return switch (c.fx) {
-            case FX_BLINK -> (t * c.fxs * 1.5) % 2.0 < 1.0 ? 1.0F : 0.12F;
+            case FX_BLINK -> (t * c.fxs * 1.5) % 2.0 < 1.0 ? 1.0F : 0.28F; // never fully gone, or the sign is unreadable half the time
             case FX_PULSE -> 0.7F + 0.3F * (float) Math.sin(t * c.fxs * Math.PI * 1.2);
             case FX_FLICKER -> {
                 float n = hash01((int) Math.floor(t * c.fxs * 14.0));
@@ -1313,12 +1676,44 @@ public final class HologramTextRenderer {
         float y0 = b.lift;
         int white = 0xFFFFFFFF;
 
-        // panel (background, frame, badge, unlit LEDs)
-        if (b.panel != null) {
+        int boardCol = white;
+        if (c.banim == BA_BREATHE) {
+            int k = Math.round((0.68F + 0.32F * (0.5F + 0.5F * (float) Math.sin(t * c.bas * 2.2))) * 255.0F);
+            boardCol = 0xFF000000 | k << 16 | k << 8 | k;
+        }
+        if (b.base != null) {
+            // moving background: base fill (writes depth), the sliding pattern, then frame/badge/LEDs on top
+            RenderType bt = TextTypes.panel(b.base);
+            quad(out.getBuffer(bt), p, -hw, y0, hw, y0 + b.ph, 0.0F, 0.0F, 1.0F, 0.0F, 1.0F, boardCol, boardCol, boardCol, boardCol, light);
+            flush(bt);
+            RenderType mt = TextTypes.glass(b.marks);
+            drawMarks(out.getBuffer(mt), p, b, c, -hw, y0, t, boardCol, light);
+            flush(mt);
+            if (b.panel != null) {
+                RenderType ot = TextTypes.glass(b.panel);
+                quad(out.getBuffer(ot), p, -hw, y0, hw, y0 + b.ph, 0.002F, 0.0F, 1.0F, 0.0F, 1.0F, boardCol, boardCol, boardCol, boardCol, light);
+                flush(ot);
+            }
+        } else if (b.panel != null) {
+            // panel (background, frame, badge, unlit LEDs)
             RenderType pt = TextTypes.panel(b.panel);
             VertexConsumer vc = out.getBuffer(pt);
-            quad(vc, p, -hw, y0, hw, y0 + b.ph, 0.0F, 0.0F, 1.0F, 0.0F, 1.0F, white, white, white, white, light);
+            quad(vc, p, -hw, y0, hw, y0 + b.ph, 0.0F, 0.0F, 1.0F, 0.0F, 1.0F, boardCol, boardCol, boardCol, boardCol, light);
             flush(pt);
+        }
+        if (!c.bg.equals("none") && (c.banim == BA_SHIMMER || c.banim == BA_SCAN)) {
+            RenderType gt = TextTypes.glass(WHITE);
+            if (c.banim == BA_SHIMMER)
+                drawShimmer(out.getBuffer(gt), p, b, c, -hw, y0, t);
+            else
+                drawScan(out.getBuffer(gt), p, b, c, -hw, y0, t);
+            flush(gt);
+        }
+        if (c.banim == BA_CHASE && (!c.bg.equals("none") || !c.frame.equals("none"))) {
+            HologramProcedural.ensureGlow();
+            RenderType ct = TextTypes.glass(HologramProcedural.GLOW);
+            drawChase(out.getBuffer(ct), p, b, c, -hw, y0, t);
+            flush(ct);
         }
 
         // marquee bulbs
@@ -1425,7 +1820,7 @@ public final class HologramTextRenderer {
 
         flush(st);
         if (b.flick != null) {
-            float on = hash01((int) Math.floor(t * c.fxs * 7.0) + 31) > 0.4F ? 1.0F : 0.07F;
+            float on = hash01((int) Math.floor(t * c.fxs * 7.0) + 31) > 0.4F ? 1.0F : 0.22F; // an unlit tube still shows
             float buzz = 0.9F + 0.1F * hash01((int) Math.floor(t * 40.0));
             int col = argb(0xFFFFFF, on * buzz);
             RenderType ft = TextTypes.glass(b.flick);
@@ -1433,6 +1828,142 @@ public final class HologramTextRenderer {
             quad(fv, p, wx0, wy0, wx0 + iw, wy0 + ih, 0.006F, 0.0F, 1.0F, 0.0F, 1.0F, col, col, col, col, light);
             flush(ft);
         }
+    }
+
+    /**
+     * The board's outline as horizontal slices {@code {yBottom, yTop, xLeft, xRight}} (blocks, from the board's
+     * bottom-left), following its rounded corners so overlays and a moving pattern stay inside it.
+     */
+    private static float[][] slices(Baked b) {
+        float r = b.radius;
+        if (r <= 0.005F)
+            return new float[][] { { 0.0F, b.ph, 0.0F, b.pw } };
+        int n = 6;
+        float[][] out = new float[2 * n + 1][];
+        for (int i = 0; i < n; i++) {
+            float ya = r * i / n, yb = r * (i + 1) / n;
+            float dy = r - (ya + yb) * 0.5F;
+            float in = r - (float) Math.sqrt(Math.max(0.0F, r * r - dy * dy));
+            out[i] = new float[] { ya, yb, in, b.pw - in };
+            out[2 * n - i] = new float[] { b.ph - yb, b.ph - ya, in, b.pw - in };
+        }
+        out[n] = new float[] { r, b.ph - r, 0.0F, b.pw };
+        return out;
+    }
+
+    /** The repeating background pattern, slid by the board animation (scroll = sideways, rise = upwards). */
+    private static void drawMarks(VertexConsumer vc, PoseStack.Pose p, Baked b, Cfg c, float x0, float y0, double t,
+                                  int col, int light) {
+        double d = t * c.bas * 0.35;
+        float uOff = c.banim == BA_SCROLL ? (float) ((d / b.tileW) % 1.0) : 0.0F;
+        float vOff = c.banim == BA_RISE ? (float) ((d / b.tileH) % 1.0) : 0.0F;
+        for (float[] sl : slices(b)) {
+            float ua = sl[2] / b.tileW + uOff, ub = sl[3] / b.tileW + uOff;
+            float vTop = (b.ph - sl[1]) / b.tileH + vOff, vBot = (b.ph - sl[0]) / b.tileH + vOff;
+            quad(vc, p, x0 + sl[2], y0 + sl[0], x0 + sl[3], y0 + sl[1], 0.001F, ua, ub, vTop, vBot, col, col, col, col, light);
+        }
+    }
+
+    /** A soft diagonal sheen that sweeps across the board, then rests. */
+    private static void drawShimmer(VertexConsumer vc, PoseStack.Pose p, Baked b, Cfg c, float x0, float y0, double t) {
+        double cycle = 3.2 / c.bas;
+        float ph = (float) ((t % cycle) / cycle) * 1.6F; // past 1: the rest of the cycle is a pause
+        if (ph > 1.0F)
+            return;
+        float bw = Math.max(0.25F, b.pw * 0.12F);
+        float slant = 0.45F;
+        float start = -bw - b.ph * slant, travel = b.pw + 2 * bw + b.ph * slant;
+        for (float[] sl : slices(b)) {
+            // thin slices so the band leans
+            int rows = Math.max(1, Math.round((sl[1] - sl[0]) / 0.06F));
+            for (int r = 0; r < rows; r++) {
+                float ya = sl[0] + (sl[1] - sl[0]) * r / rows, yb = sl[0] + (sl[1] - sl[0]) * (r + 1) / rows;
+                float[] row = { ya, yb, sl[2], sl[3] };
+                float cx = start + travel * ph + (ya + yb) * 0.5F * slant;
+                band(vc, p, x0, y0, row, cx - bw, cx, 0.0F, 0.3F);
+                band(vc, p, x0, y0, row, cx, cx + bw, 0.3F, 0.0F);
+            }
+        }
+    }
+
+    /** One horizontal piece of an overlay: white from {@code xa} to {@code xb}, alpha {@code aa} to {@code ab}, clipped to the slice. */
+    private static void band(VertexConsumer vc, PoseStack.Pose p, float x0, float y0, float[] sl, float xa, float xb,
+                             float aa, float ab) {
+        float l = Math.max(xa, sl[2]), r = Math.min(xb, sl[3]);
+        if (r - l < 1.0e-4F || xb - xa < 1.0e-5F)
+            return;
+        float al = Mth.lerp((l - xa) / (xb - xa), aa, ab), ar = Mth.lerp((r - xa) / (xb - xa), aa, ab);
+        int cl = argb(0xFFFFFF, al), cr = argb(0xFFFFFF, ar);
+        quad(vc, p, x0 + l, y0 + sl[0], x0 + r, y0 + sl[1], 0.0025F, 0.0F, 1.0F, 0.0F, 1.0F, cl, cr, cr, cl,
+                LightTexture.FULL_BRIGHT);
+    }
+
+    /** A CRT refresh: a bright bar rolls down the board. */
+    private static void drawScan(VertexConsumer vc, PoseStack.Pose p, Baked b, Cfg c, float x0, float y0, double t) {
+        float bh = Math.max(0.08F, b.ph * 0.14F);
+        double cycle = 2.4 / c.bas;
+        float cy = b.ph + bh - (float) ((t % cycle) / cycle) * (b.ph + 2 * bh);
+        float a = 0.2F;
+        for (float[] sl : slices(b)) {
+            // two halves: brightening up to the bar's centre, fading after it
+            for (int half = 0; half < 2; half++) {
+                float lo = half == 0 ? cy - bh : cy, hi = half == 0 ? cy : cy + bh;
+                float ya = Math.max(lo, sl[0]), yb = Math.min(hi, sl[1]);
+                if (yb - ya < 1.0e-4F)
+                    continue;
+                int cb = argb(0xFFFFFF, a * (1.0F - Math.abs(ya - cy) / bh));
+                int ct = argb(0xFFFFFF, a * (1.0F - Math.abs(yb - cy) / bh));
+                quad(vc, p, x0 + sl[2], y0 + ya, x0 + sl[3], y0 + yb, 0.0025F, 0.0F, 1.0F, 0.0F, 1.0F, cb, cb, ct, ct,
+                        LightTexture.FULL_BRIGHT);
+            }
+        }
+    }
+
+    /** Two glowing comets chasing each other round the board's edge, in the frame colour. */
+    private static void drawChase(VertexConsumer vc, PoseStack.Pose p, Baked b, Cfg c, float x0, float y0, double t) {
+        float in = c.frame.equals("none") ? 0.04F : Math.min(c.framew * 0.5F, 0.12F);
+        float w = b.pw - 2 * in, h = b.ph - 2 * in;
+        if (w <= 0.0F || h <= 0.0F)
+            return;
+        float r = Math.min(Math.max(0.0F, b.radius - in), Math.min(w, h) * 0.5F);
+        float perim = 2 * (w + h - 4 * r) + (float) (2 * Math.PI * r);
+        int rgb = c.frame.equals("none") ? c.color : lerpRgb(c.framec, 0xFFFFFF, 0.35F);
+        float size = Math.max(0.06F, Math.min(0.22F, Math.min(b.pw, b.ph) * 0.07F));
+        double head = t * c.bas * 2.2;
+        for (int comet = 0; comet < 2; comet++) {
+            for (int k = 0; k < 10; k++) {
+                float s = (float) (((head - k * size * 0.6 + comet * perim * 0.5) % perim + perim) % perim);
+                float[] pt = perimeterPoint(s, w, h, r);
+                float fall = 1.0F - k / 10.0F;
+                float sz = size * (0.45F + 0.55F * fall);
+                int col = argb(rgb, fall * fall);
+                float cx = x0 + in + pt[0], cy = y0 + in + pt[1];
+                quad(vc, p, cx - sz, cy - sz, cx + sz, cy + sz, 0.0028F, 0.0F, 1.0F, 0.0F, 1.0F, col, col, col, col,
+                        LightTexture.FULL_BRIGHT);
+            }
+        }
+    }
+
+    /** The point at arc length {@code s} round a rounded rectangle (origin bottom-left, anticlockwise from the bottom edge). */
+    private static float[] perimeterPoint(float s, float w, float h, float r) {
+        float q = (float) (Math.PI * r / 2);
+        float[] seg = { w - 2 * r, q, h - 2 * r, q, w - 2 * r, q, h - 2 * r, q };
+        int i = 0;
+        while (i < 7 && s > seg[i]) {
+            s -= seg[i];
+            i++;
+        }
+        float a = r > 0.0F ? s / r : 0.0F;
+        return switch (i) {
+            case 0 -> new float[] { r + s, 0.0F };
+            case 1 -> new float[] { w - r + (float) Math.sin(a) * r, r - (float) Math.cos(a) * r };
+            case 2 -> new float[] { w, r + s };
+            case 3 -> new float[] { w - r + (float) Math.cos(a) * r, h - r + (float) Math.sin(a) * r };
+            case 4 -> new float[] { w - r - s, h };
+            case 5 -> new float[] { r - (float) Math.sin(a) * r, h - r + (float) Math.cos(a) * r };
+            case 6 -> new float[] { 0.0F, h - r - s };
+            default -> new float[] { r - (float) Math.cos(a) * r, r - (float) Math.sin(a) * r };
+        };
     }
 
     /**
@@ -1477,6 +2008,33 @@ public final class HologramTextRenderer {
             }
             if ((fx & HologramTextMarkup.FLIP) != 0)
                 sx *= Math.max(0.04F, (float) Math.abs(Math.cos(t * sp * 2.5 - i * 0.4)));
+            if ((fx & HologramTextMarkup.JELLY) != 0) {
+                float s = 0.22F * Math.min(c.lfxa, 2.0F) * (float) Math.sin(t * sp * 4.0 - i * 0.6);
+                sx *= 1.0F + s;
+                sy *= 1.0F - s;
+            }
+            float rot = 0.0F;
+            if ((fx & HologramTextMarkup.SWING) != 0)
+                rot = (float) Math.sin(t * sp * 2.5 - i * 0.45) * 0.3F * Math.min(c.lfxa, 2.0F);
+            if ((fx & HologramTextMarkup.SWEEP) != 0) {
+                // a spotlight walks along the letters: the lit one grows a little, the rest dim
+                double pos = (t * sp * 7.0) % (b.gtotal + 4.0) - 2.0;
+                float lit = Math.max(0.0F, 1.0F - (float) Math.abs(i - pos) / 1.6F);
+                float s = 1.0F + 0.2F * lit;
+                sx *= s;
+                sy *= s;
+                a *= 0.7F + 0.3F * lit;
+            }
+            if ((fx & HologramTextMarkup.ZOOM) != 0) {
+                // letters pop in one after another with a small overshoot, rest, start over
+                float pr = (float) Mth.clamp((phase - i * delay) / fall, 0.0, 1.0);
+                float q = pr - 1.0F;
+                // starts at 40% size and a third alpha, not from nothing, so the word still reads mid-loop
+                float e = 0.4F + 0.6F * (1.0F + 2.7F * q * q * q + 1.7F * q * q);
+                sx *= e;
+                sy *= e;
+                a *= 0.35F + 0.65F * Math.min(1.0F, pr * 3.0F);
+            }
             if ((fx & HologramTextMarkup.FIRE) != 0)
                 dy += (float) Math.abs(Math.sin(t * sp * 7.0 + i * 1.7)) * unit * 0.12F;
             if ((fx & HologramTextMarkup.TYPE) != 0) {
@@ -1486,8 +2044,8 @@ public final class HologramTextRenderer {
             }
             if ((fx & HologramTextMarkup.FLICKER) != 0) {
                 int step = (int) Math.floor(t * sp * 8.0);
-                if (hash01(step * 7 + i * 53) < 0.25F)
-                    a *= 0.12F;
+                if (hash01(step * 7 + i * 53) < 0.16F) // few letters at once, so the word still reads
+                    a *= 0.5F;
             }
             if ((fx & HologramTextMarkup.GLITCH) != 0) {
                 int step = (int) Math.floor(t * sp * 10.0);
@@ -1496,8 +2054,10 @@ public final class HologramTextRenderer {
                     tint = hash01(step * 19 + i * 11) > 0.5F ? 0x40FFFF : 0xFF40FF;
                 }
             }
-            if (back)
+            if (back) {
                 dx = -dx;
+                rot = -rot;
+            }
             int rgb = 0xFFFFFF;
             fx = b.gfx[k];
             i = b.gord[k];
@@ -1516,8 +2076,19 @@ public final class HologramTextRenderer {
             float y0 = wy0 + ih - b.gy1[k] + dy;
             float cx = wx0 + (b.gx0[k] + b.gx1[k]) * 0.5F + dx, hw = (b.gx1[k] - b.gx0[k]) * 0.5F * sx;
             float cy = (y0 + y1) * 0.5F, hh = (y1 - y0) * 0.5F * sy;
-            quad(vc, p, cx - hw, cy - hh, cx + hw, cy + hh, zStrip,
-                    b.gu0[k], b.gu1[k], b.gy0[k] / b.sh, b.gy1[k] / b.sh, col, col, col, col, light);
+            float vt = b.gy0[k] / b.sh, vb = b.gy1[k] / b.sh;
+            if (rot == 0.0F) {
+                quad(vc, p, cx - hw, cy - hh, cx + hw, cy + hh, zStrip, b.gu0[k], b.gu1[k], vt, vb, col, col, col, col, light);
+            } else {
+                // swing hangs from the top of the letter's cell
+                float sn = (float) Math.sin(rot), cs = (float) Math.cos(rot);
+                float px = cx, py = cy + hh;
+                float[] xs = { -hw, hw, hw, -hw }, ys = { -2 * hh, -2 * hh, 0.0F, 0.0F };
+                float[] us = { b.gu0[k], b.gu1[k], b.gu1[k], b.gu0[k] }, vs = { vb, vb, vt, vt };
+                for (int v = 0; v < 4; v++)
+                    vtx(vc, p, px + xs[v] * cs - ys[v] * sn, py + xs[v] * sn + ys[v] * cs, zStrip, us[v], vs[v], col,
+                            light, 0, 0, 1);
+            }
         }
     }
 

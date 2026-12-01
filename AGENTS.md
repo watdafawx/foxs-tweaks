@@ -1275,7 +1275,7 @@ real model poses, backward seeks, tick boundaries and instance isolation; the mo
 
 `HologramLayer.Kind.TEXT`: `id` is the text (the two characters `\n` = newline), everything else is string props with
 client-side defaults, normalised and capped in the common `HologramText` (`MAX_TEXT` 400, 8 lines, 48 props). `PRESETS`
-(sign = shop fascia, cafe, diner, cyberpunk, cyberticker, hacker, neon, billboard, ticker, led, marquee, retro, hazard, wooden, hanging, plain, and the board-less neontext, cybertext, shoptext, plus gold, frost, inferno, graffiti, bubble, horror, outrun, subtitle, glitch: several carry a built-in `lfx` letter effect) are just prop maps; the Creator's Look chip
+(sign = shop fascia, cafe, diner, cyberpunk, cyberticker, hacker, neon, billboard, ticker, led, marquee, retro, hazard, wooden, hanging, plain, and the board-less neontext, cybertext, shoptext, plus gold, frost, inferno, graffiti, bubble, horror, outrun, subtitle, glitch, hotel (stacked), terminal, synthwave, chrome, starry: several carry a built-in `lfx` letter effect) are just prop maps; the Creator's Look chip
 replaces the style and keeps the text unless it is still the preset's sample. Works on any server (no assets).
 
 - **Bake, then quads.** `HologramTextRenderer` paints with Java2D on the render thread into DynamicTextures: a **panel**
@@ -1304,11 +1304,26 @@ replaces the style and keeps the text unless it is still the preset's sample. Wo
   ending `-back` view the sign from behind with the wall removed) writes 18-frame sequences `close-<name>-NN.png` under
   `run-hologram-text/screenshots/`; use it with Iris + a pack to look at shader output.
 - Billboard facing (`bb`) rebuilds the pose the way `drawImage` does.
-- **Per-letter styles** (`hologram/HologramTextMarkup`, pure Java): `[c=hex]`, `[e=hex]`, `[wave]`, `[bounce]`, `[shake]`, `[rainbow]`, `[drop]`, `[pulse]`, `[type]`, `[glitch]`, `[flip]`, `[fire]`, `[flicker]` tags (bit mask = 1 << index in `FX_NAMES`; `fire` and `rainbow` glyphs bake white and take their colour from the vertex colour; scale effects pulse and flip shrink the quad about its centre), parsed by `HologramTextRenderer.Cfg`; unknown tags stay literal. Bake: glyphs of equal colour+outline are inked together (own glow each); per-glyph styles only when every glyph is one char (`aligned`), else tags are ignored. Letter motion (`lfx`, `lfxs`, `lfxa` props, or tags): only for still text (scroll none, not LED/type/broken); the bake keeps one strip rect per non-space glyph (`Baked.g*`) and `drawLetters` emits one moving quad each. **Back face (`sides`) must use the front letter in the same column (`gmirror`)**, or the two faces leave different gaps and the back text shows through the front (seen as ghost rows). Creator: LETTERS section, `wrapText` wraps the EditBox selection. Check: `runHologramTextCheck` stages 30-39, 40-51 and 53-56.
-- Creator: `T` button, `renderTextShape` (text box, Look chip, option chips, sliders). Command
-  `/foxstweaks hologram text <preset> [text...]`.
+- **Per-letter styles** (`hologram/HologramTextMarkup`, pure Java): `[c=hex]`, `[e=hex]`, `[wave]`, `[bounce]`, `[shake]`, `[rainbow]`, `[drop]`, `[pulse]`, `[type]`, `[glitch]`, `[flip]`, `[fire]`, `[flicker]`, `[jelly]`, `[swing]`, `[sweep]`, `[zoom]` tags (bit mask = 1 << index in `FX_NAMES`; `fire` and `rainbow` glyphs bake white and take their colour from the vertex colour; scale effects pulse and flip shrink the quad about its centre), parsed by `HologramTextRenderer.Cfg`; unknown tags stay literal. Bake: glyphs of equal colour+outline are inked together (own glow each); per-glyph styles only when every glyph is one char (`aligned`), else tags are ignored. Letter motion (`lfx`, `lfxs`, `lfxa` props, or tags): only for still text (scroll none, not LED/type/broken); the bake keeps one strip rect per non-space glyph (`Baked.g*`) and `drawLetters` emits one moving quad each. **Back face (`sides`) must use the front letter in the same column (`gmirror`)**, or the two faces leave different gaps and the back text shows through the front (seen as ghost rows). Creator: LETTERS section, `wrapText` wraps the EditBox selection. Check: `runHologramTextCheck` stages 30-39, 40-51 and 53-56.
+- **Stacked text** (`dir=v`): each line is a column of letters, columns run left to right, `align` places letters
+  inside a column, `ls` is the gap between letters. `valign` (top/middle/bottom) only matters when `h` is larger than
+  the text. `HologramText.estimate` must stay in step with the bake's layout (the reach box uses it).
+- **Backgrounds** (`bg`): flat ones are painted once into the panel; the patterned ones listed in
+  `HologramTextRenderer.tileable` are a tile on a REPEAT-wrapped texture (`Baked.base`/`marks`, `tileW/H`, `radius`), so
+  `banim=scroll|rise` move them by UV with no rebake. `banim` shimmer/scan/chase/breathe are quads/tint at draw time
+  (`drawShimmer`, `drawScan`, `drawChase`, `boardCol`), speed `bas`. The marks layer and overlay draw as glass at z
+  0.001/0.002 over the base (panel type, writes depth).
+- **Readability floors**: off-phases never go fully dark (broken neon 0.22, blink 0.28, letter flicker dims to 0.25);
+  under a shader pack anything lower made whole words vanish in screenshots. Don't lower them.
+- Creator: `T` button, `renderTextShape`: text box, Look row (◂ chip ▸), then five tabs (`TEXT_TABS`, static `textTab`,
+  `devTextTab`): Text, Motion, Letters, Board, More. Controls are `seg` (segmented choice, tooltip `Label: value`, or
+  `key: value` when unlabeled, e.g. `bg: stripes`), `toggles` (`Label (on/off)`) and `swatches` (`Label: #RRGGBB`);
+  dependent rows (speed, colour 2, badge colour, mount length) only render when they apply, so a check must click the
+  parent first and wait a frame. Command `/foxstweaks hologram text <preset> [text...]`.
 - **Dev check**: `build.bat runHologramTextCheck` (`run-hologram-text/`, run on rig with `-Wait`): draws every preset against
-  an empty baseline, checks the ticker scrolls, screenshots in `run-hologram-text/screenshots/`. Not verified: shader packs,
+  an empty baseline, checks the ticker scrolls, letter effects move, stacked text is taller than wide, valign moves the
+  text, every board animation changes between two frames, walks every Creator tab, then closes the Creator (its live
+  preview would replace the close-up layers) and records the close-ups. Screenshots in `run-hologram-text/screenshots/`. Not verified: shader packs,
   the Creator panel in a live client, many text layers at once.
 
 ### Generated layers (`client/HologramProcedural`, `client/HologramPixel`)

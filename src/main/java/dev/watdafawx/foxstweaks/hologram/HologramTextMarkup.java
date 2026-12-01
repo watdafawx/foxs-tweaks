@@ -17,9 +17,9 @@ import java.util.regex.Pattern;
  */
 public final class HologramTextMarkup {
     public static final int WAVE = 1, BOUNCE = 2, SHAKE = 4, RAINBOW = 8, DROP = 16, PULSE = 32, TYPE = 64, GLITCH = 128,
-            FLIP = 256, FIRE = 512, FLICKER = 1024;
+            FLIP = 256, FIRE = 512, FLICKER = 1024, JELLY = 2048, SWING = 4096, SWEEP = 8192, ZOOM = 16384;
     public static final String[] FX_NAMES = { "wave", "bounce", "shake", "rainbow", "drop", "pulse", "type", "glitch", "flip", "fire",
-            "flicker" };
+            "flicker", "jelly", "swing", "sweep", "zoom" };
 
     /** What one letter looks like: {@code color}/{@code edge} are RGB or -1 for the layer's own, {@code fx} a bit mask. */
     public record Style(int color, int edge, int fx) {
@@ -42,7 +42,7 @@ public final class HologramTextMarkup {
     }
 
     private static final Pattern TAG = Pattern.compile(
-            "\\[(/?)(c|e|wave|bounce|shake|rainbow|drop|pulse|type|glitch|flip|fire|flicker)(?:=#?([0-9A-Fa-f]{6}|[0-9A-Fa-f]{3}))?]", Pattern.CASE_INSENSITIVE);
+            "\\[(/?)(c|e|wave|bounce|shake|rainbow|drop|pulse|type|glitch|flip|fire|flicker|jelly|swing|sweep|zoom)(?:=#?([0-9A-Fa-f]{6}|[0-9A-Fa-f]{3}))?]", Pattern.CASE_INSENSITIVE);
 
     private HologramTextMarkup() {
     }

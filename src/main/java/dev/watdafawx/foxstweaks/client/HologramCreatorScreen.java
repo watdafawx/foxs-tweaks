@@ -939,7 +939,8 @@ public final class HologramCreatorScreen extends Screen {
     private int propSlider(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w,
                            String label, String key, float def, float min, float max, float step, String tip) {
         float v = HologramProcedural.num(layer, key, def, min, max);
-        return slider(g, mx, my, x, y, w, label, String.format(Locale.ROOT, step >= 1.0F ? "%.0f" : "%.2f", v),
+        return slider(g, mx, my, x, y, w, label, v == 0.0F && (key.equals("w") || key.equals("h")) ? "auto"
+                        : String.format(Locale.ROOT, step >= 1.0F ? "%.0f" : "%.2f", v),
                 (v - min) / (max - min), ACCENT, false,
                 d -> setProp(sel, key, Float.toString(Mth.clamp(round(min + (float) d * (max - min), step), min, max))),
                 d -> setProp(sel, key, Float.toString(Mth.clamp(HologramProcedural.num(layer, key, def, min, max)
@@ -1014,59 +1015,6 @@ public final class HologramCreatorScreen extends Screen {
     private static final String[] TEXT_COLOURS = { "FFFFFF", "FFD84A", "FF8A00", "FF3030", "FF2AA0", "B050FF", "4A7BFF",
             "2AF0FF", "30FF70", "9A6A38", "2B1A0C", "0A0A14" };
 
-    /** One cycling option: label, prop key, default, values (colours when {@code colour}). */
-    private record TextOpt(String label, String key, String def, String[] values, boolean colour) {
-        static TextOpt of(String label, String key, String def, String values) {
-            return new TextOpt(label, key, def, values.split("\\|"), false);
-        }
-
-        static TextOpt colour(String label, String key, String def) {
-            return new TextOpt(label, key, def, TEXT_COLOURS, true);
-        }
-
-        static TextOpt flag(String label, String key, String def) {
-            return new TextOpt(label, key, def, new String[] { "0", "1" }, false);
-        }
-    }
-
-    private int textOptions(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w, TextOpt... opts) {
-        int cw = (w - 4) / 2;
-        for (int i = 0; i < opts.length; i++) {
-            TextOpt o = opts[i];
-            String cur = layer.props().getOrDefault(o.key(), o.def());
-            boolean isFlag = o.values().length == 2 && o.values()[0].equals("0");
-            String shown = isFlag ? ("1".equals(cur) || "true".equalsIgnoreCase(cur) ? "On" : "Off") : cur;
-            int px = x + (i % 2) * (cw + 4);
-            int py = y + (i / 2) * (ROW + 2);
-            int pw = i % 2 == 0 ? (i == opts.length - 1 ? w : cw) : w - cw - 4;
-            boolean on = !cur.equalsIgnoreCase(o.def());
-            String label = o.colour() ? o.label() + ":" : o.label() + ": " + shown;
-            Hit hit = chip(g, mx, my, px, py, pw, label, on, () -> {
-                int idx = -1;
-                for (int k = 0; k < o.values().length; k++)
-                    if (o.values()[k].equalsIgnoreCase(cur))
-                        idx = k;
-                int dir = dir();
-                String next = o.values()[Math.floorMod(idx + dir, o.values().length)];
-                this.editor.creatorPushUndo();
-                setProp(sel, o.key(), next);
-            });
-            hit.tooltip = o.label() + " (click to cycle, right-click or Shift+click goes back)";
-            if (o.colour()) {
-                int sx = px + pw - 14;
-                int rgb;
-                try {
-                    rgb = Integer.parseInt(cur, 16);
-                } catch (NumberFormatException e) {
-                    rgb = 0;
-                }
-                g.fill(sx, py + 2, sx + 10, py + ROW - 3, 0xFF000000 | rgb);
-                outline(g, sx - 1, py + 1, 12, ROW - 3, 0x60FFFFFF);
-            }
-        }
-        return y + ((opts.length + 1) / 2) * (ROW + 2);
-    }
-
     private int tagColour;
     private boolean backward;
 
@@ -1088,7 +1036,107 @@ public final class HologramCreatorScreen extends Screen {
         g.drawString(this.font, title, x, y + 1, MUTED, false);
     }
 
-    /** Text field, look presets and every setting of a TEXT layer. */
+    /** Width of the label column in front of a row of segments or swatches. */
+    private static final int LABEL_W = 40;
+    private static final String[] TEXT_TABS = { "Text", "Motion", "Letters", "Board", "More" };
+    /** The open text tab; static so it survives reopening the Creator and switching layers. */
+    private static int textTab;
+
+    public void devTextTab(int tab) {
+        textTab = Mth.clamp(tab, 0, TEXT_TABS.length - 1);
+    }
+
+    private static boolean flagOn(HologramLayer layer, String key, String def) {
+        String v = layer.props().getOrDefault(key, def);
+        return "1".equals(v) || "true".equalsIgnoreCase(v);
+    }
+
+    private static boolean isSet(HologramLayer layer, String key, String none) {
+        String v = layer.props().getOrDefault(key, none);
+        return !v.isEmpty() && !v.equalsIgnoreCase(none);
+    }
+
+    /**
+     * One choice of several shown at once (a segmented control): the current one lit, a click picks another. Laid out
+     * {@code cols} to a row after an optional label. Tooltips read "{@code Label: value}" so a dev check can press them.
+     */
+    private int seg(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w, String label,
+                    String key, String def, String[] values, String[] names, int cols, String tip) {
+        String cur = layer.props().getOrDefault(key, def);
+        int lw = label == null ? 0 : LABEL_W;
+        if (label != null)
+            g.drawString(this.font, this.font.plainSubstrByWidth(label, LABEL_W - 2), x, y + 3, MUTED, false);
+        int cx = x + lw, all = w - lw;
+        int rows = (values.length + cols - 1) / cols;
+        for (int i = 0; i < values.length; i++) {
+            int r = i / cols, k = i % cols;
+            int px = cx + k * all / cols, pw = cx + (k + 1) * all / cols - px - 2;
+            String v = values[i];
+            boolean on = v.equalsIgnoreCase(cur);
+            Hit h = chip(g, mx, my, px, y + r * (ROW + 1), pw, names == null ? v : names[i], on, () -> {
+                if (v.equalsIgnoreCase(layer.props().getOrDefault(key, def)))
+                    return;
+                this.editor.creatorPushUndo();
+                setProp(sel, key, v);
+            });
+            h.tooltip = (label == null ? key : label) + ": " + (v.isEmpty() ? "none" : v) + (tip == null ? "" : ". " + tip);
+        }
+        return y + rows * (ROW + 1) + 1;
+    }
+
+    private int seg(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w, String label,
+                    String key, String def, String values, String names, int cols, String tip) {
+        return seg(g, mx, my, layer, sel, x, y, w, label, key, def, values.split("\\|", -1),
+                names == null ? null : names.split("\\|", -1), cols, tip);
+    }
+
+    /** A row of on/off chips: {label, key, default, tooltip} each. */
+    private int toggles(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w, String[]... flags) {
+        for (int i = 0; i < flags.length; i++) {
+            String[] f = flags[i];
+            int px = x + i * w / flags.length, pw = x + (i + 1) * w / flags.length - px - 2;
+            boolean on = flagOn(layer, f[1], f[2]);
+            chip(g, mx, my, px, y, pw, f[0], on, () -> {
+                this.editor.creatorPushUndo();
+                setProp(sel, f[1], flagOn(layer, f[1], f[2]) ? "0" : "1");
+            }).tooltip = f[0] + " (on/off). " + f[3];
+        }
+        return y + ROW + 2;
+    }
+
+    /** A row of colour swatches; {@code none} adds a first "no colour" swatch that clears the prop. */
+    private int swatches(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w, String label,
+                         String key, String def, boolean none, String tip) {
+        String cur = layer.props().getOrDefault(key, def);
+        g.drawString(this.font, this.font.plainSubstrByWidth(label, LABEL_W - 2), x, y + 3, MUTED, false);
+        int n = TEXT_COLOURS.length + (none ? 1 : 0);
+        int cx = x + LABEL_W, all = w - LABEL_W;
+        for (int i = 0; i < n; i++) {
+            String v = none ? (i == 0 ? "" : TEXT_COLOURS[i - 1]) : TEXT_COLOURS[i];
+            int px = cx + i * all / n, pw = cx + (i + 1) * all / n - px - 1;
+            boolean on = v.equalsIgnoreCase(cur);
+            boolean hover = mx >= px && mx < px + pw && my >= y && my < y + ROW - 1;
+            if (v.isEmpty()) {
+                g.fill(px, y + 1, px + pw, y + ROW - 2, SURFACE);
+                g.drawString(this.font, "×", px + (pw - this.font.width("×")) / 2, y + 3, on ? ACCENT : MUTED, false);
+            } else {
+                g.fill(px, y + 1, px + pw, y + ROW - 2, 0xFF000000 | Integer.parseInt(v, 16));
+            }
+            if (on)
+                outline(g, px - 1, y, pw + 2, ROW - 1, 0xFFFFFFFF);
+            else if (hover)
+                outline(g, px, y + 1, pw, ROW - 3, 0x90FFFFFF);
+            Hit h = hit(px, y, pw, ROW - 1);
+            h.click = () -> {
+                this.editor.creatorPushUndo();
+                setProp(sel, key, v);
+            };
+            h.tooltip = label + ": " + (v.isEmpty() ? "none" : "#" + v) + (tip == null ? "" : ". " + tip);
+        }
+        return y + ROW + 1;
+    }
+
+    /** Text field, look presets and every setting of a TEXT layer, split over tabs so only what matters shows. */
     private int renderTextShape(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
         // text field
         g.fill(x, y, x + w, y + 13, SURFACE);
@@ -1110,66 +1158,153 @@ public final class HologramCreatorScreen extends Screen {
             this.textUndoMs = now;
             this.editor.creatorUpdateLayer(sel, l -> l.withContent(l.kind(), text.isEmpty() ? " " : text, l.props(), l.data()));
         });
-        hit(x, y, w, 13).tooltip = "Type the text. Write \\n for a new line. Tags style single letters: [c=FF0000]red[/c] [e=000000]outline[/e] [wave] [bounce] [shake] [rainbow] [drop] [pulse] [type] [glitch] [flip] [fire] [flicker] (close with [/wave] ...).";
+        hit(x, y, w, 13).tooltip = "Type the text. Write \\n for a new line (a new column when the text runs down). Tags style single letters: [c=FF0000]red[/c] [e=000000]outline[/e] [wave] [bounce] [shake] [rainbow] [drop] [pulse] [type] [glitch] [flip] [fire] [flicker] [jelly] [swing] [sweep] [zoom] (close with [/wave] ...).";
         y += 16;
 
-        // look presets
+        // look presets: arrows step either way, the name cycles forward
         String pre = layer.props().getOrDefault("pre", "");
-        chip(g, mx, my, x, y, w, "Look: " + (pre.isEmpty() ? "custom" : pre) + "  (click to cycle)", !pre.isEmpty(), () -> {
-            List<String> all = HologramText.PRESETS;
-            int idx = all.indexOf(pre);
-            String next = all.get(Math.floorMod(idx + (dir()), all.size()));
-            this.editor.creatorPushUndo();
-            this.editor.creatorUpdateLayer(sel, l -> {
-                Map<String, String> m = new LinkedHashMap<>(HologramText.preset(next));
-                m.put("pre", next);
-                String text = HologramText.isSample(l.id()) ? HologramText.sampleFor(next) : l.id();
-                return l.withContent(l.kind(), text, m, l.data());
-            });
-        }).tooltip = "Sign, hanging sign, neon, billboard, news ticker, LED board, marquee, retro, hazard, plain, board-less neontext / cybertext / shoptext, gold, and moving looks (frost, inferno, graffiti, bubble, horror, outrun, subtitle, glitch). Replaces the style, keeps your text. Click to cycle, right-click goes back.";
-        y += ROW + 2;
+        Runnable[] step = new Runnable[2];
+        for (int s = 0; s < 2; s++) {
+            int d = s == 0 ? -1 : 1;
+            step[s] = () -> {
+                List<String> all = HologramText.PRESETS;
+                String next = all.get(Math.floorMod(all.indexOf(pre) + d, all.size()));
+                this.editor.creatorPushUndo();
+                this.editor.creatorUpdateLayer(sel, l -> {
+                    Map<String, String> m = new LinkedHashMap<>(HologramText.preset(next));
+                    m.put("pre", next);
+                    String text = HologramText.isSample(l.id()) ? HologramText.sampleFor(next) : l.id();
+                    return l.withContent(l.kind(), text, m, l.data());
+                });
+            };
+        }
+        chip(g, mx, my, x, y, 16, "◂", false, step[0]).tooltip = "Previous look";
+        int n = HologramText.PRESETS.indexOf(pre);
+        String lookLabel = "Look: " + (pre.isEmpty() ? "custom" : pre) + (n >= 0 ? "  " + (n + 1) + "/" + HologramText.PRESETS.size() : "");
+        chip(g, mx, my, x + 18, y, w - 36, lookLabel, !pre.isEmpty(), () -> step[dir() < 0 ? 0 : 1].run()).tooltip =
+                "Sign, hanging sign, neon, billboard, news ticker, LED board, marquee, retro, hazard, plain, board-less neontext / cybertext / shoptext, gold, moving looks (frost, inferno, graffiti, bubble, horror, outrun, subtitle, glitch) and hotel (vertical), terminal, synthwave, chrome, starry. Replaces the style, keeps your text. Click or the arrows to step, right-click goes back.";
+        chip(g, mx, my, x + w - 16, y, 16, "▸", false, step[1]).tooltip = "Next look";
+        y += ROW + 3;
 
-        textHeading(g, "TEXT", x, y);
-        y += 11;
-        y = textOptions(g, mx, my, layer, sel, x, y, w,
-                TextOpt.of("Font", "font", "sans", "sans|block|serif|mono|script|round"),
-                TextOpt.of("Align", "align", "center", "left|center|right"),
-                TextOpt.flag("Bold", "b", "1"), TextOpt.flag("Italic", "i", "0"),
-                TextOpt.colour("Colour", "color", "FFFFFF"), TextOpt.of("Fill", "fill", "solid", "solid|gradient|rainbow"),
-                TextOpt.colour("Colour 2", "color2", "FF2AA0"), TextOpt.colour("Outline", "edge", ""),
-                TextOpt.flag("Shadow", "shadow", "0"), TextOpt.flag("Neon", "neon", "0"));
+        // tabs; a dot marks a tab that has something switched on
+        boolean[] busy = {
+                false,
+                isSet(layer, "scroll", "none") || isSet(layer, "fx", "none"),
+                isSet(layer, "lfx", "none") || HologramTextMarkup.parse(layer.id()).tagged,
+                isSet(layer, "bg", "none") || isSet(layer, "frame", "none"),
+                isSet(layer, "badge", "") || isSet(layer, "matrix", "none") || isSet(layer, "mount", "none") };
+        for (int i = 0; i < TEXT_TABS.length; i++) {
+            int tab = i;
+            int px = x + i * w / TEXT_TABS.length, pw = x + (i + 1) * w / TEXT_TABS.length - px - 1;
+            chip(g, mx, my, px, y, pw, TEXT_TABS[i] + (busy[i] && textTab != i ? "•" : ""), textTab == i,
+                    () -> textTab = tab).tooltip = "Tab: " + TEXT_TABS[i];
+        }
+        y += ROW + 4;
+
+        switch (textTab) {
+            case 0 -> y = textPage(g, mx, my, layer, sel, x, y, w);
+            case 1 -> y = motionTab(g, mx, my, layer, sel, x, y, w);
+            case 2 -> y = lettersTab(g, mx, my, layer, sel, x, y, w);
+            case 3 -> y = boardTab(g, mx, my, layer, sel, x, y, w);
+            default -> y = moreTab(g, mx, my, layer, sel, x, y, w);
+        }
+        return y;
+    }
+
+    private int textPage(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
+        y = seg(g, mx, my, layer, sel, x, y, w, "Font", "font", "sans", "sans|block|serif|mono|script|round",
+                "Sans|Block|Serif|Mono|Script|Round", 3, null);
+        boolean stacked = layer.props().getOrDefault("dir", "h").startsWith("v");
+        y = seg(g, mx, my, layer, sel, x, y, w, "Flow", "dir", "h", "h|v", "→ Across|↓ Down", 2,
+                "Down stacks the letters top to bottom; each line becomes a column");
+        y = seg(g, mx, my, layer, sel, x, y, w, stacked ? "Column" : "Align", "align", "center", "left|center|right",
+                stacked ? "Top|Middle|Bottom" : "Left|Centre|Right", 3, stacked ? "Where a short column sits" : null);
+        if (HologramProcedural.num(layer, "h", 0.0F, 0.0F, 12.0F) > 0.0F)
+            y = seg(g, mx, my, layer, sel, x, y, w, "V-align", "valign", "middle", "top|middle|bottom", "Top|Middle|Bottom", 3,
+                    "Where the text sits in a board taller than it");
+        y = toggles(g, mx, my, layer, sel, x, y, w,
+                new String[] { "Bold", "b", "1", "Heavier letters" }, new String[] { "Italic", "i", "0", "Slanted letters" },
+                new String[] { "Shadow", "shadow", "0", "A drop shadow" }, new String[] { "Neon", "neon", "0", "A bright core in each stroke" });
+        y = seg(g, mx, my, layer, sel, x, y, w, "Fill", "fill", "solid", "solid|gradient|rainbow", "Solid|Gradient|Rainbow", 3, null);
+        String fill = layer.props().getOrDefault("fill", "solid");
+        if (!fill.equals("rainbow"))
+            y = swatches(g, mx, my, layer, sel, x, y, w, fill.equals("gradient") ? "Top" : "Colour", "color", "FFFFFF", false, null);
+        if (fill.equals("gradient"))
+            y = swatches(g, mx, my, layer, sel, x, y, w, "Bottom", "color2", "FF2AA0", false, null);
+        y = swatches(g, mx, my, layer, sel, x, y, w, "Outline", "edge", "", true, "An outline round every letter");
+        if (isSet(layer, "edge", ""))
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Outline", "edgew", 0.03F, 0.005F, 0.15F, 0.005F, "Outline thickness in blocks.");
         y = propSlider(g, mx, my, layer, sel, x, y, w, "Size", "size", 0.5F, 0.1F, 4.0F, 0.05F, "Letter height in blocks.");
         y = propSlider(g, mx, my, layer, sel, x, y, w, "Glow", "glow", 0.0F, 0.0F, 1.0F, 0.05F, "Soft glow around the letters.");
-        y = propSlider(g, mx, my, layer, sel, x, y, w, "Gap", "ls", 1.0F, 0.8F, 2.0F, 0.05F, "Space between lines.");
+        if (stacked || layer.id().contains("\\n"))
+            y = propSlider(g, mx, my, layer, sel, x, y, w, stacked ? "Spacing" : "Gap", "ls", 1.0F, 0.8F, 2.0F, 0.05F,
+                    stacked ? "Space between letters down a column." : "Space between lines.");
+        return y;
+    }
 
-        textHeading(g, "MOTION", x, y);
+    private int motionTab(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
+        textHeading(g, "WHOLE TEXT", x, y);
         y += 11;
-        y = textOptions(g, mx, my, layer, sel, x, y, w,
-                TextOpt.of("Scroll", "scroll", "none", "none|left|right|up|down|bounce"),
-                TextOpt.of("Effect", "fx", "none", "none|blink|pulse|flicker|broken|type"),
-                TextOpt.flag("Edge fade", "fade", "1"), TextOpt.flag("Lit", "lit", "0"));
-        y = propSlider(g, mx, my, layer, sel, x, y, w, "Speed", "speed", 1.0F, 0.1F, 8.0F, 0.1F, "Blocks per second.");
-        y = propSlider(g, mx, my, layer, sel, x, y, w, "Loop", "gap", 1.0F, 0.0F, 6.0F, 0.1F, "Empty space before a ticker repeats.");
-        y = propSlider(g, mx, my, layer, sel, x, y, w, "FX rate", "fxs", 1.0F, 0.1F, 6.0F, 0.1F, "Blink, pulse and flicker rate.");
+        y = seg(g, mx, my, layer, sel, x, y, w, "Scroll", "scroll", "none", "none|left|right|up|down|bounce", "Off|←|→|↑|↓|↔", 6,
+                "Slides the text through the board, like a ticker");
+        String scroll = layer.props().getOrDefault("scroll", "none");
+        if (!scroll.equals("none")) {
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Speed", "speed", 1.0F, 0.1F, 8.0F, 0.1F, "Blocks per second.");
+            if (!scroll.equals("bounce"))
+                y = propSlider(g, mx, my, layer, sel, x, y, w, "Loop", "gap", 1.0F, 0.0F, 6.0F, 0.1F, "Empty space before a ticker repeats.");
+            y = toggles(g, mx, my, layer, sel, x, y, w, new String[] { "Edge fade", "fade", "1", "Text fades in and out at the board's edges" });
+        }
+        y = seg(g, mx, my, layer, sel, x, y, w, "Effect", "fx", "none", "none|blink|pulse|flicker|broken|type",
+                "Off|Blink|Pulse|Flicker|Broken|Type", 3, "Blink, pulse and flicker fade the whole text; broken = dead neon tubes; type = typed out");
+        if (isSet(layer, "fx", "none"))
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Rate", "fxs", 1.0F, 0.1F, 6.0F, 0.1F, "How fast the effect runs.");
+        textHeading(g, "BOARD", x, y);
+        y += 11;
+        boolean tile = HologramTextRenderer.tileable(layer.props().getOrDefault("bg", "none"));
+        String values = tile ? "none|shimmer|scan|breathe|chase|scroll|rise" : "none|shimmer|scan|breathe|chase";
+        String names = tile ? "Off|Shine|Scan|Glow|Chase|Slide|Rise" : "Off|Shine|Scan|Glow|Chase";
+        y = seg(g, mx, my, layer, sel, x, y, w, "Anim", "banim", "none", values, names, 4,
+                "Shine = a sheen sweeps across; scan = a CRT refresh bar; glow = the board glows up and down; chase = lights run round the edge"
+                        + (tile ? "; slide / rise move the pattern" : ""));
+        if (isSet(layer, "banim", "none"))
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Speed", "bas", 1.0F, 0.1F, 6.0F, 0.1F, "Board animation speed.");
+        return y;
+    }
 
-        textHeading(g, "LETTERS", x, y);
+    private static final String[] LETTER_FX = { "Wave", "Bounce", "Shake", "Rainbow", "Drop in", "Pulse", "Typewriter", "Glitch",
+            "Flip", "Fire", "Flicker", "Jelly", "Swing", "Sweep", "Zoom" };
+
+    private int lettersTab(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
+        textHeading(g, "ALL LETTERS", x, y);
         y += 11;
-        y = textOptions(g, mx, my, layer, sel, x, y, w,
-                TextOpt.of("All letters", "lfx", "none", "none|wave|bounce|shake|rainbow|drop|pulse|type|glitch|flip|fire|flicker"));
-        y = propSlider(g, mx, my, layer, sel, x, y, w, "Letter speed", "lfxs", 1.0F, 0.1F, 6.0F, 0.1F, "Speed of the letter effects.");
-        y = propSlider(g, mx, my, layer, sel, x, y, w, "Amount", "lfxa", 1.0F, 0.2F, 3.0F, 0.1F, "How far the letters move.");
-        String[][] tags = { { "Wave", "[wave]", "[/wave]" }, { "Bounce", "[bounce]", "[/bounce]" },
-                { "Shake", "[shake]", "[/shake]" }, { "Rainbow", "[rainbow]", "[/rainbow]" },
-                { "Drop in", "[drop]", "[/drop]" }, { "Pulse", "[pulse]", "[/pulse]" }, { "Typewriter", "[type]", "[/type]" },
-                { "Glitch", "[glitch]", "[/glitch]" }, { "Flip", "[flip]", "[/flip]" }, { "Fire", "[fire]", "[/fire]" },
-                { "Flicker", "[flicker]", "[/flicker]" }, { "Colour", null, "[/c]" }, { "Outline", null, "[/e]" },
-                { "Clear tags", "", "" } };
-        int cwTag = (w - 4) / 2;
+        String[] values = new String[HologramTextMarkup.FX_NAMES.length + 1];
+        String[] names = new String[values.length];
+        values[0] = "none";
+        names[0] = "Off";
+        for (int i = 0; i < HologramTextMarkup.FX_NAMES.length; i++) {
+            values[i + 1] = HologramTextMarkup.FX_NAMES[i];
+            names[i + 1] = i < LETTER_FX.length ? LETTER_FX[i].replace("Typewriter", "Type").replace("Drop in", "Drop") : values[i + 1];
+        }
+        y = seg(g, mx, my, layer, sel, x, y, w, null, "lfx", "none", values, names, 4,
+                "Moves every letter (still text only: no scroll, LED or typing)");
+        if (isSet(layer, "lfx", "none") || HologramTextMarkup.parse(layer.id()).tagged) {
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Speed", "lfxs", 1.0F, 0.1F, 6.0F, 0.1F, "Speed of the letter effects.");
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Amount", "lfxa", 1.0F, 0.2F, 3.0F, 0.1F, "How far the letters move.");
+        }
+        textHeading(g, "SELECTED LETTERS", x, y);
+        y += 11;
+        String[][] tags = new String[LETTER_FX.length + 3][];
+        for (int i = 0; i < LETTER_FX.length; i++)
+            tags[i] = new String[] { LETTER_FX[i].replace("Typewriter", "Type").replace("Drop in", "Drop"),
+                    "[" + HologramTextMarkup.FX_NAMES[i] + "]", "[/" + HologramTextMarkup.FX_NAMES[i] + "]" };
+        tags[LETTER_FX.length] = new String[] { "Colour", null, "[/c]" };
+        tags[LETTER_FX.length + 1] = new String[] { "Outline", null, "[/e]" };
+        tags[LETTER_FX.length + 2] = new String[] { "Clear", "", "" };
+        int cols = 4;
         for (int i = 0; i < tags.length; i++) {
             String[] tg = tags[i];
-            int px = x + (i % 2) * (cwTag + 4);
-            int py = y + (i / 2) * (ROW + 2);
-            int pw = i % 2 == 0 ? cwTag : w - cwTag - 4;
+            int px = x + (i % cols) * w / cols, pw = x + (i % cols + 1) * w / cols - px - 2;
+            int py = y + (i / cols) * (ROW + 1);
             chip(g, mx, my, px, py, pw, tg[0], false, () -> {
                 this.editor.creatorPushUndo();
                 if (tg[1] != null && tg[1].isEmpty()) {
@@ -1187,33 +1322,62 @@ public final class HologramCreatorScreen extends Screen {
                     : "Select letters in the text box, then click: wraps them in " + (tg[1] == null ? (tg[2].equals("[/c]") ? "a colour tag" : "an outline tag") + " (each click picks the next colour)" : tg[1])
                             + ". With nothing selected it wraps the whole text. Tags can be typed by hand too.";
         }
-        y += ((tags.length + 1) / 2) * (ROW + 2);
+        y += ((tags.length + cols - 1) / cols) * (ROW + 1) + 2;
+        return y;
+    }
 
-        textHeading(g, "BOARD", x, y);
+    private int boardTab(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
+        y = seg(g, mx, my, layer, sel, x, y, w, null, "bg", "none",
+                "none|solid|gradient|glass|wood|metal|marble|paper|grid|stripes|checker|hex|carbon|halftone|circuit|stars|crt|brick|rays|synth",
+                "No board|Solid|Gradient|Glass|Wood|Metal|Marble|Paper|Grid|Stripes|Checker|Hex|Carbon|Halftone|Circuit|Stars|CRT|Brick|Rays|Synth",
+                4, "Background");
+        String bg = layer.props().getOrDefault("bg", "none");
+        if (!bg.equals("none")) {
+            y = swatches(g, mx, my, layer, sel, x, y, w, "Colour", "bgc", "202020", false, "Background colour");
+            if (!bg.equals("solid"))
+                y = swatches(g, mx, my, layer, sel, x, y, w, "Accent", "bgc2", "000000", false, "Pattern / second colour");
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Opacity", "bga", 1.0F, 0.0F, 1.0F, 0.05F, "Background opacity.");
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Round", "round", 0.0F, 0.0F, 0.6F, 0.02F, "Corner radius.");
+        }
+        textHeading(g, "FRAME", x, y);
         y += 11;
-        y = textOptions(g, mx, my, layer, sel, x, y, w,
-                TextOpt.of("Background", "bg", "none", "none|solid|gradient|wood|metal|grid|stripes|checker"),
-                TextOpt.colour("Bg colour", "bgc", "202020"), TextOpt.colour("Bg colour 2", "bgc2", "000000"),
-                TextOpt.of("Frame", "frame", "none", "none|line|double|bevel|tube|marquee"),
-                TextOpt.colour("Frame colour", "framec", "C8C8C8"));
-        y = propSlider(g, mx, my, layer, sel, x, y, w, "Width", "w", 0.0F, 0.0F, 24.0F, 0.25F, "Window width in blocks. 0 fits the text (a scrolling board uses 6).");
-        y = propSlider(g, mx, my, layer, sel, x, y, w, "Height", "h", 0.0F, 0.0F, 12.0F, 0.1F, "Window height in blocks. 0 fits the text.");
-        y = propSlider(g, mx, my, layer, sel, x, y, w, "Opacity", "bga", 1.0F, 0.0F, 1.0F, 0.05F, "Background opacity.");
-        y = propSlider(g, mx, my, layer, sel, x, y, w, "Round", "round", 0.0F, 0.0F, 0.6F, 0.02F, "Corner radius.");
+        y = seg(g, mx, my, layer, sel, x, y, w, null, "frame", "none", "none|line|double|bevel|tube|marquee",
+                "None|Line|Double|Bevel|Tube|Bulbs", 3, "Frame");
+        if (isSet(layer, "frame", "none")) {
+            y = swatches(g, mx, my, layer, sel, x, y, w, "Colour", "framec", "C8C8C8", false, "Frame colour");
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Border", "framew", 0.06F, 0.01F, 0.4F, 0.01F, "Frame thickness.");
+        }
+        textHeading(g, "SIZE", x, y);
+        y += 11;
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Width", "w", 0.0F, 0.0F, 24.0F, 0.25F, "Board width in blocks. 0 fits the text (a scrolling board uses 6).");
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Height", "h", 0.0F, 0.0F, 12.0F, 0.1F, "Board height in blocks. 0 fits the text.");
         y = propSlider(g, mx, my, layer, sel, x, y, w, "Pad", "pad", 0.15F, 0.0F, 1.0F, 0.05F, "Space around the text.");
-        y = propSlider(g, mx, my, layer, sel, x, y, w, "Border", "framew", 0.06F, 0.01F, 0.4F, 0.01F, "Frame thickness.");
+        return y;
+    }
 
-        textHeading(g, "EXTRAS", x, y);
-        y += 11;
-        y = textOptions(g, mx, my, layer, sel, x, y, w,
-                TextOpt.of("Badge", "badge", "", "|BREAKING|LIVE|NEWS|SALE|OPEN|ALERT"),
-                TextOpt.colour("Badge colour", "badgec", "D01818"),
-                TextOpt.of("LED dots", "matrix", "none", "none|round|square"),
-                TextOpt.of("Mount", "mount", "none", "none|post|posts|chains"),
-                TextOpt.flag("Slab", "slab", "0"), TextOpt.flag("Both sides", "sides", "0"),
-                TextOpt.of("Facing", "bb", "fixed", "fixed|face|facey"), TextOpt.of("Quality", "q", "3", "1|2|3|4"));
-        if (!layer.props().getOrDefault("matrix", "none").equals("none"))
+    private int moreTab(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
+        y = seg(g, mx, my, layer, sel, x, y, w, "Badge", "badge", "", "|BREAKING|LIVE|NEWS|SALE|OPEN|ALERT",
+                "None|Breaking|Live|News|Sale|Open|Alert", 3, "A label box at the left end");
+        if (isSet(layer, "badge", ""))
+            y = swatches(g, mx, my, layer, sel, x, y, w, "Badge", "badgec", "D01818", false, "Badge colour");
+        y = seg(g, mx, my, layer, sel, x, y, w, "LEDs", "matrix", "none", "none|round|square", "Off|Round|Square", 3,
+                "Draws the text as a dot-matrix LED board");
+        if (isSet(layer, "matrix", "none"))
             y = propSlider(g, mx, my, layer, sel, x, y, w, "Rows", "rows", 9.0F, 5.0F, 24.0F, 1.0F, "Dot rows. More rows = finer letters.");
+        y = seg(g, mx, my, layer, sel, x, y, w, "Mount", "mount", "none", "none|post|posts|chains", "None|Post|Posts|Chains", 4,
+                "What holds the sign up");
+        if (isSet(layer, "mount", "none")) {
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Length", "mh", 1.0F, 0.0F, 6.0F, 0.1F, "Post height or chain length in blocks.");
+            y = swatches(g, mx, my, layer, sel, x, y, w, "Mount", "mc", "55585E", false, "Post / chain colour");
+        }
+        y = toggles(g, mx, my, layer, sel, x, y, w,
+                new String[] { "Slab", "slab", "0", "A solid board with depth" },
+                new String[] { "Both sides", "sides", "0", "Readable from behind too" },
+                new String[] { "Lit", "lit", "0", "Ignores darkness: always full bright" });
+        y = seg(g, mx, my, layer, sel, x, y, w, "Facing", "bb", "fixed", "fixed|face|facey", "Fixed|Camera|Turn", 3,
+                "Fixed, always faces the camera, or only turns round the vertical axis");
+        y = seg(g, mx, my, layer, sel, x, y, w, "Quality", "q", "3", "1|2|3|4", "Low|Mid|High|Max", 4,
+                "Texture detail. Lower saves memory on big boards");
         return y;
     }
 

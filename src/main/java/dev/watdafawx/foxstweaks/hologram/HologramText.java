@@ -68,7 +68,8 @@ public final class HologramText {
     /** Looks the Creator and the command offer, in cycling order. */
     public static final List<String> PRESETS = List.of("sign", "cafe", "diner", "cyberpunk", "cyberticker", "hacker", "neon", "billboard", "ticker",
             "led", "marquee", "retro", "hazard", "wooden", "hanging", "plain", "neontext", "cybertext", "shoptext", "gold", "frost",
-            "inferno", "graffiti", "bubble", "horror", "outrun", "subtitle", "glitch");
+            "inferno", "graffiti", "bubble", "horror", "outrun", "subtitle", "glitch", "hotel", "terminal", "synthwave", "chrome",
+            "starry");
 
     /** The sample text each preset shows, so picking a look on a fresh layer reads well straight away. */
     public static String sampleFor(String preset) {
@@ -100,6 +101,11 @@ public final class HologramText {
             case "outrun" -> "OUTRUN 1986";
             case "subtitle" -> "Subtitles type out one letter at a time";
             case "glitch" -> "SIGNAL LOST";
+            case "hotel" -> "HOTEL";
+            case "terminal" -> "> LOGIN OK";
+            case "synthwave" -> "NIGHT DRIVE";
+            case "chrome" -> "PREMIUM";
+            case "starry" -> "GOODNIGHT";
             default -> SAMPLE;
         };
     }
@@ -196,9 +202,9 @@ public final class HologramText {
                         "pad", "0.3", "round", "0.06", "lit", "1", "sides", "1");
             }
             case "hazard" -> {
-                kv(m, "font", "block", "b", "0", "size", "0.6", "color", "FFFFFF", "edge", "000000", "edgew", "0.05",
-                        "bg", "stripes", "bgc", "FFC800", "bgc2", "111111", "frame", "line", "framec", "111111",
-                        "framew", "0.06", "pad", "0.25", "fx", "blink", "fxs", "1", "sides", "1");
+                kv(m, "font", "block", "b", "0", "size", "0.6", "color", "FFFFFF", "edge", "000000", "edgew", "0.09",
+                        "bg", "stripes", "bgc", "D9A800", "bgc2", "1A1A1A", "frame", "line", "framec", "111111",
+                        "framew", "0.06", "pad", "0.25", "fx", "pulse", "fxs", "1", "sides", "1");
             }
             // The three below are lettering only: no background, frame, slab or mount.
             case "neontext" -> {
@@ -221,7 +227,8 @@ public final class HologramText {
             // Board-less, with a built-in letter effect (lfx) so the letters move on their own.
             case "frost" -> {
                 kv(m, "font", "round", "b", "0", "size", "0.62", "color", "D8F6FF", "color2", "4FC3FF", "fill", "gradient",
-                        "neon", "1", "glow", "0.8", "lfx", "pulse", "lfxs", "0.6", "lfxa", "0.5", "lit", "1", "sides", "1");
+                        "edge", "0B3A66", "edgew", "0.025", "neon", "1", "glow", "0.8", "lfx", "pulse", "lfxs", "0.6", "lfxa", "0.5",
+                        "lit", "1", "sides", "1");
             }
             case "inferno" -> {
                 kv(m, "font", "block", "b", "0", "size", "0.7", "color", "FFD23A", "edge", "2A0500", "edgew", "0.03",
@@ -253,8 +260,37 @@ public final class HologramText {
                 kv(m, "font", "mono", "b", "1", "size", "0.6", "color", "2AF0FF", "edge", "FF2AA0", "edgew", "0.02",
                         "glow", "0.6", "lfx", "glitch", "lfxs", "1.2", "lit", "1", "sides", "1");
             }
+            // The looks below show off vertical text, the newer backgrounds and board animations.
+            case "hotel" -> { // a vertical neon blade sign, comets running round its tube
+                kv(m, "dir", "v", "font", "block", "b", "0", "size", "0.6", "color", "FF3A5A", "neon", "1", "glow", "0.9",
+                        "bg", "solid", "bgc", "0A0710", "frame", "tube", "framec", "FFC24A", "framew", "0.05", "pad", "0.25",
+                        "round", "0.08", "banim", "chase", "bas", "1", "lit", "1", "slab", "1", "sides", "1");
+            }
+            case "terminal" -> { // an old CRT: scanlines, a refresh bar rolling down, green type
+                kv(m, "font", "mono", "b", "1", "size", "0.45", "color", "5BFF8F", "glow", "0.7", "bg", "crt",
+                        "bgc", "031208", "bgc2", "0B3A1A", "frame", "bevel", "framec", "2A2E2A", "framew", "0.1",
+                        "pad", "0.3", "round", "0.12", "fx", "type", "fxs", "1", "banim", "scan", "bas", "1", "lit", "1",
+                        "slab", "1", "sides", "1");
+            }
+            case "synthwave" -> { // a sunset over a grid floor, chrome-gradient title
+                kv(m, "font", "block", "b", "0", "size", "0.7", "color", "FFE36A", "color2", "FF3AB0", "fill", "gradient",
+                        "edge", "1A0033", "edgew", "0.04", "glow", "0.5", "bg", "synth", "bgc", "1A0638", "bgc2", "FF3AB0",
+                        "frame", "tube", "framec", "2AF0FF", "framew", "0.04", "pad", "0.4", "round", "0.04",
+                        "banim", "breathe", "bas", "0.6", "lit", "1", "sides", "1");
+            }
+            case "chrome" -> { // brushed metal plate, a sheen sweeping across now and then
+                kv(m, "font", "serif", "b", "1", "size", "0.55", "color", "1A1C20", "edge", "E8ECF0", "edgew", "0.015",
+                        "bg", "metal", "bgc", "B8BEC6", "frame", "bevel", "framec", "6A7078", "framew", "0.07", "pad", "0.28",
+                        "round", "0.03", "banim", "shimmer", "bas", "1", "slab", "1", "sides", "1");
+            }
+            case "starry" -> { // a night sky drifting behind soft white lettering
+                kv(m, "font", "script", "b", "1", "size", "0.6", "color", "FFF6D8", "glow", "0.6", "bg", "stars",
+                        "bgc", "070B24", "bgc2", "9FB8FF", "frame", "line", "framec", "3A4A8A", "framew", "0.03",
+                        "pad", "0.35", "round", "0.1", "banim", "scroll", "bas", "0.5", "lit", "1", "sides", "1");
+            }
             default -> {
-                kv(m, "font", "sans", "b", "1", "size", "0.5", "color", "FFFFFF", "shadow", "1", "lit", "1");
+                kv(m, "font", "sans", "b", "1", "size", "0.5", "color", "FFFFFF", "edge", "202020", "edgew", "0.015",
+                        "shadow", "1", "lit", "1");
             }
         }
         return m;
@@ -295,6 +331,11 @@ public final class HologramText {
         boolean matrix = !"".equals(p.getOrDefault("matrix", "")) && !"none".equals(p.get("matrix"));
         float textW = longest * size * (matrix ? 0.7F : 0.62F);
         float textH = Math.min(lines.length, MAX_LINES) * size * ls;
+        String dir = p.getOrDefault("dir", "h");
+        if (!matrix && (dir.equals("v") || dir.equals("vertical"))) { // stacked: each line is a column of letters
+            textW = Math.min(lines.length, MAX_LINES) * size * 1.0F;
+            textH = longest * size * ls;
+        }
         String scroll = p.getOrDefault("scroll", "none");
         float w = num(p, "w", 0.0F, 0.0F, 24.0F);
         float h = num(p, "h", 0.0F, 0.0F, 12.0F);
