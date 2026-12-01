@@ -422,6 +422,8 @@ public class HologramScreen extends Screen {
     private void selectRoot() {
         commitInlineBox();
         this.targetKind = TargetKind.ROOT;
+        this.multi.clear();
+        this.multiGroups.clear();
         rebuildInspector();
     }
 
@@ -431,6 +433,8 @@ public class HologramScreen extends Screen {
             return;
         this.targetKind = TargetKind.GROUP;
         this.selectedGroupId = groupId;
+        this.multi.clear();
+        this.multiGroups.clear();
         rebuildInspector();
     }
 
@@ -441,6 +445,7 @@ public class HologramScreen extends Screen {
         this.targetKind = TargetKind.LAYER;
         this.selectedLayer = index;
         this.multi.clear(); // a plain pick is a single selection again
+        this.multiGroups.clear();
         syncPickerToSelection();
         rebuildInspector();
     }
@@ -1518,15 +1523,27 @@ public class HologramScreen extends Screen {
     private void updateCurrentLayer(java.util.function.UnaryOperator<HologramLayer> fn) {
         if (this.targetKind != TargetKind.LAYER || this.selectedLayer < 0 || this.selectedLayer >= this.layers.size())
             return;
-        this.layers.set(this.selectedLayer, fn.apply(this.layers.get(this.selectedLayer)));
+        HologramLayer before = this.layers.get(this.selectedLayer);
+        HologramLayer after = fn.apply(before);
+        this.layers.set(this.selectedLayer, after);
+        // A whole-stack look (ALL/FX) fans out even when the primary already wears it: the others may not.
+        HologramMultiEdit.Effects mode = takeEffectsMode();
+        if ((!after.equals(before) || mode != HologramMultiEdit.Effects.EDIT) && multiEditsOn())
+            fanOut(HologramMultiEdit.diff(before, after, mode));
     }
 
     private void updateCurrentGroup(java.util.function.UnaryOperator<HologramGroup> fn) {
         if (this.targetKind != TargetKind.GROUP || this.selectedGroupId == null)
             return;
         int idx = indexOfGroup(this.selectedGroupId);
-        if (idx >= 0)
-            this.groups.set(idx, fn.apply(this.groups.get(idx)));
+        if (idx >= 0) {
+            HologramGroup before = this.groups.get(idx);
+            HologramGroup after = fn.apply(before);
+            this.groups.set(idx, after);
+            HologramMultiEdit.Effects mode = takeEffectsMode();
+            if ((!after.equals(before) || mode != HologramMultiEdit.Effects.EDIT) && multiEditsOn())
+                fanOut(HologramMultiEdit.diff(before, after, mode));
+        }
     }
 
     private double getTargetOffsetX() {
@@ -2704,6 +2721,16 @@ public class HologramScreen extends Screen {
     }
 
     private void gizmoUpdate(double mouseX, double mouseY) {
+        // The drag moves the others itself from their own start poses (multiFollow), so the diff hook stays off.
+        this.replicating++;
+        try {
+            gizmoUpdateInner(mouseX, mouseY);
+        } finally {
+            this.replicating--;
+        }
+    }
+
+    private void gizmoUpdateInner(double mouseX, double mouseY) {
         this.gizmo.updateDrag(mouseX, mouseY, this.width, this.height,
                 1.0F, hasShiftDown(), new HologramGizmo.Target() {
                     @Override
@@ -2711,7 +2738,7 @@ public class HologramScreen extends Screen {
                         setTargetOffsetX(x);
                         setTargetOffsetY(y);
                         setTargetOffsetZ(z);
-                        multiFollowOffset(x, y, z);
+                        multiFollow();
                         refresh();
                     }
 
@@ -2720,32 +2747,45 @@ public class HologramScreen extends Screen {
                         setTargetYaw(y);
                         setTargetPitch(p);
                         setTargetRoll(r);
-                        multiFollowRotation(y, p, r);
+                        multiFollow();
                         refresh();
                     }
 
                     @Override
                     public void setScale(float s) {
                         setTargetScale(s);
-                        multiFollowScale(s);
+                        multiFollow();
                         refresh();
                     }
                 });
     }
 
-    // ---------------------------------------------------------------- several selected parts (Creator)
+    // ---------------------------------------------------------------- several selected items (Creator)
     //
-    // The primary part (selectedLayer) is what every control and the gizmo's absolute values talk about; `multi`
-    // holds the uids of the other parts picked with Shift/Ctrl-click. A gizmo drag reads the primary's new absolute
-    // value, turns it into a change since the drag began and gives every other part its own start value plus that
-    // change: Move adds the same step to each part, Turn adds the same angles round each part's own pivot, Size scales
-    // each part's own size by the same factor. Bottom-bar and drawer edits stay on the primary part only.
+    // The primary item (a part, selectedLayer, or a group, selectedGroupId) is what every control and the gizmo's
+    // absolute values talk about. `multi` holds the uids of the other parts and `multiGroups` the ids of the other
+    // groups picked with Shift/Ctrl-click. Two ways an edit reaches them (see HologramMultiEdit):
+    //  - the gizmo reads the primary's new absolute value, turns it into a change since the drag began and gives every
+    //    other item its own start value plus that change (Move: same step; Turn: same angles round each item's own
+    //    pivot; Size: each item's size times the same factor);
+    //  - every other edit (sliders, chips, tiles, typed values) goes through updateCurrentLayer/Group, which diffs the
+    //    primary before and after and fans the difference out (fanOut). One undo step: the Creator pushes it once.
+    // A part whose group is also selected is "covered": the group already moves/glows/tints it, so it is left out of
+    // pose and shared changes (no double transform) and only gets part-only ones (stretch, props of the same kind).
 
     /** Uids of the selected parts besides the primary one, in the order they were picked. */
     private final java.util.LinkedHashSet<String> multi = new java.util.LinkedHashSet<>();
-    /** Drag start: uid -> offset x/y/z, yaw, pitch, roll, scale of each extra part; empty when no multi drag runs. */
+    /** Ids of the selected groups besides the primary one. */
+    private final java.util.LinkedHashSet<String> multiGroups = new java.util.LinkedHashSet<>();
+    /** Drag start: "L:uid" / "G:id" -> offset x/y/z, yaw, pitch, roll, scale of each extra item; empty when no multi drag runs. */
     private final Map<String, float[]> multiStart = new java.util.HashMap<>();
     private float[] multiPrimaryStart = new float[7];
+    /** >0 while a write must not fan out (a gizmo drag follows by itself, a fanned-out write is not an edit). */
+    private int replicating;
+    /** How the next effect-list edit of the primary reaches the others (see {@link HologramMultiEdit.Effects}). */
+    private HologramMultiEdit.Effects effectsMode = HologramMultiEdit.Effects.EDIT;
+    /** Dev checks: switches fan-out off, so the same checks must fail ("-PprimaryOnly"). */
+    static final boolean PRIMARY_ONLY = Boolean.getBoolean("foxstweaks.multiPrimaryOnly");
 
     private int indexOfUid(String uid) {
         for (int i = 0; i < this.layers.size(); i++)
@@ -2754,24 +2794,58 @@ public class HologramScreen extends Screen {
         return -1;
     }
 
-    /** Drops stale uids (removed parts, the primary itself) and everything when the selection left the parts. */
+    /**
+     * Drops stale entries (removed items, the primary itself) and everything when the root is selected. A primary part
+     * whose own group is also selected hands the primary role to that group: the group is what the handles and the
+     * sliders then move, and the part stays selected (covered) so part-only settings still reach it.
+     */
     private void pruneMulti() {
-        if (this.targetKind != TargetKind.LAYER) {
+        if (this.targetKind == TargetKind.ROOT) {
             this.multi.clear();
+            this.multiGroups.clear();
             return;
         }
         HologramLayer primary = currentLayer();
+        HologramGroup pg = currentGroup();
         this.multi.removeIf(uid -> indexOfUid(uid) < 0 || (primary != null && uid.equals(primary.uid())));
+        this.multiGroups.removeIf(gid -> indexOfGroup(gid) < 0 || (pg != null && gid.equals(pg.id())));
+        if (primary != null && !primary.groupId().isEmpty() && this.multiGroups.contains(primary.groupId())) {
+            String gid = primary.groupId();
+            this.multiGroups.remove(gid);
+            this.multi.add(primary.uid());
+            this.targetKind = TargetKind.GROUP;
+            this.selectedGroupId = gid;
+            rebuildInspector();
+        }
     }
 
-    /** The primary part first, then the others; one entry or none when a single thing is selected. */
+    private HologramMultiEdit.Effects takeEffectsMode() {
+        HologramMultiEdit.Effects m = this.effectsMode;
+        this.effectsMode = HologramMultiEdit.Effects.EDIT;
+        return m;
+    }
+
+    private boolean multiEditsOn() {
+        if (PRIMARY_ONLY || this.replicating > 0)
+            return false;
+        pruneMulti();
+        return (!this.multi.isEmpty() || !this.multiGroups.isEmpty())
+                && Minecraft.getInstance().screen instanceof HologramCreatorScreen;
+    }
+
+    /** True when one of the part's own group is selected (the primary group or another picked one). */
+    private boolean covered(HologramLayer l) {
+        String g = l.groupId();
+        return !g.isEmpty() && (this.multiGroups.contains(g) || (this.targetKind == TargetKind.GROUP && g.equals(this.selectedGroupId)));
+    }
+
+    /** The primary part first, then the other selected parts; one entry or none when a single thing is selected. */
     private List<HologramLayer> multiSelection() {
         pruneMulti();
         List<HologramLayer> out = new ArrayList<>();
         HologramLayer primary = currentLayer();
-        if (primary == null)
-            return out;
-        out.add(primary);
+        if (primary != null)
+            out.add(primary);
         for (String uid : this.multi) {
             int i = indexOfUid(uid);
             if (i >= 0)
@@ -2784,57 +2858,110 @@ public class HologramScreen extends Screen {
         return new float[] { l.offsetX(), l.offsetY(), l.offsetZ(), l.yaw(), l.pitch(), l.roll(), l.scale() };
     }
 
-    private void multiFollowOffset(float x, float y, float z) {
+    private static float[] poseOf(HologramGroup g) {
+        return new float[] { g.offsetX(), g.offsetY(), g.offsetZ(), g.yaw(), g.pitch(), g.roll(), g.scale() };
+    }
+
+    private float[] primaryPose() {
+        HologramLayer l = currentLayer();
+        if (l != null)
+            return poseOf(l);
+        HologramGroup g = currentGroup();
+        return g != null ? poseOf(g) : new float[] { 0, 0, 0, 0, 0, 0, 1 };
+    }
+
+    /** Every other selected item takes the change the primary just made. */
+    private void fanOut(HologramMultiEdit.Change c) {
+        if (c.isEmpty())
+            return;
+        for (String uid : List.copyOf(this.multi)) {
+            int i = indexOfUid(uid);
+            if (i < 0)
+                continue;
+            HologramLayer t = this.layers.get(i);
+            HologramLayer n = HologramMultiEdit.apply(t, c, covered(t));
+            if (n.equals(t))
+                continue;
+            this.layers.set(i, n);
+            if (!n.effects().equals(t.effects()))
+                tlRemapEffects(HologramTimeline.TargetKind.LAYER, uid, tlEffectMap(t.effects(), n.effects()));
+        }
+        for (String gid : List.copyOf(this.multiGroups)) {
+            int i = indexOfGroup(gid);
+            if (i < 0)
+                continue;
+            HologramGroup t = this.groups.get(i);
+            HologramGroup n = HologramMultiEdit.apply(t, c);
+            if (n.equals(t))
+                continue;
+            this.groups.set(i, n);
+            if (!n.effects().equals(t.effects()))
+                tlRemapEffects(HologramTimeline.TargetKind.GROUP, gid, tlEffectMap(t.effects(), n.effects()));
+        }
+    }
+
+    /** Timeline address of every other selected item that takes pose and shared changes (covered parts left out). */
+    private List<Map.Entry<HologramTimeline.TargetKind, String>> otherTargets() {
+        List<Map.Entry<HologramTimeline.TargetKind, String>> out = new ArrayList<>();
+        pruneMulti();
+        for (String uid : this.multi) {
+            int i = indexOfUid(uid);
+            if (i >= 0 && !covered(this.layers.get(i)))
+                out.add(Map.entry(HologramTimeline.TargetKind.LAYER, uid));
+        }
+        for (String gid : this.multiGroups)
+            if (indexOfGroup(gid) >= 0)
+                out.add(Map.entry(HologramTimeline.TargetKind.GROUP, gid));
+        return out;
+    }
+
+    /** Keeps every other selected item in step with the primary while a handle is dragged. */
+    private void multiFollow() {
         if (this.multiStart.isEmpty())
             return;
-        float dx = x - this.multiPrimaryStart[0], dy = y - this.multiPrimaryStart[1], dz = z - this.multiPrimaryStart[2];
+        float[] p = primaryPose();
+        float dx = p[0] - this.multiPrimaryStart[0], dy = p[1] - this.multiPrimaryStart[1], dz = p[2] - this.multiPrimaryStart[2];
+        float dyaw = Mth.wrapDegrees(p[3] - this.multiPrimaryStart[3]);
+        float dpitch = Mth.wrapDegrees(p[4] - this.multiPrimaryStart[4]);
+        float droll = Mth.wrapDegrees(p[5] - this.multiPrimaryStart[5]);
+        float factor = this.multiPrimaryStart[6] > 1.0E-4F ? p[6] / this.multiPrimaryStart[6] : 1.0F;
         for (var e : this.multiStart.entrySet()) {
-            int i = indexOfUid(e.getKey());
-            if (i < 0)
-                continue;
             float[] s = e.getValue();
-            this.layers.set(i, this.layers.get(i).withOffset(
-                    Mth.clamp(s[0] + dx, -16.0F, 16.0F), Mth.clamp(s[1] + dy, -16.0F, 16.0F), Mth.clamp(s[2] + dz, -16.0F, 16.0F)));
+            float ox = Mth.clamp(s[0] + dx, -16.0F, 16.0F), oy = Mth.clamp(s[1] + dy, -16.0F, 16.0F), oz = Mth.clamp(s[2] + dz, -16.0F, 16.0F);
+            float sc = Mth.clamp(s[6] * factor, 0.25F, 8.0F);
+            if (e.getKey().startsWith("L:")) {
+                int i = indexOfUid(e.getKey().substring(2));
+                if (i >= 0)
+                    this.layers.set(i, this.layers.get(i).withOffset(ox, oy, oz)
+                            .withRotation(Mth.wrapDegrees(s[3] + dyaw), Mth.wrapDegrees(s[4] + dpitch), Mth.wrapDegrees(s[5] + droll))
+                            .withScale(sc));
+            } else {
+                int i = indexOfGroup(e.getKey().substring(2));
+                if (i >= 0)
+                    this.groups.set(i, this.groups.get(i).withOffset(ox, oy, oz)
+                            .withRotation(Mth.wrapDegrees(s[3] + dyaw), Mth.wrapDegrees(s[4] + dpitch), Mth.wrapDegrees(s[5] + droll))
+                            .withScale(sc));
+            }
         }
     }
 
-    private void multiFollowRotation(float yaw, float pitch, float roll) {
-        if (this.multiStart.isEmpty())
-            return;
-        float dy = Mth.wrapDegrees(yaw - this.multiPrimaryStart[3]);
-        float dp = Mth.wrapDegrees(pitch - this.multiPrimaryStart[4]);
-        float dr = Mth.wrapDegrees(roll - this.multiPrimaryStart[5]);
-        for (var e : this.multiStart.entrySet()) {
-            int i = indexOfUid(e.getKey());
-            if (i < 0)
-                continue;
-            float[] s = e.getValue();
-            this.layers.set(i, this.layers.get(i).withRotation(
-                    Mth.wrapDegrees(s[3] + dy), Mth.wrapDegrees(s[4] + dp), Mth.wrapDegrees(s[5] + dr)));
-        }
-    }
-
-    private void multiFollowScale(float scale) {
-        if (this.multiStart.isEmpty() || this.multiPrimaryStart[6] <= 1.0E-4F)
-            return;
-        float factor = scale / this.multiPrimaryStart[6];
-        for (var e : this.multiStart.entrySet()) {
-            int i = indexOfUid(e.getKey());
-            if (i < 0)
-                continue;
-            this.layers.set(i, this.layers.get(i).withScale(Mth.clamp(e.getValue()[6] * factor, 0.25F, 8.0F)));
-        }
-    }
-
-    /** Remembers every selected part's pose when a handle drag starts. */
+    /** Remembers the pose of every selected item that follows the primary when a handle drag starts. */
     private void multiBegin() {
         this.multiStart.clear();
-        List<HologramLayer> sel = multiSelection();
-        if (sel.size() < 2)
+        pruneMulti();
+        if (this.multi.isEmpty() && this.multiGroups.isEmpty())
             return;
-        this.multiPrimaryStart = poseOf(sel.get(0));
-        for (int i = 1; i < sel.size(); i++)
-            this.multiStart.put(sel.get(i).uid(), poseOf(sel.get(i)));
+        this.multiPrimaryStart = primaryPose();
+        for (String uid : this.multi) {
+            int i = indexOfUid(uid);
+            if (i >= 0 && !covered(this.layers.get(i)))
+                this.multiStart.put("L:" + uid, poseOf(this.layers.get(i)));
+        }
+        for (String gid : this.multiGroups) {
+            int i = indexOfGroup(gid);
+            if (i >= 0)
+                this.multiStart.put("G:" + gid, poseOf(this.groups.get(i)));
+        }
     }
 
     private boolean clickLeftPanel(double mouseX, double mouseY, int button) {
@@ -3413,21 +3540,40 @@ public class HologramScreen extends Screen {
      * pivots. Move needs no pivot (every part gets the same step); turn and size work round each part's own pivot.
      */
     private Vec3 gizmoCenter() {
-        List<HologramLayer> sel = multiSelection();
-        if (sel.size() < 2)
+        pruneMulti();
+        if (this.multi.isEmpty() && this.multiGroups.isEmpty())
             return targetWorldCenter();
         HologramSpec spec = buildSpec();
         Matrix4f root = spec.rootMatrix(Minecraft.getInstance().level, 1.0F);
         if (root == null)
             root = spec.rootMatrix();
-        double x = 0.0, y = 0.0, z = 0.0;
-        for (HologramLayer l : sel) {
-            Vec3 c = layerCenter(spec, root, l);
+        Vec3 first = targetWorldCenter();
+        double x = first.x, y = first.y, z = first.z;
+        int n = 1;
+        for (String uid : this.multi) {
+            int i2 = indexOfUid(uid);
+            if (i2 < 0 || covered(this.layers.get(i2)))
+                continue;
+            Vec3 c = layerCenter(spec, root, this.layers.get(i2));
             x += c.x;
             y += c.y;
             z += c.z;
+            n++;
         }
-        return new Vec3(x / sel.size(), y / sel.size(), z / sel.size());
+        for (String gid : this.multiGroups) {
+            int g2 = indexOfGroup(gid);
+            if (g2 < 0)
+                continue;
+            Matrix4f m = new Matrix4f(root);
+            m.mul(HologramSpec.groupMatrix(this.groups.get(g2)));
+            Vector3f v = new Vector3f(0.0F, 0.5F, 0.0F);
+            m.transformPosition(v);
+            x += v.x;
+            y += v.y;
+            z += v.z;
+            n++;
+        }
+        return new Vec3(x / n, y / n, z / n);
     }
 
     private static float wrap(double degrees) {
@@ -3580,16 +3726,42 @@ public class HologramScreen extends Screen {
 
     /** Replaces the selected layer's (or group's) effects. The caller pushes undo first when this starts a new edit. */
     void creatorSetEffects(List<HologramEffect> effects) {
+        creatorSetEffects(effects, HologramMultiEdit.Effects.EDIT);
+    }
+
+    /**
+     * Same, and says how the other selected items follow: one effect added/changed/removed (EDIT), the whole stack
+     * copied (ALL: pasting a stack, a saved look) or only the look FX replaced (FX: a built-in look).
+     */
+    void creatorSetEffects(List<HologramEffect> effects, HologramMultiEdit.Effects mode) {
         ensureEffectTarget();
         List<HologramEffect> old = getTargetEffects();
         List<HologramEffect> next = List.copyOf(effects);
         tlRemapEffects(audioTargetKind(), audioTargetId(), tlEffectMap(old, next));
-        setTargetEffects(next);
+        this.effectsMode = mode;
+        try {
+            setTargetEffects(next);
+        } finally {
+            this.effectsMode = HologramMultiEdit.Effects.EDIT;
+        }
         tlAutoKey();
         refresh();
     }
 
+    /** Edits part {@code index}; when that is the primary part, the other selected items take the same edit. */
     void creatorUpdateLayer(int index, java.util.function.UnaryOperator<HologramLayer> fn) {
+        if (index < 0 || index >= this.layers.size())
+            return;
+        if (this.targetKind == TargetKind.LAYER && index == this.selectedLayer) {
+            updateCurrentLayer(fn);
+        } else {
+            this.layers.set(index, fn.apply(this.layers.get(index)));
+        }
+        refresh();
+    }
+
+    /** Edits one part and nothing else, even when it is selected with others (row-level controls: eye, solo ...). */
+    void creatorUpdateLayerOnly(int index, java.util.function.UnaryOperator<HologramLayer> fn) {
         if (index < 0 || index >= this.layers.size())
             return;
         this.layers.set(index, fn.apply(this.layers.get(index)));
@@ -3619,6 +3791,7 @@ public class HologramScreen extends Screen {
         this.targetKind = TargetKind.LAYER;
         this.selectedLayer = this.layers.size() - 1;
         this.multi.clear();
+        this.multiGroups.clear();
         syncPickerToSelection();
         rebuildInspector();
         refresh();
@@ -4060,6 +4233,17 @@ public class HologramScreen extends Screen {
         toggleGroupVisible(groupId);
     }
 
+    /** The drawer's Visible chip of the selected group: the other selected items take the new value. */
+    void creatorToggleGroupVisibleAll(String groupId) {
+        int idx = indexOfGroup(groupId);
+        if (idx < 0)
+            return;
+        HologramGroup before = this.groups.get(idx);
+        toggleGroupVisible(groupId);
+        if (this.targetKind == TargetKind.GROUP && groupId.equals(this.selectedGroupId) && multiEditsOn())
+            fanOut(HologramMultiEdit.diff(before, this.groups.get(idx), HologramMultiEdit.Effects.EDIT));
+    }
+
     void creatorToggleSoloGroup(String groupId) {
         if (indexOfGroup(groupId) >= 0)
             toggleSoloGroup(groupId);
@@ -4084,6 +4268,19 @@ public class HologramScreen extends Screen {
 
     /** Edits one group in place; the caller pushes undo when this starts a new edit. */
     void creatorUpdateGroup(String groupId, java.util.function.UnaryOperator<HologramGroup> fn) {
+        int idx = indexOfGroup(groupId);
+        if (idx < 0)
+            return;
+        if (this.targetKind == TargetKind.GROUP && groupId.equals(this.selectedGroupId)) {
+            updateCurrentGroup(fn);
+        } else {
+            this.groups.set(idx, fn.apply(this.groups.get(idx)));
+        }
+        refresh();
+    }
+
+    /** Edits one group and nothing else (row-level controls). */
+    void creatorUpdateGroupOnly(String groupId, java.util.function.UnaryOperator<HologramGroup> fn) {
         int idx = indexOfGroup(groupId);
         if (idx < 0)
             return;
@@ -4138,45 +4335,191 @@ public class HologramScreen extends Screen {
         return true;
     }
 
-    /** How many parts the handles act on (1 for a single part, group or the whole hologram). */
+    /** How many items (parts and groups) edits and handles act on: 1 for a single part, group or the whole hologram. */
     int creatorSelectionCount() {
-        return this.targetKind == TargetKind.LAYER ? Math.max(1, multiSelection().size()) : 1;
+        if (this.targetKind == TargetKind.ROOT)
+            return 1;
+        pruneMulti();
+        return 1 + this.multi.size() + this.multiGroups.size();
+    }
+
+    /** Selected parts, the primary one included when it is a part. */
+    int creatorSelectedParts() {
+        if (this.targetKind == TargetKind.ROOT)
+            return 0;
+        pruneMulti();
+        return this.multi.size() + (this.targetKind == TargetKind.LAYER ? 1 : 0);
+    }
+
+    /** Selected groups, the primary one included when it is a group. */
+    int creatorSelectedGroups() {
+        if (this.targetKind == TargetKind.ROOT)
+            return 0;
+        pruneMulti();
+        return this.multiGroups.size() + (this.targetKind == TargetKind.GROUP ? 1 : 0);
+    }
+
+    /**
+     * How many selected parts a part-only setting reaches: those of the primary's kind (a block only when it is the
+     * same block). A group primary has no part-only settings, so 0.
+     */
+    int creatorSameKindParts() {
+        HologramLayer primary = currentLayer();
+        if (primary == null)
+            return 0;
+        int n = 1;
+        for (String uid : this.multi) {
+            int i = indexOfUid(uid);
+            if (i >= 0 && HologramMultiEdit.sameKind(this.layers.get(i), primary.kind(), primary.id()))
+                n++;
+        }
+        return n;
     }
 
     /** True when part {@code index} is selected: the primary one or one of the others picked with Shift/Ctrl. */
     boolean creatorSelectionHas(int index) {
-        if (this.targetKind != TargetKind.LAYER || index < 0 || index >= this.layers.size())
+        if (index < 0 || index >= this.layers.size() || this.targetKind == TargetKind.ROOT)
             return false;
         pruneMulti();
-        return index == this.selectedLayer || this.multi.contains(this.layers.get(index).uid());
+        return (this.targetKind == TargetKind.LAYER && index == this.selectedLayer)
+                || this.multi.contains(this.layers.get(index).uid());
+    }
+
+    /** True when the group is selected: the primary one or one of the others picked with Shift/Ctrl. */
+    boolean creatorGroupSelected(String groupId) {
+        if (groupId == null || this.targetKind == TargetKind.ROOT)
+            return false;
+        pruneMulti();
+        return (this.targetKind == TargetKind.GROUP && groupId.equals(this.selectedGroupId))
+                || this.multiGroups.contains(groupId);
+    }
+
+    /** What a Creator control shows, for the "mixed" hint (see {@link #creatorMixed}). */
+    enum Mixed { OFFSET_X, OFFSET_Y, OFFSET_Z, YAW, PITCH, ROLL, SCALE, VISIBLE, GLOW, STRETCH_X, STRETCH_Y, STRETCH_Z, EFFECTS }
+
+    /**
+     * True when another selected item holds a different value than the primary of what {@code what} shows. Exact:
+     * numbers differ by more than 1e-4, effects lists are compared whole. Only the items the control's edit would
+     * reach count (a covered part is not moved by the group's slider, so it cannot make Move "mixed"; groups have no
+     * stretch). Controls other than these show the primary's value with no hint.
+     */
+    boolean creatorMixed(Mixed what) {
+        if (this.targetKind == TargetKind.ROOT || !multiEditsOnQuiet())
+            return false;
+        Object mine = mixedValue(what, currentLayer(), currentGroup());
+        for (String uid : this.multi) {
+            int i = indexOfUid(uid);
+            if (i < 0)
+                continue;
+            HologramLayer l = this.layers.get(i);
+            boolean poseOrShared = what.ordinal() <= Mixed.GLOW.ordinal() || what == Mixed.EFFECTS;
+            if (poseOrShared && covered(l))
+                continue;
+            if (mixedDiffers(mine, mixedValue(what, l, null)))
+                return true;
+        }
+        if (what.ordinal() < Mixed.STRETCH_X.ordinal() || what == Mixed.EFFECTS)
+            for (String gid : this.multiGroups) {
+                int i = indexOfGroup(gid);
+                if (i >= 0 && mixedDiffers(mine, mixedValue(what, null, this.groups.get(i))))
+                    return true;
+            }
+        return false;
+    }
+
+    private boolean multiEditsOnQuiet() {
+        pruneMulti();
+        return !this.multi.isEmpty() || !this.multiGroups.isEmpty();
+    }
+
+    private static boolean mixedDiffers(Object a, Object b) {
+        if (a instanceof Float fa && b instanceof Float fb)
+            return Math.abs(fa - fb) > 1.0E-4F;
+        return !java.util.Objects.equals(a, b);
+    }
+
+    private static Object mixedValue(Mixed what, @Nullable HologramLayer l, @Nullable HologramGroup g) {
+        float[] pose = l != null ? poseOf(l) : g != null ? poseOf(g) : new float[7];
+        return switch (what) {
+            case OFFSET_X -> pose[0];
+            case OFFSET_Y -> pose[1];
+            case OFFSET_Z -> pose[2];
+            case YAW -> pose[3];
+            case PITCH -> pose[4];
+            case ROLL -> pose[5];
+            case SCALE -> pose[6];
+            case VISIBLE -> l != null ? l.visible() : g != null && g.visible();
+            case GLOW -> l != null ? l.fullbright() : g != null && g.fullbright();
+            case STRETCH_X -> l != null ? l.stretchX() : 1.0F;
+            case STRETCH_Y -> l != null ? l.stretchY() : 1.0F;
+            case STRETCH_Z -> l != null ? l.stretchZ() : 1.0F;
+            case EFFECTS -> l != null ? l.effects() : g != null ? g.effects() : List.of();
+        };
+    }
+
+    /** The primary's own kind of thing: parts, groups or neither (the whole hologram). */
+    boolean creatorPrimaryIsGroup() {
+        return this.targetKind == TargetKind.GROUP;
     }
 
     /**
-     * Shift/Ctrl-click on a part: adds it to the selection or takes it out. Taking out the primary part hands the
-     * primary role to the next one picked; the last part cannot be taken out. From the root or a group it just selects.
+     * Shift/Ctrl-click on a part: adds it to the selection or takes it out. Taking out the primary hands the primary
+     * role to another picked item (a part first); the last item cannot be taken out. From the root it just selects.
      */
     void creatorToggleLayerSelection(int index) {
         commitInlineBox();
         if (index < 0 || index >= this.layers.size())
             return;
         tlEnsureUids();
-        if (this.targetKind != TargetKind.LAYER) {
+        if (this.targetKind == TargetKind.ROOT) {
             selectLayer(index);
             return;
         }
         pruneMulti();
         String uid = this.layers.get(index).uid();
-        if (index == this.selectedLayer) {
-            if (this.multi.isEmpty())
-                return;
-            String next = this.multi.iterator().next();
-            this.multi.remove(next);
-            this.selectedLayer = Math.max(0, indexOfUid(next));
-            syncPickerToSelection();
-            rebuildInspector();
+        if (this.targetKind == TargetKind.LAYER && index == this.selectedLayer) {
+            handPrimaryOn();
         } else if (!this.multi.remove(uid)) {
             this.multi.add(uid);
         }
+        pruneMulti();
+    }
+
+    /** Shift/Ctrl-click on a group header: the same toggle for groups, in the one selection. */
+    void creatorToggleGroupSelection(String groupId) {
+        commitInlineBox();
+        if (groupId == null || indexOfGroup(groupId) < 0)
+            return;
+        if (this.targetKind == TargetKind.ROOT) {
+            selectGroup(groupId);
+            return;
+        }
+        pruneMulti();
+        if (this.targetKind == TargetKind.GROUP && groupId.equals(this.selectedGroupId)) {
+            handPrimaryOn();
+        } else if (!this.multiGroups.remove(groupId)) {
+            this.multiGroups.add(groupId);
+        }
+        pruneMulti();
+    }
+
+    /** Takes the primary out of the selection: the next picked part (else group) becomes primary; no-op when alone. */
+    private void handPrimaryOn() {
+        if (!this.multi.isEmpty()) {
+            String next = this.multi.iterator().next();
+            this.multi.remove(next);
+            this.targetKind = TargetKind.LAYER;
+            this.selectedLayer = Math.max(0, indexOfUid(next));
+            syncPickerToSelection();
+        } else if (!this.multiGroups.isEmpty()) {
+            String next = this.multiGroups.iterator().next();
+            this.multiGroups.remove(next);
+            this.targetKind = TargetKind.GROUP;
+            this.selectedGroupId = next;
+        } else {
+            return;
+        }
+        rebuildInspector();
     }
 
     void creatorGizmoDrag(double mx, double my) {
@@ -4755,11 +5098,20 @@ public class HologramScreen extends Screen {
         HologramTimeline next = base.withAudioOf(audioTargetKind(), audioTargetId(), mods);
         // Removing the last modulation of an audio-only timeline removes the timeline it needed.
         this.timeline = next.tracks().isEmpty() && next.audio().isEmpty() ? null : next;
+        if (multiEditsOn())
+            for (var t : otherTargets()) {
+                HologramTimeline b2 = this.timeline == null ? HologramTimeline.empty(4.0F) : this.timeline;
+                HologramTimeline n2 = b2.withAudioOf(t.getKey(), t.getValue(), mods);
+                this.timeline = n2.tracks().isEmpty() && n2.audio().isEmpty() ? null : n2;
+            }
         refresh();
     }
 
     void audioApplyPreset(HologramAudioMod.Preset preset) {
         this.timeline = preset.applyTo(this.timeline, audioTargetKind(), audioTargetId());
+        if (multiEditsOn())
+            for (var t : otherTargets())
+                this.timeline = preset.applyTo(this.timeline, t.getKey(), t.getValue());
         refresh();
     }
 
