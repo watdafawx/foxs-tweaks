@@ -217,6 +217,15 @@ neoForge {
             systemProperty 'foxstweaks.hologramTimelineCheck', 'true'
         }
 
+        // Dev-only check of hologram groups in the simple Creator (client/dev/HologramGroupsCheck): make, rename, hide,
+        // solo, drag in, ungroup, place, effects, timeline lane, delete + undo, cap, save vs server. Report + screenshots
+        // land in run-hologram-groups/.
+        hologramGroupsCheck {
+            client()
+            gameDirectory = file('run-hologram-groups')
+            systemProperty 'foxstweaks.hologramGroupsCheck', 'true'
+        }
+
         // Dev-only check of player-attached holograms (client/dev/HologramAttachCheck): attach, 1st-person hide,
         // 3rd-person render + tracking, follow modes, Overworld->Nether travel, detach.
         hologramAttachCheck {

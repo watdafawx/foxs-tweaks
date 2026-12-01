@@ -3087,6 +3087,13 @@ public class HologramScreen extends Screen {
 
     // ---------------------------------------------------------------- picker content actions
 
+    /** Like {@link #ensureLayerTarget} but keeps a selected group: groups carry their own effect stack. */
+    private void ensureEffectTarget() {
+        if (this.targetKind == TargetKind.GROUP && currentGroup() != null)
+            return;
+        ensureLayerTarget();
+    }
+
     private void ensureLayerTarget() {
         if (this.targetKind != TargetKind.LAYER) {
             this.targetKind = TargetKind.LAYER;
@@ -3426,14 +3433,15 @@ public class HologramScreen extends Screen {
         selectLayer(index);
     }
 
+    /** The selected layer's or group's effects; from the root it switches to the selected layer (root has none). */
     List<HologramEffect> creatorEffects() {
-        ensureLayerTarget();
+        ensureEffectTarget();
         return getTargetEffects();
     }
 
-    /** Replaces the selected layer's effects. The caller pushes undo first when this starts a new edit. */
+    /** Replaces the selected layer's (or group's) effects. The caller pushes undo first when this starts a new edit. */
     void creatorSetEffects(List<HologramEffect> effects) {
-        ensureLayerTarget();
+        ensureEffectTarget();
         setTargetEffects(List.copyOf(effects));
         refresh();
     }
@@ -3784,6 +3792,110 @@ public class HologramScreen extends Screen {
 
     boolean creatorSoloed(int index) {
         return this.soloLayerIndex == index;
+    }
+
+    // Groups, for the simple Creator's parts list and its group drawer. Every mutation pushes one undo step.
+
+    List<HologramGroup> creatorGroups() {
+        return List.copyOf(this.groups);
+    }
+
+    @Nullable
+    String creatorSelectedGroup() {
+        return this.targetKind == TargetKind.GROUP && indexOfGroup(this.selectedGroupId) >= 0 ? this.selectedGroupId : null;
+    }
+
+    void creatorSelectGroup(String groupId) {
+        selectGroup(groupId);
+    }
+
+    /**
+     * New group holding the layer at {@code layerIndex} (or none when -1), selected; null when the hologram already has
+     * {@link HologramGroup#MAX_GROUPS} (the spec would silently drop the extra one).
+     */
+    @Nullable
+    String creatorAddGroup(int layerIndex) {
+        if (this.groups.size() >= HologramGroup.MAX_GROUPS)
+            return null;
+        pushUndo();
+        int n = 1;
+        while (indexOfGroup("g" + n) >= 0)
+            n++;
+        String gid = "g" + n;
+        this.groups.add(HologramGroup.create(gid, "Group " + n));
+        if (layerIndex >= 0 && layerIndex < this.layers.size())
+            this.layers.set(layerIndex, this.layers.get(layerIndex).withGroupId(gid));
+        this.targetKind = TargetKind.GROUP;
+        this.selectedGroupId = gid;
+        rebuildInspector();
+        refresh();
+        return gid;
+    }
+
+    /** Deletes the group; its layers stay, ungrouped, and its timeline tracks go with it (one undo step). */
+    void creatorRemoveGroup(String groupId) {
+        if (indexOfGroup(groupId) < 0)
+            return;
+        removeGroup(groupId);
+        if (this.timeline != null) {
+            List<HologramTimeline.Track> kept = new ArrayList<>();
+            for (HologramTimeline.Track t : this.timeline.tracks())
+                if (!(t.target() == HologramTimeline.TargetKind.GROUP && t.id().equals(groupId)))
+                    kept.add(t);
+            if (kept.size() != this.timeline.tracks().size())
+                this.timeline = this.timeline.withTracks(kept);
+        }
+        if (this.targetKind == TargetKind.LAYER && this.layers.isEmpty())
+            this.targetKind = TargetKind.ROOT;
+        refresh();
+    }
+
+    void creatorRenameGroup(String groupId, String name) {
+        int idx = indexOfGroup(groupId);
+        String clean = name == null ? "" : name.strip();
+        if (idx < 0 || clean.isEmpty() || clean.equals(this.groups.get(idx).name()))
+            return;
+        if (clean.length() > 32)
+            clean = clean.substring(0, 32);
+        pushUndo();
+        this.groups.set(idx, this.groups.get(idx).withName(clean));
+        rebuildInspector();
+        refresh();
+    }
+
+    void creatorToggleGroupVisible(String groupId) {
+        toggleGroupVisible(groupId);
+    }
+
+    void creatorToggleSoloGroup(String groupId) {
+        if (indexOfGroup(groupId) >= 0)
+            toggleSoloGroup(groupId);
+    }
+
+    boolean creatorGroupSoloed(String groupId) {
+        return groupId != null && groupId.equals(this.soloGroupId);
+    }
+
+    /** Puts the layer into the group ("" = ungrouped), one undo step; nothing when it is already there. */
+    void creatorSetLayerGroup(int index, String groupId) {
+        if (index < 0 || index >= this.layers.size())
+            return;
+        String gid = groupId == null || indexOfGroup(groupId) < 0 ? "" : groupId;
+        if (gid.equals(this.layers.get(index).groupId()))
+            return;
+        pushUndo();
+        this.layers.set(index, this.layers.get(index).withGroupId(gid));
+        rebuildInspector();
+        refresh();
+    }
+
+    /** Edits one group in place; the caller pushes undo when this starts a new edit. */
+    void creatorUpdateGroup(String groupId, java.util.function.UnaryOperator<HologramGroup> fn) {
+        int idx = indexOfGroup(groupId);
+        if (idx < 0)
+            return;
+        this.groups.set(idx, fn.apply(this.groups.get(idx)));
+        refresh();
     }
 
     // The 3D gizmo (Move / Rotate / Scale handles over the hologram), shared with the Creator so both editors
