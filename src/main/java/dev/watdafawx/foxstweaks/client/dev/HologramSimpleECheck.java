@@ -619,7 +619,9 @@ public final class HologramSimpleECheck {
         });
         add(2, () -> check("Shift-click picks part 2 again", creator().devClickPart(2, true), "no part row"));
         // the same chip with a multi-selection whose average pivot is off screen, at every GUI scale
-        add(2, () -> creator().devSetPlace(0, 40.0F));
+        // Since batch F a Move reaches every selected part, so both go to the clamp (-16). The camera was last framed on
+        // +16, so the average pivot is off screen on the other side (+40 would put both on the framed spot).
+        add(2, () -> creator().devSetPlace(0, -40.0F));
         fitsAt(2, "hidden", true, true, false);
         fitsAt(3, "hidden", true, true, false);
         fitsAt(4, "hidden", true, true, false);

@@ -279,6 +279,17 @@ neoForge {
                 systemProperty 'foxstweaks.gizmoClipOff', 'true'
         }
 
+        // Dev-only check of the batch-F simple Creator features (client/dev/HologramSimpleFCheck): edits that reach every
+        // selected part, kind-specific settings on same-kind parts only, and the gizmo on a mixed group + part selection.
+        // Mutation run: -PprimaryOnly makes edits primary-only again, so the multi-edit checks must fail.
+        hologramSimpleFCheck {
+            client()
+            gameDirectory = file('run-hologram-simple-f')
+            systemProperty 'foxstweaks.hologramSimpleFCheck', 'true'
+            if (project.hasProperty('primaryOnly'))
+                systemProperty 'foxstweaks.multiPrimaryOnly', 'true'
+        }
+
         // Dev-only check of player-attached holograms (client/dev/HologramAttachCheck): attach, 1st-person hide,
         // 3rd-person render + tracking, follow modes, Overworld->Nether travel, detach.
         hologramAttachCheck {
