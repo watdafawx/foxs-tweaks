@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.logging.LogUtils;
 import dev.watdafawx.foxstweaks.client.HologramCreatorScreen;
 import dev.watdafawx.foxstweaks.client.HologramEditorPrefs;
+import dev.watdafawx.foxstweaks.client.HologramTextRenderer;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
 import dev.watdafawx.foxstweaks.hologram.HologramSpec;
 import dev.watdafawx.foxstweaks.hologram.HologramText;
@@ -264,7 +265,7 @@ public final class HologramTextCheck {
             }
             case 78 -> { // board animations: two shots of each must differ
                 if (animIndex >= ANIMS.length) {
-                    wait(2, 7);
+                    wait(2, 100);
                     return;
                 }
                 setLayer(ANIMS[animIndex]);
@@ -284,6 +285,82 @@ public final class HologramTextCheck {
                 check("board animation moves: " + nm, d > 40, "diff pixels " + d);
                 animIndex++;
                 wait(2, 78);
+            }
+            case 100 -> { // the five new ideas: tube font, arc, per-line sizes, music board
+                mc.options.hideGui = true; // F1: the hand bobs between shots and swamped the letter diffs
+                setProps(" ", java.util.Map.of("bg", "none"));
+                wait(40, 101);
+            }
+            case 101 -> {
+                shot("ideas-base.png");
+                setLayer("tubeneon");
+                wait(60, 102);
+            }
+            case 102 -> {
+                shot("idea-tubeneon.png");
+                setLayer("circus");
+                wait(60, 103);
+            }
+            case 103 -> {
+                shot("idea-circus.png");
+                setLayer("poster");
+                wait(60, 104);
+            }
+            case 104 -> {
+                shot("idea-poster.png");
+                setProps("PIZZA PALACE", hidden(board(bare("circus", "arc", "110"), "6", "3")));
+                wait(60, 141);
+            }
+            case 141 -> {
+                shot("idea-arc-blank.png");
+                setProps("PIZZA PALACE", board(bare("circus", "arc", "110"), "6", "3"));
+                wait(60, 105);
+            }
+            case 105 -> {
+                shot("idea-arc-bare.png");
+                setProps("BIG TITLE\\nsmall line", hidden(linesBoard())); // black letters on the black board: the letters are then the only change
+                wait(60, 140);
+            }
+            case 140 -> {
+                shot("idea-lines-blank.png");
+                setProps("BIG TITLE\\nsmall line", linesBoard());
+                wait(60, 106);
+            }
+            case 106 -> {
+                shot("idea-lines-bare.png");
+                HologramTextRenderer.devMusic = 0.0F;
+                setLayer("club");
+                wait(60, 107);
+            }
+            case 107 -> {
+                shot("idea-club-quiet.png");
+                HologramTextRenderer.devMusic = 1.0F;
+                wait(12, 108);
+            }
+            case 108 -> {
+                shot("idea-club-loud.png");
+                wait(15, 109);
+            }
+            case 109 -> {
+                HologramTextRenderer.devMusic = -1.0F;
+                mc.options.hideGui = false;
+                int[] base = pixels("ideas-base.png");
+                for (String n : new String[] { "tubeneon", "circus", "poster" }) {
+                    int d = diff(base, pixels("idea-" + n + ".png"));
+                    check("idea " + n + " draws", d > 300, "diff pixels " + d);
+                }
+                float[] t = thirdsY(pixels("idea-arc-bare.png"), pixels("idea-arc-blank.png"));
+                check("arc: both ends sit lower than the middle", t != null && t[0] > t[1] + 4 && t[2] > t[1] + 4,
+                        t == null ? "nothing drawn" : String.format("left %.1f mid %.1f right %.1f", t[0], t[1], t[2]));
+                int[] runs = rowRuns(pixels("idea-lines-bare.png"), pixels("idea-lines-blank.png"));
+                check("per-line size: top line taller than bottom", runs != null && runs[0] > runs[1] * 1.5F,
+                        runs == null ? "no two lines" : "top " + runs[0] + " bottom " + runs[1]);
+                int[] q = pixels("idea-club-quiet.png"), l = pixels("idea-club-loud.png");
+                int d = diff(q, l);
+                float lq = meanLuma(q, base), ll = meanLuma(l, base);
+                check("music board: loud differs from quiet", d > 300, "diff pixels " + d);
+                check("music board: loud is brighter", ll > lq + 3, String.format("quiet %.1f loud %.1f", lq, ll));
+                wait(2, 7);
             }
             case 7 -> {
                 // Creator phase: a big window so the panel is readable.
@@ -496,7 +573,102 @@ public final class HologramTextCheck {
                 check("Letters chips reachable at GUI scale 4", creator.devClick("Remove every tag", 1), "Clear tags not in view");
                 shot("creator-text-s4-letters.png");
                 guiScale(2);
-                wait(10, 22);
+                wait(10, 120);
+            }
+            case 120 -> { // Creator: look grid, curve, lines, tube font, music. The panel is scrolled down here: reveal first.
+                reveal("Tab: Text");
+                wait(4, 137);
+            }
+            case 137 -> {
+                click("Tab: Text", 0);
+                wait(4, 138);
+            }
+            case 138 -> {
+                reveal("Look grid (on/off)");
+                wait(4, 121);
+            }
+            case 121 -> {
+                click("Look grid (on/off)", 0);
+                wait(6, 122);
+            }
+            case 122 -> {
+                reveal("Look tile: circus");
+                wait(4, 123);
+            }
+            case 123 -> {
+                shot("creator-text-7-lookgrid.png");
+                click("Look tile: circus", 0);
+                wait(6, 124);
+            }
+            case 124 -> {
+                check("Look tile applies circus", "circus".equals(props().get("pre")) && "110".equals(props().get("arc")),
+                        props().get("pre") + " arc=" + props().get("arc"));
+                reveal("Look tile: poster");
+                wait(4, 125);
+            }
+            case 125 -> {
+                click("Look tile: poster", 0);
+                wait(6, 126);
+            }
+            case 126 -> {
+                check("Look tile applies poster (two lines)", "poster".equals(props().get("pre")) && layerId().contains("\\n"), layerId());
+                creator.devLookGrid(false);
+                wait(4, 127);
+            }
+            case 127 -> {
+                reveal("Line 1 size: XL");
+                wait(4, 128);
+            }
+            case 128 -> {
+                click("Line 1 size: XL", 0);
+                wait(6, 129);
+            }
+            case 129 -> {
+                String ls = props().getOrDefault("lsize", "");
+                check("Line size chip sets line 1", ls.startsWith("1.8|"), ls);
+                check("Curve slider shows on flat text", creator.devReveal("Bends the text"), "no Curve row");
+                reveal("Line 2 colour");
+                wait(4, 130);
+            }
+            case 130 -> {
+                String before = props().getOrDefault("lcolor", "");
+                plainText = before;
+                click("Line 2 colour", 0);
+                wait(6, 131);
+            }
+            case 131 -> {
+                String after = props().getOrDefault("lcolor", "");
+                check("Line colour swatch changes line 2 only", !after.equals(plainText) && after.split("\\|", -1)[0].equals(plainText.split("\\|", -1)[0]),
+                        plainText + " -> " + after);
+                shot("creator-text-8-lines.png");
+                reveal("Font: tube");
+                wait(4, 132);
+            }
+            case 132 -> {
+                click("Font: tube", 0);
+                wait(6, 133);
+            }
+            case 133 -> {
+                check("Font segment picks tube", "tube".equals(props().get("font")), String.valueOf(props().get("font")));
+                reveal("Tab: Motion");
+                wait(4, 139);
+            }
+            case 139 -> {
+                click("Tab: Motion", 0);
+                wait(4, 134);
+            }
+            case 134 -> {
+                reveal("Music: beat");
+                wait(4, 135);
+            }
+            case 135 -> {
+                click("Music: beat", 0);
+                wait(6, 136);
+            }
+            case 136 -> {
+                check("Music segment picks beat", "beat".equals(props().get("bsync")), String.valueOf(props().get("bsync")));
+                shot("creator-text-9-music.png");
+                wait(4, 22);
             }
             case 22 -> {
                 int before = creator.editor().current().layers().size();
@@ -549,9 +721,10 @@ public final class HologramTextCheck {
                         over.put(cs[k], cs[k + 1]);
                 }
                 if (!cs[0].endsWith("-back")) { // tall (stacked, valign) signs need a step back and a look up to fit
-                    boolean tall = cs[0].startsWith("hotel") || cs[0].startsWith("valign");
+                    boolean tall = cs[0].startsWith("hotel") || cs[0].startsWith("valign") || cs[0].equals("circus");
+                    boolean wide = cs[0].equals("poster");
                     onServer(player -> {
-                        player.teleportTo(player.serverLevel(), 0.5, -60.0, tall ? 5.0 : 3.2, 180.0F, tall ? -14.0F : 6.0F);
+                        player.teleportTo(player.serverLevel(), 0.5, -60.0, tall || wide ? 5.0 : 3.2, 180.0F, tall ? -14.0F : wide ? 0.0F : 6.0F);
                         return null;
                     });
                 }
@@ -576,6 +749,8 @@ public final class HologramTextCheck {
             }
             case 61 -> {
                 String nm = CLOSE[closeIdx - 1][0];
+                // rig has no audio device: fake a beat every six frames so the club board's flash shows in the GIF
+                HologramTextRenderer.devMusic = nm.equals("club") ? (closeFrame % 6 == 0 ? 1.0F : 0.15F) : -1.0F;
                 shot(String.format("close-%s-%02d.png", nm, closeFrame));
                 closeFrame++;
                 if (closeFrame >= 18) {
@@ -617,6 +792,10 @@ public final class HologramTextCheck {
             {"cybertext", HologramText.sampleFor("cybertext"), "cybertext"},
             {"hazard", HologramText.sampleFor("hazard"), "hazard"},
             {"valign-top", "TOP", "sign", "h", "2.4", "valign", "top"},
+            {"tubeneon", HologramText.sampleFor("tubeneon"), "tubeneon"},
+            {"circus", HologramText.sampleFor("circus"), "circus"},
+            {"poster", HologramText.sampleFor("poster"), "poster"},
+            {"club", HologramText.sampleFor("club"), "club"},
     };
     /** Base looks, then every letter effect from the front, then from behind (a "-back" case moves the camera for the rest). */
     private static final String[][] CLOSE = java.util.stream.Stream.of(
@@ -746,6 +925,117 @@ public final class HologramTextCheck {
             }
         }
         return n < 20 ? -1 : sum / (float) n;
+    }
+
+    /** A preset with its board, frame, slab and shadow taken away, so only the letters differ from the empty base. */
+    private static java.util.Map<String, String> bare(String preset, String key, String value) {
+        var m = new java.util.LinkedHashMap<>(HologramText.preset(preset));
+        m.put("bg", "none");
+        m.put("frame", "none");
+        m.remove("slab");
+        m.remove("shadow");
+        m.remove("edge");
+        m.put(key, value);
+        return m;
+    }
+
+    /** Poster's per-line sizes on a fixed-size flat black board, so text and no text share one board. */
+    private static java.util.Map<String, String> linesBoard() {
+        var m = board(bare("poster", "lcolor", "FFFFFF|FFFFFF"), "5", "2.2");
+        m.put("size", "0.7");
+        return m;
+    }
+
+    /**
+     * A flat black board of a fixed size: a shot with text minus a shot without is then only the letters. Comparing with
+     * the empty sky picked up clouds and the hand's bob instead.
+     */
+    /** The same layout with the letters black on the black board (blank text would show the sample instead). */
+    private static java.util.Map<String, String> hidden(java.util.Map<String, String> m) {
+        m.put("color", "000000");
+        m.put("lcolor", "000000|000000");
+        m.put("glow", "0");
+        return m;
+    }
+
+    private static java.util.Map<String, String> board(java.util.Map<String, String> m, String w, String h) {
+        m.put("bg", "solid");
+        m.put("bgc", "000000");
+        m.put("w", w);
+        m.put("h", h);
+        return m;
+    }
+
+    /** Mean y of the changed pixels in the left, middle and right third of the dense changed box, or null. */
+    private static float[] thirdsY(int[] a, int[] base) {
+        int[] box = bbox(base, a);
+        if (box == null)
+            return null;
+        int w = lastWidth, span = box[2] - box[0] + 1;
+        long[] sum = new long[3];
+        int[] n = new int[3];
+        for (int i = 0; i < a.length; i++) {
+            int x = i % w;
+            if (x < box[0] || x > box[2] || !differs(a[i], base[i]))
+                continue;
+            int t = Math.min(2, (x - box[0]) * 3 / span);
+            sum[t] += i / w;
+            n[t]++;
+        }
+        if (n[0] < 20 || n[1] < 20 || n[2] < 20)
+            return null;
+        return new float[] { sum[0] / (float) n[0], sum[1] / (float) n[1], sum[2] / (float) n[2] };
+    }
+
+    /** Heights of the first and last run of changed rows (inside the dense columns), or null when there are not two. */
+    private static int[] rowRuns(int[] a, int[] base) {
+        int[] box = bbox(base, a);
+        if (box == null)
+            return null;
+        int w = lastWidth, h = a.length / w;
+        int[] rows = new int[h];
+        for (int i = 0; i < a.length; i++) {
+            int x = i % w;
+            if (x >= box[0] && x <= box[2] && differs(a[i], base[i]))
+                rows[i / w]++;
+        }
+        java.util.List<int[]> runs = new java.util.ArrayList<>();
+        int start = -1, gap = 0;
+        for (int y = 0; y < h; y++) {
+            boolean on = rows[y] >= 3;
+            if (on) {
+                if (start < 0)
+                    start = y;
+                gap = 0;
+            } else if (start >= 0 && ++gap > 3) { // a gap of a few rows ends a line
+                runs.add(new int[] { start, y - gap });
+                start = -1;
+                gap = 0;
+            }
+        }
+        if (start >= 0)
+            runs.add(new int[] { start, h - 1 });
+        runs.removeIf(r -> r[1] - r[0] < 4);
+        if (runs.size() < 2)
+            return null;
+        int[] f = runs.get(0), l = runs.get(runs.size() - 1);
+        return new int[] { f[1] - f[0] + 1, l[1] - l[0] + 1 };
+    }
+
+    /** Mean luma of {@code a} over the pixels where it differs from {@code base}. */
+    private static float meanLuma(int[] a, int[] base) {
+        if (a.length == 0 || a.length != base.length)
+            return 0;
+        long sum = 0;
+        int n = 0;
+        for (int i = 0; i < a.length; i++) {
+            if (!differs(a[i], base[i]))
+                continue;
+            int p = a[i];
+            sum += ((p & 0xFF) + (p >> 8 & 0xFF) + (p >> 16 & 0xFF)) / 3;
+            n++;
+        }
+        return n == 0 ? 0 : sum / (float) n;
     }
 
     private static boolean differs(int p, int q) {

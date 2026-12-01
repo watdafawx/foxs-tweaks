@@ -145,10 +145,17 @@ public final class AudioHub {
     public static boolean usesAudio(HologramSpec spec) {
         if (spec.timeline() != null && !spec.timeline().audio().isEmpty())
             return true;
-        for (HologramLayer layer : spec.layers())
+        for (HologramLayer layer : spec.layers()) {
             for (HologramEffect e : layer.effects())
                 if (e.hasAudio())
                     return true;
+            // a text board that follows the music
+            if (layer.kind() == HologramLayer.Kind.TEXT) {
+                String sync = layer.props().get("bsync");
+                if (sync != null && !sync.isBlank() && !sync.equalsIgnoreCase("none"))
+                    return true;
+            }
+        }
         for (HologramGroup group : spec.groups())
             for (HologramEffect e : group.effects())
                 if (e.hasAudio())

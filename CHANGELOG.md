@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.72.0
+
+- **Look grid:** the ▦ button next to the Look picker opens every text look as a small picture of itself; click one to use it.
+- **Curved text:** new *Curve* slider (degrees) bends still text along an arc, like a round shop sign (positive) or a smile (negative). The board grows to fit.
+- **Per-line styles:** text with several lines gets a LINES section: each line has its own size (S / M / L / XL) and colour, so a big title can sit over a small subtitle.
+- **Music board:** Motion → *Music* (beat / bass / level) makes the board flash with music playing nearby (jukebox, music, or system audio when it is on); shine, scan and chase grow with it.
+- **Tube font:** a new font that draws each letter as one bent glass neon tube.
+- **Four new looks:** `tubeneon`, `circus` (arched name on a bulb-framed board), `poster` (title over subtitle) and `club` (tube letters on a board that flashes on the beat).
+
 ## 1.71.0
 
 - **Creator text panel reworked:** the text controls are now five tabs (Text, Motion, Letters, Board, More) under the text box and the Look picker (◂ / ▸ step through looks). Choices are shown side by side instead of cycled one click at a time, colours are swatches, and rows such as scroll speed, frame colour or badge colour only appear when they apply. A dot marks tabs that hold active settings.

@@ -4,7 +4,13 @@ import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
+import dev.watdafawx.foxstweaks.client.audio.AudioHub;
+import dev.watdafawx.foxstweaks.client.audio.HologramAudioEval;
+import dev.watdafawx.foxstweaks.hologram.HologramAudioMod;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
+import dev.watdafawx.foxstweaks.hologram.HologramText;
+import net.minecraft.client.gui.GuiGraphics;
+import com.mojang.blaze3d.systems.RenderSystem;
 import dev.watdafawx.foxstweaks.hologram.HologramTextMarkup;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LightTexture;
@@ -101,6 +107,15 @@ public final class HologramTextRenderer {
         final int cols, maxRows;
         final int valign, banim;
         final float bas;
+        /** Curved text: the angle in radians the widest line bends through (0 = flat; positive = an arch, negative = a smile). */
+        final float arc;
+        /** Per-line size factor and colour ({@code lsize}/{@code lcolor}, "|"-separated); null when not set. */
+        final float[] lsize;
+        final int[] lcolor;
+        /** Board follows music: 0 off, 1 beat, 2 bass, 3 level. */
+        final int bsync;
+        /** A Creator thumbnail: no per-letter atlas, so panel + strip are two plain textures. */
+        final boolean preview;
 
         Cfg(HologramLayer layer) {
             this.p = layer.props();
@@ -240,6 +255,56 @@ public final class HologramTextRenderer {
             this.q = (int) num("q", 3, 1, 4);
             this.mount = str("mount", "none");
             this.mc = rgb("mc", 0x5A3A1A);
+            this.preview = flag("_pv", false);
+            this.arc = this.stacked || this.matrix != 0 ? 0.0F : num("arc", 0.0F, -300.0F, 300.0F) * Mth.DEG_TO_RAD;
+            this.bsync = switch (str("bsync", "none")) {
+                case "beat" -> 1;
+                case "bass" -> 2;
+                case "level" -> 3;
+                default -> 0;
+            };
+            float[] ls = null;
+            int[] lc = null;
+            if (!this.stacked && this.matrix == 0) {
+                String sz = p.get("lsize"), cl = p.get("lcolor");
+                if (sz != null && !sz.isBlank()) {
+                    String[] parts = sz.split("\\|", -1);
+                    ls = new float[this.lines.length];
+                    for (int i = 0; i < ls.length; i++) {
+                        ls[i] = 1.0F;
+                        if (i < parts.length) {
+                            try {
+                                float f = Float.parseFloat(parts[i].trim());
+                                if (Float.isFinite(f))
+                                    ls[i] = Mth.clamp(f, 0.3F, 3.0F);
+                            } catch (NumberFormatException ignored) {
+                                // keep 1
+                            }
+                        }
+                    }
+                }
+                if (cl != null && !cl.isBlank()) {
+                    String[] parts = cl.split("\\|", -1);
+                    lc = new int[this.lines.length];
+                    for (int i = 0; i < lc.length; i++) {
+                        lc[i] = -1;
+                        if (i < parts.length && !parts[i].isBlank()) {
+                            try {
+                                String s = parts[i].trim();
+                                lc[i] = Integer.parseInt(s.startsWith("#") ? s.substring(1) : s, 16) & 0xFFFFFF;
+                            } catch (NumberFormatException ignored) {
+                                // keep the layer colour
+                            }
+                        }
+                    }
+                }
+            }
+            this.lsize = ls;
+            this.lcolor = lc;
+        }
+
+        float lineMul(int i) {
+            return this.lsize == null || i >= this.lsize.length ? 1.0F : this.lsize[i];
         }
 
         String str(String key, String def) {
@@ -313,6 +378,8 @@ public final class HologramTextRenderer {
         float[] gu0, gu1;           // each letter's u range in its texture (its own atlas cell, or its strip slice)
         int[] gfx, gord;            // effect mask and letter number (spaces count) of each rect
         int[] gmirror;              // the rect on the front that sits in the same column as this one on the back
+        float arc;                  // radians the text bends through (0 = flat)
+        int panelPxW, panelPxH, stripPxW, stripPxH; // texture sizes, for the Creator thumbnails
     }
 
     private static final Map<String, Baked> CACHE = new LinkedHashMap<>(16, 0.75F, true);
@@ -320,11 +387,69 @@ public final class HologramTextRenderer {
     private static final Set<String> FAILED = new HashSet<>();
     private static int serial;
 
+    private static final Map<String, Baked> PREVIEWS = new LinkedHashMap<>(16, 0.75F, true);
+
+    /**
+     * A still thumbnail of a look (the Creator's look grid): the preset baked small with every motion off, drawn as
+     * two GUI blits (board, then text) fitted into the box and centred. Cached per look; nothing when it cannot bake.
+     */
+    public static void drawPreview(GuiGraphics g, String preset, int x, int y, int w, int h) {
+        Baked b = PREVIEWS.get(preset);
+        if (b == null) {
+            if (FAILED.contains("pv:" + preset))
+                return;
+            try {
+                Map<String, String> m = new LinkedHashMap<>(HologramText.preset(preset));
+                for (String k : new String[] { "lfx", "scroll", "fx", "banim", "mount", "w", "h", "arc", "badge" })
+                    m.remove(k);
+                m.put("q", "1");
+                m.put("_pv", "1");
+                String text = HologramText.sampleFor(preset);
+                String first = HologramTextMarkup.strip(text);
+                if (!m.containsKey("lsize")) {
+                    int nl = first.indexOf("\\n");
+                    if (nl > 0)
+                        first = first.substring(0, nl);
+                }
+                if (first.length() > 14)
+                    first = first.substring(0, 14).trim();
+                b = bake(new Cfg(HologramLayer.text(first, m, 0.0F)), 64, 0);
+            } catch (Exception | LinkageError e) {
+                FAILED.add("pv:" + preset);
+                return;
+            }
+            PREVIEWS.put(preset, b);
+            if (PREVIEWS.size() > 64) {
+                var it = PREVIEWS.entrySet().iterator();
+                release(Minecraft.getInstance().getTextureManager(), it.next().getValue());
+                it.remove();
+            }
+        }
+        float s = Math.min(w / b.pw, h / b.ph);
+        float dw = b.pw * s, dh = b.ph * s;
+        float ox = x + (w - dw) / 2.0F, oy = y + (h - dh) / 2.0F;
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        if (b.panel != null)
+            g.blit(b.panel, Math.round(ox), Math.round(oy), Math.max(1, Math.round(dw)), Math.max(1, Math.round(dh)),
+                    0.0F, 0.0F, b.panelPxW, b.panelPxH, b.panelPxW, b.panelPxH);
+        if (b.strip != null) {
+            // the strip covers the text window: wx/wy from the board's bottom-left
+            float sx = ox + b.wx * s, sy = oy + (b.ph - b.wy - b.ih) * s;
+            g.blit(b.strip, Math.round(sx), Math.round(sy), Math.max(1, Math.round(b.iw * s)), Math.max(1, Math.round(b.ih * s)),
+                    0.0F, 0.0F, b.stripPxW, b.stripPxH, b.stripPxW, b.stripPxH);
+        }
+        RenderSystem.disableBlend();
+    }
+
     public static void clear() {
         TextureManager tm = Minecraft.getInstance().getTextureManager();
         for (Baked b : CACHE.values())
             release(tm, b);
         CACHE.clear();
+        for (Baked b : PREVIEWS.values())
+            release(tm, b);
+        PREVIEWS.clear();
         FAST.clear();
         FAILED.clear();
     }
@@ -401,6 +526,8 @@ public final class HologramTextRenderer {
             case "script" -> new String[] { "Segoe Script", "Brush Script MT", "Lucida Handwriting", "Serif" };
             case "round" -> new String[] { "Segoe UI", "Verdana", "SansSerif" };
             case "led" -> new String[] { "Verdana", "Tahoma", "SansSerif" };
+            // thinned to a centre line and redrawn as a glass tube, so a plain, open letterform reads best
+            case "tube" -> new String[] { "Arial Rounded MT Bold", "Segoe UI", "Verdana", "SansSerif" };
             default -> new String[] { "Segoe UI", "Arial", "SansSerif" };
         };
         String name = "SansSerif";
@@ -411,7 +538,7 @@ public final class HologramTextRenderer {
             }
         }
         // Impact is already heavy; a synthetic bold on top of it smears.
-        boolean heavy = name.equals("Impact") || name.equals("Arial Black");
+        boolean heavy = name.equals("Impact") || name.equals("Arial Black") || key.equals("tube");
         int style = (bold && !heavy ? Font.BOLD : Font.PLAIN) | (italic ? Font.ITALIC : 0);
         return new Font(name, style, 1).deriveFont(px);
     }
@@ -498,7 +625,29 @@ public final class HologramTextRenderer {
         LineMetrics lm = f.getLineMetrics("Hg", frc);
         float asc = lm.getAscent(), desc = lm.getDescent();
         float lineHD = mat ? rows : c.size * ppb * c.ls;      // line pitch in font units (dots for a matrix)
-        Line[] lines = layout(c.lines, f, frc);
+        Line[] lines;
+        // Per-line sizes: each line its own font, ascent and pitch (a title over a subtitle).
+        float[] lAsc = null, lDesc = null, lPitch = null;
+        if (c.lsize != null) {
+            lines = new Line[c.lines.length];
+            lAsc = new float[lines.length];
+            lDesc = new float[lines.length];
+            lPitch = new float[lines.length];
+            int g0 = 0;
+            for (int i = 0; i < lines.length; i++) {
+                float mul = c.lineMul(i);
+                Font fi = font(c.font, c.bold, c.italic, fontPx * mul);
+                LineMetrics li = fi.getLineMetrics("Hg", frc);
+                lAsc[i] = li.getAscent();
+                lDesc[i] = li.getDescent();
+                lPitch[i] = lineHD * mul;
+                lines[i] = layoutOne(c.lines[i], fi, frc);
+                lines[i].first = g0;
+                g0 += lines[i].n;
+            }
+        } else {
+            lines = layout(c.lines, f, frc);
+        }
         // Per-glyph look (tags and the layer-wide letter effect). Only when every glyph is exactly one character, so a
         // ligature or surrogate pair can never shift the styles onto the wrong letters.
         int totalGlyphs = 0;
@@ -518,7 +667,8 @@ public final class HologramTextRenderer {
                     HologramTextMarkup.Style st = c.styles[i][k];
                     int gi = lines[i].first + k;
                     gfx[gi] = st.fx() | c.lfx;
-                    gcol[gi] = (gfx[gi] & (HologramTextMarkup.RAINBOW | HologramTextMarkup.FIRE)) != 0 ? 0xFFFFFF : st.color() >= 0 ? st.color() : c.color;
+                    int lineCol = c.lcolor != null && i < c.lcolor.length && c.lcolor[i] >= 0 ? c.lcolor[i] : c.color;
+                    gcol[gi] = (gfx[gi] & (HologramTextMarkup.RAINBOW | HologramTextMarkup.FIRE)) != 0 ? 0xFFFFFF : st.color() >= 0 ? st.color() : lineCol;
                     gedge[gi] = st.edge() >= 0 ? st.edge() : c.edge;
                 }
             }
@@ -535,9 +685,27 @@ public final class HologramTextRenderer {
                 textWD = Math.max(textWD, l.w);
         }
         float textHD = c.maxRows * lineHD;
+        float maxMul = 1.0F;
+        if (lPitch != null) {
+            textHD = 0.0F;
+            for (int i = 0; i < lPitch.length; i++) {
+                textHD += lPitch[i];
+                maxMul = Math.max(maxMul, c.lineMul(i));
+            }
+        }
+        // Curved text: the widest line bends through the arc on a circle of radius textWD / arc. Its ends drop (or, for a
+        // smile, rise) by the sagitta, and the letters lean, so the window grows by that plus a letter's lean.
+        float sagD = 0.0F;
+        boolean arcOn = c.arc != 0.0F && !c.preview && c.scroll == NONE && c.fx != FX_BROKEN && c.fx != FX_TYPE && gfx != null;
+        if (arcOn) {
+            float rad = textWD / Math.abs(c.arc);
+            // the end letters' centres sit about half a letter in from the arc's end, so they drop less than the full arc
+            float half = Math.max(0.0F, Math.abs(c.arc) * 0.5F * (1.0F - 0.6F * lineHD / Math.max(1.0F, textWD)));
+            sagD = rad * (1.0F - (float) Math.cos(Math.min(half, (float) Math.PI))) + lineHD * (float) Math.sin(Math.min(half, (float) Math.PI / 2)) * 0.3F;
+        }
 
-        boolean glowing = !mat && (c.glow > 0.0F || c.neon);
-        int haloR = (int) Mth.clamp(fontPx * 0.18F, 3.0F, 40.0F);
+        boolean glowing = !mat && (c.glow > 0.0F || c.neon || c.font.equals("tube"));
+        int haloR = (int) Mth.clamp(fontPx * maxMul * 0.18F, 3.0F, 40.0F);
         int marg = mat ? 0 : glowing ? haloR * 2 + 2 : (c.edge >= 0 ? Math.round(c.edgeW * ppb) : 0) + 2;
         float margB = marg / (float) ppb;
 
@@ -550,7 +718,7 @@ public final class HologramTextRenderer {
         float textWB = mat ? textWD * cellB : textWD / ppb;
         float textHB = mat ? textHD * cellB : textHD / ppb;
         float iwB = c.w > 0.0F ? c.w : horiz ? 6.0F : textWB + 2.0F * margB;
-        float ihB = c.h > 0.0F ? c.h : (vertical ? Math.min(textHB, c.size * c.ls * 3.0F) : textHB) + 0.02F;
+        float ihB = c.h > 0.0F ? c.h : (vertical ? Math.min(textHB, c.size * c.ls * 3.0F) : textHB) + 0.02F + sagD / ppb;
         if (mat) {
             iwB = Math.max(cellB, (float) Math.floor(iwB / cellB) * cellB);
             ihB = rows * cellB;
@@ -767,8 +935,10 @@ public final class HologramTextRenderer {
             float cw = c.scroll == LEFT || c.scroll == RIGHT ? textWD : stripW - 2 * marg;
             float room = stripH - textHD;
             // Vertical alignment only matters when the window is taller than the text (a set height).
-            float yTop = vertical ? marg : c.valign == 1 ? room / 2.0F
-                    : c.valign == 0 ? Math.min(room / 2.0F, marg) : room - Math.min(room / 2.0F, marg);
+            int va = arcOn && c.h <= 0.0F ? (c.arc > 0.0F ? 0 : 2) : c.valign;
+            float yTop = vertical ? marg : va == 1 ? room / 2.0F
+                    : va == 0 ? Math.min(room / 2.0F, marg) : room - Math.min(room / 2.0F, marg);
+            float cum = 0.0F;
             float minX = Float.MAX_VALUE, maxX = 0.0F;
             float blockX = marg + alignOff(c.stacked ? 1 : c.align, cw - textWD);
             for (int i = 0; i < lines.length; i++) {
@@ -783,9 +953,16 @@ public final class HologramTextRenderer {
                 } else {
                     xs[i] = marg + alignOff(c.align, cw - lines[i].w);
                 }
-                bl[i] = top + row * lineHD + (lineHD - (asc + desc)) / 2.0F + asc;
-                rowTop[i] = top + row * lineHD;
-                rowBot[i] = top + (row + 1) * lineHD;
+                if (lPitch != null) {
+                    bl[i] = top + cum + (lPitch[i] - (lAsc[i] + lDesc[i])) / 2.0F + lAsc[i];
+                    rowTop[i] = top + cum;
+                    cum += lPitch[i];
+                    rowBot[i] = top + cum;
+                } else {
+                    bl[i] = top + row * lineHD + (lineHD - (asc + desc)) / 2.0F + asc;
+                    rowTop[i] = top + row * lineHD;
+                    rowBot[i] = top + (row + 1) * lineHD;
+                }
                 if (lines[i].n > 0) {
                     minX = Math.min(minX, xs[i]);
                     maxX = Math.max(maxX, xs[i] + lines[i].w);
@@ -802,7 +979,8 @@ public final class HologramTextRenderer {
             if (gfx != null)
                 for (int v : gfx)
                     any |= v != 0;
-            if (any && c.scroll == NONE && !broken && c.fx != FX_TYPE) {
+            b.arc = arcOn ? c.arc : 0.0F;
+            if ((any || arcOn) && !c.preview && c.scroll == NONE && !broken && c.fx != FX_TYPE) {
                 int n = 0;
                 for (int i = 0; i < lines.length; i++)
                     for (int k = 0; k < lines[i].n; k++)
@@ -909,6 +1087,10 @@ public final class HologramTextRenderer {
             }
         }
         b.strip = register(main, c.color);
+        b.panelPxW = panelW;
+        b.panelPxH = panelH;
+        b.stripPxW = main.getWidth();
+        b.stripPxH = main.getHeight();
         if (flick != null)
             b.flick = register(flick, c.color);
         return b;
@@ -1340,6 +1522,11 @@ public final class HologramTextRenderer {
         // A white bake is tinted by vertex colour (rainbow, fire). Then a neon tube must keep its light-on-dark contrast
         // inside the tint: a grey body with a white core, and a weaker halo, or the letters melt into their own glow.
         boolean tinted = color == 0xFFFFFF && (c.fill == RAINBOW || c.color != 0xFFFFFF);
+        if (c.font.equals("tube")) {
+            g.dispose();
+            tubeInk(img, shapes, c, color, tinted, fontPx, haloR);
+            return;
+        }
         if (c.neon) {
             float core = Math.max(1.5F, fontPx * 0.05F);
             for (Path2D.Float s : shapes) {
@@ -1374,6 +1561,123 @@ public final class HologramTextRenderer {
         g.dispose();
         if (c.glow > 0.0F)
             halo(img, color, c.glow * (tinted ? 0.28F : 1.0F), haloR);
+    }
+
+    /**
+     * Bent-tube neon: the letters are filled into a mask, thinned to a one-pixel centre line (Zhang-Suen), and every
+     * centre-line pixel is redrawn as a round glass tube (coloured body, white-hot core, then the halo). Round caps
+     * fall out of the round brush, which is what makes it read as bent glass rather than a font.
+     */
+    private static void tubeInk(BufferedImage img, List<Path2D.Float> shapes, Cfg c, int color, boolean tinted, float fontPx, int haloR) {
+        Rectangle2D all = null;
+        for (Path2D.Float s : shapes) {
+            Rectangle2D r = s.getBounds2D();
+            if (r.isEmpty())
+                continue;
+            all = all == null ? r : all.createUnion(r);
+        }
+        if (all == null)
+            return;
+        int bx = Math.max(0, (int) Math.floor(all.getMinX()) - 2), by = Math.max(0, (int) Math.floor(all.getMinY()) - 2);
+        int bw = Math.min(img.getWidth(), (int) Math.ceil(all.getMaxX()) + 2) - bx;
+        int bh = Math.min(img.getHeight(), (int) Math.ceil(all.getMaxY()) + 2) - by;
+        if (bw < 3 || bh < 3)
+            return;
+        BufferedImage mask = new BufferedImage(bw, bh, BufferedImage.TYPE_BYTE_GRAY);
+        Graphics2D mg = mask.createGraphics();
+        aa(mg, false);
+        mg.setColor(Color.WHITE);
+        AffineTransform to = AffineTransform.getTranslateInstance(-bx, -by);
+        for (Path2D.Float s : shapes)
+            mg.fill(to.createTransformedShape(s));
+        mg.dispose();
+        boolean[] on = new boolean[bw * bh];
+        var raster = mask.getRaster();
+        for (int y = 1; y < bh - 1; y++)
+            for (int x = 1; x < bw - 1; x++)
+                on[y * bw + x] = raster.getSample(x, y, 0) > 127;
+        thin(on, bw, bh);
+        float r = Math.max(1.5F, fontPx * 0.07F);
+        prune(on, bw, bh, Math.max(1, Math.round(r * 0.9F)));
+
+        Graphics2D g = img.createGraphics();
+        aa(g, true);
+        int body = tinted ? 0x5A5A5A : color;
+        int core = lerpRgb(tinted ? 0xFFFFFF : color, 0xFFFFFF, 0.82F);
+        float[][] pass = { { r, 1.0F }, { r * 0.42F, 1.0F } };
+        for (int k = 0; k < 2; k++) {
+            float rr = pass[k][0];
+            g.setColor(col(k == 0 ? body : core, pass[k][1]));
+            for (int y = 1; y < bh - 1; y++)
+                for (int x = 1; x < bw - 1; x++)
+                    if (on[y * bw + x])
+                        g.fill(new Ellipse2D.Float(bx + x + 0.5F - rr, by + y + 0.5F - rr, rr * 2, rr * 2));
+        }
+        g.dispose();
+        halo(img, color, Math.max(c.glow, 0.7F) * (tinted ? 0.3F : 1.0F), haloR);
+    }
+
+    /** Zhang-Suen thinning in place: leaves an 8-connected, one-pixel-wide centre line. The border must be empty. */
+    private static void thin(boolean[] on, int w, int h) {
+        List<Integer> del = new ArrayList<>();
+        boolean changed = true;
+        int guard = 0;
+        while (changed && guard++ < 200) {
+            changed = false;
+            for (int step = 0; step < 2; step++) {
+                del.clear();
+                for (int y = 1; y < h - 1; y++) {
+                    for (int x = 1; x < w - 1; x++) {
+                        int i = y * w + x;
+                        if (!on[i])
+                            continue;
+                        boolean p2 = on[i - w], p3 = on[i - w + 1], p4 = on[i + 1], p5 = on[i + w + 1];
+                        boolean p6 = on[i + w], p7 = on[i + w - 1], p8 = on[i - 1], p9 = on[i - w - 1];
+                        int n = (p2 ? 1 : 0) + (p3 ? 1 : 0) + (p4 ? 1 : 0) + (p5 ? 1 : 0) + (p6 ? 1 : 0) + (p7 ? 1 : 0)
+                                + (p8 ? 1 : 0) + (p9 ? 1 : 0);
+                        if (n < 2 || n > 6)
+                            continue;
+                        boolean[] ring = { p2, p3, p4, p5, p6, p7, p8, p9, p2 };
+                        int a = 0;
+                        for (int k = 0; k < 8; k++)
+                            if (!ring[k] && ring[k + 1])
+                                a++;
+                        if (a != 1)
+                            continue;
+                        if (step == 0 ? (p2 && p4 && p6) || (p4 && p6 && p8) : (p2 && p4 && p8) || (p2 && p6 && p8))
+                            continue;
+                        del.add(i);
+                    }
+                }
+                for (int i : del)
+                    on[i] = false;
+                changed |= !del.isEmpty();
+            }
+        }
+    }
+
+    /** Trims short spurs off a thinned line: removes end pixels {@code passes} times (the round brush covers the loss). */
+    private static void prune(boolean[] on, int w, int h, int passes) {
+        List<Integer> ends = new ArrayList<>();
+        for (int pass = 0; pass < passes; pass++) {
+            ends.clear();
+            for (int y = 1; y < h - 1; y++) {
+                for (int x = 1; x < w - 1; x++) {
+                    int i = y * w + x;
+                    if (!on[i])
+                        continue;
+                    int n = 0;
+                    for (int dy = -1; dy <= 1; dy++)
+                        for (int dx = -1; dx <= 1; dx++)
+                            if ((dx != 0 || dy != 0) && on[i + dy * w + dx])
+                                n++;
+                    if (n == 1) // an isolated dot (the i's) stays
+                        ends.add(i);
+                }
+            }
+            for (int i : ends)
+                on[i] = false;
+        }
     }
 
     /** Draws the LED strip: lit dots (with a bright core) for every set cell of the rasterised text. */
@@ -1677,7 +1981,13 @@ public final class HologramTextRenderer {
         int white = 0xFFFFFFFF;
 
         int boardCol = white;
-        if (c.banim == BA_BREATHE) {
+        float music = c.bsync != 0 ? musicLevel(b, c) : -1.0F;
+        overlayGain = music < 0.0F ? 1.0F : 0.35F + 2.2F * music;
+        if (music >= 0.0F) {
+            // follows the music: dim in silence (never dark, the text must still read), full on a hit
+            int k = Math.round((0.62F + 0.38F * music) * 255.0F);
+            boardCol = 0xFF000000 | k << 16 | k << 8 | k;
+        } else if (c.banim == BA_BREATHE) {
             int k = Math.round((0.68F + 0.32F * (0.5F + 0.5F * (float) Math.sin(t * c.bas * 2.2))) * 255.0F);
             boardCol = 0xFF000000 | k << 16 | k << 8 | k;
         }
@@ -1830,6 +2140,48 @@ public final class HologramTextRenderer {
         }
     }
 
+    /** Strength of the board overlays this frame (shine, scan, chase); above 1 on a loud hit when the board follows music. */
+    private static float overlayGain = 1.0F;
+    private static final class Env {
+        float env;
+        long at;
+    }
+
+    private static final Map<Baked, Env> MUSIC = new IdentityHashMap<>();
+    private static final float[] SIG = new float[5];
+
+    /**
+     * The music signal a board follows (beat, bass or level, 0..1), with a fast attack and a slow release so a hit
+     * flashes and then fades instead of flickering. Sampled the way audio modulations are (every playing jukebox and
+     * music sound, plus system audio when enabled), at the hologram being drawn.
+     */
+    private static float musicLevel(Baked b, Cfg c) {
+        AudioHub.sample(HologramAudioMod.Source.AUTO, HologramAudioEval.listenAt(), SIG);
+        float raw = switch (c.bsync) {
+            case 1 -> SIG[4];
+            case 2 -> SIG[1];
+            default -> SIG[0];
+        };
+        if (devMusic >= 0.0F)
+            raw = devMusic;
+        if (MUSIC.size() > 64)
+            MUSIC.clear();
+        Env st = MUSIC.computeIfAbsent(b, k -> new Env());
+        long now = System.nanoTime();
+        if (st.at == 0L) {
+            st.env = raw;
+        } else {
+            float dt = Mth.clamp((now - st.at) * 1.0E-9F, 0.0F, 0.25F);
+            float tau = raw > st.env ? 0.03F : 0.35F;
+            st.env += (raw - st.env) * (1.0F - (float) Math.exp(-dt / tau));
+        }
+        st.at = now;
+        return Mth.clamp(st.env, 0.0F, 1.0F);
+    }
+
+    /** Dev checks: a fixed music signal instead of the audio taps (-1 = real audio). */
+    public static float devMusic = -1.0F;
+
     /**
      * The board's outline as horizontal slices {@code {yBottom, yTop, xLeft, xRight}} (blocks, from the board's
      * bottom-left), following its rounded corners so overlays and a moving pattern stay inside it.
@@ -1880,8 +2232,8 @@ public final class HologramTextRenderer {
                 float ya = sl[0] + (sl[1] - sl[0]) * r / rows, yb = sl[0] + (sl[1] - sl[0]) * (r + 1) / rows;
                 float[] row = { ya, yb, sl[2], sl[3] };
                 float cx = start + travel * ph + (ya + yb) * 0.5F * slant;
-                band(vc, p, x0, y0, row, cx - bw, cx, 0.0F, 0.3F);
-                band(vc, p, x0, y0, row, cx, cx + bw, 0.3F, 0.0F);
+                band(vc, p, x0, y0, row, cx - bw, cx, 0.0F, Math.min(0.75F, 0.3F * overlayGain));
+                band(vc, p, x0, y0, row, cx, cx + bw, Math.min(0.75F, 0.3F * overlayGain), 0.0F);
             }
         }
     }
@@ -1903,7 +2255,7 @@ public final class HologramTextRenderer {
         float bh = Math.max(0.08F, b.ph * 0.14F);
         double cycle = 2.4 / c.bas;
         float cy = b.ph + bh - (float) ((t % cycle) / cycle) * (b.ph + 2 * bh);
-        float a = 0.2F;
+        float a = Math.min(0.6F, 0.2F * overlayGain);
         for (float[] sl : slices(b)) {
             // two halves: brightening up to the bar's centre, fading after it
             for (int half = 0; half < 2; half++) {
@@ -1936,7 +2288,7 @@ public final class HologramTextRenderer {
                 float[] pt = perimeterPoint(s, w, h, r);
                 float fall = 1.0F - k / 10.0F;
                 float sz = size * (0.45F + 0.55F * fall);
-                int col = argb(rgb, fall * fall);
+                int col = argb(rgb, Math.min(1.0F, fall * fall * overlayGain));
                 float cx = x0 + in + pt[0], cy = y0 + in + pt[1];
                 quad(vc, p, cx - sz, cy - sz, cx + sz, cy + sz, 0.0028F, 0.0F, 1.0F, 0.0F, 1.0F, col, col, col, col,
                         LightTexture.FULL_BRIGHT);
@@ -2077,17 +2429,31 @@ public final class HologramTextRenderer {
             float cx = wx0 + (b.gx0[k] + b.gx1[k]) * 0.5F + dx, hw = (b.gx1[k] - b.gx0[k]) * 0.5F * sx;
             float cy = (y0 + y1) * 0.5F, hh = (y1 - y0) * 0.5F * sy;
             float vt = b.gy0[k] / b.sh, vb = b.gy1[k] / b.sh;
-            if (rot == 0.0F) {
+            float arot = 0.0F;
+            if (b.arc != 0.0F) {
+                // Curved text: the letter's distance from the middle becomes an arc length on a circle of radius
+                // span / arc; it moves onto the circle and leans with it. Same on the back face (its own frame).
+                float mid = wx0 + (b.tx0 + b.tx1) * 0.5F;
+                float rad = (b.tx1 - b.tx0) / b.arc;
+                float th = (cx - dx - mid) / rad;
+                cx = mid + rad * (float) Math.sin(th) + dx;
+                cy -= rad * (1.0F - (float) Math.cos(th));
+                arot = -th;
+            }
+            if (rot == 0.0F && arot == 0.0F) {
                 quad(vc, p, cx - hw, cy - hh, cx + hw, cy + hh, zStrip, b.gu0[k], b.gu1[k], vt, vb, col, col, col, col, light);
             } else {
-                // swing hangs from the top of the letter's cell
+                // swing hangs from the top of the letter's cell, then the arc leans the letter about its centre
                 float sn = (float) Math.sin(rot), cs = (float) Math.cos(rot);
-                float px = cx, py = cy + hh;
-                float[] xs = { -hw, hw, hw, -hw }, ys = { -2 * hh, -2 * hh, 0.0F, 0.0F };
+                float an = (float) Math.sin(arot), ac = (float) Math.cos(arot);
+                float[] xs = { -hw, hw, hw, -hw }, ys = { -hh, -hh, hh, hh };
                 float[] us = { b.gu0[k], b.gu1[k], b.gu1[k], b.gu0[k] }, vs = { vb, vb, vt, vt };
-                for (int v = 0; v < 4; v++)
-                    vtx(vc, p, px + xs[v] * cs - ys[v] * sn, py + xs[v] * sn + ys[v] * cs, zStrip, us[v], vs[v], col,
-                            light, 0, 0, 1);
+                for (int v = 0; v < 4; v++) {
+                    float lx = xs[v], ly = ys[v] - hh; // about the top
+                    float sx2 = lx * cs - ly * sn, sy2 = lx * sn + ly * cs + hh;
+                    float fx2 = sx2 * ac - sy2 * an, fy2 = sx2 * an + sy2 * ac;
+                    vtx(vc, p, cx + fx2, cy + fy2, zStrip, us[v], vs[v], col, light, 0, 0, 1);
+                }
             }
         }
     }

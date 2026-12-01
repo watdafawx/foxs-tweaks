@@ -69,7 +69,7 @@ public final class HologramText {
     public static final List<String> PRESETS = List.of("sign", "cafe", "diner", "cyberpunk", "cyberticker", "hacker", "neon", "billboard", "ticker",
             "led", "marquee", "retro", "hazard", "wooden", "hanging", "plain", "neontext", "cybertext", "shoptext", "gold", "frost",
             "inferno", "graffiti", "bubble", "horror", "outrun", "subtitle", "glitch", "hotel", "terminal", "synthwave", "chrome",
-            "starry");
+            "starry", "tubeneon", "circus", "poster", "club");
 
     /** The sample text each preset shows, so picking a look on a fresh layer reads well straight away. */
     public static String sampleFor(String preset) {
@@ -106,6 +106,10 @@ public final class HologramText {
             case "synthwave" -> "NIGHT DRIVE";
             case "chrome" -> "PREMIUM";
             case "starry" -> "GOODNIGHT";
+            case "tubeneon" -> "Live Music";
+            case "circus" -> "PIZZA PALACE";
+            case "poster" -> "GRAND OPENING\\nSaturday from 8 pm";
+            case "club" -> "DANCE";
             default -> SAMPLE;
         };
     }
@@ -288,6 +292,25 @@ public final class HologramText {
                         "bgc", "070B24", "bgc2", "9FB8FF", "frame", "line", "framec", "3A4A8A", "framew", "0.03",
                         "pad", "0.35", "round", "0.1", "banim", "scroll", "bas", "0.5", "lit", "1", "sides", "1");
             }
+            // The four below show bent-tube lettering, curved text, per-line styles and a board that follows music.
+            case "tubeneon" -> { // bent glass tubes on their own, no board
+                kv(m, "font", "tube", "size", "0.7", "color", "FF3A8A", "glow", "0.9", "lit", "1", "sides", "1");
+            }
+            case "circus" -> { // a round shop sign: the name arches over a bulb-framed board
+                kv(m, "font", "block", "b", "0", "size", "0.6", "color", "FFD84A", "edge", "5A0A0A", "edgew", "0.03",
+                        "arc", "110", "bg", "gradient", "bgc", "B01818", "bgc2", "5A0808", "frame", "marquee",
+                        "framec", "FFD84A", "framew", "0.13", "pad", "0.3", "round", "0.3", "lit", "1", "sides", "1");
+            }
+            case "poster" -> { // a big title over a small subtitle, each line its own size and colour
+                kv(m, "font", "serif", "b", "1", "size", "0.5", "color", "FFFFFF", "lsize", "1.4|0.6", "lcolor", "FFD84A|DDE6FF",
+                        "shadow", "1", "bg", "gradient", "bgc", "1A2A5A", "bgc2", "0A1024", "frame", "double", "framec", "FFD84A",
+                        "framew", "0.06", "pad", "0.3", "round", "0.04", "slab", "1", "lit", "1", "sides", "1");
+            }
+            case "club" -> { // tube letters on a black board that flashes and scans on the beat
+                kv(m, "font", "tube", "size", "0.75", "color", "2AF0FF", "glow", "0.9", "bg", "solid", "bgc", "120820",
+                        "frame", "tube", "framec", "FF2AA0", "framew", "0.05", "pad", "0.3", "round", "0.1", "banim", "scan",
+                        "bas", "1.5", "bsync", "beat", "lit", "1", "sides", "1");
+            }
             default -> {
                 kv(m, "font", "sans", "b", "1", "size", "0.5", "color", "FFFFFF", "edge", "202020", "edgew", "0.015",
                         "shadow", "1", "lit", "1");
@@ -336,6 +359,21 @@ public final class HologramText {
             textW = Math.min(lines.length, MAX_LINES) * size * 1.0F;
             textH = longest * size * ls;
         }
+        String lsize = p.get("lsize");
+        if (lsize != null && !lsize.isBlank()) { // per-line sizes: widest factor for width, the sum for height
+            String[] f = lsize.split("\\|", -1);
+            float most = 1.0F, sum = 0.0F;
+            for (int i = 0; i < Math.min(lines.length, MAX_LINES); i++) {
+                float m = i < f.length ? num(Map.of("v", f[i]), "v", 1.0F, 0.3F, 3.0F) : 1.0F;
+                most = Math.max(most, m);
+                sum += m;
+            }
+            textW *= most;
+            textH = sum * size * ls;
+        }
+        float arc = Math.abs(num(p, "arc", 0.0F, -300.0F, 300.0F));
+        if (arc > 0.0F) // a curve drops the ends by up to the text's width
+            textH += textW * Math.min(1.0F, arc / 180.0F) * 0.7F + size;
         String scroll = p.getOrDefault("scroll", "none");
         float w = num(p, "w", 0.0F, 0.0F, 24.0F);
         float h = num(p, "h", 0.0F, 0.0F, 12.0F);

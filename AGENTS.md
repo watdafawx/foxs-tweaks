@@ -1275,7 +1275,7 @@ real model poses, backward seeks, tick boundaries and instance isolation; the mo
 
 `HologramLayer.Kind.TEXT`: `id` is the text (the two characters `\n` = newline), everything else is string props with
 client-side defaults, normalised and capped in the common `HologramText` (`MAX_TEXT` 400, 8 lines, 48 props). `PRESETS`
-(sign = shop fascia, cafe, diner, cyberpunk, cyberticker, hacker, neon, billboard, ticker, led, marquee, retro, hazard, wooden, hanging, plain, and the board-less neontext, cybertext, shoptext, plus gold, frost, inferno, graffiti, bubble, horror, outrun, subtitle, glitch, hotel (stacked), terminal, synthwave, chrome, starry: several carry a built-in `lfx` letter effect) are just prop maps; the Creator's Look chip
+(sign = shop fascia, cafe, diner, cyberpunk, cyberticker, hacker, neon, billboard, ticker, led, marquee, retro, hazard, wooden, hanging, plain, and the board-less neontext, cybertext, shoptext, plus gold, frost, inferno, graffiti, bubble, horror, outrun, subtitle, glitch, hotel (stacked), terminal, synthwave, chrome, starry, tubeneon, circus (arc), poster (per-line), club (music): several carry a built-in `lfx` letter effect) are just prop maps; the Creator's Look chip
 replaces the style and keeps the text unless it is still the preset's sample. Works on any server (no assets).
 
 - **Bake, then quads.** `HologramTextRenderer` paints with Java2D on the render thread into DynamicTextures: a **panel**
@@ -1304,6 +1304,25 @@ replaces the style and keeps the text unless it is still the preset's sample. Wo
   ending `-back` view the sign from behind with the wall removed) writes 18-frame sequences `close-<name>-NN.png` under
   `run-hologram-text/screenshots/`; use it with Iris + a pack to look at shader output.
 - Billboard facing (`bb`) rebuilds the pose the way `drawImage` does.
+- **Curved text** (`arc`, degrees, -300..300): still text only (no scroll, typing, broken neon, stacked or matrix), drawn
+  through the per-letter path (`drawLetters` places each glyph on a circle of radius `textWidth / arc` and leans it).
+  The bake adds the sagitta of the end letters to the board height (`sagD`) and forces valign top (arc > 0) or bottom.
+  `HologramText.estimate` adds the same so the reach box fits.
+- **Per-line styles** (`lsize` / `lcolor`, `|`-separated, one entry per line; size 0.3..3, empty colour = layer colour):
+  each line gets its own font size and baseline in the bake. Not for stacked or matrix text. Creator: LINES section in
+  the Text tab (S/M/L/XL chips, colour swatch), written by `setListProp`.
+- **Music board** (`bsync` none/beat/bass/level): `musicLevel` samples `AudioHub` (AUTO, at `HologramAudioEval.listenAt()`)
+  with its own attack/release envelope per layer; it brightens the board and scales the shimmer/scan/chase overlays.
+  `AudioHub.usesAudio` must count it, or the tap never copies audio. `HologramTextRenderer.devMusic` (>= 0) overrides
+  the signal for checks; rig has no audio device.
+- **Tube font** (`font=tube`): the glyph mask is thinned to a skeleton (Zhang-Suen), short spurs pruned, then stroked
+  with a round brush (body, bright core, halo) in `tubeInk`. Never bold.
+- **Look grid** (Creator ▦ next to the Look chip, `lookGrid`): `HologramTextRenderer.drawPreview(g, preset, ...)` bakes
+  a still, motion-free copy of each preset (prop `_pv`, q=1, first line only) into a 64-entry cache freed by `clear()`.
+  Tooltips `Look tile: <name>`.
+- Check stages 100-109, 140, 141 (`idea-*.png`, text vs. no text on a fixed black board) cover these: arc ends lower than the middle, top line taller than the bottom
+  on a fixed black board, loud board brighter than quiet; Creator stages 120-139 click the grid, a tile, a line size and
+  colour, the tube font and Music.
 - **Per-letter styles** (`hologram/HologramTextMarkup`, pure Java): `[c=hex]`, `[e=hex]`, `[wave]`, `[bounce]`, `[shake]`, `[rainbow]`, `[drop]`, `[pulse]`, `[type]`, `[glitch]`, `[flip]`, `[fire]`, `[flicker]`, `[jelly]`, `[swing]`, `[sweep]`, `[zoom]` tags (bit mask = 1 << index in `FX_NAMES`; `fire` and `rainbow` glyphs bake white and take their colour from the vertex colour; scale effects pulse and flip shrink the quad about its centre), parsed by `HologramTextRenderer.Cfg`; unknown tags stay literal. Bake: glyphs of equal colour+outline are inked together (own glow each); per-glyph styles only when every glyph is one char (`aligned`), else tags are ignored. Letter motion (`lfx`, `lfxs`, `lfxa` props, or tags): only for still text (scroll none, not LED/type/broken); the bake keeps one strip rect per non-space glyph (`Baked.g*`) and `drawLetters` emits one moving quad each. **Back face (`sides`) must use the front letter in the same column (`gmirror`)**, or the two faces leave different gaps and the back text shows through the front (seen as ghost rows). Creator: LETTERS section, `wrapText` wraps the EditBox selection. Check: `runHologramTextCheck` stages 30-39, 40-51 and 53-56.
 - **Stacked text** (`dir=v`): each line is a column of letters, columns run left to right, `align` places letters
   inside a column, `ls` is the gap between letters. `valign` (top/middle/bottom) only matters when `h` is larger than

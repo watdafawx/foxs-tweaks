@@ -111,6 +111,11 @@ public final class HologramAudioEval {
         frame++;
     }
 
+    /** Where the hologram being drawn listens from (set by {@link #begin}). */
+    public static Vec3 listenAt() {
+        return at;
+    }
+
     private static float signal(HologramAudioMod mod) {
         int s = mod.source().ordinal();
         if (SIG_AT[s] != frame) {

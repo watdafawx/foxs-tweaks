@@ -1181,15 +1181,19 @@ public final class HologramCreatorScreen extends Screen {
         chip(g, mx, my, x, y, 16, "◂", false, step[0]).tooltip = "Previous look";
         int n = HologramText.PRESETS.indexOf(pre);
         String lookLabel = "Look: " + (pre.isEmpty() ? "custom" : pre) + (n >= 0 ? "  " + (n + 1) + "/" + HologramText.PRESETS.size() : "");
-        chip(g, mx, my, x + 18, y, w - 36, lookLabel, !pre.isEmpty(), () -> step[dir() < 0 ? 0 : 1].run()).tooltip =
+        chip(g, mx, my, x + w - 34, y, 16, "▦", lookGrid, () -> lookGrid = !lookGrid).tooltip =
+                "Look grid (on/off). Shows every look as a picture; click one to use it.";
+        chip(g, mx, my, x + 18, y, w - 54, lookLabel, !pre.isEmpty(), () -> step[dir() < 0 ? 0 : 1].run()).tooltip =
                 "Sign, hanging sign, neon, billboard, news ticker, LED board, marquee, retro, hazard, plain, board-less neontext / cybertext / shoptext, gold, moving looks (frost, inferno, graffiti, bubble, horror, outrun, subtitle, glitch) and hotel (vertical), terminal, synthwave, chrome, starry. Replaces the style, keeps your text. Click or the arrows to step, right-click goes back.";
         chip(g, mx, my, x + w - 16, y, 16, "▸", false, step[1]).tooltip = "Next look";
         y += ROW + 3;
+        if (lookGrid)
+            y = lookTiles(g, mx, my, layer, sel, x, y, w, pre);
 
         // tabs; a dot marks a tab that has something switched on
         boolean[] busy = {
                 false,
-                isSet(layer, "scroll", "none") || isSet(layer, "fx", "none"),
+                isSet(layer, "scroll", "none") || isSet(layer, "fx", "none") || isSet(layer, "bsync", "none"),
                 isSet(layer, "lfx", "none") || HologramTextMarkup.parse(layer.id()).tagged,
                 isSet(layer, "bg", "none") || isSet(layer, "frame", "none"),
                 isSet(layer, "badge", "") || isSet(layer, "matrix", "none") || isSet(layer, "mount", "none") };
@@ -1212,8 +1216,8 @@ public final class HologramCreatorScreen extends Screen {
     }
 
     private int textPage(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
-        y = seg(g, mx, my, layer, sel, x, y, w, "Font", "font", "sans", "sans|block|serif|mono|script|round",
-                "Sans|Block|Serif|Mono|Script|Round", 3, null);
+        y = seg(g, mx, my, layer, sel, x, y, w, "Font", "font", "sans", "sans|block|serif|mono|script|round|tube",
+                "Sans|Block|Serif|Mono|Script|Round|Tube", 4, "Tube draws every letter as one bent glass neon tube");
         boolean stacked = layer.props().getOrDefault("dir", "h").startsWith("v");
         y = seg(g, mx, my, layer, sel, x, y, w, "Flow", "dir", "h", "h|v", "→ Across|↓ Down", 2,
                 "Down stacks the letters top to bottom; each line becomes a column");
@@ -1236,10 +1240,122 @@ public final class HologramCreatorScreen extends Screen {
             y = propSlider(g, mx, my, layer, sel, x, y, w, "Outline", "edgew", 0.03F, 0.005F, 0.15F, 0.005F, "Outline thickness in blocks.");
         y = propSlider(g, mx, my, layer, sel, x, y, w, "Size", "size", 0.5F, 0.1F, 4.0F, 0.05F, "Letter height in blocks.");
         y = propSlider(g, mx, my, layer, sel, x, y, w, "Glow", "glow", 0.0F, 0.0F, 1.0F, 0.05F, "Soft glow around the letters.");
+        if (!stacked && !isSet(layer, "matrix", "none"))
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Curve", "arc", 0.0F, -300.0F, 300.0F, 10.0F,
+                    "Bends the text along an arc, in degrees: positive arches it like a round shop sign, negative bends it down. Still text only (no scroll or typing).");
         if (stacked || layer.id().contains("\\n"))
             y = propSlider(g, mx, my, layer, sel, x, y, w, stacked ? "Spacing" : "Gap", "ls", 1.0F, 0.8F, 2.0F, 0.05F,
                     stacked ? "Space between letters down a column." : "Space between lines.");
+        if (!stacked && !isSet(layer, "matrix", "none") && layer.id().contains("\\n"))
+            y = lineRows(g, mx, my, layer, sel, x, y, w);
         return y;
+    }
+
+    /** The look grid's open state; static like the tab, so it stays open across layers. */
+    private static boolean lookGrid;
+
+    public void devLookGrid(boolean on) {
+        lookGrid = on;
+    }
+
+    private void applyLook(int sel, String name) {
+        this.editor.creatorPushUndo();
+        this.editor.creatorUpdateLayer(sel, l -> {
+            Map<String, String> m = new LinkedHashMap<>(HologramText.preset(name));
+            m.put("pre", name);
+            String text = HologramText.isSample(l.id()) ? HologramText.sampleFor(name) : l.id();
+            return l.withContent(l.kind(), text, m, l.data());
+        });
+    }
+
+    /** Every look as a small still picture of itself; a click applies it like the Look chip does. */
+    private int lookTiles(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w, String pre) {
+        List<String> all = HologramText.PRESETS;
+        int cols = 3, th = 30;
+        for (int i = 0; i < all.size(); i++) {
+            String name = all.get(i);
+            int px = x + (i % cols) * w / cols, pw = x + (i % cols + 1) * w / cols - px - 2;
+            int py = y + (i / cols) * (th + 2);
+            boolean on = name.equals(pre);
+            boolean hover = mx >= px && mx < px + pw && my >= py && my < py + th;
+            g.fill(px, py, px + pw, py + th, hover ? 0xFF1A2230 : 0xFF0B0F14);
+            if (py + th > this.hitClipTop && py < this.hitClipBottom)
+                HologramTextRenderer.drawPreview(g, name, px + 2, py + 2, pw - 4, th - 12);
+            String label = this.font.plainSubstrByWidth(name, pw - 4);
+            g.drawString(this.font, label, px + (pw - this.font.width(label)) / 2, py + th - 9, on ? ACCENT : MUTED, false);
+            if (on)
+                outline(g, px, py, pw, th, ACCENT);
+            else if (hover)
+                outline(g, px, py, pw, th, 0x60FFFFFF);
+            Hit h = hit(px, py, pw, th);
+            h.click = () -> applyLook(sel, name);
+            h.tooltip = "Look tile: " + name;
+        }
+        return y + ((all.size() + cols - 1) / cols) * (th + 2) + 3;
+    }
+
+    private static final String[] LINE_SIZES = { "0.6", "1", "1.4", "1.8" };
+
+    /** One row per text line (up to four): its size and colour, stored as "|"-lists in lsize / lcolor. */
+    private int lineRows(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
+        textHeading(g, "LINES", x, y);
+        y += 11;
+        int n = Math.min(4, layer.id().split("\\\\n", -1).length);
+        String[] sizes = layer.props().getOrDefault("lsize", "").split("\\|", -1);
+        String[] colours = layer.props().getOrDefault("lcolor", "").split("\\|", -1);
+        String[] names = { "S", "M", "L", "XL" };
+        for (int i = 0; i < n; i++) {
+            int line = i;
+            g.drawString(this.font, "Line " + (i + 1), x, y + 3, MUTED, false);
+            String cur = i < sizes.length && !sizes[i].isBlank() ? sizes[i] : "1";
+            float curF;
+            try {
+                curF = Float.parseFloat(cur);
+            } catch (NumberFormatException e) {
+                curF = 1.0F;
+            }
+            int cx = x + LABEL_W, all = w - LABEL_W - 24;
+            for (int k = 0; k < LINE_SIZES.length; k++) {
+                String v = LINE_SIZES[k];
+                int px = cx + k * all / LINE_SIZES.length, pw = cx + (k + 1) * all / LINE_SIZES.length - px - 2;
+                chip(g, mx, my, px, y, pw, names[k], Math.abs(curF - Float.parseFloat(v)) < 0.05F, () -> {
+                    this.editor.creatorPushUndo();
+                    setListProp(layer, sel, "lsize", line, v, n, "1");
+                }).tooltip = "Line " + (i + 1) + " size: " + names[k];
+            }
+            String col = i < colours.length && !colours[i].isBlank() ? colours[i] : layer.props().getOrDefault("color", "FFFFFF");
+            int rgb;
+            try {
+                rgb = Integer.parseInt(col.startsWith("#") ? col.substring(1) : col, 16) & 0xFFFFFF;
+            } catch (NumberFormatException e) {
+                rgb = 0xFFFFFF;
+            }
+            int sx = x + w - 22;
+            g.fill(sx, y + 1, sx + 22, y + ROW - 2, 0xFF000000 | rgb);
+            outline(g, sx, y, 22, ROW - 1, 0x60FFFFFF);
+            int at = -1;
+            for (int k = 0; k < TEXT_COLOURS.length; k++)
+                if (TEXT_COLOURS[k].equalsIgnoreCase(col))
+                    at = k;
+            String next = TEXT_COLOURS[(at + 1) % TEXT_COLOURS.length];
+            Hit h = hit(sx, y, 22, ROW - 1);
+            h.click = () -> {
+                this.editor.creatorPushUndo();
+                setListProp(layer, sel, "lcolor", line, next, n, "");
+            };
+            h.tooltip = String.format(Locale.ROOT, "Line %d colour: #%06X. Click for the next colour.", i + 1, rgb);
+            y += ROW + 1;
+        }
+        return y + 1;
+    }
+
+    private void setListProp(HologramLayer layer, int sel, String key, int index, String value, int n, String def) {
+        String[] old = layer.props().getOrDefault(key, "").split("\\|", -1);
+        String[] out = new String[Math.max(n, index + 1)];
+        for (int i = 0; i < out.length; i++)
+            out[i] = i < old.length && !old[i].isBlank() ? old[i] : def;
+        out[index] = value;
+        setProp(sel, key, String.join("|", out));
     }
 
     private int motionTab(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
@@ -1268,6 +1384,8 @@ public final class HologramCreatorScreen extends Screen {
                         + (tile ? "; slide / rise move the pattern" : ""));
         if (isSet(layer, "banim", "none"))
             y = propSlider(g, mx, my, layer, sel, x, y, w, "Speed", "bas", 1.0F, 0.1F, 6.0F, 0.1F, "Board animation speed.");
+        y = seg(g, mx, my, layer, sel, x, y, w, "Music", "bsync", "none", "none|beat|bass|level", "Off|Beat|Bass|Level", 4,
+                "The board flashes with music playing nearby (jukebox, music, or system audio when it is on in the audio settings); shine, scan and chase grow with it");
         return y;
     }
 
