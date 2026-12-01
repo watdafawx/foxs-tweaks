@@ -242,6 +242,15 @@ neoForge {
             systemProperty 'foxstweaks.hologramImageCheck', 'true'
         }
 
+        // Dev-only check of in-game animation trimming and the restyled picture library (client/dev/HologramTrimCheck):
+        // imports a GIF longer than maxSeconds, trims to a middle range, verifies stored frames/duration/pixels on server,
+        // checks explicit Trim + Cancel on a short GIF, and screenshots scales 2-4. Report in run-hologram-trim/.
+        hologramTrimCheck {
+            client()
+            gameDirectory = file('run-hologram-trim')
+            systemProperty 'foxstweaks.hologramTrimCheck', 'true'
+        }
+
         // Dev-only check of MODEL hologram layers (client/dev/HologramModelCheck): bbmodel + glb uploads, refusal of
         // junk, client decode, drawing and animation. Report in run-hologram-model/.
         hologramModelCheck {

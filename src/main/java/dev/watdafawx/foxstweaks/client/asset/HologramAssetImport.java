@@ -4,6 +4,7 @@ import dev.watdafawx.foxstweaks.hologram.asset.AssetLimits;
 import dev.watdafawx.foxstweaks.hologram.asset.AssetPayload;
 import net.minecraft.client.Minecraft;
 
+import javax.annotation.Nullable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -48,16 +49,37 @@ public final class HologramAssetImport {
         return BUSY.get() || HologramAssets.uploading();
     }
 
+    /** Details handed to the in-game trim screen before uploading an animation or video. */
+    public record TrimRequest(String name, String folder, byte[] rawBytes, boolean video,
+                              @Nullable HologramAssetFit.DecodedAnimation animation, int durationMs,
+                              AssetLimits limits, HologramAssets.UploadListener listener) {
+    }
+
+    /** Called on the client thread when an upload needs (or requested) trimming first. */
+    @FunctionalInterface
+    public interface TrimPrompt {
+        void open(TrimRequest request);
+    }
+
     /**
      * Starts importing {@code source}: a file path (a quoted path from "Copy as path" is fine), a {@code file:} address
      * dropped from a browser, or an {@code http(s)} address. Returns false when something is already in progress.
      */
     public static boolean start(String source, HologramAssets.UploadListener listener) {
-        return start(source, "", listener);
+        return start(source, "", false, null, listener);
     }
 
     public static boolean start(String source, String folder, HologramAssets.UploadListener listener) {
-        String text = source.trim();
+        return start(source, folder, false, null, listener);
+    }
+
+    /**
+     * Imports {@code source}, invoking {@code onTrim} on the client thread whenever an animation or video exceeds
+     * the server's {@code maxSeconds} (or whenever {@code forceTrim} is true for an animation or video).
+     */
+    public static boolean start(String source, String folder, boolean forceTrim, @Nullable TrimPrompt onTrim,
+                                HologramAssets.UploadListener listener) {
+        String text = source == null ? "" : source.trim();
         if (text.length() >= 2 && text.startsWith("\"") && text.endsWith("\""))
             text = text.substring(1, text.length() - 1).trim();
         if (text.isEmpty()) {
@@ -84,7 +106,20 @@ public final class HologramAssetImport {
             }
             byte[] data = loaded.bytes;
             String note = "";
-            if (!loaded.video && !loaded.model) {
+            AssetLimits lim = limits();
+            int maxMs = Math.max(1, lim.seconds()) * 1000;
+
+            if (loaded.video) {
+                int durMs = VideoDuration.probeMs(data);
+                if (onTrim != null && (forceTrim || durMs > maxMs)) {
+                    TrimRequest req = new TrimRequest(loaded.name, cleanFolder, data, true, null, durMs, lim, listener);
+                    Minecraft.getInstance().execute(() -> {
+                        BUSY.set(false);
+                        onTrim.open(req);
+                    });
+                    return;
+                }
+            } else if (!loaded.model) {
                 if (isWebp(data)) {
                     String msg = "WebP is not supported in game. Convert to PNG or GIF, or use the web editor.";
                     Minecraft.getInstance().execute(() -> {
@@ -93,12 +128,27 @@ public final class HologramAssetImport {
                     });
                     return;
                 }
+                HologramAssetFit.DecodedAnimation anim = null;
                 try {
-                    HologramAssetFit.Result fitted = HologramAssetFit.fit(data, limits());
+                    anim = HologramAssetFit.decodeAnimation(data);
+                } catch (IOException | RuntimeException | OutOfMemoryError ignored) {
+                }
+                if (anim != null && onTrim != null && (forceTrim || anim.totalMs() > maxMs)) {
+                    TrimRequest req = new TrimRequest(loaded.name, cleanFolder, data, false, anim, anim.totalMs(), lim, listener);
+                    Minecraft.getInstance().execute(() -> {
+                        BUSY.set(false);
+                        onTrim.open(req);
+                    });
+                    return;
+                }
+                try {
+                    HologramAssetFit.Result fitted = anim != null && anim.apng()
+                            ? HologramAssetFit.fitAnimationRange(anim, 0, anim.totalMs(), lim)
+                            : HologramAssetFit.fit(data, lim);
                     data = fitted.bytes();
                     note = fitted.note();
                 } catch (IOException | RuntimeException | OutOfMemoryError e) {
-                    // Unreadable here (WebP, odd formats): let the server decide on the original bytes.
+                    // Unreadable here (odd formats): let the server decide on the original bytes.
                     data = loaded.bytes;
                 }
             }
@@ -121,6 +171,59 @@ public final class HologramAssetImport {
                 }
             });
         }, "FoxsTweaks asset import");
+        t.setDaemon(true);
+        t.start();
+        return true;
+    }
+
+    /** Fits and uploads a clip chosen in the in-game trim screen. Returns false if another upload is running. */
+    public static boolean uploadTrimmed(TrimRequest req, int startMs, int lengthMs) {
+        if (busy()) {
+            req.listener().done(false, "Another upload is still running");
+            return false;
+        }
+        int maxMs = Math.max(1, req.limits().seconds()) * 1000;
+        int start = Math.max(0, startMs);
+        int len = Math.max(100, Math.min(lengthMs, maxMs));
+        String finalName = req.folder().isEmpty() ? req.name() : req.folder() + "/" + req.name();
+
+        if (req.video()) {
+            try {
+                HologramAssets.uploadBytes(finalName, req.rawBytes(), AssetPayload.MODE_VIDEO, start, len, req.listener());
+            } catch (IOException e) {
+                req.listener().done(false, e.getMessage());
+            }
+            return true;
+        }
+
+        HologramAssetFit.DecodedAnimation anim = req.animation();
+        if (anim == null) {
+            req.listener().done(false, "No animation frames to trim");
+            return false;
+        }
+        BUSY.set(true);
+        req.listener().progress(0, "trimming");
+        Thread t = new Thread(() -> {
+            try {
+                HologramAssetFit.Result fitted = HologramAssetFit.fitAnimationRange(anim, start, len, req.limits());
+                Minecraft.getInstance().execute(() -> {
+                    BUSY.set(false);
+                    try {
+                        if (!fitted.note().isEmpty())
+                            req.listener().progress(0, fitted.note());
+                        HologramAssets.uploadBytes(finalName, fitted.bytes(), AssetPayload.MODE_BUNDLE, req.listener());
+                    } catch (IOException e) {
+                        req.listener().done(false, e.getMessage());
+                    }
+                });
+            } catch (IOException | RuntimeException | OutOfMemoryError e) {
+                String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                Minecraft.getInstance().execute(() -> {
+                    BUSY.set(false);
+                    req.listener().done(false, message);
+                });
+            }
+        }, "FoxsTweaks asset trim");
         t.setDaemon(true);
         t.start();
         return true;

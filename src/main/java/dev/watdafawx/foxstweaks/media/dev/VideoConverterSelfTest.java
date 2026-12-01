@@ -75,6 +75,8 @@ public final class VideoConverterSelfTest {
         Path video = makeTestVideo(ffmpeg.get(), temp);
         checkConversion(ffmpeg.get(), video, temp);
         checkDurationCut(video, temp);
+        checkTrimWindow(ffmpeg.get(), temp);
+        checkTrimClamping(ffmpeg.get(), video, temp);
         checkFrameCap(video, temp);
         checkByteCap(video, temp);
         checkTimeout(ffmpeg.get(), video, temp);
@@ -239,6 +241,88 @@ public final class VideoConverterSelfTest {
         } else {
             fail("cuts the video at maxSeconds", result.frames().size() + " frames (" + expected + " expected), "
                     + result.width() + "x" + result.height());
+        }
+    }
+
+    private static Path makeColorBandVideo(FfmpegLocator.Ffmpeg ffmpeg, Path temp) throws Exception {
+        Path video = temp.resolve("bands.mp4");
+        Path log = temp.resolve("bands.log");
+        List<String> args = List.of(
+                "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+                "-f", "lavfi", "-i", "color=c=0xFF0000:s=160x120:r=20:d=2",
+                "-f", "lavfi", "-i", "color=c=0x00FF00:s=160x120:r=20:d=2",
+                "-f", "lavfi", "-i", "color=c=0x0000FF:s=160x120:r=20:d=2",
+                "-filter_complex", "[0:v][1:v][2:v]concat=n=3:v=1:a=0[v]",
+                "-map", "[v]", "-c:v", "mpeg4", "-q:v", "2", "-pix_fmt", "yuv420p",
+                video.toString());
+        int exit = runProcess(ffmpeg.path(), args, log);
+        if (exit != 0 || !Files.isRegularFile(video)) {
+            throw new IOException("could not build color-band video (exit " + exit + "): " + Files.readString(log));
+        }
+        return video;
+    }
+
+    private static void checkTrimWindow(FfmpegLocator.Ffmpeg ffmpeg, Path temp) throws Exception {
+        Path bands = makeColorBandVideo(ffmpeg, temp);
+        VideoConverter converter = new VideoConverter(new FfmpegLocator(""), new MediaSettings(true, "", 60));
+        VideoConverter.Limits limits = new VideoConverter.Limits(128, 10, 10, 8L * 1024 * 1024, 1024);
+        VideoConverter.Trim trim = new VideoConverter.Trim(2500, 1500);
+
+        List<String> argv = VideoConverter.arguments(ffmpeg, bands, temp.resolve("frame_%04d.jpg"), limits, trim, List.of());
+        int ssIdx = argv.indexOf("-ss");
+        int iIdx = argv.indexOf("-i");
+        int tIdx = argv.indexOf("-t");
+        boolean argvOk = ssIdx >= 0 && ssIdx < iIdx && "2.500".equals(argv.get(ssIdx + 1))
+                && tIdx > iIdx && "1.500".equals(argv.get(tIdx + 1));
+        if (argvOk) {
+            pass("trim places -ss before -i and -t length after -i", argv.subList(ssIdx, tIdx + 2).toString());
+        } else {
+            fail("trim places -ss before -i and -t length after -i", argv.toString());
+        }
+
+        var startRes = converter.convert(bands, temp.resolve("out-band-start"),
+                new VideoConverter.Limits(128, 10, 1, 8L * 1024 * 1024, 1024));
+        var trimRes = converter.convert(bands, temp.resolve("out-band-trim"), limits, trim);
+        if (!startRes.ok() || !trimRes.ok()) {
+            fail("trims middle window of a 6 s video", "start=" + startRes.error() + " trim=" + trimRes.error());
+            return;
+        }
+
+        int n = trimRes.frames().size();
+        if (n >= 12 && n <= 17) {
+            pass("trimmed video frame count matches 1.5 s at 10 fps", n + " frames");
+        } else {
+            fail("trimmed video frame count matches 1.5 s at 10 fps", n + " frames (expected ~15)");
+        }
+
+        var firstStart = javax.imageio.ImageIO.read(startRes.frames().get(0).toFile());
+        var firstTrim = javax.imageio.ImageIO.read(trimRes.frames().get(0).toFile());
+        int rgb0 = firstStart.getRGB(firstStart.getWidth() / 2, firstStart.getHeight() / 2);
+        int rgbT = firstTrim.getRGB(firstTrim.getWidth() / 2, firstTrim.getHeight() / 2);
+        boolean startRed = ((rgb0 >> 16) & 0xFF) > 180 && ((rgb0 >> 8) & 0xFF) < 80;
+        boolean trimGreen = ((rgbT >> 8) & 0xFF) > 150 && ((rgbT >> 16) & 0xFF) < 80 && (rgbT & 0xFF) < 80;
+        if (startRed && trimGreen) {
+            pass("trimmed first frame lands in the sought window (green vs untrimmed red)",
+                    String.format("start=#%06X trim=#%06X", rgb0 & 0xFFFFFF, rgbT & 0xFFFFFF));
+        } else {
+            fail("trimmed first frame lands in the sought window (green vs untrimmed red)",
+                    String.format("start=#%06X trim=#%06X", rgb0 & 0xFFFFFF, rgbT & 0xFFFFFF));
+        }
+    }
+
+    private static void checkTrimClamping(FfmpegLocator.Ffmpeg ffmpeg, Path video, Path temp) {
+        VideoConverter.Limits limits = new VideoConverter.Limits(128, 10, 2, 8L * 1024 * 1024, 1024);
+        VideoConverter.Trim hostile = new VideoConverter.Trim(-5000, 999_000);
+        VideoConverter.Trim clamped = hostile.clamped(limits.maxSeconds());
+        List<String> argv = VideoConverter.arguments(ffmpeg, video, temp.resolve("frame_%04d.jpg"), limits, hostile, List.of());
+        int tIdx = argv.indexOf("-t");
+        boolean ok = clamped.startMs() == 0 && clamped.lengthMs() == 2000
+                && !argv.contains("-ss") && tIdx >= 0 && "2".equals(argv.get(tIdx + 1))
+                && new VideoConverter.Trim(0, 10).clamped(2).lengthMs() == VideoConverter.Trim.MIN_LENGTH_MS;
+        if (ok) {
+            pass("trim clamps negative start and over-cap length", "clamped=" + clamped + " -t=" + argv.get(tIdx + 1));
+        } else {
+            fail("trim clamps negative start and over-cap length", "clamped=" + clamped + " argv=" + argv);
         }
     }
 

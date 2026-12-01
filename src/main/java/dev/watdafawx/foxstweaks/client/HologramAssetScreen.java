@@ -8,6 +8,8 @@ import dev.watdafawx.foxstweaks.client.asset.HologramAssetSearch;
 import dev.watdafawx.foxstweaks.client.asset.HologramAssets;
 import dev.watdafawx.foxstweaks.client.asset.HologramPackZip;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
+import dev.watdafawx.foxstweaks.hologram.HologramNetwork;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
@@ -17,6 +19,7 @@ import net.minecraft.util.Mth;
 import org.lwjgl.glfw.GLFW;
 
 import javax.annotation.Nullable;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -26,37 +29,24 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /**
- * The world's asset library (pictures, GIFs, converted videos, 3D models) with folders &amp; drag-and-drop,
- * drop-a-{@code .zip} pack browser, and keyless online CDN lookup (Wallhaven, Wikimedia Commons, Openverse,
- * Khronos glTF-Sample-Assets, Poly Haven CC0).
+ * The world's asset library (pictures, GIFs, converted videos, 3D models) in the simple hologram editor look,
+ * with folders &amp; drag-and-drop, drop-a-{@code .zip} pack browser, in-game trim before upload, and keyless
+ * online CDN lookup.
  *
  * <p>It owns no hologram state: it only calls {@link HologramScreen#creatorAddLayer} and goes back to its caller.
  */
 public final class HologramAssetScreen extends Screen {
-    private static final int PANEL = 0xF00B1118;
-    private static final int PANEL_EDGE = 0xFF1E2733;
-    private static final int TILE = 0xFF121A24;
-    private static final int TILE_HOVER = 0xFF1B2735;
     private static final int FOLDER_BG = 0xFF1A222E;
     private static final int FOLDER_GOLD = 0xFFE6B450;
-    private static final int ACCENT = 0xFF4CC9F0;
-    private static final int TEXT = 0xFFE8EDF5;
-    private static final int MUTED = 0xFF8B97A8;
-    private static final int FAINT = 0xFF5A6575;
-    private static final int BAD = 0xFFFF6B6B;
-    private static final int GOOD = 0xFF7DDC8B;
-    private static final int DIM = 0x99000000;
 
-    private static final int CELL = 64;
     private static final int GAP = 6;
     private static final int LABEL = 20;
-
     private static final String[] TABS = { "World", "Images", "GIFs", "3D" };
 
     /** Empty user-created folders kept across screen opens in the current session. */
     private static final Set<String> EMPTY_FOLDERS = new LinkedHashSet<>();
 
-    private record Asset(String id, String name, String type, int width, int height, int frames) {
+    private record Asset(String id, String name, String type, int width, int height, int frames, long durationMs) {
         String folder() {
             int slash = this.name.indexOf('/');
             return slash > 0 ? this.name.substring(0, slash) : "";
@@ -76,6 +66,7 @@ public final class HologramAssetScreen extends Screen {
     private final Screen returnTo;
     private final List<Asset> assets = new ArrayList<>();
     private final String firstImport;
+    private final List<HologramUi.Hit> hits = new ArrayList<>();
 
     private int activeTab = 0; // 0 = World, 1 = Images, 2 = GIFs, 3 = 3D
     private HologramPackZip.Pack activePack = null;
@@ -85,6 +76,7 @@ public final class HologramAssetScreen extends Screen {
     private int packQueueFailed = 0;
     private String currentFolder = "";
     private boolean creatingFolder = false;
+    private boolean trimOnDrop = false;
     private List<HologramAssetSearch.Result> onlineResults = List.of();
     private boolean onlineLoading = false;
     private String lastOnlineKey = "";
@@ -101,9 +93,9 @@ public final class HologramAssetScreen extends Screen {
     private boolean loading = true;
     private int total;
     private String status = "";
-    private int statusColour = MUTED;
+    private int statusColour = HologramUi.MUTED;
     private double scroll;
-    private int px0, py0, px1, py1, gridTop, gridBottom, cols;
+    private int px0, py0, px1, py1, gridTop, gridBottom, cols, cell;
     private boolean opened;
 
     /** {@code firstImport}: a path to upload as soon as the screen is up (a file dropped on the Creator). May be null. */
@@ -116,28 +108,33 @@ public final class HologramAssetScreen extends Screen {
 
     @Override
     protected void init() {
-        int w = Math.min(this.width - 16, 404);
-        int h = this.height - 24;
+        int marginX = 8;
+        int marginY = this.height < 290 ? 6 : 12;
+        int w = Math.min(this.width - marginX * 2, 464);
+        int h = this.height - marginY * 2;
         this.px0 = (this.width - w) / 2;
-        this.py0 = 12;
+        this.py0 = marginY;
         this.px1 = this.px0 + w;
         this.py1 = this.py0 + h;
-        this.gridTop = this.py0 + 24;
-        this.gridBottom = this.py1 - 50;
-        this.cols = Math.max(1, (w - 12 + GAP) / (CELL + GAP));
+        this.cell = this.height < 290 ? 56 : 64;
+        this.gridTop = this.py0 + 26;
+        this.gridBottom = this.py1 - 52;
+        this.cols = Math.max(1, (w - 16 + GAP) / (this.cell + GAP));
 
+        int footerButtonsW = 42 + 3 + 34 + 3 + 48; // Stream + Trim + Upload
+        int sourceW = Math.max(60, w - 16 - footerButtonsW - 4);
         String keep = this.source == null ? "" : this.source.getValue();
-        this.source = new EditBox(this.font, this.px0 + 8, this.py1 - 36, w - 16 - 104, 14, Component.literal("Path or address"));
+        this.source = new EditBox(this.font, this.px0 + 8, this.py1 - 36, sourceW, 14, Component.literal("Path or address"));
         this.source.setMaxLength(1024);
-        this.source.setHint(Component.literal("File path or http(s) address"));
+        this.source.setHint(Component.literal(this.creatingFolder ? "Folder name (Enter to create)" : "File path or http(s) address"));
         this.source.setValue(keep);
         this.addRenderableWidget(this.source);
 
         int searchX = tabEndX() + 6;
-        int rightBtnW = 42;
-        int searchW = Math.max(54, this.px1 - 8 - rightBtnW - 4 - searchX);
+        int rightReserve = 42 + 4 + 14 + 4; // action button + close button
+        int searchW = Math.max(50, this.px1 - 8 - rightReserve - searchX);
         String keepSearch = this.search == null ? "" : this.search.getValue();
-        this.search = new EditBox(this.font, searchX, this.py0 + 4, searchW, 14, Component.literal("Search"));
+        this.search = new EditBox(this.font, searchX, this.py0 + 5, searchW, 14, Component.literal("Search"));
         this.search.setMaxLength(64);
         this.search.setHint(Component.literal("Search"));
         this.search.setValue(keepSearch);
@@ -151,7 +148,7 @@ public final class HologramAssetScreen extends Screen {
             this.opened = true;
             reload();
             if (this.firstImport != null && !this.firstImport.isEmpty())
-                startImport(this.firstImport);
+                startImport(this.firstImport, false);
         }
     }
 
@@ -170,8 +167,24 @@ public final class HologramAssetScreen extends Screen {
         return tabX(TABS.length - 1) + tabW(TABS.length - 1);
     }
 
+    private int closeBtnX() {
+        return this.px1 - 8 - 14;
+    }
+
     private int rightBtnX() {
-        return this.px1 - 8 - 42;
+        return closeBtnX() - 4 - 42;
+    }
+
+    private int uploadX() {
+        return this.px1 - 8 - 48;
+    }
+
+    private int trimX() {
+        return uploadX() - 3 - 34;
+    }
+
+    private int streamX() {
+        return trimX() - 3 - 42;
     }
 
     private void selectTab(int tab) {
@@ -214,19 +227,19 @@ public final class HologramAssetScreen extends Screen {
         this.onlineLoading = true;
         this.onlineResults = List.of();
         this.scroll = 0;
-        say("Searching " + kind.label + "...", MUTED);
+        say("Searching " + kind.label + "...", HologramUi.MUTED);
         HologramAssetSearch.search(kind, q, results -> {
             if (!key.equals(this.lastOnlineKey))
                 return;
             this.onlineLoading = false;
             this.onlineResults = results;
             say(results.isEmpty() ? "No online results for '" + q + "'."
-                    : results.size() + " results. Click to import, Shift+click to stream.", MUTED);
+                    : results.size() + " results. Click to import, Shift+click to stream.", HologramUi.MUTED);
         }, err -> {
             if (!key.equals(this.lastOnlineKey))
                 return;
             this.onlineLoading = false;
-            say("Search failed: " + err, BAD);
+            say("Search failed: " + err, HologramUi.DANGER);
         });
     }
 
@@ -240,7 +253,7 @@ public final class HologramAssetScreen extends Screen {
         HologramAssets.requestListing(offset, json -> {
             if (json.has("error")) {
                 this.loading = false;
-                say(json.get("error").getAsString(), BAD);
+                say(json.get("error").getAsString(), HologramUi.DANGER);
                 return;
             }
             this.canUpload = !json.has("canUpload") || json.get("canUpload").getAsBoolean();
@@ -251,9 +264,14 @@ public final class HologramAssetScreen extends Screen {
             JsonArray entries = json.has("entries") ? json.getAsJsonArray("entries") : new JsonArray();
             for (JsonElement e : entries) {
                 JsonObject o = e.getAsJsonObject();
-                this.assets.add(new Asset(o.get("id").getAsString(), o.has("name") ? o.get("name").getAsString() : "",
-                        o.has("type") ? o.get("type").getAsString() : "", o.has("width") ? o.get("width").getAsInt() : 0,
-                        o.has("height") ? o.get("height").getAsInt() : 0, o.has("frames") ? o.get("frames").getAsInt() : 1));
+                this.assets.add(new Asset(
+                        o.get("id").getAsString(),
+                        o.has("name") ? o.get("name").getAsString() : "",
+                        o.has("type") ? o.get("type").getAsString() : "",
+                        o.has("width") ? o.get("width").getAsInt() : 0,
+                        o.has("height") ? o.get("height").getAsInt() : 0,
+                        o.has("frames") ? o.get("frames").getAsInt() : 1,
+                        o.has("durationMs") ? o.get("durationMs").getAsLong() : 0L));
             }
             if (!entries.isEmpty() && this.assets.size() < this.total)
                 page(this.assets.size());
@@ -271,12 +289,17 @@ public final class HologramAssetScreen extends Screen {
         return new HologramAssets.UploadListener() {
             @Override
             public void progress(int percent, String stage) {
-                say(stage.equals("downloading") ? "Downloading..." : "Uploading " + percent + "% (" + stage + ")", MUTED);
+                String msg = switch (stage) {
+                    case "downloading" -> "Downloading...";
+                    case "trimming" -> "Trimming frames...";
+                    default -> "Uploading " + percent + "% (" + stage + ")";
+                };
+                say(msg, HologramUi.MUTED);
             }
 
             @Override
             public void done(boolean ok, String message) {
-                say(ok ? "Added to the library. Click it to use it." : message, ok ? GOOD : BAD);
+                say(ok ? "Added to the library. Click it to use it." : message, ok ? HologramUi.GOOD : HologramUi.DANGER);
                 if (ok) {
                     if (HologramAssetScreen.this.source != null)
                         HologramAssetScreen.this.source.setValue("");
@@ -288,23 +311,53 @@ public final class HologramAssetScreen extends Screen {
         };
     }
 
+    private void openTrim(HologramAssetImport.TrimRequest req) {
+        if (this.minecraft == null)
+            return;
+        this.minecraft.setScreen(new HologramTrimScreen(req, this, () -> say("Trim cancelled.", HologramUi.MUTED)));
+    }
+
     private void startImport(String text) {
+        boolean force = this.trimOnDrop;
+        this.trimOnDrop = false;
+        startImport(text, force);
+    }
+
+    private void startImport(String text, boolean forceTrim) {
         String trimmed = text == null ? "" : text.trim();
         if (trimmed.length() >= 2 && trimmed.startsWith("\"") && trimmed.endsWith("\""))
             trimmed = trimmed.substring(1, trimmed.length() - 1).trim();
         if (trimmed.toLowerCase(Locale.ROOT).endsWith(".zip") && !trimmed.toLowerCase(Locale.ROOT).startsWith("http")) {
             try {
                 Path zp = trimmed.toLowerCase(Locale.ROOT).startsWith("file:") ? Path.of(java.net.URI.create(trimmed)) : Path.of(trimmed);
-                if (java.nio.file.Files.isRegularFile(zp)) {
+                if (Files.isRegularFile(zp)) {
                     openZipPack(zp);
                     return;
                 }
             } catch (RuntimeException ignored) {
             }
         }
-        boolean started = HologramAssetImport.start(text, this.currentFolder, uploadListener(true));
+        boolean started = HologramAssetImport.start(text, this.currentFolder, forceTrim, this::openTrim, uploadListener(true));
         if (!started)
-            say("Another upload is still running", BAD);
+            say("Another upload is still running", HologramUi.DANGER);
+    }
+
+    private void onTrimButton() {
+        if (!this.canUpload) {
+            say("This server does not let you upload", HologramUi.DANGER);
+            return;
+        }
+        String raw = this.source == null ? "" : this.source.getValue().trim();
+        if (!raw.isEmpty()) {
+            this.trimOnDrop = false;
+            startImport(raw, true);
+        } else {
+            this.trimOnDrop = !this.trimOnDrop;
+            say(this.trimOnDrop
+                    ? "Trim on: drop a GIF or video (or enter a path) to trim before upload."
+                    : "Auto-trim: animations/videos over server limit open the trimmer.",
+                    this.trimOnDrop ? HologramUi.ACCENT : HologramUi.MUTED);
+        }
     }
 
     private void beginCreateFolder() {
@@ -317,7 +370,7 @@ public final class HologramAssetScreen extends Screen {
             this.setFocused(this.source);
             this.source.setFocused(true);
         }
-        say("Type a folder name below and press Enter (or click Create).", ACCENT);
+        say("Type a folder name below and press Enter (or click Create).", HologramUi.ACCENT);
     }
 
     private void confirmCreateFolder() {
@@ -329,13 +382,13 @@ public final class HologramAssetScreen extends Screen {
             this.source.setHint(Component.literal("File path or http(s) address"));
         }
         if (clean.isEmpty()) {
-            say("Folder name cannot be empty.", BAD);
+            say("Folder name cannot be empty.", HologramUi.DANGER);
             return;
         }
         EMPTY_FOLDERS.add(clean);
         this.currentFolder = "";
         this.scroll = 0;
-        say("Created folder '" + clean + "'. Drag assets onto it to organize.", GOOD);
+        say("Created folder '" + clean + "'. Drag assets onto it to organize.", HologramUi.GOOD);
     }
 
     private void moveAssetToFolder(Asset asset, String targetFolder) {
@@ -346,10 +399,10 @@ public final class HologramAssetScreen extends Screen {
             return;
         HologramAssets.requestRename(asset.id(), newName, err -> {
             if (err == null) {
-                say(clean.isEmpty() ? "Moved '" + base + "' to root." : "Moved '" + base + "' into " + clean + ".", GOOD);
+                say(clean.isEmpty() ? "Moved '" + base + "' to root." : "Moved '" + base + "' into " + clean + ".", HologramUi.GOOD);
                 reload();
             } else {
-                say(err, BAD);
+                say(err, HologramUi.DANGER);
             }
         });
     }
@@ -362,17 +415,17 @@ public final class HologramAssetScreen extends Screen {
                 inside.add(a);
         }
         if (inside.isEmpty()) {
-            say("Removed empty folder '" + folder + "'.", GOOD);
+            say("Removed empty folder '" + folder + "'.", HologramUi.GOOD);
             return;
         }
-        say("Deleting " + inside.size() + " asset(s) in '" + folder + "'...", MUTED);
+        say("Deleting " + inside.size() + " asset(s) in '" + folder + "'...", HologramUi.MUTED);
         deleteNextInFolder(inside, 0, folder, 0, 0);
     }
 
     private void deleteNextInFolder(List<Asset> list, int idx, String folder, int deleted, int kept) {
         if (idx >= list.size()) {
             say("Deleted folder '" + folder + "' (" + deleted + " removed"
-                    + (kept > 0 ? ", " + kept + " in use kept" : "") + ").", kept > 0 ? MUTED : GOOD);
+                    + (kept > 0 ? ", " + kept + " in use kept" : "") + ").", kept > 0 ? HologramUi.MUTED : HologramUi.GOOD);
             reload();
             return;
         }
@@ -389,12 +442,12 @@ public final class HologramAssetScreen extends Screen {
         if (this.activePack == null)
             return;
         if (!this.canUpload) {
-            say("This server does not let you upload", BAD);
+            say("This server does not let you upload", HologramUi.DANGER);
             return;
         }
         if (!this.packQueue.isEmpty()) {
             this.packQueue.clear();
-            say("Cancelled batch import.", MUTED);
+            say("Cancelled batch import.", HologramUi.MUTED);
             return;
         }
         List<HologramPackZip.Entry> targets = visiblePackEntries();
@@ -421,18 +474,18 @@ public final class HologramAssetScreen extends Screen {
                 this.scroll = 0;
                 reload();
                 say("Imported " + okCount + " model(s) into '" + folder + "'"
-                        + (failCount > 0 ? " (" + failCount + " skipped)" : "."), failCount > 0 ? MUTED : GOOD);
+                        + (failCount > 0 ? " (" + failCount + " skipped)" : "."), failCount > 0 ? HologramUi.MUTED : HologramUi.GOOD);
             }
             return;
         }
         HologramPackZip.Entry next = this.packQueue.remove(0);
         int num = this.packQueueDone + this.packQueueFailed + 1;
-        int total = this.packQueueTotal;
-        say("Importing " + num + "/" + total + ": " + next.name() + "...", MUTED);
+        int totalCount = this.packQueueTotal;
+        say("Importing " + num + "/" + totalCount + ": " + next.name() + "...", HologramUi.MUTED);
         boolean started = HologramPackZip.importEntry(this.activePack, next, new HologramAssets.UploadListener() {
             @Override
             public void progress(int percent, String stage) {
-                say("Importing " + num + "/" + total + ": " + next.name() + " (" + percent + "%)", MUTED);
+                say("Importing " + num + "/" + totalCount + ": " + next.name() + " (" + percent + "%)", HologramUi.MUTED);
             }
 
             @Override
@@ -442,49 +495,48 @@ public final class HologramAssetScreen extends Screen {
                 } else {
                     String low = message == null ? "" : message.toLowerCase(Locale.ROOT);
                     if (low.contains("rate limit")) {
-                        // Server still in cooldown between uploads; re-queue and wait 1s.
                         HologramAssetScreen.this.packQueue.add(0, next);
                         java.util.concurrent.CompletableFuture.delayedExecutor(1100, java.util.concurrent.TimeUnit.MILLISECONDS)
-                                .execute(() -> net.minecraft.client.Minecraft.getInstance().execute(HologramAssetScreen.this::pumpPackQueue));
+                                .execute(() -> Minecraft.getInstance().execute(HologramAssetScreen.this::pumpPackQueue));
                         return;
                     }
                     HologramAssetScreen.this.packQueueFailed++;
                     if (low.contains("cap") || low.contains("quota") || low.contains("permission") || low.contains("disconnected")) {
                         HologramAssetScreen.this.packQueue.clear();
-                        say("Stopped: " + message, BAD);
+                        say("Stopped: " + message, HologramUi.DANGER);
                         reload();
                         return;
                     }
                 }
                 java.util.concurrent.CompletableFuture.delayedExecutor(200, java.util.concurrent.TimeUnit.MILLISECONDS)
-                        .execute(() -> net.minecraft.client.Minecraft.getInstance().execute(HologramAssetScreen.this::pumpPackQueue));
+                        .execute(() -> Minecraft.getInstance().execute(HologramAssetScreen.this::pumpPackQueue));
             }
         });
         if (!started) {
             this.packQueue.add(0, next);
-            say("Waiting for current upload to finish...", MUTED);
+            say("Waiting for current upload to finish...", HologramUi.MUTED);
         }
     }
 
     private void openZipPack(Path zipPath) {
-        say("Scanning " + zipPath.getFileName() + "...", MUTED);
+        say("Scanning " + zipPath.getFileName() + "...", HologramUi.MUTED);
         Thread t = new Thread(() -> {
             try {
                 HologramPackZip.Pack pack = HologramPackZip.scan(zipPath);
-                net.minecraft.client.Minecraft.getInstance().execute(() -> {
+                Minecraft.getInstance().execute(() -> {
                     if (pack.entries().isEmpty()) {
-                        say("No .glb, .gltf, .obj, or .fbx models found in " + pack.packName(), BAD);
+                        say("No .glb, .gltf, .obj, or .fbx models found in " + pack.packName(), HologramUi.DANGER);
                     } else {
                         this.activePack = pack;
                         this.scroll = 0;
                         if (this.search != null)
                             this.search.setValue("");
-                        say(pack.entries().size() + " models in " + pack.packName() + ". Click to import into folder.", GOOD);
+                        say(pack.entries().size() + " models in " + pack.packName() + ". Click to import into folder.", HologramUi.GOOD);
                     }
                 });
             } catch (Exception e) {
                 String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-                net.minecraft.client.Minecraft.getInstance().execute(() -> say("Could not open zip: " + msg, BAD));
+                Minecraft.getInstance().execute(() -> say("Could not open zip: " + msg, HologramUi.DANGER));
             }
         }, "FoxsTweaks zip scan");
         t.setDaemon(true);
@@ -512,7 +564,7 @@ public final class HologramAssetScreen extends Screen {
         for (int i = 0; i < list.size(); i++) {
             int x = tileX(i);
             int y = tileY(i);
-            if (mx >= x && mx < x + CELL && my >= y && my < y + CELL + LABEL)
+            if (mx >= x && mx < x + this.cell && my >= y && my < y + this.cell + LABEL)
                 return list.get(i);
         }
         return null;
@@ -524,17 +576,16 @@ public final class HologramAssetScreen extends Screen {
             return;
         }
         if (!this.canUpload) {
-            if (!r.polyHaven()) {
+            if (!r.polyHaven())
                 startStream(r.downloadUrl());
-            } else {
-                say("Uploads are disabled on this server.", BAD);
-            }
+            else
+                say("Uploads are disabled on this server.", HologramUi.DANGER);
             return;
         }
         if (r.polyHaven()) {
             boolean started = HologramAssetSearch.importPolyHaven(r, uploadListener(true));
             if (!started)
-                say("Another upload is still running", BAD);
+                say("Another upload is still running", HologramUi.DANGER);
         } else {
             startImport(r.downloadUrl());
         }
@@ -548,18 +599,10 @@ public final class HologramAssetScreen extends Screen {
             startImport(files.get(0).toString());
     }
 
-    private int uploadX() {
-        return this.px1 - 8 - 48;
-    }
-
-    private int streamX() {
-        return uploadX() - 52;
-    }
-
     private void startStream(String raw) {
         String url = raw == null ? "" : raw.trim();
-        if (!dev.watdafawx.foxstweaks.hologram.HologramNetwork.isExternalUrl(url)) {
-            say("Enter an http:// or https:// URL to stream directly.", BAD);
+        if (!HologramNetwork.isExternalUrl(url)) {
+            say("Enter an http:// or https:// URL to stream directly.", HologramUi.DANGER);
             return;
         }
         String clean = url.split("\\?")[0].split("#")[0].toLowerCase(Locale.ROOT);
@@ -623,18 +666,18 @@ public final class HologramAssetScreen extends Screen {
     }
 
     private int tileX(int index) {
-        return this.px0 + 8 + (index % this.cols) * (CELL + GAP);
+        return this.px0 + 8 + (index % this.cols) * (this.cell + GAP);
     }
 
     private int tileY(int index) {
-        return this.gridTop + (index / this.cols) * (CELL + LABEL + GAP) - (int) this.scroll;
+        return this.gridTop + (index / this.cols) * (this.cell + LABEL + GAP) - (int) this.scroll;
     }
 
     private int contentHeight() {
         int count = this.activePack != null ? visiblePackEntries().size()
                 : (this.activeTab == 0 ? worldGridItems().size() : this.onlineResults.size());
         int rows = (count + this.cols - 1) / this.cols;
-        return rows * (CELL + LABEL + GAP);
+        return rows * (this.cell + LABEL + GAP);
     }
 
     @Nullable
@@ -645,7 +688,7 @@ public final class HologramAssetScreen extends Screen {
         for (int i = 0; i < list.size(); i++) {
             int x = tileX(i);
             int y = tileY(i);
-            if (mx >= x && mx < x + CELL && my >= y && my < y + CELL + LABEL)
+            if (mx >= x && mx < x + this.cell && my >= y && my < y + this.cell + LABEL)
                 return list.get(i);
         }
         return null;
@@ -657,7 +700,7 @@ public final class HologramAssetScreen extends Screen {
         for (int i = 0; i < this.onlineResults.size(); i++) {
             int x = tileX(i);
             int y = tileY(i);
-            if (mx >= x && mx < x + CELL && my >= y && my < y + CELL + LABEL)
+            if (mx >= x && mx < x + this.cell && my >= y && my < y + this.cell + LABEL)
                 return this.onlineResults.get(i);
         }
         return null;
@@ -677,7 +720,7 @@ public final class HologramAssetScreen extends Screen {
                     this.pendingDelete = key;
                     int cnt = countInFolder(gi.folder());
                     say("Delete folder '" + gi.folder() + "'" + (cnt > 0 ? " and its " + cnt + " item(s)" : "")
-                            + "? Right-click again to confirm.", BAD);
+                            + "? Right-click again to confirm.", HologramUi.DANGER);
                 } else {
                     this.pendingDelete = "";
                     deleteFolder(gi.folder());
@@ -690,15 +733,15 @@ public final class HologramAssetScreen extends Screen {
             String label = d.displayName();
             if (!d.id().equals(this.pendingDelete)) {
                 this.pendingDelete = d.id();
-                say("Delete " + label + "? Right-click it again to confirm.", BAD);
+                say("Delete " + label + "? Right-click it again to confirm.", HologramUi.DANGER);
             } else {
                 this.pendingDelete = "";
                 HologramAssets.requestDelete(d.id(), false, err -> {
                     if (err == null) {
-                        say("Deleted " + label + ".", GOOD);
+                        say("Deleted " + label + ".", HologramUi.GOOD);
                         reload();
                     } else {
-                        say(err, BAD);
+                        say(err, HologramUi.DANGER);
                     }
                 });
             }
@@ -706,46 +749,23 @@ public final class HologramAssetScreen extends Screen {
         }
         if (button != 0)
             return false;
-        // Tab bar
-        if (my >= this.py0 + 3 && my < this.py0 + 19) {
-            for (int i = 0; i < TABS.length; i++) {
-                int tx = tabX(i);
-                if (mx >= tx && mx < tx + tabW(i)) {
-                    selectTab(i);
-                    return true;
-                }
-            }
-            if (mx >= rightBtnX() && mx < rightBtnX() + 42) {
-                if (this.activePack != null)
-                    startImportAllPack();
-                else if (this.activeTab > 0)
-                    triggerOnlineSearch(true);
-                else
-                    beginCreateFolder();
+
+        // Immediate-mode buttons & chips (header tabs, right action, close, Stream, Trim, Upload)
+        for (int i = this.hits.size() - 1; i >= 0; i--) {
+            HologramUi.Hit h = this.hits.get(i);
+            if (h.click != null && h.contains(mx, my)) {
+                h.click.run();
                 return true;
             }
         }
-        if (!this.creatingFolder && mx >= streamX() && mx < streamX() + 48 && my >= this.py1 - 37 && my < this.py1 - 21) {
-            startStream(this.source.getValue());
-            return true;
-        }
-        if (mx >= uploadX() && mx < uploadX() + 48 && my >= this.py1 - 37 && my < this.py1 - 21) {
-            if (this.creatingFolder) {
-                confirmCreateFolder();
-            } else if (this.canUpload) {
-                startImport(this.source.getValue());
-            } else {
-                say("This server does not let you upload", BAD);
-            }
-            return true;
-        }
+
         if (this.activePack != null) {
             HologramPackZip.Entry pe = packTileAt(mx, my);
             if (pe != null) {
                 if (!this.canUpload) {
-                    say("This server does not let you upload", BAD);
+                    say("This server does not let you upload", HologramUi.DANGER);
                 } else if (!HologramPackZip.importEntry(this.activePack, pe, uploadListener(false))) {
-                    say("Another upload is still running", BAD);
+                    say("Another upload is still running", HologramUi.DANGER);
                 }
                 return true;
             }
@@ -832,7 +852,7 @@ public final class HologramAssetScreen extends Screen {
                 this.source.setValue("");
                 this.source.setHint(Component.literal("File path or http(s) address"));
             }
-            say("", MUTED);
+            say("", HologramUi.MUTED);
             return true;
         }
         if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
@@ -867,232 +887,344 @@ public final class HologramAssetScreen extends Screen {
 
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        // Drawn manually at the start of render() so super.render() never double-dims the panel & thumbnails.
+        // Drawn manually at the start of render() so super.render() never blurs or double-dims thumbnails.
     }
 
     @Override
     public void render(GuiGraphics g, int mx, int my, float partial) {
-        g.fill(0, 0, this.width, this.height, DIM);
-        g.fill(this.px0, this.py0, this.px1, this.py1, PANEL);
-        g.renderOutline(this.px0, this.py0, this.px1 - this.px0, this.py1 - this.py0, PANEL_EDGE);
+        this.hits.clear();
+        int pw = this.px1 - this.px0;
+        int ph = this.py1 - this.py0;
+        g.fill(0, 0, this.width, this.height, HologramUi.MODAL_DIM);
+        HologramUi.panel(g, this.px0, this.py0, pw, ph);
 
-        // Tab strip
+        // Header bar (tabs + search + action + close)
+        int headerY = this.py0 + 5;
         for (int i = 0; i < TABS.length; i++) {
-            int tx = tabX(i);
-            int tw = tabW(i);
+            final int tab = i;
             boolean active = this.activePack == null && i == this.activeTab;
-            boolean hov = mx >= tx && mx < tx + tw && my >= this.py0 + 3 && my < this.py0 + 19;
-            g.fill(tx, this.py0 + 3, tx + tw, this.py0 + 19, active ? 0xFF1F6A86 : hov ? TILE_HOVER : TILE);
-            if (active)
-                g.renderOutline(tx, this.py0 + 3, tw, 16, ACCENT);
-            g.drawCenteredString(this.font, TABS[i], tx + tw / 2, this.py0 + 7, active ? TEXT : MUTED);
+            var h = HologramUi.chip(g, this.font, this.hits, mx, my, tabX(i), headerY, tabW(i), 14, TABS[i], active, true,
+                    () -> selectTab(tab));
+            h.tooltip = switch (i) {
+                case 0 -> "World asset library";
+                case 1 -> "Search online images";
+                case 2 -> "Search online GIFs";
+                default -> "Search online 3D models";
+            };
         }
 
-        // Top-right button: "All" / "Stop" in zip pack, "+ Dir" on World tab, "Go" on online tabs
         int rx = rightBtnX();
-        boolean overRight = mx >= rx && mx < rx + 42 && my >= this.py0 + 4 && my < this.py0 + 18;
         boolean batching = !this.packQueue.isEmpty();
-        int rightBg = batching ? (overRight ? 0xFFB84444 : 0xFF8F3333) : (overRight ? 0xFF2A7FA0 : 0xFF1F6A86);
         String rightLbl = this.activePack != null ? (batching ? "Stop" : "All") : (this.activeTab > 0 ? "Go" : "+ Dir");
-        g.fill(rx, this.py0 + 4, rx + 42, this.py0 + 18, rightBg);
-        g.drawCenteredString(this.font, rightLbl, rx + 21, this.py0 + 7, TEXT);
+        if (batching) {
+            boolean hov = mx >= rx && mx < rx + 42 && my >= headerY && my < headerY + 14;
+            g.fill(rx, headerY, rx + 42, headerY + 14, hov ? HologramUi.DANGER_ARMED : HologramUi.DANGER_BG);
+            HologramUi.outline(g, rx, headerY, 42, 14, HologramUi.DANGER_BORDER);
+            g.drawCenteredString(this.font, rightLbl, rx + 21, headerY + 3, HologramUi.TEXT);
+            HologramUi.Hit h = new HologramUi.Hit(rx, headerY, 42, 14);
+            h.click = this::startImportAllPack;
+            h.tooltip = "Stop importing pack";
+            this.hits.add(h);
+        } else {
+            var h = HologramUi.button(g, this.font, this.hits, mx, my, rx, headerY, 42, 14, rightLbl, false, true, () -> {
+                if (this.activePack != null)
+                    startImportAllPack();
+                else if (this.activeTab > 0)
+                    triggerOnlineSearch(true);
+                else
+                    beginCreateFolder();
+            });
+            h.tooltip = this.activePack != null ? "Import all matching models from pack"
+                    : (this.activeTab > 0 ? "Run online search (Enter)" : "Create a library folder");
+        }
 
+        var closeHit = HologramUi.button(g, this.font, this.hits, mx, my, closeBtnX(), headerY, 14, 14, "×", false, true, this::onClose);
+        closeHit.tooltip = "Close (Esc)";
+
+        g.fill(this.px0 + 1, this.gridTop - 3, this.px1 - 1, this.gridTop - 2, 0x20FFFFFF);
+
+        // Tile grid
+        String hoverTip = null;
         g.enableScissor(this.px0 + 1, this.gridTop, this.px1 - 1, this.gridBottom);
         if (this.activePack != null) {
             HologramPackZip.Entry hover = packTileAt(mx, my);
             List<HologramPackZip.Entry> shown = visiblePackEntries();
             for (int i = 0; i < shown.size(); i++) {
                 int y = tileY(i);
-                if (y + CELL + LABEL < this.gridTop || y > this.gridBottom)
+                if (y + this.cell + LABEL < this.gridTop || y > this.gridBottom)
                     continue;
-                drawPackTile(g, shown.get(i), tileX(i), y, shown.get(i) == hover);
+                HologramPackZip.Entry e = shown.get(i);
+                boolean isHov = e == hover;
+                drawPackTile(g, e, tileX(i), y, isHov);
+                if (isHov)
+                    hoverTip = e.name() + " (" + e.format().label + ") — click to import";
             }
         } else if (this.activeTab == 0) {
             GridItem hover = worldItemAt(mx, my);
             List<GridItem> shown = worldGridItems();
             for (int i = 0; i < shown.size(); i++) {
                 int y = tileY(i);
-                if (y + CELL + LABEL < this.gridTop || y > this.gridBottom)
+                if (y + this.cell + LABEL < this.gridTop || y > this.gridBottom)
                     continue;
                 GridItem gi = shown.get(i);
                 boolean isHov = gi == hover;
-                if (gi.back())
+                if (gi.back()) {
                     drawBackTile(g, tileX(i), y, isHov);
-                else if (gi.folder() != null)
+                    if (isHov)
+                        hoverTip = "Return to root folder";
+                } else if (gi.folder() != null) {
                     drawFolderTile(g, gi.folder(), tileX(i), y, isHov);
-                else if (gi.asset() != null)
+                    if (isHov)
+                        hoverTip = gi.folder() + " — click to open, right-click twice to delete";
+                } else if (gi.asset() != null) {
                     drawTile(g, gi.asset(), tileX(i), y, isHov);
+                    if (isHov)
+                        hoverTip = tileTooltip(gi.asset());
+                }
             }
         } else {
             HologramAssetSearch.Result hover = onlineTileAt(mx, my);
             for (int i = 0; i < this.onlineResults.size(); i++) {
                 int y = tileY(i);
-                if (y + CELL + LABEL < this.gridTop || y > this.gridBottom)
+                if (y + this.cell + LABEL < this.gridTop || y > this.gridBottom)
                     continue;
-                drawOnlineTile(g, this.onlineResults.get(i), tileX(i), y, this.onlineResults.get(i) == hover);
+                HologramAssetSearch.Result r = this.onlineResults.get(i);
+                boolean isHov = r == hover;
+                drawOnlineTile(g, r, tileX(i), y, isHov);
+                if (isHov)
+                    hoverTip = r.title() + " — click to import" + (r.polyHaven() ? "" : ", Shift+click to stream");
             }
         }
+        g.flush();
         g.disableScissor();
 
+        // Empty states
+        int midX = (this.px0 + this.px1) / 2;
+        int emptyY = this.gridTop + Math.min(30, Math.max(12, (this.gridBottom - this.gridTop) / 3));
         if (this.activePack != null) {
             if (visiblePackEntries().isEmpty())
-                g.drawCenteredString(this.font, "No models in pack match that search.", (this.px0 + this.px1) / 2, this.gridTop + 30, MUTED);
+                g.drawCenteredString(this.font, "No models in pack match that search.", midX, emptyY, HologramUi.MUTED);
         } else if (this.activeTab == 0) {
             if (!this.assets.isEmpty() && worldGridItems().isEmpty() && !this.loading) {
-                g.drawCenteredString(this.font, "Nothing matches that search.", (this.px0 + this.px1) / 2, this.gridTop + 30, MUTED);
+                g.drawCenteredString(this.font, "Nothing matches that search.", midX, emptyY, HologramUi.MUTED);
             }
             if (this.assets.isEmpty() && EMPTY_FOLDERS.isEmpty() && !this.loading) {
-                String hint = "Nothing here yet. Drop a file, .zip pack, paste a URL,";
-                String hint2 = "or switch to Images / GIFs / 3D above.";
-                g.drawCenteredString(this.font, hint, (this.px0 + this.px1) / 2, this.gridTop + 30, MUTED);
-                g.drawCenteredString(this.font, hint2, (this.px0 + this.px1) / 2, this.gridTop + 42, MUTED);
+                g.drawCenteredString(this.font, HologramUi.ellipsize(this.font,
+                        "Nothing here yet. Drop a file, .zip pack, or paste a URL.", pw - 20), midX, emptyY, HologramUi.MUTED);
+                g.drawCenteredString(this.font, HologramUi.ellipsize(this.font,
+                        "Or switch to Images / GIFs / 3D above.", pw - 20), midX, emptyY + 12, HologramUi.FAINT);
             }
         } else if (this.onlineLoading) {
-            g.drawCenteredString(this.font, "Searching public CDN...", (this.px0 + this.px1) / 2, this.gridTop + 30, MUTED);
+            g.drawCenteredString(this.font, "Searching public CDN...", midX, emptyY, HologramUi.MUTED);
         } else if (this.onlineResults.isEmpty()) {
-            g.drawCenteredString(this.font, "Type a keyword above and press Enter or Go.", (this.px0 + this.px1) / 2, this.gridTop + 30, MUTED);
+            g.drawCenteredString(this.font, "Type a keyword above and press Enter or Go.", midX, emptyY, HologramUi.MUTED);
         }
 
-        double max = Math.max(0, contentHeight() - (this.gridBottom - this.gridTop));
-        if (max > 0) {
-            int trackH = this.gridBottom - this.gridTop;
-            int barH = Math.max(12, (int) (trackH * trackH / (double) contentHeight()));
-            int barY = this.gridTop + (int) ((trackH - barH) * (this.scroll / max));
-            g.fill(this.px1 - 5, barY, this.px1 - 3, barY + barH, FAINT);
-        }
+        // Scrollbar
+        int viewH = this.gridBottom - this.gridTop;
+        int maxScroll = Math.max(0, contentHeight() - viewH);
+        if (maxScroll > 0)
+            HologramUi.scrollbar(g, this.px1 - 5, this.gridTop, viewH, (int) this.scroll, maxScroll);
 
-        String barLabel = this.creatingFolder ? "New folder name (press Enter or click Create; Esc cancels)"
-                : (this.canUpload ? "Drop image, 3D model (.glb/.gltf/.obj/.fbx/.bbmodel), or pack .zip" : "Uploads are not allowed for you here");
-        g.drawString(this.font, barLabel, this.px0 + 8, this.py1 - 48, this.creatingFolder ? ACCENT : MUTED, false);
+        // Footer divider + drop hint + buttons
+        g.fill(this.px0 + 1, this.gridBottom + 1, this.px1 - 1, this.gridBottom + 2, 0x20FFFFFF);
+
+        String barLabel = this.creatingFolder
+                ? "New folder name (Enter or Create; Esc cancels)"
+                : (this.canUpload
+                        ? "Drop image, GIF, video, 3D model, or .zip pack — or paste path/URL"
+                        : "Uploads are not allowed for you here");
+        g.drawString(this.font, HologramUi.ellipsize(this.font, barLabel, pw - 16), this.px0 + 8, this.py1 - 48,
+                this.creatingFolder ? HologramUi.ACCENT : HologramUi.MUTED, false);
+
         super.render(g, mx, my, partial);
+
+        int btnY = this.py1 - 36;
+        boolean busy = HologramAssetImport.busy();
         if (!this.creatingFolder) {
             String rawUrl = this.source == null ? "" : this.source.getValue().trim();
-            boolean validUrl = dev.watdafawx.foxstweaks.hologram.HologramNetwork.isExternalUrl(rawUrl);
-            boolean overStream = mx >= streamX() && mx < streamX() + 48 && my >= this.py1 - 37 && my < this.py1 - 21;
-            g.fill(streamX(), this.py1 - 37, streamX() + 48, this.py1 - 21,
-                    !validUrl ? 0xFF1A222D : overStream ? 0xFF2E8B57 : 0xFF226B42);
-            g.drawCenteredString(this.font, "Stream", streamX() + 24, this.py1 - 33, validUrl ? TEXT : FAINT);
+            boolean validUrl = HologramNetwork.isExternalUrl(rawUrl);
+            var streamHit = HologramUi.button(g, this.font, this.hits, mx, my, streamX(), btnY, 42, 14,
+                    "Stream", false, validUrl, () -> startStream(this.source.getValue()));
+            streamHit.tooltip = validUrl ? "Stream URL directly without uploading" : "Enter an http(s):// URL to stream";
+
+            boolean canTrim = this.canUpload && !busy;
+            var trimHit = HologramUi.chip(g, this.font, this.hits, mx, my, trimX(), btnY, 34, 14,
+                    "Trim", this.trimOnDrop, canTrim, this::onTrimButton);
+            trimHit.tooltip = this.trimOnDrop
+                    ? "Trim next drop (ON) — click to disable, or paste a path to trim now"
+                    : "Trim GIF/video before upload (or click empty to arm next drop)";
         }
 
-        boolean overUpload = mx >= uploadX() && mx < uploadX() + 48 && my >= this.py1 - 37 && my < this.py1 - 21;
-        boolean busy = HologramAssetImport.busy();
         boolean canClickAction = this.creatingFolder || (this.canUpload && !busy);
-        g.fill(uploadX(), this.py1 - 37, uploadX() + 48, this.py1 - 21,
-                !canClickAction ? 0xFF1A222D : overUpload ? 0xFF2A7FA0 : 0xFF1F6A86);
-        g.drawCenteredString(this.font, this.creatingFolder ? "Create" : "Upload", uploadX() + 24, this.py1 - 33,
-                canClickAction ? TEXT : FAINT);
+        var uploadHit = HologramUi.primaryButton(g, this.font, this.hits, mx, my, uploadX(), btnY, 48, 14,
+                this.creatingFolder ? "Create" : "Upload", canClickAction, () -> {
+                    if (this.creatingFolder)
+                        confirmCreateFolder();
+                    else if (this.canUpload)
+                        startImport(this.source.getValue());
+                    else
+                        say("This server does not let you upload", HologramUi.DANGER);
+                });
+        uploadHit.tooltip = this.creatingFolder ? "Create folder (Enter)" : "Import file or URL into the library (Enter)";
 
         String fallbackHint = this.activeTab == 0
                 ? (this.currentFolder.isEmpty()
-                        ? "Click to add. Drag onto a folder to move. Right-click twice to delete."
-                        : "Folder: " + this.currentFolder + "  (drag onto '..' to move to root)")
-                : "Click to import into world. Shift+click to stream URL. Enter searches.";
-        String line = this.font.plainSubstrByWidth(this.status.isEmpty() ? fallbackHint : this.status,
-                this.px1 - this.px0 - 16);
-        g.drawString(this.font, line, this.px0 + 8, this.py1 - 15, this.status.isEmpty() ? FAINT : this.statusColour, false);
+                        ? "Click to add · Drag onto folder to move · Right-click twice to delete"
+                        : "Folder: " + this.currentFolder + " · Drag onto '..' to move to root")
+                : "Click to import · Shift+click to stream URL · Enter searches";
+        String line = HologramUi.ellipsize(this.font, this.status.isEmpty() ? fallbackHint : this.status, pw - 16);
+        g.drawString(this.font, line, this.px0 + 8, this.py1 - 15, this.status.isEmpty() ? HologramUi.FAINT : this.statusColour, false);
 
         // Floating drag ghost
         if (this.dragging && this.dragAsset != null) {
             String ghost = this.dragAsset.displayName();
             int gw = Math.min(120, this.font.width(ghost) + 10);
-            g.fill(mx + 8, my - 8, mx + 8 + gw, my + 8, 0xE01B2735);
-            g.renderOutline(mx + 8, my - 8, gw, 16, ACCENT);
-            g.drawString(this.font, this.font.plainSubstrByWidth(ghost, gw - 6), mx + 11, my - 4, TEXT, false);
+            g.fill(mx + 8, my - 8, mx + 8 + gw, my + 8, HologramUi.PANEL_BG);
+            HologramUi.outline(g, mx + 8, my - 8, gw, 16, HologramUi.ACCENT);
+            g.drawString(this.font, HologramUi.ellipsize(this.font, ghost, gw - 6), mx + 11, my - 4, HologramUi.TEXT, false);
+            return;
         }
+
+        // Hover tooltip (controls take priority over grid tiles)
+        for (int i = this.hits.size() - 1; i >= 0; i--) {
+            HologramUi.Hit h = this.hits.get(i);
+            if (h.tooltip != null && h.contains(mx, my)) {
+                g.renderTooltip(this.font, Component.literal(h.tooltip), mx, my);
+                return;
+            }
+        }
+        if (hoverTip != null)
+            g.renderTooltip(this.font, Component.literal(hoverTip), mx, my);
+    }
+
+    private String tileTooltip(Asset a) {
+        if ("MODEL".equals(a.type())) {
+            String anims = a.frames() > 0 ? " · " + a.frames() + (a.frames() == 1 ? " anim" : " anims") : "";
+            return a.displayName() + " (3D model" + anims + ")";
+        }
+        if (a.frames() > 1) {
+            String dur = a.durationMs() > 0 ? " · " + HologramUi.formatShortDuration(a.durationMs()) : "";
+            return a.displayName() + " (" + a.width() + "x" + a.height() + " · " + a.frames() + "f" + dur + ")";
+        }
+        return a.displayName() + " (" + a.width() + "x" + a.height() + ")";
     }
 
     private void drawFolderTile(GuiGraphics g, String folder, int x, int y, boolean hover) {
+        boolean armed = ("folder:" + folder).equals(this.pendingDelete);
         boolean dropHighlight = this.dragging && hover;
-        g.fill(x, y, x + CELL, y + CELL, dropHighlight ? 0xFF243B4E : hover ? TILE_HOVER : FOLDER_BG);
-        if (hover || dropHighlight)
-            g.renderOutline(x, y, CELL, CELL, dropHighlight ? GOOD : FOLDER_GOLD);
-        // Simple crisp folder tab + body graphic
-        g.fill(x + 12, y + 18, x + 28, y + 23, FOLDER_GOLD);
-        g.fill(x + 12, y + 22, x + CELL - 12, y + CELL - 16, FOLDER_GOLD);
-        g.fill(x + 14, y + 24, x + CELL - 14, y + CELL - 18, 0xFFBD8D34);
+        g.fill(x, y, x + this.cell, y + this.cell,
+                armed ? HologramUi.DANGER_BG : dropHighlight ? 0xFF243B4E : hover ? HologramUi.SURFACE_HOT : FOLDER_BG);
+        HologramUi.outline(g, x, y, this.cell, this.cell,
+                armed ? HologramUi.DANGER_BORDER : dropHighlight ? HologramUi.GOOD : hover ? FOLDER_GOLD : 0x20FFFFFF);
+        int pad = Math.max(8, this.cell / 5);
+        g.fill(x + pad, y + pad + 4, x + pad + 16, y + pad + 9, FOLDER_GOLD);
+        g.fill(x + pad, y + pad + 8, x + this.cell - pad, y + this.cell - pad - 2, FOLDER_GOLD);
+        g.fill(x + pad + 2, y + pad + 10, x + this.cell - pad - 2, y + this.cell - pad - 4, 0xFFBD8D34);
+        if (armed)
+            drawBadge(g, x + this.cell - 2, y + 2, "Del?", HologramUi.DANGER_ARMED, HologramUi.TEXT);
         int cnt = countInFolder(folder);
-        g.drawString(this.font, this.font.plainSubstrByWidth(folder, CELL), x, y + CELL + 2, FOLDER_GOLD, false);
-        g.drawString(this.font, cnt + (cnt == 1 ? " item" : " items"), x, y + CELL + 11, FAINT, false);
+        g.drawString(this.font, HologramUi.ellipsize(this.font, folder, this.cell), x, y + this.cell + 2, FOLDER_GOLD, false);
+        g.drawString(this.font, cnt + (cnt == 1 ? " item" : " items"), x, y + this.cell + 11, HologramUi.FAINT, false);
     }
 
     private void drawBackTile(GuiGraphics g, int x, int y, boolean hover) {
         boolean dropHighlight = this.dragging && hover;
-        g.fill(x, y, x + CELL, y + CELL, dropHighlight ? 0xFF243B4E : hover ? TILE_HOVER : TILE);
-        if (hover || dropHighlight)
-            g.renderOutline(x, y, CELL, CELL, dropHighlight ? GOOD : ACCENT);
-        g.drawCenteredString(this.font, "..", x + CELL / 2, y + CELL / 2 - 4, ACCENT);
-        g.drawString(this.font, "Back", x, y + CELL + 2, TEXT, false);
-        g.drawString(this.font, this.dragging ? "Drop->root" : "to root", x, y + CELL + 11, FAINT, false);
+        g.fill(x, y, x + this.cell, y + this.cell,
+                dropHighlight ? 0xFF243B4E : hover ? HologramUi.SURFACE_HOT : HologramUi.SURFACE);
+        HologramUi.outline(g, x, y, this.cell, this.cell,
+                dropHighlight ? HologramUi.GOOD : hover ? HologramUi.ACCENT : 0x20FFFFFF);
+        g.drawCenteredString(this.font, "..", x + this.cell / 2, y + this.cell / 2 - 4, HologramUi.ACCENT);
+        g.drawString(this.font, "Back", x, y + this.cell + 2, HologramUi.TEXT, false);
+        g.drawString(this.font, this.dragging ? "Drop->root" : "to root", x, y + this.cell + 11, HologramUi.FAINT, false);
     }
 
     private void drawTile(GuiGraphics g, Asset a, int x, int y, boolean hover) {
-        g.fill(x, y, x + CELL, y + CELL, hover ? TILE_HOVER : TILE);
-        if (hover)
-            g.renderOutline(x, y, CELL, CELL, ACCENT);
+        boolean armed = a.id().equals(this.pendingDelete);
+        g.fill(x, y, x + this.cell, y + this.cell,
+                armed ? HologramUi.DANGER_BG : hover ? HologramUi.SURFACE_HOT : HologramUi.SURFACE);
+        HologramUi.outline(g, x, y, this.cell, this.cell,
+                armed ? HologramUi.DANGER_BORDER : hover ? HologramUi.ACCENT : 0x20FFFFFF);
 
         boolean model = "MODEL".equals(a.type());
-        ResourceLocation tex = model ? HologramModelThumbs.thumbnail(a.id()) : HologramAssets.texture(a.id(), 0.0);
+        double sampleTime = hover && !model && a.frames() > 1 ? (System.currentTimeMillis() % 60_000L) / 1000.0 : 0.0;
+        ResourceLocation tex = model ? HologramModelThumbs.thumbnail(a.id()) : HologramAssets.texture(a.id(), sampleTime);
         if (model) {
             if (tex != null) {
-                g.blit(tex, x + 2, y + 2, CELL - 4, CELL - 4, 0.0F, 0.0F, 96, 96, 96, 96);
+                g.blit(tex, x + 2, y + 2, this.cell - 4, this.cell - 4, 0.0F, 0.0F, 96, 96, 96, 96);
             } else {
-                g.drawCenteredString(this.font, "3D", x + CELL / 2, y + CELL / 2 - 4, ACCENT);
+                g.drawCenteredString(this.font, "3D", x + this.cell / 2, y + this.cell / 2 - 4, HologramUi.ACCENT);
             }
-            g.fill(x + 2, y + 2, x + 16, y + 12, 0xAA000000);
-            g.drawString(this.font, "3D", x + 4, y + 3, ACCENT, false);
+            g.fill(x + 2, y + 2, x + 16, y + 12, 0xC00D1117);
+            g.drawString(this.font, "3D", x + 4, y + 3, HologramUi.ACCENT, false);
         } else if (tex != null && a.width() > 0 && a.height() > 0) {
-            double s = Math.min((CELL - 4) / (double) a.width(), (CELL - 4) / (double) a.height());
+            double s = Math.min((this.cell - 4) / (double) a.width(), (this.cell - 4) / (double) a.height());
             int w = Math.max(1, (int) Math.round(a.width() * s));
             int h = Math.max(1, (int) Math.round(a.height() * s));
-            g.blit(tex, x + (CELL - w) / 2, y + (CELL - h) / 2, w, h, 0.0F, 0.0F, a.width(), a.height(), a.width(), a.height());
+            g.blit(tex, x + (this.cell - w) / 2, y + (this.cell - h) / 2, w, h, 0.0F, 0.0F, a.width(), a.height(), a.width(), a.height());
         } else {
-            g.drawCenteredString(this.font, "...", x + CELL / 2, y + CELL / 2 - 4, FAINT);
+            g.drawCenteredString(this.font, "…", x + this.cell / 2, y + this.cell / 2 - 4, HologramUi.FAINT);
         }
-        if (a.frames() > 1 || model && a.frames() > 0) {
-            String badge = model ? a.frames() + (a.frames() == 1 ? " anim" : " anims") : a.frames() + "f";
-            g.fill(x + CELL - this.font.width(badge) - 5, y + 2, x + CELL - 2, y + 12, 0xAA000000);
-            g.drawString(this.font, badge, x + CELL - this.font.width(badge) - 3, y + 3, ACCENT, false);
+
+        if (armed) {
+            drawBadge(g, x + this.cell - 2, y + 2, "Del?", HologramUi.DANGER_ARMED, HologramUi.TEXT);
+        } else if (model && a.frames() > 0) {
+            String badge = a.frames() + (a.frames() == 1 ? " anim" : " anims");
+            drawBadge(g, x + this.cell - 2, y + 2, badge, 0xC00D1117, HologramUi.ACCENT);
+        } else if (!model && a.frames() > 1) {
+            String dur = HologramUi.formatShortDuration(a.durationMs());
+            String badge = dur.isEmpty() ? a.frames() + "f" : dur;
+            drawBadge(g, x + this.cell - 2, y + 2, badge, 0xC00D1117, HologramUi.ACCENT);
         }
-        g.drawString(this.font, this.font.plainSubstrByWidth(a.displayName(), CELL), x, y + CELL + 2, TEXT, false);
-        g.drawString(this.font, this.font.plainSubstrByWidth(
-                model ? "model" : a.width() + "x" + a.height() + (a.type().isEmpty() ? "" : " " + a.type().toLowerCase(Locale.ROOT)), CELL),
-                x, y + CELL + 11, FAINT, false);
+
+        g.drawString(this.font, HologramUi.ellipsize(this.font, a.displayName(), this.cell),
+                x, y + this.cell + 2, HologramUi.TEXT, false);
+        String sub = model ? "model"
+                : a.frames() > 1 ? a.width() + "x" + a.height() + " · " + a.frames() + "f"
+                        : a.width() + "x" + a.height();
+        g.drawString(this.font, HologramUi.ellipsize(this.font, sub, this.cell),
+                x, y + this.cell + 11, HologramUi.FAINT, false);
+    }
+
+    private void drawBadge(GuiGraphics g, int rightX, int topY, String text, int bg, int fg) {
+        int bw = this.font.width(text) + 4;
+        g.fill(rightX - bw, topY, rightX, topY + 10, bg);
+        g.drawString(this.font, text, rightX - bw + 2, topY + 1, fg, false);
     }
 
     private void drawOnlineTile(GuiGraphics g, HologramAssetSearch.Result r, int x, int y, boolean hover) {
-        g.fill(x, y, x + CELL, y + CELL, hover ? TILE_HOVER : TILE);
-        if (hover)
-            g.renderOutline(x, y, CELL, CELL, ACCENT);
+        g.fill(x, y, x + this.cell, y + this.cell, hover ? HologramUi.SURFACE_HOT : HologramUi.SURFACE);
+        HologramUi.outline(g, x, y, this.cell, this.cell, hover ? HologramUi.ACCENT : 0x20FFFFFF);
 
         ResourceLocation tex = HologramAssetSearch.thumbnail(r.thumbUrl());
         if (tex != null) {
-            g.blit(tex, x + 2, y + 2, CELL - 4, CELL - 4, 0.0F, 0.0F, 128, 128, 128, 128);
+            g.blit(tex, x + 2, y + 2, this.cell - 4, this.cell - 4, 0.0F, 0.0F, 128, 128, 128, 128);
         } else {
-            g.drawCenteredString(this.font, r.kind() == HologramAssetSearch.Kind.MODEL ? "3D" : "...",
-                    x + CELL / 2, y + CELL / 2 - 4, r.kind() == HologramAssetSearch.Kind.MODEL ? ACCENT : FAINT);
+            g.drawCenteredString(this.font, r.kind() == HologramAssetSearch.Kind.MODEL ? "3D" : "…",
+                    x + this.cell / 2, y + this.cell / 2 - 4,
+                    r.kind() == HologramAssetSearch.Kind.MODEL ? HologramUi.ACCENT : HologramUi.FAINT);
         }
         if (r.kind() == HologramAssetSearch.Kind.GIF) {
-            g.fill(x + CELL - 20, y + 2, x + CELL - 2, y + 12, 0xAA000000);
-            g.drawString(this.font, "GIF", x + CELL - 18, y + 3, ACCENT, false);
+            drawBadge(g, x + this.cell - 2, y + 2, "GIF", 0xC00D1117, HologramUi.ACCENT);
         } else if (r.kind() == HologramAssetSearch.Kind.MODEL) {
-            String badge = r.polyHaven() ? "CC0" : "GLB";
-            g.fill(x + CELL - 22, y + 2, x + CELL - 2, y + 12, 0xAA000000);
-            g.drawString(this.font, badge, x + CELL - 20, y + 3, ACCENT, false);
+            drawBadge(g, x + this.cell - 2, y + 2, r.polyHaven() ? "CC0" : "GLB", 0xC00D1117, HologramUi.ACCENT);
         }
-        g.drawString(this.font, this.font.plainSubstrByWidth(r.title(), CELL), x, y + CELL + 2, TEXT, false);
-        g.drawString(this.font, this.font.plainSubstrByWidth(r.subtitle(), CELL), x, y + CELL + 11, FAINT, false);
+        g.drawString(this.font, HologramUi.ellipsize(this.font, r.title(), this.cell),
+                x, y + this.cell + 2, HologramUi.TEXT, false);
+        g.drawString(this.font, HologramUi.ellipsize(this.font, r.subtitle(), this.cell),
+                x, y + this.cell + 11, HologramUi.FAINT, false);
     }
 
     private void drawPackTile(GuiGraphics g, HologramPackZip.Entry e, int x, int y, boolean hover) {
-        g.fill(x, y, x + CELL, y + CELL, hover ? TILE_HOVER : TILE);
-        if (hover)
-            g.renderOutline(x, y, CELL, CELL, ACCENT);
-        g.drawCenteredString(this.font, "3D", x + CELL / 2, y + CELL / 2 - 4, ACCENT);
+        g.fill(x, y, x + this.cell, y + this.cell, hover ? HologramUi.SURFACE_HOT : HologramUi.SURFACE);
+        HologramUi.outline(g, x, y, this.cell, this.cell, hover ? HologramUi.ACCENT : 0x20FFFFFF);
+        g.drawCenteredString(this.font, "3D", x + this.cell / 2, y + this.cell / 2 - 4, HologramUi.ACCENT);
         String badge = e.format().label;
-        g.fill(x + CELL - this.font.width(badge) - 5, y + 2, x + CELL - 2, y + 12, 0xAA000000);
-        g.drawString(this.font, badge, x + CELL - this.font.width(badge) - 3, y + 3, ACCENT, false);
-        g.drawString(this.font, this.font.plainSubstrByWidth(e.name(), CELL), x, y + CELL + 2, TEXT, false);
-        g.drawString(this.font, this.font.plainSubstrByWidth(badge + " pack", CELL), x, y + CELL + 11, FAINT, false);
+        drawBadge(g, x + this.cell - 2, y + 2, badge, 0xC00D1117, HologramUi.ACCENT);
+        g.drawString(this.font, HologramUi.ellipsize(this.font, e.name(), this.cell),
+                x, y + this.cell + 2, HologramUi.TEXT, false);
+        g.drawString(this.font, HologramUi.ellipsize(this.font, badge + " pack", this.cell),
+                x, y + this.cell + 11, HologramUi.FAINT, false);
     }
 
     // ---------------------------------------------------------------- dev checks
@@ -1118,6 +1250,11 @@ public final class HologramAssetScreen extends Screen {
         return visible().size();
     }
 
+    @Nullable
+    public String devFirstAssetId() {
+        return this.assets.isEmpty() ? null : this.assets.getFirst().id();
+    }
+
     /** Dev checks: right-click the first tile, as a user would. */
     public boolean devRightClickFirst() {
         if (visible().isEmpty())
@@ -1127,6 +1264,28 @@ public final class HologramAssetScreen extends Screen {
 
     public void devImport(String text) {
         startImport(text);
+    }
+
+    /** Dev checks: import {@code text} through the explicit Trim button path. */
+    public void devImportTrim(String text) {
+        startImport(text, true);
+    }
+
+    /** Dev checks: click a header/footer control by tooltip prefix. */
+    public boolean devClick(String tooltipPrefix) {
+        for (int i = this.hits.size() - 1; i >= 0; i--) {
+            HologramUi.Hit h = this.hits.get(i);
+            if (h.tooltip != null && h.tooltip.startsWith(tooltipPrefix) && h.click != null) {
+                double cx = h.x + h.w / 2.0;
+                double cy = h.y + h.h / 2.0;
+                if (!h.contains(cx, cy))
+                    return false;
+                mouseClicked(cx, cy, 0);
+                mouseReleased(cx, cy, 0);
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Dev checks: click the first tile, as a user would. */

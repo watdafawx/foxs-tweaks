@@ -93,14 +93,18 @@ public final class AssetNetwork {
         final String name;
         final int total;
         final int mode;
+        final int trimStartMs;
+        final int trimLengthMs;
         final ByteArrayOutputStream data = new ByteArrayOutputStream();
         int sequence;
         long touched = System.currentTimeMillis();
 
-        Upload(String name, int total, int mode) {
+        Upload(String name, int total, int mode, int trimStartMs, int trimLengthMs) {
             this.name = name;
             this.total = total;
             this.mode = mode;
+            this.trimStartMs = trimStartMs;
+            this.trimLengthMs = trimLengthMs;
         }
     }
 
@@ -304,7 +308,19 @@ public final class AssetNetwork {
                 : mode == AssetPayload.MODE_MODEL ? MODEL_INPUT_BYTES : VIDEO_INPUT_BYTES;
         if (p.total() < 8 || p.total() > cap)
             throw new IOException("File byte limit exceeded (" + cap + " bytes)");
-        UPLOADS.put(id, new Upload(p.text(), p.total(), mode));
+        int trimStartMs = 0;
+        int trimLengthMs = 0;
+        if (mode == AssetPayload.MODE_VIDEO && p.bytes().length > 0) {
+            int[] trim = AssetPayload.decodeTrim(p.bytes());
+            if (trim == null)
+                throw new IOException("Invalid video trim metadata");
+            if (trim[0] < 0 || trim[1] < 0)
+                throw new IOException("Invalid video trim range");
+            var clean = new VideoConverter.Trim(trim[0], trim[1]).clamped(AssetLimits.current().seconds());
+            trimStartMs = clean.startMs();
+            trimLengthMs = clean.lengthMs();
+        }
+        UPLOADS.put(id, new Upload(p.text(), p.total(), mode, trimStartMs, trimLengthMs));
     }
 
     /** The upload is complete: sanitise (and convert) on the worker, commit back on the server thread. */
@@ -323,7 +339,8 @@ public final class AssetNetwork {
                 String error = null;
                 try {
                     if (video) {
-                        byte[] bundle = convertVideo(bytes, upload.name, limits, settings, percent ->
+                        var trim = new VideoConverter.Trim(upload.trimStartMs, upload.trimLengthMs).clamped(limits.seconds());
+                        byte[] bundle = convertVideo(bytes, upload.name, limits, trim, settings, percent ->
                                 srv.execute(() -> withPlayer(srv, id, p -> progress(p, percent, "converting video"))));
                         srv.execute(() -> withPlayer(srv, id, p -> progress(p, 90, "processing frames")));
                         prepared = AssetStore.prepare(bundle, limits, VIDEO_INPUT_BYTES);
@@ -379,6 +396,7 @@ public final class AssetNetwork {
      * Everything is written under a private temp folder that is always deleted afterwards.
      */
     private static byte[] convertVideo(byte[] bytes, String name, AssetLimits limits,
+                                       VideoConverter.Trim trim,
                                        dev.watdafawx.foxstweaks.media.MediaSettings settings,
                                        java.util.function.IntConsumer progress) throws IOException {
         Path dir = Files.createTempDirectory("foxstweaks-video");
@@ -390,7 +408,7 @@ public final class AssetNetwork {
             var converter = new VideoConverter(new FfmpegLocator(settings.ffmpegPath()), settings);
             int dimension = Math.max(8, Math.min(limits.dimension(), 4096));
             var conversion = converter.convert(input, out, new VideoConverter.Limits(dimension, limits.fps(),
-                    limits.seconds(), 64L * 1024 * 1024, limits.fps() * limits.seconds()));
+                    limits.seconds(), 64L * 1024 * 1024, limits.fps() * limits.seconds()), trim);
             if (!conversion.ok())
                 throw new IOException(conversion.error());
             ffmpegFound = Boolean.TRUE;

@@ -193,6 +193,9 @@ public class FoxsTweaks {
         // Dev-only check of image layers; `build.bat runHologramImageCheck` sets the property.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramImageCheck"))
             dev.watdafawx.foxstweaks.client.dev.HologramImageCheck.install();
+        // Dev-only check of in-game picture/animation trimming and the restyled library; `build.bat runHologramTrimCheck`.
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramTrimCheck"))
+            dev.watdafawx.foxstweaks.client.dev.HologramTrimCheck.install();
 
         // Dev-only interactive QA driver (qa-cmd.txt); `build.bat runHologramQa` sets the property.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramQa"))
