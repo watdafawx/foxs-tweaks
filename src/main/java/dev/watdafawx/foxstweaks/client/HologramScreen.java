@@ -4176,12 +4176,12 @@ public class HologramScreen extends Screen {
     }
 
     private static String tlKey(HologramTimeline.TargetKind kind, String id, HologramTimeline.Prop prop, int effect) {
-        return kind.name() + ':' + id + ':' + prop.name() + (prop == HologramTimeline.Prop.EFFECT ? "#" + effect : "");
+        return kind.name() + ':' + id + ':' + prop.name() + (prop.isEffect() ? "#" + effect : "");
     }
 
-    /** Pose and effect-strength tracks mirror into a static value; VISIBLE and TINT have none to mirror. */
+    /** Pose and effect strength/speed tracks mirror into a static value; VISIBLE and TINT have none to mirror. */
     private static boolean tlMirrors(HologramTimeline.Prop prop) {
-        return tlIsPose(prop) || prop == HologramTimeline.Prop.EFFECT;
+        return tlIsPose(prop) || prop.isEffect();
     }
 
     private void tlEnsureUids() {
@@ -4250,7 +4250,8 @@ public class HologramScreen extends Screen {
     }
 
     /**
-     * The static value a track of this property starts from: pose fields, the effect's strength (EFFECT), white
+     * The static value a track of this property starts from: pose fields, the effect's strength (EFFECT) or speed
+     * (EFFECT_SPEED), white
      * (TINT: a tint track multiplies, so white is "no tint") or the visible flag (VISIBLE, layers and groups). NaN
      * when the target or effect does not exist.
      */
@@ -4295,15 +4296,17 @@ public class HologramScreen extends Screen {
     }
 
     private float tlBase(HologramTimeline.TargetKind kind, String id, HologramTimeline.Prop prop, int effect) {
-        if (prop == HologramTimeline.Prop.EFFECT) {
+        if (prop.isEffect()) {
             List<HologramEffect> fx = creatorTargetEffects(kind, id);
-            return effect >= 0 && effect < fx.size() ? fx.get(effect).strength() : Float.NaN;
+            if (effect < 0 || effect >= fx.size())
+                return Float.NaN;
+            return prop == HologramTimeline.Prop.EFFECT_SPEED ? fx.get(effect).speed() : fx.get(effect).strength();
         }
         return tlBase(kind, id, prop);
     }
 
     private void tlSetBase(HologramTimeline.TargetKind kind, String id, HologramTimeline.Prop prop, int effect, float v) {
-        if (prop != HologramTimeline.Prop.EFFECT) {
+        if (!prop.isEffect()) {
             tlSetBase(kind, id, prop, v);
             return;
         }
@@ -4312,7 +4315,8 @@ public class HologramScreen extends Screen {
             return;
         List<HologramEffect> next = new ArrayList<>(fx);
         HologramEffect e = fx.get(effect);
-        next.set(effect, e.withStrength(Mth.clamp(v, e.type().isFx() ? 0.0F : e.type().minAmount(), e.type().isFx() ? 2.0F : e.type().maxAmount())));
+        next.set(effect, prop == HologramTimeline.Prop.EFFECT_SPEED ? e.withSpeed(v)
+                : e.withStrength(Mth.clamp(v, e.type().isFx() ? 0.0F : e.type().minAmount(), e.type().isFx() ? 2.0F : e.type().maxAmount())));
         if (kind == HologramTimeline.TargetKind.GROUP) {
             int gi = indexOfGroup(id);
             if (gi >= 0)
@@ -4350,15 +4354,17 @@ public class HologramScreen extends Screen {
         return map;
     }
 
-    /** Moves (or drops) the EFFECT tracks of one target, and their synced values, by {@link #tlEffectMap}. */
+    /** Moves (or drops) the EFFECT and EFFECT_SPEED tracks of one target, and their synced values, by {@link #tlEffectMap}. */
     private void tlRemapEffects(HologramTimeline.TargetKind kind, String id, int[] map) {
         if (this.timeline != null)
             this.timeline = tlRemapEffects(this.timeline, kind, id, map);
         Map<String, Float> moved = new java.util.HashMap<>();
-        for (int i = 0; i < map.length; i++) {
-            Float v = this.tlSynced.remove(tlKey(kind, id, HologramTimeline.Prop.EFFECT, i));
-            if (v != null && map[i] >= 0)
-                moved.put(tlKey(kind, id, HologramTimeline.Prop.EFFECT, map[i]), v);
+        for (HologramTimeline.Prop p : new HologramTimeline.Prop[] { HologramTimeline.Prop.EFFECT, HologramTimeline.Prop.EFFECT_SPEED }) {
+            for (int i = 0; i < map.length; i++) {
+                Float v = this.tlSynced.remove(tlKey(kind, id, p, i));
+                if (v != null && map[i] >= 0)
+                    moved.put(tlKey(kind, id, p, map[i]), v);
+            }
         }
         this.tlSynced.putAll(moved);
     }
@@ -4372,7 +4378,7 @@ public class HologramScreen extends Screen {
         List<HologramTimeline.Track> out = new ArrayList<>(tl.tracks().size());
         boolean changed = false;
         for (HologramTimeline.Track t : tl.tracks()) {
-            if (t.prop() != HologramTimeline.Prop.EFFECT || t.target() != kind || !t.id().equals(id)) {
+            if (!t.prop().isEffect() || t.target() != kind || !t.id().equals(id)) {
                 out.add(t);
                 continue;
             }

@@ -1,4 +1,4 @@
-# Hologram web editor protocol (version 7)
+# Hologram web editor protocol (version 8)
 
 The web editor is a second client of the in-game hologram editor. The game stays in charge: it owns the
 preview, undo history and saving, and it validates everything the browser sends. The browser only proposes
@@ -123,9 +123,9 @@ Every message may carry `seq` (increasing integer); the game echoes it as `ack`.
   "timeline": {                                                          // v2, optional / null
     "length": 4, "mode": "LOOP|PINGPONG|ONCE", "start": "ALWAYS",       // start: any effect trigger name
     "tracks": [ { "target": "ROOT|GROUP|LAYER", "id": "l3",              // group id / layer uid; "" for ROOT
-                  "prop": "OFFSET_X|OFFSET_Y|OFFSET_Z|ROT_X|ROT_Y|ROT_Z|SCALE|VISIBLE|TINT|EFFECT",
-                  "effect": 0,                                           // EFFECT only: index into the effects
-                  "keys": [ { "t": 0, "v": 1.5, "ease": "LINEAR|HOLD|EASE_IN|EASE_OUT|EASE_IN_OUT|CUBIC",
+                  "prop": "OFFSET_X|OFFSET_Y|OFFSET_Z|ROT_X|ROT_Y|ROT_Z|SCALE|VISIBLE|TINT|EFFECT|EFFECT_SPEED",
+                  "effect": 0,                                           // EFFECT / EFFECT_SPEED: index into the effects
+                  "keys": [ { "t": 0, "v": 1.5, "ease": "LINEAR|HOLD|EASE_IN|EASE_OUT|EASE_IN_OUT|BOUNCE|ELASTIC|CUBIC",
                               "bezier": [0.33, 0, 0.67, 1] } ] } ],      // bezier: CUBIC only
     "audio": [ { "target": "ROOT|GROUP|LAYER", "id": "l3",             // v3, optional
                  "param": "OFFSET_X|...|SCALE|VISIBLE|BRIGHT|RATE", ...audio modulation fields } ]
@@ -139,6 +139,11 @@ CSS `cubic-bezier(x1, y1, x2, y2)` in segment space: x clamped to 0..1, y to -2.
 (`rotation[0]`), `ROT_X` pitch, `ROT_Z` roll. A keyed property replaces its static value; motion effects
 (SPIN, BOB, ...) still add on top. Before the first key a track holds the first value, after the last the last.
 Particle layers ignore the timeline.
+
+v8: `EFFECT_SPEED` keys an effect's speed (Hz, 0.05..20) the way `EFFECT` keys its strength, addressed by the same
+`effect` index. `BOUNCE` (Penner bounce-out, lands and bounces three times) and `ELASTIC` (springs past the target,
+then settles: `2^(-10u) sin((10u - 0.75) 2pi / 3) + 1`) are fixed shapes with no `bezier`. A v7 page never sends
+either; a v7 game refuses them as unknown names.
 
 Effect: `{ "type", "strength", "speed", "color", "color2", "axis" (0 Y, 1 X, 2 Z), "phase", "trigger", "audio"? }`.
 
@@ -221,7 +226,7 @@ unknown block/entity/particle id, an image layer whose `id` is not 64 hex digits
 layer/group/effect limits, unknown effect type or trigger, a layer `uid` that does not match `[A-Za-z0-9_-]{1,24}` (a repeated one is kept by the first layer and
 the copy gets a new one),
 and in the timeline: an unknown mode/start/target/prop/ease, a track whose group or layer does not exist, an
-`EFFECT` track on the root or past the target's effect count, two tracks for the same property, a `CUBIC` key
+`EFFECT`/`EFFECT_SPEED` track on the root or past the target's effect count, two tracks for the same property, a `CUBIC` key
 without four `bezier` numbers, or more tracks/keys than `timelineCaps`; for audio: an unknown param/source/signal,
 an effect param on a timeline link or a timeline param on an effect, `RATE` off the root, a link to a missing group
 or layer, or more modulations per value / per hologram than the server's `hologramAudioMaxPerValue` /

@@ -18,7 +18,7 @@ import java.util.Objects;
  *
  * <p>Each {@link Track} animates one property of one target (the root, a group by its id, or a layer by its
  * {@link HologramLayer#uid()}). The timeline value <b>replaces the target's static field</b> (offset, rotation,
- * scale, visibility) or adds a colour multiply (tint) or replaces one effect's strength; every motion/FX effect
+ * scale, visibility) or adds a colour multiply (tint) or replaces one effect's strength or speed; every motion/FX effect
  * still runs on top, so a keyed position plus a SPIN reads as "moves along the path while spinning".
  *
  * <p>Effect strength tracks name the effect by its <b>index</b> in the target's effect list. Effects have no
@@ -49,7 +49,9 @@ public final class HologramTimeline {
         SCALE,
         VISIBLE,
         TINT,
-        EFFECT;
+        EFFECT,
+        /** One effect's speed (Hz), addressed by index like {@link #EFFECT}. Added after 1.74; old saves never hold it. */
+        EFFECT_SPEED;
 
         public float min() {
             return switch (this) {
@@ -58,6 +60,7 @@ public final class HologramTimeline {
                 case SCALE -> 0.05F;
                 case VISIBLE, TINT -> 0.0F;
                 case EFFECT -> -720.0F;
+                case EFFECT_SPEED -> 0.05F;
             };
         }
 
@@ -69,6 +72,7 @@ public final class HologramTimeline {
                 case VISIBLE -> 1.0F;
                 case TINT -> 0xFFFFFF;
                 case EFFECT -> 720.0F;
+                case EFFECT_SPEED -> 20.0F;
             };
         }
 
@@ -76,10 +80,19 @@ public final class HologramTimeline {
         public boolean stepped() {
             return this == VISIBLE;
         }
+
+        /** Addresses one effect of the target by index (strength or speed). */
+        public boolean isEffect() {
+            return this == EFFECT || this == EFFECT_SPEED;
+        }
     }
 
     public enum Ease {
-        LINEAR, HOLD, EASE_IN, EASE_OUT, EASE_IN_OUT, CUBIC
+        LINEAR, HOLD, EASE_IN, EASE_OUT, EASE_IN_OUT, CUBIC,
+        /** Easings.net easeOutBounce: lands, bounces three times and settles on the next key. Handles unused. */
+        BOUNCE,
+        /** Easings.net easeOutElastic: overshoots and rings out on the next key. Handles unused. */
+        ELASTIC
     }
 
     public static final float MIN_LENGTH = 0.5F;
@@ -127,7 +140,8 @@ public final class HologramTimeline {
     }
 
     /**
-     * One animated property. {@code effect} is the effect index for {@link Prop#EFFECT} and 0 otherwise. Keys are
+     * One animated property. {@code effect} is the effect index for {@link Prop#EFFECT} and
+     * {@link Prop#EFFECT_SPEED}, and 0 otherwise. Keys are
      * sorted by time with no two at the same time (the later one in the input wins).
      */
     public record Track(TargetKind target, String id, Prop prop, int effect, List<Key> keys) {
@@ -135,7 +149,7 @@ public final class HologramTimeline {
             target = target == null ? TargetKind.LAYER : target;
             id = target == TargetKind.ROOT || id == null ? "" : id;
             prop = prop == null ? Prop.OFFSET_Y : prop;
-            effect = prop == Prop.EFFECT ? Mth.clamp(effect, 0, HologramSpec.MAX_EFFECTS - 1) : 0;
+            effect = prop != null && prop.isEffect() ? Mth.clamp(effect, 0, HologramSpec.MAX_EFFECTS - 1) : 0;
             keys = List.copyOf(keys == null ? List.of() : keys);
         }
 
@@ -165,7 +179,7 @@ public final class HologramTimeline {
         /** "layer:l2 OFFSET_Y", for messages. */
         public String describe() {
             return this.target.name().toLowerCase(Locale.ROOT) + (this.id.isEmpty() ? "" : ":" + this.id)
-                    + " " + this.prop.name() + (this.prop == Prop.EFFECT ? "#" + this.effect : "");
+                    + " " + this.prop.name() + (this.prop.isEffect() ? "#" + this.effect : "");
         }
     }
 
@@ -221,7 +235,7 @@ public final class HologramTimeline {
             Track t = tracks.get(i);
             if (t == null)
                 continue;
-            if (t.target() == TargetKind.ROOT && t.prop() == Prop.EFFECT)
+            if (t.target() == TargetKind.ROOT && t.prop().isEffect())
                 continue; // the root has no effects
             Track n = t.normalised(this.length);
             if (n.keys().size() > keyBudget)
@@ -441,7 +455,7 @@ public final class HologramTimeline {
             if (!t.id().isEmpty())
                 tt.putString("id", t.id());
             tt.putString("p", t.prop().name());
-            if (t.prop() == Prop.EFFECT)
+            if (t.prop().isEffect())
                 tt.putByte("fx", (byte) t.effect());
             ListTag keys = new ListTag();
             for (Key k : t.keys()) {

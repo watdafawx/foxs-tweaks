@@ -225,6 +225,14 @@ neoForge {
             systemProperty 'foxstweaks.hologramTimeline2Check', 'true'
         }
 
+        // Dev-only check of effect speed tracks, Bounce/Elastic easings, typed strip values and mixed-curve editing
+        // (client/dev/HologramTimeline3Check). Report + screenshots land in run-hologram-timeline3/.
+        hologramTimeline3Check {
+            client()
+            gameDirectory = file('run-hologram-timeline3')
+            systemProperty 'foxstweaks.hologramTimeline3Check', 'true'
+        }
+
         // Dev-only check of hologram groups in the simple Creator (client/dev/HologramGroupsCheck): make, rename, hide,
         // solo, drag in, ungroup, place, effects, timeline lane, delete + undo, cap, save vs server. Report + screenshots
         // land in run-hologram-groups/.

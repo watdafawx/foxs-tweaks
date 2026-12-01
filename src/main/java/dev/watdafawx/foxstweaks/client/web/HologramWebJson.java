@@ -41,13 +41,27 @@ import java.util.regex.Pattern;
  * {@code data.key}; on the way back that key is looked up in what this session sent, so data can follow its layer
  * through reordering and duplication but cannot be invented.
  */
-final class HologramWebJson {
+public final class HologramWebJson {
     private static final Pattern GROUP_ID = Pattern.compile("[A-Za-z0-9_-]{1,24}");
     private static final int MAX_NAME = 32;
     private static final int MAX_PROPS = 32;
     private static final int SNBT_PREVIEW_BYTES = 4096;
 
     private HologramWebJson() {
+    }
+
+    /**
+     * Dev checks: the spec as the page would get it and send it back unchanged. Returns the read-back spec, or the
+     * game's refusal as a String.
+     */
+    public static Object devRoundTrip(HologramSpec spec, int maxRenderDistance) {
+        Map<String, CompoundTag> keys = new java.util.HashMap<>();
+        try {
+            JsonObject o = write(spec, maxRenderDistance, keys, s -> "");
+            return read(com.google.gson.JsonParser.parseString(o.toString()).getAsJsonObject(), spec, maxRenderDistance, keys);
+        } catch (Invalid e) {
+            return "refused: " + e.getMessage();
+        }
     }
 
     // ---------------------------------------------------------------- write
@@ -154,7 +168,7 @@ final class HologramWebJson {
             j.addProperty("target", tr.target().name());
             j.addProperty("id", tr.id());
             j.addProperty("prop", tr.prop().name());
-            if (tr.prop() == HologramTimeline.Prop.EFFECT)
+            if (tr.prop().isEffect())
                 j.addProperty("effect", tr.effect());
             JsonArray keys = new JsonArray();
             for (HologramTimeline.Key k : tr.keys()) {
@@ -482,7 +496,7 @@ final class HologramWebJson {
                 fx = l.effects();
             }
             int effect = 0;
-            if (prop == HologramTimeline.Prop.EFFECT) {
+            if (prop.isEffect()) {
                 if (fx == null)
                     throw new Invalid("the root has no effects to animate");
                 effect = Math.round(num(j, "effect", 0, 0, HologramSpec.MAX_EFFECTS - 1));

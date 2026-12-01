@@ -55,8 +55,9 @@ import java.util.List;
 public final class HologramRenderer {
 
     /** Keyed effect strengths per effect index, reused every draw (render thread only). */
-    private static final float[] GROUP_FX = new float[HologramSpec.MAX_EFFECTS];
-    private static final float[] LAYER_FX = new float[HologramSpec.MAX_EFFECTS];
+    /** Keyed effect strengths (first MAX_EFFECTS) and speeds (next MAX_EFFECTS), NaN where not keyed. */
+    private static final float[] GROUP_FX = new float[2 * HologramSpec.MAX_EFFECTS];
+    private static final float[] LAYER_FX = new float[2 * HologramSpec.MAX_EFFECTS];
 
     private static int lastDrawn;
     private static int drawnBlockEntities;

@@ -78,7 +78,8 @@ public final class HologramEditorPrefs {
                 || Boolean.getBoolean("foxstweaks.hologramSimpleMoreCheck")
                 || Boolean.getBoolean("foxstweaks.hologramTypedCheck")
                 || Boolean.getBoolean("foxstweaks.hologramSimpleDCheck")
-                || Boolean.getBoolean("foxstweaks.hologramTimeline2Check"))
+                || Boolean.getBoolean("foxstweaks.hologramTimeline2Check")
+                || Boolean.getBoolean("foxstweaks.hologramTimeline3Check"))
             return simpleEditor;
         for (String key : System.getProperties().stringPropertyNames())
             if (key.startsWith("foxstweaks.") && key.endsWith("Check") && Boolean.getBoolean(key))

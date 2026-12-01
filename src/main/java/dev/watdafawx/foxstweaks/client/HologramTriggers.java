@@ -205,7 +205,8 @@ public final class HologramTriggers {
 
     /**
      * As {@link #resolve(List, HologramSpec, double)}, with per-index strengths keyed by the hologram's timeline
-     * ({@code NaN} = not keyed; {@code null} = none at all). Trigger state stays keyed on the original effect
+     * ({@code NaN} = not keyed; {@code null} = none at all), followed by per-index speeds when the array holds
+     * {@code 2 * MAX_EFFECTS} values. Trigger state stays keyed on the original effect
      * instance, so a keyed strength does not reset a trigger's gate or a spin's angle.
      */
     public static List<HologramEffect> resolve(List<HologramEffect> effects, HologramSpec spec, double seconds,
@@ -272,13 +273,21 @@ public final class HologramTriggers {
         for (int i = 0; i < effects.size(); i++) {
             HologramEffect e = effects.get(i);
             float v = i < strengths.length ? strengths[i] : Float.NaN;
-            if (Float.isNaN(v)) {
+            int si = HologramSpec.MAX_EFFECTS + i;
+            float sp = i < HologramSpec.MAX_EFFECTS && si < strengths.length ? strengths[si] : Float.NaN;
+            if (Float.isNaN(v) && Float.isNaN(sp)) {
                 keyed.add(e);
                 continue;
             }
-            float min = e.type().isFx() ? 0.0F : e.type().minAmount();
-            float max = e.type().isFx() ? 2.0F : e.type().maxAmount();
-            keyed.add(e.withStrength(Mth.clamp(v, min, max)));
+            HologramEffect k = e;
+            if (!Float.isNaN(v)) {
+                float min = e.type().isFx() ? 0.0F : e.type().minAmount();
+                float max = e.type().isFx() ? 2.0F : e.type().maxAmount();
+                k = k.withStrength(Mth.clamp(v, min, max));
+            }
+            if (!Float.isNaN(sp))
+                k = k.withSpeed(sp); // the effect's own constructor clamps to 0.05..20 Hz
+            keyed.add(k);
         }
         if (!triggers)
             return keyed;
