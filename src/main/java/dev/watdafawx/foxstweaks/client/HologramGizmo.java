@@ -46,6 +46,20 @@ final class HologramGizmo {
     private static final int HOT_COLOR = 0xFFFFEC9B;
     private static final String[] AXIS_LABELS = { "X", "Y", "Z" };
 
+    /**
+     * Where the handles must not be drawn or grabbed: under a panel, the bar, the dock or outside the part of the
+     * screen the world shows through. The Creator supplies it; the full editor has none.
+     */
+    @FunctionalInterface
+    interface Clip {
+        boolean covers(double x, double y);
+    }
+
+    /** Dev checks only: ignore the clip, to prove the checks can fail without it. */
+    static boolean devClipOff;
+
+    @Nullable
+    private Clip clip;
     private Mode mode = Mode.MOVE;
     private int dragAxisIndex = -1;
     private int hoverAxisIndex = -1;
@@ -63,6 +77,20 @@ final class HologramGizmo {
     private float startOffsetX, startOffsetY, startOffsetZ;
     private float startYaw, startPitch, startRoll;
     private float startScale;
+
+    void setClip(@Nullable Clip clip) {
+        this.clip = clip;
+    }
+
+    private boolean covered(double x, double y) {
+        return !devClipOff && this.clip != null && this.clip.covers(x, y);
+    }
+
+    /** True when the pivot is on screen and no panel covers it, i.e. its handles can be seen and grabbed. */
+    boolean pivotShown(Vec3 center, int screenW, int screenH) {
+        Vector2d c = project(center, screenW, screenH);
+        return c != null && c.x >= 0 && c.y >= 0 && c.x < screenW && c.y < screenH && !covered(c.x, c.y);
+    }
 
     Mode mode() {
         return this.mode;
@@ -199,6 +227,9 @@ final class HologramGizmo {
     private int hitTest(double mouseX, double mouseY, Vec3 center, int screenW, int screenH) {
         if (this.mode == Mode.OFF)
             return -1;
+        // A click on a panel belongs to the panel, never to a handle that happens to run behind it.
+        if (covered(mouseX, mouseY))
+            return -1;
 
         if (this.mode != Mode.ROTATE) {
             Vector2d c = project(center, screenW, screenH);
@@ -250,6 +281,8 @@ final class HologramGizmo {
                     continue;
                 int tx = (int) tip.x;
                 int ty = (int) tip.y;
+                if (covered(tx, ty))
+                    continue;
                 int color = axis == active ? HOT_COLOR : AXIS_COLORS[axis];
                 graphics.fill(tx - 3, ty - 3, tx + 4, ty + 4, color);
                 graphics.drawString(font, AXIS_LABELS[axis], tx + 5, ty - 4, color, true);
@@ -259,6 +292,8 @@ final class HologramGizmo {
             if (c != null) {
                 int cx = (int) c.x;
                 int cy = (int) c.y;
+                if (covered(cx, cy))
+                    return;
                 int color = active == 3 ? HOT_COLOR : 0xFFE8EDF5;
                 graphics.fill(cx - 4, cy - 4, cx + 5, cy + 5, color);
                 graphics.renderOutline(cx - 5, cy - 5, 11, 11, 0xCC0B0D12);
@@ -266,7 +301,7 @@ final class HologramGizmo {
         }
     }
 
-    private static void drawLine(GuiGraphics graphics, double x1, double y1, double x2, double y2, int color) {
+    private void drawLine(GuiGraphics graphics, double x1, double y1, double x2, double y2, int color) {
         double dx = x2 - x1;
         double dy = y2 - y1;
         int steps = (int) Math.min(600.0, Math.max(Math.abs(dx), Math.abs(dy)));
@@ -274,6 +309,8 @@ final class HologramGizmo {
             double t = steps == 0 ? 0.0 : (double) i / steps;
             int x = (int) (x1 + dx * t);
             int y = (int) (y1 + dy * t);
+            if (covered(x, y))
+                continue;
             graphics.fill(x - 1, y - 1, x + 2, y + 2, color);
         }
     }

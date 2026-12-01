@@ -1,7 +1,7 @@
 // A kind's icon: the picture the game drew (protocol 5) or, until it arrives or when there is none, the letter badge.
 
 import { useEffect, useRef } from 'preact/hooks';
-import type { Kind } from './protocol';
+import type { LayerKind } from './protocol';
 import { ICONS, S, iconKey, unwantIcon, wantIcon } from './store';
 import type { IconKind } from './store';
 
@@ -44,7 +44,7 @@ function unobserve(el: Element): void {
  * @param px display size; the sheet's cells are drawn larger and scaled down here.
  * @param badge the letter shown while there is no picture.
  */
-export function Icon({ kind, id, px, badge }: { kind: Kind; id: string; px: number; badge: string }) {
+export function Icon({ kind, id, px, badge }: { kind: LayerKind; id: string; px: number; badge: string }) {
   const ref = useRef<HTMLSpanElement>(null);
   const drawn = DRAWN.has(kind) && !!S.iconCaps?.available;
   const cell = drawn ? ICONS.get(iconKey(kind as IconKind, id)) : undefined;

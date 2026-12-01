@@ -267,6 +267,18 @@ neoForge {
             systemProperty 'foxstweaks.hologramSimpleDCheck', 'true'
         }
 
+        // Dev-only check of the batch-E simple Creator features (client/dev/HologramSimpleECheck): the gizmo on
+        // several selected parts, handles under panels, typed curve handles, double-click Length/BPM.
+        // Report + screenshots land in run-hologram-simple-e/.
+        hologramSimpleECheck {
+            client()
+            gameDirectory = file('run-hologram-simple-e')
+            systemProperty 'foxstweaks.hologramSimpleECheck', 'true'
+            // Mutation run: -PclipOff switches the gizmo's panel clip off, so the panel-press checks must fail.
+            if (project.hasProperty('clipOff'))
+                systemProperty 'foxstweaks.gizmoClipOff', 'true'
+        }
+
         // Dev-only check of player-attached holograms (client/dev/HologramAttachCheck): attach, 1st-person hide,
         // 3rd-person render + tracking, follow modes, Overworld->Nether travel, detach.
         hologramAttachCheck {

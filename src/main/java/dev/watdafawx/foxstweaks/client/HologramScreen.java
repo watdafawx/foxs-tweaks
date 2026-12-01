@@ -440,6 +440,7 @@ public class HologramScreen extends Screen {
             return;
         this.targetKind = TargetKind.LAYER;
         this.selectedLayer = index;
+        this.multi.clear(); // a plain pick is a single selection again
         syncPickerToSelection();
         rebuildInspector();
     }
@@ -2195,6 +2196,7 @@ public class HologramScreen extends Screen {
                 || this.activeNum != null || isInsidePanel(mouseX, mouseY));
         HologramCamera.setAnchor(targetWorldCenter());
         renderBackground(graphics, mouseX, mouseY, partialTick);
+        this.gizmo.setClip(null); // the Creator sets its own on its frames; this editor's handles are never clipped
 
         if (!HologramClient.previewAnchored()) {
             this.gizmo.render(graphics, this.font, mouseX, mouseY, this.width, this.height,
@@ -2709,6 +2711,7 @@ public class HologramScreen extends Screen {
                         setTargetOffsetX(x);
                         setTargetOffsetY(y);
                         setTargetOffsetZ(z);
+                        multiFollowOffset(x, y, z);
                         refresh();
                     }
 
@@ -2717,15 +2720,121 @@ public class HologramScreen extends Screen {
                         setTargetYaw(y);
                         setTargetPitch(p);
                         setTargetRoll(r);
+                        multiFollowRotation(y, p, r);
                         refresh();
                     }
 
                     @Override
                     public void setScale(float s) {
                         setTargetScale(s);
+                        multiFollowScale(s);
                         refresh();
                     }
                 });
+    }
+
+    // ---------------------------------------------------------------- several selected parts (Creator)
+    //
+    // The primary part (selectedLayer) is what every control and the gizmo's absolute values talk about; `multi`
+    // holds the uids of the other parts picked with Shift/Ctrl-click. A gizmo drag reads the primary's new absolute
+    // value, turns it into a change since the drag began and gives every other part its own start value plus that
+    // change: Move adds the same step to each part, Turn adds the same angles round each part's own pivot, Size scales
+    // each part's own size by the same factor. Bottom-bar and drawer edits stay on the primary part only.
+
+    /** Uids of the selected parts besides the primary one, in the order they were picked. */
+    private final java.util.LinkedHashSet<String> multi = new java.util.LinkedHashSet<>();
+    /** Drag start: uid -> offset x/y/z, yaw, pitch, roll, scale of each extra part; empty when no multi drag runs. */
+    private final Map<String, float[]> multiStart = new java.util.HashMap<>();
+    private float[] multiPrimaryStart = new float[7];
+
+    private int indexOfUid(String uid) {
+        for (int i = 0; i < this.layers.size(); i++)
+            if (uid.equals(this.layers.get(i).uid()))
+                return i;
+        return -1;
+    }
+
+    /** Drops stale uids (removed parts, the primary itself) and everything when the selection left the parts. */
+    private void pruneMulti() {
+        if (this.targetKind != TargetKind.LAYER) {
+            this.multi.clear();
+            return;
+        }
+        HologramLayer primary = currentLayer();
+        this.multi.removeIf(uid -> indexOfUid(uid) < 0 || (primary != null && uid.equals(primary.uid())));
+    }
+
+    /** The primary part first, then the others; one entry or none when a single thing is selected. */
+    private List<HologramLayer> multiSelection() {
+        pruneMulti();
+        List<HologramLayer> out = new ArrayList<>();
+        HologramLayer primary = currentLayer();
+        if (primary == null)
+            return out;
+        out.add(primary);
+        for (String uid : this.multi) {
+            int i = indexOfUid(uid);
+            if (i >= 0)
+                out.add(this.layers.get(i));
+        }
+        return out;
+    }
+
+    private static float[] poseOf(HologramLayer l) {
+        return new float[] { l.offsetX(), l.offsetY(), l.offsetZ(), l.yaw(), l.pitch(), l.roll(), l.scale() };
+    }
+
+    private void multiFollowOffset(float x, float y, float z) {
+        if (this.multiStart.isEmpty())
+            return;
+        float dx = x - this.multiPrimaryStart[0], dy = y - this.multiPrimaryStart[1], dz = z - this.multiPrimaryStart[2];
+        for (var e : this.multiStart.entrySet()) {
+            int i = indexOfUid(e.getKey());
+            if (i < 0)
+                continue;
+            float[] s = e.getValue();
+            this.layers.set(i, this.layers.get(i).withOffset(
+                    Mth.clamp(s[0] + dx, -16.0F, 16.0F), Mth.clamp(s[1] + dy, -16.0F, 16.0F), Mth.clamp(s[2] + dz, -16.0F, 16.0F)));
+        }
+    }
+
+    private void multiFollowRotation(float yaw, float pitch, float roll) {
+        if (this.multiStart.isEmpty())
+            return;
+        float dy = Mth.wrapDegrees(yaw - this.multiPrimaryStart[3]);
+        float dp = Mth.wrapDegrees(pitch - this.multiPrimaryStart[4]);
+        float dr = Mth.wrapDegrees(roll - this.multiPrimaryStart[5]);
+        for (var e : this.multiStart.entrySet()) {
+            int i = indexOfUid(e.getKey());
+            if (i < 0)
+                continue;
+            float[] s = e.getValue();
+            this.layers.set(i, this.layers.get(i).withRotation(
+                    Mth.wrapDegrees(s[3] + dy), Mth.wrapDegrees(s[4] + dp), Mth.wrapDegrees(s[5] + dr)));
+        }
+    }
+
+    private void multiFollowScale(float scale) {
+        if (this.multiStart.isEmpty() || this.multiPrimaryStart[6] <= 1.0E-4F)
+            return;
+        float factor = scale / this.multiPrimaryStart[6];
+        for (var e : this.multiStart.entrySet()) {
+            int i = indexOfUid(e.getKey());
+            if (i < 0)
+                continue;
+            this.layers.set(i, this.layers.get(i).withScale(Mth.clamp(e.getValue()[6] * factor, 0.25F, 8.0F)));
+        }
+    }
+
+    /** Remembers every selected part's pose when a handle drag starts. */
+    private void multiBegin() {
+        this.multiStart.clear();
+        List<HologramLayer> sel = multiSelection();
+        if (sel.size() < 2)
+            return;
+        this.multiPrimaryStart = poseOf(sel.get(0));
+        for (int i = 1; i < sel.size(); i++)
+            this.multiStart.put(sel.get(i).uid(), poseOf(sel.get(i)));
     }
 
     private boolean clickLeftPanel(double mouseX, double mouseY, int button) {
@@ -3072,7 +3181,7 @@ public class HologramScreen extends Screen {
     }
 
     private void frameCamera() {
-        HologramCamera.frame(targetWorldCenter(), targetFrameRadius());
+        HologramCamera.frame(gizmoCenter(), targetFrameRadius());
     }
 
     /** Opens the normal chat box over the editor; closing or sending returns here with everything as it was. */
@@ -3274,21 +3383,51 @@ public class HologramScreen extends Screen {
                 m.mul(HologramSpec.groupMatrix(g));
         } else if (this.targetKind == TargetKind.LAYER) {
             HologramLayer l = currentLayer();
-            if (l != null) {
-                HologramGroup g = spec.groupById(l.groupId());
-                if (g != null)
-                    m.mul(HologramSpec.groupMatrix(g));
-                m.mul(HologramSpec.layerMatrix(l));
-                if (l.kind() == HologramLayer.Kind.PARTICLE)
-                    v.set(0.0F, 0.0F, 0.0F);
-                else if (l.kind() == HologramLayer.Kind.STRUCTURE)
-                    v.set(0.0F, HologramStructure.dimensions(l.data())[1] * 0.5F, 0.0F);
-                else if (l.kind() == HologramLayer.Kind.IMAGE && l.image().billboard() == HologramImage.Billboard.FIXED)
-                    v.set(0.0F, l.image().heightFor(l.id()) * 0.5F, 0.0F);
-            }
+            if (l != null)
+                return layerCenter(spec, m, l);
         }
         m.transformPosition(v);
         return new Vec3(v.x, v.y, v.z);
+    }
+
+    /** World position of a part's pivot: its model centre pushed through the root, its group and its own pose. */
+    private static Vec3 layerCenter(HologramSpec spec, Matrix4f root, HologramLayer l) {
+        Matrix4f m = new Matrix4f(root);
+        Vector3f v = new Vector3f(0.0F, 0.5F, 0.0F);
+        HologramGroup g = spec.groupById(l.groupId());
+        if (g != null)
+            m.mul(HologramSpec.groupMatrix(g));
+        m.mul(HologramSpec.layerMatrix(l));
+        if (l.kind() == HologramLayer.Kind.PARTICLE)
+            v.set(0.0F, 0.0F, 0.0F);
+        else if (l.kind() == HologramLayer.Kind.STRUCTURE)
+            v.set(0.0F, HologramStructure.dimensions(l.data())[1] * 0.5F, 0.0F);
+        else if (l.kind() == HologramLayer.Kind.IMAGE && l.image().billboard() == HologramImage.Billboard.FIXED)
+            v.set(0.0F, l.image().heightFor(l.id()) * 0.5F, 0.0F);
+        m.transformPosition(v);
+        return new Vec3(v.x, v.y, v.z);
+    }
+
+    /**
+     * Where the Creator's handles sit: the selected part's pivot, or with several parts selected the middle of their
+     * pivots. Move needs no pivot (every part gets the same step); turn and size work round each part's own pivot.
+     */
+    private Vec3 gizmoCenter() {
+        List<HologramLayer> sel = multiSelection();
+        if (sel.size() < 2)
+            return targetWorldCenter();
+        HologramSpec spec = buildSpec();
+        Matrix4f root = spec.rootMatrix(Minecraft.getInstance().level, 1.0F);
+        if (root == null)
+            root = spec.rootMatrix();
+        double x = 0.0, y = 0.0, z = 0.0;
+        for (HologramLayer l : sel) {
+            Vec3 c = layerCenter(spec, root, l);
+            x += c.x;
+            y += c.y;
+            z += c.z;
+        }
+        return new Vec3(x / sel.size(), y / sel.size(), z / sel.size());
     }
 
     private static float wrap(double degrees) {
@@ -3479,6 +3618,7 @@ public class HologramScreen extends Screen {
         this.layers.add(layer.withOffset(layer.offsetX(), topY, layer.offsetZ()));
         this.targetKind = TargetKind.LAYER;
         this.selectedLayer = this.layers.size() - 1;
+        this.multi.clear();
         syncPickerToSelection();
         rebuildInspector();
         refresh();
@@ -3966,23 +4106,77 @@ public class HologramScreen extends Screen {
         return this.gizmo.isDragging();
     }
 
+    /** Where the handles must not be drawn or grabbed (set by the Creator every frame). */
+    void creatorGizmoClip(@Nullable HologramGizmo.Clip clip) {
+        this.gizmo.setClip(clip);
+    }
+
     void creatorGizmoRender(GuiGraphics g, net.minecraft.client.gui.Font font, int mx, int my, int w, int h) {
         if (HologramClient.previewAnchored())
             return;
-        this.gizmo.render(g, font, mx, my, w, h, targetWorldCenter(), (float) getTargetScale());
+        this.gizmo.render(g, font, mx, my, w, h, gizmoCenter(), (float) getTargetScale());
+    }
+
+    /** True when handles are on but their pivot is off screen or under a panel (so the Creator offers to re-frame). */
+    boolean creatorGizmoHidden(int w, int h) {
+        if (HologramClient.previewAnchored() || this.gizmo.mode() == HologramGizmo.Mode.OFF)
+            return false;
+        return !this.gizmo.pivotShown(gizmoCenter(), w, h);
     }
 
     /** Starts a handle drag at the mouse; true (with one undo step pushed) when a handle was hit. */
     boolean creatorGizmoBegin(double mx, double my, int w, int h) {
         if (HologramClient.previewAnchored())
             return false;
-        if (!this.gizmo.beginDrag(mx, my, w, h, targetWorldCenter(),
+        if (!this.gizmo.beginDrag(mx, my, w, h, gizmoCenter(),
                 (float) getTargetOffsetX(), (float) getTargetOffsetY(), (float) getTargetOffsetZ(),
                 (float) getTargetYaw(), (float) getTargetPitch(), (float) getTargetRoll(),
                 (float) getTargetScale()))
             return false;
         pushUndo();
+        multiBegin();
         return true;
+    }
+
+    /** How many parts the handles act on (1 for a single part, group or the whole hologram). */
+    int creatorSelectionCount() {
+        return this.targetKind == TargetKind.LAYER ? Math.max(1, multiSelection().size()) : 1;
+    }
+
+    /** True when part {@code index} is selected: the primary one or one of the others picked with Shift/Ctrl. */
+    boolean creatorSelectionHas(int index) {
+        if (this.targetKind != TargetKind.LAYER || index < 0 || index >= this.layers.size())
+            return false;
+        pruneMulti();
+        return index == this.selectedLayer || this.multi.contains(this.layers.get(index).uid());
+    }
+
+    /**
+     * Shift/Ctrl-click on a part: adds it to the selection or takes it out. Taking out the primary part hands the
+     * primary role to the next one picked; the last part cannot be taken out. From the root or a group it just selects.
+     */
+    void creatorToggleLayerSelection(int index) {
+        commitInlineBox();
+        if (index < 0 || index >= this.layers.size())
+            return;
+        tlEnsureUids();
+        if (this.targetKind != TargetKind.LAYER) {
+            selectLayer(index);
+            return;
+        }
+        pruneMulti();
+        String uid = this.layers.get(index).uid();
+        if (index == this.selectedLayer) {
+            if (this.multi.isEmpty())
+                return;
+            String next = this.multi.iterator().next();
+            this.multi.remove(next);
+            this.selectedLayer = Math.max(0, indexOfUid(next));
+            syncPickerToSelection();
+            rebuildInspector();
+        } else if (!this.multi.remove(uid)) {
+            this.multi.add(uid);
+        }
     }
 
     void creatorGizmoDrag(double mx, double my) {
@@ -3995,19 +4189,21 @@ public class HologramScreen extends Screen {
     void creatorGizmoEnd() {
         if (this.gizmo.isDragging()) {
             this.gizmo.cancelDrag();
+            this.multiStart.clear();
             rebuildInspector();
         }
     }
 
     /** Dev checks: the screen point of a handle of the selected target (see {@link HologramGizmo#devPoint}). */
     double[] creatorGizmoPoint(int axis, double v) {
-        return this.gizmo.devPoint(axis, v, targetWorldCenter(), (float) getTargetScale(), this.width, this.height);
+        return this.gizmo.devPoint(axis, v, gizmoCenter(), (float) getTargetScale(), this.width, this.height);
     }
 
-    /** Esc during a drag: drop the handle and take the drag back. */
+    /** Esc during a drag: drop the handle and take the drag back (every selected part, one undo step). */
     void creatorGizmoCancel() {
         if (this.gizmo.isDragging()) {
             this.gizmo.cancelDrag();
+            this.multiStart.clear();
             undo();
         }
     }

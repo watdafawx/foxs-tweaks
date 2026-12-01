@@ -4,6 +4,8 @@ export const PROTOCOL = 8;
 
 export type Vec3 = [number, number, number];
 export type Kind = 'BLOCK' | 'ENTITY' | 'PARTICLE' | 'STRUCTURE' | 'IMAGE' | 'MODEL';
+/** Every kind a layer can have. TEXT (its id is the text, not a registry id) and the generated kinds are made in the game's editor; the page shows and moves them but has no way to create one. */
+export type LayerKind = Kind | 'FX' | 'CIRCLE' | 'PIXEL' | 'TEXT';
 
 export interface Effect {
   type: string;
@@ -86,7 +88,7 @@ export interface LayerData {
 export interface Layer extends Motion {
   /** Stable id timeline tracks point at; the game fills in missing ones. */
   uid?: string;
-  kind: Kind;
+  kind: LayerKind;
   id: string;
   props: Record<string, string>;
   group: string;
