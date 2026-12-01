@@ -349,7 +349,9 @@ public record HologramSpec(
                 .rotateY((float) Math.toRadians(l.yaw()))
                 .rotateX((float) Math.toRadians(l.pitch()))
                 .rotateZ((float) Math.toRadians(l.roll()))
-                .scale(l.kind() == HologramLayer.Kind.PARTICLE ? 1.0F : l.scale());
+                .scale(l.kind() == HologramLayer.Kind.PARTICLE ? 1.0F : l.scale() * l.stretchX(),
+                        l.kind() == HologramLayer.Kind.PARTICLE ? 1.0F : l.scale() * l.stretchY(),
+                        l.kind() == HologramLayer.Kind.PARTICLE ? 1.0F : l.scale() * l.stretchZ());
     }
 
     /** World-space bounding box covering all visible layers (respecting group & root transforms). */

@@ -152,15 +152,49 @@ public final class HologramSimpleCheck {
         add(2, () -> click("Simple look: cafe"));
         add(2, () -> click("All looks"));
 
+        // ---- font row and the All settings drawer ----
+        add(4, () -> click("Font: mc"));
+        add(4, () -> check("font row sets the Minecraft font", "mc".equals(layers().get(0).props().get("font")),
+                layers().get(0).props().toString()));
+        add(8, () -> shot("simple-s2-font.png"));
+        add(2, () -> click("All settings"));
+        add(6, () -> check("All settings opens the drawer", HologramCreatorScreen.devDrawerOpen(), "closed"));
+        add(8, () -> shot("simple-s2-drawer.png"));
+        add(2, () -> click("Tab: Board"));
+        add(8, () -> shot("simple-s2-drawer-board.png"));
+        add(2, () -> click("Tab: Letters"));
+        add(8, () -> shot("simple-s2-drawer-letters.png"));
+        add(2, () -> click("Tab: Motion"));
+        add(4, () -> click("Effect: flicker"));
+        add(4, () -> check("drawer control changes the part", "flicker".equals(layers().get(0).props().get("fx")),
+                layers().get(0).props().toString()));
+        add(8, () -> shot("simple-s2-drawer-motion.png"));
+        add(2, () -> guiScale(3));
+        add(8, () -> shot("simple-s3-drawer.png"));
+        add(2, () -> guiScale(2));
+        add(2, () -> click("Close all settings"));
+        add(4, () -> check("drawer closes", !HologramCreatorScreen.devDrawerOpen(), "open"));
+
         // ---- + Add a magic circle ----
         add(4, () -> click("Add a part"));
         add(6, () -> shot("simple-s2-add.png"));
-        add(4, () -> click("Start: Magic effect"));
+        add(4, () -> click("Start: Magic circle"));
         add(6, () -> {
             var l = layers();
             check("+ Add adds a second part", l.size() == 2 && l.get(1).kind() == HologramLayer.Kind.CIRCLE, l.toString());
         });
         add(8, () -> shot("simple-s2-circle.png"));
+        add(2, () -> check("drag Height", creator() != null && creator().devDrag("Simple height", 0.85), "no slider"));
+        add(4, () -> check("Height stretches only Y", layers().get(1).stretchY() > 2.0F && layers().get(1).stretchX() == 1.0F,
+                layers().get(1).stretchX() + "/" + layers().get(1).stretchY()));
+        add(2, () -> HologramCreatorScreen.devDrawer(true));
+        add(8, () -> shot("simple-s2-circle-drawer.png"));
+        add(2, () -> HologramCreatorScreen.devDrawer(false));
+        add(2, () -> click("Add a part"));
+        add(4, () -> click("Start: Particle swirl"));
+        add(6, () -> check("Particle swirl adds an FX part", layers().size() == 3 && layers().get(2).kind() == HologramLayer.Kind.FX,
+                layers().toString()));
+        add(8, () -> shot("simple-s2-swirl.png"));
         add(2, () -> click("Part: Everything"));
         add(8, () -> shot("simple-s2-everything.png"));
         add(2, () -> guiScale(3));
@@ -172,18 +206,21 @@ public final class HologramSimpleCheck {
         // ---- Advanced and back, nothing lost ----
         add(4, () -> click("Advanced editor"));
         add(8, () -> {
-            check("Advanced keeps both parts", layers().size() == 2, layers().toString());
+            check("Advanced keeps all parts", layers().size() == 3, layers().toString());
             shot("simple-s2-advanced.png");
         });
         add(4, () -> click("Simple editor"));
-        add(6, () -> check("back in simple with both parts", layers().size() == 2 && creator() != null, layers().toString()));
+        add(6, () -> check("back in simple with all parts", layers().size() == 3 && creator() != null, layers().toString()));
 
         // ---- save ----
         add(4, () -> click("Save and close"));
         add(10, () -> {
             int n = onServer(player -> Holograms.list(player.serverLevel()).stream()
                     .filter(s -> s.id().equals(hologramId)).findFirst().map(s -> s.layers().size()).orElse(-1));
-            check("server has the two parts", n == 2, "layers=" + n);
+            check("server has the three parts", n == 3, "layers=" + n);
+            float sy = onServer(player -> Holograms.list(player.serverLevel()).stream()
+                    .filter(s -> s.id().equals(hologramId)).findFirst().map(s -> s.layers().get(1).stretchY()).orElse(-1.0F));
+            check("server kept the height stretch", sy > 2.0F, "stretchY=" + sy);
         });
         add(2, HologramSimpleCheck::finish);
     }

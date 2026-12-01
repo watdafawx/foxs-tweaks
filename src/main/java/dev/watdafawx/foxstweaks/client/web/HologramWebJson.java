@@ -108,6 +108,11 @@ final class HologramWebJson {
             motion(j, l.spin(), l.spinAxis(), l.hover(), l.hoverPeriod(), l.fullbright());
             j.addProperty("particleRate", l.particleRate());
             j.addProperty("particleSpeed", l.particleSpeed());
+            if (l.stretched()) {
+                j.addProperty("stretchX", l.stretchX());
+                j.addProperty("stretchY", l.stretchY());
+                j.addProperty("stretchZ", l.stretchZ());
+            }
             j.add("effects", effects(l.effects()));
             if (!l.data().isEmpty()) {
                 CompoundTag data = l.data();
@@ -399,7 +404,8 @@ final class HologramWebJson {
                     num(l, "spin", 0, -360, 360), axis(l, "spinAxis"),
                     num(l, "hover", 0, 0, 4), num(l, "hoverPeriod", 4, 0.5F, 120),
                     bool(l, "fullbright", false), readEffects(l),
-                    num(l, "particleRate", 10, 1, 40), num(l, "particleSpeed", 0.01F, -0.5F, 0.5F), uid));
+                    num(l, "particleRate", 10, 1, 40), num(l, "particleSpeed", 0.01F, -0.5F, 0.5F), uid,
+                    num(l, "stretchX", 1, 0.1F, 8), num(l, "stretchY", 1, 0.1F, 8), num(l, "stretchZ", 1, 0.1F, 8)));
         }
 
         HologramTimeline timeline = o.has("timeline") && !o.get("timeline").isJsonNull()

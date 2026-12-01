@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.74.0
+
+- **All settings in the simple editor:** *All settings* (top bar) or *More ▸* (bottom bar) opens a panel on the right with every option of the selected part: fonts, the Text / Motion / Letters / Board / More tabs, colour, look FX, motion, effect stack, place, music and reveal. Esc or ✕ closes it.
+- **Font row in the bottom bar** for text parts (Minecraft first).
+- **Stretch one axis:** parts can be stretched in width, height or depth alone (a tall smoke column, a long banner). *Height* sits next to *Size* in the bottom bar; *Width* and *Depth* are in All settings. Not available for game particles.
+- **Game particle controls:** rate and speed sliders, and *Change particle…*, for vanilla/modded particle parts.
+- **More to add:** the Add cards now offer Magic circle, Particle swirl, Sprite effect and Game particle separately (was one Magic effect card), and the card texts no longer get cut off.
+- Changing a part's content (block, mob, style) no longer gives it a new timeline id.
+
 ## 1.73.0
 
 - **Simple editor (new default):** the hologram editor now opens in a simple mode. A new hologram starts with "What do you want to make?" (Sign, Block display, Mob statue, Picture, Magic effect, Copy from world); after that there is a parts list, Move / Turn / Size handles and one bar at the bottom with the main settings of the selected part (text: words, looks as pictures, colour, size, motion; other parts: change, size, glow, spin, float). *Advanced ▸* opens the full editor on the same hologram and *◂ Simple* goes back; the choice is remembered.

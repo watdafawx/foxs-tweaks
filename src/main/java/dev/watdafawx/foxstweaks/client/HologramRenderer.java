@@ -574,9 +574,9 @@ public final class HologramRenderer {
         float offY = baseY + lHover + lJump + lm.dy();
         float offZ = baseZ + lGlitchZ + lm.dz();
 
-        float sx = baseScale * lWobbleXZ * lm.scale();
-        float sy = baseScale * lWobbleY * lm.scale();
-        float sz = baseScale * lWobbleXZ * lm.scale();
+        float sx = baseScale * lWobbleXZ * lm.scale() * layer.stretchX();
+        float sy = baseScale * lWobbleY * lm.scale() * layer.stretchY();
+        float sz = baseScale * lWobbleXZ * lm.scale() * layer.stretchZ();
         if (sy <= 0.01F)
             return;
         parentBuffer = TintedBuffer.tint(parentBuffer, lTint);
