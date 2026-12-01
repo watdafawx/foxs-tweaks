@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Groups in the simple editor:** groups show in the parts list as headers you can fold, with their parts indented under them. Select a part and press *+ Group* to put it in a new group, *Into ▸* to move it into another group (right-click goes back), or *Ungroup*. You can also drag a part onto a group's header; dragging it onto a part in the same group changes the order. Each header has hide/show and solo buttons. Double-click a header (or press ✎) to rename the group; deleting a group keeps its parts, ungrouped.
+- Selecting a group opens *All settings* for it: glow, visibility, place (move and turn), size, colour, effects, motion and music. The bottom bar gets size, glow, spin and float for the group.
+- With *◆ Timeline* open, each group has its own lane. *Key*, auto-key, moving keys and the eye button work there as they do for parts.
+- Every group action can be undone. When a hologram already has 8 groups, adding another shows a message instead of being dropped without one.
+
 ## 1.76.0
 
 - **Keyframes in the simple editor:** *◆ Timeline* under the parts list opens a strip in place of the bottom bar: play/pause, a scrubber, the clip length, play mode (loop, ping-pong, once) and start trigger, and one row per part plus the whole hologram. Pose a part with Move/Turn/Size and press *Key* (or K) to record it at the playhead; after that, moving that part at another time keys it there by itself. Click a key to select it, drag to move it in time, right-click (or Del) to delete it; the selected key gets an easing chip. With the strip open the eye button hides or shows the part from the playhead on. A timeline over the server's track or key limit is refused with a message instead of failing on save.

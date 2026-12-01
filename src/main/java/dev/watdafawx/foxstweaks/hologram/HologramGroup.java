@@ -57,6 +57,11 @@ public record HologramGroup(
                 0.0F, HologramSpec.AXIS_Y, 0.0F, 4.0F, false, List.of());
     }
 
+    public HologramGroup withName(String name) {
+        return new HologramGroup(id, name, visible, offsetX, offsetY, offsetZ, yaw, pitch, roll, scale,
+                spin, spinAxis, hover, hoverPeriod, fullbright, effects);
+    }
+
     public HologramGroup withVisible(boolean visible) {
         return new HologramGroup(id, name, visible, offsetX, offsetY, offsetZ, yaw, pitch, roll, scale,
                 spin, spinAxis, hover, hoverPeriod, fullbright, effects);
