@@ -1134,9 +1134,19 @@ Dev check `build.bat runHologramCreatorCheck` (`run-hologram-creator/`); `devCli
 prefix and return false for a control outside its clip, so a check must `devReveal` (scroll) first. `devPinsStudio` keeps
 the other hologram checks on the Studio.
 
-**Block browser** (`client/HologramPickerScreen`, + `HologramBlockColors`, `HologramPickerFamilies`, `HologramPickerFavorites`):
-opened by Browse / B and the Creator's +; `returnTo(screen)` decides where Esc and a pick go back to. Favourites and recent
-are JSON on the client. Dev check `runHologramPickerCheck` (`run-hologram-picker/`).
+**Block browser** (`client/HologramPickerScreen`, + `HologramBlockColors`, `HologramPickerFamilies`, `HologramPickerFavorites`,
+`HologramSimpleTheme`): opened by Browse / B and the Creator's +; `returnTo(screen)` decides where Esc and a pick go back to.
+Favourites and recent are JSON on the client. It has the simple editor's look: one centred panel over the world (light tint,
+no blur), header with title + kind tabs (Blocks/Mobs/Particles/Items/Effects) + close, search box + mod chip, wrapping filter
+chips (Recent, Favourites, colours, shapes, families), a tile grid (icon + name wrapped to 2 lines, ellipsised, right-click =
+favourite), and on the right the preview, name/id, star, **Pick** / **Add as new** / **Cancel** (hit labels `btn:replace` /
+`btn:add` / `btn:cancel`; Pick replaces the layer being edited, else adds; Enter = Pick, Shift+Enter = Add as new) and the scrolling
+variants. `HologramSimpleTheme` holds the Creator's palette (duplicated, because the Creator file is not shared): a Creator
+palette change must be mirrored there. The panel is at most 720x460 and every chip row wraps, so GUI 2-4 on 1920x1080 fit; chips
+ellipsise instead of cutting. Dev hooks: `devLayoutProblems()` (panel off screen, hits outside the panel, tabs over the close
+button, < 2 grid columns, chip text cut), `devPick`, `devCanReplace`, `devCurrentTitle`, `devRegionHeight`, `devTileRect`,
+`devSearchText`. Dev check `runHologramPickerCheck` (`run-hologram-picker/`) walks tabs, search, favourites (right-click and the
+star), Pick / Add as new / Enter / Cancel / Esc and asserts the layout at GUI 3, 2 and 4.
 
 **Grab** (`client/HologramGrab`, `hologram/HologramGrabber`, `HologramGrab(Reply)Payload`): a mode over the world, entered from
 the Studio or Creator (`begin(editor, returnTo)`); the client sends only what was clicked (block pos, entity id, or two
