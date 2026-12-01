@@ -733,12 +733,16 @@ function keyChanges(prev: Spec, next: Spec): void {
     const old = before.get(`${t.kind}:${t.id}`);
     if (!old) continue;
     const props: { prop: Prop; effect: number }[] = ANIMATABLE.map((p) => ({ prop: p, effect: 0 }));
-    if (t.kind !== 'ROOT') (t.obj.effects ?? []).forEach((_: unknown, i: number) => props.push({ prop: 'EFFECT', effect: i }));
+    if (t.kind !== 'ROOT')
+      (t.obj.effects ?? []).forEach((_: unknown, i: number) => {
+        props.push({ prop: 'EFFECT', effect: i });
+        props.push({ prop: 'EFFECT_SPEED', effect: i });
+      });
     for (const { prop, effect } of props) {
       const a = readProp(old, prop, effect);
       const b = readProp(t.obj, prop, effect);
       if (a === undefined || b === undefined || a === b) continue;
-      if (prop === 'EFFECT' && old.effects?.[effect]?.type !== t.obj.effects?.[effect]?.type) continue;
+      if ((prop === 'EFFECT' || prop === 'EFFECT_SPEED') && old.effects?.[effect]?.type !== t.obj.effects?.[effect]?.type) continue;
       const k = trackKey({ target: t.kind, id: t.id, prop, effect });
       let track: Track | undefined = next.timeline?.tracks.find((x) => trackKey(x) === k);
       if (!track) {
@@ -746,7 +750,7 @@ function keyChanges(prev: Spec, next: Spec): void {
         next.timeline = next.timeline ?? emptyTimeline();
         if (next.timeline.tracks.length >= S.timelineCaps.maxTracks) continue;
         track = { target: t.kind, id: t.id, prop, keys: [] };
-        if (prop === 'EFFECT') track.effect = effect;
+        if (prop === 'EFFECT' || prop === 'EFFECT_SPEED') track.effect = effect;
         next.timeline.tracks.push(track);
       }
       const at = track.keys.findIndex((x) => Math.abs(x.t - time) < 1e-4);

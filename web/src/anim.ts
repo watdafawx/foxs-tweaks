@@ -19,7 +19,7 @@ export function localTime(mode: PlayMode, length: number, elapsed: number): numb
 }
 
 /** Bezier handles each named easing stands for (also what a handle drag starts from). */
-export const PRESET_BEZIER: Record<Exclude<Ease, 'HOLD' | 'CUBIC'>, [number, number, number, number]> = {
+export const PRESET_BEZIER: Record<Exclude<Ease, 'HOLD' | 'CUBIC' | 'BOUNCE' | 'ELASTIC'>, [number, number, number, number]> = {
   LINEAR: [0.33, 0.33, 0.67, 0.67],
   EASE_IN: [0.42, 0, 1, 1],
   EASE_OUT: [0, 0, 0.58, 1],
@@ -29,7 +29,38 @@ export const PRESET_BEZIER: Record<Exclude<Ease, 'HOLD' | 'CUBIC'>, [number, num
 export function handlesOf(k: Key): [number, number, number, number] {
   if (k.ease === 'CUBIC') return k.bezier ?? [0.33, 0.33, 0.67, 0.67];
   if (k.ease === 'HOLD') return [0.33, 0, 0.67, 0];
+  // Not beziers: a handle drag starts from a straight line (and turns the key into a curve), as in the game.
+  if (k.ease === 'BOUNCE' || k.ease === 'ELASTIC') return [0.33, 0.33, 0.67, 0.67];
   return PRESET_BEZIER[k.ease];
+}
+
+/** True for an easing whose shape has no bezier handles (the graph draws none for it). */
+export function hasHandles(e: Ease): boolean {
+  return e !== 'HOLD' && e !== 'BOUNCE' && e !== 'ELASTIC';
+}
+
+/** Penner's bounce-out: lands at 1 and bounces three times. Same as HologramTimelineEval.bounceOut. */
+export function bounceOut(u: number): number {
+  const n1 = 7.5625;
+  const d1 = 2.75;
+  if (u < 1 / d1) return n1 * u * u;
+  if (u < 2 / d1) {
+    u -= 1.5 / d1;
+    return n1 * u * u + 0.75;
+  }
+  if (u < 2.5 / d1) {
+    u -= 2.25 / d1;
+    return n1 * u * u + 0.9375;
+  }
+  u -= 2.625 / d1;
+  return n1 * u * u + 0.984375;
+}
+
+/** Elastic-out: springs past 1 and settles. Same as HologramTimelineEval.elasticOut. */
+export function elasticOut(u: number): number {
+  if (u <= 0) return 0;
+  if (u >= 1) return 1;
+  return Math.pow(2, -10 * u) * Math.sin(((u * 10 - 0.75) * 2 * Math.PI) / 3) + 1;
 }
 
 function bez(p1: number, p2: number, s: number): number {
@@ -70,6 +101,8 @@ export function ease(k: Key, u: number): number {
   if (u >= 1) return 1;
   if (k.ease === 'LINEAR') return u;
   if (k.ease === 'HOLD') return 0;
+  if (k.ease === 'BOUNCE') return bounceOut(u);
+  if (k.ease === 'ELASTIC') return elasticOut(u);
   const [x1, y1, x2, y2] = handlesOf(k);
   return cubicBezier(x1, y1, x2, y2, u);
 }
@@ -157,7 +190,12 @@ export function sample(track: Track, t: number): number {
 // ---------------------------------------------------------------- identity of tracks and their static values
 
 export function trackKey(t: { target: TargetKind; id: string; prop: Prop; effect?: number }): string {
-  return `${t.target}:${t.id}:${t.prop}:${t.prop === 'EFFECT' ? (t.effect ?? 0) : 0}`;
+  return `${t.target}:${t.id}:${t.prop}:${isEffectProp(t.prop) ? (t.effect ?? 0) : 0}`;
+}
+
+/** EFFECT (strength) and EFFECT_SPEED both address one effect of their target by index. */
+export function isEffectProp(p: Prop): boolean {
+  return p === 'EFFECT' || p === 'EFFECT_SPEED';
 }
 
 export const PROP_LABEL: Record<Prop, string> = {
@@ -171,6 +209,7 @@ export const PROP_LABEL: Record<Prop, string> = {
   VISIBLE: 'Visible',
   TINT: 'Tint',
   EFFECT: 'Effect',
+  EFFECT_SPEED: 'Effect speed',
 };
 
 export const PROP_UNIT: Partial<Record<Prop, string>> = {
@@ -212,6 +251,7 @@ export function baseValue(spec: Spec, t: { target: TargetKind; id: string; prop:
   if (p === 'SCALE') return x.obj.scale;
   if (p === 'VISIBLE') return 1;
   if (p === 'TINT') return 0xffffff;
+  if (p === 'EFFECT_SPEED') return x.effects?.[t.effect ?? 0]?.speed ?? 1;
   return x.effects?.[t.effect ?? 0]?.strength ?? 0;
 }
 
@@ -223,6 +263,7 @@ export function readProp(obj: any, prop: Prop, effect = 0): number | undefined {
   if (prop === 'SCALE') return obj.scale;
   if (prop === 'VISIBLE') return undefined; // the visibility toggle is the editor's hide, not an animatable value
   if (prop === 'EFFECT') return obj.effects?.[effect]?.strength;
+  if (prop === 'EFFECT_SPEED') return obj.effects?.[effect]?.speed;
   return undefined;
 }
 
@@ -231,6 +272,7 @@ export function writeProp(obj: any, prop: Prop, effect: number, v: number): void
   else if (ROT_INDEX[prop] !== undefined) obj.rotation[ROT_INDEX[prop]!] = v;
   else if (prop === 'SCALE') obj.scale = v;
   else if (prop === 'EFFECT' && obj.effects?.[effect]) obj.effects[effect].strength = v;
+  else if (prop === 'EFFECT_SPEED' && obj.effects?.[effect]) obj.effects[effect].speed = Math.max(0.05, Math.min(20, v));
 }
 
 export function emptyTimeline(): Timeline {
@@ -277,7 +319,7 @@ export function fixTimeline(spec: Spec): void {
   tl.tracks = tl.tracks.filter((t) => {
     const x = targetOf(spec, t.target, t.id);
     if (!x) return false;
-    if (t.prop === 'EFFECT') return t.target !== 'ROOT' && (t.effect ?? 0) < (x.effects?.length ?? 0);
+    if (isEffectProp(t.prop)) return t.target !== 'ROOT' && (t.effect ?? 0) < (x.effects?.length ?? 0);
     return true;
   });
   if (tl.audio) tl.audio = tl.audio.filter((a) => !!targetOf(spec, a.target, a.id));
@@ -288,9 +330,9 @@ export function fixTimeline(spec: Spec): void {
 export function effectRemoved(spec: Spec, target: TargetKind, id: string, index: number): void {
   const tl = spec.timeline;
   if (!tl) return;
-  tl.tracks = tl.tracks.filter((t) => !(t.target === target && t.id === id && t.prop === 'EFFECT' && t.effect === index));
+  tl.tracks = tl.tracks.filter((t) => !(t.target === target && t.id === id && isEffectProp(t.prop) && t.effect === index));
   for (const t of tl.tracks)
-    if (t.target === target && t.id === id && t.prop === 'EFFECT' && (t.effect ?? 0) > index) t.effect = (t.effect ?? 0) - 1;
+    if (t.target === target && t.id === id && isEffectProp(t.prop) && (t.effect ?? 0) > index) t.effect = (t.effect ?? 0) - 1;
 }
 
 /** Effects {@code a} and {@code b} of a target swapped places: so do their tracks. */
@@ -298,7 +340,7 @@ export function effectsSwapped(spec: Spec, target: TargetKind, id: string, a: nu
   const tl = spec.timeline;
   if (!tl) return;
   for (const t of tl.tracks) {
-    if (t.target !== target || t.id !== id || t.prop !== 'EFFECT') continue;
+    if (t.target !== target || t.id !== id || !isEffectProp(t.prop)) continue;
     if (t.effect === a) t.effect = b;
     else if (t.effect === b) t.effect = a;
   }

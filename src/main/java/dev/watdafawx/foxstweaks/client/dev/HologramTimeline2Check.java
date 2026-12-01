@@ -295,7 +295,7 @@ public final class HologramTimeline2Check {
         add(4, () -> check("two effects on part 1", creator().devEffects().size() == 2, String.valueOf(creator().devEffects())));
         add(2, () -> scrubTo(0.0));
         add(2, () -> click("+ Track: add a tint"));
-        add(4, () -> click("Add track: FX2"));
+        add(4, () -> click("Add track: FX2 " + HologramEffect.Type.SWAY.shortName())); // "FX2 speed" is listed too
         add(4, () -> {
             var t = track(uid(0), HologramTimeline.Prop.EFFECT, 1);
             check("effect track for FX2 (sway) keyed at 0 with 20", t != null && t.keys().size() == 1 && near(t.keys().get(0).value(), 20.0F), keys(t));

@@ -12,6 +12,7 @@ import {
   baseValue,
   emptyTimeline,
   handlesOf,
+  hasHandles,
   hex,
   keyBefore,
   normaliseKeys,
@@ -40,6 +41,8 @@ const EASES: { value: Ease; label: string }[] = [
   { value: 'EASE_IN', label: 'Ease in' },
   { value: 'EASE_OUT', label: 'Ease out' },
   { value: 'EASE_IN_OUT', label: 'Ease in-out' },
+  { value: 'BOUNCE', label: 'Bounce' },
+  { value: 'ELASTIC', label: 'Elastic' },
   { value: 'CUBIC', label: 'Bezier' },
 ];
 const MODES: { value: PlayMode; label: string }[] = [
@@ -64,13 +67,13 @@ function fmtValue(tr: Track, v: number): string {
 }
 
 function trackLabel(spec: Spec, tr: { target: TargetKind; id: string; prop: Prop; effect?: number }): string {
-  if (tr.prop !== 'EFFECT') return PROP_LABEL[tr.prop];
+  if (tr.prop !== 'EFFECT' && tr.prop !== 'EFFECT_SPEED') return PROP_LABEL[tr.prop];
   const fx =
     tr.target === 'GROUP'
       ? spec.groups.find((g) => g.id === tr.id)?.effects
       : spec.layers.find((l) => l.uid === tr.id)?.effects;
   const e = fx?.[tr.effect ?? 0];
-  return `${REG.effects.get(e?.type ?? '')?.label ?? e?.type ?? 'Effect'} #${(tr.effect ?? 0) + 1}`;
+  return `${REG.effects.get(e?.type ?? '')?.label ?? e?.type ?? 'Effect'} #${(tr.effect ?? 0) + 1}${tr.prop === 'EFFECT_SPEED' ? ' speed' : ''}`;
 }
 
 function totalKeys(tl: TL | null | undefined): number {
@@ -249,7 +252,7 @@ function addTrack(sec: Section, value: string): void {
   }
   const [prop, fx] = value.split('#') as [Prop, string | undefined];
   const tr: Track = { target: sec.target, id: sec.id, prop, keys: [] };
-  if (prop === 'EFFECT') tr.effect = Number(fx);
+  if (prop === 'EFFECT' || prop === 'EFFECT_SPEED') tr.effect = Number(fx);
   const t = roundTime(PH.time);
   tr.keys = [{ t, v: baseValue(spec, tr), ease: 'LINEAR' }];
   const tk = trackKey(tr);
@@ -268,6 +271,8 @@ function AddTrack({ sec }: { sec: Section }) {
     sec.effects.forEach((e, i) => {
       if (!used.has(trackKey({ target: sec.target, id: sec.id, prop: 'EFFECT', effect: i })))
         options.push({ value: `EFFECT#${i}`, label: `${REG.effects.get(e.type)?.label ?? e.type} #${i + 1} strength` });
+      if (!used.has(trackKey({ target: sec.target, id: sec.id, prop: 'EFFECT_SPEED', effect: i })))
+        options.push({ value: `EFFECT_SPEED#${i}`, label: `${REG.effects.get(e.type)?.label ?? e.type} #${i + 1} speed` });
     });
   if (!options.length) return null;
   return (
@@ -1000,7 +1005,7 @@ function Graph({
   for (let i = 0; i + 1 < track.keys.length; i++) {
     const a = track.keys[i];
     const b = track.keys[i + 1];
-    if (a.ease === 'HOLD' || a.ease === 'LINEAR') continue;
+    if (!hasHandles(a.ease) || a.ease === 'LINEAR') continue;
     const [, y1, , y2] = handlesOf(a);
     lo = Math.min(lo, a.v + y1 * (b.v - a.v), a.v + y2 * (b.v - a.v));
     hi = Math.max(hi, a.v + y1 * (b.v - a.v), a.v + y2 * (b.v - a.v));
@@ -1105,7 +1110,7 @@ function Graph({
   for (let i = 0; i + 1 < track.keys.length; i++) {
     const a = track.keys[i];
     const b = track.keys[i + 1];
-    if (a.ease === 'HOLD' || track.prop === 'VISIBLE') continue;
+    if (!hasHandles(a.ease) || track.prop === 'VISIBLE') continue;
     const [x1, y1, x2, y2] = handlesOf(a);
     const span = b.t - a.t;
     const dv = Math.abs(b.v - a.v) < 1e-6 ? (vhi - vlo) * 0.5 : b.v - a.v;

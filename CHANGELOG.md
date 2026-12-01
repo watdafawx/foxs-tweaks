@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Timeline: effect speed can be keyed.** *+ Track* now offers *FX<n> speed* next to each effect's strength; changing an effect's speed while paused keys it, and reordering or deleting effects keeps the track on its effect. Older saves load unchanged.
+- **Timeline: Bounce and Elastic easing**, in the curve popover and the Ease chip cycle (also in the web editor).
+- **Timeline: type exact values** for the clip length and BPM (right-click the chip) and the playhead time (double-click or right-click the time).
+- **Timeline: curve editing with several keys selected.** When their curves differ the popover and Ease chip say *Mixed*; a preset sets them all, dragging a handle changes only the key you opened the popover from. When they share a curve, a drag changes them all. One undo step per drag.
+- Web companion protocol 8 (effect speed tracks, new eases): update the page together with the mod.
 - **Type exact numbers in the simple editor:** double-click (or right-click) the value next to any slider (move, turn, size, width/height/depth, group size, effect speed/mix/offset, image and model settings, reveal radius and ease) and type it, e.g. `1.5`, `-3`, `45°` or `2x`. Enter applies, Esc cancels, clicking elsewhere applies. Values outside the slider's range are limited and say so; text that is not a number turns the box red and changes nothing. One undo step per typed edit.
 - **Drag groups to reorder them:** drag a group header above or below another group (or onto an ungrouped part to send it to the end). One undo step.
 - **Fix:** the *Ungroup* button in the parts list is no longer cut off at GUI scale 3.

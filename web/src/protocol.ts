@@ -1,6 +1,6 @@
-// Wire types for docs/hologram-web-protocol.md (protocol 7). Keep in step with client/web/HologramWebJson.java.
+// Wire types for docs/hologram-web-protocol.md (protocol 8). Keep in step with client/web/HologramWebJson.java.
 
-export const PROTOCOL = 7;
+export const PROTOCOL = 8;
 
 export type Vec3 = [number, number, number];
 export type Kind = 'BLOCK' | 'ENTITY' | 'PARTICLE' | 'STRUCTURE' | 'IMAGE' | 'MODEL';
@@ -111,8 +111,9 @@ export type Prop =
   | 'SCALE'
   | 'VISIBLE'
   | 'TINT'
-  | 'EFFECT';
-export type Ease = 'LINEAR' | 'HOLD' | 'EASE_IN' | 'EASE_OUT' | 'EASE_IN_OUT' | 'CUBIC';
+  | 'EFFECT'
+  | 'EFFECT_SPEED';
+export type Ease = 'LINEAR' | 'HOLD' | 'EASE_IN' | 'EASE_OUT' | 'EASE_IN_OUT' | 'BOUNCE' | 'ELASTIC' | 'CUBIC';
 export type PlayMode = 'LOOP' | 'PINGPONG' | 'ONCE';
 
 export interface Key {
@@ -131,7 +132,7 @@ export interface Track {
   /** Group id or layer uid; empty for ROOT. */
   id: string;
   prop: Prop;
-  /** Effect index for EFFECT tracks. */
+  /** Effect index for EFFECT (strength) and EFFECT_SPEED tracks. */
   effect?: number;
   keys: Key[];
 }

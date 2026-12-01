@@ -159,9 +159,13 @@ public final class HologramCreatorScreen extends Screen {
 
     /**
      * What typing a number into a slider needs: the range a typed value is clamped to (display units, the widest the
-     * slider itself accepts), the value now, and how to apply a value. {@code apply} must not push undo.
+     * slider itself accepts), the value now, and how to apply a value. {@code apply} must not push undo. A {@code noUndo}
+     * Num changes nothing the undo stack holds (BPM, the playhead), so committing it pushes no step.
      */
-    private record Num(double min, double max, double cur, DoubleConsumer apply) {
+    private record Num(double min, double max, double cur, DoubleConsumer apply, boolean noUndo) {
+        Num(double min, double max, double cur, DoubleConsumer apply) {
+            this(min, max, cur, apply, false);
+        }
     }
 
     // ---- typed numbers: one box shared by every slider ----
@@ -242,7 +246,8 @@ public final class HologramCreatorScreen extends Screen {
         double c = Mth.clamp(v, n.min(), n.max());
         if (Math.abs(c - n.cur()) < 1.0E-6)
             return;
-        this.editor.creatorPushUndo();
+        if (!n.noUndo())
+            this.editor.creatorPushUndo();
         n.apply().accept(c);
         this.hsvSource = -1;
         if (Math.abs(c - v) > 1.0E-9)
@@ -4757,6 +4762,9 @@ public final class HologramCreatorScreen extends Screen {
     private boolean tlOpen;
     /** True while a drag hit receives its press (as opposed to a later mouse move). */
     private boolean tlDragPress;
+    /** The key the curve popover was opened from (its "primary" key), or null for the first selected one. */
+    @Nullable
+    private TlRef tlCurvePrimary;
     /** Set by a press on a key of a larger selection; run on release when the press did not move anything. */
     private Runnable tlNarrowOnRelease;
     private boolean tlPlaying;
@@ -4871,6 +4879,44 @@ public final class HologramCreatorScreen extends Screen {
             this.editor.creatorTimelineApply(null);
     }
 
+    /**
+     * Makes strip control {@code h} typeable through the shared number box: right-click opens it (a chip's left click
+     * keeps cycling), and with {@code doubleClick} a double click does too (plain readouts with no click of their own).
+     * While open the box is drawn over the control.
+     */
+    private void tlTyped(GuiGraphics g, Hit h, String label, Num num, boolean doubleClick) {
+        String key = "tl|" + label;
+        Runnable open = () -> openNumber(key, label, num);
+        h.numLabel = label;
+        h.rightClick = open;
+        if (doubleClick) {
+            h.noUndo = true;
+            h.click = () -> {
+                long t = System.currentTimeMillis();
+                if (key.equals(this.lastNumClick) && t - this.lastNumClickMs < 400L) {
+                    this.lastNumClick = "";
+                    open.run();
+                } else {
+                    this.lastNumClick = key;
+                    this.lastNumClickMs = t;
+                }
+            };
+        }
+        if (!key.equals(this.numKey))
+            return;
+        this.numShown = true;
+        this.numActive = num;
+        int bw = Math.max(h.w, 50);
+        int bx = Mth.clamp(h.x, 2, this.width - bw - 2);
+        boolean bad = parseNumber(this.numberBox.getValue()) == null;
+        g.fill(bx, h.y, bx + bw, h.y + ROW - 1, 0xFF0D1117);
+        outline(g, bx, h.y, bw, ROW - 1, bad ? NUM_BAD : ACCENT);
+        this.numberBox.setX(bx + 3);
+        this.numberBox.setY(h.y + 3);
+        this.numberBox.setWidth(bw - 6);
+        this.numberBox.setTextColor(bad ? NUM_BAD : TEXT);
+    }
+
     /** Moves the paused playhead; the preview and the handles follow. */
     private void tlSeek(double t) {
         t = Mth.clamp(Math.round(t * 1000.0) / 1000.0, 0.0, tlLength());
@@ -4947,6 +4993,8 @@ public final class HologramCreatorScreen extends Screen {
             case EASE_OUT -> "Ease out";
             case EASE_IN_OUT -> "Smooth";
             case CUBIC -> "Curve";
+            case BOUNCE -> "Bounce";
+            case ELASTIC -> "Elastic";
         };
     }
 
@@ -4966,6 +5014,7 @@ public final class HologramCreatorScreen extends Screen {
                 List<HologramEffect> fx = this.editor.creatorTargetEffects(kind, id);
                 yield "FX" + (effect + 1) + " " + (effect < fx.size() ? fx.get(effect).type().shortName() : "?");
             }
+            case EFFECT_SPEED -> "FX" + (effect + 1) + " speed";
         };
     }
 
@@ -5203,17 +5252,59 @@ public final class HologramCreatorScreen extends Screen {
     /** First selected key whose easing means something (visibility always steps). */
     @Nullable
     private HologramTimeline.Key tlSelKey(HologramTimeline tl) {
-        HologramTimeline.Key any = null;
+        TlRef r = tlSelRef(tl);
+        return r == null ? null : tlFind(tl, r);
+    }
+
+    @Nullable
+    private TlRef tlSelRef(HologramTimeline tl) {
+        TlRef any = null;
         for (TlRef r : tlSelection(tl)) {
+            if (tlFind(tl, r) == null)
+                continue;
+            if (r.prop() != HologramTimeline.Prop.VISIBLE)
+                return r;
+            if (any == null)
+                any = r;
+        }
+        return any;
+    }
+
+    /**
+     * The key the curve popover edits: the one it was opened from while that is still selected, else the first selected
+     * key. With mixed curves a handle drag only reshapes this one.
+     */
+    @Nullable
+    private TlRef tlCurveRef(HologramTimeline tl) {
+        TlRef p = this.tlCurvePrimary;
+        if (p != null && tlFind(tl, p) != null)
+            for (TlRef r : tlSelection(tl))
+                if (r.equals(p))
+                    return p;
+        return tlSelRef(tl);
+    }
+
+    /** True when the selected keys (visibility aside) do not all share one easing and, for curves, the same handles. */
+    private boolean tlCurveMixed(HologramTimeline tl) {
+        HologramTimeline.Key first = null;
+        for (TlRef r : tlSelection(tl)) {
+            if (r.prop() == HologramTimeline.Prop.VISIBLE)
+                continue;
             HologramTimeline.Key k = tlFind(tl, r);
             if (k == null)
                 continue;
-            if (r.prop() != HologramTimeline.Prop.VISIBLE)
-                return k;
-            if (any == null)
-                any = k;
+            if (first == null) {
+                first = k;
+                continue;
+            }
+            if (k.ease() != first.ease())
+                return true;
+            if (k.ease() == HologramTimeline.Ease.CUBIC && (Math.abs(k.x1() - first.x1()) > 1.0E-4F
+                    || Math.abs(k.y1() - first.y1()) > 1.0E-4F || Math.abs(k.x2() - first.x2()) > 1.0E-4F
+                    || Math.abs(k.y2() - first.y2()) > 1.0E-4F))
+                return true;
         }
-        return any;
+        return false;
     }
 
     @Nullable
@@ -5232,7 +5323,8 @@ public final class HologramCreatorScreen extends Screen {
     }
 
     private static final HologramTimeline.Ease[] TL_EASE_ORDER = { HologramTimeline.Ease.LINEAR, HologramTimeline.Ease.EASE_IN,
-            HologramTimeline.Ease.EASE_OUT, HologramTimeline.Ease.EASE_IN_OUT, HologramTimeline.Ease.HOLD, HologramTimeline.Ease.CUBIC };
+            HologramTimeline.Ease.EASE_OUT, HologramTimeline.Ease.EASE_IN_OUT, HologramTimeline.Ease.HOLD,
+            HologramTimeline.Ease.BOUNCE, HologramTimeline.Ease.ELASTIC, HologramTimeline.Ease.CUBIC };
 
     /** Cycles the easing; a key's curve handles ride along, so cycling back to Curve finds them again. */
     private void tlCycleEase() {
@@ -5257,6 +5349,8 @@ public final class HologramCreatorScreen extends Screen {
             case EASE_OUT -> new float[] { 0.0F, 0.0F, 0.58F, 1.0F };
             case EASE_IN_OUT -> new float[] { 0.42F, 0.0F, 0.58F, 1.0F };
             case CUBIC -> new float[] { k.x1(), k.y1(), k.x2(), k.y2() };
+            // Not a bezier: a handle drag starts from a straight line (and turns the key into a curve).
+            case BOUNCE, ELASTIC -> new float[] { 0.33F, 0.33F, 0.67F, 0.67F };
         };
     }
 
@@ -5296,15 +5390,18 @@ public final class HologramCreatorScreen extends Screen {
         HologramTimeline tl = tlBase();
         List<int[]> out = new ArrayList<>();
         for (HologramTimeline.Prop p : HologramTimeline.Prop.values()) {
-            if (p == HologramTimeline.Prop.EFFECT || (p == HologramTimeline.Prop.VISIBLE && kind == HologramTimeline.TargetKind.ROOT))
+            if (p.isEffect() || (p == HologramTimeline.Prop.VISIBLE && kind == HologramTimeline.TargetKind.ROOT))
                 continue;
             if (tlTrack(tl, kind, id, p, 0) == null)
                 out.add(new int[] { p.ordinal(), 0 });
         }
         List<HologramEffect> fx = this.editor.creatorTargetEffects(kind, id);
-        for (int i = 0; i < fx.size(); i++)
+        for (int i = 0; i < fx.size(); i++) {
             if (tlTrack(tl, kind, id, HologramTimeline.Prop.EFFECT, i) == null)
                 out.add(new int[] { HologramTimeline.Prop.EFFECT.ordinal(), i });
+            if (tlTrack(tl, kind, id, HologramTimeline.Prop.EFFECT_SPEED, i) == null)
+                out.add(new int[] { HologramTimeline.Prop.EFFECT_SPEED.ordinal(), i });
+        }
         return out;
     }
 
@@ -5426,8 +5523,8 @@ public final class HologramCreatorScreen extends Screen {
         for (TlClip c : tlClipboard) {
             HologramTimeline.TargetKind kind = toKind == null ? c.kind() : toKind;
             String id = toId == null ? c.id() : toId;
-            if ((kind == HologramTimeline.TargetKind.ROOT && (c.prop() == HologramTimeline.Prop.VISIBLE || c.prop() == HologramTimeline.Prop.EFFECT))
-                    || (c.prop() == HologramTimeline.Prop.EFFECT && c.effect() >= this.editor.creatorTargetEffects(kind, id).size())
+            if ((kind == HologramTimeline.TargetKind.ROOT && (c.prop() == HologramTimeline.Prop.VISIBLE || c.prop().isEffect()))
+                    || (c.prop().isEffect() && c.effect() >= this.editor.creatorTargetEffects(kind, id).size())
                     || Float.isNaN(this.editor.creatorTimelineBase(kind, id, c.prop(), c.effect()))) {
                 skipped++;
                 continue;
@@ -5765,6 +5862,9 @@ public final class HologramCreatorScreen extends Screen {
         bx += 20;
         String time = String.format(Locale.ROOT, "%.2f s", now);
         g.drawString(this.font, time, bx, y + 3, this.tlGameClock ? GOLD : ACCENT, false);
+        Hit th = hit(bx - 1, y, this.font.width("000.00 s") + 2, ROW - 1);
+        th.tooltip = "Playhead: " + time + ". Double-click or right-click to type a time";
+        tlTyped(g, th, "Playhead", new Num(0.0, tlLength(), Math.round(now * 1000.0) / 1000.0, this::tlSeek, true), true);
         bx += this.font.width("000.00 s") + 4;
         int closeW = 16;
         int right = x + w - closeW - 4;
@@ -5794,8 +5894,9 @@ public final class HologramCreatorScreen extends Screen {
             this.editor.creatorPushUndo();
             tlSetLength(TL_LENGTHS[Mth.clamp(i, 0, TL_LENGTHS.length - 1)]);
         });
-        lh.tooltip = String.format(Locale.ROOT, "Length: %.1f s. Click to cycle, scroll to change (0.5 to 120 s)", len);
+        lh.tooltip = String.format(Locale.ROOT, "Length: %.1f s. Click to cycle, scroll to change, right-click to type (0.5 to 120 s)", len);
         lh.wheel = d -> tlSetLength(tlLength() + (float) d * wheelStep(0.5F));
+        tlTyped(g, lh, "Length", new Num(0.5, 120.0, len, v -> tlSetLength((float) v)), false);
         noteFit("timeline length", bx + (lw - this.font.width(lenLabel)) / 2, bx + (lw + this.font.width(lenLabel)) / 2, bx, bx + lw);
         bx += lw + 4;
         chip(g, mx, my, bx, y, mw, modeLabel, false, () -> {
@@ -5834,10 +5935,14 @@ public final class HologramCreatorScreen extends Screen {
         List<TlRef> sel = tlSelection(tl);
         HologramTimeline.Key selKey = tlSelKey(tl);
         if (selKey != null) {
-            String el = "Ease: " + tlEaseName(selKey.ease());
+            String en = tlCurveMixed(tl) ? "Mixed" : tlEaseName(selKey.ease());
+            String el = "Ease: " + en;
             tlTool(g, mx, my, el, false, this::tlCycleEase).tooltip =
-                    "Ease: " + tlEaseName(selKey.ease()) + ". How the move out of the selected key runs. Click to cycle";
-            tlTool(g, mx, my, "Curve…", this.tlCurveOpen, () -> this.tlCurveOpen = !this.tlCurveOpen).tooltip =
+                    "Ease: " + en + ". How the move out of the selected key runs. Click to cycle";
+            tlTool(g, mx, my, "Curve…", this.tlCurveOpen, () -> {
+                this.tlCurveOpen = !this.tlCurveOpen;
+                this.tlCurvePrimary = this.tlCurveOpen ? tlSelRef(tlBase()) : null;
+            }).tooltip =
                     "Curve: presets and two handles for the selected keys' easing";
             float first = Float.MAX_VALUE;
             for (TlRef r : sel)
@@ -5883,9 +5988,10 @@ public final class HologramCreatorScreen extends Screen {
                 tlBpm = TL_BPMS[Math.floorMod(i + dir(), TL_BPMS.length)];
             });
             bpm.tooltip = "BPM: " + tlBpm + ", one beat " + String.format(Locale.ROOT, "%.3f", 60.0F / tlBpm)
-                    + " s. Click to cycle, scroll to change by 1";
+                    + " s. Click to cycle, scroll to change by 1, right-click to type";
             bpm.wheel = d -> tlBpm = Mth.clamp(tlBpm + (int) Math.signum(d), 20, 300);
             bpm.noUndo = true;
+            tlTyped(g, bpm, "BPM", new Num(20.0, 300.0, tlBpm, v -> tlBpm = (int) Math.round(v), true), false);
         }
         tlTool(g, mx, my, "Fit", tlZoomed(), this::tlFit).tooltip =
                 tlZoomed() ? "Fit: show the whole clip again" : "Fit: zoom the ruler to the keys";
@@ -6094,7 +6200,7 @@ public final class HologramCreatorScreen extends Screen {
         int textR = x + labelW - 9;
         String shownLabel = ellipsize(label, Math.max(4, textR - x - ind - 2));
         g.drawString(this.font, shownLabel, x + ind, y + 2, prop == HologramTimeline.Prop.TINT ? 0xFFFFB0D0
-                : prop == HologramTimeline.Prop.EFFECT ? 0xFFB9A6FF : MUTED, false);
+                : prop.isEffect() ? 0xFFB9A6FF : MUTED, false);
         noteFit("sub-track " + label, x + ind, x + ind + this.font.width(shownLabel), x, x + labelW);
         String owner = tlRowOwnerName(kind, id);
         Hit lab = hit(x + ind, y, Math.max(1, textR - x - ind), 11);
@@ -6131,7 +6237,7 @@ public final class HologramCreatorScreen extends Screen {
             boolean picked = tlContains(selection, ref);
             boolean hover = mx >= kx - 4 && mx <= kx + 4 && my >= y && my < y + 11;
             int col = prop == HologramTimeline.Prop.TINT ? 0xFF000000 | ((int) k.value() & 0xFFFFFF)
-                    : prop == HologramTimeline.Prop.EFFECT ? 0xFFB9A6FF : ACCENT;
+                    : prop.isEffect() ? 0xFFB9A6FF : ACCENT;
             if (picked || hover)
                 diamond(g, kx, y + 5, picked ? GOLD : 0xFFFFFFFF);
             for (int d = 0; d <= 2; d++)
@@ -6334,12 +6440,14 @@ public final class HologramCreatorScreen extends Screen {
     private static final float TL_CURVE_LO = -0.5F, TL_CURVE_HI = 1.5F;
 
     private void tlCurvePopover(GuiGraphics g, int mx, int my, HologramTimeline tl) {
-        HologramTimeline.Key k = tlSelKey(tl);
+        TlRef kr = tlCurveRef(tl);
+        HologramTimeline.Key k = kr == null ? null : tlFind(tl, kr);
         if (k == null) {
             this.tlCurveOpen = false;
             return;
         }
-        String[] names = { "Linear", "In", "Out", "Smooth", "Hold", "Back" };
+        boolean mixed = tlCurveMixed(tl);
+        String[] names = { "Linear", "In", "Out", "Smooth", "Hold", "Back", "Bounce", "Elastic" };
         int chipsW = 0;
         for (String n : names)
             chipsW += this.font.width(n) + 10 + 3;
@@ -6362,7 +6470,7 @@ public final class HologramCreatorScreen extends Screen {
         bg.noUndo = true;
         bg.click = () -> {
         };
-        String title = "Curve: " + tlEaseName(k.ease());
+        String title = mixed ? "Curve: Mixed" : "Curve: " + tlEaseName(k.ease());
         g.drawString(this.font, ellipsize(title, pw - 10), px + 5, py + 3, TEXT, false);
         noteFit("curve title", px + 5, px + 5 + this.font.width(ellipsize(title, pw - 10)), px, px + pw);
         int cx = px + 4, cy = py + 14;
@@ -6379,16 +6487,20 @@ public final class HologramCreatorScreen extends Screen {
                 case 2 -> HologramTimeline.Ease.EASE_OUT;
                 case 3 -> HologramTimeline.Ease.EASE_IN_OUT;
                 case 4 -> HologramTimeline.Ease.HOLD;
+                case 6 -> HologramTimeline.Ease.BOUNCE;
+                case 7 -> HologramTimeline.Ease.ELASTIC;
                 default -> HologramTimeline.Ease.CUBIC;
             };
             boolean back = i == 5;
-            boolean on = back ? k.ease() == HologramTimeline.Ease.CUBIC && Math.abs(k.y1() - 1.56F) < 1.0E-3F : k.ease() == e;
+            boolean on = !mixed && (back ? k.ease() == HologramTimeline.Ease.CUBIC && Math.abs(k.y1() - 1.56F) < 1.0E-3F
+                    : k.ease() == e);
             chip(g, mx, my, cx, cy, cw, n, on, () -> {
                 if (back)
                     tlSetEase(HologramTimeline.Ease.CUBIC, 0.34F, 1.56F, 0.64F, 1.0F, true);
                 else
                     tlSetEase(e, k.x1(), k.y1(), k.x2(), k.y2(), true);
-            }).tooltip = "Curve preset: " + n + (back ? " (overshoots, then settles)" : "");
+            }).tooltip = "Curve preset: " + n + (back ? " (overshoots, then settles)" : i == 6 ? " (lands and bounces)"
+                    : i == 7 ? " (springs past, then settles)" : "");
             cx += cw + 3;
         }
         int gx = px + (pw - gw) / 2, gy = cy + ROW + 2;
@@ -6421,7 +6533,7 @@ public final class HologramCreatorScreen extends Screen {
             g.fill(hx - 3, hy - 3, hx + 3, hy + 3, hover ? 0xFFFFFFFF : GOLD);
             Hit hh = hit(hx - 4, hy - 4, 9, 9);
             hh.tooltip = "Curve handle " + (h + 1) + String.format(Locale.ROOT, ": %.2f, %.2f. Drag to shape the curve",
-                    hd[h * 2], hd[h * 2 + 1]);
+                    hd[h * 2], hd[h * 2 + 1]) + (mixed ? " of this key only (curves differ)" : "");
             int which = h;
             hh.drag = (ax, ay) -> tlDragHandle(which, ax, ay);
         }
@@ -6432,12 +6544,22 @@ public final class HologramCreatorScreen extends Screen {
         return this.tlCurveGY + Math.round((TL_CURVE_HI - c) / (TL_CURVE_HI - TL_CURVE_LO) * this.tlCurveGH);
     }
 
-    /** Moves one curve handle to screen point (ax, ay) on every selected key; the easing becomes CUBIC. */
+    /** Set on a handle press: the selection's curves differed, so this drag reshapes only the primary key. */
+    private boolean tlCurveDragMixed;
+
+    /**
+     * Moves one curve handle to screen point (ax, ay); the easing becomes CUBIC. When every selected key shares one
+     * curve all of them follow; when they differ ("Mixed") only the key the popover was opened from does, and the
+     * others keep their own handles. The press already pushed the drag's one undo step.
+     */
     private void tlDragHandle(int which, double ax, double ay) {
         HologramTimeline tl = tlBase();
-        HologramTimeline.Key k = tlSelKey(tl);
+        TlRef kr = tlCurveRef(tl);
+        HologramTimeline.Key k = kr == null ? null : tlFind(tl, kr);
         if (k == null)
             return;
+        if (this.tlDragPress)
+            this.tlCurveDragMixed = tlCurveMixed(tl);
         float hx = (float) Mth.clamp((ax - this.tlCurveGX) / this.tlCurveGW, 0.0, 1.0);
         float hy = (float) (TL_CURVE_HI - (ay - this.tlCurveGY) / this.tlCurveGH * (TL_CURVE_HI - TL_CURVE_LO));
         hy = Mth.clamp(Math.round(hy * 100.0F) / 100.0F, -2.0F, 3.0F);
@@ -6445,7 +6567,12 @@ public final class HologramCreatorScreen extends Screen {
         float[] hd = tlHandles(k);
         hd[which * 2] = hx;
         hd[which * 2 + 1] = hy;
-        tlSetEase(HologramTimeline.Ease.CUBIC, hd[0], hd[1], hd[2], hd[3], false);
+        if (this.tlCurveDragMixed) {
+            float[] h = hd;
+            tlApply(tlEdit(tl, List.of(kr), o -> new HologramTimeline.Key(o.time(), o.value(), HologramTimeline.Ease.CUBIC,
+                    h[0], h[1], h[2], h[3])), false);
+        } else
+            tlSetEase(HologramTimeline.Ease.CUBIC, hd[0], hd[1], hd[2], hd[3], false);
     }
 
     private static void tlLine(GuiGraphics g, int x0, int y0, int x1, int y1, int color) {
@@ -6712,6 +6839,19 @@ public final class HologramCreatorScreen extends Screen {
 
     public boolean devCurveOpen() {
         return this.tlCurveOpen;
+    }
+
+    /** True when any control drawn last frame has a tooltip containing {@code needle} (not cut like devTooltips). */
+    public boolean devHasTooltip(String needle) {
+        for (Hit h : this.hits)
+            if (h.tooltip != null && h.tooltip.contains(needle))
+                return true;
+        return false;
+    }
+
+    /** True while the selected keys' curves differ (the popover's "Mixed"). */
+    public boolean devCurveMixed() {
+        return tlCurveMixed(tlBase());
     }
 
     public boolean devMenuOpen() {

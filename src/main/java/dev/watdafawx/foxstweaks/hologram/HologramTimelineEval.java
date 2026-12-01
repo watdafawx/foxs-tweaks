@@ -20,8 +20,8 @@ import java.util.List;
  */
 public final class HologramTimelineEval {
     public static final int PROPS = Prop.values().length;
-    /** Slots per target: one per property, then one per effect index. */
-    private static final int SLOTS = PROPS + HologramSpec.MAX_EFFECTS;
+    /** Slots per target: one per property, then one per effect index for strength, then one per index for speed. */
+    private static final int SLOTS = PROPS + 2 * HologramSpec.MAX_EFFECTS;
     private static final Prop[] PROP_VALUES = Prop.values();
 
     private HologramTimelineEval() {
@@ -62,7 +62,37 @@ public final class HologramTimelineEval {
             case EASE_OUT -> cubicBezier(0.0F, 0.0F, 0.58F, 1.0F, u);
             case EASE_IN_OUT -> cubicBezier(0.42F, 0.0F, 0.58F, 1.0F, u);
             case CUBIC -> cubicBezier(x1, y1, x2, y2, u);
+            case BOUNCE -> bounceOut(u);
+            case ELASTIC -> elasticOut(u);
         };
+    }
+
+    /** easings.net easeOutBounce (Penner): four parabolic arcs, the last one landing on 1. */
+    public static float bounceOut(float u) {
+        final double n1 = 7.5625;
+        final double d1 = 2.75;
+        double x = u;
+        if (x < 1.0 / d1)
+            return (float) (n1 * x * x);
+        if (x < 2.0 / d1) {
+            x -= 1.5 / d1;
+            return (float) (n1 * x * x + 0.75);
+        }
+        if (x < 2.5 / d1) {
+            x -= 2.25 / d1;
+            return (float) (n1 * x * x + 0.9375);
+        }
+        x -= 2.625 / d1;
+        return (float) (n1 * x * x + 0.984375);
+    }
+
+    /** easings.net easeOutElastic: 2^(-10u) * sin((10u - 0.75) * 2pi/3) + 1. */
+    public static float elasticOut(float u) {
+        if (u <= 0.0F)
+            return 0.0F;
+        if (u >= 1.0F)
+            return 1.0F;
+        return (float) (Math.pow(2.0, -10.0 * u) * Math.sin((u * 10.0 - 0.75) * (2.0 * Math.PI / 3.0)) + 1.0);
     }
 
     /**
@@ -230,7 +260,9 @@ public final class HologramTimelineEval {
         List<Track> tracks = tl.tracks();
         for (int ti = 0; ti < tracks.size(); ti++) {
             Track t = tracks.get(ti);
-            int slot = t.prop() == Prop.EFFECT ? PROPS + t.effect() : t.prop().ordinal();
+            int slot = t.prop() == Prop.EFFECT ? PROPS + t.effect()
+                    : t.prop() == Prop.EFFECT_SPEED ? PROPS + HologramSpec.MAX_EFFECTS + t.effect()
+                    : t.prop().ordinal();
             switch (t.target()) {
                 case ROOT -> root[slot] = ti;
                 case GROUP -> {
@@ -298,8 +330,9 @@ public final class HologramTimelineEval {
     }
 
     /**
-     * Fills {@code out} (length >= MAX_EFFECTS) with keyed strengths per effect index, NaN where none; returns false
-     * (and leaves {@code out} alone) when the target keys no effect strength.
+     * Fills {@code out} (length >= MAX_EFFECTS) with keyed strengths per effect index, NaN where none, and, when
+     * {@code out} has room for {@code 2 * MAX_EFFECTS}, keyed speeds after them; returns false (and leaves {@code out}
+     * alone) when the target keys no effect value.
      */
     public static boolean effects(HologramTimeline tl, TargetKind kind, int index, float[] out) {
         int[][] a = kind == TargetKind.GROUP ? tl.groupSlots : tl.layerSlots;
@@ -311,6 +344,13 @@ public final class HologramTimelineEval {
             int ti = slots[PROPS + fx];
             out[fx] = ti < 0 ? Float.NaN : tl.values[ti];
             any |= ti >= 0;
+        }
+        if (out.length >= 2 * HologramSpec.MAX_EFFECTS) {
+            for (int fx = 0; fx < HologramSpec.MAX_EFFECTS; fx++) {
+                int ti = slots[PROPS + HologramSpec.MAX_EFFECTS + fx];
+                out[HologramSpec.MAX_EFFECTS + fx] = ti < 0 ? Float.NaN : tl.values[ti];
+                any |= ti >= 0;
+            }
         }
         return any;
     }
@@ -342,6 +382,9 @@ public final class HologramTimelineEval {
 
     /** Name of a property slot, for messages and the dev check. */
     public static String propName(int slot) {
-        return slot < PROPS ? PROP_VALUES[slot].name() : "EFFECT#" + (slot - PROPS);
+        if (slot < PROPS)
+            return PROP_VALUES[slot].name();
+        return slot < PROPS + HologramSpec.MAX_EFFECTS ? "EFFECT#" + (slot - PROPS)
+                : "EFFECT_SPEED#" + (slot - PROPS - HologramSpec.MAX_EFFECTS);
     }
 }
