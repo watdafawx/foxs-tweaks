@@ -1,0 +1,20 @@
+{
+  "name": "subtitle",
+  "sample": "Subtitles type out one letter at a time",
+  "props": {
+    "font": "sans",
+    "b": "1",
+    "size": "0.35",
+    "color": "FFFFFF",
+    "shadow": "1",
+    "bg": "solid",
+    "bgc": "000000",
+    "bga": "0.6",
+    "round": "0.08",
+    "pad": "0.12",
+    "lfx": "type",
+    "lfxs": "1.5",
+    "lit": "1",
+    "sides": "1"
+  }
+}

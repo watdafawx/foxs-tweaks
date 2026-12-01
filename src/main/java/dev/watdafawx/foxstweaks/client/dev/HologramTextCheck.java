@@ -4,8 +4,10 @@ import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.logging.LogUtils;
 import dev.watdafawx.foxstweaks.client.HologramCreatorScreen;
 import dev.watdafawx.foxstweaks.client.HologramEditorPrefs;
+import dev.watdafawx.foxstweaks.client.HologramLooks;
 import dev.watdafawx.foxstweaks.client.HologramTextRenderer;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
+import dev.watdafawx.foxstweaks.hologram.HologramLookStore;
 import dev.watdafawx.foxstweaks.hologram.HologramSpec;
 import dev.watdafawx.foxstweaks.hologram.HologramText;
 import dev.watdafawx.foxstweaks.hologram.HologramTextMarkup;
@@ -87,12 +89,17 @@ public final class HologramTextCheck {
     }
 
     private static void step(Minecraft mc) {
-        List<String> presets = HologramText.PRESETS;
+        List<String> presets = HologramText.presets();
         switch (stage) {
             case 0 -> {
                 onServer(player -> {
                     player.serverLevel().setDayTime(6000);
                     player.serverLevel().getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(false, player.server);
+                    // wandering animals in view change pixels between shots and made the diff boxes flaky
+                    player.serverLevel().getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(false, player.server);
+                    for (var e : new java.util.ArrayList<>(java.util.stream.StreamSupport.stream(player.serverLevel().getAllEntities().spliterator(), false).toList()))
+                        if (!(e instanceof net.minecraft.world.entity.player.Player))
+                            e.discard();
                     player.teleportTo(player.serverLevel(), 0.5, -60.0, 7.5, 180.0F, 0.0F);
                     HologramSpec spec = Holograms.create(player.serverLevel(), POS, Blocks.AMETHYST_BLOCK.defaultBlockState(), player);
                     hologramId = spec == null ? "" : spec.id();
@@ -273,15 +280,29 @@ public final class HologramTextCheck {
             }
             case 79 -> {
                 shot("anim-" + ANIMS[animIndex] + "-a.png");
-                wait(9, 80);
+                // breathe is a slow sine (period ~4.8 s): two shots can land on the same brightness whatever the gap, so it
+                // gets three a quarter period apart (24 ticks) and the largest difference counts
+                wait("synthwave".equals(ANIMS[animIndex]) ? 24 : 9, 80);
             }
             case 80 -> {
                 shot("anim-" + ANIMS[animIndex] + "-b.png");
+                if ("synthwave".equals(ANIMS[animIndex]))
+                    wait(24, 91);
+                else
+                    wait(15, 81);
+            }
+            case 91 -> {
+                shot("anim-" + ANIMS[animIndex] + "-c.png");
                 wait(15, 81);
             }
             case 81 -> {
                 String nm = ANIMS[animIndex];
-                int d = diff(pixels("anim-" + nm + "-a.png"), pixels("anim-" + nm + "-b.png"));
+                int[] pa = pixels("anim-" + nm + "-a.png"), pb = pixels("anim-" + nm + "-b.png");
+                int d = diff(pa, pb);
+                if ("synthwave".equals(nm)) {
+                    int[] pc = pixels("anim-" + nm + "-c.png");
+                    d = Math.max(d, Math.max(diff(pa, pc), diff(pb, pc)));
+                }
                 check("board animation moves: " + nm, d > 40, "diff pixels " + d);
                 animIndex++;
                 wait(2, 78);
@@ -360,6 +381,74 @@ public final class HologramTextCheck {
                 float lq = meanLuma(q, base), ll = meanLuma(l, base);
                 check("music board: loud differs from quiet", d > 300, "diff pixels " + d);
                 check("music board: loud is brighter", ll > lq + 3, String.format("quiet %.1f loud %.1f", lq, ll));
+                wait(2, 150);
+            }
+            case 150 -> { // Minecraft font + looks as data
+                long builtIn = HologramLookStore.all().stream().filter(l -> l.source() == HologramLookStore.Source.BUILT_IN).count();
+                check("JSON looks: every built-in look loaded", builtIn == 37, "built-in looks " + builtIn);
+                for (String n : new String[] { "sign", "wooden", "hanging", "plain" })
+                    check("look " + n + " uses the Minecraft font", "mc".equals(HologramText.preset(n).get("font")), String.valueOf(HologramText.preset(n).get("font")));
+                check("look neon keeps its own font", !"mc".equals(HologramText.preset("neon").get("font")), String.valueOf(HologramText.preset("neon").get("font")));
+                // a look dropped into the config folder shows up after a reload, and goes again
+                Path file = HologramLookStore.folder().resolve("zz-check.json");
+                try {
+                    Files.createDirectories(file.getParent());
+                    Files.writeString(file, "{\"name\":\"zz-check\",\"sample\":\"HELLO\",\"props\":{\"font\":\"mc\",\"color\":\"FF8800\"}}", StandardCharsets.UTF_8);
+                    Files.writeString(file.resolveSibling("zz-broken.json"), "{ this is not json", StandardCharsets.UTF_8);
+                } catch (IOException e) {
+                    check("config look written", false, e.toString());
+                }
+                check("config look absent before reload", HologramLookStore.get("zz-check") == null, "already there");
+                HologramLooks.reload();
+                var cfg = HologramLookStore.get("zz-check");
+                check("config-folder look appears after reload", cfg != null && cfg.source() == HologramLookStore.Source.CONFIG
+                        && "FF8800".equals(cfg.props().get("color")) && "HELLO".equals(cfg.sample()), String.valueOf(cfg));
+                check("a broken look file is skipped, the rest load", HologramLookStore.get("zz-broken") == null
+                        && HologramLookStore.names().size() >= 38, String.valueOf(HologramLookStore.names().size()));
+                try {
+                    Files.deleteIfExists(file);
+                    Files.deleteIfExists(file.resolveSibling("zz-broken.json"));
+                } catch (IOException e) {
+                    log("info could not remove test look: " + e);
+                }
+                HologramLooks.reload();
+                check("config look gone after delete and reload", HologramLookStore.get("zz-check") == null, "still there");
+                // crisp letters: with glow, edge and shadow off an mc strip holds almost only 0 and full alpha; an OS font many levels
+                var bare = new java.util.LinkedHashMap<String, String>();
+                bare.put("font", "mc");
+                bare.put("b", "0");
+                bare.put("size", "0.5");
+                bare.put("color", "FFFFFF");
+                bare.put("glow", "0");
+                bare.put("shadow", "0");
+                bare.put("edgew", "0");
+                var strip = HologramTextRenderer.devBakeStrip(HologramLayer.text("Minecraft Font 123", bare, 1.2F), 128);
+                int mcLevels = alphaLevels(strip);
+                bare.put("font", "sans");
+                int osLevels = alphaLevels(HologramTextRenderer.devBakeStrip(HologramLayer.text("Minecraft Font 123", bare, 1.2F), 128));
+                check("mc letters are pixel-crisp (few alpha levels)", mcLevels > 0 && mcLevels <= 3, "mc " + mcLevels + " levels, sans " + osLevels);
+                check("an OS font is anti-aliased (control)", osLevels > 8, "sans " + osLevels + " levels");
+                setText("Minecraft Font 123", "plain");
+                wait(60, 151);
+            }
+            case 151 -> {
+                shot("mc-font-plain.png");
+                wait(15, 152);
+            }
+            case 152 -> {
+                int d = diff(baseline, pixels("mc-font-plain.png"));
+                check("mc font text draws", d > 300, "diff pixels " + d);
+                setText("CORNER SHOP", "sign");
+                wait(60, 153);
+            }
+            case 153 -> {
+                shot("mc-font-sign.png");
+                wait(15, 154);
+            }
+            case 154 -> {
+                int d = diff(baseline, pixels("mc-font-sign.png"));
+                check("mc font sign draws", d > 300, "diff pixels " + d);
+                check("mc plain and sign shots differ", diff(pixels("mc-font-plain.png"), pixels("mc-font-sign.png")) > 300, "same picture");
                 wait(2, 7);
             }
             case 7 -> {
@@ -395,16 +484,19 @@ public final class HologramTextCheck {
                 wait(10, 10);
             }
             case 10 -> { // Look chip twice: sign -> hanging
-                click("Sign, hanging", 0);
+                click("Every look", 0);
                 wait(4, 11);
             }
             case 11 -> {
-                click("Sign, hanging", 0);
+                click("Every look", 0);
                 wait(6, 12);
             }
             case 12 -> {
-                String font = props().getOrDefault("font", "");
-                check("Look chip applies a preset (hanging = script font)", font.equals("script"), "font=" + font);
+                // two clicks from "no look" land on the second look in the list; its props must be the look's own
+                String pre = props().getOrDefault("pre", "");
+                String want = presets.size() > 1 ? presets.get(1) : "";
+                check("Look chip applies a preset (second look in the list)", !pre.isEmpty() && pre.equals(want)
+                        && HologramText.preset(want).get("font").equals(props().get("font")), "pre=" + pre + " want=" + want + " font=" + props().get("font"));
                 check("Look chip keeps the sample text swapped", HologramText.isSample(layerId()), layerId());
                 shot("creator-text-2-hanging.png");
                 click("Tab: Motion", 0);
@@ -685,6 +777,20 @@ public final class HologramTextCheck {
                 wait(4, 24);
             }
             case 24 -> {
+                String notice = creator.devSaveLook();
+                String saved = notice != null && notice.startsWith("Saved look '") ? notice.substring(12, notice.indexOf('\'', 12)) : "";
+                Path file = HologramLookStore.folder().resolve(saved + ".json");
+                check("Save look writes a file in config/foxstweaks/looks", !saved.isEmpty() && Files.isRegularFile(file), String.valueOf(notice));
+                check("saved look is installed after the reload", !saved.isEmpty() && HologramLookStore.get(saved) != null
+                        && HologramLookStore.get(saved).source() == HologramLookStore.Source.CONFIG, saved);
+                try {
+                    String text = Files.readString(file, StandardCharsets.UTF_8);
+                    check("saved look holds style only (no text key)", text.contains("\"props\"") && !text.contains("\"text\""), text);
+                    Files.deleteIfExists(file);
+                } catch (IOException e) {
+                    check("saved look readable", false, e.toString());
+                }
+                HologramLooks.reload();
                 creator.onClose(); // its live preview would otherwise replace the close-up layers
                 stage = 60;
             }
@@ -1056,6 +1162,17 @@ public final class HologramTextCheck {
     private static void wait(int ticks, int nextStage) {
         waitUntil = tick + ticks;
         stage = nextStage;
+    }
+
+    /** How many different alpha values the strip holds. */
+    private static int alphaLevels(java.awt.image.BufferedImage img) {
+        if (img == null)
+            return 0;
+        java.util.Set<Integer> seen = new java.util.HashSet<>();
+        for (int y = 0; y < img.getHeight(); y++)
+            for (int x = 0; x < img.getWidth(); x++)
+                seen.add(img.getRGB(x, y) >>> 24);
+        return seen.size();
     }
 
     private static int[] pixels(String name) {

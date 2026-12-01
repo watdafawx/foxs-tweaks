@@ -1,0 +1,23 @@
+{
+  "name": "marquee",
+  "sample": "NOW SHOWING",
+  "props": {
+    "font": "block",
+    "b": "0",
+    "size": "0.7",
+    "color": "FFD84A",
+    "edge": "5A0A0A",
+    "edgew": "0.03",
+    "bg": "gradient",
+    "bgc": "B01818",
+    "bgc2": "5A0808",
+    "frame": "marquee",
+    "framec": "FFD84A",
+    "framew": "0.13",
+    "pad": "0.3",
+    "fx": "pulse",
+    "fxs": "1",
+    "lit": "1",
+    "sides": "1"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "name": "club",
+  "sample": "DANCE",
+  "props": {
+    "font": "tube",
+    "size": "0.75",
+    "color": "2AF0FF",
+    "glow": "0.9",
+    "bg": "solid",
+    "bgc": "120820",
+    "frame": "tube",
+    "framec": "FF2AA0",
+    "framew": "0.05",
+    "pad": "0.3",
+    "round": "0.1",
+    "banim": "scan",
+    "bas": "1.5",
+    "bsync": "beat",
+    "lit": "1",
+    "sides": "1"
+  }
+}

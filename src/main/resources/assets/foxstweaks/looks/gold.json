@@ -1,0 +1,25 @@
+{
+  "name": "gold",
+  "sample": "GRAND OPENING",
+  "props": {
+    "font": "serif",
+    "b": "1",
+    "size": "0.55",
+    "color": "F6D774",
+    "color2": "B8862B",
+    "fill": "gradient",
+    "edge": "3A2600",
+    "edgew": "0.03",
+    "shadow": "1",
+    "bg": "solid",
+    "bgc": "0B0B0B",
+    "frame": "double",
+    "framec": "D4AF37",
+    "framew": "0.06",
+    "pad": "0.3",
+    "round": "0.02",
+    "slab": "1",
+    "lit": "1",
+    "sides": "1"
+  }
+}

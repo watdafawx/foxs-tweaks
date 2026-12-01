@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.73.0
+
+- **Minecraft font:** new font choice *Minecraft* (`font=mc`, first in the Font row) draws the game's own pixel font, read from the font bitmaps (so a resource pack's font applies). Letters are pixel-crisp, look the same on every computer, and work with glow, outline, colour, letter effects, stacked text, curves and per-line sizes. Characters the game font lacks fall back to a normal font. The looks `sign`, `wooden`, `hanging` and `plain` now use it.
+- **Looks are files:** every look is a small JSON file (`assets/foxstweaks/looks/<name>.json`), so a resource pack can change or add looks. Your own looks go in `config/foxstweaks/looks/*.json` (same name = replaces the built-in one). Bad files are skipped with a warning in the log.
+- **Save look:** the `+` button next to the Look picker saves the current text style (not the text) as a look in `config/foxstweaks/looks`; the `↻` button re-reads the files without restarting. Server-side `config/foxstweaks/looks` files are sent to players when they join (shown as server looks, needs this mod on both sides).
+
 ## 1.72.0
 
 - **Look grid:** the ▦ button next to the Look picker opens every text look as a small picture of itself; click one to use it.

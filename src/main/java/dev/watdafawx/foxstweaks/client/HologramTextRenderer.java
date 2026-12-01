@@ -442,7 +442,26 @@ public final class HologramTextRenderer {
         RenderSystem.disableBlend();
     }
 
+    private static BufferedImage devStrip;
+    private static boolean devCapturing;
+
+    /** Dev check only: bakes {@code layer} fresh (nothing cached) and returns the text strip's pixels, or null. */
+    public static BufferedImage devBakeStrip(HologramLayer layer, int ppb) {
+        devStrip = null;
+        devCapturing = true;
+        try {
+            Baked b = bake(new Cfg(layer), ppb, 0);
+            release(Minecraft.getInstance().getTextureManager(), b);
+        } finally {
+            devCapturing = false;
+        }
+        BufferedImage out = devStrip;
+        devStrip = null;
+        return out;
+    }
+
     public static void clear() {
+        HologramMcFont.clear();
         TextureManager tm = Minecraft.getInstance().getTextureManager();
         for (Baked b : CACHE.values())
             release(tm, b);
@@ -519,6 +538,8 @@ public final class HologramTextRenderer {
     }
 
     private static Font font(String key, boolean bold, boolean italic, float px) {
+        if (key.equals("mc"))
+            return HologramMcFont.create(font("sans", bold, italic, px), px, bold, italic);
         String[] names = switch (key) {
             case "block" -> new String[] { "Impact", "Arial Black", "Bahnschrift", "SansSerif" };
             case "serif" -> new String[] { "Georgia", "Times New Roman", "Serif" };
@@ -545,12 +566,47 @@ public final class HologramTextRenderer {
 
     private static final class Line {
         GlyphVector gv;
+        HologramMcFont.Laid mc; // the game's own font: shapes laid out by HologramMcFont instead of AWT
         float w;
         int first, n;
+
+        boolean has() {
+            return gv != null || mc != null;
+        }
+
+        /** Glyph {@code k}, placed where it sits in the line. */
+        Shape glyph(int k) {
+            return mc != null ? mc.glyphs[k] : gv.getGlyphOutline(k);
+        }
+
+        /** Where glyph {@code k} starts along the line. */
+        float glyphX(int k) {
+            return mc != null ? mc.x[k] : (float) gv.getGlyphLogicalBounds(k).getBounds2D().getMinX();
+        }
+
+        Shape outline() {
+            return mc != null ? mc.outline : gv.getOutline();
+        }
+    }
+
+    /** {ascent, descent} of a font in the bake's pixels. */
+    private static float[] metrics(Font f, FontRenderContext frc) {
+        if (f instanceof HologramMcFont.McFont m)
+            return new float[] { m.ascent(), m.descent() };
+        LineMetrics lm = f.getLineMetrics("Hg", frc);
+        return new float[] { lm.getAscent(), lm.getDescent() };
     }
 
     private static Line layoutOne(String s, Font f, FontRenderContext frc) {
         Line l = new Line();
+        if (f instanceof HologramMcFont.McFont m) {
+            if (!s.isEmpty()) {
+                l.mc = HologramMcFont.layout(s, m, frc);
+                l.w = l.mc.w;
+                l.n = l.mc.glyphs.length;
+            }
+            return l;
+        }
         if (!s.isEmpty()) {
             char[] ch = s.toCharArray();
             try {
@@ -579,13 +635,13 @@ public final class HologramTextRenderer {
         List<Path2D.Float> out = new ArrayList<>();
         for (int i = 0; i < lines.length; i++) {
             Line l = lines[i];
-            if (l.gv == null)
+            if (!l.has())
                 continue;
             Path2D.Float path = new Path2D.Float();
             AffineTransform at = AffineTransform.getTranslateInstance(xs[i], baselines[i]);
             for (int k = 0; k < l.n; k++)
                 if (keep.test(l.first + k))
-                    path.append(at.createTransformedShape(l.gv.getGlyphOutline(k)), false);
+                    path.append(at.createTransformedShape(l.glyph(k)), false);
             out.add(path);
         }
         return out;
@@ -622,8 +678,8 @@ public final class HologramTextRenderer {
         float fontPx = mat ? rows * 0.82F : c.size * ppb * 0.84F;
         Font f = font(mat ? "led" : c.font, mat || c.bold, c.italic, fontPx);
         FontRenderContext frc = new FontRenderContext(null, !mat, !mat);
-        LineMetrics lm = f.getLineMetrics("Hg", frc);
-        float asc = lm.getAscent(), desc = lm.getDescent();
+        float[] lm = metrics(f, frc);
+        float asc = lm[0], desc = lm[1];
         float lineHD = mat ? rows : c.size * ppb * c.ls;      // line pitch in font units (dots for a matrix)
         Line[] lines;
         // Per-line sizes: each line its own font, ascent and pitch (a title over a subtitle).
@@ -637,9 +693,9 @@ public final class HologramTextRenderer {
             for (int i = 0; i < lines.length; i++) {
                 float mul = c.lineMul(i);
                 Font fi = font(c.font, c.bold, c.italic, fontPx * mul);
-                LineMetrics li = fi.getLineMetrics("Hg", frc);
-                lAsc[i] = li.getAscent();
-                lDesc[i] = li.getDescent();
+                float[] li = metrics(fi, frc);
+                lAsc[i] = li[0];
+                lDesc[i] = li[1];
                 lPitch[i] = lineHD * mul;
                 lines[i] = layoutOne(c.lines[i], fi, frc);
                 lines[i].first = g0;
@@ -905,11 +961,11 @@ public final class HologramTextRenderer {
             g.fillPolygon(new int[] { bx, bx + bw, bx + bw - slant, bx }, new int[] { wyTop, wyTop, wyTop + ihPx, wyTop + ihPx }, 4);
             int tcol = c.badgetc >= 0 ? c.badgetc : luminance(c.badgec) > 0.6F ? 0x111111 : 0xFFFFFF;
             g.setColor(col(tcol, 1.0F));
-            LineMetrics blm = bf.getLineMetrics("Hg", frc);
+            float[] blm = metrics(bf, frc);
             float tx = bx + (bw - slant * 0.5F - badgeTextPx) / 2.0F;
-            float ty = wyTop + (ihPx - (blm.getAscent() + blm.getDescent())) / 2.0F + blm.getAscent();
-            if (badgeLine.gv != null)
-                g.fill(AffineTransform.getTranslateInstance(tx, ty).createTransformedShape(badgeLine.gv.getOutline()));
+            float ty = wyTop + (ihPx - (blm[0] + blm[1])) / 2.0F + blm[0];
+            if (badgeLine.has())
+                g.fill(AffineTransform.getTranslateInstance(tx, ty).createTransformedShape(badgeLine.outline()));
         }
         g.dispose();
         // Bulbs in blocks, from the panel's bottom-left.
@@ -963,6 +1019,10 @@ public final class HologramTextRenderer {
                     rowTop[i] = top + row * lineHD;
                     rowBot[i] = top + (row + 1) * lineHD;
                 }
+                if (c.font.equals("mc")) { // whole pixels only: the letters are squares of whole pixels, so every edge stays crisp
+                    xs[i] = Math.round(xs[i]);
+                    bl[i] = Math.round(bl[i]);
+                }
                 if (lines[i].n > 0) {
                     minX = Math.min(minX, xs[i]);
                     maxX = Math.max(maxX, xs[i] + lines[i].w);
@@ -1010,7 +1070,7 @@ public final class HologramTextRenderer {
                     float prev = Math.max(0.0F, xs[i] - marg);
                     for (int k = 0; k < l.n; k++) {
                         float right = k == l.n - 1 ? Math.min(stripW, xs[i] + l.w + marg)
-                                : xs[i] + (float) l.gv.getGlyphLogicalBounds(k + 1).getBounds2D().getMinX();
+                                : xs[i] + l.glyphX(k + 1);
                         right = Math.max(right, prev);
                         if (!Character.isWhitespace(c.lines[i].charAt(k))) {
                             b.gx0[r] = prev / ppb;
@@ -1086,6 +1146,8 @@ public final class HologramTextRenderer {
                 }
             }
         }
+        if (devCapturing)
+            devStrip = main;
         b.strip = register(main, c.color);
         b.panelPxW = panelW;
         b.panelPxH = panelH;
@@ -1694,11 +1756,11 @@ public final class HologramTextRenderer {
         int rows = c.rows;
         for (int i = 0; i < lines.length; i++) {
             Line l = lines[i];
-            if (l.gv == null)
+            if (!l.has())
                 continue;
             float x = c.scroll == LEFT || c.scroll == RIGHT ? 1.0F : alignOff(c.align, cols - l.w);
             float base = i * rows + (rows - (asc + desc)) / 2.0F + asc;
-            mg.fill(AffineTransform.getTranslateInstance(Math.round(x), Math.round(base)).createTransformedShape(l.gv.getOutline()));
+            mg.fill(AffineTransform.getTranslateInstance(Math.round(x), Math.round(base)).createTransformedShape(l.outline()));
         }
         mg.dispose();
         Graphics2D g = out.createGraphics();

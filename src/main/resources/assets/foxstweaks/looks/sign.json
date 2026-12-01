@@ -1,0 +1,23 @@
+{
+  "name": "sign",
+  "sample": "CORNER SHOP",
+  "props": {
+    "font": "mc",
+    "b": "1",
+    "size": "0.5",
+    "color": "F2D27A",
+    "edge": "2A1A00",
+    "edgew": "0.03",
+    "shadow": "1",
+    "bg": "gradient",
+    "bgc": "1F4A36",
+    "bgc2": "0E2218",
+    "frame": "bevel",
+    "framec": "C9A34A",
+    "framew": "0.08",
+    "pad": "0.28",
+    "round": "0.02",
+    "slab": "1",
+    "sides": "1"
+  }
+}

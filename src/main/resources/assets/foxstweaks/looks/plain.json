@@ -1,0 +1,13 @@
+{
+  "name": "plain",
+  "props": {
+    "font": "mc",
+    "b": "1",
+    "size": "0.5",
+    "color": "FFFFFF",
+    "edge": "202020",
+    "edgew": "0.015",
+    "shadow": "1",
+    "lit": "1"
+  }
+}

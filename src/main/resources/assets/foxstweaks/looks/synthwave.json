@@ -1,0 +1,27 @@
+{
+  "name": "synthwave",
+  "sample": "NIGHT DRIVE",
+  "props": {
+    "font": "block",
+    "b": "0",
+    "size": "0.7",
+    "color": "FFE36A",
+    "color2": "FF3AB0",
+    "fill": "gradient",
+    "edge": "1A0033",
+    "edgew": "0.04",
+    "glow": "0.5",
+    "bg": "synth",
+    "bgc": "1A0638",
+    "bgc2": "FF3AB0",
+    "frame": "tube",
+    "framec": "2AF0FF",
+    "framew": "0.04",
+    "pad": "0.4",
+    "round": "0.04",
+    "banim": "breathe",
+    "bas": "0.6",
+    "lit": "1",
+    "sides": "1"
+  }
+}

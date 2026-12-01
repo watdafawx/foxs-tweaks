@@ -1,0 +1,18 @@
+{
+  "name": "cybertext",
+  "sample": "NEON DISTRICT",
+  "props": {
+    "font": "block",
+    "b": "0",
+    "size": "0.7",
+    "color": "FF2AA0",
+    "color2": "2AF0FF",
+    "fill": "gradient",
+    "neon": "1",
+    "glow": "1",
+    "fx": "broken",
+    "fxs": "1.2",
+    "lit": "1",
+    "sides": "1"
+  }
+}

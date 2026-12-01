@@ -1,0 +1,23 @@
+{
+  "name": "circus",
+  "sample": "PIZZA PALACE",
+  "props": {
+    "font": "block",
+    "b": "0",
+    "size": "0.6",
+    "color": "FFD84A",
+    "edge": "5A0A0A",
+    "edgew": "0.03",
+    "arc": "110",
+    "bg": "gradient",
+    "bgc": "B01818",
+    "bgc2": "5A0808",
+    "frame": "marquee",
+    "framec": "FFD84A",
+    "framew": "0.13",
+    "pad": "0.3",
+    "round": "0.3",
+    "lit": "1",
+    "sides": "1"
+  }
+}

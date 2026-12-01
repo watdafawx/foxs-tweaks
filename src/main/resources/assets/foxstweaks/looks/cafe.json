@@ -1,0 +1,19 @@
+{
+  "name": "cafe",
+  "sample": "Café Luna",
+  "props": {
+    "font": "script",
+    "b": "1",
+    "size": "0.55",
+    "color": "F4F1E8",
+    "bg": "solid",
+    "bgc": "26302B",
+    "frame": "bevel",
+    "framec": "8A5A2B",
+    "framew": "0.09",
+    "pad": "0.3",
+    "round": "0.03",
+    "slab": "1",
+    "sides": "1"
+  }
+}

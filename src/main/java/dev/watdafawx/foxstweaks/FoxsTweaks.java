@@ -55,6 +55,7 @@ public class FoxsTweaks {
         modBus.addListener(dev.watdafawx.foxstweaks.perf.PerfNetwork::register);
         modBus.addListener(dev.watdafawx.foxstweaks.anchor.AnchorNetwork::register);
         modBus.addListener(dev.watdafawx.foxstweaks.hologram.HologramNetwork::register);
+        modBus.addListener(dev.watdafawx.foxstweaks.hologram.HologramLooksNetwork::register);
         modBus.addListener(dev.watdafawx.foxstweaks.terraform.TerraformNetwork::register);
         dev.watdafawx.foxstweaks.terraform.TerraformNetwork.initEvents();
 
@@ -71,6 +72,7 @@ public class FoxsTweaks {
         if (FMLEnvironment.dist.isClient()) {
             dev.watdafawx.foxstweaks.client.HologramClient.init();
             modBus.addListener(dev.watdafawx.foxstweaks.client.HologramStructureMesh::registerReload);
+            dev.watdafawx.foxstweaks.client.HologramLooks.init(modBus);
             dev.watdafawx.foxstweaks.client.terraform.TerraformClient.init();
         }
 
