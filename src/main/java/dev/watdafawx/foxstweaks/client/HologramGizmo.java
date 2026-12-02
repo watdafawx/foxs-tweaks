@@ -64,6 +64,57 @@ final class HologramGizmo {
     private int dragAxisIndex = -1;
     private int hoverAxisIndex = -1;
     private final List<Segment> segments = new ArrayList<>();
+    /** Screen boxes of the tip squares and their axis letters, last render; x, y, w, h each. */
+    private final List<int[]> tipBoxes = new ArrayList<>();
+
+    /**
+     * True when the screen rectangle, grown by {@code pad}, touches any handle line, ring, tip or axis letter drawn
+     * by the last render. The readout label uses it to find a spot that hides nothing you might want to grab.
+     */
+    boolean overlapsHandles(int x, int y, int w, int h, int pad) {
+        double x0 = x - pad, y0 = y - pad, x1 = x + w + pad, y1 = y + h + pad;
+        for (Segment s : this.segments)
+            if (segmentHitsRect(s.x1, s.y1, s.x2, s.y2, x0, y0, x1, y1))
+                return true;
+        for (int[] b : this.tipBoxes)
+            if (b[0] < x1 && b[0] + b[2] > x0 && b[1] < y1 && b[1] + b[3] > y0)
+                return true;
+        return false;
+    }
+
+    /** Screen bounds of everything the last render drew (x0, y0, x1, y1), or null when nothing was drawn. */
+    @Nullable
+    int[] handleBounds() {
+        if (this.segments.isEmpty())
+            return null;
+        double x0 = Double.MAX_VALUE, y0 = Double.MAX_VALUE, x1 = -Double.MAX_VALUE, y1 = -Double.MAX_VALUE;
+        for (Segment s : this.segments) {
+            x0 = Math.min(x0, Math.min(s.x1, s.x2));
+            y0 = Math.min(y0, Math.min(s.y1, s.y2));
+            x1 = Math.max(x1, Math.max(s.x1, s.x2));
+            y1 = Math.max(y1, Math.max(s.y1, s.y2));
+        }
+        for (int[] b : this.tipBoxes) {
+            x0 = Math.min(x0, b[0]);
+            y0 = Math.min(y0, b[1]);
+            x1 = Math.max(x1, b[0] + b[2]);
+            y1 = Math.max(y1, b[1] + b[3]);
+        }
+        return new int[] { (int) Math.floor(x0), (int) Math.floor(y0), (int) Math.ceil(x1), (int) Math.ceil(y1) };
+    }
+
+    private static boolean segmentHitsRect(double ax, double ay, double bx, double by,
+                                           double x0, double y0, double x1, double y1) {
+        // Lines are drawn 3 px thick; sample along the segment at 1 px, the same way drawLine walks it.
+        int steps = (int) Math.min(600.0, Math.max(Math.abs(bx - ax), Math.abs(by - ay)));
+        for (int i = 0; i <= steps; i++) {
+            double t = steps == 0 ? 0.0 : (double) i / steps;
+            double px = ax + (bx - ax) * t, py = ay + (by - ay) * t;
+            if (px + 2 > x0 && px - 1 < x1 && py + 2 > y0 && py - 1 < y1)
+                return true;
+        }
+        return false;
+    }
 
     private double initialMouseX;
     private double initialMouseY;
@@ -327,6 +378,7 @@ final class HologramGizmo {
         }
 
         buildGeometry(center, scale, screenW, screenH);
+        this.tipBoxes.clear();
         this.hoverAxisIndex = hitTest(mouseX, mouseY, center, screenW, screenH);
         int active = this.dragAxisIndex >= 0 ? this.dragAxisIndex : this.hoverAxisIndex;
 
@@ -346,6 +398,7 @@ final class HologramGizmo {
                 if (covered(tx, ty))
                     continue;
                 int color = axis == active ? HOT_COLOR : AXIS_COLORS[axis];
+                this.tipBoxes.add(new int[] { tx - 3, ty - 4, 8 + font.width(AXIS_LABELS[axis]) + 1, 10 });
                 graphics.fill(tx - 3, ty - 3, tx + 4, ty + 4, color);
                 // The label pokes out past the tip: skip it when its far end is under a panel or popover too.
                 if (!covered(tx + 5 + font.width(AXIS_LABELS[axis]), ty))
@@ -358,6 +411,7 @@ final class HologramGizmo {
                 int cy = (int) c.y;
                 if (covered(cx, cy))
                     return;
+                this.tipBoxes.add(new int[] { cx - 5, cy - 5, 11, 11 });
                 int color = active == 3 ? HOT_COLOR : 0xFFE8EDF5;
                 graphics.fill(cx - 4, cy - 4, cx + 5, cy + 5, color);
                 graphics.renderOutline(cx - 5, cy - 5, 11, 11, 0xCC0B0D12);

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.86.1
+
+- Editor: the number readout shown while dragging a handle (Move/Turn/Size) no longer sits on top of a handle. It used to cover the Z handle's tip in Size mode; it now picks a free spot beside the handles.
+
 ## 1.86.0
 
 - Timeline strip: new **Curves** view. Plots the selected part's or group's moves, turns, size and effect strength/speed as real curves (with the easing they will play), per-track scaled, with a legend. Click a legend row to look at one track. Drag a dot up/down to change the value, left/right to change the time (snaps like the strip does). Esc leaves Curves before it closes the strip.

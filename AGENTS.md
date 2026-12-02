@@ -1179,8 +1179,11 @@ on the part row (`lockIcon`, tooltip `Lock part: <name> ...` / `Unlock part: <na
 `rowReserve`) and "Lock"/"Unlock" in the part menu (tip `Lock: ...`). `HologramScreen#creatorToggleLocked` acts on the **whole
 selection** (new state = opposite of the clicked part's), one undo step. A check that wants one part locked must select it alone first.
 (3) **Gizmo readout:** `HologramGizmo#readout()` while a drag runs: Move `+1.25, 0, -0.5`, Turn `15°`, Size `×1.50`
-(fields `curOffsetX/Y/Z`, `curAngle`, `curScale`, set in `beginDrag`/`updateDrag`). `HologramCreatorScreen#drawGizmoReadout` puts it
-at pivot + (14, 14), clamped on screen, and skips drawing when a corner is `gizmoCovered` (never over a panel). `noteFit("readout", ...)`.
+(fields `curOffsetX/Y/Z`, `curAngle`, `curScale`, set in `beginDrag`/`updateDrag`). `HologramCreatorScreen#drawGizmoReadout` tries,
+in order, the four corners 14 px from the pivot, then spots just outside the handles' screen bounds (`HologramGizmo#handleBounds`),
+and takes the first that is on screen, not `gizmoCovered` and touches no handle line, ring, tip or axis letter
+(`HologramGizmo#overlapsHandles`, from the last render's segments + `tipBoxes`, 2 px slack); if none, pivot + (14, 14) clamped.
+Never over a panel. `noteFit("readout", ...)`; `devReadoutOverHandles` is asserted for Move/Turn/Size and at GUI 2/3/4 (1.86.1).
 (4) **Align / distribute:** part menu "Arrange ▸" (enabled with >= 2 arrangeable parts, shown with 2+ selected) -> Align X/Y/Z ▸ (Min,
 Centre, Max) and Distribute X/Y/Z (3+), each level swapped in by `swapCtxMenu` (`openArrangeMenu`, `openAlignMenu`, `backToPartMenu`).
 `HologramScreen#creatorAlign(axis, mode)` / `creatorDistribute(axis)` move offsets of `arrangeIndices()` (selected, not covered by a

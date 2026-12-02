@@ -2820,6 +2820,17 @@ public class HologramScreen extends Screen {
         return this.gizmo.readout();
     }
 
+    /** True when the screen rectangle (grown by pad) touches a handle drawn this frame. */
+    boolean creatorGizmoOverlaps(int x, int y, int w, int h, int pad) {
+        return this.gizmo.overlapsHandles(x, y, w, h, pad);
+    }
+
+    /** Screen bounds (x0, y0, x1, y1) of the handles drawn this frame, or null. */
+    @Nullable
+    int[] creatorGizmoBounds() {
+        return this.gizmo.handleBounds();
+    }
+
     /** The handles' pivot on screen, or null when it is behind the camera. */
     @Nullable
     int[] creatorGizmoPivotScreen(int w, int h) {

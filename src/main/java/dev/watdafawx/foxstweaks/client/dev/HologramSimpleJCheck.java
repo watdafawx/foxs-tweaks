@@ -264,6 +264,7 @@ public final class HologramSimpleJCheck {
                 boolean clear = c.devOverWorld(r[0] + 1, r[1] + 1) && c.devOverWorld(r[0] + r[2] - 2, r[1] + 1)
                         && c.devOverWorld(r[0] + 1, r[1] + r[3] - 2) && c.devOverWorld(r[0] + r[2] - 2, r[1] + r[3] - 2);
                 check("the readout is clear of every panel at GUI " + scale, clear, java.util.Arrays.toString(r));
+                check("the readout covers no handle at GUI " + scale, !c.devReadoutOverHandles(), java.util.Arrays.toString(r));
             }
             var fits = c.devFits();
             var bad = fits.stream().filter(f -> !f.fits()).toList();
@@ -573,6 +574,7 @@ public final class HologramSimpleJCheck {
             check("move readout x is the offset delta", r != null && near(firstNumber(r), dx), r + " dx=" + dx);
             check("move readout y and z are zero on an X drag", r != null && r.endsWith(", 0, 0"), String.valueOf(r));
             check("the label is drawn near the pivot", creator().devReadoutShown() != null, "not drawn");
+            check("the move readout covers no handle", !creator().devReadoutOverHandles(), java.util.Arrays.toString(creator().devReadoutRect()));
             shot("simple-j-readout-move.png");
         });
         add(2, HologramSimpleJCheck::releaseHandle);
@@ -593,6 +595,7 @@ public final class HologramSimpleJCheck {
             check("turn readout matches the part's turn", r != null && (Math.abs(Math.abs(firstNumber(r)) - Math.abs(layer(2).yaw())) < 0.6
                     || Math.abs(Math.abs(firstNumber(r)) - Math.abs(layer(2).pitch())) < 0.6 || Math.abs(Math.abs(firstNumber(r)) - Math.abs(layer(2).roll())) < 0.6),
                     r + " yaw=" + layer(2).yaw() + " pitch=" + layer(2).pitch() + " roll=" + layer(2).roll());
+            check("the turn readout covers no handle", !creator().devReadoutOverHandles(), java.util.Arrays.toString(creator().devReadoutRect()));
             shot("simple-j-readout-turn.png");
         });
         add(2, HologramSimpleJCheck::releaseHandle);
@@ -608,6 +611,7 @@ public final class HologramSimpleJCheck {
             check("size readout is a factor", r != null && r.matches(TIMES + "[0-9]+\\.[0-9]{2}"), String.valueOf(r));
             check("size readout is the scale factor", r != null && near(firstNumber(r), f), r + " factor=" + f);
             check("size readout is above 1 on a grow", r != null && firstNumber(r) > 1.05, String.valueOf(r));
+            check("the size readout covers no handle", !creator().devReadoutOverHandles(), java.util.Arrays.toString(creator().devReadoutRect()));
             shot("simple-j-readout-size.png");
         });
         add(2, HologramSimpleJCheck::releaseHandle);

@@ -1058,9 +1058,41 @@ public final class HologramCreatorScreen extends Screen {
         int minY = this.panelTop + 16, maxY = this.dockY - 2 - bh;
         if (maxX < minX || maxY < minY)
             return;
-        int x = Mth.clamp(p[0] + 14, minX, maxX), y = Mth.clamp(p[1] + 14, minY, maxY);
-        if (gizmoCovered(x, y) || gizmoCovered(x + bw - 1, y) || gizmoCovered(x, y + bh - 1) || gizmoCovered(x + bw - 1, y + bh - 1))
-            return;
+        // Spots to try, best first: the four corners next to the pivot (Move/Size handles leave at least one free),
+        // then just outside the handles' bounds (Turn rings fill the whole area around the pivot). The first spot that
+        // is on screen, under no panel and touches no handle wins; when none does, the old down-right spot (clamped).
+        int gap = 14;
+        java.util.List<int[]> spots = new java.util.ArrayList<>();
+        spots.add(new int[] { p[0] + gap, p[1] + gap });
+        spots.add(new int[] { p[0] - gap - bw, p[1] + gap });
+        spots.add(new int[] { p[0] - gap - bw, p[1] - gap - bh });
+        spots.add(new int[] { p[0] + gap, p[1] - gap - bh });
+        int[] hb = this.editor.creatorGizmoBounds();
+        if (hb != null) {
+            int cx = (hb[0] + hb[2]) / 2 - bw / 2, cy = (hb[1] + hb[3]) / 2 - bh / 2;
+            spots.add(new int[] { hb[2] + 6, hb[3] - bh });
+            spots.add(new int[] { hb[0] - 6 - bw, hb[3] - bh });
+            spots.add(new int[] { cx, hb[3] + 6 });
+            spots.add(new int[] { cx, hb[1] - 6 - bh });
+            spots.add(new int[] { hb[2] + 6, cy });
+            spots.add(new int[] { hb[0] - 6 - bw, cy });
+        }
+        int x = Integer.MIN_VALUE, y = 0;
+        for (int[] s : spots) {
+            if (s[0] < minX || s[0] > maxX || s[1] < minY || s[1] > maxY)
+                continue;
+            if (readoutCovered(s[0], s[1], bw, bh) || this.editor.creatorGizmoOverlaps(s[0], s[1], bw, bh, 2))
+                continue;
+            x = s[0];
+            y = s[1];
+            break;
+        }
+        if (x == Integer.MIN_VALUE) {
+            x = Mth.clamp(p[0] + gap, minX, maxX);
+            y = Mth.clamp(p[1] + gap, minY, maxY);
+            if (readoutCovered(x, y, bw, bh))
+                return;
+        }
         g.fill(x, y, x + bw, y + bh, 0xE00D1117);
         outline(g, x, y, bw, bh, GOLD);
         g.drawString(this.font, text, x + 4, y + 2, GOLD, false);
@@ -1070,6 +1102,16 @@ public final class HologramCreatorScreen extends Screen {
         this.readoutRect[1] = y;
         this.readoutRect[2] = bw;
         this.readoutRect[3] = bh;
+    }
+
+    private boolean readoutCovered(int x, int y, int bw, int bh) {
+        return gizmoCovered(x, y) || gizmoCovered(x + bw - 1, y) || gizmoCovered(x, y + bh - 1) || gizmoCovered(x + bw - 1, y + bh - 1);
+    }
+
+    /** Dev checks: does the readout drawn last frame touch a handle (2 px slack)? */
+    public boolean devReadoutOverHandles() {
+        return this.readoutShown != null && this.editor.creatorGizmoOverlaps(this.readoutRect[0], this.readoutRect[1],
+                this.readoutRect[2], this.readoutRect[3], 0);
     }
 
     private static boolean inRect(double x, double y, int rx, int ry, int rw, int rh) {
