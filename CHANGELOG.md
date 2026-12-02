@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.78.2
+
+- **Relic particles off now works for worn relics:** the mixin that hides a relic's particles while it sits in a Curios slot never applied (Mixin rejected its handler signature and logged a warning), so the "Show relic particles" switch did nothing for curio relics. Launchers that read crash logs could also blame Fox's Tweaks for unrelated later crashes because of that warning.
+
 ## 1.78.1
 
 - **Attach to me in the simple editor:** selecting *Everything* now shows *Attach to me* and, once attached, the followed bone right in the bottom bar, plus *More ▸* for the first-person, scale and preset options. Before, attaching was only reachable through *All settings*.
