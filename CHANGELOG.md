@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.77.0
 
 - **Kind chips in the multi banner:** with parts of different kinds picked, the banner shows chips like "Text (1) · Block (2) · Fx (1)". Click one to show that kind's own controls while keeping the selection; edits still reach the parts of that kind.
 - **Remove, Duplicate, + Group, Into, Ungroup, drag onto a group and the eye work on the whole selection,** one undo step each. A right-click on an unselected row, or the eye of an unselected group, still touches only that one.
