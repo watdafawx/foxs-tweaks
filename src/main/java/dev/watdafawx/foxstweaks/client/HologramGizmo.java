@@ -99,6 +99,66 @@ final class HologramGizmo {
     void setMode(Mode mode) {
         this.mode = mode;
         this.dragAxisIndex = -1;
+        this.hoverAxisIndex = -1;
+    }
+
+    /** True when the mouse was over a handle the last time the handles were drawn (a click would grab it). */
+    boolean hovering() {
+        return this.hoverAxisIndex >= 0;
+    }
+
+    /** Forget the hover: the handles are not drawn (locked part, mode off), so nothing is grabbable. */
+    void clearHover() {
+        this.hoverAxisIndex = -1;
+    }
+
+    /** The pivot on screen, or null when it is behind the camera. */
+    @Nullable
+    int[] pivotScreen(Vec3 center, int screenW, int screenH) {
+        Vector2d c = project(center, screenW, screenH);
+        return c == null ? null : new int[] { (int) c.x, (int) c.y };
+    }
+
+    /** Unit direction of the view ray through a screen point (origin: {@link HologramRenderer#lastCamera()}). */
+    static Vec3 pickDirection(double mouseX, double mouseY, int screenW, int screenH) {
+        return ray(mouseX, mouseY, screenW, screenH);
+    }
+
+    // What the drag has done so far, for the number readout near the pivot.
+    private float curOffsetX, curOffsetY, curOffsetZ;
+    private double curAngle;
+    private float curScale = 1.0F;
+
+    /** One short line for the drag in progress: Move "+1.25, 0, -0.5" (blocks), Turn "15°", Size "x1.50"; null when idle. */
+    @Nullable
+    String readout() {
+        if (this.dragAxisIndex < 0)
+            return null;
+        return switch (this.mode) {
+            case MOVE -> signed(this.curOffsetX - this.startOffsetX) + ", " + signed(this.curOffsetY - this.startOffsetY)
+                    + ", " + signed(this.curOffsetZ - this.startOffsetZ);
+            case ROTATE -> angle(this.curAngle) + "°";
+            case SCALE -> "×" + String.format(java.util.Locale.ROOT, "%.2f",
+                    this.startScale > 1.0E-4F ? this.curScale / this.startScale : 1.0F);
+            case OFF -> null;
+        };
+    }
+
+    private static String signed(float v) {
+        double r = Math.round(v * 100.0) / 100.0;
+        if (r == 0.0)
+            return "0";
+        String t = String.format(java.util.Locale.ROOT, "%.2f", r);
+        if (t.indexOf('.') >= 0)
+            t = t.replaceAll("0+$", "").replaceAll("[.]$", "");
+        return r > 0.0 ? "+" + t : t;
+    }
+
+    private static String angle(double v) {
+        double r = Math.round(v * 10.0) / 10.0;
+        if (r == Math.rint(r))
+            return Long.toString((long) r);
+        return String.format(java.util.Locale.ROOT, "%.1f", r);
     }
 
     boolean isDragging() {
@@ -261,8 +321,10 @@ final class HologramGizmo {
 
     void render(GuiGraphics graphics, Font font, int mouseX, int mouseY, int screenW, int screenH,
                 Vec3 center, float scale) {
-        if (this.mode == Mode.OFF)
+        if (this.mode == Mode.OFF) {
+            this.hoverAxisIndex = -1;
             return;
+        }
 
         buildGeometry(center, scale, screenW, screenH);
         this.hoverAxisIndex = hitTest(mouseX, mouseY, center, screenW, screenH);
@@ -346,6 +408,11 @@ final class HologramGizmo {
         this.startPitch = pitch;
         this.startRoll = roll;
         this.startScale = scale;
+        this.curOffsetX = offsetX;
+        this.curOffsetY = offsetY;
+        this.curOffsetZ = offsetZ;
+        this.curAngle = 0.0;
+        this.curScale = scale;
         return true;
     }
 
@@ -380,10 +447,10 @@ final class HologramGizmo {
                     dist = Math.rint(dist / snap) * snap;
                 delta = this.dragAxis.scale(dist);
             }
-            target.setOffset(
-                    Mth.clamp((float) (this.startOffsetX + delta.x), -16.0F, 16.0F),
-                    Mth.clamp((float) (this.startOffsetY + delta.y), -16.0F, 16.0F),
-                    Mth.clamp((float) (this.startOffsetZ + delta.z), -16.0F, 16.0F));
+            this.curOffsetX = Mth.clamp((float) (this.startOffsetX + delta.x), -16.0F, 16.0F);
+            this.curOffsetY = Mth.clamp((float) (this.startOffsetY + delta.y), -16.0F, 16.0F);
+            this.curOffsetZ = Mth.clamp((float) (this.startOffsetZ + delta.z), -16.0F, 16.0F);
+            target.setOffset(this.curOffsetX, this.curOffsetY, this.curOffsetZ);
         } else if (this.mode == Mode.ROTATE) {
             Vec3 hit = intersectPlane(mouseX, mouseY, screenW, screenH, this.dragOrigin, this.dragAxis);
             if (hit == null)
@@ -408,6 +475,7 @@ final class HologramGizmo {
             if (snap > 0.0)
                 applied = Math.rint(applied / snap) * snap;
 
+            this.curAngle = applied;
             float yaw = this.startYaw;
             float pitch = this.startPitch;
             float roll = this.startRoll;
@@ -432,7 +500,8 @@ final class HologramGizmo {
                 next = Math.max(snap, Math.rint(next / snap) * snap); // below one step, small parts scale freely
             // The target clamps to its own range (part 0.05, group 0.1, whole hologram 0.25); 0.25 here snapped a
             // 0.1x part up the moment it was touched.
-            target.setScale(Mth.clamp((float) next, 0.05F, 8.0F));
+            this.curScale = Mth.clamp((float) next, 0.05F, 8.0F);
+            target.setScale(this.curScale);
         }
     }
 }
