@@ -91,10 +91,13 @@ public final class HologramCreatorScreen extends Screen {
     };
     private static final String[] REVEALS = { "Rise", "Pop", "Unfold", "Spin", "Drop", "Glitch" };
 
-    private enum Section { SHAPE, SIZE, PLACE, LOOKS, COLOUR, FX, MOTION, STACK, MUSIC, REVEAL, BOUNDS, REPEAT }
+    private enum Section { SHAPE, SIZE, PLACE, LOOKS, COLOUR, FX, MOTION, STACK, MUSIC, REVEAL, BOUNDS, REPEAT, ATTACH, PATH }
 
-    /** Collapsed sections survive closing the editor, like a designer's panel layout would. */
-    private static final Set<Section> collapsed = EnumSet.of(Section.PLACE, Section.REPEAT);
+    /**
+     * Collapsed sections survive closing the editor, like a designer's panel layout would. ATTACH and PATH only matter
+     * to a few holograms, so they start closed like REPEAT; their titles still say what is set (Attached, 3 pts).
+     */
+    private static final Set<Section> collapsed = EnumSet.of(Section.PLACE, Section.REPEAT, Section.ATTACH, Section.PATH);
 
     /** One built-in look: an FX stack that replaces the layer's FX and keeps its motion. */
     private record BuiltinLook(String name, int c1, int c2, boolean stripes, List<HologramEffect> fx) {
@@ -292,6 +295,16 @@ public final class HologramCreatorScreen extends Screen {
     @Nullable
     private DragFn activeDrag;
     private boolean orbiting, panning;
+    /** A left press landed on the world (not a handle, not a panel): released without moving, it picks the part under it. */
+    private boolean worldPressing;
+    private double worldPressX, worldPressY;
+    /** The part the world hover outlines this frame (-1 = none), and the readout text drawn this frame (null = none). */
+    private int worldHoverPart = -1;
+    @Nullable
+    private String readoutShown;
+    private final int[] readoutRect = new int[4];
+    /** Width reserved at the right of a part row for its icons (lock, solo), so the name is cut before them. */
+    private int rowReserve;
     /** Index into the full effect list of the stack row being dragged, or -1. */
     private int reorderFrom = -1;
     private int reorderTo = -1;
@@ -392,7 +405,15 @@ public final class HologramCreatorScreen extends Screen {
         this.fontSearch.visible = false;
         this.fontSearch.setResponder(q -> this.sideScroll = 0);
         addRenderableWidget(this.fontSearch);
-        this.numberBox = new EditBox(this.font, 0, 0, 50, 10, Component.literal("number"));
+        this.lookSearch = new EditBox(this.font, 0, 0, 50, 10, Component.literal("style search"));
+        this.lookSearch.setBordered(false);
+        this.lookSearch.setMaxLength(40);
+        this.lookSearch.setTextColor(TEXT);
+        this.lookSearch.setHint(Component.literal("Search styles").withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
+        this.lookSearch.visible = false;
+        this.lookSearch.setResponder(q -> this.sideScroll = 0);
+        addRenderableWidget(this.lookSearch);
+        this.numberBox =new EditBox(this.font, 0, 0, 50, 10, Component.literal("number"));
         this.numberBox.setBordered(false);
         this.numberBox.setMaxLength(14);
         this.numberBox.setTextColor(TEXT);
@@ -490,6 +511,210 @@ public final class HologramCreatorScreen extends Screen {
         save.modal = true;
     }
 
+    // ---------------------------------------------------------------- shortcut sheet
+
+    /** One line of the shortcut sheet: the keys (or mouse action) and what they do. */
+    private record Shortcut(String keys, String what) {
+    }
+
+    private record ShortcutGroup(String title, List<Shortcut> rows) {
+    }
+
+    /**
+     * Every key and mouse action the editor really answers, grouped. Written from {@code keyPressed}, {@code tlKeyPressed},
+     * the camera and the mouse paths: when a key is added or moved there, change this list too (the K check asserts
+     * that the sheet lists the keys it can press).
+     */
+    private static final List<ShortcutGroup> SHORTCUTS = List.of(
+            new ShortcutGroup("Parts", List.of(
+                    new Shortcut("↑ / ↓", "Select the previous / next part"),
+                    new Shortcut("Alt+↑ / Alt+↓", "Move the selected part up / down the list"),
+                    new Shortcut("Shift or Ctrl+click", "Add or remove parts in the selection"),
+                    new Shortcut("F2 / double-click", "Rename the selected part or group"),
+                    new Shortcut("Click a part in the world", "Select it (Shift or Ctrl: add or remove)"),
+                    new Shortcut("Right-click a part", "Part menu: rename, duplicate, lock, group, arrange, remove"),
+                    new Shortcut("Ctrl+D", "Duplicate the selected parts"),
+                    new Shortcut("Del", "Remove the selected parts"),
+                    new Shortcut("H", "Show or hide the part or group (keys it while the timeline is open)"),
+                    new Shortcut("G", "Glow on or off"),
+                    new Shortcut("B", "Browse blocks, mobs, particles or items for the part"))),
+            new ShortcutGroup("Gizmo", List.of(
+                    new Shortcut("1 / 2 / 3", "Move / Turn / Size handles; the lit one again hides them"),
+                    new Shortcut("Drag a handle", "Change that value in the world"),
+                    new Shortcut("Esc while dragging", "Cancel the drag"))),
+            new ShortcutGroup("Camera", List.of(
+                    new Shortcut("W A S D", "Fly the editor camera"),
+                    new Shortcut("Space or E / Shift or Q", "Up / down (Space is play/pause while the timeline is open)"),
+                    new Shortcut("Alt", "Fly faster"),
+                    new Shortcut("Ctrl", "Holding Ctrl stops flying, so Ctrl shortcuts do not move you"),
+                    new Shortcut("Drag in the world", "Look around"),
+                    new Shortcut("Scroll in the world", "Move closer / away (Shift: slower)"),
+                    new Shortcut("F", "Frame the hologram"))),
+            new ShortcutGroup("Timeline", List.of(
+                    new Shortcut("Space", "Play / pause the timeline"),
+                    new Shortcut("K", "Key the selected part at the playhead"),
+                    new Shortcut(", / .", "Jump to the previous / next key (Shift: one tick, 0.05 s)"),
+                    new Shortcut("Home / End", "Jump to the start / end of the clip"),
+                    new Shortcut("← / →", "Nudge the picked keys (Shift: 0.01 s)"),
+                    new Shortcut("Del / Backspace", "Delete the picked keys (parts stay)"),
+                    new Shortcut("Ctrl+C / Ctrl+V", "Copy / paste keys at the playhead"),
+                    new Shortcut("Scroll on the strip", "Scrub; Ctrl zooms, Shift pans"),
+                    new Shortcut("Drag the strip's top edge", "Make the timeline taller or shorter"),
+                    new Shortcut("Esc", "Close the popup, then Curves, then the timeline"))),
+            new ShortcutGroup("Editing", List.of(
+                    new Shortcut("Ctrl+Z", "Undo"),
+                    new Shortcut("Ctrl+Shift+Z / Ctrl+Y", "Redo"),
+                    new Shortcut("Ctrl+S", "Save and close"),
+                    new Shortcut("Esc", "Close the open panel, then cancel (asks first when you changed something)"),
+                    new Shortcut("P", "Pause / play every animation in the editor"),
+                    new Shortcut("K", "Drop a path waypoint (with the whole hologram selected)"),
+                    new Shortcut("Scroll on a slider", "Change it (Shift: fine, Ctrl: coarse)"),
+                    new Shortcut("Double-click a value", "Type the number"),
+                    new Shortcut("Chat key", "Open chat over the editor"),
+                    new Shortcut("?", "This sheet"))));
+
+    /** The shortcut sheet is up; modal like the discard prompt. */
+    private boolean shortcuts;
+    private int shortcutsScroll;
+    private int scX, scY, scW, scH;
+
+    private void openShortcuts() {
+        this.barMenu = false;
+        this.ctxMenu = null;
+        this.shortcuts = true;
+        this.shortcutsScroll = 0;
+    }
+
+    /** A modal overlay (discard prompt or shortcut sheet) is up: only its own hits answer. */
+    private boolean modalUp() {
+        return this.confirmDiscard || this.shortcuts;
+    }
+
+    public boolean devShortcutsOpen() {
+        return this.shortcuts;
+    }
+
+    /** Dev checks: every row of the sheet as "keys | what", for asserting it lists the keys the editor answers. */
+    public static List<String> devShortcutRows() {
+        List<String> out = new ArrayList<>();
+        for (ShortcutGroup g : SHORTCUTS)
+            for (Shortcut s : g.rows())
+                out.add(g.title() + ": " + s.keys() + " | " + s.what());
+        return out;
+    }
+
+    /** Dev checks: the sheet's rectangle (x, y, w, h), or null while it is closed. */
+    public int[] devShortcutsRect() {
+        return this.shortcuts ? new int[] { this.scX, this.scY, this.scW, this.scH } : null;
+    }
+
+    public void devShortcutsScroll(int delta) {
+        this.shortcutsScroll += delta;
+    }
+
+    private void renderShortcuts(GuiGraphics g, int mx, int my) {
+        if (!this.shortcuts)
+            return;
+        g.fill(0, 0, this.width, this.height, 0x90000000);
+        int w = Math.min(this.width - 16, 500);
+        int cols = w >= 360 ? 2 : 1;
+        int pad = 10, gap = 14;
+        int colW = (w - pad * 2 - gap * (cols - 1)) / cols;
+        int widest = 0;
+        for (ShortcutGroup grp : SHORTCUTS)
+            for (Shortcut s : grp.rows())
+                widest = Math.max(widest, this.font.width(s.keys()));
+        int keyW = Math.min(colW * 45 / 100, widest + 4);
+        int whatW = colW - keyW - 6;
+
+        // Greedy column fill: each group goes under the shorter column; groups are never split.
+        int[] colH = new int[cols];
+        int[] colOf = new int[SHORTCUTS.size()];
+        int[] groupY = new int[SHORTCUTS.size()];
+        for (int i = 0; i < SHORTCUTS.size(); i++) {
+            int c = 0;
+            for (int k = 1; k < cols; k++)
+                if (colH[k] < colH[c])
+                    c = k;
+            int gh = 13;
+            for (Shortcut s : SHORTCUTS.get(i).rows())
+                gh += shortcutRowH(s, keyW, whatW);
+            colOf[i] = c;
+            groupY[i] = colH[c];
+            colH[c] += gh + 6;
+        }
+        int contentH = 0;
+        for (int c : colH)
+            contentH = Math.max(contentH, c);
+        int headH = 24;
+        int h = Math.min(this.height - 16, headH + contentH + pad);
+        int x = (this.width - w) / 2, y = (this.height - h) / 2;
+        this.scX = x;
+        this.scY = y;
+        this.scW = w;
+        this.scH = h;
+        panel(g, x, y, w, h);
+        g.drawString(this.font, "Shortcuts", x + pad, y + 8, TEXT, false);
+        int closeW = this.font.width("Close (Esc)") + 14;
+        Hit close = button(g, mx, my, x + w - pad - closeW, y + 4, closeW, 15, "Close (Esc)", false, true,
+                () -> this.shortcuts = false);
+        close.tooltip = "Close the shortcut sheet";
+        close.modal = true;
+        g.fill(x + 1, y + headH - 2, x + w - 1, y + headH - 1, PANEL_BORDER);
+
+        int viewTop = y + headH, viewBottom = y + h - 4;
+        int viewH = viewBottom - viewTop;
+        int maxScroll = Math.max(0, contentH + 4 - viewH);
+        this.shortcutsScroll = Mth.clamp(this.shortcutsScroll, 0, maxScroll);
+        Hit area = hit(x, viewTop, w, viewH);
+        area.modal = true;
+        area.wheel = d -> this.shortcutsScroll = Mth.clamp(this.shortcutsScroll - (int) (d * 20), 0, maxScroll);
+        g.enableScissor(x + 1, viewTop, x + w - 1, viewBottom);
+        for (int i = 0; i < SHORTCUTS.size(); i++) {
+            ShortcutGroup grp = SHORTCUTS.get(i);
+            int gx = x + pad + colOf[i] * (colW + gap);
+            int gy = viewTop + 3 + groupY[i] - this.shortcutsScroll;
+            g.drawString(this.font, grp.title().toUpperCase(Locale.ROOT), gx, gy, ACCENT, false);
+            gy += 13;
+            for (Shortcut s : grp.rows()) {
+                var keyLines = this.font.split(Component.literal(s.keys()), keyW);
+                var whatLines = this.font.split(Component.literal(s.what()), whatW);
+                for (int k = 0; k < keyLines.size(); k++)
+                    g.drawString(this.font, keyLines.get(k), gx, gy + k * 10, 0xFFFFE9A8, false);
+                for (int k = 0; k < whatLines.size(); k++)
+                    g.drawString(this.font, whatLines.get(k), gx + keyW + 6, gy + k * 10, TEXT, false);
+                gy += shortcutRowH(s, keyW, whatW);
+            }
+        }
+        g.disableScissor();
+        if (maxScroll > 0)
+            scrollbar(g, x + w - 5, viewTop, viewH, this.shortcutsScroll, maxScroll);
+    }
+
+    private int shortcutRowH(Shortcut s, int keyW, int whatW) {
+        int lines = Math.max(this.font.split(Component.literal(s.keys()), keyW).size(),
+                this.font.split(Component.literal(s.what()), whatW).size());
+        return lines * 10 + 2;
+    }
+
+    @Override
+    public boolean charTyped(char c, int mods) {
+        if (this.shortcuts)
+            return true;
+        // "?" opens the sheet from any layout (the key code differs between layouts, the character does not), unless
+        // a text box wants the character.
+        if (c == '?' && !textFocused()) {
+            openShortcuts();
+            return true;
+        }
+        return super.charTyped(c, mods);
+    }
+
+    private boolean textFocused() {
+        return this.hexBox.isFocused() || this.textBox.isFocused() || this.groupBox.isFocused() || this.fontSearch.isFocused()
+                || this.lookSearch.isFocused() || this.numberBox.isFocused() || (this.tlBox != null && this.tlBox.isFocused());
+    }
+
     @Override
     public boolean isPauseScreen() {
         return false;
@@ -513,6 +738,8 @@ public final class HologramCreatorScreen extends Screen {
         // the part/group row under the mouse is outlined in the world; rows set it again while drawn this frame
         HologramRenderer.hoverLayer = -1;
         HologramRenderer.hoverGroup = null;
+        this.worldHoverPart = -1;
+        this.readoutShown = null;
         this.hits.clear();
         this.fits.clear();
         this.drawnBanners.clear();
@@ -523,7 +750,8 @@ public final class HologramCreatorScreen extends Screen {
         HologramCamera.setAnchor(this.editor.creatorTargetCenter());
         HologramCamera.setMovementBlocked(this.hexBox.isFocused() || this.textBox.isFocused() || this.groupBox.isFocused()
                 || this.numberBox.isFocused() || (this.tlBox != null && this.tlBox.isFocused()) || this.activeDrag != null
-                || this.editor.creatorGizmoDragging() || insidePanels(mx, my) || this.confirmDiscard);
+                || this.editor.creatorGizmoDragging() || insidePanels(mx, my) || modalUp() || this.lookSearch.isFocused()
+                || this.fontSearch.isFocused());
         HologramCamera.setSpaceIsShortcut(this.tlOpen);
         renderBackground(g, mx, my, pt);
         renderSimple(g, mx, my, pt);
@@ -553,6 +781,9 @@ public final class HologramCreatorScreen extends Screen {
     private int sideScroll;
     private EditBox fontSearch;
     private boolean fontSearchShown;
+    /** Search box at the top of the styles (looks) panel; filters the tiles by name. */
+    private EditBox lookSearch;
+    private boolean lookSearchShown;
     /** Filtered font list for the current tab and query, rebuilt only when either (or the source size) changes. */
     private List<String[]> fontRowsCache = List.of();
     private String fontRowsKey = "";
@@ -625,7 +856,8 @@ public final class HologramCreatorScreen extends Screen {
         }
 
         this.fontSearchShown = false;
-        boolean cards = this.startOpen || this.addOpen;
+        this.lookSearchShown = false;
+        boolean cards =this.startOpen || this.addOpen;
         boolean side = (this.simpleLooks || this.simpleFonts) && !cards && textSelected();
         if (!side && (this.simpleLooks || this.simpleFonts) && !cards)
             closeSide(); // the text part went away (deleted, another part picked)
@@ -681,6 +913,8 @@ public final class HologramCreatorScreen extends Screen {
                 g.drawString(this.font, hint, hx, this.panelTop + 4, 0xFFFFE9A8, false);
             }
             gizmoHiddenChip(g, mx, my, midL, midR, this.panelTop + 18);
+            worldHover(mx, my);
+            drawGizmoReadout(g);
         }
 
         renderBarMenu(g, mx, my);
@@ -691,6 +925,11 @@ public final class HologramCreatorScreen extends Screen {
         this.fontSearch.visible = this.fontSearchShown;
         if (!this.fontSearchShown && this.fontSearch.isFocused()) {
             this.fontSearch.setFocused(false);
+            setFocused(null);
+        }
+        this.lookSearch.visible = this.lookSearchShown;
+        if (!this.lookSearchShown && this.lookSearch.isFocused()) {
+            this.lookSearch.setFocused(false);
             setFocused(null);
         }
         if (this.tlBox != null) {
@@ -716,9 +955,15 @@ public final class HologramCreatorScreen extends Screen {
             renderConfirmDiscard(g, mx, my);
             g.pose().popPose();
         }
+        if (this.shortcuts) {
+            g.pose().pushPose();
+            g.pose().translate(0.0F, 0.0F, 300.0F);
+            renderShortcuts(g, mx, my);
+            g.pose().popPose();
+        }
         for (int i = this.hits.size() - 1; i >= 0; i--) {
             Hit h = this.hits.get(i);
-            if (this.confirmDiscard && !h.modal)
+            if (modalUp() && !h.modal)
                 continue;
             if (h.tooltip != null && h.contains(mx, my) && this.activeDrag == null) {
                 // Wrapped: one long line ran off both edges of the screen at GUI scale 3-4.
@@ -740,7 +985,7 @@ public final class HologramCreatorScreen extends Screen {
         if (this.rightW > 0 && x >= this.rightX)
             return true;
         // Popovers drawn over the world: the handles' axis labels were drawn on top of the "···" menu.
-        if (this.confirmDiscard)
+        if (modalUp())
             return true;
         if (this.barMenu && inRect(x, y, this.barMenuX - 1, this.barMenuY - 1, this.barMenuW + 3, this.barMenuH + 2))
             return true;
@@ -751,6 +996,80 @@ public final class HologramCreatorScreen extends Screen {
         if (this.tlOpen && this.tlCurveOpen && inRect(x, y, this.tlCurvePX, this.tlCurvePY, this.tlCurvePW, this.tlCurvePH))
             return true;
         return insideSimple(x, y);
+    }
+
+    /** True when a click here lands on the world: not on a panel, the bar or the dock, and no control under it. */
+    private boolean overWorld(double x, double y) {
+        if (insidePanels(x, y))
+            return false;
+        for (Hit h : this.hits)
+            if (h.contains(x, y) && (h.click != null || h.drag != null || h.rightClick != null))
+                return false;
+        return x >= 0 && y >= 0 && x < this.width && y < this.height;
+    }
+
+    /** The part a click at (x, y) would pick in the world, or -1 (hidden and locked parts never count). */
+    private int pickAt(double x, double y) {
+        return this.editor.creatorPickPart(x, y, this.width, this.height);
+    }
+
+    /**
+     * Outlines the part under the mouse in the world with the same gold box as hovering its row, so the click that
+     * would pick it is visible first. Not while anything else owns the mouse (a drag, a handle, a panel).
+     */
+    private void worldHover(int mx, int my) {
+        if (HologramRenderer.hoverLayer >= 0 || HologramRenderer.hoverGroup != null)
+            return; // a row is hovered already
+        if (this.activeDrag != null || this.orbiting || this.panning || this.confirmDiscard
+                || this.editor.creatorGizmoDragging() || this.editor.creatorGizmoHovering())
+            return;
+        if (gizmoCovered(mx, my) || !overWorld(mx, my))
+            return;
+        int i = pickAt(mx, my);
+        if (i >= 0) {
+            HologramRenderer.hoverLayer = i;
+            this.worldHoverPart = i;
+        }
+    }
+
+    /** A click on the world released where it was pressed: selects the part under it (Shift/Ctrl adds or takes it out). */
+    private boolean worldPick(double mx, double my) {
+        int i = pickAt(mx, my);
+        if (i < 0)
+            return false;
+        if (devMultiKey || hasShiftDown() || hasControlDown())
+            this.editor.creatorToggleLayerSelection(i);
+        else
+            this.editor.creatorSelectLayer(i);
+        this.hsvSource = -1;
+        return true;
+    }
+
+    /** The number readout of a handle drag, in a small label near the pivot; never over a panel or popover. */
+    private void drawGizmoReadout(GuiGraphics g) {
+        String text = this.editor.creatorGizmoReadout();
+        if (text == null)
+            return;
+        int[] p = this.editor.creatorGizmoPivotScreen(this.width, this.height);
+        if (p == null)
+            return;
+        int tw = this.font.width(text), bw = tw + 8, bh = 12;
+        int minX = this.leftX + this.leftW + 2, maxX = (this.rightW > 0 ? this.rightX : this.width) - 2 - bw;
+        int minY = this.panelTop + 16, maxY = this.dockY - 2 - bh;
+        if (maxX < minX || maxY < minY)
+            return;
+        int x = Mth.clamp(p[0] + 14, minX, maxX), y = Mth.clamp(p[1] + 14, minY, maxY);
+        if (gizmoCovered(x, y) || gizmoCovered(x + bw - 1, y) || gizmoCovered(x, y + bh - 1) || gizmoCovered(x + bw - 1, y + bh - 1))
+            return;
+        g.fill(x, y, x + bw, y + bh, 0xE00D1117);
+        outline(g, x, y, bw, bh, GOLD);
+        g.drawString(this.font, text, x + 4, y + 2, GOLD, false);
+        noteFit("readout", x + 4, x + 4 + tw, x, x + bw);
+        this.readoutShown = text;
+        this.readoutRect[0] = x;
+        this.readoutRect[1] = y;
+        this.readoutRect[2] = bw;
+        this.readoutRect[3] = bh;
     }
 
     private static boolean inRect(double x, double y, int rx, int ry, int rw, int rh) {
@@ -917,33 +1236,27 @@ public final class HologramCreatorScreen extends Screen {
 
     /** One entry of the "more" popover. */
     private record MenuItem(String label, boolean lit, boolean enabled, String tip, Runnable run) {
+        /** A section caption between groups of entries: no action, not a control. */
+        static MenuItem caption(String text) {
+            return new MenuItem(text, false, false, null, null);
+        }
+
+        boolean isCaption() {
+            return this.run == null;
+        }
     }
 
+    /** The "···" popover, grouped: Edit, Copy and paste, View, Editor. Entries keep their tooltips (checks find them there). */
     private List<MenuItem> barMenuItems() {
         List<MenuItem> out = new ArrayList<>();
-        out.add(new MenuItem("Frame camera", false, true, "Frame: put the editor camera in front of the hologram (F)",
-                this.editor::creatorFrameCamera));
-        out.add(new MenuItem("Restart clock (T=0)", false, true, "Restart clock: every animation starts again from zero",
-                HologramRenderer::restartClock));
-        out.add(new MenuItem(HologramEditorScale.label(), HologramEditorPrefs.guiScale() != HologramEditorScale.AUTO, true,
-                "Editor GUI scale: step through Game, 1, 2, 3, 4. Smaller numbers leave more of the world visible.",
-                HologramEditorScale::cycle));
-        int uf = HologramEditorPrefs.uiFont(), us = HologramEditorPrefs.uiFontSize();
-        out.add(new MenuItem("Font: " + HologramUiFont.NAMES[uf], uf != 0, true,
-                "Editor font: Minecraft, Smooth (your system's sans font, sharp at any scale) or Unicode (thin pixels). Click to cycle.",
-                () -> {
-                    HologramEditorPrefs.setUiFont((HologramEditorPrefs.uiFont() + 1) % HologramUiFont.NAMES.length,
-                            HologramEditorPrefs.uiFontSize());
-                    this.font = HologramUiFont.font(this.minecraft.font);
-                    toast("Editor font: " + HologramUiFont.NAMES[HologramEditorPrefs.uiFont()]);
-                }));
-        out.add(new MenuItem("Text size: " + HologramUiFont.SIZES[us], us != 1, uf == 1,
-                "Smooth font size: Small, Normal, Large. For a bigger editor overall use the GUI scale above.",
-                () -> {
-                    HologramEditorPrefs.setUiFont(HologramEditorPrefs.uiFont(), (HologramEditorPrefs.uiFontSize() + 1) % HologramUiFont.SIZES.length);
-                    this.font = HologramUiFont.font(this.minecraft.font);
-                    toast("Text size: " + HologramUiFont.SIZES[HologramEditorPrefs.uiFontSize()]);
-                }));
+        out.add(MenuItem.caption("Edit"));
+        out.add(new MenuItem("Revert to saved", false, this.editor.creatorChangedSinceOpen(),
+                "Revert to saved: go back to how the hologram was when you opened the editor (undo brings your changes back)", () -> {
+            this.editor.creatorRevertToSaved();
+            this.expanded = -1;
+            toast("Reverted to saved");
+        }));
+        out.add(MenuItem.caption("Copy & paste"));
         boolean root = this.editor.creatorRootSelected();
         HologramLayer sel = selectedLayer();
         out.add(new MenuItem("Copy part", false, !root && sel != null, "Copy part: remember the selected part (not its group)", () -> {
@@ -969,12 +1282,6 @@ public final class HologramCreatorScreen extends Screen {
             this.editor.creatorPasteHologram();
             toast("Pasted hologram");
         }));
-        out.add(new MenuItem("Revert to saved", false, this.editor.creatorChangedSinceOpen(),
-                "Revert to saved: go back to how the hologram was when you opened the editor (undo brings your changes back)", () -> {
-            this.editor.creatorRevertToSaved();
-            this.expanded = -1;
-            toast("Reverted to saved");
-        }));
         int rep = HologramClipboard.repeat();
         out.add(new MenuItem("Wand paste ×" + rep, rep > 1, true,
                 "Wand paste count: how many copies Shift+RClick with the Wand drops in a row. Click for 1, 2, 3 ... 32.", () -> {
@@ -984,32 +1291,89 @@ public final class HologramCreatorScreen extends Screen {
         out.add(new MenuItem("Place copy beside me", false, this.editor.creatorCanPasteHologram(),
                 "Place copy beside me: put the copied hologram into the world a few blocks in front of you",
                 this.editor::creatorPlaceCopyBesideMe));
+        out.add(new MenuItem("Save as blueprint", false, true,
+                "Save as blueprint: keep this whole hologram in your editor settings. It shows as a card when you start a new hologram, "
+                        + "in every world. Up to " + HologramEditorPrefs.MAX_BLUEPRINTS + "; the oldest goes first.", () -> {
+            String name = HologramEditorPrefs.addBlueprint(this.editor.creatorBlueprintName(), this.editor.creatorBlueprintTag());
+            toast("Saved blueprint: " + name);
+        }));
+        out.add(MenuItem.caption("View"));
+        out.add(new MenuItem("Frame camera", false, true, "Frame: put the editor camera in front of the hologram (F)",
+                this.editor::creatorFrameCamera));
+        out.add(new MenuItem("Restart clock (T=0)", false, true, "Restart clock: every animation starts again from zero",
+                HologramRenderer::restartClock));
+        out.add(MenuItem.caption("Editor"));
+        out.add(new MenuItem(HologramEditorScale.label(), HologramEditorPrefs.guiScale() != HologramEditorScale.AUTO, true,
+                "Editor GUI scale: step through Game, 1, 2, 3, 4. Smaller numbers leave more of the world visible.",
+                HologramEditorScale::cycle));
+        int uf = HologramEditorPrefs.uiFont(), us = HologramEditorPrefs.uiFontSize();
+        out.add(new MenuItem("Font: " + HologramUiFont.NAMES[uf], uf != 0, true,
+                "Editor font: Minecraft, Smooth (your system's sans font, sharp at any scale) or Unicode (thin pixels). Click to cycle.",
+                () -> {
+                    HologramEditorPrefs.setUiFont((HologramEditorPrefs.uiFont() + 1) % HologramUiFont.NAMES.length,
+                            HologramEditorPrefs.uiFontSize());
+                    this.font = HologramUiFont.font(this.minecraft.font);
+                    toast("Editor font: " + HologramUiFont.NAMES[HologramEditorPrefs.uiFont()]);
+                }));
+        out.add(new MenuItem("Text size: " + HologramUiFont.SIZES[us], us != 1, uf == 1,
+                "Smooth font size: Small, Normal, Large. For a bigger editor overall use the GUI scale above.",
+                () -> {
+                    HologramEditorPrefs.setUiFont(HologramEditorPrefs.uiFont(), (HologramEditorPrefs.uiFontSize() + 1) % HologramUiFont.SIZES.length);
+                    this.font = HologramUiFont.font(this.minecraft.font);
+                    toast("Text size: " + HologramUiFont.SIZES[HologramEditorPrefs.uiFontSize()]);
+                }));
+        out.add(new MenuItem("Shortcuts", false, true, "Shortcuts: every key and mouse action of the editor (?)",
+                this::openShortcuts));
         return out;
     }
 
     /** The popover itself; drawn last so its controls win clicks over everything behind. */
     private void renderBarMenu(GuiGraphics g, int mx, int my) {
-        if (!this.barMenu)
+        if (!this.barMenu) {
+            this.barMenuScroll = 0;
             return;
+        }
         List<MenuItem> items = barMenuItems();
         int w = 0;
-        for (MenuItem it : items)
+        int content = 0;
+        for (MenuItem it : items) {
             w = Math.max(w, this.font.width(it.label()));
+            content += it.isCaption() ? CAPTION_H : 17;
+        }
         w += 14;
-        int h = items.size() * 17 + 4;
-        int x = Mth.clamp(this.barMenuAnchor - w - 2, 4, Math.max(4, this.width - w - 4));
+        // The grouped menu is taller than a small window at a big GUI scale: it scrolls instead of running off the screen.
+        int avail = Math.max(60, this.height - 23 - 6);
+        int h = Math.min(content + 4, avail);
+        int maxScroll = Math.max(0, content + 4 - h);
+        this.barMenuScroll = Mth.clamp(this.barMenuScroll, 0, maxScroll);
+        int x = Mth.clamp(this.barMenuAnchor - w - 2 - (maxScroll > 0 ? 4 : 0), 4, Math.max(4, this.width - w - 4));
         int y = 23;
         this.barMenuX = x;
         this.barMenuY = y;
-        this.barMenuW = w + 4;
+        this.barMenuW = w + 4 + (maxScroll > 0 ? 4 : 0);
         this.barMenuH = h;
-        g.fill(x - 1, y - 1, x + w + 5, y + h + 1, 0xF00D1117);
-        outline(g, x - 1, y - 1, w + 6, h + 2, PANEL_BORDER);
+        int bw = w + 6 + (maxScroll > 0 ? 4 : 0);
+        g.fill(x - 1, y - 1, x + bw - 1, y + h + 1, 0xF00D1117);
+        outline(g, x - 1, y - 1, bw, h + 2, PANEL_BORDER);
         // A hit under the whole box, so a click between two entries is swallowed instead of reaching the editor.
-        hit(x - 1, y - 1, w + 6, h + 2).click = () -> {
+        Hit box = hit(x - 1, y - 1, bw, h + 2);
+        box.click = () -> {
         };
-        int iy = y + 2;
+        box.wheel = d -> this.barMenuScroll = Mth.clamp(this.barMenuScroll - (int) (d * 17), 0, maxScroll);
+        int clipTop = y, clipBottom = y + h;
+        int outerTop = this.hitClipTop, outerBottom = this.hitClipBottom;
+        g.enableScissor(x, clipTop, x + bw - 2, clipBottom);
+        this.hitClipTop = clipTop;
+        this.hitClipBottom = clipBottom;
+        int iy = y + 2 - this.barMenuScroll;
         for (MenuItem it : items) {
+            if (it.isCaption()) {
+                g.drawString(this.font, it.label().toUpperCase(Locale.ROOT), x + 4, iy + 2, FAINT, false);
+                noteFit("menu caption " + it.label(), x + 4, x + 4 + this.font.width(it.label().toUpperCase(Locale.ROOT)),
+                        x, x + w + 4);
+                iy += CAPTION_H;
+                continue;
+            }
             MenuItem item = it;
             button(g, mx, my, x + 2, iy, w, 15, it.label(), it.lit(), it.enabled(), () -> {
                 this.barMenu = false;
@@ -1017,7 +1381,15 @@ public final class HologramCreatorScreen extends Screen {
             }).tooltip = it.tip();
             iy += 17;
         }
+        g.disableScissor();
+        this.hitClipTop = outerTop;
+        this.hitClipBottom = outerBottom;
+        if (maxScroll > 0)
+            scrollbar(g, x + bw - 5, clipTop, h, this.barMenuScroll, maxScroll);
     }
+
+    private static final int CAPTION_H = 11;
+    private int barMenuScroll;
 
     /**
      * Right-click on a part row: a small menu instead of removing the part at once. A row outside the selection becomes
@@ -1055,6 +1427,20 @@ public final class HologramCreatorScreen extends Screen {
         items.add(new MenuItem(solo ? "Solo off" : "Solo", solo, true,
                 solo ? "Solo off: show every part again" : "Solo: show only this part while editing",
                 () -> this.editor.creatorToggleSolo(li)));
+        boolean locked = layer.locked();
+        items.add(new MenuItem(locked ? "Unlock" : "Lock", locked, true,
+                (locked ? "Unlock: let the handles and world clicks reach " : "Lock: keep the handles and world clicks off ") + what,
+                () -> {
+                    this.editor.creatorToggleLocked(li);
+                    toast((locked ? "Unlocked " : "Locked ") + what);
+                }));
+        if (many) {
+            int movable = this.editor.creatorArrangeCount();
+            items.add(new MenuItem("Arrange ▸", false, movable >= 2,
+                    movable >= 2 ? "Arrange: line up or space out " + movable + " of the " + what
+                            : "Arrange: needs two parts that are not locked or inside a selected group",
+                    () -> openArrangeMenu(li)));
+        }
         int shown = 0;
         for (HologramGroup gr : groups) {
             if (gr.id().equals(own) || shown >= 6)
@@ -1093,6 +1479,61 @@ public final class HologramCreatorScreen extends Screen {
         this.ctxAnchorX = (int) this.lastMouseX;
         this.ctxAnchorY = (int) this.lastMouseY;
         this.barMenu = false;
+    }
+
+    private static final String[] AXES = { "X", "Y", "Z" };
+
+    /** Keeps the menu where it is while its entries are swapped for another level (Arrange, Align, back). */
+    private void swapCtxMenu(List<MenuItem> items, String title) {
+        this.ctxMenu = items;
+        this.ctxTitle = title;
+    }
+
+    /** Second level of the part menu: Align (per axis) and Distribute (per axis, three or more parts). */
+    private void openArrangeMenu(int li) {
+        int n = this.editor.creatorArrangeCount();
+        List<MenuItem> items = new ArrayList<>();
+        for (int a = 0; a < 3; a++) {
+            int axis = a;
+            String ax = AXES[a];
+            items.add(new MenuItem("Align " + ax + " ▸", false, n >= 2, "Align " + ax + ": choose min, centre or max of " + n + " parts",
+                    () -> openAlignMenu(li, axis)));
+        }
+        for (int a = 0; a < 3; a++) {
+            int axis = a;
+            String ax = AXES[a];
+            items.add(new MenuItem("Distribute " + ax, false, n >= 3,
+                    n >= 3 ? "Distribute " + ax + ": space " + n + " parts evenly between the outer two on " + ax
+                            : "Distribute " + ax + ": needs three parts",
+                    () -> {
+                        toast(this.editor.creatorDistribute(axis) ? "Spaced " + n + " parts evenly on " + ax : "Already evenly spaced");
+                    }));
+        }
+        items.add(new MenuItem("◂ Back", false, true, "Back to the part menu", () -> backToPartMenu(li)));
+        swapCtxMenu(items, "Arrange " + n + " parts");
+    }
+
+    private void openAlignMenu(int li, int axis) {
+        int n = this.editor.creatorArrangeCount();
+        String ax = AXES[axis];
+        String[] how = { "min", "centre", "max" };
+        List<MenuItem> items = new ArrayList<>();
+        for (int m = 0; m < 3; m++) {
+            int mode = m;
+            items.add(new MenuItem(Character.toUpperCase(how[m].charAt(0)) + how[m].substring(1), false, true,
+                    "Align " + ax + " to " + how[m] + ": put " + n + " parts at the " + (m == 0 ? "lowest" : m == 1 ? "middle" : "highest")
+                            + " " + ax,
+                    () -> toast(this.editor.creatorAlign(axis, mode) ? "Aligned " + n + " parts on " + ax : "Already aligned")));
+        }
+        items.add(new MenuItem("◂ Back", false, true, "Back to Arrange", () -> openArrangeMenu(li)));
+        swapCtxMenu(items, "Align " + ax);
+    }
+
+    private void backToPartMenu(int li) {
+        int ax = this.ctxAnchorX, ay = this.ctxAnchorY;
+        openPartMenu(li);
+        this.ctxAnchorX = ax;
+        this.ctxAnchorY = ay;
     }
 
     /** The right-click menu; drawn after everything else so its entries win clicks. */
@@ -1148,10 +1589,23 @@ public final class HologramCreatorScreen extends Screen {
         int cols = w >= 300 ? 3 : 2;
         int rows = (CARDS.length + cols - 1) / cols;
         int cardH = 36, gap = 6;
-        int h = 44 + rows * (cardH + gap) + 4;
+        int baseH = 44 + rows * (cardH + gap) + 4;
+        // Blueprints (saved holograms) only on the very first screen of a new hologram, newest first.
+        List<HologramEditorPrefs.Blueprint> bps = this.startOpen ? HologramEditorPrefs.blueprints() : List.of();
+        int bpTileH = 17, bpRowsShown = 0, bpRowsTotal = 0;
+        if (!bps.isEmpty()) {
+            bpRowsTotal = (bps.size() + cols - 1) / cols;
+            int spare = this.height - 36 - baseH - 14;
+            bpRowsShown = Mth.clamp(spare / (bpTileH + 2), 1, Math.min(2, bpRowsTotal));
+        }
+        int h = baseH + (bpRowsShown > 0 ? 14 + bpRowsShown * (bpTileH + 2) + 2 : 0);
         int x = (this.width - w) / 2;
         int y = Math.max(28, (this.height - h) / 2);
+        if (y + h > this.height - 2)
+            y = Math.max(22, this.height - h - 2);
         panel(g, x, y, w, h);
+        if (bpRowsShown > 0)
+            blueprintRow(g, mx, my, bps, x + 10, y + baseH - 2, w - 20, cols, bpRowsShown, bpRowsTotal, bpTileH);
         g.drawString(this.font, this.startOpen ? "What do you want to make?" : "What do you want to add?", x + 10, y + 9, TEXT, false);
         g.drawString(this.font, "Pick one. You can change everything after.", x + 10, y + 22, MUTED, false);
         int cw = (w - 20 - gap * (cols - 1)) / cols;
@@ -1173,6 +1627,99 @@ public final class HologramCreatorScreen extends Screen {
             if (!full)
                 hit.click = () -> pickCard(idx);
         }
+    }
+
+    /** Row of the blueprint being asked "really delete?" (right-click twice), or -1; the ask times out. */
+    private int bpArmed = -1;
+    private long bpArmedUntil;
+    private int bpScroll;
+    /** Dev checks: what the last frame drew as blueprint tiles (storage index -> label). */
+    private final Map<Integer, String> drawnBlueprints = new java.util.TreeMap<>();
+
+    public Map<Integer, String> devBlueprints() {
+        return this.drawnBlueprints;
+    }
+
+    /** Newest first; a tile is the blueprint's name. Click applies it, right-click twice deletes it. */
+    private void blueprintRow(GuiGraphics g, int mx, int my, List<HologramEditorPrefs.Blueprint> bps, int x, int y, int w,
+            int cols, int rowsShown, int rowsTotal, int tileH) {
+        this.drawnBlueprints.clear();
+        g.drawString(this.font, "BLUEPRINTS", x, y + 2, MUTED, false);
+        String hint = rowsTotal > rowsShown ? "scroll for more · right-click twice deletes" : "right-click twice deletes";
+        if (this.font.width("BLUEPRINTS") + this.font.width(hint) + 20 < w)
+            g.drawString(this.font, hint, x + w - this.font.width(hint), y + 2, FAINT, false);
+        int maxScroll = Math.max(0, rowsTotal - rowsShown);
+        this.bpScroll = Mth.clamp(this.bpScroll, 0, maxScroll);
+        int gap = 6;
+        int tw = (w - gap * (cols - 1)) / cols;
+        int top = y + 14;
+        if (maxScroll > 0) {
+            Hit scroller = hit(x, top, w, rowsShown * (tileH + 2));
+            scroller.noUndo = true;
+            scroller.wheel = d -> this.bpScroll = Mth.clamp(this.bpScroll - (int) Math.signum(d), 0, maxScroll);
+        }
+        if (this.bpArmed >= 0 && System.currentTimeMillis() > this.bpArmedUntil)
+            this.bpArmed = -1;
+        int count = bps.size();
+        for (int r = 0; r < rowsShown; r++) {
+            for (int c = 0; c < cols; c++) {
+                int k = (r + this.bpScroll) * cols + c; // position in the newest-first order
+                if (k >= count)
+                    break;
+                int store = count - 1 - k; // index in HologramEditorPrefs
+                HologramEditorPrefs.Blueprint bp = bps.get(store);
+                int tx = x + c * (tw + gap), ty = top + r * (tileH + 2);
+                boolean hover = mx >= tx && mx < tx + tw && my >= ty && my < ty + tileH;
+                boolean armed = this.bpArmed == store;
+                g.fill(tx, ty, tx + tw, ty + tileH, armed ? 0xFF4A1A1A : hover ? SURFACE_HOT : SURFACE);
+                outline(g, tx, ty, tw, tileH, armed ? 0xFFE5484D : hover ? 0xFF7CFFB0 : 0x30FFFFFF);
+                String label = armed ? "Delete? right-click again" : bp.name();
+                String shown = this.font.plainSubstrByWidth(label, tw - 10);
+                g.drawString(this.font, shown, tx + (tw - this.font.width(shown)) / 2, ty + (tileH - 8) / 2 + 1,
+                        armed ? 0xFFFF8A8A : TEXT, false);
+                noteFit("blueprint tile", tx + (tw - this.font.width(shown)) / 2,
+                        tx + (tw + this.font.width(shown)) / 2, tx, tx + tw);
+                this.drawnBlueprints.put(store, shown);
+                Hit h = hit(tx, ty, tw, tileH);
+                h.tooltip = "Blueprint: " + bp.name() + ". Click to start from it; right-click twice to delete it";
+                h.click = () -> applyBlueprint(store);
+                h.rightClick = () -> {
+                    if (this.bpArmed == store && System.currentTimeMillis() <= this.bpArmedUntil) {
+                        HologramEditorPrefs.removeBlueprint(store);
+                        this.bpArmed = -1;
+                        toast("Deleted blueprint: " + bp.name());
+                    } else {
+                        this.bpArmed = store;
+                        this.bpArmedUntil = System.currentTimeMillis() + DELETE_ARM_MS;
+                    }
+                };
+            }
+        }
+    }
+
+    /** Replaces the new hologram's content with a saved blueprint (one undo step); never throws on a bad one. */
+    private void applyBlueprint(int store) {
+        List<HologramEditorPrefs.Blueprint> bps = HologramEditorPrefs.blueprints();
+        if (store < 0 || store >= bps.size())
+            return;
+        int unknown;
+        try {
+            unknown = this.editor.creatorApplyBlueprint(bps.get(store).tag());
+        } catch (RuntimeException e) {
+            toast("Could not open that blueprint");
+            return;
+        }
+        if (unknown < 0) {
+            toast("Could not open that blueprint");
+            return;
+        }
+        this.startOpen = false;
+        this.addOpen = false;
+        this.editor.creatorStartSeen = true;
+        this.bpArmed = -1;
+        toast(unknown > 0
+                ? "Blueprint loaded; " + unknown + " picture or model may be missing here and block saving"
+                : "Blueprint loaded: " + bps.get(store).name());
     }
 
     private void pickCard(int card) {
@@ -1528,6 +2075,34 @@ public final class HologramCreatorScreen extends Screen {
                 (solo ? "Solo group off: " : "Solo group: ") + group.name(), () -> this.editor.creatorToggleSoloGroup(gid));
     }
 
+    /**
+     * The lock on a part row: gold and closed while locked, a faint open one otherwise (so it is always there to click).
+     * Drawn from rectangles: the game font has no padlock. A locked part cannot be picked in the world or dragged by the
+     * handles; the toggle is one undo step (and acts on the whole selection when this row is one of several).
+     */
+    private void lockIcon(GuiGraphics g, int mx, int my, int x, int y, HologramLayer layer, int li) {
+        boolean locked = layer.locked();
+        boolean hover = mx >= x && mx < x + 11 && my >= y && my < y + 15;
+        if (hover)
+            g.fill(x, y + 1, x + 11, y + 14, 0x30FFFFFF);
+        int c = locked ? GOLD : hover ? ACCENT : FAINT;
+        int ix = x + 2;
+        g.fill(ix + 1, y + 3, ix + 5, y + 4, c); // shackle top
+        g.fill(ix + 1, y + 4, ix + 2, y + (locked ? 7 : 6), c); // shackle left
+        if (locked)
+            g.fill(ix + 4, y + 4, ix + 5, y + 7, c); // shackle right: closed
+        g.fill(ix, y + 7, ix + 6, y + 12, c); // body
+        g.fill(ix + 2, y + 8, ix + 4, y + 10, 0xFF0D1117); // keyhole
+        Hit h = hit(x, y, 11, 15);
+        h.tooltip = (locked ? "Unlock part: " : "Lock part: ") + layer.shortName() + (locked
+                ? " (handles and world clicks can reach it again)" : " (no handles, no world click picks it)");
+        h.click = () -> {
+            this.editor.creatorToggleLocked(li);
+            toast((locked ? "Unlocked " : "Locked ") + layer.shortName());
+        };
+        h.noUndo = true;
+    }
+
     /** An 11px glyph button inside a list row. */
     private void miniIcon(GuiGraphics g, int mx, int my, int x, int y, String glyph, int color, String tooltip, Runnable run) {
         boolean hover = mx >= x && mx < x + 11 && my >= y && my < y + 15;
@@ -1547,7 +2122,9 @@ public final class HologramCreatorScreen extends Screen {
         int indent = row.group.isEmpty() ? 0 : 9;
         if (indent > 0)
             g.fill(x + 6, y, x + 7, y + 16, 0x40E8D7A0);
+        this.rowReserve = 24;
         Hit h = partRow(g, mx, my, x, y, w, indent, on, null, layer.shortName(), null);
+        this.rowReserve = 0;
         if (mx >= x + 2 && mx < x + w - 2 && my >= y && my < y + 15)
             HologramRenderer.hoverLayer = li;
         drawLayerIcon(g, layer, x + 4 + indent, y);
@@ -1563,6 +2140,7 @@ public final class HologramCreatorScreen extends Screen {
         }
         if (this.editor.creatorSoloed(li))
             g.drawString(this.font, "◎", x + w - 12, y + 4, ACCENT, false);
+        lockIcon(g, mx, my, x + w - 25, y, layer, li);
         if (li == this.renamingLayer) {
             int nameX = x + 23 + indent, nameR = x + w - 4;
             this.groupBoxShown = true;
@@ -1907,9 +2485,9 @@ public final class HologramCreatorScreen extends Screen {
         }
         if (glyph != null)
             g.drawString(this.font, glyph, x + 8 + indent, y + 4, on ? ACCENT : MUTED, false);
-        String shownName = ellipsize(name, w - 28 - indent);
+        String shownName = ellipsize(name, w - 28 - indent - this.rowReserve);
         g.drawString(this.font, shownName, x + 23 + indent, y + 4, on ? TEXT : MUTED, false);
-        noteFit("part " + name, x + 23 + indent, x + 23 + indent + this.font.width(shownName), x, x + w - 5);
+        noteFit("part " + name, x + 23 + indent, x + 23 + indent + this.font.width(shownName), x, x + w - 5 - this.rowReserve);
         Hit h = hit(x + 2, y, w - 4, 15);
         h.click = click;
         return h;
@@ -2479,6 +3057,7 @@ public final class HologramCreatorScreen extends Screen {
 
     private void closeSide() {
         this.simpleLooks = this.simpleFonts = false;
+        this.lookSearch.setValue("");
         if (this.sideFromDrawer)
             simpleDrawer = true;
         this.sideFromDrawer = false;
@@ -2543,8 +3122,40 @@ public final class HologramCreatorScreen extends Screen {
             sideFonts(g, mx, my, layer, sel, x, top + 20, w, top + h - 4);
     }
 
+    /** The styles whose name contains the search text (case-insensitive); all of them while it is blank. */
+    private List<String> filteredLooks() {
+        List<String> all = HologramText.presets();
+        String q = this.lookSearch.getValue().trim().toLowerCase(Locale.ROOT);
+        if (q.isEmpty())
+            return all;
+        List<String> out = new ArrayList<>();
+        for (String name : all)
+            if (name.toLowerCase(Locale.ROOT).contains(q))
+                out.add(name);
+        return out;
+    }
+
+    /** Dev checks: types into the styles search box. */
+    public void devLookSearch(String text) {
+        this.lookSearch.setValue(text);
+    }
+
+    /** Dev checks: the style names the panel shows right now (search applied). */
+    public List<String> devLookNames() {
+        return filteredLooks();
+    }
+
     private void sideLooks(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w, int bottom) {
-        int n = HologramText.presets().size();
+        int ix = x + 7, iw = w - 14;
+        g.fill(ix, y, ix + iw, y + 15, 0xFF0A0D12);
+        outline(g, ix, y, iw, 15, this.lookSearch.isFocused() ? ACCENT : 0x50FFFFFF);
+        this.lookSearch.setX(ix + 4);
+        this.lookSearch.setY(y + 4);
+        this.lookSearch.setWidth(iw - 8);
+        this.lookSearchShown = true;
+        hit(ix, y, iw, 15).tooltip = "Search styles: type part of a name";
+        y += 19;
+        int n = filteredLooks().size();
         int cols = Math.max(2, (w - 14) / 66);
         int total = ((n + cols - 1) / cols) * 32 + 3;
         int max = Math.max(0, total - (bottom - y));
@@ -2924,6 +3535,15 @@ public final class HologramCreatorScreen extends Screen {
         if (root) {
             // The root has no FX of its own; reading creatorEffects here would also switch the target to a layer.
             y = renderRoot(g, mx, my, cx, y, cw);
+            var rootAttach = this.editor.creatorAttach();
+            y = section(g, mx, my, Section.ATTACH, rootAttach == null ? "ATTACH" : "ATTACH  ● on", cx, y, cw);
+            if (!collapsed.contains(Section.ATTACH))
+                y = renderAttach(g, mx, my, cx, y, cw);
+            var rootPath = this.editor.creatorPath();
+            int rootPts = rootPath == null ? 0 : rootPath.points().size();
+            y = section(g, mx, my, Section.PATH, rootPts == 0 ? "PATH" : "PATH  " + rootPts + " pts", cx, y, cw);
+            if (!collapsed.contains(Section.PATH))
+                y = renderPath(g, mx, my, cx, y, cw);
             y = section(g, mx, my, Section.MUSIC, "MUSIC  ♪", cx, y, cw);
             if (!collapsed.contains(Section.MUSIC))
                 y = renderMusic(g, mx, my, cx, y, cw);
@@ -3782,8 +4402,10 @@ public final class HologramCreatorScreen extends Screen {
     }
 
     private int lookTiles(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w, String pre, int cols) {
-        List<String> all = HologramText.presets();
+        List<String> all = this.lookSearchShown ? filteredLooks() : HologramText.presets();
         int th = 30;
+        if (all.isEmpty() && this.lookSearchShown)
+            g.drawString(this.font, "No style matches \"" + this.lookSearch.getValue().trim() + "\"", x + 2, y + 4, MUTED, false);
         for (int i = 0; i < all.size(); i++) {
             String name = all.get(i);
             int px = x + (i % cols) * w / cols, pw = x + (i % cols + 1) * w / cols - px - 2;
@@ -4215,7 +4837,11 @@ public final class HologramCreatorScreen extends Screen {
         chip(g, mx, my, x, y, w, "In-front preview: " + (front ? "On" : "Off"), front,
                 () -> HologramClient.setPreviewAnchored(!HologramClient.previewAnchored()))
                 .tooltip = "Draw the edited hologram a few blocks in front of you, for when the real one is out of view.";
-        y += ROW + 4;
+        return y + ROW + 4;
+    }
+
+    /** ATTACH section of the whole hologram: follow a player, bone, first-person hiding, quick presets. */
+    private int renderAttach(GuiGraphics g, int mx, int my, int x, int y, int w) {
         var attach = this.editor.creatorAttach();
         String attachLabel = attach == null
                 ? "Attach to me: Off"
@@ -4266,7 +4892,11 @@ public final class HologramCreatorScreen extends Screen {
                 }).tooltip = "Snap bone, offset, and size for " + pNames[i];
             }
         }
-        y += ROW + 6;
+        return y + ROW + 4;
+    }
+
+    /** PATH section of the whole hologram: waypoints, ready-made shapes, speed and mode. */
+    private int renderPath(GuiGraphics g, int mx, int my, int x, int y, int w) {
         var path = this.editor.creatorPath();
         int pts = path == null ? 0 : path.points().size();
         String pathTitle;
@@ -5346,6 +5976,21 @@ public final class HologramCreatorScreen extends Screen {
     public boolean mouseClicked(double mx, double my, int button) {
         this.lastMouseX = mx;
         this.lastMouseY = my;
+        if (this.shortcuts) {
+            // Modal: the sheet's own controls answer, a click outside it closes it, a click inside is swallowed.
+            if (!inRect(mx, my, this.scX, this.scY, this.scW, this.scH)) {
+                this.shortcuts = false;
+                return true;
+            }
+            for (int i = this.hits.size() - 1; i >= 0; i--) {
+                Hit h = this.hits.get(i);
+                if (h.modal && h.click != null && h.contains(mx, my) && button == 0) {
+                    h.click.run();
+                    break;
+                }
+            }
+            return true;
+        }
         if (this.confirmDiscard) {
             // Modal: only the prompt's own buttons answer; a click anywhere else is swallowed.
             for (int i = this.hits.size() - 1; i >= 0; i--) {
@@ -5392,6 +6037,17 @@ public final class HologramCreatorScreen extends Screen {
         }
         if (this.fontSearch.isFocused()) {
             this.fontSearch.setFocused(false);
+            setFocused(null);
+        }
+        if (this.lookSearch.visible && this.lookSearch.isMouseOver(mx, my)) {
+            this.textBox.setFocused(false);
+            this.hexBox.setFocused(false);
+            setFocused(this.lookSearch);
+            this.lookSearch.setFocused(true);
+            return super.mouseClicked(mx, my, button);
+        }
+        if (this.lookSearch.isFocused()) {
+            this.lookSearch.setFocused(false);
             setFocused(null);
         }
         if (this.hexBox.visible && this.hexBox.isMouseOver(mx, my)) {
@@ -5469,6 +6125,12 @@ public final class HologramCreatorScreen extends Screen {
             return true;
         if (button == 0 && this.editor.creatorGizmoBegin(mx, my, this.width, this.height))
             return true;
+        if (button == 0 && !gizmoCovered(mx, my)) {
+            // Released without moving, this picks the part under the mouse; moved, it is the camera look it always was.
+            this.worldPressing = true;
+            this.worldPressX = mx;
+            this.worldPressY = my;
+        }
         if (button == 0 || button == 1) {
             this.orbiting = true;
             return true;
@@ -5515,6 +6177,11 @@ public final class HologramCreatorScreen extends Screen {
         // A curve dot's value range is frozen while it is dragged; let the graph re-fit now.
         this.tlDotDragging = false;
         this.tlFrozen.clear();
+        if (button == 0 && this.worldPressing) {
+            this.worldPressing = false;
+            if (Math.hypot(mx - this.worldPressX, my - this.worldPressY) <= 3.0 && !this.editor.creatorGizmoDragging())
+                worldPick(mx, my);
+        }
         if (this.tlNarrowOnRelease != null) {
             Runnable narrow = this.tlNarrowOnRelease;
             this.tlNarrowOnRelease = null;
@@ -5593,6 +6260,16 @@ public final class HologramCreatorScreen extends Screen {
 
     @Override
     public boolean keyPressed(int key, int scan, int mods) {
+        if (this.shortcuts) {
+            // Modal: Esc closes the sheet, the arrows scroll it, everything else is swallowed.
+            if (key == GLFW.GLFW_KEY_ESCAPE)
+                this.shortcuts = false;
+            else if (key == GLFW.GLFW_KEY_DOWN)
+                this.shortcutsScroll += 20;
+            else if (key == GLFW.GLFW_KEY_UP)
+                this.shortcutsScroll -= 20;
+            return true;
+        }
         if (this.numKey != null && this.numberBox.isFocused()) {
             // First of all: Esc closes the number box before it closes the drawer, the menu or the editor.
             if (key == GLFW.GLFW_KEY_ESCAPE) {
@@ -5629,8 +6306,12 @@ public final class HologramCreatorScreen extends Screen {
             }
             return super.keyPressed(key, scan, mods);
         }
+        if (key == GLFW.GLFW_KEY_SLASH && (mods & GLFW.GLFW_MOD_SHIFT) != 0 && !this.confirmDiscard && !textFocused()) {
+            openShortcuts(); // "?" on layouts where it is Shift + the slash key; charTyped covers the others
+            return true;
+        }
         if (key == GLFW.GLFW_KEY_F2 && !this.confirmDiscard && !this.textBox.isFocused() && !this.hexBox.isFocused()
-                && !this.fontSearch.isFocused()) {
+                && !this.fontSearch.isFocused() && !this.lookSearch.isFocused()) {
             // F2 names the selected group or part in place, like a file manager.
             String gid = this.editor.creatorSelectedGroup();
             if (gid != null) {
@@ -5652,6 +6333,27 @@ public final class HologramCreatorScreen extends Screen {
         if (this.fontSearch.isFocused()) {
             if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER || key == GLFW.GLFW_KEY_ESCAPE) {
                 this.fontSearch.setFocused(false);
+                setFocused(null);
+                return true;
+            }
+            return super.keyPressed(key, scan, mods);
+        }
+        if (this.lookSearch.isFocused()) {
+            if (key == GLFW.GLFW_KEY_ESCAPE) {
+                // Esc clears the query first; with nothing typed it closes the panel as it always did.
+                if (!this.lookSearch.getValue().isEmpty()) {
+                    this.lookSearch.setValue("");
+                    this.lookSearch.setFocused(false);
+                    setFocused(null);
+                } else {
+                    this.lookSearch.setFocused(false);
+                    setFocused(null);
+                    closeSide();
+                }
+                return true;
+            }
+            if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
+                this.lookSearch.setFocused(false);
                 setFocused(null);
                 return true;
             }
@@ -5685,6 +6387,10 @@ public final class HologramCreatorScreen extends Screen {
             }
         }
         if (key == GLFW.GLFW_KEY_ESCAPE && !this.textBox.isFocused() && (this.simpleLooks || this.simpleFonts)) {
+            if (this.simpleLooks && !this.lookSearch.getValue().isEmpty()) {
+                this.lookSearch.setValue(""); // clears the query before the panel goes
+                return true;
+            }
             closeSide();
             return true;
         }
@@ -8696,6 +9402,59 @@ public final class HologramCreatorScreen extends Screen {
         return keyPressed(key, 0, mods);
     }
 
+    /** Types one character through charTyped, as the keyboard would after the key press. */
+    public boolean devChar(char c) {
+        return charTyped(c, 0);
+    }
+
+    /** Dev checks: the "···" menu's entries in order; a caption is "[Edit]". */
+    public List<String> devBarMenu() {
+        List<String> out = new ArrayList<>();
+        if (!this.barMenu)
+            return out;
+        for (MenuItem it : barMenuItems())
+            out.add(it.isCaption() ? "[" + it.label() + "]" : it.label());
+        return out;
+    }
+
+    /** Dev checks: the "···" menu is open, and how far down it is scrolled / how far it can scroll. */
+    public boolean devBarMenuOpen() {
+        return this.barMenu;
+    }
+
+    public int devBarMenuScroll() {
+        return this.barMenuScroll;
+    }
+
+    /** Dev checks: the menu's rectangle (x, y, w, h) while open. */
+    public int[] devBarMenuRect() {
+        return this.barMenu ? new int[] { this.barMenuX, this.barMenuY, this.barMenuW, this.barMenuH } : null;
+    }
+
+    /** Dev checks: opens or closes a drawer section by enum name (its header has no tooltip to click by). */
+    public static void devSetSection(String name, boolean open) {
+        Section s = Section.valueOf(name);
+        if (open)
+            collapsed.remove(s);
+        else
+            collapsed.add(s);
+    }
+
+    /** Dev checks: is the root drawer section ATTACH / PATH open? */
+    public static boolean devSectionOpen(String name) {
+        return !collapsed.contains(Section.valueOf(name));
+    }
+
+    /** Dev checks: the styles panel's search box has focus. */
+    public boolean devLookSearchFocused() {
+        return this.lookSearch.isFocused();
+    }
+
+    /** Dev checks: the styles search text. */
+    public String devLookSearchText() {
+        return this.lookSearch.getValue();
+    }
+
     /** Types into the focused inline time/value box (replacing what is there) and presses Enter or Esc. */
     public boolean devTypeBox(String text, boolean enter) {
         if (this.tlBox == null || !this.tlBox.isFocused())
@@ -9878,12 +10637,125 @@ public final class HologramCreatorScreen extends Screen {
 
     /** Dev checks: true when a click here lands on the world (not on a panel, the bar or the dock). */
     public boolean devOverWorld(double x, double y) {
-        if (insidePanels(x, y))
+        return overWorld(x, y);
+    }
+
+    // ---- dev hooks for HologramSimpleJCheck ----
+
+    /** Dev checks: the part a world click at (x, y) would pick, or -1. */
+    public int devPickAt(double x, double y) {
+        return pickAt(x, y);
+    }
+
+    /** Dev checks: a left click on the world through the real mouse path (press and release at one point). */
+    public void devWorldClick(double x, double y, boolean multi) {
+        boolean before = devMultiKey;
+        devMultiKey = multi;
+        try {
+            mouseClicked(x, y, 0);
+            mouseReleased(x, y, 0);
+        } finally {
+            devMultiKey = before;
+        }
+    }
+
+    /** Dev checks: the part the world hover outlined in the last frame (-1 = none). */
+    public int devWorldHoverPart() {
+        return this.worldHoverPart;
+    }
+
+    /** Dev checks: the gizmo number readout the last frame drew (null = none), and the text the gizmo would show now. */
+    @Nullable
+    public String devReadoutShown() {
+        return this.readoutShown;
+    }
+
+    @Nullable
+    public String devReadoutNow() {
+        return this.editor.creatorGizmoReadout();
+    }
+
+    /** Dev checks: screen point of the middle of part {@code index}'s box, or null. */
+    @Nullable
+    public int[] devPartScreen(int index) {
+        return this.editor.creatorPartScreen(index, this.width, this.height);
+    }
+
+    public boolean devPartLocked(int index) {
+        return this.editor.creatorPartLocked(index);
+    }
+
+    /** Dev checks: the lock toggle of part {@code index} (what the icon and the menu entry call). */
+    public void devToggleLocked(int index) {
+        this.editor.creatorToggleLocked(index);
+    }
+
+    public int devArrangeCount() {
+        return this.editor.creatorArrangeCount();
+    }
+
+    public boolean devAlign(int axis, int mode) {
+        return this.editor.creatorAlign(axis, mode);
+    }
+
+    public boolean devDistribute(int axis) {
+        return this.editor.creatorDistribute(axis);
+    }
+
+    /** Dev checks: the labels of the open right-click menu, in order (empty when none). */
+    public List<String> devMenuLabels() {
+        List<String> out = new ArrayList<>();
+        if (this.ctxMenu != null)
+            for (MenuItem m : this.ctxMenu)
+                out.add(m.label() + (m.enabled() ? "" : " (off)"));
+        return out;
+    }
+
+    /** Dev checks: runs the entry of the open right-click menu with this label (the menu closes first, like a click). */
+    public boolean devMenuPick(String label) {
+        if (this.ctxMenu == null)
             return false;
-        for (Hit h : this.hits)
-            if (h.contains(x, y) && (h.click != null || h.drag != null || h.rightClick != null))
-                return false;
-        return x >= 0 && y >= 0 && x < this.width && y < this.height;
+        for (MenuItem m : new ArrayList<>(this.ctxMenu))
+            if (m.label().equals(label) && m.enabled()) {
+                List<MenuItem> before = this.ctxMenu;
+                this.ctxMenu = null;
+                m.run().run();
+                return before != null;
+            }
+        return false;
+    }
+
+    /** Dev checks: x, y, w, h of the readout label drawn last frame (valid while {@link #devReadoutShown} is not null). */
+    public int[] devReadoutRect() {
+        return this.readoutRect.clone();
+    }
+
+    /** Dev checks: x, y, w, h of the open right-click menu's box. */
+    public int[] devMenuRect() {
+        return new int[] { this.ctxX - 1, this.ctxY - 1, this.ctxW + 2, this.ctxH + 2 };
+    }
+
+    /** Dev checks: put the (virtual) mouse at a point of the world. */
+    public static void devMouseAt(int x, int y) {
+        devMouseX = x;
+        devMouseY = y;
+    }
+
+    /** Dev checks: set part {@code index}'s offset (no undo step). */
+    public void devSetPartOffset(int index, float x, float y, float z) {
+        this.editor.creatorUpdateLayerOnly(index, l -> l.withOffset(x, y, z));
+    }
+
+    /** Dev checks: opens the right-click menu of a part, as the real right-click on its row does. */
+    public void devOpenPartMenu(int li) {
+        this.lastMouseX = this.width * 0.5;
+        this.lastMouseY = this.height * 0.4;
+        openPartMenu(li);
+    }
+
+    /** Dev checks: true while the part right-click menu is open. */
+    public boolean devPartMenuOpen() {
+        return this.ctxMenu != null;
     }
 
     /** Dev checks: press the left button at a point through the real path; true when a handle drag began. */

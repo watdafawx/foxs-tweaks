@@ -317,12 +317,28 @@ neoForge {
             systemProperty 'foxstweaks.hologramSimpleHCheck', 'true'
         }
 
+        // Dev-only check of the batch-J editor features (client/dev/HologramSimpleJCheck): click a part in the world to
+        // select it, lock per part, the number readout while dragging a handle, align / distribute from the part menu.
+        hologramSimpleJCheck {
+            client()
+            gameDirectory = file('run-hologram-simple-j')
+            systemProperty 'foxstweaks.hologramSimpleJCheck', 'true'
+        }
+
         // Dev-only check of the batch-I editor features (client/dev/HologramSimpleICheck): outline every frame, hover box,
         // repeat on parts and groups, group stretch, bounds, Minecraft pixel effects and their controls, editor font.
         hologramSimpleICheck {
             client()
             gameDirectory = file('run-hologram-simple-i')
             systemProperty 'foxstweaks.hologramSimpleICheck', 'true'
+        }
+
+        // Dev-only check of the batch-K editor features (client/dev/HologramSimpleKCheck): shortcut sheet, styles search,
+        // saved blueprints, grouped ··· menu, collapsible ATTACH/PATH sections, editor font default.
+        hologramSimpleKCheck {
+            client()
+            gameDirectory = file('run-hologram-simple-k')
+            systemProperty 'foxstweaks.hologramSimpleKCheck', 'true'
         }
 
         // Dev-only check of player-attached holograms (client/dev/HologramAttachCheck): attach, 1st-person hide,
