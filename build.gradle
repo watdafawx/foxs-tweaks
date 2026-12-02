@@ -317,6 +317,14 @@ neoForge {
             systemProperty 'foxstweaks.hologramSimpleICheck', 'true'
         }
 
+        // Dev-only check of the batch-K editor features (client/dev/HologramSimpleKCheck): shortcut sheet, styles search,
+        // saved blueprints, grouped ··· menu, collapsible ATTACH/PATH sections, editor font default.
+        hologramSimpleKCheck {
+            client()
+            gameDirectory = file('run-hologram-simple-k')
+            systemProperty 'foxstweaks.hologramSimpleKCheck', 'true'
+        }
+
         // Dev-only check of player-attached holograms (client/dev/HologramAttachCheck): attach, 1st-person hide,
         // 3rd-person render + tracking, follow modes, Overworld->Nether travel, detach.
         hologramAttachCheck {

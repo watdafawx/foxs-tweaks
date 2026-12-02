@@ -34,9 +34,28 @@ public final class HologramEditorPrefs {
      * GUI 2, 3 and 4 and set those through the vanilla option.
      */
     private static int guiScale = net.neoforged.fml.loading.FMLLoader.isProduction() ? HologramEditorScale.AUTO : 0;
+    /** Editor font choice; only meaningful while {@link #uiFontSet}, else {@link #defaultUiFont} decides. */
     private static int uiFont;
+    /** True once the player (or a check) picked a font: an explicit choice always beats the default. */
+    private static boolean uiFontSet;
     private static int uiFontSize = 1;
     private static final List<Look> looks = new ArrayList<>();
+    private static final List<Blueprint> blueprints = new ArrayList<>();
+    /** Most blueprints kept; saving another drops the oldest. */
+    public static final int MAX_BLUEPRINTS = 24;
+
+    /** A saved hologram: a name and the spec tag of its content (no id, no position, no attachment). */
+    public record Blueprint(String name, CompoundTag tag) {
+    }
+
+    /**
+     * The font used when nobody chose one: Smooth in a real game (the Minecraft bitmap font is hard to read at the
+     * editor's small sizes), the game's own font in dev runs so the in-game checks keep measuring against it. Same
+     * pattern as the editor GUI scale's auto mode.
+     */
+    public static int defaultUiFont(boolean production) {
+        return production ? 1 : 0;
+    }
 
     private HologramEditorPrefs() {
     }
@@ -62,8 +81,20 @@ public final class HologramEditorPrefs {
 
     /** Editor UI font: 0 Minecraft, 1 Smooth, 2 Unicode ({@link HologramUiFont}). */
     public static int uiFont() {
+        return resolveUiFont(net.neoforged.fml.loading.FMLLoader.isProduction());
+    }
+
+    /** The font for a given environment: a saved choice always wins, else {@link #defaultUiFont}. */
+    public static int resolveUiFont(boolean production) {
         load();
-        return uiFont;
+        return uiFontSet ? uiFont : defaultUiFont(production);
+    }
+
+    /** Dev checks: forget the player's font choice, so the environment default decides again (not saved). */
+    public static void devForgetUiFont() {
+        load();
+        uiFontSet = false;
+        HologramUiFont.clear();
     }
 
     /** Size of the Smooth font: 0 small, 1 normal, 2 large. */
@@ -76,8 +107,9 @@ public final class HologramEditorPrefs {
         load();
         int f = Math.max(0, Math.min(HologramUiFont.NAMES.length - 1, font));
         int z = Math.max(0, Math.min(HologramUiFont.SIZES.length - 1, size));
-        if (f != uiFont || z != uiFontSize) {
+        if (!uiFontSet || f != uiFont || z != uiFontSize) {
             uiFont = f;
+            uiFontSet = true;
             uiFontSize = z;
             HologramUiFont.clear();
             save();
@@ -110,6 +142,40 @@ public final class HologramEditorPrefs {
         }
     }
 
+    public static List<Blueprint> blueprints() {
+        load();
+        return List.copyOf(blueprints);
+    }
+
+    /** Saves a blueprint; returns the name it got. An empty name becomes "Blueprint n". */
+    public static String addBlueprint(String name, CompoundTag tag) {
+        load();
+        String n = name == null ? "" : name.strip();
+        if (n.isEmpty()) {
+            int next = 1;
+            for (Blueprint b : blueprints) {
+                if (b.name().startsWith("Blueprint "))
+                    next = Math.max(next, parseOr(b.name().substring(10), 0) + 1);
+            }
+            n = "Blueprint " + next;
+        }
+        if (n.length() > 32)
+            n = n.substring(0, 32);
+        if (blueprints.size() >= MAX_BLUEPRINTS)
+            blueprints.remove(0);
+        blueprints.add(new Blueprint(n, tag.copy()));
+        save();
+        return n;
+    }
+
+    public static void removeBlueprint(int index) {
+        load();
+        if (index >= 0 && index < blueprints.size()) {
+            blueprints.remove(index);
+            save();
+        }
+    }
+
     private static int parseOr(String s, int fallback) {
         try {
             return Integer.parseInt(s.trim());
@@ -135,8 +201,12 @@ public final class HologramEditorPrefs {
                 guiScale = Math.max(HologramEditorScale.AUTO, Math.min(HologramEditorScale.MAX, root.getInt("editorScale")));
             else if (root.getInt("guiScale") > 0)
                 guiScale = Math.min(HologramEditorScale.MAX, root.getInt("guiScale"));
-            if (root.contains("uiFont"))
+            if (root.contains("uiFont")) {
                 uiFont = Math.max(0, Math.min(HologramUiFont.NAMES.length - 1, root.getInt("uiFont")));
+                // Files before 1.85.0 always wrote uiFont, even for players who never chose: only the flag, or a value
+                // other than the old default 0, counts as a choice.
+                uiFontSet = root.getBoolean("uiFontSet") || uiFont != 0;
+            }
             if (root.contains("uiFontSize"))
                 uiFontSize = Math.max(0, Math.min(HologramUiFont.SIZES.length - 1, root.getInt("uiFontSize")));
             ListTag list = root.getList("looks", Tag.TAG_COMPOUND);
@@ -144,6 +214,12 @@ public final class HologramEditorPrefs {
                 CompoundTag t = list.getCompound(i);
                 looks.add(new Look(t.getString("name"),
                         HologramEffect.listFromTag(t.getList("effects", Tag.TAG_COMPOUND))));
+            }
+            ListTag bps = root.getList("blueprints", Tag.TAG_COMPOUND);
+            for (int i = 0; i < bps.size() && blueprints.size() < MAX_BLUEPRINTS; i++) {
+                CompoundTag t = bps.getCompound(i);
+                if (t.contains("spec", Tag.TAG_COMPOUND))
+                    blueprints.add(new Blueprint(t.getString("name"), t.getCompound("spec")));
             }
         } catch (IOException | RuntimeException e) {
             LOGGER.warn("Could not read {}: {}", f, e.toString());
@@ -153,7 +229,10 @@ public final class HologramEditorPrefs {
     private static void save() {
         CompoundTag root = new CompoundTag();
         root.putInt("editorScale", guiScale);
-        root.putInt("uiFont", uiFont);
+        if (uiFontSet) {
+            root.putInt("uiFont", uiFont);
+            root.putBoolean("uiFontSet", true);
+        }
         root.putInt("uiFontSize", uiFontSize);
         ListTag list = new ListTag();
         for (Look l : looks) {
@@ -163,6 +242,14 @@ public final class HologramEditorPrefs {
             list.add(t);
         }
         root.put("looks", list);
+        ListTag bps = new ListTag();
+        for (Blueprint b : blueprints) {
+            CompoundTag t = new CompoundTag();
+            t.putString("name", b.name());
+            t.put("spec", b.tag());
+            bps.add(t);
+        }
+        root.put("blueprints", bps);
         try {
             NbtIo.write(root, file());
         } catch (IOException e) {
