@@ -14,7 +14,7 @@ import java.util.List;
 /**
  * Caches {@code ScrollShelfBlockEntity$1#getAvailableScrolls()} so {@code getSlots()} and
  * {@code getStackInSlot(i)} become O(1) instead of rebuilding the entire scroll list on every slot
- * query.
+ * query, and keeps the stack built for each slot until the shelf changes.
  */
 @Pseudo
 @Mixin(targets = "com.mumu17.scrollshelf.shelf.ScrollShelfBlockEntity$1", remap = false)
@@ -47,6 +47,29 @@ public class ScrollShelfHandlerMixin {
     private void foxstweaks$cacheScrolls(CallbackInfoReturnable<List<?>> cir) {
         if (ScrollShelfCache.enabled()) {
             ScrollShelfCache.put(foxstweaks$getOwner(), cir.getReturnValue());
+        }
+    }
+
+    /**
+     * The list is cached, but {@code getStackInSlot} still built a fresh scroll (spell lookup, container,
+     * count) on every call - 22% of server time in a spark profile of Logistics Networks feeding a shelf.
+     * Hand back a copy of the stack built last time instead, until the shelf changes.
+     */
+    @Inject(method = "getStackInSlot", at = @At("HEAD"), cancellable = true, require = 0)
+    private void foxstweaks$getCachedStack(int slot, CallbackInfoReturnable<ItemStack> cir) {
+        if (!ScrollShelfCache.enabled())
+            return;
+
+        ItemStack cached = ScrollShelfCache.stackCopy(foxstweaks$getOwner(), slot);
+        if (cached != null) {
+            cir.setReturnValue(cached);
+        }
+    }
+
+    @Inject(method = "getStackInSlot", at = @At("RETURN"), require = 0)
+    private void foxstweaks$cacheStack(int slot, CallbackInfoReturnable<ItemStack> cir) {
+        if (ScrollShelfCache.enabled()) {
+            ScrollShelfCache.putStack(foxstweaks$getOwner(), slot, cir.getReturnValue());
         }
     }
 

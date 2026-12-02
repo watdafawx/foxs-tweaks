@@ -448,6 +448,15 @@ neoForge {
             systemProperty 'foxstweaks.rumorCheck', 'true'
         }
 
+        // Dev-only check of the Scroll Shelf stack cache and the Fauna Engine roost cache (dev/PerfPatchCheck):
+        // headless, game dir run-server/ (scrollshelf, faunaengine, irons_spellbooks + deps in run-server/mods),
+        // writes run-server/foxstweaks-perf-check.txt and stops.
+        perfCheck {
+            server()
+            gameDirectory = file('run-server')
+            systemProperty 'foxstweaks.perfCheck', 'true'
+        }
+
         // Dev-only check of Create contraption holograms (client/dev/CreateHologramCheck): flat world,
         // builds a rotating mechanical bearing contraption with holograms, proves auto-capture, live
         // rotation transform, and disassembly back to rotated world pos/yaw. Put Create jar in run-create/mods.

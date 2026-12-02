@@ -23,6 +23,8 @@
     "DynamicRegistryMixin",
     "ExtraHnnModelingMixin",
     "ExtraHnnSimMixin",
+    "FaunaRoostsMixin",
+    "MekmmLargeWindGeneratorMixin",
     "FloraLuckParticlesMixin",
     "GrillingDataManagerInvoker",
     "GrillingDataManagerMixin",

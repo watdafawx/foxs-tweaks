@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Scroll Shelf, second patch:** the shelf's item handler still built a new scroll (spell lookup, container, count) on every `getStackInSlot` call even with the list cached, which was 22% of server time in a spark profile of slow ticks (Logistics Networks feeding a shelf). The stack built for each slot is now kept until the shelf changes, and callers get a copy. Same toggle: `scrollShelfCache`. Server side.
+- **Fauna Engine roost cache:** its `near_roost` spawn condition rescanned the point-of-interest area (96 blocks) for every spawn rule and special on every spawn attempt, about 5% of server time. The roosts around a chunk are kept for 2 seconds and filtered exactly as before. Toggle: `faunaRoostCache` (default on). Server side. Does nothing without Fauna Engine.
+- **Mekanism-MoreMachine Large Wind Generator scan:** up to mekmm 1.4.2 the generator looked for another one nearby by reading every block of 5x5 chunks at every height (about 2 million lookups per check), about 5% of server time. It now reads the loaded chunks' block entities, the same way mekmm 1.4.3 does, and switches itself off for mekmm 1.4.3 and newer. Toggle: `mekmmWindCheck` (default on). Server side. Does nothing without Mekanism-MoreMachine.
+
 ## 1.77.0
 
 - **Kind chips in the multi banner:** with parts of different kinds picked, the banner shows chips like "Text (1) · Block (2) · Fx (1)". Click one to show that kind's own controls while keeping the selection; edits still reach the parts of that kind.

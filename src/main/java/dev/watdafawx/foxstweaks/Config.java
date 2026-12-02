@@ -453,6 +453,28 @@ public final class Config {
                     "Server-side. Does nothing without Scroll Shelf.")
             .define("scrollShelfCache", true);
 
+    public static final ModConfigSpec.BooleanValue FAUNA_ROOST_CACHE = BUILDER
+            .comment(
+                    "Remember which roosts are near a chunk for Fauna Engine's near_roost spawn condition.",
+                    "Without this, every spawn rule and special rescans the whole point-of-interest area around",
+                    "the candidate position (96 blocks by default) on every spawn attempt, about 5% of server",
+                    "time in a spark profile. The list is kept for 2 seconds, so a roost placed just now may",
+                    "not count until then.",
+                    "",
+                    "Server-side. Does nothing without Fauna Engine.")
+            .define("faunaRoostCache", true);
+
+    public static final ModConfigSpec.BooleanValue MEKMM_WIND_CHECK = BUILDER
+            .comment(
+                    "Mekanism-MoreMachine 1.4.2 and older: the Large Wind Generator looks for another generator",
+                    "nearby by reading every block of 5x5 chunks (about 2 million block lookups) every few seconds,",
+                    "about 5% of server time in a spark profile. This reads the loaded chunks' block entities",
+                    "instead, which gives the same answer.",
+                    "",
+                    "Switches itself off for MoreMachine 1.4.3 and newer, which already do this.",
+                    "Server-side. Does nothing without Mekanism-MoreMachine.")
+            .define("mekmmWindCheck", true);
+
     public static final ModConfigSpec.BooleanValue TRANSMOG_INVENTORY_FAST_PATH = BUILDER
             .comment(
                     "Stop Transmog copying your whole inventory every time something looks at it while the",

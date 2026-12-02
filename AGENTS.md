@@ -685,6 +685,34 @@ sentinel, and reads only the live value. Same result as the original (first Stri
 chain, else null); any unexpected exception falls through to the original. Against Hats 3.0.0; re-check the
 method name/signature on update. Client section. Toggle: `hatsFieldLookupCache`.
 
+### Scroll Shelf, Fauna Engine and MoreMachine server patches (`compat/ScrollShelfCache`, `compat/FaunaRoostCache`, `compat/MekmmWindCheck`)
+
+Both from a spark profile of an ATM10 server with lag spikes (`--only-ticks-over 60`). Server side, common section.
+
+- **Scroll Shelf** (`ScrollShelfHandlerMixin`, `ScrollShelfBlockEntityMixin`): the shelf's anonymous `IItemHandler`
+  rebuilds a scroll `ItemStack` on every `getStackInSlot`, and `ItemHandlerHelper.insertItemStacked` calls it for every
+  slot (O(N^2)). `ScrollShelfCache` keeps the slot list and one stack per slot (returns copies, never the cached
+  instance), both dropped together on any change. Toggle `scrollShelfCache`.
+- **Fauna Engine** (`FaunaRoostsMixin`): `Roosts.nearest` (radius 96 default, limit `MAX_VALUE`) rescans POIs for every
+  spawn rule. `FaunaRoostCache` fetches a chunk-centred square superset (radius + 16) once per (chunk, radius), keeps it
+  40 ticks, and filters/sorts/limits per call exactly like `findAllClosestFirstWithType`. Radius under 32 (roost
+  tenancy, radius 8) is not touched. Toggle `faunaRoostCache`.
+- **Mekanism-MoreMachine Large Wind Generator** (`MekmmLargeWindGeneratorMixin`, `compat/MekmmWindCheck`): mekmm up to
+  1.4.2 answers `checkSameBlockNearby` by reading every block of 5x5 chunks at all heights (~2M lookups per check).
+  The mixin (HEAD, cancellable) answers from the loaded chunks' block entities, which is what mekmm 1.4.3 does. It
+  checks the loaded mekmm version (`<= 1.4.2`, parsed from the leading digits) and does nothing for 1.4.3 and newer, so
+  it can stay in once the pack updates. Toggle `mekmmWindCheck`. Written against mekmm 1.4.2 (the 1.4.3 build is only a
+  rolling SNAPSHOT pre-release on GitHub as of Dec 2026).
+- Every mixin is `@Pseudo` + `require = 0`, so an update that renames a target turns the patch off silently.
+  `dev/PerfPatchCheck` proves they apply and match the original.
+  Check needs mekanism, mekanismgenerators and mekmm 1.4.2 too (it places `mekmm:large_wind_generator` blocks and
+  compares the original scan with the patch).
+- **Dev check:** `build.bat runPerfCheck` (headless, game dir `run-server/`, property `foxstweaks.perfCheck`). Needs in
+  `run-server/mods`: scrollshelf, faunaengine, irons_spellbooks, irons_lib, caelus, player-animation-lib, curios,
+  geckolib. Writes `run-server/foxstweaks-perf-check.txt`. First run, Scroll Shelf 1.0.5 + Fauna Engine 1.3: all
+  PASS; 200 full shelf reads 52 ms -> 2.7 ms, 3000 `nearest(96)` calls 685 ms -> 7 ms (synthetic, 40 POIs).
+  Remove the jars afterwards.
+
 ### Shrink hotkey (`shrink/ShrinkNetwork`, `client/ShrinkKeyHandler`)
 
 Shrink (gigabit101, 2.0.1.47) shrinks only on use of the Shrinking Device from the hand (sneak-use = self,
