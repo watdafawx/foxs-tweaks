@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.78.0
 
 - **Scroll Shelf, second patch:** the shelf's item handler still built a new scroll (spell lookup, container, count) on every `getStackInSlot` call even with the list cached, which was 22% of server time in a spark profile of slow ticks (Logistics Networks feeding a shelf). The stack built for each slot is now kept until the shelf changes, and callers get a copy. Same toggle: `scrollShelfCache`. Server side.
 - **Fauna Engine roost cache:** its `near_roost` spawn condition rescanned the point-of-interest area (96 blocks) for every spawn rule and special on every spawn attempt, about 5% of server time. The roosts around a chunk are kept for 2 seconds and filtered exactly as before. Toggle: `faunaRoostCache` (default on). Server side. Does nothing without Fauna Engine.
