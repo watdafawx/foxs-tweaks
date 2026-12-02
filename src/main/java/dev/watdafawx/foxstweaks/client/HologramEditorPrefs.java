@@ -36,6 +36,8 @@ public final class HologramEditorPrefs {
     private static int guiScale = net.neoforged.fml.loading.FMLLoader.isProduction() ? HologramEditorScale.AUTO : 0;
     private static int uiFont;
     private static int uiFontSize = 1;
+    /** Timeline strip height in GUI pixels; 0 = the default (smallest) height. */
+    private static int tlHeight;
     private static final List<Look> looks = new ArrayList<>();
 
     private HologramEditorPrefs() {
@@ -80,6 +82,21 @@ public final class HologramEditorPrefs {
             uiFont = f;
             uiFontSize = z;
             HologramUiFont.clear();
+            save();
+        }
+    }
+
+    /** The timeline strip's height the player dragged it to; 0 = the default. The Creator clamps it to what fits. */
+    public static int tlHeight() {
+        load();
+        return tlHeight;
+    }
+
+    public static void setTlHeight(int height) {
+        load();
+        int v = Math.max(0, Math.min(4000, height));
+        if (tlHeight != v) {
+            tlHeight = v;
             save();
         }
     }
@@ -139,6 +156,8 @@ public final class HologramEditorPrefs {
                 uiFont = Math.max(0, Math.min(HologramUiFont.NAMES.length - 1, root.getInt("uiFont")));
             if (root.contains("uiFontSize"))
                 uiFontSize = Math.max(0, Math.min(HologramUiFont.SIZES.length - 1, root.getInt("uiFontSize")));
+            if (root.contains("tlHeight"))
+                tlHeight = Math.max(0, Math.min(4000, root.getInt("tlHeight")));
             ListTag list = root.getList("looks", Tag.TAG_COMPOUND);
             for (int i = 0; i < list.size() && looks.size() < MAX_LOOKS; i++) {
                 CompoundTag t = list.getCompound(i);
@@ -155,6 +174,7 @@ public final class HologramEditorPrefs {
         root.putInt("editorScale", guiScale);
         root.putInt("uiFont", uiFont);
         root.putInt("uiFontSize", uiFontSize);
+        root.putInt("tlHeight", tlHeight);
         ListTag list = new ListTag();
         for (Look l : looks) {
             CompoundTag t = new CompoundTag();

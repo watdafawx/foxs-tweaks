@@ -5508,6 +5508,13 @@ public final class HologramCreatorScreen extends Screen {
     @Override
     public boolean mouseReleased(double mx, double my, int button) {
         this.tlPanning = false;
+        if (this.tlResizing) {
+            this.tlResizing = false;
+            HologramEditorPrefs.setTlHeight(tlHeightPx);
+        }
+        // A curve dot's value range is frozen while it is dragged; let the graph re-fit now.
+        this.tlDotDragging = false;
+        this.tlFrozen.clear();
         if (this.tlNarrowOnRelease != null) {
             Runnable narrow = this.tlNarrowOnRelease;
             this.tlNarrowOnRelease = null;
@@ -5670,6 +5677,10 @@ public final class HologramCreatorScreen extends Screen {
             }
             if (this.tlOpen && this.tlCurveOpen) {
                 this.tlCurveOpen = false;
+                return true;
+            }
+            if (this.tlOpen && this.tlCurves) {
+                this.tlCurves = false;
                 return true;
             }
         }
@@ -6004,6 +6015,37 @@ public final class HologramCreatorScreen extends Screen {
     @Nullable
     private EditBox tlBox;
 
+    // Value curves view and resizable strip (see tlCurvesView, layoutStrip).
+
+    /** The lanes area shows a value graph of the selected target's numeric tracks instead of diamonds. */
+    private boolean tlCurves;
+    /** Curves view: the one track shown on its own (a sub-lane label or a legend click); time is unused. */
+    @Nullable
+    private TlRef tlSolo;
+    /** What the curves view drew last frame: one entry per plotted track, and one per key dot. */
+    private final List<DevPlot> tlPlots = new ArrayList<>();
+    private final List<DevDot> tlDots = new ArrayList<>();
+    private int tlGraphX, tlGraphY, tlGraphW, tlGraphH;
+    /** Per-track value range held while a dot is dragged, so the scale does not move under the mouse. */
+    private final java.util.Map<String, float[]> tlFrozen = new java.util.HashMap<>();
+    private boolean tlDotDragging;
+    /** Strip height in GUI px chosen by dragging its top edge; 0 = the default. Kept for the session and in the prefs. */
+    private static int tlHeightPx = -1;
+    private int tlMinH, tlMaxH;
+    private boolean tlResizing;
+    private int tlGripX0, tlGripW;
+    /** Rows of key-dot room the graph needs before it is usable. */
+    private static final int TL_GRAPH_MIN = 72;
+
+    /** One curve of the curves view as drawn: its samples (time, value, pixel row) and the range it was scaled to. */
+    public record DevPlot(HologramTimeline.Prop prop, int effect, String label, int colour, float lo, float hi,
+                          float[] ts, float[] vals, int[] ys) {
+    }
+
+    /** One key dot of the curves view as drawn. */
+    public record DevDot(int x, int y, HologramTimeline.Prop prop, int effect, float time, float value) {
+    }
+
     private static final float[] TL_LENGTHS = { 1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30, 45, 60, 90, 120 };
     private static final float[] TL_SNAPS = { 0.0F, 0.05F, 0.1F, 0.25F, -1.0F };
     private static final int[] TL_BPMS = { 60, 90, 100, 110, 120, 128, 140, 174 };
@@ -6068,6 +6110,8 @@ public final class HologramCreatorScreen extends Screen {
         this.tlGameClock = false;
         this.tlMenu = null;
         this.tlCurveOpen = false;
+        this.tlCurves = false;
+        this.tlSolo = null;
         tlCloseBox();
         String id = this.editor.creatorId();
         if (open) {
@@ -7092,7 +7136,7 @@ public final class HologramCreatorScreen extends Screen {
 
     /** Tool chips under the top row: labels at their widest, so the strip keeps its height while the selection changes. */
     private static final String[] TL_WORST_TOOLS = { "◆ Key", "+ Track", "Ease: Ease out", "Curve…", "t 120.00 s",
-            "v -3600.00", "Delete key", "Copy", "Paste", "SWATCHES", "Snap 0.25 s", "BPM 174", "Fit", "Clock: Editor" };
+            "v -3600.00", "Delete key", "Copy", "Paste", "SWATCHES", "Snap 0.25 s", "BPM 174", "Fit", "Curves", "Clock: Editor" };
 
     private int tlToolWidth(String label) {
         return label.equals("SWATCHES") ? TL_SWATCHES.length * 11 + 2 : this.font.width(label) + 10;
@@ -7118,8 +7162,47 @@ public final class HologramCreatorScreen extends Screen {
         this.dockX = areaL + (areaR - areaL - this.dockW) / 2;
         int rows = tlRows().size();
         int fit = Math.max(2, (this.height * 2 / 5 - 54) / 12);
-        this.dockH = 5 + ROW + 2 + tlToolRows(this.dockW - 12) * ROW + 4 + 11 + Math.min(rows, fit) * 12 + 5;
+        int chrome = 5 + ROW + 2 + tlToolRows(this.dockW - 12) * ROW + 4 + 11;
+        // The smallest height is the old fixed one; the top edge can be dragged taller, up to 60% of the screen.
+        int minH = chrome + Math.min(rows, fit) * 12 + 5;
+        int maxH = Math.max(minH, this.height * 6 / 10 - this.panelTop);
+        if (this.tlCurves) {
+            // A graph needs room: raise the floor (past the 60% cap when the screen is small, up to 75%).
+            int curvesMin = chrome + TL_GRAPH_MIN + 5;
+            minH = Math.max(minH, Math.min(curvesMin, Math.max(maxH, this.height * 3 / 4 - this.panelTop)));
+            maxH = Math.max(maxH, minH);
+        }
+        if (tlHeightPx < 0)
+            tlHeightPx = HologramEditorPrefs.tlHeight();
+        this.tlMinH = minH;
+        this.tlMaxH = maxH;
+        this.dockH = Mth.clamp(tlHeightPx > 0 ? tlHeightPx : minH, minH, maxH);
         this.dockY = this.height - 8 - this.dockH;
+    }
+
+    /** The strip's top-edge grip: a thin hit over the border; a drag changes the height (clamped), release stores it. */
+    private void tlGrip(GuiGraphics g, int mx, int my) {
+        Hit grip = hit(this.dockX, this.dockY - 2, this.dockW, 5);
+        grip.noUndo = true;
+        grip.tooltip = "Resize: drag the top edge of the timeline taller or shorter";
+        int[] grab = { 0 };
+        grip.drag = (ax, ay) -> {
+            if (this.tlDragPress) {
+                grab[0] = (int) Math.round(ay) - this.dockY;
+                this.tlResizing = true;
+                return;
+            }
+            int top = (int) Math.round(ay) - grab[0];
+            tlHeightPx = Mth.clamp(this.height - 8 - top, this.tlMinH, this.tlMaxH);
+        };
+        boolean hover = grip.contains(mx, my) || this.tlResizing;
+        if (hover) {
+            int gw = Math.min(this.dockW - 8, 48);
+            int gx = this.dockX + (this.dockW - gw) / 2;
+            this.tlGripX0 = gx;
+            this.tlGripW = gw;
+            g.fill(gx, this.dockY - 1, gx + gw, this.dockY + 1, this.tlResizing ? GOLD : ACCENT);
+        }
     }
 
     /** Flow cursor for the tool chips. */
@@ -7158,6 +7241,7 @@ public final class HologramCreatorScreen extends Screen {
         double now = tlNow();
         int x = this.dockX + 6, w = this.dockW - 12, y = this.dockY + 5;
         panel(g, this.dockX, this.dockY, this.dockW, this.dockH);
+        tlGrip(g, mx, my);
 
         // Row 1: play, time, length, mode, start, close
         int bx = x;
@@ -7303,6 +7387,10 @@ public final class HologramCreatorScreen extends Screen {
         }
         tlTool(g, mx, my, "Fit", tlZoomed(), this::tlFit).tooltip =
                 tlZoomed() ? "Fit: show the whole clip again" : "Fit: zoom the ruler to the keys";
+        tlTool(g, mx, my, "Curves", this.tlCurves, () -> this.tlCurves = !this.tlCurves).tooltip = this.tlCurves
+                ? "Curves: on. The lanes show " + tlTargetName() + "'s values as lines; drag a dot up or down to change it, "
+                + "sideways to move it. Click to go back to the lanes"
+                : "Curves: show " + tlTargetName() + "'s move, turn, size and effect values as lines you can drag";
         String clock = this.tlGameClock ? "Clock: Game" : "Clock: Editor";
         tlTool(g, mx, my, clock, this.tlGameClock, this::tlToggleClock).cyc().tooltip = this.tlGameClock
                 ? "Clock: Game. The preview runs on the world's clock with its start trigger. Click to cycle back to the editor's playhead"
@@ -7353,10 +7441,13 @@ public final class HologramCreatorScreen extends Screen {
         List<HologramGroup> groupList = this.editor.creatorGroups();
         List<TlRow> rowList = tlRows();
         int rows = rowList.size();
-        int shown = (this.dockY + this.dockH - 5 - y) / 12;
+        // Curves view: the lanes' room holds the graph, so no lane rows are drawn (shown = 0) and the graph fills it.
+        int shown = this.tlCurves ? 0 : (this.dockY + this.dockH - 5 - y) / 12;
         int maxScroll = Math.max(0, rows - shown);
         this.tlScroll = Mth.clamp(this.tlScroll, 0, maxScroll);
         int rowsTop = y;
+        this.tlPlots.clear();
+        this.tlDots.clear();
         boolean rootSel = this.editor.creatorRootSelected();
         int sel0 = this.editor.creatorSelectedLayer();
         String gsel = this.editor.creatorSelectedGroup();
@@ -7386,8 +7477,12 @@ public final class HologramCreatorScreen extends Screen {
                         maxScroll, ruler.wheel, select, isGroup);
             y += 12;
         }
-        if (maxScroll > 0)
+        if (maxScroll > 0 && !this.tlCurves)
             scrollbar(g, x + labelW, rowsTop, shown * 12, this.tlScroll * 12, maxScroll * 12);
+        if (this.tlCurves) {
+            y = this.dockY + this.dockH - 5;
+            tlCurvesView(g, mx, my, tl, x, labelW, laneX, laneW, rowsTop, y, step, ruler.wheel);
+        }
         // Playhead over ruler and rows
         if (tlInView(now)) {
             int px = tlX(now);
@@ -7404,6 +7499,339 @@ public final class HologramCreatorScreen extends Screen {
             tlCurvePopover(g, mx, my, tl);
         if (this.tlMenu != null)
             tlMenuPopover(g, mx, my);
+    }
+
+    // ---- curves view: the lanes' room shows the selected target's single-value tracks as lines
+
+    private static int tlPlotColour(HologramTimeline.Prop prop) {
+        return switch (prop) {
+            case OFFSET_X -> 0xFFFF4D5A;
+            case OFFSET_Y -> 0xFF4DFF88;
+            case OFFSET_Z -> 0xFF4CC9F0;
+            case ROT_X -> 0xFFFF9AA3;
+            case ROT_Y -> 0xFF9AFFBB;
+            case ROT_Z -> 0xFF9ADFF5;
+            case SCALE -> GOLD;
+            case EFFECT -> 0xFFB9A6FF;
+            case EFFECT_SPEED -> 0xFFFF7AD9;
+            default -> MUTED;
+        };
+    }
+
+    /** Every numeric track of the selected target (tint and visibility are not plottable), in property order. */
+    private List<HologramTimeline.Track> tlPlotTracks(HologramTimeline tl) {
+        HologramTimeline.TargetKind kind = tlTargetKind();
+        String id = tlTargetId();
+        List<HologramTimeline.Track> out = new ArrayList<>();
+        for (HologramTimeline.Track t : tl.tracks())
+            if (t.target() == kind && t.id().equals(id) && t.prop() != HologramTimeline.Prop.VISIBLE
+                    && t.prop() != HologramTimeline.Prop.TINT && !t.keys().isEmpty())
+                out.add(t);
+        out.sort(Comparator.<HologramTimeline.Track>comparingInt(t -> t.prop().ordinal()).thenComparingInt(HologramTimeline.Track::effect));
+        return out;
+    }
+
+    private void tlToggleSolo(HologramTimeline.TargetKind kind, String id, HologramTimeline.Prop prop, int effect) {
+        TlRef r = new TlRef(kind, id, prop, effect, 0.0F);
+        boolean same = this.tlSolo != null && this.tlSolo.kind() == kind && this.tlSolo.id().equals(id)
+                && this.tlSolo.prop() == prop && this.tlSolo.effect() == effect;
+        this.tlSolo = same ? null : r;
+    }
+
+    /** The widest value a key of this track may hold (the property's range, narrowed to the effect's own). */
+    private float[] tlValueRange(HologramTimeline.TargetKind kind, String id, HologramTimeline.Prop prop, int effect) {
+        float lo = prop.min(), hi = prop.max();
+        if (prop == HologramTimeline.Prop.EFFECT) {
+            List<HologramEffect> fx = this.editor.creatorTargetEffects(kind, id);
+            if (effect >= 0 && effect < fx.size()) {
+                HologramEffect.Type type = fx.get(effect).type();
+                if (type.isFx()) {
+                    lo = 0.0F;
+                    hi = 2.0F;
+                } else if (type.usesAmount()) {
+                    lo = Math.max(lo, type.minAmount());
+                    hi = Math.min(hi, type.maxAmount());
+                }
+            }
+        }
+        return new float[] { lo, hi };
+    }
+
+    /**
+     * Moves one key to (time, value): the key keeps its easing and handles, a key already at the new time is replaced.
+     * No undo step (the drag pushes one). Returns the key's new ref, or null when the caps refused it.
+     */
+    @Nullable
+    private TlRef tlDotSet(TlRef ref, float time, float value) {
+        HologramTimeline tl = tlBase();
+        List<HologramTimeline.Track> tracks = new ArrayList<>(tl.tracks());
+        for (int i = 0; i < tracks.size(); i++) {
+            HologramTimeline.Track t = tracks.get(i);
+            if (!ref.sameTrack(t))
+                continue;
+            HologramTimeline.Key old = null;
+            for (HologramTimeline.Key k : t.keys())
+                if (ref.at(k.time()))
+                    old = k;
+            if (old == null)
+                return null;
+            List<HologramTimeline.Key> keys = new ArrayList<>(t.keys());
+            keys.removeIf(k -> ref.at(k.time()) || Math.abs(k.time() - time) < 5.0E-4F);
+            keys.add(new HologramTimeline.Key(time, value, old.ease(), old.x1(), old.y1(), old.x2(), old.y2()));
+            keys.sort(Comparator.comparingDouble(HologramTimeline.Key::time));
+            tracks.set(i, t.withKeys(keys));
+            if (!tlApply(tl.withTracks(tracks), false))
+                return null;
+            return new TlRef(ref.kind(), ref.id(), ref.prop(), ref.effect(), time);
+        }
+        return null;
+    }
+
+    /** One pixel-thin polyline segment, two pixels thick on its short axis. */
+    private static void tlThickLine(GuiGraphics g, int x0, int y0, int x1, int y1, int col) {
+        int dx = x1 - x0, dy = y1 - y0;
+        int n = Math.max(Math.abs(dx), Math.abs(dy));
+        boolean shallow = Math.abs(dx) >= Math.abs(dy);
+        for (int i = 0; i <= n; i++) {
+            int px = n == 0 ? x0 : x0 + Math.round((float) dx * i / n);
+            int py = n == 0 ? y0 : y0 + Math.round((float) dy * i / n);
+            if (shallow)
+                g.fill(px, py, px + 1, py + 2, col);
+            else
+                g.fill(px, py, px + 2, py + 1, col);
+        }
+    }
+
+    private static String tlPlotKey(HologramTimeline.Prop prop, int effect) {
+        return prop.name() + ":" + effect;
+    }
+
+    /** A dot's mouse path: press selects + seeks; past a 3 px dead zone, sideways moves its time and up/down its value. */
+    private DragFn tlDotDrag(TlRef start, float plotLo, float plotHi, int gy, int gh, float[] clampRange) {
+        TlRef[] cur = { start };
+        boolean[] xOn = { false }, yOn = { false }, undone = { false };
+        double[] press = new double[2];
+        return (ax, ay) -> {
+            HologramTimeline tl = tlBase();
+            if (this.tlDragPress) {
+                press[0] = ax;
+                press[1] = ay;
+                xOn[0] = yOn[0] = undone[0] = false;
+                this.tlDotDragging = true;
+                this.tlFrozen.put(tlPlotKey(start.prop(), start.effect()), new float[] { plotLo, plotHi });
+                if (tlShift()) {
+                    tlToggleRefs(tl, List.of(cur[0]));
+                    return;
+                }
+                List<TlRef> sel = tlSelection(tl);
+                if (!tlContains(sel, cur[0])) {
+                    tlSelectRefs(List.of(cur[0]));
+                    tlSeek(cur[0].time());
+                } else if (sel.size() > 1) {
+                    TlRef keep = cur[0];
+                    this.tlNarrowOnRelease = () -> {
+                        tlSelectRefs(List.of(keep));
+                        tlSeek(keep.time());
+                    };
+                }
+                return;
+            }
+            if (!this.tlDotDragging || tlFind(tl, cur[0]) == null)
+                return;
+            if (Math.abs(ax - press[0]) > 3.0)
+                xOn[0] = true;
+            if (Math.abs(ay - press[1]) > 3.0)
+                yOn[0] = true;
+            if (!xOn[0] && !yOn[0])
+                return;
+            HologramTimeline.Key key = tlFind(tl, cur[0]);
+            float time = key.time(), value = key.value();
+            if (xOn[0])
+                time = Math.round((float) tlTimeAt(ax) * 1000.0F) / 1000.0F;
+            if (yOn[0]) {
+                double n = 1.0 - (ay - gy - 4.0) / Math.max(1, gh - 8);
+                value = (float) (plotLo + n * (plotHi - plotLo));
+                value = Mth.clamp(Math.round(value * 1000.0F) / 1000.0F, clampRange[0], clampRange[1]);
+            }
+            if (Math.abs(time - key.time()) < 5.0E-4F && Math.abs(value - key.value()) < 5.0E-4F)
+                return;
+            if (!undone[0]) {
+                // One undo step per drag, at the first real change; a press that only selects is no edit.
+                undone[0] = true;
+                this.tlNarrowOnRelease = null;
+                this.editor.creatorPushUndo();
+                tlSelectRefs(List.of(cur[0]));
+            }
+            TlRef moved = tlDotSet(cur[0], time, value);
+            if (moved == null)
+                return;
+            cur[0] = moved;
+            tlSelectRefs(List.of(moved));
+            if (xOn[0])
+                tlSeek(time);
+        };
+    }
+
+    private void tlCurvesView(GuiGraphics g, int mx, int my, HologramTimeline tl, int x, int labelW, int laneX, int laneW,
+                              int top, int bottom, float step, DoubleConsumer rulerWheel) {
+        int gh = Math.max(8, bottom - top);
+        this.tlGraphX = laneX;
+        this.tlGraphY = top;
+        this.tlGraphW = laneW;
+        this.tlGraphH = gh;
+        float len = tl.length();
+        float v0 = tlV0(), v1 = tlV1();
+        List<HologramTimeline.Track> all = tlPlotTracks(tl);
+        boolean soloOn = false;
+        if (this.tlSolo != null)
+            for (HologramTimeline.Track t : all)
+                soloOn |= this.tlSolo.sameTrack(t);
+        List<TlRef> selection = tlSelection(tl);
+
+        // Graph background: grid at the ruler's ticks, a hit that scrubs like the ruler.
+        g.fill(laneX, top, laneX + laneW, top + gh, 0x14FFFFFF);
+        for (int i = (int) Math.ceil(v0 / step - 1.0E-4); i * step <= v1 + 1.0E-3F; i++) {
+            int tx = tlX(i * step);
+            if (tx >= laneX && tx < laneX + laneW)
+                g.fill(tx, top, tx + 1, top + gh, 0x12FFFFFF);
+        }
+        Hit bg = hit(laneX - 3, top, laneW + 6, gh);
+        bg.tooltip = "Graph: click or drag to move the playhead, scroll to step. Ctrl+scroll zooms, Shift+scroll pans";
+        bg.noUndo = true;
+        bg.drag = (ax, ay) -> tlSeek(tlTimeAt(ax));
+        bg.wheel = rulerWheel;
+        if (all.isEmpty()) {
+            String none = "No value tracks yet. Key a part with ◆ Key and its moves show here as lines";
+            g.drawString(this.font, ellipsize(none, laneW - 8), laneX + 4, top + gh / 2 - 4, FAINT, false);
+            return;
+        }
+
+        // Legend: one row per track in the label column; click shows only that curve.
+        int legendRows = Math.max(1, gh / 12);
+        int maxScroll = Math.max(0, all.size() - legendRows);
+        this.tlScroll = Mth.clamp(this.tlScroll, 0, maxScroll);
+        int ly = top;
+        List<float[]> ranges = new ArrayList<>();
+        for (int idx = 0; idx < all.size(); idx++) {
+            HologramTimeline.Track t = all.get(idx);
+            float[] range = new float[] { Float.MAX_VALUE, -Float.MAX_VALUE };
+            float[] frozen = this.tlDotDragging ? this.tlFrozen.get(tlPlotKey(t.prop(), t.effect())) : null;
+            if (frozen != null) {
+                range = frozen;
+            } else {
+                for (HologramTimeline.Key k : t.keys()) {
+                    range[0] = Math.min(range[0], k.value());
+                    range[1] = Math.max(range[1], k.value());
+                }
+                // Sampled across the whole clip: easing can swing past the keys (bounce, elastic, custom curves).
+                int n = 160;
+                for (int i = 0; i <= n; i++) {
+                    float v = HologramTimelineEval.sample(t, (double) len * i / n);
+                    range[0] = Math.min(range[0], v);
+                    range[1] = Math.max(range[1], v);
+                }
+                float pad = Math.max(1.0E-3F, (range[1] - range[0]) * 0.08F);
+                if (range[1] - range[0] < 1.0E-4F) {
+                    range[0] -= 0.5F;
+                    range[1] += 0.5F;
+                } else {
+                    range[0] -= pad;
+                    range[1] += pad;
+                }
+            }
+            ranges.add(range);
+        }
+        for (int idx = 0; idx < all.size(); idx++) {
+            HologramTimeline.Track t = all.get(idx);
+            boolean shown = !soloOn || this.tlSolo.sameTrack(t);
+            int col = tlPlotColour(t.prop());
+            String label = tlPropName(t.target(), t.id(), t.prop(), t.effect());
+            float[] range = ranges.get(idx);
+            int row = idx - this.tlScroll;
+            if (row >= 0 && row < legendRows) {
+                int ry = ly + row * 12;
+                String rangeText = trimNumber(range[0]) + " to " + trimNumber(range[1]);
+                if (soloOn && shown)
+                    g.fill(x, ry, x + labelW, ry + 11, ACCENT_BG);
+                g.fill(x + 2, ry + 3, x + 7, ry + 8, shown ? col : (col & 0x00FFFFFF) | 0x55000000);
+                int textX = x + 10, textR = x + labelW - 2;
+                String shownLabel = ellipsize(label, Math.max(4, textR - textX));
+                int lw = this.font.width(shownLabel);
+                g.drawString(this.font, shownLabel, textX, ry + 2, shown ? TEXT : FAINT, false);
+                noteFit("curve legend " + label, textX, textX + lw, x, x + labelW);
+                // The range, small, when the row has room for it beside the label.
+                int rw = this.font.width(rangeText) * 3 / 4;
+                if (textX + lw + 4 + rw <= textR)
+                    small(g, rangeText, textR - rw / 2 - 1, ry + 2, shown ? MUTED : FAINT);
+                Hit lh = hit(x, ry, labelW, 11);
+                lh.tooltip = "Curve legend: " + label + ", from " + trimNumber(range[0]) + " to " + trimNumber(range[1])
+                        + ". Click to show only this curve, click again for all";
+                lh.noUndo = true;
+                HologramTimeline.Track tt = t;
+                lh.click = () -> tlToggleSolo(tt.target(), tt.id(), tt.prop(), tt.effect());
+                lh.wheel = d -> this.tlScroll = Mth.clamp(this.tlScroll - (int) Math.signum(d), 0, maxScroll);
+            }
+        }
+        if (maxScroll > 0)
+            scrollbar(g, x + labelW, top, legendRows * 12, this.tlScroll * 12, maxScroll * 12);
+
+        // Curves, then dots on top.
+        int plotTop = top + 4, plotH = Math.max(1, gh - 8);
+        int samples = laneW / 2 + 1;
+        for (int idx = 0; idx < all.size(); idx++) {
+            HologramTimeline.Track t = all.get(idx);
+            if (soloOn && !this.tlSolo.sameTrack(t))
+                continue;
+            float[] range = ranges.get(idx);
+            int col = tlPlotColour(t.prop());
+            float[] ts = new float[samples], vals = new float[samples];
+            int[] ys = new int[samples];
+            int pxPrev = 0, pyPrev = 0;
+            for (int i = 0; i < samples; i++) {
+                int px = Math.min(laneX + laneW - 1, laneX + i * 2);
+                float time = (float) Mth.clamp(v0 + (px - laneX) / (double) Math.max(1, laneW) * (v1 - v0), 0.0, len);
+                float v = HologramTimelineEval.sample(t, time);
+                float nrm = (v - range[0]) / Math.max(1.0E-4F, range[1] - range[0]);
+                int py = Mth.clamp(plotTop + Math.round((1.0F - nrm) * plotH), top, top + gh - 1);
+                ts[i] = time;
+                vals[i] = v;
+                ys[i] = py;
+                if (i > 0)
+                    tlThickLine(g, pxPrev, pyPrev, px, py, col);
+                pxPrev = px;
+                pyPrev = py;
+            }
+            String label = tlPropName(t.target(), t.id(), t.prop(), t.effect());
+            this.tlPlots.add(new DevPlot(t.prop(), t.effect(), label, col, range[0], range[1], ts, vals, ys));
+            float[] clamp = tlValueRange(t.target(), t.id(), t.prop(), t.effect());
+            for (HologramTimeline.Key k : t.keys()) {
+                if (!tlInView(k.time()))
+                    continue;
+                int kx = tlX(k.time());
+                float nrm = (k.value() - range[0]) / Math.max(1.0E-4F, range[1] - range[0]);
+                int ky = Mth.clamp(plotTop + Math.round((1.0F - nrm) * plotH), top + 2, top + gh - 3);
+                TlRef ref = new TlRef(t.target(), t.id(), t.prop(), t.effect(), k.time());
+                boolean picked = tlContains(selection, ref);
+                boolean hover = mx >= kx - 4 && mx <= kx + 4 && my >= ky - 4 && my <= ky + 4;
+                g.fill(kx - 3, ky - 3, kx + 4, ky + 4, 0xFF10131A);
+                g.fill(kx - 2, ky - 2, kx + 3, ky + 3, picked ? GOLD : hover ? 0xFFFFFFFF : col);
+                this.tlDots.add(new DevDot(kx, ky, t.prop(), t.effect(), k.time(), k.value()));
+                Hit kh = hit(kx - 4, ky - 4, 9, 9);
+                kh.tooltip = String.format(Locale.ROOT, "Curve key at %.2f s on %s: %s. Drag up or down for the value, sideways for the time; "
+                        + "Shift adds, right-click deletes", k.time(), label, tlValueText(t.prop(), k.value()));
+                kh.noUndo = true;
+                kh.drag = tlDotDrag(ref, range[0], range[1], top, gh, clamp);
+                HologramTimeline.Track tt = t;
+                float kt = k.time();
+                kh.rightClick = () -> {
+                    TlRef r = new TlRef(tt.target(), tt.id(), tt.prop(), tt.effect(), kt);
+                    if (tlApply(tlEdit(tlBase(), List.of(r), kk -> null), true)) {
+                        this.tlPicked.removeIf(p -> p.sameTrack(tt) && p.at(kt));
+                        toast(String.format(Locale.ROOT, "Deleted key at %.2f s", kt));
+                    }
+                };
+            }
+        }
     }
 
     private void tlMainRow(GuiGraphics g, int mx, int my, HologramTimeline tl, TlRow row, int x, int y, int w, int labelW,
@@ -7513,9 +7941,13 @@ public final class HologramCreatorScreen extends Screen {
         noteFit("sub-track " + label, x + ind, x + ind + this.font.width(shownLabel), x, x + labelW);
         String owner = tlRowOwnerName(kind, id);
         Hit lab = hit(x + ind, y, Math.max(1, textR - x - ind), 11);
-        lab.tooltip = "Sub-track: " + owner + " " + label + ". Click selects the part, right-click removes the track";
+        lab.tooltip = "Sub-track: " + owner + " " + label + ". Click selects the part and picks this track for Curves, right-click removes the track";
         lab.noUndo = true;
-        lab.click = select;
+        // Clicking it also picks it for the Curves view, which then draws only this track (click again for all).
+        lab.click = () -> {
+            select.run();
+            tlToggleSolo(kind, id, prop, effect);
+        };
         lab.rightClick = () -> tlRemoveTrack(kind, id, prop, effect);
         int kbx = x + labelW - 9;
         boolean kHover = mx >= kbx && mx < kbx + 9 && my >= y && my < y + 11;
@@ -8116,6 +8548,10 @@ public final class HologramCreatorScreen extends Screen {
                 this.tlCurveOpen = false;
                 return true;
             }
+            if (this.tlCurves) {
+                this.tlCurves = false;
+                return true;
+            }
             tlSetOpen(false);
             return true;
         }
@@ -8336,6 +8772,148 @@ public final class HologramCreatorScreen extends Screen {
 
     public boolean devCurveOpen() {
         return this.tlCurveOpen;
+    }
+
+    // ---- dev hooks: value curves view and resizable strip
+
+    public boolean devCurves() {
+        return this.tlCurves;
+    }
+
+    /** The curves drawn last frame (empty while the lanes show). */
+    public List<DevPlot> devPlots() {
+        return List.copyOf(this.tlPlots);
+    }
+
+    public List<DevDot> devDots() {
+        return List.copyOf(this.tlDots);
+    }
+
+    /** The graph's rectangle {x, y, w, h}. */
+    public int[] devGraph() {
+        return new int[] { this.tlGraphX, this.tlGraphY, this.tlGraphW, this.tlGraphH };
+    }
+
+    /** Which curve is shown alone (prop name + ":" + effect), or null for all. */
+    @Nullable
+    public String devSolo() {
+        return this.tlSolo == null ? null : tlPlotKey(this.tlSolo.prop(), this.tlSolo.effect());
+    }
+
+    /** The strip's rectangle {x, y, w, h}. */
+    public int[] devStrip() {
+        return new int[] { this.dockX, this.dockY, this.dockW, this.dockH };
+    }
+
+    /** The strip's smallest and tallest height right now. */
+    public int[] devStripLimits() {
+        return new int[] { this.tlMinH, this.tlMaxH };
+    }
+
+    /** The parts list's rectangle {x, y, w, h}, and the drawer's {x, y, w, h} (w 0 = none). */
+    public int[] devPartsRect() {
+        return new int[] { this.leftX, this.panelTop, this.leftW, this.partsH };
+    }
+
+    public int[] devDrawerRect() {
+        return new int[] { this.rightX, this.panelTop, this.rightW, this.panelBottom - this.panelTop };
+    }
+
+    /** Whether the gizmo's pivot test treats {@code (x, y)} as covered (the strip's rows are). */
+    public boolean devGizmoCovered(int x, int y) {
+        return gizmoCovered(x, y);
+    }
+
+    public int devGripHeight() {
+        return tlHeightPx;
+    }
+
+    /** Forgets the session's strip height so the next layout reloads it from the prefs file. */
+    public static void devForgetHeight() {
+        tlHeightPx = -1;
+    }
+
+    /**
+     * Drags the strip's top edge until the strip is {@code height} tall, through the real mouse path (press on the
+     * grip, move, release). Returns false when the grip was not drawn.
+     */
+    public boolean devGripDrag(int height) {
+        for (int i = this.hits.size() - 1; i >= 0; i--) {
+            Hit h = this.hits.get(i);
+            if (h.tooltip != null && h.tooltip.startsWith("Resize:") && h.drag != null) {
+                double cx = h.x + h.w / 2.0, cy = h.y + h.h / 2.0;
+                double ty = cy - (height - this.dockH);
+                mouseClicked(cx, cy, 0);
+                mouseDragged(cx, ty, 0, 0, 0);
+                mouseReleased(cx, ty, 0);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The grip's hit rectangle {x, y, w, h}, or null when it is not drawn. */
+    @Nullable
+    public int[] devGripRect() {
+        for (Hit h : this.hits)
+            if (h.tooltip != null && h.tooltip.startsWith("Resize:"))
+                return new int[] { h.x, h.y, h.w, h.h };
+        return null;
+    }
+
+    /**
+     * Presses the dot of curve ({@code prop}, {@code effect}) at {@code time}, then drags it so its value becomes
+     * {@code toValue} and/or its time {@code toSeconds} (NaN keeps that axis), releases. Uses the range the graph
+     * was drawn with; returns false when no such dot is on screen.
+     */
+    public boolean devDragDot(HologramTimeline.Prop prop, int effect, float time, double toSeconds, double toValue) {
+        DevPlot plot = null;
+        for (DevPlot p : this.tlPlots)
+            if (p.prop() == prop && p.effect() == effect)
+                plot = p;
+        for (DevDot d : this.tlDots) {
+            if (d.prop() != prop || d.effect() != effect || Math.abs(d.time() - time) > 5.0E-4F)
+                continue;
+            double tx = Double.isNaN(toSeconds) ? d.x() : tlX(toSeconds);
+            double ty = d.y();
+            if (!Double.isNaN(toValue) && plot != null) {
+                double n = (toValue - plot.lo()) / (plot.hi() - plot.lo());
+                int plotTop = this.tlGraphY + 4, plotH = Math.max(1, this.tlGraphH - 8);
+                ty = plotTop + (1.0 - n) * plotH;
+            }
+            mouseClicked(d.x(), d.y(), 0);
+            mouseDragged(tx, ty, 0, 0, 0);
+            mouseReleased(tx, ty, 0);
+            return true;
+        }
+        return false;
+    }
+
+    /** Clicks the topmost control whose tooltip starts with {@code start} and contains {@code needle}. */
+    public boolean devClickMatching(String start, String needle) {
+        for (int i = this.hits.size() - 1; i >= 0; i--) {
+            Hit h = this.hits.get(i);
+            if (h.tooltip != null && h.tooltip.startsWith(start) && h.tooltip.contains(needle)) {
+                double cx = h.x + h.w / 2.0, cy = h.y + h.h / 2.0;
+                if (!h.contains(cx, cy))
+                    return false;
+                mouseClicked(cx, cy, 0);
+                mouseReleased(cx, cy, 0);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Presses a dot and releases without moving it (selects it). */
+    public boolean devClickDot(HologramTimeline.Prop prop, int effect, float time) {
+        for (DevDot d : this.tlDots)
+            if (d.prop() == prop && d.effect() == effect && Math.abs(d.time() - time) < 5.0E-4F) {
+                mouseClicked(d.x(), d.y(), 0);
+                mouseReleased(d.x(), d.y(), 0);
+                return true;
+            }
+        return false;
     }
 
     /** True when any control drawn last frame has a tooltip containing {@code needle} (not cut like devTooltips). */
