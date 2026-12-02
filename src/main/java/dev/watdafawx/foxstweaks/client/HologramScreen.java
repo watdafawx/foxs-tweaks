@@ -2026,6 +2026,60 @@ public class HologramScreen extends Screen {
         applyClipboard();
     }
 
+    // ---- blueprints (saved holograms kept in HologramEditorPrefs)
+
+    /**
+     * The whole content as a spec tag for a blueprint: parts, groups, timeline, path and root settings. Not the hologram's
+     * own id or position, and never the player attachment or the contraption it rides (those belong to this hologram).
+     */
+    net.minecraft.nbt.CompoundTag creatorBlueprintTag() {
+        net.minecraft.nbt.CompoundTag tag = buildSpec().toTag();
+        tag.remove("attach");
+        tag.remove("contraption");
+        tag.remove("owner");
+        tag.putString("ownerName", "");
+        tag.putString("id", "blueprint");
+        tag.putLong("pos", 0L);
+        return tag;
+    }
+
+    /** Name for a new blueprint: the first part's name; empty lets the store number it ("Blueprint n"). */
+    String creatorBlueprintName() {
+        return this.layers.isEmpty() ? "" : this.layers.get(0).shortName();
+    }
+
+    /**
+     * Replaces the content with a blueprint, as one undo step. This hologram keeps its own attachment (the blueprint has
+     * none) and the selection is reset. Returns how many picture/model assets the blueprint uses that the client has not
+     * seen in the world's library (the server refuses a save whose assets it lacks), or -1 when the tag is unreadable.
+     */
+    int creatorApplyBlueprint(net.minecraft.nbt.CompoundTag tag) {
+        HologramSpec spec = HologramSpec.fromTag(tag);
+        if (spec == null)
+            return -1;
+        var keepAttach = this.attach;
+        pushUndo();
+        loadFromSpec(spec);
+        this.attach = keepAttach;
+        this.multi.clear();
+        this.multiGroups.clear();
+        this.soloLayerIndex = -1;
+        this.soloGroupId = null;
+        HologramClient.clearSolo();
+        refresh();
+        int unknown = 0;
+        for (HologramLayer l : spec.layers()) {
+            String hash = switch (l.kind()) {
+                case IMAGE, MODEL -> l.id();
+                case TEXT -> l.props().getOrDefault("bgimg", "");
+                default -> "";
+            };
+            if (!hash.isEmpty() && dev.watdafawx.foxstweaks.client.asset.HologramAssets.knownName(hash) == null)
+                unknown++;
+        }
+        return unknown;
+    }
+
     void creatorPlaceCopyBesideMe() {
         duplicateBesideMe();
     }

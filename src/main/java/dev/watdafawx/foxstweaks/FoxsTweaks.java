@@ -182,6 +182,8 @@ public class FoxsTweaks {
             dev.watdafawx.foxstweaks.client.dev.HologramTimeline2Check.install();
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramTimeline3Check"))
             dev.watdafawx.foxstweaks.client.dev.HologramTimeline3Check.install();
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramTimeline4Check"))
+            dev.watdafawx.foxstweaks.client.dev.HologramTimeline4Check.install();
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramGroupsCheck"))
             dev.watdafawx.foxstweaks.client.dev.HologramGroupsCheck.install();
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramSimpleMoreCheck"))
@@ -198,6 +200,8 @@ public class FoxsTweaks {
             dev.watdafawx.foxstweaks.client.dev.HologramSimpleGCheck.install();
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramSimpleICheck"))
             dev.watdafawx.foxstweaks.client.dev.HologramSimpleICheck.install();
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramSimpleKCheck"))
+            dev.watdafawx.foxstweaks.client.dev.HologramSimpleKCheck.install();
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramSimpleHCheck"))
             dev.watdafawx.foxstweaks.client.dev.HologramSimpleHCheck.install();
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramSimpleJCheck"))

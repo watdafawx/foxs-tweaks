@@ -233,6 +233,14 @@ neoForge {
             systemProperty 'foxstweaks.hologramTimeline3Check', 'true'
         }
 
+        // Dev-only check of the timeline strip's value curves view and resizable height
+        // (client/dev/HologramTimeline4Check). Report + screenshots land in run-hologram-timeline4/.
+        hologramTimeline4Check {
+            client()
+            gameDirectory = file('run-hologram-timeline4')
+            systemProperty 'foxstweaks.hologramTimeline4Check', 'true'
+        }
+
         // Dev-only check of hologram groups in the simple Creator (client/dev/HologramGroupsCheck): make, rename, hide,
         // solo, drag in, ungroup, place, effects, timeline lane, delete + undo, cap, save vs server. Report + screenshots
         // land in run-hologram-groups/.
@@ -323,6 +331,14 @@ neoForge {
             client()
             gameDirectory = file('run-hologram-simple-i')
             systemProperty 'foxstweaks.hologramSimpleICheck', 'true'
+        }
+
+        // Dev-only check of the batch-K editor features (client/dev/HologramSimpleKCheck): shortcut sheet, styles search,
+        // saved blueprints, grouped ··· menu, collapsible ATTACH/PATH sections, editor font default.
+        hologramSimpleKCheck {
+            client()
+            gameDirectory = file('run-hologram-simple-k')
+            systemProperty 'foxstweaks.hologramSimpleKCheck', 'true'
         }
 
         // Dev-only check of player-attached holograms (client/dev/HologramAttachCheck): attach, 1st-person hide,
