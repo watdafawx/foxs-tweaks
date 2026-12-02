@@ -1412,6 +1412,18 @@ replaces the style and keeps the text unless it is still the preset's sample. Wo
   `HologramAssetScreen` in chooser mode (`chooser(...)`: one click picks, no streams or models). Also new on the board:
   `bg=grunge` (worn paint blotches, scratches, vignette from `bgc`/`bgc2`) and `frame=inset` (thin line inset from the
   edge). The `station` look (GRAND CENTRAL) uses all of them with `g:Playfair Display`.
+- **Fonts panel extras:** a fourth tab *★ Mine* lists favourites then recent (`HologramFonts.favourites/recent/toggleFavourite/noteUsed`,
+  saved in `<gamedir>/foxstweaks/fonts/mine.json`; `pickFont` notes a pick; right-click a row stars it). Rows draw the
+  name in its own font (`HologramFonts.nameTexture`, 64-entry LRU of DynamicTextures, render thread): never for a Google
+  font that is not on disk (no download just for a preview), and not when the face cannot draw its own name.
+- **Word colour:** while the text box has a selection, `swatches` for key `color` becomes *Word* (tooltip `Word: #hex`)
+  and wraps the selection in `[c=hex]..[/c]` (`colourSelection`, one undo step). The selection survives the click
+  because `EditBox#setFocused(false)` does not clear it.
+- **Relief** (`rel` none/emboss/engrave, `rlf` 0..1, default 0.6): `HologramTextRenderer.relief` shades letter-body
+  pixels (alpha >= 96) from the alpha gradient lit from the top left, after `wear`; glow pixels are left alone.
+  Checked in `runHologramTextCheck` (top/bottom edge brightness vs flat) and `runHologramSimpleMoreCheck`.
+- **Looks keep the picture:** `applyLook` copies `bgimg/bgfit/bgia/bgdim` over the look (`pictureProps`), and look tiles
+  call `drawPreview(g, preset, extra, ...)` with those props (cache key includes them).
 - **Side panels in simple mode:** *All* (looks) and the fonts panel open in the slot the All settings drawer uses
   (`sidePanel`, right side, `rightX`/`rightW`), never over the middle; opening one from the drawer hides the drawer and
   closing it (✕ / Esc) brings the drawer back (`sideFromDrawer`). Checked in `runHologramSimpleCheck` (`devSide`,

@@ -282,7 +282,28 @@ public final class HologramSimpleMoreCheck {
         add(3, () -> check("undo removes the picture", !layers().get(0).props().containsKey("bgimg"), layers().get(0).props().toString()));
         add(2, () -> creator().editor().redo());
         add(3, () -> check("redo brings it back", imgId.equals(layers().get(0).props().get("bgimg")), layers().get(0).props().toString()));
+        String[] fitBefore = { "" };
+        add(2, () -> {
+            fitBefore[0] = layers().get(0).props().getOrDefault("bgfit", "");
+            click("Simple look: cafe");
+        });
+        add(4, () -> {
+            var p = layers().get(0).props();
+            check("a look keeps the board picture", "cafe".equals(p.get("pre")) && imgId.equals(p.get("bgimg"))
+                    && fitBefore[0].equals(p.getOrDefault("bgfit", "")), p + " fit before=" + fitBefore[0]);
+        });
+        add(2, () -> click("All looks"));
+        add(20, () -> shot("simplemore-looks-picture.png"));
+        add(2, () -> click("All looks"));
         clickR("Tab: Text");
+        clickR("Relief: emboss");
+        add(3, () -> check("relief set", "emboss".equals(layers().get(0).props().get("rel")), layers().get(0).props().toString()));
+        dragR("How strong the light", 0.9);
+        add(3, () -> {
+            String v = layers().get(0).props().getOrDefault("rlf", "");
+            check("relief depth set", !v.isEmpty() && Float.parseFloat(v) > 0.75F, layers().get(0).props().toString());
+        });
+        add(10, () -> shot("simplemore-text-relief.png"));
 
         // ---- 9: top bar: play/pause and the more menu ----
         add(4, () -> {

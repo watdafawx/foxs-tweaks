@@ -6,6 +6,11 @@
 - **Background pictures on text boards:** *All settings > Board > Choose picture…* puts a picture from the world's library (or a new upload) behind the text, with Cover / Contain / Stretch / Tile, opacity and darken.
 - **New text settings:** *Width* squeezes or widens the letters (tall, narrow station lettering), *Worn* chips and scuffs them like old paint. New board *Grunge* (worn dark paint) and frame *Inset* (a thin line set in from the edge).
 - **New look: Station** (GRAND CENTRAL): dark weathered board, thin gold inset line, tall cream serif letters.
+- **Font names in their own font:** the fonts panel writes each font's name in that font (installed and file fonts, and Google fonts already downloaded), so you can see what you pick.
+- **Favourite and recent fonts:** right-click a font in the fonts panel to star it. The new *★ Mine* tab lists your starred fonts and the last 8 you picked.
+- **Colour one word:** select words in the text box and the colour row turns into *Word*: a swatch colours just the selection (writes a `[c=..]` tag).
+- **Raised and carved letters:** *All settings > Text > Relief* gives letters a lit top edge and a shaded bottom (Raised) or the reverse (Carved), with a *Depth* slider.
+- **Looks keep your board picture:** applying a look no longer drops the background picture, and the look tiles preview each look with your picture behind it.
 - **Looks and fonts open at the side:** in the simple editor, *All* looks and the fonts panel now open on the right, where the settings drawer goes, instead of over the sign in the middle. Esc or ✕ closes them (and brings the drawer back if it was open).
 
 ## 1.78.2

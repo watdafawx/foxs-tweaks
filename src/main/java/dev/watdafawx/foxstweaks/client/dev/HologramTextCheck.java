@@ -428,6 +428,21 @@ public final class HologramTextCheck {
                 int osLevels = alphaLevels(HologramTextRenderer.devBakeStrip(HologramLayer.text("Minecraft Font 123", bare, 1.2F), 128));
                 check("mc letters are pixel-crisp (few alpha levels)", mcLevels > 0 && mcLevels <= 3, "mc " + mcLevels + " levels, sans " + osLevels);
                 check("an OS font is anti-aliased (control)", osLevels > 8, "sans " + osLevels + " levels");
+                // relief: raised letters are lit on their top edges and shaded on the bottom ones, carved the reverse
+                bare.put("color", "808080");
+                bare.put("size", "1");
+                float[] flat = edgeLight(HologramTextRenderer.devBakeStrip(HologramLayer.text("HELLO", bare, 1.2F), 128));
+                bare.put("rel", "emboss");
+                bare.put("rlf", "1");
+                float[] up = edgeLight(HologramTextRenderer.devBakeStrip(HologramLayer.text("HELLO", bare, 1.2F), 128));
+                bare.put("rel", "engrave");
+                float[] down = edgeLight(HologramTextRenderer.devBakeStrip(HologramLayer.text("HELLO", bare, 1.2F), 128));
+                bare.remove("rel");
+                bare.remove("rlf");
+                String rd = "flat " + java.util.Arrays.toString(flat) + " emboss " + java.util.Arrays.toString(up) + " engrave " + java.util.Arrays.toString(down);
+                check("flat letters: top and bottom edges alike (control)", Math.abs(flat[0] - flat[1]) < 8.0F, rd);
+                check("emboss: top edges lit, bottom shaded", up[0] > flat[0] + 25.0F && up[1] < flat[1] - 25.0F, rd);
+                check("engrave: top edges shaded, bottom lit", down[0] < flat[0] - 25.0F && down[1] > flat[1] + 25.0F, rd);
                 setText("Minecraft Font 123", "plain");
                 wait(60, 151);
             }
@@ -1165,6 +1180,29 @@ public final class HologramTextCheck {
     }
 
     /** How many different alpha values the strip holds. */
+    /** Mean brightness of letter pixels on a top edge (clear 3 px above) and on a bottom edge (clear 3 px below). */
+    private static float[] edgeLight(java.awt.image.BufferedImage img) {
+        if (img == null)
+            return new float[] { -1, -1 };
+        double top = 0, bottom = 0;
+        int nt = 0, nb = 0;
+        for (int y = 3; y < img.getHeight() - 3; y++)
+            for (int x = 0; x < img.getWidth(); x++) {
+                int p = img.getRGB(x, y);
+                if (p >>> 24 < 220)
+                    continue;
+                int lum = ((p >> 16 & 255) + (p >> 8 & 255) + (p & 255)) / 3;
+                if (img.getRGB(x, y - 3) >>> 24 == 0) {
+                    top += lum;
+                    nt++;
+                } else if (img.getRGB(x, y + 3) >>> 24 == 0) {
+                    bottom += lum;
+                    nb++;
+                }
+            }
+        return new float[] { nt == 0 ? -1 : (float) (top / nt), nb == 0 ? -1 : (float) (bottom / nb) };
+    }
+
     private static int alphaLevels(java.awt.image.BufferedImage img) {
         if (img == null)
             return 0;

@@ -355,6 +355,176 @@ public final class HologramFonts {
         Files.move(tmp, to, StandardCopyOption.REPLACE_EXISTING);
     }
 
+    // ---------------------------------------------------------------- favourites and recently used
+
+    private static final int MAX_RECENT = 8;
+    private static List<String> favs;
+    private static List<String> recent;
+
+    private static Path minePath() {
+        return FMLPaths.GAMEDIR.get().resolve("foxstweaks").resolve("fonts").resolve("mine.json");
+    }
+
+    private static void loadMine() {
+        if (favs != null)
+            return;
+        favs = new ArrayList<>();
+        recent = new ArrayList<>();
+        Path p = minePath();
+        if (!Files.isRegularFile(p))
+            return;
+        try {
+            JsonObject o = JsonParser.parseString(Files.readString(p)).getAsJsonObject();
+            readKeys(o.getAsJsonArray("favourites"), favs, 200);
+            readKeys(o.getAsJsonArray("recent"), recent, MAX_RECENT);
+        } catch (Exception e) {
+            LOG.warn("Could not read {}: {}", p, e.toString());
+        }
+    }
+
+    private static void readKeys(JsonArray arr, List<String> into, int max) {
+        if (arr == null)
+            return;
+        for (JsonElement e : arr) {
+            String k = e.isJsonPrimitive() ? e.getAsString() : "";
+            if (isCustom(k) && k.length() <= 80 && !into.contains(k) && into.size() < max)
+                into.add(k);
+        }
+    }
+
+    private static void saveMine() {
+        JsonObject o = new JsonObject();
+        JsonArray f = new JsonArray(), r = new JsonArray();
+        favs.forEach(f::add);
+        recent.forEach(r::add);
+        o.add("favourites", f);
+        o.add("recent", r);
+        Path p = minePath();
+        try {
+            Files.createDirectories(p.getParent());
+            Files.writeString(p, o.toString());
+        } catch (IOException e) {
+            LOG.warn("Could not save {}: {}", p, e.toString());
+        }
+    }
+
+    /** Fonts starred in the fonts panel (font keys such as {@code g:Oswald}), oldest first. */
+    public static synchronized List<String> favourites() {
+        loadMine();
+        return List.copyOf(favs);
+    }
+
+    /** The last fonts picked from the fonts panel, newest first. */
+    public static synchronized List<String> recent() {
+        loadMine();
+        return List.copyOf(recent);
+    }
+
+    public static synchronized boolean isFavourite(String key) {
+        loadMine();
+        return favs.contains(key);
+    }
+
+    public static synchronized void toggleFavourite(String key) {
+        if (!isCustom(key))
+            return;
+        loadMine();
+        if (!favs.remove(key))
+            favs.add(key);
+        saveMine();
+    }
+
+    /** Remembers {@code key} as the most recently picked font. */
+    public static synchronized void noteUsed(String key) {
+        if (!isCustom(key))
+            return;
+        loadMine();
+        recent.remove(key);
+        recent.add(0, key);
+        while (recent.size() > MAX_RECENT)
+            recent.remove(recent.size() - 1);
+        saveMine();
+    }
+
+    // ---------------------------------------------------------------- font names written in their own font
+
+    /** A baked picture of a font's name in that font: white on clear, {@code w} x {@code h} pixels. */
+    public record NameTex(net.minecraft.resources.ResourceLocation id, int w, int h) {
+    }
+
+    private static final Map<String, NameTex> NAME_TEX = new java.util.LinkedHashMap<>(64, 0.75F, true);
+    private static final java.util.Set<String> NAME_FAILED = ConcurrentHashMap.newKeySet();
+    private static int nameSerial;
+
+    /**
+     * The font's name drawn in the font itself, for the fonts panel; null while the face is not here (a Google font
+     * that was never downloaded is not fetched just for a preview) or when it cannot draw its own name (symbol fonts).
+     * Render thread only.
+     */
+    public static NameTex nameTexture(String key) {
+        NameTex t = NAME_TEX.get(key);
+        if (t != null)
+            return t;
+        if (NAME_FAILED.contains(key))
+            return null;
+        if (key.startsWith("g:") && !LOADED.containsKey(key) && !googleCached(displayName(key)))
+            return null;
+        Font face = get(key, false);
+        if (face == null)
+            return null;
+        String name = displayName(key);
+        try {
+            if (face.canDisplayUpTo(name) != -1) {
+                NAME_FAILED.add(key);
+                return null;
+            }
+            t = bakeName(face, name);
+        } catch (Exception | LinkageError e) {
+            NAME_FAILED.add(key);
+            return null;
+        }
+        NAME_TEX.put(key, t);
+        if (NAME_TEX.size() > 64) {
+            var it = NAME_TEX.entrySet().iterator();
+            Minecraft.getInstance().getTextureManager().release(it.next().getValue().id());
+            it.remove();
+        }
+        return t;
+    }
+
+    private static NameTex bakeName(Font face, String name) {
+        int h = 28;
+        var probe = new java.awt.image.BufferedImage(1, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB).createGraphics();
+        Font f = face.deriveFont(Font.PLAIN, 22.0F);
+        var fm = probe.getFontMetrics(f);
+        float fit = (h - 2) / (float) Math.max(1, fm.getAscent() + fm.getDescent());
+        f = face.deriveFont(Font.PLAIN, 22.0F * Math.min(1.4F, fit));
+        fm = probe.getFontMetrics(f);
+        probe.dispose();
+        int w = Math.max(4, Math.min(640, fm.stringWidth(name) + 4));
+        var img = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        var g = img.createGraphics();
+        g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        g.setRenderingHint(java.awt.RenderingHints.KEY_FRACTIONALMETRICS, java.awt.RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+        g.setFont(f);
+        g.setColor(java.awt.Color.WHITE);
+        int base = (h - fm.getAscent() - fm.getDescent()) / 2 + fm.getAscent();
+        g.drawString(name, 2, base);
+        g.dispose();
+        var ni = new com.mojang.blaze3d.platform.NativeImage(com.mojang.blaze3d.platform.NativeImage.Format.RGBA, w, h, false);
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                int a = img.getRGB(x, y) >>> 24;
+                ni.setPixelRGBA(x, y, a << 24 | 0xFFFFFF);
+            }
+        var tex = new net.minecraft.client.renderer.texture.DynamicTexture(ni);
+        tex.setFilter(true, false);
+        var id = net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("foxstweaks", "fontname/" + (nameSerial++));
+        Minecraft.getInstance().getTextureManager().register(id, tex);
+        return new NameTex(id, w, h);
+    }
+
     /** True when a Google family is already on disk (so picking it shows at once). */
     public static boolean googleCached(String family) {
         return validFamily(family) && Files.isRegularFile(googleDir().resolve(fileBase(family) + "-400.ttf"));

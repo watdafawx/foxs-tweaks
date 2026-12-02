@@ -199,6 +199,28 @@ public final class HologramSimpleCheck {
         add(2, () -> click("Font: Arial ("));
         add(4, () -> check("installed font picked", "sys:Arial".equals(layers().get(0).props().get("font")),
                 layers().get(0).props().toString()));
+        // favourites and recent ("Mine"), names written in their own font
+        add(2, () -> creator().devFontSearch(""));
+        add(2, () -> click("Font source: Mine"));
+        add(4, () -> {
+            check("picked fonts are listed as recent", HologramFonts.recent().contains("sys:Arial")
+                    && HologramFonts.recent().contains("g:Oswald"), HologramFonts.recent().toString());
+            check("font names drawn in their own font", HologramFonts.nameTexture("g:Oswald") != null
+                    && HologramFonts.nameTexture("sys:Arial") != null, "oswald=" + HologramFonts.nameTexture("g:Oswald"));
+            boolean was = HologramFonts.isFavourite("g:Oswald");
+            boolean ok = creator().devClick("Font: Oswald (", 1);
+            check("right-click stars a font", ok && HologramFonts.isFavourite("g:Oswald") != was,
+                    "ok=" + ok + " fav=" + HologramFonts.isFavourite("g:Oswald"));
+            if (!HologramFonts.isFavourite("g:Oswald"))
+                HologramFonts.toggleFavourite("g:Oswald");
+        });
+        add(6, () -> {
+            check("star shows in the row tooltip", creator().devHasTooltip("Font: Oswald (favourite"), "");
+            shot("simple-s2-fonts-mine.png");
+        });
+        add(2, () -> click("Font: Oswald ("));
+        add(4, () -> check("a Mine row picks the font", "g:Oswald".equals(layers().get(0).props().get("font")),
+                layers().get(0).props().toString()));
         add(2, () -> click("Font source: Files"));
         add(6, () -> shot("simple-s2-fonts-files.png"));
         add(2, () -> guiScale(3));
@@ -208,6 +230,25 @@ public final class HologramSimpleCheck {
         add(2, () -> creator().devFontSearch(""));
         add(2, () -> click("Close (Esc)"));
         add(4, () -> check("fonts panel closes", creator() != null && creator().devSide().isEmpty(), creator() == null ? "" : creator().devSide()));
+
+        // ---- colour one word: select it, press a swatch ----
+        String[] before = { "" };
+        add(2, () -> {
+            before[0] = layers().get(0).id();
+            creator().devSelectText(0, Math.min(5, before[0].length()));
+        });
+        add(3, () -> {
+            check("the colour row turns into Word", creator().devHasTooltip("Word: #FF3030"), "");
+            click("Word: #FF3030");
+        });
+        add(4, () -> {
+            String id = layers().get(0).id(), b = before[0];
+            String want = "[c=FF3030]" + b.substring(0, Math.min(5, b.length())) + "[/c]" + b.substring(Math.min(5, b.length()));
+            check("selected word gets a colour tag", id.equals(want), id + " (want " + want + ")");
+        });
+        add(8, () -> shot("simple-s2-word-colour.png"));
+        add(2, () -> creator().editor().undo());
+        add(4, () -> check("undo removes the word colour", layers().get(0).id().equals(before[0]), layers().get(0).id()));
 
         // ---- font row and the All settings drawer ----
         add(4, () -> click("Font: mc"));

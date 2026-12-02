@@ -107,6 +107,9 @@ public final class HologramTextRenderer {
         final float fsx;
         /** Worn, chipped letters ({@code worn}, 0..1). */
         final float worn;
+        /** Letter relief ({@code rel}): 0 flat, 1 emboss (raised), 2 engrave (carved); depth {@code rlf} 0..1. */
+        final int relief;
+        final float reliefAmt;
         /** Picture background: asset hash ({@code bgimg}, null for none), fit, opacity and darkening. */
         final String bgimg;
         final int bgfit;
@@ -209,6 +212,12 @@ public final class HologramTextRenderer {
             this.fontFallback = HologramFonts.isCustom(ff) || ff.equals("mc") ? "sans" : ff;
             this.fsx = num("fsx", 1.0F, 0.5F, 2.0F);
             this.worn = num("worn", 0.0F, 0.0F, 1.0F);
+            this.relief = switch (str("rel", "none")) {
+                case "emboss" -> 1;
+                case "engrave" -> 2;
+                default -> 0;
+            };
+            this.reliefAmt = num("rlf", 0.6F, 0.0F, 1.0F);
             String img = p.get("bgimg");
             this.bgimg = img != null && dev.watdafawx.foxstweaks.hologram.asset.AssetFrames.validId(img.trim()) ? img.trim() : null;
             this.bgfit = switch (str("bgfit", "cover")) {
@@ -434,19 +443,29 @@ public final class HologramTextRenderer {
      * two GUI blits (board, then text) fitted into the box and centred. Cached per look; nothing when it cannot bake.
      */
     public static void drawPreview(GuiGraphics g, String preset, int x, int y, int w, int h) {
-        Baked b = PREVIEWS.get(preset);
+        drawPreview(g, preset, Map.of(), x, y, w, h);
+    }
+
+    /**
+     * {@link #drawPreview(GuiGraphics, String, int, int, int, int)} with {@code extra} props laid over the look, e.g.
+     * the layer's own background picture, so a tile shows what applying the look would really give.
+     */
+    public static void drawPreview(GuiGraphics g, String preset, Map<String, String> extra, int x, int y, int w, int h) {
+        String key = extra.isEmpty() ? preset : preset + "\u0001" + new java.util.TreeMap<>(extra);
+        Baked b = PREVIEWS.get(key);
         if (b != null && b.pending && b.gen != assetGen()) {
             release(Minecraft.getInstance().getTextureManager(), b);
-            PREVIEWS.remove(preset);
+            PREVIEWS.remove(key);
             b = null;
         }
         if (b == null) {
-            if (FAILED.contains("pv:" + preset))
+            if (FAILED.contains("pv:" + key))
                 return;
             try {
                 Map<String, String> m = new LinkedHashMap<>(HologramText.preset(preset));
                 for (String k : new String[] { "lfx", "scroll", "fx", "banim", "mount", "w", "h", "arc", "badge" })
                     m.remove(k);
+                m.putAll(extra);
                 m.put("q", "1");
                 m.put("_pv", "1");
                 String text = HologramText.sampleFor(preset);
@@ -460,10 +479,10 @@ public final class HologramTextRenderer {
                     first = first.substring(0, 14).trim();
                 b = bake(new Cfg(HologramLayer.text(first, m, 0.0F)), 64, 0);
             } catch (Exception | LinkageError e) {
-                FAILED.add("pv:" + preset);
+                FAILED.add("pv:" + key);
                 return;
             }
-            PREVIEWS.put(preset, b);
+            PREVIEWS.put(key, b);
             if (PREVIEWS.size() > 64) {
                 var it = PREVIEWS.entrySet().iterator();
                 release(Minecraft.getInstance().getTextureManager(), it.next().getValue());
@@ -1229,6 +1248,11 @@ public final class HologramTextRenderer {
             if (flick != null)
                 wear(flick, c.worn, ppb);
         }
+        if (c.relief != 0 && c.reliefAmt > 0.0F) {
+            relief(main, c.relief == 1, c.reliefAmt, ppb);
+            if (flick != null)
+                relief(flick, c.relief == 1, c.reliefAmt, ppb);
+        }
         if (devCapturing)
             devStrip = main;
         b.pending = bakePending;
@@ -1583,6 +1607,54 @@ public final class HologramTextRenderer {
             }
         }
         img.setRGB(0, 0, w, h, px, 0, w);
+    }
+
+    /**
+     * Raised or carved letters: the alpha edge is read as a height map lit from the top left. Raised letters get a
+     * bright top edge and a dark bottom edge, carved ones the other way round (plus a slightly darker inside). Only the
+     * letter body is shaded; the soft glow around it is left alone, or the halo would get stripes.
+     */
+    private static void relief(BufferedImage img, boolean emboss, float amount, int ppb) {
+        int w = img.getWidth(), h = img.getHeight();
+        int[] px = img.getRGB(0, 0, w, h, null, 0, w);
+        int[] a = new int[w * h];
+        for (int i = 0; i < a.length; i++)
+            a[i] = px[i] >>> 24;
+        int k = Math.max(1, Math.round(ppb / 48.0F));
+        float dark = emboss ? 1.0F : 1.0F - 0.18F * amount;
+        int[] out = px.clone();
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int i = y * w + x;
+                if (a[i] < 96)
+                    continue;
+                float grad = 0.0F;
+                for (int s = 1; s <= 2; s++) {
+                    int d = k * s, dx = Math.max(1, d / 2);
+                    grad += alphaAt(a, w, h, x + dx, y + d) - alphaAt(a, w, h, x - dx, y - d);
+                }
+                float light = grad / 510.0F * (emboss ? 1.0F : -1.0F) * amount;
+                int p = px[i];
+                float r = (p >> 16 & 255) * dark, g = (p >> 8 & 255) * dark, b = (p & 255) * dark;
+                if (light > 0.0F) {
+                    float t = Math.min(1.0F, light * 0.8F);
+                    r += (255 - r) * t;
+                    g += (255 - g) * t;
+                    b += (255 - b) * t;
+                } else if (light < 0.0F) {
+                    float t = Math.min(1.0F, -light * 0.75F);
+                    r *= 1.0F - t;
+                    g *= 1.0F - t;
+                    b *= 1.0F - t;
+                }
+                out[i] = p & 0xFF000000 | Math.round(r) << 16 | Math.round(g) << 8 | Math.round(b);
+            }
+        }
+        img.setRGB(0, 0, w, h, out, 0, w);
+    }
+
+    private static int alphaAt(int[] a, int w, int h, int x, int y) {
+        return x < 0 || y < 0 || x >= w || y >= h ? 0 : a[y * w + x];
     }
 
     private static float hash01(int x, int y, int seed) {

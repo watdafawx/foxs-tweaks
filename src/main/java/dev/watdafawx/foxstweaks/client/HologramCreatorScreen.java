@@ -2196,7 +2196,7 @@ public final class HologramCreatorScreen extends Screen {
             boolean on = name.equals(pre);
             boolean hover = mx >= px && mx < px + tw && my >= y && my < y + th;
             g.fill(px, y, px + tw, y + th, hover ? 0xFF1A2230 : 0xFF0B0F14);
-            HologramTextRenderer.drawPreview(g, name, px + 2, y + 2, tw - 4, th - 12);
+            HologramTextRenderer.drawPreview(g, name, pictureProps(layer), px + 2, y + 2, tw - 4, th - 12);
             String label = this.font.plainSubstrByWidth(name, tw - 4);
             g.drawString(this.font, label, px + (tw - this.font.width(label)) / 2, y + th - 9, on ? ACCENT : MUTED, false);
             outline(g, px, y, tw, th, on ? ACCENT : hover ? 0x60FFFFFF : 0x20FFFFFF);
@@ -2358,7 +2358,7 @@ public final class HologramCreatorScreen extends Screen {
         g.fill(x, by, x + 2, by + bh, 0x60FFFFFF);
     }
 
-    private static final String[] FONT_TABS = { "Google", "This PC", "Files" };
+    private static final String[] FONT_TABS = { "Google", "This PC", "Files", "★ Mine" };
 
     private void sideFonts(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w, int bottom) {
         int ix = x + 7, iw = w - 14;
@@ -2368,7 +2368,7 @@ public final class HologramCreatorScreen extends Screen {
             chip(g, mx, my, px, y, pw, FONT_TABS[i], fontTab == i, () -> {
                 fontTab = t;
                 this.sideScroll = 0;
-            }).tooltip = "Font source: " + FONT_TABS[i];
+            }).tooltip = "Font source: " + (i == 3 ? "Mine (favourites and recent)" : FONT_TABS[i]);
         }
         y += ROW + 3;
         // search
@@ -2416,6 +2416,27 @@ public final class HologramCreatorScreen extends Screen {
             note = "Others see a stand-in unless they have it too";
             List<String> fams = HologramFonts.systemFamilies();
             rows = fontRows(1, q, fams.size(), () -> filtered(fams, q, "sys:", "installed on this PC"));
+        } else if (fontTab == 3) {
+            List<String> favs = HologramFonts.favourites(), rec = HologramFonts.recent();
+            rows = fontRows(3, q, favs.hashCode() * 31 + rec.hashCode(), () -> {
+                List<String[]> out = new ArrayList<>();
+                String lq = q.toLowerCase(Locale.ROOT);
+                List<String> keys = new ArrayList<>(favs);
+                for (String k : rec)
+                    if (!keys.contains(k))
+                        keys.add(k);
+                for (String k : keys) {
+                    String name = HologramFonts.displayName(k);
+                    if (!lq.isEmpty() && !name.toLowerCase(Locale.ROOT).contains(lq))
+                        continue;
+                    String where = k.startsWith("g:") ? "Google Fonts" : k.startsWith("sys:") ? "this PC" : "font file";
+                    out.add(new String[] { k, name, mineFallback(k),
+                            name + " (" + (favs.contains(k) ? "favourite" : "recent") + ", " + where + ")" });
+                }
+                return out;
+            });
+            if (rows.isEmpty())
+                note = q.isEmpty() ? "Right-click a font to star it" : "No match";
         } else {
             List<String> files = HologramFonts.fileFonts();
             int bw = (iw - 4) / 2;
@@ -2472,15 +2493,39 @@ public final class HologramCreatorScreen extends Screen {
                     mark = "↓";
                 }
             }
+            boolean fav = HologramFonts.isFavourite(r[0]);
             int mw = mark.isEmpty() ? 0 : this.font.width(mark) + 4;
-            g.drawString(this.font, ellipsize(r[1], iw - 6 - mw), ix + 3, ry + 2, on ? TEXT : hover ? TEXT : MUTED, false);
+            int sw = fav ? this.font.width("★") + 4 : 0;
+            int nameW = iw - 6 - mw - sw;
+            int col = on || hover ? TEXT : MUTED;
+            HologramFonts.NameTex pic = r[2] == null && r[1].startsWith("Use \"") ? null : HologramFonts.nameTexture(r[0]);
+            if (pic != null) {
+                // the name written in its own font, 11 GUI px tall, cut at the row's end
+                int dh = 11, dw = Math.min(nameW, pic.w() * dh / pic.h());
+                int uw = dw * pic.h() / dh;
+                RenderSystem.enableBlend();
+                g.setColor((col >> 16 & 255) / 255.0F, (col >> 8 & 255) / 255.0F, (col & 255) / 255.0F, 1.0F);
+                g.blit(pic.id(), ix + 2, ry + 1, dw, dh, 0.0F, 0.0F, uw, pic.h(), pic.w(), pic.h());
+                g.setColor(1.0F, 1.0F, 1.0F, 1.0F);
+                RenderSystem.disableBlend();
+            } else {
+                g.drawString(this.font, ellipsize(r[1], nameW), ix + 3, ry + 2, col, false);
+            }
             if (!mark.isEmpty())
-                g.drawString(this.font, mark, ix + iw - 3 - this.font.width(mark), ry + 2, markCol, false);
+                g.drawString(this.font, mark, ix + iw - 3 - sw - this.font.width(mark), ry + 2, markCol, false);
+            if (fav)
+                g.drawString(this.font, "★", ix + iw - 3 - this.font.width("★"), ry + 2, GOLD, false);
             Hit hh = hit(ix, ry, iw, rh);
             String st = r[0].startsWith("g:") ? HologramFonts.status(r[0]) : "";
-            hh.tooltip = "Font: " + r[3] + (st.startsWith("failed") ? ". " + st : mark.equals("↓") ? ". Downloads once, then works offline" : "");
+            hh.tooltip = "Font: " + r[3] + (st.startsWith("failed") ? ". " + st : mark.equals("↓") ? ". Downloads once, then works offline" : "")
+                    + (fav ? ". Right-click: unstar" : ". Right-click: star");
             String key = r[0], fb = r[2];
             hh.click = () -> pickFont(sel, key, fb);
+            hh.rightClick = () -> {
+                HologramFonts.toggleFavourite(key);
+                if (fontTab == 3)
+                    this.fontRowsKey = "";
+            };
         }
         g.disableScissor();
         this.hitClipTop = Integer.MIN_VALUE;
@@ -2535,6 +2580,20 @@ public final class HologramCreatorScreen extends Screen {
             m.put("fontf", fb.equals("mc") ? "sans" : fb);
             return l.withProps(m);
         });
+        HologramFonts.noteUsed(key);
+    }
+
+    /** Fallback built-in for a favourite/recent Google font, from the catalogue when it is loaded. */
+    @Nullable
+    private static String mineFallback(String key) {
+        if (!key.startsWith("g:"))
+            return null;
+        List<HologramFonts.Catalog> cat = HologramFonts.catalog();
+        if (cat != null)
+            for (HologramFonts.Catalog c : cat)
+                if (("g:" + c.family()).equals(key))
+                    return fallbackFor(c.category());
+        return null;
     }
 
     private static final String[] PICTURE_FITS = { "cover", "contain", "stretch", "tile" };
@@ -3349,6 +3408,16 @@ public final class HologramCreatorScreen extends Screen {
     }
 
     /** Wraps the text box's selection (or all of the text when nothing is selected) in a tag pair. */
+    /** Wraps the selected words in a colour tag; the text box's responder turns that into one undo step. */
+    private void colourSelection(String hex) {
+        String selected = this.textBox.getHighlighted();
+        if (selected.isEmpty())
+            return;
+        this.editor.creatorPushUndo();
+        this.textUndoMs = System.currentTimeMillis();
+        this.textBox.insertText("[c=" + hex + "]" + selected + "[/c]");
+    }
+
     private void wrapText(String open, String close) {
         String selected = this.textBox.getHighlighted();
         if (selected.isEmpty())
@@ -3433,7 +3502,13 @@ public final class HologramCreatorScreen extends Screen {
     private int swatches(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w, String label,
                          String key, String def, boolean none, String tip) {
         String cur = layer.props().getOrDefault(key, def);
-        g.drawString(this.font, this.font.plainSubstrByWidth(label, LABEL_W - 2), x, y + 3, MUTED, false);
+        // With words selected in the text box the main colour row colours just those words ([c=..] tag).
+        boolean word = key.equals("color") && !none && this.textVisible && !this.textBox.getHighlighted().isEmpty();
+        if (word) {
+            label = "Word";
+            cur = "";
+        }
+        g.drawString(this.font, this.font.plainSubstrByWidth(label, LABEL_W - 2), x, y + 3, word ? GOLD : MUTED, false);
         int n = TEXT_COLOURS.length + (none ? 1 : 0);
         int cx = x + LABEL_W, all = w - LABEL_W;
         for (int i = 0; i < n; i++) {
@@ -3452,6 +3527,11 @@ public final class HologramCreatorScreen extends Screen {
             else if (hover)
                 outline(g, px, y + 1, pw, ROW - 3, 0x90FFFFFF);
             Hit h = hit(px, y, pw, ROW - 1);
+            if (word) {
+                h.click = () -> colourSelection(v);
+                h.tooltip = "Word: #" + v + ". Colours the selected words only";
+                continue;
+            }
             h.click = () -> {
                 this.editor.creatorPushUndo();
                 setProp(sel, key, v);
@@ -3596,6 +3676,11 @@ public final class HologramCreatorScreen extends Screen {
                 "Letter width: below 1 squeezes the letters (tall station lettering), above 1 widens them.");
         y = propSlider(g, mx, my, layer, sel, x, y, w, "Worn", "worn", 0.0F, 0.0F, 1.0F, 0.05F,
                 "Chips and scuffs in the letters, like old paint.");
+        y = seg(g, mx, my, layer, sel, x, y, w, "Relief", "rel", "none", "none|emboss|engrave", "Flat|Raised|Carved", 3,
+                "Raised letters catch the light on top and shade underneath, like embossed metal; carved ones the other way round");
+        if (isSet(layer, "rel", "none"))
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Depth", "rlf", 0.6F, 0.0F, 1.0F, 0.05F,
+                    "How strong the light and shade on the letter edges are.");
         boolean stacked = layer.props().getOrDefault("dir", "h").startsWith("v");
         y = seg(g, mx, my, layer, sel, x, y, w, "Flow", "dir", "h", "h|v", "→ Across|↓ Down", 2,
                 "Down stacks the letters top to bottom; each line becomes a column");
@@ -3671,10 +3756,26 @@ public final class HologramCreatorScreen extends Screen {
         this.editor.creatorPushUndo();
         this.editor.creatorUpdateLayer(sel, l -> {
             Map<String, String> m = new LinkedHashMap<>(HologramText.preset(name));
+            m.putAll(pictureProps(l)); // the board picture is the user's own, not part of the look
             m.put("pre", name);
             String text = HologramText.isSample(l.id()) ? HologramText.sampleFor(name) : l.id();
             return l.withContent(l.kind(), text, m, l.data());
         });
+    }
+
+    private static final String[] PICTURE_KEYS = { "bgimg", "bgfit", "bgia", "bgdim" };
+
+    /** The layer's background picture settings (empty without a picture): kept when a look is applied. */
+    private static Map<String, String> pictureProps(HologramLayer layer) {
+        if (layer.props().getOrDefault("bgimg", "").isEmpty())
+            return Map.of();
+        Map<String, String> m = new LinkedHashMap<>();
+        for (String k : PICTURE_KEYS) {
+            String v = layer.props().get(k);
+            if (v != null)
+                m.put(k, v);
+        }
+        return m;
     }
 
     /** Every look as a small still picture of itself; a click applies it like the Look chip does. */
@@ -3693,7 +3794,7 @@ public final class HologramCreatorScreen extends Screen {
             boolean hover = mx >= px && mx < px + pw && my >= py && my < py + th;
             g.fill(px, py, px + pw, py + th, hover ? 0xFF1A2230 : 0xFF0B0F14);
             if (py + th > this.hitClipTop && py < this.hitClipBottom)
-                HologramTextRenderer.drawPreview(g, name, px + 2, py + 2, pw - 4, th - 12);
+                HologramTextRenderer.drawPreview(g, name, pictureProps(layer), px + 2, py + 2, pw - 4, th - 12);
             String label = this.font.plainSubstrByWidth(name, pw - 4);
             g.drawString(this.font, label, px + (pw - this.font.width(label)) / 2, py + th - 9, on ? ACCENT : MUTED, false);
             if (on)
