@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.85.0
+
+- Click a part in the world to select it in the editor. Shift or Ctrl+click adds or removes it. Hovering a part outlines it like its row.
+- Lock a part (padlock on its row, or Lock in the right-click menu): it can no longer be picked in the world or moved with the handles, and Align/Distribute leave it alone. Saved with the hologram.
+- A number label follows the handles while you drag: Move shows the offset, Turn the angle, Size the factor.
+- Arrange (right-click a part with several selected): align X/Y/Z to min, centre or max, and distribute three or more parts evenly. One undo step.
+
 ## 1.84.0
 
 - **Harder to lose parts by accident:** Backspace no longer deletes a part (Delete still does, and Ctrl+Z brings it back). Right-clicking a part row opens a small menu (Rename, Duplicate, Hide, Solo, Into a group / Ungroup / New group, Remove) instead of removing the part at once. A right-click on a row that is not selected selects it first; the menu acts on the whole selection.

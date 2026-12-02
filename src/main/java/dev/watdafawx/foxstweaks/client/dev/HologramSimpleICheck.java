@@ -235,10 +235,15 @@ public final class HologramSimpleICheck {
                     h + " vs " + all);
             shot("simple-i-hover.png");
         });
-        add(2, HologramCreatorScreen::devHoverOff);
+        // Park the virtual mouse on the top bar: with the real cursor (rig: over the world) the world hover of 1.85.0
+        // would outline the part under it, which is not what this step is about.
+        add(2, () -> HologramCreatorScreen.devMouseAt(1, 1));
         add(3, () -> check("hover cleared off the row", HologramRenderer.hoverLayer == -1 && HologramRenderer.hoverGroup == null,
                 HologramRenderer.hoverLayer + " " + HologramRenderer.hoverGroup));
-        add(2, () -> check("select the diamond", creator().devClickPart(2, false), "no row"));
+        add(2, () -> {
+            HologramCreatorScreen.devHoverOff();
+            check("select the diamond", creator().devClickPart(2, false), "no row");
+        });
         add(4, () -> click("New group from part"));
         add(6, () -> {
             check("group made", creator().devGroups().size() == 1, creator().devGroups().toString());

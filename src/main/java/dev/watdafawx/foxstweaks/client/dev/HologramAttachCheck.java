@@ -181,6 +181,10 @@ public final class HologramAttachCheck {
             });
             check("detach moves hologram back to current dimension store", Boolean.TRUE.equals(detachedOk),
                     "ok=" + detachedOk);
+        });
+
+        // The client gets the detach as two syncs (attached store, dimension store); give both time to land.
+        add(30, () -> {
             HologramSpec cs = clientSpec(hologramId);
             check("client sees detached hologram", cs != null && !cs.isAttached(),
                     String.valueOf(cs == null ? null : cs.attach()));
