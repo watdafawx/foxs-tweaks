@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.86.0
+
+- Timeline strip: new **Curves** view. Plots the selected part's or group's moves, turns, size and effect strength/speed as real curves (with the easing they will play), per-track scaled, with a legend. Click a legend row to look at one track. Drag a dot up/down to change the value, left/right to change the time (snaps like the strip does). Esc leaves Curves before it closes the strip.
+- Timeline strip: click a track name in the diamond view to pick that track for Curves.
+- Timeline strip: **resizable**. Drag its top edge to make it taller (up to 60 % of the screen). The height is remembered between sessions.
+- Editor: press `?` (or `···` > Shortcuts) for a sheet of every editor key, grouped by what it does.
+- Editor: the *All styles* panel has a search box.
+- Editor: `···` > Save as blueprint keeps the whole hologram on your machine (24 kept); new holograms show your blueprints on the start screen. Click one to load it (one undo), right-click twice to delete it. A picture or model the server does not have is refused on Done, as before.
+- Editor: the `···` menu is grouped (Edit, Copy & paste, View, Editor) and scrolls on small screens.
+- Editor: *Attach to me* and *Path* in the whole-hologram drawer are collapsible sections, closed by default.
+- Editor: new installs use the Smooth font; an editor font you picked yourself is kept. (A prefs file that holds the old default, Minecraft font, with no saved choice is treated as "never picked" and switches to Smooth too.)
+
 ## 1.85.0
 
 - Click a part in the world to select it in the editor. Shift or Ctrl+click adds or removes it. Hovering a part outlines it like its row.
