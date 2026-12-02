@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Motion presets in the simple editor:** *Float*, *Coin*, *Orbit*, *Roll*, *Beat* and *Hop* chips in the MOTION section (parts and groups). One click replaces the motion and keeps the look, colour and mob animations; with several parts selected it applies to all of them.
+- **Mob animations on a group:** a group holding mobs offers their animations (walk, attack, ...) in its MOTION section.
+- **Revert to saved:** the `···` menu takes the hologram back to how it was when you opened the editor. Undo brings your changes back.
+- **Timeline keys and zoom:** `,` / `.` jump to the previous / next key, Shift+`,` / `.` step 0.05 s, Home / End go to the start / end. Ctrl+scroll on the ruler or lanes zooms at the mouse, Shift+scroll or a middle-button drag pans.
+- **Re-grab a block part:** *Re-grab* in a block part's settings copies a block from the world (with its contents: chest items, sign text) into that part and keeps its place, size and effects. *Clear data* forgets saved contents.
+- **3D models:** height goes up to 32 blocks and speed to ±8 (type the value or use the wheel). The model height slider is now called *Tall*, so it is not mixed up with the stretch *Height* below it.
+- **WebP and AVIF pictures in game:** the picture library now sends WebP and AVIF to the server's ffmpeg like a video instead of refusing them. Animated WebP needs a newer ffmpeg than 6.x; on older ones the upload says so and asks for a GIF.
 - **More fonts for text:** pick any of about 2000 Google Fonts (searchable, downloaded once and then offline), any font installed on your PC, or `.ttf`/`.otf` files dropped in `config/foxstweaks/fonts` (*Open folder* button; `Name-Bold.ttf` is used for bold). The bottom bar's font row has a *More…* chip, and *All settings > Text* has *More fonts…*. While a font downloads the sign shows a similar built-in font. A PC or file font shows as that stand-in for players who do not have it.
 - **Background pictures on text boards:** *All settings > Board > Choose picture…* puts a picture from the world's library (or a new upload) behind the text, with Cover / Contain / Stretch / Tile, opacity and darken.
 - **New text settings:** *Width* squeezes or widens the letters (tall, narrow station lettering), *Worn* chips and scuffs them like old paint. New board *Grunge* (worn dark paint) and frame *Inset* (a thin line set in from the edge).

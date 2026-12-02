@@ -158,7 +158,7 @@ public final class HologramAssetFit {
         try (ImageInputStream in = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
             Iterator<ImageReader> readers = ImageIO.getImageReaders(in);
             if (!readers.hasNext())
-                throw new IOException("Cannot read this picture. Use PNG, JPEG or GIF (convert WebP first)");
+                throw new IOException("Cannot read this picture. Use PNG, JPEG, GIF, WebP or AVIF");
             ImageReader reader = readers.next();
             try {
                 reader.setInput(in, false, false);

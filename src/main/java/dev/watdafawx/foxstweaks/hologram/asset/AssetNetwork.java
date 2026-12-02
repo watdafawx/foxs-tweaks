@@ -303,7 +303,8 @@ public final class AssetNetwork {
         if (mode == AssetPayload.MODE_VIDEO && !ServerConfig.mediaFfmpegEnabled())
             throw new IOException("Video import is switched off on this server (mediaFfmpegEnabled)");
         if (mode == AssetPayload.MODE_VIDEO && Boolean.FALSE.equals(ffmpegFound))
-            throw new IOException("This server has no ffmpeg; convert the video in the browser instead");
+            throw new IOException("This server has no ffmpeg (needed for videos, WebP and AVIF); convert the file to PNG, GIF or JPEG, "
+                    + "or ask the admin to set mediaFfmpegPath");
         int cap = mode == AssetPayload.MODE_IMAGE ? AssetLimits.current().fileBytes()
                 : mode == AssetPayload.MODE_MODEL ? MODEL_INPUT_BYTES : VIDEO_INPUT_BYTES;
         if (p.total() < 8 || p.total() > cap)

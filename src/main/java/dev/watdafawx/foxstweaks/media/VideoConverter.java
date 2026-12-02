@@ -132,7 +132,9 @@ public final class VideoConverter {
 
     /** The containers the gate accepts, decided from the first bytes of the file - not from its name. */
     public enum Container {
-        MP4, WEBM, GIF, AVI
+        MP4, WEBM, GIF, AVI,
+        /** WebP, still or animated: Java cannot read it, so the game sends it here like a video. */
+        WEBP
     }
 
     public VideoConverter(FfmpegLocator locator, MediaSettings settings) {
@@ -182,7 +184,7 @@ public final class VideoConverter {
 
             Container container = detect(input);
             if (container == null) {
-                return Conversion.failure("not a supported video container (mp4/mov, webm/mkv, gif or avi): "
+                return Conversion.failure("not a supported video container (mp4/mov/avif, webm/mkv, gif, avi or webp): "
                         + input.getFileName());
             }
 
@@ -197,7 +199,11 @@ public final class VideoConverter {
             }
 
             try {
-                return run(ffmpeg.get(), input, outDir, limits, trim, extraInputOptions);
+                Conversion done = run(ffmpeg.get(), input, outDir, limits, trim, extraInputOptions);
+                if (!done.ok() && container == Container.WEBP && animatedWebp(input))
+                    return Conversion.failure("this server's ffmpeg cannot read animated WebP (newer ffmpeg builds can); "
+                            + "convert it to GIF first");
+                return done;
             } finally {
                 SLOT.release();
             }
@@ -414,6 +420,17 @@ public final class VideoConverter {
      * an upload happened to carry - the whole point is to reject a text file renamed {@code .mp4} before
      * ffmpeg ever sees it.
      */
+    /** A WebP with the VP8X animation flag: older ffmpeg (6.x) has no decoder for those. */
+    static boolean animatedWebp(Path input) {
+        try (InputStream in = Files.newInputStream(input)) {
+            byte[] head = in.readNBytes(21);
+            return head.length >= 21 && head[12] == 'V' && head[13] == 'P' && head[14] == '8' && head[15] == 'X'
+                    && (head[20] & 0x02) != 0;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
     public static Container detect(Path input) throws IOException {
         byte[] head = new byte[12];
         int read;
@@ -438,6 +455,11 @@ public final class VideoConverter {
         if (read >= 12 && head[0] == 'R' && head[1] == 'I' && head[2] == 'F' && head[3] == 'F'
                 && head[8] == 'A' && head[9] == 'V' && head[10] == 'I' && head[11] == ' ') {
             return Container.AVI;
+        }
+
+        if (read >= 12 && head[0] == 'R' && head[1] == 'I' && head[2] == 'F' && head[3] == 'F'
+                && head[8] == 'W' && head[9] == 'E' && head[10] == 'B' && head[11] == 'P') {
+            return Container.WEBP;
         }
 
         return null;

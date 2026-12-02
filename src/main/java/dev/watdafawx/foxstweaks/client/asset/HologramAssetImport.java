@@ -120,14 +120,6 @@ public final class HologramAssetImport {
                     return;
                 }
             } else if (!loaded.model) {
-                if (isWebp(data)) {
-                    String msg = "WebP is not supported in game. Convert to PNG or GIF, or use the web editor.";
-                    Minecraft.getInstance().execute(() -> {
-                        BUSY.set(false);
-                        listener.done(false, msg);
-                    });
-                    return;
-                }
                 HologramAssetFit.DecodedAnimation anim = null;
                 try {
                     anim = HologramAssetFit.decodeAnimation(data);
@@ -279,7 +271,7 @@ public final class HologramAssetImport {
         byte[] bytes = Files.readAllBytes(path);
         boolean video = isVideo(name, bytes);
         if (video && bytes.length > AssetLimits.MAX_BYTES)
-            throw new IOException("Video is over the 16 MiB upload limit");
+            throw new IOException(isWebp(bytes) ? "WebP over 16 MiB: convert it to GIF or PNG first" : "Video is over the 16 MiB upload limit");
         return new Loaded(name, bytes, video);
     }
 
@@ -311,7 +303,7 @@ public final class HologramAssetImport {
                     name = "download";
                 boolean video = isVideo(name, bytes);
                 if (video && bytes.length > AssetLimits.MAX_BYTES)
-                    throw new IOException("Video is over the 16 MiB upload limit");
+                    throw new IOException(isWebp(bytes) ? "WebP over 16 MiB: convert it to GIF or PNG first" : "Video is over the 16 MiB upload limit");
                 return new Loaded(name, bytes, video);
             }
         } catch (InterruptedException e) {
@@ -334,6 +326,9 @@ public final class HologramAssetImport {
         if (b.length >= 12 && b[4] == 'f' && b[5] == 't' && b[6] == 'y' && b[7] == 'p')
             return true;
         if (b.length >= 4 && (b[0] & 0xFF) == 0x1A && (b[1] & 0xFF) == 0x45 && (b[2] & 0xFF) == 0xDF && (b[3] & 0xFF) == 0xA3)
+            return true;
+        // WebP (and AVIF, an ftyp file, above): Java has no decoder, so the server's ffmpeg converts them like a video.
+        if (isWebp(b))
             return true;
         return b.length >= 12 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F' && b[8] == 'A' && b[9] == 'V'
                 && b[10] == 'I';

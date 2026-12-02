@@ -185,6 +185,18 @@ public final class HologramGrab {
         }
     }
 
+    /** Part index whose block, state and contents the next grab replaces (Re-grab), or -1 to add new parts. */
+    private static int recaptureIndex = -1;
+
+    /** Grab for Re-grab: the first block picked replaces part {@code index}'s block and saved contents; its pose stays. */
+    public static void beginRecapture(HologramScreen sourceEditor, net.minecraft.client.gui.screens.Screen returnTo, int index) {
+        begin(sourceEditor, returnTo);
+        if (!active)
+            return;
+        recaptureIndex = index;
+        setStatus("Re-grab: click the block to copy into this part", CYAN);
+    }
+
     public static boolean isActive() {
         return active;
     }
@@ -247,12 +259,17 @@ public final class HologramGrab {
         List<HologramLayer> result = new ArrayList<>(grabbed.size());
         for (GrabbedEntry e : grabbed)
             result.add(e.layer());
+        int recapture = recaptureIndex;
         resetState();
 
         Minecraft mc = Minecraft.getInstance();
         if (target != null && mc.level != null && mc.player != null) {
             mc.setScreen(back);
-            if (!result.isEmpty())
+            if (recapture >= 0) {
+                HologramLayer block = result.stream().filter(l -> l.kind() == HologramLayer.Kind.BLOCK).findFirst().orElse(null);
+                if (block != null)
+                    target.recaptureLayer(recapture, block);
+            } else if (!result.isEmpty())
                 target.addGrabbedLayers(result);
         }
     }
@@ -275,6 +292,7 @@ public final class HologramGrab {
     }
 
     private static void resetState() {
+        recaptureIndex = -1;
         active = false;
         editor = null;
         returnScreen = null;

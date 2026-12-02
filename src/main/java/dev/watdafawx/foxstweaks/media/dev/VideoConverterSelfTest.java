@@ -80,6 +80,37 @@ public final class VideoConverterSelfTest {
         checkFrameCap(video, temp);
         checkByteCap(video, temp);
         checkTimeout(ffmpeg.get(), video, temp);
+        checkWebp(ffmpeg.get(), temp);
+    }
+
+    /** Still WebP converts like a one-frame video; animated WebP either converts or fails with a clear message. */
+    private static void checkWebp(FfmpegLocator.Ffmpeg ffmpeg, Path temp) throws Exception {
+        VideoConverter converter = new VideoConverter(new FfmpegLocator(""), new MediaSettings(true, "", 60));
+        for (boolean animated : new boolean[] { false, true }) {
+            String name = animated ? "animated WebP" : "still WebP";
+            Path webp = temp.resolve(animated ? "anim.webp" : "still.webp");
+            List<String> args = animated
+                    ? List.of("-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
+                            "-i", "testsrc=size=160x120:rate=10:duration=1", "-c:v", "libwebp", "-loop", "0", webp.toString())
+                    : List.of("-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
+                            "-i", "testsrc=size=160x120:rate=1:duration=1", "-frames:v", "1", "-c:v", "libwebp", webp.toString());
+            int exit = runProcess(ffmpeg.path(), args, temp.resolve("webp.log"));
+            if (exit != 0 || !Files.isRegularFile(webp)) {
+                skip(name + " import", "this ffmpeg cannot encode WebP (no libwebp)");
+                continue;
+            }
+            if (VideoConverter.detect(webp) == VideoConverter.Container.WEBP)
+                pass(name + " is detected as WEBP", webp.getFileName().toString());
+            else
+                fail(name + " is detected as WEBP", String.valueOf(VideoConverter.detect(webp)));
+            var result = converter.convert(webp, temp.resolve(animated ? "out-anim-webp" : "out-webp"), VideoConverter.Limits.DEFAULTS);
+            if (result.ok() && !result.frames().isEmpty())
+                pass(name + " converts", result.frames().size() + " frames, " + result.width() + "x" + result.height());
+            else if (animated && result.error() != null && result.error().contains("animated WebP"))
+                pass(name + " fails with a clear message on this ffmpeg", result.error());
+            else
+                fail(name + " converts", String.valueOf(result));
+        }
     }
 
     private static void checkLocatorCache(FfmpegLocator locator, FfmpegLocator.Ffmpeg found) {

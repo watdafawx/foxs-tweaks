@@ -8,6 +8,7 @@ import dev.watdafawx.foxstweaks.hologram.HologramGroup;
 import dev.watdafawx.foxstweaks.hologram.HologramImage;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
 import dev.watdafawx.foxstweaks.hologram.HologramLookStore;
+import dev.watdafawx.foxstweaks.hologram.HologramModelSettings;
 import dev.watdafawx.foxstweaks.hologram.HologramSpec;
 import dev.watdafawx.foxstweaks.hologram.HologramStructure;
 import dev.watdafawx.foxstweaks.hologram.HologramText;
@@ -995,6 +996,12 @@ public final class HologramCreatorScreen extends Screen {
                 "Paste hologram: replace what is open with the copied hologram (undo brings it back)", () -> {
             this.editor.creatorPasteHologram();
             toast("Pasted hologram");
+        }));
+        out.add(new MenuItem("Revert to saved", false, this.editor.creatorChangedSinceOpen(),
+                "Revert to saved: go back to how the hologram was when you opened the editor (undo brings your changes back)", () -> {
+            this.editor.creatorRevertToSaved();
+            this.expanded = -1;
+            toast("Reverted to saved");
         }));
         int rep = HologramClipboard.repeat();
         out.add(new MenuItem("Wand paste ×" + rep, rep > 1, true,
@@ -2984,6 +2991,7 @@ public final class HologramCreatorScreen extends Screen {
             y = renderTiles(g, mx, my, effects, FX_TILES, cx, y, cw, 4, true);
         y = section(g, mx, my, Section.MOTION, "MOTION", cx, y, cw);
         if (!collapsed.contains(Section.MOTION)) {
+            y = renderMotionPresets(g, mx, my, effects, cx, y, cw);
             y = renderTiles(g, mx, my, effects, MOTION_TILES, cx, y, cw, 5, false);
             if (layer.kind() == HologramLayer.Kind.ENTITY)
                 y = renderTiles(g, mx, my, effects, HologramEntityLife.offered(layer.id()).toArray(HologramEffect.Type[]::new), cx, y, cw, 5, false);
@@ -3070,8 +3078,16 @@ public final class HologramCreatorScreen extends Screen {
         if (!collapsed.contains(Section.FX))
             y = renderTiles(g, mx, my, effects, FX_TILES, x, y, w, 4, true);
         y = section(g, mx, my, Section.MOTION, "MOTION", x, y, w);
-        if (!collapsed.contains(Section.MOTION))
+        if (!collapsed.contains(Section.MOTION)) {
+            y = renderMotionPresets(g, mx, my, effects, x, y, w);
             y = renderTiles(g, mx, my, effects, MOTION_TILES, x, y, w, 5, false);
+            // mob animations of the mobs in this group (the renderer passes a group's entity animations down to them)
+            HologramEffect.Type[] mobAnims = this.editor.creatorLayers().stream()
+                    .filter(l -> l.kind() == HologramLayer.Kind.ENTITY && gid.equals(l.groupId()))
+                    .flatMap(l -> HologramEntityLife.offered(l.id()).stream()).distinct().toArray(HologramEffect.Type[]::new);
+            if (mobAnims.length > 0)
+                y = renderTiles(g, mx, my, effects, mobAnims, x, y, w, 5, false);
+        }
         y = section(g, mx, my, Section.STACK, "STACK  " + stackCount(effects) + "/" + HologramSpec.MAX_EFFECTS, x, y, w);
         if (!collapsed.contains(Section.STACK))
             y = renderStack(g, mx, my, effects, x, y, w, clipTop, clipBottom);
@@ -3282,10 +3298,11 @@ public final class HologramCreatorScreen extends Screen {
                 this.editor.creatorUpdateLayer(sel, l -> l.withModel(l.model().withPlayback(next, l.model().speed(), l.model().start())));
             }).tooltip = "Click to cycle: loop, once, ping-pong";
             y = slider(g, mx, my, x + cw + 4, y, w - cw - 4, "Speed", String.format(Locale.ROOT, "%.1f\u00D7", m.speed()),
-                    (m.speed() + 4.0F) / 8.0F, ACCENT, false,
+                    Mth.clamp((m.speed() + 4.0F) / 8.0F, 0.0F, 1.0F), ACCENT, false,
                     v -> setModelSpeed(sel, round((float) v * 8.0F - 4.0F, 0.1F)),
-                    d -> setModelSpeed(sel, Mth.clamp(layer.model().speed() + (float) d * wheelStep(0.1F), -4.0F, 4.0F)),
-                    "Playback speed. Negative runs backwards.", new Num(-4, 4, m.speed(), nv -> setModelSpeed(sel, (float) nv)));
+                    d -> setModelSpeed(sel, Mth.clamp(layer.model().speed() + (float) d * wheelStep(0.1F), -8.0F, 8.0F)),
+                    "Playback speed. Negative runs backwards (drag covers -4 to 4, scroll or type up to 8).",
+                    new Num(-8, 8, m.speed(), nv -> setModelSpeed(sel, (float) nv)));
         }
         if (!names.isEmpty()) {
             y = slider(g, mx, my, x, y, w, "Start", String.format(Locale.ROOT, "%.1f s", m.start()),
@@ -3295,11 +3312,12 @@ public final class HologramCreatorScreen extends Screen {
                     "Start offset: how many seconds into the animation it begins (drag covers 0-60 s, scroll up to 600 s)",
                     new Num(0, 600, m.start(), nv -> setModelStart(sel, (float) nv)));
         }
-        y = slider(g, mx, my, x, y, w, "Height", m.height() <= 0.0F ? "native" : String.format(Locale.ROOT, "%.2f", m.height()),
-                m.height() / 16.0F, ACCENT, false,
+        y = slider(g, mx, my, x, y, w, "Tall", m.height() <= 0.0F ? "native" : String.format(Locale.ROOT, "%.2f", m.height()),
+                Math.min(1.0F, m.height() / 16.0F), ACCENT, false,
                 v -> setModelHeight(sel, round((float) v * 16.0F, 0.25F)),
-                d -> setModelHeight(sel, Mth.clamp(layer.model().height() + (float) d * wheelStep(0.25F), 0.0F, 16.0F)),
-                "Height in blocks. 0 keeps the model's own size.", new Num(0, 16, m.height(), nv -> setModelHeight(sel, (float) nv)));
+                d -> setModelHeight(sel, Mth.clamp(layer.model().height() + (float) d * wheelStep(0.25F), 0.0F, HologramModelSettings.MAX_HEIGHT)),
+                "Tall: height in blocks. 0 keeps the model's own size (drag covers 0-16, scroll or type up to 32).",
+                new Num(0, HologramModelSettings.MAX_HEIGHT, m.height(), nv -> setModelHeight(sel, (float) nv)));
         return y;
     }
 
@@ -4113,6 +4131,21 @@ public final class HologramCreatorScreen extends Screen {
 
     /** Editable blockstate properties of a BLOCK layer right inside Creator SHAPE. */
     private int renderBlockShape(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
+        // Re-grab: copy a block (and what it holds: chest items, sign text) from the world into this part, pose kept.
+        int hw = (w - 4) / 2;
+        boolean hasData = !layer.data().isEmpty();
+        chip(g, mx, my, x, y, hw, "Re-grab", false, () -> this.editor.creatorRecapture(this)).tooltip =
+                "Re-grab: click a block in the world to copy it and its contents (chest items, sign text) into this part. "
+                        + "Place, size and effects stay.";
+        chip(g, mx, my, x + hw + 4, y, w - hw - 4, hasData ? "Clear data (" + layer.data().sizeInBytes() + " B)" : "No data", false, () -> {
+            if (layer.data().isEmpty())
+                return;
+            this.editor.creatorPushUndo();
+            this.editor.creatorUpdateLayer(sel, l -> l.withData(new net.minecraft.nbt.CompoundTag()));
+            toast("Cleared saved contents");
+        }).tooltip = hasData ? "Clear data: forget the saved contents (chest items, sign text); the block stays"
+                : "No data: this part has no saved contents";
+        y += ROW + 2;
         var state = dev.watdafawx.foxstweaks.hologram.HologramStates.resolve(layer.id(), layer.props());
         if (state == null)
             return y;
@@ -4620,6 +4653,40 @@ public final class HologramCreatorScreen extends Screen {
     }
 
     // ---- FX / motion tiles ----
+
+    /**
+     * One-click motion combos (Float, Coin, ...): the preset's motion replaces the target's motion; look FX, colour and
+     * mob animations stay. A lit chip means the stack's motion is exactly that preset.
+     */
+    private int renderMotionPresets(GuiGraphics g, int mx, int my, List<HologramEffect> effects, int x, int y, int w) {
+        String[] names = HologramEffect.PRESETS;
+        int cols = 3;
+        int cw = (w - 4 * (cols - 1)) / cols;
+        List<HologramEffect> motion = effects.stream().filter(e -> e.type().isMotion()).toList();
+        for (int i = 0; i < names.length; i++) {
+            String name = names[i];
+            int cx = x + (i % cols) * (cw + 4);
+            int cy = y + (i / cols) * (ROW + 2);
+            boolean on = !motion.isEmpty() && motion.equals(HologramEffect.preset(name));
+            chip(g, mx, my, cx, cy, cw, "~" + name, on, () -> applyMotionPreset(name)).tooltip =
+                    "Motion preset: " + name + " - replaces the motion, keeps the look and colour";
+        }
+        return y + ((names.length + cols - 1) / cols) * (ROW + 2) + 2;
+    }
+
+    private void applyMotionPreset(String name) {
+        List<HologramEffect> next = new ArrayList<>();
+        for (HologramEffect e : this.editor.creatorEffects())
+            if (!e.type().isMotion())
+                next.add(e);
+        for (HologramEffect e : HologramEffect.preset(name))
+            if (next.size() < HologramSpec.MAX_EFFECTS)
+                next.add(e);
+        this.editor.creatorPushUndo();
+        this.editor.creatorSetEffects(next, HologramMultiEdit.Effects.MOTION);
+        this.expanded = -1;
+        toast("Motion: " + name);
+    }
 
     private int renderTiles(GuiGraphics g, int mx, int my, List<HologramEffect> effects, HologramEffect.Type[] types,
                             int x, int y, int w, int cols, boolean single) {
@@ -5137,6 +5204,11 @@ public final class HologramCreatorScreen extends Screen {
         }
         if (this.simple && this.tlOpen && tlMenuClickOutside(mx, my))
             return true;
+        if (this.simple && this.tlOpen && button == 2 && mx >= this.tlLaneX && mx < this.tlLaneX + this.tlLaneW
+                && my >= this.tlRulerY && my < this.dockY + this.dockH) {
+            this.tlPanning = true;
+            return true;
+        }
         if (this.groupBox.visible && this.groupBox.isMouseOver(mx, my)) {
             setFocused(this.groupBox);
             this.groupBox.setFocused(true);
@@ -5238,6 +5310,10 @@ public final class HologramCreatorScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        if (this.tlPanning) {
+            tlPan(-dx / Math.max(1, this.tlLaneW) * (tlV1() - tlV0()));
+            return true;
+        }
         if (this.activeDrag != null) {
             this.activeDrag.at(mx, my);
             return true;
@@ -5259,6 +5335,7 @@ public final class HologramCreatorScreen extends Screen {
 
     @Override
     public boolean mouseReleased(double mx, double my, int button) {
+        this.tlPanning = false;
         if (this.tlNarrowOnRelease != null) {
             Runnable narrow = this.tlNarrowOnRelease;
             this.tlNarrowOnRelease = null;
@@ -5297,6 +5374,7 @@ public final class HologramCreatorScreen extends Screen {
     public boolean mouseScrolled(double mx, double my, double sx, double sy) {
         if (sy == 0)
             return false;
+        this.tlWheelX = mx;
         // Most specific first: a slider under the mouse beats the panel scroll that contains it.
         Hit best = null;
         for (int i = this.hits.size() - 1; i >= 0; i--) {
@@ -5640,6 +5718,10 @@ public final class HologramCreatorScreen extends Screen {
     private int tlLaneX, tlLaneW;
     /** Zoomed view of the clip ("Fit"); NaN = the whole clip. */
     private float tlView0 = Float.NaN, tlView1 = Float.NaN;
+    /** Mouse x of the last wheel event (zoom anchors there), the ruler's top, and a middle-drag pan in progress. */
+    private double tlWheelX;
+    private int tlRulerY;
+    private boolean tlPanning;
     /** Drag box over the lanes, in screen pixels; null when not boxing. */
     @Nullable
     private int[] tlBoxRect;
@@ -6501,6 +6583,83 @@ public final class HologramCreatorScreen extends Screen {
             this.tlView1 = Math.min(tlLength(), this.tlView0 + 0.5F);
     }
 
+    /** Wheel over the ruler or a lane: scrub the playhead; Ctrl zooms around the mouse, Shift pans. */
+    private void tlWheel(double d) {
+        if (devCtrl || hasControlDown()) {
+            double t = tlTimeAtRaw(this.tlWheelX);
+            tlZoom(t, d > 0 ? 0.8F : 1.25F);
+        } else if (tlShift()) {
+            tlPan(-d * (tlV1() - tlV0()) * 0.1);
+        } else {
+            tlSeek(tlNow() + d * 0.1);
+        }
+    }
+
+    /** Clip time under screen x, without snapping. */
+    private double tlTimeAtRaw(double ax) {
+        float v0 = tlV0(), v1 = tlV1();
+        return Mth.clamp(v0 + (ax - this.tlLaneX) / Math.max(1, this.tlLaneW) * (v1 - v0), 0.0, tlLength());
+    }
+
+    /** Zoom the ruler by {@code factor} (below 1 = in) keeping time {@code t} where it is; out to the whole clip resets. */
+    private void tlZoom(double t, float factor) {
+        float len = tlLength();
+        float v0 = tlV0(), v1 = tlV1();
+        float span = Mth.clamp((v1 - v0) * factor, 0.25F, len);
+        if (span >= len - 1.0E-3F) {
+            this.tlView0 = this.tlView1 = Float.NaN;
+            return;
+        }
+        double rel = (t - v0) / Math.max(1.0E-3F, v1 - v0);
+        float nv0 = (float) (t - rel * span);
+        nv0 = Mth.clamp(nv0, 0.0F, len - span);
+        this.tlView0 = nv0;
+        this.tlView1 = nv0 + span;
+    }
+
+    /** Slide a zoomed ruler by {@code dt} seconds (no effect on the whole-clip view). */
+    private void tlPan(double dt) {
+        if (!tlZoomed())
+            return;
+        float len = tlLength();
+        float span = tlV1() - tlV0();
+        float nv0 = Mth.clamp((float) (tlV0() + dt), 0.0F, Math.max(0.0F, len - span));
+        this.tlView0 = nv0;
+        this.tlView1 = nv0 + span;
+    }
+
+    /** Keep a zoomed ruler showing the playhead after a jump. */
+    private void tlFollow(double t) {
+        if (!tlZoomed() || (t >= tlV0() && t <= tlV1()))
+            return;
+        float span = tlV1() - tlV0();
+        tlPan(t - span / 2.0 - tlV0());
+    }
+
+    /** Playhead to the previous/next key time (of the selected target's lanes when it has keys, else of any). */
+    private void tlJumpKey(int dir) {
+        HologramTimeline tl = tlBase();
+        double now = tlNow();
+        double best = Double.NaN;
+        for (HologramTimeline.Track t : tl.tracks())
+            for (HologramTimeline.Key k : t.keys()) {
+                double kt = k.time();
+                if (dir > 0 ? kt > now + 1.0E-4 && (Double.isNaN(best) || kt < best)
+                        : kt < now - 1.0E-4 && (Double.isNaN(best) || kt > best))
+                    best = kt;
+            }
+        if (Double.isNaN(best)) {
+            toast(dir > 0 ? "No key after the playhead" : "No key before the playhead");
+            return;
+        }
+        tlJump(best);
+    }
+
+    private void tlJump(double t) {
+        tlSeek(t);
+        tlFollow(t);
+    }
+
     /** Screen x of clip time {@code t} on the lanes. */
     private int tlX(double t) {
         float v0 = tlV0(), v1 = tlV1();
@@ -6924,10 +7083,11 @@ public final class HologramCreatorScreen extends Screen {
                 small(g, lbl, tx + 2 + this.font.width(lbl) * 3 / 8, y + 1, MUTED);
         }
         Hit ruler = hit(laneX - 3, y, laneW + 6, 10);
-        ruler.tooltip = "Scrub: drag to move the playhead, scroll to step";
+        this.tlRulerY = y;
+        ruler.tooltip = "Scrub: drag to move the playhead, scroll to step. Ctrl+scroll zooms, Shift+scroll or middle-drag pans";
         ruler.noUndo = true;
         ruler.drag = (ax, ay) -> tlSeek(tlTimeAt(ax));
-        ruler.wheel = d -> tlSeek(tlNow() + d * wheelStep(0.1F));
+        ruler.wheel = this::tlWheel;
         y += 11;
 
         List<HologramLayer> layers = this.editor.creatorLayers();
@@ -7109,7 +7269,7 @@ public final class HologramCreatorScreen extends Screen {
         lane.tooltip = "Lane: " + owner + " " + label + ". Click moves the playhead; Shift-drag to box select keys";
         lane.noUndo = true;
         lane.drag = tlLaneDrag(select);
-        lane.wheel = d -> tlSeek(tlNow() + d * wheelStep(0.1F));
+        lane.wheel = this::tlWheel;
         List<TlRef> selection = tlSelection(tl);
         // Tint keys: the band between keys shows the colour they fade through.
         if (prop == HologramTimeline.Prop.TINT && track.keys().size() > 0) {
@@ -7653,6 +7813,19 @@ public final class HologramCreatorScreen extends Screen {
             tlKey();
             return true;
         }
+        // , and . jump between keys; with Shift they step one game tick (0.05 s). Home / End: start / end of the clip.
+        if (key == GLFW.GLFW_KEY_COMMA || key == GLFW.GLFW_KEY_PERIOD) {
+            int dir = key == GLFW.GLFW_KEY_PERIOD ? 1 : -1;
+            if (shift)
+                tlJump(Mth.clamp(tlNow() + dir * 0.05, 0.0, tlLength()));
+            else
+                tlJumpKey(dir);
+            return true;
+        }
+        if (key == GLFW.GLFW_KEY_HOME || key == GLFW.GLFW_KEY_END) {
+            tlJump(key == GLFW.GLFW_KEY_HOME ? 0.0 : tlLength());
+            return true;
+        }
         HologramTimeline tl = tlBase();
         boolean any = !tlSelection(tl).isEmpty();
         if ((key == GLFW.GLFW_KEY_DELETE || key == GLFW.GLFW_KEY_BACKSPACE) && any) {
@@ -7721,6 +7894,41 @@ public final class HologramCreatorScreen extends Screen {
     /** Hold Shift for the strip's clicks and drags (box select, Shift-click, free drags). */
     public static void devShift(boolean on) {
         devShift = on;
+    }
+
+    private static boolean devCtrl;
+
+    /** Dev checks: pretend Ctrl is held (timeline zoom). */
+    public static void devCtrl(boolean on) {
+        devCtrl = on;
+    }
+
+    /** Dev checks: one wheel notch over the control under {@code prefix}, at fraction {@code frac} of its width. */
+    public boolean devWheel(String prefix, double d, double frac) {
+        for (int i = this.hits.size() - 1; i >= 0; i--) {
+            Hit h = this.hits.get(i);
+            if (h.tooltip != null && h.tooltip.startsWith(prefix) && h.wheel != null) {
+                double cx = h.x + frac * h.w, cy = h.y + h.h / 2.0;
+                return h.contains(cx, cy) && mouseScrolled(cx, cy, 0, d);
+            }
+        }
+        return false;
+    }
+
+    /** Dev checks: middle-button drag across the control under {@code prefix} from one width fraction to another. */
+    public boolean devMiddleDrag(String prefix, double fromFrac, double toFrac) {
+        for (int i = this.hits.size() - 1; i >= 0; i--) {
+            Hit h = this.hits.get(i);
+            if (h.tooltip != null && h.tooltip.startsWith(prefix)) {
+                double cy = h.y + h.h / 2.0, x0 = h.x + fromFrac * h.w, x1 = h.x + toFrac * h.w;
+                if (!mouseClicked(x0, cy, 2) || !this.tlPanning)
+                    return false;
+                mouseDragged(x1, cy, 2, x1 - x0, 0);
+                mouseReleased(x1, cy, 2);
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Presses a key with modifiers through keyPressed, as the keyboard would. */

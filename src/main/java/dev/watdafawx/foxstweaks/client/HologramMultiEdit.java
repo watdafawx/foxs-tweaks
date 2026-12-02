@@ -42,7 +42,9 @@ final class HologramMultiEdit {
         /** The primary's whole stack replaces theirs (pasting a stack, a saved look). */
         ALL,
         /** The primary's look FX replace theirs; their motion stays (a built-in look). */
-        FX
+        FX,
+        /** The primary's motion replaces theirs; their FX, colour and mob animations stay (a motion preset). */
+        MOTION
     }
 
     /** What one edit changed. Null / false members were not touched. */
@@ -245,6 +247,16 @@ final class HologramMultiEdit {
                         next.add(e);
                 for (HologramEffect e : target)
                     if (!e.type().isFx())
+                        next.add(e);
+                yield next;
+            }
+            case MOTION -> {
+                List<HologramEffect> next = new ArrayList<>();
+                for (HologramEffect e : target)
+                    if (!e.type().isMotion())
+                        next.add(e);
+                for (HologramEffect e : now)
+                    if (e.type().isMotion())
                         next.add(e);
                 yield next;
             }

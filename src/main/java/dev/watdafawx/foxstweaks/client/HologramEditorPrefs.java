@@ -81,6 +81,7 @@ public final class HologramEditorPrefs {
                 || Boolean.getBoolean("foxstweaks.hologramSimpleECheck")
                 || Boolean.getBoolean("foxstweaks.hologramSimpleFCheck")
                 || Boolean.getBoolean("foxstweaks.hologramSimpleGCheck")
+                || Boolean.getBoolean("foxstweaks.hologramSimpleHCheck")
                 || Boolean.getBoolean("foxstweaks.hologramTimeline2Check")
                 || Boolean.getBoolean("foxstweaks.hologramTimeline3Check"))
             return simpleEditor;

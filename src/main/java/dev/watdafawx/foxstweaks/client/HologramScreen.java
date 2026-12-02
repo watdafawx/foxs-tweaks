@@ -1954,6 +1954,23 @@ public class HologramScreen extends Screen {
     }
 
     /** Appends layers grabbed from the world, stacking them on top and recording one undo step. */
+    /**
+     * Re-grab: part {@code index} takes the grabbed block, its state and its saved contents (chest items, sign text);
+     * its place, size, effects and group stay. One undo step.
+     */
+    public void recaptureLayer(int index, HologramLayer grabbed) {
+        if (index < 0 || index >= this.layers.size() || grabbed.kind() != HologramLayer.Kind.BLOCK)
+            return;
+        pushUndo();
+        HologramLayer old = this.layers.get(index);
+        this.layers.set(index, old.withContent(HologramLayer.Kind.BLOCK, grabbed.id(), grabbed.props(), grabbed.data()));
+        this.targetKind = TargetKind.LAYER;
+        this.selectedLayer = index;
+        syncPickerToSelection();
+        rebuildInspector();
+        refresh();
+    }
+
     public void addGrabbedLayers(List<HologramLayer> grabbed) {
         if (grabbed == null || grabbed.isEmpty() || this.layers.size() >= HologramLayer.MAX_LAYERS)
             return;
@@ -4117,6 +4134,14 @@ public class HologramScreen extends Screen {
         refresh();
     }
 
+    /** Re-grab for the selected block part, coming back to {@code returnTo}. */
+    void creatorRecapture(Screen returnTo) {
+        if (this.targetKind != TargetKind.LAYER || currentLayer() == null || currentLayer().kind() != HologramLayer.Kind.BLOCK)
+            return;
+        commitInlineBox();
+        HologramGrab.beginRecapture(this, returnTo, this.selectedLayer);
+    }
+
     /** Grab from world, coming back to {@code returnTo} (the Creator) instead of this screen. */
     void creatorGrab(Screen returnTo) {
         if (this.layers.size() >= HologramLayer.MAX_LAYERS)
@@ -4155,6 +4180,18 @@ public class HologramScreen extends Screen {
 
     boolean creatorCanPasteHologram() {
         return HologramClipboard.has();
+    }
+
+    /** True while the editor holds something other than what was opened. */
+    boolean creatorChangedSinceOpen() {
+        return !buildSpec().equals(this.initialSpec);
+    }
+
+    /** Back to what was opened, as one undo step; the editor stays open and the selection is reset. */
+    void creatorRevertToSaved() {
+        this.multi.clear();
+        this.multiGroups.clear();
+        revertToSaved();
     }
 
     void creatorPasteHologram() {

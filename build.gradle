@@ -301,6 +301,14 @@ neoForge {
                 systemProperty 'foxstweaks.multiPrimaryOnly', 'true'
         }
 
+        // Dev-only check of the batch-H simple Creator features (client/dev/HologramSimpleHCheck): motion presets, group mob
+        // animations, Revert to saved, timeline key jumps / zoom / pan, model height to 32, Re-grab and Clear data.
+        hologramSimpleHCheck {
+            client()
+            gameDirectory = file('run-hologram-simple-h')
+            systemProperty 'foxstweaks.hologramSimpleHCheck', 'true'
+        }
+
         // Dev-only check of player-attached holograms (client/dev/HologramAttachCheck): attach, 1st-person hide,
         // 3rd-person render + tracking, follow modes, Overworld->Nether travel, detach.
         hologramAttachCheck {
