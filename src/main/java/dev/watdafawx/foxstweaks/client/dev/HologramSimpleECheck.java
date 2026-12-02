@@ -690,6 +690,8 @@ public final class HologramSimpleECheck {
             float[] h = creator().devCurveHandles();
             check("y1 typed 9 clamps to 3", h != null && nearF(h[1], 3.0F), handles());
             check("clamp toast for y1", String.valueOf(creator().devToast()).contains("limited"), String.valueOf(creator().devToast()));
+            float[] r = creator().devCurveRange();
+            check("the curve graph grows to show y1 = 3", r[1] >= 3.0F, r[0] + ".." + r[1]);
         });
         add(2, HologramSimpleECheck::undo);
         add(2, () -> creator().devOpenNumber("Curve y2", 0, true));
@@ -697,6 +699,8 @@ public final class HologramSimpleECheck {
         add(4, () -> {
             float[] h = creator().devCurveHandles();
             check("y2 typed -7 clamps to -2", h != null && nearF(h[3], -2.0F), handles());
+            float[] r = creator().devCurveRange();
+            check("the curve graph grows to show y2 = -2", r[0] <= -2.0F, r[0] + ".." + r[1]);
         });
         add(2, HologramSimpleECheck::undo);
         add(4, () -> check("clamps left the curves as they were", count(0, HologramTimeline.Ease.EASE_OUT) == 7 && count(2, HologramTimeline.Ease.LINEAR) == 7,

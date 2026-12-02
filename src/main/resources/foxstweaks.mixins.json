@@ -49,6 +49,7 @@
     "SkewerRecipesMixin"
   ],
   "client": [
+    "HologramToastDeferMixin",
     "ChannelAudioTapMixin",
     "SoundEngineAudioTapMixin",
     "Ae2EmiQuickFillMixin",

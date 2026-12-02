@@ -390,6 +390,27 @@ public final class HologramTimeline2Check {
             check("strip still open after the box's Esc", creator().devTimelineOpen(), "closed");
         });
 
+        // ---- bad text stays open and red; an out-of-range time is clamped to the clip ----
+        add(2, () -> click("Key time:"));
+        add(2, () -> check("type abc + Enter", creator().devTypeBox("abc", true), "box not focused"));
+        add(3, () -> {
+            var tint = track(uid(0), HologramTimeline.Prop.TINT, 0);
+            check("bad time text keeps the box open and red", creator().devBoxOpen() && creator().devBoxInvalid(), "open=" + creator().devBoxOpen());
+            check("bad time text changes nothing", tint != null && near(tint.keys().get(1).time(), 2.5F), keys(tint));
+        });
+        add(2, () -> check("type 999 + Enter", creator().devTypeBox("999", true), "box not focused"));
+        add(4, () -> {
+            var tint = track(uid(0), HologramTimeline.Prop.TINT, 0);
+            check("a time past the clip is limited, with a toast", String.valueOf(creator().devToast()).contains("limited") && !creator().devBoxOpen(),
+                    creator().devToast());
+            check("the key stays inside the clip", tint != null && tint.keys().stream().allMatch(k -> k.time() <= 60F), keys(tint));
+            creator().editor().undo();
+        });
+        add(4, () -> {
+            var tint = track(uid(0), HologramTimeline.Prop.TINT, 0);
+            check("undo puts the key back at 2.5 s", tint != null && near(tint.keys().get(1).time(), 2.5F), keys(tint));
+        });
+
         // ---- copy / paste onto the other part ----
         add(2, () -> click("Track key at 0.00 s on " + name(0) + " Tint"));
         add(2, () -> {

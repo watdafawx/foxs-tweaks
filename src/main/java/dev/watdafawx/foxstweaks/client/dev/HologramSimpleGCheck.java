@@ -523,13 +523,18 @@ public final class HologramSimpleGCheck {
         // right-click on a selected row removes the whole selection
         select(1, 3);
         add(2, () -> check("right-click the vortex's row", creator().devPressPart(3, false, 1), "no part row"));
-        add(6, () -> check("row right-click: the whole selection goes", layers().size() == 2 && !allUids().contains(uids0.get(1)) && !allUids().contains(uids0.get(3)),
+        add(3, () -> check("row right-click opens the part menu, nothing removed yet", creator().devCtxMenuOpen() && layers().size() == 4,
+                creator().devCtxMenuOpen() + " " + layers().size()));
+        add(2, () -> click("Menu: Remove"));
+        add(6, () -> check("row menu Remove: the whole selection goes", layers().size() == 2 && !allUids().contains(uids0.get(1)) && !allUids().contains(uids0.get(3)),
                 allUids().toString()));
         add(2, HologramSimpleGCheck::undo);
         add(4, () -> check("row right-click: one undo brings both back", layers().size() == 4 && allUids().containsAll(uids0), allUids().toString()));
         // right-click on a row outside the selection removes only that part
         select(0, 1);
         add(2, () -> check("right-click the vortex's row (not selected)", creator().devPressPart(3, false, 1), "no part row"));
+        add(3, () -> check("the right-clicked row becomes the selection", creator().devSelectionCount() == 1, String.valueOf(creator().devSelectionCount())));
+        add(2, () -> click("Menu: Remove"));
         add(6, () -> check("row right-click on an unselected row: only that part goes", layers().size() == 3 && allUids().containsAll(uids0.subList(0, 3)),
                 allUids().toString()));
         add(2, HologramSimpleGCheck::undo);

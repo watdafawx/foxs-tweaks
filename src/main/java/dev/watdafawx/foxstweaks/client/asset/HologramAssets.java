@@ -482,13 +482,54 @@ public final class HologramAssets {
             done.listener.done(lastSuccess, p.text());
     }
 
+    /** Hash -> library name, from every listing page seen this session: part rows show "cat", not "Image f5f059f0". */
+    private static final java.util.Map<String, String> NAMES = new java.util.concurrent.ConcurrentHashMap<>();
+    private static boolean namesAsked;
+
+    /** The library name of an asset, or null when no listing has mentioned it yet. */
+    @Nullable
+    public static String knownName(String hash) {
+        return hash == null ? null : NAMES.get(hash);
+    }
+
+    /**
+     * Asks once per session for the library's first page so part names can show file names. Only when no other listing
+     * is waiting, since the listing has one callback slot (the library screen's must not be taken).
+     */
+    public static void learnNames() {
+        if (namesAsked || listingCallback != null || !available())
+            return;
+        namesAsked = true;
+        requestListing(0, page -> {
+        });
+    }
+
+    private static void rememberNames(JsonObject page) {
+        if (!page.has("entries") || !page.get("entries").isJsonArray())
+            return;
+        for (var el : page.getAsJsonArray("entries")) {
+            if (!el.isJsonObject())
+                continue;
+            JsonObject e = el.getAsJsonObject();
+            if (e.has("id") && e.has("name") && NAMES.size() < 4096)
+                NAMES.put(e.get("id").getAsString(), e.get("name").getAsString());
+        }
+        dev.watdafawx.foxstweaks.hologram.HologramLayer.assetNames = HologramAssets::knownName;
+    }
+
     private static void listing(AssetPayload p) {
         Consumer<JsonObject> callback = listingCallback;
         listingCallback = null;
         if (callback == null)
             return;
         try {
-            callback.accept(JsonParser.parseString(new String(p.bytes(), StandardCharsets.UTF_8)).getAsJsonObject());
+            JsonObject page = JsonParser.parseString(new String(p.bytes(), StandardCharsets.UTF_8)).getAsJsonObject();
+            try {
+                rememberNames(page);
+            } catch (RuntimeException ignored) {
+                // names are a nicety; a page we cannot read for them still goes to the screen that asked
+            }
+            callback.accept(page);
         } catch (RuntimeException e) {
             JsonObject error = new JsonObject();
             error.addProperty("error", "Unreadable asset listing");

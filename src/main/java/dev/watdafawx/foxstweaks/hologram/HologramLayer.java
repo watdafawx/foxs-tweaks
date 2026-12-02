@@ -410,11 +410,34 @@ public record HologramLayer(
         };
     }
 
+    /**
+     * Library name of an uploaded picture or model by its hash, or null when unknown. Set by the client from the library
+     * listing; the server never knows it and keeps showing the hash.
+     */
+    public static volatile java.util.function.Function<String, String> assetNames = hash -> null;
+
+    /** "cat" for a library entry "Pets/cat.png"; null when the name is not known (yet). */
+    private String assetName() {
+        String n = assetNames.apply(this.id);
+        if (n == null || n.isBlank())
+            return null;
+        int slash = Math.max(n.lastIndexOf('/'), n.lastIndexOf('\\'));
+        if (slash >= 0)
+            n = n.substring(slash + 1);
+        int dot = n.lastIndexOf('.');
+        if (dot > 0)
+            n = n.substring(0, dot);
+        n = n.strip();
+        return n.isEmpty() ? null : n.length() > 24 ? n.substring(0, 23) + "…" : n;
+    }
+
     public String shortName() {
         if (!this.name.isEmpty())
             return this.name;
-        if (this.kind == Kind.MODEL)
-            return "Model " + (this.id.length() >= 8 ? this.id.substring(0, 8) : this.id);
+        if (this.kind == Kind.MODEL) {
+            String n = assetName();
+            return n != null ? n : "Model " + (this.id.length() >= 8 ? this.id.substring(0, 8) : this.id);
+        }
         if (this.kind == Kind.FX)
             return "Particles " + this.id;
         if (this.kind == Kind.CIRCLE)
@@ -422,11 +445,16 @@ public record HologramLayer(
         if (this.kind == Kind.PIXEL)
             return "Pixel " + this.id;
         if (this.kind == Kind.TEXT) {
-            String t = this.id.replace("\\n", " ");
+            // Tags like [c=FF3030] are formatting, not part of the name.
+            String t = HologramTextMarkup.strip(this.id).replace("\\n", " ").strip();
+            if (t.isEmpty())
+                return "Text";
             return t.length() > 18 ? t.substring(0, 17) + "…" : t;
         }
-        if (this.kind == Kind.IMAGE)
-            return "Image " + (this.id.length() >= 8 ? this.id.substring(0, 8) : this.id);
+        if (this.kind == Kind.IMAGE) {
+            String n = assetName();
+            return n != null ? n : "Image " + (this.id.length() >= 8 ? this.id.substring(0, 8) : this.id);
+        }
         if (this.kind == Kind.STRUCTURE) {
             if (!this.id.isEmpty())
                 return this.id;

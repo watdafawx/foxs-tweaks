@@ -43,6 +43,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
 
 /**
@@ -82,6 +83,8 @@ public final class HologramSimpleHCheck {
     private static String gid = "";
     private static int initialCount;
     private static int countBefore;
+    private static float scratchScale;
+    private static int undoDepth;
     private static float[] view;
     private static String clientSummary = "";
     private static HologramLayer before;
@@ -587,6 +590,69 @@ public final class HologramSimpleHCheck {
             check("Delete with no key picked says why", String.valueOf(creator().devToast()).contains("No key selected"),
                     String.valueOf(creator().devToast()));
             click("Timeline (on)");
+        });
+
+        // ================= 7d. batch 3: safer keys, part menu, one undo per wheel burst, plain names =================
+        add(2, () -> {
+            HologramCreatorScreen.devDrawer(false);
+            creator().devSelectLayer(0);
+        });
+        add(2, () -> {
+            countBefore = layers().size();
+            key(GLFW.GLFW_KEY_BACKSPACE, 0);
+        });
+        add(3, () -> {
+            check("Backspace never removes a part", layers().size() == countBefore, layers().size() + " vs " + countBefore);
+            key(GLFW.GLFW_KEY_1, 0);
+        });
+        add(2, () -> {
+            check("key 1 picks Move", creator().devGizmoMode().equals("MOVE"), creator().devGizmoMode());
+            key(GLFW.GLFW_KEY_1, 0);
+        });
+        add(2, () -> {
+            check("key 1 again hides the handles", creator().devGizmoMode().equals("OFF"), creator().devGizmoMode());
+            key(GLFW.GLFW_KEY_4, 0);
+        });
+        add(2, () -> {
+            check("key 4 no longer switches the gizmo", creator().devGizmoMode().equals("OFF"), creator().devGizmoMode());
+            key(GLFW.GLFW_KEY_2, 0);
+        });
+        add(2, () -> {
+            check("key 2 picks Rotate", creator().devGizmoMode().equals("ROTATE"), creator().devGizmoMode());
+            key(GLFW.GLFW_KEY_2, 0);
+            check("part row right-click", creator().devPressPart(0, false, 1), "no part row");
+        });
+        add(3, () -> {
+            check("right-click opens the part menu", creator().devCtxMenuOpen(), "closed");
+            check("the menu has Remove", creator().devHasTooltip("Menu: Remove"), "controls=" + creator().devTooltips());
+            check("and nothing was removed", layers().size() == countBefore, String.valueOf(layers().size()));
+            shot("simple-h-part-menu.png");
+            key(GLFW.GLFW_KEY_ESCAPE, 0);
+        });
+        add(3, () -> {
+            check("Esc closes the part menu and stays in the editor", creator() != null && !creator().devCtxMenuOpen(),
+                    String.valueOf(Minecraft.getInstance().screen));
+            HologramCreatorScreen.devDrawer(true);
+        });
+        reveal("Part size");
+        add(2, () -> {
+            scratchScale = layer(0).scale();
+            undoDepth = creator().devUndoDepth();
+            for (int i = 0; i < 3; i++)
+                creator().devWheel("Part size", 1, 0.5);
+        });
+        add(3, () -> {
+            check("three wheel notches change the size", Math.abs(layer(0).scale() - scratchScale) > 1e-4, layer(0).scale() + " vs " + scratchScale);
+            check("three quick wheel notches are one undo step", creator().devUndoDepth() == undoDepth + 1,
+                    creator().devUndoDepth() + " vs " + undoDepth);
+            undo();
+        });
+        add(3, () -> {
+            check("one undo takes all three notches back", Math.abs(layer(0).scale() - scratchScale) < 1e-4, layer(0).scale() + " vs " + scratchScale);
+            redo();
+            HologramCreatorScreen.devDrawer(false);
+            String n = HologramLayer.text("[c=FF3030]OPEN[/c]\\nlate", Map.of(), 0).shortName();
+            check("text part names drop markup and line breaks", n.equals("OPEN late"), n);
         });
 
         // ================= 7c. Esc with changes asks first =================

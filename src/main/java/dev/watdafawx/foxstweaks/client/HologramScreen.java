@@ -1620,6 +1620,16 @@ public class HologramScreen extends Screen {
         pushUndo();
     }
 
+    /** The newest undo step (identity only): lets the Creator tell whether anything was pushed since its own last step. */
+    @Nullable
+    Object creatorUndoTop() {
+        return this.undoStack.peek();
+    }
+
+    int creatorUndoDepth() {
+        return this.undoStack.size();
+    }
+
     boolean creatorCanUndo() {
         return !this.undoStack.isEmpty();
     }

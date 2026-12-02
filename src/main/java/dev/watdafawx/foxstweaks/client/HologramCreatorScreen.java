@@ -138,6 +138,16 @@ public final class HologramCreatorScreen extends Screen {
         boolean noUndo;
         /** Part of the discard prompt: the only hits that answer while it is up. */
         boolean modal;
+        /** Steps through values: a right click goes the other way ({@link #backward}). Not read from the tooltip text. */
+        boolean cycles;
+        /** The bar's "···" button: a click on it while its popover is open must not count as "outside". */
+        boolean menuToggle;
+
+        Hit cyc() {
+            this.cycles = true;
+            return this;
+        }
+
         /** Set on a slider's value text: the slider's label, so a dev check can find the number box's trigger. */
         @Nullable String numLabel;
         /** Vertical clip the hit was drawn under: a row half scrolled out must not steal clicks below it. */
@@ -307,6 +317,19 @@ public final class HologramCreatorScreen extends Screen {
     private static List<HologramEffect> stackClip;
     /** The top bar's "more" popover: open, and where its box sits (hits behind it must not fire). */
     private boolean barMenu;
+    /** A right-click menu (part rows): its entries, title and where it was opened. Null = closed. */
+    @Nullable
+    private List<MenuItem> ctxMenu;
+    private String ctxTitle = "";
+    /** Wheel undo coalescing: the control, time and undo step of the last notch. */
+    @Nullable
+    private String wheelUndoKey;
+    private long wheelUndoMs;
+    @Nullable
+    private Object wheelUndoTop;
+    /** Where the last press happened; the right-click menu opens there. */
+    private double lastMouseX, lastMouseY;
+    private int ctxAnchorX, ctxAnchorY, ctxX, ctxY, ctxW, ctxH;
     private int barMenuX, barMenuY, barMenuW, barMenuH;
     private boolean hexVisible;
     /** The text layer's own text field, shown only while a text layer's shape section is on screen. */
@@ -330,6 +353,10 @@ public final class HologramCreatorScreen extends Screen {
         this.font = HologramUiFont.font(this.minecraft.font);
         // The editor state owns the camera, preview and network; it needs its own init to have a font and minecraft.
         this.editor.init(this.minecraft, this.width, this.height);
+        // picture/model part rows show the library file name, which only a listing carries
+        if (this.editor.current().layers().stream().anyMatch(
+                l -> l.kind() == HologramLayer.Kind.IMAGE || l.kind() == HologramLayer.Kind.MODEL))
+            dev.watdafawx.foxstweaks.client.asset.HologramAssets.learnNames();
 
         // The parts list is small and the settings live in the bar at the bottom (the drawer opens on the right).
         this.leftX = 6;
@@ -657,6 +684,7 @@ public final class HologramCreatorScreen extends Screen {
         }
 
         renderBarMenu(g, mx, my);
+        renderCtxMenu(g, mx, my);
         this.hexBox.visible = this.hexVisible;
         this.textBox.visible = this.textVisible;
         this.groupBox.visible = this.groupBoxShown;
@@ -715,6 +743,8 @@ public final class HologramCreatorScreen extends Screen {
         if (this.confirmDiscard)
             return true;
         if (this.barMenu && inRect(x, y, this.barMenuX - 1, this.barMenuY - 1, this.barMenuW + 3, this.barMenuH + 2))
+            return true;
+        if (this.ctxMenu != null && inRect(x, y, this.ctxX - 1, this.ctxY - 1, this.ctxW + 2, this.ctxH + 2))
             return true;
         if (this.tlOpen && this.tlMenu != null && inRect(x, y, this.tlMenuX, this.tlMenuY, this.tlMenuW, this.tlMenuH))
             return true;
@@ -874,6 +904,7 @@ public final class HologramCreatorScreen extends Screen {
         int moreX = rx;
         button(g, mx, my, rx, y, mw, 15, "···", this.barMenu, true, () -> this.barMenu = !this.barMenu)
                 .tooltip = "More: frame camera, restart clock, editor font and size, copy and paste";
+        this.hits.get(this.hits.size() - 1).menuToggle = true;
         // Whole-hologram delete, as the Advanced footer has it; two clicks, so it is safe next to the other buttons.
         int dw = barW("Sure?", compact);
         rx -= dw + (compact ? 6 : 10);
@@ -985,6 +1016,114 @@ public final class HologramCreatorScreen extends Screen {
                 item.run().run();
             }).tooltip = it.tip();
             iy += 17;
+        }
+    }
+
+    /**
+     * Right-click on a part row: a small menu instead of removing the part at once. A row outside the selection becomes
+     * the selection first, so every entry acts on what is highlighted (the same bulk paths as the buttons and keys).
+     */
+    private void openPartMenu(int li) {
+        List<HologramLayer> layers = this.editor.creatorLayers();
+        if (li < 0 || li >= layers.size())
+            return;
+        if (!this.editor.creatorSelectionHas(li))
+            this.editor.creatorSelectLayer(li);
+        HologramLayer layer = layers.get(li);
+        int count = Math.max(1, this.editor.creatorSelectionCount());
+        boolean many = count > 1;
+        String what = many ? count + " parts" : layer.shortName();
+        List<HologramGroup> groups = this.editor.creatorGroups();
+        String own = groupOf(layer, groups);
+        List<MenuItem> items = new ArrayList<>();
+        items.add(new MenuItem("Rename (F2)", false, !many, "Rename: give this part its own name", () -> startRenamePart(li)));
+        boolean can = layers.size() < HologramLayer.MAX_LAYERS;
+        items.add(new MenuItem("Duplicate (Ctrl+D)", false, can, "Duplicate: copy " + what, () -> {
+            this.editor.creatorDuplicateSelection(li);
+            toast("Copied " + what);
+        }));
+        boolean visible = layer.visible();
+        items.add(new MenuItem(visible ? "Hide" : "Show", false, true, (visible ? "Hide " : "Show ") + what, () -> {
+            if (this.tlOpen) {
+                tlKeyVisible(li);
+                return;
+            }
+            this.editor.creatorToggleLayerEye(li);
+            toast((visible ? "Hidden " : "Visible ") + what);
+        }));
+        boolean solo = this.editor.creatorSoloed(li);
+        items.add(new MenuItem(solo ? "Solo off" : "Solo", solo, true,
+                solo ? "Solo off: show every part again" : "Solo: show only this part while editing",
+                () -> this.editor.creatorToggleSolo(li)));
+        int shown = 0;
+        for (HologramGroup gr : groups) {
+            if (gr.id().equals(own) || shown >= 6)
+                continue;
+            shown++;
+            String gid = gr.id(), gname = gr.name();
+            items.add(new MenuItem("Into " + gname, false, true, "Move " + what + " into " + gname, () -> {
+                this.editor.creatorSetSelectionGroup(li, gid);
+                toast("Moved " + what + " into " + gname);
+            }));
+        }
+        if (!own.isEmpty())
+            items.add(new MenuItem("Ungroup", false, true, "Ungroup: take " + what + " out of its group", () -> {
+                this.editor.creatorSetSelectionGroup(li, "");
+                toast("Ungrouped " + what);
+            }));
+        else {
+            boolean room = groups.size() < HologramGroup.MAX_GROUPS;
+            items.add(new MenuItem("New group", false, room, "New group from " + what, () -> {
+                String gid = this.editor.creatorAddGroupFromSelection(li);
+                HologramGroup made = groupById(this.editor.creatorGroups(), gid);
+                if (made != null)
+                    toast("New group " + made.name());
+            }));
+        }
+        boolean removable = layers.size() > count;
+        items.add(new MenuItem("Remove (Del)", false, removable,
+                removable ? "Remove " + what + " (Ctrl+Z brings it back)" : "Remove: a hologram needs at least one part", () -> {
+                    this.editor.creatorRemoveSelection(li);
+                    this.expanded = -1;
+                    this.hsvSource = -1;
+                    toast("Removed " + what + " (Ctrl+Z to undo)");
+                }));
+        this.ctxMenu = items;
+        this.ctxTitle = what;
+        this.ctxAnchorX = (int) this.lastMouseX;
+        this.ctxAnchorY = (int) this.lastMouseY;
+        this.barMenu = false;
+    }
+
+    /** The right-click menu; drawn after everything else so its entries win clicks. */
+    private void renderCtxMenu(GuiGraphics g, int mx, int my) {
+        List<MenuItem> items = this.ctxMenu;
+        if (items == null)
+            return;
+        int w = this.font.width(this.ctxTitle);
+        for (MenuItem it : items)
+            w = Math.max(w, this.font.width(it.label()));
+        w = Math.min(w + 14, Math.max(60, this.width - 12));
+        int h = items.size() * 15 + 16;
+        int x = Mth.clamp(this.ctxAnchorX + 2, 4, Math.max(4, this.width - w - 6));
+        int y = Mth.clamp(this.ctxAnchorY + 2, 24, Math.max(24, this.height - h - 4));
+        this.ctxX = x;
+        this.ctxY = y;
+        this.ctxW = w + 4;
+        this.ctxH = h;
+        g.fill(x - 1, y - 1, x + w + 5, y + h + 1, 0xF00D1117);
+        outline(g, x - 1, y - 1, w + 6, h + 2, PANEL_BORDER);
+        hit(x - 1, y - 1, w + 6, h + 2).click = () -> {
+        };
+        g.drawString(this.font, ellipsize(this.ctxTitle, w), x + 3, y + 3, MUTED, false);
+        int iy = y + 14;
+        for (MenuItem it : items) {
+            MenuItem item = it;
+            button(g, mx, my, x + 2, iy, w, 13, it.label(), it.lit(), it.enabled(), () -> {
+                this.ctxMenu = null;
+                item.run().run();
+            }).tooltip = "Menu: " + it.tip();
+            iy += 15;
         }
     }
 
@@ -1458,11 +1597,7 @@ public final class HologramCreatorScreen extends Screen {
             if (!this.partDragMulti && Math.abs(ay - this.partDragY0) > 3.0)
                 this.partDragMoved = true;
         };
-        if (layers.size() > 1)
-            h.rightClick = () -> {
-                this.editor.creatorRemoveSelection(li);
-                toast("Removed " + layer.shortName());
-            };
+        h.rightClick = () -> openPartMenu(li);
         this.dropRows.add(new DropRow(x + 2, y, w - 4, 15, row.group, li));
     }
 
@@ -1669,7 +1804,7 @@ public final class HologramCreatorScreen extends Screen {
             this.editor.creatorSetSelectionGroup(sel, next);
             HologramGroup to = groupById(groups, next);
             toast(to == null ? "Ungrouped " + layer.shortName() : "Moved " + layer.shortName() + " into " + to.name());
-        }).tooltip = any ? "Move into group: cycle " + layer.shortName() + " through the groups. Right-click goes back"
+        }).cyc().tooltip = any ? "Move into group: cycle " + layer.shortName() + " through the groups. Right-click goes back"
                 : "Move into group: make a group first (+ Group)";
         return y + 16;
     }
@@ -2006,7 +2141,7 @@ public final class HologramCreatorScreen extends Screen {
         if (change != null) {
             int cw = this.font.width(change) + 14;
             cx -= cw;
-            chip(g, mx, my, cx, y, cw, change, false, () -> changePart(layer, sel)).tooltip =
+            chip(g, mx, my, cx, y, cw, change, false, () -> changePart(layer, sel)).cyc().tooltip =
                     "Change: " + change.replace("…", "").replace(" ▸", "") + (change.endsWith("▸") ? ". Click to cycle" : "");
             cx -= 4;
         }
@@ -3060,7 +3195,7 @@ public final class HologramCreatorScreen extends Screen {
                     var next = bbs[Math.floorMod(java.util.Arrays.asList(bbs).indexOf(l.image().billboard()) + dir(), bbs.length)];
                     return l.withImage(l.image().withBillboard(next));
                 });
-            }).tooltip = "Click to cycle: as placed, always faces you upright, always faces you fully";
+            }).cyc().tooltip = "Click to cycle: as placed, always faces you upright, always faces you fully";
             y += ROW + 2;
             y = renderImageShape(g, mx, my, layer, sel, x, y, w);
         }
@@ -3152,7 +3287,7 @@ public final class HologramCreatorScreen extends Screen {
             var next = all[Math.floorMod(im.playback().ordinal() + dir(), all.length)];
             this.editor.creatorPushUndo();
             setImage(sel, i -> i.withPlayback(next, i.speed(), i.start()));
-        }).tooltip = "Click to cycle what an animated picture does at its end: loop, once, ping-pong";
+        }).cyc().tooltip = "Click to cycle what an animated picture does at its end: loop, once, ping-pong";
         y += ROW + 2;
         y = slider(g, mx, my, x, y, w, "Speed", String.format(Locale.ROOT, "%.1f\u00D7", im.speed()),
                 (im.speed() + 8.0F) / 16.0F, ACCENT, false,
@@ -3187,7 +3322,7 @@ public final class HologramCreatorScreen extends Screen {
                 String next = cycle.get(Math.floorMod(i + dir(), cycle.size()));
                 this.editor.creatorPushUndo();
                 this.editor.creatorUpdateLayer(sel, l -> l.withModel(l.model().withAnimation(next)));
-            }).tooltip = "Click to cycle the model's animations";
+            }).cyc().tooltip = "Click to cycle the model's animations";
             y += ROW + 2;
             int cw = (w - 4) / 2;
             chip(g, mx, my, x, y, cw, "Play: " + m.playback().name().toLowerCase(Locale.ROOT).replace("pingpong", "ping-pong"),
@@ -3196,7 +3331,7 @@ public final class HologramCreatorScreen extends Screen {
                 var next = all[Math.floorMod(m.playback().ordinal() + dir(), all.length)];
                 this.editor.creatorPushUndo();
                 this.editor.creatorUpdateLayer(sel, l -> l.withModel(l.model().withPlayback(next, l.model().speed(), l.model().start())));
-            }).tooltip = "Click to cycle: loop, once, ping-pong";
+            }).cyc().tooltip = "Click to cycle: loop, once, ping-pong";
             y = slider(g, mx, my, x + cw + 4, y, w - cw - 4, "Speed", String.format(Locale.ROOT, "%.1f\u00D7", m.speed()),
                     Mth.clamp((m.speed() + 4.0F) / 8.0F, 0.0F, 1.0F), ACCENT, false,
                     v -> setModelSpeed(sel, round((float) v * 8.0F - 4.0F, 0.1F)),
@@ -3301,7 +3436,7 @@ public final class HologramCreatorScreen extends Screen {
             String next = styles.get(Math.floorMod(i + dir(), styles.size()));
             this.editor.creatorPushUndo();
             this.editor.creatorUpdateLayer(sel, l -> l.withContent(l.kind(), next, l.props(), l.data()));
-        }).tooltip = "Click to cycle the style";
+        }).cyc().tooltip = "Click to cycle the style";
         y += ROW + 2;
         if (circle) {
             y = propSlider(g, mx, my, layer, sel, x, y, w, "Diameter", "size", 5.0F, 1.0F, 16.0F, 0.5F, "Diameter in blocks.");
@@ -3920,7 +4055,7 @@ public final class HologramCreatorScreen extends Screen {
                         p.put(HologramEntityStates.ANIM_KEY, next);
                     return l.withProps(p);
                 });
-            }).tooltip = "Click to cycle mob animation (" + clips.size() + " available). Right-click or Shift+click goes back.";
+            }).cyc().tooltip = "Click to cycle mob animation (" + clips.size() + " available). Right-click or Shift+click goes back.";
             y += ROW + 2;
             if (!curAnim.isEmpty()) {
                 float spd = HologramEntityStates.animSpeed(layer.props());
@@ -3955,7 +4090,7 @@ public final class HologramCreatorScreen extends Screen {
                             nextProps.put(prop.key(), next);
                         return l.withProps(nextProps);
                     });
-                }).tooltip = prop.label() + ": " + displayVal + " (click to cycle, right-click or Shift+click goes back)";
+                }).cyc().tooltip = prop.label() + ": " + displayVal + " (click to cycle, right-click or Shift+click goes back)";
             }
             y += ((props.size() + 1) / 2) * (ROW + 2);
         }
@@ -4020,7 +4155,7 @@ public final class HologramCreatorScreen extends Screen {
                         nextProps.put(prop.getName(), next);
                     return l.withProps(nextProps);
                 });
-            }).tooltip = prop.getName() + ": " + val + " (click to cycle, right-click or Shift+click goes back)";
+            }).cyc().tooltip = prop.getName() + ": " + val + " (click to cycle, right-click or Shift+click goes back)";
         }
         return y + ((props.size() + 1) / 2) * (ROW + 2);
     }
@@ -4252,7 +4387,7 @@ public final class HologramCreatorScreen extends Screen {
                 m.put("color2", PALETTES[n][1]);
                 return l.withProps(m);
             });
-        }).tooltip = "Palette: the effect's own colour pair. Click to cycle";
+        }).cyc().tooltip = "Palette: the effect's own colour pair. Click to cycle";
         return y + ROW + 4;
     }
 
@@ -4548,12 +4683,15 @@ public final class HologramCreatorScreen extends Screen {
         int cols = 3;
         int cw = (w - 4 * (cols - 1)) / cols;
         List<HologramEffect> motion = effects.stream().filter(e -> e.type().isMotion()).toList();
+        // a caption instead of a "~" prefix on every chip: "~" already means "the selected parts differ"
+        g.drawString(this.font, "Presets", x, y + 1, MUTED, false);
+        y += 11;
         for (int i = 0; i < names.length; i++) {
             String name = names[i];
             int cx = x + (i % cols) * (cw + 4);
             int cy = y + (i / cols) * (ROW + 2);
             boolean on = !motion.isEmpty() && motion.equals(HologramEffect.preset(name));
-            chip(g, mx, my, cx, cy, cw, "~" + name, on, () -> applyMotionPreset(name)).tooltip =
+            chip(g, mx, my, cx, cy, cw, name, on, () -> applyMotionPreset(name)).tooltip =
                     "Motion preset: " + name + " - replaces the motion, keeps the look and colour";
         }
         return y + ((names.length + cols - 1) / cols) * (ROW + 2) + 2;
@@ -4725,7 +4863,7 @@ public final class HologramCreatorScreen extends Screen {
                     this.editor.creatorPushUndo();
                     updateEffect(fIdx, ef -> ef.withAxis((ef.axis() + 1) % 3));
                 };
-                ah.tooltip = "Axis (click cycles X/Y/Z)";
+                ah.cyc().tooltip = "Axis (click cycles X/Y/Z)";
             }
             px += 13;
 
@@ -4755,7 +4893,7 @@ public final class HologramCreatorScreen extends Screen {
                 this.editor.creatorPushUndo();
                 updateEffect(fIdx, ef -> ef.withTrigger(HologramEffect.Trigger.ALWAYS));
             };
-            wh.tooltip = "When it plays: " + e.trigger().label() + "  ·  click cycles, right-click = always";
+            wh.cyc().tooltip = "When it plays: " + e.trigger().label() + "  ·  click cycles, right-click = always";
 
             g.drawString(this.font, "✕", rx + 2, ry + 4, mx >= rx && mx < rx + 10 && my >= ry && my < ry + rowH ? DANGER : FAINT, false);
             Hit xh = hit(rx, ry, 11, rowH - 1);
@@ -5206,6 +5344,8 @@ public final class HologramCreatorScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
+        this.lastMouseX = mx;
+        this.lastMouseY = my;
         if (this.confirmDiscard) {
             // Modal: only the prompt's own buttons answer; a click anywhere else is swallowed.
             for (int i = this.hits.size() - 1; i >= 0; i--) {
@@ -5271,12 +5411,17 @@ public final class HologramCreatorScreen extends Screen {
             this.textBox.setFocused(false);
             setFocused(null);
         }
+        if (this.ctxMenu != null && !inRect(mx, my, this.ctxX - 1, this.ctxY - 1, this.ctxW + 2, this.ctxH + 2)) {
+            // Outside the right-click menu: close it and swallow the click, like the "···" popover.
+            this.ctxMenu = null;
+            return true;
+        }
         if (this.barMenu && !(mx >= this.barMenuX - 1 && mx < this.barMenuX + this.barMenuW + 2
                 && my >= this.barMenuY - 1 && my < this.barMenuY + this.barMenuH + 1)) {
             // Outside the popover: close it. A click on its own button falls through and toggles it back shut.
             boolean onToggle = false;
             for (Hit h : this.hits)
-                if (h.tooltip != null && h.tooltip.startsWith("More:") && h.contains(mx, my))
+                if (h.menuToggle && h.contains(mx, my))
                     onToggle = true;
             if (!onToggle) {
                 this.barMenu = false;
@@ -5292,7 +5437,7 @@ public final class HologramCreatorScreen extends Screen {
                 return true;
             }
             // A control that cycles through values goes the other way on a right click.
-            if (button == 1 && h.click != null && h.tooltip != null && h.tooltip.toLowerCase(Locale.ROOT).contains("cycle")) {
+            if (button == 1 && h.click != null && h.cycles) {
                 this.backward = true;
                 try {
                     h.click.run();
@@ -5412,9 +5557,23 @@ public final class HologramCreatorScreen extends Screen {
             }
         }
         if (best != null) {
-            boolean adjusts = !best.noUndo && best.w * best.h < 4000;
-            if (adjusts)
-                this.editor.creatorPushUndo();
+            // A slider's value text is noUndo for its click (that only opens the typed box), but its wheel edits the value.
+            boolean adjusts = (!best.noUndo || best.numLabel != null) && best.w * best.h < 4000;
+            if (adjusts) {
+                // One undo step per wheel gesture, not per notch: 30 notches on a slider used to take half the 64-step
+                // history. Same control, same target, nothing else pushed since, and the last notch under 0.7 s ago.
+                String key = best.tooltip + "@" + best.x + "," + best.y + "#" + this.editor.creatorSelectedLayer() + "/"
+                        + this.editor.creatorSelectedGroup() + "/" + this.editor.creatorRootSelected();
+                long now = System.currentTimeMillis();
+                boolean same = key.equals(this.wheelUndoKey) && now - this.wheelUndoMs < 700L
+                        && this.editor.creatorUndoTop() != null && this.editor.creatorUndoTop() == this.wheelUndoTop;
+                if (!same) {
+                    this.editor.creatorPushUndo();
+                    this.wheelUndoTop = this.editor.creatorUndoTop();
+                }
+                this.wheelUndoKey = key;
+                this.wheelUndoMs = now;
+            }
             best.wheel.accept(Math.signum(sy));
             return true;
         }
@@ -5442,7 +5601,8 @@ public final class HologramCreatorScreen extends Screen {
         }
         if (this.tlBox != null && this.tlBox.isFocused()) {
             if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
-                tlCommitBox();
+                if (tlBoxValue(this.tlBox.getValue()) != null)
+                    tlCommitBox(); // bad text stays open with its red border
                 return true;
             }
             if (key == GLFW.GLFW_KEY_ESCAPE) {
@@ -5472,6 +5632,10 @@ public final class HologramCreatorScreen extends Screen {
                         startRename(gid, gr.name());
             } else if (this.editor.creatorSelectedLayer() >= 0)
                 startRenamePart(this.editor.creatorSelectedLayer());
+            return true;
+        }
+        if (key == GLFW.GLFW_KEY_ESCAPE && this.ctxMenu != null) {
+            this.ctxMenu = null;
             return true;
         }
         if (key == GLFW.GLFW_KEY_ESCAPE && this.barMenu) {
@@ -5542,8 +5706,11 @@ public final class HologramCreatorScreen extends Screen {
         }
         if (this.tlOpen && tlKeyPressed(key, mods))
             return true;
-        if (key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_4) {
-            this.editor.creatorSetGizmoMode(HologramGizmo.Mode.values()[key - GLFW.GLFW_KEY_1]);
+        if (key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_3) {
+            // Same as the bar's Move/Turn/Size buttons: pressing the lit one again hides the handles. There is no "4 = off"
+            // key any more: it hid the handles with nothing on the bar to say so.
+            HologramGizmo.Mode m = HologramGizmo.Mode.values()[key - GLFW.GLFW_KEY_1];
+            this.editor.creatorSetGizmoMode(this.editor.creatorGizmoMode() == m ? HologramGizmo.Mode.OFF : m);
             return true;
         }
         if (key == GLFW.GLFW_KEY_Z && hasControlDown()) {
@@ -5563,7 +5730,8 @@ public final class HologramCreatorScreen extends Screen {
             this.editor.creatorFrameCamera();
             return true;
         }
-        if (key == GLFW.GLFW_KEY_DELETE || key == GLFW.GLFW_KEY_BACKSPACE) {
+        // Delete only: Enter leaves the text box, so "type, Enter, Backspace to fix a typo" used to remove the part.
+        if (key == GLFW.GLFW_KEY_DELETE) {
             int sel = this.editor.creatorSelectedLayer();
             List<HologramLayer> layers = this.editor.creatorLayers();
             if (!this.editor.creatorRootSelected() && this.editor.creatorSelectedGroup() == null && sel >= 0 && sel < layers.size()) {
@@ -7030,7 +7198,7 @@ public final class HologramCreatorScreen extends Screen {
             this.editor.creatorPushUndo();
             tlSetLength(TL_LENGTHS[Mth.clamp(i, 0, TL_LENGTHS.length - 1)]);
         });
-        lh.tooltip = String.format(Locale.ROOT, "Length: %.1f s. Click to cycle, scroll to change, right-click to type (0.5 to 120 s)", len);
+        lh.cyc().tooltip = String.format(Locale.ROOT, "Length: %.1f s. Click to cycle, scroll to change, right-click to type (0.5 to 120 s)", len);
         lh.wheel = d -> tlSetLength(tlLength() + (float) d * wheelStep(0.5F));
         Num lenNum = new Num(0.5, 120.0, len, v -> tlSetLength((float) v));
         tlTyped(g, lh, "Length", lenNum, false);
@@ -7042,7 +7210,7 @@ public final class HologramCreatorScreen extends Screen {
             HologramTimeline.Mode[] modes = HologramTimeline.Mode.values();
             HologramTimeline.Mode m = modes[Math.floorMod(b.mode().ordinal() + dir(), modes.length)];
             tlApply(new HologramTimeline(b.length(), m, b.start(), b.tracks(), b.audio()), true);
-        }).tooltip = "Play mode: " + modeLabel + ". Click to cycle (loop, ping-pong, once)";
+        }).cyc().tooltip = "Play mode: " + modeLabel + ". Click to cycle (loop, ping-pong, once)";
         noteFit("timeline mode", bx + (mw - this.font.width(modeLabel)) / 2, bx + (mw + this.font.width(modeLabel)) / 2, bx, bx + mw);
         bx += mw + 4;
         chip(g, mx, my, bx, y, sw, startLabel, tl.start() != HologramEffect.Trigger.ALWAYS, () -> {
@@ -7050,7 +7218,7 @@ public final class HologramCreatorScreen extends Screen {
             HologramEffect.Trigger[] ts = HologramEffect.Trigger.values();
             HologramEffect.Trigger s = ts[Math.floorMod(b.start().ordinal() + dir(), ts.length)];
             tlApply(new HologramTimeline(b.length(), b.mode(), s, b.tracks(), b.audio()), true);
-        }).tooltip = "Start: " + tl.start().label() + ". Click to cycle: when the clip starts playing in the world";
+        }).cyc().tooltip = "Start: " + tl.start().label() + ". Click to cycle: when the clip starts playing in the world";
         noteFit("timeline start", bx + (sw - this.font.width(startLabel)) / 2, bx + (sw + this.font.width(startLabel)) / 2, bx, bx + sw);
         iconButton(g, mx, my, x + w - closeW, y, closeW, ROW - 1, "✕", true, "Close timeline (keys stay)",
                 () -> tlSetOpen(false));
@@ -7075,7 +7243,7 @@ public final class HologramCreatorScreen extends Screen {
         if (selKey != null) {
             String en = tlCurveMixed(tl) ? "Mixed" : tlEaseName(selKey.ease());
             String el = "Ease: " + en;
-            tlTool(g, mx, my, el, false, this::tlCycleEase).tooltip =
+            tlTool(g, mx, my, el, false, this::tlCycleEase).cyc().tooltip =
                     "Ease: " + en + ". How the move out of the selected key runs. Click to cycle";
             tlTool(g, mx, my, "Curve…", this.tlCurveOpen, () -> {
                 this.tlCurveOpen = !this.tlCurveOpen;
@@ -7116,7 +7284,7 @@ public final class HologramCreatorScreen extends Screen {
                     "Paste keys at the playhead (Ctrl+V): " + tlClipboard.size() + (tlClipboard.size() == 1 ? " key" : " keys");
         Hit snap = tlTool(g, mx, my, tlSnapName(), tlSnapMode != 0, () ->
                 tlSnapMode = Math.floorMod(tlSnapMode + dir(), TL_SNAPS.length));
-        snap.tooltip = "Snap: " + tlSnapName().substring(5) + ". Click to cycle (off, 0.05, 0.1, 0.25 s, beat); Shift drags free";
+        snap.cyc().tooltip = "Snap: " + tlSnapName().substring(5) + ". Click to cycle (off, 0.05, 0.1, 0.25 s, beat); Shift drags free";
         if (TL_SNAPS[tlSnapMode] < 0.0F) {
             Hit bpm = tlTool(g, mx, my, "BPM " + tlBpm, false, () -> {
                 int i = 0;
@@ -7136,7 +7304,7 @@ public final class HologramCreatorScreen extends Screen {
         tlTool(g, mx, my, "Fit", tlZoomed(), this::tlFit).tooltip =
                 tlZoomed() ? "Fit: show the whole clip again" : "Fit: zoom the ruler to the keys";
         String clock = this.tlGameClock ? "Clock: Game" : "Clock: Editor";
-        tlTool(g, mx, my, clock, this.tlGameClock, this::tlToggleClock).tooltip = this.tlGameClock
+        tlTool(g, mx, my, clock, this.tlGameClock, this::tlToggleClock).cyc().tooltip = this.tlGameClock
                 ? "Clock: Game. The preview runs on the world's clock with its start trigger. Click to cycle back to the editor's playhead"
                 : "Clock: Editor. The playhead is yours. Click to cycle to the world's clock (start trigger, loop)";
         String hint = this.tlPlaying ? "Playing. Pause to edit keys"
@@ -7580,7 +7748,12 @@ public final class HologramCreatorScreen extends Screen {
     private int tlCurveGX, tlCurveGY, tlCurveGW, tlCurveGH;
     /** The curve popover's own box, for {@link #gizmoCovered}. */
     private int tlCurvePX, tlCurvePY, tlCurvePW, tlCurvePH;
-    private static final float TL_CURVE_LO = -0.5F, TL_CURVE_HI = 1.5F;
+    /**
+     * The graph's value range. At least -0.5..1.5, widened to the handles and the curve itself (Back, Elastic and a
+     * handle dragged to 2.5 used to be cut flat at the edge). Frozen while a handle is dragged, or the scale would move
+     * under the mouse.
+     */
+    private float tlCurveLo = -0.5F, tlCurveHi = 1.5F;
 
     private void tlCurvePopover(GuiGraphics g, int mx, int my, HologramTimeline tl) {
         TlRef kr = tlCurveRef(tl);
@@ -7657,10 +7830,20 @@ public final class HologramCreatorScreen extends Screen {
         this.tlCurveGH = gh;
         g.fill(gx, gy, gx + gw, gy + gh, 0xFF0A0E14);
         outline(g, gx, gy, gw, gh, 0x30FFFFFF);
+        float[] hd = tlHandles(k);
+        if (this.activeDrag == null) {
+            float lo = Math.min(-0.5F, Math.min(hd[1], hd[3])), hi = Math.max(1.5F, Math.max(hd[1], hd[3]));
+            for (int i = 0; i <= 60; i++) {
+                float v = HologramTimelineEval.ease(k.ease(), k.x1(), k.y1(), k.x2(), k.y2(), i / 60.0F);
+                lo = Math.min(lo, v);
+                hi = Math.max(hi, v);
+            }
+            this.tlCurveLo = lo < -0.5F ? lo - 0.1F : lo;
+            this.tlCurveHi = hi > 1.5F ? hi + 0.1F : hi;
+        }
         int y0 = tlCurveY(0.0F), y1 = tlCurveY(1.0F);
         g.fill(gx, y0, gx + gw, y0 + 1, 0x30FFFFFF);
         g.fill(gx, y1, gx + gw, y1 + 1, 0x30FFFFFF);
-        float[] hd = tlHandles(k);
         int h1x = gx + Math.round(hd[0] * gw), h1y = tlCurveY(hd[1]);
         int h2x = gx + Math.round(hd[2] * gw), h2y = tlCurveY(hd[3]);
         tlLine(g, gx, y0, h1x, h1y, 0x80FFC44D);
@@ -7742,8 +7925,8 @@ public final class HologramCreatorScreen extends Screen {
     }
 
     private int tlCurveY(float v) {
-        float c = Mth.clamp(v, TL_CURVE_LO, TL_CURVE_HI);
-        return this.tlCurveGY + Math.round((TL_CURVE_HI - c) / (TL_CURVE_HI - TL_CURVE_LO) * this.tlCurveGH);
+        float c = Mth.clamp(v, this.tlCurveLo, this.tlCurveHi);
+        return this.tlCurveGY + Math.round((this.tlCurveHi - c) / (this.tlCurveHi - this.tlCurveLo) * this.tlCurveGH);
     }
 
     /** Set on a handle press: the selection's curves differed, so this drag reshapes only the primary key. */
@@ -7763,7 +7946,7 @@ public final class HologramCreatorScreen extends Screen {
         if (this.tlDragPress)
             this.tlCurveDragMixed = tlCurveMixed(tl);
         float hx = (float) Mth.clamp((ax - this.tlCurveGX) / this.tlCurveGW, 0.0, 1.0);
-        float hy = (float) (TL_CURVE_HI - (ay - this.tlCurveGY) / this.tlCurveGH * (TL_CURVE_HI - TL_CURVE_LO));
+        float hy = (float) (this.tlCurveHi - (ay - this.tlCurveGY) / this.tlCurveGH * (this.tlCurveHi - this.tlCurveLo));
         hy = Mth.clamp(Math.round(hy * 100.0F) / 100.0F, -2.0F, 3.0F);
         hx = Math.round(hx * 100.0F) / 100.0F;
         float[] hd = tlHandles(k);
@@ -7836,6 +8019,10 @@ public final class HologramCreatorScreen extends Screen {
         this.tlBox.setWidth(Math.max(30, chipHit.w - 4));
         // The box draws after the panel (widgets render last): cover the chip's label under it.
         g.fill(chipHit.x + 1, chipHit.y + 1, chipHit.x + chipHit.w - 1, chipHit.y + chipHit.h - 1, 0xFF0A0E14);
+        // Same red border as the sliders' number box when the text is not something Enter could apply.
+        boolean bad = tlBoxValue(this.tlBox.getValue()) == null;
+        outline(g, chipHit.x, chipHit.y, chipHit.w, chipHit.h, bad ? NUM_BAD : ACCENT);
+        this.tlBox.setTextColor(bad ? NUM_BAD : TEXT);
         this.tlBoxShown = true;
     }
 
@@ -7846,6 +8033,36 @@ public final class HologramCreatorScreen extends Screen {
             if (getFocused() == this.tlBox)
                 setFocused(null);
         }
+    }
+
+    /**
+     * What the open box's text means, or null when Enter cannot apply it: a time or number in the sliders' own format
+     * ({@link #parseNumber}: "1,5", "2s", "45°"), a hex colour for a tint, on/off for visibility.
+     */
+    @Nullable
+    private Float tlBoxValue(String raw) {
+        String s = raw.trim();
+        if (this.tlBoxField == 0) {
+            Double t = parseNumber(s.endsWith("s") ? s.substring(0, s.length() - 1) : s);
+            return t == null ? null : t.floatValue();
+        }
+        HologramTimeline.Prop p = tlSelProp(tlSelection(tlBase()));
+        if (p == HologramTimeline.Prop.TINT) {
+            String h = s.startsWith("#") ? s.substring(1) : s;
+            if (!h.matches("[0-9A-Fa-f]{1,6}"))
+                return null;
+            return (float) (Integer.parseInt(h, 16) & 0xFFFFFF);
+        }
+        if (p == HologramTimeline.Prop.VISIBLE) {
+            String l = s.toLowerCase(Locale.ROOT);
+            if (l.equals("on") || l.equals("1") || l.equals("true") || l.equals("yes"))
+                return 1.0F;
+            if (l.equals("off") || l.equals("0") || l.equals("false") || l.equals("no"))
+                return 0.0F;
+            return null;
+        }
+        Double v = parseNumber(s);
+        return v == null ? null : v.floatValue();
     }
 
     /** Enter in the box: a time moves the selection there as a block; a value sets every selected key. */
@@ -7859,31 +8076,31 @@ public final class HologramCreatorScreen extends Screen {
         List<TlRef> sel = tlSelection(tl);
         if (sel.isEmpty())
             return;
-        try {
-            if (field == 0) {
-                float t = Float.parseFloat(s.replace("s", "").trim());
-                float first = Float.MAX_VALUE;
-                for (TlRef r : sel)
-                    first = Math.min(first, r.time());
-                tlNudge(t - first, true);
-                return;
-            }
-            HologramTimeline.Prop p = tlSelProp(sel);
-            if (p == null)
-                return;
-            float v;
-            if (p == HologramTimeline.Prop.TINT)
-                v = Integer.parseInt(s.startsWith("#") ? s.substring(1) : s, 16) & 0xFFFFFF;
-            else if (p == HologramTimeline.Prop.VISIBLE)
-                v = s.equalsIgnoreCase("on") || s.equals("1") || s.equalsIgnoreCase("true") ? 1.0F : 0.0F;
-            else
-                v = Float.parseFloat(s);
-            if (!Float.isFinite(v))
-                throw new NumberFormatException(s);
-            tlSetValue(v);
-        } catch (NumberFormatException e) {
+        this.tlBoxField = field; // tlBoxValue reads which field the text is for
+        Float parsed = tlBoxValue(s);
+        this.tlBoxField = -1;
+        if (parsed == null) {
             toast("Not a " + (field == 0 ? "time" : "value") + ": " + s);
+            return;
         }
+        if (field == 0) {
+            float first = Float.MAX_VALUE;
+            for (TlRef r : sel)
+                first = Math.min(first, r.time());
+            float t = Mth.clamp(parsed, 0.0F, tlLength());
+            if (Math.abs(t - parsed) > 1.0E-6F)
+                toast("Key time limited to " + trimNumber(t) + " s");
+            tlNudge(t - first, true);
+            return;
+        }
+        HologramTimeline.Prop p = tlSelProp(sel);
+        if (p == null)
+            return;
+        // Clamped like a key the editor makes itself: a typed scale of -3 or an offset of 99999 used to go straight in.
+        float v = Mth.clamp(parsed, p.min(), p.max());
+        if (p != HologramTimeline.Prop.TINT && p != HologramTimeline.Prop.VISIBLE && Math.abs(v - parsed) > 1.0E-6F)
+            toast("Key value limited to " + trimNumber(v));
+        tlSetValue(v);
     }
 
     /** Keys while the strip is open; true when consumed. Runs before the Creator's own shortcuts. */
@@ -8055,6 +8272,26 @@ public final class HologramCreatorScreen extends Screen {
         return this.tlBox != null && this.tlBox.isFocused() && this.tlBoxField >= 0;
     }
 
+    /** Dev checks: the inline time/value box's text is something Enter could not apply (drawn red). */
+    public boolean devBoxInvalid() {
+        return this.tlBox != null && this.tlBoxField >= 0 && tlBoxValue(this.tlBox.getValue()) == null;
+    }
+
+    /** Dev checks: the part row's right-click menu is open. */
+    public boolean devCtxMenuOpen() {
+        return this.ctxMenu != null;
+    }
+
+    /** Dev checks: the curve popover's graph range (low, high), which grows to show handles outside -0.5..1.5. */
+    public float[] devCurveRange() {
+        return new float[] { this.tlCurveLo, this.tlCurveHi };
+    }
+
+    /** Dev checks: how many undo steps the editor holds. */
+    public int devUndoDepth() {
+        return this.editor.creatorUndoDepth();
+    }
+
     public void devSnapMode(int mode) {
         tlSnapMode = Mth.clamp(mode, 0, TL_SNAPS.length - 1);
     }
@@ -8151,7 +8388,7 @@ public final class HologramCreatorScreen extends Screen {
             if (h.tooltip != null && h.tooltip.startsWith("Curve handle " + (which + 1))) {
                 double cx = h.x + h.w / 2.0, cy = h.y + h.h / 2.0;
                 double tx = this.tlCurveGX + hx * this.tlCurveGW;
-                double ty = this.tlCurveGY + (TL_CURVE_HI - hy) / (TL_CURVE_HI - TL_CURVE_LO) * this.tlCurveGH;
+                double ty = this.tlCurveGY + (this.tlCurveHi - hy) / (this.tlCurveHi - this.tlCurveLo) * this.tlCurveGH;
                 mouseClicked(cx, cy, 0);
                 mouseDragged(tx, ty, 0, 0, 0);
                 mouseReleased(tx, ty, 0);

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.84.0
+
+- **Harder to lose parts by accident:** Backspace no longer deletes a part (Delete still does, and Ctrl+Z brings it back). Right-clicking a part row opens a small menu (Rename, Duplicate, Hide, Solo, Into a group / Ungroup / New group, Remove) instead of removing the part at once. A right-click on a row that is not selected selects it first; the menu acts on the whole selection.
+- **Handle keys:** 1 / 2 / 3 pick Move / Rotate / Scale, and pressing the lit one again hides the handles. Key 4 no longer turns them off without a sign.
+- **One undo per wheel burst:** scrolling a slider a few notches in a row is now one undo step, not one per notch. Scrolling over a slider's number (not its bar) can now be undone at all.
+- **Toasts wait:** pop-up toasts no longer cover *Cancel* / *Done* while the editor is open; they show once you leave it.
+- **Timeline key box:** typed key times and values accept `1,5`, `2s` and colour hex; text that is not a value turns the box red and Enter leaves it open; a time past the clip or a value out of range is limited, with a note.
+- **Curve graph:** grows to show curve handles above 1.5 or below -0.5 instead of pinning them to the edge.
+- **Plainer part names:** picture and 3D model parts show their file name once the library is known (instead of a hash); text parts drop `[c=..]` style tags.
+- **Motion presets:** listed under a *Presets* caption; the chips no longer start with `~`, which already means "the selected parts differ".
+
 ## 1.83.0
 
 - **Name your parts:** double-click a part in the list (or press F2) to rename it; Esc cancels. Duplicates get a number ("Chest 2"). Names are saved with the hologram.
