@@ -292,6 +292,16 @@ public final class HologramCreatorScreen extends Screen {
     @Nullable
     private DragFn activeDrag;
     private boolean orbiting, panning;
+    /** A left press landed on the world (not a handle, not a panel): released without moving, it picks the part under it. */
+    private boolean worldPressing;
+    private double worldPressX, worldPressY;
+    /** The part the world hover outlines this frame (-1 = none), and the readout text drawn this frame (null = none). */
+    private int worldHoverPart = -1;
+    @Nullable
+    private String readoutShown;
+    private final int[] readoutRect = new int[4];
+    /** Width reserved at the right of a part row for its icons (lock, solo), so the name is cut before them. */
+    private int rowReserve;
     /** Index into the full effect list of the stack row being dragged, or -1. */
     private int reorderFrom = -1;
     private int reorderTo = -1;
@@ -513,6 +523,8 @@ public final class HologramCreatorScreen extends Screen {
         // the part/group row under the mouse is outlined in the world; rows set it again while drawn this frame
         HologramRenderer.hoverLayer = -1;
         HologramRenderer.hoverGroup = null;
+        this.worldHoverPart = -1;
+        this.readoutShown = null;
         this.hits.clear();
         this.fits.clear();
         this.drawnBanners.clear();
@@ -681,6 +693,8 @@ public final class HologramCreatorScreen extends Screen {
                 g.drawString(this.font, hint, hx, this.panelTop + 4, 0xFFFFE9A8, false);
             }
             gizmoHiddenChip(g, mx, my, midL, midR, this.panelTop + 18);
+            worldHover(mx, my);
+            drawGizmoReadout(g);
         }
 
         renderBarMenu(g, mx, my);
@@ -751,6 +765,80 @@ public final class HologramCreatorScreen extends Screen {
         if (this.tlOpen && this.tlCurveOpen && inRect(x, y, this.tlCurvePX, this.tlCurvePY, this.tlCurvePW, this.tlCurvePH))
             return true;
         return insideSimple(x, y);
+    }
+
+    /** True when a click here lands on the world: not on a panel, the bar or the dock, and no control under it. */
+    private boolean overWorld(double x, double y) {
+        if (insidePanels(x, y))
+            return false;
+        for (Hit h : this.hits)
+            if (h.contains(x, y) && (h.click != null || h.drag != null || h.rightClick != null))
+                return false;
+        return x >= 0 && y >= 0 && x < this.width && y < this.height;
+    }
+
+    /** The part a click at (x, y) would pick in the world, or -1 (hidden and locked parts never count). */
+    private int pickAt(double x, double y) {
+        return this.editor.creatorPickPart(x, y, this.width, this.height);
+    }
+
+    /**
+     * Outlines the part under the mouse in the world with the same gold box as hovering its row, so the click that
+     * would pick it is visible first. Not while anything else owns the mouse (a drag, a handle, a panel).
+     */
+    private void worldHover(int mx, int my) {
+        if (HologramRenderer.hoverLayer >= 0 || HologramRenderer.hoverGroup != null)
+            return; // a row is hovered already
+        if (this.activeDrag != null || this.orbiting || this.panning || this.confirmDiscard
+                || this.editor.creatorGizmoDragging() || this.editor.creatorGizmoHovering())
+            return;
+        if (gizmoCovered(mx, my) || !overWorld(mx, my))
+            return;
+        int i = pickAt(mx, my);
+        if (i >= 0) {
+            HologramRenderer.hoverLayer = i;
+            this.worldHoverPart = i;
+        }
+    }
+
+    /** A click on the world released where it was pressed: selects the part under it (Shift/Ctrl adds or takes it out). */
+    private boolean worldPick(double mx, double my) {
+        int i = pickAt(mx, my);
+        if (i < 0)
+            return false;
+        if (devMultiKey || hasShiftDown() || hasControlDown())
+            this.editor.creatorToggleLayerSelection(i);
+        else
+            this.editor.creatorSelectLayer(i);
+        this.hsvSource = -1;
+        return true;
+    }
+
+    /** The number readout of a handle drag, in a small label near the pivot; never over a panel or popover. */
+    private void drawGizmoReadout(GuiGraphics g) {
+        String text = this.editor.creatorGizmoReadout();
+        if (text == null)
+            return;
+        int[] p = this.editor.creatorGizmoPivotScreen(this.width, this.height);
+        if (p == null)
+            return;
+        int tw = this.font.width(text), bw = tw + 8, bh = 12;
+        int minX = this.leftX + this.leftW + 2, maxX = (this.rightW > 0 ? this.rightX : this.width) - 2 - bw;
+        int minY = this.panelTop + 16, maxY = this.dockY - 2 - bh;
+        if (maxX < minX || maxY < minY)
+            return;
+        int x = Mth.clamp(p[0] + 14, minX, maxX), y = Mth.clamp(p[1] + 14, minY, maxY);
+        if (gizmoCovered(x, y) || gizmoCovered(x + bw - 1, y) || gizmoCovered(x, y + bh - 1) || gizmoCovered(x + bw - 1, y + bh - 1))
+            return;
+        g.fill(x, y, x + bw, y + bh, 0xE00D1117);
+        outline(g, x, y, bw, bh, GOLD);
+        g.drawString(this.font, text, x + 4, y + 2, GOLD, false);
+        noteFit("readout", x + 4, x + 4 + tw, x, x + bw);
+        this.readoutShown = text;
+        this.readoutRect[0] = x;
+        this.readoutRect[1] = y;
+        this.readoutRect[2] = bw;
+        this.readoutRect[3] = bh;
     }
 
     private static boolean inRect(double x, double y, int rx, int ry, int rw, int rh) {
@@ -1055,6 +1143,20 @@ public final class HologramCreatorScreen extends Screen {
         items.add(new MenuItem(solo ? "Solo off" : "Solo", solo, true,
                 solo ? "Solo off: show every part again" : "Solo: show only this part while editing",
                 () -> this.editor.creatorToggleSolo(li)));
+        boolean locked = layer.locked();
+        items.add(new MenuItem(locked ? "Unlock" : "Lock", locked, true,
+                (locked ? "Unlock: let the handles and world clicks reach " : "Lock: keep the handles and world clicks off ") + what,
+                () -> {
+                    this.editor.creatorToggleLocked(li);
+                    toast((locked ? "Unlocked " : "Locked ") + what);
+                }));
+        if (many) {
+            int movable = this.editor.creatorArrangeCount();
+            items.add(new MenuItem("Arrange ▸", false, movable >= 2,
+                    movable >= 2 ? "Arrange: line up or space out " + movable + " of the " + what
+                            : "Arrange: needs two parts that are not locked or inside a selected group",
+                    () -> openArrangeMenu(li)));
+        }
         int shown = 0;
         for (HologramGroup gr : groups) {
             if (gr.id().equals(own) || shown >= 6)
@@ -1093,6 +1195,61 @@ public final class HologramCreatorScreen extends Screen {
         this.ctxAnchorX = (int) this.lastMouseX;
         this.ctxAnchorY = (int) this.lastMouseY;
         this.barMenu = false;
+    }
+
+    private static final String[] AXES = { "X", "Y", "Z" };
+
+    /** Keeps the menu where it is while its entries are swapped for another level (Arrange, Align, back). */
+    private void swapCtxMenu(List<MenuItem> items, String title) {
+        this.ctxMenu = items;
+        this.ctxTitle = title;
+    }
+
+    /** Second level of the part menu: Align (per axis) and Distribute (per axis, three or more parts). */
+    private void openArrangeMenu(int li) {
+        int n = this.editor.creatorArrangeCount();
+        List<MenuItem> items = new ArrayList<>();
+        for (int a = 0; a < 3; a++) {
+            int axis = a;
+            String ax = AXES[a];
+            items.add(new MenuItem("Align " + ax + " ▸", false, n >= 2, "Align " + ax + ": choose min, centre or max of " + n + " parts",
+                    () -> openAlignMenu(li, axis)));
+        }
+        for (int a = 0; a < 3; a++) {
+            int axis = a;
+            String ax = AXES[a];
+            items.add(new MenuItem("Distribute " + ax, false, n >= 3,
+                    n >= 3 ? "Distribute " + ax + ": space " + n + " parts evenly between the outer two on " + ax
+                            : "Distribute " + ax + ": needs three parts",
+                    () -> {
+                        toast(this.editor.creatorDistribute(axis) ? "Spaced " + n + " parts evenly on " + ax : "Already evenly spaced");
+                    }));
+        }
+        items.add(new MenuItem("◂ Back", false, true, "Back to the part menu", () -> backToPartMenu(li)));
+        swapCtxMenu(items, "Arrange " + n + " parts");
+    }
+
+    private void openAlignMenu(int li, int axis) {
+        int n = this.editor.creatorArrangeCount();
+        String ax = AXES[axis];
+        String[] how = { "min", "centre", "max" };
+        List<MenuItem> items = new ArrayList<>();
+        for (int m = 0; m < 3; m++) {
+            int mode = m;
+            items.add(new MenuItem(Character.toUpperCase(how[m].charAt(0)) + how[m].substring(1), false, true,
+                    "Align " + ax + " to " + how[m] + ": put " + n + " parts at the " + (m == 0 ? "lowest" : m == 1 ? "middle" : "highest")
+                            + " " + ax,
+                    () -> toast(this.editor.creatorAlign(axis, mode) ? "Aligned " + n + " parts on " + ax : "Already aligned")));
+        }
+        items.add(new MenuItem("◂ Back", false, true, "Back to Arrange", () -> openArrangeMenu(li)));
+        swapCtxMenu(items, "Align " + ax);
+    }
+
+    private void backToPartMenu(int li) {
+        int ax = this.ctxAnchorX, ay = this.ctxAnchorY;
+        openPartMenu(li);
+        this.ctxAnchorX = ax;
+        this.ctxAnchorY = ay;
     }
 
     /** The right-click menu; drawn after everything else so its entries win clicks. */
@@ -1528,6 +1685,34 @@ public final class HologramCreatorScreen extends Screen {
                 (solo ? "Solo group off: " : "Solo group: ") + group.name(), () -> this.editor.creatorToggleSoloGroup(gid));
     }
 
+    /**
+     * The lock on a part row: gold and closed while locked, a faint open one otherwise (so it is always there to click).
+     * Drawn from rectangles: the game font has no padlock. A locked part cannot be picked in the world or dragged by the
+     * handles; the toggle is one undo step (and acts on the whole selection when this row is one of several).
+     */
+    private void lockIcon(GuiGraphics g, int mx, int my, int x, int y, HologramLayer layer, int li) {
+        boolean locked = layer.locked();
+        boolean hover = mx >= x && mx < x + 11 && my >= y && my < y + 15;
+        if (hover)
+            g.fill(x, y + 1, x + 11, y + 14, 0x30FFFFFF);
+        int c = locked ? GOLD : hover ? ACCENT : FAINT;
+        int ix = x + 2;
+        g.fill(ix + 1, y + 3, ix + 5, y + 4, c); // shackle top
+        g.fill(ix + 1, y + 4, ix + 2, y + (locked ? 7 : 6), c); // shackle left
+        if (locked)
+            g.fill(ix + 4, y + 4, ix + 5, y + 7, c); // shackle right: closed
+        g.fill(ix, y + 7, ix + 6, y + 12, c); // body
+        g.fill(ix + 2, y + 8, ix + 4, y + 10, 0xFF0D1117); // keyhole
+        Hit h = hit(x, y, 11, 15);
+        h.tooltip = (locked ? "Unlock part: " : "Lock part: ") + layer.shortName() + (locked
+                ? " (handles and world clicks can reach it again)" : " (no handles, no world click picks it)");
+        h.click = () -> {
+            this.editor.creatorToggleLocked(li);
+            toast((locked ? "Unlocked " : "Locked ") + layer.shortName());
+        };
+        h.noUndo = true;
+    }
+
     /** An 11px glyph button inside a list row. */
     private void miniIcon(GuiGraphics g, int mx, int my, int x, int y, String glyph, int color, String tooltip, Runnable run) {
         boolean hover = mx >= x && mx < x + 11 && my >= y && my < y + 15;
@@ -1547,7 +1732,9 @@ public final class HologramCreatorScreen extends Screen {
         int indent = row.group.isEmpty() ? 0 : 9;
         if (indent > 0)
             g.fill(x + 6, y, x + 7, y + 16, 0x40E8D7A0);
+        this.rowReserve = 24;
         Hit h = partRow(g, mx, my, x, y, w, indent, on, null, layer.shortName(), null);
+        this.rowReserve = 0;
         if (mx >= x + 2 && mx < x + w - 2 && my >= y && my < y + 15)
             HologramRenderer.hoverLayer = li;
         drawLayerIcon(g, layer, x + 4 + indent, y);
@@ -1563,6 +1750,7 @@ public final class HologramCreatorScreen extends Screen {
         }
         if (this.editor.creatorSoloed(li))
             g.drawString(this.font, "◎", x + w - 12, y + 4, ACCENT, false);
+        lockIcon(g, mx, my, x + w - 25, y, layer, li);
         if (li == this.renamingLayer) {
             int nameX = x + 23 + indent, nameR = x + w - 4;
             this.groupBoxShown = true;
@@ -1907,9 +2095,9 @@ public final class HologramCreatorScreen extends Screen {
         }
         if (glyph != null)
             g.drawString(this.font, glyph, x + 8 + indent, y + 4, on ? ACCENT : MUTED, false);
-        String shownName = ellipsize(name, w - 28 - indent);
+        String shownName = ellipsize(name, w - 28 - indent - this.rowReserve);
         g.drawString(this.font, shownName, x + 23 + indent, y + 4, on ? TEXT : MUTED, false);
-        noteFit("part " + name, x + 23 + indent, x + 23 + indent + this.font.width(shownName), x, x + w - 5);
+        noteFit("part " + name, x + 23 + indent, x + 23 + indent + this.font.width(shownName), x, x + w - 5 - this.rowReserve);
         Hit h = hit(x + 2, y, w - 4, 15);
         h.click = click;
         return h;
@@ -5469,6 +5657,12 @@ public final class HologramCreatorScreen extends Screen {
             return true;
         if (button == 0 && this.editor.creatorGizmoBegin(mx, my, this.width, this.height))
             return true;
+        if (button == 0 && !gizmoCovered(mx, my)) {
+            // Released without moving, this picks the part under the mouse; moved, it is the camera look it always was.
+            this.worldPressing = true;
+            this.worldPressX = mx;
+            this.worldPressY = my;
+        }
         if (button == 0 || button == 1) {
             this.orbiting = true;
             return true;
@@ -5508,6 +5702,11 @@ public final class HologramCreatorScreen extends Screen {
     @Override
     public boolean mouseReleased(double mx, double my, int button) {
         this.tlPanning = false;
+        if (button == 0 && this.worldPressing) {
+            this.worldPressing = false;
+            if (Math.hypot(mx - this.worldPressX, my - this.worldPressY) <= 3.0 && !this.editor.creatorGizmoDragging())
+                worldPick(mx, my);
+        }
         if (this.tlNarrowOnRelease != null) {
             Runnable narrow = this.tlNarrowOnRelease;
             this.tlNarrowOnRelease = null;
@@ -9300,12 +9499,125 @@ public final class HologramCreatorScreen extends Screen {
 
     /** Dev checks: true when a click here lands on the world (not on a panel, the bar or the dock). */
     public boolean devOverWorld(double x, double y) {
-        if (insidePanels(x, y))
+        return overWorld(x, y);
+    }
+
+    // ---- dev hooks for HologramSimpleJCheck ----
+
+    /** Dev checks: the part a world click at (x, y) would pick, or -1. */
+    public int devPickAt(double x, double y) {
+        return pickAt(x, y);
+    }
+
+    /** Dev checks: a left click on the world through the real mouse path (press and release at one point). */
+    public void devWorldClick(double x, double y, boolean multi) {
+        boolean before = devMultiKey;
+        devMultiKey = multi;
+        try {
+            mouseClicked(x, y, 0);
+            mouseReleased(x, y, 0);
+        } finally {
+            devMultiKey = before;
+        }
+    }
+
+    /** Dev checks: the part the world hover outlined in the last frame (-1 = none). */
+    public int devWorldHoverPart() {
+        return this.worldHoverPart;
+    }
+
+    /** Dev checks: the gizmo number readout the last frame drew (null = none), and the text the gizmo would show now. */
+    @Nullable
+    public String devReadoutShown() {
+        return this.readoutShown;
+    }
+
+    @Nullable
+    public String devReadoutNow() {
+        return this.editor.creatorGizmoReadout();
+    }
+
+    /** Dev checks: screen point of the middle of part {@code index}'s box, or null. */
+    @Nullable
+    public int[] devPartScreen(int index) {
+        return this.editor.creatorPartScreen(index, this.width, this.height);
+    }
+
+    public boolean devPartLocked(int index) {
+        return this.editor.creatorPartLocked(index);
+    }
+
+    /** Dev checks: the lock toggle of part {@code index} (what the icon and the menu entry call). */
+    public void devToggleLocked(int index) {
+        this.editor.creatorToggleLocked(index);
+    }
+
+    public int devArrangeCount() {
+        return this.editor.creatorArrangeCount();
+    }
+
+    public boolean devAlign(int axis, int mode) {
+        return this.editor.creatorAlign(axis, mode);
+    }
+
+    public boolean devDistribute(int axis) {
+        return this.editor.creatorDistribute(axis);
+    }
+
+    /** Dev checks: the labels of the open right-click menu, in order (empty when none). */
+    public List<String> devMenuLabels() {
+        List<String> out = new ArrayList<>();
+        if (this.ctxMenu != null)
+            for (MenuItem m : this.ctxMenu)
+                out.add(m.label() + (m.enabled() ? "" : " (off)"));
+        return out;
+    }
+
+    /** Dev checks: runs the entry of the open right-click menu with this label (the menu closes first, like a click). */
+    public boolean devMenuPick(String label) {
+        if (this.ctxMenu == null)
             return false;
-        for (Hit h : this.hits)
-            if (h.contains(x, y) && (h.click != null || h.drag != null || h.rightClick != null))
-                return false;
-        return x >= 0 && y >= 0 && x < this.width && y < this.height;
+        for (MenuItem m : new ArrayList<>(this.ctxMenu))
+            if (m.label().equals(label) && m.enabled()) {
+                List<MenuItem> before = this.ctxMenu;
+                this.ctxMenu = null;
+                m.run().run();
+                return before != null;
+            }
+        return false;
+    }
+
+    /** Dev checks: x, y, w, h of the readout label drawn last frame (valid while {@link #devReadoutShown} is not null). */
+    public int[] devReadoutRect() {
+        return this.readoutRect.clone();
+    }
+
+    /** Dev checks: x, y, w, h of the open right-click menu's box. */
+    public int[] devMenuRect() {
+        return new int[] { this.ctxX - 1, this.ctxY - 1, this.ctxW + 2, this.ctxH + 2 };
+    }
+
+    /** Dev checks: put the (virtual) mouse at a point of the world. */
+    public static void devMouseAt(int x, int y) {
+        devMouseX = x;
+        devMouseY = y;
+    }
+
+    /** Dev checks: set part {@code index}'s offset (no undo step). */
+    public void devSetPartOffset(int index, float x, float y, float z) {
+        this.editor.creatorUpdateLayerOnly(index, l -> l.withOffset(x, y, z));
+    }
+
+    /** Dev checks: opens the right-click menu of a part, as the real right-click on its row does. */
+    public void devOpenPartMenu(int li) {
+        this.lastMouseX = this.width * 0.5;
+        this.lastMouseY = this.height * 0.4;
+        openPartMenu(li);
+    }
+
+    /** Dev checks: true while the part right-click menu is open. */
+    public boolean devPartMenuOpen() {
+        return this.ctxMenu != null;
     }
 
     /** Dev checks: press the left button at a point through the real path; true when a handle drag began. */

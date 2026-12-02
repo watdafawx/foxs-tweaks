@@ -50,9 +50,29 @@ public record HologramLayer(
         /** Copies of this part in a row (see {@link HologramRepeat}); NONE = drawn once. */
         HologramRepeat repeat,
         /** What the player called this part ("" = the automatic {@link #shortName()}). */
-        String name
+        String name,
+        /** Locked in the editor: not pickable in the world, not moved by the handles. Saved as {@code lock}, only when set. */
+        boolean locked
 ) {
     public static final int MAX_NAME = 32;
+
+    /** The shape before part locks existed: unlocked. */
+    public HologramLayer(Kind kind, String id, Map<String, String> props, CompoundTag data, String groupId,
+                         boolean visible, float offsetX, float offsetY, float offsetZ, float yaw, float pitch,
+                         float roll, float scale, float spin, int spinAxis, float hover, float hoverPeriod,
+                         boolean fullbright, List<HologramEffect> effects, float particleRate, float particleSpeed,
+                         String uid, float stretchX, float stretchY, float stretchZ, HologramRepeat repeat, String name) {
+        this(kind, id, props, data, groupId, visible, offsetX, offsetY, offsetZ, yaw, pitch, roll, scale,
+                spin, spinAxis, hover, hoverPeriod, fullbright, effects, particleRate, particleSpeed, uid,
+                stretchX, stretchY, stretchZ, repeat, name, false);
+    }
+
+    public HologramLayer withLocked(boolean locked) {
+        return new HologramLayer(kind, id, props, data, groupId, visible,
+                offsetX, offsetY, offsetZ, yaw, pitch, roll, scale,
+                spin, spinAxis, hover, hoverPeriod, fullbright, effects, particleRate, particleSpeed, uid,
+                stretchX, stretchY, stretchZ, repeat, name, locked);
+    }
 
     public enum Kind {
         BLOCK,
@@ -142,7 +162,7 @@ public record HologramLayer(
         return new HologramLayer(kind, id, props, data, groupId, visible,
                 offsetX, offsetY, offsetZ, yaw, pitch, roll, scale,
                 spin, spinAxis, hover, hoverPeriod, fullbright, effects, particleRate, particleSpeed, uid,
-                stretchX, stretchY, stretchZ, repeat, name);
+                stretchX, stretchY, stretchZ, repeat, name, locked);
     }
 
     /** The shape before repeats existed: drawn once. */
@@ -160,7 +180,7 @@ public record HologramLayer(
         return new HologramLayer(kind, id, props, data, groupId, visible,
                 offsetX, offsetY, offsetZ, yaw, pitch, roll, scale,
                 spin, spinAxis, hover, hoverPeriod, fullbright, effects, particleRate, particleSpeed, uid,
-                stretchX, stretchY, stretchZ, repeat, name);
+                stretchX, stretchY, stretchZ, repeat, name, locked);
     }
 
     private static float stretch(float v) {
@@ -184,7 +204,7 @@ public record HologramLayer(
     public HologramLayer withStretch(float x, float y, float z) {
         return new HologramLayer(kind, id, props, data, groupId, visible,
                 offsetX, offsetY, offsetZ, yaw, pitch, roll, scale,
-                spin, spinAxis, hover, hoverPeriod, fullbright, effects, particleRate, particleSpeed, uid, x, y, z, repeat, name);
+                spin, spinAxis, hover, hoverPeriod, fullbright, effects, particleRate, particleSpeed, uid, x, y, z, repeat, name, locked);
     }
 
     /** Stable id the timeline addresses a layer by; "" until the owning {@link HologramSpec} assigns one. */
@@ -202,7 +222,7 @@ public record HologramLayer(
     public HologramLayer withUid(String uid) {
         return new HologramLayer(kind, id, props, data, groupId, visible,
                 offsetX, offsetY, offsetZ, yaw, pitch, roll, scale,
-                spin, spinAxis, hover, hoverPeriod, fullbright, effects, particleRate, particleSpeed, uid, stretchX, stretchY, stretchZ, repeat, name);
+                spin, spinAxis, hover, hoverPeriod, fullbright, effects, particleRate, particleSpeed, uid, stretchX, stretchY, stretchZ, repeat, name, locked);
     }
 
     public static HologramLayer block(String blockId, Map<String, String> props, CompoundTag data) {
@@ -307,79 +327,79 @@ public record HologramLayer(
         return new HologramLayer(kind, id, props, data, groupId, visible,
                 offsetX, offsetY, offsetZ, yaw, pitch, roll, nextScale,
                 spin, spinAxis, hover, hoverPeriod, fullbright, effects, particleRate, particleSpeed, uid,
-                stretchX, stretchY, stretchZ, repeat, name);
+                stretchX, stretchY, stretchZ, repeat, name, locked);
     }
 
     public HologramLayer withProps(Map<String, String> props) {
         return new HologramLayer(kind, id, props, data, groupId, visible,
                 offsetX, offsetY, offsetZ, yaw, pitch, roll, scale,
-                spin, spinAxis, hover, hoverPeriod, fullbright, effects, particleRate, particleSpeed, uid, stretchX, stretchY, stretchZ, repeat, name);
+                spin, spinAxis, hover, hoverPeriod, fullbright, effects, particleRate, particleSpeed, uid, stretchX, stretchY, stretchZ, repeat, name, locked);
     }
 
     public HologramLayer withData(CompoundTag data) {
         return new HologramLayer(kind, id, props, data, groupId, visible,
                 offsetX, offsetY, offsetZ, yaw, pitch, roll, scale,
-                spin, spinAxis, hover, hoverPeriod, fullbright, effects, particleRate, particleSpeed, uid, stretchX, stretchY, stretchZ, repeat, name);
+                spin, spinAxis, hover, hoverPeriod, fullbright, effects, particleRate, particleSpeed, uid, stretchX, stretchY, stretchZ, repeat, name, locked);
     }
 
     public HologramLayer withGroupId(String groupId) {
         return new HologramLayer(kind, id, props, data, groupId, visible,
                 offsetX, offsetY, offsetZ, yaw, pitch, roll, scale,
-                spin, spinAxis, hover, hoverPeriod, fullbright, effects, particleRate, particleSpeed, uid, stretchX, stretchY, stretchZ, repeat, name);
+                spin, spinAxis, hover, hoverPeriod, fullbright, effects, particleRate, particleSpeed, uid, stretchX, stretchY, stretchZ, repeat, name, locked);
     }
 
     public HologramLayer withVisible(boolean visible) {
         return new HologramLayer(kind, id, props, data, groupId, visible,
                 offsetX, offsetY, offsetZ, yaw, pitch, roll, scale,
-                spin, spinAxis, hover, hoverPeriod, fullbright, effects, particleRate, particleSpeed, uid, stretchX, stretchY, stretchZ, repeat, name);
+                spin, spinAxis, hover, hoverPeriod, fullbright, effects, particleRate, particleSpeed, uid, stretchX, stretchY, stretchZ, repeat, name, locked);
     }
 
     public HologramLayer withOffset(float x, float y, float z) {
         return new HologramLayer(kind, id, props, data, groupId, visible,
                 x, y, z, yaw, pitch, roll, scale,
-                spin, spinAxis, hover, hoverPeriod, fullbright, effects, particleRate, particleSpeed, uid, stretchX, stretchY, stretchZ, repeat, name);
+                spin, spinAxis, hover, hoverPeriod, fullbright, effects, particleRate, particleSpeed, uid, stretchX, stretchY, stretchZ, repeat, name, locked);
     }
 
     public HologramLayer withRotation(float yaw, float pitch, float roll) {
         return new HologramLayer(kind, id, props, data, groupId, visible,
                 offsetX, offsetY, offsetZ, yaw, pitch, roll, scale,
-                spin, spinAxis, hover, hoverPeriod, fullbright, effects, particleRate, particleSpeed, uid, stretchX, stretchY, stretchZ, repeat, name);
+                spin, spinAxis, hover, hoverPeriod, fullbright, effects, particleRate, particleSpeed, uid, stretchX, stretchY, stretchZ, repeat, name, locked);
     }
 
     public HologramLayer withScale(float scale) {
         return new HologramLayer(kind, id, props, data, groupId, visible,
                 offsetX, offsetY, offsetZ, yaw, pitch, roll, scale,
-                spin, spinAxis, hover, hoverPeriod, fullbright, effects, particleRate, particleSpeed, uid, stretchX, stretchY, stretchZ, repeat, name);
+                spin, spinAxis, hover, hoverPeriod, fullbright, effects, particleRate, particleSpeed, uid, stretchX, stretchY, stretchZ, repeat, name, locked);
     }
 
     public HologramLayer withSpin(float spin, int spinAxis) {
         return new HologramLayer(kind, id, props, data, groupId, visible,
                 offsetX, offsetY, offsetZ, yaw, pitch, roll, scale,
-                spin, spinAxis, hover, hoverPeriod, fullbright, effects, particleRate, particleSpeed, uid, stretchX, stretchY, stretchZ, repeat, name);
+                spin, spinAxis, hover, hoverPeriod, fullbright, effects, particleRate, particleSpeed, uid, stretchX, stretchY, stretchZ, repeat, name, locked);
     }
 
     public HologramLayer withHover(float hover, float hoverPeriod) {
         return new HologramLayer(kind, id, props, data, groupId, visible,
                 offsetX, offsetY, offsetZ, yaw, pitch, roll, scale,
-                spin, spinAxis, hover, hoverPeriod, fullbright, effects, particleRate, particleSpeed, uid, stretchX, stretchY, stretchZ, repeat, name);
+                spin, spinAxis, hover, hoverPeriod, fullbright, effects, particleRate, particleSpeed, uid, stretchX, stretchY, stretchZ, repeat, name, locked);
     }
 
     public HologramLayer withFullbright(boolean fullbright) {
         return new HologramLayer(kind, id, props, data, groupId, visible,
                 offsetX, offsetY, offsetZ, yaw, pitch, roll, scale,
-                spin, spinAxis, hover, hoverPeriod, fullbright, effects, particleRate, particleSpeed, uid, stretchX, stretchY, stretchZ, repeat, name);
+                spin, spinAxis, hover, hoverPeriod, fullbright, effects, particleRate, particleSpeed, uid, stretchX, stretchY, stretchZ, repeat, name, locked);
     }
 
     public HologramLayer withEffects(List<HologramEffect> effects) {
         return new HologramLayer(kind, id, props, data, groupId, visible,
                 offsetX, offsetY, offsetZ, yaw, pitch, roll, scale,
-                spin, spinAxis, hover, hoverPeriod, fullbright, effects, particleRate, particleSpeed, uid, stretchX, stretchY, stretchZ, repeat, name);
+                spin, spinAxis, hover, hoverPeriod, fullbright, effects, particleRate, particleSpeed, uid, stretchX, stretchY, stretchZ, repeat, name, locked);
     }
 
     public HologramLayer withParticle(float rate, float speed) {
         return new HologramLayer(kind, id, props, data, groupId, visible,
                 offsetX, offsetY, offsetZ, yaw, pitch, roll, scale,
-                spin, spinAxis, hover, hoverPeriod, fullbright, effects, rate, speed, uid, stretchX, stretchY, stretchZ, repeat, name);
+                spin, spinAxis, hover, hoverPeriod, fullbright, effects, rate, speed, uid, stretchX, stretchY, stretchZ, repeat, name, locked);
     }
 
     /**
@@ -528,6 +548,8 @@ public record HologramLayer(
             tag.put("rep", this.repeat.toTag());
         if (!this.name.isEmpty())
             tag.putString("name", this.name);
+        if (this.locked)
+            tag.putBoolean("lock", true);
         if (stretched()) {
             tag.putFloat("sx", this.stretchX);
             tag.putFloat("sy", this.stretchY);
@@ -592,7 +614,7 @@ public record HologramLayer(
                     tag.contains("sx") ? tag.getFloat("sx") : 1.0F, tag.contains("sy") ? tag.getFloat("sy") : 1.0F,
                     tag.contains("sz") ? tag.getFloat("sz") : 1.0F,
                     tag.contains("rep", Tag.TAG_COMPOUND) ? HologramRepeat.fromTag(tag.getCompound("rep")) : HologramRepeat.NONE,
-                    tag.getString("name")));
+                    tag.getString("name"), tag.getBoolean("lock")));
         }
         return layers;
     }

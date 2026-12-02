@@ -309,6 +309,14 @@ neoForge {
             systemProperty 'foxstweaks.hologramSimpleHCheck', 'true'
         }
 
+        // Dev-only check of the batch-J editor features (client/dev/HologramSimpleJCheck): click a part in the world to
+        // select it, lock per part, the number readout while dragging a handle, align / distribute from the part menu.
+        hologramSimpleJCheck {
+            client()
+            gameDirectory = file('run-hologram-simple-j')
+            systemProperty 'foxstweaks.hologramSimpleJCheck', 'true'
+        }
+
         // Dev-only check of the batch-I editor features (client/dev/HologramSimpleICheck): outline every frame, hover box,
         // repeat on parts and groups, group stretch, bounds, Minecraft pixel effects and their controls, editor font.
         hologramSimpleICheck {

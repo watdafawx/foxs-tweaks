@@ -32,6 +32,7 @@ import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -1236,7 +1237,7 @@ public class HologramScreen extends Screen {
         this.multiPrimaryStart = primaryPose();
         for (String uid : this.multi) {
             int i = indexOfUid(uid);
-            if (i >= 0 && !covered(this.layers.get(i)))
+            if (i >= 0 && !covered(this.layers.get(i)) && !this.layers.get(i).locked())
                 this.multiStart.put("L:" + uid, poseOf(this.layers.get(i)));
         }
         for (String gid : this.multiGroups) {
@@ -1427,7 +1428,7 @@ public class HologramScreen extends Screen {
         int n = 1;
         for (String uid : this.multi) {
             int i2 = indexOfUid(uid);
-            if (i2 < 0 || covered(this.layers.get(i2)))
+            if (i2 < 0 || covered(this.layers.get(i2)) || this.layers.get(i2).locked())
                 continue;
             Vec3 c = layerCenter(spec, root, this.layers.get(i2));
             x += c.x;
@@ -2484,19 +2485,23 @@ public class HologramScreen extends Screen {
     void creatorGizmoRender(GuiGraphics g, net.minecraft.client.gui.Font font, int mx, int my, int w, int h) {
         if (HologramClient.previewAnchored())
             return;
+        if (creatorPrimaryLocked()) { // a locked part shows no handles, so none can be hovered either
+            this.gizmo.clearHover();
+            return;
+        }
         this.gizmo.render(g, font, mx, my, w, h, gizmoCenter(), (float) getTargetScale());
     }
 
     /** True when handles are on but their pivot is off screen or under a panel (so the Creator offers to re-frame). */
     boolean creatorGizmoHidden(int w, int h) {
-        if (HologramClient.previewAnchored() || this.gizmo.mode() == HologramGizmo.Mode.OFF)
+        if (HologramClient.previewAnchored() || this.gizmo.mode() == HologramGizmo.Mode.OFF || creatorPrimaryLocked())
             return false;
         return !this.gizmo.pivotShown(gizmoCenter(), w, h);
     }
 
     /** Starts a handle drag at the mouse; true (with one undo step pushed) when a handle was hit. */
     boolean creatorGizmoBegin(double mx, double my, int w, int h) {
-        if (HologramClient.previewAnchored())
+        if (HologramClient.previewAnchored() || creatorPrimaryLocked())
             return false;
         if (!this.gizmo.beginDrag(mx, my, w, h, gizmoCenter(),
                 (float) getTargetOffsetX(), (float) getTargetOffsetY(), (float) getTargetOffsetZ(),
@@ -2718,6 +2723,190 @@ public class HologramScreen extends Screen {
             this.multiStart.clear();
             undo();
         }
+    }
+
+    // ---- world pick, lock, number readout, align / distribute (batch J)
+
+    /** True when the primary item is a locked part: no handles, nothing for a drag to move. */
+    boolean creatorPrimaryLocked() {
+        HologramLayer l = this.targetKind == TargetKind.LAYER ? currentLayer() : null;
+        return l != null && l.locked();
+    }
+
+    boolean creatorPartLocked(int index) {
+        return index >= 0 && index < this.layers.size() && this.layers.get(index).locked();
+    }
+
+    /**
+     * Locks or unlocks part {@code index}, and the whole selection when it is one of several (one undo step). The new
+     * state is the opposite of the clicked part's, so a mixed selection ends up all alike.
+     */
+    void creatorToggleLocked(int index) {
+        if (index < 0 || index >= this.layers.size())
+            return;
+        boolean to = !this.layers.get(index).locked();
+        List<String> uids = bulkUids(index);
+        pushUndo();
+        for (String uid : uids) {
+            int i = indexOfUid(uid);
+            if (i >= 0)
+                this.layers.set(i, this.layers.get(i).withLocked(to));
+        }
+        refresh();
+    }
+
+    /** True when the mouse was over a handle the last time they were drawn. */
+    boolean creatorGizmoHovering() {
+        return this.gizmo.hovering();
+    }
+
+    /** The drag's number readout ("+1.25, 0, -0.5", "15\u00B0", "\u00D71.50"), or null when no handle is being dragged. */
+    @Nullable
+    String creatorGizmoReadout() {
+        return this.gizmo.readout();
+    }
+
+    /** The handles' pivot on screen, or null when it is behind the camera. */
+    @Nullable
+    int[] creatorGizmoPivotScreen(int w, int h) {
+        return this.gizmo.pivotScreen(gizmoCenter(), w, h);
+    }
+
+    /**
+     * The part whose box the view ray through the screen point hits first, or -1. Hidden and locked parts (and parts
+     * the solo leaves out) are never picked; the ray is the one the handles use, built from the last world render.
+     */
+    int creatorPickPart(double mx, double my, int w, int h) {
+        if (HologramClient.previewAnchored() || this.layers.isEmpty())
+            return -1;
+        var level = Minecraft.getInstance().level;
+        HologramSpec spec = buildSpec();
+        Vec3 cam = HologramRenderer.lastCamera();
+        Vec3 end = cam.add(HologramGizmo.pickDirection(mx, my, w, h).scale(512.0));
+        int best = -1;
+        double bestD = Double.MAX_VALUE;
+        for (int i = 0; i < this.layers.size(); i++) {
+            HologramLayer l = this.layers.get(i);
+            if (l.locked() || !l.visible())
+                continue;
+            if (this.soloLayerIndex >= 0 && this.soloLayerIndex != i)
+                continue;
+            if (this.soloGroupId != null && !this.soloGroupId.equals(l.groupId()))
+                continue;
+            final int idx = i;
+            AABB box = spec.partBox(level, 1.0F, k -> k == idx);
+            if (box == null)
+                continue;
+            box = box.inflate(0.03);
+            double d;
+            if (box.contains(cam)) {
+                d = 0.0;
+            } else {
+                var hit = box.clip(cam, end);
+                if (hit.isEmpty())
+                    continue;
+                d = hit.get().distanceToSqr(cam);
+            }
+            if (d < bestD) {
+                bestD = d;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    /** Dev checks: where the middle of part {@code index}'s box is on screen, or null when it has no box or is behind the camera. */
+    @Nullable
+    int[] creatorPartScreen(int index, int w, int h) {
+        if (index < 0 || index >= this.layers.size())
+            return null;
+        final int idx = index;
+        AABB box = buildSpec().partBox(Minecraft.getInstance().level, 1.0F, k -> k == idx);
+        return box == null ? null : this.gizmo.pivotScreen(box.getCenter(), w, h);
+    }
+
+    /** Selected parts an arrange acts on: not covered by a selected group, not locked. Layer indices, list order. */
+    private List<Integer> arrangeIndices() {
+        tlEnsureUids();
+        List<Integer> out = new ArrayList<>();
+        for (String uid : selectedUids()) {
+            int i = indexOfUid(uid);
+            if (i >= 0 && !covered(this.layers.get(i)) && !this.layers.get(i).locked() && !out.contains(i))
+                out.add(i);
+        }
+        out.sort(Integer::compare);
+        return out;
+    }
+
+    /** How many parts Align acts on (Distribute needs three). */
+    int creatorArrangeCount() {
+        return this.targetKind == TargetKind.ROOT ? 0 : arrangeIndices().size();
+    }
+
+    private static float axisOffset(HologramLayer l, int axis) {
+        return axis == 0 ? l.offsetX() : axis == 1 ? l.offsetY() : l.offsetZ();
+    }
+
+    private static HologramLayer withAxisOffset(HologramLayer l, int axis, float v) {
+        return l.withOffset(axis == 0 ? v : l.offsetX(), axis == 1 ? v : l.offsetY(), axis == 2 ? v : l.offsetZ());
+    }
+
+    /**
+     * Aligns the selected parts' offsets on {@code axis} (0 X, 1 Y, 2 Z) to their lowest ({@code mode} 0), middle (1)
+     * or highest (2) value. One undo step; false (nothing pushed) when fewer than two parts qualify or nothing moves.
+     */
+    boolean creatorAlign(int axis, int mode) {
+        List<Integer> idx = arrangeIndices();
+        if (idx.size() < 2 || axis < 0 || axis > 2)
+            return false;
+        float lo = Float.MAX_VALUE, hi = -Float.MAX_VALUE;
+        for (int i : idx) {
+            float v = axisOffset(this.layers.get(i), axis);
+            lo = Math.min(lo, v);
+            hi = Math.max(hi, v);
+        }
+        float target = mode <= 0 ? lo : mode == 1 ? (lo + hi) * 0.5F : hi;
+        boolean any = false;
+        for (int i : idx)
+            if (Math.abs(axisOffset(this.layers.get(i), axis) - target) > 1.0E-5F)
+                any = true;
+        if (!any)
+            return false;
+        pushUndo();
+        for (int i : idx)
+            this.layers.set(i, withAxisOffset(this.layers.get(i), axis, target));
+        tlAutoKey();
+        refresh();
+        return true;
+    }
+
+    /**
+     * Spaces the selected parts' offsets on {@code axis} evenly between the lowest and the highest one (they stay
+     * where they are; the others are ordered by their current value). Needs three parts; one undo step.
+     */
+    boolean creatorDistribute(int axis) {
+        List<Integer> idx = arrangeIndices();
+        if (idx.size() < 3 || axis < 0 || axis > 2)
+            return false;
+        List<Integer> order = new ArrayList<>(idx);
+        order.sort((a, b) -> Float.compare(axisOffset(this.layers.get(a), axis), axisOffset(this.layers.get(b), axis)));
+        float lo = axisOffset(this.layers.get(order.get(0)), axis);
+        float hi = axisOffset(this.layers.get(order.get(order.size() - 1)), axis);
+        boolean any = false;
+        float[] to = new float[order.size()];
+        for (int k = 0; k < order.size(); k++) {
+            to[k] = lo + (hi - lo) * k / (order.size() - 1);
+            if (Math.abs(axisOffset(this.layers.get(order.get(k)), axis) - to[k]) > 1.0E-5F)
+                any = true;
+        }
+        if (!any)
+            return false;
+        pushUndo();
+        for (int k = 0; k < order.size(); k++)
+            this.layers.set(order.get(k), withAxisOffset(this.layers.get(order.get(k)), axis, to[k]));
+        tlAutoKey();
+        refresh();
+        return true;
     }
 
     Vec3 creatorTargetCenter() {
