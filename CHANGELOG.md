@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.78.1
 
 - **Attach to me in the simple editor:** selecting *Everything* now shows *Attach to me* and, once attached, the followed bone right in the bottom bar, plus *More ▸* for the first-person, scale and preset options. Before, attaching was only reachable through *All settings*.
 - **Magic circles are round again:** the outer ring's glow ran past the edge of its texture and was cut off, which gave the circle four flat sides. The drawing now keeps a margin; the circle's size is unchanged.
