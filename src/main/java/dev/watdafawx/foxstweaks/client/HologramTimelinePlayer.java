@@ -24,7 +24,7 @@ import java.util.Map;
  * condition turns true and shows frame 0 while it is false; a pulse (a mob died within range) plays from the
  * latest death and then follows the play mode (ONCE holds the last frame until the next death).
  *
- * <p>The web editor can override one hologram's playhead for the local preview only ({@link #setPlayhead}):
+ * <p>The editor can override one hologram's playhead for the local preview only ({@link #setPlayhead}):
  * paused at a time (scrubbing) or playing from a time. Nothing about it is saved or sent to the server.
  */
 public final class HologramTimelinePlayer {

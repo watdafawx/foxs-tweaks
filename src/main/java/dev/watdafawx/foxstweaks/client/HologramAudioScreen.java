@@ -16,7 +16,7 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
- * The ♪ panel shared by the Studio and the Creator: edits the audio modulations of one effect or one root / group /
+ * The Creator's ♪ panel: edits the audio modulations of one effect or one root / group /
  * layer, with a live level meter. It owns no hologram state: {@code get}/{@code set} read and write the editor's
  * working copy, so undo, the live preview and saving stay the editor's.
  *

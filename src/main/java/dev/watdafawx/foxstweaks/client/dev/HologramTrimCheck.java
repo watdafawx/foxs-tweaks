@@ -114,7 +114,6 @@ public final class HologramTrimCheck {
 
         add(6, () -> {
             guiScale(2);
-            HologramEditorPrefs.setStartInCreator(true);
             HologramEditorPrefs.setGuiScale(0);
             onServer(player -> {
                 player.server.getCommands().performPrefixedCommand(
@@ -127,7 +126,7 @@ public final class HologramTrimCheck {
         add(15, () -> {
             var mc = Minecraft.getInstance();
             if (mc.screen instanceof HologramCreatorScreen c) {
-                c.devClick("Pictures", 0);
+                c.devClick("Start: Picture or 3D", 0);
             }
             check("HologramAssetScreen opened", mc.screen instanceof HologramAssetScreen, String.valueOf(mc.screen));
         });

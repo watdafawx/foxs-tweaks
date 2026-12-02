@@ -475,7 +475,6 @@ public final class HologramTextCheck {
                 }
                 mc.options.guiScale().set(2);
                 mc.resizeDisplay();
-                HologramEditorPrefs.setStartInCreator(true);
                 setLayer("wooden");
                 wait(30, 8);
             }
@@ -495,24 +494,30 @@ public final class HologramTextCheck {
                     stage = 99;
                     return;
                 }
+                HologramCreatorScreen.devDrawer(true); // the text tabs live in the All settings drawer
                 shot("creator-text-1-top.png");
                 wait(10, 10);
             }
-            case 10 -> { // Look chip twice: sign -> hanging
-                click("Every look", 0);
+            case 10 -> { // All looks panel, then the second look in the list
+                click("All looks (on/off)", 0);
                 wait(4, 11);
             }
             case 11 -> {
-                click("Every look", 0);
+                reveal("Look tile: " + (presets.size() > 1 ? presets.get(1) : ""));
+                wait(4, 92);
+            }
+            case 92 -> {
+                click("Look tile: " + (presets.size() > 1 ? presets.get(1) : ""), 0);
+                creator.devLookGrid(false); // closing the panel brings the drawer back
                 wait(6, 12);
             }
             case 12 -> {
-                // two clicks from "no look" land on the second look in the list; its props must be the look's own
+                // the second look in the list; its props must be the look's own
                 String pre = props().getOrDefault("pre", "");
                 String want = presets.size() > 1 ? presets.get(1) : "";
-                check("Look chip applies a preset (second look in the list)", !pre.isEmpty() && pre.equals(want)
+                check("Look tile applies a preset (second look in the list)", !pre.isEmpty() && pre.equals(want)
                         && HologramText.preset(want).get("font").equals(props().get("font")), "pre=" + pre + " want=" + want + " font=" + props().get("font"));
-                check("Look chip keeps the sample text swapped", HologramText.isSample(layerId()), layerId());
+                check("Look tile keeps the sample text swapped", HologramText.isSample(layerId()), layerId());
                 shot("creator-text-2-hanging.png");
                 click("Tab: Motion", 0);
                 wait(4, 13);
@@ -691,11 +696,11 @@ public final class HologramTextCheck {
                 wait(4, 138);
             }
             case 138 -> {
-                reveal("Look grid (on/off)");
+                reveal("All looks (on/off)");
                 wait(4, 121);
             }
             case 121 -> {
-                click("Look grid (on/off)", 0);
+                click("All looks (on/off)", 0);
                 wait(6, 122);
             }
             case 122 -> {
@@ -778,16 +783,18 @@ public final class HologramTextCheck {
                 wait(4, 22);
             }
             case 22 -> {
-                int before = creator.editor().current().layers().size();
-                // the T button in the layer icon row adds a fresh text layer
-                boolean ok = creator.devClick("Add text", 0);
-                check("T button clickable", ok, "not found");
-                layersBefore = before;
+                layersBefore = creator.editor().current().layers().size();
+                // "+" in the parts list opens the start cards; the Sign card adds a fresh text layer
+                check("Add part clickable", creator.devClick("Add a part", 0), "not found");
+                wait(4, 190);
+            }
+            case 190 -> {
+                check("Sign card clickable", creator.devClick("Start: Sign", 0), "controls=" + creator.devTooltips());
                 wait(8, 23);
             }
             case 23 -> {
                 int now = creator.editor().current().layers().size();
-                check("T button adds a text layer", now == layersBefore + 1, layersBefore + " -> " + now);
+                check("Sign card adds a text layer", now == layersBefore + 1, layersBefore + " -> " + now);
                 shot("creator-text-5-added.png");
                 wait(4, 24);
             }

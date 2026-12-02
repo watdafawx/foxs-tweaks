@@ -83,6 +83,7 @@ public final class HologramCheck {
     private static final List<double[]> SMOOTH = new ArrayList<>();
     private static boolean smoothing;
     private static HologramScreen uiScreen;
+    private static net.minecraft.client.gui.screens.Screen uiCreator;
     private static long lastFrameNanos;
     private static int drawnMax;
     private static int failures;
@@ -222,22 +223,9 @@ public final class HologramCheck {
 
         add(10, () -> {
             Minecraft mc = Minecraft.getInstance();
-            check("editor opened", mc.screen instanceof HologramScreen, String.valueOf(mc.screen));
-            if (!(mc.screen instanceof HologramScreen screen))
+            check("editor opened", HologramScreen.devEditorOn(mc.screen) instanceof HologramScreen, String.valueOf(mc.screen));
+            if (!(HologramScreen.devEditorOn(mc.screen) instanceof HologramScreen screen))
                 return;
-
-            // ---- two panels, 4 inspector tabs (Layers/Main/Anim/FX), collapsible picker ----
-            screen.devTab(HologramScreen.TAB_MAIN);
-            check("Main tab exposes Pos/Rot/Scale controls for layer", screen.devNumControlCount() == 7,
-                    "controls=" + screen.devNumControlCount());
-            check("the middle of the screen stays free", screen.devFreeWidth() >= 90,
-                    "free=" + screen.devFreeWidth() + "px, gridCols=" + screen.devGridCols());
-
-            int freeExpanded = screen.devFreeWidth();
-            screen.devCollapsePicker(true);
-            check("collapsing Content Picker widens viewport", screen.devFreeWidth() > freeExpanded,
-                    freeExpanded + " -> " + screen.devFreeWidth());
-            screen.devCollapsePicker(false);
 
             boolean anchoredBefore = HologramClient.previewAnchored();
             HologramClient.setPreviewAnchored(false);
@@ -285,27 +273,6 @@ public final class HologramCheck {
                     HologramClient.specs().stream().anyMatch(spec -> spec.id().equals(hologramId)
                             && spec.layers().get(0).scale() == 2.5F),
                     "preview=" + HologramClient.specs());
-
-            // Scrollbar drag + Entity/Particle pickers + JEI/AE2 search prefixes (@mod #tip $tag -neg | or)
-            screen.devLeftMode(0);
-            screen.devDragScrollbar(0.5);
-            check("block picker scrollbar drags", screen.devScroll() > 0, "scroll=" + screen.devScroll());
-            int mcBlocks = screen.devSearch("@minecraft stairs -oak");
-            int allStairs = screen.devSearch("@minecraft stairs");
-            check("search supports @mod and -negation", mcBlocks > 0 && mcBlocks < allStairs,
-                    "filtered=" + mcBlocks + " vs allStairs=" + allStairs);
-            check("search supports $tag", screen.devSearch("$logs") > 0, "logs=" + screen.devSearch("$logs"));
-            check("search supports #tooltip", screen.devSearch("#oak") > 0, "tip=" + screen.devSearch("#oak"));
-            check("search supports | OR", screen.devSearch("oak_stairs | birch_stairs") >= 2,
-                    "or=" + screen.devSearch("oak_stairs | birch_stairs"));
-            screen.devSearch("");
-            screen.devLeftMode(1);
-            screen.devDragScrollbar(0.5);
-            check("entity picker scrollbar drags", screen.devScroll() > 0, "scroll=" + screen.devScroll());
-            screen.devLeftMode(2);
-            screen.devDragScrollbar(0.5);
-            check("particle picker scrollbar drags", screen.devScroll() > 0, "scroll=" + screen.devScroll());
-            screen.devLeftMode(0);
 
             screen.saveAndClose();
         });
@@ -358,10 +325,9 @@ public final class HologramCheck {
 
         add(10, () -> {
             Minecraft mc = Minecraft.getInstance();
-            check("editor re-opened for the screenshot", mc.screen instanceof HologramScreen, String.valueOf(mc.screen));
-            if (!(mc.screen instanceof HologramScreen screen))
+            check("editor re-opened for the screenshot", HologramScreen.devEditorOn(mc.screen) instanceof HologramScreen, String.valueOf(mc.screen));
+            if (!(HologramScreen.devEditorOn(mc.screen) instanceof HologramScreen screen))
                 return;
-            screen.devTab(0);
             if (!HologramClient.previewAnchored())
                 HologramClient.setPreviewAnchored(true);
         });
@@ -372,8 +338,6 @@ public final class HologramCheck {
             Minecraft mc = Minecraft.getInstance();
             Screenshot.grab(mc.gameDirectory, "hologram-editor.png", mc.getMainRenderTarget(), message -> {
             });
-            if (mc.screen instanceof HologramScreen screen)
-                screen.devTab(1);
         });
 
         add(10, () -> {
@@ -383,7 +347,7 @@ public final class HologramCheck {
         });
 
         add(6, () -> {
-            if (Minecraft.getInstance().screen instanceof HologramScreen screen)
+            if (HologramScreen.devEditorOn(Minecraft.getInstance().screen) instanceof HologramScreen screen)
                 screen.onClose();
         });
 
@@ -436,7 +400,7 @@ public final class HologramCheck {
             if (!AE2 || ae2Id == null)
                 return;
             Minecraft mc = Minecraft.getInstance();
-            if (!(mc.screen instanceof HologramScreen screen)) {
+            if (!(HologramScreen.devEditorOn(mc.screen) instanceof HologramScreen screen)) {
                 check("ae2 editor opened", false, String.valueOf(mc.screen));
                 return;
             }
@@ -499,13 +463,12 @@ public final class HologramCheck {
                     HologramAnim.appearTarget(1.0E6, 0.0F) == 1.0F, "off");
 
             Minecraft mc = Minecraft.getInstance();
-            if (!(mc.screen instanceof HologramScreen screen)) {
+            if (!(HologramScreen.devEditorOn(mc.screen) instanceof HologramScreen screen)) {
                 check("editor opened for the effects step", false, String.valueOf(mc.screen));
                 return;
             }
 
             screen.devSelectLayer(0);
-            screen.devTab(HologramScreen.TAB_FX);
             int before = screen.current().layers().get(0).effects().size();
             screen.devToggleEffect(HologramEffect.Type.TINT);
             screen.devToggleEffect(HologramEffect.Type.FLICKER);
@@ -536,7 +499,7 @@ public final class HologramCheck {
             // The screenshot copies the last rendered frame, so this has to be its own step.
             Screenshot.grab(mc.gameDirectory, "hologram-effects-tab.png", mc.getMainRenderTarget(), message -> {
             });
-            if (mc.screen instanceof HologramScreen screen)
+            if (HologramScreen.devEditorOn(mc.screen) instanceof HologramScreen screen)
                 screen.saveAndClose();
         });
 
@@ -596,7 +559,7 @@ public final class HologramCheck {
 
         add(10, () -> {
             Minecraft mc = Minecraft.getInstance();
-            if (!(mc.screen instanceof HologramScreen screen)) {
+            if (!(HologramScreen.devEditorOn(mc.screen) instanceof HologramScreen screen)) {
                 check("editor opened for the parts step", false, String.valueOf(mc.screen));
                 return;
             }
@@ -604,7 +567,6 @@ public final class HologramCheck {
             screen.devSetScale(1.0F);
 
             // Drop flicker on layer 0 first so screenshots don't land on hidden frames.
-            screen.devTab(HologramScreen.TAB_FX);
             while (!screen.current().layers().get(0).effects().isEmpty())
                 screen.devRemoveEffect(0);
 
@@ -622,7 +584,6 @@ public final class HologramCheck {
                     "layers=" + screen.current().layers());
 
             // Add entity + independent particle layer, plus a group linking block + entity only
-            screen.devTab(HologramScreen.TAB_LAYERS);
             screen.devAddLayer(HologramLayer.Kind.ENTITY, "minecraft:zombie");
             screen.devAddLayer(HologramLayer.Kind.PARTICLE, "minecraft:end_rod");
             check("block + entity + particles live as 3 unified layers", screen.devLayerCount() == 3,
@@ -665,7 +626,7 @@ public final class HologramCheck {
             Minecraft mc = Minecraft.getInstance();
             Screenshot.grab(mc.gameDirectory, "hologram-parts-tab.png", mc.getMainRenderTarget(), message -> {
             });
-            if (mc.screen instanceof HologramScreen screen)
+            if (HologramScreen.devEditorOn(mc.screen) instanceof HologramScreen screen)
                 screen.saveAndClose();
         });
 
@@ -943,71 +904,12 @@ public final class HologramCheck {
 
         add(10, () -> {
             Minecraft mc = Minecraft.getInstance();
-            check("ui: editor opened again", mc.screen instanceof HologramScreen, String.valueOf(mc.screen));
-            if (!(mc.screen instanceof HologramScreen screen))
+            check("ui: editor opened again", HologramScreen.devEditorOn(mc.screen) instanceof HologramScreen, String.valueOf(mc.screen));
+            if (!(HologramScreen.devEditorOn(mc.screen) instanceof HologramScreen screen))
                 return;
             uiScreen = screen;
+            uiCreator = mc.screen;
 
-            screen.devTab(HologramScreen.TAB_ANIMATE);
-            screen.devSelectLayer(0);
-            while (!screen.devEffects().isEmpty())
-                screen.devRemoveEffect(0);
-
-            check("ui: Anim tab has preset, motion and copy buttons",
-                    screen.devHasButton("~Coin") && screen.devHasButton("Spin") && screen.devHasButton("Sway")
-                            && screen.devHasButton("Copy anims") && screen.devHasButton("Paste anims"),
-                    "buttons missing");
-
-            check("ui: click Spin", screen.devClick("Spin"), "no click");
-            check("ui: click Spin again", screen.devClick("Spin"), "no click");
-            List<HologramEffect> fx = screen.devEffects();
-            check("ui: two Spins stack on different axes",
-                    fx.size() == 2 && fx.get(0).type() == HologramEffect.Type.SPIN
-                            && fx.get(1).type() == HologramEffect.Type.SPIN && fx.get(0).axis() != fx.get(1).axis(),
-                    "fx=" + fx);
-            screen.devClick("Sway");
-            screen.devClick("Bob");
-            check("ui: four motions on one layer", screen.devEffects().size() == 4, "fx=" + screen.devEffects());
-
-            screen.devSetEffectPhase(0, 0.5F);
-            check("ui: phase sticks", Math.abs(screen.devEffects().get(0).phase() - 0.5F) < 0.01F,
-                    "phase=" + screen.devEffects().get(0).phase());
-
-            check("ui: click preset ~Coin", screen.devClick("~Coin"), "no click");
-            List<HologramEffect> coin = HologramEffect.preset("Coin");
-            check("ui: preset replaces the motions",
-                    screen.devEffects().size() == coin.size() && !coin.isEmpty()
-                            && screen.devEffects().stream().allMatch(e -> e.type().isMotion()),
-                    "fx=" + screen.devEffects());
-
-            check("ui: click Copy anims", screen.devClick("Copy anims"), "no click");
-            screen.devAddLayer(HologramLayer.Kind.ENTITY, "minecraft:zombie");
-            check("ui: click Paste anims", screen.devClick("Paste anims"), "no click");
-            check("ui: paste copies the animations onto another layer",
-                    screen.devEffects().size() == coin.size()
-                            && screen.devEffects().get(0).type() == coin.get(0).type(),
-                    "fx=" + screen.devEffects());
-
-            check("ui: entity layer offers Walk", screen.devHasButton("Walk"), "no Walk button");
-            screen.devClick("Walk");
-            check("ui: Walk added next to the motions",
-                    screen.devEffects().stream().anyMatch(e -> e.type() == HologramEffect.Type.WALK),
-                    "fx=" + screen.devEffects());
-
-            String gid = screen.devAddGroup();
-            screen.devSelectGroup(gid);
-            check("ui: group Anim tab shows Float preset", screen.devHasButton("~Float"), "no preset");
-            screen.devClick("~Float");
-            check("ui: preset applies to a group", !screen.devEffects().isEmpty(), "fx=" + screen.devEffects());
-
-            check("ui: Pause button starts paused", screen.devClick("Pause") && HologramRenderer.isPaused(),
-                    "paused=" + HologramRenderer.isPaused());
-            check("ui: Play button resumes", screen.devClick("Play") && !HologramRenderer.isPaused(),
-                    "paused=" + HologramRenderer.isPaused());
-            screen.devClick("T=0");
-            check("ui: T=0 restarts the clock", HologramRenderer.animSeconds() < 0.2,
-                    "t=" + HologramRenderer.animSeconds());
-            screen.devSelectRoot();
         });
 
         add(8, () -> {
@@ -1045,8 +947,8 @@ public final class HologramCheck {
 
         add(6, () -> {
             Minecraft mc = Minecraft.getInstance();
-            check("ui: closing chat returns to the same editor", mc.screen == uiScreen, String.valueOf(mc.screen));
-            if (mc.screen instanceof HologramScreen screen)
+            check("ui: closing chat returns to the same editor", mc.screen == uiCreator, String.valueOf(mc.screen));
+            if (HologramScreen.devEditorOn(mc.screen) instanceof HologramScreen screen)
                 screen.saveAndClose();
             check("ui: camera released after leaving the editor",
                     !dev.watdafawx.foxstweaks.client.HologramCamera.isActive(), "still active");
@@ -1342,13 +1244,13 @@ public final class HologramCheck {
         // 1. Editor opened by the server, player 30 blocks off, Done saves.
         add(6, HologramCheck::openSessionEditor);
         add(10, () -> {
-            check("session: editor opened", Minecraft.getInstance().screen instanceof HologramScreen,
+            check("session: editor opened", HologramScreen.devEditorOn(Minecraft.getInstance().screen) instanceof HologramScreen,
                     String.valueOf(Minecraft.getInstance().screen));
             check("session: the server has a session", sessionOpen(), "none");
             standAway(30.0);
         });
         add(20, () -> {
-            if (!(Minecraft.getInstance().screen instanceof HologramScreen screen))
+            if (!(HologramScreen.devEditorOn(Minecraft.getInstance().screen) instanceof HologramScreen screen))
                 return;
             screen.devSetScale(1.7F);
             screen.saveAndClose();
@@ -1370,12 +1272,12 @@ public final class HologramCheck {
         add(6, () -> standAway(0.0));
         add(20, HologramCheck::openSessionEditor);
         add(10, () -> {
-            check("session: reopened beside the hologram", Minecraft.getInstance().screen instanceof HologramScreen
+            check("session: reopened beside the hologram", HologramScreen.devEditorOn(Minecraft.getInstance().screen) instanceof HologramScreen
                     && sessionOpen(), String.valueOf(Minecraft.getInstance().screen));
             standAway(70.0);
         });
         add(20, () -> {
-            if (!(Minecraft.getInstance().screen instanceof HologramScreen screen))
+            if (!(HologramScreen.devEditorOn(Minecraft.getInstance().screen) instanceof HologramScreen screen))
                 return;
             screen.devSetScale(2.9F);
             screen.saveAndClose();

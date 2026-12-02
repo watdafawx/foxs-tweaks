@@ -196,6 +196,8 @@ public class FoxsTweaks {
             dev.watdafawx.foxstweaks.client.dev.HologramSimpleFCheck.install();
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramSimpleGCheck"))
             dev.watdafawx.foxstweaks.client.dev.HologramSimpleGCheck.install();
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramSimpleICheck"))
+            dev.watdafawx.foxstweaks.client.dev.HologramSimpleICheck.install();
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramSimpleHCheck"))
             dev.watdafawx.foxstweaks.client.dev.HologramSimpleHCheck.install();
         // Dev-only check of player-attached holograms; `build.bat runHologramAttachCheck` sets the property.
@@ -204,15 +206,12 @@ public class FoxsTweaks {
         // Dev-only check of music-reactive holograms; `build.bat runHologramAudioCheck` sets the property.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramAudioCheck"))
             dev.watdafawx.foxstweaks.client.dev.HologramAudioCheck.install();
-        // Dev-only check of the hologram web companion; `build.bat runHologramWebCheck` sets the property.
-        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramWebCheck"))
-            dev.watdafawx.foxstweaks.client.dev.HologramWebCheck.install();
 
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramTextCheck"))
             dev.watdafawx.foxstweaks.client.dev.HologramTextCheck.install();
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramModelCheck"))
             dev.watdafawx.foxstweaks.client.dev.HologramModelCheck.install();
-        // Dev-only check of image layers; `build.bat runHologramImageCheck` sets the property.
+        // Dev-only check of IMAGE hologram layers; `build.bat runHologramImageCheck`.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramImageCheck"))
             dev.watdafawx.foxstweaks.client.dev.HologramImageCheck.install();
         // Dev-only check of in-game picture/animation trimming and the restyled library; `build.bat runHologramTrimCheck`.

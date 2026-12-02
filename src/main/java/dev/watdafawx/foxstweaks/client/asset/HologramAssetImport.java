@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Reads a picture or video from a local path or an http(s) address and hands it to {@link HologramAssets}. This is the
- * in-game way to add an asset (the web editor has its own, with a file picker and size fitting): the bytes go through the
+ * in-game way to add an asset: the bytes go through the
  * same upload path, so the server validates, downsizes and re-encodes them exactly as for any other upload.
  *
  * <p>File and network reads run on a worker thread; every listener call happens on the client thread.

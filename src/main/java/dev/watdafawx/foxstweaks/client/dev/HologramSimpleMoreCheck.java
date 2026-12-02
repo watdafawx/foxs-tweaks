@@ -244,8 +244,6 @@ public final class HologramSimpleMoreCheck {
             glbId = uploadMessage;
         });
         add(10, () -> {
-            HologramEditorPrefs.setStartInCreator(true);
-            HologramCreatorScreen.devSimple(true);
             guiScale(2);
             onServer(player -> {
                 player.server.getCommands().performPrefixedCommand(

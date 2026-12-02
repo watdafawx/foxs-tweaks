@@ -149,7 +149,7 @@ public final class ServerConfig {
     public static final ModConfigSpec.IntValue HOLOGRAM_TIMELINE_MAX_TRACKS = BUILDER
             .comment(
                     "Maximum number of keyframe tracks in one hologram's timeline (one track = one animated property",
-                    "of one layer or group). Specs over the cap are refused when saved, from the editor or the web editor.")
+                    "of one layer or group). Specs over the cap are refused when saved, from the editor.")
             .defineInRange("hologramTimelineMaxTracks", 64, 0, 256);
 
     public static final ModConfigSpec.IntValue HOLOGRAM_TIMELINE_MAX_KEYS = BUILDER

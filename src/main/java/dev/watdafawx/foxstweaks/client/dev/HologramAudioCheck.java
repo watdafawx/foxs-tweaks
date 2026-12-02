@@ -12,7 +12,6 @@ import dev.watdafawx.foxstweaks.client.audio.AudioPrefs;
 import dev.watdafawx.foxstweaks.client.audio.AudioTap;
 import dev.watdafawx.foxstweaks.client.audio.HologramAudioEval;
 import dev.watdafawx.foxstweaks.client.audio.SystemAudio;
-import dev.watdafawx.foxstweaks.client.web.HologramWebDev;
 import dev.watdafawx.foxstweaks.hologram.HologramAudioMod;
 import dev.watdafawx.foxstweaks.hologram.HologramAudioMod.Param;
 import dev.watdafawx.foxstweaks.hologram.HologramAudioMod.Preset;
@@ -61,7 +60,7 @@ import java.util.function.Function;
  *   <li><b>Live path</b> through {@link SystemAudio}'s fake capture device (its real capture thread, ring and
  *   analyser, at wall-clock speed): modulations change scale, brightness, strength and hue, stack, clamp and decay
  *   in silence.</li>
- *   <li><b>Data</b>: presets, NBT, the web JSON both ways, the server's caps.</li>
+ *   <li><b>Data</b>: presets, NBT, the server's caps.</li>
  *   <li><b>UI</b>: the Creator's music section and ♪ chips, the ♪ panel, the settings screen, {@code /foxstweaks
  *   audio}, save, and a refused over-cap save.</li>
  *   <li><b>Cost</b>: no analyser hop runs while no hologram uses audio.</li>
@@ -201,6 +200,7 @@ public final class HologramAudioCheck {
     }
 
     private static void editCommand() {
+        HologramCreatorScreen.devDrawer(true); // music, effects and the ♪ chips live in the All settings drawer
         onServer(player -> {
             player.server.getCommands().performPrefixedCommand(
                     player.createCommandSourceStack().withPermission(4), "foxstweaks hologram edit " + hologramId);
@@ -383,7 +383,6 @@ public final class HologramAudioCheck {
 
         // ---- UI: the Creator's music section ----
         add(10, () -> {
-            HologramEditorPrefs.setStartInCreator(true);
             editCommand();
         });
         add(10, () -> {
@@ -392,6 +391,11 @@ public final class HologramAudioCheck {
             if (c == null)
                 return;
             editor = c.editor();
+            c.devCloseStart(); // a fresh block opens on the start cards; the drawer is behind them
+            c.devSelectLayer(0);
+            HologramCreatorScreen.devDrawer(true);
+        });
+        add(4, () -> {
             reveal("Grows a little on every bass hit");
         });
         add(4, () -> {
@@ -483,16 +487,6 @@ public final class HologramAudioCheck {
                     saved == null ? "null" : saved.layers().get(0).effects().toString());
             if (saved == null)
                 return;
-            HologramSpec web = HologramWebDev.roundTrip(saved, 64);
-            check("web JSON round trip keeps layer modulations",
-                    web.timeline() != null && web.timeline().audio().equals(saved.timeline().audio()),
-                    web.timeline() == null ? "no timeline" : web.timeline().audio().toString());
-            check("web JSON round trip keeps effect modulations",
-                    web.layers().get(0).effects().get(0).audio().equals(saved.layers().get(0).effects().get(0).audio())
-                            || web.layers().get(0).effects().equals(saved.layers().get(0).effects()),
-                    web.layers().get(0).effects().toString());
-            check("web JSON carries audio", HologramWebDev.json(saved, 64).contains("\"audio\""), "missing");
-
             // Caps, as the server and the page see them.
             List<AudioLink> five = new ArrayList<>();
             for (int i = 0; i < 5; i++)
@@ -503,14 +497,6 @@ public final class HologramAudioCheck {
             String capProblem = onServer(p -> HologramNetwork.timelineProblem(atCap));
             check("server refuses 5 modulations on one value", overProblem != null, "accepted");
             check("server accepts 4", capProblem == null, String.valueOf(capProblem));
-            boolean webRefused;
-            try {
-                HologramWebDev.roundTrip(over, 64);
-                webRefused = false;
-            } catch (IllegalArgumentException e) {
-                webRefused = true;
-            }
-            check("web JSON refuses the over-cap spec", webRefused, "accepted");
         });
 
         // ---- in view with audio: the renderer samples it ----

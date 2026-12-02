@@ -43,7 +43,8 @@ public record HologramSpec(
         @Nullable HologramTimeline timeline,
         @Nullable HologramAttach attach,
         @Nullable HologramPath path,
-        @Nullable HologramContraption contraption
+        @Nullable HologramContraption contraption,
+        HologramBounds bounds
 ) {
     public static final int AXIS_Y = 0;
     public static final int AXIS_X = 1;
@@ -81,6 +82,20 @@ public record HologramSpec(
             timeline = timeline.boundTo(groups, layers);
         if (attach != null && contraption != null)
             contraption = null;
+        if (bounds == null)
+            bounds = HologramBounds.NONE;
+    }
+
+    /** The pre-bounds shape. */
+    public HologramSpec(String id, BlockPos pos, float offsetX, float offsetY, float offsetZ, float yaw, float pitch,
+                        float roll, float scale, boolean enabled, int renderDistance, @Nullable UUID owner,
+                        String ownerName, float appearRadius, float appearSeconds, int appearStyle,
+                        List<HologramGroup> groups, List<HologramLayer> layers, @Nullable HologramTimeline timeline,
+                        @Nullable HologramAttach attach, @Nullable HologramPath path,
+                        @Nullable HologramContraption contraption) {
+        this(id, pos, offsetX, offsetY, offsetZ, yaw, pitch, roll, scale, enabled, renderDistance, owner, ownerName,
+                appearRadius, appearSeconds, appearStyle, groups, layers, timeline, attach, path, contraption,
+                HologramBounds.NONE);
     }
 
     /** The pre-contraption shape. */
@@ -164,14 +179,14 @@ public record HologramSpec(
                 this.yaw, this.pitch, this.roll, this.scale,
                 enabled, this.renderDistance, this.owner, this.ownerName,
                 this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, this.layers,
-                this.timeline, this.attach, this.path, this.contraption);
+                this.timeline, this.attach, this.path, this.contraption, this.bounds);
     }
 
     public HologramSpec withTimeline(@Nullable HologramTimeline timeline) {
         return new HologramSpec(this.id, this.pos, this.offsetX, this.offsetY, this.offsetZ,
                 this.yaw, this.pitch, this.roll, this.scale,
                 this.enabled, this.renderDistance, this.owner, this.ownerName,
-                this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, this.layers, timeline, this.attach, this.path, this.contraption);
+                this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, this.layers, timeline, this.attach, this.path, this.contraption, this.bounds);
     }
 
     public HologramSpec withAttach(@Nullable HologramAttach attach) {
@@ -179,7 +194,7 @@ public record HologramSpec(
                 this.yaw, this.pitch, this.roll, this.scale,
                 this.enabled, this.renderDistance, this.owner, this.ownerName,
                 this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, this.layers, this.timeline, attach, this.path,
-                attach != null ? null : this.contraption);
+                attach != null ? null : this.contraption, this.bounds);
     }
 
     public HologramSpec withContraption(@Nullable HologramContraption contraption) {
@@ -187,7 +202,7 @@ public record HologramSpec(
                 this.yaw, this.pitch, this.roll, this.scale,
                 this.enabled, this.renderDistance, this.owner, this.ownerName,
                 this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, this.layers, this.timeline,
-                contraption != null ? null : this.attach, this.path, contraption);
+                contraption != null ? null : this.attach, this.path, contraption, this.bounds);
     }
 
     public HologramSpec withPose(BlockPos newPos, float newOffsetX, float newOffsetY, float newOffsetZ,
@@ -196,7 +211,7 @@ public record HologramSpec(
                 newYaw, newPitch, newRoll, this.scale,
                 this.enabled, this.renderDistance, this.owner, this.ownerName,
                 this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, this.layers, this.timeline,
-                newContraption != null ? null : this.attach, this.path, newContraption);
+                newContraption != null ? null : this.attach, this.path, newContraption, this.bounds);
     }
 
     public HologramSpec withPath(@Nullable HologramPath path) {
@@ -204,7 +219,25 @@ public record HologramSpec(
         return new HologramSpec(this.id, this.pos, this.offsetX, this.offsetY, this.offsetZ,
                 this.yaw, this.pitch, this.roll, this.scale,
                 this.enabled, this.renderDistance, this.owner, this.ownerName,
-                this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, this.layers, this.timeline, this.attach, clean, this.contraption);
+                this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, this.layers, this.timeline, this.attach, clean, this.contraption, this.bounds);
+    }
+
+    public HologramSpec withBounds(HologramBounds bounds) {
+        return new HologramSpec(this.id, this.pos, this.offsetX, this.offsetY, this.offsetZ,
+                this.yaw, this.pitch, this.roll, this.scale,
+                this.enabled, this.renderDistance, this.owner, this.ownerName,
+                this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, this.layers, this.timeline,
+                this.attach, this.path, this.contraption, bounds);
+    }
+
+    /**
+     * The box the renderer culls against: {@link #box(net.minecraft.world.level.Level, float)} widened by
+     * {@link #bounds()}. Picking and reach checks keep the plain box.
+     */
+    @Nullable
+    public AABB cullBox(@Nullable net.minecraft.world.level.Level level, float partialTick) {
+        AABB b = box(level, partialTick);
+        return b == null ? null : this.bounds.apply(b);
     }
 
     public boolean isAttached() {
@@ -234,28 +267,28 @@ public record HologramSpec(
         return new HologramSpec(newId, newPos, this.offsetX, this.offsetY, this.offsetZ,
                 this.yaw, this.pitch, this.roll, this.scale,
                 this.enabled, this.renderDistance, newOwner, newOwnerName,
-                this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, this.layers, this.timeline, this.attach, this.path, this.contraption);
+                this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, this.layers, this.timeline, this.attach, this.path, this.contraption, this.bounds);
     }
 
     public HologramSpec withRenderDistance(int distance) {
         return new HologramSpec(this.id, this.pos, this.offsetX, this.offsetY, this.offsetZ,
                 this.yaw, this.pitch, this.roll, this.scale,
                 this.enabled, distance, this.owner, this.ownerName,
-                this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, this.layers, this.timeline, this.attach, this.path, this.contraption);
+                this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, this.layers, this.timeline, this.attach, this.path, this.contraption, this.bounds);
     }
 
     public HologramSpec withGroups(List<HologramGroup> groups) {
         return new HologramSpec(this.id, this.pos, this.offsetX, this.offsetY, this.offsetZ,
                 this.yaw, this.pitch, this.roll, this.scale,
                 this.enabled, this.renderDistance, this.owner, this.ownerName,
-                this.appearRadius, this.appearSeconds, this.appearStyle, groups, this.layers, this.timeline, this.attach, this.path, this.contraption);
+                this.appearRadius, this.appearSeconds, this.appearStyle, groups, this.layers, this.timeline, this.attach, this.path, this.contraption, this.bounds);
     }
 
     public HologramSpec withLayers(List<HologramLayer> layers) {
         return new HologramSpec(this.id, this.pos, this.offsetX, this.offsetY, this.offsetZ,
                 this.yaw, this.pitch, this.roll, this.scale,
                 this.enabled, this.renderDistance, this.owner, this.ownerName,
-                this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, layers, this.timeline, this.attach, this.path, this.contraption);
+                this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, layers, this.timeline, this.attach, this.path, this.contraption, this.bounds);
     }
 
     /** Replaces layer 0's props/data/effects helpers for single-layer call sites. */
@@ -339,7 +372,7 @@ public record HologramSpec(
                 .rotateY((float) Math.toRadians(g.yaw()))
                 .rotateX((float) Math.toRadians(g.pitch()))
                 .rotateZ((float) Math.toRadians(g.roll()))
-                .scale(g.scale());
+                .scale(g.scale() * g.stretchX(), g.scale() * g.stretchY(), g.scale() * g.stretchZ());
     }
 
     /** Builds the static local matrix of a layer inside its parent frame (group or root). */
@@ -369,21 +402,51 @@ public record HologramSpec(
         return root == null ? null : boxForRoot(root);
     }
 
+    /** A layer's numeric string prop, clamped the way its renderer clamps it. */
+    private static float prop(HologramLayer layer, String key, float def, float min, float max) {
+        String v = layer.props().get(key);
+        if (v == null)
+            return def;
+        try {
+            float f = Float.parseFloat(v.trim());
+            return Float.isFinite(f) ? Mth.clamp(f, min, max) : def;
+        } catch (NumberFormatException e) {
+            return def;
+        }
+    }
+
+    /**
+     * World box of just the parts {@code which} accepts (by layer index), or null when none is visible. The editor
+     * outlines the part or group under the mouse with it.
+     */
+    @Nullable
+    public AABB partBox(@Nullable net.minecraft.world.level.Level level, float partialTick, java.util.function.IntPredicate which) {
+        Matrix4f root = rootMatrix(level, partialTick);
+        return root == null ? null : boxForRoot(root, which);
+    }
+
     private AABB boxForRoot(Matrix4f root) {
+        AABB box = boxForRoot(root, i -> true);
+        if (box == null) {
+            Vector3f origin = root.transformPosition(new Vector3f(0.0F, 0.5F, 0.0F));
+            return new AABB(origin.x - 0.5, origin.y - 0.5, origin.z - 0.5,
+                    origin.x + 0.5, origin.y + 0.5, origin.z + 0.5);
+        }
+        return box;
+    }
+
+    @Nullable
+    private AABB boxForRoot(Matrix4f root, java.util.function.IntPredicate which) {
         AABB bounds = null;
         Vector3f tmp = new Vector3f();
 
-        for (HologramLayer layer : this.layers) {
-            if (!layer.visible())
+        for (int li = 0; li < this.layers.size(); li++) {
+            HologramLayer layer = this.layers.get(li);
+            if (!layer.visible() || !which.test(li))
                 continue;
             HologramGroup grp = groupById(layer.groupId());
             if (grp != null && !grp.visible())
                 continue;
-
-            Matrix4f m = new Matrix4f(root);
-            if (grp != null)
-                m.mul(groupMatrix(grp));
-            m.mul(layerMatrix(layer));
 
             float halfX;
             float halfZ;
@@ -441,6 +504,32 @@ public record HologramSpec(
                 halfZ = halfX;
                 minY = -halfX;
                 maxY = halfX;
+            } else if (layer.kind() == HologramLayer.Kind.PIXEL) {
+                // Camera-facing sprite, height "size", centred at half height; sheets are at most twice as wide as
+                // tall, so the sphere around the centre covers every view.
+                float h = prop(layer, "size", 3.0F, 0.3F, 24.0F);
+                float r = h * 1.12F + 0.05F;
+                halfX = r;
+                halfZ = r;
+                minY = h * 0.5F - r;
+                maxY = h * 0.5F + r;
+            } else if (layer.kind() == HologramLayer.Kind.FX) {
+                // HologramProcedural#particle: a fountain spreads to 1.4 x radius, a burst or orb reaches a radius
+                // around half height and a burst falls half a radius more.
+                float radius = prop(layer, "radius", 1.0F, 0.1F, 8.0F);
+                float height = prop(layer, "height", 2.0F, 0.1F, 12.0F);
+                float size = prop(layer, "size", 0.17F, 0.01F, 1.0F);
+                halfX = radius * 1.4F + size + 0.05F;
+                halfZ = halfX;
+                minY = Math.min(0.0F, height * 0.5F - radius * 1.5F) - size - 0.05F;
+                maxY = Math.max(height, height * 0.5F + radius) + size + 0.05F;
+            } else if (layer.kind() == HologramLayer.Kind.CIRCLE) {
+                // Flat square of side size / 0.94 (the texture's padding), three rings stacked just above the base.
+                float half = prop(layer, "size", 5.0F, 0.5F, 32.0F) * 0.5F / 0.94F + 0.05F;
+                halfX = half;
+                halfZ = half;
+                minY = -0.05F;
+                maxY = 0.15F;
             } else {
                 halfX = 0.55F;
                 halfZ = 0.55F;
@@ -450,19 +539,36 @@ public record HologramSpec(
 
             double minX = Double.POSITIVE_INFINITY, minYd = Double.POSITIVE_INFINITY, minZ = Double.POSITIVE_INFINITY;
             double maxX = Double.NEGATIVE_INFINITY, maxYd = Double.NEGATIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
-            for (int cx = 0; cx < 2; cx++) {
-                for (int cy = 0; cy < 2; cy++) {
-                    for (int cz = 0; cz < 2; cz++) {
-                        tmp.set(cx == 0 ? -halfX : halfX,
-                                cy == 0 ? minY : maxY,
-                                cz == 0 ? -halfZ : halfZ);
-                        m.transformPosition(tmp);
-                        if (tmp.x < minX) minX = tmp.x;
-                        if (tmp.y < minYd) minYd = tmp.y;
-                        if (tmp.z < minZ) minZ = tmp.z;
-                        if (tmp.x > maxX) maxX = tmp.x;
-                        if (tmp.y > maxYd) maxYd = tmp.y;
-                        if (tmp.z > maxZ) maxZ = tmp.z;
+            // Repeats are straight rows, so the first and last copy (of the group and of the layer) bound every copy.
+            HologramRepeat gRep = grp == null ? HologramRepeat.NONE : grp.repeat();
+            HologramRepeat lRep = layer.kind() == HologramLayer.Kind.PARTICLE ? HologramRepeat.NONE : layer.repeat();
+            for (int gi = 0; gi < 2; gi++) {
+                int gk = gi == 0 ? 0 : gRep.count() - 1;
+                if (gi == 1 && gk == 0)
+                    break;
+                for (int le = 0; le < 2; le++) {
+                    int lk = le == 0 ? 0 : lRep.count() - 1;
+                    if (le == 1 && lk == 0)
+                        break;
+                    Matrix4f m = new Matrix4f(root);
+                    if (grp != null)
+                        m.translate(gk * gRep.dx(), gk * gRep.dy(), gk * gRep.dz()).mul(groupMatrix(grp));
+                    m.translate(lk * lRep.dx(), lk * lRep.dy(), lk * lRep.dz()).mul(layerMatrix(layer));
+                    for (int cx = 0; cx < 2; cx++) {
+                        for (int cy = 0; cy < 2; cy++) {
+                            for (int cz = 0; cz < 2; cz++) {
+                                tmp.set(cx == 0 ? -halfX : halfX,
+                                        cy == 0 ? minY : maxY,
+                                        cz == 0 ? -halfZ : halfZ);
+                                m.transformPosition(tmp);
+                                if (tmp.x < minX) minX = tmp.x;
+                                if (tmp.y < minYd) minYd = tmp.y;
+                                if (tmp.z < minZ) minZ = tmp.z;
+                                if (tmp.x > maxX) maxX = tmp.x;
+                                if (tmp.y > maxYd) maxYd = tmp.y;
+                                if (tmp.z > maxZ) maxZ = tmp.z;
+                            }
+                        }
                     }
                 }
             }
@@ -470,11 +576,6 @@ public record HologramSpec(
             bounds = bounds == null ? layerBox : bounds.minmax(layerBox);
         }
 
-        if (bounds == null) {
-            Vector3f origin = root.transformPosition(new Vector3f(0.0F, 0.5F, 0.0F));
-            return new AABB(origin.x - 0.5, origin.y - 0.5, origin.z - 0.5,
-                    origin.x + 0.5, origin.y + 0.5, origin.z + 0.5);
-        }
         return bounds;
     }
 
@@ -517,6 +618,8 @@ public record HologramSpec(
             tag.put("path", this.path.toTag());
         if (this.contraption != null)
             tag.put("contraption", this.contraption.toTag());
+        if (!this.bounds.isNone())
+            tag.put("bounds", this.bounds.toTag());
         return tag;
     }
 
@@ -559,10 +662,13 @@ public record HologramSpec(
             HologramContraption contraption = tag.contains("contraption", Tag.TAG_COMPOUND)
                     ? HologramContraption.fromTag(tag.getCompound("contraption"))
                     : null;
+            HologramBounds bounds = tag.contains("bounds", Tag.TAG_COMPOUND)
+                    ? HologramBounds.fromTag(tag.getCompound("bounds"))
+                    : HologramBounds.NONE;
             return new HologramSpec(id, pos, ox, oy, oz,
                     tag.getFloat("yaw"), tag.getFloat("pitch"), tag.getFloat("roll"), scale,
                     enabled, renderDist, owner, ownerName, appearRadius, appearSeconds, appearStyle,
-                    groups, layers, timeline, attach, path, contraption);
+                    groups, layers, timeline, attach, path, contraption, bounds);
         }
 
         // Legacy v1 migration: base block + parts[] -> unified layers (+ group if multi-part)

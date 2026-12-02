@@ -309,6 +309,14 @@ neoForge {
             systemProperty 'foxstweaks.hologramSimpleHCheck', 'true'
         }
 
+        // Dev-only check of the batch-I editor features (client/dev/HologramSimpleICheck): outline every frame, hover box,
+        // repeat on parts and groups, group stretch, bounds, Minecraft pixel effects and their controls, editor font.
+        hologramSimpleICheck {
+            client()
+            gameDirectory = file('run-hologram-simple-i')
+            systemProperty 'foxstweaks.hologramSimpleICheck', 'true'
+        }
+
         // Dev-only check of player-attached holograms (client/dev/HologramAttachCheck): attach, 1st-person hide,
         // 3rd-person render + tracking, follow modes, Overworld->Nether travel, detach.
         hologramAttachCheck {
@@ -326,16 +334,8 @@ neoForge {
             systemProperty 'foxstweaks.hologramAudioCheck', 'true'
         }
 
-        // Dev-only check of the hologram web companion (client/dev/HologramWebCheck): Web buttons, HTTP token /
-        // Host / traversal, a real WebSocket client speaking the protocol, save, shutdown. Report in run-hologram-web/.
-        hologramWebCheck {
-            client()
-            gameDirectory = file('run-hologram-web')
-            systemProperty 'foxstweaks.hologramWebCheck', 'true'
-        }
-
-        // Dev-only check of IMAGE hologram layers (client/dev/HologramImageCheck): uploads over the web protocol,
-        // layers, save, clock, billboard, timeline scale, caps, benchmark. Report in run-hologram-image/.
+        // Dev-only check of IMAGE hologram layers over the asset channel (client/dev/HologramImageCheck): PNG/GIF/FTAS
+        // uploads, NBT round trip, animation over time, billboard, caps, benchmark. Report in run-hologram-image/.
         hologramImageCheck {
             client()
             gameDirectory = file('run-hologram-image')

@@ -10,7 +10,7 @@ import net.minecraft.world.phys.Vec3;
 import org.lwjgl.glfw.GLFW;
 
 /**
- * Detached client-side studio camera active while {@link HologramScreen} is open.
+ * Detached client-side studio camera active while {@link HologramCreatorScreen} is open.
  *
  * <p>Lets the player fly freely around the hologram (WASD + Space/Shift/Q/E, scroll to dolly,
  * right-drag to look, middle-drag to pan) without moving their actual body or breaking server
@@ -211,7 +211,7 @@ public final class HologramCamera {
         Window window = mc.getWindow();
         // Only the two editors fly the camera: typing in the chat that opens over them must not, nor the picker
         // or audio screens. The Creator is the default editor, so leaving it out took WASD away from most users.
-        if (window == null || !(mc.screen instanceof HologramScreen || mc.screen instanceof HologramCreatorScreen))
+        if (window == null || !(mc.screen instanceof HologramCreatorScreen))
             return;
         long handle = window.getWindow();
 

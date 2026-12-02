@@ -200,11 +200,10 @@ public final class HologramGrabCheck {
 
         add(10, () -> {
             Minecraft mc = Minecraft.getInstance();
-            check("editor opened", mc.screen instanceof HologramScreen, String.valueOf(mc.screen));
-            if (!(mc.screen instanceof HologramScreen screen))
+            check("editor opened", HologramScreen.devEditorOn(mc.screen) instanceof HologramScreen, String.valueOf(mc.screen));
+            if (!(HologramScreen.devEditorOn(mc.screen) instanceof HologramScreen screen))
                 return;
             editorRef = screen;
-            check("editor exposes Grab button", screen.devHasButton("Grab"), "no Grab button");
             check("clicking Grab enters grab mode", screen.devClick("Grab") && HologramGrab.isActive(),
                     "active=" + HologramGrab.isActive() + " screen=" + mc.screen);
             check("grab mode hides editor screen", mc.screen == null, String.valueOf(mc.screen));
@@ -225,7 +224,7 @@ public final class HologramGrabCheck {
         add(12, () -> {
             Minecraft mc = Minecraft.getInstance();
             check("single-click grab exits grab mode and restores same editor",
-                    !HologramGrab.isActive() && mc.screen == editorRef,
+                    !HologramGrab.isActive() && HologramScreen.devEditorOn(mc.screen) == editorRef,
                     "active=" + HologramGrab.isActive() + " screen=" + mc.screen);
             if (editorRef == null)
                 return;
@@ -273,7 +272,7 @@ public final class HologramGrabCheck {
         add(6, () -> {
             Minecraft mc = Minecraft.getInstance();
             check("Esc returned to same editor with nothing added",
-                    !HologramGrab.isActive() && mc.screen == editorRef && editorRef.current().layers().size() == 2,
+                    !HologramGrab.isActive() && HologramScreen.devEditorOn(mc.screen) == editorRef && editorRef.current().layers().size() == 2,
                     "active=" + HologramGrab.isActive() + " layers=" + (editorRef == null ? -1 : editorRef.current().layers().size()));
         });
 
@@ -312,7 +311,7 @@ public final class HologramGrabCheck {
         add(8, () -> {
             Minecraft mc = Minecraft.getInstance();
             check("Enter returned to editor with 2 new layers (total 4)",
-                    !HologramGrab.isActive() && mc.screen == editorRef && editorRef.current().layers().size() == 4,
+                    !HologramGrab.isActive() && HologramScreen.devEditorOn(mc.screen) == editorRef && editorRef.current().layers().size() == 4,
                     "layers=" + (editorRef == null ? -1 : editorRef.current().layers().size()));
             if (editorRef == null || editorRef.current().layers().size() < 4)
                 return;

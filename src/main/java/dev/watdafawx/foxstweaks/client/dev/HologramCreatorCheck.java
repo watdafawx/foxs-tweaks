@@ -5,6 +5,7 @@ import dev.watdafawx.foxstweaks.client.HologramCreatorScreen;
 import dev.watdafawx.foxstweaks.client.HologramEditorPrefs;
 import dev.watdafawx.foxstweaks.client.HologramScreen;
 import dev.watdafawx.foxstweaks.hologram.HologramEffect;
+import dev.watdafawx.foxstweaks.hologram.HologramLayer;
 import dev.watdafawx.foxstweaks.hologram.HologramSpec;
 import dev.watdafawx.foxstweaks.hologram.Holograms;
 import net.minecraft.client.Minecraft;
@@ -35,10 +36,11 @@ import java.util.List;
 import java.util.function.Function;
 
 /**
- * Dev-only check of the simple hologram editor ({@link HologramCreatorScreen}): opens it through the real edit
- * command, presses its real controls (looks, colour modes, the HSV wheel, FX and motion tiles, sliders, undo),
- * switches to the Studio and back without losing anything, saves, and asserts the server got the result.
- * Screenshots at GUI scale 2, 3 and 4.
+ * Dev-only check of the Creator's way in and out ({@link HologramCreatorScreen}): the edit command opens it on the
+ * start cards, the picture card opens the library (dropped file, oversized still, fast GIF, WebP message, search,
+ * two-step delete, click to use), the editor's own GUI scale, the block browser, grab and back, Done saves the
+ * picture, and Delete needs two clicks. The editing controls themselves are covered by the runHologramSimple*Check
+ * runs.
  *
  * <p>Run with {@code build.bat runHologramCreatorCheck} on rig. Report:
  * {@code run-hologram-creator/foxstweaks-hologram-creator-check.txt}.
@@ -150,7 +152,6 @@ public final class HologramCreatorCheck {
 
         // ---- the edit command opens the Creator when that is the saved preference ----
         add(10, () -> {
-            HologramEditorPrefs.setStartInCreator(true);
             looksBefore = HologramEditorPrefs.looks().size();
             guiScale(2);
             onServer(player -> {
@@ -171,175 +172,8 @@ public final class HologramCreatorCheck {
             c.devRecordFits();
         });
 
-        // ---- text stays inside its panel at the tight GUI scales (empty stack: the "Nothing yet" hint shows) ----
-        add(2, () -> guiScale(3));
-        add(8, () -> assertFits(3, "empty stack", true));
-        add(2, () -> scrollRight(10_000));
-        add(6, () -> shot("creator-s3-empty.png"));
-        add(2, () -> scrollRight(-10_000));
-        add(2, () -> guiScale(4));
-        add(8, () -> assertFits(4, "empty stack", true));
-        add(2, () -> scrollRight(10_000));
-        add(6, () -> shot("creator-s4-empty.png"));
-        add(2, () -> scrollRight(-10_000));
-        add(2, () -> guiScale(2));
-        add(8, () -> assertFits(2, "empty stack", true));
-
-        // ---- built-in look ----
-        add(4, () -> {
-            click("Apply Holo", 0);
-            check("Holo look adds tint + scanline", count(HologramEffect.Type.TINT) == 1
-                    && count(HologramEffect.Type.SCANLINE) == 1, effects().toString());
-        });
-
-        // ---- colour: gradient, pick the top stop, drag the wheel to red ----
-        add(4, () -> {
-            click("Colour: Gradient", 0);
-            check("gradient mode swaps tint for gradient", count(HologramEffect.Type.GRADIENT) == 1
-                    && count(HologramEffect.Type.TINT) == 0, effects().toString());
-            check("gradient sits first in the stack", !effects().isEmpty()
-                    && effects().get(0).type() == HologramEffect.Type.GRADIENT, effects().toString());
-        });
-        add(4, () -> click("Top colour", 0));
-        add(4, () -> {
-            var c = creator();
-            // Right edge of the disc at mid-height is hue 0, full saturation: pure red at the current value.
-            boolean dragged = c != null && c.devDrag("Hue and saturation", 1.0);
-            check("wheel is draggable", dragged, "no wheel hit");
-            HologramEffect grad = effects().stream().filter(e -> e.type() == HologramEffect.Type.GRADIENT)
-                    .findFirst().orElse(null);
-            int top = grad == null ? -1 : grad.color2();
-            int r = top >> 16 & 0xFF, g = top >> 8 & 0xFF, b = top & 0xFF;
-            check("wheel sets the top stop to red", grad != null && r > 200 && g < 60 && b < 60,
-                    String.format("color2=%06X", top));
-            check("bottom stop untouched", grad != null && grad.color() == HologramEffect.DEFAULT_COLOR,
-                    grad == null ? "none" : String.format("color=%06X", grad.color()));
-        });
-        add(6, () -> shot("creator-colour-s2.png"));
-
-        // ---- motion tiles: click twice = two spins on different axes, right-click removes all ----
-        add(2, () -> reveal("Turns forever"));
-        add(4, () -> {
-            click("Turns forever", 0);
-            click("Turns forever", 0);
-            check("two spin clicks = two spins", count(HologramEffect.Type.SPIN) == 2, effects().toString());
-            var axes = effects().stream().filter(e -> e.type() == HologramEffect.Type.SPIN)
-                    .map(HologramEffect::axis).distinct().count();
-            check("second spin takes the next axis", axes == 2, effects().toString());
-            click("Floats up and down", 0);
-            check("bob added", count(HologramEffect.Type.BOB) == 1, effects().toString());
-        });
-        add(6, () -> shot("creator-motion-s2.png"));
-        add(4, () -> {
-            click("Turns forever", 1);
-            check("right-click removes every spin", count(HologramEffect.Type.SPIN) == 0, effects().toString());
-            var c = creator();
-            if (c != null)
-                c.keyPressed(GLFW.GLFW_KEY_Z, 0, GLFW.GLFW_MOD_CONTROL);
-            // hasControlDown reads the real keyboard, which a dev run cannot press; use the editor's undo too.
-            if (count(HologramEffect.Type.SPIN) == 0)
-                editor.undo();
-            check("undo brings the spins back", count(HologramEffect.Type.SPIN) == 2, effects().toString());
-        });
-
-        // ---- FX tile toggles, size slider ----
-        add(2, () -> reveal("Glitch bursts"));
-        add(4, () -> {
-            click("Glitch bursts", 0);
-            check("glitch tile adds", count(HologramEffect.Type.GLITCH) == 1, effects().toString());
-            click("Glitch bursts", 0);
-            check("glitch tile toggles off", count(HologramEffect.Type.GLITCH) == 0, effects().toString());
-        });
-        add(2, () -> reveal("Drag or scroll"));
-        add(4, () -> {
-            var c = creator();
-            boolean dragged = c != null && c.devDrag("Drag or scroll", 0.5);
-            float scale = editor.current().layers().get(0).scale();
-            check("size slider sets about 2x", dragged && Math.abs(scale - 2.05F) < 0.1F, "scale=" + scale);
-        });
-
-        // ---- save a look ----
-        add(4, () -> {
-            click("Save this layer", 0);
-            check("look saved", HologramEditorPrefs.looks().size() == Math.min(looksBefore + 1,
-                    HologramEditorPrefs.MAX_LOOKS), "looks=" + HologramEditorPrefs.looks().size());
-        });
-
-        // ---- screenshots at three GUI scales, lower sections scrolled into view ----
-        add(6, () -> shot("creator-s2.png"));
-        add(2, () -> guiScale(3));
-        add(8, () -> {
-            var c = creator();
-            check("still the Creator after resize", c != null, String.valueOf(Minecraft.getInstance().screen));
-            if (c != null)
-                check("middle stays free (scale 3)", c.devFreeWidth() >= 90, "free=" + c.devFreeWidth());
-            assertFits(3, "with effects", false);
-            shot("creator-s3.png");
-        });
-        add(2, () -> {
-            var c = creator();
-            if (c != null)
-                c.devScrollRight(10_000);
-        });
-        add(6, () -> shot("creator-s3-stack.png"));
-        add(2, () -> guiScale(4));
-        add(8, () -> {
-            var c = creator();
-            if (c != null)
-                check("middle stays free (scale 4)", c.devFreeWidth() >= 60, "free=" + c.devFreeWidth());
-            assertFits(4, "with effects", false);
-            shot("creator-s4.png");
-        });
-        add(2, () -> guiScale(2));
-
-        // ---- PLACE sliders, zero chip, gizmo mode buttons (layer target) ----
-        add(2, () -> {
-            creator().devCollapseAll(false);
-            check("gizmo mode button works", creator().devClick("Rotate handles", 0)
-                    && creator().devGizmoMode().equals("ROTATE"), creator().devGizmoMode());
-            creator().devClick("Move handles", 0);
-        });
-        add(4, () -> reveal("Blocks"));
-        add(4, () -> {
-            creator().devDrag("Blocks", 1.0);
-            check("PLACE Z slider moves the layer", creator().devPlace(2) > 5.0F, "z=" + creator().devPlace(2));
-        });
-        add(4, () -> {
-            click("Put the offset back", 0);
-            check("Zero chip resets offset", Math.abs(creator().devPlace(2)) < 0.01F, "z=" + creator().devPlace(2));
-        });
-        add(2, () -> guiScale(3));
-        add(8, () -> {
-            reveal("Blocks");
-            assertFits(3, "PLACE open", false);
-        });
-        add(6, () -> shot("creator-s3-place.png"));
-
-        // ---- Whole hologram row: root target, size, range ----
-        add(2, () -> {
-            click("Move, turn and resize", 0);
-            check("Whole hologram row selects the root", creator().devRootSelected(), "not root");
-        });
-        add(6, () -> {
-            creator().devDrag("Degrees", 0.75);
-            check("root yaw/roll slider moves", creator().devPlace(5) > 20.0F, "roll=" + creator().devPlace(5));
-            float before = creator().devTargetScale();
-            creator().devDrag("Drag or scroll. Shift", 0.5);
-            check("root Size slider changes scale", Math.abs(creator().devTargetScale() - before) > 0.05F,
-                    before + " -> " + creator().devTargetScale());
-        });
-        add(6, () -> {
-            assertFits(3, "root selected", false);
-            shot("creator-s3-root.png");
-        });
-        add(4, () -> {
-            click("Put the offset back", 0);
-            creator().devSetTargetScale(1.0F);
-            creator().devSetPlace(5, 0.0F);
-            check("root reset", Math.abs(creator().devPlace(5)) < 0.01F && Math.abs(creator().devPlace(0)) < 0.01F,
-                    "roll=" + creator().devPlace(5) + " x=" + creator().devPlace(0));
-        });
-        add(2, () -> guiScale(2));
+        // ---- the simple Creator opens on the start cards; text fits at the tight GUI scales ----
+        add(2, () -> check("fresh hologram shows the start cards", creator() != null && creator().devStartOpen(), "closed"));
 
         // ---- Pictures: a dropped file uploads, shows in the library, and a click adds an image layer ----
         add(2, () -> {
@@ -356,8 +190,8 @@ public final class HologramCreatorCheck {
                 check("test picture written", false, e.toString());
             }
             layersBefore = creator().devLayerCount();
-            click("Pictures", 0);
-            check("Pictures button opens the library",
+            click("Start: Picture or 3D", 0);
+            check("Picture card opens the library",
                     Minecraft.getInstance().screen instanceof dev.watdafawx.foxstweaks.client.HologramAssetScreen,
                     String.valueOf(Minecraft.getInstance().screen));
         });
@@ -443,7 +277,7 @@ public final class HologramCreatorCheck {
         });
         add(40, () -> {
             var s = (dev.watdafawx.foxstweaks.client.HologramAssetScreen) Minecraft.getInstance().screen;
-            check("WebP gets a clear message", s != null && s.devStatus().startsWith("WebP is not supported"),
+            check("WebP gets a clear message", s != null && s.devStatus().contains("WebP"),
                     s == null ? "no screen" : s.devStatus());
             try {
                 if (webpFile != null)
@@ -489,13 +323,17 @@ public final class HologramCreatorCheck {
         add(6, () -> {
             check("back in the Creator", creator() != null, String.valueOf(Minecraft.getInstance().screen));
             if (creator() != null) {
-                check("an image layer was added", creator().devLayerCount() == layersBefore + 1, "layers=" + creator().devLayerCount());
+                check("the picture replaced the placeholder block", creator().devLayerCount() == layersBefore
+                        && editor.current().layers().get(0).kind() == HologramLayer.Kind.IMAGE, String.valueOf(editor.current().layers()));
             }
             try {
                 Files.deleteIfExists(droppedFile);
             } catch (IOException ignored) {
             }
+            guiScale(3);
         });
+        add(8, () -> assertFits(3, "picture part", false));
+        add(2, () -> guiScale(2));
 
         // ---- Own editor GUI scale: game at 3, editor at 2, vanilla back at 3 after leaving ----
         add(2, () -> guiScale(3));
@@ -519,29 +357,12 @@ public final class HologramCreatorCheck {
         });
         add(2, () -> guiScale(2));
 
-        // ---- Studio and back: same instance, same edits ----
-        add(6, () -> {
-            List<HologramEffect> before = effects();
-            click("The full editor", 0);
-            Screen s = Minecraft.getInstance().screen;
-            check("Studio button opens the full editor", s == editor, String.valueOf(s));
-            check("Studio keeps every edit", effects().equals(before), effects() + " vs " + before);
-            check("choice remembered", !HologramEditorPrefs.startInCreator(), "still creator");
-        });
-        add(8, () -> {
-            shot("creator-studio.png");
-            boolean ok = editor.devClick("< Simple");
-            check("< Simple returns to the Creator", ok && creator() != null,
-                    String.valueOf(Minecraft.getInstance().screen));
-            check("back in Creator remembered", HologramEditorPrefs.startInCreator(), "still studio");
-        });
-
         // ---- studio camera stays on under the Creator; + opens the browser, Esc comes back ----
         add(4, () -> {
             check("studio camera active under the Creator", dev.watdafawx.foxstweaks.client.HologramCamera.isActive(),
                     "inactive");
-            click("Browse blocks", 0);
-            check("+ opens the asset browser",
+            creator().devKey(org.lwjgl.glfw.GLFW.GLFW_KEY_B, 0);
+            check("B opens the block browser",
                     Minecraft.getInstance().screen instanceof dev.watdafawx.foxstweaks.client.HologramPickerScreen,
                     String.valueOf(Minecraft.getInstance().screen));
         });
@@ -555,7 +376,7 @@ public final class HologramCreatorCheck {
 
         // ---- Grab from world starts from the Creator and comes back to it ----
         add(6, () -> {
-            click("Grab from world", 0);
+            creator().devGrab();
             check("Grab hides the Creator", dev.watdafawx.foxstweaks.client.HologramGrab.isActive()
                     && Minecraft.getInstance().screen == null, String.valueOf(Minecraft.getInstance().screen));
         });
@@ -565,30 +386,16 @@ public final class HologramCreatorCheck {
                     String.valueOf(Minecraft.getInstance().screen));
         });
 
-        // ---- Done: the server stores the gradient with both colours ----
+        // ---- Done: the server stores the picture ----
         add(6, () -> {
-            HologramEffect local = effects().stream().filter(e -> e.type() == HologramEffect.Type.GRADIENT)
-                    .findFirst().orElse(null);
             click("Save and close", 0);
             check("Done closes the editor", Minecraft.getInstance().screen == null,
                     String.valueOf(Minecraft.getInstance().screen));
-            if (local == null)
-                check("gradient present before save", false, effects().toString());
         });
         add(10, () -> {
             HologramSpec saved = onServer(p -> Holograms.get(p.serverLevel(), hologramId));
-            check("server has the hologram", saved != null, "null");
-            if (saved == null)
-                return;
-            var eff = saved.layers().get(0).effects();
-            HologramEffect grad = eff.stream().filter(e -> e.type() == HologramEffect.Type.GRADIENT).findFirst()
-                    .orElse(null);
-            check("server keeps the gradient top colour", grad != null && (grad.color2() >> 16 & 0xFF) > 200,
-                    eff.toString());
-            check("server keeps the spins and bob", eff.stream().filter(e -> e.type() == HologramEffect.Type.SPIN).count() == 2
-                    && eff.stream().anyMatch(e -> e.type() == HologramEffect.Type.BOB), eff.toString());
-            check("server keeps the size", Math.abs(saved.layers().get(0).scale() - 2.05F) < 0.1F,
-                    "scale=" + saved.layers().get(0).scale());
+            check("server keeps the picture layer", saved != null && !saved.layers().isEmpty()
+                    && saved.layers().get(0).kind() == HologramLayer.Kind.IMAGE, String.valueOf(saved));
         });
         add(30, () -> shot("creator-world.png"));
 
@@ -645,7 +452,7 @@ public final class HologramCreatorCheck {
 
         var fits = c.devFits();
         var bad = fits.stream().filter(f -> !f.fits()).toList();
-        boolean hasName = fits.stream().anyMatch(f -> f.what().startsWith("layer name"));
+        boolean hasName = fits.stream().anyMatch(f -> f.what().startsWith("part "));
         boolean hasHint = fits.stream().anyMatch(f -> f.what().equals("empty stack hint"));
         check("text stays inside its box (" + when + ")",
                 hasName && bad.isEmpty() && (!expectHint || hasHint),

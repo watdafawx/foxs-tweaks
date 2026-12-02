@@ -68,7 +68,7 @@ public final class HologramAudioSettingsScreen extends Screen {
 
     @Override
     public void tick() {
-        if (this.returnTo instanceof HologramAudioScreen || this.returnTo instanceof HologramScreen
+        if (this.returnTo instanceof HologramAudioScreen
                 || this.returnTo instanceof HologramCreatorScreen)
             this.returnTo.tick(); // keeps the editor's live preview flowing
     }

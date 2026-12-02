@@ -66,7 +66,6 @@ public final class HologramClient {
         dev.watdafawx.foxstweaks.client.audio.AudioHub.install();
         HologramGrab.init();
         HologramPlayerPose.install();
-        dev.watdafawx.foxstweaks.client.web.HologramWebSession.init();
     }
 
     private static void onRenderGui(net.neoforged.neoforge.client.event.RenderGuiEvent.Post event) {
@@ -348,7 +347,8 @@ public final class HologramClient {
                             .rotateY((float) Math.toRadians(group.yaw() + gm.ry() + (group.spinAxis() == HologramSpec.AXIS_Y ? gSpin : 0.0F)))
                             .rotateX((float) Math.toRadians(group.pitch() + gm.rx() + (group.spinAxis() == HologramSpec.AXIS_X ? gSpin : 0.0F)))
                             .rotateZ((float) Math.toRadians(group.roll() + gm.rz() + (group.spinAxis() == HologramSpec.AXIS_Z ? gSpin : 0.0F)))
-                            .scale(group.scale() * gm.scale());
+                            .scale(group.scale() * group.stretchX() * gm.scale(), group.scale() * group.stretchY() * gm.scale(),
+                                    group.scale() * group.stretchZ() * gm.scale());
                 }
 
                 float lHover = HologramRenderer.hoverOffset(layer.hover(), layer.hoverPeriod(), seconds);
@@ -463,6 +463,7 @@ public final class HologramClient {
         HologramStructureMesh.clear();
         HologramModels.clear();
         HologramTextRenderer.clear();
+        HologramUiFont.clear();
         HologramPlayerPose.clear();
         if (net.neoforged.fml.ModList.get().isLoaded("watermedia"))
             dev.watdafawx.foxstweaks.client.compat.WaterMediaBridge.clear();

@@ -22,7 +22,7 @@ import java.util.Objects;
  * still runs on top, so a keyed position plus a SPIN reads as "moves along the path while spinning".
  *
  * <p>Effect strength tracks name the effect by its <b>index</b> in the target's effect list. Effects have no
- * stable id of their own; the web editor shifts or drops those tracks when it removes or reorders an effect, and
+ * stable id of their own; the editor shifts or drops those tracks when it removes or reorders an effect, and
  * an index past the end of the list is simply inert.
  *
  * <p>A key's easing shapes the segment that <b>leaves</b> it (towards the next key), like AE's outgoing

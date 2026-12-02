@@ -122,8 +122,6 @@ public final class HologramSimpleCheck {
             check("hologram created", !hologramId.isEmpty(), "none");
         });
         add(10, () -> {
-            HologramEditorPrefs.setStartInCreator(true);
-            HologramCreatorScreen.devSimple(true);
             guiScale(2);
             edit();
         });
@@ -346,15 +344,6 @@ public final class HologramSimpleCheck {
         add(2, () -> click("Solo off"));
         add(2, () -> click("Remove part"));
         add(4, () -> check("Remove part removes the copy", layers().size() == 4, layers().toString()));
-
-        // ---- Advanced and back, nothing lost ----
-        add(4, () -> click("Advanced editor"));
-        add(8, () -> {
-            check("Advanced keeps all parts", layers().size() == 4, layers().toString());
-            shot("simple-s2-advanced.png");
-        });
-        add(4, () -> click("Simple editor"));
-        add(6, () -> check("back in simple with all parts", layers().size() == 4 && creator() != null, layers().toString()));
 
         // ---- save ----
         add(4, () -> click("Save and close"));

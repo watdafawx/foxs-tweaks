@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased
+## 1.82.0
+
+- **One editor:** the old Studio editor, the Advanced Creator and the browser Web companion are gone. Everything they could do is in the simple Creator, which is now the only hologram editor.
+- **Outline stays on:** the editor's bounding box no longer comes and goes as the camera moves; it follows the hologram being edited and covers every repeated copy.
+- **Hover highlight:** pointing at a part or group in the list draws a gold box around it in the world and marks the row.
+- **Custom bounds:** *Everything > BOUNDS* adds extra blocks per axis to the hologram's box, so a large effect is not culled when its centre leaves the screen.
+- **Stretch a group:** groups get Width / Height / Depth, like parts.
+- **Repeat and chain:** *REPEAT* on a part or group makes up to 16 copies stepped forward, back or sideways, each starting a delay after the last, or one after another (*Chain*), so one effect ends where the next begins.
+- **10 Minecraft-style pixel effects** (soul fire, enchant, redstone, ender, bubbles, hearts, XP, sculk, leaves, snow) and new controls for every pixel effect: FPS, start, loop / bounce / once, tint, glow, flip. Effects are picked from a tile grid.
+- **Editor font:** the `···` menu picks the editor's font (Minecraft, Smooth, Unicode) and the Smooth font's size.
+- **Icons on the top bar:** Undo, Redo, Cancel, All settings and Play / Pause carry icons when there is room.
 
 - **Motion presets in the simple editor:** *Float*, *Coin*, *Orbit*, *Roll*, *Beat* and *Hop* chips in the MOTION section (parts and groups). One click replaces the motion and keeps the look, colour and mob animations; with several parts selected it applies to all of them.
 - **Mob animations on a group:** a group holding mobs offers their animations (walk, attack, ...) in its MOTION section.

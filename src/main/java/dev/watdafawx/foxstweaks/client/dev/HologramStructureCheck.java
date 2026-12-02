@@ -297,8 +297,8 @@ public final class HologramStructureCheck {
 
         add(10, () -> {
             Minecraft mc = Minecraft.getInstance();
-            check("Studio opened", mc.screen instanceof HologramScreen, String.valueOf(mc.screen));
-            if (!(mc.screen instanceof HologramScreen screen))
+            check("Creator opened", HologramScreen.devEditorOn(mc.screen) instanceof HologramScreen, String.valueOf(mc.screen));
+            if (!(HologramScreen.devEditorOn(mc.screen) instanceof HologramScreen screen))
                 return;
             editorRef = screen;
             check("Grab enters grab mode", screen.devClick("Grab") && HologramGrab.isActive(),
@@ -367,7 +367,7 @@ public final class HologramStructureCheck {
         add(14, () -> {
             Minecraft mc = Minecraft.getInstance();
             check("Enter returned to Studio with structure layer",
-                    !HologramGrab.isActive() && mc.screen == editorRef,
+                    !HologramGrab.isActive() && HologramScreen.devEditorOn(mc.screen) == editorRef,
                     "active=" + HologramGrab.isActive() + " screen=" + mc.screen);
             if (editorRef == null)
                 return;
@@ -431,7 +431,6 @@ public final class HologramStructureCheck {
                     "kind=" + editorRef.current().layers().get(1).kind());
 
             // Ensure Studio Main tab is shown and camera is framed nicely on the structure
-            editorRef.devTab(HologramScreen.TAB_MAIN);
             editorRef.devKey(GLFW.GLFW_KEY_F);
         });
 
@@ -527,7 +526,7 @@ public final class HologramStructureCheck {
 
         add(10, () -> {
             Minecraft mc = Minecraft.getInstance();
-            if (!(mc.screen instanceof HologramScreen screen)) {
+            if (!(HologramScreen.devEditorOn(mc.screen) instanceof HologramScreen screen)) {
                 check("re-opened editor for oversized cap test", false, String.valueOf(mc.screen));
                 return;
             }
@@ -559,7 +558,7 @@ public final class HologramStructureCheck {
         });
 
         add(6, () -> {
-            if (Minecraft.getInstance().screen instanceof HologramScreen screen)
+            if (HologramScreen.devEditorOn(Minecraft.getInstance().screen) instanceof HologramScreen screen)
                 screen.cancelAndClose();
         });
 
@@ -672,8 +671,8 @@ public final class HologramStructureCheck {
         // Grab the 9x5x5 fluid showcase through the real HologramGrab box path.
         add(10, () -> {
             Minecraft mc = Minecraft.getInstance();
-            check("Studio opened for fluid grab", mc.screen instanceof HologramScreen, String.valueOf(mc.screen));
-            if (!(mc.screen instanceof HologramScreen screen))
+            check("Creator opened for fluid grab", HologramScreen.devEditorOn(mc.screen) instanceof HologramScreen, String.valueOf(mc.screen));
+            if (!(HologramScreen.devEditorOn(mc.screen) instanceof HologramScreen screen))
                 return;
             editorRef = screen;
             screen.devClick("Grab");

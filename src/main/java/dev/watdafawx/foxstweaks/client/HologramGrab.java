@@ -108,7 +108,7 @@ public final class HologramGrab {
     private static boolean active;
     @Nullable
     private static HologramScreen editor;
-    /** The screen to come back to: the Studio itself, or the Creator that drives it. */
+    /** The screen to come back to: the Creator that drives the editor. */
     @Nullable
     private static net.minecraft.client.gui.screens.Screen returnScreen;
     private static GrabMode mode = GrabMode.SINGLE;

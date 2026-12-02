@@ -31,8 +31,10 @@ import java.util.Map;
  */
 public final class HologramPixel {
     /** Effects shipped in the jar, in the order the Creator cycles them. */
-    public static final List<String> NAMES = List.of("campfire", "fire-ring", "portal", "rune-circle", "spell-charge",
-            "lightning-strike", "frost-nova");
+    public static final List<String> NAMES = HologramLayer.PIXEL_EFFECTS;
+
+    /** Play modes (prop {@code play}): loop, back and forth, or once and then hidden until the clock restarts. */
+    public static final List<String> PLAY = List.of("loop", "bounce", "once");
 
     private record Sheet(int w, int h, int n, int ms, int cols, int texW, int texH, ResourceLocation tex) {
     }
@@ -129,13 +131,20 @@ public final class HologramPixel {
         Sheet s = sheet(layer.id(), hue);
         if (s == null)
             return;
+        int frame = frame(layer, s.n, s.ms, seconds);
+        if (frame < 0)
+            return;
         float height = HologramProcedural.num(layer, "size", 3.0F, 0.3F, 24.0F);
-        float speed = HologramProcedural.num(layer, "speed", 1.0F, 0.1F, 4.0F);
-        int alpha = (int) (255.0F * HologramProcedural.num(layer, "glow", 1.0F, 0.1F, 1.0F));
+        int alpha = (int) (255.0F * HologramProcedural.num(layer, "glow", 1.0F, 0.05F, 1.0F));
+        int tint = tint(layer);
         float halfW = height * s.w / s.h * 0.5F;
-        int frame = (int) (seconds * 1000.0 * speed / s.ms) % s.n;
         float u0 = (frame % s.cols * s.w) / (float) s.texW, u1 = (frame % s.cols * s.w + s.w) / (float) s.texW;
         float v0 = (frame / s.cols * s.h) / (float) s.texH, v1 = (frame / s.cols * s.h + s.h) / (float) s.texH;
+        if ("1".equals(layer.props().get("flip"))) {
+            float t = u0;
+            u0 = u1;
+            u1 = t;
+        }
 
         Camera cam = Minecraft.getInstance().gameRenderer.getMainCamera();
         Matrix3f inv = new Matrix3f().set(pose.last().pose()).invert();
@@ -149,14 +158,47 @@ public final class HologramPixel {
         VertexConsumer vc = out.getBuffer(RenderType.entityTranslucent(s.tex));
         PoseStack.Pose p = pose.last();
         float cy = height * 0.5F;
-        v(vc, p, -right.x - up.x, cy - right.y - up.y, -right.z - up.z, u0, v1, alpha);
-        v(vc, p, right.x - up.x, cy + right.y - up.y, right.z - up.z, u1, v1, alpha);
-        v(vc, p, right.x + up.x, cy + right.y + up.y, right.z + up.z, u1, v0, alpha);
-        v(vc, p, -right.x + up.x, cy - right.y + up.y, -right.z + up.z, u0, v0, alpha);
+        v(vc, p, -right.x - up.x, cy - right.y - up.y, -right.z - up.z, u0, v1, tint, alpha);
+        v(vc, p, right.x - up.x, cy + right.y - up.y, right.z - up.z, u1, v1, tint, alpha);
+        v(vc, p, right.x + up.x, cy + right.y + up.y, right.z + up.z, u1, v0, tint, alpha);
+        v(vc, p, -right.x + up.x, cy - right.y + up.y, -right.z + up.z, u0, v0, tint, alpha);
     }
 
-    private static void v(VertexConsumer vc, PoseStack.Pose p, float x, float y, float z, float u, float v, int a) {
-        vc.addVertex(p, x, y, z).setColor(255, 255, 255, a).setUv(u, v)
+    /**
+     * The frame to show at {@code seconds}, or -1 when a "once" effect has finished. Props: {@code speed} (x), {@code fps}
+     * (0 = the sheet's own rate), {@code start} (0..1 of the clip, so copies of one effect can be out of step) and
+     * {@code play} (loop / bounce / once).
+     */
+    static int frame(HologramLayer layer, int n, int ms, double seconds) {
+        float speed = HologramProcedural.num(layer, "speed", 1.0F, 0.1F, 4.0F);
+        float fps = HologramProcedural.num(layer, "fps", 0.0F, 0.0F, 60.0F);
+        double perFrame = fps > 0.0F ? 1000.0 / fps : ms;
+        double start = HologramProcedural.num(layer, "start", 0.0F, 0.0F, 1.0F) * n;
+        double f = Math.max(0.0, seconds) * 1000.0 * speed / perFrame + start;
+        String play = layer.props().getOrDefault("play", "loop");
+        if ("once".equals(play))
+            return f >= n ? -1 : (int) f;
+        if ("bounce".equals(play) && n > 1) {
+            int period = 2 * n - 2;
+            int k = (int) (f % period);
+            return k < n ? k : period - k;
+        }
+        return (int) (f % n);
+    }
+
+    private static int tint(HologramLayer layer) {
+        String hex = layer.props().get("tint");
+        if (hex == null || hex.isEmpty())
+            return 0xFFFFFF;
+        try {
+            return Integer.parseInt(hex.startsWith("#") ? hex.substring(1) : hex, 16) & 0xFFFFFF;
+        } catch (NumberFormatException e) {
+            return 0xFFFFFF;
+        }
+    }
+
+    private static void v(VertexConsumer vc, PoseStack.Pose p, float x, float y, float z, float u, float v, int rgb, int a) {
+        vc.addVertex(p, x, y, z).setColor(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255, a).setUv(u, v)
                 .setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(p, 0.0F, 1.0F, 0.0F);
     }
 

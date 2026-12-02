@@ -122,6 +122,32 @@ public final class HologramAssetScreen extends Screen {
         return this;
     }
 
+    /**
+     * Set for "change picture / model" mode: a click on a tile (or a streamed URL) hands the id and whether it is a
+     * model here, and the caller swaps the selected part's content in place instead of adding a new part.
+     */
+    private java.util.function.BiConsumer<String, Boolean> replacer;
+
+    public HologramAssetScreen replacer(java.util.function.BiConsumer<String, Boolean> pick) {
+        this.replacer = pick;
+        return this;
+    }
+
+    /** Dev checks: true when this library was opened to swap a part's picture or model. */
+    public boolean devReplacer() {
+        return this.replacer != null;
+    }
+
+    /** Dev checks: picks {@code id} in replace mode as a click on its tile would. */
+    public void devReplace(String id, boolean model) {
+        if (this.replacer != null)
+            this.replacer.accept(id, model);
+        onClose();
+    }
+
+    /** Asset id whose delete was refused because parts use it; the next right-click deletes it anyway. */
+    private String pendingForce = "";
+
     public HologramAssetScreen(HologramScreen editor, Screen returnTo, String firstImport) {
         super(Component.literal("Pictures"));
         this.editor = editor;
@@ -131,6 +157,7 @@ public final class HologramAssetScreen extends Screen {
 
     @Override
     protected void init() {
+        this.font = HologramUiFont.font(this.minecraft.font);
         int marginX = 8;
         int marginY = this.height < 290 ? 6 : 12;
         int w = Math.min(this.width - marginX * 2, 464);
@@ -634,7 +661,9 @@ public final class HologramAssetScreen extends Screen {
             say("A board background must be a picture in this world's library: upload it instead of streaming.", HologramUi.DANGER);
             return;
         }
-        if (this.editor != null)
+        if (this.replacer != null)
+            this.replacer.accept(url, model);
+        else if (this.editor != null)
             this.editor.creatorAddLayer(model ? HologramLayer.model(url, 0.0F) : HologramLayer.image(url, 0.0F));
         onClose();
     }
@@ -758,16 +787,33 @@ public final class HologramAssetScreen extends Screen {
             if (d == null)
                 return false;
             String label = d.displayName();
-            if (!d.id().equals(this.pendingDelete)) {
-                this.pendingDelete = d.id();
-                say("Delete " + label + "? Right-click it again to confirm.", HologramUi.DANGER);
-            } else {
+            if (d.id().equals(this.pendingForce)) {
+                // Third right-click after "Used by N layers": delete anyway; those parts show an empty frame.
+                this.pendingForce = "";
                 this.pendingDelete = "";
-                HologramAssets.requestDelete(d.id(), false, err -> {
+                HologramAssets.requestDelete(d.id(), true, err -> {
                     if (err == null) {
-                        say("Deleted " + label + ".", HologramUi.GOOD);
+                        say("Deleted " + label + " (parts that used it are now empty).", HologramUi.GOOD);
                         reload();
                     } else {
+                        say(err, HologramUi.DANGER);
+                    }
+                });
+            } else if (!d.id().equals(this.pendingDelete)) {
+                this.pendingDelete = d.id();
+                this.pendingForce = "";
+                say("Delete " + label + "? Right-click it again to confirm.", HologramUi.DANGER);
+            } else {
+                HologramAssets.requestDelete(d.id(), false, err -> {
+                    if (err == null) {
+                        this.pendingDelete = "";
+                        say("Deleted " + label + ".", HologramUi.GOOD);
+                        reload();
+                    } else if (err.startsWith("Used by ")) {
+                        this.pendingForce = d.id();
+                        say(err + ". Right-click again to delete it anyway: those parts go empty.", HologramUi.DANGER);
+                    } else {
+                        this.pendingDelete = "";
                         say(err, HologramUi.DANGER);
                     }
                 });
@@ -864,7 +910,9 @@ public final class HologramAssetScreen extends Screen {
                 onClose();
                 return true;
             }
-            if (this.editor != null)
+            if (this.replacer != null)
+                this.replacer.accept(dropped.id(), "MODEL".equals(dropped.type()));
+            else if (this.editor != null)
                 this.editor.creatorAddLayer("MODEL".equals(dropped.type())
                         ? HologramLayer.model(dropped.id(), 0.0F) : HologramLayer.image(dropped.id(), 0.0F));
             onClose();

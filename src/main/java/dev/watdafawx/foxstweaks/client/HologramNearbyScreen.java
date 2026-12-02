@@ -55,6 +55,7 @@ public final class HologramNearbyScreen extends Screen {
 
     @Override
     protected void init() {
+        this.font = HologramUiFont.font(this.minecraft.font);
         int w = Math.min(this.width - 20, 380);
         int h = Math.min(this.height - 24, 280);
         this.px0 = (this.width - w) / 2;

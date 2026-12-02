@@ -1,24 +1,26 @@
 package dev.watdafawx.foxstweaks.client.dev;
 
-import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.logging.LogUtils;
 import dev.watdafawx.foxstweaks.ServerConfig;
-import dev.watdafawx.foxstweaks.client.HologramEditorPrefs;
+import dev.watdafawx.foxstweaks.client.HologramAssetScreen;
+import dev.watdafawx.foxstweaks.client.HologramCreatorScreen;
 import dev.watdafawx.foxstweaks.client.HologramRenderer;
 import dev.watdafawx.foxstweaks.client.HologramScreen;
 import dev.watdafawx.foxstweaks.client.HologramTimelinePlayer;
-import dev.watdafawx.foxstweaks.client.web.HologramWebSession;
+import dev.watdafawx.foxstweaks.client.asset.HologramAssets;
+import dev.watdafawx.foxstweaks.hologram.HologramEffect;
 import dev.watdafawx.foxstweaks.hologram.HologramImage;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
 import dev.watdafawx.foxstweaks.hologram.HologramNetwork;
 import dev.watdafawx.foxstweaks.hologram.HologramSpec;
+import dev.watdafawx.foxstweaks.hologram.HologramTimeline;
 import dev.watdafawx.foxstweaks.hologram.Holograms;
 import dev.watdafawx.foxstweaks.hologram.asset.AssetFrames;
 import dev.watdafawx.foxstweaks.hologram.asset.AssetNetwork;
+import dev.watdafawx.foxstweaks.hologram.asset.AssetPayload;
 import dev.watdafawx.foxstweaks.hologram.asset.AssetStore;
 import dev.watdafawx.foxstweaks.media.FfmpegLocator;
 import net.minecraft.client.Minecraft;
@@ -40,6 +42,7 @@ import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import org.lwjgl.glfw.GLFW;
 import org.slf4j.Logger;
 
 import javax.annotation.Nullable;
@@ -51,33 +54,25 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.WebSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
-import java.util.function.Predicate;
 
 /**
- * Dev-only check of IMAGE hologram layers, end to end: a PNG with alpha and an animated GIF go up through the
- * real web protocol (chunks, acks, the asset payload, the server's sanitiser), become image layers, are saved and
- * read back from the server and through NBT, and are then screenshot. The clock is moved with the same playhead
- * the web editor's timeline uses, so the GIF must change between two times while the PNG stays put; a billboard
- * must still face the camera after the camera moves; a timeline SCALE track must grow an image layer. Unknown
- * hashes and the per-hologram cap must be refused by the server; deleting a used asset must be refused too.
- * A browser-built FTAS bundle is uploaded the way the WebCodecs fallback sends it, and an mp4 is converted end to
- * end when ffmpeg is on PATH (skipped, and said so, when it is not). Last: 48 image holograms are benchmarked.
+ * Dev-only check of IMAGE hologram layers, end to end over the in-game asset channel: a PNG with alpha, an animated
+ * GIF and an FTAS frame bundle go up through {@link HologramAssets#uploadBytes} (chunks, the asset payload, the
+ * server's sanitiser), the library listing, thumbnails and deletes go through the same requests the picture library
+ * screen uses, and image layers are saved with the editor's own save packet. The clock is moved with the timeline
+ * playhead, so the GIF must change between two times while the PNG stays put; a billboard must still face the camera
+ * after the camera moves; a timeline SCALE track must grow an image layer. Unknown hashes and the per-hologram cap
+ * must be refused by the server; deleting a used asset must be refused unless forced. The Creator's "Change picture"
+ * swaps a part's picture in place. An mp4 is converted end to end when ffmpeg is on PATH (skipped, and said so, when
+ * it is not). Last: 48 image holograms are benchmarked.
  *
  * <p>Run with {@code build.bat runHologramImageCheck} on rig. Report:
  * {@code run-hologram-image/foxstweaks-hologram-image-check.txt}, screenshots in {@code run-hologram-image/screenshots}.
@@ -102,29 +97,35 @@ public final class HologramImageCheck {
     private static final String UNKNOWN = "ab".repeat(32);
     private static final int BENCH_COUNT = 48;
     private static final int BENCH_TICKS = 100;
+    /** The server takes one upload per player per second. */
+    private static final int UPLOAD_GAP_TICKS = 25;
 
     private static String hologramId = "";
-    private static HologramScreen editor;
-    private static int port;
-    private static String token = "";
-    private static Client ws;
-    private static long seq;
-
-    private static CompletableFuture<String> pending;
     private static String png = "";
     private static String gif = "";
     private static String bundle = "";
     @Nullable
     private static FfmpegLocator.Ffmpeg ffmpeg;
 
+    /** The last upload's answer: null while it runs, then the hash or "failed: reason". */
+    @Nullable
+    private static volatile String uploadResult;
+    @Nullable
+    private static volatile JsonObject listing;
+    @Nullable
+    private static volatile byte[] thumb;
+    /** Delete answers: "" while waiting, "ok" for success, else the reason. */
+    private static volatile String deleteResult = "";
+
     private static int imageTimeEarly;
     private static int magentaFront;
     private static int gifFront;
     private static final List<Long> PASSES = new ArrayList<>();
     private static boolean recording;
+    @Nullable
+    private static HologramLayer beforeReplace;
 
     public static void install() {
-        HologramWebSession.devNoBrowser = true;
         NeoForge.EVENT_BUS.addListener(HologramImageCheck::onTick);
         NeoForge.EVENT_BUS.addListener(HologramImageCheck::onFrame);
         scenario();
@@ -146,50 +147,39 @@ public final class HologramImageCheck {
             HologramSpec plain = serverSpec();
             check("a save without image layers round-trips unchanged (old saves)",
                     plain != null && plain.equals(HologramSpec.fromTag(plain.toTag())), String.valueOf(plain));
-            openEditor();
+            check("client has the asset channel", HologramAssets.available(), "no channel");
+            upload("dot.png", pngWithAlpha(), AssetPayload.MODE_IMAGE);
         });
-        add(10, () -> startSession("first"));
 
-        // ---- hello and the upload path ----
-        add(10, () -> {
-            JsonObject hello = ws.last("hello");
-            check("hello received", hello != null, ws.types());
-            if (hello == null)
-                return;
-            check("hello speaks the current protocol", hello.get("protocol").getAsInt() == HologramWebSession.PROTOCOL && HologramWebSession.PROTOCOL >= 7,
-                    hello.get("protocol").toString());
-            JsonObject caps = hello.getAsJsonObject("assetCaps");
-            check("hello carries asset capabilities", caps != null && caps.get("available").getAsBoolean()
-                    && caps.get("chunkBytes").getAsInt() > 0 && caps.get("maxImageLayers").getAsInt() == 8, String.valueOf(caps));
-            pending = CompletableFuture.supplyAsync(() -> upload("dot.png", pngWithAlpha(), "image"));
-        });
+        // ---- uploads over the asset channel ----
         waitUpload(() -> {
             png = takeUpload();
-            check("PNG with alpha uploaded through the web protocol", AssetFrames.validId(png), png);
-            pending = CompletableFuture.supplyAsync(() -> upload("flip.gif", gifTwoFrames(), "image"));
+            check("PNG with alpha uploaded over the asset channel", AssetFrames.validId(png), png);
         });
+        add(UPLOAD_GAP_TICKS, () -> upload("flip.gif", gifTwoFrames(), AssetPayload.MODE_IMAGE));
         waitUpload(() -> {
             gif = takeUpload();
-            check("animated GIF uploaded through the web protocol", AssetFrames.validId(gif), gif);
+            check("animated GIF uploaded over the asset channel", AssetFrames.validId(gif), gif);
             AssetStore.Metadata meta = metadata(gif);
             check("GIF kept both frames", meta != null && meta.frameCount() == 2, String.valueOf(meta));
-            check("chunks were acknowledged one by one", ws.count("uploadAck") >= 2, ws.types());
-            pending = CompletableFuture.supplyAsync(() -> upload("browser.ftas", ftasBundle(), "bundle"));
         });
+        add(UPLOAD_GAP_TICKS, () -> upload("frames.ftas", ftasBundle(), AssetPayload.MODE_IMAGE));
         waitUpload(() -> {
             bundle = takeUpload();
-            check("browser-built FTAS bundle accepted (WebCodecs fallback path)", AssetFrames.validId(bundle), bundle);
+            check("FTAS frame bundle accepted (what the import fitter sends)", AssetFrames.validId(bundle), bundle);
             AssetStore.Metadata meta = metadata(bundle);
-            check("bundle frames stay JPEG-sized and keep their count", meta != null && meta.frameCount() == 3, String.valueOf(meta));
+            check("bundle frames keep their count", meta != null && meta.frameCount() == 3, String.valueOf(meta));
+        });
+        add(UPLOAD_GAP_TICKS, () -> {
             ffmpeg = FfmpegLocator.server().find().orElse(null);
             Boolean serverVideo = AssetNetwork.ffmpegAvailable();
             log("info ffmpeg: " + (ffmpeg == null ? "not found" : ffmpeg) + ", server says video=" + serverVideo);
             if (ffmpeg != null && Boolean.TRUE.equals(serverVideo)) {
-                pending = CompletableFuture.supplyAsync(() -> upload("clip.mp4", makeMp4(), "video"));
+                upload("clip.mp4", makeMp4(), AssetPayload.MODE_VIDEO);
             } else {
-                log("SKIP mp4 converted end to end: ffmpeg is not on PATH here (browsers convert videos themselves)");
+                log("SKIP mp4 converted end to end: ffmpeg is not on PATH here");
                 // Without ffmpeg the server must refuse a raw video instead of storing it.
-                pending = CompletableFuture.supplyAsync(() -> upload("clip.mp4", new byte[4096], "video"));
+                upload("clip.mp4", new byte[4096], AssetPayload.MODE_VIDEO);
             }
         });
         waitUpload(() -> {
@@ -201,139 +191,87 @@ public final class HologramImageCheck {
             } else {
                 check("raw video refused when the server cannot convert it", !AssetFrames.validId(result), result);
             }
-            send("{\"type\":\"assets\",\"offset\":0,\"seq\":" + (++seq) + "}");
-            send("{\"type\":\"assetThumb\",\"id\":\"" + png + "\",\"seq\":" + (++seq) + "}");
+            listing = null;
+            HologramAssets.requestListing(0, page -> listing = page);
         });
 
         // ---- the library listing and thumbnails ----
-        add(20, 100, () -> ws.last("assets") != null && ws.last("assetThumb") != null, () -> {
-            JsonObject page = ws.last("assets");
+        add(2, 100, () -> listing != null, () -> {
+            JsonObject page = listing;
             boolean both = false;
+            boolean deletable = false;
             int used = -1;
             String owner = "";
             if (page != null && page.has("entries")) {
                 int found = 0;
                 for (JsonElement e : page.getAsJsonArray("entries")) {
-                    String id = e.getAsJsonObject().get("id").getAsString();
+                    JsonObject o = e.getAsJsonObject();
+                    String id = o.get("id").getAsString();
                     if (id.equals(png) || id.equals(gif))
                         found++;
                     if (id.equals(png)) {
-                        used = e.getAsJsonObject().get("used").getAsInt();
-                        owner = e.getAsJsonObject().get("owner").getAsString();
+                        used = o.get("used").getAsInt();
+                        owner = o.has("owner") ? o.get("owner").getAsString() : "";
                     }
+                    if (id.equals(bundle))
+                        deletable = o.has("canDelete") && o.get("canDelete").getAsBoolean();
                 }
                 both = found == 2;
             }
             check("library lists both uploads", both, String.valueOf(page));
             check("library entry says who uploaded it and that nothing uses it yet", used == 0 && !owner.isEmpty(),
                     "used " + used + " owner " + owner);
-            check("library says this player may upload", page != null && page.get("canUpload").getAsBoolean(), String.valueOf(page));
-            JsonObject thumb = ws.last("assetThumb");
-            check("thumbnail arrives as a PNG data URL", thumb != null && thumb.get("data").getAsString()
-                    .startsWith("data:image/png;base64,"), String.valueOf(thumb));
-            send("{\"type\":\"assetThumb\",\"id\":\"" + bundle + "\",\"seq\":" + (++seq) + "}");
-        });
-
-        // ---- JPEG frames (every browser-converted video) decode in game: thumbnail and texture ----
-        add(2, 200, () -> {
-            JsonObject t = ws.last("assetThumb");
-            boolean thumbed = t != null && t.get("id").getAsString().equals(bundle);
-            return thumbed && dev.watdafawx.foxstweaks.client.asset.HologramAssets.texture(bundle, 0) != null;
-        }, () -> {
-            JsonObject t = ws.last("assetThumb");
-            check("JPEG-frame bundle gets a thumbnail", t != null && t.get("id").getAsString().equals(bundle)
-                    && t.get("data").getAsString().startsWith("data:image/png;base64,"), String.valueOf(t));
-            check("JPEG-frame bundle decodes to a texture",
-                    dev.watdafawx.foxstweaks.client.asset.HologramAssets.texture(bundle, 0) != null, bundle);
-            JsonObject page = ws.last("assets");
-            boolean deletable = false;
-            if (page != null && page.has("entries"))
-                for (JsonElement e : page.getAsJsonArray("entries"))
-                    if (e.getAsJsonObject().get("id").getAsString().equals(bundle))
-                        deletable = e.getAsJsonObject().has("canDelete") && e.getAsJsonObject().get("canDelete").getAsBoolean();
+            check("library says this player may upload", page != null && page.has("canUpload")
+                    && page.get("canUpload").getAsBoolean(), String.valueOf(page));
             check("library marks the uploader's own picture deletable", deletable, String.valueOf(page));
-            send("{\"type\":\"assetDelete\",\"id\":\"" + bundle + "\",\"force\":false,\"seq\":" + (++seq) + "}");
+            thumb = null;
+            HologramAssets.thumbnail(png, bytes -> thumb = bytes);
+        });
+        add(2, 200, () -> thumb != null, () -> {
+            check("thumbnail arrives as PNG bytes", isPng(thumb), thumb == null ? "null" : thumb.length + " bytes");
+            thumb = null;
+            HologramAssets.thumbnail(bundle, bytes -> thumb = bytes);
         });
 
-        // ---- delete from the web library ----
-        add(2, 100, () -> ws.last("assetDeleted") != null, () -> {
-            JsonObject d = ws.last("assetDeleted");
-            check("unused picture deleted through the page protocol", d != null && d.get("id").getAsString().equals(bundle),
-                    String.valueOf(d));
+        // ---- JPEG frames (every converted video) decode in game: thumbnail and texture ----
+        add(2, 200, () -> thumb != null && HologramAssets.texture(bundle, 0) != null, () -> {
+            check("JPEG-frame bundle gets a thumbnail", isPng(thumb), thumb == null ? "null" : thumb.length + " bytes");
+            check("JPEG-frame bundle decodes to a texture", HologramAssets.texture(bundle, 0) != null, bundle);
+            deleteResult = "";
+            HologramAssets.requestDelete(bundle, false, reason -> deleteResult = reason == null ? "ok" : reason);
+        });
+
+        // ---- deletes from the library ----
+        add(2, 100, () -> !deleteResult.isEmpty(), () -> {
+            check("unused picture deleted through the library request", "ok".equals(deleteResult), deleteResult);
             check("deleted picture is gone from the server's store", metadata(bundle) == null, bundle);
-            pendingErrors = ws.count("error");
-            send("{\"type\":\"assetDelete\",\"id\":\"" + "0".repeat(64) + "\",\"seq\":" + (++seq) + "}");
+            deleteResult = "";
+            HologramAssets.requestDelete("0".repeat(64), false, reason -> deleteResult = reason == null ? "ok" : reason);
         });
-        add(2, 100, () -> ws.count("error") > pendingErrors, () -> {
-            JsonObject err = ws.last("error");
-            check("deleting a missing picture answers with an assetDelete error",
-                    err != null && err.get("code").getAsString().equals("assetDelete"), String.valueOf(err));
-        });
+        add(2, 100, () -> !deleteResult.isEmpty(), () ->
+                check("deleting a missing picture answers with a reason", !"ok".equals(deleteResult), deleteResult));
 
         // ---- refused input ----
         add(4, () -> {
-            long errors = ws.count("error");
-            JsonObject spec = imageSpec("not-a-hash", null, false);
-            sendEdit("gBadId", spec);
-            pendingErrors = errors;
-        });
-        add(8, () -> {
-            check("malformed asset id refused by the page protocol", ws.count("error") > pendingErrors, ws.types());
-            boolean none = editor.current().layers().stream().noneMatch(l -> l.kind() == HologramLayer.Kind.IMAGE);
-            check("refused edit changes nothing", none, String.valueOf(editor.current().layers()));
-            sendEdit("gUnknown", imageSpec(UNKNOWN, null, false));
-        });
-        add(8, () -> {
-            boolean inEditor = editor.current().layers().stream().anyMatch(l -> UNKNOWN.equals(l.id()));
-            check("well-formed unknown hash reaches the editor (only the server knows the library)", inEditor,
-                    String.valueOf(editor.current().layers()));
-            String problem = onServer(p -> HologramNetwork.imageProblem(p.server, editor.current()));
+            HologramSpec stored = serverSpec();
+            HologramSpec bad = stored == null ? null : stored.withLayers(List.of(HologramLayer.image(UNKNOWN, 0.3F)));
+            String problem = bad == null ? null : onServer(p -> HologramNetwork.imageProblem(p.server, bad));
             check("server names the unknown asset", problem != null && problem.contains("library"), String.valueOf(problem));
-            send("{\"type\":\"save\",\"seq\":" + (++seq) + "}");
+            if (bad != null)
+                HologramNetwork.sendSave(bad);
         });
         add(20, () -> {
             HologramSpec stored = serverSpec();
             check("save with an unknown hash refused by the server", stored != null
                     && stored.layers().stream().noneMatch(l -> l.kind() == HologramLayer.Kind.IMAGE), String.valueOf(stored));
-            check("save ends the first session", HologramWebSession.current() == null, "still running");
-            openEditor();
         });
-        add(10, () -> startSession("second"));
 
-        // ---- real image layers, a timeline, the in-game editor ----
-        add(10, () -> sendEdit("gImages", imageSpec(png, gif, true)));
-        add(8, () -> {
-            List<HologramLayer> ls = editor.current().layers();
-            check("two image layers reach the editor", ls.size() == 2 && ls.stream().allMatch(l -> l.kind() == HologramLayer.Kind.IMAGE),
-                    String.valueOf(ls));
-            HologramImage gifImage = ls.size() == 2 ? ls.get(1).image() : null;
-            check("image settings arrive (width, billboard, playback)", gifImage != null && Math.abs(gifImage.width() - 1.25F) < 1e-4
-                    && gifImage.billboard() == HologramImage.Billboard.FACE && gifImage.playback() == HologramImage.Playback.LOOP,
-                    String.valueOf(gifImage));
-            JsonObject spec = spec(ws.last("state")).deepCopy();
-            JsonArray layers = spec.getAsJsonArray("layers");
-            String gifUid = layers.size() == 2 ? layers.get(1).getAsJsonObject().get("uid").getAsString() : "";
-            spec.add("timeline", scaleTimeline(gifUid));
-            sendEdit("gTimeline", spec);
+        // ---- real image layers with a timeline, saved through the editor's save packet ----
+        add(4, () -> {
+            HologramSpec stored = serverSpec();
+            if (stored != null)
+                HologramNetwork.sendSave(imageSpec(stored));
         });
-        add(8, () -> {
-            check("timeline on an image layer reaches the editor", editor.current().timeline() != null
-                    && editor.current().timeline().tracks().size() == 1, String.valueOf(editor.current().timeline()));
-            send("{\"type\":\"playhead\",\"mode\":\"pause\",\"time\":0.1,\"seq\":" + (++seq) + "}");
-        });
-        add(10, () -> {
-            imageTimeEarly = HologramRenderer.lastImageTimeMillis();
-            send("{\"type\":\"playhead\",\"mode\":\"pause\",\"time\":0.6,\"seq\":" + (++seq) + "}");
-        });
-        add(10, () -> {
-            int late = HologramRenderer.lastImageTimeMillis();
-            check("the web playhead drives the animation (paused at 0.1 s, then 0.6 s)",
-                    Math.abs(imageTimeEarly - 100) <= 20 && Math.abs(late - 600) <= 20, imageTimeEarly + " ms, then " + late + " ms");
-            check("image texture loaded in the editor view", HologramRenderer.lastImageLoaded(), "placeholder only");
-            guiScale(2);
-        });
-        add(10, () -> shot("image-studio.png"));
-        add(2, () -> send("{\"type\":\"save\",\"seq\":" + (++seq) + "}"));
         add(20, () -> {
             HologramSpec stored = serverSpec();
             boolean images = stored != null && stored.layers().size() == 2
@@ -343,12 +281,78 @@ public final class HologramImageCheck {
                     && stored.layers().get(1).image().billboard() == HologramImage.Billboard.FACE
                     && Math.abs(stored.layers().get(0).image().width() - 1.5F) < 1e-4
                     && !stored.layers().get(0).image().doubleSided(), String.valueOf(stored));
+            check("timeline on an image layer stored", stored != null && stored.timeline() != null
+                    && stored.timeline().tracks().size() == 1, String.valueOf(stored == null ? null : stored.timeline()));
             check("image layers survive the NBT round trip", stored != null && stored.equals(HologramSpec.fromTag(stored.toTag())),
                     "differs");
             AssetStore.Metadata pngMeta = metadata(png);
             check("saving retains both assets", pngMeta != null && pngMeta.references() == 1
                     && metadata(gif) != null && metadata(gif).references() == 1, String.valueOf(pngMeta));
-            check("session ended with the save", HologramWebSession.current() == null, "still running");
+            openEditor();
+        });
+
+        // ---- the Creator: images load, the playhead drives the animation ----
+        add(20, () -> {
+            HologramScreen editor = HologramScreen.devEditorOn(Minecraft.getInstance().screen);
+            check("edit opens the Creator", editor != null, String.valueOf(Minecraft.getInstance().screen));
+            List<HologramLayer> ls = editor == null ? List.of() : editor.current().layers();
+            check("two image layers reach the editor", ls.size() == 2 && ls.stream().allMatch(l -> l.kind() == HologramLayer.Kind.IMAGE),
+                    String.valueOf(ls));
+            HologramTimelinePlayer.setPlayhead(hologramId, HologramTimelinePlayer.PlayheadMode.PAUSE, 0.1);
+        });
+        add(10, () -> {
+            imageTimeEarly = HologramRenderer.lastImageTimeMillis();
+            HologramTimelinePlayer.setPlayhead(hologramId, HologramTimelinePlayer.PlayheadMode.PAUSE, 0.6);
+        });
+        add(10, () -> {
+            int late = HologramRenderer.lastImageTimeMillis();
+            check("the playhead drives the animation (paused at 0.1 s, then 0.6 s)",
+                    Math.abs(imageTimeEarly - 100) <= 20 && Math.abs(late - 600) <= 20, imageTimeEarly + " ms, then " + late + " ms");
+            check("image texture loaded in the editor view", HologramRenderer.lastImageLoaded(), "placeholder only");
+            guiScale(2);
+        });
+        add(10, () -> shot("image-creator.png"));
+
+        // ---- Change picture: swaps a part's picture in place ----
+        add(2, () -> {
+            HologramCreatorScreen c = Minecraft.getInstance().screen instanceof HologramCreatorScreen s ? s : null;
+            check("Creator on screen", c != null, String.valueOf(Minecraft.getInstance().screen));
+            if (c == null)
+                return;
+            c.devSelectLayer(0);
+            beforeReplace = c.editor().current().layers().get(0);
+        });
+        add(4, () -> {
+            HologramCreatorScreen c = Minecraft.getInstance().screen instanceof HologramCreatorScreen s ? s : null;
+            boolean clicked = c != null && c.devClick("Simple change: Change picture", 0);
+            check("dock offers Change picture on an image part", clicked, c == null ? "no Creator" : String.valueOf(c.devTooltips()));
+        });
+        add(6, () -> {
+            HologramAssetScreen lib = Minecraft.getInstance().screen instanceof HologramAssetScreen a ? a : null;
+            check("Change picture opens the library in replace mode", lib != null && lib.devReplacer(),
+                    String.valueOf(Minecraft.getInstance().screen));
+            if (lib != null)
+                lib.devReplace(gif, false);
+        });
+        add(4, () -> {
+            HologramScreen editor = HologramScreen.devEditorOn(Minecraft.getInstance().screen);
+            check("library returns to the Creator", editor != null, String.valueOf(Minecraft.getInstance().screen));
+            HologramLayer after = editor == null ? null : editor.current().layers().get(0);
+            HologramLayer was = beforeReplace;
+            check("part now shows the new picture", after != null && after.id().equals(gif), String.valueOf(after));
+            check("part keeps its place, size and id", after != null && was != null && after.uid().equals(was.uid())
+                    && after.offsetX() == was.offsetX() && after.offsetY() == was.offsetY()
+                    && Math.abs(after.image().width() - was.image().width()) < 1e-4, was + " -> " + after);
+            check("still two parts", editor != null && editor.current().layers().size() == 2, "count changed");
+            // Leave without saving: the rest of the check wants the PNG back.
+            if (editor != null)
+                editor.cancelAndClose();
+        });
+        add(10, () -> {
+            HologramSpec stored = serverSpec();
+            check("Cancel keeps the saved picture", stored != null && stored.layers().size() == 2
+                    && stored.layers().get(0).id().equals(png), String.valueOf(stored));
+            check("editor closed", Minecraft.getInstance().screen == null, String.valueOf(Minecraft.getInstance().screen));
         });
 
         // ---- server rules ----
@@ -417,6 +421,27 @@ public final class HologramImageCheck {
             HologramTimelinePlayer.clearPlayhead();
         });
 
+
+        // ---- force delete: a used picture goes only when forced ----
+        add(UPLOAD_GAP_TICKS, () -> upload("spare.png", pngWithAlpha(), AssetPayload.MODE_IMAGE));
+        waitUpload(() -> {
+            String spare = takeUpload();
+            check("same bytes dedupe to the same asset", spare.equals(png), spare + " vs " + png);
+            deleteResult = "";
+            HologramAssets.requestDelete(png, false, reason -> deleteResult = reason == null ? "ok" : reason);
+        });
+        add(2, 100, () -> !deleteResult.isEmpty(), () -> {
+            check("library delete of a used picture is refused with 'Used by'", deleteResult.startsWith("Used by"), deleteResult);
+            deleteResult = "";
+            HologramAssets.requestDelete(png, true, reason -> deleteResult = reason == null ? "ok" : reason);
+        });
+        add(2, 100, () -> !deleteResult.isEmpty(), () -> {
+            check("forced delete of a used picture goes through", "ok".equals(deleteResult), deleteResult);
+            check("forced delete removed it from the store", metadata(png) == null, png);
+            HologramSpec stored = serverSpec();
+            check("the hologram keeps its (now empty) layer", stored != null && stored.layers().size() == 2, String.valueOf(stored));
+        });
+
         // ---- benchmark: 48 image holograms ----
         add(4, () -> onServer(player -> {
             look(player, 0.5, 13.5, 180.0F);
@@ -460,114 +485,45 @@ public final class HologramImageCheck {
         });
     }
 
-    private static long pendingErrors;
-
     private static void openEditor() {
-        HologramEditorPrefs.setStartInCreator(false);
         Minecraft.getInstance().options.tutorialStep = net.minecraft.client.tutorial.TutorialSteps.NONE;
         Minecraft.getInstance().getTutorial().setStep(net.minecraft.client.tutorial.TutorialSteps.NONE);
         command("foxstweaks hologram edit " + hologramId);
     }
 
-    private static void startSession(String which) {
-        editor = Minecraft.getInstance().screen instanceof HologramScreen s ? s : null;
-        check(which + ": edit opens the Studio", editor != null, String.valueOf(Minecraft.getInstance().screen));
-        boolean clicked = editor != null && editor.devClick("Web");
-        HologramWebSession s = HologramWebSession.current();
-        check(which + ": Web button starts a session", clicked && s != null && s.running(), String.valueOf(s));
-        if (s == null) {
-            index = STEPS.size() - 1;
-            return;
+    // ---------------------------------------------------------------- uploads over the asset channel
+
+    private static void upload(String name, byte[] bytes, int mode) {
+        uploadResult = null;
+        try {
+            HologramAssets.uploadBytes(name, bytes, mode, new HologramAssets.UploadListener() {
+                @Override
+                public void progress(int percent, String stage) {
+                }
+
+                @Override
+                public void done(boolean ok, String message) {
+                    uploadResult = ok ? message : "failed: " + message;
+                }
+            });
+        } catch (IOException e) {
+            uploadResult = "refused: " + e.getMessage();
         }
-        port = s.port();
-        token = s.token();
-        ws = connect("ws://127.0.0.1:" + port + "/" + token + "/ws", "http://127.0.0.1:" + port);
-        check(which + ": WebSocket connected", ws != null, "refused");
-        if (ws == null)
-            index = STEPS.size() - 1;
     }
 
-    /** Waits for the background upload, then runs {@code then}. */
+    /** Waits for the running upload, then runs {@code then}. */
     private static void waitUpload(Runnable then) {
-        add(2, 1800, () -> pending != null && pending.isDone(), then);
+        add(2, 1800, () -> uploadResult != null, then);
     }
 
     private static String takeUpload() {
-        try {
-            return pending.get();
-        } catch (Exception e) {
-            return "exception " + e;
-        } finally {
-            pending = null;
-        }
+        String r = uploadResult;
+        uploadResult = null;
+        return r == null ? "timed out" : r;
     }
 
-    // ---------------------------------------------------------------- upload over the protocol (background thread)
-
-    /** Sends {@code bytes} the way upload.ts does; returns the hash, or the reason it failed. */
-    private static String upload(String name, byte[] bytes, String mode) {
-        // The server allows one upload per player per second; a person never notices, a script does.
-        try {
-            Thread.sleep(1100);
-        } catch (InterruptedException e) {
-            return "interrupted";
-        }
-        int from = ws.msgs.size();
-        long startSeq = ++seq;
-        JsonObject begin = new JsonObject();
-        begin.addProperty("type", "upload");
-        begin.addProperty("seq", startSeq);
-        begin.addProperty("name", name);
-        begin.addProperty("size", bytes.length);
-        begin.addProperty("mode", mode);
-        send(begin.toString());
-        JsonObject started = await(from, m -> ("uploadStarted".equals(type(m)) || "error".equals(type(m)))
-                && m.has("seq") && m.get("seq").getAsLong() == startSeq, 10_000);
-        if (started == null || !"uploadStarted".equals(type(started)))
-            return "refused: " + started;
-        int upload = started.get("upload").getAsInt();
-        int chunk = started.get("chunkBytes").getAsInt();
-
-        int at = 0;
-        for (int i = 0; at < bytes.length; i++) {
-            int end = Math.min(bytes.length, at + chunk);
-            byte[] part = java.util.Arrays.copyOfRange(bytes, at, end);
-            int index = i;
-            int mark = ws.msgs.size();
-            JsonObject msg = new JsonObject();
-            msg.addProperty("type", "uploadChunk");
-            msg.addProperty("seq", ++seq);
-            msg.addProperty("upload", upload);
-            msg.addProperty("index", i);
-            msg.addProperty("data", Base64.getEncoder().encodeToString(part));
-            send(msg.toString());
-            JsonObject ack = await(mark, m -> ("uploadAck".equals(type(m)) && m.get("index").getAsInt() == index)
-                    || "uploadDone".equals(type(m)) || "error".equals(type(m)), 10_000);
-            if (ack == null || !"uploadAck".equals(type(ack)))
-                return "chunk " + i + " failed: " + ack;
-            at = end;
-        }
-        JsonObject done = await(from, m -> "uploadDone".equals(type(m)) && m.get("upload").getAsInt() == upload, 120_000);
-        if (done == null)
-            return "no uploadDone";
-        return done.get("ok").getAsBoolean() ? done.get("hash").getAsString() : "failed: " + done.get("message").getAsString();
-    }
-
-    @Nullable
-    private static JsonObject await(int from, Predicate<JsonObject> wanted, long millis) {
-        long until = System.currentTimeMillis() + millis;
-        while (System.currentTimeMillis() < until) {
-            for (int i = from; i < ws.msgs.size(); i++) {
-                if (wanted.test(ws.msgs.get(i)))
-                    return ws.msgs.get(i);
-            }
-            try {
-                Thread.sleep(20);
-            } catch (InterruptedException e) {
-                return null;
-            }
-        }
-        return null;
+    private static boolean isPng(@Nullable byte[] b) {
+        return b != null && b.length > 8 && (b[0] & 0xFF) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G';
     }
 
     // ---------------------------------------------------------------- fixtures
@@ -666,95 +622,24 @@ public final class HologramImageCheck {
         return out.toByteArray();
     }
 
-    // ---------------------------------------------------------------- specs over the protocol
+    // ---------------------------------------------------------------- specs
 
     /**
-     * The current state's spec with its layers replaced by image layers: {@code first} fixed, single-sided, 1.5
-     * wide at the left; {@code second} (if any) a 1.25-wide billboard to the right and nearer the south side.
+     * {@code base} with two image layers: the PNG fixed, single-sided, 1.5 wide at the left; the GIF a 1.25-wide
+     * billboard to the right and nearer the south side, with a SCALE track (1 until 1 s, then up to 2 at 2 s).
      */
-    private static JsonObject imageSpec(String first, @Nullable String second, boolean sized) {
-        JsonObject spec = spec(ws.last("state")).deepCopy();
-        JsonObject template = spec.getAsJsonArray("layers").get(0).getAsJsonObject();
-        JsonArray layers = new JsonArray();
-        JsonObject props = new JsonObject();
-        if (sized) {
-            props.addProperty("w", "1.5");
-            props.addProperty("sides", "1");
-        }
-        layers.add(imageLayer(template, first, props, -1.2, 0.3, 0.0));
-        if (second != null) {
-            JsonObject p2 = new JsonObject();
-            p2.addProperty("w", "1.25");
-            p2.addProperty("billboard", "FACE");
-            layers.add(imageLayer(template, second, p2, 1.4, 0.3, 2.0));
-        }
-        spec.add("layers", layers);
-        spec.remove("timeline");
-        return spec;
-    }
-
-    private static JsonObject imageLayer(JsonObject template, String id, JsonObject props, double x, double y, double z) {
-        JsonObject l = template.deepCopy();
-        l.remove("uid");
-        l.remove("data");
-        l.addProperty("kind", "IMAGE");
-        l.addProperty("id", id);
-        l.add("props", props);
-        l.addProperty("fullbright", true);
-        l.addProperty("scale", 1.0);
-        JsonArray offset = new JsonArray();
-        offset.add(x);
-        offset.add(y);
-        offset.add(z);
-        l.add("offset", offset);
-        JsonArray rotation = new JsonArray();
-        rotation.add(0);
-        rotation.add(0);
-        rotation.add(0);
-        l.add("rotation", rotation);
-        return l;
-    }
-
-    /** One SCALE track on the GIF layer: 1 until 1 s, then up to 2 at 2 s. */
-    private static JsonObject scaleTimeline(String uid) {
-        JsonArray keys = new JsonArray();
-        keys.add(key(0, 1));
-        keys.add(key(1, 1));
-        keys.add(key(2, 2));
-        JsonObject track = new JsonObject();
-        track.addProperty("target", "LAYER");
-        track.addProperty("id", uid);
-        track.addProperty("prop", "SCALE");
-        track.add("keys", keys);
-        JsonArray tracks = new JsonArray();
-        tracks.add(track);
-        JsonObject tl = new JsonObject();
-        tl.addProperty("length", 2.0);
-        tl.addProperty("mode", "ONCE");
-        tl.addProperty("start", "ALWAYS");
-        tl.add("tracks", tracks);
-        return tl;
-    }
-
-    private static JsonObject key(double t, double v) {
-        JsonObject k = new JsonObject();
-        k.addProperty("t", t);
-        k.addProperty("v", v);
-        k.addProperty("ease", "LINEAR");
-        return k;
-    }
-
-    private static JsonObject spec(@Nullable JsonObject state) {
-        return state == null ? new JsonObject() : state.getAsJsonObject("spec");
-    }
-
-    private static void sendEdit(String gesture, JsonObject spec) {
-        JsonObject msg = new JsonObject();
-        msg.addProperty("type", "edit");
-        msg.addProperty("seq", ++seq);
-        msg.addProperty("gesture", gesture);
-        msg.add("spec", spec);
-        send(msg.toString());
+    private static HologramSpec imageSpec(HologramSpec base) {
+        HologramLayer first = HologramLayer.image(png, 0.3F)
+                .withImage(HologramImage.DEFAULT.withSize(1.5F, 0.0F).withDoubleSided(false))
+                .withOffset(-1.2F, 0.3F, 0.0F).withFullbright(true).withUid("png");
+        HologramLayer second = HologramLayer.image(gif, 0.3F)
+                .withImage(HologramImage.DEFAULT.withSize(1.25F, 0.0F).withBillboard(HologramImage.Billboard.FACE))
+                .withOffset(1.4F, 0.3F, 2.0F).withFullbright(true).withUid("gif");
+        HologramTimeline timeline = new HologramTimeline(2.0F, HologramTimeline.Mode.ONCE, HologramEffect.Trigger.ALWAYS,
+                List.of(new HologramTimeline.Track(HologramTimeline.TargetKind.LAYER, "gif", HologramTimeline.Prop.SCALE, 0,
+                        List.of(HologramTimeline.Key.linear(0, 1), HologramTimeline.Key.linear(1, 1),
+                                HologramTimeline.Key.linear(2, 2)))));
+        return base.withLayers(List.of(first, second)).withTimeline(timeline);
     }
 
     // ---------------------------------------------------------------- screenshots
@@ -866,84 +751,6 @@ public final class HologramImageCheck {
         var mc = Minecraft.getInstance();
         var server = mc.getSingleplayerServer();
         return server.submit(() -> fn.apply(server.getPlayerList().getPlayer(mc.player.getUUID()))).join();
-    }
-
-    // ---------------------------------------------------------------- WebSocket client
-
-    private static void send(String text) {
-        if (ws == null) {
-            check("client connected", false, "no client");
-            return;
-        }
-        try {
-            ws.ws.sendText(text, true).get(5, TimeUnit.SECONDS);
-        } catch (Exception e) {
-            check("send " + text.substring(0, Math.min(40, text.length())), false, e.toString());
-        }
-    }
-
-    @Nullable
-    private static String type(JsonObject m) {
-        return m.has("type") ? m.get("type").getAsString() : null;
-    }
-
-    /** A java.net.http WebSocket that keeps every message it receives. */
-    private static final class Client implements WebSocket.Listener {
-        final List<JsonObject> msgs = new CopyOnWriteArrayList<>();
-        private final StringBuilder buf = new StringBuilder();
-        WebSocket ws;
-
-        @Override
-        public void onOpen(WebSocket webSocket) {
-            webSocket.request(1);
-        }
-
-        @Override
-        public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
-            this.buf.append(data);
-            if (last) {
-                try {
-                    this.msgs.add(JsonParser.parseString(this.buf.toString()).getAsJsonObject());
-                } catch (RuntimeException e) {
-                    LOG.warn("HologramImageCheck: unparsable message");
-                }
-                this.buf.setLength(0);
-            }
-            webSocket.request(1);
-            return null;
-        }
-
-        @Nullable
-        JsonObject last(String type) {
-            for (int i = this.msgs.size() - 1; i >= 0; i--) {
-                if (type.equals(type(this.msgs.get(i))))
-                    return this.msgs.get(i);
-            }
-            return null;
-        }
-
-        long count(String type) {
-            return this.msgs.stream().filter(m -> type.equals(type(m))).count();
-        }
-
-        String types() {
-            var counts = new java.util.LinkedHashMap<String, Integer>();
-            for (JsonObject m : this.msgs)
-                counts.merge(String.valueOf(type(m)), 1, Integer::sum);
-            return counts.toString();
-        }
-    }
-
-    @Nullable
-    private static Client connect(String url, String originHeader) {
-        Client c = new Client();
-        try {
-            c.ws = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build().newWebSocketBuilder()
-                    .header("Origin", originHeader).buildAsync(URI.create(url), c).get(5, TimeUnit.SECONDS);
-            return c;
-        } catch (Exception e) {
-            return null;
-        }
     }
 
     // ---------------------------------------------------------------- harness

@@ -61,7 +61,7 @@ public final class HologramCommand {
                                         .requires(s -> s.hasPermission(Commands.LEVEL_GAMEMASTERS))
                                         .then(Commands.argument("effect", StringArgumentType.word())
                                                 .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
-                                                        List.of("campfire", "fire-ring", "portal", "rune-circle", "spell-charge", "lightning-strike", "frost-nova"), builder))
+                                                        HologramLayer.PIXEL_EFFECTS, builder))
                                                 .executes(ctx -> addGenerated(ctx.getSource(), false,
                                                         "px:" + StringArgumentType.getString(ctx, "effect"), ""))
                                                 .then(Commands.argument("props", StringArgumentType.greedyString())

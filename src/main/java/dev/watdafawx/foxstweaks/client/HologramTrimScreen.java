@@ -81,6 +81,7 @@ public final class HologramTrimScreen extends Screen {
 
     @Override
     protected void init() {
+        this.font = HologramUiFont.font(this.minecraft.font);
         int w = Math.min(this.width - 16, 360);
         int h = Math.min(this.height - 16, this.height >= 320 ? 286 : 250);
         this.px0 = (this.width - w) / 2;

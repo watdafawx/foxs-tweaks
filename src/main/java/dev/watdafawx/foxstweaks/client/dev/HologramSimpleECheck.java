@@ -46,7 +46,6 @@ import java.util.function.Function;
  *   <li><b>Typed curve handles</b> (x1, y1, x2, y2): clamp, bad text, Esc, mixed (primary key) and shared (all keys).</li>
  *   <li><b>Double-click on the Length and BPM chips</b> opens the typed box with the value from before the first click.</li>
  * </ul>
- * (The fifth gap, TEXT layers over the web channel, is covered by {@code runHologramWebCheck}.)
  * It then compares the server's spec with the editor's after Done and records text fit and screenshots at GUI scale
  * 2, 3 and 4 on 1920x1080.
  *
@@ -321,8 +320,6 @@ public final class HologramSimpleECheck {
             check("hologram created", !hologramId.isEmpty(), "none");
         });
         add(10, () -> {
-            HologramEditorPrefs.setStartInCreator(true);
-            HologramCreatorScreen.devSimple(true);
             HologramCreatorScreen.devDrawer(false);
             guiScale(2);
             edit();

@@ -5,7 +5,6 @@ import dev.watdafawx.foxstweaks.ServerConfig;
 import dev.watdafawx.foxstweaks.client.HologramCreatorScreen;
 import dev.watdafawx.foxstweaks.client.HologramEditorPrefs;
 import dev.watdafawx.foxstweaks.client.HologramTriggers;
-import dev.watdafawx.foxstweaks.client.web.HologramWebJson;
 import dev.watdafawx.foxstweaks.hologram.HologramEffect;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
 import dev.watdafawx.foxstweaks.hologram.HologramSpec;
@@ -270,8 +269,6 @@ public final class HologramTimeline3Check {
             check("hologram created", !hologramId.isEmpty(), "none");
         });
         add(10, () -> {
-            HologramEditorPrefs.setStartInCreator(true);
-            HologramCreatorScreen.devSimple(true);
             guiScale(2);
             edit();
         });
@@ -332,15 +329,6 @@ public final class HologramTimeline3Check {
         add(2, () -> {
             HologramTimeline t = tl();
             check("speed track survives NBT", t != null && t.equals(HologramTimeline.fromTag(t.toTag())), String.valueOf(t));
-            // The web channel refuses a TEXT layer's id (its text is not a resource id), a limit older
-            // than speed tracks, so the round trip runs on the same spec with the text drawn as stone.
-            var spec = creator().editor().current();
-            spec = spec.withLayers(spec.layers().stream().map(l -> l.kind() == HologramLayer.Kind.TEXT
-                    ? l.withContent(HologramLayer.Kind.BLOCK, "minecraft:stone", java.util.Map.of(), new net.minecraft.nbt.CompoundTag())
-                    : l).toList());
-            Object back = HologramWebJson.devRoundTrip(spec, 256);
-            check("speed track survives the web JSON round trip", back instanceof HologramSpec s && t.equals(s.timeline()),
-                    back instanceof HologramSpec s ? String.valueOf(s.timeline()) : String.valueOf(back));
         });
         add(2, () -> {
             var fx = creator().devEffects();

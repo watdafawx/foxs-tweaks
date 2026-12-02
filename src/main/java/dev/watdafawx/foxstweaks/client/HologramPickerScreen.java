@@ -161,7 +161,7 @@ public class HologramPickerScreen extends Screen {
     private final HologramScreen editor;
     @Nullable
     private final HologramLayer current;
-    /** Where Esc/choose go back to: the Studio, or the Creator driving it. */
+    /** Where Esc/choose go back to: the Creator driving the editor. */
     private Screen returnTo;
     private final Map<HologramLayer.Kind, List<String>> inHologram = new HashMap<>();
     private final int editorLayerCount;
@@ -423,6 +423,7 @@ public class HologramPickerScreen extends Screen {
 
     @Override
     protected void init() {
+        this.font = HologramUiFont.font(this.minecraft.font);
         // One centred panel; the world stays visible around it.
         int pw = Math.min(this.width - 16, 720);
         int ph = Math.min(this.height - 16, 460);
@@ -467,7 +468,7 @@ public class HologramPickerScreen extends Screen {
             this.minecraft.setScreen(this.returnTo);
     }
 
-    /** Come back to {@code screen} instead of the Studio (the Creator opens the browser too). */
+    /** Come back to {@code screen} (the Creator) instead of the bare editor state. */
     public HologramPickerScreen returnTo(Screen screen) {
         this.returnTo = screen;
         return this;

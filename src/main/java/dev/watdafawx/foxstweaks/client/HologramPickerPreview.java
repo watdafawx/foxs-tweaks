@@ -162,7 +162,7 @@ public final class HologramPickerPreview {
 
     /**
      * The same drawing without the scissor: {@link GuiGraphics#enableScissor} converts GUI units to window pixels
-     * with the window's GUI scale, which is wrong for an off-screen target (the web editor's icon sheets). The
+     * with the window's GUI scale, which is wrong for an off-screen target. The
      * caller clips instead. {@code onFail} (may be null) gets the exception when the renderer throws.
      */
     public static boolean drawEntityUnclipped(GuiGraphics graphics, String entityId, int x, int y, int size,

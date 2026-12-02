@@ -29,7 +29,12 @@ public record HologramGroup(
         float hover,
         float hoverPeriod,
         boolean fullbright,
-        List<HologramEffect> effects
+        List<HologramEffect> effects,
+        float stretchX,
+        float stretchY,
+        float stretchZ,
+        /** Copies of the whole group in a row (see {@link HologramRepeat}); NONE = drawn once. */
+        HologramRepeat repeat
 ) {
     public static final int MAX_GROUPS = 8;
 
@@ -50,6 +55,36 @@ public record HologramGroup(
         effects = effects.size() > HologramSpec.MAX_EFFECTS
                 ? List.copyOf(effects.subList(0, HologramSpec.MAX_EFFECTS))
                 : List.copyOf(effects);
+        stretchX = stretch(stretchX);
+        stretchY = stretch(stretchY);
+        stretchZ = stretch(stretchZ);
+        repeat = repeat == null ? HologramRepeat.NONE : repeat;
+    }
+
+    /** The shape before repeats existed: drawn once. */
+    public HologramGroup(String id, String name, boolean visible, float offsetX, float offsetY, float offsetZ,
+                         float yaw, float pitch, float roll, float scale, float spin, int spinAxis, float hover,
+                         float hoverPeriod, boolean fullbright, List<HologramEffect> effects,
+                         float stretchX, float stretchY, float stretchZ) {
+        this(id, name, visible, offsetX, offsetY, offsetZ, yaw, pitch, roll, scale, spin, spinAxis, hover, hoverPeriod,
+                fullbright, effects, stretchX, stretchY, stretchZ, HologramRepeat.NONE);
+    }
+
+    public HologramGroup withRepeat(HologramRepeat repeat) {
+        return new HologramGroup(id, name, visible, offsetX, offsetY, offsetZ, yaw, pitch, roll, scale,
+                spin, spinAxis, hover, hoverPeriod, fullbright, effects, stretchX, stretchY, stretchZ, repeat);
+    }
+
+    /** The pre-stretch shape: no stretch. */
+    public HologramGroup(String id, String name, boolean visible, float offsetX, float offsetY, float offsetZ,
+                         float yaw, float pitch, float roll, float scale, float spin, int spinAxis, float hover,
+                         float hoverPeriod, boolean fullbright, List<HologramEffect> effects) {
+        this(id, name, visible, offsetX, offsetY, offsetZ, yaw, pitch, roll, scale, spin, spinAxis, hover, hoverPeriod,
+                fullbright, effects, 1.0F, 1.0F, 1.0F);
+    }
+
+    private static float stretch(float v) {
+        return Float.isFinite(v) && v > 0.0F ? Mth.clamp(v, 0.1F, 8.0F) : 1.0F;
     }
 
     public static HologramGroup create(String id, String name) {
@@ -59,47 +94,57 @@ public record HologramGroup(
 
     public HologramGroup withName(String name) {
         return new HologramGroup(id, name, visible, offsetX, offsetY, offsetZ, yaw, pitch, roll, scale,
-                spin, spinAxis, hover, hoverPeriod, fullbright, effects);
+                spin, spinAxis, hover, hoverPeriod, fullbright, effects, stretchX, stretchY, stretchZ, repeat);
     }
 
     public HologramGroup withVisible(boolean visible) {
         return new HologramGroup(id, name, visible, offsetX, offsetY, offsetZ, yaw, pitch, roll, scale,
-                spin, spinAxis, hover, hoverPeriod, fullbright, effects);
+                spin, spinAxis, hover, hoverPeriod, fullbright, effects, stretchX, stretchY, stretchZ, repeat);
     }
 
     public HologramGroup withOffset(float x, float y, float z) {
         return new HologramGroup(id, name, visible, x, y, z, yaw, pitch, roll, scale,
-                spin, spinAxis, hover, hoverPeriod, fullbright, effects);
+                spin, spinAxis, hover, hoverPeriod, fullbright, effects, stretchX, stretchY, stretchZ, repeat);
     }
 
     public HologramGroup withRotation(float yaw, float pitch, float roll) {
         return new HologramGroup(id, name, visible, offsetX, offsetY, offsetZ, yaw, pitch, roll, scale,
-                spin, spinAxis, hover, hoverPeriod, fullbright, effects);
+                spin, spinAxis, hover, hoverPeriod, fullbright, effects, stretchX, stretchY, stretchZ, repeat);
     }
 
     public HologramGroup withScale(float scale) {
         return new HologramGroup(id, name, visible, offsetX, offsetY, offsetZ, yaw, pitch, roll, scale,
-                spin, spinAxis, hover, hoverPeriod, fullbright, effects);
+                spin, spinAxis, hover, hoverPeriod, fullbright, effects, stretchX, stretchY, stretchZ, repeat);
     }
 
     public HologramGroup withSpin(float spin, int spinAxis) {
         return new HologramGroup(id, name, visible, offsetX, offsetY, offsetZ, yaw, pitch, roll, scale,
-                spin, spinAxis, hover, hoverPeriod, fullbright, effects);
+                spin, spinAxis, hover, hoverPeriod, fullbright, effects, stretchX, stretchY, stretchZ, repeat);
     }
 
     public HologramGroup withHover(float hover, float hoverPeriod) {
         return new HologramGroup(id, name, visible, offsetX, offsetY, offsetZ, yaw, pitch, roll, scale,
-                spin, spinAxis, hover, hoverPeriod, fullbright, effects);
+                spin, spinAxis, hover, hoverPeriod, fullbright, effects, stretchX, stretchY, stretchZ, repeat);
     }
 
     public HologramGroup withFullbright(boolean fullbright) {
         return new HologramGroup(id, name, visible, offsetX, offsetY, offsetZ, yaw, pitch, roll, scale,
-                spin, spinAxis, hover, hoverPeriod, fullbright, effects);
+                spin, spinAxis, hover, hoverPeriod, fullbright, effects, stretchX, stretchY, stretchZ, repeat);
     }
 
     public HologramGroup withEffects(List<HologramEffect> effects) {
         return new HologramGroup(id, name, visible, offsetX, offsetY, offsetZ, yaw, pitch, roll, scale,
-                spin, spinAxis, hover, hoverPeriod, fullbright, effects);
+                spin, spinAxis, hover, hoverPeriod, fullbright, effects, stretchX, stretchY, stretchZ, repeat);
+    }
+
+    /** Per-axis stretch on top of {@link #scale()}: every part in the group is squashed or widened with it. */
+    public HologramGroup withStretch(float x, float y, float z) {
+        return new HologramGroup(id, name, visible, offsetX, offsetY, offsetZ, yaw, pitch, roll, scale,
+                spin, spinAxis, hover, hoverPeriod, fullbright, effects, x, y, z, repeat);
+    }
+
+    public boolean stretched() {
+        return this.stretchX != 1.0F || this.stretchY != 1.0F || this.stretchZ != 1.0F;
     }
 
     public CompoundTag toTag() {
@@ -134,6 +179,14 @@ public record HologramGroup(
             tag.putBoolean("fullbright", true);
         if (!this.effects.isEmpty())
             tag.put("effects", HologramEffect.listToTag(this.effects));
+        if (this.stretchX != 1.0F)
+            tag.putFloat("sx", this.stretchX);
+        if (this.stretchY != 1.0F)
+            tag.putFloat("sy", this.stretchY);
+        if (this.stretchZ != 1.0F)
+            tag.putFloat("sz", this.stretchZ);
+        if (!this.repeat.isNone())
+            tag.put("rep", this.repeat.toTag());
         return tag;
     }
 
@@ -162,7 +215,11 @@ public record HologramGroup(
                     tag.getFloat("dx"), tag.getFloat("dy"), tag.getFloat("dz"),
                     tag.getFloat("yaw"), tag.getFloat("pitch"), tag.getFloat("roll"),
                     scale, tag.getFloat("spin"), tag.getByte("spinAxis"),
-                    tag.getFloat("hover"), hoverPeriod, tag.getBoolean("fullbright"), effects));
+                    tag.getFloat("hover"), hoverPeriod, tag.getBoolean("fullbright"), effects,
+                    tag.contains("sx") ? tag.getFloat("sx") : 1.0F,
+                    tag.contains("sy") ? tag.getFloat("sy") : 1.0F,
+                    tag.contains("sz") ? tag.getFloat("sz") : 1.0F,
+                    tag.contains("rep", Tag.TAG_COMPOUND) ? HologramRepeat.fromTag(tag.getCompound("rep")) : HologramRepeat.NONE));
         }
         return groups;
     }

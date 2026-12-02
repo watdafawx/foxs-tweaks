@@ -5,7 +5,6 @@ import dev.watdafawx.foxstweaks.client.HologramCreatorScreen;
 import dev.watdafawx.foxstweaks.client.HologramEditorPrefs;
 import dev.watdafawx.foxstweaks.client.HologramGrab;
 import dev.watdafawx.foxstweaks.client.HologramScreen;
-import dev.watdafawx.foxstweaks.client.web.HologramWebSession;
 import dev.watdafawx.foxstweaks.hologram.HologramSpec;
 import dev.watdafawx.foxstweaks.hologram.Holograms;
 import net.minecraft.client.Minecraft;
@@ -62,7 +61,7 @@ import java.util.function.Function;
  *
  * <p>Enable with {@code -Dfoxstweaks.hologramQa=true} ({@code build.bat runHologramQa}).
  * Commands: {@code house}, {@code tp x y z yaw pitch}, {@code cmd <server command>}, {@code holo <block>},
- * {@code edit}, {@code web}, {@code creator}, {@code studio}, {@code grabhouse}, {@code shot <name>},
+ * {@code edit}, {@code creator}, {@code studio}, {@code grabhouse}, {@code shot <name>},
  * {@code gui <n>}, {@code time <ticks>}, {@code aim x y z}, {@code state}, {@code quit}.
  */
 public final class HologramQaDev {
@@ -196,35 +195,15 @@ public final class HologramQaDev {
                     });
                 }
                 case "edit" -> {
-                    HologramEditorPrefs.setStartInCreator(false);
                     command("foxstweaks hologram edit " + (arg.isEmpty() ? hologramId : arg));
                     later(10, () -> {
-                        editor = mc.screen instanceof HologramScreen s ? s : null;
+                        editor = mc.screen instanceof HologramCreatorScreen c ? c.editor() : null;
                         out("editor " + editor + " screen=" + mc.screen);
                     });
                 }
                 case "creator" -> {
-                    HologramEditorPrefs.setStartInCreator(true);
                     command("foxstweaks hologram edit " + (arg.isEmpty() ? hologramId : arg));
                     later(10, () -> out("screen=" + mc.screen));
-                }
-                case "web" -> {
-                    // Real path: the Web button (opens the system browser, copies the link).
-                    HologramWebSession.devNoBrowser = false;
-                    boolean clicked = false;
-                    if (mc.screen instanceof HologramScreen s)
-                        clicked = s.devClick("Web");
-                    else if (mc.screen instanceof HologramCreatorScreen c)
-                        clicked = c.devClick("Web", 0);
-                    final boolean ok = clicked;
-                    later(10, () -> {
-                        HologramWebSession cur = HologramWebSession.current();
-                        out("web clicked=" + ok + " url=" + (cur == null ? "none" : cur.url()));
-                    });
-                }
-                case "weburl" -> {
-                    HologramWebSession cur = HologramWebSession.current();
-                    out("url=" + (cur == null ? "none" : cur.url()));
                 }
                 case "grabhouse" -> grabHouse();
                 case "shot" -> {
@@ -245,8 +224,7 @@ public final class HologramQaDev {
                     pl.serverLevel().setDayTime(Long.parseLong(arg));
                     return null;
                 });
-                case "state" -> out("screen=" + mc.screen + " holo=" + hologramId + " web="
-                        + (HologramWebSession.current() == null ? "none" : HologramWebSession.current().url())
+                case "state" -> out("screen=" + mc.screen + " holo=" + hologramId
                         + " gui=" + mc.options.guiScale().get() + " win=" + mc.getWindow().getWidth() + "x"
                         + mc.getWindow().getHeight());
                 case "holos" -> {
@@ -277,7 +255,7 @@ public final class HologramQaDev {
                 case "click" -> {
                     // Press a Studio/Creator button by label prefix (Done, Cancel, Grab, ...).
                     boolean hit = false;
-                    if (mc.screen instanceof HologramScreen s)
+                    if (HologramScreen.devEditorOn(mc.screen) instanceof HologramScreen s)
                         hit = s.devClick(arg);
                     else if (mc.screen instanceof HologramCreatorScreen c)
                         hit = c.devClick(arg, 0);
@@ -414,7 +392,7 @@ public final class HologramQaDev {
     /** Drive grab mode with the real paths: Grab button, key 4 (structure), two corner clicks, Enter. */
     private static void grabHouse() {
         Minecraft mc = Minecraft.getInstance();
-        if (!(mc.screen instanceof HologramScreen screen)) {
+        if (!(HologramScreen.devEditorOn(mc.screen) instanceof HologramScreen screen)) {
             out("grabhouse needs the Studio open (cmd 'edit')");
             return;
         }

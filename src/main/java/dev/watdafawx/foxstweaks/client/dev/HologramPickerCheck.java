@@ -129,10 +129,9 @@ public final class HologramPickerCheck {
 
         add(20, () -> {
             Minecraft mc = Minecraft.getInstance();
-            check("editor opened", mc.screen instanceof HologramScreen, String.valueOf(mc.screen));
-            if (mc.screen instanceof HologramScreen screen) {
+            check("editor opened", HologramScreen.devEditorOn(mc.screen) instanceof HologramScreen, String.valueOf(mc.screen));
+            if (HologramScreen.devEditorOn(mc.screen) instanceof HologramScreen screen) {
                 editor = screen;
-                screen.devTab(0);
                 layerCountBefore = screen.devLayerCount();
                 check("hologram starts with one layer", layerCountBefore == 1, "layers=" + layerCountBefore);
             }
@@ -140,7 +139,6 @@ public final class HologramPickerCheck {
 
         // ---- Browse button ----
         add(6, () -> {
-            check("editor has a Browse button", editor.devHasButton("Browse"), "no button");
             check("Browse button opens the picker", editor.devClick("Browse"), "click not handled");
         });
 
@@ -460,7 +458,7 @@ public final class HologramPickerCheck {
         });
         add(10, () -> {
             Minecraft mc = Minecraft.getInstance();
-            check("Replace returns to the same editor instance", mc.screen == editor, String.valueOf(mc.screen));
+            check("Replace returns to the same editor instance", HologramScreen.devEditorOn(mc.screen) == editor, String.valueOf(mc.screen));
             HologramLayer l0 = editor.current().layers().get(0);
             check("Replace keeps one layer", editor.devLayerCount() == 1, "layers=" + editor.devLayerCount());
             check("Replace wrote the chosen props", l0.id().equals("minecraft:oak_stairs")
@@ -482,7 +480,7 @@ public final class HologramPickerCheck {
             check("+ Add layer pressed", p.devClick("btn:add"), "no btn:add hit");
         });
         add(10, () -> {
-            check("+ Add layer returns to the editor", Minecraft.getInstance().screen == editor,
+            check("+ Add layer returns to the editor", HologramScreen.devEditorOn(Minecraft.getInstance().screen) == editor,
                     String.valueOf(Minecraft.getInstance().screen));
             check("+ Add layer adds a layer", editor.devLayerCount() == 2, "layers=" + editor.devLayerCount());
             HologramSpec spec = editor.current();
@@ -503,7 +501,7 @@ public final class HologramPickerCheck {
             p.devApply(true);
         });
         add(10, () -> {
-            check("Shift add returns to the editor", Minecraft.getInstance().screen == editor,
+            check("Shift add returns to the editor", HologramScreen.devEditorOn(Minecraft.getInstance().screen) == editor,
                     String.valueOf(Minecraft.getInstance().screen));
             HologramSpec spec = editor.current();
             check("Shift add makes a third layer", spec.layers().size() == 3, "layers=" + spec.layers().size());
@@ -524,7 +522,7 @@ public final class HologramPickerCheck {
             p.devKey(GLFW.GLFW_KEY_ESCAPE);
         });
         add(10, () -> {
-            check("Esc returns to the editor", Minecraft.getInstance().screen == editor,
+            check("Esc returns to the editor", HologramScreen.devEditorOn(Minecraft.getInstance().screen) == editor,
                     String.valueOf(Minecraft.getInstance().screen));
             HologramSpec spec = editor.current();
             check("Esc changed nothing", spec.layers().size() == 3 && spec.layers().get(0).id().equals("minecraft:oak_stairs")
@@ -653,7 +651,7 @@ public final class HologramPickerCheck {
             shoot("picker-s3-recent.png");
         });
         add(6, () -> picker().devKey(GLFW.GLFW_KEY_ESCAPE));
-        add(8, () -> check("Esc closes the recent view", Minecraft.getInstance().screen == editor,
+        add(8, () -> check("Esc closes the recent view", HologramScreen.devEditorOn(Minecraft.getInstance().screen) == editor,
                 String.valueOf(Minecraft.getInstance().screen)));
 
         // ---- Enter picks (replaces the selected layer), Cancel leaves it alone ----
@@ -671,7 +669,7 @@ public final class HologramPickerCheck {
             p.devKey(GLFW.GLFW_KEY_ENTER);
         });
         add(10, () -> {
-            check("Enter returns to the editor", Minecraft.getInstance().screen == editor,
+            check("Enter returns to the editor", HologramScreen.devEditorOn(Minecraft.getInstance().screen) == editor,
                     String.valueOf(Minecraft.getInstance().screen));
             HologramSpec spec = editor.current();
             check("Enter replaced a layer instead of adding one", spec.layers().size() == 6
@@ -691,7 +689,7 @@ public final class HologramPickerCheck {
         });
         add(10, () -> {
             HologramSpec spec = editor.current();
-            check("Cancel returns to the editor unchanged", Minecraft.getInstance().screen == editor
+            check("Cancel returns to the editor unchanged", HologramScreen.devEditorOn(Minecraft.getInstance().screen) == editor
                     && spec.layers().size() == 6 && spec.layers().stream().noneMatch(l -> l.id().equals("minecraft:diorite")),
                     Minecraft.getInstance().screen + " " + spec.layers());
         });
@@ -703,7 +701,7 @@ public final class HologramPickerCheck {
             mc.resizeDisplay();
         });
         add(14, () -> {
-            check("editor survives a rescale", Minecraft.getInstance().screen == editor,
+            check("editor survives a rescale", HologramScreen.devEditorOn(Minecraft.getInstance().screen) == editor,
                     String.valueOf(Minecraft.getInstance().screen));
             editor.devClick("Browse");
         });
@@ -790,7 +788,7 @@ public final class HologramPickerCheck {
         // ---- done ----
         add(10, () -> {
             check("no exception in the picker", true, "");
-            check("editor still current at the end", Minecraft.getInstance().screen == editor,
+            check("editor still current at the end", HologramScreen.devEditorOn(Minecraft.getInstance().screen) == editor,
                     String.valueOf(Minecraft.getInstance().screen));
             log("done: " + (failures == 0 ? "ALL PASS" : failures + " FAILURE(S)"));
             Minecraft mc = Minecraft.getInstance();

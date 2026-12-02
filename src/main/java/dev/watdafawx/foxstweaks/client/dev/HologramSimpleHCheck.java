@@ -196,8 +196,6 @@ public final class HologramSimpleHCheck {
             check("hologram created", !hologramId.isEmpty(), "none");
         });
         add(10, () -> {
-            HologramEditorPrefs.setStartInCreator(true);
-            HologramCreatorScreen.devSimple(true);
             HologramCreatorScreen.devDrawer(false);
             guiScale(2);
             edit();
