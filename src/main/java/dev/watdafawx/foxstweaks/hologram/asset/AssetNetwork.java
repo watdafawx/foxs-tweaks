@@ -561,6 +561,9 @@ public final class AssetNetwork {
         for (HologramLayer layer : spec.layers()) {
             if ((layer.kind() == HologramLayer.Kind.IMAGE || layer.kind() == HologramLayer.Kind.MODEL) && AssetFrames.validId(layer.id()))
                 uses.merge(layer.id(), 1, Integer::sum);
+            String bg = layer.kind() == HologramLayer.Kind.TEXT ? layer.props().get("bgimg") : null;
+            if (bg != null && AssetFrames.validId(bg.trim())) // a text board's background picture
+                uses.merge(bg.trim(), 1, Integer::sum);
         }
         return uses;
     }

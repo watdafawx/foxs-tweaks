@@ -313,6 +313,11 @@ public final class HologramAssets {
      * decoder failed inside the game (an Error, so the frame and the thumbnail just never appeared) while working in
      * a plain JVM.
      */
+    /** Decodes one stored frame (PNG or JPEG) the same way the textures do; the caller closes the image. */
+    public static NativeImage decodeFrame(byte[] bytes) throws IOException {
+        return read(bytes);
+    }
+
     private static NativeImage read(byte[] bytes) throws IOException {
         if (!AssetFrames.isJpeg(bytes))
             return NativeImage.read(new ByteArrayInputStream(bytes));

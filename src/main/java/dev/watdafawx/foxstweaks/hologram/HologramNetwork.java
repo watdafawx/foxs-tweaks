@@ -312,6 +312,13 @@ public final class HologramNetwork {
                     return "model layer uses an asset that is not in this world's library";
                 continue;
             }
+            if (layer.kind() == HologramLayer.Kind.TEXT) {
+                String bg = layer.props().get("bgimg");
+                if (bg != null && !bg.isBlank()
+                        && !dev.watdafawx.foxstweaks.hologram.asset.AssetNetwork.known(server, bg.trim()))
+                    return "text background picture is not in this world's library";
+                continue;
+            }
             if (layer.kind() != HologramLayer.Kind.IMAGE)
                 continue;
             images++;

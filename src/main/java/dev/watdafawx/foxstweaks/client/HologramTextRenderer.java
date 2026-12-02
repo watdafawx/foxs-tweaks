@@ -101,6 +101,16 @@ public final class HologramTextRenderer {
         final float size, glow, edgeW, ls, w, h, speed, gap, fxs, bga, round, pad, framew, mh;
         final int color, color2, edge, fill, align, scroll, fx, bgc, bgc2, framec, badgec, badgetc, matrix, rows, bb, q, mc;
         final String bg, frame, badge, mount;
+        /** Fallback built-in font while a custom one loads or when it cannot be had ({@code fontf}). */
+        final String fontFallback;
+        /** Letter width factor ({@code fsx}: below 1 = condensed, above = wide). */
+        final float fsx;
+        /** Worn, chipped letters ({@code worn}, 0..1). */
+        final float worn;
+        /** Picture background: asset hash ({@code bgimg}, null for none), fit, opacity and darkening. */
+        final String bgimg;
+        final int bgfit;
+        final float bgia, bgdim;
         /** Vertical text: every letter its own row, each source line a column ({@code cellCol}/{@code cellRow}). */
         final boolean stacked;
         final int[] cellCol, cellRow, colLen;
@@ -192,7 +202,23 @@ public final class HologramTextRenderer {
             this.bas = num("bas", 1.0F, 0.1F, 6.0F);
             this.lfxs = num("lfxs", 1.0F, 0.1F, 6.0F);
             this.lfxa = num("lfxa", 1.0F, 0.2F, 3.0F);
-            this.font = str("font", "sans");
+            String rawFont = p.get("font");
+            rawFont = rawFont == null || rawFont.isBlank() ? "sans" : rawFont.trim();
+            this.font = HologramFonts.isCustom(rawFont) ? rawFont : rawFont.toLowerCase(Locale.ROOT);
+            String ff = str("fontf", "sans");
+            this.fontFallback = HologramFonts.isCustom(ff) || ff.equals("mc") ? "sans" : ff;
+            this.fsx = num("fsx", 1.0F, 0.5F, 2.0F);
+            this.worn = num("worn", 0.0F, 0.0F, 1.0F);
+            String img = p.get("bgimg");
+            this.bgimg = img != null && dev.watdafawx.foxstweaks.hologram.asset.AssetFrames.validId(img.trim()) ? img.trim() : null;
+            this.bgfit = switch (str("bgfit", "cover")) {
+                case "contain" -> 1;
+                case "stretch" -> 2;
+                case "tile" -> 3;
+                default -> 0;
+            };
+            this.bgia = num("bgia", 1.0F, 0.0F, 1.0F);
+            this.bgdim = num("bgdim", 0.0F, 0.0F, 0.9F);
             this.bold = flag("b", true);
             this.italic = flag("i", false);
             this.neon = flag("neon", false);
@@ -380,7 +406,21 @@ public final class HologramTextRenderer {
         int[] gmirror;              // the rect on the front that sits in the same column as this one on the back
         float arc;                  // radians the text bends through (0 = flat)
         int panelPxW, panelPxH, stripPxW, stripPxH; // texture sizes, for the Creator thumbnails
+        /** Drawn with a stand-in (a font still downloading, a picture still loading): re-bake once {@link #gen} moves. */
+        boolean pending;
+        int gen;
     }
+
+    /** Moves whenever a font or a background picture that a bake may have waited for arrives. */
+    private static int assetGen() {
+        return HologramFonts.generation() * 31 + pictureGen;
+    }
+
+    private static int pictureGen;
+    /** Set while baking when something was not ready yet. Bakes run on the render thread only. */
+    private static boolean bakePending;
+    private static float bakeStretch = 1.0F;
+    private static String bakeFallback = "sans";
 
     private static final Map<String, Baked> CACHE = new LinkedHashMap<>(16, 0.75F, true);
     private static final Map<HologramLayer, Baked> FAST = new IdentityHashMap<>();
@@ -395,6 +435,11 @@ public final class HologramTextRenderer {
      */
     public static void drawPreview(GuiGraphics g, String preset, int x, int y, int w, int h) {
         Baked b = PREVIEWS.get(preset);
+        if (b != null && b.pending && b.gen != assetGen()) {
+            release(Minecraft.getInstance().getTextureManager(), b);
+            PREVIEWS.remove(preset);
+            b = null;
+        }
         if (b == null) {
             if (FAILED.contains("pv:" + preset))
                 return;
@@ -488,10 +533,16 @@ public final class HologramTextRenderer {
 
     private static Baked baked(HologramLayer layer) {
         Baked fast = FAST.get(layer);
-        if (fast != null)
+        if (fast != null && !(fast.pending && fast.gen != assetGen()))
             return fast;
         String key = layer.id() + "\u0001" + new TreeMap<>(layer.props());
         Baked b = CACHE.get(key);
+        if (b != null && b.pending && b.gen != assetGen()) { // the font or picture it waited for has arrived (or failed)
+            release(Minecraft.getInstance().getTextureManager(), b);
+            CACHE.remove(key);
+            FAST.clear();
+            b = null;
+        }
         if (b == null) {
             if (FAILED.contains(key))
                 return null;
@@ -538,6 +589,18 @@ public final class HologramTextRenderer {
     }
 
     private static Font font(String key, boolean bold, boolean italic, float px) {
+        if (HologramFonts.isCustom(key)) {
+            Font base = HologramFonts.get(key, bold);
+            if (base == null) {
+                if (HologramFonts.pending(key))
+                    bakePending = true;
+                return font(bakeFallback, bold, italic, px);
+            }
+            boolean realBold = bold && HologramFonts.hasBold(key);
+            int style = (bold && !realBold ? Font.BOLD : Font.PLAIN) | (italic ? Font.ITALIC : 0);
+            Font f = base.deriveFont(style, px);
+            return bakeStretch != 1.0F ? f.deriveFont(java.awt.geom.AffineTransform.getScaleInstance(bakeStretch, 1.0)) : f;
+        }
         if (key.equals("mc"))
             return HologramMcFont.create(font("sans", bold, italic, px), px, bold, italic);
         String[] names = switch (key) {
@@ -561,7 +624,8 @@ public final class HologramTextRenderer {
         // Impact is already heavy; a synthetic bold on top of it smears.
         boolean heavy = name.equals("Impact") || name.equals("Arial Black") || key.equals("tube");
         int style = (bold && !heavy ? Font.BOLD : Font.PLAIN) | (italic ? Font.ITALIC : 0);
-        return new Font(name, style, 1).deriveFont(px);
+        Font f = new Font(name, style, 1).deriveFont(px);
+        return bakeStretch != 1.0F && !key.equals("led") ? f.deriveFont(java.awt.geom.AffineTransform.getScaleInstance(bakeStretch, 1.0)) : f;
     }
 
     private static final class Line {
@@ -673,6 +737,10 @@ public final class HologramTextRenderer {
     }
 
     private static Baked bake(Cfg c, int ppb, int tries) {
+        bakePending = false;
+        bakeStretch = c.fsx;
+        bakeFallback = c.fontFallback;
+        int genAtStart = assetGen();
         boolean mat = c.matrix != 0;
         int rows = c.rows;
         float fontPx = mat ? rows * 0.82F : c.size * ppb * 0.84F;
@@ -883,6 +951,8 @@ public final class HologramTextRenderer {
         } else if (!c.bg.equals("none")) {
             paintBg(g, c, panelW, panelH, ppb, tile);
         }
+        if (c.bgimg != null)
+            paintPicture(g, c, panelW, panelH);
         b.radius = Math.min(c.round, Math.min(pwB, phB) * 0.5F);
         int wxPx = Math.round(b.wx * ppb);
         int wyTop = panelH - Math.round(b.wy * ppb) - ihPx; // image y of the window's top edge
@@ -902,6 +972,14 @@ public final class HologramTextRenderer {
                 g.setStroke(new BasicStroke(fwPx));
                 g.draw(new RoundRectangle2D.Float(fwPx / 2.0F, fwPx / 2.0F, panelW - fwPx, panelH - fwPx,
                         Math.max(0, rad - fwPx), Math.max(0, rad - fwPx)));
+            }
+            case "inset" -> { // one thin line set in from the edge, following the corners (old station and street signs)
+                g.setColor(col(c.framec, 1.0F));
+                float lw = Math.max(1.5F, fwPx * 0.45F);
+                g.setStroke(new BasicStroke(lw));
+                float in = fwPx * 1.6F;
+                float r2 = Math.max(0, rad - in * 1.4F);
+                g.draw(new RoundRectangle2D.Float(in, in, panelW - 2 * in, panelH - 2 * in, r2, r2));
             }
             case "double" -> {
                 g.setColor(col(c.framec, 1.0F));
@@ -1146,8 +1224,15 @@ public final class HologramTextRenderer {
                 }
             }
         }
+        if (c.worn > 0.0F) {
+            wear(main, c.worn, ppb);
+            if (flick != null)
+                wear(flick, c.worn, ppb);
+        }
         if (devCapturing)
             devStrip = main;
+        b.pending = bakePending;
+        b.gen = genAtStart;
         b.strip = register(main, c.color);
         b.panelPxW = panelW;
         b.panelPxH = panelH;
@@ -1400,6 +1485,121 @@ public final class HologramTextRenderer {
         return img;
     }
 
+    /** Decoded first frames of background pictures, by asset hash (a few kept; they are re-read from the asset cache). */
+    private static final Map<String, BufferedImage> PICTURES = new LinkedHashMap<>(8, 0.75F, true);
+    private static final Set<String> PICTURE_WAITING = new HashSet<>();
+
+    /** The picture {@code hash} as an image, or null while it loads (then the bake is marked pending). */
+    private static BufferedImage picture(String hash) {
+        BufferedImage img = PICTURES.get(hash);
+        if (img != null)
+            return img;
+        var frames = dev.watdafawx.foxstweaks.client.asset.HologramAssets.frames(hash);
+        if (frames == null || frames.frames().isEmpty()) {
+            bakePending = true;
+            if (PICTURE_WAITING.add(hash))
+                dev.watdafawx.foxstweaks.client.asset.HologramAssets.whenLoaded(hash, f -> {
+                    PICTURE_WAITING.remove(hash);
+                    pictureGen++;
+                });
+            return null;
+        }
+        try (NativeImage ni = dev.watdafawx.foxstweaks.client.asset.HologramAssets.decodeFrame(frames.frames().get(0))) {
+            int w = ni.getWidth(), h = ni.getHeight();
+            img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+            int[] px = new int[w * h];
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    int abgr = ni.getPixelRGBA(x, y);
+                    px[y * w + x] = abgr & 0xFF00FF00 | (abgr & 0xFF) << 16 | abgr >> 16 & 0xFF;
+                }
+            }
+            img.setRGB(0, 0, w, h, px, 0, w);
+        } catch (java.io.IOException | RuntimeException e) {
+            com.mojang.logging.LogUtils.getLogger().warn("Text hologram background picture {} could not be read: {}", hash, e.toString());
+            return null;
+        }
+        PICTURES.put(hash, img);
+        while (PICTURES.size() > 8)
+            PICTURES.remove(PICTURES.keySet().iterator().next());
+        return img;
+    }
+
+    /** The background picture in the board (clipped to its shape by the caller): fitted, faded and darkened. */
+    private static void paintPicture(Graphics2D g, Cfg c, int w, int h) {
+        BufferedImage img = picture(c.bgimg);
+        if (img == null)
+            return;
+        java.awt.Composite old = g.getComposite();
+        Object interp = g.getRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION);
+        g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, c.bgia));
+        int iw = img.getWidth(), ih = img.getHeight();
+        switch (c.bgfit) {
+            case 2 -> g.drawImage(img, 0, 0, w, h, null);
+            case 3 -> { // tile at the picture's own height = the board's height
+                float s = h / (float) ih;
+                int tw = Math.max(1, Math.round(iw * s));
+                for (int x = 0; x < w; x += tw)
+                    g.drawImage(img, x, 0, tw, h, null);
+            }
+            default -> { // cover (0) fills and crops, contain (1) shows all of it
+                float s = c.bgfit == 1 ? Math.min(w / (float) iw, h / (float) ih) : Math.max(w / (float) iw, h / (float) ih);
+                int dw = Math.round(iw * s), dh = Math.round(ih * s);
+                g.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh, null);
+            }
+        }
+        if (c.bgdim > 0.0F) {
+            g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, c.bgdim * c.bgia));
+            g.setColor(Color.BLACK);
+            g.fillRect(0, 0, w, h);
+        }
+        g.setComposite(old);
+        if (interp != null)
+            g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, interp);
+    }
+
+    /**
+     * Worn letters: alpha is eaten away by blotchy value noise plus fine speckle, the way old paint chips off a sign.
+     * Deterministic (fixed seed), so a re-bake looks the same.
+     */
+    private static void wear(BufferedImage img, float amount, int ppb) {
+        int w = img.getWidth(), h = img.getHeight();
+        int[] px = img.getRGB(0, 0, w, h, null, 0, w);
+        float cell = Math.max(3.0F, ppb * 0.05F);
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int i = y * w + x;
+                int a = px[i] >>> 24;
+                if (a == 0)
+                    continue;
+                float n = valueNoise(x / cell, y / cell, 17) * 0.65F + valueNoise(x / (cell * 0.35F), y / (cell * 0.35F), 91) * 0.35F;
+                float speck = hash01(x, y, 5);
+                float keep = Mth.clamp((n - amount * 0.62F) * 6.0F + 0.5F, 0.0F, 1.0F);
+                if (speck < amount * 0.12F)
+                    keep *= 0.15F;
+                keep = 1.0F - amount * 0.85F * (1.0F - keep);
+                px[i] = Math.round(a * keep) << 24 | px[i] & 0xFFFFFF;
+            }
+        }
+        img.setRGB(0, 0, w, h, px, 0, w);
+    }
+
+    private static float hash01(int x, int y, int seed) {
+        int h = x * 374761393 + y * 668265263 + seed * 1442695041;
+        h = (h ^ h >>> 13) * 1274126177;
+        return ((h ^ h >>> 16) & 0xFFFFFF) / (float) 0x1000000;
+    }
+
+    private static float valueNoise(float x, float y, int seed) {
+        int x0 = (int) Math.floor(x), y0 = (int) Math.floor(y);
+        float fx = x - x0, fy = y - y0;
+        fx = fx * fx * (3 - 2 * fx);
+        fy = fy * fy * (3 - 2 * fy);
+        float a = hash01(x0, y0, seed), b = hash01(x0 + 1, y0, seed), c = hash01(x0, y0 + 1, seed), d = hash01(x0 + 1, y0 + 1, seed);
+        return Mth.lerp(fy, Mth.lerp(fx, a, b), Mth.lerp(fx, c, d));
+    }
+
     /** The whole background; {@code tile} is the pattern's repeating marks (null for the patterns that do not repeat). */
     private static void paintBg(Graphics2D g, Cfg c, int w, int h, int ppb, BufferedImage tile) {
         java.awt.Composite old = g.getComposite();
@@ -1530,6 +1730,34 @@ public final class HologramTextRenderer {
                     float y = hz + (h - hz) * (float) Math.pow(k / 8.0, 1.8);
                     g.draw(new java.awt.geom.Line2D.Float(0, y, w, y));
                 }
+            }
+            case "grunge" -> { // distressed paint: a dark base, blotches of the accent, scratches and a vignette
+                g.setColor(col(c.bgc, 1.0F));
+                g.fillRect(0, 0, w, h);
+                float cell = Math.max(4.0F, ppb * 0.12F);
+                BufferedImage blot = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+                int acc = c.bgc2 & 0xFFFFFF;
+                int[] px = new int[w * h];
+                for (int y = 0; y < h; y++) {
+                    for (int x = 0; x < w; x++) {
+                        float n = valueNoise(x / cell, y / cell, 3) * 0.6F + valueNoise(x / (cell * 0.3F), y / (cell * 0.3F), 7) * 0.4F;
+                        float a = Mth.clamp((n - 0.55F) * 1.6F, 0.0F, 0.32F) + (hash01(x, y, 11) < 0.04F ? 0.12F : 0.0F);
+                        px[y * w + x] = Math.round(a * 255) << 24 | acc;
+                    }
+                }
+                blot.setRGB(0, 0, w, h, px, 0, w);
+                g.drawImage(blot, 0, 0, null);
+                for (int i = 0; i < Math.max(6, w / 24); i++) {
+                    float x0 = rnd.nextFloat() * w, y0 = rnd.nextFloat() * h;
+                    float len = ppb * (0.1F + rnd.nextFloat() * 0.5F), ang = (rnd.nextFloat() - 0.5F) * 0.8F;
+                    g.setColor(col(rnd.nextBoolean() ? acc : 0x000000, 0.08F + 0.12F * rnd.nextFloat()));
+                    g.setStroke(new BasicStroke(0.6F + rnd.nextFloat()));
+                    g.draw(new java.awt.geom.Line2D.Float(x0, y0, x0 + (float) Math.cos(ang) * len, y0 + (float) Math.sin(ang) * len));
+                }
+                float rr = Math.max(w, h) * 0.7F;
+                g.setPaint(new java.awt.RadialGradientPaint(w / 2.0F, h / 2.0F, rr, new float[] { 0.5F, 1.0F },
+                        new Color[] { col(0x000000, 0.0F), col(0x000000, 0.5F) }));
+                g.fillRect(0, 0, w, h);
             }
             case "glass" -> { // frosted pane: tinted, a soft sheen from the top left, a bright rim along the top
                 g.setColor(col(c.bgc, 0.55F));

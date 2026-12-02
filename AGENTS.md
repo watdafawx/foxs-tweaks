@@ -1393,6 +1393,30 @@ replaces the style and keeps the text unless it is still the preset's sample. Wo
   dedicated server re-reads its folders on `ServerAboutToStartEvent`. **Save look** (Creator "+" next to the Look chip,
   `HologramLooks.save`) writes the layer's style props (no text, no `pre`) to `config/foxstweaks/looks/<first word>[-n].json`
   and reloads; config tiles carry a `C`. Adding a look = drop one JSON file and list it in `_order.json`.
+- **Custom fonts** (`client/HologramFonts`): a `font` value with a prefix is not a built-in. `g:<Family>` is a Google
+  Fonts family (CSS2 API with a non-browser user agent, which answers with TTF links; the family name is case-sensitive),
+  downloaded once on a daemon worker (`foxstweaks-fonts`) to `<gamedir>/foxstweaks/fonts/google/` (only https from
+  `fonts.gstatic.com`, 8 MB cap; a missing bold leaves a `-700.none` marker); `sys:<Family>` is an installed font;
+  `file:<name>` is `config/foxstweaks/fonts/<name>.ttf|otf` (`<name>-Bold` is its bold). `get` never blocks: while a
+  font loads (or when it never arrives, e.g. another player lacks the PC font) the bake uses the built-in in `fontf` and
+  marks the `Baked` `pending`; `HologramFonts.generation()` (also moved by a background picture arriving, `assetGen()`)
+  makes `baked()`, `FAST` and the look previews re-bake. The Google catalogue (`fonts.google.com/metadata/fonts`, latin
+  only, by popularity) is cached 7 days as `catalog.json`. Creator: the dock's font row ends in a *More…* chip and the
+  Text tab has *More fonts…*; both open the fonts side panel (tabs Google / This PC / Files, search box `fontSearch`,
+  ↓ = not downloaded yet). Picking a Google font also sets `fontf` from its category. `fsx` (0.5-2) squeezes or widens
+  every font except `led` via an `AffineTransform`; `worn` (0-1) erodes the baked strip with value noise and speckles.
+- **Background picture** (`bgimg` = asset hash, `bgfit` cover/contain/stretch/tile, `bgia` opacity, `bgdim` darken):
+  frame 0 of a library asset is painted into the panel after the board pattern and under the frame, clipped to the
+  rounded board. It counts as a use in `AssetNetwork.imageUses`, and every save path refuses a hash missing from the
+  library (`HologramNetwork.imageProblem`). Creator Board tab, PICTURE section: *Choose picture…* opens
+  `HologramAssetScreen` in chooser mode (`chooser(...)`: one click picks, no streams or models). Also new on the board:
+  `bg=grunge` (worn paint blotches, scratches, vignette from `bgc`/`bgc2`) and `frame=inset` (thin line inset from the
+  edge). The `station` look (GRAND CENTRAL) uses all of them with `g:Playfair Display`.
+- **Side panels in simple mode:** *All* (looks) and the fonts panel open in the slot the All settings drawer uses
+  (`sidePanel`, right side, `rightX`/`rightW`), never over the middle; opening one from the drawer hides the drawer and
+  closing it (✕ / Esc) brings the drawer back (`sideFromDrawer`). Checked in `runHologramSimpleCheck` (`devSide`,
+  `devSideX`, `devFontSearch`, Google list + downloads) and the picture in `runHologramSimpleMoreCheck`
+  (`HologramAssetScreen.devChooser/devChoose`).
 - **Minecraft font** (`font=mc`, first choice in the Creator, label "Minecraft"; the look of sign, wooden, hanging, plain):
   `client/HologramMcFont` reads the game's bitmap font (`font/default.json` and its `reference`s, `bitmap` and `space`
   providers, through the resource manager so packs apply; ttf/unihex are skipped) and turns each lit pixel into a unit

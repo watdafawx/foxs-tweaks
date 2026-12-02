@@ -359,6 +359,14 @@ public final class HologramCreatorScreen extends Screen {
         this.groupBox.setTextColor(TEXT);
         this.groupBox.visible = false;
         addRenderableWidget(this.groupBox);
+        this.fontSearch = new EditBox(this.font, 0, 0, 50, 10, Component.literal("font search"));
+        this.fontSearch.setBordered(false);
+        this.fontSearch.setMaxLength(40);
+        this.fontSearch.setTextColor(TEXT);
+        this.fontSearch.setHint(Component.literal("Search fonts").withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
+        this.fontSearch.visible = false;
+        this.fontSearch.setResponder(q -> this.sideScroll = 0);
+        addRenderableWidget(this.fontSearch);
         this.numberBox = new EditBox(this.font, 0, 0, 50, 10, Component.literal("number"));
         this.numberBox.setBordered(false);
         this.numberBox.setMaxLength(14);
@@ -615,11 +623,23 @@ public final class HologramCreatorScreen extends Screen {
     private boolean startOpen;
     /** The same cards from "+ Add", which add a part instead. */
     private boolean addOpen;
-    /** The "All looks" grid over the bottom bar. */
+    /** The "All looks" grid, in the side slot on the right (where the drawer goes), never over the sign. */
     private boolean simpleLooks;
+    /** The fonts panel (Google Fonts, this PC, font files); same side slot as the looks, one at a time. */
+    private boolean simpleFonts;
+    /** The side panel was opened from the All settings drawer: closing it reopens the drawer. */
+    private boolean sideFromDrawer;
+    /** Fonts panel tab: 0 Google, 1 this PC, 2 font files. Static so it stays where it was left. */
+    private static int fontTab;
+    private int sideScroll;
+    private EditBox fontSearch;
+    private boolean fontSearchShown;
+    /** Filtered font list for the current tab and query, rebuilt only when either (or the source size) changes. */
+    private List<String[]> fontRowsCache = List.of();
+    private String fontRowsKey = "";
     /** A picture was asked for from the start card: the placeholder block goes once the picture arrives. */
     private boolean replaceFirstOnAdd;
-    private int dockX, dockY, dockW, dockH, partsH, looksTop;
+    private int dockX, dockY, dockW, dockH, partsH;
     /**
      * "All settings": the advanced inspector (fonts, motion, letters, board, effects, place, music, reveal) as a drawer
      * on the right. Static so it stays open across editor sessions, like the advanced panels did.
@@ -637,9 +657,24 @@ public final class HologramCreatorScreen extends Screen {
         return simpleDrawer;
     }
 
+    /** Dev checks: "looks", "fonts" or "" for the side panel that is open. */
+    public String devSide() {
+        return this.simpleLooks ? "looks" : this.simpleFonts ? "fonts" : "";
+    }
+
+    /** Dev checks: left edge of the side panel (it must leave the middle of the screen free). */
+    public int devSideX() {
+        return this.rightX;
+    }
+
+    /** Dev checks: types {@code text} into the font search box. */
+    public void devFontSearch(String text) {
+        this.fontSearch.setValue(text);
+    }
+
     /** Looks shown straight in the bottom bar; "All" opens the rest. */
     private static final String[] QUICK_LOOKS = { "sign", "neon", "wooden", "led", "cafe", "cyberpunk", "circus",
-            "ticker", "gold", "plain" };
+            "ticker", "station", "gold", "plain" };
 
     public static void devSimple(boolean on) {
         HologramEditorPrefs.setSimpleEditor(on);
@@ -677,10 +712,14 @@ public final class HologramCreatorScreen extends Screen {
             }
         }
 
+        this.fontSearchShown = false;
         boolean cards = this.startOpen || this.addOpen;
-        boolean drawer = simpleDrawer && !cards && (this.editor.creatorRootSelected() || selectedLayer() != null
+        boolean side = (this.simpleLooks || this.simpleFonts) && !cards && textSelected();
+        if (!side && (this.simpleLooks || this.simpleFonts) && !cards)
+            closeSide(); // the text part went away (deleted, another part picked)
+        boolean drawer = !side && simpleDrawer && !cards && (this.editor.creatorRootSelected() || selectedLayer() != null
                 || this.editor.creatorSelectedGroup() != null);
-        if (drawer) {
+        if (drawer || side) {
             this.rightW = Mth.clamp(this.width * 34 / 100, 224, 260);
             this.rightX = this.width - this.rightW - 6;
             this.drawerSide = this.rightX - (this.leftX + this.leftW) - 16 >= 240;
@@ -695,7 +734,7 @@ public final class HologramCreatorScreen extends Screen {
             else
                 layoutDock();
             this.panelBottom = this.drawerSide ? this.height - 8 : this.dockY - 4;
-            g.enableScissor(this.leftX + this.leftW, this.panelTop, drawer ? this.rightX : this.width, this.dockY);
+            g.enableScissor(this.leftX + this.leftW, this.panelTop, this.rightW > 0 ? this.rightX : this.width, this.dockY);
             this.editor.creatorGizmoRender(g, this.font, mx, my, this.width, this.height);
             g.flush();
             g.disableScissor();
@@ -709,14 +748,14 @@ public final class HologramCreatorScreen extends Screen {
                 timelineStrip(g, mx, my);
             else
                 simpleDock(g, mx, my);
-            if (this.simpleLooks)
-                allLooks(g, mx, my);
+            if (side)
+                sidePanel(g, mx, my);
             if (drawer)
                 renderRight(g, mx, my);
             String hint = "Drag arrows: move · drag world: look around · scroll: zoom";
             int hw = this.font.width(hint);
             int midL = this.leftX + this.leftW + 6;
-            int midR = (drawer ? this.rightX : this.width) - 6;
+            int midR = (this.rightW > 0 ? this.rightX : this.width) - 6;
             if (hw <= midR - midL) {
                 int hx = midL + (midR - midL - hw) / 2;
                 g.fill(hx - 5, this.panelTop + 2, hx + hw + 5, this.panelTop + 14, 0x900D1117);
@@ -729,6 +768,11 @@ public final class HologramCreatorScreen extends Screen {
         this.hexBox.visible = this.hexVisible;
         this.textBox.visible = this.textVisible;
         this.groupBox.visible = this.groupBoxShown;
+        this.fontSearch.visible = this.fontSearchShown;
+        if (!this.fontSearchShown && this.fontSearch.isFocused()) {
+            this.fontSearch.setFocused(false);
+            setFocused(null);
+        }
         if (this.tlBox != null) {
             this.tlBox.visible = this.tlBoxShown && this.tlBoxField >= 0;
             if (!this.tlBox.visible && this.tlBoxField >= 0)
@@ -805,8 +849,6 @@ public final class HologramCreatorScreen extends Screen {
         if (this.startOpen || this.addOpen)
             return true;
         if (mx >= this.leftX && mx < this.leftX + this.leftW && my >= this.panelTop && my < this.panelTop + this.partsH)
-            return true;
-        if (this.simpleLooks && my >= this.looksTop && mx >= this.dockX && mx < this.dockX + this.dockW)
             return true;
         if (this.rightW > 0 && mx >= this.rightX && mx < this.rightX + this.rightW && my < this.panelBottom)
             return true;
@@ -892,7 +934,7 @@ public final class HologramCreatorScreen extends Screen {
         rx -= sw + 4;
         button(g, mx, my, rx, y, sw, 15, setLabel, simpleDrawer, true, () -> {
             simpleDrawer = !simpleDrawer;
-            this.simpleLooks = false;
+            this.simpleLooks = this.simpleFonts = false;
         }).tooltip = "All settings (on/off): fonts, motion, letters, board, effects, place, music, reveal for the selected part";
         // Play/Pause stays on the bar: the animation of the thing being edited is the first thing anyone wants to stop.
         boolean paused = HologramRenderer.isPaused();
@@ -1910,7 +1952,7 @@ public final class HologramCreatorScreen extends Screen {
             }
             chip(g, mx, my, cx2, y, x + w - cx2, "More ▸", simpleDrawer, () -> {
                 simpleDrawer = !simpleDrawer;
-                this.simpleLooks = false;
+                this.simpleLooks = this.simpleFonts = false;
             }).tooltip = "Range, attach presets, music, reveal for the whole hologram";
             return;
         }
@@ -1949,7 +1991,7 @@ public final class HologramCreatorScreen extends Screen {
         int mw = this.font.width("More ▸") + 14;
         chip(g, mx, my, cx - mw, y, mw, "More ▸", simpleDrawer, () -> {
             simpleDrawer = !simpleDrawer;
-            this.simpleLooks = false;
+            this.simpleLooks = this.simpleFonts = false;
         }).tooltip = "More settings for this part: every option, effects, place, music, reveal";
         y += ROW + 4;
         // Row 2: size, plus height alone (a smoke column, a tall banner)
@@ -1990,7 +2032,7 @@ public final class HologramCreatorScreen extends Screen {
         noteFit("group dock title", x, x + this.font.width(shownTitle), x, x + w - mw - 4);
         chip(g, mx, my, x + w - mw, y, mw, "More ▸", simpleDrawer, () -> {
             simpleDrawer = !simpleDrawer;
-            this.simpleLooks = false;
+            this.simpleLooks = this.simpleFonts = false;
         }).tooltip = "More settings for this group: place, effects, motion, music";
         y += ROW + 4;
         float s = this.editor.creatorTargetScale();
@@ -2098,10 +2140,13 @@ public final class HologramCreatorScreen extends Screen {
         return mw / MOTION_NAMES.length - 5 < widest;
     }
 
-    /** Font chips per row: 8, 4 or 2, the most that still leaves "Minecraft" its whole chip. */
+    /** Width of the "More fonts" chip at the end of the first font row. */
+    private static final int MORE_FONTS_W = 50;
+
+    /** Font chips per row: 8, 4 or 2, the most that still leaves "Minecraft" its whole chip (beside "More"). */
     private int fontCols(int w) {
         int need = this.font.width("Minecraft") + 10;
-        int all = w - LABEL_W;
+        int all = w - LABEL_W - MORE_FONTS_W - 2;
         for (int cols : new int[] { 8, 4, 2 })
             if (all / cols - 2 >= need)
                 return cols;
@@ -2167,13 +2212,15 @@ public final class HologramCreatorScreen extends Screen {
         g.drawString(this.font, HologramText.presets().size() + "", ax + (allW - this.font.width(HologramText.presets().size() + "")) / 2,
                 y + 19, FAINT, false);
         Hit all = hit(ax, y, allW, th);
-        all.click = () -> this.simpleLooks = !this.simpleLooks;
-        all.tooltip = "All looks (on/off): every look as a picture";
+        all.click = () -> toggleSide(true);
+        all.tooltip = "All looks (on/off): every look as a picture, in a panel on the right";
         y += th + 4;
 
         // font: the one thing people ask for first, so it is here and not only in All settings
-        y = seg(g, mx, my, layer, sel, x, y, w, "Font", "font", "sans", FONT_VALUES, FONT_NAMES, fontCols(w),
+        int fy = y;
+        y = seg(g, mx, my, layer, sel, x, y, w - MORE_FONTS_W - 2, "Font", "font", "sans", FONT_VALUES, FONT_NAMES, fontCols(w),
                 "Minecraft is the game's own font. More text settings: All settings (top right)");
+        moreFontsChip(g, mx, my, layer, x + w - MORE_FONTS_W, fy, MORE_FONTS_W);
 
         // colour
         y = swatches(g, mx, my, layer, sel, x, y, w, "Colour", "color", "FFFFFF", false, null) + 2;
@@ -2222,26 +2269,313 @@ public final class HologramCreatorScreen extends Screen {
         });
     }
 
-    /** Every look as a picture, over the bottom bar. */
-    private void allLooks(GuiGraphics g, int mx, int my) {
+    private boolean textSelected() {
         HologramLayer layer = selectedLayer();
-        if (layer == null || layer.kind() != HologramLayer.Kind.TEXT) {
-            this.simpleLooks = false;
-            return;
+        return !this.editor.creatorRootSelected() && this.editor.creatorSelectedGroup() == null
+                && layer != null && layer.kind() == HologramLayer.Kind.TEXT;
+    }
+
+    /** Opens the looks ({@code looks}) or fonts panel in the drawer's slot; the drawer comes back when it closes. */
+    private void openSide(boolean looks) {
+        if (!this.simpleLooks && !this.simpleFonts) {
+            this.sideFromDrawer = simpleDrawer;
+            this.sideScroll = 0;
+        } else if (looks != this.simpleLooks) {
+            this.sideScroll = 0;
         }
+        simpleDrawer = false;
+        this.simpleLooks = looks;
+        this.simpleFonts = !looks;
+    }
+
+    private void toggleSide(boolean looks) {
+        if (looks ? this.simpleLooks : this.simpleFonts)
+            closeSide();
+        else
+            openSide(looks);
+    }
+
+    private void closeSide() {
+        this.simpleLooks = this.simpleFonts = false;
+        if (this.sideFromDrawer)
+            simpleDrawer = true;
+        this.sideFromDrawer = false;
+    }
+
+    /** "More" at the end of the dock's first font row: the custom font's name when one is set. */
+    private void moreFontsChip(GuiGraphics g, int mx, int my, HologramLayer layer, int x, int y, int w) {
+        String fk = layer.props().getOrDefault("font", "sans");
+        boolean custom = HologramFonts.isCustom(fk);
+        String label = custom ? ellipsize(HologramFonts.displayName(fk), w - 8) : "More…";
+        chip(g, mx, my, x, y, w, label, custom || this.simpleFonts, () -> toggleSide(false)).tooltip =
+                "More fonts (on/off): Google Fonts, fonts on this PC, font files" + (custom ? ". Now: " + HologramFonts.displayName(fk) : "");
+    }
+
+    /** The looks or fonts panel, in the slot the All settings drawer uses (right side), so the sign stays in view. */
+    private void sidePanel(GuiGraphics g, int mx, int my) {
+        HologramLayer layer = selectedLayer();
+        int sel = this.editor.creatorSelectedLayer();
+        int x = this.rightX, w = this.rightW, top = this.panelTop, h = this.panelBottom - this.panelTop;
+        panel(g, x, top, w, h);
+        String title = this.simpleLooks ? "LOOKS" : "FONTS";
+        g.drawString(this.font, title, x + 8, top + 6, MUTED, false);
+        String hint = "Esc closes";
+        if (this.font.width(title) + this.font.width(hint) + 40 < w)
+            g.drawString(this.font, hint, x + w - 26 - this.font.width(hint), top + 6, FAINT, false);
+        iconButton(g, mx, my, x + w - 20, top + 3, 14, 13, "✕", true, "Close (Esc)", this::closeSide);
+        if (this.simpleLooks)
+            sideLooks(g, mx, my, layer, sel, x, top + 20, w, top + h - 4);
+        else
+            sideFonts(g, mx, my, layer, sel, x, top + 20, w, top + h - 4);
+    }
+
+    private void sideLooks(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w, int bottom) {
         int n = HologramText.presets().size();
-        int avail = this.dockY - this.panelTop - 30;
-        int cols = 4;
-        while (cols < 10 && ((n + cols - 1) / cols) * 32 + 22 > avail)
-            cols++;
-        int rows = (n + cols - 1) / cols;
-        int h = rows * 32 + 22;
-        this.looksTop = this.dockY - h - 4;
-        panel(g, this.dockX, this.looksTop, this.dockW, h);
-        g.drawString(this.font, "ALL LOOKS", this.dockX + 8, this.looksTop + 6, MUTED, false);
-        g.drawString(this.font, "Esc closes", this.dockX + this.dockW - 8 - this.font.width("Esc closes"), this.looksTop + 6, FAINT, false);
-        lookTiles(g, mx, my, layer, this.editor.creatorSelectedLayer(), this.dockX + 8, this.looksTop + 18, this.dockW - 14,
-                layer.props().getOrDefault("pre", ""), cols);
+        int cols = Math.max(2, (w - 14) / 66);
+        int total = ((n + cols - 1) / cols) * 32 + 3;
+        int max = Math.max(0, total - (bottom - y));
+        this.sideScroll = Mth.clamp(this.sideScroll, 0, max);
+        if (max > 0) {
+            Hit scroller = hit(x, y, w, bottom - y);
+            scroller.noUndo = true;
+            scroller.wheel = d -> this.sideScroll = Mth.clamp(this.sideScroll - (int) (d * 32), 0, max);
+        }
+        g.enableScissor(x + 1, y, x + w - 1, bottom);
+        this.hitClipTop = y;
+        this.hitClipBottom = bottom;
+        lookTiles(g, mx, my, layer, sel, x + 7, y - this.sideScroll, w - 12, layer.props().getOrDefault("pre", ""), cols);
+        g.disableScissor();
+        this.hitClipTop = Integer.MIN_VALUE;
+        this.hitClipBottom = Integer.MAX_VALUE;
+        scrollBar(g, x + w - 4, y, bottom - y, this.sideScroll, max, total);
+    }
+
+    private void scrollBar(GuiGraphics g, int x, int y, int h, int scroll, int max, int total) {
+        if (max <= 0)
+            return;
+        int bh = Math.max(12, h * h / Math.max(1, total));
+        int by = y + (int) ((long) (h - bh) * scroll / max);
+        g.fill(x, by, x + 2, by + bh, 0x60FFFFFF);
+    }
+
+    private static final String[] FONT_TABS = { "Google", "This PC", "Files" };
+
+    private void sideFonts(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w, int bottom) {
+        int ix = x + 7, iw = w - 14;
+        for (int i = 0; i < FONT_TABS.length; i++) {
+            int t = i;
+            int px = ix + i * iw / FONT_TABS.length, pw = ix + (i + 1) * iw / FONT_TABS.length - px - 2;
+            chip(g, mx, my, px, y, pw, FONT_TABS[i], fontTab == i, () -> {
+                fontTab = t;
+                this.sideScroll = 0;
+            }).tooltip = "Font source: " + FONT_TABS[i];
+        }
+        y += ROW + 3;
+        // search
+        g.fill(ix, y, ix + iw, y + 15, 0xFF0A0D12);
+        outline(g, ix, y, iw, 15, this.fontSearch.isFocused() ? ACCENT : 0x50FFFFFF);
+        this.fontSearch.setX(ix + 4);
+        this.fontSearch.setY(y + 4);
+        this.fontSearch.setWidth(iw - 8);
+        this.fontSearchShown = true;
+        hit(ix, y, iw, 15).tooltip = "Search fonts: type part of a name";
+        y += 19;
+
+        String q = this.fontSearch.getValue().trim();
+        String cur = layer.props().getOrDefault("font", "sans");
+        List<String[]> rows; // {key, shown name, fallback built-in font, tooltip}
+        String note = null;
+        if (fontTab == 0) {
+            List<HologramFonts.Catalog> cat = HologramFonts.catalog();
+            if (cat == null) {
+                String err = HologramFonts.catalogError();
+                note = err.isEmpty() ? "Loading the Google Fonts list…" : "No list: " + err;
+                if (!err.isEmpty()) {
+                    button(g, mx, my, ix, y + 11, 60, 15, "Retry", false, true, HologramFonts::retryCatalog).tooltip =
+                            "Try loading the Google Fonts list again";
+                }
+            }
+            rows = fontRows(0, q, cat == null ? 0 : cat.size(), () -> {
+                List<String[]> out = new ArrayList<>();
+                String lq = q.toLowerCase(Locale.ROOT);
+                boolean exact = false;
+                if (cat != null)
+                    for (HologramFonts.Catalog c : cat) {
+                        if (!lq.isEmpty() && !c.family().toLowerCase(Locale.ROOT).contains(lq))
+                            continue;
+                        exact |= c.family().equalsIgnoreCase(q);
+                        out.add(new String[] { "g:" + c.family(), c.family(), fallbackFor(c.category()),
+                                c.family() + " (" + c.category().toLowerCase(Locale.ROOT) + ", Google Fonts)" });
+                    }
+                if (!q.isEmpty() && !exact && HologramFonts.validFamily(q))
+                    out.add(0, new String[] { "g:" + q, "Use \"" + q + "\"", null,
+                            "Use the Google font named exactly \"" + q + "\" (capitals matter)" });
+                return out;
+            });
+        } else if (fontTab == 1) {
+            note = "Others see a stand-in unless they have it too";
+            List<String> fams = HologramFonts.systemFamilies();
+            rows = fontRows(1, q, fams.size(), () -> filtered(fams, q, "sys:", "installed on this PC"));
+        } else {
+            List<String> files = HologramFonts.fileFonts();
+            int bw = (iw - 4) / 2;
+            button(g, mx, my, ix, y, bw, 15, "Open folder", false, true, () -> {
+                java.nio.file.Path dir = HologramFonts.ensureFileDir();
+                net.minecraft.Util.getPlatform().openFile(dir.toFile());
+            }).tooltip = "Open config/foxstweaks/fonts: drop .ttf or .otf files there (Name-Bold.ttf = its bold)";
+            button(g, mx, my, ix + bw + 4, y, iw - bw - 4, 15, "Rescan", false, true, () -> {
+                HologramFonts.rescan();
+                this.fontRowsKey = "";
+            }).tooltip = "Look for new font files";
+            y += 19;
+            note = files.isEmpty() ? "No font files yet" : "Others see a stand-in unless they have the file";
+            rows = fontRows(2, q, files.size(), () -> filtered(files, q, "file:", "font file in config/foxstweaks/fonts"));
+        }
+        if (note != null) {
+            g.drawString(this.font, ellipsize(note, iw), ix, y, FAINT, false);
+            y += note.startsWith("No list") ? 30 : 11;
+        }
+
+        int rh = 13;
+        int total = rows.size() * rh;
+        int max = Math.max(0, total - (bottom - y));
+        this.sideScroll = Mth.clamp(this.sideScroll, 0, max);
+        if (max > 0) {
+            Hit scroller = hit(x, y, w, bottom - y);
+            scroller.noUndo = true;
+            scroller.wheel = d -> this.sideScroll = Mth.clamp(this.sideScroll - (int) (d * rh * 3), 0, max);
+        }
+        g.enableScissor(x + 1, y, x + w - 1, bottom);
+        this.hitClipTop = y;
+        this.hitClipBottom = bottom;
+        int first = Math.max(0, this.sideScroll / rh), last = Math.min(rows.size(), (this.sideScroll + bottom - y) / rh + 1);
+        for (int i = first; i < last; i++) {
+            String[] r = rows.get(i);
+            int ry = y + i * rh - this.sideScroll;
+            boolean on = r[0].equals(cur);
+            boolean hover = mx >= ix && mx < ix + iw && my >= ry && my < ry + rh && my >= y && my < bottom;
+            if (on)
+                g.fill(ix, ry, ix + iw, ry + rh - 1, ACCENT_BG);
+            else if (hover)
+                g.fill(ix, ry, ix + iw, ry + rh - 1, 0x18FFFFFF);
+            String mark = "";
+            int markCol = FAINT;
+            if (r[0].startsWith("g:")) {
+                String st = HologramFonts.status(r[0]);
+                if (st.equals("loading")) {
+                    mark = "…";
+                    markCol = GOLD;
+                } else if (st.startsWith("failed")) {
+                    mark = "!";
+                    markCol = 0xFFFF6060;
+                } else if (!st.equals("ok") && !HologramFonts.googleCached(HologramFonts.displayName(r[0]))) {
+                    mark = "↓";
+                }
+            }
+            int mw = mark.isEmpty() ? 0 : this.font.width(mark) + 4;
+            g.drawString(this.font, ellipsize(r[1], iw - 6 - mw), ix + 3, ry + 2, on ? TEXT : hover ? TEXT : MUTED, false);
+            if (!mark.isEmpty())
+                g.drawString(this.font, mark, ix + iw - 3 - this.font.width(mark), ry + 2, markCol, false);
+            Hit hh = hit(ix, ry, iw, rh);
+            String st = r[0].startsWith("g:") ? HologramFonts.status(r[0]) : "";
+            hh.tooltip = "Font: " + r[3] + (st.startsWith("failed") ? ". " + st : mark.equals("↓") ? ". Downloads once, then works offline" : "");
+            String key = r[0], fb = r[2];
+            hh.click = () -> pickFont(sel, key, fb);
+        }
+        g.disableScissor();
+        this.hitClipTop = Integer.MIN_VALUE;
+        this.hitClipBottom = Integer.MAX_VALUE;
+        scrollBar(g, x + w - 4, y, bottom - y, this.sideScroll, max, total);
+        if (rows.isEmpty() && note == null)
+            g.drawString(this.font, "Nothing matches", ix, y + 2, FAINT, false);
+    }
+
+    private List<String[]> fontRows(int tab, String q, int size, java.util.function.Supplier<List<String[]>> build) {
+        String key = tab + "\u0001" + q + "\u0001" + size;
+        if (!key.equals(this.fontRowsKey)) {
+            this.fontRowsCache = build.get();
+            this.fontRowsKey = key;
+        }
+        return this.fontRowsCache;
+    }
+
+    private static List<String[]> filtered(List<String> names, String q, String prefix, String where) {
+        List<String[]> out = new ArrayList<>();
+        String lq = q.toLowerCase(Locale.ROOT);
+        for (String n : names)
+            if (lq.isEmpty() || n.toLowerCase(Locale.ROOT).contains(lq))
+                out.add(new String[] { prefix + n, n, null, n + " (" + where + ")" });
+        return out;
+    }
+
+    /** The built-in font drawn while a Google font downloads (or if it never arrives), by Google's category. */
+    private static String fallbackFor(String category) {
+        String c = category.toLowerCase(Locale.ROOT);
+        if (c.contains("sans"))
+            return "sans";
+        if (c.contains("serif"))
+            return "serif";
+        if (c.contains("mono"))
+            return "mono";
+        if (c.contains("hand"))
+            return "script";
+        return "block"; // display
+    }
+
+    private void pickFont(int sel, String key, @Nullable String fallback) {
+        HologramLayer layer = selectedLayer();
+        if (layer == null || key.equals(layer.props().get("font")))
+            return;
+        String old = layer.props().getOrDefault("font", "sans");
+        String fb = fallback != null ? fallback : HologramFonts.isCustom(old) ? layer.props().getOrDefault("fontf", "sans") : old;
+        this.editor.creatorPushUndo();
+        this.editor.creatorUpdateLayer(sel, l -> {
+            Map<String, String> m = new java.util.HashMap<>(l.props());
+            m.put("font", key);
+            m.put("fontf", fb.equals("mc") ? "sans" : fb);
+            return l.withProps(m);
+        });
+    }
+
+    private static final String[] PICTURE_FITS = { "cover", "contain", "stretch", "tile" };
+
+    /** Board tab: a picture from this world's library behind the text (the board colour still shows round it). */
+    private int pictureRows(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
+        textHeading(g, "PICTURE", x, y);
+        y += 11;
+        String img = layer.props().getOrDefault("bgimg", "");
+        boolean has = !img.isEmpty();
+        int bw = has ? (w - 4) * 2 / 3 : w;
+        button(g, mx, my, x, y, bw, 15, has ? "Change picture…" : "Choose picture…", false, true, () -> {
+            HologramAssetScreen pick = new HologramAssetScreen(this.editor, this, null).chooser(hash -> {
+                this.editor.creatorPushUndo();
+                this.editor.creatorUpdateLayer(sel, l -> {
+                    Map<String, String> m = new java.util.HashMap<>(l.props());
+                    m.put("bgimg", hash);
+                    return l.withProps(m);
+                });
+            });
+            this.minecraft.setScreen(pick);
+        }).tooltip = "Background picture: pick one from this world's library or upload a PNG, JPEG or GIF (first frame)";
+        if (has) {
+            button(g, mx, my, x + bw + 4, y, w - bw - 4, 15, "Remove", false, true, () -> {
+                this.editor.creatorPushUndo();
+                this.editor.creatorUpdateLayer(sel, l -> {
+                    Map<String, String> m = new java.util.HashMap<>(l.props());
+                    m.remove("bgimg");
+                    return l.withProps(m);
+                });
+            }).tooltip = "Remove the background picture";
+        }
+        y += 18;
+        if (has) {
+            y = seg(g, mx, my, layer, sel, x, y, w, "Fit", "bgfit", "cover", PICTURE_FITS,
+                    new String[] { "Cover", "Contain", "Stretch", "Tile" }, 4, "How the picture fills the board");
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Opacity", "bgia", 1.0F, 0.0F, 1.0F, 0.05F, "Picture opacity.");
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Darken", "bgdim", 0.0F, 0.0F, 0.9F, 0.05F,
+                    "Darkens the picture so the text reads on top of it.");
+        }
+        return y;
     }
 
     // ---------------------------------------------------------------- left: layers + looks
@@ -3249,6 +3583,19 @@ public final class HologramCreatorScreen extends Screen {
     private int textPage(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
         y = seg(g, mx, my, layer, sel, x, y, w, "Font", "font", "sans", "mc|sans|block|serif|mono|script|round|tube",
                 "Minecraft|Sans|Block|Serif|Mono|Script|Round|Tube", Math.min(4, fontCols(w)), "Minecraft is the game's own font, the same on every computer. Tube draws every letter as one bent glass neon tube");
+        {
+            String fk = layer.props().getOrDefault("font", "sans");
+            boolean custom = HologramFonts.isCustom(fk);
+            String lbl = custom ? ellipsize(HologramFonts.displayName(fk), w - LABEL_W - 60) : "More fonts…";
+            g.drawString(this.font, "More", x, y + 3, MUTED, false);
+            chip(g, mx, my, x + LABEL_W, y, w - LABEL_W, lbl, custom, () -> openSide(false)).tooltip =
+                    "More fonts: Google Fonts, fonts installed on this PC, or font files in config/foxstweaks/fonts";
+            y += ROW + 1;
+        }
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Width", "fsx", 1.0F, 0.5F, 2.0F, 0.02F,
+                "Letter width: below 1 squeezes the letters (tall station lettering), above 1 widens them.");
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Worn", "worn", 0.0F, 0.0F, 1.0F, 0.05F,
+                "Chips and scuffs in the letters, like old paint.");
         boolean stacked = layer.props().getOrDefault("dir", "h").startsWith("v");
         y = seg(g, mx, my, layer, sel, x, y, w, "Flow", "dir", "h", "h|v", "→ Across|↓ Down", 2,
                 "Down stacks the letters top to bottom; each line becomes a column");
@@ -3517,8 +3864,8 @@ public final class HologramCreatorScreen extends Screen {
 
     private int boardTab(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
         y = seg(g, mx, my, layer, sel, x, y, w, null, "bg", "none",
-                "none|solid|gradient|glass|wood|metal|marble|paper|grid|stripes|checker|hex|carbon|halftone|circuit|stars|crt|brick|rays|synth",
-                "No board|Solid|Gradient|Glass|Wood|Metal|Marble|Paper|Grid|Stripes|Checker|Hex|Carbon|Halftone|Circuit|Stars|CRT|Brick|Rays|Synth",
+                "none|solid|gradient|glass|wood|metal|marble|paper|grid|stripes|checker|hex|carbon|halftone|circuit|stars|crt|brick|rays|synth|grunge",
+                "No board|Solid|Gradient|Glass|Wood|Metal|Marble|Paper|Grid|Stripes|Checker|Hex|Carbon|Halftone|Circuit|Stars|CRT|Brick|Rays|Synth|Grunge",
                 4, "Background");
         String bg = layer.props().getOrDefault("bg", "none");
         if (!bg.equals("none")) {
@@ -3528,10 +3875,11 @@ public final class HologramCreatorScreen extends Screen {
             y = propSlider(g, mx, my, layer, sel, x, y, w, "Opacity", "bga", 1.0F, 0.0F, 1.0F, 0.05F, "Background opacity.");
             y = propSlider(g, mx, my, layer, sel, x, y, w, "Round", "round", 0.0F, 0.0F, 0.6F, 0.02F, "Corner radius.");
         }
+        y = pictureRows(g, mx, my, layer, sel, x, y, w);
         textHeading(g, "FRAME", x, y);
         y += 11;
-        y = seg(g, mx, my, layer, sel, x, y, w, null, "frame", "none", "none|line|double|bevel|tube|marquee",
-                "None|Line|Double|Bevel|Tube|Bulbs", 3, "Frame");
+        y = seg(g, mx, my, layer, sel, x, y, w, null, "frame", "none", "none|line|double|bevel|tube|marquee|inset",
+                "None|Line|Double|Bevel|Tube|Bulbs|Inset", 4, "Frame");
         if (isSet(layer, "frame", "none")) {
             y = swatches(g, mx, my, layer, sel, x, y, w, "Colour", "framec", "C8C8C8", false, "Frame colour");
             y = propSlider(g, mx, my, layer, sel, x, y, w, "Border", "framew", 0.06F, 0.01F, 0.4F, 0.01F, "Frame thickness.");
@@ -4695,6 +5043,17 @@ public final class HologramCreatorScreen extends Screen {
         }
         if (this.renamingGroup != null)
             commitRename();
+        if (this.fontSearch.visible && this.fontSearch.isMouseOver(mx, my)) {
+            this.textBox.setFocused(false);
+            this.hexBox.setFocused(false);
+            setFocused(this.fontSearch);
+            this.fontSearch.setFocused(true);
+            return super.mouseClicked(mx, my, button);
+        }
+        if (this.fontSearch.isFocused()) {
+            this.fontSearch.setFocused(false);
+            setFocused(null);
+        }
         if (this.hexBox.visible && this.hexBox.isMouseOver(mx, my)) {
             this.textBox.setFocused(false);
             setFocused(this.hexBox);
@@ -4901,11 +5260,22 @@ public final class HologramCreatorScreen extends Screen {
             this.barMenu = false;
             return true;
         }
-        if (key == GLFW.GLFW_KEY_ESCAPE && this.simple && !this.textBox.isFocused() && (this.addOpen || this.simpleLooks || simpleDrawer)) {
-            if (!this.addOpen && !this.simpleLooks)
+        if (this.fontSearch.isFocused()) {
+            if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER || key == GLFW.GLFW_KEY_ESCAPE) {
+                this.fontSearch.setFocused(false);
+                setFocused(null);
+                return true;
+            }
+            return super.keyPressed(key, scan, mods);
+        }
+        if (key == GLFW.GLFW_KEY_ESCAPE && this.simple && !this.textBox.isFocused() && (this.simpleLooks || this.simpleFonts)) {
+            closeSide();
+            return true;
+        }
+        if (key == GLFW.GLFW_KEY_ESCAPE && this.simple && !this.textBox.isFocused() && (this.addOpen || simpleDrawer)) {
+            if (!this.addOpen)
                 simpleDrawer = false;
             this.addOpen = false;
-            this.simpleLooks = false;
             return true;
         }
         if (this.textBox.isFocused()) {
@@ -5255,7 +5625,7 @@ public final class HologramCreatorScreen extends Screen {
         String id = this.editor.creatorId();
         if (open) {
             simpleDrawer = false;
-            this.simpleLooks = false;
+            this.simpleLooks = this.simpleFonts = false;
             tlSeek(0.0);
             return;
         }

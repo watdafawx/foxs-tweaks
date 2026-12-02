@@ -385,7 +385,7 @@ public final class HologramTextCheck {
             }
             case 150 -> { // Minecraft font + looks as data
                 long builtIn = HologramLookStore.all().stream().filter(l -> l.source() == HologramLookStore.Source.BUILT_IN).count();
-                check("JSON looks: every built-in look loaded", builtIn == 37, "built-in looks " + builtIn);
+                check("JSON looks: every built-in look loaded", builtIn == 38, "built-in looks " + builtIn);
                 for (String n : new String[] { "sign", "wooden", "hanging", "plain" })
                     check("look " + n + " uses the Minecraft font", "mc".equals(HologramText.preset(n).get("font")), String.valueOf(HologramText.preset(n).get("font")));
                 check("look neon keeps its own font", !"mc".equals(HologramText.preset("neon").get("font")), String.valueOf(HologramText.preset("neon").get("font")));

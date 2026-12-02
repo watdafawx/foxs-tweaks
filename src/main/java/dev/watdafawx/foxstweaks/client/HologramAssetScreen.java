@@ -99,6 +99,29 @@ public final class HologramAssetScreen extends Screen {
     private boolean opened;
 
     /** {@code firstImport}: a path to upload as soon as the screen is up (a file dropped on the Creator). May be null. */
+    /**
+     * Set for "choose a picture" mode (a text board's background): a click on a picture hands its asset id here instead
+     * of adding a layer. Models and streamed URLs are refused in this mode.
+     */
+    private java.util.function.Consumer<String> chooser;
+
+    /** Dev checks: true when this library was opened to pick one picture. */
+    public boolean devChooser() {
+        return this.chooser != null;
+    }
+
+    /** Dev checks: picks {@code id} as a click on its tile would. */
+    public void devChoose(String id) {
+        if (this.chooser != null)
+            this.chooser.accept(id);
+        onClose();
+    }
+
+    public HologramAssetScreen chooser(java.util.function.Consumer<String> pick) {
+        this.chooser = pick;
+        return this;
+    }
+
     public HologramAssetScreen(HologramScreen editor, Screen returnTo, String firstImport) {
         super(Component.literal("Pictures"));
         this.editor = editor;
@@ -607,6 +630,10 @@ public final class HologramAssetScreen extends Screen {
         }
         String clean = url.split("\\?")[0].split("#")[0].toLowerCase(Locale.ROOT);
         boolean model = clean.endsWith(".glb") || clean.endsWith(".gltf") || clean.endsWith(".bbmodel") || clean.endsWith(".json");
+        if (this.chooser != null) {
+            say("A board background must be a picture in this world's library: upload it instead of streaming.", HologramUi.DANGER);
+            return;
+        }
         if (this.editor != null)
             this.editor.creatorAddLayer(model ? HologramLayer.model(url, 0.0F) : HologramLayer.image(url, 0.0F));
         onClose();
@@ -826,6 +853,15 @@ public final class HologramAssetScreen extends Screen {
                     moveAssetToFolder(dropped, target.folder());
                 else if (target != null && target.back())
                     moveAssetToFolder(dropped, "");
+                return true;
+            }
+            if (this.chooser != null) {
+                if ("MODEL".equals(dropped.type())) {
+                    say("Pick a picture, not a 3D model.", HologramUi.DANGER);
+                    return true;
+                }
+                this.chooser.accept(dropped.id());
+                onClose();
                 return true;
             }
             if (this.editor != null)

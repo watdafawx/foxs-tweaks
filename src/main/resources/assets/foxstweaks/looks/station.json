@@ -1,0 +1,24 @@
+{
+  "name": "station",
+  "sample": "GRAND CENTRAL",
+  "props": {
+    "font": "g:Playfair Display",
+    "fontf": "serif",
+    "fsx": "0.72",
+    "b": "0",
+    "size": "0.6",
+    "color": "E2D2A4",
+    "shadow": "1",
+    "worn": "0.3",
+    "bg": "grunge",
+    "bgc": "0E0E0C",
+    "bgc2": "5A4A30",
+    "frame": "inset",
+    "framec": "B89E62",
+    "framew": "0.03",
+    "round": "0.1",
+    "pad": "0.32",
+    "slab": "1",
+    "sides": "1"
+  }
+}

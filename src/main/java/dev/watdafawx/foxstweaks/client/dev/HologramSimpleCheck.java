@@ -2,6 +2,7 @@ package dev.watdafawx.foxstweaks.client.dev;
 
 import com.mojang.logging.LogUtils;
 import dev.watdafawx.foxstweaks.client.HologramCreatorScreen;
+import dev.watdafawx.foxstweaks.client.HologramFonts;
 import dev.watdafawx.foxstweaks.client.HologramEditorPrefs;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
 import dev.watdafawx.foxstweaks.hologram.HologramSpec;
@@ -155,9 +156,58 @@ public final class HologramSimpleCheck {
         add(10, () -> shot("simple-s2-neon-scroll.png"));
         add(2, () -> click("Motion: Still"));
         add(2, () -> click("All looks"));
-        add(8, () -> shot("simple-s2-all-looks.png"));
+        add(8, () -> {
+            var c = creator();
+            check("All looks opens the side panel", c != null && c.devSide().equals("looks"), c == null ? "no screen" : c.devSide());
+            int w = Minecraft.getInstance().getWindow().getGuiScaledWidth();
+            check("looks panel leaves the middle free", c != null && c.devSideX() > w * 6 / 10, "x=" + (c == null ? -1 : c.devSideX()) + " w=" + w);
+            shot("simple-s2-all-looks.png");
+        });
+        add(2, () -> click("Look tile: station"));
+        add(4, () -> check("station look applied", "station".equals(layers().get(0).props().get("pre"))
+                && "g:Playfair Display".equals(layers().get(0).props().get("font")), layers().get(0).props().toString()));
+        until(400, () -> !HologramFonts.pending("g:Playfair Display"), () -> {
+            check("Google font downloads", "ok".equals(HologramFonts.status("g:Playfair Display")),
+                    HologramFonts.status("g:Playfair Display"));
+        });
+        add(10, () -> shot("simple-s2-station.png"));
+        add(2, () -> guiScale(3));
+        add(8, () -> shot("simple-s3-all-looks.png"));
+        add(2, () -> guiScale(2));
         add(2, () -> click("Simple look: cafe"));
         add(2, () -> click("All looks"));
+        add(4, () -> check("All looks closes", creator() != null && creator().devSide().isEmpty(), creator() == null ? "" : creator().devSide()));
+
+        // ---- the fonts panel ----
+        add(2, () -> click("More fonts"));
+        add(6, () -> check("More opens the fonts panel", creator() != null && creator().devSide().equals("fonts"),
+                creator() == null ? "" : creator().devSide()));
+        until(400, () -> HologramFonts.catalog() != null || !HologramFonts.catalogError().isEmpty(), () ->
+                check("Google Fonts list loads", HologramFonts.catalog() != null && HologramFonts.catalog().size() > 500,
+                        HologramFonts.catalogError()));
+        add(4, () -> shot("simple-s2-fonts-google.png"));
+        add(2, () -> creator().devFontSearch("Oswald"));
+        add(4, () -> click("Font: Oswald ("));
+        add(4, () -> check("Google font picked", "g:Oswald".equals(layers().get(0).props().get("font"))
+                && "sans".equals(layers().get(0).props().get("fontf")), layers().get(0).props().toString()));
+        until(400, () -> !HologramFonts.pending("g:Oswald"), () ->
+                check("Oswald downloads", "ok".equals(HologramFonts.status("g:Oswald")), HologramFonts.status("g:Oswald")));
+        add(10, () -> shot("simple-s2-fonts-oswald.png"));
+        add(2, () -> click("Font source: This PC"));
+        add(2, () -> creator().devFontSearch("Arial"));
+        add(6, () -> shot("simple-s2-fonts-pc.png"));
+        add(2, () -> click("Font: Arial ("));
+        add(4, () -> check("installed font picked", "sys:Arial".equals(layers().get(0).props().get("font")),
+                layers().get(0).props().toString()));
+        add(2, () -> click("Font source: Files"));
+        add(6, () -> shot("simple-s2-fonts-files.png"));
+        add(2, () -> guiScale(3));
+        add(8, () -> shot("simple-s3-fonts.png"));
+        add(2, () -> guiScale(2));
+        add(2, () -> click("Font source: Google"));
+        add(2, () -> creator().devFontSearch(""));
+        add(2, () -> click("Close (Esc)"));
+        add(4, () -> check("fonts panel closes", creator() != null && creator().devSide().isEmpty(), creator() == null ? "" : creator().devSide()));
 
         // ---- font row and the All settings drawer ----
         add(4, () -> click("Font: mc"));
@@ -350,6 +400,18 @@ public final class HologramSimpleCheck {
 
     private static void add(int waitTicks, Runnable run) {
         STEPS.add(new Step(waitTicks, run));
+    }
+
+    /** Polls {@code cond} every 2 ticks and runs {@code run} as soon as it holds, or after {@code maxTicks} regardless. */
+    private static void until(int maxTicks, java.util.function.BooleanSupplier cond, Runnable run) {
+        int[] left = { maxTicks };
+        STEPS.add(new Step(2, () -> {
+            if (!cond.getAsBoolean() && (left[0] -= 2) > 0) {
+                index--; // run this step again in 2 ticks
+                return;
+            }
+            run.run();
+        }));
     }
 
     private static <T> T onServer(Function<ServerPlayer, T> fn) {

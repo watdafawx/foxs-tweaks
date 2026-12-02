@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **More fonts for text:** pick any of about 2000 Google Fonts (searchable, downloaded once and then offline), any font installed on your PC, or `.ttf`/`.otf` files dropped in `config/foxstweaks/fonts` (*Open folder* button; `Name-Bold.ttf` is used for bold). The bottom bar's font row has a *More…* chip, and *All settings > Text* has *More fonts…*. While a font downloads the sign shows a similar built-in font. A PC or file font shows as that stand-in for players who do not have it.
+- **Background pictures on text boards:** *All settings > Board > Choose picture…* puts a picture from the world's library (or a new upload) behind the text, with Cover / Contain / Stretch / Tile, opacity and darken.
+- **New text settings:** *Width* squeezes or widens the letters (tall, narrow station lettering), *Worn* chips and scuffs them like old paint. New board *Grunge* (worn dark paint) and frame *Inset* (a thin line set in from the edge).
+- **New look: Station** (GRAND CENTRAL): dark weathered board, thin gold inset line, tall cream serif letters.
+- **Looks and fonts open at the side:** in the simple editor, *All* looks and the fonts panel now open on the right, where the settings drawer goes, instead of over the sign in the middle. Esc or ✕ closes them (and brings the drawer back if it was open).
+
 ## 1.78.2
 
 - **Relic particles off now works for worn relics:** the mixin that hides a relic's particles while it sits in a Curios slot never applied (Mixin rejected its handler signature and logged a warning), so the "Show relic particles" switch did nothing for curio relics. Launchers that read crash logs could also blame Fox's Tweaks for unrelated later crashes because of that warning.

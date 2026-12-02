@@ -3,6 +3,7 @@ package dev.watdafawx.foxstweaks.client.dev;
 import com.mojang.logging.LogUtils;
 import dev.watdafawx.foxstweaks.client.HologramAudioScreen;
 import dev.watdafawx.foxstweaks.client.HologramClipboard;
+import dev.watdafawx.foxstweaks.client.HologramAssetScreen;
 import dev.watdafawx.foxstweaks.client.HologramCreatorScreen;
 import dev.watdafawx.foxstweaks.client.HologramEditorPrefs;
 import dev.watdafawx.foxstweaks.client.HologramEditorScale;
@@ -259,6 +260,29 @@ public final class HologramSimpleMoreCheck {
             HologramCreatorScreen.devDrawer(true);
             creator().devCollapseAll(false);
         });
+
+        // ---- text: a background picture from the library ----
+        clickR("Tab: Board");
+        clickR("Background picture");
+        add(6, () -> {
+            boolean ok = Minecraft.getInstance().screen instanceof HologramAssetScreen a && a.devChooser();
+            check("Choose picture opens the library to pick one", ok, String.valueOf(Minecraft.getInstance().screen));
+            if (Minecraft.getInstance().screen instanceof HologramAssetScreen a)
+                a.devChoose(imgId);
+        });
+        add(6, () -> check("picture set as the text background", imgId.equals(layers().get(0).props().get("bgimg")),
+                layers().get(0).props().toString()));
+        clickR("Fit: tile");
+        add(3, () -> check("picture fit set", "tile".equals(layers().get(0).props().get("bgfit")), layers().get(0).props().toString()));
+        add(10, () -> shot("simplemore-text-picture.png"));
+        add(2, () -> {
+            creator().editor().undo();
+            creator().editor().undo();
+        });
+        add(3, () -> check("undo removes the picture", !layers().get(0).props().containsKey("bgimg"), layers().get(0).props().toString()));
+        add(2, () -> creator().editor().redo());
+        add(3, () -> check("redo brings it back", imgId.equals(layers().get(0).props().get("bgimg")), layers().get(0).props().toString()));
+        clickR("Tab: Text");
 
         // ---- 9: top bar: play/pause and the more menu ----
         add(4, () -> {
