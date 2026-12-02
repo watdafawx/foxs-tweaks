@@ -297,7 +297,7 @@ public final class HologramSimpleICheck {
         typeNum("Copies", 0, "3");
         add(3, () -> check("group 3 copies", group(gid) != null && group(gid).repeat().count() == 3,
                 group(gid) == null ? "no group" : group(gid).repeat().toString()));
-        typeNum("Width", 0, "2");
+        typeNum("Stretch W", 0, "2");
         add(3, () -> check("group width 2", group(gid) != null && near(group(gid).stretchX(), 2.0),
                 group(gid) == null ? "no group" : String.valueOf(group(gid).stretchX())));
         add(2, () -> shot("simple-i-group.png"));

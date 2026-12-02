@@ -499,15 +499,15 @@ public final class HologramTextCheck {
                 wait(10, 10);
             }
             case 10 -> { // All looks panel, then the second look in the list
-                click("All looks (on/off)", 0);
+                click("All styles (on/off)", 0);
                 wait(4, 11);
             }
             case 11 -> {
-                reveal("Look tile: " + (presets.size() > 1 ? presets.get(1) : ""));
+                reveal("Style tile: " + (presets.size() > 1 ? presets.get(1) : ""));
                 wait(4, 92);
             }
             case 92 -> {
-                click("Look tile: " + (presets.size() > 1 ? presets.get(1) : ""), 0);
+                click("Style tile: " + (presets.size() > 1 ? presets.get(1) : ""), 0);
                 creator.devLookGrid(false); // closing the panel brings the drawer back
                 wait(6, 12);
             }
@@ -599,7 +599,7 @@ public final class HologramTextCheck {
             }
             case 88 -> {
                 click("Flow: h", 0);
-                click("Tab: More", 0);
+                click("Tab: Extras", 0);
                 wait(4, 20);
             }
             case 20 -> {
@@ -696,30 +696,30 @@ public final class HologramTextCheck {
                 wait(4, 138);
             }
             case 138 -> {
-                reveal("All looks (on/off)");
+                reveal("All styles (on/off)");
                 wait(4, 121);
             }
             case 121 -> {
-                click("All looks (on/off)", 0);
+                click("All styles (on/off)", 0);
                 wait(6, 122);
             }
             case 122 -> {
-                reveal("Look tile: circus");
+                reveal("Style tile: circus");
                 wait(4, 123);
             }
             case 123 -> {
                 shot("creator-text-7-lookgrid.png");
-                click("Look tile: circus", 0);
+                click("Style tile: circus", 0);
                 wait(6, 124);
             }
             case 124 -> {
                 check("Look tile applies circus", "circus".equals(props().get("pre")) && "110".equals(props().get("arc")),
                         props().get("pre") + " arc=" + props().get("arc"));
-                reveal("Look tile: poster");
+                reveal("Style tile: poster");
                 wait(4, 125);
             }
             case 125 -> {
-                click("Look tile: poster", 0);
+                click("Style tile: poster", 0);
                 wait(6, 126);
             }
             case 126 -> {
@@ -800,7 +800,7 @@ public final class HologramTextCheck {
             }
             case 24 -> {
                 String notice = creator.devSaveLook();
-                String saved = notice != null && notice.startsWith("Saved look '") ? notice.substring(12, notice.indexOf('\'', 12)) : "";
+                String saved = notice != null && notice.startsWith("Saved style '") ? notice.substring(13, notice.indexOf('\'', 13)) : "";
                 Path file = HologramLookStore.folder().resolve(saved + ".json");
                 check("Save look writes a file in config/foxstweaks/looks", !saved.isEmpty() && Files.isRegularFile(file), String.valueOf(notice));
                 check("saved look is installed after the reload", !saved.isEmpty() && HologramLookStore.get(saved) != null

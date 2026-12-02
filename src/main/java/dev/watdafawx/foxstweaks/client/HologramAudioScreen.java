@@ -63,6 +63,10 @@ public final class HologramAudioScreen extends Screen {
     private final float[] meter = new float[5];
     private int selected;
     private int listScroll;
+    /** Pixels the body (meter to the last setting) is scrolled; the title and the footer stay put. */
+    private int bodyScroll;
+    private int bodyMax;
+    private int bodyTop, bodyBottom;
     private long lastUndoMs;
 
     public HologramAudioScreen(Screen returnTo, HologramScreen editor, String what,
@@ -87,6 +91,12 @@ public final class HologramAudioScreen extends Screen {
                 break;
             }
         }
+    }
+
+    @Override
+    protected void init() {
+        // Same editor font as the Creator, so the panel does not switch typeface under the player.
+        this.font = HologramUiFont.font(this.minecraft.font);
     }
 
     @Override
@@ -199,6 +209,14 @@ public final class HologramAudioScreen extends Screen {
         }
         y += 3;
 
+        // ---- body: everything from the meter down scrolls, so a small window loses no setting.
+        int footer = y1 - 24;
+        this.bodyTop = y;
+        this.bodyBottom = footer;
+        int firstBodyHit = this.hits.size();
+        g.enableScissor(x0, this.bodyTop, x1, this.bodyBottom);
+        y -= this.bodyScroll;
+
         // ---- meter
         HologramAudioMod cur = current();
         HologramAudioMod.Source src = cur == null ? HologramAudioMod.Source.AUTO : cur.source();
@@ -275,7 +293,6 @@ public final class HologramAudioScreen extends Screen {
 
         // ---- selected modulation
         cur = current();
-        int footer = y1 - 22;
         if (cur != null) {
             final HologramAudioMod c = cur;
             y = cycleRow(g, mx, my, x, y, iw, "Value", c.param().label(),
@@ -285,35 +302,56 @@ public final class HologramAudioScreen extends Screen {
             y = cycleRow(g, mx, my, x, y, iw, "Signal", c.signal().label(),
                     () -> replaceCurrent(m -> m.withSignal(m.signal().next()), false));
             float step = c.param().amountStep();
-            y = numRow(g, mx, my, x, y, iw, "Amount", fmt(c.amount(), step), footer,
+            y = numRow(g, mx, my, x, y, iw, "Amount", fmt(c.amount(), step),
                     (d, co) -> replaceCurrent(m -> m.withAmount(m.amount() + d * step * (co ? 10 : 1)), true));
-            y = numRow(g, mx, my, x, y, iw, "Sensitivity", fmt(c.sensitivity(), 0.05F) + "x", footer,
+            y = numRow(g, mx, my, x, y, iw, "Sensitivity", fmt(c.sensitivity(), 0.05F) + "x",
                     (d, co) -> replaceCurrent(m -> m.withSensitivity(m.sensitivity() + d * (co ? 0.5F : 0.05F)), true));
-            y = numRow(g, mx, my, x, y, iw, "Attack", fmt(c.attack(), 0.01F) + "s", footer,
+            y = numRow(g, mx, my, x, y, iw, "Attack", fmt(c.attack(), 0.01F) + "s",
                     (d, co) -> replaceCurrent(m -> m.withAttack(m.attack() + d * (co ? 0.1F : 0.01F)), true));
-            y = numRow(g, mx, my, x, y, iw, "Release", fmt(c.release(), 0.01F) + "s", footer,
+            y = numRow(g, mx, my, x, y, iw, "Release", fmt(c.release(), 0.01F) + "s",
                     (d, co) -> replaceCurrent(m -> m.withRelease(m.release() + d * (co ? 0.1F : 0.01F)), true));
             y = numRow(g, mx, my, x, y, iw, "Beat step", c.threshold() <= 0.0F ? "smooth" : fmt(c.threshold(), 0.05F),
-                    footer, (d, co) -> replaceCurrent(m -> m.withThreshold(m.threshold() + d * 0.05F), true));
-            if (y + 15 <= footer) {
-                y = cycleRow(g, mx, my, x, y, iw, "Clamp", c.hasRange()
-                        ? fmt(c.min(), step) + " .. " + fmt(c.max(), step) : "off", () -> replaceCurrent(m -> m.hasRange()
-                        ? m.withRange(Float.NaN, Float.NaN)
-                        : m.withRange(-m.param().maxAmount(), m.param().maxAmount()), false));
-            }
+                    (d, co) -> replaceCurrent(m -> m.withThreshold(m.threshold() + d * 0.05F), true));
+            y = cycleRow(g, mx, my, x, y, iw, "Clamp", c.hasRange()
+                    ? fmt(c.min(), step) + " .. " + fmt(c.max(), step) : "off", () -> replaceCurrent(m -> m.hasRange()
+                    ? m.withRange(Float.NaN, Float.NaN)
+                    : m.withRange(-m.param().maxAmount(), m.param().maxAmount()), false));
             if (c.hasRange()) {
-                y = numRow(g, mx, my, x, y, iw, "Min", fmt(c.min(), step), footer,
+                y = numRow(g, mx, my, x, y, iw, "Min", fmt(c.min(), step),
                         (d, co) -> replaceCurrent(m -> m.withRange(m.min() + d * step * (co ? 10 : 1), m.max()), true));
-                y = numRow(g, mx, my, x, y, iw, "Max", fmt(c.max(), step), footer,
+                y = numRow(g, mx, my, x, y, iw, "Max", fmt(c.max(), step),
                         (d, co) -> replaceCurrent(m -> m.withRange(m.min(), m.max() + d * step * (co ? 10 : 1)), true));
             }
+        }
+
+        g.disableScissor();
+        int content = y + this.bodyScroll - this.bodyTop;
+        int view = this.bodyBottom - this.bodyTop;
+        this.bodyMax = Math.max(0, content - view);
+        this.bodyScroll = Mth.clamp(this.bodyScroll, 0, this.bodyMax);
+        // Body controls answer only inside the visible part of the body.
+        for (int i = this.hits.size() - 1; i >= firstBodyHit; i--) {
+            Hit h = this.hits.get(i);
+            int top = Math.max(h.y(), this.bodyTop), bot = Math.min(h.y() + h.h(), this.bodyBottom);
+            if (bot <= top)
+                this.hits.remove(i);
+            else if (top != h.y() || bot != h.y() + h.h())
+                this.hits.set(i, new Hit(h.x(), top, h.w(), bot - top, h.label(), h.click(), h.wheel()));
+        }
+        if (this.bodyMax > 0) {
+            int barH = Math.max(12, view * view / Math.max(1, content));
+            int barY = this.bodyTop + Math.round((view - barH) * (this.bodyScroll / (float) this.bodyMax));
+            g.fill(x1 - 3, this.bodyTop, x1 - 1, this.bodyBottom, SURFACE);
+            g.fill(x1 - 3, barY, x1 - 1, barY + barH, MUTED);
+            if (this.bodyScroll < this.bodyMax)
+                g.drawCenteredString(this.font, "▼ more (wheel)", x0 + w / 2, this.bodyBottom - 9, MUTED);
         }
 
         // ---- footer
         int half = (iw - 3) / 2;
         button(g, mx, my, x, y1 - 20, half, 14, "Audio settings", "settings", TEXT,
                 () -> this.minecraft.setScreen(new HologramAudioSettingsScreen(this)));
-        button(g, mx, my, x + half + 3, y1 - 20, iw - half - 3, 14, "Done", "done", ACCENT, this::onClose);
+        button(g, mx, my, x + half + 3, y1 - 20, iw - half - 3, 14, "Back", "back", ACCENT, this::onClose);
 
         super.render(g, mx, my, partial);
     }
@@ -325,10 +363,7 @@ public final class HologramAudioScreen extends Screen {
         return y + 15;
     }
 
-    private int numRow(GuiGraphics g, int mx, int my, int x, int y, int iw, String label, String value, int footer,
-                       Wheel wheel) {
-        if (y + 13 > footer)
-            return y;
+    private int numRow(GuiGraphics g, int mx, int my, int x, int y, int iw, String label, String value, Wheel wheel) {
         g.drawString(this.font, label, x, y + 3, MUTED, false);
         int bx = x + 62;
         int vw = iw - 62 - 2 * 15;
@@ -392,6 +427,10 @@ public final class HologramAudioScreen extends Screen {
                 return true;
             }
         }
+        if (my >= this.bodyTop && my < this.bodyBottom && this.bodyMax > 0) {
+            this.bodyScroll = Mth.clamp(this.bodyScroll - (int) Math.signum(sy) * 15, 0, this.bodyMax);
+            return true;
+        }
         return super.mouseScrolled(mx, my, sx, sy);
     }
 
@@ -421,6 +460,16 @@ public final class HologramAudioScreen extends Screen {
 
     public List<HologramAudioMod> devMods() {
         return mods();
+    }
+
+    /** Dev checks: scroll the body by pixels; returns the new offset. */
+    public int devScrollBody(int px) {
+        this.bodyScroll = Mth.clamp(this.bodyScroll + px, 0, this.bodyMax);
+        return this.bodyScroll;
+    }
+
+    public int devBodyMax() {
+        return this.bodyMax;
     }
 
     public int devSelected() {

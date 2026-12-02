@@ -91,7 +91,7 @@ public final class HologramCreatorScreen extends Screen {
     };
     private static final String[] REVEALS = { "Rise", "Pop", "Unfold", "Spin", "Drop", "Glitch" };
 
-    private enum Section { SHAPE, PLACE, LOOKS, COLOUR, FX, MOTION, STACK, MUSIC, REVEAL, BOUNDS, REPEAT }
+    private enum Section { SHAPE, SIZE, PLACE, LOOKS, COLOUR, FX, MOTION, STACK, MUSIC, REVEAL, BOUNDS, REPEAT }
 
     /** Collapsed sections survive closing the editor, like a designer's panel layout would. */
     private static final Set<Section> collapsed = EnumSet.of(Section.PLACE, Section.REPEAT);
@@ -215,7 +215,7 @@ public final class HologramCreatorScreen extends Screen {
     }
 
     private void openNumber(String key, String label, Num num) {
-        if (this.renamingGroup != null)
+        if (renaming())
             commitRename();
         this.hexBox.setFocused(false);
         this.textBox.setFocused(false);
@@ -333,7 +333,7 @@ public final class HologramCreatorScreen extends Screen {
 
         // The parts list is small and the settings live in the bar at the bottom (the drawer opens on the right).
         this.leftX = 6;
-        this.leftW = Mth.clamp(this.width * 15 / 100, 96, 128);
+        this.leftW = Mth.clamp(this.width * 18 / 100, 110, 170);
         this.rightW = 0;
         this.rightX = this.width;
         this.panelBottom = this.height - 8;
@@ -670,7 +670,7 @@ public final class HologramCreatorScreen extends Screen {
             if (!this.tlBox.visible && this.tlBoxField >= 0)
                 tlCloseBox(); // its chip is gone (selection changed, strip closed)
         }
-        if (!this.groupBoxShown && this.renamingGroup != null)
+        if (!this.groupBoxShown && renaming())
             commitRename(); // scrolled away or the list changed under it
         syncNumberBox();
         super.render(g, mx, my, pt);
@@ -894,7 +894,7 @@ public final class HologramCreatorScreen extends Screen {
                 this.editor::creatorFrameCamera));
         out.add(new MenuItem("Restart clock (T=0)", false, true, "Restart clock: every animation starts again from zero",
                 HologramRenderer::restartClock));
-        out.add(new MenuItem(HologramEditorScale.label(), HologramEditorPrefs.guiScale() != 0, true,
+        out.add(new MenuItem(HologramEditorScale.label(), HologramEditorPrefs.guiScale() != HologramEditorScale.AUTO, true,
                 "Editor GUI scale: step through Game, 1, 2, 3, 4. Smaller numbers leave more of the world visible.",
                 HologramEditorScale::cycle));
         int uf = HologramEditorPrefs.uiFont(), us = HologramEditorPrefs.uiFontSize();
@@ -1106,6 +1106,8 @@ public final class HologramCreatorScreen extends Screen {
     private EditBox groupBox;
     @Nullable
     private String renamingGroup;
+    /** The part whose name the shared {@link #groupBox} is editing, or -1. */
+    private int renamingLayer = -1;
     private boolean groupBoxShown;
     /** The part being dragged in the list, or -1; it only becomes a move once the mouse travelled a few pixels. */
     private int partDragFrom = -1;
@@ -1172,7 +1174,7 @@ public final class HologramCreatorScreen extends Screen {
         return rows;
     }
 
-    /** The parts list: groups with their parts, ungrouped parts, "Everything" to move all at once, "+ Add" for the cards. */
+    /** The parts list: groups with their parts, ungrouped parts, "Whole hologram" to move all at once, "+ Add" for the cards. */
     private void simpleParts(GuiGraphics g, int mx, int my) {
         List<HologramLayer> layers = this.editor.creatorLayers();
         List<HologramGroup> groups = this.editor.creatorGroups();
@@ -1181,7 +1183,7 @@ public final class HologramCreatorScreen extends Screen {
         boolean root = this.editor.creatorRootSelected();
         this.groupBoxShown = false;
         this.dropRows.clear();
-        int x = this.leftX, w = this.leftW, top = this.panelTop + 18;
+        int x = this.leftX, w = this.leftW, top = this.panelTop;
         boolean layerTools = !root && gsel == null && sel >= 0 && sel < layers.size();
         int toolRows = gsel != null ? 1 : layerTools ? 2 : 0;
         List<PartRow> rows = partRows(layers, groups);
@@ -1192,7 +1194,6 @@ public final class HologramCreatorScreen extends Screen {
         this.partsScroll = Mth.clamp(this.partsScroll, 0, maxScroll);
         this.partsH = 18 + 6 + 16 * (everything ? 1 : 0) + shown * 16 + 20 + 18 + toolRows * 18;
         panel(g, x, top, w, this.partsH);
-        this.partsH += 18;
         int y = top + 5;
         g.drawString(this.font, "PARTS", x + 7, y, MUTED, false);
         int picked = this.editor.creatorSelectionCount();
@@ -1218,8 +1219,8 @@ public final class HologramCreatorScreen extends Screen {
         }
         y += 13;
         if (everything) {
-            partRow(g, mx, my, x, y, w, 0, root, "◈", "Everything", () -> this.editor.creatorSelectRoot())
-                    .tooltip = "Part: Everything. Move, turn and resize all parts together";
+            partRow(g, mx, my, x, y, w, 0, root, "◈", "Whole hologram", () -> this.editor.creatorSelectRoot())
+                    .tooltip = "Part: Whole hologram. Move, turn and resize all parts together";
             y += 16;
         }
         int listTop = y;
@@ -1423,7 +1424,16 @@ public final class HologramCreatorScreen extends Screen {
         }
         if (this.editor.creatorSoloed(li))
             g.drawString(this.font, "◎", x + w - 12, y + 4, ACCENT, false);
-        h.tooltip = "Part: " + layer.shortName() + (layer.visible() ? "" : " (hidden)")
+        if (li == this.renamingLayer) {
+            int nameX = x + 23 + indent, nameR = x + w - 4;
+            this.groupBoxShown = true;
+            this.groupBox.setX(nameX);
+            this.groupBox.setY(y + 4);
+            this.groupBox.setWidth(Math.max(20, nameR - nameX));
+            g.fill(nameX - 2, y + 2, nameR, y + 13, 0xFF0D1117);
+            outline(g, nameX - 2, y + 2, nameR - nameX + 2, 11, ACCENT);
+        }
+        h.tooltip = "Part: " + layer.shortName() + (layer.visible() ? "" : " (hidden)") + " · double-click renames"
                 + (layers.size() > 1 ? " · right-click removes · Shift-click picks several" : "") + " · drag onto a group to move it there";
         // Press selects (as a click did); moving the mouse turns it into a drag onto a group header or another part.
         h.noUndo = true;
@@ -1512,6 +1522,7 @@ public final class HologramCreatorScreen extends Screen {
     private void finishPartDrag(double mx, double my) {
         int from = this.partDragFrom;
         boolean moved = this.partDragMoved && !this.partDragMulti;
+        boolean plainClick = !this.partDragMoved && !this.partDragMulti && from >= 0;
         boolean keep = this.partDragKeep;
         this.partDragFrom = -1;
         this.partDragMoved = false;
@@ -1520,8 +1531,23 @@ public final class HologramCreatorScreen extends Screen {
         if (!moved) {
             if (keep && from >= 0)
                 this.editor.creatorSelectLayer(from);
+            // A double click renames; counted on release so a drag (or a press that turns into one) never does.
+            if (plainClick) {
+                long now = System.currentTimeMillis();
+                String key = "part:" + from;
+                if (key.equals(this.lastHeaderClick) && now - this.lastHeaderClickMs < 350L) {
+                    this.lastHeaderClick = "";
+                    startRenamePart(from);
+                } else {
+                    this.lastHeaderClick = key;
+                    this.lastHeaderClickMs = now;
+                }
+            } else {
+                this.lastHeaderClick = "";
+            }
             return;
         }
+        this.lastHeaderClick = "";
         List<HologramLayer> layers = this.editor.creatorLayers();
         List<HologramGroup> groups = this.editor.creatorGroups();
         if (from < 0 || from >= layers.size())
@@ -1672,8 +1698,22 @@ public final class HologramCreatorScreen extends Screen {
         return y + 16;
     }
 
-    private void startRename(String gid, String name) {
+    private boolean renaming() {
+        return this.renamingGroup != null || this.renamingLayer >= 0;
+    }
+
+    /** Double-click on a part row or F2: name the part in place (the same box as a group's rename). */
+    private void startRenamePart(int li) {
+        List<HologramLayer> layers = this.editor.creatorLayers();
+        if (li < 0 || li >= layers.size())
+            return;
+        startRename(null, layers.get(li).shortName());
+        this.renamingLayer = li;
+    }
+
+    private void startRename(@Nullable String gid, String name) {
         this.renamingGroup = gid;
+        this.renamingLayer = -1;
         this.groupBox.setValue(name);
         this.groupBox.moveCursorToEnd(false);
         this.groupBox.setHighlightPos(0);
@@ -1685,7 +1725,9 @@ public final class HologramCreatorScreen extends Screen {
 
     private void commitRename() {
         String gid = this.renamingGroup;
+        int li = this.renamingLayer;
         this.renamingGroup = null;
+        this.renamingLayer = -1;
         this.groupBox.setFocused(false);
         if (getFocused() == this.groupBox)
             setFocused(null);
@@ -1695,11 +1737,18 @@ public final class HologramCreatorScreen extends Screen {
             HologramGroup after = groupById(this.editor.creatorGroups(), gid);
             if (after != null && !after.name().equals(before))
                 toast("Renamed to " + after.name());
+        } else if (li >= 0 && li < this.editor.creatorLayers().size()) {
+            String before = this.editor.creatorLayers().get(li).shortName();
+            this.editor.creatorRenameLayer(li, this.groupBox.getValue());
+            String after = this.editor.creatorLayers().get(li).shortName();
+            if (!after.equals(before))
+                toast("Renamed to " + after);
         }
     }
 
     private void cancelRename() {
         this.renamingGroup = null;
+        this.renamingLayer = -1;
         this.groupBox.setFocused(false);
         if (getFocused() == this.groupBox)
             setFocused(null);
@@ -1731,6 +1780,15 @@ public final class HologramCreatorScreen extends Screen {
         return h;
     }
 
+    /**
+     * The drawer is open but too wide to sit beside the bottom bar, so it ends above it: the bar keeps only its first
+     * row (what is selected, More, the text box), which gives the drawer the height back. Everything the bar holds is
+     * also in the drawer.
+     */
+    private boolean dockCompact() {
+        return this.rightW > 0 && !this.drawerSide;
+    }
+
     private void layoutDock() {
         int areaL = this.leftX + this.leftW + 8;
         int areaR = this.drawerSide ? this.rightX - 8 : this.width - 8;
@@ -1739,8 +1797,11 @@ public final class HologramCreatorScreen extends Screen {
         HologramLayer layer = selectedLayer();
         boolean text = !this.editor.creatorRootSelected() && this.editor.creatorSelectedGroup() == null
                 && layer != null && layer.kind() == HologramLayer.Kind.TEXT;
-        this.dockH = text ? 8 + 15 + 4 + 32 + 4 + fontRows(this.dockW - 16) * (ROW + 1) + 1 + ROW + 2 + ROW + 6 + (motionOwnRow(this.dockW - 16) ? ROW + 2 : 0)
-                : this.editor.creatorRootSelected() ? 8 + ROW + 4 + ROW + 4 + ROW + 4 : 8 + ROW + 4 + ROW + 4 + ROW + 6;
+        if (dockCompact())
+            this.dockH = text ? 8 + 15 + 6 : 8 + ROW + 6;
+        else
+            this.dockH = text ? 8 + 15 + 4 + 32 + 4 + (ROW + 1) + 1 + ROW + 2 + ROW + 6 + (motionOwnRow(this.dockW - 16) ? ROW + 2 : 0)
+                    : this.editor.creatorRootSelected() ? 8 + ROW + 4 + ROW + 4 + ROW + 4 : 8 + ROW + 4 + ROW + 4 + ROW + 6;
         this.dockH += multiBannerHeight();
         this.dockY = this.height - 8 - this.dockH;
     }
@@ -1880,15 +1941,18 @@ public final class HologramCreatorScreen extends Screen {
             y += multiBannerHeight();
         }
         if (this.editor.creatorRootSelected()) {
-            g.drawString(this.font, "Everything", x, y + 3, TEXT, false);
-            g.drawString(this.font, "Drag the arrows to move all parts", x + 70, y + 3, FAINT, false);
+            g.drawString(this.font, "Whole hologram", x, y + 3, TEXT, false);
+            if (dockCompact())
+                return;
+            String rootHint = ellipsize("Drag the arrows to move all parts", w - this.font.width("Whole hologram") - 12);
+            g.drawString(this.font, rootHint, x + this.font.width("Whole hologram") + 10, y + 3, FAINT, false);
             y += ROW + 4;
             float s = this.editor.creatorTargetScale();
             // The whole hologram's scale is 0.25..8 (HologramSpec); the bar used to start at 0.1 and snap back.
             y = slider(g, mx, my, x, y, w, "Size", String.format(Locale.ROOT, "%.2f×", s), (s - 0.25F) / 3.75F, ACCENT, false,
                     v -> this.editor.creatorSetTargetScale(round(0.25F + (float) v * 3.75F, 0.05F)),
                     d -> this.editor.creatorSetTargetScale(Mth.clamp(this.editor.creatorTargetScale() + (float) d * wheelStep(0.05F), 0.25F, 8.0F)),
-                    "Simple size: the whole hologram. Drag or scroll.", targetScaleNum(0.25));
+                    "Size: the whole hologram. Drag or scroll.", targetScaleNum(0.25));
             // Attach to the player lives here too: the drawer has the presets, scale and first-person options.
             var attach = this.editor.creatorAttach();
             int gap = 4;
@@ -1943,14 +2007,16 @@ public final class HologramCreatorScreen extends Screen {
             int cw = this.font.width(change) + 14;
             cx -= cw;
             chip(g, mx, my, cx, y, cw, change, false, () -> changePart(layer, sel)).tooltip =
-                    "Simple change: " + change.replace("…", "").replace(" ▸", "") + (change.endsWith("▸") ? ". Click to cycle" : "");
+                    "Change: " + change.replace("…", "").replace(" ▸", "") + (change.endsWith("▸") ? ". Click to cycle" : "");
             cx -= 4;
         }
         int mw = this.font.width("More ▸") + 14;
         chip(g, mx, my, cx - mw, y, mw, "More ▸", simpleDrawer, () -> {
             simpleDrawer = !simpleDrawer;
             this.simpleLooks = this.simpleFonts = false;
-        }).tooltip = "More settings for this part: every option, effects, place, music, reveal";
+        }).tooltip = "More settings for this part: every option, effects, place, music";
+        if (dockCompact())
+            return;
         y += ROW + 4;
         // Row 2: size, plus height alone (a smoke column, a tall banner)
         float scale = this.editor.creatorScale();
@@ -1959,10 +2025,10 @@ public final class HologramCreatorScreen extends Screen {
         slider(g, mx, my, x, y, sw, "Size", String.format(Locale.ROOT, "%.2f×", scale) + mix(HologramScreen.Mixed.SCALE), (scale - 0.1F) / 3.9F, ACCENT, false,
                 v -> this.editor.creatorSetScale(round(0.1F + (float) v * 3.9F, 0.05F)),
                 d -> this.editor.creatorSetScale(Mth.clamp(this.editor.creatorScale() + (float) d * wheelStep(0.05F), 0.05F, 8.0F)),
-                "Simple size. Drag or scroll." + mixTip(HologramScreen.Mixed.SCALE), new Num(0.05, 8.0, scale, v -> this.editor.creatorSetScale((float) v)));
+                "Size: this part. Drag or scroll." + mixTip(HologramScreen.Mixed.SCALE), new Num(0.05, 8.0, scale, v -> this.editor.creatorSetScale((float) v)));
         stretchSlider(g, mx, my, layer, sel, x + sw + 8, y, w - sw - 8, "Height", 1, particle
-                ? "Simple height: emit over a taller area only, e.g. a smoke column (Width and Depth are in More)."
-                : "Simple height: stretch up and down only (Width and Depth are in More).");
+                ? "Height: emit over a taller area only, e.g. a smoke column (Width and Depth are in More)."
+                : "Height: stretch up and down only (Width and Depth are in More).");
         y += ROW + 4;
         if (particle) {
             particleSliders(g, mx, my, layer, sel, x, y, w, (w - 8) / 2);
@@ -1975,7 +2041,7 @@ public final class HologramCreatorScreen extends Screen {
         chip(g, mx, my, x, y, cw, "Glow" + mix(HologramScreen.Mixed.GLOW), glow, () -> {
             this.editor.creatorPushUndo();
             this.editor.creatorUpdateLayer(sel, l -> l.withFullbright(!l.fullbright()));
-        }).tooltip = "Simple: Glow (on/off). Full brightness, ignores world light" + mixTip(HologramScreen.Mixed.GLOW);
+        }).tooltip = "Glow (on/off). Full brightness, ignores world light" + mixTip(HologramScreen.Mixed.GLOW);
         motionChip(g, mx, my, x + cw + 4, y, cw, effects, HologramEffect.Type.SPIN, "Spin");
         motionChip(g, mx, my, x + (cw + 4) * 2, y, w - (cw + 4) * 2, effects, HologramEffect.Type.BOB, "Float");
     }
@@ -1992,12 +2058,14 @@ public final class HologramCreatorScreen extends Screen {
             simpleDrawer = !simpleDrawer;
             this.simpleLooks = this.simpleFonts = false;
         }).tooltip = "More settings for this group: place, effects, motion, music";
+        if (dockCompact())
+            return;
         y += ROW + 4;
         float s = this.editor.creatorTargetScale();
         y = slider(g, mx, my, x, y, w, "Size", String.format(Locale.ROOT, "%.2f×", s) + mix(HologramScreen.Mixed.SCALE), (s - 0.1F) / 3.9F, ACCENT, false,
                 v -> this.editor.creatorSetTargetScale(round(0.1F + (float) v * 3.9F, 0.05F)),
                 d -> this.editor.creatorSetTargetScale(Mth.clamp(this.editor.creatorTargetScale() + (float) d * wheelStep(0.05F), 0.1F, 8.0F)),
-                "Simple size: the whole group. Drag or scroll." + mixTip(HologramScreen.Mixed.SCALE), targetScaleNum(0.1));
+                "Size: the whole group. Drag or scroll." + mixTip(HologramScreen.Mixed.SCALE), targetScaleNum(0.1));
         y += 4;
         List<HologramEffect> effects = this.editor.creatorEffects();
         int cw = (w - 8) / 3;
@@ -2018,7 +2086,7 @@ public final class HologramCreatorScreen extends Screen {
             if (!cur.removeIf(e -> e.type() == type))
                 cur.add(HologramEffect.of(type));
             this.editor.creatorSetEffects(cur);
-        }).tooltip = "Simple: " + label + " (on/off)";
+        }).tooltip = label + " (on/off)";
     }
 
     private void changePart(HologramLayer layer, int sel) {
@@ -2159,9 +2227,11 @@ public final class HologramCreatorScreen extends Screen {
             this.editor.creatorUpdateLayer(sel, l -> l.withContent(l.kind(), text.isEmpty() ? " " : text, l.props(), l.data()));
         });
         g.drawString(this.font, tip, x + w - 4 - this.font.width(tip), y + 4, FAINT, false);
-        hit(x, y, w, 15).tooltip = "Simple text: type your words. Write \\n for a new line. Tags style single letters: "
+        hit(x, y, w, 15).tooltip = "Text: type your words. Write \\n for a new line. Tags style single letters: "
                 + "[c=FF0000]red[/c] [e=000000]outline[/e] [wave] [bounce] [shake] [rainbow] [drop] [pulse] [type] [glitch] "
                 + "[flip] [fire] [flicker] [jelly] [swing] [sweep] [zoom] (close with [/wave] ...).";
+        if (dockCompact())
+            return;
         y += 15 + 4;
 
         // looks strip
@@ -2182,7 +2252,7 @@ public final class HologramCreatorScreen extends Screen {
             outline(g, px, y, tw, th, on ? ACCENT : hover ? 0x60FFFFFF : 0x20FFFFFF);
             Hit h = hit(px, y, tw, th);
             h.click = () -> applyLook(sel, name);
-            h.tooltip = "Simple look: " + name;
+            h.tooltip = "Style: " + name;
         }
         int ax = x + w - allW;
         boolean ah = mx >= ax && mx < ax + allW && my >= y && my < y + th;
@@ -2193,14 +2263,11 @@ public final class HologramCreatorScreen extends Screen {
                 y + 19, FAINT, false);
         Hit all = hit(ax, y, allW, th);
         all.click = () -> toggleSide(true);
-        all.tooltip = "All looks (on/off): every look as a picture, in a panel on the right";
+        all.tooltip = "All styles (on/off): every text style as a picture, in a panel on the right";
         y += th + 4;
 
         // font: the one thing people ask for first, so it is here and not only in All settings
-        int fy = y;
-        y = seg(g, mx, my, layer, sel, x, y, w - MORE_FONTS_W - 2, "Font", "font", "sans", FONT_VALUES, FONT_NAMES, fontCols(w),
-                "Minecraft is the game's own font. More text settings: All settings (top right)");
-        moreFontsChip(g, mx, my, layer, x + w - MORE_FONTS_W, fy, MORE_FONTS_W);
+        y = fontRow(g, mx, my, layer, sel, x, y, w);
 
         // colour
         y = swatches(g, mx, my, layer, sel, x, y, w, "Colour", "color", "FFFFFF", false, null) + 2;
@@ -2208,7 +2275,7 @@ public final class HologramCreatorScreen extends Screen {
         // size + motion
         boolean ownRow = motionOwnRow(w);
         int half = ownRow ? w : (w - 8) * 45 / 100;
-        propSlider(g, mx, my, layer, sel, x, y, half, "Size", "size", 0.5F, 0.1F, 4.0F, 0.05F, "Simple size: letter height in blocks.");
+        propSlider(g, mx, my, layer, sel, x, y, half, "Size", "size", 0.5F, 0.1F, 4.0F, 0.05F, "Size: letter height in blocks.");
         int mxs = ownRow ? x : x + half + 8, mw = ownRow ? w : w - half - 8;
         if (ownRow)
             y += ROW + 2;
@@ -2283,6 +2350,38 @@ public final class HologramCreatorScreen extends Screen {
     }
 
     /** "More" at the end of the dock's first font row: the custom font's name when one is set. */
+    /** Font ◂ name ▸ plus "All fonts…": one row, the built-ins cycle in place and the panel has everything else. */
+    private int fontRow(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
+        String fk = layer.props().getOrDefault("font", "sans");
+        String[] values = FONT_VALUES.split("\\|"), names = FONT_NAMES.split("\\|");
+        int at = java.util.Arrays.asList(values).indexOf(fk);
+        String shown = at >= 0 ? names[at] : HologramFonts.isCustom(fk) ? HologramFonts.displayName(fk) : fk;
+        g.drawString(this.font, "Font", x, y + 3, MUTED, false);
+        int allW = Math.min(this.font.width("All fonts…") + 14, Math.max(40, w / 3));
+        int bx = x + LABEL_W, arrow = 14, nameW = Math.max(20, w - LABEL_W - allW - 4 - 2 * (arrow + 2));
+        java.util.function.IntConsumer step = d -> {
+            int i = at < 0 ? (d > 0 ? 0 : values.length - 1) : Math.floorMod(at + d, values.length);
+            this.editor.creatorPushUndo();
+            String v = values[i];
+            this.editor.creatorUpdateLayer(sel, l -> {
+                Map<String, String> m = new java.util.HashMap<>(l.props());
+                m.put("font", v);
+                return l.withProps(m);
+            });
+        };
+        chip(g, mx, my, bx, y, arrow, "◂", false, () -> step.accept(-1)).tooltip = "Font: previous built-in font";
+        Hit name = chip(g, mx, my, bx + arrow + 2, y, nameW, ellipsize(shown, nameW - 8), at < 0 && HologramFonts.isCustom(fk),
+                () -> step.accept(1));
+        name.tooltip = "Font now: " + shown + ". Click or scroll for the next built-in font; All fonts has Google and PC fonts";
+        name.wheel = d -> step.accept(d > 0 ? -1 : 1);
+        noteFit("dock font name", bx + arrow + 2 + (nameW - this.font.width(ellipsize(shown, nameW - 8))) / 2,
+                bx + arrow + 2 + (nameW + this.font.width(ellipsize(shown, nameW - 8))) / 2, bx + arrow + 2, bx + arrow + 2 + nameW);
+        chip(g, mx, my, bx + arrow + 2 + nameW + 2, y, arrow, "▸", false, () -> step.accept(1)).tooltip = "Font: next built-in font";
+        chip(g, mx, my, x + w - allW, y, allW, ellipsize("All fonts…", allW - 8), this.simpleFonts, () -> toggleSide(false)).tooltip =
+                "More fonts (on/off): Google Fonts, fonts on this PC, font files";
+        return y + ROW + 1;
+    }
+
     private void moreFontsChip(GuiGraphics g, int mx, int my, HologramLayer layer, int x, int y, int w) {
         String fk = layer.props().getOrDefault("font", "sans");
         boolean custom = HologramFonts.isCustom(fk);
@@ -2297,7 +2396,7 @@ public final class HologramCreatorScreen extends Screen {
         int sel = this.editor.creatorSelectedLayer();
         int x = this.rightX, w = this.rightW, top = this.panelTop, h = this.panelBottom - this.panelTop;
         panel(g, x, top, w, h);
-        String title = this.simpleLooks ? "LOOKS" : "FONTS";
+        String title = this.simpleLooks ? "STYLES" : "FONTS";
         g.drawString(this.font, title, x + 8, top + 6, MUTED, false);
         String hint = "Esc closes";
         if (this.font.width(title) + this.font.width(hint) + 40 < w)
@@ -2635,7 +2734,7 @@ public final class HologramCreatorScreen extends Screen {
         HologramLayer layer = sel >= 0 && sel < layers.size() ? layers.get(sel) : null;
         boolean root = this.editor.creatorRootSelected();
         HologramGroup group = root ? null : selectedGroup();
-        String title = root ? "Whole hologram" : group != null ? "Group: " + group.name() : layer == null ? "No layer" : layer.shortName();
+        String title = root ? "Whole hologram" : group != null ? "Group: " + group.name() : layer == null ? "No part" : layer.shortName();
         // This panel is the "All settings" drawer: Done/Cancel live in the top bar.
         g.drawString(this.font, this.font.plainSubstrByWidth(title, w - 30), x + 8, top + 6, TEXT, false);
         chip(g, mx, my, x + w - 20, top + 3, 14, "✕", false, () -> simpleDrawer = false).tooltip = "Close all settings";
@@ -2725,21 +2824,28 @@ public final class HologramCreatorScreen extends Screen {
             drawMultiBanner(g, mx, my, cx, y, cw, "drawer banner", false);
             y += 13 + kindRowHeight(cw);
         }
-        y = section(g, mx, my, Section.SHAPE, "SHAPE", cx, y, cw);
+        y = section(g, mx, my, Section.SHAPE, shapeTitle(layer), cx, y, cw);
         if (!collapsed.contains(Section.SHAPE))
             y = renderShape(g, mx, my, layer, sel, cx, y, cw, clipTop, clipBottom);
+        y = section(g, mx, my, Section.SIZE, "SIZE & STRETCH", cx, y, cw);
+        if (!collapsed.contains(Section.SIZE))
+            y = renderPartSize(g, mx, my, layer, sel, cx, y, cw);
         y = section(g, mx, my, Section.PLACE, "PLACE", cx, y, cw);
         if (!collapsed.contains(Section.PLACE))
             y = renderPlace(g, mx, my, cx, y, cw);
-        y = section(g, mx, my, Section.LOOKS, "LOOKS", cx, y, cw);
-        if (!collapsed.contains(Section.LOOKS))
-            y = renderLooks(g, mx, my, cx, y, cw);
-        y = section(g, mx, my, Section.COLOUR, "COLOUR", cx, y, cw);
-        if (!collapsed.contains(Section.COLOUR))
-            y = renderColour(g, mx, my, effects, cx, y, cw, clipTop, clipBottom);
-        y = section(g, mx, my, Section.FX, "LOOK FX", cx, y, cw);
-        if (!collapsed.contains(Section.FX))
-            y = renderTiles(g, mx, my, effects, FX_TILES, cx, y, cw, 4, true);
+        // A game particle is drawn by the game's own particle engine: tints, looks and glow never reach it.
+        boolean particle = layer.kind() == HologramLayer.Kind.PARTICLE;
+        if (!particle) {
+            y = section(g, mx, my, Section.LOOKS, "LOOKS", cx, y, cw);
+            if (!collapsed.contains(Section.LOOKS))
+                y = renderLooks(g, mx, my, cx, y, cw);
+            y = section(g, mx, my, Section.COLOUR, "COLOUR", cx, y, cw);
+            if (!collapsed.contains(Section.COLOUR))
+                y = renderColour(g, mx, my, effects, cx, y, cw, clipTop, clipBottom);
+            y = section(g, mx, my, Section.FX, "EFFECTS", cx, y, cw);
+            if (!collapsed.contains(Section.FX))
+                y = renderTiles(g, mx, my, effects, FX_TILES, cx, y, cw, 4, true);
+        }
         y = section(g, mx, my, Section.MOTION, "MOTION", cx, y, cw);
         if (!collapsed.contains(Section.MOTION)) {
             y = renderMotionPresets(g, mx, my, effects, cx, y, cw);
@@ -2763,9 +2869,6 @@ public final class HologramCreatorScreen extends Screen {
         y = section(g, mx, my, Section.MUSIC, "MUSIC  ♪", cx, y, cw);
         if (!collapsed.contains(Section.MUSIC))
             y = renderMusic(g, mx, my, cx, y, cw);
-        y = section(g, mx, my, Section.REVEAL, "REVEAL", cx, y, cw);
-        if (!collapsed.contains(Section.REVEAL))
-            y = renderReveal(g, mx, my, cx, y, cw);
         y = section(g, mx, my, Section.REPEAT, "REPEAT" + (layer.repeat().isNone() ? "" : "  ×" + layer.repeat().count()), cx, y, cw);
         if (!collapsed.contains(Section.REPEAT))
             y = renderRepeat(g, mx, my, cx, y, cw, layer.repeat(), "part", r -> this.editor.creatorUpdateLayerOnly(sel, l -> l.withRepeat(r)));
@@ -2820,9 +2923,9 @@ public final class HologramCreatorScreen extends Screen {
                 v -> this.editor.creatorSetTargetScale(round(0.1F + (float) v * 7.9F, 0.05F)),
                 d -> this.editor.creatorSetTargetScale(Mth.clamp(this.editor.creatorTargetScale() + (float) d * wheelStep(0.05F), 0.1F, 8.0F)),
                 "Group size: scales every part around the group's centre. Drag or scroll." + mixTip(HologramScreen.Mixed.SCALE), targetScaleNum(0.1));
-        y = groupStretchSlider(g, mx, my, group, x, y, w, "Width", 0, "Group width: stretch every part sideways only. 1 = no stretch.");
-        y = groupStretchSlider(g, mx, my, group, x, y, w, "Height", 1, "Group height: stretch every part up and down only. 1 = no stretch.");
-        y = groupStretchSlider(g, mx, my, group, x, y, w, "Depth", 2, "Group depth: stretch every part front to back only. 1 = no stretch.");
+        y = groupStretchSlider(g, mx, my, group, x, y, w, "Stretch W", 0, "Group width: stretch every part sideways only. 1 = no stretch.");
+        y = groupStretchSlider(g, mx, my, group, x, y, w, "Stretch H", 1, "Group height: stretch every part up and down only. 1 = no stretch.");
+        y = groupStretchSlider(g, mx, my, group, x, y, w, "Stretch D", 2, "Group depth: stretch every part front to back only. 1 = no stretch.");
         List<HologramEffect> effects = this.editor.creatorEffects();
         y = section(g, mx, my, Section.LOOKS, "LOOKS", x, y, w);
         if (!collapsed.contains(Section.LOOKS))
@@ -2830,7 +2933,7 @@ public final class HologramCreatorScreen extends Screen {
         y = section(g, mx, my, Section.COLOUR, "COLOUR", x, y, w);
         if (!collapsed.contains(Section.COLOUR))
             y = renderColour(g, mx, my, effects, x, y, w, clipTop, clipBottom);
-        y = section(g, mx, my, Section.FX, "LOOK FX", x, y, w);
+        y = section(g, mx, my, Section.FX, "EFFECTS", x, y, w);
         if (!collapsed.contains(Section.FX))
             y = renderTiles(g, mx, my, effects, FX_TILES, x, y, w, 4, true);
         y = section(g, mx, my, Section.MOTION, "MOTION", x, y, w);
@@ -2941,30 +3044,8 @@ public final class HologramCreatorScreen extends Screen {
             y = renderEntityShape(g, mx, my, layer, sel, x, y, w);
         if (layer.kind() == HologramLayer.Kind.BLOCK)
             y = renderBlockShape(g, mx, my, layer, sel, x, y, w);
-        float scale = this.editor.creatorScale();
-        y = slider(g, mx, my, x, y, w, "Size", String.format(Locale.ROOT, "%.2f×", scale) + mix(HologramScreen.Mixed.SCALE),
-                (scale - 0.1F) / 3.9F, ACCENT, false, v -> this.editor.creatorSetScale(round(0.1F + (float) v * 3.9F, 0.05F)),
-                d -> this.editor.creatorSetScale(Mth.clamp(this.editor.creatorScale() + (float) d * wheelStep(0.05F), 0.05F, 8.0F)),
-                "Drag or scroll. Shift = fine, Ctrl = coarse." + mixTip(HologramScreen.Mixed.SCALE), new Num(0.05, 8.0, scale, v -> this.editor.creatorSetScale((float) v)));
-        if (layer.kind() == HologramLayer.Kind.PARTICLE) {
+        if (layer.kind() == HologramLayer.Kind.PARTICLE)
             y = particleSliders(g, mx, my, layer, sel, x, y, w, w);
-        }
-        {
-            y = stretchSlider(g, mx, my, layer, sel, x, y, w, "Width", 0, "Stretch sideways only. 1 = no stretch.");
-            y = stretchSlider(g, mx, my, layer, sel, x, y, w, "Height", 1, "Stretch up and down only: a tall smoke column, a long banner. 1 = no stretch.");
-            y = stretchSlider(g, mx, my, layer, sel, x, y, w, "Depth", 2, "Stretch front to back only. 1 = no stretch.");
-        }
-        boolean glow = layer.fullbright();
-        int cw = (w - 4) / 2;
-        chip(g, mx, my, x, y, cw, "Glow: " + (glow ? "On" : "Off") + mix(HologramScreen.Mixed.GLOW), glow, () -> {
-            this.editor.creatorPushUndo();
-            this.editor.creatorUpdateLayer(sel, l -> l.withFullbright(!l.fullbright()));
-        }).tooltip = "Full brightness, ignores world light" + mixTip(HologramScreen.Mixed.GLOW);
-        chip(g, mx, my, x + cw + 4, y, w - cw - 4, (layer.visible() ? "Visible" : "Hidden") + mix(HologramScreen.Mixed.VISIBLE), layer.visible(), () -> {
-            this.editor.creatorPushUndo();
-            this.editor.creatorUpdateLayer(sel, l -> l.withVisible(!l.visible()));
-        }).tooltip = "Show or hide" + mixTip(HologramScreen.Mixed.VISIBLE);
-        y += ROW + 2;
         if (layer.kind() == HologramLayer.Kind.IMAGE) {
             var mode = layer.image().billboard();
             String label = switch (mode) {
@@ -2986,17 +3067,75 @@ public final class HologramCreatorScreen extends Screen {
         return y;
     }
 
+    /** The SHAPE heading names what the section holds for this kind of part. */
+    private static String shapeTitle(HologramLayer layer) {
+        return switch (layer.kind()) {
+            case TEXT -> "TEXT";
+            case IMAGE -> "PICTURE";
+            case MODEL -> "3D MODEL";
+            case ENTITY -> "MOB";
+            case PARTICLE -> "PARTICLE";
+            case CIRCLE -> "MAGIC CIRCLE";
+            case FX, PIXEL -> "EFFECT";
+            case STRUCTURE -> "STRUCTURE";
+            default -> "BLOCK";
+        };
+    }
+
+    /** Whether the part is flat in depth (a picture, a pixel effect, text without a slab): stretching it in Z does nothing. */
+    private static boolean flatInDepth(HologramLayer layer) {
+        return switch (layer.kind()) {
+            case IMAGE, PIXEL -> true;
+            case TEXT -> "0".equals(layer.props().getOrDefault("slab", "0"));
+            default -> false;
+        };
+    }
+
+    /**
+     * What every kind of part shares: its overall size, the per-axis stretch, glow and visibility. Kept apart from SHAPE,
+     * whose rows mean something different per kind (letter size, picture width, circle diameter).
+     */
+    private int renderPartSize(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
+        float scale = this.editor.creatorScale();
+        y = slider(g, mx, my, x, y, w, "Part size", String.format(Locale.ROOT, "%.2f×", scale) + mix(HologramScreen.Mixed.SCALE),
+                (scale - 0.1F) / 3.9F, ACCENT, false, v -> this.editor.creatorSetScale(round(0.1F + (float) v * 3.9F, 0.05F)),
+                d -> this.editor.creatorSetScale(Mth.clamp(this.editor.creatorScale() + (float) d * wheelStep(0.05F), 0.05F, 8.0F)),
+                "Part size: the whole part, on top of its own size settings. Drag or scroll. Shift = fine, Ctrl = coarse."
+                        + mixTip(HologramScreen.Mixed.SCALE), new Num(0.05, 8.0, scale, v -> this.editor.creatorSetScale((float) v)));
+        y = stretchSlider(g, mx, my, layer, sel, x, y, w, "Stretch W", 0, "Stretch sideways only. 1 = no stretch.");
+        if (layer.kind() != HologramLayer.Kind.CIRCLE)
+            y = stretchSlider(g, mx, my, layer, sel, x, y, w, "Stretch H", 1, "Stretch up and down only: a tall smoke column, a long banner. 1 = no stretch.");
+        if (layer.kind() == HologramLayer.Kind.CIRCLE || !flatInDepth(layer))
+            y = stretchSlider(g, mx, my, layer, sel, x, y, w, "Stretch D", 2, layer.kind() == HologramLayer.Kind.CIRCLE
+                    ? "Stretch the circle front to back only (it lies flat). 1 = no stretch." : "Stretch front to back only. 1 = no stretch.");
+        boolean particle = layer.kind() == HologramLayer.Kind.PARTICLE;
+        int cw = particle ? 0 : (w - 4) / 2;
+        if (!particle) {
+            boolean glow = layer.fullbright();
+            chip(g, mx, my, x, y, cw, "Glow: " + (glow ? "On" : "Off") + mix(HologramScreen.Mixed.GLOW), glow, () -> {
+                this.editor.creatorPushUndo();
+                this.editor.creatorUpdateLayer(sel, l -> l.withFullbright(!l.fullbright()));
+            }).tooltip = "Full brightness, ignores world light" + mixTip(HologramScreen.Mixed.GLOW);
+        }
+        int vx = particle ? x : x + cw + 4;
+        chip(g, mx, my, vx, y, x + w - vx, (layer.visible() ? "Visible" : "Hidden") + mix(HologramScreen.Mixed.VISIBLE), layer.visible(), () -> {
+            this.editor.creatorPushUndo();
+            this.editor.creatorUpdateLayer(sel, l -> l.withVisible(!l.visible()));
+        }).tooltip = "Show or hide" + mixTip(HologramScreen.Mixed.VISIBLE);
+        return y + ROW + 2;
+    }
+
     /** Size, sides and playback of a picture layer: the web editor's image inspector, in the drawer. */
     private int renderImageShape(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
         HologramImage im = layer.image();
         float span = HologramImage.MAX_SIZE - HologramImage.MIN_SIZE;
-        y = slider(g, mx, my, x, y, w, "Width", String.format(Locale.ROOT, "%.2f", im.width()),
+        y = slider(g, mx, my, x, y, w, "Image width", String.format(Locale.ROOT, "%.2f", im.width()),
                 (im.width() - HologramImage.MIN_SIZE) / span, ACCENT, false,
                 v -> setImage(sel, i -> i.withSize(round(HologramImage.MIN_SIZE + (float) v * span, 0.05F), i.height())),
                 d -> setImage(sel, i -> i.withSize(i.width() + (float) d * wheelStep(0.05F), i.height())),
                 "Picture width in blocks (before Size)",
                 new Num(HologramImage.MIN_SIZE, HologramImage.MAX_SIZE, im.width(), nv -> setImage(sel, i -> i.withSize((float) nv, i.height()))));
-        y = slider(g, mx, my, x, y, w, "Tall", im.keepAspect() ? "auto" : String.format(Locale.ROOT, "%.2f", im.height()),
+        y = slider(g, mx, my, x, y, w, "Image height", im.keepAspect() ? "auto" : String.format(Locale.ROOT, "%.2f", im.height()),
                 im.keepAspect() ? 0.0F : im.height() / HologramImage.MAX_SIZE, ACCENT, false,
                 v -> setImage(sel, i -> i.withSize(i.width(), (float) v < 0.01 ? 0.0F : round((float) v * HologramImage.MAX_SIZE, 0.05F))),
                 d -> setImage(sel, i -> i.withSize(i.width(), Math.max(0.0F, i.height() + (float) d * wheelStep(0.05F)))),
@@ -3141,7 +3280,7 @@ public final class HologramCreatorScreen extends Screen {
                         }).tooltip = "Pixel effect: " + pixelLabel(name) + (i >= 7 ? " (Minecraft style)" : "");
             }
             y += (names.size() + cols - 1) / cols * (ROW + 2) + 2;
-            y = propSlider(g, mx, my, layer, sel, x, y, w, "Size", "size", 3.0F, 0.5F, 12.0F, 0.1F, "Height in blocks.");
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Effect size", "size", 3.0F, 0.5F, 12.0F, 0.1F, "Effect height in blocks.");
             y = propSlider(g, mx, my, layer, sel, x, y, w, "Speed", "speed", 1.0F, 0.2F, 3.0F, 0.1F, "Playback speed (x).");
             y = propSlider(g, mx, my, layer, sel, x, y, w, "FPS", "fps", 0.0F, 0.0F, 30.0F, 1.0F,
                     "Frames per second. 0 = the effect's own rate; low values give a choppy retro look.");
@@ -3157,34 +3296,17 @@ public final class HologramCreatorScreen extends Screen {
             return y;
         }
         java.util.List<String> styles = circle ? CIRCLE_STYLES : FX_STYLES;
-        int cw = (w - 4) / 2;
-        chip(g, mx, my, x, y, cw, "Style: " + layer.id(), false, () -> {
+        chip(g, mx, my, x, y, w, "Style: " + layer.id(), false, () -> {
             int i = styles.indexOf(layer.id());
             String next = styles.get(Math.floorMod(i + dir(), styles.size()));
             this.editor.creatorPushUndo();
             this.editor.creatorUpdateLayer(sel, l -> l.withContent(l.kind(), next, l.props(), l.data()));
         }).tooltip = "Click to cycle the style";
-        String c1 = layer.props().getOrDefault("color", "");
-        int pi = -1;
-        for (int i = 0; i < PALETTES.length; i++)
-            if (PALETTES[i][0].equalsIgnoreCase(c1))
-                pi = i;
-        int cur = pi;
-        chip(g, mx, my, x + cw + 4, y, w - cw - 4, "Colour: " + (pi < 0 ? "default" : PALETTE_NAMES[pi]), pi >= 0, () -> {
-            int n = Math.floorMod(cur + dir(), PALETTES.length);
-            this.editor.creatorPushUndo();
-            this.editor.creatorUpdateLayer(sel, l -> {
-                java.util.Map<String, String> m = new java.util.HashMap<>(l.props());
-                m.put("color", PALETTES[n][0]);
-                m.put("color2", PALETTES[n][1]);
-                return l.withProps(m);
-            });
-        }).tooltip = "Click to cycle colour pairs";
         y += ROW + 2;
         if (circle) {
-            y = propSlider(g, mx, my, layer, sel, x, y, w, "Width", "size", 5.0F, 1.0F, 16.0F, 0.5F, "Diameter in blocks.");
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Diameter", "size", 5.0F, 1.0F, 16.0F, 0.5F, "Diameter in blocks.");
             y = propSlider(g, mx, my, layer, sel, x, y, w, "Spin", "spin", 1.0F, 0.0F, 4.0F, 0.1F, "Rotation speed. 0 holds still.");
-            y = propSlider(g, mx, my, layer, sel, x, y, w, "Glow", "glow", 1.0F, 0.3F, 1.0F, 0.05F, "Brightness.");
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Brightness", "glow", 1.0F, 0.3F, 1.0F, 0.05F, "How bright the circle's lines are.");
         } else {
             y = propSlider(g, mx, my, layer, sel, x, y, w, "Count", "count", 260.0F, 20.0F, 800.0F, 10.0F, "Number of particles.");
             y = propSlider(g, mx, my, layer, sel, x, y, w, "Radius", "radius", 1.0F, 0.2F, 6.0F, 0.1F, "Width of the effect in blocks.");
@@ -3239,7 +3361,7 @@ public final class HologramCreatorScreen extends Screen {
 
     /** Width of the label column in front of a row of segments or swatches. */
     private static final int LABEL_W = 40;
-    private static final String[] TEXT_TABS = { "Text", "Motion", "Letters", "Board", "More" };
+    private static final String[] TEXT_TABS = { "Text", "Motion", "Letters", "Board", "Extras" };
     /** The open text tab; static so it survives reopening the Creator and switching layers. */
     private static int textTab;
 
@@ -3354,11 +3476,11 @@ public final class HologramCreatorScreen extends Screen {
             // In the simple drawer the bottom bar already has the text field and the looks (and owns the one EditBox);
             // only the look file actions are missing there.
             int hw = (w - 2) / 2;
-            chip(g, mx, my, x, y, hw, "+ Save look", false, () -> saveLook(layer, sel)).tooltip = "Save look";
-            chip(g, mx, my, x + hw + 2, y, w - hw - 2, "↻ Reload looks", false, () -> {
+            chip(g, mx, my, x, y, hw, "+ Save style", false, () -> saveLook(layer, sel)).tooltip = "Save style: keep this text style for any sign";
+            chip(g, mx, my, x + hw + 2, y, w - hw - 2, "↻ Reload styles", false, () -> {
                 HologramLooks.reload();
-                lookNotice("Reloaded " + HologramText.presets().size() + " looks");
-            }).tooltip = "Reload looks";
+                lookNotice("Reloaded " + HologramText.presets().size() + " styles");
+            }).tooltip = "Reload styles from the styles folders";
             y += ROW + 3;
             if (System.currentTimeMillis() < lookNoticeUntil) {
                 g.drawString(this.font, this.font.plainSubstrByWidth(lookNotice, w), x, y, ACCENT, false);
@@ -3441,8 +3563,8 @@ public final class HologramCreatorScreen extends Screen {
         y = swatches(g, mx, my, layer, sel, x, y, w, "Outline", "edge", "", true, "An outline round every letter");
         if (isSet(layer, "edge", ""))
             y = propSlider(g, mx, my, layer, sel, x, y, w, "Outline", "edgew", 0.03F, 0.005F, 0.15F, 0.005F, "Outline thickness in blocks.");
-        y = propSlider(g, mx, my, layer, sel, x, y, w, "Size", "size", 0.5F, 0.1F, 4.0F, 0.05F, "Letter height in blocks.");
-        y = propSlider(g, mx, my, layer, sel, x, y, w, "Glow", "glow", 0.0F, 0.0F, 1.0F, 0.05F, "Soft glow around the letters.");
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Letter size", "size", 0.5F, 0.1F, 4.0F, 0.05F, "Letter height in blocks.");
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Halo", "glow", 0.0F, 0.0F, 1.0F, 0.05F, "Halo: soft glow around the letters.");
         if (!stacked && !isSet(layer, "matrix", "none"))
             y = propSlider(g, mx, my, layer, sel, x, y, w, "Curve", "arc", 0.0F, -300.0F, 300.0F, 10.0F,
                     "Bends the text along an arc, in degrees: positive arches it like a round shop sign, negative bends it down. Still text only (no scroll or typing).");
@@ -3472,9 +3594,9 @@ public final class HologramCreatorScreen extends Screen {
                 m.put("pre", name);
                 return l.withContent(l.kind(), l.id(), m, l.data());
             });
-            lookNotice("Saved look '" + name + "' to config/foxstweaks/looks");
+            lookNotice("Saved style '" + name + "' to config/foxstweaks/looks");
         } catch (java.io.IOException | RuntimeException e) {
-            lookNotice("Could not save the look: " + e.getMessage());
+            lookNotice("Could not save the style: " + e.getMessage());
         }
     }
 
@@ -3548,7 +3670,7 @@ public final class HologramCreatorScreen extends Screen {
                         src.source() == HologramLookStore.Source.SERVER ? 0xFFFFC24A : 0xFF7CFFB0, false);
             Hit h = hit(px, py, pw, th);
             h.click = () -> applyLook(sel, name);
-            h.tooltip = "Look tile: " + name + (src == null || src.source() == HologramLookStore.Source.BUILT_IN ? ""
+            h.tooltip = "Style tile: " + name + (src == null || src.source() == HologramLookStore.Source.BUILT_IN ? ""
                     : src.source() == HologramLookStore.Source.SERVER ? " (server look)" : " (your look, config/foxstweaks/looks)");
         }
         return y + ((all.size() + cols - 1) / cols) * (th + 2) + 3;
@@ -3728,8 +3850,8 @@ public final class HologramCreatorScreen extends Screen {
         }
         textHeading(g, "SIZE", x, y);
         y += 11;
-        y = propSlider(g, mx, my, layer, sel, x, y, w, "Width", "w", 0.0F, 0.0F, 24.0F, 0.25F, "Board width in blocks. 0 fits the text (a scrolling board uses 6).");
-        y = propSlider(g, mx, my, layer, sel, x, y, w, "Height", "h", 0.0F, 0.0F, 12.0F, 0.1F, "Board height in blocks. 0 fits the text.");
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Board width", "w", 0.0F, 0.0F, 24.0F, 0.25F, "Board width in blocks. 0 fits the text (a scrolling board uses 6).");
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Board height", "h", 0.0F, 0.0F, 12.0F, 0.1F, "Board height in blocks. 0 fits the text.");
         y = propSlider(g, mx, my, layer, sel, x, y, w, "Pad", "pad", 0.15F, 0.0F, 1.0F, 0.05F, "Space around the text.");
         return y;
     }
@@ -3938,7 +4060,7 @@ public final class HologramCreatorScreen extends Screen {
 
     /** The root: every layer at once. Position, turn, size, how far away it shows. */
     private int renderRoot(GuiGraphics g, int mx, int my, int x, int y, int w) {
-        g.drawString(this.font, this.font.plainSubstrByWidth("Moves every layer together.", w), x, y + 1, FAINT, false);
+        g.drawString(this.font, this.font.plainSubstrByWidth("Moves every part together.", w), x, y + 1, FAINT, false);
         y += 13;
         y = renderPlace(g, mx, my, x, y, w);
         float scale = this.editor.creatorTargetScale();
@@ -4113,8 +4235,48 @@ public final class HologramCreatorScreen extends Screen {
 
     // ---- colour ----
 
+    /** The magic circle's or effect's own colour pair (Ice, Ember ...), first thing in COLOUR; a tint goes on top. */
+    private int paletteRow(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
+        String c1 = layer.props().getOrDefault("color", "");
+        int pi = -1;
+        for (int i = 0; i < PALETTES.length; i++)
+            if (PALETTES[i][0].equalsIgnoreCase(c1))
+                pi = i;
+        int cur = pi;
+        chip(g, mx, my, x, y, w, "Palette: " + (pi < 0 ? "default" : PALETTE_NAMES[pi]), pi >= 0, () -> {
+            int n = Math.floorMod(cur + dir(), PALETTES.length);
+            this.editor.creatorPushUndo();
+            this.editor.creatorUpdateLayer(sel, l -> {
+                java.util.Map<String, String> m = new java.util.HashMap<>(l.props());
+                m.put("color", PALETTES[n][0]);
+                m.put("color2", PALETTES[n][1]);
+                return l.withProps(m);
+            });
+        }).tooltip = "Palette: the effect's own colour pair. Click to cycle";
+        return y + ROW + 4;
+    }
+
+    /** What "None" means in COLOUR for this kind of part. */
+    private static String ownColoursLine(@Nullable HologramLayer layer) {
+        if (layer == null)
+            return "Keeps its own colours.";
+        return switch (layer.kind()) {
+            case BLOCK, STRUCTURE -> "The block keeps its own colours.";
+            case TEXT -> "The text keeps its own colours (Text ▸ Colour).";
+            case IMAGE -> "The picture keeps its own colours.";
+            case MODEL -> "The model keeps its own colours.";
+            case ENTITY -> "The mob keeps its own colours.";
+            case CIRCLE, FX -> "Uses its palette (above).";
+            case PIXEL -> "The effect keeps its own colours (Tint in its settings).";
+            default -> "Keeps its own colours.";
+        };
+    }
+
     private int renderColour(GuiGraphics g, int mx, int my, List<HologramEffect> effects, int x, int y, int w,
                              int clipTop, int clipBottom) {
+        HologramLayer own = this.editor.creatorSelectedGroup() == null ? selectedLayer() : null;
+        if (own != null && (own.kind() == HologramLayer.Kind.CIRCLE || own.kind() == HologramLayer.Kind.FX))
+            y = paletteRow(g, mx, my, own, this.editor.creatorSelectedLayer(), x, y, w);
         int tintIdx = indexOf(effects, HologramEffect.Type.TINT);
         int gradIdx = indexOf(effects, HologramEffect.Type.GRADIENT);
         int mode = gradIdx >= 0 ? 2 : (tintIdx >= 0 ? 1 : 0);
@@ -4127,7 +4289,8 @@ public final class HologramCreatorScreen extends Screen {
         }
         y += ROW + 4;
         if (mode == 0) {
-            g.drawString(this.font, "The block keeps its own colours.", x, y, FAINT, false);
+            String none = this.editor.creatorSelectedGroup() != null ? "Each part keeps its own colours." : ownColoursLine(own);
+            g.drawString(this.font, this.font.plainSubstrByWidth(none, w), x, y, FAINT, false);
             return y + 12;
         }
 
@@ -5078,7 +5241,7 @@ public final class HologramCreatorScreen extends Screen {
             this.groupBox.setFocused(true);
             return super.mouseClicked(mx, my, button);
         }
-        if (this.renamingGroup != null)
+        if (renaming())
             commitRename();
         if (this.fontSearch.visible && this.fontSearch.isMouseOver(mx, my)) {
             this.textBox.setFocused(false);
@@ -5299,6 +5462,18 @@ public final class HologramCreatorScreen extends Screen {
             }
             return super.keyPressed(key, scan, mods);
         }
+        if (key == GLFW.GLFW_KEY_F2 && !this.confirmDiscard && !this.textBox.isFocused() && !this.hexBox.isFocused()
+                && !this.fontSearch.isFocused()) {
+            // F2 names the selected group or part in place, like a file manager.
+            String gid = this.editor.creatorSelectedGroup();
+            if (gid != null) {
+                for (HologramGroup gr : this.editor.creatorGroups())
+                    if (gr.id().equals(gid))
+                        startRename(gid, gr.name());
+            } else if (this.editor.creatorSelectedLayer() >= 0)
+                startRenamePart(this.editor.creatorSelectedLayer());
+            return true;
+        }
         if (key == GLFW.GLFW_KEY_ESCAPE && this.barMenu) {
             this.barMenu = false;
             return true;
@@ -5399,17 +5574,17 @@ public final class HologramCreatorScreen extends Screen {
                     this.hsvSource = -1;
                     toast("Removed " + removed);
                 } else {
-                    toast("Can't remove the last layer");
+                    toast("Can't remove the last part");
                 }
                 return true;
             }
         }
-        if (key == GLFW.GLFW_KEY_D && hasControlDown()) {
+        if (key == GLFW.GLFW_KEY_D && (hasControlDown() || (mods & GLFW.GLFW_MOD_CONTROL) != 0)) {
             int sel = this.editor.creatorSelectedLayer();
             List<HologramLayer> layers = this.editor.creatorLayers();
             if (!this.editor.creatorRootSelected() && sel >= 0 && layers.size() < HologramLayer.MAX_LAYERS) {
                 this.editor.creatorDuplicateSelection(sel);
-                toast("Duplicated layer");
+                toast("Duplicated part");
                 return true;
             }
         }
@@ -8480,8 +8655,12 @@ public final class HologramCreatorScreen extends Screen {
         return this.editor.creatorGroupSoloed(gid);
     }
 
+    public void devRenamePart(int li) {
+        startRenamePart(li);
+    }
+
     public boolean devRenaming() {
-        return this.renamingGroup != null && this.groupBox.isFocused();
+        return renaming() && this.groupBox.isFocused();
     }
 
     /** Dev checks: type into the focused rename box through the real key path, then press Enter. */
@@ -8502,6 +8681,7 @@ public final class HologramCreatorScreen extends Screen {
      * {@code toPrefix} and release there, through the real mouse path. Returns false when either is not on screen.
      */
     public boolean devDragTo(String fromPrefix, String toPrefix) {
+        this.lastHeaderClick = ""; // dev clicks come faster than a person double-clicks
         return devDragToAt(fromPrefix, toPrefix, 0.5);
     }
 
@@ -8721,6 +8901,7 @@ public final class HologramCreatorScreen extends Screen {
 
     /** Same with a mouse button: 1 = right-click (removes the part, or the whole selection when the row is part of one). */
     public boolean devPressPart(int layerIndex, boolean multi, int button) {
+        this.lastHeaderClick = ""; // dev clicks come faster than a person double-clicks
         Hit h = partRowHit(layerIndex);
         if (h == null)
             return false;
@@ -8740,6 +8921,7 @@ public final class HologramCreatorScreen extends Screen {
 
     /** Dev checks: press part {@code layerIndex}'s row, drag in steps onto group {@code gid}'s header and release there. */
     public boolean devDragPartToGroup(int layerIndex, String gid) {
+        this.lastHeaderClick = ""; // dev clicks come faster than a person double-clicks
         Hit from = partRowHit(layerIndex), to = groupRowHit(gid);
         if (from == null || to == null)
             return false;

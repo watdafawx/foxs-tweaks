@@ -434,7 +434,7 @@ public final class HologramAudioCheck {
             var fx = editor.current().layers().get(0).effects();
             check("the effect in the editor got it", fx.stream().anyMatch(HologramEffect::hasAudio), fx.toString());
             shot("audio-panel-effect.png");
-            panelClick("done");
+            panelClick("back");
         });
 
         // ---- the ♪ panel on the layer, its preset row and the settings screen ----
@@ -469,9 +469,9 @@ public final class HologramAudioCheck {
         });
         add(4, () -> {
             if (Minecraft.getInstance().screen instanceof HologramAudioSettingsScreen st)
-                st.devClick("done");
-            check("settings Done returns to the panel", panel() != null, String.valueOf(Minecraft.getInstance().screen));
-            panelClick("done");
+                st.devClick("back");
+            check("settings Back returns to the panel", panel() != null, String.valueOf(Minecraft.getInstance().screen));
+            panelClick("back");
         });
 
         // ---- save: the server keeps everything ----
@@ -525,7 +525,7 @@ public final class HologramAudioCheck {
             var p = panel();
             check("panel lets you go past the server cap (the server decides)",
                     p != null && count(p.devMods(), Param.SCALE) == 5, p == null ? "no panel" : p.devMods().toString());
-            panelClick("done");
+            panelClick("back");
         });
         add(4, () -> click("Save and close"));
         add(10, () -> {

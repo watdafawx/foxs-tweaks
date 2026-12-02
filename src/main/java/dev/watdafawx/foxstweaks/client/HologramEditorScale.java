@@ -10,7 +10,8 @@ import net.neoforged.neoforge.common.NeoForge;
 /**
  * A GUI scale for the hologram editor that is separate from the game's. Someone who likes scale 3 for vanilla menus can
  * still edit at 2, where the three panels have room. The preference is {@link HologramEditorPrefs#guiScale()}:
- * 0 follows the game, 1-4 is a fixed scale (the window still caps it to what fits, like the vanilla option).
+ * {@link #AUTO} (the default) picks the largest scale that leaves the editor at least {@link #FIT_W} x {@link #FIT_H}
+ * GUI pixels, 0 follows the game, 1-4 is a fixed scale (the window still caps it to what fits, like the vanilla option).
  *
  * <p>Minecraft keeps one scale on the window, so this swaps it while an editor screen is open: the opening event runs
  * before the new screen lays itself out (so it starts at the right size) and puts the vanilla scale back on the way
@@ -18,6 +19,9 @@ import net.neoforged.neoforge.common.NeoForge;
  */
 public final class HologramEditorScale {
     public static final int MAX = 4;
+    public static final int AUTO = -1;
+    /** The smallest editor, in GUI pixels, that Auto keeps: parts list, drawer and dock with the hologram between. */
+    static final int FIT_W = 640, FIT_H = 400;
 
     private HologramEditorScale() {
     }
@@ -38,6 +42,8 @@ public final class HologramEditorScale {
     private static double target(Minecraft mc, Screen s) {
         Window w = mc.getWindow();
         int pref = isEditor(s) ? HologramEditorPrefs.guiScale() : 0;
+        if (pref == AUTO)
+            return autoScale(w.getWidth(), w.getHeight());
         int option = pref > 0 ? pref : mc.options.guiScale().get();
         return w.calculateScale(option, mc.isEnforceUnicode());
     }
@@ -63,10 +69,18 @@ public final class HologramEditorScale {
         }
     }
 
-    /** Cycles Game, 1, 2, 3, 4 and applies it to the open editor at once. */
+    /** Largest whole scale with at least {@link #FIT_W} x {@link #FIT_H} GUI pixels; never below 1. */
+    public static int autoScale(int framebufferW, int framebufferH) {
+        int s = 1;
+        while (s < 8 && framebufferW / (s + 1) >= FIT_W && framebufferH / (s + 1) >= FIT_H)
+            s++;
+        return s;
+    }
+
+    /** Cycles Auto, Game, 1, 2, 3, 4 and applies it to the open editor at once. */
     public static void cycle() {
         int next = HologramEditorPrefs.guiScale() + 1;
-        HologramEditorPrefs.setGuiScale(next > MAX ? 0 : next);
+        HologramEditorPrefs.setGuiScale(next > MAX ? AUTO : next);
         apply();
     }
 
@@ -85,6 +99,9 @@ public final class HologramEditorScale {
 
     public static String label() {
         int p = HologramEditorPrefs.guiScale();
+        if (p == AUTO)
+            return "Scale: Auto (" + autoScale(Minecraft.getInstance().getWindow().getWidth(),
+                    Minecraft.getInstance().getWindow().getHeight()) + ")";
         return p == 0 ? "Scale: Game" : "Scale: " + p;
     }
 }

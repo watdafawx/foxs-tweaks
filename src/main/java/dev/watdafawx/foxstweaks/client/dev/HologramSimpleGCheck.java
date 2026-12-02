@@ -474,8 +474,8 @@ public final class HologramSimpleGCheck {
         });
         add(2, () -> click("Kind: Block")); // the vortex glows by default and the sign has no Glow chip: use a block as the primary
         add(4, () -> check("Block chip before glow", creator().devSelectedLayerIndex() == 1, String.valueOf(creator().devSelectedLayerIndex())));
-        add(2, () -> reveal("Simple: Glow"));
-        add(3, () -> click("Simple: Glow")); // a shared setting reaches every kind
+        add(2, () -> reveal("Glow (on/off)"));
+        add(3, () -> click("Glow (on/off)")); // a shared setting reaches every kind
         add(4, () -> {
             boolean all = layer(0).fullbright() && layer(1).fullbright() && layer(2).fullbright() && layer(3).fullbright();
             check("shared glow from a block as primary reaches every kind" + (mutation ? " (mutation: must FAIL)" : ""), all,
@@ -722,7 +722,7 @@ public final class HologramSimpleGCheck {
                     audioDump(LAYER, uid(2)) + "|" + audioDump(LAYER, uid(3)));
             shot("simple-g-audio-panel.png");
             if (panel() != null)
-                panel().devClick("done");
+                panel().devClick("back");
         });
         add(6, () -> {
             check("Done returns to the Creator with the selection kept", creator() != null && creator().devSelectionCount() == 4,

@@ -358,7 +358,7 @@ public final class HologramGroupsCheck {
         add(4, () -> check("undo the size", group(gid) != null && Math.abs(group(gid).scale() - 1.0F) < 1.0E-3F, String.valueOf(group(gid))));
         add(2, () -> click("Group glow"));
         add(4, () -> check("glow chip lights the group", group(gid) != null && group(gid).fullbright(), String.valueOf(group(gid))));
-        add(2, () -> click("Simple: Spin"));
+        add(2, () -> click("Spin (on/off)"));
         add(4, () -> {
             HologramGroup g = group(gid);
             check("Spin goes on the group", g != null && g.effects().stream().anyMatch(e -> e.type() == HologramEffect.Type.SPIN),
@@ -370,8 +370,8 @@ public final class HologramGroupsCheck {
         });
         add(2, () -> creator().editor().undo());
         add(4, () -> check("undo the spin", group(gid) != null && group(gid).effects().isEmpty(), String.valueOf(group(gid))));
-        add(2, () -> click("Simple: Spin"));
-        add(2, () -> click("Simple: Float"));
+        add(2, () -> click("Spin (on/off)"));
+        add(2, () -> click("Float (on/off)"));
         add(4, () -> check("two motions on the group", group(gid) != null && group(gid).effects().size() == 2, String.valueOf(group(gid))));
 
         // ---- timeline lane for the group ----
@@ -470,7 +470,10 @@ public final class HologramGroupsCheck {
             check("many parts sit in groups", grouped >= 8, groupIds());
             creator().devRecordFits();
         });
-        add(4, () -> check("list scrolls with a counter",
+        // At GUI 2 the list now has the full height; at GUI 4 twenty rows cannot fit, so it must scroll.
+        add(2, () -> guiScale(4));
+        add(6, () -> creator().devRecordFits());
+        add(4, () -> check("list scrolls with a counter at GUI 4",
                 creator().devFits().stream().anyMatch(f -> f.what().equals("parts counter")), creator().devFits().toString()));
         fitsAt(2, "many");
         fitsAt(3, "many");

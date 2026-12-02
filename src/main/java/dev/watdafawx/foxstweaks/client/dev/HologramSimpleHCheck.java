@@ -1,7 +1,9 @@
 package dev.watdafawx.foxstweaks.client.dev;
 
 import com.mojang.logging.LogUtils;
+import dev.watdafawx.foxstweaks.client.HologramAudioScreen;
 import dev.watdafawx.foxstweaks.client.HologramCreatorScreen;
+import dev.watdafawx.foxstweaks.client.HologramEditorScale;
 import dev.watdafawx.foxstweaks.client.HologramEditorPrefs;
 import dev.watdafawx.foxstweaks.client.HologramGrab;
 import dev.watdafawx.foxstweaks.hologram.HologramEffect;
@@ -488,6 +490,84 @@ public final class HologramSimpleHCheck {
             return null;
         }));
 
+        // ================= 6b. batch 2: part names, SIZE & STRETCH, audio scroll, auto scale =================
+        add(2, () -> {
+            check("auto scale 1920x1080 = 2", HologramEditorScale.autoScale(1920, 1080) == 2, String.valueOf(HologramEditorScale.autoScale(1920, 1080)));
+            check("auto scale 3840x2160 = 5", HologramEditorScale.autoScale(3840, 2160) == 5, String.valueOf(HologramEditorScale.autoScale(3840, 2160)));
+            check("auto scale 1280x720 = 1", HologramEditorScale.autoScale(1280, 720) == 1, String.valueOf(HologramEditorScale.autoScale(1280, 720)));
+            creator().devSelectLayer(1);
+            creator().devRenamePart(1);
+        });
+        add(2, () -> {
+            check("rename box opens on a part", creator().devRenaming(), "not renaming");
+            creator().devTypeRename("Treasure");
+        });
+        add(3, () -> {
+            check("part renamed", "Treasure".equals(layer(1).name()), String.valueOf(layer(1).name()));
+            check("rename toast", String.valueOf(creator().devToast()).contains("Renamed"), String.valueOf(creator().devToast()));
+            check("renamed part shows its name", "Treasure".equals(layer(1).shortName()), layer(1).shortName());
+        });
+        add(2, HologramSimpleHCheck::undo);
+        add(3, () -> check("rename: one undo", layer(1).name().isEmpty(), layer(1).name()));
+        add(2, HologramSimpleHCheck::redo);
+        add(3, () -> {
+            check("rename: redo", "Treasure".equals(layer(1).name()), layer(1).name());
+            creator().devRenamePart(1);
+        });
+        add(2, () -> key(GLFW.GLFW_KEY_ESCAPE, 0));
+        add(3, () -> {
+            check("Esc cancels a rename", !creator().devRenaming() && "Treasure".equals(layer(1).name()), layer(1).name());
+            creator().devSelectLayer(1);
+        });
+        add(2, () -> key(GLFW.GLFW_KEY_F2, 0));
+        add(2, () -> {
+            check("F2 renames the selected part", creator().devRenaming(), "not renaming");
+            key(GLFW.GLFW_KEY_ESCAPE, 0);
+        });
+        add(3, () -> {
+            countBefore = layers().size();
+            creator().devSelectLayer(1);
+            key(GLFW.GLFW_KEY_D, GLFW.GLFW_MOD_CONTROL);
+        });
+        add(3, () -> {
+            check("duplicate adds a part", layers().size() == countBefore + 1, layers().size() + " vs " + countBefore);
+            check("duplicate gets a numbered name", layers().stream().anyMatch(l -> "Treasure 2".equals(l.name())),
+                    layers().stream().map(HologramLayer::name).toList().toString());
+        });
+        add(2, HologramSimpleHCheck::undo);
+        add(3, () -> {
+            check("duplicate: one undo", layers().size() == countBefore, String.valueOf(layers().size()));
+            creator().devSelectLayer(1);
+        });
+        reveal("Part size");
+        add(3, () -> {
+            check("SIZE & STRETCH: width row", creator().devHasTooltip("Stretch W"), "controls=" + creator().devTooltips());
+            check("SIZE & STRETCH: depth row on a block", creator().devHasTooltip("Stretch D"), "controls=" + creator().devTooltips());
+            check("SIZE & STRETCH: Glow chip moved there", creator().devHasTooltip("Glow (on/off)"), "controls=" + creator().devTooltips());
+        });
+        add(2, () -> guiScale(4));
+        reveal("Every value");
+        add(3, () -> click("Every value"));
+        add(6, () -> {
+            var p = Minecraft.getInstance().screen instanceof HologramAudioScreen a ? a : null;
+            check("audio panel opens at GUI 4", p != null, String.valueOf(Minecraft.getInstance().screen));
+            if (p != null)
+                check("audio preset Dance (fills the panel)", p.devClick("preset Dance"), "no control");
+        });
+        add(6, () -> {
+            var p = Minecraft.getInstance().screen instanceof HologramAudioScreen a ? a : null;
+            if (p != null) {
+                check("audio body scrolls at GUI 4", p.devBodyMax() > 0, "bodyMax=" + p.devBodyMax() + " mods=" + p.devMods().size());
+                check("audio body scroll moves", p.devScrollBody(40) > 0, "offset 0");
+                shot("simple-h-audio-gui4.png");
+                check("audio Back", p.devClick("back"), "no Back control");
+            }
+        });
+        add(4, () -> {
+            check("Back returns to the Creator", creator() != null, String.valueOf(Minecraft.getInstance().screen));
+            guiScale(2);
+        });
+
         // ================= 7. text fit at GUI 2/3/4 =================
         fitsAt(2);
         fitsAt(3);
@@ -585,7 +665,7 @@ public final class HologramSimpleHCheck {
         for (HologramLayer l : s.layers()) {
             b.append(l.kind()).append(' ').append(l.id()).append(" g=").append(l.groupId()).append(" scale=").append(l.scale())
                     .append(" pos=").append(l.offsetX()).append(",").append(l.offsetY()).append(",").append(l.offsetZ())
-                    .append(" items=").append(l.data().contains("Items")).append(" fx=");
+                    .append(" name=").append(l.name()).append(" items=").append(l.data().contains("Items")).append(" fx=");
             for (HologramEffect e : l.effects())
                 b.append(e.type()).append(':').append(e.strength()).append(':').append(Integer.toHexString(e.color())).append(';');
             b.append('\n');

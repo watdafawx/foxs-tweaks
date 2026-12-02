@@ -147,13 +147,13 @@ public final class HologramSimpleCheck {
         add(10, () -> shot("simple-s2-sign.png"));
 
         // ---- the bottom bar ----
-        add(4, () -> click("Simple look: neon"));
+        add(4, () -> click("Style: neon"));
         add(4, () -> check("look applied", "neon".equals(layers().get(0).props().get("pre")), layers().get(0).props().toString()));
         add(2, () -> click("Motion: Scroll"));
         add(4, () -> check("motion scroll", "left".equals(layers().get(0).props().get("scroll")), layers().get(0).props().toString()));
         add(10, () -> shot("simple-s2-neon-scroll.png"));
         add(2, () -> click("Motion: Still"));
-        add(2, () -> click("All looks"));
+        add(2, () -> click("All styles"));
         add(8, () -> {
             var c = creator();
             check("All looks opens the side panel", c != null && c.devSide().equals("looks"), c == null ? "no screen" : c.devSide());
@@ -161,7 +161,7 @@ public final class HologramSimpleCheck {
             check("looks panel leaves the middle free", c != null && c.devSideX() > w * 6 / 10, "x=" + (c == null ? -1 : c.devSideX()) + " w=" + w);
             shot("simple-s2-all-looks.png");
         });
-        add(2, () -> click("Look tile: station"));
+        add(2, () -> click("Style tile: station"));
         add(4, () -> check("station look applied", "station".equals(layers().get(0).props().get("pre"))
                 && "g:Playfair Display".equals(layers().get(0).props().get("font")), layers().get(0).props().toString()));
         until(400, () -> !HologramFonts.pending("g:Playfair Display"), () -> {
@@ -172,8 +172,8 @@ public final class HologramSimpleCheck {
         add(2, () -> guiScale(3));
         add(8, () -> shot("simple-s3-all-looks.png"));
         add(2, () -> guiScale(2));
-        add(2, () -> click("Simple look: cafe"));
-        add(2, () -> click("All looks"));
+        add(2, () -> click("Style: cafe"));
+        add(2, () -> click("All styles"));
         add(4, () -> check("All looks closes", creator() != null && creator().devSide().isEmpty(), creator() == null ? "" : creator().devSide()));
 
         // ---- the fonts panel ----
@@ -249,9 +249,21 @@ public final class HologramSimpleCheck {
         add(4, () -> check("undo removes the word colour", layers().get(0).id().equals(before[0]), layers().get(0).id()));
 
         // ---- font row and the All settings drawer ----
-        add(4, () -> click("Font: mc"));
-        add(4, () -> check("font row sets the Minecraft font", "mc".equals(layers().get(0).props().get("font")),
-                layers().get(0).props().toString()));
+        add(4, () -> {
+            before[0] = layers().get(0).props().getOrDefault("font", "sans");
+            click("Font: previous");
+        });
+        add(4, () -> {
+            check("font ◂ changes the font", !before[0].equals(layers().get(0).props().getOrDefault("font", "sans")),
+                    layers().get(0).props().toString());
+            click("Font: next");
+        });
+        // A custom font (g:/sys:/file:) is outside the built-in cycle: ◂ goes to the last built-in, ▸ then wraps to the first (mc).
+        add(4, () -> {
+            String want = before[0].contains(":") ? "mc" : before[0];
+            check("font ▸ steps back", want.equals(layers().get(0).props().getOrDefault("font", "sans")),
+                    want + " vs " + layers().get(0).props());
+        });
         add(8, () -> shot("simple-s2-font.png"));
         add(2, () -> click("All settings"));
         add(6, () -> check("All settings opens the drawer", HologramCreatorScreen.devDrawerOpen(), "closed"));
@@ -280,7 +292,7 @@ public final class HologramSimpleCheck {
             check("+ Add adds a second part", l.size() == 2 && l.get(1).kind() == HologramLayer.Kind.CIRCLE, l.toString());
         });
         add(8, () -> shot("simple-s2-circle.png"));
-        add(2, () -> check("drag Height", creator() != null && creator().devDrag("Simple height", 0.85), "no slider"));
+        add(2, () -> check("drag Height", creator() != null && creator().devDrag("Height:", 0.85), "no slider"));
         add(4, () -> check("Height stretches only Y", layers().get(1).stretchY() > 2.0F && layers().get(1).stretchX() == 1.0F,
                 layers().get(1).stretchX() + "/" + layers().get(1).stretchY()));
         add(2, () -> HologramCreatorScreen.devDrawer(true));
@@ -293,13 +305,13 @@ public final class HologramSimpleCheck {
         add(8, () -> shot("simple-s2-swirl.png"));
         // Game particle: Height must stretch its emission area (a chimney smoke column), not just block layers.
         add(2, () -> creator().editor().devAddLayer(HologramLayer.Kind.PARTICLE, "minecraft:campfire_cosy_smoke"));
-        add(4, () -> check("particle part has a Height slider", creator() != null && creator().devDrag("Simple height", 0.85), "no slider"));
+        add(4, () -> check("particle part has a Height slider", creator() != null && creator().devDrag("Height:", 0.85), "no slider"));
         add(4, () -> check("particle Height stretches only Y", layers().size() == 4 && layers().get(3).stretchY() > 2.0F
                 && layers().get(3).stretchX() == 1.0F, layers().size() + " " + (layers().size() > 3 ? layers().get(3).stretchY() : -1)));
         add(2, () -> HologramCreatorScreen.devDrawer(true));
         add(30, () -> shot("simple-s2-particle-column.png"));
         add(2, () -> HologramCreatorScreen.devDrawer(false));
-        add(2, () -> click("Part: Everything"));
+        add(2, () -> click("Part: Whole hologram"));
         add(8, () -> shot("simple-s2-everything.png"));
         // ---- attach to the player from the Everything bar ----
         add(2, () -> click("Attach to me"));

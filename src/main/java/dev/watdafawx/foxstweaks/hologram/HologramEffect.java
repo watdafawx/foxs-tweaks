@@ -31,7 +31,7 @@ public record HologramEffect(Type type, float strength, float speed, int color, 
 
     /** When an effect plays. Everything but {@code ALWAYS} is decided on the client from the world around it. */
     public enum Trigger {
-        ALWAYS("Always", "Any"),
+        ALWAYS("Always", "Always"),
         DAY("Daytime", "Day"),
         NIGHT("Night", "Night"),
         RAIN("Raining", "Rain"),

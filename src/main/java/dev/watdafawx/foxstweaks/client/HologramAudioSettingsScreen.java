@@ -57,6 +57,11 @@ public final class HologramAudioSettingsScreen extends Screen {
     }
 
     @Override
+    protected void init() {
+        this.font = HologramUiFont.font(this.minecraft.font);
+    }
+
+    @Override
     public boolean isPauseScreen() {
         return false;
     }
@@ -159,7 +164,7 @@ public final class HologramAudioSettingsScreen extends Screen {
         button(g, mx, my, x, y, iw, 15, "Jukebox distance from: " + (atPlayer ? "me" : "each hologram"), "listen", TEXT,
                 () -> AudioPrefs.setListenAtPlayer(!AudioPrefs.listenAtPlayer()));
 
-        button(g, mx, my, x0 + w - 8 - 60, y1 - 19, 60, 14, "Done", "done", ACCENT, this::onClose);
+        button(g, mx, my, x0 + w - 8 - 60, y1 - 19, 60, 14, "Back", "back", ACCENT, this::onClose);
         super.render(g, mx, my, partial);
     }
 

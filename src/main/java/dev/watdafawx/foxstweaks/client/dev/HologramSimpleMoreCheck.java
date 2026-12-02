@@ -283,16 +283,16 @@ public final class HologramSimpleMoreCheck {
         String[] fitBefore = { "" };
         add(2, () -> {
             fitBefore[0] = layers().get(0).props().getOrDefault("bgfit", "");
-            click("Simple look: cafe");
+            click("Style: cafe");
         });
         add(4, () -> {
             var p = layers().get(0).props();
             check("a look keeps the board picture", "cafe".equals(p.get("pre")) && imgId.equals(p.get("bgimg"))
                     && fitBefore[0].equals(p.getOrDefault("bgfit", "")), p + " fit before=" + fitBefore[0]);
         });
-        add(2, () -> click("All looks"));
+        add(2, () -> click("All styles"));
         add(20, () -> shot("simplemore-looks-picture.png"));
-        add(2, () -> click("All looks"));
+        add(2, () -> click("All styles"));
         clickR("Tab: Text");
         clickR("Relief: emboss");
         add(3, () -> check("relief set", "emboss".equals(layers().get(0).props().get("rel")), layers().get(0).props().toString()));

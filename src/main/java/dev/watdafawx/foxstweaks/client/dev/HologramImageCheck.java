@@ -324,7 +324,7 @@ public final class HologramImageCheck {
         });
         add(4, () -> {
             HologramCreatorScreen c = Minecraft.getInstance().screen instanceof HologramCreatorScreen s ? s : null;
-            boolean clicked = c != null && c.devClick("Simple change: Change picture", 0);
+            boolean clicked = c != null && c.devClick("Change: Change picture", 0);
             check("dock offers Change picture on an image part", clicked, c == null ? "no Creator" : String.valueOf(c.devTooltips()));
         });
         add(6, () -> {

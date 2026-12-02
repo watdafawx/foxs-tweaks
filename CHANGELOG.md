@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.83.0
+
+- **Name your parts:** double-click a part in the list (or press F2) to rename it; Esc cancels. Duplicates get a number ("Chest 2"). Names are saved with the hologram.
+- **Tidier settings:** a part's drawer now starts with its own controls (TEXT, PICTURE, 3D MODEL, MOB, ...), then one *SIZE & STRETCH* section with Part size, Stretch W / H / D, Glow and Visible. Controls that do nothing are hidden: no height stretch on a magic circle, no depth stretch on flat pictures, pixel effects and text without a slab, no looks, colour, effects or glow on particles. A magic circle's or effect's own colour pair is now the *Palette* row at the top of COLOUR.
+- **Clearer names:** kind-specific sliders (*Letter size*, *Board width*, *Image height*, *Diameter*, *Effect size*); the top row of the parts list and its bar are called *Whole hologram* everywhere; "layer" is now "part"; text looks are *Styles* (*+ Save style*, *↻ Reload styles*); LOOK FX is *EFFECTS*; the text tab *More* is *Extras*; the effect trigger *Any* is *Always*. *REVEAL* lives on the whole hologram only.
+- **Fits at big GUI scales:** the editor scale defaults to *Auto*, the largest scale that leaves the editor at least 640 x 400 (1920 x 1080 gives 2). **The editor scale setting was reset**: pick it again in the `···` menu if you had set one. The parts list starts at the top and is a little narrower; the bottom bar shrinks to one row when the settings drawer is open but not beside it; the text bar's font picker is one row (◂ font ▸, *All fonts…*).
+- **Music panel:** uses the editor font, scrolls when it does not fit (mouse wheel), and its button says *Back*.
+
 ## 1.82.1
 
 - **Ask before throwing changes away:** Esc or *Cancel* in the hologram editor now asks *Discard your changes?* when something changed (Keep editing / Discard / Save; Esc keeps editing, Enter saves). The *Done* button shows a dot while there are unsaved changes.

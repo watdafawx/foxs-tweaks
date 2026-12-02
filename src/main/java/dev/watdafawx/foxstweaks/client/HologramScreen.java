@@ -822,7 +822,7 @@ public class HologramScreen extends Screen {
             return;
         pushUndo();
         HologramLayer src = this.layers.get(index);
-        HologramLayer copy = src.withOffset(src.offsetX(), src.offsetY() + 0.5F, src.offsetZ());
+        HologramLayer copy = src.withOffset(src.offsetX(), src.offsetY() + 0.5F, src.offsetZ()).withName(copyName(src));
         this.layers.add(index + 1, copy);
         selectLayer(index + 1);
         refresh();
@@ -1728,7 +1728,7 @@ public class HologramScreen extends Screen {
         for (int i = this.layers.size() - 1; i >= 0; i--) {
             HologramLayer src = this.layers.get(i);
             if (uids.contains(src.uid()))
-                this.layers.add(i + 1, src.withOffset(src.offsetX(), src.offsetY() + 0.5F, src.offsetZ()));
+                this.layers.add(i + 1, src.withOffset(src.offsetX(), src.offsetY() + 0.5F, src.offsetZ()).withName(copyName(src)));
         }
         tlEnsureUids();
         List<String> fresh = new ArrayList<>();
@@ -2332,6 +2332,44 @@ public class HologramScreen extends Screen {
         }
         if (this.targetKind == TargetKind.LAYER && this.layers.isEmpty())
             this.targetKind = TargetKind.ROOT;
+        refresh();
+    }
+
+    /**
+     * A name for a copy of {@code src} that no part has yet: "Café Luna" -> "Café Luna 2", "Café Luna 2" -> "Café Luna 3".
+     * Two rows with the same name could not be told apart in the list.
+     */
+    String copyName(HologramLayer src) {
+        String base = src.shortName();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(.*\\S) (\\d{1,3})$").matcher(base);
+        if (m.matches())
+            base = m.group(1);
+        java.util.Set<String> taken = new java.util.HashSet<>();
+        for (HologramLayer l : this.layers)
+            taken.add(l.shortName());
+        for (int n = 2; n < 1000; n++) {
+            String suffix = " " + n;
+            String head = base.length() + suffix.length() > HologramLayer.MAX_NAME
+                    ? base.substring(0, HologramLayer.MAX_NAME - suffix.length()).strip() : base;
+            if (!taken.contains(head + suffix))
+                return head + suffix;
+        }
+        return base;
+    }
+
+    /** Names a part ("" = back to the automatic name); one undo step, nothing when the name does not change. */
+    void creatorRenameLayer(int index, String name) {
+        if (index < 0 || index >= this.layers.size())
+            return;
+        HologramLayer layer = this.layers.get(index);
+        String clean = HologramLayer.cleanName(name);
+        // Typing the automatic name back in (or clearing the box) means "no own name".
+        if (!layer.name().isEmpty() && clean.equals(layer.withName("").shortName()))
+            clean = "";
+        if (clean.equals(layer.name()) || (layer.name().isEmpty() && clean.equals(layer.shortName())))
+            return;
+        pushUndo();
+        this.layers.set(index, layer.withName(clean));
         refresh();
     }
 
@@ -3189,7 +3227,7 @@ public class HologramScreen extends Screen {
             return g == null ? "Group" : "Group " + g.name();
         }
         HologramLayer l = currentLayer();
-        return l == null ? "Layer" : "Layer " + (this.selectedLayer + 1) + " " + l.id();
+        return l == null ? "Part" : "Part " + (this.selectedLayer + 1) + " " + l.id();
     }
 
     List<HologramAudioMod> audioTargetMods() {

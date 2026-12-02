@@ -392,7 +392,7 @@ public final class HologramSimpleFCheck {
             creator().devSetEffects(List.of(HologramEffect.of(HologramEffect.Type.SPIN)));
             creator().devSelectLayer(2);
         });
-        add(4, () -> click("Simple: Glow")); // part 2 glows, the others do not: a "mixed" glow
+        add(4, () -> click("Glow (on/off)")); // part 2 glows, the others do not: a "mixed" glow
         add(4, () -> check("part 2 glows alone", layer(2).fullbright() && !layer(1).fullbright() && !layer(0).fullbright(),
                 layer(0).fullbright() + "," + layer(1).fullbright() + "," + layer(2).fullbright()));
         add(2, () -> {
@@ -411,14 +411,14 @@ public final class HologramSimpleFCheck {
             check("the dock banner also says how many parts take a block setting", dock != null && dock.contains("2 of 3"), String.valueOf(dock));
             check("drawer line: Applies to 2 of 3 parts (this block)", "Applies to 2 of 3 parts (this block)".equals(creator().devAppliesLine()),
                     String.valueOf(creator().devAppliesLine()));
-            check("Size shows the mixed hint while the sizes differ", hint("Simple size"), creator().devTooltips().toString());
-            check("Glow shows the mixed hint while part 2 glows alone", hint("Simple: Glow"), creator().devTooltips().toString());
+            check("Size shows the mixed hint while the sizes differ", hint("Size: "), creator().devTooltips().toString());
+            check("Glow shows the mixed hint while part 2 glows alone", hint("Glow (on/off)"), creator().devTooltips().toString());
             shot("simple-f-banner.png");
         });
 
         // ================= A1. size slider: the primary's factor on every part =================
         add(2, HologramSimpleFCheck::snapPose);
-        add(2, () -> check("drag the Size slider", creator().devDrag("Simple size", 0.5), "no slider"));
+        add(2, () -> check("drag the Size slider", creator().devDrag("Size: ", 0.5), "no slider"));
         add(4, () -> {
             double f1 = layer(1).scale() / SC[1], f0 = layer(0).scale() / SC[0], f2 = layer(2).scale() / SC[2];
             check("size drag: the primary grew", f1 > 1.5, "f1=" + f1);
@@ -426,7 +426,7 @@ public final class HologramSimpleFCheck {
                     nearS(f0, f1) && nearS(f2, f1), "f0=" + f0 + " f1=" + f1 + " f2=" + f2);
             check("size drag: positions unchanged", near(layer(0).offsetX(), OX[0]) && near(layer(1).offsetX(), OX[1]) && near(layer(2).offsetX(), OX[2]),
                     layer(0).offsetX() + "," + layer(1).offsetX() + "," + layer(2).offsetX());
-            check("size drag: the mixed hint still shows (sizes still differ)", hint("Simple size"), "gone");
+            check("size drag: the mixed hint still shows (sizes still differ)", hint("Size: "), "gone");
             scratch = layer(1).scale();
             shot("simple-f-size-drag.png");
         });
@@ -453,11 +453,11 @@ public final class HologramSimpleFCheck {
                 layer(0).scale() + "," + layer(1).scale() + "," + layer(2).scale()));
 
         // ================= A3. glow: the same value on every part =================
-        add(2, () -> click("Simple: Glow"));
+        add(2, () -> click("Glow (on/off)"));
         add(4, () -> {
             check("glow: every part now glows" + (mutation ? " (mutation: must FAIL)" : ""), layer(0).fullbright() && layer(1).fullbright() && layer(2).fullbright(),
                     layer(0).fullbright() + "," + layer(1).fullbright() + "," + layer(2).fullbright());
-            check("glow: the mixed hint is gone once they agree", !hint("Simple: Glow"), "still shown");
+            check("glow: the mixed hint is gone once they agree", !hint("Glow (on/off)"), "still shown");
         });
         add(2, HologramSimpleFCheck::undo);
         add(3, () -> check("glow: one undo puts each part back as it was", !layer(0).fullbright() && !layer(1).fullbright() && layer(2).fullbright(),
@@ -522,10 +522,10 @@ public final class HologramSimpleFCheck {
         add(3, () -> check("tile: one undo brings Pulse back on every part", stacksBack(), stackDump()));
 
         // ================= A8. motion chip =================
-        add(2, () -> click("Simple: Float"));
+        add(2, () -> click("Float (on/off)"));
         add(4, () -> check("float chip (on -> off): Float is off on every part" + (mutation ? " (mutation: must FAIL)" : ""), !has(layer(0), HologramEffect.Type.BOB)
                 && !has(layer(1), HologramEffect.Type.BOB) && !has(layer(2), HologramEffect.Type.BOB), stackDump()));
-        add(2, () -> click("Simple: Float"));
+        add(2, () -> click("Float (on/off)"));
         add(4, () -> check("float chip (off -> on): Float is on every part", has(layer(0), HologramEffect.Type.BOB)
                 && has(layer(1), HologramEffect.Type.BOB) && has(layer(2), HologramEffect.Type.BOB), stackDump()));
         add(2, HologramSimpleFCheck::undo);
@@ -744,7 +744,7 @@ public final class HologramSimpleFCheck {
             log("part 2 glow before the reset: " + layer(2).fullbright() + ", selection " + creator().devSelectionCount()
                     + ", primary " + creator().devSelectedLayerIndex());
             if (layer(2).fullbright())
-                click("Simple: Glow");
+                click("Glow (on/off)");
         });
         add(4, () -> {
             log("part 2 glow after the reset: " + layer(2).fullbright());
@@ -754,7 +754,7 @@ public final class HologramSimpleFCheck {
         add(2, () -> creator().devClickPart(2, true));
         add(2, () -> creator().devClickGroup(gid, true));
         add(4, () -> check("mixed selection restored", creator().devSelectionCount() == 3 && creator().devGroupSelected(gid), String.valueOf(creator().devSelectionCount())));
-        add(2, () -> click("Simple: Glow"));
+        add(2, () -> click("Glow (on/off)"));
         add(4, () -> {
             check("shared glow: the primary part glows", layer(1).fullbright(), "off");
             check("shared glow: the selected group glows too" + (mutation ? " (mutation: must FAIL)" : ""), group().fullbright(), "off");

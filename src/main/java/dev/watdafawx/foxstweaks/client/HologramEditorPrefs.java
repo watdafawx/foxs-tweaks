@@ -29,7 +29,11 @@ public final class HologramEditorPrefs {
     }
 
     private static boolean loaded;
-    private static int guiScale;
+    /**
+     * Auto-fit by default in a real game; dev runs keep the game's scale, because the in-game checks assert text fit at
+     * GUI 2, 3 and 4 and set those through the vanilla option.
+     */
+    private static int guiScale = net.neoforged.fml.loading.FMLLoader.isProduction() ? HologramEditorScale.AUTO : 0;
     private static int uiFont;
     private static int uiFontSize = 1;
     private static final List<Look> looks = new ArrayList<>();
@@ -41,7 +45,7 @@ public final class HologramEditorPrefs {
         return FMLPaths.CONFIGDIR.get().resolve("foxstweaks-hologram-editor.nbt");
     }
 
-    /** The editor's own GUI scale: 0 follows the game, 1-4 is fixed. */
+    /** The editor's own GUI scale: {@link HologramEditorScale#AUTO} fits the window, 0 follows the game, 1-4 is fixed. */
     public static int guiScale() {
         load();
         return guiScale;
@@ -49,7 +53,7 @@ public final class HologramEditorPrefs {
 
     public static void setGuiScale(int scale) {
         load();
-        int v = Math.max(0, Math.min(HologramEditorScale.MAX, scale));
+        int v = Math.max(HologramEditorScale.AUTO, Math.min(HologramEditorScale.MAX, scale));
         if (guiScale != v) {
             guiScale = v;
             save();
@@ -125,8 +129,12 @@ public final class HologramEditorPrefs {
             CompoundTag root = NbtIo.read(f);
             if (root == null)
                 return;
-            if (root.contains("guiScale"))
-                guiScale = Math.max(0, Math.min(HologramEditorScale.MAX, root.getInt("guiScale")));
+            // "editorScale" (1.83.0) replaced "guiScale": an old file always held 0 ("follow the game") even for
+            // players who never chose it, so only a fixed scale someone picked carries over.
+            if (root.contains("editorScale"))
+                guiScale = Math.max(HologramEditorScale.AUTO, Math.min(HologramEditorScale.MAX, root.getInt("editorScale")));
+            else if (root.getInt("guiScale") > 0)
+                guiScale = Math.min(HologramEditorScale.MAX, root.getInt("guiScale"));
             if (root.contains("uiFont"))
                 uiFont = Math.max(0, Math.min(HologramUiFont.NAMES.length - 1, root.getInt("uiFont")));
             if (root.contains("uiFontSize"))
@@ -144,7 +152,7 @@ public final class HologramEditorPrefs {
 
     private static void save() {
         CompoundTag root = new CompoundTag();
-        root.putInt("guiScale", guiScale);
+        root.putInt("editorScale", guiScale);
         root.putInt("uiFont", uiFont);
         root.putInt("uiFontSize", uiFontSize);
         ListTag list = new ListTag();
