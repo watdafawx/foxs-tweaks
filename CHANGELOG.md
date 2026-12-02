@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.82.1
+
+- **Ask before throwing changes away:** Esc or *Cancel* in the hologram editor now asks *Discard your changes?* when something changed (Keep editing / Discard / Save; Esc keeps editing, Enter saves). The *Done* button shows a dot while there are unsaved changes.
+- **Delete in the timeline:** with the timeline open, Delete only deletes keys. With no key picked it says so instead of deleting the selected part.
+- **K only adds a waypoint on *Everything*:** pressing K with a part selected no longer quietly turns a still hologram into a moving one.
+- **Camera:** holding Ctrl (Ctrl+Z, Ctrl+D ...) no longer flies the camera; fast flying moved to Left Alt. Space no longer lifts the camera while the timeline is open (it plays / pauses).
+- **Shortcuts:** B opens the browser for the selected part's kind (block, mob, particle, item; blocks otherwise); H hides a group; G makes a group glow. Esc closes the timeline menu and the curve popover before anything else.
+- **Handles:** gizmo handles under the `···` menu, the timeline menu or the curve popover no longer take clicks; an axis label whose handle is covered is hidden. Scaling with the handles goes down to 0.05 (was stuck at the snap step).
+- **Small fixes:** tooltips wrap instead of running off screen; the hint line matches the handle mode; the timeline line in the drawer also closes the timeline; *Zero position* is greyed out when already at 0, 0, 0; "1 part" caption; the model's *Play* chip says loop / once / ping-pong; a custom curve is called *Custom*; *Size* on Everything goes down to 0.25 like everywhere else; the reach box of text with `[c=..]` tags is no longer twice as wide; the Poster look tile no longer shows a stray `\`.
+
 ## 1.82.0
 
 - **One editor:** the old Studio editor, the Advanced Creator and the browser Web companion are gone. Everything they could do is in the simple Creator, which is now the only hologram editor.

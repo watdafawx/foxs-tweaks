@@ -494,11 +494,56 @@ public final class HologramSimpleHCheck {
         fitsAt(4);
         add(2, () -> guiScale(2));
 
-        // ================= 8. Done, then the server's spec =================
+        // ================= 7b. Delete inside the timeline never removes a part =================
+        add(2, () -> click("Timeline (off)"));
+        add(3, () -> {
+            countBefore = layers().size();
+            creator().devClearKeySelection();
+            key(GLFW.GLFW_KEY_DELETE, 0);
+        });
+        add(3, () -> {
+            check("Delete with the strip open and no key picked keeps every part", layers().size() == countBefore,
+                    layers().size() + " vs " + countBefore);
+            check("Delete with no key picked says why", String.valueOf(creator().devToast()).contains("No key selected"),
+                    String.valueOf(creator().devToast()));
+            click("Timeline (on)");
+        });
+
+        // ================= 7c. Esc with changes asks first =================
+        add(2, () -> HologramCreatorScreen.devDrawer(false)); // Esc closes an open drawer first
+        add(3, () -> {
+            check("editor counts as changed", creator().devDirty(), "clean");
+            key(GLFW.GLFW_KEY_ESCAPE, 0);
+        });
+        add(3, () -> {
+            check("Esc with changes opens the discard prompt", creator() != null && creator().devConfirmDiscard(),
+                    String.valueOf(Minecraft.getInstance().screen));
+            check("prompt shows Keep editing", creator().devHasTooltip("Keep editing"), "controls=" + creator().devTooltips());
+            shot("simple-h-discard.png");
+            creator().devClick("Timeline (off)", 0); // lands on the bar under the prompt
+            check("other controls are dead under the prompt", !creator().devTimelineOpen() && creator().devConfirmDiscard(),
+                    "timeline=" + creator().devTimelineOpen());
+            key(GLFW.GLFW_KEY_ESCAPE, 0);
+        });
+        add(3, () -> {
+            check("Esc in the prompt keeps editing", creator() != null && !creator().devConfirmDiscard(), String.valueOf(Minecraft.getInstance().screen));
+            click("Cancel:");
+        });
+        add(3, () -> {
+            check("Cancel with changes opens the prompt too", creator() != null && creator().devConfirmDiscard(), "no prompt");
+            click("Keep editing");
+        });
+        add(3, () -> {
+            check("Keep editing closes the prompt", creator() != null && !creator().devConfirmDiscard(), "still up");
+            key(GLFW.GLFW_KEY_ESCAPE, 0);
+        });
+
+        // ================= 8. Enter in the prompt saves, then the server's spec =================
         add(6, () -> {
             clientSummary = summary(creator().editor().current());
             log("client spec:\n" + clientSummary);
-            click("Save and close");
+            check("prompt up before Enter", creator().devConfirmDiscard(), "no prompt");
+            key(GLFW.GLFW_KEY_ENTER, 0);
         });
         add(10, () -> {
             String server = onServer(player -> Holograms.list(player.serverLevel()).stream()

@@ -475,8 +475,12 @@ public final class HologramTextRenderer {
                     if (nl > 0)
                         first = first.substring(0, nl);
                 }
-                if (first.length() > 14)
-                    first = first.substring(0, 14).trim();
+                // Cut each line on its own: a cut across "\n" (per-line looks keep every line) left a literal "\".
+                String[] parts = first.split("\\\\n", -1);
+                for (int i = 0; i < parts.length; i++)
+                    if (parts[i].length() > 14)
+                        parts[i] = parts[i].substring(0, 14).trim();
+                first = String.join("\\n", parts);
                 b = bake(new Cfg(HologramLayer.text(first, m, 0.0F)), 64, 0);
             } catch (Exception | LinkageError e) {
                 FAILED.add("pv:" + key);

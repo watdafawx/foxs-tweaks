@@ -134,8 +134,8 @@ public final class HologramText {
         float ls = num(p, "ls", 1.0F, 0.8F, 2.0F);
         String[] lines = layer.id().split("\\\\n", -1);
         int longest = 1;
-        for (String l : lines)
-            longest = Math.max(longest, l.length());
+        for (String l : lines) // tags like [c=FF3030] are not letters: counting them doubled the outline's width
+            longest = Math.max(longest, HologramTextMarkup.strip(l).length());
         boolean matrix = !"".equals(p.getOrDefault("matrix", "")) && !"none".equals(p.get("matrix"));
         // The game's own font ("mc") is 8 px tall with 5 px letters and a 1 px gap: a little narrower than the OS fonts.
         float perChar = matrix ? 0.7F : "mc".equals(p.get("font")) ? ("1".equals(p.get("b")) ? 0.68F : 0.6F) : 0.62F;

@@ -1208,7 +1208,7 @@ public class HologramScreen extends Screen {
         for (var e : this.multiStart.entrySet()) {
             float[] s = e.getValue();
             float ox = Mth.clamp(s[0] + dx, -16.0F, 16.0F), oy = Mth.clamp(s[1] + dy, -16.0F, 16.0F), oz = Mth.clamp(s[2] + dz, -16.0F, 16.0F);
-            float sc = Mth.clamp(s[6] * factor, 0.25F, 8.0F);
+            float sc = Mth.clamp(s[6] * factor, 0.05F, 8.0F); // each part/group clamps to its own minimum
             if (e.getKey().startsWith("L:")) {
                 int i = indexOfUid(e.getKey().substring(2));
                 if (i >= 0)

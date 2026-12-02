@@ -285,7 +285,9 @@ final class HologramGizmo {
                     continue;
                 int color = axis == active ? HOT_COLOR : AXIS_COLORS[axis];
                 graphics.fill(tx - 3, ty - 3, tx + 4, ty + 4, color);
-                graphics.drawString(font, AXIS_LABELS[axis], tx + 5, ty - 4, color, true);
+                // The label pokes out past the tip: skip it when its far end is under a panel or popover too.
+                if (!covered(tx + 5 + font.width(AXIS_LABELS[axis]), ty))
+                    graphics.drawString(font, AXIS_LABELS[axis], tx + 5, ty - 4, color, true);
             }
 
             Vector2d c = project(center, screenW, screenH);
@@ -426,9 +428,11 @@ final class HologramGizmo {
             }
             double next = this.startScale * factor;
             double snap = free ? 0.0 : 0.25 * stepMult;
-            if (snap > 0.0)
-                next = Math.rint(next / snap) * snap;
-            target.setScale(Mth.clamp((float) next, 0.25F, 8.0F));
+            if (snap > 0.0 && next >= snap * 0.5)
+                next = Math.max(snap, Math.rint(next / snap) * snap); // below one step, small parts scale freely
+            // The target clamps to its own range (part 0.05, group 0.1, whole hologram 0.25); 0.25 here snapped a
+            // 0.1x part up the moment it was touched.
+            target.setScale(Mth.clamp((float) next, 0.05F, 8.0F));
         }
     }
 }

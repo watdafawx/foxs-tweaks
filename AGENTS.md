@@ -1236,6 +1236,15 @@ water spreads into air, so test scenes must wall it in. `runHologramStructureChe
 waterlogged scene against the real build (99% water / 98% lava pixel overlap) and benchmarks a half-water 16³ (~65 µs,
 0 rebuilds). Not verified: shader packs on fluids, modded fluid renderers, fluid faces at the structure boundary.
 
+**Closing and keys (1.82.1).** Esc / *Cancel* go through `HologramCreatorScreen#requestCancel`: with changes since open
+(`creatorChangedSinceOpen`) it raises the discard prompt (`confirmDiscard`; its hits are `modal`, every other hit and key is
+dead while it is up; Esc = keep editing, Enter = save). `onClose()` itself still cancels at once, so checks that call it
+close directly. Esc order: text boxes, gizmo drag, timeline menu, curve popover, side panel, drawer, then the prompt.
+`gizmoCovered` must list every popover rect (`···` menu, `tlMenu`, curve popover, prompt). With the strip open Delete
+is always consumed (keys only). K adds a waypoint only on the root. Camera: Ctrl held = no flying (shortcuts), Left Alt =
+fast, Space is a timeline shortcut while the strip is open (`HologramCamera.setSpaceIsShortcut`). Covered by section 7b/7c
+of `runHologramSimpleHCheck`.
+
 **The old editors are gone (1.82.0).** The Studio (`HologramScreen` as a screen of its own), the Advanced Creator and the
 browser Web companion (`client/web/*`, `web/`, protocol doc) were removed once the simple Creator had every feature
 they had. `HologramScreen` stays as the Creator's state object (undo, preview, network, gizmo, camera) and is never

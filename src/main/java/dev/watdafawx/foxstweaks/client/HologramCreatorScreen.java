@@ -136,6 +136,8 @@ public final class HologramCreatorScreen extends Screen {
         @Nullable String tooltip;
         /** Pressing it is not an edit: no undo step (scrubbing, selecting). */
         boolean noUndo;
+        /** Part of the discard prompt: the only hits that answer while it is up. */
+        boolean modal;
         /** Set on a slider's value text: the slider's label, so a dev check can find the number box's trigger. */
         @Nullable String numLabel;
         /** Vertical clip the hit was drawn under: a row half scrolled out must not steal clicks below it. */
@@ -378,16 +380,87 @@ public final class HologramCreatorScreen extends Screen {
         ensureWheelTexture();
     }
 
+    /** "Discard your changes?" is up; it is modal. */
+    private boolean confirmDiscard;
+    /** The editor holds something other than what was opened; refreshed per tick (building the spec is not free). */
+    private boolean dirty;
+
     @Override
     public void tick() {
         super.tick();
         this.editor.creatorTick();
+        this.dirty = this.editor.creatorChangedSinceOpen();
     }
 
     @Override
     public void onClose() {
-        // Esc / close = Cancel: drops local edits and ends the camera.
+        // Programmatic close = Cancel: drops local edits and ends the camera. Esc and the Cancel button ask first
+        // (requestCancel) when there is something to lose.
         this.editor.cancelAndClose();
+    }
+
+    /** Cancel / Esc: closes straight away when nothing changed, else asks whether to throw the changes away. */
+    private void requestCancel() {
+        if (this.editor.creatorChangedSinceOpen()) {
+            this.barMenu = false;
+            this.confirmDiscard = true;
+        } else {
+            this.editor.cancelAndClose();
+        }
+    }
+
+    public boolean devConfirmDiscard() {
+        return this.confirmDiscard;
+    }
+
+    public boolean devDirty() {
+        return this.dirty;
+    }
+
+    public void devClearKeySelection() {
+        tlClearSelection();
+    }
+
+    /** The discard prompt, drawn over everything with its own hits marked modal. */
+    private void renderConfirmDiscard(GuiGraphics g, int mx, int my) {
+        if (!this.confirmDiscard)
+            return;
+        g.fill(0, 0, this.width, this.height, 0x90000000);
+        String title = "Discard your changes?";
+        String sub = "Closing without saving throws away what you changed since you opened the editor.";
+        String[] labels = { "Keep editing", "Discard", "✔ Save" };
+        int bw = 0;
+        for (String l : labels)
+            bw = Math.max(bw, this.font.width(l) + 16);
+        int rowW = bw * 3 + 12;
+        int w = Math.min(this.width - 24, Math.max(rowW + 20, Math.min(300, this.font.width(sub) + 20)));
+        List<net.minecraft.util.FormattedCharSequence> lines = this.font.split(Component.literal(sub), w - 20);
+        int h = 14 + 12 + lines.size() * 10 + 10 + 15 + 10;
+        int x = (this.width - w) / 2, y = (this.height - h) / 2;
+        panel(g, x, y, w, h);
+        g.drawString(this.font, title, x + 10, y + 10, TEXT, false);
+        int ty = y + 26;
+        for (var line : lines) {
+            g.drawString(this.font, line, x + 10, ty, MUTED, false);
+            ty += 10;
+        }
+        int by = ty + 8;
+        int bx = x + (w - rowW) / 2;
+        Hit keep = button(g, mx, my, bx, by, bw, 15, labels[0], false, true, () -> this.confirmDiscard = false);
+        keep.tooltip = "Keep editing (Esc)";
+        keep.modal = true;
+        Hit discard = button(g, mx, my, bx + bw + 6, by, bw, 15, labels[1], false, true, () -> {
+            this.confirmDiscard = false;
+            this.editor.cancelAndClose();
+        });
+        discard.tooltip = "Discard: close and throw the changes away";
+        discard.modal = true;
+        Hit save = primaryButton(g, mx, my, bx + (bw + 6) * 2, by, bw, 15, labels[2], () -> {
+            this.confirmDiscard = false;
+            this.editor.saveAndClose();
+        });
+        save.tooltip = "Save and close (Enter)";
+        save.modal = true;
     }
 
     @Override
@@ -423,7 +496,8 @@ public final class HologramCreatorScreen extends Screen {
         HologramCamera.setAnchor(this.editor.creatorTargetCenter());
         HologramCamera.setMovementBlocked(this.hexBox.isFocused() || this.textBox.isFocused() || this.groupBox.isFocused()
                 || this.numberBox.isFocused() || (this.tlBox != null && this.tlBox.isFocused()) || this.activeDrag != null
-                || this.editor.creatorGizmoDragging() || insidePanels(mx, my));
+                || this.editor.creatorGizmoDragging() || insidePanels(mx, my) || this.confirmDiscard);
+        HologramCamera.setSpaceIsShortcut(this.tlOpen);
         renderBackground(g, mx, my, pt);
         renderSimple(g, mx, my, pt);
     }
@@ -563,10 +637,17 @@ public final class HologramCreatorScreen extends Screen {
                 sidePanel(g, mx, my);
             if (drawer)
                 renderRight(g, mx, my);
-            String hint = "Drag arrows: move · drag world: look around · scroll: zoom";
-            int hw = this.font.width(hint);
             int midL = this.leftX + this.leftW + 6;
             int midR = (this.rightW > 0 ? this.rightX : this.width) - 6;
+            // Say what the handles do right now; with them off there are no arrows to drag.
+            HologramGizmo.Mode gm = this.editor.creatorGizmoMode();
+            String lead = gm == HologramGizmo.Mode.OFF ? "1-3: handles" : "Drag handles: " + gm.label.toLowerCase(Locale.ROOT);
+            String hint = lead + " · drag world: look · WASD: fly · scroll: zoom · F: frame";
+            if (this.font.width(hint) > midR - midL)
+                hint = lead + " · drag: look · WASD · F: frame";
+            if (this.font.width(hint) > midR - midL)
+                hint = lead;
+            int hw = this.font.width(hint);
             if (hw <= midR - midL) {
                 int hx = midL + (midR - midL - hw) / 2;
                 g.fill(hx - 5, this.panelTop + 2, hx + hw + 5, this.panelTop + 14, 0x900D1117);
@@ -601,10 +682,19 @@ public final class HologramCreatorScreen extends Screen {
             g.fill(tx - 6, ty - 3, tx + tw + 6, ty + 11, 0xE0201018);
             g.drawString(this.font, this.toast, tx, ty, GOLD, false);
         }
+        if (this.confirmDiscard) {
+            g.pose().pushPose();
+            g.pose().translate(0.0F, 0.0F, 300.0F); // over the text boxes super.render just drew
+            renderConfirmDiscard(g, mx, my);
+            g.pose().popPose();
+        }
         for (int i = this.hits.size() - 1; i >= 0; i--) {
             Hit h = this.hits.get(i);
+            if (this.confirmDiscard && !h.modal)
+                continue;
             if (h.tooltip != null && h.contains(mx, my) && this.activeDrag == null) {
-                g.renderTooltip(this.font, Component.literal(h.tooltip), mx, my);
+                // Wrapped: one long line ran off both edges of the screen at GUI scale 3-4.
+                g.renderTooltip(this.font, this.font.split(Component.literal(h.tooltip), Math.max(120, Math.min(240, this.width - 24))), mx, my);
                 break;
             }
         }
@@ -621,7 +711,20 @@ public final class HologramCreatorScreen extends Screen {
             return true;
         if (this.rightW > 0 && x >= this.rightX)
             return true;
+        // Popovers drawn over the world: the handles' axis labels were drawn on top of the "···" menu.
+        if (this.confirmDiscard)
+            return true;
+        if (this.barMenu && inRect(x, y, this.barMenuX - 1, this.barMenuY - 1, this.barMenuW + 3, this.barMenuH + 2))
+            return true;
+        if (this.tlOpen && this.tlMenu != null && inRect(x, y, this.tlMenuX, this.tlMenuY, this.tlMenuW, this.tlMenuH))
+            return true;
+        if (this.tlOpen && this.tlCurveOpen && inRect(x, y, this.tlCurvePX, this.tlCurvePY, this.tlCurvePW, this.tlCurvePH))
+            return true;
         return insideSimple(x, y);
+    }
+
+    private static boolean inRect(double x, double y, int rx, int ry, int rw, int rh) {
+        return x >= rx && x < rx + rw && y >= ry && y < ry + rh;
     }
 
     private boolean gizmoChipShown;
@@ -731,7 +834,12 @@ public final class HologramCreatorScreen extends Screen {
         int rx = this.width - 6;
         int doneW = barW("✔ Done", compact);
         rx -= doneW;
-        primaryButton(g, mx, my, rx, y, doneW, 15, "✔ Done", this.editor::saveAndClose).tooltip = "Save and close (Ctrl+S)";
+        primaryButton(g, mx, my, rx, y, doneW, 15, "✔ Done", this.editor::saveAndClose).tooltip = this.dirty
+                ? "Save and close (Ctrl+S). You have unsaved changes." : "Save and close (Ctrl+S). Nothing changed yet.";
+        if (this.dirty) {
+            // unsaved marker: a small gold dot in the button's corner
+            g.fill(rx + doneW - 5, y + 2, rx + doneW - 2, y + 5, GOLD);
+        }
         if (cards) {
             int cw = this.font.width(this.addOpen ? "Back" : "Cancel") + 14;
             rx -= cw + 4;
@@ -739,14 +847,14 @@ public final class HologramCreatorScreen extends Screen {
                 if (this.addOpen)
                     this.addOpen = false;
                 else
-                    this.editor.cancelAndClose();
+                    requestCancel();
             }).tooltip = this.addOpen ? "Back to the editor (Esc)" : "Close without saving (Esc)";
             return;
         }
         int aw = barW(barLabel("Cancel", compact), compact);
         rx -= aw + 4;
-        button(g, mx, my, rx, y, aw, 15, barLabel("Cancel", compact), false, true, this.editor::cancelAndClose)
-                .tooltip = "Cancel: close without saving (Esc)";
+        button(g, mx, my, rx, y, aw, 15, barLabel("Cancel", compact), false, true, this::requestCancel)
+                .tooltip = "Cancel: close without saving (Esc). Asks first when something changed.";
         String setLabel = barLabel(compact ? "Settings" : "All settings", compact);
         int sw = barW(setLabel, compact);
         rx -= sw + 4;
@@ -1776,10 +1884,11 @@ public final class HologramCreatorScreen extends Screen {
             g.drawString(this.font, "Drag the arrows to move all parts", x + 70, y + 3, FAINT, false);
             y += ROW + 4;
             float s = this.editor.creatorTargetScale();
-            y = slider(g, mx, my, x, y, w, "Size", String.format(Locale.ROOT, "%.2f×", s), (s - 0.1F) / 3.9F, ACCENT, false,
-                    v -> this.editor.creatorSetTargetScale(round(0.1F + (float) v * 3.9F, 0.05F)),
-                    d -> this.editor.creatorSetTargetScale(Mth.clamp(this.editor.creatorTargetScale() + (float) d * wheelStep(0.05F), 0.05F, 8.0F)),
-                    "Simple size: the whole hologram. Drag or scroll.", targetScaleNum(0.05));
+            // The whole hologram's scale is 0.25..8 (HologramSpec); the bar used to start at 0.1 and snap back.
+            y = slider(g, mx, my, x, y, w, "Size", String.format(Locale.ROOT, "%.2f×", s), (s - 0.25F) / 3.75F, ACCENT, false,
+                    v -> this.editor.creatorSetTargetScale(round(0.25F + (float) v * 3.75F, 0.05F)),
+                    d -> this.editor.creatorSetTargetScale(Mth.clamp(this.editor.creatorTargetScale() + (float) d * wheelStep(0.05F), 0.25F, 8.0F)),
+                    "Simple size: the whole hologram. Drag or scroll.", targetScaleNum(0.25));
             // Attach to the player lives here too: the drawer has the presets, scale and first-person options.
             var attach = this.editor.creatorAttach();
             int gap = 4;
@@ -2540,9 +2649,11 @@ public final class HologramCreatorScreen extends Screen {
             {
                 // The simple editor has its own timeline strip: the note opens it.
                 // Whole wordings only: the hint goes first, then the summary, so nothing ends mid-word.
-                String label = "◆ Timeline ▸";
-                for (String variant : new String[] { "◆ Timeline " + timeline + " · open ▸", "◆ Timeline " + timeline,
-                        "◆ Timeline ▸" }) {
+                // While the strip is open the note closes it (it used to keep saying "open" and do nothing new).
+                String act = this.tlOpen ? " · close ▾" : " · open ▸";
+                String label = "◆ Timeline " + (this.tlOpen ? "▾" : "▸");
+                for (String variant : new String[] { "◆ Timeline " + timeline + act, "◆ Timeline " + timeline,
+                        label }) {
                     if (this.font.width(variant) <= w - 16) {
                         label = variant;
                         break;
@@ -2550,8 +2661,9 @@ public final class HologramCreatorScreen extends Screen {
                 }
                 g.drawString(this.font, label, x + 8, footY - 12, 0xFFE0B860, false);
                 Hit open = hit(x + 8, footY - 13, w - 16, 10);
-                open.tooltip = "Timeline: keyframes are edited in the Timeline strip (◆ Timeline under the parts list). Click to open it.";
-                open.click = () -> tlSetOpen(true);
+                open.tooltip = "Timeline: keyframes are edited in the Timeline strip (◆ Timeline under the parts list). Click to "
+                        + (this.tlOpen ? "close" : "open") + " it.";
+                open.click = () -> tlSetOpen(!this.tlOpen);
             }
         }
         int viewH = clipBottom - clipTop;
@@ -2677,7 +2789,8 @@ public final class HologramCreatorScreen extends Screen {
         for (HologramLayer l : this.editor.creatorLayers())
             if (gid.equals(l.groupId()))
                 count++;
-        String cap = count + (count == 1 ? " part" : " parts") + " move, turn and glow together";
+        String cap = count == 1 ? "1 part: moves, turns and glows with the group"
+                : count + " parts move, turn and glow together";
         boolean banner = this.editor.creatorSelectionCount() > 1;
         if (banner) {
             drawMultiBanner(g, mx, my, x, y + 1, w, "drawer banner", false);
@@ -2938,7 +3051,8 @@ public final class HologramCreatorScreen extends Screen {
             }).tooltip = "Click to cycle the model's animations";
             y += ROW + 2;
             int cw = (w - 4) / 2;
-            chip(g, mx, my, x, y, cw, "Loop: " + m.playback().name().toLowerCase(Locale.ROOT), false, () -> {
+            chip(g, mx, my, x, y, cw, "Play: " + m.playback().name().toLowerCase(Locale.ROOT).replace("pingpong", "ping-pong"),
+                    m.playback() != HologramImage.Playback.LOOP, () -> {
                 var all = HologramImage.Playback.values();
                 var next = all[Math.floorMod(m.playback().ordinal() + dir(), all.length)];
                 this.editor.creatorPushUndo();
@@ -3814,10 +3928,11 @@ public final class HologramCreatorScreen extends Screen {
                     new Num(min, max, v, nv -> this.editor.creatorSetPlace(idx, (float) nv)));
         }
         boolean can = this.editor.creatorCanZero();
-        chip(g, mx, my, x, y, w, "Zero position", false, () -> {
+        // Greyed out when already at 0, 0, 0: an active-looking chip that did nothing read as broken.
+        button(g, mx, my, x, y, w, ROW - 1, "Zero position", false, can, () -> {
             if (can)
                 this.editor.creatorZeroPlace();
-        }).tooltip = "Put the offset back at 0, 0, 0";
+        }).tooltip = can ? "Put the offset back at 0, 0, 0" : "Zero position: already at 0, 0, 0";
         return y + ROW + 2;
     }
 
@@ -4928,6 +5043,17 @@ public final class HologramCreatorScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
+        if (this.confirmDiscard) {
+            // Modal: only the prompt's own buttons answer; a click anywhere else is swallowed.
+            for (int i = this.hits.size() - 1; i >= 0; i--) {
+                Hit h = this.hits.get(i);
+                if (h.modal && h.click != null && h.contains(mx, my) && button == 0) {
+                    h.click.run();
+                    break;
+                }
+            }
+            return true;
+        }
         if (this.numberBox.visible && this.numberBox.isMouseOver(mx, my)) {
             setFocused(this.numberBox);
             this.numberBox.setFocused(true);
@@ -5185,6 +5311,29 @@ public final class HologramCreatorScreen extends Screen {
             }
             return super.keyPressed(key, scan, mods);
         }
+        if (this.confirmDiscard) {
+            // The discard prompt is modal: Esc keeps editing, Enter saves, everything else is swallowed.
+            if (key == GLFW.GLFW_KEY_ESCAPE)
+                this.confirmDiscard = false;
+            else if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER)
+                this.editor.saveAndClose();
+            return true;
+        }
+        // Esc undoes the most transient thing first: a drag in progress, then a timeline popover, then panels.
+        if (key == GLFW.GLFW_KEY_ESCAPE && !this.textBox.isFocused()) {
+            if (this.editor.creatorGizmoDragging()) {
+                this.editor.creatorGizmoCancel();
+                return true;
+            }
+            if (this.tlOpen && this.tlMenu != null) {
+                this.tlMenu = null;
+                return true;
+            }
+            if (this.tlOpen && this.tlCurveOpen) {
+                this.tlCurveOpen = false;
+                return true;
+            }
+        }
         if (key == GLFW.GLFW_KEY_ESCAPE && !this.textBox.isFocused() && (this.simpleLooks || this.simpleFonts)) {
             closeSide();
             return true;
@@ -5269,21 +5418,55 @@ public final class HologramCreatorScreen extends Screen {
             return true;
         }
         if (key == GLFW.GLFW_KEY_B && !hasControlDown()) {
-            this.editor.creatorOpenPicker(this);
+            // B browses for what the selected part is: blocks for a block, mobs for a mob, and so on.
+            HologramLayer l = this.editor.creatorRootSelected() || this.editor.creatorSelectedGroup() != null ? null : selectedLayer();
+            int mode = l == null ? -1 : switch (l.kind()) {
+                case BLOCK -> HologramScreen.PICK_BLOCKS;
+                case ENTITY -> HologramScreen.PICK_ENTITIES;
+                case PARTICLE -> HologramScreen.PICK_PARTICLES;
+                case ITEM -> HologramScreen.PICK_ITEMS;
+                default -> -1;
+            };
+            // Anything else (text, picture, the whole hologram, a group) browses blocks, as B always did.
+            this.editor.creatorOpenPicker(this, mode >= 0 ? mode : HologramScreen.PICK_BLOCKS);
             return true;
         }
         if (key == GLFW.GLFW_KEY_H && !hasControlDown()) {
+            String gid = this.editor.creatorSelectedGroup();
+            if (gid != null) {
+                // Same as the group's eye: keys visibility while the timeline is open.
+                if (this.tlOpen) {
+                    tlKeyVisibleGroup(gid);
+                } else {
+                    this.editor.creatorToggleGroupEye(gid);
+                    toast("Toggled group visibility");
+                }
+                return true;
+            }
             int sel = this.editor.creatorSelectedLayer();
             List<HologramLayer> layers = this.editor.creatorLayers();
             if (!this.editor.creatorRootSelected() && sel >= 0 && sel < layers.size()) {
-                boolean wasVis = layers.get(sel).visible();
-                this.editor.creatorPushUndo();
-                this.editor.creatorUpdateLayer(sel, l -> l.withVisible(!l.visible()));
-                toast(wasVis ? "Layer hidden" : "Layer visible");
+                // Same as the part's eye button: keys visibility while the timeline is open, else the whole selection.
+                if (this.tlOpen) {
+                    tlKeyVisible(sel);
+                } else {
+                    boolean wasVis = layers.get(sel).visible();
+                    this.editor.creatorToggleLayerEye(sel);
+                    toast(wasVis ? "Hidden" : "Visible");
+                }
                 return true;
             }
         }
         if (key == GLFW.GLFW_KEY_G && !hasControlDown()) {
+            String gid = this.editor.creatorSelectedGroup();
+            HologramGroup group = gid == null ? null : groupById(this.editor.creatorGroups(), gid);
+            if (group != null) {
+                boolean wasGlow = group.fullbright();
+                this.editor.creatorPushUndo();
+                this.editor.creatorUpdateGroup(gid, gr -> gr.withFullbright(!gr.fullbright()));
+                toast(wasGlow ? "Glow off" : "Glow on");
+                return true;
+            }
             int sel = this.editor.creatorSelectedLayer();
             List<HologramLayer> layers = this.editor.creatorLayers();
             if (!this.editor.creatorRootSelected() && sel >= 0 && sel < layers.size()) {
@@ -5299,7 +5482,9 @@ public final class HologramCreatorScreen extends Screen {
             toast(HologramRenderer.isPaused() ? "Paused" : "Playing");
             return true;
         }
-        if (key == GLFW.GLFW_KEY_K && !hasControlDown()) {
+        // K adds a path waypoint only while the whole hologram (whose PATH it is) is selected; on a part it did nothing
+        // visible there and quietly turned a still hologram into a moving one.
+        if (key == GLFW.GLFW_KEY_K && !hasControlDown() && this.editor.creatorRootSelected()) {
             this.editor.creatorAddPathPoint();
             var next = this.editor.creatorPath();
             toast("Added waypoint #" + (next == null ? 1 : next.points().size()));
@@ -5334,6 +5519,10 @@ public final class HologramCreatorScreen extends Screen {
                 this.minecraft.tell(() -> this.minecraft.setScreen(new HologramChatScreen("/", this)));
                 return true;
             }
+        }
+        if (key == GLFW.GLFW_KEY_ESCAPE && !this.startOpen && !this.addOpen) {
+            requestCancel();
+            return true;
         }
         return super.keyPressed(key, scan, mods);
     }
@@ -5692,7 +5881,7 @@ public final class HologramCreatorScreen extends Screen {
             case EASE_IN -> "Ease in";
             case EASE_OUT -> "Ease out";
             case EASE_IN_OUT -> "Smooth";
-            case CUBIC -> "Curve";
+            case CUBIC -> "Custom"; // was "Curve", which read "Curve: Curve" in the popover title
             case BOUNCE -> "Bounce";
             case ELASTIC -> "Elastic";
         };
@@ -7214,6 +7403,8 @@ public final class HologramCreatorScreen extends Screen {
     // ---- curve popover
 
     private int tlCurveGX, tlCurveGY, tlCurveGW, tlCurveGH;
+    /** The curve popover's own box, for {@link #gizmoCovered}. */
+    private int tlCurvePX, tlCurvePY, tlCurvePW, tlCurvePH;
     private static final float TL_CURVE_LO = -0.5F, TL_CURVE_HI = 1.5F;
 
     private void tlCurvePopover(GuiGraphics g, int mx, int my, HologramTimeline tl) {
@@ -7242,6 +7433,10 @@ public final class HologramCreatorScreen extends Screen {
         ph = 14 + chipRows * ROW + 4 + gh + 6 + 2 * (ROW + 1) + 2;
         int px = Mth.clamp(this.dockX + this.dockW - pw - 6, 4, this.width - pw - 4);
         int py = Math.max(4, this.dockY - ph - 4);
+        this.tlCurvePX = px;
+        this.tlCurvePY = py;
+        this.tlCurvePW = pw;
+        this.tlCurvePH = ph;
         panel(g, px, py, pw, ph);
         Hit bg = hit(px, py, pw, ph);
         bg.noUndo = true;
@@ -7555,8 +7750,12 @@ public final class HologramCreatorScreen extends Screen {
         }
         HologramTimeline tl = tlBase();
         boolean any = !tlSelection(tl).isEmpty();
-        if ((key == GLFW.GLFW_KEY_DELETE || key == GLFW.GLFW_KEY_BACKSPACE) && any) {
-            tlDeleteSelection();
+        if (key == GLFW.GLFW_KEY_DELETE || key == GLFW.GLFW_KEY_BACKSPACE) {
+            // With the strip open, Delete only ever deletes keys: falling through would remove the selected part.
+            if (any)
+                tlDeleteSelection();
+            else
+                toast("No key selected · close the timeline to delete parts");
             return true;
         }
         if (ctrl && key == GLFW.GLFW_KEY_C && any) {

@@ -30,7 +30,7 @@ public final class HologramEditorScale {
     public static boolean isEditor(Screen s) {
         return s instanceof HologramChatScreen || s instanceof HologramPickerScreen
                 || s instanceof HologramAssetScreen || s instanceof HologramTrimScreen
-                || s instanceof HologramCreatorScreen
+                || s instanceof HologramCreatorScreen || s instanceof HologramNearbyScreen
                 || s instanceof HologramAudioScreen || s instanceof HologramAudioSettingsScreen;
     }
 

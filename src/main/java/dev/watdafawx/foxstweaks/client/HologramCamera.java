@@ -27,6 +27,12 @@ public final class HologramCamera {
     private static float pitch;
     private static long lastFrameNanos;
     private static boolean movementBlocked;
+    /** Space plays/pauses the timeline while its strip is open, so it does not also lift the camera. */
+    private static boolean spaceIsShortcut;
+
+    public static void setSpaceIsShortcut(boolean shortcut) {
+        spaceIsShortcut = shortcut;
+    }
 
     private HologramCamera() {
     }
@@ -214,6 +220,10 @@ public final class HologramCamera {
         if (window == null || !(mc.screen instanceof HologramCreatorScreen))
             return;
         long handle = window.getWindow();
+        // Ctrl+S / Ctrl+D / Ctrl+Z are editor shortcuts: holding Ctrl must not fly the camera at the same time.
+        if (GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_LEFT_CONTROL) == GLFW.GLFW_PRESS
+                || GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_RIGHT_CONTROL) == GLFW.GLFW_PRESS)
+            return;
 
         double fwd = 0.0;
         double strafe = 0.0;
@@ -226,7 +236,7 @@ public final class HologramCamera {
             strafe += 1.0;
         if (GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_A) == GLFW.GLFW_PRESS)
             strafe -= 1.0;
-        if (GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_SPACE) == GLFW.GLFW_PRESS
+        if ((!spaceIsShortcut && GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_SPACE) == GLFW.GLFW_PRESS)
                 || GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_E) == GLFW.GLFW_PRESS)
             vert += 1.0;
         if (GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_LEFT_SHIFT) == GLFW.GLFW_PRESS
@@ -238,8 +248,8 @@ public final class HologramCamera {
 
         Vec3 dir = forward().scale(fwd).add(right().scale(strafe)).add(0.0, vert, 0.0);
         if (dir.lengthSqr() > 1.0E-6) {
-            double speed = GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_LEFT_CONTROL) == GLFW.GLFW_PRESS
-                    ? FLY_SPEED * 2.0 : FLY_SPEED;
+            double speed = GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_LEFT_ALT) == GLFW.GLFW_PRESS
+                    ? FLY_SPEED * 2.0 : FLY_SPEED; // Alt = fast (Ctrl belongs to the shortcuts)
             moveBy(dir.normalize().scale(speed * dt));
         }
     }
