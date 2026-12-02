@@ -1742,7 +1742,7 @@ public final class HologramCreatorScreen extends Screen {
         boolean text = !this.editor.creatorRootSelected() && this.editor.creatorSelectedGroup() == null
                 && layer != null && layer.kind() == HologramLayer.Kind.TEXT;
         this.dockH = text ? 8 + 15 + 4 + 32 + 4 + fontRows(this.dockW - 16) * (ROW + 1) + 1 + ROW + 2 + ROW + 6 + (motionOwnRow(this.dockW - 16) ? ROW + 2 : 0)
-                : this.editor.creatorRootSelected() ? 8 + ROW + 4 + ROW + 4 : 8 + ROW + 4 + ROW + 4 + ROW + 6;
+                : this.editor.creatorRootSelected() ? 8 + ROW + 4 + ROW + 4 + ROW + 4 : 8 + ROW + 4 + ROW + 4 + ROW + 6;
         this.dockH += multiBannerHeight();
         this.dockY = this.height - 8 - this.dockH;
     }
@@ -1890,6 +1890,28 @@ public final class HologramCreatorScreen extends Screen {
                     v -> this.editor.creatorSetTargetScale(round(0.1F + (float) v * 3.9F, 0.05F)),
                     d -> this.editor.creatorSetTargetScale(Mth.clamp(this.editor.creatorTargetScale() + (float) d * wheelStep(0.05F), 0.05F, 8.0F)),
                     "Simple size: the whole hologram. Drag or scroll.", targetScaleNum(0.05));
+            // Attach to the player lives here too: the drawer has the presets, scale and first-person options.
+            var attach = this.editor.creatorAttach();
+            int gap = 4;
+            int moreW = this.font.width("More ▸") + 14;
+            int boneW = attach == null ? 0 : (w - moreW - gap * 2) * 2 / 5;
+            int attachW = w - moreW - gap - (attach == null ? 0 : boneW + gap);
+            String attachLabel = attach == null ? "Attach to me" : "Attached: " + (attach.playerName().isEmpty() ? "Player" : attach.playerName());
+            chip(g, mx, my, x, y, attachW, ellipsize(attachLabel, attachW - 10), attach != null, this.editor::creatorToggleAttachSelf)
+                    .tooltip = attach == null
+                    ? "Attach to me: the hologram follows you across dimensions and relogs (hides when offline)."
+                    : "Click to detach back into the world at your position.";
+            int cx2 = x + attachW + gap;
+            if (attach != null) {
+                chip(g, mx, my, cx2, y, boneW, ellipsize("Bone: " + attach.follow().label, boneW - 10), true,
+                        this.editor::creatorCycleAttachFollow)
+                        .tooltip = "Follow Position, Body, Head, R-Hand, L-Hand, R-Leg, or L-Leg. More attach options (1st person, scale, presets) in More.";
+                cx2 += boneW + gap;
+            }
+            chip(g, mx, my, cx2, y, x + w - cx2, "More ▸", simpleDrawer, () -> {
+                simpleDrawer = !simpleDrawer;
+                this.simpleLooks = false;
+            }).tooltip = "Range, attach presets, music, reveal for the whole hologram";
             return;
         }
         HologramGroup group = selectedGroup();

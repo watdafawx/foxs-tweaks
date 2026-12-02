@@ -60,6 +60,7 @@ public final class HologramSimpleCheck {
     }
 
     private static String orderBefore = "";
+    private static String attachFollow = "";
 
     private static String kinds() {
         return layers().stream().map(l -> l.kind() + ":" + l.id()).toList().toString();
@@ -211,6 +212,23 @@ public final class HologramSimpleCheck {
         add(2, () -> HologramCreatorScreen.devDrawer(false));
         add(2, () -> click("Part: Everything"));
         add(8, () -> shot("simple-s2-everything.png"));
+        // ---- attach to the player from the Everything bar ----
+        add(2, () -> click("Attach to me"));
+        add(4, () -> {
+            var c = creator();
+            var a = c == null ? null : c.editor().current().attach();
+            check("Attach to me attaches to the player", a != null
+                    && a.playerUuid().equals(Minecraft.getInstance().player.getUUID()), String.valueOf(a));
+            attachFollow = a == null ? "" : a.follow().name();
+        });
+        add(2, () -> click("Follow Position"));
+        add(4, () -> {
+            var c = creator();
+            var a = c == null ? null : c.editor().current().attach();
+            check("Bone chip cycles the followed bone", a != null && !a.follow().name().equals(attachFollow),
+                    attachFollow + " -> " + (a == null ? "null" : a.follow().name()));
+        });
+        add(8, () -> shot("simple-s2-attached.png"));
         add(2, () -> guiScale(3));
         add(8, () -> shot("simple-s3-everything.png"));
         add(2, () -> click("Part: Caf"));
@@ -256,6 +274,10 @@ public final class HologramSimpleCheck {
             float sy = onServer(player -> Holograms.list(player.serverLevel()).stream()
                     .filter(s -> s.id().equals(hologramId)).findFirst().map(s -> s.layers().get(1).stretchY()).orElse(-1.0F));
             check("server kept the height stretch", sy > 2.0F, "stretchY=" + sy);
+            boolean attached = onServer(player -> Holograms.list(player.serverLevel()).stream()
+                    .filter(s -> s.id().equals(hologramId)).findFirst()
+                    .map(s -> s.attach() != null && s.attach().playerUuid().equals(player.getUUID())).orElse(false));
+            check("server stored the hologram as attached to the player", attached, "not attached");
         });
 
         // ---- delete the whole hologram from the simple top bar (two clicks) ----

@@ -255,6 +255,12 @@ public final class HologramProcedural {
     }
 
     private static final int TEX = 768;
+    /**
+     * Share of the texture's half-width the circle's radius uses. The outer ring's glow stroke is ~21 px wide, so a
+     * radius of the full half-width clipped it at the texture edge and the circle showed four flat sides. The quad
+     * is enlarged by the same factor, so the drawn size does not change.
+     */
+    private static final float PAD = 0.94F;
     private static final Map<String, ResourceLocation[]> CIRCLES = new LinkedHashMap<>(8, 0.75F, true);
     private static int circleSerial;
 
@@ -328,12 +334,15 @@ public final class HologramProcedural {
     private static final class Painter {
         final Graphics2D g;
         final float c;
+        /** Radius unit: every fraction is of this, which leaves a transparent margin for the glow. */
+        final float u;
         final Random rnd;
         final int rgb;
 
         Painter(Graphics2D g, int size, Random rnd, int rgb) {
             this.g = g;
             this.c = size / 2.0F;
+            this.u = this.c * PAD;
             this.rnd = rnd;
             this.rgb = rgb;
         }
@@ -349,16 +358,16 @@ public final class HologramProcedural {
         }
 
         void ring(float f, float w) {
-            float r = f * c;
+            float r = f * u;
             stroke(new Ellipse2D.Float(c - r, c - r, r * 2, r * 2), w);
         }
 
         float x(float f, double a) {
-            return c + (float) Math.cos(a) * f * c;
+            return c + (float) Math.cos(a) * f * u;
         }
 
         float y(float f, double a) {
-            return c + (float) Math.sin(a) * f * c;
+            return c + (float) Math.sin(a) * f * u;
         }
 
         void line(float f1, double a1, float f2, double a2, float w) {
@@ -398,7 +407,7 @@ public final class HologramProcedural {
             double start = -Math.PI / 2;
             for (int i = 0; i < n; i++) {
                 double a = start + i * Math.PI * 2 / n;
-                float cx = x(f, a), cy = y(f, a), r = rad * c;
+                float cx = x(f, a), cy = y(f, a), r = rad * u;
                 stroke(new Ellipse2D.Float(cx - r, cy - r, r * 2, r * 2), 1.5F);
             }
         }
@@ -406,7 +415,7 @@ public final class HologramProcedural {
         /** A ring of made-up runes between two radii: a stem plus a few random branches, turned to face the centre. */
         void runeRing(float f1, float f2, int n) {
             float mid = (f1 + f2) * 0.5F;
-            float size = (f2 - f1) * 0.5F * c;
+            float size = (f2 - f1) * 0.5F * u;
             for (int i = 0; i < n; i++) {
                 double a = i * Math.PI * 2 / n;
                 AffineTransform old = g.getTransform();
@@ -433,7 +442,7 @@ public final class HologramProcedural {
         float width = num(layer, "size", 5.0F, 0.5F, 32.0F);
         float spinMul = num(layer, "spin", 1.0F, 0.0F, 8.0F);
         float glow = num(layer, "glow", 1.0F, 0.2F, 1.0F);
-        float half = width * 0.5F;
+        float half = width * 0.5F / PAD;
         float[] dps = { -9.0F, 16.0F, -30.0F };
         for (int k = 0; k < 3; k++) {
             pose.pushPose();
