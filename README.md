@@ -39,7 +39,7 @@ Craft the **Hologram Wand** (`foxstweaks:hologram_wand`) to project decorative, 
   - **Multi-Block Structures** (compiled GPU VBO mesh cache for fast rendering).
   - **Images, GIFs, Videos & Streams** (drag-and-drop upload, online Wallhaven / Wikimedia / Openverse search, billboard facing, plus optional **WATERMeDIA** direct URL video & live stream playback).
   - **3D Models** (`.glb`, `.gltf` with external `.bin`/textures, `.obj`+`.mtl`, `.bbmodel`, optional Blender `.fbx`, and drop-a-`.zip` pack browser with folders, batch import, 3D thumbnails, and GPU VBO fast path).
-- **Editors & Management:** in-game **Creator** (simple editor with 3D Move/Rotate/Scale gizmos), **Studio** (groups, layers, keyframes), **Web Editor** (full timeline & asset library in your browser), **Content Picker** (Blocks, Items, Mobs, Particles, Effects tabs with `@mod`, `#tip`, `$tag`, `&id` search & 3D preview), and **Nearby Holograms** manager (right-click air with Wand or press the hotkey).
+- **Editors & Management:** in-game **Creator** (the one editor: parts list, groups, 3D Move/Rotate/Scale gizmos, a keyframe timeline strip with curves, text styles and fonts, and a picture/model library), **Content Picker** (Blocks, Items, Mobs, Particles, Effects tabs with `@mod`, `#tip`, `$tag`, `&id` search & 3D preview), and **Nearby Holograms** manager (right-click air with Wand or press the hotkey).
 - **Text Holograms:** shop signs, café chalkboards, diner and cyberpunk neon (plus a scrolling neon ad board and a hacker terminal), billboards, news tickers, LED boards, marquees, wooden and hanging signs, from one `T` layer. Pick a **Look**, then tune font, colour, gradient/rainbow fill, outline, glow, **scrolling** (any direction, bounce, loop gap, faded edges), effects (blink, pulse, flicker, broken neon, typing), **backgrounds** (solid, gradient, wood, metal, grid, stripes, checker), frames (line, double, bevel, tube, marquee bulbs), a ticker badge, LED dots, mounts (post, posts, chains), slab and billboard facing. Stored as text plus settings, so it works on any server. `/foxstweaks hologram text <preset> [text...]`.
 
 | Shop sign | Café chalkboard | Diner neon |
@@ -87,13 +87,13 @@ Looks with built-in letter motion or a new board (`gold`, `frost`, `inferno`, `g
 - **Create Contraptions & Trains (optional Create integration):** holograms inside, on top of, or floating beside a Create contraption **auto-capture on assemble** (floor-standing holograms next to a contraption are never stolen), move and rotate smoothly via Create's own `applyLocalTransforms` at zero per-tick server cost, and bake their rotated position and orientation back to world space on **disassemble**. Works on bearings, pistons, gantries, minecart contraptions, and trains (tracks `(trainId, carriageIndex)` across chunk reloads and portals).
   - Commands & UI: `/foxstweaks hologram attach <id> contraption`, `/foxstweaks hologram detach <id>`, and **Shift+Attach** / **Detach** in the Nearby Holograms screen.
 
-| Content Picker (Blocks / Items / Mobs / Particles / Effects) | Item-Frame Hologram Layers |
+| Content Picker (Blocks / Items / Mobs / Particles / Effects) | Content Picker: Items tab (item-frame layers) |
 | --- | --- |
 | ![Hologram Picker](docs/screenshots/hologram-picker.png) | ![Item Holograms](docs/screenshots/hologram-items.png) |
 
-| Creator Editor (3D Gizmos) | Web Editor (Timeline & Layers) |
+| Creator (3D Gizmos, Parts List) | Creator Timeline Strip (Curves) |
 | --- | --- |
-| ![Hologram Creator](docs/qa/holograms-1.43.0/game-cr_gui2.jpg) | ![Hologram Web Editor](docs/qa/holograms-1.43.0/web-02-1920.png) |
+| ![Hologram Creator](docs/screenshots/hologram-creator.png) | ![Hologram Timeline Curves](docs/screenshots/hologram-timeline.png) |
 
 | Create Contraption (Auto-Captured & Rotating) | Create Contraption (Baked on Disassemble) |
 | --- | --- |
