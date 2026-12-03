@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="src/main/resources/foxstweaks.png" alt="Fox's Tweaks" width="180" />
+</p>
+
 # Fox's Tweaks
 
 A NeoForge **1.21.1** quality-of-life, building, and performance mod built as **independent optional integrations** — install whichever parent mods you use and the rest stays dormant. Every parent mod is optional; nothing is required beyond NeoForge `21.1.248+`.
