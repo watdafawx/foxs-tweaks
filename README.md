@@ -31,15 +31,15 @@ A NeoForge **1.21.1** quality-of-life, building, and performance mod built as **
 Craft the **Hologram Wand** (`foxstweaks:hologram_wand`) to project decorative, zero-collision, zero-tick holograms anywhere in the world — or attach them to players and moving Create contraptions.
 
 - **Layer types:**
-  - **Blocks & Block Entities** (full blockstate properties, chest/sign/AE2 drive data capture).
+  - **Blocks & Block Entities** (full blockstate properties, chest/sign/AE2 drive data capture, optional **Immersive Furniture** custom models & display items, plus **Edges** stretch mode: `Stretch` / `Frame` 9-slice / `Tile`).
   - **Items** (`ItemDisplayContext.FIXED` item-frame style layers with full transforms & FX).
   - **Mobs & Entities** (editable mob states — baby, sitting, sheared, sheep colors/`jeb_`, creeper charge/swell, villager jobs, frog/axolotl/wolf/cat/fox/horse/parrot/panda variants — plus auto-discovered `AnimationState` & procedural clips).
-  - **Particles** (vanilla & parameterized modded particles via DFU codec synthesis, including Create / Steam 'n' Rails / Ars Nouveau / Iron's Spellbooks / Cataclysm).
+  - **Particles, Magic Circles & PixelFX** (vanilla & parameterized modded particles via DFU codec synthesis, procedural rotating magic circles, maths particle FX, and baked PixelFX + Minecraft-style sprite effects).
   - **Status Effect Auras** (`MobEffect` overlays & standalone invisible-body auras).
   - **Multi-Block Structures** (compiled GPU VBO mesh cache for fast rendering).
   - **Images, GIFs, Videos & Streams** (drag-and-drop upload, online Wallhaven / Wikimedia / Openverse search, billboard facing, plus optional **WATERMeDIA** direct URL video & live stream playback).
   - **3D Models** (`.glb`, `.gltf` with external `.bin`/textures, `.obj`+`.mtl`, `.bbmodel`, optional Blender `.fbx`, and drop-a-`.zip` pack browser with folders, batch import, 3D thumbnails, and GPU VBO fast path).
-- **Editors & Management:** in-game **Creator** (the one editor: parts list, groups, 3D Move/Rotate/Scale gizmos, a keyframe timeline strip with curves, text styles and fonts, and a picture/model library), **Content Picker** (Blocks, Items, Mobs, Particles, Effects tabs with `@mod`, `#tip`, `$tag`, `&id` search & 3D preview), and **Nearby Holograms** manager (right-click air with Wand or press the hotkey).
+- **Editor & Management:** unified in-game **Creator** (Simple & Advanced modes, Smooth font, parts list & groups, 3D Move/Rotate/Scale gizmos with live number readout, world click-to-select, per-part Lock, Align/Distribute, **Copy/Paste part state** with `Ctrl+Shift+C`/`V`, **Blueprints**, `?` shortcut sheet, resizable **Timeline** strip with diamond keys & **Curves** view, text styles/fonts, and picture/model library), **Content Picker** (Blocks, Items, Mobs, Particles, Effects tabs with `@mod`, `#tip`, `$tag`, `&id` search & 3D preview), **Off-grid / slab placement** (hold any block in offhand + RClick any surface with the Wand), and **Nearby Holograms** manager (right-click air with Wand or press the hotkey).
 - **Text Holograms:** shop signs, café chalkboards, diner and cyberpunk neon (plus a scrolling neon ad board and a hacker terminal), billboards, news tickers, LED boards, marquees, wooden and hanging signs, from one `T` layer. Pick a **Look**, then tune font, colour, gradient/rainbow fill, outline, glow, **scrolling** (any direction, bounce, loop gap, faded edges), effects (blink, pulse, flicker, broken neon, typing), **backgrounds** (solid, gradient, wood, metal, grid, stripes, checker), frames (line, double, bevel, tube, marquee bulbs), a ticker badge, LED dots, mounts (post, posts, chains), slab and billboard facing. Stored as text plus settings, so it works on any server. `/foxstweaks hologram text <preset> [text...]`.
 
 | Shop sign | Café chalkboard | Diner neon |
@@ -259,7 +259,7 @@ Open from the **Mods → Fox's Tweaks → Config** button or via its configurabl
 
 | Feature | Optional Parent Mod(s) | Side |
 | --- | --- | --- |
-| Holograms (all layers, paths, player attach, audio) | None (WATERMeDIA optional for streams; Create optional for contraptions) | Both |
+| Holograms (all layers, paths, player attach, audio) | None (WATERMeDIA optional for streams; Create optional for contraptions; Immersive Furniture optional for custom furniture) | Both |
 | Biome Changer Wand & Terrain Flattener | None (JourneyMap / FTB Chunks optional for map overlays) | Both |
 | ME Variant Crafter | AE2 (+ Chipped / Rechiseled / Chisel Reborn / Factory Blocks) | Both |
 | Attribute Dial | None (Apothic Attributes optional for icons/tooltips) | Both |
