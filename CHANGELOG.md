@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.86.5
+
+- Updated the mod icon (`foxstweaks.png`) to a new Japanese woodblock-inspired Minecraft fox & holographic tweaks emblem.
+
 ## 1.86.4
 
 - Hologram Wand: holding any block in your offhand and right-clicking a surface now places a hologram of that block flush on the exact clicked surface (top of slabs, carpets, tables, walls) off-grid, opening straight into the editor with no start-card popup.
