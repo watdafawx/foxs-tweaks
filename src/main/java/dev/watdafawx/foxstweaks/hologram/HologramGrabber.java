@@ -244,6 +244,12 @@ public final class HologramGrabber {
         }
 
         BlockState state = level.getBlockState(pos);
+        String customLabel = null;
+        if (net.neoforged.fml.ModList.get().isLoaded("immersive_furniture")) {
+            pos = dev.watdafawx.foxstweaks.compat.ImmersiveFurnitureCompat.resolveBasePos(level, pos, state);
+            state = level.getBlockState(pos);
+            customLabel = dev.watdafawx.foxstweaks.compat.ImmersiveFurnitureCompat.displayName(level, pos, state);
+        }
         String blockId = HologramStates.nameOf(state);
         if (blockId.isEmpty()) {
             reply(player, HologramGrabReplyPayload.error(payload.requestId(), "Nothing to grab"));
@@ -266,7 +272,9 @@ public final class HologramGrabber {
         }
 
         HologramLayer layer = HologramLayer.block(blockId, props, beData);
-        String label = state.getBlock().getName().getString();
+        if (customLabel != null)
+            layer = layer.withName(customLabel);
+        String label = customLabel != null ? customLabel : state.getBlock().getName().getString();
         reply(player, HologramGrabReplyPayload.success(payload.requestId(), label, List.of(layer)));
     }
 

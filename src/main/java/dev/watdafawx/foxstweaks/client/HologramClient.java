@@ -70,7 +70,7 @@ public final class HologramClient {
 
     private static void onRenderGui(net.neoforged.neoforge.client.event.RenderGuiEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.screen != null || mc.player == null || mc.level == null)
+        if (mc.screen != null || mc.player == null || mc.level == null || HologramGrab.isActive())
             return;
         boolean holdingWand = mc.player.getMainHandItem().getItem() instanceof dev.watdafawx.foxstweaks.hologram.HologramItem
                 || mc.player.getOffhandItem().getItem() instanceof dev.watdafawx.foxstweaks.hologram.HologramItem;

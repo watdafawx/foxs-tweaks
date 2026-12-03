@@ -163,6 +163,13 @@ public final class Holograms {
 
     public static HologramSpec createAt(ServerLevel level, BlockPos pos, float offsetX, float offsetY, float offsetZ,
                                         BlockState state, @Nullable BlockPos dataSource, @Nullable Player placer) {
+        return createAt(level, pos, offsetX, offsetY, offsetZ, state,
+                dataSource != null ? capture(level, dataSource) : null, null, placer);
+    }
+
+    public static HologramSpec createAt(ServerLevel level, BlockPos pos, float offsetX, float offsetY, float offsetZ,
+                                        BlockState state, @Nullable CompoundTag beData, @Nullable String partName,
+                                        @Nullable Player placer) {
         String block = HologramStates.blockName(state);
         Map<String, String> props = new LinkedHashMap<>();
         if (!state.getProperties().isEmpty()) {
@@ -170,8 +177,9 @@ public final class Holograms {
                 props.put(property.getName(), HologramStates.valueOf(state, property));
         }
 
-        CompoundTag beData = dataSource != null ? capture(level, dataSource) : null;
         HologramLayer first = HologramLayer.block(block, props, beData == null ? new CompoundTag() : beData);
+        if (partName != null && !partName.isBlank())
+            first = first.withName(partName);
 
         HologramSpec spec = new HologramSpec(newId(level, block), pos,
                 offsetX, offsetY, offsetZ, 0.0F, 0.0F, 0.0F, 1.0F,

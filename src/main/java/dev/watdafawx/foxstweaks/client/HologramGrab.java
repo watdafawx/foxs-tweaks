@@ -683,8 +683,9 @@ public final class HologramGrab {
             return;
 
         float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
-        HitResult hit = pickTarget(mc, partial);
-        currentHit = hit;
+        HitResult hit = currentHit;
+        if (hit == null)
+            hit = currentHit = pickTarget(mc, partial);
 
         Vec3 cam = event.getCamera().getPosition();
         PoseStack pose = event.getPoseStack();
@@ -815,7 +816,7 @@ public final class HologramGrab {
         if (statusText.isEmpty() || System.currentTimeMillis() >= statusUntilMs)
             return;
         int sw = font.width(statusText) + 14;
-        int sx = (screenW - sw) / 2;
+        int sx = 8;
         int sy = 30;
         g.fill(sx, sy, sx + sw, sy + 14, BG);
         g.renderOutline(sx, sy, sw, 14, statusColor);
@@ -837,7 +838,8 @@ public final class HologramGrab {
         int w4 = font.width(p4) + 10;
         int totalW = badgeW + 6 + w1 + 4 + w2 + 4 + w3 + 4 + w4 + 12;
 
-        int x = (screenW - totalW) / 2;
+        // Top-left keeps clear of Jade/WAILA at top-center and minimaps at top-right.
+        int x = 8;
         int y = 8;
         int barH = 18;
         g.fill(x, y, x + totalW, y + barH, BG);
@@ -863,8 +865,9 @@ public final class HologramGrab {
     }
 
     private static void renderGrabbedList(GuiGraphics g, Font font) {
+        boolean toastShown = !statusText.isEmpty() && System.currentTimeMillis() < statusUntilMs;
         int x = 8;
-        int y = 30;
+        int y = toastShown ? 48 : 30;
         int maxShown = 8;
         int shown = Math.min(grabbed.size(), maxShown);
         boolean overflow = grabbed.size() > maxShown;
@@ -933,6 +936,11 @@ public final class HologramGrab {
             if (state.isAir())
                 return;
             title = state.getBlock().getName().getString();
+            if (net.neoforged.fml.ModList.get().isLoaded("immersive_furniture")) {
+                String fname = dev.watdafawx.foxstweaks.compat.ImmersiveFurnitureCompat.displayName(mc.level, pos, state);
+                if (fname != null)
+                    title = fname;
+            }
             badge = "Block";
             if (state.getBlock().asItem() != Items.AIR)
                 icon = new ItemStack(state.getBlock().asItem());
@@ -1094,7 +1102,7 @@ public final class HologramGrab {
 
     private static void renderBottomHint(GuiGraphics g, Font font, Minecraft mc, int screenW, int screenH) {
         boolean survivalHud = mc.gameMode != null && mc.gameMode.canHurtPlayer();
-        int hintY = survivalHud ? screenH - 64 : screenH - 40;
+        int hintY = survivalHud ? screenH - 84 : screenH - 42;
 
         String hint;
         if (mode == GrabMode.STRUCTURE) {

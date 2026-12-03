@@ -94,10 +94,26 @@ public class HologramItem extends Item {
         // tables, walls) off-grid, and open straight into the editor with no "What do you want to make?" popup.
         ItemStack offhand = context.getHand() == InteractionHand.MAIN_HAND ? player.getOffhandItem() : ItemStack.EMPTY;
         if (!offhand.isEmpty() && offhand.getItem() instanceof net.minecraft.world.item.BlockItem blockItem) {
-            BlockState placed = blockItem.getBlock().getStateForPlacement(
-                    new net.minecraft.world.item.context.BlockPlaceContext(context));
-            if (placed == null)
-                placed = blockItem.getBlock().defaultBlockState();
+            BlockState placed = null;
+            net.minecraft.nbt.CompoundTag explicitBe = null;
+            String partName = null;
+            if (net.neoforged.fml.ModList.get().isLoaded("immersive_furniture")) {
+                var f = dev.watdafawx.foxstweaks.compat.ImmersiveFurnitureCompat.fromItem(offhand, player);
+                if (f != null) {
+                    placed = f.state();
+                    explicitBe = f.beData();
+                    partName = f.name();
+                }
+            }
+            if (placed == null) {
+                var hitResult = new net.minecraft.world.phys.BlockHitResult(
+                        context.getClickLocation(), context.getClickedFace(), context.getClickedPos(), context.isInside());
+                var placeCtx = new net.minecraft.world.item.context.BlockPlaceContext(
+                        server, player, InteractionHand.OFF_HAND, offhand, hitResult);
+                placed = blockItem.getBlock().getStateForPlacement(placeCtx);
+                if (placed == null)
+                    placed = blockItem.getBlock().defaultBlockState();
+            }
             if (!HologramStates.nameOf(placed).isEmpty()) {
                 Vec3 loc = context.getClickLocation();
                 var face = context.getClickedFace();
@@ -112,7 +128,7 @@ public class HologramItem extends Item {
                         ? (float) (cy - anchor.getY())
                         : snap16((float) (cy - anchor.getY()));
                 float offZ = snap16((float) (cz - (anchor.getZ() + 0.5)));
-                HologramSpec created = Holograms.createAt(server, anchor, offX, offY, offZ, placed, null, player);
+                HologramSpec created = Holograms.createAt(server, anchor, offX, offY, offZ, placed, explicitBe, partName, player);
                 server.playSound(null, anchor, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 0.7F, 1.2F);
                 HologramNetwork.openEditor((ServerPlayer) player, created, false);
                 return InteractionResult.CONSUME;

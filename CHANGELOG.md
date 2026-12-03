@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.86.6
+
+- Hologram Wand: holding any **Immersive Furniture** item in your offhand and right-clicking a surface now projects that exact custom furniture piece (with its model and name) flush on the clicked surface, instead of an empty `identifier=0` block. Also fixed offhand placement context for other modded blocks.
+- Grab from world: moved the top control bar to top-left (clear of Jade/WAILA), raised the bottom hint above armor/health bars, hid the Wand hover banner while grabbing, resolved multi-block Immersive Furniture proxy cells, and displayed real Immersive Furniture piece names instead of raw translation keys.
+
 ## 1.86.5
 
 - Updated the mod icon (`foxstweaks.png`) to a new Japanese woodblock-inspired Minecraft fox & holographic tweaks emblem.
