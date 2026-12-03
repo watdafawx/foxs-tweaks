@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.86.10
+
+- Content Picker: tooltips now avoid covering the 3D preview box (flipping left of the cursor when hovering right-side tiles, or snapping clear on narrow screens).
+- Holograms (Book of Dragons / Fauna Engine): fixed Book of Dragons mobs rendering untextured (missing purple/black checkerboard) in the picker preview and as holograms by generating a deterministic wild genotype on client-created `FaunaBase` entities that lack one (grabbed dragons keep their captured genotype).
+
 ## 1.86.9
 
 - Holograms (Immersive Furniture): fixed large custom furniture pieces (like `lil' train [Red]` whose full NBT exceeds the 64 KB layer data cap) being silently stripped to empty — now stores compact `FurnitureHash` (~40 bytes) and resolves the full `FurnitureData` through Immersive Furniture's hash cache/sync.

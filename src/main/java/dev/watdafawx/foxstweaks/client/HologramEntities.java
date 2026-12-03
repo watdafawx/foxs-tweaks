@@ -9,6 +9,7 @@ import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.AgeableMob;
 import net.minecraft.world.entity.Entity;
@@ -16,8 +17,12 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.Pose;
+import net.neoforged.fml.ModList;
 
 import javax.annotation.Nullable;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -69,6 +74,8 @@ public final class HologramEntities {
             Entity entity = createEntity(id);
             if (entity != null && !data.isEmpty())
                 applyCapturedData(entity, data);
+            if (entity != null)
+                ensureModdedEntityVisuals(entity);
             if (entity != null && !props.isEmpty())
                 applyEntityProps(entity, props);
 
@@ -331,6 +338,79 @@ public final class HologramEntities {
         CACHE.clear();
         FAILED_INSTANCES.clear();
         HologramEntityStates.clear();
+    }
+
+    // ---- Fauna Engine (Book of Dragons etc.): client-created entities skip finalizeSpawn(), so their
+    // genotype is unset and FaunaRenderer falls back to a non-existent static texture (purple/black).
+    private static boolean faunaProbed;
+    @Nullable
+    private static Class<?> faunaBaseClass;
+    @Nullable
+    private static Method faunaHasGenotype;
+    @Nullable
+    private static Method faunaSpeciesId;
+    @Nullable
+    private static Method faunaSetGenotypeAndDraws;
+    @Nullable
+    private static Method faunaGetConfig;
+    @Nullable
+    private static Constructor<?> faunaSpawnerCtor;
+    @Nullable
+    private static Method faunaGenerateWild;
+    @Nullable
+    private static Field faunaResultGenotype;
+    @Nullable
+    private static Field faunaResultPaletteDraws;
+
+    private static void ensureModdedEntityVisuals(Entity entity) {
+        if (!ModList.get().isLoaded("faunaengine"))
+            return;
+        if (!faunaProbed) {
+            faunaProbed = true;
+            try {
+                Class<?> base = Class.forName("net.magister.liberanimalium.chassis.FaunaBase");
+                Class<?> cfgReg = Class.forName("net.magister.liberanimalium.genetics.config.SpeciesGeneticsConfigRegistry");
+                Class<?> cfgClass = Class.forName("net.magister.liberanimalium.genetics.config.SpeciesGeneticsConfig");
+                Class<?> spawner = Class.forName("net.magister.liberanimalium.genetics.GeneticsSpawner");
+                Class<?> result = Class.forName("net.magister.liberanimalium.genetics.GeneticsSpawner$SpawnResult");
+                Class<?> genotype = Class.forName("net.magister.liberanimalium.genetics.Genotype");
+                Class<?> palette = Class.forName("net.magister.liberanimalium.genetics.PaletteDraws");
+
+                faunaBaseClass = base;
+                faunaHasGenotype = base.getMethod("hasGenotype");
+                faunaSpeciesId = base.getMethod("speciesId");
+                faunaSetGenotypeAndDraws = base.getMethod("setGenotypeAndDraws", genotype, palette);
+                faunaGetConfig = cfgReg.getMethod("getConfig", String.class);
+                faunaSpawnerCtor = spawner.getConstructor(RandomSource.class);
+                faunaGenerateWild = spawner.getMethod("generateWildGenotype", cfgClass, String.class);
+                faunaResultGenotype = result.getField("genotype");
+                faunaResultPaletteDraws = result.getField("paletteDraws");
+            } catch (Throwable ignored) {
+                faunaBaseClass = null;
+            }
+        }
+        if (faunaBaseClass == null || !faunaBaseClass.isInstance(entity))
+            return;
+        try {
+            if (Boolean.TRUE.equals(faunaHasGenotype.invoke(entity)))
+                return;
+            String speciesId = (String) faunaSpeciesId.invoke(entity);
+            if (speciesId == null || speciesId.isEmpty())
+                return;
+            Object cfg = faunaGetConfig.invoke(null, speciesId);
+            if (cfg == null)
+                return;
+            Object spawner = faunaSpawnerCtor.newInstance(RandomSource.create(speciesId.hashCode() * 31L + 17L));
+            Object res = faunaGenerateWild.invoke(spawner, cfg, speciesId);
+            if (res == null)
+                return;
+            Object genotype = faunaResultGenotype.get(res);
+            Object paletteDraws = faunaResultPaletteDraws.get(res);
+            if (genotype != null)
+                faunaSetGenotypeAndDraws.invoke(entity, genotype, paletteDraws);
+        } catch (Throwable ignored) {
+            // Keep entity renderable if Fauna Engine changes internals.
+        }
     }
 
     private HologramEntities() {

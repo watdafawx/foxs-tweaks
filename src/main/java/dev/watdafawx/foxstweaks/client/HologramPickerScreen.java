@@ -8,12 +8,14 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipPositioner;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.SimpleParticleType;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.Item;
@@ -35,6 +37,8 @@ import net.minecraft.world.level.block.state.properties.Property;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.client.model.data.ModelData;
 import org.joml.Quaternionf;
+import org.joml.Vector2i;
+import org.joml.Vector2ic;
 import org.lwjgl.glfw.GLFW;
 
 import javax.annotation.Nullable;
@@ -1187,16 +1191,61 @@ public class HologramPickerScreen extends Screen {
                     Component.literal(modName(h.ns())).withStyle(net.minecraft.ChatFormatting.GRAY),
                     Component.literal("Click select · 2x-click pick · Shift+click add · RClick favourite")
                             .withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
-            g.renderComponentTooltip(this.font, tip, mx, my);
+            renderPickerTooltip(g, tip, mx, my);
             return;
         }
         for (int i = this.hits.size() - 1; i >= 0; i--) {
             Hit hit = this.hits.get(i);
             if (hit.tooltip != null && hit.contains(mx, my)) {
-                g.renderTooltip(this.font, Component.literal(hit.tooltip), mx, my);
+                renderPickerTooltip(g, List.of(Component.literal(hit.tooltip)), mx, my);
                 break;
             }
         }
+    }
+
+    private void renderPickerTooltip(GuiGraphics g, List<Component> lines, int mx, int my) {
+        List<FormattedCharSequence> seqs = new ArrayList<>(lines.size());
+        for (Component line : lines)
+            seqs.add(line.getVisualOrderText());
+        ClientTooltipPositioner positioner = this::positionTooltipAvoidingPreview;
+        g.renderTooltip(this.font, seqs, positioner, mx, my);
+    }
+
+    /** Keeps picker tooltips from covering the 3D preview box by flipping left of cursor (or snapping clear). */
+    private Vector2ic positionTooltipAvoidingPreview(int screenW, int screenH, int mx, int my, int tipW, int tipH) {
+        int x = mx + 12;
+        int y = my - 12;
+        if (x + tipW > screenW - 4)
+            x = Math.max(4, mx - 16 - tipW);
+        if (y + tipH + 6 > screenH)
+            y = screenH - tipH - 6;
+        y = Math.max(4, y);
+
+        int fx0 = this.rightX - 5;
+        int fy0 = this.searchY - 5;
+        int fx1 = this.rightX + this.rightW + 5;
+        int fy1 = this.searchY + this.pvH + 5;
+        if (!(x < fx1 && x + tipW > fx0 && y < fy1 && y + tipH > fy0))
+            return new Vector2i(x, y);
+
+        int leftOfCursor = mx - 16 - tipW;
+        if (leftOfCursor >= 4 && leftOfCursor + tipW <= fx0)
+            return new Vector2i(leftOfCursor, y);
+
+        int flushLeft = fx0 - tipW;
+        if (flushLeft >= 4)
+            return new Vector2i(flushLeft, y);
+
+        int clampedX = Mth.clamp(x, 4, Math.max(4, screenW - tipW - 4));
+        int belowY = fy1 + 2;
+        if (belowY + tipH + 4 <= screenH)
+            return new Vector2i(clampedX, belowY);
+
+        int aboveY = fy0 - tipH - 2;
+        if (aboveY >= 4)
+            return new Vector2i(clampedX, aboveY);
+
+        return new Vector2i(x, y);
     }
 
     // ---------------------------------------------------------------- header
