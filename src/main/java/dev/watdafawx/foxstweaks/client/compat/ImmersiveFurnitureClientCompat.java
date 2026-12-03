@@ -118,6 +118,13 @@ public final class ImmersiveFurnitureClientCompat {
         return state.getBlock() instanceof BaseFurnitureBlock;
     }
 
+    private static final Map<Integer, FurnitureData> TAG_DATA_CACHE = new LinkedHashMap<>(32, 0.75F, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Integer, FurnitureData> eldest) {
+            return size() > 64;
+        }
+    };
+
     public static boolean render(BlockState state, @Nullable BlockEntity be, @Nullable CompoundTag dataTag,
                                  PoseStack pose, MultiBufferSource out, int light) {
         if (!(state.getBlock() instanceof BaseFurnitureBlock block))
@@ -127,6 +134,17 @@ public final class ImmersiveFurnitureClientCompat {
         FurnitureData data = null;
         if (be instanceof FurnitureBlockEntity fbe)
             data = fbe.getData();
+        if (data == null && dataTag != null && dataTag.contains(FurnitureBlockEntity.FURNITURE)) {
+            int key = dataTag.hashCode();
+            data = TAG_DATA_CACHE.get(key);
+            if (data == null) {
+                try {
+                    data = new FurnitureData(dataTag.getCompound(FurnitureBlockEntity.FURNITURE));
+                    TAG_DATA_CACHE.put(key, data);
+                } catch (Throwable ignored) {
+                }
+            }
+        }
         if (data == null && mc.level != null)
             data = block.getData(state, mc.level, BlockPos.ZERO);
         if (data == null)
@@ -157,10 +175,10 @@ public final class ImmersiveFurnitureClientCompat {
             pose.translate(-0.5F, -0.5F, -0.5F);
         }
 
+        // Always use DynamicAtlas.ENTITY (DynamicAtlas.BAKED is blitted into the block atlas and never uploaded
+        // as a standalone entityCutout texture, so binding BAKED renders completely invisible).
         String hash = data.getHash();
-        DynamicAtlas atlas = DynamicAtlas.BAKED.knownFurniture.containsKey(hash)
-                ? DynamicAtlas.BAKED
-                : DynamicAtlas.ENTITY;
+        DynamicAtlas atlas = DynamicAtlas.ENTITY;
         CompositeBakedModel model;
         try {
             model = FurnitureModelBaker.getModel(data, hash, atlas, 0, active, false);
@@ -169,6 +187,7 @@ public final class ImmersiveFurnitureClientCompat {
             pose.popPose();
             return true;
         }
+        atlas.uploadIfDirty();
         if (model != null) {
             FurnitureBlockEntityRenderer.renderFurniture(
                     state, pose, out, light, OverlayTexture.NO_OVERLAY, model, atlas);

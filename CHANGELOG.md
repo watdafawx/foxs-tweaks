@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.86.8
+
+- Holograms (Immersive Furniture): fixed custom furniture holograms rendering invisible when that piece was already baked in the world's `DynamicAtlas.BAKED` — now always renders through `DynamicAtlas.ENTITY` with `uploadIfDirty()`, plus direct NBT fallback so pieces picked from the Furniture tab or offhand always draw immediately.
+
 ## 1.86.7
 
 - Content Picker: added an optional **Furniture** tab (key `6`, shown when **Immersive Furniture** is installed) listing custom furniture from your inventory, the server/world registry, and local saved files — with live 3D thumbnails, orbitable 3D preview, search by name, and 1-click Pick / Add as new.
