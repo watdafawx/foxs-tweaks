@@ -98,10 +98,15 @@ public class HologramPickerScreen extends Screen {
 
     private record Entry(HologramLayer.Kind kind, String id, String name, String ns, @Nullable Block block,
                          @Nullable EntityType<?> type, ItemStack icon, String lower,
-                         @Nullable ResourceLocation mobEffect) {
+                         @Nullable ResourceLocation mobEffect, @Nullable net.minecraft.nbt.CompoundTag beData) {
         Entry(HologramLayer.Kind kind, String id, String name, String ns, @Nullable Block block,
               @Nullable EntityType<?> type, ItemStack icon, String lower) {
-            this(kind, id, name, ns, block, type, icon, lower, null);
+            this(kind, id, name, ns, block, type, icon, lower, null, null);
+        }
+
+        Entry(HologramLayer.Kind kind, String id, String name, String ns, @Nullable Block block,
+              @Nullable EntityType<?> type, ItemStack icon, String lower, @Nullable ResourceLocation mobEffect) {
+            this(kind, id, name, ns, block, type, icon, lower, mobEffect, null);
         }
     }
 
@@ -169,6 +174,8 @@ public class HologramPickerScreen extends Screen {
     // ---- view state
     private HologramLayer.Kind kind;
     private boolean effectTab;
+    private boolean furnitureTab;
+    private List<Entry> furnitureEntries = List.of();
     private Collection collection = Collection.ALL;
     @Nullable
     private String modFilter;
@@ -488,7 +495,8 @@ public class HologramPickerScreen extends Screen {
     }
 
     private void updateHint() {
-        String hint = this.effectTab ? "search status effects (@mod)..." : switch (this.kind) {
+        String hint = this.furnitureTab ? "search Immersive Furniture..."
+                : this.effectTab ? "search status effects (@mod)..." : switch (this.kind) {
             case ITEM -> "search items (@mod #tip $tag)...";
             case ENTITY -> "search mobs (@mod $tag)...";
             case PARTICLE -> "search particles (@mod)...";
@@ -500,6 +508,8 @@ public class HologramPickerScreen extends Screen {
     // ================================================================ filtering
 
     private List<Entry> baseList() {
+        if (this.furnitureTab)
+            return this.furnitureEntries;
         if (this.effectTab)
             return EFFECTS == null ? List.of() : EFFECTS;
         switch (this.collection) {
@@ -533,16 +543,17 @@ public class HologramPickerScreen extends Screen {
                 continue;
             if (this.kind == HologramLayer.Kind.ENTITY && !this.effectTab && this.mobsEggsOnly && e.icon().isEmpty())
                 continue;
-            boolean ok = query.isEmpty() || switch (e.kind()) {
+            boolean ok = query.isEmpty() || (this.furnitureTab ? matchesFurniture(e.lower(), this.searchText)
+                    : switch (e.kind()) {
                 case BLOCK -> query.matchesBlock(e.block());
                 case ITEM -> query.matchesItem(e.icon().getItem());
                 case ENTITY -> query.matchesEntity(e.type(), e.id(), e.name());
                 case PARTICLE -> query.matchesParticle(e.id());
                 case STRUCTURE, IMAGE, MODEL, FX, CIRCLE, PIXEL, TEXT -> false;
-            };
+            });
             if (!ok)
                 continue;
-            if (this.kind == HologramLayer.Kind.BLOCK && this.shapeMask != 0
+            if (!this.furnitureTab && this.kind == HologramLayer.Kind.BLOCK && this.shapeMask != 0
                     && (flags(e.block()) & this.shapeMask) != this.shapeMask)
                 continue;
             preHue.add(e);
@@ -618,9 +629,47 @@ public class HologramPickerScreen extends Screen {
 
     // ================================================================ state changes
 
+    private static boolean matchesFurniture(String lowerName, String rawQuery) {
+        String q = rawQuery == null ? "" : rawQuery.trim().toLowerCase(Locale.ROOT);
+        if (q.isEmpty())
+            return true;
+        for (String tok : q.split("\\s+")) {
+            if (!tok.isEmpty() && !lowerName.contains(tok))
+                return false;
+        }
+        return true;
+    }
+
+    private void setFurnitureTab() {
+        if (!net.neoforged.fml.ModList.get().isLoaded("immersive_furniture"))
+            return;
+        this.furnitureTab = true;
+        this.effectTab = false;
+        this.kind = HologramLayer.Kind.BLOCK;
+        this.modFilter = null;
+        this.hue = null;
+        this.shapeMask = 0;
+        this.scroll = 0;
+        this.rightScroll = 0;
+        this.dropdownOpen = false;
+        this.selected = null;
+        var list = dev.watdafawx.foxstweaks.client.compat.ImmersiveFurnitureClientCompat.listFurniture();
+        Block block = HologramStates.blockOf("immersive_furniture:furniture_entity");
+        List<Entry> built = new ArrayList<>(list.size());
+        for (var f : list) {
+            built.add(new Entry(HologramLayer.Kind.BLOCK, "immersive_furniture:furniture_entity",
+                    f.name(), "immersive_furniture", block, null, f.icon(),
+                    (f.name() + " " + f.source()).toLowerCase(Locale.ROOT), null, f.beData()));
+        }
+        this.furnitureEntries = built;
+        updateHint();
+        refilter(false);
+    }
+
     private void setEffectTab() {
         if (this.effectTab)
             return;
+        this.furnitureTab = false;
         this.effectTab = true;
         this.kind = HologramLayer.Kind.ENTITY;
         this.modFilter = null;
@@ -635,8 +684,9 @@ public class HologramPickerScreen extends Screen {
     }
 
     private void setKind(HologramLayer.Kind next) {
-        if (!this.effectTab && next == this.kind)
+        if (!this.effectTab && !this.furnitureTab && next == this.kind)
             return;
+        this.furnitureTab = false;
         this.effectTab = false;
         this.kind = next;
         this.modFilter = null;
@@ -786,6 +836,12 @@ public class HologramPickerScreen extends Screen {
             this.minecraft.setScreen(this.returnTo);
             return;
         }
+        if (entry.beData() != null) {
+            Map<String, String> chosen = new LinkedHashMap<>(this.props);
+            this.editor.applyPickerChoice(entry.kind(), entry.id(), chosen, entry.beData().copy(), entry.name(), forceNew);
+            this.minecraft.setScreen(this.returnTo);
+            return;
+        }
         HologramPickerFavorites.addRecent(entry.kind(), entry.id());
         Map<String, String> chosen = (entry.kind() == HologramLayer.Kind.BLOCK || entry.kind() == HologramLayer.Kind.ENTITY)
                 ? new LinkedHashMap<>(this.props) : Map.of();
@@ -929,6 +985,10 @@ public class HologramPickerScreen extends Screen {
             }
             if (keyCode == GLFW.GLFW_KEY_5) {
                 setKind(HologramLayer.Kind.ITEM);
+                return true;
+            }
+            if (keyCode == GLFW.GLFW_KEY_6 && net.neoforged.fml.ModList.get().isLoaded("immersive_furniture")) {
+                setFurnitureTab();
                 return true;
             }
         }
@@ -1142,6 +1202,8 @@ public class HologramPickerScreen extends Screen {
     // ---------------------------------------------------------------- header
 
     private String titleText() {
+        if (this.furnitureTab)
+            return "Pick furniture";
         if (this.effectTab)
             return "Pick a status effect";
         return switch (this.kind) {
@@ -1168,11 +1230,15 @@ public class HologramPickerScreen extends Screen {
         String[] keys = { "1", "2", "3", "5" };
         for (int i = 0; i < kinds.length; i++) {
             HologramLayer.Kind k = kinds[i];
-            tabs.add(new Tab(names[i], "tab:" + k.name(), !this.effectTab && this.kind == k, () -> setKind(k),
+            tabs.add(new Tab(names[i], "tab:" + k.name(), !this.effectTab && !this.furnitureTab && this.kind == k, () -> setKind(k),
                     names[i] + " (" + keys[i] + "): " + all(k).size() + " to choose from"));
         }
         tabs.add(new Tab("Effects", "tab:EFFECTS", this.effectTab, this::setEffectTab,
                 "Status effects (4): " + (EFFECTS == null ? 0 : EFFECTS.size()) + " to choose from"));
+        if (net.neoforged.fml.ModList.get().isLoaded("immersive_furniture")) {
+            tabs.add(new Tab("Furniture", "tab:FURNITURE", this.furnitureTab, this::setFurnitureTab,
+                    "Immersive Furniture (6): inventory, world and saved pieces"));
+        }
 
         int total = 0;
         for (Tab t : tabs)
@@ -1216,7 +1282,7 @@ public class HologramPickerScreen extends Screen {
 
         // ---- quick filters: collections, then the kind's own (colour and shape, spawn eggs)
         flowStart(this.midX, sy + 19, this.midX + this.midW);
-        if (!this.effectTab) {
+        if (!this.effectTab && !this.furnitureTab) {
             for (Collection c : Collection.values()) {
                 int count = switch (c) {
                     case ALL -> all(this.kind).size();
@@ -1244,7 +1310,7 @@ public class HologramPickerScreen extends Screen {
                 }
             }).tooltip = "Only mobs that have a spawn egg";
         }
-        if (this.kind == HologramLayer.Kind.BLOCK && !this.effectTab) {
+        if (this.kind == HologramLayer.Kind.BLOCK && !this.effectTab && !this.furnitureTab) {
             flowChip(g, mx, my, "All colours", "hue:all", this.hue == null, () -> setHue(null));
             int swatch = 12;
             for (HologramBlockColors.Hue h : HologramBlockColors.Hue.values()) {
@@ -1745,6 +1811,10 @@ public class HologramPickerScreen extends Screen {
         int size = Math.min(w, h) - 6;
         switch (e.kind()) {
             case BLOCK -> {
+                if (e.beData() != null && !e.icon().isEmpty()) {
+                    drawItem3d(g, e.icon(), x + w / 2.0F, y + h / 2.0F, size * 0.72F * this.previewZoom, this.yaw, this.pitch);
+                    break;
+                }
                 Map<String, String> p = this.hoverNow != null && e == this.selected ? this.hoverNow
                         : (e == this.selected ? this.props : Map.of());
                 BlockState state = HologramStates.resolve(e.id(), p);

@@ -10,19 +10,30 @@ import net.conczin.immersive_furniture.client.model.DynamicAtlas;
 import net.conczin.immersive_furniture.client.model.FurnitureModelBaker;
 import net.conczin.immersive_furniture.client.renderer.FurnitureBlockEntityRenderer;
 import net.conczin.immersive_furniture.data.FurnitureData;
+import net.conczin.immersive_furniture.data.FurnitureDataManager;
+import net.conczin.immersive_furniture.data.FurnitureRegistry;
+import net.conczin.immersive_furniture.item.FurnitureItem;
+import net.conczin.immersive_furniture.item.Items;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 
 import javax.annotation.Nullable;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
- * Isolated optional client-side renderer for Immersive Furniture blocks inside holograms.
+ * Isolated optional client-side renderer and picker catalog for Immersive Furniture blocks inside holograms.
  * Only load this class when {@code ModList.get().isLoaded("immersive_furniture")} is true.
  *
  * <p>Immersive Furniture's chunk model wrapper reads {@code mc.level.getBlockState(pos)} at the chunk position, which
@@ -32,7 +43,75 @@ import javax.annotation.Nullable;
  * work in both single-block and structure holograms with full hologram effects (tint, glow, scanlines, etc.).
  */
 public final class ImmersiveFurnitureClientCompat {
+    public record FurnitureEntry(String hash, String name, String source, ItemStack icon, CompoundTag beData) {
+    }
+
     private ImmersiveFurnitureClientCompat() {
+    }
+
+    /**
+     * Collects all known Immersive Furniture pieces from the player's inventory, server registry, in-memory cache,
+     * and local saved furniture files, deduplicated by content hash and sorted by display name.
+     */
+    public static List<FurnitureEntry> listFurniture() {
+        Map<String, FurnitureEntry> byHash = new LinkedHashMap<>();
+        Minecraft mc = Minecraft.getInstance();
+
+        // 1. Player inventory (main + offhand)
+        if (mc.player != null) {
+            for (ItemStack st : mc.player.getInventory().items)
+                addFromStack(byHash, st);
+            for (ItemStack st : mc.player.getInventory().offhand)
+                addFromStack(byHash, st);
+        }
+
+        // 2. Server-registered furniture (every piece placed/known on this world/server)
+        try {
+            if (FurnitureRegistry.INSTANCE != null && FurnitureRegistry.INSTANCE.identifierToHash != null) {
+                for (String hash : FurnitureRegistry.INSTANCE.identifierToHash.values()) {
+                    if (hash != null && !byHash.containsKey(hash))
+                        addData(byHash, FurnitureDataManager.getData(hash), "World");
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+
+        // 3. Already-loaded cache
+        try {
+            for (FurnitureData data : new ArrayList<>(FurnitureDataManager.DATA.values()))
+                addData(byHash, data, "Loaded");
+        } catch (Throwable ignored) {
+        }
+
+        // 4. Local saved furniture files on this machine
+        try {
+            for (ResourceLocation rl : FurnitureDataManager.getLocalFiles())
+                addData(byHash, FurnitureDataManager.getData(rl), "Local");
+        } catch (Throwable ignored) {
+        }
+
+        List<FurnitureEntry> out = new ArrayList<>(byHash.values());
+        out.sort(Comparator.comparing(e -> e.name().toLowerCase(java.util.Locale.ROOT)));
+        return out;
+    }
+
+    private static void addFromStack(Map<String, FurnitureEntry> byHash, ItemStack stack) {
+        if (!stack.isEmpty() && stack.getItem() instanceof FurnitureItem)
+            addData(byHash, FurnitureItem.getData(stack), "Inventory");
+    }
+
+    private static void addData(Map<String, FurnitureEntry> byHash, @Nullable FurnitureData data, String source) {
+        if (data == null || data.elements == null || data.elements.isEmpty())
+            return;
+        String hash = data.getHash();
+        if (hash == null || hash.isEmpty() || byHash.containsKey(hash))
+            return;
+        String name = (data.name != null && !data.name.isBlank()) ? data.name : "Furniture";
+        ItemStack icon = new ItemStack(Items.FURNITURE);
+        FurnitureItem.setData(icon, data);
+        CompoundTag beData = new CompoundTag();
+        beData.put(FurnitureBlockEntity.FURNITURE, data.toTag());
+        byHash.put(hash, new FurnitureEntry(hash, name, source, icon, beData));
     }
 
     public static boolean isFurniture(BlockState state) {

@@ -1308,14 +1308,23 @@ public class HologramScreen extends Screen {
      * is selected) appends a new layer on top of the stack, like the in-panel "+ Add layer".
      */
     public void applyPickerChoice(HologramLayer.Kind kind, String id, Map<String, String> props, boolean asNewLayer) {
+        applyPickerChoice(kind, id, props, new CompoundTag(), null, asNewLayer);
+    }
+
+    public void applyPickerChoice(HologramLayer.Kind kind, String id, Map<String, String> props,
+                                  CompoundTag data, @Nullable String partName, boolean asNewLayer) {
         if (kind == HologramLayer.Kind.STRUCTURE || kind == HologramLayer.Kind.IMAGE)
             return;
+        CompoundTag safeData = data == null ? new CompoundTag() : data;
         HologramLayer cur = this.targetKind == TargetKind.LAYER ? currentLayer() : null;
         if (!asNewLayer && cur != null && cur.fixedContent())
             return;
         if (!asNewLayer && cur != null) {
             pushUndo();
-            updateCurrentLayer(l -> l.withContent(kind, id, props, new CompoundTag()));
+            updateCurrentLayer(l -> {
+                HologramLayer next = l.withContent(kind, id, props, safeData);
+                return partName != null && !partName.isBlank() ? next.withName(partName) : next;
+            });
         } else {
             if (this.layers.size() >= HologramLayer.MAX_LAYERS)
                 return;
@@ -1327,10 +1336,14 @@ public class HologramScreen extends Screen {
                 case ITEM -> HologramLayer.item(id, topY);
                 case ENTITY -> props.isEmpty()
                         ? HologramLayer.entity(id, topY)
-                        : HologramLayer.entity(id, topY).withContent(HologramLayer.Kind.ENTITY, id, props, new CompoundTag());
+                        : HologramLayer.entity(id, topY).withContent(HologramLayer.Kind.ENTITY, id, props, safeData);
                 case PARTICLE -> HologramLayer.particle(id, topY + 0.5F);
-                default -> HologramLayer.block(id, props, topY);
+                default -> safeData.isEmpty()
+                        ? HologramLayer.block(id, props, topY)
+                        : HologramLayer.block(id, props, safeData).withOffset(0.0F, topY, 0.0F);
             };
+            if (partName != null && !partName.isBlank())
+                created = created.withName(partName);
             if (this.targetKind == TargetKind.GROUP && this.selectedGroupId != null)
                 created = created.withGroupId(this.selectedGroupId);
             this.layers.add(created);

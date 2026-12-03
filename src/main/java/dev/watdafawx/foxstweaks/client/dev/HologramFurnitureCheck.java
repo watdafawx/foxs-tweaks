@@ -192,6 +192,10 @@ public final class HologramFurnitureCheck {
             check("furniture hologram rendered in world",
                     HologramRenderer.lastDrawnBlockEntityCount() > 0,
                     "drawnBEs=" + HologramRenderer.lastDrawnBlockEntityCount());
+            var listed = ImmersiveFurnitureClientCompat.listFurniture();
+            check("furniture picker catalog finds Test Table",
+                    listed.stream().anyMatch(f -> "Test Table".equals(f.name()) && !f.beData().isEmpty()),
+                    "count=" + listed.size());
             shot("furniture-hologram.png");
         });
         add(5, HologramFurnitureCheck::finish);

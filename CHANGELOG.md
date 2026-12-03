@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.86.7
+
+- Content Picker: added an optional **Furniture** tab (key `6`, shown when **Immersive Furniture** is installed) listing custom furniture from your inventory, the server/world registry, and local saved files — with live 3D thumbnails, orbitable 3D preview, search by name, and 1-click Pick / Add as new.
+
 ## 1.86.6
 
 - Hologram Wand: holding any **Immersive Furniture** item in your offhand and right-clicking a surface now projects that exact custom furniture piece (with its model and name) flush on the clicked surface, instead of an empty `identifier=0` block. Also fixed offhand placement context for other modded blocks.
