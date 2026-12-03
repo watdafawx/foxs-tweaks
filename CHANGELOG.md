@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.86.4
+
+- Hologram Wand: holding any block in your offhand and right-clicking a surface now places a hologram of that block flush on the exact clicked surface (top of slabs, carpets, tables, walls) off-grid, opening straight into the editor with no start-card popup.
+- Editor: added **Copy state** and **Paste state** (`Ctrl+Shift+C` / `Ctrl+Shift+V`, part right-click menu, and `···` menu) to copy a part's size, stretch, rotation, glow, motion, effects, repeat and block edge mode and apply them onto any other part(s) (works across different holograms, one undo step).
+
 ## 1.86.3
 
 - Holograms: added optional **Immersive Furniture** support — wand-clicking any furniture block (including multi-block proxy cells) or grabbing structures containing custom furniture now projects the full custom model, sub-block offset, active state and display items with hologram effects.

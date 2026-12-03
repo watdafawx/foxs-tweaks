@@ -203,6 +203,7 @@
   "item.foxstweaks.hologram_wand.desc1": "Projects a decorative hologram of any block:",
   "item.foxstweaks.hologram_wand.desc2": " Right-click a block to project it and open the editor",
   "item.foxstweaks.hologram_wand.desc3": " Right-click a hologram to edit it, sneak + right-click to remove",
+  "item.foxstweaks.hologram_wand.desc5": " Hold a block in offhand + right-click any surface to place off-grid / on slabs",
   "item.foxstweaks.hologram_wand.desc4": "Show only: no collision, no light, nothing to break.",
   "screen.foxstweaks.hologram.title": "Hologram",
   "foxstweaks.configuration.holograms": "Holograms",

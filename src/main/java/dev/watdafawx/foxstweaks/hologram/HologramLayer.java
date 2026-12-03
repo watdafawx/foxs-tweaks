@@ -403,6 +403,28 @@ public record HologramLayer(
     }
 
     /**
+     * Copies presentation state (size, stretch, rotation, spin, hover, glow, visibility, effects, repeat, and block
+     * stretch edge mode) from {@code src} while keeping this part's own content, identity, name, group and position.
+     */
+    public HologramLayer withStyleFrom(HologramLayer src) {
+        Map<String, String> nextProps = this.props;
+        if (this.kind == Kind.BLOCK && src.kind == Kind.BLOCK) {
+            String tex = src.props.get("_ft_tex");
+            Map<String, String> copy = new java.util.LinkedHashMap<>(this.props);
+            if (tex == null || tex.isEmpty())
+                copy.remove("_ft_tex");
+            else
+                copy.put("_ft_tex", tex);
+            nextProps = Map.copyOf(copy);
+        }
+        return new HologramLayer(kind, id, nextProps, data, groupId, src.visible,
+                offsetX, offsetY, offsetZ, src.yaw, src.pitch, src.roll, src.scale,
+                src.spin, src.spinAxis, src.hover, src.hoverPeriod, src.fullbright,
+                List.copyOf(src.effects), particleRate, particleSpeed, uid,
+                src.stretchX, src.stretchY, src.stretchZ, src.repeat, name, locked);
+    }
+
+    /**
      * Structure and image layers carry content the editor's picker cannot make (a grabbed structure, an
      * uploaded asset), so picking a block, entity or particle must never overwrite them.
      */

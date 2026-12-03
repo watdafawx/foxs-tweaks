@@ -47,6 +47,7 @@ public class HologramItem extends Item {
         tooltip.add(Component.translatable("item.foxstweaks.hologram_wand.desc1").withStyle(ChatFormatting.AQUA));
         tooltip.add(Component.translatable("item.foxstweaks.hologram_wand.desc2").withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.translatable("item.foxstweaks.hologram_wand.desc3").withStyle(ChatFormatting.GRAY));
+        tooltip.add(Component.translatable("item.foxstweaks.hologram_wand.desc5").withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.translatable("item.foxstweaks.hologram_wand.desc4").withStyle(ChatFormatting.DARK_GRAY));
     }
 
@@ -83,6 +84,41 @@ public class HologramItem extends Item {
         if (player.isShiftKeyDown())
             return InteractionResult.CONSUME;
 
+        if (Holograms.capacityLeft(server) <= 0) {
+            player.displayClientMessage(
+                    Component.literal("This dimension has reached its hologram limit.").withStyle(ChatFormatting.RED), true);
+            return InteractionResult.FAIL;
+        }
+
+        // Offhand block + wand in main hand: place that block flush on the exact clicked surface (slabs, carpets,
+        // tables, walls) off-grid, and open straight into the editor with no "What do you want to make?" popup.
+        ItemStack offhand = context.getHand() == InteractionHand.MAIN_HAND ? player.getOffhandItem() : ItemStack.EMPTY;
+        if (!offhand.isEmpty() && offhand.getItem() instanceof net.minecraft.world.item.BlockItem blockItem) {
+            BlockState placed = blockItem.getBlock().getStateForPlacement(
+                    new net.minecraft.world.item.context.BlockPlaceContext(context));
+            if (placed == null)
+                placed = blockItem.getBlock().defaultBlockState();
+            if (!HologramStates.nameOf(placed).isEmpty()) {
+                Vec3 loc = context.getClickLocation();
+                var face = context.getClickedFace();
+                double cx = loc.x + face.getStepX() * 0.5;
+                double cy = face == net.minecraft.core.Direction.UP ? loc.y
+                        : face == net.minecraft.core.Direction.DOWN ? loc.y - 1.0
+                        : loc.y - 0.5;
+                double cz = loc.z + face.getStepZ() * 0.5;
+                BlockPos anchor = BlockPos.containing(cx, cy, cz);
+                float offX = snap16((float) (cx - (anchor.getX() + 0.5)));
+                float offY = face == net.minecraft.core.Direction.UP || face == net.minecraft.core.Direction.DOWN
+                        ? (float) (cy - anchor.getY())
+                        : snap16((float) (cy - anchor.getY()));
+                float offZ = snap16((float) (cz - (anchor.getZ() + 0.5)));
+                HologramSpec created = Holograms.createAt(server, anchor, offX, offY, offZ, placed, null, player);
+                server.playSound(null, anchor, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 0.7F, 1.2F);
+                HologramNetwork.openEditor((ServerPlayer) player, created, false);
+                return InteractionResult.CONSUME;
+            }
+        }
+
         BlockPos target = context.getClickedPos().relative(context.getClickedFace());
         BlockPos sourcePos = context.getClickedPos();
         BlockState shown = server.getBlockState(sourcePos);
@@ -93,17 +129,15 @@ public class HologramItem extends Item {
         if (HologramStates.nameOf(shown).isEmpty())
             return InteractionResult.FAIL;
 
-        if (Holograms.capacityLeft(server) <= 0) {
-            player.displayClientMessage(
-                    Component.literal("This dimension has reached its hologram limit.").withStyle(ChatFormatting.RED), true);
-            return InteractionResult.FAIL;
-        }
-
         // The clicked block is the data source: a chest keeps its contents and open state, a sign its text.
         HologramSpec created = Holograms.create(server, target, shown, sourcePos, player);
         server.playSound(null, target, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 0.7F, 1.2F);
         HologramNetwork.openEditor((ServerPlayer) player, created, true);
         return InteractionResult.CONSUME;
+    }
+
+    private static float snap16(float v) {
+        return Math.round(v * 16.0F) / 16.0F;
     }
 
     @Override

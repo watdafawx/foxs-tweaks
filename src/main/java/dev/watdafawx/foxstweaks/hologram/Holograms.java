@@ -158,6 +158,11 @@ public final class Holograms {
 
     public static HologramSpec create(ServerLevel level, BlockPos pos, BlockState state, @Nullable BlockPos dataSource,
                                       @Nullable Player placer) {
+        return createAt(level, pos, 0.0F, 0.0F, 0.0F, state, dataSource, placer);
+    }
+
+    public static HologramSpec createAt(ServerLevel level, BlockPos pos, float offsetX, float offsetY, float offsetZ,
+                                        BlockState state, @Nullable BlockPos dataSource, @Nullable Player placer) {
         String block = HologramStates.blockName(state);
         Map<String, String> props = new LinkedHashMap<>();
         if (!state.getProperties().isEmpty()) {
@@ -169,7 +174,7 @@ public final class Holograms {
         HologramLayer first = HologramLayer.block(block, props, beData == null ? new CompoundTag() : beData);
 
         HologramSpec spec = new HologramSpec(newId(level, block), pos,
-                0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F,
+                offsetX, offsetY, offsetZ, 0.0F, 0.0F, 0.0F, 1.0F,
                 true, Math.min(48, ServerConfig.hologramsMaxRenderDistance()),
                 placer == null ? null : placer.getUUID(),
                 placer == null ? "" : placer.getGameProfile().getName(),

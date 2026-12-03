@@ -18,6 +18,8 @@ import javax.annotation.Nullable;
 public final class HologramClipboard {
     @Nullable
     private static HologramSpec copied;
+    @Nullable
+    private static dev.watdafawx.foxstweaks.hologram.HologramLayer copiedLayerState;
 
     public static void copy(HologramSpec spec) {
         copied = spec;
@@ -26,6 +28,19 @@ public final class HologramClipboard {
     @Nullable
     public static HologramSpec peek() {
         return copied;
+    }
+
+    public static void copyLayerState(dev.watdafawx.foxstweaks.hologram.HologramLayer layer) {
+        copiedLayerState = layer;
+    }
+
+    @Nullable
+    public static dev.watdafawx.foxstweaks.hologram.HologramLayer layerState() {
+        return copiedLayerState;
+    }
+
+    public static boolean hasLayerState() {
+        return copiedLayerState != null;
     }
 
     private static final int[] REPEATS = { 1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 24, 32 };

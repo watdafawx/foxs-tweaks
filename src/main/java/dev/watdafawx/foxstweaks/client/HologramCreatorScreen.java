@@ -534,6 +534,7 @@ public final class HologramCreatorScreen extends Screen {
                     new Shortcut("Click a part in the world", "Select it (Shift or Ctrl: add or remove)"),
                     new Shortcut("Right-click a part", "Part menu: rename, duplicate, lock, group, arrange, remove"),
                     new Shortcut("Ctrl+D", "Duplicate the selected parts"),
+                    new Shortcut("Ctrl+Shift+C / V", "Copy and paste part state (size, stretch, rotation, glow, effects)"),
                     new Shortcut("Del", "Remove the selected parts"),
                     new Shortcut("H", "Show or hide the part or group (keys it while the timeline is open)"),
                     new Shortcut("G", "Glow on or off"),
@@ -1315,6 +1316,16 @@ public final class HologramCreatorScreen extends Screen {
                 toast("Pasted part");
             }
         }));
+        out.add(new MenuItem("Copy part state", false, !root && sel != null,
+                "Copy part state: remember size, stretch, rotation, glow, motion and effects (Ctrl+Shift+C)", () -> {
+            HologramLayer l = selectedLayer();
+            if (l != null)
+                copyPartState(l);
+        }));
+        out.add(new MenuItem("Paste part state", false, !root && sel != null && HologramClipboard.hasLayerState(),
+                "Paste part state: apply copied size, stretch, rotation, glow, motion and effects to the selected part(s) (Ctrl+Shift+V)", () -> {
+            pastePartState(this.editor.creatorSelectedLayer());
+        }));
         out.add(new MenuItem("Copy hologram", false, true, "Copy hologram: every part, motion and setting (Shift+RClick with the Wand pastes it)", () -> {
             this.editor.creatorCopyHologram();
             toast("Copied hologram");
@@ -1437,6 +1448,21 @@ public final class HologramCreatorScreen extends Screen {
      * Right-click on a part row: a small menu instead of removing the part at once. A row outside the selection becomes
      * the selection first, so every entry acts on what is highlighted (the same bulk paths as the buttons and keys).
      */
+    private void copyPartState(HologramLayer layer) {
+        HologramClipboard.copyLayerState(layer);
+        toast("Copied state from " + layer.shortName());
+    }
+
+    private void pastePartState(int sel) {
+        HologramLayer src = HologramClipboard.layerState();
+        if (src == null || sel < 0 || sel >= this.editor.creatorLayers().size())
+            return;
+        this.editor.creatorPushUndo();
+        this.editor.creatorUpdateLayer(sel, l -> l.withStyleFrom(src));
+        int count = Math.max(1, this.editor.creatorSelectionCount());
+        toast("Pasted state onto " + (count > 1 ? count + " parts" : this.editor.creatorLayers().get(sel).shortName()));
+    }
+
     private void openPartMenu(int li) {
         List<HologramLayer> layers = this.editor.creatorLayers();
         if (li < 0 || li >= layers.size())
@@ -1456,6 +1482,12 @@ public final class HologramCreatorScreen extends Screen {
             this.editor.creatorDuplicateSelection(li);
             toast("Copied " + what);
         }));
+        items.add(new MenuItem("Copy state", false, true,
+                "Copy state: copy size, stretch, rotation, glow, motion and effects from " + layer.shortName(),
+                () -> copyPartState(layer)));
+        items.add(new MenuItem("Paste state", false, HologramClipboard.hasLayerState(),
+                "Paste state: apply copied size, stretch, rotation, glow, motion and effects onto " + what,
+                () -> pastePartState(li)));
         boolean visible = layer.visible();
         items.add(new MenuItem(visible ? "Hide" : "Show", false, true, (visible ? "Hide " : "Show ") + what, () -> {
             if (this.tlOpen) {
@@ -6508,6 +6540,20 @@ public final class HologramCreatorScreen extends Screen {
                 } else {
                     toast("Can't remove the last part");
                 }
+                return true;
+            }
+        }
+        if (key == GLFW.GLFW_KEY_C && hasControlDown() && hasShiftDown()) {
+            HologramLayer l = this.editor.creatorRootSelected() ? null : selectedLayer();
+            if (l != null) {
+                copyPartState(l);
+                return true;
+            }
+        }
+        if (key == GLFW.GLFW_KEY_V && hasControlDown() && hasShiftDown()) {
+            int sel = this.editor.creatorSelectedLayer();
+            if (!this.editor.creatorRootSelected() && sel >= 0 && HologramClipboard.hasLayerState()) {
+                pastePartState(sel);
                 return true;
             }
         }

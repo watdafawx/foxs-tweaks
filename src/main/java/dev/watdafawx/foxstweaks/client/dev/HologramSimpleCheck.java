@@ -439,6 +439,32 @@ public final class HologramSimpleCheck {
             var fallback = dev.watdafawx.foxstweaks.client.HologramCamera.pos();
             check("shaft: no clear spot falls back to the player's eye",
                     fallback.distanceTo(mc.player.getEyePosition()) < 1.0E-3, fallback.toString());
+
+            // ---- Copy/paste part state & off-grid createAt ----
+            var styled = HologramLayer.block("minecraft:glass", java.util.Map.of("_ft_tex", "slice"),
+                    new net.minecraft.nbt.CompoundTag())
+                    .withScale(1.5F).withStretch(0.3F, 1.0F, 0.25F).withRotation(45.0F, 10.0F, 0.0F)
+                    .withFullbright(true).withOffset(2.0F, 3.0F, 4.0F);
+            var target = HologramLayer.block("minecraft:oak_planks", java.util.Map.of(),
+                    new net.minecraft.nbt.CompoundTag()).withOffset(0.5F, 0.25F, -0.5F);
+            var applied = target.withStyleFrom(styled);
+            check("paste state keeps target block id and position",
+                    "minecraft:oak_planks".equals(applied.id()) && Math.abs(applied.offsetX() - 0.5F) < 1.0E-4F
+                            && Math.abs(applied.offsetY() - 0.25F) < 1.0E-4F,
+                    applied.id() + " off=" + applied.offsetX() + "," + applied.offsetY());
+            check("paste state copies size, stretch, rotation, glow and edges",
+                    Math.abs(applied.scale() - 1.5F) < 1.0E-4F && Math.abs(applied.stretchX() - 0.3F) < 1.0E-4F
+                            && Math.abs(applied.stretchZ() - 0.25F) < 1.0E-4F && Math.abs(applied.yaw() - 45.0F) < 1.0E-4F
+                            && applied.fullbright() && "slice".equals(applied.props().get("_ft_tex")),
+                    "scale=" + applied.scale() + " stretch=" + applied.stretchX() + "," + applied.stretchZ()
+                            + " tex=" + applied.props().get("_ft_tex"));
+            var slabHolo = onServer(player -> Holograms.createAt(player.serverLevel(),
+                    new net.minecraft.core.BlockPos(5, -60, 5), 0.125F, 0.5F, -0.125F,
+                    net.minecraft.world.level.block.Blocks.LANTERN.defaultBlockState(), null, player));
+            check("createAt stores off-grid slab surface offsets",
+                    slabHolo != null && Math.abs(slabHolo.offsetY() - 0.5F) < 1.0E-4F
+                            && Math.abs(slabHolo.offsetX() - 0.125F) < 1.0E-4F,
+                    String.valueOf(slabHolo));
         });
         add(2, HologramSimpleCheck::finish);
     }
