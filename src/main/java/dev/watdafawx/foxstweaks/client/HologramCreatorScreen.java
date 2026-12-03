@@ -356,7 +356,7 @@ public final class HologramCreatorScreen extends Screen {
     public HologramCreatorScreen(HologramScreen editor) {
         super(Component.literal("Hologram Creator"));
         this.editor = editor;
-        this.startOpen = !editor.creatorStartSeen && looksFresh(editor.creatorLayers());
+        this.startOpen = editor.creatorFresh && !editor.creatorStartSeen && looksFresh(editor.creatorLayers());
     }
 
     // ---------------------------------------------------------------- lifecycle
@@ -3905,6 +3905,11 @@ public final class HologramCreatorScreen extends Screen {
         if (layer.kind() == HologramLayer.Kind.CIRCLE || !flatInDepth(layer))
             y = stretchSlider(g, mx, my, layer, sel, x, y, w, "Stretch D", 2, layer.kind() == HologramLayer.Kind.CIRCLE
                     ? "Stretch the circle front to back only (it lies flat). 1 = no stretch." : "Stretch front to back only. 1 = no stretch.");
+        if (layer.kind() == HologramLayer.Kind.BLOCK) {
+            y = seg(g, mx, my, layer, sel, x, y, w, "Edges", HologramBlockStretch.PROP, "",
+                    "|slice|tile", "Stretch|Frame|Tile", 3,
+                    "Stretch = scale texture with the block · Frame = keep 1px borders sharp (9-slice, best for glass & panels) · Tile = repeat texture per block");
+        }
         boolean particle = layer.kind() == HologramLayer.Kind.PARTICLE;
         int cw = particle ? 0 : (w - 4) / 2;
         if (!particle) {

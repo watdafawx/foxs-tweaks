@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.86.3
+
+- Holograms: added optional **Immersive Furniture** support — wand-clicking any furniture block (including multi-block proxy cells) or grabbing structures containing custom furniture now projects the full custom model, sub-block offset, active state and display items with hologram effects.
+- Editor: re-editing an existing single-block hologram no longer opens the *"What do you want to make?"* start cards; those now appear only when creating a brand-new hologram with the wand.
+- Editor: added an **Edges** mode (`Stretch` / `Frame` / `Tile`) under *SIZE & STRETCH* for block parts. **Frame** (9-slice) keeps 1px borders sharp when stretching glass cases and framed panels; **Tile** repeats the block texture cleanly per block.
+
 ## 1.86.2
 
 - Editor camera: fixed the studio camera spawning inside the player's head when editing PixelFX (like portals) or other large/offset parts. Framing now targets the real visual centre and size of PixelFX, FX, magic circles, text and 3D models; if a part's centre sits inside a block, the camera steps out into open air instead of failing every sightline; candidate spots avoid the player's body; and the local player is no longer drawn around the camera when it is inside their hitbox.

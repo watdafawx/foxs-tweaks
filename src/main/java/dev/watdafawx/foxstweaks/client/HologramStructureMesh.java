@@ -283,6 +283,9 @@ public final class HologramStructureMesh {
                 if (be != null) {
                     localBes.put(posIdx, be);
                     beSlots.add(new BeSlot(posIdx, x, y, z, state, beTag));
+                } else if (net.neoforged.fml.ModList.get().isLoaded("immersive_furniture")
+                        && dev.watdafawx.foxstweaks.client.compat.ImmersiveFurnitureClientCompat.isFurniture(state)) {
+                    beSlots.add(new BeSlot(posIdx, x, y, z, state, beTag));
                 }
             }
         }

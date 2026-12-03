@@ -647,12 +647,14 @@ public final class HologramRenderer {
                 if (state == null)
                     return;
 
-                boolean hasModel = state.getRenderShape() == RenderShape.MODEL;
+                boolean immersiveFurniture = net.neoforged.fml.ModList.get().isLoaded("immersive_furniture")
+                        && dev.watdafawx.foxstweaks.client.compat.ImmersiveFurnitureClientCompat.isFurniture(state);
+                boolean hasModel = !immersiveFurniture && state.getRenderShape() == RenderShape.MODEL;
                 FluidState fluid = state.getFluidState();
                 boolean hasFluid = !fluid.isEmpty();
                 BlockEntity be = HologramBlockEntities.getForLayer(spec.id(), layerIndex, spec.pos(), state, layer.data());
-                var ber = be == null ? null : HologramBlockEntities.renderer(be);
-                if (!hasModel && !hasFluid && ber == null)
+                var ber = (immersiveFurniture || be == null) ? null : HologramBlockEntities.renderer(be);
+                if (!immersiveFurniture && !hasModel && !hasFluid && ber == null)
                     return;
 
                 pose.pushPose();
@@ -660,9 +662,20 @@ public final class HologramRenderer {
                 pose.mulPose(Axis.YP.rotationDegrees(lAngleY));
                 pose.mulPose(Axis.XP.rotationDegrees(lAngleX));
                 pose.mulPose(Axis.ZP.rotationDegrees(lAngleZ));
+                String stretchTex = layer.props().get(HologramBlockStretch.PROP);
+                boolean customStretch = hasModel && HologramBlockStretch.isCustom(stretchTex);
+                if (customStretch) {
+                    ModelData md = be != null ? be.getModelData() : ModelData.EMPTY;
+                    HologramBlockStretch.render(state, md, pose, out, light, sx, sy, sz, stretchTex);
+                }
                 pose.scale(sx, sy, sz);
                 pose.translate(-0.5, 0.0, -0.5);
-                if (hasModel) {
+                if (immersiveFurniture) {
+                    dev.watdafawx.foxstweaks.client.compat.ImmersiveFurnitureClientCompat.render(
+                            state, be, layer.data(), pose, out, light);
+                    drawnBlockEntities++;
+                }
+                if (hasModel && !customStretch) {
                     ModelData md = be != null ? be.getModelData() : ModelData.EMPTY;
                     Minecraft.getInstance().getBlockRenderer()
                             .renderSingleBlock(state, pose, out, light, OverlayTexture.NO_OVERLAY, md, null);
@@ -742,12 +755,23 @@ public final class HologramRenderer {
                 }
 
                 // Draw any block entities inside the structure through the existing BE renderer path.
+                boolean hasImmersiveFurniture = net.neoforged.fml.ModList.get().isLoaded("immersive_furniture");
                 List<HologramStructureMesh.BeSlot> bes = compiled.blockEntities;
                 for (int i = 0; i < bes.size(); i++) {
                     HologramStructureMesh.BeSlot slot = bes.get(i);
                     BlockEntity be = HologramBlockEntities.getForStructureBlock(
                             spec.id(), layerIndex, slot.posIdx(),
                             spec.pos().offset(slot.x(), slot.y(), slot.z()), slot.state(), slot.data());
+                    if (hasImmersiveFurniture
+                            && dev.watdafawx.foxstweaks.client.compat.ImmersiveFurnitureClientCompat.isFurniture(slot.state())) {
+                        pose.pushPose();
+                        pose.translate(slot.x() - halfW, slot.y(), slot.z() - halfD);
+                        dev.watdafawx.foxstweaks.client.compat.ImmersiveFurnitureClientCompat.render(
+                                slot.state(), be, slot.data(), pose, out, light);
+                        drawnBlockEntities++;
+                        pose.popPose();
+                        continue;
+                    }
                     var ber = be == null ? null : HologramBlockEntities.renderer(be);
                     if (ber == null)
                         continue;

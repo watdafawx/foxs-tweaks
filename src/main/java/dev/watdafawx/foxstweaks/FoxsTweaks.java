@@ -176,6 +176,8 @@ public class FoxsTweaks {
             dev.watdafawx.foxstweaks.client.dev.HologramCreatorCheck.install();
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramSimpleCheck"))
             dev.watdafawx.foxstweaks.client.dev.HologramSimpleCheck.install();
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramFurnitureCheck"))
+            dev.watdafawx.foxstweaks.client.dev.HologramFurnitureCheck.install();
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramTimelineCheck"))
             dev.watdafawx.foxstweaks.client.dev.HologramTimelineCheck.install();
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramTimeline2Check"))

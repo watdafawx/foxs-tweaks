@@ -84,7 +84,12 @@ public class HologramItem extends Item {
             return InteractionResult.CONSUME;
 
         BlockPos target = context.getClickedPos().relative(context.getClickedFace());
-        BlockState shown = server.getBlockState(context.getClickedPos());
+        BlockPos sourcePos = context.getClickedPos();
+        BlockState shown = server.getBlockState(sourcePos);
+        if (net.neoforged.fml.ModList.get().isLoaded("immersive_furniture")) {
+            sourcePos = dev.watdafawx.foxstweaks.compat.ImmersiveFurnitureCompat.resolveBasePos(server, sourcePos, shown);
+            shown = server.getBlockState(sourcePos);
+        }
         if (HologramStates.nameOf(shown).isEmpty())
             return InteractionResult.FAIL;
 
@@ -95,9 +100,9 @@ public class HologramItem extends Item {
         }
 
         // The clicked block is the data source: a chest keeps its contents and open state, a sign its text.
-        HologramSpec created = Holograms.create(server, target, shown, context.getClickedPos(), player);
+        HologramSpec created = Holograms.create(server, target, shown, sourcePos, player);
         server.playSound(null, target, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 0.7F, 1.2F);
-        HologramNetwork.openEditor((ServerPlayer) player, created);
+        HologramNetwork.openEditor((ServerPlayer) player, created, true);
         return InteractionResult.CONSUME;
     }
 

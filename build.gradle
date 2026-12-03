@@ -209,6 +209,12 @@ neoForge {
             systemProperty 'foxstweaks.hologramSimpleCheck', 'true'
         }
 
+        hologramFurnitureCheck {
+            client()
+            gameDirectory = file('run-hologram-furniture')
+            systemProperty 'foxstweaks.hologramFurnitureCheck', 'true'
+        }
+
         // Dev-only check of the simple Creator's timeline strip (client/dev/HologramTimelineCheck): keys, move, easing,
         // delete, visibility, play, caps, save vs server. Report + screenshots land in run-hologram-timeline/.
         hologramTimelineCheck {
@@ -582,6 +588,7 @@ dependencies {
     compileOnly "info.journeymap:journeymap-api-neoforge:${journeymap_api_version}"
     compileOnly "maven.modrinth:G922NeHS:${watermedia_version}"
     compileOnly "maven.modrinth:create:${create_version}"
+    compileOnly "maven.modrinth:immersive-furniture:${immersive_furniture_version}"
 
     // The one real dependency, shipped inside our jar: lets StaleMixinCanceller switch off other
     // mods' mixins that broke when the mod they patch updated. The neoforge artifact is the

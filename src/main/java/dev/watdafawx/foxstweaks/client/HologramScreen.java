@@ -185,6 +185,7 @@ public class HologramScreen extends Screen {
         super(Component.translatable("screen.foxstweaks.hologram.title"));
         HologramSpec spec = payload.spec();
         this.initialSpec = spec;
+        this.creatorFresh = payload.fresh();
         this.id = spec.id();
         this.pos = spec.pos();
         this.maxRenderDistance = Math.max(16, payload.maxRenderDistance());
@@ -2017,6 +2018,9 @@ public class HologramScreen extends Screen {
         this.pickMode = mode;
         creatorOpenPicker(returnTo);
     }
+
+    /** True only when the editor was opened straight from creating a brand-new hologram. */
+    final boolean creatorFresh;
 
     /** Set once the simple editor's "What do you want to make?" cards were answered for this editing session. */
     boolean creatorStartSeen;

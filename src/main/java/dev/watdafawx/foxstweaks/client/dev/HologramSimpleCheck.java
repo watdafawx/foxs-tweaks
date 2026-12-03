@@ -121,10 +121,19 @@ public final class HologramSimpleCheck {
             });
             check("hologram created", !hologramId.isEmpty(), "none");
         });
+        // ---- editing an existing plain-block hologram must NOT show start cards ----
         add(10, () -> {
             guiScale(2);
             edit();
         });
+        add(10, () -> {
+            var c = creator();
+            check("re-editing an existing plain block skips start cards", c != null && !c.devStartOpen(),
+                    String.valueOf(Minecraft.getInstance().screen));
+            if (c != null)
+                c.onClose();
+        });
+        add(4, HologramSimpleCheck::editFresh);
 
         // ---- start cards on a fresh hologram ----
         add(10, () -> {
@@ -438,6 +447,15 @@ public final class HologramSimpleCheck {
         onServer(player -> {
             player.server.getCommands().performPrefixedCommand(
                     player.createCommandSourceStack().withPermission(4), "foxstweaks hologram edit " + hologramId);
+            return null;
+        });
+    }
+
+    private static void editFresh() {
+        onServer(player -> {
+            HologramSpec spec = Holograms.get(player.serverLevel(), hologramId);
+            if (spec != null)
+                dev.watdafawx.foxstweaks.hologram.HologramNetwork.openEditor(player, spec, true);
             return null;
         });
     }

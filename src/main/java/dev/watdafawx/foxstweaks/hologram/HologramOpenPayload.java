@@ -12,7 +12,7 @@ import net.minecraft.resources.ResourceLocation;
  * <p>The server decides when this is sent - it re-runs the same pick the client used, so a client
  * cannot open the editor for a hologram it is nowhere near.
  */
-public record HologramOpenPayload(HologramSpec spec, int maxRenderDistance) implements CustomPacketPayload {
+public record HologramOpenPayload(HologramSpec spec, int maxRenderDistance, boolean fresh) implements CustomPacketPayload {
     public static final Type<HologramOpenPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(FoxsTweaks.MODID, "hologram_open"));
 
@@ -22,12 +22,15 @@ public record HologramOpenPayload(HologramSpec spec, int maxRenderDistance) impl
     private static void encode(FriendlyByteBuf buf, HologramOpenPayload p) {
         buf.writeNbt(p.spec.toTag());
         buf.writeVarInt(p.maxRenderDistance);
+        buf.writeBoolean(p.fresh);
     }
 
     private static HologramOpenPayload decode(FriendlyByteBuf buf) {
         var tag = buf.readNbt();
-        return new HologramOpenPayload(HologramSpec.fromTag(tag == null ? new net.minecraft.nbt.CompoundTag() : tag),
-                buf.readVarInt());
+        HologramSpec spec = HologramSpec.fromTag(tag == null ? new net.minecraft.nbt.CompoundTag() : tag);
+        int maxDist = buf.readVarInt();
+        boolean fresh = buf.isReadable() && buf.readBoolean();
+        return new HologramOpenPayload(spec, maxDist, fresh);
     }
 
     @Override

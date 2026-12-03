@@ -366,9 +366,13 @@ public final class HologramNetwork {
     }
 
     public static void openEditor(ServerPlayer player, HologramSpec spec) {
+        openEditor(player, spec, false);
+    }
+
+    public static void openEditor(ServerPlayer player, HologramSpec spec, boolean fresh) {
         HologramEditSessions.open(player, spec.id());
         PacketDistributor.sendToPlayer(player,
-                new HologramOpenPayload(spec, ServerConfig.hologramsMaxRenderDistance()));
+                new HologramOpenPayload(spec, ServerConfig.hologramsMaxRenderDistance(), fresh));
     }
 
     public static void sendSave(HologramSpec spec) {
