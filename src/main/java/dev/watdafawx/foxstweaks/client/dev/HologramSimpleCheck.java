@@ -412,6 +412,18 @@ public final class HologramSimpleCheck {
             check("corridor: camera sees the hologram",
                     hit.getType() == net.minecraft.world.phys.HitResult.Type.MISS, hit.getLocation().toString());
             check("corridor: camera is on the player's side", pos.z > center.z + 1.4, pos.toString());
+            check("corridor: camera avoids the player's body",
+                    !mc.player.getBoundingBox().inflate(0.2).contains(pos), pos.toString());
+
+            // Center embedded inside the corridor floor/wall (e.g. lowered scaled PixelFX): must step out into open
+            // air rather than clipping at distance 0 and falling back to the player's eye.
+            var embedded = new net.minecraft.world.phys.Vec3(0.5, -60.6, 0.5);
+            dev.watdafawx.foxstweaks.client.HologramCamera.frame(embedded, 4.0F);
+            var embPos = dev.watdafawx.foxstweaks.client.HologramCamera.pos();
+            check("embedded: camera starts in open air",
+                    mc.level.noCollision(new net.minecraft.world.phys.AABB(embPos, embPos).inflate(0.2)), embPos.toString());
+            check("embedded: camera avoids the player's body",
+                    !mc.player.getBoundingBox().inflate(0.2).contains(embPos), embPos.toString());
 
             var shaft = new net.minecraft.world.phys.Vec3(21.5, -59.0, 21.5);
             dev.watdafawx.foxstweaks.client.HologramCamera.frame(shaft, 1.0F);

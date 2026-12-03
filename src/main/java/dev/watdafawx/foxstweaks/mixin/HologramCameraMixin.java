@@ -32,9 +32,11 @@ public abstract class HologramCameraMixin {
         if (!HologramCamera.isActive())
             return;
         HologramCamera.tickFrame();
-        this.detached = true;
-        this.setRotation(HologramCamera.yaw(), HologramCamera.pitch());
         Vec3 pos = HologramCamera.pos();
+        // Only mark detached (which renders the local player) when the camera is clear of their body,
+        // so falling back to the player's eye or flying through them never renders the inside of their skull.
+        this.detached = entity == null || !entity.getBoundingBox().inflate(0.25).contains(pos);
+        this.setRotation(HologramCamera.yaw(), HologramCamera.pitch());
         this.setPosition(pos.x, pos.y, pos.z);
     }
 }

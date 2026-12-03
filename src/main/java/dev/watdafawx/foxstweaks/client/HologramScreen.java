@@ -1255,16 +1255,29 @@ public class HologramScreen extends Screen {
     private float targetFrameRadius() {
         float s = (float) getTargetScale();
         HologramLayer l = currentLayer();
-        if (l != null && l.kind() == HologramLayer.Kind.STRUCTURE) {
-            int[] d = HologramStructure.dimensions(l.data());
-            int max = Math.max(d[0], Math.max(d[1], d[2]));
-            return Math.max(s, max * 0.5F * s);
-        }
-        if (l != null && l.kind() == HologramLayer.Kind.IMAGE) {
-            HologramImage image = l.image();
-            return Math.max(s, Math.max(image.width(), image.heightFor(l.id())) * 0.5F * s);
-        }
-        return s;
+        if (l == null)
+            return s;
+        return switch (l.kind()) {
+            case STRUCTURE -> {
+                int[] d = HologramStructure.dimensions(l.data());
+                int max = Math.max(d[0], Math.max(d[1], d[2]));
+                yield Math.max(s, max * 0.5F * s);
+            }
+            case IMAGE -> {
+                HologramImage image = l.image();
+                yield Math.max(s, Math.max(image.width(), image.heightFor(l.id())) * 0.5F * s);
+            }
+            case PIXEL -> Math.max(s, HologramPixel.height(l) * 0.5F * s);
+            case FX -> Math.max(s, Math.max(HologramProcedural.height(l) * 0.5F,
+                    HologramProcedural.num(l, "radius", 1.0F, 0.1F, 8.0F)) * s);
+            case CIRCLE -> Math.max(s, HologramProcedural.num(l, "size", 5.0F, 0.5F, 32.0F) * 0.5F * s);
+            case TEXT -> Math.max(s, HologramTextRenderer.height(l) * 0.5F * s);
+            case MODEL -> {
+                float mh = l.model().height() > 0.0F ? l.model().height() : HologramModels.nativeHeight(l.id());
+                yield Math.max(s, Math.max(1.0F, mh) * 0.5F * s);
+            }
+            default -> s;
+        };
     }
 
     private void frameCamera() {
@@ -1407,6 +1420,18 @@ public class HologramScreen extends Screen {
             v.set(0.0F, HologramStructure.dimensions(l.data())[1] * 0.5F, 0.0F);
         else if (l.kind() == HologramLayer.Kind.IMAGE && l.image().billboard() == HologramImage.Billboard.FIXED)
             v.set(0.0F, l.image().heightFor(l.id()) * 0.5F, 0.0F);
+        else if (l.kind() == HologramLayer.Kind.PIXEL)
+            v.set(0.0F, HologramPixel.height(l) * 0.5F, 0.0F);
+        else if (l.kind() == HologramLayer.Kind.FX)
+            v.set(0.0F, HologramProcedural.height(l) * 0.5F, 0.0F);
+        else if (l.kind() == HologramLayer.Kind.CIRCLE)
+            v.set(0.0F, 0.05F, 0.0F);
+        else if (l.kind() == HologramLayer.Kind.TEXT)
+            v.set(0.0F, HologramTextRenderer.height(l) * 0.5F, 0.0F);
+        else if (l.kind() == HologramLayer.Kind.MODEL) {
+            float mh = l.model().height() > 0.0F ? l.model().height() : HologramModels.nativeHeight(l.id());
+            v.set(0.0F, Math.max(0.5F, mh) * 0.5F, 0.0F);
+        }
         m.transformPosition(v);
         return new Vec3(v.x, v.y, v.z);
     }

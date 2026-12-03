@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.86.2
+
+- Editor camera: fixed the studio camera spawning inside the player's head when editing PixelFX (like portals) or other large/offset parts. Framing now targets the real visual centre and size of PixelFX, FX, magic circles, text and 3D models; if a part's centre sits inside a block, the camera steps out into open air instead of failing every sightline; candidate spots avoid the player's body; and the local player is no longer drawn around the camera when it is inside their hitbox.
+
 ## 1.86.1
 
 - Editor: the number readout shown while dragging a handle (Move/Turn/Size) no longer sits on top of a handle. It used to cover the Z handle's tip in Size mode; it now picks a free spot beside the handles.

@@ -95,6 +95,9 @@ public final class HologramCamera {
         if (level == null)
             return center.add(away.scale(dist)).add(0.0, dist * 0.28, 0.0);
 
+        Vec3 origin = clearOrigin(level, center, mc.player.getEyePosition());
+        AABB playerBox = mc.player.getBoundingBox().inflate(CLEAR);
+
         Vec3 best = null;
         double bestReach = MIN_DIST;
         int[] angles = {0, 45, -45, 90, -90, 135, -135, 180};
@@ -105,16 +108,26 @@ public final class HologramCamera {
                 Vec3 dir = new Vec3(away.x * Math.cos(r) - away.z * Math.sin(r), 0.0,
                         away.x * Math.sin(r) + away.z * Math.cos(r)).add(0.0, lift, 0.0).normalize();
                 double full = dist * Math.sqrt(1.0 + lift * lift);
-                Vec3 target = center.add(dir.scale(full));
-                var hit = level.clip(new ClipContext(center, target, ClipContext.Block.COLLIDER,
+                Vec3 target = origin.add(dir.scale(full));
+                var hit = level.clip(new ClipContext(origin, target, ClipContext.Block.COLLIDER,
                         ClipContext.Fluid.NONE, mc.player));
                 double reach = hit.getType() == HitResult.Type.MISS ? full
-                        : hit.getLocation().distanceTo(center) - WALL_GAP;
+                        : hit.getLocation().distanceTo(origin) - WALL_GAP;
                 if (reach < MIN_DIST)
                     continue;
-                Vec3 spot = center.add(dir.scale(reach));
-                if (!level.noCollision(new AABB(spot, spot).inflate(CLEAR)))
+                Vec3 spot = origin.add(dir.scale(reach));
+                if (playerBox.contains(spot)) {
+                    double pulled = reach - 0.9;
+                    if (pulled < MIN_DIST)
+                        continue;
+                    Vec3 alt = origin.add(dir.scale(pulled));
+                    if (playerBox.contains(alt) || !level.noCollision(new AABB(alt, alt).inflate(CLEAR)))
+                        continue;
+                    spot = alt;
+                    reach = pulled;
+                } else if (!level.noCollision(new AABB(spot, spot).inflate(CLEAR))) {
                     continue;
+                }
                 if (reach >= full - 1.0E-3)
                     return spot;
                 if (reach > bestReach + 0.5) {
@@ -124,6 +137,32 @@ public final class HologramCamera {
             }
         }
         return best != null ? best : mc.player.getEyePosition();
+    }
+
+    /**
+     * If the hologram's center sits inside a solid block (e.g. a large scaled effect lowered into a floor or wall),
+     * step out toward the player's eye until open air so the fan of sightlines does not clip at distance zero.
+     */
+    private static Vec3 clearOrigin(net.minecraft.world.level.Level level, Vec3 center, Vec3 eye) {
+        if (level.noCollision(new AABB(center, center).inflate(0.05)))
+            return center;
+        Vec3 toEye = eye.subtract(center);
+        double len = toEye.length();
+        if (len > 1.0E-3) {
+            Vec3 stepDir = toEye.scale(1.0 / len);
+            double max = Math.min(len, 4.0);
+            for (double d = 0.25; d <= max; d += 0.25) {
+                Vec3 p = center.add(stepDir.scale(d));
+                if (level.noCollision(new AABB(p, p).inflate(0.05)))
+                    return p;
+            }
+        }
+        for (double dy = 0.25; dy <= 3.0; dy += 0.25) {
+            Vec3 p = center.add(0.0, dy, 0.0);
+            if (level.noCollision(new AABB(p, p).inflate(0.05)))
+                return p;
+        }
+        return center;
     }
 
     public static void resetToPlayer() {
