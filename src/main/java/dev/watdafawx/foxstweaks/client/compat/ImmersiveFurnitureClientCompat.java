@@ -109,8 +109,7 @@ public final class ImmersiveFurnitureClientCompat {
         String name = (data.name != null && !data.name.isBlank()) ? data.name : "Furniture";
         ItemStack icon = new ItemStack(Items.FURNITURE);
         FurnitureItem.setData(icon, data);
-        CompoundTag beData = new CompoundTag();
-        beData.put(FurnitureBlockEntity.FURNITURE, data.toTag());
+        CompoundTag beData = dev.watdafawx.foxstweaks.compat.ImmersiveFurnitureCompat.encodeFurnitureTag(data);
         byHash.put(hash, new FurnitureEntry(hash, name, source, icon, beData));
     }
 
@@ -134,6 +133,14 @@ public final class ImmersiveFurnitureClientCompat {
         FurnitureData data = null;
         if (be instanceof FurnitureBlockEntity fbe)
             data = fbe.getData();
+        if (data == null && dataTag != null && dataTag.contains(FurnitureBlockEntity.FURNITURE_HASH)) {
+            String tagHash = dataTag.getString(FurnitureBlockEntity.FURNITURE_HASH);
+            if (!tagHash.isEmpty()) {
+                data = FurnitureDataManager.getCachedData(tagHash);
+                if (data == null)
+                    data = FurnitureDataManager.getData(tagHash);
+            }
+        }
         if (data == null && dataTag != null && dataTag.contains(FurnitureBlockEntity.FURNITURE)) {
             int key = dataTag.hashCode();
             data = TAG_DATA_CACHE.get(key);

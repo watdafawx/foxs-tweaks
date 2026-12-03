@@ -5,6 +5,7 @@ import net.conczin.immersive_furniture.block.Blocks;
 import net.conczin.immersive_furniture.block.FurnitureProxyBlock;
 import net.conczin.immersive_furniture.block.entity.FurnitureBlockEntity;
 import net.conczin.immersive_furniture.data.FurnitureData;
+import net.conczin.immersive_furniture.data.FurnitureDataManager;
 import net.conczin.immersive_furniture.item.FurnitureItem;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -66,9 +67,30 @@ public final class ImmersiveFurnitureCompat {
             return null;
         BlockState state = Blocks.FURNITURE_ENTITY.defaultBlockState()
                 .setValue(BaseFurnitureBlock.FACING, player.getDirection().getOpposite());
-        CompoundTag beData = new CompoundTag();
-        beData.put(FurnitureBlockEntity.FURNITURE, data.toTag());
+        CompoundTag beData = encodeFurnitureTag(data);
         String name = data.name != null && !data.name.isBlank() ? data.name : null;
         return new PlacedFurniture(state, beData, name);
+    }
+
+    /**
+     * Builds a compact BE tag for a {@link FurnitureData}. Detailed furniture pieces (with baked textures or many
+     * elements) easily exceed {@code Holograms.MAX_DATA_BYTES} (64 KB), which would make {@code HologramLayer} drop
+     * the tag silently. Storing {@code FurnitureHash} (~40 bytes) lets Immersive Furniture resolve the full piece from
+     * its own hash store/server sync while staying well under the cap.
+     */
+    public static CompoundTag encodeFurnitureTag(FurnitureData data) {
+        CompoundTag beData = new CompoundTag();
+        String hash = data.getHash();
+        if (hash != null && !hash.isEmpty()) {
+            try {
+                FurnitureDataManager.saveHashData(data);
+            } catch (Throwable ignored) {
+            }
+            beData.putString(FurnitureBlockEntity.FURNITURE_HASH, hash);
+        }
+        CompoundTag full = data.toTag();
+        if (full.sizeInBytes() < 48 * 1024)
+            beData.put(FurnitureBlockEntity.FURNITURE, full);
+        return beData;
     }
 }

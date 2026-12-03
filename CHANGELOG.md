@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.86.9
+
+- Holograms (Immersive Furniture): fixed large custom furniture pieces (like `lil' train [Red]` whose full NBT exceeds the 64 KB layer data cap) being silently stripped to empty — now stores compact `FurnitureHash` (~40 bytes) and resolves the full `FurnitureData` through Immersive Furniture's hash cache/sync.
+
 ## 1.86.8
 
 - Holograms (Immersive Furniture): fixed custom furniture holograms rendering invisible when that piece was already baked in the world's `DynamicAtlas.BAKED` — now always renders through `DynamicAtlas.ENTITY` with `uploadIfDirty()`, plus direct NBT fallback so pieces picked from the Furniture tab or offhand always draw immediately.
