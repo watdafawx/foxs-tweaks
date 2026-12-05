@@ -12,6 +12,8 @@
 uniform sampler2D SceneColor;
 uniform sampler2D SceneDepth;
 uniform vec2 ScreenSize;
+// The pixels copied into SceneColor/SceneDepth this frame (x0, y0, x1, y1); everything outside is stale.
+uniform vec4 CopyRect;
 uniform vec2 ProjAB;
 uniform float DepthOk;
 uniform int LensCount;
@@ -180,14 +182,16 @@ void main() {
         return;
     }
 
+    vec2 lo = CopyRect.xy + 0.5;
+    vec2 hi = CopyRect.zw - 0.5;
     vec2 samplePx = frag + acc.off;
     // A bent sample that lands on something in front of the effect would drag that object into the lens: keep
     // this pixel's own colour instead.
-    if (sceneDistance(clamp(samplePx, vec2(0.5), ScreenSize - 0.5)) < acc.nearest)
+    if (sceneDistance(clamp(samplePx, lo, hi)) < acc.nearest)
         acc.off = vec2(0.0);
-    vec2 sR = clamp(frag + acc.off * (1.0 + acc.chroma * 4.0), vec2(0.5), ScreenSize - 0.5) / ScreenSize;
-    vec2 sG = clamp(frag + acc.off, vec2(0.5), ScreenSize - 0.5) / ScreenSize;
-    vec2 sB = clamp(frag + acc.off * (1.0 - acc.chroma * 4.0), vec2(0.5), ScreenSize - 0.5) / ScreenSize;
+    vec2 sR = clamp(frag + acc.off * (1.0 + acc.chroma * 4.0), lo, hi) / ScreenSize;
+    vec2 sG = clamp(frag + acc.off, lo, hi) / ScreenSize;
+    vec2 sB = clamp(frag + acc.off * (1.0 - acc.chroma * 4.0), lo, hi) / ScreenSize;
     vec3 c = vec3(texture(SceneColor, sR).r, texture(SceneColor, sG).g, texture(SceneColor, sB).b);
     c = c * acc.keep + acc.light;
     fragColor = vec4(c, 1.0);

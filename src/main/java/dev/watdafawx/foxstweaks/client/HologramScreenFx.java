@@ -32,16 +32,24 @@ import org.lwjgl.opengl.GL30;
  * {@link HologramLayer.Kind#HAZE} layers.
  *
  * <p>The hologram pass only records where each effect is ({@link #submit}); nothing is drawn into the world. At
- * {@code AFTER_LEVEL} (after the Fabulous composite, before the hand) the main colour and depth are copied into a
- * scratch target and one fullscreen-shader quad per effect reads them back, bent, into the main target. Each quad
- * evaluates every effect, so overlapping effects write the same pixel twice with the same value.
+ * {@code AFTER_LEVEL} the colour and depth inside the screen rectangle the effects can read are copied into a scratch
+ * target and one fullscreen-shader quad per effect reads them back, bent, into the main target. Each quad evaluates
+ * every effect, so overlapping effects write the same pixel twice with the same value.
+ *
+ * <p>{@code AFTER_LEVEL} is posted right after {@code LevelRenderer#renderLevel} returns. Without Iris that is after
+ * Fabulous' composite and before the hand. With an Iris shader pack it is after the pack's composite and final passes,
+ * which Iris runs at the end of {@code renderLevel}, hand included: the main target then holds the pack's finished
+ * picture and its depth buffer the world depth plus the hand, so the effects bend the pack's output and the hand counts
+ * as "in front" and is left alone. Iris also posts render stages from its shadow pass; the hologram pass skips those
+ * ({@code IrisShadowPass}), so no shadow-pass effect is ever recorded. Kill switch for packs:
+ * {@code hologramScreenFxWithShaders}.
  *
  * <p>Depth: pixels whose geometry is in front of an effect are left alone, and a bent sample that lands on such
  * geometry falls back to the unbent pixel, so nothing in front of a lens gets smeared into it.
  *
- * <p>Off while an Iris shader pack renders the world: packs replace the main target and their own composite runs after
- * this stage, so the effect would be overwritten or read the wrong buffer. The shader is original GLSL
- * ({@code assets/foxstweaks/shaders/core/hologram_distort.*}).
+ * <p>Every GL binding and flag the pass touches (read/draw framebuffer, viewport, depth test/write, blend, cull, colour
+ * mask, shader) is read back from GL first and restored after, so a pack's pipeline continues exactly where it was. The
+ * shader is original GLSL ({@code assets/foxstweaks/shaders/core/hologram_distort.*}).
  */
 public final class HologramScreenFx {
     public static final int MAX = 4;
@@ -57,19 +65,36 @@ public final class HologramScreenFx {
 
     /** Dev check: act as if an Iris shader pack were on. */
     public static boolean devForceIris;
-    /** Dev check only: draw even while an Iris pack is on, to see whether a pack could take the pass. */
-    public static boolean devIgnoreIris;
+    /** Dev check: act as if {@code hologramScreenFxWithShaders} were off. */
+    public static boolean devSwitchOff;
     /** Dev check: number of effects drawn last frame, and whether the depth copy worked. */
     private static int lastDrawn;
     private static boolean lastDepthOk = true;
     /** Dev check: the nearest effect drawn last frame, {px, py (from the bottom), core px, field px, distance}. */
     private static final float[] LAST_NEAREST = new float[5];
+    /** Dev check: the rectangle copied last frame {x0, y0, x1, y1} (pixels, from the bottom) and its area. */
+    private static final int[] LAST_COPY = new int[4];
+    private static int lastCopyPixels;
+    /** Dev check: GL errors raised by the pass itself (after the depth blit) last time it drew. */
+    private static int lastDrawErrors;
 
     private HologramScreenFx() {
     }
 
     public static float[] devLastNearest() {
         return LAST_NEAREST.clone();
+    }
+
+    public static int[] devLastCopy() {
+        return LAST_COPY.clone();
+    }
+
+    public static int devLastCopyPixels() {
+        return lastCopyPixels;
+    }
+
+    public static int devLastDrawErrors() {
+        return lastDrawErrors;
     }
 
     /** One recorded effect: camera-relative world centre, radii in blocks, settings. */
@@ -92,8 +117,9 @@ public final class HologramScreenFx {
     /** Why screen effects are off right now, or null when they draw. Shown as a one-line notice in the editor. */
     @Nullable
     public static String disabledReason() {
-        if (devForceIris || !devIgnoreIris && dev.watdafawx.foxstweaks.client.compat.IrisState.shadersActive())
-            return "Screen effects are off while an Iris shader pack is on.";
+        boolean pack = devForceIris || dev.watdafawx.foxstweaks.client.compat.IrisState.shadersActive();
+        if (pack && (devSwitchOff || !dev.watdafawx.foxstweaks.Config.hologramScreenFxWithShaders()))
+            return "Screen effects are off while an Iris shader pack is on (setting: Hologram Screen Effects With Shader Packs).";
         if (shader == null)
             return "Screen effects are off: their shader did not load (see the log).";
         return null;
@@ -145,6 +171,7 @@ public final class HologramScreenFx {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL)
             return;
         lastDrawn = 0;
+        lastDrawErrors = 0;
         if (PENDING.isEmpty())
             return;
         try {
@@ -205,72 +232,138 @@ public final class HologramScreenFx {
         LAST_NEAREST[3] = first.fieldPx();
         LAST_NEAREST[4] = first.dist();
 
-        // Copy the frame (colour + depth) so the shader can read it while writing the main target.
+        // Only the rectangle the effects can read: each field plus as much again, since a lens folds in samples from
+        // outside its own field (the shader clamps every sample into this rectangle).
+        int cx0 = w, cy0 = h, cx1 = 0, cy1 = 0;
+        for (Placed p : placed) {
+            float r = p.fieldPx() * 2.0F + 4.0F;
+            cx0 = Math.min(cx0, (int) Math.floor(p.px() - r));
+            cy0 = Math.min(cy0, (int) Math.floor(p.py() - r));
+            cx1 = Math.max(cx1, (int) Math.ceil(p.px() + r));
+            cy1 = Math.max(cy1, (int) Math.ceil(p.py() + r));
+        }
+        cx0 = Math.max(0, cx0);
+        cy0 = Math.max(0, cy0);
+        cx1 = Math.min(w, cx1);
+        cy1 = Math.min(h, cy1);
+        if (cx1 <= cx0 || cy1 <= cy0)
+            return;
+        LAST_COPY[0] = cx0;
+        LAST_COPY[1] = cy0;
+        LAST_COPY[2] = cx1;
+        LAST_COPY[3] = cy1;
+
         if (scratch == null) {
             scratch = new TextureTarget(w, h, true, Minecraft.ON_OSX);
         } else if (scratch.width != w || scratch.height != h) {
             scratch.resize(w, h, Minecraft.ON_OSX);
         }
-        if (main.isStencilEnabled() && !scratch.isStencilEnabled())
-            scratch.enableStencil();
-        while (GL11.glGetError() != GL11.GL_NO_ERROR) {
-            // drain stale errors so the check below only sees the depth blit
-        }
-        GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, main.frameBufferId);
-        GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, scratch.frameBufferId);
-        GlStateManager._glBlitFrameBuffer(0, 0, w, h, 0, 0, w, h, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
-        GlStateManager._glBlitFrameBuffer(0, 0, w, h, 0, 0, w, h, GL11.GL_DEPTH_BUFFER_BIT, GL11.GL_NEAREST);
-        // A depth format mismatch (another mod changed the main target) fails only the depth copy: the effects
-        // then ignore occlusion instead of reading garbage.
-        boolean depthOk = GL11.glGetError() == GL11.GL_NO_ERROR;
-        lastDepthOk = depthOk;
-        GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
-        main.bindWrite(false);
 
-        ShaderInstance sh = shader;
-        sh.setSampler("SceneColor", scratch.getColorTextureId());
-        sh.setSampler("SceneDepth", scratch.getDepthTextureId());
-        sh.safeGetUniform("ScreenSize").set((float) w, (float) h);
-        sh.safeGetUniform("ProjAB").set(proj.m22(), proj.m32());
-        sh.safeGetUniform("DepthOk").set(depthOk ? 1.0F : 0.0F);
-        sh.safeGetUniform("LensCount").set(placed.size());
-        for (int i = 0; i < MAX; i++) {
-            if (i >= placed.size()) {
-                sh.safeGetUniform("LensA" + i).set(0.0F, 0.0F, 0.0F, 0.0F);
-                continue;
+        // Whatever the pipeline (vanilla, Fabulous, an Iris pack) left bound and enabled is read from GL itself: the
+        // GlStateManager caches can be stale when another renderer called GL directly.
+        int prevRead = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+        int prevDraw = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+        int[] prevViewport = new int[4];
+        GL11.glGetIntegerv(GL11.GL_VIEWPORT, prevViewport);
+        boolean prevDepthTest = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
+        boolean prevDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+        boolean prevBlend = GL11.glIsEnabled(GL11.GL_BLEND);
+        boolean prevCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
+        java.nio.ByteBuffer mask = org.lwjgl.BufferUtils.createByteBuffer(16);
+        GL11.glGetBooleanv(GL11.GL_COLOR_WRITEMASK, mask);
+        boolean[] prevColorMask = { mask.get(0) != 0, mask.get(1) != 0, mask.get(2) != 0, mask.get(3) != 0 };
+        ShaderInstance prevShader = RenderSystem.getShader();
+
+        try {
+            while (GL11.glGetError() != GL11.GL_NO_ERROR) {
+                // drain stale errors so the check below only sees the depth blit
             }
-            Placed p = placed.get(i);
-            Fx fx = p.fx();
-            int kind = fx.kind() == HologramLayer.Kind.RIPPLE ? 1 : fx.kind() == HologramLayer.Kind.HAZE ? 2 : 0;
-            sh.safeGetUniform("LensA" + i).set(p.px(), p.py(), p.corePx(), p.fieldPx());
-            sh.safeGetUniform("LensB" + i).set(fx.strength(), fx.halo(), p.dist(), (float) (kind * 4 + fx.style()));
-            sh.safeGetUniform("LensC" + i).set((fx.color() >> 16 & 0xFF) / 255.0F, (fx.color() >> 8 & 0xFF) / 255.0F,
-                    (fx.color() & 0xFF) / 255.0F, fx.phase());
-            sh.safeGetUniform("LensD" + i).set(fx.time(), fx.pulse(), fx.alpha(), fx.field());
-            sh.safeGetUniform("LensE" + i).set(fx.twist(), 0.0F, 0.0F, 0.0F);
-        }
+            GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, main.frameBufferId);
+            GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, scratch.frameBufferId);
+            GlStateManager._glBlitFrameBuffer(cx0, cy0, cx1, cy1, cx0, cy0, cx1, cy1, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
+            GlStateManager._glBlitFrameBuffer(cx0, cy0, cx1, cy1, cx0, cy0, cx1, cy1, GL11.GL_DEPTH_BUFFER_BIT, GL11.GL_NEAREST);
+            // A depth format mismatch (another mod changed the main target) fails only the depth copy: the effects
+            // then ignore occlusion instead of reading garbage.
+            boolean depthOk = GL11.glGetError() == GL11.GL_NO_ERROR;
+            lastDepthOk = depthOk;
+            lastCopyPixels = (cx1 - cx0) * (cy1 - cy0);
+            GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, main.frameBufferId);
+            GlStateManager._viewport(0, 0, w, h);
 
-        RenderSystem.disableDepthTest();
-        RenderSystem.depthMask(false);
-        RenderSystem.disableBlend();
-        RenderSystem.disableCull();
-        RenderSystem.setShader(() -> sh);
-        BufferBuilder b = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION);
-        for (Placed p : placed) {
-            // One quad over the effect's square on screen, in NDC (the vertex shader takes positions as they are).
-            float r = p.fieldPx() + 2.0F;
-            float x0 = Math.max(-1.0F, (p.px() - r) / w * 2.0F - 1.0F), x1 = Math.min(1.0F, (p.px() + r) / w * 2.0F - 1.0F);
-            float y0 = Math.max(-1.0F, (p.py() - r) / h * 2.0F - 1.0F), y1 = Math.min(1.0F, (p.py() + r) / h * 2.0F - 1.0F);
-            b.addVertex(x0, y0, 0.0F);
-            b.addVertex(x1, y0, 0.0F);
-            b.addVertex(x1, y1, 0.0F);
-            b.addVertex(x0, y1, 0.0F);
+            ShaderInstance sh = shader;
+            sh.setSampler("SceneColor", scratch.getColorTextureId());
+            sh.setSampler("SceneDepth", scratch.getDepthTextureId());
+            sh.safeGetUniform("ScreenSize").set((float) w, (float) h);
+            sh.safeGetUniform("CopyRect").set((float) cx0, (float) cy0, (float) cx1, (float) cy1);
+            sh.safeGetUniform("ProjAB").set(proj.m22(), proj.m32());
+            sh.safeGetUniform("DepthOk").set(depthOk ? 1.0F : 0.0F);
+            sh.safeGetUniform("LensCount").set(placed.size());
+            for (int i = 0; i < MAX; i++) {
+                if (i >= placed.size()) {
+                    sh.safeGetUniform("LensA" + i).set(0.0F, 0.0F, 0.0F, 0.0F);
+                    continue;
+                }
+                Placed p = placed.get(i);
+                Fx fx = p.fx();
+                int kind = fx.kind() == HologramLayer.Kind.RIPPLE ? 1 : fx.kind() == HologramLayer.Kind.HAZE ? 2 : 0;
+                sh.safeGetUniform("LensA" + i).set(p.px(), p.py(), p.corePx(), p.fieldPx());
+                sh.safeGetUniform("LensB" + i).set(fx.strength(), fx.halo(), p.dist(), (float) (kind * 4 + fx.style()));
+                sh.safeGetUniform("LensC" + i).set((fx.color() >> 16 & 0xFF) / 255.0F, (fx.color() >> 8 & 0xFF) / 255.0F,
+                        (fx.color() & 0xFF) / 255.0F, fx.phase());
+                sh.safeGetUniform("LensD" + i).set(fx.time(), fx.pulse(), fx.alpha(), fx.field());
+                sh.safeGetUniform("LensE" + i).set(fx.twist(), 0.0F, 0.0F, 0.0F);
+            }
+
+            // Through RenderSystem (keeps its caches right) and raw GL (a stale cache would skip the call).
+            RenderSystem.disableDepthTest();
+            GL11.glDisable(GL11.GL_DEPTH_TEST);
+            RenderSystem.depthMask(false);
+            GL11.glDepthMask(false);
+            RenderSystem.disableBlend();
+            GL11.glDisable(GL11.GL_BLEND);
+            RenderSystem.disableCull();
+            GL11.glDisable(GL11.GL_CULL_FACE);
+            RenderSystem.colorMask(true, true, true, true);
+            GL11.glColorMask(true, true, true, true);
+            RenderSystem.setShader(() -> sh);
+            BufferBuilder b = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION);
+            for (Placed p : placed) {
+                // One quad over the effect's square on screen, in NDC (the vertex shader takes positions as they are).
+                float r = p.fieldPx() + 2.0F;
+                float x0 = Math.max(-1.0F, (p.px() - r) / w * 2.0F - 1.0F), x1 = Math.min(1.0F, (p.px() + r) / w * 2.0F - 1.0F);
+                float y0 = Math.max(-1.0F, (p.py() - r) / h * 2.0F - 1.0F), y1 = Math.min(1.0F, (p.py() + r) / h * 2.0F - 1.0F);
+                b.addVertex(x0, y0, 0.0F);
+                b.addVertex(x1, y0, 0.0F);
+                b.addVertex(x1, y1, 0.0F);
+                b.addVertex(x0, y1, 0.0F);
+            }
+            BufferUploader.drawWithShader(b.buildOrThrow());
+            lastDrawn = placed.size();
+        } finally {
+            GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, prevRead);
+            GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, prevDraw);
+            GlStateManager._viewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);
+            if (prevDepthTest)
+                RenderSystem.enableDepthTest();
+            else
+                RenderSystem.disableDepthTest();
+            RenderSystem.depthMask(prevDepthMask);
+            if (prevBlend)
+                RenderSystem.enableBlend();
+            else
+                RenderSystem.disableBlend();
+            if (prevCull)
+                RenderSystem.enableCull();
+            else
+                RenderSystem.disableCull();
+            RenderSystem.colorMask(prevColorMask[0], prevColorMask[1], prevColorMask[2], prevColorMask[3]);
+            if (prevShader != null)
+                RenderSystem.setShader(() -> prevShader);
+            int errors = 0;
+            while (GL11.glGetError() != GL11.GL_NO_ERROR && errors < 100)
+                errors++;
+            lastDrawErrors = errors;
         }
-        BufferUploader.drawWithShader(b.buildOrThrow());
-        RenderSystem.enableCull();
-        RenderSystem.depthMask(true);
-        RenderSystem.enableDepthTest();
-        lastDrawn = placed.size();
     }
 
     private static float smooth(float a, float b, float x) {

@@ -60,7 +60,8 @@ import java.util.function.Function;
  * The frame is grabbed without and with the lens and compared in screen space around the lens' projected centre: the
  * photon ring must change, the core must be dark, pixels far outside the field and the pillar in front must not
  * change. Then the root size goes 1x / 8x / 32x (the bent area must grow with it), the forced "Iris shader pack on"
- * flag must turn the effect off (and show the editor notice), and the Creator's Add cards and lens inspector are
+ * flag must keep the effect on unless the {@code hologramScreenFxWithShaders} switch is off (then: off plus the editor
+ * notice), a first-person hand over a big lens must stay untouched, and the Creator's Add cards and lens inspector are
  * checked at GUI scale 2, 3 and 4 for clipped text and overlapping controls. Data asserts: save/load, old saves, unknown
  * kinds, hostile settings, 32x clamps on parts, groups, root and timeline keys, and the size slider's mapping.
  *
@@ -173,18 +174,29 @@ public final class HologramLensCheck {
             compareLens();
         });
 
-        // ---- Iris: forced off ----
+        // ---- Iris flag: drawn by default, off only with the switch off ----
         add(2, () -> HologramScreenFx.devForceIris = true);
         add(6, () -> {
-            check("forced Iris flag: nothing drawn", HologramScreenFx.devLastDrawn() == 0, "drawn=" + HologramScreenFx.devLastDrawn());
-            check("forced Iris flag: a reason is given", HologramScreenFx.disabledReason() != null
+            check("forced Iris flag, switch on: still drawn", HologramScreenFx.devLastDrawn() == 1, "drawn=" + HologramScreenFx.devLastDrawn());
+            check("forced Iris flag, switch on: no reason", HologramScreenFx.disabledReason() == null, String.valueOf(HologramScreenFx.disabledReason()));
+            HologramScreenFx.devSwitchOff = true;
+        });
+        add(6, () -> {
+            check("forced Iris flag, switch off: nothing drawn", HologramScreenFx.devLastDrawn() == 0, "drawn=" + HologramScreenFx.devLastDrawn());
+            check("forced Iris flag, switch off: a reason is given", HologramScreenFx.disabledReason() != null
                     && HologramScreenFx.disabledReason().contains("Iris"), String.valueOf(HologramScreenFx.disabledReason()));
             NativeImage img = grab("lens-iris-off.png");
             double[] d = diff(off, img, (x, y) -> true);
-            check("forced Iris flag: the frame equals the no-lens frame", d[0] < 1.0, String.format(Locale.ROOT, "mean diff %.2f", d[0]));
+            check("forced Iris flag, switch off: the frame equals the no-lens frame", d[0] < 1.0, String.format(Locale.ROOT, "mean diff %.2f", d[0]));
             img.close();
             HologramScreenFx.devForceIris = false;
         });
+        add(6, () -> {
+            check("switch off without a pack: still drawn", HologramScreenFx.devLastDrawn() == 1,
+                    "drawn=" + HologramScreenFx.devLastDrawn());
+            HologramScreenFx.devSwitchOff = false;
+        });
+        handCase("vanilla");
 
         // ---- ripple and haze: the other two kinds bend the wall too ----
         kindShot(HologramLayer.Kind.RIPPLE, "pulse", "lens-ripple.png");
@@ -341,9 +353,15 @@ public final class HologramLensCheck {
         add(4, () -> {
             HologramCreatorScreen c = creator();
             String note = c == null ? null : c.devScreenFxNote();
-            check("inspector shows the Iris notice line", note != null && note.contains("Iris"), String.valueOf(note));
+            check("Iris flag, switch on: no notice in the inspector", c != null && note == null, String.valueOf(note));
+            HologramScreenFx.devSwitchOff = true;
+        });
+        add(4, () -> {
+            HologramCreatorScreen c = creator();
+            String note = c == null ? null : c.devScreenFxNote();
+            check("Iris flag, switch off: inspector shows the Iris notice line", note != null && note.contains("Iris"), String.valueOf(note));
             shot("lens-ui-iris-notice.png");
-            HologramScreenFx.devForceIris = false;
+            effectsOff(false);
             if (c != null)
                 c.devOpenAdd(true);
         });
@@ -379,7 +397,32 @@ public final class HologramLensCheck {
 
     // ---------------------------------------------------------------- Iris / Sodium run
 
-    private static final String[] PACKS = { "BSL_v10.1.8.zip", "ComplementaryReimagined_r5.10.zip" };
+    /** Packs the Iris run tries, by file name in the run dir's shaderpacks/; missing ones are reported and skipped. */
+    private static final String[][] PACKS = {
+            { "BSL_v10.1.8.zip", "bsl" },
+            { "ComplementaryReimagined_r5.10.zip", "reimagined" },
+            { "ComplementaryUnbound_r5.10.zip", "unbound" },
+            { "photon_v1.4.zip", "photon" },
+            { "Bliss_v2.1.2_(Chocapic13_Shaders_edit).zip", "bliss" },
+    };
+
+    /** Screen effects off the way a player turns them off: an Iris pack with the switch off (flags, so no file write). */
+    private static void effectsOff(boolean off) {
+        HologramScreenFx.devForceIris = off;
+        HologramScreenFx.devSwitchOff = off;
+    }
+
+    /** Puts the standard 2x black hole back and stands the player 8 blocks in front of it. */
+    private static void standardLens() {
+        onServer(player -> {
+            look(player, 8.5);
+            HologramSpec s = Holograms.get(player.serverLevel(), hologramId);
+            if (s != null)
+                Holograms.save(player.serverLevel(), s.withScale(2.0F).withRenderDistance(64)
+                        .withLayers(List.of(HologramLayer.screenFx(HologramLayer.Kind.LENS, "hole", Map.of(), 0.5F))));
+            return null;
+        });
+    }
 
     /** GL errors raised since the last call (drains the queue). */
     private static int glErrors() {
@@ -406,9 +449,12 @@ public final class HologramLensCheck {
     }
 
     /**
-     * Run with Iris + Sodium (or Sodium alone) in {@code run-hologram-lens-iris/mods}. Iris: lens draws with shaders off,
-     * is skipped with BSL and Complementary (no crash, no GL error, editor notice, scene still normal), and draws again
-     * once shaders are switched off. Also records what happens if the pass is forced on under each pack.
+     * Run with Iris + Sodium (or Sodium alone) in {@code run-hologram-lens-iris/mods}. Without a pack the lens and the
+     * hand case pass as in the plain check. Then for every pack in {@link #PACKS} found in {@code shaderpacks/}: Iris
+     * detects it, the lens is drawn on the pack's finished picture (depth copy ok, no GL error from the pass, ring/bend
+     * inside, nothing far away or in front changed beyond the pack's own frame-to-frame noise), the first-person hand
+     * over the lens is left alone, and the switch turns it off. Under the last pack the editor notice shows only with
+     * the switch off. Finally shaders go off and the lens draws as before.
      */
     private static void irisScenario() {
         setup();
@@ -436,93 +482,236 @@ public final class HologramLensCheck {
             check("no shader pack: the lens is drawn", HologramScreenFx.devLastDrawn() == 1, "drawn=" + HologramScreenFx.devLastDrawn()
                     + " reason=" + HologramScreenFx.disabledReason());
             check("no shader pack: depth copy works", HologramScreenFx.devDepthOk(), "");
-            int gl = glErrors();
-            check("no shader pack: no GL error", gl == 0, gl + " errors");
+            check("no shader pack: no GL error from the pass", HologramScreenFx.devLastDrawErrors() == 0,
+                    HologramScreenFx.devLastDrawErrors() + " errors");
+            copyRectCheck("no shader pack");
             lens = HologramScreenFx.devLastNearest();
             on = grab("iris-1-no-pack-lens.png");
-            compareLens();
+            compareLens("no shader pack: ", null);
         });
+        handCase("no-pack");
         if (iris) {
-            int i = 2;
-            for (String pack : PACKS) {
-                String tag = pack.startsWith("BSL") ? "bsl" : "complementary";
-                int n = i;
-                i += 3;
-                add(2, () -> {
+            Path packs = Minecraft.getInstance().gameDirectory.toPath().resolve("shaderpacks");
+            int n = 2;
+            String lastTag = null;
+            for (String[] entry : PACKS) {
+                String pack = entry[0], tag = entry[1];
+                if (!Files.exists(packs.resolve(pack))) {
+                    add(1, () -> log("info MISSING pack " + pack + " (not in shaderpacks/), skipped"));
+                    continue;
+                }
+                lastTag = tag;
+                packRun(pack, tag, n);
+                n += 2;
+            }
+            if (lastTag != null) {
+                // Editor notice under a real pack: hidden with the switch on, shown (wrapped) with it off.
+                add(10, () -> {
+                    standardLens();
+                    Minecraft.getInstance().options.hideGui = false;
+                    command("foxstweaks hologram edit " + hologramId);
+                });
+                add(40, () -> {
+                    HologramCreatorScreen c = creator();
+                    check("editor opens under a shader pack", c != null, String.valueOf(Minecraft.getInstance().screen));
+                    if (c == null)
+                        return;
+                    c.devSelectLayer(0);
+                    HologramCreatorScreen.devDrawer(true);
+                });
+                add(10, () -> {
+                    HologramCreatorScreen c = creator();
+                    String note = c == null ? null : c.devScreenFxNote();
+                    check("editor under a real pack, switch on: no notice", c != null && note == null, String.valueOf(note));
+                    shot("iris-80-editor-switch-on.png");
+                    HologramScreenFx.devSwitchOff = true;
+                });
+                add(10, () -> {
+                    HologramCreatorScreen c = creator();
+                    String note = c == null ? null : c.devScreenFxNote();
+                    check("editor under a real pack, switch off: the Iris notice", note != null && note.contains("Iris"), String.valueOf(note));
+                    List<HologramCreatorScreen.TextFit> cut = c == null ? List.of() : c.devFits().stream()
+                            .filter(f -> !f.fits() && f.what().contains("screen effect notice")).toList();
+                    check("the notice is wrapped, not cut", cut.isEmpty() && note != null && note.endsWith("Packs)."), cut + " / " + note);
+                    shot("iris-81-editor-notice.png");
+                    if (c != null)
+                        c.devOpenAdd(true);
+                });
+                add(6, () -> {
+                    shot("iris-82-add-cards-notice.png");
+                    HologramScreenFx.devSwitchOff = false;
+                    Minecraft.getInstance().setScreen(null);
+                    Minecraft.getInstance().options.hideGui = true;
                     glErrors();
-                    IrisCtl.usePack(pack);
+                    IrisCtl.disable();
                 });
-                add(200, () -> {
-                    boolean active = dev.watdafawx.foxstweaks.client.compat.IrisState.shadersActive();
-                    log("info " + pack + ": IrisState.shadersActive() = " + active + ", Iris pack = " + IrisCtl.packName());
-                    check(tag + ": Iris detection returns true", active, "false");
-                    check(tag + ": screen effects skipped", HologramScreenFx.devLastDrawn() == 0, "drawn=" + HologramScreenFx.devLastDrawn());
-                    String reason = HologramScreenFx.disabledReason();
-                    check(tag + ": reason names Iris", reason != null && reason.contains("Iris"), String.valueOf(reason));
-                    int gl = glErrors();
-                    check(tag + ": no GL error while skipped", gl == 0, gl + " errors");
-                    NativeImage img = grab("iris-" + n + "-" + tag + ".png");
-                    double s = spread(img);
-                    log(String.format(Locale.ROOT, "info %s frame spread %.1f", tag, s));
-                    check(tag + ": the frame is a normal picture (not black/flat)", s > 20.0, String.valueOf(s));
-                    img.close();
-                    HologramScreenFx.devIgnoreIris = true;
+                // Fresh baseline: the first one can miss a chunk column that was built later (seen on rig).
+                add(80, () -> effectsOff(true));
+                add(6, () -> {
+                    if (off != null)
+                        off.close();
+                    off = grab("iris-89-off-again-baseline.png");
+                    effectsOff(false);
                 });
-                add(20, () -> {
-                    int drawn = HologramScreenFx.devLastDrawn();
-                    int gl = glErrors();
-                    NativeImage img = grab("iris-" + (n + 1) + "-" + tag + "-forced-pass.png");
-                    log(String.format(Locale.ROOT, "info %s, pass forced on: drawn %d, depth copy %s, GL errors %d, spread %.1f",
-                            tag, drawn, HologramScreenFx.devDepthOk(), gl, spread(img)));
-                    img.close();
-                    HologramScreenFx.devIgnoreIris = false;
+                add(6, () -> {
+                    check("shaders off again: detection false", !dev.watdafawx.foxstweaks.client.compat.IrisState.shadersActive(), "true");
+                    check("shaders off again: the lens draws", HologramScreenFx.devLastDrawn() == 1, "drawn=" + HologramScreenFx.devLastDrawn());
+                    check("shaders off again: no GL error from the pass", HologramScreenFx.devLastDrawErrors() == 0,
+                            HologramScreenFx.devLastDrawErrors() + " errors");
+                    NativeImage img = grab("iris-90-off-again-lens.png");
+                    lens = HologramScreenFx.devLastNearest();
+                    if (on != null)
+                        on.close();
+                    on = img;
+                    compareLens("shaders off again: ", null);
                 });
             }
-            // Editor notice while the last pack is on.
-            add(10, () -> {
-                Minecraft.getInstance().options.hideGui = false;
-                command("foxstweaks hologram edit " + hologramId);
-            });
-            add(40, () -> {
-                HologramCreatorScreen c = creator();
-                check("editor opens under a shader pack", c != null, String.valueOf(Minecraft.getInstance().screen));
-                if (c == null)
-                    return;
-                c.devSelectLayer(0);
-                HologramCreatorScreen.devDrawer(true);
-            });
-            add(10, () -> {
-                HologramCreatorScreen c = creator();
-                String note = c == null ? null : c.devScreenFxNote();
-                check("editor shows the Iris notice under a real pack", note != null && note.contains("Iris"), String.valueOf(note));
-                List<HologramCreatorScreen.TextFit> cut = c == null ? List.of() : c.devFits().stream()
-                        .filter(f -> !f.fits() && f.what().contains("screen effect notice")).toList();
-                check("the notice is wrapped, not cut", cut.isEmpty() && note != null && note.endsWith("is on."), cut + " / " + note);
-                shot("iris-8-editor-notice.png");
-                if (c != null)
-                    c.devOpenAdd(true);
-            });
-            add(6, () -> {
-                shot("iris-9-add-cards-notice.png");
-                Minecraft.getInstance().setScreen(null);
-                Minecraft.getInstance().options.hideGui = true;
-                glErrors();
-                IrisCtl.disable();
-            });
-            add(80, () -> {
-                check("shaders off again: detection false", !dev.watdafawx.foxstweaks.client.compat.IrisState.shadersActive(), "true");
-                check("shaders off again: the lens draws", HologramScreenFx.devLastDrawn() == 1, "drawn=" + HologramScreenFx.devLastDrawn());
-                int gl = glErrors();
-                check("shaders off again: no GL error", gl == 0, gl + " errors");
-                NativeImage img = grab("iris-10-off-again-lens.png");
-                lens = HologramScreenFx.devLastNearest();
-                if (on != null)
-                    on.close();
-                on = img;
-                compareLens();
-            });
         }
         finish();
+    }
+
+    /** One shader pack: switch, wait for it to compile, then the lens with/without (plus pack noise) and the hand. */
+    private static void packRun(String pack, String tag, int n) {
+        NativeImage[] frames = new NativeImage[2];
+        add(2, () -> {
+            glErrors();
+            standardLens();
+            IrisCtl.usePack(pack);
+        });
+        add(260, () -> {
+            boolean active = dev.watdafawx.foxstweaks.client.compat.IrisState.shadersActive();
+            log("info " + pack + ": IrisState.shadersActive() = " + active + ", Iris pack = " + IrisCtl.packName());
+            check(tag + ": Iris detection returns true", active, "false");
+            check(tag + ": switch on (default) -> no disabled reason", HologramScreenFx.disabledReason() == null,
+                    String.valueOf(HologramScreenFx.disabledReason()));
+            HologramScreenFx.devSwitchOff = true;
+        });
+        add(10, () -> {
+            check(tag + ": switch off -> nothing drawn", HologramScreenFx.devLastDrawn() == 0, "drawn=" + HologramScreenFx.devLastDrawn());
+            String reason = HologramScreenFx.disabledReason();
+            check(tag + ": switch off -> reason names Iris", reason != null && reason.contains("Iris"), String.valueOf(reason));
+            frames[0] = grab("iris-" + n + "-" + tag + "-off.png");
+        });
+        add(6, () -> {
+            frames[1] = grab("iris-" + n + "-" + tag + "-off2.png");
+            HologramScreenFx.devSwitchOff = false;
+        });
+        add(6, () -> {
+            check(tag + ": the lens is drawn", HologramScreenFx.devLastDrawn() == 1, "drawn=" + HologramScreenFx.devLastDrawn());
+            check(tag + ": depth copy works", HologramScreenFx.devDepthOk(), "depth blit failed (effects ignore occlusion)");
+            check(tag + ": no GL error from the pass", HologramScreenFx.devLastDrawErrors() == 0,
+                    HologramScreenFx.devLastDrawErrors() + " errors");
+            int gl = glErrors();
+            log("info " + tag + ": GL errors queued since the pack loaded (any source): " + gl);
+            copyRectCheck(tag);
+            lens = HologramScreenFx.devLastNearest();
+            NativeImage img = grab("iris-" + n + "-" + tag + "-lens.png");
+            double s = spread(img);
+            log(String.format(Locale.ROOT, "info %s frame spread %.1f", tag, s));
+            check(tag + ": the frame is a normal picture (not black/flat)", s > 20.0, String.valueOf(s));
+            // The no-pack baseline stays in `off` for the "shaders off again" step at the end.
+            NativeImage keepOff = off, keepOn = on;
+            off = frames[1];
+            on = img;
+            compareLens(tag + ": ", frames[0]);
+            off = keepOff;
+            on = keepOn;
+            img.close();
+            frames[0].close();
+            frames[1].close();
+        });
+        handCase(tag);
+    }
+
+    /** The copy covers the effect (field x 2 around it) and is smaller than the screen for a small lens. */
+    private static void copyRectCheck(String tag) {
+        int[] r = HologramScreenFx.devLastCopy();
+        float[] l = HologramScreenFx.devLastNearest();
+        var t = Minecraft.getInstance().getMainRenderTarget();
+        int px = HologramScreenFx.devLastCopyPixels();
+        log(String.format(Locale.ROOT, "info %s copy rect %d,%d - %d,%d (%d px of %d)", tag, r[0], r[1], r[2], r[3], px, t.width * t.height));
+        boolean covers = r[0] <= Math.max(0, l[0] - l[3]) && r[1] <= Math.max(0, l[1] - l[3])
+                && r[2] >= Math.min(t.width, l[0] + l[3]) && r[3] >= Math.min(t.height, l[1] + l[3]);
+        check(tag + ": copied rectangle covers the effect", covers, java.util.Arrays.toString(r) + " lens " + java.util.Arrays.toString(l));
+        check(tag + ": only part of the screen is copied", px > 0 && px < t.width * t.height, px + " px");
+    }
+
+    /**
+     * First-person hand over a big lens. Frames: no hand (GUI hidden), hand without the effect (twice, for the pack's
+     * own noise), hand with the effect. Hand pixels = where the GUI-hidden frame differs from the hand frame, minus
+     * the HUD rows and the crosshair. They must not change with the effect on; the wall around them must.
+     */
+    private static void handCase(String tag) {
+        NativeImage[] f = new NativeImage[3];
+        add(2, () -> onServer(player -> {
+            // Turned left and up, so the lens sits low and right on screen, over the held block.
+            look(player, 6.5);
+            player.teleportTo(player.serverLevel(), 0.5, -60.0, 6.5, 168.0F, player.getXRot() - 10.0F);
+            player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,
+                    new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.GOLD_BLOCK));
+            HologramSpec s = Holograms.get(player.serverLevel(), hologramId);
+            if (s != null)
+                Holograms.save(player.serverLevel(), s.withScale(1.0F).withLayers(List.of(HologramLayer.screenFx(
+                        HologramLayer.Kind.LENS, "hole", Map.of(HologramLens.FIELD, "4", HologramLens.CORE, "0.4"), 0.5F))));
+            effectsOff(true);
+            return null;
+        }));
+        // 80 ticks: the held item's name above the hotbar must have faded out, or its fade counts as a change.
+        add(80, () -> {
+            f[0] = grab("hand-" + tag + "-nohand.png");
+            Minecraft.getInstance().options.hideGui = false;
+        });
+        add(6, () -> f[1] = grab("hand-" + tag + "-off.png"));
+        add(6, () -> {
+            f[2] = grab("hand-" + tag + "-off2.png");
+            effectsOff(false);
+        });
+        add(6, () -> {
+            check(tag + " hand: lens drawn", HologramScreenFx.devLastDrawn() == 1, "drawn=" + HologramScreenFx.devLastDrawn());
+            float[] l = HologramScreenFx.devLastNearest();
+            NativeImage img = grab("hand-" + tag + "-lens.png");
+            int w = img.getWidth(), h = img.getHeight();
+            NativeImage noHand = f[0], handOff = f[2], handOff1 = f[1];
+            Mask hud = (x, y) -> y < h * 0.85 && Math.hypot(x - w / 2.0, y - h / 2.0) > 40;
+            // Gold-coloured in both hand frames too: frame-to-frame pack noise on the wall is not the hand.
+            Mask hand = (x, y) -> hud.in(x, y) && dist(l, x, y) < l[3] * 0.9 && maxDiff(noHand, handOff, x, y) > 40
+                    && maxDiff(noHand, handOff1, x, y) > 40 && gold(handOff, x, y) && gold(handOff1, x, y);
+            Mask wall = (x, y) -> hud.in(x, y) && dist(l, x, y) > l[2] * 1.7 && dist(l, x, y) < l[3] * 0.6
+                    && maxDiff(noHand, handOff, x, y) <= 40;
+            double[] noise = diff(handOff1, handOff, hand);
+            double[] handD = diff(handOff, img, hand);
+            double[] wallD = diff(handOff, img, wall);
+            log(String.format(Locale.ROOT, "info %s hand: lens at %.0f,%.0f field %.0f px; hand px in field %.0f, hand diff %.2f (noise %.2f), wall diff %.2f over %.0f px",
+                    tag, l[0], l[1], l[3], handD[1], handD[0], noise[0], wallD[0], wallD[1]));
+            check(tag + " hand: the hand overlaps the lens field on screen", handD[1] > 300, String.format(Locale.ROOT, "%.0f px", handD[1]));
+            check(tag + " hand: the wall around it is bent", wallD[0] > 5.0, String.format(Locale.ROOT, "mean diff %.2f", wallD[0]));
+            check(tag + " hand: the hand is not bent or darkened", handD[0] < noise[0] + 3.0,
+                    String.format(Locale.ROOT, "mean diff %.2f, noise %.2f", handD[0], noise[0]));
+            img.close();
+            for (NativeImage i : f)
+                if (i != null)
+                    i.close();
+            Minecraft.getInstance().options.hideGui = true;
+            onServer(player -> {
+                player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, net.minecraft.world.item.ItemStack.EMPTY);
+                return null;
+            });
+            standardLens();
+        });
+        add(20, () -> {
+        });
+    }
+
+    private static boolean gold(NativeImage img, int x, int y) {
+        int p = img.getPixelRGBA(x, y);
+        int r = p & 0xFF, g = p >> 8 & 0xFF, b = p >> 16 & 0xFF;
+        return r > 110 && g > 70 && b < r * 0.75;
+    }
+
+    private static int maxDiff(NativeImage a, NativeImage b, int x, int y) {
+        int p = a.getPixelRGBA(x, y), q = b.getPixelRGBA(x, y);
+        return Math.max(Math.abs((p & 0xFF) - (q & 0xFF)), Math.max(Math.abs((p >> 8 & 0xFF) - (q >> 8 & 0xFF)),
+                Math.abs((p >> 16 & 0xFF) - (q >> 16 & 0xFF))));
     }
 
     /** Nested so Iris classes load only when Iris is there. */
@@ -588,11 +777,11 @@ public final class HologramLensCheck {
                                 Map.of(HologramLens.FIELD, "0.4", HologramLens.CORE, "0.1"), 0.5F))));
             return null;
         }));
-        add(20, () -> HologramScreenFx.devForceIris = true);
+        add(20, () -> effectsOff(true));
         NativeImage[] base = new NativeImage[1];
         add(4, () -> {
             base[0] = grab("lens-scale-" + scale + "x-off.png");
-            HologramScreenFx.devForceIris = false;
+            effectsOff(false);
         });
         add(6, () -> {
             check(scale + "x lens drawn", HologramScreenFx.devLastDrawn() == 1, "drawn=" + HologramScreenFx.devLastDrawn());
@@ -820,30 +1009,48 @@ public final class HologramLensCheck {
         return n;
     }
 
+    /** Red concrete, also under a pack's lighting and tonemap (relative, not absolute, channel levels). */
     private static boolean red(NativeImage img, int x, int y) {
         int p = img.getPixelRGBA(x, y);
         int r = p & 0xFF, g = p >> 8 & 0xFF, b = p >> 16 & 0xFF;
-        return r > 90 && g < 50 && b < 50;
+        return r > 60 && r > g * 2 && r > b * 2;
     }
 
     private static void compareLens() {
+        compareLens("", null);
+    }
+
+    /**
+     * Lens frame {@link #on} against the no-effect frame {@link #off}. With {@code noiseRef} (a second no-effect frame,
+     * as far before {@code off} as {@code on} is after it) the "unchanged" limits allow for the pack's own
+     * frame-to-frame change (TAA jitter, animated sky); without it they are the strict vanilla ones.
+     */
+    private static void compareLens(String tag, @Nullable NativeImage noiseRef) {
         if (off == null || on == null) {
-            check("both frames grabbed", false, "missing");
+            check(tag + "both frames grabbed", false, "missing");
             return;
         }
         float core = lens[2], field = lens[3];
-        check("lens projected with a sensible size", field > 40 && core > 5 && core < field, core + " / " + field);
+        check(tag + "lens projected with a sensible size", field > 40 && core > 5 && core < field, core + " / " + field);
         NativeImage a = off, b = on;
+        boolean pack = noiseRef != null;
+        Mask farMask = (x, y) -> dist(lens, x, y) > field * 1.25;
+        Mask frontMask = (x, y) -> red(a, x, y) && dist(lens, x, y) < field * 0.95;
+        double farNoise = pack ? diff(noiseRef, a, farMask)[0] : 0.0;
+        double frontNoise = pack ? diff(noiseRef, a, frontMask)[0] : 0.0;
+        int bigFarNoise = pack ? bigChanges(noiseRef, a, farMask) : 0;
         double[] ring = diff(a, b, (x, y) -> {
             double r = dist(lens, x, y);
             return r > core * 1.02 && r < core * 1.7 && !red(a, x, y);
         });
-        check("photon ring: the wall changes right outside the core", ring[0] > 25.0, String.format(Locale.ROOT, "mean diff %.2f over %.0f px", ring[0], ring[1]));
+        double ringMin = pack ? 15.0 : 25.0;
+        check(tag + "photon ring: the wall changes right outside the core", ring[0] > ringMin, String.format(Locale.ROOT, "mean diff %.2f over %.0f px", ring[0], ring[1]));
         double[] bent = diff(a, b, (x, y) -> {
             double r = dist(lens, x, y);
             return r > core * 1.7 && r < field * 0.6 && !red(a, x, y);
         });
-        check("the wall is bent inside the field", bent[0] > 8.0, String.format(Locale.ROOT, "mean diff %.2f over %.0f px", bent[0], bent[1]));
+        double bentMin = pack ? 5.0 : 8.0;
+        check(tag + "the wall is bent inside the field", bent[0] > bentMin, String.format(Locale.ROOT, "mean diff %.2f over %.0f px", bent[0], bent[1]));
         double darkSum = 0;
         int darkN = 0;
         for (int y = 0; y < b.getHeight(); y++)
@@ -854,21 +1061,32 @@ public final class HologramLensCheck {
                     darkN++;
                 }
         double dark = darkN == 0 ? 999 : darkSum / darkN;
-        check("the core is black", darkN > 20 && dark < 12.0, String.format(Locale.ROOT, "mean %.1f over %d px", dark, darkN));
-        double[] far = diff(a, b, (x, y) -> dist(lens, x, y) > field * 1.25);
-        check("no change far from the lens", far[0] < 0.5, String.format(Locale.ROOT, "mean diff %.3f over %.0f px", far[0], far[1]));
-        int bigFar = 0;
+        check(tag + "the core is black", darkN > 20 && dark < 12.0, String.format(Locale.ROOT, "mean %.1f over %d px", dark, darkN));
+        double[] far = diff(a, b, farMask);
+        check(tag + "no change far from the lens", far[0] < (pack ? farNoise + 1.0 : 0.5),
+                String.format(Locale.ROOT, "mean diff %.3f over %.0f px (pack noise %.3f)", far[0], far[1], farNoise));
+        int bigFar = bigChanges(a, b, farMask);
+        check(tag + "no pixel far from the lens changes visibly", bigFar < 50 + bigFarNoise * 2, bigFar + " px (pack noise " + bigFarNoise + ")");
+        double[] front = diff(a, b, frontMask);
+        check(tag + "the red pillar in front of the lens is inside its field on screen", front[1] > 200, String.format(Locale.ROOT, "%.0f px", front[1]));
+        check(tag + "the pillar in front of the lens is untouched", front[0] < (pack ? frontNoise + 3.0 : 2.0),
+                String.format(Locale.ROOT, "mean diff %.2f (pack noise %.2f)", front[0], frontNoise));
+        if (pack)
+            log(String.format(Locale.ROOT, "info %sring %.1f, bent %.1f, core %.1f, far %.3f (noise %.3f), big far px %d (noise %d), pillar %.2f (noise %.2f)",
+                    tag, ring[0], bent[0], dark, far[0], farNoise, bigFar, bigFarNoise, front[0], frontNoise));
+    }
+
+    /** Pixels in {@code mask} whose red channel moved by more than 16. */
+    private static int bigChanges(NativeImage a, NativeImage b, Mask mask) {
+        int n = 0;
         for (int y = 0; y < a.getHeight(); y++)
             for (int x = 0; x < a.getWidth(); x++)
-                if (dist(lens, x, y) > field * 1.25) {
+                if (mask.in(x, y)) {
                     int p = a.getPixelRGBA(x, y), q = b.getPixelRGBA(x, y);
                     if (Math.abs((p & 0xFF) - (q & 0xFF)) > 16)
-                        bigFar++;
+                        n++;
                 }
-        check("no pixel far from the lens changes visibly", bigFar < 50, bigFar + " px");
-        double[] front = diff(a, b, (x, y) -> red(a, x, y) && dist(lens, x, y) < field * 0.95);
-        check("the red pillar in front of the lens is inside its field on screen", front[1] > 200, String.format(Locale.ROOT, "%.0f px", front[1]));
-        check("the pillar in front of the lens is untouched", front[0] < 2.0, String.format(Locale.ROOT, "mean diff %.2f", front[0]));
+        return n;
     }
 
     // ---------------------------------------------------------------- screenshots

@@ -161,7 +161,8 @@ a log segment 8..32x in 0.5 steps, so fine sizes keep their resolution. `sizeWhe
 points, monotonic, wheel) and `runHologramTypedCheck` (typed 99 -> 32).
 **Screen effects row:** under the add cards, a compact "SCREEN EFFECTS" row (Gravity lens, Shockwave, Heat haze) adds
 LENS/RIPPLE/HAZE parts at offsetY 0.5; its inspector is `renderScreenFxShape`. When `HologramScreenFx.disabledReason()`
-is set (Iris pack on, shader missing) both show it as one line (`devScreenFxNote()`). Dev helpers `devOpenAdd(boolean)`
+is set (Iris pack on *and* the `hologramScreenFxWithShaders` switch off, or the shader missing) both show it, the
+inspector wrapped (`devScreenFxNote()`); with a pack on and the switch on (default) there is no notice. Dev helpers `devOpenAdd(boolean)`
 and `devHitRects(prefixes...)` (tooltip + rect, for overlap checks). See
 [Screen effects](hologram-media.md#screen-effect-layers-hologramhologramlens-clienthologramscreenfx).
 **Range tooltip:** the root Range slider's tooltip (`rangeTooltip`) shows the effective range on this client: own

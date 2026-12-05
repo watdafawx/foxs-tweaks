@@ -108,25 +108,34 @@ skips the unknown kind name in `HologramLayer.listFromTag` and loads the rest of
   follows root, group and part size, spin and position. `field(layer)` is the reach used for the cull box
   (`HologramSpec.boxForRoot`).
 - **Render** (`HologramScreenFx`): the hologram pass only records each effect (`submit`, between
-  `beginCollect`/`endCollect` around `renderPass`). At `AFTER_LEVEL` (after Fabulous' composite, before the hand) it
-  projects the nearest 4, copies main colour + depth into a scratch `TextureTarget` with two framebuffer blits and
-  draws one NDC quad per effect with core shader `foxstweaks:hologram_distort` (`assets/foxstweaks/shaders/core/`,
+  `beginCollect`/`endCollect` around `renderPass`). At `AFTER_LEVEL` it projects the nearest 4, copies main colour +
+  depth inside the screen rectangle they can read (each field x 2, `CopyRect` uniform; the shader clamps every sample
+  into it) into a scratch `TextureTarget` with two framebuffer blits and draws one NDC quad per effect with core shader `foxstweaks:hologram_distort` (`assets/foxstweaks/shaders/core/`,
   original GLSL, registered in `RegisterShadersEvent` from `FoxsTweaks`' client block). Lens: point-mass deflection
   (bend ~ field^2 / r), black core, photon ring and glow, optional swirl; white style pushes outward. Ripple:
   gaussian-derivative push in 1 or 3 rings. Haze: rising value noise. Depth: depth is linearised with `m22`/`m32`
   of the projection; geometry in front of the effect is left alone, and a bent sample that lands on it falls back to
   the pixel's own colour, so nothing in front gets smeared in. The effect fades out when the camera comes within
   ~field of it (the projected radius would cover the screen).
+- **GL state**: `draw` reads the read/draw framebuffer bindings, viewport, depth test/write, blend, cull, colour mask
+  and current shader back from GL (not the `GlStateManager` caches, which another renderer can leave stale) and
+  restores them in a `finally`; it sets its own state through `RenderSystem` *and* raw GL. `devLastDrawErrors()` counts
+  GL errors raised by the pass after the depth blit.
 - **Never crash**: a shader that fails to load leaves `shader` null and the effects off (one log line); any exception
   while drawing is logged once and the frame is left as it was. If the depth blit fails (another mod changed the main
   target's depth format) the effects ignore occlusion (`devDepthOk()`).
-- **Iris**: off while an Iris shader pack is active (`IrisState.shadersActive()`): packs replace the main target and
-  composite after this stage. `disabledReason()` is shown in the Creator (add cards; inspector, wrapped). Tested with
-  real Iris 1.8.14 + Sodium 0.8.13 and BSL 10.1.8 / Complementary Reimagined r5.10 (`runHologramLensIrisCheck`):
-  detection true, effects skipped, no GL error, scene normal, effects back once shaders are off. With the dev-only
-  `devIgnoreIris` flag the pass also drew correctly under both packs (depth copy fine, no GL error, ring and bend
-  right; pack fog/bloom then apply before it, so the ring looks flatter). Default stays off: other packs and
-  settings (TAA, different depth formats, packs that composite later) were not tested.
+- **Iris**: on by default with a shader pack. `AFTER_LEVEL` is posted right after `LevelRenderer#renderLevel`
+  returns, and Iris runs the pack's composite and final passes at the end of `renderLevel` (its
+  `MixinLevelRenderer` at RETURN), hand included. So at `AFTER_LEVEL` the main target already holds the pack's
+  finished picture and its depth buffer the world depth plus the hand: the effects bend the pack's output (after its
+  fog, bloom and tonemap, so the added ring glow is not bloomed), and the hand reads as "in front" and is left alone.
+  Same approach as Molecular Manipulator's black hole (no Iris API in the draw path). Iris also posts render stages
+  from its shadow pass; `HologramRenderer.onRenderLevel` returns there (`IrisShadowPass.active()`), so nothing is
+  recorded from it. Kill switch: COMMON config `holograms.hologramScreenFxWithShaders` (default true); off + a pack on
+  = `disabledReason()`, shown in the Creator (add cards; inspector, wrapped). Checked with Iris 1.8.14 + Sodium 0.8.13
+  under BSL 10.1.8, Complementary Reimagined r5.10, Complementary Unbound r5.10, Photon 1.4 and Bliss 2.1.2 (default
+  pack settings): all PASS, see the Iris dev check below. Not tested: other packs, non-default pack settings, Distant
+  Horizons (changes the far plane used to linearise depth), Iris packs with a render scale other than 1.
 - **Creator**: a compact "SCREEN EFFECTS" row under the add cards (`SCREEN_CARDS`, tooltips "Add: <title> - ..."),
   `renderScreenFxShape` for the inspector (style chips, Core / Field / Strength / Ring glow / Colour / Swirl / Speed
   / Pulse, per kind), the change chip cycles styles. Command-free: added only through the Creator or `devAddLayer`.
@@ -136,15 +145,25 @@ skips the unknown kind name in `HologramLayer.listFromTag` and loads the rest of
 - **Dev check**: `build.bat runHologramLensCheck` (game dir `run-hologram-lens/`, no extra mods, run on rig with
   `-Wait`). Checker wall + red pillar in front of a lens: frames without and with the lens are diffed around the
   projected centre (ring changes, core black, nothing far away, pillar untouched); ripple and haze; 1x/8x/32x from 40
-  blocks against a big far wall (field px x distance ratio 8 and 4, bent area grows, cull box covers 32x); forced Iris flag (nothing drawn,
-  frame equals the no-lens frame, notice shown); codecs (round trip, unknown kind skipped, hostile props clamped,
+  blocks against a big far wall (field px x distance ratio 8 and 4, bent area grows, cull box covers 32x); forced Iris
+  flag (`devForceIris`: still drawn, no notice; plus `devSwitchOff`: nothing drawn, frame equals the no-lens frame,
+  notice shown); first-person hand (gold block held over a big lens placed low-right: hand pixels unchanged, wall
+  around bent); codecs (round trip, unknown kind skipped, hostile props clamped,
   32x clamps, timeline keys, slider mapping); Creator cards and inspector at GUI 2/3/4 (text fits, no overlap,
   clicking a card adds the layer). Report `run-hologram-lens/foxstweaks-hologram-lens-check.txt`, screenshots in
-  `run-hologram-lens/screenshots/`. Not verified: Iris pack actually on (only the forced flag), other post-processing
-  mods, Fabulous graphics, more than 4 effects at once.
+  `run-hologram-lens/screenshots/`. Not verified here: other post-processing mods, Fabulous graphics, more than 4
+  effects at once (real packs: the Iris check).
 - **Iris/Sodium dev check**: `build.bat runHologramLensIrisCheck` (game dir `run-hologram-lens-iris/`, gitignored). Copy
-  `iris-neoforge-*.jar` + `sodium-neoforge-*.jar` into its `mods/` (Sodium alone for the Sodium-only run),
-  `BSL_v10.1.8.zip` + `ComplementaryReimagined_r5.10.zip` into `shaderpacks/`, and `config/iris.properties` with
-  `enableShaders=false` + `shaderPack=BSL_v10.1.8.zip`. The check switches packs itself (`Iris.getIrisConfig()` +
-  `Iris.reload()`, nested `IrisCtl` so Iris classes load only when present). Report
-  `foxstweaks-hologram-lens-iris-check.txt`. Sodium alone: lens draws, depth copy works, no GL error, same diffs pass.
+  `iris-neoforge-*.jar` + `sodium-neoforge-*.jar` into its `mods/` (Sodium alone for the Sodium-only run), the packs in
+  `HologramLensCheck.PACKS` (`BSL_v10.1.8.zip`, `ComplementaryReimagined_r5.10.zip`, `ComplementaryUnbound_r5.10.zip`,
+  `photon_v1.4.zip`, `Bliss_v2.1.2_(Chocapic13_Shaders_edit).zip`; the ATM10 instance's `shaderpacks/` has them)
+  into `shaderpacks/` (missing ones are logged and skipped), and `config/iris.properties` with `enableShaders=false` +
+  `shaderPack=BSL_v10.1.8.zip`. The check switches packs itself (`Iris.getIrisConfig()` + `Iris.reload()`, nested
+  `IrisCtl` so Iris classes load only when present). Per pack: detection true, no reason with the switch on, switch
+  off draws nothing; with it on: drawn, depth copy ok, no GL error from the pass, copy rectangle covers the effect and
+  is smaller than the screen, frame not black/flat, ring/bend/black core, and "far away" / "pillar in front" unchanged
+  within the pack's own frame-to-frame noise (TAA, animated sky: measured from a second no-effect frame); then the hand
+  case. Under the last pack the editor notice shows only with the switch off; with shaders off again (fresh baseline:
+  the first one can miss a late chunk column) the strict vanilla diffs pass. Report
+  `foxstweaks-hologram-lens-iris-check.txt`, screenshots `iris-<n>-<pack>-{off,off2,lens}.png`, `hand-<pack>-*.png`.
+  Sodium alone: lens draws, depth copy works, no GL error, same diffs and hand case pass.
