@@ -1,6 +1,8 @@
 package dev.watdafawx.foxstweaks.client;
 
 import com.mojang.blaze3d.platform.Window;
+import dev.watdafawx.foxstweaks.client.tagbus.TagBusEditorPrefs;
+import dev.watdafawx.foxstweaks.client.tagbus.TagBusEditorScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
@@ -27,6 +29,8 @@ public final class HologramEditorScale {
     static final int FIT_W = 640, FIT_H = 400;
     /** Auto for the Data Workbench: its panel is at most 500 wide, plus margins. */
     static final int WB_FIT_W = 540, WB_FIT_H = 360;
+    /** Auto for the tag bus editor: editor + chips on the left, preview and suggestions on the right. */
+    static final int TAG_FIT_W = 520, TAG_FIT_H = 330;
 
     private HologramEditorScale() {
     }
@@ -45,12 +49,18 @@ public final class HologramEditorScale {
 
     /** Screens whose scale this class manages (hologram editors and the Data Workbench). */
     private static boolean ownScale(Screen s) {
-        return isEditor(s) || s instanceof DataWorkbenchScreen || s instanceof EntityMonitorScreen;
+        return isEditor(s) || s instanceof DataWorkbenchScreen || s instanceof EntityMonitorScreen || s instanceof TagBusEditorScreen;
     }
 
     /** What the window's scale should be for the given screen. */
     private static double target(Minecraft mc, Screen s) {
         Window w = mc.getWindow();
+        if (s instanceof TagBusEditorScreen) {
+            int tp = TagBusEditorPrefs.guiScale();
+            if (tp == AUTO)
+                return autoScale(w.getWidth(), w.getHeight(), TAG_FIT_W, TAG_FIT_H);
+            return w.calculateScale(tp > 0 ? tp : mc.options.guiScale().get(), mc.isEnforceUnicode());
+        }
         boolean wb = s instanceof DataWorkbenchScreen || s instanceof EntityMonitorScreen;
         int pref = s instanceof EntityMonitorScreen ? EntityMonitorPrefs.guiScale() : wb ? DataWorkbenchPrefs.guiScale() : isEditor(s) ? HologramEditorPrefs.guiScale() : 0;
         if (pref == AUTO)
@@ -101,6 +111,12 @@ public final class HologramEditorScale {
     public static int workbenchAuto() {
         Window w = Minecraft.getInstance().getWindow();
         return autoScale(w.getWidth(), w.getHeight(), WB_FIT_W, WB_FIT_H);
+    }
+
+    /** The scale the tag bus editor's Auto would pick for this window. */
+    public static int tagBusAuto() {
+        Window w = Minecraft.getInstance().getWindow();
+        return autoScale(w.getWidth(), w.getHeight(), TAG_FIT_W, TAG_FIT_H);
     }
 
     /** The largest scale the window allows (what the vanilla option calls Auto). */

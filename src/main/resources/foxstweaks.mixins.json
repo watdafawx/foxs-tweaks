@@ -50,6 +50,7 @@
     "SkewerRecipesMixin"
   ],
   "client": [
+    "ExtendedAeTagBusScreenMixin",
     "HologramToastDeferMixin",
     "ChannelAudioTapMixin",
     "SoundEngineAudioTapMixin",

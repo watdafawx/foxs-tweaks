@@ -512,6 +512,16 @@ neoForge {
             gameDirectory = file('run-create')
             systemProperty 'foxstweaks.createHologramCheck', 'true'
         }
+
+        // Dev-only end-to-end check of the tag bus editor (client/dev/TagBusCheck): flat world, a Tag Storage Bus
+        // and a Tag Export Bus on chests, types into the editor, drops an item, saves, checks the server part,
+        // screenshots at GUI scale 2/3/4. Writes run-ae/foxstweaks-tagbus-check.txt and quits. Needs ExtendedAE,
+        // AE2, GuideME, Glodium, ae2wtlib (and optionally JEI) in run-ae/mods.
+        tagBusCheck {
+            client()
+            gameDirectory = file('run-ae')
+            systemProperty 'foxstweaks.tagBusCheck', 'true'
+        }
     }
 
     mods {
@@ -557,6 +567,19 @@ repositories {
         content { includeGroup "info.journeymap" }
     }
 
+    // CurseMaven - mods that are only on CurseForge (ExtendedAE, Glodium). Group curse.maven,
+    // artifact <slug>-<projectId>, version = the CurseForge file id.
+    maven {
+        url "https://cursemaven.com"
+        content { includeGroup "curse.maven" }
+    }
+
+    // BlameJared's maven - JEI's API (tag bus editor drag and drop).
+    maven {
+        url "https://maven.blamejared.com"
+        content { includeGroup "mezz.jei" }
+    }
+
     // MixinSquared, bundled (jar-in-jar) for StaleMixinCanceller.
     maven {
         url "https://maven.bawnorton.com/releases"
@@ -598,6 +621,11 @@ dependencies {
     compileOnly "maven.modrinth:G922NeHS:${watermedia_version}"
     compileOnly "maven.modrinth:create:${create_version}"
     compileOnly "maven.modrinth:immersive-furniture:${immersive_furniture_version}"
+    // Tag bus editor: the ExtendedAE screen mixin shadows its MultilineTextFieldWidget fields; Glodium only
+    // so javac can see ExtendedAE's supertypes. JEI's common API for the ghost-ingredient (drag) handler.
+    compileOnly "curse.maven:extendedae-892005:${extendedae_file}"
+    compileOnly "curse.maven:glodium-957920:${glodium_file}"
+    compileOnly "mezz.jei:jei-${minecraft_version}-common-api:${jei_version}"
 
     // The one real dependency, shipped inside our jar: lets StaleMixinCanceller switch off other
     // mods' mixins that broke when the mod they patch updated. The neoforge artifact is the

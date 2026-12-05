@@ -18,6 +18,7 @@ run-shrink/
 run-toggle/
 run-search/
 run-search-*/
+run-ae/
 run-perf/
 run-anchor/
 run-anchor-tier/

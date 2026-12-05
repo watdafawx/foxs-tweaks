@@ -11,6 +11,7 @@ import com.google.gson.JsonParser;
 
 import dev.watdafawx.foxstweaks.datawb.DataWorkbenchNetwork;
 import net.minecraft.ChatFormatting;
+import dev.watdafawx.foxstweaks.client.WorkbenchUi.Tip;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -4625,12 +4626,7 @@ public class DataWorkbenchScreen extends Screen {
 
     /** A small coloured tag right-aligned at {@code right}; returns its left edge. */
     private int tag(GuiGraphics g, String text, int right, int y, int color) {
-        int w = font.width(text) + 6;
-        int x = right - w;
-        g.fill(x, y, x + w, y + 11, 0x38000000 | (color & 0xFFFFFF));
-        g.renderOutline(x, y, w, 11, 0xA0000000 | (color & 0xFFFFFF));
-        g.drawString(font, text, x + 3, y + 2, color, false);
-        return x;
+        return WorkbenchUi.tag(g, font, text, right, y, color);
     }
 
     /** Item icon, or a barrier when the item is not in the game. */
@@ -4639,61 +4635,8 @@ public class DataWorkbenchScreen extends Screen {
         g.renderItem(s.isEmpty() ? new ItemStack(net.minecraft.world.item.Items.BARRIER) : s, x, y);
     }
 
-    /** Builds a tooltip: a title, "Label: value" lines, notes, and the raw id last in grey. */
-    private static final class Tip {
-        final List<Component> lines = new ArrayList<>();
-
-        Tip title(String s, int color) {
-            lines.add(Component.literal(s).withColor(color));
-            return this;
-        }
-
-        Tip field(String label, String value) {
-            if (value != null && !value.isEmpty())
-                lines.add(Component.literal(label + ": ").withColor(0x9AA3B0).append(Component.literal(value).withColor(0xFFFFFF)));
-            return this;
-        }
-
-        Tip note(String s, int color) {
-            if (s != null && !s.isEmpty())
-                lines.add(Component.literal(s).withColor(color));
-            return this;
-        }
-
-        Tip gap() {
-            lines.add(Component.empty());
-            return this;
-        }
-
-        Tip id(String s) {
-            lines.add(Component.literal(s).withColor(0x6E7480));
-            return this;
-        }
-
-        static Tip of(String plain) {
-            Tip t = new Tip();
-
-            for (String part : plain.split("\n"))
-                t.note(part, 0xFFFFFF);
-
-            return t;
-        }
-    }
-
     private void drawTip(GuiGraphics g, Tip tip, int mouseX, int mouseY) {
-        int w = Math.max(150, Math.min(260, width / 3));
-        List<FormattedCharSequence> out = new ArrayList<>();
-
-        for (Component c : tip.lines)
-            if (c.getString().isEmpty())
-                out.add(FormattedCharSequence.EMPTY);
-            else
-                out.addAll(font.split(c, w));
-
-        if (out.size() > 40)
-            out = new ArrayList<>(out.subList(0, 40));
-
-        g.renderTooltip(font, out, mouseX, mouseY);
+        WorkbenchUi.drawTip(g, font, tip, width, mouseX, mouseY);
     }
 
     // ---- helpers ----
@@ -4704,7 +4647,7 @@ public class DataWorkbenchScreen extends Screen {
     }
 
     private String fit(String s, int w) {
-        return font.width(s) <= w ? s : font.plainSubstrByWidth(s, w - font.width("...")) + "...";
+        return WorkbenchUi.fit(font, s, w);
     }
 
     private static String str(JsonObject o, String key, String def) {

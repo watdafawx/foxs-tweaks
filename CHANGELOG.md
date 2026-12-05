@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.94.0
+
+- **Tag bus editor** (new, needs ExtendedAE): an *Editor* button on the Tag Storage Bus and Tag Export Bus screens opens a large editor for both filter expressions (Whitelist / Blacklist tabs). Coloured syntax (tags, ids, operators, wildcards, matched parentheses), red underlines on errors and yellow on terms that match nothing, with the reason on hover and in the status line.
+- Autocomplete while typing: namespaces first, then tags and ids with how many items each covers and an example icon, a `prefix*` wildcard, and the operators after a finished term. Tab/Enter accepts, Up/Down picks.
+- The same expression as chips: click to edit, drag onto another to swap, x to remove, the `!` badge toggles NOT, operator pills switch AND/OR/XOR, `+` adds a term.
+- Live preview of what the list matches (count and icons) and of what the bus takes with both lists. An expression with an error is flagged: ExtendedAE then accepts nothing.
+- Drop an item or fluid from JEI or EMI onto the editor, or click one of your items or a preview icon, to pick its tags (most specific first, with member counts) or the exact item.
+- Saves through the bus screen's own boxes on Done/Esc/Save (no new packets), with a Saved indicator, Revert and undo/redo. `-` is stored as `.` (the bus box does not accept `-`; `.` matches any character), and the 1024-character limit is enforced with a warning.
+- Own GUI scale (*Scale* button, `config/foxstweaks-tagbus.properties`). Config: `tagBusEditor` (integrations, default on).
+
 ## 1.93.0
 
 - Data Workbench, new *Market* tab (only with Farming for Blockheads installed): lists plants the market does not sell yet (every Botany Pots crop input, plus the seed, crop, sapling, flower and mushroom tags, minus what the market already sells) and adds them in one click or all at once. Pick the category (Auto files saplings, flowers, mushrooms and seeds by themselves), the payment item and the price. Entries are plain recipes written to the chosen output (KubeJS data, Open Loader, Paxi or the world) at `foxstweaks:workbench/market/<mod>/<item>`, guarded by an `item_exists` condition, then reloaded once. The *Sold* list shows what the market sells now, with *Remove* (deletes our own entry, or switches a mod's entry off with a false-condition recipe file).

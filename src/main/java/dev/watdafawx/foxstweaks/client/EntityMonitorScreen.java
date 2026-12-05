@@ -745,12 +745,7 @@ public class EntityMonitorScreen extends Screen {
 
     /** A small coloured tag right-aligned at {@code right}; returns its left edge. */
     private int tag(GuiGraphics g, String text, int right, int y, int color) {
-        int w = font.width(text) + 6;
-        int x = right - w;
-        g.fill(x, y, x + w, y + 11, 0x38000000 | (color & 0xFFFFFF));
-        g.renderOutline(x, y, w, 11, 0xA0000000 | (color & 0xFFFFFF));
-        g.drawString(font, text, x + 3, y + 2, color, false);
-        return x;
+        return WorkbenchUi.tag(g, font, text, right, y, color);
     }
 
     // ---- input ----
@@ -980,7 +975,7 @@ public class EntityMonitorScreen extends Screen {
     }
 
     private String fit(String s, int w) {
-        return font.width(s) <= w ? s : font.plainSubstrByWidth(s, w - font.width("...")) + "...";
+        return WorkbenchUi.fit(font, s, w);
     }
 
     private static String str(JsonObject o, String key, String def) {

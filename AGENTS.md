@@ -33,6 +33,7 @@ keep feature detail out of this file.
 | Data Workbench | `datawb/`, `client/DataWorkbench*` | [data-workbench.md](docs/agents/data-workbench.md) |
 | Attribute Dial | `attribute/`, `client/AttributeDial*` | [attribute-dial.md](docs/agents/attribute-dial.md) |
 | Entity Monitor (entity tick cost, where, Kill) | `entitymon/`, `mixin/ServerLevelEntityTime*`, `client/EntityMonitor*` | [entity-monitor.md](docs/agents/entity-monitor.md) |
+| Tag bus editor (ExtendedAE Tag Storage/Export Bus) | `client/tagbus/`, `mixin/ExtendedAeTagBusScreenMixin`, `client/compat/TagBus*`, `client/WorkbenchUi` | [tag-bus-editor.md](docs/agents/tag-bus-editor.md) |
 
 Features not in the table (overworld copy, IPN sidebar, settings screen, stale mixin guard, Bedrock Ores fix) are
 fully described in this file.

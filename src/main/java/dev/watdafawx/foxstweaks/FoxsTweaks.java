@@ -104,6 +104,14 @@ public class FoxsTweaks {
         if (FMLEnvironment.dist.isClient() && ModList.get().isLoaded("ftblibrary") && ModList.get().isLoaded("inventoryprofilesnext"))
             dev.watdafawx.foxstweaks.client.compat.IpnSidebar.init(modBus);
 
+        // Tag expression editor on ExtendedAE's tag buses. Client only; touches ExtendedAE only through the screen mixin.
+        if (FMLEnvironment.dist.isClient() && ModList.get().isLoaded("extendedae"))
+            dev.watdafawx.foxstweaks.client.tagbus.TagBusClient.init();
+
+        // Dev-only end-to-end check of the tag bus editor; `build.bat runTagBusCheck` sets the property.
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.tagBusCheck") && ModList.get().isLoaded("extendedae"))
+            dev.watdafawx.foxstweaks.client.dev.TagBusCheck.install();
+
         // Dev-only parity check for the TACZ model fast path; `build.bat taczCheck` sets the property.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.taczCheck") && ModList.get().isLoaded("tacz"))
             dev.watdafawx.foxstweaks.client.dev.TaczModelCheck.install();

@@ -754,6 +754,16 @@ public final class Config {
                     "Client-side only. Needs both Inventory Profiles Next and FTB Library.")
             .define("ipnSidebarButtons", true);
 
+    public static final ModConfigSpec.BooleanValue TAG_BUS_EDITOR = BUILDER
+            .comment(
+                    "An \"Editor\" button on ExtendedAE's Tag Storage Bus and Tag Export Bus screens. It opens a large",
+                    "filter editor: coloured syntax, red underlines on mistakes, tag autocomplete with member counts,",
+                    "terms as chips, a live preview of what the filter matches, undo/redo, and dropping an item from",
+                    "JEI, EMI or your inventory to pick its tags. It saves through the bus screen's own boxes.",
+                    "",
+                    "Client-side only. Needs ExtendedAE.")
+            .define("tagBusEditor", true);
+
     static {
         BUILDER.pop();
     }
