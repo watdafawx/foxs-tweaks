@@ -1,6 +1,15 @@
 # Changelog
 
-## 1.94.0
+## 1.95.0
+
+- Holograms can now be up to **32x** their size (was 8x): root, groups, parts and timeline size keys. The size sliders keep fine steps below 1x and get coarse above 8x; typed values and the mouse wheel reach 32. Older saves load unchanged.
+- New **screen-effect parts** in the Creator ("Screen effects" row under the add cards): **Gravity lens** (black hole, white hole, glass), **Shockwave** (wave, pulse) and **Heat haze** (heat, mirage). They follow the hologram's position, size and spin, leave anything in front of them alone, and are off (with a one-line notice in the editor) while an Iris shader pack is on.
+- Why a block-entity hologram (for example Molecular Manipulator's black hole) ignores size: its renderer only queues a position and draws its effect later at a fixed size. Use the Gravity lens part instead.
+- A big hologram no longer disappears while you stand in or next to it: its distance is now measured from its edge, not its centre (1x holograms behave exactly as before).
+- Hologram ranges go up to 1024 blocks (per hologram, server `hologramsMaxRenderDistance`, client `hologramRenderCap`; defaults unchanged). New client option **Hologram Range Grows With Size** (`hologramsRenderDistanceScale`, 0 to 1, default 0 = off). The Range control's tooltip shows the range that applies on your client.
+- Screen effects tested with Iris + Sodium (BSL, Complementary): skipped cleanly with the notice.
+
+## 1.94.0 (released in 1.95.0)
 
 - **Tag bus editor** (new, needs ExtendedAE): an *Editor* button on the Tag Storage Bus and Tag Export Bus screens opens a large editor for both filter expressions (Whitelist / Blacklist tabs). Coloured syntax (tags, ids, operators, wildcards, matched parentheses), red underlines on errors and yellow on terms that match nothing, with the reason on hover and in the status line.
 - Autocomplete while typing: namespaces first, then tags and ids with how many items each covers and an example icon, a `prefix*` wildcard, and the operators after a finished term. Tab/Enter accepts, Up/Down picks.
