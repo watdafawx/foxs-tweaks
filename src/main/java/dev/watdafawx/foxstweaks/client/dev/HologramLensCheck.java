@@ -255,11 +255,52 @@ public final class HologramLensCheck {
             log("info centre-top pixel r" + r + " g" + gC + " b" + b);
             img.close();
         });
+        // ---- range, inside the box: stand in a corner of the 32x box, farther from its centre than the range ----
+        add(2, () -> onServer(player -> {
+            HologramSpec s = Holograms.get(player.serverLevel(), hologramId);
+            AABB box = s == null ? null : s.cullBox(Minecraft.getInstance().level, 0.0F);
+            if (box != null)
+                player.teleportTo(player.serverLevel(), box.maxX - 1.0, -60.0, box.maxZ - 1.0, 180.0F, -10.0F);
+            return null;
+        }));
+        add(30, () -> {
+            HologramSpec s = serverSpec();
+            AABB box = s == null ? null : s.cullBox(Minecraft.getInstance().level, 0.0F);
+            var cam = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+            double centre = box == null ? -1 : Math.sqrt(cam.distanceToSqr(box.getCenter()));
+            double edge = box == null ? -1 : Math.sqrt(HologramRange.distSq(cam, box, HologramRange.sizeFactor(s)));
+            log(String.format(Locale.ROOT, "info inside the 32x box (range 16): eye %.1f,%.1f,%.1f, %.1f blocks from the centre, %.1f from the box edge, box %s",
+                    cam.x, cam.y, cam.z, centre, edge, box));
+            check("inside check: the camera is inside the cull box", box != null && box.contains(cam), String.valueOf(cam));
+            check("inside check: farther from the centre than the range (16)", centre > 16.0, String.valueOf(centre));
+            check("inside a 32x box but far from its centre it is still drawn", HologramRenderer.lastDrawnCount() >= 1,
+                    "drawn=" + HologramRenderer.lastDrawnCount());
+            NativeImage img = grab("range-32x-inside-far-from-centre.png");
+            // Inside the diamond block: the view is not plain sky/grass. Count pixels that are not the sky or the
+            // grass of the other shots, i.e. have a strong blue+green share and little red (diamond tones).
+            int diamond = 0;
+            for (int y = 0; y < img.getHeight(); y += 4)
+                for (int x = 0; x < img.getWidth(); x += 4) {
+                    int p = img.getPixelRGBA(x, y);
+                    int r = p & 0xFF, gC = p >> 8 & 0xFF, b = p >> 16 & 0xFF;
+                    if (gC > 110 && b > 100 && r < 110 && Math.abs(gC - b) < 60)
+                        diamond++;
+                }
+            log("info inside view: sampled diamond-like pixels " + diamond + " of " + (img.getWidth() / 4) * (img.getHeight() / 4));
+            check("inside view shows the hologram's diamond", diamond > 200, String.valueOf(diamond));
+            img.close();
+            shot("range-32x-inside.png");
+        });
         add(2, () -> onServer(player -> {
             player.teleportTo(player.serverLevel(), standAt[0], -60.0, standAt[2] + 60.0, 180.0F, -20.0F);
             return null;
         }));
         add(30, () -> {
+            HologramSpec s = serverSpec();
+            AABB box = s == null ? null : s.cullBox(Minecraft.getInstance().level, 0.0F);
+            var cam = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+            double edge = box == null ? -1 : Math.sqrt(HologramRange.distSq(cam, box, HologramRange.sizeFactor(s)));
+            check("far outside: more than the range (16) from the box edge", edge > 16.0, String.valueOf(edge));
             check("60 blocks further away it is hidden (range still applies)", HologramRenderer.lastDrawnCount() == 0,
                     "drawn=" + HologramRenderer.lastDrawnCount());
             shot("range-32x-far.png");

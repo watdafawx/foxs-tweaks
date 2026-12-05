@@ -1122,6 +1122,9 @@ public final class TagBusEditorScreen extends Screen {
         if (opts.isEmpty())
             return;
 
+        // A status flashed by an earlier action (a refused character, "Saved") would still sit in the footer under
+        // the modal picker and read as if the drop caused it.
+        flash = null;
         picker = new Picker(stack, fluid, opts);
         closeSuggestions();
     }
@@ -2399,6 +2402,22 @@ public final class TagBusEditorScreen extends Screen {
 
         for (Problem p : problems)
             out.add(p.severity() + " " + p.key() + "@" + p.start() + "-" + p.end());
+
+        return out;
+    }
+
+    /** The flashed footer message if one is still showing, else null. */
+    public String devFlash() {
+        return flash != null && Util.getMillis() < flashUntil ? flash : null;
+    }
+
+    /** Kind key of each picker option (item, tag, blockTag, ...), parallel to devPickerOptions. */
+    public List<String> devPickerKinds() {
+        List<String> out = new ArrayList<>();
+
+        if (picker != null)
+            for (TagUniverse.Option o : picker.options)
+                out.add(TagUniverse.kindKey(o.kinds()));
 
         return out;
     }

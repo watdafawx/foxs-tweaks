@@ -81,4 +81,22 @@ It places both buses on stone (on a chest, `useItemOn` opens the chest instead),
 operators after a term; chips; preview; undo/redo; error underline; drop -> picker -> Add (shared drop path);
 blacklist; scales 2/3/4 on 1920x1080 without overlapping regions; Done writes the boxes (a); the server parts
 after the menu closes (b); reopening shows the edit (c); export bus (d); blacklist (e); a real JEI drag onto the
-editor. EMI's drop handler is only exercised through the shared path (no EMI in `run-ae`).
+editor; the picker offers block tags for a block item and the real `TagPriorityList` (reflection) lists the item for
+every option; no stale footer status under the picker.
+
+**EMI run:** `build.bat runTagBusEmiCheck` (game dir `run-ae-emi/`): the same check with `emi-1.1.24+1.21.1+neoforge.jar`
+(needs only NeoForge) instead of JEI (never both). It does a real EMI drag: press on an index stack, move events
+(EMI sets `draggedStack` from `mouseDragged` a tick or two later), release over the editor; asserts the picker opens
+for that item and Esc keeps the text.
+
+EMI facts (NeoForge, 1.1.24) that `TagBusEmiPlugin` works around: EMI draws its sidebars (ScreenEvent.Render.Post) and
+forwards mouse events (MouseMixin) only for `AbstractContainerScreen`, and its keyboard hook is the same, so a bounds
+provider alone gives an empty strip and a dead index. The plugin draws background/render/foreground itself after the
+editor, forwards press/release/drag/scroll to `EmiScreenManager`, forwards typing to EMI's search box while it is
+focused, and re-runs `addWidgets` when the screen size changes. Known cosmetic: EMI centres its search box and the
+EMI/recipe-tree buttons at the bottom of the screen, where they overlap the editor's bottom bar.
+
+**Block tags in the picker are correct, do not filter them.** ExtendedAE's `TagExpParserV2.evaluate` builds the
+tag list for an `Item` key from the item's tags AND, for a `BlockItem`, its block's tags (`assocateHolder`), plus the
+registry id. So `minecraft:parrots_spawnable_on` really does match an oak log in a bus; the "block tag" label tells the
+user the tag comes from the block side.

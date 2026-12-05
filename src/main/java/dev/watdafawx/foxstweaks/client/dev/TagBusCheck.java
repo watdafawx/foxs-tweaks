@@ -279,6 +279,42 @@ public final class TagBusCheck {
             check("picker lists the exact item first", !o.isEmpty() && o.get(0).equals("minecraft:oak_log"), o.toString());
             check("picker lists minecraft:logs", o.contains("minecraft:logs"), o.toString());
             REPORT.add("INFO picker options for oak log: " + o);
+            // The footer must not show a status left over from an earlier action (it once read "'#' cannot be
+            // stored in a bus filter" from the typing step above).
+            check("picker footer shows no stale status", s.devFlash() == null, String.valueOf(s.devFlash()));
+            // ExtendedAE's matcher (TagExpParserV2.evaluate) feeds a block item's BLOCK tags to the expression as
+            // well, so block tags are real matches for an oak log. Prove each option with the bus's own matcher.
+            List<String> kinds = s.devPickerKinds();
+            check("picker offers block tags for a block item (the bus matches them)", kinds.contains("blockTag"), kinds.toString());
+            List<String> notMatched = new ArrayList<>();
+            int matched = 0;
+
+            for (String id : o) {
+                Boolean m = busListsItem(id, Items.OAK_LOG);
+
+                if (m == null) {
+                    matched = -1;
+                    break;
+                }
+
+                if (m)
+                    matched++;
+                else
+                    notMatched.add(id);
+            }
+
+            if (matched >= 0)
+                check("every picker option really matches an oak log in ExtendedAE's TagPriorityList", notMatched.isEmpty(), "not matched: " + notMatched);
+            else
+                check("ExtendedAE's TagPriorityList reachable for the matcher proof", false, "see INFO line");
+
+            for (int i = 0; i < o.size(); i++)
+                if (kinds.get(i).equals("blockTag")) {
+                    Boolean m = busListsItem(o.get(i), Items.OAK_LOG);
+                    info("block tag " + o.get(i) + " -> real bus matcher lists oak log: " + m);
+                    break;
+                }
+
             shot(mc, "06-picker");
             int[] row = s.devPickerRow("minecraft:logs");
             click(mc, row[0], row[1]);
@@ -398,6 +434,9 @@ public final class TagBusCheck {
 
         if (ModList.get().isLoaded("jei"))
             JeiDrag.plan(mc);
+
+        if (ModList.get().isLoaded("emi"))
+            EmiDrag.plan(mc);
 
         step("export Done", 5, () -> clickButton(mc, "Done"));
         step("(d) export boxes", 5, () -> {
@@ -545,6 +584,23 @@ public final class TagBusCheck {
     private static void closePopup(Minecraft mc) {
         if (ed(mc) != null && ed(mc).devSuggestionsOpen())
             key(mc, GLFW.GLFW_KEY_ESCAPE, 0);
+    }
+
+    /**
+     * Asks ExtendedAE's own {@code TagPriorityList} (the matcher a Tag Storage Bus really runs) whether a whitelist
+     * {@code term} lists the item. Null when the class cannot be reached.
+     */
+    private static Boolean busListsItem(String term, net.minecraft.world.level.ItemLike item) {
+        try {
+            Class<?> list = Class.forName("com.glodblock.github.extendedae.common.me.taglist.TagPriorityList");
+            Object inst = list.getConstructor(String.class, String.class).newInstance(term, "");
+            Class<?> keyType = Class.forName("appeng.api.stacks.AEItemKey");
+            Object key = keyType.getMethod("of", net.minecraft.world.level.ItemLike.class).invoke(null, item);
+            return (Boolean) list.getMethod("isListed", Class.forName("appeng.api.stacks.AEKey")).invoke(inst, key);
+        } catch (ReflectiveOperationException | LinkageError e) {
+            info("bus matcher unreachable: " + e);
+            return null;
+        }
     }
 
     /** The part's filter on the integrated server, read on the server thread; null when there is no part. */
@@ -771,6 +827,174 @@ public final class TagBusCheck {
                 var s = ed(mc);
                 check("(jei) cancelling the picker keeps the text", s != null && s.devText().equals(E1), s == null ? "-" : s.devText());
             });
+        }
+    }
+
+    /**
+     * A real drag from EMI's index onto the editor, same input path as {@link JeiDrag}: press on an index stack,
+     * several move events, release over the editor; EMI's own mouse handling (EmiScreenManager.mouseClicked /
+     * mouseDragged / mouseReleased, reached through its screen mixins) decides everything. Asserts EMI's
+     * {@code draggedStack} is set mid-drag (proof the drag was EMI's), the picker opens with the dragged item's
+     * own tags, and cancelling keeps the text. Only reached when EMI is loaded.
+     */
+    private static final class EmiDrag {
+        private static double[] from;
+        private static String dragged;
+        private static int moves;
+        private static boolean emiDragSeen;
+
+        static void plan(Minecraft mc) {
+            until("EMI index shown", 300, () -> {
+                var s = ed(mc);
+
+                if (s == null)
+                    return false;
+
+                if (++diagTicks == 1 || diagTicks % 100 == 0)
+                    diag(s);
+
+                return findEmiStack(mc, s) != null;
+            });
+            step("find an EMI item", 2, () -> {
+                var s = ed(mc);
+                double[] at = findEmiStack(mc, s);
+
+                if (at != null) {
+                    from = at;
+                    var st = dev.emi.emi.screen.EmiScreenManager.getHoveredStack((int) at[0], (int) at[1], false).getStack();
+                    dragged = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(st.getEmiStacks().get(0).getItemStack().getItem()).toString();
+                    info("EMI drag source " + dragged + " at " + at[0] + "," + at[1]);
+                }
+
+                check("EMI shows an item to drag", from != null, "no stack found right of the panel");
+            });
+            step("EMI press", 2, () -> {
+                if (from == null)
+                    return;
+
+                mouseTo(mc, from[0], from[1]);
+                mouseButton(mc, GLFW.GLFW_PRESS);
+                info("EMI after press: pressedStack=" + pressed() + " hovered=" + dev.emi.emi.screen.EmiScreenManager.getHoveredStack((int) from[0], (int) from[1], false).getStack());
+            });
+            STEPS.add(new Step("EMI drag", 3, 40, () -> {
+                if (from == null)
+                    return true;
+
+                int[] a = ed(mc).dropArea();
+                double tx = a[0] + a[2] / 2.0, ty = a[1] + a[3] / 2.0;
+                moves++;
+                double t = Math.min(1, moves / 8.0);
+                mouseMove(mc, from[0] + (tx - from[0]) * t, from[1] + (ty - from[1]) * t);
+                emiDragSeen |= dev.emi.emi.screen.EmiScreenManager.draggedStack != null && !dev.emi.emi.screen.EmiScreenManager.draggedStack.isEmpty();
+                if (moves <= 3)
+                    info("EMI move " + moves + ": pressedStack=" + pressed() + " draggedStack=" + dev.emi.emi.screen.EmiScreenManager.draggedStack + " dragEvents=" + dev.watdafawx.foxstweaks.client.compat.TagBusEmiPlugin.devDragEvents + " activeButton=" + field(mc.mouseHandler, "activeButton") + " pressedTime=" + field(mc.mouseHandler, "mousePressedTime") + " screen " + mc.screen.getClass().getSimpleName());
+
+
+                if (moves == 6)
+                    shot(mc, "18-emi-drag");
+
+                return t >= 1;
+            }));
+            step("EMI release", 5, () -> {
+                if (from == null)
+                    return;
+
+                check("(emi) EMI's own draggedStack was set during the drag (real EMI drag)", emiDragSeen, "draggedStack stayed empty");
+
+                if (!emiDragSeen) {
+                    // Fallback: hand EMI the stack the way its mouseDragged does, then let its real release run.
+                    var st = dev.emi.emi.screen.EmiScreenManager.getHoveredStack((int) from[0], (int) from[1], false);
+                    info("SIMULATED: EMI drag did not start from synthetic events; setting draggedStack by hand");
+
+                    if (st != null)
+                        dev.emi.emi.screen.EmiScreenManager.draggedStack = st.getStack();
+                }
+
+                mouseButton(mc, GLFW.GLFW_RELEASE);
+            });
+            step("EMI drop result", 5, () -> {
+                if (from == null)
+                    return;
+
+                var s = ed(mc);
+                check("(emi) a real EMI drag onto the editor opens the picker", s != null && s.devPickerOpen(), s == null ? "editor gone: " + mc.screen : "picker closed");
+
+                if (s != null && s.devPickerOpen()) {
+                    List<String> o = s.devPickerOptions();
+                    info("EMI drop picker options: " + o);
+                    check("(emi) the picker is for the dragged item", o.contains(dragged), o + " vs " + dragged);
+                    check("(emi) no stale footer status under the picker", s.devFlash() == null, String.valueOf(s.devFlash()));
+                    shot(mc, "19-emi-drop-picker");
+                    key(mc, GLFW.GLFW_KEY_ESCAPE, 0);
+                }
+            });
+            step("EMI drop left text alone", 2, () -> {
+                var s = ed(mc);
+                check("(emi) cancelling the picker keeps the text", s != null && s.devText().equals(E1) && !s.devPickerOpen(), s == null ? "-" : s.devText());
+                check("(emi) EMI dropped its drag state", dev.emi.emi.screen.EmiScreenManager.draggedStack == null || dev.emi.emi.screen.EmiScreenManager.draggedStack.isEmpty(),
+                        String.valueOf(dev.emi.emi.screen.EmiScreenManager.draggedStack));
+            });
+        }
+
+        private static int diagTicks;
+
+        private static Object field(Object o, String name) {
+            try {
+                Field f = o.getClass().getDeclaredField(name);
+                f.setAccessible(true);
+                return f.get(o);
+            } catch (ReflectiveOperationException e) {
+                return "?" + e;
+            }
+        }
+
+        private static Object pressed() {
+            try {
+                Field f = dev.emi.emi.screen.EmiScreenManager.class.getDeclaredField("pressedStack");
+                f.setAccessible(true);
+                return f.get(null);
+            } catch (ReflectiveOperationException e) {
+                return "?" + e;
+            }
+        }
+
+        /** Why EMI may not be drawing on the editor: its view of the screen, bounds and sidebar spaces. */
+        private static void diag(TagBusEditorScreen s) {
+            try {
+                var base = dev.emi.emi.screen.EmiScreenBase.of(s);
+                Field pf = dev.emi.emi.screen.EmiScreenManager.class.getDeclaredField("panels");
+                pf.setAccessible(true);
+                List<?> panels = (List<?>) pf.get(null);
+                StringBuilder sb = new StringBuilder();
+
+                for (Object p : panels) {
+                    var sp = (dev.emi.emi.screen.EmiScreenManager.SidebarPanel) p;
+                    sb.append(sp.side).append(":space=").append(sp.space == null ? "null" : sp.space.tx + "," + sp.space.ty + " " + sp.space.tw + "x" + sp.space.th).append(' ');
+                }
+
+                Field sf = dev.emi.emi.screen.EmiScreenManager.class.getDeclaredField("search");
+                sf.setAccessible(true);
+                var sw = (dev.emi.emi.screen.widget.EmiSearchWidget) sf.get(null);
+                info("EMI search widget at " + sw.getX() + "," + sw.getY() + " (screen " + s.width + "x" + s.height + ")");
+                info("EMI diag: of(screen)="+ (base == null ? "null" : "bounds " + base.bounds()) + " disabled=" + dev.emi.emi.screen.EmiScreenManager.isDisabled()
+                        + " panels " + sb + " editor panel " + java.util.Arrays.toString(s.devPanel()) + " screen " + s.width + "x" + s.height);
+            } catch (Throwable t) {
+                info("EMI diag failed: " + t);
+            }
+        }
+
+        private static double[] findEmiStack(Minecraft mc, TagBusEditorScreen s) {
+            int[] panel = s.devPanel();
+
+            for (int y = 30; y < s.height - 30; y += 9)
+                for (int x = panel[0] + panel[2] + 12; x < s.width - 8; x += 9) {
+                    var i = dev.emi.emi.screen.EmiScreenManager.getHoveredStack(x, y, false);
+
+                    if (i != null && !i.isEmpty() && !i.getStack().getEmiStacks().isEmpty() && !i.getStack().getEmiStacks().get(0).getItemStack().isEmpty())
+                        return new double[] {x, y};
+                }
+
+            return null;
         }
     }
 

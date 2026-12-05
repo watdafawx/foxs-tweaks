@@ -540,6 +540,14 @@ neoForge {
             gameDirectory = file('run-ae')
             systemProperty 'foxstweaks.tagBusCheck', 'true'
         }
+
+        // The same tag bus check with EMI instead of JEI (they must not both be present): a real EMI index drag onto
+        // the editor. Game dir run-ae-emi/, same mods as run-ae/ minus the JEI jar plus emi-*.jar (needs only NeoForge).
+        tagBusEmiCheck {
+            client()
+            gameDirectory = file('run-ae-emi')
+            systemProperty 'foxstweaks.tagBusCheck', 'true'
+        }
     }
 
     mods {
