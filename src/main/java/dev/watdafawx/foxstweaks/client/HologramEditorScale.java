@@ -45,14 +45,14 @@ public final class HologramEditorScale {
 
     /** Screens whose scale this class manages (hologram editors and the Data Workbench). */
     private static boolean ownScale(Screen s) {
-        return isEditor(s) || s instanceof DataWorkbenchScreen;
+        return isEditor(s) || s instanceof DataWorkbenchScreen || s instanceof EntityMonitorScreen;
     }
 
     /** What the window's scale should be for the given screen. */
     private static double target(Minecraft mc, Screen s) {
         Window w = mc.getWindow();
-        boolean wb = s instanceof DataWorkbenchScreen;
-        int pref = wb ? DataWorkbenchPrefs.guiScale() : isEditor(s) ? HologramEditorPrefs.guiScale() : 0;
+        boolean wb = s instanceof DataWorkbenchScreen || s instanceof EntityMonitorScreen;
+        int pref = s instanceof EntityMonitorScreen ? EntityMonitorPrefs.guiScale() : wb ? DataWorkbenchPrefs.guiScale() : isEditor(s) ? HologramEditorPrefs.guiScale() : 0;
         if (pref == AUTO)
             return wb ? autoScale(w.getWidth(), w.getHeight(), WB_FIT_W, WB_FIT_H) : autoScale(w.getWidth(), w.getHeight());
         int option = pref > 0 ? pref : mc.options.guiScale().get();

@@ -109,9 +109,17 @@ public class FoxsTweaksKeys {
             InputConstants.UNKNOWN.getValue(),
             CATEGORY);
 
+    /** Opens the Entity Monitor (entity tick cost, where, remove). Unbound by default. */
+    public static final KeyMapping OPEN_ENTITY_MONITOR = new KeyMapping(
+            "key." + FoxsTweaks.MODID + ".open_entity_monitor",
+            InputConstants.Type.KEYSYM,
+            InputConstants.UNKNOWN.getValue(),
+            CATEGORY);
+
     @SubscribeEvent
     public static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
         event.register(OPEN_DATA_WORKBENCH);
+        event.register(OPEN_ENTITY_MONITOR);
         event.register(OPEN_FPS_REPORT);
         event.register(OPEN_HOLOGRAMS);
         event.register(OPEN_RELIC);

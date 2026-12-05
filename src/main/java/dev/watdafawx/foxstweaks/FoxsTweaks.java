@@ -51,6 +51,7 @@ public class FoxsTweaks {
         modBus.addListener(dev.watdafawx.foxstweaks.relics.RelicParticlesNetwork::register);
         modBus.addListener(dev.watdafawx.foxstweaks.shrink.ShrinkNetwork::register);
         modBus.addListener(dev.watdafawx.foxstweaks.datawb.DataWorkbenchNetwork::register);
+        modBus.addListener(dev.watdafawx.foxstweaks.entitymon.EntityMonitorNetwork::register);
         modBus.addListener(dev.watdafawx.foxstweaks.attribute.AttributeDialNetwork::register);
         dev.watdafawx.foxstweaks.attribute.AttributeDial.ATTACHMENTS.register(modBus);
         modBus.addListener(dev.watdafawx.foxstweaks.perf.PerfNetwork::register);

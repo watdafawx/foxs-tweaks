@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.92.0
+
+- **Entity Monitor** (new): press the *Open Entity Monitor* key (unbound by default) or run `/foxstweaks entities` to see how many entities tick, what they cost per tick and how much of the server tick that is, across every dimension (tabs per dimension, foldable headers). *Types* lists the costliest entity types; *Places* lists the costliest chunks with coordinates and a *Tp* button. *Kill* removes a whole type or chunk, *Kill all* everything the list shows; both ask twice, and spare named, tamed and leashed mobs unless *Keep named* is off. Needs op (`entityMonitorPermission`); the server only measures while the screen is open.
+- Entity Monitor rows show the live mob model as the icon (spawn egg when a type has no living model, e.g. items, arrows, XP orbs). It has its own GUI scale like the Data Workbench: *Scale* button top right, saved in `config/foxstweaks-entitymon.properties`.
+
 ## 1.91.0
 
 - Data Workbench has its own GUI scale, separate from the game's: the *Scale* button top right opens a slider with Auto (the biggest scale the screen fits), Game (follow the game's setting) and fixed scales. The choice is saved in `config/foxstweaks-datawb.properties`; the game's own GUI scale and HUD are untouched.

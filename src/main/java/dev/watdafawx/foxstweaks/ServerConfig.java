@@ -272,6 +272,19 @@ public final class ServerConfig {
             .comment("Permission level needed to save or delete files and reload (2 = op / cheats).")
             .defineInRange("dataWorkbenchPermission", 2, 0, 4);
 
+    static {
+        BUILDER.pop();
+        BUILDER.push("entityMonitor");
+    }
+
+    public static final ModConfigSpec.BooleanValue ENTITY_MONITOR_ENABLED = BUILDER
+            .comment("Entity Monitor: the 'Open Entity Monitor' key / '/foxstweaks entities' screen that shows how much entities cost per tick, where they are, and removes them.")
+            .define("entityMonitorEnabled", true);
+
+    public static final ModConfigSpec.IntValue ENTITY_MONITOR_PERMISSION = BUILDER
+            .comment("Permission level needed to open the Entity Monitor, remove entities or teleport from it (2 = op / cheats).")
+            .defineInRange("entityMonitorPermission", 2, 0, 4);
+
     static { BUILDER.pop(); }
 
     public static final ModConfigSpec SPEC = BUILDER.build();
@@ -419,6 +432,14 @@ public final class ServerConfig {
 
     public static int dataWorkbenchPermission() {
         return loaded() ? DATA_WORKBENCH_PERMISSION.get() : 2;
+    }
+
+    public static boolean entityMonitorEnabled() {
+        return !loaded() || ENTITY_MONITOR_ENABLED.get();
+    }
+
+    public static int entityMonitorPermission() {
+        return loaded() ? ENTITY_MONITOR_PERMISSION.get() : 2;
     }
 
     private ServerConfig() {
