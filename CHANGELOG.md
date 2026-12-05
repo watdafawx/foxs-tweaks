@@ -5,7 +5,7 @@
 - Data Workbench has its own GUI scale, separate from the game's: the *Scale* button top right opens a slider with Auto (the biggest scale the screen fits), Game (follow the game's setting) and fixed scales. The choice is saved in `config/foxstweaks-datawb.properties`; the game's own GUI scale and HUD are untouched.
 - Closing a hologram editor straight back to the world now restores the game's GUI scale at once (it used to stay at the editor's scale until the next resize).
 
-## 1.90.0
+## 1.90.0 (released in 1.91.0)
 
 - Data Workbench lists are easier to read: item icons on every row, rows grouped under foldable headers (Recipes by mod, or "Makes this item" / "Uses this item"; Broken by mod with "N broken · M fixable"), a name line plus a grey detail line, and coloured tags (Changed / Added / Removed, Repair / Mod check / Turn off, Sapling).
 - Data Workbench speaks plainly: mod and item names instead of ids, "Crafting" / "Stonecutter" instead of recipe type ids, and errors as sentences ("Needs Bakeries, which is not installed", "Old 1.20 format: an entry has no "id" field"). Tooltips are laid out as labelled fields with the raw id last, in grey; the full error and the fix JSON are still one hover or click away.
