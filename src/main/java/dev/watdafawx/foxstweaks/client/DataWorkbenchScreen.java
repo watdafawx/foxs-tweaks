@@ -38,6 +38,10 @@ public class DataWorkbenchScreen extends Screen {
     private static final int TAB_RECIPES = 2;
     private static final int TAB_MISSING = 3;
     private static final int TAB_BROKEN = 4;
+    private static final int TAB_MARKET = 5;
+    private static final int TAB_TAGS = 6;
+    private static final int MARKET_ROW = 20;
+    private static final int[] MARKET_COUNTS = {1, 2, 4, 8, 16, 32, 64};
     private static final int MISSING_ROW = 20;
     private static final String[] MODES = {"item", "search", "changed", "added", "removed"};
     private static final String[] MODE_LABELS = {"Item", "All", "Changed", "Added", "Removed"};
@@ -112,6 +116,30 @@ public class DataWorkbenchScreen extends Screen {
     private int mListTop;
     private Button mFixAll;
     private int mFixW;
+
+    // Market state (Farming for Blockheads). The price and category survive reopening the screen.
+    private static String marketMode = "unsold";
+    private static String marketCat = "auto";
+    private static String marketPay = "minecraft:emerald";
+    private static int marketCount = 1;
+    private JsonObject market;
+    private boolean marketWaiting;
+    private String mkQuery = "";
+    private int mkScroll;
+    private int mkTarget = -1;
+    private long mkArmedUntil;
+    private int mkListTop;
+    /** Ticks until the search is sent to the server (the list is capped, so it filters too); -1 = none. */
+    private int mkQueryTicks = -1;
+    /** Ticks until a list request the server rate-limited is sent again; -1 = none. */
+    private int mkRetryTicks = -1;
+    private Button mkAddAll;
+    private int mkAddAllW;
+    /** The Inspect tab's "Add to market" button, null when it does not apply. */
+    private Button marketAddButton;
+    private boolean marketAddedFromInspect;
+    /** The Inspect tab's "Tags..." button, null when no item is inspected. */
+    private Button inspectTagsButton;
 
     // Broken recipes state.
     private JsonObject broken;
@@ -194,6 +222,9 @@ public class DataWorkbenchScreen extends Screen {
                 loadedFor = "";
                 recipeList = null;
                 missing = null;
+                market = null;
+                tgList = null;
+                tgDetail = null;
                 broken = null;
                 bDetail = null;
 
@@ -203,6 +234,124 @@ public class DataWorkbenchScreen extends Screen {
                 if (!bSelected.isEmpty())
                     requestBrokenDetail(bSelected);
             }
+
+            rebuildWidgets();
+            return;
+        }
+
+        if (kind.equals("tags")) {
+            tgListWaiting = false;
+
+            // The server turned the list away (one a second): ask again shortly.
+            if (json.has("limited")) {
+                tgRetryTicks = 22;
+                return;
+            }
+
+            // A list for the other registry (switched while it was in flight): the right one is on its way.
+            if (!str(json, "registry", tgRegistry()).equals(tgRegistry()))
+                return;
+
+            tgList = json;
+
+            if (json.has("error"))
+                setStatus(str(json, "error", ""), false);
+
+            rebuildWidgets();
+            return;
+        }
+
+        if (kind.equals("tagMembers") || kind.equals("tagItem")) {
+            tgDetailWaiting = false;
+
+            if (json.has("message")) {
+                waiting = false;
+                setStatus(str(json, "message", ""), !json.has("ok") || json.get("ok").getAsBoolean());
+
+                // Replace in recipes: a preview arms the confirm click, a failure or the real run disarms it.
+                if (json.has("repPreview")) {
+                    tgRepCount = json.get("repPreview").getAsInt();
+                    tgRepUntil = tgRepCount > 0 ? System.currentTimeMillis() + 8000 : 0;
+                }
+                else if (json.has("repDone") || (json.has("ok") && !json.get("ok").getAsBoolean()))
+                    tgRepUntil = 0;
+
+                // A written tag changes the inspected item's tags and every count in the list.
+                if (json.has("saved")) {
+                    data = null;
+                    loadedFor = "";
+                    tgList = null;
+                }
+            }
+
+            if (json.has("error")) {
+                tgDetail = null;
+                setStatus(str(json, "error", ""), false);
+                rebuildWidgets();
+                return;
+            }
+
+            // An answer to a tag or item the player has left since: the newer request is on its way.
+            boolean fresh = kind.equals(tgItemMode ? "tagItem" : "tagMembers") && str(json, "tag", "").equals(tgNorm())
+                    && str(json, "registry", tgRegistry()).equals(tgRegistry())
+                    && (!tgItemMode || str(json, "item", "").equals(tgItemId()));
+
+            if (!fresh) {
+                if (json.has("message"))
+                    rebuildWidgets();
+
+                return;
+            }
+
+            tgDetail = json;
+            java.util.Set<String> valid = new java.util.HashSet<>(tgAddable());
+            tgChecked.retainAll(valid);
+
+            if (tgItemMode && !tgItemId().equals(tgItemFor)) {
+                tgItemFor = tgItemId();
+                tgChecked.clear();
+
+                for (JsonObject r : tgRows("suggestions"))
+                    if (flag(r, "self") && !flag(r, "inTarget"))
+                        tgChecked.add(str(r, "item", ""));
+            }
+
+            rebuildWidgets();
+            return;
+        }
+
+        if (kind.equals("market")) {
+            marketWaiting = false;
+            waiting = false;
+
+            // The server turned the scan away (one a second): ask again shortly instead of waiting for ever.
+            if (json.has("limited")) {
+                mkRetryTicks = 22;
+                return;
+            }
+
+            // An answer to a list the player has left (mode switched while it was in flight): ask for the current one.
+            if (json.has("mode") && !str(json, "mode", "").equals(marketMode)) {
+                market = null;
+                requestMarket();
+                return;
+            }
+
+            market = json;
+
+            if (json.has("error"))
+                setStatus(str(json, "error", ""), false);
+            else if (json.has("message"))
+                setStatus(str(json, "message", ""), !json.has("ok") || json.get("ok").getAsBoolean());
+
+            // The Inspect tab's "sold" follows an add made from it without a new inspect: asking again right after a
+            // write can land inside the server's inspect gap, which drops the request without a reply.
+            JsonObject info = marketInfo();
+
+            if (json.has("fixed") && info != null && marketAddedFromInspect)
+                info.addProperty("sold", true);
+
+            marketAddedFromInspect = false;
 
             rebuildWidgets();
             return;
@@ -671,10 +820,10 @@ public class DataWorkbenchScreen extends Screen {
         // Five tabs on the left, Auto + Reload on the right of the same row.
         int autoW = Math.max(44, font.width("Auto: off") + 8);
         int relW = Math.max(46, font.width("Reload*") + 10);
-        int tabW = Math.min(80, (pw - autoW - relW - 4 - 8 - 4) / 5);
+        int tabW = Math.min(80, (pw - autoW - relW - 4 - 8 - 4) / 7);
         int ty = top + 38;
         Button inspectTab = Button.builder(Component.literal(fit("Inspect", tabW - 6)), b -> setTab(TAB_INSPECT)).bounds(px, ty, tabW, 18).build();
-        Button cropTab = Button.builder(Component.literal(fit("Pot crop", tabW - 6)), b -> setTab(TAB_CROP)).bounds(px + (tabW + 2), ty, tabW, 18).build();
+        Button cropTab = Button.builder(Component.literal(font.width("Pot crop") <= tabW - 6 ? "Pot crop" : fit("Crop", tabW - 6)), b -> setTab(TAB_CROP)).bounds(px + (tabW + 2), ty, tabW, 18).build();
         Button recipesTab = Button.builder(Component.literal(fit("Recipes", tabW - 6)), b -> setTab(TAB_RECIPES)).bounds(px + 2 * (tabW + 2), ty, tabW, 18)
                 .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Browse recipes, see what scripts changed, edit or add them")))
                 .build();
@@ -684,6 +833,10 @@ public class DataWorkbenchScreen extends Screen {
         Button brokenTab = Button.builder(Component.literal(fit("Broken", tabW - 6)), b -> setTab(TAB_BROKEN)).bounds(px + 4 * (tabW + 2), ty, tabW, 18)
                 .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Recipe files that fail to load (the errors in the log), with suggested fixes")))
                 .build();
+        Button marketTab = Button.builder(Component.literal(fit("Market", tabW - 6)), b -> setTab(TAB_MARKET)).bounds(px + 5 * (tabW + 2), ty, tabW, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Put seeds, saplings and plants into the Farming for Blockheads market")))
+                .build();
+        marketTab.active = tab != TAB_MARKET;
         inspectTab.active = tab != TAB_INSPECT;
         cropTab.active = tab != TAB_CROP;
         recipesTab.active = tab != TAB_RECIPES;
@@ -694,6 +847,16 @@ public class DataWorkbenchScreen extends Screen {
         addRenderableWidget(recipesTab);
         addRenderableWidget(missingTab);
         addRenderableWidget(brokenTab);
+
+        if (marketLoaded())
+            addRenderableWidget(marketTab);
+
+        Button tagsTab = Button.builder(Component.literal(fit("Tags", tabW - 6)), b -> setTab(TAB_TAGS)).bounds(px + (marketLoaded() ? 6 : 5) * (tabW + 2), ty, tabW, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Edit item tags: put items from different mods under one tag so recipes accept any of them")))
+                .build();
+        tagsTab.active = tab != TAB_TAGS;
+        addRenderableWidget(tagsTab);
+
         addRenderableWidget(Button.builder(Component.literal("Auto: " + (autoReload ? "on" : "off")), b -> {
                     autoReload = !autoReload;
                     setStatus(autoReload ? "Every change now reloads by itself." : "Changes now wait: press Reload (or run /reload) when you are done.", true);
@@ -712,6 +875,27 @@ public class DataWorkbenchScreen extends Screen {
         recipeBox = null;
         mFixAll = null;
         bFixAll = null;
+        mkAddAll = null;
+        marketAddButton = null;
+        inspectTagsButton = null;
+        tgAdd = null;
+        tgAll = null;
+
+        if (tab == TAB_MARKET && !marketLoaded())
+            tab = TAB_INSPECT;
+
+        if (tab == TAB_TAGS) {
+            initTags();
+            return;
+        }
+
+        if (tab == TAB_MARKET) {
+            if (market == null && !marketWaiting)
+                requestMarket();
+
+            initMarket();
+            return;
+        }
 
         if (tab == TAB_BROKEN) {
             if (broken == null && !brokenWaiting)
@@ -731,6 +915,8 @@ public class DataWorkbenchScreen extends Screen {
 
         if (tab == TAB_CROP)
             initCrop();
+        else if (tab == TAB_INSPECT)
+            initInspect();
         else if (tab == TAB_RECIPES) {
             initRecipes();
 
@@ -897,6 +1083,17 @@ public class DataWorkbenchScreen extends Screen {
         rebuildWidgets();
     }
 
+    /** A new item was picked: the Tags tab's By item view starts over for it. */
+    private void itemChanged() {
+        tgDetail = null;
+        tgChecked.clear();
+        tgItemFor = "";
+        tgRScroll = 0;
+
+        if (tab == TAB_TAGS && tgItemMode)
+            requestTagDetail();
+    }
+
     private void inspectTyped() {
         ResourceLocation id = ResourceLocation.tryParse(itemField.trim());
 
@@ -906,6 +1103,7 @@ public class DataWorkbenchScreen extends Screen {
         }
 
         stack = new ItemStack(BuiltInRegistries.ITEM.get(id));
+        itemChanged();
         data = null;
         recipeList = null;
         listWaiting = false;
@@ -924,6 +1122,7 @@ public class DataWorkbenchScreen extends Screen {
 
         ItemStack held = player.getMainHandItem().isEmpty() ? player.getOffhandItem() : player.getMainHandItem();
         stack = held.copyWithCount(1);
+        itemChanged();
         recipeList = null;
         listWaiting = false;
         itemField = held.isEmpty() ? "" : BuiltInRegistries.ITEM.getKey(held.getItem()).toString();
@@ -1263,6 +1462,25 @@ public class DataWorkbenchScreen extends Screen {
             }
 
             requestList();
+        }
+
+        if (tab == TAB_MARKET && (mkQueryTicks > 0 && --mkQueryTicks == 0 || mkRetryTicks > 0 && --mkRetryTicks == 0)) {
+            mkQueryTicks = -1;
+            mkRetryTicks = -1;
+            requestMarket();
+        }
+
+        if (tab == TAB_TAGS) {
+            if (tgQueryTicks > 0 && --tgQueryTicks == 0 || tgRetryTicks > 0 && --tgRetryTicks == 0) {
+                tgQueryTicks = -1;
+                tgRetryTicks = -1;
+                requestTagList();
+            }
+
+            if (tgNameTicks > 0 && --tgNameTicks == 0) {
+                tgNameTicks = -1;
+                requestTagDetail();
+            }
         }
 
         if (bQueryTicks > 0 && --bQueryTicks == 0) {
@@ -1884,7 +2102,1433 @@ public class DataWorkbenchScreen extends Screen {
         return false;
     }
 
+    // ---- market (Farming for Blockheads) ----
+
+    private static boolean marketLoaded() {
+        return net.neoforged.fml.ModList.get().isLoaded("farmingforblockheads");
+    }
+
+    private void requestMarket() {
+        if (!serverHasIt())
+            return;
+
+        marketWaiting = true;
+        JsonObject body = new JsonObject();
+        body.addProperty("mode", marketMode);
+        body.addProperty("query", mkQuery.trim());
+        PacketDistributor.sendToServer(new DataWorkbenchNetwork.Request(DataWorkbenchNetwork.MARKET_LIST, ItemStack.EMPTY, body.toString()));
+    }
+
+    /** What the Inspect reply says about the market: {@code {sold, recipe?, category}}, null without FFB. */
+    private JsonObject marketInfo() {
+        return data != null && data.has("market") && data.get("market").isJsonObject() ? data.getAsJsonObject("market") : null;
+    }
+
+    private JsonArray mkTargets() {
+        return market != null && market.has("targets") ? market.getAsJsonArray("targets") : new JsonArray();
+    }
+
+    private JsonObject mkCurrentTarget() {
+        JsonArray t = mkTargets();
+
+        if (t.isEmpty())
+            return null;
+
+        if (mkTarget < 0) {
+            String def = pickedTarget != null ? pickedTarget : str(market, "defaultTarget", "kubejs");
+            mkTarget = 0;
+
+            for (int i = 0; i < t.size(); i++)
+                if (str(t.get(i).getAsJsonObject(), "id", "").equals(def))
+                    mkTarget = i;
+        }
+
+        return t.get(Math.min(mkTarget, t.size() - 1)).getAsJsonObject();
+    }
+
+    private boolean mkPermitted() {
+        return market != null && market.has("permitted") && market.get("permitted").getAsBoolean();
+    }
+
+    private boolean mkSold() {
+        return marketMode.equals("sold");
+    }
+
+    private boolean mkArmed() {
+        return System.currentTimeMillis() < mkArmedUntil;
+    }
+
+    /** Rows after the search box (id or display name, every word); the server already applied its own filter. */
+    private List<JsonObject> marketRows() {
+        List<JsonObject> out = new ArrayList<>();
+
+        if (market == null || !market.has("rows"))
+            return out;
+
+        String[] words = mkQuery.toLowerCase(Locale.ROOT).trim().split("\\s+");
+
+        for (JsonElement e : market.getAsJsonArray("rows")) {
+            JsonObject r = e.getAsJsonObject();
+            String hay = (str(r, "item", "") + " " + itemName(str(r, "item", ""))).toLowerCase(Locale.ROOT);
+            boolean all = true;
+
+            for (String w : words)
+                if (!w.isEmpty() && !hay.contains(w))
+                    all = false;
+
+            if (all)
+                out.add(r);
+        }
+
+        return out;
+    }
+
+    /** How many items Add all would add: the server's total when nothing is typed (the list is capped), else what shows. */
+    private int marketAddCount() {
+        if (mkSold() || market == null)
+            return 0;
+
+        return mkQuery.isBlank() && market.has("total") ? market.get("total").getAsInt() : marketRows().size();
+    }
+
+    private static String catName(String id) {
+        return id.equals("auto") ? "Auto" : DataWorkbenchNames.words(DataWorkbenchNames.path(id));
+    }
+
+    private static int catColor(String id) {
+        return switch (DataWorkbenchNames.path(id)) {
+            case "seeds" -> 0x9FE08A;
+            case "saplings" -> 0x6FCFA8;
+            case "flowers" -> 0xE8A0D0;
+            case "other" -> 0xD8B880;
+            default -> 0xB0B0B0;
+        };
+    }
+
+    private static String srcName(String src) {
+        return switch (src) {
+            case "crop" -> "Pot crop";
+            case "seed" -> "Seed tag";
+            case "crop item" -> "Crop tag";
+            case "sapling" -> "Sapling";
+            case "flower" -> "Flower";
+            case "mushroom" -> "Mushroom";
+            default -> src;
+        };
+    }
+
+    /** The cycle of categories: Auto, then what the server knows (FFB's four plus any a pack adds). */
+    private List<String> marketCategories() {
+        List<String> out = new ArrayList<>();
+        out.add("auto");
+
+        if (market != null && market.has("categories"))
+            for (JsonElement e : market.getAsJsonArray("categories"))
+                out.add(e.getAsString());
+
+        return out;
+    }
+
+    /** The payment item id typed in, or null with the status set. */
+    private String marketPayId() {
+        ResourceLocation rl = ResourceLocation.tryParse(marketPay.trim());
+
+        if (rl == null || !BuiltInRegistries.ITEM.containsKey(rl)) {
+            setStatus("Unknown payment item: " + marketPay, false);
+            return null;
+        }
+
+        return rl.toString();
+    }
+
+    private void initMarket() {
+        int y = contentTop;
+        int modeW = 62, outW = 66, refW = 52;
+        int searchW = Math.max(60, pw - modeW - outW - refW - 6);
+        double k = Math.min(1.0, (pw - searchW - 6) / (double) (modeW + outW + refW));
+        modeW = (int) (modeW * k);
+        outW = (int) (outW * k);
+        refW = pw - searchW - 6 - modeW - outW;
+
+        EditBox search = new EditBox(font, px, y, searchW, 18, Component.literal("Search"));
+        search.setMaxLength(100);
+        search.setValue(mkQuery);
+        search.setHint(Component.literal("filter by name or id").withStyle(ChatFormatting.DARK_GRAY));
+        search.setResponder(v -> {
+            if (!v.equals(mkQuery))
+                mkQueryTicks = 8;
+
+            mkQuery = v;
+            mkScroll = 0;
+            mkArmedUntil = 0;
+        });
+        addRenderableWidget(search);
+        int x = px + searchW + 2;
+
+        addRenderableWidget(Button.builder(Component.literal(fit(mkSold() ? "Sold" : "Unsold", modeW - 6)), b -> {
+                    marketMode = mkSold() ? "unsold" : "sold";
+                    market = null;
+                    mkScroll = 0;
+                    mkArmedUntil = 0;
+                    rebuildWidgets();
+                }).bounds(x, y, modeW, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(mkSold()
+                        ? "Showing what the market sells now. Click to list what it does not sell yet."
+                        : "Showing plants the market does not sell yet (Botany Pots crop inputs and the seed, crop, sapling, flower and mushroom tags). Click to list what it sells now.")))
+                .build());
+        x += modeW + 2;
+
+        JsonObject t = mkCurrentTarget();
+        Button out = Button.builder(Component.literal(fit(t == null ? "-" : str(t, "label", "?"), outW - 6)), b -> {
+                    mkTarget = (mkTarget + 1) % Math.max(1, mkTargets().size());
+                    JsonObject nt = mkCurrentTarget();
+                    pickedTarget = nt == null ? null : str(nt, "id", null);
+                    rebuildWidgets();
+                }).bounds(x, y, outW, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(t == null ? ""
+                        : "Save to " + str(t, "label", "") + ": " + str(t, "hint", "") + ". Click to change.")))
+                .build();
+        out.active = mkTargets().size() > 1;
+        addRenderableWidget(out);
+        x += outW + 2;
+
+        Button refresh = Button.builder(Component.literal(fit("Refresh", refW - 6)), b -> {
+                    market = null;
+                    rebuildWidgets();
+                }).bounds(x, y, refW, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Scan again (after a /reload or a pack change)")))
+                .build();
+        refresh.active = !marketWaiting && !waiting;
+        addRenderableWidget(refresh);
+
+        // Second row: what the new entries are filed under and what they cost, then Add all.
+        y += 24;
+        int catW = 92, cntW = 44, allW = 100;
+        int payW = pw - catW - cntW - allW - 6;
+
+        if (payW < 60) {
+            double s = (pw - 60 - 6) / (double) (catW + cntW + allW);
+            catW = (int) (catW * s);
+            cntW = (int) (cntW * s);
+            payW = 60;
+            allW = pw - payW - 6 - catW - cntW;
+        }
+
+        List<String> cats = marketCategories();
+        int ci = Math.max(0, cats.indexOf(marketCat));
+        x = px;
+        addRenderableWidget(Button.builder(Component.literal(fit(catName(cats.get(ci)), catW - 6)), b -> {
+                    List<String> now = marketCategories();
+                    int i = Math.max(0, now.indexOf(marketCat));
+                    marketCat = now.get((i + (hasShiftDown() ? now.size() - 1 : 1)) % now.size());
+                    mkArmedUntil = 0;
+                    rebuildWidgets();
+                }).bounds(x, y, catW, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
+                        "Market category for new entries. Auto: saplings in Saplings, flowers in Flowers, mushrooms in Other, the rest in Seeds. Click cycles, Shift+click back.")))
+                .build());
+        x += catW + 2;
+
+        EditBox pay = new EditBox(font, x, y, payW, 18, Component.literal("Payment item"));
+        pay.setMaxLength(100);
+        pay.setValue(marketPay);
+        pay.setHint(Component.literal("payment item").withStyle(ChatFormatting.DARK_GRAY));
+        pay.setResponder(v -> marketPay = v);
+        pay.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("What a player pays, e.g. minecraft:emerald")));
+        addRenderableWidget(pay);
+        x += payW + 2;
+
+        addRenderableWidget(Button.builder(Component.literal(fit("x" + marketCount, cntW - 6)), b -> {
+                    int i = 0;
+
+                    for (int c = 0; c < MARKET_COUNTS.length; c++)
+                        if (MARKET_COUNTS[c] == marketCount)
+                            i = c;
+
+                    marketCount = MARKET_COUNTS[(i + (hasShiftDown() ? MARKET_COUNTS.length - 1 : 1)) % MARKET_COUNTS.length];
+                    rebuildWidgets();
+                }).bounds(x, y, cntW, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
+                        "How many payment items one purchase costs (1, 2, 4, 8, 16, 32, 64). Click cycles, Shift+click back.")))
+                .build());
+        x += cntW + 2;
+
+        int n = marketAddCount();
+        Button addAll = Button.builder(Component.literal(fit(mkSold() ? "Add all" : (mkArmed() ? "Confirm (" : "Add all (") + n + ")", allW - 6)), b -> marketAddAllClicked())
+                .bounds(x, y, allW, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(!mkPermitted()
+                        ? "Needs op (permission level from the server config)"
+                        : mkSold() ? "Switch to Unsold to add items."
+                        : "Add every item in the list (what the search shows) to the market with this category and price, then reload once. Click twice to confirm.")))
+                .build();
+        addAll.active = mkPermitted() && !mkSold() && n > 0 && !waiting && !marketWaiting;
+        addAll.visible = true;
+        addRenderableWidget(addAll);
+        mkAddAll = addAll;
+        mkAddAllW = allW;
+        mkListTop = y + 24;
+    }
+
+    private void marketAddAllClicked() {
+        if (!mkArmed()) {
+            mkArmedUntil = System.currentTimeMillis() + 4000;
+            setStatus("Click Confirm to add " + marketAddCount() + " item(s) to the market.", true);
+            rebuildWidgets();
+            return;
+        }
+
+        mkArmedUntil = 0;
+        JsonObject body = new JsonObject();
+        List<JsonObject> rows = marketRows();
+
+        // Typed ids stay under the 32 KiB packet cap up to a few hundred rows; past that the server applies the same search itself.
+        if (mkQuery.isBlank() || rows.size() > 400)
+            body.addProperty("all", true);
+        else {
+            JsonArray ids = new JsonArray();
+            rows.forEach(r -> ids.add(str(r, "item", "")));
+            body.add("items", ids);
+        }
+
+        sendMarket(DataWorkbenchNetwork.MARKET_ADD, body, "Adding to the market");
+    }
+
+    private void marketAddOne(String item) {
+        JsonObject body = new JsonObject();
+        JsonArray ids = new JsonArray();
+        ids.add(item);
+        body.add("items", ids);
+        sendMarket(DataWorkbenchNetwork.MARKET_ADD, body, "Adding to the market");
+    }
+
+    private void marketRemoveOne(String recipe) {
+        JsonObject body = new JsonObject();
+        JsonArray ids = new JsonArray();
+        ids.add(recipe);
+        body.add("ids", ids);
+        sendMarket(DataWorkbenchNetwork.MARKET_REMOVE, body, "Removing from the market");
+    }
+
+    /** Adds the category, price, output and reload choice to {@code body} and sends it; the reply is a fresh list. */
+    private void sendMarket(int action, JsonObject body, String working) {
+        if (!serverHasIt())
+            return;
+
+        JsonObject t = tab == TAB_MARKET ? mkCurrentTarget() : currentTarget();
+
+        if (t == null) {
+            setStatus("No output is available here.", false);
+            return;
+        }
+
+        if (action == DataWorkbenchNetwork.MARKET_ADD) {
+            String pay = marketPayId();
+
+            if (pay == null)
+                return;
+
+            body.addProperty("payment", pay);
+            body.addProperty("count", marketCount);
+            body.addProperty("category", marketCat);
+        }
+
+        body.addProperty("target", str(t, "id", ""));
+        // The reply is a fresh market list; asking for the Market tab's own mode and search keeps it valid there.
+        body.addProperty("mode", marketMode);
+        body.addProperty("query", mkQuery.trim());
+        String json = withReload(body).toString();
+
+        if (json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MAX_RECIPE_BYTES) {
+            setStatus("Too many items for one request; narrow the search.", false);
+            return;
+        }
+
+        waiting = true;
+        setStatus(working + (autoReload ? " and reloading..." : "..."), true);
+        PacketDistributor.sendToServer(new DataWorkbenchNetwork.Request(action, ItemStack.EMPTY, json));
+        rebuildWidgets();
+    }
+
+    private void marketAddInspected() {
+        String item = str(data, "item", "");
+
+        if (item.isEmpty() || waiting)
+            return;
+
+        marketAddedFromInspect = true;
+        marketAddOne(item);
+    }
+
+    /** The Inspect tab's "Add to market" button, when FFB is here and the inspected item is not sold. */
+    private void initInspect() {
+        // "Tags..." sits at the bottom right; the market button moves left of it.
+        int tagsW = 0;
+
+        if (data != null && data.has("item")) {
+            tagsW = 72;
+            inspectTagsButton = Button.builder(Component.literal("Tags..."), b -> openTagsForInspected())
+                    .bounds(px + pw - tagsW, height - 26, tagsW, 20)
+                    .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
+                            "Open the Tags tab for this item: see its tags and unify it with the same thing from other mods under one tag.")))
+                    .build();
+            addRenderableWidget(inspectTagsButton);
+            tagsW += 4;
+        }
+
+        JsonObject info = marketInfo();
+
+        if (info == null || !marketLoaded() || info.has("sold") && info.get("sold").getAsBoolean())
+            return;
+
+        boolean permitted = data.has("permitted") && data.get("permitted").getAsBoolean();
+        int bw = 100;
+        marketAddButton = Button.builder(Component.literal("Add to market"), b -> marketAddInspected())
+                .bounds(px + pw - bw - tagsW, height - 26, bw, 20)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(!permitted
+                        ? "Needs op (permission level from the server config)"
+                        : "Sell this item in the Farming for Blockheads market. Category, price and output come from the Market tab (Auto, 1 emerald by default).")))
+                .build();
+        marketAddButton.active = permitted && !waiting && currentTarget() != null;
+        addRenderableWidget(marketAddButton);
+    }
+
+    private int marketVisible() {
+        return Math.max(1, (contentBottom - mkListTop - 10) / MARKET_ROW);
+    }
+
+    /** Action button box of a visible row: {x, y, w, h}. */
+    private int[] marketButton(int i) {
+        int w = 42, h = 14;
+        return new int[]{px + pw - w - 2, mkListTop + i * MARKET_ROW + 3, w, h};
+    }
+
+    private void renderMarket(GuiGraphics g, int mouseX, int mouseY) {
+        if (mkAddAll != null) {
+            int n = marketAddCount();
+            mkAddAll.setMessage(Component.literal(fit(mkSold() ? "Add all" : (mkArmed() ? "Confirm (" : "Add all (") + n + ")", mkAddAllW - 6)));
+            mkAddAll.active = mkPermitted() && !mkSold() && n > 0 && !waiting && !marketWaiting;
+        }
+
+        g.fill(px - 2, mkListTop - 2, px + pw + 2, contentBottom + 2, 0x80000000);
+        List<JsonObject> rows = marketRows();
+        int visible = marketVisible();
+        mkScroll = Math.max(0, Math.min(mkScroll, rows.size() - visible));
+
+        if (market == null)
+            g.drawString(font, marketWaiting || mkRetryTicks > 0 ? "Scanning the recipes..." : "Nothing scanned yet.", px + 2, mkListTop + 2, 0xA0A0A0);
+        else if (market.has("error"))
+            g.drawString(font, fit(str(market, "error", ""), pw - 4), px + 2, mkListTop + 2, 0xFF8080);
+        else if (rows.isEmpty())
+            g.drawString(font, fit(!mkQuery.isBlank() ? "No match. Clear the search."
+                    : mkSold() ? "The market sells nothing yet." : "Nothing left to add: every plant found is already sold.", pw - 4), px + 2, mkListTop + 2, 0xA0E0A0);
+
+        boolean permitted = mkPermitted() && !waiting;
+        Tip hover = null;
+
+        for (int i = 0; i < visible && i + mkScroll < rows.size(); i++) {
+            JsonObject r = rows.get(i + mkScroll);
+            String id = str(r, "item", "?");
+            int y = mkListTop + i * MARKET_ROW;
+            int[] bt = marketButton(i);
+            boolean rowHover = mouseX >= px && mouseX < px + pw && mouseY >= y && mouseY < y + MARKET_ROW;
+
+            if (i % 2 == 1)
+                g.fill(px - 1, y, px + pw + 1, y + MARKET_ROW, 0x14FFFFFF);
+
+            if (rowHover)
+                g.fill(px - 1, y, px + pw + 1, y + MARKET_ROW, 0x30FFFFFF);
+
+            icon(g, id, px + 1, y + 2);
+            String cat = !mkSold() && !marketCat.equals("auto") ? marketCat : str(r, "category", "");
+            boolean pending = r.has("pending");
+            int kx = bt[0] - 4;
+
+            if (pending)
+                kx = tag(g, "Not reloaded", kx, y + 1, 0xFFC060) - 2;
+
+            if (!cat.isEmpty())
+                kx = tag(g, catName(cat), kx, y + 1, catColor(cat)) - 2;
+
+            int tx = px + 21, tw = kx - 2 - tx;
+            g.drawString(font, fit(itemName(id), tw), tx, y + 1, 0xFFFFFF);
+            String sub = DataWorkbenchNames.mod(DataWorkbenchNames.namespace(id));
+
+            if (mkSold() && !pending)
+                sub += "  ·  " + str(r, "count", "1") + " x " + payName(str(r, "payment", "?"));
+            else if (!mkSold())
+                sub += "  ·  " + srcName(str(r, "src", ""));
+
+            g.drawString(font, fit(sub, bt[0] - 4 - tx), tx, y + 10, 0x909090);
+
+            String label = mkSold() ? "Remove" : "Add";
+            boolean active = permitted && (!mkSold() || r.has("recipe"));
+            Tip tip = mkSold()
+                    ? (permitted ? new Tip().title("Remove " + itemName(id), 0xFF9090)
+                            .note(r.has("ours") && r.get("ours").getAsBoolean()
+                                    ? "Deletes the entry this workbench added, then reloads."
+                                    : "Writes a recipe file at the entry's own id with a false condition, which switches it off (Delete file in the Recipes tab brings it back).", 0xC0C0C0)
+                            : new Tip().title("Needs op", 0xFF8080))
+                    : (permitted ? new Tip().title("Add " + itemName(id), 0x7FD67F)
+                            .note("Sell it in the market (" + catName(cat) + ", " + marketCount + " x " + payName(marketPay) + ") and reload.", 0xC0C0C0)
+                            : new Tip().title("Needs op", 0xFF8080));
+            Tip over = drawRowButton(g, bt[0], bt[1], bt[2], bt[3], label, active, mouseX, mouseY, tip, null);
+
+            if (over != null)
+                hover = over;
+            else if (rowHover && hover == null && mouseX < bt[0]) {
+                Tip t = new Tip().title(itemName(id), 0xFFFFFF)
+                        .field("From", DataWorkbenchNames.mod(DataWorkbenchNames.namespace(id)))
+                        .field("Category", cat.isEmpty() ? "" : catName(cat));
+
+                if (mkSold()) {
+                    t.field("Price", pending ? "" : str(r, "count", "1") + " x " + payName(str(r, "payment", "?")))
+                            .field("Entry", str(r, "recipe", ""))
+                            .field("Added by", r.has("ours") && r.get("ours").getAsBoolean() ? "this workbench" : "a mod or pack");
+
+                    if (pending)
+                        t.gap().note("Written but not reloaded yet.", 0xFFC060);
+                }
+                else
+                    t.field("Found as", srcName(str(r, "src", "")))
+                            .field("Price", marketCount + " x " + payName(marketPay));
+
+                hover = t.gap().id(id);
+            }
+        }
+
+        int total = market == null || !market.has("total") ? 0 : market.get("total").getAsInt();
+        String what = mkSold() ? "sold" : "to add";
+        String foot = market == null ? "" : rows.isEmpty() ? total + " " + what + " in all" : (mkScroll + 1) + "-" + Math.min(rows.size(), mkScroll + visible)
+                + " of " + rows.size() + " shown, " + total + " " + what + " in all";
+        g.drawString(font, fit(foot, pw - 4), px + 1, contentBottom - 8, 0x808080);
+
+        if (hover != null)
+            drawTip(g, hover, mouseX, mouseY);
+    }
+
+    private static String payName(String id) {
+        if (id.startsWith("#"))
+            return DataWorkbenchNames.words(DataWorkbenchNames.path(id.substring(1)));
+
+        return itemName(id);
+    }
+
+    private boolean clickMarket(double mouseX, double mouseY) {
+        if (mouseY < mkListTop || mouseY >= mkListTop + marketVisible() * MARKET_ROW || mouseX < px || mouseX >= px + pw)
+            return false;
+
+        int i = (int) ((mouseY - mkListTop) / MARKET_ROW);
+        List<JsonObject> rows = marketRows();
+
+        if (i + mkScroll >= rows.size())
+            return false;
+
+        JsonObject r = rows.get(i + mkScroll);
+        int[] bt = marketButton(i);
+
+        if (mouseX < bt[0] || mouseX >= bt[0] + bt[2] || mouseY < bt[1] || mouseY >= bt[1] + bt[3])
+            return false;
+
+        if (mkPermitted() && !waiting) {
+            if (mkSold()) {
+                if (r.has("recipe"))
+                    marketRemoveOne(str(r, "recipe", ""));
+            }
+            else
+                marketAddOne(str(r, "item", ""));
+        }
+
+        return true;
+    }
+
+    // ---- tags ----
+
+    private static final int TAG_ROW = 20;
+    private boolean tgItemMode;
+    /** True = the right list shows suggestions, false = the target tag's members. */
+    private boolean tgSuggest;
+    private JsonObject tgList;
+    private boolean tgListWaiting;
+    private String tgQuery = "";
+    private int tgScroll, tgRScroll;
+    /** Ticks until the tag search / the typed tag is sent; the search is also retried when the server rate-limited it. */
+    private int tgQueryTicks = -1, tgRetryTicks = -1, tgNameTicks = -1;
+    /** The tag being edited (as typed): the open tag in By tag, the tag the item is unified under in By item. */
+    private String tgTag = "";
+    private JsonObject tgDetail;
+    private boolean tgDetailWaiting;
+    private final java.util.Set<String> tgChecked = new java.util.LinkedHashSet<>();
+    private String tgItemFor = "";
+    private int tgOut = -1;
+    private long tgArmedUntil;
+    private int tgLTop, tgRTop, tgLeftW, tgRx, tgRw;
+    private Button tgAdd, tgAll, tgRep;
+    private int tgAddW, tgAllW, tgHeadW;
+    /** True = the Tags tab edits block tags instead of item tags. */
+    private boolean tgBlocks;
+    /** Recipes a Replace in recipes preview counted (the confirm click is armed until {@code tgRepUntil}). */
+    private int tgRepCount = -1;
+    private long tgRepUntil;
+    private static ItemStack tagIcon;
+
+    private String tgNorm() {
+        String t = tgTag.trim();
+
+        if (t.startsWith("#"))
+            t = t.substring(1);
+
+        if (t.isEmpty())
+            return "";
+
+        ResourceLocation rl = ResourceLocation.tryParse(t);
+        return rl == null || rl.getPath().isBlank() ? "" : rl.toString();
+    }
+
+    private String tgRegistry() {
+        return tgBlocks ? "block" : "item";
+    }
+
+    /** The inspected item's id, or in block mode the id of its block ("" when the item places none). */
+    private String tgItemId() {
+        if (stack.isEmpty())
+            return "";
+
+        if (tgBlocks) {
+            net.minecraft.world.level.block.Block b = net.minecraft.world.level.block.Block.byItem(stack.getItem());
+            return b == net.minecraft.world.level.block.Blocks.AIR ? "" : BuiltInRegistries.BLOCK.getKey(b).toString();
+        }
+
+        return BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+    }
+
+    private JsonObject tgBody() {
+        JsonObject body = new JsonObject();
+        body.addProperty("registry", tgRegistry());
+        return body;
+    }
+
+    /** Name of a row's entry: item or block name, or the raw {@code #tag} for a tag reference. */
+    private String tgName(String id) {
+        if (id.startsWith("#"))
+            return id;
+
+        if (!tgBlocks)
+            return itemName(id);
+
+        ResourceLocation rl = ResourceLocation.tryParse(id);
+        return rl == null || !BuiltInRegistries.BLOCK.containsKey(rl) ? id : BuiltInRegistries.BLOCK.get(rl).getName().getString();
+    }
+
+    private void tgIcon(GuiGraphics g, String id, int x, int y) {
+        if (id.startsWith("#")) {
+            g.renderItem(tagIcon, x, y);
+            return;
+        }
+
+        if (!tgBlocks) {
+            icon(g, id, x, y);
+            return;
+        }
+
+        ResourceLocation rl = ResourceLocation.tryParse(id);
+        ItemStack s = rl == null || !BuiltInRegistries.BLOCK.containsKey(rl) ? ItemStack.EMPTY : new ItemStack(BuiltInRegistries.BLOCK.get(rl));
+        g.renderItem(s.isEmpty() ? new ItemStack(net.minecraft.world.item.Items.BARRIER) : s, x, y);
+    }
+
+    private void requestTagList() {
+        if (!serverHasIt())
+            return;
+
+        tgListWaiting = true;
+        JsonObject body = tgBody();
+        body.addProperty("query", tgQuery.trim());
+        PacketDistributor.sendToServer(new DataWorkbenchNetwork.Request(DataWorkbenchNetwork.TAG_LIST, ItemStack.EMPTY, body.toString()));
+    }
+
+    /** Asks for the open tag (By tag) or the inspected item with the typed target (By item); nothing when there is nothing to ask about. */
+    private void requestTagDetail() {
+        if (!serverHasIt())
+            return;
+
+        JsonObject body = tgBody();
+
+        if (tgItemMode) {
+            if (tgItemId().isEmpty())
+                return;
+
+            body.addProperty("item", tgItemId());
+            body.addProperty("tag", tgNorm());
+            PacketDistributor.sendToServer(new DataWorkbenchNetwork.Request(DataWorkbenchNetwork.TAG_ITEM, ItemStack.EMPTY, body.toString()));
+        }
+        else {
+            if (tgNorm().isEmpty())
+                return;
+
+            body.addProperty("tag", tgNorm());
+            PacketDistributor.sendToServer(new DataWorkbenchNetwork.Request(DataWorkbenchNetwork.TAG_MEMBERS, ItemStack.EMPTY, body.toString()));
+        }
+
+        tgDetailWaiting = true;
+    }
+
+    private JsonObject tgSource() {
+        return tgDetail != null && tgDetail.has("targets") ? tgDetail : tgList;
+    }
+
+    private JsonArray tgTargets() {
+        JsonObject src = tgSource();
+        return src != null && src.has("targets") ? src.getAsJsonArray("targets") : new JsonArray();
+    }
+
+    private JsonObject tgCurrentTarget() {
+        JsonArray t = tgTargets();
+
+        if (t.isEmpty())
+            return null;
+
+        if (tgOut < 0) {
+            String def = pickedTarget != null ? pickedTarget : str(tgSource(), "defaultTarget", "kubejs");
+            tgOut = 0;
+
+            for (int i = 0; i < t.size(); i++)
+                if (str(t.get(i).getAsJsonObject(), "id", "").equals(def))
+                    tgOut = i;
+        }
+
+        return t.get(Math.min(tgOut, t.size() - 1)).getAsJsonObject();
+    }
+
+    private boolean tgPermitted() {
+        JsonObject src = tgSource();
+        return src != null && src.has("permitted") && src.get("permitted").getAsBoolean();
+    }
+
+    private boolean tgArmed() {
+        return System.currentTimeMillis() < tgArmedUntil;
+    }
+
+    private JsonArray tgArr(String key) {
+        return tgDetail != null && tgDetail.has(key) && tgDetail.get(key).isJsonArray() ? tgDetail.getAsJsonArray(key) : new JsonArray();
+    }
+
+    private List<JsonObject> tgRows(String key) {
+        List<JsonObject> out = new ArrayList<>();
+        tgArr(key).forEach(e -> out.add(e.getAsJsonObject()));
+        return out;
+    }
+
+    private static boolean flag(JsonObject o, String key) {
+        return o.has(key) && o.get(key).isJsonPrimitive() && o.get(key).getAsBoolean();
+    }
+
+    /** Suggestions that can still be added (not in the target tag yet). */
+    private List<String> tgAddable() {
+        List<String> out = new ArrayList<>();
+
+        for (JsonObject r : tgRows("suggestions"))
+            if (!flag(r, "inTarget"))
+                out.add(str(r, "item", ""));
+
+        return out;
+    }
+
+    private List<String> tgCheckedAddable() {
+        List<String> out = new ArrayList<>();
+
+        for (String id : tgAddable())
+            if (tgChecked.contains(id))
+                out.add(id);
+
+        return out;
+    }
+
+    /** Left list rows: every tag (By tag, after the search) or the inspected item's tags (By item). */
+    private List<JsonObject> tgLeftRows() {
+        List<JsonObject> out = new ArrayList<>();
+
+        if (tgItemMode) {
+            out.addAll(tgRows("tags"));
+            return out;
+        }
+
+        if (tgList == null || !tgList.has("rows"))
+            return out;
+
+        String[] words = tgQuery.toLowerCase(Locale.ROOT).trim().split("\\s+");
+
+        for (JsonElement e : tgList.getAsJsonArray("rows")) {
+            JsonObject r = e.getAsJsonObject();
+            String tag = str(r, "tag", "");
+            String hay = (tag + " " + DataWorkbenchNames.path(tag).replaceAll("[_/]", " ")).toLowerCase(Locale.ROOT);
+            boolean all = true;
+
+            for (String w : words)
+                if (!w.isEmpty() && !hay.contains(w))
+                    all = false;
+
+            if (all)
+                out.add(r);
+        }
+
+        return out;
+    }
+
+    private void selectTag(String tag) {
+        tgTag = tag;
+        tgDetail = null;
+        tgRScroll = 0;
+        tgArmedUntil = 0;
+
+        if (!tgItemMode) {
+            tgSuggest = false;
+            tgChecked.clear();
+        }
+
+        requestTagDetail();
+        rebuildWidgets();
+    }
+
+    private void setTagMode(boolean item) {
+        tgItemMode = item;
+        tgSuggest = item;
+        tgScroll = 0;
+        tgRScroll = 0;
+        tgDetail = null;
+        tgChecked.clear();
+        tgItemFor = "";
+        tgArmedUntil = 0;
+        tgRepUntil = 0;
+
+        if (item && stack.isEmpty())
+            setStatus("Type an item id above and press Inspect (or Held) to unify it.", true);
+
+        requestTagDetail();
+        rebuildWidgets();
+    }
+
+    /** Switches between item tags and block tags: every list starts over. */
+    private void setTagRegistry(boolean blocks) {
+        tgBlocks = blocks;
+        tgList = null;
+        tgListWaiting = false;
+        tgScroll = 0;
+        tgRScroll = 0;
+        tgDetail = null;
+        tgDetailWaiting = false;
+        tgChecked.clear();
+        tgItemFor = "";
+        tgArmedUntil = 0;
+        tgRepUntil = 0;
+        tgTag = "";
+
+        if (tgItemMode && !stack.isEmpty() && tgItemId().isEmpty())
+            setStatus("That item places no block; type a block item to edit block tags.", false);
+
+        rebuildWidgets();
+    }
+
+    /** The Inspect tab's "Tags..." button: the Tags tab in By item mode for the inspected item. */
+    private void openTagsForInspected() {
+        tgTag = "";
+        setTagMode(true);
+        setTab(TAB_TAGS);
+    }
+
+    private void initTags() {
+        if (!tgItemMode && tgList == null && !tgListWaiting)
+            requestTagList();
+
+        if (tgDetail == null && !tgDetailWaiting)
+            requestTagDetail();
+
+        int y = contentTop;
+        tgLeftW = Math.min(190, (int) (pw * 0.40));
+        tgRx = px + tgLeftW + 6;
+        tgRw = pw - tgLeftW - 6;
+        tgLTop = y + 24;
+        tgRTop = y + 72;
+
+        int modeW = Math.min(50, tgLeftW / 3);
+        int regW = Math.min(46, tgLeftW / 3);
+        tgHeadW = modeW + regW + 4;
+        addRenderableWidget(Button.builder(Component.literal(fit(tgBlocks ? "Blocks" : "Items", regW - 6)), b -> setTagRegistry(!tgBlocks))
+                .bounds(px + modeW + 2, y, regW, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(tgBlocks
+                        ? "Editing block tags (minecraft:mineable/..., c:ores/...). Click for item tags."
+                        : "Editing item tags (what recipes use). Click for block tags.")))
+                .build());
+        addRenderableWidget(Button.builder(Component.literal(fit(tgItemMode ? "By item" : "By tag", modeW - 6)), b -> setTagMode(!tgItemMode))
+                .bounds(px, y, modeW, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(tgItemMode
+                        ? "By item: the inspected item's tags, and items that look like the same thing. Click to browse every tag instead."
+                        : "By tag: every item tag in the game. Click to start from an item (the one in the box above) instead.")))
+                .build());
+
+        if (!tgItemMode) {
+            EditBox search = new EditBox(font, px + tgHeadW, y, tgLeftW - tgHeadW, 18, Component.literal("Search tags"));
+            search.setMaxLength(100);
+            search.setValue(tgQuery);
+            search.setHint(Component.literal("search tags").withStyle(ChatFormatting.DARK_GRAY));
+            search.setResponder(v -> {
+                if (!v.equals(tgQuery))
+                    tgQueryTicks = 8;
+
+                tgQuery = v;
+                tgScroll = 0;
+            });
+            addRenderableWidget(search);
+        }
+
+        int nameW = Math.min(52, tgRw / 4);
+        EditBox tag = new EditBox(font, tgRx, y, tgRw - nameW - 2, 18, Component.literal("Tag"));
+        tag.setMaxLength(120);
+        tag.setValue(tgTag);
+        tag.setHint(Component.literal("tag, e.g. c:crops/coffee").withStyle(ChatFormatting.DARK_GRAY));
+        tag.setResponder(v -> {
+            if (!v.equals(tgTag))
+                tgNameTicks = 10;
+
+            tgTag = v;
+            tgArmedUntil = 0;
+            tgRepUntil = 0;
+        });
+        tag.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(tgItemMode
+                ? "The tag to put the checked items under. Type a new name to create the tag."
+                : "The tag shown below. Type a new name to create it.")));
+        addRenderableWidget(tag);
+        JsonArray names = tgArr("names");
+        Button nameBtn = Button.builder(Component.literal(fit("Names", nameW - 6)), b -> {
+                    JsonArray now = tgArr("names");
+
+                    if (now.isEmpty())
+                        return;
+
+                    int i = -1;
+
+                    for (int k = 0; k < now.size(); k++)
+                        if (now.get(k).getAsString().equals(tgNorm()))
+                            i = k;
+
+                    int n = now.size();
+                    int next = i < 0 ? (hasShiftDown() ? n - 1 : 0) : (i + (hasShiftDown() ? n - 1 : 1)) % n;
+                    tgTag = now.get(next).getAsString();
+                    tgNameTicks = -1;
+                    tgDetail = null;
+                    tgArmedUntil = 0;
+                    tgRepUntil = 0;
+                    requestTagDetail();
+                    rebuildWidgets();
+                }).bounds(tgRx + tgRw - nameW, y, nameW, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(names.isEmpty()
+                        ? "No tag names to suggest yet."
+                        : "Tag names that fit these items: existing tags first, then common-tag style names. Click cycles, Shift+click back.")))
+                .build();
+        nameBtn.active = !names.isEmpty();
+        addRenderableWidget(nameBtn);
+
+        // Row 2: output, undo, view, add checked, add all.
+        y += 24;
+        double k = Math.min(1.0, (tgRw - 8) / 300.0);
+        int outW = (int) (60 * k), undoW = (int) (40 * k), viewW = (int) (76 * k);
+        tgAddW = (int) (60 * k);
+        tgAllW = tgRw - 8 - outW - undoW - viewW - tgAddW;
+        int x = tgRx;
+        JsonObject t = tgCurrentTarget();
+        Button out = Button.builder(Component.literal(fit(t == null ? "-" : str(t, "label", "?"), outW - 6)), b -> {
+                    tgOut = (tgOut + 1) % Math.max(1, tgTargets().size());
+                    JsonObject nt = tgCurrentTarget();
+                    pickedTarget = nt == null ? null : str(nt, "id", null);
+                    rebuildWidgets();
+                }).bounds(x, y, outW, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(t == null ? ""
+                        : "Save to " + str(t, "label", "") + ": " + str(t, "hint", "") + ". Click to change.")))
+                .build();
+        out.active = tgTargets().size() > 1;
+        addRenderableWidget(out);
+        x += outW + 2;
+
+        boolean fileThere = tgDetail != null && flag(tgDetail, "file");
+        boolean canWrite = tgPermitted() && !waiting && !tgNorm().isEmpty();
+        Button undo = Button.builder(Component.literal(fit("Undo", undoW - 6)), b -> {
+                    JsonObject body = new JsonObject();
+                    sendTag(DataWorkbenchNetwork.TAG_UNDO, body, "Removing our tag file");
+                }).bounds(x, y, undoW, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(!tgPermitted()
+                        ? "Needs op (permission level from the server config)"
+                        : "Delete the tag file this workbench wrote for this tag (everything it added or removed), then reload.")))
+                .build();
+        undo.active = canWrite && fileThere;
+        addRenderableWidget(undo);
+        x += undoW + 2;
+
+        int nSug = tgAddable().size();
+        int nMem = intOr(tgDetail, "membersTotal", 0);
+        addRenderableWidget(Button.builder(Component.literal(fit(tgSuggest ? "Suggest (" + nSug + ")" : "Members (" + nMem + ")", viewW - 6)), b -> {
+                    tgSuggest = !tgSuggest;
+                    tgRScroll = 0;
+                    tgArmedUntil = 0;
+                    rebuildWidgets();
+                }).bounds(x, y, viewW, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(tgSuggest
+                        ? "Showing items that look like the same thing. Click to see the tag's members instead."
+                        : "Showing the tag's members. Click to see items that look like the same thing.")))
+                .build());
+        x += viewW + 2;
+
+        tgAdd = Button.builder(Component.literal(fit("Add (" + tgCheckedAddable().size() + ")", tgAddW - 6)), b -> tgAddChecked())
+                .bounds(x, y, tgAddW, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(!tgPermitted()
+                        ? "Needs op (permission level from the server config)"
+                        : "Put the checked suggestions in the tag (one tag file, then a reload). Click a row to check it.")))
+                .build();
+        tgAdd.active = canWrite && tgSuggest && !tgCheckedAddable().isEmpty();
+        addRenderableWidget(tgAdd);
+        x += tgAddW + 2;
+        tgAll = Button.builder(Component.literal(fit((tgArmed() ? "Confirm (" : "All (") + nSug + ")", tgAllW - 6)), b -> tgAddAllClicked())
+                .bounds(x, y, tgAllW, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(!tgPermitted()
+                        ? "Needs op (permission level from the server config)"
+                        : "Put every listed suggestion in the tag. Click twice to confirm.")))
+                .build();
+        tgAll.active = canWrite && tgSuggest && nSug > 0;
+        addRenderableWidget(tgAll);
+
+        // Row 3: swap the members for the tag in recipes (item tags only; two clicks, the first counts).
+        tgRep = Button.builder(Component.literal("Replace in recipes"), b -> tgReplaceClicked())
+                .bounds(tgRx, contentTop + 48, Math.min(tgRw, 150), 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(!tgPermitted()
+                        ? "Needs op (permission level from the server config)"
+                        : tgBlocks ? "Recipes name items: switch to Items to use this."
+                        : "Rewrite recipes that name one of this tag's members so they accept the tag instead. The first click counts the recipes, the second writes them (Undo per recipe in the Recipes tab).")))
+                .build();
+        tgRep.active = canWrite && !tgBlocks && nMem > 0;
+        addRenderableWidget(tgRep);
+    }
+
+    private boolean tgRepArmed() {
+        return tgRepCount > 0 && System.currentTimeMillis() < tgRepUntil;
+    }
+
+    private void tgReplaceClicked() {
+        JsonObject body = new JsonObject();
+        body.addProperty("all", true);
+        boolean apply = tgRepArmed();
+        body.addProperty("preview", !apply);
+        sendTag(DataWorkbenchNetwork.TAG_REPLACE, body, apply ? "Rewriting recipes" : "Counting recipes");
+    }
+
+    private void tgAddChecked() {
+        List<String> ids = tgCheckedAddable();
+
+        if (ids.isEmpty())
+            return;
+
+        JsonObject body = new JsonObject();
+        JsonArray add = new JsonArray();
+        ids.forEach(add::add);
+        body.add("add", add);
+        sendTag(DataWorkbenchNetwork.TAG_SAVE, body, "Adding " + ids.size() + " item(s) to the tag");
+    }
+
+    private void tgAddAllClicked() {
+        List<String> ids = tgAddable();
+
+        if (ids.isEmpty())
+            return;
+
+        if (!tgArmed()) {
+            tgArmedUntil = System.currentTimeMillis() + 4000;
+            setStatus("Click Confirm to put " + ids.size() + " item(s) in " + tgNorm() + ".", true);
+            rebuildWidgets();
+            return;
+        }
+
+        tgArmedUntil = 0;
+        JsonObject body = new JsonObject();
+        JsonArray add = new JsonArray();
+        ids.forEach(add::add);
+        body.add("add", add);
+        sendTag(DataWorkbenchNetwork.TAG_SAVE, body, "Adding " + ids.size() + " item(s) to the tag");
+    }
+
+    private void tgAddOne(String item) {
+        JsonObject body = new JsonObject();
+        JsonArray add = new JsonArray();
+        add.add(item);
+        body.add("add", add);
+        sendTag(DataWorkbenchNetwork.TAG_SAVE, body, "Adding to the tag");
+    }
+
+    private void tgRemoveOne(String item) {
+        JsonObject body = new JsonObject();
+        JsonArray remove = new JsonArray();
+        remove.add(item);
+        body.add("remove", remove);
+        sendTag(DataWorkbenchNetwork.TAG_SAVE, body, "Removing from the tag");
+    }
+
+    /** Adds the registry, tag, output, view and reload choice to {@code body} and sends it; the reply is the tag's fresh view. */
+    private void sendTag(int action, JsonObject body, String working) {
+        if (!serverHasIt())
+            return;
+
+        String tag = tgNorm();
+
+        if (tag.isEmpty()) {
+            setStatus("Type a tag name first, like c:crops/coffee.", false);
+            return;
+        }
+
+        JsonObject t = tgCurrentTarget();
+
+        if (t == null) {
+            setStatus("No output is available here.", false);
+            return;
+        }
+
+        body.addProperty("registry", tgRegistry());
+        body.addProperty("tag", tag);
+        body.addProperty("target", str(t, "id", ""));
+
+        if (action != DataWorkbenchNetwork.TAG_REPLACE)
+            tgRepUntil = 0;
+
+        body.addProperty("mode", tgItemMode ? "item" : "tag");
+
+        if (tgItemMode)
+            body.addProperty("item", tgItemId());
+
+        String json = withReload(body).toString();
+
+        if (json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MAX_RECIPE_BYTES) {
+            setStatus("Too many items for one request.", false);
+            return;
+        }
+
+        waiting = true;
+        setStatus(working + (autoReload ? " and reloading..." : "..."), true);
+        PacketDistributor.sendToServer(new DataWorkbenchNetwork.Request(action, ItemStack.EMPTY, json));
+        rebuildWidgets();
+    }
+
+    private int tgLeftVisible() {
+        return Math.max(1, (contentBottom - tgLTop - 10) / TAG_ROW);
+    }
+
+    private int tgRightVisible() {
+        return Math.max(1, (contentBottom - tgRTop - 10) / TAG_ROW);
+    }
+
+    /** Remove box of a visible left row (By item only): {x, y, w, h}. */
+    private int[] tgLeftButton(int i) {
+        int w = 44, h = 14;
+        return new int[]{px + tgLeftW - w - 2, tgLTop + i * TAG_ROW + 3, w, h};
+    }
+
+    /** Add / Remove box of a visible right row: {x, y, w, h}. */
+    private int[] tgRightButton(int i) {
+        int w = 42, h = 14;
+        return new int[]{tgRx + tgRw - w - 2, tgRTop + i * TAG_ROW + 3, w, h};
+    }
+
+    /** The reason from the server with a tag id turned into words ("also in c:seeds" -> "also in Seeds"). */
+    private static String reasonText(String reason) {
+        StringBuilder sb = new StringBuilder();
+
+        for (String part : reason.split("; ")) {
+            if (!sb.isEmpty())
+                sb.append("; ");
+
+            sb.append(part.startsWith("also in ") ? "also in " + DataWorkbenchNames.words(DataWorkbenchNames.path(part.substring(8))) : part);
+        }
+
+        return sb.toString();
+    }
+
+    private void renderTags(GuiGraphics g, int mouseX, int mouseY) {
+        if (tgAdd != null) {
+            tgAdd.setMessage(Component.literal(fit("Add (" + tgCheckedAddable().size() + ")", tgAddW - 6)));
+            tgAdd.active = tgPermitted() && !waiting && !tgNorm().isEmpty() && tgSuggest && !tgCheckedAddable().isEmpty();
+        }
+
+        if (tgAll != null) {
+            int n = tgAddable().size();
+            tgAll.setMessage(Component.literal(fit((tgArmed() ? "Confirm (" : "All (") + n + ")", tgAllW - 6)));
+            tgAll.active = tgPermitted() && !waiting && !tgNorm().isEmpty() && tgSuggest && n > 0;
+        }
+
+        if (tgRep != null) {
+            tgRep.setMessage(Component.literal(fit(tgRepArmed() ? "Confirm (" + tgRepCount + " recipes)" : "Replace in recipes", Math.min(tgRw, 150) - 6)));
+            tgRep.active = tgPermitted() && !waiting && !tgBlocks && !tgNorm().isEmpty() && tgDetail != null && intOr(tgDetail, "membersTotal", 0) > 0;
+        }
+
+        if (tagIcon == null)
+            tagIcon = new ItemStack(net.minecraft.world.item.Items.NAME_TAG);
+
+        if (tgBlocks && tgRep != null)
+            g.drawString(font, fit("Items tags only",tgRw - Math.min(tgRw, 150) - 8), tgRx + Math.min(tgRw, 150) + 6, contentTop + 53, 0x808080);
+
+        Tip hover = null;
+        boolean permitted = tgPermitted() && !waiting;
+
+        // ---- left: tags ----
+        g.fill(px - 2, tgLTop - 2, px + tgLeftW + 2, contentBottom + 2, 0x80000000);
+
+        if (tgItemMode) {
+            int ix = px + tgHeadW;
+
+            if (stack.isEmpty())
+                g.drawString(font, fit("No item yet", px + tgLeftW - ix), ix, contentTop + 5, 0xA0A0A0);
+            else if (tgBlocks && tgItemId().isEmpty())
+                g.drawString(font, fit("No block", px + tgLeftW - ix), ix, contentTop + 5, 0xFFB050);
+            else {
+                tgIcon(g, tgItemId().isEmpty() ? BuiltInRegistries.ITEM.getKey(stack.getItem()).toString() : tgItemId(), ix, contentTop + 1);
+                g.drawString(font, fit(stack.getHoverName().getString(), px + tgLeftW - ix - 20), ix + 20, contentTop + 5, 0xFFFFFF);
+            }
+        }
+
+        List<JsonObject> left = tgLeftRows();
+        int lv = tgLeftVisible();
+        tgScroll = Math.max(0, Math.min(tgScroll, left.size() - lv));
+
+        if (left.isEmpty()) {
+            String msg = tgItemMode ? (stack.isEmpty() ? "Inspect an item above." : tgItemId().isEmpty() ? "That item places no block." : tgDetail == null ? "Loading..." : "This item is in no tag.")
+                    : tgList == null ? (tgListWaiting || tgRetryTicks > 0 ? "Loading the tags..." : "Nothing loaded yet.")
+                    : tgList.has("error") ? str(tgList, "error", "") : "No tag matches.";
+            g.drawString(font, fit(msg, tgLeftW - 4), px + 2, tgLTop + 2, 0xA0A0A0);
+        }
+
+        String sel = tgNorm();
+
+        for (int i = 0; i < lv && i + tgScroll < left.size(); i++) {
+            JsonObject r = left.get(i + tgScroll);
+            String tag = str(r, "tag", "?");
+            int y = tgLTop + i * TAG_ROW;
+            boolean rowHover = mouseX >= px && mouseX < px + tgLeftW && mouseY >= y && mouseY < y + TAG_ROW;
+
+            if (tag.equals(sel))
+                g.fill(px - 1, y, px + tgLeftW + 1, y + TAG_ROW, 0x40FFD060);
+            else if (rowHover)
+                g.fill(px - 1, y, px + tgLeftW + 1, y + TAG_ROW, 0x30FFFFFF);
+            else if (i % 2 == 1)
+                g.fill(px - 1, y, px + tgLeftW + 1, y + TAG_ROW, 0x14FFFFFF);
+
+            g.renderItem(tagIcon, px + 1, y + 2);
+            int right = tgItemMode ? tgLeftButton(i)[0] - 4 : px + tgLeftW - 2;
+            boolean ours = flag(r, "ours");
+
+            if (ours)
+                right = tag(g, flag(r, "pending") ? "Not reloaded" : flag(r, "emptied") ? "Emptied" : "Edited", right, y + 1, 0xFFD060) - 2;
+
+            int tx = px + 21;
+            g.drawString(font, fit(DataWorkbenchNames.words(DataWorkbenchNames.path(tag)), right - tx), tx, y + 1, 0xFFFFFF);
+            int cnt = intOr(r, "count", 0);
+            g.drawString(font, fit(DataWorkbenchNames.mod(DataWorkbenchNames.namespace(tag)) + "  ·  " + cnt + (cnt == 1 ? " item" : " items"),
+                    px + tgLeftW - 2 - tx), tx, y + 10, 0x909090);
+
+            if (tgItemMode) {
+                int[] bt = tgLeftButton(i);
+                Tip tip = permitted ? new Tip().title("Take " + stackName() + " out of this tag", 0xFF9090)
+                        .note(ours ? "Drops it from the tag file this workbench wrote." : "Writes it into the remove list of our tag file for this tag, which hides it from the tag.", 0xC0C0C0)
+                        : new Tip().title("Needs op", 0xFF8080);
+                Tip over = drawRowButton(g, bt[0], bt[1], bt[2], bt[3], "Remove", permitted, mouseX, mouseY, tip, null);
+
+                if (over != null)
+                    hover = over;
+            }
+
+            if (hover == null && rowHover && !(tgItemMode && mouseX >= tgLeftButton(i)[0])) {
+                Tip t = new Tip().title(DataWorkbenchNames.words(DataWorkbenchNames.path(tag)), 0xFFFFFF)
+                        .field("From", DataWorkbenchNames.mod(DataWorkbenchNames.namespace(tag)))
+                        .field("Items", Integer.toString(cnt));
+
+                if (ours)
+                    t.note(flag(r, "emptied") ? "Emptied by this workbench: the tag stays, with no members." : "Edited by this workbench.", 0xFFD060);
+
+                hover = t.gap().id(tag);
+            }
+        }
+
+        String lfoot = tgItemMode ? left.size() + " tag(s)"
+                : tgList == null ? "" : left.isEmpty() ? intOr(tgList, "total", 0) + " in all"
+                : (tgScroll + 1) + "-" + Math.min(left.size(), tgScroll + lv) + " of " + left.size() + " shown, " + intOr(tgList, "total", 0) + " in all";
+        g.drawString(font, fit(lfoot, tgLeftW - 4), px + 1, contentBottom - 8, 0x808080);
+
+        // ---- right: members or suggestions ----
+        g.fill(tgRx - 2, tgRTop - 2, px + pw + 2, contentBottom + 2, 0x80000000);
+        List<JsonObject> rows = tgRows(tgSuggest ? "suggestions" : "members");
+        int rv = tgRightVisible();
+        tgRScroll = Math.max(0, Math.min(tgRScroll, rows.size() - rv));
+
+        if (tgDetail == null)
+            g.drawString(font, fit(tgDetailWaiting ? "Loading..." : tgItemMode && stack.isEmpty() ? "Type an item id above, then Inspect (or Held)."
+                    : tgItemMode && tgItemId().isEmpty() ? "That item places no block."
+                    : !tgItemMode && sel.isEmpty() ? "Pick a tag on the left, or type a tag name above." : "Nothing loaded.", tgRw - 4), tgRx + 2, tgRTop + 2, 0xA0A0A0);
+        else if (tgDetail.has("error"))
+            g.drawString(font, fit(str(tgDetail, "error", ""), tgRw - 4), tgRx + 2, tgRTop + 2, 0xFF8080);
+        else if (rows.isEmpty())
+            g.drawString(font, fit(tgSuggest ? (tgDetail.has("suggestNote") ? str(tgDetail, "suggestNote", "") : "No similar items found.")
+                    : sel.isEmpty() ? "Type a tag name above." : "No members yet. Add items from the suggestions.", tgRw - 4), tgRx + 2, tgRTop + 2, 0xA0E0A0);
+
+        for (int i = 0; i < rv && i + tgRScroll < rows.size(); i++) {
+            JsonObject r = rows.get(i + tgRScroll);
+            String id = str(r, "item", "?");
+            int y = tgRTop + i * TAG_ROW;
+            int[] bt = tgRightButton(i);
+            boolean rowHover = mouseX >= tgRx && mouseX < px + pw && mouseY >= y && mouseY < y + TAG_ROW;
+            boolean in = tgSuggest && flag(r, "inTarget");
+            boolean self = tgSuggest && flag(r, "self");
+
+            if (rowHover)
+                g.fill(tgRx - 1, y, px + pw + 1, y + TAG_ROW, 0x30FFFFFF);
+            else if (i % 2 == 1)
+                g.fill(tgRx - 1, y, px + pw + 1, y + TAG_ROW, 0x14FFFFFF);
+
+            int ix = tgRx + 1;
+
+            if (tgSuggest) {
+                int cx = tgRx + 2, cy = y + 6;
+                g.fill(cx, cy, cx + 9, cy + 9, 0xFF202020);
+                g.renderOutline(cx, cy, 9, 9, in ? 0xFF505050 : 0xFFA0A0A0);
+
+                if (tgChecked.contains(id) && !in)
+                    g.fill(cx + 2, cy + 2, cx + 7, cy + 7, 0xFF7FD67F);
+
+                ix = tgRx + 14;
+            }
+
+            tgIcon(g, id, ix, y + 2);
+            int kx = bt[0] - 4;
+            boolean ref = flag(r, "ref");
+
+            if (in)
+                kx = tag(g, "In tag", kx, y + 1, 0x80E080) - 2;
+            else if (self)
+                kx = tag(g, "Inspected", kx, y + 1, 0x7FB8FF) - 2;
+            else if (!tgSuggest && ref)
+                kx = tag(g, "Tag", kx, y + 1, 0x9FC8E8) - 2;
+            else if (!tgSuggest && flag(r, "ours"))
+                kx = tag(g, "Added by you", kx, y + 1, 0xFFD060) - 2;
+
+            int tx = ix + 20;
+            g.drawString(font, fit(tgName(id), kx - 2 - tx), tx, y + 1, 0xFFFFFF);
+            String sub = ref ? "Tag reference, read-only" : DataWorkbenchNames.mod(DataWorkbenchNames.namespace(id));
+
+            if (tgSuggest)
+                sub += "  ·  " + reasonText(str(r, "reason", ""));
+
+            g.drawString(font, fit(sub, bt[0] - 4 - tx), tx, y + 10, 0x909090);
+
+            boolean active = permitted && !tgNorm().isEmpty() && !in;
+            String label = tgSuggest ? "Add" : "Remove";
+            Tip tip = !tgPermitted() ? new Tip().title("Needs op", 0xFF8080)
+                    : tgSuggest ? new Tip().title("Add " + tgName(id) + " to the tag", 0x7FD67F)
+                            .note(in ? "Already in the tag." : tgNorm().isEmpty() ? "Type a tag name first." : "Puts it in " + tgNorm() + " and reloads.", 0xC0C0C0)
+                    : ref ? new Tip().title("Remove the reference " + id, 0xFF9090).note("Drops the #tag entry from the tag file this workbench wrote.", 0xC0C0C0)
+                    : new Tip().title("Remove " + tgName(id) + " from the tag", 0xFF9090)
+                            .note(flag(r, "ours") ? "Drops it from the tag file this workbench wrote." : "Another pack put it there: our tag file hides it with a remove entry.", 0xC0C0C0);
+            Tip over = drawRowButton(g, bt[0], bt[1], bt[2], bt[3], label, tgSuggest ? active : permitted, mouseX, mouseY, tip, null);
+
+            if (over != null)
+                hover = over;
+            else if (rowHover && hover == null && mouseX < bt[0]) {
+                Tip t = new Tip().title(tgName(id), 0xFFFFFF)
+                        .field("From", ref ? "A tag it includes" : DataWorkbenchNames.mod(DataWorkbenchNames.namespace(id)));
+
+                if (tgSuggest) {
+                    t.field("Why", reasonText(str(r, "reason", "")));
+                    t.note(in ? "Already in the tag." : tgChecked.contains(id) ? "Checked: Add (n) puts it in the tag. Click to uncheck." : "Click to check it for Add (n).", 0xC0C0C0);
+                }
+                else if (flag(r, "ours"))
+                    t.note("Added by this workbench.", 0xFFD060);
+
+                hover = t.gap().id(id);
+            }
+        }
+
+        String what = tgSuggest ? "suggestions" : "members";
+        int total = tgSuggest ? rows.size() : intOr(tgDetail, "membersTotal", rows.size());
+        String foot = tgDetail == null ? "" : rows.isEmpty() ? "0 " + what : (tgRScroll + 1) + "-" + Math.min(rows.size(), tgRScroll + rv) + " of " + total + " " + what
+                + (tgDetail != null && intOr(tgDetail, "removedByUs", 0) > 0 ? ", " + intOr(tgDetail, "removedByUs", 0) + " hidden by us" : "");
+        g.drawString(font, fit(foot, tgRw - 4), tgRx + 1, contentBottom - 8, 0x808080);
+
+        if (hover != null)
+            drawTip(g, hover, mouseX, mouseY);
+    }
+
+    private String stackName() {
+        return stack.isEmpty() ? "the item" : stack.getHoverName().getString();
+    }
+
+    private boolean clickTags(double mouseX, double mouseY) {
+        // Left list.
+        if (mouseX >= px && mouseX < px + tgLeftW && mouseY >= tgLTop && mouseY < tgLTop + tgLeftVisible() * TAG_ROW) {
+            int i = (int) ((mouseY - tgLTop) / TAG_ROW);
+            List<JsonObject> left = tgLeftRows();
+
+            if (i + tgScroll >= left.size())
+                return false;
+
+            String tag = str(left.get(i + tgScroll), "tag", "");
+
+            if (tgItemMode) {
+                int[] bt = tgLeftButton(i);
+
+                if (mouseX >= bt[0] && mouseX < bt[0] + bt[2] && mouseY >= bt[1] && mouseY < bt[1] + bt[3]) {
+                    if (tgPermitted() && !waiting && !tgItemId().isEmpty()) {
+                        tgTag = tag;
+                        tgRemoveOne(tgItemId());
+                    }
+
+                    return true;
+                }
+            }
+
+            selectTag(tag);
+            return true;
+        }
+
+        // Right list.
+        if (mouseX >= tgRx && mouseX < px + pw && mouseY >= tgRTop && mouseY < tgRTop + tgRightVisible() * TAG_ROW) {
+            int i = (int) ((mouseY - tgRTop) / TAG_ROW);
+            List<JsonObject> rows = tgRows(tgSuggest ? "suggestions" : "members");
+
+            if (i + tgRScroll >= rows.size())
+                return false;
+
+            JsonObject r = rows.get(i + tgRScroll);
+            String id = str(r, "item", "");
+            int[] bt = tgRightButton(i);
+
+            if (mouseX >= bt[0] && mouseX < bt[0] + bt[2] && mouseY >= bt[1] && mouseY < bt[1] + bt[3]) {
+                if (tgPermitted() && !waiting) {
+                    if (tgSuggest) {
+                        if (!flag(r, "inTarget"))
+                            tgAddOne(id);
+                    }
+                    else
+                        tgRemoveOne(id);
+                }
+
+                return true;
+            }
+
+            if (tgSuggest && !flag(r, "inTarget")) {
+                if (!tgChecked.remove(id))
+                    tgChecked.add(id);
+
+                tgArmedUntil = 0;
+                rebuildWidgets();
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
     // ---- broken recipes ----
+
 
     private static final int BROKEN_ROW = 20;
 
@@ -2400,10 +4044,15 @@ public class DataWorkbenchScreen extends Screen {
             renderMissing(g, mouseX, mouseY);
         else if (tab == TAB_BROKEN)
             renderBroken(g, mouseX, mouseY);
+        else if (tab == TAB_MARKET)
+            renderMarket(g, mouseX, mouseY);
+        else if (tab == TAB_TAGS)
+            renderTags(g, mouseX, mouseY);
         else
             renderRecipes(g, mouseX, mouseY);
 
-        int statusW = tab == TAB_CROP && saveButton != null ? pw - 216 : pw;
+        int statusW = tab == TAB_CROP && saveButton != null ? pw - 216
+                : tab == TAB_INSPECT ? pw - (inspectTagsButton != null ? 76 : 0) - (marketAddButton != null ? 104 : 0) : pw;
         String line = waiting ? "Working..." : status;
         List<FormattedCharSequence> lines = font.split(Component.literal(line), Math.max(60, statusW));
 
@@ -2470,6 +4119,17 @@ public class DataWorkbenchScreen extends Screen {
         }
         else
             out.add(new Line("Botany Pots: not installed", 0x808080, 0));
+
+        JsonObject mk = marketInfo();
+
+        if (mk != null) {
+            out.add(new Line("Farming for Blockheads market", 0xFFD080, 0));
+
+            if (mk.has("sold") && mk.get("sold").getAsBoolean())
+                out.add(new Line("Sold" + (mk.has("recipe") ? " by " + str(mk, "recipe", "") : ""), 0xA0E0A0, 8));
+            else
+                out.add(new Line("Not sold: Add to market (bottom right) puts it in the " + catName(str(mk, "category", "")) + " category.", 0xFFC060, 8));
+        }
 
         section(out, "Item tags", data.getAsJsonArray("tags"), -1);
 
@@ -2624,6 +4284,20 @@ public class DataWorkbenchScreen extends Screen {
             return true;
         }
 
+        if (tab == TAB_MARKET) {
+            mkScroll = Math.max(0, mkScroll - (int) Math.signum(scrollY) * 3);
+            return true;
+        }
+
+        if (tab == TAB_TAGS) {
+            if (mouseX < tgRx - 3)
+                tgScroll = Math.max(0, tgScroll - (int) Math.signum(scrollY) * 3);
+            else
+                tgRScroll = Math.max(0, tgRScroll - (int) Math.signum(scrollY) * 3);
+
+            return true;
+        }
+
         if (tab == TAB_BROKEN) {
             if (mouseY < bListBottom)
                 bScroll = Math.max(0, bScroll - (int) Math.signum(scrollY) * 3);
@@ -2659,6 +4333,12 @@ public class DataWorkbenchScreen extends Screen {
             return true;
 
         if (tab == TAB_MISSING && button == 0 && clickMissing(mouseX, mouseY))
+            return true;
+
+        if (tab == TAB_MARKET && button == 0 && clickMarket(mouseX, mouseY))
+            return true;
+
+        if (tab == TAB_TAGS && button == 0 && clickTags(mouseX, mouseY))
             return true;
 
         if (tab == TAB_BROKEN && button == 0 && clickBroken(mouseX, mouseY))
@@ -3146,6 +4826,70 @@ public class DataWorkbenchScreen extends Screen {
         setTab(t);
     }
 
+    /** The market list once it has arrived (null while scanning). */
+    public JsonObject devMarket() {
+        return marketWaiting ? null : market;
+    }
+
+    /** Item ids the Market tab shows (after its search). */
+    public List<String> devMarketIds() {
+        return marketRows().stream().map(r -> str(r, "item", "")).toList();
+    }
+
+    /** Switches the Unsold / Sold list as the button does. */
+    public void devMarketMode(String mode) {
+        marketMode = mode;
+        market = null;
+        mkScroll = 0;
+        rebuildWidgets();
+    }
+
+    public void devMarketSearch(String q) {
+        mkQuery = q;
+        market = null;
+        rebuildWidgets();
+    }
+
+    /** Clicks the row's Add (or Remove, in Sold mode) button; false when the row is not on screen. */
+    public boolean devMarketClick(String item) {
+        List<JsonObject> rows = marketRows();
+
+        for (int i = mkScroll; i < rows.size() && i < mkScroll + marketVisible(); i++) {
+            if (str(rows.get(i), "item", "").equals(item)) {
+                int[] bt = marketButton(i - mkScroll);
+                return clickMarket(bt[0] + 2, bt[1] + 2);
+            }
+        }
+
+        return false;
+    }
+
+    public void devMarketScrollTo(String item) {
+        List<JsonObject> rows = marketRows();
+
+        for (int i = 0; i < rows.size(); i++)
+            if (str(rows.get(i), "item", "").equals(item))
+                mkScroll = Math.max(0, i - 1);
+    }
+
+    /** Clicks the Inspect tab's Add to market button; false when it is not shown or off. */
+    public boolean devMarketInspectAdd() {
+        if (marketAddButton == null || !marketAddButton.active)
+            return false;
+
+        marketAddButton.onPress();
+        return true;
+    }
+
+    public String devMarketAddAllLabel() {
+        return mkAddAll == null ? null : mkAddAll.getMessage().getString();
+    }
+
+    public void devMarketAddAll() {
+        if (mkAddAll != null && mkAddAll.active)
+            mkAddAll.onPress();
+    }
+
     public void devSetBlock(String b) {
         block = b;
         rebuildWidgets();
@@ -3465,6 +5209,224 @@ public class DataWorkbenchScreen extends Screen {
 
     public String devBrokenFixAllLabel() {
         return bFixAll == null ? null : bFixAll.getMessage().getString();
+    }
+
+    // ---- tags (dev) ----
+
+    /** The tag list once it has arrived (null while loading). */
+    public JsonObject devTags() {
+        return tgListWaiting ? null : tgList;
+    }
+
+    /** The open tag's or item's reply once it has arrived for what is shown (null while loading). */
+    public JsonObject devTagDetail() {
+        return tgDetailWaiting ? null : tgDetail;
+    }
+
+    public List<String> devTagIds() {
+        return tgLeftRows().stream().map(r -> str(r, "tag", "")).toList();
+    }
+
+    public List<String> devTagSuggestions() {
+        return tgRows("suggestions").stream().map(r -> str(r, "item", "")).toList();
+    }
+
+    public List<String> devTagMembers() {
+        return tgRows("members").stream().map(r -> str(r, "item", "")).toList();
+    }
+
+    public List<String> devTagItemTags() {
+        return tgRows("tags").stream().map(r -> str(r, "tag", "")).toList();
+    }
+
+    public List<String> devTagNames() {
+        List<String> out = new ArrayList<>();
+        tgArr("names").forEach(e -> out.add(e.getAsString()));
+        return out;
+    }
+
+    public void devTagQuery(String q) {
+        tgQuery = q;
+        tgScroll = 0;
+        tgList = null;
+        rebuildWidgets();
+    }
+
+    /** By tag with this tag open (members view), as a click on its row does. */
+    public void devTagOpen(String tag) {
+        tgItemMode = false;
+        tgChecked.clear();
+        selectTag(tag);
+    }
+
+    /** By item for this item with this target tag typed in, as Inspect + Tags... + typing does. */
+    public void devTagItem(String itemId, String target) {
+        stack = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.parse(itemId)));
+        itemField = itemId;
+        tgItemMode = true;
+        tgSuggest = true;
+        tgTag = target;
+        itemChanged();
+        requestTagDetail();
+        rebuildWidgets();
+    }
+
+    /** Clicks Inspect then Tags..., the real way in. */
+    public boolean devInspectTagsButton() {
+        if (inspectTagsButton == null)
+            return false;
+
+        inspectTagsButton.onPress();
+        return true;
+    }
+
+    public boolean devTagItemMode() {
+        return tgItemMode;
+    }
+
+    /** Clicks the Items / Blocks switch (the real button); the label it shows now. */
+    public String devTagRegistryLabel() {
+        for (var c : children())
+            if (c instanceof Button b && (b.getMessage().getString().equals("Items") || b.getMessage().getString().equals("Blocks")))
+                return b.getMessage().getString();
+
+        return null;
+    }
+
+    public void devTagToggleRegistry() {
+        for (var c : children())
+            if (c instanceof Button b && (b.getMessage().getString().equals("Items") || b.getMessage().getString().equals("Blocks"))) {
+                b.onPress();
+                return;
+            }
+    }
+
+    public String devTagReplaceLabel() {
+        return tgRep == null ? null : tgRep.getMessage().getString();
+    }
+
+    public boolean devTagReplaceEnabled() {
+        return tgRep != null && tgRep.active;
+    }
+
+    /** Presses Replace in recipes (first press counts, second writes). */
+    public void devTagReplace() {
+        if (tgRep != null && tgRep.active)
+            tgRep.onPress();
+    }
+
+    public int devTagRepCount() {
+        return tgRepArmed() ? tgRepCount : -1;
+    }
+
+    public String devTagText() {
+        return tgTag;
+    }
+
+    public void devTagView(boolean suggest) {
+        tgSuggest = suggest;
+        tgRScroll = 0;
+        rebuildWidgets();
+    }
+
+    /** Clicks the suggestion row's checkbox (the row, left of its button); false when it is not listed. */
+    public boolean devTagCheck(String item) {
+        List<JsonObject> rows = tgRows("suggestions");
+
+        for (int i = 0; i < rows.size(); i++)
+            if (str(rows.get(i), "item", "").equals(item)) {
+                tgSuggest = true;
+                tgRScroll = Math.max(0, Math.min(i, rows.size() - tgRightVisible()));
+                return clickTags(tgRx + 4, tgRTop + (i - tgRScroll) * TAG_ROW + 8);
+            }
+
+        return false;
+    }
+
+    public int devTagCheckedCount() {
+        return tgCheckedAddable().size();
+    }
+
+    public boolean devTagChecked(String item) {
+        return tgChecked.contains(item);
+    }
+
+    public String devTagAddLabel() {
+        return tgAdd == null ? null : tgAdd.getMessage().getString();
+    }
+
+    public boolean devTagAddEnabled() {
+        return tgAdd != null && tgAdd.active;
+    }
+
+    public void devTagAdd() {
+        if (tgAdd != null && tgAdd.active)
+            tgAdd.onPress();
+    }
+
+    public String devTagAllLabel() {
+        return tgAll == null ? null : tgAll.getMessage().getString();
+    }
+
+    public void devTagAddAll() {
+        if (tgAll != null && tgAll.active)
+            tgAll.onPress();
+    }
+
+    /** Clicks the row's own Add / Remove button in the right list (needs the matching view); false when the item is not listed. */
+    public boolean devTagRowButton(String item) {
+        List<JsonObject> rows = tgRows(tgSuggest ? "suggestions" : "members");
+
+        for (int i = 0; i < rows.size(); i++)
+            if (str(rows.get(i), "item", "").equals(item)) {
+                tgRScroll = Math.max(0, Math.min(i, rows.size() - tgRightVisible()));
+                int[] bt = tgRightButton(i - tgRScroll);
+                return clickTags(bt[0] + 3, bt[1] + 3);
+            }
+
+        return false;
+    }
+
+    public boolean devTagUndoActive() {
+        for (var c : children())
+            if (c instanceof Button b && b.getMessage().getString().equals("Undo"))
+                return b.active;
+
+        return false;
+    }
+
+    /** Presses the Undo button. */
+    public boolean devTagUndo() {
+        for (var c : children())
+            if (c instanceof Button b && b.getMessage().getString().equals("Undo") && b.active) {
+                b.onPress();
+                return true;
+            }
+
+        return false;
+    }
+
+    public boolean devTagSetTarget(String id) {
+        JsonArray t = tgTargets();
+
+        for (int i = 0; i < t.size(); i++)
+            if (str(t.get(i).getAsJsonObject(), "id", "").equals(id)) {
+                tgOut = i;
+                pickedTarget = id;
+                rebuildWidgets();
+                return true;
+            }
+
+        return false;
+    }
+
+    /** Hovers the first right-list row's name (or the left list's); false when the list is empty. */
+    public boolean devHoverTags(boolean right) {
+        if (right ? tgRows(tgSuggest ? "suggestions" : "members").isEmpty() : tgLeftRows().isEmpty())
+            return false;
+
+        devHover(right ? tgRx + 40 : px + 40, (right ? tgRTop : tgLTop) + 5);
+        return true;
     }
 
     public void devAutoReload(boolean on) {

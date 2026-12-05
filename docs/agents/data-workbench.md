@@ -28,7 +28,7 @@ screen class only inside the lambda, so a dedicated server never loads it.
   a new world datapack is enabled too. One reload at a time (`isReloading`); the reply re-inspects when it completes.
 - **Permission**: `dataWorkbenchPermission` (default 2); everyone may inspect. `dataWorkbenchEnabled` turns it off.
   File errors are logged; the player only sees "File error (see server log)" (no absolute paths).
-- **Screen**: tabs Inspect / Pot crop / Recipes / Missing, item id box + Inspect / Held. The crop form shows as many drop rows as fit
+- **Screen**: tabs Inspect / Pot crop / Recipes / Missing / Broken / Market, item id box + Inspect / Held. The crop form shows as many drop rows as fit
   (`shownDropRows`), hidden filled rows are kept and noted. Key works in the world (held item) and over container screens
   (hovered slot, then carried, then held). The command opens a tick later (the chat screen closes itself after it).
   An output picked by hand is kept in `pickedTarget`: every reply re-runs `loadEditor`, which otherwise resets to the
@@ -88,6 +88,41 @@ screen class only inside the lambda, so a dedicated server never loads it.
   `common`), `disable` (`neoforge:false`, never the row's best). A fix is a data file at the same id in the chosen
   output, which overrides the broken file (the KubeJS output writes `kubejs/data`, not the recipe script: a script cannot
   add what failed to parse); an existing target file is copied once to `.json.bak`.
+- **Market tab** (`datawb/MarketWorkbench`, actions `MARKET_LIST` 15, `MARKET_ADD` 16, `MARKET_REMOVE` 17, reply kind `market`; screen tab
+  6, shown only when `ModList.isLoaded("farmingforblockheads")` on the client, and the server answers with an error when it is
+  missing there): puts items into Farming for Blockheads' Market. A market entry is a plain recipe of type
+  `farmingforblockheads:market`, so **no FFB class is imported**: recipes are read through the `RecipeManager`, matched by their
+  type id, encoded with `Recipe.CODEC` and written as JSON.
+  - **Unsold list**: every input item of a `botanypots:crop` recipe (its `input` ingredient decoded with `Ingredient.CODEC`, only when
+    Botany Pots is loaded) plus the tags `c:seeds`, `c:crops`, `minecraft:saplings`, `minecraft:flowers`, `c:mushrooms` (an empty or
+    missing tag is skipped), minus every item a market recipe already has as its `result` and minus items written but not reloaded
+    yet (`PENDING`, cleared when the recipe manager changes). Rows carry `item`, `category` (suggested: saplings, flowers, mushrooms ->
+    other, else seeds) and `src` (crop / seed / crop item / sapling / flower / mushroom). **Sold list** (mode toggle): the live market
+    recipes by result item with recipe id, category, price and `ours` (id under `foxstweaks:workbench/market/`), plus pending ones.
+    The scan is cached per `RecipeManager`; list requests are limited to 1/s per player (a refused one is answered with
+    `limited: true` and the screen asks again after 22 ticks), 3000 rows max, `query` word match on the server (id, path words, item
+    name; a dedicated server has no mod lang, so mostly the id) and again on the client (id + display name).
+  - **Add** (`items: [ids]`, or `all: true` + `query`; the screen sends ids up to 400 rows, else `all`): `category` ("auto" = each
+    item's suggestion, or any `ns:path`), `payment` (item id, default emerald) and `count` (1-64). The server builds the recipe itself
+    (`neoforge:item_exists` condition on the result, `type`, `category`, `preset`, `payment`, `result`, `sortIndex`), decodes it with
+    `Recipe.CODEC` (`RecipeWorkbench.validate`), writes one file per item at `foxstweaks:workbench/market/<ns>/<path>` in the chosen
+    output (`DataWorkbench.writeRecipe`, so pack.mcmeta and path safety are the same; KubeJS means `kubejs/data`, not the recipe script)
+    and reloads once through `afterWrite`; `MAX_FIX` 2000. *Add all* is two clicks like Fix all.
+  - **The preset trap**: FFB's recipe needs a `preset`, and a recipe whose preset is unknown **or has `"enabled": false`** is
+    switched off (`MarketPresetRegistry.isRecipeEnabled`; its own `seed_crops`, `flowers`, `mushrooms`, `soil`, `crops` presets are disabled
+    by default, only `seeds`, `saplings` and `bone_meal` are on). An entry that names one of those is written fine and never shows in the
+    market. So every recipe we write names our own `foxstweaks:workbench` preset, a one-emerald preset file
+    (`data/foxstweaks/market_presets/workbench.json`, written once per output); the price is always explicit in the recipe.
+  - **Remove** (`ids: [recipe ids]`, max 200): a file of ours is deleted (in every available output); any other market recipe gets a
+    recipe file at its own id holding only a `neoforge:false` condition (same as Recipes -> Remove; *Delete file* brings it back).
+  - Screen: row 1 search / Unsold|Sold / output / Refresh, row 2 category cycle (Auto + the server's categories) / payment item box /
+    price cycle (x1..x64) / *Add all (N)*. Rows: icon, name, mod + source (or price), category tag, *Add* / *Remove*. The category,
+    payment and price are static, so they survive reopening, and the Inspect tab uses them: with FFB loaded it shows the item's market
+    state and an *Add to market* button (status row, bottom right) when it is not sold.
+  - Dev check: with `farmingforblockheads` + `balm` in `run-datawb/mods`, `runDataWorkbenchCheck` also adds two unsold items (row Add,
+    then search + two-click Add all), asserts the files, the preset, the live recipe type and the lists, removes both and checks the
+    layout at GUI 2/3/4. Not covered: that the entry shows in FFB's own Market screen, the Inspect button, a non-KubeJS output, removing an
+    entry that is not ours.
 - **Reload reminder**: every write path ends in `DataWorkbenchNetwork.afterWrite`. Body `"reload": false` (client toggle
   *Auto: off*, static `autoReload`) skips the reload, remembers the `RecipeManager` it was written under (`pendingFor`)
   and sends a gold chat line with a clickable `/reload`; every reply carries `unreloaded` (pending manager is still the
@@ -113,5 +148,70 @@ screen class only inside the lambda, so a dedicated server never loads it.
   tooltips are `Tip`s (title, `Label: value` fields, raw id last in grey) drawn by `drawTip`. Broken rows carry an `icon`
   (the result, else the first item id in the file). Dev hooks `devHover(x, y)` (forced mouse; a real cursor cannot move on
   an unfocused window), `devHoverBroken`, `devHoverRecipe`, `devHoverMissing`; the check saves `*-hover.png` screenshots.
-- Not covered yet: recipe edits in a non-KubeJS pack checked against a real modded recipe type, a tag editor, a missing-soils list, and other Botany Pots crop types than
+- Not covered yet: recipe edits in a non-KubeJS pack checked against a real modded recipe type, a missing-soils list, and other Botany Pots crop types than
   block-derived (their files are only overridden, never built from scratch).
+
+#### Tags tab (`datawb/TagWorkbench`, `DataWorkbenchScreen` tab 6, always shown after Market/Broken)
+
+Item-tag editor that unifies items from different mods under one tag. Output is plain tag data
+(`<ns>/tags/<registry>/<path>.json` in the selected output), never a script. Built on a `registry` string, `item` or `block`
+(`TagWorkbench.reg` returns the registry as `Registry<Object>`, so list, members, suggestions, save and undo are one code path;
+block files go to `tags/block/`). Item mode is the default.
+
+- **Network** (`DataWorkbenchNetwork`): `TAG_LIST=18`, `TAG_ITEM=19`, `TAG_MEMBERS=20`, `TAG_SAVE=21`, `TAG_UNDO=22`, `TAG_REPLACE=23`; replies
+  `tags`, `tagMembers`, `tagItem`. List requests are rate limited like Missing (`limited:true`, client retries after 22 ticks).
+  Save body `{registry, tag, add[], remove[], replace}`, at most 200 ids per list; ids are validated against the live registry
+  (unknown ones are skipped and reported). `remove` may also hold `#ns:tag` strings (tag references, see Files). One reload through `afterWrite`; the reply carries fresh data.
+- **Files**: one per tag, with a `"foxstweaks_workbench": true` marker. Only marked files count as ours: Save refuses to merge
+  into an unmarked file (tells you to edit it by hand), Undo deletes only marked files. Removing a member we did not add goes in
+  the file's NeoForge `remove` array; removing one of ours just drops it from `values`; an emptied file is deleted (or
+  turned into an empty marker, see Stale tags).
+  **Compound entries**: entries of our `values` that are not plain id strings (`"#ns:tag"` references, `{id, required:false}`
+  objects) are kept as they are on every save, in order after the plain ids. Tag references show in the member list as read-only
+  `#ns:tag` rows ahead of the live members (flag `ref`, tag "Tag", counted in `membersTotal`) whose Remove button drops the entry
+  (`TagWorkbench.save` `removeRefs`); removing an id that is an object entry drops that object. Foreign tag files are never read for this
+  (their references are already flattened into the live members).
+- **Suggestions** (top 30, `inTarget` flag, `reason` text): items sharing a small tag (skipped above 60 members, +3) or name
+  words (plural-stemmed, generic words ignored, +2 each), +1 for another namespace. Suggested target names: existing tags holding
+  the shared word, else `c:<category>/<word>`, else `c:<word>`.
+- **Stale tags / Undo of a tag we created**: vanilla only rebinds tags found in data, so a tag whose last file was deleted keeps
+  its old members in the registry until restart. So Undo (and a Save that removes the last member) goes through
+  `TagWorkbench.retire`: after deleting our file, when no other pack defines the tag (`stale`, resource manager) **and** the tag
+  is bound live, it writes our marker file with `"replace": true` and empty `values` instead, and the reload rebinds the tag
+  empty. The marker stays ours: a later Save merges into it (replace stays on), the list shows the tag with an "Emptied" tag and
+  count 0 (`emptied` flag), Undo is off on it (`undo` returns 0 when every file of ours is an empty marker). Undo of an edit to a
+  tag another pack defines still just deletes the file; a tag that never reached the registry (Auto: off) too. The marker goes to
+  the selected output (or the one that had our file). `TagWorkbench.stale` still hides members of a tag nobody defines.
+- **Registry switch** (*Items* / *Blocks* button, left of By tag / By item): every request carries `registry`; the screen drops
+  replies for the other one. In By item mode the inspected item maps to its block (`Block.byItem`; none = "That item places no
+  block"), and `item` in replies is the block id. Suggestions use the same shared-small-tag and name-word scoring over the block
+  registry. Rows show the block's item icon and name (barrier when it has no item).
+- **Replace in recipes** (`datawb/TagReplace`, `TAG_REPLACE`, item tags only; button under the target row, enabled when the tag
+  has members): body `{registry, tag, all|items[], preview, target}`. Items must be live members of the tag (so Add and reload
+  first; more than 200 members is refused). The plan walks `RecipeManager.getRecipes()`: a recipe is a candidate when one of its
+  `getIngredients()` lists a member; its result must not be a member (crates, "makes the item" recipes are skipped); the recipe is
+  re-encoded with `Recipe.CODEC`, every `{"item": member}` object (and, inside an ingredient slot key, a bare id string) outside
+  `result*`/`output*` keys becomes `{"tag": "<tag>"}`, and it only counts when `RecipeWorkbench.validate` decodes it again.
+  First click sends `preview: true` and the reply carries `repPreview: N` ("N recipes will change ..."; the button turns into
+  *Confirm (N recipes)* for 8 s), second click writes each as an override at the same id with `RecipeWorkbench.save` (so the
+  Recipes tab shows them as Yours and Undo per recipe works), one `afterWrite` reload. Cap 300 per run (say so, run again for the
+  rest). The client always sends `all`; `items[]` is supported by the server but has no UI. Flow: Unify (Add / All), then
+  Replace in recipes. Not covered: recipes with no readable `getIngredients()`, custom ingredient types that name items inside
+  their own fields, recipes defined only in a script the KubeJS output regenerates on the next reload.
+- **Server-side name search** (Market list, on a dedicated server) only matches ids, not display names: the server has no mod lang.
+  The screen filters by display name again on the client. Left as it is.
+- **Client**: left = tag list (search, counts, mark for tags we edited) or By item (type/pick an id; the Inspect tab's *Tags...*
+  button jumps here). Right = target tag box + *Names* cycle, then Output, Undo, Suggest/Members toggle, *Add (n)*, *All (n)* (two
+  clicks), then *Replace in recipes*. Dev hooks: `devTag*`, `devHoverTags`. Check steps (`tagSteps` plus the per-scale layout steps) unify three seeds under
+  `foxstweaks_check:seeds_all`, assert file and live membership, remove a foreign member (`minecraft:cod` from `minecraft:fishes`)
+  via `remove`, undo both (the created tag must stay bound empty: file is a `replace: true` marker, the live tag lost its members,
+  the list says Emptied), a compound file (`#minecraft:fishes` + `{id, required:false}`: both survive a Save, the reference row
+  is removable), a block tag (`oak_log` + `stripped_oak_log` under `foxstweaks_check:logs_all`, file in `tags/block`, live block
+  tag, Undo marker, vanilla `minecraft:logs` by tag), Replace in recipes (three fixture recipes `foxstweaks_check:rep_a/b/self`: preview
+  counts 2, confirm writes the store, the live recipes accept any member, the seed-making one is untouched, per-recipe undo), and
+  layout at GUI 2/3/4. With Actually Additions, Croptopia (+ EpheroLib) and Tropicraft in `run-datawb/mods` (copied from the TNP
+  pack into `run-datawb/mods-pack`, gitignored, never committed; copy them into `mods` for that run and remove them after) the
+  check runs in "pack mode" instead (only the pack steps, because Croptopia's seeds make `c:seeds` too big for the vanilla
+  suggestion steps): it unifies the three mods' coffee beans under `c:crops/coffee` and, with Farming for
+  Blockheads, adds and removes `actuallyadditions:coffee_beans` in the Market (server RecipeManager sees the market recipe; FFB's own
+  Market screen is not driven). Bakeries is not among the pack's jars.

@@ -47,6 +47,15 @@ public final class DataWorkbenchNetwork {
     public static final int BROKEN_DETAIL = 12;
     public static final int BROKEN_FIX = 13;
     public static final int RELOAD = 14;
+    public static final int MARKET_LIST = 15;
+    public static final int MARKET_ADD = 16;
+    public static final int MARKET_REMOVE = 17;
+    public static final int TAG_LIST = 18;
+    public static final int TAG_ITEM = 19;
+    public static final int TAG_MEMBERS = 20;
+    public static final int TAG_SAVE = 21;
+    public static final int TAG_UNDO = 22;
+    public static final int TAG_REPLACE = 23;
     /** Most crops one Fix all writes; a bigger batch is refused rather than half written. */
     private static final int MAX_FIX = 2000;
     private static final long INSPECT_GAP_MS = 250;
@@ -134,6 +143,14 @@ public final class DataWorkbenchNetwork {
                 case BROKEN_DETAIL -> brokenDetail(player, request);
                 case BROKEN_FIX -> brokenFix(player, request);
                 case RELOAD -> reloadNow(player);
+                case MARKET_LIST -> marketReply(player, body(request), null, true);
+                case MARKET_ADD -> marketAdd(player, request);
+                case MARKET_REMOVE -> marketRemove(player, request);
+                case TAG_LIST -> tagReply(player, withMode(body(request), "list"), null, true);
+                case TAG_ITEM -> tagReply(player, withMode(body(request), "item"), null, false);
+                case TAG_MEMBERS -> tagReply(player, withMode(body(request), "tag"), null, false);
+                case TAG_SAVE, TAG_UNDO -> tagEdit(player, request);
+                case TAG_REPLACE -> tagReplace(player, request);
                 default -> {
                 }
             }
@@ -600,6 +617,569 @@ public final class DataWorkbenchNetwork {
             out.addProperty("message", e == null ? "Reloaded." : "The reload failed (see server log).");
             send(player, out);
         }));
+    }
+
+    // ---- market ----
+
+    private static final Map<UUID, Long> LAST_MARKET = new ConcurrentHashMap<>();
+
+    /**
+     * The market list for the body's {@code mode} (unsold / sold) and {@code query}, plus the outcome of a write when
+     * {@code outcome} is set. A plain list request is rate limited to one a second; a refused one is answered with
+     * {@code limited: true} so the screen can ask again instead of waiting for ever.
+     */
+    private static void marketReply(ServerPlayer player, JsonObject body, JsonObject outcome, boolean limited) {
+        if (limited) {
+            long now = System.currentTimeMillis();
+            Long last = LAST_MARKET.put(player.getUUID(), now);
+
+            if (last != null && now - last < 1000) {
+                JsonObject out = new JsonObject();
+                out.addProperty("kind", "market");
+                out.addProperty("limited", true);
+                send(player, out);
+                return;
+            }
+        }
+
+        JsonObject out;
+
+        if (!MarketWorkbench.available()) {
+            out = new JsonObject();
+            out.addProperty("kind", "market");
+            out.addProperty("error", "Farming for Blockheads is not installed on the server.");
+        }
+        else
+            out = MarketWorkbench.list(player.server, text(body, "mode"), text(body, "query"));
+
+        out.addProperty("permitted", DataWorkbench.mayEdit(player));
+        DataWorkbench.addTargets(out);
+
+        if (outcome != null)
+            outcome.entrySet().forEach(e -> out.add(e.getKey(), e.getValue()));
+
+        send(player, out);
+    }
+
+    private static void marketFail(ServerPlayer player, JsonObject body, String message) {
+        JsonObject o = new JsonObject();
+        o.addProperty("ok", false);
+        o.addProperty("message", message);
+        marketReply(player, body, o, false);
+    }
+
+    /** The checks every market write shares; the target, or null after telling the player why not. */
+    private static DataWorkbench.Target marketWriteTarget(ServerPlayer player, JsonObject body) {
+        if (!MarketWorkbench.available()) {
+            marketFail(player, body, "Farming for Blockheads is not installed.");
+            return null;
+        }
+
+        if (!DataWorkbench.mayEdit(player)) {
+            marketFail(player, body, "You need permission level " + ServerConfig.dataWorkbenchPermission() + " to save files.");
+            return null;
+        }
+
+        if (DataWorkbench.isReloading()) {
+            marketFail(player, body, "A reload is still running; try again in a moment.");
+            return null;
+        }
+
+        DataWorkbench.Target target = DataWorkbench.Target.byId(text(body, "target"));
+
+        if (target == null || !target.available()) {
+            marketFail(player, body, "That output is not available here.");
+            return null;
+        }
+
+        return target;
+    }
+
+    /**
+     * Body {@code {target, items: [ids] | all: true + query, category ("auto" or ns:path), payment (item id), count}}.
+     * The recipe JSON is built here, decoded with {@code Recipe.CODEC} and written once per item at
+     * {@code foxstweaks:workbench/market/<ns>/<path>}; one reload at the end.
+     */
+    private static void marketAdd(ServerPlayer player, Request request) {
+        JsonObject body = body(request);
+        DataWorkbench.Target target = marketWriteTarget(player, body);
+
+        if (target == null)
+            return;
+
+        var server = player.server;
+        String category = text(body, "category");
+
+        if (category.isEmpty() || category.equals("auto"))
+            category = null;
+        else if (!MarketWorkbench.validCategory(category)) {
+            marketFail(player, body, "Bad category: " + category);
+            return;
+        }
+
+        ResourceLocation payment = ResourceLocation.tryParse(text(body, "payment").isEmpty() ? "minecraft:emerald" : text(body, "payment"));
+
+        if (payment == null || !net.minecraft.core.registries.BuiltInRegistries.ITEM.containsKey(payment)) {
+            marketFail(player, body, "Unknown payment item: " + text(body, "payment"));
+            return;
+        }
+
+        int count = body.has("count") && body.get("count").isJsonPrimitive() ? body.get("count").getAsInt() : 1;
+
+        if (count < 1 || count > MarketWorkbench.MAX_COUNT) {
+            marketFail(player, body, "The price must be 1 to " + MarketWorkbench.MAX_COUNT + " items.");
+            return;
+        }
+
+        java.util.List<net.minecraft.world.item.Item> items = new java.util.ArrayList<>();
+
+        if (body.has("all") && body.get("all").isJsonPrimitive() && body.get("all").getAsBoolean())
+            items.addAll(MarketWorkbench.unsold(server, text(body, "query")));
+        else if (body.has("items") && body.get("items").isJsonArray()) {
+            for (var e : body.getAsJsonArray("items")) {
+                ResourceLocation id = e.isJsonPrimitive() ? ResourceLocation.tryParse(e.getAsString()) : null;
+
+                if (id != null && net.minecraft.core.registries.BuiltInRegistries.ITEM.containsKey(id))
+                    items.add(net.minecraft.core.registries.BuiltInRegistries.ITEM.get(id));
+            }
+        }
+
+        if (items.isEmpty()) {
+            marketFail(player, body, "Nothing to add.");
+            return;
+        }
+
+        if (items.size() > MAX_FIX) {
+            marketFail(player, body, items.size() + " items is too many for one batch (max " + MAX_FIX + "); filter the list first.");
+            return;
+        }
+
+        MarketWorkbench.AddResult result;
+
+        try {
+            result = MarketWorkbench.add(server, target, items, category, payment, count);
+        } catch (Exception e) {
+            LOG.error("Data Workbench: adding to the market failed", e);
+            marketFail(player, body, "File error (see server log).");
+            return;
+        }
+
+        int written = result.written();
+        java.util.List<String> failed = result.failed();
+        String what = "Added " + written + " item" + (written == 1 ? "" : "s") + " to the market (" + target.label + ")";
+        String fails = failed.isEmpty() ? "" : "; " + failed.size() + " skipped: " + String.join(", ", failed.subList(0, Math.min(5, failed.size())))
+                + (failed.size() > 5 ? ", ..." : "");
+
+        if (!failed.isEmpty())
+            LOG.warn("Data Workbench: market add skipped {}", failed);
+
+        if (written == 0) {
+            marketFail(player, body, "Nothing written" + (fails.isEmpty() ? " (already sold?)" : fails) + ".");
+            return;
+        }
+
+        LOG.info("Data Workbench: {} by {}", what, player.getGameProfile().getName());
+        afterWrite(player, body, (ok, tail) -> {
+            JsonObject o = new JsonObject();
+            o.addProperty("ok", ok && failed.isEmpty());
+            o.addProperty("fixed", written);
+            o.addProperty("message", what + tail + fails + ".");
+            marketReply(player, body, o, false);
+        });
+    }
+
+    /**
+     * Body {@code {target, ids: [recipe ids]}}. A file of ours is deleted; any other market recipe gets a recipe file
+     * at its own id holding a {@code neoforge:false} condition, which replaces it.
+     */
+    private static void marketRemove(ServerPlayer player, Request request) {
+        JsonObject body = body(request);
+        DataWorkbench.Target target = marketWriteTarget(player, body);
+
+        if (target == null)
+            return;
+
+        java.util.List<ResourceLocation> ids = new java.util.ArrayList<>();
+
+        if (body.has("ids") && body.get("ids").isJsonArray())
+            for (var e : body.getAsJsonArray("ids")) {
+                ResourceLocation id = e.isJsonPrimitive() ? ResourceLocation.tryParse(e.getAsString()) : null;
+
+                if (id != null)
+                    ids.add(id);
+            }
+
+        if (ids.isEmpty() || ids.size() > 200) {
+            marketFail(player, body, ids.isEmpty() ? "Nothing to remove." : "Too many to remove at once.");
+            return;
+        }
+
+        int done;
+
+        try {
+            done = MarketWorkbench.remove(player.server, target, ids);
+        } catch (Exception e) {
+            LOG.error("Data Workbench: removing from the market failed", e);
+            marketFail(player, body, "File error (see server log).");
+            return;
+        }
+
+        if (done == 0) {
+            marketFail(player, body, "Those are not market recipes (any more).");
+            return;
+        }
+
+        String what = "Removed " + done + " item" + (done == 1 ? "" : "s") + " from the market (" + target.label + ")";
+        LOG.info("Data Workbench: {} by {}", what, player.getGameProfile().getName());
+        afterWrite(player, body, (ok, tail) -> {
+            JsonObject o = new JsonObject();
+            o.addProperty("ok", ok);
+            o.addProperty("removed", done);
+            o.addProperty("message", what + tail + ".");
+            marketReply(player, body, o, false);
+        });
+    }
+
+    // ---- tags ----
+
+    private static final Map<UUID, Long> LAST_TAGS = new ConcurrentHashMap<>();
+
+    private static JsonObject withMode(JsonObject body, String mode) {
+        body.addProperty("mode", mode);
+        return body;
+    }
+
+    private static String registryOf(JsonObject body) {
+        String r = text(body, "registry");
+        return r.isEmpty() ? TagWorkbench.REGISTRY_ITEM : r;
+    }
+
+    /** A tag id as typed: an optional leading # is dropped. Null when it is not a valid id. */
+    private static ResourceLocation tagId(String text) {
+        String t = text.trim();
+        ResourceLocation rl = ResourceLocation.tryParse(t.startsWith("#") ? t.substring(1) : t);
+        return rl == null || rl.getPath().isBlank() ? null : rl;
+    }
+
+    private static JsonObject tagError(String kind, String message) {
+        JsonObject out = new JsonObject();
+        out.addProperty("kind", kind);
+        out.addProperty("error", message);
+        return out;
+    }
+
+    /**
+     * Body {@code {mode: list|tag|item, registry, query | tag | item + tag (the target)}}, plus the outcome of a write
+     * when {@code outcome} is set. The tag list is rate limited to one a second (the reply is {@code limited: true}
+     * so the screen asks again); the detail views are cheap enough to answer every time.
+     */
+    private static void tagReply(ServerPlayer player, JsonObject body, JsonObject outcome, boolean limited) {
+        String mode = text(body, "mode");
+        String registry = registryOf(body);
+
+        if (limited) {
+            long now = System.currentTimeMillis();
+            Long last = LAST_TAGS.put(player.getUUID(), now);
+
+            if (last != null && now - last < 1000) {
+                JsonObject out = new JsonObject();
+                out.addProperty("kind", "tags");
+                out.addProperty("limited", true);
+                send(player, out);
+                return;
+            }
+        }
+
+        JsonObject out;
+        String kind = mode.equals("list") ? "tags" : mode.equals("item") ? "tagItem" : "tagMembers";
+
+        if (!TagWorkbench.supported(registry))
+            out = tagError(kind, "Unknown registry: " + registry + ".");
+        else if (mode.equals("list"))
+            out = TagWorkbench.list(player.server, registry, text(body, "query"));
+        else if (mode.equals("item")) {
+            ResourceLocation id = ResourceLocation.tryParse(text(body, "item"));
+            ResourceLocation target = text(body, "tag").isBlank() ? null : tagId(text(body, "tag"));
+
+            if (id == null || !TagWorkbench.exists(registry, id))
+                out = tagError(kind, "Unknown " + registry + ": " + text(body, "item"));
+            else
+                out = TagWorkbench.forItem(player.server, registry, id, target);
+        }
+        else {
+            ResourceLocation tag = tagId(text(body, "tag"));
+            out = tag == null ? tagError(kind, "Bad tag id: " + text(body, "tag")) : TagWorkbench.forTag(player.server, registry, tag);
+        }
+
+        out.addProperty("permitted", DataWorkbench.mayEdit(player));
+        DataWorkbench.addTargets(out);
+
+        if (outcome != null)
+            outcome.entrySet().forEach(e -> out.add(e.getKey(), e.getValue()));
+
+        send(player, out);
+    }
+
+    private static void tagFail(ServerPlayer player, JsonObject body, String message) {
+        JsonObject o = new JsonObject();
+        o.addProperty("ok", false);
+        o.addProperty("message", message);
+        tagReply(player, body, o, false);
+    }
+
+    private static java.util.List<ResourceLocation> idList(JsonObject body, String key) {
+        java.util.List<ResourceLocation> out = new java.util.ArrayList<>();
+
+        if (body.has(key) && body.get(key).isJsonArray())
+            for (var e : body.getAsJsonArray(key)) {
+                ResourceLocation id = e.isJsonPrimitive() ? ResourceLocation.tryParse(e.getAsString()) : null;
+
+                if (id != null)
+                    out.add(id);
+            }
+
+        return out;
+    }
+
+    /** The {@code #ns:tag} entries of a list (tag references, without the {@code #}). */
+    private static java.util.List<String> refList(JsonObject body, String key) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+
+        if (body.has(key) && body.get(key).isJsonArray())
+            for (var e : body.getAsJsonArray(key))
+                if (e.isJsonPrimitive() && e.getAsString().startsWith("#") && ResourceLocation.tryParse(e.getAsString().substring(1)) != null)
+                    out.add(e.getAsString().substring(1));
+
+        return out;
+    }
+
+    /**
+     * Save: body {@code {registry, tag, add: [ids], remove: [ids or #tags], replace, target, mode, item?}}. Undo: the same minus
+     * the lists. The file is built here from validated ids and the reply is the tag's (or the item's) fresh view.
+     */
+    private static void tagEdit(ServerPlayer player, Request request) {
+        JsonObject body = body(request);
+        boolean undo = request.action() == TAG_UNDO;
+
+        if (!"item".equals(text(body, "mode")))
+            body.addProperty("mode", "tag");
+
+        String registry = registryOf(body);
+
+        if (!TagWorkbench.supported(registry)) {
+            tagFail(player, body, "Unknown registry: " + registry + ".");
+            return;
+        }
+
+        if (!DataWorkbench.mayEdit(player)) {
+            tagFail(player, body, "You need permission level " + ServerConfig.dataWorkbenchPermission() + " to save files.");
+            return;
+        }
+
+        if (DataWorkbench.isReloading()) {
+            tagFail(player, body, "A reload is still running; try again in a moment.");
+            return;
+        }
+
+        DataWorkbench.Target target = DataWorkbench.Target.byId(text(body, "target"));
+
+        if (target == null || !target.available()) {
+            tagFail(player, body, "That output is not available here.");
+            return;
+        }
+
+        ResourceLocation tag = tagId(text(body, "tag"));
+
+        if (tag == null) {
+            tagFail(player, body, "Bad tag id: " + text(body, "tag") + " (like c:crops/coffee).");
+            return;
+        }
+
+        body.addProperty("tag", tag.toString());
+        var server = player.server;
+        String where = tag + " (" + target.label + ")";
+        String what;
+        java.util.List<String> skipped = java.util.List.of();
+
+        try {
+            if (undo) {
+                boolean[] marker = {false};
+
+                if (TagWorkbench.undo(server, registry, tag, target, marker) == 0) {
+                    tagFail(player, body, "No tag file of ours for " + tag + " (or it is already empty).");
+                    return;
+                }
+
+                what = "Undid our edit of tag " + tag + (marker[0] ? " (kept as an empty tag so the reload clears it)" : "");
+            }
+            else {
+                java.util.List<ResourceLocation> add = idList(body, "add");
+                java.util.List<ResourceLocation> remove = idList(body, "remove");
+                java.util.List<String> removeRefs = refList(body, "remove");
+
+                if (add.isEmpty() && remove.isEmpty() && removeRefs.isEmpty()) {
+                    tagFail(player, body, "Nothing to add or remove.");
+                    return;
+                }
+
+                if (add.size() > TagWorkbench.MAX_IDS || remove.size() > TagWorkbench.MAX_IDS) {
+                    tagFail(player, body, "Too many at once (max " + TagWorkbench.MAX_IDS + " each).");
+                    return;
+                }
+
+                boolean replace = body.has("replace") && body.get("replace").isJsonPrimitive() && body.get("replace").getAsBoolean();
+                TagWorkbench.SaveResult r = TagWorkbench.save(server, target, registry, tag, add, remove, removeRefs, replace);
+                skipped = r.skipped();
+                String fails = skipped.isEmpty() ? "" : "; " + skipped.size() + " skipped: " + String.join(", ", skipped.subList(0, Math.min(3, skipped.size())))
+                        + (skipped.size() > 3 ? ", ..." : "");
+
+                if (r.added() + r.removed() == 0 && !r.deleted() && !r.emptied()) {
+                    tagFail(player, body, "Nothing changed" + fails + ".");
+                    return;
+                }
+
+                java.util.List<String> parts = new java.util.ArrayList<>();
+
+                if (r.added() > 0)
+                    parts.add("added " + r.added());
+
+                if (r.removed() > 0)
+                    parts.add("removed " + r.removed());
+
+                what = "Tag " + where + ": " + String.join(", ", parts) + (r.deleted() ? " (file now empty, deleted)" : r.emptied() ? " (tag now empty)" : "") + fails;
+            }
+        } catch (IllegalStateException e) {
+            tagFail(player, body, e.getMessage());
+            return;
+        } catch (Exception e) {
+            LOG.error("Data Workbench: writing tag {} failed", tag, e);
+            tagFail(player, body, "File error (see server log).");
+            return;
+        }
+
+        if (!skipped.isEmpty())
+            LOG.warn("Data Workbench: tag {} skipped {}", tag, skipped);
+
+        LOG.info("Data Workbench: {} by {}", what, player.getGameProfile().getName());
+        String message = what;
+        afterWrite(player, body, (ok, tail) -> {
+            JsonObject o = new JsonObject();
+            o.addProperty("ok", ok);
+            o.addProperty("saved", true);
+            o.addProperty("message", message + tail + ".");
+            tagReply(player, body, o, false);
+        });
+    }
+
+    /**
+     * Replace in recipes: body {@code {registry: item, tag, all: true | items: [ids], preview, target, mode, item?}}. The
+     * items must be live members of the tag. A preview only counts ({@code repPreview}); otherwise every matching recipe
+     * is written as an override at its own id (so Undo per recipe works) and the game reloads once.
+     */
+    private static void tagReplace(ServerPlayer player, Request request) {
+        JsonObject body = body(request);
+
+        if (!"item".equals(text(body, "mode")))
+            body.addProperty("mode", "tag");
+
+        if (!TagWorkbench.REGISTRY_ITEM.equals(registryOf(body))) {
+            tagFail(player, body, "Recipes name items, so Replace in recipes works on item tags only.");
+            return;
+        }
+
+        if (!DataWorkbench.mayEdit(player)) {
+            tagFail(player, body, "You need permission level " + ServerConfig.dataWorkbenchPermission() + " to save files.");
+            return;
+        }
+
+        if (DataWorkbench.isReloading()) {
+            tagFail(player, body, "A reload is still running; try again in a moment.");
+            return;
+        }
+
+        DataWorkbench.Target target = DataWorkbench.Target.byId(text(body, "target"));
+
+        if (target == null || !target.available()) {
+            tagFail(player, body, "That output is not available here.");
+            return;
+        }
+
+        ResourceLocation tag = tagId(text(body, "tag"));
+
+        if (tag == null) {
+            tagFail(player, body, "Bad tag id: " + text(body, "tag") + " (like c:crops/coffee).");
+            return;
+        }
+
+        body.addProperty("tag", tag.toString());
+        var server = player.server;
+        boolean preview = body.has("preview") && body.get("preview").isJsonPrimitive() && body.get("preview").getAsBoolean();
+        java.util.Set<ResourceLocation> members = TagWorkbench.memberIds(server, TagWorkbench.REGISTRY_ITEM, tag);
+        java.util.Set<ResourceLocation> items = new java.util.LinkedHashSet<>();
+
+        if (body.has("all") && body.get("all").isJsonPrimitive() && body.get("all").getAsBoolean())
+            items.addAll(members);
+        else
+            for (ResourceLocation id : idList(body, "items"))
+                if (members.contains(id))
+                    items.add(id);
+
+        if (items.isEmpty()) {
+            tagFail(player, body, "The tag has no members in the game yet: add items and let it reload first.");
+            return;
+        }
+
+        if (items.size() > TagWorkbench.MAX_IDS) {
+            tagFail(player, body, "The tag has " + items.size() + " members, too many to swap in recipes (max " + TagWorkbench.MAX_IDS + ").");
+            return;
+        }
+
+        TagReplace.Plan plan = TagReplace.plan(server, tag, items);
+        String notes = (plan.failed() > 0 ? "; " + plan.failed() + " left out (the rewrite does not decode)" : "")
+                + (plan.selfResult() > 0 ? "; " + plan.selfResult() + " left out (they make one of the items)" : "")
+                + (plan.matched() - plan.failed() > TagReplace.CAP ? "; only the first " + TagReplace.CAP + " are done now, run it again for the rest" : "");
+
+        if (preview) {
+            JsonObject o = new JsonObject();
+            o.addProperty("ok", true);
+            o.addProperty("repPreview", plan.ids().size());
+            o.addProperty("message", plan.ids().isEmpty() ? "No recipe names these items" + notes + "."
+                    : plan.ids().size() + " recipe" + (plan.ids().size() == 1 ? "" : "s") + " will change to take #" + tag + notes + ". Click again to confirm.");
+            tagReply(player, body, o, false);
+            return;
+        }
+
+        if (plan.ids().isEmpty()) {
+            tagFail(player, body, "No recipe names these items" + notes + ".");
+            return;
+        }
+
+        int written = 0;
+
+        for (int i = 0; i < plan.ids().size(); i++) {
+            try {
+                RecipeWorkbench.save(server, target, plan.ids().get(i), plan.json().get(i));
+                written++;
+            } catch (Exception e) {
+                LOG.error("Data Workbench: replacing in recipe {} failed", plan.ids().get(i), e);
+            }
+        }
+
+        if (written == 0) {
+            tagFail(player, body, "File error (see server log).");
+            return;
+        }
+
+        String what = "Replaced the items with #" + tag + " in " + written + " recipe" + (written == 1 ? "" : "s") + " (" + target.label + ")";
+        LOG.info("Data Workbench: {} by {}", what, player.getGameProfile().getName());
+        int count = written;
+        afterWrite(player, body, (ok, tail) -> {
+            JsonObject o = new JsonObject();
+            o.addProperty("ok", ok);
+            o.addProperty("repDone", count);
+            o.addProperty("message", what + tail + notes + ".");
+            tagReply(player, body, o, false);
+        });
     }
 
     // ---- broken recipes ----

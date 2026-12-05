@@ -22,6 +22,7 @@ import dev.watdafawx.foxstweaks.client.DataWorkbenchPrefs;
 import dev.watdafawx.foxstweaks.client.DataWorkbenchScreen;
 import dev.watdafawx.foxstweaks.client.HologramEditorScale;
 import dev.watdafawx.foxstweaks.client.FoxsTweaksKeys;
+import dev.watdafawx.foxstweaks.datawb.MarketWorkbench;
 import net.darkhax.botanypots.common.impl.block.entity.AbstractBotanyPotBlockEntity;
 import net.darkhax.botanypots.common.impl.block.entity.BotanyPotBlockEntity;
 import net.minecraft.client.KeyMapping;
@@ -132,6 +133,19 @@ public final class DataWorkbenchCheck {
         STEPS.add(new Step(() -> Minecraft.getInstance().screen instanceof DataWorkbenchScreen s && s.devMissing() != null && !s.devWaiting(), run));
     }
 
+    private static boolean market;
+    private static String marketA = "";
+    private static String marketB = "";
+
+    private static net.minecraft.world.item.Item item(String id) {
+        return BuiltInRegistries.ITEM.get(ResourceLocation.parse(id));
+    }
+
+    /** The Market list is in and nothing is pending. */
+    private static void afterMarket(Consumer<Minecraft> run) {
+        STEPS.add(new Step(() -> Minecraft.getInstance().screen instanceof DataWorkbenchScreen s && s.devMarket() != null && !s.devWaiting(), run));
+    }
+
     /** The Broken list is in and nothing is pending. */
     private static void afterBroken(Consumer<Minecraft> run) {
         STEPS.add(new Step(() -> Minecraft.getInstance().screen instanceof DataWorkbenchScreen s && s.devBroken() != null && !s.devWaiting(), run));
@@ -165,6 +179,7 @@ public final class DataWorkbenchCheck {
 
     public static void install() {
         boolean kubejs = ModList.get().isLoaded("kubejs");
+        market = ModList.get().isLoaded("farmingforblockheads");
         defaultTarget = kubejs ? "kubejs" : ModList.get().isLoaded("openloader") ? "openloader" : ModList.get().isLoaded("paxi") ? "paxi" : "world";
         cleanFiles(Minecraft.getInstance());
         writeFixture(Minecraft.getInstance());
@@ -183,6 +198,17 @@ public final class DataWorkbenchCheck {
         });
         // The held item reaches the client a tick or two later, so the key is pressed in its own step.
         step(mc -> press(FoxsTweaksKeys.OPEN_DATA_WORKBENCH));
+
+        // Pack mode: with the TNP pack's coffee mods in run-datawb/mods, Croptopia's many seeds make c:seeds too big for the
+        // vanilla suggestion steps, so only the real-pack steps run (copy the jars in for that run, take them out again after).
+        if (packMode()) {
+            afterReply(mc -> check("pack mode: workbench opened", wb(mc).devData() != null, "no data"));
+            packSteps();
+            step(DataWorkbenchCheck::finish);
+            NeoForge.EVENT_BUS.addListener(DataWorkbenchCheck::onTick);
+            return;
+        }
+
         afterReply(mc -> {
             var s = wb(mc);
             var d = s.devData();
@@ -613,6 +639,88 @@ public final class DataWorkbenchCheck {
             s.devTab(2);
         });
         afterRecipe(mc -> { });
+        // ---- market (only with Farming for Blockheads in run-datawb/mods) ----
+        if (market) {
+            step(mc -> wb(mc).devTab(5));
+            afterMarket(mc -> {
+                var s = wb(mc);
+                check("market list has no error", !s.devMarket().has("error"), String.valueOf(s.devMarket()));
+                check("market lists unsold plants", s.devMarketIds().size() >= 2, s.devMarketIds().toString());
+                check("market knows FFB's categories", s.devMarket().getAsJsonArray("categories").size() >= 4, String.valueOf(s.devMarket().get("categories")));
+
+                if (s.devMarketIds().size() < 2)
+                    return;
+
+                marketA = s.devMarketIds().get(0);
+                marketB = s.devMarketIds().get(1);
+                serverCheck(mc, "unsold item has no market entry yet", p -> p.server.getRecipeManager().byKey(MarketWorkbench.recipeId(item(marketA))).isEmpty());
+                shot("datawb-market-1-unsold");
+                check("row Add clicks", s.devMarketClick(marketA), "row not found");
+                check("Add waits for the server", s.devWaiting(), "not waiting");
+            });
+            afterMarket(mc -> {
+                var s = wb(mc);
+                ResourceLocation id = MarketWorkbench.recipeId(item(marketA));
+                check("Add reports and reloads", s.devStatus().startsWith("Added 1 item") && s.devStatus().contains("reloaded"), s.devStatus());
+                String json = String.valueOf(readText(file(mc, "kubejs", id)));
+                check("recipe file is a market recipe", json.contains("farmingforblockheads:market") && json.contains("foxstweaks:workbench")
+                        && json.contains("neoforge:item_exists") && json.contains("minecraft:emerald"), json);
+                check("preset file written", Files.isRegularFile(mc.gameDirectory.toPath().resolve("kubejs/data/foxstweaks/market_presets/workbench.json")), "missing");
+                serverCheck(mc, "server loads the market recipe", p -> p.server.getRecipeManager().byKey(id)
+                        .map(h -> "farmingforblockheads:market".equals(String.valueOf(BuiltInRegistries.RECIPE_TYPE.getKey(h.value().getType())))).orElse(false));
+                check("added item left the unsold list", !s.devMarketIds().contains(marketA), s.devMarketIds().toString());
+                shot("datawb-market-2-added");
+                // Add all: first press arms, second sends (search narrows it to marketB).
+                s.devMarketSearch(marketB);
+            });
+            afterMarket(mc -> {
+                var s = wb(mc);
+                check("search narrows the list", s.devMarketIds().contains(marketB) && s.devMarketIds().size() <= 3, s.devMarketIds().toString());
+                s.devMarketAddAll();
+                check("first Add all press only arms", !s.devWaiting() && String.valueOf(s.devMarketAddAllLabel()).startsWith("Confirm"), s.devMarketAddAllLabel());
+                s.devMarketAddAll();
+                check("second press sends", s.devWaiting(), "not waiting");
+            });
+            afterMarket(mc -> {
+                var s = wb(mc);
+                check("Add all reports and reloads", s.devStatus().startsWith("Added ") && s.devStatus().contains("reloaded"), s.devStatus());
+                serverCheck(mc, "Add all entry is live", p -> p.server.getRecipeManager().byKey(MarketWorkbench.recipeId(item(marketB))).isPresent());
+                s.devMarketSearch("");
+                s.devMarketMode("sold");
+            });
+            afterMarket(mc -> {
+                var s = wb(mc);
+                check("Sold list shows what we added", s.devMarketIds().contains(marketA) && s.devMarketIds().contains(marketB), "sold list lacks our entries");
+                s.devMarketScrollTo(marketA);
+                shot("datawb-market-3-sold");
+                check("row Remove clicks", s.devMarketClick(marketA), "row not found");
+            });
+            afterMarket(mc -> {
+                var s = wb(mc);
+                ResourceLocation id = MarketWorkbench.recipeId(item(marketA));
+                check("Remove reports and reloads", s.devStatus().startsWith("Removed 1 item") && s.devStatus().contains("reloaded"), s.devStatus());
+                check("our file deleted", !Files.exists(file(mc, "kubejs", id)), "still there");
+                serverCheck(mc, "entry gone from the server", p -> p.server.getRecipeManager().byKey(id).isEmpty());
+                check("Sold list dropped it", !s.devMarketIds().contains(marketA), "still listed");
+                // Remove marketB the same way, then back to Unsold: both are candidates again.
+                s.devMarketScrollTo(marketB);
+                check("second Remove clicks", s.devMarketClick(marketB), "row not found");
+            });
+            afterMarket(mc -> {
+                var s = wb(mc);
+                serverCheck(mc, "second entry gone from the server", p -> p.server.getRecipeManager().byKey(MarketWorkbench.recipeId(item(marketB))).isEmpty());
+                s.devMarketMode("unsold");
+            });
+            afterMarket(mc -> {
+                var s = wb(mc);
+                check("removed items are unsold again", s.devMarketIds().contains(marketA) && s.devMarketIds().contains(marketB), "not back in the list");
+                s.devTab(2);
+            });
+            afterRecipe(mc -> { });
+        }
+
+        tagSteps();
+
         for (int scale = 2; scale <= 4; scale++) {
             final int gui = scale;
             step(mc -> {
@@ -673,6 +781,38 @@ public final class DataWorkbenchCheck {
                 check("GUI " + gui + " broken layout fits", s.devLayoutProblems().isEmpty(), s.devLayoutProblems().toString());
             });
             step(mc -> shot("datawb-gui" + gui + "-broken"));
+
+            if (market) {
+                step(mc -> wb(mc).devTab(5));
+                afterMarket(mc -> check("GUI " + gui + " market layout fits", wb(mc).devLayoutProblems().isEmpty(), wb(mc).devLayoutProblems().toString()));
+                step(mc -> shot("datawb-gui" + gui + "-market"));
+            }
+
+            step(mc -> {
+                wb(mc).devTab(6);
+                wb(mc).devTagItem("minecraft:wheat_seeds", "foxstweaks_check:seeds_all");
+            });
+            afterTags(mc -> {
+                var s = wb(mc);
+                check("GUI " + gui + " tags (suggest) layout fits", s.devLayoutProblems().isEmpty(), s.devLayoutProblems().toString());
+                shot("datawb-gui" + gui + "-tags");
+                s.devTagView(false);
+                check("GUI " + gui + " tags (members) layout fits", s.devLayoutProblems().isEmpty(), s.devLayoutProblems().toString());
+                if (gui == 2)
+                    s.devHoverTags(true);
+            });
+            step(mc -> { });
+            step(mc -> {
+                if (gui == 2)
+                    shot("datawb-gui" + gui + "-tags-hover");
+                DataWorkbenchScreen.devHover(-1, -1);
+                wb(mc).devTagOpen("minecraft:fishes");
+            });
+            afterTags(mc -> {
+                var s = wb(mc);
+                check("GUI " + gui + " tags (by tag) layout fits", s.devLayoutProblems().isEmpty(), s.devLayoutProblems().toString());
+                shot("datawb-gui" + gui + "-tags-bytag");
+            });
         }
         // Own GUI scale: the game stays at 4, the workbench picks its own through the settings panel.
         step(mc -> {
@@ -799,6 +939,26 @@ public final class DataWorkbenchCheck {
             Files.writeString(dir.resolve("no_mod.json"), """
                     {"type":"minecraft:crafting_shapeless","ingredients":[{"item":"nosuchmod:thing"}],"result":{"id":"minecraft:stick"}}
                     """, StandardCharsets.UTF_8);
+            // Replace in recipes: a recipe naming a seed, one with it inside an alternatives array, one that makes a seed (left alone).
+            Files.writeString(dir.resolve("rep_a.json"), """
+                    {"type":"minecraft:crafting_shapeless","ingredients":[{"item":"minecraft:beetroot_seeds"},{"item":"minecraft:stone"}],
+                     "result":{"id":"minecraft:cobblestone","count":1}}
+                    """, StandardCharsets.UTF_8);
+            Files.writeString(dir.resolve("rep_b.json"), """
+                    {"type":"minecraft:crafting_shapeless","ingredients":[[{"item":"minecraft:melon_seeds"},{"item":"minecraft:pumpkin_seeds"}],{"item":"minecraft:dirt"}],
+                     "result":{"id":"minecraft:gravel","count":1}}
+                    """, StandardCharsets.UTF_8);
+            Files.writeString(dir.resolve("rep_self.json"), """
+                    {"type":"minecraft:crafting_shapeless","ingredients":[{"item":"minecraft:wheat_seeds"},{"item":"minecraft:stone"}],
+                     "result":{"id":"minecraft:wheat_seeds","count":2}}
+                    """, StandardCharsets.UTF_8);
+            // A tag of ours with entries that are not plain ids: a tag reference and an optional entry.
+            Path tags = mc.gameDirectory.toPath().resolve(BROKEN_DIR).resolve("tags/item");
+            Files.createDirectories(tags);
+            Files.writeString(tags.resolve("compound.json"), """
+                    {"foxstweaks_workbench":true,"replace":false,
+                     "values":["minecraft:torchflower_seeds","#minecraft:fishes",{"id":"minecraft:pitcher_pod","required":false}]}
+                    """, StandardCharsets.UTF_8);
             Files.writeString(dir.resolve("typo.json"), """
                     {"type":"minecraft:crafting_shapeless","ingredients":[{"item":"minecraft:diamnod"},{"item":"minecraft:dirt"}],
                      "result":{"id":"minecraft:emerald"}}
@@ -808,9 +968,371 @@ public final class DataWorkbenchCheck {
         }
     }
 
+    private static final String SEEDS_TAG = "foxstweaks_check:seeds_all";
+    private static final String FISH_TAG = "kubejs/data/minecraft/tags/item/fishes.json";
+
+    /** The Tags tab's detail has arrived and nothing is pending. */
+    private static void afterTags(Consumer<Minecraft> run) {
+        STEPS.add(new Step(() -> Minecraft.getInstance().screen instanceof DataWorkbenchScreen s && s.devTagDetail() != null && !s.devWaiting(), run));
+    }
+
+    private static Path tagFile(Minecraft mc, String tag) {
+        return tagFile(mc, tag, "item");
+    }
+
+    private static Path tagFile(Minecraft mc, String tag, String registry) {
+        ResourceLocation id = ResourceLocation.parse(tag);
+        return mc.gameDirectory.toPath().resolve("kubejs/data").resolve(id.getNamespace()).resolve("tags/" + registry).resolve(id.getPath() + ".json");
+    }
+
+    /** Whether the live server tag holds the item (false when the tag does not exist). */
+    private static boolean live(ServerPlayer p, String tag, String itemId) {
+        return item(itemId).builtInRegistryHolder().is(net.minecraft.tags.TagKey.create(Registries.ITEM, ResourceLocation.parse(tag)));
+    }
+
+    private static boolean liveBlock(String tag, String blockId) {
+        return BuiltInRegistries.BLOCK.get(ResourceLocation.parse(blockId)).builtInRegistryHolder()
+                .is(net.minecraft.tags.TagKey.create(Registries.BLOCK, ResourceLocation.parse(tag)));
+    }
+
+    private static final String COMPOUND_TAG = "foxstweaks_check:compound";
+    private static final String LOGS_TAG = "foxstweaks_check:logs_all";
+    private static final String COFFEE_TAG = "c:crops/coffee";
+    private static final ResourceLocation REP_A = ResourceLocation.parse("foxstweaks_check:rep_a");
+    private static final ResourceLocation REP_B = ResourceLocation.parse("foxstweaks_check:rep_b");
+    private static final ResourceLocation REP_SELF = ResourceLocation.parse("foxstweaks_check:rep_self");
+
+    /** True when the live recipe's first ingredient accepts the item. */
+    private static boolean takes(ServerPlayer p, ResourceLocation recipe, int ingredient, String itemId) {
+        return p.server.getRecipeManager().byKey(recipe).map(h -> h.value().getIngredients().get(ingredient).test(new ItemStack(item(itemId)))).orElse(false);
+    }
+
+    /** Tags tab: unify three seeds, remove a foreign member, undo both. */
+    private static void tagSteps() {
+        step(mc -> wb(mc).devTab(6));
+        step(mc -> wb(mc).devTagItem("minecraft:wheat_seeds", SEEDS_TAG));
+        afterTags(mc -> {
+            var s = wb(mc);
+            check("tag item reply has no error", !s.devTagDetail().has("error"), String.valueOf(s.devTagDetail()));
+            check("item mode is on", s.devTagItemMode(), "by tag");
+            var sug = s.devTagSuggestions();
+            check("suggestions list the other seeds", sug.contains("minecraft:beetroot_seeds") && sug.contains("minecraft:melon_seeds"), sug.toString());
+            check("suggestions are capped at 30", sug.size() <= 30, String.valueOf(sug.size()));
+            check("suggestion reasons are present", s.devTagDetail().getAsJsonArray("suggestions").get(1).getAsJsonObject().has("reason"), "no reason");
+            check("item shows its own tags", !s.devTagItemTags().isEmpty(), s.devTagItemTags().toString());
+            check("name suggestions offered", !s.devTagNames().isEmpty(), s.devTagNames().toString());
+            check("the typed target is kept", SEEDS_TAG.equals(s.devTagText()), s.devTagText());
+            check("target tag does not exist yet", s.devTagMembers().isEmpty(), s.devTagMembers().toString());
+            check("self is pre-checked", s.devTagChecked("minecraft:wheat_seeds"), "not checked");
+            check("check beetroot", s.devTagCheck("minecraft:beetroot_seeds"), "row not found");
+            check("check melon", s.devTagCheck("minecraft:melon_seeds"), "row not found");
+            check("three items checked", s.devTagCheckedCount() == 3, String.valueOf(s.devTagCheckedCount()));
+            check("Add label counts them", String.valueOf(s.devTagAddLabel()).contains("3"), s.devTagAddLabel());
+            shot("datawb-tags-1-suggest");
+            s.devTagAdd();
+            check("Add waits for the server", s.devWaiting(), "not waiting");
+        });
+        afterTags(mc -> {
+            var s = wb(mc);
+            check("Add reports", s.devStatus().contains("added 3"), s.devStatus());
+            String json = String.valueOf(readText(tagFile(mc, SEEDS_TAG)));
+            check("tag file has the marker and all three values", json.contains("foxstweaks_workbench") && json.contains("minecraft:wheat_seeds")
+                    && json.contains("minecraft:beetroot_seeds") && json.contains("minecraft:melon_seeds"), json);
+            serverCheck(mc, "server tag has wheat seeds", p -> live(p, SEEDS_TAG, "minecraft:wheat_seeds"));
+            serverCheck(mc, "server tag has beetroot seeds", p -> live(p, SEEDS_TAG, "minecraft:beetroot_seeds"));
+            serverCheck(mc, "server tag has melon seeds", p -> live(p, SEEDS_TAG, "minecraft:melon_seeds"));
+            serverCheck(mc, "server tag lacks pumpkin seeds", p -> !live(p, SEEDS_TAG, "minecraft:pumpkin_seeds"));
+            s.devTagView(false);
+            var m = s.devTagMembers();
+            check("members view lists the three", m.size() == 3 && m.contains("minecraft:melon_seeds"), m.toString());
+            shot("datawb-tags-2-members");
+            // Remove one of our members with its own button.
+            check("member Remove clicks", s.devTagRowButton("minecraft:melon_seeds"), "row not found");
+        });
+        afterTags(mc -> {
+            var s = wb(mc);
+            String json = String.valueOf(readText(tagFile(mc, SEEDS_TAG)));
+            check("our member removal rewrites the file", !json.contains("melon_seeds") && json.contains("beetroot_seeds"), json);
+            serverCheck(mc, "melon seeds left the server tag", p -> !live(p, SEEDS_TAG, "minecraft:melon_seeds"));
+            check("members view dropped it", !s.devTagMembers().contains("minecraft:melon_seeds"), s.devTagMembers().toString());
+            // By tag: remove a foreign (vanilla) member through the file's remove array.
+            s.devTagOpen("minecraft:fishes");
+        });
+        afterTags(mc -> {
+            var s = wb(mc);
+            check("by tag lists vanilla members", s.devTagMembers().contains("minecraft:cod"), s.devTagMembers().toString());
+            serverCheck(mc, "cod is in fishes before", p -> live(p, "minecraft:fishes", "minecraft:cod"));
+            shot("datawb-tags-3-bytag");
+            check("foreign Remove clicks", s.devTagRowButton("minecraft:cod"), "row not found");
+        });
+        afterTags(mc -> {
+            var s = wb(mc);
+            String json = String.valueOf(readText(mc.gameDirectory.toPath().resolve(FISH_TAG)));
+            check("file has cod in remove, not values", json.contains("\"remove\"") && json.contains("minecraft:cod"), json);
+            serverCheck(mc, "cod left the live fishes tag", p -> !live(p, "minecraft:fishes", "minecraft:cod"));
+            serverCheck(mc, "salmon stays in fishes", p -> live(p, "minecraft:fishes", "minecraft:salmon"));
+            check("Undo clicks", s.devTagUndo(), "no active Undo");
+        });
+        afterTags(mc -> {
+            check("Undo deleted the fishes file", !Files.exists(mc.gameDirectory.toPath().resolve(FISH_TAG)), "still there");
+            serverCheck(mc, "cod is back in fishes", p -> live(p, "minecraft:fishes", "minecraft:cod"));
+            wb(mc).devTagOpen(SEEDS_TAG);
+        });
+        afterTags(mc -> {
+            var s = wb(mc);
+            check("our tag opens with its members", s.devTagMembers().contains("minecraft:beetroot_seeds"), s.devTagMembers().toString());
+            check("Undo on our tag clicks", s.devTagUndo(), "no active Undo");
+        });
+        afterTags(mc -> {
+            var s = wb(mc);
+            // A tag we created is not deleted (vanilla would keep its old members until restart): it becomes an empty replacing marker.
+            String json = String.valueOf(readText(tagFile(mc, SEEDS_TAG)));
+            check("Undo left an empty replacing marker for our tag", json.contains("foxstweaks_workbench") && json.contains("\"replace\": true")
+                    && json.contains("\"values\": []") && !json.contains("beetroot"), json);
+            serverCheck(mc, "reload rebound the tag empty: wheat seeds left it", p -> !live(p, SEEDS_TAG, "minecraft:wheat_seeds"));
+            serverCheck(mc, "reload rebound the tag empty: beetroot seeds left it", p -> !live(p, SEEDS_TAG, "minecraft:beetroot_seeds"));
+            check("members view empty", s.devTagMembers().isEmpty(), s.devTagMembers().toString());
+            check("Undo is off on an empty marker", !s.devTagUndoActive(), "active");
+            s.devTagQuery("seeds_all");
+        });
+        step(mc -> { });
+        step(mc -> { });
+        STEPS.add(new Step(() -> Minecraft.getInstance().screen instanceof DataWorkbenchScreen s && s.devTags() != null, mc -> {
+            var s = wb(mc);
+            check("tag list answered", s.devTags() != null, "no list");
+            check("tag search finds our emptied tag", s.devTagIds().contains(SEEDS_TAG), s.devTagIds().toString());
+            boolean emptied = false;
+            for (JsonElement e : s.devTags().getAsJsonArray("rows"))
+                if (SEEDS_TAG.equals(str(e.getAsJsonObject(), "tag")))
+                    emptied = e.getAsJsonObject().has("emptied") && e.getAsJsonObject().get("count").getAsInt() == 0;
+            check("list shows it as empty", emptied, s.devTags().toString());
+            s.devTagQuery("");
+        }));
+        compoundSteps();
+        replaceSteps();
+        blockSteps();
+    }
+
+    private static boolean packMode() {
+        return ModList.get().isLoaded("actuallyadditions") && ModList.get().isLoaded("croptopia") && ModList.get().isLoaded("tropicraft");
+    }
+
+    /** A file with a #tag reference and an {id, required} entry: both survive saves, the reference is a removable row. */
+    private static void compoundSteps() {
+        step(mc -> wb(mc).devTagOpen(COMPOUND_TAG));
+        afterTags(mc -> {
+            var s = wb(mc);
+            var m = s.devTagMembers();
+            check("tag reference is a #ns:tag row first", !m.isEmpty() && m.get(0).equals("#minecraft:fishes"), m.toString());
+            check("members include the referenced tag's items and both plain entries", m.contains("minecraft:cod") && m.contains("minecraft:torchflower_seeds") && m.contains("minecraft:pitcher_pod"), m.toString());
+            s.devTagView(false);
+            shot("datawb-tags-4-compound");
+            s.devTagItem("minecraft:melon_seeds", COMPOUND_TAG);
+        });
+        afterTags(mc -> {
+            var s = wb(mc);
+            check("melon seeds pre-checked", s.devTagChecked("minecraft:melon_seeds"), "not checked");
+            s.devTagAdd();
+        });
+        afterTags(mc -> {
+            String json = String.valueOf(readText(tagFile(mc, COMPOUND_TAG)));
+            check("save kept the tag reference and the optional entry", json.contains("#minecraft:fishes") && json.contains("\"required\": false")
+                    && json.contains("melon_seeds"), json);
+            wb(mc).devTagOpen(COMPOUND_TAG);
+        });
+        afterTags(mc -> {
+            var s = wb(mc);
+            check("reference row Remove clicks", s.devTagRowButton("#minecraft:fishes"), "row not found");
+        });
+        afterTags(mc -> {
+            var s = wb(mc);
+            String json = String.valueOf(readText(tagFile(mc, COMPOUND_TAG)));
+            check("removing the reference keeps the rest", !json.contains("#minecraft:fishes") && json.contains("\"required\": false") && json.contains("melon_seeds"), json);
+            check("reference row gone", !s.devTagMembers().contains("#minecraft:fishes"), s.devTagMembers().toString());
+            check("Undo on the compound tag clicks", s.devTagUndo(), "no active Undo");
+        });
+        afterTags(mc -> {
+            String json = String.valueOf(readText(tagFile(mc, COMPOUND_TAG)));
+            check("Undo of a pre-existing tag of ours leaves an empty marker", json.contains("\"replace\": true") && !json.contains("melon"), json);
+        });
+    }
+
+    /** Unify three seeds, then rewrite the recipes that name them to take the tag. */
+    private static void replaceSteps() {
+        step(mc -> wb(mc).devTagItem("minecraft:wheat_seeds", SEEDS_TAG));
+        afterTags(mc -> {
+            var s = wb(mc);
+            check("check beetroot for the replace run", s.devTagCheck("minecraft:beetroot_seeds"), "row not found");
+            check("check melon for the replace run", s.devTagCheck("minecraft:melon_seeds"), "row not found");
+            s.devTagAdd();
+        });
+        afterTags(mc -> {
+            var s = wb(mc);
+            String json = String.valueOf(readText(tagFile(mc, SEEDS_TAG)));
+            check("a later Save merges into the marker (replace stays on)", json.contains("\"replace\": true") && json.contains("wheat_seeds") && json.contains("melon_seeds"), json);
+            serverCheck(mc, "seeds are live in the tag again", p -> live(p, SEEDS_TAG, "minecraft:melon_seeds"));
+            serverCheck(mc, "rep_a takes only beetroot seeds before", p -> takes(p, REP_A, 0, "minecraft:beetroot_seeds") && !takes(p, REP_A, 0, "minecraft:melon_seeds"));
+            s.devTagView(false);
+            check("Replace in recipes is on", s.devTagReplaceEnabled(), "disabled");
+            shot("datawb-tags-5-replace");
+            s.devTagReplace();
+        });
+        afterTags(mc -> {
+            var s = wb(mc);
+            // The pack's own mods may have more recipes that name these seeds: the two fixtures are the minimum, the one that makes a seed is left out.
+            check("preview counts at least the two fixture recipes", s.devTagRepCount() >= 2, s.devStatus() + " / " + s.devTagRepCount());
+            check("preview says so and leaves the seed-making recipe out", s.devStatus().contains(" recipes will change") && s.devStatus().contains("make one of the items"), s.devStatus());
+            check("button asks to confirm", String.valueOf(s.devTagReplaceLabel()).startsWith("Confirm (" + s.devTagRepCount()), s.devTagReplaceLabel());
+            serverCheck(mc, "preview wrote nothing", p -> takes(p, REP_A, 0, "minecraft:beetroot_seeds") && !takes(p, REP_A, 0, "minecraft:melon_seeds"));
+            s.devTagReplace();
+            check("second click waits for the server", s.devWaiting(), "not waiting");
+        });
+        afterTags(mc -> {
+            var s = wb(mc);
+            check("replace reports and reloads", s.devStatus().startsWith("Replaced the items with #") && s.devStatus().contains("reloaded"), s.devStatus());
+            String store = String.valueOf(readText(mc.gameDirectory.toPath().resolve(STORE)));
+            check("store holds both overrides with the tag", store.contains("foxstweaks_check:rep_a") && store.contains("foxstweaks_check:rep_b")
+                    && store.contains("\"tag\": \"" + SEEDS_TAG + "\"") && !store.contains("rep_self"), store);
+            serverCheck(mc, "rep_a now takes melon seeds (any member)", p -> takes(p, REP_A, 0, "minecraft:melon_seeds") && takes(p, REP_A, 0, "minecraft:wheat_seeds"));
+            serverCheck(mc, "rep_b alternatives array rewritten", p -> takes(p, REP_B, 0, "minecraft:beetroot_seeds") && takes(p, REP_B, 0, "minecraft:pumpkin_seeds"));
+            serverCheck(mc, "the recipe that makes a seed is untouched", p -> !takes(p, REP_SELF, 0, "minecraft:melon_seeds") && takes(p, REP_SELF, 0, "minecraft:wheat_seeds"));
+            serverCheck(mc, "stone ingredient untouched", p -> takes(p, REP_A, 1, "minecraft:stone") && !takes(p, REP_A, 1, "minecraft:melon_seeds"));
+            // Undo per recipe, through the recipe save path's own undo.
+            serverCheck(mc, "per-recipe undo works", p -> {
+                try {
+                    boolean all = true;
+
+                    for (String id : new java.util.ArrayList<>(dev.watdafawx.foxstweaks.datawb.RecipeWorkbench.ownEdits(p.server).keySet()))
+                        all &= dev.watdafawx.foxstweaks.datawb.RecipeWorkbench.undo(p.server, dev.watdafawx.foxstweaks.datawb.DataWorkbench.Target.KUBEJS, ResourceLocation.parse(id));
+
+                    return all;
+                } catch (IOException e) {
+                    return false;
+                }
+            });
+            check("undo emptied the store", !String.valueOf(readText(mc.gameDirectory.toPath().resolve(STORE))).contains("foxstweaks_check:rep_"), "still listed");
+            check("Undo the seeds tag", s.devTagUndo(), "no active Undo");
+        });
+        afterTags(mc -> { });
+    }
+
+    /** Block tags: switch the registry, unify two log blocks, undo, browse a vanilla block tag. */
+    private static void blockSteps() {
+        step(mc -> {
+            var s = wb(mc);
+            check("registry switch starts on Items", "Items".equals(s.devTagRegistryLabel()), s.devTagRegistryLabel());
+            s.devTagToggleRegistry();
+            check("registry switch now says Blocks", "Blocks".equals(s.devTagRegistryLabel()), s.devTagRegistryLabel());
+            s.devTagItem("minecraft:oak_log", LOGS_TAG);
+        });
+        afterTags(mc -> {
+            var s = wb(mc);
+            check("block reply has no error", !s.devTagDetail().has("error"), String.valueOf(s.devTagDetail()));
+            check("block reply is for the block registry", "block".equals(str(s.devTagDetail(), "registry")), String.valueOf(s.devTagDetail().get("registry")));
+            var sug = s.devTagSuggestions();
+            check("block suggestions share name words", sug.contains("minecraft:stripped_oak_log"), sug.toString());
+            check("block suggestions list blocks with their tags", s.devTagItemTags().contains("minecraft:logs") || s.devTagItemTags().contains("minecraft:oak_logs"), s.devTagItemTags().toString());
+            check("block self is pre-checked", s.devTagChecked("minecraft:oak_log"), "not checked");
+            check("check stripped oak log", s.devTagCheck("minecraft:stripped_oak_log"), "row not found");
+            check("Replace in recipes is off for blocks", !s.devTagReplaceEnabled(), "enabled");
+            shot("datawb-tags-6-blocks");
+            s.devTagAdd();
+        });
+        afterTags(mc -> {
+            var s = wb(mc);
+            String json = String.valueOf(readText(tagFile(mc, LOGS_TAG, "block")));
+            check("block tag file is under tags/block", json.contains("foxstweaks_workbench") && json.contains("minecraft:oak_log") && json.contains("minecraft:stripped_oak_log"), json);
+            check("no item tag file was written", !Files.exists(tagFile(mc, LOGS_TAG, "item")), "item file exists");
+            serverCheck(mc, "server block tag has oak log", p -> liveBlock(LOGS_TAG, "minecraft:oak_log"));
+            serverCheck(mc, "server block tag has stripped oak log", p -> liveBlock(LOGS_TAG, "minecraft:stripped_oak_log"));
+            s.devTagView(false);
+            check("block members listed", s.devTagMembers().size() == 2, s.devTagMembers().toString());
+            check("block member Remove clicks", s.devTagRowButton("minecraft:stripped_oak_log"), "row not found");
+        });
+        afterTags(mc -> {
+            var s = wb(mc);
+            serverCheck(mc, "removed block left the server tag", p -> !liveBlock(LOGS_TAG, "minecraft:stripped_oak_log") && liveBlock(LOGS_TAG, "minecraft:oak_log"));
+            check("Undo the block tag", s.devTagUndo(), "no active Undo");
+        });
+        afterTags(mc -> {
+            String json = String.valueOf(readText(tagFile(mc, LOGS_TAG, "block")));
+            check("block Undo leaves an empty marker", json.contains("\"replace\": true") && json.contains("\"values\": []"), json);
+            serverCheck(mc, "block tag is empty after the reload", p -> !liveBlock(LOGS_TAG, "minecraft:oak_log"));
+            wb(mc).devTagOpen("minecraft:logs");
+        });
+        afterTags(mc -> {
+            var s = wb(mc);
+            check("By tag lists a vanilla block tag's blocks", s.devTagMembers().contains("minecraft:oak_log"), s.devTagMembers().toString());
+            shot("datawb-tags-7-blocks-bytag");
+            s.devTagToggleRegistry();
+            check("registry switch back to Items", "Items".equals(s.devTagRegistryLabel()), s.devTagRegistryLabel());
+        });
+        step(mc -> { });
+    }
+
+    /** Real mods from the pack (only with their jars in run-datawb/mods): coffee beans from three mods. */
+    private static void packSteps() {
+        step(mc -> wb(mc).devTab(6));
+        step(mc -> wb(mc).devTagItem("actuallyadditions:coffee_beans", COFFEE_TAG));
+        afterTags(mc -> {
+            var s = wb(mc);
+            var sug = s.devTagSuggestions();
+            check("pack: Croptopia's coffee beans suggested for AA's", sug.contains("croptopia:coffee_beans"), sug.toString());
+            check("pack: Tropicraft's raw coffee bean suggested", sug.contains("tropicraft:raw_coffee_bean"), sug.toString());
+            check("pack: names offer a coffee tag", s.devTagNames().stream().anyMatch(n -> n.contains("coffee")), s.devTagNames().toString());
+            s.devTagCheck("croptopia:coffee_beans");
+            s.devTagCheck("tropicraft:raw_coffee_bean");
+            shot("datawb-tags-8-pack-coffee");
+            s.devTagAdd();
+        });
+        afterTags(mc -> {
+            serverCheck(mc, "pack: AA beans under c:crops/coffee", p -> live(p, COFFEE_TAG, "actuallyadditions:coffee_beans"));
+            serverCheck(mc, "pack: Croptopia beans under c:crops/coffee", p -> live(p, COFFEE_TAG, "croptopia:coffee_beans"));
+            serverCheck(mc, "pack: Tropicraft beans under c:crops/coffee", p -> live(p, COFFEE_TAG, "tropicraft:raw_coffee_bean"));
+            check("pack: Undo the coffee tag", wb(mc).devTagUndo(), "no active Undo");
+        });
+        afterTags(mc -> serverCheck(mc, "pack: coffee tag empty after Undo", p -> !live(p, COFFEE_TAG, "croptopia:coffee_beans")));
+
+        if (!market)
+            return;
+
+        step(mc -> {
+            wb(mc).devTab(5);
+            wb(mc).devMarketSearch("coffee");
+        });
+        afterMarket(mc -> {
+            var s = wb(mc);
+            check("pack market: AA coffee beans are unsold", s.devMarketIds().contains("actuallyadditions:coffee_beans"), s.devMarketIds().toString());
+            serverCheck(mc, "pack market: no recipe for them yet", p -> p.server.getRecipeManager().byKey(MarketWorkbench.recipeId(item("actuallyadditions:coffee_beans"))).isEmpty());
+            check("pack market: row Add clicks", s.devMarketClick("actuallyadditions:coffee_beans"), "row not found");
+        });
+        afterMarket(mc -> {
+            var s = wb(mc);
+            ResourceLocation id = MarketWorkbench.recipeId(item("actuallyadditions:coffee_beans"));
+            serverCheck(mc, "pack market: server RecipeManager has the farmingforblockheads:market recipe", p -> p.server.getRecipeManager().byKey(id)
+                    .map(h -> "farmingforblockheads:market".equals(String.valueOf(BuiltInRegistries.RECIPE_TYPE.getKey(h.value().getType())))).orElse(false));
+            check("pack market: left the unsold list", !s.devMarketIds().contains("actuallyadditions:coffee_beans"), s.devMarketIds().toString());
+            s.devMarketSearch("");
+            s.devMarketMode("sold");
+            s.devMarketSearch("coffee");
+        });
+        afterMarket(mc -> {
+            var s = wb(mc);
+            check("pack market: Sold list has it", s.devMarketIds().contains("actuallyadditions:coffee_beans"), s.devMarketIds().toString());
+            check("pack market: Remove clicks", s.devMarketClick("actuallyadditions:coffee_beans"), "row not found");
+        });
+        afterMarket(mc -> {
+            var s = wb(mc);
+            serverCheck(mc, "pack market: recipe gone after Remove", p -> p.server.getRecipeManager().byKey(MarketWorkbench.recipeId(item("actuallyadditions:coffee_beans"))).isEmpty());
+            s.devMarketSearch("");
+            s.devMarketMode("unsold");
+        });
+        afterMarket(mc -> wb(mc).devTab(6));
+    }
+
     private static void cleanFiles(Minecraft mc) {
         Path game = mc.gameDirectory.toPath();
-        for (String rel : List.of(STORE, SCRIPT, FIXTURE, BROKEN_DIR, "kubejs/data/foxstweaks/recipe/workbench", "kubejs/data/botanypots/recipe/minecraft/crop/wheat.json",
+        for (String rel : List.of(STORE, SCRIPT, FIXTURE, BROKEN_DIR, "kubejs/data/foxstweaks/recipe/workbench", "kubejs/data/foxstweaks/market_presets",FISH_TAG,"kubejs/data/botanypots/recipe/minecraft/crop/wheat.json",
                 "config/openloader/packs/foxstweaks-workbench", "config/paxi/datapacks/foxstweaks-workbench"))
             delete(game.resolve(rel));
     }

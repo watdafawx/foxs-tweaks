@@ -163,7 +163,23 @@ public final class DataWorkbench {
         return abs.startsWith(game) ? game.relativize(abs).toString().replace('\\', '/') : abs.getFileName().toString();
     }
 
+    /** {@code data/<ns>/<dir>/<path>.json} under the target (same path safety as {@link #recipeFile}). */
+    public static Path dataFile(MinecraftServer server, Target target, String dir, ResourceLocation id) {
+        Path root = target.dataRoot(server).toAbsolutePath().normalize();
+        Path file = root.resolve(id.getNamespace()).resolve(dir).resolve(id.getPath() + ".json").toAbsolutePath().normalize();
+
+        if (!file.startsWith(root))
+            throw new IllegalArgumentException("Path leaves the data folder: " + id);
+
+        return file;
+    }
+
     public static void writeRecipe(MinecraftServer server, Target target, ResourceLocation id, JsonObject recipe) throws IOException {
+        writeData(server, target, "recipe", id, recipe);
+    }
+
+    /** Writes any data file ({@code recipe}, {@code market_presets}...) and, for a pack folder, its {@code pack.mcmeta}. */
+    public static void writeData(MinecraftServer server, Target target, String dir, ResourceLocation id, JsonObject json) throws IOException {
         Path packRoot = target.packRoot(server);
 
         if (packRoot != null) {
@@ -175,9 +191,9 @@ public final class DataWorkbench {
                         + ",\n    \"description\": \"Fox's Tweaks Data Workbench\"\n  }\n}\n", StandardCharsets.UTF_8);
         }
 
-        Path file = recipeFile(server, target, id);
+        Path file = dataFile(server, target, dir, id);
         Files.createDirectories(file.getParent());
-        Files.writeString(file, GSON.toJson(recipe) + "\n", StandardCharsets.UTF_8);
+        Files.writeString(file, GSON.toJson(json) + "\n", StandardCharsets.UTF_8);
     }
 
     public static boolean deleteRecipe(MinecraftServer server, Target target, ResourceLocation id) throws IOException {
@@ -264,6 +280,14 @@ public final class DataWorkbench {
         }
 
         recipes(server, stack, out);
+
+        if (MarketWorkbench.available()) {
+            try {
+                out.add("market", MarketWorkbench.inspect(server, stack.getItem()));
+            } catch (RuntimeException t) {
+                LOG.error("Data Workbench: market inspection failed", t);
+            }
+        }
 
         if (ModList.get().isLoaded("botanypots")) {
             try {
