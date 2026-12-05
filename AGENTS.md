@@ -133,7 +133,7 @@ quality-of-life features sharing a jar, among them:
 31. **Data Workbench** - `datawb/*`, `client/DataWorkbench{Screen,KeyHandler}`: a screen (key `open_data_workbench`, or
     `/foxstweaks workbench [item]`) that inspects an item (tags, block tags, recipes using/making it, Botany Pots crop and
     soil status), edits its Botany Pots crop, lists and fixes seeds/plants with no pot crop (Missing tab), and browses/edits recipes (what scripts and datapacks changed, added or
-    removed), writing KubeJS (default) or datapack files and reloading. See
+    removed), lists broken recipe files with suggested fixes (Broken tab), writing KubeJS (default) or datapack files and reloading (or, with Auto off, reminding to /reload). See
     [Data Workbench](#data-workbench-datawb-clientdataworkbenchscreen).
 
 **Every parent mod is optional.** The mod must load and behave correctly with either, both, or
@@ -1859,6 +1859,32 @@ screen class only inside the lambda, so a dedicated server never loads it.
   Missing tab lists them (not wheat seeds, no saplings by default), Edit opens poppy with the generator's suggestion,
   row Fix writes poppy, search + two-click Fix all writes dandelion. Layout of all four tabs at GUI 2/3/4 on
   1920x1080. Report `run-datawb/foxstweaks-datawb-check.txt`.
+- **Broken tab** (`datawb/BrokenRecipes`, actions `BROKEN_LIST` 11, `BROKEN_DETAIL` 12, `BROKEN_FIX` 13, reply kinds
+  `broken`/`brokenDetail`): every `recipe/*.json` (paths with a `_` segment skipped) that has no live recipe and fails
+  `Recipe.CONDITIONAL_CODEC` under our own `ConditionalOps` (condition context built from the live registries' tags: the
+  reload's own context is gone by then). Files whose conditions are off are not faults, and neither are files with
+  Bookshelf's `bookshelf:load_conditions` that fail (`LoadConditions.canLoad` by reflection; Botany Pots ships ~1000
+  compat crops gated that way, which all looked broken before). Scan cached per `RecipeManager`, sorted by full id,
+  list capped at 500 rows, so the search runs **on the server** too (same word match as the client, `query` in every
+  list/fix body, 8-tick debounce) and *Fix all* sends `all:true` + query. Fixes, in order: `repair` (up to 6 rounds of:
+  `No key id|count|amount in MapLike[...]` renames `item`/`fluid`/`FluidName`/`name` to `id` (or count/amount) in equal
+  objects; `Unknown registry key ... ns:path` swaps for the same path in another namespace, else the closest id in the
+  same namespace by optimal string alignment within min(3, len/4), at least 1; must decode afterwards), `mod`
+  (`neoforge:mod_loaded` for unloaded namespaces from the error and the JSON, not `minecraft`/`c`/`neoforge`/`forge`/
+  `common`), `disable` (`neoforge:false`, never the row's best). A fix is a data file at the same id in the chosen
+  output, which overrides the broken file (the KubeJS output writes `kubejs/data`, not the recipe script: a script cannot
+  add what failed to parse); an existing target file is copied once to `.json.bak`.
+- **Reload reminder**: every write path ends in `DataWorkbenchNetwork.afterWrite`. Body `"reload": false` (client toggle
+  *Auto: off*, static `autoReload`) skips the reload, remembers the `RecipeManager` it was written under (`pendingFor`)
+  and sends a gold chat line with a clickable `/reload`; every reply carries `unreloaded` (pending manager is still the
+  live one, so any `/reload` clears it) and the screen's *Reload* button turns into *Reload\** (action `RELOAD` 14,
+  reply kind `reload`, which drops every cached list). After a fix the screen only marks the inspected item stale and
+  re-inspects when an item tab opens: an immediate inspect could land in the server's 250 ms inspect gap, which drops
+  the request without a reply and left the screen waiting.
+- Dev check: three fixture files in `kubejs/data/foxstweaks_check/recipe/` (1.20 result, `nosuchmod:thing`,
+  `minecraft:diamnod`) cover list, best fix, server search, detail, Apply repair + reload + `.bak`, row Fix with Auto off
+  (status, `unreloaded`, *Reload\**, not live), Reload now (live, 3 flint), two-click *Fix all* (mod guard), and the tab
+  at GUI 2/3/4.
 - Not covered yet: recipe edits in a non-KubeJS pack checked against a real modded recipe type, a tag editor, a missing-soils list, and other Botany Pots crop types than
   block-derived (their files are only overridden, never built from scratch).
 

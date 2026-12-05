@@ -84,6 +84,11 @@ public final class DataWorkbenchCheck {
     private static final String STORE = "kubejs/config/foxstweaks-workbench-recipes.json";
     private static final String SCRIPT = "kubejs/server_scripts/foxstweaks_workbench.js";
     private static final String FIXTURE = "kubejs/server_scripts/foxstweaks_check_fixture.js";
+    /** Broken recipe fixtures: a 1.20 result, an item from a mod that is not there, a typo. */
+    private static final String BROKEN_DIR = "kubejs/data/foxstweaks_check";
+    private static final ResourceLocation B_OLD = ResourceLocation.parse("foxstweaks_check:old_result");
+    private static final ResourceLocation B_MOD = ResourceLocation.parse("foxstweaks_check:no_mod");
+    private static final ResourceLocation B_TYPO = ResourceLocation.parse("foxstweaks_check:typo");
     private static final String GRAVEL_FLINT = """
             {"type":"minecraft:crafting_shapeless","category":"misc","ingredients":[{"item":"minecraft:gravel"},{"item":"minecraft:gravel"}],"result":{"id":"minecraft:flint","count":COUNT}}""";
 
@@ -123,6 +128,33 @@ public final class DataWorkbenchCheck {
     /** The Missing list is in and no fix is pending. */
     private static void afterMissing(Consumer<Minecraft> run) {
         STEPS.add(new Step(() -> Minecraft.getInstance().screen instanceof DataWorkbenchScreen s && s.devMissing() != null && !s.devWaiting(), run));
+    }
+
+    /** The Broken list is in and nothing is pending. */
+    private static void afterBroken(Consumer<Minecraft> run) {
+        STEPS.add(new Step(() -> Minecraft.getInstance().screen instanceof DataWorkbenchScreen s && s.devBroken() != null && !s.devWaiting(), run));
+    }
+
+    /** The Broken detail pane is in (and drawn once, see the 15-tick step gap). */
+    private static void afterBrokenDetail(Consumer<Minecraft> run) {
+        STEPS.add(new Step(() -> Minecraft.getInstance().screen instanceof DataWorkbenchScreen s && s.devBroken() != null && s.devBrokenDetail() != null
+                && !s.devWaiting(), run));
+    }
+
+    private static boolean hasFix(JsonObject detail, String kind) {
+        if (detail == null || !detail.has("fixes"))
+            return false;
+        for (JsonElement e : detail.getAsJsonArray("fixes"))
+            if (kind.equals(str(e.getAsJsonObject(), "kind")))
+                return true;
+        return false;
+    }
+
+    private static String row(DataWorkbenchScreen s, ResourceLocation id, String key) {
+        for (JsonElement e : s.devBroken().getAsJsonArray("rows"))
+            if (id.toString().equals(str(e.getAsJsonObject(), "id")))
+                return str(e.getAsJsonObject(), key);
+        return null;
     }
 
     private static void afterReply(Consumer<Minecraft> run) {
@@ -484,6 +516,89 @@ public final class DataWorkbenchCheck {
             check("no poppy or dandelion left", !s.devMissingIds().contains("minecraft:poppy") && !s.devMissingIds().contains("minecraft:dandelion"),
                     s.devMissingIds().toString());
             shot("datawb-missing-4-fixed");
+            s.devTab(4);
+        });
+        // Broken tab: three fixture files that fail to load.
+        afterBroken(mc -> {
+            var s = wb(mc);
+            var ids = s.devBrokenIds();
+            check("broken list has the three fixtures", ids.containsAll(List.of(B_OLD.toString(), B_MOD.toString(), B_TYPO.toString())), ids.toString());
+            check("Bookshelf-gated compat crops are not listed", ids.stream().noneMatch(i -> i.startsWith("botanypots:biomeswevegone/")), ids.toString());
+            check("list sorted by full id", ids.equals(ids.stream().sorted().toList()), ids.toString());
+            check("1.20 result row says No key id", String.valueOf(row(s, B_OLD, "error")).contains("No key id"), row(s, B_OLD, "error"));
+            check("1.20 result best fix is repair", "repair".equals(row(s, B_OLD, "fix")), row(s, B_OLD, "fix"));
+            check("unknown mod best fix is the mod guard", "mod".equals(row(s, B_MOD, "fix")), row(s, B_MOD, "fix"));
+            check("typo best fix is repair", "repair".equals(row(s, B_TYPO, "fix")), row(s, B_TYPO, "fix"));
+            check("row has a source", row(s, B_OLD, "source") != null && !row(s, B_OLD, "source").isEmpty(),
+                    row(s, B_OLD, "source"));
+            s.devBrokenQuery("foxstweaks_check");
+            check("search narrows to the fixtures", s.devBrokenIds().size() == 3, s.devBrokenIds().toString());
+            check("Fix all counts the list", "Fix all (3)".equals(s.devBrokenFixAllLabel()), s.devBrokenFixAllLabel());
+            shot("datawb-broken-1");
+            check("select typo row", s.devBrokenSelect(B_TYPO.toString()), "row not found");
+        });
+        afterBrokenDetail(mc -> {
+            var s = wb(mc);
+            var d = s.devBrokenDetail();
+            check("detail is the typo", B_TYPO.toString().equals(str(d, "id")), String.valueOf(d.get("id")));
+            check("typo offers repair and disable", hasFix(d, "repair") && hasFix(d, "disable"), String.valueOf(d.get("fixes")));
+            String repair = "";
+            for (JsonElement e : d.getAsJsonArray("fixes"))
+                if ("repair".equals(str(e.getAsJsonObject(), "kind")))
+                    repair = e.getAsJsonObject().get("json").isJsonPrimitive() ? e.getAsJsonObject().get("json").getAsString()
+                            : e.getAsJsonObject().get("json").toString();
+            check("repair swaps diamnod for diamond", repair.contains("\"minecraft:diamond\"") && !repair.contains("diamnod"), repair);
+            shot("datawb-broken-2-detail");
+            check("Apply repair clicks", s.devBrokenApply("repair"), "box not found");
+            check("Apply waits for the server", s.devWaiting(), "not waiting");
+        });
+        afterBroken(mc -> {
+            var s = wb(mc);
+            check("Apply reports the fix and the reload", s.devStatus().startsWith("Fixed ") && s.devStatus().contains("reloaded"), s.devStatus());
+            serverCheck(mc, "server loads the repaired typo recipe", p -> p.server.getRecipeManager().byKey(B_TYPO).isPresent());
+            check("typo gone from the list", !s.devBrokenIds().contains(B_TYPO.toString()), s.devBrokenIds().toString());
+            check("fix written over the broken file", String.valueOf(readText(file(mc, "kubejs", B_TYPO))).contains("minecraft:diamond\""),
+                    String.valueOf(readText(file(mc, "kubejs", B_TYPO))));
+            check("original kept as .bak", Files.isRegularFile(file(mc, "kubejs", B_TYPO).resolveSibling("typo.json.bak")), "no .bak");
+            // Auto reload off: the next fix is written but not applied.
+            s.devAutoReload(false);
+            check("row Fix on old result clicks", s.devBrokenRowFix(B_OLD.toString()), "row not found");
+        });
+        afterBroken(mc -> {
+            var s = wb(mc);
+            check("no-reload fix says run /reload", s.devStatus().contains("not reloaded yet"), s.devStatus());
+            check("unreloaded flag set", s.devUnreloaded(), "false");
+            check("Reload button marked", "Reload*".equals(s.devReloadLabel()), s.devReloadLabel());
+            serverCheck(mc, "old result not live before the reload", p -> p.server.getRecipeManager().byKey(B_OLD).isEmpty());
+            check("old result fix written as id format", String.valueOf(readText(file(mc, "kubejs", B_OLD))).contains("\"id\""),
+                    String.valueOf(readText(file(mc, "kubejs", B_OLD))));
+            shot("datawb-broken-3-unreloaded");
+            s.devReloadNow();
+            check("Reload now waits", s.devWaiting(), "not waiting");
+        });
+        step(mc -> { });
+        afterBroken(mc -> {
+            var s = wb(mc);
+            check("after Reload the flag clears", !s.devUnreloaded(), "still unreloaded");
+            check("Reload label back to plain", "Reload".equals(s.devReloadLabel()), s.devReloadLabel());
+            serverCheck(mc, "old result live after Reload (3 flint)", p -> p.server.getRecipeManager().byKey(B_OLD)
+                    .map(h -> h.value().getResultItem(p.server.registryAccess()).getCount() == 3).orElse(false));
+            check("old result gone from the list", !s.devBrokenIds().contains(B_OLD.toString()), s.devBrokenIds().toString());
+            s.devAutoReload(true);
+            s.devBrokenFixAll();
+            check("first Fix all press only arms", !s.devWaiting() && String.valueOf(s.devBrokenFixAllLabel()).startsWith("Confirm"), s.devBrokenFixAllLabel());
+            s.devBrokenFixAll();
+            check("second press sends", s.devWaiting(), "not waiting");
+        });
+        afterBroken(mc -> {
+            var s = wb(mc);
+            check("Fix all fixed the last one", s.devStatus().startsWith("Fixed ") && s.devStatus().contains("reloaded"), s.devStatus());
+            check("no fixtures left", s.devBrokenIds().isEmpty(), s.devBrokenIds().toString());
+            String guarded = String.valueOf(readText(file(mc, "kubejs", B_MOD)));
+            check("unknown mod file now guarded by mod_loaded nosuchmod", guarded.contains("neoforge:mod_loaded") && guarded.contains("nosuchmod"), guarded);
+            serverCheck(mc, "guarded recipe stays off", p -> p.server.getRecipeManager().byKey(B_MOD).isEmpty());
+            s.devBrokenQuery("");
+            shot("datawb-broken-4-fixed");
             s.devTab(2);
         });
         afterRecipe(mc -> { });
@@ -515,7 +630,16 @@ public final class DataWorkbenchCheck {
                 s.devTab(3);
                 check("GUI " + gui + " missing layout fits", s.devLayoutProblems().isEmpty(), s.devLayoutProblems().toString());
             });
-            step(mc -> shot("datawb-gui" + gui + "-missing"));
+            step(mc -> {
+                shot("datawb-gui" + gui + "-missing");
+                var s = wb(mc);
+                s.devTab(4);
+            });
+            afterBroken(mc -> {
+                var s = wb(mc);
+                check("GUI " + gui + " broken layout fits", s.devLayoutProblems().isEmpty(), s.devLayoutProblems().toString());
+            });
+            step(mc -> shot("datawb-gui" + gui + "-broken"));
         }
         step(DataWorkbenchCheck::finish);
         NeoForge.EVENT_BUS.addListener(DataWorkbenchCheck::onTick);
@@ -577,6 +701,19 @@ public final class DataWorkbenchCheck {
                       event.remove({ id: 'botanypots:minecraft/crop/dandelion' })
                     })
                     """, StandardCharsets.UTF_8);
+            Path dir = mc.gameDirectory.toPath().resolve(BROKEN_DIR).resolve("recipe");
+            Files.createDirectories(dir);
+            Files.writeString(dir.resolve("old_result.json"), """
+                    {"type":"minecraft:crafting_shapeless","ingredients":[{"item":"minecraft:gravel"},{"item":"minecraft:gravel"}],
+                     "result":{"item":"minecraft:flint","count":3}}
+                    """, StandardCharsets.UTF_8);
+            Files.writeString(dir.resolve("no_mod.json"), """
+                    {"type":"minecraft:crafting_shapeless","ingredients":[{"item":"nosuchmod:thing"}],"result":{"id":"minecraft:stick"}}
+                    """, StandardCharsets.UTF_8);
+            Files.writeString(dir.resolve("typo.json"), """
+                    {"type":"minecraft:crafting_shapeless","ingredients":[{"item":"minecraft:diamnod"},{"item":"minecraft:dirt"}],
+                     "result":{"id":"minecraft:emerald"}}
+                    """, StandardCharsets.UTF_8);
         } catch (IOException e) {
             LOG.error("Data workbench check fixture", e);
         }
@@ -584,7 +721,7 @@ public final class DataWorkbenchCheck {
 
     private static void cleanFiles(Minecraft mc) {
         Path game = mc.gameDirectory.toPath();
-        for (String rel : List.of(STORE, SCRIPT, FIXTURE, "kubejs/data/foxstweaks/recipe/workbench", "kubejs/data/botanypots/recipe/minecraft/crop/wheat.json",
+        for (String rel : List.of(STORE, SCRIPT, FIXTURE, BROKEN_DIR, "kubejs/data/foxstweaks/recipe/workbench", "kubejs/data/botanypots/recipe/minecraft/crop/wheat.json",
                 "config/openloader/packs/foxstweaks-workbench", "config/paxi/datapacks/foxstweaks-workbench"))
             delete(game.resolve(rel));
     }

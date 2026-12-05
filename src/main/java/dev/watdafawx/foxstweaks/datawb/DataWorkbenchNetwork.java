@@ -43,6 +43,10 @@ public final class DataWorkbenchNetwork {
     public static final int UNDO_RECIPE = 8;
     public static final int MISSING_LIST = 9;
     public static final int FIX_MISSING = 10;
+    public static final int BROKEN_LIST = 11;
+    public static final int BROKEN_DETAIL = 12;
+    public static final int BROKEN_FIX = 13;
+    public static final int RELOAD = 14;
     /** Most crops one Fix all writes; a bigger batch is refused rather than half written. */
     private static final int MAX_FIX = 2000;
     private static final long INSPECT_GAP_MS = 250;
@@ -126,6 +130,10 @@ public final class DataWorkbenchNetwork {
                 case SAVE_RECIPE, REMOVE_RECIPE, UNDO_RECIPE -> recipeEdit(player, request);
                 case MISSING_LIST -> missingReply(player, null, true);
                 case FIX_MISSING -> fixMissing(player, request);
+                case BROKEN_LIST -> brokenList(player, body(request), null);
+                case BROKEN_DETAIL -> brokenDetail(player, request);
+                case BROKEN_FIX -> brokenFix(player, request);
+                case RELOAD -> reloadNow(player);
                 default -> {
                 }
             }
@@ -165,7 +173,7 @@ public final class DataWorkbenchNetwork {
             return;
         }
 
-        JsonObject body = JsonParser.parseString(request.json()).getAsJsonObject();
+        JsonObject body = body(request);
         DataWorkbench.Target target = DataWorkbench.Target.byId(body.has("target") ? body.get("target").getAsString() : "");
         ResourceLocation id = body.has("id") ? ResourceLocation.tryParse(body.get("id").getAsString()) : null;
 
@@ -216,15 +224,7 @@ public final class DataWorkbenchNetwork {
 
         LOG.info("Data Workbench: {} by {}", what, player.getGameProfile().getName());
         ItemStack stack = request.stack().copy();
-        DataWorkbench.reload(server).whenComplete((v, e) -> server.execute(() -> {
-            if (player.hasDisconnected())
-                return;
-
-            if (e != null)
-                reply(player, stack, false, what + ", but the reload failed (see server log).");
-            else
-                reply(player, stack, true, what + " and reloaded.");
-        }));
+        afterWrite(player, body, (ok, tail) -> reply(player, stack, ok, what + tail + "."));
     }
 
     // ---- missing crops ----
@@ -373,16 +373,13 @@ public final class DataWorkbenchNetwork {
 
         LOG.info("Data Workbench: {} by {}", what, player.getGameProfile().getName());
         int count = written;
-        DataWorkbench.reload(server).whenComplete((v, e) -> server.execute(() -> {
-            if (player.hasDisconnected())
-                return;
-
+        afterWrite(player, body, (ok, tail) -> {
             JsonObject o = new JsonObject();
-            o.addProperty("ok", e == null && failed.isEmpty());
+            o.addProperty("ok", ok && failed.isEmpty());
             o.addProperty("fixed", count);
-            o.addProperty("message", e != null ? what + ", but the reload failed (see server log)." : what + " and reloaded" + fails + ".");
+            o.addProperty("message", what + tail + fails + ".");
             missingReply(player, o, false);
-        }));
+        });
     }
 
     // ---- recipes ----
@@ -510,15 +507,7 @@ public final class DataWorkbenchNetwork {
                 : "";
 
         LOG.info("Data Workbench: {} by {}", what, player.getGameProfile().getName());
-        DataWorkbench.reload(server).whenComplete((v, e) -> server.execute(() -> {
-            if (player.hasDisconnected())
-                return;
-
-            if (e != null)
-                recipeReply(player, id, false, what + ", but the reload failed (see server log).");
-            else
-                recipeReply(player, id, true, what + " and reloaded." + warn);
-        }));
+        afterWrite(player, body, (ok, tail) -> recipeReply(player, id, ok, what + tail + "." + (ok ? warn : "")));
     }
 
     private static void reply(ServerPlayer player, ItemStack stack, boolean ok, String message) {
@@ -529,6 +518,216 @@ public final class DataWorkbenchNetwork {
     }
 
     private static void send(ServerPlayer player, JsonObject json) {
+        json.addProperty("unreloaded", unreloaded(player.server));
         PacketDistributor.sendToPlayer(player, new Reply(DataWorkbench.compact(json)));
+    }
+
+    // ---- reload or remind ----
+
+    /** The recipe manager live when a change was written without reloading; any reload replaces it. */
+    private static volatile Object pendingFor;
+
+    /** True while a change written by the workbench waits for a reload (ours or a plain /reload). */
+    static boolean unreloaded(net.minecraft.server.MinecraftServer server) {
+        return pendingFor != null && pendingFor == server.getRecipeManager();
+    }
+
+    /**
+     * Every write ends here. Body {@code "reload": false} (the screen's "Reload: later") skips the reload, marks the
+     * change as waiting and posts a clickable /reload line in chat; otherwise it reloads like /reload. {@code done}
+     * gets (ok, tail) where tail completes "Saved X" into a sentence (no full stop).
+     */
+    private static void afterWrite(ServerPlayer player, JsonObject body, java.util.function.BiConsumer<Boolean, String> done) {
+        var server = player.server;
+
+        if (body.has("reload") && body.get("reload").isJsonPrimitive() && !body.get("reload").getAsBoolean()) {
+            pendingFor = server.getRecipeManager();
+            remind(player);
+            done.accept(true, "; not reloaded yet, run /reload (or Reload now) to apply it");
+            return;
+        }
+
+        DataWorkbench.reload(server).whenComplete((v, e) -> server.execute(() -> {
+            if (e == null)
+                pendingFor = null;
+
+            if (!player.hasDisconnected())
+                done.accept(e == null, e == null ? " and reloaded" : ", but the reload failed (see server log)");
+        }));
+    }
+
+    /** A chat line with a clickable /reload, so the reminder survives closing the screen. */
+    private static void remind(ServerPlayer player) {
+        var click = net.minecraft.network.chat.Component.literal("[/reload]").withStyle(s -> s
+                .withColor(net.minecraft.ChatFormatting.GREEN)
+                .withUnderlined(true)
+                .withClickEvent(new net.minecraft.network.chat.ClickEvent(net.minecraft.network.chat.ClickEvent.Action.RUN_COMMAND, "/reload"))
+                .withHoverEvent(new net.minecraft.network.chat.HoverEvent(net.minecraft.network.chat.HoverEvent.Action.SHOW_TEXT,
+                        net.minecraft.network.chat.Component.literal("Reload data packs and scripts now"))));
+        player.sendSystemMessage(net.minecraft.network.chat.Component.literal("[Data Workbench] Changes saved but not applied yet. Click ")
+                .withStyle(net.minecraft.ChatFormatting.GOLD).append(click)
+                .append(net.minecraft.network.chat.Component.literal(" or run /reload when you are done.").withStyle(net.minecraft.ChatFormatting.GOLD)));
+    }
+
+    private static void reloadNow(ServerPlayer player) {
+        JsonObject out = new JsonObject();
+        out.addProperty("kind", "reload");
+
+        if (!DataWorkbench.mayEdit(player)) {
+            out.addProperty("ok", false);
+            out.addProperty("message", "You need permission level " + ServerConfig.dataWorkbenchPermission() + " to reload.");
+            send(player, out);
+            return;
+        }
+
+        if (DataWorkbench.isReloading()) {
+            out.addProperty("ok", false);
+            out.addProperty("message", "A reload is already running.");
+            send(player, out);
+            return;
+        }
+
+        var server = player.server;
+        LOG.info("Data Workbench: reload by {}", player.getGameProfile().getName());
+        DataWorkbench.reload(server).whenComplete((v, e) -> server.execute(() -> {
+            if (e == null)
+                pendingFor = null;
+
+            if (player.hasDisconnected())
+                return;
+
+            out.addProperty("ok", e == null);
+            out.addProperty("message", e == null ? "Reloaded." : "The reload failed (see server log).");
+            send(player, out);
+        }));
+    }
+
+    // ---- broken recipes ----
+
+    /** The broken list, plus a fix outcome when {@code outcome} is set. Not rate limited: the scan is cached per reload. */
+    private static void brokenList(ServerPlayer player, JsonObject body, JsonObject outcome) {
+        JsonObject out = BrokenRecipes.list(player.server, text(body, "query"));
+        out.addProperty("permitted", DataWorkbench.mayEdit(player));
+        DataWorkbench.addTargets(out);
+
+        if (outcome != null)
+            outcome.entrySet().forEach(e -> out.add(e.getKey(), e.getValue()));
+
+        send(player, out);
+    }
+
+    private static void brokenFail(ServerPlayer player, JsonObject body, String message) {
+        JsonObject o = new JsonObject();
+        o.addProperty("ok", false);
+        o.addProperty("message", message);
+        brokenList(player, body, o);
+    }
+
+    private static void brokenDetail(ServerPlayer player, Request request) {
+        ResourceLocation id = ResourceLocation.tryParse(text(body(request), "id"));
+
+        if (id == null)
+            return;
+
+        JsonObject out = BrokenRecipes.detail(player.server, id);
+        out.addProperty("permitted", DataWorkbench.mayEdit(player));
+        DataWorkbench.addTargets(out);
+        send(player, out);
+    }
+
+    /**
+     * Body {@code {target, id, fix}} (fix = repair / mod / disable) or {@code {target, all: true, query}} (best fix of
+     * every listed recipe that has one other than disabling). The server rebuilds each fix from the file it scanned.
+     */
+    private static void brokenFix(ServerPlayer player, Request request) {
+        JsonObject body = body(request);
+
+        if (!DataWorkbench.mayEdit(player)) {
+            brokenFail(player, body, "You need permission level " + ServerConfig.dataWorkbenchPermission() + " to save files.");
+            return;
+        }
+
+        if (DataWorkbench.isReloading()) {
+            brokenFail(player, body, "A reload is still running; try again in a moment.");
+            return;
+        }
+
+        DataWorkbench.Target target = DataWorkbench.Target.byId(text(body, "target"));
+
+        if (target == null || !target.available()) {
+            brokenFail(player, body, "That output is not available here.");
+            return;
+        }
+
+        var server = player.server;
+        boolean all = body.has("all") && body.get("all").isJsonPrimitive() && body.get("all").getAsBoolean();
+        java.util.List<ResourceLocation> ids = all ? BrokenRecipes.ids(server, text(body, "query")) : new java.util.ArrayList<>();
+        String kind = all ? "best" : text(body, "fix");
+
+        if (!all && body.has("ids") && body.get("ids").isJsonArray()) {
+            kind = "best";
+
+            for (var e : body.getAsJsonArray("ids")) {
+                ResourceLocation id = e.isJsonPrimitive() ? ResourceLocation.tryParse(e.getAsString()) : null;
+
+                if (id != null)
+                    ids.add(id);
+            }
+
+            all = true;
+        }
+        else if (!all) {
+            ResourceLocation id = ResourceLocation.tryParse(text(body, "id"));
+
+            if (id != null)
+                ids.add(id);
+        }
+
+        if (ids.isEmpty()) {
+            brokenFail(player, body, "Nothing to fix.");
+            return;
+        }
+
+        if (ids.size() > MAX_FIX) {
+            brokenFail(player, body, ids.size() + " recipes is too many for one batch (max " + MAX_FIX + "); filter the list first.");
+            return;
+        }
+
+        int written = 0;
+        int skipped = 0;
+
+        for (ResourceLocation id : ids) {
+            BrokenRecipes.Fix fix = BrokenRecipes.fixFor(server, id, kind);
+
+            if (fix == null) {
+                skipped++;
+                continue;
+            }
+
+            try {
+                BrokenRecipes.write(server, target, id, fix);
+                written++;
+            } catch (Exception e) {
+                LOG.error("Data Workbench: fixing recipe {} failed", id, e);
+                skipped++;
+            }
+        }
+
+        if (written == 0) {
+            brokenFail(player, body, all ? "No recipe here has a fix other than disabling it." : "No such fix for that recipe (any more).");
+            return;
+        }
+
+        String what = (all ? "Fixed " + written + " recipe" + (written == 1 ? "" : "s") : "Fixed " + ids.get(0)) + " (" + target.label + ")";
+        String skips = skipped == 0 ? "" : "; " + skipped + " left as they are (no fix, or only Disable)";
+        LOG.info("Data Workbench: {} by {}", what, player.getGameProfile().getName());
+        int count = written;
+        afterWrite(player, body, (ok, tail) -> {
+            JsonObject o = new JsonObject();
+            o.addProperty("ok", ok);
+            o.addProperty("fixed", count);
+            o.addProperty("message", what + tail + skips + ".");
+            brokenList(player, body, o);
+        });
     }
 }

@@ -37,6 +37,7 @@ public class DataWorkbenchScreen extends Screen {
     private static final int TAB_CROP = 1;
     private static final int TAB_RECIPES = 2;
     private static final int TAB_MISSING = 3;
+    private static final int TAB_BROKEN = 4;
     private static final int MISSING_ROW = 20;
     private static final String[] MODES = {"item", "search", "changed", "added", "removed"};
     private static final String[] MODE_LABELS = {"Item", "All", "Changed", "Added", "Removed"};
@@ -87,6 +88,8 @@ public class DataWorkbenchScreen extends Screen {
     private String mode = lastMode;
     private String query = "";
     private int queryTicks = -1;
+    /** Ticks until the Broken search is sent to the server (the list is capped, so the server filters too). */
+    private int bQueryTicks = -1;
     private JsonObject recipeList;
     private boolean listWaiting;
     private int listScroll;
@@ -109,6 +112,25 @@ public class DataWorkbenchScreen extends Screen {
     private int mListTop;
     private Button mFixAll;
     private int mFixW;
+
+    // Broken recipes state.
+    private JsonObject broken;
+    private boolean brokenWaiting;
+    private String bQuery = "";
+    private int bScroll;
+    private int bTarget = -1;
+    private long bArmedUntil;
+    private int bListTop, bListBottom;
+    private Button bFixAll;
+    private int bFixW;
+    private String bSelected = "";
+    private JsonObject bDetail;
+    private int bDetailScroll;
+
+    // Reload: off = save several changes and reload once (the server then reminds in chat).
+    private static boolean autoReload = true;
+    private boolean unreloaded;
+    private Button reloadButton;
 
     // Layout, set in init.
     private int px, pw, top, contentTop, contentBottom, leftW;
@@ -157,6 +179,67 @@ public class DataWorkbenchScreen extends Screen {
     private void accept(JsonObject json) {
         String kind = str(json, "kind", "inspect");
 
+        if (json.has("unreloaded"))
+            unreloaded = json.get("unreloaded").getAsBoolean();
+
+        if (kind.equals("reload")) {
+            waiting = false;
+            boolean ok = json.has("ok") && json.get("ok").getAsBoolean();
+            setStatus(str(json, "message", ""), ok);
+
+            if (ok) {
+                // Everything shown came from the old data.
+                data = null;
+                loadedFor = "";
+                recipeList = null;
+                missing = null;
+                broken = null;
+                bDetail = null;
+
+                if (!selectedId.isEmpty() && tab == TAB_RECIPES)
+                    selectRecipe(selectedId);
+
+                if (!bSelected.isEmpty())
+                    requestBrokenDetail(bSelected);
+            }
+
+            rebuildWidgets();
+            return;
+        }
+
+        if (kind.equals("broken")) {
+            brokenWaiting = false;
+            waiting = false;
+            broken = json;
+
+            if (json.has("message"))
+                setStatus(str(json, "message", ""), !json.has("ok") || json.get("ok").getAsBoolean());
+
+            if (json.has("fixed")) {
+                recipeList = null;
+
+                // Re-inspected when an item tab opens: asking now can land inside the server's inspect gap,
+                // which drops the request and left the screen waiting for good.
+                data = null;
+                loadedFor = "";
+
+                if (!bSelected.isEmpty())
+                    requestBrokenDetail(bSelected);
+            }
+
+            rebuildWidgets();
+            return;
+        }
+
+        if (kind.equals("brokenDetail")) {
+            if (str(json, "id", "").equals(bSelected)) {
+                bDetail = json;
+                bDetailScroll = 0;
+            }
+
+            return;
+        }
+
         if (kind.equals("preview")) {
             if (json.has("drops")) {
                 preview = json.getAsJsonArray("drops");
@@ -181,7 +264,6 @@ public class DataWorkbenchScreen extends Screen {
             if (json.has("fixed") && !stack.isEmpty()) {
                 data = null;
                 loadedFor = "";
-                request();
             }
 
             rebuildWidgets();
@@ -244,8 +326,24 @@ public class DataWorkbenchScreen extends Screen {
             return;
 
         waiting = true;
-        setStatus(action == DataWorkbenchNetwork.DELETE ? "Deleting and reloading..." : "Saving and reloading...", true);
-        PacketDistributor.sendToServer(new DataWorkbenchNetwork.Request(action, stack, body.toString()));
+        setStatus((action == DataWorkbenchNetwork.DELETE ? "Deleting" : "Saving") + (autoReload ? " and reloading..." : "..."), true);
+        PacketDistributor.sendToServer(new DataWorkbenchNetwork.Request(action, stack, withReload(body).toString()));
+    }
+
+    /** Every write says whether the server reloads after it (Auto) or leaves that to Reload / /reload. */
+    private static JsonObject withReload(JsonObject body) {
+        body.addProperty("reload", autoReload);
+        return body;
+    }
+
+    private void reloadNow() {
+        if (!serverHasIt() || waiting)
+            return;
+
+        waiting = true;
+        setStatus("Reloading data packs and scripts...", true);
+        PacketDistributor.sendToServer(new DataWorkbenchNetwork.Request(DataWorkbenchNetwork.RELOAD, ItemStack.EMPTY, "{}"));
+        rebuildWidgets();
     }
 
     private void requestPreview() {
@@ -568,24 +666,58 @@ public class DataWorkbenchScreen extends Screen {
                 .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Inspect the item in your hand")))
                 .build());
 
-        Button inspectTab = Button.builder(Component.literal("Inspect"), b -> setTab(TAB_INSPECT)).bounds(px, top + 38, 80, 18).build();
-        Button cropTab = Button.builder(Component.literal("Pot crop"), b -> setTab(TAB_CROP)).bounds(px + 82, top + 38, 80, 18).build();
-        Button recipesTab = Button.builder(Component.literal("Recipes"), b -> setTab(TAB_RECIPES)).bounds(px + 164, top + 38, 80, 18)
+        // Five tabs on the left, Auto + Reload on the right of the same row.
+        int autoW = Math.max(44, font.width("Auto: off") + 8);
+        int relW = Math.max(46, font.width("Reload*") + 10);
+        int tabW = Math.min(80, (pw - autoW - relW - 4 - 8 - 4) / 5);
+        int ty = top + 38;
+        Button inspectTab = Button.builder(Component.literal(fit("Inspect", tabW - 6)), b -> setTab(TAB_INSPECT)).bounds(px, ty, tabW, 18).build();
+        Button cropTab = Button.builder(Component.literal(fit("Pot crop", tabW - 6)), b -> setTab(TAB_CROP)).bounds(px + (tabW + 2), ty, tabW, 18).build();
+        Button recipesTab = Button.builder(Component.literal(fit("Recipes", tabW - 6)), b -> setTab(TAB_RECIPES)).bounds(px + 2 * (tabW + 2), ty, tabW, 18)
                 .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Browse recipes, see what scripts changed, edit or add them")))
                 .build();
-        Button missingTab = Button.builder(Component.literal("Missing"), b -> setTab(TAB_MISSING)).bounds(px + 246, top + 38, 80, 18)
+        Button missingTab = Button.builder(Component.literal(fit("Missing", tabW - 6)), b -> setTab(TAB_MISSING)).bounds(px + 3 * (tabW + 2), ty, tabW, 18)
                 .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Seeds and plants that do not grow in a Botany Pot yet; fix them one by one or all at once")))
+                .build();
+        Button brokenTab = Button.builder(Component.literal(fit("Broken", tabW - 6)), b -> setTab(TAB_BROKEN)).bounds(px + 4 * (tabW + 2), ty, tabW, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Recipe files that fail to load (the errors in the log), with suggested fixes")))
                 .build();
         inspectTab.active = tab != TAB_INSPECT;
         cropTab.active = tab != TAB_CROP;
         recipesTab.active = tab != TAB_RECIPES;
         missingTab.active = tab != TAB_MISSING;
+        brokenTab.active = tab != TAB_BROKEN;
         addRenderableWidget(inspectTab);
         addRenderableWidget(cropTab);
         addRenderableWidget(recipesTab);
         addRenderableWidget(missingTab);
+        addRenderableWidget(brokenTab);
+        addRenderableWidget(Button.builder(Component.literal("Auto: " + (autoReload ? "on" : "off")), b -> {
+                    autoReload = !autoReload;
+                    setStatus(autoReload ? "Every change now reloads by itself." : "Changes now wait: press Reload (or run /reload) when you are done.", true);
+                    rebuildWidgets();
+                }).bounds(px + pw - relW - 2 - autoW, ty, autoW, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
+                        "On: reload after every change. Off: save several changes, then press Reload once (a reload takes a while in a big pack).")))
+                .build());
+        reloadButton = Button.builder(unreloaded ? Component.literal("Reload*").withStyle(ChatFormatting.GOLD) : Component.literal("Reload"), b -> reloadNow())
+                .bounds(px + pw - relW, ty, relW, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
+                        "Reload data packs and KubeJS scripts now, like /reload. * = saved changes are waiting for it.")))
+                .build();
+        reloadButton.active = !waiting;
+        addRenderableWidget(reloadButton);
         recipeBox = null;
         mFixAll = null;
+        bFixAll = null;
+
+        if (tab == TAB_BROKEN) {
+            if (broken == null && !brokenWaiting)
+                requestBroken();
+
+            initBroken();
+            return;
+        }
 
         if (tab == TAB_MISSING) {
             if (missing == null && !missingWaiting)
@@ -963,9 +1095,9 @@ public class DataWorkbenchScreen extends Screen {
 
         selectedId = id;
         waiting = true;
-        setStatus(action == DataWorkbenchNetwork.SAVE_RECIPE ? "Saving and reloading..." : action == DataWorkbenchNetwork.REMOVE_RECIPE
-                ? "Removing and reloading..." : "Undoing and reloading...", true);
-        PacketDistributor.sendToServer(new DataWorkbenchNetwork.Request(action, stack, body.toString()));
+        setStatus((action == DataWorkbenchNetwork.SAVE_RECIPE ? "Saving" : action == DataWorkbenchNetwork.REMOVE_RECIPE
+                ? "Removing" : "Undoing") + (autoReload ? " and reloading..." : "..."), true);
+        PacketDistributor.sendToServer(new DataWorkbenchNetwork.Request(action, stack, withReload(body).toString()));
         rebuildWidgets();
     }
 
@@ -1129,6 +1261,11 @@ public class DataWorkbenchScreen extends Screen {
             }
 
             requestList();
+        }
+
+        if (bQueryTicks > 0 && --bQueryTicks == 0) {
+            bQueryTicks = -1;
+            requestBroken();
         }
     }
 
@@ -1469,7 +1606,8 @@ public class DataWorkbenchScreen extends Screen {
             return;
 
         body.addProperty("target", str(t, "id", ""));
-        String json = body.toString();
+        body.addProperty("query", bQuery.trim());
+        String json = withReload(body).toString();
 
         if (json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MAX_RECIPE_BYTES) {
             setStatus("Too many items for one request; narrow the search or clear it to fix all.", false);
@@ -1477,7 +1615,7 @@ public class DataWorkbenchScreen extends Screen {
         }
 
         waiting = true;
-        setStatus("Adding crops and reloading...", true);
+        setStatus(autoReload ? "Adding crops and reloading..." : "Adding crops...", true);
         PacketDistributor.sendToServer(new DataWorkbenchNetwork.Request(DataWorkbenchNetwork.FIX_MISSING, ItemStack.EMPTY, json));
         rebuildWidgets();
     }
@@ -1630,6 +1768,410 @@ public class DataWorkbenchScreen extends Screen {
         return false;
     }
 
+    // ---- broken recipes ----
+
+    private static final int BROKEN_ROW = 20;
+
+    private void requestBroken() {
+        if (!serverHasIt())
+            return;
+
+        brokenWaiting = true;
+        JsonObject body = new JsonObject();
+        body.addProperty("query", bQuery.trim());
+        PacketDistributor.sendToServer(new DataWorkbenchNetwork.Request(DataWorkbenchNetwork.BROKEN_LIST, ItemStack.EMPTY, body.toString()));
+    }
+
+    private void requestBrokenDetail(String id) {
+        if (!serverHasIt())
+            return;
+
+        JsonObject body = new JsonObject();
+        body.addProperty("id", id);
+        PacketDistributor.sendToServer(new DataWorkbenchNetwork.Request(DataWorkbenchNetwork.BROKEN_DETAIL, ItemStack.EMPTY, body.toString()));
+    }
+
+    private JsonArray bTargets() {
+        return broken != null && broken.has("targets") ? broken.getAsJsonArray("targets") : new JsonArray();
+    }
+
+    private JsonObject bCurrentTarget() {
+        JsonArray t = bTargets();
+
+        if (t.isEmpty())
+            return null;
+
+        if (bTarget < 0) {
+            String def = pickedTarget != null ? pickedTarget : str(broken, "defaultTarget", "kubejs");
+            bTarget = 0;
+
+            for (int i = 0; i < t.size(); i++)
+                if (str(t.get(i).getAsJsonObject(), "id", "").equals(def))
+                    bTarget = i;
+        }
+
+        return t.get(Math.min(bTarget, t.size() - 1)).getAsJsonObject();
+    }
+
+    private boolean bPermitted() {
+        return broken != null && broken.has("permitted") && broken.get("permitted").getAsBoolean();
+    }
+
+    /** Rows matching every word of the search in id, pack or error. */
+    private List<JsonObject> brokenRows() {
+        List<JsonObject> out = new ArrayList<>();
+
+        if (broken == null || !broken.has("rows"))
+            return out;
+
+        String[] words = bQuery.toLowerCase(Locale.ROOT).trim().split("\\s+");
+
+        for (JsonElement e : broken.getAsJsonArray("rows")) {
+            JsonObject r = e.getAsJsonObject();
+            String hay = (str(r, "id", "") + " " + str(r, "source", "") + " " + str(r, "error", "")).toLowerCase(Locale.ROOT);
+            boolean all = true;
+
+            for (String w : words)
+                if (!w.isEmpty() && !hay.contains(w))
+                    all = false;
+
+            if (all)
+                out.add(r);
+        }
+
+        return out;
+    }
+
+    private int brokenFixable(List<JsonObject> rows) {
+        // The server's count covers rows past the list cap, once it has answered for this search.
+        if (broken != null && broken.has("fixable") && str(broken, "query", "").equals(bQuery.trim()))
+            return broken.get("fixable").getAsInt();
+
+        int n = 0;
+
+        for (JsonObject r : rows)
+            if (!str(r, "fix", "").isEmpty())
+                n++;
+
+        return n;
+    }
+
+    private boolean bArmed() {
+        return System.currentTimeMillis() < bArmedUntil;
+    }
+
+    private void initBroken() {
+        int y = contentTop;
+        int outW = 72, refW = 52, fixW = 96;
+        int searchW = Math.max(60, pw - outW - refW - fixW - 6);
+        int spare = pw - searchW - 6;
+        double k = Math.min(1.0, spare / (double) (outW + refW + fixW));
+        outW = (int) (outW * k);
+        refW = (int) (refW * k);
+        fixW = pw - searchW - 6 - outW - refW;
+
+        EditBox search = new EditBox(font, px, y, searchW, 18, Component.literal("Search"));
+        search.setMaxLength(100);
+        search.setValue(bQuery);
+        search.setHint(Component.literal("filter by id, pack or error").withStyle(ChatFormatting.DARK_GRAY));
+        search.setResponder(v -> {
+            if (!v.equals(bQuery))
+                bQueryTicks = 8;
+
+            bQuery = v;
+            bScroll = 0;
+            bArmedUntil = 0;
+        });
+        addRenderableWidget(search);
+        int x = px + searchW + 2;
+
+        JsonObject t = bCurrentTarget();
+        Button out = Button.builder(Component.literal(fit(t == null ? "-" : str(t, "label", "?"), outW - 6)), b -> {
+                    bTarget = (bTarget + 1) % Math.max(1, bTargets().size());
+                    JsonObject nt = bCurrentTarget();
+                    pickedTarget = nt == null ? null : str(nt, "id", null);
+                    rebuildWidgets();
+                }).bounds(x, y, outW, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(t == null ? ""
+                        : "Fixes are written to " + str(t, "label", "") + ": " + str(t, "hint", "")
+                                + ". A fix is a recipe file at the same id, which replaces the broken one. Click to change.")))
+                .build();
+        out.active = bTargets().size() > 1;
+        addRenderableWidget(out);
+        x += outW + 2;
+
+        Button refresh = Button.builder(Component.literal(fit("Refresh", refW - 6)), b -> requestBroken()).bounds(x, y, refW, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Scan again (after a /reload or a pack change)")))
+                .build();
+        refresh.active = !brokenWaiting && !waiting;
+        addRenderableWidget(refresh);
+        x += refW + 2;
+
+        int n = brokenFixable(brokenRows());
+        Button fixAll = Button.builder(Component.literal(fit((bArmed() ? "Confirm (" : "Fix all (") + n + ")", fixW - 6)), b -> brokenFixAllClicked())
+                .bounds(x, y, fixW, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(!bPermitted()
+                        ? "Needs op (permission level from the server config)"
+                        : "Apply the suggested fix of every recipe in the list that has one (repairs and missing-mod guards, never Disable). "
+                                + "Click twice to confirm.")))
+                .build();
+        fixAll.active = bPermitted() && n > 0 && !waiting && !brokenWaiting;
+        addRenderableWidget(fixAll);
+        bFixAll = fixAll;
+        bFixW = fixW;
+        bListTop = y + 24;
+        // List on top, the selected recipe's error and fixes below it.
+        int listRows = Math.max(3, (contentBottom - bListTop - 10) / BROKEN_ROW / (bSelected.isEmpty() ? 1 : 2));
+        bListBottom = bListTop + listRows * BROKEN_ROW;
+    }
+
+    private void brokenFixAllClicked() {
+        if (!bArmed()) {
+            bArmedUntil = System.currentTimeMillis() + 4000;
+            setStatus("Click Confirm to fix " + brokenFixable(brokenRows()) + " recipe(s).", true);
+            rebuildWidgets();
+            return;
+        }
+
+        bArmedUntil = 0;
+        JsonObject body = new JsonObject();
+
+        // The server applies the same search, so this also reaches rows past the list cap.
+        body.addProperty("all", true);
+        sendBrokenFix(body);
+    }
+
+    private void brokenFixOne(String id, String kind) {
+        JsonObject body = new JsonObject();
+        body.addProperty("id", id);
+        body.addProperty("fix", kind);
+        sendBrokenFix(body);
+    }
+
+    private void sendBrokenFix(JsonObject body) {
+        if (!serverHasIt())
+            return;
+
+        JsonObject t = bCurrentTarget();
+
+        if (t == null)
+            return;
+
+        body.addProperty("target", str(t, "id", ""));
+        body.addProperty("query", bQuery.trim());
+        String json = withReload(body).toString();
+
+        if (json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MAX_RECIPE_BYTES) {
+            setStatus("Too many recipes for one request; narrow the search or clear it to fix all.", false);
+            return;
+        }
+
+        waiting = true;
+        setStatus(autoReload ? "Writing fixes and reloading..." : "Writing fixes...", true);
+        PacketDistributor.sendToServer(new DataWorkbenchNetwork.Request(DataWorkbenchNetwork.BROKEN_FIX, ItemStack.EMPTY, json));
+        rebuildWidgets();
+    }
+
+    private void selectBroken(String id) {
+        boolean wasEmpty = bSelected.isEmpty();
+        bSelected = id.equals(bSelected) ? "" : id;
+        bDetail = null;
+
+        if (!bSelected.isEmpty())
+            requestBrokenDetail(bSelected);
+
+        if (wasEmpty != bSelected.isEmpty())
+            rebuildWidgets();
+    }
+
+    private int brokenVisible() {
+        return Math.max(1, (bListBottom - bListTop) / BROKEN_ROW);
+    }
+
+    /** The Fix box of a visible row: {x, y, w, h}. */
+    private int[] brokenFixBox(int i) {
+        int w = 26, h = 14;
+        return new int[]{px + pw - w - 2, bListTop + i * BROKEN_ROW + 3, w, h};
+    }
+
+    private static String fixWord(String kind) {
+        return switch (kind) {
+            case "repair" -> "repair";
+            case "mod" -> "guard";
+            default -> "";
+        };
+    }
+
+    /** Fix buttons of the detail pane, as laid out by the last render: {x, y, w, h} per fix, in detail order. */
+    private final List<int[]> bFixBoxes = new ArrayList<>();
+
+    private void renderBroken(GuiGraphics g, int mouseX, int mouseY) {
+        List<JsonObject> rows = brokenRows();
+
+        if (bFixAll != null) {
+            int n = brokenFixable(rows);
+            bFixAll.setMessage(Component.literal(fit((bArmed() ? "Confirm (" : "Fix all (") + n + ")", bFixW - 6)));
+            bFixAll.active = bPermitted() && n > 0 && !waiting && !brokenWaiting;
+        }
+
+        g.fill(px - 2, bListTop - 2, px + pw + 2, bListBottom + 2, 0x80000000);
+        int visible = brokenVisible();
+        bScroll = Math.max(0, Math.min(bScroll, rows.size() - visible));
+        String hover = null;
+        boolean permitted = bPermitted() && !waiting;
+
+        if (broken == null)
+            g.drawString(font, brokenWaiting ? "Decoding every recipe file..." : "Nothing scanned yet.", px + 2, bListTop + 2, 0xA0A0A0);
+        else if (rows.isEmpty())
+            g.drawString(font, broken.getAsJsonArray("rows").isEmpty() ? "No broken recipes: every recipe file loads (or is switched off on purpose)."
+                    : "No match. Clear the search.", px + 2, bListTop + 2, 0xA0E0A0);
+
+        for (int i = 0; i < visible && i + bScroll < rows.size(); i++) {
+            JsonObject r = rows.get(i + bScroll);
+            String id = str(r, "id", "?");
+            int y = bListTop + i * BROKEN_ROW;
+            int[] bt = brokenFixBox(i);
+            boolean selected = id.equals(bSelected);
+            boolean rowHover = mouseX >= px && mouseX < px + pw && mouseY >= y && mouseY < y + BROKEN_ROW;
+
+            if (selected)
+                g.fill(px - 1, y, px + pw + 1, y + BROKEN_ROW, 0x50608060);
+            else if (rowHover)
+                g.fill(px - 1, y, px + pw + 1, y + BROKEN_ROW, 0x30FFFFFF);
+
+            String fix = str(r, "fix", "");
+            int tw = bt[0] - 4 - (px + 2);
+            String src = str(r, "source", "");
+            g.drawString(font, fit(id + (src.isEmpty() ? "" : "  · " + src) + (fix.isEmpty() ? "" : "  · " + fixWord(fix)), tw), px + 2, y + 1,
+                    fix.isEmpty() ? 0xFFFFFF : 0xC0FFC0);
+            g.drawString(font, fit(str(r, "error", ""), tw), px + 2, y + 10, 0xE09090);
+
+            if (!fix.isEmpty())
+                hover = drawRowButton(g, bt[0], bt[1], bt[2], bt[3], "Fix", permitted, mouseX, mouseY,
+                        permitted ? "Apply the suggested fix (" + fixWord(fix) + ") to " + id + ". Click the row to see it first." : "Needs op", hover);
+
+            if (rowHover && hover == null && mouseX < bt[0])
+                hover = id + "\n" + str(r, "type", "?") + "  from " + src + "\n" + str(r, "error", "") + "\nClick to see the full error and the fixes.";
+        }
+
+        int total = broken == null || !broken.has("total") ? 0 : broken.get("total").getAsInt();
+        int fixable = broken == null || !broken.has("fixable") ? 0 : broken.get("fixable").getAsInt();
+        String foot = broken == null ? "" : total + " broken, " + fixable + " with a suggested fix"
+                + (rows.isEmpty() ? "" : "  · " + (bScroll + 1) + "-" + Math.min(rows.size(), bScroll + visible) + " of " + rows.size() + " shown");
+
+        if (bSelected.isEmpty())
+            g.drawString(font, fit(foot, pw - 4), px + 1, contentBottom - 8, 0x808080);
+        else {
+            g.drawString(font, fit(foot, pw - 4), px + 1, bListBottom + 4, 0x808080);
+            hover = renderBrokenDetail(g, mouseX, mouseY, bListBottom + 16, hover);
+        }
+
+        if (hover != null) {
+            List<FormattedCharSequence> lines = new ArrayList<>();
+
+            for (String part : hover.split("\n"))
+                lines.addAll(font.split(Component.literal(part), Math.max(160, width / 2)));
+
+            if (lines.size() > 40)
+                lines = new ArrayList<>(lines.subList(0, 40));
+
+            g.renderTooltip(font, lines, mouseX, mouseY);
+        }
+    }
+
+    /** Error (wrapped, scrolls) and one button per fix; hovering a fix shows the JSON it would write. */
+    private String renderBrokenDetail(GuiGraphics g, int mouseX, int mouseY, int y0, String hover) {
+        bFixBoxes.clear();
+        g.fill(px - 2, y0 - 2, px + pw + 2, contentBottom + 2, 0x80000000);
+
+        if (bDetail == null) {
+            g.drawString(font, "Loading " + bSelected + "...", px + 2, y0 + 2, 0xA0A0A0);
+            return hover;
+        }
+
+        if (bDetail.has("gone")) {
+            g.drawString(font, fit(bSelected + " loads now (fixed, or the files changed).", pw - 4), px + 2, y0 + 2, 0xA0E0A0);
+            return hover;
+        }
+
+        JsonArray fixes = bDetail.has("fixes") ? bDetail.getAsJsonArray("fixes") : new JsonArray();
+        int fixH = 16;
+        int fixesTop = contentBottom - fixes.size() * (fixH + 2);
+        boolean permitted = bPermitted() && !waiting;
+
+        g.drawString(font, fit(bSelected + "  (" + str(bDetail, "type", "?") + ", " + str(bDetail, "source", "") + ")", pw - 4), px + 2, y0 + 1, 0xFFFFFF);
+        List<FormattedCharSequence> err = font.split(Component.literal(str(bDetail, "error", "")), pw - 6);
+        int errTop = y0 + 12;
+        int errLines = Math.max(1, (fixesTop - 4 - errTop) / 10);
+        bDetailScroll = Math.max(0, Math.min(bDetailScroll, err.size() - errLines));
+
+        for (int i = 0; i < errLines && i + bDetailScroll < err.size(); i++)
+            g.drawString(font, err.get(i + bDetailScroll), px + 2, errTop + i * 10, 0xE09090);
+
+        if (mouseY >= errTop && mouseY < fixesTop && mouseX >= px && mouseX < px + pw && bDetail.has("file"))
+            hover = "The file now:\n" + str(bDetail, "file", "");
+
+        for (int i = 0; i < fixes.size(); i++) {
+            JsonObject f = fixes.get(i).getAsJsonObject();
+            int y = fixesTop + i * (fixH + 2);
+            int bw = 44;
+            int[] box = {px + pw - bw - 2, y, bw, fixH};
+            bFixBoxes.add(box);
+            String kind = str(f, "kind", "");
+            int color = kind.equals("disable") ? 0xD0D0D0 : 0xC0FFC0;
+            g.drawString(font, fit(str(f, "label", ""), pw - bw - 10), px + 2, y + 4, color);
+            boolean overLabel = mouseY >= y && mouseY < y + fixH && mouseX >= px && mouseX < box[0];
+            hover = drawRowButton(g, box[0], box[1], box[2], box[3], "Apply", permitted, mouseX, mouseY,
+                    permitted ? "Write this fix for " + bSelected + (autoReload ? " and reload" : "") + ":\n" + str(f, "json", "") : "Needs op", hover);
+
+            if (overLabel)
+                hover = str(f, "label", "") + "\nWrites:\n" + str(f, "json", "");
+        }
+
+        return hover;
+    }
+
+    private boolean clickBroken(double mouseX, double mouseY) {
+        if (mouseX < px || mouseX >= px + pw)
+            return false;
+
+        if (!bSelected.isEmpty() && bDetail != null && bDetail.has("fixes")) {
+            JsonArray fixes = bDetail.getAsJsonArray("fixes");
+
+            for (int i = 0; i < bFixBoxes.size() && i < fixes.size(); i++) {
+                int[] b = bFixBoxes.get(i);
+
+                if (mouseX >= b[0] && mouseX < b[0] + b[2] && mouseY >= b[1] && mouseY < b[1] + b[3]) {
+                    if (bPermitted() && !waiting)
+                        brokenFixOne(bSelected, str(fixes.get(i).getAsJsonObject(), "kind", ""));
+                    return true;
+                }
+            }
+        }
+
+        if (mouseY < bListTop || mouseY >= bListTop + brokenVisible() * BROKEN_ROW)
+            return false;
+
+        int i = (int) ((mouseY - bListTop) / BROKEN_ROW);
+        List<JsonObject> rows = brokenRows();
+
+        if (i + bScroll >= rows.size())
+            return false;
+
+        JsonObject r = rows.get(i + bScroll);
+        String id = str(r, "id", "");
+        int[] bt = brokenFixBox(i);
+
+        if (!str(r, "fix", "").isEmpty() && mouseX >= bt[0] && mouseX < bt[0] + bt[2] && mouseY >= bt[1] && mouseY < bt[1] + bt[3]) {
+            if (bPermitted() && !waiting)
+                brokenFixOne(id, "best");
+            return true;
+        }
+
+        selectBroken(id);
+        return true;
+    }
+
     // ---- rendering ----
 
     @Override
@@ -1643,7 +2185,17 @@ public class DataWorkbenchScreen extends Screen {
         else
             g.drawString(font, "Data Workbench", px, top + 2, 0xFFFFFF);
 
-        g.drawString(font, "Data Workbench", px + pw - font.width("Data Workbench"), top + 2, 0x808080);
+        if (unreloaded) {
+            String note = "Not applied yet: Reload";
+            g.drawString(font, note, px + pw - font.width(note), top + 2, 0xFFC040);
+        }
+        else
+            g.drawString(font, "Data Workbench", px + pw - font.width("Data Workbench"), top + 2, 0x808080);
+
+        if (reloadButton != null) {
+            reloadButton.setMessage(unreloaded ? Component.literal("Reload*").withStyle(ChatFormatting.GOLD) : Component.literal("Reload"));
+            reloadButton.active = !waiting;
+        }
 
         if (tab == TAB_INSPECT)
             renderInspect(g);
@@ -1651,6 +2203,8 @@ public class DataWorkbenchScreen extends Screen {
             renderCrop(g);
         else if (tab == TAB_MISSING)
             renderMissing(g, mouseX, mouseY);
+        else if (tab == TAB_BROKEN)
+            renderBroken(g, mouseX, mouseY);
         else
             renderRecipes(g, mouseX, mouseY);
 
@@ -1873,6 +2427,15 @@ public class DataWorkbenchScreen extends Screen {
             return true;
         }
 
+        if (tab == TAB_BROKEN) {
+            if (mouseY < bListBottom)
+                bScroll = Math.max(0, bScroll - (int) Math.signum(scrollY) * 3);
+            else
+                bDetailScroll = Math.max(0, bDetailScroll - (int) Math.signum(scrollY) * 2);
+
+            return true;
+        }
+
         if (tab == TAB_RECIPES) {
             if (mouseX < listX + listW + 4) {
                 listScroll -= (int) Math.signum(scrollY) * 3;
@@ -1896,6 +2459,9 @@ public class DataWorkbenchScreen extends Screen {
             return true;
 
         if (tab == TAB_MISSING && button == 0 && clickMissing(mouseX, mouseY))
+            return true;
+
+        if (tab == TAB_BROKEN && button == 0 && clickBroken(mouseX, mouseY))
             return true;
 
         return super.mouseClicked(mouseX, mouseY, button);
@@ -2174,6 +2740,119 @@ public class DataWorkbenchScreen extends Screen {
 
     public String devFixAllLabel() {
         return mFixAll == null ? null : mFixAll.getMessage().getString();
+    }
+
+    // ---- broken recipes (dev) ----
+
+    public JsonObject devBroken() {
+        return brokenWaiting ? null : broken;
+    }
+
+    public List<String> devBrokenIds() {
+        return brokenRows().stream().map(r -> str(r, "id", "")).toList();
+    }
+
+    public void devBrokenQuery(String q) {
+        bQuery = q;
+        bScroll = 0;
+        rebuildWidgets();
+    }
+
+    public void devBrokenRefresh() {
+        requestBroken();
+    }
+
+    public boolean devBrokenSetTarget(String id) {
+        JsonArray t = bTargets();
+
+        for (int i = 0; i < t.size(); i++) {
+            if (str(t.get(i).getAsJsonObject(), "id", "").equals(id)) {
+                bTarget = i;
+                pickedTarget = id;
+                rebuildWidgets();
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** Clicks the row (select) through the real click path; false when the id is not shown. */
+    public boolean devBrokenSelect(String id) {
+        List<JsonObject> rows = brokenRows();
+
+        for (int i = 0; i < rows.size(); i++) {
+            if (!str(rows.get(i), "id", "").equals(id))
+                continue;
+
+            bScroll = Math.max(0, Math.min(i, rows.size() - brokenVisible()));
+            return clickBroken(px + 4, bListTop + (i - bScroll) * BROKEN_ROW + 5);
+        }
+
+        return false;
+    }
+
+    public JsonObject devBrokenDetail() {
+        return bDetail;
+    }
+
+    /** Presses the Apply box of the detail pane's fix of that kind (needs the detail loaded and drawn once). */
+    public boolean devBrokenApply(String kind) {
+        if (bDetail == null || !bDetail.has("fixes"))
+            return false;
+
+        JsonArray fixes = bDetail.getAsJsonArray("fixes");
+
+        for (int i = 0; i < fixes.size() && i < bFixBoxes.size(); i++)
+            if (str(fixes.get(i).getAsJsonObject(), "kind", "").equals(kind)) {
+                int[] b = bFixBoxes.get(i);
+                return clickBroken(b[0] + 3, b[1] + 3);
+            }
+
+        return false;
+    }
+
+    /** Presses the row's own Fix box (best fix). */
+    public boolean devBrokenRowFix(String id) {
+        List<JsonObject> rows = brokenRows();
+
+        for (int i = 0; i < rows.size(); i++) {
+            if (!str(rows.get(i), "id", "").equals(id))
+                continue;
+
+            bScroll = Math.max(0, Math.min(i, rows.size() - brokenVisible()));
+            int[] bt = brokenFixBox(i - bScroll);
+            return clickBroken(bt[0] + 3, bt[1] + 3);
+        }
+
+        return false;
+    }
+
+    public void devBrokenFixAll() {
+        if (bFixAll != null && bFixAll.active)
+            bFixAll.onPress();
+    }
+
+    public String devBrokenFixAllLabel() {
+        return bFixAll == null ? null : bFixAll.getMessage().getString();
+    }
+
+    public void devAutoReload(boolean on) {
+        autoReload = on;
+        rebuildWidgets();
+    }
+
+    public boolean devUnreloaded() {
+        return unreloaded;
+    }
+
+    public void devReloadNow() {
+        if (reloadButton != null && reloadButton.active)
+            reloadButton.onPress();
+    }
+
+    public String devReloadLabel() {
+        return reloadButton == null ? null : reloadButton.getMessage().getString();
     }
 
     /** Widgets that stick out of the screen, overlap each other, or labels wider than their button. */
