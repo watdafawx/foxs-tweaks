@@ -400,6 +400,17 @@ neoForge {
             systemProperty 'foxstweaks.hologramLensIrisCheck', 'true'
         }
 
+        // Dev-only check that screen effects never show through a wall (client/dev/HologramLensCheck#wallScenario):
+        // lenses 5/28/60 blocks behind a stone wall, the open-view control and glass. Runs plain, then under every
+        // pack in run-hologram-wall/shaderpacks when Iris is in its mods/ (add Sodium, Distant Horizons as needed).
+        // Report foxstweaks-hologram-wall-check.txt.
+        hologramWallCheck {
+            client()
+            gameDirectory = file('run-hologram-wall')
+            systemProperty 'foxstweaks.hologramLensCheck', 'true'
+            systemProperty 'foxstweaks.hologramWallCheck', 'true'
+        }
+
         // Dev-only check of in-game animation trimming and the restyled picture library (client/dev/HologramTrimCheck):
         // imports a GIF longer than maxSeconds, trims to a middle range, verifies stored frames/duration/pixels on server,
         // checks explicit Trim + Cancel on a short GIF, and screenshots scales 2-4. Report in run-hologram-trim/.

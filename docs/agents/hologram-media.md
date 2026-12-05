@@ -96,12 +96,20 @@ refcounted by `AssetNetwork.imageUses`. The stored blob is **FTM1** (`ModelData`
 
 ### Screen-effect layers (`hologram/HologramLens`, `client/HologramScreenFx`)
 
-Three layer kinds that bend what is behind them instead of drawing geometry: **LENS** ("Gravity lens", styles hole,
-white, glass), **RIPPLE** ("Shockwave", wave, pulse) and **HAZE** ("Heat haze", heat, mirage). Like FX/CIRCLE/PIXEL
+Eleven layer kinds that change what is behind them instead of drawing geometry: **LENS** ("Gravity lens", styles hole,
+white, glass), **RIPPLE** ("Shockwave", wave, pulse), **HAZE** ("Heat haze", heat, mirage), and since 1.99
+**VORTEX** ("Vortex", whirlpool, timewarp), **CHROMA** ("Chromatic split", burst, tear), **GLITCH** ("Glitch", slices,
+blocks), **ZOOM** ("Zoom blur", warp, impact), **FROST** ("Frosted glass", frost, focus), **TINT** ("Colour zone",
+mono, invert, thermal, sepia), **KALEIDO** ("Portal", portal, kaleido) and **PIXELATE** ("Pixelate", pixel, crt).
+`screenEffect()` is `ordinal() >= LENS.ordinal()`, so screen-effect kinds must stay last in the enum. Like FX/CIRCLE/PIXEL
 they store only an id (the style) and string props, so they need no upload and work on any server; an older build
 skips the unknown kind name in `HologramLayer.listFromTag` and loads the rest of the hologram.
 
-- **Data** (`HologramLens`): keys core, field, strength, halo, color, rot, pulse, speed. `range(key)` is the one clamp
+- **Data** (`HologramLens`): keys core, field, strength, halo, color, rot, pulse, speed, count. `count` is the
+  per-kind option (`countLabel`: Arms, Rays, Slices, Steps, Grain, Levels, Wedges, Cells), whole numbers, range per
+  kind in `range(kind, key)` (vortex 1-8, chroma 2-24, glitch 2-48, zoom 4-16, frost 2-16, tint 2-32 with 32 = no
+  posterize, kaleido 2-16, pixelate 4-48); `normalize` clamps it to the widest range (1-48) and `get` to the kind's.
+  `title`/`glyph`/`defaultColor` per kind. `range(key)` is the one clamp
   used by the record (`normalize`, called from the `HologramLayer` constructor) and by the Creator sliders; unknown
   keys pass through, unparsable and non-finite values are dropped, so a hostile save cannot put a huge radius into
   every viewer's shader. Radii are in blocks before scale; the effect sits at the part's local (0, 0.5, 0) and
@@ -113,9 +121,23 @@ skips the unknown kind name in `HologramLayer.listFromTag` and loads the rest of
   into it) into a scratch `TextureTarget` with two framebuffer blits and draws one NDC quad per effect with core shader `foxstweaks:hologram_distort` (`assets/foxstweaks/shaders/core/`,
   original GLSL, registered in `RegisterShadersEvent` from `FoxsTweaks`' client block). Lens: point-mass deflection
   (bend ~ field^2 / r), black core, photon ring and glow, optional swirl; white style pushes outward. Ripple:
-  gaussian-derivative push in 1 or 3 rings. Haze: rising value noise. Depth: depth is linearised with `m22`/`m32`
+  gaussian-derivative push in 1 or 3 rings. Haze: rising value noise. The 1.99 kinds (`applyNewFx`, shader kinds
+  3..10) add fields to the `Acc` accumulator that `main` applies after the offset sample: `split` (RGB channel
+  offsets; a split tap landing in front drops the split), `streak` + `steps` (radial zoom streak, at most 16 taps
+  <= 6 px apart, jittered, each depth-checked), `blur` (frost disc, 8 golden-angle taps, depth-checked; focus blurs by
+  depth behind the centre), `tintMode`/`tintAmt`/`tintCol` (mono/invert/thermal/sepia), `levels` (posterize), `scan`
+  (CRT scanlines). Vortex: angular swirl with arms; timewarp adds chroma. Chroma: burst rays / tear bands. Glitch:
+  time-stepped slice or block offsets, blocks posterize to 3 levels. Kaleido: wedge mirror around the centre; portal
+  is a tunnel (repeating zoom rings) with a coloured rim. Pixelate: cell snap; crt adds bulge, scanlines and a small
+  RGB split. Depth: depth is linearised with `m22`/`m32`
   of the projection; geometry in front of the effect is left alone, and a bent sample that lands on it falls back to
-  the pixel's own colour, so nothing in front gets smeared in. The effect fades out when the camera comes within
+  the pixel's own colour, so nothing in front gets smeared in. "In front" = nearer than the centre minus a margin:
+  the front of the effect's ball at that pixel, **capped at clamp(0.35 x field blocks, 0.5, 1.5)**. Up to 1.98 the
+  margin was a whole field radius, so a wall a few blocks in front of a big effect got the effect painted on it (it
+  showed through walls); don't widen the cap again. Glass: clear glass is cutout (no depth where it is see-through),
+  so the effect shows through the panes and the frame stays sharp in front; stained glass and other translucent
+  blocks write depth and hide the effect behind them (vanilla, BSL; Complementary hides it behind clear glass too).
+  The effect fades out when the camera comes within
   ~field of it (the projected radius would cover the screen).
 - **GL state**: `draw` reads the read/draw framebuffer bindings, viewport, depth test/write, blend, cull, colour mask
   and current shader back from GL (not the `GlStateManager` caches, which another renderer can leave stale) and
@@ -123,7 +145,8 @@ skips the unknown kind name in `HologramLayer.listFromTag` and loads the rest of
   GL errors raised by the pass after the depth blit.
 - **Never crash**: a shader that fails to load leaves `shader` null and the effects off (one log line); any exception
   while drawing is logged once and the frame is left as it was. If the depth blit fails (another mod changed the main
-  target's depth format) the effects ignore occlusion (`devDepthOk()`).
+  target's depth format) nothing is drawn that frame (one log line, `devDepthOk()` false, `devLastDrawn()` 0): an
+  unprotected effect would show through walls. The shader's `DepthOk` fallback likewise treats everything as in front.
 - **Iris**: on by default with a shader pack. `AFTER_LEVEL` is posted right after `LevelRenderer#renderLevel`
   returns, and Iris runs the pack's composite and final passes at the end of `renderLevel` (its
   `MixinLevelRenderer` at RETURN), hand included. So at `AFTER_LEVEL` the main target already holds the pack's
@@ -136,12 +159,17 @@ skips the unknown kind name in `HologramLayer.listFromTag` and loads the rest of
   under BSL 10.1.8, Complementary Reimagined r5.10, Complementary Unbound r5.10, Photon 1.4 and Bliss 2.1.2 (default
   pack settings): all PASS, see the Iris dev check below. Not tested: other packs, non-default pack settings, Distant
   Horizons (changes the far plane used to linearise depth), Iris packs with a render scale other than 1.
-- **Creator**: a compact "SCREEN EFFECTS" row under the add cards (`SCREEN_CARDS`, tooltips "Add: <title> - ..."),
-  `renderScreenFxShape` for the inspector (style chips, Core / Field / Strength / Ring glow / Colour / Swirl / Speed
-  / Pulse, per kind), the change chip cycles styles. Command-free: added only through the Creator or `devAddLayer`.
-- **Adding a kind**: enum constant in `HologramLayer.Kind` (make `screenEffect()` true), styles/defaults/ranges in
-  `HologramLens`, a branch in the fragment shader keyed by `LensB.w = kind * 4 + style`, the kind index in
-  `HologramScreenFx.draw`, a card in `SCREEN_CARDS`, the exhaustive switches the compiler lists.
+- **Creator**: a "SCREEN EFFECTS" grid under the add cards (11 small cards, 4 columns, 3 below 400 px; see
+  [hologram-creator.md](hologram-creator.md)), `renderScreenFxShape` for the inspector (style chips, wrapping to two
+  columns when the names don't fit; lens/ripple/haze: Core / Field / Strength / Ring glow / Colour / Swirl / Speed /
+  Pulse; 1.99 kinds via `newScreenFxSliders`: Field, Strength, the count slider, glow + Colour where the kind uses
+  colour (not chroma, glitch, pixelate), Turn for vortex/kaleido, Speed, Pulse), the change chip cycles styles.
+  Command-free: added only through the Creator or `devAddLayer`. No timeline/music keys for screen-effect params
+  (the lens never had any); the part's own position/size/spin tracks still move them.
+- **Adding a kind**: enum constant at the end of `HologramLayer.Kind`, styles/defaults/ranges/title/glyph/count label
+  in `HologramLens`, a branch in `applyNewFx` keyed by `LensB.w = kind * 8 + style` (shader kind = ordinal -
+  `LENS.ordinal()`; up to 8 styles), `LensE.y` = count, a card in `SCREEN_CARDS`/`SCREEN_KINDS`, the exhaustive
+  switches the compiler lists, and a case in `HologramLensCheck.NEW_KINDS`.
 - **Dev check**: `build.bat runHologramLensCheck` (game dir `run-hologram-lens/`, no extra mods, run on rig with
   `-Wait`). Checker wall + red pillar in front of a lens: frames without and with the lens are diffed around the
   projected centre (ring changes, core black, nothing far away, pillar untouched); ripple and haze; 1x/8x/32x from 40
@@ -167,3 +195,21 @@ skips the unknown kind name in `HologramLayer.listFromTag` and loads the rest of
   the first one can miss a late chunk column) the strict vanilla diffs pass. Report
   `foxstweaks-hologram-lens-iris-check.txt`, screenshots `iris-<n>-<pack>-{off,off2,lens}.png`, `hand-<pack>-*.png`.
   Sodium alone: lens draws, depth copy works, no GL error, same diffs and hand case pass.
+- **Wall dev check**: `build.bat runHologramWallCheck` (game dir `run-hologram-wall/`, gitignored; property
+  `foxstweaks.hologramWallCheck`). A 25x21 wall 3 blocks in front of the camera, checker backdrop behind. Per setup:
+  stone wall with a lens 5 blocks away at 2x (wall inside the field), 28/8x, 60/16x, 28/1x: whole frame equals the
+  no-effect frame within noise; no wall at 28/8x and 5/2x: drawn and bent (controls); clear and light-blue stained
+  glass at 28/8x are logged only. Setups: "plain" (Iris off), then every pack in its `shaderpacks/` (Iris switched
+  by `IrisCtl`). Put `iris`/`sodium` (and Distant Horizons if wanted) in its `mods/`, or nothing for vanilla. Report
+  `foxstweaks-hologram-wall-check.txt`, screenshots `wall-<setup>-<block|open>-<dist>-<scale>x-{off1,off2,on}.png`.
+  Last run: Iris 1.8.14 + Sodium 0.8.13 + DH 3.4.0, plain / BSL 10.1.8 / Complementary Reimagined r5.10 / Unbound
+  r5.9.3 + Euphoria 1.10.5: ALL PASS; Sodium alone: ALL PASS (before the margin fix the 5-block 2x case failed in
+  every setup).
+- **1.99 kinds check** (`fxCases` in `HologramLensCheck`, run by both the lens check as "vanilla" and the wall check
+  per setup): every style of every new kind at 2x, checker wall + red pillar: drawn, depth copy ok, no GL error; the
+  middle changes (best of 3 frames: glitch/tear/impact animate; mono gets colour mix 1, else a b/w wall looks the
+  same); a ring 1.25-2.5 x field outside unchanged (mean within noise; changed pixels: the quietest of the 3 frames
+  against the closer of two no-effect frames 20 ticks apart, packs allowed 300 + 2 x noise for drifting clouds); pillar
+  untouched. Screenshots `fx8-<setup>-<kind>-<style>-{off,on,on3}.png`. Also in the lens check: per kind/style NBT
+  round trip with count, bad style falls back, count/field clamped, and `fx8-ui-<kind>-gui<n>.png` inspector shots
+  (fits, style chips + 5 controls, no overlap).

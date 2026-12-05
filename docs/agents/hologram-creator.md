@@ -159,8 +159,15 @@ them; GUI 3/4 checks must set a 1920x1080 window (854x480 caps the GUI scale at 
 a log segment 8..32x in 0.5 steps, so fine sizes keep their resolution. `sizeWheel` steps 0.05 below 1x, 0.25 up to
 8x, 1 above. Typed values clamp to `HologramSpec.MAX_SCALE` (32). Checked in `runHologramLensCheck` (mapping, end
 points, monotonic, wheel) and `runHologramTypedCheck` (typed 99 -> 32).
-**Screen effects row:** under the add cards, a compact "SCREEN EFFECTS" row (Gravity lens, Shockwave, Heat haze) adds
-LENS/RIPPLE/HAZE parts at offsetY 0.5; its inspector is `renderScreenFxShape`. When `HologramScreenFx.disabledReason()`
+**Screen effects grid:** under the add cards, a "SCREEN EFFECTS" grid of 11 small cards (`SCREEN_CARDS` +
+`SCREEN_KINDS`: Gravity lens, Shockwave, Heat haze, Vortex, Chroma split, Glitch, Zoom blur, Frosted glass, Colour
+zone, Portal, Pixelate) adds the kind's first style at offsetY 0.5. Layout: `screenCols(w)` = 4 columns (3 when the
+panel is under 400 px), `SCREEN_ROW_H` 18 with `SCREEN_GAP` 3, shrinking to 14 px rows when the height runs short
+(`screenTileH`); 14 px icon box (`HologramLens.glyph`), title at +20. A cut title is a failing `noteFit`
+("screen effect card title cut"). Its inspector is `renderScreenFxShape` (style chips wrap to two columns when the
+names don't fit; the 1.99 kinds' sliders come from `newScreenFxSliders`, with per-kind labels and tooltips). Dev
+helper `HologramScreen.devRemoveLayer(int)` (the check adds and removes each kind). Checked at GUI 2/3/4 in
+`runHologramLensCheck` (20 card rects, every inspector fits, no overlap). When `HologramScreenFx.disabledReason()`
 is set (Iris pack on *and* the `hologramScreenFxWithShaders` switch off, or the shader missing) both show it, the
 inspector wrapped (`devScreenFxNote()`); with a pack on and the switch on (default) there is no notice. Dev helpers `devOpenAdd(boolean)`
 and `devHitRects(prefixes...)` (tooltip + rect, for overlap checks). See

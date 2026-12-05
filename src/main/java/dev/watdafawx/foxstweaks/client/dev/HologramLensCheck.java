@@ -94,7 +94,10 @@ public final class HologramLensCheck {
 
     public static void install() {
         NeoForge.EVENT_BUS.addListener(HologramLensCheck::onTick);
-        if (Boolean.getBoolean("foxstweaks.hologramLensIrisCheck")) {
+        if (Boolean.getBoolean("foxstweaks.hologramWallCheck")) {
+            reportName = "foxstweaks-hologram-wall-check.txt";
+            wallScenario();
+        } else if (Boolean.getBoolean("foxstweaks.hologramLensIrisCheck")) {
             reportName = "foxstweaks-hologram-lens-iris-check.txt";
             irisScenario();
         } else {
@@ -201,6 +204,7 @@ public final class HologramLensCheck {
         // ---- ripple and haze: the other two kinds bend the wall too ----
         kindShot(HologramLayer.Kind.RIPPLE, "pulse", "lens-ripple.png");
         kindShot(HologramLayer.Kind.HAZE, "heat", "lens-haze.png");
+        fxCases("vanilla");
 
         // ---- 1x / 8x / 32x from further away ----
         add(2, () -> onServer(player -> {
@@ -392,6 +396,276 @@ public final class HologramLensCheck {
                 LOG.error("report", e);
             }
             Minecraft.getInstance().stop();
+        });
+    }
+
+    // ---------------------------------------------------------------- walls between the camera and an effect
+
+    /** Wall test area, away from the checker walls: camera at (WX + 0.5, -60, WZ + 0.5) facing north. */
+    private static final int WX = 100, WZ = 10;
+    /** The solid wall stands this many blocks in front of the camera. */
+    private static final int WALL_AT = 3;
+    private static String wallHologram = "";
+
+    /**
+     * {@code build.bat runHologramWallCheck}: a lens behind a solid stone wall must not show on the wall (user report on
+     * 1.98.0: the core and ring were drawn over the wall). Runs plain, and again under every shader pack found in
+     * {@code shaderpacks/} when Iris is loaded (Sodium/Distant Horizons are simply whatever is in {@code mods/}).
+     */
+    private static void wallScenario() {
+        setup();
+        add(2, () -> onServer(player -> {
+            buildWallArea(player.serverLevel(), Blocks.STONE);
+            player.teleportTo(player.serverLevel(), WX + 0.5, -60.0, WZ + 0.5, 180.0F, 0.0F);
+            return null;
+        }));
+        boolean iris = net.neoforged.fml.ModList.get().isLoaded("iris");
+        add(2, () -> log("info mods: iris=" + iris + " sodium=" + net.neoforged.fml.ModList.get().isLoaded("sodium")
+                + " distanthorizons=" + net.neoforged.fml.ModList.get().isLoaded("distanthorizons")));
+        if (iris)
+            add(2, IrisCtl::disable);
+        add(200, () -> glErrors());
+        wallCases("plain");
+        fxCases("plain");
+        if (iris) {
+            Path packs = Minecraft.getInstance().gameDirectory.toPath().resolve("shaderpacks");
+            List<String> found = new ArrayList<>();
+            try (var s = Files.list(packs)) {
+                s.map(p -> p.getFileName().toString()).filter(n -> !n.endsWith(".txt")).sorted().forEach(found::add);
+            } catch (IOException e) {
+                add(1, () -> log("info no shaderpacks/ folder"));
+            }
+            for (String pack : found) {
+                String tag = pack.replaceAll("[^A-Za-z0-9]+", "-").toLowerCase(Locale.ROOT);
+                tag = tag.length() > 28 ? tag.substring(0, 28) : tag;
+                String t = tag;
+                add(2, () -> {
+                    glErrors();
+                    IrisCtl.usePack(pack);
+                });
+                add(260, () -> log("info pack " + pack + ": shadersActive=" + dev.watdafawx.foxstweaks.client.compat.IrisState.shadersActive()
+                        + " Iris pack=" + IrisCtl.packName()));
+                wallCases(t);
+                fxCases(t);
+            }
+            add(2, IrisCtl::disable);
+            add(60, () -> {
+            });
+        }
+        finish();
+    }
+
+    /** Stone (or glass) wall {@link #WALL_AT} blocks in front of the camera, and a checker backdrop far behind. */
+    private static void buildWallArea(ServerLevel level, net.minecraft.world.level.block.Block wall) {
+        for (int x = WX - 60; x <= WX + 60; x++)
+            for (int y = -60; y <= 10; y++)
+                level.setBlock(new BlockPos(x, y, WZ - 80), ((Math.floorDiv(x, 3) + Math.floorDiv(y, 3)) & 1) == 0
+                        ? Blocks.WHITE_CONCRETE.defaultBlockState() : Blocks.BLACK_CONCRETE.defaultBlockState(), 2);
+        setWall(level, wall);
+    }
+
+    private static void setWall(ServerLevel level, net.minecraft.world.level.block.Block wall) {
+        for (int x = WX - 12; x <= WX + 12; x++)
+            for (int y = -60; y <= -40; y++)
+                level.setBlock(new BlockPos(x, y, WZ - WALL_AT), wall.defaultBlockState(), 2);
+    }
+
+    /** Lenses 5, 28 and 60 blocks away behind the wall (field up to 25 blocks); then without the wall; then glass. */
+    private static void wallCases(String tag) {
+        int[][] cases = { { 5, 2 }, { 28, 8 }, { 60, 16 }, { 28, 1 } };
+        for (int[] c : cases)
+            wallCase(tag, c[0], c[1], Blocks.STONE, true);
+        // Control: the same lens with the wall gone must bend the backdrop (proves it was there to hide).
+        wallCase(tag, 28, 8, Blocks.AIR, false);
+        wallCase(tag, 5, 2, Blocks.AIR, false);
+        // Glass writes depth like any block: the lens counts as behind it. Reported, judged by eye.
+        wallCase(tag, 28, 8, Blocks.GLASS, null);
+        wallCase(tag, 28, 8, Blocks.LIGHT_BLUE_STAINED_GLASS, null);
+        add(2, () -> onServer(player -> {
+            setWall(player.serverLevel(), Blocks.STONE);
+            return null;
+        }));
+    }
+
+    /**
+     * One lens {@code dist} blocks in front of the camera at size {@code scale}, wall of {@code wall}. {@code hidden}
+     * true: the frame must equal the no-effect frame (within the pack's own frame noise); false: it must change; null:
+     * only logged.
+     */
+    private static void wallCase(String tag, int dist, int scale, net.minecraft.world.level.block.Block wall, @Nullable Boolean hidden) {
+        String name = tag + " " + (wall == Blocks.AIR ? "no wall" : wall == Blocks.STONE ? "stone wall"
+                : net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(wall).getPath()) + ", lens " + dist + " blocks away " + scale + "x";
+        String file = "wall-" + tag + "-" + (wall == Blocks.AIR ? "open" : net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(wall).getPath())
+                + "-" + dist + "-" + scale + "x";
+        NativeImage[] f = new NativeImage[2];
+        add(2, () -> onServer(player -> {
+            ServerLevel level = player.serverLevel();
+            if (!wallHologram.isEmpty())
+                Holograms.remove(level, wallHologram);
+            setWall(level, wall);
+            BlockPos at = new BlockPos(WX, -60, WZ - dist);
+            HologramSpec spec = Holograms.create(level, at, Blocks.STONE.defaultBlockState(), player);
+            wallHologram = spec == null ? "" : spec.id();
+            if (spec != null)
+                Holograms.save(level, spec.withScale(scale).withRenderDistance(256).withLayers(List.of(
+                        HologramLayer.screenFx(HologramLayer.Kind.LENS, "hole", Map.of(), 0.5F))));
+            // Aim at the effect's centre: the part sits at 0.5 and the effect at its local 0.5, both times the size.
+            double cy = -60.0 + scale, eye = -60.0 + 1.62;
+            float pitch = (float) Math.toDegrees(Math.atan2(eye - cy, dist));
+            player.teleportTo(level, WX + 0.5, -60.0, WZ + 0.5, 180.0F, pitch);
+            effectsOff(true);
+            return null;
+        }));
+        add(40, () -> f[0] = grab(file + "-off1.png"));
+        add(6, () -> {
+            f[1] = grab(file + "-off2.png");
+            effectsOff(false);
+        });
+        add(6, () -> {
+            int drawn = HologramScreenFx.devLastDrawn();
+            boolean depth = HologramScreenFx.devDepthOk();
+            float[] l = HologramScreenFx.devLastNearest();
+            NativeImage img = grab(file + "-on.png");
+            Mask all = (x, y) -> true;
+            double noise = diff(f[0], f[1], all)[0];
+            int bigNoise = bigChanges(f[0], f[1], all);
+            double d = diff(f[1], img, all)[0];
+            int big = bigChanges(f[1], img, all);
+            log(String.format(Locale.ROOT, "info %s: drawn %d, depthOk %s, centre %.0f,%.0f field %.0f px at %.1f blocks; mean diff %.3f (noise %.3f), changed px %d (noise %d)",
+                    name, drawn, depth, l[0], l[1], l[3], l[4], d, noise, big, bigNoise));
+            check(name + ": no GL error from the pass", HologramScreenFx.devLastDrawErrors() == 0, HologramScreenFx.devLastDrawErrors() + " errors");
+            if (Boolean.TRUE.equals(hidden)) {
+                check(name + ": nothing of the effect shows on the wall", d < noise + 0.3 && big < bigNoise * 2 + 50,
+                        String.format(Locale.ROOT, "mean diff %.3f (noise %.3f), changed px %d (noise %d)", d, noise, big, bigNoise));
+            } else if (Boolean.FALSE.equals(hidden)) {
+                check(name + ": the effect is drawn", drawn == 1, "drawn=" + drawn);
+                check(name + ": the effect bends the backdrop", big > bigNoise * 2 + 200,
+                        String.format(Locale.ROOT, "changed px %d (noise %d), mean diff %.3f", big, bigNoise, d));
+            }
+            img.close();
+            f[0].close();
+            f[1].close();
+        });
+    }
+
+    // ---------------------------------------------------------------- the eight 1.99 kinds, per style
+
+    private static String fxHologram = "";
+
+    /**
+     * Every style of every 1.99 kind, at 2x in front of the checker wall with the red pillar between: drawn, depth copy
+     * ok, no GL error; the middle changes (best of three frames: glitch, tear and impact are animated); far away and
+     * the pillar stay as they were (within the pack's own noise: two no-effect frames). Screenshots
+     * {@code fx8-<tag>-<kind>-<style>-{off,on}.png}.
+     */
+    private static void fxCases(String tag) {
+        add(2, () -> onServer(player -> {
+            ServerLevel level = player.serverLevel();
+            if (!wallHologram.isEmpty()) {
+                Holograms.remove(level, wallHologram);
+                wallHologram = "";
+            }
+            if (fxHologram.isEmpty()) {
+                HologramSpec spec = hologramId.isEmpty() ? Holograms.create(level, POS, Blocks.STONE.defaultBlockState(), player)
+                        : Holograms.get(level, hologramId);
+                fxHologram = spec == null ? "" : spec.id();
+            }
+            look(player, 8.5);
+            return null;
+        }));
+        // Settle: after the wall cases the removed walls' chunks (and DH's LODs) are still rebuilding, which the first
+        // case would otherwise count as a change far from the effect (seen: 30k px at the screen edge).
+        add(100, () -> {
+        });
+        for (HologramLayer.Kind kind : NEW_KINDS)
+            for (String style : HologramLens.styles(kind))
+                fxCase(tag, kind, style);
+    }
+
+    private static void fxCase(String tag, HologramLayer.Kind kind, String style) {
+        String name = tag + " " + kind.name().toLowerCase(Locale.ROOT) + " " + style;
+        String file = "fx8-" + tag + "-" + kind.name().toLowerCase(Locale.ROOT) + "-" + style;
+        // Mono on a black/white wall would look unchanged: give it its tint so the check can see it work.
+        Map<String, String> props = kind == HologramLayer.Kind.TINT && style.equals("mono") ? Map.of(HologramLens.HALO, "1") : Map.of();
+        NativeImage[] f = new NativeImage[5];
+        float[][] at = new float[1][];
+        int[] state = new int[3];
+        add(2, () -> onServer(player -> {
+            HologramSpec s = Holograms.get(player.serverLevel(), fxHologram);
+            if (s != null)
+                Holograms.save(player.serverLevel(), s.withScale(2.0F).withRenderDistance(64)
+                        .withLayers(List.of(HologramLayer.screenFx(kind, style, props, 0.5F))));
+            look(player, 8.5);
+            effectsOff(true);
+            return null;
+        }));
+        add(30, () -> f[0] = grab(file + "-off.png"));
+        // 20 ticks apart = the longest gap between off2 and an "on" frame, so the noise (shader packs animate grass,
+        // water and sky; DH swaps LODs) is measured over the same span as the comparison.
+        add(20, () -> {
+            f[1] = grab(file + "-off2.png");
+            effectsOff(false);
+            glErrors();
+        });
+        add(6, () -> {
+            state[0] = HologramScreenFx.devLastDrawn();
+            state[1] = HologramScreenFx.devDepthOk() ? 1 : 0;
+            state[2] = HologramScreenFx.devLastDrawErrors();
+            at[0] = HologramScreenFx.devLastNearest();
+            f[2] = grab(file + "-on.png");
+        });
+        add(7, () -> f[3] = grab(file + "-on2.png"));
+        add(7, () -> {
+            f[4] = grab(file + "-on3.png");
+            float[] l = at[0];
+            check(name + ": drawn", state[0] == 1, "drawn=" + state[0] + " reason=" + HologramScreenFx.disabledReason());
+            check(name + ": depth copy ok", state[1] == 1, "depth blit failed");
+            check(name + ": no GL error from the pass", state[2] == 0 && HologramScreenFx.devLastDrawErrors() == 0,
+                    state[2] + " / " + HologramScreenFx.devLastDrawErrors() + " errors");
+            NativeImage a = f[0], b = f[1];
+            float field = l[3];
+            Mask inside = (x, y) -> dist(l, x, y) < field * 0.6 && !red(a, x, y);
+            // A ring just outside the field: the pass only draws inside its covered rect, so a leak shows here. The screen
+            // edges are left out: packs' clouds drift there (seen: 360 px in the top corner on BSL).
+            Mask farMask = (x, y) -> dist(l, x, y) > field * 1.25 && dist(l, x, y) < field * 2.5;
+            Mask front = (x, y) -> red(a, x, y) && dist(l, x, y) < field * 0.9;
+            double inNoise = diff(a, b, inside)[0], farNoise = diff(a, b, farMask)[0], frontNoise = diff(a, b, front)[0];
+            int bigFarNoise = bigChanges(a, b, farMask);
+            double best = 0, worstFar = 0, worstFront = 0;
+            int worstBigFar = 0;
+            double frontPx = diff(b, f[2], front)[1];
+            // "Unchanged" compares each effect frame with whichever no-effect frame is closer: under shader packs one
+            // reference frame can catch a one-off sky/cloud/LOD change the other lacks (seen: off2 alone 2.7k px off on
+            // BSL while off and the effect frames agreed). A leak from the effect differs from both. The changed-pixel
+            // count takes the quietest of the three effect frames: a leak is drawn every frame, BSL's temporal noise
+            // spikes in one (seen: 815 px in one frame, ~100 in the others).
+            worstBigFar = Integer.MAX_VALUE;
+            for (int i = 2; i < 5; i++) {
+                best = Math.max(best, diff(b, f[i], inside)[0]);
+                worstFar = Math.max(worstFar, Math.min(diff(a, f[i], farMask)[0], diff(b, f[i], farMask)[0]));
+                worstBigFar = Math.min(worstBigFar, Math.min(bigChanges(a, f[i], farMask), bigChanges(b, f[i], farMask)));
+                worstFront = Math.max(worstFront, Math.min(diff(a, f[i], front)[0], diff(b, f[i], front)[0]));
+            }
+            log(String.format(Locale.ROOT, "info %s: field %.0f px at %.1f blocks; centre %.2f (noise %.2f), far %.3f (noise %.3f) big %d (noise %d), pillar %.2f over %.0f px (noise %.2f)",
+                    name, field, l[4], best, inNoise, worstFar, farNoise, worstBigFar, bigFarNoise, worstFront, frontPx, frontNoise));
+            check(name + ": the middle changes", best > Math.max(2.0, inNoise * 2 + 1.0),
+                    String.format(Locale.ROOT, "mean diff %.2f (noise %.2f)", best, inNoise));
+            boolean pack = !tag.equals("plain") && !tag.equals("vanilla");
+            // Packs' moving clouds flip a hundred-odd far pixels between any two frames; an effect leaking past its
+            // field changes thousands, so the pack allowance stays far below that.
+            check(name + ": nothing changes far away", worstFar < (pack ? farNoise + 1.0 : 0.5) && worstBigFar < (pack ? 300 : 50) + bigFarNoise * 2,
+                    String.format(Locale.ROOT, "mean diff %.3f (noise %.3f), big px %d (noise %d)", worstFar, farNoise, worstBigFar, bigFarNoise));
+            check(name + ": the pillar in front is inside the field on screen", frontPx > 200, String.format(Locale.ROOT, "%.0f px", frontPx));
+            check(name + ": the pillar in front is untouched", worstFront < (pack ? frontNoise + 3.0 : 2.0),
+                    String.format(Locale.ROOT, "mean diff %.2f (noise %.2f)", worstFront, frontNoise));
+            for (NativeImage img : f)
+                if (img != null)
+                    img.close();
+            try {
+                Files.deleteIfExists(screenshots().resolve(file + "-off2.png"));
+                Files.deleteIfExists(screenshots().resolve(file + "-on2.png"));
+            } catch (IOException ignored) {
+            }
         });
     }
 
@@ -831,14 +1105,48 @@ public final class HologramLensCheck {
                 return;
             shot("lens-ui-add-gui" + gui + ".png");
             List<Object[]> rects = c.devHitRects("Add: ", "Start: ");
-            check("GUI " + gui + ": 3 screen-effect cards next to the 9 cards", rects.size() == 12, rects.size() + " cards");
+            check("GUI " + gui + ": 11 screen-effect cards next to the 9 cards", rects.size() == 20, rects.size() + " cards");
             check("GUI " + gui + ": add cards do not overlap and stay on screen", overlaps(rects, c.width, c.height).isEmpty(),
                     overlaps(rects, c.width, c.height));
             List<HologramCreatorScreen.TextFit> bad = c.devFits().stream().filter(f -> !f.fits() && f.what().contains("screen effect")).toList();
             check("GUI " + gui + ": screen-effect card titles fit", bad.isEmpty(), bad.toString());
             c.devOpenAdd(false);
         });
+        // Inspector of each new kind: added through the editor, checked, removed again (the part limit is 16).
+        for (HologramLayer.Kind kind : NEW_KINDS) {
+            add(2, () -> {
+                HologramCreatorScreen c = creator();
+                if (c == null)
+                    return;
+                c.editor().devAddLayer(kind, HologramLens.styles(kind).getFirst());
+                c.devSelectLayer(c.editor().current().layers().size() - 1);
+                c.devRecordChipFits();
+            });
+            add(4, () -> {
+                HologramCreatorScreen c = creator();
+                if (c == null)
+                    return;
+                String k = kind.name().toLowerCase(Locale.ROOT);
+                shot("fx8-ui-" + k + "-gui" + gui + ".png");
+                List<HologramCreatorScreen.TextFit> bad = c.devFits().stream().filter(f -> !f.fits()
+                        && (f.what().contains("screen effect") || f.what().contains("Style") || f.what().contains("chip"))).toList();
+                List<Object[]> rects = c.devHitRects("Style: ", "Radius of the effect", "How ", "Number of", "Burst: ", "Samples",
+                        "Size of", "Colour steps", "Pixels across", "Pixel size", "Colour: #", "Mono only", "Turns the",
+                        "Animation speed", "Throbs");
+                check("GUI " + gui + " " + k + ": inspector text fits", bad.isEmpty(), bad.toString());
+                check("GUI " + gui + " " + k + ": inspector controls drawn", rects.size() >= HologramLens.styles(kind).size() + 5,
+                        rects.size() + " controls");
+                check("GUI " + gui + " " + k + ": inspector controls do not overlap", overlaps(rects, c.width, c.height).isEmpty(),
+                        overlaps(rects, c.width, c.height));
+                c.editor().devRemoveLayer(c.editor().current().layers().size() - 1);
+                c.devSelectLayer(0);
+            });
+        }
     }
+
+    private static final HologramLayer.Kind[] NEW_KINDS = { HologramLayer.Kind.VORTEX, HologramLayer.Kind.CHROMA,
+            HologramLayer.Kind.GLITCH, HologramLayer.Kind.ZOOM, HologramLayer.Kind.FROST, HologramLayer.Kind.TINT,
+            HologramLayer.Kind.KALEIDO, HologramLayer.Kind.PIXELATE };
 
     // ---------------------------------------------------------------- data asserts
 
@@ -937,6 +1245,30 @@ public final class HologramLensCheck {
         List<HologramLayer> read = HologramLayer.listFromTag(list);
         check("an unknown layer kind is skipped, the rest loads (how older builds read a lens)", read.size() == 1
                 && read.get(0).kind() == HologramLayer.Kind.LENS, String.valueOf(read));
+        // The eight kinds added in 1.99: every style survives NBT with its option, a bad style falls back to the first,
+        // the option is clamped to the kind's range, and an older build skips them (unknown kind, as above).
+        for (HologramLayer.Kind kind : NEW_KINDS) {
+            check(kind + " is a screen effect", kind.screenEffect(), "");
+            for (String style : HologramLens.styles(kind)) {
+                HologramLayer l = HologramLayer.screenFx(kind, style, Map.of(HologramLens.FIELD, "2.5", HologramLens.STRENGTH, "1.5",
+                        HologramLens.COUNT, "7", HologramLens.SPEED, "0.5", HologramLens.COLOR, "12AB34"), 0.5F);
+                HologramSpec sp = base.withLayers(List.of(l));
+                HologramSpec rt = HologramSpec.fromTag(sp.toTag());
+                HologramLayer got = rt.layers().isEmpty() ? null : rt.layers().get(0);
+                check(kind + " " + style + " survives NBT", sp.equals(rt) && got != null && got.kind() == kind
+                        && got.id().equals(style) && HologramLens.get(got, HologramLens.COUNT) == Math.max(7.0F,
+                        HologramLens.range(kind, HologramLens.COUNT)[0]), String.valueOf(got));
+            }
+            HologramLayer bad = HologramLayer.screenFx(kind, "bogus", Map.of(HologramLens.COUNT, "999", HologramLens.FIELD, "-3"), 0.5F);
+            float[] cr = HologramLens.range(kind, HologramLens.COUNT);
+            check(kind + ": bad style falls back, option clamped to " + cr[0] + ".." + cr[1],
+                    bad.id().equals(HologramLens.styles(kind).getFirst()) && HologramLens.get(bad, HologramLens.COUNT) == cr[1]
+                            && HologramLens.get(bad, HologramLens.FIELD) == HologramLens.range(HologramLens.FIELD)[0],
+                    bad.id() + " " + bad.props());
+            CompoundTag t = HologramLayer.listToTag(List.of(HologramLayer.screenFx(kind, HologramLens.styles(kind).getFirst(), Map.of(), 0.5F)))
+                    .getCompound(0);
+            check(kind + " is saved by name", kind.name().equals(t.getString("kind")), t.getString("kind"));
+        }
         HologramSpec old = base.withLayers(List.of(HologramLayer.block("minecraft:stone", Map.of(), 0.0F).withScale(8.0F)));
         check("an old 8x save loads unchanged", old.equals(HologramSpec.fromTag(old.toTag())), "");
         AABB lensBox = withLens.withScale(1.0F).box(null, 0.0F);

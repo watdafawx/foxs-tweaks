@@ -100,11 +100,27 @@ public record HologramLayer(
         /** Screen effect: an expanding shockwave ring that ripples what is behind it; style wave or pulse. */
         RIPPLE,
         /** Screen effect: heat shimmer inside a ball; style heat or mirage. */
-        HAZE;
+        HAZE,
+        /** Screen effect: the picture swirls around the centre; style whirlpool or timewarp. */
+        VORTEX,
+        /** Screen effect: red/blue split; style burst (radial) or tear (torn horizontal bands). */
+        CHROMA,
+        /** Screen effect: digital glitch; style slices (shifted strips) or blocks (corrupted squares). */
+        GLITCH,
+        /** Screen effect: radial zoom blur; style warp (steady) or impact (punches in and settles). */
+        ZOOM,
+        /** Screen effect: frosted glass; style frost (grain + blur) or focus (blurs what lies behind the centre). */
+        FROST,
+        /** Screen effect: recolours a zone; style mono, invert, thermal or sepia. */
+        TINT,
+        /** Screen effect: mirrored wedges; style portal (turning tunnel with a rim) or kaleido (still mirror). */
+        KALEIDO,
+        /** Screen effect: blocky cells; style pixel or crt (cells + scanlines + bulge). */
+        PIXELATE;
 
         /** A post-process distortion of the picture behind it rather than geometry. */
         public boolean screenEffect() {
-            return this == LENS || this == RIPPLE || this == HAZE;
+            return this.ordinal() >= LENS.ordinal();
         }
     }
 
@@ -474,7 +490,7 @@ public record HologramLayer(
             case ITEM -> BuiltInRegistries.ITEM.containsKey(key);
             case ENTITY -> BuiltInRegistries.ENTITY_TYPE.containsKey(key);
             case PARTICLE -> BuiltInRegistries.PARTICLE_TYPE.containsKey(key);
-            case STRUCTURE, IMAGE, MODEL, FX, CIRCLE, PIXEL, TEXT, LENS, RIPPLE, HAZE -> true;
+            case STRUCTURE, IMAGE, MODEL, FX, CIRCLE, PIXEL, TEXT, LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE -> true;
         };
     }
 
@@ -512,12 +528,8 @@ public record HologramLayer(
             return "Circle " + this.id;
         if (this.kind == Kind.PIXEL)
             return "Pixel " + this.id;
-        if (this.kind == Kind.LENS)
-            return "Gravity lens " + this.id;
-        if (this.kind == Kind.RIPPLE)
-            return "Shockwave " + this.id;
-        if (this.kind == Kind.HAZE)
-            return "Heat haze " + this.id;
+        if (this.kind.screenEffect())
+            return HologramLens.title(this.kind) + " " + this.id;
         if (this.kind == Kind.TEXT) {
             // Tags like [c=FF3030] are formatting, not part of the name.
             String t = HologramTextMarkup.strip(this.id).replace("\\n", " ").strip();
@@ -555,6 +567,14 @@ public record HologramLayer(
             case LENS -> "L";
             case RIPPLE -> "Rp";
             case HAZE -> "Hz";
+            case VORTEX -> "Vx";
+            case CHROMA -> "Ch";
+            case GLITCH -> "Gl";
+            case ZOOM -> "Zm";
+            case FROST -> "Fr";
+            case TINT -> "Tn";
+            case KALEIDO -> "Ka";
+            case PIXELATE -> "Pz";
         };
         return "[" + k + "] " + shortName();
     }
