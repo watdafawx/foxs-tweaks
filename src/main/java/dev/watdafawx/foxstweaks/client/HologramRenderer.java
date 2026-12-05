@@ -154,9 +154,12 @@ public final class HologramRenderer {
             return;
 
         long started = System.nanoTime();
+        // Screen-effect layers only record themselves while the world pass runs, never from GUI previews.
+        HologramScreenFx.beginCollect();
         try {
             renderPass(event);
         } finally {
+            HologramScreenFx.endCollect();
             lastPassNanos = System.nanoTime() - started;
         }
     }
@@ -216,6 +219,10 @@ public final class HologramRenderer {
             if (spec.timeline() != null) {
                 // Keyed offsets and scales can carry content outside the static box.
                 float pad = HologramTimelineEval.cullPad(spec.timeline()) * Math.max(1.0F, spec.scale());
+                // A keyed size multiplies the static box, so grow it by its own size times the largest key too.
+                float ks = HologramTimelineEval.maxKeyedScale(spec.timeline());
+                if (ks > 1.0F)
+                    pad += (float) Math.max(box.getXsize(), Math.max(box.getYsize(), box.getZsize())) * (ks - 1.0F);
                 if (pad > 0.0F)
                     box = box.inflate(pad);
             }
@@ -866,6 +873,16 @@ public final class HologramRenderer {
                 pose.scale(sx, sy, sz);
                 HologramProcedural.draw(pose, out, layer, light, seconds);
                 pose.popPose();
+            }
+            case LENS, RIPPLE, HAZE -> {
+                // Nothing goes into the world: record where the effect is, HologramScreenFx bends the frame later.
+                var m = new org.joml.Matrix4f(pose.last().pose())
+                        .translate(offX, offY, offZ)
+                        .rotateY((float) Math.toRadians(lAngleY))
+                        .rotateX((float) Math.toRadians(lAngleX))
+                        .rotateZ((float) Math.toRadians(lAngleZ))
+                        .scale(sx, sy, sz);
+                HologramScreenFx.submit(layer, m, seconds, lSpin, HologramClient.appearProgress(spec.id()));
             }
             case PARTICLE -> {
             }

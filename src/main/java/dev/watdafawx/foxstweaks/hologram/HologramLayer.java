@@ -91,7 +91,21 @@ public record HologramLayer(
         /** A baked pixel-art effect (PixelFX, MIT) played as an emissive billboard; {@code id} is the effect name. */
         PIXEL,
         /** Sign / neon / billboard / ticker text; {@code id} is the text ({@code \n} = new line), settings in {@code props} ({@link HologramText}). */
-        TEXT
+        TEXT,
+        /**
+         * Screen effect: a gravity lens that bends what is behind it (client/HologramScreenFx). {@code id} is the style
+         * (hole, white, glass), settings in {@code props} ({@link HologramLens}). Draws nothing into the world itself.
+         */
+        LENS,
+        /** Screen effect: an expanding shockwave ring that ripples what is behind it; style wave or pulse. */
+        RIPPLE,
+        /** Screen effect: heat shimmer inside a ball; style heat or mirage. */
+        HAZE;
+
+        /** A post-process distortion of the picture behind it rather than geometry. */
+        public boolean screenEffect() {
+            return this == LENS || this == RIPPLE || this == HAZE;
+        }
     }
 
     public static final int MAX_LAYERS = 16;
@@ -106,9 +120,12 @@ public record HologramLayer(
         // Image settings are untrusted strings until normalised; clamping here covers every way a layer is made.
         props = kind == Kind.IMAGE ? Map.copyOf(HologramImage.normalize(props))
                 : kind == Kind.MODEL ? Map.copyOf(HologramModelSettings.normalize(props))
-                : kind == Kind.TEXT ? Map.copyOf(HologramText.normalize(props)) : Map.copyOf(props);
+                : kind == Kind.TEXT ? Map.copyOf(HologramText.normalize(props))
+                : kind.screenEffect() ? Map.copyOf(HologramLens.normalize(props)) : Map.copyOf(props);
         if (kind == Kind.TEXT)
             id = HologramText.cleanText(id);
+        if (kind.screenEffect())
+            id = HologramLens.style(kind, id);
         int maxBytes = Holograms.maxDataBytes(kind);
         data = (data == null || data.sizeInBytes() > maxBytes) ? new CompoundTag() : data.copy();
         groupId = groupId == null ? "" : groupId;
@@ -118,7 +135,7 @@ public record HologramLayer(
         yaw = Mth.wrapDegrees(yaw);
         pitch = Mth.wrapDegrees(pitch);
         roll = Mth.wrapDegrees(roll);
-        scale = Mth.clamp(scale, 0.05F, 8.0F);
+        scale = Mth.clamp(scale, HologramSpec.MIN_LAYER_SCALE, HologramSpec.MAX_SCALE);
         spin = Mth.clamp(spin, -360.0F, 360.0F);
         spinAxis = Mth.clamp(spinAxis, 0, 2);
         hover = Mth.clamp(hover, 0.0F, 4.0F);
@@ -272,6 +289,13 @@ public record HologramLayer(
     /** A magic circle; {@code style} is seal, arcane, sun or clock. */
     public static HologramLayer circle(String style, Map<String, String> props, float offsetY) {
         return new HologramLayer(Kind.CIRCLE, style, props, new CompoundTag(), "", true,
+                0.0F, offsetY, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F,
+                0.0F, HologramSpec.AXIS_Y, 0.0F, 4.0F, true, List.of(), 10.0F, 0.01F);
+    }
+
+    /** A screen effect ({@link Kind#LENS}, {@link Kind#RIPPLE}, {@link Kind#HAZE}); {@code style} per {@link HologramLens}. */
+    public static HologramLayer screenFx(Kind kind, String style, Map<String, String> props, float offsetY) {
+        return new HologramLayer(kind, style, props, new CompoundTag(), "", true,
                 0.0F, offsetY, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F,
                 0.0F, HologramSpec.AXIS_Y, 0.0F, 4.0F, true, List.of(), 10.0F, 0.01F);
     }
@@ -430,13 +454,15 @@ public record HologramLayer(
      */
     public boolean fixedContent() {
         return this.kind == Kind.STRUCTURE || this.kind == Kind.IMAGE || this.kind == Kind.MODEL
-                || this.kind == Kind.FX || this.kind == Kind.CIRCLE || this.kind == Kind.PIXEL || this.kind == Kind.TEXT;
+                || this.kind == Kind.FX || this.kind == Kind.CIRCLE || this.kind == Kind.PIXEL || this.kind == Kind.TEXT
+                || this.kind.screenEffect();
     }
 
     public boolean resolvable() {
         if (this.kind == Kind.STRUCTURE)
             return HologramStructure.isValidTag(this.data);
-        if (this.kind == Kind.FX || this.kind == Kind.CIRCLE || this.kind == Kind.PIXEL || this.kind == Kind.TEXT)
+        if (this.kind == Kind.FX || this.kind == Kind.CIRCLE || this.kind == Kind.PIXEL || this.kind == Kind.TEXT
+                || this.kind.screenEffect())
             return true;
         if (this.kind == Kind.IMAGE || this.kind == Kind.MODEL)
             return dev.watdafawx.foxstweaks.hologram.asset.AssetFrames.validId(this.id);
@@ -448,7 +474,7 @@ public record HologramLayer(
             case ITEM -> BuiltInRegistries.ITEM.containsKey(key);
             case ENTITY -> BuiltInRegistries.ENTITY_TYPE.containsKey(key);
             case PARTICLE -> BuiltInRegistries.PARTICLE_TYPE.containsKey(key);
-            case STRUCTURE, IMAGE, MODEL, FX, CIRCLE, PIXEL, TEXT -> true;
+            case STRUCTURE, IMAGE, MODEL, FX, CIRCLE, PIXEL, TEXT, LENS, RIPPLE, HAZE -> true;
         };
     }
 
@@ -486,6 +512,12 @@ public record HologramLayer(
             return "Circle " + this.id;
         if (this.kind == Kind.PIXEL)
             return "Pixel " + this.id;
+        if (this.kind == Kind.LENS)
+            return "Gravity lens " + this.id;
+        if (this.kind == Kind.RIPPLE)
+            return "Shockwave " + this.id;
+        if (this.kind == Kind.HAZE)
+            return "Heat haze " + this.id;
         if (this.kind == Kind.TEXT) {
             // Tags like [c=FF3030] are formatting, not part of the name.
             String t = HologramTextMarkup.strip(this.id).replace("\\n", " ").strip();
@@ -520,6 +552,9 @@ public record HologramLayer(
             case CIRCLE -> "C";
             case PIXEL -> "Px";
             case TEXT -> "T";
+            case LENS -> "L";
+            case RIPPLE -> "Rp";
+            case HAZE -> "Hz";
         };
         return "[" + k + "] " + shortName();
     }

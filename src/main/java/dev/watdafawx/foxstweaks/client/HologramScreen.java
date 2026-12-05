@@ -683,7 +683,7 @@ public class HologramScreen extends Screen {
 
     private void setTargetScale(float v) {
         switch (this.targetKind) {
-            case ROOT -> this.rootScale = Mth.clamp(v, 0.25F, 8.0F);
+            case ROOT -> this.rootScale = Mth.clamp(v, HologramSpec.MIN_ROOT_SCALE, HologramSpec.MAX_SCALE);
             case GROUP -> updateCurrentGroup(g -> g.withScale(v));
             case LAYER -> updateCurrentLayer(l -> l.withScale(v));
         }
@@ -1210,7 +1210,7 @@ public class HologramScreen extends Screen {
         for (var e : this.multiStart.entrySet()) {
             float[] s = e.getValue();
             float ox = Mth.clamp(s[0] + dx, -16.0F, 16.0F), oy = Mth.clamp(s[1] + dy, -16.0F, 16.0F), oz = Mth.clamp(s[2] + dz, -16.0F, 16.0F);
-            float sc = Mth.clamp(s[6] * factor, 0.05F, 8.0F); // each part/group clamps to its own minimum
+            float sc = Mth.clamp(s[6] * factor, HologramSpec.MIN_LAYER_SCALE, HologramSpec.MAX_SCALE); // each part/group clamps to its own minimum
             if (e.getKey().startsWith("L:")) {
                 int i = indexOfUid(e.getKey().substring(2));
                 if (i >= 0)
@@ -1273,6 +1273,7 @@ public class HologramScreen extends Screen {
                     HologramProcedural.num(l, "radius", 1.0F, 0.1F, 8.0F)) * s);
             case CIRCLE -> Math.max(s, HologramProcedural.num(l, "size", 5.0F, 0.5F, 32.0F) * 0.5F * s);
             case TEXT -> Math.max(s, HologramTextRenderer.height(l) * 0.5F * s);
+            case LENS, RIPPLE, HAZE -> Math.max(s, dev.watdafawx.foxstweaks.hologram.HologramLens.field(l) * s);
             case MODEL -> {
                 float mh = l.model().height() > 0.0F ? l.model().height() : HologramModels.nativeHeight(l.id());
                 yield Math.max(s, Math.max(1.0F, mh) * 0.5F * s);
@@ -3449,7 +3450,7 @@ public class HologramScreen extends Screen {
                     case ROT_X -> this.rootPitch = Mth.wrapDegrees(v);
                     case ROT_Y -> this.rootYaw = Mth.wrapDegrees(v);
                     case ROT_Z -> this.rootRoll = Mth.wrapDegrees(v);
-                    case SCALE -> this.rootScale = Mth.clamp(v, 0.25F, 8.0F);
+                    case SCALE -> this.rootScale = Mth.clamp(v, HologramSpec.MIN_ROOT_SCALE, HologramSpec.MAX_SCALE);
                     default -> {
                     }
                 }
@@ -3737,6 +3738,7 @@ public class HologramScreen extends Screen {
             case CIRCLE -> HologramLayer.circle(id, Map.of(), 0.0F);
             case PIXEL -> HologramLayer.pixel(id, Map.of(), 0.0F);
             case TEXT -> HologramLayer.text(id, dev.watdafawx.foxstweaks.hologram.HologramText.preset("sign"), 0.0F);
+            case LENS, RIPPLE, HAZE -> HologramLayer.screenFx(kind, id, Map.of(), 0.5F);
             case BLOCK, STRUCTURE -> HologramLayer.block(id, Map.of(), 1.0F);
         };
         this.layers.add(layer);
