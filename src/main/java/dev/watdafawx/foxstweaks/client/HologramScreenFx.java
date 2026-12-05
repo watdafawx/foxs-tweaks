@@ -62,6 +62,7 @@ public final class HologramScreenFx {
     @Nullable
     private static TextureTarget scratch;
     private static boolean warned;
+    private static boolean warnedDepth;
 
     /** Dev check: act as if an Iris shader pack were on. */
     public static boolean devForceIris;
@@ -282,11 +283,19 @@ public final class HologramScreenFx {
             GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, scratch.frameBufferId);
             GlStateManager._glBlitFrameBuffer(cx0, cy0, cx1, cy1, cx0, cy0, cx1, cy1, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
             GlStateManager._glBlitFrameBuffer(cx0, cy0, cx1, cy1, cx0, cy0, cx1, cy1, GL11.GL_DEPTH_BUFFER_BIT, GL11.GL_NEAREST);
-            // A depth format mismatch (another mod changed the main target) fails only the depth copy: the effects
-            // then ignore occlusion instead of reading garbage.
+            // A depth format mismatch (another mod changed the main target) fails only the depth copy. Without depth
+            // the shader cannot tell a wall from the background, so draw nothing: an effect showing through walls is
+            // worse than a missing one.
             boolean depthOk = GL11.glGetError() == GL11.GL_NO_ERROR;
             lastDepthOk = depthOk;
             lastCopyPixels = (cx1 - cx0) * (cy1 - cy0);
+            if (!depthOk) {
+                if (!warnedDepth) {
+                    warnedDepth = true;
+                    LOGGER.warn("Hologram screen effects: the depth buffer could not be copied; skipping them so they never show through walls");
+                }
+                return;
+            }
             GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, main.frameBufferId);
             GlStateManager._viewport(0, 0, w, h);
 

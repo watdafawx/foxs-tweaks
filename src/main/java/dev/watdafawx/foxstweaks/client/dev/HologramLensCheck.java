@@ -94,7 +94,10 @@ public final class HologramLensCheck {
 
     public static void install() {
         NeoForge.EVENT_BUS.addListener(HologramLensCheck::onTick);
-        if (Boolean.getBoolean("foxstweaks.hologramLensIrisCheck")) {
+        if (Boolean.getBoolean("foxstweaks.hologramWallCheck")) {
+            reportName = "foxstweaks-hologram-wall-check.txt";
+            wallScenario();
+        } else if (Boolean.getBoolean("foxstweaks.hologramLensIrisCheck")) {
             reportName = "foxstweaks-hologram-lens-iris-check.txt";
             irisScenario();
         } else {
@@ -392,6 +395,153 @@ public final class HologramLensCheck {
                 LOG.error("report", e);
             }
             Minecraft.getInstance().stop();
+        });
+    }
+
+    // ---------------------------------------------------------------- walls between the camera and an effect
+
+    /** Wall test area, away from the checker walls: camera at (WX + 0.5, -60, WZ + 0.5) facing north. */
+    private static final int WX = 100, WZ = 10;
+    /** The solid wall stands this many blocks in front of the camera. */
+    private static final int WALL_AT = 3;
+    private static String wallHologram = "";
+
+    /**
+     * {@code build.bat runHologramWallCheck}: a lens behind a solid stone wall must not show on the wall (user report on
+     * 1.98.0: the core and ring were drawn over the wall). Runs plain, and again under every shader pack found in
+     * {@code shaderpacks/} when Iris is loaded (Sodium/Distant Horizons are simply whatever is in {@code mods/}).
+     */
+    private static void wallScenario() {
+        setup();
+        add(2, () -> onServer(player -> {
+            buildWallArea(player.serverLevel(), Blocks.STONE);
+            player.teleportTo(player.serverLevel(), WX + 0.5, -60.0, WZ + 0.5, 180.0F, 0.0F);
+            return null;
+        }));
+        boolean iris = net.neoforged.fml.ModList.get().isLoaded("iris");
+        add(2, () -> log("info mods: iris=" + iris + " sodium=" + net.neoforged.fml.ModList.get().isLoaded("sodium")
+                + " distanthorizons=" + net.neoforged.fml.ModList.get().isLoaded("distanthorizons")));
+        if (iris)
+            add(2, IrisCtl::disable);
+        add(200, () -> glErrors());
+        wallCases("plain");
+        if (iris) {
+            Path packs = Minecraft.getInstance().gameDirectory.toPath().resolve("shaderpacks");
+            List<String> found = new ArrayList<>();
+            try (var s = Files.list(packs)) {
+                s.map(p -> p.getFileName().toString()).filter(n -> !n.endsWith(".txt")).sorted().forEach(found::add);
+            } catch (IOException e) {
+                add(1, () -> log("info no shaderpacks/ folder"));
+            }
+            for (String pack : found) {
+                String tag = pack.replaceAll("[^A-Za-z0-9]+", "-").toLowerCase(Locale.ROOT);
+                tag = tag.length() > 28 ? tag.substring(0, 28) : tag;
+                String t = tag;
+                add(2, () -> {
+                    glErrors();
+                    IrisCtl.usePack(pack);
+                });
+                add(260, () -> log("info pack " + pack + ": shadersActive=" + dev.watdafawx.foxstweaks.client.compat.IrisState.shadersActive()
+                        + " Iris pack=" + IrisCtl.packName()));
+                wallCases(t);
+            }
+            add(2, IrisCtl::disable);
+            add(60, () -> {
+            });
+        }
+        finish();
+    }
+
+    /** Stone (or glass) wall {@link #WALL_AT} blocks in front of the camera, and a checker backdrop far behind. */
+    private static void buildWallArea(ServerLevel level, net.minecraft.world.level.block.Block wall) {
+        for (int x = WX - 60; x <= WX + 60; x++)
+            for (int y = -60; y <= 10; y++)
+                level.setBlock(new BlockPos(x, y, WZ - 80), ((Math.floorDiv(x, 3) + Math.floorDiv(y, 3)) & 1) == 0
+                        ? Blocks.WHITE_CONCRETE.defaultBlockState() : Blocks.BLACK_CONCRETE.defaultBlockState(), 2);
+        setWall(level, wall);
+    }
+
+    private static void setWall(ServerLevel level, net.minecraft.world.level.block.Block wall) {
+        for (int x = WX - 12; x <= WX + 12; x++)
+            for (int y = -60; y <= -40; y++)
+                level.setBlock(new BlockPos(x, y, WZ - WALL_AT), wall.defaultBlockState(), 2);
+    }
+
+    /** Lenses 5, 28 and 60 blocks away behind the wall (field up to 25 blocks); then without the wall; then glass. */
+    private static void wallCases(String tag) {
+        int[][] cases = { { 5, 2 }, { 28, 8 }, { 60, 16 }, { 28, 1 } };
+        for (int[] c : cases)
+            wallCase(tag, c[0], c[1], Blocks.STONE, true);
+        // Control: the same lens with the wall gone must bend the backdrop (proves it was there to hide).
+        wallCase(tag, 28, 8, Blocks.AIR, false);
+        wallCase(tag, 5, 2, Blocks.AIR, false);
+        // Glass writes depth like any block: the lens counts as behind it. Reported, judged by eye.
+        wallCase(tag, 28, 8, Blocks.GLASS, null);
+        wallCase(tag, 28, 8, Blocks.LIGHT_BLUE_STAINED_GLASS, null);
+        add(2, () -> onServer(player -> {
+            setWall(player.serverLevel(), Blocks.STONE);
+            return null;
+        }));
+    }
+
+    /**
+     * One lens {@code dist} blocks in front of the camera at size {@code scale}, wall of {@code wall}. {@code hidden}
+     * true: the frame must equal the no-effect frame (within the pack's own frame noise); false: it must change; null:
+     * only logged.
+     */
+    private static void wallCase(String tag, int dist, int scale, net.minecraft.world.level.block.Block wall, @Nullable Boolean hidden) {
+        String name = tag + " " + (wall == Blocks.AIR ? "no wall" : wall == Blocks.STONE ? "stone wall"
+                : net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(wall).getPath()) + ", lens " + dist + " blocks away " + scale + "x";
+        String file = "wall-" + tag + "-" + (wall == Blocks.AIR ? "open" : net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(wall).getPath())
+                + "-" + dist + "-" + scale + "x";
+        NativeImage[] f = new NativeImage[2];
+        add(2, () -> onServer(player -> {
+            ServerLevel level = player.serverLevel();
+            if (!wallHologram.isEmpty())
+                Holograms.remove(level, wallHologram);
+            setWall(level, wall);
+            BlockPos at = new BlockPos(WX, -60, WZ - dist);
+            HologramSpec spec = Holograms.create(level, at, Blocks.STONE.defaultBlockState(), player);
+            wallHologram = spec == null ? "" : spec.id();
+            if (spec != null)
+                Holograms.save(level, spec.withScale(scale).withRenderDistance(256).withLayers(List.of(
+                        HologramLayer.screenFx(HologramLayer.Kind.LENS, "hole", Map.of(), 0.5F))));
+            // Aim at the effect's centre: the part sits at 0.5 and the effect at its local 0.5, both times the size.
+            double cy = -60.0 + scale, eye = -60.0 + 1.62;
+            float pitch = (float) Math.toDegrees(Math.atan2(eye - cy, dist));
+            player.teleportTo(level, WX + 0.5, -60.0, WZ + 0.5, 180.0F, pitch);
+            effectsOff(true);
+            return null;
+        }));
+        add(40, () -> f[0] = grab(file + "-off1.png"));
+        add(6, () -> {
+            f[1] = grab(file + "-off2.png");
+            effectsOff(false);
+        });
+        add(6, () -> {
+            int drawn = HologramScreenFx.devLastDrawn();
+            boolean depth = HologramScreenFx.devDepthOk();
+            float[] l = HologramScreenFx.devLastNearest();
+            NativeImage img = grab(file + "-on.png");
+            Mask all = (x, y) -> true;
+            double noise = diff(f[0], f[1], all)[0];
+            int bigNoise = bigChanges(f[0], f[1], all);
+            double d = diff(f[1], img, all)[0];
+            int big = bigChanges(f[1], img, all);
+            log(String.format(Locale.ROOT, "info %s: drawn %d, depthOk %s, centre %.0f,%.0f field %.0f px at %.1f blocks; mean diff %.3f (noise %.3f), changed px %d (noise %d)",
+                    name, drawn, depth, l[0], l[1], l[3], l[4], d, noise, big, bigNoise));
+            check(name + ": no GL error from the pass", HologramScreenFx.devLastDrawErrors() == 0, HologramScreenFx.devLastDrawErrors() + " errors");
+            if (Boolean.TRUE.equals(hidden)) {
+                check(name + ": nothing of the effect shows on the wall", d < noise + 0.3 && big < bigNoise * 2 + 50,
+                        String.format(Locale.ROOT, "mean diff %.3f (noise %.3f), changed px %d (noise %d)", d, noise, big, bigNoise));
+            } else if (Boolean.FALSE.equals(hidden)) {
+                check(name + ": the effect is drawn", drawn == 1, "drawn=" + drawn);
+                check(name + ": the effect bends the backdrop", big > bigNoise * 2 + 200,
+                        String.format(Locale.ROOT, "changed px %d (noise %d), mean diff %.3f", big, bigNoise, d));
+            }
+            img.close();
+            f[0].close();
+            f[1].close();
         });
     }
 

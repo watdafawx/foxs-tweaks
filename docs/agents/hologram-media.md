@@ -115,7 +115,13 @@ skips the unknown kind name in `HologramLayer.listFromTag` and loads the rest of
   (bend ~ field^2 / r), black core, photon ring and glow, optional swirl; white style pushes outward. Ripple:
   gaussian-derivative push in 1 or 3 rings. Haze: rising value noise. Depth: depth is linearised with `m22`/`m32`
   of the projection; geometry in front of the effect is left alone, and a bent sample that lands on it falls back to
-  the pixel's own colour, so nothing in front gets smeared in. The effect fades out when the camera comes within
+  the pixel's own colour, so nothing in front gets smeared in. "In front" = nearer than the centre minus a margin:
+  the front of the effect's ball at that pixel, **capped at clamp(0.35 x field blocks, 0.5, 1.5)**. Up to 1.98 the
+  margin was a whole field radius, so a wall a few blocks in front of a big effect got the effect painted on it (it
+  showed through walls); don't widen the cap again. Glass: clear glass is cutout (no depth where it is see-through),
+  so the effect shows through the panes and the frame stays sharp in front; stained glass and other translucent
+  blocks write depth and hide the effect behind them (vanilla, BSL; Complementary hides it behind clear glass too).
+  The effect fades out when the camera comes within
   ~field of it (the projected radius would cover the screen).
 - **GL state**: `draw` reads the read/draw framebuffer bindings, viewport, depth test/write, blend, cull, colour mask
   and current shader back from GL (not the `GlStateManager` caches, which another renderer can leave stale) and
@@ -123,7 +129,8 @@ skips the unknown kind name in `HologramLayer.listFromTag` and loads the rest of
   GL errors raised by the pass after the depth blit.
 - **Never crash**: a shader that fails to load leaves `shader` null and the effects off (one log line); any exception
   while drawing is logged once and the frame is left as it was. If the depth blit fails (another mod changed the main
-  target's depth format) the effects ignore occlusion (`devDepthOk()`).
+  target's depth format) nothing is drawn that frame (one log line, `devDepthOk()` false, `devLastDrawn()` 0): an
+  unprotected effect would show through walls. The shader's `DepthOk` fallback likewise treats everything as in front.
 - **Iris**: on by default with a shader pack. `AFTER_LEVEL` is posted right after `LevelRenderer#renderLevel`
   returns, and Iris runs the pack's composite and final passes at the end of `renderLevel` (its
   `MixinLevelRenderer` at RETURN), hand included. So at `AFTER_LEVEL` the main target already holds the pack's
@@ -167,3 +174,12 @@ skips the unknown kind name in `HologramLayer.listFromTag` and loads the rest of
   the first one can miss a late chunk column) the strict vanilla diffs pass. Report
   `foxstweaks-hologram-lens-iris-check.txt`, screenshots `iris-<n>-<pack>-{off,off2,lens}.png`, `hand-<pack>-*.png`.
   Sodium alone: lens draws, depth copy works, no GL error, same diffs and hand case pass.
+- **Wall dev check**: `build.bat runHologramWallCheck` (game dir `run-hologram-wall/`, gitignored; property
+  `foxstweaks.hologramWallCheck`). A 25x21 wall 3 blocks in front of the camera, checker backdrop behind. Per setup:
+  stone wall with a lens 5 blocks away at 2x (wall inside the field), 28/8x, 60/16x, 28/1x: whole frame equals the
+  no-effect frame within noise; no wall at 28/8x and 5/2x: drawn and bent (controls); clear and light-blue stained
+  glass at 28/8x are logged only. Setups: "plain" (Iris off), then every pack in its `shaderpacks/` (Iris switched
+  by `IrisCtl`). Put `iris`/`sodium` (and Distant Horizons if wanted) in its `mods/`, or nothing for vanilla. Report
+  `foxstweaks-hologram-wall-check.txt`, screenshots `wall-<setup>-<block|open>-<dist>-<scale>x-{off1,off2,on}.png`.
+  Last run: Iris 1.8.14 + Sodium 0.8.13 + DH 3.4.0, plain / BSL 10.1.8 / Complementary Unbound r5.10 / Unbound
+  r5.9.3 + Euphoria 1.10.5: ALL PASS (before the margin fix the 5-block 2x case failed in every setup).

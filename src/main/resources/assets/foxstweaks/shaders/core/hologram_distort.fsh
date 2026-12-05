@@ -29,10 +29,11 @@ out vec4 fragColor;
 
 const float TAU = 6.28318530718;
 
-// Distance from the camera in blocks for a point on screen (pixels); far away when the depth copy failed.
+// Distance from the camera in blocks for a point on screen (pixels). The Java side skips the whole pass when the depth
+// copy failed; DepthOk only guards a stale uniform.
 float sceneDistance(vec2 px) {
     if (DepthOk < 0.5)
-        return 1.0e6;
+        return -1.0e6; // everything counts as in front: no effect rather than an unprotected one
     float d = texture(SceneDepth, px / ScreenSize).r;
     return ProjAB.y / ((d * 2.0 - 1.0) + ProjAB.x);
 }
@@ -75,13 +76,17 @@ void applyFx(vec4 A, vec4 B, vec4 C, vec4 D, vec4 E, vec2 frag, float fragDist, 
     float field = A.w;
     if (r >= field)
         return;
-    // Geometry in front of the effect is untouched; the band of one field radius around the centre blends in.
-    float front = B.z - D.w;
-    float w = D.z * smoothstep(front, front + D.w * 0.7, fragDist);
+    // Geometry in front of the effect is untouched. The margin is the front of the effect's ball at this pixel,
+    // capped at a block or so: a full field radius (as before 1.99) let a big effect paint itself onto a wall a few
+    // blocks in front of it, i.e. show through the wall.
+    float q = r / field;
+    float margin = min(D.w * sqrt(max(1.0 - q * q, 0.0)), clamp(D.w * 0.35, 0.5, 1.5));
+    float front = B.z - margin;
+    float w = D.z * smoothstep(front, front + margin * 0.7 + 0.05, fragDist);
     if (w <= 0.001)
         return;
     acc.touched = 1.0;
-    acc.nearest = min(acc.nearest, front + D.w * 0.35);
+    acc.nearest = min(acc.nearest, front + margin * 0.35);
 
     int code = int(B.w + 0.5);
     int kind = code / 4;
