@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.96.0
+
+- Tag bus editor: the tag picker no longer shows a leftover footer message (for example "'#' cannot be stored in a bus filter") from an earlier action.
+- Tag bus editor with **EMI**: EMI's item list now draws beside the editor, scrolls and pages, its search box takes typing, and dragging an item from it onto the editor opens the tag picker. Before, EMI left an empty strip and its list was dead on this screen.
+- The picker keeps listing block tags for block items: ExtendedAE's own matcher checks them, so they really match.
+- Known: with EMI, its search box and buttons sit over the editor's bottom bar.
+
 ## 1.95.0
 
 - Holograms can now be up to **32x** their size (was 8x): root, groups, parts and timeline size keys. The size sliders keep fine steps below 1x and get coarse above 8x; typed values and the mouse wheel reach 32. Older saves load unchanged.
