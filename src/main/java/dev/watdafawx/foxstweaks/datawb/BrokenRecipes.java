@@ -553,6 +553,7 @@ public final class BrokenRecipes {
             row.addProperty("error", shortError(b.error));
             Fix best = b.best();
             row.addProperty("fix", best == null ? "" : best.kind);
+            row.addProperty("icon", icon(b.file));
             rows.add(row);
         }
 
@@ -577,6 +578,7 @@ public final class BrokenRecipes {
 
         out.addProperty("source", b.source);
         out.addProperty("type", b.type);
+        out.addProperty("icon", icon(b.file));
         out.addProperty("error", b.error.length() > 4000 ? b.error.substring(0, 4000) + "..." : b.error);
 
         if (b.file != null)
@@ -595,6 +597,52 @@ public final class BrokenRecipes {
         out.add("fixes", fixes);
         out.add("files", DataWorkbench.filesFor(server, id));
         return out;
+    }
+
+    /**
+     * An item to show for the recipe in the list: its result when that item exists, else the first existing item the
+     * file names, else empty (the screen draws a placeholder). Broken files often name items of a missing mod, so the
+     * result alone is frequently not there.
+     */
+    static String icon(JsonObject file) {
+        if (file == null)
+            return "";
+
+        String found = file.has("result") ? firstItem(file.get("result")) : null;
+
+        if (found == null)
+            found = firstItem(file);
+
+        return found == null ? "" : found;
+    }
+
+    private static String firstItem(JsonElement el) {
+        if (el.isJsonPrimitive() && el.getAsJsonPrimitive().isString()) {
+            ResourceLocation rl = ResourceLocation.tryParse(el.getAsString());
+            return rl != null && !rl.getPath().isEmpty() && net.minecraft.core.registries.BuiltInRegistries.ITEM.containsKey(rl)
+                    && !rl.equals(ResourceLocation.withDefaultNamespace("air")) ? rl.toString() : null;
+        }
+
+        if (el.isJsonArray())
+            for (JsonElement c : el.getAsJsonArray()) {
+                String f = firstItem(c);
+
+                if (f != null)
+                    return f;
+            }
+
+        if (el.isJsonObject())
+            for (var e : el.getAsJsonObject().entrySet()) {
+                if (e.getKey().equals(CONDITIONS) || e.getKey().equals("type") || e.getKey().equals("tag"))
+                    continue;
+
+                String f = firstItem(e.getValue());
+
+                if (f != null)
+                    return f;
+            }
+
+        return null;
     }
 
     /** One line of the error: the part after the last "First:"/"Error parsing" wrapper, trimmed to fit a row. */

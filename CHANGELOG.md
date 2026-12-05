@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.90.0
+
+- Data Workbench lists are easier to read: item icons on every row, rows grouped under foldable headers (Recipes by mod, or "Makes this item" / "Uses this item"; Broken by mod with "N broken · M fixable"), a name line plus a grey detail line, and coloured tags (Changed / Added / Removed, Repair / Mod check / Turn off, Sapling).
+- Data Workbench speaks plainly: mod and item names instead of ids, "Crafting" / "Stonecutter" instead of recipe type ids, and errors as sentences ("Needs Bakeries, which is not installed", "Old 1.20 format: an entry has no "id" field"). Tooltips are laid out as labelled fields with the raw id last, in grey; the full error and the fix JSON are still one hover or click away.
+
 ## 1.89.1
 
 - Fixed the log error `Couldn't parse element ... foxstweaks:blocks/me_variant_crafter - Unknown registry key` on packs without AE2: the ME Variant Crafter's loot table now only loads when AE2 is installed, like its block and recipe.

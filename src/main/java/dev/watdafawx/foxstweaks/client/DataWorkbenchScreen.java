@@ -41,7 +41,7 @@ public class DataWorkbenchScreen extends Screen {
     private static final int MISSING_ROW = 20;
     private static final String[] MODES = {"item", "search", "changed", "added", "removed"};
     private static final String[] MODE_LABELS = {"Item", "All", "Changed", "Added", "Removed"};
-    private static final int LIST_ROW = 11;
+    private static final int LIST_ROW = 20;
     private static final int ROW = 22;
     private static final int DROP_ROWS = 4;
     private static final String DEFAULT_SOIL = "";
@@ -1273,8 +1273,49 @@ public class DataWorkbenchScreen extends Screen {
         return recipeList != null && recipeList.has("rows") ? recipeList.getAsJsonArray("rows") : new JsonArray();
     }
 
-    private int listVisible() {
-        return Math.max(1, (contentBottom - listTop - 10) / LIST_ROW);
+    private int listBottom() {
+        return contentBottom - 11;
+    }
+
+    /** Recipe rows under headers: "Makes this item" / "Uses this item" in Item mode, else one per mod. */
+    private List<Entry> recipeEntries() {
+        List<JsonObject> rows = new ArrayList<>();
+        listRows().forEach(e -> rows.add(e.getAsJsonObject()));
+        return group("r:", rows,
+                r -> r.has("role") ? "@" + str(r, "role", "") : DataWorkbenchNames.namespace(str(r, "id", "")),
+                k -> k.equals("@makes") ? "Makes this item" : k.equals("@uses") ? "Uses this item" : DataWorkbenchNames.mod(k),
+                r -> !"file".equals(str(r, "origin", "file")) || r.has("edited"));
+    }
+
+    private Tip recipeTip(JsonObject r) {
+        String id = str(r, "id", "?");
+        String result = str(r, "result", "");
+        String origin = str(r, "origin", "file");
+        String role = str(r, "role", "");
+        Tip t = new Tip().title(result.isEmpty() ? DataWorkbenchNames.recipeName(id) : DataWorkbenchNames.itemName(result), 0xFFFFFF);
+        t.field("Recipe", DataWorkbenchNames.recipeType(str(r, "type", "")));
+
+        if (!result.isEmpty())
+            t.field("Makes", DataWorkbenchNames.itemName(result) + (DataWorkbenchNames.item(result).isEmpty() ? " (not in the game)" : ""));
+
+        t.field("From", DataWorkbenchNames.source(str(r, "source", "")));
+
+        if (!origin.equals("file"))
+            t.note(switch (origin) {
+                case "changed" -> "Changed by a script: the game's recipe differs from the file.";
+                case "added" -> "Added by a script or by code: there is no file.";
+                case "removed" -> "Removed by a script: the file is there, the game has no recipe.";
+                case "disabled" -> "Not loaded: the file's conditions are off.";
+                default -> "";
+            }, originColor(origin));
+
+        if (!role.isEmpty())
+            t.note(role.equals("makes") ? "Makes the inspected item." : "Uses the inspected item.", 0xA0C8FF);
+
+        if (r.has("edited"))
+            t.note("Edited by you (KubeJS output).", 0xFFD060);
+
+        return t.gap().id(id);
     }
 
     private static int originColor(String origin) {
@@ -1312,50 +1353,114 @@ public class DataWorkbenchScreen extends Screen {
     private void renderRecipes(GuiGraphics g, int mouseX, int mouseY) {
         g.fill(listX - 2, listTop - 2, listX + listW + 2, contentBottom + 2, 0x80000000);
         JsonArray rows = listRows();
-        int visible = listVisible();
-        listScroll = Math.max(0, Math.min(listScroll, rows.size() - visible));
-        String hover = null;
+        List<Entry> entries = recipeEntries();
+        listScroll = Math.max(0, Math.min(listScroll, maxScroll(entries, listBottom() - listTop, LIST_ROW)));
+        Tip hover = null;
 
         if (listWaiting && recipeList == null)
-            g.drawString(font, "Loading...", listX + 2, listTop + 1, 0xA0A0A0);
+            g.drawString(font, "Loading...", listX + 2, listTop + 2, 0xA0A0A0);
         else if (rows.isEmpty())
-            g.drawString(font, "No recipes.", listX + 2, listTop + 1, 0xA0A0A0);
+            g.drawString(font, "No recipes.", listX + 2, listTop + 2, 0xA0A0A0);
 
-        for (int i = 0; i < visible && i + listScroll < rows.size(); i++) {
-            JsonObject r = rows.get(i + listScroll).getAsJsonObject();
+        List<Placed> placed = place(entries, listScroll, listTop, listBottom(), LIST_ROW);
+
+        for (Placed p : placed) {
+            boolean over = mouseX >= listX && mouseX < listX + listW && mouseY >= p.y && mouseY < p.y + p.h;
+
+            if (p.entry.header()) {
+                drawHeader(g, p, listX, listW, String.valueOf(p.entry.count), mouseX, mouseY, "r:");
+
+                if (over)
+                    hover = new Tip().title(p.entry.title, 0xFFFFFF).field("Recipes", String.valueOf(p.entry.count))
+                            .field("Changed, added or removed", p.entry.extra == 0 ? "" : String.valueOf(p.entry.extra))
+                            .note("Click to " + (folded.contains("r:" + p.entry.key) ? "show" : "hide") + " them.", 0x9AA3B0);
+                continue;
+            }
+
+            JsonObject r = p.entry.row;
             String id = str(r, "id", "?");
             String origin = str(r, "origin", "file");
-            int y = listTop + i * LIST_ROW;
+            String result = str(r, "result", "");
+            int y = p.y;
 
             if (id.equals(selectedId))
-                g.fill(listX - 1, y - 1, listX + listW + 1, y + LIST_ROW - 1, 0x60FFFFFF);
+                g.fill(listX - 1, y, listX + listW + 1, y + p.h, 0x605A7A9A);
+            else if (over)
+                g.fill(listX - 1, y, listX + listW + 1, y + p.h, 0x30FFFFFF);
+            else if (p.index % 2 == 0)
+                g.fill(listX - 1, y, listX + listW + 1, y + p.h, 0x14FFFFFF);
 
-            String role = str(r, "role", "");
-            String lead = originLetter(origin) + (r.has("edited") ? "*" : " ") + (role.isEmpty() ? "" : role.equals("makes") ? "> " : "< ");
-            g.drawString(font, lead, listX + 1, y, originColor(origin));
-            int lw = font.width(lead);
-            g.drawString(font, fit(id, listW - lw - 2), listX + 1 + lw, y, 0xE0E0E0);
+            if (result.isEmpty())
+                g.drawString(font, "?", listX + 7, y + 6, 0x707070);
+            else
+                icon(g, result, listX + 1, y + 2);
 
-            if (mouseX >= listX && mouseX < listX + listW && mouseY >= y && mouseY < y + LIST_ROW)
-                hover = id + "\n" + str(r, "type", "") + (r.has("result") && !str(r, "result", "").isEmpty() ? "\nmakes " + str(r, "result", "") : "")
-                        + "\n" + originText(origin, str(r, "source", "")) + (role.isEmpty() ? "" : role.equals("makes") ? "\n> makes this item" : "\n< uses this item")
-                        + (r.has("edited") ? "\n* edited by you (KubeJS output)" : "");
+            int right = listX + listW - 1;
+
+            if (r.has("edited"))
+                right = tag(g, "Yours", right, y + 4, 0xFFD060) - 2;
+
+            String on = DataWorkbenchNames.originName(origin);
+
+            if (!on.isEmpty())
+                right = tag(g, on, right, y + 4, originColor(origin)) - 2;
+
+            int tx = listX + 20, tw = right - tx - 1;
+            String name = result.isEmpty() ? DataWorkbenchNames.recipeName(id) : DataWorkbenchNames.itemName(result);
+            g.drawString(font, fit(name, tw), tx, y + 2, origin.equals("removed") || origin.equals("disabled") ? 0xC08080 : 0xFFFFFF);
+            g.drawString(font, fit(DataWorkbenchNames.recipeType(str(r, "type", "")), listX + listW - tx - 2), tx, y + 11, 0x8A93A0);
+
+            if (over)
+                hover = recipeTip(r);
         }
 
         int total = recipeList == null ? 0 : recipeList.get("total").getAsInt();
-        String foot = rows.isEmpty() ? "" : (listScroll + 1) + "-" + Math.min(rows.size(), listScroll + visible) + " of " + total
-                + (total > rows.size() ? " (first " + rows.size() + ")" : "");
+        String foot = rows.isEmpty() ? "" : rows.size() + (total > rows.size() ? " of " + total + " (first " + rows.size() + ")" : "") + (rows.size() == 1 && total <= 1 ? " recipe" : " recipes");
         g.drawString(font, fit(foot, listW - 30), listX + 1, contentBottom - 8, 0x808080);
         g.drawString(font, "?", listX + listW - 8, contentBottom - 8, 0x808080);
 
         if (mouseX >= listX + listW - 10 && mouseX < listX + listW && mouseY >= contentBottom - 9 && mouseY < contentBottom + 1)
-            hover = "F = file (mod or datapack)\nC = changed by a script\nA = added (no file)\nR = removed by a script\nD = file with its conditions off\n* = your edit\n> makes / < uses the item";
+            hover = new Tip().title("Recipe list", 0xFFFFFF)
+                    .note("Grouped by mod; click a header to fold it.", 0x9AA3B0).gap()
+                    .note("Changed: a script changed it", originColor("changed"))
+                    .note("Added: made by a script or code, no file", originColor("added"))
+                    .note("Removed: a script removed it", originColor("removed"))
+                    .note("Off: the file's conditions are off", originColor("disabled"))
+                    .note("Yours: your own edit (KubeJS output)", 0xFFD060)
+                    .note("No tag: plain recipe from a mod or datapack", 0xD0D0D0);
 
         // Right pane header.
         if (recipe != null) {
             String origin = str(recipe, "origin", "unknown");
-            g.drawString(font, fit(str(recipe, "id", ""), rw), rx, contentTop, 0xFFFFFF);
-            g.drawString(font, fit(str(recipe, "type", "?") + "  ·  " + originText(origin, str(recipe, "source", "")), rw), rx, contentTop + 10, originColor(origin));
+            String rid = str(recipe, "id", "");
+            String result = "";
+
+            for (JsonElement e : rows)
+                if (str(e.getAsJsonObject(), "id", "").equals(rid))
+                    result = str(e.getAsJsonObject(), "result", "");
+
+            int tx = rx;
+
+            if (!result.isEmpty()) {
+                icon(g, result, rx, contentTop + 1);
+                tx = rx + 20;
+            }
+
+            String name = result.isEmpty() ? DataWorkbenchNames.recipeName(rid) : DataWorkbenchNames.itemName(result);
+            String on = DataWorkbenchNames.originName(origin);
+            int right = rx + rw;
+
+            if (!on.isEmpty())
+                right = tag(g, on, right, contentTop, originColor(origin)) - 3;
+
+            g.drawString(font, fit(name, right - tx), tx, contentTop + 1, 0xFFFFFF);
+            g.drawString(font, fit(DataWorkbenchNames.recipeType(str(recipe, "type", "?")) + "  ·  " + DataWorkbenchNames.source(str(recipe, "source", "")),
+                    rx + rw - tx), tx, contentTop + 11, 0x9AA3B0);
+
+            if (mouseX >= rx && mouseX < rx + rw && mouseY >= contentTop && mouseY < scriptsY)
+                hover = new Tip().title(name, 0xFFFFFF).field("Recipe", DataWorkbenchNames.recipeType(str(recipe, "type", "?")))
+                        .field("From", DataWorkbenchNames.source(str(recipe, "source", "")))
+                        .note(originText(origin, ""), originColor(origin)).gap().id(rid);
             JsonArray hits = recipe.has("scripts") ? recipe.getAsJsonArray("scripts") : new JsonArray();
             String line;
 
@@ -1369,18 +1474,18 @@ public class DataWorkbenchScreen extends Screen {
             g.drawString(font, fit(line, rw), rx, scriptsY, hits.isEmpty() ? 0x808080 : 0xFFD060);
 
             if (!hits.isEmpty() && mouseX >= rx && mouseX < rx + rw && mouseY >= scriptsY && mouseY < scriptsY + 9) {
-                StringBuilder sb = new StringBuilder("KubeJS lines naming this id:");
+                Tip t = new Tip().title("KubeJS lines naming this recipe", 0xFFD060);
 
                 for (JsonElement e : hits) {
                     JsonObject h = e.getAsJsonObject();
 
                     if (h.has("more"))
-                        sb.append("\n... ").append(h.get("more").getAsInt()).append(" more");
+                        t.note("... and " + h.get("more").getAsInt() + " more", 0x9AA3B0);
                     else
-                        sb.append("\n").append(str(h, "file", "")).append(":").append(str(h, "line", "")).append("  ").append(str(h, "text", ""));
+                        t.gap().note(str(h, "file", "") + ", line " + str(h, "line", ""), 0xA0C8FF).id(str(h, "text", "").trim());
                 }
 
-                hover = sb.toString();
+                hover = t;
             }
         }
         else if (!selectedId.isEmpty() && waiting)
@@ -1390,28 +1495,29 @@ public class DataWorkbenchScreen extends Screen {
         else
             g.drawString(font, "New recipe", rx, contentTop, 0xFFFFFF);
 
-        if (hover != null) {
-            List<FormattedCharSequence> lines = new ArrayList<>();
-
-            for (String part : hover.split("\n"))
-                lines.addAll(font.split(Component.literal(part), Math.max(160, width / 2)));
-
-            g.renderTooltip(font, lines, mouseX, mouseY);
-        }
+        if (hover != null)
+            drawTip(g, hover, mouseX, mouseY);
     }
 
     private boolean clickList(double mouseX, double mouseY) {
-        if (mouseX < listX || mouseX >= listX + listW || mouseY < listTop || mouseY >= listTop + listVisible() * LIST_ROW)
+        if (mouseX < listX || mouseX >= listX + listW || mouseY < listTop || mouseY >= listBottom())
             return false;
 
-        int i = (int) ((mouseY - listTop) / LIST_ROW) + listScroll;
-        JsonArray rows = listRows();
+        for (Placed p : place(recipeEntries(), listScroll, listTop, listBottom(), LIST_ROW)) {
+            if (mouseY < p.y || mouseY >= p.y + p.h)
+                continue;
 
-        if (i < 0 || i >= rows.size())
-            return false;
+            if (p.entry.header()) {
+                if (!folded.remove("r:" + p.entry.key))
+                    folded.add("r:" + p.entry.key);
+            }
+            else
+                selectRecipe(str(p.entry.row, "id", ""));
 
-        selectRecipe(str(rows.get(i).getAsJsonObject(), "id", ""));
-        return true;
+            return true;
+        }
+
+        return false;
     }
 
     // ---- missing crops ----
@@ -1642,10 +1748,10 @@ public class DataWorkbenchScreen extends Screen {
 
     private static String kindLabel(String kind) {
         return switch (kind) {
-            case "seed" -> "seed";
-            case "sapling" -> "sapling";
-            case "flower" -> "flower";
-            default -> "plant";
+            case "seed" -> "Seed";
+            case "sapling" -> "Sapling";
+            case "flower" -> "Flower";
+            default -> "Plant";
         };
     }
 
@@ -1673,6 +1779,7 @@ public class DataWorkbenchScreen extends Screen {
                     : "No match. Clear the search" + (mSaplings ? "." : " or turn Saplings on."), px + 2, mListTop + 2, 0xA0E0A0);
 
         boolean permitted = mPermitted() && !waiting;
+        Tip hover2 = null;
 
         for (int i = 0; i < visible && i + mScroll < rows.size(); i++) {
             JsonObject r = rows.get(i + mScroll);
@@ -1681,37 +1788,48 @@ public class DataWorkbenchScreen extends Screen {
             int[] bt = rowButtons(i);
             boolean rowHover = mouseX >= px && mouseX < px + pw && mouseY >= y && mouseY < y + MISSING_ROW;
 
+            if (i % 2 == 1)
+                g.fill(px - 1, y, px + pw + 1, y + MISSING_ROW, 0x14FFFFFF);
+
             if (rowHover)
                 g.fill(px - 1, y, px + pw + 1, y + MISSING_ROW, 0x30FFFFFF);
 
-            g.renderItem(itemStack(id), px + 1, y + 2);
-            int tx = px + 21, tw = bt[1] - 4 - tx;
+            icon(g, id, px + 1, y + 2);
+            String kind = kindLabel(str(r, "kind", ""));
+            int kx = tag(g, kind, bt[1] - 4, y + 1, 0x9FC8E8);
             boolean warn = r.has("noDrops") || r.has("error");
-            g.drawString(font, fit(itemName(id) + "  · " + kindLabel(str(r, "kind", "")), tw), tx, y + 1, warn ? 0xFFC060 : 0xFFFFFF);
+
+            if (warn)
+                kx = tag(g, r.has("error") ? "Error" : "No drops", kx - 2, y + 1, 0xFFB050);
+
+            int tx = px + 21, tw = kx - 4 - tx;
+            g.drawString(font, fit(itemName(id), tw), tx, y + 1, warn ? 0xFFC060 : 0xFFFFFF);
             String soil = str(r, "soil", "");
-            g.drawString(font, fit(id + (soil.isEmpty() ? "" : "  · " + soil.replace("botanypots:soil/", "soil ")), tw), tx, y + 10, 0x909090);
+            String sub = DataWorkbenchNames.mod(DataWorkbenchNames.namespace(id))
+                    + (soil.isEmpty() ? "" : "  ·  soil: " + DataWorkbenchNames.words(DataWorkbenchNames.path(soil).replace("soil/", "")));
+            g.drawString(font, fit(sub, bt[1] - 4 - tx), tx, y + 10, 0x909090);
 
-            hover = drawRowButton(g, bt[1], bt[2], bt[3], bt[4], "Edit", true, mouseX, mouseY,
-                    "Open " + id + " in the Pot crop editor, filled with the suggested crop", hover);
-            hover = drawRowButton(g, bt[0], bt[2], bt[3], bt[4], "Fix", permitted, mouseX, mouseY,
-                    permitted ? "Add the suggested crop for " + id + " and reload" : "Needs op", hover);
+            hover2 = drawRowButton(g, bt[1], bt[2], bt[3], bt[4], "Edit", true, mouseX, mouseY,
+                    new Tip().title("Edit " + itemName(id), 0xFFFFFF).note("Opens the Pot crop editor, filled with the suggested crop.", 0xC0C0C0), hover2);
+            hover2 = drawRowButton(g, bt[0], bt[2], bt[3], bt[4], "Fix", permitted, mouseX, mouseY,
+                    permitted ? new Tip().title("Fix " + itemName(id), 0x7FD67F).note("Adds the suggested crop and reloads.", 0xC0C0C0)
+                            : new Tip().title("Needs op", 0xFF8080), hover2);
 
-            if (rowHover && hover == null && mouseX < bt[1]) {
-                StringBuilder sb = new StringBuilder(itemName(id)).append("\n").append(id).append("\n").append(kindLabel(str(r, "kind", "")));
-
-                if (!str(r, "block", "").isEmpty())
-                    sb.append("\ngrows as block ").append(str(r, "block", ""));
-
-                sb.append("\nsoil: ").append(soil.isEmpty() ? "Botany Pots' default (dirt-like soils)" : soil);
-                sb.append("\ncrop type: ").append(str(r, "type", "?"));
+            if (rowHover && hover2 == null && mouseX < bt[0]) {
+                Tip t = new Tip().title(itemName(id), 0xFFFFFF)
+                        .field("From", DataWorkbenchNames.mod(DataWorkbenchNames.namespace(id)))
+                        .field("Kind", kind)
+                        .field("Grows as", str(r, "block", "").isEmpty() ? "" : DataWorkbenchNames.itemName(str(r, "block", "")))
+                        .field("Soil", soil.isEmpty() ? "Botany Pots' default (dirt-like soils)" : DataWorkbenchNames.words(DataWorkbenchNames.path(soil).replace("soil/", "")))
+                        .field("Crop type", DataWorkbenchNames.words(DataWorkbenchNames.path(str(r, "type", "?"))));
 
                 if (r.has("noDrops"))
-                    sb.append("\n! The block drops nothing when harvested: the crop would give nothing. Use Edit and add a drop list.");
+                    t.gap().note("The block drops nothing when harvested, so the crop would give nothing. Use Edit and add a drop list.", 0xFFB050);
 
                 if (r.has("error"))
-                    sb.append("\n! ").append(str(r, "error", ""));
+                    t.gap().note(str(r, "error", ""), 0xFF8080);
 
-                hover = sb.toString();
+                hover2 = t.gap().id(id);
             }
         }
 
@@ -1720,17 +1838,13 @@ public class DataWorkbenchScreen extends Screen {
                 + " of " + rows.size() + " shown, " + total + " missing in all";
         g.drawString(font, fit(foot, pw - 4), px + 1, contentBottom - 8, 0x808080);
 
-        if (hover != null) {
-            List<FormattedCharSequence> lines = new ArrayList<>();
-
-            for (String part : hover.split("\n"))
-                lines.addAll(font.split(Component.literal(part), Math.max(160, width / 2)));
-
-            g.renderTooltip(font, lines, mouseX, mouseY);
-        }
+        if (hover2 != null)
+            drawTip(g, hover2, mouseX, mouseY);
+        else if (hover != null)
+            drawTip(g, Tip.of(hover), mouseX, mouseY);
     }
 
-    private String drawRowButton(GuiGraphics g, int x, int y, int w, int h, String label, boolean active, int mouseX, int mouseY, String tip, String hover) {
+    private Tip drawRowButton(GuiGraphics g, int x, int y, int w, int h, String label, boolean active, int mouseX, int mouseY, Tip tip, Tip hover) {
         boolean over = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
         g.fill(x, y, x + w, y + h, !active ? 0xFF303030 : over ? 0xFF6A8A5A : 0xFF4A5A44);
         g.renderOutline(x, y, w, h, active ? 0xFFA0C090 : 0xFF505050);
@@ -1984,22 +2098,40 @@ public class DataWorkbenchScreen extends Screen {
             rebuildWidgets();
     }
 
-    private int brokenVisible() {
-        return Math.max(1, (bListBottom - bListTop) / BROKEN_ROW);
+    /** Broken rows under one header per recipe namespace (the mod the recipe belongs to). */
+    private List<Entry> brokenEntries() {
+        return group("b:", brokenRows(), r -> DataWorkbenchNames.namespace(str(r, "id", "")),
+                ns -> DataWorkbenchNames.mod(ns) + (DataWorkbenchNames.loaded(ns) ? "" : "  (not installed)"),
+                r -> !str(r, "fix", "").isEmpty());
     }
 
-    /** The Fix box of a visible row: {x, y, w, h}. */
-    private int[] brokenFixBox(int i) {
+    private List<Placed> brokenPlaced() {
+        return place(brokenEntries(), bScroll, bListTop, bListBottom, BROKEN_ROW);
+    }
+
+    /** The Fix box of a row placed at {@code y}: {x, y, w, h}. */
+    private int[] brokenFixBox(int y) {
         int w = 26, h = 14;
-        return new int[]{px + pw - w - 2, bListTop + i * BROKEN_ROW + 3, w, h};
+        return new int[]{px + pw - w - 2, y + 3, w, h};
     }
 
-    private static String fixWord(String kind) {
-        return switch (kind) {
-            case "repair" -> "repair";
-            case "mod" -> "guard";
-            default -> "";
-        };
+    private Tip brokenTip(JsonObject r) {
+        String id = str(r, "id", "?");
+        String fix = str(r, "fix", "");
+        Tip t = new Tip().title(DataWorkbenchNames.recipeName(id), 0xFFFFFF)
+                .field("Recipe", DataWorkbenchNames.recipeType(str(r, "type", "")))
+                .field("Folder", DataWorkbenchNames.recipeFolder(id))
+                .field("From", DataWorkbenchNames.source(str(r, "source", "")))
+                .gap()
+                .note(DataWorkbenchNames.problem(str(r, "error", "")), 0xFF9A9A)
+                .gap();
+
+        if (fix.isEmpty())
+            t.note(DataWorkbenchNames.fixHelp(""), 0xB0B0B0);
+        else
+            t.field("Suggested fix", DataWorkbenchNames.fixName(fix)).note(DataWorkbenchNames.fixHelp(fix), 0xB0B0B0);
+
+        return t.gap().note("Click for the full error and every fix.", 0x8FB8E8).id(id);
     }
 
     /** Fix buttons of the detail pane, as laid out by the last render: {x, y, w, h} per fix, in detail order. */
@@ -2015,9 +2147,9 @@ public class DataWorkbenchScreen extends Screen {
         }
 
         g.fill(px - 2, bListTop - 2, px + pw + 2, bListBottom + 2, 0x80000000);
-        int visible = brokenVisible();
-        bScroll = Math.max(0, Math.min(bScroll, rows.size() - visible));
-        String hover = null;
+        List<Entry> entries = brokenEntries();
+        bScroll = Math.max(0, Math.min(bScroll, maxScroll(entries, bListBottom - bListTop, BROKEN_ROW)));
+        Tip hover = null;
         boolean permitted = bPermitted() && !waiting;
 
         if (broken == null)
@@ -2026,38 +2158,67 @@ public class DataWorkbenchScreen extends Screen {
             g.drawString(font, broken.getAsJsonArray("rows").isEmpty() ? "No broken recipes: every recipe file loads (or is switched off on purpose)."
                     : "No match. Clear the search.", px + 2, bListTop + 2, 0xA0E0A0);
 
-        for (int i = 0; i < visible && i + bScroll < rows.size(); i++) {
-            JsonObject r = rows.get(i + bScroll);
+        int stripe = 0;
+
+        for (Placed p : place(entries, bScroll, bListTop, bListBottom, BROKEN_ROW)) {
+            int y = p.y;
+
+            if (p.entry.header()) {
+                stripe = 0;
+                int n = p.entry.count, fixable = p.entry.extra;
+                drawHeader(g, p, px, pw, n + " broken" + (fixable > 0 ? " · " + fixable + " fixable" : ""), mouseX, mouseY, "b:");
+
+                if (mouseX >= px && mouseX < px + pw && mouseY >= y && mouseY < y + p.h)
+                    hover = new Tip().title(p.entry.title.trim(), 0xFFFFFF)
+                            .note(n + " recipe file(s) that do not load, " + fixable + " with a suggested fix.", 0xC0C0C0)
+                            .note(folded.contains("b:" + p.entry.key) ? "Click to show them." : "Click to fold.", 0x8FB8E8);
+
+                continue;
+            }
+
+            JsonObject r = p.entry.row;
             String id = str(r, "id", "?");
-            int y = bListTop + i * BROKEN_ROW;
-            int[] bt = brokenFixBox(i);
+            int[] bt = brokenFixBox(y);
             boolean selected = id.equals(bSelected);
-            boolean rowHover = mouseX >= px && mouseX < px + pw && mouseY >= y && mouseY < y + BROKEN_ROW;
+            boolean rowHover = mouseX >= px && mouseX < px + pw && mouseY >= y && mouseY < y + p.h;
+
+            if (stripe++ % 2 == 1)
+                g.fill(px - 1, y, px + pw + 1, y + p.h, 0x14FFFFFF);
 
             if (selected)
-                g.fill(px - 1, y, px + pw + 1, y + BROKEN_ROW, 0x50608060);
+                g.fill(px - 1, y, px + pw + 1, y + p.h, 0x50608060);
             else if (rowHover)
-                g.fill(px - 1, y, px + pw + 1, y + BROKEN_ROW, 0x30FFFFFF);
+                g.fill(px - 1, y, px + pw + 1, y + p.h, 0x30FFFFFF);
 
+            icon(g, str(r, "icon", ""), px + 1, y + 2);
             String fix = str(r, "fix", "");
-            int tw = bt[0] - 4 - (px + 2);
-            String src = str(r, "source", "");
-            g.drawString(font, fit(id + (src.isEmpty() ? "" : "  · " + src) + (fix.isEmpty() ? "" : "  · " + fixWord(fix)), tw), px + 2, y + 1,
-                    fix.isEmpty() ? 0xFFFFFF : 0xC0FFC0);
-            g.drawString(font, fit(str(r, "error", ""), tw), px + 2, y + 10, 0xE09090);
+            int right = fix.isEmpty() ? px + pw - 2 : bt[0] - 3;
+            int tagX = fix.isEmpty() ? right : tag(g, DataWorkbenchNames.fixName(fix), right, y + 1, DataWorkbenchNames.fixColor(fix));
+            int tx = px + 21;
+            String name = fit(DataWorkbenchNames.recipeName(id), tagX - 4 - tx);
+            g.drawString(font, name, tx, y + 1, 0xFFFFFF);
+            int typeX = tx + font.width(name) + 6;
+
+            if (typeX < tagX - 20)
+                g.drawString(font, fit(DataWorkbenchNames.recipeType(str(r, "type", "")), tagX - 4 - typeX), typeX, y + 1, 0x8A93A0);
+
+            g.drawString(font, fit(DataWorkbenchNames.problem(str(r, "error", "")), right - tx), tx, y + 10, 0xE89090);
 
             if (!fix.isEmpty())
                 hover = drawRowButton(g, bt[0], bt[1], bt[2], bt[3], "Fix", permitted, mouseX, mouseY,
-                        permitted ? "Apply the suggested fix (" + fixWord(fix) + ") to " + id + ". Click the row to see it first." : "Needs op", hover);
+                        permitted ? new Tip().title(DataWorkbenchNames.fixName(fix) + ": " + DataWorkbenchNames.recipeName(id), DataWorkbenchNames.fixColor(fix))
+                                .note(DataWorkbenchNames.fixHelp(fix), 0xC0C0C0)
+                                .note(autoReload ? "Writes the fix and reloads." : "Writes the fix; reload to apply it.", 0x8FB8E8)
+                                : new Tip().title("Needs op", 0xFF8080), hover);
 
             if (rowHover && hover == null && mouseX < bt[0])
-                hover = id + "\n" + str(r, "type", "?") + "  from " + src + "\n" + str(r, "error", "") + "\nClick to see the full error and the fixes.";
+                hover = brokenTip(r);
         }
 
         int total = broken == null || !broken.has("total") ? 0 : broken.get("total").getAsInt();
         int fixable = broken == null || !broken.has("fixable") ? 0 : broken.get("fixable").getAsInt();
-        String foot = broken == null ? "" : total + " broken, " + fixable + " with a suggested fix"
-                + (rows.isEmpty() ? "" : "  · " + (bScroll + 1) + "-" + Math.min(rows.size(), bScroll + visible) + " of " + rows.size() + " shown");
+        String foot = broken == null ? "" : total + " broken recipes · " + fixable + " with a suggested fix"
+                + (rows.size() < total ? " · " + rows.size() + " shown" : "");
 
         if (bSelected.isEmpty())
             g.drawString(font, fit(foot, pw - 4), px + 1, contentBottom - 8, 0x808080);
@@ -2066,31 +2227,22 @@ public class DataWorkbenchScreen extends Screen {
             hover = renderBrokenDetail(g, mouseX, mouseY, bListBottom + 16, hover);
         }
 
-        if (hover != null) {
-            List<FormattedCharSequence> lines = new ArrayList<>();
-
-            for (String part : hover.split("\n"))
-                lines.addAll(font.split(Component.literal(part), Math.max(160, width / 2)));
-
-            if (lines.size() > 40)
-                lines = new ArrayList<>(lines.subList(0, 40));
-
-            g.renderTooltip(font, lines, mouseX, mouseY);
-        }
+        if (hover != null)
+            drawTip(g, hover, mouseX, mouseY);
     }
 
-    /** Error (wrapped, scrolls) and one button per fix; hovering a fix shows the JSON it would write. */
-    private String renderBrokenDetail(GuiGraphics g, int mouseX, int mouseY, int y0, String hover) {
+    /** Problem, full error (wrapped, scrolls) and one row per fix; hovering a fix shows the JSON it would write. */
+    private Tip renderBrokenDetail(GuiGraphics g, int mouseX, int mouseY, int y0, Tip hover) {
         bFixBoxes.clear();
         g.fill(px - 2, y0 - 2, px + pw + 2, contentBottom + 2, 0x80000000);
 
         if (bDetail == null) {
-            g.drawString(font, "Loading " + bSelected + "...", px + 2, y0 + 2, 0xA0A0A0);
+            g.drawString(font, "Loading " + DataWorkbenchNames.recipeName(bSelected) + "...", px + 2, y0 + 2, 0xA0A0A0);
             return hover;
         }
 
         if (bDetail.has("gone")) {
-            g.drawString(font, fit(bSelected + " loads now (fixed, or the files changed).", pw - 4), px + 2, y0 + 2, 0xA0E0A0);
+            g.drawString(font, fit(DataWorkbenchNames.recipeName(bSelected) + " loads now (fixed, or the files changed).", pw - 4), px + 2, y0 + 2, 0xA0E0A0);
             return hover;
         }
 
@@ -2099,17 +2251,41 @@ public class DataWorkbenchScreen extends Screen {
         int fixesTop = contentBottom - fixes.size() * (fixH + 2);
         boolean permitted = bPermitted() && !waiting;
 
-        g.drawString(font, fit(bSelected + "  (" + str(bDetail, "type", "?") + ", " + str(bDetail, "source", "") + ")", pw - 4), px + 2, y0 + 1, 0xFFFFFF);
+        icon(g, str(bDetail, "icon", ""), px + 1, y0);
+        String title = fit(DataWorkbenchNames.recipeName(bSelected), pw / 2);
+        g.drawString(font, title, px + 21, y0 + 1, 0xFFFFFF);
+        int sx = px + 21 + font.width(title) + 6;
+        g.drawString(font, fit(DataWorkbenchNames.recipeType(str(bDetail, "type", "")) + " · " + DataWorkbenchNames.source(str(bDetail, "source", "")),
+                px + pw - 2 - sx), sx, y0 + 1, 0x8A93A0);
+        g.drawString(font, fit(bSelected, pw - 24), px + 21, y0 + 10, 0x6E7480);
+
+        if (mouseY >= y0 && mouseY < y0 + 18 && mouseX >= px && mouseX < px + pw)
+            hover = new Tip().title(DataWorkbenchNames.recipeName(bSelected), 0xFFFFFF)
+                    .field("Recipe", DataWorkbenchNames.recipeType(str(bDetail, "type", "")))
+                    .field("Folder", DataWorkbenchNames.recipeFolder(bSelected))
+                    .field("From", DataWorkbenchNames.source(str(bDetail, "source", "")))
+                    .id(bSelected);
+
+        int py = y0 + 22;
+        // The list row's error is the short, already-picked cause; the detail's is DFU's whole "either" chain.
+        String shortError = brokenRows().stream().filter(r -> bSelected.equals(str(r, "id", ""))).map(r -> str(r, "error", ""))
+                .findFirst().orElse(str(bDetail, "error", ""));
+        List<FormattedCharSequence> prob = font.split(Component.literal(DataWorkbenchNames.problem(shortError)), pw - 6);
+
+        for (int i = 0; i < Math.min(2, prob.size()); i++)
+            g.drawString(font, prob.get(i), px + 2, py + i * 10, 0xFF9A9A);
+
         List<FormattedCharSequence> err = font.split(Component.literal(str(bDetail, "error", "")), pw - 6);
-        int errTop = y0 + 12;
-        int errLines = Math.max(1, (fixesTop - 4 - errTop) / 10);
+        int errTop = py + Math.min(2, prob.size()) * 10 + 4;
+        // The raw error only gets the room left above the fixes (none on a small window; the hover still has it).
+        int errLines = Math.max(0, (fixesTop - 4 - errTop) / 10);
         bDetailScroll = Math.max(0, Math.min(bDetailScroll, err.size() - errLines));
 
         for (int i = 0; i < errLines && i + bDetailScroll < err.size(); i++)
-            g.drawString(font, err.get(i + bDetailScroll), px + 2, errTop + i * 10, 0xE09090);
+            g.drawString(font, err.get(i + bDetailScroll), px + 2, errTop + i * 10, 0x8A8F98);
 
         if (mouseY >= errTop && mouseY < fixesTop && mouseX >= px && mouseX < px + pw && bDetail.has("file"))
-            hover = "The file now:\n" + str(bDetail, "file", "");
+            hover = new Tip().title("The file now", 0xFFFFFF).id(str(bDetail, "file", ""));
 
         for (int i = 0; i < fixes.size(); i++) {
             JsonObject f = fixes.get(i).getAsJsonObject();
@@ -2118,14 +2294,18 @@ public class DataWorkbenchScreen extends Screen {
             int[] box = {px + pw - bw - 2, y, bw, fixH};
             bFixBoxes.add(box);
             String kind = str(f, "kind", "");
-            int color = kind.equals("disable") ? 0xD0D0D0 : 0xC0FFC0;
-            g.drawString(font, fit(str(f, "label", ""), pw - bw - 10), px + 2, y + 4, color);
-            boolean overLabel = mouseY >= y && mouseY < y + fixH && mouseX >= px && mouseX < box[0];
+            int tx = tag(g, DataWorkbenchNames.fixName(kind), px + 2 + font.width("Mod check") + 6, y + 2, DataWorkbenchNames.fixColor(kind));
+            int lx = px + 2 + font.width("Mod check") + 10;
+            g.drawString(font, fit(str(f, "label", ""), box[0] - 6 - lx), lx, y + 4, kind.equals("disable") ? 0xC8C8C8 : 0xFFFFFF);
+            boolean overLabel = mouseY >= y && mouseY < y + fixH && mouseX >= tx && mouseX < box[0];
+            Tip writes = new Tip().title(str(f, "label", ""), DataWorkbenchNames.fixColor(kind)).note(DataWorkbenchNames.fixHelp(kind), 0xC0C0C0).gap()
+                    .note("Writes:", 0x9AA3B0).id(str(f, "json", ""));
             hover = drawRowButton(g, box[0], box[1], box[2], box[3], "Apply", permitted, mouseX, mouseY,
-                    permitted ? "Write this fix for " + bSelected + (autoReload ? " and reload" : "") + ":\n" + str(f, "json", "") : "Needs op", hover);
+                    permitted ? writes.note(autoReload ? "Click to write it and reload." : "Click to write it (reload to apply).", 0x8FB8E8)
+                            : new Tip().title("Needs op", 0xFF8080), hover);
 
             if (overLabel)
-                hover = str(f, "label", "") + "\nWrites:\n" + str(f, "json", "");
+                hover = writes;
         }
 
         return hover;
@@ -2149,33 +2329,46 @@ public class DataWorkbenchScreen extends Screen {
             }
         }
 
-        if (mouseY < bListTop || mouseY >= bListTop + brokenVisible() * BROKEN_ROW)
+        if (mouseY < bListTop || mouseY >= bListBottom)
             return false;
 
-        int i = (int) ((mouseY - bListTop) / BROKEN_ROW);
-        List<JsonObject> rows = brokenRows();
+        for (Placed p : brokenPlaced()) {
+            if (mouseY < p.y || mouseY >= p.y + p.h)
+                continue;
 
-        if (i + bScroll >= rows.size())
-            return false;
+            if (p.entry.header()) {
+                if (!folded.remove("b:" + p.entry.key))
+                    folded.add("b:" + p.entry.key);
+                return true;
+            }
 
-        JsonObject r = rows.get(i + bScroll);
-        String id = str(r, "id", "");
-        int[] bt = brokenFixBox(i);
+            JsonObject r = p.entry.row;
+            String id = str(r, "id", "");
+            int[] bt = brokenFixBox(p.y);
 
-        if (!str(r, "fix", "").isEmpty() && mouseX >= bt[0] && mouseX < bt[0] + bt[2] && mouseY >= bt[1] && mouseY < bt[1] + bt[3]) {
-            if (bPermitted() && !waiting)
-                brokenFixOne(id, "best");
+            if (!str(r, "fix", "").isEmpty() && mouseX >= bt[0] && mouseX < bt[0] + bt[2] && mouseY >= bt[1] && mouseY < bt[1] + bt[3]) {
+                if (bPermitted() && !waiting)
+                    brokenFixOne(id, "best");
+                return true;
+            }
+
+            selectBroken(id);
             return true;
         }
 
-        selectBroken(id);
-        return true;
+        return false;
     }
 
     // ---- rendering ----
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        if (devMouseX >= 0) {
+            // Dev checks only: a real cursor cannot be moved over an unfocused window.
+            mouseX = devMouseX;
+            mouseY = devMouseY;
+        }
+
         super.render(g, mouseX, mouseY, partialTick);
 
         if (!stack.isEmpty()) {
@@ -2477,6 +2670,168 @@ public class DataWorkbenchScreen extends Screen {
         return false;
     }
 
+    // ---- list and tooltip drawing ----
+
+    private static final int GROUP_ROW = 14;
+    /** Folded group headers, per list ("b:" broken, "r:" recipes) and group key; kept while the game runs. */
+    private static final java.util.Set<String> folded = new java.util.HashSet<>();
+
+    /** A list line: a group header ({@code row == null}) or a row. {@code count}/{@code extra} are header counts. */
+    private record Entry(String key, String title, JsonObject row, int count, int extra) {
+        boolean header() {
+            return row == null;
+        }
+    }
+
+    /** An entry as laid out on screen. */
+    private record Placed(Entry entry, int index, int y, int h) {
+    }
+
+    /** Rows grouped under one header per key, in the rows' own order of first appearance. */
+    private static List<Entry> group(String list, List<JsonObject> rows, java.util.function.Function<JsonObject, String> keyOf,
+            java.util.function.Function<String, String> titleOf, java.util.function.Predicate<JsonObject> extraOf) {
+        java.util.LinkedHashMap<String, List<JsonObject>> groups = new java.util.LinkedHashMap<>();
+
+        for (JsonObject r : rows)
+            groups.computeIfAbsent(keyOf.apply(r), k -> new ArrayList<>()).add(r);
+
+        List<Entry> out = new ArrayList<>();
+
+        for (var e : groups.entrySet()) {
+            int extra = (int) e.getValue().stream().filter(extraOf).count();
+            out.add(new Entry(e.getKey(), titleOf.apply(e.getKey()), null, e.getValue().size(), extra));
+
+            if (!folded.contains(list + e.getKey()))
+                for (JsonObject r : e.getValue())
+                    out.add(new Entry(e.getKey(), "", r, 0, 0));
+        }
+
+        return out;
+    }
+
+    private static int heightOf(Entry e, int rowH) {
+        return e.header() ? GROUP_ROW : rowH;
+    }
+
+    /** Largest scroll index that still fills the space below it. */
+    private static int maxScroll(List<Entry> entries, int space, int rowH) {
+        int used = 0;
+
+        for (int i = entries.size() - 1; i >= 0; i--) {
+            used += heightOf(entries.get(i), rowH);
+
+            if (used > space)
+                return i + 1;
+        }
+
+        return 0;
+    }
+
+    private static List<Placed> place(List<Entry> entries, int scroll, int top, int bottom, int rowH) {
+        List<Placed> out = new ArrayList<>();
+        int y = top;
+
+        for (int i = scroll; i < entries.size(); i++) {
+            int h = heightOf(entries.get(i), rowH);
+
+            if (y + h > bottom)
+                break;
+
+            out.add(new Placed(entries.get(i), i, y, h));
+            y += h;
+        }
+
+        return out;
+    }
+
+    /** Scroll that shows entry {@code index} near the top. */
+    private static int scrollTo(List<Entry> entries, int index, int space, int rowH) {
+        return Math.max(0, Math.min(index - 1, maxScroll(entries, space, rowH)));
+    }
+
+    private void drawHeader(GuiGraphics g, Placed p, int x, int w, String right, int mouseX, int mouseY, String list) {
+        boolean over = mouseX >= x && mouseX < x + w && mouseY >= p.y && mouseY < p.y + p.h;
+        g.fill(x - 1, p.y, x + w + 1, p.y + p.h - 1, over ? 0x704A5A70 : 0x60303A4A);
+        g.fill(x - 1, p.y + p.h - 1, x + w + 1, p.y + p.h, 0x40FFFFFF);
+        String arrow = folded.contains(list + p.entry.key) ? "▸ " : "▾ ";
+        int rw = font.width(right);
+        g.drawString(font, fit(arrow + p.entry.title, w - rw - 10), x + 2, p.y + 3, 0xFFFFFF);
+        g.drawString(font, right, x + w - rw - 2, p.y + 3, 0xA0A8B8);
+    }
+
+    /** A small coloured tag right-aligned at {@code right}; returns its left edge. */
+    private int tag(GuiGraphics g, String text, int right, int y, int color) {
+        int w = font.width(text) + 6;
+        int x = right - w;
+        g.fill(x, y, x + w, y + 11, 0x38000000 | (color & 0xFFFFFF));
+        g.renderOutline(x, y, w, 11, 0xA0000000 | (color & 0xFFFFFF));
+        g.drawString(font, text, x + 3, y + 2, color, false);
+        return x;
+    }
+
+    /** Item icon, or a barrier when the item is not in the game. */
+    private void icon(GuiGraphics g, String itemId, int x, int y) {
+        ItemStack s = DataWorkbenchNames.item(itemId);
+        g.renderItem(s.isEmpty() ? new ItemStack(net.minecraft.world.item.Items.BARRIER) : s, x, y);
+    }
+
+    /** Builds a tooltip: a title, "Label: value" lines, notes, and the raw id last in grey. */
+    private static final class Tip {
+        final List<Component> lines = new ArrayList<>();
+
+        Tip title(String s, int color) {
+            lines.add(Component.literal(s).withColor(color));
+            return this;
+        }
+
+        Tip field(String label, String value) {
+            if (value != null && !value.isEmpty())
+                lines.add(Component.literal(label + ": ").withColor(0x9AA3B0).append(Component.literal(value).withColor(0xFFFFFF)));
+            return this;
+        }
+
+        Tip note(String s, int color) {
+            if (s != null && !s.isEmpty())
+                lines.add(Component.literal(s).withColor(color));
+            return this;
+        }
+
+        Tip gap() {
+            lines.add(Component.empty());
+            return this;
+        }
+
+        Tip id(String s) {
+            lines.add(Component.literal(s).withColor(0x6E7480));
+            return this;
+        }
+
+        static Tip of(String plain) {
+            Tip t = new Tip();
+
+            for (String part : plain.split("\n"))
+                t.note(part, 0xFFFFFF);
+
+            return t;
+        }
+    }
+
+    private void drawTip(GuiGraphics g, Tip tip, int mouseX, int mouseY) {
+        int w = Math.max(150, Math.min(260, width / 3));
+        List<FormattedCharSequence> out = new ArrayList<>();
+
+        for (Component c : tip.lines)
+            if (c.getString().isEmpty())
+                out.add(FormattedCharSequence.EMPTY);
+            else
+                out.addAll(font.split(c, w));
+
+        if (out.size() > 40)
+            out = new ArrayList<>(out.subList(0, 40));
+
+        g.renderTooltip(font, out, mouseX, mouseY);
+    }
+
     // ---- helpers ----
 
     private void setStatus(String text, boolean ok) {
@@ -2519,6 +2874,44 @@ public class DataWorkbenchScreen extends Screen {
     }
 
     // ---- dev hooks ----
+
+    private static int devMouseX = -1, devMouseY = -1;
+
+    /** Draws as if the mouse were at (x, y); negative = the real mouse again. */
+    public static void devHover(int x, int y) {
+        devMouseX = x;
+        devMouseY = y;
+    }
+
+    /** Hovers the name of the broken row of that id; false when it is not shown. */
+    public boolean devHoverBroken(String id) {
+        Placed p = devShowBroken(id);
+
+        if (p != null)
+            devHover(px + 40, p.y + 5);
+
+        return p != null;
+    }
+
+    /** Hovers the first recipe row (not a header); false when the list is empty. */
+    public boolean devHoverRecipe() {
+        for (Placed p : place(recipeEntries(), listScroll, listTop, listBottom(), LIST_ROW))
+            if (!p.entry.header()) {
+                devHover(listX + 40, p.y + 5);
+                return true;
+            }
+
+        return false;
+    }
+
+    /** Hovers the first Missing row's name; false when the list is empty. */
+    public boolean devHoverMissing() {
+        if (missingRows().isEmpty())
+            return false;
+
+        devHover(px + 40, mListTop + 5);
+        return true;
+    }
 
     public JsonObject devData() {
         return data;
@@ -2672,8 +3065,27 @@ public class DataWorkbenchScreen extends Screen {
         newRecipe();
     }
 
+    /** Clicks the recipe row of that index in the list's rows (unfolding its group). */
     public void devClickRow(int index) {
-        clickList(listX + 4, listTop + (index - listScroll) * LIST_ROW + 2);
+        JsonArray rows = listRows();
+
+        if (index < 0 || index >= rows.size())
+            return;
+
+        JsonObject row = rows.get(index).getAsJsonObject();
+        folded.removeIf(k -> k.startsWith("r:"));
+        List<Entry> entries = recipeEntries();
+
+        for (int i = 0; i < entries.size(); i++)
+            if (entries.get(i).row == row || (!entries.get(i).header() && str(entries.get(i).row, "id", "").equals(str(row, "id", "")))) {
+                listScroll = scrollTo(entries, i, listBottom() - listTop, LIST_ROW);
+
+                for (Placed p : place(entries, listScroll, listTop, listBottom(), LIST_ROW))
+                    if (p.index == i)
+                        clickList(listX + 4, p.y + 2);
+
+                return;
+            }
     }
 
     /** The missing list once it has arrived (null while scanning). */
@@ -2777,19 +3189,29 @@ public class DataWorkbenchScreen extends Screen {
         return false;
     }
 
-    /** Clicks the row (select) through the real click path; false when the id is not shown. */
-    public boolean devBrokenSelect(String id) {
-        List<JsonObject> rows = brokenRows();
+    /** Scrolls the broken list to the row of that id (unfolding its group); its placed geometry, or null. */
+    private Placed devShowBroken(String id) {
+        folded.remove("b:" + DataWorkbenchNames.namespace(id));
+        List<Entry> entries = brokenEntries();
 
-        for (int i = 0; i < rows.size(); i++) {
-            if (!str(rows.get(i), "id", "").equals(id))
+        for (int i = 0; i < entries.size(); i++) {
+            if (entries.get(i).header() || !str(entries.get(i).row, "id", "").equals(id))
                 continue;
 
-            bScroll = Math.max(0, Math.min(i, rows.size() - brokenVisible()));
-            return clickBroken(px + 4, bListTop + (i - bScroll) * BROKEN_ROW + 5);
+            bScroll = scrollTo(entries, i, bListBottom - bListTop, BROKEN_ROW);
+
+            for (Placed p : brokenPlaced())
+                if (p.index == i)
+                    return p;
         }
 
-        return false;
+        return null;
+    }
+
+    /** Clicks the row (select) through the real click path; false when the id is not shown. */
+    public boolean devBrokenSelect(String id) {
+        Placed p = devShowBroken(id);
+        return p != null && clickBroken(px + 4, p.y + 5);
     }
 
     public JsonObject devBrokenDetail() {
@@ -2814,18 +3236,13 @@ public class DataWorkbenchScreen extends Screen {
 
     /** Presses the row's own Fix box (best fix). */
     public boolean devBrokenRowFix(String id) {
-        List<JsonObject> rows = brokenRows();
+        Placed p = devShowBroken(id);
 
-        for (int i = 0; i < rows.size(); i++) {
-            if (!str(rows.get(i), "id", "").equals(id))
-                continue;
+        if (p == null)
+            return false;
 
-            bScroll = Math.max(0, Math.min(i, rows.size() - brokenVisible()));
-            int[] bt = brokenFixBox(i - bScroll);
-            return clickBroken(bt[0] + 3, bt[1] + 3);
-        }
-
-        return false;
+        int[] bt = brokenFixBox(p.y);
+        return clickBroken(bt[0] + 3, bt[1] + 3);
     }
 
     public void devBrokenFixAll() {

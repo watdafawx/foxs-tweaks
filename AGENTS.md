@@ -1885,6 +1885,12 @@ screen class only inside the lambda, so a dedicated server never loads it.
   `minecraft:diamnod`) cover list, best fix, server search, detail, Apply repair + reload + `.bak`, row Fix with Auto off
   (status, `unreloaded`, *Reload\**, not live), Reload now (live, 3 flint), two-click *Fix all* (mod guard), and the tab
   at GUI 2/3/4.
+- **Display text** (`client/DataWorkbenchNames`): every id, pack id and decode error is turned into words there (mod display
+  name, item name, `recipeType`, `source`, `problem`, `fixName`); anything sent back to the server keeps the raw id. Lists
+  are grouped (`Entry`/`Placed`, `group`/`place`/`scrollTo`, fold state in the static `folded`, keys `b:`/`r:` + group);
+  tooltips are `Tip`s (title, `Label: value` fields, raw id last in grey) drawn by `drawTip`. Broken rows carry an `icon`
+  (the result, else the first item id in the file). Dev hooks `devHover(x, y)` (forced mouse; a real cursor cannot move on
+  an unfocused window), `devHoverBroken`, `devHoverRecipe`, `devHoverMissing`; the check saves `*-hover.png` screenshots.
 - Not covered yet: recipe edits in a non-KubeJS pack checked against a real modded recipe type, a tag editor, a missing-soils list, and other Botany Pots crop types than
   block-derived (their files are only overridden, never built from scratch).
 

@@ -534,8 +534,13 @@ public final class DataWorkbenchCheck {
             s.devBrokenQuery("foxstweaks_check");
             check("search narrows to the fixtures", s.devBrokenIds().size() == 3, s.devBrokenIds().toString());
             check("Fix all counts the list", "Fix all (3)".equals(s.devBrokenFixAllLabel()), s.devBrokenFixAllLabel());
-            shot("datawb-broken-1");
-            check("select typo row", s.devBrokenSelect(B_TYPO.toString()), "row not found");
+            check("hover typo row", s.devHoverBroken(B_TYPO.toString()), "row not found");
+        });
+        step(mc -> { });
+        step(mc -> {
+            shot("datawb-broken-1-hover");
+            DataWorkbenchScreen.devHover(-1, -1);
+            check("select typo row", wb(mc).devBrokenSelect(B_TYPO.toString()), "row not found");
         });
         afterBrokenDetail(mc -> {
             var s = wb(mc);
@@ -626,14 +631,36 @@ public final class DataWorkbenchCheck {
             });
             step(mc -> {
                 shot("datawb-gui" + gui + "-recipes");
+                if (gui == 2)
+                    wb(mc).devRecipeMode("all", "minecraft:oak");
+            });
+            afterList(mc -> {
+                if (gui == 2)
+                    wb(mc).devHoverRecipe();
+            });
+            step(mc -> { });
+            step(mc -> {
+                if (gui == 2)
+                    shot("datawb-gui" + gui + "-recipes-hover");
+                DataWorkbenchScreen.devHover(-1, -1);
                 var s = wb(mc);
                 s.devTab(3);
                 check("GUI " + gui + " missing layout fits", s.devLayoutProblems().isEmpty(), s.devLayoutProblems().toString());
             });
             step(mc -> {
                 shot("datawb-gui" + gui + "-missing");
-                var s = wb(mc);
-                s.devTab(4);
+                if (gui == 2) {
+                    wb(mc).devMissingSaplings(true);
+                    wb(mc).devHoverMissing();
+                }
+            });
+            step(mc -> { });
+            step(mc -> {
+                if (gui == 2)
+                    shot("datawb-gui" + gui + "-missing-hover");
+                DataWorkbenchScreen.devHover(-1, -1);
+                wb(mc).devMissingSaplings(false);
+                wb(mc).devTab(4);
             });
             afterBroken(mc -> {
                 var s = wb(mc);
