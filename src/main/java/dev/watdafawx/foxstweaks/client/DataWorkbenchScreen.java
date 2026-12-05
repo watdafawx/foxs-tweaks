@@ -794,6 +794,37 @@ public class DataWorkbenchScreen extends Screen {
 
     // ---- widgets ----
 
+    /**
+     * Every reply, tab switch and keystroke-driven filter calls rebuildWidgets(), which throws all widgets away and
+     * makes new ones, so the box you were typing in lost focus mid-word. Remember the focused text box by its label
+     * and cursor and give focus back to its replacement.
+     */
+    @Override
+    protected void rebuildWidgets() {
+        String label = null;
+        int cursor = 0;
+
+        if (getFocused() instanceof EditBox eb && eb.isFocused()) {
+            label = eb.getMessage().getString();
+            cursor = eb.getCursorPosition();
+        }
+
+        super.rebuildWidgets();
+
+        if (label == null)
+            return;
+
+        for (var child : children()) {
+            if (child instanceof EditBox eb && eb.getMessage().getString().equals(label)) {
+                setFocused(eb);
+                eb.setFocused(true);
+                eb.setCursorPosition(Math.min(cursor, eb.getValue().length()));
+                eb.setHighlightPos(eb.getCursorPosition());
+                break;
+            }
+        }
+    }
+
     @Override
     protected void init() {
         pw = Math.min(width - 16, 500);
