@@ -541,6 +541,27 @@ neoForge {
             systemProperty 'foxstweaks.tagBusCheck', 'true'
         }
 
+        // Dev-only check of the super machine cards + InsaneAE boost (client/dev/SuperMachineCheck): GUI tooltips, real
+        // card clicks, auto-export conservation, capacity card. Writes run-smc/foxstweaks-supermachine-check.txt and quits.
+        // run-smc/mods: AE2, GuideME, ExtendedAE, Glodium, ExtendedAE Plus, InsaneAE, MEGA Cells, AE2 Overclocked.
+        // superMachineNoInsaneCheck: same without InsaneAE/MEGA Cells (screens only); superMachineNoEaepCheck: without
+        // ExtendedAE Plus (world load only).
+        superMachineCheck {
+            client()
+            gameDirectory = file('run-smc')
+            systemProperty 'foxstweaks.superMachineCheck', 'true'
+        }
+        superMachineNoInsaneCheck {
+            client()
+            gameDirectory = file('run-smc-noinsane')
+            systemProperty 'foxstweaks.superMachineCheck', 'true'
+        }
+        superMachineNoEaepCheck {
+            client()
+            gameDirectory = file('run-smc-noeaep')
+            systemProperty 'foxstweaks.superMachineCheck', 'true'
+        }
+
         // The same tag bus check with EMI instead of JEI (they must not both be present): a real EMI index drag onto
         // the editor. Game dir run-ae-emi/, same mods as run-ae/ minus the JEI jar plus emi-*.jar (needs only NeoForge).
         tagBusEmiCheck {

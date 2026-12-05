@@ -20,6 +20,7 @@ run-search/
 run-search-*/
 run-ae/
 run-ae-emi/
+run-smc*/
 run-perf/
 run-anchor/
 run-anchor-tier/

@@ -173,4 +173,22 @@ Dev check (no harness in the repo): `build.bat runServer` with `run-server/mods`
 ExtendedAE, Glodium, ExtendedAE Plus, AE2 Overclocked, KubeJS, Rhino, Architectury; flat world; a throwaway KubeJS server
 script places one SCA/SCS + creative energy cell per card, installs it, tops up, counts output for 200 ticks and stops the
 server. Also loaded without InsaneAE (cards: capacity + super energy only) and without ExtendedAE Plus / AE2 Overclocked: both
-start clean. Not verified: client UI (slots, tooltips) and a dedicated server + client pair, auto-export, a real ATM10 world.
+start clean.
+
+Client check: `build.bat runSuperMachineCheck` (`client/dev/SuperMachineCheck`, game dir `run-smc/`, run it on rig) with
+`run-smc/mods` = AE2, GuideME, ExtendedAE, Glodium, ExtendedAE Plus, InsaneAE, MEGA Cells, AE2 Overclocked (no KubeJS).
+Writes `run-smc/foxstweaks-supermachine-check.txt` + `screenshots/smc-*.png`. First run (Dec 2026, ATM10 jars): all PASS.
+- Compatible Upgrades tooltip (the screen's own supplier + hover shot): SCA/SCS list acceleration x4, turbo, overclock accel,
+  hypersonic, warp, capacity, super energy; the ExtendedAE screens list the same plus AE2 Overclocked's overclock/parallel
+  cards. No duplicate lines; card tooltips name each super machine once.
+- Real clicks and shift-clicks install the cards; skipped cards are refused by the upgrade slots. A shift-clicked refused card
+  lands in the machine's input slots (AE2 quick move, the super machines' inputs take any item), not lost. Cards stay after
+  Escape and reopening, client slots match the server.
+- Auto-export into a chest above, 240 ticks: SCA fluix recipe no card 128 out, Warp 384 out (all inputs used up in 3 ticks,
+  up to 3 crafts of 8 per tick); SCS no card 64, Warp 256 (4 ticks). Inputs consumed = outputs exactly (water too): no dupes.
+- Capacity card: 192 in one input slot through the side item handler. Removing the card keeps all 192 (shown on the client),
+  shift-click moves all 192 to the player. Breaking a machine holding 192 in survival drops all 192 plus cards and machine.
+- `runSuperMachineNoInsaneCheck` (`run-smc-noinsane/`, no InsaneAE/MEGA Cells: screens show capacity, x4, super energy only)
+  and `runSuperMachineNoEaepCheck` (`run-smc-noeaep/`, no ExtendedAE Plus: world loads) are clean. Logs only show upstream
+  noise (ExtendedAE `ex_emc_interface` loot table, `advanced_ae` recipe).
+Not verified: a dedicated server + client pair, export into an ME network, a real ATM10 world.
