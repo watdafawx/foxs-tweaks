@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.89.1
+
+- Fixed the log error `Couldn't parse element ... foxstweaks:blocks/me_variant_crafter - Unknown registry key` on packs without AE2: the ME Variant Crafter's loot table now only loads when AE2 is installed, like its block and recipe.
+
 ## 1.89.0
 
 - Data Workbench, new *Broken* tab: lists every recipe file that fails to load (the "Error parsing recipe" lines in the log), with the pack it came from and the error. Each row suggests a fix: **repair** (1.20-style `"item"` results and fluids renamed to the 1.21 `"id"` form, a misspelt or moved item id swapped for the closest real one), **guard** (wrap a recipe for a mod that is not installed in a `neoforge:mod_loaded` condition) or **disable**. *Fix* applies the suggestion, the detail pane shows every option with its JSON, and *Fix all* fixes everything the search shows. Fixes are written over the broken file at the same id (the original is kept once as `.json.bak`). Botany Pots' compat crops for mods you do not have are not listed: Bookshelf switches them off on purpose.
