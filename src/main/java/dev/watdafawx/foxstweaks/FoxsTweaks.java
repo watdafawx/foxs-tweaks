@@ -117,6 +117,10 @@ public class FoxsTweaks {
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.tagBusCheck") && ModList.get().isLoaded("extendedae"))
             dev.watdafawx.foxstweaks.client.dev.TagBusCheck.install();
 
+        // Dev-only check of the super machine cards and InsaneAE boost; `build.bat runSuperMachineCheck` sets the property.
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.superMachineCheck") && ModList.get().isLoaded("ae2"))
+            dev.watdafawx.foxstweaks.client.dev.SuperMachineCheck.install();
+
         // Dev-only parity check for the TACZ model fast path; `build.bat taczCheck` sets the property.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.taczCheck") && ModList.get().isLoaded("tacz"))
             dev.watdafawx.foxstweaks.client.dev.TaczModelCheck.install();
