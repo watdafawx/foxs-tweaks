@@ -1,6 +1,7 @@
 # Server and perf patches
 
-Scope: Scroll Shelf, Fauna Engine, mekmm, Grilling, Transmog/Architectury/Curios/GPUShift, Lootr vs Chickens, Taverns rumor. Split out of [AGENTS.md](../../AGENTS.md), which holds the
+Scope: Scroll Shelf, Fauna Engine, mekmm, Grilling, Transmog/Architectury/Curios/GPUShift, Lootr vs Chickens, Taverns rumor,
+ExtendedAE Plus super machine cards + InsaneAE tick boost. Split out of [AGENTS.md](../../AGENTS.md), which holds the
 rules every change follows (optional dependencies, builds, rig). Read that first.
 
 ### Scroll Shelf, Fauna Engine and MoreMachine server patches (`compat/ScrollShelfCache`, `compat/FaunaRoostCache`, `compat/MekmmWindCheck`)
@@ -115,3 +116,61 @@ edit its `neoforge.mods.toml` range to `[21.1.200,)` because the dev NeoForge is
 (~0.8 s vs 0.6 s direct), a 1 ms wait gives up in 2 ms, a follow-up is refused at once, searches work again once the stuck one
 ends, wait 0 uses the original call. Report `run-rumor/foxstweaks-rumor-check.txt`, all PASS. Not verified: the real hang
 (chunk IO that never finishes) - it could not be reproduced here, so whether 4 s is the right wait on the live pack is open.
+
+### ExtendedAE Plus super machine cards + InsaneAE tick boost (`compat/SuperMachineCards`, `compat/InsaneAeBoost`, `mixin/InsaneAeTickBoostMixin`)
+
+ExtendedAE Plus' Super Crystal Assembler (SCA, `extendedae_plus:crystal_assembler_plus`,
+`com.extendedae_plus.content.crystal.SuperCrystalAssemblerBlockEntity`) and Super Circuit Cutter (SCS,
+`extendedae_plus:circuit_cutter_plus`, `...content.cutter.SuperCircuitCutterBlockEntity`) register only AE2's Acceleration
+Card. The ExtendedAE machines they replace (`extendedae:crystal_assembler`, `extendedae:circuit_cutter`) also take InsaneAE's
+four speed cards and AE2 Overclocked's capacity / super energy / overclock / 5 parallel cards.
+
+- **Cards** (`SuperMachineCards`, COMMON `integrations.superMachineCards`, default on): at `FMLLoadCompleteEvent`
+  (enqueued, after every mod's common setup and after a KubeJS `StartupEvents.postInit`) it walks the item registry and copies
+  each card `Upgrades.getMaxInstallable(card, eaeMachine) > 0` onto the super machine with the same max. No hardcoded card
+  list. Skips a card the target already takes (`Upgrades.add` appends, a second add lists the machine twice in the card
+  tooltip; verified with the old KubeJS script present: no duplicate lines) and anything in `superMachineCardsSkip`.
+  Only needs ExtendedAE Plus (it pulls in ExtendedAE and AE2).
+- **Speed** (`InsaneAeTickBoostMixin`): InsaneAE speeds most machines by multiplying progress in per-machine mixins; the
+  super machines have none. Its fallback is `TickBoost.burst` (InsaneAE's `TickManagerServiceMixin` at the `RETURN` of
+  `unsafeTickingRequest`): up to `min(multiplier, machineTickBurst) - 1` extra `tickingRequest(node, 1)` calls while the
+  machine answers `URGENT`/`FASTER`, but only for classes its private `TickBoost.lookup(Class)` accepts (Inscriber, Reaction
+  Chamber). The mixin is `@Pseudo` on that string target, `RETURN`, `require = 0`, and turns a `false` into `true` for
+  classes (or parents, full or simple name) in `integrations.insaneAeBoostClasses` (default: SCA + SCS). `lookup` sits
+  behind InsaneAE's per-class cache, so it costs nothing per tick, and list edits need a restart. Multipliers: turbo x8,
+  overclock x64, hypersonic x512, warp x4096, all capped by InsaneAE's `machineTickBurst` (256 in ATM10).
+- **Not copied by default** (`superMachineCardsSkip`): AE2 Overclocked's `overclock_card` and the five `parallel_card*`.
+  They only work through AE2 Overclocked mixins on `TileCrystalAssembler`/`TileCircuitCutter`; on the super machines they
+  install and do nothing (measured below). Capacity and super energy are copied: AE2 Overclocked applies those generically
+  (`AppEngInternalInventory#getSlotLimit` for any host with the card, `AEBasePoweredBlockEntity` buffer).
+
+Per-card result, headless server, every card mirrored (`superMachineCardsSkip = []`), one machine per card, inputs topped
+up and output emptied every tick, 200 ticks. SCA: lattra recipe (4 entro + 4 redstone + 4 ghast tear + 100 mB water -> 8),
+SCS: quartz block -> 4 printed calculation. Consumed-per-output identical on every machine (0.5 of each item + 12.5 mB per
+lattra, 0.25 block per print), so no dupes.
+
+| Card | SCA out (x) | SCS out (x) | Effect |
+|---|---|---|---|
+| none | 64 | 32 | |
+| ae2 speed_card (1) | 128 (x2) | 64 (x2) | native, speed 2 -> 3 |
+| insaneae turbo | 896 (x14) | 480 (x15) | yes, ~8 ticks per tick |
+| insaneae overclock | 6144 (x96) | 3904 (x122) | yes |
+| insaneae hypersonic | 12288 (x192) | 12288 (x384) | yes, burst cap 256 |
+| insaneae warp | 12288 (x192) | 12288 (x384) | yes, same as hypersonic (cap) |
+| ae2_overclocked capacity | 64 | 32 | slot limit 64 -> 2^31 (input buffer); no speed, SCA tank stays 16000 mB, output still 64 per craft |
+| ae2_overclocked super_energy | 64 | 32 | buffer 64k -> 1e9 AE; no speed |
+| ae2_overclocked overclock | 64 | 32 | none -> skipped |
+| ae2_overclocked parallel x2/x8/x64/x1024/max | 64 | 32 | none -> skipped |
+
+The ceiling at hypersonic/warp is the test, not the boost: the output slot holds 64, the battery empties it once a tick, and
+the super machine resets `progress` to 0 and answers `SLOWER` when the output is full, which ends the burst. In a base the
+same applies unless something empties the output during the burst (the machine's own auto-export runs at the start of every
+`tickingRequest`, so with auto-export on a burst can do several crafts a tick; not measured). Controls: with
+`insaneAeBoostClasses = []` every InsaneAE card gives x1 (the speed-up is this mixin); AE2 Inscriber (InsaneAE's own list)
+1 -> 55 printed silicon with turbo. Power scales with the calls (10 x speed x parallel ops AE per call).
+
+Dev check (no harness in the repo): `build.bat runServer` with `run-server/mods` = AE2, MEGA Cells, GuideME, InsaneAE,
+ExtendedAE, Glodium, ExtendedAE Plus, AE2 Overclocked, KubeJS, Rhino, Architectury; flat world; a throwaway KubeJS server
+script places one SCA/SCS + creative energy cell per card, installs it, tops up, counts output for 200 ticks and stops the
+server. Also loaded without InsaneAE (cards: capacity + super energy only) and without ExtendedAE Plus / AE2 Overclocked: both
+start clean. Not verified: client UI (slots, tooltips) and a dedicated server + client pair, auto-export, a real ATM10 world.
