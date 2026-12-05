@@ -5,7 +5,16 @@ import dev.emi.emi.api.EmiPlugin;
 import dev.emi.emi.api.EmiRegistry;
 import dev.emi.emi.api.stack.EmiIngredient;
 import dev.emi.emi.api.stack.EmiStack;
+import dev.emi.emi.EmiPort;
 import dev.emi.emi.api.widget.Bounds;
+import dev.emi.emi.runtime.EmiDrawContext;
+import dev.emi.emi.screen.EmiScreenBase;
+import dev.emi.emi.screen.EmiScreenManager;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.neoforged.neoforge.client.event.ScreenEvent;
+import net.neoforged.neoforge.common.NeoForge;
 import dev.watdafawx.foxstweaks.client.tagbus.TagBusEditorScreen;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.world.item.Item;
@@ -20,8 +29,101 @@ import net.neoforged.neoforge.fluids.FluidStack;
  */
 @EmiEntrypoint
 public final class TagBusEmiPlugin implements EmiPlugin {
+    private static boolean hooked;
+    private static int laidOutW, laidOutH;
+    private static Screen laidOutScreen;
+
+    /**
+     * EMI (NeoForge) only draws its sidebars on an AbstractContainerScreen: its ScreenEvent.Render.Post handler returns
+     * for any other screen, and the editor is a plain Screen. A bounds provider alone therefore gives the editor a
+     * reserved strip with nothing in it. Do what EMI's HandledScreenMixin does for container screens: background,
+     * sidebars, foreground (dragged stack, tooltips), after the editor has drawn. Clicks, drags and drops need no help:
+     * EMI's MouseMixin reaches every screen.
+     */
+    private static void onRender(ScreenEvent.Render.Post event) {
+        if (!(event.getScreen() instanceof TagBusEditorScreen screen) || EmiScreenBase.of(screen) == null)
+            return;
+
+        // EMI lays its search box and buttons out from the screen size when its init hook runs, which a plain screen
+        // that changes the GUI scale under its own feet can miss (the box stayed where the old size put it).
+        if (screen != laidOutScreen || screen.width != laidOutW || screen.height != laidOutH) {
+            laidOutScreen = screen;
+            laidOutW = screen.width;
+            laidOutH = screen.height;
+            EmiScreenManager.addWidgets(screen);
+        }
+
+        EmiDrawContext ctx = EmiDrawContext.wrap(event.getGuiGraphics());
+        float partial = Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false);
+        ctx.push();
+        EmiPort.setPositionTexShader();
+        EmiScreenManager.drawBackground(ctx, event.getMouseX(), event.getMouseY(), partial);
+        EmiScreenManager.render(ctx, event.getMouseX(), event.getMouseY(), partial);
+        EmiScreenManager.drawForeground(ctx, event.getMouseX(), event.getMouseY(), partial);
+        ctx.pop();
+    }
+
+    private static boolean ours(Screen screen) {
+        return screen instanceof TagBusEditorScreen && !(screen instanceof AbstractContainerScreen<?>) && EmiScreenBase.of(screen) != null;
+    }
+
+    private static void onPress(ScreenEvent.MouseButtonPressed.Pre event) {
+        if (ours(event.getScreen()) && EmiScreenManager.mouseClicked(event.getMouseX(), event.getMouseY(), event.getButton()))
+            event.setCanceled(true);
+    }
+
+    private static void onRelease(ScreenEvent.MouseButtonReleased.Pre event) {
+        if (ours(event.getScreen()) && EmiScreenManager.mouseReleased(event.getMouseX(), event.getMouseY(), event.getButton()))
+            event.setCanceled(true);
+    }
+
+    /** Drag events seen on the editor (dev check: proves whether the game dispatched drags at all). */
+    public static int devDragEvents;
+
+    private static void onDrag(ScreenEvent.MouseDragged.Pre event) {
+        devDragEvents++;
+
+        if (ours(event.getScreen())
+                && EmiScreenManager.mouseDragged(event.getMouseX(), event.getMouseY(), event.getMouseButton(), event.getDragX(), event.getDragY()))
+            event.setCanceled(true);
+    }
+
+    /** Typing into EMI's search box: its keyboard hook is container-screens-only too, and the editor swallows chars. */
+    private static void onChar(ScreenEvent.CharacterTyped.Pre event) {
+        var search = EmiScreenManager.search;
+
+        if (ours(event.getScreen()) && search != null && search.isFocused() && search.charTyped(event.getCodePoint(), event.getModifiers()))
+            event.setCanceled(true);
+    }
+
+    private static void onKey(ScreenEvent.KeyPressed.Pre event) {
+        var search = EmiScreenManager.search;
+
+        if (ours(event.getScreen()) && search != null && search.isFocused() && search.keyPressed(event.getKeyCode(), event.getScanCode(), event.getModifiers()))
+            event.setCanceled(true);
+    }
+
+    private static void onScroll(ScreenEvent.MouseScrolled.Pre event) {
+        if (ours(event.getScreen()) && EmiScreenManager.mouseScrolled(event.getMouseX(), event.getMouseY(), event.getScrollDeltaY()))
+            event.setCanceled(true);
+    }
+
     @Override
     public void register(EmiRegistry registry) {
+        if (!hooked) {
+            hooked = true;
+            NeoForge.EVENT_BUS.addListener(TagBusEmiPlugin::onRender);
+            // EMI's MouseMixin forwards mouse events to EmiScreenManager only when the open screen is an
+            // AbstractContainerScreen, so on the editor its index would draw but never react (no paging, no drag,
+            // no drop). Forward them here, before the editor sees them; EMI says whether it used the event.
+            NeoForge.EVENT_BUS.addListener(TagBusEmiPlugin::onPress);
+            NeoForge.EVENT_BUS.addListener(TagBusEmiPlugin::onRelease);
+            NeoForge.EVENT_BUS.addListener(TagBusEmiPlugin::onDrag);
+            NeoForge.EVENT_BUS.addListener(TagBusEmiPlugin::onScroll);
+            NeoForge.EVENT_BUS.addListener(TagBusEmiPlugin::onChar);
+            NeoForge.EVENT_BUS.addListener(TagBusEmiPlugin::onKey);
+        }
+
         registry.addScreenBoundsProvider(TagBusEditorScreen.class, screen -> {
             int[] b = screen.panelBounds();
             return new Bounds(b[0], b[1], b[2], b[3]);

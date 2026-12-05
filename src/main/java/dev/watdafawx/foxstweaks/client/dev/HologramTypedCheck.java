@@ -243,7 +243,12 @@ public final class HologramTypedCheck {
             edit();
         });
         add(10, () -> check("simple editor open", creator() != null, String.valueOf(Minecraft.getInstance().screen)));
-        add(4, () -> click("Start: Sign"));
+        // Not a start card click: the start cards ("What do you want to make?") only open for a hologram that was just
+        // placed with the wand (creatorFresh). This one already exists (made by the command with a block), so the
+        // editor opens on its parts and the cards must stay away. This line used to click "Start: Sign" and failed
+        // the same way on v1.93.0 and v1.95.0: a stale test step, not a regression.
+        add(4, () -> check("an existing hologram opens without the start cards", !creator().devHasTooltip("Start: "),
+                "start cards are showing"));
         add(4, () -> {
             creator().editor().devAddLayer(HologramLayer.Kind.BLOCK, "minecraft:gold_block");
             creator().editor().devAddLayer(HologramLayer.Kind.BLOCK, "minecraft:diamond_block");
