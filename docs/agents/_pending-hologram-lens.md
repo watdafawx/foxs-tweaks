@@ -22,3 +22,20 @@ Add `hologram/HologramLens`, `client/HologramScreenFx` and `assets/foxstweaks/sh
 | Holograms: generated (FX/circle/pixel), screen effects (lens/ripple/haze), music-reactive, 3D models | `client/HologramProcedural`, `client/HologramPixel`, `hologram/HologramLens`, `client/HologramScreenFx`, `client/audio/`, `hologram/HologramAudioMod`, `hologram/model/`, `client/HologramModels` | [hologram-media.md](docs/agents/hologram-media.md) |
 
 Also add `runHologramLensCheck` to any list of dev checks if one is kept.
+
+## Follow-up: CHANGELOG text (range, Iris)
+
+- A big hologram no longer disappears while you stand in or next to it: its distance is now measured from its
+  edge, not its centre (1x holograms behave exactly as before).
+- Hologram ranges go up to 1024 blocks (per hologram, server `hologramsMaxRenderDistance`, client `hologramRenderCap`;
+  defaults unchanged).
+- New client option **Hologram Range Grows With Size** (`hologramsRenderDistanceScale`, 0 to 1, default 0 = off): bigger
+  holograms are drawn from further away.
+- The Range control's tooltip shows the range that actually applies on your client.
+- Screen effects tested with real Iris + Sodium (BSL, Complementary): skipped cleanly with the notice; the notice no
+  longer gets cut off at large GUI scales.
+
+## Follow-up: AGENTS.md
+
+- Table row "Holograms: core" (holograms.md) gains `hologram/HologramRange`.
+- Item 19 config sections: new common key `hologramsRenderDistanceScale` (holograms section), label added in en_us.json.

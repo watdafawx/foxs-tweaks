@@ -69,6 +69,8 @@ public record HologramSpec(
     public static final float MIN_ROOT_SCALE = 0.25F;
     public static final float MIN_GROUP_SCALE = 0.1F;
     public static final float MIN_LAYER_SCALE = 0.05F;
+    /** Largest per-hologram range in blocks (was 512; ServerConfig repeats it as a literal). */
+    public static final int MAX_RENDER_DISTANCE = 1024;
 
     /** Clamps live in the canonical constructor so a hand-written packet cannot produce garbage. */
     public HologramSpec {
@@ -79,7 +81,7 @@ public record HologramSpec(
         pitch = Mth.wrapDegrees(pitch);
         roll = Mth.wrapDegrees(roll);
         scale = Mth.clamp(scale, MIN_ROOT_SCALE, MAX_SCALE);
-        renderDistance = Mth.clamp(renderDistance, 8, 512);
+        renderDistance = Mth.clamp(renderDistance, 8, MAX_RENDER_DISTANCE);
         appearRadius = Mth.clamp(appearRadius, 0.0F, 64.0F);
         appearSeconds = Mth.clamp(appearSeconds, 0.0F, 10.0F);
         appearStyle = Mth.clamp(appearStyle, 0, REVEAL_COUNT - 1);

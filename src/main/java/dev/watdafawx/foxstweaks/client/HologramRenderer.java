@@ -11,6 +11,7 @@ import dev.watdafawx.foxstweaks.hologram.HologramGroup;
 import dev.watdafawx.foxstweaks.hologram.HologramImage;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
 import dev.watdafawx.foxstweaks.hologram.HologramPath;
+import dev.watdafawx.foxstweaks.hologram.HologramRange;
 import dev.watdafawx.foxstweaks.hologram.HologramRepeat;
 import dev.watdafawx.foxstweaks.hologram.HologramSpec;
 import dev.watdafawx.foxstweaks.hologram.HologramStates;
@@ -194,6 +195,7 @@ public final class HologramRenderer {
         double seconds = animSeconds;
 
         int globalCap = Config.hologramRenderCap();
+        float growth = Config.hologramsRenderDistanceScale();
         int drawn = 0;
         drawnBlockEntities = 0;
         for (int i = 0; i < specs.size(); i++) {
@@ -205,14 +207,16 @@ public final class HologramRenderer {
                     && mc.options.getCameraType().isFirstPerson() && !HologramCamera.isActive())
                 continue;
 
-            double cap = Math.min(spec.renderDistance(), globalCap);
+            float size = HologramRange.sizeFactor(spec);
+            double cap = HologramRange.allowed(spec.renderDistance(), size, globalCap, growth);
             AABB box = spec.cullBox(mc.level, partial);
             if (box == null)
                 continue;
             boolean hasPath = spec.path() != null && spec.path().active();
             if (hasPath)
                 box = spec.path().expand(box);
-            double distSq = hasPath ? distSqToBox(camera, box) : camera.distanceToSqr(box.getCenter());
+            // To the nearest point of the size-grown box, not the centre: a giant hologram you stand in stays drawn.
+            double distSq = hasPath ? distSqToBox(camera, box) : HologramRange.distSq(camera, box, size);
             if (distSq > cap * cap)
                 continue;
 

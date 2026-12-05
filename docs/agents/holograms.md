@@ -152,8 +152,20 @@ keys; `MIN_ROOT_SCALE` 0.25, `MIN_GROUP_SCALE` 0.1, `MIN_LAYER_SCALE` 0.05 are t
 compact constructors, so older saves (max 8) load unchanged, and a hostile 40 becomes 32. Stretch stays 0.1..8.
 Culling: `boxForRoot` scales with the root, and when a timeline keys `SCALE` above 1 the renderer pads the cull
 box by `maxBoxSize * (maxKeyedScale - 1)` (`HologramTimelineEval.maxKeyedScale`, cached in
-`HologramTimeline.cullScale`). **Render distance is still measured to the box centre**, so a 32x hologram drops
-out at its centre distance even if its edge is closer; raise its range if that shows.
+`HologramTimeline.cullScale`).
+
+**When a hologram disappears (`hologram/HologramRange`).** One rule for the renderer, the particle pass and the
+Creator tooltip. Distance is measured to the nearest point of the cull box shrunk per axis by `halfExtent / size`
+(`size` = root size x largest part size, group included). At 1x or smaller that is the centre, exactly the old rule,
+so old saves behave the same; at 32x it is 31/32 of the box, so standing in or next to a giant hologram never hides
+it. Holograms on an active path keep the full-box distance. Allowed range = `min(own range, hologramRenderCap)` x
+`1 + hologramsRenderDistanceScale * (size - 1)`, capped by `hologramRenderCap` again. Ranges: per-hologram 8..1024
+(`HologramSpec.MAX_RENDER_DISTANCE`, was 512), server `hologramsMaxRenderDistance` 16..1024 (default 256), client
+`hologramRenderCap` 16..1024 (default 256), client `hologramsRenderDistanceScale` 0..1 (default 0 = off). The editor's
+Range slider follows the server cap; its tooltip shows the effective range on this client
+(`HologramCreatorScreen#rangeTooltip`). Vanilla's far plane (render distance x 64 blocks) still clips anything
+beyond it. Checked in `runHologramLensCheck`: maths asserts, a 32x / range-16 hologram drawn from 3.6 blocks off
+its box edge (25 from its centre, which the old rule hid), hidden 60 blocks further, tooltip text.
 
 **Config**: server `hologramsEnabled`, `hologramsMaxPerDimension`, `hologramsMaxRenderDistance`; common
 `hologramRenderCap` (a client-side ceiling over every hologram's own range). All four need labels, which the

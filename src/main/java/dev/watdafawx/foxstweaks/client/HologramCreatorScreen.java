@@ -4260,11 +4260,22 @@ public final class HologramCreatorScreen extends Screen {
         HologramLayer.Kind kind = layer.kind();
         String note = HologramScreenFx.disabledReason();
         if (note != null) {
-            String shown = this.font.plainSubstrByWidth(note, w);
-            g.drawString(this.font, shown, x, y + 1, 0xFFE5A04D, false);
-            noteFit("screen effect notice", x, x + this.font.width(shown), x, x + w);
-            this.drawnScreenFxNote = shown;
-            y += 12;
+            // Wrapped, not cut: at GUI 4 the inspector is narrower than the sentence (seen under BSL on rig).
+            StringBuilder all = new StringBuilder();
+            for (var line : this.font.split(net.minecraft.network.chat.Component.literal(note), Math.max(40, w))) {
+                StringBuilder sb = new StringBuilder();
+                line.accept((idx, style, cp) -> {
+                    sb.appendCodePoint(cp);
+                    return true;
+                });
+                String shown = sb.toString();
+                g.drawString(this.font, shown, x, y + 1, 0xFFE5A04D, false);
+                noteFit("screen effect notice", x, x + this.font.width(shown), x, x + w);
+                all.append(all.isEmpty() ? "" : " ").append(shown.strip());
+                y += 11;
+            }
+            this.drawnScreenFxNote = all.toString();
+            y += 1;
         } else {
             this.drawnScreenFxNote = null;
         }
@@ -5073,6 +5084,21 @@ public final class HologramCreatorScreen extends Screen {
         return y + ROW + 2;
     }
 
+    /**
+     * The Range tooltip with what actually applies on this client: the client cap and the size growth
+     * ({@link dev.watdafawx.foxstweaks.hologram.HologramRange}), measured from the edge of the size-grown box.
+     */
+    public String rangeTooltip(int maxRange) {
+        HologramSpec spec = this.editor.current();
+        int cap = dev.watdafawx.foxstweaks.Config.hologramRenderCap();
+        float growth = dev.watdafawx.foxstweaks.Config.hologramsRenderDistanceScale();
+        float size = dev.watdafawx.foxstweaks.hologram.HologramRange.sizeFactor(spec);
+        long eff = Math.round(dev.watdafawx.foxstweaks.hologram.HologramRange.allowed(spec.renderDistance(), size, cap, growth));
+        return "How far away the hologram is still drawn (server cap " + maxRange + " m). Effective here: " + eff + " m"
+                + String.format(Locale.ROOT, " (size %.2f×, growth %.2f, your cap %d m)", size, growth, cap)
+                + (size > 1.0F ? ", measured from the edge of the hologram, not its centre." : ".");
+    }
+
     /** The root: every layer at once. Position, turn, size, how far away it shows. */
     private int renderRoot(GuiGraphics g, int mx, int my, int x, int y, int w) {
         g.drawString(this.font, this.font.plainSubstrByWidth("Moves every part together.", w), x, y + 1, FAINT, false);
@@ -5089,7 +5115,7 @@ public final class HologramCreatorScreen extends Screen {
         y = slider(g, mx, my, x, y, w, "Range", range + " m", (range - 8.0F) / Math.max(1.0F, maxRange - 8.0F), ACCENT, true,
                 v -> this.editor.creatorSetRange(Math.round((8.0F + (float) v * (maxRange - 8)) / 8.0F) * 8),
                 d -> this.editor.creatorSetRange(range + (int) Math.signum(d) * 8),
-                "How far away the hologram is still drawn (server cap " + maxRange + " m).",
+                rangeTooltip(maxRange),
                 new Num(8, Math.max(8, maxRange), range, v -> this.editor.creatorSetRange((int) Math.round(v))));
         boolean front = HologramClient.previewAnchored();
         chip(g, mx, my, x, y, w, "In-front preview: " + (front ? "On" : "Off"), front,

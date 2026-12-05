@@ -230,7 +230,8 @@ public class FoxsTweaks {
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramImageCheck"))
             dev.watdafawx.foxstweaks.client.dev.HologramImageCheck.install();
         // Dev-only check of the 32x size limit and screen-effect layers; `build.bat runHologramLensCheck`.
-        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramLensCheck"))
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && (Boolean.getBoolean("foxstweaks.hologramLensCheck")
+                || Boolean.getBoolean("foxstweaks.hologramLensIrisCheck")))
             dev.watdafawx.foxstweaks.client.dev.HologramLensCheck.install();
         // Dev-only check of in-game picture/animation trimming and the restyled library; `build.bat runHologramTrimCheck`.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramTrimCheck"))

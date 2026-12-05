@@ -57,6 +57,8 @@ public final class HologramScreenFx {
 
     /** Dev check: act as if an Iris shader pack were on. */
     public static boolean devForceIris;
+    /** Dev check only: draw even while an Iris pack is on, to see whether a pack could take the pass. */
+    public static boolean devIgnoreIris;
     /** Dev check: number of effects drawn last frame, and whether the depth copy worked. */
     private static int lastDrawn;
     private static boolean lastDepthOk = true;
@@ -90,7 +92,7 @@ public final class HologramScreenFx {
     /** Why screen effects are off right now, or null when they draw. Shown as a one-line notice in the editor. */
     @Nullable
     public static String disabledReason() {
-        if (devForceIris || dev.watdafawx.foxstweaks.client.compat.IrisState.shadersActive())
+        if (devForceIris || !devIgnoreIris && dev.watdafawx.foxstweaks.client.compat.IrisState.shadersActive())
             return "Screen effects are off while an Iris shader pack is on.";
         if (shader == null)
             return "Screen effects are off: their shader did not load (see the log).";

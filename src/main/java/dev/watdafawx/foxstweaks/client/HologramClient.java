@@ -282,8 +282,11 @@ public final class HologramClient {
                 continue;
             if (spec.path() != null && spec.path().active())
                 box = spec.path().expand(box);
-            var centre = box.getCenter();
-            if (mc.player.distanceToSqr(centre) > (double) spec.renderDistance() * spec.renderDistance())
+            // Same rule as the renderer (hologram/HologramRange): nearest point of the size-grown box.
+            float size = dev.watdafawx.foxstweaks.hologram.HologramRange.sizeFactor(spec);
+            double range = dev.watdafawx.foxstweaks.hologram.HologramRange.allowed(spec.renderDistance(), size,
+                    dev.watdafawx.foxstweaks.Config.hologramRenderCap(), dev.watdafawx.foxstweaks.Config.hologramsRenderDistanceScale());
+            if (dev.watdafawx.foxstweaks.hologram.HologramRange.distSq(mc.player.position(), box, size) > range * range)
                 continue;
 
             Matrix4f rootMat = null;

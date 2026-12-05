@@ -801,7 +801,14 @@ public final class Config {
                     "Client-side ceiling on how far away a hologram is drawn, in blocks. A hologram's own range",
                     "sets the distance the player wants; this caps every one of them at once, so a big display",
                     "can be made cheaper without editing each hologram.")
-            .defineInRange("hologramRenderCap", 256, 16, 512);
+            .defineInRange("hologramRenderCap", 256, 16, 1024);
+
+    public static final ModConfigSpec.DoubleValue HOLOGRAMS_RENDER_DISTANCE_SCALE = BUILDER
+            .comment(
+                    "How much a hologram's range grows with its size. 0 = off (range is the same at every size),",
+                    "1 = range multiplied by the hologram's size (root size x its largest part), 0.5 = half of that.",
+                    "Only grows the range of holograms bigger than 1x; still capped by hologramRenderCap.")
+            .defineInRange("hologramsRenderDistanceScale", 0.0, 0.0, 1.0);
 
     static {
         BUILDER.pop();
@@ -860,6 +867,10 @@ public final class Config {
 
     public static int hologramRenderCap() {
         return SPEC.isLoaded() ? HOLOGRAM_RENDER_CAP.get() : 256;
+    }
+
+    public static float hologramsRenderDistanceScale() {
+        return SPEC.isLoaded() ? HOLOGRAMS_RENDER_DISTANCE_SCALE.get().floatValue() : 0.0F;
     }
 
     private Config() {

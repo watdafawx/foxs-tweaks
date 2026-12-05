@@ -164,3 +164,6 @@ LENS/RIPPLE/HAZE parts at offsetY 0.5; its inspector is `renderScreenFxShape`. W
 is set (Iris pack on, shader missing) both show it as one line (`devScreenFxNote()`). Dev helpers `devOpenAdd(boolean)`
 and `devHitRects(prefixes...)` (tooltip + rect, for overlap checks). See
 [Screen effects](hologram-media.md#screen-effect-layers-hologramhologramlens-clienthologramscreenfx).
+**Range tooltip:** the root Range slider's tooltip (`rangeTooltip`) shows the effective range on this client: own
+range, client cap, size growth (`hologramsRenderDistanceScale`), and that it is measured from the hologram's edge
+when it is bigger than 1x. See "When a hologram disappears" in [holograms.md](holograms.md).

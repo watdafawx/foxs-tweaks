@@ -121,8 +121,12 @@ skips the unknown kind name in `HologramLayer.listFromTag` and loads the rest of
   while drawing is logged once and the frame is left as it was. If the depth blit fails (another mod changed the main
   target's depth format) the effects ignore occlusion (`devDepthOk()`).
 - **Iris**: off while an Iris shader pack is active (`IrisState.shadersActive()`): packs replace the main target and
-  composite after this stage. `disabledReason()` is shown as one line in the Creator (add cards and inspector). Not
-  done: drawing inside a pack's pipeline.
+  composite after this stage. `disabledReason()` is shown in the Creator (add cards; inspector, wrapped). Tested with
+  real Iris 1.8.14 + Sodium 0.8.13 and BSL 10.1.8 / Complementary Reimagined r5.10 (`runHologramLensIrisCheck`):
+  detection true, effects skipped, no GL error, scene normal, effects back once shaders are off. With the dev-only
+  `devIgnoreIris` flag the pass also drew correctly under both packs (depth copy fine, no GL error, ring and bend
+  right; pack fog/bloom then apply before it, so the ring looks flatter). Default stays off: other packs and
+  settings (TAA, different depth formats, packs that composite later) were not tested.
 - **Creator**: a compact "SCREEN EFFECTS" row under the add cards (`SCREEN_CARDS`, tooltips "Add: <title> - ..."),
   `renderScreenFxShape` for the inspector (style chips, Core / Field / Strength / Ring glow / Colour / Swirl / Speed
   / Pulse, per kind), the change chip cycles styles. Command-free: added only through the Creator or `devAddLayer`.
@@ -138,3 +142,9 @@ skips the unknown kind name in `HologramLayer.listFromTag` and loads the rest of
   clicking a card adds the layer). Report `run-hologram-lens/foxstweaks-hologram-lens-check.txt`, screenshots in
   `run-hologram-lens/screenshots/`. Not verified: Iris pack actually on (only the forced flag), other post-processing
   mods, Fabulous graphics, more than 4 effects at once.
+- **Iris/Sodium dev check**: `build.bat runHologramLensIrisCheck` (game dir `run-hologram-lens-iris/`, gitignored). Copy
+  `iris-neoforge-*.jar` + `sodium-neoforge-*.jar` into its `mods/` (Sodium alone for the Sodium-only run),
+  `BSL_v10.1.8.zip` + `ComplementaryReimagined_r5.10.zip` into `shaderpacks/`, and `config/iris.properties` with
+  `enableShaders=false` + `shaderPack=BSL_v10.1.8.zip`. The check switches packs itself (`Iris.getIrisConfig()` +
+  `Iris.reload()`, nested `IrisCtl` so Iris classes load only when present). Report
+  `foxstweaks-hologram-lens-iris-check.txt`. Sodium alone: lens draws, depth copy works, no GL error, same diffs pass.

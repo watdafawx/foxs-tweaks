@@ -5,12 +5,14 @@ import com.mojang.logging.LogUtils;
 import dev.watdafawx.foxstweaks.client.HologramCreatorScreen;
 import dev.watdafawx.foxstweaks.client.HologramEditorPrefs;
 import dev.watdafawx.foxstweaks.client.HologramEditorScale;
+import dev.watdafawx.foxstweaks.client.HologramRenderer;
 import dev.watdafawx.foxstweaks.client.HologramScreen;
 import dev.watdafawx.foxstweaks.client.HologramScreenFx;
 import dev.watdafawx.foxstweaks.hologram.HologramEffect;
 import dev.watdafawx.foxstweaks.hologram.HologramGroup;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
 import dev.watdafawx.foxstweaks.hologram.HologramLens;
+import dev.watdafawx.foxstweaks.hologram.HologramRange;
 import dev.watdafawx.foxstweaks.hologram.HologramSpec;
 import dev.watdafawx.foxstweaks.hologram.HologramTimeline;
 import dev.watdafawx.foxstweaks.hologram.HologramTimelineEval;
@@ -91,12 +93,27 @@ public final class HologramLensCheck {
 
     public static void install() {
         NeoForge.EVENT_BUS.addListener(HologramLensCheck::onTick);
-        scenario();
+        if (Boolean.getBoolean("foxstweaks.hologramLensIrisCheck")) {
+            reportName = "foxstweaks-hologram-lens-iris-check.txt";
+            irisScenario();
+        } else {
+            scenario();
+        }
     }
+
+    private static String reportName = "foxstweaks-hologram-lens-check.txt";
 
     // ---------------------------------------------------------------- the scenario
 
     private static void scenario() {
+        setup();
+
+        // ---- data: 32x everywhere, codecs ----
+        add(10, HologramLensCheck::dataChecks);
+        mainScenario();
+    }
+
+    private static void setup() {
         add(40, () -> {
             Minecraft mc = Minecraft.getInstance();
             try {
@@ -129,10 +146,9 @@ public final class HologramLensCheck {
                 return null;
             });
         });
+    }
 
-        // ---- data: 32x everywhere, codecs ----
-        add(10, HologramLensCheck::dataChecks);
-
+    private static void mainScenario() {
         // ---- baseline frame, then the lens ----
         add(30, () -> off = grab("lens-off.png"));
         add(2, () -> onServer(player -> {
@@ -203,6 +219,52 @@ public final class HologramLensCheck {
                     box == null ? "null" : String.valueOf(box.getXsize()));
         });
 
+        // ---- range: a 32x hologram with range 16 stays drawn 3 blocks outside its box, ~25 from its centre ----
+        double[] standAt = new double[3];
+        add(2, () -> onServer(player -> {
+            HologramSpec s = Holograms.get(player.serverLevel(), hologramId);
+            if (s == null)
+                return null;
+            HologramSpec big = s.withScale(32.0F).withRenderDistance(16)
+                    .withLayers(List.of(HologramLayer.block("minecraft:diamond_block", Map.of(), 0.0F)));
+            Holograms.save(player.serverLevel(), big);
+            AABB box = big.cullBox(Minecraft.getInstance().level, 0.0F);
+            if (box != null) {
+                standAt[0] = box.getCenter().x;
+                standAt[1] = -60.0;
+                standAt[2] = box.maxZ + 3.0;
+                player.teleportTo(player.serverLevel(), standAt[0], standAt[1], standAt[2], 180.0F, -20.0F);
+            }
+            return null;
+        }));
+        add(30, () -> {
+            HologramSpec s = serverSpec();
+            AABB box = s == null ? null : s.cullBox(Minecraft.getInstance().level, 0.0F);
+            var cam = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+            double centre = box == null ? -1 : Math.sqrt(cam.distanceToSqr(box.getCenter()));
+            double edge = box == null ? -1 : Math.sqrt(HologramRange.distSq(cam, box, HologramRange.sizeFactor(s)));
+            log(String.format(Locale.ROOT, "info 32x range 16: %.1f blocks from the centre (old rule: hidden), %.1f from the box edge",
+                    centre, edge));
+            check("the old centre rule would hide it (centre > 16)", centre > 16.0, String.valueOf(centre));
+            check("a 32x hologram stays drawn next to its box", HologramRenderer.lastDrawnCount() >= 1,
+                    "drawn=" + HologramRenderer.lastDrawnCount());
+            NativeImage img = grab("range-32x-near-edge.png");
+            // Diamond block fills the middle of the view: cyan-ish, not sky blue or grass green.
+            int p = img.getPixelRGBA(img.getWidth() / 2, img.getHeight() / 3);
+            int r = p & 0xFF, gC = p >> 8 & 0xFF, b = p >> 16 & 0xFF;
+            log("info centre-top pixel r" + r + " g" + gC + " b" + b);
+            img.close();
+        });
+        add(2, () -> onServer(player -> {
+            player.teleportTo(player.serverLevel(), standAt[0], -60.0, standAt[2] + 60.0, 180.0F, -20.0F);
+            return null;
+        }));
+        add(30, () -> {
+            check("60 blocks further away it is hidden (range still applies)", HologramRenderer.lastDrawnCount() == 0,
+                    "drawn=" + HologramRenderer.lastDrawnCount());
+            shot("range-32x-far.png");
+        });
+
         // ---- the Creator: add cards, inspector, notice at GUI 2/3/4 ----
         add(2, () -> onServer(player -> {
             look(player, 8.5);
@@ -221,6 +283,9 @@ public final class HologramLensCheck {
             check("edit opens the Creator", c != null, String.valueOf(Minecraft.getInstance().screen));
             if (c == null)
                 return;
+            String tip = c.rangeTooltip(256);
+            log("info range tooltip: " + tip);
+            check("Range tooltip shows the effective distance", tip.contains("Effective here: 16 m"), tip);
             c.devSelectLayer(0);
             HologramCreatorScreen.devDrawer(true);
         });
@@ -256,15 +321,198 @@ public final class HologramLensCheck {
             shot("lens-ui-ripple-added.png");
         });
 
+        finish();
+    }
+
+    private static void finish() {
         add(6, () -> {
             log("done: " + (failures == 0 ? "ALL PASS" : failures + " FAILURE(S)"));
             try {
-                Files.write(Minecraft.getInstance().gameDirectory.toPath().resolve("foxstweaks-hologram-lens-check.txt"), REPORT);
+                Files.write(Minecraft.getInstance().gameDirectory.toPath().resolve(reportName), REPORT);
             } catch (IOException e) {
                 LOG.error("report", e);
             }
             Minecraft.getInstance().stop();
         });
+    }
+
+    // ---------------------------------------------------------------- Iris / Sodium run
+
+    private static final String[] PACKS = { "BSL_v10.1.8.zip", "ComplementaryReimagined_r5.10.zip" };
+
+    /** GL errors raised since the last call (drains the queue). */
+    private static int glErrors() {
+        int n = 0;
+        while (org.lwjgl.opengl.GL11.glGetError() != org.lwjgl.opengl.GL11.GL_NO_ERROR && n < 100)
+            n++;
+        return n;
+    }
+
+    /** Mean channel spread of a frame: a black or one-colour frame (broken pipeline) is near 0. */
+    private static double spread(NativeImage img) {
+        double sum = 0, sumSq = 0;
+        long n = 0;
+        for (int y = 0; y < img.getHeight(); y += 7)
+            for (int x = 0; x < img.getWidth(); x += 7) {
+                int p = img.getPixelRGBA(x, y);
+                double v = ((p & 0xFF) + (p >> 8 & 0xFF) + (p >> 16 & 0xFF)) / 3.0;
+                sum += v;
+                sumSq += v * v;
+                n++;
+            }
+        double mean = sum / n;
+        return Math.sqrt(Math.max(0, sumSq / n - mean * mean));
+    }
+
+    /**
+     * Run with Iris + Sodium (or Sodium alone) in {@code run-hologram-lens-iris/mods}. Iris: lens draws with shaders off,
+     * is skipped with BSL and Complementary (no crash, no GL error, editor notice, scene still normal), and draws again
+     * once shaders are switched off. Also records what happens if the pass is forced on under each pack.
+     */
+    private static void irisScenario() {
+        setup();
+        boolean iris = net.neoforged.fml.ModList.get().isLoaded("iris");
+        boolean sodium = net.neoforged.fml.ModList.get().isLoaded("sodium");
+        add(2, () -> log("info mods: iris=" + iris + " sodium=" + sodium));
+        if (iris)
+            add(2, () -> IrisCtl.disable());
+        // Long wait: the walls' chunk sections must all be built, or the baseline misses a column and later diffs
+        // count it as a change far from the lens (seen on the first Iris run).
+        add(200, () -> {
+            glErrors();
+            check("shaders off at start", !dev.watdafawx.foxstweaks.client.compat.IrisState.shadersActive(), "active");
+            off = grab("iris-0-baseline.png");
+        });
+        add(2, () -> onServer(player -> {
+            HologramSpec spec = Holograms.create(player.serverLevel(), POS, Blocks.STONE.defaultBlockState(), player);
+            hologramId = spec == null ? "" : spec.id();
+            if (spec != null)
+                Holograms.save(player.serverLevel(), spec.withScale(2.0F).withLayers(List.of(
+                        HologramLayer.screenFx(HologramLayer.Kind.LENS, "hole", Map.of(), 0.5F))));
+            return null;
+        }));
+        add(60, () -> {
+            check("no shader pack: the lens is drawn", HologramScreenFx.devLastDrawn() == 1, "drawn=" + HologramScreenFx.devLastDrawn()
+                    + " reason=" + HologramScreenFx.disabledReason());
+            check("no shader pack: depth copy works", HologramScreenFx.devDepthOk(), "");
+            int gl = glErrors();
+            check("no shader pack: no GL error", gl == 0, gl + " errors");
+            lens = HologramScreenFx.devLastNearest();
+            on = grab("iris-1-no-pack-lens.png");
+            compareLens();
+        });
+        if (iris) {
+            int i = 2;
+            for (String pack : PACKS) {
+                String tag = pack.startsWith("BSL") ? "bsl" : "complementary";
+                int n = i;
+                i += 3;
+                add(2, () -> {
+                    glErrors();
+                    IrisCtl.usePack(pack);
+                });
+                add(200, () -> {
+                    boolean active = dev.watdafawx.foxstweaks.client.compat.IrisState.shadersActive();
+                    log("info " + pack + ": IrisState.shadersActive() = " + active + ", Iris pack = " + IrisCtl.packName());
+                    check(tag + ": Iris detection returns true", active, "false");
+                    check(tag + ": screen effects skipped", HologramScreenFx.devLastDrawn() == 0, "drawn=" + HologramScreenFx.devLastDrawn());
+                    String reason = HologramScreenFx.disabledReason();
+                    check(tag + ": reason names Iris", reason != null && reason.contains("Iris"), String.valueOf(reason));
+                    int gl = glErrors();
+                    check(tag + ": no GL error while skipped", gl == 0, gl + " errors");
+                    NativeImage img = grab("iris-" + n + "-" + tag + ".png");
+                    double s = spread(img);
+                    log(String.format(Locale.ROOT, "info %s frame spread %.1f", tag, s));
+                    check(tag + ": the frame is a normal picture (not black/flat)", s > 20.0, String.valueOf(s));
+                    img.close();
+                    HologramScreenFx.devIgnoreIris = true;
+                });
+                add(20, () -> {
+                    int drawn = HologramScreenFx.devLastDrawn();
+                    int gl = glErrors();
+                    NativeImage img = grab("iris-" + (n + 1) + "-" + tag + "-forced-pass.png");
+                    log(String.format(Locale.ROOT, "info %s, pass forced on: drawn %d, depth copy %s, GL errors %d, spread %.1f",
+                            tag, drawn, HologramScreenFx.devDepthOk(), gl, spread(img)));
+                    img.close();
+                    HologramScreenFx.devIgnoreIris = false;
+                });
+            }
+            // Editor notice while the last pack is on.
+            add(10, () -> {
+                Minecraft.getInstance().options.hideGui = false;
+                command("foxstweaks hologram edit " + hologramId);
+            });
+            add(40, () -> {
+                HologramCreatorScreen c = creator();
+                check("editor opens under a shader pack", c != null, String.valueOf(Minecraft.getInstance().screen));
+                if (c == null)
+                    return;
+                c.devSelectLayer(0);
+                HologramCreatorScreen.devDrawer(true);
+            });
+            add(10, () -> {
+                HologramCreatorScreen c = creator();
+                String note = c == null ? null : c.devScreenFxNote();
+                check("editor shows the Iris notice under a real pack", note != null && note.contains("Iris"), String.valueOf(note));
+                List<HologramCreatorScreen.TextFit> cut = c == null ? List.of() : c.devFits().stream()
+                        .filter(f -> !f.fits() && f.what().contains("screen effect notice")).toList();
+                check("the notice is wrapped, not cut", cut.isEmpty() && note != null && note.endsWith("is on."), cut + " / " + note);
+                shot("iris-8-editor-notice.png");
+                if (c != null)
+                    c.devOpenAdd(true);
+            });
+            add(6, () -> {
+                shot("iris-9-add-cards-notice.png");
+                Minecraft.getInstance().setScreen(null);
+                Minecraft.getInstance().options.hideGui = true;
+                glErrors();
+                IrisCtl.disable();
+            });
+            add(80, () -> {
+                check("shaders off again: detection false", !dev.watdafawx.foxstweaks.client.compat.IrisState.shadersActive(), "true");
+                check("shaders off again: the lens draws", HologramScreenFx.devLastDrawn() == 1, "drawn=" + HologramScreenFx.devLastDrawn());
+                int gl = glErrors();
+                check("shaders off again: no GL error", gl == 0, gl + " errors");
+                NativeImage img = grab("iris-10-off-again-lens.png");
+                lens = HologramScreenFx.devLastNearest();
+                if (on != null)
+                    on.close();
+                on = img;
+                compareLens();
+            });
+        }
+        finish();
+    }
+
+    /** Nested so Iris classes load only when Iris is there. */
+    private static final class IrisCtl {
+        static void usePack(String name) {
+            try {
+                var cfg = net.irisshaders.iris.Iris.getIrisConfig();
+                cfg.setShaderPackName(name);
+                cfg.setShadersEnabled(true);
+                cfg.save();
+                net.irisshaders.iris.Iris.reload();
+            } catch (Throwable t) {
+                check("switch to " + name, false, t.toString());
+            }
+        }
+
+        static void disable() {
+            try {
+                net.irisshaders.iris.api.v0.IrisApi.getInstance().getConfig().setShadersEnabledAndApply(false);
+            } catch (Throwable t) {
+                check("switch shaders off", false, t.toString());
+            }
+        }
+
+        static String packName() {
+            try {
+                return net.irisshaders.iris.Iris.getCurrentPackName();
+            } catch (Throwable t) {
+                return "? " + t;
+            }
+        }
     }
 
     private static final Map<String, Integer> STATE = new HashMap<>();
@@ -412,6 +660,34 @@ public final class HologramLensCheck {
         check("wheel steps 0.05 below 1x and 1 above 8x", Math.abs(HologramCreatorScreen.sizeWheel(0.5F, 1.0, min) - 0.55F) < 1e-4
                 && HologramCreatorScreen.sizeWheel(10.0F, 1.0, min) == 11.0F,
                 HologramCreatorScreen.sizeWheel(0.5F, 1.0, min) + " " + HologramCreatorScreen.sizeWheel(10.0F, 1.0, min));
+
+        // Range: nearest point of the size-grown box, growth with size, caps.
+        check("range: 1x, growth off = own range", HologramRange.allowed(48, 1.0F, 256, 0.0F) == 48.0, "");
+        check("range: 1x, growth 1 = own range", HologramRange.allowed(48, 1.0F, 256, 1.0F) == 48.0, "");
+        check("range: 32x, growth off = own range", HologramRange.allowed(48, 32.0F, 256, 0.0F) == 48.0, "");
+        check("range: 4x, growth 1 = 4 x range", HologramRange.allowed(48, 4.0F, 256, 1.0F) == 192.0,
+                String.valueOf(HologramRange.allowed(48, 4.0F, 256, 1.0F)));
+        check("range: 4x, growth 0.5 = 2.5 x range", HologramRange.allowed(48, 4.0F, 256, 0.5F) == 120.0,
+                String.valueOf(HologramRange.allowed(48, 4.0F, 256, 0.5F)));
+        check("range: growth stops at the client cap", HologramRange.allowed(48, 32.0F, 256, 1.0F) == 256.0, "");
+        check("range: own range above the client cap is capped", HologramRange.allowed(600, 1.0F, 256, 0.0F) == 256.0, "");
+        AABB unit = new AABB(0, 0, 0, 1, 1, 1);
+        net.minecraft.world.phys.Vec3 eye = new net.minecraft.world.phys.Vec3(5.0, 0.5, 0.5);
+        check("range: at 1x distance is to the centre, as before", Math.abs(HologramRange.distSq(eye, unit, 1.0F)
+                - eye.distanceToSqr(unit.getCenter())) < 1e-9, String.valueOf(HologramRange.distSq(eye, unit, 1.0F)));
+        AABB giant = new AABB(-16, 0, -16, 16, 32, 16);
+        net.minecraft.world.phys.Vec3 inside = new net.minecraft.world.phys.Vec3(14.0, 1.6, 14.0);
+        check("range: inside a 32x box far from its centre = 0", HologramRange.distSq(inside, giant, 32.0F) == 0.0,
+                "centre " + Math.sqrt(inside.distanceToSqr(giant.getCenter())));
+        double out = Math.sqrt(HologramRange.distSq(new net.minecraft.world.phys.Vec3(0.0, 16.0, 19.0), giant, 32.0F));
+        check("range: 3 blocks outside a 32x box = 3.5 (box kept to 31/32)", Math.abs(out - 3.5) < 1e-6, String.valueOf(out));
+        check("range: per-hologram range now reaches 1024", base.withRenderDistance(5000).renderDistance() == 1024
+                && base.withRenderDistance(700).renderDistance() == 700, String.valueOf(base.withRenderDistance(5000).renderDistance()));
+        HologramSpec sized = base.withScale(2.0F).withGroups(List.of(HologramGroup.create("g1", "G").withScale(2.0F)))
+                .withLayers(List.of(HologramLayer.block("minecraft:stone", Map.of(), 0.0F).withScale(3.0F).withGroupId("g1"),
+                        HologramLayer.block("minecraft:stone", Map.of(), 0.0F)));
+        check("range: size = root x largest part (group included)", Math.abs(HologramRange.sizeFactor(sized) - 12.0F) < 1e-4,
+                String.valueOf(HologramRange.sizeFactor(sized)));
 
         // Lens layers: round trip, hostile settings, unknown kinds.
         HologramLayer lensLayer = HologramLayer.screenFx(HologramLayer.Kind.LENS, "white",
