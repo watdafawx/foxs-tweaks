@@ -1885,6 +1885,14 @@ screen class only inside the lambda, so a dedicated server never loads it.
   `minecraft:diamnod`) cover list, best fix, server search, detail, Apply repair + reload + `.bak`, row Fix with Auto off
   (status, `unreloaded`, *Reload\**, not live), Reload now (live, 3 flint), two-click *Fix all* (mod guard), and the tab
   at GUI 2/3/4.
+- **Own GUI scale** (`client/DataWorkbenchPrefs`, key `guiScale` in `config/foxstweaks-datawb.properties`: -1 Auto, 0 Game,
+  1-6 fixed): applied by `HologramEditorScale` (its `ownScale` covers the workbench; `isEditor` does not, since the studio
+  camera reads it). Auto fits `WB_FIT_W` x `WB_FIT_H` (540x360) GUI px. UI: *Scale* button top right toggles the settings
+  panel (static `settingsOpen`, kept across the resize a change causes, reset on open); its `AbstractSliderButton` is
+  `addWidget`-only and drawn over the panel, and commits on release/arrow key (a resize mid-drag would rebuild it under
+  the mouse). Esc closes the panel first; a click outside closes it and is swallowed. `devLayoutProblems` skips the
+  slider for overlaps. Check steps at the end of `runDataWorkbenchCheck` (game at 4: slider to 2, Auto, Esc, close to
+  world restores 4, reopen keeps 2); the check resets the pref to 0 at start and end.
 - **Display text** (`client/DataWorkbenchNames`): every id, pack id and decode error is turned into words there (mod display
   name, item name, `recipeType`, `source`, `problem`, `fixName`); anything sent back to the server keeps the raw id. Lists
   are grouped (`Entry`/`Placed`, `group`/`place`/`scrollTo`, fold state in the static `folded`, keys `b:`/`r:` + group);

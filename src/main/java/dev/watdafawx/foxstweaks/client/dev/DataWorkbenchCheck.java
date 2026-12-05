@@ -18,7 +18,9 @@ import com.google.gson.JsonParser;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.logging.LogUtils;
 
+import dev.watdafawx.foxstweaks.client.DataWorkbenchPrefs;
 import dev.watdafawx.foxstweaks.client.DataWorkbenchScreen;
+import dev.watdafawx.foxstweaks.client.HologramEditorScale;
 import dev.watdafawx.foxstweaks.client.FoxsTweaksKeys;
 import net.darkhax.botanypots.common.impl.block.entity.AbstractBotanyPotBlockEntity;
 import net.darkhax.botanypots.common.impl.block.entity.BotanyPotBlockEntity;
@@ -166,6 +168,10 @@ public final class DataWorkbenchCheck {
         defaultTarget = kubejs ? "kubejs" : ModList.get().isLoaded("openloader") ? "openloader" : ModList.get().isLoaded("paxi") ? "paxi" : "world";
         cleanFiles(Minecraft.getInstance());
         writeFixture(Minecraft.getInstance());
+        // The workbench's own scale is a client file that outlives a run: start (and end) on "follow the game".
+        DataWorkbenchPrefs.setGuiScale(0);
+        // The movement tutorial toast sits over the top-right corner, where the Scale button is.
+        Minecraft.getInstance().getTutorial().setStep(net.minecraft.client.tutorial.TutorialSteps.NONE);
 
         step(mc -> {
             server(mc, p -> {
@@ -668,6 +674,62 @@ public final class DataWorkbenchCheck {
             });
             step(mc -> shot("datawb-gui" + gui + "-broken"));
         }
+        // Own GUI scale: the game stays at 4, the workbench picks its own through the settings panel.
+        step(mc -> {
+            var s = wb(mc);
+            s.devTab(0);
+            s.devClickGear();
+            check("gear opens the settings panel", s.devSettingsOpen(), "closed");
+            check("slider starts on Game (4)", "GUI scale: Game (4)".equals(s.devScaleLabel()), s.devScaleLabel());
+        });
+        step(mc -> {
+            shot("datawb-settings-game4");
+            var s = wb(mc);
+            check("slider takes scale 2", s.devScaleSlider(2), "not offered");
+        });
+        step(mc -> {
+            var s = wb(mc);
+            check("workbench at its own scale 2", (int) mc.getWindow().getGuiScale() == 2, "scale " + mc.getWindow().getGuiScale());
+            check("game option untouched (4)", mc.options.guiScale().get() == 4, "option " + mc.options.guiScale().get());
+            check("pref saved as 2", DataWorkbenchPrefs.guiScale() == 2, "pref " + DataWorkbenchPrefs.guiScale());
+            check("panel stays open across the resize", s.devSettingsOpen(), "closed");
+            check("slider label 2", "GUI scale: 2".equals(s.devScaleLabel()), s.devScaleLabel());
+            check("scale 2 layout fits", s.devLayoutProblems().isEmpty(), s.devLayoutProblems().toString());
+        });
+        step(mc -> {
+            shot("datawb-settings-scale2");
+            var s = wb(mc);
+            s.keyPressed(GLFW.GLFW_KEY_ESCAPE, 0, 0);
+            check("Esc closes the panel, not the screen", !s.devSettingsOpen() && mc.screen == s, "open " + s.devSettingsOpen() + " screen " + mc.screen);
+        });
+        step(mc -> {
+            shot("datawb-scale2-inspect");
+            var s = wb(mc);
+            s.devSettings(true);
+            check("slider takes Auto", s.devScaleSlider(HologramEditorScale.AUTO), "not offered");
+        });
+        step(mc -> {
+            var s = wb(mc);
+            int auto = HologramEditorScale.workbenchAuto();
+            check("Auto picks the fit scale (" + auto + ")", (int) mc.getWindow().getGuiScale() == auto, "scale " + mc.getWindow().getGuiScale());
+            check("Auto label", ("GUI scale: Auto (" + auto + ")").equals(s.devScaleLabel()), s.devScaleLabel());
+            check("auto layout fits", s.devLayoutProblems().isEmpty(), s.devLayoutProblems().toString());
+            s.devSettings(false);
+            DataWorkbenchPrefs.setGuiScale(2);
+            HologramEditorScale.apply();
+            mc.setScreen(null);
+        });
+        step(mc -> check("game scale back after closing", (int) mc.getWindow().getGuiScale() == 4, "scale " + mc.getWindow().getGuiScale()));
+        step(mc -> {
+            DataWorkbenchScreen.open(ItemStack.EMPTY, null);
+        });
+        step(mc -> {
+            check("reopened at its own scale 2", (int) mc.getWindow().getGuiScale() == 2, "scale " + mc.getWindow().getGuiScale());
+            check("panel closed on reopen", !wb(mc).devSettingsOpen(), "open");
+            DataWorkbenchPrefs.setGuiScale(0);
+            HologramEditorScale.apply();
+        });
+        step(mc -> check("Game again follows 4", (int) mc.getWindow().getGuiScale() == 4, "scale " + mc.getWindow().getGuiScale()));
         step(DataWorkbenchCheck::finish);
         NeoForge.EVENT_BUS.addListener(DataWorkbenchCheck::onTick);
     }

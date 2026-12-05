@@ -16,12 +16,17 @@ import net.neoforged.neoforge.common.NeoForge;
  * <p>Minecraft keeps one scale on the window, so this swaps it while an editor screen is open: the opening event runs
  * before the new screen lays itself out (so it starts at the right size) and puts the vanilla scale back on the way
  * out. A tick check covers a window resize or an options change, which reset the scale underneath the editor.
+ *
+ * <p>The Data Workbench uses the same mechanism with its own preference ({@link DataWorkbenchPrefs#guiScale()}) and its
+ * own Auto size ({@link #WB_FIT_W} x {@link #WB_FIT_H}).
  */
 public final class HologramEditorScale {
     public static final int MAX = 4;
     public static final int AUTO = -1;
     /** The smallest editor, in GUI pixels, that Auto keeps: parts list, drawer and dock with the hologram between. */
     static final int FIT_W = 640, FIT_H = 400;
+    /** Auto for the Data Workbench: its panel is at most 500 wide, plus margins. */
+    static final int WB_FIT_W = 540, WB_FIT_H = 360;
 
     private HologramEditorScale() {
     }
@@ -38,12 +43,18 @@ public final class HologramEditorScale {
                 || s instanceof HologramAudioScreen || s instanceof HologramAudioSettingsScreen;
     }
 
+    /** Screens whose scale this class manages (hologram editors and the Data Workbench). */
+    private static boolean ownScale(Screen s) {
+        return isEditor(s) || s instanceof DataWorkbenchScreen;
+    }
+
     /** What the window's scale should be for the given screen. */
     private static double target(Minecraft mc, Screen s) {
         Window w = mc.getWindow();
-        int pref = isEditor(s) ? HologramEditorPrefs.guiScale() : 0;
+        boolean wb = s instanceof DataWorkbenchScreen;
+        int pref = wb ? DataWorkbenchPrefs.guiScale() : isEditor(s) ? HologramEditorPrefs.guiScale() : 0;
         if (pref == AUTO)
-            return autoScale(w.getWidth(), w.getHeight());
+            return wb ? autoScale(w.getWidth(), w.getHeight(), WB_FIT_W, WB_FIT_H) : autoScale(w.getWidth(), w.getHeight());
         int option = pref > 0 ? pref : mc.options.guiScale().get();
         return w.calculateScale(option, mc.isEnforceUnicode());
     }
@@ -59,9 +70,13 @@ public final class HologramEditorScale {
     private static void onClientTick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
         Screen s = mc.screen;
-        if (s == null || !isEditor(s))
-            return;
         Window w = mc.getWindow();
+        if (s == null || !ownScale(s)) {
+            // Closing to the world fires no Opening event, so the HUD would keep the editor's scale until a resize.
+            if (s == null && w.getGuiScale() != target(mc, null))
+                mc.resizeDisplay();
+            return;
+        }
         double want = target(mc, s);
         if (w.getGuiScale() != want) {
             w.setGuiScale(want);
@@ -71,10 +86,27 @@ public final class HologramEditorScale {
 
     /** Largest whole scale with at least {@link #FIT_W} x {@link #FIT_H} GUI pixels; never below 1. */
     public static int autoScale(int framebufferW, int framebufferH) {
+        return autoScale(framebufferW, framebufferH, FIT_W, FIT_H);
+    }
+
+    /** Largest whole scale with at least {@code fitW} x {@code fitH} GUI pixels; never below 1. */
+    public static int autoScale(int framebufferW, int framebufferH, int fitW, int fitH) {
         int s = 1;
-        while (s < 8 && framebufferW / (s + 1) >= FIT_W && framebufferH / (s + 1) >= FIT_H)
+        while (s < 8 && framebufferW / (s + 1) >= fitW && framebufferH / (s + 1) >= fitH)
             s++;
         return s;
+    }
+
+    /** The scale the Data Workbench's Auto would pick for this window. */
+    public static int workbenchAuto() {
+        Window w = Minecraft.getInstance().getWindow();
+        return autoScale(w.getWidth(), w.getHeight(), WB_FIT_W, WB_FIT_H);
+    }
+
+    /** The largest scale the window allows (what the vanilla option calls Auto). */
+    public static int windowMax() {
+        Minecraft mc = Minecraft.getInstance();
+        return mc.getWindow().calculateScale(0, mc.isEnforceUnicode());
     }
 
     /** Cycles Auto, Game, 1, 2, 3, 4 and applies it to the open editor at once. */
