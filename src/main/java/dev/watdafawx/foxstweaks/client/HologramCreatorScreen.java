@@ -1682,9 +1682,32 @@ public final class HologramCreatorScreen extends Screen {
     private static final Card[] SCREEN_CARDS = {
             new Card("Gravity lens", "Bends what is behind", "◉", 0xFF1A1026, 0xFFFFA050),
             new Card("Shockwave", "Expanding ripple", "◌", 0xFF10202A, 0xFF8FD8FF),
-            new Card("Heat haze", "Shimmering air", "≋", 0xFF2A1A10, 0xFFFFB070) };
+            new Card("Heat haze", "Shimmering air", "≋", 0xFF2A1A10, 0xFFFFB070),
+            new Card("Vortex", "Whirlpool, timewarp", "@", 0xFF1A1430, 0xFF9A7CFF),
+            new Card("Chroma split", "Colour burst or tear", "≡", 0xFF2A1020, 0xFFFF6090),
+            new Card("Glitch", "Slices, corrupt blocks", "▚", 0xFF102A1A, 0xFF60FF9A),
+            new Card("Zoom blur", "Warp, impact", "✺", 0xFF2A2410, 0xFFFFE080),
+            new Card("Frosted glass", "Frost, depth blur", "❄", 0xFF102030, 0xFFCFEFFF),
+            new Card("Colour zone", "Mono, invert, thermal, sepia", "◐", 0xFF202020, 0xFF7AD7FF),
+            new Card("Portal", "Tunnel, kaleidoscope", "✱", 0xFF201030, 0xFFC070FF),
+            new Card("Pixelate", "Pixels, CRT", "▦", 0xFF14201A, 0xFF9AE0B0) };
+    /** The kind each {@link #SCREEN_CARDS} entry adds (same order). */
+    private static final HologramLayer.Kind[] SCREEN_KINDS = { HologramLayer.Kind.LENS, HologramLayer.Kind.RIPPLE,
+            HologramLayer.Kind.HAZE, HologramLayer.Kind.VORTEX, HologramLayer.Kind.CHROMA, HologramLayer.Kind.GLITCH,
+            HologramLayer.Kind.ZOOM, HologramLayer.Kind.FROST, HologramLayer.Kind.TINT, HologramLayer.Kind.KALEIDO,
+            HologramLayer.Kind.PIXELATE };
     private static final int SCREEN_CARD = 100;
-    private static final int SCREEN_ROW_H = 22;
+    /** Screen-effect tiles: a grid of small tiles (11 of them), 4 across when there is room. */
+    private static final int SCREEN_ROW_H = 18, SCREEN_GAP = 3;
+
+    private static int screenCols(int w) {
+        return w >= 400 ? 4 : 3;
+    }
+
+    /** Tile height that lets the whole start panel fit {@code avail} pixels: 18, or 14 on a very short screen. */
+    private static int screenTileH(int baseWithoutScreen, int rows, int avail) {
+        return baseWithoutScreen + rows * (SCREEN_ROW_H + SCREEN_GAP) <= avail ? SCREEN_ROW_H : 14;
+    }
 
     /** "What do you want to make?": six big cards. From the start they replace the placeholder; from + Add they add. */
     private void startCards(GuiGraphics g, int mx, int my) {
@@ -1693,7 +1716,10 @@ public final class HologramCreatorScreen extends Screen {
         int rows = (CARDS.length + cols - 1) / cols;
         int cardH = 36, gap = 6;
         int screenTop = 38 + rows * (cardH + gap) + 2;
-        int baseH = screenTop + 14 + SCREEN_ROW_H + 6;
+        int sCols = screenCols(w);
+        int sRows = (SCREEN_CARDS.length + sCols - 1) / sCols;
+        int tileH = screenTileH(screenTop + 14 + 6 - SCREEN_GAP, sRows, this.height - 26);
+        int baseH = screenTop + 14 + sRows * (tileH + SCREEN_GAP) - SCREEN_GAP + 6;
         // Blueprints (saved holograms) only on the very first screen of a new hologram, newest first.
         List<HologramEditorPrefs.Blueprint> bps = this.startOpen ? HologramEditorPrefs.blueprints() : List.of();
         int bpTileH = 17, bpRowsShown = 0, bpRowsTotal = 0;
@@ -1738,22 +1764,25 @@ public final class HologramCreatorScreen extends Screen {
         int capW = this.font.width("SCREEN EFFECTS") + 10;
         if (note != null)
             g.drawString(this.font, this.font.plainSubstrByWidth(note, w - 20 - capW), x + 10 + capW, sy + 2, 0xFFE5A04D, false);
-        int sw = (w - 20 - gap * 2) / 3;
+        int sw = (w - 20 - SCREEN_GAP * (sCols - 1)) / sCols;
+        int ty = (tileH - 8) / 2;
         for (int i = 0; i < SCREEN_CARDS.length; i++) {
             Card c = SCREEN_CARDS[i];
-            int cx = x + 10 + i * (sw + gap);
-            int cy = sy + 14;
-            boolean hover = mx >= cx && mx < cx + sw && my >= cy && my < cy + SCREEN_ROW_H;
+            int cx = x + 10 + (i % sCols) * (sw + SCREEN_GAP);
+            int cy = sy + 14 + (i / sCols) * (tileH + SCREEN_GAP);
+            boolean hover = mx >= cx && mx < cx + sw && my >= cy && my < cy + tileH;
             boolean full = this.addOpen && this.editor.creatorLayers().size() >= HologramLayer.MAX_LAYERS;
-            g.fill(cx, cy, cx + sw, cy + SCREEN_ROW_H, hover ? SURFACE_HOT : SURFACE);
-            outline(g, cx, cy, sw, SCREEN_ROW_H, hover ? c.fg : 0x30FFFFFF);
-            g.fill(cx + 3, cy + 3, cx + 19, cy + SCREEN_ROW_H - 3, c.bg);
-            g.drawString(this.font, c.icon, cx + 11 - this.font.width(c.icon) / 2, cy + 7, c.fg, false);
-            String title = this.font.plainSubstrByWidth(c.title, sw - 28);
-            g.drawString(this.font, title, cx + 24, cy + 7, full ? FAINT : TEXT, false);
-            noteFit("screen effect card", cx + 24, cx + 24 + this.font.width(title), cx, cx + sw);
-            Hit hit = hit(cx, cy, sw, SCREEN_ROW_H);
-            hit.tooltip = "Add: " + c.title + " - " + c.sub + ". A screen effect: it bends the picture behind it"
+            g.fill(cx, cy, cx + sw, cy + tileH, hover ? SURFACE_HOT : SURFACE);
+            outline(g, cx, cy, sw, tileH, hover ? c.fg : 0x30FFFFFF);
+            g.fill(cx + 2, cy + 2, cx + 16, cy + tileH - 2, c.bg);
+            g.drawString(this.font, c.icon, cx + 9 - this.font.width(c.icon) / 2, cy + ty, c.fg, false);
+            String title = this.font.plainSubstrByWidth(c.title, sw - 24);
+            g.drawString(this.font, title, cx + 20, cy + ty, full ? FAINT : TEXT, false);
+            noteFit("screen effect card", cx + 20, cx + 20 + this.font.width(title), cx, cx + sw);
+            if (!title.equals(c.title))
+                noteFit("screen effect card title cut: " + c.title, 0, 1, 0, 0); // always "overflows": a cut title fails the UI check
+            Hit hit = hit(cx, cy, sw, tileH);
+            hit.tooltip = "Add: " + c.title + " - " + c.sub + ". A screen effect: it changes the picture behind it"
                     + (note != null ? ". " + note : "");
             int idx = SCREEN_CARD + i;
             if (!full)
@@ -1886,10 +1915,14 @@ public final class HologramCreatorScreen extends Screen {
                 putPart(HologramLayer.particle("minecraft:campfire_cosy_smoke", 0.0F), replace);
                 this.editor.creatorOpenPicker(this, HologramScreen.PICK_PARTICLES);
             }
-            case SCREEN_CARD -> putPart(HologramLayer.screenFx(HologramLayer.Kind.LENS, "hole", Map.of(), 0.5F), replace);
-            case SCREEN_CARD + 1 -> putPart(HologramLayer.screenFx(HologramLayer.Kind.RIPPLE, "wave", Map.of(), 0.5F), replace);
-            case SCREEN_CARD + 2 -> putPart(HologramLayer.screenFx(HologramLayer.Kind.HAZE, "heat", Map.of(), 0.5F), replace);
-            default -> this.editor.creatorGrab(this);
+            default -> {
+                if (card >= SCREEN_CARD && card < SCREEN_CARD + SCREEN_KINDS.length) {
+                    HologramLayer.Kind k = SCREEN_KINDS[card - SCREEN_CARD];
+                    putPart(HologramLayer.screenFx(k, HologramLens.styles(k).getFirst(), Map.of(), 0.5F), replace);
+                } else {
+                    this.editor.creatorGrab(this);
+                }
+            }
         }
     }
 
@@ -2847,7 +2880,7 @@ public final class HologramCreatorScreen extends Screen {
             case IMAGE -> "Change picture…";
             case MODEL -> "Change model…";
             case PARTICLE -> "Change particle…";
-            case CIRCLE, FX, PIXEL, LENS, RIPPLE, HAZE -> "Style ▸";
+            case CIRCLE, FX, PIXEL, LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE -> "Style ▸";
             default -> null;
         };
         int cx = x + w;
@@ -2943,7 +2976,7 @@ public final class HologramCreatorScreen extends Screen {
             case ENTITY -> this.editor.creatorOpenPicker(this, HologramScreen.PICK_ENTITIES);
             case PARTICLE -> this.editor.creatorOpenPicker(this, HologramScreen.PICK_PARTICLES);
             case IMAGE, MODEL -> openReplacePictures(sel);
-            case CIRCLE, FX, PIXEL, LENS, RIPPLE, HAZE -> {
+            case CIRCLE, FX, PIXEL, LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE -> {
                 List<String> styles = layer.kind() == HologramLayer.Kind.CIRCLE ? CIRCLE_STYLES
                         : layer.kind() == HologramLayer.Kind.FX ? FX_STYLES
                         : layer.kind().screenEffect() ? HologramLens.styles(layer.kind()) : HologramPixel.NAMES;
@@ -4003,7 +4036,7 @@ public final class HologramCreatorScreen extends Screen {
             case PARTICLE -> "PARTICLE";
             case CIRCLE -> "MAGIC CIRCLE";
             case FX, PIXEL -> "EFFECT";
-            case LENS, RIPPLE, HAZE -> "SCREEN EFFECT";
+            case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE -> "SCREEN EFFECT";
             case STRUCTURE -> "STRUCTURE";
             default -> "BLOCK";
         };
@@ -4283,27 +4316,52 @@ public final class HologramCreatorScreen extends Screen {
         String[] names = switch (kind) {
             case RIPPLE -> new String[] { "One ring", "Pulses" };
             case HAZE -> new String[] { "Heat", "Mirage" };
+            case VORTEX -> new String[] { "Whirlpool", "Timewarp" };
+            case CHROMA -> new String[] { "Burst", "Tear" };
+            case GLITCH -> new String[] { "Slices", "Blocks" };
+            case ZOOM -> new String[] { "Warp", "Impact" };
+            case FROST -> new String[] { "Frost", "Depth blur" };
+            case TINT -> new String[] { "Mono", "Invert", "Thermal", "Sepia" };
+            case KALEIDO -> new String[] { "Portal", "Kaleido" };
+            case PIXELATE -> new String[] { "Pixels", "CRT" };
             default -> new String[] { "Black hole", "White hole", "Glass" };
         };
         String styleTip = switch (kind) {
             case RIPPLE -> "One ring runs out and fades, or three rings follow each other";
             case HAZE -> "Heat rises and wobbles both ways; Mirage shimmers mostly up and down";
+            case VORTEX -> "Whirlpool: a steady swirl with glowing arms; Timewarp: twists back and forth and breathes";
+            case CHROMA -> "Burst: colours split outward from the middle; Tear: torn bands jump sideways";
+            case GLITCH -> "Slices: strips jump sideways; Blocks: squares jump and lose colours";
+            case ZOOM -> "Warp: a steady rush toward the middle; Impact: punches in and settles";
+            case FROST -> "Frost: grainy frosted glass; Depth blur: blurs what lies behind the effect more the farther it is";
+            case TINT -> "Mono: grey (tinted by Colour mix); Invert: negative; Thermal: heat camera; Sepia: old photo";
+            case KALEIDO -> "Portal: a turning tunnel with a glowing rim; Kaleido: mirrored wedges";
+            case PIXELATE -> "Pixels: big square pixels; CRT: pixels with scanlines and a curved screen";
             default -> "Black hole: dark core and a bright ring; White hole: glowing core that pushes outward; Glass: bending only";
         };
         {
+            // One row of chips; when a name would be cut (four styles at GUI 4) they wrap into two columns.
             int cols = styles.size();
-            for (int i = 0; i < cols; i++) {
+            int widest = 0;
+            for (String n : names)
+                widest = Math.max(widest, this.font.width(n));
+            if (cols > 2 && widest + 8 > w / cols - 2)
+                cols = 2;
+            for (int i = 0; i < styles.size(); i++) {
                 String st = styles.get(i);
-                int px = x + i * w / cols, pw = x + (i + 1) * w / cols - px - 2;
-                chip(g, mx, my, px, y, pw, names[i], st.equals(layer.id()), () -> {
+                int c = i % cols, row = i / cols;
+                int px = x + c * w / cols, pw = x + (c + 1) * w / cols - px - 2;
+                chip(g, mx, my, px, y + row * (ROW + 2), pw, names[i], st.equals(layer.id()), () -> {
                     if (st.equals(layer.id()))
                         return;
                     this.editor.creatorPushUndo();
                     this.editor.creatorUpdateLayer(sel, l -> l.withContent(l.kind(), st, l.props(), l.data()));
                 }).tooltip = "Style: " + names[i] + ". " + styleTip;
             }
-            y += ROW + 2;
+            y += ((styles.size() + cols - 1) / cols) * (ROW + 2);
         }
+        if (kind.ordinal() >= HologramLayer.Kind.VORTEX.ordinal())
+            return newScreenFxSliders(g, mx, my, layer, sel, x, y, w);
         float[] r;
         if (kind == HologramLayer.Kind.LENS && !"glass".equals(layer.id())) {
             r = HologramLens.range(HologramLens.CORE);
@@ -4337,6 +4395,72 @@ public final class HologramCreatorScreen extends Screen {
             y = propSlider(g, mx, my, layer, sel, x, y, w, "Pulse", HologramLens.PULSE, HologramLens.def(kind, HologramLens.PULSE),
                     r[0], r[1], 0.05F, "Throbs the strength in and out. 0 = steady.");
         }
+        return y;
+    }
+
+    /**
+     * Sliders of the screen effects added in 1.99 (vortex .. pixelate): field, strength, the kind's own option
+     * ({@link HologramLens#COUNT}), glow + colour where the kind lights up, turn where it rotates, speed, pulse.
+     */
+    private int newScreenFxSliders(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
+        HologramLayer.Kind kind = layer.kind();
+        float[] r = HologramLens.range(HologramLens.FIELD);
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Field", HologramLens.FIELD, HologramLens.def(kind, HologramLens.FIELD),
+                r[0], r[1], 0.1F, "Radius of the effect, in blocks (times the size). Nothing outside it changes.");
+        String strengthTip = switch (kind) {
+            case VORTEX -> "How far the middle is twisted. 0 = not at all.";
+            case CHROMA -> "How far the colours split. 0 = not at all.";
+            case GLITCH -> "How far strips and blocks jump, and how often. 0 = calm.";
+            case ZOOM -> "Length of the streaks. 0 = none.";
+            case FROST -> "How blurry and grainy. 0 = clear glass.";
+            case TINT -> "How much of the colour change shows (1 = all of it).";
+            case KALEIDO -> "How much of the mirrored picture shows (1 = all of it).";
+            default -> "Pixel size (x): 1 = as many as Cells says, 2 = twice as big.";
+        };
+        r = HologramLens.range(HologramLens.STRENGTH);
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Strength", HologramLens.STRENGTH, HologramLens.def(kind, HologramLens.STRENGTH),
+                r[0], r[1], 0.05F, strengthTip);
+        String countTip = switch (kind) {
+            case VORTEX -> "Number of glowing spiral arms (needs some Glow).";
+            case CHROMA -> "Burst: number of rays the split follows. Tear: number of bands.";
+            case GLITCH -> "Number of strips (Slices) or squares across (Blocks).";
+            case ZOOM -> "Samples along each streak: more is smoother, a little slower.";
+            case FROST -> "Size of the frost grain, in pixels.";
+            case TINT -> "Colour steps: low = poster look, 32 = smooth.";
+            case KALEIDO -> "Number of mirrored wedges.";
+            default -> "Pixels across the effect: fewer = bigger blocks.";
+        };
+        r = HologramLens.range(kind, HologramLens.COUNT);
+        y = propSlider(g, mx, my, layer, sel, x, y, w, HologramLens.countLabel(kind), HologramLens.COUNT,
+                HologramLens.def(kind, HologramLens.COUNT), r[0], r[1], 1.0F, countTip);
+        String glowLabel = switch (kind) {
+            case VORTEX -> "Arm glow";
+            case ZOOM -> "Flash";
+            case FROST -> "Frost white";
+            case TINT -> "Colour mix";
+            case KALEIDO -> "Rim glow";
+            default -> null;
+        };
+        if (glowLabel != null) {
+            r = HologramLens.range(HologramLens.HALO);
+            y = propSlider(g, mx, my, layer, sel, x, y, w, glowLabel, HologramLens.HALO, HologramLens.def(kind, HologramLens.HALO),
+                    r[0], r[1], 0.05F, kind == HologramLayer.Kind.TINT ? "Mono only: how much Colour tints the grey. 0 = plain grey."
+                            : "How much the effect lights up in its Colour. 0 = none.");
+            y = swatches(g, mx, my, layer, sel, x, y, w, "Colour", HologramLens.COLOR, HologramLens.defaultColor(kind), false,
+                    kind == HologramLayer.Kind.TINT ? "Tint of the Mono style" : "Colour of the glow");
+        }
+        if (kind == HologramLayer.Kind.VORTEX || kind == HologramLayer.Kind.KALEIDO) {
+            r = HologramLens.range(HologramLens.ROT);
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Turn", HologramLens.ROT, HologramLens.def(kind, HologramLens.ROT),
+                    r[0], r[1], 0.05F, kind == HologramLayer.Kind.VORTEX ? "Turns the swirl and its arms (negative = the other way). Spin adds to it."
+                            : "Turns the wedges (negative = the other way). Spin adds to it.");
+        }
+        r = HologramLens.range(HologramLens.SPEED);
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Speed", HologramLens.SPEED, HologramLens.def(kind, HologramLens.SPEED),
+                r[0], r[1], 0.05F, "Animation speed (x).");
+        r = HologramLens.range(HologramLens.PULSE);
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Pulse", HologramLens.PULSE, HologramLens.def(kind, HologramLens.PULSE),
+                r[0], r[1], 0.05F, "Throbs the strength in and out. 0 = steady.");
         return y;
     }
 
@@ -5317,7 +5441,7 @@ public final class HologramCreatorScreen extends Screen {
             case ENTITY -> "The mob keeps its own colours.";
             case CIRCLE, FX -> "Uses its palette (above).";
             case PIXEL -> "The effect keeps its own colours (Tint in its settings).";
-            case LENS, RIPPLE, HAZE -> "Bends the picture behind it; its glow colour is in its settings.";
+            case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE -> "Changes the picture behind it; its colour is in its settings.";
             default -> "Keeps its own colours.";
         };
     }
@@ -10328,8 +10452,8 @@ public final class HologramCreatorScreen extends Screen {
                 g.drawString(this.font, "T", x + 6, y + 4, GOLD, false);
                 return;
             }
-            case LENS, RIPPLE, HAZE -> {
-                String glyph = layer.kind() == HologramLayer.Kind.LENS ? "◉" : layer.kind() == HologramLayer.Kind.RIPPLE ? "◌" : "≋";
+            case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE -> {
+                String glyph = HologramLens.glyph(layer.kind());
                 g.drawString(this.font, glyph, x + 4, y + 4, 0xFF000000 | HologramLens.color(layer), false);
                 return;
             }

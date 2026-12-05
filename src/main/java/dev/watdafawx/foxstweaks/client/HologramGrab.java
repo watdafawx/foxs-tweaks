@@ -888,7 +888,7 @@ public final class HologramGrab {
                     case FX -> "[F] ";
                     case CIRCLE -> "[C] ";
                     case PIXEL -> "[Px] ";
-                    case LENS, RIPPLE, HAZE -> "[L] ";
+                    case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE -> "[L] ";
                     case TEXT -> "[T] ";
                     case PARTICLE -> "[P] ";
                     case ITEM -> "[It] ";

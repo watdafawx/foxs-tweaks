@@ -6,24 +6,82 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Settings of the screen-effect layers ({@link HologramLayer.Kind#LENS}, {@link HologramLayer.Kind#RIPPLE},
- * {@link HologramLayer.Kind#HAZE}), kept as strings in the layer's {@code props} like the generated layers. Pure data:
- * the server stores and clamps these, only the client (client/HologramScreenFx) draws them. Sizes are in blocks
- * before the hologram's scale, so the whole effect follows root, group and part size.
+ * Settings of the screen-effect layers (every {@link HologramLayer.Kind} with {@code screenEffect()}: lens, shockwave,
+ * haze, vortex, chroma, glitch, zoom, frost, tint, kaleido, pixelate), kept as strings in the layer's {@code props}
+ * like the generated layers. Pure data: the server stores and clamps these, only the client (client/HologramScreenFx)
+ * draws them. Sizes are in blocks before the hologram's scale, so the whole effect follows root, group and part size.
  */
 public final class HologramLens {
     public static final List<String> LENS_STYLES = List.of("hole", "white", "glass");
     public static final List<String> RIPPLE_STYLES = List.of("wave", "pulse");
     public static final List<String> HAZE_STYLES = List.of("heat", "mirage");
+    public static final List<String> VORTEX_STYLES = List.of("whirlpool", "timewarp");
+    public static final List<String> CHROMA_STYLES = List.of("burst", "tear");
+    public static final List<String> GLITCH_STYLES = List.of("slices", "blocks");
+    public static final List<String> ZOOM_STYLES = List.of("warp", "impact");
+    public static final List<String> FROST_STYLES = List.of("frost", "focus");
+    public static final List<String> TINT_STYLES = List.of("mono", "invert", "thermal", "sepia");
+    public static final List<String> KALEIDO_STYLES = List.of("portal", "kaleido");
+    public static final List<String> PIXELATE_STYLES = List.of("pixel", "crt");
 
+    /**
+     * {@code count} is the per-kind option (arms, rays, slices, blur steps, grain, posterize levels, wedges, cells);
+     * its range depends on the kind ({@link #range(HologramLayer.Kind, String)}).
+     */
     public static final String CORE = "core", FIELD = "field", STRENGTH = "strength", HALO = "halo", COLOR = "color",
-            ROT = "rot", PULSE = "pulse", SPEED = "speed";
+            ROT = "rot", PULSE = "pulse", SPEED = "speed", COUNT = "count";
 
     private HologramLens() {
     }
 
     public static List<String> styles(HologramLayer.Kind kind) {
-        return kind == HologramLayer.Kind.RIPPLE ? RIPPLE_STYLES : kind == HologramLayer.Kind.HAZE ? HAZE_STYLES : LENS_STYLES;
+        return switch (kind) {
+            case RIPPLE -> RIPPLE_STYLES;
+            case HAZE -> HAZE_STYLES;
+            case VORTEX -> VORTEX_STYLES;
+            case CHROMA -> CHROMA_STYLES;
+            case GLITCH -> GLITCH_STYLES;
+            case ZOOM -> ZOOM_STYLES;
+            case FROST -> FROST_STYLES;
+            case TINT -> TINT_STYLES;
+            case KALEIDO -> KALEIDO_STYLES;
+            case PIXELATE -> PIXELATE_STYLES;
+            default -> LENS_STYLES;
+        };
+    }
+
+    /** Name shown in the Creator, part names and the screen-effect cards. */
+    public static String title(HologramLayer.Kind kind) {
+        return switch (kind) {
+            case RIPPLE -> "Shockwave";
+            case HAZE -> "Heat haze";
+            case VORTEX -> "Vortex";
+            case CHROMA -> "Chromatic split";
+            case GLITCH -> "Glitch";
+            case ZOOM -> "Zoom blur";
+            case FROST -> "Frosted glass";
+            case TINT -> "Colour zone";
+            case KALEIDO -> "Portal";
+            case PIXELATE -> "Pixelate";
+            default -> "Gravity lens";
+        };
+    }
+
+    /** One-character icon for part lists and cards. */
+    public static String glyph(HologramLayer.Kind kind) {
+        return switch (kind) {
+            case RIPPLE -> "◌";
+            case HAZE -> "≋";
+            case VORTEX -> "@";
+            case CHROMA -> "≡";
+            case GLITCH -> "▚";
+            case ZOOM -> "✺";
+            case FROST -> "❄";
+            case TINT -> "◐";
+            case KALEIDO -> "✱";
+            case PIXELATE -> "▦";
+            default -> "◉";
+        };
     }
 
     /** {@code id} when it is a style of {@code kind}, else the first one (a layer's id must never be empty). */
@@ -33,17 +91,35 @@ public final class HologramLens {
         return s.contains(k) ? k : s.getFirst();
     }
 
-    /** Defaults per kind: {@code {core, field, strength, halo, rot, pulse, speed}}. */
+    /** Defaults per kind: {@code {core, field, strength, halo, rot, pulse, speed, count}}. */
     private static float[] defaults(HologramLayer.Kind kind) {
         return switch (kind) {
-            case RIPPLE -> new float[] {0.0F, 3.0F, 1.0F, 0.6F, 0.0F, 0.0F, 1.0F};
-            case HAZE -> new float[] {0.0F, 1.2F, 1.0F, 0.0F, 0.0F, 0.0F, 1.0F};
-            default -> new float[] {0.35F, 1.6F, 1.0F, 1.0F, 0.3F, 0.0F, 1.0F};
+            case RIPPLE -> new float[] {0.0F, 3.0F, 1.0F, 0.6F, 0.0F, 0.0F, 1.0F, 0.0F};
+            case HAZE -> new float[] {0.0F, 1.2F, 1.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F};
+            case VORTEX -> new float[] {0.0F, 1.6F, 1.0F, 0.4F, 0.0F, 0.0F, 1.0F, 3.0F};
+            case CHROMA -> new float[] {0.0F, 1.4F, 1.0F, 0.0F, 0.0F, 0.0F, 1.0F, 8.0F};
+            case GLITCH -> new float[] {0.0F, 1.4F, 1.0F, 0.0F, 0.0F, 0.0F, 1.0F, 12.0F};
+            case ZOOM -> new float[] {0.0F, 1.8F, 1.0F, 0.3F, 0.0F, 0.0F, 1.0F, 10.0F};
+            case FROST -> new float[] {0.0F, 1.4F, 1.0F, 0.3F, 0.0F, 0.0F, 1.0F, 6.0F};
+            case TINT -> new float[] {0.0F, 1.6F, 1.0F, 0.0F, 0.0F, 0.0F, 1.0F, 32.0F};
+            case KALEIDO -> new float[] {0.0F, 1.4F, 1.0F, 1.0F, 0.4F, 0.0F, 1.0F, 6.0F};
+            case PIXELATE -> new float[] {0.0F, 1.4F, 1.0F, 0.0F, 0.0F, 0.0F, 1.0F, 16.0F};
+            default -> new float[] {0.35F, 1.6F, 1.0F, 1.0F, 0.3F, 0.0F, 1.0F, 0.0F};
         };
     }
 
     public static String defaultColor(HologramLayer.Kind kind) {
-        return kind == HologramLayer.Kind.RIPPLE ? "8fd8ff" : kind == HologramLayer.Kind.HAZE ? "ffb070" : "ff9a3c";
+        return switch (kind) {
+            case RIPPLE -> "8fd8ff";
+            case HAZE -> "ffb070";
+            case VORTEX -> "9a7cff";
+            case CHROMA, GLITCH, PIXELATE -> "ffffff";
+            case ZOOM -> "fff0c8";
+            case FROST -> "dff4ff";
+            case TINT -> "7ad7ff";
+            case KALEIDO -> "c070ff";
+            default -> "ff9a3c";
+        };
     }
 
     /** Range of each numeric setting: {@code {min, max}}. Shared by the clamp and the Creator sliders. */
@@ -56,7 +132,40 @@ public final class HologramLens {
             case ROT -> new float[] {-4.0F, 4.0F};
             case PULSE -> new float[] {0.0F, 1.0F};
             case SPEED -> new float[] {0.05F, 4.0F};
+            case COUNT -> new float[] {1.0F, 48.0F};
             default -> new float[] {0.0F, 1.0F};
+        };
+    }
+
+    /** As {@link #range(String)}, narrowed per kind for {@link #COUNT} (a whole number of arms, slices, cells...). */
+    public static float[] range(HologramLayer.Kind kind, String key) {
+        if (!COUNT.equals(key))
+            return range(key);
+        return switch (kind) {
+            case VORTEX -> new float[] {1.0F, 8.0F};
+            case CHROMA -> new float[] {2.0F, 24.0F};
+            case GLITCH -> new float[] {2.0F, 48.0F};
+            case ZOOM -> new float[] {4.0F, 16.0F};
+            case FROST -> new float[] {2.0F, 16.0F};
+            case TINT -> new float[] {2.0F, 32.0F};
+            case KALEIDO -> new float[] {2.0F, 16.0F};
+            case PIXELATE -> new float[] {4.0F, 48.0F};
+            default -> range(key);
+        };
+    }
+
+    /** What the {@link #COUNT} option means for this kind, or null when the kind has none. */
+    public static String countLabel(HologramLayer.Kind kind) {
+        return switch (kind) {
+            case VORTEX -> "Arms";
+            case CHROMA -> "Rays";
+            case GLITCH -> "Slices";
+            case ZOOM -> "Steps";
+            case FROST -> "Grain";
+            case TINT -> "Levels";
+            case KALEIDO -> "Wedges";
+            case PIXELATE -> "Cells";
+            default -> null;
         };
     }
 
@@ -70,6 +179,7 @@ public final class HologramLens {
             case ROT -> d[4];
             case PULSE -> d[5];
             case SPEED -> d[6];
+            case COUNT -> d[7];
             default -> 0.0F;
         };
     }
@@ -79,7 +189,7 @@ public final class HologramLens {
         String s = layer.props().get(key);
         if (s == null)
             return d;
-        float[] r = range(key);
+        float[] r = range(layer.kind(), key);
         try {
             float v = Float.parseFloat(s);
             return Float.isFinite(v) ? Math.max(r[0], Math.min(r[1], v)) : d;
@@ -112,7 +222,7 @@ public final class HologramLens {
      */
     public static Map<String, String> normalize(Map<String, String> props) {
         Map<String, String> out = new HashMap<>(props);
-        for (String key : List.of(CORE, FIELD, STRENGTH, HALO, ROT, PULSE, SPEED)) {
+        for (String key : List.of(CORE, FIELD, STRENGTH, HALO, ROT, PULSE, SPEED, COUNT)) {
             String s = props.get(key);
             if (s == null)
                 continue;

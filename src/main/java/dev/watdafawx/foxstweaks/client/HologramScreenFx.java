@@ -28,8 +28,8 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 
 /**
- * Screen-space post effects for {@link HologramLayer.Kind#LENS}, {@link HologramLayer.Kind#RIPPLE} and
- * {@link HologramLayer.Kind#HAZE} layers.
+ * Screen-space post effects for the screen-effect layers ({@link HologramLayer.Kind#screenEffect()}: lens, shockwave,
+ * haze, vortex, chroma, glitch, zoom, frost, tint, kaleido, pixelate).
  *
  * <p>The hologram pass only records where each effect is ({@link #submit}); nothing is drawn into the world. At
  * {@code AFTER_LEVEL} the colour and depth inside the screen rectangle the effects can read are copied into a scratch
@@ -100,7 +100,7 @@ public final class HologramScreenFx {
 
     /** One recorded effect: camera-relative world centre, radii in blocks, settings. */
     private record Fx(HologramLayer.Kind kind, int style, Vector3f centre, float core, float field, float strength,
-                      float halo, int color, float twist, float phase, float time, float pulse, float alpha) {
+                      float halo, int color, float twist, float phase, float time, float pulse, float alpha, float count) {
     }
 
     public static void registerShaders(RegisterShadersEvent event) {
@@ -165,7 +165,7 @@ public final class HologramScreenFx {
         PENDING.add(new Fx(kind, style, c, HologramLens.get(layer, HologramLens.CORE) * scale,
                 HologramLens.field(layer) * scale, HologramLens.get(layer, HologramLens.STRENGTH),
                 HologramLens.get(layer, HologramLens.HALO), HologramLens.color(layer),
-                Math.max(-1.0F, Math.min(1.0F, rot * 0.25F)), phase, time, HologramLens.get(layer, HologramLens.PULSE), alpha));
+                Math.max(-1.0F, Math.min(1.0F, rot * 0.25F)), phase, time, HologramLens.get(layer, HologramLens.PULSE), alpha, HologramLens.get(layer, HologramLens.COUNT)));
     }
 
     public static void onRenderLevel(RenderLevelStageEvent event) {
@@ -218,7 +218,7 @@ public final class HologramScreenFx {
             if (fieldPx < 1.5F || px + fieldPx < 0 || px - fieldPx > w || py + fieldPx < 0 || py - fieldPx > h)
                 continue;
             placed.add(new Placed(new Fx(fx.kind(), fx.style(), fx.centre(), fx.core(), fx.field(), fx.strength(), fx.halo(),
-                    fx.color(), fx.twist(), fx.phase(), fx.time(), fx.pulse(), fx.alpha() * fade),
+                    fx.color(), fx.twist(), fx.phase(), fx.time(), fx.pulse(), fx.alpha() * fade, fx.count()),
                     px, py, fx.core() * focal / dist, fieldPx, dist));
         }
         if (placed.isEmpty())
@@ -314,13 +314,14 @@ public final class HologramScreenFx {
                 }
                 Placed p = placed.get(i);
                 Fx fx = p.fx();
-                int kind = fx.kind() == HologramLayer.Kind.RIPPLE ? 1 : fx.kind() == HologramLayer.Kind.HAZE ? 2 : 0;
+                // Shader kind index: 0 lens, 1 ripple, 2 haze, 3 vortex ... 10 pixelate (enum order from LENS on).
+                int kind = fx.kind().ordinal() - HologramLayer.Kind.LENS.ordinal();
                 sh.safeGetUniform("LensA" + i).set(p.px(), p.py(), p.corePx(), p.fieldPx());
-                sh.safeGetUniform("LensB" + i).set(fx.strength(), fx.halo(), p.dist(), (float) (kind * 4 + fx.style()));
+                sh.safeGetUniform("LensB" + i).set(fx.strength(), fx.halo(), p.dist(), (float) (kind * 8 + fx.style()));
                 sh.safeGetUniform("LensC" + i).set((fx.color() >> 16 & 0xFF) / 255.0F, (fx.color() >> 8 & 0xFF) / 255.0F,
                         (fx.color() & 0xFF) / 255.0F, fx.phase());
                 sh.safeGetUniform("LensD" + i).set(fx.time(), fx.pulse(), fx.alpha(), fx.field());
-                sh.safeGetUniform("LensE" + i).set(fx.twist(), 0.0F, 0.0F, 0.0F);
+                sh.safeGetUniform("LensE" + i).set(fx.twist(), fx.count(), 0.0F, 0.0F);
             }
 
             // Through RenderSystem (keeps its caches right) and raw GL (a stale cache would skip the call).
