@@ -3,7 +3,9 @@
 @AGENTS.md
 
 [AGENTS.md](AGENTS.md) is the single source of truth for this repository and is imported above in
-full. Add rules there, not here. The machine-wide rules in `~/.claude/CLAUDE.md` load separately.
+full. Add rules there, not here.
+Feature detail lives in `docs/agents/<feature>.md`; the table at the top of AGENTS.md says which file
+covers which paths. Read the matching one before changing a feature, and only that one. The machine-wide rules in `~/.claude/CLAUDE.md` load separately.
 
 The three things most likely to bite, in short:
 

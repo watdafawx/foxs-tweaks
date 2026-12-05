@@ -1,0 +1,89 @@
+# Small client patches
+
+Scope: EZActions, GuideME, Sophisticated render cache, Hats, Iris search, TrashSlot. Split out of [AGENTS.md](../../AGENTS.md), which holds the
+rules every change follows (optional dependencies, builds, rig). Read that first.
+
+### EZActions icon picker (`mixin/IconPickerScreenMixin`, `client/compat/IconNameCache`)
+
+EZActions' `IconPickerScreen` already caches its item index in statics for the session, but builds it
+at 320 items/tick and names at 64/tick (60k items on a 1000-mod pack = 10s + 30s+), rebuilt every
+launch. The mixin lifts those budgets (`@ModifyVariable` on `pumpVanillaBuild` /
+`processHydrationBudget`), short-circuits `nextBackgroundHydrationEntry` (it rescans the full list
+twice a frame once everything is hydrated), and wraps `safeName(Item)` with `IconNameCache`, a disk
+cache. Each name is trusted only while its item's namespace (mod id) is at the version it was saved
+under. Language and resource packs are deliberately ignored (a language switch needs the file deleted).
+
+It targets the class **by string** (`@Mixin(targets=...)`) and every injection names a private member
+without a descriptor, so EZActions is not a compile dependency and an EZActions update that renames
+things fails soft (the picker just goes back to being slow) — the mixin config is `required: false`.
+It sits in the `client` section. Against EZActions 2.0.3.5; re-check the member names on update.
+Toggle: `iconPickerCache`.
+
+### GuideME hotkey tooltip (`mixin/GuideMeHotkeyMixin`)
+
+GuideME's `OpenGuideHotkey.handleTooltip` keeps one global state (`previousItemId`, `guidebookPages`,
+hold progress). It refreshes that state only for the first tooltip built after each client tick
+(`newTick`) and reuses it for every other tooltip that tick. So when any other mod builds a tooltip for a
+different item every tick, the hovered item's "Hold [G] to open guide" line flickers, or shows the other
+item's guide (upstream: GuideME#81, closed without a fix). The mixin hides the line on a tooltip for an
+untracked item unless that tooltip is the tick's first. When the first tooltip is for an item with no
+guide page, it puts the previous state back, including the unused tick, so an item with no guide can't
+take over the hovered item's line. Targets by string with `@Shadow`s on GuideME's private statics, so it
+needs no GuideME compile dependency. Against GuideME 21.1.19; re-check the field names on update. Client
+section. Toggle: `guidemeTooltipFix`.
+
+### Sophisticated Backpacks render info cache (`mixin/BackpackRenderInfoMixin`)
+
+`BackpackRenderInfo.fromPhysicalStack` builds a new render info from the stack on every call, deep-copying
+the render tag and decoding each upgrade item through the `ItemStack` codec. The item model override
+(`BackpackItemOverrideList.resolve`), `BackpackItemStackRenderer` and `BackpackLayerRenderer` all call it
+per draw, so backpacks in the hotbar or on a back cost ~2.5% of frame time in a spark profile. All three
+only read the result, so the mixin caches it by the `sophisticatedcore:render_info_tag` component
+instance (identity, Guava `weakKeys`, bounded to 256): components are immutable and replaced whenever the
+render data changes, so a changed backpack gets a new key. Stacks without that component (legacy data,
+which `deserialize` migrates onto the stack) are not cached. The component type is looked up by id in
+`BuiltInRegistries.DATA_COMPONENT_TYPE`, so there's no Sophisticated Core/Backpacks compile dependency.
+Against Sophisticated Backpacks 3.26.3; re-check that `fromPhysicalStack` still has only read-only callers
+on update. Client section. Toggle: `backpackRenderInfoCache`.
+
+### Hats field lookup cache (`mixin/HatsFreshAnimationsLookupMixin`)
+
+Hats 3.0.0's `FreshAnimationsHatCompat.readString(Object, String)` walks a model part's class chain with
+`Class.getDeclaredField(name)` and treats `NoSuchFieldException` as "try the superclass". Without Fresh Animations
+it misses on nearly every part, every draw (`ModelPart.translateAndRotate` hook `captureFreshHead`, and
+`HatRenderLayer.attachToHead` > `findVisualHeadChain`), so a spark profile of an ATM10 client showed
+`Throwable.fillInStackTrace` at ~8-13% total and Hats at ~8% inclusive. The mixin `HEAD`-injects `readString`
+(by string, `remap=false`), caches the resolved `Field` per (class, name) in a `ClassValue`, caches misses as a
+sentinel, and reads only the live value. Same result as the original (first String-typed declared field up the
+chain, else null); any unexpected exception falls through to the original. Against Hats 3.0.0; re-check the
+method name/signature on update. Client section. Toggle: `hatsFieldLookupCache`.
+
+### Iris shader settings search (`client/compat/IrisSettingsSearch`)
+
+Iris' shader pack screen nests its settings in sub-menus and offers no search, so finding one option
+means remembering which menu it lives in. `IrisShaderScreenSearchMixin` adds an `EditBox` under the
+settings list (list top +20, height -20, so nothing overlaps) and `IrisOptionListSearchMixin` replaces
+the list's `rebuild` (`@Inject` on the `OptionMenuConstructor.constructAndApplyToScreen` call,
+`cancellable`, `require = 0`) with search results while the query is not blank.
+
+- Results are Iris' **own** option widgets gathered from every `OptionMenuElementScreen` (main screen
+  plus `subScreens`), so a click changes the setting exactly as in its menu and still waits for
+  Apply/Done. Rows are grouped under the menu each one lives in, capped at 80.
+- Matching: every word must hit the option's name, its id (`COLORED_LIGHTING`), its description or its
+  menu name - substring first, else letters in order (`clrlight`). A grey inline completion suggests the
+  best prefix match; Esc clears the query before it closes the screen.
+- One screen is open at a time, so the query lives in a static (`IrisSettingsSearch.query`) and is reset
+  in the screen's constructor `TAIL`. The search box is only added while the settings (not the pack
+  list) are open, i.e. `optionMenuOpen`.
+- Iris types are compile-only (`iris_version`) and appear both in the mixins and in `IrisSettingsSearch`/
+  `IrisSearchList`; both mixins are `remap = false` and `require = 0`, so an Iris update drops the
+  feature instead of crashing. Toggle: `irisSettingsSearch`. Client section.
+
+### TrashSlot on slotless menus (`mixin/TrashSlotGuiHandlerMixin`)
+
+Waystones' settings screens are `AbstractContainerScreen`s over a menu with no slots. TrashSlot still
+draws its slot there, and GuiTween's `renderSlot` hook then calls `menu.getSlot(index)` on the empty
+list and crashes. `TrashSlotGuiHandlerMixin` `@Inject`s `TrashSlotGuiHandler.onScreenDrawn` at `HEAD`
+(cancellable, by string target, `require = 0`) and skips drawing when the open container menu has no
+slots - a screen with no slots has nothing to trash. No config: it is three lines of crash guard, not a
+feature. Client.
