@@ -764,6 +764,39 @@ public final class Config {
                     "Client-side only. Needs ExtendedAE.")
             .define("tagBusEditor", true);
 
+    public static final ModConfigSpec.BooleanValue SUPER_MACHINE_CARDS = BUILDER
+            .comment(
+                    "ExtendedAE Plus' Super Crystal Assembler and Super Circuit Cutter accept every upgrade card the",
+                    "ExtendedAE Crystal Assembler / Circuit Cutter accept (same max counts), e.g. InsaneAE's",
+                    "acceleration cards, minus superMachineCardsSkip.",
+                    "",
+                    "Needs ExtendedAE Plus. Takes effect on the next game start.")
+            .define("superMachineCards", true);
+
+    public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> SUPER_MACHINE_CARDS_SKIP = BUILDER
+            .comment(
+                    "Cards superMachineCards does not copy (item ids). Default: AE2 Overclocked's parallel and overclock",
+                    "cards, which only work through code written for the ExtendedAE machines and do nothing in the",
+                    "super ones.")
+            .defineListAllowEmpty("superMachineCardsSkip", java.util.List.of(
+                            "ae2_overclocked:parallel_card", "ae2_overclocked:parallel_card_8x",
+                            "ae2_overclocked:parallel_card_64x", "ae2_overclocked:parallel_card_1024x",
+                            "ae2_overclocked:parallel_card_max", "ae2_overclocked:overclock_card"),
+                    () -> "somemod:some_card", o -> o instanceof String);
+
+    public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> INSANE_AE_BOOST_CLASSES = BUILDER
+            .comment(
+                    "Machines whose speed InsaneAE's acceleration cards should multiply by ticking them more than once",
+                    "per tick (InsaneAE does that only for its own list: Inscriber, Reaction Chamber). Each entry is a",
+                    "block entity class name, full or simple; parent classes match too. The burst is capped by",
+                    "InsaneAE's machineTickBurst. InsaneAE remembers the answer per class, so edits need a restart.",
+                    "",
+                    "Server-side. Needs InsaneAE.")
+            .defineListAllowEmpty("insaneAeBoostClasses", java.util.List.of(
+                            "com.extendedae_plus.content.crystal.SuperCrystalAssemblerBlockEntity",
+                            "com.extendedae_plus.content.cutter.SuperCircuitCutterBlockEntity"),
+                    () -> "SomeMachineBlockEntity", o -> o instanceof String);
+
     static {
         BUILDER.pop();
     }

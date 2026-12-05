@@ -105,6 +105,10 @@ public class FoxsTweaks {
         if (FMLEnvironment.dist.isClient() && ModList.get().isLoaded("ftblibrary") && ModList.get().isLoaded("inventoryprofilesnext"))
             dev.watdafawx.foxstweaks.client.compat.IpnSidebar.init(modBus);
 
+        // ExtendedAE machines' upgrade cards on ExtendedAE Plus' super machines (EAE+ needs ExtendedAE and AE2).
+        if (ModList.get().isLoaded("extendedae_plus"))
+            dev.watdafawx.foxstweaks.compat.SuperMachineCards.init(modBus);
+
         // Tag expression editor on ExtendedAE's tag buses. Client only; touches ExtendedAE only through the screen mixin.
         if (FMLEnvironment.dist.isClient() && ModList.get().isLoaded("extendedae"))
             dev.watdafawx.foxstweaks.client.tagbus.TagBusClient.init();
