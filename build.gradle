@@ -97,6 +97,15 @@ neoForge {
             systemProperty 'foxstweaks.grillingCheck', 'true'
         }
 
+        // Dev-only end-to-end check of the Data Workbench (client/dev/DataWorkbenchCheck): Botany Pots crop editor, pot
+        // growth, KubeJS/world outputs, override + restore, key/command/inventory, layout at GUI 2-4. Needs botanypots,
+        // bookshelf, prickle (+ kubejs, rhino, architectury) in run-datawb/mods. Writes run-datawb/foxstweaks-datawb-check.txt.
+        dataWorkbenchCheck {
+            client()
+            gameDirectory = file('run-datawb')
+            systemProperty 'foxstweaks.dataWorkbenchCheck', 'true'
+        }
+
         // Dev-only check of the attribute dial (client/dev/AttributeDialCheck): flat world, fake gear, drives the real
         // screen, proves the values on the server player, writes run-attribute-dial/foxstweaks-attributedial-check.txt
         // + screenshots and quits. No extra mods needed.

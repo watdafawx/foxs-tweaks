@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.87.0
+
+- **Data Workbench** (new): press the *Open Data Workbench* key (unbound by default) on a held or hovered item, or run `/foxstweaks workbench [item]`, to see its tags, block tags, recipes that use or make it, and its Botany Pots status.
+- Data Workbench, *Pot crop* tab: make a seed grow in a Botany Pot without writing JSON. Pick the block it grows as, soil, grow time, light, yield and drops (block loot or your own item list), preview the drops, then *Save & reload*. Existing crops can be overridden and restored with *Delete file*.
+- Data Workbench, *Recipes* tab: browse every recipe for the item or by search, or list only the ones KubeJS scripts and datapacks *changed*, *added* or *removed*. Each recipe shows where it came from, the script lines that mention it, and its live JSON next to the original file. Edit the JSON, make a new recipe (*+ New*), remove one, and *Undo* back to the original. In KubeJS your edits go into one generated script (`kubejs/server_scripts/foxstweaks_workbench.js`) that runs after the pack's own scripts.
+- Pot crop editor: an output picked by hand (e.g. World) no longer jumps back to the default after a save, and a crop whose drop list holds a single entry opens correctly.
+- Files go to KubeJS (`kubejs/data`, every world) by default, or Open Loader, Paxi or the world's datapacks folder. Server config `dataWorkbench` section: on/off, output and permission level (op by default; anyone can inspect).
+
 ## 1.86.10
 
 - Content Picker: tooltips now avoid covering the 3D preview box (flipping left of the cursor when hovering right-side tiles, or snapping clear on narrow screens).

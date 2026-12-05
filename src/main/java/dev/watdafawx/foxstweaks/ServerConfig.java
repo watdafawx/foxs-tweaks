@@ -247,6 +247,31 @@ public final class ServerConfig {
             .comment("Maximum radius (or half-span in Box mode) allowed for the Terrain Flattener Wand, in blocks.")
             .defineInRange("flattenWandMaxRadius", 48, 8, 128);
 
+    static {
+        BUILDER.pop();
+        BUILDER.push("dataWorkbench");
+    }
+
+    public static final ModConfigSpec.BooleanValue DATA_WORKBENCH_ENABLED = BUILDER
+            .comment(
+                    "Data Workbench: the 'Data Workbench' key / '/foxstweaks workbench' screen. Anyone may inspect an item",
+                    "(tags, recipes, Botany Pots status); saving or deleting data files needs the permission level below.")
+            .define("dataWorkbenchEnabled", true);
+
+    public static final ModConfigSpec.ConfigValue<String> DATA_WORKBENCH_OUTPUT = BUILDER
+            .comment(
+                    "Where saved files go by default (the screen can pick another one per save):",
+                    "  auto       - KubeJS if installed, else Open Loader, else Paxi, else this world",
+                    "  kubejs     - <game dir>/kubejs/data (every world)",
+                    "  openloader - <config>/openloader/packs/foxstweaks-workbench (every world)",
+                    "  paxi       - <config>/paxi/datapacks/foxstweaks-workbench (every world)",
+                    "  world      - <world>/datapacks/foxstweaks-workbench (this world only)")
+            .define("dataWorkbenchOutput", "auto");
+
+    public static final ModConfigSpec.IntValue DATA_WORKBENCH_PERMISSION = BUILDER
+            .comment("Permission level needed to save or delete files and reload (2 = op / cheats).")
+            .defineInRange("dataWorkbenchPermission", 2, 0, 4);
+
     static { BUILDER.pop(); }
 
     public static final ModConfigSpec SPEC = BUILDER.build();
@@ -382,6 +407,18 @@ public final class ServerConfig {
 
     public static int flattenWandMaxRadius() {
         return loaded() ? FLATTEN_WAND_MAX_RADIUS.get() : 48;
+    }
+
+    public static boolean dataWorkbenchEnabled() {
+        return !loaded() || DATA_WORKBENCH_ENABLED.get();
+    }
+
+    public static String dataWorkbenchOutput() {
+        return loaded() ? DATA_WORKBENCH_OUTPUT.get() : "auto";
+    }
+
+    public static int dataWorkbenchPermission() {
+        return loaded() ? DATA_WORKBENCH_PERMISSION.get() : 2;
     }
 
     private ServerConfig() {

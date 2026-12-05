@@ -130,6 +130,12 @@ quality-of-life features sharing a jar, among them:
 30. **Text holograms** - `HologramLayer.Kind.TEXT`: signs, neon, billboards, tickers, LED boards. See
     [Text layers](#text-layers-hologramhologramtext-clienthologramtextrenderer).
 
+31. **Data Workbench** - `datawb/*`, `client/DataWorkbench{Screen,KeyHandler}`: a screen (key `open_data_workbench`, or
+    `/foxstweaks workbench [item]`) that inspects an item (tags, block tags, recipes using/making it, Botany Pots crop and
+    soil status), edits its Botany Pots crop, and browses/edits recipes (what scripts and datapacks changed, added or
+    removed), writing KubeJS (default) or datapack files and reloading. See
+    [Data Workbench](#data-workbench-datawb-clientdataworkbenchscreen).
+
 **Every parent mod is optional.** The mod must load and behave correctly with either, both, or
 neither installed. This is the single most important invariant in the codebase — see
 [Optional dependencies](#optional-dependencies).
@@ -1782,6 +1788,67 @@ every entry that fails `ItemStack.parse`. `root()` returns the live tag, so the 
 Verified on the dev server with a spawner holding `pointblank:gunmetal_nugget` plus diamonds, a hopper
 underneath. With the toggle on, each bad entry logged once and was gone, and the diamonds went on into the
 chest. With it off, 167 errors in 10 s and the entry stayed. Against ApotSpawner 1.2.0.
+
+### Data Workbench (`datawb/*`, `client/DataWorkbenchScreen`)
+
+In-game fix for "this seed won't grow in a Botany Pot": inspect the item, edit its crop, save, and the server reloads
+data like `/reload`. Everything crosses the network as JSON (`DataWorkbenchNetwork`: `Request(action, stack, json)`,
+`Reply(json)`, registrar "1", `optional()`), so new sections need no protocol change. The client handler names the
+screen class only inside the lambda, so a dedicated server never loads it.
+
+- **Botany Pots crops are recipes, not tags** (type `botanypots:crop`). `datawb/compat/BotanyPotsWorkbench` is the only
+  class importing Botany Pots, reached behind `isLoaded("botanypots")`. A crop matches an item the way the pot's cache
+  does (`CacheableRecipe#isCacheKey`, else `couldMatch(stack, null, level)`). The editor writes
+  `botanypots:block_derived_crop` (block, soil tag, `grow_time` ticks, `light_level`, `yield`, optional
+  `botanypots:items` drop list) on top of the item's current crop JSON (encoded with `Recipe.CODEC`), else Botany Pots'
+  own missing-seed suggestion, so keys it does not show survive. The server decodes the result with `Recipe.CODEC` and
+  requires a `Crop` whose input accepts the item before anything is written.
+- **Where files go** (`DataWorkbench.Target`, config `dataWorkbenchOutput`, default `auto` = first available of):
+  KubeJS `kubejs/data/` (every world), Open Loader `config/openloader/packs/foxstweaks-workbench/`, Paxi
+  `config/paxi/datapacks/foxstweaks-workbench/`, World `<world>/datapacks/foxstweaks-workbench/`. Non-KubeJS targets
+  get a `pack.mcmeta` (format 48). A crop that already exists is overridden at its own recipe id (Delete file brings the
+  mod's back); a new one goes to `foxstweaks:workbench/crop/<ns>/<path>`. Paths are normalised and must stay inside the
+  target's data folder.
+- **Reload** = `ReloadCommand`'s logic (`repo.reload()`, add available packs that are not disabled, `reloadResources`), so
+  a new world datapack is enabled too. One reload at a time (`isReloading`); the reply re-inspects when it completes.
+- **Permission**: `dataWorkbenchPermission` (default 2); everyone may inspect. `dataWorkbenchEnabled` turns it off.
+  File errors are logged; the player only sees "File error (see server log)" (no absolute paths).
+- **Screen**: tabs Inspect / Pot crop, item id box + Inspect / Held. The crop form shows as many drop rows as fit
+  (`shownDropRows`), hidden filled rows are kept and noted. Key works in the world (held item) and over container screens
+  (hovered slot, then carried, then held). The command opens a tick later (the chat screen closes itself after it).
+  An output picked by hand is kept in `pickedTarget`: every reply re-runs `loadEditor`, which otherwise resets to the
+  default and made *Delete file* after a World save hit KubeJS. Botany Pots writes a one-entry `items` list as a bare
+  object; `readDropRows` takes both shapes.
+- **Recipes tab** (`datawb/RecipeWorkbench`, actions `RECIPE_LIST`..`UNDO_RECIPE` = 4..8, kinds `recipes`/`recipe`):
+  - **Origin** compares the live `RecipeManager` with the files from `ResourceManager.listResources("recipe")`: no file =
+    *added*, a file but no live recipe = *removed* (*disabled* when the file has `neoforge:conditions`), live recipe
+    (`Recipe.CODEC` encoded) differing from the file decoded and re-encoded = *changed*, else *file*. Cached per
+    `RecipeManager` instance. Comparing the raw file JSON instead would mark every recipe with defaults as changed.
+  - **Script hits**: `kubejs/server_scripts/**/*.js` (not our own script) searched for the id in quotes, file:line, cached
+    by mtime, 40 max plus a `{more:n}` entry.
+  - **KubeJS output** is not a data file (a datapack cannot undo what a script did, since scripts run after data):
+    `kubejs/config/foxstweaks-workbench-recipes.json` maps id -> `{recipe}` or `{remove:true}`, and
+    `kubejs/server_scripts/foxstweaks_workbench.js` (`// priority: -1000`, so it runs after the pack's scripts) is
+    regenerated from it: `event.remove({id})` then `event.custom(json).id(id)`. Empty store = script deleted. *Undo*
+    drops the store entry (and any old data file at that id).
+  - **Datapack outputs** write the JSON at the id; a removal is a file holding only a `neoforge:false` condition. A
+    datapack edit of a recipe a script touches is saved but warned about (the script still wins).
+  - Every save is decoded with `Recipe.CODEC` (conditions stripped) before anything is written. The client also
+    refuses text that is not JSON.
+  - Screen: modes Item / All / Changed / Added / Removed, search (8-tick debounce), rows F/C/A/R/D + `*` edited +
+    `>` makes / `<` uses, right pane id + origin + scripts + Live / File (original) + `MultiLineEditBox` + output,
+    Undo, Remove, Save, and *+ New* (shaped template for the item, id `kubejs:workbench/<path>`).
+- Dev check `build.bat runDataWorkbenchCheck` (run on rig with `-Wait`; game dir `run-datawb/`, needs botanypots,
+  bookshelf, prickle and, for the default KubeJS output, kubejs + rhino + architectury in `mods/`): cobweb crop added
+  through the editor, file + server + client recipe manager, a real pot grows it to harvest, bad block refused, delete
+  (pot loses it), World output (pack enabled), wheat override + restore, key over an inventory (survival: creative swaps
+  the inventory screen), client command, then recipes: a fixture script (`kubejs/server_scripts/foxstweaks_check_fixture.js`,
+  deleted after) changes torch, removes ladder and adds `kubejs:dirt_diamond`, and the check asserts the Changed / Added /
+  Removed lists, torch's origin, original and script line, a new KubeJS recipe on server and client, override + Remove +
+  Undo, World save / remove / undo, refused bad recipes, and the *+ New* template. Layout of both tabs at GUI 2/3/4 on
+  1920x1080. Report `run-datawb/foxstweaks-datawb-check.txt`.
+- Not covered yet: recipe edits in a non-KubeJS pack checked against a real modded recipe type, a tag editor, batch "fix every missing seed", soils, and other Botany Pots crop types than
+  block-derived (their files are only overridden, never built from scratch).
 
 ### Attribute Dial (`attribute/AttributeDial`, `attribute/AttributeDialNetwork`, `client/AttributeDialScreen`)
 

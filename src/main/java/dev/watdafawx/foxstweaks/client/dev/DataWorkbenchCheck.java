@@ -1,0 +1,646 @@
+package dev.watdafawx.foxstweaks.client.dev;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+
+import org.lwjgl.glfw.GLFW;
+import org.slf4j.Logger;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.logging.LogUtils;
+
+import dev.watdafawx.foxstweaks.client.DataWorkbenchScreen;
+import dev.watdafawx.foxstweaks.client.FoxsTweaksKeys;
+import net.darkhax.botanypots.common.impl.block.entity.AbstractBotanyPotBlockEntity;
+import net.darkhax.botanypots.common.impl.block.entity.BotanyPotBlockEntity;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.screens.AccessibilityOnboardingScreen;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.LevelSettings;
+import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import net.minecraft.world.level.storage.LevelResource;
+import net.neoforged.fml.ModList;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.ScreenEvent;
+import net.neoforged.neoforge.common.NeoForge;
+
+/**
+ * Dev-only end-to-end check of the Data Workbench ({@code datawb/*}, {@code client/DataWorkbenchScreen}). Run by
+ * {@code build.bat runDataWorkbenchCheck} on rig (game dir {@code run-datawb/}; Botany Pots, Bookshelf and Prickle in its
+ * mods/, KubeJS + Rhino + Architectury to cover the default output).
+ *
+ * <p>Flat creative world, a Botany Pots pot. Cobweb has no crop: the check opens the workbench with the real key, adds a
+ * crop through the editor (grow time, item drops), proves the file on disk, the server and client recipe managers and a
+ * real pot that now grows it to harvest. Then a bad block is refused, the file is deleted (pot loses the crop), saved to
+ * the world target instead, the bundled wheat crop is overridden and restored, the key works over an inventory, the
+ * client command opens it, and the layout fits at GUI 2/3/4 on 1920x1080. Writes
+ * {@code foxstweaks-datawb-check.txt} and screenshots, then quits.
+ */
+public final class DataWorkbenchCheck {
+    private static final Logger LOG = LogUtils.getLogger();
+    private static final ResourceLocation COBWEB_CROP = ResourceLocation.parse("foxstweaks:workbench/crop/minecraft/cobweb");
+    private static final ResourceLocation WHEAT_CROP = ResourceLocation.parse("botanypots:minecraft/crop/wheat");
+    private static final List<String> REPORT = new ArrayList<>();
+    private static final List<Step> STEPS = new ArrayList<>();
+    private static final String WORLD = "foxstweaks-datawb-check";
+    private static int failures;
+    private static boolean worldRequested;
+    private static int index;
+    private static int wait = 80;
+    private static int waited;
+    private static BlockPos pot;
+    private static String defaultTarget;
+    private static String torchOriginal;
+    private static final ResourceLocation TORCH = ResourceLocation.parse("minecraft:torch");
+    private static final ResourceLocation NEW_RECIPE = ResourceLocation.parse("kubejs:workbench_check_flint");
+    private static final ResourceLocation DP_RECIPE = ResourceLocation.parse("foxstweaks:workbench_check_flint");
+    private static final String STORE = "kubejs/config/foxstweaks-workbench-recipes.json";
+    private static final String SCRIPT = "kubejs/server_scripts/foxstweaks_workbench.js";
+    private static final String FIXTURE = "kubejs/server_scripts/foxstweaks_check_fixture.js";
+    private static final String GRAVEL_FLINT = """
+            {"type":"minecraft:crafting_shapeless","category":"misc","ingredients":[{"item":"minecraft:gravel"},{"item":"minecraft:gravel"}],"result":{"id":"minecraft:flint","count":COUNT}}""";
+
+    private record Step(BooleanSupplier ready, Consumer<Minecraft> run) {
+    }
+
+    private static void step(Consumer<Minecraft> run) {
+        STEPS.add(new Step(() -> true, run));
+    }
+
+    /** Runs once the workbench has answered (not waiting for a reply). */
+    private static void afterList(Consumer<Minecraft> run) {
+        STEPS.add(new Step(() -> Minecraft.getInstance().screen instanceof DataWorkbenchScreen s && s.devRecipeList() != null, run));
+    }
+
+    /** The selected recipe's detail has arrived, nothing is pending, and the list (refreshed after a save) is back. */
+    private static void afterRecipe(Consumer<Minecraft> run) {
+        STEPS.add(new Step(() -> Minecraft.getInstance().screen instanceof DataWorkbenchScreen s && s.devRecipe() != null && !s.devWaiting()
+                && s.devRecipeList() != null, run));
+    }
+
+    private static java.util.Map<String, String> rows(DataWorkbenchScreen s) {
+        java.util.Map<String, String> out = new java.util.LinkedHashMap<>();
+        for (JsonElement e : s.devRecipeList().getAsJsonArray("rows"))
+            out.put(str(e.getAsJsonObject(), "id"), str(e.getAsJsonObject(), "origin"));
+        return out;
+    }
+
+    private static String readText(Path p) {
+        try {
+            return Files.readString(p, StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static void afterReply(Consumer<Minecraft> run) {
+        STEPS.add(new Step(() -> Minecraft.getInstance().screen instanceof DataWorkbenchScreen s && s.devData() != null && !s.devWaiting(), run));
+    }
+
+    public static void install() {
+        boolean kubejs = ModList.get().isLoaded("kubejs");
+        defaultTarget = kubejs ? "kubejs" : ModList.get().isLoaded("openloader") ? "openloader" : ModList.get().isLoaded("paxi") ? "paxi" : "world";
+        cleanFiles(Minecraft.getInstance());
+        writeFixture(Minecraft.getInstance());
+
+        step(mc -> {
+            server(mc, p -> {
+                p.setGameMode(GameType.CREATIVE);
+                p.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.COBWEB));
+                pot = p.blockPosition().offset(2, 0, 0);
+                p.serverLevel().setBlockAndUpdate(pot, BuiltInRegistries.BLOCK.get(ResourceLocation.parse("botanypots:terracotta_botany_pot")).defaultBlockState());
+            });
+        });
+        // The held item reaches the client a tick or two later, so the key is pressed in its own step.
+        step(mc -> press(FoxsTweaksKeys.OPEN_DATA_WORKBENCH));
+        afterReply(mc -> {
+            var s = wb(mc);
+            var d = s.devData();
+            check("key opens the workbench with the held item", "minecraft:cobweb".equals(str(d, "item")), String.valueOf(d.get("item")));
+            check("player may edit (op in single player)", d.get("permitted").getAsBoolean(), d.toString());
+            check("default output is " + defaultTarget, defaultTarget.equals(str(d, "defaultTarget")) && defaultTarget.equals(s.devTarget()),
+                    str(d, "defaultTarget") + " / " + s.devTarget());
+            check("targets list World", d.getAsJsonArray("targets").toString().contains("\"world\""), d.getAsJsonArray("targets").toString());
+            check("item tags listed", d.getAsJsonArray("tags").size() > 0 || d.has("tags"), "no tags key");
+            check("block tags listed (cobweb is a block item)", d.has("blockTags"), "no blockTags");
+            check("recipes making/using counted", d.has("recipesUsingCount") && d.has("recipesMakingCount"), "missing counts");
+            var b = d.getAsJsonObject("botany");
+            check("botany section present", b != null && !b.has("error"), String.valueOf(b));
+            check("cobweb has no crop yet", b != null && b.getAsJsonArray("crops").isEmpty(), String.valueOf(b));
+            check("suggestion uses the cobweb block", b != null && b.has("suggestion") && "minecraft:cobweb".equals(str(b.getAsJsonObject("suggestion"), "block")),
+                    String.valueOf(b == null ? null : b.get("suggestion")));
+            check("soil tags offered", b != null && b.getAsJsonArray("soilTags").toString().contains("botanypots:soil/dirt"), String.valueOf(b == null ? null : b.get("soilTags")));
+            check("new crop id is ours", COBWEB_CROP.toString().equals(s.devWriteId()), s.devWriteId());
+            shot("datawb-1-inspect");
+            s.devTab(1);
+        });
+        step(mc -> {
+            var s = wb(mc);
+            shot("datawb-2-crop");
+            s.devSetGrow("5");
+            s.devSetDrops("minecraft:string", 2, 0.5);
+            JsonObject recipe = s.devBuildRecipe();
+            check("editor builds block_derived_crop", recipe != null && "botanypots:block_derived_crop".equals(str(recipe, "type")), String.valueOf(recipe));
+            check("grow 5 s = 100 ticks", recipe != null && recipe.get("grow_time").getAsInt() == 100, String.valueOf(recipe));
+            check("drops list written", recipe != null && recipe.toString().contains("minecraft:string") && recipe.toString().contains("botanypots:items"), String.valueOf(recipe));
+            check("input is the seed item", recipe != null && recipe.toString().contains("\"item\":\"minecraft:cobweb\""), String.valueOf(recipe));
+            shot("datawb-3-edited");
+            s.devSave();
+        });
+        afterReply(mc -> {
+            var s = wb(mc);
+            check("save reports success", s.devStatus().contains("and reloaded"), s.devStatus());
+            check("crop now listed by the server", cropIds(s).contains(COBWEB_CROP.toString()), cropIds(s).toString());
+            Path file = file(mc, defaultTarget, COBWEB_CROP);
+            check("file written to the " + defaultTarget + " output", Files.isRegularFile(file), file.toString());
+            JsonObject onDisk = read(file);
+            check("file has grow_time 100", onDisk != null && onDisk.get("grow_time").getAsInt() == 100, String.valueOf(onDisk));
+            if (!"kubejs".equals(defaultTarget))
+                check("pack.mcmeta created", Files.isRegularFile(file(mc, defaultTarget, null)), file(mc, defaultTarget, null).toString());
+            check("client got the recipe on reload", mc.getConnection().getRecipeManager().byKey(COBWEB_CROP).isPresent(), "client recipe manager lacks it");
+            shot("datawb-4-saved");
+            server(mc, p -> {
+                if (p.serverLevel().getBlockEntity(pot) instanceof AbstractBotanyPotBlockEntity be) {
+                    be.setSoilItem(new ItemStack(Items.DIRT));
+                    be.setSeed(new ItemStack(Items.COBWEB));
+                }
+            });
+        });
+        step(mc -> serverCheck(mc, "pot accepts the cobweb crop", p -> potCrop(p) != null));
+        for (int i = 0; i < 10; i++)
+            step(mc -> { });
+        step(mc -> {
+            serverCheck(mc, "pot grew the cobweb to harvest (5 s crop)", p ->
+                    p.serverLevel().getBlockEntity(pot) instanceof BotanyPotBlockEntity be && be.canHarvest());
+            var s = wb(mc);
+            s.devSetBlock("minecraft:not_a_block");
+            s.devSave();
+        });
+        afterReply(mc -> {
+            var s = wb(mc);
+            check("bad block refused", s.devStatus().startsWith("Not saved"), s.devStatus());
+            JsonObject onDisk = read(file(mc, defaultTarget, COBWEB_CROP));
+            check("refused save left the file alone", onDisk != null && "minecraft:cobweb".equals(str(onDisk, "block")), String.valueOf(onDisk));
+            s.devSetBlock("minecraft:cobweb");
+            s.devDelete();
+        });
+        afterReply(mc -> {
+            var s = wb(mc);
+            check("delete reports success", s.devStatus().startsWith("Deleted"), s.devStatus());
+            check("file gone", !Files.exists(file(mc, defaultTarget, COBWEB_CROP)), "still there");
+            check("crop gone from the server", !cropIds(s).contains(COBWEB_CROP.toString()), cropIds(s).toString());
+            serverCheck(mc, "pot lost the crop after reload", p -> potCrop(p) == null);
+            check("World output selectable", s.devSetTarget("world"), "no world target");
+            s.devSave();
+        });
+        afterReply(mc -> {
+            var s = wb(mc);
+            check("world save reports success", s.devStatus().contains("and reloaded"), s.devStatus());
+            check("world datapack file written", Files.isRegularFile(file(mc, "world", COBWEB_CROP)), file(mc, "world", COBWEB_CROP).toString());
+            check("world pack.mcmeta written", Files.isRegularFile(file(mc, "world", null)), file(mc, "world", null).toString());
+            check("new world pack got enabled by the reload", mc.getSingleplayerServer().getPackRepository().getSelectedIds().contains("file/foxstweaks-workbench"),
+                    mc.getSingleplayerServer().getPackRepository().getSelectedIds().toString());
+            check("crop back from the world pack", cropIds(s).contains(COBWEB_CROP.toString()), cropIds(s).toString());
+            s.devDelete();
+        });
+        afterReply(mc -> {
+            var s = wb(mc);
+            check("world file deleted", !Files.exists(file(mc, "world", COBWEB_CROP)), "still there");
+            s.devSetTarget(defaultTarget);
+            s.devInspect("minecraft:wheat_seeds");
+        });
+        afterReply(mc -> {
+            var s = wb(mc);
+            check("typed item inspected", "minecraft:wheat_seeds".equals(str(s.devData(), "item")), str(s.devData(), "item"));
+            check("bundled wheat crop found", cropIds(s).contains(WHEAT_CROP.toString()), cropIds(s).toString());
+            check("editing the existing crop id (override)", WHEAT_CROP.toString().equals(s.devWriteId()), s.devWriteId());
+            // Wheat drops are a botanypots:block_state loot provider, not a plain list: the editor keeps them as they are.
+            check("existing loot drops kept", s.devBuildRecipe() != null && s.devBuildRecipe().has("drops"), String.valueOf(s.devBuildRecipe()));
+            s.devSetGrow("10");
+            s.devSave();
+        });
+        afterReply(mc -> {
+            var s = wb(mc);
+            check("override saved", s.devStatus().contains("and reloaded"), s.devStatus());
+            check("override file at the mod's recipe path", Files.isRegularFile(file(mc, defaultTarget, WHEAT_CROP)), file(mc, defaultTarget, WHEAT_CROP).toString());
+            check("server wheat crop now 200 ticks", growTime(s, WHEAT_CROP) == 200, "grow " + growTime(s, WHEAT_CROP));
+            shot("datawb-5-override");
+            s.devDelete();
+        });
+        afterReply(mc -> {
+            var s = wb(mc);
+            check("override deleted -> bundled wheat back (default 1200)", growTime(s, WHEAT_CROP) == 1200, "grow " + growTime(s, WHEAT_CROP));
+            s.devTab(0);
+            s.onClose();
+            // Creative swaps InventoryScreen for its own screen, so the survival inventory needs survival mode.
+            server(mc, p -> {
+                p.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                p.setGameMode(GameType.SURVIVAL);
+            });
+        });
+        // Wait for the game mode packet before opening the survival inventory.
+        STEPS.add(new Step(() -> Minecraft.getInstance().gameMode != null && Minecraft.getInstance().gameMode.getPlayerMode() == GameType.SURVIVAL,
+                mc -> mc.setScreen(new InventoryScreen(mc.player))));
+        step(mc -> {
+            check("inventory open", mc.screen instanceof InventoryScreen, String.valueOf(mc.screen));
+            if (!(mc.screen instanceof InventoryScreen inv))
+                return;
+            var slot = inv.getMenu().slots.get(36); // hotbar 0
+            mc.player.getInventory().setItem(0, new ItemStack(Items.WHEAT_SEEDS));
+            inv.hoveredSlot = slot;
+            var key = FoxsTweaksKeys.OPEN_DATA_WORKBENCH.getKey().getValue();
+            NeoForge.EVENT_BUS.post(new ScreenEvent.KeyPressed.Pre(inv, key, 0, 0));
+        });
+        afterReply(mc -> {
+            var s = wb(mc);
+            check("key over an inventory opens the hovered item", "minecraft:wheat_seeds".equals(str(s.devData(), "item")), str(s.devData(), "item"));
+            s.onClose();
+            check("closing returns to the inventory", mc.screen instanceof InventoryScreen, String.valueOf(mc.screen));
+            mc.setScreen(null);
+            server(mc, p -> p.setGameMode(GameType.CREATIVE));
+        });
+        step(mc -> mc.player.connection.sendCommand("foxstweaks workbench minecraft:melon_seeds"));
+        afterReply(mc -> {
+            var s = wb(mc);
+            check("client command opens the typed item", "minecraft:melon_seeds".equals(str(s.devData(), "item")), str(s.devData(), "item"));
+            try {
+                mc.getWindow().setWindowed(1920, 1080);
+            } catch (Throwable ignored) {
+            }
+        });
+        // ---- recipes (a fixture script changes torch, removes ladder, adds kubejs:dirt_diamond) ----
+        step(mc -> {
+            var s = wb(mc);
+            s.devTab(2);
+            s.devRecipeMode("changed", "");
+        });
+        afterList(mc -> {
+            var rows = rows(wb(mc));
+            check("Changed lists the torch the script edited", "changed".equals(rows.get("minecraft:torch")), String.valueOf(rows.get("minecraft:torch")));
+            check("Changed does not list an untouched recipe", !rows.containsKey("minecraft:stick"), "stick listed");
+            wb(mc).devRecipeMode("added", "dirt_diamond");
+        });
+        afterList(mc -> {
+            var rows = rows(wb(mc));
+            check("Added lists the script's new recipe", "added".equals(rows.get("kubejs:dirt_diamond")), rows.toString());
+            wb(mc).devRecipeMode("removed", "ladder");
+        });
+        afterList(mc -> {
+            var rows = rows(wb(mc));
+            check("Removed lists the ladder the script removed", "removed".equals(rows.get("minecraft:ladder")), rows.toString());
+            wb(mc).devRecipeMode("item", "");
+        });
+        afterList(mc -> {
+            var list = wb(mc).devRecipeList();
+            boolean makes = false;
+            for (JsonElement e : list.getAsJsonArray("rows"))
+                makes |= "makes".equals(str(e.getAsJsonObject(), "role"));
+            check("Item mode lists recipes making melon seeds", makes, list.toString());
+            wb(mc).devSelectRecipe("minecraft:torch");
+        });
+        afterRecipe(mc -> {
+            var s = wb(mc);
+            var d = s.devRecipe();
+            check("torch detail says changed", "changed".equals(str(d, "origin")), str(d, "origin"));
+            check("torch live JSON has the script's blaze rod", str(d, "live") != null && str(d, "live").contains("minecraft:blaze_rod"), str(d, "live"));
+            // NeoForge ships the torch with the c:rods/wooden tag, which KubeJS replaceInput matches through minecraft:stick.
+            check("torch file JSON still has the wooden rod tag", str(d, "original") != null && str(d, "original").contains("c:rods/wooden"), str(d, "original"));
+            check("script hit points at the fixture line", d.getAsJsonArray("scripts").toString().contains(FIXTURE + "\",\"line\":2"), d.getAsJsonArray("scripts").toString());
+            check("editor starts on the live JSON", s.devRecipeText().contains("minecraft:blaze_rod"), s.devRecipeText());
+            torchOriginal = str(d, "original");
+            check("recipe output defaults to " + defaultTarget, s.devSetRecipeTarget(defaultTarget), "no target");
+            s.devSetRecipeId(NEW_RECIPE.toString());
+            s.devSetRecipeText(GRAVEL_FLINT.replace("COUNT", "3"));
+            s.devRecipeSave();
+        });
+        afterRecipe(mc -> {
+            var s = wb(mc);
+            check("new recipe saved", s.devStatus().startsWith("Saved"), s.devStatus());
+            var store = read(mc.gameDirectory.toPath().resolve(STORE));
+            check("KubeJS store holds the new recipe", store != null && store.has(NEW_RECIPE.toString()), String.valueOf(store));
+            String js = readText(mc.gameDirectory.toPath().resolve(SCRIPT));
+            check("generated script runs last and adds it", js != null && js.startsWith("// priority: -1000") && js.contains("event.custom(") && js.contains(NEW_RECIPE.toString()), String.valueOf(js));
+            serverCheck(mc, "server has the new recipe (3 flint)", p -> p.server.getRecipeManager().byKey(NEW_RECIPE)
+                    .map(h -> h.value().getResultItem(p.registryAccess()).getCount() == 3).orElse(false));
+            check("client has the new recipe", mc.getConnection().getRecipeManager().byKey(NEW_RECIPE).isPresent(), "missing");
+            s.devSetRecipeId("minecraft:torch");
+            s.devSetRecipeText(torchOriginal);
+            s.devRecipeSave();
+        });
+        afterRecipe(mc -> {
+            var d = wb(mc).devRecipe();
+            check("torch override beats the pack's script (rod tag again)", str(d, "live") != null && str(d, "live").contains("c:rods/wooden")
+                    && !str(d, "live").contains("blaze_rod"), str(d, "live"));
+            check("torch now matches its file", "file".equals(str(d, "origin")), str(d, "origin"));
+            check("torch detail lists the KubeJS edit", d.getAsJsonArray("edits").toString().contains("kubejs"), d.getAsJsonArray("edits").toString());
+            wb(mc).devRecipeRemove();
+        });
+        afterRecipe(mc -> {
+            serverCheck(mc, "Remove takes the torch out of the game", p -> p.server.getRecipeManager().byKey(TORCH).isEmpty());
+            var store = read(mc.gameDirectory.toPath().resolve(STORE));
+            check("store marks the torch removed", store != null && store.has("minecraft:torch") && store.getAsJsonObject("minecraft:torch").has("remove"), String.valueOf(store));
+            wb(mc).devRecipeUndo();
+        });
+        afterRecipe(mc -> {
+            var d = wb(mc).devRecipe();
+            serverCheck(mc, "Undo brings the torch back", p -> p.server.getRecipeManager().byKey(TORCH).isPresent());
+            check("after Undo the pack's script applies again", str(d, "live") != null && str(d, "live").contains("blaze_rod"), str(d, "live"));
+            var store = read(mc.gameDirectory.toPath().resolve(STORE));
+            check("store no longer holds the torch", store != null && !store.has("minecraft:torch"), String.valueOf(store));
+            var s = wb(mc);
+            check("World output offered for recipes", s.devSetRecipeTarget("world"), "no world target");
+            s.devSetRecipeId(DP_RECIPE.toString());
+            s.devSetRecipeText(GRAVEL_FLINT.replace("COUNT", "2"));
+            s.devRecipeSave();
+        });
+        afterRecipe(mc -> {
+            check("datapack recipe file written", Files.isRegularFile(file(mc, "world", DP_RECIPE)), file(mc, "world", DP_RECIPE).toString());
+            serverCheck(mc, "server has the datapack recipe", p -> p.server.getRecipeManager().byKey(DP_RECIPE).isPresent());
+            wb(mc).devRecipeRemove();
+        });
+        afterRecipe(mc -> {
+            var f = read(file(mc, "world", DP_RECIPE));
+            check("datapack removal is a false-condition file", f != null && f.has("neoforge:conditions") && !f.has("type"), String.valueOf(f));
+            serverCheck(mc, "datapack removal takes it out", p -> p.server.getRecipeManager().byKey(DP_RECIPE).isEmpty());
+            check("detail calls it disabled", "disabled".equals(str(wb(mc).devRecipe(), "origin")), str(wb(mc).devRecipe(), "origin"));
+            wb(mc).devRecipeUndo();
+        });
+        afterRecipe(mc -> {
+            check("datapack Undo deletes the file", !Files.exists(file(mc, "world", DP_RECIPE)), "still there");
+            var s = wb(mc);
+            s.devSetRecipeTarget(defaultTarget);
+            s.devSetRecipeId("kubejs:workbench_bad");
+            s.devSetRecipeText("{\"type\":\"minecraft:crafting_shapeless\",\"ingredients\":[],\"result\":{\"id\":\"minecraft:stone\"}}");
+            s.devRecipeSave();
+        });
+        afterRecipe(mc -> {
+            var s = wb(mc);
+            check("an invalid recipe is refused", s.devStatus().startsWith("Not saved"), s.devStatus());
+            var store = read(mc.gameDirectory.toPath().resolve(STORE));
+            check("refused recipe not stored", store == null || !store.has("kubejs:workbench_bad"), String.valueOf(store));
+            check("refused text kept in the editor", s.devRecipeText().contains("\"ingredients\":[]"), s.devRecipeText());
+            s.devSetRecipeText("{ not json");
+            s.devRecipeSave();
+            check("text that is not JSON is caught before sending", s.devStatus().startsWith("Not JSON") && !s.devWaiting(), s.devStatus());
+            s.devSetRecipeId(NEW_RECIPE.toString());
+            s.devRecipeUndo();
+        });
+        afterRecipe(mc -> {
+            serverCheck(mc, "Undo removes the new recipe", p -> p.server.getRecipeManager().byKey(NEW_RECIPE).isEmpty());
+            check("empty store deletes the generated script", !Files.exists(mc.gameDirectory.toPath().resolve(SCRIPT)), "script still there");
+            wb(mc).devSelectRecipe("minecraft:torch");
+        });
+        afterRecipe(mc -> {
+            var s = wb(mc);
+            s.devNewRecipe();
+            check("+ New starts a template making the item", s.devRecipeText().contains("minecraft:melon_seeds"), s.devRecipeText());
+            s.devSelectRecipe("minecraft:torch");
+        });
+        afterRecipe(mc -> { });
+        for (int scale = 2; scale <= 4; scale++) {
+            final int gui = scale;
+            step(mc -> {
+                mc.options.guiScale().set(gui);
+                mc.resizeDisplay();
+            });
+            step(mc -> {
+                var s = wb(mc);
+                check("GUI " + gui + " applied", (int) mc.getWindow().getGuiScale() == gui, "scale " + mc.getWindow().getGuiScale());
+                s.devTab(0);
+                check("GUI " + gui + " inspect layout fits", s.devLayoutProblems().isEmpty(), s.devLayoutProblems().toString());
+                shot("datawb-gui" + gui + "-inspect");
+                s.devTab(1);
+                s.devSetDrops("minecraft:melon_slice", 3, 1);
+                check("GUI " + gui + " crop layout fits (item list)", s.devLayoutProblems().isEmpty(), s.devLayoutProblems().toString());
+            });
+            step(mc -> {
+                shot("datawb-gui" + gui + "-crop");
+                var s = wb(mc);
+                s.devTab(2);
+                check("GUI " + gui + " recipes layout fits", s.devLayoutProblems().isEmpty(), s.devLayoutProblems().toString());
+            });
+            step(mc -> shot("datawb-gui" + gui + "-recipes"));
+        }
+        step(DataWorkbenchCheck::finish);
+        NeoForge.EVENT_BUS.addListener(DataWorkbenchCheck::onTick);
+    }
+
+    // ---- helpers ----
+
+    private static Object potCrop(ServerPlayer p) {
+        return p.serverLevel().getBlockEntity(pot) instanceof BotanyPotBlockEntity be ? be.getOrInvalidateCrop() : null;
+    }
+
+    private static List<String> cropIds(DataWorkbenchScreen s) {
+        List<String> out = new ArrayList<>();
+        var b = s.devData().getAsJsonObject("botany");
+        if (b != null && b.has("crops"))
+            for (JsonElement e : b.getAsJsonArray("crops"))
+                out.add(str(e.getAsJsonObject(), "id"));
+        return out;
+    }
+
+    private static int growTime(DataWorkbenchScreen s, ResourceLocation id) {
+        var b = s.devData().getAsJsonObject("botany");
+        if (b != null)
+            for (JsonElement e : b.getAsJsonArray("crops")) {
+                var c = e.getAsJsonObject();
+                if (id.toString().equals(str(c, "id")) && c.has("json")) {
+                    var json = c.getAsJsonObject("json");
+                    return json.has("grow_time") ? json.get("grow_time").getAsInt() : 1200;
+                }
+            }
+        return -1;
+    }
+
+    /** The recipe file in a target, or its pack.mcmeta when {@code id} is null. Mirrors DataWorkbench.Target. */
+    private static Path file(Minecraft mc, String target, ResourceLocation id) {
+        Path game = mc.gameDirectory.toPath();
+        Path pack = switch (target) {
+            case "kubejs" -> game.resolve("kubejs");
+            case "openloader" -> game.resolve("config/openloader/packs/foxstweaks-workbench");
+            case "paxi" -> game.resolve("config/paxi/datapacks/foxstweaks-workbench");
+            default -> mc.getSingleplayerServer().getWorldPath(LevelResource.DATAPACK_DIR).resolve("foxstweaks-workbench");
+        };
+        if (id == null)
+            return pack.resolve("pack.mcmeta");
+        return pack.resolve("data").resolve(id.getNamespace()).resolve("recipe").resolve(id.getPath() + ".json");
+    }
+
+    /** A pack script that changes, removes and adds one recipe each, like a real pack's KubeJS would. */
+    private static void writeFixture(Minecraft mc) {
+        try {
+            Path f = mc.gameDirectory.toPath().resolve(FIXTURE);
+            Files.createDirectories(f.getParent());
+            Files.writeString(f, """
+                    ServerEvents.recipes(event => {
+                      event.replaceInput({ id: 'minecraft:torch' }, 'minecraft:stick', 'minecraft:blaze_rod')
+                      event.remove({ id: 'minecraft:ladder' })
+                      event.shapeless('minecraft:diamond', ['minecraft:dirt', 'minecraft:dirt']).id('kubejs:dirt_diamond')
+                    })
+                    """, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            LOG.error("Data workbench check fixture", e);
+        }
+    }
+
+    private static void cleanFiles(Minecraft mc) {
+        Path game = mc.gameDirectory.toPath();
+        for (String rel : List.of(STORE, SCRIPT, FIXTURE, "kubejs/data/foxstweaks/recipe/workbench", "kubejs/data/botanypots/recipe/minecraft/crop/wheat.json",
+                "config/openloader/packs/foxstweaks-workbench", "config/paxi/datapacks/foxstweaks-workbench"))
+            delete(game.resolve(rel));
+    }
+
+    private static void delete(Path p) {
+        if (!Files.exists(p))
+            return;
+        try (var walk = Files.walk(p)) {
+            walk.sorted(java.util.Comparator.reverseOrder()).forEach(f -> f.toFile().delete());
+        } catch (IOException ignored) {
+        }
+    }
+
+    private static JsonObject read(Path p) {
+        try {
+            return JsonParser.parseString(Files.readString(p, StandardCharsets.UTF_8)).getAsJsonObject();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String str(JsonObject o, String key) {
+        return o != null && o.has(key) && o.get(key).isJsonPrimitive() ? o.get(key).getAsString() : null;
+    }
+
+    private static DataWorkbenchScreen wb(Minecraft mc) {
+        if (!(mc.screen instanceof DataWorkbenchScreen s))
+            throw new IllegalStateException("workbench not open: " + mc.screen);
+        return s;
+    }
+
+    private static void server(Minecraft mc, Consumer<ServerPlayer> action) {
+        var server = mc.getSingleplayerServer();
+        server.execute(() -> action.accept(server.getPlayerList().getPlayer(mc.player.getUUID())));
+    }
+
+    private static void serverCheck(Minecraft mc, String name, java.util.function.Predicate<ServerPlayer> test) {
+        var server = mc.getSingleplayerServer();
+        boolean ok;
+        try {
+            ok = server.submit(() -> test.test(server.getPlayerList().getPlayer(mc.player.getUUID()))).get();
+        } catch (Exception e) {
+            check(name, false, e.toString());
+            return;
+        }
+        check(name, ok, "false on the server");
+    }
+
+    private static void press(KeyMapping key) {
+        var mc = Minecraft.getInstance();
+        if (mc.screen != null)
+            mc.setScreen(null);
+        InputConstants.Key k = InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_F9);
+        for (KeyMapping other : mc.options.keyMappings)
+            if (other != key && other.getKey().equals(k))
+                other.setKey(InputConstants.UNKNOWN);
+        key.setKey(k);
+        KeyMapping.resetMapping();
+        KeyMapping.click(k);
+    }
+
+    private static void shot(String name) {
+        var mc = Minecraft.getInstance();
+        Screenshot.grab(mc.gameDirectory, name + ".png", mc.getMainRenderTarget(), msg -> {
+        });
+    }
+
+    private static void finish(Minecraft mc) {
+        log("done: " + (failures == 0 ? "ALL PASS" : failures + " FAILURE(S)"));
+        cleanFiles(mc);
+        try {
+            Files.write(mc.gameDirectory.toPath().resolve("foxstweaks-datawb-check.txt"), REPORT);
+        } catch (IOException ex) {
+            LOG.error("Data workbench check report", ex);
+        }
+        mc.stop();
+    }
+
+    private static void onTick(ClientTickEvent.Post e) {
+        var mc = Minecraft.getInstance();
+        mc.options.pauseOnLostFocus = false;
+        mc.options.getSoundSourceOptionInstance(net.minecraft.sounds.SoundSource.MASTER).set(0.0);
+        if (!worldRequested && mc.getOverlay() == null
+                && (mc.screen instanceof TitleScreen || mc.screen instanceof AccessibilityOnboardingScreen)) {
+            worldRequested = true;
+            createWorld(mc);
+        }
+        if (mc.player == null || mc.getSingleplayerServer() == null || index >= STEPS.size() || --wait > 0)
+            return;
+        Step step = STEPS.get(index);
+        if (!step.ready().getAsBoolean() && ++waited < 600)
+            return;
+        if (waited >= 600)
+            check("step " + (index + 1) + " got its reply within 30 s", false, "timed out, screen " + mc.screen + (mc.screen instanceof DataWorkbenchScreen w ? ", status '" + w.devStatus() + "' waiting " + w.devWaiting() : ""));
+        boolean timedOut = waited >= 600;
+        waited = 0;
+        wait = 15;
+        index++;
+        if (timedOut)
+            return;
+        try {
+            step.run().accept(mc);
+        } catch (Throwable t) {
+            check("step " + index + " no exception", false, t.toString());
+            LOG.error("Data workbench check crashed", t);
+            index = STEPS.size();
+            finish(mc);
+        }
+    }
+
+    private static void check(String name, boolean ok, String why) {
+        if (!ok)
+            failures++;
+        log((ok ? "PASS " : "FAIL ") + name + (ok ? "" : ": " + why));
+    }
+
+    private static void log(String s) {
+        REPORT.add(s);
+        LOG.info("Data workbench check: {}", s);
+    }
+
+    private static void createWorld(Minecraft mc) {
+        delete(mc.gameDirectory.toPath().resolve("saves").resolve(WORLD));
+        var settings = new LevelSettings(WORLD, GameType.CREATIVE, false, Difficulty.PEACEFUL, true, new GameRules(), WorldDataConfiguration.DEFAULT);
+        mc.createWorldOpenFlows().createFreshLevel(WORLD, settings, new WorldOptions(0L, false, false),
+                access -> access.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.FLAT).value().createWorldDimensions(),
+                new TitleScreen());
+    }
+
+    private DataWorkbenchCheck() {
+    }
+}

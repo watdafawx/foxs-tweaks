@@ -102,8 +102,16 @@ public class FoxsTweaksKeys {
             InputConstants.UNKNOWN.getValue(),
             CATEGORY);
 
+    /** Opens the Data Workbench for the held or hovered item. Unbound by default. */
+    public static final KeyMapping OPEN_DATA_WORKBENCH = new KeyMapping(
+            "key." + FoxsTweaks.MODID + ".open_data_workbench",
+            InputConstants.Type.KEYSYM,
+            InputConstants.UNKNOWN.getValue(),
+            CATEGORY);
+
     @SubscribeEvent
     public static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
+        event.register(OPEN_DATA_WORKBENCH);
         event.register(OPEN_FPS_REPORT);
         event.register(OPEN_HOLOGRAMS);
         event.register(OPEN_RELIC);

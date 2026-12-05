@@ -50,6 +50,7 @@ public class FoxsTweaks {
         modBus.addListener(dev.watdafawx.foxstweaks.relics.AutoLevelNetwork::register);
         modBus.addListener(dev.watdafawx.foxstweaks.relics.RelicParticlesNetwork::register);
         modBus.addListener(dev.watdafawx.foxstweaks.shrink.ShrinkNetwork::register);
+        modBus.addListener(dev.watdafawx.foxstweaks.datawb.DataWorkbenchNetwork::register);
         modBus.addListener(dev.watdafawx.foxstweaks.attribute.AttributeDialNetwork::register);
         dev.watdafawx.foxstweaks.attribute.AttributeDial.ATTACHMENTS.register(modBus);
         modBus.addListener(dev.watdafawx.foxstweaks.perf.PerfNetwork::register);
@@ -133,6 +134,10 @@ public class FoxsTweaks {
         // Dev-only check for the Kaleidoscope Grilling skewer cache; `build.bat runGrillingCheck` sets the property.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.grillingCheck") && ModList.get().isLoaded("kaleidoscope_grilling"))
             dev.watdafawx.foxstweaks.client.dev.GrillingCheck.install();
+
+        // Dev-only end-to-end check of the Data Workbench; `build.bat runDataWorkbenchCheck` sets the property.
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.dataWorkbenchCheck") && ModList.get().isLoaded("botanypots"))
+            dev.watdafawx.foxstweaks.client.dev.DataWorkbenchCheck.install();
 
         // Dev-only check of the attribute dial screen; `build.bat runAttributeDialCheck` sets the property.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.attributeDialCheck"))

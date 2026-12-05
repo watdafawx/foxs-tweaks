@@ -77,6 +77,7 @@
   "key.foxstweaks.move_perf_overlay": "Move Performance Overlay",
   "key.foxstweaks.open_fps_report": "Open FPS Hotspot Report",
   "key.foxstweaks.open_holograms": "Open Hologram Picker",
+  "key.foxstweaks.open_data_workbench": "Open Data Workbench",
   "screen.foxstweaks.perf_placement.title": "Performance Overlay Placement",
   "screen.foxstweaks.perf_placement.hint": "Drag the block, or use the arrow keys (Shift = 1px)",
   "screen.foxstweaks.perf_placement.server": "Server card",
@@ -247,5 +248,9 @@
   "foxstweaks.configuration.terraformEnabled": "Terraform Tools Enabled",
   "foxstweaks.configuration.biomeWandMaxRadius": "Biome Wand Max Radius",
   "foxstweaks.configuration.wholeBiomeMaxChunks": "Whole Biome Mode Max Chunks",
-  "foxstweaks.configuration.flattenWandMaxRadius": "Terrain Flattener Max Radius"
+  "foxstweaks.configuration.flattenWandMaxRadius": "Terrain Flattener Max Radius",
+  "foxstweaks.configuration.dataWorkbench": "Data Workbench",
+  "foxstweaks.configuration.dataWorkbenchEnabled": "Data Workbench Enabled",
+  "foxstweaks.configuration.dataWorkbenchOutput": "Data Workbench Output",
+  "foxstweaks.configuration.dataWorkbenchPermission": "Data Workbench Permission Level"
 }
