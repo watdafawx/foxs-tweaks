@@ -36,6 +36,8 @@ public class DataWorkbenchScreen extends Screen {
     private static final int TAB_INSPECT = 0;
     private static final int TAB_CROP = 1;
     private static final int TAB_RECIPES = 2;
+    private static final int TAB_MISSING = 3;
+    private static final int MISSING_ROW = 20;
     private static final String[] MODES = {"item", "search", "changed", "added", "removed"};
     private static final String[] MODE_LABELS = {"Item", "All", "Changed", "Added", "Removed"};
     private static final int LIST_ROW = 11;
@@ -96,6 +98,18 @@ public class DataWorkbenchScreen extends Screen {
     private net.minecraft.client.gui.components.MultiLineEditBox recipeBox;
     private int listX, listW, listTop, rx, rw, scriptsY;
 
+    // Missing crops state.
+    private static boolean mSaplings;
+    private JsonObject missing;
+    private boolean missingWaiting;
+    private String mQuery = "";
+    private int mScroll;
+    private int mTarget = -1;
+    private long fixArmedUntil;
+    private int mListTop;
+    private Button mFixAll;
+    private int mFixW;
+
     // Layout, set in init.
     private int px, pw, top, contentTop, contentBottom, leftW;
     private Button saveButton, deleteButton;
@@ -150,6 +164,27 @@ public class DataWorkbenchScreen extends Screen {
             }
             else
                 setStatus(str(json, "error", "No preview"), false);
+            return;
+        }
+
+        if (kind.equals("missing")) {
+            missingWaiting = false;
+            waiting = false;
+            missing = json;
+
+            if (json.has("error"))
+                setStatus(str(json, "error", ""), false);
+            else if (json.has("message"))
+                setStatus(str(json, "message", ""), !json.has("ok") || json.get("ok").getAsBoolean());
+
+            // A fix changed crops: the inspected item's data is stale now.
+            if (json.has("fixed") && !stack.isEmpty()) {
+                data = null;
+                loadedFor = "";
+                request();
+            }
+
+            rebuildWidgets();
             return;
         }
 
@@ -538,13 +573,27 @@ public class DataWorkbenchScreen extends Screen {
         Button recipesTab = Button.builder(Component.literal("Recipes"), b -> setTab(TAB_RECIPES)).bounds(px + 164, top + 38, 80, 18)
                 .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Browse recipes, see what scripts changed, edit or add them")))
                 .build();
+        Button missingTab = Button.builder(Component.literal("Missing"), b -> setTab(TAB_MISSING)).bounds(px + 246, top + 38, 80, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Seeds and plants that do not grow in a Botany Pot yet; fix them one by one or all at once")))
+                .build();
         inspectTab.active = tab != TAB_INSPECT;
         cropTab.active = tab != TAB_CROP;
         recipesTab.active = tab != TAB_RECIPES;
+        missingTab.active = tab != TAB_MISSING;
         addRenderableWidget(inspectTab);
         addRenderableWidget(cropTab);
         addRenderableWidget(recipesTab);
+        addRenderableWidget(missingTab);
         recipeBox = null;
+        mFixAll = null;
+
+        if (tab == TAB_MISSING) {
+            if (missing == null && !missingWaiting)
+                requestMissing();
+
+            initMissing();
+            return;
+        }
 
         if (tab == TAB_CROP)
             initCrop();
@@ -1228,6 +1277,359 @@ public class DataWorkbenchScreen extends Screen {
         return true;
     }
 
+    // ---- missing crops ----
+
+    private void requestMissing() {
+        if (!serverHasIt())
+            return;
+
+        missingWaiting = true;
+        PacketDistributor.sendToServer(new DataWorkbenchNetwork.Request(DataWorkbenchNetwork.MISSING_LIST, ItemStack.EMPTY, "{}"));
+    }
+
+    private JsonArray mTargets() {
+        return missing != null && missing.has("targets") ? missing.getAsJsonArray("targets") : new JsonArray();
+    }
+
+    private JsonObject mCurrentTarget() {
+        JsonArray t = mTargets();
+
+        if (t.isEmpty())
+            return null;
+
+        if (mTarget < 0) {
+            String def = pickedTarget != null ? pickedTarget : str(missing, "defaultTarget", "kubejs");
+            mTarget = 0;
+
+            for (int i = 0; i < t.size(); i++)
+                if (str(t.get(i).getAsJsonObject(), "id", "").equals(def))
+                    mTarget = i;
+        }
+
+        return t.get(Math.min(mTarget, t.size() - 1)).getAsJsonObject();
+    }
+
+    private boolean mPermitted() {
+        return missing != null && missing.has("permitted") && missing.get("permitted").getAsBoolean();
+    }
+
+    /** Rows after the sapling toggle and the search box (id or display name, every word). */
+    private List<JsonObject> missingRows() {
+        List<JsonObject> out = new ArrayList<>();
+
+        if (missing == null || !missing.has("rows"))
+            return out;
+
+        String[] words = mQuery.toLowerCase(Locale.ROOT).trim().split("\\s+");
+
+        for (JsonElement e : missing.getAsJsonArray("rows")) {
+            JsonObject r = e.getAsJsonObject();
+
+            if (!mSaplings && "sapling".equals(str(r, "kind", "")))
+                continue;
+
+            String hay = (str(r, "item", "") + " " + itemName(str(r, "item", ""))).toLowerCase(Locale.ROOT);
+            boolean all = true;
+
+            for (String w : words)
+                if (!w.isEmpty() && !hay.contains(w))
+                    all = false;
+
+            if (all)
+                out.add(r);
+        }
+
+        return out;
+    }
+
+    private static ItemStack itemStack(String id) {
+        ResourceLocation rl = ResourceLocation.tryParse(id);
+        return rl == null || !BuiltInRegistries.ITEM.containsKey(rl) ? ItemStack.EMPTY : new ItemStack(BuiltInRegistries.ITEM.get(rl));
+    }
+
+    private static String itemName(String id) {
+        ItemStack s = itemStack(id);
+        return s.isEmpty() ? id : s.getHoverName().getString();
+    }
+
+    private boolean fixArmed() {
+        return System.currentTimeMillis() < fixArmedUntil;
+    }
+
+    private void initMissing() {
+        int y = contentTop;
+        int sapW = 78, outW = 72, refW = 52, fixW = 92;
+        int searchW = Math.max(60, pw - sapW - outW - refW - fixW - 8);
+        // Narrow screen: give the search box its minimum and squeeze the buttons.
+        int spare = pw - searchW - 8;
+        double k = Math.min(1.0, spare / (double) (sapW + outW + refW + fixW));
+        sapW = (int) (sapW * k);
+        outW = (int) (outW * k);
+        refW = (int) (refW * k);
+        fixW = pw - searchW - 8 - sapW - outW - refW;
+
+        EditBox search = new EditBox(font, px, y, searchW, 18, Component.literal("Search"));
+        search.setMaxLength(100);
+        search.setValue(mQuery);
+        search.setHint(Component.literal("filter by name or id").withStyle(ChatFormatting.DARK_GRAY));
+        search.setResponder(v -> {
+            mQuery = v;
+            mScroll = 0;
+            fixArmedUntil = 0;
+        });
+        addRenderableWidget(search);
+        int x = px + searchW + 2;
+
+        addRenderableWidget(Button.builder(Component.literal(fit("Saplings: " + (mSaplings ? "on" : "off"), sapW - 6)), b -> {
+                    mSaplings = !mSaplings;
+                    mScroll = 0;
+                    fixArmedUntil = 0;
+                    rebuildWidgets();
+                }).bounds(x, y, sapW, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
+                        "List saplings too. Botany Pots leaves them out by default: many modded trees grow through their own crop type.")))
+                .build());
+        x += sapW + 2;
+
+        JsonObject t = mCurrentTarget();
+        Button out = Button.builder(Component.literal(fit(t == null ? "-" : str(t, "label", "?"), outW - 6)), b -> {
+                    mTarget = (mTarget + 1) % Math.max(1, mTargets().size());
+                    JsonObject nt = mCurrentTarget();
+                    pickedTarget = nt == null ? null : str(nt, "id", null);
+                    rebuildWidgets();
+                }).bounds(x, y, outW, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(t == null ? ""
+                        : "Save to " + str(t, "label", "") + ": " + str(t, "hint", "") + ". Click to change.")))
+                .build();
+        out.active = mTargets().size() > 1;
+        addRenderableWidget(out);
+        x += outW + 2;
+
+        Button refresh = Button.builder(Component.literal(fit("Refresh", refW - 6)), b -> requestMissing()).bounds(x, y, refW, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Scan again (after a /reload or a pack change)")))
+                .build();
+        refresh.active = !missingWaiting && !waiting;
+        addRenderableWidget(refresh);
+        x += refW + 2;
+
+        int n = missingRows().size();
+        String label = fixArmed() ? "Confirm (" + n + ")" : "Fix all (" + n + ")";
+        Button fixAll = Button.builder(Component.literal(fit(label, fixW - 6)), b -> fixAllClicked()).bounds(x, y, fixW, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(!mPermitted()
+                        ? "Needs op (permission level from the server config)"
+                        : "Write a Botany Pots crop for every item in the list below (what the search and Saplings show), then reload once. "
+                                + "Click twice to confirm.")))
+                .build();
+        fixAll.active = mPermitted() && n > 0 && !waiting && !missingWaiting;
+        addRenderableWidget(fixAll);
+        mFixAll = fixAll;
+        mFixW = fixW;
+        mListTop = y + 24;
+    }
+
+    private void fixAllClicked() {
+        if (!fixArmed()) {
+            fixArmedUntil = System.currentTimeMillis() + 4000;
+            setStatus("Click Confirm to add " + missingRows().size() + " crop(s).", true);
+            rebuildWidgets();
+            return;
+        }
+
+        fixArmedUntil = 0;
+        JsonObject body = new JsonObject();
+
+        if (mQuery.isBlank()) {
+            body.addProperty("all", true);
+            body.addProperty("saplings", mSaplings);
+        }
+        else {
+            JsonArray ids = new JsonArray();
+            missingRows().forEach(r -> ids.add(str(r, "item", "")));
+            body.add("items", ids);
+        }
+
+        sendFix(body);
+    }
+
+    private void fixOne(String item) {
+        JsonObject body = new JsonObject();
+        JsonArray ids = new JsonArray();
+        ids.add(item);
+        body.add("items", ids);
+        sendFix(body);
+    }
+
+    private void sendFix(JsonObject body) {
+        if (!serverHasIt())
+            return;
+
+        JsonObject t = mCurrentTarget();
+
+        if (t == null)
+            return;
+
+        body.addProperty("target", str(t, "id", ""));
+        String json = body.toString();
+
+        if (json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MAX_RECIPE_BYTES) {
+            setStatus("Too many items for one request; narrow the search or clear it to fix all.", false);
+            return;
+        }
+
+        waiting = true;
+        setStatus("Adding crops and reloading...", true);
+        PacketDistributor.sendToServer(new DataWorkbenchNetwork.Request(DataWorkbenchNetwork.FIX_MISSING, ItemStack.EMPTY, json));
+        rebuildWidgets();
+    }
+
+    private void editMissing(String item) {
+        itemField = item;
+        tab = TAB_CROP;
+        lastTab = tab;
+        inspectTyped();
+        rebuildWidgets();
+    }
+
+    private int missingVisible() {
+        return Math.max(1, (contentBottom - mListTop - 10) / MISSING_ROW);
+    }
+
+    /** Fix and Edit button boxes of a visible row: {fixX, editX, y, w, h}. */
+    private int[] rowButtons(int i) {
+        int y = mListTop + i * MISSING_ROW;
+        int w = 26, h = 14;
+        int fixX = px + pw - w - 2;
+        return new int[]{fixX, fixX - w - 3, y + 3, w, h};
+    }
+
+    private static String kindLabel(String kind) {
+        return switch (kind) {
+            case "seed" -> "seed";
+            case "sapling" -> "sapling";
+            case "flower" -> "flower";
+            default -> "plant";
+        };
+    }
+
+    private void renderMissing(GuiGraphics g, int mouseX, int mouseY) {
+        if (mFixAll != null) {
+            // Count follows the search box as it is typed; the confirm state runs out by itself.
+            int n = missingRows().size();
+            mFixAll.setMessage(Component.literal(fit((fixArmed() ? "Confirm (" : "Fix all (") + n + ")", mFixW - 6)));
+            mFixAll.active = mPermitted() && n > 0 && !waiting && !missingWaiting;
+        }
+
+        g.fill(px - 2, mListTop - 2, px + pw + 2, contentBottom + 2, 0x80000000);
+        List<JsonObject> rows = missingRows();
+        int visible = missingVisible();
+        mScroll = Math.max(0, Math.min(mScroll, rows.size() - visible));
+        String hover = null;
+
+        if (missing == null)
+            g.drawString(font, missingWaiting ? "Scanning every item..." : "Nothing scanned yet.", px + 2, mListTop + 2, 0xA0A0A0);
+        else if (missing.has("error"))
+            g.drawString(font, fit(str(missing, "error", ""), pw - 4), px + 2, mListTop + 2, 0xFF8080);
+        else if (rows.isEmpty())
+            g.drawString(font, missing.getAsJsonArray("rows").isEmpty() ? "Nothing missing: every seed and plant grows in a pot."
+                    : mQuery.isBlank() ? "Only saplings are missing. Turn Saplings on to see them."
+                    : "No match. Clear the search" + (mSaplings ? "." : " or turn Saplings on."), px + 2, mListTop + 2, 0xA0E0A0);
+
+        boolean permitted = mPermitted() && !waiting;
+
+        for (int i = 0; i < visible && i + mScroll < rows.size(); i++) {
+            JsonObject r = rows.get(i + mScroll);
+            String id = str(r, "item", "?");
+            int y = mListTop + i * MISSING_ROW;
+            int[] bt = rowButtons(i);
+            boolean rowHover = mouseX >= px && mouseX < px + pw && mouseY >= y && mouseY < y + MISSING_ROW;
+
+            if (rowHover)
+                g.fill(px - 1, y, px + pw + 1, y + MISSING_ROW, 0x30FFFFFF);
+
+            g.renderItem(itemStack(id), px + 1, y + 2);
+            int tx = px + 21, tw = bt[1] - 4 - tx;
+            boolean warn = r.has("noDrops") || r.has("error");
+            g.drawString(font, fit(itemName(id) + "  · " + kindLabel(str(r, "kind", "")), tw), tx, y + 1, warn ? 0xFFC060 : 0xFFFFFF);
+            String soil = str(r, "soil", "");
+            g.drawString(font, fit(id + (soil.isEmpty() ? "" : "  · " + soil.replace("botanypots:soil/", "soil ")), tw), tx, y + 10, 0x909090);
+
+            hover = drawRowButton(g, bt[1], bt[2], bt[3], bt[4], "Edit", true, mouseX, mouseY,
+                    "Open " + id + " in the Pot crop editor, filled with the suggested crop", hover);
+            hover = drawRowButton(g, bt[0], bt[2], bt[3], bt[4], "Fix", permitted, mouseX, mouseY,
+                    permitted ? "Add the suggested crop for " + id + " and reload" : "Needs op", hover);
+
+            if (rowHover && hover == null && mouseX < bt[1]) {
+                StringBuilder sb = new StringBuilder(itemName(id)).append("\n").append(id).append("\n").append(kindLabel(str(r, "kind", "")));
+
+                if (!str(r, "block", "").isEmpty())
+                    sb.append("\ngrows as block ").append(str(r, "block", ""));
+
+                sb.append("\nsoil: ").append(soil.isEmpty() ? "Botany Pots' default (dirt-like soils)" : soil);
+                sb.append("\ncrop type: ").append(str(r, "type", "?"));
+
+                if (r.has("noDrops"))
+                    sb.append("\n! The block drops nothing when harvested: the crop would give nothing. Use Edit and add a drop list.");
+
+                if (r.has("error"))
+                    sb.append("\n! ").append(str(r, "error", ""));
+
+                hover = sb.toString();
+            }
+        }
+
+        int total = missing == null || !missing.has("total") ? 0 : missing.get("total").getAsInt();
+        String foot = missing == null ? "" : rows.isEmpty() ? total + " missing in all" : (mScroll + 1) + "-" + Math.min(rows.size(), mScroll + visible)
+                + " of " + rows.size() + " shown, " + total + " missing in all";
+        g.drawString(font, fit(foot, pw - 4), px + 1, contentBottom - 8, 0x808080);
+
+        if (hover != null) {
+            List<FormattedCharSequence> lines = new ArrayList<>();
+
+            for (String part : hover.split("\n"))
+                lines.addAll(font.split(Component.literal(part), Math.max(160, width / 2)));
+
+            g.renderTooltip(font, lines, mouseX, mouseY);
+        }
+    }
+
+    private String drawRowButton(GuiGraphics g, int x, int y, int w, int h, String label, boolean active, int mouseX, int mouseY, String tip, String hover) {
+        boolean over = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
+        g.fill(x, y, x + w, y + h, !active ? 0xFF303030 : over ? 0xFF6A8A5A : 0xFF4A5A44);
+        g.renderOutline(x, y, w, h, active ? 0xFFA0C090 : 0xFF505050);
+        g.drawCenteredString(font, label, x + w / 2, y + 3, active ? 0xFFFFFF : 0x808080);
+        return over ? tip : hover;
+    }
+
+    private boolean clickMissing(double mouseX, double mouseY) {
+        if (mouseY < mListTop || mouseY >= mListTop + missingVisible() * MISSING_ROW || mouseX < px || mouseX >= px + pw)
+            return false;
+
+        int i = (int) ((mouseY - mListTop) / MISSING_ROW);
+        List<JsonObject> rows = missingRows();
+
+        if (i + mScroll >= rows.size())
+            return false;
+
+        String id = str(rows.get(i + mScroll), "item", "");
+        int[] bt = rowButtons(i);
+
+        if (mouseY < bt[2] || mouseY >= bt[2] + bt[4])
+            return false;
+
+        if (mouseX >= bt[0] && mouseX < bt[0] + bt[3]) {
+            if (mPermitted() && !waiting)
+                fixOne(id);
+            return true;
+        }
+
+        if (mouseX >= bt[1] && mouseX < bt[1] + bt[3]) {
+            editMissing(id);
+            return true;
+        }
+
+        return false;
+    }
+
     // ---- rendering ----
 
     @Override
@@ -1247,6 +1649,8 @@ public class DataWorkbenchScreen extends Screen {
             renderInspect(g);
         else if (tab == TAB_CROP)
             renderCrop(g);
+        else if (tab == TAB_MISSING)
+            renderMissing(g, mouseX, mouseY);
         else
             renderRecipes(g, mouseX, mouseY);
 
@@ -1463,6 +1867,12 @@ public class DataWorkbenchScreen extends Screen {
             return true;
         }
 
+        if (tab == TAB_MISSING) {
+            mScroll -= (int) Math.signum(scrollY) * 3;
+            mScroll = Math.max(0, mScroll);
+            return true;
+        }
+
         if (tab == TAB_RECIPES) {
             if (mouseX < listX + listW + 4) {
                 listScroll -= (int) Math.signum(scrollY) * 3;
@@ -1483,6 +1893,9 @@ public class DataWorkbenchScreen extends Screen {
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (tab == TAB_RECIPES && button == 0 && clickList(mouseX, mouseY))
+            return true;
+
+        if (tab == TAB_MISSING && button == 0 && clickMissing(mouseX, mouseY))
             return true;
 
         return super.mouseClicked(mouseX, mouseY, button);
@@ -1695,6 +2108,72 @@ public class DataWorkbenchScreen extends Screen {
 
     public void devClickRow(int index) {
         clickList(listX + 4, listTop + (index - listScroll) * LIST_ROW + 2);
+    }
+
+    /** The missing list once it has arrived (null while scanning). */
+    public JsonObject devMissing() {
+        return missingWaiting ? null : missing;
+    }
+
+    /** Item ids the list shows right now (search and Saplings applied). */
+    public List<String> devMissingIds() {
+        return missingRows().stream().map(r -> str(r, "item", "")).toList();
+    }
+
+    public void devMissingQuery(String q) {
+        mQuery = q;
+        mScroll = 0;
+        rebuildWidgets();
+    }
+
+    public void devMissingSaplings(boolean on) {
+        mSaplings = on;
+        rebuildWidgets();
+    }
+
+    public void devMissingRefresh() {
+        requestMissing();
+    }
+
+    public boolean devMissingSetTarget(String id) {
+        JsonArray t = mTargets();
+
+        for (int i = 0; i < t.size(); i++) {
+            if (str(t.get(i).getAsJsonObject(), "id", "").equals(id)) {
+                mTarget = i;
+                pickedTarget = id;
+                rebuildWidgets();
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** Clicks the row's real Fix (or Edit) box; false when the item is not in the shown list. */
+    public boolean devMissingClick(String item, boolean fix) {
+        List<JsonObject> rows = missingRows();
+
+        for (int i = 0; i < rows.size(); i++) {
+            if (!str(rows.get(i), "item", "").equals(item))
+                continue;
+
+            mScroll = Math.max(0, i - 1);
+            int[] bt = rowButtons(i - mScroll);
+            return clickMissing((fix ? bt[0] : bt[1]) + 3, bt[2] + 3);
+        }
+
+        return false;
+    }
+
+    /** Presses the Fix all button (first press arms it, second confirms). */
+    public void devMissingFixAll() {
+        if (mFixAll != null && mFixAll.active)
+            mFixAll.onPress();
+    }
+
+    public String devFixAllLabel() {
+        return mFixAll == null ? null : mFixAll.getMessage().getString();
     }
 
     /** Widgets that stick out of the screen, overlap each other, or labels wider than their button. */

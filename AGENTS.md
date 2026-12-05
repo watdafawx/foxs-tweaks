@@ -132,7 +132,7 @@ quality-of-life features sharing a jar, among them:
 
 31. **Data Workbench** - `datawb/*`, `client/DataWorkbench{Screen,KeyHandler}`: a screen (key `open_data_workbench`, or
     `/foxstweaks workbench [item]`) that inspects an item (tags, block tags, recipes using/making it, Botany Pots crop and
-    soil status), edits its Botany Pots crop, and browses/edits recipes (what scripts and datapacks changed, added or
+    soil status), edits its Botany Pots crop, lists and fixes seeds/plants with no pot crop (Missing tab), and browses/edits recipes (what scripts and datapacks changed, added or
     removed), writing KubeJS (default) or datapack files and reloading. See
     [Data Workbench](#data-workbench-datawb-clientdataworkbenchscreen).
 
@@ -1796,12 +1796,13 @@ data like `/reload`. Everything crosses the network as JSON (`DataWorkbenchNetwo
 `Reply(json)`, registrar "1", `optional()`), so new sections need no protocol change. The client handler names the
 screen class only inside the lambda, so a dedicated server never loads it.
 
-- **Botany Pots crops are recipes, not tags** (type `botanypots:crop`). `datawb/compat/BotanyPotsWorkbench` is the only
-  class importing Botany Pots, reached behind `isLoaded("botanypots")`. A crop matches an item the way the pot's cache
+- **Botany Pots crops are recipes, not tags** (type `botanypots:crop`). `datawb/compat/BotanyPotsWorkbench` and
+  `datawb/compat/BotanyPotsMissing` are the only classes importing Botany Pots, reached behind `isLoaded("botanypots")`. A crop matches an item the way the pot's cache
   does (`CacheableRecipe#isCacheKey`, else `couldMatch(stack, null, level)`). The editor writes
   `botanypots:block_derived_crop` (block, soil tag, `grow_time` ticks, `light_level`, `yield`, optional
   `botanypots:items` drop list) on top of the item's current crop JSON (encoded with `Recipe.CODEC`), else Botany Pots'
-  own missing-seed suggestion, so keys it does not show survive. The server decodes the result with `Recipe.CODEC` and
+  the suggestion, so keys it does not show survive. The suggestion is what Botany Pots' own crop generators write
+  (`BotanyPotsMissing.generate`: plugins' generators, then its `MissingCropGenerator`), else our block guess. The server decodes the result with `Recipe.CODEC` and
   requires a `Crop` whose input accepts the item before anything is written.
 - **Where files go** (`DataWorkbench.Target`, config `dataWorkbenchOutput`, default `auto` = first available of):
   KubeJS `kubejs/data/` (every world), Open Loader `config/openloader/packs/foxstweaks-workbench/`, Paxi
@@ -1813,7 +1814,7 @@ screen class only inside the lambda, so a dedicated server never loads it.
   a new world datapack is enabled too. One reload at a time (`isReloading`); the reply re-inspects when it completes.
 - **Permission**: `dataWorkbenchPermission` (default 2); everyone may inspect. `dataWorkbenchEnabled` turns it off.
   File errors are logged; the player only sees "File error (see server log)" (no absolute paths).
-- **Screen**: tabs Inspect / Pot crop, item id box + Inspect / Held. The crop form shows as many drop rows as fit
+- **Screen**: tabs Inspect / Pot crop / Recipes / Missing, item id box + Inspect / Held. The crop form shows as many drop rows as fit
   (`shownDropRows`), hidden filled rows are kept and noted. Key works in the world (held item) and over container screens
   (hovered slot, then carried, then held). The command opens a tick later (the chat screen closes itself after it).
   An output picked by hand is kept in `pickedTarget`: every reply re-runs `loadEditor`, which otherwise resets to the
@@ -1838,6 +1839,15 @@ screen class only inside the lambda, so a dedicated server never loads it.
   - Screen: modes Item / All / Changed / Added / Removed, search (8-tick debounce), rows F/C/A/R/D + `*` edited +
     `>` makes / `<` uses, right pane id + origin + scripts + Live / File (original) + `MultiLineEditBox` + output,
     Undo, Remove, Save, and *+ New* (shaped template for the item, id `kubejs:workbench/<path>`).
+- **Missing tab** (`BotanyPotsMissing`, actions `MISSING_LIST` = 9, `FIX_MISSING` = 10, reply kind `missing`): every item
+  a crop generator accepts that no crop or soil takes (same match as above, so uncached custom crops count, unlike
+  Botany Pots' own `debug missing seeds`), leaves skipped, saplings flagged and hidden by default on the client. `PLUGINS`
+  is a Bookshelf `CachedSupplier` (not on the compile classpath), read by reflection. Rows carry only ids (the server has
+  no lang): `kind` seed/sapling/flower/plant, `block`, `soil`, `noDrops` (block-derived with no `drops` key and empty
+  block loot). Scans are rate-limited to 1/s per player, 3000 rows max. Fix never trusts the client's JSON: it sends item
+  ids (or `all:true` + `saplings` when the search is empty, which avoids the 32 KB packet cap), the server re-checks
+  `stillMissing`, regenerates, validates, writes each at `newCropId`, reloads once and replies with a fresh list.
+  `MAX_FIX` 2000. *Fix all* is two clicks (arm, confirm within 4 s). *Edit* opens the item on the Pot crop tab.
 - Dev check `build.bat runDataWorkbenchCheck` (run on rig with `-Wait`; game dir `run-datawb/`, needs botanypots,
   bookshelf, prickle and, for the default KubeJS output, kubejs + rhino + architectury in `mods/`): cobweb crop added
   through the editor, file + server + client recipe manager, a real pot grows it to harvest, bad block refused, delete
@@ -1845,9 +1855,11 @@ screen class only inside the lambda, so a dedicated server never loads it.
   the inventory screen), client command, then recipes: a fixture script (`kubejs/server_scripts/foxstweaks_check_fixture.js`,
   deleted after) changes torch, removes ladder and adds `kubejs:dirt_diamond`, and the check asserts the Changed / Added /
   Removed lists, torch's origin, original and script line, a new KubeJS recipe on server and client, override + Remove +
-  Undo, World save / remove / undo, refused bad recipes, and the *+ New* template. Layout of both tabs at GUI 2/3/4 on
+  Undo, World save / remove / undo, refused bad recipes, and the *+ New* template. The fixture also removes Botany Pots' poppy and dandelion crops: the
+  Missing tab lists them (not wheat seeds, no saplings by default), Edit opens poppy with the generator's suggestion,
+  row Fix writes poppy, search + two-click Fix all writes dandelion. Layout of all four tabs at GUI 2/3/4 on
   1920x1080. Report `run-datawb/foxstweaks-datawb-check.txt`.
-- Not covered yet: recipe edits in a non-KubeJS pack checked against a real modded recipe type, a tag editor, batch "fix every missing seed", soils, and other Botany Pots crop types than
+- Not covered yet: recipe edits in a non-KubeJS pack checked against a real modded recipe type, a tag editor, a missing-soils list, and other Botany Pots crop types than
   block-derived (their files are only overridden, never built from scratch).
 
 ### Attribute Dial (`attribute/AttributeDial`, `attribute/AttributeDialNetwork`, `client/AttributeDialScreen`)

@@ -64,6 +64,8 @@ import net.neoforged.neoforge.common.NeoForge;
 public final class DataWorkbenchCheck {
     private static final Logger LOG = LogUtils.getLogger();
     private static final ResourceLocation COBWEB_CROP = ResourceLocation.parse("foxstweaks:workbench/crop/minecraft/cobweb");
+    private static final ResourceLocation POPPY_CROP = ResourceLocation.parse("foxstweaks:workbench/crop/minecraft/poppy");
+    private static final ResourceLocation DANDELION_CROP = ResourceLocation.parse("foxstweaks:workbench/crop/minecraft/dandelion");
     private static final ResourceLocation WHEAT_CROP = ResourceLocation.parse("botanypots:minecraft/crop/wheat");
     private static final List<String> REPORT = new ArrayList<>();
     private static final List<Step> STEPS = new ArrayList<>();
@@ -116,6 +118,11 @@ public final class DataWorkbenchCheck {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** The Missing list is in and no fix is pending. */
+    private static void afterMissing(Consumer<Minecraft> run) {
+        STEPS.add(new Step(() -> Minecraft.getInstance().screen instanceof DataWorkbenchScreen s && s.devMissing() != null && !s.devWaiting(), run));
     }
 
     private static void afterReply(Consumer<Minecraft> run) {
@@ -421,6 +428,64 @@ public final class DataWorkbenchCheck {
             check("+ New starts a template making the item", s.devRecipeText().contains("minecraft:melon_seeds"), s.devRecipeText());
             s.devSelectRecipe("minecraft:torch");
         });
+        afterRecipe(mc -> wb(mc).devTab(3));
+        // Missing tab: the fixture script removed Botany Pots' own poppy and dandelion crops.
+        afterMissing(mc -> {
+            var s = wb(mc);
+            var ids = s.devMissingIds();
+            check("missing list has poppy and dandelion", ids.contains("minecraft:poppy") && ids.contains("minecraft:dandelion"), ids.toString());
+            check("wheat seeds are not missing", !ids.contains("minecraft:wheat_seeds"), ids.toString());
+            check("saplings hidden by default", ids.stream().noneMatch(i -> i.endsWith("_sapling")), ids.toString());
+            s.devMissingSaplings(true);
+            check("Saplings: on shows at least as many", s.devMissingIds().size() >= ids.size(), s.devMissingIds().size() + " < " + ids.size());
+            s.devMissingSaplings(false);
+            check("missing reply carries total and permission", s.devMissing().get("total").getAsInt() >= ids.size() && s.devMissing().get("permitted").getAsBoolean(),
+                    s.devMissing().toString().substring(0, Math.min(300, s.devMissing().toString().length())));
+            check("Fix all counts the list", ("Fix all (" + ids.size() + ")").equals(s.devFixAllLabel()), s.devFixAllLabel());
+            shot("datawb-missing-1");
+            check("Edit on poppy clicks", s.devMissingClick("minecraft:poppy", false), "row not found");
+        });
+        afterReply(mc -> {
+            var s = wb(mc);
+            var d = s.devData();
+            check("Edit opens poppy", "minecraft:poppy".equals(str(d, "item")), String.valueOf(d.get("item")));
+            var b = d.getAsJsonObject("botany");
+            check("poppy has no crop now", b != null && b.getAsJsonArray("crops").isEmpty(), String.valueOf(b));
+            check("poppy suggestion is Botany Pots' generator (block poppy)", b != null && b.has("suggestion")
+                    && "minecraft:poppy".equals(str(b.getAsJsonObject("suggestion"), "block")), String.valueOf(b == null ? null : b.get("suggestion")));
+            check("Edit lands on the crop tab with our id", POPPY_CROP.toString().equals(s.devWriteId()), s.devWriteId());
+            shot("datawb-missing-2-edit");
+            s.devTab(3);
+            check("Fix on poppy clicks", s.devMissingClick("minecraft:poppy", true), "row not found");
+            check("Fix waits for the server", s.devWaiting(), "not waiting");
+        });
+        afterMissing(mc -> {
+            var s = wb(mc);
+            check("Fix reports one crop added", s.devStatus().startsWith("Added 1 crop"), s.devStatus());
+            serverCheck(mc, "server has the poppy crop", p -> p.server.getRecipeManager().byKey(POPPY_CROP).isPresent());
+            check("poppy crop file in " + defaultTarget, Files.isRegularFile(file(mc, defaultTarget, POPPY_CROP)), file(mc, defaultTarget, POPPY_CROP).toString());
+            var ids = s.devMissingIds();
+            check("poppy gone from the list", !ids.contains("minecraft:poppy"), ids.toString());
+            check("dandelion still listed", ids.contains("minecraft:dandelion"), ids.toString());
+            s.devMissingQuery("dandelion");
+            check("search narrows to dandelion", s.devMissingIds().equals(List.of("minecraft:dandelion")), s.devMissingIds().toString());
+            s.devMissingFixAll();
+            check("first Fix all press only arms", !s.devWaiting() && String.valueOf(s.devFixAllLabel()).startsWith("Confirm"), s.devFixAllLabel());
+            shot("datawb-missing-3-confirm");
+            s.devMissingFixAll();
+            check("second press sends", s.devWaiting(), "not waiting");
+        });
+        afterMissing(mc -> {
+            var s = wb(mc);
+            check("Fix all reports one crop added", s.devStatus().startsWith("Added 1 crop"), s.devStatus());
+            serverCheck(mc, "server has the dandelion crop", p -> p.server.getRecipeManager().byKey(DANDELION_CROP).isPresent());
+            check("dandelion gone (search still applied)", s.devMissingIds().isEmpty(), s.devMissingIds().toString());
+            s.devMissingQuery("");
+            check("no poppy or dandelion left", !s.devMissingIds().contains("minecraft:poppy") && !s.devMissingIds().contains("minecraft:dandelion"),
+                    s.devMissingIds().toString());
+            shot("datawb-missing-4-fixed");
+            s.devTab(2);
+        });
         afterRecipe(mc -> { });
         for (int scale = 2; scale <= 4; scale++) {
             final int gui = scale;
@@ -444,7 +509,13 @@ public final class DataWorkbenchCheck {
                 s.devTab(2);
                 check("GUI " + gui + " recipes layout fits", s.devLayoutProblems().isEmpty(), s.devLayoutProblems().toString());
             });
-            step(mc -> shot("datawb-gui" + gui + "-recipes"));
+            step(mc -> {
+                shot("datawb-gui" + gui + "-recipes");
+                var s = wb(mc);
+                s.devTab(3);
+                check("GUI " + gui + " missing layout fits", s.devLayoutProblems().isEmpty(), s.devLayoutProblems().toString());
+            });
+            step(mc -> shot("datawb-gui" + gui + "-missing"));
         }
         step(DataWorkbenchCheck::finish);
         NeoForge.EVENT_BUS.addListener(DataWorkbenchCheck::onTick);
@@ -502,6 +573,8 @@ public final class DataWorkbenchCheck {
                       event.replaceInput({ id: 'minecraft:torch' }, 'minecraft:stick', 'minecraft:blaze_rod')
                       event.remove({ id: 'minecraft:ladder' })
                       event.shapeless('minecraft:diamond', ['minecraft:dirt', 'minecraft:dirt']).id('kubejs:dirt_diamond')
+                      event.remove({ id: 'botanypots:minecraft/crop/poppy' })
+                      event.remove({ id: 'botanypots:minecraft/crop/dandelion' })
                     })
                     """, StandardCharsets.UTF_8);
         } catch (IOException e) {

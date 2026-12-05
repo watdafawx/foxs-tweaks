@@ -97,8 +97,21 @@ public final class BotanyPotsWorkbench {
                 .forEach(soilTags::add);
         out.add("soilTags", soilTags);
 
+        // Botany Pots' own generators first (what /botanypots debug missing seeds true true writes), else our guess.
+        JsonObject generated = null;
+
+        try {
+            generated = BotanyPotsMissing.generate(level, stack);
+        } catch (RuntimeException | LinkageError e) {
+            // Fall back to the guess below.
+        }
+
+        if (generated != null)
+            out.add("suggestion", generated);
+
         if (stack.getItem() instanceof BlockItem blockItem) {
-            out.add("suggestion", suggest(blockItem.getBlock(), stack.getItem()));
+            if (generated == null)
+                out.add("suggestion", suggest(blockItem.getBlock(), stack.getItem()));
             out.add("drops", previewDrops(level, blockItem.getBlock(), level.getSharedSpawnPos()));
         }
 

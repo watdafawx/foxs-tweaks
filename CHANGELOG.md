@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.88.0
+
+- Data Workbench, new *Missing* tab: lists every seed, flower and plant that does not grow in a Botany Pot yet (the same items Botany Pots' own `/botanypots debug missing seeds` finds, plus a check against custom crop types). Each row has *Fix* (add the suggested crop and reload) and *Edit* (open it in the Pot crop editor first). *Fix all* adds a crop for everything the list shows (search and the *Saplings* toggle apply), in one reload. Rows whose block drops nothing are marked, since that crop would harvest nothing.
+- Pot crop editor: the suggested crop now comes from Botany Pots' own crop generators (and those of its addons), so it matches what Botany Pots would write itself.
+
 ## 1.87.0
 
 - **Data Workbench** (new): press the *Open Data Workbench* key (unbound by default) on a held or hovered item, or run `/foxstweaks workbench [item]`, to see its tags, block tags, recipes that use or make it, and its Botany Pots status.

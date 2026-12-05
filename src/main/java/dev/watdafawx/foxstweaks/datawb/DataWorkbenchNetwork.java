@@ -12,6 +12,7 @@ import com.mojang.logging.LogUtils;
 
 import dev.watdafawx.foxstweaks.FoxsTweaks;
 import dev.watdafawx.foxstweaks.ServerConfig;
+import dev.watdafawx.foxstweaks.datawb.compat.BotanyPotsMissing;
 import dev.watdafawx.foxstweaks.datawb.compat.BotanyPotsWorkbench;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -40,6 +41,10 @@ public final class DataWorkbenchNetwork {
     public static final int SAVE_RECIPE = 6;
     public static final int REMOVE_RECIPE = 7;
     public static final int UNDO_RECIPE = 8;
+    public static final int MISSING_LIST = 9;
+    public static final int FIX_MISSING = 10;
+    /** Most crops one Fix all writes; a bigger batch is refused rather than half written. */
+    private static final int MAX_FIX = 2000;
     private static final long INSPECT_GAP_MS = 250;
     private static final Map<UUID, Long> LAST_INSPECT = new ConcurrentHashMap<>();
 
@@ -119,6 +124,8 @@ public final class DataWorkbenchNetwork {
                 case RECIPE_LIST -> recipeList(player, request);
                 case RECIPE_GET -> recipeGet(player, request);
                 case SAVE_RECIPE, REMOVE_RECIPE, UNDO_RECIPE -> recipeEdit(player, request);
+                case MISSING_LIST -> missingReply(player, null, true);
+                case FIX_MISSING -> fixMissing(player, request);
                 default -> {
                 }
             }
@@ -217,6 +224,164 @@ public final class DataWorkbenchNetwork {
                 reply(player, stack, false, what + ", but the reload failed (see server log).");
             else
                 reply(player, stack, true, what + " and reloaded.");
+        }));
+    }
+
+    // ---- missing crops ----
+
+    private static final Map<UUID, Long> LAST_SCAN = new ConcurrentHashMap<>();
+
+    /** The missing list, plus the outcome of a fix when {@code message} is set. A plain list request is rate limited. */
+    private static void missingReply(ServerPlayer player, JsonObject outcome, boolean limited) {
+        if (limited) {
+            long now = System.currentTimeMillis();
+            Long last = LAST_SCAN.put(player.getUUID(), now);
+
+            if (last != null && now - last < 1000)
+                return;
+        }
+
+        JsonObject out;
+
+        if (!ModList.get().isLoaded("botanypots")) {
+            out = new JsonObject();
+            out.addProperty("kind", "missing");
+            out.addProperty("error", "Botany Pots is not installed on the server.");
+        }
+        else
+            out = BotanyPotsMissing.list(player.serverLevel());
+
+        out.addProperty("permitted", DataWorkbench.mayEdit(player));
+        DataWorkbench.addTargets(out);
+
+        if (outcome != null)
+            outcome.entrySet().forEach(e -> out.add(e.getKey(), e.getValue()));
+
+        send(player, out);
+    }
+
+    private static void missingFail(ServerPlayer player, String message) {
+        JsonObject o = new JsonObject();
+        o.addProperty("ok", false);
+        o.addProperty("message", message);
+        missingReply(player, o, false);
+    }
+
+    /**
+     * Body {@code {target, items: [ids]}} or {@code {target, all: true, saplings}}. The server regenerates every crop
+     * itself (nothing from the client is written), skips items that stopped being missing, writes each at our own id
+     * ({@link BotanyPotsWorkbench#newCropId}) and reloads once.
+     */
+    private static void fixMissing(ServerPlayer player, Request request) {
+        if (!ModList.get().isLoaded("botanypots")) {
+            missingFail(player, "Botany Pots is not installed.");
+            return;
+        }
+
+        if (!DataWorkbench.mayEdit(player)) {
+            missingFail(player, "You need permission level " + ServerConfig.dataWorkbenchPermission() + " to save files.");
+            return;
+        }
+
+        if (DataWorkbench.isReloading()) {
+            missingFail(player, "A reload is still running; try again in a moment.");
+            return;
+        }
+
+        JsonObject body = body(request);
+        DataWorkbench.Target target = DataWorkbench.Target.byId(text(body, "target"));
+
+        if (target == null || !target.available()) {
+            missingFail(player, "That output is not available here.");
+            return;
+        }
+
+        var level = player.serverLevel();
+        java.util.List<net.minecraft.world.item.Item> items = new java.util.ArrayList<>();
+
+        if (body.has("all") && body.get("all").getAsBoolean()) {
+            boolean saplings = body.has("saplings") && body.get("saplings").getAsBoolean();
+
+            for (var item : BotanyPotsMissing.scan(level).keySet())
+                if (saplings || !BotanyPotsMissing.isSapling(item))
+                    items.add(item);
+        }
+        else if (body.has("items") && body.get("items").isJsonArray()) {
+            for (var e : body.getAsJsonArray("items")) {
+                ResourceLocation id = e.isJsonPrimitive() ? ResourceLocation.tryParse(e.getAsString()) : null;
+
+                if (id != null && net.minecraft.core.registries.BuiltInRegistries.ITEM.containsKey(id))
+                    items.add(net.minecraft.core.registries.BuiltInRegistries.ITEM.get(id));
+            }
+        }
+
+        if (items.isEmpty()) {
+            missingFail(player, "Nothing to fix.");
+            return;
+        }
+
+        if (items.size() > MAX_FIX) {
+            missingFail(player, items.size() + " crops is too many for one batch (max " + MAX_FIX + "); filter the list first.");
+            return;
+        }
+
+        var server = player.server;
+        int written = 0;
+        java.util.List<String> failed = new java.util.ArrayList<>();
+
+        for (var item : items) {
+            String itemId = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item).toString();
+            ItemStack stack = item.getDefaultInstance();
+
+            try {
+                if (!BotanyPotsMissing.stillMissing(level, item))
+                    continue;
+
+                JsonObject recipe = BotanyPotsMissing.generate(level, stack);
+
+                if (recipe == null) {
+                    failed.add(itemId + " (no generator)");
+                    continue;
+                }
+
+                String problem = BotanyPotsWorkbench.validate(level, recipe, stack);
+
+                if (problem != null) {
+                    failed.add(itemId + " (" + problem + ")");
+                    continue;
+                }
+
+                DataWorkbench.writeRecipe(server, target, BotanyPotsWorkbench.newCropId(stack), recipe);
+                written++;
+            } catch (Exception e) {
+                LOG.error("Data Workbench: fixing {} failed", itemId, e);
+                failed.add(itemId + " (file error, see server log)");
+            }
+        }
+
+        String what = "Added " + written + " crop" + (written == 1 ? "" : "s") + " (" + target.label + ")";
+        String fails = failed.isEmpty() ? "" : "; " + failed.size() + " skipped: " + String.join(", ", failed.subList(0, Math.min(5, failed.size())))
+                + (failed.size() > 5 ? ", ..." : "");
+
+        if (!failed.isEmpty())
+            LOG.warn("Data Workbench: missing-crop fix skipped {}", failed);
+
+        if (written == 0) {
+            missingFail(player, "Nothing written" + fails);
+            return;
+        }
+
+        LOG.info("Data Workbench: {} by {}", what, player.getGameProfile().getName());
+        int count = written;
+        DataWorkbench.reload(server).whenComplete((v, e) -> server.execute(() -> {
+            if (player.hasDisconnected())
+                return;
+
+            JsonObject o = new JsonObject();
+            o.addProperty("ok", e == null && failed.isEmpty());
+            o.addProperty("fixed", count);
+            o.addProperty("message", e != null ? what + ", but the reload failed (see server log)." : what + " and reloaded" + fails + ".");
+            missingReply(player, o, false);
         }));
     }
 
