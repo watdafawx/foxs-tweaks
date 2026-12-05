@@ -853,6 +853,12 @@ public final class Config {
                     "Only grows the range of holograms bigger than 1x; still capped by hologramRenderCap.")
             .defineInRange("hologramsRenderDistanceScale", 0.0, 0.0, 1.0);
 
+    public static final ModConfigSpec.BooleanValue HOLOGRAM_SCREEN_FX_WITH_SHADERS = BUILDER
+            .comment(
+                    "Draw hologram screen effects (gravity lens, shockwave, heat haze) while an Iris shader pack is on.",
+                    "They bend the pack's finished picture. Turn off if a pack shows artifacts around them.")
+            .define("hologramScreenFxWithShaders", true);
+
     static {
         BUILDER.pop();
     }
@@ -914,6 +920,10 @@ public final class Config {
 
     public static float hologramsRenderDistanceScale() {
         return SPEC.isLoaded() ? HOLOGRAMS_RENDER_DISTANCE_SCALE.get().floatValue() : 0.0F;
+    }
+
+    public static boolean hologramScreenFxWithShaders() {
+        return !SPEC.isLoaded() || HOLOGRAM_SCREEN_FX_WITH_SHADERS.get();
     }
 
     private Config() {

@@ -223,6 +223,7 @@
   "foxstweaks.configuration.hologramAudioMaxPerHologram": "Hologram Audio Modulations per Hologram",
   "foxstweaks.configuration.hologramRenderCap": "Hologram Render Cap",
   "foxstweaks.configuration.hologramsRenderDistanceScale": "Hologram Range Grows With Size",
+  "foxstweaks.configuration.hologramScreenFxWithShaders": "Hologram Screen Effects With Shader Packs",
   "foxstweaks.configuration.media": "Video Import",
   "foxstweaks.configuration.mediaFfmpegEnabled": "Video Import Enabled",
   "foxstweaks.configuration.mediaFfmpegPath": "ffmpeg Path",

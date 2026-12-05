@@ -391,8 +391,9 @@ neoForge {
         }
 
         // Same check with real Iris/Sodium (client/dev/HologramLensCheck#irisScenario): put iris + sodium (or sodium
-        // alone) in run-hologram-lens-iris/mods and BSL_v10.1.8.zip + ComplementaryReimagined_r5.10.zip in its
-        // shaderpacks/. Report foxstweaks-hologram-lens-iris-check.txt.
+        // alone) in run-hologram-lens-iris/mods and the packs listed in HologramLensCheck.PACKS (BSL, Complementary
+        // Reimagined/Unbound, Photon, Bliss; missing ones are skipped) in its shaderpacks/. Report
+        // foxstweaks-hologram-lens-iris-check.txt.
         hologramLensIrisCheck {
             client()
             gameDirectory = file('run-hologram-lens-iris')
