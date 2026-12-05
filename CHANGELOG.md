@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.97.0
+
+- **ExtendedAE Plus super machines take the ExtendedAE machines' cards.** The Super Crystal Assembler and Super Circuit
+  Cutter now accept every upgrade card the ExtendedAE Crystal Assembler / Circuit Cutter accept, with the same limits (read
+  from AE2's upgrade registry at startup), e.g. InsaneAE's Turbo, Overclock, Hypersonic and Warp acceleration cards and AE2
+  Overclocked's Capacity and Super Energy cards. AE2 Overclocked's Overclock and Parallel cards are left out by default:
+  the super machines ignore them. New config keys under Mod Integrations: `superMachineCards` (on/off) and
+  `superMachineCardsSkip` (cards not copied). A KubeJS script that already registers a card is respected (no duplicate
+  tooltip lines), so such a script can be removed.
+- **InsaneAE acceleration cards now speed up the super machines.** InsaneAE only ticks its own short list of machines
+  faster; `insaneAeBoostClasses` (Mod Integrations, default: Super Crystal Assembler and Super Circuit Cutter) adds more.
+  Measured over 200 ticks on the Super Crystal Assembler: Turbo about x14, Overclock about x96, Hypersonic and Warp about x192 (InsaneAE's
+  `machineTickBurst` cap, then limited by how fast the 64-item output slot is emptied). Restart after editing the list.
+
 ## 1.96.0
 
 - Tag bus editor: the tag picker no longer shows a leftover footer message (for example "'#' cannot be stored in a bus filter") from an earlier action.
