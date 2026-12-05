@@ -104,6 +104,8 @@ public class DataWorkbenchScreen extends Screen {
     private String recipeIdField = "";
     private int rTarget = -1;
     private net.minecraft.client.gui.components.MultiLineEditBox recipeBox;
+    /** The tab the widgets were last built for, so a rebuild only carries text focus across a tab switch for the item id box. */
+    private int focusTab;
     private int listX, listW, listTop, rx, rw, scriptsY;
 
     // Missing crops state.
@@ -803,15 +805,34 @@ public class DataWorkbenchScreen extends Screen {
     protected void rebuildWidgets() {
         String label = null;
         int cursor = 0;
+        boolean recipeFocused = recipeBox != null && getFocused() == recipeBox && recipeBox.isFocused();
+        int recipeCursor = 0;
+        boolean sameTab = focusTab == tab;
 
         if (getFocused() instanceof EditBox eb && eb.isFocused()) {
             label = eb.getMessage().getString();
             cursor = eb.getCursorPosition();
         }
 
+        if (recipeFocused) {
+            recipeCursor = recipeBox.textField.cursor();
+        }
+
         super.rebuildWidgets();
+        focusTab = tab;
+
+        // The multi-line recipe editor is not an EditBox: give it its focus and cursor back too.
+        if (recipeFocused && recipeBox != null) {
+            setFocused(recipeBox);
+            recipeBox.setFocused(true);
+            recipeBox.textField.seekCursor(net.minecraft.client.gui.components.Whence.ABSOLUTE, Math.min(recipeCursor, recipeBox.getValue().length()));
+        }
 
         if (label == null)
+            return;
+
+        // Another tab's "Search" box is not this one: only the item id box exists on every tab.
+        if (!sameTab && !label.equals("Item id"))
             return;
 
         for (var child : children()) {
@@ -827,6 +848,7 @@ public class DataWorkbenchScreen extends Screen {
 
     @Override
     protected void init() {
+        focusTab = tab;
         pw = Math.min(width - 16, 500);
         px = (width - pw) / 2;
         top = 6;
@@ -4798,6 +4820,30 @@ public class DataWorkbenchScreen extends Screen {
 
     public void devTab(int t) {
         setTab(t);
+    }
+
+    /** The text box with this label (its accessible name), or null. */
+    public EditBox devBox(String label) {
+        for (var child : children())
+            if (child instanceof EditBox eb && eb.getMessage().getString().equals(label))
+                return eb;
+
+        return null;
+    }
+
+    /** The multi-line recipe editor on the Recipes tab, or null. */
+    public net.minecraft.client.gui.components.MultiLineEditBox devRecipeBox() {
+        return recipeBox;
+    }
+
+    /** The same widget rebuild every server reply does. */
+    public void devRebuild() {
+        rebuildWidgets();
+    }
+
+    /** What the screen has focused (the focused child), or null. */
+    public net.minecraft.client.gui.components.events.GuiEventListener devFocused() {
+        return getFocused();
     }
 
     /** The market list once it has arrived (null while scanning). */
