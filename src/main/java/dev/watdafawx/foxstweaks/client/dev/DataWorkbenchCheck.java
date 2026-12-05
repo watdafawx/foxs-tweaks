@@ -201,6 +201,14 @@ public final class DataWorkbenchCheck {
 
         // Pack mode: with the TNP pack's coffee mods in run-datawb/mods, Croptopia's many seeds make c:seeds too big for the
         // vanilla suggestion steps, so only the real-pack steps run (copy the jars in for that run, take them out again after).
+        if (focusOnly(Minecraft.getInstance())) {
+            afterReply(mc -> check("focus mode: workbench opened", wb(mc).devData() != null, "no data"));
+            focusSteps();
+            step(DataWorkbenchCheck::finish);
+            NeoForge.EVENT_BUS.addListener(DataWorkbenchCheck::onTick);
+            return;
+        }
+
         if (packMode()) {
             afterReply(mc -> check("pack mode: workbench opened", wb(mc).devData() != null, "no data"));
             packSteps();
@@ -1111,6 +1119,183 @@ public final class DataWorkbenchCheck {
         compoundSteps();
         replaceSteps();
         blockSteps();
+    }
+
+    // ---- text box focus across widget rebuilds ----
+
+    /** A file {@code focus-only.flag} in the game dir runs just the focus cases (no Botany Pots work). */
+    private static boolean focusOnly(Minecraft mc) {
+        return Files.exists(mc.gameDirectory.toPath().resolve("focus-only.flag"));
+    }
+
+    private static Object capBox;
+
+    /** Real click on a widget, as the mouse would do it: focus follows through the screen. */
+    private static void clickBox(DataWorkbenchScreen s, net.minecraft.client.gui.components.AbstractWidget w) {
+        double x = w.getX() + 4;
+        double y = w.getY() + 4;
+        s.mouseClicked(x, y, 0);
+        s.mouseReleased(x, y, 0);
+    }
+
+    private static void typeChars(DataWorkbenchScreen s, String text) {
+        for (char c : text.toCharArray())
+            s.charTyped(c, 0);
+    }
+
+    private static void pressKey(DataWorkbenchScreen s, int key, int times) {
+        for (int i = 0; i < times; i++) {
+            s.keyPressed(key, 0, 0);
+            s.keyReleased(key, 0, 0);
+        }
+    }
+
+    private static boolean focusedIs(DataWorkbenchScreen s, Object w) {
+        return w != null && s.devFocused() == w && ((net.minecraft.client.gui.components.events.GuiEventListener) w).isFocused();
+    }
+
+    /** The box's text, cursor and focus are right, and it is (not) the box we held before the rebuild. */
+    private static void boxState(String name, DataWorkbenchScreen s, net.minecraft.client.gui.components.EditBox box, Object old, String text, int cursor) {
+        check(name + ": rebuild replaced the box", box != null && box != old, "same or missing box");
+        check(name + ": replacement is focused", focusedIs(s, box), "focused=" + s.devFocused());
+        check(name + ": text kept '" + text + "'", box != null && text.equals(box.getValue()), box == null ? "null" : "'" + box.getValue() + "'");
+        check(name + ": cursor kept at " + cursor, box != null && box.getCursorPosition() == cursor, box == null ? "null" : "cursor " + box.getCursorPosition());
+    }
+
+    private static void focusSteps() {
+        // 1. Item id box on the main tab, forced rebuilds mid-word, then an arrow key and an insert mid-text.
+        step(mc -> {
+            var s = wb(mc);
+            var b = s.devBox("Item id");
+            b.setValue("");
+            clickBox(s, b);
+            check("1 click focuses the item id box", focusedIs(s, b), "focused=" + s.devFocused());
+            typeChars(s, "minecraft:w");
+            s.devRebuild();
+            var nb = s.devBox("Item id");
+            boxState("1 item id after rebuild", s, nb, b, "minecraft:w", 11);
+            typeChars(s, "heat_seeds");
+            check("1 typed text continues in order", "minecraft:wheat_seeds".equals(nb.getValue()), nb.getValue());
+            pressKey(s, GLFW.GLFW_KEY_LEFT, 5);
+            s.devRebuild();
+            var nb2 = s.devBox("Item id");
+            boxState("1 item id mid-text after rebuild", s, nb2, nb, "minecraft:wheat_seeds", 16);
+            typeChars(s, "X");
+            check("1 insert lands at the kept cursor", "minecraft:wheat_Xseeds".equals(nb2.getValue()), nb2.getValue());
+            shot("datawb-focus-1-item");
+        });
+
+        // 2. Tab switch: the item id box exists on every tab, so it keeps focus through the switch.
+        step(mc -> {
+            var s = wb(mc);
+            var b = s.devBox("Item id");
+            b.setValue("");
+            clickBox(s, b);
+            typeChars(s, "min");
+            s.devTab(1);
+            var nb = s.devBox("Item id");
+            boxState("2 item id after tab 1", s, nb, b, "min", 3);
+            typeChars(s, "ecraft");
+            check("2 typing after the switch continues", "minecraft".equals(nb.getValue()), nb.getValue());
+            s.devTab(2);
+            var n2 = s.devBox("Item id");
+            boxState("2 item id after tab 2", s, n2, nb, "minecraft", 9);
+            s.devTab(0);
+            var n3 = s.devBox("Item id");
+            boxState("2 item id back on tab 0", s, n3, n2, "minecraft", 9);
+            typeChars(s, ":x");
+            check("2 text after three switches", "minecraft:x".equals(n3.getValue()), n3.getValue());
+            shot("datawb-focus-2-tabs");
+        });
+
+        // 3. A real server reply lands while the item id box is being typed in.
+        step(mc -> {
+            var s = wb(mc);
+            var b = s.devBox("Item id");
+            b.setValue("");
+            clickBox(s, b);
+            typeChars(s, "min");
+            s.devRecipeMode("search", "zzz");
+            capBox = s.devBox("Item id");
+            check("3 focus survives devRecipeMode's own rebuild", focusedIs(s, capBox), "focused=" + s.devFocused());
+            typeChars(s, "ec");
+        });
+        STEPS.add(new Step(() -> Minecraft.getInstance().screen instanceof DataWorkbenchScreen s && s.devRecipeList() != null && s.devBox("Item id") != capBox, mc -> {
+            var s = wb(mc);
+            var nb = s.devBox("Item id");
+            boxState("3 item id after a real reply", s, nb, capBox, "minec", 5);
+            typeChars(s, "raft");
+            check("3 typing after the reply continues", "minecraft".equals(nb.getValue()), nb.getValue());
+            shot("datawb-focus-3-reply");
+            nb.setValue("");
+            s.devRecipeMode("item", "");
+        }));
+
+        searchCase("4 Recipes search", 2, "Search", "wh", "ea");
+        if (market)
+            searchCase("5 Market search", 5, "Search", "wh", "ea");
+        searchCase("6 Tags search", 6, "Search tags", "wh", "ea");
+        searchCase("7 Broken search", 4, "Search", "wh", "ea");
+
+        // 8. A "Search" box on one tab must not steal focus on another tab that has a box with the same label.
+        step(mc -> {
+            var s = wb(mc);
+            s.devTab(2);
+            var b = s.devBox("Search");
+            clickBox(s, b);
+            check("8 recipes search focused", focusedIs(s, b), "focused=" + s.devFocused());
+            s.devTab(3);
+            var other = s.devBox("Search");
+            check("8 Missing tab's Search box is not focused by the switch", other != null && !focusedIs(s, other), "focused=" + s.devFocused());
+        });
+
+        // 9. The multi-line recipe editor (not an EditBox).
+        step(mc -> {
+            var s = wb(mc);
+            s.devTab(2);
+            var mb = s.devRecipeBox();
+            check("9 recipe editor exists", mb != null, "null");
+            clickBox(s, mb);
+            check("9 click focuses the recipe editor", focusedIs(s, mb), "focused=" + s.devFocused());
+            typeChars(s, "{\"a\":1}");
+            check("9 recipe text typed", "{\"a\":1}".equals(s.devRecipeText()), s.devRecipeText());
+            s.devRebuild();
+            var nm = s.devRecipeBox();
+            check("9 rebuild replaced the recipe editor", nm != null && nm != mb, "same or missing");
+            check("9 replacement recipe editor is focused", focusedIs(s, nm), "focused=" + s.devFocused());
+            check("9 recipe editor cursor kept at 7", nm != null && nm.textField.cursor() == 7, nm == null ? "null" : "cursor " + nm.textField.cursor());
+            typeChars(s, "2");
+            check("9 typing continues", "{\"a\":1}2".equals(nm.getValue()), nm.getValue());
+            pressKey(s, GLFW.GLFW_KEY_LEFT, 3);
+            s.devRebuild();
+            var nm2 = s.devRecipeBox();
+            check("9 mid-text cursor kept at 5", nm2 != null && nm2.textField.cursor() == 5 && focusedIs(s, nm2), nm2 == null ? "null" : "cursor " + nm2.textField.cursor() + " focused=" + s.devFocused());
+            typeChars(s, "Z");
+            check("9 insert lands at the kept cursor", "{\"a\":Z1}2".equals(nm2.getValue()), nm2.getValue());
+            shot("datawb-focus-9-recipe-editor");
+        });
+    }
+
+    /** Types into a tab's search box; its debounce asks the server and the reply rebuilds the widgets; then keeps typing. */
+    private static void searchCase(String name, int tab, String label, String first, String second) {
+        step(mc -> wb(mc).devTab(tab));
+        STEPS.add(new Step(() -> Minecraft.getInstance().screen instanceof DataWorkbenchScreen s && s.devBox(label) != null && !s.devWaiting(), mc -> {
+            var s = wb(mc);
+            var b = s.devBox(label);
+            clickBox(s, b);
+            check(name + ": click focuses the search box", focusedIs(s, b), "focused=" + s.devFocused());
+            typeChars(s, first);
+            capBox = b;
+        }));
+        STEPS.add(new Step(() -> Minecraft.getInstance().screen instanceof DataWorkbenchScreen s && s.devBox(label) != null && s.devBox(label) != capBox && !s.devWaiting(), mc -> {
+            var s = wb(mc);
+            var nb = s.devBox(label);
+            boxState(name + " after the reply rebuild", s, nb, capBox, first, first.length());
+            typeChars(s, second);
+            check(name + ": typing after the rebuild continues", (first + second).equals(nb.getValue()) && nb.getCursorPosition() == (first + second).length(),
+                    "'" + nb.getValue() + "' cursor " + nb.getCursorPosition());
+            shot("datawb-focus-" + name.charAt(0));
+        }));
     }
 
     private static boolean packMode() {
