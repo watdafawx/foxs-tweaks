@@ -258,7 +258,7 @@ public final class HologramTypedCheck {
                 creator().devNumberSliders("Size") >= 1 && creator().devNumberSliders("Height") >= 1,
                 "Size=" + creator().devNumberSliders("Size") + " Height=" + creator().devNumberSliders("Height")));
         typed("bar Size", "Size", 0, "2.5", () -> layer(1).scale(), 2.5, false, true);
-        typed("bar Size clamp", "Size", 0, "99", () -> layer(1).scale(), 8.0, true, true);
+        typed("bar Size clamp", "Size", 0, "99", () -> layer(1).scale(), HologramSpec.MAX_SCALE, true, true);
         typed("bar Size 2x", "Size", 0, "2x", () -> layer(1).scale(), 2.0, false, false);
         typed("bar Height", "Height", 0, "3", () -> layer(1).stretchY(), 3.0, false, true);
         add(2, () -> shot("typed-bar-s2.png"));

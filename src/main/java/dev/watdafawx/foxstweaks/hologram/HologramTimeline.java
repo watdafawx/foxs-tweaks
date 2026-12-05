@@ -57,7 +57,7 @@ public final class HologramTimeline {
             return switch (this) {
                 case OFFSET_X, OFFSET_Y, OFFSET_Z -> -16.0F;
                 case ROT_X, ROT_Y, ROT_Z -> -3600.0F;
-                case SCALE -> 0.05F;
+                case SCALE -> HologramSpec.MIN_LAYER_SCALE;
                 case VISIBLE, TINT -> 0.0F;
                 case EFFECT -> -720.0F;
                 case EFFECT_SPEED -> 0.05F;
@@ -68,7 +68,7 @@ public final class HologramTimeline {
             return switch (this) {
                 case OFFSET_X, OFFSET_Y, OFFSET_Z -> 16.0F;
                 case ROT_X, ROT_Y, ROT_Z -> 3600.0F;
-                case SCALE -> 8.0F;
+                case SCALE -> HologramSpec.MAX_SCALE;
                 case VISIBLE -> 1.0F;
                 case TINT -> 0xFFFFFF;
                 case EFFECT -> 720.0F;
@@ -219,6 +219,7 @@ public final class HologramTimeline {
     int[][] groupSlots;
     float[] values;
     float cullPad = -1.0F;
+    float cullScale = -1.0F;
 
     public HologramTimeline(float length, Mode mode, HologramEffect.Trigger start, List<Track> tracks) {
         this(length, mode, start, tracks, List.of());

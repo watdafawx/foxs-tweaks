@@ -131,6 +131,42 @@ its hologram looks identical. **Not verified**: capability/grid-backed state. AE
 lights reproducing is still open - that needs a networked AE2 setup to settle, and is the per-mod work this
 approach cannot avoid. Its casing builds, renders and draws through its own renderer.
 
+**Why a BE hologram ignores size.** Our pose (scale, rotation, offset) reaches a `BlockEntityRenderer` only as
+the `PoseStack` it is handed. Anything the renderer draws *through that pose* in `render` scales with the
+hologram. Some renderers draw nothing there: they record a position and draw later, in a world-level pass
+(`RenderLevelStageEvent`, a post shader) with their own fixed sizes. That deferred part keeps only the
+position. Example, Molecular Manipulator's `black_hole` (`CosmicSingularityBlock`): the block's render shape is
+`INVISIBLE` with an empty model; `CosmicSingularityRenderer.render` culls at 64 blocks, translates
+(0.5, 0.5, 0.5) and calls `CosmicSingularityPostRenderer.enqueue(pose, isWhiteHole, time, distSq)`, which
+forwards constant radii (core 0.3, field 1.25). At `AFTER_LEVEL`, `SingularityLensProjection.centerInViewSpace`
+transforms only the origin through the pose, so the translation survives and the matrix scale is never read.
+That is why the lens follows the hologram's position but never its size. (Its multiblock `SingularityRenderer`
+builds its own `localPose(PoseStack, BlockPos, Direction)` from the block pos, so inside a hologram it would be
+offset twice.) Nothing on our side can fix that without patching the other mod, which we don't do. Use our own
+screen-effect layers instead (`LENS`/`RIPPLE`/`HAZE`, see [Screen effects](hologram-media.md#screen-effect-layers-hologramhologramlens-clienthologramscreenfx)),
+which take the full hologram pose. Same test for any mod: if its BE renderer only enqueues a position, its size
+cannot follow ours.
+
+**Size limit: 32x.** `HologramSpec.MAX_SCALE` (32) is the one ceiling for root, group, part and timeline `SCALE`
+keys; `MIN_ROOT_SCALE` 0.25, `MIN_GROUP_SCALE` 0.1, `MIN_LAYER_SCALE` 0.05 are the floors. Records clamp in their
+compact constructors, so older saves (max 8) load unchanged, and a hostile 40 becomes 32. Stretch stays 0.1..8.
+Culling: `boxForRoot` scales with the root, and when a timeline keys `SCALE` above 1 the renderer pads the cull
+box by `maxBoxSize * (maxKeyedScale - 1)` (`HologramTimelineEval.maxKeyedScale`, cached in
+`HologramTimeline.cullScale`).
+
+**When a hologram disappears (`hologram/HologramRange`).** One rule for the renderer, the particle pass and the
+Creator tooltip. Distance is measured to the nearest point of the cull box shrunk per axis by `halfExtent / size`
+(`size` = root size x largest part size, group included). At 1x or smaller that is the centre, exactly the old rule,
+so old saves behave the same; at 32x it is 31/32 of the box, so standing in or next to a giant hologram never hides
+it. Holograms on an active path keep the full-box distance. Allowed range = `min(own range, hologramRenderCap)` x
+`1 + hologramsRenderDistanceScale * (size - 1)`, capped by `hologramRenderCap` again. Ranges: per-hologram 8..1024
+(`HologramSpec.MAX_RENDER_DISTANCE`, was 512), server `hologramsMaxRenderDistance` 16..1024 (default 256), client
+`hologramRenderCap` 16..1024 (default 256), client `hologramsRenderDistanceScale` 0..1 (default 0 = off). The editor's
+Range slider follows the server cap; its tooltip shows the effective range on this client
+(`HologramCreatorScreen#rangeTooltip`). Vanilla's far plane (render distance x 64 blocks) still clips anything
+beyond it. Checked in `runHologramLensCheck`: maths asserts, a 32x / range-16 hologram drawn from 3.6 blocks off
+its box edge (25 from its centre, which the old rule hid), hidden 60 blocks further, tooltip text.
+
 **Config**: server `hologramsEnabled`, `hologramsMaxPerDimension`, `hologramsMaxRenderDistance`; common
 `hologramRenderCap` (a client-side ceiling over every hologram's own range). All four need labels, which the
 config-check dev run asserts.

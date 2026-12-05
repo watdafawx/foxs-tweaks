@@ -54,6 +54,7 @@ public final class HologramClient {
 
     public static void init() {
         NeoForge.EVENT_BUS.addListener(HologramRenderer::onRenderLevel);
+        NeoForge.EVENT_BUS.addListener(HologramScreenFx::onRenderLevel);
         NeoForge.EVENT_BUS.addListener(HologramClient::onClientTick);
         // Before Create's own use-key handler (normal priority): it cancels the click whenever the look ray
         // touches a contraption block, which is exactly where a train's hologram is.
@@ -281,8 +282,11 @@ public final class HologramClient {
                 continue;
             if (spec.path() != null && spec.path().active())
                 box = spec.path().expand(box);
-            var centre = box.getCenter();
-            if (mc.player.distanceToSqr(centre) > (double) spec.renderDistance() * spec.renderDistance())
+            // Same rule as the renderer (hologram/HologramRange): nearest point of the size-grown box.
+            float size = dev.watdafawx.foxstweaks.hologram.HologramRange.sizeFactor(spec);
+            double range = dev.watdafawx.foxstweaks.hologram.HologramRange.allowed(spec.renderDistance(), size,
+                    dev.watdafawx.foxstweaks.Config.hologramRenderCap(), dev.watdafawx.foxstweaks.Config.hologramsRenderDistanceScale());
+            if (dev.watdafawx.foxstweaks.hologram.HologramRange.distSq(mc.player.position(), box, size) > range * range)
                 continue;
 
             Matrix4f rootMat = null;

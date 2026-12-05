@@ -380,6 +380,23 @@ public final class HologramTimelineEval {
         return pad;
     }
 
+    /**
+     * The largest keyed size (at least 1). {@link #cullPad} is absolute, so on its own a big part keyed up to 32x
+     * (content 32 times its static box) could still be culled while on screen; the renderer also grows the box by
+     * its own size times this.
+     */
+    public static float maxKeyedScale(HologramTimeline tl) {
+        if (tl.cullScale >= 0.0F)
+            return tl.cullScale;
+        float max = 1.0F;
+        for (Track t : tl.tracks())
+            if (t.prop() == Prop.SCALE)
+                for (Key k : t.keys())
+                    max = Math.max(max, Math.abs(k.value()));
+        tl.cullScale = max;
+        return max;
+    }
+
     /** Name of a property slot, for messages and the dev check. */
     public static String propName(int slot) {
         if (slot < PROPS)

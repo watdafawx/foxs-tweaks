@@ -59,6 +59,19 @@ public record HologramSpec(
     public static final int REVEAL_COUNT = 6;
     public static final int MAX_EFFECTS = 12;
 
+    /**
+     * Largest size of anything that has one: the whole hologram, a group, a part and a timeline SCALE key. One
+     * constant so the record constructors (every load, packet and save path goes through them), the editor's
+     * sliders, typed values, wheel and gizmo all agree. Was 8 until 1.94; raising it changes no saved value.
+     */
+    public static final float MAX_SCALE = 32.0F;
+    /** Smallest size of the whole hologram (a part goes down to 0.05, a group to 0.1). */
+    public static final float MIN_ROOT_SCALE = 0.25F;
+    public static final float MIN_GROUP_SCALE = 0.1F;
+    public static final float MIN_LAYER_SCALE = 0.05F;
+    /** Largest per-hologram range in blocks (was 512; ServerConfig repeats it as a literal). */
+    public static final int MAX_RENDER_DISTANCE = 1024;
+
     /** Clamps live in the canonical constructor so a hand-written packet cannot produce garbage. */
     public HologramSpec {
         offsetX = Mth.clamp(offsetX, -16.0F, 16.0F);
@@ -67,8 +80,8 @@ public record HologramSpec(
         yaw = Mth.wrapDegrees(yaw);
         pitch = Mth.wrapDegrees(pitch);
         roll = Mth.wrapDegrees(roll);
-        scale = Mth.clamp(scale, 0.25F, 8.0F);
-        renderDistance = Mth.clamp(renderDistance, 8, 512);
+        scale = Mth.clamp(scale, MIN_ROOT_SCALE, MAX_SCALE);
+        renderDistance = Mth.clamp(renderDistance, 8, MAX_RENDER_DISTANCE);
         appearRadius = Mth.clamp(appearRadius, 0.0F, 64.0F);
         appearSeconds = Mth.clamp(appearSeconds, 0.0F, 10.0F);
         appearStyle = Mth.clamp(appearStyle, 0, REVEAL_COUNT - 1);
@@ -203,6 +216,15 @@ public record HologramSpec(
                 this.enabled, this.renderDistance, this.owner, this.ownerName,
                 this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, this.layers, this.timeline,
                 contraption != null ? null : this.attach, this.path, contraption, this.bounds);
+    }
+
+    /** The whole hologram's size, clamped to {@link #MIN_ROOT_SCALE}..{@link #MAX_SCALE} by the constructor. */
+    public HologramSpec withScale(float newScale) {
+        return new HologramSpec(this.id, this.pos, this.offsetX, this.offsetY, this.offsetZ,
+                this.yaw, this.pitch, this.roll, newScale,
+                this.enabled, this.renderDistance, this.owner, this.ownerName,
+                this.appearRadius, this.appearSeconds, this.appearStyle, this.groups, this.layers, this.timeline,
+                this.attach, this.path, this.contraption, this.bounds);
     }
 
     public HologramSpec withPose(BlockPos newPos, float newOffsetX, float newOffsetY, float newOffsetZ,
@@ -530,6 +552,13 @@ public record HologramSpec(
                 halfZ = half;
                 minY = -0.05F;
                 maxY = 0.15F;
+            } else if (layer.kind().screenEffect()) {
+                // Screen effects bend the picture inside a ball of the field radius around the layer's centre (y 0.5).
+                float r = HologramLens.field(layer) + 0.05F;
+                halfX = r;
+                halfZ = r;
+                minY = 0.5F - r;
+                maxY = 0.5F + r;
             } else {
                 halfX = 0.55F;
                 halfZ = 0.55F;

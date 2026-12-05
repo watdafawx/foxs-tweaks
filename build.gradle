@@ -381,6 +381,24 @@ neoForge {
             systemProperty 'foxstweaks.hologramImageCheck', 'true'
         }
 
+        // Dev-only check of the 32x size limit and the screen-effect layers (client/dev/HologramLensCheck): lens vs a
+        // checker wall (pixel diffs near the ring, none far away or on front geometry), 1x/8x/32x, forced Iris off,
+        // codecs, Creator cards/inspector at GUI 2-4. Report in run-hologram-lens/.
+        hologramLensCheck {
+            client()
+            gameDirectory = file('run-hologram-lens')
+            systemProperty 'foxstweaks.hologramLensCheck', 'true'
+        }
+
+        // Same check with real Iris/Sodium (client/dev/HologramLensCheck#irisScenario): put iris + sodium (or sodium
+        // alone) in run-hologram-lens-iris/mods and BSL_v10.1.8.zip + ComplementaryReimagined_r5.10.zip in its
+        // shaderpacks/. Report foxstweaks-hologram-lens-iris-check.txt.
+        hologramLensIrisCheck {
+            client()
+            gameDirectory = file('run-hologram-lens-iris')
+            systemProperty 'foxstweaks.hologramLensIrisCheck', 'true'
+        }
+
         // Dev-only check of in-game animation trimming and the restyled picture library (client/dev/HologramTrimCheck):
         // imports a GIF longer than maxSeconds, trims to a middle range, verifies stored frames/duration/pixels on server,
         // checks explicit Trim + Cancel on a short GIF, and screenshots scales 2-4. Report in run-hologram-trim/.

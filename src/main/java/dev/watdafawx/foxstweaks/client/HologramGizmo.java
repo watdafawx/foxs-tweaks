@@ -554,7 +554,8 @@ final class HologramGizmo {
                 next = Math.max(snap, Math.rint(next / snap) * snap); // below one step, small parts scale freely
             // The target clamps to its own range (part 0.05, group 0.1, whole hologram 0.25); 0.25 here snapped a
             // 0.1x part up the moment it was touched.
-            this.curScale = Mth.clamp((float) next, 0.05F, 8.0F);
+            this.curScale = Mth.clamp((float) next, dev.watdafawx.foxstweaks.hologram.HologramSpec.MIN_LAYER_SCALE,
+                    dev.watdafawx.foxstweaks.hologram.HologramSpec.MAX_SCALE);
             target.setScale(this.curScale);
         }
     }

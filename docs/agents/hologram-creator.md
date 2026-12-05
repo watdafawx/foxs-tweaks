@@ -153,3 +153,17 @@ of `runHologramSimpleHCheck`.
 them; GUI 3/4 checks must set a 1920x1080 window (854x480 caps the GUI scale at 2) and assert the real scale.
 **Own GUI scale:** `client/HologramEditorScale` swaps `Window#setGuiScale` while an editor screen (`isEditor`, also used by `HologramCamera.isActive`) is open: `ScreenEvent.Opening` runs before the new screen lays out, and a tick check resizes after a window resize/options change. Pref `HologramEditorPrefs.guiScale` (`AUTO` = -1, 0 game, 1-4; NBT `editorScale`). Auto (`autoScale`) = the largest scale leaving >= 640x400 GUI px; it is the default only in production (`FMLLoader.isProduction()`), dev runs default to Game so the GUI 3/4 text-fit checks still run at 3/4. A new editor screen class must be added to `isEditor`. Checked in `runHologramCreatorCheck` (game 3, editor 2) and `runHologramSimpleHCheck` (autoScale values).
 **Names:** `HologramBlockNames.disambiguate` is the one place duplicate block names get "(wall)" or "(path)" (picker).
+
+**Size sliders (32x):** every size slider (root, part, group, in dock and drawer) maps through
+`HologramCreatorScreen.sizeToT`/`sizeFromT`: 0..35 % covers min..1x in 0.05 steps, 35..70 % covers 1..8x, 70..100 % is
+a log segment 8..32x in 0.5 steps, so fine sizes keep their resolution. `sizeWheel` steps 0.05 below 1x, 0.25 up to
+8x, 1 above. Typed values clamp to `HologramSpec.MAX_SCALE` (32). Checked in `runHologramLensCheck` (mapping, end
+points, monotonic, wheel) and `runHologramTypedCheck` (typed 99 -> 32).
+**Screen effects row:** under the add cards, a compact "SCREEN EFFECTS" row (Gravity lens, Shockwave, Heat haze) adds
+LENS/RIPPLE/HAZE parts at offsetY 0.5; its inspector is `renderScreenFxShape`. When `HologramScreenFx.disabledReason()`
+is set (Iris pack on, shader missing) both show it as one line (`devScreenFxNote()`). Dev helpers `devOpenAdd(boolean)`
+and `devHitRects(prefixes...)` (tooltip + rect, for overlap checks). See
+[Screen effects](hologram-media.md#screen-effect-layers-hologramhologramlens-clienthologramscreenfx).
+**Range tooltip:** the root Range slider's tooltip (`rangeTooltip`) shows the effective range on this client: own
+range, client cap, size growth (`hologramsRenderDistanceScale`), and that it is measured from the hologram's edge
+when it is bigger than 1x. See "When a hologram disappears" in [holograms.md](holograms.md).

@@ -120,7 +120,7 @@ public final class ServerConfig {
                     "The furthest a single hologram may be set to render from, in blocks. The editor's range",
                     "control is capped to this, so a player cannot make a giant hologram that every client in",
                     "the area has to draw from the far side of the map.")
-            .defineInRange("hologramsMaxRenderDistance", 256, 16, 512);
+            .defineInRange("hologramsMaxRenderDistance", 256, 16, 1024); // = HologramSpec.MAX_RENDER_DISTANCE (literal: no game classes in config init)
 
     public static final ModConfigSpec.IntValue HOLOGRAMS_EDIT_RANGE = BUILDER
             .comment(

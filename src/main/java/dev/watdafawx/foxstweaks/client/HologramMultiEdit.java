@@ -145,7 +145,8 @@ final class HologramMultiEdit {
     }
 
     private static boolean generated(HologramLayer.Kind kind) {
-        return kind == HologramLayer.Kind.FX || kind == HologramLayer.Kind.CIRCLE || kind == HologramLayer.Kind.PIXEL;
+        return kind == HologramLayer.Kind.FX || kind == HologramLayer.Kind.CIRCLE || kind == HologramLayer.Kind.PIXEL
+                || kind.screenEffect();
     }
 
     private static void pose(Change c, float bx, float by, float bz, float byaw, float bpitch, float broll, float bscale,

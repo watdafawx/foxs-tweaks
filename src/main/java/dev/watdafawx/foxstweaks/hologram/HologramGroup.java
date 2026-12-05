@@ -47,7 +47,7 @@ public record HologramGroup(
         yaw = Mth.wrapDegrees(yaw);
         pitch = Mth.wrapDegrees(pitch);
         roll = Mth.wrapDegrees(roll);
-        scale = Mth.clamp(scale, 0.1F, 8.0F);
+        scale = Mth.clamp(scale, HologramSpec.MIN_GROUP_SCALE, HologramSpec.MAX_SCALE);
         spin = Mth.clamp(spin, -360.0F, 360.0F);
         spinAxis = Mth.clamp(spinAxis, 0, 2);
         hover = Mth.clamp(hover, 0.0F, 4.0F);

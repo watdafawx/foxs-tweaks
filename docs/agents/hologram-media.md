@@ -93,3 +93,58 @@ refcounted by `AssetNetwork.imageUses`. The stored blob is **FTM1** (`ModelData`
   decode, 12 triangles drawn, and that the picture changes between two animation times. Report
   `run-hologram-model/foxstweaks-hologram-model-check.txt`. Uploads must be ≥ 1 s apart (server rate limit).
   Not verified: textured glb, skinned meshes in motion on screen, shader packs, GeckoLib-style rigs, large models.
+
+### Screen-effect layers (`hologram/HologramLens`, `client/HologramScreenFx`)
+
+Three layer kinds that bend what is behind them instead of drawing geometry: **LENS** ("Gravity lens", styles hole,
+white, glass), **RIPPLE** ("Shockwave", wave, pulse) and **HAZE** ("Heat haze", heat, mirage). Like FX/CIRCLE/PIXEL
+they store only an id (the style) and string props, so they need no upload and work on any server; an older build
+skips the unknown kind name in `HologramLayer.listFromTag` and loads the rest of the hologram.
+
+- **Data** (`HologramLens`): keys core, field, strength, halo, color, rot, pulse, speed. `range(key)` is the one clamp
+  used by the record (`normalize`, called from the `HologramLayer` constructor) and by the Creator sliders; unknown
+  keys pass through, unparsable and non-finite values are dropped, so a hostile save cannot put a huge radius into
+  every viewer's shader. Radii are in blocks before scale; the effect sits at the part's local (0, 0.5, 0) and
+  follows root, group and part size, spin and position. `field(layer)` is the reach used for the cull box
+  (`HologramSpec.boxForRoot`).
+- **Render** (`HologramScreenFx`): the hologram pass only records each effect (`submit`, between
+  `beginCollect`/`endCollect` around `renderPass`). At `AFTER_LEVEL` (after Fabulous' composite, before the hand) it
+  projects the nearest 4, copies main colour + depth into a scratch `TextureTarget` with two framebuffer blits and
+  draws one NDC quad per effect with core shader `foxstweaks:hologram_distort` (`assets/foxstweaks/shaders/core/`,
+  original GLSL, registered in `RegisterShadersEvent` from `FoxsTweaks`' client block). Lens: point-mass deflection
+  (bend ~ field^2 / r), black core, photon ring and glow, optional swirl; white style pushes outward. Ripple:
+  gaussian-derivative push in 1 or 3 rings. Haze: rising value noise. Depth: depth is linearised with `m22`/`m32`
+  of the projection; geometry in front of the effect is left alone, and a bent sample that lands on it falls back to
+  the pixel's own colour, so nothing in front gets smeared in. The effect fades out when the camera comes within
+  ~field of it (the projected radius would cover the screen).
+- **Never crash**: a shader that fails to load leaves `shader` null and the effects off (one log line); any exception
+  while drawing is logged once and the frame is left as it was. If the depth blit fails (another mod changed the main
+  target's depth format) the effects ignore occlusion (`devDepthOk()`).
+- **Iris**: off while an Iris shader pack is active (`IrisState.shadersActive()`): packs replace the main target and
+  composite after this stage. `disabledReason()` is shown in the Creator (add cards; inspector, wrapped). Tested with
+  real Iris 1.8.14 + Sodium 0.8.13 and BSL 10.1.8 / Complementary Reimagined r5.10 (`runHologramLensIrisCheck`):
+  detection true, effects skipped, no GL error, scene normal, effects back once shaders are off. With the dev-only
+  `devIgnoreIris` flag the pass also drew correctly under both packs (depth copy fine, no GL error, ring and bend
+  right; pack fog/bloom then apply before it, so the ring looks flatter). Default stays off: other packs and
+  settings (TAA, different depth formats, packs that composite later) were not tested.
+- **Creator**: a compact "SCREEN EFFECTS" row under the add cards (`SCREEN_CARDS`, tooltips "Add: <title> - ..."),
+  `renderScreenFxShape` for the inspector (style chips, Core / Field / Strength / Ring glow / Colour / Swirl / Speed
+  / Pulse, per kind), the change chip cycles styles. Command-free: added only through the Creator or `devAddLayer`.
+- **Adding a kind**: enum constant in `HologramLayer.Kind` (make `screenEffect()` true), styles/defaults/ranges in
+  `HologramLens`, a branch in the fragment shader keyed by `LensB.w = kind * 4 + style`, the kind index in
+  `HologramScreenFx.draw`, a card in `SCREEN_CARDS`, the exhaustive switches the compiler lists.
+- **Dev check**: `build.bat runHologramLensCheck` (game dir `run-hologram-lens/`, no extra mods, run on rig with
+  `-Wait`). Checker wall + red pillar in front of a lens: frames without and with the lens are diffed around the
+  projected centre (ring changes, core black, nothing far away, pillar untouched); ripple and haze; 1x/8x/32x from 40
+  blocks against a big far wall (field px x distance ratio 8 and 4, bent area grows, cull box covers 32x); forced Iris flag (nothing drawn,
+  frame equals the no-lens frame, notice shown); codecs (round trip, unknown kind skipped, hostile props clamped,
+  32x clamps, timeline keys, slider mapping); Creator cards and inspector at GUI 2/3/4 (text fits, no overlap,
+  clicking a card adds the layer). Report `run-hologram-lens/foxstweaks-hologram-lens-check.txt`, screenshots in
+  `run-hologram-lens/screenshots/`. Not verified: Iris pack actually on (only the forced flag), other post-processing
+  mods, Fabulous graphics, more than 4 effects at once.
+- **Iris/Sodium dev check**: `build.bat runHologramLensIrisCheck` (game dir `run-hologram-lens-iris/`, gitignored). Copy
+  `iris-neoforge-*.jar` + `sodium-neoforge-*.jar` into its `mods/` (Sodium alone for the Sodium-only run),
+  `BSL_v10.1.8.zip` + `ComplementaryReimagined_r5.10.zip` into `shaderpacks/`, and `config/iris.properties` with
+  `enableShaders=false` + `shaderPack=BSL_v10.1.8.zip`. The check switches packs itself (`Iris.getIrisConfig()` +
+  `Iris.reload()`, nested `IrisCtl` so Iris classes load only when present). Report
+  `foxstweaks-hologram-lens-iris-check.txt`. Sodium alone: lens draws, depth copy works, no GL error, same diffs pass.
