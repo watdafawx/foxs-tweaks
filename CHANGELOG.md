@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.101.0
+
+- **Holograms behind glass and water.** Stained glass, ice and water no longer hide a hologram behind them. Opaque and cutout hologram parts (blocks, text signs, fullbright blocks, structures, models) now draw before the world's translucent pass, so the glass or water tints them like anything else. Translucent parts (glass-block holograms, FX, images) still draw afterwards and stay hidden behind stained glass and water as before. Shader packs (Iris) are unchanged: they already showed holograms through glass.
+- **Tick Monitor** (upgraded from Entity Monitor; keybinding *Open Tick Monitor*, commands `/foxstweaks ticks` and `/foxstweaks entities`):
+  - **General tick profiling tabs**: added **Overview** (TPS, average/max MSPT, stacked 50 ms tick-budget bar split across Entities, Block Entities, Random Ticks, Scheduled Ticks, Chunks & Spawning, and Other, plus per-dimension breakdown), **Block Entities** (per type and per chunk), and combined **Chunks** alongside **Entities**. All hooks remain off unless a monitor screen is open (one volatile check when closed), use `require = 0` + `try/finally`, and accumulate thread-safely.
+  - **Stable rows (Freeze by default)**: rows stay in place while values smooth and update live; rows that drop out grey out with a `gone` tag and new rows append at the bottom with `+new`. Press **Re-sort** to refresh ordering or toggle **Freeze / Live**. Scroll position, fold state, and hover stay steady across scans.
+  - **Better Kill UX**: per-row **Kill** turns into **Confirm?** in place (fixed width, shrinking countdown bar, `Esc` or click-away cancels) with zero row shift; **Kill all** opens a confirmation popup listing estimated count, `Keep named` state, and affected entity types.
+  - **Dimension tab strip**: replaced the plain buttons with a colored dimension chip strip (`All`, Overworld, Nether, End, modded dims) showing live ms per dimension and scrolling cleanly at GUI scales 2–4.
+  - **In-world Find & Tp highlights**: per-row **Find** draws a 15-second Sodium/Iris-safe 3D highlight without teleporting (chunk column + beacon beam + floating label for chunks, glowing outlines for up to 64 entities/block entities + beacon beam for types); **Tp** teleports across dimensions and highlights on arrival. Clear anytime via the **Clear** pill or `/foxstweaks ticks clear`.
+  - **Network**: bumped the optional Entity/Tick Monitor channel from version `"1"` to `"2"`.
+
 ## 1.100.0
 
 - Holograms can give light. Two ways, both in the Creator:
