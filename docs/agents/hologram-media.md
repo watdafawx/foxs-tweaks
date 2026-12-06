@@ -133,18 +133,22 @@ skips the unknown kind name in `HologramLayer.listFromTag` and loads the rest of
   (CRT scanlines). Vortex: angular swirl with arms; timewarp adds chroma. Chroma: burst rays / tear bands. Glitch:
   time-stepped slice or block offsets, blocks posterize to 3 levels. Kaleido: wedge mirror around the centre; portal
   is a tunnel (repeating zoom rings) with a coloured rim. Pixelate: cell snap; crt adds bulge, scanlines and a small
-  RGB split. The 1.100.0 kinds (shader kinds 11..17): Shimmer = rising sine waves (forge adds a warm bottom glow);
-  Caustics = blue-green multiply tint + wobble + moving caustic light (deep adds fog); Scanner = night: gain, grain,
+  RGB split. The 1.100.0 kinds (shader kinds 11..17): Shimmer = noise and bands that scroll UP, warp strongest at the bottom of the field (forge adds a warm bottom glow);
+  Caustics = saturated water multiply tint (colour pushed away from grey) + wobble + sharp bright light lines (pow 7, x3.2) (deep adds fog); Scanner = night: gain, grain,
   vignette, scanlines, 8-tap bloom, a sweep bar; thermal reuses `heatPalette` with a different look from Colour zone's;
-  Rain = two `dropLayer`s (big sliding drops with trails, tiny static ones) flip the picture inside each drop plus a
-  light blur and rim light; Shield = exact sphere maths (focal = field x projection / R, contact line where geometry
+  Rain = `slideDrops` (cells 3 widths tall: a drop with a long wobbling trail above it; the trail is a narrow lens that
+  mirrors a sliver of the picture; downpour = more, bigger, 2.4x faster) + `staticDrops` (small, swell and shrink), both
+  returning a `Drop` (off, mask, glint, dark lower edge), plus a light blur; Shield = exact sphere maths (focal = field x projection / R, contact line where geometry
   cuts the sphere, hex or energy shell, ring wave from `Pulse`, fresnel rim) with its own exact depth margin (the
   sphere's front, narrow band) instead of the capped margin, so walls in front stay clear and the contact line follows
   the geometry; Lightning = hash12-timed strikes every Gap time units (flash fades in ~0.5), storm darkens between
   flashes and adds a bolt, deterministic from the clock (`HologramScreenFx.devSeconds` pins it for checks); VHS =
-  tracking bands, colour bleed, jitter line, grain, desaturation; anaglyph = depth-dependent red/cyan split (green is
-  taken from the blue tap, `acc.ana`). New `Acc` fields: `mulCol`/`mulAmt` (multiply tint), `gain`, `bloom`/`bloomR`,
-  `grain`/`grainT`, `desat`, `vig`, `ana`. Depth: depth is linearised with `m22`/`m32`
+  tracking bands, colour bleed (`acc.bleed`: main() reads red and blue from the left, farther where the picture read is
+  brighter, depth-checked, so they smear right of bright things), tape-noise bands crawling up, a thick wobbling jitter
+  line that shoves the picture sideways, grain, desaturation; anaglyph = red/cyan split = clamp(effect distance /
+  fragment distance, 0..2) x strength (nearer = wider, far = none, no constant offset; a flat wall splits by its
+  distance, ground gets wider fringes toward you; green is taken from the blue tap, `acc.ana`). New `Acc` fields: `mulCol`/`mulAmt` (multiply tint), `gain`, `bloom`/`bloomR`,
+  `grain`/`grainT`, `desat`, `vig`, `ana`, `bleed`. Depth: depth is linearised with `m22`/`m32`
   of the projection; geometry in front of the effect is left alone, and a bent sample that lands on it falls back to
   the pixel's own colour, so nothing in front gets smeared in. "In front" = nearer than the centre minus a margin:
   the front of the effect's ball at that pixel, **capped at clamp(0.35 x field blocks, 0.5, 1.5)**. Up to 1.98 the
