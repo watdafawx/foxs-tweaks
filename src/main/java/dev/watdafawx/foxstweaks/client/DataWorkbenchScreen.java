@@ -125,6 +125,14 @@ public class DataWorkbenchScreen extends Screen {
     private static String marketCat = "auto";
     private static String marketPay = "minecraft:emerald";
     private static int marketCount = 1;
+    /** "plants" (candidates found through tags and pot crops) or "any" (the whole item registry). */
+    private static String marketScope = "plants";
+    /** Any scope: rows asked of the server (grows by a page when the list is scrolled to its end). */
+    private int mkLimit = 100;
+    /** Any scope: the item listed first (the inspected or held one). */
+    private String mkFirst = "";
+    private boolean mkSeeded;
+    private Button mkHeld;
     private JsonObject market;
     private boolean marketWaiting;
     private String mkQuery = "";
@@ -338,7 +346,9 @@ public class DataWorkbenchScreen extends Screen {
             }
 
             // An answer to a list the player has left (mode switched while it was in flight): ask for the current one.
-            if (json.has("mode") && !str(json, "mode", "").equals(marketMode)) {
+            // (A plain list also has to be for the search now in the box; a write's reply is kept, it carries the message.)
+            if (json.has("mode") && (!str(json, "mode", "").equals(marketMode) || !str(json, "scope", "plants").equals(marketScope)
+                    || !json.has("message") && !str(json, "query", "").equals(mkQuery.trim()))) {
                 market = null;
                 requestMarket();
                 return;
@@ -1151,6 +1161,10 @@ public class DataWorkbenchScreen extends Screen {
     private void setTab(int t) {
         tab = t;
         lastTab = t;
+
+        if (t == TAB_MARKET)
+            marketPrefill();
+
         rebuildWidgets();
     }
 
@@ -2185,9 +2199,86 @@ public class DataWorkbenchScreen extends Screen {
 
         marketWaiting = true;
         JsonObject body = new JsonObject();
+        marketSearchBody(body);
+        PacketDistributor.sendToServer(new DataWorkbenchNetwork.Request(DataWorkbenchNetwork.MARKET_LIST, ItemStack.EMPTY, body.toString()));
+    }
+
+    private static boolean mkAny() {
+        return marketScope.equals("any");
+    }
+
+    /** Mode, search and (Any scope) scope, row cap, first item and the ids whose display name matches, which a dedicated server cannot see. */
+    private void marketSearchBody(JsonObject body) {
         body.addProperty("mode", marketMode);
         body.addProperty("query", mkQuery.trim());
-        PacketDistributor.sendToServer(new DataWorkbenchNetwork.Request(DataWorkbenchNetwork.MARKET_LIST, ItemStack.EMPTY, body.toString()));
+
+        if (!mkAny())
+            return;
+
+        body.addProperty("scope", "any");
+        body.addProperty("limit", mkLimit);
+
+        if (!mkFirst.isEmpty())
+            body.addProperty("first", mkFirst);
+
+        JsonArray extra = nameMatches(mkQuery);
+
+        if (!extra.isEmpty())
+            body.add("extra", extra);
+    }
+
+    private static List<net.minecraft.world.item.Item> nameItems = List.of();
+    private static String[] nameHay = new String[0];
+    private static int nameSize = -1;
+
+    /** Up to 200 item ids whose id or display name has every word of {@code query}; the display names are built once per registry size. */
+    private static JsonArray nameMatches(String query) {
+        JsonArray out = new JsonArray();
+
+        if (query.isBlank())
+            return out;
+
+        if (nameSize != BuiltInRegistries.ITEM.size()) {
+            List<net.minecraft.world.item.Item> items = new ArrayList<>();
+            List<String> hay = new ArrayList<>();
+
+            for (net.minecraft.world.item.Item item : BuiltInRegistries.ITEM) {
+                if (item == net.minecraft.world.item.Items.AIR)
+                    continue;
+
+                String name;
+
+                try {
+                    name = new ItemStack(item).getHoverName().getString();
+                } catch (RuntimeException e) {
+                    name = "";
+                }
+
+                items.add(item);
+                hay.add((BuiltInRegistries.ITEM.getKey(item) + " " + name).toLowerCase(Locale.ROOT));
+            }
+
+            nameItems = items;
+            nameHay = hay.toArray(new String[0]);
+            nameSize = BuiltInRegistries.ITEM.size();
+        }
+
+        String[] words = query.toLowerCase(Locale.ROOT).trim().split("\\s+");
+
+        for (int i = 0; i < nameItems.size() && out.size() < 200; i++) {
+            boolean all = true;
+
+            for (String w : words)
+                if (nameHay[i] == null || !nameHay[i].contains(w)) {
+                    all = false;
+                    break;
+                }
+
+            if (all)
+                out.add(BuiltInRegistries.ITEM.getKey(nameItems.get(i)).toString());
+        }
+
+        return out;
     }
 
     /** What the Inspect reply says about the market: {@code {sold, recipe?, category}}, null without FFB. */
@@ -2259,6 +2350,10 @@ public class DataWorkbenchScreen extends Screen {
         if (mkSold() || market == null)
             return 0;
 
+        // Any scope: the server counts what matches and is unsold (the list shows one page of it).
+        if (mkAny())
+            return market.has("unsoldTotal") ? market.get("unsoldTotal").getAsInt() : 0;
+
         return mkQuery.isBlank() && market.has("total") ? market.get("total").getAsInt() : marketRows().size();
     }
 
@@ -2284,6 +2379,7 @@ public class DataWorkbenchScreen extends Screen {
             case "sapling" -> "Sapling";
             case "flower" -> "Flower";
             case "mushroom" -> "Mushroom";
+            case "item" -> "Any item";
             default -> src;
         };
     }
@@ -2314,20 +2410,31 @@ public class DataWorkbenchScreen extends Screen {
 
     private void initMarket() {
         int y = contentTop;
-        int modeW = 62, outW = 66, refW = 52;
-        int searchW = Math.max(60, pw - modeW - outW - refW - 6);
-        double k = Math.min(1.0, (pw - searchW - 6) / (double) (modeW + outW + refW));
+        if (!mkSeeded) {
+            mkSeeded = true;
+            marketPrefill();
+        }
+
+        int modeW = 62, outW = 66, refW = 52, scopeW = 48, heldW = 40;
+        int fixedW = modeW + outW + refW + scopeW + heldW;
+        int searchW = Math.max(60, pw - fixedW - 10);
+        double k = Math.min(1.0, (pw - searchW - 10) / (double) fixedW);
         modeW = (int) (modeW * k);
         outW = (int) (outW * k);
-        refW = pw - searchW - 6 - modeW - outW;
+        scopeW = (int) (scopeW * k);
+        heldW = (int) (heldW * k);
+        refW = pw - searchW - 10 - modeW - outW - scopeW - heldW;
 
         EditBox search = new EditBox(font, px, y, searchW, 18, Component.literal("Search"));
         search.setMaxLength(100);
         search.setValue(mkQuery);
         search.setHint(Component.literal("filter by name or id").withStyle(ChatFormatting.DARK_GRAY));
         search.setResponder(v -> {
-            if (!v.equals(mkQuery))
+            if (!v.equals(mkQuery)) {
                 mkQueryTicks = 8;
+                mkLimit = MARKET_PAGE;
+                mkFirst = "";
+            }
 
             mkQuery = v;
             mkScroll = 0;
@@ -2336,18 +2443,49 @@ public class DataWorkbenchScreen extends Screen {
         addRenderableWidget(search);
         int x = px + searchW + 2;
 
-        addRenderableWidget(Button.builder(Component.literal(fit(mkSold() ? "Sold" : "Unsold", modeW - 6)), b -> {
-                    marketMode = mkSold() ? "unsold" : "sold";
+        addRenderableWidget(Button.builder(Component.literal(fit(mkAny() ? "Any item" : "Plants", scopeW - 6)), b -> {
+                    marketScope = mkAny() ? "plants" : "any";
+
+                    if (!mkAny() && marketMode.equals("all"))
+                        marketMode = "unsold";
+
                     market = null;
                     mkScroll = 0;
+                    mkLimit = MARKET_PAGE;
+                    mkArmedUntil = 0;
+                    marketPrefill();
+                    rebuildWidgets();
+                }).bounds(x, y, scopeW, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(mkAny()
+                        ? "Searching every item in the game. Click to go back to plants only."
+                        : "Showing plants only (Botany Pots crop inputs and the seed, crop, sapling, flower and mushroom tags). Click to search every item in the game.")))
+                .build());
+        x += scopeW + 2;
+
+        addRenderableWidget(Button.builder(Component.literal(fit(mkSold() ? "Sold" : marketMode.equals("all") ? "All" : "Unsold", modeW - 6)), b -> {
+                    marketMode = mkSold() ? "unsold" : mkAny() && marketMode.equals("unsold") ? "all" : mkAny() && marketMode.equals("all") ? "sold" : "sold";
+                    market = null;
+                    mkScroll = 0;
+                    mkLimit = MARKET_PAGE;
                     mkArmedUntil = 0;
                     rebuildWidgets();
                 }).bounds(x, y, modeW, 18)
                 .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(mkSold()
                         ? "Showing what the market sells now. Click to list what it does not sell yet."
+                        : marketMode.equals("all")
+                        ? "Showing every match, unsold first, then what the market sells (marked Sold). Click to list only what it sells."
+                        : mkAny() ? "Showing items the market does not sell yet. Click to also show what it sells."
                         : "Showing plants the market does not sell yet (Botany Pots crop inputs and the seed, crop, sapling, flower and mushroom tags). Click to list what it sells now.")))
                 .build());
         x += modeW + 2;
+
+        mkHeld = Button.builder(Component.literal(fit("Held", heldW - 6)), b -> marketHeld()).bounds(x, y, heldW, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
+                        "Find the item in your hand in the list (Any item scope), to sell it.")))
+                .build();
+        mkHeld.active = heldStack() != null;
+        addRenderableWidget(mkHeld);
+        x += heldW + 2;
 
         JsonObject t = mkCurrentTarget();
         Button out = Button.builder(Component.literal(fit(t == null ? "-" : str(t, "label", "?"), outW - 6)), b -> {
@@ -2440,6 +2578,56 @@ public class DataWorkbenchScreen extends Screen {
         mkListTop = y + 24;
     }
 
+    private static final int MARKET_PAGE = 100;
+
+    /** The item in the player's hand (main, else off hand), or null. */
+    private static ItemStack heldStack() {
+        var player = Minecraft.getInstance().player;
+
+        if (player == null)
+            return null;
+
+        ItemStack held = player.getMainHandItem().isEmpty() ? player.getOffhandItem() : player.getMainHandItem();
+        return held.isEmpty() ? null : held;
+    }
+
+    /**
+     * Any scope with an empty search: the inspected item's name goes in the box and the item is listed first, so
+     * the tab opens on the thing the player was looking at.
+     */
+    private void marketPrefill() {
+        if (!mkAny() || !mkQuery.isBlank() || stack == null || stack.isEmpty())
+            return;
+
+        mkQuery = stack.getHoverName().getString();
+        mkFirst = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+        mkScroll = 0;
+        market = null;
+    }
+
+    /** "Held": switches to the Any scope, searches the held item's name and lists it first (shown even when it is already sold). */
+    private void marketHeld() {
+        ItemStack held = heldStack();
+
+        if (held == null) {
+            setStatus("Hold an item first.", false);
+            return;
+        }
+
+        marketScope = "any";
+
+        if (marketMode.equals("unsold"))
+            marketMode = "all";
+
+        mkQuery = held.getHoverName().getString();
+        mkFirst = BuiltInRegistries.ITEM.getKey(held.getItem()).toString();
+        mkScroll = 0;
+        mkLimit = MARKET_PAGE;
+        mkArmedUntil = 0;
+        market = null;
+        rebuildWidgets();
+    }
+
     private void marketAddAllClicked() {
         if (!mkArmed()) {
             mkArmedUntil = System.currentTimeMillis() + 4000;
@@ -2453,11 +2641,15 @@ public class DataWorkbenchScreen extends Screen {
         List<JsonObject> rows = marketRows();
 
         // Typed ids stay under the 32 KiB packet cap up to a few hundred rows; past that the server applies the same search itself.
-        if (mkQuery.isBlank() || rows.size() > 400)
+        // Any scope: the list is one page of a longer one, so only a list that holds everything is sent as ids.
+        List<JsonObject> unsoldRows = rows.stream().filter(r -> !r.has("recipe")).toList();
+        boolean whole = !mkAny() || unsoldRows.size() >= marketAddCount();
+
+        if (!whole || mkQuery.isBlank() || unsoldRows.size() > 400)
             body.addProperty("all", true);
         else {
             JsonArray ids = new JsonArray();
-            rows.forEach(r -> ids.add(str(r, "item", "")));
+            unsoldRows.forEach(r -> ids.add(str(r, "item", "")));
             body.add("items", ids);
         }
 
@@ -2505,8 +2697,7 @@ public class DataWorkbenchScreen extends Screen {
 
         body.addProperty("target", str(t, "id", ""));
         // The reply is a fresh market list; asking for the Market tab's own mode and search keeps it valid there.
-        body.addProperty("mode", marketMode);
-        body.addProperty("query", mkQuery.trim());
+        marketSearchBody(body);
         String json = withReload(body).toString();
 
         if (json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MAX_RECIPE_BYTES) {
@@ -2585,13 +2776,21 @@ public class DataWorkbenchScreen extends Screen {
         int visible = marketVisible();
         mkScroll = Math.max(0, Math.min(mkScroll, rows.size() - visible));
 
+        // Any scope: the server sends one page; reaching the end of it asks for the next (the reply keeps the scroll position).
+        if (mkAny() && market != null && !marketWaiting && !waiting && mkRetryTicks <= 0 && mkQueryTicks <= 0 && !market.has("error")
+                && market.has("total") && market.getAsJsonArray("rows").size() < market.get("total").getAsInt()
+                && market.getAsJsonArray("rows").size() >= mkLimit && mkScroll + visible >= rows.size() - 1 && mkLimit < 1000) {
+            mkLimit = Math.min(1000, market.getAsJsonArray("rows").size() + MARKET_PAGE);
+            requestMarket();
+        }
+
         if (market == null)
             g.drawString(font, marketWaiting || mkRetryTicks > 0 ? "Scanning the recipes..." : "Nothing scanned yet.", px + 2, mkListTop + 2, 0xA0A0A0);
         else if (market.has("error"))
             g.drawString(font, fit(str(market, "error", ""), pw - 4), px + 2, mkListTop + 2, 0xFF8080);
         else if (rows.isEmpty())
             g.drawString(font, fit(!mkQuery.isBlank() ? "No match. Clear the search."
-                    : mkSold() ? "The market sells nothing yet." : "Nothing left to add: every plant found is already sold.", pw - 4), px + 2, mkListTop + 2, 0xA0E0A0);
+                    : mkSold() ? "The market sells nothing yet." : mkAny() ? "Nothing left to add." : "Nothing left to add: every plant found is already sold.", pw - 4), px + 2, mkListTop + 2, 0xA0E0A0);
 
         boolean permitted = mkPermitted() && !waiting;
         Tip hover = null;
@@ -2610,7 +2809,8 @@ public class DataWorkbenchScreen extends Screen {
                 g.fill(px - 1, y, px + pw + 1, y + MARKET_ROW, 0x30FFFFFF);
 
             icon(g, id, px + 1, y + 2);
-            String cat = !mkSold() && !marketCat.equals("auto") ? marketCat : str(r, "category", "");
+            boolean rs = r.has("recipe");
+            String cat = !rs && !marketCat.equals("auto") ? marketCat : str(r, "category", "");
             boolean pending = r.has("pending");
             int kx = bt[0] - 4;
 
@@ -2624,16 +2824,16 @@ public class DataWorkbenchScreen extends Screen {
             g.drawString(font, fit(itemName(id), tw), tx, y + 1, 0xFFFFFF);
             String sub = DataWorkbenchNames.mod(DataWorkbenchNames.namespace(id));
 
-            if (mkSold() && !pending)
-                sub += "  ·  " + str(r, "count", "1") + " x " + payName(str(r, "payment", "?"));
-            else if (!mkSold())
+            if (rs && !pending)
+                sub += "  ·  " + (mkAny() && !mkSold() ? "Sold  ·  " : "") + str(r, "count", "1") + " x " + payName(str(r, "payment", "?"));
+            else if (!rs)
                 sub += "  ·  " + srcName(str(r, "src", ""));
 
             g.drawString(font, fit(sub, bt[0] - 4 - tx), tx, y + 10, 0x909090);
 
-            String label = mkSold() ? "Remove" : "Add";
-            boolean active = permitted && (!mkSold() || r.has("recipe"));
-            Tip tip = mkSold()
+            String label = rs ? "Remove" : "Add";
+            boolean active = permitted;
+            Tip tip = rs
                     ? (permitted ? new Tip().title("Remove " + itemName(id), 0xFF9090)
                             .note(r.has("ours") && r.get("ours").getAsBoolean()
                                     ? "Deletes the entry this workbench added, then reloads."
@@ -2651,7 +2851,7 @@ public class DataWorkbenchScreen extends Screen {
                         .field("From", DataWorkbenchNames.mod(DataWorkbenchNames.namespace(id)))
                         .field("Category", cat.isEmpty() ? "" : catName(cat));
 
-                if (mkSold()) {
+                if (rs) {
                     t.field("Price", pending ? "" : str(r, "count", "1") + " x " + payName(str(r, "payment", "?")))
                             .field("Entry", str(r, "recipe", ""))
                             .field("Added by", r.has("ours") && r.get("ours").getAsBoolean() ? "this workbench" : "a mod or pack");
@@ -2668,9 +2868,13 @@ public class DataWorkbenchScreen extends Screen {
         }
 
         int total = market == null || !market.has("total") ? 0 : market.get("total").getAsInt();
-        String what = mkSold() ? "sold" : "to add";
+        String what = mkSold() ? "sold" : marketMode.equals("all") ? "items" : "to add";
         String foot = market == null ? "" : rows.isEmpty() ? total + " " + what + " in all" : (mkScroll + 1) + "-" + Math.min(rows.size(), mkScroll + visible)
                 + " of " + rows.size() + " shown, " + total + " " + what + " in all";
+
+        // Any scope stops at 1000 rows: say so instead of leaving a list that just ends.
+        if (mkAny() && market != null && market.has("rows") && market.getAsJsonArray("rows").size() < total && mkLimit >= 1000)
+            foot += ", refine your search";
         g.drawString(font, fit(foot, pw - 4), px + 1, contentBottom - 8, 0x808080);
 
         if (hover != null)
@@ -2701,10 +2905,8 @@ public class DataWorkbenchScreen extends Screen {
             return false;
 
         if (mkPermitted() && !waiting) {
-            if (mkSold()) {
-                if (r.has("recipe"))
-                    marketRemoveOne(str(r, "recipe", ""));
-            }
+            if (r.has("recipe"))
+                marketRemoveOne(str(r, "recipe", ""));
             else
                 marketAddOne(str(r, "item", ""));
         }
@@ -4883,8 +5085,43 @@ public class DataWorkbenchScreen extends Screen {
 
     public void devMarketSearch(String q) {
         mkQuery = q;
+        mkFirst = "";
+        mkLimit = MARKET_PAGE;
         market = null;
         rebuildWidgets();
+    }
+
+    /** Switches the Plants / Any item scope as the button does ("plants" or "any"); the search is cleared. */
+    public void devMarketScope(String scope) {
+        marketScope = scope;
+
+        if (!mkAny() && marketMode.equals("all"))
+            marketMode = "unsold";
+
+        mkQuery = "";
+        mkFirst = "";
+        mkLimit = MARKET_PAGE;
+        mkScroll = 0;
+        market = null;
+        rebuildWidgets();
+    }
+
+    /** Presses the Held button; false when it is off. */
+    public boolean devMarketHeld() {
+        if (mkHeld == null || !mkHeld.active)
+            return false;
+
+        mkHeld.onPress();
+        return true;
+    }
+
+    public String devMarketQuery() {
+        return mkQuery;
+    }
+
+    /** Scrolls the market list to its end (the next page is requested on the next frame). */
+    public void devMarketScrollEnd() {
+        mkScroll = Integer.MAX_VALUE / 2;
     }
 
     /** Clicks the row's Add (or Remove, in Sold mode) button; false when the row is not on screen. */

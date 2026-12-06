@@ -245,6 +245,127 @@ public final class MarketWorkbench {
         return true;
     }
 
+    // ---- any-item scope ----
+
+    /** One search request of the Any scope: filter text, extra ids the client matched by display name, row cap, the item to put first. */
+    public record AnyQuery(String query, Set<Item> extra, int limit, Item first) {
+    }
+
+    public static final int PAGE = 100;
+    public static final int MAX_LIMIT = 1000;
+
+    /** Every registered item (not air) sorted by id, with a lowercase search text each; rebuilt only when the registry size changes. */
+    private static List<Item> indexItems = List.of();
+    private static String[] indexHay = new String[0];
+    private static int indexSize = -1;
+
+    private static synchronized void ensureIndex() {
+        if (indexSize == BuiltInRegistries.ITEM.size())
+            return;
+
+        List<Item> all = new ArrayList<>();
+
+        for (Item item : BuiltInRegistries.ITEM)
+            if (item != Items.AIR)
+                all.add(item);
+
+        all.sort((a, b) -> id(a).compareTo(id(b)));
+        String[] hay = new String[all.size()];
+
+        for (int i = 0; i < hay.length; i++) {
+            ResourceLocation key = BuiltInRegistries.ITEM.getKey(all.get(i));
+            String name;
+
+            try {
+                name = all.get(i).getDescription().getString();
+            } catch (RuntimeException e) {
+                name = "";
+            }
+
+            hay[i] = (key + " " + key.getPath().replace('_', ' ') + " " + name).toLowerCase(Locale.ROOT);
+        }
+
+        indexItems = all;
+        indexHay = hay;
+        indexSize = BuiltInRegistries.ITEM.size();
+    }
+
+    /** Lower is better: path equals the query, starts with its first word, contains it, anything else. */
+    private static int rank(Item item, String[] words, Set<Item> extra) {
+        if (words.length == 0)
+            return 0;
+
+        String path = BuiltInRegistries.ITEM.getKey(item).getPath();
+        String joined = String.join("_", words);
+
+        if (path.equals(joined))
+            return 0;
+
+        if (path.startsWith(words[0]))
+            return 1;
+
+        if (path.contains(words[0]))
+            return 2;
+
+        return extra.contains(item) ? 3 : 4;
+    }
+
+    /** Every registered item that matches the search (all words in the id or name, or one of the client's extras), best matches first. */
+    private static List<Item> anyMatches(AnyQuery q) {
+        ensureIndex();
+        String[] words = words(q.query);
+        List<Item> out = new ArrayList<>();
+
+        for (int i = 0; i < indexItems.size(); i++) {
+            Item item = indexItems.get(i);
+            boolean hit = q.extra.contains(item);
+
+            if (!hit) {
+                hit = true;
+
+                for (String w : words)
+                    if (!indexHay[i].contains(w)) {
+                        hit = false;
+                        break;
+                    }
+            }
+
+            if (hit)
+                out.add(item);
+        }
+
+        if (words.length > 0) {
+            // Stable: ties keep id order.
+            out.sort((a, b) -> Integer.compare(rank(a, words, q.extra), rank(b, words, q.extra)));
+        }
+
+        if (q.first != null && out.remove(q.first))
+            out.add(0, q.first);
+
+        return out;
+    }
+
+    /** The unsold half of {@link #anyMatches}. */
+    public static List<Item> unsoldAny(MinecraftServer server, AnyQuery q) {
+        Scan s = scan(server);
+        List<Item> out = new ArrayList<>();
+
+        for (Item item : anyMatches(q))
+            if (!s.sold.containsKey(item) && !PENDING.containsKey(item))
+                out.add(item);
+
+        return out;
+    }
+
+    /** Best category for an item of any kind: the plant suggestion for plants, FFB's "other" for the rest. */
+    public static String suggestFor(MinecraftServer server, Item item) {
+        if (scan(server).candidates.containsKey(item))
+            return suggest(item);
+
+        String plant = suggest(item);
+        return plant.equals(CATEGORY_NS + "seeds") ? CATEGORY_NS + "other" : plant;
+    }
+
     // ---- lists ----
 
     /** Items the market could sell, not sold yet, optionally filtered; sorted by id. */
@@ -266,47 +387,84 @@ public final class MarketWorkbench {
      * suggested category and where the candidate came from; sold rows the recipe, category, price and whether it is ours.
      */
     public static JsonObject list(MinecraftServer server, String mode, String query) {
+        return list(server, mode, query, null);
+    }
+
+    /**
+     * Same, for the Plants scope ({@code any} null) or the Any scope: every registered item matching the search, capped at
+     * {@code any.limit} rows (the reply's {@code total} says how many matched). Modes there: unsold, sold, and "all"
+     * (unsold first, then the sold ones).
+     */
+    public static JsonObject list(MinecraftServer server, String mode, String query, AnyQuery any) {
         Scan s = scan(server);
         boolean sold = "sold".equals(mode);
+        boolean all = any != null && "all".equals(mode);
         JsonObject out = new JsonObject();
         out.addProperty("kind", "market");
-        out.addProperty("mode", sold ? "sold" : "unsold");
+        out.addProperty("mode", sold ? "sold" : all ? "all" : "unsold");
+        out.addProperty("scope", any == null ? "plants" : "any");
         out.addProperty("query", query == null ? "" : query.trim());
         JsonArray rows = new JsonArray();
         int total = 0;
+        int unsoldMatched = 0;
+        int cap = any == null ? MAX_ROWS : Math.max(1, Math.min(MAX_LIMIT, any.limit));
+        out.addProperty("limit", cap);
 
-        if (sold) {
+        if (any != null && !sold) {
+            // Unsold ones first, then (mode "all") the sold ones; sold outputs are looked up in the scan's map, once per request.
+            List<Item> unsoldItems = unsoldAny(server, any);
+            total = unsoldItems.size();
+            unsoldMatched = total;
+
+            for (Item item : unsoldItems) {
+                if (rows.size() >= cap)
+                    break;
+
+                JsonObject row = new JsonObject();
+                row.addProperty("item", id(item));
+                row.addProperty("category", suggestFor(server, item));
+                row.addProperty("src", s.candidates.getOrDefault(item, "item"));
+                rows.add(row);
+            }
+
+            if (all) {
+                for (Item item : anyMatches(any)) {
+                    Sold v = s.sold.get(item);
+
+                    if (v == null && PENDING.containsKey(item))
+                        v = new Sold(PENDING.get(item), "", "", 0);
+
+                    if (v == null)
+                        continue;
+
+                    total++;
+
+                    if (rows.size() < cap)
+                        rows.add(soldRow(item, v));
+                }
+            }
+        }
+        else if (sold) {
             String[] words = words(query);
+            Set<Item> extra = any == null ? Set.of() : any.extra;
             List<Map.Entry<Item, Sold>> entries = new ArrayList<>();
 
             for (var e : s.sold.entrySet())
-                if (matches(e.getKey(), words))
+                if (matches(e.getKey(), words) || extra.contains(e.getKey()))
                     entries.add(e);
 
             for (var e : PENDING.entrySet())
-                if (!s.sold.containsKey(e.getKey()) && matches(e.getKey(), words))
+                if (!s.sold.containsKey(e.getKey()) && (matches(e.getKey(), words) || extra.contains(e.getKey())))
                     entries.add(Map.entry(e.getKey(), new Sold(e.getValue(), "", "", 0)));
 
             entries.sort((a, b) -> id(a.getKey()).compareTo(id(b.getKey())));
             total = entries.size();
 
             for (var e : entries) {
-                if (rows.size() >= MAX_ROWS)
+                if (rows.size() >= cap)
                     break;
 
-                Sold v = e.getValue();
-                JsonObject row = new JsonObject();
-                row.addProperty("item", id(e.getKey()));
-                row.addProperty("recipe", v.recipe.toString());
-                row.addProperty("category", v.category);
-                row.addProperty("payment", v.payment);
-                row.addProperty("count", v.count);
-                row.addProperty("ours", isOurs(v.recipe));
-
-                if (v.count == 0)
-                    row.addProperty("pending", true);
-
-                rows.add(row);
+                rows.add(soldRow(e.getKey(), e.getValue()));
             }
         }
         else {
@@ -328,11 +486,26 @@ public final class MarketWorkbench {
         out.add("rows", rows);
         out.addProperty("total", total);
         out.addProperty("soldTotal", s.sold.size() + (int) PENDING.keySet().stream().filter(i -> !s.sold.containsKey(i)).count());
-        out.addProperty("unsoldTotal", unsold(server, "").size());
+        out.addProperty("unsoldTotal", any == null ? unsold(server, "").size() : unsoldMatched);
         JsonArray cats = new JsonArray();
         s.categories.forEach(cats::add);
         out.add("categories", cats);
         return out;
+    }
+
+    private static JsonObject soldRow(Item item, Sold v) {
+        JsonObject row = new JsonObject();
+        row.addProperty("item", id(item));
+        row.addProperty("recipe", v.recipe.toString());
+        row.addProperty("category", v.category);
+        row.addProperty("payment", v.payment);
+        row.addProperty("count", v.count);
+        row.addProperty("ours", isOurs(v.recipe));
+
+        if (v.count == 0)
+            row.addProperty("pending", true);
+
+        return row;
     }
 
     /** For the Inspect tab: {@code {sold, recipe?, category}} for one item. */
@@ -348,7 +521,7 @@ public final class MarketWorkbench {
         else if (pending != null)
             out.addProperty("recipe", pending.toString());
 
-        out.addProperty("category", suggest(item));
+        out.addProperty("category", suggestFor(server, item));
         return out;
     }
 
@@ -414,7 +587,7 @@ public final class MarketWorkbench {
             if (isSold(server, item))
                 continue;
 
-            String cat = category == null ? suggest(item) : category;
+            String cat = category == null ? suggestFor(server, item) : category;
             JsonObject json = build(item, cat, payment, count);
             String problem = RecipeWorkbench.validate(server, json);
 
