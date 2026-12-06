@@ -6,7 +6,8 @@
 // (zoom streak, frost disc; at most 16) or recolour the result (tint, posterize, scanlines). All sizes in pixels:
 //   LensA = centre x, centre y, core radius, field radius   (pixels)
 //   LensB = strength, halo, centre distance (blocks), kind * 8 + style
-//           kind: 0 lens, 1 ripple, 2 haze, 3 vortex, 4 chroma, 5 glitch, 6 zoom, 7 frost, 8 tint, 9 kaleido, 10 pixelate
+//           kind: 0 lens, 1 ripple, 2 haze, 3 vortex, 4 chroma, 5 glitch, 6 zoom, 7 frost, 8 tint, 9 kaleido, 10 pixelate,
+//                 11 shimmer, 12 caustics, 13 scanner, 14 rain, 15 shield, 16 lightning, 17 vhs
 //   LensC = colour rgb, phase (radians: rotation speed x time + the layer's spin)
 //   LensD = time (seconds x speed), pulse, fade, field radius (blocks)
 //   LensE = twist (-1..1), count (the kind's option: arms, rays, slices, steps, grain, levels, wedges, cells)
@@ -81,9 +82,79 @@ struct Acc {
     float levelsAmt;
     float scan;      // CRT scanline period (pixels, 0 = off)
     float scanAmt;
+    vec3 mulCol;     // multiplicative tint (water)
+    float mulAmt;
+    float gain;      // brightness multiplier (night vision), 1 = none
+    float bloom;     // bright-pixel bloom amount (0 = off)
+    float bloomR;    // bloom tap radius (pixels)
+    float grain;     // film grain amount
+    float grainT;    // grain seed (steps over time)
+    float desat;     // 0..1 toward grey
+    float vig;       // 0..1 darkening toward the rim
+    float ana;       // 1 = green taken from the blue tap (red-cyan anaglyph)
 };
 
-// Kinds 3..10. Everything is scaled by w (fade x depth band) so geometry in front of the effect stays untouched.
+// Water caustics: three warped, ridged sine layers; the bright lines are where the layers' zero crossings meet.
+float causticPattern(vec2 p, float t) {
+    float v = 0.0;
+    for (int i = 0; i < 3; i++) {
+        float fi = float(i);
+        vec2 q = rotate(p, 0.9 * fi + 0.3) * (1.0 + 0.45 * fi);
+        q += vec2(sin(q.y * 1.3 + t * (0.7 + 0.3 * fi)), cos(q.x * 1.1 - t * (0.6 + 0.25 * fi))) * 0.7;
+        v += 1.0 - abs(sin(q.x + sin(q.y * 0.9 + t * 0.5)));
+    }
+    return pow(clamp(v / 3.0, 0.0, 1.0), 5.0);
+}
+
+// Hexagon tiling: returns the position inside the cell (xy) and the cell id (zw). Cell size is 1 across the flats.
+vec4 hexCell(vec2 uv) {
+    vec2 r = vec2(1.0, 1.7320508);
+    vec2 h = r * 0.5;
+    vec2 a = mod(uv, r) - h;
+    vec2 b = mod(uv - h, r) - h;
+    vec2 gv = dot(a, a) < dot(b, b) ? a : b;
+    return vec4(gv, uv - gv);
+}
+
+float hexDist(vec2 p) {
+    p = abs(p);
+    return max(dot(p, vec2(0.5, 0.8660254)), p.x); // 0 in the middle of a cell, 0.5 on its edge
+}
+
+// One layer of raindrops on glass. uv is in cells (y up). Each column scrolls at its own speed; each cell may hold one
+// drop that leaves a thin trail above it. Returns xy = how far to move the sample (cells, inside a drop: the picture
+// is flipped like through a water lens), z = trail/drop mask, w = bright rim of the drop.
+vec4 dropLayer(vec2 uv, float t, float seed, float chance, float size) {
+    float col = floor(uv.x);
+    float spd = 0.15 + 0.4 * hash12(vec2(col, seed + 2.7));
+    vec2 v = vec2(uv.x, uv.y + t * spd);
+    vec2 id = floor(v);
+    vec2 f = fract(v) - 0.5;
+    float h = hash12(id + seed);
+    float on = step(1.0 - chance, h);
+    vec2 c = vec2((hash12(id + seed + 4.1) - 0.5) * 0.18, (hash12(id + seed + 7.7) - 0.5) * 0.1);
+    vec2 p = (f - c) / vec2(0.3 * size, 0.4 * size);
+    float dd = length(p);
+    float drop = (1.0 - smoothstep(0.8, 1.0, dd)) * on;
+    // trail: a thin line above the drop that fades with distance (the drop slid down through it)
+    float above = f.y - c.y;
+    float trail = on * (1.0 - smoothstep(0.03, 0.08 * size, abs(f.x - c.x))) * step(0.0, above)
+            * (1.0 - smoothstep(0.0, 0.7, above)) * 0.55;
+    vec2 off = -p * vec2(0.3 * size, 0.4 * size) * 1.7 * drop;
+    float rim = on * smoothstep(0.5, 0.9, dd) * (1.0 - smoothstep(0.9, 1.0, dd)) * (0.5 + 0.5 * p.y / max(dd, 0.001));
+    return vec4(off, max(drop, trail), rim);
+}
+
+vec3 heatPalette(float l) {
+    // Heat camera: black, blue, magenta, red, yellow, white.
+    float h = clamp(l, 0.0, 1.0) * 5.0;
+    vec3 k0 = vec3(0.0, 0.0, 0.05), k1 = vec3(0.1, 0.0, 0.6), k2 = vec3(0.75, 0.0, 0.6),
+         k3 = vec3(1.0, 0.15, 0.0), k4 = vec3(1.0, 0.85, 0.0), k5 = vec3(1.0);
+    return h < 1.0 ? mix(k0, k1, h) : h < 2.0 ? mix(k1, k2, h - 1.0) : h < 3.0 ? mix(k2, k3, h - 2.0)
+            : h < 4.0 ? mix(k3, k4, h - 3.0) : mix(k4, k5, h - 4.0);
+}
+
+// Kinds 3..17. Everything is scaled by w (fade x depth band) so geometry in front of the effect stays untouched.
 void applyNewFx(int kind, int style, vec4 A, vec4 B, vec4 C, vec4 D, vec4 E, vec2 frag, float fragDist, vec2 d,
                 float r, vec2 dir, float edge, float t, float strength, vec3 col, float halo, float w, inout Acc acc) {
     float field = A.w;
@@ -207,7 +278,7 @@ void applyNewFx(int kind, int style, vec4 A, vec4 B, vec4 C, vec4 D, vec4 E, vec
         acc.light += col * halo * rim * (style == 0 ? 1.2 : 0.5) * w;
         if (style == 0)
             acc.light += col * halo * 0.4 * exp(-q * 6.0) * w;
-    } else {
+    } else if (kind == 10) {
         // Pixelate: every pixel shows its cell's centre. CRT adds a bulge, scanlines and a slight colour fringe.
         float cs = max(2.0, 2.0 * field / max(4.0, floor(count + 0.5)) * clamp(strength, 0.3, 3.0));
         float m = hardE * w;
@@ -223,6 +294,168 @@ void applyNewFx(int kind, int style, vec4 A, vec4 B, vec4 C, vec4 D, vec4 E, vec
                 acc.split.x += 1.0;
             }
         }
+    } else if (kind == 11) {
+        // Heat shimmer: sine waves rise through the field and shake the picture sideways, stronger in the middle of the
+        // field; forge makes it hotter and stronger toward the bottom and lights a glow there. Waves = wavelengths
+        // across the field.
+        float waves = max(2.0, floor(count + 0.5));
+        float wl = 2.0 * field / waves;
+        float fall = 1.0 - smoothstep(field * 0.35, field, r);
+        float low = clamp(0.5 - d.y / (2.0 * field), 0.0, 1.0); // 1 at the bottom of the field, 0 at the top
+        float ph = d.y / wl * TAU - t * TAU * 0.8;
+        float irregular = 0.6 + 0.8 * valueNoise(vec2(d.x / wl * 0.7, t * 0.6));
+        float amp = strength * min(field * 0.06, 16.0) * irregular * fall * (style == 1 ? 0.35 + 0.9 * low : 1.0);
+        acc.off.x += sin(ph + d.x / wl * 1.3) * amp * w;
+        acc.off.y += sin(ph * 0.7 + d.x / wl * 2.1 + 1.7) * amp * 0.35 * w;
+        acc.light += col * halo * (style == 1 ? low * low * (0.22 + 0.08 * sin(t * TAU * 1.7)) : 0.05) * fall * w;
+    } else if (kind == 12) {
+        // Underwater caustics: a blue-green tint, a gentle wobble and moving bright caustic bands. Deep darkens and
+        // fogs what lies farther behind the centre. Scale = pattern cells across the field.
+        float soft = 1.0 - smoothstep(field * 0.6, field, r);
+        float cells = max(3.0, floor(count + 0.5));
+        vec2 p = d / (2.0 * field) * cells;
+        float caus = causticPattern(p, t * 1.1);
+        float deep = style == 1 ? 1.0 : 0.0;
+        float amt = clamp(strength, 0.0, 1.5) * soft * w;
+        acc.mulCol = mix(acc.mulCol, mix(vec3(1.0), col * (1.1 - 0.35 * deep), 0.65), clamp(amt, 0.0, 1.0));
+        acc.mulAmt = max(acc.mulAmt, clamp(amt, 0.0, 1.0));
+        acc.off += vec2(sin(p.y * 2.1 + t * TAU * 0.4), cos(p.x * 2.1 + t * TAU * 0.33)) * min(field * 0.012, 5.0) * amt;
+        float fog = deep * clamp((fragDist - B.z + D.w) / (2.0 * D.w), 0.0, 1.0);
+        acc.keep = min(acc.keep, 1.0 - 0.55 * fog * soft * w);
+        acc.light += mix(col, vec3(1.0), 0.45) * caus * halo * (1.0 - 0.35 * deep) * soft * w
+                + col * 0.1 * fog * soft * w;
+    } else if (kind == 13) {
+        // Night vision / thermal scanner: green (or heat palette) picture with grain, scanlines, a vignette, a bloom
+        // on bright pixels and a bar that sweeps up the field.
+        float inE = 1.0 - smoothstep(field * 0.82, field, r);
+        float amt = clamp(strength, 0.0, 1.0) * inE * w;
+        if (amt > acc.tintAmt) {
+            acc.tintMode = style == 0 ? 0.0 : 2.0;
+            acc.tintCol = col * 1.25;
+            acc.tintAmt = amt;
+        }
+        acc.gain = max(acc.gain, 1.0 + (style == 0 ? 1.3 : 0.5) * clamp(strength, 0.0, 2.0) * inE * w);
+        acc.grain = max(acc.grain, 0.03 * count * inE * w);
+        acc.grainT = floor(t * 18.0);
+        acc.vig = max(acc.vig, smoothstep(0.35, 1.0, q) * 0.9 * w);
+        acc.scan = max(acc.scan, 3.0);
+        acc.scanAmt = max(acc.scanAmt, 0.2 * inE * w);
+        acc.bloom = max(acc.bloom, halo * inE * w);
+        acc.bloomR = max(acc.bloomR, min(field * 0.04, 10.0) + 2.0);
+        float bar = fract(t * 0.25);
+        float by = A.y - field + bar * 2.0 * field;
+        acc.light += mix(col, vec3(1.0), 0.3) * 0.3 * exp(-pow((frag.y - by) / (field * 0.025 + 2.0), 2.0)) * inE * w;
+    } else if (kind == 14) {
+        // Rain on glass: two layers of drops (big ones that slide down with a trail, small static ones) turn the picture
+        // upside down inside each drop; a light blur and a faint mist sit under them. Drops = columns across the field.
+        float soft = 1.0 - smoothstep(field * 0.85, field, r);
+        float cols = max(4.0, floor(count + 0.5)) * (style == 1 ? 0.7 : 1.0);
+        float cellPx = 2.0 * field / cols;
+        vec2 uv = d / cellPx; // pixel y grows upward; the layer scrolls its pattern so drops run down
+        vec4 big = dropLayer(uv, t * (style == 1 ? 1.7 : 1.0), 11.0, style == 1 ? 0.75 : 0.55, style == 1 ? 1.2 : 1.0);
+        vec4 tiny = dropLayer(uv * 2.3 + 5.0, t * 0.4, 31.0, 0.5, 0.8);
+        vec2 offCells = big.xy + tiny.xy * (0.6 / 2.3);
+        acc.off += offCells * cellPx * strength * soft * w;
+        acc.blur = max(acc.blur, (style == 1 ? 2.2 : 1.4) * min(max(strength, 0.3), 1.6) * soft * w);
+        float cover = max(big.z, tiny.z * 0.8);
+        acc.light += col * halo * (big.w * 1.1 + tiny.w * 0.6 + cover * 0.12 + 0.04) * soft * w;
+    } else if (kind == 15) {
+        // Hex shield dome: the front of a sphere around the centre. Hexagons (or energy bands) light up as a wave runs
+        // from the front pole to the rim, the rim glows, and a bright line marks where geometry cuts the sphere. The
+        // depth test in applyFx is exact for this kind (margin = the sphere's own front), so walls in front stay clear.
+        float R = D.w;
+        float focal = A.w * B.z / max(R, 0.01);
+        float nz = sqrt(max(1.0 - q * q, 0.0));
+        vec2 lat = d / max(focal, 1.0) * fragDist;
+        float dz = fragDist - B.z;
+        float dist3 = length(vec3(lat, dz));
+        float contact = exp(-pow((dist3 - R) / (R * 0.045 + 0.04), 2.0));
+        float inside = 1.0 - smoothstep(0.975, 1.0, q);
+        float lon = atan(d.x / field, nz) + t * 0.05;
+        float lat2 = asin(clamp(d.y / field, -1.0, 1.0));
+        float cells = max(4.0, floor(count + 0.5));
+        float wave = fract(t * 0.35);
+        float ang = acos(clamp(nz, 0.0, 1.0)) / 1.5708; // 0 at the pole facing the camera, 1 at the rim
+        float ring = exp(-pow((ang - wave * 1.15) / 0.13, 2.0)) * (1.0 - wave * 0.8) * (0.4 + D.y * 1.2);
+        float rimF = pow(q, 3.5);
+        float shell;
+        if (style == 0) {
+            vec2 hp = vec2(lon, lat2) * cells * 0.5;
+            vec4 hc = hexCell(hp);
+            float edgeD = hexDist(hc.xy);
+            float lines = smoothstep(0.40, 0.48, edgeD);
+            float lit = hash12(hc.zw);
+            shell = lines * (0.45 + 0.9 * ring) + ring * (0.25 + 0.6 * lit) * (1.0 - lines) + 0.05;
+        } else {
+            float bands = 0.5 + 0.5 * sin(lat2 * cells * 1.4 - t * TAU * 0.6 + sin(lon * 3.0 + t) * 1.2);
+            shell = pow(bands, 6.0) * (0.5 + ring * 1.2) + ring * 0.35 + 0.10;
+        }
+        float amt = clamp(strength, 0.0, 2.0);
+        acc.light += col * halo * (shell * 0.6 + rimF * 0.9) * inside * amt * w
+                + mix(col, vec3(1.0), 0.5) * contact * halo * 1.1 * amt * w;
+        acc.off += dir * pow(q, 4.0) * min(field * 0.015, 4.0) * amt * inside * w;
+    } else if (kind == 16) {
+        // Lightning flash: every Gap time units one strike lands at a hashed moment (and often a quick second one); the
+        // flash washes the field out toward the colour and fades in about half a unit. Storm also darkens the field
+        // between flashes and draws a jagged bolt while one is lit.
+        float period = max(2.0, count);
+        float n = floor(t / period);
+        float s = t - n * period - period * (0.15 + 0.55 * hash12(vec2(n, 3.1)));
+        float f = s > 0.0 ? exp(-s * 7.0) : 0.0;
+        float s2 = s - 0.22 - 0.1 * hash12(vec2(n, 5.5));
+        if (s2 > 0.0 && hash12(vec2(n, 9.9)) > 0.3)
+            f = max(f, 0.7 * exp(-s2 * 9.0));
+        float soft = 1.0 - smoothstep(field * 0.3, field, r);
+        vec3 flashCol = mix(col, vec3(1.0), 0.45);
+        acc.light += flashCol * f * clamp(strength, 0.0, 2.5) * 1.15 * soft * w;
+        if (style == 1) {
+            acc.keep = min(acc.keep, 1.0 - 0.16 * (1.0 - f) * soft * w);
+            float bx = A.x + (hash12(vec2(n, 8.8)) - 0.5) * field * 0.9;
+            float dy = (frag.y - A.y) / field;
+            float jag = (valueNoise(vec2(dy * 7.0, n * 13.0)) - 0.5) * field * 0.35
+                    + (valueNoise(vec2(dy * 19.0, n * 5.0)) - 0.5) * field * 0.08;
+            float dx = abs(frag.x - (bx + jag));
+            float bw = max(1.0, field * 0.006) * (1.0 + f * 2.5);
+            float along = smoothstep(-0.9, -0.75, dy) * (1.0 - smoothstep(0.92, 1.0, dy));
+            float bolt = exp(-pow(dx / bw, 2.0)) * along;
+            float glow = exp(-dx / (field * 0.04 + 1.0)) * along;
+            acc.light += (vec3(1.0) * bolt * 1.4 + col * glow * 0.35) * halo * f * soft * w;
+        }
+    } else {
+        // VHS: tracking bands that shake sideways (one bright band creeps up the picture), colour bleed to the right,
+        // a noisy bright jitter line, scanlines, grain and slightly washed colours. Anaglyph: red and cyan images
+        // shifted apart by depth, nothing at the effect's own distance, nearer one way and farther the other.
+        // Bands = tracking bands (VHS) or depth (anaglyph, x1/8).
+        float soft = 1.0 - smoothstep(field * 0.85, field, r);
+        if (style == 0) {
+            float bands = max(2.0, floor(count + 0.5));
+            float stepT = floor(t * 8.0);
+            float idx = floor((frag.y - A.y + field) / (2.0 * field / bands));
+            float on = step(0.78, hash12(vec2(idx, stepT)));
+            float s = hash12(vec2(idx + 5.5, stepT)) - 0.5;
+            float dyn = d.y / field;
+            float track = exp(-pow((dyn - (fract(t * 0.12) * 2.0 - 1.0)) / 0.12, 2.0));
+            float rowJit = hash12(vec2(floor(frag.y * 0.5), floor(t * 30.0))) - 0.5;
+            float shake = on * s * 2.0 * min(field * 0.08, 30.0) + track * rowJit * min(field * 0.12, 40.0)
+                    + sin(frag.y * 0.05 + t * 5.0) * min(field * 0.004, 1.5);
+            acc.off.x += shake * strength * soft * w;
+            acc.streak += vec2(min(field * 0.03, 12.0), 0.0) * strength * soft * w;
+            acc.steps = max(acc.steps, 6.0);
+            acc.split.x += (1.5 + track * 3.0) * strength * soft * w;
+            float yj = A.y - field + fract(t * 0.2) * 2.0 * field;
+            float ln = exp(-pow((frag.y - yj) / 1.6, 2.0));
+            acc.light += vec3(hash12(frag + stepT)) * ln * halo * 0.6 * soft * w;
+            acc.scan = max(acc.scan, 3.0);
+            acc.scanAmt = max(acc.scanAmt, 0.2 * soft * w);
+            acc.grain = max(acc.grain, 0.14 * soft * w);
+            acc.grainT = floor(t * 24.0);
+            acc.desat = max(acc.desat, 0.28 * soft * w);
+        } else {
+            float depthScale = max(2.0, floor(count + 0.5)) / 8.0;
+            float disp = clamp(B.z / max(fragDist, 0.5) - 1.0, -1.0, 1.0);
+            acc.split.x += (disp + 0.2) * strength * depthScale * min(field * 0.06, 36.0) * soft * w;
+            acc.ana = max(acc.ana, soft * w);
+        }
     }
 }
 
@@ -236,17 +469,21 @@ void applyFx(vec4 A, vec4 B, vec4 C, vec4 D, vec4 E, vec2 frag, float fragDist, 
     // capped at a block or so: a full field radius (as before 1.99) let a big effect paint itself onto a wall a few
     // blocks in front of it, i.e. show through the wall.
     float q = r / field;
-    float margin = min(D.w * sqrt(max(1.0 - q * q, 0.0)), clamp(D.w * 0.35, 0.5, 1.5));
+    int code = int(B.w + 0.5);
+    int kind = code / 8;
+    int style = code - kind * 8;
+    // The shield dome is a real sphere: its own front surface is the exact test (nothing in front of the shell is
+    // touched), the cap below is for the volume-less effects.
+    float sphereMargin = D.w * sqrt(max(1.0 - q * q, 0.0));
+    float margin = kind == 15 ? sphereMargin : min(sphereMargin, clamp(D.w * 0.35, 0.5, 1.5));
     float front = B.z - margin;
-    float w = D.z * smoothstep(front, front + margin * 0.7 + 0.05, fragDist);
+    float band = kind == 15 ? 0.08 : margin * 0.7 + 0.05; // the dome edge is a crisp depth test
+    float w = D.z * smoothstep(front, front + band, fragDist);
     if (w <= 0.001)
         return;
     acc.touched = 1.0;
     acc.nearest = min(acc.nearest, front + margin * 0.35);
 
-    int code = int(B.w + 0.5);
-    int kind = code / 8;
-    int style = code - kind * 8;
     vec2 dir = r > 0.001 ? d / r : vec2(0.0, 1.0);
     float edge = 1.0 - smoothstep(field * 0.55, field, r);
     float t = D.x;
@@ -333,7 +570,7 @@ void main() {
     }
     float fragDist = sceneDistance(frag);
     Acc acc = Acc(vec2(0.0), vec3(0.0), 1.0, 0.0, 1.0e9, 0.0, vec2(0.0), vec2(0.0), 0.0, 0.0, -1.0, 0.0, vec3(1.0),
-            0.0, 0.0, 0.0, 0.0);
+            0.0, 0.0, 0.0, 0.0, vec3(1.0), 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     applyFx(LensA0, LensB0, LensC0, LensD0, LensE0, frag, fragDist, acc);
     if (LensCount > 1)
         applyFx(LensA1, LensB1, LensC1, LensD1, LensE1, frag, fragDist, acc);
@@ -362,7 +599,8 @@ void main() {
     vec2 sR = clamp(sp + sv, lo, hi) / ScreenSize;
     vec2 sG = clamp(sp, lo, hi) / ScreenSize;
     vec2 sB = clamp(sp - sv, lo, hi) / ScreenSize;
-    vec3 c = vec3(texture(SceneColor, sR).r, texture(SceneColor, sG).g, texture(SceneColor, sB).b);
+    // Anaglyph: the red-cyan pair, so green comes from the blue (right-eye) tap.
+    vec3 c = vec3(texture(SceneColor, sR).r, texture(SceneColor, mix(sG, sB, step(0.5, acc.ana))).g, texture(SceneColor, sB).b);
 
     // Zoom streak: up to 16 taps along the streak (at most 6 px apart), jittered per pixel against banding; taps on
     // geometry in front of the effect are skipped.
@@ -404,6 +642,23 @@ void main() {
         c = sum / cnt;
     }
 
+    // Bloom: the bright parts of 8 taps around the pixel (depth-checked) are added back, so bright pixels glow.
+    if (acc.bloom > 0.01) {
+        float rot1 = hash12(frag + 3.0) * TAU;
+        vec3 glow = vec3(0.0);
+        for (int i = 0; i < 8; i++) {
+            float rr = acc.bloomR * sqrt((float(i) + 0.5) / 8.0);
+            float a = rot1 + float(i) * 2.39996;
+            vec2 p = clamp(sp + vec2(cos(a), sin(a)) * rr, lo, hi);
+            if (sceneDistance(p) < acc.nearest)
+                continue;
+            glow += max(texture(SceneColor, p / ScreenSize).rgb - 0.55, 0.0);
+        }
+        c += glow / 8.0 * acc.bloom * 1.6;
+    }
+    c *= acc.gain;
+    c = mix(c, c * acc.mulCol, acc.mulAmt);
+
     c = c * acc.keep + acc.light;
 
     if (acc.tintMode > -0.5 && acc.tintAmt > 0.001) {
@@ -415,12 +670,7 @@ void main() {
         } else if (mode == 1) {
             tc = vec3(1.0) - clamp(c, 0.0, 1.0);
         } else if (mode == 2) {
-            // Heat camera: black, blue, magenta, red, yellow, white.
-            float h = clamp(l, 0.0, 1.0) * 5.0;
-            vec3 k0 = vec3(0.0, 0.0, 0.05), k1 = vec3(0.1, 0.0, 0.6), k2 = vec3(0.75, 0.0, 0.6),
-                 k3 = vec3(1.0, 0.15, 0.0), k4 = vec3(1.0, 0.85, 0.0), k5 = vec3(1.0);
-            tc = h < 1.0 ? mix(k0, k1, h) : h < 2.0 ? mix(k1, k2, h - 1.0) : h < 3.0 ? mix(k2, k3, h - 2.0)
-                    : h < 4.0 ? mix(k3, k4, h - 3.0) : mix(k4, k5, h - 4.0);
+            tc = heatPalette(l);
         } else {
             tc = vec3(dot(c, vec3(0.393, 0.769, 0.189)), dot(c, vec3(0.349, 0.686, 0.168)),
                       dot(c, vec3(0.272, 0.534, 0.131)));
@@ -431,6 +681,11 @@ void main() {
         float lv = max(acc.levels - 1.0, 1.0);
         c = mix(c, floor(clamp(c, 0.0, 1.0) * lv + 0.5) / lv, acc.levelsAmt);
     }
+    if (acc.desat > 0.001)
+        c = mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), acc.desat);
+    if (acc.grain > 0.001)
+        c += (hash12(frag + vec2(acc.grainT * 17.0, acc.grainT * 3.7)) - 0.5) * acc.grain;
+    c *= 1.0 - clamp(acc.vig, 0.0, 1.0);
     if (acc.scan > 0.5)
         c *= 1.0 - acc.scanAmt * (0.5 + 0.5 * cos(frag.y * TAU / acc.scan));
     fragColor = vec4(c, 1.0);

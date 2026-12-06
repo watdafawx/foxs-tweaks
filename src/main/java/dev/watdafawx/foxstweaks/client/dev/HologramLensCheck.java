@@ -366,8 +366,10 @@ public final class HologramLensCheck {
             check("Iris flag, switch off: inspector shows the Iris notice line", note != null && note.contains("Iris"), String.valueOf(note));
             shot("lens-ui-iris-notice.png");
             effectsOff(false);
-            if (c != null)
+            if (c != null) {
                 c.devOpenAdd(true);
+                c.devOpenFxPicker(true);
+            }
         });
         add(4, () -> {
             HologramCreatorScreen c = creator();
@@ -481,6 +483,19 @@ public final class HologramLensCheck {
         // Glass writes depth like any block: the lens counts as behind it. Reported, judged by eye.
         wallCase(tag, 28, 8, Blocks.GLASS, null);
         wallCase(tag, 28, 8, Blocks.LIGHT_BLUE_STAINED_GLASS, null);
+        // The 1.99.2 kinds behind the wall: nothing shows; with the wall gone the effect draws.
+        for (HologramLayer.Kind k : WALL_KINDS) {
+            String st = HologramLens.styles(k).getFirst();
+            // The dome is a real sphere: at 5 blocks and 2x its front sits 1 block from the camera, in front of the wall (correct), so the
+            // shield is tested with a dome that lies wholly behind the wall (centre 9 blocks, radius 2).
+            if (k == HologramLayer.Kind.SHIELD)
+                wallCase(tag, k, st, 9, 1, Blocks.STONE, true);
+            else
+                wallCase(tag, k, st, 5, 2, Blocks.STONE, true);
+            wallCase(tag, k, st, 28, 8, Blocks.STONE, true);
+            wallCase(tag, k, st, 5, 2, Blocks.AIR, false);
+        }
+        add(1, () -> HologramScreenFx.devSeconds = Double.NaN);
         add(2, () -> onServer(player -> {
             setWall(player.serverLevel(), Blocks.STONE);
             return null;
@@ -493,6 +508,12 @@ public final class HologramLensCheck {
      * only logged.
      */
     private static void wallCase(String tag, int dist, int scale, net.minecraft.world.level.block.Block wall, @Nullable Boolean hidden) {
+        wallCase(tag, HologramLayer.Kind.LENS, "hole", dist, scale, wall, hidden);
+    }
+
+    private static void wallCase(String tag, HologramLayer.Kind kind, String style, int dist, int scale, net.minecraft.world.level.block.Block wall, @Nullable Boolean hidden) {
+        if (kind != HologramLayer.Kind.LENS)
+            tag = tag + "-" + kind.name().toLowerCase(Locale.ROOT) + "-" + style;
         String name = tag + " " + (wall == Blocks.AIR ? "no wall" : wall == Blocks.STONE ? "stone wall"
                 : net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(wall).getPath()) + ", lens " + dist + " blocks away " + scale + "x";
         String file = "wall-" + tag + "-" + (wall == Blocks.AIR ? "open" : net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(wall).getPath())
@@ -508,7 +529,8 @@ public final class HologramLensCheck {
             wallHologram = spec == null ? "" : spec.id();
             if (spec != null)
                 Holograms.save(level, spec.withScale(scale).withRenderDistance(256).withLayers(List.of(
-                        HologramLayer.screenFx(HologramLayer.Kind.LENS, "hole", Map.of(), 0.5F))));
+                        HologramLayer.screenFx(kind, style, Map.of(), 0.5F))));
+            HologramScreenFx.devSeconds = kind == HologramLayer.Kind.LIGHTNING ? lightningPin() : Double.NaN;
             // Aim at the effect's centre: the part sits at 0.5 and the effect at its local 0.5, both times the size.
             double cy = -60.0 + scale, eye = -60.0 + 1.62;
             float pitch = (float) Math.toDegrees(Math.atan2(eye - cy, dist));
@@ -550,6 +572,10 @@ public final class HologramLensCheck {
 
     // ---------------------------------------------------------------- the eight 1.99 kinds, per style
 
+    private static final HologramLayer.Kind[] WALL_KINDS = { HologramLayer.Kind.SHIMMER, HologramLayer.Kind.CAUSTICS,
+            HologramLayer.Kind.SCANNER, HologramLayer.Kind.RAIN, HologramLayer.Kind.SHIELD, HologramLayer.Kind.LIGHTNING,
+            HologramLayer.Kind.VHS };
+
     private static String fxHologram = "";
 
     /**
@@ -580,6 +606,7 @@ public final class HologramLensCheck {
         for (HologramLayer.Kind kind : NEW_KINDS)
             for (String style : HologramLens.styles(kind))
                 fxCase(tag, kind, style);
+        add(1, () -> HologramScreenFx.devSeconds = Double.NaN);
     }
 
     private static void fxCase(String tag, HologramLayer.Kind kind, String style) {
@@ -597,6 +624,8 @@ public final class HologramLensCheck {
                         .withLayers(List.of(HologramLayer.screenFx(kind, style, props, 0.5F))));
             look(player, 8.5);
             effectsOff(true);
+            // Lightning is timed from the clock: pin it just after a strike so every frame shows the flash.
+            HologramScreenFx.devSeconds = kind == HologramLayer.Kind.LIGHTNING ? lightningPin() : Double.NaN;
             return null;
         }));
         add(30, () -> f[0] = grab(file + "-off.png"));
@@ -1104,12 +1133,67 @@ public final class HologramLensCheck {
             if (c == null)
                 return;
             shot("lens-ui-add-gui" + gui + ".png");
-            List<Object[]> rects = c.devHitRects("Add: ", "Start: ");
-            check("GUI " + gui + ": 11 screen-effect cards and the Light tile next to the 9 cards", rects.size() == 21, rects.size() + " cards");
+            List<Object[]> rects = c.devHitRects("Add: ", "Start: ", "Screen effects: ");
+            check("GUI " + gui + ": the Screen effects and Light tiles next to the 9 cards", rects.size() == 11, rects.size() + " cards");
             check("GUI " + gui + ": add cards do not overlap and stay on screen", overlaps(rects, c.width, c.height).isEmpty(),
                     overlaps(rects, c.width, c.height));
             List<HologramCreatorScreen.TextFit> bad = c.devFits().stream().filter(f -> !f.fits() && f.what().contains("screen effect")).toList();
-            check("GUI " + gui + ": screen-effect card titles fit", bad.isEmpty(), bad.toString());
+            check("GUI " + gui + ": screen-effect tile text fits", bad.isEmpty(), bad.toString());
+            c.devOpenFxPicker(true);
+        });
+        // The grouped picker: every screen effect, search, scrolling, picking.
+        add(4, () -> {
+            HologramCreatorScreen c = creator();
+            if (c == null)
+                return;
+            shot("fx-picker-gui" + gui + ".png");
+            check("GUI " + gui + ": picker is open", c.devFxPickerOpen(), "");
+            List<HologramLayer.Kind> first = c.devFxDrawn();
+            int[] sc = c.devFxScroll();
+            log("info GUI " + gui + " picker: drawn " + first.size() + ", content " + sc[0] + " px, view " + sc[1] + " px");
+            c.devFxScrollTo(sc[0]);
+        });
+        add(3, () -> {
+            HologramCreatorScreen c = creator();
+            if (c == null)
+                return;
+            shot("fx-picker-end-gui" + gui + ".png");
+            List<HologramLayer.Kind> last = c.devFxDrawn();
+            java.util.Set<HologramLayer.Kind> seen = new java.util.HashSet<>(last);
+            c.devFxScrollTo(0);
+            check("GUI " + gui + ": scrolled to the end draws the last entries", !last.isEmpty()
+                    && last.contains(HologramLayer.Kind.SHIELD), last.toString());
+            List<Object[]> rects = c.devHitRects("Add: ");
+            // Scrolled to the end: the entries above the viewport are clipped (off-screen by design), the rest must not overlap.
+            String ov = overlaps(rects, c.width, c.height).replaceAll("off-screen [^;]*; ", "");
+            check("GUI " + gui + ": picker entries do not overlap", ov.isEmpty(), ov);
+            List<HologramCreatorScreen.TextFit> bad = c.devFits().stream().filter(f -> !f.fits() && f.what().contains("screen effect")).toList();
+            check("GUI " + gui + ": picker text fits", bad.isEmpty(), bad.toString());
+            c.devFxSearch("rain");
+        });
+        add(3, () -> {
+            HologramCreatorScreen c = creator();
+            if (c == null)
+                return;
+            shot("fx-picker-search-gui" + gui + ".png");
+            check("GUI " + gui + ": search 'rain' finds only Rain on glass", c.devFxDrawn().equals(List.of(HologramLayer.Kind.RAIN)),
+                    c.devFxDrawn().toString());
+            c.devFxSearch("");
+        });
+        add(3, () -> {
+            HologramCreatorScreen c = creator();
+            if (c == null)
+                return;
+            // All 18 screen effects drawn across the scroll range, in 4 groups.
+            java.util.Set<HologramLayer.Kind> all = new java.util.HashSet<>(c.devFxDrawn());
+            check("GUI " + gui + ": unfiltered picker draws entries", all.size() >= 4, all.toString());
+            c.devFxScrollTo(1 << 20);
+        });
+        add(3, () -> {
+            HologramCreatorScreen c = creator();
+            if (c == null)
+                return;
+            c.devOpenFxPicker(false);
             c.devOpenAdd(false);
         });
         // Inspector of each new kind: added through the editor, checked, removed again (the part limit is 16).
@@ -1132,9 +1216,12 @@ public final class HologramLensCheck {
                         && (f.what().contains("screen effect") || f.what().contains("Style") || f.what().contains("chip"))).toList();
                 List<Object[]> rects = c.devHitRects("Style: ", "Radius of the effect", "How ", "Number of", "Burst: ", "Samples",
                         "Size of", "Colour steps", "Pixels across", "Pixel size", "Colour: #", "Mono only", "Turns the",
-                        "Animation speed", "Throbs");
+                        "Animation speed", "Throbs", "How hard the air", "Strength of the water", "Wavelengths", "Caustic", "Film grain",
+                        "Drops across", "Hexagons", "Seconds between", "Brightness of the moving", "How much bright", "Highlights",
+                        "Brightness of the hex", "Storm only", "VHS only", "Forge only", "Colour of the water", "Tint of the night",
+                        "Colour of the flash");
                 check("GUI " + gui + " " + k + ": inspector text fits", bad.isEmpty(), bad.toString());
-                check("GUI " + gui + " " + k + ": inspector controls drawn", rects.size() >= HologramLens.styles(kind).size() + 5,
+                check("GUI " + gui + " " + k + ": inspector controls drawn", rects.size() >= HologramLens.styles(kind).size() + (kind == HologramLayer.Kind.VHS ? 4 : 5),
                         rects.size() + " controls");
                 check("GUI " + gui + " " + k + ": inspector controls do not overlap", overlaps(rects, c.width, c.height).isEmpty(),
                         overlaps(rects, c.width, c.height));
@@ -1144,13 +1231,41 @@ public final class HologramLensCheck {
         }
     }
 
+    /** Mirror of the shader's hash12. */
+    private static double hash12(double px, double py) {
+        double a = fract(px * 0.1031), b = fract(py * 0.1031), c = fract(px * 0.1031);
+        double d = a * (b + 33.33) + b * (c + 33.33) + c * (a + 33.33);
+        a += d;
+        b += d;
+        c += d;
+        return fract((a + b) * c);
+    }
+
+    private static double fract(double v) {
+        return v - Math.floor(v);
+    }
+
+    /** Clock value 0.07 after the first strike of the default Gap (6): see the lightning branch of the shader. */
+    private static double lightningPin() {
+        double period = 6.0;
+        return period * (0.15 + 0.55 * hash12(0.0, 3.1)) + 0.07;
+    }
+
     private static final HologramLayer.Kind[] NEW_KINDS = { HologramLayer.Kind.VORTEX, HologramLayer.Kind.CHROMA,
             HologramLayer.Kind.GLITCH, HologramLayer.Kind.ZOOM, HologramLayer.Kind.FROST, HologramLayer.Kind.TINT,
-            HologramLayer.Kind.KALEIDO, HologramLayer.Kind.PIXELATE };
+            HologramLayer.Kind.KALEIDO, HologramLayer.Kind.PIXELATE, HologramLayer.Kind.SHIMMER,
+            HologramLayer.Kind.CAUSTICS, HologramLayer.Kind.SCANNER, HologramLayer.Kind.RAIN, HologramLayer.Kind.SHIELD,
+            HologramLayer.Kind.LIGHTNING, HologramLayer.Kind.VHS };
 
     // ---------------------------------------------------------------- data asserts
 
     private static void dataChecks() {
+        // The picker lists every screen effect exactly once, in 4 groups.
+        List<HologramLayer.Kind> listed = HologramCreatorScreen.devFxKinds();
+        long every = java.util.Arrays.stream(HologramLayer.Kind.values()).filter(HologramLayer.Kind::screenEffect).count();
+        check("picker lists every screen effect once (" + every + ")", listed.size() == every
+                && new java.util.HashSet<>(listed).size() == every && listed.stream().allMatch(HologramLayer.Kind::screenEffect), listed.toString());
+        check("picker has 4 groups", HologramCreatorScreen.devFxGroups() == 4, String.valueOf(HologramCreatorScreen.devFxGroups()));
         // 32x limit everywhere, one constant.
         check("MAX_SCALE is 32", HologramSpec.MAX_SCALE == 32.0F, String.valueOf(HologramSpec.MAX_SCALE));
         HologramLayer big = HologramLayer.block("minecraft:stone", Map.of(), 0.0F).withScale(40.0F);

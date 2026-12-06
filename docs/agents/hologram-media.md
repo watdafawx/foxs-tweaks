@@ -96,11 +96,15 @@ refcounted by `AssetNetwork.imageUses`. The stored blob is **FTM1** (`ModelData`
 
 ### Screen-effect layers (`hologram/HologramLens`, `client/HologramScreenFx`)
 
-Eleven layer kinds that change what is behind them instead of drawing geometry: **LENS** ("Gravity lens", styles hole,
+Eighteen layer kinds that change what is behind them instead of drawing geometry: **LENS** ("Gravity lens", styles hole,
 white, glass), **RIPPLE** ("Shockwave", wave, pulse), **HAZE** ("Heat haze", heat, mirage), and since 1.99
 **VORTEX** ("Vortex", whirlpool, timewarp), **CHROMA** ("Chromatic split", burst, tear), **GLITCH** ("Glitch", slices,
 blocks), **ZOOM** ("Zoom blur", warp, impact), **FROST** ("Frosted glass", frost, focus), **TINT** ("Colour zone",
-mono, invert, thermal, sepia), **KALEIDO** ("Portal", portal, kaleido) and **PIXELATE** ("Pixelate", pixel, crt).
+mono, invert, thermal, sepia), **KALEIDO** ("Portal", portal, kaleido) and **PIXELATE** ("Pixelate", pixel, crt), and since 1.99.2 **SHIMMER** ("Heat shimmer", waves, forge), **CAUSTICS**
+("Underwater caustics", pool, deep), **SCANNER** ("Night vision", night, thermal), **RAIN** ("Rain on glass", drizzle,
+downpour), **SHIELD** ("Hex shield dome", hex, energy), **LIGHTNING** ("Lightning flash", flash, storm) and **VHS**
+("VHS / anaglyph", vhs, anaglyph).
+
 `screenEffect()` is `ordinal() >= LENS.ordinal()`, so screen-effect kinds must stay last in the enum. Like FX/CIRCLE/PIXEL
 they store only an id (the style) and string props, so they need no upload and work on any server; an older build
 skips the unknown kind name in `HologramLayer.listFromTag` and loads the rest of the hologram.
@@ -122,14 +126,25 @@ skips the unknown kind name in `HologramLayer.listFromTag` and loads the rest of
   original GLSL, registered in `RegisterShadersEvent` from `FoxsTweaks`' client block). Lens: point-mass deflection
   (bend ~ field^2 / r), black core, photon ring and glow, optional swirl; white style pushes outward. Ripple:
   gaussian-derivative push in 1 or 3 rings. Haze: rising value noise. The 1.99 kinds (`applyNewFx`, shader kinds
-  3..10) add fields to the `Acc` accumulator that `main` applies after the offset sample: `split` (RGB channel
+  3..17) add fields to the `Acc` accumulator that `main` applies after the offset sample: `split` (RGB channel
   offsets; a split tap landing in front drops the split), `streak` + `steps` (radial zoom streak, at most 16 taps
   <= 6 px apart, jittered, each depth-checked), `blur` (frost disc, 8 golden-angle taps, depth-checked; focus blurs by
   depth behind the centre), `tintMode`/`tintAmt`/`tintCol` (mono/invert/thermal/sepia), `levels` (posterize), `scan`
   (CRT scanlines). Vortex: angular swirl with arms; timewarp adds chroma. Chroma: burst rays / tear bands. Glitch:
   time-stepped slice or block offsets, blocks posterize to 3 levels. Kaleido: wedge mirror around the centre; portal
   is a tunnel (repeating zoom rings) with a coloured rim. Pixelate: cell snap; crt adds bulge, scanlines and a small
-  RGB split. Depth: depth is linearised with `m22`/`m32`
+  RGB split. The 1.99.2 kinds (shader kinds 11..17): Shimmer = rising sine waves (forge adds a warm bottom glow);
+  Caustics = blue-green multiply tint + wobble + moving caustic light (deep adds fog); Scanner = night: gain, grain,
+  vignette, scanlines, 8-tap bloom, a sweep bar; thermal reuses `heatPalette` with a different look from Colour zone's;
+  Rain = two `dropLayer`s (big sliding drops with trails, tiny static ones) flip the picture inside each drop plus a
+  light blur and rim light; Shield = exact sphere maths (focal = field x projection / R, contact line where geometry
+  cuts the sphere, hex or energy shell, ring wave from `Pulse`, fresnel rim) with its own exact depth margin (the
+  sphere's front, narrow band) instead of the capped margin, so walls in front stay clear and the contact line follows
+  the geometry; Lightning = hash12-timed strikes every Gap time units (flash fades in ~0.5), storm darkens between
+  flashes and adds a bolt, deterministic from the clock (`HologramScreenFx.devSeconds` pins it for checks); VHS =
+  tracking bands, colour bleed, jitter line, grain, desaturation; anaglyph = depth-dependent red/cyan split (green is
+  taken from the blue tap, `acc.ana`). New `Acc` fields: `mulCol`/`mulAmt` (multiply tint), `gain`, `bloom`/`bloomR`,
+  `grain`/`grainT`, `desat`, `vig`, `ana`. Depth: depth is linearised with `m22`/`m32`
   of the projection; geometry in front of the effect is left alone, and a bent sample that lands on it falls back to
   the pixel's own colour, so nothing in front gets smeared in. "In front" = nearer than the centre minus a margin:
   the front of the effect's ball at that pixel, **capped at clamp(0.35 x field blocks, 0.5, 1.5)**. Up to 1.98 the
@@ -159,16 +174,16 @@ skips the unknown kind name in `HologramLayer.listFromTag` and loads the rest of
   under BSL 10.1.8, Complementary Reimagined r5.10, Complementary Unbound r5.10, Photon 1.4 and Bliss 2.1.2 (default
   pack settings): all PASS, see the Iris dev check below. Not tested: other packs, non-default pack settings, Distant
   Horizons (changes the far plane used to linearise depth), Iris packs with a render scale other than 1.
-- **Creator**: a "SCREEN EFFECTS" grid under the add cards (11 small cards, 4 columns, 3 below 400 px; see
+- **Creator**: one "Screen effects" tile under the add cards opens a grouped picker of all 18 (see
   [hologram-creator.md](hologram-creator.md)), `renderScreenFxShape` for the inspector (style chips, wrapping to two
   columns when the names don't fit; lens/ripple/haze: Core / Field / Strength / Ring glow / Colour / Swirl / Speed /
   Pulse; 1.99 kinds via `newScreenFxSliders`: Field, Strength, the count slider, glow + Colour where the kind uses
-  colour (not chroma, glitch, pixelate), Turn for vortex/kaleido, Speed, Pulse), the change chip cycles styles.
+  colour (not chroma, glitch, pixelate, VHS), Turn for vortex/kaleido, Speed, Pulse), the change chip cycles styles.
   Command-free: added only through the Creator or `devAddLayer`. No timeline/music keys for screen-effect params
   (the lens never had any); the part's own position/size/spin tracks still move them.
 - **Adding a kind**: enum constant at the end of `HologramLayer.Kind`, styles/defaults/ranges/title/glyph/count label
   in `HologramLens`, a branch in `applyNewFx` keyed by `LensB.w = kind * 8 + style` (shader kind = ordinal -
-  `LENS.ordinal()`; up to 8 styles), `LensE.y` = count, a card in `SCREEN_CARDS`/`SCREEN_KINDS`, the exhaustive
+  `LENS.ordinal()`; up to 8 styles), `LensE.y` = count, an entry in `FX_ENTRIES` (group, one-line blurb, icon colours), the exhaustive
   switches the compiler lists, and a case in `HologramLensCheck.NEW_KINDS`.
 - **Dev check**: `build.bat runHologramLensCheck` (game dir `run-hologram-lens/`, no extra mods, run on rig with
   `-Wait`). Checker wall + red pillar in front of a lens: frames without and with the lens are diffed around the
@@ -213,3 +228,9 @@ skips the unknown kind name in `HologramLayer.listFromTag` and loads the rest of
   untouched. Screenshots `fx8-<setup>-<kind>-<style>-{off,on,on3}.png`. Also in the lens check: per kind/style NBT
   round trip with count, bad style falls back, count/field clamped, and `fx8-ui-<kind>-gui<n>.png` inspector shots
   (fits, style chips + 5 controls, no overlap).
+  The 1.99.2 kinds are in `NEW_KINDS` (so every check above covers them); lightning is pinned just after its first strike
+  (`lightningPin()` mirrors the shader's hash12). The wall check also runs `WALL_KINDS` (stone wall at 5 blocks 2x and 28
+  blocks 8x must show nothing, no wall at 5 blocks must draw; the shield's near case is a 1x dome 9 blocks away because a
+  bigger dome legitimately encloses the wall). The lens check asserts the picker: lists every screen effect once in 4
+  groups, scrolls to SHIELD, search "rain" finds only Rain on glass, no overlaps, text fits at GUI 2/3/4
+  (`fx-picker-gui<n>.png`, `-end-`, `-search-`).

@@ -7,7 +7,7 @@ import java.util.Map;
 
 /**
  * Settings of the screen-effect layers (every {@link HologramLayer.Kind} with {@code screenEffect()}: lens, shockwave,
- * haze, vortex, chroma, glitch, zoom, frost, tint, kaleido, pixelate), kept as strings in the layer's {@code props}
+ * haze, vortex, chroma, glitch, zoom, frost, tint, kaleido, pixelate, shimmer, caustics, scanner, rain, shield, lightning, vhs), kept as strings in the layer's {@code props}
  * like the generated layers. Pure data: the server stores and clamps these, only the client (client/HologramScreenFx)
  * draws them. Sizes are in blocks before the hologram's scale, so the whole effect follows root, group and part size.
  */
@@ -23,6 +23,13 @@ public final class HologramLens {
     public static final List<String> TINT_STYLES = List.of("mono", "invert", "thermal", "sepia");
     public static final List<String> KALEIDO_STYLES = List.of("portal", "kaleido");
     public static final List<String> PIXELATE_STYLES = List.of("pixel", "crt");
+    public static final List<String> SHIMMER_STYLES = List.of("waves", "forge");
+    public static final List<String> CAUSTICS_STYLES = List.of("pool", "deep");
+    public static final List<String> SCANNER_STYLES = List.of("night", "thermal");
+    public static final List<String> RAIN_STYLES = List.of("drizzle", "downpour");
+    public static final List<String> SHIELD_STYLES = List.of("hex", "energy");
+    public static final List<String> LIGHTNING_STYLES = List.of("flash", "storm");
+    public static final List<String> VHS_STYLES = List.of("vhs", "anaglyph");
 
     /**
      * {@code count} is the per-kind option (arms, rays, slices, blur steps, grain, posterize levels, wedges, cells);
@@ -46,6 +53,13 @@ public final class HologramLens {
             case TINT -> TINT_STYLES;
             case KALEIDO -> KALEIDO_STYLES;
             case PIXELATE -> PIXELATE_STYLES;
+            case SHIMMER -> SHIMMER_STYLES;
+            case CAUSTICS -> CAUSTICS_STYLES;
+            case SCANNER -> SCANNER_STYLES;
+            case RAIN -> RAIN_STYLES;
+            case SHIELD -> SHIELD_STYLES;
+            case LIGHTNING -> LIGHTNING_STYLES;
+            case VHS -> VHS_STYLES;
             default -> LENS_STYLES;
         };
     }
@@ -63,6 +77,13 @@ public final class HologramLens {
             case TINT -> "Colour zone";
             case KALEIDO -> "Portal";
             case PIXELATE -> "Pixelate";
+            case SHIMMER -> "Heat shimmer";
+            case CAUSTICS -> "Underwater caustics";
+            case SCANNER -> "Night vision";
+            case RAIN -> "Rain on glass";
+            case SHIELD -> "Hex shield dome";
+            case LIGHTNING -> "Lightning flash";
+            case VHS -> "VHS / anaglyph";
             default -> "Gravity lens";
         };
     }
@@ -80,6 +101,13 @@ public final class HologramLens {
             case TINT -> "◐";
             case KALEIDO -> "✱";
             case PIXELATE -> "▦";
+            case SHIMMER -> "≈";
+            case CAUSTICS -> "∿";
+            case SCANNER -> "◍";
+            case RAIN -> "☂";
+            case SHIELD -> "⬡";
+            case LIGHTNING -> "⚡";
+            case VHS -> "▤";
             default -> "◉";
         };
     }
@@ -101,6 +129,13 @@ public final class HologramLens {
     private static final float[] DEF_TINT = {0.0F, 1.6F, 1.0F, 0.0F, 0.0F, 0.0F, 1.0F, 32.0F};
     private static final float[] DEF_KALEIDO = {0.0F, 1.4F, 1.0F, 1.0F, 0.4F, 0.0F, 1.0F, 6.0F};
     private static final float[] DEF_PIXELATE = {0.0F, 1.4F, 1.0F, 0.0F, 0.0F, 0.0F, 1.0F, 16.0F};
+    private static final float[] DEF_SHIMMER = {0.0F, 1.6F, 1.0F, 0.3F, 0.0F, 0.0F, 1.0F, 8.0F};
+    private static final float[] DEF_CAUSTICS = {0.0F, 2.0F, 1.0F, 0.8F, 0.0F, 0.0F, 1.0F, 8.0F};
+    private static final float[] DEF_SCANNER = {0.0F, 2.0F, 1.0F, 0.8F, 0.0F, 0.0F, 1.0F, 6.0F};
+    private static final float[] DEF_RAIN = {0.0F, 1.6F, 1.0F, 0.3F, 0.0F, 0.0F, 1.0F, 10.0F};
+    private static final float[] DEF_SHIELD = {0.0F, 2.0F, 1.0F, 1.0F, 0.0F, 0.0F, 1.0F, 8.0F};
+    private static final float[] DEF_LIGHTNING = {0.0F, 2.5F, 1.0F, 0.6F, 0.0F, 0.0F, 1.0F, 6.0F};
+    private static final float[] DEF_VHS = {0.0F, 1.6F, 1.0F, 0.5F, 0.0F, 0.0F, 1.0F, 8.0F};
     private static final float[] DEF_LENS = {0.35F, 1.6F, 1.0F, 1.0F, 0.3F, 0.0F, 1.0F, 0.0F};
 
     private static final float[] RNG_CORE = {0.0F, 4.0F};
@@ -120,6 +155,11 @@ public final class HologramLens {
     private static final float[] RNG_COUNT_TINT = {2.0F, 32.0F};
     private static final float[] RNG_COUNT_KALEIDO = {2.0F, 16.0F};
     private static final float[] RNG_COUNT_PIXELATE = {4.0F, 48.0F};
+    private static final float[] RNG_COUNT_SHIMMER = {2.0F, 24.0F};
+    private static final float[] RNG_COUNT_CAUSTICS = {3.0F, 24.0F};
+    private static final float[] RNG_COUNT_SCANNER = {1.0F, 16.0F};
+    private static final float[] RNG_COUNT_RAIN = {4.0F, 24.0F};
+    private static final float[] RNG_COUNT_LIGHTNING = {2.0F, 16.0F};
 
     /** Parsed screen-effect settings for one layer, cached so the render loop avoids per-frame string parsing. */
     public record Params(int style, float core, float field, float strength, float halo, int color,
@@ -147,6 +187,13 @@ public final class HologramLens {
             case TINT -> DEF_TINT;
             case KALEIDO -> DEF_KALEIDO;
             case PIXELATE -> DEF_PIXELATE;
+            case SHIMMER -> DEF_SHIMMER;
+            case CAUSTICS -> DEF_CAUSTICS;
+            case SCANNER -> DEF_SCANNER;
+            case RAIN -> DEF_RAIN;
+            case SHIELD -> DEF_SHIELD;
+            case LIGHTNING -> DEF_LIGHTNING;
+            case VHS -> DEF_VHS;
             default -> DEF_LENS;
         };
     }
@@ -156,7 +203,13 @@ public final class HologramLens {
             case RIPPLE -> "8fd8ff";
             case HAZE -> "ffb070";
             case VORTEX -> "9a7cff";
-            case CHROMA, GLITCH, PIXELATE -> "ffffff";
+            case CHROMA, GLITCH, PIXELATE, VHS -> "ffffff";
+            case SHIMMER -> "ffb070";
+            case CAUSTICS -> "7fe0ff";
+            case SCANNER -> "6dff7a";
+            case RAIN -> "cfe8ff";
+            case SHIELD -> "5ad2ff";
+            case LIGHTNING -> "dfe8ff";
             case ZOOM -> "fff0c8";
             case FROST -> "dff4ff";
             case TINT -> "7ad7ff";
@@ -193,6 +246,11 @@ public final class HologramLens {
             case TINT -> RNG_COUNT_TINT;
             case KALEIDO -> RNG_COUNT_KALEIDO;
             case PIXELATE -> RNG_COUNT_PIXELATE;
+            case SHIMMER, VHS -> RNG_COUNT_SHIMMER;
+            case CAUSTICS -> RNG_COUNT_CAUSTICS;
+            case SCANNER -> RNG_COUNT_SCANNER;
+            case RAIN, SHIELD -> RNG_COUNT_RAIN;
+            case LIGHTNING -> RNG_COUNT_LIGHTNING;
             default -> RNG_COUNT;
         };
     }
@@ -208,6 +266,13 @@ public final class HologramLens {
             case TINT -> "Levels";
             case KALEIDO -> "Wedges";
             case PIXELATE -> "Cells";
+            case SHIMMER -> "Waves";
+            case CAUSTICS -> "Scale";
+            case SCANNER -> "Grain";
+            case RAIN -> "Drops";
+            case SHIELD -> "Cells";
+            case LIGHTNING -> "Gap";
+            case VHS -> "Bands";
             default -> null;
         };
     }

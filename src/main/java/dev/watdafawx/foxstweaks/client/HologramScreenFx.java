@@ -154,6 +154,9 @@ public final class HologramScreenFx {
         return lastDrawn;
     }
 
+    /** Dev checks only: pins the animation clock so a timed effect (lightning) is caught at a known moment. */
+    public static double devSeconds = Double.NaN;
+
     public static boolean devDepthOk() {
         return lastDepthOk;
     }
@@ -165,6 +168,8 @@ public final class HologramScreenFx {
     static void submit(HologramLayer layer, Matrix4f pose, double seconds, float spinDegrees, float alpha) {
         if (!collecting || alpha <= 0.01F)
             return;
+        if (!Double.isNaN(devSeconds))
+            seconds = devSeconds;
         Vector3f c = pose.transformPosition(new Vector3f(0.0F, 0.5F, 0.0F));
         Vector3f s = pose.getScale(TMP_SCALE);
         float scale = (s.x + s.y + s.z) / 3.0F;
@@ -349,7 +354,7 @@ public final class HologramScreenFx {
                 }
                 Placed p = placed.get(i);
                 Fx fx = p.fx();
-                // Shader kind index: 0 lens, 1 ripple, 2 haze, 3 vortex ... 10 pixelate (enum order from LENS on).
+                // Shader kind index: 0 lens, 1 ripple, 2 haze, 3 vortex ... 10 pixelate, 11 shimmer ... 17 vhs (enum order from LENS on).
                 int kind = fx.kind().ordinal() - HologramLayer.Kind.LENS.ordinal();
                 sh.safeGetUniform(U_LENS_A[i]).set(p.px(), p.py(), p.corePx(), p.fieldPx());
                 sh.safeGetUniform(U_LENS_B[i]).set(fx.strength(), fx.halo(), p.dist(), (float) (kind * 8 + fx.style()));

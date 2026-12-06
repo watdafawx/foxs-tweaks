@@ -1042,7 +1042,7 @@ public final class HologramRenderer {
                 HologramProcedural.draw(pose, out, layer, light, seconds);
                 pose.popPose();
             }
-            case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE -> {
+            case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS -> {
                 // Nothing goes into the world: record where the effect is, HologramScreenFx bends the frame later.
                 Matrix4f m = TMP_MAT.set(pose.last().pose());
                 if (offX != 0.0F || offY != 0.0F || offZ != 0.0F)
