@@ -483,7 +483,7 @@ public final class HologramLensCheck {
         // Glass writes depth like any block: the lens counts as behind it. Reported, judged by eye.
         wallCase(tag, 28, 8, Blocks.GLASS, null);
         wallCase(tag, 28, 8, Blocks.LIGHT_BLUE_STAINED_GLASS, null);
-        // The 1.99.2 kinds behind the wall: nothing shows; with the wall gone the effect draws.
+        // The 1.100.0 kinds behind the wall: nothing shows; with the wall gone the effect draws.
         for (HologramLayer.Kind k : WALL_KINDS) {
             String st = HologramLens.styles(k).getFirst();
             // The dome is a real sphere: at 5 blocks and 2x its front sits 1 block from the camera, in front of the wall (correct), so the

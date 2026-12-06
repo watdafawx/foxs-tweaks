@@ -188,3 +188,5 @@ when it is bigger than 1x. See "When a hologram disappears" in [holograms.md](ho
   auto-enables crop; one undo step per drag; Esc cancels and undoes). Help line adds `· Alt+drag: crop` when it fits;
   `SHORTCUTS` lists it under `Gizmo`. Dev hooks: `devAlt(boolean)`, `devCropHandlePoint(int, boolean, double)`.
 - Dev check `build.bat runHologramCropCheck` (`run-hologram-crop/`).
+
+**Studio camera keys (`client/HologramCamera`):** WASD fly, Space/E up, Shift/Q down. Shift is also the fine-step key for gizmo drags, sliders and numbers, so it is *claimed*: if it goes down over a gizmo handle (`setGizmoHover`), over a panel, or during a drag (`movementBlocked`), it stays the editor's until released (`shiftClaimed`) and never flies the camera down. Q is never claimed. Ctrl blocks all flying (editor shortcuts).

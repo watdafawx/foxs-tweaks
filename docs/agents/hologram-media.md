@@ -133,7 +133,7 @@ skips the unknown kind name in `HologramLayer.listFromTag` and loads the rest of
   (CRT scanlines). Vortex: angular swirl with arms; timewarp adds chroma. Chroma: burst rays / tear bands. Glitch:
   time-stepped slice or block offsets, blocks posterize to 3 levels. Kaleido: wedge mirror around the centre; portal
   is a tunnel (repeating zoom rings) with a coloured rim. Pixelate: cell snap; crt adds bulge, scanlines and a small
-  RGB split. The 1.99.2 kinds (shader kinds 11..17): Shimmer = rising sine waves (forge adds a warm bottom glow);
+  RGB split. The 1.100.0 kinds (shader kinds 11..17): Shimmer = rising sine waves (forge adds a warm bottom glow);
   Caustics = blue-green multiply tint + wobble + moving caustic light (deep adds fog); Scanner = night: gain, grain,
   vignette, scanlines, 8-tap bloom, a sweep bar; thermal reuses `heatPalette` with a different look from Colour zone's;
   Rain = two `dropLayer`s (big sliding drops with trails, tiny static ones) flip the picture inside each drop plus a
@@ -228,7 +228,7 @@ skips the unknown kind name in `HologramLayer.listFromTag` and loads the rest of
   untouched. Screenshots `fx8-<setup>-<kind>-<style>-{off,on,on3}.png`. Also in the lens check: per kind/style NBT
   round trip with count, bad style falls back, count/field clamped, and `fx8-ui-<kind>-gui<n>.png` inspector shots
   (fits, style chips + 5 controls, no overlap).
-  The 1.99.2 kinds are in `NEW_KINDS` (so every check above covers them); lightning is pinned just after its first strike
+  The 1.100.0 kinds are in `NEW_KINDS` (so every check above covers them); lightning is pinned just after its first strike
   (`lightningPin()` mirrors the shader's hash12). The wall check also runs `WALL_KINDS` (stone wall at 5 blocks 2x and 28
   blocks 8x must show nothing, no wall at 5 blocks must draw; the shield's near case is a 1x dome 9 blocks away because a
   bigger dome legitimately encloses the wall). The lens check asserts the picker: lists every screen effect once in 4
