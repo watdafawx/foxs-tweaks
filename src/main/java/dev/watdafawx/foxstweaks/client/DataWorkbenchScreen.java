@@ -325,11 +325,19 @@ public class DataWorkbenchScreen extends Screen {
             if (tgItemMode && !tgItemId().equals(tgItemFor)) {
                 tgItemFor = tgItemId();
                 tgChecked.clear();
+                tgAutoSet = new java.util.LinkedHashSet<>();
+                tgUserOn.clear();
+                tgUserOff.clear();
+                tgAutoFor = "";
 
                 for (JsonObject r : tgRows("suggestions"))
                     if (flag(r, "self") && !flag(r, "inTarget"))
                         tgChecked.add(str(r, "item", ""));
             }
+
+            // The server's smart picks: fill an empty box, check what belongs with the item (a follow-up request may follow).
+            if (tgApplySmart())
+                return;
 
             rebuildWidgets();
             return;
@@ -1564,6 +1572,12 @@ public class DataWorkbenchScreen extends Screen {
 
             if (tgNameTicks > 0 && --tgNameTicks == 0) {
                 tgNameTicks = -1;
+                requestTagDetail();
+            }
+
+            // The checked set changed: score the candidate tags over it again (the list and the boxes stay as they are).
+            if (tgCandTicks > 0 && --tgCandTicks == 0) {
+                tgCandTicks = -1;
                 requestTagDetail();
             }
         }
@@ -2943,6 +2957,208 @@ public class DataWorkbenchScreen extends Screen {
     private int tgRepCount = -1;
     private long tgRepUntil;
     private static ItemStack tagIcon;
+    /**
+     * Smart target (server picks, see TagSmart): off = no auto-fill of the box and no auto-check (dev checks of the plain flow
+     * turn it off); chips and the live line always show.
+     */
+    private static boolean tgAuto = true;
+    /** Keys ({@code registry|item}, {@code registry|item|tag}) the box was filled / the checks were set for, so each happens once. */
+    private String tgPickFor = "", tgAutoFor = "";
+    /** Ids the screen checked on its own, and ids the user checked / unchecked by hand (those win over the next auto run). */
+    private java.util.Set<String> tgAutoSet = new java.util.LinkedHashSet<>();
+    private final java.util.Set<String> tgUserOn = new java.util.HashSet<>(), tgUserOff = new java.util.HashSet<>();
+    /** Ticks until the checked set is sent again (the candidate tags are scored over it). */
+    private int tgCandTicks = -1;
+    private Button tgPickBtn;
+    /** Hit boxes of the near-duplicate hint and the "Uncheck auto" link, set while drawing: {x, y, w, h}. */
+    private int[] tgNearRect, tgUndoAutoRect;
+    /** The live line as drawn (after fitting), for the dev checks. */
+    private String tgLiveShown = "";
+    private static final int TG_CHIP_Y = 84, TG_LIVE_Y = 72, TG_RIGHT_Y = 102;
+
+    private JsonObject tgTyped() {
+        return tgDetail != null && tgDetail.has("typed") && tgDetail.get("typed").isJsonObject() ? tgDetail.getAsJsonObject("typed") : new JsonObject();
+    }
+
+    private String tgPick() {
+        return tgDetail == null ? "" : str(tgDetail, "pick", "");
+    }
+
+    /** Forgets what the smart target did (another item, tag or registry): the next reply starts from the server's picks again. */
+    private void tgResetSmart() {
+        tgPickFor = "";
+        tgAutoFor = "";
+        tgAutoSet = new java.util.LinkedHashSet<>();
+        tgUserOn.clear();
+        tgUserOff.clear();
+        tgCandTicks = -1;
+    }
+
+    private String tgItemKey() {
+        return tgRegistry() + "|" + tgItemId();
+    }
+
+    /** Uses this tag as the target: the box, the detail and the auto-checks follow it. */
+    private void tgUseTag(String tag) {
+        if (!tgItemMode) {
+            selectTag(tag);
+            return;
+        }
+
+        tgTag = tag;
+        tgNameTicks = -1;
+        tgDetail = null;
+        tgRScroll = 0;
+        tgArmedUntil = 0;
+        tgRepUntil = 0;
+        requestTagDetail();
+        rebuildWidgets();
+    }
+
+    /** The Pick for me button: the server's best guess goes in the box, or the player is told there is none. */
+    private void tgPickClicked() {
+        if (tgDetail == null)
+            return;
+
+        if (tgPick().isEmpty()) {
+            setStatus(tgItemMode ? "No good guess: no tag the similar items share and none named like this item. Type one, or pick a chip."
+                    : "Pick a tag on the left, or type one: nothing to base a guess on in this view.", false);
+            return;
+        }
+
+        // tgUseTag clears the detail the pick came from, so name it first.
+        String picked = tgPick();
+        tgUseTag(picked);
+        setStatus("Picked " + picked + ". Change it any time.", true);
+    }
+
+    /**
+     * Runs once per reply the player is looking at: fills an empty box with the server's pick (once per item) and checks the
+     * suggestions the server marked {@code auto} (once per target; items the player unchecked by hand stay unchecked).
+     * True when it asked for a new reply and the caller should wait for that.
+     */
+    private boolean tgApplySmart() {
+        if (!tgAuto || tgDetail == null)
+            return false;
+
+        if (tgItemMode && tgNorm().isEmpty() && !tgPick().isEmpty() && !tgPickFor.equals(tgItemKey())) {
+            tgPickFor = tgItemKey();
+            tgTag = tgPick();
+            tgNameTicks = -1;
+            tgDetail = null;
+            requestTagDetail();
+            rebuildWidgets();
+            return true;
+        }
+
+        if (tgNorm().isEmpty())
+            return false;
+
+        String key = tgItemKey() + "|" + tgNorm();
+
+        if (key.equals(tgAutoFor))
+            return false;
+
+        tgAutoFor = key;
+        java.util.Set<String> now = new java.util.LinkedHashSet<>();
+
+        for (JsonObject r : tgRows("suggestions"))
+            if (str(r, "fit", "").equals("auto") && !flag(r, "inTarget") && !flag(r, "self"))
+                now.add(str(r, "item", ""));
+
+        boolean changed = false;
+
+        for (String id : tgAutoSet)
+            if (!now.contains(id) && !tgUserOn.contains(id))
+                changed |= tgChecked.remove(id);
+
+        for (String id : now)
+            if (!tgUserOff.contains(id))
+                changed |= tgChecked.add(id);
+
+        tgAutoSet = now;
+
+        if (changed)
+            tgCandTicks = 3;
+
+        return false;
+    }
+
+    /** One click undoes everything the screen checked on its own. */
+    private void tgUncheckAuto() {
+        for (String id : tgAutoSet)
+            if (tgChecked.remove(id))
+                tgUserOff.add(id);
+
+        tgAutoSet = new java.util.LinkedHashSet<>();
+        tgCandTicks = 3;
+        rebuildWidgets();
+    }
+
+    private int tgAutoChecked() {
+        int n = 0;
+
+        for (String id : tgAutoSet)
+            if (tgChecked.contains(id))
+                n++;
+
+        return n;
+    }
+
+    /** A checkbox was clicked by hand: remember it so the next auto run leaves it alone, and re-score the candidates. */
+    private void tgToggleChecked(String id) {
+        if (tgChecked.remove(id)) {
+            tgUserOn.remove(id);
+            tgUserOff.add(id);
+        }
+        else {
+            tgChecked.add(id);
+            tgUserOff.remove(id);
+            tgUserOn.add(id);
+        }
+
+        tgArmedUntil = 0;
+        tgCandTicks = 8;
+        rebuildWidgets();
+    }
+
+    /** Rects of the candidate chips as {x, y, w, h, index}, laid out in one row under the Replace button. */
+    private List<int[]> tgChipRects() {
+        List<int[]> out = new ArrayList<>();
+        List<JsonObject> cands = tgRows("candidates");
+
+        if (cands.isEmpty())
+            return out;
+
+        int gap = 3;
+        int n = Math.min(cands.size(), 5);
+        int[] nat = new int[n];
+        int total = 0;
+
+        for (int i = 0; i < n; i++) {
+            nat[i] = font.width(tgChipLabel(cands.get(i))) + 8;
+            total += nat[i];
+        }
+
+        int avail = tgRw - gap * (n - 1);
+        double k = total > avail ? (double) avail / total : 1.0;
+        int x = tgRx;
+
+        for (int i = 0; i < n; i++) {
+            int w = Math.max(24, (int) (nat[i] * k));
+            out.add(new int[]{x, contentTop + TG_CHIP_Y, w, 14, i});
+            x += w + gap;
+        }
+
+        return out;
+    }
+
+    /** "crops/coffee · 3", "crops/olive · new": the id without {@code c:}, then the member count or "new". */
+    private static String tgChipLabel(JsonObject c) {
+        String tag = str(c, "tag", "");
+        String shown = tag.startsWith("c:") ? tag.substring(2) : tag;
+        return shown + " · " + (flag(c, "isNew") ? "new" : intOr(c, "count", 0));
+    }
 
     private String tgNorm() {
         String t = tgTag.trim();
@@ -3024,6 +3240,14 @@ public class DataWorkbenchScreen extends Screen {
             return;
 
         JsonObject body = tgBody();
+        JsonArray checked = new JsonArray();
+        int cap = 40;
+
+        for (String id : tgChecked)
+            if (cap-- > 0 && !id.startsWith("#"))
+                checked.add(id);
+
+        body.add("checked", checked);
 
         if (tgItemMode) {
             if (tgItemId().isEmpty())
@@ -3151,6 +3375,7 @@ public class DataWorkbenchScreen extends Screen {
         tgDetail = null;
         tgRScroll = 0;
         tgArmedUntil = 0;
+        tgResetSmart();
 
         if (!tgItemMode) {
             tgSuggest = false;
@@ -3163,6 +3388,7 @@ public class DataWorkbenchScreen extends Screen {
 
     private void setTagMode(boolean item) {
         tgItemMode = item;
+        tgResetSmart();
         tgSuggest = item;
         tgScroll = 0;
         tgRScroll = 0;
@@ -3182,6 +3408,7 @@ public class DataWorkbenchScreen extends Screen {
     /** Switches between item tags and block tags: every list starts over. */
     private void setTagRegistry(boolean blocks) {
         tgBlocks = blocks;
+        tgResetSmart();
         tgList = null;
         tgListWaiting = false;
         tgScroll = 0;
@@ -3219,7 +3446,7 @@ public class DataWorkbenchScreen extends Screen {
         tgRx = px + tgLeftW + 6;
         tgRw = pw - tgLeftW - 6;
         tgLTop = y + 24;
-        tgRTop = y + 72;
+        tgRTop = y + TG_RIGHT_Y;
 
         int modeW = Math.min(50, tgLeftW / 3);
         int regW = Math.min(46, tgLeftW / 3);
@@ -3252,8 +3479,10 @@ public class DataWorkbenchScreen extends Screen {
             addRenderableWidget(search);
         }
 
-        int nameW = Math.min(52, tgRw / 4);
-        EditBox tag = new EditBox(font, tgRx, y, tgRw - nameW - 2, 18, Component.literal("Tag"));
+        int nameW = Math.min(52, tgRw / 5);
+        String pickLabel = font.width("Pick for me") + 10 <= Math.min(70, tgRw / 5) ? "Pick for me" : "Pick";
+        int pickW = Math.max(font.width(pickLabel) + 10, Math.min(70, tgRw / 5));
+        EditBox tag = new EditBox(font, tgRx, y, tgRw - nameW - pickW - 4, 18, Component.literal("Tag"));
         tag.setMaxLength(120);
         tag.setValue(tgTag);
         tag.setHint(Component.literal("tag, e.g. c:crops/coffee").withStyle(ChatFormatting.DARK_GRAY));
@@ -3298,6 +3527,14 @@ public class DataWorkbenchScreen extends Screen {
                 .build();
         nameBtn.active = !names.isEmpty();
         addRenderableWidget(nameBtn);
+        tgPickBtn = Button.builder(Component.literal(pickLabel), b -> tgPickClicked())
+                .bounds(tgRx + tgRw - nameW - pickW - 2, y, pickW, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(tgItemMode
+                        ? "Fills the box with the tag that fits best: one the similar items already share, one named like this item, or the pattern of its own tags. Does nothing when there is no good guess."
+                        : "Needs By item: a guess comes from the item's own tags and the similar items.")))
+                .build();
+        tgPickBtn.active = tgDetail != null && !tgDetail.has("error");
+        addRenderableWidget(tgPickBtn);
 
         // Row 2: output, undo, view, add checked, add all.
         y += 24;
@@ -3544,6 +3781,86 @@ public class DataWorkbenchScreen extends Screen {
         Tip hover = null;
         boolean permitted = tgPermitted() && !waiting;
 
+        // ---- smart target: the live line and the candidate chips ----
+        tgNearRect = null;
+        tgUndoAutoRect = null;
+        tgLiveShown = "";
+
+        if (tgPickBtn != null)
+            tgPickBtn.active = tgDetail != null && !tgDetail.has("error");
+
+        if (tgDetail != null && !tgDetail.has("error")) {
+            JsonObject ty = tgTyped();
+            String near = str(ty, "near", "");
+            List<JsonObject> cands = tgRows("candidates");
+            String live;
+            int liveColor = 0xA0A0A0;
+
+            if (tgNorm().isEmpty()) {
+                live = !cands.isEmpty() ? "No tag yet. Click a suggestion below, or Pick for me." : tgItemMode ? "No good guess for this item. Type a tag name." : "";
+            }
+            else if (flag(ty, "exists")) {
+                int mem = intOr(ty, "members", 0);
+                int selTotal = intOr(ty, "selTotal", 0);
+                live = "Exists, " + mem + (mem == 1 ? " member" : " members")
+                        + (selTotal > 0 ? ", " + intOr(ty, "selIn", 0) + " of " + selTotal + " checked already in it" : "");
+                liveColor = 0x80E080;
+            }
+            else if (!near.isEmpty()) {
+                live = "New tag, but " + near + " exists. Click to use it.";
+                liveColor = 0xFFB050;
+            }
+            else {
+                live = "New tag";
+                liveColor = 0xFFD060;
+            }
+
+            int autos = tgAutoChecked();
+            String undoText = autos > 0 ? "Uncheck auto (" + autos + ")" : "";
+            int undoW = undoText.isEmpty() ? 0 : font.width(undoText) + 4;
+            String shown = fit(live, tgRw - undoW - 6);
+            tgLiveShown = shown;
+            g.drawString(font, shown, tgRx + 1, contentTop + TG_LIVE_Y + 1, liveColor);
+
+            if (!near.isEmpty() && !flag(ty, "exists") && !tgNorm().isEmpty())
+                tgNearRect = new int[]{tgRx, contentTop + TG_LIVE_Y, Math.min(tgRw - undoW, font.width(shown) + 2), 10};
+
+            if (autos > 0) {
+                int ux = tgRx + tgRw - undoW + 2;
+                boolean uh = mouseX >= ux - 2 && mouseX < tgRx + tgRw && mouseY >= contentTop + TG_LIVE_Y - 1 && mouseY < contentTop + TG_LIVE_Y + 10;
+                g.drawString(font, undoText, ux, contentTop + TG_LIVE_Y + 1, uh ? 0xFFFFFF : 0x9FC8E8);
+                g.fill(ux, contentTop + TG_LIVE_Y + 10, ux + font.width(undoText), contentTop + TG_LIVE_Y + 11, uh ? 0xFFFFFFFF : 0xFF9FC8E8);
+                tgUndoAutoRect = new int[]{ux - 2, contentTop + TG_LIVE_Y - 1, tgRx + tgRw - ux + 2, 12};
+
+                if (uh)
+                    hover = new Tip().title("Uncheck what was checked for you", 0x9FC8E8)
+                            .note("Leaves the rows you checked yourself. Each row can also be unchecked on its own.", 0xC0C0C0).gap();
+            }
+
+            String sel = tgNorm();
+
+            for (int[] rc : tgChipRects()) {
+                JsonObject c = cands.get(rc[4]);
+                String ctag = str(c, "tag", "");
+                boolean chover = mouseX >= rc[0] && mouseX < rc[0] + rc[2] && mouseY >= rc[1] && mouseY < rc[1] + rc[3];
+                int edge = ctag.equals(sel) ? 0xFFFFD060 : ctag.equals(tgPick()) ? 0xFF7FD67F : 0xFF707070;
+                g.fill(rc[0], rc[1], rc[0] + rc[2], rc[1] + rc[3], chover ? 0xFF3A3A3A : 0xFF222222);
+                g.renderOutline(rc[0], rc[1], rc[2], rc[3], edge);
+                g.drawString(font, fit(tgChipLabel(c), rc[2] - 6), rc[0] + 4, rc[1] + 3, flag(c, "isNew") ? 0x9FC8E8 : 0xFFFFFF);
+
+                if (chover) {
+                    Tip t = new Tip().title(ctag, 0xFFFFFF)
+                            .field(flag(c, "isNew") ? "Tag" : "Members", flag(c, "isNew") ? "new, not created yet" : Integer.toString(intOr(c, "count", 0)))
+                            .field("Why", reasonText(str(c, "reason", "")));
+
+                    if (ctag.equals(tgPick()))
+                        t.note("Best guess: Pick for me uses this one.", 0x7FD67F);
+
+                    hover = t.note(ctag.equals(sel) ? "Already the target." : "Click to use it as the target tag.", 0xC0C0C0).gap().id(ctag);
+                }
+            }
+        }
+
         // ---- left: tags ----
         g.fill(px - 2, tgLTop - 2, px + tgLeftW + 2, contentBottom + 2, 0x80000000);
 
@@ -3651,6 +3968,8 @@ public class DataWorkbenchScreen extends Screen {
             boolean rowHover = mouseX >= tgRx && mouseX < px + pw && mouseY >= y && mouseY < y + TAG_ROW;
             boolean in = tgSuggest && flag(r, "inTarget");
             boolean self = tgSuggest && flag(r, "self");
+            String fit = tgSuggest ? str(r, "fit", "") : "";
+            boolean dim = fit.equals("no") && !in;
 
             if (rowHover)
                 g.fill(tgRx - 1, y, px + pw + 1, y + TAG_ROW, 0x30FFFFFF);
@@ -3662,7 +3981,7 @@ public class DataWorkbenchScreen extends Screen {
             if (tgSuggest) {
                 int cx = tgRx + 2, cy = y + 6;
                 g.fill(cx, cy, cx + 9, cy + 9, 0xFF202020);
-                g.renderOutline(cx, cy, 9, 9, in ? 0xFF505050 : 0xFFA0A0A0);
+                g.renderOutline(cx, cy, 9, 9, in ? 0xFF505050 : dim ? 0xFF707070 : 0xFFA0A0A0);
 
                 if (tgChecked.contains(id) && !in)
                     g.fill(cx + 2, cy + 2, cx + 7, cy + 7, 0xFF7FD67F);
@@ -3678,19 +3997,23 @@ public class DataWorkbenchScreen extends Screen {
                 kx = tag(g, "In tag", kx, y + 1, 0x80E080) - 2;
             else if (self)
                 kx = tag(g, "Inspected", kx, y + 1, 0x7FB8FF) - 2;
+            else if (dim)
+                kx = tag(g, "Other kind", kx, y + 1, 0xC09070) - 2;
+            else if (tgSuggest && fit.equals("auto") && tgChecked.contains(id))
+                kx = tag(g, "Auto", kx, y + 1, 0x7FD67F) - 2;
             else if (!tgSuggest && ref)
                 kx = tag(g, "Tag", kx, y + 1, 0x9FC8E8) - 2;
             else if (!tgSuggest && flag(r, "ours"))
                 kx = tag(g, "Added by you", kx, y + 1, 0xFFD060) - 2;
 
             int tx = ix + 20;
-            g.drawString(font, fit(tgName(id), kx - 2 - tx), tx, y + 1, 0xFFFFFF);
+            g.drawString(font, fit(tgName(id), kx - 2 - tx), tx, y + 1, dim ? 0x808080 : 0xFFFFFF);
             String sub = ref ? "Tag reference, read-only" : DataWorkbenchNames.mod(DataWorkbenchNames.namespace(id));
 
             if (tgSuggest)
-                sub += "  ·  " + reasonText(str(r, "reason", ""));
+                sub += "  ·  " + (dim ? str(r, "fitWhy", "").replace("Not checked: ", "Not checked, ") : reasonText(str(r, "reason", "")));
 
-            g.drawString(font, fit(sub, bt[0] - 4 - tx), tx, y + 10, 0x909090);
+            g.drawString(font, fit(sub, bt[0] - 4 - tx), tx, y + 10, dim ? 0xA08060 : 0x909090);
 
             boolean active = permitted && !tgNorm().isEmpty() && !in;
             String label = tgSuggest ? "Add" : "Remove";
@@ -3710,6 +4033,10 @@ public class DataWorkbenchScreen extends Screen {
 
                 if (tgSuggest) {
                     t.field("Why", reasonText(str(r, "reason", "")));
+
+                    if (!str(r, "fitWhy", "").isEmpty())
+                        t.note(str(r, "fitWhy", ""), dim ? 0xC09070 : 0x7FD67F);
+
                     t.note(in ? "Already in the tag." : tgChecked.contains(id) ? "Checked: Add (n) puts it in the tag. Click to uncheck." : "Click to check it for Add (n).", 0xC0C0C0);
                 }
                 else if (flag(r, "ours"))
@@ -3734,6 +4061,26 @@ public class DataWorkbenchScreen extends Screen {
     }
 
     private boolean clickTags(double mouseX, double mouseY) {
+        // Candidate chips, the near-duplicate hint and the undo link under the target row.
+        List<JsonObject> cands = tgRows("candidates");
+
+        for (int[] rc : tgChipRects())
+            if (mouseX >= rc[0] && mouseX < rc[0] + rc[2] && mouseY >= rc[1] && mouseY < rc[1] + rc[3]) {
+                tgUseTag(str(cands.get(rc[4]), "tag", ""));
+                return true;
+            }
+
+        if (tgNearRect != null && mouseX >= tgNearRect[0] && mouseX < tgNearRect[0] + tgNearRect[2] && mouseY >= tgNearRect[1] && mouseY < tgNearRect[1] + tgNearRect[3]) {
+            tgUseTag(str(tgTyped(), "near", ""));
+            return true;
+        }
+
+        if (tgUndoAutoRect != null && mouseX >= tgUndoAutoRect[0] && mouseX < tgUndoAutoRect[0] + tgUndoAutoRect[2]
+                && mouseY >= tgUndoAutoRect[1] && mouseY < tgUndoAutoRect[1] + tgUndoAutoRect[3]) {
+            tgUncheckAuto();
+            return true;
+        }
+
         // Left list.
         if (mouseX >= px && mouseX < px + tgLeftW && mouseY >= tgLTop && mouseY < tgLTop + tgLeftVisible() * TAG_ROW) {
             int i = (int) ((mouseY - tgLTop) / TAG_ROW);
@@ -3786,13 +4133,8 @@ public class DataWorkbenchScreen extends Screen {
                 return true;
             }
 
-            if (tgSuggest && !flag(r, "inTarget")) {
-                if (!tgChecked.remove(id))
-                    tgChecked.add(id);
-
-                tgArmedUntil = 0;
-                rebuildWidgets();
-            }
+            if (tgSuggest && !flag(r, "inTarget"))
+                tgToggleChecked(id);
 
             return true;
         }
@@ -5516,6 +5858,158 @@ public class DataWorkbenchScreen extends Screen {
     public List<String> devTagNames() {
         List<String> out = new ArrayList<>();
         tgArr("names").forEach(e -> out.add(e.getAsString()));
+        return out;
+    }
+
+    /** Turns the smart target (box fill, auto-check) on or off; the plain-flow checks run with it off. */
+    public static void devTagAuto(boolean on) {
+        tgAuto = on;
+    }
+
+    /** By item for this item with an empty box, as the Inspect + Tags... way in does: the server's pick and checks apply on their own. */
+    public void devTagSmartItem(String itemId) {
+        stack = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.parse(itemId)));
+        itemField = itemId;
+        tgItemMode = true;
+        tgSuggest = true;
+        tgTag = "";
+        tgResetSmart();
+        itemChanged();
+        requestTagDetail();
+        rebuildWidgets();
+    }
+
+    /** Types into the target box (the typed tag is sent at once instead of after the debounce). */
+    public void devTagType(String text) {
+        tgTag = text;
+        tgNameTicks = -1;
+        tgDetail = null;
+        requestTagDetail();
+        rebuildWidgets();
+    }
+
+    public List<String> devTagCandidates() {
+        return tgRows("candidates").stream().map(r -> str(r, "tag", "")).toList();
+    }
+
+    public JsonObject devTagCandidate(String tag) {
+        for (JsonObject r : tgRows("candidates"))
+            if (str(r, "tag", "").equals(tag))
+                return r;
+
+        return null;
+    }
+
+    public String devTagPick() {
+        return tgPick();
+    }
+
+    public JsonObject devTagTyped() {
+        return tgTyped();
+    }
+
+    /** "auto", "no" or "" for a suggestion row. */
+    public String devTagFit(String item) {
+        for (JsonObject r : tgRows("suggestions"))
+            if (str(r, "item", "").equals(item))
+                return str(r, "fit", "");
+
+        return null;
+    }
+
+    public String devTagFitWhy(String item) {
+        for (JsonObject r : tgRows("suggestions"))
+            if (str(r, "item", "").equals(item))
+                return str(r, "fitWhy", "");
+
+        return null;
+    }
+
+    public List<String> devTagCheckedIds() {
+        return new ArrayList<>(tgChecked);
+    }
+
+    public int devTagAutoChecked() {
+        return tgAutoChecked();
+    }
+
+    public String devTagLive() {
+        return tgLiveShown;
+    }
+
+    /** Clicks the chip for this tag (the real hit box); false when it is not on screen. */
+    public boolean devTagChipClick(String tag) {
+        List<JsonObject> cands = tgRows("candidates");
+
+        for (int[] rc : tgChipRects())
+            if (str(cands.get(rc[4]), "tag", "").equals(tag))
+                return clickTags(rc[0] + rc[2] / 2.0, rc[1] + rc[3] / 2.0);
+
+        return false;
+    }
+
+    /** Presses the Pick for me button. */
+    public boolean devTagPickClick() {
+        if (tgPickBtn == null || !tgPickBtn.active)
+            return false;
+
+        tgPickBtn.onPress();
+        return true;
+    }
+
+    /** Clicks the "Uncheck auto" link (it exists after a frame has been drawn with something auto-checked). */
+    public boolean devTagUndoAuto() {
+        if (tgUndoAutoRect == null)
+            return false;
+
+        return clickTags(tgUndoAutoRect[0] + tgUndoAutoRect[2] / 2.0, tgUndoAutoRect[1] + tgUndoAutoRect[3] / 2.0);
+    }
+
+    /** Clicks the live line's near-duplicate hint. */
+    public boolean devTagNearClick() {
+        if (tgNearRect == null)
+            return false;
+
+        return clickTags(tgNearRect[0] + 2, tgNearRect[1] + 4);
+    }
+
+    /** Hovers the first chip. */
+    public boolean devHoverChip() {
+        List<int[]> r = tgChipRects();
+
+        if (r.isEmpty())
+            return false;
+
+        devHover(r.get(0)[0] + r.get(0)[2] / 2, r.get(0)[1] + 6);
+        return true;
+    }
+
+    /** Smart-target drawing problems: chips out of the right pane or over each other, a chip label cut. */
+    public List<String> devTagSmartProblems() {
+        List<String> out = new ArrayList<>();
+        List<int[]> rects = tgChipRects();
+        List<JsonObject> cands = tgRows("candidates");
+
+        for (int i = 0; i < rects.size(); i++) {
+            int[] a = rects.get(i);
+
+            if (a[0] < tgRx || a[0] + a[2] > tgRx + tgRw || a[1] + a[3] > tgRTop)
+                out.add("chip outside the pane: " + str(cands.get(a[4]), "tag", ""));
+
+            if (font.width(fit(tgChipLabel(cands.get(a[4])), a[2] - 6)) > a[2] - 6)
+                out.add("chip label wider than its box: " + str(cands.get(a[4]), "tag", ""));
+
+            for (int j = i + 1; j < rects.size(); j++)
+                if (a[0] < rects.get(j)[0] + rects.get(j)[2] && rects.get(j)[0] < a[0] + a[2])
+                    out.add("chips overlap");
+        }
+
+        if (font.width(tgLiveShown) > tgRw)
+            out.add("live line wider than the pane");
+
+        if (tgPickBtn != null && tgPickBtn.getY() + tgPickBtn.getHeight() > contentTop + TG_LIVE_Y)
+            out.add("target row runs into the live line");
+
         return out;
     }
 

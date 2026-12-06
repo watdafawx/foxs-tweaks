@@ -12,6 +12,7 @@ import java.util.function.Consumer;
 import org.lwjgl.glfw.GLFW;
 import org.slf4j.Logger;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -181,6 +182,8 @@ public final class DataWorkbenchCheck {
         boolean kubejs = ModList.get().isLoaded("kubejs");
         market = ModList.get().isLoaded("farmingforblockheads");
         defaultTarget = kubejs ? "kubejs" : ModList.get().isLoaded("openloader") ? "openloader" : ModList.get().isLoaded("paxi") ? "paxi" : "world";
+        // The plain Tags flow is checked with the smart target off (it would fill the box and check rows by itself); smartSteps turns it on.
+        DataWorkbenchScreen.devTagAuto(false);
         cleanFiles(Minecraft.getInstance());
         writeFixture(Minecraft.getInstance());
         // The workbench's own scale is a client file that outlives a run: start (and end) on "follow the game".
@@ -830,6 +833,24 @@ public final class DataWorkbenchCheck {
                 var s = wb(mc);
                 check("GUI " + gui + " tags (by tag) layout fits", s.devLayoutProblems().isEmpty(), s.devLayoutProblems().toString());
                 shot("datawb-gui" + gui + "-tags-bytag");
+                DataWorkbenchScreen.devTagAuto(true);
+                s.devTagSmartItem("minecraft:painting");
+            });
+            afterTags(mc -> { });
+            step(mc -> { });
+            afterTags(mc -> {
+                var s = wb(mc);
+                check("GUI " + gui + " smart tags layout fits", s.devLayoutProblems().isEmpty() && s.devTagSmartProblems().isEmpty(), s.devLayoutProblems() + " " + s.devTagSmartProblems());
+                shot("datawb-gui" + gui + "-tags-smart");
+                if (gui == 2)
+                    s.devHoverChip();
+            });
+            step(mc -> { });
+            step(mc -> {
+                if (gui == 2)
+                    shot("datawb-gui" + gui + "-tags-smart-hover");
+                DataWorkbenchScreen.devHover(-1, -1);
+                DataWorkbenchScreen.devTagAuto(false);
             });
         }
         // Own GUI scale: the game stays at 4, the workbench picks its own through the settings panel.
@@ -934,6 +955,20 @@ public final class DataWorkbenchCheck {
         return pack.resolve("data").resolve(id.getNamespace()).resolve("recipe").resolve(id.getPath() + ".json");
     }
 
+    /** Writes {@code <dir>/<name>.json} as a plain tag file holding these ids. */
+    private static void tag(Path dir, String name, String... ids) throws IOException {
+        Files.createDirectories(dir);
+        JsonArray values = new JsonArray();
+
+        for (String id : ids)
+            values.add(id);
+
+        JsonObject json = new JsonObject();
+        json.addProperty("replace", false);
+        json.add("values", values);
+        Files.writeString(dir.resolve(name + ".json"), json.toString(), StandardCharsets.UTF_8);
+    }
+
     /** A pack script that changes, removes and adds one recipe each, like a real pack's KubeJS would. */
     private static void writeFixture(Minecraft mc) {
         try {
@@ -977,6 +1012,19 @@ public final class DataWorkbenchCheck {
                     {"foxstweaks_workbench":true,"replace":false,
                      "values":["minecraft:torchflower_seeds","#minecraft:fishes",{"id":"minecraft:pitcher_pod","required":false}]}
                     """, StandardCharsets.UTF_8);
+            // Smart target fixtures (foreign tag files, no marker). pack_a has the inspected item, pack_b only its siblings;
+            // mixed holds a food next to a door; crops/kelps is the plural of the inspected item's name; c:foxcheck is a tiny
+            // folder (three children) the inspected item's own tag lives in.
+            tag(tags, "pack_a", "minecraft:painting", "minecraft:lead", "minecraft:saddle", "minecraft:name_tag");
+            tag(tags, "pack_b", "minecraft:lead", "minecraft:saddle", "minecraft:name_tag");
+            tag(tags, "pack_c", "minecraft:spyglass", "minecraft:clock", "minecraft:compass", "minecraft:shears");
+            tag(tags, "mixed","minecraft:apple", "minecraft:golden_apple", "minecraft:oak_door");
+            tag(tags.resolve("crops"), "kelps", "minecraft:dried_kelp");
+            Path c = mc.gameDirectory.toPath().resolve("kubejs/data/c/tags/item");
+            tag(c, "foxcheck", "minecraft:spyglass");
+            tag(c.resolve("foxcheck"), "a", "minecraft:clock");
+            tag(c.resolve("foxcheck"), "b", "minecraft:compass");
+            tag(c.resolve("foxcheck"), "c", "minecraft:shears");
             Files.writeString(dir.resolve("typo.json"), """
                     {"type":"minecraft:crafting_shapeless","ingredients":[{"item":"minecraft:diamnod"},{"item":"minecraft:dirt"}],
                      "result":{"id":"minecraft:emerald"}}
@@ -1129,6 +1177,164 @@ public final class DataWorkbenchCheck {
         compoundSteps();
         replaceSteps();
         blockSteps();
+        smartSteps();
+    }
+
+    private static final String PACK_B = "foxstweaks_check:pack_b";
+
+    /** Smart target: the pick, the chips, the auto-checks, the Pick button. Runs with the smart flow on, then off again. */
+    private static void smartSteps() {
+        step(mc -> {
+            DataWorkbenchScreen.devTagAuto(true);
+            wb(mc).devTab(6);
+            wb(mc).devTagSmartItem("minecraft:painting");
+        });
+        afterTags(mc -> { });
+        step(mc -> { });
+        afterTags(mc -> {
+            var s = wb(mc);
+            LOG.info("smart painting: pick={} box='{}' candidates={} checked={} live='{}'", s.devTagPick(), s.devTagText(), s.devTagCandidates(), s.devTagCheckedIds(), s.devTagLive());
+            check("siblings sharing a tag: that tag is picked", PACK_B.equals(s.devTagPick()) || "foxstweaks_check:pack_a".equals(s.devTagPick()), "pick=" + s.devTagPick());
+            check("the pick fills the empty box", s.devTagPick().equals(s.devTagText()), "box='" + s.devTagText() + "'");
+            check("candidates are capped at 5", !s.devTagCandidates().isEmpty() && s.devTagCandidates().size() <= 5, s.devTagCandidates().toString());
+            var cand = s.devTagCandidate(s.devTagPick());
+            check("the pick is a candidate with count and reason", cand != null && cand.has("reason") && cand.has("count") && !cand.get("reason").getAsString().isEmpty(), String.valueOf(cand));
+            check("live line says the tag exists", s.devTagLive() != null && s.devTagLive().toLowerCase().contains("exists"), String.valueOf(s.devTagLive()));
+            check("the inspected item is checked", s.devTagChecked("minecraft:painting"), "not checked");
+            check("siblings already in the tag are not re-checked", !s.devTagChecked("minecraft:lead") && s.devTagAutoChecked() == 0, s.devTagCheckedIds().toString());
+            check("nothing written to disk by picking", !Files.exists(tagFile(mc, "foxstweaks_check:painting")) && !String.valueOf(readText(tagFile(mc, PACK_B))).contains("painting"), "file written");
+            shot("datawb-tags-smart-painting");
+        });
+        // Plural/singular reuse: kelp -> the existing crops/kelps, no near-duplicate.
+        step(mc -> wb(mc).devTagSmartItem("minecraft:kelp"));
+        afterTags(mc -> { });
+        step(mc -> { });
+        afterTags(mc -> {
+            var s = wb(mc);
+            LOG.info("smart kelp: pick={} candidates={} live='{}'", s.devTagPick(), s.devTagCandidates(), s.devTagLive());
+            var cand = s.devTagCandidate("foxstweaks_check:crops/kelps");
+            check("existing plural tag is offered", cand != null && !cand.get("isNew").getAsBoolean(), String.valueOf(s.devTagCandidates()));
+            check("no new near-duplicate chip for kelp", !s.devTagCandidates().contains("c:crops/kelp") && !s.devTagCandidates().contains("foxstweaks_check:crops/kelp"), s.devTagCandidates().toString());
+            // Typing the singular names the plural.
+            s.devTagType("foxstweaks_check:crops/kelp");
+        });
+        afterTags(mc -> {
+            var s = wb(mc);
+            var typed = s.devTagTyped();
+            LOG.info("smart kelp typed: {} live='{}'", typed, s.devTagLive());
+            check("typed near-duplicate names the existing tag", typed != null && typed.has("near") && String.valueOf(typed.get("near")).contains("kelps"), String.valueOf(typed));
+            check("live line says new tag", s.devTagLive() != null && s.devTagLive().toLowerCase().contains("new"), String.valueOf(s.devTagLive()));
+            check("near-duplicate hint clicks", s.devTagNearClick(), "no hint");
+        });
+        afterTags(mc -> {
+            var s = wb(mc);
+            check("clicking the hint uses the existing tag", s.devTagText().endsWith("kelps"), s.devTagText());
+        });
+        // Different kind: a door beside food is dimmed and not auto-checked; fruit beside fruit is.
+        step(mc -> wb(mc).devTagSmartItem("minecraft:apple"));
+        afterTags(mc -> { });
+        step(mc -> { });
+        afterTags(mc -> {
+            var s = wb(mc);
+            LOG.info("smart apple: pick={} fits door={} why='{}' golden={} checked={}", s.devTagPick(), s.devTagFit("minecraft:oak_door"), s.devTagFitWhy("minecraft:oak_door"), s.devTagFit("minecraft:golden_apple"), s.devTagCheckedIds());
+            String door = s.devTagFit("minecraft:oak_door");
+            check("a door beside food is marked other kind (when suggested)", door == null || "no".equals(door), String.valueOf(door));
+            check("unrelated foods are not auto-checked for an apple", !s.devTagChecked("minecraft:beef") && !s.devTagChecked("minecraft:cod") && s.devTagAutoChecked() <= 8, s.devTagCheckedIds().toString());
+            check("the door is not checked",!s.devTagChecked("minecraft:oak_door"), "checked");
+            check("the door has a reason", door == null || !s.devTagFitWhy("minecraft:oak_door").isEmpty(), "no reason");
+            check("the other food is not dimmed", !"no".equals(s.devTagFit("minecraft:golden_apple")), String.valueOf(s.devTagFit("minecraft:golden_apple")));
+            shot("datawb-tags-smart-apple");
+        });
+        // No signal: nothing filled.
+        step(mc -> wb(mc).devTagSmartItem("minecraft:debug_stick"));
+        afterTags(mc -> { });
+        step(mc -> { });
+        afterTags(mc -> {
+            var s = wb(mc);
+            LOG.info("smart debug_stick: pick='{}' box='{}' candidates={}", s.devTagPick(), s.devTagText(), s.devTagCandidates());
+            check("no signal: the box stays empty", s.devTagText().isEmpty() && s.devTagPick().isEmpty(), "box='" + s.devTagText() + "' pick='" + s.devTagPick() + "'");
+            check("no signal: no auto-checks", s.devTagAutoChecked() == 0, String.valueOf(s.devTagAutoChecked()));
+        });
+        // Folder convention: spyglass sits in c:foxcheck, a folder with three children; chips come from it.
+        step(mc -> wb(mc).devTagSmartItem("minecraft:spyglass"));
+        afterTags(mc -> { });
+        step(mc -> { });
+        afterTags(mc -> {
+            var s = wb(mc);
+            LOG.info("smart spyglass: pick='{}' candidates={}", s.devTagPick(), s.devTagCandidates());
+            check("a candidate list is offered for a known item", s.devTagCandidates().size() <= 5, s.devTagCandidates().toString());
+            // A new tag in the c:foxcheck folder: its siblings already in c:foxcheck/a|b|c are checked for the user, one click undoes them.
+            s.devTagType("c:foxcheck/spyglass");
+        });
+        afterTags(mc -> { });
+        step(mc -> { });
+        afterTags(mc -> {
+            var s = wb(mc);
+            LOG.info("smart spyglass typed: checked={} auto={} fit(clock)={}", s.devTagCheckedIds(), s.devTagAutoChecked(), s.devTagFit("minecraft:clock"));
+            check("siblings in sibling tags are auto-checked", s.devTagChecked("minecraft:clock") && s.devTagChecked("minecraft:compass") && s.devTagChecked("minecraft:shears"), s.devTagCheckedIds().toString());
+            check("auto count is three", s.devTagAutoChecked() == 3, String.valueOf(s.devTagAutoChecked()));
+            check("auto-check has a reason", !s.devTagFitWhy("minecraft:clock").isEmpty(), "no reason");
+            check("Add stays unclicked: nothing written", !Files.exists(tagFile(mc, "c:foxcheck/spyglass")), "file exists");
+            check("Add label counts the auto rows", s.devTagAddLabel().contains("4"), s.devTagAddLabel());
+            shot("datawb-tags-smart-auto");
+            int before = s.devTagCheckedCount();
+            check("Uncheck auto clicks", s.devTagUndoAuto(), "no link");
+            check("Uncheck auto drops them", s.devTagCheckedCount() == before - 3 && s.devTagAutoChecked() == 0, before + " -> " + s.devTagCheckedIds());
+            check("the inspected item stays checked", s.devTagChecked("minecraft:spyglass"), "unchecked");
+            // The user can re-check one by hand and it survives a refresh.
+            check("manual re-check", s.devTagCheck("minecraft:clock"), "row not found");
+            s.devTagType("c:foxcheck/spyglass");
+        });
+        afterTags(mc -> { });
+        step(mc -> { });
+        afterTags(mc -> {
+            var s = wb(mc);
+            check("a manual check survives, undone auto stays undone", s.devTagChecked("minecraft:clock") && !s.devTagChecked("minecraft:compass"), s.devTagCheckedIds().toString());
+            s.devTagType("");
+            // Pick for me refills a cleared box; a chip click sets the box.
+            s.devTagType("");
+        });
+        afterTags(mc -> {
+            var s = wb(mc);
+            check("Pick for me clicks", s.devTagPickClick(), "no button");
+        });
+        afterTags(mc -> {
+            var s = wb(mc);
+            check("Pick for me fills the box when there is a pick", s.devTagPick().isEmpty() || s.devTagPick().equals(s.devTagText()), "pick='" + s.devTagPick() + "' box='" + s.devTagText() + "'");
+            check("Pick for me status names the tag", s.devTagText().isEmpty() || s.devStatus().contains(s.devTagText()), "status='" + s.devStatus() + "' box='" + s.devTagText() + "'");
+            var cands = s.devTagCandidates();
+
+            if (!cands.isEmpty()) {
+                String last = cands.get(cands.size() - 1);
+                check("chip click fills the box", s.devTagChipClick(last) && s.devTagText().equals(last), "box='" + s.devTagText() + "' want " + last);
+            }
+        });
+        afterTags(mc -> {
+            var s = wb(mc);
+            check("smart layout fits", s.devTagSmartProblems().isEmpty() && s.devLayoutProblems().isEmpty(), s.devTagSmartProblems() + " " + s.devLayoutProblems());
+            // By tag (tag-first view) with the smart flow on: the reply is clean and the screen still lays out.
+            s.devTagOpen(PACK_B);
+        });
+        afterTags(mc -> {
+            var s = wb(mc);
+            check("by tag with smart on: no error", !s.devTagDetail().has("error"), String.valueOf(s.devTagDetail()));
+            check("by tag with smart on: members listed", s.devTagMembers().contains("minecraft:lead"), s.devTagMembers().toString());
+            check("by tag with smart on: layout fits", s.devLayoutProblems().isEmpty() && s.devTagSmartProblems().isEmpty(), s.devLayoutProblems() + " " + s.devTagSmartProblems());
+            // Blocks with the smart flow on: the block registry answers without error.
+            s.devTagToggleRegistry();
+            s.devTagSmartItem("minecraft:oak_log");
+        });
+        afterTags(mc -> { });
+        step(mc -> { });
+        afterTags(mc -> {
+            var s = wb(mc);
+            LOG.info("smart block oak_log: pick='{}' candidates={}", s.devTagPick(), s.devTagCandidates());
+            check("block smart: no error", !s.devTagDetail().has("error"), String.valueOf(s.devTagDetail()));
+            check("block smart: block registry", "block".equals(str(s.devTagDetail(), "registry")), String.valueOf(s.devTagDetail().get("registry")));
+            check("block smart: candidates capped", s.devTagCandidates().size() <= 5, s.devTagCandidates().toString());
+            s.devTagToggleRegistry();
+            DataWorkbenchScreen.devTagAuto(false);
+        });
     }
 
     // ---- text box focus across widget rebuilds ----
@@ -1675,6 +1881,7 @@ public final class DataWorkbenchCheck {
     private static void cleanFiles(Minecraft mc) {
         Path game = mc.gameDirectory.toPath();
         for (String rel : List.of(STORE, SCRIPT, FIXTURE, BROKEN_DIR, "kubejs/data/foxstweaks/recipe/workbench", "kubejs/data/foxstweaks/market_presets",FISH_TAG,"kubejs/data/botanypots/recipe/minecraft/crop/wheat.json",
+                "kubejs/data/c/tags/item/foxcheck.json", "kubejs/data/c/tags/item/foxcheck",
                 "config/openloader/packs/foxstweaks-workbench", "config/paxi/datapacks/foxstweaks-workbench"))
             delete(game.resolve(rel));
     }

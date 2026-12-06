@@ -970,11 +970,11 @@ public final class DataWorkbenchNetwork {
             if (id == null || !TagWorkbench.exists(registry, id))
                 out = tagError(kind, "Unknown " + registry + ": " + text(body, "item"));
             else
-                out = TagWorkbench.forItem(player.server, registry, id, target);
+                out = TagWorkbench.forItem(player.server, registry, id, target, checkedIds(body));
         }
         else {
             ResourceLocation tag = tagId(text(body, "tag"));
-            out = tag == null ? tagError(kind, "Bad tag id: " + text(body, "tag")) : TagWorkbench.forTag(player.server, registry, tag);
+            out = tag == null ? tagError(kind, "Bad tag id: " + text(body, "tag")) : TagWorkbench.forTag(player.server, registry, tag, checkedIds(body));
         }
 
         out.addProperty("permitted", DataWorkbench.mayEdit(player));
@@ -984,6 +984,20 @@ public final class DataWorkbenchNetwork {
             outcome.entrySet().forEach(e -> out.add(e.getKey(), e.getValue()));
 
         send(player, out);
+    }
+
+    /** What the player has checked in the Tags tab (the smart tag picks are scored over it); at most 40 ids, unknown ones are ignored later. */
+    private static java.util.Set<ResourceLocation> checkedIds(JsonObject body) {
+        java.util.Set<ResourceLocation> out = new java.util.LinkedHashSet<>();
+
+        for (ResourceLocation id : idList(body, "checked")) {
+            if (out.size() >= 40)
+                break;
+
+            out.add(id);
+        }
+
+        return out;
     }
 
     private static void tagFail(ServerPlayer player, JsonObject body, String message) {

@@ -81,7 +81,7 @@ public final class TagWorkbench {
         return k != null && k.getNamespace().equals("minecraft") && (k.getPath().equals("air") || k.getPath().equals("cave_air") || k.getPath().equals("void_air"));
     }
 
-    private static Object entry(Registry<Object> reg, ResourceLocation id) {
+    static Object entry(Registry<Object> reg, ResourceLocation id) {
         if (id == null || !reg.containsKey(id))
             return null;
 
@@ -102,7 +102,7 @@ public final class TagWorkbench {
         return TagKey.create(reg.key(), tag);
     }
 
-    private static List<TagKey<Object>> tagsOf(Registry<Object> reg, Object o) {
+    static List<TagKey<Object>> tagsOf(Registry<Object> reg, Object o) {
         List<TagKey<Object>> out = new ArrayList<>();
         reg.wrapAsHolder(o).tags().forEach(out::add);
         return out;
@@ -151,7 +151,7 @@ public final class TagWorkbench {
         return out;
     }
 
-    private static List<Object> members(MinecraftServer server, Registry<Object> reg, ResourceLocation tag) {
+    static List<Object> members(MinecraftServer server, Registry<Object> reg, ResourceLocation tag) {
         return stale(server, reg, tag) ? new ArrayList<>() : rawMembers(reg, tag);
     }
 
@@ -317,7 +317,7 @@ public final class TagWorkbench {
 
     // ---- words ----
 
-    private static String stem(String w) {
+    static String stem(String w) {
         return w.length() > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.substring(0, w.length() - 1) : w;
     }
 
@@ -393,7 +393,7 @@ public final class TagWorkbench {
     }
 
     /** {@code {kind: "tagMembers", tag, members, suggestions, names, file}} for a tag, new or old. */
-    public static JsonObject forTag(MinecraftServer server, String registry, ResourceLocation tag) {
+    public static JsonObject forTag(MinecraftServer server, String registry, ResourceLocation tag, Set<ResourceLocation> checked) {
         Registry<Object> reg = reg(registry);
         JsonObject out = new JsonObject();
         out.addProperty("kind", "tagMembers");
@@ -401,7 +401,7 @@ public final class TagWorkbench {
         List<Object> members = members(server, reg, tag);
         members.sort(Comparator.comparing(o -> id(reg, o)));
         Map<ResourceLocation, List<Own>> ours = ours(server, registry);
-        fill(out, reg, tag, members, ours.get(tag), null, members.size() <= BIG_TAG ? members : List.of());
+        fill(out, server, reg, tag, members, ours, null, members.size() <= BIG_TAG ? members : List.of(), checked);
 
         if (members.size() > BIG_TAG)
             out.addProperty("suggestNote", "This tag has " + members.size() + " members: too many to say what belongs with them.");
@@ -410,7 +410,7 @@ public final class TagWorkbench {
     }
 
     /** {@code {kind: "tagItem", item, tags, members, suggestions, names, file}}: one entry's tags and unify suggestions for {@code target}. */
-    public static JsonObject forItem(MinecraftServer server, String registry, ResourceLocation itemId, ResourceLocation target) {
+    public static JsonObject forItem(MinecraftServer server, String registry, ResourceLocation itemId, ResourceLocation target, Set<ResourceLocation> checked) {
         Registry<Object> reg = reg(registry);
         Object item = entry(reg, itemId);
         JsonObject out = new JsonObject();
@@ -455,12 +455,14 @@ public final class TagWorkbench {
         out.add("tags", tags);
         List<Object> targetMembers = target == null ? new ArrayList<>() : members(server, reg, target);
         targetMembers.sort(Comparator.comparing(o -> id(reg, o)));
-        fill(out, reg, target, targetMembers, target == null ? null : ours.get(target), item, List.of(item));
+        fill(out, server, reg, target, targetMembers, ours, item, List.of(item), checked);
         return out;
     }
 
-    /** The part both views share: the target tag's members, our file's state, the suggestions and suggested names. */
-    private static void fill(JsonObject out, Registry<Object> reg, ResourceLocation tag, List<Object> members, List<Own> own, Object self, List<Object> seeds) {
+    /** The part both views share: the target tag's members, our file's state, the suggestions, suggested names and the smart picks. */
+    private static void fill(JsonObject out, MinecraftServer server, Registry<Object> reg, ResourceLocation tag, List<Object> members,
+            Map<ResourceLocation, List<Own>> oursAll, Object self, List<Object> seeds, Set<ResourceLocation> checked) {
+        List<Own> own = tag == null ? null : oursAll.get(tag);
         out.addProperty("tag", tag == null ? "" : tag.toString());
         Set<ResourceLocation> ourValues = union(own, true);
         JsonArray rows = new JsonArray();
@@ -493,6 +495,13 @@ public final class TagWorkbench {
         Set<Object> inTarget = new HashSet<>(members);
         out.add("suggestions", suggest(reg, seeds, self, inTarget, tag));
         out.add("names", names(reg, seeds, tag));
+        Set<ResourceLocation> emptiedTags = new HashSet<>();
+
+        for (var e : oursAll.entrySet())
+            if (emptied(e.getValue()))
+                emptiedTags.add(e.getKey());
+
+        TagSmart.apply(out, server, reg, tag, self, seeds, checked == null ? Set.of() : checked, emptiedTags);
     }
 
     // ---- suggestions ----

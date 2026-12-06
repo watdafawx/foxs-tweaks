@@ -190,6 +190,35 @@ block files go to `tags/block/`). Item mode is the default.
 - **Suggestions** (top 30, `inTarget` flag, `reason` text): items sharing a small tag (skipped above 60 members, +3) or name
   words (plural-stemmed, generic words ignored, +2 each), +1 for another namespace. Suggested target names: existing tags holding
   the shared word, else `c:<category>/<word>`, else `c:<word>`.
+- **Smart target** (`datawb/TagSmart`, called at the end of `TagWorkbench.fill`; by item and by tag, items and blocks). Requests
+  (`TAG_ITEM`, `TAG_MEMBERS`) carry `checked[]` (the ticked ids, cap 40) so the answer follows the selection; the reply adds
+  `candidates[]` (top 5: `tag`, `isNew`, `count`, `score`, `inGroup`, `of`, `reason`), `pick` (the top candidate when its score
+  is at least 0.5, else `""`: "nothing" beats a wrong guess), `typed` (`tag`, `exists`, `members`, `selTotal`, `selIn`, `near`
+  = an existing tag with the same words, plural or singular) and, on every suggestion row, `fit: "auto"|"no"` + `fitWhy`.
+  Optional payload, JSON only: an old client ignores the new fields, an old server leaves them out and the screen shows nothing new.
+  - *Candidates* come from: tags the group (the ticked items, else the item and its top suggestions) already shares, weighted
+    by group share, `c:` over other namespaces, small tags over big ones, skipping tags over 300 members, the noisy generic ones
+    (`TagSmart.noisy`: `c:foods`, `c:seeds`, `minecraft:doors` and the like) and tags all of the group is already in; existing tags
+    named like the item (words folded: plural, `ies` to `y`; equal 0.5, subset 0.3); a new `c:<folder>/<name>` next to the item's own
+    tags when the folder exists at run time with 3+ children (fruit/veg/berries/nuts/grains go to `c:crops/` when it exists, `c:seeds`
+    to `c:seeds/`; no material list in code); and, while typing a tag that does not exist, existing tags containing what was typed.
+    A new pattern is never offered when an existing tag in that folder already carries the name.
+  - *Kind* (`kindOf`/`mismatch`): food (`DataComponents.FOOD`) vs a structural kind (door, planks, logs, slabs, ... by the id's last
+    word). A suggestion of a different kind (an Olive Door next to the Olive food) gets `fit:"no"`, "Not checked: looks like a door,
+    not food." and sorts last. Unknown kinds never mismatch.
+  - *Auto-check* (`fit:"auto"`, "Checked for you: ..."): only a compatible, not-yet-in-the-tag row with real evidence
+    (`strong`): shares a small non-generic tag with the item, already sits in a sibling tag of the typed target's folder, or has
+    exactly the item's name and kind. More than 8 such rows = a generic group: none are auto-checked. Never more than 12.
+  - *Client* (`DataWorkbenchScreen.tgApplySmart`): an empty box is filled once per item with `pick` (then re-requested), "Pick for me"
+    (`tgPickBtn`) does it on demand and says which tag; chips under the box show `tag · count|new` with a hover tooltip (reason,
+    members, group share) and a click fills the box; the live line says exists/new and how much of the selection is in it, with a
+    clickable near-duplicate hint. Auto-checked rows are ticked, tagged "Auto" and listed in "Uncheck auto (N)" (one click undoes all;
+    `tgUserOn`/`tgUserOff` remember hand choices so a refresh does not redo or undo them; each `registry|item|tag` is auto-checked once).
+    Nothing is written until Add / All is clicked. Changing the ticked set re-asks the server (debounced).
+    `tgAuto` (static, default true; `devTagAuto`) turns the whole thing off for the older Tags steps.
+  - Limits: kind detection is word and component based (a "Door of Sorrow" food would pass as a door kind mismatch wrongly,
+    modded food with no FOOD component is "unknown"); candidates depend on the tags the loaded pack really has, so a pack without
+    `c:crops/` children gets no `c:crops/<name>` chip; vanilla-only pick results are logged by the check, not asserted.
 - **Stale tags / Undo of a tag we created**: vanilla only rebinds tags found in data, so a tag whose last file was deleted keeps
   its old members in the registry until restart. So Undo (and a Save that removes the last member) goes through
   `TagWorkbench.retire`: after deleting our file, when no other pack defines the tag (`stale`, resource manager) **and** the tag
@@ -225,7 +254,13 @@ block files go to `tags/block/`). Item mode is the default.
   is removable), a block tag (`oak_log` + `stripped_oak_log` under `foxstweaks_check:logs_all`, file in `tags/block`, live block
   tag, Undo marker, vanilla `minecraft:logs` by tag), Replace in recipes (three fixture recipes `foxstweaks_check:rep_a/b/self`: preview
   counts 2, confirm writes the store, the live recipes accept any member, the seed-making one is untouched, per-recipe undo), and
-  layout at GUI 2/3/4. With Actually Additions, Croptopia (+ EpheroLib) and Tropicraft in `run-datawb/mods` (copied from the TNP
+  layout at GUI 2/3/4. `smartSteps` runs with the smart flow on (`devTagAuto(true)`, off again at the end; the old steps run with it off):
+  fixtures `foxstweaks_check:pack_a|pack_b|pack_c|mixed|crops/kelps` and `c:foxcheck` (+ `/a|b|c`) written by `writeFixture`, removed by `cleanFiles`;
+  painting picks `pack_b` and fills the box, kelp offers the existing `crops/kelps` and typing `crops/kelp` shows the near-duplicate
+  (clicking it uses the plural), apple marks `oak_door` "other kind" and auto-checks nothing unrelated, debug stick has no signal (box stays
+  empty), spyglass typed as `c:foxcheck/spyglass` auto-checks clock/compass/shears, Uncheck auto drops them, a hand re-check survives a refresh,
+  Pick for me and a chip click fill the box, nothing is written to disk, plus layout and screenshots at GUI 2/3/4 (`datawb-gui<N>-tags-smart`).
+  Dev run needs `run-datawb/mods` in the worktree too (gitignored: copy it from the main checkout). With Actually Additions, Croptopia (+ EpheroLib) and Tropicraft in `run-datawb/mods` (copied from the TNP
   pack into `run-datawb/mods-pack`, gitignored, never committed; copy them into `mods` for that run and remove them after) the
   check runs in "pack mode" instead (only the pack steps, because Croptopia's seeds make `c:seeds` too big for the vanilla
   suggestion steps): it unifies the three mods' coffee beans under `c:crops/coffee` and, with Farming for
