@@ -1918,6 +1918,29 @@ public class DataWorkbenchScreen extends Screen {
         return System.currentTimeMillis() < fixArmedUntil;
     }
 
+    /** Rows Fix may write: not marked "own data" / "own hook" by the server. */
+    private int fixableCount() {
+        int n = 0;
+
+        for (JsonObject r : missingRows())
+            if (!r.has("own"))
+                n++;
+
+        return n;
+    }
+
+    private static String ownTagLabel(String own) {
+        return "data".equals(own) ? "Own data" : "Own hook";
+    }
+
+    private static String ownWhy(String own) {
+        return "data".equals(own)
+                ? "A crop already takes this item only with specific data on the stack, so one crop entry for the item id would match every stack of it, "
+                        + "including the wrong ones. Fix and Fix all skip it."
+                : "Another mod makes this item's crop through its own mechanism, so a Botany Pots crop entry keyed by the item id would not work. "
+                        + "Fix and Fix all skip it.";
+    }
+
     private void initMissing() {
         int y = contentTop;
         int sapW = 78, outW = 72, refW = 52, fixW = 92;
@@ -1974,7 +1997,7 @@ public class DataWorkbenchScreen extends Screen {
         addRenderableWidget(refresh);
         x += refW + 2;
 
-        int n = missingRows().size();
+        int n = fixableCount();
         String label = fixArmed() ? "Confirm (" + n + ")" : "Fix all (" + n + ")";
         Button fixAll = Button.builder(Component.literal(fit(label, fixW - 6)), b -> fixAllClicked()).bounds(x, y, fixW, 18)
                 .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(!mPermitted()
@@ -1992,7 +2015,7 @@ public class DataWorkbenchScreen extends Screen {
     private void fixAllClicked() {
         if (!fixArmed()) {
             fixArmedUntil = System.currentTimeMillis() + 4000;
-            setStatus("Click Confirm to add " + missingRows().size() + " crop(s).", true);
+            setStatus("Click Confirm to add " + fixableCount() + " crop(s).", true);
             rebuildWidgets();
             return;
         }
@@ -2006,7 +2029,7 @@ public class DataWorkbenchScreen extends Screen {
         }
         else {
             JsonArray ids = new JsonArray();
-            missingRows().forEach(r -> ids.add(str(r, "item", "")));
+            missingRows().stream().filter(r -> !r.has("own")).forEach(r -> ids.add(str(r, "item", "")));
             body.add("items", ids);
         }
 
@@ -2077,7 +2100,7 @@ public class DataWorkbenchScreen extends Screen {
     private void renderMissing(GuiGraphics g, int mouseX, int mouseY) {
         if (mFixAll != null) {
             // Count follows the search box as it is typed; the confirm state runs out by itself.
-            int n = missingRows().size();
+            int n = fixableCount();
             mFixAll.setMessage(Component.literal(fit((fixArmed() ? "Confirm (" : "Fix all (") + n + ")", mFixW - 6)));
             mFixAll.active = mPermitted() && n > 0 && !waiting && !missingWaiting;
         }
@@ -2121,6 +2144,11 @@ public class DataWorkbenchScreen extends Screen {
             if (warn)
                 kx = tag(g, r.has("error") ? "Error" : "No drops", kx - 2, y + 1, 0xFFB050);
 
+            String own = str(r, "own", "");
+
+            if (!own.isEmpty())
+                kx = tag(g, ownTagLabel(own), kx - 2, y + 1, 0xD8A0F0);
+
             int tx = px + 21, tw = kx - 4 - tx;
             g.drawString(font, fit(itemName(id), tw), tx, y + 1, warn ? 0xFFC060 : 0xFFFFFF);
             String soil = str(r, "soil", "");
@@ -2130,8 +2158,10 @@ public class DataWorkbenchScreen extends Screen {
 
             hover2 = drawRowButton(g, bt[1], bt[2], bt[3], bt[4], "Edit", true, mouseX, mouseY,
                     new Tip().title("Edit " + itemName(id), 0xFFFFFF).note("Opens the Pot crop editor, filled with the suggested crop.", 0xC0C0C0), hover2);
-            hover2 = drawRowButton(g, bt[0], bt[2], bt[3], bt[4], "Fix", permitted, mouseX, mouseY,
-                    permitted ? new Tip().title("Fix " + itemName(id), 0x7FD67F).note("Adds the suggested crop and reloads.", 0xC0C0C0)
+            boolean fixable = own.isEmpty();
+            hover2 = drawRowButton(g, bt[0], bt[2], bt[3], bt[4], "Fix", permitted && fixable, mouseX, mouseY,
+                    !fixable ? new Tip().title("Cannot fix " + itemName(id), 0xD8A0F0).note(ownWhy(own), 0xC0C0C0)
+                            : permitted ? new Tip().title("Fix " + itemName(id), 0x7FD67F).note("Adds the suggested crop and reloads.", 0xC0C0C0)
                             : new Tip().title("Needs op", 0xFF8080), hover2);
 
             if (rowHover && hover2 == null && mouseX < bt[0]) {
@@ -2141,6 +2171,9 @@ public class DataWorkbenchScreen extends Screen {
                         .field("Grows as", str(r, "block", "").isEmpty() ? "" : DataWorkbenchNames.itemName(str(r, "block", "")))
                         .field("Soil", soil.isEmpty() ? "Botany Pots' default (dirt-like soils)" : DataWorkbenchNames.words(DataWorkbenchNames.path(soil).replace("soil/", "")))
                         .field("Crop type", DataWorkbenchNames.words(DataWorkbenchNames.path(str(r, "type", "?"))));
+
+                if (!own.isEmpty())
+                    t.gap().note(ownTagLabel(own) + ": " + ownWhy(own) + " Edit still opens the editor for a hand-made crop.", 0xD8A0F0);
 
                 if (r.has("noDrops"))
                     t.gap().note("The block drops nothing when harvested, so the crop would give nothing. Use Edit and add a drop list.", 0xFFB050);
@@ -2182,13 +2215,16 @@ public class DataWorkbenchScreen extends Screen {
             return false;
 
         String id = str(rows.get(i + mScroll), "item", "");
+        String own = str(rows.get(i + mScroll), "own", "");
         int[] bt = rowButtons(i);
 
         if (mouseY < bt[2] || mouseY >= bt[2] + bt[4])
             return false;
 
         if (mouseX >= bt[0] && mouseX < bt[0] + bt[3]) {
-            if (mPermitted() && !waiting)
+            if (!own.isEmpty())
+                setStatus("Not fixed: " + itemName(id) + " is marked " + ownTagLabel(own) + " (a crop keyed by the item id would be wrong). Hover Fix for why.", false);
+            else if (mPermitted() && !waiting)
                 fixOne(id);
             return true;
         }
@@ -5363,6 +5399,42 @@ public class DataWorkbenchScreen extends Screen {
         return true;
     }
 
+    /** Hovers the named Missing row's name (scrolls it into view); false when it is not in the shown list. */
+    public boolean devHoverMissing(String item) {
+        List<JsonObject> rows = missingRows();
+
+        for (int i = 0; i < rows.size(); i++) {
+            if (str(rows.get(i), "item", "").equals(item)) {
+                mScroll = Math.max(0, Math.min(i, rows.size() - missingVisible()));
+                devHover(px + 40, mListTop + (i - mScroll) * MISSING_ROW + 5);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** Hovers the named row's Fix box (scrolls it into view). */
+    public boolean devHoverMissingFix(String item) {
+        List<JsonObject> rows = missingRows();
+
+        for (int i = 0; i < rows.size(); i++) {
+            if (str(rows.get(i), "item", "").equals(item)) {
+                mScroll = Math.max(0, Math.min(i, rows.size() - missingVisible()));
+                int[] bt = rowButtons(i - mScroll);
+                devHover(bt[0] + 3, bt[2] + 3);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** Sends a Fix for the item straight to the server, skipping the row's own refusal (tests the server side). */
+    public void devMissingForceFix(String item) {
+        fixOne(item);
+    }
+
     public JsonObject devData() {
         return data;
     }
@@ -5669,6 +5741,19 @@ public class DataWorkbenchScreen extends Screen {
     /** Item ids the list shows right now (search and Saplings applied). */
     public List<String> devMissingIds() {
         return missingRows().stream().map(r -> str(r, "item", "")).toList();
+    }
+
+    /** The row's own mark ("data", "hook") or "" when it is fixable; null when the item is not in the shown list. */
+    public String devMissingOwn(String item) {
+        for (JsonObject r : missingRows())
+            if (str(r, "item", "").equals(item))
+                return str(r, "own", "");
+
+        return null;
+    }
+
+    public int devFixableCount() {
+        return fixableCount();
     }
 
     public void devMissingQuery(String q) {

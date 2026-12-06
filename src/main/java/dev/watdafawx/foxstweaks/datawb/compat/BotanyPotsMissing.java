@@ -3,15 +3,19 @@ package dev.watdafawx.foxstweaks.datawb.compat;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.slf4j.Logger;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.mojang.logging.LogUtils;
+import com.mojang.serialization.JsonOps;
 
 import net.darkhax.botanypots.common.api.BotanyPotsPlugin;
 import net.darkhax.botanypots.common.api.command.generator.crop.CropGenerator;
@@ -22,6 +26,7 @@ import net.darkhax.botanypots.common.api.data.recipes.soil.Soil;
 import net.darkhax.botanypots.common.impl.command.generator.MissingCropGenerator;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.RegistryOps;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
@@ -30,6 +35,7 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.block.Block;
@@ -62,6 +68,7 @@ public final class BotanyPotsMissing {
         JsonArray rows = new JsonArray();
         Map<Item, CropGenerator> missing = scan(level);
         int total = 0;
+        Set<Item> dataItems = componentCropItems(level);
 
         for (var e : missing.entrySet()) {
             total++;
@@ -74,6 +81,10 @@ public final class BotanyPotsMissing {
             JsonObject row = new JsonObject();
             row.addProperty("item", BuiltInRegistries.ITEM.getKey(item).toString());
             row.addProperty("kind", kind(item, stack));
+            String own = ownReason(item, dataItems);
+
+            if (own != null)
+                row.addProperty("own", own);
 
             try {
                 JsonObject json = e.getValue().generateData(level, stack);
@@ -104,6 +115,69 @@ public final class BotanyPotsMissing {
         out.add("rows", rows);
         out.addProperty("total", total);
         return out;
+    }
+
+    /** Item paths (any namespace) whose crop another mod creates itself, not through a recipe keyed by the item. */
+    private static final Set<String> OWN_HOOK_PATHS = Set.of("everything_crop");
+
+    /**
+     * Why a plain crop entry keyed by this item id would not work, or null when it would: {@code "data"} when a live crop
+     * already takes the item only with per-stack data (a components ingredient), {@code "hook"} for an item whose crop
+     * another mod creates itself ({@link #OWN_HOOK_PATHS}). Only certain rules: unknown means null.
+     */
+    public static String ownReason(Item item, Set<Item> dataItems) {
+        if (isOwnHookPath(BuiltInRegistries.ITEM.getKey(item).getPath()))
+            return "hook";
+
+        return dataItems.contains(item) ? "data" : null;
+    }
+
+    public static boolean isOwnHookPath(String path) {
+        return OWN_HOOK_PATHS.contains(path);
+    }
+
+    /** Items named inside a components ingredient of any live crop recipe (each crop re-encoded to JSON and walked). */
+    public static Set<Item> componentCropItems(ServerLevel level) {
+        Set<Item> out = new HashSet<>();
+        RegistryOps<JsonElement> ops = level.registryAccess().createSerializationContext(JsonOps.INSTANCE);
+
+        for (RecipeHolder<Crop> h : level.getRecipeManager().getAllRecipesFor(Crop.TYPE.get())) {
+            try {
+                Recipe.CODEC.encodeStart(ops, h.value()).result().ifPresent(json -> collectComponentItems(json, out));
+            } catch (RuntimeException ignored) {
+                // A crop that cannot be re-encoded is not marked; it is listed as before.
+            }
+        }
+
+        return out;
+    }
+
+    private static void collectComponentItems(JsonElement el, Set<Item> out) {
+        if (el.isJsonArray()) {
+            el.getAsJsonArray().forEach(e -> collectComponentItems(e, out));
+            return;
+        }
+
+        if (!el.isJsonObject())
+            return;
+
+        JsonObject o = el.getAsJsonObject();
+
+        if (o.has("components") && o.has("items"))
+            collectIds(o.get("items"), out);
+
+        o.entrySet().forEach(e -> collectComponentItems(e.getValue(), out));
+    }
+
+    private static void collectIds(JsonElement el, Set<Item> out) {
+        if (el.isJsonArray())
+            el.getAsJsonArray().forEach(e -> collectIds(e, out));
+        else if (el.isJsonPrimitive()) {
+            ResourceLocation id = ResourceLocation.tryParse(el.getAsString());
+
+            if (id != null && BuiltInRegistries.ITEM.containsKey(id))
+                out.add(BuiltInRegistries.ITEM.get(id));
+        }
     }
 
     /** What the generator for this item would write, or null when no generator takes it. */

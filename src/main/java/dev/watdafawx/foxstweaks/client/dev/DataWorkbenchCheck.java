@@ -24,6 +24,7 @@ import dev.watdafawx.foxstweaks.client.DataWorkbenchScreen;
 import dev.watdafawx.foxstweaks.client.HologramEditorScale;
 import dev.watdafawx.foxstweaks.client.FoxsTweaksKeys;
 import dev.watdafawx.foxstweaks.datawb.MarketWorkbench;
+import dev.watdafawx.foxstweaks.datawb.compat.BotanyPotsMissing;
 import net.darkhax.botanypots.common.impl.block.entity.AbstractBotanyPotBlockEntity;
 import net.darkhax.botanypots.common.impl.block.entity.BotanyPotBlockEntity;
 import net.minecraft.client.KeyMapping;
@@ -516,7 +517,34 @@ public final class DataWorkbenchCheck {
             s.devMissingSaplings(false);
             check("missing reply carries total and permission", s.devMissing().get("total").getAsInt() >= ids.size() && s.devMissing().get("permitted").getAsBoolean(),
                     s.devMissing().toString().substring(0, Math.min(300, s.devMissing().toString().length())));
-            check("Fix all counts the list", ("Fix all (" + ids.size() + ")").equals(s.devFixAllLabel()), s.devFixAllLabel());
+            // Marked rows: cornflower is taken only with stack data by the fixture crop; azure bluet is a plain missing flower.
+            check("cornflower is marked own data", "data".equals(s.devMissingOwn("minecraft:cornflower")), String.valueOf(s.devMissingOwn("minecraft:cornflower")));
+            check("azure bluet is listed and not marked", "".equals(s.devMissingOwn("minecraft:azure_bluet")), String.valueOf(s.devMissingOwn("minecraft:azure_bluet")));
+            check("poppy is not marked", "".equals(s.devMissingOwn("minecraft:poppy")), String.valueOf(s.devMissingOwn("minecraft:poppy")));
+            check("hook rule: everything_crop yes, wheat_seeds no", BotanyPotsMissing.isOwnHookPath("everything_crop") && !BotanyPotsMissing.isOwnHookPath("wheat_seeds"), "rule");
+            check("Fix all counts only fixable rows", ("Fix all (" + (ids.size() - 1) + ")").equals(s.devFixAllLabel()), s.devFixAllLabel() + " of " + ids.size());
+            check("fixable count excludes the marked row", s.devFixableCount() == ids.size() - 1, s.devFixableCount() + " of " + ids.size());
+            check("Fix on cornflower is refused in the UI", s.devMissingClick("minecraft:cornflower", true) && !s.devWaiting()
+                    && s.devStatus().contains("Own data"), s.devStatus());
+            check("Fix box hover on cornflower", s.devHoverMissingFix("minecraft:cornflower"), "row not found");
+        });
+        step(mc -> { });
+        step(mc -> {
+            shot("datawb-missing-own-fixhover");
+            check("name hover on cornflower", wb(mc).devHoverMissing("minecraft:cornflower"), "row not found");
+        });
+        step(mc -> { });
+        step(mc -> {
+            shot("datawb-missing-own-hover");
+            DataWorkbenchScreen.devHover(-1, -1);
+            wb(mc).devMissingForceFix("minecraft:cornflower");
+        });
+        // The server refuses a marked item even when the client sends it, and writes nothing.
+        afterMissing(mc -> {
+            var s = wb(mc);
+            check("server refuses the forced cornflower fix", s.devStatus().contains("needs per-stack data"), s.devStatus());
+            check("no cornflower crop file written", !Files.isRegularFile(file(mc, defaultTarget, ResourceLocation.parse("foxstweaks:workbench/crop/minecraft/cornflower"))), "file exists");
+            check("cornflower still listed and marked", "data".equals(s.devMissingOwn("minecraft:cornflower")), String.valueOf(s.devMissingOwn("minecraft:cornflower")));
             shot("datawb-missing-1");
             check("Edit on poppy clicks", s.devMissingClick("minecraft:poppy", false), "row not found");
         });
@@ -777,7 +805,7 @@ public final class DataWorkbenchCheck {
                 shot("datawb-gui" + gui + "-missing");
                 if (gui == 2) {
                     wb(mc).devMissingSaplings(true);
-                    wb(mc).devHoverMissing();
+                    wb(mc).devHoverMissing("minecraft:cornflower");
                 }
             });
             step(mc -> { });
@@ -981,10 +1009,17 @@ public final class DataWorkbenchCheck {
                       event.shapeless('minecraft:diamond', ['minecraft:dirt', 'minecraft:dirt']).id('kubejs:dirt_diamond')
                       event.remove({ id: 'botanypots:minecraft/crop/poppy' })
                       event.remove({ id: 'botanypots:minecraft/crop/dandelion' })
+                      event.remove({ id: 'botanypots:minecraft/crop/azure_bluet' })
+                      event.remove({ id: 'botanypots:minecraft/crop/cornflower' })
                     })
                     """, StandardCharsets.UTF_8);
             Path dir = mc.gameDirectory.toPath().resolve(BROKEN_DIR).resolve("recipe");
             Files.createDirectories(dir);
+            // A crop that takes cornflower only with per-stack data: the default cornflower still counts as missing, and Missing marks it.
+            Files.writeString(dir.resolve("own_data.json"), """
+                    {"type":"botanypots:block_derived_crop","block":"minecraft:cornflower",
+                     "input":{"type":"neoforge:components","items":"minecraft:cornflower","components":{"minecraft:custom_name":"\\"Fox cornflower\\""}}}
+                    """, StandardCharsets.UTF_8);
             Files.writeString(dir.resolve("old_result.json"), """
                     {"type":"minecraft:crafting_shapeless","ingredients":[{"item":"minecraft:gravel"},{"item":"minecraft:gravel"}],
                      "result":{"item":"minecraft:flint","count":3}}

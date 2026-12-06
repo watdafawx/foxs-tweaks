@@ -62,6 +62,18 @@ screen class only inside the lambda, so a dedicated server never loads it.
   ids (or `all:true` + `saplings` when the search is empty, which avoids the 32 KB packet cap), the server re-checks
   `stillMissing`, regenerates, validates, writes each at `newCropId`, reloads once and replies with a fresh list.
   `MAX_FIX` 2000. *Fix all* is two clicks (arm, confirm within 4 s). *Edit* opens the item on the Pot crop tab.
+  - **Marked rows** (`own: "data" | "hook"` on a row, tag *Own data* / *Own hook*): a crop entry keyed by the item id would be
+    wrong, so the row stays listed but *Fix* is greyed (its tooltip and a click say why), *Fix all (N)* counts and sends only
+    unmarked rows, and the server refuses them too (`fixMissing`: explicit ids are reported as skipped, `all:true` skips them
+    silently), so a modified client cannot write a misleading file. *Edit* still works (hand-made crop). Only certain rules
+    (`BotanyPotsMissing.ownReason`), unknown = unmarked:
+    - `data`: a live `botanypots:crop` recipe, re-encoded with `Recipe.CODEC`, has an object with both `components` and `items`
+      (a `neoforge:components` ingredient) naming the item. The item's default stack matches no crop, so it is listed, but
+      the pack already handles it per stack. `componentCropItems` walks every crop once per list/fix.
+    - `hook`: the item path is in `OWN_HOOK_PATHS` (any namespace; now `everything_crop`, Mystical Everything's crop item).
+      Add a path there when another mod makes its crop itself.
+    Not detected: seeds whose per-stack identity no crop mentions (creative-tab variants, NBT chosen at craft time): they
+    are still listed as fixable. The client's Missing screenshot hook is `devMissingOwn`, `devHoverMissing(id)`.
 - Dev check `build.bat runDataWorkbenchCheck` (run on rig with `-Wait`; game dir `run-datawb/`, needs botanypots,
   bookshelf, prickle and, for the default KubeJS output, kubejs + rhino + architectury in `mods/`): cobweb crop added
   through the editor, file + server + client recipe manager, a real pot grows it to harvest, bad block refused, delete
@@ -71,7 +83,10 @@ screen class only inside the lambda, so a dedicated server never loads it.
   Removed lists, torch's origin, original and script line, a new KubeJS recipe on server and client, override + Remove +
   Undo, World save / remove / undo, refused bad recipes, and the *+ New* template. The fixture also removes Botany Pots' poppy and dandelion crops: the
   Missing tab lists them (not wheat seeds, no saplings by default), Edit opens poppy with the generator's suggestion,
-  row Fix writes poppy, search + two-click Fix all writes dandelion. Layout of all four tabs at GUI 2/3/4 on
+  row Fix writes poppy, search + two-click Fix all writes dandelion. It also removes azure bluet and cornflower; a fixture
+  crop (`foxstweaks_check:own_data`) takes cornflower only with a custom name, so cornflower is marked *Own data* (azure
+  bluet is the unmarked control): Fix is refused in the UI, a forced Fix is refused by the server and writes no file, and
+  *Fix all* counts only the unmarked rows. Screenshots `datawb-missing-own-hover` / `-own-fixhover`. Layout of all four tabs at GUI 2/3/4 on
   1920x1080. Report `run-datawb/foxstweaks-datawb-check.txt`.
 - **Broken tab** (`datawb/BrokenRecipes`, actions `BROKEN_LIST` 11, `BROKEN_DETAIL` 12, `BROKEN_FIX` 13, reply kinds
   `broken`/`brokenDetail`): every `recipe/*.json` (paths with a `_` segment skipped) that has no live recipe and fails
