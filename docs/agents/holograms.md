@@ -8,7 +8,42 @@ rules every change follows (optional dependencies, builds, rig). Read that first
 A hologram is a block drawn in world as decoration: no collision, no light, no block entity, no tick, nothing
 to break. That is not a special case - it is the whole design. `HologramSpec` is one saved row, `HologramData`
 is a per-dimension `SavedData`, and `HologramRenderer` draws it with a single `BlockRenderDispatcher#renderSingleBlock`
-call at `AFTER_TRANSLUCENT_BLOCKS`. An idle hologram costs nothing; a visible one costs one model draw.
+call. An idle hologram costs nothing; a visible one costs one model draw.
+
+**Render stage split (`HologramSplit`).** Holograms used to draw after the translucent chunk pass, so glass, stained
+glass, ice and water had already written depth and a hologram behind them vanished. The traversal now runs once at
+`AFTER_BLOCK_ENTITIES` (before the translucent pass) and `HologramSplit.Router` is the `MultiBufferSource` every layer
+draws into:
+
+- **Early** (drawn at once, so vanilla glass and water blend over it): render types on an allow-list by name -
+  `solid`, `cutout`, `cutout_mipped`, `entity_solid`, `entity_cutout`, `entity_cutout_no_cull`,
+  `entity_cutout_no_cull_z_offset`, `entity_smooth_cutout`, `armor_cutout_no_cull`. The name is parsed once from
+  `RenderType#toString` and cached per type.
+- **Late** (alpha-blended, drawn at `AFTER_TRANSLUCENT_BLOCKS` as before): everything else, so translucent block
+  faces, glass-block holograms, FX, particles, images, PIXEL and any unknown modded type. A render type is one unit
+  and is never split: one that is both opaque and blended, or whose name is not on the list, counts as blended and
+  draws late, which is exactly what happened before the split. Late geometry goes into own per-type builders (a shared
+  buffer source would draw as soon as the type changes), drawn in first-use order, sorted for `sortOnUpload` types.
+  Cached VBO draws (`HologramStructureMesh`, `HologramModels`) that are not early are queued with a copy of the
+  modelview matrix and drawn first in the late stage. The pose is camera-relative and the modelview is the same across
+  the level pass, so the deferred data stays valid.
+- **TEXT layers are forced fully early** (`HologramSplit.forceEarly`): `HologramTextRenderer.flush` ends the shared
+  buffer between board, bulbs, text and flicker, so splitting it would reorder them. Consequence: a text sign's glow
+  draws early, so glass blends over the glow too.
+- Outline and path overlays, WaterMedia URL images and anything drawn into the shared `buffer` stay early.
+- **Iris:** shader packs already draw holograms at `AFTER_BLOCK_ENTITIES` into the pack's own targets, so Iris keeps the
+  old single-stage path (no split, no queue). The shadow-pass early return is unchanged.
+- Screen effects (`AFTER_LEVEL`), fake light, crop clipping and the depth copies are untouched.
+- No holograms: `flushLate` is one boolean test. Late builders idle for 120 frames are freed once there are over 48.
+- Dev switch: `-Dfoxstweaks.hologram.lateStage=true` (`HologramRenderer.forceLateStage`) restores the old
+  single late stage, for baseline comparisons.
+- Check: `build.bat runHologramGlassCheck` (run on rig; `run-hologram-glass/`; drop Sodium / Iris jars into `mods/` and
+  shader packs into `shaderpacks/` for the other setups, every pack zip is tried). Report
+  `foxstweaks-hologram-glass-check.txt`, screenshots `glass-<setup>-<obstacle>-...png`. Water animates, so it compares
+  mean colour over masks, not pixels. The dark sign board under blue water is not asserted (see the screenshot).
+- **Limits:** FX, images, PIXEL, translucent block faces and glass-block holograms are still hidden behind stained glass,
+  ice and water in vanilla/Sodium (they rely on blending order; moving them early would break their own blending).
+  Clear glass panes have transparent texels that write no depth, so even the old stage showed holograms through them.
 
 **Everything is server-authoritative and nothing in the world exists to click.** `HologramPick` ray-tests the
 player's eye/look against the stored `AABB`s, and both sides run it: the server to decide what a right-click did,

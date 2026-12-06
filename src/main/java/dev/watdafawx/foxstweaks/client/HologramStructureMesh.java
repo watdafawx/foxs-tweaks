@@ -162,6 +162,11 @@ public final class HologramStructureMesh {
                         cb.sortIfNeeded(camLocal);
                 }
 
+                // Water, stained glass and tripwire wait for the late pass (their sort index is already current).
+                if (HologramSplit.active() && !HologramSplit.isEarly(cb.renderType)) {
+                    HologramSplit.queue(cb.vbo, cb.renderType, mv, r, g, b, true);
+                    continue;
+                }
                 cb.renderType.setupRenderState();
                 ShaderInstance shader = RenderSystem.getShader();
                 try {

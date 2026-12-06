@@ -420,6 +420,15 @@ neoForge {
             systemProperty 'foxstweaks.hologramWallCheck', 'true'
         }
 
+        // Dev-only check of holograms standing behind glass, stained glass and water (client/dev/HologramGlassCheck):
+        // opaque parts must show through, tinted; run plain, with sodium, and with iris + sodium + shaderpacks/.
+        // Report foxstweaks-hologram-glass-check.txt in run-hologram-glass/.
+        hologramGlassCheck {
+            client()
+            gameDirectory = file('run-hologram-glass')
+            systemProperty 'foxstweaks.hologramGlassCheck', 'true'
+        }
+
         // Dev-only check of light-emitting hologram parts (client/dev/HologramLightCheck): normal light blocks (place, move,
         // retune, remove, cap, kill switch, orphans) and the fake glow. Report in run-hologram-light/.
         hologramLightCheck {

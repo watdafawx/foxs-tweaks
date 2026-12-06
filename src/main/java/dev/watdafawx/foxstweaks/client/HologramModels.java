@@ -418,6 +418,10 @@ public final class HologramModels {
             Matrix4f mv = TMP_MV.set(view).mul(pose.last().pose());
             for (int i = 0; i < r.vbos.size(); i++) {
                 CompiledVbo cb = r.vbos.get(i);
+                if (HologramSplit.active() && !HologramSplit.isEarly(cb.type)) {
+                    HologramSplit.queue(cb.vbo, cb.type, mv, tintR, tintG, tintB, false);
+                    continue;
+                }
                 cb.type.setupRenderState();
                 ShaderInstance shader = RenderSystem.getShader();
                 try {

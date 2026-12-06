@@ -267,6 +267,9 @@ public class FoxsTweaks {
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && (Boolean.getBoolean("foxstweaks.hologramLensCheck")
                 || Boolean.getBoolean("foxstweaks.hologramLensIrisCheck")))
             dev.watdafawx.foxstweaks.client.dev.HologramLensCheck.install();
+        // Dev-only check of holograms behind glass/water; `build.bat runHologramGlassCheck`.
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramGlassCheck"))
+            dev.watdafawx.foxstweaks.client.dev.HologramGlassCheck.install();
         // Dev-only check of light-emitting hologram parts; `build.bat runHologramLightCheck`.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramLightCheck"))
             dev.watdafawx.foxstweaks.client.dev.HologramLightCheck.install();
