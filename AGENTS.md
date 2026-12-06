@@ -35,6 +35,7 @@ keep feature detail out of this file.
 | Attribute Dial | `attribute/`, `client/AttributeDial*` | [attribute-dial.md](docs/agents/attribute-dial.md) |
 | Entity Monitor (entity tick cost, where, Kill) | `entitymon/`, `mixin/ServerLevelEntityTime*`, `client/EntityMonitor*` | [entity-monitor.md](docs/agents/entity-monitor.md) |
 | Tag bus editor (ExtendedAE Tag Storage/Export Bus) | `client/tagbus/`, `mixin/ExtendedAeTagBusScreenMixin`, `client/compat/TagBus*`, `client/WorkbenchUi` | [tag-bus-editor.md](docs/agents/tag-bus-editor.md) |
+| Enchanting Infuser x Apothic Enchanting (infusion mode, stat sliders, JEI/EMI fill), Mekanism tools enchantable | `infuser/`, `compat/InfuserApoth*`, `client/infuser/`, `client/compat/Infuser*`, `mixin/Infuser*`, `mixin/MekanismEnchantable*`, `client/dev/InfuserCheck*` | [infuser-apothic.md](docs/agents/infuser-apothic.md) |
 
 Features not in the table (overworld copy, IPN sidebar, settings screen, stale mixin guard, Bedrock Ores fix) are
 fully described in this file.
@@ -127,7 +128,7 @@ quality-of-life features sharing a jar, among them:
     raw key. Tooltips fall back to the value's `.comment(...)`.
     **Both config files are grouped into sections** (`BUILDER.push(...)` in `push`/`pop` static initializers), which
     NeoForge renders as one "Edit" row per section instead of a flat list: common = relics, world, apotheosis,
-    storage, performance, integrations, misc, holograms; server = portal, performance, spawnAnchors, holograms, media, assets. Each section name needs
+    storage, performance, integrations, misc, holograms; server = portal, performance, spawnAnchors, holograms, media, assets, infuser. Each section name needs
     its own `foxstweaks.configuration.<section>` label too. Moving a key into a section **changes its path in the
     toml**, so values written before that move are ignored and fall back to defaults - say so in the CHANGELOG.
     Dev check: `build.bat runConfigCheck` (game dir `run-config/`, no extra mods) reads the specs to assert the

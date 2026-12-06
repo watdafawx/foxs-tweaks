@@ -797,6 +797,15 @@ public final class Config {
                             "com.extendedae_plus.content.cutter.SuperCircuitCutterBlockEntity"),
                     () -> "SomeMachineBlockEntity", o -> o instanceof String);
 
+    public static final ModConfigSpec.BooleanValue MEKANISM_TOOLS_ENCHANTABLE = BUILDER
+            .comment(
+                    "Let Mekanism's Atomic Disassembler and Meka-Tool take enchantments (Efficiency, Fortune, Silk",
+                    "Touch, Smite...) in the Enchanting Infuser, anvils and enchanting tables. Mekanism hard-codes",
+                    "them as not enchantable. Replaces the 'Mekanism Enchanting Infuser Compat' mod.",
+                    "",
+                    "Both sides; keep it the same on server and clients. Does nothing without Mekanism.")
+            .define("mekanismToolsEnchantable", true);
+
     static {
         BUILDER.pop();
     }

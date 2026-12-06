@@ -299,6 +299,51 @@ public final class ServerConfig {
             .comment("Permission level needed to open the Entity Monitor, remove entities or teleport from it (2 = op / cheats).")
             .defineInRange("entityMonitorPermission", 2, 0, 4);
 
+    static {
+        BUILDER.pop();
+        BUILDER.push("infuser");
+    }
+
+    /** How far the Infuser's Eterna/Quanta/Arcana sliders may go (see {@code infuser/}). */
+    public enum InfuserStatCap {
+        /** 0 up to what the bookshelves around the Infuser give: dial down only, like a normal table. */
+        SHELVES,
+        /** 0 up to Apothic's maximum (Eterna also capped by the player's Max Eterna), like the Raven table. */
+        FREE
+    }
+
+    public static final ModConfigSpec.BooleanValue INFUSER_APOTHIC = BUILDER
+            .comment(
+                    "Apothic Enchanting's infusion recipes in Fuzs' Enchanting Infuser: an Infuse mode with",
+                    "Eterna / Quanta / Arcana sliders, the real Apothic XP and lapis cost, and the Infuser listed",
+                    "for infusion recipes in JEI / EMI. Replaces the 'Infuser Apoth Compat' mod.",
+                    "Does nothing without both Enchanting Infuser and Apothic Enchanting.")
+            .define("infuserApothic", true);
+
+    public static final ModConfigSpec.EnumValue<InfuserStatCap> INFUSER_STAT_CAP = BUILDER
+            .comment(
+                    "How far the Infuser's stat sliders go. SHELVES: from 0 up to what the bookshelves around it",
+                    "give (you can only dial down). FREE: anywhere from 0 to 100, like Apothic's Enchanting Table",
+                    "of the Raven (Eterna still capped by the player's Max Eterna attribute / world tier).")
+            .defineEnum("infuserStatCap", InfuserStatCap.FREE);
+
+    public static final ModConfigSpec.IntValue INFUSER_LAPIS_COST = BUILDER
+            .comment(
+                    "Lapis (any #c:enchanting_fuels item) one infusion takes from the player's inventory. The",
+                    "Infuser has no lapis slot; Apothic's own table takes 3.")
+            .defineInRange("infuserLapisCost", 3, 0, 64);
+
+    public static final ModConfigSpec.BooleanValue INFUSER_MORE_ENCHANTMENTS = BUILDER
+            .comment(
+                    "With Apothic Enchanting: also offer every enchantment the item can take at a table, not only",
+                    "the ones in the Infuser's enchantment tag (modded enchantments). Treasure enchantments",
+                    "still need a shelf that allows treasure around the Infuser.")
+            .define("infuserMoreEnchantments", true);
+
+    public static final ModConfigSpec.BooleanValue INFUSER_CURSES = BUILDER
+            .comment("With infuserMoreEnchantments: offer curses too.")
+            .define("infuserCurses", false);
+
     static { BUILDER.pop(); }
 
     public static final ModConfigSpec SPEC = BUILDER.build();

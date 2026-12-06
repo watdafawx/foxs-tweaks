@@ -1,0 +1,12 @@
+{
+  "values": [
+    {
+      "id": "mekanism:atomic_disassembler",
+      "required": false
+    },
+    {
+      "id": "mekanism:meka_tool",
+      "required": false
+    }
+  ]
+}
