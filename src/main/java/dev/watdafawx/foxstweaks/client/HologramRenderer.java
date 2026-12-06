@@ -158,9 +158,22 @@ public final class HologramRenderer {
     public static void onRenderLevel(RenderLevelStageEvent event) {
         // A shader pack composites geometry drawn after its translucent pass as washed-out, see-through (the model
         // layers lose their depth against the sky), so with shaders on we draw with the solid entities instead.
-        RenderLevelStageEvent.Stage stage = dev.watdafawx.foxstweaks.client.compat.IrisState.shadersActive()
+        boolean shaders = dev.watdafawx.foxstweaks.client.compat.IrisState.shadersActive();
+        // Without shaders the traversal runs before the world's translucent pass (AFTER_BLOCK_ENTITIES), so glass and water
+        // blend over opaque/cutout hologram geometry; what is alpha-blended is held back and drawn at
+        // AFTER_TRANSLUCENT_BLOCKS ({@link HologramSplit}). With shaders (or the dev switch) everything is drawn in one go,
+        // as before: Iris composites its own translucent pass after AFTER_BLOCK_ENTITIES anyway.
+        boolean split = !shaders && !forceLateStage;
+        RenderLevelStageEvent.Stage stage = shaders || split
                 ? RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES : RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS;
-        if (event.getStage() != stage)
+        RenderLevelStageEvent.Stage now = event.getStage();
+        if (split && now == RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) {
+            long lateStarted = System.nanoTime();
+            HologramSplit.flushLate(lastProjection);
+            lastPassNanos += System.nanoTime() - lateStarted;
+            return;
+        }
+        if (now != stage)
             return;
         // Iris posts this stage from inside its shadow-map pass as well, with a blank pose; drawing there made holograms
         // (and their outline/path/placeholder lines) cast shadows and overwrote lastView/lastProjection with identity.
@@ -172,15 +185,20 @@ public final class HologramRenderer {
         HologramScreenFx.beginCollect();
         HologramLightFx.beginCollect();
         try {
-            renderPass(event);
+            renderPass(event, split);
         } finally {
             HologramScreenFx.endCollect();
             HologramLightFx.endCollect();
+            if (split)
+                HologramSplit.end();
             lastPassNanos = System.nanoTime() - started;
         }
     }
 
-    private static void renderPass(RenderLevelStageEvent event) {
+    /** Dev switch: draw everything at AFTER_TRANSLUCENT_BLOCKS like before the glass fix (baseline for the glass check). */
+    public static volatile boolean forceLateStage = Boolean.getBoolean("foxstweaks.hologram.lateStage");
+
+    private static void renderPass(RenderLevelStageEvent event, boolean split) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null)
             return;
@@ -201,6 +219,8 @@ public final class HologramRenderer {
 
         PoseStack pose = event.getPoseStack();
         MultiBufferSource.BufferSource buffer = mc.renderBuffers().bufferSource();
+        // Layers draw into `draw`; the outline/path overlays are plain lines and stay on the shared source.
+        MultiBufferSource draw = split ? HologramSplit.begin(buffer) : buffer;
         float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
 
         long now = System.nanoTime();
@@ -264,7 +284,7 @@ public final class HologramRenderer {
             if (appear <= 0.01F)
                 continue;
 
-            drawInternal(pose, buffer, spec, meta, seconds, camera, partial, appear, mc);
+            drawInternal(pose, draw, spec, meta, seconds, camera, partial, appear, mc);
             drawn++;
         }
         lastDrawn = drawn;
@@ -282,7 +302,7 @@ public final class HologramRenderer {
         }
 
         if (preview != null && HologramClient.previewAnchored())
-            drawAnchoredPreview(pose, buffer, preview, seconds, camera, mc, partial);
+            drawAnchoredPreview(pose, draw, preview, seconds, camera, mc, partial);
         else if (preview != null && preview.path() != null && !preview.path().points().isEmpty())
             drawPathOverlay(pose, buffer, preview, camera);
 
@@ -1030,8 +1050,17 @@ public final class HologramRenderer {
                 HologramPixel.draw(pose, out, layer, seconds);
                 pose.popPose();
             }
-            case TEXT -> HologramTextRenderer.draw(pose, out, layer, offX, offY, offZ, lAngleX, lAngleY, lAngleZ,
-                    sx, sy, light, seconds);
+            case TEXT -> {
+                // Text orders its board, bulbs, glyphs and flicker by flushing the shared buffer source between them, so it
+                // cannot be split: the whole sign draws in the early pass (glow included, the glass blends over it).
+                HologramSplit.forceEarly(true);
+                try {
+                    HologramTextRenderer.draw(pose, out, layer, offX, offY, offZ, lAngleX, lAngleY, lAngleZ,
+                            sx, sy, light, seconds);
+                } finally {
+                    HologramSplit.forceEarly(false);
+                }
+            }
             case FX, CIRCLE -> {
                 pose.pushPose();
                 if (offX != 0.0F || offY != 0.0F || offZ != 0.0F)
