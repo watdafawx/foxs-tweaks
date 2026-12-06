@@ -91,13 +91,22 @@ public record HologramPath(
         return this.points.size() >= 2;
     }
 
-    /** Expands {@code box} to cover every waypoint offset so culling & distance checks keep moving holograms alive. */
-    public AABB expand(AABB box) {
-        if (this.points.isEmpty())
-            return box;
+    private record PathCache(float[] segLens, double totalLength,
+                             float minX, float minY, float minZ, float maxX, float maxY, float maxZ) {
+    }
+
+    private static final java.util.Map<HologramPath, PathCache> CACHE =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+    private PathCache cached() {
+        PathCache c = CACHE.get(this);
+        if (c != null)
+            return c;
+        int n = this.points.size();
         float minX = 0.0F, minY = 0.0F, minZ = 0.0F;
         float maxX = 0.0F, maxY = 0.0F, maxZ = 0.0F;
-        for (Point p : this.points) {
+        for (int i = 0; i < n; i++) {
+            Point p = this.points.get(i);
             if (p.x < minX) minX = p.x;
             if (p.y < minY) minY = p.y;
             if (p.z < minZ) minZ = p.z;
@@ -105,8 +114,32 @@ public record HologramPath(
             if (p.y > maxY) maxY = p.y;
             if (p.z > maxZ) maxZ = p.z;
         }
-        return new AABB(box.minX + minX, box.minY + minY, box.minZ + minZ,
-                box.maxX + maxX, box.maxY + maxY, box.maxZ + maxZ);
+        float[] segLens;
+        double total = 0.0;
+        if (n < 2) {
+            segLens = new float[0];
+        } else {
+            boolean loop = this.mode == Mode.LOOP;
+            int segCount = loop ? n : n - 1;
+            segLens = new float[segCount];
+            for (int i = 0; i < segCount; i++) {
+                float d = this.points.get(i).distTo(this.points.get((i + 1) % n));
+                segLens[i] = d;
+                total += d;
+            }
+        }
+        c = new PathCache(segLens, total, minX, minY, minZ, maxX, maxY, maxZ);
+        CACHE.put(this, c);
+        return c;
+    }
+
+    /** Expands {@code box} to cover every waypoint offset so culling & distance checks keep moving holograms alive. */
+    public AABB expand(AABB box) {
+        if (this.points.isEmpty())
+            return box;
+        PathCache c = cached();
+        return new AABB(box.minX + c.minX, box.minY + c.minY, box.minZ + c.minZ,
+                box.maxX + c.maxX, box.maxY + c.maxY, box.maxZ + c.maxZ);
     }
 
     /** Evaluates polyline points along the path for editor overlay drawing. */
@@ -256,14 +289,10 @@ public record HologramPath(
         }
 
         boolean loop = this.mode == Mode.LOOP;
-        int segCount = loop ? n : n - 1;
-        float[] segLens = new float[segCount];
-        double total = 0.0;
-        for (int i = 0; i < segCount; i++) {
-            float d = this.points.get(i).distTo(this.points.get((i + 1) % n));
-            segLens[i] = d;
-            total += d;
-        }
+        PathCache pc = cached();
+        float[] segLens = pc.segLens;
+        int segCount = segLens.length;
+        double total = pc.totalLength;
         if (total < 1.0E-4) {
             Point p = this.points.get(0);
             return new Sample(p.x, p.y, p.z, 0.0F, false);

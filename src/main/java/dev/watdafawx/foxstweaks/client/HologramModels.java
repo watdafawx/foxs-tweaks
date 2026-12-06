@@ -46,6 +46,7 @@ import javax.annotation.Nullable;
 public final class HologramModels {
     private static final int MAX_RUNTIMES = 8;
     private static final Map<String, Runtime> RUNTIMES = new LinkedHashMap<>(16, 0.75F, true);
+    private static final Matrix4f TMP_MV = new Matrix4f();
     private static ResourceLocation white;
     private static int counter;
 
@@ -68,6 +69,8 @@ public final class HologramModels {
         final List<Boolean> hasAlpha = new ArrayList<>();
         /** Scratch per mesh (identity: a prim is one object). */
         final Map<ModelData.Prim, float[][]> scratch = new IdentityHashMap<>();
+        /** Cached RenderType per prim (avoids memoize lookup every frame for animated models). */
+        final Map<ModelData.Prim, RenderType> primTypes = new IdentityHashMap<>();
         /** Rest-pose bounds {minX, minY, minZ, maxX, maxY, maxZ}. */
         final float[] bounds;
         int lastAnim = Integer.MIN_VALUE;
@@ -106,9 +109,15 @@ public final class HologramModels {
                     this.locations.add(null);
                 }
             }
-            for (ModelData.Node node : model.nodes)
-                for (ModelData.Prim p : node.prims)
+            for (ModelData.Node node : model.nodes) {
+                for (ModelData.Prim p : node.prims) {
                     this.scratch.put(p, new float[][] { new float[p.pos.length], new float[p.nrm.length] });
+                    ResourceLocation tex = p.texture >= 0 && p.texture < this.locations.size() ? this.locations.get(p.texture) : null;
+                    if (tex == null)
+                        tex = white();
+                    this.primTypes.put(p, renderType(this, p, tex));
+                }
+            }
         }
 
         void closeVbos() {
@@ -260,10 +269,12 @@ public final class HologramModels {
         for (int n = 0; n < r.model.nodes.size(); n++) {
             for (ModelData.Prim p : r.model.nodes.get(n).prims) {
                 float[][] s = r.scratch.get(p);
-                ResourceLocation tex = p.texture >= 0 && p.texture < r.locations.size() ? r.locations.get(p.texture) : null;
-                if (tex == null)
-                    tex = white();
-                RenderType type = renderType(r, p, tex);
+                RenderType type = r.primTypes.get(p);
+                if (type == null) {
+                    ResourceLocation tex = p.texture >= 0 && p.texture < r.locations.size() ? r.locations.get(p.texture) : null;
+                    type = renderType(r, p, tex == null ? white() : tex);
+                    r.primTypes.put(p, type);
+                }
                 VertexConsumer vc = out.getBuffer(type);
                 int cr = to255(p.cr), cg = to255(p.cg), cb = to255(p.cb), ca = to255(p.ca);
                 float[] pos = s[0], nrm = s[1];
@@ -333,7 +344,12 @@ public final class HologramModels {
     public static void draw(PoseStack pose, MultiBufferSource out, HologramLayer layer, int light, double clock,
                             boolean autoWalk, @Nullable Matrix4f view, @Nullable Matrix4f projection,
                             float tintR, float tintG, float tintB) {
-        HologramModelSettings settings = layer.model();
+        draw(pose, out, layer, layer.model(), light, clock, autoWalk, view, projection, tintR, tintG, tintB);
+    }
+
+    static void draw(PoseStack pose, MultiBufferSource out, HologramLayer layer, HologramModelSettings settings,
+                     int light, double clock, boolean autoWalk, @Nullable Matrix4f view, @Nullable Matrix4f projection,
+                     float tintR, float tintG, float tintB) {
         Runtime r = runtime(layer.id());
         if (r == null) {
             float h = settings.height() > 0.0F ? settings.height() : 1.0F;
@@ -372,7 +388,7 @@ public final class HologramModels {
         if (view != null && projection != null && (anim < 0 || !dirtyPose)) {
             if (r.vbos.isEmpty() || r.vboLight != light || r.vboAnim != r.lastAnim || r.vboTime != r.lastTime)
                 r.rebuildVbos(light);
-            Matrix4f mv = new Matrix4f(view).mul(pose.last().pose());
+            Matrix4f mv = TMP_MV.set(view).mul(pose.last().pose());
             for (int i = 0; i < r.vbos.size(); i++) {
                 CompiledVbo cb = r.vbos.get(i);
                 cb.type.setupRenderState();
@@ -400,10 +416,12 @@ public final class HologramModels {
         for (int n = 0; n < r.model.nodes.size(); n++) {
             for (ModelData.Prim p : r.model.nodes.get(n).prims) {
                 float[][] s = r.scratch.get(p);
-                ResourceLocation tex = p.texture >= 0 && p.texture < r.locations.size() ? r.locations.get(p.texture) : null;
-                if (tex == null)
-                    tex = white();
-                RenderType type = renderType(r, p, tex);
+                RenderType type = r.primTypes.get(p);
+                if (type == null) {
+                    ResourceLocation tex = p.texture >= 0 && p.texture < r.locations.size() ? r.locations.get(p.texture) : null;
+                    type = renderType(r, p, tex == null ? white() : tex);
+                    r.primTypes.put(p, type);
+                }
                 VertexConsumer vc = out.getBuffer(type);
                 int cr = to255(p.cr), cg = to255(p.cg), cb = to255(p.cb), ca = to255(p.ca);
                 float[] pos = s[0], nrm = s[1];

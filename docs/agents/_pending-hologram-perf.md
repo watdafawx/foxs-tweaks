@@ -1,0 +1,5 @@
+- Reduced per-frame CPU overhead across the hologram renderer, especially when many holograms are loaded or off-screen (culled hologram pass ~61% faster, 48-hologram scenes ~20% faster, empty pass ~63% faster).
+- Cached static hologram bounding boxes, render-distance scale factors, and parsed layer settings (blocks, items, images, models, screen effects, procedural/pixel FX, and motion paths) instead of recomputing them every frame.
+- Expanded caches for baked text signs, procedural circles, and PixelFX sprite sheets so scenes with more than a handful of distinct signs or effects stop thrashing and re-baking every frame.
+- Skipped redundant per-frame NBT/state comparisons on entity and block-entity holograms, and avoided idle client/server tick scans when no holograms use appear-radius, particles, or active asset transfers.
+- Eliminated per-frame temporary vector, matrix, list, and off-heap buffer allocations across hologram rendering, animations, tinting, text signs, screen effects, and structures.

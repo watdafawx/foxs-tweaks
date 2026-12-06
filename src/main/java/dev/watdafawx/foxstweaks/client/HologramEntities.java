@@ -37,8 +37,48 @@ import java.util.Set;
 public final class HologramEntities {
     private static final CompoundTag EMPTY_DATA = new CompoundTag();
 
-    private record Entry(String id, CompoundTag data, Map<String, String> props, Entity entity) {}
+    private static final class Entry {
+        final String id;
+        final CompoundTag data;
+        final Map<String, String> props;
+        @Nullable
+        final Entity entity;
+        CompoundTag sourceData;
+        Map<String, String> sourceProps;
 
+        Entry(String id, CompoundTag data, Map<String, String> props, @Nullable Entity entity,
+              CompoundTag sourceData, Map<String, String> sourceProps) {
+            this.id = id;
+            this.data = data;
+            this.props = props;
+            this.entity = entity;
+            this.sourceData = sourceData;
+            this.sourceProps = sourceProps;
+        }
+    }
+
+    /** Two-part key for world entity layers so cache hits allocate no concatenated String. */
+    private static final class OwnerKey {
+        String owner;
+        String uid;
+
+        OwnerKey(String owner, String uid) {
+            this.owner = owner;
+            this.uid = uid;
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * this.owner.hashCode() + this.uid.hashCode();
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof OwnerKey k && this.owner.equals(k.owner) && this.uid.equals(k.uid);
+        }
+    }
+
+    private static final OwnerKey LOOKUP_KEY = new OwnerKey("", "");
     private static final Map<Object, Entry> CACHE = new java.util.LinkedHashMap<>(256, 0.75F, true);
     private static final Set<Entity> FAILED_INSTANCES = Collections.newSetFromMap(new IdentityHashMap<>());
 
@@ -50,7 +90,9 @@ public final class HologramEntities {
     /** World layers use owner + layer uid, so duplicated holograms never share animation controllers. */
     @Nullable
     public static Entity get(String owner, HologramLayer layer, double x, double y, double z, float yawDegrees, float seconds) {
-        return get(owner + ":" + layer.uid(), layer.id(), layer.data(), layer.props(), x, y, z, yawDegrees, seconds);
+        LOOKUP_KEY.owner = owner;
+        LOOKUP_KEY.uid = layer.uid();
+        return get(LOOKUP_KEY, layer.id(), layer.data(), layer.props(), x, y, z, yawDegrees, seconds);
     }
 
     @Nullable
@@ -67,9 +109,15 @@ public final class HologramEntities {
     private static Entity get(Object key, String id, CompoundTag data, Map<String, String> props,
                               double x, double y, double z, float yaw, float seconds) {
         Entry entry = CACHE.get(key);
-        if (entry == null || !entry.id().equals(id) || !entry.data().equals(data) || !entry.props().equals(props)) {
+        boolean hit = entry != null && entry.id.equals(id)
+                && (entry.sourceData == data || entry.data.equals(data))
+                && (entry.sourceProps == props || entry.props.equals(props));
+        if (hit) {
+            entry.sourceData = data;
+            entry.sourceProps = props;
+        } else {
             if (entry != null)
-                FAILED_INSTANCES.remove(entry.entity());
+                FAILED_INSTANCES.remove(entry.entity);
 
             Entity entity = createEntity(id);
             if (entity != null && !data.isEmpty())
@@ -81,15 +129,16 @@ public final class HologramEntities {
 
             if (CACHE.size() >= 256) {
                 Object oldest = CACHE.keySet().iterator().next();
-                FAILED_INSTANCES.remove(CACHE.remove(oldest).entity());
+                FAILED_INSTANCES.remove(CACHE.remove(oldest).entity);
             }
-            entry = new Entry(id, data.copy(), Map.copyOf(props), entity);
-            CACHE.put(key, entry);
+            Object storedKey = key == LOOKUP_KEY ? new OwnerKey(LOOKUP_KEY.owner, LOOKUP_KEY.uid) : key;
+            entry = new Entry(id, data.copy(), Map.copyOf(props), entity, data, props);
+            CACHE.put(storedKey, entry);
         }
-        if (entry.entity() == null || FAILED_INSTANCES.contains(entry.entity()))
+        if (entry.entity == null || FAILED_INSTANCES.contains(entry.entity))
             return null;
 
-        return prepareFrame(entry.entity(), x, y, z, yaw, seconds);
+        return prepareFrame(entry.entity, x, y, z, yaw, seconds);
     }
 
     private static void applyEntityProps(Entity entity, Map<String, String> props) {
@@ -317,8 +366,8 @@ public final class HologramEntities {
     static void markFailed(String id) {
         Entry entry = CACHE.get(id);
         if (entry != null) {
-            FAILED_INSTANCES.remove(entry.entity());
-            CACHE.put(id, new Entry(id, entry.data(), entry.props(), null));
+            FAILED_INSTANCES.remove(entry.entity);
+            CACHE.put(id, new Entry(id, entry.data, entry.props, null, entry.sourceData, entry.sourceProps));
         }
     }
 

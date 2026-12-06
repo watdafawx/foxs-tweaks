@@ -110,7 +110,8 @@ public final class HologramStructureMesh {
         }
     }
 
-    record BeSlot(int posIdx, int x, int y, int z, BlockState state, @Nullable CompoundTag data) {
+    record BeSlot(int posIdx, int x, int y, int z, BlockState state, @Nullable CompoundTag data,
+                  String cacheKey, BlockPos worldPos) {
     }
 
     static final class CompiledStructure {
@@ -144,7 +145,7 @@ public final class HologramStructureMesh {
                 return;
 
             Matrix4f poseMat = pose.last().pose();
-            Matrix4f mv = new Matrix4f(view).mul(poseMat);
+            Matrix4f mv = TMP_MV.set(view).mul(poseMat);
             Vector3f camLocal = null;
             for (int i = 0; i < this.buffers.size(); i++) {
                 CompiledBuffer cb = this.buffers.get(i);
@@ -187,9 +188,11 @@ public final class HologramStructureMesh {
     }
 
     private static final Map<String, CompiledStructure> CACHE = new HashMap<>();
+    private static final Matrix4f TMP_MV = new Matrix4f();
     private static final Matrix4f TMP_INV = new Matrix4f();
     private static final Vector3f TMP_CAM = new Vector3f();
     private static final PoseFluidConsumer POSE_FLUID_CONSUMER = new PoseFluidConsumer();
+    private static final SingleFluidGetter SINGLE_FLUID_GETTER = new SingleFluidGetter();
     private static int buildCount;
 
     private HologramStructureMesh() {
@@ -278,14 +281,15 @@ public final class HologramStructureMesh {
                 int x = structure.unpackX(posIdx);
                 int y = structure.unpackY(posIdx);
                 int z = structure.unpackZ(posIdx);
-                BlockEntity be = HologramBlockEntities.getForStructureBlock(
-                        specId, layerIndex, posIdx, anchorPos.offset(x, y, z), state, beTag);
+                BlockPos worldPos = anchorPos.offset(x, y, z);
+                String beKey = specId + "#layer" + layerIndex + "#p" + posIdx;
+                BlockEntity be = HologramBlockEntities.getByKey(beKey, worldPos, state, beTag);
                 if (be != null) {
                     localBes.put(posIdx, be);
-                    beSlots.add(new BeSlot(posIdx, x, y, z, state, beTag));
+                    beSlots.add(new BeSlot(posIdx, x, y, z, state, beTag, beKey, worldPos));
                 } else if (net.neoforged.fml.ModList.get().isLoaded("immersive_furniture")
                         && dev.watdafawx.foxstweaks.client.compat.ImmersiveFurnitureClientCompat.isFurniture(state)) {
-                    beSlots.add(new BeSlot(posIdx, x, y, z, state, beTag));
+                    beSlots.add(new BeSlot(posIdx, x, y, z, state, beTag, beKey, worldPos));
                 }
             }
         }
@@ -430,9 +434,73 @@ public final class HologramStructureMesh {
     static void renderSingleFluid(BlockState state, FluidState fluid, PoseStack pose, MultiBufferSource out,
                                   int packedLight, BlockPos anchorPos) {
         Minecraft mc = Minecraft.getInstance();
-        StructureBlockGetter single = new StructureBlockGetter(mc, 1, 1, 1,
-                new BlockState[] { state }, Map.of(), anchorPos, packedLight);
-        renderFluidImmediate(mc.getBlockRenderer(), single, BlockPos.ZERO, state, fluid, pose, out);
+        SINGLE_FLUID_GETTER.reset(mc, state, anchorPos, packedLight);
+        renderFluidImmediate(mc.getBlockRenderer(), SINGLE_FLUID_GETTER, BlockPos.ZERO, state, fluid, pose, out);
+    }
+
+    /** Reusable single-block {@link BlockAndTintGetter} so standalone fluid blocks allocate nothing per frame. */
+    private static final class SingleFluidGetter implements BlockAndTintGetter {
+        private Minecraft mc;
+        private BlockState state = Blocks.AIR.defaultBlockState();
+        private BlockPos anchor = BlockPos.ZERO;
+        private int blockLight;
+        private int skyLight;
+
+        void reset(Minecraft mc, BlockState state, BlockPos anchor, int packedLight) {
+            this.mc = mc;
+            this.state = state;
+            this.anchor = anchor;
+            this.blockLight = LightTexture.block(packedLight);
+            this.skyLight = LightTexture.sky(packedLight);
+        }
+
+        @Override
+        public float getShade(Direction direction, boolean shade) {
+            return this.mc.level != null ? this.mc.level.getShade(direction, shade) : 1.0F;
+        }
+
+        @Override
+        public LevelLightEngine getLightEngine() {
+            return this.mc.level.getLightEngine();
+        }
+
+        @Override
+        public int getBrightness(LightLayer lightType, BlockPos blockPos) {
+            return lightType == LightLayer.BLOCK ? this.blockLight : this.skyLight;
+        }
+
+        @Override
+        public int getBlockTint(BlockPos blockPos, ColorResolver colorResolver) {
+            if (this.mc.level == null)
+                return -1;
+            return this.mc.level.getBlockTint(this.anchor.offset(blockPos), colorResolver);
+        }
+
+        @Nullable
+        @Override
+        public BlockEntity getBlockEntity(BlockPos pos) {
+            return null;
+        }
+
+        @Override
+        public BlockState getBlockState(BlockPos pos) {
+            return pos.getX() == 0 && pos.getY() == 0 && pos.getZ() == 0 ? this.state : Blocks.AIR.defaultBlockState();
+        }
+
+        @Override
+        public FluidState getFluidState(BlockPos pos) {
+            return getBlockState(pos).getFluidState();
+        }
+
+        @Override
+        public int getHeight() {
+            return 16;
+        }
+
+        @Override
+        public int getMinBuildHeight() {
+            return 0;
+        }
     }
 
     public static void prune(List<HologramSpec> specs) {

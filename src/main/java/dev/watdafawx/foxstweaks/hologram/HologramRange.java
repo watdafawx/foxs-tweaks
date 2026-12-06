@@ -23,15 +23,23 @@ public final class HologramRange {
     /** Root size times the largest part size (a part's group size included). */
     public static float sizeFactor(HologramSpec spec) {
         float part = 0.0F;
-        for (HologramLayer l : spec.layers()) {
+        var layers = spec.layers();
+        var groups = spec.groups();
+        boolean hasGroups = !groups.isEmpty();
+        for (int i = 0, n = layers.size(); i < n; i++) {
+            HologramLayer l = layers.get(i);
             float s = l.scale();
-            if (!l.groupId().isEmpty())
-                for (HologramGroup g : spec.groups())
-                    if (g.id().equals(l.groupId())) {
-                        s *= g.scale();
+            if (hasGroups && !l.groupId().isEmpty()) {
+                for (int g = 0, gn = groups.size(); g < gn; g++) {
+                    HologramGroup grp = groups.get(g);
+                    if (grp.id().equals(l.groupId())) {
+                        s *= grp.scale();
                         break;
                     }
-            part = Math.max(part, s);
+                }
+            }
+            if (s > part)
+                part = s;
         }
         return spec.scale() * (part > 0.0F ? part : 1.0F);
     }
@@ -50,11 +58,15 @@ public final class HologramRange {
     /** Squared distance from {@code eye} to the size-grown part of {@code box}; see the class comment. */
     public static double distSq(Vec3 eye, AABB box, float sizeFactor) {
         double keep = sizeFactor <= 1.0F ? 0.0 : 1.0 - 1.0 / sizeFactor;
-        Vec3 c = box.getCenter();
-        double hx = box.getXsize() * 0.5 * keep, hy = box.getYsize() * 0.5 * keep, hz = box.getZsize() * 0.5 * keep;
-        double dx = Math.max(0.0, Math.abs(eye.x - c.x) - hx);
-        double dy = Math.max(0.0, Math.abs(eye.y - c.y) - hy);
-        double dz = Math.max(0.0, Math.abs(eye.z - c.z) - hz);
+        double cx = (box.minX + box.maxX) * 0.5;
+        double cy = (box.minY + box.maxY) * 0.5;
+        double cz = (box.minZ + box.maxZ) * 0.5;
+        double hx = (box.maxX - box.minX) * 0.5 * keep;
+        double hy = (box.maxY - box.minY) * 0.5 * keep;
+        double hz = (box.maxZ - box.minZ) * 0.5 * keep;
+        double dx = Math.max(0.0, Math.abs(eye.x - cx) - hx);
+        double dy = Math.max(0.0, Math.abs(eye.y - cy) - hy);
+        double dz = Math.max(0.0, Math.abs(eye.z - cz) - hz);
         return dx * dx + dy * dy + dz * dz;
     }
 }

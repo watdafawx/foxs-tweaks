@@ -26,7 +26,20 @@ import java.util.Set;
 public final class HologramBlockEntities {
     private static final Map<String, Cached> CACHE = new HashMap<>();
 
-    private record Cached(@Nullable BlockEntity entity, BlockState state, int dataHash) {
+    private static final class Cached {
+        @Nullable
+        final BlockEntity entity;
+        final BlockState state;
+        final int dataHash;
+        @Nullable
+        CompoundTag lastTag;
+
+        Cached(@Nullable BlockEntity entity, BlockState state, int dataHash, @Nullable CompoundTag lastTag) {
+            this.entity = entity;
+            this.state = state;
+            this.dataHash = dataHash;
+            this.lastTag = lastTag;
+        }
     }
 
     /** Convenience lookup for a hologram's first block layer (layer 0). */
@@ -43,6 +56,8 @@ public final class HologramBlockEntities {
     @Nullable
     public static BlockEntity getForLayer(String specId, int layerIndex, BlockPos pos,
                                           @Nullable BlockState state, @Nullable CompoundTag data) {
+        if (state == null || !(state.getBlock() instanceof EntityBlock))
+            return null;
         return getOrCreate(specId + "#layer" + layerIndex, pos, state, data);
     }
 
@@ -50,7 +65,17 @@ public final class HologramBlockEntities {
     @Nullable
     public static BlockEntity getForStructureBlock(String specId, int layerIndex, int posIdx, BlockPos pos,
                                                    @Nullable BlockState state, @Nullable CompoundTag data) {
+        if (state == null || !(state.getBlock() instanceof EntityBlock))
+            return null;
         return getOrCreate(specId + "#layer" + layerIndex + "#p" + posIdx, pos, state, data);
+    }
+
+    /** Fast lookup using a prebuilt cache key (e.g. from {@code HologramStructureMesh.BeSlot}). */
+    @Nullable
+    static BlockEntity getByKey(String key, BlockPos pos, @Nullable BlockState state, @Nullable CompoundTag data) {
+        if (state == null || !(state.getBlock() instanceof EntityBlock))
+            return null;
+        return getOrCreate(key, pos, state, data);
     }
 
     @Nullable
@@ -60,26 +85,35 @@ public final class HologramBlockEntities {
         if (mc.level == null || state == null || !(state.getBlock() instanceof EntityBlock entityBlock))
             return null;
 
-        int hash = data == null || data.isEmpty() ? 0 : data.hashCode();
+        boolean emptyData = data == null || data.isEmpty();
         Cached cached = CACHE.get(key);
-        if (cached != null && cached.state() == state && cached.dataHash() == hash)
-            return cached.entity();
+        if (cached != null && cached.state == state) {
+            if (emptyData ? cached.dataHash == 0 : cached.lastTag == data)
+                return cached.entity;
+            int hash = emptyData ? 0 : data.hashCode();
+            if (cached.dataHash == hash) {
+                cached.lastTag = emptyData ? null : data;
+                return cached.entity;
+            }
+        }
 
+        int hash = emptyData ? 0 : data.hashCode();
+        CompoundTag tagRef = emptyData ? null : data;
         BlockEntity created;
         try {
             created = entityBlock.newBlockEntity(pos, state);
         } catch (Throwable t) {
-            CACHE.put(key, new Cached(null, state, hash));
+            CACHE.put(key, new Cached(null, state, hash, tagRef));
             return null;
         }
         if (created == null) {
-            CACHE.put(key, new Cached(null, state, hash));
+            CACHE.put(key, new Cached(null, state, hash, tagRef));
             return null;
         }
 
         try {
             created.setLevel(mc.level);
-            if (data != null && !data.isEmpty()) {
+            if (!emptyData) {
                 CompoundTag copy = data.copy();
                 CompoundTag update = copy.contains("_ft_update", net.minecraft.nbt.Tag.TAG_COMPOUND)
                         ? copy.getCompound("_ft_update").copy()
@@ -97,11 +131,11 @@ public final class HologramBlockEntities {
         boolean hasRenderer = renderer(created) != null;
         boolean hasModelData = created.getModelData() != net.neoforged.neoforge.client.model.data.ModelData.EMPTY;
         if (!hasRenderer && !hasModelData) {
-            CACHE.put(key, new Cached(null, state, hash));
+            CACHE.put(key, new Cached(null, state, hash, tagRef));
             return null;
         }
 
-        CACHE.put(key, new Cached(created, state, hash));
+        CACHE.put(key, new Cached(created, state, hash, tagRef));
         return created;
     }
 
@@ -110,7 +144,7 @@ public final class HologramBlockEntities {
             return;
 
         for (var entry : CACHE.entrySet()) {
-            BlockEntity entity = entry.getValue().entity();
+            BlockEntity entity = entry.getValue().entity;
             if (entity == null)
                 continue;
             BlockState state = entity.getBlockState();
