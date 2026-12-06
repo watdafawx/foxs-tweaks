@@ -131,6 +131,20 @@ public final class ServerConfig {
                     "editor, logging out, changing dimension or ten idle minutes.")
             .defineInRange("hologramsEditRange", 64, 14, 512);
 
+    public static final ModConfigSpec.BooleanValue HOLOGRAM_LIGHTS_ENABLED = BUILDER
+            .comment(
+                    "Let hologram parts set to Normal light place real light blocks in the world. They are the",
+                    "vanilla invisible light block: they light the area and stop mobs spawning in it. Turn off to",
+                    "remove every light block holograms placed (parts keep their setting and come back when this",
+                    "is turned on again). Fake light is client-side only and not affected by this.")
+            .define("hologramLightsEnabled", true);
+
+    public static final ModConfigSpec.IntValue HOLOGRAM_LIGHT_MAX_PER_HOLOGRAM = BUILDER
+            .comment(
+                    "The most light blocks one hologram may place (one per light part and repeat copy). Parts",
+                    "past the limit stay unlit.")
+            .defineInRange("hologramLightMaxPerHologram", 16, 1, 256);
+
     public static final ModConfigSpec.IntValue HOLOGRAM_STRUCTURE_MAX_DIMENSION = BUILDER
             .comment(
                     "Maximum width, height or depth (in blocks) of a structure grabbed into a hologram layer.")
@@ -344,6 +358,14 @@ public final class ServerConfig {
 
     public static int hologramsEditRange() {
         return loaded() ? HOLOGRAMS_EDIT_RANGE.get() : 64;
+    }
+
+    public static boolean hologramLightsEnabled() {
+        return !loaded() || HOLOGRAM_LIGHTS_ENABLED.get();
+    }
+
+    public static int hologramLightMaxPerHologram() {
+        return loaded() ? HOLOGRAM_LIGHT_MAX_PER_HOLOGRAM.get() : 16;
     }
 
     public static int hologramStructureMaxDimension() {

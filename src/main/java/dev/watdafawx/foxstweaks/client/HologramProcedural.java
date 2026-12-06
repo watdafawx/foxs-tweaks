@@ -102,58 +102,224 @@ public final class HologramProcedural {
         Minecraft.getInstance().getTextureManager().register(GLOW, new DynamicTexture(img));
     }
 
+    private static final int STYLE_VORTEX = 0, STYLE_FOUNTAIN = 1, STYLE_HELIX = 2, STYLE_GALAXY = 3,
+            STYLE_BURST = 4, STYLE_RAIN = 5, STYLE_ORB = 6;
+
+    private record FxCfg(int style, int count, float radius, float height, float size, float speed, int seed,
+                         int c1r, int c1g, int c1b, int c2r, int c2g, int c2b) {
+        static FxCfg of(HologramLayer layer) {
+            int st = switch (layer.id()) {
+                case "fountain" -> STYLE_FOUNTAIN;
+                case "helix" -> STYLE_HELIX;
+                case "galaxy" -> STYLE_GALAXY;
+                case "burst" -> STYLE_BURST;
+                case "rain" -> STYLE_RAIN;
+                case "orb" -> STYLE_ORB;
+                default -> STYLE_VORTEX;
+            };
+            int c1 = rgb(layer, "color", 0xFF9A3C);
+            int c2 = rgb(layer, "color2", 0xFF3CF0);
+            return new FxCfg(st,
+                    (int) num(layer, "count", 260, 8, 800),
+                    num(layer, "radius", 1.0F, 0.1F, 8.0F),
+                    num(layer, "height", 2.0F, 0.1F, 12.0F),
+                    num(layer, "size", 0.17F, 0.01F, 1.0F),
+                    num(layer, "speed", 1.0F, 0.05F, 8.0F),
+                    (int) num(layer, "seed", 1, 0, 9999),
+                    c1 >> 16 & 255, c1 >> 8 & 255, c1 & 255,
+                    c2 >> 16 & 255, c2 >> 8 & 255, c2 & 255);
+        }
+    }
+
+    private record CircleCfg(String key, float half, float spinMul, float glow) {
+        static CircleCfg of(HologramLayer layer) {
+            int seed = (int) num(layer, "seed", 1, 0, 9999);
+            int c1 = rgb(layer, "color", 0x7FD6FF);
+            int c2 = rgb(layer, "color2", 0xC48CFF);
+            float width = num(layer, "size", 5.0F, 0.5F, 32.0F);
+            float spinMul = num(layer, "spin", 1.0F, 0.0F, 8.0F);
+            float glow = num(layer, "glow", 1.0F, 0.2F, 1.0F);
+            return new CircleCfg(layer.id() + ":" + seed + ":" + c1 + ":" + c2, width * 0.5F / PAD, spinMul, glow);
+        }
+    }
+
+    private static final Map<HologramLayer, FxCfg> FX_CACHE = new java.util.IdentityHashMap<>();
+    private static final Map<HologramLayer, CircleCfg> CIRCLE_CFG_CACHE = new java.util.IdentityHashMap<>();
+    private static final Matrix3f TMP_INV = new Matrix3f();
+    private static final Vector3f TMP_RIGHT = new Vector3f();
+    private static final Vector3f TMP_UP = new Vector3f();
+    private static final Vector3f TMP_NRM = new Vector3f();
+    private static final float[] TMP_OUT = new float[5];
+    private static final float[] CIRCLE_DPS = { -9.0F, 16.0F, -30.0F };
+    private static final org.joml.Quaternionf TMP_QUAT = new org.joml.Quaternionf();
+
+    static void clearLayerCache() {
+        FX_CACHE.clear();
+        CIRCLE_CFG_CACHE.clear();
+    }
+
+    private static FxCfg fxCfg(HologramLayer layer) {
+        FxCfg c = FX_CACHE.get(layer);
+        if (c == null) {
+            if (FX_CACHE.size() >= 256)
+                FX_CACHE.clear();
+            c = FxCfg.of(layer);
+            FX_CACHE.put(layer, c);
+        }
+        return c;
+    }
+
+    private static CircleCfg circleCfg(HologramLayer layer) {
+        CircleCfg c = CIRCLE_CFG_CACHE.get(layer);
+        if (c == null) {
+            if (CIRCLE_CFG_CACHE.size() >= 256)
+                CIRCLE_CFG_CACHE.clear();
+            c = CircleCfg.of(layer);
+            CIRCLE_CFG_CACHE.put(layer, c);
+        }
+        return c;
+    }
+
     private static void drawFx(PoseStack pose, MultiBufferSource out, HologramLayer layer, double seconds) {
         ensureGlow();
-        String style = layer.id();
-        int count = (int) num(layer, "count", 260, 8, 800);
-        float radius = num(layer, "radius", 1.0F, 0.1F, 8.0F);
-        float height = num(layer, "height", 2.0F, 0.1F, 12.0F);
-        float size = num(layer, "size", 0.17F, 0.01F, 1.0F);
-        float speed = num(layer, "speed", 1.0F, 0.05F, 8.0F);
-        int seed = (int) num(layer, "seed", 1, 0, 9999);
-        int c1 = rgb(layer, "color", 0xFF9A3C);
-        int c2 = rgb(layer, "color2", 0xFF3CF0);
+        FxCfg cfg = fxCfg(layer);
+        int style = cfg.style();
+        int count = cfg.count();
+        float radius = cfg.radius();
+        float height = cfg.height();
+        float size = cfg.size();
+        float speed = cfg.speed();
+        int seed = cfg.seed();
+        int c1r = cfg.c1r(), c1g = cfg.c1g(), c1b = cfg.c1b();
+        int c2r = cfg.c2r(), c2g = cfg.c2g(), c2b = cfg.c2b();
         float t = (float) seconds;
 
         Camera cam = Minecraft.getInstance().gameRenderer.getMainCamera();
-        Matrix3f inv = new Matrix3f().set(pose.last().pose()).invert();
-        Vector3f right = new Vector3f(cam.getLeftVector()).negate();
-        Vector3f up = new Vector3f(cam.getUpVector());
+        PoseStack.Pose p = pose.last();
+        Matrix3f inv = TMP_INV.set(p.pose()).invert();
+        Vector3f right = TMP_RIGHT.set(cam.getLeftVector()).negate();
+        Vector3f up = TMP_UP.set(cam.getUpVector());
         inv.transform(right);
         inv.transform(up);
+        // Constant (0, 1, 0) normal transformed once per layer instead of 4 * count times.
+        Vector3f nrm = p.transformNormal(0.0F, 1.0F, 0.0F, TMP_NRM);
+        float nx = nrm.x, ny = nrm.y, nz = nrm.z;
 
         VertexConsumer vc = out.getBuffer(RenderType.entityTranslucentEmissive(GLOW));
-        PoseStack.Pose p = pose.last();
-        float[] o = new float[5];
+        float[] o = TMP_OUT;
+        // Hoist loop-invariant burst terms.
+        float burstU = 0.0F, burstRad = 0.0F, burstFall = 0.0F, burstAlpha = 0.0F;
+        if (style == STYLE_BURST) {
+            burstU = fract(t * speed / 3.0F);
+            float invU = 1.0F - burstU;
+            burstRad = radius * (1.0F - invU * invU * invU);
+            burstFall = burstU * burstU * 0.5F * radius;
+            burstAlpha = invU * (float) Math.sqrt(invU);
+        }
+        float tau = Mth.TWO_PI;
         for (int i = 0; i < count; i++) {
             float r1 = hash(i, seed), r2 = hash(i, seed + 7919), r3 = hash(i, seed + 104729);
-            if (!particle(style, i, count, t, radius, height, speed, r1, r2, r3, o))
-                continue;
+            switch (style) {
+                case STYLE_FOUNTAIN -> {
+                    float u = fract(t * speed / 2.2F + r1);
+                    float a = r2 * tau;
+                    float hs = radius * (0.25F + 0.75F * r3) * u * 1.4F;
+                    o[0] = Mth.cos(a) * hs;
+                    o[1] = height * 4.0F * u * (1.0F - u);
+                    o[2] = Mth.sin(a) * hs;
+                    o[3] = 1.0F - u * u;
+                    o[4] = u;
+                }
+                case STYLE_HELIX -> {
+                    float along = hash(i / 2, 31);
+                    float ang = along * 8.0F * Mth.PI + t * speed * 1.4F + (i & 1) * Mth.PI;
+                    o[0] = Mth.cos(ang) * radius;
+                    o[1] = along * height;
+                    o[2] = Mth.sin(ang) * radius;
+                    o[3] = 0.55F + 0.45F * Mth.sin(t * 2.0F + i);
+                    o[4] = along;
+                }
+                case STYLE_GALAXY -> {
+                    float norm = (float) Math.sqrt(r1);
+                    float rr = radius * norm;
+                    float ang = (i % 3) * (tau / 3.0F) + norm * 3.2F + t * speed * 0.6F / (0.35F + norm);
+                    o[0] = Mth.cos(ang) * rr;
+                    o[1] = height * 0.5F + (r2 - 0.5F) * 0.3F * (1.0F - norm);
+                    o[2] = Mth.sin(ang) * rr;
+                    o[3] = 0.35F + 0.65F * (1.0F - norm * 0.6F);
+                    o[4] = norm;
+                }
+                case STYLE_BURST -> {
+                    float theta = r1 * tau;
+                    float cosPhi = 2.0F * r2 - 1.0F;
+                    float sinPhi = (float) Math.sqrt(Math.max(0.0F, 1.0F - cosPhi * cosPhi));
+                    float d = burstRad * (0.4F + 0.6F * r3);
+                    float hRad = sinPhi * d;
+                    o[0] = Mth.cos(theta) * hRad;
+                    o[1] = height * 0.5F + cosPhi * d - burstFall;
+                    o[2] = Mth.sin(theta) * hRad;
+                    o[3] = burstAlpha;
+                    o[4] = burstU;
+                }
+                case STYLE_RAIN -> {
+                    float u = fract(t * speed / 1.6F + r1);
+                    float a = r2 * tau;
+                    float rr = radius * (float) Math.sqrt(r3);
+                    o[0] = Mth.cos(a) * rr;
+                    o[1] = height * (1.0F - u);
+                    o[2] = Mth.sin(a) * rr;
+                    o[3] = Mth.clamp(u * 6.0F, 0.0F, 1.0F) * Mth.clamp((1.0F - u) * 6.0F, 0.0F, 1.0F) * 0.8F;
+                    o[4] = r3;
+                }
+                case STYLE_ORB -> {
+                    float theta = r1 * tau + t * speed * 0.4F;
+                    float cosPhi = 2.0F * r2 - 1.0F;
+                    float sinPhi = (float) Math.sqrt(Math.max(0.0F, 1.0F - cosPhi * cosPhi));
+                    float rr = radius * (0.92F + 0.08F * Mth.sin(t * 2.0F + i));
+                    float hRad = sinPhi * rr;
+                    o[0] = Mth.cos(theta) * hRad;
+                    o[1] = height * 0.5F + cosPhi * rr;
+                    o[2] = Mth.sin(theta) * hRad;
+                    o[3] = 0.45F + 0.55F * Mth.sin(t * 3.0F + i * 1.7F);
+                    o[4] = r3;
+                }
+                default -> { // vortex
+                    float u = fract(t * speed / 4.0F + r1);
+                    float ang = r2 * tau + u * 3.0F * Mth.PI * (1.0F + r3 * 0.4F);
+                    float rr = radius * (0.15F + 0.85F * u);
+                    o[0] = Mth.cos(ang) * rr;
+                    o[1] = u * height;
+                    o[2] = Mth.sin(ang) * rr;
+                    o[3] = Mth.sin(u * Mth.PI);
+                    o[4] = u;
+                }
+            }
             float a = Mth.clamp(o[3], 0.0F, 1.0F);
             if (a <= 0.01F)
                 continue;
             float mix = o[4];
-            int cr = (int) Mth.lerp(mix, c1 >> 16 & 255, c2 >> 16 & 255);
-            int cg = (int) Mth.lerp(mix, c1 >> 8 & 255, c2 >> 8 & 255);
-            int cb = (int) Mth.lerp(mix, c1 & 255, c2 & 255);
+            int cr = (int) Mth.lerp(mix, c1r, c2r);
+            int cg = (int) Mth.lerp(mix, c1g, c2g);
+            int cb = (int) Mth.lerp(mix, c1b, c2b);
+            int alpha = (int) (a * 255.0F);
             float s = size * (0.5F + a * 0.9F) * (0.7F + r3 * 0.6F);
             float rx = right.x * s, ry = right.y * s, rz = right.z * s;
             float ux = up.x * s, uy = up.y * s, uz = up.z * s;
-            quad(vc, p, o[0] - rx - ux, o[1] - ry - uy, o[2] - rz - uz, 0, 1, cr, cg, cb, a);
-            quad(vc, p, o[0] + rx - ux, o[1] + ry - uy, o[2] + rz - uz, 1, 1, cr, cg, cb, a);
-            quad(vc, p, o[0] + rx + ux, o[1] + ry + uy, o[2] + rz + uz, 1, 0, cr, cg, cb, a);
-            quad(vc, p, o[0] - rx + ux, o[1] - ry + uy, o[2] - rz + uz, 0, 0, cr, cg, cb, a);
+            quad(vc, p, o[0] - rx - ux, o[1] - ry - uy, o[2] - rz - uz, 0, 1, cr, cg, cb, alpha, nx, ny, nz);
+            quad(vc, p, o[0] + rx - ux, o[1] + ry - uy, o[2] + rz - uz, 1, 1, cr, cg, cb, alpha, nx, ny, nz);
+            quad(vc, p, o[0] + rx + ux, o[1] + ry + uy, o[2] + rz + uz, 1, 0, cr, cg, cb, alpha, nx, ny, nz);
+            quad(vc, p, o[0] - rx + ux, o[1] - ry + uy, o[2] - rz + uz, 0, 0, cr, cg, cb, alpha, nx, ny, nz);
         }
     }
 
     private static void quad(VertexConsumer vc, PoseStack.Pose p, float x, float y, float z, float u, float v,
-                             int r, int g, int b, float a) {
+                             int r, int g, int b, int a, float nx, float ny, float nz) {
         vc.addVertex(p, x, y, z)
-                .setColor(r, g, b, (int) (a * 255.0F))
+                .setColor(r, g, b, a)
                 .setUv(u, v)
                 .setOverlay(OverlayTexture.NO_OVERLAY)
                 .setLight(0xF000F0)
-                .setNormal(p, 0.0F, 1.0F, 0.0F);
+                .setNormal(nx, ny, nz);
     }
 
     /** Fills {@code o} with x, y, z, alpha, colour mix for one particle at time {@code t}. False hides it. */
@@ -264,14 +430,13 @@ public final class HologramProcedural {
     private static final Map<String, ResourceLocation[]> CIRCLES = new LinkedHashMap<>(8, 0.75F, true);
     private static int circleSerial;
 
-    private static ResourceLocation[] circleTextures(HologramLayer layer) {
-        int seed = (int) num(layer, "seed", 1, 0, 9999);
-        int c1 = rgb(layer, "color", 0x7FD6FF);
-        int c2 = rgb(layer, "color2", 0xC48CFF);
-        String key = layer.id() + ":" + seed + ":" + c1 + ":" + c2;
+    private static ResourceLocation[] circleTextures(HologramLayer layer, String key) {
         ResourceLocation[] hit = CIRCLES.get(key);
         if (hit != null)
             return hit;
+        int seed = (int) num(layer, "seed", 1, 0, 9999);
+        int c1 = rgb(layer, "color", 0x7FD6FF);
+        int c2 = rgb(layer, "color2", 0xC48CFF);
 
         Style st = style(layer.id());
         ResourceLocation[] out = new ResourceLocation[3];
@@ -320,7 +485,7 @@ public final class HologramProcedural {
             Minecraft.getInstance().getTextureManager().register(out[k], new DynamicTexture(ni));
         }
         CIRCLES.put(key, out);
-        while (CIRCLES.size() > 6) {
+        while (CIRCLES.size() > 16) {
             var it = CIRCLES.entrySet().iterator();
             var old = it.next();
             it.remove();
@@ -438,16 +603,17 @@ public final class HologramProcedural {
     }
 
     private static void drawCircle(PoseStack pose, MultiBufferSource out, HologramLayer layer, double seconds) {
-        ResourceLocation[] tex = circleTextures(layer);
-        float width = num(layer, "size", 5.0F, 0.5F, 32.0F);
-        float spinMul = num(layer, "spin", 1.0F, 0.0F, 8.0F);
-        float glow = num(layer, "glow", 1.0F, 0.2F, 1.0F);
-        float half = width * 0.5F / PAD;
-        float[] dps = { -9.0F, 16.0F, -30.0F };
+        CircleCfg cfg = circleCfg(layer);
+        ResourceLocation[] tex = circleTextures(layer, cfg.key());
+        float half = cfg.half();
+        float spinMul = cfg.spinMul();
+        float glow = cfg.glow();
         for (int k = 0; k < 3; k++) {
             pose.pushPose();
             pose.translate(0.0, 0.02 + k * 0.012, 0.0);
-            pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees((float) (seconds * dps[k] * spinMul)));
+            float deg = (float) (seconds * CIRCLE_DPS[k] * spinMul);
+            if (deg != 0.0F)
+                pose.mulPose(TMP_QUAT.rotationY(deg * Mth.DEG_TO_RAD));
             PoseStack.Pose p = pose.last();
             VertexConsumer vc = out.getBuffer(RenderType.entityTranslucentEmissive(tex[k]));
             int a = (int) (255.0F * glow * (0.78F + 0.22F * Mth.sin((float) seconds * 1.7F + k * 1.3F)));

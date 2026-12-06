@@ -6,6 +6,7 @@ import dev.watdafawx.foxstweaks.client.asset.HologramAssets;
 import com.mojang.math.Axis;
 import dev.watdafawx.foxstweaks.Config;
 import dev.watdafawx.foxstweaks.hologram.HologramAnim;
+import dev.watdafawx.foxstweaks.hologram.HologramCrop;
 import dev.watdafawx.foxstweaks.hologram.HologramEffect;
 import dev.watdafawx.foxstweaks.hologram.HologramGroup;
 import dev.watdafawx.foxstweaks.hologram.HologramImage;
@@ -56,10 +57,22 @@ import java.util.List;
  */
 public final class HologramRenderer {
 
-    /** Keyed effect strengths per effect index, reused every draw (render thread only). */
     /** Keyed effect strengths (first MAX_EFFECTS) and speeds (next MAX_EFFECTS), NaN where not keyed. */
     private static final float[] GROUP_FX = new float[2 * HologramSpec.MAX_EFFECTS];
     private static final float[] LAYER_FX = new float[2 * HologramSpec.MAX_EFFECTS];
+    private static final boolean HAS_IMMERSIVE_FURNITURE = net.neoforged.fml.ModList.get().isLoaded("immersive_furniture");
+    private static final boolean HAS_WATERMEDIA = net.neoforged.fml.ModList.get().isLoaded("watermedia");
+
+    // Reusable render-thread scratch objects to avoid per-hologram / per-layer allocations.
+    private static final Quaternionf TMP_QUAT = new Quaternionf();
+    private static final Vector3f TMP_V1 = new Vector3f();
+    private static final Vector3f TMP_V2 = new Vector3f();
+    private static final Matrix4f TMP_MAT = new Matrix4f();
+    private static final float[] TMP_RGB = new float[3];
+    private static final int[] TMP_IMAGE_TIME_MS = new int[1];
+    private static final BlockPos.MutableBlockPos TMP_POS = new BlockPos.MutableBlockPos();
+    private static final HologramAnim.EvalResult GROUP_EVAL = new HologramAnim.EvalResult();
+    private static final HologramAnim.EvalResult LAYER_EVAL = new HologramAnim.EvalResult();
 
     private static int lastDrawn;
     private static int drawnBlockEntities;
@@ -157,10 +170,12 @@ public final class HologramRenderer {
         long started = System.nanoTime();
         // Screen-effect layers only record themselves while the world pass runs, never from GUI previews.
         HologramScreenFx.beginCollect();
+        HologramLightFx.beginCollect();
         try {
             renderPass(event);
         } finally {
             HologramScreenFx.endCollect();
+            HologramLightFx.endCollect();
             lastPassNanos = System.nanoTime() - started;
         }
     }
@@ -176,10 +191,13 @@ public final class HologramRenderer {
         lastProjection.set(event.getProjectionMatrix());
 
         List<HologramSpec> specs = HologramClient.specs();
+        HologramClient.SpecMeta[] metas = HologramClient.visibleMeta();
         HologramSpec hovered = HologramClient.hovered();
         HologramSpec preview = HologramClient.previewSpec();
         if (specs.isEmpty() && hovered == null && preview == null)
             return;
+
+        HologramTriggers.beginFrame();
 
         PoseStack pose = event.getPoseStack();
         MultiBufferSource.BufferSource buffer = mc.renderBuffers().bufferSource();
@@ -196,46 +214,58 @@ public final class HologramRenderer {
 
         int globalCap = Config.hologramRenderCap();
         float growth = Config.hologramsRenderDistanceScale();
+        var frustum = event.getFrustum();
+        boolean firstPerson = mc.options.getCameraType().isFirstPerson() && !HologramCamera.isActive();
+        java.util.UUID playerUuid = mc.player != null ? mc.player.getUUID() : null;
         int drawn = 0;
         drawnBlockEntities = 0;
-        for (int i = 0; i < specs.size(); i++) {
-            HologramSpec spec = specs.get(i);
+        for (int i = 0; i < metas.length; i++) {
+            HologramClient.SpecMeta meta = metas[i];
+            HologramSpec spec = meta.spec;
             if (!spec.enabled() || spec.layers().isEmpty())
                 continue;
-            if (spec.attach() != null && spec.attach().hideFirstPerson()
-                    && mc.player != null && spec.attach().playerUuid().equals(mc.player.getUUID())
-                    && mc.options.getCameraType().isFirstPerson() && !HologramCamera.isActive())
+            if (firstPerson && playerUuid != null && spec.attach() != null && spec.attach().hideFirstPerson()
+                    && spec.attach().playerUuid().equals(playerUuid))
                 continue;
 
-            float size = HologramRange.sizeFactor(spec);
+            float size = meta.sizeFactor;
             double cap = HologramRange.allowed(spec.renderDistance(), size, globalCap, growth);
-            AABB box = spec.cullBox(mc.level, partial);
-            if (box == null)
-                continue;
-            boolean hasPath = spec.path() != null && spec.path().active();
-            if (hasPath)
-                box = spec.path().expand(box);
+            AABB cullBox;
+            AABB frustumBox;
+            boolean hasPath = meta.hasPath;
+            if (!meta.dynamicBox) {
+                cullBox = meta.staticCullBox();
+                frustumBox = meta.staticFrustumBox();
+            } else {
+                cullBox = spec.cullBox(mc.level, partial);
+                if (cullBox == null)
+                    continue;
+                if (hasPath)
+                    cullBox = spec.path().expand(cullBox);
+                frustumBox = cullBox;
+                if (spec.timeline() != null) {
+                    float pad = HologramTimelineEval.cullPad(spec.timeline()) * Math.max(1.0F, spec.scale());
+                    float ks = HologramTimelineEval.maxKeyedScale(spec.timeline());
+                    if (ks > 1.0F)
+                        pad += (float) Math.max(cullBox.getXsize(), Math.max(cullBox.getYsize(), cullBox.getZsize())) * (ks - 1.0F);
+                    if (pad > 0.0F)
+                        frustumBox = cullBox.inflate(pad);
+                }
+            }
             // To the nearest point of the size-grown box, not the centre: a giant hologram you stand in stays drawn.
-            double distSq = hasPath ? distSqToBox(camera, box) : HologramRange.distSq(camera, box, size);
+            double distSq = hasPath ? distSqToBox(camera, cullBox) : HologramRange.distSq(camera, cullBox, size);
             if (distSq > cap * cap)
                 continue;
 
-            if (spec.timeline() != null) {
-                // Keyed offsets and scales can carry content outside the static box.
-                float pad = HologramTimelineEval.cullPad(spec.timeline()) * Math.max(1.0F, spec.scale());
-                // A keyed size multiplies the static box, so grow it by its own size times the largest key too.
-                float ks = HologramTimelineEval.maxKeyedScale(spec.timeline());
-                if (ks > 1.0F)
-                    pad += (float) Math.max(box.getXsize(), Math.max(box.getYsize(), box.getZsize())) * (ks - 1.0F);
-                if (pad > 0.0F)
-                    box = box.inflate(pad);
-            }
-            if (event.getFrustum() != null && !event.getFrustum().isVisible(box))
+            if (frustum != null && !frustum.isVisible(frustumBox))
                 continue;
 
-            draw(pose, buffer, spec, seconds, camera, partial);
-            if (HologramClient.appearProgress(spec.id()) > 0.01F)
-                drawn++;
+            float appear = HologramClient.appearProgress(spec.id());
+            if (appear <= 0.01F)
+                continue;
+
+            drawInternal(pose, buffer, spec, meta, seconds, camera, partial, appear, mc);
+            drawn++;
         }
         lastDrawn = drawn;
 
@@ -282,7 +312,7 @@ public final class HologramRenderer {
                 .add(right.scale(0.15))
                 .add(0.0, -drop, 0.0);
 
-        drawAt(pose, buffer, spec, seconds, camera, anchor, null, 0xF000F0, 1.0F, partialTick);
+        drawAt(pose, buffer, spec, null, seconds, camera, anchor.x, anchor.y, anchor.z, null, 0xF000F0, 1.0F, partialTick);
     }
 
     public static void draw(PoseStack pose, MultiBufferSource buffer, HologramSpec spec, double seconds,
@@ -290,15 +320,24 @@ public final class HologramRenderer {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null)
             return;
+        float appear = HologramClient.appearProgress(spec.id());
+        if (appear <= 0.01F)
+            return;
+        drawInternal(pose, buffer, spec, null, seconds, camera, partialTick, appear, mc);
+    }
+
+    private static void drawInternal(PoseStack pose, MultiBufferSource buffer, HologramSpec spec,
+                                     @Nullable HologramClient.SpecMeta meta, double seconds, Vec3 camera,
+                                     float partialTick, float appear, Minecraft mc) {
         if (spec.contraption() != null) {
             Matrix4f anchorMat = spec.contraption().anchorMatrix(mc.level, partialTick);
             if (anchorMat == null)
                 return;
-            Vector3f worldPt = anchorMat.transformPosition(new Vector3f(spec.offsetX(), spec.offsetY() + 0.5F, spec.offsetZ()));
-            Vec3 origin = new Vec3(worldPt.x - 0.5, worldPt.y - 0.5, worldPt.z - 0.5);
-            int worldLight = LevelRenderer.getLightColor(mc.level, BlockPos.containing(worldPt.x, worldPt.y, worldPt.z));
-            drawAt(pose, buffer, spec, seconds, camera, origin, anchorMat, worldLight,
-                    HologramClient.appearProgress(spec.id()), partialTick);
+            Vector3f worldPt = anchorMat.transformPosition(spec.offsetX(), spec.offsetY() + 0.5F, spec.offsetZ(), TMP_V1);
+            int worldLight = LevelRenderer.getLightColor(mc.level,
+                    TMP_POS.set(Mth.floor(worldPt.x), Mth.floor(worldPt.y), Mth.floor(worldPt.z)));
+            drawAt(pose, buffer, spec, meta, seconds, camera, worldPt.x - 0.5, worldPt.y - 0.5, worldPt.z - 0.5,
+                    anchorMat, worldLight, appear, partialTick);
             return;
         }
         if (spec.attach() != null) {
@@ -306,28 +345,38 @@ public final class HologramRenderer {
             if (target == null)
                 return;
             Matrix4f anchorMat = spec.attach().anchorMatrix(target, partialTick);
-            Vector3f worldPt = anchorMat.transformPosition(new Vector3f(spec.offsetX(), spec.offsetY() + 0.5F, spec.offsetZ()));
-            Vec3 origin = new Vec3(worldPt.x - 0.5, worldPt.y - 0.5, worldPt.z - 0.5);
-            int worldLight = LevelRenderer.getLightColor(mc.level, BlockPos.containing(worldPt.x, worldPt.y, worldPt.z));
-            drawAt(pose, buffer, spec, seconds, camera, origin, anchorMat, worldLight,
-                    HologramClient.appearProgress(spec.id()), partialTick);
+            Vector3f worldPt = anchorMat.transformPosition(spec.offsetX(), spec.offsetY() + 0.5F, spec.offsetZ(), TMP_V1);
+            int worldLight = LevelRenderer.getLightColor(mc.level,
+                    TMP_POS.set(Mth.floor(worldPt.x), Mth.floor(worldPt.y), Mth.floor(worldPt.z)));
+            drawAt(pose, buffer, spec, meta, seconds, camera, worldPt.x - 0.5, worldPt.y - 0.5, worldPt.z - 0.5,
+                    anchorMat, worldLight, appear, partialTick);
             return;
         }
-        Vec3 origin = Vec3.atLowerCornerOf(spec.pos()).add(spec.offsetX(), spec.offsetY(), spec.offsetZ());
+        double ox = spec.pos().getX() + spec.offsetX();
+        double oy = spec.pos().getY() + spec.offsetY();
+        double oz = spec.pos().getZ() + spec.offsetZ();
         int worldLight = LevelRenderer.getLightColor(mc.level,
-                BlockPos.containing(origin.x + 0.5, origin.y + 0.5, origin.z + 0.5));
-        drawAt(pose, buffer, spec, seconds, camera, origin, null, worldLight,
-                HologramClient.appearProgress(spec.id()), partialTick);
+                TMP_POS.set(Mth.floor(ox + 0.5), Mth.floor(oy + 0.5), Mth.floor(oz + 0.5)));
+        drawAt(pose, buffer, spec, meta, seconds, camera, ox, oy, oz, null, worldLight, appear, partialTick);
     }
 
-    private static void drawAt(PoseStack pose, MultiBufferSource buffer, HologramSpec spec, double seconds,
-                               Vec3 camera, Vec3 origin, @Nullable Matrix4f attachAnchor, int worldLight, float appear,
-                               float partialTick) {
+    private static void rotatePose(PoseStack pose, float yaw, float pitch, float roll) {
+        if (yaw != 0.0F)
+            pose.mulPose(TMP_QUAT.rotationY(yaw * Mth.DEG_TO_RAD));
+        if (pitch != 0.0F)
+            pose.mulPose(TMP_QUAT.rotationX(pitch * Mth.DEG_TO_RAD));
+        if (roll != 0.0F)
+            pose.mulPose(TMP_QUAT.rotationZ(roll * Mth.DEG_TO_RAD));
+    }
+
+    private static void drawAt(PoseStack pose, MultiBufferSource buffer, HologramSpec spec,
+                               @Nullable HologramClient.SpecMeta meta, double seconds, Vec3 camera,
+                               double originX, double originY, double originZ, @Nullable Matrix4f attachAnchor,
+                               int worldLight, float appear, float partialTick) {
         if (appear <= 0.01F || spec.layers().isEmpty())
             return;
 
-        HologramTriggers.beginFrame();
-        HologramAudioEval.begin(origin.add(0.5, 0.5, 0.5));
+        HologramAudioEval.begin(originX + 0.5, originY + 0.5, originZ + 0.5);
         HologramAnim.RevealPose reveal = HologramAnim.revealPose(spec.appearStyle(), appear, seconds);
 
         List<HologramLayer> layers = spec.layers();
@@ -395,121 +444,127 @@ public final class HologramRenderer {
                     spec.offsetY() + rdy + reveal.dy(),
                     spec.offsetZ() + rdz);
         } else {
-            pose.translate(origin.x + rdx + 0.5 - camera.x + reveal.glitchX(),
-                    origin.y + rdy - camera.y + reveal.dy(),
-                    origin.z + rdz + 0.5 - camera.z);
+            pose.translate(originX + rdx + 0.5 - camera.x + reveal.glitchX(),
+                    originY + rdy - camera.y + reveal.dy(),
+                    originZ + rdz + 0.5 - camera.z);
         }
-        pose.mulPose(Axis.YP.rotationDegrees(rYaw + reveal.spinY()));
-        pose.mulPose(Axis.XP.rotationDegrees(rPitch));
-        pose.mulPose(Axis.ZP.rotationDegrees(rRoll));
-        pose.scale(rScale * reveal.sx(), rScale * reveal.sy(), rScale * reveal.sz());
+        rotatePose(pose, rYaw + reveal.spinY(), rPitch, rRoll);
+        float rsx = rScale * reveal.sx(), rsy = rScale * reveal.sy(), rsz = rScale * reveal.sz();
+        if (rsx != 1.0F || rsy != 1.0F || rsz != 1.0F)
+            pose.scale(rsx, rsy, rsz);
 
         // 1. Draw ungrouped (independent) layers directly in root frame
-        for (int i = 0; i < layers.size(); i++) {
+        boolean hasGrouped = false;
+        for (int i = 0, ln = layers.size(); i < ln; i++) {
             HologramLayer layer = layers.get(i);
-            if (!layer.groupId().isEmpty())
+            if (!layer.groupId().isEmpty()) {
+                hasGrouped = true;
                 continue;
-            drawLayer(pose, buffer, spec, null, List.of(), layer, i, worldLight, seconds, partialTick, rootTint, movingOnPath);
+            }
+            drawLayer(pose, buffer, spec, meta, null, List.of(), layer, i, worldLight, seconds, partialTick, rootTint, movingOnPath, appear);
         }
 
-        // 2. Draw each group once, pushing its shared transform/animation/FX frame around its member layers
-        for (int g = 0; g < groups.size(); g++) {
-            HologramGroup group = groups.get(g);
-            if (!group.visible())
-                continue;
-            boolean gAnim = tl != null && HologramTimelineEval.animates(tl, TargetKind.GROUP, g);
-            float gOffXBase0 = group.offsetX();
-            float gOffYBase0 = group.offsetY();
-            float gOffZBase0 = group.offsetZ();
-            float gYaw = group.yaw();
-            float gPitch = group.pitch();
-            float gRoll = group.roll();
-            float gScale = group.scale();
-            int gTint = 0xFFFFFF;
-            float[] gKeyed = null;
-            if (gAnim) {
-                if (HologramTimelineEval.or(HologramTimelineEval.group(tl, g, Prop.VISIBLE), 1.0F) < 0.5F)
+        if (hasGrouped) {
+            // 2. Draw each group once, pushing its shared transform/animation/FX frame around its member layers
+            for (int g = 0, gn = groups.size(); g < gn; g++) {
+                HologramGroup group = groups.get(g);
+                if (!group.visible())
                     continue;
-                gOffXBase0 = HologramTimelineEval.or(HologramTimelineEval.group(tl, g, Prop.OFFSET_X), gOffXBase0);
-                gOffYBase0 = HologramTimelineEval.or(HologramTimelineEval.group(tl, g, Prop.OFFSET_Y), gOffYBase0);
-                gOffZBase0 = HologramTimelineEval.or(HologramTimelineEval.group(tl, g, Prop.OFFSET_Z), gOffZBase0);
-                gYaw = HologramTimelineEval.or(HologramTimelineEval.group(tl, g, Prop.ROT_Y), gYaw);
-                gPitch = HologramTimelineEval.or(HologramTimelineEval.group(tl, g, Prop.ROT_X), gPitch);
-                gRoll = HologramTimelineEval.or(HologramTimelineEval.group(tl, g, Prop.ROT_Z), gRoll);
-                gScale = HologramTimelineEval.or(HologramTimelineEval.group(tl, g, Prop.SCALE), gScale);
-                float tint = HologramTimelineEval.group(tl, g, Prop.TINT);
-                if (!Float.isNaN(tint))
-                    gTint = (int) tint;
-                if (HologramTimelineEval.effects(tl, TargetKind.GROUP, g, GROUP_FX))
-                    gKeyed = GROUP_FX;
-            }
-            HologramAudioEval.Props gp = tl == null ? null : HologramAudioEval.props(tl, TargetKind.GROUP, group.id());
-            if (gp != null) {
-                if (gp.hidden())
-                    continue;
-                gOffXBase0 = gp.apply(Param.OFFSET_X, gOffXBase0);
-                gOffYBase0 = gp.apply(Param.OFFSET_Y, gOffYBase0);
-                gOffZBase0 = gp.apply(Param.OFFSET_Z, gOffZBase0);
-                gYaw = gp.apply(Param.ROT_Y, gYaw);
-                gPitch = gp.apply(Param.ROT_X, gPitch);
-                gRoll = gp.apply(Param.ROT_Z, gRoll);
-                gScale = Math.max(0.01F, gp.apply(Param.SCALE, gScale));
-                gTint = gp.tint(gTint);
-            }
-            HologramRepeat gRep = group.repeat();
-            for (int k = 0; k < gRep.count(); k++) {
-                double gSec = gRep.time(k, seconds);
-                if (Double.isNaN(gSec))
-                    continue;
-                float gOffXBase = gOffXBase0 + k * gRep.dx();
-                float gOffYBase = gOffYBase0 + k * gRep.dy();
-                float gOffZBase = gOffZBase0 + k * gRep.dz();
-                List<HologramEffect> gEffects = HologramTriggers.resolve(group.effects(), spec, gSec, gKeyed);
-                gEffects = HologramAudioEval.effects(gEffects, gSec);
-                if (HologramAnim.flickerHidden(gEffects, gSec))
-                    continue;
-
-                float gHover = hoverOffset(group.hover(), group.hoverPeriod(), gSec);
-                float gJump = HologramAnim.jumpOffset(gEffects, gSec);
-                float gGlitchX = HologramAnim.glitchOffsetX(gEffects, gSec);
-                float gGlitchZ = HologramAnim.glitchOffsetZ(gEffects, gSec);
-                float gJitter = HologramAnim.tremorDegrees(gEffects, gSec);
-                float gSpin = spinAngle(group.spin(), gSec);
-                float gAngleY = gYaw + (group.spinAxis() == HologramSpec.AXIS_Y ? gSpin : 0.0F) + gJitter;
-                float gAngleX = gPitch + (group.spinAxis() == HologramSpec.AXIS_X ? gSpin : 0.0F) + gJitter * 0.7F;
-                float gAngleZ = gRoll + (group.spinAxis() == HologramSpec.AXIS_Z ? gSpin : 0.0F) - gJitter * 0.5F;
-                float gWobbleY = HologramAnim.wobbleScaleY(gEffects, gSec);
-                float gWobbleXZ = HologramAnim.wobbleScaleXZ(gEffects, gSec);
-                HologramAnim.Motion gm = HologramAnim.motion(gEffects, gSec);
-
-                pose.pushPose();
-                pose.translate(gOffXBase + gGlitchX + gm.dx(), gOffYBase + gHover + gJump + gm.dy(),
-                        gOffZBase + gGlitchZ + gm.dz());
-                pose.mulPose(Axis.YP.rotationDegrees(gAngleY + gm.ry()));
-                pose.mulPose(Axis.XP.rotationDegrees(gAngleX + gm.rx()));
-                pose.mulPose(Axis.ZP.rotationDegrees(gAngleZ + gm.rz()));
-                pose.scale(gScale * group.stretchX() * gWobbleXZ * gm.scale(), gScale * group.stretchY() * gWobbleY * gm.scale(),
-                        gScale * group.stretchZ() * gWobbleXZ * gm.scale());
-
-                MultiBufferSource groupOut = TintedBuffer.wrap(TintedBuffer.tint(buffer, gTint), gEffects, gSec);
-                int groupLight = group.fullbright() ? 0xF000F0 : worldLight;
-                int inherited = TintedBuffer.multiply(rootTint, gTint);
-
-                for (int i = 0; i < layers.size(); i++) {
-                    HologramLayer layer = layers.get(i);
-                    if (!group.id().equals(layer.groupId()))
+                boolean gAnim = tl != null && HologramTimelineEval.animates(tl, TargetKind.GROUP, g);
+                float gOffXBase0 = group.offsetX();
+                float gOffYBase0 = group.offsetY();
+                float gOffZBase0 = group.offsetZ();
+                float gYaw = group.yaw();
+                float gPitch = group.pitch();
+                float gRoll = group.roll();
+                float gScale = group.scale();
+                int gTint = 0xFFFFFF;
+                float[] gKeyed = null;
+                if (gAnim) {
+                    if (HologramTimelineEval.or(HologramTimelineEval.group(tl, g, Prop.VISIBLE), 1.0F) < 0.5F)
                         continue;
-                    drawLayer(pose, groupOut, spec, group, gEffects, layer, i, groupLight, gSec, partialTick, inherited, movingOnPath);
+                    gOffXBase0 = HologramTimelineEval.or(HologramTimelineEval.group(tl, g, Prop.OFFSET_X), gOffXBase0);
+                    gOffYBase0 = HologramTimelineEval.or(HologramTimelineEval.group(tl, g, Prop.OFFSET_Y), gOffYBase0);
+                    gOffZBase0 = HologramTimelineEval.or(HologramTimelineEval.group(tl, g, Prop.OFFSET_Z), gOffZBase0);
+                    gYaw = HologramTimelineEval.or(HologramTimelineEval.group(tl, g, Prop.ROT_Y), gYaw);
+                    gPitch = HologramTimelineEval.or(HologramTimelineEval.group(tl, g, Prop.ROT_X), gPitch);
+                    gRoll = HologramTimelineEval.or(HologramTimelineEval.group(tl, g, Prop.ROT_Z), gRoll);
+                    gScale = HologramTimelineEval.or(HologramTimelineEval.group(tl, g, Prop.SCALE), gScale);
+                    float tint = HologramTimelineEval.group(tl, g, Prop.TINT);
+                    if (!Float.isNaN(tint))
+                        gTint = (int) tint;
+                    if (HologramTimelineEval.effects(tl, TargetKind.GROUP, g, GROUP_FX))
+                        gKeyed = GROUP_FX;
                 }
-                pose.popPose();
-            }
-        }
+                HologramAudioEval.Props gp = tl == null ? null : HologramAudioEval.props(tl, TargetKind.GROUP, group.id());
+                if (gp != null) {
+                    if (gp.hidden())
+                        continue;
+                    gOffXBase0 = gp.apply(Param.OFFSET_X, gOffXBase0);
+                    gOffYBase0 = gp.apply(Param.OFFSET_Y, gOffYBase0);
+                    gOffZBase0 = gp.apply(Param.OFFSET_Z, gOffZBase0);
+                    gYaw = gp.apply(Param.ROT_Y, gYaw);
+                    gPitch = gp.apply(Param.ROT_X, gPitch);
+                    gRoll = gp.apply(Param.ROT_Z, gRoll);
+                    gScale = Math.max(0.01F, gp.apply(Param.SCALE, gScale));
+                    gTint = gp.tint(gTint);
+                }
+                HologramRepeat gRep = group.repeat();
+                for (int k = 0; k < gRep.count(); k++) {
+                    double gSec = gRep.time(k, seconds);
+                    if (Double.isNaN(gSec))
+                        continue;
+                    float gOffXBase = gOffXBase0 + k * gRep.dx();
+                    float gOffYBase = gOffYBase0 + k * gRep.dy();
+                    float gOffZBase = gOffZBase0 + k * gRep.dz();
+                    List<HologramEffect> gEffects = group.effects();
+                    if (!gEffects.isEmpty()) {
+                        gEffects = HologramTriggers.resolve(gEffects, spec, gSec, gKeyed);
+                        gEffects = HologramAudioEval.effects(gEffects, gSec);
+                    }
+                    HologramAnim.EvalResult ge = GROUP_EVAL;
+                    if (HologramAnim.evalAll(gEffects, gSec, ge))
+                        continue;
 
-        // 3. Fallback: any layer whose groupId references a deleted/missing group still renders in root frame
-        for (int i = 0; i < layers.size(); i++) {
-            HologramLayer layer = layers.get(i);
-            if (!layer.groupId().isEmpty() && spec.groupById(layer.groupId()) == null)
-                drawLayer(pose, buffer, spec, null, List.of(), layer, i, worldLight, seconds, partialTick, rootTint, movingOnPath);
+                    float gHover = hoverOffset(group.hover(), group.hoverPeriod(), gSec);
+                    float gSpin = spinAngle(group.spin(), gSec);
+                    float gAngleY = gYaw + (group.spinAxis() == HologramSpec.AXIS_Y ? gSpin : 0.0F) + ge.tremor + ge.ry;
+                    float gAngleX = gPitch + (group.spinAxis() == HologramSpec.AXIS_X ? gSpin : 0.0F) + ge.tremor * 0.7F + ge.rx;
+                    float gAngleZ = gRoll + (group.spinAxis() == HologramSpec.AXIS_Z ? gSpin : 0.0F) - ge.tremor * 0.5F + ge.rz;
+
+                    pose.pushPose();
+                    float gtx = gOffXBase + ge.glitchX + ge.dx;
+                    float gty = gOffYBase + gHover + ge.jump + ge.dy;
+                    float gtz = gOffZBase + ge.glitchZ + ge.dz;
+                    if (gtx != 0.0F || gty != 0.0F || gtz != 0.0F)
+                        pose.translate(gtx, gty, gtz);
+                    rotatePose(pose, gAngleY, gAngleX, gAngleZ);
+                    float gsx = gScale * group.stretchX() * ge.wobbleXZ * ge.scale;
+                    float gsy = gScale * group.stretchY() * ge.wobbleY * ge.scale;
+                    float gsz = gScale * group.stretchZ() * ge.wobbleXZ * ge.scale;
+                    if (gsx != 1.0F || gsy != 1.0F || gsz != 1.0F)
+                        pose.scale(gsx, gsy, gsz);
+
+                    MultiBufferSource groupOut = TintedBuffer.wrap(TintedBuffer.tint(buffer, gTint), gEffects, gSec);
+                    int groupLight = group.fullbright() ? 0xF000F0 : worldLight;
+                    int inherited = TintedBuffer.multiply(rootTint, gTint);
+
+                    for (int i = 0, ln = layers.size(); i < ln; i++) {
+                        HologramLayer layer = layers.get(i);
+                        if (!group.id().equals(layer.groupId()))
+                            continue;
+                        drawLayer(pose, groupOut, spec, meta, group, gEffects, layer, i, groupLight, gSec, partialTick, inherited, movingOnPath, appear);
+                    }
+                    pose.popPose();
+                }
+            }
+
+            // 3. Fallback: any layer whose groupId references a deleted/missing group still renders in root frame
+            for (int i = 0, ln = layers.size(); i < ln; i++) {
+                HologramLayer layer = layers.get(i);
+                if (!layer.groupId().isEmpty() && spec.groupById(layer.groupId()) == null)
+                    drawLayer(pose, buffer, spec, meta, null, List.of(), layer, i, worldLight, seconds, partialTick, rootTint, movingOnPath, appear);
+            }
         }
 
         pose.popPose();
@@ -521,28 +576,29 @@ public final class HologramRenderer {
      *                  cached structure path, which bypasses the buffer, needs to multiply it in itself
      */
     private static void drawLayer(PoseStack pose, MultiBufferSource parentBuffer, HologramSpec spec,
-                                  @Nullable HologramGroup group, List<HologramEffect> gEffects, HologramLayer layer,
-                                  int layerIndex, int parentLight, double seconds, float partialTick, int inherited,
-                                  boolean movingOnPath) {
+                                  @Nullable HologramClient.SpecMeta meta, @Nullable HologramGroup group,
+                                  List<HologramEffect> gEffects, HologramLayer layer, int layerIndex, int parentLight,
+                                  double seconds, float partialTick, int inherited, boolean movingOnPath, float appear) {
         HologramRepeat rep = layer.repeat();
         if (rep.isNone()) {
-            drawLayerCopy(pose, parentBuffer, spec, group, gEffects, layer, layerIndex, parentLight, seconds, partialTick,
-                    inherited, movingOnPath, 0.0F, 0.0F, 0.0F);
+            drawLayerCopy(pose, parentBuffer, spec, meta, group, gEffects, layer, layerIndex, parentLight, seconds, partialTick,
+                    inherited, movingOnPath, appear, 0.0F, 0.0F, 0.0F);
             return;
         }
         // Each copy sits k steps along in the parent's frame and runs k delays later (or alone, in chain mode).
         for (int k = 0; k < rep.count(); k++) {
             double t = rep.time(k, seconds);
             if (!Double.isNaN(t))
-                drawLayerCopy(pose, parentBuffer, spec, group, gEffects, layer, layerIndex, parentLight, t, partialTick,
-                        inherited, movingOnPath, k * rep.dx(), k * rep.dy(), k * rep.dz());
+                drawLayerCopy(pose, parentBuffer, spec, meta, group, gEffects, layer, layerIndex, parentLight, t, partialTick,
+                        inherited, movingOnPath, appear, k * rep.dx(), k * rep.dy(), k * rep.dz());
         }
     }
 
     private static void drawLayerCopy(PoseStack pose, MultiBufferSource parentBuffer, HologramSpec spec,
-                                      @Nullable HologramGroup group, List<HologramEffect> gEffects, HologramLayer layer,
-                                      int layerIndex, int parentLight, double seconds, float partialTick, int inherited,
-                                      boolean movingOnPath, float repX, float repY, float repZ) {
+                                      @Nullable HologramClient.SpecMeta meta, @Nullable HologramGroup group,
+                                      List<HologramEffect> gEffects, HologramLayer layer, int layerIndex, int parentLight,
+                                      double seconds, float partialTick, int inherited, boolean movingOnPath,
+                                      float appear, float repX, float repY, float repZ) {
         if (!layer.visible() || layer.kind() == HologramLayer.Kind.PARTICLE)
             return;
         if (!HologramClient.passesSolo(spec.id(), layerIndex, layer))
@@ -592,9 +648,13 @@ public final class HologramRenderer {
         baseX += repX;
         baseY += repY;
         baseZ += repZ;
-        List<HologramEffect> effects = HologramTriggers.resolve(layer.effects(), spec, seconds, lKeyed);
-        effects = HologramAudioEval.effects(effects, seconds);
-        if (HologramAnim.flickerHidden(effects, seconds))
+        List<HologramEffect> effects = layer.effects();
+        if (!effects.isEmpty()) {
+            effects = HologramTriggers.resolve(effects, spec, seconds, lKeyed);
+            effects = HologramAudioEval.effects(effects, seconds);
+        }
+        HologramAnim.EvalResult le = LAYER_EVAL;
+        if (HologramAnim.evalAll(effects, seconds, le))
             return;
 
         float lHover = hoverOffset(layer.hover(), layer.hoverPeriod(), seconds);
@@ -602,106 +662,151 @@ public final class HologramRenderer {
                 && layer.kind() != HologramLayer.Kind.MODEL && layer.kind() != HologramLayer.Kind.ENTITY) {
             lHover = (float) (Math.sin(seconds * 2.5) * 0.12);
         }
-        float lJump = HologramAnim.jumpOffset(effects, seconds);
-        float lGlitchX = HologramAnim.glitchOffsetX(effects, seconds);
-        float lGlitchZ = HologramAnim.glitchOffsetZ(effects, seconds);
-        float lJitter = HologramAnim.tremorDegrees(effects, seconds);
         float lSpin = spinAngle(layer.spin(), seconds);
-        float lAngleY = baseYaw + (layer.spinAxis() == HologramSpec.AXIS_Y ? lSpin : 0.0F) + lJitter;
-        float lAngleX = basePitch + (layer.spinAxis() == HologramSpec.AXIS_X ? lSpin : 0.0F) + lJitter * 0.7F;
-        float lAngleZ = baseRoll + (layer.spinAxis() == HologramSpec.AXIS_Z ? lSpin : 0.0F) - lJitter * 0.5F;
-        float lWobbleY = HologramAnim.wobbleScaleY(effects, seconds);
-        float lWobbleXZ = HologramAnim.wobbleScaleXZ(effects, seconds);
-        HologramAnim.Motion lm = HologramAnim.motion(effects, seconds);
-        lAngleY += lm.ry();
-        lAngleX += lm.rx();
-        lAngleZ += lm.rz();
+        float lAngleY = baseYaw + (layer.spinAxis() == HologramSpec.AXIS_Y ? lSpin : 0.0F) + le.tremor + le.ry;
+        float lAngleX = basePitch + (layer.spinAxis() == HologramSpec.AXIS_X ? lSpin : 0.0F) + le.tremor * 0.7F + le.rx;
+        float lAngleZ = baseRoll + (layer.spinAxis() == HologramSpec.AXIS_Z ? lSpin : 0.0F) - le.tremor * 0.5F + le.rz;
         if (devTraceId != null && layerIndex == 0 && devTraceId.equals(spec.id())) {
             DEV_TRACE[0] = baseYaw;
-            DEV_TRACE[1] = lm.ry();
+            DEV_TRACE[1] = le.ry;
             DEV_TRACE[2] = lAngleY;
-            DEV_TRACE[3] = (layer.spinAxis() == HologramSpec.AXIS_Y ? lSpin : 0.0F) + lJitter;
+            DEV_TRACE[3] = (layer.spinAxis() == HologramSpec.AXIS_Y ? lSpin : 0.0F) + le.tremor;
         }
-        float offX = baseX + lGlitchX + lm.dx();
-        float offY = baseY + lHover + lJump + lm.dy();
-        float offZ = baseZ + lGlitchZ + lm.dz();
+        float offX = baseX + le.glitchX + le.dx;
+        float offY = baseY + lHover + le.jump + le.dy;
+        float offZ = baseZ + le.glitchZ + le.dz;
 
-        float sx = baseScale * lWobbleXZ * lm.scale() * layer.stretchX();
-        float sy = baseScale * lWobbleY * lm.scale() * layer.stretchY();
-        float sz = baseScale * lWobbleXZ * lm.scale() * layer.stretchZ();
+        float sx = baseScale * le.wobbleXZ * le.scale * layer.stretchX();
+        float sy = baseScale * le.wobbleY * le.scale * layer.stretchY();
+        float sz = baseScale * le.wobbleXZ * le.scale * layer.stretchZ();
         if (sy <= 0.01F)
             return;
         parentBuffer = TintedBuffer.tint(parentBuffer, lTint);
         int totalTint = TintedBuffer.multiply(inherited, lTint);
 
-        // GRADIENT ramps over the layer's own height: measured through the current pose, so the parent's
-        // transform and scale are included. Entities are about a body tall, blocks one block, structures their H.
-        float contentH = switch (layer.kind()) {
-            case ENTITY -> 1.8F;
-            case STRUCTURE -> HologramStructure.dimensions(layer.data())[1];
-            case IMAGE -> layer.image().heightFor(layer.id());
-            case MODEL -> layer.model().height() > 0.0F ? layer.model().height() : HologramModels.nativeHeight(layer.id());
-            case FX -> HologramProcedural.height(layer);
-            case PIXEL -> HologramPixel.height(layer);
-            case TEXT -> HologramTextRenderer.height(layer);
-            default -> 1.0F;
-        };
-        var mat = pose.last().pose();
-        float bottomY = mat.m01() * offX + mat.m11() * offY + mat.m21() * offZ + mat.m31();
-        float topY = bottomY + (mat.m11()) * sy * contentH;
-        MultiBufferSource out = TintedBuffer.wrap(parentBuffer, effects, seconds, bottomY, topY);
+        MultiBufferSource out;
+        if (effects.isEmpty()) {
+            out = parentBuffer;
+        } else if (le.hasGradient) {
+            // GRADIENT ramps over the layer's own height: measured through the current pose, so the parent's
+            // transform and scale are included. Entities are about a body tall, blocks one block, structures their H.
+            float contentH = switch (layer.kind()) {
+                case ENTITY -> 1.8F;
+                case STRUCTURE -> layer.data() == null ? 1.0F : Math.max(1, layer.data().getInt("h"));
+                case IMAGE -> (meta != null ? meta.image(layerIndex, layer) : layer.image()).heightFor(layer.id());
+                case MODEL -> {
+                    var ms = meta != null ? meta.model(layerIndex, layer) : layer.model();
+                    yield ms.height() > 0.0F ? ms.height() : HologramModels.nativeHeight(layer.id());
+                }
+                case FX -> HologramProcedural.height(layer);
+                case PIXEL -> HologramPixel.height(layer);
+                case TEXT -> HologramTextRenderer.height(layer);
+                default -> 1.0F;
+            };
+            var mat = pose.last().pose();
+            float bottomY = mat.m01() * offX + mat.m11() * offY + mat.m21() * offZ + mat.m31();
+            float topY = bottomY + mat.m11() * sy * contentH;
+            out = TintedBuffer.wrap(parentBuffer, effects, seconds, bottomY, topY);
+        } else {
+            out = TintedBuffer.wrap(parentBuffer, effects, seconds, 0.0F, 1.0F);
+        }
         int light = layer.fullbright() ? 0xF000F0 : parentLight;
+
+        // "Emits light" (fake): record the glow; HologramLightFx adds it to the finished frame. Nothing is drawn here.
+        if (dev.watdafawx.foxstweaks.hologram.HologramLight.emits(layer, dev.watdafawx.foxstweaks.hologram.HologramLight.Mode.FAKE)
+                && dev.watdafawx.foxstweaks.Config.hologramFakeLights()) {
+            HologramLightFx.submit(layer, new org.joml.Matrix4f(pose.last().pose())
+                    .translate(offX, offY, offZ)
+                    .rotateY((float) Math.toRadians(lAngleY))
+                    .rotateX((float) Math.toRadians(lAngleX))
+                    .rotateZ((float) Math.toRadians(lAngleZ))
+                    .scale(sx, sy, sz), HologramClient.appearProgress(spec.id()));
+        }
 
         switch (layer.kind()) {
             case BLOCK -> {
-                BlockState state = HologramStates.resolve(layer.id(), layer.props());
+                HologramCrop crop = layer.crop();
+                boolean cropped = crop.isActive();
+                if (cropped && crop.isEmpty())
+                    return;
+                BlockState state = meta != null ? meta.blockState(layerIndex, layer) : HologramStates.resolve(layer.id(), layer.props());
                 if (state == null)
                     return;
 
-                boolean immersiveFurniture = net.neoforged.fml.ModList.get().isLoaded("immersive_furniture")
+                boolean immersiveFurniture = HAS_IMMERSIVE_FURNITURE
                         && dev.watdafawx.foxstweaks.client.compat.ImmersiveFurnitureClientCompat.isFurniture(state);
                 boolean hasModel = !immersiveFurniture && state.getRenderShape() == RenderShape.MODEL;
                 FluidState fluid = state.getFluidState();
                 boolean hasFluid = !fluid.isEmpty();
-                BlockEntity be = HologramBlockEntities.getForLayer(spec.id(), layerIndex, spec.pos(), state, layer.data());
+                BlockEntity be = state.getBlock() instanceof net.minecraft.world.level.block.EntityBlock
+                        ? HologramBlockEntities.getForLayer(spec.id(), layerIndex, spec.pos(), state, layer.data())
+                        : null;
                 var ber = (immersiveFurniture || be == null) ? null : HologramBlockEntities.renderer(be);
                 if (!immersiveFurniture && !hasModel && !hasFluid && ber == null)
                     return;
 
                 pose.pushPose();
-                pose.translate(offX, offY, offZ);
-                pose.mulPose(Axis.YP.rotationDegrees(lAngleY));
-                pose.mulPose(Axis.XP.rotationDegrees(lAngleX));
-                pose.mulPose(Axis.ZP.rotationDegrees(lAngleZ));
-                String stretchTex = layer.props().get(HologramBlockStretch.PROP);
+                if (offX != 0.0F || offY != 0.0F || offZ != 0.0F)
+                    pose.translate(offX, offY, offZ);
+                rotatePose(pose, lAngleY, lAngleX, lAngleZ);
+                String stretchTex = layer.props().isEmpty() ? null : layer.props().get(HologramBlockStretch.PROP);
                 boolean customStretch = hasModel && HologramBlockStretch.isCustom(stretchTex);
                 if (customStretch) {
                     ModelData md = be != null ? be.getModelData() : ModelData.EMPTY;
-                    HologramBlockStretch.render(state, md, pose, out, light, sx, sy, sz, stretchTex);
+                    if (cropped) {
+                        MultiBufferSource clipped = ClippingBuffer.begin(out, pose.last().pose(), crop,
+                                -0.5F * sx, 0.0F, -0.5F * sz, 0.5F * sx, sy, 0.5F * sz, false);
+                        try {
+                            HologramBlockStretch.render(state, md, pose, clipped, light, sx, sy, sz, stretchTex);
+                        } finally {
+                            ClippingBuffer.flushShared();
+                        }
+                    } else {
+                        HologramBlockStretch.render(state, md, pose, out, light, sx, sy, sz, stretchTex);
+                    }
                 }
-                pose.scale(sx, sy, sz);
+                if (sx != 1.0F || sy != 1.0F || sz != 1.0F)
+                    pose.scale(sx, sy, sz);
                 pose.translate(-0.5, 0.0, -0.5);
-                if (immersiveFurniture) {
-                    dev.watdafawx.foxstweaks.client.compat.ImmersiveFurnitureClientCompat.render(
-                            state, be, layer.data(), pose, out, light);
-                    drawnBlockEntities++;
-                }
                 if (hasModel && !customStretch) {
                     ModelData md = be != null ? be.getModelData() : ModelData.EMPTY;
-                    Minecraft.getInstance().getBlockRenderer()
-                            .renderSingleBlock(state, pose, out, light, OverlayTexture.NO_OVERLAY, md, null);
+                    if (cropped) {
+                        HologramCropMesh.render(spec.id(), layerIndex, state, md, crop, pose, out, light);
+                    } else {
+                        Minecraft.getInstance().getBlockRenderer()
+                                .renderSingleBlock(state, pose, out, light, OverlayTexture.NO_OVERLAY, md, null);
+                    }
                 }
-                if (hasFluid)
-                    HologramStructureMesh.renderSingleFluid(state, fluid, pose, out, light, spec.pos());
-                if (ber != null) {
-                    renderBlockEntity(pose, out, be, ber, partialTick, light);
-                    drawnBlockEntities++;
+                if (immersiveFurniture || hasFluid || ber != null) {
+                    MultiBufferSource dynOut = cropped
+                            ? ClippingBuffer.begin(out, pose.last().pose(), crop, 0.0F, 0.0F, 0.0F, 1.0F, 1.0F, 1.0F, false)
+                            : out;
+                    try {
+                        if (immersiveFurniture) {
+                            dev.watdafawx.foxstweaks.client.compat.ImmersiveFurnitureClientCompat.render(
+                                    state, be, layer.data(), pose, dynOut, light);
+                            drawnBlockEntities++;
+                        }
+                        if (hasFluid)
+                            HologramStructureMesh.renderSingleFluid(state, fluid, pose, dynOut, light, spec.pos());
+                        if (ber != null) {
+                            renderBlockEntity(pose, dynOut, be, ber, partialTick, light);
+                            drawnBlockEntities++;
+                        }
+                    } finally {
+                        if (cropped)
+                            ClippingBuffer.flushShared();
+                    }
                 }
                 pose.popPose();
             }
             case STRUCTURE -> {
+                HologramCrop crop = layer.crop();
+                boolean cropped = crop.isActive();
+                if (cropped && crop.isEmpty())
+                    return;
                 HologramStructureMesh.CompiledStructure compiled = HologramStructureMesh.get(
-                        spec.id(), layerIndex, layer.data(), light, spec.pos());
+                        spec.id(), layerIndex, layer.data(), light, spec.pos(), crop);
                 if (compiled == null)
                     return;
 
@@ -710,54 +815,66 @@ public final class HologramRenderer {
                         || TintedBuffer.hasPerVertexFx(gEffects);
 
                 pose.pushPose();
-                pose.translate(offX, offY, offZ);
-                pose.mulPose(Axis.YP.rotationDegrees(lAngleY));
-                pose.mulPose(Axis.XP.rotationDegrees(lAngleX));
-                pose.mulPose(Axis.ZP.rotationDegrees(lAngleZ));
-                pose.scale(sx, sy, sz);
+                if (offX != 0.0F || offY != 0.0F || offZ != 0.0F)
+                    pose.translate(offX, offY, offZ);
+                rotatePose(pose, lAngleY, lAngleX, lAngleZ);
+                if (sx != 1.0F || sy != 1.0F || sz != 1.0F)
+                    pose.scale(sx, sy, sz);
 
                 double halfW = compiled.structure.sizeX() * 0.5;
                 double halfD = compiled.structure.sizeZ() * 0.5;
+                float sizeY = compiled.structure.sizeY();
                 if (useUncached) {
                     var blockRenderer = Minecraft.getInstance().getBlockRenderer();
                     HologramStructure struct = compiled.structure;
                     BlockState[] pal = compiled.resolvedPalette;
                     int count = struct.blockCount();
-                    BlockPos.MutableBlockPos localPos = new BlockPos.MutableBlockPos();
-                    for (int i = 0; i < count; i++) {
-                        int posIdx = struct.positionAt(i);
-                        int palIdx = struct.paletteIndexAt(i);
-                        if (palIdx < 0 || palIdx >= pal.length)
-                            continue;
-                        BlockState st = pal[palIdx];
-                        if (st.isAir())
-                            continue;
+                    BlockPos.MutableBlockPos localPos = TMP_POS;
+                    MultiBufferSource structOut = cropped
+                            ? ClippingBuffer.begin(out, pose.last().pose(), crop,
+                                    (float) -halfW, 0.0F, (float) -halfD, (float) halfW, sizeY, (float) halfD, false)
+                            : out;
+                    try {
+                        for (int i = 0; i < count; i++) {
+                            int posIdx = struct.positionAt(i);
+                            int palIdx = struct.paletteIndexAt(i);
+                            if (palIdx < 0 || palIdx >= pal.length)
+                                continue;
+                            BlockState st = pal[palIdx];
+                            if (st.isAir())
+                                continue;
 
-                        FluidState fluid = st.getFluidState();
-                        boolean hasFluid = !fluid.isEmpty();
-                        boolean hasModel = st.getRenderShape() == RenderShape.MODEL;
-                        if (!hasFluid && !hasModel)
-                            continue;
+                            FluidState fluid = st.getFluidState();
+                            boolean hasFluid = !fluid.isEmpty();
+                            boolean hasModel = st.getRenderShape() == RenderShape.MODEL;
+                            if (!hasFluid && !hasModel)
+                                continue;
 
-                        int bx = struct.unpackX(posIdx);
-                        int by = struct.unpackY(posIdx);
-                        int bz = struct.unpackZ(posIdx);
-                        pose.pushPose();
-                        pose.translate(bx - halfW, by, bz - halfD);
-                        if (hasModel) {
-                            blockRenderer.renderSingleBlock(st, pose, out, light, OverlayTexture.NO_OVERLAY,
-                                    ModelData.EMPTY, null);
+                            int bx = struct.unpackX(posIdx);
+                            int by = struct.unpackY(posIdx);
+                            int bz = struct.unpackZ(posIdx);
+                            pose.pushPose();
+                            pose.translate(bx - halfW, by, bz - halfD);
+                            if (hasModel) {
+                                blockRenderer.renderSingleBlock(st, pose, structOut, light, OverlayTexture.NO_OVERLAY,
+                                        ModelData.EMPTY, null);
+                            }
+                            if (hasFluid) {
+                                localPos.set(bx, by, bz);
+                                HologramStructureMesh.renderFluidImmediate(blockRenderer, compiled.blockGetter, localPos,
+                                        st, fluid, pose, structOut);
+                            }
+                            pose.popPose();
                         }
-                        if (hasFluid) {
-                            localPos.set(bx, by, bz);
-                            HologramStructureMesh.renderFluidImmediate(blockRenderer, compiled.blockGetter, localPos,
-                                    st, fluid, pose, out);
-                        }
-                        pose.popPose();
+                    } finally {
+                        if (cropped)
+                            ClippingBuffer.flushShared();
                     }
                 } else {
-                    float[] rgb = { (totalTint >> 16 & 0xFF) / 255.0F, (totalTint >> 8 & 0xFF) / 255.0F,
-                            (totalTint & 0xFF) / 255.0F };
+                    float[] rgb = TMP_RGB;
+                    rgb[0] = (totalTint >> 16 & 0xFF) / 255.0F;
+                    rgb[1] = (totalTint >> 8 & 0xFF) / 255.0F;
+                    rgb[2] = (totalTint & 0xFF) / 255.0F;
                     if (!gEffects.isEmpty())
                         TintedBuffer.applyUniformColor(gEffects, seconds, rgb);
                     if (!effects.isEmpty())
@@ -766,103 +883,150 @@ public final class HologramRenderer {
                 }
 
                 // Draw any block entities inside the structure through the existing BE renderer path.
-                boolean hasImmersiveFurniture = net.neoforged.fml.ModList.get().isLoaded("immersive_furniture");
                 List<HologramStructureMesh.BeSlot> bes = compiled.blockEntities;
-                for (int i = 0; i < bes.size(); i++) {
-                    HologramStructureMesh.BeSlot slot = bes.get(i);
-                    BlockEntity be = HologramBlockEntities.getForStructureBlock(
-                            spec.id(), layerIndex, slot.posIdx(),
-                            spec.pos().offset(slot.x(), slot.y(), slot.z()), slot.state(), slot.data());
-                    if (hasImmersiveFurniture
-                            && dev.watdafawx.foxstweaks.client.compat.ImmersiveFurnitureClientCompat.isFurniture(slot.state())) {
-                        pose.pushPose();
-                        pose.translate(slot.x() - halfW, slot.y(), slot.z() - halfD);
-                        dev.watdafawx.foxstweaks.client.compat.ImmersiveFurnitureClientCompat.render(
-                                slot.state(), be, slot.data(), pose, out, light);
-                        drawnBlockEntities++;
-                        pose.popPose();
-                        continue;
+                if (!bes.isEmpty()) {
+                    MultiBufferSource beOut = cropped
+                            ? ClippingBuffer.begin(out, pose.last().pose(), crop,
+                                    (float) -halfW, 0.0F, (float) -halfD, (float) halfW, sizeY, (float) halfD, false)
+                            : out;
+                    try {
+                        for (int i = 0, bn = bes.size(); i < bn; i++) {
+                            HologramStructureMesh.BeSlot slot = bes.get(i);
+                            BlockEntity be = HologramBlockEntities.getByKey(
+                                    slot.cacheKey(), slot.worldPos(), slot.state(), slot.data());
+                            if (HAS_IMMERSIVE_FURNITURE
+                                    && dev.watdafawx.foxstweaks.client.compat.ImmersiveFurnitureClientCompat.isFurniture(slot.state())) {
+                                pose.pushPose();
+                                pose.translate(slot.x() - halfW, slot.y(), slot.z() - halfD);
+                                dev.watdafawx.foxstweaks.client.compat.ImmersiveFurnitureClientCompat.render(
+                                        slot.state(), be, slot.data(), pose, beOut, light);
+                                drawnBlockEntities++;
+                                pose.popPose();
+                                continue;
+                            }
+                            var ber = be == null ? null : HologramBlockEntities.renderer(be);
+                            if (ber == null)
+                                continue;
+                            pose.pushPose();
+                            pose.translate(slot.x() - halfW, slot.y(), slot.z() - halfD);
+                            renderBlockEntity(pose, beOut, be, ber, partialTick, light);
+                            drawnBlockEntities++;
+                            pose.popPose();
+                        }
+                    } finally {
+                        if (cropped)
+                            ClippingBuffer.flushShared();
                     }
-                    var ber = be == null ? null : HologramBlockEntities.renderer(be);
-                    if (ber == null)
-                        continue;
-                    pose.pushPose();
-                    pose.translate(slot.x() - halfW, slot.y(), slot.z() - halfD);
-                    renderBlockEntity(pose, out, be, ber, partialTick, light);
-                    drawnBlockEntities++;
-                    pose.popPose();
                 }
                 pose.popPose();
             }
             case ENTITY -> {
+                HologramCrop crop = layer.crop();
+                boolean cropped = crop.isActive();
+                if (cropped && crop.isEmpty())
+                    return;
                 var entity = HologramEntities.get(spec.id(), layer, 0.0, 0.0, 0.0, 0.0F, (float) seconds);
                 if (entity == null)
                     return;
                 HologramEntities.applyAnimations(entity, effects, gEffects, layer.props(), movingOnPath, seconds);
                 pose.pushPose();
-                pose.translate(offX, offY, offZ);
-                pose.mulPose(Axis.YP.rotationDegrees(lAngleY));
-                pose.mulPose(Axis.XP.rotationDegrees(lAngleX));
-                pose.mulPose(Axis.ZP.rotationDegrees(lAngleZ));
-                pose.scale(sx, sy, sz);
+                if (offX != 0.0F || offY != 0.0F || offZ != 0.0F)
+                    pose.translate(offX, offY, offZ);
+                rotatePose(pose, lAngleY, lAngleX, lAngleZ);
+                if (sx != 1.0F || sy != 1.0F || sz != 1.0F)
+                    pose.scale(sx, sy, sz);
                 // The entity's age is driven by the hologram clock, so its partial tick must come from the same
                 // clock. Mixing in the game timer's partial tick makes the age jump backwards a few times a
                 // second, which is exactly what stuttering idle animations look like.
                 float entityTicks = (float) seconds * 20.0F;
                 float entityPartial = entityTicks - (int) entityTicks;
                 lastEntityTicks = entityTicks;
-                HologramEntities.render(pose, out, entity, entityPartial, light, 0.0, 0.0, 0.0, 0.0F);
+                if (cropped) {
+                    float halfXZ = Math.max(0.5F, entity.getBbWidth() * 0.5F);
+                    float bh = Math.max(0.5F, entity.getBbHeight());
+                    MultiBufferSource entOut = ClippingBuffer.begin(out, pose.last().pose(), crop,
+                            -halfXZ, 0.0F, -halfXZ, halfXZ, bh, halfXZ, false);
+                    try {
+                        HologramEntities.render(pose, entOut, entity, entityPartial, light, 0.0, 0.0, 0.0, 0.0F);
+                    } finally {
+                        ClippingBuffer.flushShared();
+                    }
+                } else {
+                    HologramEntities.render(pose, out, entity, entityPartial, light, 0.0, 0.0, 0.0, 0.0F);
+                }
                 pose.popPose();
             }
-            case IMAGE -> drawImage(pose, out, spec, layer, offX, offY, offZ, lAngleX, lAngleY, lAngleZ, sx, sy,
-                    light, mediaClock(spec, seconds, partialTick));
+            case IMAGE -> drawImage(pose, out, spec, meta, layer, layerIndex, offX, offY, offZ, lAngleX, lAngleY, lAngleZ,
+                    sx, sy, light, mediaClock(spec, seconds, partialTick));
             case MODEL -> {
                 pose.pushPose();
-                pose.translate(offX, offY, offZ);
-                pose.mulPose(Axis.YP.rotationDegrees(lAngleY));
-                pose.mulPose(Axis.XP.rotationDegrees(lAngleX));
-                pose.mulPose(Axis.ZP.rotationDegrees(lAngleZ));
-                pose.scale(sx, sy, sx);
+                if (offX != 0.0F || offY != 0.0F || offZ != 0.0F)
+                    pose.translate(offX, offY, offZ);
+                rotatePose(pose, lAngleY, lAngleX, lAngleZ);
+                if (sx != 1.0F || sy != 1.0F)
+                    pose.scale(sx, sy, sx);
                 boolean hasPerVertexFx = TintedBuffer.hasPerVertexFx(effects) || TintedBuffer.hasPerVertexFx(gEffects);
-                float[] rgb = { (totalTint >> 16 & 0xFF) / 255.0F, (totalTint >> 8 & 0xFF) / 255.0F,
-                        (totalTint & 0xFF) / 255.0F };
+                float[] rgb = TMP_RGB;
+                rgb[0] = (totalTint >> 16 & 0xFF) / 255.0F;
+                rgb[1] = (totalTint >> 8 & 0xFF) / 255.0F;
+                rgb[2] = (totalTint & 0xFF) / 255.0F;
                 if (!hasPerVertexFx) {
                     if (!gEffects.isEmpty())
                         TintedBuffer.applyUniformColor(gEffects, seconds, rgb);
                     if (!effects.isEmpty())
                         TintedBuffer.applyUniformColor(effects, seconds, rgb);
                 }
-                HologramModels.draw(pose, out, layer, light, mediaClock(spec, seconds, partialTick), movingOnPath,
+                var modelSettings = meta != null ? meta.model(layerIndex, layer) : layer.model();
+                HologramModels.draw(pose, out, layer, modelSettings, light, mediaClock(spec, seconds, partialTick), movingOnPath,
                         hasPerVertexFx ? null : lastView, hasPerVertexFx ? null : lastProjection,
                         rgb[0], rgb[1], rgb[2]);
                 pose.popPose();
             }
             case ITEM -> {
-                ResourceLocation itemKey = ResourceLocation.tryParse(layer.id());
-                Item item = itemKey == null ? null : BuiltInRegistries.ITEM.getOptional(itemKey).orElse(null);
-                if (item == null || item == Items.AIR)
+                HologramCrop crop = layer.crop();
+                boolean cropped = crop.isActive();
+                if (cropped && crop.isEmpty())
                     return;
-                ItemStack stack = new ItemStack(item);
+                ItemStack stack;
+                if (meta != null) {
+                    stack = meta.itemStack(layerIndex, layer);
+                    if (stack == null)
+                        return;
+                } else {
+                    ResourceLocation itemKey = ResourceLocation.tryParse(layer.id());
+                    Item item = itemKey == null ? null : BuiltInRegistries.ITEM.getOptional(itemKey).orElse(null);
+                    if (item == null || item == Items.AIR)
+                        return;
+                    stack = new ItemStack(item);
+                }
                 pose.pushPose();
-                pose.translate(offX, offY, offZ);
-                pose.mulPose(Axis.YP.rotationDegrees(lAngleY));
-                pose.mulPose(Axis.XP.rotationDegrees(lAngleX));
-                pose.mulPose(Axis.ZP.rotationDegrees(lAngleZ));
-                pose.scale(sx, sy, sz);
+                if (offX != 0.0F || offY != 0.0F || offZ != 0.0F)
+                    pose.translate(offX, offY, offZ);
+                rotatePose(pose, lAngleY, lAngleX, lAngleZ);
+                if (sx != 1.0F || sy != 1.0F || sz != 1.0F)
+                    pose.scale(sx, sy, sz);
+                MultiBufferSource itemOut = cropped
+                        ? ClippingBuffer.begin(out, pose.last().pose(), crop, -0.5F, 0.0F, -0.5F, 0.5F, 1.0F, 0.5F, false)
+                        : out;
                 pose.translate(0.0, 0.5, 0.0);
-                Minecraft mc = Minecraft.getInstance();
-                mc.getItemRenderer().renderStatic(
-                        stack, ItemDisplayContext.FIXED, light, OverlayTexture.NO_OVERLAY,
-                        pose, out, mc.level, 0);
+                try {
+                    Minecraft mc = Minecraft.getInstance();
+                    mc.getItemRenderer().renderStatic(
+                            stack, ItemDisplayContext.FIXED, light, OverlayTexture.NO_OVERLAY,
+                            pose, itemOut, mc.level, 0);
+                } finally {
+                    if (cropped)
+                        ClippingBuffer.flushShared();
+                }
                 pose.popPose();
             }
             case PIXEL -> {
                 pose.pushPose();
-                pose.translate(offX, offY, offZ);
-                pose.mulPose(Axis.YP.rotationDegrees(lAngleY));
-                pose.mulPose(Axis.XP.rotationDegrees(lAngleX));
-                pose.mulPose(Axis.ZP.rotationDegrees(lAngleZ));
-                pose.scale(sx, sy, sz);
+                if (offX != 0.0F || offY != 0.0F || offZ != 0.0F)
+                    pose.translate(offX, offY, offZ);
+                rotatePose(pose, lAngleY, lAngleX, lAngleZ);
+                if (sx != 1.0F || sy != 1.0F || sz != 1.0F)
+                    pose.scale(sx, sy, sz);
                 HologramPixel.draw(pose, out, layer, seconds);
                 pose.popPose();
             }
@@ -870,23 +1034,28 @@ public final class HologramRenderer {
                     sx, sy, light, seconds);
             case FX, CIRCLE -> {
                 pose.pushPose();
-                pose.translate(offX, offY, offZ);
-                pose.mulPose(Axis.YP.rotationDegrees(lAngleY));
-                pose.mulPose(Axis.XP.rotationDegrees(lAngleX));
-                pose.mulPose(Axis.ZP.rotationDegrees(lAngleZ));
-                pose.scale(sx, sy, sz);
+                if (offX != 0.0F || offY != 0.0F || offZ != 0.0F)
+                    pose.translate(offX, offY, offZ);
+                rotatePose(pose, lAngleY, lAngleX, lAngleZ);
+                if (sx != 1.0F || sy != 1.0F || sz != 1.0F)
+                    pose.scale(sx, sy, sz);
                 HologramProcedural.draw(pose, out, layer, light, seconds);
                 pose.popPose();
             }
             case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS -> {
                 // Nothing goes into the world: record where the effect is, HologramScreenFx bends the frame later.
-                var m = new org.joml.Matrix4f(pose.last().pose())
-                        .translate(offX, offY, offZ)
-                        .rotateY((float) Math.toRadians(lAngleY))
-                        .rotateX((float) Math.toRadians(lAngleX))
-                        .rotateZ((float) Math.toRadians(lAngleZ))
-                        .scale(sx, sy, sz);
-                HologramScreenFx.submit(layer, m, seconds, lSpin, HologramClient.appearProgress(spec.id()));
+                Matrix4f m = TMP_MAT.set(pose.last().pose());
+                if (offX != 0.0F || offY != 0.0F || offZ != 0.0F)
+                    m.translate(offX, offY, offZ);
+                if (lAngleY != 0.0F)
+                    m.rotateY(lAngleY * Mth.DEG_TO_RAD);
+                if (lAngleX != 0.0F)
+                    m.rotateX(lAngleX * Mth.DEG_TO_RAD);
+                if (lAngleZ != 0.0F)
+                    m.rotateZ(lAngleZ * Mth.DEG_TO_RAD);
+                if (sx != 1.0F || sy != 1.0F || sz != 1.0F)
+                    m.scale(sx, sy, sz);
+                HologramScreenFx.submit(layer, m, seconds, lSpin, appear);
             }
             case PARTICLE -> {
             }
@@ -919,10 +1088,11 @@ public final class HologramRenderer {
      * the billboards replace the rotation with the camera's (or its yaw only) and turn about the quad's centre,
      * keeping only the position and size of everything above them.
      */
-    private static void drawImage(PoseStack pose, MultiBufferSource out, HologramSpec spec, HologramLayer layer,
+    private static void drawImage(PoseStack pose, MultiBufferSource out, HologramSpec spec,
+                                  @Nullable HologramClient.SpecMeta meta, HologramLayer layer, int layerIndex,
                                   float offX, float offY, float offZ, float angleX, float angleY, float angleZ,
                                   float sx, float sy, int light, double clock) {
-        HologramImage image = layer.image();
+        HologramImage image = meta != null ? meta.image(layerIndex, layer) : layer.image();
         String hash = layer.id();
         float w = image.width();
         float h = image.heightFor(hash);
@@ -930,20 +1100,20 @@ public final class HologramRenderer {
         pose.pushPose();
         float bottom;
         if (image.billboard() == HologramImage.Billboard.FIXED) {
-            pose.translate(offX, offY, offZ);
-            pose.mulPose(Axis.YP.rotationDegrees(angleY));
-            pose.mulPose(Axis.XP.rotationDegrees(angleX));
-            pose.mulPose(Axis.ZP.rotationDegrees(angleZ));
-            pose.scale(sx, sy, sx);
+            if (offX != 0.0F || offY != 0.0F || offZ != 0.0F)
+                pose.translate(offX, offY, offZ);
+            rotatePose(pose, angleY, angleX, angleZ);
+            if (sx != 1.0F || sy != 1.0F)
+                pose.scale(sx, sy, sx);
             bottom = 0.0F;
         } else {
             Matrix4f parent = pose.last().pose();
-            Vector3f centre = parent.transformPosition(offX, offY + h * 0.5F * sy, offZ, new Vector3f());
-            Vector3f parentScale = parent.getScale(new Vector3f());
+            Vector3f centre = parent.transformPosition(offX, offY + h * 0.5F * sy, offZ, TMP_V1);
+            Vector3f parentScale = parent.getScale(TMP_V2);
             var camera = Minecraft.getInstance().gameRenderer.getMainCamera();
             Quaternionf facing = image.billboard() == HologramImage.Billboard.FACE
-                    ? new Quaternionf(camera.rotation())
-                    : new Quaternionf().rotationY((float) Math.PI - camera.getYRot() * Mth.DEG_TO_RAD);
+                    ? TMP_QUAT.set(camera.rotation())
+                    : TMP_QUAT.rotationY((float) Math.PI - camera.getYRot() * Mth.DEG_TO_RAD);
             // The pass's pose is world-aligned and camera-relative, so rebuilding it from the centre loses nothing.
             pose.last().pose().identity().translate(centre).rotate(facing);
             pose.last().normal().identity().rotate(facing);
@@ -957,32 +1127,48 @@ public final class HologramRenderer {
             return;
         }
 
+        HologramCrop crop = layer.crop();
+        boolean cropped = crop.isActiveFor(HologramLayer.Kind.IMAGE);
+        if (cropped && crop.isEmpty2D()) {
+            pose.popPose();
+            return;
+        }
+        float rawX0 = -w * 0.5F, rawX1 = w * 0.5F;
+        float rawY0 = bottom, rawY1 = bottom + h;
+        float x0 = cropped ? Mth.lerp(crop.minX(), rawX0, rawX1) : rawX0;
+        float x1 = cropped ? Mth.lerp(crop.maxX(), rawX0, rawX1) : rawX1;
+        float y0 = cropped ? Mth.lerp(crop.minY(), rawY0, rawY1) : rawY0;
+        float y1 = cropped ? Mth.lerp(crop.maxY(), rawY0, rawY1) : rawY1;
+        float u0 = cropped ? crop.minX() : 0.0F;
+        float u1 = cropped ? crop.maxX() : 1.0F;
+        float vBot = cropped ? 1.0F - crop.minY() : 1.0F;
+        float vTop = cropped ? 1.0F - crop.maxY() : 0.0F;
+
         if (dev.watdafawx.foxstweaks.hologram.HologramNetwork.isExternalUrl(hash)) {
             boolean drew = false;
-            if (net.neoforged.fml.ModList.get().isLoaded("watermedia")) {
+            if (HAS_WATERMEDIA) {
                 var box = spec.box(Minecraft.getInstance().level, 1.0F);
                 double distSq = box == null ? 0.0 : lastCamera.distanceToSqr(box.getCenter());
                 drew = dev.watdafawx.foxstweaks.client.compat.WaterMediaBridge.draw(
-                        pose, spec.id(), hash, image, -w * 0.5F, bottom, w * 0.5F, bottom + h,
+                        pose, spec.id(), hash, image, x0, y0, x1, y1, u0, vTop, u1, vBot,
                         distSq, spec.renderDistance());
             }
             lastImageLoaded = drew;
             if (!drew) {
                 LevelRenderer.renderLineBox(pose, out.getBuffer(RenderType.lines()),
-                        -w * 0.5, bottom, -0.01, w * 0.5, bottom + h, 0.01, 0.55F, 0.85F, 1.0F, 0.6F);
+                        x0, y0, -0.01, x1, y1, 0.01, 0.55F, 0.85F, 1.0F, 0.6F);
             }
             pose.popPose();
             return;
         }
 
-        double duration = HologramAssets.duration(hash);
-        ResourceLocation texture = HologramAssets.texture(hash, image.assetTime(clock, duration));
+        ResourceLocation texture = HologramAssets.textureFor(hash, image, clock, TMP_IMAGE_TIME_MS);
         lastImageLoaded = texture != null;
-        lastImageFrame = (int) Math.round(image.assetTime(clock, duration) * 1000.0);
+        lastImageFrame = TMP_IMAGE_TIME_MS[0];
         if (texture == null) {
             // Still downloading (or unknown): a faint frame where the picture will be, so placing it is not blind.
             LevelRenderer.renderLineBox(pose, out.getBuffer(RenderType.lines()),
-                    -w * 0.5, bottom, -0.01, w * 0.5, bottom + h, 0.01, 0.55F, 0.85F, 1.0F, 0.6F);
+                    x0, y0, -0.01, x1, y1, 0.01, 0.55F, 0.85F, 1.0F, 0.6F);
             pose.popPose();
             return;
         }
@@ -991,15 +1177,11 @@ public final class HologramRenderer {
                 ? RenderType.entityTranslucentEmissive(texture)
                 : RenderType.entityTranslucent(texture);
         VertexConsumer vc = out.getBuffer(type);
-        float x0 = -w * 0.5F;
-        float x1 = w * 0.5F;
-        float y0 = bottom;
-        float y1 = bottom + h;
         // Counter-clockwise seen from +Z, which is the side that reads unmirrored.
-        imageVertex(vc, last, x0, y0, 0.0F, 1.0F, light);
-        imageVertex(vc, last, x1, y0, 1.0F, 1.0F, light);
-        imageVertex(vc, last, x1, y1, 1.0F, 0.0F, light);
-        imageVertex(vc, last, x0, y1, 0.0F, 0.0F, light);
+        imageVertex(vc, last, x0, y0, u0, vBot, light);
+        imageVertex(vc, last, x1, y0, u1, vBot, light);
+        imageVertex(vc, last, x1, y1, u1, vTop, light);
+        imageVertex(vc, last, x0, y1, u0, vTop, light);
         pose.popPose();
     }
 
@@ -1014,8 +1196,8 @@ public final class HologramRenderer {
 
     /** True when the camera (the pass's origin) is behind the quad's front face. */
     private static boolean facingAway(PoseStack.Pose pose, float w, float h) {
-        Vector3f centre = pose.pose().transformPosition(0.0F, h * 0.5F, 0.0F, new Vector3f());
-        Vector3f normal = pose.normal().transform(new Vector3f(0.0F, 0.0F, 1.0F));
+        Vector3f centre = pose.pose().transformPosition(0.0F, h * 0.5F, 0.0F, TMP_V1);
+        Vector3f normal = pose.normal().transform(TMP_V2.set(0.0F, 0.0F, 1.0F));
         return normal.dot(-centre.x, -centre.y, -centre.z) < 0.0F;
     }
 

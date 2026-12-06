@@ -19,6 +19,7 @@ import com.mojang.blaze3d.platform.NativeImage;
 
 import dev.watdafawx.foxstweaks.FoxsTweaks;
 import dev.watdafawx.foxstweaks.client.asset.HologramAssets;
+import dev.watdafawx.foxstweaks.hologram.HologramCrop;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
 import dev.watdafawx.foxstweaks.hologram.HologramModelSettings;
 import dev.watdafawx.foxstweaks.hologram.model.ModelData;
@@ -46,6 +47,10 @@ import javax.annotation.Nullable;
 public final class HologramModels {
     private static final int MAX_RUNTIMES = 8;
     private static final Map<String, Runtime> RUNTIMES = new LinkedHashMap<>(16, 0.75F, true);
+    private static final HologramCropClipper CROP_CLIPPER = new HologramCropClipper();
+    private static final org.joml.Vector3f TMP_POS = new org.joml.Vector3f();
+    private static final org.joml.Vector3f TMP_NRM = new org.joml.Vector3f();
+    private static final Matrix4f TMP_MV = new Matrix4f();
     private static ResourceLocation white;
     private static int counter;
 
@@ -68,6 +73,8 @@ public final class HologramModels {
         final List<Boolean> hasAlpha = new ArrayList<>();
         /** Scratch per mesh (identity: a prim is one object). */
         final Map<ModelData.Prim, float[][]> scratch = new IdentityHashMap<>();
+        /** Cached RenderType per prim (avoids memoize lookup every frame for animated models). */
+        final Map<ModelData.Prim, RenderType> primTypes = new IdentityHashMap<>();
         /** Rest-pose bounds {minX, minY, minZ, maxX, maxY, maxZ}. */
         final float[] bounds;
         int lastAnim = Integer.MIN_VALUE;
@@ -106,9 +113,15 @@ public final class HologramModels {
                     this.locations.add(null);
                 }
             }
-            for (ModelData.Node node : model.nodes)
-                for (ModelData.Prim p : node.prims)
+            for (ModelData.Node node : model.nodes) {
+                for (ModelData.Prim p : node.prims) {
                     this.scratch.put(p, new float[][] { new float[p.pos.length], new float[p.nrm.length] });
+                    ResourceLocation tex = p.texture >= 0 && p.texture < this.locations.size() ? this.locations.get(p.texture) : null;
+                    if (tex == null)
+                        tex = white();
+                    this.primTypes.put(p, renderType(this, p, tex));
+                }
+            }
         }
 
         void closeVbos() {
@@ -189,6 +202,22 @@ public final class HologramModels {
         return r == null ? 1.0F : Math.max(0.001F, r.bounds[4] - r.bounds[1]);
     }
 
+    /** Scaled local bounds {minX, minY, minZ, maxX, maxY, maxZ} of a MODEL layer in layer space, or null while loading. */
+    @Nullable
+    static float[] scaledBounds(HologramLayer layer) {
+        Runtime r = RUNTIMES.get(layer.id());
+        if (r == null)
+            return null;
+        float[] b = r.bounds;
+        float nativeH = Math.max(0.001F, b[4] - b[1]);
+        float h = layer.model().height();
+        float k = h > 0.0F ? h / nativeH : 1.0F;
+        float hw = Math.max(0.05F, (b[3] - b[0]) * 0.5F * k);
+        float hh = Math.max(0.05F, (b[4] - b[1]) * k);
+        float hd = Math.max(0.05F, (b[5] - b[2]) * 0.5F * k);
+        return new float[] { -hw, 0.0F, -hd, hw, hh, hd };
+    }
+
     private static ModelData lookup(String hash) {
         if (dev.watdafawx.foxstweaks.hologram.HologramNetwork.isExternalUrl(hash))
             return dev.watdafawx.foxstweaks.client.asset.HologramUrlModels.model(hash);
@@ -260,10 +289,12 @@ public final class HologramModels {
         for (int n = 0; n < r.model.nodes.size(); n++) {
             for (ModelData.Prim p : r.model.nodes.get(n).prims) {
                 float[][] s = r.scratch.get(p);
-                ResourceLocation tex = p.texture >= 0 && p.texture < r.locations.size() ? r.locations.get(p.texture) : null;
-                if (tex == null)
-                    tex = white();
-                RenderType type = renderType(r, p, tex);
+                RenderType type = r.primTypes.get(p);
+                if (type == null) {
+                    ResourceLocation tex = p.texture >= 0 && p.texture < r.locations.size() ? r.locations.get(p.texture) : null;
+                    type = renderType(r, p, tex == null ? white() : tex);
+                    r.primTypes.put(p, type);
+                }
                 VertexConsumer vc = out.getBuffer(type);
                 int cr = to255(p.cr), cg = to255(p.cg), cb = to255(p.cb), ca = to255(p.ca);
                 float[] pos = s[0], nrm = s[1];
@@ -333,7 +364,12 @@ public final class HologramModels {
     public static void draw(PoseStack pose, MultiBufferSource out, HologramLayer layer, int light, double clock,
                             boolean autoWalk, @Nullable Matrix4f view, @Nullable Matrix4f projection,
                             float tintR, float tintG, float tintB) {
-        HologramModelSettings settings = layer.model();
+        draw(pose, out, layer, layer.model(), light, clock, autoWalk, view, projection, tintR, tintG, tintB);
+    }
+
+    static void draw(PoseStack pose, MultiBufferSource out, HologramLayer layer, HologramModelSettings settings,
+                     int light, double clock, boolean autoWalk, @Nullable Matrix4f view, @Nullable Matrix4f projection,
+                     float tintR, float tintG, float tintB) {
         Runtime r = runtime(layer.id());
         if (r == null) {
             float h = settings.height() > 0.0F ? settings.height() : 1.0F;
@@ -362,6 +398,13 @@ public final class HologramModels {
             r.lastTime = time;
         }
 
+        HologramCrop crop = layer.crop();
+        boolean cropped = crop.isActive();
+        if (cropped && crop.isEmpty()) {
+            lastTriangles = 0;
+            return;
+        }
+
         float[] b = r.bounds;
         float nativeH = Math.max(0.001F, b[4] - b[1]);
         float k = settings.height() > 0.0F ? settings.height() / nativeH : 1.0F;
@@ -369,10 +412,10 @@ public final class HologramModels {
         pose.scale(k, k, k);
         pose.translate(-(b[0] + b[3]) * 0.5F, -b[1], -(b[2] + b[5]) * 0.5F);
 
-        if (view != null && projection != null && (anim < 0 || !dirtyPose)) {
+        if (!cropped && view != null && projection != null && (anim < 0 || !dirtyPose)) {
             if (r.vbos.isEmpty() || r.vboLight != light || r.vboAnim != r.lastAnim || r.vboTime != r.lastTime)
                 r.rebuildVbos(light);
-            Matrix4f mv = new Matrix4f(view).mul(pose.last().pose());
+            Matrix4f mv = TMP_MV.set(view).mul(pose.last().pose());
             for (int i = 0; i < r.vbos.size(); i++) {
                 CompiledVbo cb = r.vbos.get(i);
                 cb.type.setupRenderState();
@@ -395,30 +438,93 @@ public final class HologramModels {
         }
 
         PoseStack.Pose last = pose.last();
+        if (cropped)
+            CROP_CLIPPER.configure(crop, b[0], b[1], b[2], b[3], b[4], b[5], false);
 
         int triangles = 0;
         for (int n = 0; n < r.model.nodes.size(); n++) {
             for (ModelData.Prim p : r.model.nodes.get(n).prims) {
                 float[][] s = r.scratch.get(p);
-                ResourceLocation tex = p.texture >= 0 && p.texture < r.locations.size() ? r.locations.get(p.texture) : null;
-                if (tex == null)
-                    tex = white();
-                RenderType type = renderType(r, p, tex);
+                RenderType type = r.primTypes.get(p);
+                if (type == null) {
+                    ResourceLocation tex = p.texture >= 0 && p.texture < r.locations.size() ? r.locations.get(p.texture) : null;
+                    type = renderType(r, p, tex == null ? white() : tex);
+                    r.primTypes.put(p, type);
+                }
                 VertexConsumer vc = out.getBuffer(type);
                 int cr = to255(p.cr), cg = to255(p.cg), cb = to255(p.cb), ca = to255(p.ca);
                 float[] pos = s[0], nrm = s[1];
-                for (int t = 0; t + 2 < p.idx.length; t += 3) {
-                    int a = p.idx[t], bb = p.idx[t + 1], c = p.idx[t + 2];
-                    vertex(vc, last, pos, nrm, p.uv, a, cr, cg, cb, ca, light);
-                    vertex(vc, last, pos, nrm, p.uv, bb, cr, cg, cb, ca, light);
-                    vertex(vc, last, pos, nrm, p.uv, c, cr, cg, cb, ca, light);
-                    vertex(vc, last, pos, nrm, p.uv, c, cr, cg, cb, ca, light); // triangles go out as degenerate quads
-                    triangles++;
+                if (!cropped) {
+                    for (int t = 0; t + 2 < p.idx.length; t += 3) {
+                        int a = p.idx[t], bb = p.idx[t + 1], c = p.idx[t + 2];
+                        vertex(vc, last, pos, nrm, p.uv, a, cr, cg, cb, ca, light);
+                        vertex(vc, last, pos, nrm, p.uv, bb, cr, cg, cb, ca, light);
+                        vertex(vc, last, pos, nrm, p.uv, c, cr, cg, cb, ca, light);
+                        vertex(vc, last, pos, nrm, p.uv, c, cr, cg, cb, ca, light); // triangles go out as degenerate quads
+                        triangles++;
+                    }
+                } else {
+                    int lu = light & 0xFFFF, lv = (light >>> 16) & 0xFFFF;
+                    HologramCropClipper.Poly in = CROP_CLIPPER.inputBuffer();
+                    for (int t = 0; t + 2 < p.idx.length; t += 3) {
+                        int a = p.idx[t], bb = p.idx[t + 1], c = p.idx[t + 2];
+                        setTriVert(in, 0, pos, nrm, p.uv, a, cr, cg, cb, ca, lu, lv);
+                        setTriVert(in, 1, pos, nrm, p.uv, bb, cr, cg, cb, ca, lu, lv);
+                        setTriVert(in, 2, pos, nrm, p.uv, c, cr, cg, cb, ca, lu, lv);
+                        HologramCropClipper.Poly clipped = CROP_CLIPPER.clip(3);
+                        if (clipped.count >= 3) {
+                            emitClippedModel(vc, last, clipped, light);
+                            triangles += clipped.count - 2;
+                        }
+                    }
                 }
             }
         }
         lastTriangles = triangles;
         pose.popPose();
+    }
+
+    private static void setTriVert(HologramCropClipper.Poly in, int slot, float[] pos, float[] nrm, float[] uv, int i,
+                                   int cr, int cg, int cb, int ca, int lu, int lv) {
+        float x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
+        in.set(slot, x, y, z, x, y, z, cr, cg, cb, ca, uv[i * 2], uv[i * 2 + 1], 0, 10, lu, lv,
+                nrm[i * 3], nrm[i * 3 + 1], nrm[i * 3 + 2]);
+    }
+
+    private static void emitClippedModel(VertexConsumer vc, PoseStack.Pose pose, HologramCropClipper.Poly p, int light) {
+        int n = p.count;
+        if (n == 3) {
+            emitClippedVert(vc, pose, p, 0, light);
+            emitClippedVert(vc, pose, p, 1, light);
+            emitClippedVert(vc, pose, p, 2, light);
+            emitClippedVert(vc, pose, p, 2, light);
+            return;
+        }
+        int i = 1;
+        while (i + 2 < n) {
+            emitClippedVert(vc, pose, p, 0, light);
+            emitClippedVert(vc, pose, p, i, light);
+            emitClippedVert(vc, pose, p, i + 1, light);
+            emitClippedVert(vc, pose, p, i + 2, light);
+            i += 2;
+        }
+        if (i + 1 < n) {
+            emitClippedVert(vc, pose, p, 0, light);
+            emitClippedVert(vc, pose, p, i, light);
+            emitClippedVert(vc, pose, p, i + 1, light);
+            emitClippedVert(vc, pose, p, i + 1, light);
+        }
+    }
+
+    private static void emitClippedVert(VertexConsumer vc, PoseStack.Pose pose, HologramCropClipper.Poly p, int i, int light) {
+        pose.pose().transformPosition(p.ox[i], p.oy[i], p.oz[i], TMP_POS);
+        pose.normal().transform(p.nx[i], p.ny[i], p.nz[i], TMP_NRM);
+        vc.addVertex(TMP_POS.x, TMP_POS.y, TMP_POS.z)
+                .setColor(Math.round(p.r[i]), Math.round(p.g[i]), Math.round(p.b[i]), Math.round(p.a[i]))
+                .setUv(p.u[i], p.v[i])
+                .setOverlay(OverlayTexture.NO_OVERLAY)
+                .setLight(light)
+                .setNormal(TMP_NRM.x, TMP_NRM.y, TMP_NRM.z);
     }
 
     private static void emitLocal(VertexConsumer vc, float[] pos, float[] nrm, float[] uv, int i,

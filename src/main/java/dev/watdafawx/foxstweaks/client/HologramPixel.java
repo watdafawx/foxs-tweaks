@@ -39,15 +39,53 @@ public final class HologramPixel {
     private record Sheet(int w, int h, int n, int ms, int cols, int texW, int texH, ResourceLocation tex) {
     }
 
-    private static final Map<String, Sheet> SHEETS = new LinkedHashMap<>(16, 0.75F, true);
+    private record PixelCfg(String sheetKey, int hue, float height, int alpha, int tint, boolean flip,
+                            float speed, float fps, float start, int playMode) {
+        static final int PLAY_LOOP = 0, PLAY_BOUNCE = 1, PLAY_ONCE = 2;
+
+        static PixelCfg of(HologramLayer layer) {
+            int hue = Math.round(HologramProcedural.num(layer, "hue", 0, 0, 345) / 15.0F) * 15 % 360;
+            float height = HologramProcedural.num(layer, "size", 3.0F, 0.3F, 24.0F);
+            int alpha = (int) (255.0F * HologramProcedural.num(layer, "glow", 1.0F, 0.05F, 1.0F));
+            int tint = HologramPixel.tint(layer);
+            boolean flip = "1".equals(layer.props().get("flip"));
+            float speed = HologramProcedural.num(layer, "speed", 1.0F, 0.1F, 4.0F);
+            float fps = HologramProcedural.num(layer, "fps", 0.0F, 0.0F, 60.0F);
+            float start = HologramProcedural.num(layer, "start", 0.0F, 0.0F, 1.0F);
+            String play = layer.props().getOrDefault("play", "loop");
+            int playMode = "once".equals(play) ? PLAY_ONCE : "bounce".equals(play) ? PLAY_BOUNCE : PLAY_LOOP;
+            return new PixelCfg(layer.id() + "@" + hue, hue, height, alpha, tint, flip, speed, fps, start, playMode);
+        }
+    }
+
+    private static final Map<String, Sheet> SHEETS = new LinkedHashMap<>(32, 0.75F, true);
     private static final java.util.Set<String> FAILED = new java.util.HashSet<>();
+    private static final Map<HologramLayer, PixelCfg> CFG_CACHE = new java.util.IdentityHashMap<>();
+    private static final Matrix3f TMP_INV = new Matrix3f();
+    private static final Vector3f TMP_RIGHT = new Vector3f();
+    private static final Vector3f TMP_UP = new Vector3f();
+    private static final Vector3f TMP_NRM = new Vector3f();
     private static int serial;
 
     private HologramPixel() {
     }
 
-    private static Sheet sheet(String name, int hue) {
-        String key = name + "@" + hue;
+    static void clearLayerCache() {
+        CFG_CACHE.clear();
+    }
+
+    private static PixelCfg cfg(HologramLayer layer) {
+        PixelCfg c = CFG_CACHE.get(layer);
+        if (c == null) {
+            if (CFG_CACHE.size() >= 256)
+                CFG_CACHE.clear();
+            c = PixelCfg.of(layer);
+            CFG_CACHE.put(layer, c);
+        }
+        return c;
+    }
+
+    private static Sheet sheet(String name, int hue, String key) {
         Sheet s = SHEETS.get(key);
         if (s != null)
             return s;
@@ -74,7 +112,7 @@ public final class HologramPixel {
             s = new Sheet(meta.get("w").getAsInt(), meta.get("h").getAsInt(), meta.get("n").getAsInt(),
                     Math.max(1, meta.get("ms").getAsInt()), meta.get("cols").getAsInt(), tw, th, id);
             SHEETS.put(key, s);
-            while (SHEETS.size() > 12) {
+            while (SHEETS.size() > 24) {
                 var it = SHEETS.entrySet().iterator();
                 var old = it.next();
                 it.remove();
@@ -127,41 +165,57 @@ public final class HologramPixel {
     }
 
     public static void draw(PoseStack pose, MultiBufferSource out, HologramLayer layer, double seconds) {
-        int hue = Math.round(HologramProcedural.num(layer, "hue", 0, 0, 345) / 15.0F) * 15 % 360;
-        Sheet s = sheet(layer.id(), hue);
+        PixelCfg c = cfg(layer);
+        Sheet s = sheet(layer.id(), c.hue, c.sheetKey);
         if (s == null)
             return;
-        int frame = frame(layer, s.n, s.ms, seconds);
+        int frame = frameFromCfg(c, s.n, s.ms, seconds);
         if (frame < 0)
             return;
-        float height = HologramProcedural.num(layer, "size", 3.0F, 0.3F, 24.0F);
-        int alpha = (int) (255.0F * HologramProcedural.num(layer, "glow", 1.0F, 0.05F, 1.0F));
-        int tint = tint(layer);
+        float height = c.height;
+        int alpha = c.alpha;
+        int tint = c.tint;
         float halfW = height * s.w / s.h * 0.5F;
         float u0 = (frame % s.cols * s.w) / (float) s.texW, u1 = (frame % s.cols * s.w + s.w) / (float) s.texW;
         float v0 = (frame / s.cols * s.h) / (float) s.texH, v1 = (frame / s.cols * s.h + s.h) / (float) s.texH;
-        if ("1".equals(layer.props().get("flip"))) {
+        if (c.flip) {
             float t = u0;
             u0 = u1;
             u1 = t;
         }
 
         Camera cam = Minecraft.getInstance().gameRenderer.getMainCamera();
-        Matrix3f inv = new Matrix3f().set(pose.last().pose()).invert();
-        Vector3f right = new Vector3f(cam.getLeftVector()).negate();
-        Vector3f up = new Vector3f(cam.getUpVector());
+        PoseStack.Pose p = pose.last();
+        Matrix3f inv = TMP_INV.set(p.pose()).invert();
+        Vector3f right = TMP_RIGHT.set(cam.getLeftVector()).negate();
+        Vector3f up = TMP_UP.set(cam.getUpVector());
         inv.transform(right);
         inv.transform(up);
         right.normalize().mul(halfW);
         up.normalize().mul(height * 0.5F);
+        Vector3f nrm = p.transformNormal(0.0F, 1.0F, 0.0F, TMP_NRM);
+        float nx = nrm.x, ny = nrm.y, nz = nrm.z;
 
         VertexConsumer vc = out.getBuffer(RenderType.entityTranslucent(s.tex));
-        PoseStack.Pose p = pose.last();
         float cy = height * 0.5F;
-        v(vc, p, -right.x - up.x, cy - right.y - up.y, -right.z - up.z, u0, v1, tint, alpha);
-        v(vc, p, right.x - up.x, cy + right.y - up.y, right.z - up.z, u1, v1, tint, alpha);
-        v(vc, p, right.x + up.x, cy + right.y + up.y, right.z + up.z, u1, v0, tint, alpha);
-        v(vc, p, -right.x + up.x, cy - right.y + up.y, -right.z + up.z, u0, v0, tint, alpha);
+        v(vc, p, -right.x - up.x, cy - right.y - up.y, -right.z - up.z, u0, v1, tint, alpha, nx, ny, nz);
+        v(vc, p, right.x - up.x, cy + right.y - up.y, right.z - up.z, u1, v1, tint, alpha, nx, ny, nz);
+        v(vc, p, right.x + up.x, cy + right.y + up.y, right.z + up.z, u1, v0, tint, alpha, nx, ny, nz);
+        v(vc, p, -right.x + up.x, cy - right.y + up.y, -right.z + up.z, u0, v0, tint, alpha, nx, ny, nz);
+    }
+
+    private static int frameFromCfg(PixelCfg c, int n, int ms, double seconds) {
+        double perFrame = c.fps > 0.0F ? 1000.0 / c.fps : ms;
+        double start = c.start * n;
+        double f = Math.max(0.0, seconds) * 1000.0 * c.speed / perFrame + start;
+        if (c.playMode == PixelCfg.PLAY_ONCE)
+            return f >= n ? -1 : (int) f;
+        if (c.playMode == PixelCfg.PLAY_BOUNCE && n > 1) {
+            int period = 2 * n - 2;
+            int k = (int) (f % period);
+            return k < n ? k : period - k;
+        }
+        return (int) (f % n);
     }
 
     /**
@@ -197,9 +251,10 @@ public final class HologramPixel {
         }
     }
 
-    private static void v(VertexConsumer vc, PoseStack.Pose p, float x, float y, float z, float u, float v, int rgb, int a) {
+    private static void v(VertexConsumer vc, PoseStack.Pose p, float x, float y, float z, float u, float v, int rgb, int a,
+                          float nx, float ny, float nz) {
         vc.addVertex(p, x, y, z).setColor(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255, a).setUv(u, v)
-                .setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(p, 0.0F, 1.0F, 0.0F);
+                .setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(nx, ny, nz);
     }
 
     public static float height(HologramLayer layer) {

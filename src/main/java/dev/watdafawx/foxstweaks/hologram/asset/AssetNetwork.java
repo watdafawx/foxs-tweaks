@@ -614,9 +614,13 @@ public final class AssetNetwork {
 
     @SubscribeEvent
     public static void tick(ServerTickEvent.Post e) {
+        if (UPLOADS.isEmpty() && DOWNLOADS.isEmpty())
+            return;
         long now = System.currentTimeMillis();
-        UPLOADS.values().removeIf(u -> now - u.touched > TIMEOUT);
-        DOWNLOADS.values().removeIf(d -> now - d.touched > TIMEOUT);
+        if (!UPLOADS.isEmpty())
+            UPLOADS.values().removeIf(u -> now - u.touched > TIMEOUT);
+        if (!DOWNLOADS.isEmpty())
+            DOWNLOADS.values().removeIf(d -> now - d.touched > TIMEOUT);
     }
 
     @SubscribeEvent

@@ -119,6 +119,22 @@ screen class only inside the lambda, so a dedicated server never loads it.
     price cycle (x1..x64) / *Add all (N)*. Rows: icon, name, mod + source (or price), category tag, *Add* / *Remove*. The category,
     payment and price are static, so they survive reopening, and the Inspect tab uses them: with FFB loaded it shows the item's market
     state and an *Add to market* button (status row, bottom right) when it is not sold.
+  - **Any item scope** (`MarketWorkbench.AnyQuery`, `list(.., any)`, `unsoldAny`, `suggestFor`; body keys `scope: "any"`, `limit`, `first`,
+    `extra`): the *Plants | Any item* button (static `marketScope`, default Plants, which is exactly the list above) searches the whole item
+    registry instead, one row per item (blocks as their item). The server keeps one index per registry size (every non-air item sorted by
+    id, with a lowercase `id + path words + name` text), so a request is a word match over it plus map lookups against the scan's sold
+    map; rows are ranked path equals query, starts with, contains, other, then id order; `first` (the inspected or held item) goes to the
+    top. Rows are capped at `limit` (page 100, grows by a page when the list is scrolled to its end, hard max 1000, then "refine your
+    search"); the reply's `total` is the match count and `unsoldTotal` the unsold matches (what *Add all* counts). Modes there: *Unsold*,
+    *All* (unsold first, then sold ones with a Remove button and a "Sold" mark in the sub line), *Sold*. A dedicated server has no mod lang,
+    so the client sends `extra` (up to 200 ids whose display name has every word, built from a once-per-registry-size name table) and the
+    server unions them. Auto category (`suggestFor`): plant candidates as before (saplings, flowers, mushrooms -> other, else seeds),
+    everything else `farmingforblockheads:other`. The written recipe is the same one (own preset, `neoforge:item_exists`), so Add, Add all
+    and Remove need no other path; *Add all* in Any sends ids only when the loaded rows are the whole match (<= 400), else `all` + query +
+    `extra`. A reply whose query differs from the box is dropped and re-asked (a write's reply is kept). *Held* switches to Any, searches
+    the held item's name, lists it first and flips Unsold to All so an already-sold item still shows; opening the tab (or switching to Any)
+    with an empty search and an inspected item pre-fills its name and lists it first (Any only; Plants is untouched). Limits: a dedicated
+    server finds a non-English name only through the client's `extra`; very broad searches show the first 1000 matches.
   - Dev check: with `farmingforblockheads` + `balm` in `run-datawb/mods`, `runDataWorkbenchCheck` also adds two unsold items (row Add,
     then search + two-click Add all), asserts the files, the preset, the live recipe type and the lists, removes both and checks the
     layout at GUI 2/3/4. Not covered: that the entry shows in FFB's own Market screen, the Inspect button, a non-KubeJS output, removing an

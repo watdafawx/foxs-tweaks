@@ -279,6 +279,7 @@ public final class Holograms {
         }
         // Reference counts follow saved holograms only, so an asset in use cannot be deleted by accident.
         dev.watdafawx.foxstweaks.hologram.asset.AssetNetwork.track(server, previous, spec);
+        HologramLightManager.touch(level);
         sync(level);
         if (extraSync != null)
             sync(extraSync);
@@ -305,6 +306,7 @@ public final class Holograms {
         }
         if (removed != null) {
             dev.watdafawx.foxstweaks.hologram.asset.AssetNetwork.track(server, removed, null);
+            HologramLightManager.touch(level);
             sync(level);
             if (extraSync != null)
                 sync(extraSync);

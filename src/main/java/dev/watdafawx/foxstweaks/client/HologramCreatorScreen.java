@@ -3,6 +3,7 @@ package dev.watdafawx.foxstweaks.client;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
 import dev.watdafawx.foxstweaks.hologram.HologramAudioMod;
+import dev.watdafawx.foxstweaks.hologram.HologramCrop;
 import dev.watdafawx.foxstweaks.hologram.HologramEffect;
 import dev.watdafawx.foxstweaks.hologram.HologramGroup;
 import dev.watdafawx.foxstweaks.hologram.HologramImage;
@@ -92,13 +93,13 @@ public final class HologramCreatorScreen extends Screen {
     };
     private static final String[] REVEALS = { "Rise", "Pop", "Unfold", "Spin", "Drop", "Glitch" };
 
-    private enum Section { SHAPE, SIZE, PLACE, LOOKS, COLOUR, FX, MOTION, STACK, MUSIC, REVEAL, BOUNDS, REPEAT, ATTACH, PATH }
+    private enum Section { SHAPE, SIZE, CROP, PLACE, LOOKS, COLOUR, FX, MOTION, STACK, MUSIC, REVEAL, BOUNDS, REPEAT, ATTACH, PATH, LIGHT }
 
     /**
      * Collapsed sections survive closing the editor, like a designer's panel layout would. ATTACH and PATH only matter
      * to a few holograms, so they start closed like REPEAT; their titles still say what is set (Attached, 3 pts).
      */
-    private static final Set<Section> collapsed = EnumSet.of(Section.PLACE, Section.REPEAT, Section.ATTACH, Section.PATH);
+    private static final Set<Section> collapsed = EnumSet.of(Section.PLACE, Section.CROP, Section.REPEAT, Section.ATTACH, Section.PATH, Section.LIGHT);
 
     /** One built-in look: an FX stack that replaces the layer's FX and keeps its motion. */
     private record BuiltinLook(String name, int c1, int c2, boolean stripes, List<HologramEffect> fx) {
@@ -552,6 +553,7 @@ public final class HologramCreatorScreen extends Screen {
             new ShortcutGroup("Gizmo", List.of(
                     new Shortcut("1 / 2 / 3", "Move / Turn / Size handles; the lit one again hides them"),
                     new Shortcut("Drag a handle", "Change that value in the world"),
+                    new Shortcut("Alt+drag a handle", "Move that axis crop plane (- handle or Alt+Shift: min side)"),
                     new Shortcut("Esc while dragging", "Cancel the drag"))),
             new ShortcutGroup("Camera", List.of(
                     new Shortcut("W A S D", "Fly the editor camera"),
@@ -961,7 +963,7 @@ public final class HologramCreatorScreen extends Screen {
                 layoutDock();
             this.panelBottom = this.drawerSide ? this.height - 8 : this.dockY - 4;
             g.enableScissor(this.leftX + this.leftW, this.panelTop, this.rightW > 0 ? this.rightX : this.width, this.dockY);
-            this.editor.creatorGizmoRender(g, this.font, mx, my, this.width, this.height);
+            this.editor.creatorGizmoRender(g, this.font, mx, my, this.width, this.height, altHeld(), devShift || hasShiftDown());
             g.flush();
             g.disableScissor();
         }
@@ -983,9 +985,13 @@ public final class HologramCreatorScreen extends Screen {
             // Say what the handles do right now; with them off there are no arrows to drag.
             HologramGizmo.Mode gm = this.editor.creatorGizmoMode();
             String lead = gm == HologramGizmo.Mode.OFF ? "1-3: handles" : "Drag handles: " + gm.label.toLowerCase(Locale.ROOT);
-            String hint = lead + " · drag world: look · WASD: fly · scroll: zoom · F: frame";
+            boolean canCrop = gm != HologramGizmo.Mode.OFF && this.editor.creatorTargetSupportsCrop();
+            String cropHint = canCrop ? " · Alt+drag: crop" : "";
+            String hint = lead + cropHint + " · drag world: look · WASD: fly · scroll: zoom · F: frame";
             if (this.font.width(hint) > midR - midL)
-                hint = lead + " · drag: look · WASD · F: frame";
+                hint = lead + cropHint + " · drag: look · WASD · F: frame";
+            if (this.font.width(hint) > midR - midL)
+                hint = lead + cropHint;
             if (this.font.width(hint) > midR - midL)
                 hint = lead;
             int hw = this.font.width(hint);
@@ -1775,6 +1781,7 @@ public final class HologramCreatorScreen extends Screen {
             new FxEntry(HologramLayer.Kind.LIGHTNING, 3, "Whiteout flash that comes back", 0xFF22223A, 0xFFDFE8FF),
             new FxEntry(HologramLayer.Kind.SHIELD, 3, "Hex force-field dome", 0xFF0F2433, 0xFF5AD2FF) };
     private static final int SCREEN_CARD = 100;
+    private static final int LIGHT_CARD = 99;
     /** The one tile on the start panel that opens the picker. */
     private static final int SCREEN_TILE_H = 26;
 
@@ -1830,20 +1837,22 @@ public final class HologramCreatorScreen extends Screen {
         // Screen effects bend the picture instead of drawing something, so they get their own captioned row: one tile
         // that opens the grouped picker.
         int sy = y + screenTop;
-        g.drawString(this.font, "SCREEN EFFECTS", x + 10, sy + 2, MUTED, false);
+        g.drawString(this.font, "SCREEN EFFECTS & LIGHT", x + 10, sy + 2, MUTED, false);
         String note = HologramScreenFx.disabledReason();
-        int capW = this.font.width("SCREEN EFFECTS") + 10;
+        int capW = this.font.width("SCREEN EFFECTS & LIGHT") + 10;
         if (note != null)
             g.drawString(this.font, this.font.plainSubstrByWidth(note, w - 20 - capW), x + 10 + capW, sy + 2, 0xFFE5A04D, false);
         {
-            int tx = x + 10, tw = w - 20, ty = sy + 14;
+            int lightW = 78;
+            int tx = x + 10, tw = w - 20 - lightW - 4, ty = sy + 14;
             boolean hover = mx >= tx && mx < tx + tw && my >= ty && my < ty + SCREEN_TILE_H;
             boolean full = this.addOpen && this.editor.creatorLayers().size() >= HologramLayer.MAX_LAYERS;
             g.fill(tx, ty, tx + tw, ty + SCREEN_TILE_H, hover ? SURFACE_HOT : SURFACE);
             outline(g, tx, ty, tw, SCREEN_TILE_H, hover ? 0xFFFFA050 : 0x30FFFFFF);
             // a strip of the effects' own icons stands for the list behind the tile
+            int strip = tw >= 260 ? 6 : 3;
             int ix = tx + 5;
-            for (int i = 0; i < FX_ENTRIES.length && ix + 14 <= tx + 5 + 18 * 6; i += 3) {
+            for (int i = 0; i < FX_ENTRIES.length && ix + 14 <= tx + 5 + 18 * strip; i += 3) {
                 FxEntry e = FX_ENTRIES[i];
                 g.fill(ix, ty + 5, ix + 16, ty + 21, e.bg);
                 String gl = HologramLens.glyph(e.kind);
@@ -1852,7 +1861,7 @@ public final class HologramCreatorScreen extends Screen {
             }
             String title = "Screen effects ▸";
             String sub = FX_ENTRIES.length + " effects in " + FX_GROUPS.length + " groups";
-            int textX = tx + 5 + 18 * 6 + 6;
+            int textX = tx + 5 + 18 * strip + 6;
             String shown = this.font.plainSubstrByWidth(title, tw - (textX - tx) - 8);
             g.drawString(this.font, shown, textX, ty + 5, full ? FAINT : TEXT, false);
             noteFit("screen effect card", textX, textX + this.font.width(shown), tx, tx + tw);
@@ -1864,6 +1873,21 @@ public final class HologramCreatorScreen extends Screen {
                     + (note != null ? ". " + note : "");
             if (!full)
                 hit.click = this::openFxPicker;
+            // Light: the invisible light part (from main), next to the picker tile.
+            int lx = tx + tw + 4;
+            boolean lh = mx >= lx && mx < lx + lightW && my >= ty && my < ty + SCREEN_TILE_H;
+            g.fill(lx, ty, lx + lightW, ty + SCREEN_TILE_H, lh ? SURFACE_HOT : SURFACE);
+            outline(g, lx, ty, lightW, SCREEN_TILE_H, lh ? 0xFFFFE680 : 0x30FFFFFF);
+            g.fill(lx + 5, ty + 5, lx + 21, ty + 21, 0xFF33301A);
+            g.drawString(this.font, "☀", lx + 13 - this.font.width("☀") / 2, ty + 9, 0xFFFFE680, false);
+            String lt = this.font.plainSubstrByWidth("Light", lightW - 32);
+            g.drawString(this.font, lt, lx + 26, ty + 5, full ? FAINT : TEXT, false);
+            noteFit("screen effect card", lx + 26, lx + 26 + this.font.width(lt), lx, lx + lightW);
+            g.drawString(this.font, this.font.plainSubstrByWidth("Fake or real", lightW - 32), lx + 26, ty + 15, FAINT, false);
+            Hit lhit = hit(lx, ty, lightW, SCREEN_TILE_H);
+            lhit.tooltip = "Add: Light - Invisible. Lights its surroundings: Fake is a glow on screens (mobs still spawn), Normal is real light (stops mobs spawning)";
+            if (!full)
+                lhit.click = () -> pickCard(LIGHT_CARD);
         }
     }
 
@@ -2135,7 +2159,9 @@ public final class HologramCreatorScreen extends Screen {
                 this.editor.creatorOpenPicker(this, HologramScreen.PICK_PARTICLES);
             }
             default -> {
-                if (card >= SCREEN_CARD && card < SCREEN_CARD + FX_ENTRIES.length) {
+                if (card == LIGHT_CARD) {
+                    putPart(HologramLayer.light(Map.of(), 0.5F), replace);
+                } else if (card >= SCREEN_CARD && card < SCREEN_CARD + FX_ENTRIES.length) {
                     HologramLayer.Kind k = FX_ENTRIES[card - SCREEN_CARD].kind();
                     closeFxPicker();
                     putPart(HologramLayer.screenFx(k, HologramLens.styles(k).getFirst(), Map.of(), 0.5F), replace);
@@ -4007,9 +4033,19 @@ public final class HologramCreatorScreen extends Screen {
         y = section(g, mx, my, Section.SIZE, "SIZE & STRETCH", cx, y, cw);
         if (!collapsed.contains(Section.SIZE))
             y = renderPartSize(g, mx, my, layer, sel, cx, y, cw);
+        if (HologramCrop.supports(layer.kind())) {
+            y = section(g, mx, my, Section.CROP, "CROP" + (layer.crop().isActiveFor(layer.kind()) ? "  ● on" : ""), cx, y, cw);
+            if (!collapsed.contains(Section.CROP))
+                y = renderCrop(g, mx, my, layer, sel, cx, y, cw);
+        }
         y = section(g, mx, my, Section.PLACE, "PLACE", cx, y, cw);
         if (!collapsed.contains(Section.PLACE))
             y = renderPlace(g, mx, my, cx, y, cw);
+        if (layer.kind() != HologramLayer.Kind.LIGHT && !layer.kind().screenEffect()) {
+            y = section(g, mx, my, Section.LIGHT, lightTitle(layer), cx, y, cw);
+            if (!collapsed.contains(Section.LIGHT))
+                y = renderLightRows(g, mx, my, layer, sel, cx, y, cw);
+        }
         // A game particle is drawn by the game's own particle engine: tints, looks and glow never reach it.
         boolean particle = layer.kind() == HologramLayer.Kind.PARTICLE;
         if (!particle) {
@@ -4217,6 +4253,8 @@ public final class HologramCreatorScreen extends Screen {
             y = renderGeneratedShape(g, mx, my, layer, sel, x, y, w);
         if (layer.kind() == HologramLayer.Kind.TEXT)
             y = renderTextShape(g, mx, my, layer, sel, x, y, w);
+        if (layer.kind() == HologramLayer.Kind.LIGHT)
+            y = renderLightRows(g, mx, my, layer, sel, x, y, w);
         if (layer.kind().screenEffect())
             y = renderScreenFxShape(g, mx, my, layer, sel, x, y, w);
         if (layer.kind() == HologramLayer.Kind.ENTITY)
@@ -4246,6 +4284,73 @@ public final class HologramCreatorScreen extends Screen {
         return y;
     }
 
+    /** Heading of the "emits light" section; shows the mode when the part lights. */
+    private static String lightTitle(HologramLayer layer) {
+        return switch (dev.watdafawx.foxstweaks.hologram.HologramLight.mode(layer)) {
+            case NORMAL -> "EMITS LIGHT  ● normal";
+            case FAKE -> "EMITS LIGHT  ● fake";
+            default -> "EMITS LIGHT";
+        };
+    }
+
+    /**
+     * The light settings of a part: mode (Off / Normal / Fake; an invisible Light part has no Off), brightness, and for
+     * Fake the colour and reach. Shared by the Light part's own panel and the "Emits light" section of every other part.
+     */
+    private int renderLightRows(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
+        var mode = dev.watdafawx.foxstweaks.hologram.HologramLight.mode(layer);
+        boolean lightPart = layer.kind() == HologramLayer.Kind.LIGHT;
+        String label = switch (mode) {
+            case NORMAL -> "Light: normal (real)";
+            case FAKE -> "Light: fake (glow)";
+            default -> "Light: off";
+        };
+        chip(g, mx, my, x, y, w, label, mode != dev.watdafawx.foxstweaks.hologram.HologramLight.Mode.OFF, () -> {
+            this.editor.creatorPushUndo();
+            var cur = dev.watdafawx.foxstweaks.hologram.HologramLight.mode(layer);
+            String next = switch (cur) {
+                case OFF -> "n";
+                case NORMAL -> "f";
+                case FAKE -> lightPart ? "n" : "";
+            };
+            setProp(sel, dev.watdafawx.foxstweaks.hologram.HologramLight.MODE, next);
+        }).cyc().tooltip = "Click to cycle. Normal: real light blocks - lights the area and stops mobs spawning nearby; "
+                + "applied when you press Done, and it stays where the part is saved (it does not follow animation). "
+                + "Fake: a coloured glow on nearby surfaces, only on screens - mobs still spawn and the game's light level does not change."
+                + (lightPart ? "" : " Off: this part gives no light.");
+        y += ROW + 2;
+        if (mode == dev.watdafawx.foxstweaks.hologram.HologramLight.Mode.OFF)
+            return y;
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Brightness", dev.watdafawx.foxstweaks.hologram.HologramLight.LEVEL,
+                dev.watdafawx.foxstweaks.hologram.HologramLight.DEFAULT_LEVEL, 0.0F, 15.0F, 1.0F,
+                "0-15: the light level of the block (Normal) or how strong the glow is (Fake)");
+        if (mode == dev.watdafawx.foxstweaks.hologram.HologramLight.Mode.FAKE) {
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Reach", dev.watdafawx.foxstweaks.hologram.HologramLight.RADIUS,
+                    dev.watdafawx.foxstweaks.hologram.HologramLight.radius(layer),
+                    dev.watdafawx.foxstweaks.hologram.HologramLight.MIN_RADIUS, dev.watdafawx.foxstweaks.hologram.HologramLight.MAX_RADIUS,
+                    0.5F, "How far the glow reaches, in blocks (scales with the part's size)");
+            y = swatches(g, mx, my, layer, sel, x, y, w, "Glow colour", dev.watdafawx.foxstweaks.hologram.HologramLight.COLOR,
+                    dev.watdafawx.foxstweaks.hologram.HologramLight.DEFAULT_COLOR, false, "Colour of the glow (real light blocks are always white)");
+        }
+        String note = mode == dev.watdafawx.foxstweaks.hologram.HologramLight.Mode.FAKE
+                ? HologramLightFx.disabledReason()
+                : (dev.watdafawx.foxstweaks.ServerConfig.hologramLightsEnabled() ? null
+                : "Normal lights are off on this server (setting: Hologram Normal Lights).");
+        if (note != null) {
+            for (var line : this.font.split(net.minecraft.network.chat.Component.literal(note), Math.max(40, w))) {
+                StringBuilder sb = new StringBuilder();
+                line.accept((idx, style, cp) -> {
+                    sb.appendCodePoint(cp);
+                    return true;
+                });
+                g.drawString(this.font, sb.toString(), x, y + 1, 0xFFE5A04D, false);
+                y += 11;
+            }
+            y += 1;
+        }
+        return y;
+    }
+
     /** The SHAPE heading names what the section holds for this kind of part. */
     private static String shapeTitle(HologramLayer layer) {
         return switch (layer.kind()) {
@@ -4256,6 +4361,7 @@ public final class HologramCreatorScreen extends Screen {
             case PARTICLE -> "PARTICLE";
             case CIRCLE -> "MAGIC CIRCLE";
             case FX, PIXEL -> "EFFECT";
+            case LIGHT -> "LIGHT";
             case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS -> "SCREEN EFFECT";
             case STRUCTURE -> "STRUCTURE";
             default -> "BLOCK";
@@ -4308,6 +4414,70 @@ public final class HologramCreatorScreen extends Screen {
             this.editor.creatorUpdateLayer(sel, l -> l.withVisible(!l.visible()));
         }).tooltip = "Show or hide" + mixTip(HologramScreen.Mixed.VISIBLE);
         return y + ROW + 2;
+    }
+
+    /** Optional local-space crop box: toggle, reset, optional cut-face cap (blocks) and per-axis min/max sliders. */
+    private int renderCrop(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
+        HologramCrop crop = layer.crop();
+        boolean flat = HologramCrop.is2D(layer.kind());
+        java.util.function.Supplier<HologramCrop> live = () -> {
+            List<HologramLayer> ls = this.editor.creatorLayers();
+            return sel >= 0 && sel < ls.size() ? ls.get(sel).crop() : crop;
+        };
+        int hw = (w - 4) / 2;
+        chip(g, mx, my, x, y, hw, "Crop: " + (crop.enabled() ? "On" : "Off"), crop.enabled(), () -> {
+            this.editor.creatorPushUndo();
+            this.editor.creatorUpdateLayer(sel, l -> l.withCrop(l.crop().withEnabled(!l.crop().enabled())));
+        }).tooltip = "Crop (on/off): clip away part of this layer in its local space. Hold Alt + drag handles in the world to crop visually.";
+        chip(g, mx, my, x + hw + 4, y, w - hw - 4, "Reset", false, () -> {
+            this.editor.creatorPushUndo();
+            this.editor.creatorUpdateLayer(sel, l -> l.withCrop(HologramCrop.NONE));
+        }).tooltip = "Reset crop: restore the full uncropped part (0% to 100%).";
+        y += ROW + 2;
+
+        if (HologramCrop.supportsCap(layer.kind())) {
+            chip(g, mx, my, x, y, w, "Cap cut: " + (crop.cap() ? "On" : "Off"), crop.cap(), () -> {
+                this.editor.creatorPushUndo();
+                this.editor.creatorUpdateLayer(sel, l -> l.withCrop(l.crop().withCap(!l.crop().cap())));
+            }).tooltip = "Cap cut: fill the sliced block face with its clipped texture instead of leaving a hollow cut.";
+            y += ROW + 2;
+        }
+
+        int[] colors = { 0xFFFF5566, 0xFF66E877, 0xFF5599FF };
+        String[] axisNames = { "X", "Y", "Z" };
+        int axes = flat ? 2 : 3;
+        for (int a = 0; a < axes; a++) {
+            final int axis = a;
+            for (int s = 0; s < 2; s++) {
+                final boolean maxSide = s == 1;
+                float val = maxSide ? crop.max(axis) : crop.min(axis);
+                String label = axisNames[axis] + (maxSide ? " max" : " min");
+                String tip = "Crop " + label + ": " + (maxSide ? "upper" : "lower") + " cut plane along local "
+                        + axisNames[axis] + " (0% to 100%). Drag, scroll, or double-click to type.";
+                y = slider(g, mx, my, x, y, w, label, cropPct(val), val, colors[axis], false,
+                        f -> this.editor.creatorUpdateLayer(sel, l -> l.withCrop(live.get().withPlane(axis, maxSide, roundCrop((float) f)))),
+                        d -> {
+                            float step = wheelStep(1.0F / 16.0F);
+                            float cur = maxSide ? live.get().max(axis) : live.get().min(axis);
+                            this.editor.creatorUpdateLayer(sel, l -> l.withCrop(live.get().withPlane(axis, maxSide, cur + (float) d * step)));
+                        },
+                        tip,
+                        new Num(0, 100, val * 100.0F, nv -> this.editor.creatorUpdateLayer(sel,
+                                l -> l.withCrop(live.get().withPlane(axis, maxSide, (float) (nv / 100.0))))));
+            }
+        }
+        return y;
+    }
+
+    private static float roundCrop(float v) {
+        return Math.round(Mth.clamp(v, 0.0F, 1.0F) * 16.0F) / 16.0F;
+    }
+
+    private static String cropPct(float v) {
+        double p = Math.round(v * 1000.0) / 10.0;
+        if (p == Math.rint(p))
+            return Long.toString((long) p) + "%";
+        return String.format(Locale.ROOT, "%.1f%%", p);
     }
 
     /** Size, sides and playback of a picture layer: the web editor's image inspector, in the drawer. */
@@ -5714,6 +5884,7 @@ public final class HologramCreatorScreen extends Screen {
             case ENTITY -> "The mob keeps its own colours.";
             case CIRCLE, FX -> "Uses its palette (above).";
             case PIXEL -> "The effect keeps its own colours (Tint in its settings).";
+            case LIGHT -> "Invisible: it only lights its surroundings (colour is in its settings).";
             case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS -> "Changes the picture behind it; its colour is in its settings.";
             default -> "Keeps its own colours.";
         };
@@ -6810,7 +6981,7 @@ public final class HologramCreatorScreen extends Screen {
         }
         if (insidePanels(mx, my))
             return true;
-        if (button == 0 && this.editor.creatorGizmoBegin(mx, my, this.width, this.height))
+        if (button == 0 && this.editor.creatorGizmoBegin(mx, my, this.width, this.height, altHeld(), devShift || hasShiftDown()))
             return true;
         if (button == 0 && !gizmoCovered(mx, my)) {
             // Released without moving, this picks the part under the mouse; moved, it is the camera look it always was.
@@ -10748,6 +10919,10 @@ public final class HologramCreatorScreen extends Screen {
                 g.drawString(this.font, "T", x + 6, y + 4, GOLD, false);
                 return;
             }
+            case LIGHT -> {
+                g.drawString(this.font, "☀", x + 4, y + 4, 0xFFFFE680, false);
+                return;
+            }
             case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS -> {
                 String glyph = HologramLens.glyph(layer.kind());
                 g.drawString(this.font, glyph, x + 4, y + 4, 0xFF000000 | HologramLens.color(layer), false);
@@ -11480,6 +11655,24 @@ public final class HologramCreatorScreen extends Screen {
     /** Dev checks: true while the part right-click menu is open. */
     public boolean devPartMenuOpen() {
         return this.ctxMenu != null;
+    }
+
+    private static boolean devAlt;
+
+    private boolean altHeld() {
+        return devAlt || hasAltDown();
+    }
+
+    /** Dev checks: hold/release virtual Alt for Alt+drag crop handles. */
+    public static void devAlt(boolean down) {
+        devAlt = down;
+    }
+
+    /** Dev checks: screen point of a local-space crop handle on the primary layer (axis 0..2, maxSide true=+, false=-). */
+    @Nullable
+    public int[] devCropHandlePoint(int axis, boolean maxSide, double v) {
+        double[] p = this.editor.creatorCropHandlePoint(axis, maxSide, v);
+        return p == null ? null : new int[] { (int) Math.round(p[0]), (int) Math.round(p[1]) };
     }
 
     /** Dev checks: press the left button at a point through the real path; true when a handle drag began. */

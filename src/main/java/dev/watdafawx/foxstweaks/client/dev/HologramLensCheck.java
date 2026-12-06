@@ -1134,7 +1134,7 @@ public final class HologramLensCheck {
                 return;
             shot("lens-ui-add-gui" + gui + ".png");
             List<Object[]> rects = c.devHitRects("Add: ", "Start: ", "Screen effects: ");
-            check("GUI " + gui + ": one Screen effects tile next to the 9 cards", rects.size() == 10, rects.size() + " cards");
+            check("GUI " + gui + ": the Screen effects and Light tiles next to the 9 cards", rects.size() == 11, rects.size() + " cards");
             check("GUI " + gui + ": add cards do not overlap and stay on screen", overlaps(rects, c.width, c.height).isEmpty(),
                     overlaps(rects, c.width, c.height));
             List<HologramCreatorScreen.TextFit> bad = c.devFits().stream().filter(f -> !f.fits() && f.what().contains("screen effect")).toList();

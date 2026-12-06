@@ -374,7 +374,7 @@ public class HologramPickerScreen extends Screen {
             case ITEM -> ITEMS;
             case ENTITY -> MOBS;
             case PARTICLE -> PARTICLES;
-            case STRUCTURE, IMAGE, MODEL, FX, CIRCLE, PIXEL, TEXT, LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS -> List.of();
+            case STRUCTURE, IMAGE, MODEL, FX, CIRCLE, PIXEL, TEXT, LIGHT, LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS -> List.of();
         };
     }
 
@@ -553,7 +553,7 @@ public class HologramPickerScreen extends Screen {
                 case ITEM -> query.matchesItem(e.icon().getItem());
                 case ENTITY -> query.matchesEntity(e.type(), e.id(), e.name());
                 case PARTICLE -> query.matchesParticle(e.id());
-                case STRUCTURE, IMAGE, MODEL, FX, CIRCLE, PIXEL, TEXT, LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS -> false;
+                case STRUCTURE, IMAGE, MODEL, FX, CIRCLE, PIXEL, TEXT, LIGHT, LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS -> false;
             });
             if (!ok)
                 continue;
@@ -1513,7 +1513,7 @@ public class HologramPickerScreen extends Screen {
                 }
             }
             case PARTICLE -> HologramPickerPreview.drawParticleIcon(g, e.id(), ix, iy, 20, secs);
-            case STRUCTURE, IMAGE, MODEL, FX, CIRCLE, PIXEL, TEXT, LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS -> {
+            case STRUCTURE, IMAGE, MODEL, FX, CIRCLE, PIXEL, TEXT, LIGHT, LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS -> {
             }
         }
 

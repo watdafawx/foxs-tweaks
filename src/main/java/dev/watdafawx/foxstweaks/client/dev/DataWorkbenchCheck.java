@@ -725,6 +725,7 @@ public final class DataWorkbenchCheck {
                 s.devTab(2);
             });
             afterRecipe(mc -> { });
+            marketAnySteps();
         }
 
         tagSteps();
@@ -794,6 +795,15 @@ public final class DataWorkbenchCheck {
                 step(mc -> wb(mc).devTab(5));
                 afterMarket(mc -> check("GUI " + gui + " market layout fits", wb(mc).devLayoutProblems().isEmpty(), wb(mc).devLayoutProblems().toString()));
                 step(mc -> shot("datawb-gui" + gui + "-market"));
+                // Any item scope: a search with a mix of results, All view (sold ones marked).
+                step(mc -> {
+                    wb(mc).devMarketScope("any");
+                    wb(mc).devMarketSearch("iron");
+                });
+                afterMarket(mc -> check("GUI " + gui + " market (any item) layout fits", wb(mc).devLayoutProblems().isEmpty(), wb(mc).devLayoutProblems().toString()));
+                step(mc -> shot("datawb-gui" + gui + "-market-any"));
+                step(mc -> wb(mc).devMarketScope("plants"));
+                afterMarket(mc -> { });
             }
 
             step(mc -> {
@@ -1513,6 +1523,153 @@ public final class DataWorkbenchCheck {
             s.devMarketMode("unsold");
         });
         afterMarket(mc -> wb(mc).devTab(6));
+    }
+
+    private static final String PICK = "minecraft:iron_pickaxe";
+    private static final String BUCKET = "minecraft:bucket";
+
+    private static boolean marketLive(Minecraft mc, ResourceLocation id) {
+        var server = mc.getSingleplayerServer();
+        try {
+            return server.submit(() -> server.getRecipeManager().byKey(id)
+                    .map(h -> "farmingforblockheads:market".equals(String.valueOf(BuiltInRegistries.RECIPE_TYPE.getKey(h.value().getType())))).orElse(false)).get();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Market tab, Any item scope: search the whole registry, add and remove non-plants, paging, Held, inspected prefill. */
+    private static void marketAnySteps() {
+        step(mc -> {
+            wb(mc).devTab(5);
+            wb(mc).devMarketScope("any");
+        });
+        afterMarket(mc -> {
+            var s = wb(mc);
+            JsonObject m = s.devMarket();
+            check("any: reply is the Any scope", "any".equals(str(m, "scope")), String.valueOf(m.get("scope")));
+            check("any: empty search is capped to one page of 100", s.devMarketIds().size() == 100, String.valueOf(s.devMarketIds().size()));
+            check("any: total counts the whole registry", m.get("total").getAsInt() > 500, String.valueOf(m.get("total")));
+            shot("datawb-market-any-1-empty");
+            s.devMarketScrollEnd();
+        });
+        // Scrolling to the end of the page asks the server for the next one.
+        STEPS.add(new Step(() -> Minecraft.getInstance().screen instanceof DataWorkbenchScreen s && s.devMarket() != null && !s.devWaiting()
+                && s.devMarketIds().size() > 100, mc -> {
+            var s = wb(mc);
+            check("any: scrolling to the end loads the next page", s.devMarketIds().size() == 200, String.valueOf(s.devMarketIds().size()));
+            s.devMarketSearch("iron_pickaxe");
+        }));
+        afterMarket(mc -> {
+            var s = wb(mc);
+            check("any: search finds a non-plant by id and ranks it first", !s.devMarketIds().isEmpty() && PICK.equals(s.devMarketIds().get(0)), s.devMarketIds().toString());
+            serverCheck(mc, "any: iron pickaxe has no market entry yet", p -> p.server.getRecipeManager().byKey(MarketWorkbench.recipeId(item(PICK))).isEmpty());
+            s.devMarketSearch("Iron Pickaxe");
+        });
+        afterMarket(mc -> {
+            var s = wb(mc);
+            check("any: search by display name finds it too", s.devMarketIds().contains(PICK), s.devMarketIds().toString());
+            s.devMarketSearch("iron_pickaxe");
+        });
+        afterMarket(mc -> {
+            var s = wb(mc);
+            shot("datawb-market-any-2-pickaxe");
+            check("any: Add (Auto category) clicks", s.devMarketClick(PICK), "row not found");
+            check("any: Add waits for the server", s.devWaiting(), "not waiting");
+        });
+        afterMarket(mc -> {
+            var s = wb(mc);
+            ResourceLocation id = MarketWorkbench.recipeId(item(PICK));
+            check("any: Add reports and reloads", s.devStatus().startsWith("Added 1 item") && s.devStatus().contains("reloaded"), s.devStatus());
+            String json = String.valueOf(readText(file(mc, "kubejs", id)));
+            check("any: recipe file is a market recipe in the Other category", json.contains("farmingforblockheads:market") && json.contains("farmingforblockheads:other")
+                    && json.contains(PICK) && json.contains("foxstweaks:workbench"), json);
+            check("any: server RecipeManager knows the market recipe", marketLive(mc, id), "not live");
+            check("any: Unsold-only list dropped it", !s.devMarketIds().contains(PICK), s.devMarketIds().toString());
+            s.devMarketSearch("iron");
+            s.devMarketMode("all");
+        });
+        afterMarket(mc -> {
+            var s = wb(mc);
+            List<String> ids = s.devMarketIds();
+            int sold = ids.indexOf(PICK);
+            check("any: All view lists the sold item", sold >= 0, ids.toString());
+            check("any: sold items come after unsold ones", sold == ids.size() - 1 || sold > 0 && !ids.get(0).equals(PICK), ids.toString());
+            s.devMarketScrollTo(PICK);
+            check("any: Remove clicks on the sold row", s.devMarketClick(PICK), "row not found");
+        });
+        afterMarket(mc -> {
+            var s = wb(mc);
+            ResourceLocation id = MarketWorkbench.recipeId(item(PICK));
+            check("any: Remove reports and reloads", s.devStatus().startsWith("Removed 1 item") && s.devStatus().contains("reloaded"), s.devStatus());
+            check("any: our file deleted", !Files.exists(file(mc, "kubejs", id)), "still there");
+            check("any: recipe gone from the server", !marketLive(mc, id), "still live");
+            s.devMarketMode("unsold");
+            s.devMarketSearch("minecraft:bucket");
+        });
+        // Add all (two clicks) for a second non-plant, then Remove through the All view.
+        afterMarket(mc -> {
+            var s = wb(mc);
+            check("any: bucket search is narrow and lists it", s.devMarketIds().contains(BUCKET) && s.devMarketIds().size() <= 3, s.devMarketIds().toString());
+            s.devMarketAddAll();
+            check("any: first Add all press only arms", !s.devWaiting() && String.valueOf(s.devMarketAddAllLabel()).startsWith("Confirm"), s.devMarketAddAllLabel());
+            s.devMarketAddAll();
+            check("any: second press sends", s.devWaiting(), "not waiting");
+        });
+        afterMarket(mc -> {
+            var s = wb(mc);
+            ResourceLocation id = MarketWorkbench.recipeId(item(BUCKET));
+            check("any: Add all reports and reloads", s.devStatus().startsWith("Added ") && s.devStatus().contains("reloaded"), s.devStatus());
+            check("any: bucket is live", marketLive(mc, id), "not live");
+            s.devMarketMode("all");
+        });
+        afterMarket(mc -> {
+            var s = wb(mc);
+            check("any: bucket Remove clicks", s.devMarketClick(BUCKET), "row not found");
+        });
+        afterMarket(mc -> {
+            ResourceLocation id = MarketWorkbench.recipeId(item(BUCKET));
+            check("any: bucket gone after Remove", !marketLive(mc, id) && !Files.exists(file(mc, "kubejs", id)), "still there");
+            // Held: put a compass in the main hand, wait a few ticks for the client to see it.
+            serverCheck(mc, "any: give a held item", p -> {
+                p.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.COMPASS));
+                return true;
+            });
+        });
+        for (int i = 0; i < 6; i++)
+            step(mc -> { });
+        step(mc -> {
+            var s = wb(mc);
+            s.devMarketScope("plants");
+            check("held: Held button works", s.devMarketHeld(), "button off");
+        });
+        afterMarket(mc -> {
+            var s = wb(mc);
+            check("held: switches to the Any scope with the item's name", "any".equals(str(s.devMarket(), "scope")) && "Compass".equals(s.devMarketQuery()), s.devMarketQuery());
+            check("held: the held item is listed first", !s.devMarketIds().isEmpty() && "minecraft:compass".equals(s.devMarketIds().get(0)), s.devMarketIds().toString());
+            serverCheck(mc, "held: clear the hand", p -> {
+                p.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                return true;
+            });
+            // Inspected prefill: inspect a clock, leave the tab and come back with an empty search.
+            s.devTab(2);
+            s.devMarketSearch("");
+            s.devInspect("minecraft:clock");
+            s.devTab(5);
+        });
+        afterMarket(mc -> {
+            var s = wb(mc);
+            check("inspected: Market search defaults to the inspected item's name", "Clock".equals(s.devMarketQuery()), s.devMarketQuery());
+            check("inspected: it is listed first in the Any scope", !s.devMarketIds().isEmpty() && "minecraft:clock".equals(s.devMarketIds().get(0)), s.devMarketIds().toString());
+            s.devMarketScope("plants");
+        });
+        afterMarket(mc -> {
+            var s = wb(mc);
+            check("plants scope is back and unchanged", "plants".equals(str(s.devMarket(), "scope")) && "unsold".equals(str(s.devMarket(), "mode")), String.valueOf(s.devMarket().get("scope")));
+            check("plants scope lists plants, not the whole registry", s.devMarket().get("total").getAsInt() < 3000 && !s.devMarketIds().contains(PICK), s.devMarketIds().toString());
+            s.devTab(2);
+        });
+        afterRecipe(mc -> { });
     }
 
     private static void cleanFiles(Minecraft mc) {

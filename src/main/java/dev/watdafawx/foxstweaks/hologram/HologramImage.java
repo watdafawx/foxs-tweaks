@@ -61,6 +61,9 @@ public record HologramImage(float width, float height, Billboard billboard, bool
      */
     public static volatile ToDoubleFunction<String> aspectLookup;
 
+    /** Bumped by the client asset store whenever a newly decoded image learns its aspect ratio. */
+    public static volatile int aspectVersion;
+
     public HologramImage {
         width = Mth.clamp(finite(width, 1.0F), MIN_SIZE, MAX_SIZE);
         height = finite(height, 0.0F) <= 0.0F ? 0.0F : Mth.clamp(height, MIN_SIZE, MAX_SIZE);

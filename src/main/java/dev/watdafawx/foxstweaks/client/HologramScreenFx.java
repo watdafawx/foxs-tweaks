@@ -56,7 +56,21 @@ public final class HologramScreenFx {
     private static final org.slf4j.Logger LOGGER = com.mojang.logging.LogUtils.getLogger();
 
     private static final List<Fx> PENDING = new ArrayList<>();
+    private static final java.util.Map<HologramLayer, HologramLens.Params> PARAMS_CACHE = new java.util.IdentityHashMap<>();
+    private static final Vector3f TMP_SCALE = new Vector3f();
+    private static final Vector4f TMP_V4 = new Vector4f();
+    private static final int[] PREV_VIEWPORT = new int[4];
+    private static final java.nio.ByteBuffer COLOR_MASK_BUF = org.lwjgl.BufferUtils.createByteBuffer(16);
+    private static final String[] U_LENS_A = { "LensA0", "LensA1", "LensA2", "LensA3" };
+    private static final String[] U_LENS_B = { "LensB0", "LensB1", "LensB2", "LensB3" };
+    private static final String[] U_LENS_C = { "LensC0", "LensC1", "LensC2", "LensC3" };
+    private static final String[] U_LENS_D = { "LensD0", "LensD1", "LensD2", "LensD3" };
+    private static final String[] U_LENS_E = { "LensE0", "LensE1", "LensE2", "LensE3" };
     private static boolean collecting;
+
+    static void clearLayerCache() {
+        PARAMS_CACHE.clear();
+    }
     @Nullable
     private static ShaderInstance shader;
     @Nullable
@@ -157,20 +171,22 @@ public final class HologramScreenFx {
         if (!Double.isNaN(devSeconds))
             seconds = devSeconds;
         Vector3f c = pose.transformPosition(new Vector3f(0.0F, 0.5F, 0.0F));
-        Vector3f s = pose.getScale(new Vector3f());
+        Vector3f s = pose.getScale(TMP_SCALE);
         float scale = (s.x + s.y + s.z) / 3.0F;
         if (!(scale > 1.0E-4F) || !Float.isFinite(c.x + c.y + c.z))
             return;
         HologramLayer.Kind kind = layer.kind();
-        int style = Math.max(0, HologramLens.styles(kind).indexOf(layer.id()));
-        float speed = HologramLens.get(layer, HologramLens.SPEED);
-        float rot = HologramLens.get(layer, HologramLens.ROT);
-        float time = (float) ((seconds * speed) % 3600.0);
-        float phase = (float) ((seconds * rot) % (Math.PI * 2000.0)) + (float) Math.toRadians(spinDegrees);
-        PENDING.add(new Fx(kind, style, c, HologramLens.get(layer, HologramLens.CORE) * scale,
-                HologramLens.field(layer) * scale, HologramLens.get(layer, HologramLens.STRENGTH),
-                HologramLens.get(layer, HologramLens.HALO), HologramLens.color(layer),
-                Math.max(-1.0F, Math.min(1.0F, rot * 0.25F)), phase, time, HologramLens.get(layer, HologramLens.PULSE), alpha, HologramLens.get(layer, HologramLens.COUNT)));
+        HologramLens.Params p = PARAMS_CACHE.get(layer);
+        if (p == null) {
+            if (PARAMS_CACHE.size() >= 128)
+                PARAMS_CACHE.clear();
+            p = HologramLens.Params.of(layer);
+            PARAMS_CACHE.put(layer, p);
+        }
+        float time = (float) ((seconds * p.speed()) % 3600.0);
+        float phase = (float) ((seconds * p.rot()) % (Math.PI * 2000.0)) + (float) Math.toRadians(spinDegrees);
+        PENDING.add(new Fx(kind, p.style(), c, p.core() * scale, p.field() * scale, p.strength(),
+                p.halo(), p.color(), Math.max(-1.0F, Math.min(1.0F, p.rot() * 0.25F)), phase, time, p.pulse(), alpha, p.count()));
     }
 
     public static void onRenderLevel(RenderLevelStageEvent event) {
@@ -204,8 +220,8 @@ public final class HologramScreenFx {
         // Project each effect; keep the nearest MAX that touch the screen.
         record Placed(Fx fx, float px, float py, float corePx, float fieldPx, float dist) {
         }
-        List<Placed> placed = new ArrayList<>();
-        Vector4f v = new Vector4f();
+        List<Placed> placed = new ArrayList<>(Math.min(PENDING.size(), MAX));
+        Vector4f v = TMP_V4;
         float focal = proj.m11() * h * 0.5F;
         for (Fx fx : PENDING) {
             v.set(fx.centre(), 1.0F).mul(view);
@@ -269,15 +285,18 @@ public final class HologramScreenFx {
         // GlStateManager caches can be stale when another renderer called GL directly.
         int prevRead = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
         int prevDraw = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
-        int[] prevViewport = new int[4];
+        int[] prevViewport = PREV_VIEWPORT;
         GL11.glGetIntegerv(GL11.GL_VIEWPORT, prevViewport);
         boolean prevDepthTest = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
         boolean prevDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
         boolean prevBlend = GL11.glIsEnabled(GL11.GL_BLEND);
         boolean prevCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
-        java.nio.ByteBuffer mask = org.lwjgl.BufferUtils.createByteBuffer(16);
-        GL11.glGetBooleanv(GL11.GL_COLOR_WRITEMASK, mask);
-        boolean[] prevColorMask = { mask.get(0) != 0, mask.get(1) != 0, mask.get(2) != 0, mask.get(3) != 0 };
+        COLOR_MASK_BUF.clear();
+        GL11.glGetBooleanv(GL11.GL_COLOR_WRITEMASK, COLOR_MASK_BUF);
+        boolean prevColorR = COLOR_MASK_BUF.get(0) != 0;
+        boolean prevColorG = COLOR_MASK_BUF.get(1) != 0;
+        boolean prevColorB = COLOR_MASK_BUF.get(2) != 0;
+        boolean prevColorA = COLOR_MASK_BUF.get(3) != 0;
         ShaderInstance prevShader = RenderSystem.getShader();
 
         try {
@@ -330,19 +349,19 @@ public final class HologramScreenFx {
             sh.safeGetUniform("LensCount").set(placed.size());
             for (int i = 0; i < MAX; i++) {
                 if (i >= placed.size()) {
-                    sh.safeGetUniform("LensA" + i).set(0.0F, 0.0F, 0.0F, 0.0F);
+                    sh.safeGetUniform(U_LENS_A[i]).set(0.0F, 0.0F, 0.0F, 0.0F);
                     continue;
                 }
                 Placed p = placed.get(i);
                 Fx fx = p.fx();
                 // Shader kind index: 0 lens, 1 ripple, 2 haze, 3 vortex ... 10 pixelate, 11 shimmer ... 17 vhs (enum order from LENS on).
                 int kind = fx.kind().ordinal() - HologramLayer.Kind.LENS.ordinal();
-                sh.safeGetUniform("LensA" + i).set(p.px(), p.py(), p.corePx(), p.fieldPx());
-                sh.safeGetUniform("LensB" + i).set(fx.strength(), fx.halo(), p.dist(), (float) (kind * 8 + fx.style()));
-                sh.safeGetUniform("LensC" + i).set((fx.color() >> 16 & 0xFF) / 255.0F, (fx.color() >> 8 & 0xFF) / 255.0F,
+                sh.safeGetUniform(U_LENS_A[i]).set(p.px(), p.py(), p.corePx(), p.fieldPx());
+                sh.safeGetUniform(U_LENS_B[i]).set(fx.strength(), fx.halo(), p.dist(), (float) (kind * 8 + fx.style()));
+                sh.safeGetUniform(U_LENS_C[i]).set((fx.color() >> 16 & 0xFF) / 255.0F, (fx.color() >> 8 & 0xFF) / 255.0F,
                         (fx.color() & 0xFF) / 255.0F, fx.phase());
-                sh.safeGetUniform("LensD" + i).set(fx.time(), fx.pulse(), fx.alpha(), fx.field());
-                sh.safeGetUniform("LensE" + i).set(fx.twist(), fx.count(), 0.0F, 0.0F);
+                sh.safeGetUniform(U_LENS_D[i]).set(fx.time(), fx.pulse(), fx.alpha(), fx.field());
+                sh.safeGetUniform(U_LENS_E[i]).set(fx.twist(), fx.count(), 0.0F, 0.0F);
             }
 
             // Through RenderSystem (keeps its caches right) and raw GL (a stale cache would skip the call).
@@ -387,7 +406,7 @@ public final class HologramScreenFx {
                 RenderSystem.enableCull();
             else
                 RenderSystem.disableCull();
-            RenderSystem.colorMask(prevColorMask[0], prevColorMask[1], prevColorMask[2], prevColorMask[3]);
+            RenderSystem.colorMask(prevColorR, prevColorG, prevColorB, prevColorA);
             if (prevShader != null)
                 RenderSystem.setShader(() -> prevShader);
             int errors = 0;

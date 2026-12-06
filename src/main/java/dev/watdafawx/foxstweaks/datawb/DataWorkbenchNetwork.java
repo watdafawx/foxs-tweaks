@@ -564,13 +564,48 @@ public final class DataWorkbenchNetwork {
             return;
         }
 
-        DataWorkbench.reload(server).whenComplete((v, e) -> server.execute(() -> {
+        // Edits that arrive while a reload is pending (or running) share the next one instead of each paying for
+        // its own: a reload in a big pack takes long, and a burst of edits (a few tags, a recipe, a crop) is common.
+        reloadWaiters.add(e -> {
             if (e == null)
                 pendingFor = null;
 
             if (!player.hasDisconnected())
                 done.accept(e == null, e == null ? " and reloaded" : ", but the reload failed (see server log)");
-        }));
+        });
+        scheduleBatchedReload(server);
+    }
+
+    // Server thread only.
+    private static final java.util.List<java.util.function.Consumer<Throwable>> reloadWaiters = new java.util.ArrayList<>();
+    private static boolean reloadScheduled;
+
+    private static void scheduleBatchedReload(net.minecraft.server.MinecraftServer server) {
+        if (reloadScheduled)
+            return;
+
+        reloadScheduled = true;
+        // The debounce window: more edits can join until it closes.
+        java.util.concurrent.CompletableFuture.delayedExecutor(1500, java.util.concurrent.TimeUnit.MILLISECONDS, server)
+                .execute(() -> runBatchedReload(server));
+    }
+
+    private static void runBatchedReload(net.minecraft.server.MinecraftServer server) {
+        if (DataWorkbench.isReloading()) {
+            // An edit written during a running reload may have missed it: wait, then reload again for the batch.
+            java.util.concurrent.CompletableFuture.delayedExecutor(1000, java.util.concurrent.TimeUnit.MILLISECONDS, server)
+                    .execute(() -> runBatchedReload(server));
+            return;
+        }
+
+        reloadScheduled = false;
+        var batch = new java.util.ArrayList<>(reloadWaiters);
+        reloadWaiters.clear();
+
+        if (batch.isEmpty())
+            return;
+
+        DataWorkbench.reload(server).whenComplete((v, e) -> server.execute(() -> batch.forEach(w -> w.accept(e))));
     }
 
     /** A chat line with a clickable /reload, so the reminder survives closing the screen. */
@@ -650,7 +685,7 @@ public final class DataWorkbenchNetwork {
             out.addProperty("error", "Farming for Blockheads is not installed on the server.");
         }
         else
-            out = MarketWorkbench.list(player.server, text(body, "mode"), text(body, "query"));
+            out = MarketWorkbench.list(player.server, text(body, "mode"), text(body, "query"), anyQuery(body));
 
         out.addProperty("permitted", DataWorkbench.mayEdit(player));
         DataWorkbench.addTargets(out);
@@ -659,6 +694,34 @@ public final class DataWorkbenchNetwork {
             outcome.entrySet().forEach(e -> out.add(e.getKey(), e.getValue()));
 
         send(player, out);
+    }
+
+    /**
+     * The Any scope's search from a market body ({@code scope: "any"}, {@code query}, {@code extra}: ids the client matched by
+     * display name, {@code limit}, {@code first}), or null for the Plants scope.
+     */
+    private static MarketWorkbench.AnyQuery anyQuery(JsonObject body) {
+        if (!"any".equals(text(body, "scope")))
+            return null;
+
+        java.util.Set<net.minecraft.world.item.Item> extra = new java.util.HashSet<>();
+
+        if (body.has("extra") && body.get("extra").isJsonArray())
+            for (var e : body.getAsJsonArray("extra")) {
+                if (extra.size() >= 400)
+                    break;
+
+                ResourceLocation id = e.isJsonPrimitive() ? ResourceLocation.tryParse(e.getAsString()) : null;
+
+                if (id != null && net.minecraft.core.registries.BuiltInRegistries.ITEM.containsKey(id))
+                    extra.add(net.minecraft.core.registries.BuiltInRegistries.ITEM.get(id));
+            }
+
+        int limit = body.has("limit") && body.get("limit").isJsonPrimitive() ? body.get("limit").getAsInt() : MarketWorkbench.PAGE;
+        ResourceLocation firstId = ResourceLocation.tryParse(text(body, "first"));
+        net.minecraft.world.item.Item first = firstId != null && net.minecraft.core.registries.BuiltInRegistries.ITEM.containsKey(firstId)
+                ? net.minecraft.core.registries.BuiltInRegistries.ITEM.get(firstId) : null;
+        return new MarketWorkbench.AnyQuery(text(body, "query"), extra, Math.max(1, Math.min(MarketWorkbench.MAX_LIMIT, limit)), first);
     }
 
     private static void marketFail(ServerPlayer player, JsonObject body, String message) {
@@ -734,7 +797,10 @@ public final class DataWorkbenchNetwork {
         java.util.List<net.minecraft.world.item.Item> items = new java.util.ArrayList<>();
 
         if (body.has("all") && body.get("all").isJsonPrimitive() && body.get("all").getAsBoolean())
-            items.addAll(MarketWorkbench.unsold(server, text(body, "query")));
+            {
+            var any = anyQuery(body);
+            items.addAll(any == null ? MarketWorkbench.unsold(server, text(body, "query")) : MarketWorkbench.unsoldAny(server, any));
+        }
         else if (body.has("items") && body.get("items").isJsonArray()) {
             for (var e : body.getAsJsonArray("items")) {
                 ResourceLocation id = e.isJsonPrimitive() ? ResourceLocation.tryParse(e.getAsString()) : null;

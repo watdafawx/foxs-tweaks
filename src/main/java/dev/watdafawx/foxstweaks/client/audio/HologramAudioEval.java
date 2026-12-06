@@ -98,7 +98,9 @@ public final class HologramAudioEval {
     private static final Props PROPS = new Props();
     private static final float[][] SIG = new float[HologramAudioMod.Source.values().length][5];
     private static final long[] SIG_AT = new long[HologramAudioMod.Source.values().length];
+    @Nullable
     private static Vec3 at = Vec3.ZERO;
+    private static double atX, atY, atZ;
     private static long frame;
     private static long lastPrune;
 
@@ -108,19 +110,36 @@ public final class HologramAudioEval {
     /** Where the hologram being drawn listens from; resets the per-frame signal cache. */
     public static void begin(Vec3 center) {
         at = center;
+        atX = center.x;
+        atY = center.y;
+        atZ = center.z;
+        frame++;
+    }
+
+    /** Allocation-free overload: only constructs a {@link Vec3} if an audio modulation actually reads it. */
+    public static void begin(double x, double y, double z) {
+        at = null;
+        atX = x;
+        atY = y;
+        atZ = z;
         frame++;
     }
 
     /** Where the hologram being drawn listens from (set by {@link #begin}). */
     public static Vec3 listenAt() {
-        return at;
+        Vec3 v = at;
+        if (v == null) {
+            v = new Vec3(atX, atY, atZ);
+            at = v;
+        }
+        return v;
     }
 
     private static float signal(HologramAudioMod mod) {
         int s = mod.source().ordinal();
         if (SIG_AT[s] != frame) {
             SIG_AT[s] = frame;
-            AudioHub.sample(mod.source(), at, SIG[s]);
+            AudioHub.sample(mod.source(), listenAt(), SIG[s]);
         }
         return SIG[s][mod.signal().ordinal()];
     }

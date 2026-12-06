@@ -119,27 +119,82 @@ public final class HologramLens {
         return s.contains(k) ? k : s.getFirst();
     }
 
+    private static final float[] DEF_RIPPLE = {0.0F, 3.0F, 1.0F, 0.6F, 0.0F, 0.0F, 1.0F, 0.0F};
+    private static final float[] DEF_HAZE = {0.0F, 1.2F, 1.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F};
+    private static final float[] DEF_VORTEX = {0.0F, 1.6F, 1.0F, 0.4F, 0.0F, 0.0F, 1.0F, 3.0F};
+    private static final float[] DEF_CHROMA = {0.0F, 1.4F, 1.0F, 0.0F, 0.0F, 0.0F, 1.0F, 8.0F};
+    private static final float[] DEF_GLITCH = {0.0F, 1.4F, 1.0F, 0.0F, 0.0F, 0.0F, 1.0F, 12.0F};
+    private static final float[] DEF_ZOOM = {0.0F, 1.8F, 1.0F, 0.3F, 0.0F, 0.0F, 1.0F, 10.0F};
+    private static final float[] DEF_FROST = {0.0F, 1.4F, 1.0F, 0.3F, 0.0F, 0.0F, 1.0F, 6.0F};
+    private static final float[] DEF_TINT = {0.0F, 1.6F, 1.0F, 0.0F, 0.0F, 0.0F, 1.0F, 32.0F};
+    private static final float[] DEF_KALEIDO = {0.0F, 1.4F, 1.0F, 1.0F, 0.4F, 0.0F, 1.0F, 6.0F};
+    private static final float[] DEF_PIXELATE = {0.0F, 1.4F, 1.0F, 0.0F, 0.0F, 0.0F, 1.0F, 16.0F};
+    private static final float[] DEF_SHIMMER = {0.0F, 1.6F, 1.0F, 0.3F, 0.0F, 0.0F, 1.0F, 8.0F};
+    private static final float[] DEF_CAUSTICS = {0.0F, 2.0F, 1.0F, 0.8F, 0.0F, 0.0F, 1.0F, 8.0F};
+    private static final float[] DEF_SCANNER = {0.0F, 2.0F, 1.0F, 0.8F, 0.0F, 0.0F, 1.0F, 6.0F};
+    private static final float[] DEF_RAIN = {0.0F, 1.6F, 1.0F, 0.3F, 0.0F, 0.0F, 1.0F, 10.0F};
+    private static final float[] DEF_SHIELD = {0.0F, 2.0F, 1.0F, 1.0F, 0.0F, 0.0F, 1.0F, 8.0F};
+    private static final float[] DEF_LIGHTNING = {0.0F, 2.5F, 1.0F, 0.6F, 0.0F, 0.0F, 1.0F, 6.0F};
+    private static final float[] DEF_VHS = {0.0F, 1.6F, 1.0F, 0.5F, 0.0F, 0.0F, 1.0F, 8.0F};
+    private static final float[] DEF_LENS = {0.35F, 1.6F, 1.0F, 1.0F, 0.3F, 0.0F, 1.0F, 0.0F};
+
+    private static final float[] RNG_CORE = {0.0F, 4.0F};
+    private static final float[] RNG_FIELD = {0.2F, 12.0F};
+    private static final float[] RNG_STRENGTH = {0.0F, 3.0F};
+    private static final float[] RNG_HALO = {0.0F, 3.0F};
+    private static final float[] RNG_ROT = {-4.0F, 4.0F};
+    private static final float[] RNG_PULSE = {0.0F, 1.0F};
+    private static final float[] RNG_SPEED = {0.05F, 4.0F};
+    private static final float[] RNG_COUNT = {1.0F, 48.0F};
+    private static final float[] RNG_UNIT = {0.0F, 1.0F};
+    private static final float[] RNG_COUNT_VORTEX = {1.0F, 8.0F};
+    private static final float[] RNG_COUNT_CHROMA = {2.0F, 24.0F};
+    private static final float[] RNG_COUNT_GLITCH = {2.0F, 48.0F};
+    private static final float[] RNG_COUNT_ZOOM = {4.0F, 16.0F};
+    private static final float[] RNG_COUNT_FROST = {2.0F, 16.0F};
+    private static final float[] RNG_COUNT_TINT = {2.0F, 32.0F};
+    private static final float[] RNG_COUNT_KALEIDO = {2.0F, 16.0F};
+    private static final float[] RNG_COUNT_PIXELATE = {4.0F, 48.0F};
+    private static final float[] RNG_COUNT_SHIMMER = {2.0F, 24.0F};
+    private static final float[] RNG_COUNT_CAUSTICS = {3.0F, 24.0F};
+    private static final float[] RNG_COUNT_SCANNER = {1.0F, 16.0F};
+    private static final float[] RNG_COUNT_RAIN = {4.0F, 24.0F};
+    private static final float[] RNG_COUNT_LIGHTNING = {2.0F, 16.0F};
+
+    /** Parsed screen-effect settings for one layer, cached so the render loop avoids per-frame string parsing. */
+    public record Params(int style, float core, float field, float strength, float halo, int color,
+                         float rot, float pulse, float speed, float count) {
+        public static Params of(HologramLayer layer) {
+            HologramLayer.Kind kind = layer.kind();
+            int style = Math.max(0, styles(kind).indexOf(layer.id()));
+            float core = get(layer, CORE);
+            float field = Math.max(get(layer, FIELD), core * 1.6F);
+            return new Params(style, core, field, get(layer, STRENGTH), get(layer, HALO),
+                    HologramLens.color(layer), get(layer, ROT), get(layer, PULSE), get(layer, SPEED), get(layer, COUNT));
+        }
+    }
+
     /** Defaults per kind: {@code {core, field, strength, halo, rot, pulse, speed, count}}. */
     private static float[] defaults(HologramLayer.Kind kind) {
         return switch (kind) {
-            case RIPPLE -> new float[] {0.0F, 3.0F, 1.0F, 0.6F, 0.0F, 0.0F, 1.0F, 0.0F};
-            case HAZE -> new float[] {0.0F, 1.2F, 1.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F};
-            case VORTEX -> new float[] {0.0F, 1.6F, 1.0F, 0.4F, 0.0F, 0.0F, 1.0F, 3.0F};
-            case CHROMA -> new float[] {0.0F, 1.4F, 1.0F, 0.0F, 0.0F, 0.0F, 1.0F, 8.0F};
-            case GLITCH -> new float[] {0.0F, 1.4F, 1.0F, 0.0F, 0.0F, 0.0F, 1.0F, 12.0F};
-            case ZOOM -> new float[] {0.0F, 1.8F, 1.0F, 0.3F, 0.0F, 0.0F, 1.0F, 10.0F};
-            case FROST -> new float[] {0.0F, 1.4F, 1.0F, 0.3F, 0.0F, 0.0F, 1.0F, 6.0F};
-            case TINT -> new float[] {0.0F, 1.6F, 1.0F, 0.0F, 0.0F, 0.0F, 1.0F, 32.0F};
-            case KALEIDO -> new float[] {0.0F, 1.4F, 1.0F, 1.0F, 0.4F, 0.0F, 1.0F, 6.0F};
-            case PIXELATE -> new float[] {0.0F, 1.4F, 1.0F, 0.0F, 0.0F, 0.0F, 1.0F, 16.0F};
-            case SHIMMER -> new float[] {0.0F, 1.6F, 1.0F, 0.3F, 0.0F, 0.0F, 1.0F, 8.0F};
-            case CAUSTICS -> new float[] {0.0F, 2.0F, 1.0F, 0.8F, 0.0F, 0.0F, 1.0F, 8.0F};
-            case SCANNER -> new float[] {0.0F, 2.0F, 1.0F, 0.8F, 0.0F, 0.0F, 1.0F, 6.0F};
-            case RAIN -> new float[] {0.0F, 1.6F, 1.0F, 0.3F, 0.0F, 0.0F, 1.0F, 10.0F};
-            case SHIELD -> new float[] {0.0F, 2.0F, 1.0F, 1.0F, 0.0F, 0.0F, 1.0F, 8.0F};
-            case LIGHTNING -> new float[] {0.0F, 2.5F, 1.0F, 0.6F, 0.0F, 0.0F, 1.0F, 6.0F};
-            case VHS -> new float[] {0.0F, 1.6F, 1.0F, 0.5F, 0.0F, 0.0F, 1.0F, 8.0F};
-            default -> new float[] {0.35F, 1.6F, 1.0F, 1.0F, 0.3F, 0.0F, 1.0F, 0.0F};
+            case RIPPLE -> DEF_RIPPLE;
+            case HAZE -> DEF_HAZE;
+            case VORTEX -> DEF_VORTEX;
+            case CHROMA -> DEF_CHROMA;
+            case GLITCH -> DEF_GLITCH;
+            case ZOOM -> DEF_ZOOM;
+            case FROST -> DEF_FROST;
+            case TINT -> DEF_TINT;
+            case KALEIDO -> DEF_KALEIDO;
+            case PIXELATE -> DEF_PIXELATE;
+            case SHIMMER -> DEF_SHIMMER;
+            case CAUSTICS -> DEF_CAUSTICS;
+            case SCANNER -> DEF_SCANNER;
+            case RAIN -> DEF_RAIN;
+            case SHIELD -> DEF_SHIELD;
+            case LIGHTNING -> DEF_LIGHTNING;
+            case VHS -> DEF_VHS;
+            default -> DEF_LENS;
         };
     }
 
@@ -166,15 +221,15 @@ public final class HologramLens {
     /** Range of each numeric setting: {@code {min, max}}. Shared by the clamp and the Creator sliders. */
     public static float[] range(String key) {
         return switch (key) {
-            case CORE -> new float[] {0.0F, 4.0F};
-            case FIELD -> new float[] {0.2F, 12.0F};
-            case STRENGTH -> new float[] {0.0F, 3.0F};
-            case HALO -> new float[] {0.0F, 3.0F};
-            case ROT -> new float[] {-4.0F, 4.0F};
-            case PULSE -> new float[] {0.0F, 1.0F};
-            case SPEED -> new float[] {0.05F, 4.0F};
-            case COUNT -> new float[] {1.0F, 48.0F};
-            default -> new float[] {0.0F, 1.0F};
+            case CORE -> RNG_CORE;
+            case FIELD -> RNG_FIELD;
+            case STRENGTH -> RNG_STRENGTH;
+            case HALO -> RNG_HALO;
+            case ROT -> RNG_ROT;
+            case PULSE -> RNG_PULSE;
+            case SPEED -> RNG_SPEED;
+            case COUNT -> RNG_COUNT;
+            default -> RNG_UNIT;
         };
     }
 
@@ -183,20 +238,20 @@ public final class HologramLens {
         if (!COUNT.equals(key))
             return range(key);
         return switch (kind) {
-            case VORTEX -> new float[] {1.0F, 8.0F};
-            case CHROMA -> new float[] {2.0F, 24.0F};
-            case GLITCH -> new float[] {2.0F, 48.0F};
-            case ZOOM -> new float[] {4.0F, 16.0F};
-            case FROST -> new float[] {2.0F, 16.0F};
-            case TINT -> new float[] {2.0F, 32.0F};
-            case KALEIDO -> new float[] {2.0F, 16.0F};
-            case PIXELATE -> new float[] {4.0F, 48.0F};
-            case SHIMMER, VHS -> new float[] {2.0F, 24.0F};
-            case CAUSTICS -> new float[] {3.0F, 24.0F};
-            case SCANNER -> new float[] {1.0F, 16.0F};
-            case RAIN, SHIELD -> new float[] {4.0F, 24.0F};
-            case LIGHTNING -> new float[] {2.0F, 16.0F};
-            default -> range(key);
+            case VORTEX -> RNG_COUNT_VORTEX;
+            case CHROMA -> RNG_COUNT_CHROMA;
+            case GLITCH -> RNG_COUNT_GLITCH;
+            case ZOOM -> RNG_COUNT_ZOOM;
+            case FROST -> RNG_COUNT_FROST;
+            case TINT -> RNG_COUNT_TINT;
+            case KALEIDO -> RNG_COUNT_KALEIDO;
+            case PIXELATE -> RNG_COUNT_PIXELATE;
+            case SHIMMER, VHS -> RNG_COUNT_SHIMMER;
+            case CAUSTICS -> RNG_COUNT_CAUSTICS;
+            case SCANNER -> RNG_COUNT_SCANNER;
+            case RAIN, SHIELD -> RNG_COUNT_RAIN;
+            case LIGHTNING -> RNG_COUNT_LIGHTNING;
+            default -> RNG_COUNT;
         };
     }
 

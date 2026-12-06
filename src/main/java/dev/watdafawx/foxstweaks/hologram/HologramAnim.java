@@ -49,12 +49,13 @@ public final class HologramAnim {
      * Computed transform for the 6 Walk-in Reveal styles at progress {@code p} in 0..1.
      */
     public record RevealPose(float sx, float sy, float sz, float dy, float spinY, float glitchX) {
+        public static final RevealPose NONE = new RevealPose(1.0F, 1.0F, 1.0F, 0.0F, 0.0F, 0.0F);
     }
 
     public static RevealPose revealPose(int style, float progress, double seconds) {
         float p = Mth.clamp(progress, 0.0F, 1.0F);
         if (p >= 0.999F)
-            return new RevealPose(1.0F, 1.0F, 1.0F, 0.0F, 0.0F, 0.0F);
+            return RevealPose.NONE;
         float e = ease(p);
         return switch (style) {
             case HologramSpec.REVEAL_POP -> {
@@ -348,6 +349,200 @@ public final class HologramAnim {
     @Nullable
     public static HologramEffect tint(List<HologramEffect> effects) {
         return firstOf(effects, HologramEffect.Type.TINT);
+    }
+
+    /** Reusable single-pass result for the render loop (avoids 8 separate scans + per-frame Motion allocation). */
+    public static final class EvalResult {
+        public float jump;
+        public float glitchX;
+        public float glitchZ;
+        public float tremor;
+        public float wobbleY;
+        public float wobbleXZ;
+        public float dx;
+        public float dy;
+        public float dz;
+        public float rx;
+        public float ry;
+        public float rz;
+        public float scale;
+        public boolean hasGradient;
+
+        public void reset() {
+            this.jump = 0.0F;
+            this.glitchX = 0.0F;
+            this.glitchZ = 0.0F;
+            this.tremor = 0.0F;
+            this.wobbleY = 1.0F;
+            this.wobbleXZ = 1.0F;
+            this.dx = 0.0F;
+            this.dy = 0.0F;
+            this.dz = 0.0F;
+            this.rx = 0.0F;
+            this.ry = 0.0F;
+            this.rz = 0.0F;
+            this.scale = 1.0F;
+            this.hasGradient = false;
+        }
+    }
+
+    /**
+     * Evaluates flicker/glitch hide, jump, glitch offset, tremor, wobble, gradient presence and all motion effects in
+     * one allocation-free pass. Returns {@code true} when hidden by FLICKER or GLITCH.
+     */
+    public static boolean evalAll(List<HologramEffect> effects, double seconds, EvalResult out) {
+        out.reset();
+        int n = effects.size();
+        if (n == 0)
+            return false;
+
+        float jump = 0.0F, glitchX = 0.0F, glitchZ = 0.0F, tremor = 0.0F, wobbleY = 1.0F;
+        float dx = 0.0F, dy = 0.0F, dz = 0.0F, rx = 0.0F, ry = 0.0F, rz = 0.0F, scale = 1.0F;
+        boolean hasGrad = false;
+
+        for (int i = 0; i < n; i++) {
+            HologramEffect effect = effects.get(i);
+            HologramEffect.Type type = effect.type();
+            switch (type) {
+                case FLICKER -> {
+                    float shake = wave(seconds, effect.speed(), 0.11);
+                    if (shake < -1.0F + effect.strength() * 1.2F)
+                        return true;
+                }
+                case GLITCH -> {
+                    float burst = glitchBurst(seconds, effect.speed());
+                    if (burst > 0.92F && effect.strength() > 0.6F)
+                        return true;
+                    if (burst > 0.01F) {
+                        glitchX += Math.signum(wave(seconds, effect.speed() * 11.0F, 0.19)) * burst * 0.28F * effect.strength();
+                        glitchZ += wave(seconds, effect.speed() * 13.0F, 0.63) * burst * 0.22F * effect.strength();
+                    }
+                }
+                case TREMOR -> tremor += wave(seconds, effect.speed(), 0.37) * 5.0F * effect.strength();
+                case WOBBLE -> wobbleY += wave(seconds, effect.speed(), 0.71) * 0.14F * effect.strength();
+                case JUMP -> {
+                    double t = (seconds * effect.speed()) % 1000.0;
+                    float snap = (float) (t - Math.floor(t));
+                    if (snap >= 0.45F)
+                        jump += effect.strength() * 0.45F;
+                }
+                case GRADIENT -> {
+                    if (effect.strength() > 0.001F)
+                        hasGrad = true;
+                }
+                case SPIN -> {
+                    float angle = (float) ((seconds * effect.strength() + effect.phase() * 360.0) % 360.0);
+                    switch (effect.axis()) {
+                        case HologramSpec.AXIS_X -> rx += angle;
+                        case HologramSpec.AXIS_Z -> rz += angle;
+                        default -> ry += angle;
+                    }
+                }
+                case SWAY -> {
+                    double cycles = seconds * effect.speed() + effect.phase();
+                    double frac = cycles - Math.floor(cycles);
+                    float angle = effect.strength() * (float) Math.sin(frac * (Math.PI * 2.0));
+                    switch (effect.axis()) {
+                        case HologramSpec.AXIS_X -> rx += angle;
+                        case HologramSpec.AXIS_Z -> rz += angle;
+                        default -> ry += angle;
+                    }
+                }
+                case FLIP -> {
+                    double cycles = seconds * effect.speed() + effect.phase();
+                    double frac = cycles - Math.floor(cycles);
+                    float angle = effect.strength() * ease((float) (frac / 0.4));
+                    switch (effect.axis()) {
+                        case HologramSpec.AXIS_X -> rx += angle;
+                        case HologramSpec.AXIS_Z -> rz += angle;
+                        default -> ry += angle;
+                    }
+                }
+                case BOB -> {
+                    double cycles = seconds * effect.speed() + effect.phase();
+                    double frac = cycles - Math.floor(cycles);
+                    float d = effect.strength() * (float) Math.sin(frac * (Math.PI * 2.0));
+                    switch (effect.axis()) {
+                        case HologramSpec.AXIS_X -> dx += d;
+                        case HologramSpec.AXIS_Z -> dz += d;
+                        default -> dy += d;
+                    }
+                }
+                case SLIDE -> {
+                    double cycles = seconds * effect.speed() + effect.phase();
+                    double frac = cycles - Math.floor(cycles);
+                    float tri = (float) (1.0 - 4.0 * Math.abs(frac - 0.5)) * -1.0F;
+                    float d = effect.strength() * (ease((tri + 1.0F) * 0.5F) * 2.0F - 1.0F);
+                    switch (effect.axis()) {
+                        case HologramSpec.AXIS_X -> dx += d;
+                        case HologramSpec.AXIS_Z -> dz += d;
+                        default -> dy += d;
+                    }
+                }
+                case BOUNCE -> {
+                    double cycles = seconds * effect.speed() + effect.phase();
+                    double frac = cycles - Math.floor(cycles);
+                    float d = effect.strength() * (float) Math.abs(Math.sin(frac * Math.PI));
+                    switch (effect.axis()) {
+                        case HologramSpec.AXIS_X -> dx += d;
+                        case HologramSpec.AXIS_Z -> dz += d;
+                        default -> dy += d;
+                    }
+                }
+                case ORBIT -> {
+                    double cycles = seconds * effect.speed() + effect.phase();
+                    double frac = cycles - Math.floor(cycles);
+                    double rad = frac * (Math.PI * 2.0);
+                    float amount = effect.strength();
+                    float cos = (float) Math.cos(rad) * amount;
+                    float sin = (float) Math.sin(rad) * amount;
+                    switch (effect.axis()) {
+                        case HologramSpec.AXIS_X -> {
+                            dy += cos;
+                            dz += sin;
+                        }
+                        case HologramSpec.AXIS_Z -> {
+                            dx += cos;
+                            dy += sin;
+                        }
+                        default -> {
+                            dx += cos;
+                            dz += sin;
+                        }
+                    }
+                }
+                case BREATHE -> {
+                    double cycles = seconds * effect.speed() + effect.phase();
+                    double frac = cycles - Math.floor(cycles);
+                    scale *= Math.max(0.05F, 1.0F + effect.strength() * (float) Math.sin(frac * (Math.PI * 2.0)));
+                }
+                case HEARTBEAT -> {
+                    double cycles = seconds * effect.speed() + effect.phase();
+                    double frac = cycles - Math.floor(cycles);
+                    float beat = bump(frac, 0.0, 0.16) + 0.7F * bump(frac, 0.24, 0.16);
+                    scale *= Math.max(0.05F, 1.0F + effect.strength() * beat);
+                }
+                default -> {
+                }
+            }
+        }
+
+        wobbleY = Math.max(0.4F, wobbleY);
+        out.jump = jump;
+        out.glitchX = glitchX;
+        out.glitchZ = glitchZ;
+        out.tremor = tremor;
+        out.wobbleY = wobbleY;
+        out.wobbleXZ = wobbleY == 1.0F ? 1.0F : 1.0F / (float) Math.sqrt(wobbleY);
+        out.dx = dx;
+        out.dy = dy;
+        out.dz = dz;
+        out.rx = rx;
+        out.ry = ry;
+        out.rz = rz;
+        out.scale = scale;
+        out.hasGradient = hasGrad;
+        return false;
     }
 
     private HologramAnim() {
