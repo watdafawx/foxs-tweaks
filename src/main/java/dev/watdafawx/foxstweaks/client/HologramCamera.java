@@ -12,7 +12,7 @@ import org.lwjgl.glfw.GLFW;
 /**
  * Detached client-side studio camera active while {@link HologramCreatorScreen} is open.
  *
- * <p>Lets the player fly freely around the hologram (WASD + Space/Shift/Q/E, scroll to dolly,
+ * <p>Lets the player fly freely around the hologram (WASD + Space/E up, Q down, scroll to dolly,
  * right-drag to look, middle-drag to pan) without moving their actual body or breaking server
  * reach/survival limits.
  */
@@ -244,7 +244,7 @@ public final class HologramCamera {
         moveBy(delta);
     }
 
-    /** Called every frame from {@code Camera#setup} to integrate held WASD / Space / Shift smoothly. */
+    /** Called every frame from {@code Camera#setup} to integrate held WASD / Space / Q smoothly. */
     public static void tickFrame() {
         long now = System.nanoTime();
         double dt = lastFrameNanos == 0L ? 0.0 : Math.min(0.1, (now - lastFrameNanos) * 1.0E-9);
@@ -278,8 +278,9 @@ public final class HologramCamera {
         if ((!spaceIsShortcut && GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_SPACE) == GLFW.GLFW_PRESS)
                 || GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_E) == GLFW.GLFW_PRESS)
             vert += 1.0;
-        if (GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_LEFT_SHIFT) == GLFW.GLFW_PRESS
-                || GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_Q) == GLFW.GLFW_PRESS)
+        // Not Shift: it is the fine-step modifier while dragging the gizmo or typing numbers, and holding it
+        // before or after a drag used to drop the camera. Ctrl is out too (editor shortcuts, multi-select).
+        if (GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_Q) == GLFW.GLFW_PRESS)
             vert -= 1.0;
 
         if (fwd == 0.0 && strafe == 0.0 && vert == 0.0)
