@@ -292,11 +292,11 @@ public final class ServerConfig {
     }
 
     public static final ModConfigSpec.BooleanValue ENTITY_MONITOR_ENABLED = BUILDER
-            .comment("Entity Monitor: the 'Open Entity Monitor' key / '/foxstweaks entities' screen that shows how much entities cost per tick, where they are, and removes them.")
+            .comment("Tick Monitor: the 'Open Tick Monitor' key / '/foxstweaks ticks' (or '/foxstweaks entities') screen that profiles server tick phases, entities, block entities and chunks, with Locate/Tp and Kill.")
             .define("entityMonitorEnabled", true);
 
     public static final ModConfigSpec.IntValue ENTITY_MONITOR_PERMISSION = BUILDER
-            .comment("Permission level needed to open the Entity Monitor, remove entities or teleport from it (2 = op / cheats).")
+            .comment("Permission level needed to open the Tick Monitor, highlight, remove entities or teleport from it (2 = op / cheats).")
             .defineInRange("entityMonitorPermission", 2, 0, 4);
 
     static {

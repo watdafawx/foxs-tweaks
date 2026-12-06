@@ -9,11 +9,15 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 
-/** Ways into the Entity Monitor: {@link FoxsTweaksKeys#OPEN_ENTITY_MONITOR} and the client command {@code /foxstweaks entities}. */
+/**
+ * Ways into the Tick Monitor: {@link FoxsTweaksKeys#OPEN_ENTITY_MONITOR} and client commands
+ * {@code /foxstweaks ticks} (and the backwards-compatible alias {@code /foxstweaks entities}), plus {@code clear}
+ * subcommands to dismiss active highlights.
+ */
 @EventBusSubscriber(modid = FoxsTweaks.MODID, value = Dist.CLIENT)
 public final class EntityMonitorKeyHandler {
     /** A command's screen opens a tick later: the chat screen closes itself right after the command runs. */
-    private static boolean pending;
+    private static int pendingTab = -2;
 
     private EntityMonitorKeyHandler() {
     }
@@ -22,9 +26,10 @@ public final class EntityMonitorKeyHandler {
     public static void onClientTick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
 
-        if (pending && mc.screen == null) {
-            pending = false;
-            EntityMonitorScreen.open(null);
+        if (pendingTab != -2 && mc.screen == null) {
+            int tab = pendingTab;
+            pendingTab = -2;
+            EntityMonitorScreen.open(null, tab);
         }
 
         // Dev runs only: a marker file in the game dir opens the screen (a headless-driven client cannot press the key).
@@ -47,9 +52,23 @@ public final class EntityMonitorKeyHandler {
     @SubscribeEvent
     public static void onRegisterClientCommands(RegisterClientCommandsEvent event) {
         event.getDispatcher().register(Commands.literal(FoxsTweaks.MODID)
-                .then(Commands.literal("entities").executes(ctx -> {
-                    pending = true;
-                    return 1;
-                })));
+                .then(Commands.literal("entities")
+                        .executes(ctx -> {
+                            pendingTab = EntityMonitorScreen.TAB_ENTITIES;
+                            return 1;
+                        })
+                        .then(Commands.literal("clear").executes(ctx -> {
+                            TickMonitorHighlight.clear();
+                            return 1;
+                        })))
+                .then(Commands.literal("ticks")
+                        .executes(ctx -> {
+                            pendingTab = -1;
+                            return 1;
+                        })
+                        .then(Commands.literal("clear").executes(ctx -> {
+                            TickMonitorHighlight.clear();
+                            return 1;
+                        }))));
     }
 }
