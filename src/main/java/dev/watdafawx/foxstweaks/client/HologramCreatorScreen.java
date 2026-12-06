@@ -557,7 +557,7 @@ public final class HologramCreatorScreen extends Screen {
                     new Shortcut("Esc while dragging", "Cancel the drag"))),
             new ShortcutGroup("Camera", List.of(
                     new Shortcut("W A S D", "Fly the editor camera"),
-                    new Shortcut("Space or E / Q", "Up / down (Space is play/pause while the timeline is open)"),
+                    new Shortcut("Space or E / Shift or Q", "Up / down (Space is play/pause while the timeline is open)"),
                     new Shortcut("Alt", "Fly faster"),
                     new Shortcut("Ctrl", "Holding Ctrl stops flying, so Ctrl shortcuts do not move you"),
                     new Shortcut("Drag in the world", "Look around"),
@@ -766,6 +766,7 @@ public final class HologramCreatorScreen extends Screen {
                 || this.editor.creatorGizmoDragging() || insidePanels(mx, my) || modalUp() || this.lookSearch.isFocused()
                 || this.fontSearch.isFocused() || this.fxSearch.isFocused());
         HologramCamera.setSpaceIsShortcut(this.tlOpen);
+        HologramCamera.setGizmoHover(this.editor.creatorGizmoHovering());
         renderBackground(g, mx, my, pt);
         renderSimple(g, mx, my, pt);
     }

@@ -12,7 +12,7 @@ import org.lwjgl.glfw.GLFW;
 /**
  * Detached client-side studio camera active while {@link HologramCreatorScreen} is open.
  *
- * <p>Lets the player fly freely around the hologram (WASD + Space/E up, Q down, scroll to dolly,
+ * <p>Lets the player fly freely around the hologram (WASD + Space/E up, Shift/Q down, scroll to dolly,
  * right-drag to look, middle-drag to pan) without moving their actual body or breaking server
  * reach/survival limits.
  */
@@ -27,6 +27,9 @@ public final class HologramCamera {
     private static float pitch;
     private static long lastFrameNanos;
     private static boolean movementBlocked;
+    private static boolean gizmoHover;
+    /** Shift went down while a drag, panel or handle owned it: it stays theirs until released. */
+    private static boolean shiftClaimed;
     /** Space plays/pauses the timeline while its strip is open, so it does not also lift the camera. */
     private static boolean spaceIsShortcut;
 
@@ -44,6 +47,8 @@ public final class HologramCamera {
         lastFrameNanos = System.nanoTime();
         active = true;
         movementBlocked = false;
+        gizmoHover = false;
+        shiftClaimed = false;
         frame(hologramCenter, size);
     }
 
@@ -187,6 +192,11 @@ public final class HologramCamera {
         movementBlocked = blocked;
     }
 
+    /** True while the cursor is over a gizmo handle: Shift then means fine step, not camera down. */
+    public static void setGizmoHover(boolean hover) {
+        gizmoHover = hover;
+    }
+
     public static boolean isActive() {
         if (!active)
             return false;
@@ -244,16 +254,28 @@ public final class HologramCamera {
         moveBy(delta);
     }
 
-    /** Called every frame from {@code Camera#setup} to integrate held WASD / Space / Q smoothly. */
+    /** Called every frame from {@code Camera#setup} to integrate held WASD / Space / Shift smoothly. */
     public static void tickFrame() {
         long now = System.nanoTime();
         double dt = lastFrameNanos == 0L ? 0.0 : Math.min(0.1, (now - lastFrameNanos) * 1.0E-9);
         lastFrameNanos = now;
+        Minecraft mc = Minecraft.getInstance();
+        Window window = mc.getWindow();
+        // Shift is both "camera down" and the fine-step key for gizmo drags, sliders and numbers. Whoever sees
+        // it first keeps it until it is released: down over a handle, a panel or during a drag = fine step, so
+        // letting go of the gizmo with Shift still held (or moving off a panel) never sinks the camera.
+        if (window != null) {
+            long h = window.getWindow();
+            boolean shiftDown = GLFW.glfwGetKey(h, GLFW.GLFW_KEY_LEFT_SHIFT) == GLFW.GLFW_PRESS
+                    || GLFW.glfwGetKey(h, GLFW.GLFW_KEY_RIGHT_SHIFT) == GLFW.GLFW_PRESS;
+            if (!shiftDown)
+                shiftClaimed = false;
+            else if (movementBlocked || gizmoHover)
+                shiftClaimed = true;
+        }
         if (dt <= 0.0 || movementBlocked)
             return;
 
-        Minecraft mc = Minecraft.getInstance();
-        Window window = mc.getWindow();
         // Only the two editors fly the camera: typing in the chat that opens over them must not, nor the picker
         // or audio screens. The Creator is the default editor, so leaving it out took WASD away from most users.
         if (window == null || !(mc.screen instanceof HologramCreatorScreen))
@@ -278,9 +300,9 @@ public final class HologramCamera {
         if ((!spaceIsShortcut && GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_SPACE) == GLFW.GLFW_PRESS)
                 || GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_E) == GLFW.GLFW_PRESS)
             vert += 1.0;
-        // Not Shift: it is the fine-step modifier while dragging the gizmo or typing numbers, and holding it
-        // before or after a drag used to drop the camera. Ctrl is out too (editor shortcuts, multi-select).
-        if (GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_Q) == GLFW.GLFW_PRESS)
+        // Shift = down, unless a drag, panel or gizmo handle claimed it (see above). Ctrl is out (editor shortcuts).
+        if ((!shiftClaimed && !gizmoHover && GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_LEFT_SHIFT) == GLFW.GLFW_PRESS)
+                || GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_Q) == GLFW.GLFW_PRESS)
             vert -= 1.0;
 
         if (fwd == 0.0 && strafe == 0.0 && vert == 0.0)

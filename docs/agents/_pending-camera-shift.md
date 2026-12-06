@@ -1,1 +1,1 @@
-- Hologram editor camera: Shift no longer flies the camera down (it is the fine-step key for gizmo drags and numbers). Down is Q only; up is Space or E.
+- Hologram editor camera: Shift still flies the camera down, but not while the cursor is over a gizmo handle or a panel, during a drag, or after one with Shift still held (it stays the fine-step key until released). Q also goes down.
