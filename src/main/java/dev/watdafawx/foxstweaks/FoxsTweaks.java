@@ -75,6 +75,7 @@ public class FoxsTweaks {
             dev.watdafawx.foxstweaks.client.HologramClient.init();
             modBus.addListener(dev.watdafawx.foxstweaks.client.HologramStructureMesh::registerReload);
             modBus.addListener(dev.watdafawx.foxstweaks.client.HologramScreenFx::registerShaders);
+            modBus.addListener(dev.watdafawx.foxstweaks.client.HologramLightFx::registerShaders);
             dev.watdafawx.foxstweaks.client.HologramLooks.init(modBus);
             dev.watdafawx.foxstweaks.client.terraform.TerraformClient.init();
         }
@@ -249,6 +250,9 @@ public class FoxsTweaks {
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && (Boolean.getBoolean("foxstweaks.hologramLensCheck")
                 || Boolean.getBoolean("foxstweaks.hologramLensIrisCheck")))
             dev.watdafawx.foxstweaks.client.dev.HologramLensCheck.install();
+        // Dev-only check of light-emitting hologram parts; `build.bat runHologramLightCheck`.
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramLightCheck"))
+            dev.watdafawx.foxstweaks.client.dev.HologramLightCheck.install();
         // Dev-only check of in-game picture/animation trimming and the restyled library; `build.bat runHologramTrimCheck`.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramTrimCheck"))
             dev.watdafawx.foxstweaks.client.dev.HologramTrimCheck.install();

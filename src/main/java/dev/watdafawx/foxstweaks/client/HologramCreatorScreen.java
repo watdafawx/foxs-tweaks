@@ -92,13 +92,13 @@ public final class HologramCreatorScreen extends Screen {
     };
     private static final String[] REVEALS = { "Rise", "Pop", "Unfold", "Spin", "Drop", "Glitch" };
 
-    private enum Section { SHAPE, SIZE, PLACE, LOOKS, COLOUR, FX, MOTION, STACK, MUSIC, REVEAL, BOUNDS, REPEAT, ATTACH, PATH }
+    private enum Section { SHAPE, SIZE, PLACE, LOOKS, COLOUR, FX, MOTION, STACK, MUSIC, REVEAL, BOUNDS, REPEAT, ATTACH, PATH, LIGHT }
 
     /**
      * Collapsed sections survive closing the editor, like a designer's panel layout would. ATTACH and PATH only matter
      * to a few holograms, so they start closed like REPEAT; their titles still say what is set (Attached, 3 pts).
      */
-    private static final Set<Section> collapsed = EnumSet.of(Section.PLACE, Section.REPEAT, Section.ATTACH, Section.PATH);
+    private static final Set<Section> collapsed = EnumSet.of(Section.PLACE, Section.REPEAT, Section.ATTACH, Section.PATH, Section.LIGHT);
 
     /** One built-in look: an FX stack that replaces the layer's FX and keeps its motion. */
     private record BuiltinLook(String name, int c1, int c2, boolean stripes, List<HologramEffect> fx) {
@@ -1690,7 +1690,8 @@ public final class HologramCreatorScreen extends Screen {
             new Card("Frosted glass", "Frost, depth blur", "❄", 0xFF102030, 0xFFCFEFFF),
             new Card("Colour zone", "Mono, invert, thermal, sepia", "◐", 0xFF202020, 0xFF7AD7FF),
             new Card("Portal", "Tunnel, kaleidoscope", "✱", 0xFF201030, 0xFFC070FF),
-            new Card("Pixelate", "Pixels, CRT", "▦", 0xFF14201A, 0xFF9AE0B0) };
+            new Card("Pixelate", "Pixels, CRT", "▦", 0xFF14201A, 0xFF9AE0B0),
+            new Card("Light", "Invisible, fake or real", "☀", 0xFF33301A, 0xFFFFE680) };
     /** The kind each {@link #SCREEN_CARDS} entry adds (same order). */
     private static final HologramLayer.Kind[] SCREEN_KINDS = { HologramLayer.Kind.LENS, HologramLayer.Kind.RIPPLE,
             HologramLayer.Kind.HAZE, HologramLayer.Kind.VORTEX, HologramLayer.Kind.CHROMA, HologramLayer.Kind.GLITCH,
@@ -1759,9 +1760,9 @@ public final class HologramCreatorScreen extends Screen {
         }
         // Screen effects bend the picture instead of drawing something, so they get their own captioned row.
         int sy = y + screenTop;
-        g.drawString(this.font, "SCREEN EFFECTS", x + 10, sy + 2, MUTED, false);
+        g.drawString(this.font, "SCREEN EFFECTS & LIGHT", x + 10, sy + 2, MUTED, false);
         String note = HologramScreenFx.disabledReason();
-        int capW = this.font.width("SCREEN EFFECTS") + 10;
+        int capW = this.font.width("SCREEN EFFECTS & LIGHT") + 10;
         if (note != null)
             g.drawString(this.font, this.font.plainSubstrByWidth(note, w - 20 - capW), x + 10 + capW, sy + 2, 0xFFE5A04D, false);
         int sw = (w - 20 - SCREEN_GAP * (sCols - 1)) / sCols;
@@ -1782,8 +1783,9 @@ public final class HologramCreatorScreen extends Screen {
             if (!title.equals(c.title))
                 noteFit("screen effect card title cut: " + c.title, 0, 1, 0, 0); // always "overflows": a cut title fails the UI check
             Hit hit = hit(cx, cy, sw, tileH);
-            hit.tooltip = "Add: " + c.title + " - " + c.sub + ". A screen effect: it changes the picture behind it"
-                    + (note != null ? ". " + note : "");
+            hit.tooltip = "Add: " + c.title + " - " + c.sub + (i == SCREEN_CARDS.length - 1
+                    ? ". Lights its surroundings: Fake is a glow on screens (mobs still spawn), Normal is real light (stops mobs spawning)"
+                    : ". A screen effect: it changes the picture behind it" + (note != null ? ". " + note : ""));
             int idx = SCREEN_CARD + i;
             if (!full)
                 hit.click = () -> pickCard(idx);
@@ -1916,7 +1918,9 @@ public final class HologramCreatorScreen extends Screen {
                 this.editor.creatorOpenPicker(this, HologramScreen.PICK_PARTICLES);
             }
             default -> {
-                if (card >= SCREEN_CARD && card < SCREEN_CARD + SCREEN_KINDS.length) {
+                if (card == SCREEN_CARD + SCREEN_KINDS.length) {
+                    putPart(HologramLayer.light(Map.of(), 0.5F), replace);
+                } else if (card >= SCREEN_CARD && card < SCREEN_CARD + SCREEN_KINDS.length) {
                     HologramLayer.Kind k = SCREEN_KINDS[card - SCREEN_CARD];
                     putPart(HologramLayer.screenFx(k, HologramLens.styles(k).getFirst(), Map.of(), 0.5F), replace);
                 } else {
@@ -3790,6 +3794,11 @@ public final class HologramCreatorScreen extends Screen {
         y = section(g, mx, my, Section.PLACE, "PLACE", cx, y, cw);
         if (!collapsed.contains(Section.PLACE))
             y = renderPlace(g, mx, my, cx, y, cw);
+        if (layer.kind() != HologramLayer.Kind.LIGHT && !layer.kind().screenEffect()) {
+            y = section(g, mx, my, Section.LIGHT, lightTitle(layer), cx, y, cw);
+            if (!collapsed.contains(Section.LIGHT))
+                y = renderLightRows(g, mx, my, layer, sel, cx, y, cw);
+        }
         // A game particle is drawn by the game's own particle engine: tints, looks and glow never reach it.
         boolean particle = layer.kind() == HologramLayer.Kind.PARTICLE;
         if (!particle) {
@@ -3997,6 +4006,8 @@ public final class HologramCreatorScreen extends Screen {
             y = renderGeneratedShape(g, mx, my, layer, sel, x, y, w);
         if (layer.kind() == HologramLayer.Kind.TEXT)
             y = renderTextShape(g, mx, my, layer, sel, x, y, w);
+        if (layer.kind() == HologramLayer.Kind.LIGHT)
+            y = renderLightRows(g, mx, my, layer, sel, x, y, w);
         if (layer.kind().screenEffect())
             y = renderScreenFxShape(g, mx, my, layer, sel, x, y, w);
         if (layer.kind() == HologramLayer.Kind.ENTITY)
@@ -4026,6 +4037,73 @@ public final class HologramCreatorScreen extends Screen {
         return y;
     }
 
+    /** Heading of the "emits light" section; shows the mode when the part lights. */
+    private static String lightTitle(HologramLayer layer) {
+        return switch (dev.watdafawx.foxstweaks.hologram.HologramLight.mode(layer)) {
+            case NORMAL -> "EMITS LIGHT  ● normal";
+            case FAKE -> "EMITS LIGHT  ● fake";
+            default -> "EMITS LIGHT";
+        };
+    }
+
+    /**
+     * The light settings of a part: mode (Off / Normal / Fake; an invisible Light part has no Off), brightness, and for
+     * Fake the colour and reach. Shared by the Light part's own panel and the "Emits light" section of every other part.
+     */
+    private int renderLightRows(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
+        var mode = dev.watdafawx.foxstweaks.hologram.HologramLight.mode(layer);
+        boolean lightPart = layer.kind() == HologramLayer.Kind.LIGHT;
+        String label = switch (mode) {
+            case NORMAL -> "Light: normal (real)";
+            case FAKE -> "Light: fake (glow)";
+            default -> "Light: off";
+        };
+        chip(g, mx, my, x, y, w, label, mode != dev.watdafawx.foxstweaks.hologram.HologramLight.Mode.OFF, () -> {
+            this.editor.creatorPushUndo();
+            var cur = dev.watdafawx.foxstweaks.hologram.HologramLight.mode(layer);
+            String next = switch (cur) {
+                case OFF -> "n";
+                case NORMAL -> "f";
+                case FAKE -> lightPart ? "n" : "";
+            };
+            setProp(sel, dev.watdafawx.foxstweaks.hologram.HologramLight.MODE, next);
+        }).cyc().tooltip = "Click to cycle. Normal: real light blocks - lights the area and stops mobs spawning nearby; "
+                + "applied when you press Done, and it stays where the part is saved (it does not follow animation). "
+                + "Fake: a coloured glow on nearby surfaces, only on screens - mobs still spawn and the game's light level does not change."
+                + (lightPart ? "" : " Off: this part gives no light.");
+        y += ROW + 2;
+        if (mode == dev.watdafawx.foxstweaks.hologram.HologramLight.Mode.OFF)
+            return y;
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Brightness", dev.watdafawx.foxstweaks.hologram.HologramLight.LEVEL,
+                dev.watdafawx.foxstweaks.hologram.HologramLight.DEFAULT_LEVEL, 0.0F, 15.0F, 1.0F,
+                "0-15: the light level of the block (Normal) or how strong the glow is (Fake)");
+        if (mode == dev.watdafawx.foxstweaks.hologram.HologramLight.Mode.FAKE) {
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Reach", dev.watdafawx.foxstweaks.hologram.HologramLight.RADIUS,
+                    dev.watdafawx.foxstweaks.hologram.HologramLight.radius(layer),
+                    dev.watdafawx.foxstweaks.hologram.HologramLight.MIN_RADIUS, dev.watdafawx.foxstweaks.hologram.HologramLight.MAX_RADIUS,
+                    0.5F, "How far the glow reaches, in blocks (scales with the part's size)");
+            y = swatches(g, mx, my, layer, sel, x, y, w, "Glow colour", dev.watdafawx.foxstweaks.hologram.HologramLight.COLOR,
+                    dev.watdafawx.foxstweaks.hologram.HologramLight.DEFAULT_COLOR, false, "Colour of the glow (real light blocks are always white)");
+        }
+        String note = mode == dev.watdafawx.foxstweaks.hologram.HologramLight.Mode.FAKE
+                ? HologramLightFx.disabledReason()
+                : (dev.watdafawx.foxstweaks.ServerConfig.hologramLightsEnabled() ? null
+                : "Normal lights are off on this server (setting: Hologram Normal Lights).");
+        if (note != null) {
+            for (var line : this.font.split(net.minecraft.network.chat.Component.literal(note), Math.max(40, w))) {
+                StringBuilder sb = new StringBuilder();
+                line.accept((idx, style, cp) -> {
+                    sb.appendCodePoint(cp);
+                    return true;
+                });
+                g.drawString(this.font, sb.toString(), x, y + 1, 0xFFE5A04D, false);
+                y += 11;
+            }
+            y += 1;
+        }
+        return y;
+    }
+
     /** The SHAPE heading names what the section holds for this kind of part. */
     private static String shapeTitle(HologramLayer layer) {
         return switch (layer.kind()) {
@@ -4036,6 +4114,7 @@ public final class HologramCreatorScreen extends Screen {
             case PARTICLE -> "PARTICLE";
             case CIRCLE -> "MAGIC CIRCLE";
             case FX, PIXEL -> "EFFECT";
+            case LIGHT -> "LIGHT";
             case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE -> "SCREEN EFFECT";
             case STRUCTURE -> "STRUCTURE";
             default -> "BLOCK";
@@ -5441,6 +5520,7 @@ public final class HologramCreatorScreen extends Screen {
             case ENTITY -> "The mob keeps its own colours.";
             case CIRCLE, FX -> "Uses its palette (above).";
             case PIXEL -> "The effect keeps its own colours (Tint in its settings).";
+            case LIGHT -> "Invisible: it only lights its surroundings (colour is in its settings).";
             case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE -> "Changes the picture behind it; its colour is in its settings.";
             default -> "Keeps its own colours.";
         };
@@ -10450,6 +10530,10 @@ public final class HologramCreatorScreen extends Screen {
             }
             case TEXT -> {
                 g.drawString(this.font, "T", x + 6, y + 4, GOLD, false);
+                return;
+            }
+            case LIGHT -> {
+                g.drawString(this.font, "☀", x + 4, y + 4, 0xFFFFE680, false);
                 return;
             }
             case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE -> {

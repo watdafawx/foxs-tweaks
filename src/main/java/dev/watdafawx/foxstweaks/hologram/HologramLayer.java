@@ -93,6 +93,11 @@ public record HologramLayer(
         /** Sign / neon / billboard / ticker text; {@code id} is the text ({@code \n} = new line), settings in {@code props} ({@link HologramText}). */
         TEXT,
         /**
+         * Invisible light source ({@link HologramLight}): draws nothing but an editor marker; {@code id} is always
+         * {@code light}, settings in {@code props}. Must stay before {@link #LENS}: {@link #screenEffect()} is an ordinal test.
+         */
+        LIGHT,
+        /**
          * Screen effect: a gravity lens that bends what is behind it (client/HologramScreenFx). {@code id} is the style
          * (hole, white, glass), settings in {@code props} ({@link HologramLens}). Draws nothing into the world itself.
          */
@@ -133,11 +138,21 @@ public record HologramLayer(
 
     public HologramLayer {
         id = id == null ? "" : id;
+        // Light settings ride in props on every kind; the per-kind normalisers below rebuild the map and would drop them.
+        Map<String, String> lightProps = HologramLight.pick(props);
         // Image settings are untrusted strings until normalised; clamping here covers every way a layer is made.
         props = kind == Kind.IMAGE ? Map.copyOf(HologramImage.normalize(props))
                 : kind == Kind.MODEL ? Map.copyOf(HologramModelSettings.normalize(props))
                 : kind == Kind.TEXT ? Map.copyOf(HologramText.normalize(props))
                 : kind.screenEffect() ? Map.copyOf(HologramLens.normalize(props)) : Map.copyOf(props);
+        if (kind == Kind.IMAGE || kind == Kind.MODEL || kind == Kind.TEXT || !lightProps.isEmpty()) {
+            Map<String, String> merged = new LinkedHashMap<>(props);
+            merged.keySet().removeIf(HologramLight::isKey);
+            merged.putAll(lightProps);
+            props = Map.copyOf(merged);
+        }
+        if (kind == Kind.LIGHT)
+            id = "light";
         if (kind == Kind.TEXT)
             id = HologramText.cleanText(id);
         if (kind.screenEffect())
@@ -316,6 +331,13 @@ public record HologramLayer(
                 0.0F, HologramSpec.AXIS_Y, 0.0F, 4.0F, true, List.of(), 10.0F, 0.01F);
     }
 
+    /** An invisible light source at {@code offsetY} (settings per {@link HologramLight}; fake light unless told otherwise). */
+    public static HologramLayer light(Map<String, String> props, float offsetY) {
+        return new HologramLayer(Kind.LIGHT, "light", props, new CompoundTag(), "", true,
+                0.0F, offsetY, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F,
+                0.0F, HologramSpec.AXIS_Y, 0.0F, 4.0F, false, List.of(), 10.0F, 0.01F);
+    }
+
     /** A text layer ({@code \n} in {@code text} = new line); {@code props} usually come from {@link HologramText#preset}. */
     public static HologramLayer text(String text, Map<String, String> props, float offsetY) {
         return new HologramLayer(Kind.TEXT, text, props, new CompoundTag(), "", true,
@@ -471,14 +493,14 @@ public record HologramLayer(
     public boolean fixedContent() {
         return this.kind == Kind.STRUCTURE || this.kind == Kind.IMAGE || this.kind == Kind.MODEL
                 || this.kind == Kind.FX || this.kind == Kind.CIRCLE || this.kind == Kind.PIXEL || this.kind == Kind.TEXT
-                || this.kind.screenEffect();
+                || this.kind == Kind.LIGHT || this.kind.screenEffect();
     }
 
     public boolean resolvable() {
         if (this.kind == Kind.STRUCTURE)
             return HologramStructure.isValidTag(this.data);
         if (this.kind == Kind.FX || this.kind == Kind.CIRCLE || this.kind == Kind.PIXEL || this.kind == Kind.TEXT
-                || this.kind.screenEffect())
+                || this.kind == Kind.LIGHT || this.kind.screenEffect())
             return true;
         if (this.kind == Kind.IMAGE || this.kind == Kind.MODEL)
             return dev.watdafawx.foxstweaks.hologram.asset.AssetFrames.validId(this.id);
@@ -490,7 +512,7 @@ public record HologramLayer(
             case ITEM -> BuiltInRegistries.ITEM.containsKey(key);
             case ENTITY -> BuiltInRegistries.ENTITY_TYPE.containsKey(key);
             case PARTICLE -> BuiltInRegistries.PARTICLE_TYPE.containsKey(key);
-            case STRUCTURE, IMAGE, MODEL, FX, CIRCLE, PIXEL, TEXT, LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE -> true;
+            case STRUCTURE, IMAGE, MODEL, FX, CIRCLE, PIXEL, TEXT, LIGHT, LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE -> true;
         };
     }
 
@@ -528,6 +550,8 @@ public record HologramLayer(
             return "Circle " + this.id;
         if (this.kind == Kind.PIXEL)
             return "Pixel " + this.id;
+        if (this.kind == Kind.LIGHT)
+            return HologramLight.mode(this) == HologramLight.Mode.NORMAL ? "Light (normal)" : "Light (fake)";
         if (this.kind.screenEffect())
             return HologramLens.title(this.kind) + " " + this.id;
         if (this.kind == Kind.TEXT) {
@@ -564,6 +588,7 @@ public record HologramLayer(
             case CIRCLE -> "C";
             case PIXEL -> "Px";
             case TEXT -> "T";
+            case LIGHT -> "Lt";
             case LENS -> "L";
             case RIPPLE -> "Rp";
             case HAZE -> "Hz";

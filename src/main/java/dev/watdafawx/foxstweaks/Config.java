@@ -859,6 +859,13 @@ public final class Config {
                     "They bend the pack's finished picture. Turn off if a pack shows artifacts around them.")
             .define("hologramScreenFxWithShaders", true);
 
+    public static final ModConfigSpec.BooleanValue HOLOGRAM_FAKE_LIGHTS = BUILDER
+            .comment(
+                    "Draw the soft glow of hologram parts set to Fake light on nearby surfaces. It is a screen effect",
+                    "that lights what you see within the part's radius; it changes no real light and cannot stop mobs",
+                    "spawning. Turn off if it costs frames or a shader pack shows artifacts.")
+            .define("hologramFakeLights", true);
+
     static {
         BUILDER.pop();
     }
@@ -924,6 +931,10 @@ public final class Config {
 
     public static boolean hologramScreenFxWithShaders() {
         return !SPEC.isLoaded() || HOLOGRAM_SCREEN_FX_WITH_SHADERS.get();
+    }
+
+    public static boolean hologramFakeLights() {
+        return !SPEC.isLoaded() || HOLOGRAM_FAKE_LIGHTS.get();
     }
 
     private Config() {

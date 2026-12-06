@@ -259,7 +259,12 @@ public record HologramSpec(
     @Nullable
     public AABB cullBox(@Nullable net.minecraft.world.level.Level level, float partialTick) {
         AABB b = box(level, partialTick);
-        return b == null ? null : this.bounds.apply(b);
+        if (b == null)
+            return null;
+        b = this.bounds.apply(b);
+        // A fake light's glow lights surfaces around the part, so the hologram stays "on screen" while only the glow is.
+        float glow = HologramLight.cullPad(this);
+        return glow > 0.0F ? b.inflate(glow) : b;
     }
 
     public boolean isAttached() {

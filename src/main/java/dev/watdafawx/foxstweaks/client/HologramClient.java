@@ -55,6 +55,7 @@ public final class HologramClient {
     public static void init() {
         NeoForge.EVENT_BUS.addListener(HologramRenderer::onRenderLevel);
         NeoForge.EVENT_BUS.addListener(HologramScreenFx::onRenderLevel);
+        NeoForge.EVENT_BUS.addListener(HologramLightFx::onRenderLevel);
         NeoForge.EVENT_BUS.addListener(HologramClient::onClientTick);
         // Before Create's own use-key handler (normal priority): it cancels the click whenever the look ray
         // touches a contraption block, which is exactly where a train's hologram is.
