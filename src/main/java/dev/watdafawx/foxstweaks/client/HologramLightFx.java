@@ -17,6 +17,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.client.event.RegisterShadersEvent;
@@ -38,8 +40,8 @@ import org.lwjgl.opengl.GL30;
  * Sodium (which only replaces how chunks are drawn) and with Iris, where it lights the pack's finished picture rather
  * than taking part in the pack's own lighting (no shadows, no bloom from it); it shares the
  * {@code hologramScreenFxWithShaders} switch. The nearest {@link #MAX} lights count. It is a glow on what you see, not
- * light: it does not pass through the hologram's own surroundings, is not blocked by walls between the light and a
- * surface, and does not change the game's light level.
+ * light: it does not pass through the hologram's own surroundings, is stopped by walls ({@link HologramLightField}: a flood fill through
+ * non-opaque blocks, sampled by the shader), and does not change the game's light level.
  */
 public final class HologramLightFx {
     public static final int MAX = 8;
@@ -60,6 +62,14 @@ public final class HologramLightFx {
     /** Dev check: act as if an Iris pack were on / the shader-pack switch were off. */
     public static boolean devForceIris;
     public static boolean devSwitchOff;
+    /** Dev check: lights ignore walls (the old behaviour), for an A/B frame. */
+    public static boolean devOcclusionOff;
+    /** Dev check: skip the whole pass, for a no-light baseline frame. */
+    public static boolean devSkipDraw;
+    private static int devDraws;
+    private static final double[] WX = new double[MAX], WY = new double[MAX], WZ = new double[MAX];
+    private static final float[] WR = new float[MAX];
+    private static final int[] SLOT = new int[MAX];
     private static int lastDrawn;
     private static int lastDrawErrors;
 
@@ -68,6 +78,35 @@ public final class HologramLightFx {
 
     public static int devLastDrawn() {
         return lastDrawn;
+    }
+
+    /** Passes that touched GL (depth copy + draw) since start: stays put while no fake light is on screen. */
+    public static int devDraws() {
+        return devDraws;
+    }
+
+    public static int devFieldRebuilds() {
+        return HologramLightField.devRebuilds;
+    }
+
+    public static int devFieldUploads() {
+        return HologramLightField.devUploads;
+    }
+
+    public static int devFieldCells() {
+        return HologramLightField.devLastBuildCells;
+    }
+
+    public static long devFieldNanos() {
+        return HologramLightField.devLastBuildNanos;
+    }
+
+    public static int devFieldQ(int x, int y, int z) {
+        return HologramLightField.devQ(x, y, z);
+    }
+
+    public static boolean devFieldBroken() {
+        return HologramLightField.isBroken();
     }
 
     public static int devLastDrawErrors() {
@@ -128,6 +167,10 @@ public final class HologramLightFx {
         lastDrawErrors = 0;
         if (PENDING.isEmpty())
             return;
+        if (devSkipDraw) {
+            PENDING.clear();
+            return;
+        }
         try {
             if (disabledReason() == null)
                 draw(event.getModelViewMatrix(), event.getProjectionMatrix());
@@ -164,6 +207,23 @@ public final class HologramLightFx {
         placed.sort(Comparator.comparingDouble(Placed::dist));
         if (placed.size() > MAX)
             placed.subList(MAX, placed.size()).clear();
+
+        // Occlusion fields first (CPU flood fill + texture upload, only when a light moved or a block changed).
+        ClientLevel level = mc.level;
+        int n = placed.size();
+        for (int i = 0; i < n; i++)
+            SLOT[i] = -1;
+        Vec3 cam = mc.gameRenderer.getMainCamera().getPosition();
+        if (level != null && !devOcclusionOff) {
+            for (int i = 0; i < n; i++) {
+                Vector3f c = placed.get(i).light().centre();
+                WX[i] = cam.x + c.x;
+                WY[i] = cam.y + c.y;
+                WZ[i] = cam.z + c.z;
+                WR[i] = placed.get(i).light().radius();
+            }
+            HologramLightField.prepare(level, n, WX, WY, WZ, WR, SLOT);
+        }
 
         if (scratch == null) {
             scratch = new TextureTarget(w, h, true, Minecraft.ON_OSX);
@@ -212,6 +272,8 @@ public final class HologramLightFx {
 
             ShaderInstance sh = shader;
             sh.setSampler("SceneDepth", scratch.getDepthTextureId());
+            sh.setSampler("FieldTex", HologramLightField.atlasTexture() == 0 ? -1 : HologramLightField.atlasTexture());
+            sh.safeGetUniform("ViewMat").set(view);
             sh.safeGetUniform("ScreenSize").set((float) w, (float) h);
             sh.safeGetUniform("ProjInfo").set(proj.m00(), proj.m11(), proj.m22(), proj.m32());
             sh.safeGetUniform("LightCount").set(placed.size());
@@ -219,6 +281,7 @@ public final class HologramLightFx {
                 if (i >= placed.size()) {
                     sh.safeGetUniform("LightA" + i).set(0.0F, 0.0F, 0.0F, 0.0F);
                     sh.safeGetUniform("LightB" + i).set(0.0F, 0.0F, 0.0F, 0.0F);
+                    sh.safeGetUniform("LightC" + i).set(0.0F, 0.0F, 0.0F, -1.0F);
                     continue;
                 }
                 Placed p = placed.get(i);
@@ -226,6 +289,13 @@ public final class HologramLightFx {
                 sh.safeGetUniform("LightA" + i).set(p.viewPos().x, p.viewPos().y, p.viewPos().z, p.light().radius());
                 sh.safeGetUniform("LightB" + i).set((c >> 16 & 0xFF) / 255.0F, (c >> 8 & 0xFF) / 255.0F,
                         (c & 0xFF) / 255.0F, p.light().strength());
+                int slot = SLOT[i];
+                if (slot >= 0)
+                    sh.safeGetUniform("LightC" + i).set((float) (HologramLightField.minX(slot) - cam.x),
+                            (float) (HologramLightField.minY(slot) - cam.y), (float) (HologramLightField.minZ(slot) - cam.z),
+                            (float) slot);
+                else
+                    sh.safeGetUniform("LightC" + i).set(0.0F, 0.0F, 0.0F, -1.0F);
             }
 
             RenderSystem.disableDepthTest();
@@ -250,6 +320,7 @@ public final class HologramLightFx {
             b.addVertex(-1.0F, 1.0F, 0.0F);
             BufferUploader.drawWithShader(b.buildOrThrow());
             lastDrawn = placed.size();
+            devDraws++;
         } finally {
             GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, prevRead);
             GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, prevDraw);

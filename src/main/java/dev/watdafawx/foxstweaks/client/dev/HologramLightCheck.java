@@ -28,7 +28,9 @@ import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.LightBlock;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
@@ -298,6 +300,8 @@ public final class HologramLightCheck {
             HologramLightFx.devSwitchOff = false;
         });
 
+        occlusionScenes();
+
         // ---- final: nothing left behind ----
         add(2, () -> onServer(p -> {
             Holograms.remove(p.serverLevel(), id);
@@ -307,6 +311,203 @@ public final class HologramLightCheck {
                 countLights() + " / " + tracked()));
         finish();
     }
+
+    // ---------------------------------------------------------------- occlusion (walls stop the fake glow)
+
+    private static final Map<String, double[]> GAIN = new java.util.HashMap<>();
+    @Nullable
+    private static NativeImage baseImg;
+    @Nullable
+    private static NativeImage onImg;
+    private static int rebuildsMark;
+
+    private static HologramLayer fakeLight(float x, float y, float z) {
+        return HologramLayer.light(Map.of(HologramLight.MODE, "f", HologramLight.LEVEL, "15",
+                HologramLight.COLOR, "ff2020", HologramLight.RADIUS, "14"), 0.5F).withOffset(x, y, z);
+    }
+
+    /** Divider wall x=0, z -7..3, y -60..-50 in {@code state}; a gap of the given z range and y range is cut as air. */
+    private static void divider(net.minecraft.world.level.block.state.BlockState state) {
+        onServer(p -> {
+            ServerLevel level = p.serverLevel();
+            for (int z = -7; z <= 3; z++)
+                for (int y = -60; y <= -50; y++)
+                    level.setBlockAndUpdate(new BlockPos(0, y, z), state);
+            return null;
+        });
+    }
+
+    private static void opening(int z0, int z1, int y0, int y1, @Nullable net.minecraft.world.level.block.state.BlockState door) {
+        onServer(p -> {
+            ServerLevel level = p.serverLevel();
+            for (int z = z0; z <= z1; z++)
+                for (int y = y0; y <= y1; y++)
+                    level.setBlockAndUpdate(new BlockPos(0, y, z), Blocks.AIR.defaultBlockState());
+            if (door != null)
+                for (int z = z0; z <= z1; z++) {
+                    level.setBlockAndUpdate(new BlockPos(0, y0, z), door.setValue(DoorBlock.HALF, DoubleBlockHalf.LOWER));
+                    level.setBlockAndUpdate(new BlockPos(0, y0 + 1, z), door.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER));
+                }
+            return null;
+        });
+    }
+
+    /** World rectangle on the back wall's lit face (z = -7), as screen pixels of {@code img}: {x0, y0, x1, y1}. */
+    private static int[] wallRect(NativeImage img, double x0, double x1, double y0, double y1) {
+        Minecraft mc = Minecraft.getInstance();
+        var cam = mc.gameRenderer.getMainCamera().getPosition();
+        double tanH = Math.tan(Math.toRadians(mc.options.fov().get()) / 2.0);
+        double aspect = (double) img.getWidth() / img.getHeight();
+        double depth = cam.z - (-7.0);
+        int w = img.getWidth(), h = img.getHeight();
+        int px0 = (int) (((x0 - cam.x) / (depth * tanH * aspect) + 1.0) / 2.0 * w);
+        int px1 = (int) (((x1 - cam.x) / (depth * tanH * aspect) + 1.0) / 2.0 * w);
+        int py0 = (int) ((1.0 - (y1 - cam.y) / (depth * tanH)) / 2.0 * h);
+        int py1 = (int) ((1.0 - (y0 - cam.y) / (depth * tanH)) / 2.0 * h);
+        return new int[] { Math.max(0, px0), Math.max(0, py0), Math.min(w, px1), Math.min(h, py1) };
+    }
+
+    /** Mean red gain of {@code b} over {@code a} inside the world rectangle. */
+    private static double gain(NativeImage a, NativeImage b, double x0, double x1) {
+        int[] r = wallRect(a, x0, x1, -59.5, -56.5);
+        double sum = 0;
+        int n = 0;
+        for (int y = r[1]; y < r[3]; y++)
+            for (int x = r[0]; x < r[2]; x++) {
+                sum += (b.getPixelRGBA(x, y) & 0xFF) - (a.getPixelRGBA(x, y) & 0xFF);
+                n++;
+            }
+        return n == 0 ? Double.NaN : sum / n;
+    }
+
+    /**
+     * One scene: base frame (pass skipped), frame with occlusion, frame without (the old behaviour). Stores
+     * {leftOn, rightOn, leftRef, rightRef, meanAbs(on vs ref)} under {@code tag}, then runs {@code verify}.
+     */
+    private static void scene(String tag, Runnable verify) {
+        add(40, () -> HologramLightFx.devSkipDraw = true);
+        add(4, () -> {
+            baseImg = grab(tag + "-base.png");
+            HologramLightFx.devSkipDraw = false;
+        });
+        add(30, () -> {
+            onImg = grab(tag + "-occluded.png");
+            check(tag + ": light drawn, no GL errors", HologramLightFx.devLastDrawn() == 1 && HologramLightFx.devLastDrawErrors() == 0
+                    && !HologramLightFx.devFieldBroken(), "drawn=" + HologramLightFx.devLastDrawn() + " errors="
+                    + HologramLightFx.devLastDrawErrors() + " broken=" + HologramLightFx.devFieldBroken());
+            HologramLightFx.devOcclusionOff = true;
+        });
+        add(4, () -> {
+            NativeImage ref = grab(tag + "-unoccluded.png");
+            HologramLightFx.devOcclusionOff = false;
+            double lOn = gain(baseImg, onImg, -9.0, -1.5), rOn = gain(baseImg, onImg, 2.5, 10.0);
+            double lRef = gain(baseImg, ref, -9.0, -1.5), rRef = gain(baseImg, ref, 2.5, 10.0);
+            double[] d = diff(onImg, ref);
+            GAIN.put(tag, new double[] { lOn, rOn, lRef, rRef, d[0] });
+            log(String.format(Locale.ROOT, "info %s: red gain left on %.2f ref %.2f | right on %.2f ref %.2f | mean abs on-vs-ref %.3f"
+                    + " | field: %d rebuilds, last %d cells %.1f ms", tag, lOn, lRef, rOn, rRef, d[0],
+                    HologramLightFx.devFieldRebuilds(), HologramLightFx.devFieldCells(), HologramLightFx.devFieldNanos() / 1.0e6));
+            if (tag.equals("occ1-open")) {
+                StringBuilder sb = new StringBuilder();
+                for (int x = -6; x <= 4; x += 2) {
+                    sb.append(" x=").append(x).append(":");
+                    for (int y = -62; y <= -58; y++)
+                        sb.append(' ').append(HologramLightFx.devFieldQ(x, y, -7));
+                }
+                log("info occ1 field q at z=-7 (y -62..-58)" + sb);
+            }
+            ref.close();
+            baseImg.close();
+            onImg.close();
+            verify.run();
+        });
+    }
+
+    private static void occlusionScenes() {
+        // The camera sits on the divider's axis looking north at the checker back wall (z=-7). The light is left of the
+        // divider (x ~ -4.5). "Right" is the far side of the divider, the same wall at a similar distance, hidden by it.
+        add(2, () -> {
+            onServer(p -> {
+                p.teleportTo(p.serverLevel(), 0.5, -60.0, 12.5, 180.0F, 0.0F);
+                return null;
+            });
+            saveLayers(List.of(fakeLight(-5.0F, 1.0F, -3.0F)));
+        });
+        scene("occ1-open", () -> {
+            double[] g = GAIN.get("occ1-open");
+            check("open air: light reaches both sides in the old (unoccluded) frame", g[2] > 2.0 && g[3] > 1.0, g[2] + " / " + g[3]);
+            check("open air, no wall: the frame is the same with and without occlusion (mean abs diff < 0.05)", g[4] < 0.05, String.valueOf(g[4]));
+            check("open air: right side keeps its glow (>= 95% of old)", g[1] >= 0.95 * g[3], g[1] + " vs " + g[3]);
+            rebuildsMark = HologramLightFx.devFieldRebuilds();
+            divider(Blocks.STONE.defaultBlockState());
+        });
+        scene("occ2-stone", () -> {
+            double[] g = GAIN.get("occ2-stone");
+            check("stone wall: left side keeps its glow (>= 90% of old)", g[0] >= 0.9 * g[2], g[0] + " vs " + g[2]);
+            check("stone wall: the unoccluded frame did light the far side (test is meaningful)", g[3] > 1.0, String.valueOf(g[3]));
+            check("stone wall: far side is NOT lit (< 10% of old, and < 0.3 absolute)", g[1] < 0.1 * g[3] && g[1] < 0.3, g[1] + " vs " + g[3]);
+            check("a block change was noticed: the field was rebuilt", HologramLightFx.devFieldRebuilds() > rebuildsMark,
+                    HologramLightFx.devFieldRebuilds() + " vs " + rebuildsMark);
+            divider(Blocks.GLASS.defaultBlockState());
+        });
+        scene("occ3-glass", () -> {
+            double[] g = GAIN.get("occ3-glass");
+            check("glass wall lets the light through (far side >= 90% of old)", g[1] >= 0.9 * g[3], g[1] + " vs " + g[3]);
+            check("glass wall: near side unchanged", g[0] >= 0.9 * g[2], g[0] + " vs " + g[2]);
+            divider(Blocks.STONE.defaultBlockState());
+            opening(-4, -2, -60, -59, null);
+        });
+        scene("occ4-doorway", () -> {
+            double[] g = GAIN.get("occ4-doorway");
+            double stone = GAIN.get("occ2-stone")[1];
+            check("open doorway: far side lit again (>= 35% of old and well above the solid wall)", g[1] >= 0.35 * g[3] && g[1] > 4.0 * Math.max(stone, 0.05),
+                    g[1] + " vs " + g[3] + " (stone " + stone + ")");
+            opening(-4, -2, -60, -59, Blocks.OAK_DOOR.defaultBlockState());
+        });
+        scene("occ5-closed-door", () -> {
+            double[] g = GAIN.get("occ5-closed-door");
+            check("closed doors in the doorway block it again (far side < 10% of old)", g[1] < 0.1 * g[3], g[1] + " vs " + g[3]);
+            divider(Blocks.STONE.defaultBlockState());
+            rebuildsMark = HologramLightFx.devFieldRebuilds();
+        });
+        // the light moves to the other side of the wall: the field follows
+        add(2, () -> saveLayers(List.of(fakeLight(5.0F, 1.0F, -3.0F))));
+        scene("occ6-moved", () -> {
+            double[] g = GAIN.get("occ6-moved");
+            check("moved light: now the right side is lit (>= 90% of old)", g[1] >= 0.9 * g[3], g[1] + " vs " + g[3]);
+            check("moved light: the left side behind the wall is dark (< 10% of old)", g[0] < 0.1 * g[2] && g[0] < 0.3, g[0] + " vs " + g[2]);
+            check("moved light: the field was rebuilt", HologramLightFx.devFieldRebuilds() > rebuildsMark,
+                    HologramLightFx.devFieldRebuilds() + " vs " + rebuildsMark);
+            rebuildsMark = HologramLightFx.devFieldRebuilds();
+        });
+        // a small step (inside the same side): rebuilds for the new block, the picture stays right
+        add(2, () -> saveLayers(List.of(fakeLight(6.5F, 1.0F, -3.0F))));
+        scene("occ7-step", () -> {
+            double[] g = GAIN.get("occ7-step");
+            check("light stepped 1.5 blocks: still right-lit, left still dark", g[1] >= 0.9 * g[3] && g[0] < 0.1 * g[2] + 0.05, g[1] + "/" + g[3] + " " + g[0] + "/" + g[2]);
+            check("light stepped: field rebuilt", HologramLightFx.devFieldRebuilds() > rebuildsMark,
+                    HologramLightFx.devFieldRebuilds() + " vs " + rebuildsMark);
+        });
+        // no light at all: the pass must do nothing
+        add(2, () -> saveLayers(List.of()));
+        add(20, () -> {
+            drawsMark = HologramLightFx.devDraws();
+            rebuildsMark = HologramLightFx.devFieldRebuilds();
+            uploadsMark = HologramLightFx.devFieldUploads();
+        });
+        add(40, () -> check("no lights: no GL pass, no field rebuild, no upload over 2 s", HologramLightFx.devDraws() == drawsMark
+                && HologramLightFx.devFieldRebuilds() == rebuildsMark && HologramLightFx.devFieldUploads() == uploadsMark && HologramLightFx.devLastDrawn() == 0,
+                HologramLightFx.devDraws() + "/" + drawsMark + " " + HologramLightFx.devFieldRebuilds() + "/" + rebuildsMark + " "
+                        + HologramLightFx.devFieldUploads() + "/" + uploadsMark));
+        // a steady light costs nothing extra: no rebuilds while nothing changes
+        add(2, () -> saveLayers(List.of(fakeLight(-5.0F, 1.0F, -3.0F))));
+        add(20, () -> rebuildsMark = HologramLightFx.devFieldRebuilds());
+        add(60, () -> check("steady light, steady blocks: no rebuild in 3 s", HologramLightFx.devFieldRebuilds() == rebuildsMark,
+                HologramLightFx.devFieldRebuilds() + " vs " + rebuildsMark));
+    }
+
+    private static int drawsMark;
+    private static int uploadsMark;
 
     private static void saveLayers(List<HologramLayer> layers) {
         onServer(p -> {
