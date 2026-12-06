@@ -90,10 +90,15 @@ public abstract class EditBoxSearchAssistMixin extends AbstractWidget {
                 || !SearchAssist.clearsOnRightClick((EditBox) (Object) this, hint)) {
             return;
         }
-        if (!getValue().isEmpty()) {
-            setValue("");
+        try {
+            if (!getValue().isEmpty()) {
+                setValue("");
+            }
+            setFocused(true);
+        } catch (RuntimeException e) {
+            // A mod's responder choked on the empty text: leave the click to the normal path.
+            return;
         }
-        setFocused(true);
         cir.setReturnValue(true);
     }
 

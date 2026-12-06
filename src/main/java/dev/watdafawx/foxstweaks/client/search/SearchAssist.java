@@ -63,10 +63,25 @@ public final class SearchAssist {
         return looksLikeSearch(label(box.getMessage())) || looksLikeSearch(label(hint)) || looksLikeSearch(boxClass);
     }
 
-    /** Right click empties a search box (as in JEI). Ignores the autocomplete switch and skip lists. */
+    /**
+     * Right click empties a search box (as in JEI). Only a plain vanilla EditBox qualifies: any subclass is a mod's
+     * own box that may use right click itself (JEI, EMI, Searchables, terminals), so we leave those alone. The
+     * search-assist skip list still applies. Never throws.
+     */
     public static boolean clearsOnRightClick(EditBox box, Component hint) {
-        return looksLikeSearch(label(box.getMessage())) || looksLikeSearch(label(hint))
-                || looksLikeSearch(boxChain(box.getClass()));
+        try {
+            if (box.getClass() != EditBox.class) {
+                return false;
+            }
+            Screen screen = Minecraft.getInstance().screen;
+            String screenClass = screen == null ? "" : classChain(screen.getClass());
+            if (matchesAny(Config.SEARCH_ASSIST_SKIP_BOXES.get(), boxChain(box.getClass()), screenClass)) {
+                return false;
+            }
+            return looksLikeSearch(label(box.getMessage())) || looksLikeSearch(label(hint));
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     /** The EditBox's class and parents up to EditBox, so subclasses of skipped boxes match too. */
