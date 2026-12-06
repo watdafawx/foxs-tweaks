@@ -589,6 +589,33 @@ neoForge {
             gameDirectory = file('run-ae-emi')
             systemProperty 'foxstweaks.tagBusCheck', 'true'
         }
+
+        // Dev-only check of the Enchanting Infuser x Apothic Enchanting integration (client/dev/InfuserCheck): flat world,
+        // an Infuser on shelves, sliders, server clamping, a real infusion (XP + lapis), refusals, attachment save/load,
+        // the plain enchant flow, EMI or JEI "+" fill. Writes run-infuser*/foxstweaks-infuser-check.txt and quits.
+        // run-infuser/mods: EnchantingInfuser, PuzzlesLib, ApothicEnchanting, ApothicAttributes, Placebo, Mekanism, EMI.
+        // run-infuser-jei/mods: the same with JEI instead of EMI. run-infuser-bare/mods: EnchantingInfuser + PuzzlesLib
+        // only (no Apothic: the plain Infuser must still work). run-infuser-noei/mods: Apothic + Mekanism, no Infuser.
+        infuserCheck {
+            client()
+            gameDirectory = file('run-infuser')
+            systemProperty 'foxstweaks.infuserCheck', 'emi'
+        }
+        infuserJeiCheck {
+            client()
+            gameDirectory = file('run-infuser-jei')
+            systemProperty 'foxstweaks.infuserCheck', 'jei'
+        }
+        infuserBareCheck {
+            client()
+            gameDirectory = file('run-infuser-bare')
+            systemProperty 'foxstweaks.infuserCheck', 'bare'
+        }
+        infuserNoEiCheck {
+            client()
+            gameDirectory = file('run-infuser-noei')
+            systemProperty 'foxstweaks.infuserCheck', 'noei'
+        }
     }
 
     mods {
@@ -666,6 +693,9 @@ dependencies {
     compileOnly "dev.shadowsoffire:Apotheosis:${minecraft_version}-${apotheosis_version}"
     compileOnly "dev.shadowsoffire:Placebo:${minecraft_version}-${placebo_version}"
     compileOnly "dev.shadowsoffire:ApothicAttributes:${minecraft_version}-${apothic_attributes_version}"
+    // Enchanting Infuser x Apothic Enchanting (infuser/, compat/InfuserApoth*). The Infuser itself is only reached
+    // through string-targeted mixins, so it needs no compile dependency.
+    compileOnly "dev.shadowsoffire:ApothicEnchanting:${minecraft_version}-${apothic_enchanting_version}"
     compileOnly "top.theillusivec4.curios:curios-neoforge:${curios_version}"
     compileOnly "dev.architectury:architectury-neoforge:${architectury_version}"
     compileOnly "maven.modrinth:relics-mod:${relics_version}"

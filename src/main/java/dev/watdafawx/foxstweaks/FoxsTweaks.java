@@ -114,6 +114,20 @@ public class FoxsTweaks {
         if (FMLEnvironment.dist.isClient() && ModList.get().isLoaded("extendedae"))
             dev.watdafawx.foxstweaks.client.tagbus.TagBusClient.init();
 
+        // Enchanting Infuser x Apothic Enchanting (infusion mode, stat sliders, JEI/EMI fill) and Mekanism tools in the
+        // Infuser. The attachment and channel are plain data, registered always; the mixins target by string. The
+        // client UI imports Apothic types, so it only loads with both mods.
+        dev.watdafawx.foxstweaks.infuser.InfuserApoth.ATTACHMENTS.register(modBus);
+        modBus.addListener(dev.watdafawx.foxstweaks.infuser.InfuserApothNetwork::register);
+        if (FMLEnvironment.dist.isClient() && ModList.get().isLoaded("enchantinginfuser") && ModList.get().isLoaded("apothic_enchanting"))
+            dev.watdafawx.foxstweaks.client.infuser.InfuserClient.init();
+        if (ModList.get().isLoaded("infuserapothcompat") && ModList.get().isLoaded("apothic_enchanting"))
+            dev.watdafawx.foxstweaks.compat.InfuserApothServer.warnOldMod();
+
+        // Dev-only check of the Infuser integration; `build.bat runInfuserCheck` (and the jei/bare/noei variants) set it.
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && System.getProperty("foxstweaks.infuserCheck") != null)
+            dev.watdafawx.foxstweaks.client.dev.InfuserCheck.install(System.getProperty("foxstweaks.infuserCheck"));
+
         // Dev-only end-to-end check of the tag bus editor; `build.bat runTagBusCheck` sets the property.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.tagBusCheck") && ModList.get().isLoaded("extendedae"))
             dev.watdafawx.foxstweaks.client.dev.TagBusCheck.install();
