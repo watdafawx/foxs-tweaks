@@ -92,6 +92,7 @@ struct Acc {
     float desat;     // 0..1 toward grey
     float vig;       // 0..1 darkening toward the rim
     float ana;       // 1 = green taken from the blue tap (red-cyan anaglyph)
+    float bleed;     // VHS: base distance (pixels) red and blue smear to the right; grows with the brightness it samples
 };
 
 // Water caustics: three warped, ridged sine layers; the bright lines are where the layers' zero crossings meet.
@@ -103,7 +104,7 @@ float causticPattern(vec2 p, float t) {
         q += vec2(sin(q.y * 1.3 + t * (0.7 + 0.3 * fi)), cos(q.x * 1.1 - t * (0.6 + 0.25 * fi))) * 0.7;
         v += 1.0 - abs(sin(q.x + sin(q.y * 0.9 + t * 0.5)));
     }
-    return pow(clamp(v / 3.0, 0.0, 1.0), 5.0);
+    return pow(clamp(v / 3.0, 0.0, 1.0), 7.0); // 9: thin sharp light lines, not a soft glow
 }
 
 // Hexagon tiling: returns the position inside the cell (xy) and the cell id (zw). Cell size is 1 across the flats.
@@ -121,28 +122,64 @@ float hexDist(vec2 p) {
     return max(dot(p, vec2(0.5, 0.8660254)), p.x); // 0 in the middle of a cell, 0.5 on its edge
 }
 
-// One layer of raindrops on glass. uv is in cells (y up). Each column scrolls at its own speed; each cell may hold one
-// drop that leaves a thin trail above it. Returns xy = how far to move the sample (cells, inside a drop: the picture
-// is flipped like through a water lens), z = trail/drop mask, w = bright rim of the drop.
-vec4 dropLayer(vec2 uv, float t, float seed, float chance, float size) {
+struct Drop {
+    vec2 off;     // how far to move the sample (cells, 1 cell = 1 column wide): inside a drop the picture is flipped
+    float mask;   // drop / trail coverage
+    float light;  // specular glint
+    float dark;   // dark lower edge of a drop
+};
+
+// Drops that slide down a column of glass, each with a long thin trail above it (where it has been). Every column
+// scrolls at its own speed. uv is in column widths (y up); a cell is 3 widths tall so the trail fits inside it. The drop
+// flips the picture like a water lens; the trail is a narrow cylindrical lens (a mirrored sliver of the picture).
+Drop slideDrops(vec2 uv, float t, float seed, float chance, float size, float speed) {
     float col = floor(uv.x);
-    float spd = 0.15 + 0.4 * hash12(vec2(col, seed + 2.7));
-    vec2 v = vec2(uv.x, uv.y + t * spd);
+    float spd = (0.05 + 0.13 * hash12(vec2(col, seed + 2.7))) * speed;
+    vec2 v = vec2(uv.x, uv.y / 3.0 + t * spd + hash12(vec2(col, seed + 9.1)) * 8.0);
     vec2 id = floor(v);
     vec2 f = fract(v) - 0.5;
     float h = hash12(id + seed);
     float on = step(1.0 - chance, h);
-    vec2 c = vec2((hash12(id + seed + 4.1) - 0.5) * 0.18, (hash12(id + seed + 7.7) - 0.5) * 0.1);
-    vec2 p = (f - c) / vec2(0.3 * size, 0.4 * size);
+    float cx = (hash12(id + seed + 4.1) - 0.5) * 0.3;
+    float cy = -0.12 - 0.26 * hash12(id + seed + 7.7);
+    vec2 q = vec2(f.x - cx, (f.y - cy) * 3.0); // column widths, y up, origin at the drop
+    vec2 rad = vec2(0.27, 0.36) * size;
+    vec2 p = q / rad;
     float dd = length(p);
-    float drop = (1.0 - smoothstep(0.8, 1.0, dd)) * on;
-    // trail: a thin line above the drop that fades with distance (the drop slid down through it)
-    float above = f.y - c.y;
-    float trail = on * (1.0 - smoothstep(0.03, 0.08 * size, abs(f.x - c.x))) * step(0.0, above)
-            * (1.0 - smoothstep(0.0, 0.7, above)) * 0.55;
-    vec2 off = -p * vec2(0.3 * size, 0.4 * size) * 1.7 * drop;
-    float rim = on * smoothstep(0.5, 0.9, dd) * (1.0 - smoothstep(0.9, 1.0, dd)) * (0.5 + 0.5 * p.y / max(dd, 0.001));
-    return vec4(off, max(drop, trail), rim);
+    float drop = (1.0 - smoothstep(0.82, 1.0, dd)) * on;
+    float above = q.y;
+    float len = (1.2 + 0.6 * hash12(id + seed + 1.9)) * size;
+    float tx = q.x - 0.07 * sin(above * 5.0 + h * 40.0) * step(0.0, above);
+    float tw = (0.07 + 0.05 * (1.0 - clamp(above / len, 0.0, 1.0))) * size;
+    float trail = on * step(0.0, above) * (1.0 - smoothstep(0.5 * tw, tw, abs(tx)))
+            * (1.0 - smoothstep(0.1 * len, len, above));
+    Drop o;
+    o.off = -p * rad * 2.0 * drop + vec2(-clamp(tx / tw, -1.0, 1.0) * 0.9 * size, -0.12 * size) * trail * (1.0 - drop);
+    o.mask = max(drop, trail);
+    float spec = 1.0 - smoothstep(0.0, 0.3, length(p - vec2(-0.3, 0.4)));
+    o.light = spec * drop + trail * (0.1 + 0.3 * smoothstep(0.55, 0.95, abs(tx) / tw));
+    o.dark = max(on * smoothstep(0.55, 0.95, dd) * (1.0 - smoothstep(0.95, 1.05, dd)) * (0.55 - 0.45 * p.y / max(dd, 0.001)), trail * 0.25 * (1.0 - smoothstep(0.3, 0.8, abs(tx) / tw)));
+    return o;
+}
+
+// Small drops that stay where they are, each swelling and shrinking slowly.
+Drop staticDrops(vec2 uv, float t, float seed, float chance) {
+    vec2 id = floor(uv);
+    vec2 f = fract(uv) - 0.5;
+    float h = hash12(id + seed);
+    float on = step(1.0 - chance, h);
+    float life = 0.5 + 0.5 * sin(t * (0.25 + 0.4 * hash12(id + seed + 1.3)) + h * 40.0);
+    vec2 c = (vec2(hash12(id + seed + 4.1), hash12(id + seed + 7.7)) - 0.5) * 0.45;
+    float rad = max((0.17 + 0.14 * hash12(id + seed + 2.2)) * smoothstep(0.0, 0.4, life), 0.001);
+    vec2 p = (f - c) / rad;
+    float dd = length(p);
+    float drop = (1.0 - smoothstep(0.82, 1.0, dd)) * on;
+    Drop o;
+    o.off = -p * rad * 2.0 * drop;
+    o.mask = drop;
+    o.light = (1.0 - smoothstep(0.0, 0.3, length(p - vec2(-0.3, 0.4)))) * drop;
+    o.dark = on * smoothstep(0.55, 0.95, dd) * (1.0 - smoothstep(0.95, 1.05, dd)) * (0.55 - 0.45 * p.y / max(dd, 0.001));
+    return o;
 }
 
 vec3 heatPalette(float l) {
@@ -295,18 +332,20 @@ void applyNewFx(int kind, int style, vec4 A, vec4 B, vec4 C, vec4 D, vec4 E, vec
             }
         }
     } else if (kind == 11) {
-        // Heat shimmer: sine waves rise through the field and shake the picture sideways, stronger in the middle of the
-        // field; forge makes it hotter and stronger toward the bottom and lights a glow there. Waves = wavelengths
-        // across the field.
+        // Heat shimmer: hot air RISES. Noise scrolls upward through the field and rising bands stretch and shake the
+        // picture, strongest near the bottom (where the heat comes from) and fading toward the top; forge is hotter
+        // and lights a glow at the bottom. Waves = wavelengths across the field.
         float waves = max(2.0, floor(count + 0.5));
         float wl = 2.0 * field / waves;
-        float fall = 1.0 - smoothstep(field * 0.35, field, r);
+        float fall = 1.0 - smoothstep(field * 0.4, field, r);
         float low = clamp(0.5 - d.y / (2.0 * field), 0.0, 1.0); // 1 at the bottom of the field, 0 at the top
-        float ph = d.y / wl * TAU - t * TAU * 0.8;
-        float irregular = 0.6 + 0.8 * valueNoise(vec2(d.x / wl * 0.7, t * 0.6));
-        float amp = strength * min(field * 0.06, 16.0) * irregular * fall * (style == 1 ? 0.35 + 0.9 * low : 1.0);
-        acc.off.x += sin(ph + d.x / wl * 1.3) * amp * w;
-        acc.off.y += sin(ph * 0.7 + d.x / wl * 2.1 + 1.7) * amp * 0.35 * w;
+        float src = style == 1 ? 0.3 + 0.5 * low + 1.2 * low * low : 0.4 + 1.2 * low;
+        vec2 np = vec2(d.x / wl * 1.1, d.y / wl * 0.8 - t * 1.25); // pattern moves up as t grows
+        vec2 n = vec2(valueNoise(np), valueNoise(np + vec2(31.7, 11.3))) - 0.5;
+        float ph = d.y / wl * TAU * 0.9 - t * TAU * 0.9; // bands run up
+        float amp = strength * min(field * 0.09, 22.0) * fall * src * w;
+        acc.off.x += (n.x * 1.7 + sin(ph + n.x * 3.0) * 0.55) * amp;
+        acc.off.y += (n.y * 1.2 + sin(ph * 0.6 + d.x / wl * 1.7) * 0.3) * amp;
         acc.light += col * halo * (style == 1 ? low * low * (0.22 + 0.08 * sin(t * TAU * 1.7)) : 0.05) * fall * w;
     } else if (kind == 12) {
         // Underwater caustics: a blue-green tint, a gentle wobble and moving bright caustic bands. Deep darkens and
@@ -317,13 +356,16 @@ void applyNewFx(int kind, int style, vec4 A, vec4 B, vec4 C, vec4 D, vec4 E, vec
         float caus = causticPattern(p, t * 1.1);
         float deep = style == 1 ? 1.0 : 0.0;
         float amt = clamp(strength, 0.0, 1.5) * soft * w;
-        acc.mulCol = mix(acc.mulCol, mix(vec3(1.0), col * (1.1 - 0.35 * deep), 0.65), clamp(amt, 0.0, 1.0));
-        acc.mulAmt = max(acc.mulAmt, clamp(amt, 0.0, 1.0));
+        // Saturated water colour: push the colour away from grey so the tint reads as water, not a pale wash.
+        vec3 wcol = clamp(mix(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), col, 1.8), 0.0, 1.4) * (1.05 - 0.35 * deep);
+        acc.mulCol = mix(acc.mulCol, mix(vec3(1.0), wcol, 0.85), clamp(amt, 0.0, 1.0));
+        acc.mulAmt = max(acc.mulAmt, clamp(amt * 1.25, 0.0, 1.0));
         acc.off += vec2(sin(p.y * 2.1 + t * TAU * 0.4), cos(p.x * 2.1 + t * TAU * 0.33)) * min(field * 0.012, 5.0) * amt;
         float fog = deep * clamp((fragDist - B.z + D.w) / (2.0 * D.w), 0.0, 1.0);
         acc.keep = min(acc.keep, 1.0 - 0.55 * fog * soft * w);
-        acc.light += mix(col, vec3(1.0), 0.45) * caus * halo * (1.0 - 0.35 * deep) * soft * w
-                + col * 0.1 * fog * soft * w;
+        // Bright, sharp light bands, plus a faint lift so the dark parts take the water colour too.
+        acc.light += mix(wcol, vec3(1.0), 0.3) * caus * halo * 3.2 * (1.0 - 0.3 * deep) * soft * w
+                + wcol * (0.06 + 0.1 * fog) * soft * w;
     } else if (kind == 13) {
         // Night vision / thermal scanner: green (or heat palette) picture with grain, scanlines, a vignette, a bloom
         // on bright pixels and a bar that sweeps up the field.
@@ -346,19 +388,20 @@ void applyNewFx(int kind, int style, vec4 A, vec4 B, vec4 C, vec4 D, vec4 E, vec
         float by = A.y - field + bar * 2.0 * field;
         acc.light += mix(col, vec3(1.0), 0.3) * 0.3 * exp(-pow((frag.y - by) / (field * 0.025 + 2.0), 2.0)) * inE * w;
     } else if (kind == 14) {
-        // Rain on glass: two layers of drops (big ones that slide down with a trail, small static ones) turn the picture
-        // upside down inside each drop; a light blur and a faint mist sit under them. Drops = columns across the field.
+        // Rain on glass: big drops slide down with long thin trails behind them (each trail is a narrow lens that
+        // mirrors a sliver of the picture), small drops sit still and swell; every drop flips the picture like water and
+        // has a glint and a dark lower edge. Downpour has more drops and they run faster. Drops = columns across the field.
         float soft = 1.0 - smoothstep(field * 0.85, field, r);
-        float cols = max(4.0, floor(count + 0.5)) * (style == 1 ? 0.7 : 1.0);
+        float pour = style == 1 ? 1.0 : 0.0;
+        float cols = max(4.0, floor(count + 0.5)) * mix(1.15, 0.9, pour);
         float cellPx = 2.0 * field / cols;
         vec2 uv = d / cellPx; // pixel y grows upward; the layer scrolls its pattern so drops run down
-        vec4 big = dropLayer(uv, t * (style == 1 ? 1.7 : 1.0), 11.0, style == 1 ? 0.75 : 0.55, style == 1 ? 1.2 : 1.0);
-        vec4 tiny = dropLayer(uv * 2.3 + 5.0, t * 0.4, 31.0, 0.5, 0.8);
-        vec2 offCells = big.xy + tiny.xy * (0.6 / 2.3);
-        acc.off += offCells * cellPx * strength * soft * w;
+        Drop sl = slideDrops(uv, t, 11.0, mix(0.7, 1.0, pour), mix(1.2, 1.35, pour), mix(1.0, 2.4, pour));
+        Drop st = staticDrops(uv * 2.0 + 5.0, t * (1.0 + pour), 31.0, mix(0.75, 0.95, pour));
+        acc.off += (sl.off + st.off * 0.5) * cellPx * strength * soft * w;
         acc.blur = max(acc.blur, (style == 1 ? 2.2 : 1.4) * min(max(strength, 0.3), 1.6) * soft * w);
-        float cover = max(big.z, tiny.z * 0.8);
-        acc.light += col * halo * (big.w * 1.1 + tiny.w * 0.6 + cover * 0.12 + 0.04) * soft * w;
+        acc.keep = min(acc.keep, 1.0 - 0.3 * max(sl.dark, st.dark) * soft * w);
+        acc.light += col * halo * (sl.light * 1.1 + st.light * 0.8 + max(sl.mask, st.mask) * 0.06 + 0.03) * soft * w;
     } else if (kind == 15) {
         // Hex shield dome: the front of a sphere around the centre. Hexagons (or energy bands) light up as a wave runs
         // from the front pole to the rim, the rim glows, and a bright line marks where geometry cuts the sphere. The
@@ -436,24 +479,37 @@ void applyNewFx(int kind, int style, vec4 A, vec4 B, vec4 C, vec4 D, vec4 E, vec
             float dyn = d.y / field;
             float track = exp(-pow((dyn - (fract(t * 0.12) * 2.0 - 1.0)) / 0.12, 2.0));
             float rowJit = hash12(vec2(floor(frag.y * 0.5), floor(t * 30.0))) - 0.5;
+            // Tape-noise bands: a few rows of snow that crawl up the picture and tear it sideways.
+            float bandPos = frag.y / (field * 0.5 + 8.0) - t * 0.35;
+            float bi = floor(bandPos);
+            float bf = fract(bandPos);
+            float bandM = step(0.55, hash12(vec2(bi, 7.7))) * smoothstep(0.0, 0.02, bf) * (1.0 - smoothstep(0.08, 0.16, bf));
+            float snow = hash12(vec2(floor(frag.x * 0.5), floor(frag.y) + stepT * 31.0));
+            // The wobbling jitter line: a thick bright line that sways and shoves the picture sideways.
+            float yj = A.y - field + fract(t * 0.2) * 2.0 * field + sin(t * 4.0 + frag.x * 0.03) * field * 0.012;
+            float ln = exp(-pow((frag.y - yj) / (2.0 + field * 0.012), 2.0));
+            float lineJit = hash12(vec2(floor(frag.y), floor(t * 30.0))) - 0.5;
             float shake = on * s * 2.0 * min(field * 0.08, 30.0) + track * rowJit * min(field * 0.12, 40.0)
-                    + sin(frag.y * 0.05 + t * 5.0) * min(field * 0.004, 1.5);
+                    + sin(frag.y * 0.05 + t * 5.0) * min(field * 0.004, 1.5)
+                    + bandM * (snow - 0.5) * 10.0 + ln * lineJit * min(field * 0.12, 36.0);
             acc.off.x += shake * strength * soft * w;
             acc.streak += vec2(min(field * 0.03, 12.0), 0.0) * strength * soft * w;
             acc.steps = max(acc.steps, 6.0);
             acc.split.x += (1.5 + track * 3.0) * strength * soft * w;
-            float yj = A.y - field + fract(t * 0.2) * 2.0 * field;
-            float ln = exp(-pow((frag.y - yj) / 1.6, 2.0));
-            acc.light += vec3(hash12(frag + stepT)) * ln * halo * 0.6 * soft * w;
+            acc.bleed = max(acc.bleed, min(field * 0.12, 40.0) * min(strength, 2.0) * soft * w);
+            acc.light += vec3(snow) * bandM * 0.55 * soft * w + vec3(hash12(frag + stepT)) * ln * halo * 0.9 * soft * w;
             acc.scan = max(acc.scan, 3.0);
             acc.scanAmt = max(acc.scanAmt, 0.2 * soft * w);
             acc.grain = max(acc.grain, 0.14 * soft * w);
             acc.grainT = floor(t * 24.0);
             acc.desat = max(acc.desat, 0.28 * soft * w);
         } else {
+            // Red-cyan 3D: the split follows the parallax of what is at this pixel, 1 at the effect's own distance,
+            // more for nearer things (clamped), almost none far away. No constant offset, so a flat wall splits by its
+            // distance and the ground gets wider fringes toward you.
             float depthScale = max(2.0, floor(count + 0.5)) / 8.0;
-            float disp = clamp(B.z / max(fragDist, 0.5) - 1.0, -1.0, 1.0);
-            acc.split.x += (disp + 0.2) * strength * depthScale * min(field * 0.06, 36.0) * soft * w;
+            float near = clamp(B.z / max(fragDist, 0.5), 0.0, 2.0);
+            acc.split.x += near * strength * depthScale * min(field * 0.09, 32.0) * soft * w;
             acc.ana = max(acc.ana, soft * w);
         }
     }
@@ -570,7 +626,7 @@ void main() {
     }
     float fragDist = sceneDistance(frag);
     Acc acc = Acc(vec2(0.0), vec3(0.0), 1.0, 0.0, 1.0e9, 0.0, vec2(0.0), vec2(0.0), 0.0, 0.0, -1.0, 0.0, vec3(1.0),
-            0.0, 0.0, 0.0, 0.0, vec3(1.0), 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+            0.0, 0.0, 0.0, 0.0, vec3(1.0), 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     applyFx(LensA0, LensB0, LensC0, LensD0, LensE0, frag, fragDist, acc);
     if (LensCount > 1)
         applyFx(LensA1, LensB1, LensC1, LensD1, LensE1, frag, fragDist, acc);
@@ -599,6 +655,19 @@ void main() {
     vec2 sR = clamp(sp + sv, lo, hi) / ScreenSize;
     vec2 sG = clamp(sp, lo, hi) / ScreenSize;
     vec2 sB = clamp(sp - sv, lo, hi) / ScreenSize;
+    if (acc.bleed > 0.01) {
+        // VHS colour bleed: red and blue are read from the left, so they smear to the right of bright things, and
+        // the farther the brighter the picture is where it is read from.
+        float lum = dot(texture(SceneColor, clamp(sp - vec2(acc.bleed * 0.7, 0.0), lo, hi) / ScreenSize).rgb,
+                vec3(0.2126, 0.7152, 0.0722));
+        float bd = acc.bleed * (0.3 + 1.7 * lum);
+        vec2 pr = clamp(sp - vec2(bd * 0.6, 0.0), lo, hi);
+        vec2 pb = clamp(sp - vec2(bd * 1.6, 0.0), lo, hi);
+        if (min(sceneDistance(pr), sceneDistance(pb)) >= acc.nearest) {
+            sR = pr / ScreenSize;
+            sB = pb / ScreenSize;
+        }
+    }
     // Anaglyph: the red-cyan pair, so green comes from the blue (right-eye) tap.
     vec3 c = vec3(texture(SceneColor, sR).r, texture(SceneColor, mix(sG, sB, step(0.5, acc.ana))).g, texture(SceneColor, sB).b);
 
