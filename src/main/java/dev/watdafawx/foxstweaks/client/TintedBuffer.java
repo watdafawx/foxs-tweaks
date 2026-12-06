@@ -84,10 +84,38 @@ final class TintedBuffer implements MultiBufferSource {
      * {@code outRgb[0..2]}. Used by the cached structure VBO path via {@code RenderSystem.setShaderColor}.
      */
     static void applyUniformColor(List<HologramEffect> effects, double seconds, float[] outRgb) {
-        if (effects.isEmpty())
+        int n = effects.size();
+        if (n == 0)
             return;
 
-        HologramEffect tint = HologramAnim.tint(effects);
+        HologramEffect tint = null, rainbowFx = null, glitch = null;
+        float pulse = 1.0F;
+        for (int i = 0; i < n; i++) {
+            HologramEffect fx = effects.get(i);
+            switch (fx.type()) {
+                case TINT -> {
+                    if (tint == null)
+                        tint = fx;
+                }
+                case RAINBOW -> {
+                    if (rainbowFx == null)
+                        rainbowFx = fx;
+                }
+                case PULSE -> {
+                    double phase = ((seconds * fx.speed()) % 1.0) * (Math.PI * 2.0);
+                    float wave = (float) (0.5 + 0.5 * Math.sin(phase));
+                    float depth = Mth.clamp(fx.strength() * 0.55F, 0.0F, 0.75F);
+                    pulse *= (1.0F - depth) + depth * 1.45F * wave;
+                }
+                case GLITCH -> {
+                    if (glitch == null)
+                        glitch = fx;
+                }
+                default -> {
+                }
+            }
+        }
+
         if (tint != null) {
             float mix = Mth.clamp(tint.strength(), 0.0F, 1.0F);
             outRgb[0] *= 1.0F - mix + mix * ((tint.color() >> 16 & 0xFF) / 255.0F);
@@ -95,21 +123,22 @@ final class TintedBuffer implements MultiBufferSource {
             outRgb[2] *= 1.0F - mix + mix * ((tint.color() & 0xFF) / 255.0F);
         }
 
-        int rainbow = HologramAnim.rainbowColor(effects, seconds);
-        if (rainbow >= 0) {
+        if (rainbowFx != null) {
+            float hue = (float) ((seconds * rainbowFx.speed()) % 1.0);
+            if (hue < 0.0F)
+                hue += 1.0F;
+            int rainbow = Mth.hsvToRgb(hue, Mth.clamp(rainbowFx.strength() * 0.85F, 0.1F, 1.0F), 1.0F);
             outRgb[0] *= ((rainbow >> 16) & 0xFF) / 255.0F;
             outRgb[1] *= ((rainbow >> 8) & 0xFF) / 255.0F;
             outRgb[2] *= (rainbow & 0xFF) / 255.0F;
         }
 
-        float pulse = HologramAnim.pulseMultiplier(effects, seconds);
         if (Math.abs(pulse - 1.0F) > 0.005F) {
             outRgb[0] *= pulse;
             outRgb[1] *= pulse;
             outRgb[2] *= pulse;
         }
 
-        HologramEffect glitch = HologramAnim.firstOf(effects, HologramEffect.Type.GLITCH);
         if (glitch != null) {
             float burst = HologramAnim.glitchBurst(seconds, glitch.speed());
             if (burst > 0.1F) {
@@ -128,15 +157,51 @@ final class TintedBuffer implements MultiBufferSource {
      */
     static MultiBufferSource wrap(MultiBufferSource delegate, List<HologramEffect> effects, double seconds,
                                   float bottomY, float topY) {
-        if (effects.isEmpty())
+        int n = effects.size();
+        if (n == 0)
             return delegate;
+
+        HologramEffect tint = null, rainbowFx = null, glitch = null, scan = null, grad = null;
+        float pulse = 1.0F;
+        for (int i = 0; i < n; i++) {
+            HologramEffect fx = effects.get(i);
+            switch (fx.type()) {
+                case TINT -> {
+                    if (tint == null)
+                        tint = fx;
+                }
+                case RAINBOW -> {
+                    if (rainbowFx == null)
+                        rainbowFx = fx;
+                }
+                case PULSE -> {
+                    double phase = ((seconds * fx.speed()) % 1.0) * (Math.PI * 2.0);
+                    float wave = (float) (0.5 + 0.5 * Math.sin(phase));
+                    float depth = Mth.clamp(fx.strength() * 0.55F, 0.0F, 0.75F);
+                    pulse *= (1.0F - depth) + depth * 1.45F * wave;
+                }
+                case GLITCH -> {
+                    if (glitch == null)
+                        glitch = fx;
+                }
+                case SCANLINE -> {
+                    if (scan == null)
+                        scan = fx;
+                }
+                case GRADIENT -> {
+                    if (grad == null)
+                        grad = fx;
+                }
+                default -> {
+                }
+            }
+        }
 
         float r = 1.0F;
         float g = 1.0F;
         float b = 1.0F;
         boolean needed = false;
 
-        HologramEffect tint = HologramAnim.tint(effects);
         if (tint != null) {
             float mix = Mth.clamp(tint.strength(), 0.0F, 1.0F);
             r *= 1.0F - mix + mix * ((tint.color() >> 16 & 0xFF) / 255.0F);
@@ -145,15 +210,17 @@ final class TintedBuffer implements MultiBufferSource {
             needed = true;
         }
 
-        int rainbow = HologramAnim.rainbowColor(effects, seconds);
-        if (rainbow >= 0) {
+        if (rainbowFx != null) {
+            float hue = (float) ((seconds * rainbowFx.speed()) % 1.0);
+            if (hue < 0.0F)
+                hue += 1.0F;
+            int rainbow = Mth.hsvToRgb(hue, Mth.clamp(rainbowFx.strength() * 0.85F, 0.1F, 1.0F), 1.0F);
             r *= ((rainbow >> 16) & 0xFF) / 255.0F;
             g *= ((rainbow >> 8) & 0xFF) / 255.0F;
             b *= (rainbow & 0xFF) / 255.0F;
             needed = true;
         }
 
-        float pulse = HologramAnim.pulseMultiplier(effects, seconds);
         if (Math.abs(pulse - 1.0F) > 0.005F) {
             r *= pulse;
             g *= pulse;
@@ -161,7 +228,6 @@ final class TintedBuffer implements MultiBufferSource {
             needed = true;
         }
 
-        HologramEffect glitch = HologramAnim.firstOf(effects, HologramEffect.Type.GLITCH);
         if (glitch != null) {
             float burst = HologramAnim.glitchBurst(seconds, glitch.speed());
             if (burst > 0.1F) {
@@ -177,7 +243,6 @@ final class TintedBuffer implements MultiBufferSource {
 
         float scanStrength = 0.0F;
         float scanPhase = 0.0F;
-        HologramEffect scan = HologramAnim.firstOf(effects, HologramEffect.Type.SCANLINE);
         if (scan != null) {
             scanStrength = Mth.clamp(scan.strength() * 0.42F, 0.0F, 0.75F);
             scanPhase = (float) ((seconds * scan.speed()) % 1.0) * Mth.TWO_PI;
@@ -185,7 +250,6 @@ final class TintedBuffer implements MultiBufferSource {
         }
 
         Gradient gradient = null;
-        HologramEffect grad = HologramAnim.firstOf(effects, HologramEffect.Type.GRADIENT);
         if (grad != null && grad.strength() > 0.001F) {
             float lo = Math.min(bottomY, topY);
             float hi = Math.max(bottomY, topY);

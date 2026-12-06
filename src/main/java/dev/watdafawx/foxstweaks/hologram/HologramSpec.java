@@ -462,12 +462,47 @@ public record HologramSpec(
         return box;
     }
 
+    private static void applyGroupMatrix(Matrix4f m, HologramGroup g, float extraX, float extraY, float extraZ) {
+        float tx = extraX + g.offsetX(), ty = extraY + g.offsetY(), tz = extraZ + g.offsetZ();
+        if (tx != 0.0F || ty != 0.0F || tz != 0.0F)
+            m.translate(tx, ty, tz);
+        if (g.yaw() != 0.0F)
+            m.rotateY(g.yaw() * Mth.DEG_TO_RAD);
+        if (g.pitch() != 0.0F)
+            m.rotateX(g.pitch() * Mth.DEG_TO_RAD);
+        if (g.roll() != 0.0F)
+            m.rotateZ(g.roll() * Mth.DEG_TO_RAD);
+        float sx = g.scale() * g.stretchX(), sy = g.scale() * g.stretchY(), sz = g.scale() * g.stretchZ();
+        if (sx != 1.0F || sy != 1.0F || sz != 1.0F)
+            m.scale(sx, sy, sz);
+    }
+
+    private static void applyLayerMatrix(Matrix4f m, HologramLayer l, float extraX, float extraY, float extraZ) {
+        float tx = extraX + l.offsetX(), ty = extraY + l.offsetY(), tz = extraZ + l.offsetZ();
+        if (tx != 0.0F || ty != 0.0F || tz != 0.0F)
+            m.translate(tx, ty, tz);
+        if (l.yaw() != 0.0F)
+            m.rotateY(l.yaw() * Mth.DEG_TO_RAD);
+        if (l.pitch() != 0.0F)
+            m.rotateX(l.pitch() * Mth.DEG_TO_RAD);
+        if (l.roll() != 0.0F)
+            m.rotateZ(l.roll() * Mth.DEG_TO_RAD);
+        if (l.kind() != HologramLayer.Kind.PARTICLE) {
+            float sx = l.scale() * l.stretchX(), sy = l.scale() * l.stretchY(), sz = l.scale() * l.stretchZ();
+            if (sx != 1.0F || sy != 1.0F || sz != 1.0F)
+                m.scale(sx, sy, sz);
+        }
+    }
+
     @Nullable
     private AABB boxForRoot(Matrix4f root, java.util.function.IntPredicate which) {
-        AABB bounds = null;
+        double allMinX = Double.POSITIVE_INFINITY, allMinY = Double.POSITIVE_INFINITY, allMinZ = Double.POSITIVE_INFINITY;
+        double allMaxX = Double.NEGATIVE_INFINITY, allMaxY = Double.NEGATIVE_INFINITY, allMaxZ = Double.NEGATIVE_INFINITY;
+        boolean any = false;
         Vector3f tmp = new Vector3f();
+        Matrix4f m = new Matrix4f();
 
-        for (int li = 0; li < this.layers.size(); li++) {
+        for (int li = 0, ln = this.layers.size(); li < ln; li++) {
             HologramLayer layer = this.layers.get(li);
             if (!layer.visible() || !which.test(li))
                 continue;
@@ -480,11 +515,14 @@ public record HologramSpec(
             float minY;
             float maxY;
             if (layer.kind() == HologramLayer.Kind.STRUCTURE) {
-                int[] dims = HologramStructure.dimensions(layer.data());
-                halfX = dims[0] * 0.5F + 0.05F;
-                halfZ = dims[2] * 0.5F + 0.05F;
+                CompoundTag sd = layer.data();
+                int sw = sd == null ? 1 : Math.max(1, sd.getInt("w"));
+                int sh = sd == null ? 1 : Math.max(1, sd.getInt("h"));
+                int sdz = sd == null ? 1 : Math.max(1, sd.getInt("d"));
+                halfX = sw * 0.5F + 0.05F;
+                halfZ = sdz * 0.5F + 0.05F;
                 minY = -0.05F;
-                maxY = dims[1] + 0.05F;
+                maxY = sh + 0.05F;
             } else if (layer.kind() == HologramLayer.Kind.MODEL) {
                 // The server never loads the model, so its reach box is a generous column of the drawn height.
                 float h = layer.model().height() > 0.0F ? layer.model().height() : 1.0F;
@@ -571,8 +609,7 @@ public record HologramSpec(
                 maxY = 1.05F;
             }
 
-            double minX = Double.POSITIVE_INFINITY, minYd = Double.POSITIVE_INFINITY, minZ = Double.POSITIVE_INFINITY;
-            double maxX = Double.NEGATIVE_INFINITY, maxYd = Double.NEGATIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
+            any = true;
             // Repeats are straight rows, so the first and last copy (of the group and of the layer) bound every copy.
             HologramRepeat gRep = grp == null ? HologramRepeat.NONE : grp.repeat();
             HologramRepeat lRep = layer.kind() == HologramLayer.Kind.PARTICLE ? HologramRepeat.NONE : layer.repeat();
@@ -584,33 +621,31 @@ public record HologramSpec(
                     int lk = le == 0 ? 0 : lRep.count() - 1;
                     if (le == 1 && lk == 0)
                         break;
-                    Matrix4f m = new Matrix4f(root);
+                    m.set(root);
                     if (grp != null)
-                        m.translate(gk * gRep.dx(), gk * gRep.dy(), gk * gRep.dz()).mul(groupMatrix(grp));
-                    m.translate(lk * lRep.dx(), lk * lRep.dy(), lk * lRep.dz()).mul(layerMatrix(layer));
+                        applyGroupMatrix(m, grp, gk * gRep.dx(), gk * gRep.dy(), gk * gRep.dz());
+                    applyLayerMatrix(m, layer, lk * lRep.dx(), lk * lRep.dy(), lk * lRep.dz());
                     for (int cx = 0; cx < 2; cx++) {
+                        float vx = cx == 0 ? -halfX : halfX;
                         for (int cy = 0; cy < 2; cy++) {
+                            float vy = cy == 0 ? minY : maxY;
                             for (int cz = 0; cz < 2; cz++) {
-                                tmp.set(cx == 0 ? -halfX : halfX,
-                                        cy == 0 ? minY : maxY,
-                                        cz == 0 ? -halfZ : halfZ);
+                                tmp.set(vx, vy, cz == 0 ? -halfZ : halfZ);
                                 m.transformPosition(tmp);
-                                if (tmp.x < minX) minX = tmp.x;
-                                if (tmp.y < minYd) minYd = tmp.y;
-                                if (tmp.z < minZ) minZ = tmp.z;
-                                if (tmp.x > maxX) maxX = tmp.x;
-                                if (tmp.y > maxYd) maxYd = tmp.y;
-                                if (tmp.z > maxZ) maxZ = tmp.z;
+                                if (tmp.x < allMinX) allMinX = tmp.x;
+                                if (tmp.y < allMinY) allMinY = tmp.y;
+                                if (tmp.z < allMinZ) allMinZ = tmp.z;
+                                if (tmp.x > allMaxX) allMaxX = tmp.x;
+                                if (tmp.y > allMaxY) allMaxY = tmp.y;
+                                if (tmp.z > allMaxZ) allMaxZ = tmp.z;
                             }
                         }
                     }
                 }
             }
-            AABB layerBox = new AABB(minX, minYd, minZ, maxX, maxYd, maxZ);
-            bounds = bounds == null ? layerBox : bounds.minmax(layerBox);
         }
 
-        return bounds;
+        return any ? new AABB(allMinX, allMinY, allMinZ, allMaxX, allMaxY, allMaxZ) : null;
     }
 
     public CompoundTag toTag() {

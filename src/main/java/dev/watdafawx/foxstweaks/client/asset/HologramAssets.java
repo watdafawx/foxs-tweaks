@@ -163,13 +163,38 @@ public final class HologramAssets {
 
     // ---------------------------------------------------------------- textures
 
+    private static final boolean HAS_WATERMEDIA = net.neoforged.fml.ModList.get().isLoaded("watermedia");
+
     /** The texture showing {@code hash} at {@code timeSeconds} into it, or null while it loads. */
     @Nullable
     public static ResourceLocation texture(String hash, double timeSeconds) {
         Entry e = entry(hash);
         if (e == null || e.frames == null)
             return null;
+        return textureFromEntry(hash, e, timeSeconds);
+    }
 
+    /**
+     * Single-lookup render helper: resolves the asset entry once, computes {@code image.assetTime(clock, duration)}
+     * once (writing its milliseconds to {@code outTimeMs[0]} when non-null) and returns the active texture.
+     */
+    @Nullable
+    public static ResourceLocation textureFor(String hash, HologramImage image, double clock, @Nullable int[] outTimeMs) {
+        Entry e = entry(hash);
+        if (e == null || e.frames == null) {
+            if (outTimeMs != null)
+                outTimeMs[0] = 0;
+            return null;
+        }
+        double duration = e.frames.frames().size() < 2 ? 0.0 : e.frames.durationSeconds();
+        double t = image.assetTime(clock, duration);
+        if (outTimeMs != null)
+            outTimeMs[0] = (int) Math.round(t * 1000.0);
+        return textureFromEntry(hash, e, t);
+    }
+
+    @Nullable
+    private static ResourceLocation textureFromEntry(String hash, Entry e, double timeSeconds) {
         if (e.last - e.diskTouched > 10000) {
             e.diskTouched = e.last;
             submit(() -> {
@@ -201,8 +226,7 @@ public final class HologramAssets {
 
     /** Height / width, NaN while unknown. Safe from any thread (the integrated server asks for reach boxes). */
     public static double aspect(String hash) {
-        if (dev.watdafawx.foxstweaks.hologram.HologramNetwork.isExternalUrl(hash)
-                && net.neoforged.fml.ModList.get().isLoaded("watermedia")) {
+        if (HAS_WATERMEDIA && dev.watdafawx.foxstweaks.hologram.HologramNetwork.isExternalUrl(hash)) {
             return dev.watdafawx.foxstweaks.client.compat.WaterMediaBridge.aspectRatio(hash);
         }
         synchronized (ASPECTS) {
@@ -258,9 +282,13 @@ public final class HologramAssets {
         entry.frames = frames;
         entry.bytes = bytes;
         if (frames.width() > 0) {
+            double ratio = frames.height() / (double) frames.width();
+            Double prev;
             synchronized (ASPECTS) {
-                ASPECTS.put(hash, frames.height() / (double) frames.width());
+                prev = ASPECTS.put(hash, ratio);
             }
+            if (prev == null || prev.doubleValue() != ratio)
+                HologramImage.aspectVersion++;
         }
         List<Consumer<AssetFrames>> waiting = WAITING.remove(hash);
         if (waiting != null)
@@ -746,19 +774,24 @@ public final class HologramAssets {
             PacketDistributor.sendToServer(AssetPayload.request(AssetPayload.GET, 0, 0, downloading));
         }
 
-        long total = ENTRIES.values().stream().mapToLong(v -> v.bytes).sum();
-        var iterator = ENTRIES.entrySet().iterator();
-        while (iterator.hasNext()) {
-            var item = iterator.next();
-            var entry = item.getValue();
-            if (now - entry.last > 30000 || total > RAM_LIMIT) {
-                total -= entry.bytes;
-                if (entry.location != null)
-                    Minecraft.getInstance().getTextureManager().release(entry.location);
-                iterator.remove();
+        if (!ENTRIES.isEmpty()) {
+            long total = 0L;
+            for (Entry entry : ENTRIES.values())
+                total += entry.bytes;
+            var iterator = ENTRIES.entrySet().iterator();
+            while (iterator.hasNext()) {
+                var item = iterator.next();
+                var entry = item.getValue();
+                if (now - entry.last > 30000 || total > RAM_LIMIT) {
+                    total -= entry.bytes;
+                    if (entry.location != null)
+                        Minecraft.getInstance().getTextureManager().release(entry.location);
+                    iterator.remove();
+                }
             }
         }
-        RETRY.values().removeIf(t -> t < now);
+        if (!RETRY.isEmpty())
+            RETRY.values().removeIf(t -> t < now);
     }
 
     private static void tickUpload(long now) {

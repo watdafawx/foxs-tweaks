@@ -2,15 +2,25 @@ package dev.watdafawx.foxstweaks.client;
 
 import dev.watdafawx.foxstweaks.hologram.HologramAnim;
 import dev.watdafawx.foxstweaks.hologram.HologramGroup;
+import dev.watdafawx.foxstweaks.hologram.HologramImage;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
+import dev.watdafawx.foxstweaks.hologram.HologramModelSettings;
 import dev.watdafawx.foxstweaks.hologram.HologramNetwork;
 import dev.watdafawx.foxstweaks.hologram.HologramPick;
+import dev.watdafawx.foxstweaks.hologram.HologramRange;
 import dev.watdafawx.foxstweaks.hologram.HologramSpec;
+import dev.watdafawx.foxstweaks.hologram.HologramStates;
 import dev.watdafawx.foxstweaks.hologram.HologramSyncPayload;
+import dev.watdafawx.foxstweaks.hologram.HologramTimeline;
+import dev.watdafawx.foxstweaks.hologram.HologramTimelineEval;
 import dev.watdafawx.foxstweaks.hologram.Holograms;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.core.particles.SimpleParticleType;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -26,6 +36,7 @@ import dev.watdafawx.foxstweaks.hologram.HologramEffect;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -35,12 +46,174 @@ import java.util.Set;
  * preview overlay and layer/group solo filter.
  */
 public final class HologramClient {
+    private static final boolean HAS_WATERMEDIA = net.neoforged.fml.ModList.get().isLoaded("watermedia");
+
+    /** Sentinel for a cached null BlockState/ItemStack so missing mod blocks aren't re-resolved every frame. */
+    private static final Object NO_VALUE = new Object();
+
+    /**
+     * Per-spec client render & tick metadata computed once per immutable {@link HologramSpec} in {@link #rebuild()}.
+     * Eliminates per-frame/per-tick box rebuilds, sizeFactor scans, BlockState/Item/prop parsing, and empty passes.
+     */
+    static final class SpecMeta {
+        final HologramSpec spec;
+        final float sizeFactor;
+        final boolean hasParticles;
+        final boolean hasAppearRadius;
+        final boolean hasPath;
+        final boolean dynamicBox;
+        final boolean hasAutoAspectImg;
+        final boolean hasGroupedLayer;
+        final Object[] layerResolved;
+
+        @Nullable
+        private AABB cachedBox;
+        @Nullable
+        private AABB cachedCullBox;
+        @Nullable
+        private AABB cachedFrustumBox;
+        private int cachedAspectVersion = Integer.MIN_VALUE;
+
+        SpecMeta(HologramSpec spec) {
+            this.spec = spec;
+            this.sizeFactor = HologramRange.sizeFactor(spec);
+            this.hasAppearRadius = spec.appearRadius() > 0.0F;
+            this.hasPath = spec.path() != null && spec.path().active();
+
+            boolean particles = false;
+            boolean grouped = false;
+            boolean autoAspect = false;
+            boolean extAutoAspect = false;
+            List<HologramLayer> layers = spec.layers();
+            int n = layers.size();
+            this.layerResolved = new Object[n];
+            for (int i = 0; i < n; i++) {
+                HologramLayer l = layers.get(i);
+                if (!l.groupId().isEmpty())
+                    grouped = true;
+                switch (l.kind()) {
+                    case PARTICLE -> particles = true;
+                    case IMAGE -> {
+                        HologramImage img = l.image();
+                        this.layerResolved[i] = img;
+                        if (img.keepAspect()) {
+                            if (HologramNetwork.isExternalUrl(l.id()))
+                                extAutoAspect = true;
+                            else
+                                autoAspect = true;
+                        }
+                    }
+                    case MODEL -> this.layerResolved[i] = l.model();
+                    default -> {
+                    }
+                }
+            }
+            this.hasParticles = particles;
+            this.hasGroupedLayer = grouped;
+            this.hasAutoAspectImg = autoAspect;
+            this.dynamicBox = spec.attach() != null || spec.contraption() != null || extAutoAspect;
+        }
+
+        private void ensureStaticBoxes() {
+            int ver = this.hasAutoAspectImg ? HologramImage.aspectVersion : 0;
+            if (this.cachedBox != null && this.cachedAspectVersion == ver)
+                return;
+            AABB raw = this.spec.box();
+            AABB cull = this.spec.bounds().apply(raw);
+            if (this.hasPath)
+                cull = this.spec.path().expand(cull);
+            AABB frustum = cull;
+            HologramTimeline tl = this.spec.timeline();
+            if (tl != null) {
+                float pad = HologramTimelineEval.cullPad(tl) * Math.max(1.0F, this.spec.scale());
+                float ks = HologramTimelineEval.maxKeyedScale(tl);
+                if (ks > 1.0F)
+                    pad += (float) Math.max(cull.getXsize(), Math.max(cull.getYsize(), cull.getZsize())) * (ks - 1.0F);
+                if (pad > 0.0F)
+                    frustum = cull.inflate(pad);
+            }
+            this.cachedBox = raw;
+            this.cachedCullBox = cull;
+            this.cachedFrustumBox = frustum;
+            this.cachedAspectVersion = ver;
+        }
+
+        @Nullable
+        AABB staticBox() {
+            ensureStaticBoxes();
+            return this.cachedBox;
+        }
+
+        AABB staticCullBox() {
+            ensureStaticBoxes();
+            return this.cachedCullBox;
+        }
+
+        AABB staticFrustumBox() {
+            ensureStaticBoxes();
+            return this.cachedFrustumBox;
+        }
+
+        @Nullable
+        BlockState blockState(int layerIndex, HologramLayer layer) {
+            Object cached = this.layerResolved[layerIndex];
+            if (cached != null)
+                return cached == NO_VALUE ? null : (BlockState) cached;
+            BlockState state = HologramStates.resolve(layer.id(), layer.props());
+            this.layerResolved[layerIndex] = state == null ? NO_VALUE : state;
+            return state;
+        }
+
+        @Nullable
+        ItemStack itemStack(int layerIndex, HologramLayer layer) {
+            Object cached = this.layerResolved[layerIndex];
+            if (cached != null)
+                return cached == NO_VALUE ? null : (ItemStack) cached;
+            ResourceLocation key = ResourceLocation.tryParse(layer.id());
+            Item item = key == null ? null : BuiltInRegistries.ITEM.getOptional(key).orElse(null);
+            if (item == null || item == Items.AIR) {
+                this.layerResolved[layerIndex] = NO_VALUE;
+                return null;
+            }
+            ItemStack stack = new ItemStack(item);
+            this.layerResolved[layerIndex] = stack;
+            return stack;
+        }
+
+        HologramImage image(int layerIndex, HologramLayer layer) {
+            Object cached = this.layerResolved[layerIndex];
+            if (cached instanceof HologramImage img)
+                return img;
+            HologramImage img = layer.image();
+            this.layerResolved[layerIndex] = img;
+            return img;
+        }
+
+        HologramModelSettings model(int layerIndex, HologramLayer layer) {
+            Object cached = this.layerResolved[layerIndex];
+            if (cached instanceof HologramModelSettings ms)
+                return ms;
+            HologramModelSettings ms = layer.model();
+            this.layerResolved[layerIndex] = ms;
+            return ms;
+        }
+    }
+
     private static List<HologramSpec> cached = List.of();
     private static List<HologramSpec> visible = List.of();
+    private static SpecMeta[] visibleMeta = new SpecMeta[0];
+    private static boolean anyParticles;
+    private static boolean anyAppearDynamic;
+    private static final Vector3f PARTICLE_POS = new Vector3f();
+    private static final Matrix4f PARTICLE_MAT = new Matrix4f();
     private static ResourceLocation dimension;
     private static HologramSpec preview;
     private static HologramSpec hovered;
     private static boolean previewAnchored;
+
+    static SpecMeta[] visibleMeta() {
+        return visibleMeta;
+    }
 
     // Editor-local solo filter (never hides layers for other players).
     @Nullable
@@ -196,9 +369,44 @@ public final class HologramClient {
             HologramClient.visible = List.copyOf(merged);
         }
 
-        Set<String> activeIds = new HashSet<>(HologramClient.visible.size());
-        for (HologramSpec spec : HologramClient.visible)
-            activeIds.add(spec.id());
+        Map<HologramSpec, SpecMeta> prevByIdentity = null;
+        if (HologramClient.visibleMeta.length > 0) {
+            prevByIdentity = new IdentityHashMap<>(HologramClient.visibleMeta.length * 2);
+            for (SpecMeta m : HologramClient.visibleMeta)
+                prevByIdentity.put(m.spec, m);
+        }
+
+        int n = HologramClient.visible.size();
+        SpecMeta[] nextMeta = new SpecMeta[n];
+        Set<String> activeIds = new HashSet<>(n * 2);
+        boolean particles = false;
+        boolean appearDyn = false;
+        for (int i = 0; i < n; i++) {
+            HologramSpec spec = HologramClient.visible.get(i);
+            String id = spec.id();
+            activeIds.add(id);
+            SpecMeta meta = prevByIdentity != null ? prevByIdentity.get(spec) : null;
+            if (meta == null)
+                meta = new SpecMeta(spec);
+            nextMeta[i] = meta;
+            if (meta.hasParticles)
+                particles = true;
+            if (meta.hasAppearRadius) {
+                appearDyn = true;
+            } else {
+                Float cur = HologramClient.appear.get(id);
+                if (cur == null)
+                    HologramClient.appear.put(id, 1.0F);
+                else if (cur < 0.9999F)
+                    appearDyn = true;
+            }
+        }
+        HologramClient.visibleMeta = nextMeta;
+        HologramClient.anyParticles = particles;
+        HologramClient.anyAppearDynamic = appearDyn;
+        if (!HologramClient.appear.isEmpty())
+            HologramClient.appear.keySet().retainAll(activeIds);
+
         HologramBlockEntities.prune(activeIds);
         HologramStructureMesh.prune(HologramClient.visible);
     }
@@ -212,7 +420,7 @@ public final class HologramClient {
         updateAppear(mc);
         HologramBlockEntities.tick(mc);
         emitParticles(mc);
-        if (net.neoforged.fml.ModList.get().isLoaded("watermedia"))
+        if (HAS_WATERMEDIA)
             dev.watdafawx.foxstweaks.client.compat.WaterMediaBridge.tick();
         while (FoxsTweaksKeys.OPEN_HOLOGRAMS.consumeClick()) {
             if (mc.screen == null)
@@ -231,30 +439,43 @@ public final class HologramClient {
         double delta = lastAppearNanos == 0L ? 0.05 : Math.min(0.25, (now - lastAppearNanos) / 1.0E9);
         lastAppearNanos = now;
 
+        if (!HologramClient.anyAppearDynamic)
+            return;
+
         var players = mc.level.players();
-        Set<String> seen = new HashSet<>();
-        for (HologramSpec spec : HologramClient.visible) {
-            seen.add(spec.id());
+        boolean stillDynamic = false;
+        SpecMeta[] metas = HologramClient.visibleMeta;
+        for (int i = 0; i < metas.length; i++) {
+            SpecMeta meta = metas[i];
+            HologramSpec spec = meta.spec;
+            String id = spec.id();
 
             float target = 1.0F;
-            if (spec.appearRadius() > 0.0F) {
-                var box = spec.box(mc.level, 1.0F);
+            if (meta.hasAppearRadius) {
+                stillDynamic = true;
+                AABB box = meta.dynamicBox ? spec.box(mc.level, 1.0F) : meta.staticBox();
                 if (box == null) {
                     target = 0.0F;
                 } else {
-                    var centre = box.getCenter();
+                    double cx = (box.minX + box.maxX) * 0.5;
+                    double cy = (box.minY + box.maxY) * 0.5;
+                    double cz = (box.minZ + box.maxZ) * 0.5;
                     double nearest = Double.MAX_VALUE;
-                    for (var player : players)
-                        nearest = Math.min(nearest, player.distanceToSqr(centre));
+                    for (int p = 0, pn = players.size(); p < pn; p++)
+                        nearest = Math.min(nearest, players.get(p).distanceToSqr(cx, cy, cz));
                     target = HologramAnim.appearTarget(nearest, spec.appearRadius());
                 }
             }
 
-            float current = HologramClient.appear.getOrDefault(spec.id(), target);
-            HologramClient.appear.put(spec.id(),
-                    HologramAnim.approach(current, target, spec.appearSeconds(), delta));
+            Float curObj = HologramClient.appear.get(id);
+            float current = curObj == null ? target : curObj;
+            float next = HologramAnim.approach(current, target, spec.appearSeconds(), delta);
+            if (curObj == null || next != current)
+                HologramClient.appear.put(id, next);
+            if (!meta.hasAppearRadius && next < 0.9999F)
+                stillDynamic = true;
         }
-        HologramClient.appear.keySet().removeIf(id -> !seen.contains(id));
+        HologramClient.anyAppearDynamic = stillDynamic;
     }
 
     public static float appearProgress(String id) {
@@ -267,10 +488,20 @@ public final class HologramClient {
      * respecting per-layer rate, spread, rise speed, visibility, solo, and group/layer flicker.
      */
     private static void emitParticles(Minecraft mc) {
-        double seconds = HologramRenderer.animSeconds();
-        Vector3f posBuf = new Vector3f();
+        if (!HologramClient.anyParticles)
+            return;
 
-        for (HologramSpec spec : HologramClient.visible) {
+        double seconds = HologramRenderer.animSeconds();
+        Vector3f posBuf = PARTICLE_POS;
+        int globalCap = dev.watdafawx.foxstweaks.Config.hologramRenderCap();
+        float growth = dev.watdafawx.foxstweaks.Config.hologramsRenderDistanceScale();
+        SpecMeta[] metas = HologramClient.visibleMeta;
+
+        for (int mi = 0; mi < metas.length; mi++) {
+            SpecMeta meta = metas[mi];
+            if (!meta.hasParticles)
+                continue;
+            HologramSpec spec = meta.spec;
             if (!spec.enabled() || spec.layers().isEmpty() || appearProgress(spec.id()) <= 0.01F)
                 continue;
             if (spec.attach() != null && spec.attach().hideFirstPerson()
@@ -278,16 +509,24 @@ public final class HologramClient {
                     && mc.options.getCameraType().isFirstPerson() && !HologramCamera.isActive())
                 continue;
 
-            var box = spec.box(mc.level, 1.0F);
-            if (box == null)
-                continue;
-            if (spec.path() != null && spec.path().active())
-                box = spec.path().expand(box);
+            AABB box;
+            if (meta.dynamicBox) {
+                box = spec.box(mc.level, 1.0F);
+                if (box == null)
+                    continue;
+                if (meta.hasPath)
+                    box = spec.path().expand(box);
+            } else {
+                box = meta.staticBox();
+                if (box == null)
+                    continue;
+                if (meta.hasPath)
+                    box = spec.path().expand(box);
+            }
             // Same rule as the renderer (hologram/HologramRange): nearest point of the size-grown box.
-            float size = dev.watdafawx.foxstweaks.hologram.HologramRange.sizeFactor(spec);
-            double range = dev.watdafawx.foxstweaks.hologram.HologramRange.allowed(spec.renderDistance(), size,
-                    dev.watdafawx.foxstweaks.Config.hologramRenderCap(), dev.watdafawx.foxstweaks.Config.hologramsRenderDistanceScale());
-            if (dev.watdafawx.foxstweaks.hologram.HologramRange.distSq(mc.player.position(), box, size) > range * range)
+            float size = meta.sizeFactor;
+            double range = HologramRange.allowed(spec.renderDistance(), size, globalCap, growth);
+            if (HologramRange.distSq(mc.player.position(), box, size) > range * range)
                 continue;
 
             Matrix4f rootMat = null;
@@ -336,13 +575,13 @@ public final class HologramClient {
                     rootMat = spec.rootMatrix(mc.level, 1.0F);
                     if (rootMat == null)
                         break;
-                    if (spec.path() != null && spec.path().active()) {
+                    if (meta.hasPath) {
                         var ps = spec.path().sample(seconds);
                         rootMat = new Matrix4f().translate(ps.x(), ps.y(), ps.z()).mul(rootMat);
                     }
                 }
 
-                Matrix4f m = new Matrix4f(rootMat);
+                Matrix4f m = PARTICLE_MAT.set(rootMat);
                 if (group != null) {
                     float gHover = HologramRenderer.hoverOffset(group.hover(), group.hoverPeriod(), seconds);
                     float gSpin = HologramRenderer.spinAngle(group.spin(), seconds);
@@ -456,6 +695,9 @@ public final class HologramClient {
             return;
         HologramClient.cached = List.of();
         HologramClient.visible = List.of();
+        HologramClient.visibleMeta = new SpecMeta[0];
+        HologramClient.anyParticles = false;
+        HologramClient.anyAppearDynamic = false;
         HologramClient.preview = null;
         HologramClient.hovered = null;
         HologramClient.dimension = null;
@@ -468,9 +710,12 @@ public final class HologramClient {
         HologramStructureMesh.clear();
         HologramModels.clear();
         HologramTextRenderer.clear();
+        HologramProcedural.clearLayerCache();
+        HologramPixel.clearLayerCache();
+        HologramScreenFx.clearLayerCache();
         HologramUiFont.clear();
         HologramPlayerPose.clear();
-        if (net.neoforged.fml.ModList.get().isLoaded("watermedia"))
+        if (HAS_WATERMEDIA)
             dev.watdafawx.foxstweaks.client.compat.WaterMediaBridge.clear();
         HologramPickerPreview.clear();
         HologramTimelinePlayer.clear();

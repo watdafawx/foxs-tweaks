@@ -42,6 +42,8 @@ import java.util.Map;
 /** Animation-only state sampling. Never invokes tick/aiStep or changes the client world. */
 public final class HologramEntityLife {
 
+    private static final net.minecraft.world.phys.Vec3 MOVING_DELTA = new net.minecraft.world.phys.Vec3(0.1, 0.0, 0.0);
+
     private static final ClassValue<Map<String, Field>> FIELD_CACHE = new ClassValue<>() {
         @Override
         protected Map<String, Field> computeValue(Class<?> type) {
@@ -128,7 +130,7 @@ public final class HologramEntityLife {
         entity.wasTouchingWater = swimming;
         entity.setSwimming(swimming);
         boolean moving = movement != null || "walk".equals(activeClip) || "run".equals(activeClip) || flying || swimming;
-        entity.setDeltaMovement(moving ? 0.1 : 0, 0, 0);
+        entity.setDeltaMovement(moving ? MOVING_DELTA : net.minecraft.world.phys.Vec3.ZERO);
         // Keep previous positions consistent for renderers that derive movement without walkAnimation.
         entity.xo = entity.getX() - entity.getDeltaMovement().x;
         entity.yo = entity.getY();

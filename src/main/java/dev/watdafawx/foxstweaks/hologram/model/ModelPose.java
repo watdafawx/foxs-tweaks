@@ -350,13 +350,18 @@ public final class ModelPose {
 
     /** out = a * b (column-major), each with its own offset. {@code out} may not alias an input range. */
     public static void multiply(float[] a, int ao, float[] b, int bo, float[] out, int oo) {
+        float a00 = a[ao], a10 = a[ao + 1], a20 = a[ao + 2], a30 = a[ao + 3];
+        float a01 = a[ao + 4], a11 = a[ao + 5], a21 = a[ao + 6], a31 = a[ao + 7];
+        float a02 = a[ao + 8], a12 = a[ao + 9], a22 = a[ao + 10], a32 = a[ao + 11];
+        float a03 = a[ao + 12], a13 = a[ao + 13], a23 = a[ao + 14], a33 = a[ao + 15];
         for (int c = 0; c < 4; c++) {
-            for (int r = 0; r < 4; r++) {
-                float sum = 0.0F;
-                for (int k = 0; k < 4; k++)
-                    sum += a[ao + k * 4 + r] * b[bo + c * 4 + k];
-                out[oo + c * 4 + r] = sum;
-            }
+            int bc = bo + c * 4;
+            int oc = oo + c * 4;
+            float b0 = b[bc], b1 = b[bc + 1], b2 = b[bc + 2], b3 = b[bc + 3];
+            out[oc] = a00 * b0 + a01 * b1 + a02 * b2 + a03 * b3;
+            out[oc + 1] = a10 * b0 + a11 * b1 + a12 * b2 + a13 * b3;
+            out[oc + 2] = a20 * b0 + a21 * b1 + a22 * b2 + a23 * b3;
+            out[oc + 3] = a30 * b0 + a31 * b1 + a32 * b2 + a33 * b3;
         }
     }
 
