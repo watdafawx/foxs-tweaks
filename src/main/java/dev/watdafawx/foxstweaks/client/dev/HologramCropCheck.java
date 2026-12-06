@@ -140,196 +140,33 @@ public final class HologramCropCheck {
         // ---- 1. Data & NBT round-trip ----
         add(10, HologramCropCheck::dataChecks);
 
-        // ---- 2. Baseline (empty backdrop) ----
-        add(25, () -> baseline = grab("crop-baseline.png"));
-
-        // ---- 3. Full uncropped grass block (2x) ----
-        add(2, () -> onServer(player -> {
-            HologramSpec spec = Holograms.create(player.serverLevel(), POS, Blocks.GRASS_BLOCK.defaultBlockState(), player);
-            hologramId = spec == null ? "" : spec.id();
-            if (spec != null) {
-                HologramLayer grass = HologramLayer.block("minecraft:grass_block", Map.of(), 0.0F).withFullbright(true);
-                Holograms.save(player.serverLevel(), spec.withScale(2.0F).withLayers(List.of(grass)));
-            }
-            return null;
-        }));
-        add(30, () -> {
-            check("hologram created", !hologramId.isEmpty(), "empty id");
-            fullBlockImg = grab("crop-full.png");
-            fullBlockBounds = diffBounds(baseline, fullBlockImg);
-            log("info full grass block bounds: " + fullBlockBounds);
-            check("full grass block is visible on screen", fullBlockBounds.count() > 20_000, String.valueOf(fullBlockBounds));
-        });
-
-        // ---- 4. Disabled crop renders identically to uncropped ----
-        add(2, () -> saveLayer(HologramLayer.block("minecraft:grass_block", Map.of(), 0.0F)
-                .withFullbright(true)
-                .withCrop(new HologramCrop(false, 0.25F, 0.75F, 0.25F, 0.75F, 0.25F, 0.75F, false)), 2.0F));
-        add(16, () -> {
-            NativeImage disabled = grab("crop-disabled.png");
-            double d = meanDiff(fullBlockImg, disabled);
-            log(String.format(Locale.ROOT, "info disabled-crop mean diff vs full: %.3f", d));
-            check("disabled crop renders identically to uncropped", d < 1.0, String.format(Locale.ROOT, "meanDiff=%.3f", d));
-            disabled.close();
-        });
-
-        // ---- 5. Top-half crop (minY = 0.5, maxY = 1.0) + cache warmth ----
+        // ---- 2-10. The render cases: plain (Iris off / no Iris), then once per shader pack ----
+        if (IrisSetups.irisLoaded())
+            add(2, () -> {
+                String err = IrisSetups.disable();
+                if (err != null)
+                    check("switch shaders off", false, err);
+            });
+        add(2, () -> log("info mods: iris=" + IrisSetups.irisLoaded() + " sodium=" + IrisSetups.sodiumLoaded()));
+        renderCases("plain");
+        for (String pack : IrisSetups.packs()) {
+            add(2, () -> {
+                ctx = "";
+                shotTag = "";
+                String err = IrisSetups.use(pack);
+                if (err != null)
+                    check("switch to " + pack, false, err);
+            });
+            add(260, () -> {
+                log("info pack " + pack + ": shadersActive=" + IrisSetups.shadersActive() + " Iris pack=" + IrisSetups.packName());
+                check(pack + ": Iris reports shaders active", IrisSetups.shadersActive(), "not active");
+            });
+            renderCases(IrisSetups.tag(pack));
+        }
+        // The Creator UI runs last, under the last pack when there is one (Iris loaded: the screen renders, no crash).
         add(2, () -> {
-            HologramCropMesh.clear();
-            saveLayer(HologramLayer.block("minecraft:grass_block", Map.of(), 0.0F)
-                    .withFullbright(true)
-                    .withCrop(new HologramCrop(true, 0.0F, 1.0F, 0.5F, 1.0F, 0.0F, 1.0F, false)), 2.0F);
-        });
-        add(16, () -> {
-            cachedBuildsBefore = HologramCropMesh.buildCount();
-            check("cropped block built cached mesh", cachedBuildsBefore >= 1 && HologramCropMesh.cacheSize() >= 1,
-                    "builds=" + cachedBuildsBefore + " cache=" + HologramCropMesh.cacheSize());
-        });
-        add(16, () -> {
-            check("cached cropped block does not rebuild per frame", HologramCropMesh.buildCount() == cachedBuildsBefore,
-                    "before=" + cachedBuildsBefore + " after=" + HologramCropMesh.buildCount());
-            NativeImage top = grab("crop-top-half.png");
-            topHalfBounds = diffBounds(baseline, top);
-            log("info top-half bounds: " + topHalfBounds);
-            int fullMidY = (fullBlockBounds.minY() + fullBlockBounds.maxY()) / 2;
-            int bottomHalfPx = countDiffInRect(baseline, top,
-                    fullBlockBounds.minX(), fullBlockBounds.maxX(), fullMidY + 12, fullBlockBounds.maxY());
-            double ratio = (double) topHalfBounds.count() / Math.max(1, fullBlockBounds.count());
-            // Check surviving top strip pixels match the uncropped block (no double-shading / tint drift).
-            double topColorDiff = meanDiffInRect(fullBlockImg, top,
-                    fullBlockBounds.minX() + 10, fullBlockBounds.maxX() - 10,
-                    fullBlockBounds.minY() + 10, fullMidY - 12);
-            log(String.format(Locale.ROOT, "info top-half ratio=%.2f bottomPx=%d topColorDiff=%.2f", ratio, bottomHalfPx, topColorDiff));
-            check("top-half crop cuts away the bottom half", bottomHalfPx < 100 && topHalfBounds.maxY() < fullMidY + 15,
-                    "bottomPx=" + bottomHalfPx + " maxY=" + topHalfBounds.maxY() + " fullMidY=" + fullMidY);
-            check("top-half crop keeps the top edge", Math.abs(topHalfBounds.minY() - fullBlockBounds.minY()) <= 6,
-                    "topMinY=" + topHalfBounds.minY() + " fullMinY=" + fullBlockBounds.minY());
-            check("top-half pixel area is roughly half of full", ratio > 0.35 && ratio < 0.65,
-                    String.format(Locale.ROOT, "ratio=%.2f", ratio));
-            check("top-half colors match uncropped block (no double-shading)", topColorDiff < 3.0,
-                    String.format(Locale.ROOT, "topColorDiff=%.2f", topColorDiff));
-            top.close();
-        });
-
-        // ---- 6. Corner crop (X 0.5..1, Y 0.5..1, Z 0.5..1) ----
-        add(2, () -> saveLayer(HologramLayer.block("minecraft:stone", Map.of(), 0.0F)
-                .withFullbright(true)
-                .withCrop(new HologramCrop(true, 0.5F, 1.0F, 0.5F, 1.0F, 0.5F, 1.0F, false)), 2.0F));
-        add(16, () -> {
-            NativeImage corner = grab("crop-corner.png");
-            Bounds cb = diffBounds(baseline, corner);
-            log("info corner crop bounds: " + cb);
-            int fullMidX = (fullBlockBounds.minX() + fullBlockBounds.maxX()) / 2;
-            int fullMidY = (fullBlockBounds.minY() + fullBlockBounds.maxY()) / 2;
-            int leftHalfPx = countDiffInRect(baseline, corner,
-                    fullBlockBounds.minX(), fullMidX - 12, fullBlockBounds.minY(), fullBlockBounds.maxY());
-            int bottomHalfPx = countDiffInRect(baseline, corner,
-                    fullBlockBounds.minX(), fullBlockBounds.maxX(), fullMidY + 12, fullBlockBounds.maxY());
-            check("corner crop renders smaller than top half", cb.count() > 2_000 && cb.count() < topHalfBounds.count() * 0.75,
-                    "corner=" + cb.count() + " topHalf=" + topHalfBounds.count());
-            check("corner crop cuts away left and bottom regions", leftHalfPx < 100 && bottomHalfPx < 100,
-                    "leftPx=" + leftHalfPx + " bottomPx=" + bottomHalfPx);
-            corner.close();
-        });
-
-        // ---- 7. Cap toggle: hollow vs capped bottom-half viewed from slightly above ----
-        add(2, () -> onServer(player -> {
-            player.teleportTo(player.serverLevel(), 0.5, -57.8, 5.2, 180.0F, 22.0F);
-            HologramSpec s = Holograms.get(player.serverLevel(), hologramId);
-            if (s != null) {
-                HologramLayer l = HologramLayer.block("minecraft:grass_block", Map.of(), 0.0F)
-                        .withFullbright(true)
-                        .withCrop(new HologramCrop(true, 0.0F, 1.0F, 0.0F, 0.5F, 0.0F, 1.0F, false));
-                Holograms.save(player.serverLevel(), s.withScale(2.0F).withLayers(List.of(l)));
-            }
-            return null;
-        }));
-        add(20, () -> hollowImg = grab("crop-hollow.png"));
-        add(2, () -> saveLayer(HologramLayer.block("minecraft:grass_block", Map.of(), 0.0F)
-                .withFullbright(true)
-                .withCrop(new HologramCrop(true, 0.0F, 1.0F, 0.0F, 0.5F, 0.0F, 1.0F, true)), 2.0F));
-        add(16, () -> {
-            NativeImage capped = grab("crop-capped.png");
-            int changed = countDiffInRect(hollowImg, capped, 0, capped.getWidth() - 1, 0, capped.getHeight() - 1);
-            log("info hollow vs capped changed pixels: " + changed);
-            check("Cap cut toggle fills the sliced top face", changed > 3_000, "changed=" + changed);
-            capped.close();
-            hollowImg.close();
-            hollowImg = null;
-        });
-
-        // ---- 8. Crop follows rotation (roll 90 deg) and scale (3x) ----
-        add(2, () -> onServer(player -> {
-            lookFront(player, 6.0, POS.getY() + 1.0);
-            HologramSpec s = Holograms.get(player.serverLevel(), hologramId);
-            if (s != null) {
-                HologramLayer l = HologramLayer.block("minecraft:grass_block", Map.of(), 0.55F)
-                        .withFullbright(true)
-                        .withRotation(0.0F, 0.0F, 90.0F)
-                        .withCrop(new HologramCrop(true, 0.0F, 1.0F, 0.5F, 1.0F, 0.0F, 1.0F, false));
-                Holograms.save(player.serverLevel(), s.withScale(3.0F).withLayers(List.of(l)));
-            }
-            return null;
-        }));
-        add(20, () -> {
-            NativeImage rotImg = grab("crop-rotated-scaled.png");
-            Bounds rb = diffBounds(baseline, rotImg);
-            log("info rotated+scaled bounds: " + rb + " (topHalf was " + topHalfBounds + ")");
-            check("crop follows scale (3x rotated height > 2x top-half width)", rb.height() > topHalfBounds.width() * 1.25,
-                    "rotH=" + rb.height() + " topHalfW=" + topHalfBounds.width());
-            check("crop follows 90 deg roll (taller than wide)", rb.height() > rb.width() * 1.35,
-                    "w=" + rb.width() + " h=" + rb.height());
-            rotImg.close();
-        });
-
-        // ---- 9. 2D crop on TEXT layer ----
-        add(2, () -> {
-            Map<String, String> props = HologramText.preset("sign");
-            HologramLayer t = HologramLayer.text("CROP TEST", props, 0.3F).withFullbright(true);
-            saveLayer(t, 1.5F);
-        });
-        add(20, () -> {
-            NativeImage fullT = grab("crop-text-full.png");
-            textFullBounds = diffBounds(baseline, fullT);
-            log("info text full bounds: " + textFullBounds);
-            check("text layer renders on backdrop", textFullBounds.count() > 5_000, String.valueOf(textFullBounds));
-            fullT.close();
-        });
-        add(2, () -> {
-            Map<String, String> props = HologramText.preset("sign");
-            HologramLayer t = HologramLayer.text("CROP TEST", props, 0.3F).withFullbright(true)
-                    .withCrop(new HologramCrop(true, 0.0F, 0.5F, 0.0F, 1.0F, 0.0F, 1.0F, false));
-            saveLayer(t, 1.5F);
-        });
-        add(16, () -> {
-            NativeImage halfT = grab("crop-text-half.png");
-            Bounds hb = diffBounds(baseline, halfT);
-            log("info text half bounds: " + hb);
-            double ratio = (double) hb.count() / Math.max(1, textFullBounds.count());
-            check("2D text crop cuts right half", ratio > 0.3 && ratio < 0.65 && hb.width() < textFullBounds.width() * 0.65,
-                    String.format(Locale.ROOT, "ratio=%.2f w=%d/%d", ratio, hb.width(), textFullBounds.width()));
-            halfT.close();
-        });
-
-        // ---- 10. 3D crop on ENTITY layer ----
-        add(2, () -> saveLayer(HologramLayer.entity("minecraft:iron_golem", 0.0F).withFullbright(true), 1.0F));
-        add(20, () -> {
-            NativeImage fullE = grab("crop-entity-full.png");
-            entityFullBounds = diffBounds(baseline, fullE);
-            log("info entity full bounds: " + entityFullBounds);
-            check("entity layer renders on backdrop", entityFullBounds.count() > 5_000, String.valueOf(entityFullBounds));
-            fullE.close();
-        });
-        add(2, () -> saveLayer(HologramLayer.entity("minecraft:iron_golem", 0.0F).withFullbright(true)
-                .withCrop(new HologramCrop(true, 0.0F, 1.0F, 0.0F, 0.5F, 0.0F, 1.0F, false)), 1.0F));
-        add(16, () -> {
-            NativeImage halfE = grab("crop-entity-half.png");
-            Bounds hb = diffBounds(baseline, halfE);
-            log("info entity half bounds: " + hb);
-            check("3D entity crop cuts off top half of mob",
-                    hb.count() > 1_000 && hb.count() < entityFullBounds.count() * 0.7 && hb.minY() > entityFullBounds.minY() + 40,
-                    "half=" + hb + " full=" + entityFullBounds);
-            halfE.close();
+            ctx = IrisSetups.irisLoaded() && IrisSetups.shadersActive() ? "ui under " + IrisSetups.packName() + ": " : "ui: ";
+            shotTag = "ui-";
         });
 
         // ---- 11. Creator UI: Crop section, tooltips, sliders, Reset, Alt-drag + Undo/Redo, Save-reload ----
@@ -481,6 +318,231 @@ public final class HologramCropCheck {
         });
     }
 
+    /** Context prefix for check names, and for screenshot names. */
+    private static String ctx = "";
+    private static String shotTag = "";
+
+    /** Steps 2-10 for one setup: baseline, full block, crop, corner, cap, rotate/scale, text, entity. */
+    private static void renderCases(String setup) {
+        add(2, () -> {
+            ctx = setup + ": ";
+            shotTag = setup + "-";
+            thr = setup.equals("plain") ? 18 : 60;
+            pxAllow = setup.equals("plain") ? 100 : 8000;
+            baseline = null;
+            onServer(player -> {
+                if (!hologramId.isEmpty())
+                    Holograms.remove(player.serverLevel(), hologramId);
+                hologramId = "";
+                lookFront(player, 6.0, POS.getY() + 1.0);
+                return null;
+            });
+        });
+        add(25, () -> baseline = grab("crop-baseline.png"));
+        add(6, () -> {
+            NativeImage b2 = grab("crop-baseline2.png");
+            log(String.format(Locale.ROOT, "info %s empty-backdrop frame-to-frame noise: mean abs %.3f, differing px %d", setup,
+                    meanDiff(baseline, b2), countDiffInRect(baseline, b2, 0, b2.getWidth() - 1, 0, b2.getHeight() - 1)));
+            noiseMean = meanDiff(baseline, b2);
+            b2.close();
+        });
+        // ---- 3. Full uncropped grass block (2x) ----
+        add(2, () -> onServer(player -> {
+            HologramSpec spec = Holograms.create(player.serverLevel(), POS, Blocks.GRASS_BLOCK.defaultBlockState(), player);
+            hologramId = spec == null ? "" : spec.id();
+            if (spec != null) {
+                HologramLayer grass = HologramLayer.block("minecraft:grass_block", Map.of(), 0.0F).withFullbright(true);
+                Holograms.save(player.serverLevel(), spec.withScale(2.0F).withLayers(List.of(grass)));
+            }
+            return null;
+        }));
+        add(30, () -> {
+            check("hologram created", !hologramId.isEmpty(), "empty id");
+            fullBlockImg = grab("crop-full.png");
+            fullBlockBounds = diffBounds(baseline, fullBlockImg);
+            log("info full grass block bounds: " + fullBlockBounds);
+            check("full grass block is visible on screen", fullBlockBounds.count() > 20_000, String.valueOf(fullBlockBounds));
+        });
+
+        // ---- 4. Disabled crop renders identically to uncropped ----
+        add(2, () -> saveLayer(HologramLayer.block("minecraft:grass_block", Map.of(), 0.0F)
+                .withFullbright(true)
+                .withCrop(new HologramCrop(false, 0.25F, 0.75F, 0.25F, 0.75F, 0.25F, 0.75F, false)), 2.0F));
+        add(16, () -> {
+            NativeImage disabled = grab("crop-disabled.png");
+            double d = meanDiff(fullBlockImg, disabled);
+            log(String.format(Locale.ROOT, "info disabled-crop mean diff vs full: %.3f", d));
+            check("disabled crop renders identically to uncropped", d < 1.0 + 2 * noiseMean, String.format(Locale.ROOT, "meanDiff=%.3f", d));
+            disabled.close();
+        });
+
+        // ---- 5. Top-half crop (minY = 0.5, maxY = 1.0) + cache warmth ----
+        add(2, () -> {
+            HologramCropMesh.clear();
+            saveLayer(HologramLayer.block("minecraft:grass_block", Map.of(), 0.0F)
+                    .withFullbright(true)
+                    .withCrop(new HologramCrop(true, 0.0F, 1.0F, 0.5F, 1.0F, 0.0F, 1.0F, false)), 2.0F);
+        });
+        add(16, () -> {
+            cachedBuildsBefore = HologramCropMesh.buildCount();
+            check("cropped block built cached mesh", cachedBuildsBefore >= 1 && HologramCropMesh.cacheSize() >= 1,
+                    "builds=" + cachedBuildsBefore + " cache=" + HologramCropMesh.cacheSize());
+        });
+        add(16, () -> {
+            check("cached cropped block does not rebuild per frame", HologramCropMesh.buildCount() == cachedBuildsBefore,
+                    "before=" + cachedBuildsBefore + " after=" + HologramCropMesh.buildCount());
+            NativeImage top = grab("crop-top-half.png");
+            topHalfBounds = diffBounds(baseline, top);
+            log("info top-half bounds: " + topHalfBounds);
+            int fullMidY = (fullBlockBounds.minY() + fullBlockBounds.maxY()) / 2;
+            int bottomHalfPx = countDiffInRect(baseline, top,
+                    fullBlockBounds.minX(), fullBlockBounds.maxX(), fullMidY + 12, fullBlockBounds.maxY());
+            double ratio = (double) topHalfBounds.count() / Math.max(1, fullBlockBounds.count());
+            // Check surviving top strip pixels match the uncropped block (no double-shading / tint drift).
+            double topColorDiff = meanDiffInRect(fullBlockImg, top,
+                    fullBlockBounds.minX() + 10, fullBlockBounds.maxX() - 10,
+                    fullBlockBounds.minY() + 10, fullMidY - 12);
+            log(String.format(Locale.ROOT, "info top-half ratio=%.2f bottomPx=%d topColorDiff=%.2f", ratio, bottomHalfPx, topColorDiff));
+            check("top-half crop cuts away the bottom half", bottomHalfPx < pxAllow && topHalfBounds.maxY() < fullMidY + (pxAllow > 100 ? 60 : 15),
+                    "bottomPx=" + bottomHalfPx + " maxY=" + topHalfBounds.maxY() + " fullMidY=" + fullMidY);
+            check("top-half crop keeps the top edge", Math.abs(topHalfBounds.minY() - fullBlockBounds.minY()) <= 6,
+                    "topMinY=" + topHalfBounds.minY() + " fullMinY=" + fullBlockBounds.minY());
+            check("top-half pixel area is roughly half of full", ratio > 0.35 && ratio < 0.65,
+                    String.format(Locale.ROOT, "ratio=%.2f", ratio));
+            check("top-half colors match uncropped block (no double-shading)", topColorDiff < 3.0 + 4 * noiseMean,
+                    String.format(Locale.ROOT, "topColorDiff=%.2f", topColorDiff));
+            top.close();
+        });
+
+        // ---- 6. Corner crop (X 0.5..1, Y 0.5..1, Z 0.5..1) ----
+        add(2, () -> saveLayer(HologramLayer.block("minecraft:stone", Map.of(), 0.0F)
+                .withFullbright(true)
+                .withCrop(new HologramCrop(true, 0.5F, 1.0F, 0.5F, 1.0F, 0.5F, 1.0F, false)), 2.0F));
+        add(16, () -> {
+            NativeImage corner = grab("crop-corner.png");
+            Bounds cb = diffBounds(baseline, corner);
+            log("info corner crop bounds: " + cb);
+            int fullMidX = (fullBlockBounds.minX() + fullBlockBounds.maxX()) / 2;
+            int fullMidY = (fullBlockBounds.minY() + fullBlockBounds.maxY()) / 2;
+            int leftHalfPx = countDiffInRect(baseline, corner,
+                    fullBlockBounds.minX(), fullMidX - 12, fullBlockBounds.minY(), fullBlockBounds.maxY());
+            int bottomHalfPx = countDiffInRect(baseline, corner,
+                    fullBlockBounds.minX(), fullBlockBounds.maxX(), fullMidY + 12, fullBlockBounds.maxY());
+            check("corner crop renders smaller than top half", cb.count() > 2_000 && cb.count() < topHalfBounds.count() * 0.75,
+                    "corner=" + cb.count() + " topHalf=" + topHalfBounds.count());
+            check("corner crop cuts away left and bottom regions", leftHalfPx < 100 && bottomHalfPx < pxAllow,
+                    "leftPx=" + leftHalfPx + " bottomPx=" + bottomHalfPx);
+            corner.close();
+        });
+
+        // ---- 7. Cap toggle: hollow vs capped bottom-half viewed from slightly above ----
+        add(2, () -> onServer(player -> {
+            player.teleportTo(player.serverLevel(), 0.5, -57.8, 5.2, 180.0F, 22.0F);
+            HologramSpec s = Holograms.get(player.serverLevel(), hologramId);
+            if (s != null) {
+                HologramLayer l = HologramLayer.block("minecraft:grass_block", Map.of(), 0.0F)
+                        .withFullbright(true)
+                        .withCrop(new HologramCrop(true, 0.0F, 1.0F, 0.0F, 0.5F, 0.0F, 1.0F, false));
+                Holograms.save(player.serverLevel(), s.withScale(2.0F).withLayers(List.of(l)));
+            }
+            return null;
+        }));
+        add(20, () -> hollowImg = grab("crop-hollow.png"));
+        add(2, () -> saveLayer(HologramLayer.block("minecraft:grass_block", Map.of(), 0.0F)
+                .withFullbright(true)
+                .withCrop(new HologramCrop(true, 0.0F, 1.0F, 0.0F, 0.5F, 0.0F, 1.0F, true)), 2.0F));
+        add(16, () -> {
+            NativeImage capped = grab("crop-capped.png");
+            int changed = countDiffInRect(hollowImg, capped, 0, capped.getWidth() - 1, 0, capped.getHeight() - 1);
+            log("info hollow vs capped changed pixels: " + changed);
+            check("Cap cut toggle fills the sliced top face", changed > 3_000, "changed=" + changed);
+            capped.close();
+            hollowImg.close();
+            hollowImg = null;
+        });
+
+        // ---- 8. Crop follows rotation (roll 90 deg) and scale (3x) ----
+        add(2, () -> onServer(player -> {
+            lookFront(player, 6.0, POS.getY() + 1.0);
+            HologramSpec s = Holograms.get(player.serverLevel(), hologramId);
+            if (s != null) {
+                HologramLayer l = HologramLayer.block("minecraft:grass_block", Map.of(), 0.55F)
+                        .withFullbright(true)
+                        .withRotation(0.0F, 0.0F, 90.0F)
+                        .withCrop(new HologramCrop(true, 0.0F, 1.0F, 0.5F, 1.0F, 0.0F, 1.0F, false));
+                Holograms.save(player.serverLevel(), s.withScale(3.0F).withLayers(List.of(l)));
+            }
+            return null;
+        }));
+        add(20, () -> {
+            NativeImage rotImg = grab("crop-rotated-scaled.png");
+            Bounds rb = diffBounds(baseline, rotImg);
+            log("info rotated+scaled bounds: " + rb + " (topHalf was " + topHalfBounds + ")");
+            check("crop follows scale (3x rotated height > 2x top-half width)", rb.height() > topHalfBounds.width() * 1.25,
+                    "rotH=" + rb.height() + " topHalfW=" + topHalfBounds.width());
+            check("crop follows 90 deg roll (taller than wide)", rb.height() > rb.width() * 1.35,
+                    "w=" + rb.width() + " h=" + rb.height());
+            rotImg.close();
+        });
+
+        // ---- 9. 2D crop on TEXT layer ----
+        add(2, () -> {
+            Map<String, String> props = HologramText.preset("sign");
+            HologramLayer t = HologramLayer.text("CROP TEST", props, 0.3F).withFullbright(true);
+            saveLayer(t, 1.5F);
+        });
+        add(20, () -> {
+            NativeImage fullT = grab("crop-text-full.png");
+            textFullBounds = diffBounds(baseline, fullT);
+            log("info text full bounds: " + textFullBounds);
+            check("text layer renders on backdrop", textFullBounds.count() > 5_000, String.valueOf(textFullBounds));
+            fullT.close();
+        });
+        add(2, () -> {
+            Map<String, String> props = HologramText.preset("sign");
+            HologramLayer t = HologramLayer.text("CROP TEST", props, 0.3F).withFullbright(true)
+                    .withCrop(new HologramCrop(true, 0.0F, 0.5F, 0.0F, 1.0F, 0.0F, 1.0F, false));
+            saveLayer(t, 1.5F);
+        });
+        add(16, () -> {
+            NativeImage halfT = grab("crop-text-half.png");
+            Bounds hb = diffBounds(baseline, halfT);
+            log("info text half bounds: " + hb);
+            double ratio = (double) hb.count() / Math.max(1, textFullBounds.count());
+            check("2D text crop cuts right half", ratio > 0.3 && ratio < 0.65 && hb.width() < textFullBounds.width() * 0.65,
+                    String.format(Locale.ROOT, "ratio=%.2f w=%d/%d", ratio, hb.width(), textFullBounds.width()));
+            halfT.close();
+        });
+
+        // ---- 10. 3D crop on ENTITY layer ----
+        add(2, () -> saveLayer(HologramLayer.entity("minecraft:iron_golem", 0.0F).withFullbright(true), 1.0F));
+        add(20, () -> {
+            NativeImage fullE = grab("crop-entity-full.png");
+            entityFullBounds = diffBounds(baseline, fullE);
+            log("info entity full bounds: " + entityFullBounds);
+            check("entity layer renders on backdrop", entityFullBounds.count() > 5_000, String.valueOf(entityFullBounds));
+            fullE.close();
+        });
+        add(2, () -> saveLayer(HologramLayer.entity("minecraft:iron_golem", 0.0F).withFullbright(true)
+                .withCrop(new HologramCrop(true, 0.0F, 1.0F, 0.0F, 0.5F, 0.0F, 1.0F, false)), 1.0F));
+        add(16, () -> {
+            NativeImage halfE = grab("crop-entity-half.png");
+            Bounds hb = diffBounds(baseline, halfE);
+            log("info entity half bounds: " + hb);
+            check("3D entity crop cuts off top half of mob",
+                    hb.count() > 1_000 && hb.count() < entityFullBounds.count() * 0.7 && hb.minY() > entityFullBounds.minY() + 40,
+                    "half=" + hb + " full=" + entityFullBounds);
+            halfE.close();
+        });
+
+        add(2, () -> {
+            if (baseline != null) baseline.close();
+            if (fullBlockImg != null) fullBlockImg.close();
+            baseline = null;
+            fullBlockImg = null;
+        });
+    }
+
     private static void uiFitAt(int gui) {
         add(2, () -> {
             HologramEditorPrefs.setGuiScale(gui);
@@ -552,22 +614,42 @@ public final class HologramCropCheck {
 
     // ---------------------------------------------------------------- pixel helpers
 
+    /** Pixel-difference threshold for "this pixel changed": 18 plain; packs' bloom halos and sky/TAA noise need more. */
+    private static int thr = 18;
+    /** Changed pixels tolerated in a region the crop removed: packs reflect the block in the floor below it (a cropped block casts a cropped reflection), halo included. A real leak is ~58000. */
+    private static int pxAllow = 100;
+    /** Mean abs frame-to-frame noise of the empty backdrop in the current setup. */
+    private static double noiseMean;
+
+    /**
+     * Where the frames differ. The bounds ignore stray rows/columns (fewer than 6 changed pixels: packs' drifting sky at
+     * the screen edge, TAA speckle), so a lone pixel far from the hologram does not stretch them.
+     */
     private static Bounds diffBounds(NativeImage a, NativeImage b) {
         int count = 0;
-        int minX = Integer.MAX_VALUE, maxX = -1, minY = Integer.MAX_VALUE, maxY = -1;
         int w = a.getWidth(), h = a.getHeight();
+        int[] cols = new int[w], rows = new int[h];
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {
-                if (pixelDiff(a.getPixelRGBA(x, y), b.getPixelRGBA(x, y)) > 18) {
+                if (pixelDiff(a.getPixelRGBA(x, y), b.getPixelRGBA(x, y)) > thr) {
                     count++;
-                    if (x < minX) minX = x;
-                    if (x > maxX) maxX = x;
-                    if (y < minY) minY = y;
-                    if (y > maxY) maxY = y;
+                    cols[x]++;
+                    rows[y]++;
                 }
             }
         }
-        return count == 0 ? new Bounds(0, 0, 0, 0, 0) : new Bounds(count, minX, maxX, minY, maxY);
+        int minX = -1, maxX = -1, minY = -1, maxY = -1;
+        for (int x = 0; x < w; x++)
+            if (cols[x] >= 6) {
+                if (minX < 0) minX = x;
+                maxX = x;
+            }
+        for (int y = 0; y < h; y++)
+            if (rows[y] >= 6) {
+                if (minY < 0) minY = y;
+                maxY = y;
+            }
+        return count == 0 || minX < 0 || minY < 0 ? new Bounds(count, 0, 0, 0, 0) : new Bounds(count, minX, maxX, minY, maxY);
     }
 
     private static int countDiffInRect(NativeImage a, NativeImage b, int x0, int x1, int y0, int y1) {
@@ -576,7 +658,7 @@ public final class HologramCropCheck {
         int ry0 = Math.max(0, y0), ry1 = Math.min(a.getHeight() - 1, y1);
         for (int y = ry0; y <= ry1; y++)
             for (int x = rx0; x <= rx1; x++)
-                if (pixelDiff(a.getPixelRGBA(x, y), b.getPixelRGBA(x, y)) > 18)
+                if (pixelDiff(a.getPixelRGBA(x, y), b.getPixelRGBA(x, y)) > thr)
                     count++;
         return count;
     }
@@ -655,7 +737,7 @@ public final class HologramCropCheck {
         NativeImage img = Screenshot.takeScreenshot(mc.getMainRenderTarget());
         try {
             Files.createDirectories(screenshots());
-            img.writeToFile(screenshots().resolve(name));
+            img.writeToFile(screenshots().resolve(shotTag + name));
         } catch (IOException e) {
             log("info screenshot write failed: " + e);
         }
@@ -676,6 +758,7 @@ public final class HologramCropCheck {
     }
 
     private static void check(String name, boolean ok, String detail) {
+        name = ctx + name;
         if (!ok)
             failures++;
         log((ok ? "PASS " : "FAIL ") + name + (ok ? "" : "  -> " + detail));

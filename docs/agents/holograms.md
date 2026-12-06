@@ -306,4 +306,4 @@ so Sodium, Iris shader packs and `TintedBuffer` FX work unchanged:
   and before `HologramTextRenderer#flush`).
 - Static on `HologramLayer` (not timeline-keyframed, as `HologramTimeline.Prop` is a fixed enum; follows all timeline
   transforms and animations). Not supported on `PARTICLE`, `FX`, `CIRCLE`, `PIXEL` or screen effects.
-- Dev check: `build.bat runHologramCropCheck` (`run-hologram-crop/`).
+- Dev check: `build.bat runHologramCropCheck` (`run-hologram-crop/`); also `runHologramCropIrisCheck` (per shader pack, thresholds scaled to the pack baseline; packs add a floor reflection of the block, so the bottom-half allowance is looser there) and `runHologramCropSodiumCheck`. All PASS. See [Iris/Sodium coverage](hologram-media.md).

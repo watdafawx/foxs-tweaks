@@ -210,6 +210,25 @@ skips the unknown kind name in `HologramLayer.listFromTag` and loads the rest of
   the first one can miss a late chunk column) the strict vanilla diffs pass. Report
   `foxstweaks-hologram-lens-iris-check.txt`, screenshots `iris-<n>-<pack>-{off,off2,lens}.png`, `hand-<pack>-*.png`.
   Sodium alone: lens draws, depth copy works, no GL error, same diffs and hand case pass.
+- **Iris/Sodium coverage of the newer features** (checked with Iris 1.8.14 + Sodium 0.8.13; no Distant Horizons this
+  time). `client/dev/IrisSetups` is the shared helper: "plain" (Iris off) then every file in the run dir's
+  `shaderpacks/` (BSL 10.1.8, Complementary Reimagined r5.10 / Unbound r5.10, Photon 1.4, Bliss 2.1.2), switched through
+  nested `Iris` calls. Thresholds are same-pack baselines (two no-effect frames), so pack noise never fails a check.
+  Tasks (all on rig, `-Wait`): `runHologramLensIrisCheck` (315 PASS / 0 FAIL), `runHologramWallCheck` (all kinds, all
+  setups: 1734 / 0), `runHologramLightIrisCheck` (fake light + occlusion per pack, `run-hologram-light-iris/`: 260 / 0),
+  `runHologramCropIrisCheck` (`run-hologram-crop-iris/`: 149 / 0, plus the Creator crop UI under the last pack),
+  `runHologramLightSodiumCheck` / `runHologramCropSodiumCheck` / `runHologramWallSodiumCheck` (Sodium only: 70 / 54 /
+  289, all PASS). Plain no-mod: `runHologramLightCheck` 70 / 0, `runHologramCropCheck` 54 / 0.
+  Looked at the screenshots (Complementary Reimagined and BSL): shimmer, caustics, night vision, thermal, rain, hex
+  shield, lightning and VHS all draw, the red pillar in front stays untouched, and both packs look the same. Fake
+  light is a post-pass, so it is identical under every pack.
+  Old flaky issues re-checked: lens hand case (stale lens position, drawn=0) and zoom "middle changes" under
+  Bliss/Complementary were test timing (impact phase now pinned via `clockPin`, `waitFor` polls until drawn, one
+  retry on a camera glitch); Photon lightning behind the wall is within its own noise now (margin raised); BSL "no
+  pixel far from the lens changes" and Bliss far-pixel count are pack cloud/TAA noise (threshold 100 + 3 x noise).
+  No product bug found. Limits / not verified: Distant Horizons, other post mods, Fabulous graphics; crop under a
+  pack shows the pack's own floor reflection of the block, so the crop check allows 8000 px and 60 px of height there
+  (plain stays strict); the first plain wall cases need a 120-tick warm-up for the wall chunk meshes.
 - **Wall dev check**: `build.bat runHologramWallCheck` (game dir `run-hologram-wall/`, gitignored; property
   `foxstweaks.hologramWallCheck`). A 25x21 wall 3 blocks in front of the camera, checker backdrop behind. Per setup:
   stone wall with a lens 5 blocks away at 2x (wall inside the field), 28/8x, 60/16x, 28/1x: whole frame equals the

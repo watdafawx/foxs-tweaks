@@ -428,6 +428,36 @@ neoForge {
             systemProperty 'foxstweaks.hologramLightCheck', 'true'
         }
 
+        // The same checks with real Iris + shader packs, and with Sodium alone (put the jars in each run dir's mods/ and the
+        // packs in shaderpacks/; see docs/agents/hologram-media.md "Iris/Sodium dev check"). Light and crop loop over
+        // plain + every pack found; the wall check also runs the seven 1.99 effects.
+        hologramLightIrisCheck {
+            client()
+            gameDirectory = file('run-hologram-light-iris')
+            systemProperty 'foxstweaks.hologramLightCheck', 'true'
+        }
+        hologramLightSodiumCheck {
+            client()
+            gameDirectory = file('run-hologram-light-sodium')
+            systemProperty 'foxstweaks.hologramLightCheck', 'true'
+        }
+        hologramCropIrisCheck {
+            client()
+            gameDirectory = file('run-hologram-crop-iris')
+            systemProperty 'foxstweaks.hologramCropCheck', 'true'
+        }
+        hologramCropSodiumCheck {
+            client()
+            gameDirectory = file('run-hologram-crop-sodium')
+            systemProperty 'foxstweaks.hologramCropCheck', 'true'
+        }
+        hologramWallSodiumCheck {
+            client()
+            gameDirectory = file('run-hologram-wall-sodium')
+            systemProperty 'foxstweaks.hologramLensCheck', 'true'
+            systemProperty 'foxstweaks.hologramWallCheck', 'true'
+        }
+
         // Dev-only check of in-game animation trimming and the restyled picture library (client/dev/HologramTrimCheck):
         // imports a GIF longer than maxSeconds, trims to a middle range, verifies stored frames/duration/pixels on server,
         // checks explicit Trim + Cancel on a short GIF, and screenshots scales 2-4. Report in run-hologram-trim/.
