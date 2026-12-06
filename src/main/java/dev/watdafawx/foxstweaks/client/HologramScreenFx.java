@@ -282,17 +282,33 @@ public final class HologramScreenFx {
             GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, main.frameBufferId);
             GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, scratch.frameBufferId);
             GlStateManager._glBlitFrameBuffer(cx0, cy0, cx1, cy1, cx0, cy0, cx1, cy1, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
+            int colorErr = GL11.glGetError();
             GlStateManager._glBlitFrameBuffer(cx0, cy0, cx1, cy1, cx0, cy0, cx1, cy1, GL11.GL_DEPTH_BUFFER_BIT, GL11.GL_NEAREST);
-            // A depth format mismatch (another mod changed the main target) fails only the depth copy. Without depth
-            // the shader cannot tell a wall from the background, so draw nothing: an effect showing through walls is
-            // worse than a missing one.
-            boolean depthOk = GL11.glGetError() == GL11.GL_NO_ERROR;
+            int blitErr = GL11.glGetError();
+            boolean depthOk = blitErr == GL11.GL_NO_ERROR;
+            int copyErr = 0;
+            if (!depthOk) {
+                // A depth format mismatch (another mod changed the main target) fails the blit. A plain texture copy
+                // converts between depth formats, so try that before giving up.
+                while (GL11.glGetError() != GL11.GL_NO_ERROR) {
+                    // drain
+                }
+                GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, main.frameBufferId);
+                GlStateManager._bindTexture(scratch.getDepthTextureId());
+                GL11.glCopyTexSubImage2D(GL11.GL_TEXTURE_2D, 0, cx0, cy0, cx0, cy0, cx1 - cx0, cy1 - cy0);
+                copyErr = GL11.glGetError();
+                GlStateManager._bindTexture(0);
+                depthOk = copyErr == GL11.GL_NO_ERROR;
+            }
+            // Without depth the shader cannot tell a wall from the background, so draw nothing: an effect showing
+            // through walls is worse than a missing one.
             lastDepthOk = depthOk;
             lastCopyPixels = (cx1 - cx0) * (cy1 - cy0);
             if (!depthOk) {
                 if (!warnedDepth) {
                     warnedDepth = true;
-                    LOGGER.warn("Hologram screen effects: the depth buffer could not be copied; skipping them so they never show through walls");
+                    LOGGER.warn("Hologram screen effects: the depth buffer could not be copied (colour blit error {}, depth blit error {}, depth copy error {}); skipping them so they never show through walls",
+                            colorErr, blitErr, copyErr);
                 }
                 return;
             }
