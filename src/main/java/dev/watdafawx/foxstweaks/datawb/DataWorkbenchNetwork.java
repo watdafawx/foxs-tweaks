@@ -564,13 +564,48 @@ public final class DataWorkbenchNetwork {
             return;
         }
 
-        DataWorkbench.reload(server).whenComplete((v, e) -> server.execute(() -> {
+        // Edits that arrive while a reload is pending (or running) share the next one instead of each paying for
+        // its own: a reload in a big pack takes long, and a burst of edits (a few tags, a recipe, a crop) is common.
+        reloadWaiters.add(e -> {
             if (e == null)
                 pendingFor = null;
 
             if (!player.hasDisconnected())
                 done.accept(e == null, e == null ? " and reloaded" : ", but the reload failed (see server log)");
-        }));
+        });
+        scheduleBatchedReload(server);
+    }
+
+    // Server thread only.
+    private static final java.util.List<java.util.function.Consumer<Throwable>> reloadWaiters = new java.util.ArrayList<>();
+    private static boolean reloadScheduled;
+
+    private static void scheduleBatchedReload(net.minecraft.server.MinecraftServer server) {
+        if (reloadScheduled)
+            return;
+
+        reloadScheduled = true;
+        // The debounce window: more edits can join until it closes.
+        java.util.concurrent.CompletableFuture.delayedExecutor(1500, java.util.concurrent.TimeUnit.MILLISECONDS, server)
+                .execute(() -> runBatchedReload(server));
+    }
+
+    private static void runBatchedReload(net.minecraft.server.MinecraftServer server) {
+        if (DataWorkbench.isReloading()) {
+            // An edit written during a running reload may have missed it: wait, then reload again for the batch.
+            java.util.concurrent.CompletableFuture.delayedExecutor(1000, java.util.concurrent.TimeUnit.MILLISECONDS, server)
+                    .execute(() -> runBatchedReload(server));
+            return;
+        }
+
+        reloadScheduled = false;
+        var batch = new java.util.ArrayList<>(reloadWaiters);
+        reloadWaiters.clear();
+
+        if (batch.isEmpty())
+            return;
+
+        DataWorkbench.reload(server).whenComplete((v, e) -> server.execute(() -> batch.forEach(w -> w.accept(e))));
     }
 
     /** A chat line with a clickable /reload, so the reminder survives closing the screen. */
