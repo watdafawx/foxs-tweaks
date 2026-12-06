@@ -288,3 +288,22 @@ axolotl's model history before sampling. `offered(id)` decides which mob-specifi
 transformer widens the fields it writes. Dev check `runHologramEntityAnimCheck` (`run-hologram-entity-anim/`) verifies
 real model poses, backward seeks, tick boundaries and instance isolation; the mob matrix is in
 `docs/hologram-entity-animations.md`. Not verified: GeckoLib/AzureLib mobs.
+
+**Part cropping (`hologram/HologramCrop`, `client/HologramCropClipper`, `client/HologramCropMesh`, `client/ClippingBuffer`).**
+Every geometry layer (`BLOCK`, `STRUCTURE`, `MODEL`, `ENTITY`, `ITEM`) and 2D flat layer (`IMAGE`, `TEXT`) carries an
+optional `HologramCrop` on `HologramLayer.crop` (NBT `crop`, omitted when default `NONE` so old saves and uncropped parts
+stay unchanged): `enabled`, `minX/maxX`, `minY/maxY`, `minZ/maxZ` in `0..1` of the part's local bounds (so it follows
+rotation, scale, stretch, spin and animations), plus `cap` (optional cut-face fill for `BLOCK` layers). Clipping is pure
+CPU Sutherland-Hodgman against only the active planes (`min > 0` or `max < 1`), emitting through ordinary `RenderType`s
+so Sodium, Iris shader packs and `TintedBuffer` FX work unchanged:
+- `BLOCK` models clip once into `HologramCropMesh` (cached per part, invalidated on state/modelData/crop change or reload,
+  zero per-frame allocations; optional `cap` slices `state.getShape` AABBs with each face's sprite and tint).
+- `STRUCTURE` clips into its compiled per-render-type VBOs (`HologramStructureMesh`, crop in the cache key).
+- `MODEL` clips triangles in model space (skipping the shared uncropped VBO).
+- `IMAGE` (and WaterMedia URLs) crops its quad and UVs analytically in 2D (`X`/`Y`).
+- `BLOCK` BEs/fluids/customStretch, `STRUCTURE` uncached/BEs, `ENTITY`, `ITEM` and `TEXT` stream through `ClippingBuffer`
+  (zero-alloc reusable `MultiBufferSource`, inverse-pose local plane test, affine world-coord lerp, flushed in `finally`
+  and before `HologramTextRenderer#flush`).
+- Static on `HologramLayer` (not timeline-keyframed, as `HologramTimeline.Prop` is a fixed enum; follows all timeline
+  transforms and animations). Not supported on `PARTICLE`, `FX`, `CIRCLE`, `PIXEL` or screen effects.
+- Dev check: `build.bat runHologramCropCheck` (`run-hologram-crop/`).

@@ -175,3 +175,14 @@ and `devHitRects(prefixes...)` (tooltip + rect, for overlap checks). See
 **Range tooltip:** the root Range slider's tooltip (`rangeTooltip`) shows the effective range on this client: own
 range, client cap, size growth (`hologramsRenderDistanceScale`), and that it is measured from the hologram's edge
 when it is bigger than 1x. See "When a hologram disappears" in [holograms.md](holograms.md).
+**Part crop UI and Alt+drag handles (`Section.CROP`, `HologramGizmo` crop mode):**
+- Drawer: collapsible `CROP` section right after `SIZE & STRETCH` (collapsed by default, hidden on kinds where
+  `HologramCrop.supports` is false) with `Crop: On/Off` toggle (preserves bounds when off), `Reset`, `Cap cut: On/Off`
+  (`BLOCK` only), and `X min/max`, `Y min/max`, `Z min/max` sliders (Z hidden on 2D `IMAGE`/`TEXT`; 1/16 snap, typed
+  0..100%). Multi-edit fans out `crop` to other selected croppable parts via `HologramMultiEdit`.
+- World gizmo: holding **Alt** on an unlocked croppable part switches the handles to local-space `±X`/`±Y`/`±Z` crop
+  handles, draws the crop wireframe (plus faint outer full bounds when cropped) and highlights the hovered/dragged cut
+  face in gold. Dragging `+` moves `max`, dragging `-` (or **Alt+Shift** on `+`) moves `min` (1/16 snap, Ctrl fine;
+  auto-enables crop; one undo step per drag; Esc cancels and undoes). Help line adds `· Alt+drag: crop` when it fits;
+  `SHORTCUTS` lists it under `Gizmo`. Dev hooks: `devAlt(boolean)`, `devCropHandlePoint(int, boolean, double)`.
+- Dev check `build.bat runHologramCropCheck` (`run-hologram-crop/`).

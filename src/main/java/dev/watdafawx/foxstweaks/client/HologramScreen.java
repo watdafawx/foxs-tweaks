@@ -1,6 +1,7 @@
 package dev.watdafawx.foxstweaks.client;
 
 import dev.watdafawx.foxstweaks.hologram.HologramAudioMod;
+import dev.watdafawx.foxstweaks.hologram.HologramCrop;
 import dev.watdafawx.foxstweaks.hologram.HologramEffect;
 import dev.watdafawx.foxstweaks.hologram.HologramGroup;
 import dev.watdafawx.foxstweaks.hologram.HologramImage;
@@ -1022,6 +1023,13 @@ public class HologramScreen extends Screen {
     }
 
     private void gizmoUpdateInner(double mouseX, double mouseY) {
+        if (this.gizmo.isCropDragging()) {
+            this.gizmo.updateCropDrag(mouseX, mouseY, this.width, this.height, hasControlDown(), next -> {
+                updateCurrentLayer(l -> l.withCrop(next));
+                refresh();
+            });
+            return;
+        }
         this.gizmo.updateDrag(mouseX, mouseY, this.width, this.height,
                 1.0F, hasShiftDown(), new HologramGizmo.Target() {
                     @Override
@@ -2581,13 +2589,71 @@ public class HologramScreen extends Screen {
     }
 
     void creatorGizmoRender(GuiGraphics g, net.minecraft.client.gui.Font font, int mx, int my, int w, int h) {
+        creatorGizmoRender(g, font, mx, my, w, h, false, false);
+    }
+
+    void creatorGizmoRender(GuiGraphics g, net.minecraft.client.gui.Font font, int mx, int my, int w, int h,
+                            boolean altHeld, boolean shiftHeld) {
         if (HologramClient.previewAnchored())
             return;
         if (creatorPrimaryLocked()) { // a locked part shows no handles, so none can be hovered either
             this.gizmo.clearHover();
             return;
         }
-        this.gizmo.render(g, font, mx, my, w, h, gizmoCenter(), (float) getTargetScale());
+        this.gizmo.render(g, font, mx, my, w, h, gizmoCenter(), (float) getTargetScale(),
+                primaryCropContext(), altHeld, shiftHeld);
+    }
+
+    /** True when the current editor target is an unlocked layer that supports cropping. */
+    boolean creatorTargetSupportsCrop() {
+        HologramLayer l = this.targetKind == TargetKind.LAYER ? currentLayer() : null;
+        return l != null && !l.locked() && HologramCrop.supports(l.kind());
+    }
+
+    /** Builds the local-to-world frame and bounds of the primary layer when it supports cropping, else null. */
+    @Nullable
+    private HologramGizmo.CropContext primaryCropContext() {
+        if (this.targetKind != TargetKind.LAYER)
+            return null;
+        HologramLayer l = currentLayer();
+        if (l == null || l.locked() || !HologramCrop.supports(l.kind()))
+            return null;
+        HologramSpec spec = buildSpec();
+        Matrix4f m = spec.rootMatrix(Minecraft.getInstance().level, 1.0F);
+        if (m == null)
+            m = spec.rootMatrix();
+        HologramGroup g = spec.groupById(l.groupId());
+        if (g != null)
+            m.mul(HologramSpec.groupMatrix(g));
+        m.mul(HologramSpec.layerMatrix(l));
+        float[] b = localBoundsForCrop(l);
+        return new HologramGizmo.CropContext(m, b[0], b[1], b[2], b[3], b[4], b[5], l.crop(), HologramCrop.is2D(l.kind()));
+    }
+
+    private float[] localBoundsForCrop(HologramLayer l) {
+        return switch (l.kind()) {
+            case STRUCTURE -> {
+                int[] d = HologramStructure.dimensions(l.data());
+                yield new float[] { -d[0] * 0.5F, 0.0F, -d[2] * 0.5F, d[0] * 0.5F, d[1], d[2] * 0.5F };
+            }
+            case MODEL -> {
+                float[] mb = HologramModels.scaledBounds(l);
+                yield mb != null ? mb : new float[] { -0.5F, 0.0F, -0.5F, 0.5F, 1.0F, 0.5F };
+            }
+            case ENTITY -> {
+                var ent = HologramEntities.get(this.id, l, 0.0, 0.0, 0.0, 0.0F, 0.0F);
+                float halfXZ = ent == null ? 0.5F : Math.max(0.5F, ent.getBbWidth() * 0.5F);
+                float bh = ent == null ? 1.8F : Math.max(0.5F, ent.getBbHeight());
+                yield new float[] { -halfXZ, 0.0F, -halfXZ, halfXZ, bh, halfXZ };
+            }
+            case IMAGE -> {
+                float iw = l.image().width();
+                float ih = l.image().heightFor(l.id());
+                yield new float[] { -iw * 0.5F, 0.0F, -0.02F, iw * 0.5F, ih, 0.02F };
+            }
+            case TEXT -> HologramTextRenderer.localBounds(l);
+            default -> new float[] { -0.5F, 0.0F, -0.5F, 0.5F, 1.0F, 0.5F };
+        };
     }
 
     /** True when handles are on but their pivot is off screen or under a panel (so the Creator offers to re-frame). */
@@ -2599,8 +2665,20 @@ public class HologramScreen extends Screen {
 
     /** Starts a handle drag at the mouse; true (with one undo step pushed) when a handle was hit. */
     boolean creatorGizmoBegin(double mx, double my, int w, int h) {
+        return creatorGizmoBegin(mx, my, w, h, false, false);
+    }
+
+    /** Starts a handle drag (or Alt+drag crop plane drag) at the mouse; pushes one undo step on hit. */
+    boolean creatorGizmoBegin(double mx, double my, int w, int h, boolean altHeld, boolean shiftHeld) {
         if (HologramClient.previewAnchored() || creatorPrimaryLocked())
             return false;
+        if (altHeld) {
+            HologramGizmo.CropContext ctx = primaryCropContext();
+            if (ctx != null && this.gizmo.beginCropDrag(mx, my, w, h, ctx, (float) getTargetScale(), shiftHeld)) {
+                pushUndo();
+                return true;
+            }
+        }
         if (!this.gizmo.beginDrag(mx, my, w, h, gizmoCenter(),
                 (float) getTargetOffsetX(), (float) getTargetOffsetY(), (float) getTargetOffsetZ(),
                 (float) getTargetYaw(), (float) getTargetPitch(), (float) getTargetRoll(),
@@ -2798,7 +2876,8 @@ public class HologramScreen extends Screen {
     void creatorGizmoDrag(double mx, double my) {
         if (this.gizmo.isDragging()) {
             gizmoUpdate(mx, my);
-            tlAutoKey();
+            if (!this.gizmo.isCropDragging())
+                tlAutoKey();
         }
     }
 
@@ -2812,6 +2891,13 @@ public class HologramScreen extends Screen {
     /** Dev checks: the screen point of a handle of the selected target (see {@link HologramGizmo#devPoint}). */
     double[] creatorGizmoPoint(int axis, double v) {
         return this.gizmo.devPoint(axis, v, gizmoCenter(), (float) getTargetScale(), this.width, this.height);
+    }
+
+    /** Dev checks: the screen point of a local-space crop handle on the primary layer. */
+    @Nullable
+    double[] creatorCropHandlePoint(int axis, boolean maxSide, double v) {
+        HologramGizmo.CropContext ctx = primaryCropContext();
+        return ctx == null ? null : this.gizmo.devCropPoint(axis, maxSide, v, ctx, (float) getTargetScale(), this.width, this.height);
     }
 
     /** Esc during a drag: drop the handle and take the drag back (every selected part, one undo step). */

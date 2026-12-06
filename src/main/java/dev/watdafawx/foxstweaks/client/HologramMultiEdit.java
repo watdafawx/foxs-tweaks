@@ -1,5 +1,6 @@
 package dev.watdafawx.foxstweaks.client;
 
+import dev.watdafawx.foxstweaks.hologram.HologramCrop;
 import dev.watdafawx.foxstweaks.hologram.HologramEffect;
 import dev.watdafawx.foxstweaks.hologram.HologramGroup;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
@@ -58,6 +59,7 @@ final class HologramMultiEdit {
         @Nullable List<HologramEffect> newEffects;
         Effects mode = Effects.EDIT;
         @Nullable float[] stretch;  // x y z
+        @Nullable HologramCrop crop;
         @Nullable float[] particle; // rate speed
         final Map<String, String> propsPut = new HashMap<>();
         final Set<String> propsDrop = new HashSet<>();
@@ -87,7 +89,7 @@ final class HologramMultiEdit {
         }
 
         boolean hasPartOnly() {
-            return this.stretch != null || this.particle != null || !this.propsPut.isEmpty() || !this.propsDrop.isEmpty()
+            return this.stretch != null || this.crop != null || this.particle != null || !this.propsPut.isEmpty() || !this.propsDrop.isEmpty()
                     || this.newId != null;
         }
 
@@ -113,6 +115,8 @@ final class HologramMultiEdit {
         effects(c, b.effects(), a.effects(), mode);
         if (b.stretchX() != a.stretchX() || b.stretchY() != a.stretchY() || b.stretchZ() != a.stretchZ())
             c.stretch = new float[] { a.stretchX(), a.stretchY(), a.stretchZ() };
+        if (!b.crop().equals(a.crop()))
+            c.crop = a.crop();
         if (b.particleRate() != a.particleRate() || b.particleSpeed() != a.particleSpeed())
             c.particle = new float[] { a.particleRate(), a.particleSpeed() };
         for (Map.Entry<String, String> e : a.props().entrySet())
@@ -198,6 +202,8 @@ final class HologramMultiEdit {
         }
         if (c.stretch != null)
             out = out.withStretch(c.stretch[0], c.stretch[1], c.stretch[2]);
+        if (c.crop != null && HologramCrop.supports(t.kind()))
+            out = out.withCrop(c.crop);
         if (sameKind(t, c.kind, c.primaryId)) {
             if (c.particle != null && t.kind() == HologramLayer.Kind.PARTICLE)
                 out = out.withParticle(c.particle[0], c.particle[1]);

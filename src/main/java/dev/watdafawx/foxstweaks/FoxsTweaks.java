@@ -246,6 +246,9 @@ public class FoxsTweaks {
         // Dev-only check of IMAGE hologram layers; `build.bat runHologramImageCheck`.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramImageCheck"))
             dev.watdafawx.foxstweaks.client.dev.HologramImageCheck.install();
+        // Dev-only check of hologram part cropping; `build.bat runHologramCropCheck`.
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramCropCheck"))
+            dev.watdafawx.foxstweaks.client.dev.HologramCropCheck.install();
         // Dev-only check of the 32x size limit and screen-effect layers; `build.bat runHologramLensCheck`.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && (Boolean.getBoolean("foxstweaks.hologramLensCheck")
                 || Boolean.getBoolean("foxstweaks.hologramLensIrisCheck")))

@@ -7,6 +7,7 @@ import com.mojang.math.Axis;
 import dev.watdafawx.foxstweaks.client.audio.AudioHub;
 import dev.watdafawx.foxstweaks.client.audio.HologramAudioEval;
 import dev.watdafawx.foxstweaks.hologram.HologramAudioMod;
+import dev.watdafawx.foxstweaks.hologram.HologramCrop;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
 import dev.watdafawx.foxstweaks.hologram.HologramText;
 import net.minecraft.client.gui.GuiGraphics;
@@ -2152,6 +2153,15 @@ public final class HologramTextRenderer {
         return b == null ? 1.0F : b.lift + b.ph;
     }
 
+    /** Local bounds {minX, minY, minZ, maxX, maxY, maxZ} of a TEXT layer in layer space (for crop wireframe). */
+    static float[] localBounds(HologramLayer layer) {
+        Baked b = baked(layer);
+        if (b == null)
+            return new float[] { -0.5F, 0.0F, -0.04F, 0.5F, 1.0F, 0.04F };
+        float hw = b.pw * 0.5F;
+        return new float[] { -hw, b.lift, -0.04F, hw, b.lift + b.ph, 0.04F };
+    }
+
     private static float hash01(int n) {
         n = n * 0x9E3779B1;
         n ^= n >>> 15;
@@ -2272,9 +2282,18 @@ public final class HologramTextRenderer {
         float depth = c.slab ? 0.07F : 0.0F;
         float hw = b.pw * 0.5F;
         float y0 = b.lift;
-
+        HologramCrop crop = layer.crop();
+        boolean cropped = crop.isActiveFor(HologramLayer.Kind.TEXT);
+        if (cropped && crop.isEmpty2D()) {
+            pose.popPose();
+            return;
+        }
+        MultiBufferSource drawOut = cropped
+                ? ClippingBuffer.begin(out, pose.last().pose(), crop, -hw, y0, -1.0F, hw, y0 + b.ph, 1.0F, true)
+                : out;
+        try {
         if (c.slab || !c.mount.equals("none")) {
-            VertexConsumer solid = out.getBuffer(RenderType.entityTranslucent(WHITE));
+            VertexConsumer solid = drawOut.getBuffer(RenderType.entityTranslucent(WHITE));
             PoseStack.Pose p = pose.last();
             if (c.slab) {
                 int slabRgb = c.frame.equals("none") ? (c.bg.equals("none") ? 0x303030 : lerpRgb(c.bgc, 0x000000, 0.3F)) : lerpRgb(c.framec, 0x000000, 0.35F);
@@ -2324,10 +2343,14 @@ public final class HologramTextRenderer {
                     continue;
                 }
             }
-            drawFace(pose.last(), out, b, c, lit, seconds, face == 1);
+            drawFace(pose.last(), drawOut, b, c, lit, seconds, face == 1);
             pose.popPose();
         }
-        pose.popPose();
+        } finally {
+            if (cropped)
+                ClippingBuffer.flushShared();
+            pose.popPose();
+        }
     }
 
     /**
@@ -2338,6 +2361,7 @@ public final class HologramTextRenderer {
     private static void flush(RenderType type) {
         // endBatch(type) alone left the batch pending here (the text still drew before its board), so end everything
         // started so far; at each call only the batch just written is waiting.
+        ClippingBuffer.flushPendingShared();
         Minecraft.getInstance().renderBuffers().bufferSource().endBatch();
     }
 

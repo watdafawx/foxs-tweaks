@@ -8,6 +8,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexSorting;
+import dev.watdafawx.foxstweaks.hologram.HologramCrop;
 import dev.watdafawx.foxstweaks.hologram.HologramStructure;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
 import dev.watdafawx.foxstweaks.hologram.HologramSpec;
@@ -122,12 +123,13 @@ public final class HologramStructureMesh {
         final int contentHash;
         final int packedLight;
         final BlockPos anchorPos;
+        final HologramCrop crop;
         CompoundTag lastTag;
 
         CompiledStructure(HologramStructure structure, BlockState[] resolvedPalette,
                           StructureBlockGetter blockGetter, List<CompiledBuffer> buffers,
                           List<BeSlot> blockEntities, int contentHash, int packedLight,
-                          BlockPos anchorPos, CompoundTag lastTag) {
+                          BlockPos anchorPos, HologramCrop crop, CompoundTag lastTag) {
             this.structure = structure;
             this.resolvedPalette = resolvedPalette;
             this.blockGetter = blockGetter;
@@ -136,6 +138,7 @@ public final class HologramStructureMesh {
             this.contentHash = contentHash;
             this.packedLight = packedLight;
             this.anchorPos = anchorPos.immutable();
+            this.crop = crop;
             this.lastTag = lastTag;
         }
 
@@ -214,12 +217,20 @@ public final class HologramStructureMesh {
 
     @Nullable
     static CompiledStructure get(String specId, int layerIndex, CompoundTag data, int packedLight, BlockPos anchorPos) {
+        return get(specId, layerIndex, data, packedLight, anchorPos, HologramCrop.NONE);
+    }
+
+    @Nullable
+    static CompiledStructure get(String specId, int layerIndex, CompoundTag data, int packedLight, BlockPos anchorPos,
+                                 HologramCrop crop) {
         if (data == null || data.isEmpty())
             return null;
+        HologramCrop effectiveCrop = (crop != null && crop.isActive()) ? crop : HologramCrop.NONE;
 
         String key = specId + "#layer" + layerIndex;
         CompiledStructure existing = CACHE.get(key);
-        if (existing != null && existing.packedLight == packedLight && existing.anchorPos.equals(anchorPos)) {
+        if (existing != null && existing.packedLight == packedLight && existing.anchorPos.equals(anchorPos)
+                && existing.crop.equals(effectiveCrop)) {
             if (existing.lastTag == data)
                 return existing;
             int h = data.hashCode();
@@ -239,14 +250,15 @@ public final class HologramStructureMesh {
         if (structure == null)
             return null;
 
-        CompiledStructure built = compile(specId, layerIndex, structure, data, packedLight, anchorPos);
+        CompiledStructure built = compile(specId, layerIndex, structure, data, packedLight, anchorPos, effectiveCrop);
         CACHE.put(key, built);
         buildCount++;
         return built;
     }
 
     private static CompiledStructure compile(String specId, int layerIndex, HologramStructure structure,
-                                             CompoundTag sourceTag, int packedLight, BlockPos anchorPos) {
+                                             CompoundTag sourceTag, int packedLight, BlockPos anchorPos,
+                                             HologramCrop crop) {
         Minecraft mc = Minecraft.getInstance();
         BlockRenderDispatcher dispatcher = mc.getBlockRenderer();
         ModelBlockRenderer modelRenderer = dispatcher.getModelRenderer();
@@ -293,6 +305,8 @@ public final class HologramStructureMesh {
         StructureBlockGetter getter = new StructureBlockGetter(mc, w, h, d, grid, localBes, anchorPos, packedLight);
         Map<RenderType, ByteBufferBuilder> byteBuffers = new LinkedHashMap<>();
         Map<RenderType, BufferBuilder> builders = new LinkedHashMap<>();
+        Map<RenderType, ClippingBuffer.LocalConsumer> clipConsumers = crop.isActive() ? new LinkedHashMap<>() : null;
+        HologramCropClipper clipper = crop.isActive() ? new HologramCropClipper() : null;
         List<RenderType> orderedTypes = RenderType.chunkBufferLayers();
 
         PoseStack pose = new PoseStack();
@@ -301,6 +315,8 @@ public final class HologramStructureMesh {
         TranslatingFluidConsumer fluidConsumer = new TranslatingFluidConsumer();
         double halfW = w * 0.5;
         double halfD = d * 0.5;
+        if (clipper != null)
+            clipper.configure(crop, (float) -halfW, 0.0F, (float) -halfD, (float) halfW, h, (float) halfD, false);
 
         ModelBlockRenderer.enableCaching();
         try {
@@ -321,9 +337,12 @@ public final class HologramStructureMesh {
                 if (!fluid.isEmpty()) {
                     RenderType fluidRt = ItemBlockRenderTypes.getRenderLayer(fluid);
                     BufferBuilder fluidBuilder = getOrCreateBuilder(fluidRt, builders, byteBuffers, count);
+                    VertexConsumer target = clipConsumers != null
+                            ? clipConsumers.computeIfAbsent(fluidRt, rt -> new ClippingBuffer.LocalConsumer(clipper, fluidBuilder))
+                            : fluidBuilder;
                     // LiquidBlockRenderer emits section-relative (pos & 15) coordinates with no PoseStack;
                     // shift them into the structure's centered local space.
-                    fluidConsumer.reset(fluidBuilder,
+                    fluidConsumer.reset(target,
                             (float) (x - halfW) - (x & 15),
                             (float) y - (y & 15),
                             (float) (z - halfD) - (z & 15));
@@ -344,11 +363,19 @@ public final class HologramStructureMesh {
                 pose.translate(x - halfW, y, z - halfD);
                 for (RenderType rt : types) {
                     BufferBuilder builder = getOrCreateBuilder(rt, builders, byteBuffers, count);
+                    VertexConsumer target = clipConsumers != null
+                            ? clipConsumers.computeIfAbsent(rt, t -> new ClippingBuffer.LocalConsumer(clipper, builder))
+                            : builder;
                     random.setSeed(seed);
-                    modelRenderer.tesselateBlock(getter, model, state, localPos, pose, builder,
+                    modelRenderer.tesselateBlock(getter, model, state, localPos, pose, target,
                             true, random, seed, OverlayTexture.NO_OVERLAY, modelData, rt);
                 }
                 pose.popPose();
+            }
+
+            if (clipConsumers != null) {
+                for (ClippingBuffer.LocalConsumer lc : clipConsumers.values())
+                    lc.finish();
             }
 
             List<CompiledBuffer> compiled = new ArrayList<>(builders.size());
@@ -362,7 +389,7 @@ public final class HologramStructureMesh {
                 uploadBuffer(leftover.getKey(), leftover.getValue(), compiled);
 
             return new CompiledStructure(structure, resolvedPalette, getter, List.copyOf(compiled),
-                    List.copyOf(beSlots), sourceTag.hashCode(), packedLight, anchorPos, sourceTag);
+                    List.copyOf(beSlots), sourceTag.hashCode(), packedLight, anchorPos, crop, sourceTag);
         } finally {
             ModelBlockRenderer.clearCache();
             for (ByteBufferBuilder bb : byteBuffers.values()) {
@@ -436,6 +463,7 @@ public final class HologramStructureMesh {
     }
 
     public static void prune(List<HologramSpec> specs) {
+        HologramCropMesh.prune(specs);
         if (CACHE.isEmpty())
             return;
         Map<String, CompoundTag> active = new HashMap<>();
@@ -459,6 +487,7 @@ public final class HologramStructureMesh {
     }
 
     public static void clear() {
+        HologramCropMesh.clear();
         if (CACHE.isEmpty())
             return;
         List<CompiledStructure> toClose = new ArrayList<>(CACHE.values());
