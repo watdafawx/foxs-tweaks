@@ -62,4 +62,11 @@ run-datawb/
 run-hologram-lens/
 run-hologram-lens-iris/
 run-hologram-wall/
+run-hologram-wall-sodium/
+run-hologram-light/
+run-hologram-light-iris/
+run-hologram-light-sodium/
+run-hologram-crop/
+run-hologram-crop-iris/
+run-hologram-crop-sodium/
 run-infuser*/

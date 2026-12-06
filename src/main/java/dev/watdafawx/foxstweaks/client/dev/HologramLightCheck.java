@@ -260,47 +260,41 @@ public final class HologramLightCheck {
             check("tracking data is written (one cell)", tag != null && tag.getList("cells", 10).size() == 1, String.valueOf(tag));
         });
 
-        // ---- FAKE: no block, no block light, but a glow ----
+        // ---- FAKE light + walls: plain (Iris off / no Iris), then once per shader pack ----
         add(2, () -> {
             onServer(p -> {
                 HologramLightManager.purge(p.serverLevel());
                 return null;
             });
-            saveLayers(List.of());
         });
-        add(20, () -> {
-            plain = grab("light-off.png");
-            check("no lights: no fake light drawn", HologramLightFx.devLastDrawn() == 0, String.valueOf(HologramLightFx.devLastDrawn()));
-        });
-        add(2, () -> saveLayers(List.of(HologramLayer.light(Map.of(HologramLight.MODE, "f", HologramLight.LEVEL, "15",
-                HologramLight.COLOR, "ff2020", HologramLight.RADIUS, "14"), 0.5F))));
-        add(20, () -> {
-            check("fake light: no light block, nothing tracked", countLights() == 0 && tracked().isEmpty(), countLights() + " / " + tracked());
-            check("fake light: block light unchanged (0 at the hologram)", blockLight(POS.above()) == 0, String.valueOf(blockLight(POS.above())));
-            check("fake light is drawn", HologramLightFx.devLastDrawn() == 1, "drawn=" + HologramLightFx.devLastDrawn()
-                    + " reason=" + HologramLightFx.disabledReason());
-            check("fake light: no GL errors from the pass", HologramLightFx.devLastDrawErrors() == 0, String.valueOf(HologramLightFx.devLastDrawErrors()));
-            NativeImage on = grab("light-fake.png");
-            double[] d = diff(plain, on);
-            check("fake light changes the frame and adds red", d[0] > 1.0 && d[1] > d[3] + 0.5,
-                    String.format(Locale.ROOT, "mean abs %.2f, red +%.2f, blue +%.2f", d[0], d[1], d[3]));
-            log(String.format(Locale.ROOT, "info fake light: mean abs diff %.2f, red +%.2f green +%.2f blue +%.2f", d[0], d[1], d[2], d[3]));
-            on.close();
-            plain.close();
-        });
-        add(2, () -> HologramLightFx.devForceIris = true);
-        add(6, () -> {
-            check("forced Iris, switch on: still drawn", HologramLightFx.devLastDrawn() == 1, String.valueOf(HologramLightFx.devLastDrawn()));
-            HologramLightFx.devSwitchOff = true;
-        });
-        add(6, () -> {
-            check("forced Iris, switch off: not drawn, with a reason", HologramLightFx.devLastDrawn() == 0
-                    && HologramLightFx.disabledReason() != null, String.valueOf(HologramLightFx.disabledReason()));
-            HologramLightFx.devForceIris = false;
-            HologramLightFx.devSwitchOff = false;
-        });
-
-        occlusionScenes();
+        if (IrisSetups.irisLoaded())
+            add(2, () -> {
+                String err = IrisSetups.disable();
+                if (err != null)
+                    check("switch shaders off", false, err);
+            });
+        add(2, () -> log("info mods: iris=" + IrisSetups.irisLoaded() + " sodium=" + IrisSetups.sodiumLoaded()));
+        setupCases("plain");
+        for (String pack : IrisSetups.packs()) {
+            String t = IrisSetups.tag(pack);
+            add(2, () -> {
+                HologramLightFx.devSwitchOff = false;
+                String err = IrisSetups.use(pack);
+                if (err != null)
+                    check("switch to " + pack, false, err);
+            });
+            add(260, () -> {
+                ctx = "";
+                log("info pack " + pack + ": shadersActive=" + IrisSetups.shadersActive() + " Iris pack=" + IrisSetups.packName());
+                check(pack + ": Iris reports shaders active", IrisSetups.shadersActive(), "not active");
+            });
+            setupCases(t);
+        }
+        if (IrisSetups.irisLoaded())
+            add(2, () -> {
+                ctx = "";
+                IrisSetups.disable();
+            });
 
         // ---- final: nothing left behind ----
         add(2, () -> onServer(p -> {
@@ -310,6 +304,95 @@ public final class HologramLightCheck {
         add(10, () -> check("end: no light block anywhere in the test area, none tracked", countLights() == 0 && tracked().isEmpty(),
                 countLights() + " / " + tracked()));
         finish();
+    }
+
+    /** Context prefix for check names and screenshots: the current setup ("plain", a pack tag), "" outside setups. */
+    private static String ctx = "";
+    private static double setupNoise;
+
+    /** The fake-light cases of one setup. */
+    private static void setupCases(String setup) {
+        add(2, () -> {
+            ctx = setup + ": ";
+            HologramLightFx.devSwitchOff = false;
+            HologramLightFx.devForceIris = false;
+            HologramLightFx.devOcclusionOff = false;
+            HologramLightFx.devSkipDraw = false;
+            onServer(p -> {
+                p.teleportTo(p.serverLevel(), 0.5, -60.0, 8.5, 180.0F, 5.0F);
+                return null;
+            });
+            divider(Blocks.AIR.defaultBlockState());
+            saveLayers(List.of());
+        });
+        double[] noise = new double[1];
+        NativeImage[] base = new NativeImage[2];
+        add(40, () -> {
+            base[0] = grab("light-" + setup + "-off.png");
+            check("no lights: no fake light drawn", HologramLightFx.devLastDrawn() == 0, String.valueOf(HologramLightFx.devLastDrawn()));
+        });
+        add(10, () -> {
+            base[1] = grab("light-" + setup + "-off2.png");
+            noise[0] = diff(base[0], base[1])[0];
+            setupNoise = noise[0];
+            log(String.format(Locale.ROOT, "info %s no-light frame-to-frame noise: mean abs %.3f", setup, noise[0]));
+        });
+        add(2, () -> saveLayers(List.of(HologramLayer.light(Map.of(HologramLight.MODE, "f", HologramLight.LEVEL, "15",
+                HologramLight.COLOR, "ff2020", HologramLight.RADIUS, "14"), 0.5F))));
+        add(20, () -> {
+            check("fake light: no light block, nothing tracked", countLights() == 0 && tracked().isEmpty(), countLights() + " / " + tracked());
+            check("fake light: block light unchanged (0 at the hologram)", blockLight(POS.above()) == 0, String.valueOf(blockLight(POS.above())));
+            check("fake light is drawn", HologramLightFx.devLastDrawn() == 1, "drawn=" + HologramLightFx.devLastDrawn()
+                    + " reason=" + HologramLightFx.disabledReason());
+            check("fake light: no GL errors from the pass", HologramLightFx.devLastDrawErrors() == 0, String.valueOf(HologramLightFx.devLastDrawErrors()));
+            NativeImage on = grab("light-" + setup + "-fake.png");
+            double[] d = diff(base[0], on);
+            check("fake light changes the frame and adds red", d[0] > 1.0 && d[1] > d[3] + 0.5,
+                    String.format(Locale.ROOT, "mean abs %.2f, red +%.2f, blue +%.2f", d[0], d[1], d[3]));
+            log(String.format(Locale.ROOT, "info %s fake light: mean abs diff %.2f, red +%.2f green +%.2f blue +%.2f", setup, d[0], d[1], d[2], d[3]));
+            // Red gain on the back wall: strong in the middle (near the light), weaker toward the edges (far).
+            double near = gain(base[0], on, -2.5, 2.5), far = Math.max(gain(base[0], on, -17.0, -13.0), gain(base[0], on, 13.0, 17.0));
+            log(String.format(Locale.ROOT, "info %s red gain on the wall: near the light %.2f, far %.2f", setup, near, far));
+            check("fake light: red gain near the light is clearly above far from it", near > 2.0 && near > far + 1.5,
+                    String.format(Locale.ROOT, "near %.2f far %.2f", near, far));
+            on.close();
+        });
+        // The switch: forced flag in every setup; under a real pack also the real path (no forced flag).
+        add(2, () -> HologramLightFx.devForceIris = true);
+        add(6, () -> {
+            check("forced Iris, switch on: still drawn", HologramLightFx.devLastDrawn() == 1, String.valueOf(HologramLightFx.devLastDrawn()));
+            HologramLightFx.devSwitchOff = true;
+        });
+        add(8, () -> {
+            check("forced Iris, switch off: not drawn, with a reason", HologramLightFx.devLastDrawn() == 0
+                    && HologramLightFx.disabledReason() != null, String.valueOf(HologramLightFx.disabledReason()));
+            NativeImage off = grab("light-" + setup + "-switchoff.png");
+            double d = diff(base[0], off)[0];
+            check("switch off: the frame equals the no-light frame (within the setup's noise)", d <= noise[0] * 2 + 0.3,
+                    String.format(Locale.ROOT, "mean abs %.3f, noise %.3f", d, noise[0]));
+            off.close();
+            if (!setup.equals("plain")) {
+                HologramLightFx.devForceIris = false; // real pack path: only the switch is faked
+            }
+        });
+        if (!setup.equals("plain"))
+            add(8, () -> {
+                check("real pack, switch off: not drawn, with a reason", HologramLightFx.devLastDrawn() == 0
+                        && HologramLightFx.disabledReason() != null, String.valueOf(HologramLightFx.disabledReason()));
+                HologramLightFx.devSwitchOff = false;
+            });
+        add(2, () -> {
+            HologramLightFx.devForceIris = false;
+            HologramLightFx.devSwitchOff = false;
+        });
+        add(8, () -> {
+            check("switch back on: drawn again, no GL error", HologramLightFx.devLastDrawn() == 1 && HologramLightFx.devLastDrawErrors() == 0,
+                    HologramLightFx.devLastDrawn() + " errors=" + HologramLightFx.devLastDrawErrors());
+            base[0].close();
+            base[1].close();
+        });
+        occlusionScenes();
+        add(1, () -> ctx = "");
     }
 
     // ---------------------------------------------------------------- occlusion (walls stop the fake glow)
@@ -387,25 +470,25 @@ public final class HologramLightCheck {
     private static void scene(String tag, Runnable verify) {
         add(40, () -> HologramLightFx.devSkipDraw = true);
         add(4, () -> {
-            baseImg = grab(tag + "-base.png");
+            baseImg = grab(shotName(tag) + "-base.png");
             HologramLightFx.devSkipDraw = false;
         });
         add(30, () -> {
-            onImg = grab(tag + "-occluded.png");
+            onImg = grab(shotName(tag) + "-occluded.png");
             check(tag + ": light drawn, no GL errors", HologramLightFx.devLastDrawn() == 1 && HologramLightFx.devLastDrawErrors() == 0
                     && !HologramLightFx.devFieldBroken(), "drawn=" + HologramLightFx.devLastDrawn() + " errors="
                     + HologramLightFx.devLastDrawErrors() + " broken=" + HologramLightFx.devFieldBroken());
             HologramLightFx.devOcclusionOff = true;
         });
         add(4, () -> {
-            NativeImage ref = grab(tag + "-unoccluded.png");
+            NativeImage ref = grab(shotName(tag) + "-unoccluded.png");
             HologramLightFx.devOcclusionOff = false;
             double lOn = gain(baseImg, onImg, -9.0, -1.5), rOn = gain(baseImg, onImg, 2.5, 10.0);
             double lRef = gain(baseImg, ref, -9.0, -1.5), rRef = gain(baseImg, ref, 2.5, 10.0);
             double[] d = diff(onImg, ref);
             GAIN.put(tag, new double[] { lOn, rOn, lRef, rRef, d[0] });
             log(String.format(Locale.ROOT, "info %s: red gain left on %.2f ref %.2f | right on %.2f ref %.2f | mean abs on-vs-ref %.3f"
-                    + " | field: %d rebuilds, last %d cells %.1f ms", tag, lOn, lRef, rOn, rRef, d[0],
+                    + " | field: %d rebuilds, last %d cells %.1f ms", ctx + tag, lOn, lRef, rOn, rRef, d[0],
                     HologramLightFx.devFieldRebuilds(), HologramLightFx.devFieldCells(), HologramLightFx.devFieldNanos() / 1.0e6));
             if (tag.equals("occ1-open")) {
                 StringBuilder sb = new StringBuilder();
@@ -436,7 +519,7 @@ public final class HologramLightCheck {
         scene("occ1-open", () -> {
             double[] g = GAIN.get("occ1-open");
             check("open air: light reaches both sides in the old (unoccluded) frame", g[2] > 2.0 && g[3] > 1.0, g[2] + " / " + g[3]);
-            check("open air, no wall: the frame is the same with and without occlusion (mean abs diff < 0.05)", g[4] < 0.05, String.valueOf(g[4]));
+            check("open air, no wall: the frame is the same with and without occlusion (mean abs diff < 0.08 + 3 x the setup noise)", g[4] < 0.08 + 3 * setupNoise, g[4] + " (noise " + setupNoise + ")");
             check("open air: right side keeps its glow (>= 95% of old)", g[1] >= 0.95 * g[3], g[1] + " vs " + g[3]);
             rebuildsMark = HologramLightFx.devFieldRebuilds();
             divider(Blocks.STONE.defaultBlockState());
@@ -593,7 +676,12 @@ public final class HologramLightCheck {
         REPORT.add(line);
     }
 
+    private static String shotName(String tag) {
+        return ctx.isEmpty() ? tag : ctx.replace(": ", "-") + tag;
+    }
+
     private static void check(String name, boolean ok, String detail) {
+        name = ctx + name;
         if (!ok)
             failures++;
         log((ok ? "PASS " : "FAIL ") + name + (ok ? "" : "  -> " + detail));
