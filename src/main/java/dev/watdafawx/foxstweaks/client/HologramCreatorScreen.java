@@ -414,6 +414,15 @@ public final class HologramCreatorScreen extends Screen {
         this.lookSearch.visible = false;
         this.lookSearch.setResponder(q -> this.sideScroll = 0);
         addRenderableWidget(this.lookSearch);
+        this.fxSearch = new EditBox(this.font, 0, 0, 50, 10, Component.literal("screen effect search"));
+        this.fxSearch.setBordered(false);
+        this.fxSearch.setMaxLength(40);
+        this.fxSearch.setTextColor(TEXT);
+        this.fxSearch.setHint(Component.literal("Search screen effects").withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
+        this.fxSearch.visible = false;
+        this.fxSearch.setResponder(q -> this.fxScroll = 0);
+        addRenderableWidget(this.fxSearch);
+        this.fxPickerOpen = false;
         this.numberBox =new EditBox(this.font, 0, 0, 50, 10, Component.literal("number"));
         this.numberBox.setBordered(false);
         this.numberBox.setMaxLength(14);
@@ -714,7 +723,7 @@ public final class HologramCreatorScreen extends Screen {
 
     private boolean textFocused() {
         return this.hexBox.isFocused() || this.textBox.isFocused() || this.groupBox.isFocused() || this.fontSearch.isFocused()
-                || this.lookSearch.isFocused() || this.numberBox.isFocused() || (this.tlBox != null && this.tlBox.isFocused());
+                || this.lookSearch.isFocused() || this.fxSearch.isFocused() || this.numberBox.isFocused() || (this.tlBox != null && this.tlBox.isFocused());
     }
 
     @Override
@@ -753,7 +762,7 @@ public final class HologramCreatorScreen extends Screen {
         HologramCamera.setMovementBlocked(this.hexBox.isFocused() || this.textBox.isFocused() || this.groupBox.isFocused()
                 || this.numberBox.isFocused() || (this.tlBox != null && this.tlBox.isFocused()) || this.activeDrag != null
                 || this.editor.creatorGizmoDragging() || insidePanels(mx, my) || modalUp() || this.lookSearch.isFocused()
-                || this.fontSearch.isFocused());
+                || this.fontSearch.isFocused() || this.fxSearch.isFocused());
         HologramCamera.setSpaceIsShortcut(this.tlOpen);
         renderBackground(g, mx, my, pt);
         renderSimple(g, mx, my, pt);
@@ -808,6 +817,55 @@ public final class HologramCreatorScreen extends Screen {
     /** Dev check: open or close the "What do you want to add?" cards. */
     public void devOpenAdd(boolean open) {
         this.addOpen = open;
+    }
+
+    /** Dev check: the kinds the picker lists, in order, and the group count. */
+    public static List<HologramLayer.Kind> devFxKinds() {
+        List<HologramLayer.Kind> out = new ArrayList<>();
+        for (FxEntry e : FX_ENTRIES)
+            out.add(e.kind());
+        return out;
+    }
+
+    public static int devFxGroups() {
+        return FX_GROUPS.length;
+    }
+
+    /** Dev check: opens or closes the grouped screen-effect picker (needs the start cards or + Add open). */
+    public void devOpenFxPicker(boolean open) {
+        if (open)
+            openFxPicker();
+        else
+            closeFxPicker();
+    }
+
+    public boolean devFxPickerOpen() {
+        return this.fxPickerOpen;
+    }
+
+    public void devFxSearch(String text) {
+        this.fxSearch.setValue(text);
+    }
+
+    /** Dev check: the kinds the picker drew last frame, in order (only the ones that match the search). */
+    public List<HologramLayer.Kind> devFxDrawn() {
+        return new ArrayList<>(this.drawnFx);
+    }
+
+    /** Dev check: {content height, viewport height} of the picker's list last frame. */
+    public int[] devFxScroll() {
+        return new int[] { this.fxContentH, this.fxViewH };
+    }
+
+    public void devFxScrollTo(int px) {
+        this.fxScroll = px;
+    }
+
+    /** Dev check: picks this screen effect in the picker, as a click on it would. */
+    public void devPickFx(HologramLayer.Kind kind) {
+        for (int i = 0; i < FX_ENTRIES.length; i++)
+            if (FX_ENTRIES[i].kind() == kind)
+                pickCard(SCREEN_CARD + i);
     }
 
     /** Dev check: {tooltip, x, y, w, h} of every control drawn last frame whose tooltip starts with one of {@code prefixes}. */
@@ -880,6 +938,7 @@ public final class HologramCreatorScreen extends Screen {
 
         this.fontSearchShown = false;
         this.lookSearchShown = false;
+        this.fxSearchShown = false;
         boolean cards =this.startOpen || this.addOpen;
         boolean side = (this.simpleLooks || this.simpleFonts) && !cards && textSelected();
         if (!side && (this.simpleLooks || this.simpleFonts) && !cards)
@@ -948,6 +1007,11 @@ public final class HologramCreatorScreen extends Screen {
         this.fontSearch.visible = this.fontSearchShown;
         if (!this.fontSearchShown && this.fontSearch.isFocused()) {
             this.fontSearch.setFocused(false);
+            setFocused(null);
+        }
+        this.fxSearch.visible = this.fxSearchShown;
+        if (!this.fxSearchShown && this.fxSearch.isFocused()) {
+            this.fxSearch.setFocused(false);
             setFocused(null);
         }
         this.lookSearch.visible = this.lookSearchShown;
@@ -1255,14 +1319,16 @@ public final class HologramCreatorScreen extends Screen {
             g.fill(rx + doneW - 5, y + 2, rx + doneW - 2, y + 5, GOLD);
         }
         if (cards) {
-            int cw = this.font.width(this.addOpen ? "Back" : "Cancel") + 14;
+            int cw = this.font.width(this.addOpen || this.fxPickerOpen ? "Back" : "Cancel") + 14;
             rx -= cw + 4;
-            button(g, mx, my, rx, y, cw, 15, this.addOpen ? "Back" : "Cancel", false, true, () -> {
-                if (this.addOpen)
+            button(g, mx, my, rx, y, cw, 15, this.addOpen || this.fxPickerOpen ? "Back" : "Cancel", false, true, () -> {
+                if (this.fxPickerOpen)
+                    closeFxPicker();
+                else if (this.addOpen)
                     this.addOpen = false;
                 else
                     requestCancel();
-            }).tooltip = this.addOpen ? "Back to the editor (Esc)" : "Close without saving (Esc)";
+            }).tooltip = this.fxPickerOpen ? "Back to the start cards (Esc)" : this.addOpen ? "Back to the editor (Esc)" : "Close without saving (Esc)";
             return;
         }
         int aw = barW(barLabel("Cancel", compact), compact);
@@ -1678,48 +1744,52 @@ public final class HologramCreatorScreen extends Screen {
             new Card("Game particle", "Smoke, flames", "≈", 0xFF262626, 0xFFD0D0D0),
             new Card("Copy from world", "Blocks or a build", "⌖", 0xFF33281A, 0xFFFFC44D) };
     private static final int CARD_GRAB = 8;
-    /** Screen effects: a compact row under the cards ("SCREEN EFFECTS"); picked as card {@code SCREEN_CARD + i}. */
-    private static final Card[] SCREEN_CARDS = {
-            new Card("Gravity lens", "Bends what is behind", "◉", 0xFF1A1026, 0xFFFFA050),
-            new Card("Shockwave", "Expanding ripple", "◌", 0xFF10202A, 0xFF8FD8FF),
-            new Card("Heat haze", "Shimmering air", "≋", 0xFF2A1A10, 0xFFFFB070),
-            new Card("Vortex", "Whirlpool, timewarp", "@", 0xFF1A1430, 0xFF9A7CFF),
-            new Card("Chroma split", "Colour burst or tear", "≡", 0xFF2A1020, 0xFFFF6090),
-            new Card("Glitch", "Slices, corrupt blocks", "▚", 0xFF102A1A, 0xFF60FF9A),
-            new Card("Zoom blur", "Warp, impact", "✺", 0xFF2A2410, 0xFFFFE080),
-            new Card("Frosted glass", "Frost, depth blur", "❄", 0xFF102030, 0xFFCFEFFF),
-            new Card("Colour zone", "Mono, invert, thermal, sepia", "◐", 0xFF202020, 0xFF7AD7FF),
-            new Card("Portal", "Tunnel, kaleidoscope", "✱", 0xFF201030, 0xFFC070FF),
-            new Card("Pixelate", "Pixels, CRT", "▦", 0xFF14201A, 0xFF9AE0B0) };
-    /** The kind each {@link #SCREEN_CARDS} entry adds (same order). */
-    private static final HologramLayer.Kind[] SCREEN_KINDS = { HologramLayer.Kind.LENS, HologramLayer.Kind.RIPPLE,
-            HologramLayer.Kind.HAZE, HologramLayer.Kind.VORTEX, HologramLayer.Kind.CHROMA, HologramLayer.Kind.GLITCH,
-            HologramLayer.Kind.ZOOM, HologramLayer.Kind.FROST, HologramLayer.Kind.TINT, HologramLayer.Kind.KALEIDO,
-            HologramLayer.Kind.PIXELATE };
+    /**
+     * Screen effects: one grouped picker ("SCREEN EFFECTS" tile on the start panel opens it); picked as card
+     * {@code SCREEN_CARD + i}, i = index into {@link #FX_ENTRIES}. Entries are listed group by group, in this order.
+     */
+    private record FxEntry(HologramLayer.Kind kind, int group, String blurb, int bg, int fg) {
+        String title() {
+            return HologramLens.title(this.kind);
+        }
+    }
+
+    private static final String[] FX_GROUPS = { "Lens & distortion", "Colour & glass", "Glitch & retro", "Impact & energy" };
+    private static final FxEntry[] FX_ENTRIES = {
+            new FxEntry(HologramLayer.Kind.LENS, 0, "Bends what is behind it", 0xFF1A1026, 0xFFFFA050),
+            new FxEntry(HologramLayer.Kind.RIPPLE, 0, "Expanding shockwave ripple", 0xFF10202A, 0xFF8FD8FF),
+            new FxEntry(HologramLayer.Kind.HAZE, 0, "Shimmering hot air", 0xFF2A1A10, 0xFFFFB070),
+            new FxEntry(HologramLayer.Kind.SHIMMER, 0, "Rising heat waves for lava and forges", 0xFF2A1810, 0xFFFF9A50),
+            new FxEntry(HologramLayer.Kind.VORTEX, 0, "Whirlpool and timewarp swirl", 0xFF1A1430, 0xFF9A7CFF),
+            new FxEntry(HologramLayer.Kind.KALEIDO, 0, "Turning tunnel, mirrored wedges", 0xFF201030, 0xFFC070FF),
+            new FxEntry(HologramLayer.Kind.CHROMA, 1, "Colour burst or torn bands", 0xFF2A1020, 0xFFFF6090),
+            new FxEntry(HologramLayer.Kind.TINT, 1, "Mono, invert, thermal, sepia", 0xFF202020, 0xFF7AD7FF),
+            new FxEntry(HologramLayer.Kind.FROST, 1, "Frosted glass, depth blur", 0xFF102030, 0xFFCFEFFF),
+            new FxEntry(HologramLayer.Kind.CAUSTICS, 1, "Blue-green water with light bands", 0xFF102A2E, 0xFF7FE0FF),
+            new FxEntry(HologramLayer.Kind.SCANNER, 1, "Night vision or thermal scanner", 0xFF10240F, 0xFF6DFF7A),
+            new FxEntry(HologramLayer.Kind.RAIN, 1, "Raindrops running down glass", 0xFF14202E, 0xFFCFE8FF),
+            new FxEntry(HologramLayer.Kind.GLITCH, 2, "Shifted slices, corrupt blocks", 0xFF102A1A, 0xFF60FF9A),
+            new FxEntry(HologramLayer.Kind.PIXELATE, 2, "Big pixels, CRT screen", 0xFF14201A, 0xFF9AE0B0),
+            new FxEntry(HologramLayer.Kind.VHS, 2, "VHS tape or red-cyan 3D", 0xFF241A2E, 0xFFE0A8FF),
+            new FxEntry(HologramLayer.Kind.ZOOM, 3, "Rush toward the middle, impact", 0xFF2A2410, 0xFFFFE080),
+            new FxEntry(HologramLayer.Kind.LIGHTNING, 3, "Whiteout flash that comes back", 0xFF22223A, 0xFFDFE8FF),
+            new FxEntry(HologramLayer.Kind.SHIELD, 3, "Hex force-field dome", 0xFF0F2433, 0xFF5AD2FF) };
     private static final int SCREEN_CARD = 100;
-    /** Screen-effect tiles: a grid of small tiles (11 of them), 4 across when there is room. */
-    private static final int SCREEN_ROW_H = 18, SCREEN_GAP = 3;
-
-    private static int screenCols(int w) {
-        return w >= 400 ? 4 : 3;
-    }
-
-    /** Tile height that lets the whole start panel fit {@code avail} pixels: 18, or 14 on a very short screen. */
-    private static int screenTileH(int baseWithoutScreen, int rows, int avail) {
-        return baseWithoutScreen + rows * (SCREEN_ROW_H + SCREEN_GAP) <= avail ? SCREEN_ROW_H : 14;
-    }
+    /** The one tile on the start panel that opens the picker. */
+    private static final int SCREEN_TILE_H = 26;
 
     /** "What do you want to make?": six big cards. From the start they replace the placeholder; from + Add they add. */
     private void startCards(GuiGraphics g, int mx, int my) {
+        if (this.fxPickerOpen) {
+            fxPicker(g, mx, my);
+            return;
+        }
         int w = Math.min(this.width - 24, 520);
         int cols = w >= 300 ? 3 : 2;
         int rows = (CARDS.length + cols - 1) / cols;
         int cardH = 36, gap = 6;
         int screenTop = 38 + rows * (cardH + gap) + 2;
-        int sCols = screenCols(w);
-        int sRows = (SCREEN_CARDS.length + sCols - 1) / sCols;
-        int tileH = screenTileH(screenTop + 14 + 6 - SCREEN_GAP, sRows, this.height - 26);
-        int baseH = screenTop + 14 + sRows * (tileH + SCREEN_GAP) - SCREEN_GAP + 6;
+        int baseH = screenTop + 14 + SCREEN_TILE_H + 6;
         // Blueprints (saved holograms) only on the very first screen of a new hologram, newest first.
         List<HologramEditorPrefs.Blueprint> bps = this.startOpen ? HologramEditorPrefs.blueprints() : List.of();
         int bpTileH = 17, bpRowsShown = 0, bpRowsTotal = 0;
@@ -1757,38 +1827,187 @@ public final class HologramCreatorScreen extends Screen {
             if (!full)
                 hit.click = () -> pickCard(idx);
         }
-        // Screen effects bend the picture instead of drawing something, so they get their own captioned row.
+        // Screen effects bend the picture instead of drawing something, so they get their own captioned row: one tile
+        // that opens the grouped picker.
         int sy = y + screenTop;
         g.drawString(this.font, "SCREEN EFFECTS", x + 10, sy + 2, MUTED, false);
         String note = HologramScreenFx.disabledReason();
         int capW = this.font.width("SCREEN EFFECTS") + 10;
         if (note != null)
             g.drawString(this.font, this.font.plainSubstrByWidth(note, w - 20 - capW), x + 10 + capW, sy + 2, 0xFFE5A04D, false);
-        int sw = (w - 20 - SCREEN_GAP * (sCols - 1)) / sCols;
-        int ty = (tileH - 8) / 2;
-        for (int i = 0; i < SCREEN_CARDS.length; i++) {
-            Card c = SCREEN_CARDS[i];
-            int cx = x + 10 + (i % sCols) * (sw + SCREEN_GAP);
-            int cy = sy + 14 + (i / sCols) * (tileH + SCREEN_GAP);
-            boolean hover = mx >= cx && mx < cx + sw && my >= cy && my < cy + tileH;
+        {
+            int tx = x + 10, tw = w - 20, ty = sy + 14;
+            boolean hover = mx >= tx && mx < tx + tw && my >= ty && my < ty + SCREEN_TILE_H;
             boolean full = this.addOpen && this.editor.creatorLayers().size() >= HologramLayer.MAX_LAYERS;
-            g.fill(cx, cy, cx + sw, cy + tileH, hover ? SURFACE_HOT : SURFACE);
-            outline(g, cx, cy, sw, tileH, hover ? c.fg : 0x30FFFFFF);
-            g.fill(cx + 2, cy + 2, cx + 16, cy + tileH - 2, c.bg);
-            g.drawString(this.font, c.icon, cx + 9 - this.font.width(c.icon) / 2, cy + ty, c.fg, false);
-            String title = this.font.plainSubstrByWidth(c.title, sw - 24);
-            g.drawString(this.font, title, cx + 20, cy + ty, full ? FAINT : TEXT, false);
-            noteFit("screen effect card", cx + 20, cx + 20 + this.font.width(title), cx, cx + sw);
-            if (!title.equals(c.title))
-                noteFit("screen effect card title cut: " + c.title, 0, 1, 0, 0); // always "overflows": a cut title fails the UI check
-            Hit hit = hit(cx, cy, sw, tileH);
-            hit.tooltip = "Add: " + c.title + " - " + c.sub + ". A screen effect: it changes the picture behind it"
+            g.fill(tx, ty, tx + tw, ty + SCREEN_TILE_H, hover ? SURFACE_HOT : SURFACE);
+            outline(g, tx, ty, tw, SCREEN_TILE_H, hover ? 0xFFFFA050 : 0x30FFFFFF);
+            // a strip of the effects' own icons stands for the list behind the tile
+            int ix = tx + 5;
+            for (int i = 0; i < FX_ENTRIES.length && ix + 14 <= tx + 5 + 18 * 6; i += 3) {
+                FxEntry e = FX_ENTRIES[i];
+                g.fill(ix, ty + 5, ix + 16, ty + 21, e.bg);
+                String gl = HologramLens.glyph(e.kind);
+                g.drawString(this.font, gl, ix + 8 - this.font.width(gl) / 2, ty + 9, e.fg, false);
+                ix += 18;
+            }
+            String title = "Screen effects ▸";
+            String sub = FX_ENTRIES.length + " effects in " + FX_GROUPS.length + " groups";
+            int textX = tx + 5 + 18 * 6 + 6;
+            String shown = this.font.plainSubstrByWidth(title, tw - (textX - tx) - 8);
+            g.drawString(this.font, shown, textX, ty + 5, full ? FAINT : TEXT, false);
+            noteFit("screen effect card", textX, textX + this.font.width(shown), tx, tx + tw);
+            if (!shown.equals(title))
+                noteFit("screen effect card title cut: " + title, 0, 1, 0, 0);
+            g.drawString(this.font, this.font.plainSubstrByWidth(sub, tw - (textX - tx) - 8), textX, ty + 15, FAINT, false);
+            Hit hit = hit(tx, ty, tw, SCREEN_TILE_H);
+            hit.tooltip = "Screen effects: pick one of " + FX_ENTRIES.length + " effects that change the picture behind them"
                     + (note != null ? ". " + note : "");
-            int idx = SCREEN_CARD + i;
             if (!full)
-                hit.click = () -> pickCard(idx);
+                hit.click = this::openFxPicker;
         }
     }
+
+    private EditBox fxSearch;
+    private boolean fxSearchShown;
+    private boolean fxPickerOpen;
+    private int fxScroll;
+    /** Dev checks: the kinds the picker drew last frame, in order. */
+    private final List<HologramLayer.Kind> drawnFx = new ArrayList<>();
+    /** Dev checks: the picker's content height and viewport height from the last frame. */
+    private int fxContentH, fxViewH;
+
+    private void openFxPicker() {
+        this.fxPickerOpen = true;
+        this.fxScroll = 0;
+        this.fxSearch.setValue("");
+        setFocused(this.fxSearch);
+        this.fxSearch.setFocused(true);
+    }
+
+    private void closeFxPicker() {
+        this.fxPickerOpen = false;
+        this.fxSearch.setFocused(false);
+        if (getFocused() == this.fxSearch)
+            setFocused(null);
+    }
+
+    /** The entries that match the search text, group by group (a group with no match is left out). */
+    private List<FxEntry> fxMatches() {
+        String q = this.fxSearch == null ? "" : this.fxSearch.getValue().trim().toLowerCase(Locale.ROOT);
+        List<FxEntry> out = new ArrayList<>();
+        for (FxEntry e : FX_ENTRIES) {
+            if (q.isEmpty() || (e.title() + " " + e.blurb() + " " + FX_GROUPS[e.group()] + " " + String.join(" ",
+                    HologramLens.styles(e.kind()))).toLowerCase(Locale.ROOT).contains(q))
+                out.add(e);
+        }
+        return out;
+    }
+
+    /** The grouped screen-effect picker: search box, four groups of two-column entries (icon, name, one line), scrolls. */
+    private void fxPicker(GuiGraphics g, int mx, int my) {
+        int w = Math.min(this.width - 24, 560);
+        int cols = w >= 420 ? 2 : 1;
+        int rowH = 24, gap = 3, headH = 14;
+        List<FxEntry> match = fxMatches();
+        int content = 0;
+        for (int gi = 0; gi < FX_GROUPS.length; gi++) {
+            int n = 0;
+            for (FxEntry e : match)
+                n += e.group() == gi ? 1 : 0;
+            if (n > 0)
+                content += headH + ((n + cols - 1) / cols) * (rowH + gap) + 2;
+        }
+        if (match.isEmpty())
+            content = 20;
+        int top = 54; // title, hint, search box
+        int h = Math.min(top + content + 8, Math.max(120, this.height - 40));
+        int x = (this.width - w) / 2;
+        int y = Math.max(28, (this.height - h) / 2);
+        if (y + h > this.height - 2)
+            y = Math.max(22, this.height - h - 2);
+        panel(g, x, y, w, h);
+        g.drawString(this.font, "Screen effects", x + 10, y + 9, TEXT, false);
+        String note = HologramScreenFx.disabledReason();
+        String hint = note != null ? note : "They change the picture behind them. Pick one to add it.";
+        g.drawString(this.font, this.font.plainSubstrByWidth(hint, w - 20), x + 10, y + 22, note != null ? 0xFFE5A04D : MUTED, false);
+        int sx = x + 10, sw = w - 20, sy = y + 34;
+        g.fill(sx, sy, sx + sw, sy + 15, 0xFF0A0D12);
+        outline(g, sx, sy, sw, 15, this.fxSearch.isFocused() ? ACCENT : 0x50FFFFFF);
+        this.fxSearch.setX(sx + 4);
+        this.fxSearch.setY(sy + 4);
+        this.fxSearch.setWidth(sw - 8);
+        this.fxSearchShown = true;
+        hit(sx, sy, sw, 15).tooltip = "Search screen effects: part of a name, group or style";
+        int vt = y + top, vb = y + h - 6, vh = vb - vt;
+        this.fxContentH = content;
+        this.fxViewH = vh;
+        int maxScroll = Math.max(0, content - vh);
+        this.fxScroll = Mth.clamp(this.fxScroll, 0, maxScroll);
+        Hit area = hit(x + 4, vt, w - 8, vh);
+        area.noUndo = true;
+        area.wheel = d -> this.fxScroll = Mth.clamp(this.fxScroll - (int) Math.signum(d) * 24, 0, maxScroll);
+        this.drawnFx.clear();
+        boolean full = this.addOpen && this.editor.creatorLayers().size() >= HologramLayer.MAX_LAYERS;
+        g.enableScissor(x + 4, vt, x + w - 4, vb);
+        this.hitClipTop = vt;
+        this.hitClipBottom = vb;
+        int cy = vt - this.fxScroll;
+        int tw = (w - 20 - gap * (cols - 1)) / cols;
+        for (int gi = 0; gi < FX_GROUPS.length; gi++) {
+            List<FxEntry> in = new ArrayList<>();
+            for (FxEntry e : match)
+                if (e.group() == gi)
+                    in.add(e);
+            if (in.isEmpty())
+                continue;
+            g.drawString(this.font, FX_GROUPS[gi].toUpperCase(Locale.ROOT) + "  " + in.size(), x + 10, cy + 3, MUTED, false);
+            cy += headH;
+            for (int i = 0; i < in.size(); i++) {
+                FxEntry e = in.get(i);
+                int ex = x + 10 + (i % cols) * (tw + gap);
+                int ey = cy + (i / cols) * (rowH + gap);
+                this.drawnFx.add(e.kind());
+                boolean hover = mx >= ex && mx < ex + tw && my >= ey && my < ey + rowH && my >= vt && my < vb;
+                g.fill(ex, ey, ex + tw, ey + rowH, hover ? SURFACE_HOT : SURFACE);
+                outline(g, ex, ey, tw, rowH, hover ? e.fg : 0x30FFFFFF);
+                g.fill(ex + 3, ey + 3, ex + 21, ey + rowH - 3, e.bg);
+                String gl = HologramLens.glyph(e.kind());
+                g.drawString(this.font, gl, ex + 12 - this.font.width(gl) / 2, ey + (rowH - 8) / 2, e.fg, false);
+                String name = this.font.plainSubstrByWidth(e.title(), tw - 30);
+                g.drawString(this.font, name, ex + 26, ey + 4, full ? FAINT : TEXT, false);
+                if (ey >= vt - rowH && ey < vb) {
+                    noteFit("screen effect card", ex + 26, ex + 26 + this.font.width(name), ex, ex + tw);
+                    if (!name.equals(e.title()))
+                        noteFit("screen effect card title cut: " + e.title(), 0, 1, 0, 0);
+                }
+                String blurb = e.blurb();
+                if (this.font.width(blurb) > tw - 30)
+                    blurb = this.font.plainSubstrByWidth(blurb, tw - 30 - this.font.width("…")) + "…";
+                g.drawString(this.font, blurb, ex + 26, ey + 14, FAINT, false);
+                Hit hit = hit(ex, ey, tw, rowH);
+                hit.tooltip = "Add: " + e.title() + " - " + e.blurb() + ". Styles: " + String.join(", ", HologramLens.styles(e.kind()))
+                        + (note != null ? ". " + note : "");
+                int idx = SCREEN_CARD + java.util.Arrays.asList(FX_ENTRIES).indexOf(e);
+                if (!full)
+                    hit.click = () -> pickCard(idx);
+            }
+            cy += ((in.size() + cols - 1) / cols) * (rowH + gap) + 2;
+        }
+        if (match.isEmpty())
+            g.drawString(this.font, "No screen effect matches \"" + this.fxSearch.getValue().trim() + "\"", x + 10, vt + 4, FAINT, false);
+        g.flush();
+        g.disableScissor();
+        this.hitClipTop = Integer.MIN_VALUE;
+        this.hitClipBottom = Integer.MAX_VALUE;
+        if (maxScroll > 0) {
+            // scroll bar
+            int barH = Math.max(12, vh * vh / Math.max(1, content));
+            int barY = vt + (vh - barH) * this.fxScroll / maxScroll;
+            g.fill(x + w - 7, vt, x + w - 5, vb, 0x30FFFFFF);
+            g.fill(x + w - 7, barY, x + w - 5, barY + barH, 0xA0FFFFFF);
+        }
+    }
+
 
     /** Row of the blueprint being asked "really delete?" (right-click twice), or -1; the ask times out. */
     private int bpArmed = -1;
@@ -1916,8 +2135,9 @@ public final class HologramCreatorScreen extends Screen {
                 this.editor.creatorOpenPicker(this, HologramScreen.PICK_PARTICLES);
             }
             default -> {
-                if (card >= SCREEN_CARD && card < SCREEN_CARD + SCREEN_KINDS.length) {
-                    HologramLayer.Kind k = SCREEN_KINDS[card - SCREEN_CARD];
+                if (card >= SCREEN_CARD && card < SCREEN_CARD + FX_ENTRIES.length) {
+                    HologramLayer.Kind k = FX_ENTRIES[card - SCREEN_CARD].kind();
+                    closeFxPicker();
                     putPart(HologramLayer.screenFx(k, HologramLens.styles(k).getFirst(), Map.of(), 0.5F), replace);
                 } else {
                     this.editor.creatorGrab(this);
@@ -2880,7 +3100,7 @@ public final class HologramCreatorScreen extends Screen {
             case IMAGE -> "Change picture…";
             case MODEL -> "Change model…";
             case PARTICLE -> "Change particle…";
-            case CIRCLE, FX, PIXEL, LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE -> "Style ▸";
+            case CIRCLE, FX, PIXEL, LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS -> "Style ▸";
             default -> null;
         };
         int cx = x + w;
@@ -2976,7 +3196,7 @@ public final class HologramCreatorScreen extends Screen {
             case ENTITY -> this.editor.creatorOpenPicker(this, HologramScreen.PICK_ENTITIES);
             case PARTICLE -> this.editor.creatorOpenPicker(this, HologramScreen.PICK_PARTICLES);
             case IMAGE, MODEL -> openReplacePictures(sel);
-            case CIRCLE, FX, PIXEL, LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE -> {
+            case CIRCLE, FX, PIXEL, LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS -> {
                 List<String> styles = layer.kind() == HologramLayer.Kind.CIRCLE ? CIRCLE_STYLES
                         : layer.kind() == HologramLayer.Kind.FX ? FX_STYLES
                         : layer.kind().screenEffect() ? HologramLens.styles(layer.kind()) : HologramPixel.NAMES;
@@ -4036,7 +4256,7 @@ public final class HologramCreatorScreen extends Screen {
             case PARTICLE -> "PARTICLE";
             case CIRCLE -> "MAGIC CIRCLE";
             case FX, PIXEL -> "EFFECT";
-            case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE -> "SCREEN EFFECT";
+            case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS -> "SCREEN EFFECT";
             case STRUCTURE -> "STRUCTURE";
             default -> "BLOCK";
         };
@@ -4324,6 +4544,13 @@ public final class HologramCreatorScreen extends Screen {
             case TINT -> new String[] { "Mono", "Invert", "Thermal", "Sepia" };
             case KALEIDO -> new String[] { "Portal", "Kaleido" };
             case PIXELATE -> new String[] { "Pixels", "CRT" };
+            case SHIMMER -> new String[] { "Waves", "Forge" };
+            case CAUSTICS -> new String[] { "Pool", "Deep" };
+            case SCANNER -> new String[] { "Night vision", "Thermal" };
+            case RAIN -> new String[] { "Drizzle", "Downpour" };
+            case SHIELD -> new String[] { "Hex", "Energy" };
+            case LIGHTNING -> new String[] { "Flash", "Storm" };
+            case VHS -> new String[] { "VHS", "Anaglyph" };
             default -> new String[] { "Black hole", "White hole", "Glass" };
         };
         String styleTip = switch (kind) {
@@ -4337,6 +4564,13 @@ public final class HologramCreatorScreen extends Screen {
             case TINT -> "Mono: grey (tinted by Colour mix); Invert: negative; Thermal: heat camera; Sepia: old photo";
             case KALEIDO -> "Portal: a turning tunnel with a glowing rim; Kaleido: mirrored wedges";
             case PIXELATE -> "Pixels: big square pixels; CRT: pixels with scanlines and a curved screen";
+            case SHIMMER -> "Waves: ripples rise through the field; Forge: stronger and hotter toward the bottom, with a warm glow";
+            case CAUSTICS -> "Pool: blue-green tint with bright moving light bands; Deep: darker, fogs what lies far behind";
+            case SCANNER -> "Night vision: green, brightened, with grain and bloom; Thermal: heat palette scanner";
+            case RAIN -> "Drizzle: many small drops; Downpour: big fast drops with more blur";
+            case SHIELD -> "Hex: a hexagon force field; Energy: flowing energy bands. Both glow at the rim and where walls touch the dome";
+            case LIGHTNING -> "Flash: a whiteout that fades and comes back; Storm: also darkens between flashes and draws a bolt";
+            case VHS -> "VHS: shaking tape, colour smear and a jitter line; Anaglyph: red-cyan 3D split by depth";
             default -> "Black hole: dark core and a bright ring; White hole: glowing core that pushes outward; Glass: bending only";
         };
         {
@@ -4415,6 +4649,13 @@ public final class HologramCreatorScreen extends Screen {
             case FROST -> "How blurry and grainy. 0 = clear glass.";
             case TINT -> "How much of the colour change shows (1 = all of it).";
             case KALEIDO -> "How much of the mirrored picture shows (1 = all of it).";
+            case SHIMMER -> "How hard the air shakes. 0 = still.";
+            case CAUSTICS -> "Strength of the water tint and wobble. 0 = clear.";
+            case SCANNER -> "How much of the scanner look shows (1 = all of it). Night vision also brightens dark scenes.";
+            case RAIN -> "How far the drops bend the picture and how blurry the glass is. 0 = clear.";
+            case SHIELD -> "Brightness of the shell and how much the rim bends the picture.";
+            case LIGHTNING -> "How bright the flash is. 0 = no flash.";
+            case VHS -> "VHS: how far the tape shakes and smears; Anaglyph: how far red and cyan split.";
             default -> "Pixel size (x): 1 = as many as Cells says, 2 = twice as big.";
         };
         r = HologramLens.range(HologramLens.STRENGTH);
@@ -4428,6 +4669,13 @@ public final class HologramCreatorScreen extends Screen {
             case FROST -> "Size of the frost grain, in pixels.";
             case TINT -> "Colour steps: low = poster look, 32 = smooth.";
             case KALEIDO -> "Number of mirrored wedges.";
+            case SHIMMER -> "Wavelengths across the field: more = tighter ripples.";
+            case CAUSTICS -> "Caustic cells across the field: more = a finer web of light.";
+            case SCANNER -> "Film grain amount.";
+            case RAIN -> "Drops across the field: more = smaller drops.";
+            case SHIELD -> "Hexagons around the dome (Hex) or energy bands (Energy).";
+            case LIGHTNING -> "Seconds between strikes (at Speed 1); the moment of each strike varies.";
+            case VHS -> "VHS: number of tracking bands that jump sideways. Anaglyph: 3D depth (8 = normal).";
             default -> "Pixels across the effect: fewer = bigger blocks.";
         };
         r = HologramLens.range(kind, HologramLens.COUNT);
@@ -4439,15 +4687,26 @@ public final class HologramCreatorScreen extends Screen {
             case FROST -> "Frost white";
             case TINT -> "Colour mix";
             case KALEIDO -> "Rim glow";
+            case SHIMMER -> "Warm glow";
+            case CAUSTICS -> "Light bands";
+            case SCANNER -> "Bloom";
+            case RAIN -> "Shine";
+            case SHIELD -> "Glow";
+            case LIGHTNING -> "Bolts";
+            case VHS -> "Jitter line";
             default -> null;
         };
         if (glowLabel != null) {
             r = HologramLens.range(HologramLens.HALO);
             y = propSlider(g, mx, my, layer, sel, x, y, w, glowLabel, HologramLens.HALO, HologramLens.def(kind, HologramLens.HALO),
-                    r[0], r[1], 0.05F, kind == HologramLayer.Kind.TINT ? "Mono only: how much Colour tints the grey. 0 = plain grey."
-                            : "How much the effect lights up in its Colour. 0 = none.");
-            y = swatches(g, mx, my, layer, sel, x, y, w, "Colour", HologramLens.COLOR, HologramLens.defaultColor(kind), false,
-                    kind == HologramLayer.Kind.TINT ? "Tint of the Mono style" : "Colour of the glow");
+                    r[0], r[1], 0.05F, glowTip(kind));
+            if (kind != HologramLayer.Kind.VHS)
+                y = swatches(g, mx, my, layer, sel, x, y, w, "Colour", HologramLens.COLOR, HologramLens.defaultColor(kind), false,
+                        kind == HologramLayer.Kind.TINT ? "Tint of the Mono style"
+                                : kind == HologramLayer.Kind.SCANNER ? "Tint of the night-vision picture"
+                                : kind == HologramLayer.Kind.CAUSTICS ? "Colour of the water"
+                                : kind == HologramLayer.Kind.LIGHTNING ? "Colour of the flash"
+                                : "Colour of the glow");
         }
         if (kind == HologramLayer.Kind.VORTEX || kind == HologramLayer.Kind.KALEIDO) {
             r = HologramLens.range(HologramLens.ROT);
@@ -4462,6 +4721,20 @@ public final class HologramCreatorScreen extends Screen {
         y = propSlider(g, mx, my, layer, sel, x, y, w, "Pulse", HologramLens.PULSE, HologramLens.def(kind, HologramLens.PULSE),
                 r[0], r[1], 0.05F, "Throbs the strength in and out. 0 = steady.");
         return y;
+    }
+
+    private static String glowTip(HologramLayer.Kind kind) {
+        return switch (kind) {
+            case TINT -> "Mono only: how much Colour tints the grey. 0 = plain grey.";
+            case SHIMMER -> "Forge only: warm glow at the bottom of the field. 0 = none.";
+            case CAUSTICS -> "Brightness of the moving light bands. 0 = tint only.";
+            case SCANNER -> "How much bright spots glow (bloom). 0 = none.";
+            case RAIN -> "Highlights on the drops and a faint mist. 0 = none.";
+            case SHIELD -> "Brightness of the hexagons or bands, the rim and the line where walls touch the dome.";
+            case LIGHTNING -> "Storm only: brightness of the bolt. 0 = no bolt.";
+            case VHS -> "VHS only: the bright noisy line that creeps up the picture. 0 = none.";
+            default -> "How much the effect lights up in its Colour. 0 = none.";
+        };
     }
 
     /** Dev checks: the notice line the screen-effect inspector drew last frame (null when none). */
@@ -5441,7 +5714,7 @@ public final class HologramCreatorScreen extends Screen {
             case ENTITY -> "The mob keeps its own colours.";
             case CIRCLE, FX -> "Uses its palette (above).";
             case PIXEL -> "The effect keeps its own colours (Tint in its settings).";
-            case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE -> "Changes the picture behind it; its colour is in its settings.";
+            case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS -> "Changes the picture behind it; its colour is in its settings.";
             default -> "Keeps its own colours.";
         };
     }
@@ -6437,6 +6710,11 @@ public final class HologramCreatorScreen extends Screen {
         }
         if (renaming())
             commitRename();
+        if (this.fxSearch.visible && this.fxSearch.isMouseOver(mx, my)) {
+            setFocused(this.fxSearch);
+            this.fxSearch.setFocused(true);
+            return super.mouseClicked(mx, my, button);
+        }
         if (this.fontSearch.visible && this.fontSearch.isMouseOver(mx, my)) {
             this.textBox.setFocused(false);
             this.hexBox.setFocused(false);
@@ -6738,6 +7016,24 @@ public final class HologramCreatorScreen extends Screen {
         if (key == GLFW.GLFW_KEY_ESCAPE && this.barMenu) {
             this.barMenu = false;
             return true;
+        }
+        if (this.fxPickerOpen) {
+            // The screen-effect picker: Esc clears the search first, then goes back to the start cards; Enter picks the first match.
+            if (key == GLFW.GLFW_KEY_ESCAPE) {
+                if (!this.fxSearch.getValue().isEmpty())
+                    this.fxSearch.setValue("");
+                else
+                    closeFxPicker();
+                return true;
+            }
+            if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
+                List<FxEntry> m = fxMatches();
+                if (!m.isEmpty() && !(this.addOpen && this.editor.creatorLayers().size() >= HologramLayer.MAX_LAYERS))
+                    pickCard(SCREEN_CARD + java.util.Arrays.asList(FX_ENTRIES).indexOf(m.get(0)));
+                return true;
+            }
+            if (this.fxSearch.isFocused())
+                return super.keyPressed(key, scan, mods);
         }
         if (this.fontSearch.isFocused()) {
             if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER || key == GLFW.GLFW_KEY_ESCAPE) {
@@ -10452,7 +10748,7 @@ public final class HologramCreatorScreen extends Screen {
                 g.drawString(this.font, "T", x + 6, y + 4, GOLD, false);
                 return;
             }
-            case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE -> {
+            case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS -> {
                 String glyph = HologramLens.glyph(layer.kind());
                 g.drawString(this.font, glyph, x + 4, y + 4, 0xFF000000 | HologramLens.color(layer), false);
                 return;

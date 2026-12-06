@@ -159,17 +159,19 @@ them; GUI 3/4 checks must set a 1920x1080 window (854x480 caps the GUI scale at 
 a log segment 8..32x in 0.5 steps, so fine sizes keep their resolution. `sizeWheel` steps 0.05 below 1x, 0.25 up to
 8x, 1 above. Typed values clamp to `HologramSpec.MAX_SCALE` (32). Checked in `runHologramLensCheck` (mapping, end
 points, monotonic, wheel) and `runHologramTypedCheck` (typed 99 -> 32).
-**Screen effects grid:** under the add cards, a "SCREEN EFFECTS" grid of 11 small cards (`SCREEN_CARDS` +
-`SCREEN_KINDS`: Gravity lens, Shockwave, Heat haze, Vortex, Chroma split, Glitch, Zoom blur, Frosted glass, Colour
-zone, Portal, Pixelate) adds the kind's first style at offsetY 0.5. Layout: `screenCols(w)` = 4 columns (3 when the
-panel is under 400 px), `SCREEN_ROW_H` 18 with `SCREEN_GAP` 3, shrinking to 14 px rows when the height runs short
-(`screenTileH`); 14 px icon box (`HologramLens.glyph`), title at +20. A cut title is a failing `noteFit`
-("screen effect card title cut"). Its inspector is `renderScreenFxShape` (style chips wrap to two columns when the
+**Screen effects picker:** under the add cards one wide "Screen effects ▸" tile (icon strip, "18 effects in 4 groups",
+tooltip "Screen effects: ...") opens `fxPicker` in place of the cards (the bar's Cancel becomes Back, Esc clears the
+search then closes it). `FX_ENTRIES` lists every screen effect in `FX_GROUPS` (Lens & distortion, Colour & glass, Glitch
+& retro, Impact & energy): 24 px rows, two columns from 420 px, a header per group, icon box (`HologramLens.glyph`),
+name + one-line blurb, tooltip "Add: <name> - <blurb>. Styles: ...". The search box (`fxSearch`, same visible-per-frame
+pattern as `fontSearch`) matches name, blurb, group and style names; Enter picks the first match; wheel and scroll bar
+scroll. A pick adds the kind's first style at offsetY 0.5 (`pickCard(SCREEN_CARD + i)`) and closes the picker. A cut
+title is a failing `noteFit` ("screen effect card title cut"). Its inspector is `renderScreenFxShape` (style chips wrap to two columns when the
 names don't fit; the 1.99 kinds' sliders come from `newScreenFxSliders`, with per-kind labels and tooltips). Dev
 helper `HologramScreen.devRemoveLayer(int)` (the check adds and removes each kind). Checked at GUI 2/3/4 in
-`runHologramLensCheck` (20 card rects, every inspector fits, no overlap). When `HologramScreenFx.disabledReason()`
+`runHologramLensCheck` (one tile + 9 start cards, picker scroll/search/pick, every inspector fits, no overlap). When `HologramScreenFx.disabledReason()`
 is set (Iris pack on *and* the `hologramScreenFxWithShaders` switch off, or the shader missing) both show it, the
-inspector wrapped (`devScreenFxNote()`); with a pack on and the switch on (default) there is no notice. Dev helpers `devOpenAdd(boolean)`
+inspector wrapped (`devScreenFxNote()`); with a pack on and the switch on (default) there is no notice. Dev helpers `devOpenFxPicker`, `devFxPickerOpen`, `devFxSearch`, `devFxDrawn`, `devFxScroll`, `devFxScrollTo`, `devPickFx`, static `devFxKinds`/`devFxGroups`, `devOpenAdd(boolean)`
 and `devHitRects(prefixes...)` (tooltip + rect, for overlap checks). See
 [Screen effects](hologram-media.md#screen-effect-layers-hologramhologramlens-clienthologramscreenfx).
 **Range tooltip:** the root Range slider's tooltip (`rangeTooltip`) shows the effective range on this client: own

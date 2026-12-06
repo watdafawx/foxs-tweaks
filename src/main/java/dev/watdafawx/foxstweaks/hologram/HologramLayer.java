@@ -116,7 +116,21 @@ public record HologramLayer(
         /** Screen effect: mirrored wedges; style portal (turning tunnel with a rim) or kaleido (still mirror). */
         KALEIDO,
         /** Screen effect: blocky cells; style pixel or crt (cells + scanlines + bulge). */
-        PIXELATE;
+        PIXELATE,
+        /** Screen effect: rising sine-wave heat shimmer (lava, forges); style waves or forge. */
+        SHIMMER,
+        /** Screen effect: underwater tint with moving caustic light bands; style pool or deep. */
+        CAUSTICS,
+        /** Screen effect: night-vision or thermal scanner look; style night or thermal. */
+        SCANNER,
+        /** Screen effect: droplets running down glass that refract the view; style drizzle or downpour. */
+        RAIN,
+        /** Screen effect: a hex-grid force-field sphere with a glowing rim and contact line; style hex or energy. */
+        SHIELD,
+        /** Screen effect: a whiteout flash that decays and retriggers; style flash or storm (with bolts). */
+        LIGHTNING,
+        /** Screen effect: VHS tape glitches or red-cyan anaglyph 3D; style vhs or anaglyph. */
+        VHS;
 
         /** A post-process distortion of the picture behind it rather than geometry. */
         public boolean screenEffect() {
@@ -490,7 +504,7 @@ public record HologramLayer(
             case ITEM -> BuiltInRegistries.ITEM.containsKey(key);
             case ENTITY -> BuiltInRegistries.ENTITY_TYPE.containsKey(key);
             case PARTICLE -> BuiltInRegistries.PARTICLE_TYPE.containsKey(key);
-            case STRUCTURE, IMAGE, MODEL, FX, CIRCLE, PIXEL, TEXT, LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE -> true;
+            case STRUCTURE, IMAGE, MODEL, FX, CIRCLE, PIXEL, TEXT, LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS -> true;
         };
     }
 
@@ -575,6 +589,13 @@ public record HologramLayer(
             case TINT -> "Tn";
             case KALEIDO -> "Ka";
             case PIXELATE -> "Pz";
+            case SHIMMER -> "Sh";
+            case CAUSTICS -> "Cs";
+            case SCANNER -> "Sc";
+            case RAIN -> "Rn";
+            case SHIELD -> "Sd";
+            case LIGHTNING -> "Lg";
+            case VHS -> "Vh";
         };
         return "[" + k + "] " + shortName();
     }

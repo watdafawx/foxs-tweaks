@@ -878,7 +878,7 @@ public final class HologramRenderer {
                 HologramProcedural.draw(pose, out, layer, light, seconds);
                 pose.popPose();
             }
-            case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE -> {
+            case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS -> {
                 // Nothing goes into the world: record where the effect is, HologramScreenFx bends the frame later.
                 var m = new org.joml.Matrix4f(pose.last().pose())
                         .translate(offX, offY, offZ)
