@@ -181,6 +181,7 @@
   "foxstweaks.configuration.irisSettingsSearch": "Iris Settings Search",
   "foxstweaks.configuration.searchAssist": "Search Box Assist",
   "foxstweaks.configuration.searchAssistAutocorrect": "Search Box Autocorrect",
+  "foxstweaks.configuration.noPauseOnFocusLoss": "No Pause Menu On Alt-Tab",
   "foxstweaks.configuration.searchAssistContext": "Search Box: Suggest From AE2 Network",
   "foxstweaks.configuration.searchAssistExtraBoxes": "Search Box Assist: Extra Boxes",
   "foxstweaks.configuration.searchAssistSkipBoxes": "Search Box Assist: Skipped Boxes",

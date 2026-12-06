@@ -829,6 +829,15 @@ public final class Config {
                     "Gear is untouched; the dial is one extra multiplier. Off removes every dial on the server.")
             .define("attributeDial", true);
 
+    public static final ModConfigSpec.BooleanValue NO_PAUSE_ON_FOCUS_LOSS = BUILDER
+            .comment(
+                    "Alt-tabbing (or clicking another window) does not open the pause menu, in singleplayer and on",
+                    "servers alike. Off by default. Unlike F3+P / 'Pause on Lost Focus' it leaves that vanilla option",
+                    "alone: turn this off and the game behaves exactly as your own setting says. Esc still pauses.",
+                    "",
+                    "Client-side only.")
+            .define("noPauseOnFocusLoss", false);
+
     public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> AE2_VARIANT_CUSTOM_TAGS = BUILDER
             .comment(
                     "Extra item tag patterns for the ME Variant Crafter (requires AE2). Each matching item tag is",

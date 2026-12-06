@@ -1,0 +1,1 @@
+- New setting `noPauseOnFocusLoss` (client, off by default, Misc): alt-tabbing or clicking another window does not open the pause menu, in singleplayer and on servers. It leaves the vanilla Pause on Lost Focus option (F3+P) alone; Esc still pauses.

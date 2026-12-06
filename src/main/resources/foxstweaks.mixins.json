@@ -59,6 +59,7 @@
     "ExtendedAeTagBusScreenMixin",
     "InfuserScreenMixin",
     "HologramToastDeferMixin",
+    "NoPauseOnFocusLossMixin",
     "ChannelAudioTapMixin",
     "SoundEngineAudioTapMixin",
     "Ae2EmiQuickFillMixin",
