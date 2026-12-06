@@ -685,7 +685,7 @@ public final class DataWorkbenchNetwork {
             out.addProperty("error", "Farming for Blockheads is not installed on the server.");
         }
         else
-            out = MarketWorkbench.list(player.server, text(body, "mode"), text(body, "query"));
+            out = MarketWorkbench.list(player.server, text(body, "mode"), text(body, "query"), anyQuery(body));
 
         out.addProperty("permitted", DataWorkbench.mayEdit(player));
         DataWorkbench.addTargets(out);
@@ -694,6 +694,34 @@ public final class DataWorkbenchNetwork {
             outcome.entrySet().forEach(e -> out.add(e.getKey(), e.getValue()));
 
         send(player, out);
+    }
+
+    /**
+     * The Any scope's search from a market body ({@code scope: "any"}, {@code query}, {@code extra}: ids the client matched by
+     * display name, {@code limit}, {@code first}), or null for the Plants scope.
+     */
+    private static MarketWorkbench.AnyQuery anyQuery(JsonObject body) {
+        if (!"any".equals(text(body, "scope")))
+            return null;
+
+        java.util.Set<net.minecraft.world.item.Item> extra = new java.util.HashSet<>();
+
+        if (body.has("extra") && body.get("extra").isJsonArray())
+            for (var e : body.getAsJsonArray("extra")) {
+                if (extra.size() >= 400)
+                    break;
+
+                ResourceLocation id = e.isJsonPrimitive() ? ResourceLocation.tryParse(e.getAsString()) : null;
+
+                if (id != null && net.minecraft.core.registries.BuiltInRegistries.ITEM.containsKey(id))
+                    extra.add(net.minecraft.core.registries.BuiltInRegistries.ITEM.get(id));
+            }
+
+        int limit = body.has("limit") && body.get("limit").isJsonPrimitive() ? body.get("limit").getAsInt() : MarketWorkbench.PAGE;
+        ResourceLocation firstId = ResourceLocation.tryParse(text(body, "first"));
+        net.minecraft.world.item.Item first = firstId != null && net.minecraft.core.registries.BuiltInRegistries.ITEM.containsKey(firstId)
+                ? net.minecraft.core.registries.BuiltInRegistries.ITEM.get(firstId) : null;
+        return new MarketWorkbench.AnyQuery(text(body, "query"), extra, Math.max(1, Math.min(MarketWorkbench.MAX_LIMIT, limit)), first);
     }
 
     private static void marketFail(ServerPlayer player, JsonObject body, String message) {
@@ -769,7 +797,10 @@ public final class DataWorkbenchNetwork {
         java.util.List<net.minecraft.world.item.Item> items = new java.util.ArrayList<>();
 
         if (body.has("all") && body.get("all").isJsonPrimitive() && body.get("all").getAsBoolean())
-            items.addAll(MarketWorkbench.unsold(server, text(body, "query")));
+            {
+            var any = anyQuery(body);
+            items.addAll(any == null ? MarketWorkbench.unsold(server, text(body, "query")) : MarketWorkbench.unsoldAny(server, any));
+        }
         else if (body.has("items") && body.get("items").isJsonArray()) {
             for (var e : body.getAsJsonArray("items")) {
                 ResourceLocation id = e.isJsonPrimitive() ? ResourceLocation.tryParse(e.getAsString()) : null;
