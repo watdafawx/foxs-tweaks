@@ -160,6 +160,10 @@ public class DataWorkbenchScreen extends Screen {
 
     // Reload: off = save several changes and reload once (the server then reminds in chat).
     private static boolean autoReload = true;
+    // A dedicated server whose watchdog (max-tick-time) is armed can be killed by a slow reload: Auto goes off once per
+    // session when the server says so, and turning it back on warns.
+    private static long watchdogMs = -1;
+    private static boolean watchdogHandled;
     private boolean unreloaded;
     private Button reloadButton;
 
@@ -459,6 +463,16 @@ public class DataWorkbenchScreen extends Screen {
 
         waiting = false;
         data = json;
+
+        if (json.has("maxTickMs") && json.get("maxTickMs").isJsonPrimitive()) {
+            watchdogMs = json.get("maxTickMs").getAsLong();
+
+            if (watchdogMs > 0 && !watchdogHandled) {
+                watchdogHandled = true;
+                autoReload = false;
+                setStatus("This server stops itself if a tick takes over " + (watchdogMs / 1000) + " s (max-tick-time), and a reload in a big pack can. Auto is off: save, then press Reload.", false);
+            }
+        }
 
         if (json.has("enabled") && !json.get("enabled").getAsBoolean())
             setStatus("The Data Workbench is turned off on this server.", false);
@@ -913,7 +927,10 @@ public class DataWorkbenchScreen extends Screen {
 
         addRenderableWidget(Button.builder(Component.literal("Auto: " + (autoReload ? "on" : "off")), b -> {
                     autoReload = !autoReload;
-                    setStatus(autoReload ? "Every change now reloads by itself." : "Changes now wait: press Reload (or run /reload) when you are done.", true);
+                    if (autoReload && watchdogMs > 0)
+                        setStatus("Auto is on, but this server stops itself if a tick takes over " + (watchdogMs / 1000) + " s (max-tick-time). A slow reload can crash it.", false);
+                    else
+                        setStatus(autoReload ? "Every change now reloads by itself." : "Changes now wait: press Reload (or run /reload) when you are done.", true);
                     rebuildWidgets();
                 }).bounds(px + pw - relW - 2 - autoW, ty, autoW, 18)
                 .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(

@@ -234,6 +234,10 @@ public final class DataWorkbench {
         out.addProperty("kind", "inspect");
         out.addProperty("permitted", mayEdit(player));
         out.addProperty("enabled", ServerConfig.dataWorkbenchEnabled());
+        // The watchdog (server.properties max-tick-time) kills the server when one tick runs too long, and a reload
+        // runs inside one. Only a dedicated server has it armed; <= 0 means off.
+        if (server instanceof net.minecraft.server.dedicated.DedicatedServer dedicated)
+            out.addProperty("maxTickMs", dedicated.getProperties().maxTickTime);
         addTargets(out);
 
         if (stack.isEmpty())
