@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.102.0
+
+- **New setting `noPauseOnFocusLoss`** (client, off by default, Misc): alt-tabbing or clicking another window does not open the pause menu, in singleplayer and on servers. It leaves the vanilla Pause on Lost Focus option (F3+P) alone; Esc still pauses.
+- **Data Workbench, Missing tab:** rows that a plain crop entry cannot fix are now marked instead of offered a misleading fix. A row gets an *Own data* tag when a crop already takes the item only with specific stack data, and an *Own hook* tag when another mod makes the item's crop itself (Mystical Everything's `everything_crop`). Fix is greyed with a tooltip that says why, Fix all skips those rows (and its count excludes them), and the server refuses them too. Edit still opens the crop editor for a hand-made entry.
+- **Screen effect tuning** (shader only, no setting or save changes):
+  - Heat shimmer now clearly rises: the noise and wave bands scroll upward and the warp is strongest near the bottom of the field (forge keeps its warm glow).
+  - Rain on glass: static drops plus long thin trails running down behind sliding drops; each trail refracts and mirrors a sliver of the picture like water on a window. Downpour has more, bigger, much faster drops.
+  - VHS: colour bleed is much easier to see on flat walls (red and blue smear to the right by a distance that grows with brightness), tape-noise bands crawl up the picture, and a thick wobbling jitter line shoves it sideways.
+  - Anaglyph: the red/cyan split now follows depth (nearer = wider, far away = none), like real red/cyan 3D, instead of fringing only the edges.
+  - Underwater caustics: more saturated water colour, sharper and brighter light bands.
+
 ## 1.101.0
 
 - **Holograms behind glass and water.** Stained glass, ice and water no longer hide a hologram behind them. Opaque and cutout hologram parts (blocks, text signs, fullbright blocks, structures, models) now draw before the world's translucent pass, so the glass or water tints them like anything else. Translucent parts (glass-block holograms, FX, images) still draw afterwards and stay hidden behind stained glass and water as before. Shader packs (Iris) are unchanged: they already showed holograms through glass.
