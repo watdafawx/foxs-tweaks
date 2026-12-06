@@ -119,6 +119,24 @@ public final class HologramGrabCheck {
                 level.setBlockAndUpdate(STAIRS_POS,
                         Blocks.OAK_STAIRS.defaultBlockState().setValue(StairBlock.FACING, Direction.EAST));
 
+                // 2x2x1 wall for Area->Parts grab test at (-7..-6, -60..-59, 1)
+                BlockPos w00 = new BlockPos(-7, -60, 1);
+                BlockPos w10 = new BlockPos(-6, -60, 1);
+                BlockPos w01 = new BlockPos(-7, -59, 1);
+                BlockPos w11 = new BlockPos(-6, -59, 1);
+                level.setBlockAndUpdate(w00, Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.SOUTH));
+                if (level.getBlockEntity(w00) instanceof ChestBlockEntity c) {
+                    c.setItem(0, new ItemStack(Items.GOLD_INGOT, 3));
+                    c.setChanged();
+                }
+                level.setBlockAndUpdate(w10, Blocks.OAK_STAIRS.defaultBlockState().setValue(StairBlock.FACING, Direction.WEST));
+                level.setBlockAndUpdate(w01, Blocks.OAK_STAIRS.defaultBlockState().setValue(StairBlock.FACING, Direction.NORTH));
+                level.setBlockAndUpdate(w11, Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.SOUTH));
+                if (level.getBlockEntity(w11) instanceof ChestBlockEntity c) {
+                    c.setItem(0, new ItemStack(Items.IRON_INGOT, 7));
+                    c.setChanged();
+                }
+
                 // Red sheep (NoAI)
                 Sheep sheep = EntityType.SHEEP.create(level);
                 if (sheep != null) {
@@ -425,6 +443,70 @@ public final class HologramGrabCheck {
                     eZombie instanceof Zombie z && z.isBaby(),
                     eZombie instanceof Zombie z ? "baby=" + z.isBaby() : String.valueOf(eZombie));
 
+            // ---- Area->Parts mode: box-select 2x2x1 wall -> 4 individual BLOCK parts in one auto-group ----
+            editorRef.devClick("Grab");
+            HologramGrab.handleKey(GLFW.GLFW_KEY_TAB);
+            boolean isStruct = HologramGrab.mode() == HologramGrab.GrabMode.STRUCTURE;
+            HologramGrab.handleKey(GLFW.GLFW_KEY_TAB);
+            boolean isParts = HologramGrab.mode() == HologramGrab.GrabMode.PARTS;
+            check("Tab cycles SINGLE -> STRUCTURE -> PARTS", isStruct && isParts,
+                    "struct=" + isStruct + " parts=" + isParts + " mode=" + HologramGrab.mode());
+            moveAndAim(new Vec3(-6.5, -60.0, 5.0), new Vec3(-6.5, -59.5, 1.5));
+        });
+
+        add(8, () -> {
+            aimOnly(new Vec3(-6.5, -59.5, 1.5));
+            // Aim at corner 1 (-7, -60, 1)
+            aimOnly(new Vec3(-6.5, -59.5, 1.5));
+            moveAndAim(new Vec3(-6.5, -60.0, 5.0), new Vec3(-6.5, -59.5, 1.5));
+            aimOnly(Vec3.atCenterOf(new BlockPos(-7, -60, 1)));
+        });
+
+        add(6, () -> {
+            check("PARTS corner 1 click sets corner1",
+                    HologramGrab.triggerGrab(false) && new BlockPos(-7, -60, 1).equals(HologramGrab.corner1()),
+                    "c1=" + HologramGrab.corner1());
+            aimOnly(Vec3.atCenterOf(new BlockPos(-6, -59, 1)));
+        });
+
+        add(6, () -> {
+            check("PARTS corner 2 click sets corner2",
+                    HologramGrab.triggerGrab(false) && new BlockPos(-6, -59, 1).equals(HologramGrab.corner2()),
+                    "c2=" + HologramGrab.corner2());
+            // Confirm with Enter
+            HologramGrab.handleKey(GLFW.GLFW_KEY_ENTER);
+        });
+
+        add(10, () -> {
+            if (editorRef == null)
+                return;
+            HologramSpec cur = editorRef.current();
+            check("Area->Parts added 4 individual BLOCK layers (total 10) in 1 auto-group",
+                    !HologramGrab.isActive() && cur.layers().size() == 10 && cur.groups().size() == 1,
+                    "active=" + HologramGrab.isActive() + " layers=" + cur.layers().size() + " groups=" + cur.groups().size());
+            if (cur.layers().size() == 10 && cur.groups().size() == 1) {
+                String gid = cur.groups().get(0).id();
+                HologramLayer p0 = cur.layers().get(6); // (-7, -60, 1) -> ox=-0.5, dy=0, chest
+                HologramLayer p1 = cur.layers().get(7); // (-6, -60, 1) -> ox=+0.5, dy=0, stairs
+                HologramLayer p2 = cur.layers().get(8); // (-7, -59, 1) -> ox=-0.5, dy=1, stairs
+                HologramLayer p3 = cur.layers().get(9); // (-6, -59, 1) -> ox=+0.5, dy=1, chest
+                boolean grouped = gid.equals(p0.groupId()) && gid.equals(p1.groupId())
+                        && gid.equals(p2.groupId()) && gid.equals(p3.groupId());
+                boolean layoutOk = Math.abs(p0.offsetX() - (-0.5F)) < 0.01F
+                        && Math.abs(p1.offsetX() - 0.5F) < 0.01F
+                        && Math.abs(p2.offsetX() - (-0.5F)) < 0.01F
+                        && Math.abs(p3.offsetX() - 0.5F) < 0.01F
+                        && Math.abs((p2.offsetY() - p0.offsetY()) - 1.0F) < 0.01F
+                        && Math.abs((p3.offsetY() - p1.offsetY()) - 1.0F) < 0.01F;
+                boolean contentsOk = p0.id().equals("minecraft:chest") && p0.data().contains("Items", Tag.TAG_LIST)
+                        && p3.id().equals("minecraft:chest") && p3.data().contains("Items", Tag.TAG_LIST)
+                        && p1.id().equals("minecraft:oak_stairs") && "west".equals(p1.props().get("facing"))
+                        && p2.id().equals("minecraft:oak_stairs") && "north".equals(p2.props().get("facing"));
+                check("Area->Parts preserved 3D layout, blockstates, BE contents, and group",
+                        grouped && layoutOk && contentsOk,
+                        "grouped=" + grouped + " layout=" + layoutOk + " contents=" + contentsOk);
+            }
+
             // Save through real Done button
             check("Done button saves and closes editor", editorRef.devClick("Done"), "no Done click");
         });
@@ -432,10 +514,10 @@ public final class HologramGrabCheck {
         // ---- Verify server persisted all grabbed layers ----
         add(12, () -> {
             HologramSpec saved = onServer(player -> Holograms.get(player.serverLevel(), hologramId));
-            check("server spec saved with all 6 layers",
-                    saved != null && saved.layers().size() == 6,
-                    saved == null ? "null" : "layers=" + saved.layers().size());
-            if (saved == null || saved.layers().size() < 6)
+            check("server spec saved with all 10 layers and 1 group",
+                    saved != null && saved.layers().size() == 10 && saved.groups().size() == 1,
+                    saved == null ? "null" : "layers=" + saved.layers().size() + " groups=" + saved.groups().size());
+            if (saved == null || saved.layers().size() < 10)
                 return;
 
             HologramLayer sChest = saved.layers().get(1);

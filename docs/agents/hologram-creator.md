@@ -138,7 +138,7 @@ star), Pick / Add as new / Enter / Cancel / Esc and asserts the layout at GUI 3,
 the Creator (`begin(editor, returnTo)`); the client sends only what was clicked (block pos, entity id, or two
 corners), the server reads the world, checks range, loaded chunks, `hologramsEnabled`, a per-player token bucket and the
 caps, and replies with layers that `HologramScreen#addGrabbedLayers` adds. Entity layers carry NBT
-(`HologramEntities` loads it). Dev check `runHologramGrabCheck` (`run-hologram-grab/`).
+(`HologramEntities` loads it). `[4]`/`Tab` cycles `SINGLE`, `STRUCTURE` (1 part), and `PARTS` (Area->Parts: 1 `BLOCK` part per non-air block at centered relative offsets, preserving states + BE data, auto-grouped in `addGrabbedLayers`; `MAX_LAYERS` = 64). Dev check `runHologramGrabCheck` (`run-hologram-grab/`).
 
 **Closing and keys (1.82.1).** Esc / *Cancel* go through `HologramCreatorScreen#requestCancel`: with changes since open
 (`creatorChangedSinceOpen`) it raises the discard prompt (`confirmDiscard`; its hits are `modal`, every other hit and key is

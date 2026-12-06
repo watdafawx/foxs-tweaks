@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.105.0
+
+- **Hologram Grab — Area -> Parts mode:** press `4` or `Tab` in Grab from world to cycle **Single -> Structure (1 part) -> Area->Parts (1 part per block)**. Box-select any area (e.g. a wall of cabinets) to import every non-air block as its own editable `BLOCK` part with its exact relative 3D layout, blockstate, and block entity contents (such as bottles/items) preserved, automatically grouped into a new `HologramGroup` so you can move the whole wall together or tweak individual blocks.
+- **Hologram part cap raised:** `HologramLayer.MAX_LAYERS` increased from 16 to 64 parts per hologram.
+
 ## 1.104.1
 
 - **Hologram Creator gizmo fix:** fixed X and Z Move handles dragging in the opposite (or swapped) direction whenever the hologram root or parent group was rotated (e.g. `yaw = 180°`) or scaled, by converting world-space drag deltas into the target's parent space. Also guarded axis ray projection against behind-camera grazing-angle sign flips.

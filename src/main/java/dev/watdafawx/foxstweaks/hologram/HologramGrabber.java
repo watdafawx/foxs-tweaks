@@ -81,6 +81,7 @@ public final class HologramGrabber {
             case BLOCK -> handleBlock(player, level, payload);
             case ENTITY -> handleEntity(player, level, payload);
             case STRUCTURE -> handleStructure(player, level, payload);
+            case PARTS -> handleParts(player, level, payload);
         }
     }
 
@@ -226,6 +227,122 @@ public final class HologramGrabber {
 
         HologramLayer layer = HologramLayer.structure(structure);
         reply(player, HologramGrabReplyPayload.success(payload.requestId(), structure.displayName(), List.of(layer)));
+    }
+
+    private static void handleParts(ServerPlayer player, ServerLevel level, HologramGrabPayload payload) {
+        BlockPos c1 = payload.blockPos();
+        BlockPos c2 = payload.blockPos2();
+
+        int minX = Math.min(c1.getX(), c2.getX());
+        int minY = Math.min(c1.getY(), c2.getY());
+        int minZ = Math.min(c1.getZ(), c2.getZ());
+        int maxX = Math.max(c1.getX(), c2.getX());
+        int maxY = Math.max(c1.getY(), c2.getY());
+        int maxZ = Math.max(c1.getZ(), c2.getZ());
+
+        int w = maxX - minX + 1;
+        int h = maxY - minY + 1;
+        int d = maxZ - minZ + 1;
+
+        int maxDim = Math.min(ServerConfig.hologramStructureMaxDimension(), 17);
+        if (w > maxDim || h > maxDim || d > maxDim) {
+            reply(player, HologramGrabReplyPayload.error(payload.requestId(),
+                    "Box too large (" + w + "x" + h + "x" + d + ", max " + maxDim + " per side)"));
+            return;
+        }
+        if (minY < level.getMinBuildHeight() || maxY >= level.getMaxBuildHeight()) {
+            reply(player, HologramGrabReplyPayload.error(payload.requestId(), "Selection outside world height"));
+            return;
+        }
+        if (player.distanceToSqr(Vec3.atCenterOf(c1)) > MAX_RANGE_SQ
+                || player.distanceToSqr(Vec3.atCenterOf(c2)) > MAX_RANGE_SQ) {
+            reply(player, HologramGrabReplyPayload.error(payload.requestId(), "Selection is too far away"));
+            return;
+        }
+
+        int minCx = minX >> 4;
+        int maxCx = maxX >> 4;
+        int minCz = minZ >> 4;
+        int maxCz = maxZ >> 4;
+        for (int cx = minCx; cx <= maxCx; cx++) {
+            for (int cz = minCz; cz <= maxCz; cz++) {
+                if (!level.hasChunk(cx, cz)) {
+                    reply(player, HologramGrabReplyPayload.error(payload.requestId(), "Selection includes unloaded chunks"));
+                    return;
+                }
+            }
+        }
+
+        boolean hasImmersiveFurniture = net.neoforged.fml.ModList.get().isLoaded("immersive_furniture");
+        java.util.Set<BlockPos> seenBase = hasImmersiveFurniture ? new java.util.HashSet<>() : null;
+
+        float halfW = (w - 1) * 0.5F;
+        float halfD = (d - 1) * 0.5F;
+        List<HologramLayer> layers = new ArrayList<>();
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+
+        for (int y = 0; y < h; y++) {
+            for (int z = 0; z < d; z++) {
+                for (int x = 0; x < w; x++) {
+                    cursor.set(minX + x, minY + y, minZ + z);
+                    BlockState state = level.getBlockState(cursor);
+                    if (state.isAir())
+                        continue;
+
+                    BlockPos pos = cursor.immutable();
+                    String customLabel = null;
+                    if (hasImmersiveFurniture) {
+                        BlockPos base = dev.watdafawx.foxstweaks.compat.ImmersiveFurnitureCompat.resolveBasePos(level, pos, state);
+                        if (!seenBase.add(base))
+                            continue;
+                        pos = base;
+                        state = level.getBlockState(pos);
+                        customLabel = dev.watdafawx.foxstweaks.compat.ImmersiveFurnitureCompat.displayName(level, pos, state);
+                    }
+
+                    String blockId = HologramStates.nameOf(state);
+                    if (blockId.isEmpty())
+                        continue;
+
+                    if (layers.size() >= HologramLayer.MAX_LAYERS) {
+                        reply(player, HologramGrabReplyPayload.error(payload.requestId(),
+                                "Too many parts (max " + HologramLayer.MAX_LAYERS + ")"));
+                        return;
+                    }
+
+                    Map<String, String> props = Map.of();
+                    if (payload.takeState() && !state.getProperties().isEmpty()) {
+                        Map<String, String> collected = new LinkedHashMap<>();
+                        for (var property : HologramStates.properties(state))
+                            collected.put(property.getName(), HologramStates.valueOf(state, property));
+                        props = collected;
+                    }
+
+                    CompoundTag beData = new CompoundTag();
+                    if (payload.takeContents()) {
+                        CompoundTag captured = Holograms.capture(level, pos);
+                        if (captured != null)
+                            beData = captured;
+                    }
+
+                    float ox = (pos.getX() - minX) - halfW;
+                    float oy = (pos.getY() - minY);
+                    float oz = (pos.getZ() - minZ) - halfD;
+                    HologramLayer layer = HologramLayer.block(blockId, props, beData).withOffset(ox, oy, oz);
+                    if (customLabel != null)
+                        layer = layer.withName(customLabel);
+                    layers.add(layer);
+                }
+            }
+        }
+
+        if (layers.isEmpty()) {
+            reply(player, HologramGrabReplyPayload.error(payload.requestId(), "Selection contains only air"));
+            return;
+        }
+
+        String label = "Area " + w + "x" + h + "x" + d + " (" + layers.size() + " parts)";
+        reply(player, HologramGrabReplyPayload.success(payload.requestId(), label, layers));
     }
 
     private static void handleBlock(ServerPlayer player, ServerLevel level, HologramGrabPayload payload) {

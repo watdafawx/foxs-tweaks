@@ -78,13 +78,15 @@ import java.util.Locale;
  */
 public final class HologramGrab {
 
-    /** Grab mode: single block/mob or box-selection structure. */
+    /** Grab mode: single block/mob, box-selection structure (1 part), or box-selection parts (1 part per block). */
     public enum GrabMode {
         SINGLE,
-        STRUCTURE
+        STRUCTURE,
+        PARTS
     }
 
-    private record GrabbedEntry(String label, HologramLayer layer) {
+    private record GrabbedEntry(String label, HologramLayer layer, int batchId,
+                                boolean preserveLayout, @Nullable String groupLabel) {
     }
 
     public static final int CYAN = 0xFF3EE6FF;
@@ -136,6 +138,9 @@ public final class HologramGrab {
     private static int nextRequestId = 1;
     private static int pendingRequestId = -1;
     private static boolean pendingFinishAfterReply;
+    @Nullable
+    private static HologramGrabPayload.TargetKind pendingTargetKind;
+    private static int nextBatchId = 1;
 
     private static String statusText = "";
     private static int statusColor = CYAN;
@@ -175,6 +180,8 @@ public final class HologramGrab {
         clearStructureCorners();
         pendingRequestId = -1;
         pendingFinishAfterReply = false;
+        pendingTargetKind = null;
+        nextBatchId = 1;
         statusText = "";
         statusUntilMs = 0L;
         HologramCamera.end();
@@ -250,15 +257,27 @@ public final class HologramGrab {
         cachedCountCapped = false;
     }
 
+    private static boolean isBoxMode() {
+        return mode == GrabMode.STRUCTURE || mode == GrabMode.PARTS;
+    }
+
+    private static int boxMaxDim() {
+        int dim = ServerConfig.hologramStructureMaxDimension();
+        return mode == GrabMode.PARTS ? Math.min(dim, 17) : dim;
+    }
+
+    private static int remainingPartSlots() {
+        int existing = editor != null ? editor.creatorLayers().size() : 0;
+        return Math.max(0, HologramLayer.MAX_LAYERS - existing - grabbed.size());
+    }
+
     /** Returns to the suspended editor with all grabbed layers added (Enter or single-click). */
     public static void finishAndReturn() {
         if (!active)
             return;
         HologramScreen target = editor;
         var back = returnScreen != null ? returnScreen : target;
-        List<HologramLayer> result = new ArrayList<>(grabbed.size());
-        for (GrabbedEntry e : grabbed)
-            result.add(e.layer());
+        List<GrabbedEntry> entries = new ArrayList<>(grabbed);
         int recapture = recaptureIndex;
         resetState();
 
@@ -266,11 +285,28 @@ public final class HologramGrab {
         if (target != null && mc.level != null && mc.player != null) {
             mc.setScreen(back);
             if (recapture >= 0) {
-                HologramLayer block = result.stream().filter(l -> l.kind() == HologramLayer.Kind.BLOCK).findFirst().orElse(null);
+                HologramLayer block = entries.stream()
+                        .map(GrabbedEntry::layer)
+                        .filter(l -> l.kind() == HologramLayer.Kind.BLOCK)
+                        .findFirst().orElse(null);
                 if (block != null)
                     target.recaptureLayer(recapture, block);
-            } else if (!result.isEmpty())
-                target.addGrabbedLayers(result);
+            } else if (!entries.isEmpty()) {
+                int i = 0;
+                while (i < entries.size()) {
+                    GrabbedEntry first = entries.get(i);
+                    boolean preserve = first.preserveLayout();
+                    int batch = first.batchId();
+                    List<HologramLayer> chunk = new ArrayList<>();
+                    while (i < entries.size()
+                            && entries.get(i).preserveLayout() == preserve
+                            && (!preserve || entries.get(i).batchId() == batch)) {
+                        chunk.add(entries.get(i).layer());
+                        i++;
+                    }
+                    target.addGrabbedLayers(chunk, preserve, preserve ? first.groupLabel() : null);
+                }
+            }
         }
     }
 
@@ -301,6 +337,7 @@ public final class HologramGrab {
         clearStructureCorners();
         pendingRequestId = -1;
         pendingFinishAfterReply = false;
+        pendingTargetKind = null;
         statusText = "";
         statusUntilMs = 0L;
     }
@@ -330,7 +367,7 @@ public final class HologramGrab {
         HitResult hit = pickTarget(mc, 1.0F);
         currentHit = hit;
 
-        if (mode == GrabMode.STRUCTURE) {
+        if (isBoxMode()) {
             return triggerStructureClick(hit, keepOpen);
         }
 
@@ -348,6 +385,7 @@ public final class HologramGrab {
             int reqId = nextRequestId++;
             pendingRequestId = reqId;
             pendingFinishAfterReply = !keepOpen;
+            pendingTargetKind = HologramGrabPayload.TargetKind.ENTITY;
             HologramNetwork.sendGrab(HologramGrabPayload.forEntity(
                     reqId, entity.getId(), takeBlock, takeState, takeContents));
             return true;
@@ -361,6 +399,7 @@ public final class HologramGrab {
             int reqId = nextRequestId++;
             pendingRequestId = reqId;
             pendingFinishAfterReply = !keepOpen;
+            pendingTargetKind = HologramGrabPayload.TargetKind.BLOCK;
             HologramNetwork.sendGrab(HologramGrabPayload.forBlock(
                     reqId, blockHit.getBlockPos(), takeBlock, takeState, takeContents));
             return true;
@@ -390,7 +429,7 @@ public final class HologramGrab {
         int w = Math.abs(corner1.getX() - corner2.getX()) + 1;
         int h = Math.abs(corner1.getY() - corner2.getY()) + 1;
         int d = Math.abs(corner1.getZ() - corner2.getZ()) + 1;
-        int maxDim = ServerConfig.hologramStructureMaxDimension();
+        int maxDim = boxMaxDim();
         if (w > maxDim || h > maxDim || d > maxDim) {
             setStatus("Box " + w + "x" + h + "x" + d + " exceeds max " + maxDim + " per side", WARN);
         } else {
@@ -409,11 +448,31 @@ public final class HologramGrab {
             else
                 return false;
         }
+        if (mode == GrabMode.PARTS) {
+            int remaining = remainingPartSlots();
+            if (remaining <= 0) {
+                setStatus("Part limit reached (max " + HologramLayer.MAX_LAYERS + ")", WARN);
+                return false;
+            }
+            Minecraft mc = Minecraft.getInstance();
+            updateBoxCount(mc, corner1, c2);
+            if (cachedNonAirCount > remaining) {
+                setStatus("Box has " + cachedNonAirCount + " blocks, only " + remaining + " part slots left", WARN);
+                return false;
+            }
+        }
         int reqId = nextRequestId++;
         pendingRequestId = reqId;
         pendingFinishAfterReply = !keepOpen;
-        HologramNetwork.sendGrab(HologramGrabPayload.forStructure(
-                reqId, corner1, c2, takeState, takeContents));
+        if (mode == GrabMode.PARTS) {
+            pendingTargetKind = HologramGrabPayload.TargetKind.PARTS;
+            HologramNetwork.sendGrab(HologramGrabPayload.forParts(
+                    reqId, corner1, c2, takeState, takeContents));
+        } else {
+            pendingTargetKind = HologramGrabPayload.TargetKind.STRUCTURE;
+            HologramNetwork.sendGrab(HologramGrabPayload.forStructure(
+                    reqId, corner1, c2, takeState, takeContents));
+        }
         return true;
     }
 
@@ -442,13 +501,15 @@ public final class HologramGrab {
         int w = maxX - minX + 1;
         int h = maxY - minY + 1;
         int d = maxZ - minZ + 1;
-        int maxDim = ServerConfig.hologramStructureMaxDimension();
+        int maxDim = boxMaxDim();
         if (w > maxDim || h > maxDim || d > maxDim || (long) w * h * d > 131_072L) {
             cachedCountCapped = true;
             return;
         }
 
-        int maxBlocks = ServerConfig.hologramStructureMaxBlocks();
+        int maxBlocks = mode == GrabMode.PARTS
+                ? Math.max(remainingPartSlots(), HologramLayer.MAX_LAYERS)
+                : ServerConfig.hologramStructureMaxBlocks();
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         int nonAir = 0;
         int bes = 0;
@@ -481,20 +542,27 @@ public final class HologramGrab {
         if (reply.requestId() != pendingRequestId)
             return;
         boolean finish = pendingFinishAfterReply;
+        HologramGrabPayload.TargetKind replyKind = pendingTargetKind;
         pendingRequestId = -1;
         pendingFinishAfterReply = false;
+        pendingTargetKind = null;
 
         if (!reply.ok() || reply.layers().isEmpty()) {
             setStatus(reply.message().isEmpty() ? "Could not grab target" : reply.message(), WARN);
             return;
         }
 
-        if (mode == GrabMode.STRUCTURE)
+        if (isBoxMode())
             clearStructureCorners();
 
+        boolean isParts = replyKind == HologramGrabPayload.TargetKind.PARTS;
+        int batchId = isParts ? nextBatchId++ : 0;
+        String groupLabel = isParts ? (reply.message().isEmpty() ? "Area" : reply.message()) : null;
         for (HologramLayer layer : reply.layers()) {
-            String label = reply.message().isEmpty() ? layer.shortName() : reply.message();
-            grabbed.add(new GrabbedEntry(label, layer));
+            String label = isParts
+                    ? layer.shortName()
+                    : (reply.message().isEmpty() ? layer.shortName() : reply.message());
+            grabbed.add(new GrabbedEntry(label, layer, batchId, isParts, groupLabel));
         }
 
         if (finish) {
@@ -523,7 +591,7 @@ public final class HologramGrab {
             triggerGrab(shift);
         } else if (event.isUseItem()) {
             mc.options.keyUse.setDown(false);
-            if (mode == GrabMode.STRUCTURE) {
+            if (isBoxMode()) {
                 if (corner2 != null) {
                     corner2 = null;
                     invalidateBoxCount();
@@ -580,14 +648,20 @@ public final class HologramGrab {
             takeContents = !takeContents;
             drainHotbarKey(mc, 2);
         } else if (keyCode == GLFW.GLFW_KEY_4 || keyCode == GLFW.GLFW_KEY_TAB) {
-            mode = (mode == GrabMode.SINGLE) ? GrabMode.STRUCTURE : GrabMode.SINGLE;
+            mode = switch (mode) {
+                case SINGLE -> GrabMode.STRUCTURE;
+                case STRUCTURE -> GrabMode.PARTS;
+                case PARTS -> GrabMode.SINGLE;
+            };
             clearStructureCorners();
             if (keyCode == GLFW.GLFW_KEY_4)
                 drainHotbarKey(mc, 3);
-            setStatus(mode == GrabMode.STRUCTURE
-                    ? "Structure mode — click two corners"
-                    : "Single mode — click a block or mob", CYAN);
-        } else if (mode == GrabMode.STRUCTURE && corner1 != null && corner2 != null
+            setStatus(switch (mode) {
+                case STRUCTURE -> "Structure mode (1 part) — click two corners";
+                case PARTS -> "Area -> Parts mode (1 part per block) — click two corners";
+                case SINGLE -> "Single mode — click a block or mob";
+            }, CYAN);
+        } else if (isBoxMode() && corner1 != null && corner2 != null
                 && (keyCode == GLFW.GLFW_KEY_UP || keyCode == GLFW.GLFW_KEY_DOWN)) {
             int dy = keyCode == GLFW.GLFW_KEY_UP ? 1 : -1;
             if (corner2.getY() >= corner1.getY())
@@ -596,7 +670,7 @@ public final class HologramGrab {
                 corner1 = corner1.above(dy);
             invalidateBoxCount();
         } else if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
-            if (mode == GrabMode.STRUCTURE && corner1 != null && (corner2 != null || grabbed.isEmpty())) {
+            if (isBoxMode() && corner1 != null && (corner2 != null || grabbed.isEmpty())) {
                 confirmStructureGrab(false);
             } else {
                 finishAndReturn();
@@ -652,7 +726,7 @@ public final class HologramGrab {
 
         BlockHitResult blockHit = mc.level.clip(new ClipContext(
                 eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, mc.player));
-        if (mode == GrabMode.STRUCTURE) {
+        if (isBoxMode()) {
             return blockHit.getType() == HitResult.Type.BLOCK ? blockHit : null;
         }
         double maxEntityDistSq = blockHit.getType() == HitResult.Type.BLOCK
@@ -692,7 +766,7 @@ public final class HologramGrab {
         MultiBufferSource.BufferSource buffer = mc.renderBuffers().bufferSource();
         VertexConsumer lines = buffer.getBuffer(RenderType.lines());
 
-        if (mode == GrabMode.STRUCTURE) {
+        if (isBoxMode()) {
             renderStructureOutline(mc, pose, buffer, lines, cam, hit);
             return;
         }
@@ -750,9 +824,10 @@ public final class HologramGrab {
         int maxX = Math.max(corner1.getX(), c2.getX());
         int maxY = Math.max(corner1.getY(), c2.getY());
         int maxZ = Math.max(corner1.getZ(), c2.getZ());
-        int maxDim = ServerConfig.hologramStructureMaxDimension();
+        int maxDim = boxMaxDim();
+        int maxCount = mode == GrabMode.PARTS ? remainingPartSlots() : ServerConfig.hologramStructureMaxBlocks();
         boolean over = (maxX - minX + 1) > maxDim || (maxY - minY + 1) > maxDim || (maxZ - minZ + 1) > maxDim
-                || cachedCountCapped;
+                || cachedCountCapped || cachedNonAirCount > maxCount;
 
         float r = over ? 1.0F : CYAN_R;
         float g = over ? 0.37F : CYAN_G;
@@ -824,12 +899,20 @@ public final class HologramGrab {
     }
 
     private static void renderTakeBar(GuiGraphics g, Font font, int screenW) {
-        boolean struct = mode == GrabMode.STRUCTURE;
-        String badge = struct ? "STRUCTURE" : "GRAB";
-        String p1 = "[1] Block " + (struct || takeBlock ? "\u2713" : "\u2717");
+        boolean box = isBoxMode();
+        String badge = switch (mode) {
+            case SINGLE -> "GRAB";
+            case STRUCTURE -> "STRUCTURE";
+            case PARTS -> "PARTS";
+        };
+        String p1 = "[1] Block " + (box || takeBlock ? "\u2713" : "\u2717");
         String p2 = "[2] State " + (takeState ? "\u2713" : "\u2717");
         String p3 = "[3] Contents " + (takeContents ? "\u2713" : "\u2717");
-        String p4 = "[4] " + (struct ? "Structure \u2713" : "Single");
+        String p4 = "[4] " + switch (mode) {
+            case SINGLE -> "Single";
+            case STRUCTURE -> "Structure \u2713";
+            case PARTS -> "Area->Parts \u2713";
+        };
 
         int badgeW = font.width(badge) + 10;
         int w1 = font.width(p1) + 10;
@@ -850,10 +933,10 @@ public final class HologramGrab {
         g.drawString(font, badge, cx + 5, y + 5, CYAN, false);
         cx += badgeW + 6;
 
-        cx = drawTogglePill(g, font, cx, y + 2, w1, barH - 4, p1, struct || takeBlock) + 4;
+        cx = drawTogglePill(g, font, cx, y + 2, w1, barH - 4, p1, box || takeBlock) + 4;
         cx = drawTogglePill(g, font, cx, y + 2, w2, barH - 4, p2, takeState) + 4;
         cx = drawTogglePill(g, font, cx, y + 2, w3, barH - 4, p3, takeContents) + 4;
-        drawTogglePill(g, font, cx, y + 2, w4, barH - 4, p4, struct);
+        drawTogglePill(g, font, cx, y + 2, w4, barH - 4, p4, box);
     }
 
     private static int drawTogglePill(GuiGraphics g, Font font, int x, int y, int w, int h,
@@ -918,7 +1001,7 @@ public final class HologramGrab {
     }
 
     private static void renderCrosshairInfo(GuiGraphics g, Font font, Minecraft mc, int screenW, int screenH) {
-        if (mode == GrabMode.STRUCTURE && corner1 != null) {
+        if (isBoxMode() && corner1 != null) {
             renderStructureInfo(g, font, mc, screenW, screenH);
             return;
         }
@@ -1052,13 +1135,14 @@ public final class HologramGrab {
         int w = Math.abs(corner1.getX() - c2.getX()) + 1;
         int h = Math.abs(corner1.getY() - c2.getY()) + 1;
         int d = Math.abs(corner1.getZ() - c2.getZ()) + 1;
-        int maxDim = ServerConfig.hologramStructureMaxDimension();
-        int maxBlocks = ServerConfig.hologramStructureMaxBlocks();
+        boolean partsMode = mode == GrabMode.PARTS;
+        int maxDim = boxMaxDim();
+        int maxBlocks = partsMode ? remainingPartSlots() : ServerConfig.hologramStructureMaxBlocks();
         boolean dimOver = w > maxDim || h > maxDim || d > maxDim;
         boolean countOver = cachedCountCapped || cachedNonAirCount > maxBlocks;
         boolean over = dimOver || countOver;
 
-        String title = "Structure " + w + "x" + h + "x" + d;
+        String title = (partsMode ? "Parts " : "Structure ") + w + "x" + h + "x" + d;
         String badge = corner2 != null ? "Locked" : "Box";
         int badgeColor = over ? WARN : CYAN;
 
@@ -1066,9 +1150,13 @@ public final class HologramGrab {
         if (dimOver) {
             details.add(new InfoLine("Exceeds max " + maxDim + " per side", WARN));
         } else if (countOver) {
-            details.add(new InfoLine("Exceeds max " + maxBlocks + " blocks", WARN));
+            details.add(new InfoLine(partsMode
+                    ? "Exceeds " + maxBlocks + " remaining parts"
+                    : "Exceeds max " + maxBlocks + " blocks", WARN));
         } else {
-            String countStr = cachedNonAirCount + (cachedNonAirCount == 1 ? " block" : " blocks");
+            String countStr = partsMode
+                    ? cachedNonAirCount + " / " + maxBlocks + " parts"
+                    : cachedNonAirCount + (cachedNonAirCount == 1 ? " block" : " blocks");
             if (cachedBeCount > 0 && takeContents)
                 countStr += " \u00B7 " + cachedBeCount + " BE";
             details.add(new InfoLine(countStr, cachedNonAirCount == 0 ? MUTED : CYAN));
@@ -1107,15 +1195,15 @@ public final class HologramGrab {
         int hintY = survivalHud ? screenH - 84 : screenH - 42;
 
         String hint;
-        if (mode == GrabMode.STRUCTURE) {
+        if (isBoxMode()) {
             if (corner1 == null)
-                hint = "Click 1st corner \u00B7 [4]/Tab single mode \u00B7 Esc back";
+                hint = "Click 1st corner \u00B7 [4]/Tab next mode \u00B7 Esc back";
             else if (corner2 == null)
                 hint = "Click 2nd corner \u00B7 R-click reset \u00B7 Esc back";
             else
-                hint = "Enter/Click grab box \u00B7 Up/Down height \u00B7 R-click reset \u00B7 Esc back";
+                hint = "Enter/Click grab " + (mode == GrabMode.PARTS ? "parts" : "box") + " \u00B7 Up/Down height \u00B7 R-click reset \u00B7 Esc back";
         } else {
-            hint = "Click grab \u00B7 Shift-click grab more \u00B7 [4]/Tab structure \u00B7 Enter/Esc back";
+            hint = "Click grab \u00B7 Shift-click grab more \u00B7 [4]/Tab mode \u00B7 Enter/Esc back";
         }
         int hw = font.width(hint) + 14;
         int hx = (screenW - hw) / 2;

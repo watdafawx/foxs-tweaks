@@ -888,6 +888,10 @@ public class HologramScreen extends Screen {
     }
 
     public void addGrabbedLayers(List<HologramLayer> grabbed) {
+        addGrabbedLayers(grabbed, false, null);
+    }
+
+    public void addGrabbedLayers(List<HologramLayer> grabbed, boolean preserveLayout, @Nullable String groupLabel) {
         if (grabbed == null || grabbed.isEmpty() || this.layers.size() >= HologramLayer.MAX_LAYERS)
             return;
         pushUndo();
@@ -896,17 +900,39 @@ public class HologramScreen extends Screen {
             topY = Math.max(topY, l.offsetY() + layerStackHeight(l));
         String groupId = (this.targetKind == TargetKind.GROUP && this.selectedGroupId != null)
                 ? this.selectedGroupId : "";
+        boolean createdGroup = false;
+        if (preserveLayout && groupId.isEmpty() && grabbed.size() > 1
+                && this.groups.size() < HologramGroup.MAX_GROUPS) {
+            int n = 1;
+            while (indexOfGroup("g" + n) >= 0)
+                n++;
+            String gid = "g" + n;
+            String gname = (groupLabel != null && !groupLabel.isBlank()) ? groupLabel.trim() : ("Area " + n);
+            if (gname.length() > 32)
+                gname = gname.substring(0, 32).trim();
+            this.groups.add(HologramGroup.create(gid, gname));
+            groupId = gid;
+            createdGroup = true;
+        }
+        float baseY = topY;
         for (HologramLayer incoming : grabbed) {
             if (this.layers.size() >= HologramLayer.MAX_LAYERS)
                 break;
-            HologramLayer placed = incoming.withOffset(incoming.offsetX(), topY + incoming.offsetY(), incoming.offsetZ());
+            float placeY = preserveLayout ? (baseY + incoming.offsetY()) : (topY + incoming.offsetY());
+            HologramLayer placed = incoming.withOffset(incoming.offsetX(), placeY, incoming.offsetZ());
             if (!groupId.isEmpty() && placed.groupId().isEmpty())
                 placed = placed.withGroupId(groupId);
             this.layers.add(placed);
-            topY = Math.max(topY, placed.offsetY() + layerStackHeight(placed));
+            if (!preserveLayout)
+                topY = Math.max(topY, placed.offsetY() + layerStackHeight(placed));
         }
-        this.targetKind = TargetKind.LAYER;
-        this.selectedLayer = this.layers.size() - 1;
+        if (createdGroup) {
+            this.targetKind = TargetKind.GROUP;
+            this.selectedGroupId = groupId;
+        } else {
+            this.targetKind = TargetKind.LAYER;
+            this.selectedLayer = this.layers.size() - 1;
+        }
         syncPickerToSelection();
         refresh();
     }

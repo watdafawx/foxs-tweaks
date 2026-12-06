@@ -164,7 +164,7 @@ public record HologramLayer(
         }
     }
 
-    public static final int MAX_LAYERS = 16;
+    public static final int MAX_LAYERS = 64;
 
     /** PIXEL effect names shipped in the jar, in the order the Creator cycles them (PixelFX first, then our MC set). */
     public static final List<String> PIXEL_EFFECTS = List.of("campfire", "fire-ring", "portal", "rune-circle",

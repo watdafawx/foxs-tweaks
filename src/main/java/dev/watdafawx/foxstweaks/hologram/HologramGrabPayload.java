@@ -24,7 +24,8 @@ public record HologramGrabPayload(
     public enum TargetKind {
         BLOCK,
         ENTITY,
-        STRUCTURE
+        STRUCTURE,
+        PARTS
     }
 
     public static final Type<HologramGrabPayload> TYPE =
@@ -48,6 +49,12 @@ public record HologramGrabPayload(
     public static HologramGrabPayload forStructure(int requestId, BlockPos corner1, BlockPos corner2,
                                                    boolean takeState, boolean takeContents) {
         return new HologramGrabPayload(requestId, TargetKind.STRUCTURE, corner1.immutable(), corner2.immutable(), -1,
+                true, takeState, takeContents);
+    }
+
+    public static HologramGrabPayload forParts(int requestId, BlockPos corner1, BlockPos corner2,
+                                               boolean takeState, boolean takeContents) {
+        return new HologramGrabPayload(requestId, TargetKind.PARTS, corner1.immutable(), corner2.immutable(), -1,
                 true, takeState, takeContents);
     }
 
