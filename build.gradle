@@ -625,6 +625,16 @@ neoForge {
             gameDirectory = file('run-infuser-noei')
             systemProperty 'foxstweaks.infuserCheck', 'noei'
         }
+
+        // Dev-only end-to-end check of the Tick Monitor (client/dev/TickMonitorCheck): Overview bars, 50 hoppers
+        // block entities, frozen row order across 3 scans, Re-sort, scroll/fold persistence, inline + popup confirm
+        // without row shift, Kill + keepNamed, GUI 2/3/4 layout, Find highlight pixel diff + clear/timeout, cross-dim
+        // Tp+Find, and auto-off after closing. Report + screenshots land in run-tickmon/. No extra mods needed.
+        tickMonitorCheck {
+            client()
+            gameDirectory = file('run-tickmon')
+            systemProperty 'foxstweaks.tickMonitorCheck', 'true'
+        }
     }
 
     mods {

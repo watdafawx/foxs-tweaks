@@ -33,7 +33,7 @@ keep feature detail out of this file.
 | ApotSpawner XP fluid, missing items | `mixin/ApotSpawnerXpFluid*`, `mixin/ApotSpawnerMissingItems*` | [apotspawner.md](docs/agents/apotspawner.md) |
 | Data Workbench | `datawb/`, `client/DataWorkbench*` | [data-workbench.md](docs/agents/data-workbench.md) |
 | Attribute Dial | `attribute/`, `client/AttributeDial*` | [attribute-dial.md](docs/agents/attribute-dial.md) |
-| Entity Monitor (entity tick cost, where, Kill) | `entitymon/`, `mixin/ServerLevelEntityTime*`, `client/EntityMonitor*` | [entity-monitor.md](docs/agents/entity-monitor.md) |
+| Tick Monitor (Overview, Entities, Block Entities, Chunks, Locate/Tp highlight, Kill) | `entitymon/`, `mixin/ServerLevelEntityTime*`, `mixin/LevelBlockEntityTime*`, `client/EntityMonitor*`, `client/TickMonitorHighlight`, `client/dev/TickMonitorCheck` | [entity-monitor.md](docs/agents/entity-monitor.md) |
 | Tag bus editor (ExtendedAE Tag Storage/Export Bus) | `client/tagbus/`, `mixin/ExtendedAeTagBusScreenMixin`, `client/compat/TagBus*`, `client/WorkbenchUi` | [tag-bus-editor.md](docs/agents/tag-bus-editor.md) |
 | Enchanting Infuser x Apothic Enchanting (infusion mode, stat sliders, JEI/EMI fill), Mekanism tools enchantable | `infuser/`, `compat/InfuserApoth*`, `client/infuser/`, `client/compat/Infuser*`, `mixin/Infuser*`, `mixin/MekanismEnchantable*`, `client/dev/InfuserCheck*` | [infuser-apothic.md](docs/agents/infuser-apothic.md) |
 

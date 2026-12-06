@@ -303,5 +303,9 @@ public class FoxsTweaks {
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production
                 && Boolean.getBoolean("foxstweaks.variantCrafterCheck") && ModList.get().isLoaded("ae2"))
             dev.watdafawx.foxstweaks.ae2variant.client.dev.VariantCrafterCheck.install();
+
+        // Dev-only end-to-end check of the Tick Monitor; `build.bat runTickMonitorCheck`.
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.tickMonitorCheck"))
+            dev.watdafawx.foxstweaks.client.dev.TickMonitorCheck.install();
     }
 }

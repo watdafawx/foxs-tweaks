@@ -36,6 +36,7 @@
     "GunSmithTableMenuMixin",
     "HniSimChamberMixin",
     "InsaneAeTickBoostMixin",
+    "LevelBlockEntityTimeMixin",
     "LevelParticleSuppressMixin",
     "LootRollLoggerMixin",
     "NaturalSpawnerAnchorMixin",

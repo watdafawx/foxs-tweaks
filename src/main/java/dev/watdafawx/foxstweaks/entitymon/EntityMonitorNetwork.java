@@ -12,29 +12,26 @@ import com.mojang.logging.LogUtils;
 
 import dev.watdafawx.foxstweaks.FoxsTweaks;
 import dev.watdafawx.foxstweaks.ServerConfig;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.level.levelgen.Heightmap;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
 /**
- * Entity Monitor channel (registrar "1", optional): a request with an action code and a JSON body, a reply carrying
- * JSON. Same shape as the Data Workbench's, so the screen reads both the same way. The client handler is named only
- * inside the lambda, so a dedicated server never loads the screen class.
+ * Tick Monitor channel (registrar "2", optional): a request with an action code and a JSON body, a reply carrying
+ * JSON. Bumped from "1" to "2" when block entities, tick phases, and Locate/Highlight payloads were added.
+ * The client handler is named only inside the lambda, so a dedicated server never loads client classes.
  */
 public final class EntityMonitorNetwork {
     private static final Logger LOG = LogUtils.getLogger();
     public static final int SNAPSHOT = 0;
     public static final int KILL = 1;
     public static final int TELEPORT = 2;
+    public static final int LOCATE = 3;
     private static final int MAX_TARGETS = 400;
 
     private EntityMonitorNetwork() {
@@ -66,13 +63,13 @@ public final class EntityMonitorNetwork {
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("1").optional();
+        var registrar = event.registrar("2").optional();
         registrar.playToServer(Request.TYPE, Request.CODEC, (payload, context) -> context.enqueueWork(() -> {
             if (context.player() instanceof ServerPlayer player) {
                 try {
                     handle(player, payload);
                 } catch (Throwable t) {
-                    LOG.error("Entity Monitor: request {} crashed", payload.action(), t);
+                    LOG.error("Tick Monitor: request {} crashed", payload.action(), t);
                 }
             }
         }));
@@ -80,7 +77,7 @@ public final class EntityMonitorNetwork {
             try {
                 dev.watdafawx.foxstweaks.client.EntityMonitorScreen.receive(payload.json());
             } catch (Throwable t) {
-                LOG.error("Entity Monitor: reply failed on the client", t);
+                LOG.error("Tick Monitor: reply failed on the client", t);
             }
         }));
     }
@@ -121,26 +118,38 @@ public final class EntityMonitorNetwork {
 
                 boolean keep = !body.has("keepNamed") || body.get("keepNamed").getAsBoolean();
                 int killed = EntityMonitor.kill(player.server, targets, keep);
-                LOG.info("Entity Monitor: {} removed {} entities", player.getGameProfile().getName(), killed);
+                LOG.info("Tick Monitor: {} removed {} entities", player.getGameProfile().getName(), killed);
                 out.addProperty("killed", killed);
                 out.addProperty("message", killed == 0 ? "Nothing to remove (already gone, or kept: named, tamed or leashed)."
                         : "Removed " + killed + (killed == 1 ? " entity." : " entities."));
             }
-            case TELEPORT -> {
+            case TELEPORT, LOCATE -> {
+                boolean doTp = request.action() == TELEPORT || (body.has("tp") && body.get("tp").getAsBoolean());
+                String kind = str(body, "kind");
+
+                if (kind.isEmpty())
+                    kind = body.has("cx") ? "entity_chunk" : "entity_type";
+
                 ResourceLocation dim = ResourceLocation.tryParse(str(body, "dim"));
-                ServerLevel level = dim == null ? null : player.server.getLevel(ResourceKey.create(Registries.DIMENSION, dim));
+                String type = str(body, "type");
+                Integer cx = body.has("cx") ? body.get("cx").getAsInt() : null;
+                Integer cz = body.has("cz") ? body.get("cz").getAsInt() : null;
+                String label = str(body, "label");
+                double rowMs = body.has("ms") ? body.get("ms").getAsDouble() : 0.0;
 
-                if (level == null || !body.has("cx") || !body.has("cz")) {
-                    out.addProperty("message", "Unknown dimension.");
+                EntityMonitor.LocateOutcome outcome = EntityMonitor.locate(player, kind, dim, type, cx, cz, label, rowMs, doTp);
+
+                if (outcome.highlight() != null)
+                    out.add("highlight", outcome.highlight());
+
+                if (outcome.teleported())
+                    out.addProperty("teleported", true);
+
+                if (outcome.message() != null && !outcome.message().isEmpty())
+                    out.addProperty("message", outcome.message());
+
+                if (outcome.error())
                     out.addProperty("error", true);
-                    break;
-                }
-
-                double x = body.get("cx").getAsInt() * 16 + 8.5, z = body.get("cz").getAsInt() * 16 + 8.5;
-                // The chunk holds entities, so it is loaded and the height is known without generating anything.
-                double y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, (int) x, (int) z) + 1;
-                player.teleportTo(level, x, y, z, player.getYRot(), player.getXRot());
-                out.addProperty("teleported", true);
             }
             default -> {
             }
