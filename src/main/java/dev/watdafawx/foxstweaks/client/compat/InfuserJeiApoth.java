@@ -1,18 +1,24 @@
 package dev.watdafawx.foxstweaks.client.compat;
 
+import java.util.List;
 import java.util.Optional;
 
 import com.mojang.logging.LogUtils;
 
 import dev.shadowsoffire.apothic_enchanting.table.infusion.InfusionRecipe;
+import dev.watdafawx.foxstweaks.client.infuser.InfuserClient;
 import dev.watdafawx.foxstweaks.client.infuser.InfuserFill;
+import mezz.jei.api.gui.handlers.IGuiContainerHandler;
 import mezz.jei.api.gui.ingredient.IRecipeSlotsView;
 import mezz.jei.api.recipe.RecipeType;
 import mezz.jei.api.recipe.transfer.IRecipeTransferError;
 import mezz.jei.api.recipe.transfer.IRecipeTransferHandler;
 import mezz.jei.api.recipe.transfer.IRecipeTransferHandlerHelper;
+import mezz.jei.api.registration.IGuiHandlerRegistration;
 import mezz.jei.api.registration.IRecipeCatalystRegistration;
 import mezz.jei.api.registration.IRecipeTransferRegistration;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Player;
@@ -50,6 +56,27 @@ final class InfuserJeiApoth {
         // One handler for both infusers: JEI keys handlers by (menu class, recipe type), and both infusers share
         // InfuserMenu, so a second registration would replace the first. No menu type, so it matches either.
         registration.addRecipeTransferHandler(new Handler(menuClass, registration.getTransferHelper()), INFUSION);
+    }
+
+    @SuppressWarnings("unchecked")
+    static void guiHandlers(IGuiHandlerRegistration registration) {
+        Class<? extends AbstractContainerScreen<?>> screenClass;
+        try {
+            screenClass = (Class<? extends AbstractContainerScreen<?>>) Class.forName("fuzs.enchantinginfuser.client.gui.screens.inventory.InfuserScreen");
+        } catch (ClassNotFoundException e) {
+            return;
+        }
+        registerGuiHandler(registration, screenClass);
+    }
+
+    private static <T extends AbstractContainerScreen<?>> void registerGuiHandler(IGuiHandlerRegistration registration, Class<T> screenClass) {
+        registration.addGuiContainerHandler(screenClass, new IGuiContainerHandler<T>() {
+            @Override
+            public List<Rect2i> getGuiExtraAreas(T screen) {
+                var area = InfuserClient.extraArea(screen);
+                return area == null ? List.of() : List.of(area);
+            }
+        });
     }
 
     private record Handler(Class<? extends AbstractContainerMenu> menuClass, IRecipeTransferHandlerHelper helper)

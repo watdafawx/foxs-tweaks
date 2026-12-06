@@ -14,4 +14,6 @@ public interface InfuserMenuAccess {
     ContainerLevelAccess foxstweaks$access();
 
     Player foxstweaks$player();
+
+    int foxstweaks$enchantingCost();
 }

@@ -116,7 +116,14 @@ public final class InfuserApothServer {
                     Math.min(payload.arcana(), state.capArcana()));
         be.setData(InfuserApoth.STATS, next);
         be.setChanged();
-        sync(player, menu, "");
+        // slotsChanged sends our sync at HEAD and recalculates the Infuser's enchanting power & enchantment list.
+        ((AbstractContainerMenu) menu).slotsChanged(menu.foxstweaks$container());
+    }
+
+    /** Effective Eterna as the Infuser's enchanting power, or -1 if unavailable. */
+    public static int availablePower(InfuserMenuAccess menu) {
+        var state = state(menu);
+        return state == null ? -1 : Mth.floor(state.eterna());
     }
 
     /** What an infusion would cost and make right now; null recipe = no match. */
@@ -141,14 +148,32 @@ public final class InfuserApothServer {
         if (!player.getAbilities().instabuild) {
             if (player.experienceLevel < cost)
                 return new Plan(recipe, cost, lapis, "foxstweaks.infuser.needLevel");
-            if (countLapis(player) < lapis)
+            if (lapis > 0 && countLapis(player) < lapis)
                 return new Plan(recipe, cost, lapis, "foxstweaks.infuser.needLapis");
         }
 
         return new Plan(recipe, cost, lapis, "");
     }
 
+    /** Runs infusion if ready; returns true iff the item was infused. Used by the Infuser's own Enchant button. */
+    public static boolean tryInfuse(ServerPlayer player, InfuserMenuAccess menu) {
+        var plan = plan(player, menu);
+        if (plan.recipe() == null || !plan.refusal().isEmpty())
+            return false;
+
+        infuse(player, menu, false);
+        return true;
+    }
+
     public static void infuse(ServerPlayer player, InfuserMenuAccess menu) {
+        infuse(player, menu, false);
+    }
+
+    /**
+     * Infuses slot 0, and when {@code bulk} is true (Shift-click) keeps pulling matching inputs for the same recipe
+     * from the player's inventory (up to 64 items total) while XP and lapis last.
+     */
+    public static void infuse(ServerPlayer player, InfuserMenuAccess menu, boolean bulk) {
         var plan = plan(player, menu);
         if (plan.recipe() == null || !plan.refusal().isEmpty()) {
             sync(player, menu, plan.refusal());
@@ -157,23 +182,71 @@ public final class InfuserApothServer {
 
         var state = state(menu);
         var container = menu.foxstweaks$container();
-        var input = container.getItem(0);
         var recipe = plan.recipe();
-        if (!player.getAbilities().instabuild) {
-            EnchantmentUtils.chargeExperience(player, MiscUtil.getExpCostForSlot(plan.level(), 2));
-            takeLapis(player, plan.lapis());
+        var firstInput = container.getItem(0);
+        var firstResult = runOne(player, state, recipe, firstInput, plan.level(), plan.lapis());
+
+        int count = 1;
+        if (bulk) {
+            container.setItem(0, ItemStack.EMPTY);
+            boolean creative = player.getAbilities().instabuild;
+            var inv = player.getInventory();
+            while (count < 64) {
+                if (!creative) {
+                    if (player.experienceLevel < plan.level())
+                        break;
+                    if (plan.lapis() > 0 && countLapis(player) < plan.lapis())
+                        break;
+                }
+                int slot = -1;
+                for (int i = 0; i < 36; i++) {
+                    if (recipe.getInput().test(inv.getItem(i))) {
+                        slot = i;
+                        break;
+                    }
+                }
+                if (slot < 0)
+                    break;
+
+                var nextIn = inv.getItem(slot).split(1);
+                var nextRes = runOne(player, state, recipe, nextIn, plan.level(), plan.lapis());
+                inv.placeItemBackInInventory(nextRes);
+                count++;
+            }
         }
 
-        var result = recipe.assemble(input, state.eterna(), state.quanta(), state.arcana());
-        container.setItem(0, result);
-        player.awardStat(Stats.ENCHANT_ITEM);
-        Ench.Triggers.ENCHANTED.trigger(player, result, plan.level(), state.eterna(), state.quanta(), state.arcana(),
-                state.shelves().stable());
-        CriteriaTriggers.ENCHANTED_ITEM.trigger(player, result, plan.level());
+        if (count > 1) {
+            player.getInventory().placeItemBackInInventory(firstResult);
+        } else {
+            int slotLimit = container.getMaxStackSize(firstResult);
+            if (firstResult.getCount() <= slotLimit) {
+                container.setItem(0, firstResult);
+            } else {
+                var inSlot = firstResult.split(Math.max(1, slotLimit));
+                container.setItem(0, inSlot);
+                if (!firstResult.isEmpty())
+                    player.getInventory().placeItemBackInInventory(firstResult);
+            }
+        }
+
         container.setChanged();
         ((AbstractContainerMenu) menu).slotsChanged(container);
         menu.foxstweaks$access().execute((Level level, BlockPos pos) -> level.playSound(null, pos,
                 SoundEvents.ENCHANTMENT_TABLE_USE, SoundSource.BLOCKS, 1.0F, level.random.nextFloat() * 0.1F + 0.9F));
+    }
+
+    private static ItemStack runOne(ServerPlayer player, State state, InfusionRecipe recipe, ItemStack input, int level, int lapis) {
+        if (!player.getAbilities().instabuild) {
+            EnchantmentUtils.chargeExperience(player, MiscUtil.getExpCostForSlot(level, 2));
+            if (lapis > 0)
+                takeLapis(player, lapis);
+        }
+        var result = recipe.assemble(input, state.eterna(), state.quanta(), state.arcana());
+        player.awardStat(Stats.ENCHANT_ITEM);
+        Ench.Triggers.ENCHANTED.trigger(player, result, level, state.eterna(), state.quanta(), state.arcana(),
+                state.shelves().stable());
+        CriteriaTriggers.ENCHANTED_ITEM.trigger(player, result, level);
+        return result;
     }
 
     /**

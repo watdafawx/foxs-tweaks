@@ -51,9 +51,16 @@ public final class InfuserApothNetwork {
         }
     }
 
-    public record Infuse(int containerId) implements CustomPacketPayload {
+    public record Infuse(int containerId, boolean bulk) implements CustomPacketPayload {
         public static final Type<Infuse> TYPE = new Type<>(id("infuser_infuse"));
-        public static final StreamCodec<ByteBuf, Infuse> CODEC = ByteBufCodecs.VAR_INT.map(Infuse::new, Infuse::containerId);
+        public static final StreamCodec<ByteBuf, Infuse> CODEC = StreamCodec.composite(
+                ByteBufCodecs.VAR_INT, Infuse::containerId,
+                ByteBufCodecs.BOOL, Infuse::bulk,
+                Infuse::new);
+
+        public Infuse(int containerId) {
+            this(containerId, false);
+        }
 
         @Override
         public Type<? extends CustomPacketPayload> type() {
@@ -152,7 +159,7 @@ public final class InfuserApothNetwork {
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("1").optional();
+        var registrar = event.registrar("2").optional();
 
         registrar.playToServer(Set.TYPE, Set.CODEC, (payload, context) -> context.enqueueWork(() -> {
             if (context.player() instanceof ServerPlayer player && !player.isSpectator() && active()) {
@@ -166,7 +173,7 @@ public final class InfuserApothNetwork {
             if (context.player() instanceof ServerPlayer player && !player.isSpectator() && active()) {
                 var menu = menu(player, payload.containerId());
                 if (menu != null)
-                    dev.watdafawx.foxstweaks.compat.InfuserApothServer.infuse(player, menu);
+                    dev.watdafawx.foxstweaks.compat.InfuserApothServer.infuse(player, menu, payload.bulk());
             }
         }));
 

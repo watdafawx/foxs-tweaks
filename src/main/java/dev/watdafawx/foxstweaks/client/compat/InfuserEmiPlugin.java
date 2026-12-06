@@ -16,7 +16,11 @@ import net.neoforged.fml.ModList;
 public final class InfuserEmiPlugin implements EmiPlugin {
     @Override
     public void register(EmiRegistry registry) {
-        if (ModList.get().isLoaded("apothic_enchanting") && !ModList.get().isLoaded("jei"))
+        if (!ModList.get().isLoaded("apothic_enchanting"))
+            return;
+        if (ModList.get().isLoaded("enchantinginfuser"))
+            InfuserEmiApoth.registerExclusion(registry);
+        if (!ModList.get().isLoaded("jei"))
             InfuserEmiApoth.register(registry);
     }
 }

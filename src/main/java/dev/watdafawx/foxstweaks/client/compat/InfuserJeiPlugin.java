@@ -3,9 +3,10 @@ package dev.watdafawx.foxstweaks.client.compat;
 import dev.watdafawx.foxstweaks.FoxsTweaks;
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.JeiPlugin;
-import mezz.jei.api.runtime.IJeiRuntime;
+import mezz.jei.api.registration.IGuiHandlerRegistration;
 import mezz.jei.api.registration.IRecipeCatalystRegistration;
 import mezz.jei.api.registration.IRecipeTransferRegistration;
+import mezz.jei.api.runtime.IJeiRuntime;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.fml.ModList;
 
@@ -39,6 +40,12 @@ public final class InfuserJeiPlugin implements IModPlugin {
     public void registerRecipeTransferHandlers(IRecipeTransferRegistration registration) {
         if (active())
             InfuserJeiApoth.transfers(registration);
+    }
+
+    @Override
+    public void registerGuiHandlers(IGuiHandlerRegistration registration) {
+        if (active())
+            InfuserJeiApoth.guiHandlers(registration);
     }
 
     @Override

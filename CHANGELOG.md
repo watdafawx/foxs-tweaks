@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.103.0
+
+- **Enchanting Infuser × Apothic Enchanting redesign:**
+  - **Collapsible left side panel:** replaced the overlapping mode/auto buttons and list-hiding infusion mode with a docked amethyst tab on the left edge of the Infuser GUI that expands a vanilla-styled side panel (`Infusion`), leaving the enchantment list, search box, Enchant button and Advanced Infuser's Repair button untouched and visible at all times. On narrow windows, `leftPos` shifts right like vanilla's recipe book so the panel never overlaps the Infuser. Auto-opens when an infusable item is placed in slot 0; JEI and EMI exclude the tab/panel bounds.
+  - **Apothic-native sliders:** drawn directly on the panel surface with Apothic Enchanting's own orb icons, shaded capsule bar tracks, bright fill bars, Raven handles, and recipe range marks underneath. Includes a one-click **Fit** button that snaps (or cycles, for multi-recipe inputs) the sliders to the item's matching infusion recipe, and a vanilla output preview slot with full item tooltip.
+  - **Enchant button infuses directly:** when slot 0 matches an infusion recipe and no normal enchant edits are pending, the Infuser's own green XP orb Enchant button arms with the infusion level and runs the infusion on click (even with the side panel collapsed).
+  - **Bulk infusion:** Shift-clicking either **Infuse** or the Infuser's own **Enchant** button infuses slot 0 plus up to 63 more matching inputs from your inventory (up to a stack per click) while XP and lapis last, placing all results into your inventory. Multi-item infusion outputs also spill overflow safely into your inventory instead of clipping to slot 0.
+  - **Sliders drive enchanting power:** effective Eterna now feeds `InfuserMenu#getAvailablePower`, so dialing Eterna adjusts the Infuser's enchanting power live (and maxed Apothic shelves reach full enchanting power).
+  - **Config defaults changed:** `infuserStatCap` now defaults to `SHELVES` (adjust from `0` up to surrounding shelves' max; `FREE` remains selectable) and `infuserLapisCost` now defaults to `0` (no lapis required; still configurable).
+  - **Network:** bumped the optional Infuser Apothic channel from version `"1"` to `"2"`.
+
 ## 1.102.0
 
 - **New setting `noPauseOnFocusLoss`** (client, off by default, Misc): alt-tabbing or clicking another window does not open the pause menu, in singleplayer and on servers. It leaves the vanilla Pause on Lost Focus option (F3+P) alone; Esc still pauses.

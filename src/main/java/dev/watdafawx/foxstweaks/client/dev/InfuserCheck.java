@@ -117,7 +117,9 @@ public final class InfuserCheck {
                 level.setBlockAndUpdate(pos.offset(o), Blocks.BOOKSHELF.defaultBlockState());
                 n++;
             }
-            var infuser = BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath("enchantinginfuser", "enchanting_infuser"));
+            var infuser = BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath("enchantinginfuser", "advanced_enchanting_infuser"));
+            if (infuser == Blocks.AIR)
+                infuser = BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath("enchantinginfuser", "enchanting_infuser"));
             if (infuser != Blocks.AIR)
                 level.setBlockAndUpdate(pos, infuser.defaultBlockState());
             p.teleportTo(level, pos.getX() + 0.5, y, pos.getZ() - 2.5, 0, 30);
@@ -142,7 +144,7 @@ public final class InfuserCheck {
         var sync = InfuserSyncState.get(screen.getMenu().containerId);
         if (!ModList.get().isLoaded("apothic_enchanting")) {
             check("no Apothic -> no sync, no infusion UI", sync == null, "got " + sync);
-            check("no Apothic -> no mode button", screen.children().stream().noneMatch(c -> c.getClass().getName().contains("IconButton")), "mode button present");
+            check("no Apothic -> no infusion tab", screen.children().stream().noneMatch(c -> c.getClass().getName().contains("TabButton")), "tab button present");
         }
         shot("infuser-1-open-enchant-mode");
     }

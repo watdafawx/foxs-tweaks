@@ -12,10 +12,12 @@ import dev.emi.emi.api.recipe.handler.EmiCraftContext;
 import dev.emi.emi.api.recipe.handler.EmiRecipeHandler;
 import dev.emi.emi.api.stack.EmiIngredient;
 import dev.emi.emi.api.stack.EmiStack;
+import dev.emi.emi.api.widget.Bounds;
 import dev.emi.emi.api.widget.WidgetHolder;
 import dev.shadowsoffire.apothic_enchanting.Ench;
 import dev.shadowsoffire.apothic_enchanting.table.infusion.InfusionRecipe;
 import dev.watdafawx.foxstweaks.FoxsTweaks;
+import dev.watdafawx.foxstweaks.client.infuser.InfuserClient;
 import dev.watdafawx.foxstweaks.client.infuser.InfuserFill;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -34,6 +36,16 @@ final class InfuserEmiApoth {
             ResourceLocation.fromNamespaceAndPath(FoxsTweaks.MODID, "apothic_infusion"), EmiStack.of(Items.ENCHANTING_TABLE));
 
     private InfuserEmiApoth() {
+    }
+
+    static void registerExclusion(EmiRegistry registry) {
+        registry.addGenericExclusionArea((screen, consumer) -> {
+            if (screen instanceof AbstractContainerScreen<?> acs) {
+                var area = InfuserClient.extraArea(acs);
+                if (area != null)
+                    consumer.accept(new Bounds(area.getX(), area.getY(), area.getWidth(), area.getHeight()));
+            }
+        });
     }
 
     static void register(EmiRegistry registry) {
@@ -100,8 +112,11 @@ final class InfuserEmiApoth {
             var level = Component.literal(Integer.toString(Math.max((int) Math.ceil(min.eterna()), 3)));
             // x 74: right of the XP orb Apothic's texture draws in that box.
             // The server config reaches clients on join; addWidgets runs each time the recipe is shown.
-            int lapis = dev.watdafawx.foxstweaks.ServerConfig.loaded() ? dev.watdafawx.foxstweaks.ServerConfig.INFUSER_LAPIS_COST.get() : 3;
-            widgets.addText(Component.translatable("foxstweaks.infuser.cost", level, lapis), 74, 10, 0x80FF20, true);
+            int lapis = dev.watdafawx.foxstweaks.ServerConfig.loaded() ? dev.watdafawx.foxstweaks.ServerConfig.INFUSER_LAPIS_COST.get() : 0;
+            Component costText = lapis > 0
+                    ? Component.translatable("foxstweaks.infuser.cost", level, lapis)
+                    : Component.translatable("foxstweaks.infuser.costLevel", level);
+            widgets.addText(costText, 74, 10, 0x80FF20, true);
         }
 
         private static int bar(float stat) {

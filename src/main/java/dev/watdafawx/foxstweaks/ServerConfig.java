@@ -325,13 +325,13 @@ public final class ServerConfig {
                     "How far the Infuser's stat sliders go. SHELVES: from 0 up to what the bookshelves around it",
                     "give (you can only dial down). FREE: anywhere from 0 to 100, like Apothic's Enchanting Table",
                     "of the Raven (Eterna still capped by the player's Max Eterna attribute / world tier).")
-            .defineEnum("infuserStatCap", InfuserStatCap.FREE);
+            .defineEnum("infuserStatCap", InfuserStatCap.SHELVES);
 
     public static final ModConfigSpec.IntValue INFUSER_LAPIS_COST = BUILDER
             .comment(
-                    "Lapis (any #c:enchanting_fuels item) one infusion takes from the player's inventory. The",
-                    "Infuser has no lapis slot; Apothic's own table takes 3.")
-            .defineInRange("infuserLapisCost", 3, 0, 64);
+                    "Lapis (any #c:enchanting_fuels item) one infusion takes from the player's inventory.",
+                    "Default 0 because the Infuser has no lapis slot (set to 3 to match Apothic's table).")
+            .defineInRange("infuserLapisCost", 0, 0, 64);
 
     public static final ModConfigSpec.BooleanValue INFUSER_MORE_ENCHANTMENTS = BUILDER
             .comment(

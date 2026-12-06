@@ -59,6 +59,8 @@ final class InfuserCheckApoth {
         STEPS.add(InfuserCheckApoth::prepareInfuse);
         STEPS.add(InfuserCheckApoth::clickInfuse);
         STEPS.add(InfuserCheckApoth::infused);
+        STEPS.add(InfuserCheckApoth::bulkInfuseSend);
+        STEPS.add(InfuserCheckApoth::bulkInfused);
         STEPS.add(InfuserCheckApoth::refuseRangeClick);
         STEPS.add(InfuserCheckApoth::refusedRange);
         STEPS.add(InfuserCheckApoth::refuseLevelSend);
@@ -120,7 +122,8 @@ final class InfuserCheckApoth {
             throw new IllegalStateException("no sync");
         check("new infuser starts in enchant mode, following the shelves", !sync.infusion() && sync.auto(), sync.toString());
         var screen = screen(mc);
-        check("mode button added", screen.children().stream().anyMatch(c -> c.getClass().getSimpleName().equals("IconButton")), "none");
+        var tab = tabButton(screen);
+        check("infusion tab docked left of the Infuser GUI", tab != null && tab.getX() < screen.getGuiLeft(), String.valueOf(tab));
         server(mc, p -> {
             var stats = EnchantmentTableStats.gatherStats(p.level(), pos);
             var s = InfuserSyncState.get(p.containerMenu.containerId);
@@ -128,7 +131,12 @@ final class InfuserCheckApoth {
             check("synced shelf stats equal Apothic's own gatherStats (eterna capped by Max Eterna)",
                     s != null && s.shelfEterna() == stats.eterna(p) && s.shelfQuanta() == stats.quanta() && s.shelfArcana() == stats.arcana(), String.valueOf(s));
             capE = Math.min(100, Mth.floor(p.getAttributeValue(Ench.Attributes.MAX_ETERNA)));
-            check("free mode caps: E = Max Eterna (" + capE + "), Q 100, A 100", s != null && s.capEterna() == capE && s.capQuanta() == 100 && s.capArcana() == 100, String.valueOf(s));
+            int shelfE = Mth.floor(stats.eterna(p));
+            int shelfQ = Mth.floor(stats.quanta());
+            int shelfA = Mth.floor(stats.arcana());
+            check("default SHELVES caps match shelves (" + shelfE + "/" + shelfQ + "/" + shelfA + ")",
+                    s != null && s.capEterna() == shelfE && s.capQuanta() == shelfQ && s.capArcana() == shelfA, String.valueOf(s));
+            check("default lapis cost is 0", s != null && s.lapisCost() == 0, String.valueOf(s));
         });
     }
 
@@ -162,23 +170,43 @@ final class InfuserCheckApoth {
 
     private static void switchMode(Minecraft mc) {
         var screen = screen(mc);
-        var mode = modeButton(screen);
-        check("mode button present", mode != null, "none");
-        if (mode != null)
-            click(screen, mode.getX() + 9, mode.getY() + 9);
+        var tab = tabButton(screen);
+        check("infusion tab present", tab != null, "none");
+        if (tab != null)
+            click(screen, tab.getX() + 10, tab.getY() + 10);
     }
 
-    /** The mode button is the first of our icon buttons (the Auto button comes after it). */
-    private static AbstractWidget modeButton(AbstractContainerScreen<?> screen) {
+    private static AbstractWidget tabButton(AbstractContainerScreen<?> screen) {
         for (var c : screen.children())
-            if (c instanceof AbstractWidget w && c.getClass().getSimpleName().equals("IconButton"))
+            if (c instanceof AbstractWidget w && c.getClass().getSimpleName().equals("TabButton"))
                 return w;
+        return null;
+    }
+
+    private static Button closeButton(AbstractContainerScreen<?> screen) {
+        for (var c : screen.children())
+            if (c instanceof Button b && b.getMessage().getString().equals("\u00D7"))
+                return b;
+        return null;
+    }
+
+    private static Button fitButton(AbstractContainerScreen<?> screen) {
+        for (var c : screen.children())
+            if (c instanceof Button b && b.getMessage().getString().equals("Fit"))
+                return b;
         return null;
     }
 
     private static AbstractWidget panel(AbstractContainerScreen<?> screen) {
         for (var c : screen.children())
             if (c instanceof AbstractWidget w && c.getClass().getSimpleName().equals("InfuserPanel"))
+                return w;
+        return null;
+    }
+
+    private static AbstractWidget enchantButton(AbstractContainerScreen<?> screen) {
+        for (var c : screen.children())
+            if (c instanceof AbstractWidget w && c.getClass().getName().endsWith("InfuserEnchantButton"))
                 return w;
         return null;
     }
@@ -193,32 +221,38 @@ final class InfuserCheckApoth {
     private static void dragSliders(Minecraft mc) {
         var sync = sync(mc);
         var screen = screen(mc);
-        check("mode button switches to infusion (server stored it)", sync != null && sync.infusion(), String.valueOf(sync));
+        check("tab button opens infusion side panel (server stored it)", sync != null && sync.infusion(), String.valueOf(sync));
         var panel = panel(screen);
-        check("infusion mode shows the slider panel", panel != null, "no panel");
-        check("infusion mode hides the enchantment list", listSize(screen) < 0, "list still visible");
-        check("infusion mode has an Infuse button", infuseButton(screen) != null, "none");
+        check("infusion side panel docked left of the Infuser GUI", panel != null && panel.getX() + panel.getWidth() <= screen.getGuiLeft(), String.valueOf(panel));
+        check("infusion side panel keeps the enchantment list visible", listSize(screen) >= 0, "list hidden");
+        check("infusion side panel has Fit and Infuse buttons", fitButton(screen) != null && infuseButton(screen) != null, "missing buttons");
         shot("infuser-4-infusion-mode-shelves");
         if (panel == null)
             throw new IllegalStateException("no panel");
-        int bx = panel.getX() + 38;
-        int[] values = {60, 40, 50};
+        // Under default SHELVES cap (30/15/0), drag Eterna down to 15 and Quanta to 10.
+        int bx = panel.getX() + 56;
+        int[] values = {15, 10, 0};
         for (int row = 0; row < 3; row++) {
-            int ry = panel.getY() + 3 + row * 12 + 3;
-            // Press at 10, drag to the value, release: the real drag path, not just a click.
-            screen.mouseClicked(bx + 10, ry, 0);
-            screen.mouseDragged(bx + values[row], ry, 0, values[row] - 10, 0);
-            screen.mouseReleased(bx + values[row], ry, 0);
+            int ry = panel.getY() + 25 + row * 14 + 3;
+            int targetX = bx + (int) Math.round(values[row] * 110.0 / 100.0);
+            // Press at 5, drag to the value, release: the real drag path, not just a click.
+            screen.mouseClicked(bx + 5, ry, 0);
+            screen.mouseDragged(targetX, ry, 0, targetX - (bx + 5), 0);
+            screen.mouseReleased(targetX, ry, 0);
         }
     }
 
     private static void dragged(Minecraft mc) {
         var sync = sync(mc);
-        check("client shows dragged values 60/40/50", sync != null && sync.storedEterna() == 60 && sync.storedQuanta() == 40 && sync.storedArcana() == 50, String.valueOf(sync));
+        check("client shows dragged values 15/10/0 (under SHELVES cap)", sync != null && sync.storedEterna() == 15 && sync.storedQuanta() == 10 && sync.storedArcana() == 0, String.valueOf(sync));
         shot("infuser-5-sliders-set");
         server(mc, p -> {
             var s = stored(p);
-            check("server stored the dragged values on the block entity", s.infusion() && s.eterna() == 60 && s.quanta() == 40 && s.arcana() == 50, s.toString());
+            check("server stored the dragged values on the block entity", s.infusion() && s.eterna() == 15 && s.quanta() == 10 && s.arcana() == 0, s.toString());
+            int power = (int) InfuserCheck.invoke(p.containerMenu, "getEnchantmentPower", new Class<?>[0]);
+            check("Eterna slider drives Infuser enchanting power (30 -> 15)", power == 15, "power " + power);
+            // Switch to FREE cap for high-Eterna clamping + budding amethyst infusion checks.
+            ServerConfig.INFUSER_STAT_CAP.set(ServerConfig.InfuserStatCap.FREE);
         });
         // A cheating client asks for more than any table can give.
         send(new InfuserApothNetwork.Set(id(mc), true, 500, 5, 1000));
@@ -271,10 +305,14 @@ final class InfuserCheckApoth {
     private static void clickInfuse(Minecraft mc) {
         var screen = screen(mc);
         var button = infuseButton(screen);
-        check("Infuse button active for amethyst block at 60/40/50, level 70, 5 lapis", button != null && button.active, "inactive");
+        var enchBtn = enchantButton(screen);
+        check("Infuse button active for amethyst block at 60/40/50, level 70 (0 lapis default)", button != null && button.active, "inactive");
+        check("actual Infuser Enchant button active with level 60 for infusion", enchBtn != null && enchBtn.active && "60".equals(enchBtn.getMessage().getString()),
+                enchBtn == null ? "missing" : "active=" + enchBtn.active + " msg=" + enchBtn.getMessage().getString());
         shot("infuser-6-ready-to-infuse");
-        if (button != null)
-            click(screen, button.getX() + 5, button.getY() + 5);
+        // Click the Infuser's own Enchant button to prove it runs the infusion end-to-end.
+        if (enchBtn != null)
+            click(screen, enchBtn.getX() + 9, enchBtn.getY() + 9);
     }
 
     private static void infused(Minecraft mc) {
@@ -282,11 +320,37 @@ final class InfuserCheckApoth {
         server(mc, p -> {
             var item = ((InfuserMenuAccess) p.containerMenu).foxstweaks$container().getItem(0);
             check("infusion turned the amethyst block into budding amethyst", item.is(Items.BUDDING_AMETHYST), item.toString());
-            check("3 lapis taken (5 -> 2)", lapis(p) == 2, "lapis " + lapis(p));
+            check("0 lapis default: lapis untouched (5 -> 5)", lapis(p) == 5, "lapis " + lapis(p));
             int expected = needed(59) + needed(58) + needed(57) - 1;
             int paid = xpBefore - total(p);
             check("XP paid = Apothic slot-2 cost for level 60 (" + expected + " points)", Math.abs(paid - expected) <= 1, "paid " + paid);
             log("level after infusion: " + p.experienceLevel + " (progress " + p.experienceProgress + ")");
+            // Prepare bulk infusion: 1 in slot 0 + 3 in inventory = 4 total.
+            p.getInventory().clearContent();
+            p.getInventory().add(new ItemStack(Items.AMETHYST_BLOCK, 3));
+            p.setExperienceLevels(80);
+            p.experienceProgress = 0;
+            xpBefore = total(p);
+            put(p, new ItemStack(Items.AMETHYST_BLOCK));
+        });
+    }
+
+    private static void bulkInfuseSend(Minecraft mc) {
+        PacketDistributor.sendToServer(new InfuserApothNetwork.Infuse(id(mc), true));
+    }
+
+    private static void bulkInfused(Minecraft mc) {
+        server(mc, p -> {
+            var slotItem = ((InfuserMenuAccess) p.containerMenu).foxstweaks$container().getItem(0);
+            int budding = p.getInventory().countItem(Items.BUDDING_AMETHYST);
+            int remaining = p.getInventory().countItem(Items.AMETHYST_BLOCK);
+            check("bulk infusion turned all 4 amethyst blocks into 4 budding amethyst in inventory",
+                    slotItem.isEmpty() && budding == 4 && remaining == 0,
+                    "slot=" + slotItem + " budding=" + budding + " remaining=" + remaining);
+            int expected = (needed(59) + needed(58) + needed(57) - 1) * 4;
+            int paid = xpBefore - total(p);
+            check("bulk infusion charged 4x Apothic XP (" + expected + " points)", Math.abs(paid - expected) <= 4, "paid " + paid);
+            // Set up out-of-range refusal check.
             put(p, new ItemStack(Items.AMETHYST_BLOCK));
             p.getInventory().clearContent();
             p.getInventory().add(new ItemStack(Items.LAPIS_LAZULI, 5));
@@ -332,6 +396,8 @@ final class InfuserCheckApoth {
             unchanged(p, "short level", 10);
             p.setExperienceLevels(70);
             p.getInventory().clearContent();
+            // Explicitly enable lapis cost to verify the optional lapis refusal path too.
+            ServerConfig.INFUSER_LAPIS_COST.set(3);
         });
     }
 
@@ -341,8 +407,11 @@ final class InfuserCheckApoth {
 
     private static void refusedLapis(Minecraft mc) {
         var sync = sync(mc);
-        check("server refuses without lapis (status)", sync != null && "foxstweaks.infuser.needLapis".equals(sync.status()), String.valueOf(sync));
-        server(mc, p -> unchanged(p, "no lapis", 70));
+        check("server refuses without lapis when infuserLapisCost=3 (status)", sync != null && "foxstweaks.infuser.needLapis".equals(sync.status()), String.valueOf(sync));
+        server(mc, p -> {
+            unchanged(p, "no lapis", 70);
+            ServerConfig.INFUSER_LAPIS_COST.set(0);
+        });
     }
 
     private static void roundTrip(Minecraft mc) {
@@ -422,10 +491,10 @@ final class InfuserCheckApoth {
         if (screen != null) {
             check("infusion panel rebuilt after the viewer", panel(screen) != null, "no panel");
             shot("infuser-10-after-fill");
-            // Back to enchant mode for the Mekanism step.
-            var mode = modeButton(screen);
-            if (mode != null)
-                click(screen, mode.getX() + 9, mode.getY() + 9);
+            // Close the side panel for the Mekanism step.
+            var close = closeButton(screen);
+            if (close != null)
+                click(screen, close.getX() + 7, close.getY() + 7);
         }
     }
 }

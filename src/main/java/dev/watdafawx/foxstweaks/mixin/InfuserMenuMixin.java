@@ -6,9 +6,11 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import dev.watdafawx.foxstweaks.infuser.InfuserHooks;
 import dev.watdafawx.foxstweaks.infuser.InfuserMenuAccess;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.player.Player;
@@ -43,6 +45,9 @@ public abstract class InfuserMenuMixin implements InfuserMenuAccess {
     @Final
     private Player player;
 
+    @Shadow(remap = false)
+    public abstract int getEnchantingCost();
+
     @Override
     public Container foxstweaks$container() {
         return enchantSlots;
@@ -56,6 +61,35 @@ public abstract class InfuserMenuMixin implements InfuserMenuAccess {
     @Override
     public Player foxstweaks$player() {
         return player;
+    }
+
+    @Override
+    public int foxstweaks$enchantingCost() {
+        return getEnchantingCost();
+    }
+
+    @Inject(method = "clickMenuButton", at = @At("RETURN"), cancellable = true, remap = false)
+    private void foxstweaks$infuseOnEnchantButton(Player clicker, int id, CallbackInfoReturnable<Boolean> cir) {
+        if (id != 0 || cir.getReturnValue())
+            return;
+
+        if (clicker instanceof ServerPlayer serverPlayer) {
+            if (InfuserHooks.tryInfuse(serverPlayer, this))
+                cir.setReturnValue(true);
+        } else if (InfuserHooks.clientCanInfuse) {
+            var bulk = InfuserHooks.clientBulkInfuse;
+            if (bulk != null && bulk.test(((AbstractContainerMenu) (Object) this).containerId))
+                return;
+            // Returning true on the client lets InfuserScreen forward handleInventoryButtonClick(containerId, 0).
+            cir.setReturnValue(true);
+        }
+    }
+
+    @Inject(method = "getAvailablePower", at = @At("HEAD"), cancellable = true, remap = false)
+    private void foxstweaks$eternaPower(Level level, BlockPos pos, CallbackInfoReturnable<Integer> cir) {
+        int power = InfuserHooks.availablePower(this);
+        if (power >= 0)
+            cir.setReturnValue(power);
     }
 
     @Inject(method = "slotsChanged", at = @At("HEAD"), remap = false)

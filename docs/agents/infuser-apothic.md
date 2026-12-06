@@ -10,7 +10,7 @@ is under the DLB licence: this code is a clean-room rewrite from observed behavi
 | What | Where |
 |---|---|
 | Stats record + codec, attachment type | `infuser/InfuserStats`, `infuser/InfuserApoth` (`foxstweaks:infuser_stats` on the Infuser block entity) |
-| Network (Set, Infuse, Fill, Sync), optional registrar "1" | `infuser/InfuserApothNetwork` |
+| Network (Set, Infuse [single/bulk], Fill, Sync), optional registrar "2" | `infuser/InfuserApothNetwork` |
 | Mixin glue without Apothic types | `infuser/InfuserHooks`, `infuser/InfuserMenuAccess`, `infuser/InfuserScreenAccess`, `infuser/InfuserSyncState` |
 | Server logic (Apothic types) | `compat/InfuserApothServer` |
 | Screen UI | `client/infuser/InfuserClient` (buttons, mode switch), `client/infuser/InfuserPanel` (sliders + preview), `client/infuser/InfuserFill` |
@@ -50,10 +50,15 @@ is under the DLB licence: this code is a clean-room rewrite from observed behavi
   - Level = max(ceil(required Eterna), 3), like Apothic's table.
   - XP cost = `MiscUtil.getExpCostForSlot(level, 2)` charged through Placebo's `EnchantmentUtils.chargeExperience`, the
     same points the Apothic table takes for its third slot.
-  - Lapis cost = `infuserLapisCost` (default 3), any `#c:enchanting_fuels` item from the player's main inventory (the
-    Infuser has no lapis slot).
+  - Lapis cost = `infuserLapisCost` (default 0; when > 0, takes any `#c:enchanting_fuels` item from the player's main
+    inventory since the Infuser has no lapis slot).
+  - Effective Eterna also drives `InfuserMenu#getAvailablePower` so the slider affects the Infuser's enchanting power
+    directly (and maxed shelves unlock full Apothic enchanting power).
   - Creative skips both costs.
   - The `ENCHANTED` trigger and the enchant stat are awarded.
+  - **Bulk infusion:** Shift-clicking either **Infuse** or the Infuser's own **Enchant** button sends `Infuse(id, true)`,
+    which infuses slot 0 plus up to 63 more matching inputs from the player's inventory while XP and lapis last,
+    placing all outputs into the player's inventory.
   - Refusals leave everything untouched and set a status key: noItem / noRecipe / outOfRange / needLevel / needLapis.
 - **More enchantments** (`InfuserHooks.extend`, `infuserMoreEnchantments`): with Apothic, the Infuser's list also gets
   every registry enchantment the item can take, not only `#minecraft:in_enchanting_table`.
@@ -67,17 +72,22 @@ is under the DLB licence: this code is a clean-room rewrite from observed behavi
 - **UI** (`InfuserClient`): nothing changes until a Sync arrives, so a server without Fox's Tweaks leaves the Infuser
   alone, apart from a list refresh on init. That refresh fixes the Infuser's empty list after returning from a recipe
   viewer. Then:
-  - **Mode button** (enchanted book / amethyst shard) at panel +6,+72, in the left column under the Infuser's own
-    button. It does not go on the right: the column there is the list's scroll bar, and the list widget spans it and
-    takes the click first.
-  - In infusion mode, `InfuserScreenMixin#hideEnchanting` hides the Infuser's list, search box and buttons.
-    `InfuserPanel` (160x70 at +30,+18) draws instead:
+  - **Docked left tab** (`TabButton`, amethyst shard icon) attached to the left edge of the Infuser GUI (`guiLeft - 24`,
+    `guiTop + 8`), never overlapping any Infuser slot or button (including the Advanced Infuser's Repair button).
+    Shows an amethyst accent bar when slot 0 has an infusion recipe, and auto-opens when a new infusable item is placed
+    in slot 0.
+  - **Side panel** (`InfuserPanel`, `178x148` docked left of `InfuserScreen` with vanilla container bevels): leaves the
+    Infuser's enchantment list, search box, Enchant and Repair buttons visible and untouched. On narrow windows
+    (`guiLeft < 182`), `InfuserScreenMixin#foxstweaks$shiftForSidePanel` shifts `leftPos` right (like vanilla's recipe
+    book) so the two never overlap. Contains:
     - three Raven sliders (Apothic's own sprites, lang keys and colours; 1 px = 1 point, dragged)
     - a coloured line under each bar showing the input recipe's range
-    - a preview: the output plus "Level N, M lapis", or why it can't infuse
-  - Next to it: an **Infuse** button (+148,+64) and an **Auto** button (bookshelf, +6,+14) that goes back to following
-    the shelves.
-  - The screen is re-inited (`resize`) whenever the synced mode differs from the one it was built for.
+    - a vanilla-framed output preview slot (with full item tooltip on hover) + name + cost / range hint
+    - **Fit** (one-click snaps/cycles sliders to the item's matching infusion recipe), **Shelves** (follows surrounding
+      bookshelves), **Infuse**, and a header close button (`×`).
+  - Both JEI (`IGuiContainerHandler#getGuiExtraAreas`) and EMI (`addGenericExclusionArea`) exclude the tab/panel bounds
+    via `InfuserClient.extraArea`.
+  - The screen is re-inited (`resize`) whenever the synced open/closed state differs from the one it was built for.
 - **Recipe viewers.** In both, "+" calls `InfuserFill`, which sends `Fill(recipe id)`. The server then sets infusion
   mode, sets the sliders to the recipe minimums (clamped to the caps), moves one matching input from the inventory into
   the slot and returns the old item.
@@ -95,8 +105,8 @@ is under the DLB licence: this code is a clean-room rewrite from observed behavi
 
 ## Config
 
-Server (`infuser` section): `infuserApothic` (on), `infuserStatCap` (`FREE` | `SHELVES`, default `FREE`),
-`infuserLapisCost` (3), `infuserMoreEnchantments` (on), `infuserCurses` (off). Common: `mekanismToolsEnchantable` (on).
+Server (`infuser` section): `infuserApothic` (on), `infuserStatCap` (`SHELVES` | `FREE`, default `SHELVES`),
+`infuserLapisCost` (0), `infuserMoreEnchantments` (on), `infuserCurses` (off). Common: `mekanismToolsEnchantable` (on).
 All have `foxstweaks.configuration.*` labels.
 
 ## Jars this replaces

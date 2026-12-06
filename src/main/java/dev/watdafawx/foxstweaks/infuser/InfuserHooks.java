@@ -49,6 +49,24 @@ public final class InfuserHooks {
             dev.watdafawx.foxstweaks.compat.InfuserApothServer.sync(player, menu, "");
     }
 
+    /** Set by {@code InfuserClient} when the Infuser's own Enchant button is armed for Apothic infusion. */
+    public static volatile boolean clientCanInfuse;
+    /** Optional client hook: when Shift is held on the Enchant button, send a bulk infuse packet and return true. */
+    public static volatile java.util.function.IntPredicate clientBulkInfuse;
+
+    /** {@code InfuserMenu#clickMenuButton(0)} fallback: when normal enchanting did not run, try Apothic infusion. */
+    public static boolean tryInfuse(ServerPlayer player, InfuserMenuAccess menu) {
+        return InfuserApothNetwork.active() && dev.watdafawx.foxstweaks.compat.InfuserApothServer.tryInfuse(player, menu);
+    }
+
+    /**
+     * Effective enchanting power from Apothic's shelf/slider Eterna ({@code InfuserMenu#getAvailablePower}), or
+     * {@code -1} to let the Infuser compute power itself (e.g. without Apothic or on a non-BE container).
+     */
+    public static int availablePower(InfuserMenuAccess menu) {
+        return InfuserApothNetwork.active() ? dev.watdafawx.foxstweaks.compat.InfuserApothServer.availablePower(menu) : -1;
+    }
+
     /**
      * Adds every registered enchantment the Infuser's tag leaves out (modded ones that skip
      * {@code #minecraft:in_enchanting_table}, like Apothic's own), with treasure enchantments only when a shelf around
