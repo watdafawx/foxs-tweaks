@@ -157,10 +157,12 @@ public final class HologramRenderer {
         long started = System.nanoTime();
         // Screen-effect layers only record themselves while the world pass runs, never from GUI previews.
         HologramScreenFx.beginCollect();
+        HologramLightFx.beginCollect();
         try {
             renderPass(event);
         } finally {
             HologramScreenFx.endCollect();
+            HologramLightFx.endCollect();
             lastPassNanos = System.nanoTime() - started;
         }
     }
@@ -651,6 +653,17 @@ public final class HologramRenderer {
         float topY = bottomY + (mat.m11()) * sy * contentH;
         MultiBufferSource out = TintedBuffer.wrap(parentBuffer, effects, seconds, bottomY, topY);
         int light = layer.fullbright() ? 0xF000F0 : parentLight;
+
+        // "Emits light" (fake): record the glow; HologramLightFx adds it to the finished frame. Nothing is drawn here.
+        if (dev.watdafawx.foxstweaks.hologram.HologramLight.emits(layer, dev.watdafawx.foxstweaks.hologram.HologramLight.Mode.FAKE)
+                && dev.watdafawx.foxstweaks.Config.hologramFakeLights()) {
+            HologramLightFx.submit(layer, new org.joml.Matrix4f(pose.last().pose())
+                    .translate(offX, offY, offZ)
+                    .rotateY((float) Math.toRadians(lAngleY))
+                    .rotateX((float) Math.toRadians(lAngleX))
+                    .rotateZ((float) Math.toRadians(lAngleZ))
+                    .scale(sx, sy, sz), HologramClient.appearProgress(spec.id()));
+        }
 
         switch (layer.kind()) {
             case BLOCK -> {

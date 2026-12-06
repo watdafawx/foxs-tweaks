@@ -411,6 +411,14 @@ neoForge {
             systemProperty 'foxstweaks.hologramWallCheck', 'true'
         }
 
+        // Dev-only check of light-emitting hologram parts (client/dev/HologramLightCheck): normal light blocks (place, move,
+        // retune, remove, cap, kill switch, orphans) and the fake glow. Report in run-hologram-light/.
+        hologramLightCheck {
+            client()
+            gameDirectory = file('run-hologram-light')
+            systemProperty 'foxstweaks.hologramLightCheck', 'true'
+        }
+
         // Dev-only check of in-game animation trimming and the restyled picture library (client/dev/HologramTrimCheck):
         // imports a GIF longer than maxSeconds, trims to a middle range, verifies stored frames/duration/pixels on server,
         // checks explicit Trim + Cancel on a short GIF, and screenshots scales 2-4. Report in run-hologram-trim/.
