@@ -58,6 +58,12 @@ public final class WaterMediaBridge {
 
     public static boolean draw(PoseStack pose, String hologramId, String url, HologramImage image,
                                float x0, float y0, float x1, float y1, double distSq, double maxDist) {
+        return draw(pose, hologramId, url, image, x0, y0, x1, y1, 0.0F, 0.0F, 1.0F, 1.0F, distSq, maxDist);
+    }
+
+    public static boolean draw(PoseStack pose, String hologramId, String url, HologramImage image,
+                               float x0, float y0, float x1, float y1,
+                               float u0, float vTop, float u1, float vBot, double distSq, double maxDist) {
         if (!PlayerAPI.isReady())
             return false;
 
@@ -120,10 +126,10 @@ public final class WaterMediaBridge {
         RenderSystem.setShaderTexture(0, tex);
 
         BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
-        bb.addVertex(mat, x0, y0, 0.0F).setUv(0.0F, 1.0F).setColor(255, 255, 255, 255);
-        bb.addVertex(mat, x1, y0, 0.0F).setUv(1.0F, 1.0F).setColor(255, 255, 255, 255);
-        bb.addVertex(mat, x1, y1, 0.0F).setUv(1.0F, 0.0F).setColor(255, 255, 255, 255);
-        bb.addVertex(mat, x0, y1, 0.0F).setUv(0.0F, 0.0F).setColor(255, 255, 255, 255);
+        bb.addVertex(mat, x0, y0, 0.0F).setUv(u0, vBot).setColor(255, 255, 255, 255);
+        bb.addVertex(mat, x1, y0, 0.0F).setUv(u1, vBot).setColor(255, 255, 255, 255);
+        bb.addVertex(mat, x1, y1, 0.0F).setUv(u1, vTop).setColor(255, 255, 255, 255);
+        bb.addVertex(mat, x0, y1, 0.0F).setUv(u0, vTop).setColor(255, 255, 255, 255);
         BufferUploader.drawWithShader(bb.buildOrThrow());
 
         RenderSystem.enableCull();

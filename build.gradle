@@ -381,6 +381,15 @@ neoForge {
             systemProperty 'foxstweaks.hologramImageCheck', 'true'
         }
 
+        // Dev-only check of hologram part cropping (client/dev/HologramCropCheck): block top-half/corner crop, cap cut,
+        // rotation/scale invariance, 2D text crop, 3D entity crop, Creator UI at GUI 2-4, Alt-drag + undo, save-reload.
+        // Report + screenshots land in run-hologram-crop/.
+        hologramCropCheck {
+            client()
+            gameDirectory = file('run-hologram-crop')
+            systemProperty 'foxstweaks.hologramCropCheck', 'true'
+        }
+
         // Dev-only check of the 32x size limit and the screen-effect layers (client/dev/HologramLensCheck): lens vs a
         // checker wall (pixel diffs near the ring, none far away or on front geometry), 1x/8x/32x, forced Iris off,
         // codecs, Creator cards/inspector at GUI 2-4. Report in run-hologram-lens/.

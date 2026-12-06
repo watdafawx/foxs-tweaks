@@ -1,11 +1,13 @@
 package dev.watdafawx.foxstweaks.client;
 
+import dev.watdafawx.foxstweaks.hologram.HologramCrop;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector2d;
+import org.joml.Vector3f;
 import org.joml.Vector4f;
 
 import javax.annotation.Nullable;
@@ -38,11 +40,57 @@ final class HologramGizmo {
     private record Segment(double x1, double y1, double x2, double y2, int axis) {
     }
 
+    /** Local-to-world frame and bounds of the primary selected part, for Alt-drag crop handles and wireframe. */
+    record CropContext(
+            Matrix4f localToWorld,
+            float bx0, float by0, float bz0,
+            float bx1, float by1, float bz1,
+            HologramCrop crop,
+            boolean flat2D
+    ) {
+        Vec3 worldPoint(float lx, float ly, float lz) {
+            Vector3f v = this.localToWorld.transformPosition(lx, ly, lz, new Vector3f());
+            return new Vec3(v.x, v.y, v.z);
+        }
+
+        Vec3 center() {
+            return worldPoint((this.bx0 + this.bx1) * 0.5F, (this.by0 + this.by1) * 0.5F, (this.bz0 + this.bz1) * 0.5F);
+        }
+
+        /** Unit world-space direction of local axis 0=X, 1=Y, 2=Z. */
+        Vec3 axisDir(int axis) {
+            Vec3 o = worldPoint(this.bx0, this.by0, this.bz0);
+            Vec3 e = axis == 0 ? worldPoint(this.bx1, this.by0, this.bz0)
+                    : axis == 1 ? worldPoint(this.bx0, this.by1, this.bz0)
+                    : worldPoint(this.bx0, this.by0, this.bz1);
+            Vec3 d = e.subtract(o);
+            double len = d.length();
+            return len > 1.0E-5 ? d.scale(1.0 / len) : axisVec(axis);
+        }
+
+        /** World-space length of the part's full uncropped bounds along local axis 0=X, 1=Y, 2=Z. */
+        double axisSpan(int axis) {
+            Vec3 o = worldPoint(this.bx0, this.by0, this.bz0);
+            Vec3 e = axis == 0 ? worldPoint(this.bx1, this.by0, this.bz0)
+                    : axis == 1 ? worldPoint(this.bx0, this.by1, this.bz0)
+                    : worldPoint(this.bx0, this.by0, this.bz1);
+            return Math.max(0.05, e.distanceTo(o));
+        }
+    }
+
     private static final int[] AXIS_COLORS = {
             0xFFFF5566, // X - red
             0xFF66E877, // Y - green
             0xFF5599FF  // Z - blue
     };
+    private static final int[] AXIS_MIN_COLORS = {
+            0xFFD47A86, // -X
+            0xFF7EC98A, // -Y
+            0xFF7AA7E8  // -Z
+    };
+    private static final int CROP_WIRE_COLOR = 0xCC44E0FF;
+    private static final int CROP_OUTER_COLOR = 0x559AA8B8;
+    private static final int CROP_FACE_CROSS = 0xAAFFEC9B;
     private static final int HOT_COLOR = 0xFFFFEC9B;
     private static final String[] AXIS_LABELS = { "X", "Y", "Z" };
 
@@ -129,6 +177,15 @@ final class HologramGizmo {
     private float startYaw, startPitch, startRoll;
     private float startScale;
 
+    // Alt-drag crop plane state.
+    private boolean cropDragging;
+    private int cropAxis;
+    private boolean cropMaxSide;
+    private double cropAxisSpan = 1.0;
+    private float cropStartPlane;
+    private float cropCurPlane;
+    private HologramCrop cropStart = HologramCrop.NONE;
+
     void setClip(@Nullable Clip clip) {
         this.clip = clip;
     }
@@ -151,6 +208,7 @@ final class HologramGizmo {
         this.mode = mode;
         this.dragAxisIndex = -1;
         this.hoverAxisIndex = -1;
+        this.cropDragging = false;
     }
 
     /** True when the mouse was over a handle the last time the handles were drawn (a click would grab it). */
@@ -180,9 +238,13 @@ final class HologramGizmo {
     private double curAngle;
     private float curScale = 1.0F;
 
-    /** One short line for the drag in progress: Move "+1.25, 0, -0.5" (blocks), Turn "15°", Size "x1.50"; null when idle. */
+    /** One short line for the drag in progress: Move "+1.25, 0, -0.5" (blocks), Turn "15°", Size "x1.50", or Crop; null when idle. */
     @Nullable
     String readout() {
+        if (this.cropDragging) {
+            return "Crop " + AXIS_LABELS[this.cropAxis] + (this.cropMaxSide ? " max " : " min ")
+                    + formatPct(this.cropCurPlane);
+        }
         if (this.dragAxisIndex < 0)
             return null;
         return switch (this.mode) {
@@ -193,6 +255,13 @@ final class HologramGizmo {
                     this.startScale > 1.0E-4F ? this.curScale / this.startScale : 1.0F);
             case OFF -> null;
         };
+    }
+
+    private static String formatPct(float v) {
+        double p = Math.round(v * 1000.0) / 10.0;
+        if (p == Math.rint(p))
+            return Long.toString((long) p) + "%";
+        return String.format(java.util.Locale.ROOT, "%.1f%%", p);
     }
 
     private static String signed(float v) {
@@ -213,11 +282,27 @@ final class HologramGizmo {
     }
 
     boolean isDragging() {
-        return this.dragAxisIndex >= 0;
+        return this.dragAxisIndex >= 0 || this.cropDragging;
+    }
+
+    boolean isCropDragging() {
+        return this.cropDragging;
     }
 
     void cancelDrag() {
         this.dragAxisIndex = -1;
+        this.cropDragging = false;
+    }
+
+    /** Dev checks: screen point of a local-space crop handle (+side or -side along axis 0..2). */
+    @Nullable
+    double[] devCropPoint(int axis, boolean maxSide, double v, CropContext ctx, float scale, int screenW, int screenH) {
+        if (axis < 0 || axis > 2 || (ctx.flat2D && axis == 2))
+            return null;
+        double len = handleLength(scale) * (maxSide ? 1.0 : 0.85);
+        Vec3 p = ctx.center().add(ctx.axisDir(axis).scale((maxSide ? 1.0 : -1.0) * len * v));
+        Vector2d s = project(p, screenW, screenH);
+        return s == null ? null : new double[] { s.x, s.y };
     }
 
     private double handleLength(float scale) {
@@ -372,8 +457,36 @@ final class HologramGizmo {
 
     void render(GuiGraphics graphics, Font font, int mouseX, int mouseY, int screenW, int screenH,
                 Vec3 center, float scale) {
+        render(graphics, font, mouseX, mouseY, screenW, screenH, center, scale, null, false, false);
+    }
+
+    void render(GuiGraphics graphics, Font font, int mouseX, int mouseY, int screenW, int screenH,
+                Vec3 center, float scale, @Nullable CropContext cropCtx, boolean altHeld, boolean shiftHeld) {
+        boolean cropMode = cropCtx != null && this.mode != Mode.OFF && (altHeld || this.cropDragging);
+        if (cropCtx != null && (cropCtx.crop.isActive() || cropMode)) {
+            int hlAxis = -1;
+            boolean hlMax = true;
+            if (this.cropDragging) {
+                hlAxis = this.cropAxis;
+                hlMax = this.cropMaxSide;
+            } else if (cropMode) {
+                buildCropHandles(cropCtx, scale, screenW, screenH);
+                int h = hitTestCrop(mouseX, mouseY);
+                if (h >= 0) {
+                    hlAxis = h >= 4 ? h - 4 : h;
+                    hlMax = h < 4 && !shiftHeld;
+                }
+            }
+            renderCropWireframe(graphics, cropCtx, screenW, screenH, cropMode, hlAxis, hlMax);
+        }
+
         if (this.mode == Mode.OFF) {
             this.hoverAxisIndex = -1;
+            return;
+        }
+
+        if (cropMode) {
+            renderCropHandles(graphics, font, mouseX, mouseY, screenW, screenH, cropCtx, scale, shiftHeld);
             return;
         }
 
@@ -419,6 +532,159 @@ final class HologramGizmo {
         }
     }
 
+    private void buildCropHandles(CropContext ctx, float scale, int screenW, int screenH) {
+        this.segments.clear();
+        double len = handleLength(scale);
+        Vec3 c = ctx.center();
+        int axes = ctx.flat2D ? 2 : 3;
+        for (int axis = 0; axis < axes; axis++) {
+            Vec3 d = ctx.axisDir(axis);
+            addSegment(c, c.add(d.scale(len)), axis, screenW, screenH);
+            addSegment(c, c.add(d.scale(-len * 0.85)), axis + 4, screenW, screenH);
+        }
+    }
+
+    private int hitTestCrop(double mouseX, double mouseY) {
+        if (this.mode == Mode.OFF || covered(mouseX, mouseY))
+            return -1;
+        int best = -1;
+        double bestDist = 9.0;
+        for (Segment seg : this.segments) {
+            double d = distToSegment(mouseX, mouseY, seg.x1, seg.y1, seg.x2, seg.y2);
+            if (d < bestDist) {
+                bestDist = d;
+                best = seg.axis;
+            }
+        }
+        return best;
+    }
+
+    private void renderCropHandles(GuiGraphics graphics, Font font, int mouseX, int mouseY, int screenW, int screenH,
+                                   CropContext ctx, float scale, boolean shiftHeld) {
+        buildCropHandles(ctx, scale, screenW, screenH);
+        this.tipBoxes.clear();
+        this.hoverAxisIndex = hitTestCrop(mouseX, mouseY);
+        int active = this.cropDragging ? (this.cropAxis + (this.cropMaxSide ? 0 : 4)) : this.hoverAxisIndex;
+
+        for (Segment seg : this.segments) {
+            boolean isMin = seg.axis >= 4;
+            int ax = isMin ? seg.axis - 4 : seg.axis;
+            int color = seg.axis == active ? HOT_COLOR : (isMin ? AXIS_MIN_COLORS[ax] : AXIS_COLORS[ax]);
+            drawLine(graphics, seg.x1, seg.y1, seg.x2, seg.y2, color);
+        }
+
+        double len = handleLength(scale);
+        Vec3 c = ctx.center();
+        int axes = ctx.flat2D ? 2 : 3;
+        for (int axis = 0; axis < axes; axis++) {
+            Vec3 d = ctx.axisDir(axis);
+            for (int side = 0; side < 2; side++) {
+                boolean maxSide = side == 0;
+                int id = maxSide ? axis : axis + 4;
+                Vector2d tip = project(c.add(d.scale(maxSide ? len : -len * 0.85)), screenW, screenH);
+                if (tip == null)
+                    continue;
+                int tx = (int) tip.x;
+                int ty = (int) tip.y;
+                if (covered(tx, ty))
+                    continue;
+                boolean effectiveMax = maxSide && !shiftHeld;
+                String lbl = (effectiveMax ? "+" : "-") + AXIS_LABELS[axis];
+                int color = id == active ? HOT_COLOR : (maxSide ? AXIS_COLORS[axis] : AXIS_MIN_COLORS[axis]);
+                this.tipBoxes.add(new int[] { tx - 3, ty - 4, 8 + font.width(lbl) + 1, 10 });
+                graphics.fill(tx - 3, ty - 3, tx + 4, ty + 4, color);
+                if (!covered(tx + 5 + font.width(lbl), ty))
+                    graphics.drawString(font, lbl, tx + 5, ty - 4, color, true);
+            }
+        }
+    }
+
+    private static final int[][] BOX_EDGES = {
+            {0, 1}, {2, 3}, {4, 5}, {6, 7},
+            {0, 2}, {1, 3}, {4, 6}, {5, 7},
+            {0, 4}, {1, 5}, {2, 6}, {3, 7}
+    };
+
+    private static final int[][] FACE_CORNERS = {
+            {0, 2, 6, 4}, // -X (minX)
+            {1, 3, 7, 5}, // +X (maxX)
+            {0, 1, 5, 4}, // -Y (minY)
+            {2, 3, 7, 6}, // +Y (maxY)
+            {0, 1, 3, 2}, // -Z (minZ)
+            {4, 5, 7, 6}  // +Z (maxZ)
+    };
+
+    private void renderCropWireframe(GuiGraphics graphics, CropContext ctx, int screenW, int screenH,
+                                     boolean showOuter, int activeAxis, boolean activeMax) {
+        HologramCrop crop = ctx.crop;
+        if (showOuter && !crop.isFull())
+            drawBoxWire(graphics, ctx, ctx.bx0, ctx.by0, ctx.bz0, ctx.bx1, ctx.by1, ctx.bz1, screenW, screenH, CROP_OUTER_COLOR, 1);
+
+        float x0 = Mth.lerp(crop.minX(), ctx.bx0, ctx.bx1);
+        float x1 = Mth.lerp(crop.maxX(), ctx.bx0, ctx.bx1);
+        float y0 = Mth.lerp(crop.minY(), ctx.by0, ctx.by1);
+        float y1 = Mth.lerp(crop.maxY(), ctx.by0, ctx.by1);
+        float z0 = ctx.flat2D ? ctx.bz0 : Mth.lerp(crop.minZ(), ctx.bz0, ctx.bz1);
+        float z1 = ctx.flat2D ? ctx.bz1 : Mth.lerp(crop.maxZ(), ctx.bz0, ctx.bz1);
+        Vector2d[] pts = projectBox(ctx, x0, y0, z0, x1, y1, z1, screenW, screenH);
+        for (int[] e : BOX_EDGES) {
+            Vector2d a = pts[e[0]], b = pts[e[1]];
+            if (a != null && b != null)
+                drawThinLine(graphics, a.x, a.y, b.x, b.y, CROP_WIRE_COLOR, 1);
+        }
+        if (activeAxis >= 0 && activeAxis <= 2 && !(ctx.flat2D && activeAxis == 2)) {
+            int faceIdx = activeAxis * 2 + (activeMax ? 1 : 0);
+            int[] fc = FACE_CORNERS[faceIdx];
+            for (int i = 0; i < 4; i++) {
+                Vector2d a = pts[fc[i]], b = pts[fc[(i + 1) & 3]];
+                if (a != null && b != null)
+                    drawThinLine(graphics, a.x, a.y, b.x, b.y, HOT_COLOR, 2);
+            }
+            if (pts[fc[0]] != null && pts[fc[2]] != null)
+                drawThinLine(graphics, pts[fc[0]].x, pts[fc[0]].y, pts[fc[2]].x, pts[fc[2]].y, CROP_FACE_CROSS, 1);
+            if (pts[fc[1]] != null && pts[fc[3]] != null)
+                drawThinLine(graphics, pts[fc[1]].x, pts[fc[1]].y, pts[fc[3]].x, pts[fc[3]].y, CROP_FACE_CROSS, 1);
+        }
+    }
+
+    private Vector2d[] projectBox(CropContext ctx, float x0, float y0, float z0, float x1, float y1, float z1,
+                                  int screenW, int screenH) {
+        Vector2d[] pts = new Vector2d[8];
+        for (int i = 0; i < 8; i++) {
+            float x = (i & 1) == 0 ? x0 : x1;
+            float y = (i & 2) == 0 ? y0 : y1;
+            float z = (i & 4) == 0 ? z0 : z1;
+            pts[i] = project(ctx.worldPoint(x, y, z), screenW, screenH);
+        }
+        return pts;
+    }
+
+    private void drawBoxWire(GuiGraphics graphics, CropContext ctx, float x0, float y0, float z0,
+                             float x1, float y1, float z1, int screenW, int screenH, int color, int thickness) {
+        Vector2d[] pts = projectBox(ctx, x0, y0, z0, x1, y1, z1, screenW, screenH);
+        for (int[] e : BOX_EDGES) {
+            Vector2d a = pts[e[0]], b = pts[e[1]];
+            if (a != null && b != null)
+                drawThinLine(graphics, a.x, a.y, b.x, b.y, color, thickness);
+        }
+    }
+
+    private void drawThinLine(GuiGraphics graphics, double x1, double y1, double x2, double y2, int color, int thickness) {
+        double dx = x2 - x1;
+        double dy = y2 - y1;
+        int steps = (int) Math.min(600.0, Math.max(Math.abs(dx), Math.abs(dy)));
+        int lo = thickness > 1 ? -1 : 0;
+        int hi = thickness > 1 ? 1 : 1;
+        for (int i = 0; i <= steps; i++) {
+            double t = steps == 0 ? 0.0 : (double) i / steps;
+            int x = (int) (x1 + dx * t);
+            int y = (int) (y1 + dy * t);
+            if (covered(x, y))
+                continue;
+            graphics.fill(x + lo, y + lo, x + hi, y + hi, color);
+        }
+    }
+
     private void drawLine(GuiGraphics graphics, double x1, double y1, double x2, double y2, int color) {
         double dx = x2 - x1;
         double dy = y2 - y1;
@@ -431,6 +697,47 @@ final class HologramGizmo {
                 continue;
             graphics.fill(x - 1, y - 1, x + 2, y + 2, color);
         }
+    }
+
+    /** Starts an Alt+drag crop plane gesture on a croppable part; returns true when a crop handle was hit. */
+    boolean beginCropDrag(double mouseX, double mouseY, int screenW, int screenH,
+                          CropContext ctx, float scale, boolean shiftHeld) {
+        if (this.mode == Mode.OFF)
+            return false;
+        buildCropHandles(ctx, scale, screenW, screenH);
+        int hit = hitTestCrop(mouseX, mouseY);
+        if (hit < 0)
+            return false;
+        this.cropDragging = true;
+        this.dragAxisIndex = -1;
+        this.cropAxis = hit >= 4 ? hit - 4 : hit;
+        this.cropMaxSide = hit < 4 && !shiftHeld;
+        this.dragOrigin = ctx.center();
+        this.dragAxis = ctx.axisDir(this.cropAxis);
+        this.cropAxisSpan = ctx.axisSpan(this.cropAxis);
+        this.initialParam = axisParameter(mouseX, mouseY, screenW, screenH);
+        this.cropStart = ctx.crop;
+        this.cropStartPlane = this.cropMaxSide ? ctx.crop.max(this.cropAxis) : ctx.crop.min(this.cropAxis);
+        this.cropCurPlane = this.cropStartPlane;
+        return true;
+    }
+
+    @FunctionalInterface
+    interface CropTarget {
+        void setCrop(HologramCrop crop);
+    }
+
+    void updateCropDrag(double mouseX, double mouseY, int screenW, int screenH, boolean fine, CropTarget target) {
+        if (!this.cropDragging)
+            return;
+        double worldDelta = axisParameter(mouseX, mouseY, screenW, screenH) - this.initialParam;
+        double fracDelta = worldDelta / Math.max(0.05, this.cropAxisSpan);
+        double raw = this.cropStartPlane + fracDelta;
+        double snap = fine ? 0.01 : (1.0 / 16.0);
+        double snapped = Math.rint(raw / snap) * snap;
+        HologramCrop next = this.cropStart.withPlane(this.cropAxis, this.cropMaxSide, (float) snapped);
+        this.cropCurPlane = this.cropMaxSide ? next.max(this.cropAxis) : next.min(this.cropAxis);
+        target.setCrop(next);
     }
 
     boolean beginDrag(double mouseX, double mouseY, int screenW, int screenH, Vec3 center,

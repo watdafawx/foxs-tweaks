@@ -3,6 +3,7 @@ package dev.watdafawx.foxstweaks.client;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
 import dev.watdafawx.foxstweaks.hologram.HologramAudioMod;
+import dev.watdafawx.foxstweaks.hologram.HologramCrop;
 import dev.watdafawx.foxstweaks.hologram.HologramEffect;
 import dev.watdafawx.foxstweaks.hologram.HologramGroup;
 import dev.watdafawx.foxstweaks.hologram.HologramImage;
@@ -92,13 +93,13 @@ public final class HologramCreatorScreen extends Screen {
     };
     private static final String[] REVEALS = { "Rise", "Pop", "Unfold", "Spin", "Drop", "Glitch" };
 
-    private enum Section { SHAPE, SIZE, PLACE, LOOKS, COLOUR, FX, MOTION, STACK, MUSIC, REVEAL, BOUNDS, REPEAT, ATTACH, PATH }
+    private enum Section { SHAPE, SIZE, CROP, PLACE, LOOKS, COLOUR, FX, MOTION, STACK, MUSIC, REVEAL, BOUNDS, REPEAT, ATTACH, PATH }
 
     /**
      * Collapsed sections survive closing the editor, like a designer's panel layout would. ATTACH and PATH only matter
      * to a few holograms, so they start closed like REPEAT; their titles still say what is set (Attached, 3 pts).
      */
-    private static final Set<Section> collapsed = EnumSet.of(Section.PLACE, Section.REPEAT, Section.ATTACH, Section.PATH);
+    private static final Set<Section> collapsed = EnumSet.of(Section.PLACE, Section.CROP, Section.REPEAT, Section.ATTACH, Section.PATH);
 
     /** One built-in look: an FX stack that replaces the layer's FX and keeps its motion. */
     private record BuiltinLook(String name, int c1, int c2, boolean stripes, List<HologramEffect> fx) {
@@ -543,6 +544,7 @@ public final class HologramCreatorScreen extends Screen {
             new ShortcutGroup("Gizmo", List.of(
                     new Shortcut("1 / 2 / 3", "Move / Turn / Size handles; the lit one again hides them"),
                     new Shortcut("Drag a handle", "Change that value in the world"),
+                    new Shortcut("Alt+drag a handle", "Move that axis crop plane (- handle or Alt+Shift: min side)"),
                     new Shortcut("Esc while dragging", "Cancel the drag"))),
             new ShortcutGroup("Camera", List.of(
                     new Shortcut("W A S D", "Fly the editor camera"),
@@ -902,7 +904,7 @@ public final class HologramCreatorScreen extends Screen {
                 layoutDock();
             this.panelBottom = this.drawerSide ? this.height - 8 : this.dockY - 4;
             g.enableScissor(this.leftX + this.leftW, this.panelTop, this.rightW > 0 ? this.rightX : this.width, this.dockY);
-            this.editor.creatorGizmoRender(g, this.font, mx, my, this.width, this.height);
+            this.editor.creatorGizmoRender(g, this.font, mx, my, this.width, this.height, altHeld(), devShift || hasShiftDown());
             g.flush();
             g.disableScissor();
         }
@@ -924,9 +926,13 @@ public final class HologramCreatorScreen extends Screen {
             // Say what the handles do right now; with them off there are no arrows to drag.
             HologramGizmo.Mode gm = this.editor.creatorGizmoMode();
             String lead = gm == HologramGizmo.Mode.OFF ? "1-3: handles" : "Drag handles: " + gm.label.toLowerCase(Locale.ROOT);
-            String hint = lead + " · drag world: look · WASD: fly · scroll: zoom · F: frame";
+            boolean canCrop = gm != HologramGizmo.Mode.OFF && this.editor.creatorTargetSupportsCrop();
+            String cropHint = canCrop ? " · Alt+drag: crop" : "";
+            String hint = lead + cropHint + " · drag world: look · WASD: fly · scroll: zoom · F: frame";
             if (this.font.width(hint) > midR - midL)
-                hint = lead + " · drag: look · WASD · F: frame";
+                hint = lead + cropHint + " · drag: look · WASD · F: frame";
+            if (this.font.width(hint) > midR - midL)
+                hint = lead + cropHint;
             if (this.font.width(hint) > midR - midL)
                 hint = lead;
             int hw = this.font.width(hint);
@@ -3787,6 +3793,11 @@ public final class HologramCreatorScreen extends Screen {
         y = section(g, mx, my, Section.SIZE, "SIZE & STRETCH", cx, y, cw);
         if (!collapsed.contains(Section.SIZE))
             y = renderPartSize(g, mx, my, layer, sel, cx, y, cw);
+        if (HologramCrop.supports(layer.kind())) {
+            y = section(g, mx, my, Section.CROP, "CROP" + (layer.crop().isActiveFor(layer.kind()) ? "  ● on" : ""), cx, y, cw);
+            if (!collapsed.contains(Section.CROP))
+                y = renderCrop(g, mx, my, layer, sel, cx, y, cw);
+        }
         y = section(g, mx, my, Section.PLACE, "PLACE", cx, y, cw);
         if (!collapsed.contains(Section.PLACE))
             y = renderPlace(g, mx, my, cx, y, cw);
@@ -4088,6 +4099,70 @@ public final class HologramCreatorScreen extends Screen {
             this.editor.creatorUpdateLayer(sel, l -> l.withVisible(!l.visible()));
         }).tooltip = "Show or hide" + mixTip(HologramScreen.Mixed.VISIBLE);
         return y + ROW + 2;
+    }
+
+    /** Optional local-space crop box: toggle, reset, optional cut-face cap (blocks) and per-axis min/max sliders. */
+    private int renderCrop(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
+        HologramCrop crop = layer.crop();
+        boolean flat = HologramCrop.is2D(layer.kind());
+        java.util.function.Supplier<HologramCrop> live = () -> {
+            List<HologramLayer> ls = this.editor.creatorLayers();
+            return sel >= 0 && sel < ls.size() ? ls.get(sel).crop() : crop;
+        };
+        int hw = (w - 4) / 2;
+        chip(g, mx, my, x, y, hw, "Crop: " + (crop.enabled() ? "On" : "Off"), crop.enabled(), () -> {
+            this.editor.creatorPushUndo();
+            this.editor.creatorUpdateLayer(sel, l -> l.withCrop(l.crop().withEnabled(!l.crop().enabled())));
+        }).tooltip = "Crop (on/off): clip away part of this layer in its local space. Hold Alt + drag handles in the world to crop visually.";
+        chip(g, mx, my, x + hw + 4, y, w - hw - 4, "Reset", false, () -> {
+            this.editor.creatorPushUndo();
+            this.editor.creatorUpdateLayer(sel, l -> l.withCrop(HologramCrop.NONE));
+        }).tooltip = "Reset crop: restore the full uncropped part (0% to 100%).";
+        y += ROW + 2;
+
+        if (HologramCrop.supportsCap(layer.kind())) {
+            chip(g, mx, my, x, y, w, "Cap cut: " + (crop.cap() ? "On" : "Off"), crop.cap(), () -> {
+                this.editor.creatorPushUndo();
+                this.editor.creatorUpdateLayer(sel, l -> l.withCrop(l.crop().withCap(!l.crop().cap())));
+            }).tooltip = "Cap cut: fill the sliced block face with its clipped texture instead of leaving a hollow cut.";
+            y += ROW + 2;
+        }
+
+        int[] colors = { 0xFFFF5566, 0xFF66E877, 0xFF5599FF };
+        String[] axisNames = { "X", "Y", "Z" };
+        int axes = flat ? 2 : 3;
+        for (int a = 0; a < axes; a++) {
+            final int axis = a;
+            for (int s = 0; s < 2; s++) {
+                final boolean maxSide = s == 1;
+                float val = maxSide ? crop.max(axis) : crop.min(axis);
+                String label = axisNames[axis] + (maxSide ? " max" : " min");
+                String tip = "Crop " + label + ": " + (maxSide ? "upper" : "lower") + " cut plane along local "
+                        + axisNames[axis] + " (0% to 100%). Drag, scroll, or double-click to type.";
+                y = slider(g, mx, my, x, y, w, label, cropPct(val), val, colors[axis], false,
+                        f -> this.editor.creatorUpdateLayer(sel, l -> l.withCrop(live.get().withPlane(axis, maxSide, roundCrop((float) f)))),
+                        d -> {
+                            float step = wheelStep(1.0F / 16.0F);
+                            float cur = maxSide ? live.get().max(axis) : live.get().min(axis);
+                            this.editor.creatorUpdateLayer(sel, l -> l.withCrop(live.get().withPlane(axis, maxSide, cur + (float) d * step)));
+                        },
+                        tip,
+                        new Num(0, 100, val * 100.0F, nv -> this.editor.creatorUpdateLayer(sel,
+                                l -> l.withCrop(live.get().withPlane(axis, maxSide, (float) (nv / 100.0))))));
+            }
+        }
+        return y;
+    }
+
+    private static float roundCrop(float v) {
+        return Math.round(Mth.clamp(v, 0.0F, 1.0F) * 16.0F) / 16.0F;
+    }
+
+    private static String cropPct(float v) {
+        double p = Math.round(v * 1000.0) / 10.0;
+        if (p == Math.rint(p))
+            return Long.toString((long) p) + "%";
+        return String.format(Locale.ROOT, "%.1f%%", p);
     }
 
     /** Size, sides and playback of a picture layer: the web editor's image inspector, in the drawer. */
@@ -6532,7 +6607,7 @@ public final class HologramCreatorScreen extends Screen {
         }
         if (insidePanels(mx, my))
             return true;
-        if (button == 0 && this.editor.creatorGizmoBegin(mx, my, this.width, this.height))
+        if (button == 0 && this.editor.creatorGizmoBegin(mx, my, this.width, this.height, altHeld(), devShift || hasShiftDown()))
             return true;
         if (button == 0 && !gizmoCovered(mx, my)) {
             // Released without moving, this picks the part under the mouse; moved, it is the camera look it always was.
@@ -11184,6 +11259,24 @@ public final class HologramCreatorScreen extends Screen {
     /** Dev checks: true while the part right-click menu is open. */
     public boolean devPartMenuOpen() {
         return this.ctxMenu != null;
+    }
+
+    private static boolean devAlt;
+
+    private boolean altHeld() {
+        return devAlt || hasAltDown();
+    }
+
+    /** Dev checks: hold/release virtual Alt for Alt+drag crop handles. */
+    public static void devAlt(boolean down) {
+        devAlt = down;
+    }
+
+    /** Dev checks: screen point of a local-space crop handle on the primary layer (axis 0..2, maxSide true=+, false=-). */
+    @Nullable
+    public int[] devCropHandlePoint(int axis, boolean maxSide, double v) {
+        double[] p = this.editor.creatorCropHandlePoint(axis, maxSide, v);
+        return p == null ? null : new int[] { (int) Math.round(p[0]), (int) Math.round(p[1]) };
     }
 
     /** Dev checks: press the left button at a point through the real path; true when a handle drag began. */
