@@ -47,8 +47,8 @@ public final class HologramLightFx {
     public static final int MAX = 8;
     private static final org.slf4j.Logger LOGGER = com.mojang.logging.LogUtils.getLogger();
 
-    /** One recorded light: world (pose) centre, radius in blocks, colour, strength. */
-    private record Light(Vector3f centre, float radius, int color, float strength) {
+    /** One recorded light: world (pose) centre, radius in blocks, colour, strength, animation ordinal and phase. */
+    private record Light(Vector3f centre, float radius, int color, float strength, int anim, float phase) {
     }
 
     private static final List<Light> PENDING = new ArrayList<>();
@@ -147,7 +147,7 @@ public final class HologramLightFx {
     }
 
     /** Records one FAKE light. {@code pose} is the part's camera-relative transform; the light sits at its centre height. */
-    static void submit(HologramLayer layer, Matrix4f pose, float alpha) {
+    static void submit(HologramLayer layer, Matrix4f pose, float alpha, float seconds) {
         if (!collecting || alpha <= 0.01F)
             return;
         Vector3f c = pose.transformPosition(new Vector3f(0.0F, HologramLight.centreY(layer), 0.0F));
@@ -156,8 +156,21 @@ public final class HologramLightFx {
         float level = HologramLight.level(layer);
         if (!(scale > 1.0E-4F) || !Float.isFinite(c.x + c.y + c.z) || level <= 0.0F)
             return;
+        HologramLight.Anim anim = HologramLight.anim(layer);
+        float phase = anim == HologramLight.Anim.NONE ? 0.0F : seconds * HologramLight.speed(layer) * 1.4F;
         PENDING.add(new Light(c, HologramLight.radius(layer) * scale, HologramLight.color(layer),
-                level / 15.0F * 1.4F * alpha));
+                level / 15.0F * 1.4F * alpha, anim.ordinal(), phase));
+    }
+
+    /** Creator live preview for a NORMAL (real) light part before Done places the real minecraft:light block. */
+    static void submitNormalPreview(HologramLayer layer, Matrix4f pose) {
+        if (!collecting)
+            return;
+        Vector3f c = pose.transformPosition(new Vector3f(0.0F, HologramLight.centreY(layer), 0.0F));
+        float level = HologramLight.level(layer);
+        if (!Float.isFinite(c.x + c.y + c.z) || level <= 0.0F)
+            return;
+        PENDING.add(new Light(c, Math.max(1.0F, level + 1.0F), 0xFFF4DC, level / 15.0F * 1.1F, 0, 0.0F));
     }
 
     public static void onRenderLevel(RenderLevelStageEvent event) {
@@ -282,6 +295,7 @@ public final class HologramLightFx {
                     sh.safeGetUniform("LightA" + i).set(0.0F, 0.0F, 0.0F, 0.0F);
                     sh.safeGetUniform("LightB" + i).set(0.0F, 0.0F, 0.0F, 0.0F);
                     sh.safeGetUniform("LightC" + i).set(0.0F, 0.0F, 0.0F, -1.0F);
+                    sh.safeGetUniform("LightD" + i).set(0.0F, 0.0F, 0.0F, 0.0F);
                     continue;
                 }
                 Placed p = placed.get(i);
@@ -296,6 +310,7 @@ public final class HologramLightFx {
                             (float) slot);
                 else
                     sh.safeGetUniform("LightC" + i).set(0.0F, 0.0F, 0.0F, -1.0F);
+                sh.safeGetUniform("LightD" + i).set((float) p.light().anim(), p.light().phase(), 0.0F, 0.0F);
             }
 
             RenderSystem.disableDepthTest();

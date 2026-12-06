@@ -8,6 +8,8 @@ A part can emit light in one of two modes. The settings are props keys (no recor
 | `_ft_ll` | brightness 0-15, default 12 |
 | `_ft_lc` | glow colour `rrggbb` (fake), default `ffd9a0` |
 | `_ft_lr` | glow reach in blocks 1-32 (fake), default level + 1 |
+| `_ft_la` | fake glow animation: absent = steady, `sweep` (Rotate), `prism` (Prism), `disco` (Disco), `rainbow` (Cycle) |
+| `_ft_ls` | fake glow animation speed (-5..5, default 1.0, negative reverses) |
 
 `HologramLayer`'s constructor lifts the light keys out of `props` before the per-kind normalisers (image, model, text) drop unknown keys and merges them back, so they survive every `withContent`/`withProps`. `Kind.LIGHT` must sit before `LENS` (`screenEffect()` is an ordinal test). `HologramLight` holds the pure rules (mode, level, colour, `normalCells`, `cullPad`); `HologramSpec#cullBox` widens by `cullPad` so a glow past the hologram's box is not culled.
 

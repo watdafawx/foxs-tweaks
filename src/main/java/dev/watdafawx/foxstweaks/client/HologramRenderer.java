@@ -732,15 +732,24 @@ public final class HologramRenderer {
         }
         int light = layer.fullbright() ? 0xF000F0 : parentLight;
 
-        // "Emits light" (fake): record the glow; HologramLightFx adds it to the finished frame. Nothing is drawn here.
-        if (dev.watdafawx.foxstweaks.hologram.HologramLight.emits(layer, dev.watdafawx.foxstweaks.hologram.HologramLight.Mode.FAKE)
-                && dev.watdafawx.foxstweaks.Config.hologramFakeLights()) {
-            HologramLightFx.submit(layer, new org.joml.Matrix4f(pose.last().pose())
-                    .translate(offX, offY, offZ)
-                    .rotateY((float) Math.toRadians(lAngleY))
-                    .rotateX((float) Math.toRadians(lAngleX))
-                    .rotateZ((float) Math.toRadians(lAngleZ))
-                    .scale(sx, sy, sz), HologramClient.appearProgress(spec.id()));
+        // "Emits light" (fake, or live Creator preview of a normal light): record the glow; HologramLightFx adds it
+        // to the finished frame. Nothing is drawn here.
+        if (dev.watdafawx.foxstweaks.Config.hologramFakeLights()) {
+            boolean fake = dev.watdafawx.foxstweaks.hologram.HologramLight.emits(layer, dev.watdafawx.foxstweaks.hologram.HologramLight.Mode.FAKE);
+            boolean normalPreview = !fake && spec == HologramClient.previewSpec()
+                    && dev.watdafawx.foxstweaks.hologram.HologramLight.emits(layer, dev.watdafawx.foxstweaks.hologram.HologramLight.Mode.NORMAL);
+            if (fake || normalPreview) {
+                var lightPose = new org.joml.Matrix4f(pose.last().pose())
+                        .translate(offX, offY, offZ)
+                        .rotateY((float) Math.toRadians(lAngleY))
+                        .rotateX((float) Math.toRadians(lAngleX))
+                        .rotateZ((float) Math.toRadians(lAngleZ))
+                        .scale(sx, sy, sz);
+                if (fake)
+                    HologramLightFx.submit(layer, lightPose, HologramClient.appearProgress(spec.id()), (float) (seconds % 3600.0));
+                else
+                    HologramLightFx.submitNormalPreview(layer, lightPose);
+            }
         }
 
         switch (layer.kind()) {

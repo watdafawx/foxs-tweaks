@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.104.0
+
+- **Hologram light updates:**
+  - **Live Creator preview for Normal (real) lights:** `Light (normal)` parts now show a soft warm-white preview glow while you position them and adjust Brightness in the Hologram Creator; pressing Done replaces the preview with the real `minecraft:light` block.
+  - **Fake light animations (works under Iris / shader packs):** added an **Animation** cycler and **Speed** slider (`-5..5`, negative reverses) for Fake hologram lights in the Creator:
+    - **Steady** (default, unchanged)
+    - **Rotate** — twin opposing sweeping beams in the chosen glow colour
+    - **Prism** — rotating rainbow spectral bands across walls and floors
+    - **Disco** — rotating multi-colour crystal-ball spots across the room
+    - **Cycle** — smooth full-room rainbow hue cycle
+    All run in the `AFTER_LEVEL` post-pass with wall occlusion intact, so they work identically with vanilla, Sodium, and Iris shader packs.
+
 ## 1.103.0
 
 - **Enchanting Infuser × Apothic Enchanting redesign:**

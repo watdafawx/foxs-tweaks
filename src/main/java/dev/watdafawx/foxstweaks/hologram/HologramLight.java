@@ -33,25 +33,62 @@ public final class HologramLight {
     public static final String COLOR = "_ft_lc";
     /** Reach of the glow in blocks before the hologram's size (FAKE only; NORMAL reaches {@code level - 1} blocks). */
     public static final String RADIUS = "_ft_lr";
+    /** Animation of a FAKE glow: absent/empty = steady, {@code sweep} = rotating beams, {@code prism} = rotating rainbow bands, {@code disco} = rotating crystal spots, {@code rainbow} = colour cycle. */
+    public static final String ANIM = "_ft_la";
+    /** Speed multiplier for FAKE light animations (-5..5, negative reverses rotation; default 1). */
+    public static final String SPEED = "_ft_ls";
 
     public static final int DEFAULT_LEVEL = 12;
     public static final String DEFAULT_COLOR = "ffd9a0";
     public static final float MIN_RADIUS = 1.0F, MAX_RADIUS = 32.0F;
+    public static final float DEFAULT_SPEED = 1.0F, MIN_SPEED = -5.0F, MAX_SPEED = 5.0F;
     /** Most copies (group x part repeat) the server walks for one part, whatever the config says. */
     private static final int HARD_CELL_LIMIT = 256;
 
     public enum Mode { OFF, NORMAL, FAKE }
 
+    /** FAKE glow animation styles; ordinal matches the shader's {@code LightD.x} selector. */
+    public enum Anim {
+        NONE("", "Steady"),
+        SWEEP("sweep", "Rotate"),
+        PRISM("prism", "Prism"),
+        DISCO("disco", "Disco"),
+        RAINBOW("rainbow", "Cycle");
+
+        public final String key;
+        public final String label;
+
+        Anim(String key, String label) {
+            this.key = key;
+            this.label = label;
+        }
+
+        public static Anim fromKey(String key) {
+            if (key == null || key.isEmpty())
+                return NONE;
+            for (Anim a : values())
+                if (a.key.equals(key))
+                    return a;
+            return NONE;
+        }
+
+        public Anim next() {
+            Anim[] all = values();
+            return all[(ordinal() + 1) % all.length];
+        }
+    }
+
     private HologramLight() {
     }
 
     public static boolean isKey(String key) {
-        return key.startsWith("_ft_l") && (key.equals(MODE) || key.equals(LEVEL) || key.equals(COLOR) || key.equals(RADIUS));
+        return key.startsWith("_ft_l") && (key.equals(MODE) || key.equals(LEVEL) || key.equals(COLOR)
+                || key.equals(RADIUS) || key.equals(ANIM) || key.equals(SPEED));
     }
 
     /** The cleaned light keys of {@code props} (empty when it has none); values that do not parse are dropped. */
     public static Map<String, String> pick(Map<String, String> props) {
-        Map<String, String> out = new HashMap<>(4);
+        Map<String, String> out = new HashMap<>(6);
         String m = props.get(MODE);
         if ("n".equals(m) || "f".equals(m))
             out.put(MODE, m);
@@ -71,6 +108,18 @@ public final class HologramLight {
                 float v = Float.parseFloat(r.trim());
                 if (Float.isFinite(v))
                     out.put(RADIUS, trim(Mth.clamp(v, MIN_RADIUS, MAX_RADIUS)));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        Anim a = Anim.fromKey(props.get(ANIM));
+        if (a != Anim.NONE)
+            out.put(ANIM, a.key);
+        String sp = props.get(SPEED);
+        if (sp != null) {
+            try {
+                float v = Float.parseFloat(sp.trim());
+                if (Float.isFinite(v))
+                    out.put(SPEED, trim(Mth.clamp(v, MIN_SPEED, MAX_SPEED)));
             } catch (NumberFormatException ignored) {
             }
         }
@@ -119,6 +168,22 @@ public final class HologramLight {
             return Integer.parseInt(s, 16) & 0xFFFFFF;
         } catch (NumberFormatException e) {
             return Integer.parseInt(DEFAULT_COLOR, 16);
+        }
+    }
+
+    public static Anim anim(HologramLayer layer) {
+        return Anim.fromKey(layer.props().get(ANIM));
+    }
+
+    public static float speed(HologramLayer layer) {
+        String s = layer.props().get(SPEED);
+        if (s == null)
+            return DEFAULT_SPEED;
+        try {
+            float v = Float.parseFloat(s);
+            return Float.isFinite(v) ? Mth.clamp(v, MIN_SPEED, MAX_SPEED) : DEFAULT_SPEED;
+        } catch (NumberFormatException e) {
+            return DEFAULT_SPEED;
         }
     }
 

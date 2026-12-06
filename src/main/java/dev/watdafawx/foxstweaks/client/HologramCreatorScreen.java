@@ -4330,6 +4330,21 @@ public final class HologramCreatorScreen extends Screen {
                     dev.watdafawx.foxstweaks.hologram.HologramLight.radius(layer),
                     dev.watdafawx.foxstweaks.hologram.HologramLight.MIN_RADIUS, dev.watdafawx.foxstweaks.hologram.HologramLight.MAX_RADIUS,
                     0.5F, "How far the glow reaches, in blocks (scales with the part's size)");
+            var anim = dev.watdafawx.foxstweaks.hologram.HologramLight.anim(layer);
+            chip(g, mx, my, x, y, w, "Animation: " + anim.label, anim != dev.watdafawx.foxstweaks.hologram.HologramLight.Anim.NONE, () -> {
+                this.editor.creatorPushUndo();
+                var next = dev.watdafawx.foxstweaks.hologram.HologramLight.anim(layer).next();
+                setProp(sel, dev.watdafawx.foxstweaks.hologram.HologramLight.ANIM, next.key);
+            }).cyc().tooltip = "Click to cycle. Steady: constant glow. Rotate: twin sweeping beams in the chosen colour. "
+                    + "Prism: rotating rainbow spectral bands across walls and floor. Disco: rotating multi-colour crystal spots. "
+                    + "Cycle: smooth full-room rainbow hue cycle. All work under Iris shader packs.";
+            y += ROW + 2;
+            if (anim != dev.watdafawx.foxstweaks.hologram.HologramLight.Anim.NONE) {
+                y = propSlider(g, mx, my, layer, sel, x, y, w, "Speed", dev.watdafawx.foxstweaks.hologram.HologramLight.SPEED,
+                        dev.watdafawx.foxstweaks.hologram.HologramLight.DEFAULT_SPEED,
+                        dev.watdafawx.foxstweaks.hologram.HologramLight.MIN_SPEED, dev.watdafawx.foxstweaks.hologram.HologramLight.MAX_SPEED,
+                        0.1F, "Rotation / animation speed (negative reverses direction)");
+            }
             y = swatches(g, mx, my, layer, sel, x, y, w, "Glow colour", dev.watdafawx.foxstweaks.hologram.HologramLight.COLOR,
                     dev.watdafawx.foxstweaks.hologram.HologramLight.DEFAULT_COLOR, false, "Colour of the glow (real light blocks are always white)");
         }
