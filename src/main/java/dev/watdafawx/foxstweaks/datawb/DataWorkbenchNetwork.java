@@ -345,6 +345,8 @@ public final class DataWorkbenchNetwork {
         var server = player.server;
         int written = 0;
         java.util.List<String> failed = new java.util.ArrayList<>();
+        boolean all = body.has("all") && body.get("all").getAsBoolean();
+        var dataItems = BotanyPotsMissing.componentCropItems(level);
 
         for (var item : items) {
             String itemId = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item).toString();
@@ -353,6 +355,16 @@ public final class DataWorkbenchNetwork {
             try {
                 if (!BotanyPotsMissing.stillMissing(level, item))
                     continue;
+
+                // Rows marked "own data" / "own hook": a crop keyed by the item id would be wrong, so never write one.
+                String own = BotanyPotsMissing.ownReason(item, dataItems);
+
+                if (own != null) {
+                    if (!all)
+                        failed.add(itemId + " (" + ("data".equals(own) ? "needs per-stack data" : "has its own crop hook") + ")");
+
+                    continue;
+                }
 
                 JsonObject recipe = BotanyPotsMissing.generate(level, stack);
 
