@@ -170,6 +170,7 @@ final class HologramGizmo {
     private Vec3 dragOrigin = Vec3.ZERO;
     private Vec3 dragAxis = Vec3.ZERO;
     private Vec3 initialPlane = Vec3.ZERO;
+    private final Matrix4f worldToParent = new Matrix4f();
     private double lastAngle;
     private double angleSum;
 
@@ -382,7 +383,10 @@ final class HologramGizmo {
         double e = r.dot(w0);
         double denom = a * c - b * b;
         if (Math.abs(denom) < 1.0E-6)
-            return 0.0;
+            return Double.NaN;
+        double tRay = (a * e - b * d) / denom;
+        if (tRay <= 0.05)
+            return Double.NaN; // grazing ray crossed behind the camera: ignore instead of flipping sign
         return (b * e - c * d) / denom;
     }
 
@@ -715,7 +719,8 @@ final class HologramGizmo {
         this.dragOrigin = ctx.center();
         this.dragAxis = ctx.axisDir(this.cropAxis);
         this.cropAxisSpan = ctx.axisSpan(this.cropAxis);
-        this.initialParam = axisParameter(mouseX, mouseY, screenW, screenH);
+        double p0 = axisParameter(mouseX, mouseY, screenW, screenH);
+        this.initialParam = Double.isFinite(p0) ? p0 : 0.0;
         this.cropStart = ctx.crop;
         this.cropStartPlane = this.cropMaxSide ? ctx.crop.max(this.cropAxis) : ctx.crop.min(this.cropAxis);
         this.cropCurPlane = this.cropStartPlane;
@@ -730,7 +735,10 @@ final class HologramGizmo {
     void updateCropDrag(double mouseX, double mouseY, int screenW, int screenH, boolean fine, CropTarget target) {
         if (!this.cropDragging)
             return;
-        double worldDelta = axisParameter(mouseX, mouseY, screenW, screenH) - this.initialParam;
+        double param = axisParameter(mouseX, mouseY, screenW, screenH);
+        if (!Double.isFinite(param))
+            return;
+        double worldDelta = param - this.initialParam;
         double fracDelta = worldDelta / Math.max(0.05, this.cropAxisSpan);
         double raw = this.cropStartPlane + fracDelta;
         double snap = fine ? 0.01 : (1.0 / 16.0);
@@ -741,6 +749,7 @@ final class HologramGizmo {
     }
 
     boolean beginDrag(double mouseX, double mouseY, int screenW, int screenH, Vec3 center,
+                      @Nullable Matrix4f parentToWorld,
                       float offsetX, float offsetY, float offsetZ,
                       float yaw, float pitch, float roll, float scale) {
         if (this.mode == Mode.OFF)
@@ -756,9 +765,13 @@ final class HologramGizmo {
         this.initialMouseY = mouseY;
         this.dragOrigin = center;
         this.dragAxis = hit == 3 ? ray(screenW * 0.5, screenH * 0.5, screenW, screenH) : axisVec(hit);
-        this.initialParam = axisParameter(mouseX, mouseY, screenW, screenH);
+        double p0 = axisParameter(mouseX, mouseY, screenW, screenH);
+        this.initialParam = Double.isFinite(p0) ? p0 : 0.0;
         Vec3 planeHit = intersectPlane(mouseX, mouseY, screenW, screenH, this.dragOrigin, this.dragAxis);
         this.initialPlane = planeHit != null ? planeHit : this.dragOrigin;
+        this.worldToParent.identity();
+        if (parentToWorld != null && Math.abs(parentToWorld.determinant()) > 1.0E-6F)
+            parentToWorld.invert(this.worldToParent);
         this.lastAngle = 0.0;
         this.angleSum = 0.0;
 
@@ -803,14 +816,20 @@ final class HologramGizmo {
                             Math.rint(delta.z / snap) * snap);
                 }
             } else {
-                double dist = axisParameter(mouseX, mouseY, screenW, screenH) - this.initialParam;
+                double param = axisParameter(mouseX, mouseY, screenW, screenH);
+                if (!Double.isFinite(param))
+                    return;
+                double dist = param - this.initialParam;
                 if (snap > 0.0)
                     dist = Math.rint(dist / snap) * snap;
                 delta = this.dragAxis.scale(dist);
             }
-            this.curOffsetX = Mth.clamp((float) (this.startOffsetX + delta.x), -16.0F, 16.0F);
-            this.curOffsetY = Mth.clamp((float) (this.startOffsetY + delta.y), -16.0F, 16.0F);
-            this.curOffsetZ = Mth.clamp((float) (this.startOffsetZ + delta.z), -16.0F, 16.0F);
+            // Convert the world-space drag delta into the target's parent space (root / group rotation & scale)
+            // so dragging +X/+Z always moves the part in the direction of the arrow even when rotated (e.g. yaw 180).
+            Vector3f local = this.worldToParent.transformDirection((float) delta.x, (float) delta.y, (float) delta.z, new Vector3f());
+            this.curOffsetX = Mth.clamp(this.startOffsetX + local.x, -16.0F, 16.0F);
+            this.curOffsetY = Mth.clamp(this.startOffsetY + local.y, -16.0F, 16.0F);
+            this.curOffsetZ = Mth.clamp(this.startOffsetZ + local.z, -16.0F, 16.0F);
             target.setOffset(this.curOffsetX, this.curOffsetY, this.curOffsetZ);
         } else if (this.mode == Mode.ROTATE) {
             Vec3 hit = intersectPlane(mouseX, mouseY, screenW, screenH, this.dragOrigin, this.dragAxis);
@@ -852,7 +871,10 @@ final class HologramGizmo {
             if (this.dragAxisIndex == 3) {
                 factor = Math.exp(((mouseX - this.initialMouseX) + (this.initialMouseY - mouseY)) / 100.0);
             } else {
-                double delta = axisParameter(mouseX, mouseY, screenW, screenH) - this.initialParam;
+                double param = axisParameter(mouseX, mouseY, screenW, screenH);
+                if (!Double.isFinite(param))
+                    return;
+                double delta = param - this.initialParam;
                 factor = Math.max(0.05, 1.0 + delta / Math.max(0.5, handleLength(this.startScale)));
             }
             double next = this.startScale * factor;

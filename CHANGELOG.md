@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.104.1
+
+- **Hologram Creator gizmo fix:** fixed X and Z Move handles dragging in the opposite (or swapped) direction whenever the hologram root or parent group was rotated (e.g. `yaw = 180°`) or scaled, by converting world-space drag deltas into the target's parent space. Also guarded axis ray projection against behind-camera grazing-angle sign flips.
+
 ## 1.104.0
 
 - **Hologram light updates:**

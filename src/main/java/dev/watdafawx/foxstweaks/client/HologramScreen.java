@@ -2679,7 +2679,7 @@ public class HologramScreen extends Screen {
                 return true;
             }
         }
-        if (!this.gizmo.beginDrag(mx, my, w, h, gizmoCenter(),
+        if (!this.gizmo.beginDrag(mx, my, w, h, gizmoCenter(), gizmoParentToWorld(),
                 (float) getTargetOffsetX(), (float) getTargetOffsetY(), (float) getTargetOffsetZ(),
                 (float) getTargetYaw(), (float) getTargetPitch(), (float) getTargetRoll(),
                 (float) getTargetScale()))
@@ -2687,6 +2687,28 @@ public class HologramScreen extends Screen {
         pushUndo();
         multiBegin();
         return true;
+    }
+
+    /**
+     * Parent-to-world transform of the current gizmo Move target: ROOT offsets live in world space (identity),
+     * GROUP offsets live in root space, and LAYER offsets live in group (or root) space.
+     */
+    private Matrix4f gizmoParentToWorld() {
+        if (this.targetKind == TargetKind.ROOT)
+            return new Matrix4f();
+        HologramSpec spec = buildSpec();
+        Matrix4f m = spec.rootMatrix(Minecraft.getInstance().level, 1.0F);
+        if (m == null)
+            m = spec.rootMatrix();
+        if (this.targetKind == TargetKind.LAYER) {
+            HologramLayer l = currentLayer();
+            if (l != null) {
+                HologramGroup g = spec.groupById(l.groupId());
+                if (g != null)
+                    m.mul(HologramSpec.groupMatrix(g));
+            }
+        }
+        return m;
     }
 
     /** How many items (parts and groups) edits and handles act on: 1 for a single part, group or the whole hologram. */
