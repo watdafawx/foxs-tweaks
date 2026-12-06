@@ -1,5 +1,60 @@
 # Changelog
 
+## 1.100.0
+
+- Holograms can give light. Two ways, both in the Creator:
+  - **Light** part (Add ▸ Light tile): an invisible part that only lights its surroundings. It follows the hologram's position and size like any part, and shows nothing in the world.
+  - **Emits light** section on every other part (block, text, picture, model, mob, ...): turn any part into a light.
+- Two modes, per part:
+  - **Normal**: real light. The server places vanilla light blocks (level = Brightness 0-15) in empty air at the part's spot, so the area is lit and mobs cannot spawn there. Applied when you press Done; removed again when the part moves, is edited, switched off or the hologram is deleted. A real block in the way is never replaced (a free neighbour is used). Follows the part's saved position only, not animation.
+  - **Fake**: a coloured glow on the nearby surfaces, drawn on screens only. Nothing in the world changes, so mobs spawn as usual and the light level does not change. Colour, Reach and Brightness sliders. It follows animation. It is a screen effect: it works with Sodium, and with Iris packs under the same switch as the screen effects. The glow is **blocked by walls** like real light: surfaces behind solid opaque blocks (stone, planks, closed doors...) stay dark, while glass, doorways, leaves, slabs and open doors let it through, and it fades softly round corners and through openings. Walls are read from the world on the client (a small flood fill around each light, redone only when the light or nearby blocks change).
+- New settings: `hologramLightsEnabled` (server, on) is the kill switch for Normal lights, `hologramLightMaxPerHologram` (server, 16) caps light blocks per hologram, `hologramFakeLights` (client, on) turns the glow off. Old saves load unchanged.
+- **Crop a hologram part.** Every geometry part (blocks, block entities, structures, 3D models, entities, items) and flat images/text/videos now has an optional local-space crop box (`0%` to `100%` along X, Y and Z, or X and Y on flat pictures and text). It follows the part's rotation, scale, stretch, spin and animations, leaves uncropped parts and old saves untouched, and works with Sodium and Iris shader packs.
+  - **Creator drawer:** new collapsible **CROP** section with an On/Off toggle (keeps your bounds when toggled off), Reset, per-axis min/max sliders (drag, scroll or double-click to type), and a **Cap cut** toggle on blocks that fills sliced faces with the clipped block texture instead of leaving a hollow cut.
+  - **World handles:** hold **Alt** and drag a handle along any axis to slide that crop plane directly in the world (`+` handle = max side, `-` handle or **Alt+Shift** on `+` = min side; snaps in 1/16-block pixel steps, Ctrl for fine). Shows the crop wireframe with the active face highlighted and undoes in one step.
+- **Seven new screen effects** for holograms (Creator > Add > Screen effects):
+  - **Heat shimmer**: rising heat waves for lava and forges (styles waves, forge).
+  - **Underwater caustics**: blue-green tint with moving light bands (pool, deep).
+  - **Night vision**: green night vision with grain, vignette, scanlines and bloom, or a thermal-camera palette (night, thermal).
+  - **Rain on glass**: raindrops that run down and flip the picture, with a light blur (drizzle, downpour).
+  - **Hex shield dome**: a sphere with a hex grid, rim glow, a pulse ripple, and a bright line where it meets the ground and walls (hex, energy).
+  - **Lightning flash**: a whiteout flash that decays and returns every few seconds, optional storm gloom and bolts (flash, storm).
+  - **VHS / anaglyph**: tape tracking noise, colour bleed and a jitter line, or red-cyan 3D (vhs, anaglyph).
+  All keep the per-part sliders, work under Iris, and never touch geometry in front of them or behind walls. The limit of 4
+  effects on screen at once still applies.
+- **One grouped picker** replaces the screen-effect button grid. Click "Screen effects" under the add cards to see all 18
+  effects in four groups (Lens & distortion, Colour & glass, Glitch & retro, Impact & energy), each with an icon, a name
+  and a one-line description, plus a search box (name, description, group, style).
+- Saved holograms are unaffected (new kinds only append). An older build skips the new effects.
+- Reduced per-frame CPU overhead across the hologram renderer, especially when many holograms are loaded or off-screen (culled hologram pass ~61% faster, 48-hologram scenes ~20% faster, empty pass ~63% faster).
+- Cached static hologram bounding boxes, render-distance scale factors, and parsed layer settings (blocks, items, images, models, screen effects, procedural/pixel FX, and motion paths) instead of recomputing them every frame.
+- Expanded caches for baked text signs, procedural circles, and PixelFX sprite sheets so scenes with more than a handful of distinct signs or effects stop thrashing and re-baking every frame.
+- Skipped redundant per-frame NBT/state comparisons on entity and block-entity holograms, and avoided idle client/server tick scans when no holograms use appear-radius, particles, or active asset transfers.
+- Eliminated per-frame temporary vector, matrix, list, and off-heap buffer allocations across hologram rendering, animations, tinting, text signs, screen effects, and structures.
+- **Enchanting Infuser + Apothic Enchanting**: the Infuser can now do Apothic's infusion recipes (budding amethyst, infused shelves, tomes...). A mode button on the Infuser's screen switches to an Infuse panel with Eterna / Quanta / Arcana sliders in the Raven table's look. Drag them to the recipe's range (a coloured line under each bar shows it), check the preview and press Infuse. It costs the same XP as Apothic's table plus 3 lapis from your inventory (`infuserLapisCost`). The bookshelf button goes back to following the shelves.
+  - The slider values are saved on the Infuser itself, so they survive leaving and restarting.
+  - `infuserStatCap` (server): `FREE` (default) lets the sliders go anywhere from 0 to 100, like the Raven table (Eterna still capped by Max Eterna). `SHELVES` only lets you dial down from what the shelves give.
+  - JEI and EMI list the Infuser for infusion recipes, and their "+" puts the input in the Infuser and sets the sliders to the recipe's minimums.
+  - With Apothic, the Infuser also offers modded enchantments outside its tag (`infuserMoreEnchantments`). Treasure ones need a treasure shelf nearby, curses are off by default (`infuserCurses`).
+  - Fixes the Infuser's empty enchantment list after coming back from a recipe viewer, and a divide-by-zero crash with enchantments that have no cost.
+- **Mekanism**: the Atomic Disassembler and Meka-Tool can be enchanted (Infuser, anvil, table) again: `mekanismToolsEnchantable` (on).
+- **Remove these jars** if your pack has them, Fox's Tweaks replaces both: `infuserapothcompat-1.3.6.jar` and `mekanism-enchanting-infuser-compat-1.0.0.jar`.
+- **Data Workbench Tags tab picks the target tag for you.** Open a tag by item with the box empty (or click **Pick for me**) and the workbench fills in the best tag: one the related items already share, an existing tag named like the item (plural or singular, never a near-duplicate), or a new `c:<folder>/<name>` that follows the pack's own pattern. If it has no real evidence it leaves the box empty instead of guessing.
+  - **Candidate chips:** up to five ranked targets under the box, each showing its member count (or "new") and, on hover, why. Click one to use it. A live line says whether the typed tag exists, how many members it has and how many of your ticked items are already in it, and offers the existing tag when you typed a near-duplicate of it.
+  - **Smarter ticks:** items that clearly belong are ticked for you and marked "Auto"; **Uncheck auto (N)** undoes them all in one click, and your own ticks are never overridden. Items of a different kind (an Olive Door next to the Olive food) are dimmed, left unticked and say why. Nothing is written until you press Add.
+  - Works by item and by tag, for items and blocks. Replace in recipes is unchanged.
+- Data Workbench, Market tab: sell any item, not only plants. A new *Plants | Any item* button searches the whole item registry (food, tools, blocks, buckets...), paged 100 rows at a time as you scroll, with *Unsold | All | Sold* views (All lists unsold first, then what the market already sells, marked Sold). Auto category files non-plants under Other. New *Held* button finds the item in your hand; in Any item the inspected item's name is pre-filled in the search and listed first. Plants stays the default and works as before.
+- Hologram editor camera: Shift still flies the camera down, but not while the cursor is over a gizmo handle or a panel, during a drag, or after one with Shift still held (it stays the fine-step key until released). Q also goes down.
+- Right click empties plain search boxes only (subclassed boxes from other mods keep their own behaviour).
+
+**Fixed**
+
+- Server crash when a Data Workbench edit reloaded a slow pack: the Workbench now reads `max-tick-time` from server.properties, turns Auto reload off and warns when the watchdog is set, and several edits made close together share one batched reload.
+
+## 1.99.1
+
+- Hologram screen effects retry the depth copy with `glCopyTexSubImage2D` when the depth blit fails, so they draw on setups where 1.99.0 drew nothing. Client only.
+
 ## 1.99.0
 
 - Eight new hologram screen effects, in the Creator's Screen effects grid. Like the gravity lens they change the

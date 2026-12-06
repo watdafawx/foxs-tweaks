@@ -1,1 +1,0 @@
-- Hologram editor camera: Shift still flies the camera down, but not while the cursor is over a gizmo handle or a panel, during a drag, or after one with Shift still held (it stays the fine-step key until released). Q also goes down.

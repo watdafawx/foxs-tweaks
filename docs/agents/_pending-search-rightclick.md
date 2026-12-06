@@ -1,1 +1,0 @@
-- Right click empties plain search boxes only (subclassed boxes from other mods keep their own behaviour).
