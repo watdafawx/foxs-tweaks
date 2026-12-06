@@ -63,6 +63,12 @@ public final class SearchAssist {
         return looksLikeSearch(label(box.getMessage())) || looksLikeSearch(label(hint)) || looksLikeSearch(boxClass);
     }
 
+    /** Right click empties a search box (as in JEI). Ignores the autocomplete switch and skip lists. */
+    public static boolean clearsOnRightClick(EditBox box, Component hint) {
+        return looksLikeSearch(label(box.getMessage())) || looksLikeSearch(label(hint))
+                || looksLikeSearch(boxChain(box.getClass()));
+    }
+
     /** The EditBox's class and parents up to EditBox, so subclasses of skipped boxes match too. */
     private static String boxChain(Class<?> c) {
         StringBuilder sb = new StringBuilder();

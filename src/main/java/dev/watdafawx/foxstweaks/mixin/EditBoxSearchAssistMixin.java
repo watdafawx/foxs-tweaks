@@ -83,6 +83,20 @@ public abstract class EditBoxSearchAssistMixin extends AbstractWidget {
         foxstweaks$didYouMean = search && !newText.isEmpty() ? SearchVocab.correct(newText) : null;
     }
 
+    /** Right click on a search box empties it and focuses it, like JEI and EMI. */
+    @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true, require = 0)
+    private void foxstweaks$rightClickClear(double mx, double my, int button, CallbackInfoReturnable<Boolean> cir) {
+        if (button != 1 || !this.active || !this.visible || !isMouseOver(mx, my)
+                || !SearchAssist.clearsOnRightClick((EditBox) (Object) this, hint)) {
+            return;
+        }
+        if (!getValue().isEmpty()) {
+            setValue("");
+        }
+        setFocused(true);
+        cir.setReturnValue(true);
+    }
+
     @Inject(method = "keyPressed", at = @At("HEAD"), cancellable = true, require = 0)
     private void foxstweaks$tab(int key, int scancode, int modifiers, CallbackInfoReturnable<Boolean> cir) {
         if (key != 258 || (modifiers & 1) != 0 || !canConsumeInput()) {

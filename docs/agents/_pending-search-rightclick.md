@@ -1,0 +1,1 @@
+- Right click empties any search box (ours and other mods'), like JEI and EMI. Autocomplete switch not needed.

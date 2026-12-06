@@ -454,7 +454,7 @@ public class HologramPickerScreen extends Screen {
         this.pvH = Mth.clamp((panelH - 90) * 40 / 100, 56, 130);
         this.nameCache.clear();
 
-        this.search = new EditBox(this.font, this.midX + 5, this.searchY + 4, this.searchW - 24, 10, Component.literal("Query"));
+        this.search = new EditBox(this.font, this.midX + 5, this.searchY + 4, this.searchW - 24, 10, Component.literal("Search query"));
         this.search.setBordered(false);
         this.search.setTextColor(TEXT);
         this.search.setMaxLength(80);
