@@ -1507,7 +1507,7 @@ public class HologramScreen extends Screen {
         return new Vec3(v.x, v.y, v.z);
     }
 
-    /** World position of a part's pivot: its model centre pushed through the root, its group and its own pose. */
+    /** World position of a part's pivot: its visible model centre pushed through the root, its group and its own pose. */
     private static Vec3 layerCenter(HologramSpec spec, Matrix4f root, HologramLayer l) {
         Matrix4f m = new Matrix4f(root);
         Vector3f v = new Vector3f(0.0F, 0.5F, 0.0F);
@@ -1515,23 +1515,68 @@ public class HologramScreen extends Screen {
         if (g != null)
             m.mul(HologramSpec.groupMatrix(g));
         m.mul(HologramSpec.layerMatrix(l));
-        if (l.kind() == HologramLayer.Kind.PARTICLE)
+        float bx0 = -0.5F, by0 = 0.0F, bz0 = -0.5F, bx1 = 0.5F, by1 = 1.0F, bz1 = 0.5F;
+        boolean hasBox = false;
+        if (l.kind() == HologramLayer.Kind.PARTICLE) {
             v.set(0.0F, 0.0F, 0.0F);
-        else if (l.kind() == HologramLayer.Kind.STRUCTURE)
-            v.set(0.0F, HologramStructure.dimensions(l.data())[1] * 0.5F, 0.0F);
-        else if (l.kind() == HologramLayer.Kind.IMAGE && l.image().billboard() == HologramImage.Billboard.FIXED)
-            v.set(0.0F, l.image().heightFor(l.id()) * 0.5F, 0.0F);
-        else if (l.kind() == HologramLayer.Kind.PIXEL)
+        } else if (l.kind() == HologramLayer.Kind.BLOCK) {
+            float[] fb = net.neoforged.fml.ModList.get().isLoaded("immersive_furniture")
+                    ? dev.watdafawx.foxstweaks.compat.ImmersiveFurnitureCompat.layerLocalBounds(l)
+                    : null;
+            if (fb != null) {
+                bx0 = fb[0]; by0 = fb[1]; bz0 = fb[2];
+                bx1 = fb[3]; by1 = fb[4]; bz1 = fb[5];
+            }
+            hasBox = true;
+        } else if (l.kind() == HologramLayer.Kind.STRUCTURE) {
+            int[] d = HologramStructure.dimensions(l.data());
+            bx0 = -d[0] * 0.5F; bx1 = d[0] * 0.5F;
+            by0 = 0.0F; by1 = d[1];
+            bz0 = -d[2] * 0.5F; bz1 = d[2] * 0.5F;
+            hasBox = true;
+        } else if (l.kind() == HologramLayer.Kind.IMAGE && l.image().billboard() == HologramImage.Billboard.FIXED) {
+            float iw = l.image().width(), ih = l.image().heightFor(l.id());
+            bx0 = -iw * 0.5F; bx1 = iw * 0.5F;
+            by0 = 0.0F; by1 = ih;
+            bz0 = 0.0F; bz1 = 0.0F;
+            hasBox = true;
+        } else if (l.kind() == HologramLayer.Kind.PIXEL) {
             v.set(0.0F, HologramPixel.height(l) * 0.5F, 0.0F);
-        else if (l.kind() == HologramLayer.Kind.FX)
+        } else if (l.kind() == HologramLayer.Kind.FX) {
             v.set(0.0F, HologramProcedural.height(l) * 0.5F, 0.0F);
-        else if (l.kind() == HologramLayer.Kind.CIRCLE)
+        } else if (l.kind() == HologramLayer.Kind.CIRCLE) {
             v.set(0.0F, 0.05F, 0.0F);
-        else if (l.kind() == HologramLayer.Kind.TEXT)
-            v.set(0.0F, HologramTextRenderer.height(l) * 0.5F, 0.0F);
-        else if (l.kind() == HologramLayer.Kind.MODEL) {
+        } else if (l.kind() == HologramLayer.Kind.TEXT) {
+            float[] tb = HologramTextRenderer.localBounds(l);
+            bx0 = tb[0]; by0 = tb[1]; bz0 = tb[2];
+            bx1 = tb[3]; by1 = tb[4]; bz1 = tb[5];
+            hasBox = true;
+        } else if (l.kind() == HologramLayer.Kind.MODEL) {
             float mh = l.model().height() > 0.0F ? l.model().height() : HologramModels.nativeHeight(l.id());
-            v.set(0.0F, Math.max(0.5F, mh) * 0.5F, 0.0F);
+            float h = Math.max(0.5F, mh);
+            bx0 = -0.5F; bx1 = 0.5F;
+            by0 = 0.0F; by1 = h;
+            bz0 = -0.5F; bz1 = 0.5F;
+            hasBox = true;
+        } else if (HologramCrop.supports(l.kind())) {
+            hasBox = true;
+        }
+        if (hasBox) {
+            HologramCrop crop = l.crop();
+            if (crop.isActiveFor(l.kind())) {
+                float cx0 = Mth.lerp(crop.minX(), bx0, bx1);
+                float cx1 = Mth.lerp(crop.maxX(), bx0, bx1);
+                float cy0 = Mth.lerp(crop.minY(), by0, by1);
+                float cy1 = Mth.lerp(crop.maxY(), by0, by1);
+                bx0 = cx0; bx1 = cx1;
+                by0 = cy0; by1 = cy1;
+                if (!HologramCrop.is2D(l.kind())) {
+                    float cz0 = Mth.lerp(crop.minZ(), bz0, bz1);
+                    float cz1 = Mth.lerp(crop.maxZ(), bz0, bz1);
+                    bz0 = cz0; bz1 = cz1;
+                }
+            }
+            v.set((bx0 + bx1) * 0.5F, (by0 + by1) * 0.5F, (bz0 + bz1) * 0.5F);
         }
         m.transformPosition(v);
         return new Vec3(v.x, v.y, v.z);
