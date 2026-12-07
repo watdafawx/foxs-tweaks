@@ -37,7 +37,7 @@ import java.util.WeakHashMap;
 /**
  * Optional Create integration for holograms on contraptions:
  * <ul>
- *   <li>Auto-captures world holograms sitting on or inside a contraption when it assembles.</li>
+ *   <li>Re-attaches holograms that were explicitly attached to a contraption before it disassembled (never auto-captures unrelated world holograms).</li>
  *   <li>Tracks live {@link AbstractContraptionEntity} instances per level in O(1) maps (no entity scans per frame).</li>
  *   <li>Bakes position and rotation back into world space when the contraption disassembles.</li>
  *   <li>Supports trains via {@code (trainId, carriageIndex)} so holograms survive chunk reloads and portals.</li>
@@ -205,12 +205,17 @@ public final class CreateHologramCompat {
 
     /**
      * Called from {@code CreateContraptionMixin} at the head of {@code Contraption#removeBlocksFromWorld}
-     * before blocks are removed from the world. Finds unattached world holograms that belong to this
-     * contraption and stages them for {@link #onEntityCreated}.
+     * before blocks are removed from the world. Re-attaches only holograms that were explicitly attached to
+     * this contraption before it disassembled (tracked in {@link ContraptionHomes}) and have not been moved
+     * since; unrelated world holograms are never auto-captured.
      */
     public static void onAssemble(ServerLevel level, Contraption contraption, BlockPos offset) {
         Map<BlockPos, StructureBlockInfo> blocks = contraption.getBlocks();
         if (blocks == null || blocks.isEmpty() || contraption.anchor == null)
+            return;
+
+        ContraptionHomes homes = ContraptionHomes.get(level);
+        if (homes.isEmpty())
             return;
 
         HologramData data = HologramData.get(level);
@@ -219,24 +224,16 @@ public final class CreateHologramCompat {
 
         BlockPos origin = contraption.anchor.offset(offset);
         List<PendingCapture> captured = null;
-        ContraptionHomes homes = ContraptionHomes.get(level);
 
         for (HologramSpec spec : data.all()) {
             if (spec.isAttached() || spec.isContraptionAttached())
                 continue;
 
-            // Effective world block the hologram sits in (respecting root offset).
-            BlockPos effWorld = BlockPos.containing(
-                    spec.pos().getX() + 0.5 + spec.offsetX(),
-                    spec.pos().getY() + 0.5 + spec.offsetY(),
-                    spec.pos().getZ() + 0.5 + spec.offsetZ());
-
-            // A hologram that came off a contraption goes back on when the block it rode on is in this one and
-            // nobody moved it since, however far it floats from the blocks (a sign high over a train roof).
-            ContraptionHomes.Home home = homes.isEmpty() ? null : homes.get(spec.id());
+            // Only re-attach holograms that came off a contraption and haven't been moved since.
+            ContraptionHomes.Home home = homes.get(spec.id());
             boolean returning = home != null && home.placedAt().equals(spec.pos())
                     && blocks.containsKey(home.block().subtract(origin));
-            if (!returning && !belongsToContraption(level, blocks, origin, effWorld, spec.pos()))
+            if (!returning)
                 continue;
 
             BlockPos localPos = spec.pos().subtract(origin);
@@ -248,45 +245,6 @@ public final class CreateHologramCompat {
         if (captured != null && !captured.isEmpty()) {
             PENDING.put(contraption, captured);
         }
-    }
-
-    /**
-     * Safe capture rule:
-     * <ul>
-     *   <li>Inside: hologram's block (or effective offset block) is in {@code blocks} -> capture.</li>
-     *   <li>On top: hologram sits in air directly above a contraption block -> capture.</li>
-     *   <li>On side/underside: hologram sits in air adjacent to a contraption block AND is NOT resting
-     *       on a stationary solid block below -> capture (so floor-standing holograms next to a
-     *       contraption are never stolen).</li>
-     * </ul>
-     */
-    private static boolean belongsToContraption(ServerLevel level, Map<BlockPos, StructureBlockInfo> blocks,
-                                                BlockPos origin, BlockPos effWorld, BlockPos anchorWorld) {
-        if (blocks.containsKey(effWorld.subtract(origin)) || blocks.containsKey(anchorWorld.subtract(origin)))
-            return true;
-
-        // Check effWorld (same as anchorWorld when offset is zero).
-        BlockPos local = effWorld.subtract(origin);
-        if (blocks.containsKey(local.below()))
-            return true;
-
-        // Adjacent to any other face, only if not supported by a stationary solid block underneath.
-        boolean adjacent = false;
-        for (Direction dir : Direction.values()) {
-            if (dir == Direction.DOWN)
-                continue;
-            if (blocks.containsKey(local.relative(dir))) {
-                adjacent = true;
-                break;
-            }
-        }
-        if (!adjacent)
-            return false;
-
-        BlockPos belowWorld = effWorld.below();
-        BlockState belowState = level.getBlockState(belowWorld);
-        // If standing on a stationary solid block not part of this contraption, leave it in the world.
-        return !belowState.isSolidRender(level, belowWorld);
     }
 
     /**
@@ -543,6 +501,7 @@ public final class CreateHologramCompat {
 
     /** Manually detaches a contraption-attached hologram at its live world pose. */
     static HologramSpec detachLive(ServerLevel level, HologramSpec spec) {
+        ContraptionHomes.get(level).remove(spec.id());
         HologramContraption ref = spec.contraption();
         if (ref == null)
             return spec;

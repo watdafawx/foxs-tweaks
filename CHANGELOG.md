@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.106.4
+
+- **Create contraptions — no auto-capture of unattached holograms:** assembling a Create contraption or train no longer grabs unrelated world holograms sitting on or next to it. Only holograms explicitly attached by a player (and remembered across disassemble/reassemble via `ContraptionHomes`) attach to contraptions, and manually detaching clears that record so they stay detached.
+
 ## 1.106.3
 
 - **Hologram Creator — gizmo center on cropped & Immersive Furniture parts:** `HologramScreen.layerCenter()` now centers the Move / Turn / Size / Ctrl+drag Stretch handles on the visible cropped bounds (and Immersive Furniture's real multi-block bounds) instead of staying stuck at the uncropped 1×1×1 base corner.
