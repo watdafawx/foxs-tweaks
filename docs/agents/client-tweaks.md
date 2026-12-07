@@ -87,3 +87,29 @@ list and crashes. `TrashSlotGuiHandlerMixin` `@Inject`s `TrashSlotGuiHandler.onS
 (cancellable, by string target, `require = 0`) and skips drawing when the open container menu has no
 slots - a screen with no slots has nothing to trash. No config: it is three lines of crash guard, not a
 feature. Client.
+
+### Functional Storage drawer display culling (`client/compat/DrawerDisplayCulling`, `mixin/FunctionalStorageDrawerCullingMixin`, `mixin/FunctionalStorageFluidDrawerCullingMixin`)
+
+Sodium's `SodiumWorldRenderer#renderBlockEntities` iterates block entities per visible 16x16x16 chunk
+section without NeoForge's per-block-entity frustum check (`ClientHooks#isBlockEntityRendererVisible`),
+so drawers behind the camera in the player's own or a grazing section still run full `BaseDrawerRenderer`
+/ `FluidDrawerRenderer` work (items, counts, upgrades, fluids — 35.7% of render thread in spark profile
+`tlFuOaltD0`). Both mixins `@Inject` at `HEAD` of the typed `render(...)` methods (by string target,
+`remap = false`, `@Coerce BlockEntity`, `require = 0`, no Functional Storage compile dep) and skip when
+`DrawerDisplayCulling.shouldSkip(tile)` returns true:
+
+- **Frustum**: reuses `LevelRenderer#getFrustum()` (the active camera's un-shifted `cullingFrustum` or
+  debug `capturedFrustum`) against the drawer block box padded by `0.125` on all sides (covering the
+  `-0.03125` front offset and protruding 3D item/upgrade models).
+- **Conservative backface**: resolves the drawer's outward display normal from `tile.getBlockState()`
+  (`Drawer.FACING_HORIZONTAL_CUSTOM` `"subfacing"`, covering all 6 directions including custom `UP`/`DOWN`,
+  else `RotatableBlock.FACING_HORIZONTAL`, else `ControllableDrawerTile#getFacingDirection()` via cached
+  `MethodHandle`, fail-open if unknown) and skips only when the active camera (`getMainCamera().getPosition()`)
+  is at least `0.125` blocks behind the block's center plane (`0.625` blocks behind the front face plane)
+  along `-facing`.
+- **Guards**: skips culling (fails open) for non-world renders (`tile.getLevel() != mc.level`: GUI/ISTER,
+  Ponder, Create contraptions), Fox's Tweaks holograms (`HologramRenderer.isRenderingBlockEntity()`), and
+  Iris shadow pass (`IrisShadowPass.active()`). Drawer block models, collision, and interactions are untouched.
+- Against Functional Storage 1.21.1-1.5.8 + Sodium 0.8.13. Client section. Toggle: `drawerDisplayCulling`
+  (`performance` section). Dev check: `build.bat runDrawerCullingCheck` (run on rig; `run-drawer-cull/`,
+  needs `functionalstorage`, `titanium`, `sodium` in `mods/`).

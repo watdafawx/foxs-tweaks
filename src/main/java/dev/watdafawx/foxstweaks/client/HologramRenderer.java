@@ -1239,13 +1239,24 @@ public final class HologramRenderer {
         return normal.dot(-centre.x, -centre.y, -centre.z) < 0.0F;
     }
 
+    private static boolean renderingBlockEntity;
+
+    /** True while a hologram is directly invoking a {@code BlockEntityRenderer} on its cached virtual BE. */
+    public static boolean isRenderingBlockEntity() {
+        return renderingBlockEntity;
+    }
+
     @SuppressWarnings({ "unchecked", "rawtypes" })
     private static void renderBlockEntity(PoseStack pose, MultiBufferSource buffer, BlockEntity entity,
                                           net.minecraft.client.renderer.blockentity.BlockEntityRenderer renderer,
                                           float partialTick, int light) {
+        boolean prev = renderingBlockEntity;
+        renderingBlockEntity = true;
         try {
             renderer.render(entity, partialTick, pose, buffer, light, OverlayTexture.NO_OVERLAY);
         } catch (Throwable ignored) {
+        } finally {
+            renderingBlockEntity = prev;
         }
     }
 

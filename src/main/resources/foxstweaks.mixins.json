@@ -80,6 +80,8 @@
     "EntityRenderProfilerMixin",
     "FtbChunksMapOverlayMixin",
     "FtbSidebarTooltipFlushMixin",
+    "FunctionalStorageDrawerCullingMixin",
+    "FunctionalStorageFluidDrawerCullingMixin",
     "GpuShiftClassifierMixin",
     "GuiGraphicsTooltipInvoker",
     "GuideMeHotkeyMixin",

@@ -97,6 +97,15 @@ neoForge {
             systemProperty 'foxstweaks.grillingCheck', 'true'
         }
 
+        // Dev-only check of Functional Storage drawer display culling (client/dev/DrawerCullingCheck): flat world,
+        // drawers in front/behind/away/custom UP+DOWN + third-person + mutation toggle. Put functionalstorage,
+        // titanium and sodium jars in run-drawer-cull/mods first. Writes run-drawer-cull/foxstweaks-drawer-cull-check.txt.
+        drawerCullingCheck {
+            client()
+            gameDirectory = file('run-drawer-cull')
+            systemProperty 'foxstweaks.drawerCullingCheck', 'true'
+        }
+
         // Dev-only end-to-end check of the Data Workbench (client/dev/DataWorkbenchCheck): Botany Pots crop editor, pot
         // growth, KubeJS/world outputs, override + restore, key/command/inventory, layout at GUI 2-4. Needs botanypots,
         // bookshelf, prickle (+ kubejs, rhino, architectury) in run-datawb/mods. Writes run-datawb/foxstweaks-datawb-check.txt.

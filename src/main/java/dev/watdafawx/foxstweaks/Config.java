@@ -526,6 +526,17 @@ public final class Config {
                     "Client-side only. Does nothing without AE2 and EMI.")
             .define("ae2EmiQuickFill", true);
 
+    public static final ModConfigSpec.BooleanValue DRAWER_DISPLAY_CULLING = BUILDER
+            .comment(
+                    "Skip drawing Functional Storage drawer displays (items, counts, upgrades, fluids) when the",
+                    "drawer is outside the active camera view or its front face points away from the camera.",
+                    "With Sodium, block entities are culled only by 16x16x16 chunk section, so drawers behind",
+                    "the camera in the same or a grazing section still render all of their items and upgrades.",
+                    "",
+                    "Drawer blocks, lighting and interactions are untouched. Client-side only. Does nothing",
+                    "without Functional Storage.")
+            .define("drawerDisplayCulling", true);
+
     static {
         BUILDER.pop();
     }

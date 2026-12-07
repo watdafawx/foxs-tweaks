@@ -168,6 +168,10 @@ public class FoxsTweaks {
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.grillingCheck") && ModList.get().isLoaded("kaleidoscope_grilling"))
             dev.watdafawx.foxstweaks.client.dev.GrillingCheck.install();
 
+        // Dev-only check for Functional Storage drawer display culling; `build.bat runDrawerCullingCheck` sets it.
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.drawerCullingCheck") && ModList.get().isLoaded("functionalstorage"))
+            dev.watdafawx.foxstweaks.client.dev.DrawerCullingCheck.install();
+
         // Dev-only end-to-end check of the Data Workbench; `build.bat runDataWorkbenchCheck` sets the property.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.dataWorkbenchCheck") && ModList.get().isLoaded("botanypots"))
             dev.watdafawx.foxstweaks.client.dev.DataWorkbenchCheck.install();
