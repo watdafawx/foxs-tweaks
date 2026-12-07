@@ -934,8 +934,10 @@ public final class HologramCreatorScreen extends Screen {
         if (this.replaceFirstOnAdd) {
             this.replaceFirstOnAdd = false;
             if (layers.size() >= 2 && layers.get(0).kind() == HologramLayer.Kind.BLOCK && layers.get(0).effects().isEmpty()) {
+                boolean hadGroup = this.editor.creatorSelectedGroup() != null;
                 this.editor.creatorRemoveLayer(0);
-                this.editor.creatorSelectLayer(this.editor.creatorLayers().size() - 1);
+                if (!hadGroup)
+                    this.editor.creatorSelectLayer(this.editor.creatorLayers().size() - 1);
             }
         }
 
@@ -2167,6 +2169,7 @@ public final class HologramCreatorScreen extends Screen {
                     closeFxPicker();
                     putPart(HologramLayer.screenFx(k, HologramLens.styles(k).getFirst(), Map.of(), 0.5F), replace);
                 } else {
+                    this.replaceFirstOnAdd = replace;
                     this.editor.creatorGrab(this);
                 }
             }

@@ -219,6 +219,7 @@ public class HologramScreen extends Screen {
         this.targetKind = TargetKind.LAYER;
         this.selectedLayer = 0;
         this.selectedGroupId = null;
+        this.cachedSpec = null;
         syncPickerToSelection();
     }
 
@@ -1466,7 +1467,7 @@ public class HologramScreen extends Screen {
     // ---------------------------------------------------------------- world center & spec building
 
     private Vec3 targetWorldCenter() {
-        HologramSpec spec = buildSpec();
+        HologramSpec spec = previewSpec();
         Matrix4f m = spec.rootMatrix(Minecraft.getInstance().level, 1.0F);
         if (m == null)
             m = spec.rootMatrix();
@@ -1522,7 +1523,7 @@ public class HologramScreen extends Screen {
         pruneMulti();
         if (this.multi.isEmpty() && this.multiGroups.isEmpty())
             return targetWorldCenter();
-        HologramSpec spec = buildSpec();
+        HologramSpec spec = previewSpec();
         Matrix4f root = spec.rootMatrix(Minecraft.getInstance().level, 1.0F);
         if (root == null)
             root = spec.rootMatrix();
@@ -1560,14 +1561,24 @@ public class HologramScreen extends Screen {
         return Math.max(min, Math.min(max, value));
     }
 
+    @Nullable
+    private HologramSpec cachedSpec;
+
+    /** Last built spec snapshot (kept fresh by {@link #buildSpec()}); avoids rebuilding every frame in render queries. */
+    private HologramSpec previewSpec() {
+        return this.cachedSpec != null ? this.cachedSpec : buildSpec();
+    }
+
     private HologramSpec buildSpec() {
-        return new HologramSpec(this.id, this.pos,
+        HologramSpec spec = new HologramSpec(this.id, this.pos,
                 this.rootOffsetX, this.rootOffsetY, this.rootOffsetZ,
                 this.rootYaw, this.rootPitch, this.rootRoll, this.rootScale,
                 true, this.renderDistance, this.owner, this.ownerName,
                 this.appearRadius, this.appearSeconds, this.appearStyle,
                 this.groups, this.layers, this.timeline, this.attach, this.path,
                 this.attach == null ? this.initialSpec.contraption() : null, this.bounds);
+        this.cachedSpec = spec;
+        return spec;
     }
 
     @Nullable
@@ -2673,7 +2684,7 @@ public class HologramScreen extends Screen {
         HologramLayer l = currentLayer();
         if (l == null || l.locked() || !HologramCrop.supports(l.kind()))
             return null;
-        HologramSpec spec = buildSpec();
+        HologramSpec spec = previewSpec();
         Matrix4f m = spec.rootMatrix(Minecraft.getInstance().level, 1.0F);
         if (m == null)
             m = spec.rootMatrix();
@@ -2751,7 +2762,7 @@ public class HologramScreen extends Screen {
     private Matrix4f gizmoParentToWorld() {
         if (this.targetKind == TargetKind.ROOT)
             return new Matrix4f();
-        HologramSpec spec = buildSpec();
+        HologramSpec spec = previewSpec();
         Matrix4f m = spec.rootMatrix(Minecraft.getInstance().level, 1.0F);
         if (m == null)
             m = spec.rootMatrix();
@@ -3052,7 +3063,10 @@ public class HologramScreen extends Screen {
         if (HologramClient.previewAnchored() || this.layers.isEmpty())
             return -1;
         var level = Minecraft.getInstance().level;
-        HologramSpec spec = buildSpec();
+        HologramSpec spec = previewSpec();
+        Matrix4f root = spec.rootMatrix(level, 1.0F);
+        if (root == null)
+            return -1;
         Vec3 cam = HologramRenderer.lastCamera();
         Vec3 end = cam.add(HologramGizmo.pickDirection(mx, my, w, h).scale(512.0));
         int best = -1;
@@ -3065,8 +3079,7 @@ public class HologramScreen extends Screen {
                 continue;
             if (this.soloGroupId != null && !this.soloGroupId.equals(l.groupId()))
                 continue;
-            final int idx = i;
-            AABB box = spec.partBox(level, 1.0F, k -> k == idx);
+            AABB box = spec.layerBox(root, i);
             if (box == null)
                 continue;
             box = box.inflate(0.03);

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.105.2
+
+- **Hologram Creator — Grab replaces starter block:** picking **Grab from world** on a brand-new hologram now automatically removes the wand's initial clicked-block placeholder (just like the other start cards) and keeps your newly grabbed group selected.
+- **Hologram Creator stutter fix:** cached the live `HologramSpec` snapshot in `HologramScreen` (eliminating 5 full spec rebuilds + layer-list copies per frame) and switched hover-picking (`creatorPickPart`) from $O(N^2)$ `partBox` scans to $O(N)$ via `HologramSpec#layerBox`, removing frame stutters on multi-part holograms.
+
 ## 1.105.1
 
 - **Hologram Grab HUD clarity:** top bar now displays all three grab modes side by side (`[4/Tab] Single | Structure | Area->Parts`) with the active mode highlighted, and the bottom hint names `Structure / Area->Parts`.

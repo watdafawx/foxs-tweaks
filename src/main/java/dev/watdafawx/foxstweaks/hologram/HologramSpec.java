@@ -452,6 +452,14 @@ public record HologramSpec(
         return root == null ? null : boxForRoot(root, which);
     }
 
+    /** O(1) bounding box for a single layer using a precomputed {@code root} matrix (avoids O(N^2) picking). */
+    @Nullable
+    public AABB layerBox(Matrix4f root, int layerIndex) {
+        if (layerIndex < 0 || layerIndex >= this.layers.size())
+            return null;
+        return boxForRange(root, layerIndex, layerIndex + 1, null);
+    }
+
     private AABB boxForRoot(Matrix4f root) {
         AABB box = boxForRoot(root, i -> true);
         if (box == null) {
@@ -496,15 +504,20 @@ public record HologramSpec(
 
     @Nullable
     private AABB boxForRoot(Matrix4f root, java.util.function.IntPredicate which) {
+        return boxForRange(root, 0, this.layers.size(), which);
+    }
+
+    @Nullable
+    private AABB boxForRange(Matrix4f root, int from, int to, @Nullable java.util.function.IntPredicate which) {
         double allMinX = Double.POSITIVE_INFINITY, allMinY = Double.POSITIVE_INFINITY, allMinZ = Double.POSITIVE_INFINITY;
         double allMaxX = Double.NEGATIVE_INFINITY, allMaxY = Double.NEGATIVE_INFINITY, allMaxZ = Double.NEGATIVE_INFINITY;
         boolean any = false;
         Vector3f tmp = new Vector3f();
         Matrix4f m = new Matrix4f();
 
-        for (int li = 0, ln = this.layers.size(); li < ln; li++) {
+        for (int li = from; li < to; li++) {
             HologramLayer layer = this.layers.get(li);
-            if (!layer.visible() || !which.test(li))
+            if (!layer.visible() || (which != null && !which.test(li)))
                 continue;
             HologramGroup grp = groupById(layer.groupId());
             if (grp != null && !grp.visible())
