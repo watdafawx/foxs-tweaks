@@ -4,6 +4,7 @@ import dev.watdafawx.foxstweaks.hologram.HologramAnim;
 import dev.watdafawx.foxstweaks.hologram.HologramGroup;
 import dev.watdafawx.foxstweaks.hologram.HologramImage;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
+import dev.watdafawx.foxstweaks.hologram.HologramLight;
 import dev.watdafawx.foxstweaks.hologram.HologramModelSettings;
 import dev.watdafawx.foxstweaks.hologram.HologramNetwork;
 import dev.watdafawx.foxstweaks.hologram.HologramPick;
@@ -120,6 +121,9 @@ public final class HologramClient {
                 return;
             AABB raw = this.spec.box();
             AABB cull = this.spec.bounds().apply(raw);
+            float glow = HologramLight.cullPad(this.spec);
+            if (glow > 0.0F)
+                cull = cull.inflate(glow);
             if (this.hasPath)
                 cull = this.spec.path().expand(cull);
             AABB frustum = cull;

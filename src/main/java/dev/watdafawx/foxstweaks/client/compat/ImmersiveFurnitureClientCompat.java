@@ -24,6 +24,9 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -124,11 +127,10 @@ public final class ImmersiveFurnitureClientCompat {
         }
     };
 
-    public static boolean render(BlockState state, @Nullable BlockEntity be, @Nullable CompoundTag dataTag,
-                                 PoseStack pose, MultiBufferSource out, int light) {
+    @Nullable
+    private static FurnitureData resolveData(BlockState state, @Nullable BlockEntity be, @Nullable CompoundTag dataTag) {
         if (!(state.getBlock() instanceof BaseFurnitureBlock block))
-            return false;
-
+            return null;
         Minecraft mc = Minecraft.getInstance();
         FurnitureData data = null;
         if (be instanceof FurnitureBlockEntity fbe)
@@ -154,6 +156,81 @@ public final class ImmersiveFurnitureClientCompat {
         }
         if (data == null && mc.level != null)
             data = block.getData(state, mc.level, BlockPos.ZERO);
+        return data;
+    }
+
+    /**
+     * Exact mesh bounds of an Immersive Furniture piece in block-corner space (matching the pose passed to
+     * {@link #render}), including its {@code FACING} rotation and sub-block offset. Returns {@code null} when
+     * the furniture data is not loaded yet.
+     */
+    @Nullable
+    public static float[] blockBounds(BlockState state, @Nullable BlockEntity be, @Nullable CompoundTag dataTag) {
+        FurnitureData data = resolveData(state, be, dataTag);
+        if (data == null)
+            return null;
+        AABB mb = data.meshBoundingBox();
+        if (mb == null)
+            return null;
+        float x0 = (float) (mb.minX / 16.0), y0 = (float) (mb.minY / 16.0), z0 = (float) (mb.minZ / 16.0);
+        float x1 = (float) (mb.maxX / 16.0), y1 = (float) (mb.maxY / 16.0), z1 = (float) (mb.maxZ / 16.0);
+
+        float ox = 0.0F, oy = 0.0F, oz = 0.0F;
+        if (be instanceof FurnitureOffsetHolder h) {
+            ox = h.getSubOffsetX() / 16.0F - 0.5F;
+            oy = h.getSubOffsetY() / 16.0F - 0.5F;
+            oz = h.getSubOffsetZ() / 16.0F - 0.5F;
+        } else if (dataTag != null && dataTag.contains("SubOffsetX")) {
+            ox = dataTag.getInt("SubOffsetX") / 16.0F - 0.5F;
+            oy = dataTag.getInt("SubOffsetY") / 16.0F - 0.5F;
+            oz = dataTag.getInt("SubOffsetZ") / 16.0F - 0.5F;
+        }
+
+        Matrix4f m = new Matrix4f();
+        if (ox != 0.0F || oy != 0.0F || oz != 0.0F)
+            m.translate(ox, oy, oz);
+        if (state.hasProperty(BaseFurnitureBlock.FACING)) {
+            Direction facing = state.getValue(BaseFurnitureBlock.FACING);
+            float yRot = -facing.getOpposite().toYRot();
+            m.translate(0.5F, 0.5F, 0.5F);
+            m.rotate(Axis.YP.rotationDegrees(yRot));
+            m.translate(-0.5F, -0.5F, -0.5F);
+        }
+
+        float minX = Float.POSITIVE_INFINITY, minY = Float.POSITIVE_INFINITY, minZ = Float.POSITIVE_INFINITY;
+        float maxX = Float.NEGATIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY, maxZ = Float.NEGATIVE_INFINITY;
+        Vector3f p = new Vector3f();
+        for (int ix = 0; ix < 2; ix++) {
+            float x = ix == 0 ? x0 : x1;
+            for (int iy = 0; iy < 2; iy++) {
+                float y = iy == 0 ? y0 : y1;
+                for (int iz = 0; iz < 2; iz++) {
+                    float z = iz == 0 ? z0 : z1;
+                    m.transformPosition(p.set(x, y, z));
+                    if (p.x < minX) minX = p.x;
+                    if (p.y < minY) minY = p.y;
+                    if (p.z < minZ) minZ = p.z;
+                    if (p.x > maxX) maxX = p.x;
+                    if (p.y > maxY) maxY = p.y;
+                    if (p.z > maxZ) maxZ = p.z;
+                }
+            }
+        }
+        if (!Float.isFinite(minX + minY + minZ + maxX + maxY + maxZ))
+            return null;
+        if (maxX - minX < 1.0E-4F) maxX = minX + 0.01F;
+        if (maxY - minY < 1.0E-4F) maxY = minY + 0.01F;
+        if (maxZ - minZ < 1.0E-4F) maxZ = minZ + 0.01F;
+        return new float[] { minX, minY, minZ, maxX, maxY, maxZ };
+    }
+
+    public static boolean render(BlockState state, @Nullable BlockEntity be, @Nullable CompoundTag dataTag,
+                                 PoseStack pose, MultiBufferSource out, int light) {
+        if (!(state.getBlock() instanceof BaseFurnitureBlock))
+            return false;
+
+        Minecraft mc = Minecraft.getInstance();
+        FurnitureData data = resolveData(state, be, dataTag);
         if (data == null)
             return true; // Still fetching from server; suppress blank fallback model.
 

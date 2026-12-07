@@ -1085,6 +1085,28 @@ public class HologramScreen extends Screen {
             });
             return;
         }
+        if (this.gizmo.isStretchDragging()) {
+            this.gizmo.updateStretchDrag(mouseX, mouseY, this.width, this.height, hasShiftDown(), (axis, value) -> {
+                if (this.targetKind == TargetKind.LAYER) {
+                    updateCurrentLayer(l -> l.withStretch(
+                            axis == 0 ? value : l.stretchX(),
+                            axis == 1 ? value : l.stretchY(),
+                            axis == 2 ? value : l.stretchZ()));
+                    refresh();
+                } else if (this.targetKind == TargetKind.GROUP && this.selectedGroupId != null) {
+                    int gi = indexOfGroup(this.selectedGroupId);
+                    if (gi >= 0) {
+                        HologramGroup gr = this.groups.get(gi);
+                        this.groups.set(gi, gr.withStretch(
+                                axis == 0 ? value : gr.stretchX(),
+                                axis == 1 ? value : gr.stretchY(),
+                                axis == 2 ? value : gr.stretchZ()));
+                        refresh();
+                    }
+                }
+            });
+            return;
+        }
         this.gizmo.updateDrag(mouseX, mouseY, this.width, this.height,
                 1.0F, hasShiftDown(), new HologramGizmo.Target() {
                     @Override
@@ -2655,11 +2677,16 @@ public class HologramScreen extends Screen {
     }
 
     void creatorGizmoRender(GuiGraphics g, net.minecraft.client.gui.Font font, int mx, int my, int w, int h) {
-        creatorGizmoRender(g, font, mx, my, w, h, false, false);
+        creatorGizmoRender(g, font, mx, my, w, h, false, false, false);
     }
 
     void creatorGizmoRender(GuiGraphics g, net.minecraft.client.gui.Font font, int mx, int my, int w, int h,
                             boolean altHeld, boolean shiftHeld) {
+        creatorGizmoRender(g, font, mx, my, w, h, altHeld, shiftHeld, false);
+    }
+
+    void creatorGizmoRender(GuiGraphics g, net.minecraft.client.gui.Font font, int mx, int my, int w, int h,
+                            boolean altHeld, boolean shiftHeld, boolean ctrlHeld) {
         if (HologramClient.previewAnchored())
             return;
         if (creatorPrimaryLocked()) { // a locked part shows no handles, so none can be hovered either
@@ -2667,7 +2694,46 @@ public class HologramScreen extends Screen {
             return;
         }
         this.gizmo.render(g, font, mx, my, w, h, gizmoCenter(), (float) getTargetScale(),
-                primaryCropContext(), altHeld, shiftHeld);
+                primaryCropContext(), primaryStretchContext(), altHeld, shiftHeld, ctrlHeld);
+    }
+
+    /** True when the current editor target is an unlocked layer or group that supports per-axis stretch. */
+    boolean creatorTargetSupportsStretch() {
+        if (this.targetKind == TargetKind.LAYER) {
+            HologramLayer l = currentLayer();
+            return l != null && !l.locked();
+        }
+        return this.targetKind == TargetKind.GROUP && currentGroup() != null;
+    }
+
+    @Nullable
+    private HologramGizmo.StretchContext primaryStretchContext() {
+        if (this.targetKind == TargetKind.LAYER) {
+            HologramLayer l = currentLayer();
+            if (l == null || l.locked())
+                return null;
+            HologramSpec spec = previewSpec();
+            Matrix4f m = spec.rootMatrix(Minecraft.getInstance().level, 1.0F);
+            if (m == null)
+                m = spec.rootMatrix();
+            HologramGroup g = spec.groupById(l.groupId());
+            if (g != null)
+                m.mul(HologramSpec.groupMatrix(g));
+            m.mul(HologramSpec.layerMatrix(l));
+            return new HologramGizmo.StretchContext(m, gizmoCenter(), l.stretchX(), l.stretchY(), l.stretchZ());
+        }
+        if (this.targetKind == TargetKind.GROUP) {
+            HologramGroup g = currentGroup();
+            if (g == null)
+                return null;
+            HologramSpec spec = previewSpec();
+            Matrix4f m = spec.rootMatrix(Minecraft.getInstance().level, 1.0F);
+            if (m == null)
+                m = spec.rootMatrix();
+            m.mul(HologramSpec.groupMatrix(g));
+            return new HologramGizmo.StretchContext(m, gizmoCenter(), g.stretchX(), g.stretchY(), g.stretchZ());
+        }
+        return null;
     }
 
     /** True when the current editor target is an unlocked layer that supports cropping. */
@@ -2698,6 +2764,19 @@ public class HologramScreen extends Screen {
 
     private float[] localBoundsForCrop(HologramLayer l) {
         return switch (l.kind()) {
+            case BLOCK -> {
+                if (net.neoforged.fml.ModList.get().isLoaded("immersive_furniture")) {
+                    BlockState state = HologramStates.resolve(l.id(), l.props());
+                    if (state != null
+                            && dev.watdafawx.foxstweaks.client.compat.ImmersiveFurnitureClientCompat.isFurniture(state)) {
+                        float[] fb = dev.watdafawx.foxstweaks.client.compat.ImmersiveFurnitureClientCompat.blockBounds(
+                                state, null, l.data());
+                        if (fb != null)
+                            yield new float[] { fb[0] - 0.5F, fb[1], fb[2] - 0.5F, fb[3] - 0.5F, fb[4], fb[5] - 0.5F };
+                    }
+                }
+                yield new float[] { -0.5F, 0.0F, -0.5F, 0.5F, 1.0F, 0.5F };
+            }
             case STRUCTURE -> {
                 int[] d = HologramStructure.dimensions(l.data());
                 yield new float[] { -d[0] * 0.5F, 0.0F, -d[2] * 0.5F, d[0] * 0.5F, d[1], d[2] * 0.5F };
@@ -2731,16 +2810,26 @@ public class HologramScreen extends Screen {
 
     /** Starts a handle drag at the mouse; true (with one undo step pushed) when a handle was hit. */
     boolean creatorGizmoBegin(double mx, double my, int w, int h) {
-        return creatorGizmoBegin(mx, my, w, h, false, false);
+        return creatorGizmoBegin(mx, my, w, h, false, false, false);
     }
 
-    /** Starts a handle drag (or Alt+drag crop plane drag) at the mouse; pushes one undo step on hit. */
     boolean creatorGizmoBegin(double mx, double my, int w, int h, boolean altHeld, boolean shiftHeld) {
+        return creatorGizmoBegin(mx, my, w, h, altHeld, shiftHeld, false);
+    }
+
+    /** Starts a handle drag (Alt+drag crop or Ctrl+drag stretch) at the mouse; pushes one undo step on hit. */
+    boolean creatorGizmoBegin(double mx, double my, int w, int h, boolean altHeld, boolean shiftHeld, boolean ctrlHeld) {
         if (HologramClient.previewAnchored() || creatorPrimaryLocked())
             return false;
         if (altHeld) {
             HologramGizmo.CropContext ctx = primaryCropContext();
             if (ctx != null && this.gizmo.beginCropDrag(mx, my, w, h, ctx, (float) getTargetScale(), shiftHeld)) {
+                pushUndo();
+                return true;
+            }
+        } else if (ctrlHeld) {
+            HologramGizmo.StretchContext ctx = primaryStretchContext();
+            if (ctx != null && this.gizmo.beginStretchDrag(mx, my, w, h, ctx, (float) getTargetScale())) {
                 pushUndo();
                 return true;
             }
@@ -2964,7 +3053,7 @@ public class HologramScreen extends Screen {
     void creatorGizmoDrag(double mx, double my) {
         if (this.gizmo.isDragging()) {
             gizmoUpdate(mx, my);
-            if (!this.gizmo.isCropDragging())
+            if (!this.gizmo.isCropDragging() && !this.gizmo.isStretchDragging())
                 tlAutoKey();
         }
     }

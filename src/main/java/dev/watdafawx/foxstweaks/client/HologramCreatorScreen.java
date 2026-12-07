@@ -554,6 +554,7 @@ public final class HologramCreatorScreen extends Screen {
                     new Shortcut("1 / 2 / 3", "Move / Turn / Size handles; the lit one again hides them"),
                     new Shortcut("Drag a handle", "Change that value in the world"),
                     new Shortcut("Alt+drag a handle", "Move that axis crop plane (- handle or Alt+Shift: min side)"),
+                    new Shortcut("Ctrl+drag a handle", "Stretch that local axis (Ctrl+Shift: unsnapped)"),
                     new Shortcut("Esc while dragging", "Cancel the drag"))),
             new ShortcutGroup("Camera", List.of(
                     new Shortcut("W A S D", "Fly the editor camera"),
@@ -966,7 +967,8 @@ public final class HologramCreatorScreen extends Screen {
                 layoutDock();
             this.panelBottom = this.drawerSide ? this.height - 8 : this.dockY - 4;
             g.enableScissor(this.leftX + this.leftW, this.panelTop, this.rightW > 0 ? this.rightX : this.width, this.dockY);
-            this.editor.creatorGizmoRender(g, this.font, mx, my, this.width, this.height, altHeld(), devShift || hasShiftDown());
+            this.editor.creatorGizmoRender(g, this.font, mx, my, this.width, this.height,
+                    altHeld(), devShift || hasShiftDown(), hasControlDown());
             g.flush();
             g.disableScissor();
         }
@@ -989,12 +991,13 @@ public final class HologramCreatorScreen extends Screen {
             HologramGizmo.Mode gm = this.editor.creatorGizmoMode();
             String lead = gm == HologramGizmo.Mode.OFF ? "1-3: handles" : "Drag handles: " + gm.label.toLowerCase(Locale.ROOT);
             boolean canCrop = gm != HologramGizmo.Mode.OFF && this.editor.creatorTargetSupportsCrop();
-            String cropHint = canCrop ? " · Alt+drag: crop" : "";
-            String hint = lead + cropHint + " · drag world: look · WASD: fly · scroll: zoom · F: frame";
+            boolean canStretch = gm != HologramGizmo.Mode.OFF && this.editor.creatorTargetSupportsStretch();
+            String modHint = (canCrop ? " · Alt+drag: crop" : "") + (canStretch ? " · Ctrl+drag: stretch" : "");
+            String hint = lead + modHint + " · drag world: look · WASD: fly · scroll: zoom · F: frame";
             if (this.font.width(hint) > midR - midL)
-                hint = lead + cropHint + " · drag: look · WASD · F: frame";
+                hint = lead + modHint + " · drag: look · WASD · F: frame";
             if (this.font.width(hint) > midR - midL)
-                hint = lead + cropHint;
+                hint = lead + modHint;
             if (this.font.width(hint) > midR - midL)
                 hint = lead;
             int hw = this.font.width(hint);
@@ -7000,7 +7003,8 @@ public final class HologramCreatorScreen extends Screen {
         }
         if (insidePanels(mx, my))
             return true;
-        if (button == 0 && this.editor.creatorGizmoBegin(mx, my, this.width, this.height, altHeld(), devShift || hasShiftDown()))
+        if (button == 0 && this.editor.creatorGizmoBegin(mx, my, this.width, this.height,
+                altHeld(), devShift || hasShiftDown(), hasControlDown()))
             return true;
         if (button == 0 && !gizmoCovered(mx, my)) {
             // Released without moving, this picks the part under the mouse; moved, it is the camera look it always was.

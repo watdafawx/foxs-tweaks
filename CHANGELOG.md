@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.106.1
+
+- **Hologram fake light culling fix:** restored `HologramLight.cullPad` inflation in `HologramClient.SpecMeta.ensureStaticBoxes()` so static holograms emitting fake light are no longer frustum-culled the moment their small origin box leaves the camera view while their glow still lights nearby surfaces.
+- **Immersive Furniture multi-block crop bounds:** `HologramRenderer` and the Creator's crop gizmo now use `FurnitureData.meshBoundingBox()` (with `FACING` rotation and `SubOffset`) instead of a hardcoded 1×1×1 block box, so tall/wide Immersive Furniture pieces can be cropped across their full dimensions.
+- **Hologram Creator — Ctrl+drag gizmo stretch:** holding **Ctrl** while dragging any gizmo handle now switches to local **W / H / D** stretch axes for unlocked parts and groups (`0.1×..8.0×`, `0.05×` snap, **Ctrl+Shift** for unsnapped), with live readout and undo support.
+
 ## 1.106.0
 
 - **Functional Storage drawer display culling (`performance.drawerDisplayCulling`, on by default):** skips rendering Functional Storage drawer displays (items, counts, upgrades, fluids) when the drawer is outside the active camera frustum or its display face points away from the active camera. Fixes Sodium's section-level block-entity pass rendering behind-camera drawers in the player's own or grazing 16×16×16 chunk sections while preserving custom `UP`/`DOWN` facings, third-person/camera mods, holograms, Iris shadow pass, and drawer block interactions. Client-side only; optional-mod safe.

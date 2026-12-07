@@ -807,9 +807,18 @@ public final class HologramRenderer {
                     }
                 }
                 if (immersiveFurniture || hasFluid || ber != null) {
-                    MultiBufferSource dynOut = cropped
-                            ? ClippingBuffer.begin(out, pose.last().pose(), crop, 0.0F, 0.0F, 0.0F, 1.0F, 1.0F, 1.0F, false)
-                            : out;
+                    MultiBufferSource dynOut = out;
+                    if (cropped) {
+                        float[] fb = immersiveFurniture
+                                ? dev.watdafawx.foxstweaks.client.compat.ImmersiveFurnitureClientCompat.blockBounds(
+                                        state, be, layer.data())
+                                : null;
+                        dynOut = fb != null
+                                ? ClippingBuffer.begin(out, pose.last().pose(), crop,
+                                        fb[0], fb[1], fb[2], fb[3], fb[4], fb[5], false)
+                                : ClippingBuffer.begin(out, pose.last().pose(), crop,
+                                        0.0F, 0.0F, 0.0F, 1.0F, 1.0F, 1.0F, false);
+                    }
                     try {
                         if (immersiveFurniture) {
                             dev.watdafawx.foxstweaks.client.compat.ImmersiveFurnitureClientCompat.render(

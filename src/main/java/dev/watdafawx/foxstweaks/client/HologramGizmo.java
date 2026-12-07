@@ -78,6 +78,26 @@ final class HologramGizmo {
         }
     }
 
+    /** Local-to-world frame and current stretch of the primary selected part or group, for Ctrl-drag stretch handles. */
+    record StretchContext(
+            Matrix4f localToWorld,
+            Vec3 center,
+            float stretchX, float stretchY, float stretchZ
+    ) {
+        Vec3 axisDir(int axis) {
+            Vector3f v = axis == 0 ? new Vector3f(1.0F, 0.0F, 0.0F)
+                    : axis == 1 ? new Vector3f(0.0F, 1.0F, 0.0F)
+                    : new Vector3f(0.0F, 0.0F, 1.0F);
+            this.localToWorld.transformDirection(v);
+            double len = v.length();
+            return len > 1.0E-5 ? new Vec3(v.x / len, v.y / len, v.z / len) : axisVec(axis);
+        }
+
+        float stretch(int axis) {
+            return axis == 0 ? this.stretchX : axis == 1 ? this.stretchY : this.stretchZ;
+        }
+    }
+
     private static final int[] AXIS_COLORS = {
             0xFFFF5566, // X - red
             0xFF66E877, // Y - green
@@ -93,6 +113,7 @@ final class HologramGizmo {
     private static final int CROP_FACE_CROSS = 0xAAFFEC9B;
     private static final int HOT_COLOR = 0xFFFFEC9B;
     private static final String[] AXIS_LABELS = { "X", "Y", "Z" };
+    private static final String[] STRETCH_LABELS = { "W", "H", "D" };
 
     /**
      * Where the handles must not be drawn or grabbed: under a panel, the bar, the dock or outside the part of the
@@ -187,6 +208,13 @@ final class HologramGizmo {
     private float cropCurPlane;
     private HologramCrop cropStart = HologramCrop.NONE;
 
+    // Ctrl-drag per-axis stretch state.
+    private boolean stretchDragging;
+    private int stretchAxis;
+    private float stretchStart = 1.0F;
+    private float stretchCur = 1.0F;
+    private float stretchStartScale = 1.0F;
+
     void setClip(@Nullable Clip clip) {
         this.clip = clip;
     }
@@ -210,6 +238,7 @@ final class HologramGizmo {
         this.dragAxisIndex = -1;
         this.hoverAxisIndex = -1;
         this.cropDragging = false;
+        this.stretchDragging = false;
     }
 
     /** True when the mouse was over a handle the last time the handles were drawn (a click would grab it). */
@@ -245,6 +274,10 @@ final class HologramGizmo {
         if (this.cropDragging) {
             return "Crop " + AXIS_LABELS[this.cropAxis] + (this.cropMaxSide ? " max " : " min ")
                     + formatPct(this.cropCurPlane);
+        }
+        if (this.stretchDragging) {
+            return "Stretch " + STRETCH_LABELS[this.stretchAxis] + " "
+                    + String.format(java.util.Locale.ROOT, "%.2f×", this.stretchCur);
         }
         if (this.dragAxisIndex < 0)
             return null;
@@ -283,16 +316,21 @@ final class HologramGizmo {
     }
 
     boolean isDragging() {
-        return this.dragAxisIndex >= 0 || this.cropDragging;
+        return this.dragAxisIndex >= 0 || this.cropDragging || this.stretchDragging;
     }
 
     boolean isCropDragging() {
         return this.cropDragging;
     }
 
+    boolean isStretchDragging() {
+        return this.stretchDragging;
+    }
+
     void cancelDrag() {
         this.dragAxisIndex = -1;
         this.cropDragging = false;
+        this.stretchDragging = false;
     }
 
     /** Dev checks: screen point of a local-space crop handle (+side or -side along axis 0..2). */
@@ -461,11 +499,17 @@ final class HologramGizmo {
 
     void render(GuiGraphics graphics, Font font, int mouseX, int mouseY, int screenW, int screenH,
                 Vec3 center, float scale) {
-        render(graphics, font, mouseX, mouseY, screenW, screenH, center, scale, null, false, false);
+        render(graphics, font, mouseX, mouseY, screenW, screenH, center, scale, null, null, false, false, false);
     }
 
     void render(GuiGraphics graphics, Font font, int mouseX, int mouseY, int screenW, int screenH,
                 Vec3 center, float scale, @Nullable CropContext cropCtx, boolean altHeld, boolean shiftHeld) {
+        render(graphics, font, mouseX, mouseY, screenW, screenH, center, scale, cropCtx, null, altHeld, shiftHeld, false);
+    }
+
+    void render(GuiGraphics graphics, Font font, int mouseX, int mouseY, int screenW, int screenH,
+                Vec3 center, float scale, @Nullable CropContext cropCtx, @Nullable StretchContext stretchCtx,
+                boolean altHeld, boolean shiftHeld, boolean ctrlHeld) {
         boolean cropMode = cropCtx != null && this.mode != Mode.OFF && (altHeld || this.cropDragging);
         if (cropCtx != null && (cropCtx.crop.isActive() || cropMode)) {
             int hlAxis = -1;
@@ -491,6 +535,12 @@ final class HologramGizmo {
 
         if (cropMode) {
             renderCropHandles(graphics, font, mouseX, mouseY, screenW, screenH, cropCtx, scale, shiftHeld);
+            return;
+        }
+
+        boolean stretchMode = stretchCtx != null && ((ctrlHeld && this.dragAxisIndex < 0) || this.stretchDragging);
+        if (stretchMode) {
+            renderStretchHandles(graphics, font, mouseX, mouseY, screenW, screenH, stretchCtx, scale);
             return;
         }
 
@@ -701,6 +751,92 @@ final class HologramGizmo {
                 continue;
             graphics.fill(x - 1, y - 1, x + 2, y + 2, color);
         }
+    }
+
+    private void buildStretchHandles(StretchContext ctx, float scale, int screenW, int screenH) {
+        this.segments.clear();
+        double len = handleLength(scale);
+        Vec3 c = ctx.center();
+        for (int axis = 0; axis < 3; axis++) {
+            Vec3 d = ctx.axisDir(axis);
+            addSegment(c, c.add(d.scale(len)), axis, screenW, screenH);
+        }
+    }
+
+    private void renderStretchHandles(GuiGraphics graphics, Font font, int mouseX, int mouseY, int screenW, int screenH,
+                                      StretchContext ctx, float scale) {
+        buildStretchHandles(ctx, scale, screenW, screenH);
+        this.tipBoxes.clear();
+        this.hoverAxisIndex = hitTestCrop(mouseX, mouseY);
+        int active = this.stretchDragging ? this.stretchAxis : this.hoverAxisIndex;
+
+        for (Segment seg : this.segments) {
+            int color = seg.axis == active ? HOT_COLOR : AXIS_COLORS[seg.axis];
+            drawLine(graphics, seg.x1, seg.y1, seg.x2, seg.y2, color);
+        }
+
+        double len = handleLength(scale);
+        Vec3 c = ctx.center();
+        for (int axis = 0; axis < 3; axis++) {
+            Vector2d tip = project(c.add(ctx.axisDir(axis).scale(len)), screenW, screenH);
+            if (tip == null)
+                continue;
+            int tx = (int) tip.x;
+            int ty = (int) tip.y;
+            if (covered(tx, ty))
+                continue;
+            String lbl = STRETCH_LABELS[axis];
+            int color = axis == active ? HOT_COLOR : AXIS_COLORS[axis];
+            this.tipBoxes.add(new int[] { tx - 4, ty - 4, 9 + font.width(lbl) + 1, 10 });
+            graphics.fill(tx - 4, ty - 4, tx + 5, ty + 5, 0xCC0B0D12);
+            graphics.renderOutline(tx - 4, ty - 4, 9, 9, color);
+            graphics.fill(tx - 2, ty - 2, tx + 3, ty + 3, color);
+            if (!covered(tx + 6 + font.width(lbl), ty))
+                graphics.drawString(font, lbl, tx + 6, ty - 4, color, true);
+        }
+    }
+
+    /** Starts a Ctrl+drag per-axis stretch gesture; returns true when a stretch handle was hit. */
+    boolean beginStretchDrag(double mouseX, double mouseY, int screenW, int screenH,
+                             StretchContext ctx, float scale) {
+        if (this.mode == Mode.OFF)
+            return false;
+        buildStretchHandles(ctx, scale, screenW, screenH);
+        int hit = hitTestCrop(mouseX, mouseY);
+        if (hit < 0 || hit > 2)
+            return false;
+        this.stretchDragging = true;
+        this.cropDragging = false;
+        this.dragAxisIndex = -1;
+        this.stretchAxis = hit;
+        this.dragOrigin = ctx.center();
+        this.dragAxis = ctx.axisDir(hit);
+        double p0 = axisParameter(mouseX, mouseY, screenW, screenH);
+        this.initialParam = Double.isFinite(p0) ? p0 : 0.0;
+        this.stretchStart = ctx.stretch(hit);
+        this.stretchCur = this.stretchStart;
+        this.stretchStartScale = scale;
+        return true;
+    }
+
+    @FunctionalInterface
+    interface StretchTarget {
+        void setStretch(int axis, float value);
+    }
+
+    void updateStretchDrag(double mouseX, double mouseY, int screenW, int screenH, boolean free, StretchTarget target) {
+        if (!this.stretchDragging)
+            return;
+        double param = axisParameter(mouseX, mouseY, screenW, screenH);
+        if (!Double.isFinite(param))
+            return;
+        double delta = param - this.initialParam;
+        double factor = Math.max(0.05, 1.0 + delta / Math.max(0.5, handleLength(this.stretchStartScale)));
+        double next = this.stretchStart * factor;
+        if (!free)
+            next = Math.rint(next / 0.05) * 0.05;
+        this.stretchCur = Mth.clamp((float) next, 0.1F, 8.0F);
+        target.setStretch(this.stretchAxis, this.stretchCur);
     }
 
     /** Starts an Alt+drag crop plane gesture on a croppable part; returns true when a crop handle was hit. */
