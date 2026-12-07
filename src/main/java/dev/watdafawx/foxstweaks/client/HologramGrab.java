@@ -86,7 +86,8 @@ public final class HologramGrab {
     }
 
     private record GrabbedEntry(String label, HologramLayer layer, int batchId,
-                                boolean preserveLayout, @Nullable String groupLabel) {
+                                boolean preserveLayout, @Nullable String groupLabel,
+                                @Nullable BlockPos worldPos) {
     }
 
     public static final int CYAN = 0xFF3EE6FF;
@@ -140,6 +141,8 @@ public final class HologramGrab {
     private static boolean pendingFinishAfterReply;
     @Nullable
     private static HologramGrabPayload.TargetKind pendingTargetKind;
+    @Nullable
+    private static BlockPos pendingBlockPos;
     private static int nextBatchId = 1;
 
     private static String statusText = "";
@@ -181,6 +184,7 @@ public final class HologramGrab {
         pendingRequestId = -1;
         pendingFinishAfterReply = false;
         pendingTargetKind = null;
+        pendingBlockPos = null;
         nextBatchId = 1;
         statusText = "";
         statusUntilMs = 0L;
@@ -257,6 +261,14 @@ public final class HologramGrab {
         cachedCountCapped = false;
     }
 
+    private static boolean allHaveWorldPos(List<GrabbedEntry> list) {
+        for (GrabbedEntry e : list) {
+            if (e.worldPos() == null)
+                return false;
+        }
+        return true;
+    }
+
     private static boolean isBoxMode() {
         return mode == GrabMode.STRUCTURE || mode == GrabMode.PARTS;
     }
@@ -297,13 +309,40 @@ public final class HologramGrab {
                     GrabbedEntry first = entries.get(i);
                     boolean preserve = first.preserveLayout();
                     int batch = first.batchId();
-                    List<HologramLayer> chunk = new ArrayList<>();
+                    List<GrabbedEntry> rawChunk = new ArrayList<>();
                     while (i < entries.size()
                             && entries.get(i).preserveLayout() == preserve
                             && (!preserve || entries.get(i).batchId() == batch)) {
-                        chunk.add(entries.get(i).layer());
+                        rawChunk.add(entries.get(i));
                         i++;
                     }
+                    if (!preserve && rawChunk.size() > 1 && allHaveWorldPos(rawChunk)) {
+                        int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
+                        int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+                        for (GrabbedEntry e : rawChunk) {
+                            BlockPos p = e.worldPos();
+                            minX = Math.min(minX, p.getX());
+                            minY = Math.min(minY, p.getY());
+                            minZ = Math.min(minZ, p.getZ());
+                            maxX = Math.max(maxX, p.getX());
+                            maxY = Math.max(maxY, p.getY());
+                            maxZ = Math.max(maxZ, p.getZ());
+                        }
+                        if ((maxX - minX) <= 32 && (maxY - minY) <= 16 && (maxZ - minZ) <= 32) {
+                            float cx = (minX + maxX) * 0.5F;
+                            float cz = (minZ + maxZ) * 0.5F;
+                            List<HologramLayer> placed = new ArrayList<>(rawChunk.size());
+                            for (GrabbedEntry e : rawChunk) {
+                                BlockPos p = e.worldPos();
+                                placed.add(e.layer().withOffset(p.getX() - cx, p.getY() - minY, p.getZ() - cz));
+                            }
+                            target.addGrabbedLayers(placed, true, "Grabbed (" + placed.size() + " parts)");
+                            continue;
+                        }
+                    }
+                    List<HologramLayer> chunk = new ArrayList<>(rawChunk.size());
+                    for (GrabbedEntry e : rawChunk)
+                        chunk.add(e.layer());
                     target.addGrabbedLayers(chunk, preserve, preserve ? first.groupLabel() : null);
                 }
             }
@@ -338,6 +377,7 @@ public final class HologramGrab {
         pendingRequestId = -1;
         pendingFinishAfterReply = false;
         pendingTargetKind = null;
+        pendingBlockPos = null;
         statusText = "";
         statusUntilMs = 0L;
     }
@@ -386,6 +426,7 @@ public final class HologramGrab {
             pendingRequestId = reqId;
             pendingFinishAfterReply = !keepOpen;
             pendingTargetKind = HologramGrabPayload.TargetKind.ENTITY;
+            pendingBlockPos = null;
             HologramNetwork.sendGrab(HologramGrabPayload.forEntity(
                     reqId, entity.getId(), takeBlock, takeState, takeContents));
             return true;
@@ -400,6 +441,7 @@ public final class HologramGrab {
             pendingRequestId = reqId;
             pendingFinishAfterReply = !keepOpen;
             pendingTargetKind = HologramGrabPayload.TargetKind.BLOCK;
+            pendingBlockPos = blockHit.getBlockPos().immutable();
             HologramNetwork.sendGrab(HologramGrabPayload.forBlock(
                     reqId, blockHit.getBlockPos(), takeBlock, takeState, takeContents));
             return true;
@@ -543,9 +585,11 @@ public final class HologramGrab {
             return;
         boolean finish = pendingFinishAfterReply;
         HologramGrabPayload.TargetKind replyKind = pendingTargetKind;
+        BlockPos replyBlockPos = pendingBlockPos;
         pendingRequestId = -1;
         pendingFinishAfterReply = false;
         pendingTargetKind = null;
+        pendingBlockPos = null;
 
         if (!reply.ok() || reply.layers().isEmpty()) {
             setStatus(reply.message().isEmpty() ? "Could not grab target" : reply.message(), WARN);
@@ -558,11 +602,12 @@ public final class HologramGrab {
         boolean isParts = replyKind == HologramGrabPayload.TargetKind.PARTS;
         int batchId = isParts ? nextBatchId++ : 0;
         String groupLabel = isParts ? (reply.message().isEmpty() ? "Area" : reply.message()) : null;
+        BlockPos entryWorldPos = replyKind == HologramGrabPayload.TargetKind.BLOCK ? replyBlockPos : null;
         for (HologramLayer layer : reply.layers()) {
             String label = isParts
                     ? layer.shortName()
                     : (reply.message().isEmpty() ? layer.shortName() : reply.message());
-            grabbed.add(new GrabbedEntry(label, layer, batchId, isParts, groupLabel));
+            grabbed.add(new GrabbedEntry(label, layer, batchId, isParts, groupLabel, entryWorldPos));
         }
 
         if (finish) {
@@ -908,18 +953,20 @@ public final class HologramGrab {
         String p1 = "[1] Block " + (box || takeBlock ? "\u2713" : "\u2717");
         String p2 = "[2] State " + (takeState ? "\u2713" : "\u2717");
         String p3 = "[3] Contents " + (takeContents ? "\u2713" : "\u2717");
-        String p4 = "[4] " + switch (mode) {
-            case SINGLE -> "Single";
-            case STRUCTURE -> "Structure \u2713";
-            case PARTS -> "Area->Parts \u2713";
-        };
+        String mTag = "[4/Tab]";
+        String mSingle = "Single";
+        String mStruct = "Structure";
+        String mParts = "Area->Parts";
 
         int badgeW = font.width(badge) + 10;
         int w1 = font.width(p1) + 10;
         int w2 = font.width(p2) + 10;
         int w3 = font.width(p3) + 10;
-        int w4 = font.width(p4) + 10;
-        int totalW = badgeW + 6 + w1 + 4 + w2 + 4 + w3 + 4 + w4 + 12;
+        int wmTag = font.width(mTag) + 4;
+        int wmSingle = font.width(mSingle) + 8;
+        int wmStruct = font.width(mStruct) + 8;
+        int wmParts = font.width(mParts) + 8;
+        int totalW = badgeW + 6 + w1 + 4 + w2 + 4 + w3 + 8 + wmTag + 2 + wmSingle + 2 + wmStruct + 2 + wmParts + 10;
 
         // Top-left keeps clear of Jade/WAILA at top-center and minimaps at top-right.
         int x = 8;
@@ -935,8 +982,13 @@ public final class HologramGrab {
 
         cx = drawTogglePill(g, font, cx, y + 2, w1, barH - 4, p1, box || takeBlock) + 4;
         cx = drawTogglePill(g, font, cx, y + 2, w2, barH - 4, p2, takeState) + 4;
-        cx = drawTogglePill(g, font, cx, y + 2, w3, barH - 4, p3, takeContents) + 4;
-        drawTogglePill(g, font, cx, y + 2, w4, barH - 4, p4, box);
+        cx = drawTogglePill(g, font, cx, y + 2, w3, barH - 4, p3, takeContents) + 8;
+
+        g.drawString(font, mTag, cx, y + 5, MUTED, false);
+        cx += wmTag + 2;
+        cx = drawTogglePill(g, font, cx, y + 2, wmSingle, barH - 4, mSingle, mode == GrabMode.SINGLE) + 2;
+        cx = drawTogglePill(g, font, cx, y + 2, wmStruct, barH - 4, mStruct, mode == GrabMode.STRUCTURE) + 2;
+        drawTogglePill(g, font, cx, y + 2, wmParts, barH - 4, mParts, mode == GrabMode.PARTS);
     }
 
     private static int drawTogglePill(GuiGraphics g, Font font, int x, int y, int w, int h,
@@ -1203,7 +1255,7 @@ public final class HologramGrab {
             else
                 hint = "Enter/Click grab " + (mode == GrabMode.PARTS ? "parts" : "box") + " \u00B7 Up/Down height \u00B7 R-click reset \u00B7 Esc back";
         } else {
-            hint = "Click grab \u00B7 Shift-click grab more \u00B7 [4]/Tab mode \u00B7 Enter/Esc back";
+            hint = "Click grab \u00B7 Shift-click grab more \u00B7 [4]/Tab: Structure / Area->Parts \u00B7 Enter/Esc back";
         }
         int hw = font.width(hint) + 14;
         int hx = (screenW - hw) / 2;

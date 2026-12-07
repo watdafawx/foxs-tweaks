@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.105.1
+
+- **Hologram Grab HUD clarity:** top bar now displays all three grab modes side by side (`[4/Tab] Single | Structure | Area->Parts`) with the active mode highlighted, and the bottom hint names `Structure / Area->Parts`.
+- **No more vertical part stacking:** newly added parts (`+ Add`, Picker, single Grab) now spawn at the center of the existing parts' bounding box instead of stacking vertically above the highest part; `Area->Parts` grabs rest at hologram origin (`Y = 0`); and Shift-clicking multiple blocks in `Single` mode preserves their real 3D relative world layout (and auto-groups them) instead of forming a vertical tower.
+
 ## 1.105.0
 
 - **Hologram Grab — Area -> Parts mode:** press `4` or `Tab` in Grab from world to cycle **Single -> Structure (1 part) -> Area->Parts (1 part per block)**. Box-select any area (e.g. a wall of cabinets) to import every non-air block as its own editable `BLOCK` part with its exact relative 3D layout, blockstate, and block entity contents (such as bottles/items) preserved, automatically grouped into a new `HologramGroup` so you can move the whole wall together or tweak individual blocks.

@@ -868,6 +868,37 @@ public class HologramScreen extends Screen {
         return l.scale();
     }
 
+    /**
+     * Placement origin for newly added parts: center of the existing parts' bounding box
+     * (snapped to 0.25) instead of stacking vertically above the highest part.
+     */
+    private float[] newPartOrigin() {
+        if (this.layers.isEmpty())
+            return new float[]{0.0F, 0.0F, 0.0F};
+        float minX = Float.POSITIVE_INFINITY, maxX = Float.NEGATIVE_INFINITY;
+        float minY = Float.POSITIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY;
+        float minZ = Float.POSITIVE_INFINITY, maxZ = Float.NEGATIVE_INFINITY;
+        for (HologramLayer l : this.layers) {
+            float ox = l.offsetX();
+            float oy = l.offsetY();
+            float oz = l.offsetZ();
+            float h = layerStackHeight(l);
+            minX = Math.min(minX, ox);
+            maxX = Math.max(maxX, ox);
+            minY = Math.min(minY, oy);
+            maxY = Math.max(maxY, oy + h);
+            minZ = Math.min(minZ, oz);
+            maxZ = Math.max(maxZ, oz);
+        }
+        float cx = Math.round(((minX + maxX) * 0.5F) * 4.0F) / 4.0F;
+        float spanY = maxY - minY;
+        float cy = spanY <= 1.01F
+                ? minY
+                : Math.round(((minY + maxY - 1.0F) * 0.5F) * 4.0F) / 4.0F;
+        float cz = Math.round(((minZ + maxZ) * 0.5F) * 4.0F) / 4.0F;
+        return new float[]{cx, cy, cz};
+    }
+
 
 
     /** Appends layers grabbed from the world, stacking them on top and recording one undo step. */
@@ -895,9 +926,7 @@ public class HologramScreen extends Screen {
         if (grabbed == null || grabbed.isEmpty() || this.layers.size() >= HologramLayer.MAX_LAYERS)
             return;
         pushUndo();
-        float topY = 0.0F;
-        for (HologramLayer l : this.layers)
-            topY = Math.max(topY, l.offsetY() + layerStackHeight(l));
+        float[] origin = preserveLayout ? new float[]{0.0F, 0.0F, 0.0F} : newPartOrigin();
         String groupId = (this.targetKind == TargetKind.GROUP && this.selectedGroupId != null)
                 ? this.selectedGroupId : "";
         boolean createdGroup = false;
@@ -914,17 +943,16 @@ public class HologramScreen extends Screen {
             groupId = gid;
             createdGroup = true;
         }
-        float baseY = topY;
         for (HologramLayer incoming : grabbed) {
             if (this.layers.size() >= HologramLayer.MAX_LAYERS)
                 break;
-            float placeY = preserveLayout ? (baseY + incoming.offsetY()) : (topY + incoming.offsetY());
-            HologramLayer placed = incoming.withOffset(incoming.offsetX(), placeY, incoming.offsetZ());
+            HologramLayer placed = incoming.withOffset(
+                    origin[0] + incoming.offsetX(),
+                    origin[1] + incoming.offsetY(),
+                    origin[2] + incoming.offsetZ());
             if (!groupId.isEmpty() && placed.groupId().isEmpty())
                 placed = placed.withGroupId(groupId);
             this.layers.add(placed);
-            if (!preserveLayout)
-                topY = Math.max(topY, placed.offsetY() + layerStackHeight(placed));
         }
         if (createdGroup) {
             this.targetKind = TargetKind.GROUP;
@@ -1365,18 +1393,18 @@ public class HologramScreen extends Screen {
             if (this.layers.size() >= HologramLayer.MAX_LAYERS)
                 return;
             pushUndo();
-            float topY = 0.0F;
-            for (HologramLayer l : this.layers)
-                topY = Math.max(topY, l.offsetY() + layerStackHeight(l));
+            float[] origin = newPartOrigin();
             HologramLayer created = switch (kind) {
-                case ITEM -> HologramLayer.item(id, topY);
-                case ENTITY -> props.isEmpty()
-                        ? HologramLayer.entity(id, topY)
-                        : HologramLayer.entity(id, topY).withContent(HologramLayer.Kind.ENTITY, id, props, safeData);
-                case PARTICLE -> HologramLayer.particle(id, topY + 0.5F);
-                default -> safeData.isEmpty()
-                        ? HologramLayer.block(id, props, topY)
-                        : HologramLayer.block(id, props, safeData).withOffset(0.0F, topY, 0.0F);
+                case ITEM -> HologramLayer.item(id, origin[1]).withOffset(origin[0], origin[1], origin[2]);
+                case ENTITY -> (props.isEmpty()
+                        ? HologramLayer.entity(id, origin[1])
+                        : HologramLayer.entity(id, origin[1]).withContent(HologramLayer.Kind.ENTITY, id, props, safeData))
+                        .withOffset(origin[0], origin[1], origin[2]);
+                case PARTICLE -> HologramLayer.particle(id, origin[1] + 0.5F).withOffset(origin[0], origin[1] + 0.5F, origin[2]);
+                default -> (safeData.isEmpty()
+                        ? HologramLayer.block(id, props, origin[1])
+                        : HologramLayer.block(id, props, safeData))
+                        .withOffset(origin[0], origin[1], origin[2]);
             };
             if (partName != null && !partName.isBlank())
                 created = created.withName(partName);
@@ -1718,10 +1746,11 @@ public class HologramScreen extends Screen {
         if (this.layers.size() >= HologramLayer.MAX_LAYERS)
             return;
         pushUndo();
-        float topY = 0.0F;
-        for (HologramLayer l : this.layers)
-            topY = Math.max(topY, l.offsetY() + layerStackHeight(l));
-        this.layers.add(layer.withOffset(layer.offsetX(), topY, layer.offsetZ()));
+        float[] origin = newPartOrigin();
+        this.layers.add(layer.withOffset(
+                origin[0] + layer.offsetX(),
+                origin[1] + layer.offsetY(),
+                origin[2] + layer.offsetZ()));
         this.targetKind = TargetKind.LAYER;
         this.selectedLayer = this.layers.size() - 1;
         this.multi.clear();
