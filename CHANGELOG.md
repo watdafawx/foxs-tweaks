@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.106.0
+
+- **Functional Storage drawer display culling (`performance.drawerDisplayCulling`, on by default):** skips rendering Functional Storage drawer displays (items, counts, upgrades, fluids) when the drawer is outside the active camera frustum or its display face points away from the active camera. Fixes Sodium's section-level block-entity pass rendering behind-camera drawers in the player's own or grazing 16×16×16 chunk sections while preserving custom `UP`/`DOWN` facings, third-person/camera mods, holograms, Iris shadow pass, and drawer block interactions. Client-side only; optional-mod safe.
+
 ## 1.105.3
 
 - **Holograms list — content-based titles:** the nearby/attached Holograms list now titles each row by what the hologram actually contains (named group, custom part name, real translated block/mob/item name with `×N` / `+N`, real image/model library filename instead of raw SHA hash, stripped text, light mode, or effect name) rather than its initial clicked-block ID, while keeping the hologram ID in the subtitle and searchable.
