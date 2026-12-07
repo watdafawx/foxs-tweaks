@@ -1,13 +1,18 @@
 package dev.watdafawx.foxstweaks.client;
 
+import dev.watdafawx.foxstweaks.client.asset.HologramAssets;
 import dev.watdafawx.foxstweaks.hologram.HologramAttach;
+import dev.watdafawx.foxstweaks.hologram.HologramGroup;
+import dev.watdafawx.foxstweaks.hologram.HologramLayer;
 import dev.watdafawx.foxstweaks.hologram.HologramNetwork;
 import dev.watdafawx.foxstweaks.hologram.HologramSpec;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -56,6 +61,7 @@ public final class HologramNearbyScreen extends Screen {
     @Override
     protected void init() {
         this.font = HologramUiFont.font(this.minecraft.font);
+        HologramAssets.learnNames();
         int w = Math.min(this.width - 20, 380);
         int h = Math.min(this.height - 24, 280);
         this.px0 = (this.width - w) / 2;
@@ -90,7 +96,7 @@ public final class HologramNearbyScreen extends Screen {
             if (!attachedSelf && !this.showAll && dist > NEARBY_RANGE)
                 continue;
             if (!q.isEmpty()) {
-                String hay = (spec.id() + " " + spec.primaryId() + " " + spec.ownerName()
+                String hay = (displayTitle(spec) + " " + spec.id() + " " + spec.primaryId() + " " + spec.ownerName()
                         + (spec.attach() != null ? " " + spec.attach().playerName() : "")).toLowerCase(Locale.ROOT);
                 if (!hay.contains(q))
                     continue;
@@ -102,6 +108,50 @@ public final class HologramNearbyScreen extends Screen {
                 .thenComparingDouble(Entry::dist)
                 .thenComparing(e -> e.spec().id()));
         return out;
+    }
+
+    /** Human-readable title derived from what the hologram actually contains rather than its initial clicked-block ID. */
+    private static String displayTitle(HologramSpec spec) {
+        List<HologramLayer> layers = spec.layers();
+        if (layers.isEmpty())
+            return spec.id();
+        if (spec.groups().size() == 1) {
+            HologramGroup g = spec.groups().get(0);
+            if (!g.name().isEmpty() && !g.name().equals("Group 1"))
+                return g.name();
+        }
+        HologramLayer first = layers.get(0);
+        String base = layerDisplayName(first);
+        if (layers.size() == 1)
+            return base;
+        boolean allSame = true;
+        for (int i = 1; i < layers.size(); i++) {
+            HologramLayer other = layers.get(i);
+            if (other.kind() != first.kind() || !other.id().equals(first.id())) {
+                allSame = false;
+                break;
+            }
+        }
+        return allSame ? (base + " \u00D7" + layers.size()) : (base + " +" + (layers.size() - 1));
+    }
+
+    private static String layerDisplayName(HologramLayer layer) {
+        if (!layer.name().isEmpty())
+            return layer.name();
+        if (layer.kind() == HologramLayer.Kind.BLOCK) {
+            ResourceLocation rl = ResourceLocation.tryParse(layer.id());
+            if (rl != null && BuiltInRegistries.BLOCK.containsKey(rl))
+                return BuiltInRegistries.BLOCK.get(rl).getName().getString();
+        } else if (layer.kind() == HologramLayer.Kind.ENTITY) {
+            ResourceLocation rl = ResourceLocation.tryParse(layer.id());
+            if (rl != null && BuiltInRegistries.ENTITY_TYPE.containsKey(rl))
+                return BuiltInRegistries.ENTITY_TYPE.get(rl).getDescription().getString();
+        } else if (layer.kind() == HologramLayer.Kind.ITEM) {
+            ResourceLocation rl = ResourceLocation.tryParse(layer.id());
+            if (rl != null && BuiltInRegistries.ITEM.containsKey(rl))
+                return BuiltInRegistries.ITEM.get(rl).getDescription().getString();
+        }
+        return layer.shortName();
     }
 
     private int filterX() {
@@ -177,7 +227,7 @@ public final class HologramNearbyScreen extends Screen {
                 int btnH = 16;
 
                 int textMax = editX - rowX - 10;
-                String title = spec.id() + (spec.enabled() ? "" : " (off)");
+                String title = displayTitle(spec) + (spec.enabled() ? "" : " (off)");
                 g.drawString(this.font, this.font.plainSubstrByWidth(title, textMax), rowX + 6, y + 4,
                         spec.enabled() ? TEXT : FAINT, false);
 
@@ -194,7 +244,7 @@ public final class HologramNearbyScreen extends Screen {
                     accentSub = true;
                 } else {
                     String distStr = Double.isFinite(e.dist()) ? String.format(Locale.ROOT, "%.1fm", e.dist()) : "?";
-                    sub = distStr + " · " + spec.layers().size() + "L · " + spec.primaryId();
+                    sub = distStr + " · " + spec.layers().size() + "L · " + spec.id();
                 }
                 g.drawString(this.font, this.font.plainSubstrByWidth(sub, textMax), rowX + 6, y + 14,
                         accentSub ? ACCENT : MUTED, false);

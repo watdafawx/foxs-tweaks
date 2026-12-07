@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.105.3
+
+- **Holograms list — content-based titles:** the nearby/attached Holograms list now titles each row by what the hologram actually contains (named group, custom part name, real translated block/mob/item name with `×N` / `+N`, real image/model library filename instead of raw SHA hash, stripped text, light mode, or effect name) rather than its initial clicked-block ID, while keeping the hologram ID in the subtitle and searchable.
+
 ## 1.105.2
 
 - **Hologram Creator — Grab replaces starter block:** picking **Grab from world** on a brand-new hologram now automatically removes the wand's initial clicked-block placeholder (just like the other start cards) and keeps your newly grabbed group selected.
