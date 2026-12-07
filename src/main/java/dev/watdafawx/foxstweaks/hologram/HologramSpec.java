@@ -523,42 +523,40 @@ public record HologramSpec(
             if (grp != null && !grp.visible())
                 continue;
 
-            float halfX;
-            float halfZ;
-            float minY;
-            float maxY;
+            float minX, maxX, minY, maxY, minZ, maxZ;
+            boolean canCropBox = false;
             if (layer.kind() == HologramLayer.Kind.STRUCTURE) {
                 CompoundTag sd = layer.data();
                 int sw = sd == null ? 1 : Math.max(1, sd.getInt("w"));
                 int sh = sd == null ? 1 : Math.max(1, sd.getInt("h"));
                 int sdz = sd == null ? 1 : Math.max(1, sd.getInt("d"));
-                halfX = sw * 0.5F + 0.05F;
-                halfZ = sdz * 0.5F + 0.05F;
-                minY = -0.05F;
-                maxY = sh + 0.05F;
+                minX = -sw * 0.5F; maxX = sw * 0.5F;
+                minY = 0.0F; maxY = sh;
+                minZ = -sdz * 0.5F; maxZ = sdz * 0.5F;
+                canCropBox = true;
             } else if (layer.kind() == HologramLayer.Kind.MODEL) {
                 // The server never loads the model, so its reach box is a generous column of the drawn height.
                 float h = layer.model().height() > 0.0F ? layer.model().height() : 1.0F;
-                halfX = h * 0.6F + 0.05F;
-                halfZ = halfX;
-                minY = -0.05F;
-                maxY = h * 1.1F + 0.05F;
+                float half = h * 0.6F;
+                minX = -half; maxX = half;
+                minY = 0.0F; maxY = h * 1.1F;
+                minZ = -half; maxZ = half;
+                canCropBox = true;
             } else if (layer.kind() == HologramLayer.Kind.IMAGE) {
                 // Bottom-centred quad. A billboard can face any way, so its box is the sphere around its centre.
                 HologramImage img = layer.image();
                 float w = img.width();
                 float h = img.heightFor(layer.id());
                 if (img.billboard() == HologramImage.Billboard.FIXED) {
-                    halfX = w * 0.5F + 0.05F;
-                    halfZ = 0.05F;
-                    minY = -0.05F;
-                    maxY = h + 0.05F;
+                    minX = -w * 0.5F; maxX = w * 0.5F;
+                    minY = 0.0F; maxY = h;
+                    minZ = 0.0F; maxZ = 0.0F;
+                    canCropBox = true;
                 } else {
-                    float r = (float) Math.sqrt(w * w + h * h) * 0.5F + 0.05F;
-                    halfX = r;
-                    halfZ = r;
-                    minY = h * 0.5F - r;
-                    maxY = h * 0.5F + r;
+                    float r = (float) Math.sqrt(w * w + h * h) * 0.5F;
+                    minX = -r; maxX = r;
+                    minY = h * 0.5F - r; maxY = h * 0.5F + r;
+                    minZ = -r; maxZ = r;
                 }
             } else if (layer.kind() == HologramLayer.Kind.TEXT) {
                 // The server has no fonts: a generous box from the text length and the size settings.
@@ -566,61 +564,88 @@ public record HologramSpec(
                 boolean billboard = !"fixed".equals(layer.props().getOrDefault("bb", "fixed"));
                 float extra = layer.props().containsKey("mount") ? 0.6F : 0.0F;
                 if (!billboard) {
-                    halfX = est[0] * 0.5F + 0.1F + extra;
-                    halfZ = 0.12F;
-                    minY = -0.05F;
-                    maxY = est[2] + est[1] + 0.1F + extra;
+                    float hx = est[0] * 0.5F + 0.05F + extra;
+                    minX = -hx; maxX = hx;
+                    minY = 0.0F; maxY = est[2] + est[1] + 0.05F + extra;
+                    minZ = -0.07F; maxZ = 0.07F;
+                    canCropBox = true;
                 } else {
-                    float r = (float) Math.sqrt(est[0] * est[0] + est[1] * est[1]) * 0.5F + 0.1F;
-                    halfX = r;
-                    halfZ = r;
-                    minY = est[2] + est[1] * 0.5F - r;
-                    maxY = est[2] + est[1] * 0.5F + r;
+                    float r = (float) Math.sqrt(est[0] * est[0] + est[1] * est[1]) * 0.5F + 0.05F;
+                    minX = -r; maxX = r;
+                    minY = est[2] + est[1] * 0.5F - r; maxY = est[2] + est[1] * 0.5F + r;
+                    minZ = -r; maxZ = r;
                 }
             } else if (layer.kind() == HologramLayer.Kind.PARTICLE) {
-                halfX = Math.max(0.35F, layer.scale());
-                halfZ = halfX;
-                minY = -halfX;
-                maxY = halfX;
+                float half = Math.max(0.35F, layer.scale());
+                minX = -half; maxX = half;
+                minY = -half; maxY = half;
+                minZ = -half; maxZ = half;
             } else if (layer.kind() == HologramLayer.Kind.PIXEL) {
                 // Camera-facing sprite, height "size", centred at half height; sheets are at most twice as wide as
                 // tall, so the sphere around the centre covers every view.
                 float h = prop(layer, "size", 3.0F, 0.3F, 24.0F);
-                float r = h * 1.12F + 0.05F;
-                halfX = r;
-                halfZ = r;
-                minY = h * 0.5F - r;
-                maxY = h * 0.5F + r;
+                float r = h * 1.12F;
+                minX = -r; maxX = r;
+                minY = h * 0.5F - r; maxY = h * 0.5F + r;
+                minZ = -r; maxZ = r;
             } else if (layer.kind() == HologramLayer.Kind.FX) {
                 // HologramProcedural#particle: a fountain spreads to 1.4 x radius, a burst or orb reaches a radius
                 // around half height and a burst falls half a radius more.
                 float radius = prop(layer, "radius", 1.0F, 0.1F, 8.0F);
                 float height = prop(layer, "height", 2.0F, 0.1F, 12.0F);
                 float size = prop(layer, "size", 0.17F, 0.01F, 1.0F);
-                halfX = radius * 1.4F + size + 0.05F;
-                halfZ = halfX;
-                minY = Math.min(0.0F, height * 0.5F - radius * 1.5F) - size - 0.05F;
-                maxY = Math.max(height, height * 0.5F + radius) + size + 0.05F;
+                float hx = radius * 1.4F + size;
+                minX = -hx; maxX = hx;
+                minY = Math.min(0.0F, height * 0.5F - radius * 1.5F) - size;
+                maxY = Math.max(height, height * 0.5F + radius) + size;
+                minZ = -hx; maxZ = hx;
             } else if (layer.kind() == HologramLayer.Kind.CIRCLE) {
                 // Flat square of side size / 0.94 (the texture's padding), three rings stacked just above the base.
-                float half = prop(layer, "size", 5.0F, 0.5F, 32.0F) * 0.5F / 0.94F + 0.05F;
-                halfX = half;
-                halfZ = half;
-                minY = -0.05F;
-                maxY = 0.15F;
+                float half = prop(layer, "size", 5.0F, 0.5F, 32.0F) * 0.5F / 0.94F;
+                minX = -half; maxX = half;
+                minY = 0.0F; maxY = 0.10F;
+                minZ = -half; maxZ = half;
             } else if (layer.kind().screenEffect()) {
                 // Screen effects bend the picture inside a ball of the field radius around the layer's centre (y 0.5).
-                float r = HologramLens.field(layer) + 0.05F;
-                halfX = r;
-                halfZ = r;
-                minY = 0.5F - r;
-                maxY = 0.5F + r;
+                float r = HologramLens.field(layer);
+                minX = -r; maxX = r;
+                minY = 0.5F - r; maxY = 0.5F + r;
+                minZ = -r; maxZ = r;
             } else {
-                halfX = 0.55F;
-                halfZ = 0.55F;
-                minY = -0.05F;
-                maxY = 1.05F;
+                float[] fb = (layer.kind() == HologramLayer.Kind.BLOCK
+                        && net.neoforged.fml.ModList.get() != null
+                        && net.neoforged.fml.ModList.get().isLoaded("immersive_furniture"))
+                        ? dev.watdafawx.foxstweaks.compat.ImmersiveFurnitureCompat.layerLocalBounds(layer)
+                        : null;
+                if (fb != null) {
+                    minX = fb[0]; minY = fb[1]; minZ = fb[2];
+                    maxX = fb[3]; maxY = fb[4]; maxZ = fb[5];
+                } else {
+                    minX = -0.5F; maxX = 0.5F;
+                    minY = 0.0F; maxY = 1.0F;
+                    minZ = -0.5F; maxZ = 0.5F;
+                }
+                canCropBox = HologramCrop.supports(layer.kind());
             }
+
+            HologramCrop crop = layer.crop();
+            if (canCropBox && crop.isActiveFor(layer.kind())) {
+                float cx0 = Mth.lerp(crop.minX(), minX, maxX);
+                float cx1 = Mth.lerp(crop.maxX(), minX, maxX);
+                float cy0 = Mth.lerp(crop.minY(), minY, maxY);
+                float cy1 = Mth.lerp(crop.maxY(), minY, maxY);
+                minX = cx0; maxX = cx1;
+                minY = cy0; maxY = cy1;
+                if (!HologramCrop.is2D(layer.kind())) {
+                    float cz0 = Mth.lerp(crop.minZ(), minZ, maxZ);
+                    float cz1 = Mth.lerp(crop.maxZ(), minZ, maxZ);
+                    minZ = cz0; maxZ = cz1;
+                }
+            }
+
+            minX -= 0.05F; maxX += 0.05F;
+            minY -= 0.05F; maxY += 0.05F;
+            minZ -= 0.05F; maxZ += 0.05F;
 
             any = true;
             // Repeats are straight rows, so the first and last copy (of the group and of the layer) bound every copy.
@@ -639,11 +664,11 @@ public record HologramSpec(
                         applyGroupMatrix(m, grp, gk * gRep.dx(), gk * gRep.dy(), gk * gRep.dz());
                     applyLayerMatrix(m, layer, lk * lRep.dx(), lk * lRep.dy(), lk * lRep.dz());
                     for (int cx = 0; cx < 2; cx++) {
-                        float vx = cx == 0 ? -halfX : halfX;
+                        float vx = cx == 0 ? minX : maxX;
                         for (int cy = 0; cy < 2; cy++) {
                             float vy = cy == 0 ? minY : maxY;
                             for (int cz = 0; cz < 2; cz++) {
-                                tmp.set(vx, vy, cz == 0 ? -halfZ : halfZ);
+                                tmp.set(vx, vy, cz == 0 ? minZ : maxZ);
                                 m.transformPosition(tmp);
                                 if (tmp.x < allMinX) allMinX = tmp.x;
                                 if (tmp.y < allMinY) allMinY = tmp.y;

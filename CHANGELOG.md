@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.106.2
+
+- **Cropped & Immersive Furniture bounding boxes (picking, outline, frustum culling):** `HologramSpec.boxForRange()` now uses Immersive Furniture's real multi-block mesh bounds (via common/server-safe `ImmersiveFurnitureCompat`) and applies active `HologramCrop` bounds instead of staying stuck on an uncropped 1×1×1 base block. Fixes the stray bottom outline box, lets you right-click the visible cropped section directly with the Hologram Wand, and stops tall/cropped holograms from frustum-culling when looking up close.
+
 ## 1.106.1
 
 - **Hologram fake light culling fix:** restored `HologramLight.cullPad` inflation in `HologramClient.SpecMeta.ensureStaticBoxes()` so static holograms emitting fake light are no longer frustum-culled the moment their small origin box leaves the camera view while their glow still lights nearby surfaces.
