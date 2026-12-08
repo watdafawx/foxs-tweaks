@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.112.1
+
+- Fixed long Skybox openings being refused on save when flying far down a tunnel to pick Corner 2: server edit distance checks now measure to the nearest point on the hologram bounds, including the incoming skybox bounds during an open edit session.
+
 ## 1.112.0
 
 - **Skybox Pick corners overhaul:** raycasts up to 128 blocks with a live 3D block/face highlight, cyan rectangle preview, and HUD dimensions, no longer requires holding the wand in main hand, and projects Corner 2 onto Corner 1's plane so arched or stepped ceilings fit cleanly in two clicks (right-click undoes Corner 1, Esc cancels).

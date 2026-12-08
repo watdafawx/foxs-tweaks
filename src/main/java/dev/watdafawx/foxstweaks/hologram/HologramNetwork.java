@@ -95,7 +95,7 @@ public final class HologramNetwork {
         } else {
             distSq = Math.min(
                     player.distanceToSqr(Vec3.atCenterOf(stored.pos())),
-                    player.distanceToSqr(stored.box().getCenter()));
+                    boxDistSq(player.position(), stored.box()));
         }
 
         // An open editor widens the gate: the studio camera, Grab mode and big structures all take the player
@@ -106,7 +106,19 @@ public final class HologramNetwork {
                 && distSq <= square(HologramEditSessions.BASE_LIMIT))
             HologramEditSessions.open(player, id);
 
+        boolean sessionOpen = HologramEditSessions.isOpen(player, id);
         double limit = HologramEditSessions.limit(player, id);
+        // Long skybox openings can be fitted by flying to the far end of a tunnel while the editor session is open:
+        // allow saving/previewing when the player is within the edit limit of the new skybox bounds too.
+        if (sessionOpen && distSq > square(limit)
+                && (payload.action() == HologramActionPayload.Action.SAVE
+                || payload.action() == HologramActionPayload.Action.PREVIEW)) {
+            HologramSpec incomingPreview = HologramSpec.fromTag(payload.spec());
+            if (incomingPreview != null && (hasSkybox(stored) || hasSkybox(incomingPreview))) {
+                HologramSpec anchored = incomingPreview.at(stored.id(), stored.pos(), stored.owner(), stored.ownerName());
+                distSq = Math.min(distSq, boxDistSq(player.position(), anchored.box()));
+            }
+        }
         boolean ending = payload.action() == HologramActionPayload.Action.SAVE
                 || payload.action() == HologramActionPayload.Action.DELETE;
         // Done and Delete close the editor on the client whether or not the server accepts them.
@@ -374,6 +386,20 @@ public final class HologramNetwork {
 
     private static double square(double value) {
         return value * value;
+    }
+
+    private static double boxDistSq(Vec3 p, net.minecraft.world.phys.AABB box) {
+        double dx = p.x < box.minX ? box.minX - p.x : p.x > box.maxX ? p.x - box.maxX : 0.0;
+        double dy = p.y < box.minY ? box.minY - p.y : p.y > box.maxY ? p.y - box.maxY : 0.0;
+        double dz = p.z < box.minZ ? box.minZ - p.z : p.z > box.maxZ ? p.z - box.maxZ : 0.0;
+        return dx * dx + dy * dy + dz * dz;
+    }
+
+    private static boolean hasSkybox(HologramSpec spec) {
+        for (HologramLayer layer : spec.layers())
+            if (layer.kind() == HologramLayer.Kind.SKYBOX)
+                return true;
+        return false;
     }
 
     public static void openEditor(ServerPlayer player, HologramSpec spec) {
