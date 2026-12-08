@@ -565,6 +565,13 @@ public final class AssetNetwork {
             String bg = layer.kind() == HologramLayer.Kind.TEXT ? layer.props().get("bgimg") : null;
             if (bg != null && AssetFrames.validId(bg.trim())) // a text board's background picture
                 uses.merge(bg.trim(), 1, Integer::sum);
+            if (layer.kind() == HologramLayer.Kind.SKYBOX) {
+                for (String key : dev.watdafawx.foxstweaks.hologram.HologramSkybox.PANORAMAS) {
+                    String hash = layer.props().get(key);
+                    if (hash != null && AssetFrames.validId(hash.trim()))
+                        uses.merge(hash.trim(), 1, Integer::sum);
+                }
+            }
         }
         return uses;
     }

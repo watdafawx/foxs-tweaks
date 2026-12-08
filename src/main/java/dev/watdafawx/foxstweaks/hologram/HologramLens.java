@@ -95,6 +95,7 @@ public final class HologramLens {
             case HYPERCUBE -> HYPERCUBE_STYLES;
             case SLINGRING -> SLINGRING_STYLES;
             case SPARKS -> SPARKS_STYLES;
+            case SKYBOX -> List.of("opening", "dome");
             default -> LENS_STYLES;
         };
     }
@@ -136,6 +137,7 @@ public final class HologramLens {
             case HYPERCUBE -> "4D Tesseract (3D)";
             case SLINGRING -> "Eldritch portal";
             case SPARKS -> "Sparks";
+            case SKYBOX -> "Skybox";
             default -> "Gravity lens";
         };
     }
@@ -177,6 +179,7 @@ public final class HologramLens {
             case HYPERCUBE -> "❖";
             case SLINGRING -> "❂";
             case SPARKS -> "✸";
+            case SKYBOX -> "☁";
             default -> "◉";
         };
     }
@@ -356,6 +359,7 @@ public final class HologramLens {
             case HYPERCUBE -> "ff70e8";
             case SLINGRING -> "ff9a2e";
             case SPARKS -> "ffb448";
+            case SKYBOX -> "ffffff";
             default -> "ff9a3c";
         };
     }
@@ -509,6 +513,8 @@ public final class HologramLens {
      * the field (the shader treats the field as the edge of all distortion).
      */
     public static float field(HologramLayer layer) {
+        if (layer.kind() == HologramLayer.Kind.SKYBOX)
+            return HologramSkybox.radius(layer);
         if (volumetric(layer))
             return get(layer, FIELD) + Math.max(0.1F, get(layer, CORE)) * 1.42F;
         return Math.max(get(layer, FIELD), get(layer, CORE) * 1.6F);

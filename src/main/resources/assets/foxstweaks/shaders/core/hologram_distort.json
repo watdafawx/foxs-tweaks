@@ -4,7 +4,16 @@
     "samplers": [
         { "name": "SceneColor" },
         { "name": "SceneDepth" },
-        { "name": "GodrayShadow" }
+        { "name": "GodrayShadow" },
+        { "name": "SkyStart0" },
+        { "name": "SkyEnd0" },
+        { "name": "SkyStart1" },
+        { "name": "SkyEnd1" },
+        { "name": "SkyStart2" },
+        { "name": "SkyEnd2" },
+        { "name": "SkyStart3" },
+        { "name": "SkyEnd3" },
+        { "name": "SkyMasks" }
     ],
     "uniforms": [
         { "name": "ScreenSize", "type": "float", "count": 2, "values": [ 1.0, 1.0 ] },
@@ -13,6 +22,10 @@
         { "name": "DepthOk", "type": "float", "count": 1, "values": [ 1.0 ] },
         { "name": "GodrayProjection", "type": "float", "count": 4, "values": [ 1.0, 1.0, 0.0, 0.0 ] },
         { "name": "GodrayInverseView", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
+        { "name": "SkyData0", "type": "float", "count": 4, "values": [ 0.0, 0.0, 0.0, 0.0 ] },
+        { "name": "SkyData1", "type": "float", "count": 4, "values": [ 0.0, 0.0, 0.0, 0.0 ] },
+        { "name": "SkyData2", "type": "float", "count": 4, "values": [ 0.0, 0.0, 0.0, 0.0 ] },
+        { "name": "SkyData3", "type": "float", "count": 4, "values": [ 0.0, 0.0, 0.0, 0.0 ] },
         { "name": "LensCount", "type": "int", "count": 1, "values": [ 0 ] },
         { "name": "LensA0", "type": "float", "count": 4, "values": [ 0.0, 0.0, 0.0, 0.0 ] },
         { "name": "LensB0", "type": "float", "count": 4, "values": [ 0.0, 0.0, 0.0, 0.0 ] },

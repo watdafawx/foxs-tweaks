@@ -433,6 +433,8 @@ neoForge {
                 systemProperty 'foxstweaks.hologramWallFilter', project.property('wallFilter').toString()
             if (project.hasProperty('volumetricGodrays'))
                 systemProperty 'foxstweaks.volumetricGodraysCheck', 'true'
+            if (project.hasProperty('skybox'))
+                systemProperty 'foxstweaks.skyboxCheck', 'true'
         }
 
         // Dev-only check of holograms standing behind glass, stained glass and water (client/dev/HologramGlassCheck):

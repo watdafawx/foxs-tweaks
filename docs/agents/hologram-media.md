@@ -125,6 +125,20 @@ shader integrates the visible part of the beam against scene depth. Run `build.b
 on rig with the active Iris pack to compare glass, leaves and a solid wall, plus a cone through glass panes and
 parallel shafts under a canopy. The report and captures are under `run-hologram-wall/`.
 
+**Skybox** has an Opening style for a wall or ceiling and a Dome style for a local space.
+Place the opening slightly in front of the surface. A dome appears from inside, with nearby geometry preserved at
+its normal depth. Skybox can render a generated atmosphere or blend two 2:1 equirectangular panoramas from the
+world's image library. The local clock follows world time, freezes at a chosen tick, or loops between two ticks.
+Panoramas preserve the look of their source capture. The generated atmosphere has its own sun and drifting clouds.
+Clouds at the boundary, fade, tint and sky rotation are adjustable independently of layer rotation.
+To capture the active shader pack, use `/foxstweaksc asset capturesky` in first person from an unobstructed spot.
+Hold still during capture. It saves a 2:1 PNG to `foxstweaks/upload/` for the panorama picker. The capture includes
+terrain and any other world objects in view. Capture again at a second world time to set the end panorama.
+Opening also has a **Draw mask** canvas. Paint the visible area, erase holes, then apply to preview in the world.
+The drawing follows Opening width, height and rotation. Edge fade and clouds follow painted edges. Remove the
+mask to return to the shape preset. The mask is a 64 × 64 bitmap stored with the layer.
+`build.bat runHologramWallCheck -Pskybox` checks the opening, local clock, dome, panorama asset and capture under Iris.
+
 `screenEffect()` is `ordinal() >= LENS.ordinal()`, so screen-effect kinds must stay last in the enum. Like FX/CIRCLE/PIXEL
 they store only an id (the style) and string props, so they need no upload and work on any server; an older build
 skips the unknown kind name in `HologramLayer.listFromTag` and loads the rest of the hologram.

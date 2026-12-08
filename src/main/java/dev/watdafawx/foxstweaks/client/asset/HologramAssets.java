@@ -858,6 +858,7 @@ public final class HologramAssets {
     @SubscribeEvent
     public static void commands(RegisterClientCommandsEvent e) {
         e.getDispatcher().register(Commands.literal("foxstweaksc").then(Commands.literal("asset")
+                .then(Commands.literal("capturesky").executes(c -> dev.watdafawx.foxstweaks.client.HologramSkyCapture.start()))
                 .then(Commands.literal("upload").then(Commands.argument("path", StringArgumentType.greedyString())
                         .executes(c -> {
                             try {

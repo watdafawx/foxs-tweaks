@@ -190,7 +190,8 @@ public record HologramLayer(
         /** Screen effect: Doctor Strange fiery sling-ring spark portal or Eldritch tao mandala shield; style portal or mandala. */
         SLINGRING,
         /** Screen effect: crisp discrete ballistic sparks with gravity & velocity tails; style fountain, shower or swirl. */
-        SPARKS;
+        SPARKS,
+        SKYBOX;
 
         /** A post-process distortion of the picture behind it rather than geometry. */
         public boolean screenEffect() {
@@ -583,7 +584,7 @@ public record HologramLayer(
             case ITEM -> BuiltInRegistries.ITEM.containsKey(key);
             case ENTITY -> BuiltInRegistries.ENTITY_TYPE.containsKey(key);
             case PARTICLE -> BuiltInRegistries.PARTICLE_TYPE.containsKey(key);
-            case STRUCTURE, IMAGE, MODEL, FX, CIRCLE, PIXEL, TEXT, LIGHT, LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS, GODRAYS, SONAR, FLARE, MIST, AURORA, STARFIELD, BUBBLE, RIFT, AETHER, ARC, ENCHANT, ORRERY, ORB, HELIX, HYPERCUBE, SLINGRING, SPARKS -> true;
+            case STRUCTURE, IMAGE, MODEL, FX, CIRCLE, PIXEL, TEXT, LIGHT, LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS, GODRAYS, SONAR, FLARE, MIST, AURORA, STARFIELD, BUBBLE, RIFT, AETHER, ARC, ENCHANT, ORRERY, ORB, HELIX, HYPERCUBE, SLINGRING, SPARKS, SKYBOX -> true;
         };
     }
 
@@ -695,6 +696,7 @@ public record HologramLayer(
             case HYPERCUBE -> "Hy";
             case SLINGRING -> "Sr";
             case SPARKS -> "Sp";
+            case SKYBOX -> "Sky";
         };
         return "[" + k + "] " + shortName();
     }

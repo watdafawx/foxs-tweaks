@@ -18,6 +18,11 @@
 uniform sampler2D SceneColor;
 uniform sampler2D SceneDepth;
 uniform sampler2D GodrayShadow;
+uniform sampler2D SkyMasks;
+uniform sampler2D SkyStart0; uniform sampler2D SkyEnd0; uniform vec4 SkyData0;
+uniform sampler2D SkyStart1; uniform sampler2D SkyEnd1; uniform vec4 SkyData1;
+uniform sampler2D SkyStart2; uniform sampler2D SkyEnd2; uniform vec4 SkyData2;
+uniform sampler2D SkyStart3; uniform sampler2D SkyEnd3; uniform vec4 SkyData3;
 uniform vec4 GodrayProjection;
 uniform mat4 GodrayInverseView;
 uniform vec2 ScreenSize;
@@ -1455,9 +1460,99 @@ vec3 volumetricGodray(bool cone, vec4 A, vec4 B, vec4 C, vec4 D, vec4 E, vec2 fr
     return C.rgb * (1.0 - exp(-opticalDepth)) * E.w * 0.65;
 }
 
-void applyFx(vec4 A, vec4 B, vec4 C, vec4 D, vec4 E, vec2 frag, float fragDist, inout Acc acc) {
+vec3 skyPanorama(int slot, vec2 uv, float blend) {
+    if (slot == 0) return mix(texture(SkyStart0, uv).rgb, texture(SkyEnd0, uv).rgb, blend);
+    if (slot == 1) return mix(texture(SkyStart1, uv).rgb, texture(SkyEnd1, uv).rgb, blend);
+    if (slot == 2) return mix(texture(SkyStart2, uv).rgb, texture(SkyEnd2, uv).rgb, blend);
+    return mix(texture(SkyStart3, uv).rgb, texture(SkyEnd3, uv).rgb, blend);
+}
+
+vec3 generatedSky(vec3 direction, vec2 uv, float time, float drift) {
+    float angle = time * TAU;
+    vec3 sun = vec3(-cos(angle), sin(angle), 0.0);
+    float day = smoothstep(-0.18, 0.22, sun.y);
+    float twilight = exp(-abs(sun.y) * 6.0);
+    float horizon = exp(-abs(direction.y) * 4.0);
+    float towardsSun = max(dot(direction, sun), 0.0);
+    vec3 sky = mix(vec3(0.015, 0.024, 0.072), vec3(0.14, 0.39, 0.74), day);
+    sky += horizon * mix(vec3(0.04, 0.06, 0.12), vec3(0.45, 0.44, 0.28), day);
+    sky += vec3(0.72, 0.20, 0.07) * twilight * horizon * (0.15 + 0.85 * pow(towardsSun, 3.0));
+    sky += vec3(1.0, 0.75, 0.41) * (smoothstep(0.9993, 0.9998, towardsSun) + 0.18 * pow(towardsSun, 42.0)) * day;
+    sky += vec3(0.52, 0.64, 0.87) * smoothstep(0.9994, 0.99985, dot(direction, -sun)) * (1.0 - day);
+    vec2 stars = uv * vec2(680.0, 340.0);
+    float star = (1.0 - smoothstep(0.02, 0.25, length(fract(stars) - 0.5))) * step(0.982, hash12(floor(stars)));
+    sky += star * (1.0 - day) * smoothstep(0.0, 0.2, direction.y);
+    if (direction.y > 0.0) {
+        vec2 p = direction.xz / (0.23 + direction.y) * 3.0 + vec2(drift, drift * 0.21);
+        float cloud = smoothstep(0.51, 0.77, valueNoise(p) * 0.65 + valueNoise(p * 2.1) * 0.35);
+        sky = mix(sky, mix(vec3(0.08, 0.1, 0.17), vec3(0.93, 0.92, 0.90), day),
+                cloud * smoothstep(0.0, 0.12, direction.y) * 0.85);
+    }
+    return sky;
+}
+
+void applySkybox(bool dome, int slot, vec4 A, vec4 B, vec4 C, vec4 D, vec4 E, vec2 frag, float fragDist, inout Acc acc) {
+    vec2 ndc = frag / ScreenSize * 2.0 - 1.0;
+    vec3 ray = mat3(GodrayInverseView) * vec3((ndc + GodrayProjection.zw) / GodrayProjection.xy, -1.0);
+    vec3 up = cross(D.xyz, E.xyz);
+    float feather = max(B.y, 0.001);
+    bool painted = !dome && E.w > 5.5;
+    float edgeDist;
+    float hit;
+    vec2 edgeUv;
+    if (dome) {
+        float radius = A.w;
+        edgeDist = length(A.xyz) / radius;
+        if (edgeDist >= 1.0) return;
+        float along = dot(ray, A.xyz);
+        float ray2 = dot(ray, ray);
+        hit = (along + sqrt(max(0.0, along * along + ray2 * (radius * radius - dot(A.xyz, A.xyz))))) / ray2;
+        edgeUv = normalize(ray).xz;
+    } else {
+        float denom = dot(ray, D.xyz);
+        if (abs(denom) < 0.0001) return;
+        hit = dot(A.xyz, D.xyz) / denom;
+        vec3 local = ray * hit - A.xyz;
+        edgeUv = vec2(dot(local, E.xyz) / A.w, dot(local, up) / B.x);
+        if (painted) {
+            if (any(greaterThanEqual(abs(edgeUv), vec2(1.0)))) return;
+            vec2 size = vec2(textureSize(SkyMasks, 0));
+            vec2 uv = clamp((edgeUv * vec2(0.5, -0.5) + 0.5) * size.x, vec2(0.5), vec2(size.x - 0.5));
+            uv.y += size.x * float(slot);
+            float distance = (texture(SkyMasks, uv / size).r * 255.0 - 128.0) / 8.0;
+            if (distance < 0.0) return;
+            feather = max(0.5, feather * 9.0);
+            edgeDist = 1.0 - distance;
+        } else {
+            edgeDist = shapeDist(edgeUv, int(E.w + 0.5));
+        }
+        if (edgeDist >= 1.0) return;
+    }
+    if (hit < 0.05 || hit > fragDist + 0.025) return;
+    vec4 settings = slot == 0 ? SkyData0 : slot == 1 ? SkyData1 : slot == 2 ? SkyData2 : SkyData3;
+    vec3 direction = normalize(ray);
+    direction.xz = rotate(direction.xz, settings.z);
+    vec2 uv = vec2(fract(atan(direction.z, direction.x) / TAU + 0.5), acos(clamp(direction.y, -1.0, 1.0)) / (TAU * 0.5));
+    vec3 sky = C.w < 0.0 ? generatedSky(direction, uv, B.z, settings.y) : skyPanorama(slot, uv, settings.w);
+    float edge = 1.0 - smoothstep(1.0 - feather, 1.0, edgeDist);
+    vec2 noisePos = edgeUv * 5.0 + vec2(settings.y, settings.y * 0.27);
+    float clouds = valueNoise(noisePos) * 0.65 + valueNoise(noisePos * 2.13) * 0.35;
+    float border = smoothstep(1.0 - feather * 1.8, 1.0, edgeDist);
+    float cloud = smoothstep(0.38, 0.72, clouds) * border * settings.x;
+    sky = mix(sky, vec3(0.72, 0.76, 0.82), cloud * 0.85);
+    float alpha = edge * D.w * (1.0 - cloud * (1.0 - edge) * 0.65);
+    acc.light = mix(acc.light, sky * C.rgb, alpha);
+    acc.keep *= 1.0 - alpha;
+    acc.touched = 1.0;
+}
+
+void applyFx(int slot, vec4 A, vec4 B, vec4 C, vec4 D, vec4 E, vec2 frag, float fragDist, inout Acc acc) {
     int effect = int(B.w + 0.5);
     int styleIndex = effect % 8;
+    if (effect / 8 == 35) {
+        applySkybox(styleIndex == 1, slot, A, B, C, D, E, frag, fragDist, acc);
+        return;
+    }
     if (effect / 8 == 18 && styleIndex >= 3) {
         vec3 light = volumetricGodray(styleIndex == 4, A, B, C, D, E, frag, fragDist);
         acc.light += light;
@@ -1578,13 +1673,13 @@ void main() {
     float fragDist = sceneDistance(frag);
     Acc acc = Acc(vec2(0.0), vec3(0.0), 1.0, 0.0, 1.0e9, 0.0, vec2(0.0), vec2(0.0), 0.0, 0.0, -1.0, 0.0, vec3(1.0),
             0.0, 0.0, 0.0, 0.0, vec3(1.0), 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-    applyFx(LensA0, LensB0, LensC0, LensD0, LensE0, frag, fragDist, acc);
+    applyFx(0, LensA0, LensB0, LensC0, LensD0, LensE0, frag, fragDist, acc);
     if (LensCount > 1)
-        applyFx(LensA1, LensB1, LensC1, LensD1, LensE1, frag, fragDist, acc);
+        applyFx(1, LensA1, LensB1, LensC1, LensD1, LensE1, frag, fragDist, acc);
     if (LensCount > 2)
-        applyFx(LensA2, LensB2, LensC2, LensD2, LensE2, frag, fragDist, acc);
+        applyFx(2, LensA2, LensB2, LensC2, LensD2, LensE2, frag, fragDist, acc);
     if (LensCount > 3)
-        applyFx(LensA3, LensB3, LensC3, LensD3, LensE3, frag, fragDist, acc);
+        applyFx(3, LensA3, LensB3, LensC3, LensD3, LensE3, frag, fragDist, acc);
     if (acc.touched < 0.5) {
         fragColor = vec4(base.rgb, 1.0);
         return;

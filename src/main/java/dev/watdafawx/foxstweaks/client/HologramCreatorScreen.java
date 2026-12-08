@@ -1,5 +1,8 @@
 package dev.watdafawx.foxstweaks.client;
 
+import dev.watdafawx.foxstweaks.hologram.HologramSkybox;
+import dev.watdafawx.foxstweaks.hologram.HologramSkyMask;
+
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
 import dev.watdafawx.foxstweaks.hologram.HologramAudioMod;
@@ -1775,6 +1778,7 @@ public final class HologramCreatorScreen extends Screen {
             new FxEntry(HologramLayer.Kind.VORTEX, 0, "Whirlpool and timewarp swirl", 0xFF1A1430, 0xFF9A7CFF),
             new FxEntry(HologramLayer.Kind.KALEIDO, 0, "Turning tunnel, mirrored wedges", 0xFF201030, 0xFFC070FF),
             new FxEntry(HologramLayer.Kind.STARFIELD, 0, "Parallax starfield and nebula window", 0xFF141028, 0xFF9A70FF),
+            new FxEntry(HologramLayer.Kind.SKYBOX, 0, "Sky opening or walk-in dome", 0xFF14263F, 0xFF8ACFFF),
             new FxEntry(HologramLayer.Kind.RIFT, 0, "Jagged tear in space-time", 0xFF241030, 0xFFD050FF),
             new FxEntry(HologramLayer.Kind.CHROMA, 1, "Colour burst or torn bands", 0xFF2A1020, 0xFFFF6090),
             new FxEntry(HologramLayer.Kind.TINT, 1, "Mono, invert, thermal, sepia", 0xFF202020, 0xFF7AD7FF),
@@ -3252,7 +3256,7 @@ public final class HologramCreatorScreen extends Screen {
             case IMAGE -> "Change picture…";
             case MODEL -> "Change model…";
             case PARTICLE -> "Change particle…";
-            case CIRCLE, FX, PIXEL, LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS, GODRAYS, SONAR, FLARE, MIST, AURORA, STARFIELD, BUBBLE, RIFT, AETHER, ARC, ENCHANT, ORRERY, ORB, HELIX, HYPERCUBE, SLINGRING, SPARKS -> "Style ▸";
+            case CIRCLE, FX, PIXEL, LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS, GODRAYS, SONAR, FLARE, MIST, AURORA, STARFIELD, BUBBLE, RIFT, AETHER, ARC, ENCHANT, ORRERY, ORB, HELIX, HYPERCUBE, SLINGRING, SPARKS, SKYBOX -> "Style ▸";
             default -> null;
         };
         int cx = x + w;
@@ -3348,7 +3352,7 @@ public final class HologramCreatorScreen extends Screen {
             case ENTITY -> this.editor.creatorOpenPicker(this, HologramScreen.PICK_ENTITIES);
             case PARTICLE -> this.editor.creatorOpenPicker(this, HologramScreen.PICK_PARTICLES);
             case IMAGE, MODEL -> openReplacePictures(sel);
-            case CIRCLE, FX, PIXEL, LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS, GODRAYS, SONAR, FLARE, MIST, AURORA, STARFIELD, BUBBLE, RIFT, AETHER, ARC, ENCHANT, ORRERY, ORB, HELIX, HYPERCUBE, SLINGRING, SPARKS -> {
+            case CIRCLE, FX, PIXEL, LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS, GODRAYS, SONAR, FLARE, MIST, AURORA, STARFIELD, BUBBLE, RIFT, AETHER, ARC, ENCHANT, ORRERY, ORB, HELIX, HYPERCUBE, SLINGRING, SPARKS, SKYBOX -> {
                 List<String> styles = layer.kind() == HologramLayer.Kind.CIRCLE ? CIRCLE_STYLES
                         : layer.kind() == HologramLayer.Kind.FX ? FX_STYLES
                         : layer.kind().screenEffect() ? HologramLens.styles(layer.kind()) : HologramPixel.NAMES;
@@ -4503,7 +4507,7 @@ public final class HologramCreatorScreen extends Screen {
             case CIRCLE -> "MAGIC CIRCLE";
             case FX, PIXEL -> "EFFECT";
             case LIGHT -> "LIGHT";
-            case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS, GODRAYS, SONAR, FLARE, MIST, AURORA, STARFIELD, BUBBLE, RIFT, AETHER, ARC, ENCHANT, ORRERY, ORB, HELIX, HYPERCUBE, SLINGRING, SPARKS -> "SCREEN EFFECT";
+            case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS, GODRAYS, SONAR, FLARE, MIST, AURORA, STARFIELD, BUBBLE, RIFT, AETHER, ARC, ENCHANT, ORRERY, ORB, HELIX, HYPERCUBE, SLINGRING, SPARKS, SKYBOX -> "SCREEN EFFECT";
             case STRUCTURE -> "STRUCTURE";
             default -> "BLOCK";
         };
@@ -4868,6 +4872,7 @@ public final class HologramCreatorScreen extends Screen {
             case MIST -> new String[] { "Fog", "Embers" };
             case AURORA -> new String[] { "Curtain", "Plasma" };
             case STARFIELD -> new String[] { "Nebula", "Void" };
+            case SKYBOX -> new String[] { "Opening", "Dome" };
             case BUBBLE -> new String[] { "Soap", "Aura" };
             case RIFT -> new String[] { "Tear", "Void" };
             case AETHER -> new String[] { "Wisps", "Fireflies" };
@@ -4905,6 +4910,7 @@ public final class HologramCreatorScreen extends Screen {
             case MIST -> "Fog: depth-softened swirling mist; Embers: smoky haze with rising glowing sparks";
             case AURORA -> "Curtain: northern-lights vertical curtains; Plasma: swirling electric energy ribbons";
             case STARFIELD -> "Nebula: parallax stars and glowing nebula clouds; Void: deep dark End-portal starfield";
+            case SKYBOX -> "Opening sits on a wall or ceiling. Dome surrounds you while you are inside it.";
             case BUBBLE -> "Soap: thin-film rainbow soap bubble; Aura: brighter energy shell. Both glow where walls touch the sphere";
             case RIFT -> "Tear: glowing spatial crack that pulls the view; Void: dark eldritch slit with violet energy";
             case AETHER -> "Wisps: orbiting spirit orbs with luminous trails; Fireflies: gentle wandering twinkling motes";
@@ -4939,6 +4945,8 @@ public final class HologramCreatorScreen extends Screen {
             }
             y += ((styles.size() + cols - 1) / cols) * (ROW + 2);
         }
+        if (kind == HologramLayer.Kind.SKYBOX)
+            return skyboxRows(g, mx, my, layer, sel, x, y, w);
         if (HologramLens.volumetric(layer)) {
             y = volumetricSlider(g, mx, my, layer, sel, x, y, w, "Reach", HologramLens.FIELD, "Distance the light travels along the part's local downward axis.");
             y = volumetricSlider(g, mx, my, layer, sel, x, y, w, "Half-width", HologramLens.CORE, "Radius of the beam in blocks before scaling. On a cone this is the radius at full reach.");
@@ -5014,6 +5022,87 @@ public final class HologramCreatorScreen extends Screen {
      * Sliders of the screen effects added in 1.99 (vortex .. pixelate): field, strength, the kind's own option
      * ({@link HologramLens#COUNT}), glow + colour where the kind lights up, turn where it rotates, speed, pulse.
      */
+    private int skyboxRows(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
+        boolean dome = "dome".equals(layer.id());
+        boolean hasPanorama = HologramSkybox.PANORAMAS.stream().anyMatch(layer.props()::containsKey);
+        boolean panorama = !"generated".equals(layer.props().get("skysource"));
+        chip(g, mx, my, x, y, w - 2, panorama ? "Sky · Panoramas ▸" : "Sky · Generated ▸", false,
+                () -> skyboxProp(sel, "skysource", panorama ? "generated" : "panoramas"))
+                .tooltip = "Use captured panoramas or our live atmosphere. Empty panorama slots fall back to the live atmosphere.";
+        y += ROW + 2;
+        String clock = layer.props().getOrDefault("skyclock", "world");
+        String clockName = switch (clock) {
+            case "fixed" -> "Fixed time";
+            case "loop" -> "Loop";
+            default -> "Follow world";
+        };
+        chip(g, mx, my, x, y, w - 2, "Clock · " + clockName + " ▸", false, () -> {
+            List<String> modes = List.of("world", "fixed", "loop");
+            String next = modes.get(Math.floorMod(Math.max(0, modes.indexOf(clock)) + dir(), modes.size()));
+            skyboxProp(sel, "skyclock", next);
+        }).cyc().tooltip = "Choose a local sky clock. Right-click steps back.";
+        y += ROW + 2;
+        if (!dome) {
+            String mask = layer.props().get(HologramSkyMask.KEY);
+            String shape = HologramLens.shape(layer);
+            if (mask == null) {
+                chip(g, mx, my, x, y, w - 2, "Shape · " + shape + " ▸", false, () -> {
+                    var shapes = HologramLens.SHAPES;
+                    skyboxProp(sel, HologramLens.SHAPE, shapes.get(Math.floorMod(shapes.indexOf(shape) + dir(), shapes.size())));
+                }).cyc().tooltip = "Shape of the opening. Right-click steps back.";
+                y += ROW + 2;
+            }
+            int maskWidth = mask == null ? w - 2 : (w - 4) * 2 / 3;
+            float aspect = HologramSkybox.WIDTH.read(layer.props()) / HologramSkybox.HEIGHT.read(layer.props());
+            button(g, mx, my, x, y, maskWidth, ROW, mask == null ? "Draw mask…" : "Edit mask…", mask != null, true,
+                    () -> this.minecraft.setScreen(new HologramSkyMaskScreen(this, mask, aspect,
+                            value -> skyboxProp(sel, HologramSkyMask.KEY, value))));
+            if (mask != null)
+                button(g, mx, my, x + maskWidth + 4, y, w - maskWidth - 4, ROW, "Remove", false, true,
+                        () -> skyboxProp(sel, HologramSkyMask.KEY, null));
+            y += ROW + 2;
+        }
+        for (String key : HologramSkybox.PANORAMAS) {
+            boolean has = layer.props().containsKey(key);
+            int buttonWidth = has ? (w - 4) * 2 / 3 : w;
+            String label = key.equals(HologramSkybox.PANORAMA) ? "Start panorama" : "End panorama";
+            button(g, mx, my, x, y, buttonWidth, 15, label + "…", has, true,
+                    () -> this.minecraft.setScreen(new HologramAssetScreen(this.editor, this, null)
+                            .chooser(hash -> skyboxProp(sel, key, hash))))
+                    .tooltip = "Choose a 2:1 equirectangular image from the world's library.";
+            if (has)
+                button(g, mx, my, x + buttonWidth + 4, y, w - buttonWidth - 4, 15, "Remove", false, true,
+                        () -> skyboxProp(sel, key, null));
+            y += 18;
+        }
+        for (HologramSkybox.Slider setting : List.of(HologramSkybox.WIDTH, HologramSkybox.HEIGHT, HologramSkybox.OPACITY,
+                HologramSkybox.FEATHER, HologramSkybox.CLOUDS, HologramSkybox.DRIFT, HologramSkybox.YAW,
+                HologramSkybox.TIME, HologramSkybox.START, HologramSkybox.END, HologramSkybox.PERIOD)) {
+            if (dome && setting == HologramSkybox.HEIGHT || !"loop".equals(clock) && setting == HologramSkybox.PERIOD
+                    || !"fixed".equals(clock) && setting == HologramSkybox.TIME
+                    || !"loop".equals(clock) && !(panorama && hasPanorama)
+                    && (setting == HologramSkybox.START || setting == HologramSkybox.END))
+                continue;
+            String title = dome && setting == HologramSkybox.WIDTH ? "Diameter" : setting.label();
+            y = propSlider(g, mx, my, layer, sel, x, y, w, title, setting.key(), setting.initial(),
+                    setting.min(), setting.max(), setting.step(), setting.tooltip());
+        }
+        return swatches(g, mx, my, layer, sel, x, y, w, "Sky tint", HologramLens.COLOR, HologramLens.defaultColor(layer.kind()),
+                false, "Tint applied to both generated and captured skies.");
+    }
+
+    private void skyboxProp(int sel, String key, @Nullable String value) {
+        this.editor.creatorPushUndo();
+        this.editor.creatorUpdateLayer(sel, layer -> {
+            Map<String, String> props = new java.util.HashMap<>(layer.props());
+            if (value == null)
+                props.remove(key);
+            else
+                props.put(key, value);
+            return layer.withProps(props);
+        });
+    }
+
     private int volumetricSlider(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w,
                                  String label, String key, String tooltip) {
         float[] range = HologramLens.range(key);
@@ -6174,7 +6263,7 @@ public final class HologramCreatorScreen extends Screen {
             case CIRCLE, FX -> "Uses its palette (above).";
             case PIXEL -> "The effect keeps its own colours (Tint in its settings).";
             case LIGHT -> "Invisible: it only lights its surroundings (colour is in its settings).";
-            case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS, GODRAYS, SONAR, FLARE, MIST, AURORA, STARFIELD, BUBBLE, RIFT, AETHER, ARC, ENCHANT, ORRERY, ORB, HELIX, HYPERCUBE, SLINGRING, SPARKS -> "Changes the picture behind it; its colour is in its settings.";
+            case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS, GODRAYS, SONAR, FLARE, MIST, AURORA, STARFIELD, BUBBLE, RIFT, AETHER, ARC, ENCHANT, ORRERY, ORB, HELIX, HYPERCUBE, SLINGRING, SPARKS, SKYBOX -> "Changes the picture behind it; its colour is in its settings.";
             default -> "Keeps its own colours.";
         };
     }
@@ -11213,7 +11302,7 @@ public final class HologramCreatorScreen extends Screen {
                 g.drawString(this.font, "☀", x + 4, y + 4, 0xFFFFE680, false);
                 return;
             }
-            case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS, GODRAYS, SONAR, FLARE, MIST, AURORA, STARFIELD, BUBBLE, RIFT, AETHER, ARC, ENCHANT, ORRERY, ORB, HELIX, HYPERCUBE, SLINGRING, SPARKS -> {
+            case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS, GODRAYS, SONAR, FLARE, MIST, AURORA, STARFIELD, BUBBLE, RIFT, AETHER, ARC, ENCHANT, ORRERY, ORB, HELIX, HYPERCUBE, SLINGRING, SPARKS, SKYBOX -> {
                 String glyph = HologramLens.glyph(layer.kind());
                 g.drawString(this.font, glyph, x + 4, y + 4, 0xFF000000 | HologramLens.color(layer), false);
                 return;

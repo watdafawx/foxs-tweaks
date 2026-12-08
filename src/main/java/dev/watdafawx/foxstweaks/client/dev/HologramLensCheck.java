@@ -94,7 +94,10 @@ public final class HologramLensCheck {
 
     public static void install() {
         NeoForge.EVENT_BUS.addListener(HologramLensCheck::onTick);
-        if (Boolean.getBoolean("foxstweaks.volumetricGodraysCheck")) {
+        if (Boolean.getBoolean("foxstweaks.skyboxCheck")) {
+            reportName = "foxstweaks-skybox-check.txt";
+            skyboxScenario();
+        } else if (Boolean.getBoolean("foxstweaks.volumetricGodraysCheck")) {
             reportName = "foxstweaks-volumetric-godrays-check.txt";
             volumetricScenario();
         } else if (Boolean.getBoolean("foxstweaks.hologramWallCheck")) {
@@ -438,6 +441,137 @@ public final class HologramLensCheck {
     /** The solid wall stands this many blocks in front of the camera. */
     private static final int WALL_AT = 3;
     private static String wallHologram = "";
+
+    private static void skyboxScenario() {
+        setup();
+        add(60, () -> check("Iris shaders active",
+                dev.watdafawx.foxstweaks.client.compat.IrisState.shadersActive(), IrisCtl.packName()));
+        add(2, () -> onServer(player -> {
+            ServerLevel level = player.serverLevel();
+            for (int x = 42; x <= 58; x++) {
+                for (int y = -60; y <= -51; y++)
+                    level.setBlock(new BlockPos(x, y, 0), Blocks.DEEPSLATE_TILES.defaultBlockState(), 3);
+            }
+            HologramSpec spec = Holograms.create(level, new BlockPos(50, -59, 1), Blocks.STONE.defaultBlockState(), player);
+            if (spec != null)
+                hologramId = spec.id();
+            player.teleportTo(level, 50.5, -60, 8.5, 180, 0);
+            return null;
+        }));
+        int[] pixels = new int[4];
+        skyboxCase("opening-noon", "opening", Map.of("skyclock", "fixed", "skytime", "6000"), pixels, 0);
+        skyboxCase("opening-midnight", "opening", Map.of("skyclock", "fixed", "skytime", "18000"), pixels, 1);
+        add(2, () -> {
+            int day = pixels[0] & 255, night = pixels[1] & 255;
+            check("Local time changes the opening with the world clock frozen", day > night + 30, "day=" + day + " night=" + night);
+        });
+        var mask = new java.util.BitSet();
+        int size = dev.watdafawx.foxstweaks.hologram.HologramSkyMask.SIZE;
+        for (int row = 15; row < 50; row++) {
+            mask.set(row * size + 7, row * size + 25);
+            mask.set(row * size + 39, row * size + 57);
+        }
+        String encodedMask = dev.watdafawx.foxstweaks.hologram.HologramSkyMask.encode(mask);
+        skyboxCase("painted-mask", "opening", Map.of("skymask", encodedMask, "skyfeather", "0.1"), pixels, 3);
+        add(2, () -> {
+            try (NativeImage image = grab("skybox-painted-mask-preview.png")) {
+                int cx = image.getWidth() / 2, cy = image.getHeight() / 2, dx = image.getWidth() / 12;
+                int gap = image.getPixelRGBA(cx, cy) >> 16 & 255;
+                int left = image.getPixelRGBA(cx - dx, cy) >> 16 & 255;
+                int right = image.getPixelRGBA(cx + dx, cy) >> 16 & 255;
+                check("Drawn mask keeps the wall between two sky openings",
+                        left > gap + 60 && right > gap + 60, "left=" + left + " gap=" + gap + " right=" + right);
+            }
+        });
+        add(2, () -> onServer(player -> {
+            player.teleportTo(player.serverLevel(), 50.5, -60, 3.5, 180, 0);
+            return null;
+        }));
+        skyboxCase("dome", "dome", Map.of("skyclock", "fixed", "skytime", "6000", "skywidth", "2"), pixels, 2);
+        add(2, () -> check("Dome replaces the distant wall from inside", (pixels[2] & 255) > 85, "red=" + (pixels[2] & 255)));
+        String[] panorama = new String[1];
+        add(2, () -> panorama[0] = onServer(player -> {
+            try (NativeImage image = new NativeImage(128, 64, false)) {
+                image.fillRect(0, 0, 128, 64, 0xFF28C822);
+                var limits = new dev.watdafawx.foxstweaks.hologram.asset.AssetLimits(2097152, 209715200, 256, 15, 10, 100);
+                return dev.watdafawx.foxstweaks.hologram.asset.AssetNetwork.store(player.server)
+                        .put(player.getUUID(), "skybox-test-panorama.png", image.asByteArray(), limits).id();
+            } catch (IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        }));
+        add(2, () -> onServer(player -> {
+            HologramSpec spec = Holograms.get(player.serverLevel(), hologramId);
+            if (spec != null) {
+                HologramLayer layer = HologramLayer.screenFx(HologramLayer.Kind.SKYBOX, "dome",
+                        Map.of("skyasset", panorama[0], "skywidth", "2"), 0.5F).withOffset(0, 0.5F, 2);
+                Holograms.save(player.serverLevel(), spec.withLayers(List.of(layer)));
+            }
+            return null;
+        }));
+        add(150, () -> {
+            try (NativeImage image = grab("skybox-panorama.png")) {
+                int pixel = image.getPixelRGBA(image.getWidth() / 2, image.getHeight() / 2);
+                check("Imported panorama supplies sky pixels", (pixel >> 8 & 255) > 170 && (pixel & 255) < 70,
+                        Integer.toHexString(pixel));
+            }
+        });
+        add(2, () -> onServer(player -> {
+            Holograms.remove(player.serverLevel(), hologramId);
+            player.teleportTo(player.serverLevel(), 75.5, -60, 14.5, 180, 0);
+            return null;
+        }));
+        java.util.Set<Path> previous = new java.util.HashSet<>();
+        add(45, () -> {
+            previous.addAll(skyCaptures());
+            check("Starts actual shader sky capture", dev.watdafawx.foxstweaks.client.HologramSkyCapture.start() == 1, "");
+        });
+        add(180, () -> {
+            Path newFile = skyCaptures().stream().filter(path -> !previous.contains(path)).findFirst().orElse(null);
+            check("Shader capture exports a new panorama", newFile != null, String.valueOf(newFile));
+            if (newFile != null) {
+                try (NativeImage image = NativeImage.read(Files.newInputStream(newFile))) {
+                    int sky = image.getPixelRGBA(image.getWidth() / 2, image.getHeight() / 8);
+                    check("Capture has 2:1 projection and blue sky pixels", image.getWidth() == image.getHeight() * 2
+                            && (sky >> 16 & 255) > (sky & 255) + 8, Integer.toHexString(sky));
+                    image.writeToFile(screenshots().resolve("skybox-iris-capture.png"));
+                } catch (IOException e) {
+                    check("Read exported panorama", false, e.toString());
+                }
+            }
+        });
+        finish();
+    }
+
+    private static List<Path> skyCaptures() {
+        Path directory = Minecraft.getInstance().gameDirectory.toPath().resolve("foxstweaks/upload");
+        try (var files = Files.list(directory)) {
+            return files.filter(p -> p.getFileName().toString().startsWith("sky-")).toList();
+        } catch (IOException e) {
+            return List.of();
+        }
+    }
+
+    private static void skyboxCase(String name, String shape, Map<String, String> props, int[] pixels, int slot) {
+        add(2, () -> onServer(player -> {
+            HologramSpec spec = Holograms.get(player.serverLevel(), hologramId);
+            if (spec != null) {
+                HologramLayer layer = HologramLayer.screenFx(HologramLayer.Kind.SKYBOX, shape, props, 0.5F);
+                if ("dome".equals(shape))
+                    layer = layer.withOffset(0, 0.5F, 2);
+                Holograms.save(player.serverLevel(), spec.withRenderDistance(64).withLayers(List.of(layer)));
+            }
+            return null;
+        }));
+        add(50, () -> {
+            check(name + " draws with usable depth", HologramScreenFx.devLastDrawn() == 1
+                    && HologramScreenFx.devDepthOk() && HologramScreenFx.devLastDrawErrors() == 0,
+                    "drawn=" + HologramScreenFx.devLastDrawn() + " GL errors=" + HologramScreenFx.devLastDrawErrors());
+            try (NativeImage image = grab("skybox-" + name + ".png")) {
+                pixels[slot] = image.getPixelRGBA(image.getWidth() / 2, image.getHeight() / 2);
+            }
+        });
+    }
 
     private static void volumetricScenario() {
         setup();

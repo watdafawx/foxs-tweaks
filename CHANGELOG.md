@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.110.0
+
+- Added **Skybox** holograms as wall or ceiling openings and walk-in domes. Each layer can follow world time, hold a fixed time, or loop between two selected times.
+- Capture the active shader pack's view with `/foxstweaksc asset capturesky`. Use the resulting 360° panorama in a Skybox layer, or blend two captures with the layer's clock. A generated atmosphere is also available.
+- Paint custom opening masks with a brush and eraser. Edge fade and drifting cloud wisps follow the painted boundary, including holes and separate openings.
+
 ## 1.109.0
 
 - Added **Volumetric** and **Volume cone** hologram godrays for parallel shafts and spotlights. Glass lets beams through, while window frames, trunks, and leaf cutouts shape shadows in the haze.

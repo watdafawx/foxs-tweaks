@@ -312,6 +312,17 @@ public final class HologramNetwork {
                     return "model layer uses an asset that is not in this world's library";
                 continue;
             }
+            if (layer.kind() == HologramLayer.Kind.SKYBOX) {
+                for (String key : HologramSkybox.PANORAMAS) {
+                    String hash = layer.props().get(key);
+                    if (hash == null || hash.isBlank())
+                        continue;
+                    images++;
+                    if (!dev.watdafawx.foxstweaks.hologram.asset.AssetNetwork.known(server, hash.trim()))
+                        return "skybox panorama is not in this world's library";
+                }
+                continue;
+            }
             if (layer.kind() == HologramLayer.Kind.TEXT) {
                 String bg = layer.props().get("bgimg");
                 if (bg != null && !bg.isBlank()

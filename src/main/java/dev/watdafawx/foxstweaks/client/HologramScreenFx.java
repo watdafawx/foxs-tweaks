@@ -10,8 +10,11 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import dev.watdafawx.foxstweaks.FoxsTweaks;
+import dev.watdafawx.foxstweaks.client.asset.HologramAssets;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
 import dev.watdafawx.foxstweaks.hologram.HologramLens;
+import dev.watdafawx.foxstweaks.hologram.HologramSkybox;
+import dev.watdafawx.foxstweaks.hologram.HologramSkyMask;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -115,7 +118,11 @@ public final class HologramScreenFx {
     /** One recorded effect: camera-relative world centre, radii in blocks, settings. */
     private record Fx(HologramLayer.Kind kind, int style, Vector3f centre, float core, float field, float strength,
                       float halo, int color, float twist, float phase, float time, float pulse, float alpha, float count, int shape,
-                      @Nullable Vector3f axis, @Nullable Vector3f right) {
+                      @Nullable Vector3f axis, @Nullable Vector3f right, @Nullable Sky sky) {
+    }
+
+    private record Sky(float height, float clouds, float driftTime, float yaw, float mix,
+                       @Nullable ResourceLocation start, @Nullable ResourceLocation end, @Nullable String mask) {
     }
 
     public static void registerShaders(RegisterShadersEvent event) {
@@ -177,6 +184,10 @@ public final class HologramScreenFx {
         if (!(scale > 1.0E-4F) || !Float.isFinite(c.x + c.y + c.z))
             return;
         HologramLayer.Kind kind = layer.kind();
+        if (kind == HologramLayer.Kind.SKYBOX) {
+            submitSkybox(layer, pose, c, s, seconds, alpha);
+            return;
+        }
         HologramLens.Params p = PARAMS_CACHE.get(layer);
         if (p == null) {
             if (PARAMS_CACHE.size() >= 128)
@@ -192,12 +203,65 @@ public final class HologramScreenFx {
         if (volume)
             right.fma(-axis.dot(right), axis).normalize();
         PENDING.add(new Fx(kind, p.style(), c, p.core() * scale, p.field() * scale, p.strength(),
-                p.halo(), p.color(), Math.max(-1.0F, Math.min(1.0F, p.rot() * 0.25F)), phase, time, p.pulse(), alpha, p.count(), p.shape(), axis, right));
+                p.halo(), p.color(), Math.max(-1.0F, Math.min(1.0F, p.rot() * 0.25F)), phase, time, p.pulse(), alpha, p.count(), p.shape(), axis, right, null));
+    }
+
+    private static void submitSkybox(HologramLayer layer, Matrix4f pose, Vector3f centre, Vector3f scale,
+                                     double seconds, float alpha) {
+        var props = layer.props();
+        boolean dome = "dome".equals(layer.id());
+        float width = HologramSkybox.WIDTH.read(props) * scale.x * 0.5F;
+        float height = HologramSkybox.HEIGHT.read(props) * scale.y * 0.5F;
+        if (width <= 0.0001F || height <= 0.0001F)
+            return;
+        float startTime = HologramSkybox.START.read(props);
+        float endTime = HologramSkybox.END.read(props);
+        float span = (endTime - startTime + 24000.0F) % 24000.0F;
+        var level = Minecraft.getInstance().level;
+        float worldTime = level == null ? startTime : Math.floorMod(level.getDayTime(), 24000L);
+        float time = worldTime;
+        float blend;
+        switch (props.getOrDefault("skyclock", "world")) {
+            case "loop" -> {
+                blend = (float) (0.5 - 0.5 * Math.cos(seconds * 2.0 * Math.PI / HologramSkybox.PERIOD.read(props)));
+                time = startTime + span * blend;
+            }
+            default -> {
+                if ("fixed".equals(props.get("skyclock")))
+                    time = HologramSkybox.TIME.read(props);
+                float elapsed = (time - startTime + 24000.0F) % 24000.0F;
+                blend = span <= 0.0F ? 0.0F : elapsed <= span ? elapsed / span
+                        : 1.0F - (elapsed - span) / (24000.0F - span);
+            }
+        }
+        boolean generated = "generated".equals(props.get("skysource"));
+        ResourceLocation start = generated ? null : panorama(props.get(HologramSkybox.PANORAMA));
+        ResourceLocation end = generated ? null : panorama(props.get(HologramSkybox.END_PANORAMA));
+        Sky sky = new Sky(height, HologramSkybox.CLOUDS.read(props),
+                (float) (seconds * HologramSkybox.DRIFT.read(props) % 4096.0),
+                (float) Math.toRadians(HologramSkybox.YAW.read(props)), blend, start, end,
+                dome ? null : props.get(HologramSkyMask.KEY));
+        Vector3f normal = pose.transformDirection(new Vector3f(0, 0, 1)).normalize();
+        Vector3f right = pose.transformDirection(new Vector3f(1, 0, 0)).normalize();
+        right.fma(-normal.dot(right), normal).normalize();
+        PENDING.add(new Fx(layer.kind(), dome ? 1 : 0, centre, width,
+                dome ? width : (float) Math.hypot(width, height), HologramSkybox.OPACITY.read(props),
+                HologramSkybox.FEATHER.read(props), HologramLens.color(layer), 0, 0, time / 24000.0F, 0,
+                alpha, 0, HologramLens.shapeIndex(layer), normal, right, sky));
+    }
+
+    @Nullable
+    private static ResourceLocation panorama(@Nullable String hash) {
+        return hash == null ? null : HologramAssets.texture(hash.trim(), 0.0);
     }
 
     public static void onRenderLevel(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL)
             return;
+        if (HologramSkyCapture.captureFrame(event.getModelViewMatrix(), event.getProjectionMatrix())) {
+            PENDING.clear();
+            return;
+        }
         lastDrawn = 0;
         lastDrawErrors = 0;
         if (PENDING.isEmpty())
@@ -232,12 +296,17 @@ public final class HologramScreenFx {
         for (Fx fx : PENDING) {
             v.set(fx.centre(), 1.0F).mul(view);
             float dist = -v.z;
+            if (fx.sky() != null && fx.style() == 1) {
+                if (fx.centre().lengthSquared() < fx.field() * fx.field() && fx.strength() > 0.0F)
+                    placed.add(new Placed(fx, w * 0.5F, h * 0.5F, 0, Math.max(w, h) * 0.5F, Math.max(0, dist)));
+                continue;
+            }
             if (fx.axis() != null) {
                 if (fx.strength() <= 0.0F)
                     continue;
-                float halfReach = Math.min(32.0F, fx.field()) * 0.5F;
+                float halfReach = fx.sky() == null ? Math.min(32.0F, fx.field()) * 0.5F : 0.0F;
                 float width = Math.clamp(fx.core(), 0.1F, 12.0F);
-                float radius = (float) Math.sqrt(halfReach * halfReach + 2.0F * width * width);
+                float radius = fx.sky() == null ? (float) Math.sqrt(halfReach * halfReach + 2.0F * width * width) : fx.field();
                 Vector3f mid = view.transformPosition(new Vector3f(fx.centre()).fma(halfReach, fx.axis()));
                 if (-mid.z + radius <= 0.05F)
                     continue;
@@ -275,7 +344,7 @@ public final class HologramScreenFx {
             if (fieldPx < 1.5F || px + fieldPx < 0 || px - fieldPx > w || py + fieldPx < 0 || py - fieldPx > h)
                 continue;
             placed.add(new Placed(new Fx(fx.kind(), fx.style(), fx.centre(), fx.core(), fx.field(), fx.strength(), fx.halo(),
-                    fx.color(), fx.twist(), fx.phase(), fx.time(), fx.pulse(), fx.alpha() * fade, fx.count(), fx.shape(), null, null),
+                    fx.color(), fx.twist(), fx.phase(), fx.time(), fx.pulse(), fx.alpha() * fade, fx.count(), fx.shape(), null, null, null),
                     px, py, fx.core() * focal / dist, fieldPx, dist));
         }
         if (placed.isEmpty())
@@ -396,6 +465,27 @@ public final class HologramScreenFx {
                 Fx fx = p.fx();
                 // Shader kind index: 0 lens ... 17 vhs, 18 godrays ... 24 bubble, 25 rift ... 32 hypercube, 33 slingring, 34 sparks.
                 int kind = fx.kind().ordinal() - HologramLayer.Kind.LENS.ordinal();
+                if (fx.sky() != null) {
+                    Sky sky = fx.sky();
+                    ResourceLocation start = sky.start() != null ? sky.start() : sky.end();
+                    ResourceLocation end = sky.end() != null ? sky.end() : start;
+                    if (start != null) {
+                        sh.setSampler("SkyStart" + i, mc.getTextureManager().getTexture(start));
+                        sh.setSampler("SkyEnd" + i, mc.getTextureManager().getTexture(end));
+                    }
+                    sh.safeGetUniform("SkyData" + i).set(sky.clouds(), sky.driftTime(), sky.yaw(), sky.mix());
+                    sh.safeGetUniform(U_LENS_A[i]).set(fx.centre().x, fx.centre().y, fx.centre().z, fx.core());
+                    sh.safeGetUniform(U_LENS_B[i]).set(sky.height(), fx.halo(), fx.time(), (float) (kind * 8 + fx.style()));
+                    sh.safeGetUniform(U_LENS_C[i]).set((fx.color() >> 16 & 0xFF) / 255.0F, (fx.color() >> 8 & 0xFF) / 255.0F,
+                            (fx.color() & 0xFF) / 255.0F, start == null ? -1.0F : i);
+                    sh.safeGetUniform(U_LENS_D[i]).set(fx.axis().x, fx.axis().y, fx.axis().z, fx.strength() * fx.alpha());
+                    int mask = sky.mask() == null ? -1 : HologramSkyMasks.texture(i, sky.mask());
+                    if (mask >= 0)
+                        sh.setSampler("SkyMasks", mask);
+                    sh.safeGetUniform(U_LENS_E[i]).set(fx.right().x, fx.right().y, fx.right().z,
+                            mask >= 0 ? 6.0F : (float) fx.shape());
+                    continue;
+                }
                 if (fx.axis() != null) {
                     float width = Math.clamp(fx.core(), 0.1F, 12.0F);
                     float reach = Math.min(32.0F, fx.field());
