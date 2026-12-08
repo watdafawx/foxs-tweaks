@@ -1359,7 +1359,7 @@ public class HologramScreen extends Screen {
             case CIRCLE -> Math.max(s, HologramProcedural.num(l, "size", 5.0F, 0.5F, 32.0F) * 0.5F * s);
             case TEXT -> Math.max(s, HologramTextRenderer.height(l) * 0.5F * s);
             case LIGHT -> Math.max(s, 0.5F * s);
-            case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS -> Math.max(s, dev.watdafawx.foxstweaks.hologram.HologramLens.field(l) * s);
+            case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS, GODRAYS, SONAR, FLARE, MIST, AURORA, STARFIELD, BUBBLE, RIFT, AETHER, ARC, ENCHANT, ORRERY, ORB, HELIX, HYPERCUBE, SLINGRING, SPARKS -> Math.max(s, dev.watdafawx.foxstweaks.hologram.HologramLens.field(l) * s);
             case MODEL -> {
                 float mh = l.model().height() > 0.0F ? l.model().height() : HologramModels.nativeHeight(l.id());
                 yield Math.max(s, Math.max(1.0F, mh) * 0.5F * s);
@@ -4055,7 +4055,7 @@ public class HologramScreen extends Screen {
             case PIXEL -> HologramLayer.pixel(id, Map.of(), 0.0F);
             case TEXT -> HologramLayer.text(id, dev.watdafawx.foxstweaks.hologram.HologramText.preset("sign"), 0.0F);
             case LIGHT -> HologramLayer.light(Map.of(), 0.5F);
-            case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS -> HologramLayer.screenFx(kind, id, Map.of(), 0.5F);
+            case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS, GODRAYS, SONAR, FLARE, MIST, AURORA, STARFIELD, BUBBLE, RIFT, AETHER, ARC, ENCHANT, ORRERY, ORB, HELIX, HYPERCUBE, SLINGRING, SPARKS -> HologramLayer.screenFx(kind, id, Map.of(), 0.5F);
             case BLOCK, STRUCTURE -> HologramLayer.block(id, Map.of(), 1.0F);
         };
         this.layers.add(layer);

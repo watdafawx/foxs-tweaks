@@ -1774,18 +1774,35 @@ public final class HologramCreatorScreen extends Screen {
             new FxEntry(HologramLayer.Kind.SHIMMER, 0, "Rising heat waves for lava and forges", 0xFF2A1810, 0xFFFF9A50),
             new FxEntry(HologramLayer.Kind.VORTEX, 0, "Whirlpool and timewarp swirl", 0xFF1A1430, 0xFF9A7CFF),
             new FxEntry(HologramLayer.Kind.KALEIDO, 0, "Turning tunnel, mirrored wedges", 0xFF201030, 0xFFC070FF),
+            new FxEntry(HologramLayer.Kind.STARFIELD, 0, "Parallax starfield and nebula window", 0xFF141028, 0xFF9A70FF),
+            new FxEntry(HologramLayer.Kind.RIFT, 0, "Jagged tear in space-time", 0xFF241030, 0xFFD050FF),
             new FxEntry(HologramLayer.Kind.CHROMA, 1, "Colour burst or torn bands", 0xFF2A1020, 0xFFFF6090),
             new FxEntry(HologramLayer.Kind.TINT, 1, "Mono, invert, thermal, sepia", 0xFF202020, 0xFF7AD7FF),
             new FxEntry(HologramLayer.Kind.FROST, 1, "Frosted glass, depth blur", 0xFF102030, 0xFFCFEFFF),
             new FxEntry(HologramLayer.Kind.CAUSTICS, 1, "Blue-green water with light bands", 0xFF102A2E, 0xFF7FE0FF),
             new FxEntry(HologramLayer.Kind.SCANNER, 1, "Night vision or thermal scanner", 0xFF10240F, 0xFF6DFF7A),
             new FxEntry(HologramLayer.Kind.RAIN, 1, "Raindrops running down glass", 0xFF14202E, 0xFFCFE8FF),
+            new FxEntry(HologramLayer.Kind.MIST, 1, "Depth-softened fog or smoky embers", 0xFF18222C, 0xFFB8D8FF),
+            new FxEntry(HologramLayer.Kind.AURORA, 1, "Northern lights or plasma ribbons", 0xFF102824, 0xFF4AFFC8),
             new FxEntry(HologramLayer.Kind.GLITCH, 2, "Shifted slices, corrupt blocks", 0xFF102A1A, 0xFF60FF9A),
             new FxEntry(HologramLayer.Kind.PIXELATE, 2, "Big pixels, CRT screen", 0xFF14201A, 0xFF9AE0B0),
             new FxEntry(HologramLayer.Kind.VHS, 2, "VHS tape or red-cyan 3D", 0xFF241A2E, 0xFFE0A8FF),
             new FxEntry(HologramLayer.Kind.ZOOM, 3, "Rush toward the middle, impact", 0xFF2A2410, 0xFFFFE080),
             new FxEntry(HologramLayer.Kind.LIGHTNING, 3, "Whiteout flash that comes back", 0xFF22223A, 0xFFDFE8FF),
-            new FxEntry(HologramLayer.Kind.SHIELD, 3, "Hex force-field dome", 0xFF0F2433, 0xFF5AD2FF) };
+            new FxEntry(HologramLayer.Kind.SHIELD, 3, "Hex force-field dome", 0xFF0F2433, 0xFF5AD2FF),
+            new FxEntry(HologramLayer.Kind.GODRAYS, 3, "Depth-occluded volumetric light shafts", 0xFF2B2210, 0xFFFFD88A),
+            new FxEntry(HologramLayer.Kind.SONAR, 3, "3D depth-hugging radar pulse", 0xFF0E242E, 0xFF40F0FF),
+            new FxEntry(HologramLayer.Kind.FLARE, 3, "Anamorphic cinema flare or starburst", 0xFF2A2212, 0xFFFFDFA0),
+            new FxEntry(HologramLayer.Kind.BUBBLE, 3, "Iridescent soap bubble or aura dome", 0xFF162430, 0xFFA8F0FF),
+            new FxEntry(HologramLayer.Kind.AETHER, 3, "Orbiting wisps or fairy fireflies", 0xFF0E2622, 0xFF78FFE0),
+            new FxEntry(HologramLayer.Kind.ARC, 3, "Crackling Tesla lightning arcs", 0xFF102032, 0xFF70C8FF),
+            new FxEntry(HologramLayer.Kind.ENCHANT, 3, "Spiralling mana or lotus bloom", 0xFF221232, 0xFFB870FF),
+            new FxEntry(HologramLayer.Kind.ORRERY, 3, "3D tilted rotating arcane gyros", 0xFF282010, 0xFFF5C864),
+            new FxEntry(HologramLayer.Kind.ORB, 3, "3D volumetric plasma or crystal orb", 0xFF102430, 0xFF50D8FF),
+            new FxEntry(HologramLayer.Kind.HELIX, 3, "3D spiraling helix or mana tornado", 0xFF0E281E, 0xFF48FFAA),
+            new FxEntry(HologramLayer.Kind.HYPERCUBE, 3, "3D/4D rotating tesseract or prism", 0xFF2A1228, 0xFFFF70E8),
+            new FxEntry(HologramLayer.Kind.SLINGRING, 3, "Fiery Eldritch spark portal or shield", 0xFF2C1808, 0xFFFF9A2E),
+            new FxEntry(HologramLayer.Kind.SPARKS, 3, "Flying ballistic sparks with gravity", 0xFF2E1E08, 0xFFFFB448) };
     private static final int SCREEN_CARD = 100;
     private static final int LIGHT_CARD = 99;
     /** The one tile on the start panel that opens the picker. */
@@ -1901,6 +1918,12 @@ public final class HologramCreatorScreen extends Screen {
     private boolean fxSearchShown;
     private boolean fxPickerOpen;
     private int fxScroll;
+    /** Active group tab in the screen-effect picker (-1 = All, 0..3 = group index). */
+    private int fxGroupFilter = -1;
+    /** Currently live-previewed screen effect while hovering in the picker (null = real hologram). */
+    @Nullable
+    private HologramLayer.Kind fxHoverKind;
+    private int fxHoverStyleIdx;
     /** Dev checks: the kinds the picker drew last frame, in order. */
     private final List<HologramLayer.Kind> drawnFx = new ArrayList<>();
     /** Dev checks: the picker's content height and viewport height from the last frame. */
@@ -1909,6 +1932,9 @@ public final class HologramCreatorScreen extends Screen {
     private void openFxPicker() {
         this.fxPickerOpen = true;
         this.fxScroll = 0;
+        this.fxGroupFilter = -1;
+        this.fxHoverKind = null;
+        this.fxHoverStyleIdx = 0;
         this.fxSearch.setValue("");
         setFocused(this.fxSearch);
         this.fxSearch.setFocused(true);
@@ -1916,16 +1942,51 @@ public final class HologramCreatorScreen extends Screen {
 
     private void closeFxPicker() {
         this.fxPickerOpen = false;
+        updateFxHoverPreview(null, 0);
         this.fxSearch.setFocused(false);
         if (getFocused() == this.fxSearch)
             setFocused(null);
     }
 
-    /** The entries that match the search text, group by group (a group with no match is left out). */
+    /** Dev checks: force a live hover preview in the picker (null clears). */
+    @Nullable
+    private HologramLayer.Kind devForcedFxHover;
+    private int devForcedFxStyle;
+
+    public void devFxHover(@Nullable HologramLayer.Kind kind, int styleIdx) {
+        this.devForcedFxHover = kind;
+        this.devForcedFxStyle = styleIdx;
+        updateFxHoverPreview(kind, styleIdx);
+    }
+
+    /** Temporarily previews a hovered screen effect in the live 3D world without mutating the editor or undo stack. */
+    private void updateFxHoverPreview(@Nullable HologramLayer.Kind kind, int styleIdx) {
+        if (kind == this.fxHoverKind && styleIdx == this.fxHoverStyleIdx)
+            return;
+        this.fxHoverKind = kind;
+        this.fxHoverStyleIdx = styleIdx;
+        HologramSpec base = this.editor.current();
+        if (kind == null) {
+            HologramClient.setPreview(base);
+            return;
+        }
+        List<String> styles = HologramLens.styles(kind);
+        String style = styles.get(Math.floorMod(styleIdx, styles.size()));
+        HologramLayer previewLayer = HologramLayer.screenFx(kind, style, Map.of(), 0.5F);
+        List<HologramLayer> layers = new ArrayList<>();
+        if (this.addOpen)
+            layers.addAll(base.layers());
+        layers.add(previewLayer);
+        HologramClient.setPreview(base.withLayers(layers));
+    }
+
+    /** The entries that match the search text and active group tab, group by group. */
     private List<FxEntry> fxMatches() {
         String q = this.fxSearch == null ? "" : this.fxSearch.getValue().trim().toLowerCase(Locale.ROOT);
         List<FxEntry> out = new ArrayList<>();
         for (FxEntry e : FX_ENTRIES) {
+            if (this.fxGroupFilter >= 0 && q.isEmpty() && e.group() != this.fxGroupFilter)
+                continue;
             if (q.isEmpty() || (e.title() + " " + e.blurb() + " " + FX_GROUPS[e.group()] + " " + String.join(" ",
                     HologramLens.styles(e.kind()))).toLowerCase(Locale.ROOT).contains(q))
                 out.add(e);
@@ -1933,10 +1994,15 @@ public final class HologramCreatorScreen extends Screen {
         return out;
     }
 
-    /** The grouped screen-effect picker: search box, four groups of two-column entries (icon, name, one line), scrolls. */
+    private static final String[] FX_GROUP_SHORT = { "Lens", "Colour", "Glitch", "Energy" };
+
+    /**
+     * The grouped screen-effect picker: docked to the left so the hologram stays visible in the 3D world, with
+     * search, group filter tabs, and live in-world preview on hover (right-click cycles styles).
+     */
     private void fxPicker(GuiGraphics g, int mx, int my) {
-        int w = Math.min(this.width - 24, 560);
-        int cols = w >= 420 ? 2 : 1;
+        int w = this.width >= 440 ? Math.min(Math.max(210, this.width / 2 - 18), 420) : Math.min(this.width - 16, 420);
+        int cols = w >= 350 ? 2 : 1;
         int rowH = 24, gap = 3, headH = 14;
         List<FxEntry> match = fxMatches();
         int content = 0;
@@ -1949,16 +2015,17 @@ public final class HologramCreatorScreen extends Screen {
         }
         if (match.isEmpty())
             content = 20;
-        int top = 54; // title, hint, search box
-        int h = Math.min(top + content + 8, Math.max(120, this.height - 40));
-        int x = (this.width - w) / 2;
-        int y = Math.max(28, (this.height - h) / 2);
+        int top = 72; // title, hint, search box, group filter tabs
+        int foot = 18; // live preview footer
+        int h = Math.min(top + content + foot + 6, Math.max(140, this.height - 36));
+        int x = this.width >= 440 ? 10 : (this.width - w) / 2;
+        int y = Math.max(26, (this.height - h) / 2);
         if (y + h > this.height - 2)
             y = Math.max(22, this.height - h - 2);
         panel(g, x, y, w, h);
         g.drawString(this.font, "Screen effects", x + 10, y + 9, TEXT, false);
         String note = HologramScreenFx.disabledReason();
-        String hint = note != null ? note : "They change the picture behind them. Pick one to add it.";
+        String hint = note != null ? note : "Hover to preview live in the world · Click to add";
         g.drawString(this.font, this.font.plainSubstrByWidth(hint, w - 20), x + 10, y + 22, note != null ? 0xFFE5A04D : MUTED, false);
         int sx = x + 10, sw = w - 20, sy = y + 34;
         g.fill(sx, sy, sx + sw, sy + 15, 0xFF0A0D12);
@@ -1968,7 +2035,25 @@ public final class HologramCreatorScreen extends Screen {
         this.fxSearch.setWidth(sw - 8);
         this.fxSearchShown = true;
         hit(sx, sy, sw, 15).tooltip = "Search screen effects: part of a name, group or style";
-        int vt = y + top, vb = y + h - 6, vh = vb - vt;
+        // Group filter tabs: All + 4 groups.
+        int ty = y + 53;
+        int tabCount = FX_GROUP_SHORT.length + 1;
+        for (int ti = 0; ti < tabCount; ti++) {
+            int tx0 = sx + ti * sw / tabCount;
+            int tx1 = sx + (ti + 1) * sw / tabCount - (ti == tabCount - 1 ? 0 : 2);
+            int gIdx = ti - 1;
+            String label = ti == 0 ? "All" : FX_GROUP_SHORT[gIdx];
+            boolean on = this.fxGroupFilter == gIdx && this.fxSearch.getValue().isBlank();
+            Hit th = chip(g, mx, my, tx0, ty, tx1 - tx0, label, on, () -> {
+                this.fxGroupFilter = gIdx;
+                this.fxScroll = 0;
+                if (!this.fxSearch.getValue().isEmpty())
+                    this.fxSearch.setValue("");
+            });
+            th.noUndo = true;
+            th.tooltip = ti == 0 ? "Show all " + FX_ENTRIES.length + " screen effects" : "Filter: " + FX_GROUPS[gIdx];
+        }
+        int vt = y + top, vb = y + h - foot - 4, vh = Math.max(20, vb - vt);
         this.fxContentH = content;
         this.fxViewH = vh;
         int maxScroll = Math.max(0, content - vh);
@@ -1978,6 +2063,7 @@ public final class HologramCreatorScreen extends Screen {
         area.wheel = d -> this.fxScroll = Mth.clamp(this.fxScroll - (int) Math.signum(d) * 24, 0, maxScroll);
         this.drawnFx.clear();
         boolean full = this.addOpen && this.editor.creatorLayers().size() >= HologramLayer.MAX_LAYERS;
+        FxEntry hoveredEntry = null;
         g.enableScissor(x + 4, vt, x + w - 4, vb);
         this.hitClipTop = vt;
         this.hitClipBottom = vb;
@@ -1998,6 +2084,8 @@ public final class HologramCreatorScreen extends Screen {
                 int ey = cy + (i / cols) * (rowH + gap);
                 this.drawnFx.add(e.kind());
                 boolean hover = mx >= ex && mx < ex + tw && my >= ey && my < ey + rowH && my >= vt && my < vb;
+                if (hover)
+                    hoveredEntry = e;
                 g.fill(ex, ey, ex + tw, ey + rowH, hover ? SURFACE_HOT : SURFACE);
                 outline(g, ex, ey, tw, rowH, hover ? e.fg : 0x30FFFFFF);
                 g.fill(ex + 3, ey + 3, ex + 21, ey + rowH - 3, e.bg);
@@ -2016,10 +2104,19 @@ public final class HologramCreatorScreen extends Screen {
                 g.drawString(this.font, blurb, ex + 26, ey + 14, FAINT, false);
                 Hit hit = hit(ex, ey, tw, rowH);
                 hit.tooltip = "Add: " + e.title() + " - " + e.blurb() + ". Styles: " + String.join(", ", HologramLens.styles(e.kind()))
-                        + (note != null ? ". " + note : "");
+                        + " (right-click to preview next style)" + (note != null ? ". " + note : "");
                 int idx = SCREEN_CARD + java.util.Arrays.asList(FX_ENTRIES).indexOf(e);
-                if (!full)
-                    hit.click = () -> pickCard(idx);
+                if (!full) {
+                    hit.click = () -> {
+                        if (this.backward) {
+                            int nextSt = this.fxHoverKind == e.kind() ? this.fxHoverStyleIdx + 1 : 1;
+                            updateFxHoverPreview(e.kind(), nextSt);
+                            return;
+                        }
+                        pickCard(idx);
+                    };
+                    hit.cyc();
+                }
             }
             cy += ((in.size() + cols - 1) / cols) * (rowH + gap) + 2;
         }
@@ -2035,6 +2132,28 @@ public final class HologramCreatorScreen extends Screen {
             int barY = vt + (vh - barH) * this.fxScroll / maxScroll;
             g.fill(x + w - 7, vt, x + w - 5, vb, 0x30FFFFFF);
             g.fill(x + w - 7, barY, x + w - 5, barY + barH, 0xA0FFFFFF);
+        }
+        // Live preview sync + footer bar.
+        if (hoveredEntry == null && this.devForcedFxHover != null) {
+            for (FxEntry e : FX_ENTRIES)
+                if (e.kind() == this.devForcedFxHover) {
+                    hoveredEntry = e;
+                    break;
+                }
+        }
+        if (hoveredEntry != null) {
+            int stIdx = this.devForcedFxHover == hoveredEntry.kind() ? this.devForcedFxStyle
+                    : (hoveredEntry.kind() == this.fxHoverKind ? this.fxHoverStyleIdx : 0);
+            updateFxHoverPreview(hoveredEntry.kind(), stIdx);
+            List<String> styles = HologramLens.styles(hoveredEntry.kind());
+            String stName = styles.get(Math.floorMod(stIdx, styles.size()));
+            String footText = "Preview: " + hoveredEntry.title() + " (" + stName + ") · Right-click for styles";
+            g.fill(x + 6, vb + 2, x + w - 6, y + h - 4, 0xFF101822);
+            g.drawString(this.font, this.font.plainSubstrByWidth(footText, w - 20), x + 10, vb + 6, hoveredEntry.fg, false);
+        } else {
+            updateFxHoverPreview(null, 0);
+            g.drawString(this.font, this.font.plainSubstrByWidth("Hover an effect to preview it live in the world", w - 20),
+                    x + 10, vb + 6, FAINT, false);
         }
     }
 
@@ -3133,7 +3252,7 @@ public final class HologramCreatorScreen extends Screen {
             case IMAGE -> "Change picture…";
             case MODEL -> "Change model…";
             case PARTICLE -> "Change particle…";
-            case CIRCLE, FX, PIXEL, LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS -> "Style ▸";
+            case CIRCLE, FX, PIXEL, LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS, GODRAYS, SONAR, FLARE, MIST, AURORA, STARFIELD, BUBBLE, RIFT, AETHER, ARC, ENCHANT, ORRERY, ORB, HELIX, HYPERCUBE, SLINGRING, SPARKS -> "Style ▸";
             default -> null;
         };
         int cx = x + w;
@@ -3229,7 +3348,7 @@ public final class HologramCreatorScreen extends Screen {
             case ENTITY -> this.editor.creatorOpenPicker(this, HologramScreen.PICK_ENTITIES);
             case PARTICLE -> this.editor.creatorOpenPicker(this, HologramScreen.PICK_PARTICLES);
             case IMAGE, MODEL -> openReplacePictures(sel);
-            case CIRCLE, FX, PIXEL, LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS -> {
+            case CIRCLE, FX, PIXEL, LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS, GODRAYS, SONAR, FLARE, MIST, AURORA, STARFIELD, BUBBLE, RIFT, AETHER, ARC, ENCHANT, ORRERY, ORB, HELIX, HYPERCUBE, SLINGRING, SPARKS -> {
                 List<String> styles = layer.kind() == HologramLayer.Kind.CIRCLE ? CIRCLE_STYLES
                         : layer.kind() == HologramLayer.Kind.FX ? FX_STYLES
                         : layer.kind().screenEffect() ? HologramLens.styles(layer.kind()) : HologramPixel.NAMES;
@@ -4384,7 +4503,7 @@ public final class HologramCreatorScreen extends Screen {
             case CIRCLE -> "MAGIC CIRCLE";
             case FX, PIXEL -> "EFFECT";
             case LIGHT -> "LIGHT";
-            case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS -> "SCREEN EFFECT";
+            case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS, GODRAYS, SONAR, FLARE, MIST, AURORA, STARFIELD, BUBBLE, RIFT, AETHER, ARC, ENCHANT, ORRERY, ORB, HELIX, HYPERCUBE, SLINGRING, SPARKS -> "SCREEN EFFECT";
             case STRUCTURE -> "STRUCTURE";
             default -> "BLOCK";
         };
@@ -4743,6 +4862,23 @@ public final class HologramCreatorScreen extends Screen {
             case SHIELD -> new String[] { "Hex", "Energy" };
             case LIGHTNING -> new String[] { "Flash", "Storm" };
             case VHS -> new String[] { "VHS", "Anaglyph" };
+            case GODRAYS -> new String[] { "Rays", "Beam", "Holy" };
+            case SONAR -> new String[] { "Radar", "Scan" };
+            case FLARE -> new String[] { "Cinema", "Starburst" };
+            case MIST -> new String[] { "Fog", "Embers" };
+            case AURORA -> new String[] { "Curtain", "Plasma" };
+            case STARFIELD -> new String[] { "Nebula", "Void" };
+            case BUBBLE -> new String[] { "Soap", "Aura" };
+            case RIFT -> new String[] { "Tear", "Void" };
+            case AETHER -> new String[] { "Wisps", "Fireflies" };
+            case ARC -> new String[] { "Tesla", "Tether" };
+            case ENCHANT -> new String[] { "Vortex", "Bloom" };
+            case ORRERY -> new String[] { "Rings", "Armillary" };
+            case ORB -> new String[] { "Plasma", "Crystal" };
+            case HELIX -> new String[] { "DNA", "Tornado" };
+            case HYPERCUBE -> new String[] { "Tesseract", "Prism" };
+            case SLINGRING -> new String[] { "Portal", "Mandala" };
+            case SPARKS -> new String[] { "Fountain", "Shower", "Swirl" };
             default -> new String[] { "Black hole", "White hole", "Glass" };
         };
         String styleTip = switch (kind) {
@@ -4763,6 +4899,23 @@ public final class HologramCreatorScreen extends Screen {
             case SHIELD -> "Hex: a hexagon force field; Energy: flowing energy bands. Both glow at the rim and where walls touch the dome";
             case LIGHTNING -> "Flash: a whiteout that fades and comes back; Storm: also darkens between flashes and draws a bolt";
             case VHS -> "VHS: shaking tape, colour smear and a jitter line; Anaglyph: red-cyan 3D split by depth";
+            case GODRAYS -> "Rays: radial sunburst shafts; Beam: directional spotlight cone; Holy: drifting shafts with dust shimmer. Blocks in front cast shadows";
+            case SONAR -> "Radar: glowing 3D rings sweeping across world blocks; Scan: adds a surface grid inside the wake";
+            case FLARE -> "Cinema: wide anamorphic streak and ghosts; Starburst: multi-point spikes. Fades when the centre is blocked";
+            case MIST -> "Fog: depth-softened swirling mist; Embers: smoky haze with rising glowing sparks";
+            case AURORA -> "Curtain: northern-lights vertical curtains; Plasma: swirling electric energy ribbons";
+            case STARFIELD -> "Nebula: parallax stars and glowing nebula clouds; Void: deep dark End-portal starfield";
+            case BUBBLE -> "Soap: thin-film rainbow soap bubble; Aura: brighter energy shell. Both glow where walls touch the sphere";
+            case RIFT -> "Tear: glowing spatial crack that pulls the view; Void: dark eldritch slit with violet energy";
+            case AETHER -> "Wisps: orbiting spirit orbs with luminous trails; Fireflies: gentle wandering twinkling motes";
+            case ARC -> "Tesla: crackling radial lightning bolts from a core; Tether: braided plasma streams across the field";
+            case ENCHANT -> "Vortex: inward-spiralling mana streams; Bloom: breathing arcane lotus mandala";
+            case ORRERY -> "Rings: tilted 3D rotating gyroscope rings; Armillary: full celestial sphere with ticked bands. Clipped in 3D by blocks";
+            case ORB -> "Plasma: 3D volumetric swirling plasma orb; Crystal: rotating 3D crystal inside a refracting sphere with ground contact";
+            case HELIX -> "DNA: 3D double/multi helix with energy rungs; Tornado: swirling 3D arcane funnel. Clipped in 3D by blocks";
+            case HYPERCUBE -> "Tesseract: 4D hypercube rotating through 3D space; Prism: nested counter-rotating 3D sacred octahedrons";
+            case SLINGRING -> "Portal: fiery Doctor Strange sling-ring with tangential spark spray; Mandala: layered Eldritch shield with rune rings and satellite discs";
+            case SPARKS -> "Fountain: sparks erupt upward and arc under gravity; Shower: cascading sparks; Swirl: spinning pinwheel flinging tangential sparks";
             default -> "Black hole: dark core and a bright ring; White hole: glowing core that pushes outward; Glass: bending only";
         };
         {
@@ -4785,6 +4938,32 @@ public final class HologramCreatorScreen extends Screen {
                 }).tooltip = "Style: " + names[i] + ". " + styleTip;
             }
             y += ((styles.size() + cols - 1) / cols) * (ROW + 2);
+        }
+        {
+            // Global boundary shape for every screen effect: Circle, Square, Diamond, Hexagon, Star, Arch.
+            String curShape = HologramLens.shape(layer);
+            String shapeName = switch (curShape) {
+                case "square" -> "Square";
+                case "diamond" -> "Diamond";
+                case "hex" -> "Hexagon";
+                case "star" -> "Star";
+                case "arch" -> "Arch";
+                default -> "Circle";
+            };
+            chip(g, mx, my, x, y, w - 2, "Shape: " + shapeName + " ▸", !"circle".equals(curShape), () -> {
+                int i = HologramLens.SHAPES.indexOf(curShape);
+                String next = HologramLens.SHAPES.get(Math.floorMod(i + dir(), HologramLens.SHAPES.size()));
+                this.editor.creatorPushUndo();
+                this.editor.creatorUpdateLayer(sel, l -> {
+                    java.util.Map<String, String> m = new java.util.LinkedHashMap<>(l.props());
+                    if ("circle".equals(next))
+                        m.remove(HologramLens.SHAPE);
+                    else
+                        m.put(HologramLens.SHAPE, next);
+                    return l.withContent(l.kind(), l.id(), m, l.data());
+                });
+            }).cyc().tooltip = "Shape: Circle, Square, Diamond, Hexagon, Star or Arch. Reshapes the effect's boundary (right-click steps back).";
+            y += ROW + 2;
         }
         if (kind.ordinal() >= HologramLayer.Kind.VORTEX.ordinal())
             return newScreenFxSliders(g, mx, my, layer, sel, x, y, w);
@@ -4848,6 +5027,23 @@ public final class HologramCreatorScreen extends Screen {
             case SHIELD -> "Brightness of the shell and how much the rim bends the picture.";
             case LIGHTNING -> "How bright the flash is. 0 = no flash.";
             case VHS -> "VHS: how far the tape shakes and smears; Anaglyph: how far red and cyan split.";
+            case GODRAYS -> "Brightness of the light shafts. 0 = off.";
+            case SONAR -> "Brightness of the 3D sonar pulse. 0 = off.";
+            case FLARE -> "Brightness of the lens flare and streaks. 0 = off.";
+            case MIST -> "Thickness of the volumetric mist. 0 = clear.";
+            case AURORA -> "Brightness of the aurora ribbons. 0 = off.";
+            case STARFIELD -> "How deeply the cosmic window replaces the background.";
+            case BUBBLE -> "Brightness of the iridescent shell and rim bend.";
+            case RIFT -> "Brightness and pull strength of the dimensional rift.";
+            case AETHER -> "Brightness of the wisps and their trails.";
+            case ARC -> "Brightness of the crackling lightning arcs.";
+            case ENCHANT -> "Brightness of the mana streams or mandala bloom.";
+            case ORRERY -> "Brightness of the 3D rotating rings and core.";
+            case ORB -> "Brightness of the 3D volumetric orb and contact seam.";
+            case HELIX -> "Brightness of the 3D spiraling strands or funnel.";
+            case HYPERCUBE -> "Brightness of the 3D/4D edges and vertex nodes.";
+            case SLINGRING -> "Brightness of the fiery sling ring or Eldritch shield.";
+            case SPARKS -> "Brightness of the flying sparks and trails.";
             default -> "Pixel size (x): 1 = as many as Cells says, 2 = twice as big.";
         };
         r = HologramLens.range(HologramLens.STRENGTH);
@@ -4868,6 +5064,23 @@ public final class HologramCreatorScreen extends Screen {
             case SHIELD -> "Hexagons around the dome (Hex) or energy bands (Energy).";
             case LIGHTNING -> "Seconds between strikes (at Speed 1); the moment of each strike varies.";
             case VHS -> "VHS: number of tracking bands that jump sideways. Anaglyph: 3D depth (8 = normal).";
+            case GODRAYS -> "Number of light shafts radiating from the centre.";
+            case SONAR -> "Number of 3D rings travelling outward at once.";
+            case FLARE -> "Number of bokeh ghost rings along the flare axis.";
+            case MIST -> "Swirl detail of the mist clouds.";
+            case AURORA -> "Number of overlapping aurora or plasma ribbons.";
+            case STARFIELD -> "Star density across the parallax layers.";
+            case BUBBLE -> "Swirl scale of the rainbow thin-film sheen.";
+            case RIFT -> "Number of jagged bends along the spatial tear.";
+            case AETHER -> "Number of orbiting wisps or fireflies.";
+            case ARC -> "Number of crackling lightning bolts.";
+            case ENCHANT -> "Number of mana streams or lotus petals.";
+            case ORRERY -> "Number of nested 3D rotating rings.";
+            case ORB -> "Volumetric plasma swirl detail.";
+            case HELIX -> "Number of 3D spiraling strands.";
+            case HYPERCUBE -> "4D perspective depth of the hypercube.";
+            case SLINGRING -> "Portal: spark spray density. Mandala: number of orbiting satellite discs.";
+            case SPARKS -> "Number of discrete flying sparks.";
             default -> "Pixels across the effect: fewer = bigger blocks.";
         };
         r = HologramLens.range(kind, HologramLens.COUNT);
@@ -4886,6 +5099,23 @@ public final class HologramCreatorScreen extends Screen {
             case SHIELD -> "Glow";
             case LIGHTNING -> "Bolts";
             case VHS -> "Jitter line";
+            case GODRAYS -> "Glow";
+            case SONAR -> "Glow";
+            case FLARE -> "Glow";
+            case MIST -> "Glow";
+            case AURORA -> "Glow";
+            case STARFIELD -> "Rim glow";
+            case BUBBLE -> "Rim glow";
+            case RIFT -> "Rim glow";
+            case AETHER -> "Glow";
+            case ARC -> "Glow";
+            case ENCHANT -> "Glow";
+            case ORRERY -> "Glow";
+            case ORB -> "Rim glow";
+            case HELIX -> "Glow";
+            case HYPERCUBE -> "Glow";
+            case SLINGRING -> "Glow";
+            case SPARKS -> "Glow";
             default -> null;
         };
         if (glowLabel != null) {
@@ -4900,11 +5130,34 @@ public final class HologramCreatorScreen extends Screen {
                                 : kind == HologramLayer.Kind.LIGHTNING ? "Colour of the flash"
                                 : "Colour of the glow");
         }
-        if (kind == HologramLayer.Kind.VORTEX || kind == HologramLayer.Kind.KALEIDO) {
+        if (kind == HologramLayer.Kind.VORTEX || kind == HologramLayer.Kind.KALEIDO
+                || kind == HologramLayer.Kind.GODRAYS || kind == HologramLayer.Kind.FLARE
+                || kind == HologramLayer.Kind.STARFIELD
+                || kind == HologramLayer.Kind.RIFT || kind == HologramLayer.Kind.AETHER
+                || kind == HologramLayer.Kind.ARC || kind == HologramLayer.Kind.ENCHANT
+                || kind == HologramLayer.Kind.ORRERY || kind == HologramLayer.Kind.ORB
+                || kind == HologramLayer.Kind.HELIX || kind == HologramLayer.Kind.HYPERCUBE
+                || kind == HologramLayer.Kind.SLINGRING || kind == HologramLayer.Kind.SPARKS) {
             r = HologramLens.range(HologramLens.ROT);
+            String turnTip = switch (kind) {
+                case VORTEX -> "Turns the swirl and its arms (negative = the other way). Spin adds to it.";
+                case GODRAYS -> "Turns the light shafts or spotlight beam (negative = the other way). Spin adds to it.";
+                case FLARE -> "Turns the anamorphic streak or starburst (negative = the other way). Spin adds to it.";
+                case STARFIELD -> "Turns the starfield slowly (negative = the other way). Spin adds to it.";
+                case RIFT -> "Tilts the dimensional rift angle (negative = the other way). Spin adds to it.";
+                case AETHER -> "Rotates the wisp orbits (negative = the other way). Spin adds to it.";
+                case ARC -> "Rotates the lightning arcs or tethers (negative = the other way). Spin adds to it.";
+                case ENCHANT -> "Turns the mana vortex or lotus (negative = the other way). Spin adds to it.";
+                case ORRERY -> "Rotates the 3D gyroscope frame (negative = the other way). Spin adds to it.";
+                case ORB -> "Rotates the 3D plasma or crystal core (negative = the other way). Spin adds to it.";
+                case HELIX -> "Tilts the 3D helix axis (negative = the other way). Spin adds to it.";
+                case HYPERCUBE -> "Rotates the 4D hypercube or prism (negative = the other way). Spin adds to it.";
+                case SLINGRING -> "Turns the sling ring or mandala (negative = the other way). Spin adds to it.";
+                case SPARKS -> "Tilts the spark fountain, shower or swirl (negative = the other way). Spin adds to it.";
+                default -> "Turns the wedges (negative = the other way). Spin adds to it.";
+            };
             y = propSlider(g, mx, my, layer, sel, x, y, w, "Turn", HologramLens.ROT, HologramLens.def(kind, HologramLens.ROT),
-                    r[0], r[1], 0.05F, kind == HologramLayer.Kind.VORTEX ? "Turns the swirl and its arms (negative = the other way). Spin adds to it."
-                            : "Turns the wedges (negative = the other way). Spin adds to it.");
+                    r[0], r[1], 0.05F, turnTip);
         }
         r = HologramLens.range(HologramLens.SPEED);
         y = propSlider(g, mx, my, layer, sel, x, y, w, "Speed", HologramLens.SPEED, HologramLens.def(kind, HologramLens.SPEED),
@@ -5907,7 +6160,7 @@ public final class HologramCreatorScreen extends Screen {
             case CIRCLE, FX -> "Uses its palette (above).";
             case PIXEL -> "The effect keeps its own colours (Tint in its settings).";
             case LIGHT -> "Invisible: it only lights its surroundings (colour is in its settings).";
-            case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS -> "Changes the picture behind it; its colour is in its settings.";
+            case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS, GODRAYS, SONAR, FLARE, MIST, AURORA, STARFIELD, BUBBLE, RIFT, AETHER, ARC, ENCHANT, ORRERY, ORB, HELIX, HYPERCUBE, SLINGRING, SPARKS -> "Changes the picture behind it; its colour is in its settings.";
             default -> "Keeps its own colours.";
         };
     }
@@ -10946,7 +11199,7 @@ public final class HologramCreatorScreen extends Screen {
                 g.drawString(this.font, "☀", x + 4, y + 4, 0xFFFFE680, false);
                 return;
             }
-            case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS -> {
+            case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS, GODRAYS, SONAR, FLARE, MIST, AURORA, STARFIELD, BUBBLE, RIFT, AETHER, ARC, ENCHANT, ORRERY, ORB, HELIX, HYPERCUBE, SLINGRING, SPARKS -> {
                 String glyph = HologramLens.glyph(layer.kind());
                 g.drawString(this.font, glyph, x + 4, y + 4, 0xFF000000 | HologramLens.color(layer), false);
                 return;

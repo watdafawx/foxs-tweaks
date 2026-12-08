@@ -102,8 +102,19 @@ white, glass), **RIPPLE** ("Shockwave", wave, pulse), **HAZE** ("Heat haze", hea
 blocks), **ZOOM** ("Zoom blur", warp, impact), **FROST** ("Frosted glass", frost, focus), **TINT** ("Colour zone",
 mono, invert, thermal, sepia), **KALEIDO** ("Portal", portal, kaleido) and **PIXELATE** ("Pixelate", pixel, crt), and since 1.99.2 **SHIMMER** ("Heat shimmer", waves, forge), **CAUSTICS**
 ("Underwater caustics", pool, deep), **SCANNER** ("Night vision", night, thermal), **RAIN** ("Rain on glass", drizzle,
-downpour), **SHIELD** ("Hex shield dome", hex, energy), **LIGHTNING** ("Lightning flash", flash, storm) and **VHS**
-("VHS / anaglyph", vhs, anaglyph).
+downpour), **SHIELD** ("Hex shield dome", hex, energy), **LIGHTNING** ("Lightning flash", flash, storm), **VHS**
+("VHS / anaglyph", vhs, anaglyph), and since 1.107.0 **GODRAYS** ("Godrays", rays, beam, holy), **SONAR** ("Sonar pulse",
+radar, scan), **FLARE** ("Lens flare", cinema, star), **MIST** ("Volumetric mist", fog, embers), **AURORA** ("Aurora curtains",
+curtain, plasma), **STARFIELD** ("Cosmic window", nebula, void), **BUBBLE** ("Iridescent bubble", soap, aura; exact sphere
+depth), **RIFT** ("Dimensional rift", tear, void), **AETHER** ("Aether wisps", wisps, fireflies), **ARC** ("Arcane lightning",
+tesla, tether), **ENCHANT** ("Mana convergence", vortex, bloom), **ORRERY** ("Arcane gyros (3D)", rings, armillary), **ORB**
+("Energy sphere (3D)", plasma, crystal; exact sphere depth), **HELIX** ("Magic helix (3D)", dna, tornado), **HYPERCUBE**
+("4D Tesseract (3D)", tesseract, prism), **SLINGRING** ("Eldritch portal", portal, mandala) and **SPARKS** ("Sparks",
+fountain, shower, swirl). Every screen effect also carries a global `shape` prop (`circle`, `square`, `diamond`, `hex`,
+`star`, `arch`; passed in `LensE.z`). The Creator's Screen Effects picker is left-docked with group filter tabs and
+live in-world hover preview (right-click cycles styles). `runHologramWallCheck` skips the plain pass when Iris +
+shaderpacks are present (opt-in `-Dfoxstweaks.hologramWallIncludePlain=true`) and supports `-PwallFilter=KIND1,KIND2`;
+`runHologramLensCheck` supports `-PuiOnly=true`.
 
 `screenEffect()` is `ordinal() >= LENS.ordinal()`, so screen-effect kinds must stay last in the enum. Like FX/CIRCLE/PIXEL
 they store only an id (the style) and string props, so they need no upload and work on any server; an older build

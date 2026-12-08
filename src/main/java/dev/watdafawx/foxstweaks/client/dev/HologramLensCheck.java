@@ -153,6 +153,33 @@ public final class HologramLensCheck {
     }
 
     private static void mainScenario() {
+        if (Boolean.getBoolean("foxstweaks.hologramLensUiOnly")) {
+            add(2, () -> onServer(player -> {
+                HologramSpec spec = Holograms.create(player.serverLevel(), POS, Blocks.STONE.defaultBlockState(), player);
+                hologramId = spec == null ? "" : spec.id();
+                if (spec != null)
+                    Holograms.save(player.serverLevel(), spec.withScale(2.0F).withRenderDistance(16)
+                            .withLayers(List.of(HologramLayer.screenFx(HologramLayer.Kind.LENS, "hole", Map.of(), 0.5F))));
+                look(player, 8.5);
+                return null;
+            }));
+            add(20, () -> {
+                Minecraft.getInstance().options.hideGui = false;
+                command("foxstweaks hologram edit " + hologramId);
+            });
+            add(30, () -> {
+                HologramCreatorScreen c = creator();
+                check("edit opens the Creator", c != null, String.valueOf(Minecraft.getInstance().screen));
+                if (c == null)
+                    return;
+                c.devSelectLayer(0);
+                HologramCreatorScreen.devDrawer(true);
+            });
+            for (int gui : new int[] { 2, 3, 4 })
+                uiAt(gui);
+            finish();
+            return;
+        }
         // ---- baseline frame, then the lens ----
         add(30, () -> off = grab("lens-off.png"));
         add(2, () -> onServer(player -> {
@@ -424,19 +451,24 @@ public final class HologramLensCheck {
         boolean iris = net.neoforged.fml.ModList.get().isLoaded("iris");
         add(2, () -> log("info mods: iris=" + iris + " sodium=" + net.neoforged.fml.ModList.get().isLoaded("sodium")
                 + " distanthorizons=" + net.neoforged.fml.ModList.get().isLoaded("distanthorizons")));
-        if (iris)
-            add(2, IrisCtl::disable);
-        add(200, () -> glErrors());
-        wallCases("plain");
-        fxCases("plain");
+        List<String> found = new ArrayList<>();
         if (iris) {
             Path packs = Minecraft.getInstance().gameDirectory.toPath().resolve("shaderpacks");
-            List<String> found = new ArrayList<>();
             try (var s = Files.list(packs)) {
                 s.map(p -> p.getFileName().toString()).filter(n -> !n.endsWith(".txt")).sorted().forEach(found::add);
             } catch (IOException e) {
                 add(1, () -> log("info no shaderpacks/ folder"));
             }
+        }
+        boolean runPlain = !iris || found.isEmpty() || Boolean.getBoolean("foxstweaks.hologramWallIncludePlain");
+        if (runPlain) {
+            if (iris)
+                add(2, IrisCtl::disable);
+            add(200, () -> glErrors());
+            wallCases("plain");
+            fxCases("plain");
+        }
+        if (iris && !found.isEmpty()) {
             for (String pack : found) {
                 String tag = pack.replaceAll("[^A-Za-z0-9]+", "-").toLowerCase(Locale.ROOT);
                 tag = tag.length() > 28 ? tag.substring(0, 28) : tag;
@@ -482,20 +514,25 @@ public final class HologramLensCheck {
             return null;
         }));
         add(120, () -> { });
-        for (int[] c : cases)
-            wallCase(tag, c[0], c[1], Blocks.STONE, true);
-        // Control: the same lens with the wall gone must bend the backdrop (proves it was there to hide).
-        wallCase(tag, 28, 8, Blocks.AIR, false);
-        wallCase(tag, 5, 2, Blocks.AIR, false);
-        // Glass writes depth like any block: the lens counts as behind it. Reported, judged by eye.
-        wallCase(tag, 28, 8, Blocks.GLASS, null);
-        wallCase(tag, 28, 8, Blocks.LIGHT_BLUE_STAINED_GLASS, null);
+        String filter = System.getProperty("foxstweaks.hologramWallFilter", "").trim().toUpperCase(Locale.ROOT);
+        if (filter.isEmpty()) {
+            for (int[] c : cases)
+                wallCase(tag, c[0], c[1], Blocks.STONE, true);
+            // Control: the same lens with the wall gone must bend the backdrop (proves it was there to hide).
+            wallCase(tag, 28, 8, Blocks.AIR, false);
+            wallCase(tag, 5, 2, Blocks.AIR, false);
+            // Glass writes depth like any block: the lens counts as behind it. Reported, judged by eye.
+            wallCase(tag, 28, 8, Blocks.GLASS, null);
+            wallCase(tag, 28, 8, Blocks.LIGHT_BLUE_STAINED_GLASS, null);
+        }
         // The 1.100.0 kinds behind the wall: nothing shows; with the wall gone the effect draws.
         for (HologramLayer.Kind k : WALL_KINDS) {
+            if (!filter.isEmpty() && !filter.contains(k.name()))
+                continue;
             String st = HologramLens.styles(k).getFirst();
-            // The dome is a real sphere: at 5 blocks and 2x its front sits 1 block from the camera, in front of the wall (correct), so the
-            // shield is tested with a dome that lies wholly behind the wall (centre 9 blocks, radius 2).
-            if (k == HologramLayer.Kind.SHIELD)
+            // The dome/bubble/orb are real spheres: at 5 blocks and 2x their front sits 1 block from the camera, in front of the wall (correct), so they
+            // are tested with a sphere that lies wholly behind the wall (centre 9 blocks, radius 2).
+            if (k == HologramLayer.Kind.SHIELD || k == HologramLayer.Kind.BUBBLE || k == HologramLayer.Kind.ORB)
                 wallCase(tag, k, st, 9, 1, Blocks.STONE, true);
             else
                 wallCase(tag, k, st, 5, 2, Blocks.STONE, true);
@@ -581,7 +618,11 @@ public final class HologramLensCheck {
 
     private static final HologramLayer.Kind[] WALL_KINDS = { HologramLayer.Kind.SHIMMER, HologramLayer.Kind.CAUSTICS,
             HologramLayer.Kind.SCANNER, HologramLayer.Kind.RAIN, HologramLayer.Kind.SHIELD, HologramLayer.Kind.LIGHTNING,
-            HologramLayer.Kind.VHS };
+            HologramLayer.Kind.VHS, HologramLayer.Kind.GODRAYS, HologramLayer.Kind.SONAR, HologramLayer.Kind.FLARE,
+            HologramLayer.Kind.MIST, HologramLayer.Kind.AURORA, HologramLayer.Kind.STARFIELD, HologramLayer.Kind.BUBBLE,
+            HologramLayer.Kind.RIFT, HologramLayer.Kind.AETHER, HologramLayer.Kind.ARC,
+            HologramLayer.Kind.ENCHANT, HologramLayer.Kind.ORRERY, HologramLayer.Kind.ORB, HologramLayer.Kind.HELIX,
+            HologramLayer.Kind.HYPERCUBE, HologramLayer.Kind.SLINGRING, HologramLayer.Kind.SPARKS };
 
     private static String fxHologram = "";
 
@@ -610,9 +651,13 @@ public final class HologramLensCheck {
         // case would otherwise count as a change far from the effect (seen: 30k px at the screen edge).
         add(100, () -> {
         });
-        for (HologramLayer.Kind kind : NEW_KINDS)
+        String filter = System.getProperty("foxstweaks.hologramWallFilter", "").trim().toUpperCase(Locale.ROOT);
+        for (HologramLayer.Kind kind : NEW_KINDS) {
+            if (!filter.isEmpty() && !filter.contains(kind.name()))
+                continue;
             for (String style : HologramLens.styles(kind))
                 fxCase(tag, kind, style);
+        }
         add(1, () -> HologramScreenFx.devSeconds = Double.NaN);
     }
 
@@ -1207,7 +1252,14 @@ public final class HologramLensCheck {
             HologramCreatorScreen c = creator();
             if (c == null)
                 return;
+            c.devFxHover(HologramLayer.Kind.SLINGRING, 1);
+        });
+        add(uw(4), () -> {
+            HologramCreatorScreen c = creator();
+            if (c == null)
+                return;
             shot("fx-picker-gui" + gui + ".png");
+            c.devFxHover(null, 0);
             check("GUI " + gui + ": picker is open", c.devFxPickerOpen(), "");
             List<HologramLayer.Kind> first = c.devFxDrawn();
             int[] sc = c.devFxScroll();
@@ -1223,7 +1275,7 @@ public final class HologramLensCheck {
             java.util.Set<HologramLayer.Kind> seen = new java.util.HashSet<>(last);
             c.devFxScrollTo(0);
             check("GUI " + gui + ": scrolled to the end draws the last entries", !last.isEmpty()
-                    && last.contains(HologramLayer.Kind.SHIELD), last.toString());
+                    && last.contains(HologramLayer.Kind.SPARKS), last.toString());
             List<Object[]> rects = c.devHitRects("Add: ");
             // Scrolled to the end: the entries above the viewport are clipped (off-screen by design), the rest must not overlap.
             String ov = overlaps(rects, c.width, c.height).replaceAll("off-screen [^;]*; ", "");
@@ -1279,7 +1331,10 @@ public final class HologramLensCheck {
                         "Size of", "Colour steps", "Pixels across", "Pixel size", "Colour: #", "Mono only", "Turns the",
                         "Animation speed", "Throbs", "How hard the air", "Strength of the water", "Wavelengths", "Caustic", "Film grain",
                         "Drops across", "Hexagons", "Seconds between", "Brightness of the moving", "How much bright", "Highlights",
-                        "Brightness of the hex", "Storm only", "VHS only", "Forge only", "Colour of the water", "Tint of the night",
+                        "Brightness of the hex", "Brightness of the ", "Thickness of the ", "Swirl ", "Star density",
+                        "Brightness and pull", "Tilts the ", "Rotates the ", "Volumetric ", "4D perspective",
+                        "Shape: ", "Portal: spark",
+                        "Storm only", "VHS only", "Forge only", "Colour of the water", "Tint of the night",
                         "Colour of the flash");
                 check("GUI " + gui + " " + k + ": inspector text fits", bad.isEmpty(), bad.toString());
                 check("GUI " + gui + " " + k + ": inspector controls drawn", rects.size() >= HologramLens.styles(kind).size() + (kind == HologramLayer.Kind.VHS ? 4 : 5),
@@ -1325,7 +1380,11 @@ public final class HologramLensCheck {
             HologramLayer.Kind.GLITCH, HologramLayer.Kind.ZOOM, HologramLayer.Kind.FROST, HologramLayer.Kind.TINT,
             HologramLayer.Kind.KALEIDO, HologramLayer.Kind.PIXELATE, HologramLayer.Kind.SHIMMER,
             HologramLayer.Kind.CAUSTICS, HologramLayer.Kind.SCANNER, HologramLayer.Kind.RAIN, HologramLayer.Kind.SHIELD,
-            HologramLayer.Kind.LIGHTNING, HologramLayer.Kind.VHS };
+            HologramLayer.Kind.LIGHTNING, HologramLayer.Kind.VHS, HologramLayer.Kind.GODRAYS, HologramLayer.Kind.SONAR,
+            HologramLayer.Kind.FLARE, HologramLayer.Kind.MIST, HologramLayer.Kind.AURORA, HologramLayer.Kind.STARFIELD,
+            HologramLayer.Kind.BUBBLE, HologramLayer.Kind.RIFT, HologramLayer.Kind.AETHER,
+            HologramLayer.Kind.ARC, HologramLayer.Kind.ENCHANT, HologramLayer.Kind.ORRERY, HologramLayer.Kind.ORB,
+            HologramLayer.Kind.HELIX, HologramLayer.Kind.HYPERCUBE, HologramLayer.Kind.SLINGRING, HologramLayer.Kind.SPARKS };
 
     // ---------------------------------------------------------------- data asserts
 

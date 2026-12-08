@@ -406,6 +406,8 @@ neoForge {
             client()
             gameDirectory = file('run-hologram-lens')
             systemProperty 'foxstweaks.hologramLensCheck', 'true'
+            if (project.hasProperty('uiOnly'))
+                systemProperty 'foxstweaks.hologramLensUiOnly', 'true'
         }
 
         // Same check with real Iris/Sodium (client/dev/HologramLensCheck#irisScenario): put iris + sodium (or sodium
@@ -427,6 +429,8 @@ neoForge {
             gameDirectory = file('run-hologram-wall')
             systemProperty 'foxstweaks.hologramLensCheck', 'true'
             systemProperty 'foxstweaks.hologramWallCheck', 'true'
+            if (project.hasProperty('wallFilter'))
+                systemProperty 'foxstweaks.hologramWallFilter', project.property('wallFilter').toString()
         }
 
         // Dev-only check of holograms standing behind glass, stained glass and water (client/dev/HologramGlassCheck):

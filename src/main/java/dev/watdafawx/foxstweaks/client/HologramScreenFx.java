@@ -114,7 +114,7 @@ public final class HologramScreenFx {
 
     /** One recorded effect: camera-relative world centre, radii in blocks, settings. */
     private record Fx(HologramLayer.Kind kind, int style, Vector3f centre, float core, float field, float strength,
-                      float halo, int color, float twist, float phase, float time, float pulse, float alpha, float count) {
+                      float halo, int color, float twist, float phase, float time, float pulse, float alpha, float count, int shape) {
     }
 
     public static void registerShaders(RegisterShadersEvent event) {
@@ -186,7 +186,7 @@ public final class HologramScreenFx {
         float time = (float) ((seconds * p.speed()) % 3600.0);
         float phase = (float) ((seconds * p.rot()) % (Math.PI * 2000.0)) + (float) Math.toRadians(spinDegrees);
         PENDING.add(new Fx(kind, p.style(), c, p.core() * scale, p.field() * scale, p.strength(),
-                p.halo(), p.color(), Math.max(-1.0F, Math.min(1.0F, p.rot() * 0.25F)), phase, time, p.pulse(), alpha, p.count()));
+                p.halo(), p.color(), Math.max(-1.0F, Math.min(1.0F, p.rot() * 0.25F)), phase, time, p.pulse(), alpha, p.count(), p.shape()));
     }
 
     public static void onRenderLevel(RenderLevelStageEvent event) {
@@ -239,7 +239,7 @@ public final class HologramScreenFx {
             if (fieldPx < 1.5F || px + fieldPx < 0 || px - fieldPx > w || py + fieldPx < 0 || py - fieldPx > h)
                 continue;
             placed.add(new Placed(new Fx(fx.kind(), fx.style(), fx.centre(), fx.core(), fx.field(), fx.strength(), fx.halo(),
-                    fx.color(), fx.twist(), fx.phase(), fx.time(), fx.pulse(), fx.alpha() * fade, fx.count()),
+                    fx.color(), fx.twist(), fx.phase(), fx.time(), fx.pulse(), fx.alpha() * fade, fx.count(), fx.shape()),
                     px, py, fx.core() * focal / dist, fieldPx, dist));
         }
         if (placed.isEmpty())
@@ -354,14 +354,14 @@ public final class HologramScreenFx {
                 }
                 Placed p = placed.get(i);
                 Fx fx = p.fx();
-                // Shader kind index: 0 lens, 1 ripple, 2 haze, 3 vortex ... 10 pixelate, 11 shimmer ... 17 vhs (enum order from LENS on).
+                // Shader kind index: 0 lens ... 17 vhs, 18 godrays ... 24 bubble, 25 rift ... 32 hypercube, 33 slingring, 34 sparks.
                 int kind = fx.kind().ordinal() - HologramLayer.Kind.LENS.ordinal();
                 sh.safeGetUniform(U_LENS_A[i]).set(p.px(), p.py(), p.corePx(), p.fieldPx());
                 sh.safeGetUniform(U_LENS_B[i]).set(fx.strength(), fx.halo(), p.dist(), (float) (kind * 8 + fx.style()));
                 sh.safeGetUniform(U_LENS_C[i]).set((fx.color() >> 16 & 0xFF) / 255.0F, (fx.color() >> 8 & 0xFF) / 255.0F,
                         (fx.color() & 0xFF) / 255.0F, fx.phase());
                 sh.safeGetUniform(U_LENS_D[i]).set(fx.time(), fx.pulse(), fx.alpha(), fx.field());
-                sh.safeGetUniform(U_LENS_E[i]).set(fx.twist(), fx.count(), 0.0F, 0.0F);
+                sh.safeGetUniform(U_LENS_E[i]).set(fx.twist(), fx.count(), (float) fx.shape(), 0.0F);
             }
 
             // Through RenderSystem (keeps its caches right) and raw GL (a stale cache would skip the call).

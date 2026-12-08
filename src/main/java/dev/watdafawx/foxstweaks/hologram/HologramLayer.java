@@ -156,7 +156,41 @@ public record HologramLayer(
         /** Screen effect: a whiteout flash that decays and retriggers; style flash or storm (with bolts). */
         LIGHTNING,
         /** Screen effect: VHS tape glitches or red-cyan anaglyph 3D; style vhs or anaglyph. */
-        VHS;
+        VHS,
+        /** Screen effect: depth-occluded volumetric light shafts (godrays); style rays, beam or holy. */
+        GODRAYS,
+        /** Screen effect: 3D depth-hugging sonar/radar pulse sweeping across world blocks; style radar or scan. */
+        SONAR,
+        /** Screen effect: occlusion-aware anamorphic cinema lens flare or starburst; style cinema or star. */
+        FLARE,
+        /** Screen effect: depth-softened volumetric mist or smoky ember haze; style fog or embers. */
+        MIST,
+        /** Screen effect: shimmering aurora borealis curtains or plasma ribbons; style curtain or plasma. */
+        AURORA,
+        /** Screen effect: multi-layer parallax cosmic starfield and nebula window; style nebula or void. */
+        STARFIELD,
+        /** Screen effect: thin-film iridescent soap bubble or crystal aura sphere; style soap or aura. */
+        BUBBLE,
+        /** Screen effect: jagged glowing dimensional tear in space-time; style tear or void. */
+        RIFT,
+        /** Screen effect: orbiting luminous arcane wisps or drifting fairy fireflies; style wisps or fireflies. */
+        AETHER,
+        /** Screen effect: continuous crackling arcane Tesla lightning arcs; style tesla or tether. */
+        ARC,
+        /** Screen effect: inward-spiralling mana streams or blooming lotus mandala; style vortex or bloom. */
+        ENCHANT,
+        /** Screen effect: true 3D tilted rotating gyroscope / armillary rings with depth clipping; style rings or armillary. */
+        ORRERY,
+        /** Screen effect: true 3D volumetric raymarched plasma orb or crystal sphere; style plasma or crystal. */
+        ORB,
+        /** Screen effect: true 3D volumetric double helix or arcane tornado funnel; style dna or tornado. */
+        HELIX,
+        /** Screen effect: true 3D/4D rotating glowing tesseract hypercube or sacred prism; style tesseract or prism. */
+        HYPERCUBE,
+        /** Screen effect: Doctor Strange fiery sling-ring spark portal or Eldritch tao mandala shield; style portal or mandala. */
+        SLINGRING,
+        /** Screen effect: crisp discrete ballistic sparks with gravity & velocity tails; style fountain, shower or swirl. */
+        SPARKS;
 
         /** A post-process distortion of the picture behind it rather than geometry. */
         public boolean screenEffect() {
@@ -549,7 +583,7 @@ public record HologramLayer(
             case ITEM -> BuiltInRegistries.ITEM.containsKey(key);
             case ENTITY -> BuiltInRegistries.ENTITY_TYPE.containsKey(key);
             case PARTICLE -> BuiltInRegistries.PARTICLE_TYPE.containsKey(key);
-            case STRUCTURE, IMAGE, MODEL, FX, CIRCLE, PIXEL, TEXT, LIGHT, LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS -> true;
+            case STRUCTURE, IMAGE, MODEL, FX, CIRCLE, PIXEL, TEXT, LIGHT, LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS, GODRAYS, SONAR, FLARE, MIST, AURORA, STARFIELD, BUBBLE, RIFT, AETHER, ARC, ENCHANT, ORRERY, ORB, HELIX, HYPERCUBE, SLINGRING, SPARKS -> true;
         };
     }
 
@@ -644,6 +678,23 @@ public record HologramLayer(
             case SHIELD -> "Sd";
             case LIGHTNING -> "Lg";
             case VHS -> "Vh";
+            case GODRAYS -> "Gr";
+            case SONAR -> "Sn";
+            case FLARE -> "Fl";
+            case MIST -> "Ms";
+            case AURORA -> "Au";
+            case STARFIELD -> "St";
+            case BUBBLE -> "Bb";
+            case RIFT -> "Rf";
+            case AETHER -> "Ae";
+            case ARC -> "Ar";
+            case ENCHANT -> "En";
+            case ORRERY -> "Or";
+            case ORB -> "Ob";
+            case HELIX -> "Hx";
+            case HYPERCUBE -> "Hy";
+            case SLINGRING -> "Sr";
+            case SPARKS -> "Sp";
         };
         return "[" + k + "] " + shortName();
     }

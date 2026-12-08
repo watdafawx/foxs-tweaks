@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.107.0
+
+- **17 new hologram screen effects** (all depth-occluded and compatible with vanilla, Sodium, Distant Horizons, and Iris shader packs):
+  - **Eye candy:** **Godrays** (subtle AAA depth-occluded volumetric light shafts: `Rays`, `Beam`, `Holy`), **Sonar pulse** (3D depth-hugging rings sweeping across world geometry: `Radar`, `Scan`), **Lens flare** (occlusion-aware anamorphic cinema streak & starburst: `Cinema`, `Starburst`), **Volumetric mist** (depth-softened `Fog` and `Embers`), **Aurora curtains** (`Curtain`, `Plasma`), **Cosmic window** (parallax `Nebula` and `Void`), and **Iridescent bubble** (exact-sphere thin-film rainbow `Soap` and `Aura` with world contact seam).
+  - **Arcane & Doctor Strange:** **Eldritch portal** (blazing sling-ring `Portal` with discrete tangential ballistic sparks + razor-crisp golden `Mandala` shield with angular rune glyphs, nested squares, satellite mini-mandalas and falling embers), **Sparks** (standalone ballistic sparks with gravity & velocity tails: `Fountain`, `Shower`, `Swirl`), **Dimensional rift** (`Tear`, `Void`), **Aether wisps** (`Wisps`, `Fireflies`), **Arcane lightning** (`Tesla`, `Tether`), and **Mana convergence** (`Vortex`, `Bloom`).
+  - **True 3D effects:** **Arcane gyros (3D)** (tilted rotating 3D `Rings` / `Armillary` clipped by blocks), **Energy sphere (3D)** (volumetric raymarched `Plasma` / `Crystal` orb with contact seam), **Magic helix (3D)** (`DNA` / `Tornado`), and **4D Tesseract (3D)** (4D-rotating `Tesseract` / nested `Prism`).
+- **Global Shape option for all screen effects:** every screen effect now has a `Shape` selector (`Circle`, `Square`, `Diamond`, `Hexagon`, `Star`, `Arch`) in the Creator inspector that reshapes its boundary.
+- **Screen Effects picker with live in-world preview:** the picker is now left-docked so the 3D hologram stays visible on the right, adds `[All] [Lens] [Colour] [Glitch] [Energy]` group filter tabs, previews any hovered effect live in the world (including under Iris shaders), and lets you right-click a hovered card to cycle styles live before adding it.
+
 ## 1.106.4
 
 - **Create contraptions — no auto-capture of unattached holograms:** assembling a Create contraption or train no longer grabs unrelated world holograms sitting on or next to it. Only holograms explicitly attached by a player (and remembered across disassemble/reassemble via `ContraptionHomes`) attach to contraptions, and manually detaching clears that record so they stay detached.

@@ -7,10 +7,13 @@
 //   LensA = centre x, centre y, core radius, field radius   (pixels)
 //   LensB = strength, halo, centre distance (blocks), kind * 8 + style
 //           kind: 0 lens, 1 ripple, 2 haze, 3 vortex, 4 chroma, 5 glitch, 6 zoom, 7 frost, 8 tint, 9 kaleido, 10 pixelate,
-//                 11 shimmer, 12 caustics, 13 scanner, 14 rain, 15 shield, 16 lightning, 17 vhs
+//                 11 shimmer, 12 caustics, 13 scanner, 14 rain, 15 shield, 16 lightning, 17 vhs,
+//                 18 godrays, 19 sonar, 20 flare, 21 mist, 22 aurora, 23 starfield, 24 bubble,
+//                 25 rift, 26 aether, 27 arc, 28 enchant,
+//                 29 orrery, 30 orb, 31 helix, 32 hypercube, 33 slingring, 34 sparks
 //   LensC = colour rgb, phase (radians: rotation speed x time + the layer's spin)
 //   LensD = time (seconds x speed), pulse, fade, field radius (blocks)
-//   LensE = twist (-1..1), count (the kind's option: arms, rays, slices, steps, grain, levels, wedges, cells)
+//   LensE = twist (-1..1), count (the kind's option), shape (0 circle, 1 square, 2 diamond, 3 hex, 4 star, 5 arch)
 
 uniform sampler2D SceneColor;
 uniform sampler2D SceneDepth;
@@ -62,6 +65,45 @@ vec2 rotate(vec2 v, float a) {
     float s = sin(a);
     float c = cos(a);
     return vec2(c * v.x - s * v.y, s * v.x + c * v.y);
+}
+
+// 3D helpers for true-3D screen effects (orrery, orb, helix, hypercube).
+vec3 rot3X(vec3 p, float a) { vec2 r = rotate(p.yz, a); return vec3(p.x, r.x, r.y); }
+vec3 rot3Y(vec3 p, float a) { vec2 r = rotate(p.xz, a); return vec3(r.x, p.y, r.y); }
+vec3 rot3Z(vec3 p, float a) { vec2 r = rotate(p.xy, a); return vec3(r.x, r.y, p.z); }
+
+float segDist2D(vec2 p, vec2 a, vec2 b) {
+    vec2 pa = p - a, ba = b - a;
+    float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1.0e-5), 0.0, 1.0);
+    return length(pa - ba * h);
+}
+
+float noise3D(vec3 p) {
+    float z0 = floor(p.z);
+    float zf = fract(p.z);
+    zf = zf * zf * (3.0 - 2.0 * zf);
+    return mix(valueNoise(p.xy + z0 * 17.3), valueNoise(p.xy + (z0 + 1.0) * 17.3), zf);
+}
+
+// Boundary distance for the per-effect Shape option: 0 circle (exact length), 1 square, 2 diamond, 3 hex, 4 star, 5 arch.
+float shapeDist(vec2 d, int shape) {
+    if (shape <= 0)
+        return length(d);
+    vec2 a = abs(d);
+    if (shape == 1)
+        return max(a.x, a.y);
+    if (shape == 2)
+        return (a.x + a.y) * 0.70710678;
+    if (shape == 3)
+        return max(a.x * 0.8660254 + a.y * 0.5, a.y);
+    if (shape == 4) {
+        float r = length(d);
+        float ang = atan(d.y, d.x);
+        float star = 0.76 + 0.24 * cos(ang * 5.0 - 1.5708);
+        return r / max(star, 0.3);
+    }
+    // 5 = portal arch: semicircular top, straight sides and flat bottom.
+    return d.y > 0.0 ? length(d) : max(a.x, a.y);
 }
 
 struct Acc {
@@ -464,7 +506,7 @@ void applyNewFx(int kind, int style, vec4 A, vec4 B, vec4 C, vec4 D, vec4 E, vec
             float glow = exp(-dx / (field * 0.04 + 1.0)) * along;
             acc.light += (vec3(1.0) * bolt * 1.4 + col * glow * 0.35) * halo * f * soft * w;
         }
-    } else {
+    } else if (kind == 17) {
         // VHS: tracking bands that shake sideways (one bright band creeps up the picture), colour bleed to the right,
         // a noisy bright jitter line, scanlines, grain and slightly washed colours. Anaglyph: red and cyan images
         // shifted apart by depth, nothing at the effect's own distance, nearer one way and farther the other.
@@ -512,12 +554,850 @@ void applyNewFx(int kind, int style, vec4 A, vec4 B, vec4 C, vec4 D, vec4 E, vec
             acc.split.x += near * strength * depthScale * min(field * 0.09, 32.0) * soft * w;
             acc.ana = max(acc.ana, soft * w);
         }
+    } else if (kind == 18) {
+        // Godrays (volumetric light shafts): subtle, cinematic screen-space raymarch toward the centre using
+        // SceneDepth so pillars, trees and doorframes carve soft volumetric shadow gaps through translucent shafts.
+        // Styles: 0 rays (radial atmospheric shafts), 1 beam (angled spotlight/window beam), 2 holy (soft shafts + dust).
+        vec2 lo = CopyRect.xy + 0.5;
+        vec2 hi = CopyRect.zw - 0.5;
+        float jit = hash12(frag);
+        float sum = 0.0;
+        float weightSum = 0.0;
+        for (int i = 0; i < 20; i++) {
+            float f = (float(i) + jit) / 20.0;
+            vec2 p = clamp(mix(frag, A.xy, f), lo, hi);
+            float pd = sceneDistance(p);
+            float vis = smoothstep(B.z - 0.85, B.z - 0.15, pd);
+            float decay = exp(-f * 1.45);
+            sum += vis * decay;
+            weightSum += decay;
+        }
+        float lit = sum / max(weightSum, 0.001);
+        float ang = atan(d.y, d.x) - C.w;
+        float shafts = max(4.0, floor(count + 0.5));
+        float r1 = 0.5 + 0.5 * sin(ang * shafts + sin(t * 0.45 + ang * 2.0) * 0.35);
+        float r2 = 0.5 + 0.5 * sin(ang * (shafts * 0.5 + 1.0) - t * 0.3);
+        float beamNoise = pow(r1 * 0.65 + r2 * 0.35, 2.2);
+        // Gentle volumetric scattering envelope: translucent air shafts, no harsh whiteout core.
+        float scatter = exp(-q * 1.55) * (1.0 - smoothstep(0.62, 1.0, q));
+        float haze = exp(-q * 2.6) * 0.22;
+        float pattern = mix(0.15, 1.0, beamNoise) * scatter + haze;
+        if (style == 1) {
+            // Angled window/spotlight shaft cone (downward by default, turned by C.w).
+            vec2 bDir = rotate(vec2(0.0, -1.0), C.w);
+            float align = dot(dir, bDir);
+            float cone = smoothstep(0.35, 0.90, align);
+            pattern = (mix(0.2, 1.0, pow(r1, 1.8)) * cone * scatter + exp(-q * 3.5) * 0.25) * 1.15;
+        } else if (style == 2) {
+            // Holy shafts with delicate drifting dust motes.
+            vec2 dustUv = (frag - A.xy) / max(field * 0.065, 4.0) - vec2(0.0, t * 0.65);
+            float dust = pow(valueNoise(dustUv), 3.0) * 0.45;
+            pattern = pattern * (0.9 + dust) + exp(-q * 3.2) * 0.16;
+        }
+        float amt = clamp(strength, 0.0, 2.5);
+        vec3 rayCol = mix(col, vec3(1.0), 0.18);
+        acc.light += rayCol * lit * pattern * amt * (0.14 + halo * 0.24) * w;
+    } else if (kind == 19) {
+        // Sonar / 3D depth pulse: sweeps glowing rings across real world geometry using 3D distance reconstructed
+        // from SceneDepth. Styles: 0 radar (crisp rings + echo trail), 1 scan (volumetric sweep + surface grid).
+        float R = D.w;
+        float focal = A.w * B.z / max(R, 0.01);
+        vec2 lat = d / max(focal, 1.0) * fragDist;
+        float dz = fragDist - B.z;
+        float dist3 = length(vec3(lat, dz));
+        int rings = int(clamp(floor(count + 0.5), 1.0, 8.0));
+        float soft = 1.0 - smoothstep(0.72, 1.0, q);
+        float hit = 0.0;
+        float wake = 0.0;
+        for (int i = 0; i < 8; i++) {
+            if (i >= rings)
+                break;
+            float p = fract(t * 0.34 + float(i) / float(rings));
+            float waveR = p * R;
+            float env = (1.0 - p * 0.85) * smoothstep(0.0, 0.06, p);
+            float ring3 = exp(-pow((dist3 - waveR) / (R * 0.055 + 0.07), 2.0)) * env;
+            float trail3 = smoothstep(waveR - R * 0.28, waveR, dist3) * (1.0 - step(waveR, dist3)) * env;
+            // Subtle screen-space fallback so a pulse in open sky still reads cleanly.
+            float skyRing = exp(-pow((q - p) / 0.05, 2.0)) * env * 0.22;
+            hit += ring3 + skyRing;
+            wake += trail3;
+        }
+        if (style == 1) {
+            float grid = 0.5 + 0.5 * sin(lat.x * 6.5 + t * 0.8) * sin(lat.y * 6.5 - t * 0.8);
+            wake *= 0.45 + 0.85 * pow(grid, 2.0);
+        }
+        float centerPing = exp(-q * 9.0) * (0.5 + 0.5 * sin(t * TAU * 0.68));
+        float amt = clamp(strength, 0.0, 2.5);
+        vec3 cHot = mix(col, vec3(1.0), 0.35);
+        acc.light += (cHot * hit * 1.15 + col * (wake * 0.35 + centerPing * 0.5)) * amt * (0.4 + halo * 0.7) * soft * w;
+    } else if (kind == 20) {
+        // Lens flare / anamorphic glow: occlusion-aware horizontal cinema streak, starburst spikes, and chromatic
+        // ghost rings anchored to the hologram centre (fades cleanly when a block hides the centre).
+        vec2 lo = CopyRect.xy + 0.5;
+        vec2 hi = CopyRect.zw - 0.5;
+        float cDist = sceneDistance(clamp(A.xy, lo, hi));
+        float cVis = smoothstep(B.z - 1.1, B.z - 0.15, cDist);
+        if (cVis > 0.001) {
+            float soft = 1.0 - smoothstep(0.7, 1.0, q);
+            vec2 rd = rotate(d, -C.w);
+            float core = exp(-q * 7.5);
+            float coreWide = exp(-q * 2.8) * 0.22;
+            vec3 flare = mix(col, vec3(1.0), 0.35) * core * 0.65 + col * coreWide;
+            if (style == 0) {
+                // Cinema anamorphic horizontal streak.
+                float bar = exp(-abs(rd.y) / (field * 0.018 + 1.2)) * exp(-abs(rd.x) / (field * 0.68 + 2.0));
+                float barTight = exp(-abs(rd.y) / (field * 0.006 + 0.7)) * exp(-abs(rd.x) / (field * 0.45 + 2.0));
+                flare += col * bar * 0.65 + vec3(1.0) * barTight * 0.42;
+            } else {
+                // Multi-point starburst spikes.
+                float ang = atan(rd.y, rd.x);
+                float sp6 = pow(abs(cos(ang * 3.0)), 26.0) * exp(-q * 1.8);
+                float spCross = pow(abs(cos(ang * 2.0)), 36.0) * exp(-q * 2.4);
+                flare += mix(col, vec3(1.0), 0.3) * (sp6 * 0.85 + spCross * 0.65);
+            }
+            // Chromatic bokeh ghosts along the streak axis.
+            int ghosts = int(clamp(floor(count + 0.5), 2.0, 12.0));
+            for (int i = 0; i < 12; i++) {
+                if (i >= ghosts)
+                    break;
+                float fi = (float(i) + 0.5) / float(ghosts);
+                float gx = (fi * 2.0 - 1.0) * field * 0.72;
+                float gr = field * (0.045 + 0.055 * hash12(vec2(float(i), 2.3)));
+                float gd = length(rd - vec2(gx, 0.0));
+                float ring = exp(-pow((gd - gr) / (gr * 0.25 + 1.0), 2.0)) * 0.45
+                        + smoothstep(gr, gr * 0.3, gd) * 0.16;
+                vec3 gCol = 0.5 + 0.5 * cos(TAU * (fi * 0.85 + vec3(0.0, 0.33, 0.67)));
+                flare += mix(col, gCol, 0.55) * ring * 0.38;
+            }
+            float amt = clamp(strength, 0.0, 2.5);
+            acc.light += flare * cVis * soft * amt * (0.28 + halo * 0.45) * w;
+        }
+    } else if (kind == 21) {
+        // Volumetric mist / fog pool: depth-softened swirling fog that fades gently where walls and floors intersect
+        // the volume. Styles: 0 fog (thick mist), 1 embers (smoky veil + rising glowing ember sparks).
+        float chord = max(2.0 * D.w * sqrt(max(1.0 - q * q, 0.0)), 0.15);
+        float sphereM = D.w * sqrt(max(1.0 - q * q, 0.0));
+        float depthIn = clamp((fragDist - (B.z - sphereM)) / chord, 0.0, 1.0);
+        float soft = (1.0 - smoothstep(0.28, 1.0, q)) * smoothstep(0.0, 0.25, depthIn);
+        float freq = 2.0 + count * 0.3;
+        vec2 uv = d / field * freq;
+        float n1 = valueNoise(uv + vec2(t * 0.28, -t * 0.14));
+        float n2 = valueNoise(uv * 2.05 + vec2(-t * 0.22, -t * 0.31) + 7.3);
+        float n3 = valueNoise(uv * 4.1 + vec2(t * 0.18, -t * 0.45) + 19.1);
+        float fbm = n1 * 0.55 + n2 * 0.30 + n3 * 0.15;
+        float dens = clamp((fbm * 0.95 + 0.18) * soft * clamp(strength, 0.0, 2.0), 0.0, 0.92);
+        acc.keep = min(acc.keep, 1.0 - dens * (style == 1 ? 0.52 : 0.42) * w);
+        vec3 mistCol = style == 1 ? mix(col * 0.45, vec3(0.18, 0.12, 0.10), 0.5) : col;
+        acc.light += mistCol * dens * (0.48 + halo * 0.52) * w;
+        if (style == 1) {
+            // Rising glowing ember motes.
+            vec2 eUv = d / max(field * 0.14, 6.0) - vec2(0.0, t * 1.15);
+            vec2 ei = floor(eUv);
+            vec2 ef = fract(eUv) - 0.5;
+            float eh = hash12(ei + 13.7);
+            if (eh > 0.55) {
+                vec2 ep = vec2(sin(t * 2.4 + eh * TAU) * 0.25, (hash12(ei + 4.1) - 0.5) * 0.4);
+                float ed = length(ef - ep);
+                float spark = exp(-ed * ed * 55.0) * (0.6 + 0.4 * sin(t * 7.0 + eh * 40.0));
+                vec3 emberCol = mix(col, vec3(1.0, 0.58, 0.16), 0.65);
+                acc.light += emberCol * spark * soft * (0.6 + halo * 0.9) * clamp(strength, 0.0, 2.0) * w;
+            }
+        }
+    } else if (kind == 22) {
+        // Aurora / plasma curtains: shimmering multi-band ribbons with iridescent vertical colour ramps.
+        // Styles: 0 curtain (northern-lights vertical curtains), 1 plasma (swirling energy filaments).
+        float soft = 1.0 - smoothstep(0.55, 1.0, q);
+        vec2 uv = d / field;
+        int ribbons = int(clamp(floor(count + 0.5), 2.0, 10.0));
+        vec3 sumCol = vec3(0.0);
+        vec3 topCol = clamp(vec3(col.b * 0.85 + 0.25, col.r * 0.45 + 0.1, col.g * 0.85 + 0.3), 0.0, 1.0);
+        for (int i = 0; i < 10; i++) {
+            if (i >= ribbons)
+                break;
+            float fi = float(i);
+            float baseY = (fi / float(ribbons) - 0.45) * 0.9;
+            float wave = 0.22 * sin(uv.x * (2.6 + fi * 0.5) + t * (0.65 + fi * 0.12) + fi * 2.1)
+                    + 0.09 * sin(uv.x * 6.2 - t * 0.9 + fi * 4.3);
+            float dy = uv.y - (baseY + wave);
+            float band;
+            if (style == 0) {
+                float rays = 0.55 + 0.45 * sin(uv.x * (22.0 + fi * 5.0) + t * 1.6 + fi * 3.7);
+                band = exp(-max(dy, 0.0) * 4.2) * smoothstep(-0.09, 0.03, dy) * rays;
+            } else {
+                float wob = 0.65 + 0.35 * sin(uv.x * 14.0 - t * 3.0 + fi * 2.7);
+                band = exp(-abs(dy) * 8.5) * wob;
+            }
+            vec3 rCol = mix(col, topCol, clamp(dy * 2.0 + 0.15, 0.0, 1.0));
+            sumCol += rCol * band;
+        }
+        float amt = clamp(strength, 0.0, 2.5);
+        acc.light += sumCol * (0.45 + halo * 0.55) * amt * soft * (0.9 / sqrt(float(ribbons))) * w;
+    } else if (kind == 23) {
+        // Cosmic window / parallax starfield: multi-layer twinkling stars and nebula clouds inside a circular portal
+        // window, shifting with view parallax. Styles: 0 nebula (nebula + stars), 1 void (deep End-portal void).
+        float inside = 1.0 - smoothstep(0.78, 0.95, q);
+        float rim = exp(-pow((q - 0.87) / 0.055, 2.0));
+        float amt = clamp(strength, 0.0, 1.5);
+        acc.keep = min(acc.keep, 1.0 - inside * min(amt, 1.0) * (style == 1 ? 0.94 : 0.86) * w);
+        vec2 par = (A.xy / ScreenSize - 0.5) * 1.5;
+        vec2 baseUv = rotate(d / field, C.w * 0.25);
+        float density = max(4.0, floor(count + 0.5));
+        vec3 space = vec3(0.0);
+        if (style == 0) {
+            vec2 nuv = baseUv * 2.6 + par * 0.35 + vec2(t * 0.06, -t * 0.04);
+            float n1 = valueNoise(nuv);
+            float n2 = valueNoise(nuv * 2.2 + 5.7 - vec2(t * 0.08, 0.0));
+            float neb = pow(clamp(n1 * 0.6 + n2 * 0.4, 0.0, 1.0), 1.8);
+            vec3 nebCol = mix(col, vec3(col.b, col.r, col.g), n2);
+            space += nebCol * neb * 0.55;
+        }
+        // Three parallax star layers at increasing depths.
+        for (int l = 0; l < 3; l++) {
+            float fl = float(l) + 1.0;
+            vec2 suv = baseUv * (density * (0.45 + fl * 0.32)) + par * (0.25 * fl) + vec2(t * 0.04 * fl, fl * 11.3);
+            vec2 si = floor(suv);
+            vec2 sf = fract(suv) - 0.5;
+            float h = hash12(si + fl * 37.0);
+            if (h > 0.72) {
+                vec2 off = (vec2(hash12(si + 3.1), hash12(si + 9.7)) - 0.5) * 0.65;
+                float sd = length(sf - off);
+                float tw = 0.6 + 0.4 * sin(t * (3.0 + h * 5.0) + h * TAU);
+                float star = exp(-sd * sd * (70.0 + fl * 30.0)) * tw;
+                vec3 sCol = mix(vec3(0.75, 0.88, 1.0), vec3(1.0, 0.9, 0.72), fract(h * 17.3));
+                space += sCol * star * (1.15 - fl * 0.2);
+            }
+        }
+        acc.light += (space * inside * amt + col * rim * halo * 0.95) * w;
+    } else if (kind == 24) {
+        // Kind 24: Iridescent bubble / thin-film aura sphere. Exact sphere depth math (like SHIELD) with rainbow
+        // thin-film Fresnel interference, specular glint, glass refraction, and a glowing world contact seam.
+        float R = D.w;
+        float focal = A.w * B.z / max(R, 0.01);
+        float nz = sqrt(max(1.0 - q * q, 0.0));
+        vec2 lat = d / max(focal, 1.0) * fragDist;
+        float dz = fragDist - B.z;
+        float dist3 = length(vec3(lat, dz));
+        float contact = exp(-pow((dist3 - R) / (R * 0.045 + 0.04), 2.0));
+        float inside = 1.0 - smoothstep(0.975, 1.0, q);
+        float lon = atan(d.x / field, nz) + t * 0.16;
+        float lat2 = asin(clamp(d.y / field, -1.0, 1.0));
+        float sheenScale = max(2.0, floor(count + 0.5)) * 0.45;
+        float swirl = valueNoise(vec2(lon, lat2) * sheenScale + vec2(t * 0.24, -t * 0.18));
+        float film = (1.0 - nz) * 1.9 + swirl * 1.15 + t * 0.16;
+        vec3 irid = 0.5 + 0.5 * cos(TAU * (film + vec3(0.0, 0.33, 0.67)));
+        vec3 tintIrid = mix(irid, col * (0.65 + 0.75 * irid), 0.35);
+        float fresnel = pow(1.0 - nz, 2.4);
+        vec3 N = vec3(d / field, nz);
+        float spec = pow(max(dot(N, normalize(vec3(-0.42, 0.55, 0.72))), 0.0), 32.0);
+        float body = style == 1
+                ? (0.18 + 0.28 * pow(0.5 + 0.5 * sin(lat2 * sheenScale * 2.2 - t * 2.6 + swirl * 2.0), 3.0) + fresnel * 0.95)
+                : (0.06 + fresnel * 0.9);
+        float amt = clamp(strength, 0.0, 2.0);
+        acc.light += (tintIrid * body * halo + vec3(1.0) * spec * 0.85) * inside * amt * w
+                + mix(tintIrid, vec3(1.0), 0.45) * contact * halo * 1.05 * amt * w;
+        acc.off += dir * pow(q, 3.0) * min(field * 0.02, 5.0) * amt * inside * w;
+    } else if (kind == 25) {
+        // Kind 25: Dimensional rift: a jagged glowing tear in space-time that pulls and splits the surrounding
+        // picture and opens onto a swirling abyss. Styles: 0 tear (bright crack + sparks), 1 void (dark eldritch slit).
+        float soft = 1.0 - smoothstep(0.82, 1.0, q);
+        vec2 uv = rotate(d, -C.w) / field;
+        float jags = 3.0 + count * 0.6;
+        float jag = (valueNoise(vec2(uv.y * jags + 3.7, 2.1)) - 0.5) * 0.22
+                + (valueNoise(vec2(uv.y * jags * 2.3, t * 0.45 + 9.3)) - 0.5) * 0.07;
+        float taper = max(0.0, 1.0 - uv.y * uv.y * 1.45);
+        float hw = (0.075 + 0.035 * sin(t * 2.4 + uv.y * 5.0)) * taper;
+        float dx = abs(uv.x - jag);
+        float inside = (1.0 - smoothstep(hw * 0.45, hw * 1.05, dx)) * smoothstep(0.0, 0.08, taper);
+        float rim = exp(-abs(dx - hw) / (0.022 + 0.018 * taper)) * smoothstep(0.0, 0.12, taper);
+        float outerGlow = exp(-max(dx - hw, 0.0) / (0.14 + 0.06 * taper)) * taper;
+        float amt = clamp(strength, 0.0, 2.5);
+        // Warp picture toward the crack and add chromatic split at the rim.
+        vec2 pullDir = rotate(vec2(sign(uv.x - jag), 0.0), C.w);
+        acc.off -= pullDir * outerGlow * min(field * 0.07, 22.0) * amt * soft * w;
+        acc.chroma = max(acc.chroma, 0.025 * outerGlow * amt * soft * w);
+        acc.keep = min(acc.keep, 1.0 - inside * min(amt, 1.0) * (style == 1 ? 0.96 : 0.85) * w);
+        float abyss = valueNoise(uv * 7.5 + vec2(0.0, -t * 1.4)) * valueNoise(uv * 15.0 + vec2(t * 0.9, t * 0.7));
+        vec3 coreCol = style == 1 ? col * abyss * 0.75 : mix(col, vec3(1.0), 0.45) * (0.45 + abyss * 1.4);
+        vec3 rimCol = mix(col, vec3(1.0), 0.55);
+        acc.light += (coreCol * inside + rimCol * rim * 1.35 + col * outerGlow * 0.35) * amt * (0.45 + halo * 0.65) * soft * w;
+    } else if (kind == 26) {
+        // Kind 26: Aether wisps: orbiting luminous arcane spirits with curved trails, or drifting fairy fireflies.
+        // Styles: 0 wisps (tilted orbital trails), 1 fireflies (gentle wandering twinkling motes).
+        float soft = 1.0 - smoothstep(0.78, 1.0, q);
+        vec2 uv = rotate(d, -C.w) / field;
+        int n = int(clamp(floor(count + 0.5), 3.0, 16.0));
+        vec3 sumCol = vec3(0.0);
+        vec3 altCol = clamp(vec3(col.b * 0.9 + 0.2, col.g * 0.95 + 0.1, col.r * 0.8 + 0.25), 0.0, 1.0);
+        for (int i = 0; i < 16; i++) {
+            if (i >= n)
+                break;
+            float fi = float(i);
+            float h1 = hash12(vec2(fi, 1.7));
+            float h2 = hash12(vec2(fi, 5.3));
+            vec3 wCol = mix(col, altCol, h1);
+            if (style == 0) {
+                float orbitR = 0.25 + 0.52 * h1;
+                float tilt = h2 * TAU;
+                float spd = (0.75 + 0.75 * hash12(vec2(fi, 9.1))) * (mod(fi, 2.0) < 0.5 ? 1.0 : -1.0);
+                float ph = h2 * TAU * 3.0;
+                // Orb head + 4-step curved tail.
+                for (int s = 0; s < 5; s++) {
+                    float fs = float(s);
+                    float a = t * spd + ph - fs * 0.16 * sign(spd);
+                    vec2 op = rotate(vec2(cos(a) * orbitR, sin(a) * orbitR * (0.38 + 0.45 * h2)), tilt);
+                    float distW = length(uv - op);
+                    float rad = 0.042 * (1.0 - fs * 0.14);
+                    float glow = exp(-distW * distW / max(rad * rad, 0.0002)) * (1.0 - fs * 0.18);
+                    sumCol += mix(wCol, vec3(1.0), s == 0 ? 0.55 : 0.1) * glow;
+                }
+            } else {
+                float ph = h1 * TAU * 4.0;
+                vec2 fp = vec2(sin(t * (0.45 + h1 * 0.5) + ph) * 0.65, cos(t * (0.38 + h2 * 0.45) + ph * 1.3) * 0.62);
+                float distF = length(uv - fp);
+                float tw = 0.45 + 0.55 * sin(t * (3.0 + h2 * 4.0) + ph);
+                float mote = (exp(-distF * distF / 0.0009) * 1.3 + exp(-distF / 0.065) * 0.35) * tw;
+                sumCol += mix(wCol, vec3(1.0), 0.4) * mote;
+            }
+        }
+        float amt = clamp(strength, 0.0, 2.5);
+        acc.light += sumCol * amt * (0.45 + halo * 0.65) * soft * w;
+    } else if (kind == 27) {
+        // Kind 27: Arcane lightning: continuous crackling Tesla arcs snapping outward from a core, or braided
+        // energy tethers whipping across the field. Styles: 0 tesla, 1 tether.
+        float soft = 1.0 - smoothstep(0.78, 1.0, q);
+        vec2 uv = rotate(d, -C.w) / field;
+        int bolts = int(clamp(floor(count + 0.5), 2.0, 12.0));
+        float stepT = floor(t * 14.0);
+        float coreGlow = exp(-q * 6.5);
+        float arcHot = 0.0;
+        float arcHalo = 0.0;
+        if (style == 0) {
+            for (int i = 0; i < 12; i++) {
+                if (i >= bolts)
+                    break;
+                float fi = float(i);
+                float a = fi * TAU / float(bolts) + (hash12(vec2(fi, stepT)) - 0.5) * 0.42 + t * 0.35;
+                vec2 buv = rotate(uv, -a);
+                if (buv.x > -0.02 && buv.x < 0.95) {
+                    float jag = (valueNoise(vec2(buv.x * 11.0, stepT * 1.7 + fi * 5.3)) - 0.5) * 0.24 * buv.x
+                            + (valueNoise(vec2(buv.x * 27.0, stepT * 3.1 + fi * 9.7)) - 0.5) * 0.07;
+                    float distB = abs(buv.y - jag);
+                    float env = smoothstep(0.0, 0.08, buv.x) * (1.0 - smoothstep(0.65, 0.95, buv.x));
+                    arcHot += exp(-pow(distB / 0.011, 2.0)) * env;
+                    arcHalo += exp(-distB / 0.048) * env * 0.5;
+                }
+            }
+        } else {
+            for (int i = 0; i < 12; i++) {
+                if (i >= bolts)
+                    break;
+                float fi = float(i);
+                float env = max(0.0, 1.0 - uv.x * uv.x * 1.25);
+                float wave = sin(uv.x * 5.0 + t * 4.0 + fi * TAU / float(bolts)) * 0.22 * env;
+                float jag = (valueNoise(vec2(uv.x * 12.0 + fi * 4.0, stepT * 1.9 + fi)) - 0.5) * 0.16 * env;
+                float distB = abs(uv.y - (wave + jag));
+                arcHot += exp(-pow(distB / 0.010, 2.0)) * env;
+                arcHalo += exp(-distB / 0.042) * env * 0.45;
+            }
+        }
+        float amt = clamp(strength, 0.0, 2.5);
+        vec3 lightning = vec3(1.0) * (arcHot * 1.15 + coreGlow * (style == 0 ? 0.9 : 0.3))
+                + col * (arcHalo * 0.85 + coreGlow * (style == 0 ? 0.8 : 0.25));
+        acc.light += lightning * amt * (0.45 + halo * 0.65) * soft * w;
+    } else if (kind == 28) {
+        // Kind 28: Mana convergence: inward-spiralling luminous mana streams (ritual channeling) or breathing
+        // arcane lotus mandala bloom. Styles: 0 vortex, 1 bloom.
+        float soft = 1.0 - smoothstep(0.68, 1.0, q);
+        float arms = max(3.0, floor(count + 0.5));
+        float ang = atan(d.y, d.x) - C.w;
+        float core = exp(-q * 5.5);
+        vec3 secCol = clamp(vec3(col.b * 0.9 + 0.2, col.r * 0.5 + 0.15, col.g * 0.9 + 0.25), 0.0, 1.0);
+        vec3 mana;
+        if (style == 0) {
+            float sp1 = 0.5 + 0.5 * sin(ang * arms + q * 7.5 + t * 3.0);
+            float sp2 = 0.5 + 0.5 * sin(ang * arms * 0.5 - q * 5.0 + t * 2.2);
+            float streams = pow(sp1, 3.2) * (0.65 + 0.35 * sp2);
+            // Inward-rushing sparkling mana pulses along the streams.
+            float rush = pow(0.5 + 0.5 * sin(q * 18.0 + t * 6.0 + ang * arms), 4.0) * pow(sp1, 2.0);
+            mana = mix(col, secCol, q) * streams * 0.85 + mix(col, vec3(1.0), 0.5) * (rush * 0.7 + core * 1.15);
+            acc.off -= dir * streams * min(field * 0.012, 4.0) * clamp(strength, 0.0, 2.0) * soft * w;
+        } else {
+            float breathe = 0.82 + 0.18 * sin(t * 2.2);
+            float petals1 = pow(0.5 + 0.5 * cos(ang * arms + sin(q * 6.0 - t * 1.8) * 0.45), 2.8);
+            float petals2 = pow(0.5 + 0.5 * cos(ang * arms + 3.14159 / arms - t * 0.6), 3.6);
+            float ring = exp(-pow((q - 0.52 * breathe) / 0.22, 2.0));
+            mana = col * petals1 * ring * 0.95 + secCol * petals2 * (1.0 - q * 0.5) * 0.75
+                    + mix(col, vec3(1.0), 0.55) * core * 1.1;
+        }
+        float amt = clamp(strength, 0.0, 2.5);
+        acc.light += mana * amt * (0.45 + halo * 0.65) * soft * w;
+    } else if (kind == 29) {
+        // Kind 29: Arcane gyros (3D): true 3D tilted rotating gyroscope / armillary rings analytically intersected
+        // in view space and depth-clipped against real Minecraft blocks (fragDist).
+        float R = D.w;
+        float focal = A.w * B.z / max(R, 0.01);
+        vec3 ro = vec3(0.0, 0.0, -B.z); // ray origin in effect-centred 3D space
+        vec3 rd = normalize(vec3(d / max(focal, 1.0), 1.0));
+        float maxT = fragDist / max(rd.z, 0.05); // real world depth along this ray
+        int rings = int(clamp(floor(count + 0.5), 2.0, 6.0));
+        vec3 sumCol = vec3(0.0);
+        vec3 altCol = mix(col, vec3(col.b, col.g * 0.9, col.r) + 0.25, 0.45);
+        for (int i = 0; i < 6; i++) {
+            if (i >= rings)
+                break;
+            float fi = float(i);
+            float rad = R * (0.42 + 0.50 * (fi / max(float(rings - 1), 1.0)));
+            // Distinct 3D plane normal for each rotating gyro ring.
+            vec3 n = vec3(0.0, 1.0, 0.0);
+            n = rot3X(n, t * (0.55 + fi * 0.17) * (mod(fi, 2.0) < 0.5 ? 1.0 : -1.0) + fi * 0.95);
+            n = rot3Y(n, t * (0.38 - fi * 0.11) + C.w + fi * 1.3);
+            n = rot3Z(n, fi * 0.65 + (style == 1 ? 0.35 : 0.0));
+            float denom = dot(rd, n);
+            if (abs(denom) > 0.02) {
+                float th = -dot(ro, n) / denom;
+                if (th > 0.1 && th < maxT) {
+                    vec3 hit = ro + rd * th;
+                    float hr = length(hit);
+                    float bandW = R * (style == 1 ? 0.055 : 0.042);
+                    float ring = exp(-pow((hr - rad) / max(bandW, 0.02), 2.0));
+                    if (ring > 0.005) {
+                        // Project hit into the ring's local tangent frame for animated ticks/runes.
+                        vec3 u = normalize(abs(n.y) < 0.9 ? cross(n, vec3(0.0, 1.0, 0.0)) : cross(n, vec3(1.0, 0.0, 0.0)));
+                        vec3 v = cross(n, u);
+                        float ang = atan(dot(hit, v), dot(hit, u)) + t * (0.9 + fi * 0.25);
+                        float ticks = style == 1
+                                ? (0.65 + 0.35 * smoothstep(0.1, 0.6, sin(ang * 24.0)))
+                                : (0.75 + 0.25 * sin(ang * 12.0));
+                        // Depth shading: nearer half of the 3D ring is brighter, farther half slightly softer.
+                        float depthFade = clamp(1.15 - (hit.z / max(R, 0.1)) * 0.32, 0.45, 1.35);
+                        vec3 rCol = mix(col, altCol, fi / max(float(rings - 1), 1.0));
+                        sumCol += mix(rCol, vec3(1.0), ring * 0.35) * ring * ticks * depthFade;
+                    }
+                }
+            }
+        }
+        // True 3D glowing central orb core.
+        float bCore = dot(ro, rd);
+        float cCore = dot(ro, ro) - (R * 0.16) * (R * 0.16);
+        float disc = bCore * bCore - cCore;
+        if (disc > 0.0) {
+            float tCore = -bCore - sqrt(disc);
+            if (tCore > 0.1 && tCore < maxT) {
+                vec3 pCore = normalize(ro + rd * tCore);
+                float fres = pow(1.0 - max(dot(pCore, -rd), 0.0), 1.8);
+                sumCol += mix(col, vec3(1.0), 0.55) * (0.65 + fres * 0.85);
+            }
+        }
+        float soft = 1.0 - smoothstep(0.92, 1.0, q);
+        float amt = clamp(strength, 0.0, 2.5);
+        acc.light += sumCol * amt * (0.45 + halo * 0.65) * soft * w;
+    } else if (kind == 30) {
+        // Kind 30: Energy sphere (3D): true 3D volumetric raymarched plasma orb or faceted crystal sphere with
+        // exact sphere depth test and 3D world contact seam (exactSphere = true).
+        float R = D.w;
+        float focal = A.w * B.z / max(R, 0.01);
+        float nz = sqrt(max(1.0 - q * q, 0.0));
+        vec2 lat = d / max(focal, 1.0) * fragDist;
+        float dz = fragDist - B.z;
+        float dist3 = length(vec3(lat, dz));
+        float contact = exp(-pow((dist3 - R) / (R * 0.045 + 0.04), 2.0));
+        float inside = 1.0 - smoothstep(0.975, 1.0, q);
+        vec3 ro = vec3(0.0, 0.0, -B.z);
+        vec3 rd = normalize(vec3(d / max(focal, 1.0), 1.0));
+        float maxT = fragDist / max(rd.z, 0.05);
+        float b = dot(ro, rd);
+        float c2 = dot(ro, ro) - R * R;
+        float disc = max(b * b - c2, 0.0);
+        float t0 = max(-b - sqrt(disc), 0.05);
+        float t1 = min(-b + sqrt(disc), maxT);
+        vec3 vol = vec3(0.0);
+        if (t1 > t0) {
+            float detail = 2.0 + count * 0.35;
+            float jit = hash12(frag);
+            int steps = 10;
+            float dt = (t1 - t0) / float(steps);
+            vec3 secCol = clamp(vec3(col.b * 0.85 + 0.25, col.r * 0.45 + 0.1, col.g * 0.9 + 0.2), 0.0, 1.0);
+            for (int i = 0; i < 10; i++) {
+                float tm = t0 + (float(i) + jit) * dt;
+                vec3 p = (ro + rd * tm) / max(R, 0.01);
+                p = rot3Y(p, t * 0.55 + C.w);
+                p = rot3X(p, t * 0.28);
+                float pr = length(p);
+                float dens;
+                if (style == 0) {
+                    // Swirling volumetric 3D plasma tendrils.
+                    float n = noise3D(p * detail + vec3(0.0, -t * 0.7, t * 0.45));
+                    float n2 = noise3D(p * detail * 2.1 - vec3(t * 0.5, 0.0, 0.0));
+                    dens = pow(clamp(n * 0.65 + n2 * 0.35, 0.0, 1.0), 2.2) * (1.0 - pr * pr)
+                            + exp(-pr * 4.2) * 0.55;
+                } else {
+                    // Faceted 3D rotating octahedron crystal core suspended inside the orb.
+                    float oct = abs(p.x) + abs(p.y) + abs(p.z);
+                    float shellC = exp(-pow((oct - 0.68) / 0.08, 2.0)) * 0.9;
+                    float coreC = smoothstep(0.68, 0.15, oct) * 0.35;
+                    dens = shellC + coreC;
+                }
+                vol += mix(col, secCol, clamp(pr, 0.0, 1.0)) * dens * (dt / max(R, 0.1));
+            }
+        }
+        float fres = pow(1.0 - nz, 2.8);
+        vec3 N = vec3(d / field, nz);
+        float spec = pow(max(dot(N, normalize(vec3(-0.4, 0.55, 0.73))), 0.0), 30.0);
+        float amt = clamp(strength, 0.0, 2.2);
+        acc.light += (vol * 1.45 + col * fres * 0.85 + vec3(1.0) * spec * 0.7) * halo * inside * amt * w
+                + mix(col, vec3(1.0), 0.5) * contact * halo * 1.15 * amt * w;
+        acc.off += dir * pow(q, 3.5) * min(field * 0.018, 4.5) * amt * inside * w;
+    } else if (kind == 31) {
+        // Kind 31: Magic helix (3D): true 3D volumetric spiraling energy strands (DNA) or arcane tornado funnel,
+        // raymarched through the 3D cylinder and clipped cleanly against real Minecraft blocks (fragDist).
+        float R = D.w;
+        float focal = A.w * B.z / max(R, 0.01);
+        vec3 ro = vec3(0.0, 0.0, -B.z);
+        vec3 rd = normalize(vec3(d / max(focal, 1.0), 1.0));
+        float maxT = fragDist / max(rd.z, 0.05);
+        // Ray-sphere bounding volume of radius R for fast raymarch bounds.
+        float b = dot(ro, rd);
+        float c2 = dot(ro, ro) - R * R;
+        float disc = b * b - c2;
+        if (disc > 0.0) {
+            float t0 = max(-b - sqrt(disc), 0.05);
+            float t1 = min(-b + sqrt(disc), maxT);
+            if (t1 > t0) {
+                float strands = max(2.0, floor(count + 0.5));
+                float jit = hash12(frag);
+                int steps = 14;
+                float dt = (t1 - t0) / float(steps);
+                vec3 sumCol = vec3(0.0);
+                vec3 altCol = clamp(vec3(col.b * 0.9 + 0.2, col.g * 0.65 + 0.1, col.r * 0.9 + 0.25), 0.0, 1.0);
+                for (int i = 0; i < 14; i++) {
+                    float tm = t0 + (float(i) + jit) * dt;
+                    vec3 p = (ro + rd * tm) / max(R, 0.01);
+                    p = rot3Z(p, C.w);
+                    float y = p.y; // -1..1 vertical axis
+                    float pr = length(p.xz);
+                    float ang = atan(p.z, p.x);
+                    float yFade = 1.0 - smoothstep(0.65, 0.98, abs(y));
+                    if (style == 0) {
+                        // True 3D double/multi helix with glowing energy rungs.
+                        float targetR = 0.52;
+                        float twist = ang * strands - y * 5.2 - t * 2.4;
+                        float strand = exp(-pow((pr - targetR) / 0.11, 2.0)) * pow(0.5 + 0.5 * cos(twist), 5.0);
+                        float rung = exp(-pow(sin(y * 12.0 + t * 1.8) / 0.18, 2.0)) * step(pr, targetR)
+                                * (1.0 - smoothstep(0.0, 0.12, abs(sin(ang - y * 2.6 - t * 1.2))));
+                        vec3 hCol = mix(col, altCol, 0.5 + 0.5 * sin(ang + y * 2.0));
+                        sumCol += (hCol * strand * 1.3 + mix(col, vec3(1.0), 0.45) * rung * 0.45) * yFade * (dt / max(R, 0.1));
+                    } else {
+                        // Swirling 3D arcane tornado funnel (narrow at bottom, wide at top).
+                        float funnelR = mix(0.16, 0.78, clamp(y * 0.5 + 0.5, 0.0, 1.0));
+                        float swirl = 0.5 + 0.5 * sin(ang * strands - y * 7.5 - t * 4.2 + noise3D(p * 3.0) * 2.0);
+                        float shell = exp(-pow((pr - funnelR) / 0.14, 2.0)) * (0.35 + 0.65 * pow(swirl, 2.2));
+                        sumCol += mix(col, altCol, clamp(y * 0.5 + 0.5, 0.0, 1.0)) * shell * yFade * (dt / max(R, 0.1));
+                    }
+                }
+                float amt = clamp(strength, 0.0, 2.5);
+                acc.light += sumCol * 1.75 * amt * (0.45 + halo * 0.65) * w;
+            }
+        }
+    } else if (kind == 32) {
+        // Kind 32: 4D Tesseract / Sacred Prism (3D): real 4D-rotating hypercube (16 vertices, 32 edges) or nested
+        // 3D sacred octahedron prism projected into 3D screen space with glowing neon edges and depth shading.
+        float R = D.w;
+        float focal = A.w * B.z / max(R, 0.01);
+        float soft = 1.0 - smoothstep(0.92, 1.0, q);
+        float aw = t * 0.65 + C.w;
+        float ax = t * 0.42;
+        float ay = t * 0.55;
+        float cw = cos(aw), sw = sin(aw);
+        float edgeGlow = 0.0;
+        float nodeGlow = 0.0;
+        vec3 edgeTint = vec3(0.0);
+        vec3 altCol = clamp(vec3(col.b * 0.85 + 0.2, col.g * 0.8 + 0.15, col.r * 0.9 + 0.2), 0.0, 1.0);
+        if (style == 0) {
+            // 4D hypercube: iterate over 4 axis directions x 8 parallel edges = 32 edges.
+            float persp4 = 1.85 + 0.15 * clamp(count, 2.0, 6.0);
+            for (int axis = 0; axis < 4; axis++) {
+                for (int e = 0; e < 8; e++) {
+                    float b0 = (mod(float(e), 2.0) < 0.5) ? -1.0 : 1.0;
+                    float b1 = (mod(floor(float(e) * 0.5), 2.0) < 0.5) ? -1.0 : 1.0;
+                    float b2 = (floor(float(e) * 0.25) < 0.5) ? -1.0 : 1.0;
+                    vec4 vA, vB;
+                    if (axis == 0) { vA = vec4(-1.0, b0, b1, b2); vB = vec4(1.0, b0, b1, b2); }
+                    else if (axis == 1) { vA = vec4(b0, -1.0, b1, b2); vB = vec4(b0, 1.0, b1, b2); }
+                    else if (axis == 2) { vA = vec4(b0, b1, -1.0, b2); vB = vec4(b0, b1, 1.0, b2); }
+                    else { vA = vec4(b0, b1, b2, -1.0); vB = vec4(b0, b1, b2, 1.0); }
+                    // 4D rotation in XW and ZW planes.
+                    vec4 rA = vec4(vA.x * cw - vA.w * sw, vA.y, vA.z, vA.x * sw + vA.w * cw);
+                    vec4 rB = vec4(vB.x * cw - vB.w * sw, vB.y, vB.z, vB.x * sw + vB.w * cw);
+                    // Project 4D -> 3D, then 3D rotate.
+                    vec3 pA = rot3X(rot3Y(rA.xyz / (persp4 - rA.w * 0.65), ay), ax) * (R * 0.68);
+                    vec3 pB = rot3X(rot3Y(rB.xyz / (persp4 - rB.w * 0.65), ay), ax) * (R * 0.68);
+                    float zA = B.z + pA.z;
+                    float zB = B.z + pB.z;
+                    if (zA > 0.2 && zB > 0.2 && min(zA, zB) < fragDist + 0.15) {
+                        vec2 sA = pA.xy * (focal / zA);
+                        vec2 sB = pB.xy * (focal / zB);
+                        float sd = segDist2D(d, sA, sB);
+                        float lw = max(1.2, field * 0.011);
+                        float gLine = exp(-pow(sd / lw, 2.0)) * 0.85 + exp(-sd / (lw * 3.5)) * 0.22;
+                        float dShade = clamp(1.15 - ((pA.z + pB.z) * 0.5 / max(R, 0.1)) * 0.35, 0.45, 1.3);
+                        edgeTint += mix(col, altCol, axis == 3 ? 0.8 : 0.2) * gLine * dShade;
+                        if (axis == 0) {
+                            float nA = exp(-pow(length(d - sA) / (lw * 2.4), 2.0));
+                            float nB = exp(-pow(length(d - sB) / (lw * 2.4), 2.0));
+                            nodeGlow += (nA + nB) * dShade;
+                        }
+                    }
+                }
+            }
+        } else {
+            // Nested counter-rotating 3D sacred octahedron prisms.
+            vec3 verts[6];
+            verts[0] = vec3(1.0, 0.0, 0.0); verts[1] = vec3(-1.0, 0.0, 0.0);
+            verts[2] = vec3(0.0, 1.0, 0.0); verts[3] = vec3(0.0, -1.0, 0.0);
+            verts[4] = vec3(0.0, 0.0, 1.0); verts[5] = vec3(0.0, 0.0, -1.0);
+            for (int shell = 0; shell < 2; shell++) {
+                float sc = shell == 0 ? 0.78 : 0.42;
+                float dirS = shell == 0 ? 1.0 : -1.4;
+                for (int i = 0; i < 6; i++) {
+                    vec3 pA = rot3X(rot3Y(verts[i], ay * dirS + C.w), ax * dirS) * (R * sc);
+                    float zA = B.z + pA.z;
+                    vec2 sA = pA.xy * (focal / max(zA, 0.2));
+                    if (zA > 0.2 && zA < fragDist + 0.15)
+                        nodeGlow += exp(-pow(length(d - sA) / max(2.2, field * 0.025), 2.0)) * 0.8;
+                    for (int j = i + 1; j < 6; j++) {
+                        // Skip opposite pairs (0-1, 2-3, 4-5).
+                        if ((i / 2) == (j / 2))
+                            continue;
+                        vec3 pB = rot3X(rot3Y(verts[j], ay * dirS + C.w), ax * dirS) * (R * sc);
+                        float zB = B.z + pB.z;
+                        if (zA > 0.2 && zB > 0.2 && min(zA, zB) < fragDist + 0.15) {
+                            vec2 sB = pB.xy * (focal / zB);
+                            float sd = segDist2D(d, sA, sB);
+                            float lw = max(1.3, field * 0.012);
+                            float gLine = exp(-pow(sd / lw, 2.0)) * 0.9 + exp(-sd / (lw * 3.5)) * 0.25;
+                            edgeTint += (shell == 0 ? col : altCol) * gLine;
+                        }
+                    }
+                }
+            }
+        }
+        float amt = clamp(strength, 0.0, 2.5);
+        acc.light += (edgeTint + vec3(1.0) * nodeGlow * 0.55) * amt * (0.45 + halo * 0.65) * soft * w;
+    } else if (kind == 33) {
+        // Kind 33: Eldritch portal (Doctor Strange MCU):
+        // Style 0 = portal: blazing orange-gold sling-ring rim with real discrete tangential ballistic sparks & gravity.
+        // Style 1 = mandala: razor-crisp golden Eldritch Tao shield (concentric rings, crisp rune glyphs, nested squares,
+        // satellite mini-mandalas, and crisp falling embers).
+        float soft = 1.0 - smoothstep(0.95, 1.0, q);
+        float ang = atan(d.y, d.x) - C.w;
+        vec2 uv = rotate(d, -C.w) / field;
+        // Pixel-calibrated crisp line width (~1.5 px core, ~4.5 px tight fiery bloom).
+        float px = 1.0 / max(field, 16.0);
+        float lw = max(0.0028, px * 1.45);
+        vec3 whiteHot = vec3(1.0, 0.97, 0.85);
+        vec3 hotCol = mix(col, whiteHot, 0.65);
+        vec3 deepCol = vec3(col.r, col.g * 0.30, col.b * 0.08);
+        float amt = clamp(strength, 0.0, 2.5);
+        if (style == 0) {
+            // Sling-ring portal: crisp blazing perimeter at q = 0.64 + 48 real discrete tangential ballistic sparks!
+            float ringR = 0.64;
+            float dr = q - ringR;
+            // Thin fiery braided ring core (crisp, not blurry) + subtle warm ring halo.
+            float wob = (valueNoise(vec2(ang * 14.0 + t * 5.0, t * 2.0)) - 0.5) * 0.012;
+            float ringCore = exp(-pow((dr + wob) / (lw * 3.5), 2.0));
+            float ringBright = exp(-pow((dr + wob * 0.5) / (lw * 1.4), 2.0));
+            float ringHalo = exp(-abs(dr) / 0.065) * 0.32;
+            // Subtle tangential fiery wisps right at the rim.
+            float spiralA = ang - max(dr, 0.0) * 4.5 + t * 3.0;
+            float wispMask = smoothstep(-0.02, 0.015, dr) * (1.0 - smoothstep(0.03, 0.16, dr));
+            float wisps = pow(valueNoise(vec2(spiralA * 22.0, q * 18.0 - t * 6.0)), 4.0) * wispMask * 0.85;
+            // Real discrete tangential ballistic sparks launching off the spinning ring with gravity!
+            int nSparks = int(clamp(20.0 + count * 3.0, 24.0, 48.0));
+            vec3 sparkSum = vec3(0.0);
+            for (int i = 0; i < 48; i++) {
+                if (i >= nSparks)
+                    break;
+                float fi = float(i);
+                float h1 = hash12(vec2(fi, 1.3));
+                float h2 = hash12(vec2(fi, 7.9));
+                float h3 = hash12(vec2(fi, 13.7));
+                float spd = 0.75 + 0.85 * h1;
+                float age = fract(t * spd + h2);
+                float gen = floor(t * spd + h2);
+                float launchA = hash12(vec2(fi, gen * 3.1 + 2.7)) * TAU;
+                vec2 p0 = vec2(cos(launchA), sin(launchA)) * (ringR + (h3 - 0.5) * 0.03);
+                // Tangential launch velocity + slight outward spray + downward gravity arc!
+                vec2 tang = vec2(-sin(launchA), cos(launchA));
+                vec2 outD = vec2(cos(launchA), sin(launchA));
+                vec2 vel = tang * (0.48 + 0.55 * h3) + outD * (0.14 + 0.25 * h1);
+                vec2 grav = vec2(0.0, -0.55);
+                vec2 pos = p0 + vel * age + 0.5 * grav * age * age;
+                float dtS = 0.045 + 0.035 * h1;
+                float agePrev = max(age - dtS, 0.0);
+                vec2 posPrev = p0 + vel * agePrev + 0.5 * grav * agePrev * agePrev;
+                float sd = segDist2D(uv, pos, posPrev);
+                float lifeFade = (1.0 - age) * smoothstep(0.0, 0.05, age);
+                float coreS = exp(-pow(sd / (lw * 1.15), 2.0));
+                float glowS = exp(-sd / (lw * 3.8)) * 0.35;
+                // Sparks cool from white-hot -> gold -> deep ember orange over their lifetime.
+                vec3 sCol = mix(whiteHot, mix(col, deepCol, age), smoothstep(0.0, 0.75, age));
+                sparkSum += sCol * (coreS * 1.6 + glowS) * lifeFade;
+            }
+            // Subtle warm inner heat shimmer inside the portal opening.
+            float insideP = 1.0 - smoothstep(ringR - 0.03, ringR, q);
+            acc.off += vec2(sin(uv.y * 14.0 + t * 5.0), cos(uv.x * 14.0 - t * 4.0)) * min(field * 0.008, 3.0) * insideP * amt * w;
+            vec3 portal = whiteHot * ringBright * 0.85 + hotCol * ringCore * 0.85 + col * (ringHalo + wisps)
+                    + sparkSum + deepCol * insideP * 0.05;
+            acc.light += portal * amt * (0.45 + halo * 0.65) * soft * w;
+        } else {
+            // Razor-crisp Doctor Strange Eldritch Tao Mandala shield (calibrated to ~1.5 px lines + tight fiery bloom).
+            float a1 = -t * 0.35;
+            float a2 = t * 0.48;
+            float coreW = lw * 1.25;
+            float bloomW = lw * 4.2;
+            // Concentric razor-crisp rings.
+            float dR = min(min(abs(q - 0.88), abs(q - 0.855)), min(abs(q - 0.72), min(abs(q - 0.52), abs(q - 0.24))));
+            float rings = exp(-pow(dR / coreW, 2.0)) * 1.25 + exp(-dR / bloomW) * 0.30;
+            // Crisp geometric Eldritch rune glyphs between 0.745 and 0.835.
+            float runeGlow = 0.0;
+            if (q > 0.735 && q < 0.845) {
+                float cells = 28.0;
+                float aRune = mod(ang - a2 + TAU * 10.0, TAU);
+                float cellId = floor(aRune / (TAU / cells));
+                float u = fract(aRune / (TAU / cells)) - 0.5; // -0.5..0.5 along arc
+                float v = (q - 0.79) / 0.045; // -1..1 radially
+                float h = hash12(vec2(cellId, 4.7));
+                float h2 = hash12(vec2(cellId, 9.1));
+                // Build a crisp multi-stroke angular glyph per cell (vertical stem + crossbars/diagonals).
+                float dg = 1.0;
+                if (h > 0.15) {
+                    dg = min(dg, segDist2D(vec2(u, v), vec2(-0.22, -0.65), vec2(-0.22, 0.65)));
+                    if (h2 > 0.35)
+                        dg = min(dg, segDist2D(vec2(u, v), vec2(-0.22, 0.55), vec2(0.28, 0.55)));
+                    if (h > 0.45)
+                        dg = min(dg, segDist2D(vec2(u, v), vec2(-0.22, 0.0), vec2(0.22, -0.55)));
+                    if (h2 < 0.65)
+                        dg = min(dg, segDist2D(vec2(u, v), vec2(0.24, -0.6), vec2(0.24, 0.25)));
+                    float rLw = max(0.045, lw * 22.0);
+                    runeGlow = exp(-pow(dg / rLw, 2.0)) * 1.1 + exp(-dg / (rLw * 3.0)) * 0.25;
+                }
+            }
+            // Razor-crisp nested rotating squares (8-pointed Eldritch star) + inner geometric lattice.
+            vec2 sq1 = abs(rotate(uv, a1));
+            vec2 sq2 = abs(rotate(uv, a1 + 0.785398));
+            vec2 sq3 = abs(rotate(uv, a2));
+            float dSq = min(abs(max(sq1.x, sq1.y) - 0.51), abs(max(sq2.x, sq2.y) - 0.51));
+            dSq = min(dSq, abs(max(sq3.x, sq3.y) - 0.35));
+            // Inner crossed chord lines inside the central circle (q < 0.24, like reference image 4!).
+            float dChord = 1.0;
+            if (q < 0.24) {
+                vec2 ci = rotate(uv, a1 * 1.5);
+                dChord = min(min(abs(ci.x - 0.08), abs(ci.x + 0.08)), min(abs(ci.y - 0.08), abs(ci.y + 0.08)));
+            }
+            float geomD = min(dSq, dChord);
+            float geom = exp(-pow(geomD / coreW, 2.0)) * 1.2 + exp(-geomD / bloomW) * 0.28;
+            // Razor-crisp satellite mini-mandala discs at outer vertices (like reference image 1!).
+            int sats = int(clamp(floor(count + 0.5), 3.0, 8.0));
+            float satGlow = 0.0;
+            for (int i = 0; i < 8; i++) {
+                if (i >= sats)
+                    break;
+                float sa = float(i) * TAU / float(sats) + t * 0.30;
+                vec2 sc = vec2(cos(sa), sin(sa)) * 0.72;
+                vec2 suv = uv - sc;
+                float sd = length(suv);
+                if (sd < 0.14) {
+                    vec2 ssq = abs(rotate(suv, -t * 0.8));
+                    float ds = min(min(abs(sd - 0.105), abs(sd - 0.062)), abs(max(ssq.x, ssq.y) - 0.062));
+                    satGlow += exp(-pow(ds / (coreW * 0.9), 2.0)) * 1.05 + exp(-ds / (bloomW * 0.8)) * 0.22;
+                }
+            }
+            // Crisp falling embers dripping off the bottom of the shield (like reference image 4!).
+            vec3 emberSum = vec3(0.0);
+            for (int i = 0; i < 16; i++) {
+                float fi = float(i);
+                float h1 = hash12(vec2(fi, 3.3));
+                float h2 = hash12(vec2(fi, 8.7));
+                float age = fract(t * (0.65 + 0.55 * h1) + h2);
+                float ex = (h1 - 0.5) * 1.25;
+                float ey0 = -sqrt(max(0.75 - ex * ex, 0.02)) * 0.65;
+                vec2 ep = vec2(ex + sin(age * 6.0 + fi) * 0.03, ey0 - age * 0.35 - 0.35 * age * age);
+                vec2 epPrev = ep + vec2(0.0, 0.045);
+                float ed = segDist2D(uv, ep, epPrev);
+                float lf = (1.0 - age) * smoothstep(0.0, 0.08, age);
+                emberSum += mix(hotCol, deepCol, age) * exp(-pow(ed / (lw * 1.2), 2.0)) * 1.4 * lf;
+            }
+            float lineSum = rings + runeGlow + geom + satGlow;
+            vec3 shield = mix(col, whiteHot, clamp(lineSum * 0.42, 0.0, 0.85)) * lineSum
+                    + deepCol * exp(-abs(q - 0.79) / 0.12) * 0.22 + emberSum;
+            acc.light += shield * amt * (0.45 + halo * 0.65) * soft * w;
+        }
+    } else {
+        // Kind 34: Sparks: standalone crisp discrete ballistic sparks with velocity-stretched tails and gravity.
+        // Styles: 0 fountain (upward/outward burst), 1 shower (falling spark cascade), 2 swirl (spinning pinwheel).
+        float soft = 1.0 - smoothstep(0.90, 1.0, q);
+        vec2 uv = rotate(d, -C.w) / field;
+        float px = 1.0 / max(field, 16.0);
+        float lw = max(0.0028, px * 1.45);
+        vec3 whiteHot = vec3(1.0, 0.97, 0.85);
+        vec3 deepCol = vec3(col.r, col.g * 0.30, col.b * 0.08);
+        int nSparks = int(clamp(floor(count + 0.5), 12.0, 48.0));
+        vec3 sparkSum = vec3(0.0);
+        for (int i = 0; i < 48; i++) {
+            if (i >= nSparks)
+                break;
+            float fi = float(i);
+            float h1 = hash12(vec2(fi, 2.1));
+            float h2 = hash12(vec2(fi, 6.7));
+            float h3 = hash12(vec2(fi, 11.3));
+            float spd = 0.65 + 0.75 * h1;
+            float age = fract(t * spd + h2);
+            float gen = floor(t * spd + h2);
+            float r1 = hash12(vec2(fi, gen * 5.3 + 1.1));
+            float r2 = hash12(vec2(fi, gen * 7.7 + 4.9));
+            vec2 p0, vel, grav;
+            if (style == 0) {
+                // Fountain: erupts upward and outward from the centre, arcing down under gravity.
+                p0 = (vec2(r1, r2) - 0.5) * 0.08;
+                float a = 1.5708 + (r1 - 0.5) * 1.75;
+                float vMag = 0.75 + 0.85 * r2;
+                vel = vec2(cos(a), sin(a)) * vMag;
+                grav = vec2(0.0, -1.65);
+            } else if (style == 1) {
+                // Shower: cascading sparks raining down with gentle horizontal drift.
+                p0 = vec2((r1 - 0.5) * 1.15, 0.72 + (r2 - 0.5) * 0.25);
+                vel = vec2((r2 - 0.5) * 0.45, -0.35 - 0.45 * h3);
+                grav = vec2(sin(t * 1.5 + fi) * 0.15, -1.25);
+            } else {
+                // Swirl: spinning Catherine-wheel pinwheel flinging tangential sparks outward.
+                float spinA = (t - age / spd) * 4.5 + r1 * TAU;
+                p0 = vec2(cos(spinA), sin(spinA)) * 0.16;
+                vec2 tang = vec2(-sin(spinA), cos(spinA));
+                vec2 outD = vec2(cos(spinA), sin(spinA));
+                vel = tang * (0.7 + 0.65 * r2) + outD * (0.25 + 0.3 * h3);
+                grav = vec2(0.0, -0.65);
+            }
+            vec2 pos = p0 + vel * age + 0.5 * grav * age * age;
+            float dtS = 0.048 + 0.032 * h1;
+            float agePrev = max(age - dtS, 0.0);
+            vec2 posPrev = p0 + vel * agePrev + 0.5 * grav * agePrev * agePrev;
+            float sd = segDist2D(uv, pos, posPrev);
+            float lifeFade = (1.0 - age) * smoothstep(0.0, 0.04, age);
+            float coreS = exp(-pow(sd / (lw * 1.15), 2.0));
+            float glowS = exp(-sd / (lw * 4.0)) * 0.38;
+            vec3 sCol = mix(whiteHot, mix(col, deepCol, age), smoothstep(0.0, 0.72, age));
+            sparkSum += sCol * (coreS * 1.65 + glowS) * lifeFade;
+        }
+        float originGlow = style == 1 ? 0.0 : exp(-q * 8.0) * 0.35;
+        float amt = clamp(strength, 0.0, 2.5);
+        acc.light += (sparkSum + col * originGlow) * amt * (0.45 + halo * 0.65) * soft * w;
     }
 }
 
 void applyFx(vec4 A, vec4 B, vec4 C, vec4 D, vec4 E, vec2 frag, float fragDist, inout Acc acc) {
     vec2 d = frag - A.xy;
-    float r = length(d);
+    int shape = int(E.z + 0.5);
+    float r = shapeDist(d, shape);
     float field = A.w;
     if (r >= field)
         return;
@@ -528,12 +1408,13 @@ void applyFx(vec4 A, vec4 B, vec4 C, vec4 D, vec4 E, vec2 frag, float fragDist, 
     int code = int(B.w + 0.5);
     int kind = code / 8;
     int style = code - kind * 8;
-    // The shield dome is a real sphere: its own front surface is the exact test (nothing in front of the shell is
-    // touched), the cap below is for the volume-less effects.
+    // The shield dome, iridescent bubble and 3D energy sphere are real spheres: their own front surface is the exact
+    // test (nothing in front of the shell is touched), the cap below is for the volume-less effects.
+    bool exactSphere = (kind == 15 || kind == 24 || kind == 30);
     float sphereMargin = D.w * sqrt(max(1.0 - q * q, 0.0));
-    float margin = kind == 15 ? sphereMargin : min(sphereMargin, clamp(D.w * 0.35, 0.5, 1.5));
+    float margin = exactSphere ? sphereMargin : min(sphereMargin, clamp(D.w * 0.35, 0.5, 1.5));
     float front = B.z - margin;
-    float band = kind == 15 ? 0.08 : margin * 0.7 + 0.05; // the dome edge is a crisp depth test
+    float band = exactSphere ? 0.08 : margin * 0.7 + 0.05; // the dome edge is a crisp depth test
     float w = D.z * smoothstep(front, front + band, fragDist);
     if (w <= 0.001)
         return;
