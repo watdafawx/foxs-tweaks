@@ -62,6 +62,7 @@ public final class HologramClient {
         final boolean hasParticles;
         final boolean hasAppearRadius;
         final boolean hasPath;
+        final boolean hasSkybox;
         final boolean dynamicBox;
         final boolean hasAutoAspectImg;
         final boolean hasGroupedLayer;
@@ -82,6 +83,7 @@ public final class HologramClient {
             this.hasPath = spec.path() != null && spec.path().active();
 
             boolean particles = false;
+            boolean skybox = false;
             boolean grouped = false;
             boolean autoAspect = false;
             boolean extAutoAspect = false;
@@ -94,6 +96,7 @@ public final class HologramClient {
                     grouped = true;
                 switch (l.kind()) {
                     case PARTICLE -> particles = true;
+                    case SKYBOX -> skybox |= l.visible();
                     case IMAGE -> {
                         HologramImage img = l.image();
                         this.layerResolved[i] = img;
@@ -110,6 +113,7 @@ public final class HologramClient {
                 }
             }
             this.hasParticles = particles;
+            this.hasSkybox = skybox;
             this.hasGroupedLayer = grouped;
             this.hasAutoAspectImg = autoAspect;
             this.dynamicBox = spec.attach() != null || spec.contraption() != null || extAutoAspect;

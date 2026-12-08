@@ -605,6 +605,12 @@ public record HologramSpec(
                 minX = -half; maxX = half;
                 minY = 0.0F; maxY = 0.10F;
                 minZ = -half; maxZ = half;
+            } else if (layer.kind() == HologramLayer.Kind.SKYBOX && "opening".equals(layer.id())) {
+                float width = HologramSkybox.WIDTH.read(layer.props()) * 0.5F;
+                float height = HologramSkybox.HEIGHT.read(layer.props()) * 0.5F;
+                minX = -width; maxX = width;
+                minY = 0.5F - height; maxY = 0.5F + height;
+                minZ = -0.025F; maxZ = 0.025F;
             } else if (layer.kind().screenEffect()) {
                 // Screen effects bend the picture inside a ball of the field radius around the layer's centre (y 0.5).
                 float r = HologramLens.field(layer);

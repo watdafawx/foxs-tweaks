@@ -540,6 +540,35 @@ public final class HologramLensCheck {
                 }
             }
         });
+        add(2, () -> onServer(player -> {
+            ServerLevel level = player.serverLevel();
+            BlockPos first = new BlockPos(198, -54, 0);
+            BlockPos last = new BlockPos(204, -54, 159);
+            for (int z = 0; z <= 159; z++)
+                for (int x = 198; x <= 204; x++)
+                    level.setBlock(new BlockPos(x, -54, z), Blocks.DEEPSLATE_TILES.defaultBlockState(), 3);
+            HologramSpec spec = Holograms.create(level, new BlockPos(201, -54, 0), Blocks.STONE.defaultBlockState(), player);
+            if (spec != null) {
+                HologramLayer layer = HologramLayer.screenFx(HologramLayer.Kind.SKYBOX, "opening",
+                        Map.of("skyclock", "fixed", "skytime", "6000", "skyfeather", "0.05"), 0.5F);
+                var face = net.minecraft.core.Direction.DOWN;
+                var a = new net.minecraft.world.phys.BlockHitResult(net.minecraft.world.phys.Vec3.atCenterOf(first), face, first, false);
+                var b = new net.minecraft.world.phys.BlockHitResult(net.minecraft.world.phys.Vec3.atCenterOf(last), face, last, false);
+                var fitted = dev.watdafawx.foxstweaks.hologram.HologramSkybox.fitOpening(spec, layer, a, b);
+                if (fitted != null)
+                    Holograms.save(level, spec.withRenderDistance(8).withLayers(List.of(fitted)));
+            }
+            player.teleportTo(level, 201.5, -60, 150.5, 180, -25);
+            return null;
+        }));
+        add(100, () -> {
+            try (NativeImage image = grab("skybox-long-ceiling.png")) {
+                int sky = image.getPixelRGBA(image.getWidth() / 2, image.getHeight() / 2);
+                check("Two corners fit a 160-block ceiling visible from its far end at minimum range",
+                        HologramScreenFx.devLastDrawn() == 1 && (sky >> 16 & 255) > (sky & 255) + 25,
+                        "drawn=" + HologramScreenFx.devLastDrawn() + " rgb=" + Integer.toHexString(sky));
+            }
+        });
         finish();
     }
 

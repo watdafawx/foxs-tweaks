@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.111.0
+
+- Set render range directly in the Skybox inspector. Long openings now stay visible near either end because the range check uses the nearest point on their bounds.
+- Use **Pick corners** with the Hologram Wand to fit one opening across a ceiling or wall.
+- Use **World brush** to paint and erase an opening's mask in place. Shift + left-click applies it and returns to the Creator.
+
 ## 1.110.0
 
 - Added **Skybox** holograms as wall or ceiling openings and walk-in domes. Each layer can follow world time, hold a fixed time, or loop between two selected times.

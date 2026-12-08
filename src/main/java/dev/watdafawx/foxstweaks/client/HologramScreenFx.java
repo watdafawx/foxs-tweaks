@@ -210,7 +210,7 @@ public final class HologramScreenFx {
                                      double seconds, float alpha) {
         var props = layer.props();
         boolean dome = "dome".equals(layer.id());
-        float width = HologramSkybox.WIDTH.read(props) * scale.x * 0.5F;
+        float width = (dome ? HologramSkybox.DIAMETER : HologramSkybox.WIDTH).read(props) * scale.x * 0.5F;
         float height = HologramSkybox.HEIGHT.read(props) * scale.y * 0.5F;
         if (width <= 0.0001F || height <= 0.0001F)
             return;

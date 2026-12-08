@@ -230,9 +230,10 @@ public record HologramLayer(
         int maxBytes = Holograms.maxDataBytes(kind);
         data = (data == null || data.sizeInBytes() > maxBytes) ? new CompoundTag() : data.copy();
         groupId = groupId == null ? "" : groupId;
-        offsetX = Mth.clamp(offsetX, -16.0F, 16.0F);
-        offsetY = Mth.clamp(offsetY, -16.0F, 16.0F);
-        offsetZ = Mth.clamp(offsetZ, -16.0F, 16.0F);
+        float offsetLimit = kind == Kind.SKYBOX ? HologramSkybox.MAX_OPENING : 16.0F;
+        offsetX = Mth.clamp(offsetX, -offsetLimit, offsetLimit);
+        offsetY = Mth.clamp(offsetY, -offsetLimit, offsetLimit);
+        offsetZ = Mth.clamp(offsetZ, -offsetLimit, offsetLimit);
         yaw = Mth.wrapDegrees(yaw);
         pitch = Mth.wrapDegrees(pitch);
         roll = Mth.wrapDegrees(roll);

@@ -272,8 +272,8 @@ public final class HologramRenderer {
                         frustumBox = cullBox.inflate(pad);
                 }
             }
-            // To the nearest point of the size-grown box, not the centre: a giant hologram you stand in stays drawn.
-            double distSq = hasPath ? distSqToBox(camera, cullBox) : HologramRange.distSq(camera, cullBox, size);
+            // A skybox can span a long tunnel at 1x scale. Use its full bounds, as for path extents.
+            double distSq = hasPath || meta.hasSkybox ? distSqToBox(camera, cullBox) : HologramRange.distSq(camera, cullBox, size);
             if (distSq > cap * cap)
                 continue;
 

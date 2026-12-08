@@ -5042,7 +5042,14 @@ public final class HologramCreatorScreen extends Screen {
             skyboxProp(sel, "skyclock", next);
         }).cyc().tooltip = "Choose a local sky clock. Right-click steps back.";
         y += ROW + 2;
+        y = renderRange(g, mx, my, x, y, w);
         if (!dome) {
+            int half = (w - 4) / 2;
+            button(g, mx, my, x, y, half, ROW, "Pick corners", false, true, () -> skyboxWand(sel, false))
+                    .tooltip = "Click opposite corners of a ceiling or wall with the Hologram Wand.";
+            button(g, mx, my, x + half + 4, y, w - half - 4, ROW, "World brush", false, true, () -> skyboxWand(sel, true))
+                    .tooltip = "Use the Hologram Wand to paint the existing opening from the world.";
+            y += ROW + 2;
             String mask = layer.props().get(HologramSkyMask.KEY);
             String shape = HologramLens.shape(layer);
             if (mask == null) {
@@ -5083,12 +5090,19 @@ public final class HologramCreatorScreen extends Screen {
                     || !"loop".equals(clock) && !(panorama && hasPanorama)
                     && (setting == HologramSkybox.START || setting == HologramSkybox.END))
                 continue;
-            String title = dome && setting == HologramSkybox.WIDTH ? "Diameter" : setting.label();
-            y = propSlider(g, mx, my, layer, sel, x, y, w, title, setting.key(), setting.initial(),
-                    setting.min(), setting.max(), setting.step(), setting.tooltip());
+            HologramSkybox.Slider control = dome && setting == HologramSkybox.WIDTH ? HologramSkybox.DIAMETER : setting;
+            y = propSlider(g, mx, my, layer, sel, x, y, w, control.label(), control.key(), control.initial(),
+                    control.min(), control.max(), control.step(), control.tooltip());
         }
         return swatches(g, mx, my, layer, sel, x, y, w, "Sky tint", HologramLens.COLOR, HologramLens.defaultColor(layer.kind()),
                 false, "Tint applied to both generated and captured skies.");
+    }
+
+    private void skyboxWand(int sel, boolean brush) {
+        HologramSkyWand.begin(this, this.editor.current(), sel, brush, layer -> {
+            this.editor.creatorPushUndo();
+            this.editor.creatorUpdateLayerOnly(sel, previous -> layer);
+        });
     }
 
     private void skyboxProp(int sel, String key, @Nullable String value) {
@@ -6055,18 +6069,21 @@ public final class HologramCreatorScreen extends Screen {
                 v -> this.editor.creatorSetTargetScale(sizeFromT(v, HologramSpec.MIN_ROOT_SCALE)),
                 d -> this.editor.creatorSetTargetScale(sizeWheel(this.editor.creatorTargetScale(), d, HologramSpec.MIN_ROOT_SCALE)),
                 "Drag or scroll. Shift = fine, Ctrl = coarse.", targetScaleNum(HologramSpec.MIN_ROOT_SCALE));
-        int range = this.editor.creatorRange();
-        int maxRange = this.editor.creatorMaxRange();
-        y = slider(g, mx, my, x, y, w, "Range", range + " m", (range - 8.0F) / Math.max(1.0F, maxRange - 8.0F), ACCENT, true,
-                v -> this.editor.creatorSetRange(Math.round((8.0F + (float) v * (maxRange - 8)) / 8.0F) * 8),
-                d -> this.editor.creatorSetRange(range + (int) Math.signum(d) * 8),
-                rangeTooltip(maxRange),
-                new Num(8, Math.max(8, maxRange), range, v -> this.editor.creatorSetRange((int) Math.round(v))));
+        y = renderRange(g, mx, my, x, y, w);
         boolean front = HologramClient.previewAnchored();
         chip(g, mx, my, x, y, w, "In-front preview: " + (front ? "On" : "Off"), front,
                 () -> HologramClient.setPreviewAnchored(!HologramClient.previewAnchored()))
                 .tooltip = "Draw the edited hologram a few blocks in front of you, for when the real one is out of view.";
         return y + ROW + 4;
+    }
+
+    private int renderRange(GuiGraphics g, int mx, int my, int x, int y, int w) {
+        int range = this.editor.creatorRange();
+        int maxRange = this.editor.creatorMaxRange();
+        return slider(g, mx, my, x, y, w, "Range", range + " m", (range - 8.0F) / Math.max(1.0F, maxRange - 8.0F),
+                ACCENT, true, v -> this.editor.creatorSetRange(Math.round((8.0F + (float) v * (maxRange - 8)) / 8.0F) * 8),
+                d -> this.editor.creatorSetRange(range + (int) Math.signum(d) * 8), rangeTooltip(maxRange),
+                new Num(8, Math.max(8, maxRange), range, v -> this.editor.creatorSetRange((int) Math.round(v))));
     }
 
     /** ATTACH section of the whole hologram: follow a player, bone, first-person hiding, quick presets. */
