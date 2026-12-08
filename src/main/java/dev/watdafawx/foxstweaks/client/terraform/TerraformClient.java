@@ -1,6 +1,8 @@
 package dev.watdafawx.foxstweaks.client.terraform;
 
 import dev.watdafawx.foxstweaks.ServerConfig;
+import dev.watdafawx.foxstweaks.client.FoxsTweaksKeys;
+import dev.watdafawx.foxstweaks.terraform.BiomeWandItem;
 import dev.watdafawx.foxstweaks.terraform.ExactBiomes;
 import dev.watdafawx.foxstweaks.terraform.FlattenWandConfig;
 import dev.watdafawx.foxstweaks.terraform.FlattenWandItem;
@@ -10,7 +12,6 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
@@ -18,6 +19,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
@@ -39,6 +41,8 @@ public final class TerraformClient {
             }
         });
         NeoForge.EVENT_BUS.addListener(TerraformClient::onMouseScroll);
+        NeoForge.EVENT_BUS.addListener(TerraformClient::onInteraction);
+        NeoForge.EVENT_BUS.addListener(TerraformClient::onClientTick);
         NeoForge.EVENT_BUS.addListener(TerraformClient::onRenderGui);
         NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut e) -> {
             ExactBiomes.clearClient();
@@ -53,6 +57,57 @@ public final class TerraformClient {
 
     public static void openFlattenScreen(InteractionHand hand, ItemStack stack) {
         Minecraft.getInstance().setScreen(new FlattenWandScreen(hand, stack));
+    }
+
+    public static void triggerUndo(boolean isBiome) {
+        PacketDistributor.sendToServer(new TerraformNetwork.TerraformUndoPayload(isBiome));
+        if (!isBiome) {
+            TerraformPreviewRenderer.invalidateFlattenCache();
+        }
+    }
+
+    /** Shift + Left-Click while holding either terraform wand triggers quick undo without breaking blocks. */
+    private static void onInteraction(InputEvent.InteractionKeyMappingTriggered event) {
+        if (!event.isAttack()) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.screen != null || !mc.player.isShiftKeyDown()) return;
+
+        ItemStack held = findHeldTerraformWand(mc);
+        if (held.isEmpty()) return;
+
+        event.setCanceled(true);
+        event.setSwingHand(false);
+        triggerUndo(held.getItem() instanceof BiomeWandItem);
+    }
+
+    public static boolean isHoldingTerraformWand() {
+        return !findHeldTerraformWand(Minecraft.getInstance()).isEmpty();
+    }
+
+    public static void triggerUndoForHeldWand() {
+        ItemStack held = findHeldTerraformWand(Minecraft.getInstance());
+        if (held.isEmpty()) return;
+        triggerUndo(held.getItem() instanceof BiomeWandItem);
+    }
+
+    /** Rebindable Terraform Undo keybind (works while holding either wand, or defaults to Terrain Flattener). */
+    private static void onClientTick(ClientTickEvent.Post event) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.screen != null) return;
+        while (FoxsTweaksKeys.TERRAFORM_UNDO.consumeClick()) {
+            ItemStack held = findHeldTerraformWand(mc);
+            boolean isBiome = held.getItem() instanceof BiomeWandItem;
+            triggerUndo(isBiome);
+        }
+    }
+
+    private static ItemStack findHeldTerraformWand(Minecraft mc) {
+        if (mc.player == null) return ItemStack.EMPTY;
+        ItemStack main = mc.player.getMainHandItem();
+        if (main.getItem() instanceof FlattenWandItem || main.getItem() instanceof BiomeWandItem) return main;
+        ItemStack off = mc.player.getOffhandItem();
+        if (off.getItem() instanceof FlattenWandItem || off.getItem() instanceof BiomeWandItem) return off;
+        return ItemStack.EMPTY;
     }
 
     /**
@@ -152,16 +207,22 @@ public final class TerraformClient {
         }
         String shapeText = presetName != null
                 ? presetName
-                : (Math.round(cfg.flatness() * 100) + "% flat / " + Math.round(cfg.smoothness() * 100) + "% smooth");
+                : (Math.round(cfg.flatness() * 100) + "% flat / " + Math.round(cfg.smoothness() * 100) + "% smooth"
+                        + (cfg.naturalNoise() > 0.01F ? " / " + Math.round(cfg.naturalNoise() * 100) + "% nat" : ""));
 
-        String line1 = modeText + "  ·  " + yText + "  ·  " + shapeText;
+        var stats = TerraformPreviewRenderer.lastFlattenStats();
+        String baseLine1 = modeText + "  ·  " + yText + "  ·  " + shapeText;
+        String fillPart = stats != null ? ("  ·  +" + stats.fillBlocks()) : "";
+        String cutPart = stats != null ? (" / -" + stats.cutBlocks()) : "";
+        int line1W = font.width(baseLine1) + font.width(fillPart) + font.width(cutPart);
+
         String line2 = cfg.mode() == FlattenWandConfig.Mode.BRUSH
                 ? (cfg.instantStamp()
-                ? "RClick stamp  ·  Shift+Scroll radius  ·  Alt+Scroll Y  ·  Shift+RClick menu"
-                : "RClick center  ·  RClick air apply  ·  Shift+Scroll radius  ·  Shift+RClick menu")
-                : "RClick corners  ·  RClick air apply  ·  Alt+Scroll Y  ·  Shift+RClick menu";
+                ? "RClick stamp  ·  Shift+LClick / Ctrl+Z undo  ·  Shift+Scroll r  ·  Alt+Scroll Y  ·  Shift+RClick menu"
+                : "RClick center  ·  RClick air apply  ·  Shift+LClick / Ctrl+Z undo  ·  Shift+Scroll r  ·  Shift+RClick menu")
+                : "RClick corners  ·  RClick air apply  ·  Shift+LClick / Ctrl+Z undo  ·  Alt+Scroll Y  ·  Shift+RClick menu";
 
-        int w = Math.max(font.width(line1), font.width(line2)) + 16;
+        int w = Math.max(line1W, font.width(line2)) + 16;
         int h = 24;
         int sw = mc.getWindow().getGuiScaledWidth();
         int sh = mc.getWindow().getGuiScaledHeight();
@@ -170,7 +231,13 @@ public final class TerraformClient {
 
         g.fill(x, y, x + w, y + h, 0xCC12161F);
         g.renderOutline(x, y, w, h, 0xFF3E4B63);
-        g.drawCenteredString(font, line1, sw / 2, y + 3, 0xFFF3C669);
+        int l1x = (sw - line1W) / 2;
+        g.drawString(font, baseLine1, l1x, y + 3, 0xFFF3C669, true);
+        if (stats != null) {
+            int fx = l1x + font.width(baseLine1);
+            g.drawString(font, fillPart, fx, y + 3, 0xFF55EE88, true);
+            g.drawString(font, cutPart, fx + font.width(fillPart), y + 3, 0xFFFF8844, true);
+        }
         g.drawCenteredString(font, line2, sw / 2, y + 13, 0xFF9AA8BC);
     }
 

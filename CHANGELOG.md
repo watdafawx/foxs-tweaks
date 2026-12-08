@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.108.0
+
+- **Terrain Flattener — quick undo shortcuts:** **Shift + Left-Click** (cancels block break) and **Ctrl + Z** (intercepted at `KeyboardHandler.keyPress` so other mods' `Ctrl + Z` bindings never fire while holding a terraform wand), plus an optional rebindable **Terraform Wand Quick Undo** keybind. Undoing mid-edit now cancels and reverts the active job immediately, undo history increased to 10 snapshots, actionbar shows remaining undo count with a chime, and clicking **Undo** in the GUI keeps the panel open.
+- **Terrain Flattener — Natural Terrain mode (`Natural` preset + `Natural Noise` slider + `Roll` button):** adds world-coordinate-deterministic 2D domain-warped 3-octave Perlin fBm noise tuned to Minecraft rolling hills and organic contours, feathered cleanly into surrounding terrain with seamless multi-stamp blending and matching live 3D preview.
+- **Terrain Flattener — preview, HUD, and GUI polish:** 3D wireframe preview now auto-refreshes live during edits and immediately after undo, adds a dashed inner feather ring in Brush mode, shows live color-coded `+fill / -cut` counts and undo hints on the in-world HUD pill, adds hover tooltips across the settings panel, and supports mouse-wheel nudging on Custom Y.
+
 ## 1.107.0
 
 - **17 new hologram screen effects** (all depth-occluded and compatible with vanilla, Sodium, Distant Horizons, and Iris shader packs):

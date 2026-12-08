@@ -52,8 +52,11 @@ public class FlattenWandItem extends Item {
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
         FlattenWandConfig cfg = getConfig(stack);
-        tooltip.add(Component.literal("Flatness: " + Math.round(cfg.flatness() * 100) + "%  Smooth: "
-                        + Math.round(cfg.smoothness() * 100) + "%  [" + cfg.mode().label + "]")
+        String extra = cfg.naturalNoise() > 0.01F
+                ? "  Nat: " + Math.round(cfg.naturalNoise() * 100) + "%"
+                : "";
+        tooltip.add(Component.literal("Flat: " + Math.round(cfg.flatness() * 100) + "%  Smooth: "
+                        + Math.round(cfg.smoothness() * 100) + "%" + extra + "  [" + cfg.mode().label + "]")
                 .withStyle(ChatFormatting.GOLD));
         tooltip.add(Component.translatable("item.foxstweaks.terrain_flattener.desc1").withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.translatable("item.foxstweaks.terrain_flattener.desc2").withStyle(ChatFormatting.GRAY));

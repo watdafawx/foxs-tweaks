@@ -65,10 +65,16 @@ public final class TerraformPreviewRenderer {
     private static TerrainFlattener.Plan cachedFlattenPlan;
     @Nullable
     private static FlattenStats cachedFlattenStats;
+    private static long cachedFlattenTick = Long.MIN_VALUE;
 
     @Nullable
     public static FlattenStats lastFlattenStats() {
         return cachedFlattenStats;
+    }
+
+    public static void invalidateFlattenCache() {
+        cachedFlattenPlan = null;
+        cachedFlattenTick = Long.MIN_VALUE;
     }
 
     public static void setWholeBiomePreview(@Nullable dev.watdafawx.foxstweaks.terraform.TerraformNetwork.WholeBiomePreviewPayload payload) {
@@ -89,6 +95,7 @@ public final class TerraformPreviewRenderer {
         cachedFlattenCfg = null;
         cachedFlattenPlan = null;
         cachedFlattenStats = null;
+        cachedFlattenTick = Long.MIN_VALUE;
     }
 
     public static void render(PoseStack poseStack, Camera camera) {
@@ -243,14 +250,18 @@ public final class TerraformPreviewRenderer {
             return;
         }
 
-        if (!Objects.equals(cfg, cachedFlattenCfg) || cachedFlattenPlan == null) {
+        long gameTime = level.getGameTime();
+        if (!Objects.equals(cfg, cachedFlattenCfg) || cachedFlattenPlan == null || (gameTime - cachedFlattenTick) >= 15L) {
             cachedFlattenCfg = cfg;
+            cachedFlattenTick = gameTime;
             cachedFlattenPlan = TerrainFlattener.computePlan(level, cfg, ServerConfig.flattenWandMaxRadius());
             cachedFlattenStats = computeStats(cachedFlattenPlan);
             if (cachedFlattenPlan != null && !liveHover) {
                 List<BlockPos> poly = buildFlattenMapPolygon(cachedFlattenPlan);
-                MapPreviewBridge.update(level.dimension(), poly, 0xFFAA33,
-                        "Flatten " + Math.round(cfg.flatness() * 100) + "% (Y=" + cachedFlattenPlan.targetY() + ")");
+                String label = cfg.naturalNoise() > 0.01F
+                        ? "Natural " + Math.round(cfg.naturalNoise() * 100) + "% (Y=" + cachedFlattenPlan.targetY() + ")"
+                        : "Flatten " + Math.round(cfg.flatness() * 100) + "% (Y=" + cachedFlattenPlan.targetY() + ")";
+                MapPreviewBridge.update(level.dimension(), poly, 0xFFAA33, label);
             } else if (cachedFlattenPlan == null) {
                 MapPreviewBridge.clear();
             }
@@ -279,6 +290,19 @@ public final class TerraformPreviewRenderer {
                 float x1 = cx + (float) (Math.cos(a1) * rad);
                 float z1 = cz + (float) (Math.sin(a1) * rad);
                 line(vc, mat, pose, x0, ringY, z0, x1, ringY, z1, 1.0F, 0.82F, 0.25F, 0.95F);
+            }
+            // Subtle dashed inner ring showing where the core ends and edge feathering begins
+            if (cfg.feather() > 0.05F && cfg.feather() < 0.98F) {
+                float innerRad = Math.max(0.5F, cfg.radius() * (1.0F - cfg.feather()));
+                for (int i = 0; i < segs; i += 2) {
+                    double a0 = (Math.PI * 2.0 * i) / segs;
+                    double a1 = (Math.PI * 2.0 * (i + 1)) / segs;
+                    float x0 = cx + (float) (Math.cos(a0) * innerRad);
+                    float z0 = cz + (float) (Math.sin(a0) * innerRad);
+                    float x1 = cx + (float) (Math.cos(a1) * innerRad);
+                    float z1 = cz + (float) (Math.sin(a1) * innerRad);
+                    line(vc, mat, pose, x0, ringY, z0, x1, ringY, z1, 0.45F, 0.85F, 1.0F, 0.65F);
+                }
             }
             // Center crosshair marker at aimed/pinned block
             float cy = Math.max(ringY, c.getY() + 1.15F);

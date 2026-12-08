@@ -22,6 +22,8 @@ public record FlattenWandConfig(
         float flatness,
         float smoothness,
         float feather,
+        float naturalNoise,
+        int noiseSeed,
         TreeMode treeMode,
         WaterMode waterMode,
         boolean naturalOnly,
@@ -31,27 +33,31 @@ public record FlattenWandConfig(
         Optional<BlockPos> pos2
 ) {
     public enum Preset {
-        BUILD_PAD("Build Pad", 1.00F, 0.20F, 0.30F),
-        GENTLE_GRADE("Gentle", 0.60F, 0.65F, 0.50F),
-        SMOOTH_ONLY("Smooth", 0.00F, 0.85F, 0.40F),
-        CRISP_LEVEL("Crisp", 1.00F, 0.00F, 0.00F);
+        BUILD_PAD("Pad", 1.00F, 0.20F, 0.30F, 0.00F),
+        GENTLE_GRADE("Gentle", 0.60F, 0.65F, 0.50F, 0.00F),
+        NATURAL("Natural", 0.50F, 0.75F, 0.55F, 0.55F),
+        SMOOTH_ONLY("Smooth", 0.00F, 0.85F, 0.40F, 0.00F),
+        CRISP_LEVEL("Crisp", 1.00F, 0.00F, 0.00F, 0.00F);
 
         public final String label;
         public final float flatness;
         public final float smoothness;
         public final float feather;
+        public final float naturalNoise;
 
-        Preset(String label, float flatness, float smoothness, float feather) {
+        Preset(String label, float flatness, float smoothness, float feather, float naturalNoise) {
             this.label = label;
             this.flatness = flatness;
             this.smoothness = smoothness;
             this.feather = feather;
+            this.naturalNoise = naturalNoise;
         }
 
         public boolean matches(FlattenWandConfig c) {
             return Math.abs(c.flatness - flatness) < 0.02F
                     && Math.abs(c.smoothness - smoothness) < 0.02F
-                    && Math.abs(c.feather - feather) < 0.02F;
+                    && Math.abs(c.feather - feather) < 0.02F
+                    && Math.abs(c.naturalNoise - naturalNoise) < 0.02F;
         }
     }
     public enum Mode {
@@ -149,6 +155,8 @@ public record FlattenWandConfig(
             0.65F,
             0.50F,
             0.35F,
+            0.00F,
+            0,
             TreeMode.REMOVE,
             WaterMode.FILL,
             true,
@@ -166,6 +174,8 @@ public record FlattenWandConfig(
             Codec.FLOAT.optionalFieldOf("flatness", 0.65F).forGetter(FlattenWandConfig::flatness),
             Codec.FLOAT.optionalFieldOf("smoothness", 0.50F).forGetter(FlattenWandConfig::smoothness),
             Codec.FLOAT.optionalFieldOf("feather", 0.35F).forGetter(FlattenWandConfig::feather),
+            Codec.FLOAT.optionalFieldOf("natural_noise", 0.00F).forGetter(FlattenWandConfig::naturalNoise),
+            Codec.INT.optionalFieldOf("noise_seed", 0).forGetter(FlattenWandConfig::noiseSeed),
             Codec.INT.xmap(TreeMode::byOrdinal, TreeMode::ordinal).optionalFieldOf("tree_mode", TreeMode.REMOVE).forGetter(FlattenWandConfig::treeMode),
             Codec.INT.xmap(WaterMode::byOrdinal, WaterMode::ordinal).optionalFieldOf("water_mode", WaterMode.FILL).forGetter(FlattenWandConfig::waterMode),
             Codec.BOOL.optionalFieldOf("natural_only", true).forGetter(FlattenWandConfig::naturalOnly),
@@ -186,6 +196,8 @@ public record FlattenWandConfig(
         buf.writeFloat(c.flatness);
         buf.writeFloat(c.smoothness);
         buf.writeFloat(c.feather);
+        buf.writeFloat(c.naturalNoise);
+        buf.writeVarInt(c.noiseSeed);
         buf.writeVarInt(c.treeMode.ordinal());
         buf.writeVarInt(c.waterMode.ordinal());
         buf.writeBoolean(c.naturalOnly);
@@ -203,6 +215,8 @@ public record FlattenWandConfig(
         float flatness = buf.readFloat();
         float smoothness = buf.readFloat();
         float feather = buf.readFloat();
+        float naturalNoise = buf.readFloat();
+        int noiseSeed = buf.readVarInt();
         TreeMode treeMode = TreeMode.byOrdinal(buf.readVarInt());
         WaterMode waterMode = WaterMode.byOrdinal(buf.readVarInt());
         boolean naturalOnly = buf.readBoolean();
@@ -211,7 +225,7 @@ public record FlattenWandConfig(
         Optional<BlockPos> pos1 = ByteBufCodecs.optional(BlockPos.STREAM_CODEC).decode(buf);
         Optional<BlockPos> pos2 = ByteBufCodecs.optional(BlockPos.STREAM_CODEC).decode(buf);
         return new FlattenWandConfig(mode, radius, targetYMode, customY, flatness, smoothness, feather,
-                treeMode, waterMode, naturalOnly, protectBlockEntities, instantStamp, pos1, pos2);
+                naturalNoise, noiseSeed, treeMode, waterMode, naturalOnly, protectBlockEntities, instantStamp, pos1, pos2);
     }
 
     public boolean hasSelection() {
@@ -222,59 +236,67 @@ public record FlattenWandConfig(
     }
 
     public FlattenWandConfig withMode(Mode m) {
-        return new FlattenWandConfig(m, radius, targetYMode, customY, flatness, smoothness, feather, treeMode, waterMode, naturalOnly, protectBlockEntities, instantStamp, Optional.empty(), Optional.empty());
+        return new FlattenWandConfig(m, radius, targetYMode, customY, flatness, smoothness, feather, naturalNoise, noiseSeed, treeMode, waterMode, naturalOnly, protectBlockEntities, instantStamp, Optional.empty(), Optional.empty());
     }
 
     public FlattenWandConfig withRadius(int r) {
-        return new FlattenWandConfig(mode, r, targetYMode, customY, flatness, smoothness, feather, treeMode, waterMode, naturalOnly, protectBlockEntities, instantStamp, pos1, pos2);
+        return new FlattenWandConfig(mode, r, targetYMode, customY, flatness, smoothness, feather, naturalNoise, noiseSeed, treeMode, waterMode, naturalOnly, protectBlockEntities, instantStamp, pos1, pos2);
     }
 
     public FlattenWandConfig withTargetYMode(TargetYMode t) {
-        return new FlattenWandConfig(mode, radius, t, customY, flatness, smoothness, feather, treeMode, waterMode, naturalOnly, protectBlockEntities, instantStamp, pos1, pos2);
+        return new FlattenWandConfig(mode, radius, t, customY, flatness, smoothness, feather, naturalNoise, noiseSeed, treeMode, waterMode, naturalOnly, protectBlockEntities, instantStamp, pos1, pos2);
     }
 
     public FlattenWandConfig withCustomY(int y) {
-        return new FlattenWandConfig(mode, radius, targetYMode, y, flatness, smoothness, feather, treeMode, waterMode, naturalOnly, protectBlockEntities, instantStamp, pos1, pos2);
+        return new FlattenWandConfig(mode, radius, targetYMode, y, flatness, smoothness, feather, naturalNoise, noiseSeed, treeMode, waterMode, naturalOnly, protectBlockEntities, instantStamp, pos1, pos2);
     }
 
     public FlattenWandConfig withFlatness(float f) {
-        return new FlattenWandConfig(mode, radius, targetYMode, customY, f, smoothness, feather, treeMode, waterMode, naturalOnly, protectBlockEntities, instantStamp, pos1, pos2);
+        return new FlattenWandConfig(mode, radius, targetYMode, customY, f, smoothness, feather, naturalNoise, noiseSeed, treeMode, waterMode, naturalOnly, protectBlockEntities, instantStamp, pos1, pos2);
     }
 
     public FlattenWandConfig withSmoothness(float s) {
-        return new FlattenWandConfig(mode, radius, targetYMode, customY, flatness, s, feather, treeMode, waterMode, naturalOnly, protectBlockEntities, instantStamp, pos1, pos2);
+        return new FlattenWandConfig(mode, radius, targetYMode, customY, flatness, s, feather, naturalNoise, noiseSeed, treeMode, waterMode, naturalOnly, protectBlockEntities, instantStamp, pos1, pos2);
     }
 
     public FlattenWandConfig withFeather(float f) {
-        return new FlattenWandConfig(mode, radius, targetYMode, customY, flatness, smoothness, f, treeMode, waterMode, naturalOnly, protectBlockEntities, instantStamp, pos1, pos2);
+        return new FlattenWandConfig(mode, radius, targetYMode, customY, flatness, smoothness, f, naturalNoise, noiseSeed, treeMode, waterMode, naturalOnly, protectBlockEntities, instantStamp, pos1, pos2);
+    }
+
+    public FlattenWandConfig withNaturalNoise(float n) {
+        return new FlattenWandConfig(mode, radius, targetYMode, customY, flatness, smoothness, feather, n, noiseSeed, treeMode, waterMode, naturalOnly, protectBlockEntities, instantStamp, pos1, pos2);
+    }
+
+    public FlattenWandConfig withNoiseSeed(int seed) {
+        return new FlattenWandConfig(mode, radius, targetYMode, customY, flatness, smoothness, feather, naturalNoise, seed, treeMode, waterMode, naturalOnly, protectBlockEntities, instantStamp, pos1, pos2);
     }
 
     public FlattenWandConfig withPreset(Preset p) {
-        return new FlattenWandConfig(mode, radius, targetYMode, customY, p.flatness, p.smoothness, p.feather, treeMode, waterMode, naturalOnly, protectBlockEntities, instantStamp, pos1, pos2);
+        return new FlattenWandConfig(mode, radius, targetYMode, customY, p.flatness, p.smoothness, p.feather, p.naturalNoise, noiseSeed, treeMode, waterMode, naturalOnly, protectBlockEntities, instantStamp, pos1, pos2);
     }
 
     public FlattenWandConfig withTreeMode(TreeMode tm) {
-        return new FlattenWandConfig(mode, radius, targetYMode, customY, flatness, smoothness, feather, tm, waterMode, naturalOnly, protectBlockEntities, instantStamp, pos1, pos2);
+        return new FlattenWandConfig(mode, radius, targetYMode, customY, flatness, smoothness, feather, naturalNoise, noiseSeed, tm, waterMode, naturalOnly, protectBlockEntities, instantStamp, pos1, pos2);
     }
 
     public FlattenWandConfig withWaterMode(WaterMode wm) {
-        return new FlattenWandConfig(mode, radius, targetYMode, customY, flatness, smoothness, feather, treeMode, wm, naturalOnly, protectBlockEntities, instantStamp, pos1, pos2);
+        return new FlattenWandConfig(mode, radius, targetYMode, customY, flatness, smoothness, feather, naturalNoise, noiseSeed, treeMode, wm, naturalOnly, protectBlockEntities, instantStamp, pos1, pos2);
     }
 
     public FlattenWandConfig withNaturalOnly(boolean n) {
-        return new FlattenWandConfig(mode, radius, targetYMode, customY, flatness, smoothness, feather, treeMode, waterMode, n, protectBlockEntities, instantStamp, pos1, pos2);
+        return new FlattenWandConfig(mode, radius, targetYMode, customY, flatness, smoothness, feather, naturalNoise, noiseSeed, treeMode, waterMode, n, protectBlockEntities, instantStamp, pos1, pos2);
     }
 
     public FlattenWandConfig withProtectBlockEntities(boolean p) {
-        return new FlattenWandConfig(mode, radius, targetYMode, customY, flatness, smoothness, feather, treeMode, waterMode, naturalOnly, p, instantStamp, pos1, pos2);
+        return new FlattenWandConfig(mode, radius, targetYMode, customY, flatness, smoothness, feather, naturalNoise, noiseSeed, treeMode, waterMode, naturalOnly, p, instantStamp, pos1, pos2);
     }
 
     public FlattenWandConfig withInstantStamp(boolean instant) {
-        return new FlattenWandConfig(mode, radius, targetYMode, customY, flatness, smoothness, feather, treeMode, waterMode, naturalOnly, protectBlockEntities, instant, pos1, pos2);
+        return new FlattenWandConfig(mode, radius, targetYMode, customY, flatness, smoothness, feather, naturalNoise, noiseSeed, treeMode, waterMode, naturalOnly, protectBlockEntities, instant, pos1, pos2);
     }
 
     public FlattenWandConfig withPositions(Optional<BlockPos> p1, Optional<BlockPos> p2) {
-        return new FlattenWandConfig(mode, radius, targetYMode, customY, flatness, smoothness, feather, treeMode, waterMode, naturalOnly, protectBlockEntities, instantStamp, p1, p2);
+        return new FlattenWandConfig(mode, radius, targetYMode, customY, flatness, smoothness, feather, naturalNoise, noiseSeed, treeMode, waterMode, naturalOnly, protectBlockEntities, instantStamp, p1, p2);
     }
 
     public FlattenWandConfig cleared() {

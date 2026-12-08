@@ -256,7 +256,7 @@ public final class TerraformCheck {
             server(mc, TerrainFlattener::undo);
         });
 
-        // Step 10: Verify Flatten Undo restored original peak and finish
+        // Step 10: Verify Flatten Undo restored original peak, then test Natural Noise preset on flat ground
         STEPS.add(mc -> {
             boolean peakRestored = mc.level.getBlockState(new BlockPos(30, -53, 30)).is(Blocks.GRASS_BLOCK);
             boolean treeRestored = mc.level.getBlockState(new BlockPos(30, -52, 30)).is(Blocks.OAK_LOG);
@@ -264,6 +264,48 @@ public final class TerraformCheck {
                     "block=" + mc.level.getBlockState(new BlockPos(30, -53, 30)));
             check("flatten undo restored oak log", treeRestored,
                     "block=" + mc.level.getBlockState(new BlockPos(30, -52, 30)));
+
+            // Apply Natural preset to flat area at (80, -61, 30)
+            server(mc, p -> {
+                FlattenWandConfig natCfg = FlattenWandConfig.DEFAULT
+                        .withMode(FlattenWandConfig.Mode.BRUSH)
+                        .withRadius(14)
+                        .withTargetYMode(FlattenWandConfig.TargetYMode.CUSTOM)
+                        .withCustomY(-61)
+                        .withPreset(FlattenWandConfig.Preset.NATURAL)
+                        .withNaturalNoise(0.75F)
+                        .withPositions(Optional.of(new BlockPos(80, -61, 30)), Optional.empty());
+                TerrainFlattener.enqueue(p, natCfg);
+            });
+            wait = 40;
+        });
+
+        // Step 11: Verify Natural Noise created varied organic relief on flat ground & finish
+        STEPS.add(mc -> {
+            int minH = Integer.MAX_VALUE;
+            int maxH = Integer.MIN_VALUE;
+            boolean allGrass = true;
+            for (int dz = -6; dz <= 6; dz += 2) {
+                for (int dx = -6; dx <= 6; dx += 2) {
+                    int wx = 80 + dx;
+                    int wz = 30 + dz;
+                    int topY = -64;
+                    for (int y = -45; y >= -64; y--) {
+                        if (!mc.level.getBlockState(new BlockPos(wx, y, wz)).isAir()) {
+                            topY = y;
+                            break;
+                        }
+                    }
+                    minH = Math.min(minH, topY);
+                    maxH = Math.max(maxH, topY);
+                    if (!mc.level.getBlockState(new BlockPos(wx, topY, wz)).is(Blocks.GRASS_BLOCK)) {
+                        allGrass = false;
+                    }
+                }
+            }
+            check("natural noise sculpted height variation on flat ground", maxH - minH >= 2,
+                    "minH=" + minH + " maxH=" + maxH);
+            check("natural noise preserved grass surface strata", allGrass, "non-grass surface found");
             finish(mc);
         });
 

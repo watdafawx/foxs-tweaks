@@ -229,10 +229,12 @@ public final class TerrainFlattener {
             }
         }
 
-        // Compute final target heights: blend between original -> smoothed -> targetY using flatness & feather
+        // Compute final target heights: blend between original -> smoothed -> targetY (+ optional natural noise) using flatness & feather
         int[] newH = new int[total];
         float flatness = Mth.clamp(cfg.flatness(), 0.0F, 1.0F);
         float smoothMix = Mth.clamp(cfg.smoothness(), 0.0F, 1.0F);
+        float naturalNoise = Mth.clamp(cfg.naturalNoise(), 0.0F, 1.0F);
+        int noiseSeed = cfg.noiseSeed();
 
         for (int i = 0; i < total; i++) {
             if (!inMask[i]) {
@@ -248,8 +250,13 @@ public final class TerrainFlattener {
                 continue;
             }
             float base = Mth.lerp(smoothMix, (float) oldH[i], smoothed[i]);
-            float flattened = Mth.lerp(flatness, base, (float) targetY);
-            float blended = Mth.lerp(weight[i], (float) oldH[i], flattened);
+            float target = Mth.lerp(flatness, base, (float) targetY);
+            if (naturalNoise > 0.001F) {
+                int lx = i % width;
+                int lz = i / width;
+                target += TerrainNoise.sampleHeightOffset(minX + lx, minZ + lz, naturalNoise, noiseSeed);
+            }
+            float blended = Mth.lerp(weight[i], (float) oldH[i], target);
             newH[i] = Mth.clamp(Math.round(blended), level.getMinBuildHeight() + 1, level.getMaxBuildHeight() - 2);
         }
 
@@ -275,10 +282,12 @@ public final class TerrainFlattener {
             return;
         }
         JOBS.add(new ActiveJob(level, player.getUUID(), plan, cfg));
-        player.displayClientMessage(
-                Component.literal("Flattening terrain (" + Math.round(cfg.flatness() * 100) + "% flat, "
-                                + Math.round(cfg.smoothness() * 100) + "% smooth)...")
-                        .withStyle(ChatFormatting.GREEN), true);
+        String actionMsg = cfg.naturalNoise() > 0.01F
+                ? "Sculpting natural terrain (" + Math.round(cfg.naturalNoise() * 100) + "% noise, "
+                        + Math.round(cfg.smoothness() * 100) + "% smooth)..."
+                : "Flattening terrain (" + Math.round(cfg.flatness() * 100) + "% flat, "
+                        + Math.round(cfg.smoothness() * 100) + "% smooth)...";
+        player.displayClientMessage(Component.literal(actionMsg).withStyle(ChatFormatting.GREEN), true);
     }
 
     /** Called every server tick to apply queued flattening jobs without spiking TPS. */
@@ -330,8 +339,9 @@ public final class TerrainFlattener {
             ServerPlayer player = job.level.getServer().getPlayerList().getPlayer(job.playerId);
             if (player != null) {
                 job.level.playSound(null, player.blockPosition(), SoundEvents.GRASS_PLACE, SoundSource.PLAYERS, 0.9F, 1.0F);
+                String verb = job.cfg.naturalNoise() > 0.01F ? "Sculpted " : "Flattened ";
                 player.displayClientMessage(
-                        Component.literal("Flattened " + job.changedColumns + " columns cleanly.")
+                        Component.literal(verb + job.changedColumns + " columns cleanly.")
                                 .withStyle(ChatFormatting.GREEN), true);
             }
         }
@@ -437,13 +447,40 @@ public final class TerrainFlattener {
 
     public static boolean undo(ServerPlayer player) {
         ServerLevel level = player.serverLevel();
-        TerraformUndoStore.FlattenUndo entry = TerraformUndoStore.popFlatten(level, player.getUUID());
+        UUID pid = player.getUUID();
+
+        // If this player has an in-progress flattening job in this dimension, cancel and revert it immediately.
+        ActiveJob cancelled = null;
+        for (ActiveJob j : JOBS) {
+            if (j.playerId.equals(pid) && j.level == level) {
+                cancelled = j;
+            }
+        }
+        if (cancelled != null) {
+            JOBS.remove(cancelled);
+            int restored = 0;
+            for (Map.Entry<BlockPos, BlockState> e : cancelled.backup.entrySet()) {
+                if (level.hasChunk(e.getKey().getX() >> 4, e.getKey().getZ() >> 4)) {
+                    level.setBlock(e.getKey(), e.getValue(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+                    restored++;
+                }
+            }
+            cancelled.backup.clear();
+            level.playSound(null, player.blockPosition(), SoundEvents.EXPERIENCE_ORB_PICKUP, SoundSource.PLAYERS, 0.6F, 0.72F);
+            int remaining = TerraformUndoStore.countFlatten(level, pid);
+            player.displayClientMessage(
+                    Component.literal("Cancelled & undid active edit (" + restored + " blocks, " + remaining + " left)")
+                            .withStyle(ChatFormatting.AQUA), true);
+            return true;
+        }
+
+        TerraformUndoStore.FlattenUndo entry = TerraformUndoStore.popFlatten(level, pid);
         if (entry == null) {
             player.displayClientMessage(Component.literal("Nothing to undo.").withStyle(ChatFormatting.GRAY), true);
             return false;
         }
         if (!level.dimension().equals(entry.dimension())) {
-            player.displayClientMessage(Component.literal("Last terrain flatten was in another dimension.").withStyle(ChatFormatting.YELLOW), true);
+            player.displayClientMessage(Component.literal("Last terrain edit was in another dimension.").withStyle(ChatFormatting.YELLOW), true);
             return false;
         }
         for (Map.Entry<BlockPos, BlockState> e : entry.previous().entrySet()) {
@@ -451,7 +488,11 @@ public final class TerrainFlattener {
                 level.setBlock(e.getKey(), e.getValue(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
             }
         }
-        player.displayClientMessage(Component.literal("Undid last terrain flatten (" + entry.previous().size() + " blocks).").withStyle(ChatFormatting.AQUA), true);
+        level.playSound(null, player.blockPosition(), SoundEvents.EXPERIENCE_ORB_PICKUP, SoundSource.PLAYERS, 0.6F, 0.72F);
+        int remaining = TerraformUndoStore.countFlatten(level, pid);
+        player.displayClientMessage(
+                Component.literal("Undid terrain edit (" + entry.previous().size() + " blocks, " + remaining + " left)")
+                        .withStyle(ChatFormatting.AQUA), true);
         return true;
     }
 

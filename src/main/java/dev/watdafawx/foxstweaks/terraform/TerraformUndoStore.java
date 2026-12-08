@@ -46,7 +46,7 @@ import java.util.stream.Stream;
  */
 public final class TerraformUndoStore {
     private static final Logger LOG = LogUtils.getLogger();
-    public static final int MAX_UNDO = 5;
+    public static final int MAX_UNDO = 10;
     private static final AtomicLong SEQ = new AtomicLong();
 
     public record QuartEntry(int qx, int qy, int qz, Holder<Biome> biome) {
@@ -355,6 +355,23 @@ public final class TerraformUndoStore {
 
     private static String nextFilename(String prefix) {
         return String.format("%s-%016d-%06d.undo.gz", prefix, System.currentTimeMillis(), SEQ.incrementAndGet() % 1_000_000);
+    }
+
+    public static int countFlatten(ServerLevel level, UUID playerId) {
+        return countFiles(playerDir(level.getServer(), playerId), "flatten-");
+    }
+
+    public static int countBiome(ServerLevel level, UUID playerId) {
+        return countFiles(playerDir(level.getServer(), playerId), "biome-");
+    }
+
+    private static int countFiles(Path dir, String prefix) {
+        if (!Files.isDirectory(dir)) return 0;
+        try (Stream<Path> s = Files.list(dir)) {
+            return (int) s.filter(p -> p.getFileName().toString().startsWith(prefix) && p.getFileName().toString().endsWith(".undo.gz")).count();
+        } catch (IOException ex) {
+            return 0;
+        }
     }
 
     @Nullable

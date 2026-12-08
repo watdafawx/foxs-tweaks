@@ -116,6 +116,13 @@ public class FoxsTweaksKeys {
             InputConstants.UNKNOWN.getValue(),
             CATEGORY);
 
+    /** Undoes the last Terrain Flattener or Biome Changer Wand edit. Unbound by default (Shift+Left-Click and Ctrl+Z also work while holding a wand). */
+    public static final KeyMapping TERRAFORM_UNDO = new KeyMapping(
+            "key." + FoxsTweaks.MODID + ".terraform_undo",
+            InputConstants.Type.KEYSYM,
+            InputConstants.UNKNOWN.getValue(),
+            CATEGORY);
+
     @SubscribeEvent
     public static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
         event.register(OPEN_DATA_WORKBENCH);
@@ -131,6 +138,7 @@ public class FoxsTweaksKeys {
         event.register(OPEN_ATTRIBUTE_DIAL);
         event.register(TOGGLE_PERF_HUD);
         event.register(MOVE_PERF_OVERLAY);
+        event.register(TERRAFORM_UNDO);
     }
 
     /**
