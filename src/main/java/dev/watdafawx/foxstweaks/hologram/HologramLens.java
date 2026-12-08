@@ -30,7 +30,7 @@ public final class HologramLens {
     public static final List<String> SHIELD_STYLES = List.of("hex", "energy");
     public static final List<String> LIGHTNING_STYLES = List.of("flash", "storm");
     public static final List<String> VHS_STYLES = List.of("vhs", "anaglyph");
-    public static final List<String> GODRAYS_STYLES = List.of("rays", "beam", "holy");
+    public static final List<String> GODRAYS_STYLES = List.of("rays", "beam", "holy", "volumetric", "volumetric_cone");
     public static final List<String> SONAR_STYLES = List.of("radar", "scan");
     public static final List<String> FLARE_STYLES = List.of("cinema", "star");
     public static final List<String> MIST_STYLES = List.of("fog", "embers");
@@ -261,7 +261,7 @@ public final class HologramLens {
             HologramLayer.Kind kind = layer.kind();
             int style = Math.max(0, styles(kind).indexOf(layer.id()));
             float core = get(layer, CORE);
-            float field = Math.max(get(layer, FIELD), core * 1.6F);
+            float field = volumetric(layer) ? get(layer, FIELD) : Math.max(get(layer, FIELD), core * 1.6F);
             return new Params(style, core, field, get(layer, STRENGTH), get(layer, HALO),
                     HologramLens.color(layer), get(layer, ROT), get(layer, PULSE), get(layer, SPEED), get(layer, COUNT),
                     shapeIndex(layer));
@@ -464,7 +464,7 @@ public final class HologramLens {
     }
 
     public static float get(HologramLayer layer, String key) {
-        float d = def(layer.kind(), key);
+        float d = def(layer, key);
         String s = layer.props().get(key);
         if (s == null)
             return d;
@@ -475,6 +475,23 @@ public final class HologramLens {
         } catch (NumberFormatException e) {
             return d;
         }
+    }
+
+    public static boolean volumetric(HologramLayer layer) {
+        return layer.kind() == HologramLayer.Kind.GODRAYS
+                && ("volumetric".equals(layer.id()) || "volumetric_cone".equals(layer.id()));
+    }
+
+    public static float def(HologramLayer layer, String key) {
+        if (volumetric(layer)) {
+            return switch (key) {
+                case CORE -> 2.0F;
+                case FIELD -> 10.0F;
+                case HALO -> 0.5F;
+                default -> def(layer.kind(), key);
+            };
+        }
+        return def(layer.kind(), key);
     }
 
     /** {@code 0xRRGGBB}. */
@@ -492,6 +509,8 @@ public final class HologramLens {
      * the field (the shader treats the field as the edge of all distortion).
      */
     public static float field(HologramLayer layer) {
+        if (volumetric(layer))
+            return get(layer, FIELD) + Math.max(0.1F, get(layer, CORE)) * 1.42F;
         return Math.max(get(layer, FIELD), get(layer, CORE) * 1.6F);
     }
 

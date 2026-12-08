@@ -4862,7 +4862,7 @@ public final class HologramCreatorScreen extends Screen {
             case SHIELD -> new String[] { "Hex", "Energy" };
             case LIGHTNING -> new String[] { "Flash", "Storm" };
             case VHS -> new String[] { "VHS", "Anaglyph" };
-            case GODRAYS -> new String[] { "Rays", "Beam", "Holy" };
+            case GODRAYS -> new String[] { "Rays", "Beam", "Holy", "Volumetric", "Volume cone" };
             case SONAR -> new String[] { "Radar", "Scan" };
             case FLARE -> new String[] { "Cinema", "Starburst" };
             case MIST -> new String[] { "Fog", "Embers" };
@@ -4899,7 +4899,7 @@ public final class HologramCreatorScreen extends Screen {
             case SHIELD -> "Hex: a hexagon force field; Energy: flowing energy bands. Both glow at the rim and where walls touch the dome";
             case LIGHTNING -> "Flash: a whiteout that fades and comes back; Storm: also darkens between flashes and draws a bolt";
             case VHS -> "VHS: shaking tape, colour smear and a jitter line; Anaglyph: red-cyan 3D split by depth";
-            case GODRAYS -> "Rays: radial sunburst shafts; Beam: directional spotlight cone; Holy: drifting shafts with dust shimmer. Blocks in front cast shadows";
+            case GODRAYS -> "Volumetric and Volume cone follow the part's rotation. Place the emitter on the light side of a window or canopy.";
             case SONAR -> "Radar: glowing 3D rings sweeping across world blocks; Scan: adds a surface grid inside the wake";
             case FLARE -> "Cinema: wide anamorphic streak and ghosts; Starburst: multi-point spikes. Fades when the centre is blocked";
             case MIST -> "Fog: depth-softened swirling mist; Embers: smoky haze with rising glowing sparks";
@@ -4939,8 +4939,15 @@ public final class HologramCreatorScreen extends Screen {
             }
             y += ((styles.size() + cols - 1) / cols) * (ROW + 2);
         }
+        if (HologramLens.volumetric(layer)) {
+            y = volumetricSlider(g, mx, my, layer, sel, x, y, w, "Reach", HologramLens.FIELD, "Distance the light travels along the part's local downward axis.");
+            y = volumetricSlider(g, mx, my, layer, sel, x, y, w, "Half-width", HologramLens.CORE, "Radius of the beam in blocks before scaling. On a cone this is the radius at full reach.");
+            y = volumetricSlider(g, mx, my, layer, sel, x, y, w, "Haze density", HologramLens.STRENGTH, "How strongly the air scatters the light.");
+            y = volumetricSlider(g, mx, my, layer, sel, x, y, w, "Edge softness", HologramLens.HALO, "How gradually light fades at the outside edge of the beam.");
+            return swatches(g, mx, my, layer, sel, x, y, w, "Tint", HologramLens.COLOR, HologramLens.defaultColor(kind), false, "Colour of the light in the air.");
+        }
         {
-            // Global boundary shape for every screen effect: Circle, Square, Diamond, Hexagon, Star, Arch.
+            // Global boundary shape: Circle, Square, Diamond, Hexagon, Star, Arch.
             String curShape = HologramLens.shape(layer);
             String shapeName = switch (curShape) {
                 case "square" -> "Square";
@@ -5007,6 +5014,13 @@ public final class HologramCreatorScreen extends Screen {
      * Sliders of the screen effects added in 1.99 (vortex .. pixelate): field, strength, the kind's own option
      * ({@link HologramLens#COUNT}), glow + colour where the kind lights up, turn where it rotates, speed, pulse.
      */
+    private int volumetricSlider(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w,
+                                 String label, String key, String tooltip) {
+        float[] range = HologramLens.range(key);
+        return propSlider(g, mx, my, layer, sel, x, y, w, label, key, HologramLens.def(layer, key),
+                range[0], range[1], 0.05F, tooltip);
+    }
+
     private int newScreenFxSliders(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
         HologramLayer.Kind kind = layer.kind();
         float[] r = HologramLens.range(HologramLens.FIELD);

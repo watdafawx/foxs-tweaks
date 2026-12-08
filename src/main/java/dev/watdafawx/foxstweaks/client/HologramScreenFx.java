@@ -114,7 +114,8 @@ public final class HologramScreenFx {
 
     /** One recorded effect: camera-relative world centre, radii in blocks, settings. */
     private record Fx(HologramLayer.Kind kind, int style, Vector3f centre, float core, float field, float strength,
-                      float halo, int color, float twist, float phase, float time, float pulse, float alpha, float count, int shape) {
+                      float halo, int color, float twist, float phase, float time, float pulse, float alpha, float count, int shape,
+                      @Nullable Vector3f axis, @Nullable Vector3f right) {
     }
 
     public static void registerShaders(RegisterShadersEvent event) {
@@ -185,8 +186,13 @@ public final class HologramScreenFx {
         }
         float time = (float) ((seconds * p.speed()) % 3600.0);
         float phase = (float) ((seconds * p.rot()) % (Math.PI * 2000.0)) + (float) Math.toRadians(spinDegrees);
+        boolean volume = HologramLens.volumetric(layer);
+        Vector3f axis = volume ? pose.transformDirection(new Vector3f(0, -1, 0)).normalize() : null;
+        Vector3f right = volume ? pose.transformDirection(new Vector3f(1, 0, 0)).normalize() : null;
+        if (volume)
+            right.fma(-axis.dot(right), axis).normalize();
         PENDING.add(new Fx(kind, p.style(), c, p.core() * scale, p.field() * scale, p.strength(),
-                p.halo(), p.color(), Math.max(-1.0F, Math.min(1.0F, p.rot() * 0.25F)), phase, time, p.pulse(), alpha, p.count(), p.shape()));
+                p.halo(), p.color(), Math.max(-1.0F, Math.min(1.0F, p.rot() * 0.25F)), phase, time, p.pulse(), alpha, p.count(), p.shape(), axis, right));
     }
 
     public static void onRenderLevel(RenderLevelStageEvent event) {
@@ -226,6 +232,36 @@ public final class HologramScreenFx {
         for (Fx fx : PENDING) {
             v.set(fx.centre(), 1.0F).mul(view);
             float dist = -v.z;
+            if (fx.axis() != null) {
+                if (fx.strength() <= 0.0F)
+                    continue;
+                float halfReach = Math.min(32.0F, fx.field()) * 0.5F;
+                float width = Math.clamp(fx.core(), 0.1F, 12.0F);
+                float radius = (float) Math.sqrt(halfReach * halfReach + 2.0F * width * width);
+                Vector3f mid = view.transformPosition(new Vector3f(fx.centre()).fma(halfReach, fx.axis()));
+                if (-mid.z + radius <= 0.05F)
+                    continue;
+                if (-mid.z - radius <= 0.05F) {
+                    placed.add(new Placed(fx, w * 0.5F, h * 0.5F, 0.0F, Math.max(w, h) * 0.5F, Math.max(0, -mid.z)));
+                    continue;
+                }
+                float minX = w, minY = h, maxX = 0, maxY = 0;
+                for (int corner = 0; corner < 8; corner++) {
+                    v.set(mid.x + ((corner & 1) == 0 ? -radius : radius),
+                            mid.y + ((corner & 2) == 0 ? -radius : radius),
+                            mid.z + ((corner & 4) == 0 ? -radius : radius), 1.0F).mul(proj);
+                    float px = (v.x / v.w * 0.5F + 0.5F) * w;
+                    float py = (v.y / v.w * 0.5F + 0.5F) * h;
+                    minX = Math.min(px, minX);
+                    minY = Math.min(py, minY);
+                    maxX = Math.max(px, maxX);
+                    maxY = Math.max(py, maxY);
+                }
+                if (maxX > 0 && minX < w && maxY > 0 && minY < h)
+                    placed.add(new Placed(fx, (minX + maxX) * 0.5F, (minY + maxY) * 0.5F, 0.0F,
+                            Math.max(maxX - minX, maxY - minY) * 0.5F, -mid.z));
+                continue;
+            }
             // Inside or just behind the effect: the radius would blow up to the whole screen. Fade it out instead.
             float fade = smooth(fx.field() * 0.6F, fx.field() * 1.3F, dist);
             if (dist <= 0.05F || fade <= 0.01F)
@@ -239,7 +275,7 @@ public final class HologramScreenFx {
             if (fieldPx < 1.5F || px + fieldPx < 0 || px - fieldPx > w || py + fieldPx < 0 || py - fieldPx > h)
                 continue;
             placed.add(new Placed(new Fx(fx.kind(), fx.style(), fx.centre(), fx.core(), fx.field(), fx.strength(), fx.halo(),
-                    fx.color(), fx.twist(), fx.phase(), fx.time(), fx.pulse(), fx.alpha() * fade, fx.count(), fx.shape()),
+                    fx.color(), fx.twist(), fx.phase(), fx.time(), fx.pulse(), fx.alpha() * fade, fx.count(), fx.shape(), null, null),
                     px, py, fx.core() * focal / dist, fieldPx, dist));
         }
         if (placed.isEmpty())
@@ -347,6 +383,10 @@ public final class HologramScreenFx {
             sh.safeGetUniform("ProjAB").set(proj.m22(), proj.m32());
             sh.safeGetUniform("DepthOk").set(depthOk ? 1.0F : 0.0F);
             sh.safeGetUniform("LensCount").set(placed.size());
+            if (placed.stream().anyMatch(p -> p.fx().axis() != null)) {
+                sh.safeGetUniform("GodrayProjection").set(proj.m00(), proj.m11(), proj.m20(), proj.m21());
+                sh.safeGetUniform("GodrayInverseView").set(new Matrix4f(view).invert());
+            }
             for (int i = 0; i < MAX; i++) {
                 if (i >= placed.size()) {
                     sh.safeGetUniform(U_LENS_A[i]).set(0.0F, 0.0F, 0.0F, 0.0F);
@@ -356,6 +396,18 @@ public final class HologramScreenFx {
                 Fx fx = p.fx();
                 // Shader kind index: 0 lens ... 17 vhs, 18 godrays ... 24 bubble, 25 rift ... 32 hypercube, 33 slingring, 34 sparks.
                 int kind = fx.kind().ordinal() - HologramLayer.Kind.LENS.ordinal();
+                if (fx.axis() != null) {
+                    float width = Math.clamp(fx.core(), 0.1F, 12.0F);
+                    float reach = Math.min(32.0F, fx.field());
+                    sh.setSampler("GodrayShadow", HologramGodrays.shadowMap(i, fx.centre(), fx.axis(), fx.right(), width, reach, fx.style() == 4));
+                    sh.safeGetUniform(U_LENS_A[i]).set(fx.centre().x, fx.centre().y, fx.centre().z, width);
+                    sh.safeGetUniform(U_LENS_B[i]).set(fx.strength(), fx.halo(), p.dist(), (float) (kind * 8 + fx.style()));
+                    sh.safeGetUniform(U_LENS_C[i]).set((fx.color() >> 16 & 0xFF) / 255.0F, (fx.color() >> 8 & 0xFF) / 255.0F,
+                            (fx.color() & 0xFF) / 255.0F, (float) i);
+                    sh.safeGetUniform(U_LENS_D[i]).set(fx.axis().x, fx.axis().y, fx.axis().z, reach);
+                    sh.safeGetUniform(U_LENS_E[i]).set(fx.right().x, fx.right().y, fx.right().z, fx.alpha());
+                    continue;
+                }
                 sh.safeGetUniform(U_LENS_A[i]).set(p.px(), p.py(), p.corePx(), p.fieldPx());
                 sh.safeGetUniform(U_LENS_B[i]).set(fx.strength(), fx.halo(), p.dist(), (float) (kind * 8 + fx.style()));
                 sh.safeGetUniform(U_LENS_C[i]).set((fx.color() >> 16 & 0xFF) / 255.0F, (fx.color() >> 8 & 0xFF) / 255.0F,

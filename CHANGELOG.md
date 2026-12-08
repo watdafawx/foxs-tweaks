@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.109.0
+
+- Added **Volumetric** and **Volume cone** hologram godrays for parallel shafts and spotlights. Glass lets beams through, while window frames, trunks, and leaf cutouts shape shadows in the haze.
+- Aim the light with the part's rotation and tune reach, half-width, haze density, edge softness, and tint in the Creator.
+
 ## 1.108.0
 
 - **Terrain Flattener — quick undo shortcuts:** **Shift + Left-Click** (cancels block break) and **Ctrl + Z** (intercepted at `KeyboardHandler.keyPress` so other mods' `Ctrl + Z` bindings never fire while holding a terraform wand), plus an optional rebindable **Terraform Wand Quick Undo** keybind. Undoing mid-edit now cancels and reverts the active job immediately, undo history increased to 10 snapshots, actionbar shows remaining undo count with a chime, and clicking **Undo** in the GUI keeps the panel open.

@@ -17,6 +17,9 @@
 
 uniform sampler2D SceneColor;
 uniform sampler2D SceneDepth;
+uniform sampler2D GodrayShadow;
+uniform vec4 GodrayProjection;
+uniform mat4 GodrayInverseView;
 uniform vec2 ScreenSize;
 // The pixels copied into SceneColor/SceneDepth this frame (x0, y0, x1, y1); everything outside is stale.
 uniform vec4 CopyRect;
@@ -1394,7 +1397,74 @@ void applyNewFx(int kind, int style, vec4 A, vec4 B, vec4 C, vec4 D, vec4 E, vec
     }
 }
 
+float godrayVisibility(ivec2 pixel, int slot, float depth, float bias) {
+    int size = textureSize(GodrayShadow, 0).x;
+    pixel = clamp(pixel, ivec2(0), ivec2(size - 1));
+    vec2 packedDepth = texelFetch(GodrayShadow, pixel + ivec2(0, size * slot), 0).rg;
+    float shadow = dot(packedDepth, vec2(65280.0, 255.0)) / 65535.0;
+    return 1.0 - smoothstep(shadow + bias, shadow + 2.0 * bias, depth);
+}
+
+vec3 volumetricGodray(bool cone, vec4 A, vec4 B, vec4 C, vec4 D, vec4 E, vec2 frag, float fragDist) {
+    vec2 ndc = frag / ScreenSize * 2.0 - 1.0;
+    vec3 viewRay = vec3((ndc + GodrayProjection.zw) / GodrayProjection.xy, -1.0);
+    vec3 ray = mat3(GodrayInverseView) * viewRay;
+    vec3 axis = D.xyz;
+    vec3 right = E.xyz;
+    vec3 up = cross(axis, right);
+    vec3 origin = -vec3(dot(A.xyz, right), dot(A.xyz, up), dot(A.xyz, axis));
+    vec3 dir = vec3(dot(ray, right), dot(ray, up), dot(ray, axis));
+    // Clip the camera ray against the volume's enclosing box and the first visible scene surface.
+    vec3 boxMin = vec3(-A.w, -A.w, 0.0);
+    vec3 boxMax = vec3(A.w, A.w, D.w);
+    vec3 inverseDir = mix(vec3(1.0), vec3(-1.0), lessThan(dir, vec3(0.0))) / max(abs(dir), vec3(0.000001));
+    vec3 t0 = (boxMin - origin) * inverseDir;
+    vec3 t1 = (boxMax - origin) * inverseDir;
+    vec3 nearPlane = min(t0, t1);
+    vec3 farPlane = max(t0, t1);
+    float start = max(0.0, max(nearPlane.x, max(nearPlane.y, nearPlane.z)));
+    float end = min(fragDist, min(farPlane.x, min(farPlane.y, farPlane.z)));
+    if (end <= start)
+        return vec3(0.0);
+    float stepSize = (end - start) / 32.0;
+    float jitter = hash12(frag);
+    float sum = 0.0;
+    float size = float(textureSize(GodrayShadow, 0).x);
+    float feather = clamp(0.05 + B.y * 0.18, 0.05, 0.65);
+    for (int i = 0; i < 32; i++) {
+        vec3 p = origin + dir * (start + (float(i) + jitter) * stepSize);
+        float z = p.z / D.w;
+        float width = A.w * (cone ? max(z, 0.001) : 1.0);
+        vec2 uv = p.xy / width;
+        float edge = 1.0 - smoothstep(1.0 - feather, 1.0, length(uv));
+        if (edge <= 0.0)
+            continue;
+        vec2 samplePos = (uv * 0.5 + 0.5) * size - 0.5;
+        ivec2 base = ivec2(floor(samplePos));
+        vec2 f = fract(samplePos);
+        float bias = 0.03 / D.w;
+        int slot = int(C.w);
+        float a = godrayVisibility(base, slot, z, bias);
+        float b = godrayVisibility(base + ivec2(1, 0), slot, z, bias);
+        float c = godrayVisibility(base + ivec2(0, 1), slot, z, bias);
+        float d = godrayVisibility(base + ivec2(1, 1), slot, z, bias);
+        float lit = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+        sum += lit * edge * smoothstep(0.0, 0.08, z) * (1.0 - smoothstep(0.63, 1.0, z));
+    }
+    float opticalDepth = sum * stepSize * length(ray) * B.x * 0.11;
+    return C.rgb * (1.0 - exp(-opticalDepth)) * E.w * 0.65;
+}
+
 void applyFx(vec4 A, vec4 B, vec4 C, vec4 D, vec4 E, vec2 frag, float fragDist, inout Acc acc) {
+    int effect = int(B.w + 0.5);
+    int styleIndex = effect % 8;
+    if (effect / 8 == 18 && styleIndex >= 3) {
+        vec3 light = volumetricGodray(styleIndex == 4, A, B, C, D, E, frag, fragDist);
+        acc.light += light;
+        if (any(greaterThan(light, vec3(0.0))))
+            acc.touched = 1.0;
+        return;
+    }
     vec2 d = frag - A.xy;
     int shape = int(E.z + 0.5);
     float r = shapeDist(d, shape);

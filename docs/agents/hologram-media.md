@@ -103,7 +103,7 @@ blocks), **ZOOM** ("Zoom blur", warp, impact), **FROST** ("Frosted glass", frost
 mono, invert, thermal, sepia), **KALEIDO** ("Portal", portal, kaleido) and **PIXELATE** ("Pixelate", pixel, crt), and since 1.99.2 **SHIMMER** ("Heat shimmer", waves, forge), **CAUSTICS**
 ("Underwater caustics", pool, deep), **SCANNER** ("Night vision", night, thermal), **RAIN** ("Rain on glass", drizzle,
 downpour), **SHIELD** ("Hex shield dome", hex, energy), **LIGHTNING** ("Lightning flash", flash, storm), **VHS**
-("VHS / anaglyph", vhs, anaglyph), and since 1.107.0 **GODRAYS** ("Godrays", rays, beam, holy), **SONAR** ("Sonar pulse",
+("VHS / anaglyph", vhs, anaglyph), and since 1.107.0 **GODRAYS** ("Godrays", rays, beam, holy, volumetric, volumetric_cone), **SONAR** ("Sonar pulse",
 radar, scan), **FLARE** ("Lens flare", cinema, star), **MIST** ("Volumetric mist", fog, embers), **AURORA** ("Aurora curtains",
 curtain, plasma), **STARFIELD** ("Cosmic window", nebula, void), **BUBBLE** ("Iridescent bubble", soap, aura; exact sphere
 depth), **RIFT** ("Dimensional rift", tear, void), **AETHER** ("Aether wisps", wisps, fireflies), **ARC** ("Arcane lightning",
@@ -115,6 +115,15 @@ fountain, shower, swirl). Every screen effect also carries a global `shape` prop
 live in-world hover preview (right-click cycles styles). `runHologramWallCheck` skips the plain pass when Iris +
 shaderpacks are present (opt-in `-Dfoxstweaks.hologramWallIncludePlain=true`) and supports `-PwallFilter=KIND1,KIND2`;
 `runHologramLensCheck` supports `-PuiOnly=true`.
+
+Volumetric godrays point down the part's local Y axis. Rotate the part to aim and place the emitter on the light side
+of the opening. Volumetric makes parallel rays and Volume cone spreads from a point. The inspector exposes reach,
+half-width, haze density, edge softness and tint. Effective reach is capped at 32 blocks and half-width at 12 blocks
+after scaling. The client traces local light-space depth from block outline shapes and samples the leaf sprite alpha
+at the entry face. Glass and glass panes with the common tags pass light. Tinted glass and the frame block it. The
+shader integrates the visible part of the beam against scene depth. Run `build.bat runHologramWallCheck -PvolumetricGodrays`
+on rig with the active Iris pack to compare glass, leaves and a solid wall, plus a cone through glass panes and
+parallel shafts under a canopy. The report and captures are under `run-hologram-wall/`.
 
 `screenEffect()` is `ordinal() >= LENS.ordinal()`, so screen-effect kinds must stay last in the enum. Like FX/CIRCLE/PIXEL
 they store only an id (the style) and string props, so they need no upload and work on any server; an older build

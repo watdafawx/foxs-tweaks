@@ -94,7 +94,10 @@ public final class HologramLensCheck {
 
     public static void install() {
         NeoForge.EVENT_BUS.addListener(HologramLensCheck::onTick);
-        if (Boolean.getBoolean("foxstweaks.hologramWallCheck")) {
+        if (Boolean.getBoolean("foxstweaks.volumetricGodraysCheck")) {
+            reportName = "foxstweaks-volumetric-godrays-check.txt";
+            volumetricScenario();
+        } else if (Boolean.getBoolean("foxstweaks.hologramWallCheck")) {
             reportName = "foxstweaks-hologram-wall-check.txt";
             wallScenario();
         } else if (Boolean.getBoolean("foxstweaks.hologramLensIrisCheck")) {
@@ -435,6 +438,125 @@ public final class HologramLensCheck {
     /** The solid wall stands this many blocks in front of the camera. */
     private static final int WALL_AT = 3;
     private static String wallHologram = "";
+
+    private static void volumetricScenario() {
+        setup();
+        add(60, () -> {
+            boolean active = dev.watdafawx.foxstweaks.client.compat.IrisState.shadersActive();
+            check("Iris shaders active", active, active ? IrisCtl.packName() : "No active pack");
+        });
+        add(2, () -> onServer(player -> {
+            ServerLevel level = player.serverLevel();
+            for (int x = 91; x <= 109; x++) {
+                for (int y = -60; y <= -51; y++) {
+                    level.setBlock(new BlockPos(x, y, 0), Blocks.DEEPSLATE_TILES.defaultBlockState(), 3);
+                }
+            }
+            HologramSpec spec = Holograms.create(level, new BlockPos(100, -55, -4), Blocks.STONE.defaultBlockState(), player);
+            if (spec != null) {
+                hologramId = spec.id();
+                HologramLayer layer = HologramLayer.screenFx(HologramLayer.Kind.GODRAYS, "volumetric",
+                        Map.of("field", "12", "core", "2.8", "strength", "1.6", "halo", "0.45"), 0.5F)
+                        .withRotation(0, -60, 0);
+                Holograms.save(level, spec.withRenderDistance(64).withLayers(List.of(layer)));
+            }
+            player.teleportTo(level, 106.5, -60, 8.5, 137, -9);
+            return null;
+        }));
+        double[] lit = new double[5];
+        godrayFixture("window", Blocks.GLASS.defaultBlockState(), lit, 0);
+        godrayFixture("leaves", Blocks.OAK_LEAVES.defaultBlockState()
+                .setValue(net.minecraft.world.level.block.LeavesBlock.PERSISTENT, true), lit, 1);
+        godrayFixture("blocked", Blocks.DEEPSLATE_TILES.defaultBlockState(), lit, 2);
+        add(2, () -> {
+            check("Window transmits more light than a solid wall", lit[0] > lit[2] + 0.15, "window=" + lit[0] + " wall=" + lit[2]);
+            check("Leaves transmit some light and cast shadows", lit[1] > lit[2] + 0.03 && lit[1] < lit[0] - 0.03,
+                    "leaves=" + lit[1] + " window=" + lit[0] + " wall=" + lit[2]);
+        });
+        add(2, () -> onServer(player -> {
+            HologramSpec spec = Holograms.get(player.serverLevel(), hologramId);
+            if (spec != null) {
+                HologramLayer layer = spec.layers().getFirst();
+                Holograms.save(player.serverLevel(), spec.withLayers(List.of(
+                        layer.withContent(layer.kind(), "volumetric_cone", layer.props(), layer.data()))));
+            }
+            player.teleportTo(player.serverLevel(), 96.5, -60, 5.5, -139, 13);
+            return null;
+        }));
+        godrayFixture("cone-window-side", Blocks.GLASS_PANE.defaultBlockState(), lit, 3);
+        add(2, () -> check("Cone passes through glass panes from the opposite side", lit[3] > 0.15, "cone=" + lit[3]));
+        add(2, () -> {
+            effectsOff(true);
+            onServer(player -> {
+                ServerLevel level = player.serverLevel();
+                Holograms.remove(level, hologramId);
+                var leaves = Blocks.OAK_LEAVES.defaultBlockState()
+                        .setValue(net.minecraft.world.level.block.LeavesBlock.PERSISTENT, true);
+                for (int z = -8; z <= 10; z++) {
+                    for (int y = -60; y <= -51; y++)
+                        level.setBlock(new BlockPos(124, y, z), Blocks.DEEPSLATE_TILES.defaultBlockState(), 3);
+                    for (int x = 125; x <= 135; x++) {
+                        if ((x * 3 + z * 7) % 11 < 7)
+                            level.setBlock(new BlockPos(x, -54, z), leaves, 3);
+                    }
+                }
+                for (BlockPos trunk : List.of(new BlockPos(129, -60, 1), new BlockPos(133, -60, -2))) {
+                    for (int y = 0; y < 7; y++)
+                        level.setBlock(trunk.above(y), Blocks.OAK_LOG.defaultBlockState(), 3);
+                }
+                HologramSpec spec = Holograms.create(level, new BlockPos(130, -51, -3), Blocks.STONE.defaultBlockState(), player);
+                if (spec != null) {
+                    HologramLayer layer = HologramLayer.screenFx(HologramLayer.Kind.GODRAYS, "volumetric",
+                            Map.of("field", "12", "core", "3.6", "strength", "2.2", "color", "ffc18a"), 0.5F)
+                            .withRotation(0, -29, 0);
+                    Holograms.save(level, spec.withRenderDistance(64).withLayers(List.of(layer)));
+                }
+                player.teleportTo(level, 137.5, -60, 4.5, 114, 8);
+                return null;
+            });
+        });
+        captureGodrays("canopy", lit, 4);
+        add(2, () -> check("Shafts visible under a leafy canopy", lit[4] > 0.15, "canopy=" + lit[4]));
+        finish();
+    }
+
+    private static void godrayFixture(String name, net.minecraft.world.level.block.state.BlockState material,
+                                      double[] lit, int slot) {
+        add(2, () -> {
+            effectsOff(true);
+            onServer(player -> {
+                for (int x = 98; x <= 102; x++) {
+                    if (x == 100)
+                        continue;
+                    for (int y = -59; y <= -54; y++)
+                        player.serverLevel().setBlock(new BlockPos(x, y, 0), material, 3);
+                }
+                return null;
+            });
+        });
+        captureGodrays(name, lit, slot);
+    }
+
+    private static void captureGodrays(String name, double[] lit, int slot) {
+        NativeImage[] baseline = new NativeImage[2];
+        add(90, () -> baseline[0] = grab("volumetric-" + name + "-off.png"));
+        add(10, () -> {
+            baseline[1] = Screenshot.takeScreenshot(Minecraft.getInstance().getMainRenderTarget());
+            effectsOff(false);
+        });
+        add(15, () -> {
+            check(name + " draws with usable depth", HologramScreenFx.devLastDrawn() == 1
+                    && HologramScreenFx.devDepthOk() && HologramScreenFx.devLastDrawErrors() == 0,
+                    "drawn=" + HologramScreenFx.devLastDrawn() + " GL errors=" + HologramScreenFx.devLastDrawErrors());
+            try (NativeImage image = grab("volumetric-" + name + "-on.png")) {
+                Mask lower = (x, y) -> y > image.getHeight() / 2;
+                lit[slot] = diff(baseline[1], image, lower)[0] - diff(baseline[0], baseline[1], lower)[0];
+                log("info " + name + " lower-frame RGB change above shader noise = " + lit[slot]);
+            }
+            baseline[0].close();
+            baseline[1].close();
+        });
+    }
 
     /**
      * {@code build.bat runHologramWallCheck}: a lens behind a solid stone wall must not show on the wall (user report on
