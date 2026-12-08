@@ -540,6 +540,7 @@ public final class HologramLensCheck {
                 }
             }
         });
+        String[] longId = { "" };
         add(2, () -> onServer(player -> {
             ServerLevel level = player.serverLevel();
             BlockPos first = new BlockPos(198, -54, 0);
@@ -549,6 +550,7 @@ public final class HologramLensCheck {
                     level.setBlock(new BlockPos(x, -54, z), Blocks.DEEPSLATE_TILES.defaultBlockState(), 3);
             HologramSpec spec = Holograms.create(level, new BlockPos(201, -54, 0), Blocks.STONE.defaultBlockState(), player);
             if (spec != null) {
+                longId[0] = spec.id();
                 HologramLayer layer = HologramLayer.screenFx(HologramLayer.Kind.SKYBOX, "opening",
                         Map.of("skyclock", "fixed", "skytime", "6000", "skyfeather", "0.05"), 0.5F);
                 var face = net.minecraft.core.Direction.DOWN;
@@ -599,6 +601,64 @@ public final class HologramLensCheck {
                                 + " bits=" + expanded.mask().cardinality());
             }
         });
+        // 626x7 tunnel with default 0.20 edge fade + 0.55 edge clouds: verify near-end visibility & zero flicker while moving past the end.
+        add(2, () -> onServer(player -> {
+            ServerLevel level = player.serverLevel();
+            if (!longId[0].isEmpty())
+                Holograms.remove(level, longId[0]);
+            BlockPos first = new BlockPos(198, -54, 0);
+            BlockPos last = new BlockPos(204, -54, 625);
+            for (int z = 0; z <= 32; z++)
+                for (int x = 198; x <= 204; x++)
+                    level.setBlock(new BlockPos(x, -54, z), Blocks.DEEPSLATE_TILES.defaultBlockState(), 3);
+            for (int z = 595; z <= 625; z++)
+                for (int x = 198; x <= 204; x++)
+                    level.setBlock(new BlockPos(x, -54, z), Blocks.DEEPSLATE_TILES.defaultBlockState(), 3);
+            HologramSpec spec = Holograms.create(level, new BlockPos(201, -54, 0), Blocks.STONE.defaultBlockState(), player);
+            if (spec != null) {
+                HologramLayer layer = HologramLayer.screenFx(HologramLayer.Kind.SKYBOX, "opening",
+                        Map.of("skyclock", "fixed", "skytime", "6000", "skyfeather", "0.2", "skyclouds", "0.55"), 0.5F);
+                var face = net.minecraft.core.Direction.DOWN;
+                var a = new net.minecraft.world.phys.BlockHitResult(net.minecraft.world.phys.Vec3.atCenterOf(first), face, first, false);
+                var b = new net.minecraft.world.phys.BlockHitResult(net.minecraft.world.phys.Vec3.atCenterOf(last), face, last, false);
+                var fitted = dev.watdafawx.foxstweaks.hologram.HologramSkybox.fitOpening(spec, layer, a, b);
+                if (fitted != null)
+                    Holograms.save(level, spec.withRenderDistance(48).withLayers(List.of(fitted)));
+            }
+            player.teleportTo(level, 201.5, -60, 6.5, 0, -25);
+            return null;
+        }));
+        add(60, () -> {
+            try (NativeImage image = grab("skybox-626-start.png")) {
+                int sky = image.getPixelRGBA(image.getWidth() / 2, image.getHeight() / 2);
+                check("626x7 tunnel shows sky 6 blocks from start with 0.20 edge fade (no 62-block dead zone)",
+                        HologramScreenFx.devLastDrawn() == 1 && (sky >> 16 & 255) > (sky & 255) + 20,
+                        "drawn=" + HologramScreenFx.devLastDrawn() + " rgb=" + Integer.toHexString(sky));
+            }
+        });
+        double[] farSteps = { 618.0, 621.0, 624.0, 625.5, 627.0, 629.0 };
+        int[] farDrawn = { 0 };
+        int[] farBlue = { 0 };
+        for (int s = 0; s < farSteps.length; s++) {
+            final double zPos = farSteps[s];
+            final boolean shot = s == 2;
+            add(2, () -> onServer(player -> {
+                player.teleportTo(player.serverLevel(), 201.5, -60, zPos, 180, -20);
+                return null;
+            }));
+            add(s == 0 ? 60 : 12, () -> {
+                if (HologramScreenFx.devLastDrawn() == 1)
+                    farDrawn[0]++;
+                try (NativeImage image = grab(shot ? "skybox-626-far.png" : "skybox-626-step.png")) {
+                    int sky = image.getPixelRGBA(image.getWidth() / 2, image.getHeight() / 2);
+                    if ((sky >> 16 & 255) > (sky & 255) + 20)
+                        farBlue[0]++;
+                }
+            });
+        }
+        add(2, () -> check("626x7 tunnel does not flicker across 6 steps at far end",
+                farDrawn[0] == farSteps.length && farBlue[0] == farSteps.length,
+                "drawn=" + farDrawn[0] + "/" + farSteps.length + " blue=" + farBlue[0] + "/" + farSteps.length));
         finish();
     }
 

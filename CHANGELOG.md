@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.112.2
+
+- **Fixed long Skybox openings flickering & fading over long distances:**
+  - Square Skybox openings now compute `Edge fade` in world blocks relative to the shorter side (eliminating giant fade dead zones on long tunnels) and sample `Edge clouds` in isotropic world-plane coordinates (no stretched streaks).
+  - Replaced the bounding-cube screen projection for Skybox openings with exact 4-corner quad projection, preventing near-plane sign flips that flickered or culled long openings while moving.
+  - Scaled skybox depth bias gently with distance to prevent grazing-angle Z-fighting under Iris/TAA shaders while keeping foreground walls and pillars opaque.
+
 ## 1.112.1
 
 - Fixed long Skybox openings being refused on save when flying far down a tunnel to pick Corner 2: server edit distance checks now measure to the nearest point on the hologram bounds, including the incoming skybox bounds during an open edit session.

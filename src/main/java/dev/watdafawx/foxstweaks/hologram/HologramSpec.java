@@ -610,7 +610,7 @@ public record HologramSpec(
                 float height = HologramSkybox.HEIGHT.read(layer.props()) * 0.5F;
                 minX = -width; maxX = width;
                 minY = 0.5F - height; maxY = 0.5F + height;
-                minZ = -0.025F; maxZ = 0.025F;
+                minZ = -0.15F; maxZ = 0.15F;
             } else if (layer.kind().screenEffect()) {
                 // Screen effects bend the picture inside a ball of the field radius around the layer's centre (y 0.5).
                 float r = HologramLens.field(layer);

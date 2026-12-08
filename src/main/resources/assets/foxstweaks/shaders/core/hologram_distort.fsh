@@ -1500,6 +1500,9 @@ void applySkybox(bool dome, int slot, vec4 A, vec4 B, vec4 C, vec4 D, vec4 E, ve
     float edgeDist;
     float hit;
     vec2 edgeUv;
+    vec2 noiseUv;
+    float edge;
+    float border;
     if (dome) {
         float radius = A.w;
         edgeDist = length(A.xyz) / radius;
@@ -1508,12 +1511,18 @@ void applySkybox(bool dome, int slot, vec4 A, vec4 B, vec4 C, vec4 D, vec4 E, ve
         float ray2 = dot(ray, ray);
         hit = (along + sqrt(max(0.0, along * along + ray2 * (radius * radius - dot(A.xyz, A.xyz))))) / ray2;
         edgeUv = normalize(ray).xz;
+        noiseUv = edgeUv * 5.0;
+        edge = 1.0 - smoothstep(1.0 - feather, 1.0, edgeDist);
+        border = smoothstep(1.0 - feather * 1.8, 1.0, edgeDist);
     } else {
         float denom = dot(ray, D.xyz);
         if (abs(denom) < 0.0001) return;
         hit = dot(A.xyz, D.xyz) / denom;
         vec3 local = ray * hit - A.xyz;
-        edgeUv = vec2(dot(local, E.xyz) / A.w, dot(local, up) / B.x);
+        vec2 planePos = vec2(dot(local, E.xyz), dot(local, up));
+        edgeUv = vec2(planePos.x / A.w, planePos.y / B.x);
+        float shortHalf = max(min(A.w, B.x), 0.5);
+        noiseUv = planePos / clamp(shortHalf, 1.0, 12.0) * 2.5;
         if (painted) {
             if (any(greaterThanEqual(abs(edgeUv), vec2(1.0)))) return;
             vec2 size = vec2(textureSize(SkyMasks, 0));
@@ -1523,21 +1532,33 @@ void applySkybox(bool dome, int slot, vec4 A, vec4 B, vec4 C, vec4 D, vec4 E, ve
             if (distance < 0.0) return;
             feather = max(0.5, feather * 9.0);
             edgeDist = 1.0 - distance;
+            if (edgeDist >= 1.0) return;
+            edge = 1.0 - smoothstep(1.0 - feather, 1.0, edgeDist);
+            border = smoothstep(1.0 - feather * 1.8, 1.0, edgeDist);
+        } else if (int(E.w + 0.5) == 1) {
+            // Square opening: compute fade in world blocks relative to the shorter side so long tunnels
+            // keep an even border on all four edges instead of fading out tens of blocks from the ends.
+            float distFromEdge = min(A.w - abs(planePos.x), B.x - abs(planePos.y));
+            if (distFromEdge <= 0.0) return;
+            float featherBlocks = max(0.01, feather * shortHalf);
+            edge = smoothstep(0.0, featherBlocks, distFromEdge);
+            border = 1.0 - smoothstep(0.0, featherBlocks * 1.8, distFromEdge);
         } else {
             edgeDist = shapeDist(edgeUv, int(E.w + 0.5));
+            if (edgeDist >= 1.0) return;
+            edge = 1.0 - smoothstep(1.0 - feather, 1.0, edgeDist);
+            border = smoothstep(1.0 - feather * 1.8, 1.0, edgeDist);
         }
-        if (edgeDist >= 1.0) return;
     }
-    if (hit < 0.05 || hit > fragDist + 0.025) return;
+    float depthBias = min(0.45, 0.03 + hit * 0.0025);
+    if (hit < 0.05 || hit > fragDist + depthBias) return;
     vec4 settings = slot == 0 ? SkyData0 : slot == 1 ? SkyData1 : slot == 2 ? SkyData2 : SkyData3;
     vec3 direction = normalize(ray);
     direction.xz = rotate(direction.xz, settings.z);
     vec2 uv = vec2(fract(atan(direction.z, direction.x) / TAU + 0.5), acos(clamp(direction.y, -1.0, 1.0)) / (TAU * 0.5));
     vec3 sky = C.w < 0.0 ? generatedSky(direction, uv, B.z, settings.y) : skyPanorama(slot, uv, settings.w);
-    float edge = 1.0 - smoothstep(1.0 - feather, 1.0, edgeDist);
-    vec2 noisePos = edgeUv * 5.0 + vec2(settings.y, settings.y * 0.27);
+    vec2 noisePos = noiseUv + vec2(settings.y, settings.y * 0.27);
     float clouds = valueNoise(noisePos) * 0.65 + valueNoise(noisePos * 2.13) * 0.35;
-    float border = smoothstep(1.0 - feather * 1.8, 1.0, edgeDist);
     float cloud = smoothstep(0.38, 0.72, clouds) * border * settings.x;
     sky = mix(sky, vec3(0.72, 0.76, 0.82), cloud * 0.85);
     float alpha = edge * D.w * (1.0 - cloud * (1.0 - edge) * 0.65);

@@ -301,6 +301,47 @@ public final class HologramScreenFx {
                     placed.add(new Placed(fx, w * 0.5F, h * 0.5F, 0, Math.max(w, h) * 0.5F, Math.max(0, dist)));
                 continue;
             }
+            if (fx.sky() != null && fx.style() == 0) {
+                if (fx.strength() <= 0.0F)
+                    continue;
+                Vector3f normal = fx.axis();
+                Vector3f right = fx.right();
+                Vector3f up = normal.cross(right, new Vector3f()).normalize();
+                float halfW = fx.core();
+                float halfH = fx.sky().height();
+                float minX = w, minY = h, maxX = 0, maxY = 0;
+                boolean anyFront = false, anyNear = false;
+                float nearestDist = Float.MAX_VALUE;
+                for (int c = 0; c < 4; c++) {
+                    float sx = (c & 1) == 0 ? -halfW : halfW;
+                    float sy = (c & 2) == 0 ? -halfH : halfH;
+                    Vector3f vc = view.transformPosition(new Vector3f(fx.centre()).fma(sx, right).fma(sy, up));
+                    float d = -vc.z;
+                    if (d > 0.05F)
+                        anyFront = true;
+                    if (d <= 0.25F)
+                        anyNear = true;
+                    nearestDist = Math.min(nearestDist, Math.max(0.0F, d));
+                    if (!anyNear) {
+                        v.set(vc.x, vc.y, vc.z, 1.0F).mul(proj);
+                        float px = (v.x / v.w * 0.5F + 0.5F) * w;
+                        float py = (v.y / v.w * 0.5F + 0.5F) * h;
+                        minX = Math.min(px, minX);
+                        minY = Math.min(py, minY);
+                        maxX = Math.max(px, maxX);
+                        maxY = Math.max(py, maxY);
+                    }
+                }
+                if (!anyFront)
+                    continue;
+                if (anyNear) {
+                    placed.add(new Placed(fx, w * 0.5F, h * 0.5F, 0.0F, Math.max(w, h) * 0.5F, nearestDist));
+                } else if (maxX > 0 && minX < w && maxY > 0 && minY < h) {
+                    placed.add(new Placed(fx, (minX + maxX) * 0.5F, (minY + maxY) * 0.5F, 0.0F,
+                            Math.max(maxX - minX, maxY - minY) * 0.5F, nearestDist));
+                }
+                continue;
+            }
             if (fx.axis() != null) {
                 if (fx.strength() <= 0.0F)
                     continue;
