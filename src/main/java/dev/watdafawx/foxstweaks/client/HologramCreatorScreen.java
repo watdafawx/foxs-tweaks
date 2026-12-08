@@ -5046,9 +5046,9 @@ public final class HologramCreatorScreen extends Screen {
         if (!dome) {
             int half = (w - 4) / 2;
             button(g, mx, my, x, y, half, ROW, "Pick corners", false, true, () -> skyboxWand(sel, false))
-                    .tooltip = "Click opposite corners of a ceiling or wall with the Hologram Wand.";
+                    .tooltip = "Pick two corners in the world (up to 128 blocks) to cover a ceiling or wall.";
             button(g, mx, my, x + half + 4, y, w - half - 4, ROW, "World brush", false, true, () -> skyboxWand(sel, true))
-                    .tooltip = "Use the Hologram Wand to paint the existing opening from the world.";
+                    .tooltip = "Paint or erase the skybox in the world. Painting outside the border auto-expands the opening.";
             y += ROW + 2;
             String mask = layer.props().get(HologramSkyMask.KEY);
             String shape = HologramLens.shape(layer);

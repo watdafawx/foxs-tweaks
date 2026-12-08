@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.112.0
+
+- **Skybox Pick corners overhaul:** raycasts up to 128 blocks with a live 3D block/face highlight, cyan rectangle preview, and HUD dimensions, no longer requires holding the wand in main hand, and projects Corner 2 onto Corner 1's plane so arched or stepped ceilings fit cleanly in two clicks (right-click undoes Corner 1, Esc cancels).
+- **Skybox World brush auto-expansion & controls:** painting outside the current opening border now automatically expands the opening and remaps the existing mask in world space. Initializes unmasked openings from their current shape, draws a 3D plane wireframe and live brush circle cursor, and adds scroll/`[` `]` brush sizing (`0.5–16` blocks), `C` clear, `F` fill, and `Shift + LMB` / `Enter` to apply.
+
 ## 1.111.0
 
 - Set render range directly in the Skybox inspector. Long openings now stay visible near either end because the range check uses the nearest point on their bounds.

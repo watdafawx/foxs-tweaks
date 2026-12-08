@@ -253,7 +253,7 @@ public final class HologramClient {
 
     private static void onRenderGui(net.neoforged.neoforge.client.event.RenderGuiEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.screen != null || mc.player == null || mc.level == null || HologramGrab.isActive())
+        if (mc.screen != null || mc.player == null || mc.level == null || HologramGrab.isActive() || HologramSkyWand.isActive())
             return;
         boolean holdingWand = mc.player.getMainHandItem().getItem() instanceof dev.watdafawx.foxstweaks.hologram.HologramItem
                 || mc.player.getOffhandItem().getItem() instanceof dev.watdafawx.foxstweaks.hologram.HologramItem;
@@ -642,7 +642,7 @@ public final class HologramClient {
 
     private static void onUseKey(net.neoforged.neoforge.client.event.InputEvent.InteractionKeyMappingTriggered event) {
         Minecraft mc = Minecraft.getInstance();
-        if (!event.isUseItem() || mc.screen != null || mc.player == null || !holdingWand(mc))
+        if (!event.isUseItem() || mc.screen != null || mc.player == null || HologramSkyWand.isActive() || !holdingWand(mc))
             return;
         HologramSpec hit = HologramClient.hovered;
         // Only a hologram riding a contraption needs this; every other click already reaches the wand.

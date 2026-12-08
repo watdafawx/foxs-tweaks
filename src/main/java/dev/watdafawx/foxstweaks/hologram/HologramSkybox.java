@@ -6,6 +6,7 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -49,10 +50,11 @@ public final class HologramSkybox {
         Direction face = a.getDirection();
         Vec3 normal = Vec3.atLowerCornerOf(face.getNormal());
         Vec3 first = Vec3.atCenterOf(a.getBlockPos());
-        Vec3 second = Vec3.atCenterOf(b.getBlockPos());
+        Vec3 rawSecond = Vec3.atCenterOf(b.getBlockPos());
+        // Project corner 2 onto corner 1's plane so stepped arches, walls or side faces still fit cleanly.
+        double alongNormal = rawSecond.subtract(first).dot(normal);
+        Vec3 second = rawSecond.subtract(normal.scale(alongNormal));
         Vec3 delta = second.subtract(first);
-        if (face != b.getDirection() || delta.dot(normal) != 0)
-            return null;
         float yaw = switch (face) {
             case EAST -> 90;
             case WEST -> -90;
@@ -83,7 +85,91 @@ public final class HologramSkybox {
         props.put(WIDTH.key(), Float.toString(width));
         props.put(HEIGHT.key(), Float.toString(height));
         props.put(HologramLens.SHAPE, "square");
+        props.remove(HologramSkyMask.KEY);
         return layer.withRotation(localYaw, localPitch, localRoll).withOffset(center.x, center.y, center.z).withProps(props);
+    }
+
+    /** World-space plane and half-extents of an Opening layer. */
+    public record Plane(Vector3f center, Vector3f normal, Vector3f right, Vector3f up,
+                        float halfW, float halfH, float scaleX, float scaleY) {
+        public static Plane of(HologramSpec spec, HologramLayer layer) {
+            Matrix4f m = spec.rootMatrix().mul(HologramSpec.layerMatrix(layer));
+            Vector3f center = m.transformPosition(new Vector3f(0, 0.5F, 0));
+            Vector3f normal = m.transformDirection(new Vector3f(0, 0, 1)).normalize();
+            Vector3f right = m.transformDirection(new Vector3f(1, 0, 0)).normalize();
+            right.fma(-normal.dot(right), normal).normalize();
+            Vector3f up = normal.cross(right, new Vector3f()).normalize();
+            float sx = spec.scale() * layer.scale() * layer.stretchX();
+            float sy = spec.scale() * layer.scale() * layer.stretchY();
+            float halfW = WIDTH.read(layer.props()) * sx * 0.5F;
+            float halfH = HEIGHT.read(layer.props()) * sy * 0.5F;
+            return new Plane(center, normal, right, up, halfW, halfH, sx, sy);
+        }
+    }
+
+    public record Expanded(HologramLayer layer, BitSet mask) {
+    }
+
+    /**
+     * Expands an Opening's plane so a world-brush stroke at {@code (wx, wy)} with radius {@code brushR} fits inside it,
+     * remapping the existing 64x64 mask so already-painted regions stay in the same world position.
+     * Returns {@code null} if no expansion is needed or if expansion would exceed opening limits.
+     */
+    public static Expanded expandOpening(HologramSpec spec, HologramLayer layer, BitSet oldMask,
+                                         float wx, float wy, float brushR) {
+        Plane p = Plane.of(spec, layer);
+        if (wx - brushR >= -p.halfW && wx + brushR <= p.halfW
+                && wy - brushR >= -p.halfH && wy + brushR <= p.halfH)
+            return null;
+        float pad = Math.max(4.0F, brushR * 2.0F);
+        float minX = wx - brushR < -p.halfW ? Math.min(-p.halfW, wx - brushR - pad) : -p.halfW;
+        float maxX = wx + brushR > p.halfW ? Math.max(p.halfW, wx + brushR + pad) : p.halfW;
+        float minY = wy - brushR < -p.halfH ? Math.min(-p.halfH, wy - brushR - pad) : -p.halfH;
+        float maxY = wy + brushR > p.halfH ? Math.max(p.halfH, wy + brushR + pad) : p.halfH;
+        float maxSpanX = MAX_OPENING * p.scaleX;
+        float maxSpanY = MAX_OPENING * p.scaleY;
+        if (maxX - minX > maxSpanX) {
+            if (wx < 0) minX = maxX - maxSpanX;
+            else maxX = minX + maxSpanX;
+        }
+        if (maxY - minY > maxSpanY) {
+            if (wy < 0) minY = maxY - maxSpanY;
+            else maxY = minY + maxSpanY;
+        }
+        float newPropW = Math.clamp((maxX - minX) / p.scaleX, WIDTH.min(), WIDTH.max());
+        float newPropH = Math.clamp((maxY - minY) / p.scaleY, HEIGHT.min(), HEIGHT.max());
+        float shiftX = (minX + maxX) * 0.5F;
+        float shiftY = (minY + maxY) * 0.5F;
+        Vector3f deltaW = new Vector3f(p.right).mul(shiftX).fma(shiftY, p.up);
+        Vector3f dLocal = spec.rootMatrix().invert().transformDirection(deltaW);
+        float nx = layer.offsetX() + dLocal.x;
+        float ny = layer.offsetY() + dLocal.y;
+        float nz = layer.offsetZ() + dLocal.z;
+        if (Math.abs(nx) > MAX_OPENING || Math.abs(ny) > MAX_OPENING || Math.abs(nz) > MAX_OPENING)
+            return null;
+        int size = HologramSkyMask.SIZE;
+        BitSet nextMask = new BitSet(size * size);
+        for (int row = 0; row < size; row++) {
+            float cellWy = maxY - ((row + 0.5F) / size) * (maxY - minY);
+            float oldV = 0.5F - cellWy / (2.0F * p.halfH);
+            if (oldV < 0.0F || oldV >= 1.0F)
+                continue;
+            int oldRow = (int) (oldV * size);
+            for (int col = 0; col < size; col++) {
+                float cellWx = minX + ((col + 0.5F) / size) * (maxX - minX);
+                float oldU = cellWx / (2.0F * p.halfW) + 0.5F;
+                if (oldU < 0.0F || oldU >= 1.0F)
+                    continue;
+                int oldCol = (int) (oldU * size);
+                if (oldMask.get(oldRow * size + oldCol))
+                    nextMask.set(row * size + col);
+            }
+        }
+        var props = new HashMap<>(layer.props());
+        props.put(WIDTH.key(), Float.toString(newPropW));
+        props.put(HEIGHT.key(), Float.toString(newPropH));
+        props.put(HologramSkyMask.KEY, HologramSkyMask.encode(nextMask));
+        return new Expanded(layer.withOffset(nx, ny, nz).withProps(props), nextMask);
     }
 
     private HologramSkybox() {

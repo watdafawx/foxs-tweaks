@@ -568,6 +568,36 @@ public final class HologramLensCheck {
                         HologramScreenFx.devLastDrawn() == 1 && (sky >> 16 & 255) > (sky & 255) + 25,
                         "drawn=" + HologramScreenFx.devLastDrawn() + " rgb=" + Integer.toHexString(sky));
             }
+            // Off-plane corner 2 projection & auto-expanding world brush math.
+            HologramLayer baseLayer = HologramLayer.screenFx(HologramLayer.Kind.SKYBOX, "opening",
+                    Map.of(dev.watdafawx.foxstweaks.hologram.HologramSkyMask.KEY,
+                            dev.watdafawx.foxstweaks.hologram.HologramSkyMask.encode(new java.util.BitSet())), 0.5F);
+            HologramSpec baseSpec = HologramSpec.create("sky-wand-test", new BlockPos(0, 64, 0),
+                    "minecraft:stone", null, "").withLayers(List.of(baseLayer));
+            var c1 = new net.minecraft.world.phys.BlockHitResult(
+                    net.minecraft.world.phys.Vec3.atCenterOf(new BlockPos(0, 70, 0)),
+                    net.minecraft.core.Direction.DOWN, new BlockPos(0, 70, 0), false);
+            var c2OffPlane = new net.minecraft.world.phys.BlockHitResult(
+                    net.minecraft.world.phys.Vec3.atCenterOf(new BlockPos(10, 67, 20)),
+                    net.minecraft.core.Direction.NORTH, new BlockPos(10, 67, 20), false);
+            var projected = dev.watdafawx.foxstweaks.hologram.HologramSkybox.fitOpening(baseSpec, baseLayer, c1, c2OffPlane);
+            check("Off-plane corner 2 projects onto corner 1 plane and clears old mask",
+                    projected != null
+                            && Math.abs(dev.watdafawx.foxstweaks.hologram.HologramSkybox.WIDTH.read(projected.props()) - 11.0F) < 0.01F
+                            && Math.abs(dev.watdafawx.foxstweaks.hologram.HologramSkybox.HEIGHT.read(projected.props()) - 21.0F) < 0.01F
+                            && !projected.props().containsKey(dev.watdafawx.foxstweaks.hologram.HologramSkyMask.KEY),
+                    projected == null ? "null" : "w=" + dev.watdafawx.foxstweaks.hologram.HologramSkybox.WIDTH.read(projected.props())
+                            + " h=" + dev.watdafawx.foxstweaks.hologram.HologramSkybox.HEIGHT.read(projected.props()));
+            if (projected != null) {
+                var filled = dev.watdafawx.foxstweaks.hologram.HologramSkyMask.fromShape(1);
+                var expanded = dev.watdafawx.foxstweaks.hologram.HologramSkybox.expandOpening(baseSpec, projected, filled, 14.0F, 0.0F, 1.5F);
+                check("World brush outside opening border auto-expands opening and preserves mask",
+                        expanded != null
+                                && dev.watdafawx.foxstweaks.hologram.HologramSkybox.WIDTH.read(expanded.layer().props()) > 20.0F
+                                && expanded.mask().cardinality() > 0,
+                        expanded == null ? "null" : "w=" + dev.watdafawx.foxstweaks.hologram.HologramSkybox.WIDTH.read(expanded.layer().props())
+                                + " bits=" + expanded.mask().cardinality());
+            }
         });
         finish();
     }

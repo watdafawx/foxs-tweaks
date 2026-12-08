@@ -138,9 +138,11 @@ Opening also has a **Draw mask** canvas. Paint the visible area, erase holes, th
 The drawing follows Opening width, height and rotation. Edge fade and clouds follow painted edges. Remove the
 mask to return to the shape preset. The mask is a 64 × 64 bitmap stored with the layer.
 The Skybox inspector exposes the hologram's shared render range, subject to the server and client caps. The
-Opening uses the bounds of its plane for distance checks. **Pick corners** fits one rectangle on a wall or ceiling
-from two opposite block faces. **World brush** lets the wand paint or erase the mask on that plane, with Shift +
-left click to apply and return to the Creator. Both tools require a stationary, ungrouped Opening.
+Opening uses the bounds of its plane for distance checks. **Pick corners** raycasts up to 128 blocks with a live
+cyan plane preview, projecting corner 2 onto corner 1's face plane so stepped arches or walls fit cleanly in two clicks.
+**World brush** paints or erases directly on the opening's plane with a 3D circle cursor, scroll-resizable radius,
+`C`/`F` clear/fill, and automatic opening expansion + mask remapping when painting outside the current border.
+Both tools require a stationary, ungrouped Opening.
 `build.bat runHologramWallCheck -Pskybox` checks the opening, local clock, dome, panorama asset and capture under Iris.
 
 `screenEffect()` is `ordinal() >= LENS.ordinal()`, so screen-effect kinds must stay last in the enum. Like FX/CIRCLE/PIXEL
