@@ -496,6 +496,7 @@ public final class HologramScreenFx {
             if (placed.stream().anyMatch(p -> p.fx().axis() != null)) {
                 sh.safeGetUniform("GodrayProjection").set(proj.m00(), proj.m11(), proj.m20(), proj.m21());
                 sh.safeGetUniform("GodrayInverseView").set(new Matrix4f(view).invert());
+                sh.safeGetUniform("InvViewProj").set(new Matrix4f(proj).mul(view).invert());
             }
             for (int i = 0; i < MAX; i++) {
                 if (i >= placed.size()) {

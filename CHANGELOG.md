@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.112.3
+
+- Fixed Skybox openings flickering while walking or sprinting on the ground with View Bobbing enabled: the shader now reconstructs skybox rays and scene depth through the full inverse view-projection matrix (`InvViewProj`) so view bobbing, hurt-cam tilt, and TAA jitter stay locked to the depth buffer.
+
 ## 1.112.2
 
 - **Fixed long Skybox openings flickering & fading over long distances:**

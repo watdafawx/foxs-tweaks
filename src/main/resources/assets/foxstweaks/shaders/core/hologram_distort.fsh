@@ -25,6 +25,7 @@ uniform sampler2D SkyStart2; uniform sampler2D SkyEnd2; uniform vec4 SkyData2;
 uniform sampler2D SkyStart3; uniform sampler2D SkyEnd3; uniform vec4 SkyData3;
 uniform vec4 GodrayProjection;
 uniform mat4 GodrayInverseView;
+uniform mat4 InvViewProj;
 uniform vec2 ScreenSize;
 // The pixels copied into SceneColor/SceneDepth this frame (x0, y0, x1, y1); everything outside is stale.
 uniform vec4 CopyRect;
@@ -1493,7 +1494,14 @@ vec3 generatedSky(vec3 direction, vec2 uv, float time, float drift) {
 
 void applySkybox(bool dome, int slot, vec4 A, vec4 B, vec4 C, vec4 D, vec4 E, vec2 frag, float fragDist, inout Acc acc) {
     vec2 ndc = frag / ScreenSize * 2.0 - 1.0;
-    vec3 ray = mat3(GodrayInverseView) * vec3((ndc + GodrayProjection.zw) / GodrayProjection.xy, -1.0);
+    // Reconstruct ray origin, ray direction, and scene depth through the full inverse view-projection matrix
+    // so view bobbing, hurt-cam tilt, and TAA jitter baked into proj stay 100% locked to SceneDepth.
+    vec4 wNear = InvViewProj * vec4(ndc, -1.0, 1.0);
+    wNear.xyz /= wNear.w;
+    vec4 wFar = InvViewProj * vec4(ndc, 1.0, 1.0);
+    wFar.xyz /= wFar.w;
+    vec3 rayOrigin = wNear.xyz;
+    vec3 ray = normalize(wFar.xyz - wNear.xyz);
     vec3 up = cross(D.xyz, E.xyz);
     float feather = max(B.y, 0.001);
     bool painted = !dome && E.w > 5.5;
@@ -1505,20 +1513,20 @@ void applySkybox(bool dome, int slot, vec4 A, vec4 B, vec4 C, vec4 D, vec4 E, ve
     float border;
     if (dome) {
         float radius = A.w;
-        edgeDist = length(A.xyz) / radius;
+        vec3 oc = rayOrigin - A.xyz;
+        edgeDist = length(oc) / radius;
         if (edgeDist >= 1.0) return;
-        float along = dot(ray, A.xyz);
-        float ray2 = dot(ray, ray);
-        hit = (along + sqrt(max(0.0, along * along + ray2 * (radius * radius - dot(A.xyz, A.xyz))))) / ray2;
-        edgeUv = normalize(ray).xz;
+        float along = -dot(ray, oc);
+        hit = along + sqrt(max(0.0, along * along + radius * radius - dot(oc, oc)));
+        edgeUv = ray.xz;
         noiseUv = edgeUv * 5.0;
         edge = 1.0 - smoothstep(1.0 - feather, 1.0, edgeDist);
         border = smoothstep(1.0 - feather * 1.8, 1.0, edgeDist);
     } else {
         float denom = dot(ray, D.xyz);
         if (abs(denom) < 0.0001) return;
-        hit = dot(A.xyz, D.xyz) / denom;
-        vec3 local = ray * hit - A.xyz;
+        hit = dot(A.xyz - rayOrigin, D.xyz) / denom;
+        vec3 local = rayOrigin + ray * hit - A.xyz;
         vec2 planePos = vec2(dot(local, E.xyz), dot(local, up));
         edgeUv = vec2(planePos.x / A.w, planePos.y / B.x);
         float shortHalf = max(min(A.w, B.x), 0.5);
@@ -1550,10 +1558,21 @@ void applySkybox(bool dome, int slot, vec4 A, vec4 B, vec4 C, vec4 D, vec4 E, ve
             border = smoothstep(1.0 - feather * 1.8, 1.0, edgeDist);
         }
     }
+    float rawDepth = DepthOk < 0.5 ? 0.0 : texture(SceneDepth, frag / ScreenSize).r;
+    float sceneDist;
+    if (DepthOk < 0.5) {
+        sceneDist = -1.0e6;
+    } else if (rawDepth >= 0.99999) {
+        sceneDist = 1.0e6;
+    } else {
+        vec4 wScene = InvViewProj * vec4(ndc, rawDepth * 2.0 - 1.0, 1.0);
+        wScene.xyz /= wScene.w;
+        sceneDist = length(wScene.xyz - rayOrigin);
+    }
     float depthBias = min(0.45, 0.03 + hit * 0.0025);
-    if (hit < 0.05 || hit > fragDist + depthBias) return;
+    if (hit < 0.05 || hit > sceneDist + depthBias) return;
     vec4 settings = slot == 0 ? SkyData0 : slot == 1 ? SkyData1 : slot == 2 ? SkyData2 : SkyData3;
-    vec3 direction = normalize(ray);
+    vec3 direction = ray;
     direction.xz = rotate(direction.xz, settings.z);
     vec2 uv = vec2(fract(atan(direction.z, direction.x) / TAU + 0.5), acos(clamp(direction.y, -1.0, 1.0)) / (TAU * 0.5));
     vec3 sky = C.w < 0.0 ? generatedSky(direction, uv, B.z, settings.y) : skyPanorama(slot, uv, settings.w);

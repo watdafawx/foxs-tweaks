@@ -659,6 +659,51 @@ public final class HologramLensCheck {
         add(2, () -> check("626x7 tunnel does not flicker across 6 steps at far end",
                 farDrawn[0] == farSteps.length && farBlue[0] == farSteps.length,
                 "drawn=" + farDrawn[0] + "/" + farSteps.length + " blue=" + farBlue[0] + "/" + farSteps.length));
+        // Walk/sprint on the ground 8 blocks below the ceiling with view bobbing ON at a grazing angle (-12 deg).
+        int[] sprintDrawn = { 0 };
+        int[] sprintSky = { 0 };
+        int[] lastRgb = { 0 };
+        int sprintFrames = 6;
+        add(2, () -> {
+            Minecraft mc = Minecraft.getInstance();
+            mc.options.bobView().set(true);
+            onServer(player -> {
+                ServerLevel level = player.serverLevel();
+                for (int z = 540; z <= 625; z++)
+                    for (int x = 198; x <= 204; x++)
+                        level.setBlock(new BlockPos(x, -54, z), Blocks.DEEPSLATE_TILES.defaultBlockState(), 3);
+                player.getAbilities().flying = false;
+                player.onUpdateAbilities();
+                player.teleportTo(level, 201.5, -60, 622.0, 180, -12);
+                return null;
+            });
+            mc.options.keyUp.setDown(true);
+            mc.options.keySprint.setDown(true);
+        });
+        for (int s = 0; s < sprintFrames; s++) {
+            add(s == 0 ? 15 : 4, () -> {
+                if (HologramScreenFx.devLastDrawn() == 1)
+                    sprintDrawn[0]++;
+                try (NativeImage image = grab("skybox-626-sprint.png")) {
+                    // Sample the ceiling band (upper-middle of screen, avoiding the dark deepslate ceiling behind it).
+                    int sky = image.getPixelRGBA(image.getWidth() / 2, image.getHeight() / 4);
+                    lastRgb[0] = sky;
+                    int r = sky & 255, g = sky >> 8 & 255, b = sky >> 16 & 255;
+                    // Sky or bright cloud (deepslate ceiling is dark grey < 80).
+                    if (b > 110 && (b > r + 15 || (r > 140 && g > 140)))
+                        sprintSky[0]++;
+                }
+            });
+        }
+        add(2, () -> {
+            Minecraft mc = Minecraft.getInstance();
+            mc.options.keyUp.setDown(false);
+            mc.options.keySprint.setDown(false);
+            check("626x7 tunnel stays stable while sprinting on ground with view bobbing",
+                    sprintDrawn[0] == sprintFrames && sprintSky[0] == sprintFrames,
+                    "drawn=" + sprintDrawn[0] + "/" + sprintFrames + " sky=" + sprintSky[0] + "/" + sprintFrames
+                            + " lastRgb=" + Integer.toHexString(lastRgb[0]));
+        });
         finish();
     }
 
