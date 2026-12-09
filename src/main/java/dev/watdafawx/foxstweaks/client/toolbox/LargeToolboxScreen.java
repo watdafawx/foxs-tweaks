@@ -65,11 +65,15 @@ public class LargeToolboxScreen extends AbstractContainerScreen<LargeToolboxMenu
     private static final int ROW_PITCH_Y = 25;
 
     // Buttons, relative to the panel.
-    private static final int TOGGLE_X = 8;
+    // The bottom bar (y 147 on) is half under the player inventory, so only Create's confirm button lives there; ours sit
+    // in free corners of the brown area: toggle top-left, page controls in a column right of the ring.
     private static final int CONFIRM_X = 155;
     private static final int BAR_Y = 147;
-    private static final int PREV_X = 60;
-    private static final int NEXT_X = 102;
+    private static final int TOGGLE_X = 8;
+    private static final int TOGGLE_Y = 22;
+    private static final int PAGE_X = 152;
+    private static final int PREV_Y = 44;
+    private static final int NEXT_Y = 80;
 
     private boolean rows = readRows();
     private int page;
@@ -150,6 +154,8 @@ public class LargeToolboxScreen extends AbstractContainerScreen<LargeToolboxMenu
         g.drawString(font, title, px + 15, py + 4, 0x592424, false);
 
         g.blit(ToolboxGui.PLAYER, leftPos, topPos + imageHeight - PLAYER_H, 0, 0, PLAYER_W, PLAYER_H);
+        // Create's screen labels its inventory too, in the light grey the panel's own texture leaves room for.
+        g.drawString(font, playerInventoryTitle, leftPos + 7, topPos + imageHeight - PLAYER_H + 5, 0xE8E8E8, false);
 
         if (rows)
             for (int c = 0; c < COMPARTMENTS; c++) {
@@ -162,7 +168,8 @@ public class LargeToolboxScreen extends AbstractContainerScreen<LargeToolboxMenu
         renderToolbox(g, px + PANEL_W + 50, py + PANEL_H + 12, partialTick);
     }
 
-    /** The little 3D toolbox beside the panel, its lid and drawers following the real box's: Create's own placement. */
+    /** The little 3D toolbox beside the panel, its lid and drawers following the real box's: Create's own placement. The lid
+     * opens to 105 degrees here (135 on the block in the world), as in Create's screen. */
     private void renderToolbox(GuiGraphics g, int x, int y, float partialTick) {
         var pose = g.pose();
         var models = minecraft.getModelManager();
@@ -187,7 +194,7 @@ public class LargeToolboxScreen extends AbstractContainerScreen<LargeToolboxMenu
 
         pose.pushPose();
         pose.translate(0, 6 / 16f, 12 / 16f);
-        pose.mulPose(Axis.XP.rotationDegrees(135 * menu.box.lid(partialTick)));
+        pose.mulPose(Axis.XP.rotationDegrees(105 * menu.box.lid(partialTick)));
         pose.translate(0, -6 / 16f, -12 / 16f);
         modelRenderer.renderModel(pose.last(), consumer, state, models.getModel(LargeToolboxRenderer.LID), 1f, 1f, 1f, light, overlay);
         pose.popPose();
@@ -210,8 +217,9 @@ public class LargeToolboxScreen extends AbstractContainerScreen<LargeToolboxMenu
         var tip = new ArrayList<Component>();
 
         int ty = topPos + BAR_Y;
-        boolean overToggle = inside(mx, my, px + TOGGLE_X, ty, 18, 18);
-        ToolboxGui.iconButton(g, px + TOGGLE_X, ty, overToggle, down, rows ? ToolboxGui.ICON_TARGET : ToolboxGui.ICON_GRID);
+        int toggleY = topPos + TOGGLE_Y;
+        boolean overToggle = inside(mx, my, px + TOGGLE_X, toggleY, 18, 18);
+        ToolboxGui.iconButton(g, px + TOGGLE_X, toggleY, overToggle, down, rows ? ToolboxGui.ICON_TARGET : ToolboxGui.ICON_GRID);
         if (overToggle)
             tip.add(Component.translatable(rows ? "foxstweaks.toolbox.view_circle" : "foxstweaks.toolbox.view_rows"));
 
@@ -224,11 +232,11 @@ public class LargeToolboxScreen extends AbstractContainerScreen<LargeToolboxMenu
             tip.add(Component.translatable("create.toolbox.depositBox"));
 
         if (!rows) {
-            boolean overPrev = inside(mx, my, px + PREV_X, ty, 18, 18);
-            boolean overNext = inside(mx, my, px + NEXT_X, ty, 18, 18);
-            ToolboxGui.textButton(g, font, px + PREV_X, ty, overPrev, down, "<");
-            ToolboxGui.textButton(g, font, px + NEXT_X, ty, overNext, down, ">");
-            g.drawCenteredString(font, (page + 1) + "/" + PAGES, px + 90, ty + 5, 0x592424);
+            boolean overPrev = inside(mx, my, px + PAGE_X, topPos + PREV_Y, 18, 18);
+            boolean overNext = inside(mx, my, px + PAGE_X, topPos + NEXT_Y, 18, 18);
+            ToolboxGui.textButton(g, font, px + PAGE_X, topPos + PREV_Y, overPrev, down, "^");
+            ToolboxGui.textButton(g, font, px + PAGE_X, topPos + NEXT_Y, overNext, down, "v");
+            g.drawCenteredString(font, (page + 1) + "/" + PAGES, px + PAGE_X + 9, topPos + PREV_Y + 22, 0xE4B763);
             if (overPrev || overNext)
                 tip.add(Component.translatable("foxstweaks.toolbox.page_hint"));
         }
@@ -269,7 +277,7 @@ public class LargeToolboxScreen extends AbstractContainerScreen<LargeToolboxMenu
 
     @Override
     protected void renderLabels(GuiGraphics g, int mouseX, int mouseY) {
-        // The title is part of the panel (renderBg); the inventory label would sit on Create's player texture.
+        // Both labels are drawn in renderBg, under the panels' own overlap, not here.
     }
 
     @Override
@@ -299,7 +307,7 @@ public class LargeToolboxScreen extends AbstractContainerScreen<LargeToolboxMenu
         int ty = topPos + BAR_Y;
 
         if (button == 0) {
-            if (inside(mx, my, px + TOGGLE_X, ty, 18, 18)) {
+            if (inside(mx, my, px + TOGGLE_X, topPos + TOGGLE_Y, 18, 18)) {
                 click();
                 rows = !rows;
                 try {
@@ -320,12 +328,12 @@ public class LargeToolboxScreen extends AbstractContainerScreen<LargeToolboxMenu
                 PacketDistributor.sendToServer(new LargeToolboxNetwork.Dispose(menu.box.getBlockPos()));
                 return true;
             }
-            if (!rows && inside(mx, my, px + PREV_X, ty, 18, 18)) {
+            if (!rows && inside(mx, my, px + PAGE_X, topPos + PREV_Y, 18, 18)) {
                 click();
                 turnPage(-1);
                 return true;
             }
-            if (!rows && inside(mx, my, px + NEXT_X, ty, 18, 18)) {
+            if (!rows && inside(mx, my, px + PAGE_X, topPos + NEXT_Y, 18, 18)) {
                 click();
                 turnPage(1);
                 return true;

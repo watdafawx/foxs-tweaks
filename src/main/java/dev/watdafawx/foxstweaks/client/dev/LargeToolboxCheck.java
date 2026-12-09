@@ -171,7 +171,7 @@ public final class LargeToolboxCheck {
         add(5, () -> {
             var mc = Minecraft.getInstance();
             if (mc.screen instanceof LargeToolboxScreen screen)
-                click(screen, panelX(screen) + 8 + 9, screen.getGuiTop() + 147 + 9);
+                click(screen, panelX(screen) + 8 + 9, screen.getGuiTop() + 22 + 9);
         });
         add(10, () -> {
             var mc = Minecraft.getInstance();
@@ -353,6 +353,26 @@ public final class LargeToolboxCheck {
             }).join();
         });
         add(30, () -> shot(Minecraft.getInstance(), "toolbox-9-create-original.png"));
+
+        // The item in the hotbar and in the survival inventory screen.
+        add(5, () -> {
+            var server = Minecraft.getInstance().getSingleplayerServer();
+            server.submit(() -> {
+                ServerPlayer player = server.getPlayerList().getPlayers().getFirst();
+                player.getInventory().setItem(4, new ItemStack(LargeToolbox.ITEM.get()));
+                player.getInventory().setItem(5, new ItemStack(net.minecraft.core.registries.BuiltInRegistries.ITEM.get(
+                        net.minecraft.resources.ResourceLocation.parse("create:brown_toolbox"))));
+            }).join();
+        });
+        add(10, () -> {
+            var mc = Minecraft.getInstance();
+            mc.setScreen(new net.minecraft.client.gui.screens.inventory.InventoryScreen(mc.player));
+        });
+        add(10, () -> {
+            var mc = Minecraft.getInstance();
+            shot(mc, "toolbox-10-inventory.png");
+            mc.screen.onClose();
+        });
 
         add(10, LargeToolboxCheck::finish);
     }
