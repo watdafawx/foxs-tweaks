@@ -208,7 +208,7 @@ public class LargeToolboxBlockEntity extends BlockEntity implements MenuProvider
 
     /** The item that represents this box with its contents, for punching it up and for the loot table's sake. */
     public ItemStack toStack() {
-        ItemStack stack = new ItemStack(LargeToolbox.ITEM.get());
+        ItemStack stack = new ItemStack(getBlockState().getBlock().asItem());
         stack.applyComponents(collectComponents());
         return stack;
     }

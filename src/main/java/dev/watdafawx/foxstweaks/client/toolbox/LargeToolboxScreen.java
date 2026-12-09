@@ -174,6 +174,7 @@ public class LargeToolboxScreen extends AbstractContainerScreen<LargeToolboxMenu
         var pose = g.pose();
         var models = minecraft.getModelManager();
         var state = menu.box.getBlockState();
+        var color = state.getBlock() instanceof dev.watdafawx.foxstweaks.toolbox.LargeToolboxBlock b ? b.color() : dev.watdafawx.foxstweaks.toolbox.LargeToolbox.DEFAULT_COLOR;
         pose.pushPose();
         pose.translate(x, y, 100);
         pose.scale(50, -50, 50);
@@ -196,14 +197,14 @@ public class LargeToolboxScreen extends AbstractContainerScreen<LargeToolboxMenu
         pose.translate(0, 6 / 16f, 12 / 16f);
         pose.mulPose(Axis.XP.rotationDegrees(105 * menu.box.lid(partialTick)));
         pose.translate(0, -6 / 16f, -12 / 16f);
-        modelRenderer.renderModel(pose.last(), consumer, state, models.getModel(LargeToolboxRenderer.LID), 1f, 1f, 1f, light, overlay);
+        modelRenderer.renderModel(pose.last(), consumer, state, models.getModel(LargeToolboxRenderer.lid(color)), 1f, 1f, 1f, light, overlay);
         pose.popPose();
 
         float drawers = menu.box.drawers(partialTick);
         for (int offset = 0; offset <= 1; offset++) {
             pose.pushPose();
             pose.translate(0, offset / 8f, -drawers * .175f * (2 - offset));
-            modelRenderer.renderModel(pose.last(), consumer, state, models.getModel(LargeToolboxRenderer.DRAWER), 1f, 1f, 1f, light, overlay);
+            modelRenderer.renderModel(pose.last(), consumer, state, models.getModel(LargeToolboxRenderer.drawer(color)), 1f, 1f, 1f, light, overlay);
             pose.popPose();
         }
         g.flush();

@@ -2,6 +2,66 @@
   "replace": false,
   "values": [
     {
+      "id": "foxstweaks:large_white_toolbox",
+      "required": false
+    },
+    {
+      "id": "foxstweaks:large_orange_toolbox",
+      "required": false
+    },
+    {
+      "id": "foxstweaks:large_magenta_toolbox",
+      "required": false
+    },
+    {
+      "id": "foxstweaks:large_light_blue_toolbox",
+      "required": false
+    },
+    {
+      "id": "foxstweaks:large_yellow_toolbox",
+      "required": false
+    },
+    {
+      "id": "foxstweaks:large_lime_toolbox",
+      "required": false
+    },
+    {
+      "id": "foxstweaks:large_pink_toolbox",
+      "required": false
+    },
+    {
+      "id": "foxstweaks:large_gray_toolbox",
+      "required": false
+    },
+    {
+      "id": "foxstweaks:large_light_gray_toolbox",
+      "required": false
+    },
+    {
+      "id": "foxstweaks:large_cyan_toolbox",
+      "required": false
+    },
+    {
+      "id": "foxstweaks:large_purple_toolbox",
+      "required": false
+    },
+    {
+      "id": "foxstweaks:large_blue_toolbox",
+      "required": false
+    },
+    {
+      "id": "foxstweaks:large_brown_toolbox",
+      "required": false
+    },
+    {
+      "id": "foxstweaks:large_green_toolbox",
+      "required": false
+    },
+    {
+      "id": "foxstweaks:large_red_toolbox",
+      "required": false
+    },
+    {
       "id": "foxstweaks:large_toolbox",
       "required": false
     }

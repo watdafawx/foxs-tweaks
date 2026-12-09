@@ -20,6 +20,7 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.RecipeSerializer;
@@ -33,7 +34,7 @@ import net.neoforged.neoforge.items.IItemHandler;
  * an {@link IItemHandler} (8 compartments of 4 stacks, laid out exactly like ours), so this reads it through that interface
  * and through the component's own codec for the filters, with no Create import. Compartment {@code i} of the old box becomes
  * compartment {@code i} of the new one; the other eight start empty. Hotbar links are not carried (they point at a block
- * position, which a crafted item does not have).
+ * position, which a crafted item does not have). The result takes the old box's colour.
  */
 public class LargeToolboxUpgradeRecipe extends ShapedRecipe {
     private static final ResourceLocation CREATE_INVENTORY = ResourceLocation.parse("create:toolbox_inventory");
@@ -71,6 +72,11 @@ public class LargeToolboxUpgradeRecipe extends ShapedRecipe {
             var contents = contentsOf(old, registries);
             if (contents == null)
                 continue;
+            // The box keeps the old one's colour (create:<colour>_toolbox).
+            String path = BuiltInRegistries.ITEM.getKey(old.getItem()).getPath();
+            DyeColor color = path.endsWith("_toolbox") ? DyeColor.byName(path.substring(0, path.length() - "_toolbox".length()), null) : null;
+            if (color != null)
+                result = new ItemStack(LargeToolbox.item(color));
             result.set(LargeToolbox.CONTENTS.get(), contents);
             var name = old.get(DataComponents.CUSTOM_NAME);
             if (name != null)

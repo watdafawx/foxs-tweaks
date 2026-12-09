@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "foxstweaks:block/large_toolbox_gray"
+    },
+    "facing=east": {
+      "model": "foxstweaks:block/large_toolbox_gray",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "foxstweaks:block/large_toolbox_gray",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "foxstweaks:block/large_toolbox_gray",
+      "y": 270
+    }
+  }
+}

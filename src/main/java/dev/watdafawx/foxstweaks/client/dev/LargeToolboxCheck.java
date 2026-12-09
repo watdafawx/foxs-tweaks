@@ -339,6 +339,24 @@ public final class LargeToolboxCheck {
             }).join();
         });
 
+        // All 16 colours in a row, and the dyeing recipe.
+        add(5, () -> {
+            var server = Minecraft.getInstance().getSingleplayerServer();
+            server.submit(() -> {
+                ServerLevel level = server.overworld();
+                int x = -8;
+                for (var color : net.minecraft.world.item.DyeColor.values()) {
+                    var pos = new BlockPos(x++, -60, 0);
+                    level.setBlockAndUpdate(pos, LargeToolbox.block(color).defaultBlockState().setValue(HorizontalDirectionalBlock.FACING, Direction.SOUTH));
+                    check("colour " + color.getName() + " places a box", level.getBlockEntity(pos) instanceof LargeToolboxBlockEntity be
+                            && be.getBlockState().getBlock() == LargeToolbox.block(color)
+                            && be.toStack().is(LargeToolbox.item(color)), String.valueOf(level.getBlockState(pos)));
+                }
+                dyeing(level);
+            }).join();
+        });
+        add(30, () -> shot(Minecraft.getInstance(), "toolbox-8b-colours.png"));
+
         // Create's own toolbox GUI for a side-by-side comparison of the two screens.
         add(5, () -> {
             var server = Minecraft.getInstance().getSingleplayerServer();
@@ -404,7 +422,7 @@ public final class LargeToolboxCheck {
         check("it is the carry-over recipe type", found.get().value().getSerializer() == LargeToolbox.UPGRADE_SERIALIZER.get(),
                 String.valueOf(found.get().value().getSerializer()));
         ItemStack result = found.get().value().assemble(input, level.registryAccess());
-        check("recipe result is the Large Toolbox", result.is(LargeToolbox.ITEM.get()), String.valueOf(result));
+        check("recipe result is the Large Toolbox in the old colour", result.is(LargeToolbox.item(net.minecraft.world.item.DyeColor.BROWN)), String.valueOf(result));
         var contents = result.get(LargeToolbox.CONTENTS.get());
         check("result carries the old contents", contents != null, "none");
         if (contents == null)
@@ -415,6 +433,24 @@ public final class LargeToolboxCheck {
         check("carry-over: dirt compartment", inv.totalCount(1) == 10 && inv.filter(1).is(Items.DIRT), "c1=" + inv.totalCount(1));
         check("carry-over: last old compartment", inv.totalCount(7) == 3 && inv.filter(7).is(Items.STICK), "c7=" + inv.totalCount(7));
         check("carry-over: new compartments empty", inv.totalCount(8) == 0 && inv.filter(8).isEmpty(), "c8=" + inv.totalCount(8));
+    }
+
+    /** A box plus a dye comes back recoloured with its contents; the same colour, or a second dye, does not match. */
+    private static void dyeing(ServerLevel level) {
+        var box = (LargeToolboxBlockEntity) level.getBlockEntity(BOX);
+        ItemStack stack = box.toStack();
+        ItemStack red = new ItemStack(Items.RED_DYE);
+        var input = net.minecraft.world.item.crafting.CraftingInput.of(2, 1, java.util.List.of(stack, red));
+        var found = level.getRecipeManager().getRecipeFor(net.minecraft.world.item.crafting.RecipeType.CRAFTING, input, level);
+        check("dyeing recipe matches box + dye", found.isPresent() && found.get().value().getSerializer() == LargeToolbox.DYEING_SERIALIZER.get(), "no recipe");
+        if (found.isEmpty())
+            return;
+        ItemStack result = found.get().value().assemble(input, level.registryAccess());
+        check("dyed box is red", result.is(LargeToolbox.item(net.minecraft.world.item.DyeColor.RED)), String.valueOf(result));
+        var contents = result.get(LargeToolbox.CONTENTS.get());
+        check("dyed box keeps the contents", contents != null && contents.equals(stack.get(LargeToolbox.CONTENTS.get())), String.valueOf(contents));
+        var same = net.minecraft.world.item.crafting.CraftingInput.of(2, 1, java.util.List.of(stack, new ItemStack(Items.BLACK_DYE)));
+        check("same colour does not match", level.getRecipeManager().getRecipeFor(net.minecraft.world.item.crafting.RecipeType.CRAFTING, same, level).isEmpty(), "matched");
     }
 
     /** Like a player dropping the stack into an empty compartment: the first insert sets the filter, the rest follows. */

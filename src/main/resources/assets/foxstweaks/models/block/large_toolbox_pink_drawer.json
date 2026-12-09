@@ -1,0 +1,6 @@
+{
+  "parent": "create:block/toolbox/drawer",
+  "textures": {
+    "0": "create:block/toolbox/pink"
+  }
+}

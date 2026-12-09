@@ -25,7 +25,7 @@ fields are hard-coded or package-private. Rules that are easy to break:
   CLIENT config `toolbox.largeToolboxRows`.
 - **Look and feel:** panel/button/slot art is drawn from Create's own textures (`ToolboxGui`), window geometry is Create's
   (30px left margin, shifted 11px left). The block body is `create:block/toolbox/block`; the lid and two drawers are standalone
-  models (`foxstweaks:block/large_toolbox_lid`/`_drawer`, black texture) drawn by `LargeToolboxRenderer`, registered through
+  models (`foxstweaks:block/large_toolbox_<colour>_lid`/`_drawer`) drawn by `LargeToolboxRenderer`, registered through
   `ModelEvent.RegisterAdditional`, with Create's pivots (lid 135 degrees about (0,6/16,12/16), drawers out .175/.35). The item model is
   `create:block/toolbox/item`. `LargeToolboxScreen#renderToolbox` draws the same three models as the 3D preview beside the panel.
 - **Open state:** the menu calls `box.openStart()` / `openStop()` on the **server** only; the count is sent as block event 1 and
@@ -48,11 +48,18 @@ fields are hard-coded or package-private. Rules that are easy to break:
   subclass registered in `LargeToolbox.RECIPE_SERIALIZERS`), whose `assemble` copies the grid toolbox's contents and custom name
   into the result. It reads Create's `create:toolbox_inventory` component by registry id: the value is an `IItemHandler` (slots
   line up one to one with ours, compartment i to i, the other eight empty) and the filters of empty compartments come from the
-  component's own codec (`filters` list). No Create import. Hotbar links are not carried.
+  component's own codec (`filters` list). No Create import. Hotbar links are not carried. The result takes the old box's colour
+  (item id `create:<colour>_toolbox`).
+- **Colours:** all 16 dye colours, one block + item each (`LargeToolbox.block/item(DyeColor)`, `LargeToolboxBlock#color`, codec
+  carries it). Black keeps the 1.114.0 id `large_toolbox`; the rest are `large_<colour>_toolbox`. One block entity type is valid for
+  all; code needing "a box" must not assume `LargeToolbox.BLOCK` (that is only the black one). Per colour resources (blockstate,
+  item model, `block/large_toolbox_<colour>[_lid|_drawer]`, loot table, axe tag, lang) were generated from a script; textures are
+  Create's `create:block/toolbox/<colour>`. `foxstweaks:large_toolbox_dyeing` (`LargeToolboxDyeingRecipe`, a `CustomRecipe`): box +
+  one dye of another colour = same box recoloured, components kept.
 
 Dev check: `build.bat runLargeToolboxCheck` (game dir `run-create/`, needs the Create jar in `run-create/mods`; **run it on rig**)
 fills a box, animates it open and shut, opens the real screen, scrolls the page, toggles to rows, clicks and shift-clicks,
-round-trips the item to a placed copy, equips a hotbar slot and checks top-up, opens the wheel, unlinks. Writes
+round-trips the item to a placed copy, places all 16 colours and tests the dyeing recipe (`toolbox-8b-colours.png`), equips a hotbar slot and checks top-up, opens the wheel, unlinks. Writes
 `run-create/foxstweaks-largetoolbox-check.txt` and `screenshots/toolbox-*.png`. Current state: all PASS. Not covered: the
 dispose-all button, the equip payloads from a real wheel click, and a run without Create (`@EventBusSubscriber`-free by design but
 not yet launched that way).

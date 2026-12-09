@@ -4,11 +4,13 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import com.mojang.serialization.MapCodec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
@@ -39,7 +41,9 @@ import net.neoforged.neoforge.common.util.FakePlayer;
  * needs Create's assets but none of its classes.
  */
 public class LargeToolboxBlock extends BaseEntityBlock implements SimpleWaterloggedBlock {
-    public static final MapCodec<LargeToolboxBlock> CODEC = simpleCodec(LargeToolboxBlock::new);
+    public static final MapCodec<LargeToolboxBlock> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
+            DyeColor.CODEC.fieldOf("color").forGetter(LargeToolboxBlock::color),
+            propertiesCodec()).apply(i, LargeToolboxBlock::new));
 
     // The assembled model spans x 1..15, y 0..11, z 3..12 facing north; the others are that turned about the block centre.
     private static final VoxelShape NORTH = Block.box(1, 0, 3, 15, 11, 12);
@@ -47,11 +51,18 @@ public class LargeToolboxBlock extends BaseEntityBlock implements SimpleWaterlog
     private static final VoxelShape EAST = Block.box(4, 0, 1, 13, 11, 15);
     private static final VoxelShape WEST = Block.box(3, 0, 1, 12, 11, 15);
 
-    public LargeToolboxBlock(Properties properties) {
+    private final DyeColor color;
+
+    public LargeToolboxBlock(DyeColor color, Properties properties) {
         super(properties);
+        this.color = color;
         registerDefaultState(stateDefinition.any()
                 .setValue(HorizontalDirectionalBlock.FACING, Direction.NORTH)
                 .setValue(BlockStateProperties.WATERLOGGED, false));
+    }
+
+    public DyeColor color() {
+        return color;
     }
 
     @Override

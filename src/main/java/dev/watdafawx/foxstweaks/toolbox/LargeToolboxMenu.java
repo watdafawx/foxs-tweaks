@@ -92,7 +92,7 @@ public class LargeToolboxMenu extends AbstractContainerMenu {
     public boolean stillValid(@NotNull Player player) {
         if (box.getLevel() == null)
             return false;
-        return stillValid(ContainerLevelAccess.create(box.getLevel(), box.getBlockPos()), player, LargeToolbox.BLOCK.get());
+        return stillValid(ContainerLevelAccess.create(box.getLevel(), box.getBlockPos()), player, box.getBlockState().getBlock());
     }
 
     @Override

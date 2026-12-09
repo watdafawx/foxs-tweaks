@@ -176,7 +176,7 @@ quality-of-life features sharing a jar, among them:
     [Data Workbench](docs/agents/data-workbench.md#data-workbench-datawb-clientdataworkbenchscreen).
 
 32. **Large Toolbox** - `toolbox/*`, `client/toolbox/*`: a Create-Toolbox lookalike block with 16 compartments, a circle/rows
-    view toggle, an opening lid and drawers, and Create's hotbar equip. Only exists when Create is loaded. See
+    view toggle, an opening lid and drawers, and Create's hotbar equip, in all 16 Create colours. Only exists when Create is loaded. See
     [Large Toolbox](docs/agents/large-toolbox.md).
 
 **Every parent mod is optional.** The mod must load and behave correctly with either, both, or

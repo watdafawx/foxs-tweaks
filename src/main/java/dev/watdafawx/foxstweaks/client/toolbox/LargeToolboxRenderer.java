@@ -16,6 +16,7 @@ import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.client.resources.model.ModelResourceLocation;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -24,8 +25,14 @@ import net.minecraft.world.level.block.state.BlockState;
  * model. Same pivot points and amounts as Create's {@code ToolboxRenderer}, so it opens the way Create's toolbox does.
  */
 public class LargeToolboxRenderer implements BlockEntityRenderer<LargeToolboxBlockEntity> {
-    public static final ModelResourceLocation LID = standalone("block/large_toolbox_lid");
-    public static final ModelResourceLocation DRAWER = standalone("block/large_toolbox_drawer");
+    /** Each colour has its own lid and drawer model ({@code block/large_toolbox_<colour>_lid|_drawer}), only the texture differs. */
+    public static ModelResourceLocation lid(DyeColor color) {
+        return standalone("block/large_toolbox_" + color.getName() + "_lid");
+    }
+
+    public static ModelResourceLocation drawer(DyeColor color) {
+        return standalone("block/large_toolbox_" + color.getName() + "_drawer");
+    }
 
     public LargeToolboxRenderer(BlockEntityRendererProvider.Context context) {
     }
@@ -37,8 +44,9 @@ public class LargeToolboxRenderer implements BlockEntityRenderer<LargeToolboxBlo
     @Override
     public void render(LargeToolboxBlockEntity box, float partialTick, PoseStack pose, MultiBufferSource buffers, int light, int overlay) {
         BlockState state = box.getBlockState();
-        if (!(state.getBlock() instanceof LargeToolboxBlock))
+        if (!(state.getBlock() instanceof LargeToolboxBlock block))
             return;
+        DyeColor color = block.color();
         Direction facing = state.getValue(HorizontalDirectionalBlock.FACING).getOpposite();
         float lid = box.lid(partialTick);
         float drawers = box.drawers(partialTick);
@@ -51,14 +59,14 @@ public class LargeToolboxRenderer implements BlockEntityRenderer<LargeToolboxBlo
         pose.translate(0, 6 / 16f, 12 / 16f);
         pose.mulPose(Axis.XP.rotationDegrees(135 * lid));
         pose.translate(0, -6 / 16f, -12 / 16f);
-        draw(pose, consumer, state, models.getModel(LID), light, overlay);
+        draw(pose, consumer, state, models.getModel(lid(color)), light, overlay);
         pose.popPose();
 
         for (int offset = 0; offset <= 1; offset++) {
             pose.pushPose();
             center(pose, facing);
             pose.translate(0, offset / 8f, -drawers * .175f * (2 - offset));
-            draw(pose, consumer, state, models.getModel(DRAWER), light, overlay);
+            draw(pose, consumer, state, models.getModel(drawer(color)), light, overlay);
             pose.popPose();
         }
     }

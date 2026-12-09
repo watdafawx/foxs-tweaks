@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.115.0
+
+- **Large Toolbox now comes in all 16 colours**, the same ones as Create's toolboxes, with matching lid and drawers, item and creative tab entries.
+  - Upgrading a coloured Create toolbox gives the Large Toolbox in the **same colour** (contents still carried over).
+  - **Recolour with a dye:** a Large Toolbox plus one dye in the crafting grid gives the box in that colour, everything inside kept.
+  - Boxes from 1.114.0 are unchanged: the original black one keeps its id.
+
 ## 1.114.0
 
 - **New: Large Toolbox** (needs Create). A copy of Create's Toolbox with **16 compartments** instead of 8, so one box does the work of two. It looks and opens like Create's: the same black-and-brass box with a lid and drawers that open, the same GUI with a 3D box beside it, the same four-stacks-per-compartment filters and hotbar equip.

@@ -49,8 +49,10 @@ public final class LargeToolboxClient {
         modBus.addListener((net.neoforged.neoforge.client.event.EntityRenderersEvent.RegisterRenderers e) ->
                 e.registerBlockEntityRenderer(LargeToolbox.BLOCK_ENTITY.get(), LargeToolboxRenderer::new));
         modBus.addListener((net.neoforged.neoforge.client.event.ModelEvent.RegisterAdditional e) -> {
-            e.register(LargeToolboxRenderer.LID);
-            e.register(LargeToolboxRenderer.DRAWER);
+            for (var color : net.minecraft.world.item.DyeColor.values()) {
+                e.register(LargeToolboxRenderer.lid(color));
+                e.register(LargeToolboxRenderer.drawer(color));
+            }
         });
         modBus.addListener((RegisterGuiLayersEvent e) -> e.registerAbove(VanillaGuiLayers.HOTBAR,
                 ResourceLocation.fromNamespaceAndPath(FoxsTweaks.MODID, "toolbox_links"), LargeToolboxClient::renderMarkers));
