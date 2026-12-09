@@ -5,19 +5,19 @@
       "modid": "create"
     }
   ],
-  "type": "minecraft:crafting_shaped",
+  "type": "foxstweaks:large_toolbox_upgrade",
   "category": "misc",
   "pattern": [
-    "BSB",
-    "STS",
-    "BSB"
+    "BCB",
+    "CTC",
+    "BCB"
   ],
   "key": {
     "B": {
       "item": "create:brass_ingot"
     },
-    "S": {
-      "item": "minecraft:shulker_shell"
+    "C": {
+      "item": "create:brass_casing"
     },
     "T": {
       "tag": "create:toolboxes"

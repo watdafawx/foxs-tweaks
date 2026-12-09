@@ -5,7 +5,7 @@
 - **New: Large Toolbox** (needs Create). A copy of Create's Toolbox with **16 compartments** instead of 8, so one box does the work of two. It looks and opens like Create's: the same black-and-brass box with a lid and drawers that open, the same GUI with a 3D box beside it, the same four-stacks-per-compartment filters and hotbar equip.
   - A button at the bottom left of the GUI switches between **Circle** (Create's ring of eight, scroll or use the arrows to turn to the next page) and **Rows** (all 16 at once in two rows). Your choice is remembered (setting `Toolbox > Large toolbox rows`).
   - Equip works as in Create: linked hotbar slots stay topped up from the box within 10 blocks. A hold-to-open **Large Toolbox wheel** key (unbound by default, under Fox's Tweaks controls) opens a wheel for the nearest box; gold outlines on the hotbar show linked slots.
-  - Punching the box picks it up with everything inside. Recipe: brass ingots, shulker shells and any Create toolbox.
+  - Punching the box picks it up with everything inside. Recipe: any Create toolbox in the middle, brass ingots in the corners and brass casings on the sides. **Crafting it carries over everything in the old toolbox** (and its custom name) into the first eight compartments; the other eight start empty.
 
 ## 1.113.0
 

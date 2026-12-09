@@ -37,6 +37,8 @@ public final class LargeToolbox {
     public static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES = DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, FoxsTweaks.MODID);
     public static final DeferredRegister<MenuType<?>> MENUS = DeferredRegister.create(Registries.MENU, FoxsTweaks.MODID);
     public static final DeferredRegister<DataComponentType<?>> COMPONENTS = DeferredRegister.create(Registries.DATA_COMPONENT_TYPE, FoxsTweaks.MODID);
+    public static final DeferredRegister<net.minecraft.world.item.crafting.RecipeSerializer<?>> RECIPE_SERIALIZERS =
+            DeferredRegister.create(Registries.RECIPE_SERIALIZER, FoxsTweaks.MODID);
     public static final DeferredRegister<AttachmentType<?>> ATTACHMENTS = DeferredRegister.create(NeoForgeRegistries.ATTACHMENT_TYPES, FoxsTweaks.MODID);
 
     public static final DeferredBlock<LargeToolboxBlock> BLOCK = BLOCKS.register("large_toolbox", () -> new LargeToolboxBlock(
@@ -58,6 +60,10 @@ public final class LargeToolbox {
                     .cacheEncoding()
                     .build());
 
+    /** The shaped recipe that carries a Create toolbox's contents into the result. */
+    public static final DeferredHolder<net.minecraft.world.item.crafting.RecipeSerializer<?>, net.minecraft.world.item.crafting.RecipeSerializer<LargeToolboxUpgradeRecipe>> UPGRADE_SERIALIZER =
+            RECIPE_SERIALIZERS.register("large_toolbox_upgrade", () -> LargeToolboxUpgradeRecipe.SERIALIZER);
+
     /** Hotbar slots tied to compartments; synced to the owner (and trackers), kept through death. */
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<LargeToolboxLinks>> LINKS = ATTACHMENTS.register("toolbox_links",
             () -> AttachmentType.builder(() -> LargeToolboxLinks.EMPTY)
@@ -75,6 +81,7 @@ public final class LargeToolbox {
         BLOCK_ENTITIES.register(modBus);
         MENUS.register(modBus);
         COMPONENTS.register(modBus);
+        RECIPE_SERIALIZERS.register(modBus);
         ATTACHMENTS.register(modBus);
 
         modBus.addListener(LargeToolboxNetwork::register);

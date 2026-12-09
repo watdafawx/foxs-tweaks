@@ -43,8 +43,12 @@ fields are hard-coded or package-private. Rules that are easy to break:
 - **Equip wheel:** `LargeToolboxWheel`, opened by the hold key `key.foxstweaks.large_toolbox_wheel` (unbound by default) for the
   nearest box in range: 8 compartments per page, scroll turns the page, release/click picks, centre unlinks, number keys change
   the hotbar slot. The HUD (`LargeToolboxClient#renderMarkers`) outlines linked hotbar slots, grey when out of range.
-- **Recipe:** shaped `BSB/STS/BSB`, B = brass ingot, S = shulker shell, T = any Create toolbox (`create:toolboxes`), behind a
-  `mod_loaded create` condition. It does not carry the old toolbox's contents over (possible follow-up).
+- **Recipe:** shaped `BCB/CTC/BCB`, B = brass ingot, C = brass casing, T = any Create toolbox (`create:toolboxes`), behind a
+  `mod_loaded create` condition. Its type is `foxstweaks:large_toolbox_upgrade` (`LargeToolboxUpgradeRecipe`, a `ShapedRecipe`
+  subclass registered in `LargeToolbox.RECIPE_SERIALIZERS`), whose `assemble` copies the grid toolbox's contents and custom name
+  into the result. It reads Create's `create:toolbox_inventory` component by registry id: the value is an `IItemHandler` (slots
+  line up one to one with ours, compartment i to i, the other eight empty) and the filters of empty compartments come from the
+  component's own codec (`filters` list). No Create import. Hotbar links are not carried.
 
 Dev check: `build.bat runLargeToolboxCheck` (game dir `run-create/`, needs the Create jar in `run-create/mods`; **run it on rig**)
 fills a box, animates it open and shut, opens the real screen, scrolls the page, toggles to rows, clicks and shift-clicks,

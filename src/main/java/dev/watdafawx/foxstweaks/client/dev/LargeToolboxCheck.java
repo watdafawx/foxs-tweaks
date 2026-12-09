@@ -348,6 +348,7 @@ public final class LargeToolboxCheck {
                 BlockPos pos = new BlockPos(2, -60, 3);
                 var create = net.minecraft.core.registries.BuiltInRegistries.BLOCK.get(net.minecraft.resources.ResourceLocation.parse("create:brown_toolbox"));
                 level.setBlockAndUpdate(pos, create.defaultBlockState().setValue(HorizontalDirectionalBlock.FACING, Direction.SOUTH));
+                upgradeRecipe(level, pos);
                 level.getBlockState(pos).useWithoutItem(level, player, new net.minecraft.world.phys.BlockHitResult(
                         net.minecraft.world.phys.Vec3.atCenterOf(pos), Direction.UP, pos, false));
             }).join();
@@ -375,6 +376,45 @@ public final class LargeToolboxCheck {
         });
 
         add(10, LargeToolboxCheck::finish);
+    }
+
+    /** The crafting recipe: a Create toolbox with items in it goes in, a Large Toolbox with the same items comes out. */
+    private static void upgradeRecipe(ServerLevel level, BlockPos pos) {
+        var handler = level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK, pos, null);
+        check("create toolbox exposes an item handler", handler != null, "null");
+        if (handler == null)
+            return;
+        handler.insertItem(0, new ItemStack(Items.COBBLESTONE, 64), false);
+        handler.insertItem(1, new ItemStack(Items.COBBLESTONE, 36), false);
+        handler.insertItem(4, new ItemStack(Items.DIRT, 10), false);
+        handler.insertItem(28, new ItemStack(Items.STICK, 3), false);
+
+        var be = level.getBlockEntity(pos);
+        ItemStack old = new ItemStack(level.getBlockState(pos).getBlock().asItem());
+        old.applyComponents(be.collectComponents());
+
+        var item = (java.util.function.Function<String, ItemStack>) id -> new ItemStack(
+                net.minecraft.core.registries.BuiltInRegistries.ITEM.get(net.minecraft.resources.ResourceLocation.parse(id)));
+        ItemStack b = item.apply("create:brass_ingot"), c = item.apply("create:brass_casing");
+        var input = net.minecraft.world.item.crafting.CraftingInput.of(3, 3, java.util.List.of(b, c, b, c, old, c, b, c, b));
+        var found = level.getRecipeManager().getRecipeFor(net.minecraft.world.item.crafting.RecipeType.CRAFTING, input, level);
+        check("upgrade recipe matches brass + casing + Create toolbox", found.isPresent(), "no recipe");
+        if (found.isEmpty())
+            return;
+        check("it is the carry-over recipe type", found.get().value().getSerializer() == LargeToolbox.UPGRADE_SERIALIZER.get(),
+                String.valueOf(found.get().value().getSerializer()));
+        ItemStack result = found.get().value().assemble(input, level.registryAccess());
+        check("recipe result is the Large Toolbox", result.is(LargeToolbox.ITEM.get()), String.valueOf(result));
+        var contents = result.get(LargeToolbox.CONTENTS.get());
+        check("result carries the old contents", contents != null, "none");
+        if (contents == null)
+            return;
+        var inv = new LargeToolboxInventory(null);
+        contents.applyTo(inv);
+        check("carry-over: cobblestone compartment", inv.totalCount(0) == 100 && inv.filter(0).is(Items.COBBLESTONE), "c0=" + inv.totalCount(0));
+        check("carry-over: dirt compartment", inv.totalCount(1) == 10 && inv.filter(1).is(Items.DIRT), "c1=" + inv.totalCount(1));
+        check("carry-over: last old compartment", inv.totalCount(7) == 3 && inv.filter(7).is(Items.STICK), "c7=" + inv.totalCount(7));
+        check("carry-over: new compartments empty", inv.totalCount(8) == 0 && inv.filter(8).isEmpty(), "c8=" + inv.totalCount(8));
     }
 
     /** Like a player dropping the stack into an empty compartment: the first insert sets the filter, the rest follows. */
