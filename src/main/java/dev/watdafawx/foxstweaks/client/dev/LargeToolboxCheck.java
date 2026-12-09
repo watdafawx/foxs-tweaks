@@ -78,7 +78,7 @@ public final class LargeToolboxCheck {
                 ServerPlayer player = server.getPlayerList().getPlayers().getFirst();
                 player.teleportTo(level, 0.5, -60.0, 7.5, 180.0F, 25.0F);
                 level.setBlockAndUpdate(BOX, LargeToolbox.BLOCK.get().defaultBlockState()
-                        .setValue(HorizontalDirectionalBlock.FACING, Direction.SOUTH));
+                        .setValue(HorizontalDirectionalBlock.FACING, Direction.EAST));
                 var box = (LargeToolboxBlockEntity) level.getBlockEntity(BOX);
                 check("box block entity exists", box != null, "null");
                 if (box == null)

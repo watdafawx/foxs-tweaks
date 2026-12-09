@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.115.1
+
+- **Fix: the Large Toolbox GUI preview came apart** when the placed box did not face south: the body turned with the box while the lid and drawers did not, so the lid floated off a squashed body. The preview now always draws the three parts the same way round.
+
 ## 1.115.0
 
 - **Large Toolbox now comes in all 16 colours**, the same ones as Create's toolboxes, with matching lid and drawers, item and creative tab entries.

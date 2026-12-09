@@ -190,7 +190,9 @@ public class LargeToolboxScreen extends AbstractContainerScreen<LargeToolboxMenu
         int light = LightTexture.FULL_BRIGHT;
         int overlay = OverlayTexture.NO_OVERLAY;
 
-        var body = minecraft.getBlockRenderer().getBlockModel(state);
+        // The lid and drawers are the same models whatever the box's facing; the body must be too. A placed box's blockstate
+        // turns the body to its facing, which left the lid and drawers pointing the wrong way against it.
+        var body = minecraft.getBlockRenderer().getBlockModel(state.setValue(net.minecraft.world.level.block.HorizontalDirectionalBlock.FACING, net.minecraft.core.Direction.SOUTH));
         modelRenderer.renderModel(pose.last(), consumer, state, body, 1f, 1f, 1f, light, overlay);
 
         pose.pushPose();
