@@ -623,6 +623,15 @@ neoForge {
             systemProperty 'foxstweaks.createHologramCheck', 'true'
         }
 
+        // Dev-only end-to-end check of the Large Toolbox (client/dev/LargeToolboxCheck): fills a box, opens the real screen,
+        // toggles views, clicks compartments, checks lid/drawer animation, item round-trip, equip and top-up, screenshots.
+        // Writes run-create/foxstweaks-largetoolbox-check.txt and quits. Needs Create in run-create/mods.
+        largeToolboxCheck {
+            client()
+            gameDirectory = file('run-create')
+            systemProperty 'foxstweaks.largeToolboxCheck', 'true'
+        }
+
         // Dev-only end-to-end check of the tag bus editor (client/dev/TagBusCheck): flat world, a Tag Storage Bus
         // and a Tag Export Bus on chests, types into the editor, drops an item, saves, checks the server part,
         // screenshots at GUI scale 2/3/4. Writes run-ae/foxstweaks-tagbus-check.txt and quits. Needs ExtendedAE,

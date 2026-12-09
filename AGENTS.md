@@ -34,6 +34,7 @@ keep feature detail out of this file.
 | Data Workbench | `datawb/`, `client/DataWorkbench*` | [data-workbench.md](docs/agents/data-workbench.md) |
 | Attribute Dial | `attribute/`, `client/AttributeDial*` | [attribute-dial.md](docs/agents/attribute-dial.md) |
 | Tick Monitor (Overview, Entities, Block Entities, Chunks, Locate/Tp highlight, Kill) | `entitymon/`, `mixin/ServerLevelEntityTime*`, `mixin/LevelBlockEntityTime*`, `client/EntityMonitor*`, `client/TickMonitorHighlight`, `client/dev/TickMonitorCheck` | [entity-monitor.md](docs/agents/entity-monitor.md) |
+| Large Toolbox (copy of Create's Toolbox: 16 compartments, circle/rows views, lid animation, hotbar equip wheel) | `toolbox/`, `client/toolbox/`, `client/dev/LargeToolboxCheck` | [large-toolbox.md](docs/agents/large-toolbox.md) |
 | Tag bus editor (ExtendedAE Tag Storage/Export Bus) | `client/tagbus/`, `mixin/ExtendedAeTagBusScreenMixin`, `client/compat/TagBus*`, `client/WorkbenchUi` | [tag-bus-editor.md](docs/agents/tag-bus-editor.md) |
 | Enchanting Infuser x Apothic Enchanting (infusion mode, stat sliders, JEI/EMI fill), Mekanism tools enchantable | `infuser/`, `compat/InfuserApoth*`, `client/infuser/`, `client/compat/Infuser*`, `mixin/Infuser*`, `mixin/MekanismEnchantable*`, `client/dev/InfuserCheck*` | [infuser-apothic.md](docs/agents/infuser-apothic.md) |
 
@@ -173,6 +174,10 @@ quality-of-life features sharing a jar, among them:
     soil status), edits its Botany Pots crop, lists and fixes seeds/plants with no pot crop (Missing tab), and browses/edits recipes (what scripts and datapacks changed, added or
     removed), lists broken recipe files with suggested fixes (Broken tab), writing KubeJS (default) or datapack files and reloading (or, with Auto off, reminding to /reload). See
     [Data Workbench](docs/agents/data-workbench.md#data-workbench-datawb-clientdataworkbenchscreen).
+
+32. **Large Toolbox** - `toolbox/*`, `client/toolbox/*`: a Create-Toolbox lookalike block with 16 compartments, a circle/rows
+    view toggle, an opening lid and drawers, and Create's hotbar equip. Only exists when Create is loaded. See
+    [Large Toolbox](docs/agents/large-toolbox.md).
 
 **Every parent mod is optional.** The mod must load and behave correctly with either, both, or
 neither installed. This is the single most important invariant in the codebase — see
@@ -346,7 +351,7 @@ overrides — widening only the parent makes *Minecraft itself* fail to recompil
 - **Solve-on-pickup requires the mod server-side.** `ResearchData.complete()` writes a
   server-authoritative data attachment and refuses anything that is not a `ServerPlayer`.
   Singleplayer runs an integrated server in-process, so a client-only install still works there.
-- The mod adds **no blocks and no entities**. It does add two craftable items with recipes (the Mob & Chunk
+- The mod adds **no entities** and one block, the Large Toolbox, registered only when Create is loaded. It does add two craftable items with recipes (the Mob & Chunk
   Loader dummy and the Hologram Wand) and ships some data: the
   `foxstweaks:overworld_copy` dimension (datapack, behind the `overworldCopy` load condition), the two
   Curios slot definitions (behind `neoforge:mod_loaded`), and the stale-mixin guard. Config is `COMMON`

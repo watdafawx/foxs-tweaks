@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.114.0
+
+- **New: Large Toolbox** (needs Create). A copy of Create's Toolbox with **16 compartments** instead of 8, so one box does the work of two. It looks and opens like Create's: the same black-and-brass box with a lid and drawers that open, the same GUI with a 3D box beside it, the same four-stacks-per-compartment filters and hotbar equip.
+  - A button at the bottom left of the GUI switches between **Circle** (Create's ring of eight, scroll or use the arrows to turn to the next page) and **Rows** (all 16 at once in two rows). Your choice is remembered (setting `Toolbox > Large toolbox rows`).
+  - Equip works as in Create: linked hotbar slots stay topped up from the box within 10 blocks. A hold-to-open **Large Toolbox wheel** key (unbound by default, under Fox's Tweaks controls) opens a wheel for the nearest box; gold outlines on the hotbar show linked slots.
+  - Punching the box picks it up with everything inside. Recipe: brass ingots, shulker shells and any Create toolbox.
+
 ## 1.113.0
 
 - **All settings in the hologram editor now has tabs** down the right edge of the screen, so you see one group of settings at a time. The tabs are always there: with All settings folded they are a slim strip, a click on a tab opens the settings on it, and a click on the open tab folds them again. The top bar's "All settings" button is gone, the tabs replace it:

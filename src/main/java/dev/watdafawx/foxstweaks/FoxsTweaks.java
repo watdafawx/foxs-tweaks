@@ -41,6 +41,7 @@ public class FoxsTweaks {
     public FoxsTweaks(IEventBus modBus, ModContainer container) {
         container.registerConfig(ModConfig.Type.COMMON, Config.SPEC);
         container.registerConfig(ModConfig.Type.SERVER, ServerConfig.SPEC);
+        container.registerConfig(ModConfig.Type.CLIENT, ClientConfig.SPEC);
 
         // Registered unconditionally - an unused optional channel costs nothing, and both the
         // Point Blank printer and TACZ's gunsmith table may want to send on it.
@@ -93,6 +94,10 @@ public class FoxsTweaks {
         // ME Variant Crafter (AE2 block-variant autocrafting). Only loads AE2 classes when AE2 is installed.
         if (ModList.get().isLoaded("ae2"))
             dev.watdafawx.foxstweaks.ae2variant.Ae2VariantIntegration.init(modBus);
+
+        // Large Toolbox: Create's toolbox with sixteen compartments and a circle/rows screen. Needs Create's art; imports none of its classes.
+        if (ModList.get().isLoaded("create"))
+            dev.watdafawx.foxstweaks.toolbox.LargeToolbox.init(modBus);
 
         // Create contraption holograms (auto-capture on assemble, live transform, bake on disassemble).
         if (ModList.get().isLoaded("create"))
@@ -208,6 +213,9 @@ public class FoxsTweaks {
 
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.createHologramCheck") && ModList.get().isLoaded("create"))
             dev.watdafawx.foxstweaks.client.dev.CreateHologramCheck.install();
+
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.largeToolboxCheck") && ModList.get().isLoaded("create"))
+            dev.watdafawx.foxstweaks.client.dev.LargeToolboxCheck.install();
 
         // Dev-only end-to-end check of holograms; `build.bat runHologramCheck` sets the property.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramCheck"))

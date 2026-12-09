@@ -423,5 +423,18 @@
   "foxstweaks.tagbus.problem.missingTerm": "Missing a term after '%s'",
   "foxstweaks.tagbus.problem.emptyParens": "Empty parentheses",
   "foxstweaks.tagbus.problem.unknown": "No tag or id '%s' in this game: it matches nothing",
-  "foxstweaks.tagbus.problem.noMatch": "'%s' matches nothing in this game"
+  "foxstweaks.tagbus.problem.noMatch": "'%s' matches nothing in this game",
+  "block.foxstweaks.large_toolbox": "Large Toolbox",
+  "key.foxstweaks.large_toolbox_wheel": "Large Toolbox Wheel",
+  "foxstweaks.toolbox.view_rows": "Show as rows",
+  "foxstweaks.toolbox.view_circle": "Show as circle",
+  "foxstweaks.toolbox.page_hint": "Scroll to turn the page",
+  "foxstweaks.toolbox.empty_compartment": "Empty - click to free this compartment",
+  "foxstweaks.toolbox.none_nearby": "No Large Toolbox within reach",
+  "foxstweaks.toolbox.wheel_page": "Page %s/%s",
+  "foxstweaks.toolbox.wheel_slot": "Hotbar slot %s",
+  "foxstweaks.toolbox.wheel_unlink": "Click: unlink",
+  "foxstweaks.toolbox.wheel_count": "%s in stock",
+  "foxstweaks.configuration.toolbox": "Toolbox",
+  "foxstweaks.configuration.largeToolboxRows": "Large Toolbox: rows instead of circle"
 }

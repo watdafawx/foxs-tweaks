@@ -1,0 +1,30 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "create"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "BSB",
+    "STS",
+    "BSB"
+  ],
+  "key": {
+    "B": {
+      "item": "create:brass_ingot"
+    },
+    "S": {
+      "item": "minecraft:shulker_shell"
+    },
+    "T": {
+      "tag": "create:toolboxes"
+    }
+  },
+  "result": {
+    "id": "foxstweaks:large_toolbox",
+    "count": 1
+  }
+}
