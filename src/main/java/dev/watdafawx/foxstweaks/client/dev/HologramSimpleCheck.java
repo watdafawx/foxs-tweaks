@@ -274,8 +274,8 @@ public final class HologramSimpleCheck {
                     want + " vs " + layers().get(0).props());
         });
         add(8, () -> shot("simple-s2-font.png"));
-        add(2, () -> click("All settings"));
-        add(6, () -> check("All settings opens the drawer", HologramCreatorScreen.devDrawerOpen(), "closed"));
+        add(2, () -> HologramCreatorScreen.devDrawer(true)); // flat drawer in this check: no tab rail to click
+        add(6, () -> check("the drawer opens", HologramCreatorScreen.devDrawerOpen(), "closed"));
         add(8, () -> shot("simple-s2-drawer.png"));
         add(2, () -> click("Tab: Board"));
         add(8, () -> shot("simple-s2-drawer-board.png"));

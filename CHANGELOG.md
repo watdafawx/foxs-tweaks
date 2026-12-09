@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.113.0
+
+- **All settings in the hologram editor now has tabs** down the right edge of the screen, so you see one group of settings at a time. The tabs are always there: with All settings folded they are a slim strip, a click on a tab opens the settings on it, and a click on the open tab folds them again. The top bar's "All settings" button is gone, the tabs replace it:
+  - Part: **Part** (what it is, Glow, Visible), **Pose** (size, stretch, place, crop, repeat), **Look** (looks, colour, effects, light), **Move** (motion, music). Groups use the same tabs; screen effects have no Look.
+  - The whole hologram has one tab, **Whole**: its page (placement, size, range, attach, path, music, reveal, bounds) fits on one screen.
+  - **Whole size and range from any part:** a small bar at the bottom centre, shown while All settings is open, holds the whole hologram's Size and Range, so they are one drag away whatever is selected. Click "Whole" to open its settings. It hides when the room is too narrow (GUI scale 3 and up), while the timeline is open, and on the whole hologram itself.
+  - A dot on a tab means something there is switched on. The open tab is remembered while you click through parts.
+  - The effect stack is under both Look and Move, next to the buttons that add to it.
+- **Less clutter inside the drawer:**
+  - LOOKS, CROP, REPEAT and EMITS LIGHT start folded.
+  - Stretch W/H/D sit under a "Stretch" heading you can fold. It starts open.
+  - The bottom bar hides while All settings is open (the timeline stays); only the small Whole size/range bar remains. The drawer now holds what only the bar had: the text box, "Change block/mob/picture/model/particle…" and "All styles".
+  - Screen effects no longer show a Glow button or react to G; they never used it.
+  - COLOUR shows only the mode, the current colour and the presets. Click the current colour for the wheel, hex, mix, hue, saturation and brightness in a popover beside the drawer (Esc or × closes it).
+  - Screen effects no longer show LOOKS, COLOUR or EFFECTS, which never changed them. Their own colour row gained a "…" button that opens the same popover for any colour.
+
 ## 1.112.3
 
 - Fixed Skybox openings flickering while walking or sprinting on the ground with View Bobbing enabled: the shader now reconstructs skybox rays and scene depth through the full inverse view-projection matrix (`InvViewProj`) so view bobbing, hurt-cam tilt, and TAA jitter stay locked to the depth buffer.

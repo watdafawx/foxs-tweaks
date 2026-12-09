@@ -98,11 +98,58 @@ public final class HologramCreatorScreen extends Screen {
 
     private enum Section { SHAPE, SIZE, CROP, PLACE, LOOKS, COLOUR, FX, MOTION, STACK, MUSIC, REVEAL, BOUNDS, REPEAT, ATTACH, PATH, LIGHT }
 
+    /** Collapsed sections survive closing the editor, like a designer's panel layout would. */
+    private static final Set<Section> collapsed = EnumSet.of(Section.LOOKS, Section.CROP, Section.REPEAT, Section.LIGHT);
+
+    /** The tabs of All settings. A part or group has PART..MOVE; the whole hologram has one page, WHOLE. */
+    private enum Tab {
+        PART("Part", "what it is",
+                "#########,#...#...#,#...#...#,#...#...#,#########,#...#...#,#...#...#,#...#...#,#########"),
+        POSE("Pose", "size, stretch, place",
+                "....#....,...###...,....#....,.#..#..#.,#########,.#..#..#.,....#....,...###...,....#...."),
+        LOOK("Look", "colour, effects, light",
+                "..#####..,.####..#.,#####...#,#####...#,#####...#,#####...#,#####...#,.####..#.,..#####.."),
+        MOVE("Move", "motion, music",
+                "..####...,.#....#.#,#......##,#.....###,#........,#.......#,#.......#,.#.....#.,..#####.."),
+        WHOLE("Whole", "size, range, placement, attach, path, music, reveal, bounds",
+                "..#####..,.#.....#.,#..###..#,#.#####.#,#.#####.#,#.#####.#,#..###..#,.#.....#.,..#####..");
+
+        final String label, holds;
+        /** A 9 × 9 pixel icon, rows split by commas. Font symbols for these come out tiny and uneven. */
+        final String[] icon;
+
+        Tab(String label, String holds, String icon) {
+            this.label = label;
+            this.holds = holds;
+            this.icon = icon.split(",");
+        }
+    }
+
     /**
-     * Collapsed sections survive closing the editor, like a designer's panel layout would. ATTACH and PATH only matter
-     * to a few holograms, so they start closed like REPEAT; their titles still say what is set (Attached, 3 pts).
+     * Width of the tab rail. It stays on the right edge of the screen: folded it is only the rail, open the drawer
+     * slides out to its left (clicking a tab opens, the open tab folds), so a tab is always in the same place.
      */
-    private static final Set<Section> collapsed = EnumSet.of(Section.PLACE, Section.CROP, Section.REPEAT, Section.ATTACH, Section.PATH, Section.LIGHT);
+    private static final int RAIL_W = 38, RAIL_H = 28;
+    /** The open tab, kept across selections and editor sessions. */
+    private static Tab partTab = Tab.PART;
+    /** Dev checks only: no rail, every tab's rows in one column, so a check reaches any control by scrolling. */
+    private static boolean flatDrawer = Boolean.getBoolean("foxstweaks.flatDrawer");
+
+    public static void devFlatDrawer(boolean flat) {
+        flatDrawer = flat;
+    }
+
+    private boolean railFits = true;
+
+    /** Dev checks: did the last frame's tab rail stay inside the drawer? */
+    public boolean devRailFits() {
+        return this.railFits;
+    }
+
+    /** Dev checks: the open tab of the selection's kind, "PART", "POSE" ... */
+    public String devTab() {
+        return partTab.name();
+    }
 
     /** One built-in look: an FX stack that replaces the layer's FX and keeps its motion. */
     private record BuiltinLook(String name, int c1, int c2, boolean stripes, List<HologramEffect> fx) {
@@ -350,6 +397,16 @@ public final class HologramCreatorScreen extends Screen {
     private int ctxAnchorX, ctxAnchorY, ctxX, ctxY, ctxW, ctxH;
     private int barMenuX, barMenuY, barMenuW, barMenuH;
     private boolean hexVisible;
+    /** The colour popover (wheel, hex, mix, HSV) beside the drawer; open until ×, Esc, its button again, or its control goes. */
+    private boolean colourPop;
+    /** What the popover edits, re-recorded every frame by the colour control that is drawn; null = none is. */
+    @Nullable private ColourTarget colourTarget;
+    private int colourPopX, colourPopY, colourPopW, colourPopH;
+    private static final int COLOUR_POP_W = 178;
+
+    /** @param effIdx the TINT/GRADIENT effect whose Mix the popover also edits, or -1 for a plain colour setting */
+    private record ColourTarget(int rgb, java.util.function.IntConsumer write, int effIdx, int anchorY) {
+    }
     /** The text layer's own text field, shown only while a text layer's shape section is on screen. */
     private EditBox textBox;
     private boolean textVisible;
@@ -821,6 +878,10 @@ public final class HologramCreatorScreen extends Screen {
         simpleDrawer = open;
     }
 
+    public static boolean devDrawerOpen() {
+        return simpleDrawer;
+    }
+
     /** Dev check: open or close the "What do you want to add?" cards. */
     public void devOpenAdd(boolean open) {
         this.addOpen = open;
@@ -891,10 +952,6 @@ public final class HologramCreatorScreen extends Screen {
         return out;
     }
 
-    public static boolean devDrawerOpen() {
-        return simpleDrawer;
-    }
-
     /** Dev checks: "looks", "fonts" or "" for the side panel that is open. */
     public String devSide() {
         return this.simpleLooks ? "looks" : this.simpleFonts ? "fonts" : "";
@@ -932,6 +989,7 @@ public final class HologramCreatorScreen extends Screen {
     private void renderSimple(GuiGraphics g, int mx, int my, float pt) {
         this.groupBoxShown = false;
         this.hexVisible = false;
+        this.colourTarget = null;
         this.textVisible = false;
         this.panelTop = 26;
         List<HologramLayer> layers = this.editor.creatorLayers();
@@ -952,29 +1010,43 @@ public final class HologramCreatorScreen extends Screen {
         boolean side = (this.simpleLooks || this.simpleFonts) && !cards && textSelected();
         if (!side && (this.simpleLooks || this.simpleFonts) && !cards)
             closeSide(); // the text part went away (deleted, another part picked)
-        boolean drawer = !side && simpleDrawer && !cards && (this.editor.creatorRootSelected() || selectedLayer() != null
-                || this.editor.creatorSelectedGroup() != null);
+        boolean hasTarget = this.editor.creatorRootSelected() || selectedLayer() != null || this.editor.creatorSelectedGroup() != null;
+        boolean drawer = !side && simpleDrawer && !cards && hasTarget;
+        // Folded, the drawer is still its tab rail on the right edge: a click on a tab opens it. Checks run the flat drawer.
+        boolean railOnly = !drawer && !side && !cards && !flatDrawer && hasTarget;
+        this.railOnly = railOnly;
         if (drawer || side) {
-            this.rightW = Mth.clamp(this.width * 34 / 100, 224, 260);
+            this.rightW = Mth.clamp(this.width * 34 / 100, 224, 260) + (drawer && !flatDrawer ? RAIL_W : 0);
             this.rightX = this.width - this.rightW - 6;
             this.drawerSide = this.rightX - (this.leftX + this.leftW) - 16 >= 240;
+        } else if (railOnly) {
+            this.rightW = RAIL_W;
+            this.rightX = this.width - this.rightW - 6;
+            this.drawerSide = false;
         } else {
             this.rightW = 0;
             this.rightX = this.width;
             this.drawerSide = false;
         }
+        // All settings holds everything the bottom bar does, so the bar goes while it is open. The timeline strip stays.
+        boolean noDock = drawer && !this.tlOpen;
         if (!cards) {
-            if (this.tlOpen)
+            if (this.tlOpen) {
                 layoutStrip();
-            else
+            } else if (noDock) {
+                this.dockX = this.dockW = this.dockH = 0;
+                this.dockY = this.height - 8;
+            } else {
                 layoutDock();
-            this.panelBottom = this.drawerSide ? this.height - 8 : this.dockY - 4;
+            }
+            this.panelBottom = this.drawerSide || noDock ? this.height - 8 : this.dockY - 4;
             g.enableScissor(this.leftX + this.leftW, this.panelTop, this.rightW > 0 ? this.rightX : this.width, this.dockY);
             this.editor.creatorGizmoRender(g, this.font, mx, my, this.width, this.height,
                     altHeld(), devShift || hasShiftDown(), hasControlDown());
             g.flush();
             g.disableScissor();
         }
+        this.wholeBarShown = false;
         simpleBar(g, mx, my, cards);
         if (cards) {
             startCards(g, mx, my);
@@ -982,12 +1054,17 @@ public final class HologramCreatorScreen extends Screen {
             simpleParts(g, mx, my);
             if (this.tlOpen)
                 timelineStrip(g, mx, my);
-            else
+            else if (!noDock)
                 simpleDock(g, mx, my);
             if (side)
                 sidePanel(g, mx, my);
-            if (drawer)
+            if (drawer) {
                 renderRight(g, mx, my);
+                if (noDock && !flatDrawer && !this.editor.creatorRootSelected())
+                    renderWholeBar(g, mx, my);
+            } else if (railOnly) {
+                renderRailOnly(g, mx, my);
+            }
             int midL = this.leftX + this.leftW + 6;
             int midR = (this.rightW > 0 ? this.rightX : this.width) - 6;
             // Say what the handles do right now; with them off there are no arrows to drag.
@@ -1014,6 +1091,7 @@ public final class HologramCreatorScreen extends Screen {
             drawGizmoReadout(g);
         }
 
+        renderColourPopover(g, mx, my);
         renderBarMenu(g, mx, my);
         renderCtxMenu(g, mx, my);
         this.hexBox.visible = this.hexVisible;
@@ -1084,7 +1162,7 @@ public final class HologramCreatorScreen extends Screen {
             return true;
         if (x < this.leftX + this.leftW || y < this.panelTop || y >= this.dockY)
             return true;
-        if (this.rightW > 0 && x >= this.rightX)
+        if (this.rightW > 0 && x >= this.rightX && (!this.railOnly || y < this.railBottom))
             return true;
         // Popovers drawn over the world: the handles' axis labels were drawn on top of the "···" menu.
         if (modalUp())
@@ -1244,13 +1322,15 @@ public final class HologramCreatorScreen extends Screen {
     }
 
     private boolean insideSimple(double mx, double my) {
+        if (this.colourPop && inRect(mx, my, this.colourPopX, this.colourPopY, this.colourPopW, this.colourPopH))
+            return true;
         if (my < this.panelTop)
             return true;
         if (this.startOpen || this.addOpen)
             return true;
         if (mx >= this.leftX && mx < this.leftX + this.leftW && my >= this.panelTop && my < this.panelTop + this.partsH)
             return true;
-        if (this.rightW > 0 && mx >= this.rightX && mx < this.rightX + this.rightW && my < this.panelBottom)
+        if (this.rightW > 0 && mx >= this.rightX && mx < this.rightX + this.rightW && my < (this.railOnly ? this.railBottom : this.panelBottom))
             return true;
         return mx >= this.dockX && mx < this.dockX + this.dockW && my >= this.dockY && my < this.dockY + this.dockH;
     }
@@ -1268,14 +1348,13 @@ public final class HologramCreatorScreen extends Screen {
         for (String n : names)
             left += barW(n, compact) + 2;
         int right = barW("✔ Done", compact) + 4 + barW(barLabel("Cancel", compact), compact) + 4
-                + barW(barLabel(compact ? "Settings" : "All settings", compact), compact) + 4
                 + Math.max(barW(barLabel("Pause", compact), compact), barW(barLabel("Play", compact), compact)) + 4
                 + barW("···", compact) + 4 + barW("Sure?", compact) + 6;
         return left + 10 + right;
     }
 
     /**
-     * Top bar: undo/redo, the three handle modes, Play/Pause, a "more" popover, All settings, Advanced and Done.
+     * Top bar: undo/redo, the three handle modes, Play/Pause, a "more" popover and Done.
      * Labels shorten (and the glyphs go) when the full ones would not fit, e.g. at GUI scale 4 on a 1080p window.
      */
     /** Top-bar label with its icon; the compact bar drops the icons to save room. */
@@ -1286,7 +1365,6 @@ public final class HologramCreatorScreen extends Screen {
             case "Undo" -> "↶ Undo";
             case "Redo" -> "↷ Redo";
             case "Cancel" -> "✕ Cancel";
-            case "All settings" -> "☰ All settings";
             case "Pause" -> "❚❚ Pause";
             case "Play" -> "▶ Play";
             default -> word;
@@ -1350,13 +1428,6 @@ public final class HologramCreatorScreen extends Screen {
         rx -= aw + 4;
         button(g, mx, my, rx, y, aw, 15, barLabel("Cancel", compact), false, true, this::requestCancel)
                 .tooltip = "Cancel: close without saving (Esc). Asks first when something changed.";
-        String setLabel = barLabel(compact ? "Settings" : "All settings", compact);
-        int sw = barW(setLabel, compact);
-        rx -= sw + 4;
-        button(g, mx, my, rx, y, sw, 15, setLabel, simpleDrawer, true, () -> {
-            simpleDrawer = !simpleDrawer;
-            this.simpleLooks = this.simpleFonts = false;
-        }).tooltip = "All settings (on/off): fonts, motion, letters, board, effects, place, music, reveal for the selected part";
         // Play/Pause stays on the bar: the animation of the thing being edited is the first thing anyone wants to stop.
         boolean paused = HologramRenderer.isPaused();
         int pw = Math.max(barW(barLabel("Pause", compact), compact), barW(barLabel("Play", compact), compact));
@@ -3038,17 +3109,16 @@ public final class HologramCreatorScreen extends Screen {
     }
 
     /**
-     * The drawer is open but too wide to sit beside the bottom bar, so it ends above it: the bar keeps only its first
-     * row (what is selected, More, the text box), which gives the drawer the height back. Everything the bar holds is
-     * also in the drawer.
+     * A side panel (styles, fonts) is open but too wide to sit beside the bottom bar, so it ends above it: the bar
+     * keeps only its first row (what is selected, More, the text box), which gives the panel the height back.
      */
     private boolean dockCompact() {
-        return this.rightW > 0 && !this.drawerSide;
+        return this.rightW > 0 && !this.drawerSide && !this.railOnly;
     }
 
     private void layoutDock() {
         int areaL = this.leftX + this.leftW + 8;
-        int areaR = this.drawerSide ? this.rightX - 8 : this.width - 8;
+        int areaR = this.drawerSide || this.railOnly ? this.rightX - 8 : this.width - 8;
         this.dockW = Math.min(areaR - areaL, 430);
         this.dockX = areaL + (areaR - areaL - this.dockW) / 2;
         HologramLayer layer = selectedLayer();
@@ -3250,21 +3320,12 @@ public final class HologramCreatorScreen extends Screen {
 
         // Row 1: what it is and how to change it
         g.drawString(this.font, ellipsize(layer.shortName(), w - 110), x, y + 3, TEXT, false);
-        String change = switch (layer.kind()) {
-            case BLOCK, ITEM -> "Change block…";
-            case ENTITY -> "Change mob…";
-            case IMAGE -> "Change picture…";
-            case MODEL -> "Change model…";
-            case PARTICLE -> "Change particle…";
-            case CIRCLE, FX, PIXEL, LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS, GODRAYS, SONAR, FLARE, MIST, AURORA, STARFIELD, BUBBLE, RIFT, AETHER, ARC, ENCHANT, ORRERY, ORB, HELIX, HYPERCUBE, SLINGRING, SPARKS, SKYBOX -> "Style ▸";
-            default -> null;
-        };
+        String change = changeLabel(layer.kind());
         int cx = x + w;
         if (change != null) {
             int cw = this.font.width(change) + 14;
             cx -= cw;
-            chip(g, mx, my, cx, y, cw, change, false, () -> changePart(layer, sel)).cyc().tooltip =
-                    "Change: " + change.replace("…", "").replace(" ▸", "") + (change.endsWith("▸") ? ". Click to cycle" : "");
+            changeChip(g, mx, my, layer, sel, cx, y, cw, change);
             cx -= 4;
         }
         int mw = this.font.width("More ▸") + 14;
@@ -3291,16 +3352,19 @@ public final class HologramCreatorScreen extends Screen {
             particleSliders(g, mx, my, layer, sel, x, y, w, (w - 8) / 2);
             return;
         }
-        // Row 3: glow, spin, bob
+        // Row 3: glow (where it does anything), spin, bob
         List<HologramEffect> effects = this.editor.creatorEffects();
-        int cw = (w - 8) / 3;
-        boolean glow = layer.fullbright();
-        chip(g, mx, my, x, y, cw, "Glow" + mix(HologramScreen.Mixed.GLOW), glow, () -> {
-            this.editor.creatorPushUndo();
-            this.editor.creatorUpdateLayer(sel, l -> l.withFullbright(!l.fullbright()));
-        }).tooltip = "Glow (on/off). Full brightness, ignores world light" + mixTip(HologramScreen.Mixed.GLOW);
-        motionChip(g, mx, my, x + cw + 4, y, cw, effects, HologramEffect.Type.SPIN, "Spin");
-        motionChip(g, mx, my, x + (cw + 4) * 2, y, w - (cw + 4) * 2, effects, HologramEffect.Type.BOB, "Float");
+        boolean glows = hasGlow(layer.kind()) || this.editor.creatorSelectionCount() > 1;
+        int cw = glows ? (w - 8) / 3 : (w - 4) / 2;
+        if (glows) {
+            chip(g, mx, my, x, y, cw, "Glow" + mix(HologramScreen.Mixed.GLOW), layer.fullbright(), () -> {
+                this.editor.creatorPushUndo();
+                this.editor.creatorUpdateLayer(sel, l -> l.withFullbright(!l.fullbright()));
+            }).tooltip = "Glow (on/off). Full brightness, ignores world light" + mixTip(HologramScreen.Mixed.GLOW);
+        }
+        int spinX = glows ? x + cw + 4 : x;
+        motionChip(g, mx, my, spinX, y, cw, effects, HologramEffect.Type.SPIN, "Spin");
+        motionChip(g, mx, my, spinX + cw + 4, y, x + w - (spinX + cw + 4), effects, HologramEffect.Type.BOB, "Float");
     }
 
     /** The bottom bar for a selected group: its name, size, and glow/spin/float, which all its parts share. */
@@ -3334,6 +3398,11 @@ public final class HologramCreatorScreen extends Screen {
         motionChip(g, mx, my, x + (cw + 4) * 2, y, w - (cw + 4) * 2, effects, HologramEffect.Type.BOB, "Float");
     }
 
+    /** Whether the part's glow (full brightness) does anything: screen effects are shaders, particles are the game's. */
+    private static boolean hasGlow(HologramLayer.Kind kind) {
+        return kind != HologramLayer.Kind.PARTICLE && !kind.screenEffect();
+    }
+
     private void motionChip(GuiGraphics g, int mx, int my, int x, int y, int w, List<HologramEffect> effects,
                             HologramEffect.Type type, String label) {
         boolean on = effects.stream().anyMatch(e -> e.type() == type);
@@ -3344,6 +3413,25 @@ public final class HologramCreatorScreen extends Screen {
                 cur.add(HologramEffect.of(type));
             this.editor.creatorSetEffects(cur);
         }).tooltip = label + " (on/off)";
+    }
+
+    /** What the "change this part" button says, or null for a kind with nothing to pick. */
+    @Nullable
+    private static String changeLabel(HologramLayer.Kind kind) {
+        return switch (kind) {
+            case BLOCK, ITEM -> "Change block…";
+            case ENTITY -> "Change mob…";
+            case IMAGE -> "Change picture…";
+            case MODEL -> "Change model…";
+            case PARTICLE -> "Change particle…";
+            case CIRCLE, FX, PIXEL, LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS, GODRAYS, SONAR, FLARE, MIST, AURORA, STARFIELD, BUBBLE, RIFT, AETHER, ARC, ENCHANT, ORRERY, ORB, HELIX, HYPERCUBE, SLINGRING, SPARKS, SKYBOX -> "Style ▸";
+            default -> null;
+        };
+    }
+
+    private void changeChip(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w, String change) {
+        chip(g, mx, my, x, y, w, change, false, () -> changePart(layer, sel)).cyc().tooltip =
+                "Change: " + change.replace("…", "").replace(" ▸", "") + (change.endsWith("▸") ? ". Click to cycle" : "");
     }
 
     private void changePart(HologramLayer layer, int sel) {
@@ -3494,9 +3582,8 @@ public final class HologramCreatorScreen extends Screen {
         return (8 + fontCols(w) - 1) / fontCols(w);
     }
 
-    /** Text: the words, a strip of looks, colour, then size and motion. */
-    private void textDock(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
-        // text field, the same EditBox the advanced panel uses
+    /** The words of a text part: the one EditBox, drawn by the bottom bar or pinned atop All settings. */
+    private void textField(GuiGraphics g, HologramLayer layer, int sel, int x, int y, int w) {
         g.fill(x, y, x + w, y + 15, 0xFF0A0D12);
         outline(g, x, y, w, 15, this.textBox.isFocused() ? ACCENT : 0x50FFFFFF);
         this.textVisible = true;
@@ -3521,6 +3608,11 @@ public final class HologramCreatorScreen extends Screen {
         hit(x, y, w, 15).tooltip = "Text: type your words. Write \\n for a new line. Tags style single letters: "
                 + "[c=FF0000]red[/c] [e=000000]outline[/e] [wave] [bounce] [shake] [rainbow] [drop] [pulse] [type] [glitch] "
                 + "[flip] [fire] [flicker] [jelly] [swing] [sweep] [zoom] (close with [/wave] ...).";
+    }
+
+    /** Text: the words, a strip of looks, colour, then size and motion. */
+    private void textDock(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
+        textField(g, layer, sel, x, y, w);
         if (dockCompact())
             return;
         y += 15 + 4;
@@ -4089,217 +4181,348 @@ public final class HologramCreatorScreen extends Screen {
                 open.click = () -> tlSetOpen(!this.tlOpen);
             }
         }
-        int viewH = clipBottom - clipTop;
-        int maxScroll = Math.max(0, this.rightContentH - viewH);
-        this.rightScroll = Mth.clamp(this.rightScroll, 0, maxScroll);
-        Hit scroller = hit(x, clipTop, w, viewH);
-        scroller.wheel = d -> this.rightScroll = Mth.clamp(this.rightScroll - (int) (d * 20), 0,
-                Math.max(0, this.rightContentH - viewH));
-
         this.hexVisible = false;
         if (layer == null && !root && group == null) {
             this.rightContentH = 0;
             return;
         }
+        // The root has no FX of its own; reading creatorEffects for it would also switch the target to a layer.
+        List<HologramEffect> effects = root ? List.of() : this.editor.creatorEffects();
+        // A screen effect only takes its own settings (in PART), so it has nothing to put under LOOK.
+        List<Tab> tabs = tabsFor(root, group, layer);
+        Tab tab = tabs.contains(partTab) ? partTab : tabs.getFirst();
+        boolean flat = flatDrawer;
+        if (flat)
+            this.railFits = true;
+        int bodyX = x, bodyW = w;
+        if (!flat) {
+            // The rail is the drawer's right-hand column, flush with the screen edge, where the folded rail stands too.
+            bodyW = w - RAIL_W;
+            drawRail(g, mx, my, x + bodyW - 1, clipTop, clipBottom, tabs, tab, true, group, layer, effects);
+            g.fill(x + bodyW - 1, clipTop - 1, x + bodyW, clipBottom, PANEL_BORDER);
+        }
+        // Pinned over the scrolling rows: an EditBox is a widget, which the scissor below would not clip.
+        if ((flat || tab == Tab.PART) && !root && group == null && layer.kind() == HologramLayer.Kind.TEXT) {
+            textField(g, layer, sel, bodyX + 8, clipTop + 1, bodyW - 16);
+            clipTop += 20;
+        }
+        int viewH = clipBottom - clipTop;
+        int maxScroll = Math.max(0, this.rightContentH - viewH);
+        this.rightScroll = Mth.clamp(this.rightScroll, 0, maxScroll);
+        Hit scroller = hit(x, clipTop, bodyW, viewH);
+        scroller.wheel = d -> this.rightScroll = Mth.clamp(this.rightScroll - (int) (d * 20), 0,
+                Math.max(0, this.rightContentH - viewH));
 
-        g.enableScissor(x + 1, clipTop, x + w - 1, clipBottom);
+        g.enableScissor(bodyX + 1, clipTop, x + bodyW - (flat ? 1 : 2), clipBottom);
         this.hitClipTop = clipTop;
         this.hitClipBottom = clipBottom;
         int startY = clipTop + 2 - this.rightScroll;
         int y = startY;
-        int cx = x + 8;
-        int cw = w - 16 - (maxScroll > 0 ? 4 : 0);
+        int cx = bodyX + 8;
+        int cw = bodyW - 16 - (maxScroll > 0 ? 4 : 0);
 
-        if (root) {
-            // The root has no FX of its own; reading creatorEffects here would also switch the target to a layer.
-            y = renderRoot(g, mx, my, cx, y, cw);
-            var rootAttach = this.editor.creatorAttach();
-            y = section(g, mx, my, Section.ATTACH, rootAttach == null ? "ATTACH" : "ATTACH  ● on", cx, y, cw);
-            if (!collapsed.contains(Section.ATTACH))
-                y = renderAttach(g, mx, my, cx, y, cw);
-            var rootPath = this.editor.creatorPath();
-            int rootPts = rootPath == null ? 0 : rootPath.points().size();
-            y = section(g, mx, my, Section.PATH, rootPts == 0 ? "PATH" : "PATH  " + rootPts + " pts", cx, y, cw);
-            if (!collapsed.contains(Section.PATH))
-                y = renderPath(g, mx, my, cx, y, cw);
-            y = section(g, mx, my, Section.MUSIC, "MUSIC  ♪", cx, y, cw);
-            if (!collapsed.contains(Section.MUSIC))
-                y = renderMusic(g, mx, my, cx, y, cw);
-            y = section(g, mx, my, Section.REVEAL, "REVEAL", cx, y, cw);
-            if (!collapsed.contains(Section.REVEAL))
-                y = renderReveal(g, mx, my, cx, y, cw);
-            y = section(g, mx, my, Section.BOUNDS, "BOUNDS", cx, y, cw);
-            if (!collapsed.contains(Section.BOUNDS))
-                y = renderBounds(g, mx, my, cx, y, cw);
-            g.disableScissor();
-            this.hitClipTop = Integer.MIN_VALUE;
-            this.hitClipBottom = Integer.MAX_VALUE;
-            this.rightContentH = y - startY + 4;
-            if (maxScroll > 0)
-                scrollbar(g, x + w - 5, clipTop, viewH, this.rightScroll, maxScroll);
-            return;
-        }
-
-        if (group != null) {
-            y = renderGroup(g, mx, my, group, cx, y, cw, clipTop, clipBottom);
-            g.disableScissor();
-            this.hitClipTop = Integer.MIN_VALUE;
-            this.hitClipBottom = Integer.MAX_VALUE;
-            this.rightContentH = y - startY + 4;
-            if (maxScroll > 0)
-                scrollbar(g, x + w - 5, clipTop, viewH, this.rightScroll, maxScroll);
-            return;
-        }
-
-        List<HologramEffect> effects = this.editor.creatorEffects();
-
-        if (this.editor.creatorSelectionCount() > 1) {
-            drawMultiBanner(g, mx, my, cx, y, cw, "drawer banner", false);
+        // Which items are being edited matters on every tab. (A group draws its banner here too.)
+        if (!root && this.editor.creatorSelectionCount() > 1) {
+            drawMultiBanner(g, mx, my, cx, y + (group != null ? 1 : 0), cw, "drawer banner", false);
             y += 13 + kindRowHeight(cw);
         }
-        y = section(g, mx, my, Section.SHAPE, shapeTitle(layer), cx, y, cw);
-        if (!collapsed.contains(Section.SHAPE))
-            y = renderShape(g, mx, my, layer, sel, cx, y, cw, clipTop, clipBottom);
-        y = section(g, mx, my, Section.SIZE, "SIZE & STRETCH", cx, y, cw);
-        if (!collapsed.contains(Section.SIZE))
-            y = renderPartSize(g, mx, my, layer, sel, cx, y, cw);
-        if (HologramCrop.supports(layer.kind())) {
-            y = section(g, mx, my, Section.CROP, "CROP" + (layer.crop().isActiveFor(layer.kind()) ? "  ● on" : ""), cx, y, cw);
-            if (!collapsed.contains(Section.CROP))
-                y = renderCrop(g, mx, my, layer, sel, cx, y, cw);
+        if (root)
+            y = renderRootPage(g, mx, my, cx, y, cw);
+        for (Tab t : tabs) {
+            if (!flat && t != tab)
+                continue;
+            if (group != null)
+                y = renderGroupTab(g, mx, my, t, group, effects, cx, y, cw, clipTop, clipBottom);
+            else
+                y = renderPartTab(g, mx, my, t, layer, sel, effects, cx, y, cw, clipTop, clipBottom);
         }
-        y = section(g, mx, my, Section.PLACE, "PLACE", cx, y, cw);
-        if (!collapsed.contains(Section.PLACE))
-            y = renderPlace(g, mx, my, cx, y, cw);
-        if (layer.kind() != HologramLayer.Kind.LIGHT && !layer.kind().screenEffect()) {
-            y = section(g, mx, my, Section.LIGHT, lightTitle(layer), cx, y, cw);
-            if (!collapsed.contains(Section.LIGHT))
-                y = renderLightRows(g, mx, my, layer, sel, cx, y, cw);
-        }
-        // A game particle is drawn by the game's own particle engine: tints, looks and glow never reach it.
-        boolean particle = layer.kind() == HologramLayer.Kind.PARTICLE;
-        if (!particle) {
-            y = section(g, mx, my, Section.LOOKS, "LOOKS", cx, y, cw);
-            if (!collapsed.contains(Section.LOOKS))
-                y = renderLooks(g, mx, my, cx, y, cw);
-            y = section(g, mx, my, Section.COLOUR, "COLOUR", cx, y, cw);
-            if (!collapsed.contains(Section.COLOUR))
-                y = renderColour(g, mx, my, effects, cx, y, cw, clipTop, clipBottom);
-            y = section(g, mx, my, Section.FX, "EFFECTS", cx, y, cw);
-            if (!collapsed.contains(Section.FX))
-                y = renderTiles(g, mx, my, effects, FX_TILES, cx, y, cw, 4, true);
-        }
-        y = section(g, mx, my, Section.MOTION, "MOTION", cx, y, cw);
-        if (!collapsed.contains(Section.MOTION)) {
-            y = renderMotionPresets(g, mx, my, effects, cx, y, cw);
-            y = renderTiles(g, mx, my, effects, MOTION_TILES, cx, y, cw, 5, false);
-            if (layer.kind() == HologramLayer.Kind.ENTITY)
-                y = renderTiles(g, mx, my, effects, HologramEntityLife.offered(layer.id()).toArray(HologramEffect.Type[]::new), cx, y, cw, 5, false);
-            if (this.editor.creatorHasLegacyMotion()) {
-                chip(g, mx, my, cx, y, cw, "Convert old spin/hover", false, () -> {
-                    if (this.editor.creatorConvertLegacyMotion())
-                        toast("Spin and hover are effects now");
-                    else
-                        toast("Stack is full (" + HologramSpec.MAX_EFFECTS + ")");
-                }).tooltip = "Convert old spin/hover: this part still has the old single Spin or Hover; turn it into Spin/Bob effects "
-                        + "in the stack so they can be timed, triggered and made to follow music.";
-                y += ROW + 2;
-            }
-        }
-        y = section(g, mx, my, Section.STACK, "STACK  " + stackCount(effects) + "/" + HologramSpec.MAX_EFFECTS, cx, y, cw);
-        if (!collapsed.contains(Section.STACK))
-            y = renderStack(g, mx, my, effects, cx, y, cw, clipTop, clipBottom);
-        y = section(g, mx, my, Section.MUSIC, "MUSIC  ♪", cx, y, cw);
-        if (!collapsed.contains(Section.MUSIC))
-            y = renderMusic(g, mx, my, cx, y, cw);
-        y = section(g, mx, my, Section.REPEAT, "REPEAT" + (layer.repeat().isNone() ? "" : "  ×" + layer.repeat().count()), cx, y, cw);
-        if (!collapsed.contains(Section.REPEAT))
-            y = renderRepeat(g, mx, my, cx, y, cw, layer.repeat(), "part", r -> this.editor.creatorUpdateLayerOnly(sel, l -> l.withRepeat(r)));
         g.disableScissor();
         this.hitClipTop = Integer.MIN_VALUE;
         this.hitClipBottom = Integer.MAX_VALUE;
 
         this.rightContentH = y - startY + 4;
         if (maxScroll > 0)
-            scrollbar(g, x + w - 5, clipTop, viewH, this.rightScroll, maxScroll);
+            scrollbar(g, x + bodyW - 5, clipTop, viewH, this.rightScroll, maxScroll);
+    }
+
+    private static List<Tab> tabsFor(boolean root, @Nullable HologramGroup group, @Nullable HologramLayer layer) {
+        return root ? List.of(Tab.WHOLE)
+                : group == null && layer != null && layer.kind().screenEffect() ? List.of(Tab.PART, Tab.POSE, Tab.MOVE)
+                : List.of(Tab.PART, Tab.POSE, Tab.LOOK, Tab.MOVE);
+    }
+
+    /** The drawer folded away: just its tab rail on the right edge, dots included. A click opens that tab. */
+    private void renderRailOnly(GuiGraphics g, int mx, int my) {
+        boolean root = this.editor.creatorRootSelected();
+        HologramGroup group = root ? null : selectedGroup();
+        HologramLayer layer = selectedLayer();
+        List<Tab> tabs = tabsFor(root, group, layer);
+        List<HologramEffect> effects = root ? List.of() : this.editor.creatorEffects();
+        int h = tabs.size() * RAIL_H + 2;
+        this.railBottom = this.panelTop + h;
+        panel(g, this.rightX, this.panelTop, RAIL_W, h);
+        drawRail(g, mx, my, this.rightX, this.panelTop + 1, this.panelTop + h - 1, tabs, null, false, group, layer, effects);
+    }
+
+    /** Icon-over-label buttons down the drawer's right edge; a dot marks a tab with something switched on. */
+    private void drawRail(GuiGraphics g, int mx, int my, int x, int y, int bottom, List<Tab> tabs, @Nullable Tab current, boolean open,
+                          @Nullable HologramGroup group, @Nullable HologramLayer layer, List<HologramEffect> effects) {
+        // The timeline strip on a small window leaves little height: the buttons close up, then drop their labels.
+        int h = Math.min(RAIL_H, (bottom - y) / tabs.size());
+        boolean labels = h >= 19;
+        int iconY = h >= RAIL_H ? 4 : labels ? 1 : Math.max(0, (h - 9) / 2);
+        this.railFits = y + h * tabs.size() <= bottom && h >= 9;
+        for (Tab t : tabs) {
+            boolean on = t == current;
+            boolean hover = mx >= x + 1 && mx < x + RAIL_W && my >= y && my < y + h;
+            String label = t == Tab.PART && group != null ? "Group" : t.label;
+            if (on || hover)
+                g.fill(x + 1, y, x + RAIL_W, y + h, on ? ACCENT_BG : SURFACE_HOT);
+            if (on)
+                g.fill(x + 1, y, x + 3, y + h, ACCENT);
+            int ix = x + (RAIL_W - 9) / 2 + 1;
+            for (int row = 0; row < t.icon.length; row++)
+                for (int col = 0; col < t.icon[row].length(); col++)
+                    if (t.icon[row].charAt(col) == '#')
+                        g.fill(ix + col, y + iconY + row, ix + col + 1, y + iconY + row + 1, on ? ACCENT : TEXT);
+            if (labels)
+                g.drawString(this.font, label, x + (RAIL_W - this.font.width(label)) / 2 + 1, y + (h >= RAIL_H ? 16 : 11), on ? TEXT : MUTED, false);
+            boolean busy = tabBusy(t, group, layer, effects);
+            if (busy)
+                g.fill(x + RAIL_W - 7, y + iconY, x + RAIL_W - 4, y + iconY + 3, ACCENT);
+            Hit button = hit(x + 1, y, RAIL_W - 1, h);
+            button.click = () -> {
+                if (open && t == current) {
+                    simpleDrawer = false; // the open tab folds the drawer back to this rail
+                    return;
+                }
+                if (t != Tab.WHOLE)
+                    partTab = t;
+                simpleDrawer = true;
+                this.rightScroll = 0;
+            };
+            button.noUndo = true;
+            button.tooltip = "Settings tab: " + label + " (" + t.holds + ")" + (busy ? ". Something here is on" : "")
+                    + (!open ? ". Click to open all settings" : t == current ? ". Click again to fold them" : "");
+            y += h;
+        }
+    }
+
+    private boolean tabBusy(Tab t, @Nullable HologramGroup group, @Nullable HologramLayer layer,
+                            List<HologramEffect> effects) {
+        if (t == Tab.WHOLE) {
+            var path = this.editor.creatorPath();
+            return this.editor.creatorAttach() != null || path != null && !path.points().isEmpty()
+                    || !this.editor.audioTargetMods().isEmpty();
+        }
+        return switch (t) {
+            case POSE -> group != null
+                    ? !group.repeat().isNone() || group.stretchX() != 1.0F || group.stretchY() != 1.0F || group.stretchZ() != 1.0F
+                    : !layer.repeat().isNone() || layer.crop().isActiveFor(layer.kind())
+                            || layer.stretchX() != 1.0F || layer.stretchY() != 1.0F || layer.stretchZ() != 1.0F;
+            case LOOK -> effects.stream().anyMatch(e -> e.type().isFx()) || group == null
+                    && dev.watdafawx.foxstweaks.hologram.HologramLight.mode(layer) != dev.watdafawx.foxstweaks.hologram.HologramLight.Mode.OFF
+                    && layer.kind() != HologramLayer.Kind.LIGHT;
+            case MOVE -> effects.stream().anyMatch(e -> e.type().isMotion() || e.type().isEntityAnim())
+                    || !this.editor.audioTargetMods().isEmpty() || HologramAudioMod.count(effects) > 0;
+            default -> false;
+        };
+    }
+
+    private int renderStackSection(GuiGraphics g, int mx, int my, List<HologramEffect> effects, int x, int y, int w,
+                                   int clipTop, int clipBottom) {
+        y = section(g, mx, my, Section.STACK, "STACK  " + stackCount(effects) + "/" + HologramSpec.MAX_EFFECTS, x, y, w);
+        return collapsed.contains(Section.STACK) ? y : renderStack(g, mx, my, effects, x, y, w, clipTop, clipBottom);
+    }
+
+    /** The whole hologram on one page: placement, attach, path, music, reveal and bounds. It is short, so it has no tabs. */
+    private int renderRootPage(GuiGraphics g, int mx, int my, int x, int y, int w) {
+        y = renderRoot(g, mx, my, x, y, w);
+        var attach = this.editor.creatorAttach();
+        y = section(g, mx, my, Section.ATTACH, attach == null ? "ATTACH" : "ATTACH  \u25cf on", x, y, w);
+        if (!collapsed.contains(Section.ATTACH))
+            y = renderAttach(g, mx, my, x, y, w);
+        var path = this.editor.creatorPath();
+        int points = path == null ? 0 : path.points().size();
+        y = section(g, mx, my, Section.PATH, points == 0 ? "PATH" : "PATH  " + points + " pts", x, y, w);
+        if (!collapsed.contains(Section.PATH))
+            y = renderPath(g, mx, my, x, y, w);
+        y = section(g, mx, my, Section.MUSIC, musicTitle(), x, y, w);
+        if (!collapsed.contains(Section.MUSIC))
+            y = renderMusic(g, mx, my, x, y, w);
+        y = section(g, mx, my, Section.REVEAL, "REVEAL", x, y, w);
+        if (!collapsed.contains(Section.REVEAL))
+            y = renderReveal(g, mx, my, x, y, w);
+        y = section(g, mx, my, Section.BOUNDS, "BOUNDS", x, y, w);
+        if (!collapsed.contains(Section.BOUNDS))
+            y = renderBounds(g, mx, my, x, y, w);
+        return y;
+    }
+
+    private int renderPartTab(GuiGraphics g, int mx, int my, Tab tab, HologramLayer layer, int sel, List<HologramEffect> effects,
+                              int x, int y, int w, int clipTop, int clipBottom) {
+        switch (tab) {
+            case PART -> {
+                y = section(g, mx, my, Section.SHAPE, shapeTitle(layer), x, y, w);
+                if (!collapsed.contains(Section.SHAPE))
+                    y = renderShape(g, mx, my, layer, sel, x, y, w, clipTop, clipBottom);
+                y = renderPartToggles(g, mx, my, layer, sel, x, y + 4, w);
+            }
+            case POSE -> {
+                y = section(g, mx, my, Section.SIZE, "SIZE & STRETCH", x, y, w);
+                if (!collapsed.contains(Section.SIZE))
+                    y = renderPartSize(g, mx, my, layer, sel, x, y, w);
+                y = section(g, mx, my, Section.PLACE, "PLACE", x, y, w);
+                if (!collapsed.contains(Section.PLACE))
+                    y = renderPlace(g, mx, my, x, y, w);
+                if (HologramCrop.supports(layer.kind())) {
+                    y = section(g, mx, my, Section.CROP, "CROP" + (layer.crop().isActiveFor(layer.kind()) ? "  ● on" : ""), x, y, w);
+                    if (!collapsed.contains(Section.CROP))
+                        y = renderCrop(g, mx, my, layer, sel, x, y, w);
+                }
+                y = section(g, mx, my, Section.REPEAT, "REPEAT" + (layer.repeat().isNone() ? "" : "  ×" + layer.repeat().count()), x, y, w);
+                if (!collapsed.contains(Section.REPEAT))
+                    y = renderRepeat(g, mx, my, x, y, w, layer.repeat(), "part", r -> this.editor.creatorUpdateLayerOnly(sel, l -> l.withRepeat(r)));
+            }
+            case LOOK -> {
+                // A game particle is drawn by the game's own particle engine, and a screen effect is a shader over the
+                // frame that only takes its own settings: tints, looks and look effects never reach either.
+                if (layer.kind() != HologramLayer.Kind.PARTICLE && !layer.kind().screenEffect()) {
+                    y = section(g, mx, my, Section.LOOKS, "LOOKS", x, y, w);
+                    if (!collapsed.contains(Section.LOOKS))
+                        y = renderLooks(g, mx, my, x, y, w);
+                    y = section(g, mx, my, Section.COLOUR, "COLOUR", x, y, w);
+                    if (!collapsed.contains(Section.COLOUR))
+                        y = renderColour(g, mx, my, effects, x, y, w);
+                    y = section(g, mx, my, Section.FX, "EFFECTS", x, y, w);
+                    if (!collapsed.contains(Section.FX))
+                        y = renderTiles(g, mx, my, effects, FX_TILES, x, y, w, 4, true);
+                    // The tiles' settings live in the stack. The flat column has it once, further down.
+                    if (!flatDrawer)
+                        y = renderStackSection(g, mx, my, effects, x, y, w, clipTop, clipBottom);
+                }
+                if (layer.kind() != HologramLayer.Kind.LIGHT && !layer.kind().screenEffect()) {
+                    y = section(g, mx, my, Section.LIGHT, lightTitle(layer), x, y, w);
+                    if (!collapsed.contains(Section.LIGHT))
+                        y = renderLightRows(g, mx, my, layer, sel, x, y, w);
+                }
+            }
+            case MOVE -> {
+                y = section(g, mx, my, Section.MOTION, motionTitle(effects), x, y, w);
+                if (!collapsed.contains(Section.MOTION)) {
+                    y = renderMotionPresets(g, mx, my, effects, x, y, w);
+                    y = renderTiles(g, mx, my, effects, MOTION_TILES, x, y, w, 5, false);
+                    if (layer.kind() == HologramLayer.Kind.ENTITY)
+                        y = renderTiles(g, mx, my, effects, HologramEntityLife.offered(layer.id()).toArray(HologramEffect.Type[]::new), x, y, w, 5, false);
+                    if (this.editor.creatorHasLegacyMotion()) {
+                        chip(g, mx, my, x, y, w, "Convert old spin/hover", false, () -> {
+                            if (this.editor.creatorConvertLegacyMotion())
+                                toast("Spin and hover are effects now");
+                            else
+                                toast("Stack is full (" + HologramSpec.MAX_EFFECTS + ")");
+                        }).tooltip = "Convert old spin/hover: this part still has the old single Spin or Hover; turn it into Spin/Bob effects "
+                                + "in the stack so they can be timed, triggered and made to follow music.";
+                        y += ROW + 2;
+                    }
+                }
+                y = renderStackSection(g, mx, my, effects, x, y, w, clipTop, clipBottom);
+                y = section(g, mx, my, Section.MUSIC, musicTitle(), x, y, w);
+                if (!collapsed.contains(Section.MUSIC))
+                    y = renderMusic(g, mx, my, x, y, w);
+            }
+            default -> {
+            }
+        }
+        return y;
     }
 
     /**
-     * The drawer for a selected group: glow and visibility, PLACE (always open: a group is mostly where it sits), size,
-     * then the same colour/FX/motion/stack/music sections a part has. Effects go through creatorEffects, which keeps a
-     * group target.
+     * A selected group's tabs: glow and visibility; PLACE, size, stretch and repeat; then the same colour, effect,
+     * motion, stack and music sections a part has. Effects go through creatorEffects, which keeps a group target.
      */
-    private int renderGroup(GuiGraphics g, int mx, int my, HologramGroup group, int x, int y, int w, int clipTop, int clipBottom) {
+    private int renderGroupTab(GuiGraphics g, int mx, int my, Tab tab, HologramGroup group, List<HologramEffect> effects,
+                               int x, int y, int w, int clipTop, int clipBottom) {
         String gid = group.id();
-        int count = 0;
-        for (HologramLayer l : this.editor.creatorLayers())
-            if (gid.equals(l.groupId()))
-                count++;
-        String cap = count == 1 ? "1 part: moves, turns and glows with the group"
-                : count + " parts move, turn and glow together";
-        boolean banner = this.editor.creatorSelectionCount() > 1;
-        if (banner) {
-            drawMultiBanner(g, mx, my, x, y + 1, w, "drawer banner", false);
-        } else {
-            g.drawString(this.font, ellipsize(cap, w), x, y + 2, FAINT, false);
-        }
-        y += 13 + (banner ? kindRowHeight(w) : 0);
-        int hw = (w - 4) / 2;
-        chip(g, mx, my, x, y, hw, "Glow" + mix(HologramScreen.Mixed.GLOW), group.fullbright(), () -> {
-            this.editor.creatorPushUndo();
-            this.editor.creatorUpdateGroup(gid, gr -> gr.withFullbright(!gr.fullbright()));
-        }).tooltip = "Group glow (on/off): full brightness for every part in it" + mixTip(HologramScreen.Mixed.GLOW);
-        chip(g, mx, my, x + hw + 4, y, w - hw - 4, (group.visible() ? "Visible" : "Hidden") + mix(HologramScreen.Mixed.VISIBLE), group.visible(), () -> {
-            if (this.tlOpen) {
-                tlKeyVisibleGroup(gid);
-                return;
+        switch (tab) {
+            case PART -> {
+                int count = 0;
+                for (HologramLayer l : this.editor.creatorLayers())
+                    if (gid.equals(l.groupId()))
+                        count++;
+                String cap = count == 1 ? "1 part: moves, turns and glows with the group"
+                        : count + " parts move, turn and glow together";
+                if (this.editor.creatorSelectionCount() <= 1) {
+                    g.drawString(this.font, ellipsize(cap, w), x, y + 2, FAINT, false);
+                    y += 13;
+                }
+                int hw = (w - 4) / 2;
+                chip(g, mx, my, x, y, hw, "Glow" + mix(HologramScreen.Mixed.GLOW), group.fullbright(), () -> {
+                    this.editor.creatorPushUndo();
+                    this.editor.creatorUpdateGroup(gid, gr -> gr.withFullbright(!gr.fullbright()));
+                }).tooltip = "Group glow (on/off): full brightness for every part in it" + mixTip(HologramScreen.Mixed.GLOW);
+                chip(g, mx, my, x + hw + 4, y, w - hw - 4, (group.visible() ? "Visible" : "Hidden") + mix(HologramScreen.Mixed.VISIBLE), group.visible(), () -> {
+                    if (this.tlOpen) {
+                        tlKeyVisibleGroup(gid);
+                        return;
+                    }
+                    this.editor.creatorToggleGroupVisibleAll(gid);
+                }).tooltip = "Group visible (" + (group.visible() ? "on" : "off") + "): hide or show every part in it" + mixTip(HologramScreen.Mixed.VISIBLE);
+                y += ROW + 4;
             }
-            this.editor.creatorToggleGroupVisibleAll(gid);
-        }).tooltip = "Group visible (" + (group.visible() ? "on" : "off") + "): hide or show every part in it" + mixTip(HologramScreen.Mixed.VISIBLE);
-        y += ROW + 4;
-        g.fill(x, y + 1, x + w, y + 2, 0x14FFFFFF);
-        g.drawString(this.font, "PLACE", x, y + 5, MUTED, false);
-        y += 16;
-        y = renderPlace(g, mx, my, x, y, w);
-        float s = this.editor.creatorTargetScale();
-        y = slider(g, mx, my, x, y, w, "Size", String.format(Locale.ROOT, "%.2f×", s) + mix(HologramScreen.Mixed.SCALE), sizeToT(s, HologramSpec.MIN_GROUP_SCALE), ACCENT, false,
-                v -> this.editor.creatorSetTargetScale(sizeFromT(v, HologramSpec.MIN_GROUP_SCALE)),
-                d -> this.editor.creatorSetTargetScale(sizeWheel(this.editor.creatorTargetScale(), d, HologramSpec.MIN_GROUP_SCALE)),
-                "Group size: scales every part around the group's centre. Drag or scroll." + mixTip(HologramScreen.Mixed.SCALE), targetScaleNum(HologramSpec.MIN_GROUP_SCALE));
-        y = groupStretchSlider(g, mx, my, group, x, y, w, "Stretch W", 0, "Group width: stretch every part sideways only. 1 = no stretch.");
-        y = groupStretchSlider(g, mx, my, group, x, y, w, "Stretch H", 1, "Group height: stretch every part up and down only. 1 = no stretch.");
-        y = groupStretchSlider(g, mx, my, group, x, y, w, "Stretch D", 2, "Group depth: stretch every part front to back only. 1 = no stretch.");
-        List<HologramEffect> effects = this.editor.creatorEffects();
-        y = section(g, mx, my, Section.LOOKS, "LOOKS", x, y, w);
-        if (!collapsed.contains(Section.LOOKS))
-            y = renderLooks(g, mx, my, x, y, w);
-        y = section(g, mx, my, Section.COLOUR, "COLOUR", x, y, w);
-        if (!collapsed.contains(Section.COLOUR))
-            y = renderColour(g, mx, my, effects, x, y, w, clipTop, clipBottom);
-        y = section(g, mx, my, Section.FX, "EFFECTS", x, y, w);
-        if (!collapsed.contains(Section.FX))
-            y = renderTiles(g, mx, my, effects, FX_TILES, x, y, w, 4, true);
-        y = section(g, mx, my, Section.MOTION, "MOTION", x, y, w);
-        if (!collapsed.contains(Section.MOTION)) {
-            y = renderMotionPresets(g, mx, my, effects, x, y, w);
-            y = renderTiles(g, mx, my, effects, MOTION_TILES, x, y, w, 5, false);
-            // mob animations of the mobs in this group (the renderer passes a group's entity animations down to them)
-            HologramEffect.Type[] mobAnims = this.editor.creatorLayers().stream()
-                    .filter(l -> l.kind() == HologramLayer.Kind.ENTITY && gid.equals(l.groupId()))
-                    .flatMap(l -> HologramEntityLife.offered(l.id()).stream()).distinct().toArray(HologramEffect.Type[]::new);
-            if (mobAnims.length > 0)
-                y = renderTiles(g, mx, my, effects, mobAnims, x, y, w, 5, false);
+            case POSE -> {
+                g.fill(x, y + 1, x + w, y + 2, 0x14FFFFFF);
+                g.drawString(this.font, "PLACE", x, y + 5, MUTED, false);
+                y += 16;
+                y = renderPlace(g, mx, my, x, y, w);
+                float s = this.editor.creatorTargetScale();
+                y = slider(g, mx, my, x, y, w, "Size", String.format(Locale.ROOT, "%.2f×", s) + mix(HologramScreen.Mixed.SCALE), sizeToT(s, HologramSpec.MIN_GROUP_SCALE), ACCENT, false,
+                        v -> this.editor.creatorSetTargetScale(sizeFromT(v, HologramSpec.MIN_GROUP_SCALE)),
+                        d -> this.editor.creatorSetTargetScale(sizeWheel(this.editor.creatorTargetScale(), d, HologramSpec.MIN_GROUP_SCALE)),
+                        "Group size: scales every part around the group's centre. Drag or scroll." + mixTip(HologramScreen.Mixed.SCALE), targetScaleNum(HologramSpec.MIN_GROUP_SCALE));
+                y = stretchFold(g, mx, my, x, y, w, group.stretchX(), group.stretchY(), group.stretchZ());
+                if (stretchOpen) {
+                    y = groupStretchSlider(g, mx, my, group, x, y, w, "Stretch W", 0, "Group width: stretch every part sideways only. 1 = no stretch.");
+                    y = groupStretchSlider(g, mx, my, group, x, y, w, "Stretch H", 1, "Group height: stretch every part up and down only. 1 = no stretch.");
+                    y = groupStretchSlider(g, mx, my, group, x, y, w, "Stretch D", 2, "Group depth: stretch every part front to back only. 1 = no stretch.");
+                }
+                y = section(g, mx, my, Section.REPEAT, "REPEAT" + (group.repeat().isNone() ? "" : "  ×" + group.repeat().count()), x, y, w);
+                if (!collapsed.contains(Section.REPEAT))
+                    y = renderRepeat(g, mx, my, x, y, w, group.repeat(), "group",
+                            r -> this.editor.creatorUpdateGroupOnly(gid, gr -> gr.withRepeat(r)));
+            }
+            case LOOK -> {
+                y = section(g, mx, my, Section.LOOKS, "LOOKS", x, y, w);
+                if (!collapsed.contains(Section.LOOKS))
+                    y = renderLooks(g, mx, my, x, y, w);
+                y = section(g, mx, my, Section.COLOUR, "COLOUR", x, y, w);
+                if (!collapsed.contains(Section.COLOUR))
+                    y = renderColour(g, mx, my, effects, x, y, w);
+                y = section(g, mx, my, Section.FX, "EFFECTS", x, y, w);
+                if (!collapsed.contains(Section.FX))
+                    y = renderTiles(g, mx, my, effects, FX_TILES, x, y, w, 4, true);
+                if (!flatDrawer)
+                    y = renderStackSection(g, mx, my, effects, x, y, w, clipTop, clipBottom);
+            }
+            case MOVE -> {
+                y = section(g, mx, my, Section.MOTION, motionTitle(effects), x, y, w);
+                if (!collapsed.contains(Section.MOTION)) {
+                    y = renderMotionPresets(g, mx, my, effects, x, y, w);
+                    y = renderTiles(g, mx, my, effects, MOTION_TILES, x, y, w, 5, false);
+                    // mob animations of the mobs in this group (the renderer passes a group's entity animations down to them)
+                    HologramEffect.Type[] mobAnims = this.editor.creatorLayers().stream()
+                            .filter(l -> l.kind() == HologramLayer.Kind.ENTITY && gid.equals(l.groupId()))
+                            .flatMap(l -> HologramEntityLife.offered(l.id()).stream()).distinct().toArray(HologramEffect.Type[]::new);
+                    if (mobAnims.length > 0)
+                        y = renderTiles(g, mx, my, effects, mobAnims, x, y, w, 5, false);
+                }
+                y = renderStackSection(g, mx, my, effects, x, y, w, clipTop, clipBottom);
+                y = section(g, mx, my, Section.MUSIC, musicTitle(), x, y, w);
+                if (!collapsed.contains(Section.MUSIC))
+                    y = renderMusic(g, mx, my, x, y, w);
+            }
+            default -> {
+            }
         }
-        y = section(g, mx, my, Section.STACK, "STACK  " + stackCount(effects) + "/" + HologramSpec.MAX_EFFECTS, x, y, w);
-        if (!collapsed.contains(Section.STACK))
-            y = renderStack(g, mx, my, effects, x, y, w, clipTop, clipBottom);
-        y = section(g, mx, my, Section.MUSIC, "MUSIC  ♪", x, y, w);
-        if (!collapsed.contains(Section.MUSIC))
-            y = renderMusic(g, mx, my, x, y, w);
-        y = section(g, mx, my, Section.REPEAT, "REPEAT" + (group.repeat().isNone() ? "" : "  ×" + group.repeat().count()), x, y, w);
-        if (!collapsed.contains(Section.REPEAT))
-            y = renderRepeat(g, mx, my, x, y, w, group.repeat(), "group",
-                    r -> this.editor.creatorUpdateGroupOnly(gid, gr -> gr.withRepeat(r)));
         return y;
     }
 
@@ -4361,6 +4584,12 @@ public final class HologramCreatorScreen extends Screen {
             g.drawString(this.font, applies, x, y + 1, GOLD, false);
             noteFit("applies-to line", x, x + this.font.width(applies), x, x + w);
             y += 12;
+        }
+        String change = changeLabel(layer.kind());
+        // Generated and screen effects have their own style rows below.
+        if (change != null && change.endsWith("…")) {
+            changeChip(g, mx, my, layer, sel, x, y, w, change);
+            y += ROW + 2;
         }
         if (layer.kind() == HologramLayer.Kind.STRUCTURE) {
             int[] d = HologramStructure.dimensions(layer.data());
@@ -4522,8 +4751,25 @@ public final class HologramCreatorScreen extends Screen {
         };
     }
 
+    /** Whether the three stretch rows under the size slider are showing. Static, like the folded sections. */
+    private static boolean stretchOpen = true;
+
+    /** The "Stretch" sub-heading; folded, it still says the values of a stretched part. */
+    private int stretchFold(GuiGraphics g, int mx, int my, int x, int y, int w, float sx, float sy, float sz) {
+        boolean hover = mx >= x && mx < x + w && my >= y && my < y + 11;
+        String title = (stretchOpen ? "▾ " : "▸ ") + "Stretch";
+        if (!stretchOpen && (sx != 1.0F || sy != 1.0F || sz != 1.0F))
+            title += String.format(Locale.ROOT, "  %.2f · %.2f · %.2f", sx, sy, sz);
+        g.drawString(this.font, ellipsize(title, w), x, y + 2, hover ? TEXT : MUTED, false);
+        Hit h = hit(x, y, w, 11);
+        h.click = () -> stretchOpen = !stretchOpen;
+        h.noUndo = true;
+        h.tooltip = "Fold or unfold: width, height and depth stretch";
+        return y + 13;
+    }
+
     /**
-     * What every kind of part shares: its overall size, the per-axis stretch, glow and visibility. Kept apart from SHAPE,
+     * What every kind of part shares: its overall size and the per-axis stretch. Kept apart from SHAPE,
      * whose rows mean something different per kind (letter size, picture width, circle diameter).
      */
     private int renderPartSize(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
@@ -4533,27 +4779,35 @@ public final class HologramCreatorScreen extends Screen {
                 d -> this.editor.creatorSetScale(sizeWheel(this.editor.creatorScale(), d, HologramSpec.MIN_LAYER_SCALE)),
                 "Part size: the whole part, on top of its own size settings. Drag or scroll. Shift = fine, Ctrl = coarse."
                         + mixTip(HologramScreen.Mixed.SCALE), new Num(HologramSpec.MIN_LAYER_SCALE, HologramSpec.MAX_SCALE, scale, v -> this.editor.creatorSetScale((float) v)));
-        y = stretchSlider(g, mx, my, layer, sel, x, y, w, "Stretch W", 0, "Stretch sideways only. 1 = no stretch.");
-        if (layer.kind() != HologramLayer.Kind.CIRCLE)
-            y = stretchSlider(g, mx, my, layer, sel, x, y, w, "Stretch H", 1, "Stretch up and down only: a tall smoke column, a long banner. 1 = no stretch.");
-        if (layer.kind() == HologramLayer.Kind.CIRCLE || !flatInDepth(layer))
-            y = stretchSlider(g, mx, my, layer, sel, x, y, w, "Stretch D", 2, layer.kind() == HologramLayer.Kind.CIRCLE
-                    ? "Stretch the circle front to back only (it lies flat). 1 = no stretch." : "Stretch front to back only. 1 = no stretch.");
+        y = stretchFold(g, mx, my, x, y, w, layer.stretchX(), layer.stretchY(), layer.stretchZ());
+        if (stretchOpen) {
+            y = stretchSlider(g, mx, my, layer, sel, x, y, w, "Stretch W", 0, "Stretch sideways only. 1 = no stretch.");
+            if (layer.kind() != HologramLayer.Kind.CIRCLE)
+                y = stretchSlider(g, mx, my, layer, sel, x, y, w, "Stretch H", 1, "Stretch up and down only: a tall smoke column, a long banner. 1 = no stretch.");
+            if (layer.kind() == HologramLayer.Kind.CIRCLE || !flatInDepth(layer))
+                y = stretchSlider(g, mx, my, layer, sel, x, y, w, "Stretch D", 2, layer.kind() == HologramLayer.Kind.CIRCLE
+                        ? "Stretch the circle front to back only (it lies flat). 1 = no stretch." : "Stretch front to back only. 1 = no stretch.");
+        }
         if (layer.kind() == HologramLayer.Kind.BLOCK) {
             y = seg(g, mx, my, layer, sel, x, y, w, "Edges", HologramBlockStretch.PROP, "",
                     "|slice|tile", "Stretch|Frame|Tile", 3,
                     "Stretch = scale texture with the block · Frame = keep 1px borders sharp (9-slice, best for glass & panels) · Tile = repeat texture per block");
         }
-        boolean particle = layer.kind() == HologramLayer.Kind.PARTICLE;
-        int cw = particle ? 0 : (w - 4) / 2;
-        if (!particle) {
+        return y;
+    }
+
+    /** Glow (where it does anything) and visibility, at the foot of the PART tab. */
+    private int renderPartToggles(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
+        boolean glows = hasGlow(layer.kind()) || this.editor.creatorSelectionCount() > 1;
+        int cw = glows ? (w - 4) / 2 : 0;
+        if (glows) {
             boolean glow = layer.fullbright();
             chip(g, mx, my, x, y, cw, "Glow: " + (glow ? "On" : "Off") + mix(HologramScreen.Mixed.GLOW), glow, () -> {
                 this.editor.creatorPushUndo();
                 this.editor.creatorUpdateLayer(sel, l -> l.withFullbright(!l.fullbright()));
-            }).tooltip = "Full brightness, ignores world light" + mixTip(HologramScreen.Mixed.GLOW);
+            }).tooltip = "Glow (on/off). Full brightness, ignores world light" + mixTip(HologramScreen.Mixed.GLOW);
         }
-        int vx = particle ? x : x + cw + 4;
+        int vx = glows ? x + cw + 4 : x;
         chip(g, mx, my, vx, y, x + w - vx, (layer.visible() ? "Visible" : "Hidden") + mix(HologramScreen.Mixed.VISIBLE), layer.visible(), () -> {
             this.editor.creatorPushUndo();
             this.editor.creatorUpdateLayer(sel, l -> l.withVisible(!l.visible()));
@@ -4952,7 +5206,7 @@ public final class HologramCreatorScreen extends Screen {
             y = volumetricSlider(g, mx, my, layer, sel, x, y, w, "Half-width", HologramLens.CORE, "Radius of the beam in blocks before scaling. On a cone this is the radius at full reach.");
             y = volumetricSlider(g, mx, my, layer, sel, x, y, w, "Haze density", HologramLens.STRENGTH, "How strongly the air scatters the light.");
             y = volumetricSlider(g, mx, my, layer, sel, x, y, w, "Edge softness", HologramLens.HALO, "How gradually light fades at the outside edge of the beam.");
-            return swatches(g, mx, my, layer, sel, x, y, w, "Tint", HologramLens.COLOR, HologramLens.defaultColor(kind), false, "Colour of the light in the air.");
+            return swatches(g, mx, my, layer, sel, x, y, w, "Colour", HologramLens.COLOR, HologramLens.defaultColor(kind), false, "Colour of the light in the air.");
         }
         {
             // Global boundary shape: Circle, Square, Diamond, Hexagon, Star, Arch.
@@ -5422,7 +5676,15 @@ public final class HologramCreatorScreen extends Screen {
         }
         g.drawString(this.font, this.font.plainSubstrByWidth(label, LABEL_W - 2), x, y + 3, word ? GOLD : MUTED, false);
         int n = TEXT_COLOURS.length + (none ? 1 : 0);
+        // A screen effect has no COLOUR section, so its colour row ends in the popover button for any other colour.
+        boolean custom = layer.kind().screenEffect() && key.equals(HologramLens.COLOR);
         int cx = x + LABEL_W, all = w - LABEL_W;
+        if (custom) {
+            all -= 18;
+            int rgb = parseHex(cur, parseHex(def, 0xFFFFFF));
+            this.colourTarget = new ColourTarget(rgb, c -> setProp(sel, key, String.format(Locale.ROOT, "%06X", c)), -1, y);
+            colourButton(g, mx, my, cx + all + 2, y + 1, 16, ROW - 3, rgb, "…");
+        }
         for (int i = 0; i < n; i++) {
             String v = none ? (i == 0 ? "" : TEXT_COLOURS[i - 1]) : TEXT_COLOURS[i];
             int px = cx + i * all / n, pw = cx + (i + 1) * all / n - px - 1;
@@ -5456,8 +5718,9 @@ public final class HologramCreatorScreen extends Screen {
     /** Text field, look presets and every setting of a TEXT layer, split over tabs so only what matters shows. */
     private int renderTextShape(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
         {
-            // In the simple drawer the bottom bar already has the text field and the looks (and owns the one EditBox);
-            // only the look file actions are missing there.
+            chip(g, mx, my, x, y, w, "All styles (" + HologramText.presets().size() + ") ▸", this.simpleLooks, () -> toggleSide(true))
+                    .tooltip = "All styles (on/off): every text style as a picture, in a panel on the right";
+            y += ROW + 2;
             int hw = (w - 2) / 2;
             chip(g, mx, my, x, y, hw, "+ Save style", false, () -> saveLook(layer, sel)).tooltip = "Save style: keep this text style for any sign";
             chip(g, mx, my, x + hw + 2, y, w - hw - 2, "↻ Reload styles", false, () -> {
@@ -6078,12 +6341,67 @@ public final class HologramCreatorScreen extends Screen {
     }
 
     private int renderRange(GuiGraphics g, int mx, int my, int x, int y, int w) {
+        return renderRange(g, mx, my, x, y, w, "");
+    }
+
+    private int renderRange(GuiGraphics g, int mx, int my, int x, int y, int w, String tipLead) {
         int range = this.editor.creatorRange();
         int maxRange = this.editor.creatorMaxRange();
         return slider(g, mx, my, x, y, w, "Range", range + " m", (range - 8.0F) / Math.max(1.0F, maxRange - 8.0F),
                 ACCENT, true, v -> this.editor.creatorSetRange(Math.round((8.0F + (float) v * (maxRange - 8)) / 8.0F) * 8),
-                d -> this.editor.creatorSetRange(range + (int) Math.signum(d) * 8), rangeTooltip(maxRange),
+                d -> this.editor.creatorSetRange(range + (int) Math.signum(d) * 8), tipLead + rangeTooltip(maxRange),
                 new Num(8, Math.max(8, maxRange), range, v -> this.editor.creatorSetRange((int) Math.round(v))));
+    }
+
+    private boolean wholeBarShown;
+    /** The drawer is folded to its tab rail this frame. */
+    private boolean railOnly;
+    private int railBottom;
+
+    /** Dev checks: was the Whole hologram bar drawn last frame? */
+    public boolean devWholeBar() {
+        return this.wholeBarShown;
+    }
+
+    /** Dev checks: the whole hologram's size. */
+    public float devRootScale() {
+        return this.editor.creatorRootScale();
+    }
+
+    /**
+     * Size and Range of the whole hologram, in the room the bottom bar leaves while All settings is open, so they are
+     * one drag away from any part. Gone when that room is too narrow (big GUI scales), with the timeline strip open
+     * (it owns the bottom), and on the whole hologram itself (its page has them).
+     */
+    private void renderWholeBar(GuiGraphics g, int mx, int my) {
+        int areaL = this.leftX + this.leftW + 8;
+        int areaR = this.rightX - 8;
+        int w = Math.min(areaR - areaL, 480);
+        if (w < 400)
+            return;
+        this.wholeBarShown = true;
+        int h = ROW + 8;
+        int x = areaL + (areaR - areaL - w) / 2;
+        int y = this.height - 26 - h; // the vanilla hotbar sits in the last 22 pixels
+        panel(g, x, y, w, h);
+        String cap = "Whole";
+        int capW = this.font.width(cap) + 6;
+        g.drawString(this.font, cap, x + 8, y + 7, TEXT, false);
+        Hit caption = hit(x + 4, y + 4, capW + 4, ROW);
+        caption.noUndo = true;
+        caption.tooltip = "Whole hologram: its size and range, from any part. Click to open all of its settings.";
+        caption.click = this.editor::creatorSelectRoot;
+        int inner = w - 16 - capW - 12;
+        int half = inner / 2;
+        int sx = x + 8 + capW;
+        float s = this.editor.creatorRootScale();
+        slider(g, mx, my, sx, y + 4, half, "Size", String.format(Locale.ROOT, "%.2f\u00d7", s),
+                sizeToT(s, HologramSpec.MIN_ROOT_SCALE), ACCENT, true,
+                v -> this.editor.creatorSetRootScale(sizeFromT(v, HologramSpec.MIN_ROOT_SCALE)),
+                d -> this.editor.creatorSetRootScale(sizeWheel(this.editor.creatorRootScale(), d, HologramSpec.MIN_ROOT_SCALE)),
+                "Whole hologram size: every part together. Drag or scroll. Shift = fine, Ctrl = coarse.",
+                new Num(HologramSpec.MIN_ROOT_SCALE, HologramSpec.MAX_SCALE, s, v -> this.editor.creatorSetRootScale((float) v)));
+        renderRange(g, mx, my, sx + half + 12, y + 4, inner - half - 12, "Whole hologram range. ");
     }
 
     /** ATTACH section of the whole hologram: follow a player, bone, first-person hiding, quick presets. */
@@ -6280,13 +6598,11 @@ public final class HologramCreatorScreen extends Screen {
             case CIRCLE, FX -> "Uses its palette (above).";
             case PIXEL -> "The effect keeps its own colours (Tint in its settings).";
             case LIGHT -> "Invisible: it only lights its surroundings (colour is in its settings).";
-            case LENS, RIPPLE, HAZE, VORTEX, CHROMA, GLITCH, ZOOM, FROST, TINT, KALEIDO, PIXELATE, SHIMMER, CAUSTICS, SCANNER, RAIN, SHIELD, LIGHTNING, VHS, GODRAYS, SONAR, FLARE, MIST, AURORA, STARFIELD, BUBBLE, RIFT, AETHER, ARC, ENCHANT, ORRERY, ORB, HELIX, HYPERCUBE, SLINGRING, SPARKS, SKYBOX -> "Changes the picture behind it; its colour is in its settings.";
             default -> "Keeps its own colours.";
         };
     }
 
-    private int renderColour(GuiGraphics g, int mx, int my, List<HologramEffect> effects, int x, int y, int w,
-                             int clipTop, int clipBottom) {
+    private int renderColour(GuiGraphics g, int mx, int my, List<HologramEffect> effects, int x, int y, int w) {
         HologramLayer own = this.editor.creatorSelectedGroup() == null ? selectedLayer() : null;
         if (own != null && (own.kind() == HologramLayer.Kind.CIRCLE || own.kind() == HologramLayer.Kind.FX))
             y = paletteRow(g, mx, my, own, this.editor.creatorSelectedLayer(), x, y, w);
@@ -6311,126 +6627,49 @@ public final class HologramCreatorScreen extends Screen {
         HologramEffect eff = effects.get(effIdx);
         int stop = mode == 2 ? this.gradStop : 0;
         int current = stop == 1 ? eff.color2() : eff.color();
-        syncHsv(current);
-
-        // wheel
-        int wx = x;
-        int wy = y;
-        RenderSystem.enableBlend();
-        RenderSystem.setShaderColor(Math.max(this.val, 0.04F), Math.max(this.val, 0.04F), Math.max(this.val, 0.04F), 1.0F);
-        g.blit(WHEEL_TEX, wx, wy, WHEEL, WHEEL, 0, 0, 128, 128, 128, 128);
-        RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
-        float ang = this.hue * Mth.TWO_PI;
-        int kx = wx + WHEEL / 2 + Math.round(Mth.cos(ang) * this.sat * (WHEEL / 2 - 1));
-        int ky = wy + WHEEL / 2 - Math.round(Mth.sin(ang) * this.sat * (WHEEL / 2 - 1));
-        outline(g, kx - 3, ky - 3, 7, 7, 0xFF000000);
-        outline(g, kx - 2, ky - 2, 5, 5, 0xFFFFFFFF);
         final int fEffIdx = effIdx;
-        Hit wheelHit = hit(wx, wy, WHEEL, WHEEL);
-        wheelHit.drag = (ax, ay) -> {
-            double dx = ax - (wx + WHEEL / 2.0);
-            double dy = (wy + WHEEL / 2.0) - ay;
-            double r = Math.min(1.0, Math.sqrt(dx * dx + dy * dy) / (WHEEL / 2.0));
-            double a = Math.atan2(dy, dx);
-            this.hue = (float) ((a / (Math.PI * 2) + 1.0) % 1.0);
-            this.sat = (float) r;
-            writeColour(fEffIdx, stop);
-        };
-        wheelHit.tooltip = "Hue and saturation";
 
-        // value bar (vertical)
-        int vx = wx + WHEEL + 5;
-        int top = Mth.hsvToRgb(this.hue, this.sat, 1.0F) | 0xFF000000;
-        g.fillGradient(vx, wy, vx + 7, wy + WHEEL, top, 0xFF000000);
-        outline(g, vx - 1, wy - 1, 9, WHEEL + 2, 0x40FFFFFF);
-        int vk = wy + Math.round((1.0F - this.val) * (WHEEL - 1));
-        g.fill(vx - 2, vk - 1, vx + 9, vk + 1, 0xFFFFFFFF);
-        Hit valHit = hit(vx - 2, wy, 11, WHEEL);
-        valHit.drag = (ax, ay) -> {
-            this.val = Mth.clamp((float) (1.0 - (ay - wy) / (WHEEL - 1)), 0.0F, 1.0F);
-            writeColour(fEffIdx, stop);
-        };
-        valHit.tooltip = "Brightness";
-
-        // right of the wheel: gradient stops or swatch, hex, mix
-        int rx = vx + 14;
-        int rw = x + w - rx;
-        int ry = wy;
         if (mode == 2) {
             int c1 = eff.color() | 0xFF000000;
             int c2 = eff.color2() | 0xFF000000;
-            for (int i = 0; i < rw; i++) {
-                float t = i / (float) Math.max(1, rw - 1);
-                g.fill(rx + i, ry, rx + i + 1, ry + 10, lerpColour(c1, c2, t));
+            for (int i = 0; i < w; i++) {
+                float t = i / (float) Math.max(1, w - 1);
+                g.fill(x + i, y, x + i + 1, y + 8, lerpColour(c1, c2, t));
             }
-            outline(g, rx - 1, ry - 1, rw + 2, 12, 0x40FFFFFF);
+            outline(g, x - 1, y - 1, w + 2, 10, 0x40FFFFFF);
             for (int s = 0; s < 2; s++) {
-                int sx = s == 0 ? rx : rx + rw - 1;
+                int sx = s == 0 ? x + 3 : x + w - 4;
                 boolean on = this.gradStop == s;
-                g.fill(sx - 3, ry + 12, sx + 4, ry + 19, (s == 0 ? c1 : c2));
-                outline(g, sx - 4, ry + 11, 9, 9, on ? 0xFFFFFFFF : 0x80000000);
+                g.fill(sx - 3, y + 11, sx + 4, y + 18, (s == 0 ? c1 : c2));
+                outline(g, sx - 4, y + 10, 9, 9, on ? 0xFFFFFFFF : 0x80000000);
                 final int fs = s;
-                Hit sh = hit(sx - 5, ry + 10, 11, 11);
+                Hit sh = hit(s == 0 ? x : x + w - 44, y + 9, 44, 11);
                 sh.click = () -> {
                     this.gradStop = fs;
                     this.hsvSource = -1;
                 };
                 sh.tooltip = s == 0 ? "Bottom colour" : "Top colour";
             }
-            g.drawString(this.font, "bottom", rx, ry + 21, this.gradStop == 0 ? TEXT : FAINT, false);
+            g.drawString(this.font, "bottom", x + 11, y + 11, this.gradStop == 0 ? TEXT : FAINT, false);
             String topL = "top";
-            g.drawString(this.font, topL, rx + rw - this.font.width(topL), ry + 21, this.gradStop == 1 ? TEXT : FAINT, false);
-            Hit swap = hit(rx + rw / 2 - 8, ry + 19, 16, 11);
-            g.drawString(this.font, "⇄", rx + rw / 2 - 3, ry + 21, MUTED, false);
+            g.drawString(this.font, topL, x + w - 11 - this.font.width(topL), y + 11, this.gradStop == 1 ? TEXT : FAINT, false);
+            Hit swap = hit(x + w / 2 - 8, y + 9, 16, 11);
+            g.drawString(this.font, "⇄", x + w / 2 - 3, y + 11, MUTED, false);
             swap.click = () -> {
                 this.editor.creatorPushUndo();
                 updateEffect(fEffIdx, e -> e.withColor(e.color2()).withColor2(e.color()));
                 this.hsvSource = -1;
             };
             swap.tooltip = "Swap top and bottom";
-            ry += 33;
-        } else {
-            g.fill(rx, ry, rx + rw, ry + 22, current | 0xFF000000);
-            outline(g, rx - 1, ry - 1, rw + 2, 24, 0x40FFFFFF);
-            ry += 27;
+            y += 23;
         }
 
-        // hex field
-        g.drawString(this.font, "#", rx, ry + 1, MUTED, false);
-        g.fill(rx + 7, ry - 1, rx + rw, ry + 10, SURFACE);
-        boolean visible = ry - 1 >= clipTop && ry + 10 <= clipBottom;
-        this.hexVisible = visible;
-        this.hexBox.setX(rx + 9);
-        this.hexBox.setY(ry + 1);
-        this.hexBox.setWidth(rw - 10);
-        if (!this.hexBox.isFocused())
-            this.hexBox.setValue(String.format(Locale.ROOT, "%06X", current));
-        this.hexBox.setResponder(text -> {
-            if (text.length() == 6) {
-                try {
-                    int c = Integer.parseInt(text, 16);
-                    if (c != currentColour()) {
-                        this.editor.creatorPushUndo();
-                        final int fStop = stop;
-                        updateEffect(fEffIdx, e -> fStop == 1 ? e.withColor2(c) : e.withColor(c));
-                        this.hsvSource = -1;
-                    }
-                } catch (NumberFormatException ignored) {
-                    // not hex yet: keep typing
-                }
-            }
-        });
-        ry += 14;
-
-        // mix
-        slider(g, mx, my, rx, ry, rw, "Mix", Math.round(eff.strength() * 100) + "%", eff.strength(), ACCENT, false,
-                v -> updateEffect(fEffIdx, e -> e.withStrength((float) v)),
-                d -> updateEffect(fEffIdx, e -> e.withStrength(Mth.clamp(e.strength() + (float) d * wheelStep(0.05F), 0.0F, 1.0F))),
-                "How strongly the colour replaces the block's own",
-                new Num(0, 100, Math.round(eff.strength() * 100), nv -> updateEffect(fEffIdx, e -> e.withStrength((float) nv / 100.0F))));
-
-        y = wy + WHEEL + 5;
-        // swatches
+        this.colourTarget = new ColourTarget(current,
+                c -> updateEffect(fEffIdx, e -> stop == 1 ? e.withColor2(c) : e.withColor(c)), fEffIdx, y);
+        colourButton(g, mx, my, x, y, w, ROW, current,
+                String.format(Locale.ROOT, "#%06X · %d%%  More ▸", current & 0xFFFFFF, Math.round(eff.strength() * 100)));
+        y += ROW + 4;
+        // presets
         int sw = Math.min(14, (w - (SWATCHES.length - 1) * 2) / SWATCHES.length);
         for (int i = 0; i < SWATCHES.length; i++) {
             int sx = x + i * (sw + 2);
@@ -6445,7 +6684,151 @@ public final class HologramCreatorScreen extends Screen {
                 this.hsvSource = -1;
             };
         }
-        y += sw + 6;
+        return y + sw + 4;
+    }
+
+    private static int parseHex(String text, int fallback) {
+        try {
+            return Integer.parseInt(text, 16) & 0xFFFFFF;
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    /** A button filled with {@code rgb} that opens and closes the colour popover. */
+    private void colourButton(GuiGraphics g, int mx, int my, int x, int y, int w, int h, int rgb, String label) {
+        g.fill(x, y, x + w, y + h, 0xFF000000 | rgb);
+        boolean hover = mx >= x && mx < x + w && my >= y && my < y + h;
+        outline(g, x - 1, y - 1, w + 2, h + 2, this.colourPop ? ACCENT : hover ? 0x90FFFFFF : 0x40FFFFFF);
+        // black or white text, whichever reads on this colour
+        int lum = (rgb >> 16 & 0xFF) * 3 + (rgb >> 8 & 0xFF) * 6 + (rgb & 0xFF);
+        String text = ellipsize(label, w - 4);
+        g.drawString(this.font, text, x + (w - this.font.width(text)) / 2, y + (h - 8) / 2, lum > 1300 ? 0xFF000000 : 0xFFFFFFFF, false);
+        Hit hit = hit(x, y, w, h);
+        hit.click = () -> {
+            this.colourPop = !this.colourPop;
+            this.hsvSource = -1;
+        };
+        hit.noUndo = true;
+        hit.tooltip = "More colour: wheel, hex, hue, saturation and brightness";
+    }
+
+    /** Beside the drawer, over the world: the exact controls the COLOUR section no longer shows inline. */
+    private void renderColourPopover(GuiGraphics g, int mx, int my) {
+        ColourTarget target = this.colourTarget;
+        if (!this.colourPop || target == null) {
+            this.colourPop = false;
+            return;
+        }
+        List<HologramEffect> effects = target.effIdx() < 0 ? List.of() : this.editor.creatorEffects();
+        HologramEffect eff = target.effIdx() >= 0 && target.effIdx() < effects.size() ? effects.get(target.effIdx()) : null;
+        int current = target.rgb();
+        java.util.function.IntConsumer write = target.write();
+        syncHsv(current);
+
+        int pw = COLOUR_POP_W;
+        int ph = 18 + WHEEL + 6 + ROW * (eff == null ? 3 : 4) + 8;
+        int px = Math.max(2, this.rightX - pw - 4);
+        int py = Mth.clamp(target.anchorY() - 4, this.panelTop, Math.max(this.panelTop, this.height - ph - 4));
+        this.colourPopX = px;
+        this.colourPopY = py;
+        this.colourPopW = pw;
+        this.colourPopH = ph;
+        // what is under the popover can't be seen, so it must not take clicks, wheel or tooltips either
+        this.hits.removeIf(h -> h.x < px + pw && h.x + h.w > px && h.y < py + ph && h.y + h.h > py);
+        g.flush();
+        g.fill(px, py, px + pw, py + ph, 0xFF0D1117);
+        outline(g, px, py, pw, ph, PANEL_BORDER);
+        noteFit("colour popover", px, px + pw, 0, this.width);
+
+        int x = px + 6;
+        int w = pw - 12;
+        g.drawString(this.font, "Colour", x, py + 5, TEXT, false);
+        g.drawString(this.font, "×", px + pw - 11, py + 5, MUTED, false);
+        Hit close = hit(px + pw - 15, py + 2, 13, 13);
+        close.click = () -> this.colourPop = false;
+        close.noUndo = true;
+        close.tooltip = "Close colour (Esc)";
+        int y = py + 18;
+
+        // wheel
+        int wx = x;
+        int wy = y;
+        RenderSystem.enableBlend();
+        RenderSystem.setShaderColor(Math.max(this.val, 0.04F), Math.max(this.val, 0.04F), Math.max(this.val, 0.04F), 1.0F);
+        g.blit(WHEEL_TEX, wx, wy, WHEEL, WHEEL, 0, 0, 128, 128, 128, 128);
+        RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
+        float ang = this.hue * Mth.TWO_PI;
+        int kx = wx + WHEEL / 2 + Math.round(Mth.cos(ang) * this.sat * (WHEEL / 2 - 1));
+        int ky = wy + WHEEL / 2 - Math.round(Mth.sin(ang) * this.sat * (WHEEL / 2 - 1));
+        outline(g, kx - 3, ky - 3, 7, 7, 0xFF000000);
+        outline(g, kx - 2, ky - 2, 5, 5, 0xFFFFFFFF);
+        Hit wheelHit = hit(wx, wy, WHEEL, WHEEL);
+        wheelHit.drag = (ax, ay) -> {
+            double dx = ax - (wx + WHEEL / 2.0);
+            double dy = (wy + WHEEL / 2.0) - ay;
+            double r = Math.min(1.0, Math.sqrt(dx * dx + dy * dy) / (WHEEL / 2.0));
+            double a = Math.atan2(dy, dx);
+            setHsv(write, (float) ((a / (Math.PI * 2) + 1.0) % 1.0), (float) r, this.val);
+            this.hsvTyped = false;
+        };
+        wheelHit.tooltip = "Hue and saturation";
+
+        // value bar (vertical)
+        int vx = wx + WHEEL + 5;
+        int top = Mth.hsvToRgb(this.hue, this.sat, 1.0F) | 0xFF000000;
+        g.fillGradient(vx, wy, vx + 7, wy + WHEEL, top, 0xFF000000);
+        outline(g, vx - 1, wy - 1, 9, WHEEL + 2, 0x40FFFFFF);
+        int vk = wy + Math.round((1.0F - this.val) * (WHEEL - 1));
+        g.fill(vx - 2, vk - 1, vx + 9, vk + 1, 0xFFFFFFFF);
+        Hit valHit = hit(vx - 2, wy, 11, WHEEL);
+        valHit.drag = (ax, ay) -> {
+            setHsv(write, this.hue, this.sat, Mth.clamp((float) (1.0 - (ay - wy) / (WHEEL - 1)), 0.0F, 1.0F));
+            this.hsvTyped = false;
+        };
+        valHit.tooltip = "Brightness";
+
+        // right of the wheel: swatch and hex field
+        int rx = vx + 14;
+        int rw = x + w - rx;
+        g.fill(rx, wy, rx + rw, wy + 40, current | 0xFF000000);
+        outline(g, rx - 1, wy - 1, rw + 2, 42, 0x40FFFFFF);
+        int ry = wy + 50;
+        g.drawString(this.font, "#", rx, ry + 1, MUTED, false);
+        g.fill(rx + 7, ry - 1, rx + rw, ry + 10, SURFACE);
+        this.hexVisible = true;
+        this.hexBox.setX(rx + 9);
+        this.hexBox.setY(ry + 1);
+        this.hexBox.setWidth(rw - 10);
+        // silence the last frame's responder first: setValue would call it with this frame's colour
+        this.hexBox.setResponder(text -> {
+        });
+        if (!this.hexBox.isFocused())
+            this.hexBox.setValue(String.format(Locale.ROOT, "%06X", current & 0xFFFFFF));
+        this.hexBox.setResponder(text -> {
+            if (text.length() == 6) {
+                try {
+                    int c = Integer.parseInt(text, 16);
+                    if (c != (current & 0xFFFFFF)) {
+                        this.editor.creatorPushUndo();
+                        write.accept(c);
+                        this.hsvSource = -1;
+                    }
+                } catch (NumberFormatException ignored) {
+                    // not hex yet: keep typing
+                }
+            }
+        });
+        y = wy + WHEEL + 6;
+
+        if (eff != null) {
+            int idx = target.effIdx();
+            y = slider(g, mx, my, x, y, w, "Mix", Math.round(eff.strength() * 100) + "%", eff.strength(), ACCENT, false,
+                    v -> updateEffect(idx, e -> e.withStrength((float) v)),
+                    d -> updateEffect(idx, e -> e.withStrength(Mth.clamp(e.strength() + (float) d * wheelStep(0.05F), 0.0F, 1.0F))),
+                    "How strongly the colour replaces the block's own",
+                    new Num(0, 100, Math.round(eff.strength() * 100), nv -> updateEffect(idx, e -> e.withStrength((float) nv / 100.0F))));
+        }
         // Exact hue / saturation / brightness: the wheel is a drag, these three can also be typed (double-click or
         // right-click the value). They edit the same HSV the wheel does.
         int hDeg = Math.round(this.hue * 360.0F) % 360;
@@ -6453,23 +6836,22 @@ public final class HologramCreatorScreen extends Screen {
         noteSliderFit("Sat", Math.round(this.sat * 100.0F) + "%", x, w);
         noteSliderFit("Bright", Math.round(this.val * 100.0F) + "%", x, w);
         y = slider(g, mx, my, x, y, w, "Hue", hDeg + "°", this.hue, ACCENT, false,
-                v -> setHsv(fEffIdx, stop, (float) v, this.sat, this.val),
-                d -> setHsv(fEffIdx, stop, (this.hue + (float) d * wheelStep(0.02F) + 1.0F) % 1.0F, this.sat, this.val),
+                v -> setHsv(write, (float) v, this.sat, this.val),
+                d -> setHsv(write, (this.hue + (float) d * wheelStep(0.02F) + 1.0F) % 1.0F, this.sat, this.val),
                 "Hue: the colour's place on the wheel. Drag or scroll.",
-                new Num(0, 360, hDeg, nv -> setHsv(fEffIdx, stop, (float) (nv / 360.0) % 1.0F, this.sat, this.val)));
+                new Num(0, 360, hDeg, nv -> setHsv(write, (float) (nv / 360.0) % 1.0F, this.sat, this.val)));
         int sPct = Math.round(this.sat * 100.0F);
         y = slider(g, mx, my, x, y, w, "Sat", sPct + "%", this.sat, ACCENT, false,
-                v -> setHsv(fEffIdx, stop, this.hue, (float) v, this.val),
-                d -> setHsv(fEffIdx, stop, this.hue, Mth.clamp(this.sat + (float) d * wheelStep(0.02F), 0.0F, 1.0F), this.val),
+                v -> setHsv(write, this.hue, (float) v, this.val),
+                d -> setHsv(write, this.hue, Mth.clamp(this.sat + (float) d * wheelStep(0.02F), 0.0F, 1.0F), this.val),
                 "Saturation: 0 is grey, 100 is the purest colour. Drag or scroll.",
-                new Num(0, 100, sPct, nv -> setHsv(fEffIdx, stop, this.hue, (float) nv / 100.0F, this.val)));
+                new Num(0, 100, sPct, nv -> setHsv(write, this.hue, (float) nv / 100.0F, this.val)));
         int bPct = Math.round(this.val * 100.0F);
-        y = slider(g, mx, my, x, y, w, "Bright", bPct + "%", this.val, ACCENT, false,
-                v -> setHsv(fEffIdx, stop, this.hue, this.sat, (float) v),
-                d -> setHsv(fEffIdx, stop, this.hue, this.sat, Mth.clamp(this.val + (float) d * wheelStep(0.02F), 0.0F, 1.0F)),
+        slider(g, mx, my, x, y, w, "Bright", bPct + "%", this.val, ACCENT, false,
+                v -> setHsv(write, this.hue, this.sat, (float) v),
+                d -> setHsv(write, this.hue, this.sat, Mth.clamp(this.val + (float) d * wheelStep(0.02F), 0.0F, 1.0F)),
                 "Brightness: 0 is black, 100 is full. Drag or scroll.",
-                new Num(0, 100, bPct, nv -> setHsv(fEffIdx, stop, this.hue, this.sat, (float) nv / 100.0F)));
-        return y + 2;
+                new Num(0, 100, bPct, nv -> setHsv(write, this.hue, this.sat, (float) nv / 100.0F)));
     }
 
     /** The slider row keeps room for its bar (label + value + 9 px); recorded for the dev check only. */
@@ -6478,21 +6860,14 @@ public final class HologramCreatorScreen extends Screen {
         noteFit("slider " + label, x, x + labelW + this.font.width(value) + 6 + 9, x, x + w);
     }
 
-    private void setHsv(int effIdx, int stop, float h, float s, float v) {
+    private void setHsv(java.util.function.IntConsumer write, float h, float s, float v) {
         this.hue = h;
         this.sat = s;
         this.val = v;
         this.hsvTyped = true;
-        writeColour(effIdx, stop);
-    }
-
-    private int currentColour() {
-        List<HologramEffect> effects = this.editor.creatorEffects();
-        int gradIdx = indexOf(effects, HologramEffect.Type.GRADIENT);
-        if (gradIdx >= 0)
-            return this.gradStop == 1 ? effects.get(gradIdx).color2() : effects.get(gradIdx).color();
-        int tintIdx = indexOf(effects, HologramEffect.Type.TINT);
-        return tintIdx >= 0 ? effects.get(tintIdx).color() : -1;
+        int rgb = Mth.hsvToRgb(h, s, v) & 0xFFFFFF;
+        this.hsvSource = rgb;
+        write.accept(rgb);
     }
 
     private void syncHsv(int rgb) {
@@ -6518,12 +6893,6 @@ public final class HologramCreatorScreen extends Screen {
         else
             h = (r - gg) / d + 4.0F;
         this.hue = ((h / 6.0F) + 1.0F) % 1.0F;
-    }
-
-    private void writeColour(int effIdx, int stop) {
-        int rgb = Mth.hsvToRgb(this.hue, this.sat, this.val) & 0xFFFFFF;
-        this.hsvSource = rgb;
-        updateEffect(effIdx, e -> stop == 1 ? e.withColor2(rgb) : e.withColor(rgb));
     }
 
     private void setColourMode(int mode) {
@@ -6649,6 +7018,20 @@ public final class HologramCreatorScreen extends Screen {
 
     private int stackCount(List<HologramEffect> effects) {
         return effects.size();
+    }
+
+    /** "MOTION" plus how many motions and mob animations are on, so a folded section still says it is in use. */
+    private static String motionTitle(List<HologramEffect> effects) {
+        long n = effects.stream().filter(e -> e.type().isMotion() || e.type().isEntityAnim()).count();
+        return n == 0 ? "MOTION" : "MOTION  ● " + n;
+    }
+
+    /** "MUSIC ♪" plus how many values react, as the "♪ N reacting" button inside counts them. */
+    private String musicTitle() {
+        // The whole hologram has no effect stack, and reading it would switch the target to a layer.
+        int n = this.editor.audioTargetMods().size()
+                + (this.editor.creatorRootSelected() ? 0 : HologramAudioMod.count(this.editor.creatorEffects()));
+        return n == 0 ? "MUSIC  ♪" : "MUSIC  ♪ " + n;
     }
 
     private int renderStack(GuiGraphics g, int mx, int my, List<HologramEffect> effects, int x, int y, int w,
@@ -7658,6 +8041,15 @@ public final class HologramCreatorScreen extends Screen {
                 return true;
             }
         }
+        if (key == GLFW.GLFW_KEY_ESCAPE && this.colourPop) {
+            if (this.hexBox.isFocused()) {
+                this.hexBox.setFocused(false);
+                setFocused(null);
+                this.hsvSource = -1;
+            } else
+                this.colourPop = false;
+            return true;
+        }
         if (key == GLFW.GLFW_KEY_ESCAPE && !this.textBox.isFocused() && (this.simpleLooks || this.simpleFonts)) {
             if (this.simpleLooks && !this.lookSearch.getValue().isEmpty()) {
                 this.lookSearch.setValue(""); // clears the query before the panel goes
@@ -7816,6 +8208,10 @@ public final class HologramCreatorScreen extends Screen {
             int sel = this.editor.creatorSelectedLayer();
             List<HologramLayer> layers = this.editor.creatorLayers();
             if (!this.editor.creatorRootSelected() && sel >= 0 && sel < layers.size()) {
+                if (!hasGlow(layers.get(sel).kind()) && this.editor.creatorSelectionCount() <= 1) {
+                    toast("This part has no glow setting");
+                    return true;
+                }
                 boolean wasGlow = layers.get(sel).fullbright();
                 this.editor.creatorPushUndo();
                 this.editor.creatorUpdateLayer(sel, l -> l.withFullbright(!l.fullbright()));
@@ -9149,7 +9545,7 @@ public final class HologramCreatorScreen extends Screen {
 
     private void layoutStrip() {
         int areaL = this.leftX + this.leftW + 8;
-        int areaR = this.drawerSide ? this.rightX - 8 : this.width - 8;
+        int areaR = this.drawerSide || this.railOnly ? this.rightX - 8 : this.width - 8;
         this.dockW = Math.min(areaR - areaL, 640);
         this.dockX = areaL + (areaR - areaL - this.dockW) / 2;
         int rows = tlRows().size();
@@ -11495,6 +11891,7 @@ public final class HologramCreatorScreen extends Screen {
 
     /** Dev checks: collapse or open every inspector section. */
     public void devCollapseAll(boolean collapse) {
+        stretchOpen = !collapse;
         collapsed.clear();
         if (collapse)
             collapsed.addAll(EnumSet.allOf(Section.class));
@@ -11873,7 +12270,17 @@ public final class HologramCreatorScreen extends Screen {
 
     /** Dev checks: press the effect tile for {@code type} (LOOK FX and motion tiles) through the real mouse path. */
     public boolean devClickTile(HologramEffect.Type type) {
-        return devClick(describe(type) + "  ·", 0);
+        return devClickTile(type, 0);
+    }
+
+    /** Button 1 on a motion tile removes that motion. */
+    public boolean devClickTile(HologramEffect.Type type, int button) {
+        return devClick(describe(type) + "  ·", button);
+    }
+
+    /** Dev checks: scrolls the drawer to the tile of an effect or motion. */
+    public boolean devRevealTile(HologramEffect.Type type) {
+        return devReveal(describe(type) + "  ·");
     }
 
     /** Dev checks: the selection count shown in the PARTS header. */
@@ -12092,6 +12499,16 @@ public final class HologramCreatorScreen extends Screen {
     /** Dev checks: Esc through the real key path. */
     public boolean devEscape() {
         return keyPressed(GLFW.GLFW_KEY_ESCAPE, 0, 0);
+    }
+
+    /** Dev checks: open or close the colour popover; it closes by itself next frame when no colour control is drawn. */
+    public void devColourPopover(boolean open) {
+        this.colourPop = open;
+        this.hsvSource = -1;
+    }
+
+    public boolean devColourPopoverOpen() {
+        return this.colourPop;
     }
 
     /** Dev checks: the colour wheel's current hue (0..1), saturation and brightness. */

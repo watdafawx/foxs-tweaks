@@ -358,6 +358,7 @@ public final class HologramGroupsCheck {
         add(4, () -> check("undo the size", group(gid) != null && Math.abs(group(gid).scale() - 1.0F) < 1.0E-3F, String.valueOf(group(gid))));
         add(2, () -> click("Group glow"));
         add(4, () -> check("glow chip lights the group", group(gid) != null && group(gid).fullbright(), String.valueOf(group(gid))));
+        add(2, () -> HologramCreatorScreen.devDrawer(false)); // Spin and Float sit on the bottom bar
         add(2, () -> click("Spin (on/off)"));
         add(4, () -> {
             HologramGroup g = group(gid);
@@ -373,6 +374,7 @@ public final class HologramGroupsCheck {
         add(2, () -> click("Spin (on/off)"));
         add(2, () -> click("Float (on/off)"));
         add(4, () -> check("two motions on the group", group(gid) != null && group(gid).effects().size() == 2, String.valueOf(group(gid))));
+        add(2, () -> HologramCreatorScreen.devDrawer(true));
 
         // ---- timeline lane for the group ----
         add(2, () -> click("Timeline (off)"));

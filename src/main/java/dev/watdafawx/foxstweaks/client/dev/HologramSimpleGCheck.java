@@ -366,7 +366,7 @@ public final class HologramSimpleGCheck {
             check("no cut labels at GUI " + scale + " (" + tag + ")", fits.stream().noneMatch(f -> f.what().endsWith("(cut)")),
                     fits.stream().filter(f -> f.what().endsWith("(cut)")).toList().toString());
             String dock = creator().devBanner(true), drawer = creator().devBanner(false);
-            check("the dock banner is drawn at GUI " + scale + " (" + tag + ")", dock != null, "none");
+            check("no bottom bar under All settings at GUI " + scale + " (" + tag + ")", dock == null, String.valueOf(dock));
             check("the drawer banner is drawn at GUI " + scale + " (" + tag + ")", drawer != null, "none");
             log("banner at GUI " + scale + " (" + tag + "): dock '" + dock + "', drawer '" + drawer + "', chips " + creator().devKindChips());
             check("the kind chip row has " + chips + " chips at GUI " + scale + " (" + tag + ")", creator().devKindChips().size() == chips,
@@ -441,7 +441,7 @@ public final class HologramSimpleGCheck {
             check("the sign's chip is the shown one", chip("Text (1)*"), chips.toString());
             check("the chip row is drawn as controls", creator().devHasTooltip("Kind: Text") && creator().devHasTooltip("Kind: Block")
                     && creator().devHasTooltip("Kind: Fx"), creator().devTooltips().toString());
-            check("dock banner says Editing 4 parts", String.valueOf(creator().devBanner(true)).startsWith("Editing 4 parts"), String.valueOf(creator().devBanner(true)));
+            check("drawer banner says Editing 4 parts", String.valueOf(creator().devBanner(false)).startsWith("Editing 4 parts"), String.valueOf(creator().devBanner(false)));
             shot("simple-g-kind-chips.png");
         });
         add(2, () -> click("Kind: Block"));

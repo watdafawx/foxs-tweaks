@@ -238,6 +238,7 @@ public final class HologramSimpleDCheck {
             creator().devRecordChipFits();
             HologramCreatorScreen.devDrawer(true);
             creator().devCollapseAll(false);
+            creator().devColourPopover(true);
         });
         add(6, () -> {
             var fits = creator().devFits();
@@ -438,6 +439,7 @@ public final class HologramSimpleDCheck {
             HologramCreatorScreen.devDrawer(true);
             creator().devCollapseAll(false);
         });
+        add(4, () -> creator().devColourPopover(true));
         add(6, () -> check("part shows Hue, Sat and Bright", creator().devRevealNumber("Hue", 0)
                         && creator().devRevealNumber("Sat", 0) && creator().devRevealNumber("Bright", 0),
                 "Hue/Sat/Bright rows missing"));
@@ -481,6 +483,11 @@ public final class HologramSimpleDCheck {
         add(2, () -> creator().devNumberKey(GLFW.GLFW_KEY_ESCAPE));
         add(3, () -> check("Esc closes the hue box", !creator().devNumberOpen(), "still open"));
         add(2, () -> shot("simple-d-colour-part.png"));
+        add(2, () -> creator().devEscape());
+        add(3, () -> check("Esc closes the colour popover and keeps the editor", creator() != null && !creator().devColourPopoverOpen(), "x"));
+        add(2, () -> creator().devReveal("More colour"));
+        add(3, () -> click("More colour"));
+        add(3, () -> check("More colour opens the popover", creator().devColourPopoverOpen(), "closed"));
         // the same on a group
         add(2, () -> click("Group: " + nameA));
         add(6, () -> {
@@ -488,6 +495,7 @@ public final class HologramSimpleDCheck {
             HologramCreatorScreen.devDrawer(true);
             creator().devCollapseAll(false);
         });
+        add(4, () -> creator().devColourPopover(true));
         add(6, () -> check("group shows Hue, Sat and Bright", creator().devRevealNumber("Hue", 0)
                         && creator().devRevealNumber("Sat", 0) && creator().devRevealNumber("Bright", 0),
                 "Hue/Sat/Bright rows missing"));
@@ -623,6 +631,26 @@ public final class HologramSimpleDCheck {
         fitsAt(3, "looks-colour");
         fitsAt(4, "looks-colour");
         add(2, () -> guiScale(2));
+
+        // ================= screen effect: no dead sections, its colour row opens the popover =================
+        add(2, () -> creator().devColourPopover(false));
+        add(4, () -> creator().editor().devAddLayer(HologramLayer.Kind.GODRAYS, "volumetric"));
+        add(4, () -> {
+            creator().devSelectLayer(3);
+            HologramCreatorScreen.devDrawer(true);
+            creator().devCollapseAll(false);
+        });
+        add(6, () -> check("screen effect shows no look tiles or colour modes", !creator().devHasTooltipStart("Apply ")
+                && !creator().devHasTooltipStart("Colour: Solid"), creator().devTooltips().toString()));
+        add(2, () -> creator().devReveal("More colour"));
+        add(3, () -> click("More colour"));
+        add(4, () -> check("screen effect opens the colour popover", creator().devColourPopoverOpen(), "closed"));
+        typed("screen effect sat", "Sat", 0, "100", () -> creator().devHsv()[1] * 100.0, 100.0, false, false);
+        typed("screen effect hue", "Hue", 0, "240", () -> creator().devHsv()[0] * 360.0, 240.0, false, false);
+        add(3, () -> check("popover writes the screen effect's colour", "0000FF".equalsIgnoreCase(layer(3).props().get("color")),
+                layer(3).props().toString()));
+        add(6, () -> shot("simple-d-screenfx-colour.png"));
+        add(2, () -> creator().devColourPopover(false));
 
         // ================= Done, then the server's spec =================
         add(6, () -> {

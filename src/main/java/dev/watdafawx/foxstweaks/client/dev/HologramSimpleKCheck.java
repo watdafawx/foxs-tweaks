@@ -241,11 +241,11 @@ public final class HologramSimpleKCheck {
                     String.valueOf(HologramEditorPrefs.uiFont()));
         });
 
-        // ================= 2. ATTACH / PATH default collapsed (before anything expands the drawer) =================
+        // ================= 2. ATTACH / PATH default open (before anything expands the drawer) =================
         add(2, () -> {
             check("editor open", creator() != null, String.valueOf(Minecraft.getInstance().screen));
-            check("ATTACH starts collapsed", !HologramCreatorScreen.devSectionOpen("ATTACH"), "open");
-            check("PATH starts collapsed", !HologramCreatorScreen.devSectionOpen("PATH"), "open");
+            check("ATTACH starts open (it has the Follow tab)", HologramCreatorScreen.devSectionOpen("ATTACH"), "collapsed");
+            check("PATH starts open", HologramCreatorScreen.devSectionOpen("PATH"), "collapsed");
             check("REPEAT still starts collapsed", !HologramCreatorScreen.devSectionOpen("REPEAT"), "open");
             check("fresh hologram opens on the start cards", creator() != null && creator().devStartOpen(), "closed");
             check("no blueprint row while none are saved", creator() != null && creator().devBlueprints().isEmpty(),
@@ -459,6 +459,8 @@ public final class HologramSimpleKCheck {
         // ================= 7. ATTACH and PATH sections =================
         add(4, () -> {
             creator().devSelectRoot();
+            HologramCreatorScreen.devSetSection("PATH", false);
+            HologramCreatorScreen.devSetSection("ATTACH", false);
             HologramCreatorScreen.devDrawer(true);
         });
         add(5, () -> {

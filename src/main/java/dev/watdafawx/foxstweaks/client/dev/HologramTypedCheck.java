@@ -344,7 +344,9 @@ public final class HologramTypedCheck {
         typed("effect Speed", "Speed", 0, "2.5", () -> layer(1).effects().get(0).speed(), 2.5, false, true);
         typed("effect Speed clamp", "Speed", 0, "100", () -> layer(1).effects().get(0).speed(), 20.0, true, false);
         typed("effect Offset", "Offset", 0, "50", () -> layer(1).effects().get(0).phase() * 100.0, 50.0, false, false);
+        add(2, () -> creator().devColourPopover(true));
         typed("effect Mix", "Mix", 0, "40", () -> layer(1).effects().get(1).strength() * 100.0, 40.0, false, true);
+        add(2, () -> creator().devColourPopover(false));
 
         // ---- groups: two groups from two parts ----
         add(2, () -> creator().devSelectLayer(1));

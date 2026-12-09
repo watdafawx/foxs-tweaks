@@ -200,7 +200,9 @@ public final class HologramAudioCheck {
     }
 
     private static void editCommand() {
-        HologramCreatorScreen.devDrawer(true); // music, effects and the ♪ chips live in the All settings drawer
+        HologramCreatorScreen.devDrawer(true);
+            HologramCreatorScreen.devSetSection("MUSIC", true);
+            HologramCreatorScreen.devSetSection("STACK", true); // music, effects and the ♪ chips live in the All settings drawer
         onServer(player -> {
             player.server.getCommands().performPrefixedCommand(
                     player.createCommandSourceStack().withPermission(4), "foxstweaks hologram edit " + hologramId);
@@ -394,6 +396,8 @@ public final class HologramAudioCheck {
             c.devCloseStart(); // a fresh block opens on the start cards; the drawer is behind them
             c.devSelectLayer(0);
             HologramCreatorScreen.devDrawer(true);
+            HologramCreatorScreen.devSetSection("MUSIC", true);
+            HologramCreatorScreen.devSetSection("STACK", true);
         });
         add(4, () -> {
             reveal("Grows a little on every bass hit");

@@ -2337,6 +2337,17 @@ public class HologramScreen extends Screen {
         refresh();
     }
 
+    /** The whole hologram's size, whichever part is selected (the bottom bar edits it from any selection). */
+    float creatorRootScale() {
+        return this.rootScale;
+    }
+
+    void creatorSetRootScale(float scale) {
+        this.rootScale = Mth.clamp(scale, HologramSpec.MIN_ROOT_SCALE, HologramSpec.MAX_SCALE);
+        tlAutoKey();
+        refresh();
+    }
+
     boolean creatorCanZero() {
         return canZeroTarget();
     }

@@ -316,11 +316,9 @@ public final class HologramSimpleFCheck {
             check("no cut labels at GUI " + scale + " (" + tag + ")", fits.stream().noneMatch(f -> f.what().endsWith("(cut)")),
                     fits.stream().filter(f -> f.what().endsWith("(cut)")).toList().toString());
             String dock = creator().devBanner(true), drawer = creator().devBanner(false);
-            check("the dock banner is drawn at GUI " + scale, dock != null, "none");
             check("the drawer banner is drawn at GUI " + scale, drawer != null, "none");
             log("banner at GUI " + scale + ": dock '" + dock + "', drawer '" + drawer + "'");
-            check("the banner names the selection at GUI " + scale, dock != null && drawer != null && dock.startsWith("Editing") && drawer.startsWith("Editing")
-                    || dock != null && drawer != null && dock.startsWith("×") || drawer != null && drawer.startsWith("×"), dock + " / " + drawer);
+            check("the banner names the selection at GUI " + scale, drawer != null && (drawer.startsWith("Editing") || drawer.startsWith("×")), dock + " / " + drawer);
             check("the selection is three items at GUI " + scale, creator().devSelectionCount() == 3, String.valueOf(creator().devSelectionCount()));
             int real = (int) Minecraft.getInstance().getWindow().getGuiScale();
             check("real GUI scale " + scale, real == scale, "scale=" + real);
@@ -405,20 +403,20 @@ public final class HologramSimpleFCheck {
         add(6, () -> {
             check("three parts selected, part 1 is the primary", creator().devSelectionCount() == 3 && creator().devSelectedLayerIndex() == 1,
                     creator().devSelectionCount() + " primary=" + creator().devSelectedLayerIndex());
-            String dock = creator().devBanner(true), drawer = creator().devBanner(false);
-            check("dock banner says Editing 3 parts", dock != null && dock.startsWith("Editing 3 parts"), String.valueOf(dock));
+            String drawer = creator().devBanner(false);
+            check("no bottom bar under All settings", creator().devBanner(true) == null, String.valueOf(creator().devBanner(true)));
             check("drawer banner says Editing 3 parts", drawer != null && drawer.startsWith("Editing 3 parts"), String.valueOf(drawer));
-            check("the dock banner also says how many parts take a block setting", dock != null && dock.contains("2 of 3"), String.valueOf(dock));
             check("drawer line: Applies to 2 of 3 parts (this block)", "Applies to 2 of 3 parts (this block)".equals(creator().devAppliesLine()),
                     String.valueOf(creator().devAppliesLine()));
-            check("Size shows the mixed hint while the sizes differ", hint("Size: "), creator().devTooltips().toString());
+            check("Size shows the mixed hint while the sizes differ", hint("Part size: "), creator().devTooltips().toString());
             check("Glow shows the mixed hint while part 2 glows alone", hint("Glow (on/off)"), creator().devTooltips().toString());
             shot("simple-f-banner.png");
         });
 
         // ================= A1. size slider: the primary's factor on every part =================
         add(2, HologramSimpleFCheck::snapPose);
-        add(2, () -> check("drag the Size slider", creator().devDrag("Size: ", 0.5), "no slider"));
+        add(2, () -> creator().devReveal("Part size: "));
+        add(3, () -> check("drag the Size slider", creator().devDrag("Part size: ", 0.5), "no slider"));
         add(4, () -> {
             double f1 = layer(1).scale() / SC[1], f0 = layer(0).scale() / SC[0], f2 = layer(2).scale() / SC[2];
             check("size drag: the primary grew", f1 > 1.5, "f1=" + f1);
@@ -426,7 +424,7 @@ public final class HologramSimpleFCheck {
                     nearS(f0, f1) && nearS(f2, f1), "f0=" + f0 + " f1=" + f1 + " f2=" + f2);
             check("size drag: positions unchanged", near(layer(0).offsetX(), OX[0]) && near(layer(1).offsetX(), OX[1]) && near(layer(2).offsetX(), OX[2]),
                     layer(0).offsetX() + "," + layer(1).offsetX() + "," + layer(2).offsetX());
-            check("size drag: the mixed hint still shows (sizes still differ)", hint("Size: "), "gone");
+            check("size drag: the mixed hint still shows (sizes still differ)", hint("Part size: "), "gone");
             scratch = layer(1).scale();
             shot("simple-f-size-drag.png");
         });
@@ -440,7 +438,7 @@ public final class HologramSimpleFCheck {
 
         // ================= A2. typed size =================
         add(3, HologramSimpleFCheck::snapPose);
-        add(2, () -> check("double-click Size opens the number box", creator().devOpenNumber("Size", 0, false), creator().devTooltips().toString()));
+        add(2, () -> check("double-click Size opens the number box", creator().devOpenNumber("Part size", 0, false), creator().devTooltips().toString()));
         add(3, () -> typeNumber("3", true));
         add(4, () -> {
             double f1 = layer(1).scale() / SC[1], f0 = layer(0).scale() / SC[0], f2 = layer(2).scale() / SC[2];
@@ -453,7 +451,8 @@ public final class HologramSimpleFCheck {
                 layer(0).scale() + "," + layer(1).scale() + "," + layer(2).scale()));
 
         // ================= A3. glow: the same value on every part =================
-        add(2, () -> click("Glow (on/off)"));
+        add(2, () -> creator().devReveal("Glow (on/off)"));
+        add(3, () -> click("Glow (on/off)"));
         add(4, () -> {
             check("glow: every part now glows" + (mutation ? " (mutation: must FAIL)" : ""), layer(0).fullbright() && layer(1).fullbright() && layer(2).fullbright(),
                     layer(0).fullbright() + "," + layer(1).fullbright() + "," + layer(2).fullbright());
@@ -480,7 +479,8 @@ public final class HologramSimpleFCheck {
                 && has(layer(1), HologramEffect.Type.TINT) && has(layer(2), HologramEffect.Type.TINT), stackDump()));
         add(2, () -> check("colour: motion kept per part", has(layer(0), HologramEffect.Type.SPIN) && !has(layer(0), HologramEffect.Type.BOB)
                 && has(layer(1), HologramEffect.Type.BOB) && !has(layer(2), HologramEffect.Type.SPIN), stackDump()));
-        add(2, () -> creator().devReveal("Hue"));
+        add(2, () -> creator().devColourPopover(true));
+        add(3, () -> creator().devReveal("Hue"));
         add(3, () -> check("double-click Hue opens the number box", creator().devOpenNumber("Hue", 0, false), "no Hue slider"));
         add(3, () -> typeNumber("200", true));
         add(4, () -> {
@@ -494,6 +494,9 @@ public final class HologramSimpleFCheck {
                 Integer.toHexString(tint(layer(0))) + "," + Integer.toHexString(tint(layer(1))) + "," + Integer.toHexString(tint(layer(2)))));
         add(2, HologramSimpleFCheck::undo);
         add(3, () -> check("colour: one undo takes the tint off every part", stacksBack(), stackDump()));
+
+        add(2, () -> creator().devColourPopover(false));
+        add(2, () -> HologramCreatorScreen.devSetSection("LOOKS", true));
 
         // ================= A6. built-in look: new FX everywhere, each part keeps its own motion =================
         press("Apply Neon");
@@ -522,10 +525,12 @@ public final class HologramSimpleFCheck {
         add(3, () -> check("tile: one undo brings Pulse back on every part", stacksBack(), stackDump()));
 
         // ================= A8. motion chip =================
-        add(2, () -> click("Float (on/off)"));
+        add(2, () -> creator().devRevealTile(HologramEffect.Type.BOB));
+        add(3, () -> check("right-click the Float tile", creator().devClickTile(HologramEffect.Type.BOB, 1), "no tile"));
         add(4, () -> check("float chip (on -> off): Float is off on every part" + (mutation ? " (mutation: must FAIL)" : ""), !has(layer(0), HologramEffect.Type.BOB)
                 && !has(layer(1), HologramEffect.Type.BOB) && !has(layer(2), HologramEffect.Type.BOB), stackDump()));
-        add(2, () -> click("Float (on/off)"));
+        add(2, () -> creator().devRevealTile(HologramEffect.Type.BOB));
+        add(3, () -> check("click the Float tile", creator().devClickTile(HologramEffect.Type.BOB), "no tile"));
         add(4, () -> check("float chip (off -> on): Float is on every part", has(layer(0), HologramEffect.Type.BOB)
                 && has(layer(1), HologramEffect.Type.BOB) && has(layer(2), HologramEffect.Type.BOB), stackDump()));
         add(2, HologramSimpleFCheck::undo);
@@ -572,8 +577,8 @@ public final class HologramSimpleFCheck {
         add(2, () -> check("Shift-click picks part 1", creator().devClickPart(1, true), "no part row"));
         add(2, () -> check("Shift-click picks part 2", creator().devClickPart(2, true), "no part row"));
         add(6, () -> {
-            String dock = creator().devBanner(true);
-            check("sign primary: dock banner says 1 of 3 (text)", dock != null && dock.startsWith("Editing 3 parts") && dock.contains("1 of 3"), String.valueOf(dock));
+            String applies = creator().devAppliesLine();
+            check("sign primary: the drawer says 1 of 3", applies != null && applies.contains("1 of 3"), String.valueOf(applies));
             check("sign primary: the sign's size slider moves every part", creator().devSelectionCount() == 3, String.valueOf(creator().devSelectionCount()));
             shot("simple-f-sign-primary.png");
         });

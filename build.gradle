@@ -359,6 +359,13 @@ neoForge {
 
         // Dev-only check of the batch-K editor features (client/dev/HologramSimpleKCheck): shortcut sheet, styles search,
         // saved blueprints, grouped ··· menu, collapsible ATTACH/PATH sections, editor font default.
+        // Dev-only check of the All settings tabs (client/dev/HologramTabsCheck). Report + screenshots in run-hologram-tabs/.
+        hologramTabsCheck {
+            client()
+            gameDirectory = file('run-hologram-tabs')
+            systemProperty 'foxstweaks.hologramTabsCheck', 'true'
+        }
+
         hologramSimpleKCheck {
             client()
             gameDirectory = file('run-hologram-simple-k')
@@ -690,6 +697,12 @@ neoForge {
             client()
             gameDirectory = file('run-tickmon')
             systemProperty 'foxstweaks.tickMonitorCheck', 'true'
+        }
+
+        // The hologram checks reach controls by tooltip, so they get All settings as one column instead of tabs.
+        // HologramSimpleCheck turns the tabs back on to test them.
+        matching { it.name.startsWith('hologram') && it.name.endsWith('Check') }.configureEach {
+            systemProperty 'foxstweaks.flatDrawer', 'true'
         }
     }
 
