@@ -937,8 +937,59 @@ public final class DataWorkbenchCheck {
             HologramEditorScale.apply();
         });
         step(mc -> check("Game again follows 4", (int) mc.getWindow().getGuiScale() == 4, "scale " + mc.getWindow().getGuiScale()));
+        frameSteps();
         step(DataWorkbenchCheck::finish);
         NeoForge.EVENT_BUS.addListener(DataWorkbenchCheck::onTick);
+    }
+
+    /** The frame in every look (at the Auto scale), the plug-in tabs, and the item page of a small window. */
+    private static void frameSteps() {
+        for (var look : dev.watdafawx.foxstweaks.client.WorkbenchLook.values()) {
+            step(mc -> {
+                mc.setScreen(null);
+                DataWorkbenchPrefs.setLook(look.id());
+                DataWorkbenchPrefs.setGuiScale(HologramEditorScale.AUTO);
+                DataWorkbenchScreen.open(new ItemStack(Items.WHEAT_SEEDS), null);
+            });
+            step(mc -> wb(mc).devTab(2));
+            step(mc -> wb(mc).devSelectRecipe("minecraft:bread"));
+            step(mc -> {
+                check(look.label + " frame layout fits", wb(mc).devLayoutProblems().isEmpty(), wb(mc).devLayoutProblems().toString());
+                shot("datawb-look-" + look.id());
+            });
+        }
+
+        step(mc -> {
+            DataWorkbenchPrefs.setLook("vanilla");
+            wb(mc).devTab(0);
+        });
+        step(mc -> shot("datawb-frame-inspect"));
+
+        for (int i = 0; i < 3; i++) {
+            int t = 7 + i;
+            step(mc -> wb(mc).devTab(t));
+            step(mc -> {
+                check("panel tab " + t + " layout fits", wb(mc).devLayoutProblems().isEmpty(), wb(mc).devLayoutProblems().toString());
+                shot("datawb-frame-panel" + t);
+            });
+        }
+
+        step(mc -> {
+            mc.setScreen(null);
+            DataWorkbenchPrefs.setGuiScale(0);
+        });
+        step(mc -> DataWorkbenchScreen.open(new ItemStack(Items.WHEAT_SEEDS), null));
+        step(mc -> wb(mc).devTab(2));
+        step(mc -> {
+            check("small window: layout fits", wb(mc).devLayoutProblems().isEmpty(), wb(mc).devLayoutProblems().toString());
+            shot("datawb-frame-small");
+            check("small window: Search entry", wb(mc).devPressNav("Search"), "no Search entry");
+        });
+        step(mc -> {
+            check("item page layout fits", wb(mc).devLayoutProblems().isEmpty(), wb(mc).devLayoutProblems().toString());
+            shot("datawb-frame-small-items");
+            mc.setScreen(null);
+        });
     }
 
     // ---- helpers ----

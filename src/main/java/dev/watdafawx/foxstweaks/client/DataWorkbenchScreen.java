@@ -5116,7 +5116,7 @@ public class DataWorkbenchScreen extends Screen {
         int y = contentTop;
 
         if (items) {
-            addRenderableWidget(new WorkbenchNavButton(margin, y, railW, rowH, "Items", "Search every item",
+            addRenderableWidget(new WorkbenchNavButton(margin, y, railW, rowH, "Search", "Search every item",
                     new ItemStack(Items.COMPASS), text, gridOpen, b -> {
                         gridOpen = !gridOpen;
                         rebuildWidgets();
@@ -6650,6 +6650,16 @@ public class DataWorkbenchScreen extends Screen {
     }
 
     /** Widgets that stick out of the screen, overlap each other, or labels wider than their button. */
+    public boolean devPressNav(String name) {
+        for (var c : children())
+            if (c instanceof WorkbenchNavButton b && b.getMessage().getString().equals(name)) {
+                b.onPress();
+                return true;
+            }
+
+        return false;
+    }
+
     public List<String> devLayoutProblems() {
         List<String> out = new ArrayList<>();
         var widgets = children().stream().filter(c -> c instanceof net.minecraft.client.gui.components.AbstractWidget)
