@@ -131,6 +131,15 @@ neoForge {
             systemProperty 'foxstweaks.tradesCheck', 'true'
         }
 
+        // Dev-only end-to-end check of the Data Workbench's Loot tab (client/dev/LootCheck): chest and entity table
+        // edits, drops after reload, undo, refusals, preview, layout at GUI 2-4. kubejs, rhino and architectury in
+        // run-loot/mods cover the default output. Writes run-loot/foxstweaks-loot-check.txt.
+        lootCheck {
+            client()
+            gameDirectory = file('run-loot')
+            systemProperty 'foxstweaks.lootCheck', 'true'
+        }
+
         // Dev-only check of the attribute dial (client/dev/AttributeDialCheck): flat world, fake gear, drives the real
         // screen, proves the values on the server player, writes run-attribute-dial/foxstweaks-attributedial-check.txt
         // + screenshots and quits. No extra mods needed.

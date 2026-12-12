@@ -14,6 +14,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
 import dev.watdafawx.foxstweaks.client.TradeNames;
+import dev.watdafawx.foxstweaks.client.WorkbenchLook;
 import dev.watdafawx.foxstweaks.client.WorkbenchUi;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -586,7 +587,7 @@ public final class TradesPanel extends WorkbenchPanel {
     private WorkbenchUi.Tip renderSources(GuiGraphics g, int mouseX, int mouseY) {
         var font = host.font();
         int y0 = top + 19;
-        g.fill(sx, y0 - 1, sx + sw, bottom, WorkbenchUi.PANEL);
+        WorkbenchLook.inset(g, sx, y0 - 1, sx + sw, bottom);
         List<Source> list = sourceList();
         sourceScroll = clamp(sourceScroll, list.size(), sourceRows());
         String over = sourceAt(mouseX, mouseY);
@@ -692,7 +693,7 @@ public final class TradesPanel extends WorkbenchPanel {
         }
 
         g.drawString(font, WorkbenchUi.fit(font, head, ow), ox + 1, top + 19, WorkbenchUi.MUTED);
-        g.fill(ox, listTop - 1, ox + ow, listBottom, WorkbenchUi.PANEL);
+        WorkbenchLook.inset(g, ox, listTop - 1, ox + ow, listBottom);
         List<String> refs = offerRefs();
         offerScroll = clamp(offerScroll, refs.size(), offerRows());
         String over = offerAt(mouseX, mouseY);
