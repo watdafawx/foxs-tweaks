@@ -122,6 +122,15 @@ neoForge {
             systemProperty 'foxstweaks.dataWorkbenchCheck', 'true'
         }
 
+        // Dev-only end-to-end check of the villager trade editor (client/dev/TradesCheck): flat world, drives the real
+        // Trades tab, proves the trades on freshly spawned villagers and traders. No extra mods needed.
+        // Writes run-trades/foxstweaks-trades-check.txt.
+        tradesCheck {
+            client()
+            gameDirectory = file('run-trades')
+            systemProperty 'foxstweaks.tradesCheck', 'true'
+        }
+
         // Dev-only check of the attribute dial (client/dev/AttributeDialCheck): flat world, fake gear, drives the real
         // screen, proves the values on the server player, writes run-attribute-dial/foxstweaks-attributedial-check.txt
         // + screenshots and quits. No extra mods needed.
