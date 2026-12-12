@@ -181,6 +181,10 @@ public class FoxsTweaks {
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.dataWorkbenchCheck") && ModList.get().isLoaded("botanypots"))
             dev.watdafawx.foxstweaks.client.dev.DataWorkbenchCheck.install();
 
+        // Dev-only check of the Data Workbench's Loot tab; `build.bat runLootCheck` sets the property.
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.lootCheck"))
+            dev.watdafawx.foxstweaks.client.dev.LootCheck.install();
+
         // Dev-only check of the attribute dial screen; `build.bat runAttributeDialCheck` sets the property.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.attributeDialCheck"))
             dev.watdafawx.foxstweaks.client.dev.AttributeDialCheck.install();
