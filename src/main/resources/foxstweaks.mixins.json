@@ -57,6 +57,7 @@
   ],
   "client": [
     "ExtendedAeTagBusScreenMixin",
+    "WorkbenchButtonSkinMixin",
     "InfuserScreenMixin",
     "HologramToastDeferMixin",
     "NoPauseOnFocusLossMixin",

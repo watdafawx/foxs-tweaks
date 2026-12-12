@@ -24,6 +24,11 @@ public final class DataWorkbenchPrefs {
     private static boolean loaded;
     /** {@link HologramEditorScale#AUTO} fits the window, 0 follows the game, 1..{@link #MAX_SCALE} is fixed. */
     private static int guiScale;
+    private static String look = "vanilla";
+    /** Item ids of the grid's pinned (right-click) and recently picked items. */
+    private static final java.util.List<String> PINS = new java.util.ArrayList<>();
+    private static final java.util.List<String> RECENTS = new java.util.ArrayList<>();
+    private static final int RECENT_MAX = 24;
 
     private DataWorkbenchPrefs() {
     }
@@ -47,6 +52,53 @@ public final class DataWorkbenchPrefs {
         }
     }
 
+    public static String look() {
+        load();
+        return look;
+    }
+
+    public static void setLook(String id) {
+        load();
+        look = id;
+        save();
+    }
+
+    public static java.util.List<String> pins() {
+        load();
+        return PINS;
+    }
+
+    public static java.util.List<String> recents() {
+        load();
+        return RECENTS;
+    }
+
+    public static void togglePin(String id) {
+        load();
+
+        if (!PINS.remove(id))
+            PINS.add(id);
+
+        save();
+    }
+
+    public static void addRecent(String id) {
+        load();
+        RECENTS.remove(id);
+        RECENTS.add(0, id);
+
+        while (RECENTS.size() > RECENT_MAX)
+            RECENTS.remove(RECENTS.size() - 1);
+
+        save();
+    }
+
+    private static void ids(java.util.List<String> into, String csv) {
+        for (String id : csv.split(","))
+            if (!id.isBlank())
+                into.add(id.trim());
+    }
+
     private static void load() {
         if (loaded)
             return;
@@ -60,6 +112,9 @@ public final class DataWorkbenchPrefs {
         try (Reader r = Files.newBufferedReader(f, StandardCharsets.UTF_8)) {
             Properties p = new Properties();
             p.load(r);
+            look = p.getProperty("look", "vanilla").trim();
+            ids(PINS, p.getProperty("pins", ""));
+            ids(RECENTS, p.getProperty("recents", ""));
             guiScale = Math.max(HologramEditorScale.AUTO, Math.min(MAX_SCALE, Integer.parseInt(p.getProperty("guiScale", "0").trim())));
         } catch (IOException | RuntimeException e) {
             LOGGER.warn("Data Workbench settings unreadable, using defaults: {}", e.toString());
@@ -69,6 +124,9 @@ public final class DataWorkbenchPrefs {
     private static void save() {
         Properties p = new Properties();
         p.setProperty("guiScale", Integer.toString(guiScale));
+        p.setProperty("look", look);
+        p.setProperty("pins", String.join(",", PINS));
+        p.setProperty("recents", String.join(",", RECENTS));
 
         try (Writer w = Files.newBufferedWriter(file(), StandardCharsets.UTF_8)) {
             p.store(w, "Fox's Tweaks Data Workbench: guiScale -1 = fit the window, 0 = the game's, 1-" + MAX_SCALE + " = fixed");

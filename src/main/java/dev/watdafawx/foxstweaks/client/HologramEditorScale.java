@@ -28,7 +28,7 @@ public final class HologramEditorScale {
     /** The smallest editor, in GUI pixels, that Auto keeps: parts list, drawer and dock with the hologram between. */
     static final int FIT_W = 640, FIT_H = 400;
     /** Auto for the Data Workbench: its panel is at most 500 wide, plus margins. */
-    static final int WB_FIT_W = 540, WB_FIT_H = 360;
+    static final int WB_FIT_W = 720, WB_FIT_H = 420;
     /** Auto for the tag bus editor: editor + chips on the left, preview and suggestions on the right. */
     static final int TAG_FIT_W = 520, TAG_FIT_H = 330;
 

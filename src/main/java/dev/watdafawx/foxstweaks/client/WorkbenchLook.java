@@ -1,0 +1,182 @@
+package dev.watdafawx.foxstweaks.client;
+
+import java.util.Locale;
+
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractButton;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+
+/**
+ * The looks the Data Workbench can wear: same layout, different materials, built only from the game's own textures so
+ * resource packs carry through. Vanilla draws the game's buttons; the other three reskin them through
+ * {@code mixin/WorkbenchButtonSkinMixin} while {@link #skinning} is set, which only the workbench does.
+ */
+public enum WorkbenchLook {
+    VANILLA("Vanilla"),
+    PARCHMENT("Cartographer"),
+    WORKBENCH("Workbench"),
+    BARE("Bare");
+
+    private static final ResourceLocation BUTTON = sprite("widget/button"), BUTTON_HOVER = sprite("widget/button_highlighted"),
+            BUTTON_OFF = sprite("widget/button_disabled");
+    private static final ResourceLocation SEPARATOR = sprite("textures/gui/header_separator.png"),
+            PAPER = sprite("textures/map/map_background.png"), DARK = sprite("textures/block/dark_oak_planks.png"),
+            SPRUCE = sprite("textures/block/spruce_planks.png");
+
+    /** True while the workbench draws its widgets. */
+    private static boolean skinning;
+
+    public final String label;
+
+    WorkbenchLook(String label) {
+        this.label = label;
+    }
+
+    public String id() {
+        return name().toLowerCase(Locale.ROOT);
+    }
+
+    public WorkbenchLook next() {
+        return values()[(ordinal() + 1) % values().length];
+    }
+
+    public static WorkbenchLook current() {
+        String id = DataWorkbenchPrefs.look();
+
+        for (WorkbenchLook l : values())
+            if (l.id().equals(id))
+                return l;
+
+        return VANILLA;
+    }
+
+    public static void skinning(boolean on) {
+        skinning = on && current() != VANILLA;
+    }
+
+    public static boolean skinning() {
+        return skinning;
+    }
+
+    private static ResourceLocation sprite(String path) {
+        return ResourceLocation.withDefaultNamespace(path);
+    }
+
+    /** Dims the world and frames the whole workbench. */
+    public static void frame(GuiGraphics g, int width, int height) {
+        switch (current()) {
+            case VANILLA -> {
+                g.fill(0, 0, width, height, 0xB0000000);
+                g.fill(3, 3, width - 3, height - 3, 0xE8141414);
+                g.renderOutline(2, 2, width - 4, height - 4, 0xFF8B8B8B);
+                g.renderOutline(1, 1, width - 2, height - 2, 0xFF000000);
+            }
+            case PARCHMENT -> {
+                g.fill(0, 0, width, height, 0xC0140C04);
+                paper(g, 0, 0, width, height);
+                g.fill(4, 4, width - 4, height - 4, 0xF22B1F12);
+            }
+            case WORKBENCH -> {
+                g.fill(0, 0, width, height, 0xC0100A04);
+                board(g, DARK, 1, 1, width - 2, height - 2);
+                g.fill(4, 4, width - 4, height - 4, 0xEC140C04);
+            }
+            case BARE -> g.fill(0, 0, width, height, 0xC0000000);
+        }
+    }
+
+    public static void divider(GuiGraphics g, int x, int y, int w) {
+        switch (current()) {
+            case VANILLA -> g.blit(SEPARATOR, x, y, 0, 0, w, 2, 32, 2);
+            case PARCHMENT -> g.fill(x, y, x + w, y + 1, 0xFF8A6A40);
+            case WORKBENCH -> tile(g, SPRUCE, x, y, w, 2, 0, 0, 16, 16, 16);
+            case BARE -> g.fill(x, y, x + w, y + 1, 0x40FFFFFF);
+        }
+    }
+
+    /** A sunken area: a list, a preview, a column. Corners, like {@code GuiGraphics.fill}. */
+    public static void inset(GuiGraphics g, int x1, int y1, int x2, int y2) {
+        g.fill(x1, y1, x2, y2, 0x80000000);
+        g.renderOutline(x1 - 1, y1 - 1, x2 - x1 + 2, y2 - y1 + 2, switch (current()) {
+            case VANILLA -> 0xFF555555;
+            case PARCHMENT -> 0xFF8A6A40;
+            case WORKBENCH -> 0xFF6B4A26;
+            case BARE -> 0x20FFFFFF;
+        });
+    }
+
+    public static void button(GuiGraphics g, int x, int y, int w, int h, boolean active, boolean hovered, boolean selected) {
+        switch (current()) {
+            case VANILLA -> {
+                g.blitSprite(!active ? BUTTON_OFF : hovered || selected ? BUTTON_HOVER : BUTTON, x, y, w, h);
+
+                if (selected)
+                    g.fill(x + 3, y + h - 3, x + w - 3, y + h - 2, 0xFFFFFF55);
+            }
+            case PARCHMENT -> {
+                paper(g, x, y, w, h);
+                g.fill(x + 1, y + 1, x + w - 1, y + h - 1,
+                        selected ? 0xD0902A1A : !active ? 0xE0332C22 : hovered ? 0xB06E4A24 : 0xD04A3018);
+            }
+            case WORKBENCH -> {
+                board(g, active || selected ? SPRUCE : DARK, x + 1, y + 1, w - 2, h - 2);
+
+                if (hovered && active)
+                    g.fill(x + 1, y + 1, x + w - 1, y + h - 1, 0x38FFE0A0);
+
+                if (selected)
+                    g.renderOutline(x, y, w, h, 0xFFF0C75A);
+            }
+            case BARE -> {
+                g.fill(x, y, x + w, y + h, selected || hovered && active ? 0x58FFFFFF : active ? 0x28FFFFFF : 0x10FFFFFF);
+
+                if (selected)
+                    g.fill(x + 3, y + h - 2, x + w - 3, y + h - 1, 0xFFFFFFFF);
+            }
+        }
+    }
+
+    /** A vanilla widget button drawn in the current look, with its own label. */
+    public static void button(GuiGraphics g, Font font, AbstractButton b) {
+        button(g, b.getX(), b.getY(), b.getWidth(), b.getHeight(), b.active, b.isHoveredOrFocused(), false);
+        Component text = b.getMessage();
+        String s = WorkbenchUi.fit(font, text.getString(), b.getWidth() - 4);
+        int color = b.active ? 0xFFFFFF : 0xA0A0A0;
+
+        // The label keeps its own style (the gold "Reload*") unless it had to be cut.
+        if (s.equals(text.getString()))
+            g.drawCenteredString(font, text, b.getX() + b.getWidth() / 2, b.getY() + (b.getHeight() - 8) / 2, color);
+        else
+            g.drawCenteredString(font, s, b.getX() + b.getWidth() / 2, b.getY() + (b.getHeight() - 8) / 2, color);
+    }
+
+    private static void board(GuiGraphics g, ResourceLocation wood, int x, int y, int w, int h) {
+        g.fill(x - 1, y - 1, x + w + 1, y + h + 1, 0xFF1C1106);
+        tile(g, wood, x, y, w, h, 0, 0, 16, 16, 16);
+        g.fill(x, y, x + w, y + 1, 0x50FFFFFF);
+        g.fill(x, y + h - 1, x + w, y + h, 0x70000000);
+    }
+
+    /** The map background with its ragged edge kept at the edge, whatever the size. */
+    private static void paper(GuiGraphics g, int x, int y, int w, int h) {
+        int size = 64, b = 4, inner = size - b * 2, far = size - b;
+        tile(g, PAPER, x + b, y + b, w - b * 2, h - b * 2, b, b, inner, inner, size);
+        tile(g, PAPER, x + b, y, w - b * 2, b, b, 0, inner, b, size);
+        tile(g, PAPER, x + b, y + h - b, w - b * 2, b, b, far, inner, b, size);
+        tile(g, PAPER, x, y + b, b, h - b * 2, 0, b, b, inner, size);
+        tile(g, PAPER, x + w - b, y + b, b, h - b * 2, far, b, b, inner, size);
+        g.blit(PAPER, x, y, 0, 0, b, b, size, size);
+        g.blit(PAPER, x + w - b, y, far, 0, b, b, size, size);
+        g.blit(PAPER, x, y + h - b, 0, far, b, b, size, size);
+        g.blit(PAPER, x + w - b, y + h - b, far, far, b, b, size, size);
+    }
+
+    private static void tile(GuiGraphics g, ResourceLocation texture, int x, int y, int w, int h,
+            int u, int v, int uw, int vh, int size) {
+        for (int dy = 0; dy < h; dy += vh)
+            for (int dx = 0; dx < w; dx += uw)
+                g.blit(texture, x + dx, y + dy, u, v, Math.min(uw, w - dx), Math.min(vh, h - dy), size, size);
+    }
+}

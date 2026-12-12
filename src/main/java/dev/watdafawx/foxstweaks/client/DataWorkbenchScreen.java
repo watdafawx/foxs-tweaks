@@ -25,6 +25,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
@@ -884,7 +885,7 @@ public class DataWorkbenchScreen extends Screen {
             return;
 
         // Another tab's "Search" box is not this one: only the item id box exists on every tab.
-        if (!sameTab && !label.equals("Item id"))
+        if (!sameTab && !label.equals("Item id") && !label.equals("Search items"))
             return;
 
         for (var child : children()) {
@@ -901,97 +902,15 @@ public class DataWorkbenchScreen extends Screen {
     @Override
     protected void init() {
         focusTab = tab;
-        pw = Math.min(width - 16, 500);
-        px = (width - pw) / 2;
-        top = 6;
-        contentTop = top + 82;
-        contentBottom = height - 30;
 
-        EditBox item = new EditBox(font, px, top + 14, pw - 128, 18, Component.literal("Item id"));
-        item.setMaxLength(200);
-        item.setValue(itemField);
-        item.setHint(Component.literal("item id, e.g. minecraft:wheat_seeds").withStyle(ChatFormatting.DARK_GRAY));
-        item.setResponder(v -> itemField = v);
-        addRenderableWidget(item);
-        addRenderableWidget(Button.builder(Component.literal("Inspect"), b -> inspectTyped())
-                .bounds(px + pw - 124, top + 14, 60, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Inspect the typed item id")))
-                .build());
-        addRenderableWidget(Button.builder(Component.literal("Held"), b -> useHeld())
-                .bounds(px + pw - 62, top + 14, 62, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Inspect the item in your hand")))
-                .build());
+        if (tab == TAB_MARKET && !marketLoaded())
+            tab = TAB_INSPECT;
+
+        layout();
+        initHeader();
         initSettings();
-
-        // Five tabs on the left, Auto + Reload on the right of the same row.
-        int autoW = Math.max(44, font.width("Auto: off") + 8);
-        int relW = Math.max(46, font.width("Reload*") + 10);
-        int tabW = Math.min(80, (pw - autoW - relW - 4 - 8 - 4) / 7);
-        int ty = top + 38;
-        Button inspectTab = Button.builder(Component.literal(fit("Inspect", tabW - 6)), b -> setTab(TAB_INSPECT)).bounds(px, ty, tabW, 18).build();
-        Button cropTab = Button.builder(Component.literal(font.width("Pot crop") <= tabW - 6 ? "Pot crop" : fit("Crop", tabW - 6)), b -> setTab(TAB_CROP)).bounds(px + (tabW + 2), ty, tabW, 18).build();
-        Button recipesTab = Button.builder(Component.literal(fit("Recipes", tabW - 6)), b -> setTab(TAB_RECIPES)).bounds(px + 2 * (tabW + 2), ty, tabW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Browse recipes, see what scripts changed, edit or add them")))
-                .build();
-        Button missingTab = Button.builder(Component.literal(fit("Missing", tabW - 6)), b -> setTab(TAB_MISSING)).bounds(px + 3 * (tabW + 2), ty, tabW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Seeds and plants that do not grow in a Botany Pot yet; fix them one by one or all at once")))
-                .build();
-        Button brokenTab = Button.builder(Component.literal(fit("Broken", tabW - 6)), b -> setTab(TAB_BROKEN)).bounds(px + 4 * (tabW + 2), ty, tabW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Recipe files that fail to load (the errors in the log), with suggested fixes")))
-                .build();
-        Button marketTab = Button.builder(Component.literal(fit("Market", tabW - 6)), b -> setTab(TAB_MARKET)).bounds(px + 5 * (tabW + 2), ty, tabW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Put seeds, saplings and plants into the Farming for Blockheads market")))
-                .build();
-        marketTab.active = tab != TAB_MARKET;
-        inspectTab.active = tab != TAB_INSPECT;
-        cropTab.active = tab != TAB_CROP;
-        recipesTab.active = tab != TAB_RECIPES;
-        missingTab.active = tab != TAB_MISSING;
-        brokenTab.active = tab != TAB_BROKEN;
-        addRenderableWidget(inspectTab);
-        addRenderableWidget(cropTab);
-        addRenderableWidget(recipesTab);
-        addRenderableWidget(missingTab);
-        addRenderableWidget(brokenTab);
-
-        if (marketLoaded())
-            addRenderableWidget(marketTab);
-
-        Button tagsTab = Button.builder(Component.literal(fit("Tags", tabW - 6)), b -> setTab(TAB_TAGS)).bounds(px + (marketLoaded() ? 6 : 5) * (tabW + 2), ty, tabW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Edit item tags: put items from different mods under one tag so recipes accept any of them")))
-                .build();
-        tagsTab.active = tab != TAB_TAGS;
-        addRenderableWidget(tagsTab);
-
-        for (int i = 0; i < panels.size(); i++) {
-            WorkbenchPanel panel = panels.get(i);
-            int t = TAB_PANELS + i;
-            Button button = Button.builder(Component.literal(fit(panel.label(), tabW - 6)), b -> setTab(t))
-                    .bounds(px + i * (tabW + 2), ty + 20, tabW, 18)
-                    .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(panel.tooltip())))
-                    .build();
-            button.active = tab != t;
-            addRenderableWidget(button);
-        }
-
-        addRenderableWidget(Button.builder(Component.literal("Auto: " + (autoReload ? "on" : "off")), b -> {
-                    autoReload = !autoReload;
-                    if (autoReload && watchdogMs > 0)
-                        setStatus("Auto is on, but this server stops itself if a tick takes over " + (watchdogMs / 1000) + " s (max-tick-time). A slow reload can crash it.", false);
-                    else
-                        setStatus(autoReload ? "Every change now reloads by itself." : "Changes now wait: press Reload (or run /reload) when you are done.", true);
-                    rebuildWidgets();
-                }).bounds(px + pw - relW - 2 - autoW, ty, autoW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
-                        "On: reload after every change. Off: save several changes, then press Reload once (a reload takes a while in a big pack).")))
-                .build());
-        reloadButton = Button.builder(unreloaded ? Component.literal("Reload*").withStyle(ChatFormatting.GOLD) : Component.literal("Reload"), b -> reloadNow())
-                .bounds(px + pw - relW, ty, relW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
-                        "Reload data packs and KubeJS scripts now, like /reload. * = saved changes are waiting for it.")))
-                .build();
-        reloadButton.active = !waiting;
-        addRenderableWidget(reloadButton);
+        initSidebar();
+        initColumns();
         recipeBox = null;
         mFixAll = null;
         bFixAll = null;
@@ -1001,8 +920,11 @@ public class DataWorkbenchScreen extends Screen {
         tgAdd = null;
         tgAll = null;
 
-        if (tab == TAB_MARKET && !marketLoaded())
-            tab = TAB_INSPECT;
+        // A window too small for a grid column shows the grid instead of the tab while "Items" is on.
+        if (gridW == 0 && gridOpen) {
+            initGrid(px, pw);
+            return;
+        }
 
         if (panel() != null) {
             panel().init();
@@ -1203,6 +1125,7 @@ public class DataWorkbenchScreen extends Screen {
     }
 
     private void setTab(int t) {
+        gridOpen = false;
         tab = t;
         lastTab = t;
 
@@ -1709,7 +1632,7 @@ public class DataWorkbenchScreen extends Screen {
     }
 
     private void renderRecipes(GuiGraphics g, int mouseX, int mouseY) {
-        g.fill(listX - 2, listTop - 2, listX + listW + 2, contentBottom + 2, 0x80000000);
+        WorkbenchLook.inset(g, listX - 2, listTop - 2, listX + listW + 2, contentBottom + 2);
         JsonArray rows = listRows();
         List<Entry> entries = recipeEntries();
         listScroll = Math.max(0, Math.min(listScroll, maxScroll(entries, listBottom() - listTop, LIST_ROW)));
@@ -2144,7 +2067,7 @@ public class DataWorkbenchScreen extends Screen {
             mFixAll.active = mPermitted() && n > 0 && !waiting && !missingWaiting;
         }
 
-        g.fill(px - 2, mListTop - 2, px + pw + 2, contentBottom + 2, 0x80000000);
+        WorkbenchLook.inset(g, px - 2, mListTop - 2, px + pw + 2, contentBottom + 2);
         List<JsonObject> rows = missingRows();
         int visible = missingVisible();
         mScroll = Math.max(0, Math.min(mScroll, rows.size() - visible));
@@ -2860,7 +2783,7 @@ public class DataWorkbenchScreen extends Screen {
             mkAddAll.active = mkPermitted() && !mkSold() && n > 0 && !waiting && !marketWaiting;
         }
 
-        g.fill(px - 2, mkListTop - 2, px + pw + 2, contentBottom + 2, 0x80000000);
+        WorkbenchLook.inset(g, px - 2, mkListTop - 2, px + pw + 2, contentBottom + 2);
         List<JsonObject> rows = marketRows();
         int visible = marketVisible();
         mkScroll = Math.max(0, Math.min(mkScroll, rows.size() - visible));
@@ -3937,7 +3860,7 @@ public class DataWorkbenchScreen extends Screen {
         }
 
         // ---- left: tags ----
-        g.fill(px - 2, tgLTop - 2, px + tgLeftW + 2, contentBottom + 2, 0x80000000);
+        WorkbenchLook.inset(g, px - 2, tgLTop - 2, px + tgLeftW + 2, contentBottom + 2);
 
         if (tgItemMode) {
             int ix = px + tgHeadW;
@@ -4020,7 +3943,7 @@ public class DataWorkbenchScreen extends Screen {
         g.drawString(font, fit(lfoot, tgLeftW - 4), px + 1, contentBottom - 8, 0x808080);
 
         // ---- right: members or suggestions ----
-        g.fill(tgRx - 2, tgRTop - 2, px + pw + 2, contentBottom + 2, 0x80000000);
+        WorkbenchLook.inset(g, tgRx - 2, tgRTop - 2, px + pw + 2, contentBottom + 2);
         List<JsonObject> rows = tgRows(tgSuggest ? "suggestions" : "members");
         int rv = tgRightVisible();
         tgRScroll = Math.max(0, Math.min(tgRScroll, rows.size() - rv));
@@ -4482,7 +4405,7 @@ public class DataWorkbenchScreen extends Screen {
             bFixAll.active = bPermitted() && n > 0 && !waiting && !brokenWaiting;
         }
 
-        g.fill(px - 2, bListTop - 2, px + pw + 2, bListBottom + 2, 0x80000000);
+        WorkbenchLook.inset(g, px - 2, bListTop - 2, px + pw + 2, bListBottom + 2);
         List<Entry> entries = brokenEntries();
         bScroll = Math.max(0, Math.min(bScroll, maxScroll(entries, bListBottom - bListTop, BROKEN_ROW)));
         Tip hover = null;
@@ -4570,7 +4493,7 @@ public class DataWorkbenchScreen extends Screen {
     /** Problem, full error (wrapped, scrolls) and one row per fix; hovering a fix shows the JSON it would write. */
     private Tip renderBrokenDetail(GuiGraphics g, int mouseX, int mouseY, int y0, Tip hover) {
         bFixBoxes.clear();
-        g.fill(px - 2, y0 - 2, px + pw + 2, contentBottom + 2, 0x80000000);
+        WorkbenchLook.inset(g, px - 2, y0 - 2, px + pw + 2, contentBottom + 2);
 
         if (bDetail == null) {
             g.drawString(font, "Loading " + DataWorkbenchNames.recipeName(bSelected) + "...", px + 2, y0 + 2, 0xA0A0A0);
@@ -4705,28 +4628,31 @@ public class DataWorkbenchScreen extends Screen {
             mouseY = devMouseY;
         }
 
-        super.render(g, mouseX, mouseY, partialTick);
+        WorkbenchLook.skinning(true);
 
-        if (!stack.isEmpty()) {
-            g.renderItem(stack, px, top - 2);
-            g.drawString(font, fit(stack.getHoverName().getString() + "  " + itemField, pw - 140), px + 20, top + 2, 0xFFFFFF);
+        try {
+            super.render(g, mouseX, mouseY, partialTick);
         }
-        else
-            g.drawString(font, "Data Workbench", px, top + 2, 0xFFFFFF);
+        finally {
+            WorkbenchLook.skinning(false);
+        }
 
-        if (unreloaded) {
-            String note = "Not applied yet: Reload";
-            g.drawString(font, note, px + pw - gearW() - 4 - font.width(note), top + 2, 0xFFC040);
-        }
-        else
-            g.drawString(font, "Data Workbench", px + pw - gearW() - 4 - font.width("Data Workbench"), top + 2, 0x808080);
+        if (!stack.isEmpty())
+            g.renderItem(stack, margin + 2, top);
+
+        g.drawString(font, fit(stack.isEmpty() ? "Data Workbench" : stack.getHoverName().getString(), titleW - 24),
+                margin + 22, top + 5, 0xFFFFFF);
+        WorkbenchLook.divider(g, margin, contentTop - 7, width - margin * 2);
 
         if (reloadButton != null) {
             reloadButton.setMessage(unreloaded ? Component.literal("Reload*").withStyle(ChatFormatting.GOLD) : Component.literal("Reload"));
             reloadButton.active = !waiting;
         }
 
-        if (panel() != null)
+        if (gridW == 0 && gridOpen) {
+            // the grid widget draws itself
+        }
+        else if (panel() != null)
             panel().render(g, mouseX, mouseY);
         else if (tab == TAB_INSPECT)
             renderInspect(g);
@@ -4751,7 +4677,18 @@ public class DataWorkbenchScreen extends Screen {
         for (int i = 0; i < Math.min(2, lines.size()); i++)
             g.drawString(font, lines.get(i), px, height - 26 + i * 10, statusOk ? 0xA0E0A0 : 0xFF8080);
 
+        if (grid != null && !settingsOpen)
+            grid.renderHover(g, mouseX, mouseY);
+
+        if (context != null && !settingsOpen)
+            context.renderHover(g, mouseX, mouseY);
+
         renderSettings(g, mouseX, mouseY, partialTick);
+    }
+
+    @Override
+    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        WorkbenchLook.frame(g, width, height);
     }
 
     private void renderInspect(GuiGraphics g) {
@@ -4759,7 +4696,7 @@ public class DataWorkbenchScreen extends Screen {
         int lineH = 10;
         int visible = (contentBottom - contentTop) / lineH;
         scroll = Math.max(0, Math.min(scroll, lines.size() - visible));
-        g.fill(px - 4, contentTop - 4, px + pw + 4, contentBottom + 2, 0x80000000);
+        WorkbenchLook.inset(g, px - 4, contentTop - 4, px + pw + 4, contentBottom + 2);
 
         for (int i = 0; i < visible && i + scroll < lines.size(); i++) {
             Line l = lines.get(i + scroll);
@@ -4965,6 +4902,15 @@ public class DataWorkbenchScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (grid != null && grid.isMouseOver(mouseX, mouseY))
+            return grid.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+
+        if (context != null && context.isMouseOver(mouseX, mouseY))
+            return context.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+
+        if (gridW == 0 && gridOpen)
+            return false;
+
         if (panel() != null)
             return panel().mouseScrolled(mouseX, mouseY, scrollY) || super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
 
@@ -5024,6 +4970,9 @@ public class DataWorkbenchScreen extends Screen {
         if (settingsOpen && clickSettings(mouseX, mouseY, button))
             return true;
 
+        if (gridW == 0 && gridOpen)
+            return super.mouseClicked(mouseX, mouseY, button);
+
         if (panel() != null && panel().mouseClicked(mouseX, mouseY, button))
             return true;
 
@@ -5043,6 +4992,273 @@ public class DataWorkbenchScreen extends Screen {
             return true;
 
         return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    // ---- the frame: sidebar, item grid, tab, context ----
+
+    private final int margin = 6;
+    private int titleW, railW, gridX, gridW, ctxX, ctxW;
+    private static boolean gridOpen;
+    private static boolean gridSearchFocus;
+    private WorkbenchItemGrid grid;
+    private WorkbenchContext context;
+    private EditBox gridSearch;
+    private Button lookButton;
+
+    /** Sidebar, then (when there is room) the item grid, the open tab, and the context column. */
+    private void layout() {
+        top = 7;
+        contentTop = top + 29;
+        contentBottom = height - 30;
+        railW = width < 700 ? 22 : 82;
+        int x = margin + railW + 6;
+        int room = width - margin - x;
+        int want = Math.max(100, Math.min(240, (int) (room * 0.26F)));
+        gridW = room - want - 6 >= 440 ? want : room - 446 >= 100 ? room - 446 : 0;
+        gridX = x;
+
+        if (gridW > 0) {
+            x += gridW + 6;
+            room -= gridW + 6;
+            gridOpen = false;
+        }
+
+        ctxW = room - 6 >= 600 ? Math.min(180, room - 6 - 470) : 0;
+        px = x;
+        pw = room - (ctxW > 0 ? ctxW + 6 : 0);
+        ctxX = px + pw + 6;
+        titleW = Math.max(40, Math.min(150, width / 5));
+    }
+
+    private void initHeader() {
+        int autoW = Math.max(44, font.width("Auto: off") + 8);
+        int relW = Math.max(46, font.width("Reload*") + 10);
+        int right = width - margin - gearW() - 2;
+
+        reloadButton = Button.builder(unreloaded ? Component.literal("Reload*").withStyle(ChatFormatting.GOLD) : Component.literal("Reload"), b -> reloadNow())
+                .bounds(right - relW, top, relW, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
+                        "Reload data packs and KubeJS scripts now, like /reload. * = saved changes are waiting for it.")))
+                .build();
+        reloadButton.active = !waiting;
+        right -= relW + 2;
+        Button auto = Button.builder(Component.literal("Auto: " + (autoReload ? "on" : "off")), b -> {
+                    autoReload = !autoReload;
+                    if (autoReload && watchdogMs > 0)
+                        setStatus("Auto is on, but this server stops itself if a tick takes over " + (watchdogMs / 1000) + " s (max-tick-time). A slow reload can crash it.", false);
+                    else
+                        setStatus(autoReload ? "Every change now reloads by itself." : "Changes now wait: press Reload (or run /reload) when you are done.", true);
+                    rebuildWidgets();
+                }).bounds(right - autoW, top, autoW, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
+                        "On: reload after every change. Off: save several changes, then press Reload once (a reload takes a while in a big pack).")))
+                .build();
+        right -= autoW + 6;
+
+        Button held = Button.builder(Component.literal("Held"), b -> useHeld()).bounds(right - 36, top, 36, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Inspect the item in your hand")))
+                .build();
+        right -= 38;
+        Button inspect = Button.builder(Component.literal("Inspect"), b -> inspectTyped()).bounds(right - 50, top, 50, 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Inspect the typed item id")))
+                .build();
+        right -= 52;
+
+        int left = margin + titleW;
+        EditBox item = new EditBox(font, left, top, Math.max(60, right - left), 18, Component.literal("Item id"));
+        item.setMaxLength(200);
+        item.setValue(itemField);
+        item.setHint(Component.literal("item id, e.g. minecraft:wheat_seeds").withStyle(ChatFormatting.DARK_GRAY));
+        item.setResponder(v -> itemField = v);
+        addRenderableWidget(item);
+        addRenderableWidget(inspect);
+        addRenderableWidget(held);
+        addRenderableWidget(auto);
+        addRenderableWidget(reloadButton);
+    }
+
+    private record Nav(String group, int tab, String name, String tip, net.minecraft.world.item.Item icon) {
+    }
+
+    private List<Nav> navs() {
+        List<Nav> out = new ArrayList<>(List.of(
+                new Nav("Item", TAB_INSPECT, "Inspect", "Everything about the picked item", Items.SPYGLASS),
+                new Nav("Item", TAB_CROP, "Pot crop", "Botany Pots crop of the item", Items.FLOWER_POT),
+                new Nav("Data", TAB_RECIPES, "Recipes", "Browse recipes, see what scripts changed, edit or add them", Items.CRAFTING_TABLE),
+                new Nav("Data", TAB_TAGS, "Tags", "Put items from different mods under one tag", Items.NAME_TAG),
+                new Nav("Data", panelTab("loot"), "Loot", "Loot tables of entities, blocks and containers", Items.CHEST),
+                new Nav("World", panelTab("trades"), "Trades", "Villager and wandering trader offers", Items.EMERALD)));
+
+        if (marketLoaded())
+            out.add(new Nav("World", TAB_MARKET, "Market", "The Farming for Blockheads market", Items.GOLD_INGOT));
+
+        out.add(new Nav("World", panelTab("tooltips"), "Tooltips", "Add, replace or hide item tooltip lines", Items.WRITABLE_BOOK));
+        out.add(new Nav("Fix", TAB_MISSING, "Missing", "Seeds and plants that do not grow in a Botany Pot yet", Items.WHEAT_SEEDS));
+        out.add(new Nav("Fix", TAB_BROKEN, "Broken", "Recipe files that fail to load, with suggested fixes", Items.BARRIER));
+        return out;
+    }
+
+    private int panelTab(String id) {
+        for (int i = 0; i < panels.size(); i++)
+            if (panels.get(i).id().equals(id))
+                return TAB_PANELS + i;
+
+        return TAB_INSPECT;
+    }
+
+    private void initSidebar() {
+        List<Nav> navs = navs();
+        boolean text = railW > 40;
+        boolean items = gridW == 0;
+        int free = contentBottom - contentTop + 6;
+        int groups = 3;
+        int rowH = Math.min(20, (free - groups * 4) / (navs.size() + (items ? 1 : 0)));
+        int y = contentTop;
+
+        if (items) {
+            addRenderableWidget(new WorkbenchNavButton(margin, y, railW, rowH, "Items", "Search every item",
+                    new ItemStack(Items.COMPASS), text, gridOpen, b -> {
+                        gridOpen = !gridOpen;
+                        rebuildWidgets();
+                    }));
+            y += rowH + 4;
+        }
+
+        String group = navs.get(0).group();
+
+        for (Nav n : navs) {
+            if (!n.group().equals(group))
+                y += 4;
+
+            group = n.group();
+            addRenderableWidget(new WorkbenchNavButton(margin, y, railW, rowH, n.name(), n.tip(), new ItemStack(n.icon()),
+                    text, tab == n.tab() && !(items && gridOpen), b -> setTab(n.tab())));
+            y += rowH;
+        }
+    }
+
+    private void initColumns() {
+        grid = null;
+        context = null;
+        gridSearch = null;
+
+        if (gridW > 0)
+            initGrid(gridX, gridW);
+
+        if (ctxW > 0) {
+            context = addRenderableWidget(new WorkbenchContext(ctxX, contentTop, ctxW, contentBottom - contentTop,
+                    () -> data, this::stackId, new WorkbenchContext.Links() {
+                        @Override
+                        public void recipe(String id) {
+                            setTab(TAB_RECIPES);
+                            selectRecipe(id);
+                        }
+
+                        @Override
+                        public void tag(String tag) {
+                            tgBlocks = false;
+                            setTagMode(false);
+                            setTab(TAB_TAGS);
+                            selectTag(tag);
+                        }
+
+                        @Override
+                        public void loot() {
+                            setTab(panelTab("loot"));
+                        }
+
+                        @Override
+                        public void trades() {
+                            setTab(panelTab("trades"));
+                        }
+                    }));
+        }
+    }
+
+    private String stackId() {
+        return stack.isEmpty() ? "" : BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+    }
+
+    private void initGrid(int x, int w) {
+        int count = WorkbenchItemGrid.SELECTED.size();
+        int barH = count > 0 ? 22 : 0;
+        gridSearch = new EditBox(font, x, contentTop, w, 18, Component.literal("Search items"));
+        gridSearch.setMaxLength(100);
+        gridSearch.setValue(WorkbenchItemGrid.query());
+        gridSearch.setHint(Component.literal("name @mod #tag").withStyle(ChatFormatting.DARK_GRAY));
+        addRenderableWidget(gridSearch);
+        grid = addRenderableWidget(new WorkbenchItemGrid(x, contentTop + 20, w, contentBottom - contentTop - 20 - barH,
+                stackId(), this::pickItem, this::rebuildWidgets));
+        gridSearch.setResponder(grid::setQuery);
+
+        if (count == 0)
+            return;
+
+        boolean market = marketLoaded();
+        int n = market ? 3 : 2;
+        int bw = (w - (n - 1) * 2) / n;
+        int y = contentBottom - 20;
+        addRenderableWidget(Button.builder(Component.literal(fit(tab == TAB_TAGS ? "Add " + count : "Tag " + count, bw - 4)), b -> batchTag())
+                .bounds(x, y, bw, 20)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(tab == TAB_TAGS
+                        ? "Add the " + count + " collected items to the tag in the target box"
+                        : "Open the Tags tab to put the " + count + " collected items in one tag")))
+                .build());
+
+        if (market)
+            addRenderableWidget(Button.builder(Component.literal(fit("Market", bw - 4)), b -> batchMarket())
+                    .bounds(x + bw + 2, y, bw, 20)
+                    .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Put the " + count + " collected items in the market")))
+                    .build());
+
+        addRenderableWidget(Button.builder(Component.literal(fit("Clear", bw - 4)), b -> {
+            WorkbenchItemGrid.SELECTED.clear();
+            rebuildWidgets();
+        }).bounds(x + (n - 1) * (bw + 2), y, bw, 20).build());
+    }
+
+    private void pickItem(ItemStack picked) {
+        stack = picked.copyWithCount(1);
+        itemField = stackId();
+        gridOpen = false;
+        itemChanged();
+        data = null;
+        recipeList = null;
+        listWaiting = false;
+        loadedFor = "";
+        rebuildWidgets();
+        request();
+
+        if (tab == TAB_RECIPES)
+            requestList();
+    }
+
+    private void batchTag() {
+        if (tab != TAB_TAGS || gridOpen) {
+            setTab(TAB_TAGS);
+            setStatus("Pick or type the tag, then press Add " + WorkbenchItemGrid.SELECTED.size() + " under the item grid.", true);
+            return;
+        }
+
+        if (tgNorm().isEmpty()) {
+            setStatus("Type the tag to add to in the target box first.", false);
+            return;
+        }
+
+        JsonObject body = new JsonObject();
+        JsonArray add = new JsonArray();
+        WorkbenchItemGrid.SELECTED.stream().limit(200).forEach(add::add);
+        body.add("add", add);
+        sendTag(DataWorkbenchNetwork.TAG_SAVE, body, "Adding " + add.size() + " item(s) to the tag");
+    }
+
+    private void batchMarket() {
+        setTab(TAB_MARKET);
+        JsonObject body = new JsonObject();
+        JsonArray ids = new JsonArray();
+        WorkbenchItemGrid.SELECTED.stream().limit(400).forEach(ids::add);
+        body.add("items", ids);
+        sendMarket(DataWorkbenchNetwork.MARKET_ADD, body, "Adding to the market");
     }
 
     // ---- plug-in panels ----
@@ -5129,7 +5345,7 @@ public class DataWorkbenchScreen extends Screen {
 
     // ---- settings (own GUI scale) ----
 
-    private static final String GEAR_LABEL = "Scale";
+    private static final String GEAR_LABEL = "View";
 
     private int gearW() {
         return font.width(GEAR_LABEL) + 10;
@@ -5235,8 +5451,8 @@ public class DataWorkbenchScreen extends Screen {
         gear = Button.builder(Component.literal(GEAR_LABEL), b -> {
                     settingsOpen = !settingsOpen;
                     rebuildWidgets();
-                }).bounds(px + pw - gearW(), top - 2, gearW(), 14)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Workbench settings: GUI scale (" + scaleLabel(DataWorkbenchPrefs.guiScale()) + ")")))
+                }).bounds(width - margin - gearW(), top, gearW(), 18)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Workbench settings: look, and GUI scale (" + scaleLabel(DataWorkbenchPrefs.guiScale()) + ")")))
                 .build();
         addRenderableWidget(gear);
         scaleSlider = null;
@@ -5245,12 +5461,17 @@ public class DataWorkbenchScreen extends Screen {
             return;
 
         sW = Math.min(190, pw);
-        sH = 74;
-        sX = px + pw - sW;
-        sY = top + 14;
+        sH = 96;
+        sX = width - margin - sW;
+        sY = top + 20;
         scaleSlider = new ScaleSlider(sX + 6, sY + 18, sW - 12);
         // Not a renderable: drawn over the panel in renderSettings, after everything else.
         addWidget(scaleSlider);
+        lookButton = Button.builder(Component.literal("Look: " + WorkbenchLook.current().label), b -> {
+            DataWorkbenchPrefs.setLook(WorkbenchLook.current().next().id());
+            rebuildWidgets();
+        }).bounds(sX + 6, sY + 42, sW - 12, 20).build();
+        addWidget(lookButton);
     }
 
     private void renderSettings(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
@@ -5263,11 +5484,14 @@ public class DataWorkbenchScreen extends Screen {
         g.fill(sX, sY, sX + sW, sY + sH, 0xF0181C24);
         g.drawString(font, "Workbench settings", sX + 6, sY + 6, 0xFFFFFF);
         scaleSlider.render(g, mouseX, mouseY, partialTick);
+        WorkbenchLook.skinning(true);
+        lookButton.render(g, mouseX, mouseY, partialTick);
+        WorkbenchLook.skinning(false);
         List<FormattedCharSequence> help = font.split(Component.literal(
                 "Only this screen. Game = the game's GUI scale, Auto = biggest that fits."), sW - 12);
 
         for (int i = 0; i < Math.min(3, help.size()); i++)
-            g.drawString(font, help.get(i), sX + 6, sY + 44 + i * 10, 0x9AA3B0);
+            g.drawString(font, help.get(i), sX + 6, sY + 66 + i * 10, 0x9AA3B0);
 
         g.pose().popPose();
     }
@@ -5278,6 +5502,9 @@ public class DataWorkbenchScreen extends Screen {
             return false;
 
         if (mouseX >= sX && mouseX < sX + sW && mouseY >= sY && mouseY < sY + sH) {
+            if (lookButton != null && lookButton.mouseClicked(mouseX, mouseY, button))
+                return true;
+
             if (scaleSlider != null && scaleSlider.mouseClicked(mouseX, mouseY, button)) {
                 setFocused(scaleSlider);
 
@@ -6434,14 +6661,14 @@ public class DataWorkbenchScreen extends Screen {
             if (a.getX() < 0 || a.getY() < 0 || a.getX() + a.getWidth() > width || a.getY() + a.getHeight() > height)
                 out.add("off screen: " + a.getMessage().getString() + " " + a.getRectangle());
 
-            if (a instanceof Button && font.width(a.getMessage()) > a.getWidth() - 4)
+            if (a instanceof Button && !(a instanceof WorkbenchNavButton) && font.width(a.getMessage()) > a.getWidth() - 4)
                 out.add("label cut: " + a.getMessage().getString() + " (" + font.width(a.getMessage()) + " > " + (a.getWidth() - 4) + ")");
 
             for (int j = i + 1; j < widgets.size(); j++) {
                 var b = widgets.get(j);
 
                 // The settings slider is drawn on its panel, over the screen, on purpose.
-                if (a != scaleSlider && b != scaleSlider && a.getRectangle().overlaps(b.getRectangle()))
+                if (a != scaleSlider && b != scaleSlider && a != lookButton && b != lookButton && a.getRectangle().overlaps(b.getRectangle()))
                     out.add("overlap: " + a.getMessage().getString() + " / " + b.getMessage().getString());
             }
         }
