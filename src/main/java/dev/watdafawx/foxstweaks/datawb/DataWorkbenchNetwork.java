@@ -12,6 +12,8 @@ import com.mojang.logging.LogUtils;
 
 import dev.watdafawx.foxstweaks.FoxsTweaks;
 import dev.watdafawx.foxstweaks.ServerConfig;
+import dev.watdafawx.foxstweaks.datawb.feature.FeatureContext;
+import dev.watdafawx.foxstweaks.datawb.feature.WorkbenchFeatures;
 import dev.watdafawx.foxstweaks.datawb.compat.BotanyPotsMissing;
 import dev.watdafawx.foxstweaks.datawb.compat.BotanyPotsWorkbench;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -56,6 +58,8 @@ public final class DataWorkbenchNetwork {
     public static final int TAG_SAVE = 21;
     public static final int TAG_UNDO = 22;
     public static final int TAG_REPLACE = 23;
+    /** A plug-in editor ({@code datawb/feature}): body {@code feature} picks it. */
+    public static final int FEATURE = 24;
     /** Most crops one Fix all writes; a bigger batch is refused rather than half written. */
     private static final int MAX_FIX = 2000;
     private static final long INSPECT_GAP_MS = 250;
@@ -151,12 +155,34 @@ public final class DataWorkbenchNetwork {
                 case TAG_MEMBERS -> tagReply(player, withMode(body(request), "tag"), null, false);
                 case TAG_SAVE, TAG_UNDO -> tagEdit(player, request);
                 case TAG_REPLACE -> tagReplace(player, request);
+                case FEATURE -> feature(player, request);
                 default -> {
                 }
             }
         } catch (RuntimeException e) {
             LOG.error("Data Workbench: request {} failed", request.action(), e);
             reply(player, request.stack(), false, "Failed: " + e.getMessage());
+        }
+    }
+
+    private static void feature(ServerPlayer player, Request request) {
+        JsonObject body = body(request);
+        String id = text(body, "feature");
+        var feature = WorkbenchFeatures.get(id);
+
+        if (feature == null)
+            return;
+
+        var ctx = new FeatureContext(player, id, body, request.stack());
+
+        try {
+            feature.handle(ctx);
+        } catch (java.io.IOException e) {
+            LOG.error("Data Workbench: {} file error", id, e);
+            ctx.message(false, "File error (see server log)");
+        } catch (Exception e) {
+            LOG.error("Data Workbench: {} request failed", id, e);
+            ctx.message(false, "Failed: " + e.getMessage());
         }
     }
 
@@ -546,7 +572,7 @@ public final class DataWorkbenchNetwork {
         send(player, out);
     }
 
-    private static void send(ServerPlayer player, JsonObject json) {
+    public static void send(ServerPlayer player, JsonObject json) {
         json.addProperty("unreloaded", unreloaded(player.server));
         PacketDistributor.sendToPlayer(player, new Reply(DataWorkbench.compact(json)));
     }
@@ -566,7 +592,7 @@ public final class DataWorkbenchNetwork {
      * change as waiting and posts a clickable /reload line in chat; otherwise it reloads like /reload. {@code done}
      * gets (ok, tail) where tail completes "Saved X" into a sentence (no full stop).
      */
-    private static void afterWrite(ServerPlayer player, JsonObject body, java.util.function.BiConsumer<Boolean, String> done) {
+    public static void afterWrite(ServerPlayer player, JsonObject body, java.util.function.BiConsumer<Boolean, String> done) {
         var server = player.server;
 
         if (body.has("reload") && body.get("reload").isJsonPrimitive() && !body.get("reload").getAsBoolean()) {

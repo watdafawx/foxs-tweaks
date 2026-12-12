@@ -9,6 +9,9 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
+import dev.watdafawx.foxstweaks.client.datawb.PanelHost;
+import dev.watdafawx.foxstweaks.client.datawb.WorkbenchPanel;
+import dev.watdafawx.foxstweaks.client.datawb.WorkbenchPanels;
 import dev.watdafawx.foxstweaks.datawb.DataWorkbenchNetwork;
 import net.minecraft.ChatFormatting;
 import dev.watdafawx.foxstweaks.client.WorkbenchUi.Tip;
@@ -41,6 +44,8 @@ public class DataWorkbenchScreen extends Screen {
     private static final int TAB_BROKEN = 4;
     private static final int TAB_MARKET = 5;
     private static final int TAB_TAGS = 6;
+    /** Plug-in panels ({@code client/datawb}) are tab {@code TAB_PANELS + index}, on a second tab row. */
+    private static final int TAB_PANELS = 7;
     private static final int MARKET_ROW = 20;
     private static final int[] MARKET_COUNTS = {1, 2, 4, 8, 16, 32, 64};
     private static final int MISSING_ROW = 20;
@@ -61,6 +66,7 @@ public class DataWorkbenchScreen extends Screen {
     private ItemStack stack;
     private String itemField;
     private int tab = lastTab;
+    private final List<WorkbenchPanel> panels = WorkbenchPanels.create(new Host());
     private JsonObject data;
     private boolean waiting;
     private String status = "";
@@ -242,6 +248,7 @@ public class DataWorkbenchScreen extends Screen {
                 tgDetail = null;
                 broken = null;
                 bDetail = null;
+                panels.forEach(WorkbenchPanel::invalidate);
 
                 if (!selectedId.isEmpty() && tab == TAB_RECIPES)
                     selectRecipe(selectedId);
@@ -251,6 +258,19 @@ public class DataWorkbenchScreen extends Screen {
             }
 
             rebuildWidgets();
+            return;
+        }
+
+        if (kind.equals("feature")) {
+            waiting = false;
+
+            if (json.has("message"))
+                setStatus(str(json, "message", ""), !json.has("ok") || json.get("ok").getAsBoolean());
+
+            for (WorkbenchPanel p : panels)
+                if (p.id().equals(str(json, "feature", "")))
+                    p.receive(json);
+
             return;
         }
 
@@ -884,7 +904,7 @@ public class DataWorkbenchScreen extends Screen {
         pw = Math.min(width - 16, 500);
         px = (width - pw) / 2;
         top = 6;
-        contentTop = top + 62;
+        contentTop = top + 82;
         contentBottom = height - 30;
 
         EditBox item = new EditBox(font, px, top + 14, pw - 128, 18, Component.literal("Item id"));
@@ -943,6 +963,17 @@ public class DataWorkbenchScreen extends Screen {
         tagsTab.active = tab != TAB_TAGS;
         addRenderableWidget(tagsTab);
 
+        for (int i = 0; i < panels.size(); i++) {
+            WorkbenchPanel panel = panels.get(i);
+            int t = TAB_PANELS + i;
+            Button button = Button.builder(Component.literal(fit(panel.label(), tabW - 6)), b -> setTab(t))
+                    .bounds(px + i * (tabW + 2), ty + 20, tabW, 18)
+                    .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(panel.tooltip())))
+                    .build();
+            button.active = tab != t;
+            addRenderableWidget(button);
+        }
+
         addRenderableWidget(Button.builder(Component.literal("Auto: " + (autoReload ? "on" : "off")), b -> {
                     autoReload = !autoReload;
                     if (autoReload && watchdogMs > 0)
@@ -972,6 +1003,11 @@ public class DataWorkbenchScreen extends Screen {
 
         if (tab == TAB_MARKET && !marketLoaded())
             tab = TAB_INSPECT;
+
+        if (panel() != null) {
+            panel().init();
+            return;
+        }
 
         if (tab == TAB_TAGS) {
             initTags();
@@ -1544,6 +1580,9 @@ public class DataWorkbenchScreen extends Screen {
     @Override
     public void tick() {
         super.tick();
+
+        if (panel() != null)
+            panel().tick();
 
         if (queryTicks > 0 && --queryTicks == 0) {
             queryTicks = -1;
@@ -4687,7 +4726,9 @@ public class DataWorkbenchScreen extends Screen {
             reloadButton.active = !waiting;
         }
 
-        if (tab == TAB_INSPECT)
+        if (panel() != null)
+            panel().render(g, mouseX, mouseY);
+        else if (tab == TAB_INSPECT)
             renderInspect(g);
         else if (tab == TAB_CROP)
             renderCrop(g);
@@ -4924,6 +4965,9 @@ public class DataWorkbenchScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (panel() != null)
+            return panel().mouseScrolled(mouseX, mouseY, scrollY) || super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+
         if (tab == TAB_INSPECT) {
             scroll -= (int) Math.signum(scrollY) * 3;
             return true;
@@ -4980,6 +5024,9 @@ public class DataWorkbenchScreen extends Screen {
         if (settingsOpen && clickSettings(mouseX, mouseY, button))
             return true;
 
+        if (panel() != null && panel().mouseClicked(mouseX, mouseY, button))
+            return true;
+
         if (tab == TAB_RECIPES && button == 0 && clickList(mouseX, mouseY))
             return true;
 
@@ -4996,6 +5043,78 @@ public class DataWorkbenchScreen extends Screen {
             return true;
 
         return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    // ---- plug-in panels ----
+
+    private WorkbenchPanel panel() {
+        int i = tab - TAB_PANELS;
+        return i >= 0 && i < panels.size() ? panels.get(i) : null;
+    }
+
+    private final class Host implements PanelHost {
+        @Override
+        public net.minecraft.client.gui.Font font() {
+            return font;
+        }
+
+        @Override
+        public int left() {
+            return px;
+        }
+
+        @Override
+        public int contentWidth() {
+            return pw;
+        }
+
+        @Override
+        public int contentTop() {
+            return contentTop;
+        }
+
+        @Override
+        public int contentBottom() {
+            return contentBottom;
+        }
+
+        @Override
+        public <T extends net.minecraft.client.gui.components.events.GuiEventListener
+                & net.minecraft.client.gui.components.Renderable
+                & net.minecraft.client.gui.narration.NarratableEntry> T add(T widget) {
+            return addRenderableWidget(widget);
+        }
+
+        @Override
+        public void rebuild() {
+            rebuildWidgets();
+        }
+
+        @Override
+        public void send(String feature, JsonObject body) {
+            if (!serverHasIt()) {
+                setStatus("The server does not have Fox's Tweaks (or an older version).", false);
+                return;
+            }
+
+            body.addProperty("feature", feature);
+            PacketDistributor.sendToServer(new DataWorkbenchNetwork.Request(DataWorkbenchNetwork.FEATURE, stack, withReload(body).toString()));
+        }
+
+        @Override
+        public void status(String text, boolean ok) {
+            setStatus(text, ok);
+        }
+
+        @Override
+        public ItemStack stack() {
+            return stack;
+        }
+
+        @Override
+        public Screen screen() {
+            return DataWorkbenchScreen.this;
+        }
     }
 
     @Override
@@ -5181,6 +5300,9 @@ public class DataWorkbenchScreen extends Screen {
             rebuildWidgets();
             return true;
         }
+
+        if (panel() != null && panel().keyPressed(key, scan, mods))
+            return true;
 
         return super.keyPressed(key, scan, mods);
     }
