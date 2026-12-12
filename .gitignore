@@ -9,6 +9,8 @@ build-log.txt
 .vscode/
 run-server/
 run-lite/
+run-dh/
+run-dh-server/
 run-tacz/
 run-emi/
 run-relics/

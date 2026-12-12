@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.117.0
+
+- **New: Distant Horizons auto-refresh.** On a server without Distant Horizons, terrain removed or built by quarries, machines and other players stayed stale in the distance until the chunk was loaded again. Changed chunks are now handed back to Distant Horizons a few seconds later (every 10 seconds under a running quarry). Client only, sends nothing to the server. Only chunks your client has loaded can be seen. Setting `Mod Integrations > Distant Horizons Auto-Refresh`, on by default.
+
 ## 1.116.0
 
 - **Data Workbench: new layout for big packs.** It now fills the window: tabs in a sidebar, a grid of every item (search by name, `@mod` or `#tag`; right-click pins; Ctrl+click collects several to tag or sell), and a column showing what the picked item is used in, made by and tagged with. Small windows show the grid behind a Search button.

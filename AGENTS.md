@@ -16,7 +16,7 @@ keep feature detail out of this file.
 | Relics research solver (auto-level: see item 1 below) | `relics/` | [relics.md](docs/agents/relics.md) |
 | Nearby-storage crafting (Point Blank printer, TACZ gunsmith, AE2) | `storage/`, `pointblank/`, `tacz/Workbench*`, `tacz/NearbyBacked*`, `mixin/PointBlank*`, `mixin/Printer*`, `mixin/GunSmithTable*` | [storage.md](docs/agents/storage.md) |
 | TACZ ammo box, attachment numbers, model fast path | `tacz/AmmoBoxResetHandler`, `mixin/Tacz*`, `client/compat/TaczBedrockQuads` | [tacz.md](docs/agents/tacz.md) |
-| Small client patches (EZActions, GuideME, Sophisticated render cache, Hats, Iris search, TrashSlot, Functional Storage drawer culling) | `mixin/IconPicker*`, `mixin/GuideMe*`, `mixin/BackpackRenderInfo*`, `mixin/Hats*`, `client/compat/Iris*`, `mixin/Iris*`, `mixin/TrashSlot*`, `client/compat/DrawerDisplayCulling`, `mixin/FunctionalStorage*` | [client-tweaks.md](docs/agents/client-tweaks.md) |
+| Small client patches (EZActions, GuideME, Sophisticated render cache, Hats, Iris search, TrashSlot, Functional Storage drawer culling, Distant Horizons refresh) | `client/DhRefreshQueue`, `client/compat/DistantHorizonsRefresh`, `mixin/*Dh*`, `mixin/IconPicker*`, `mixin/GuideMe*`, `mixin/BackpackRenderInfo*`, `mixin/Hats*`, `client/compat/Iris*`, `mixin/Iris*`, `mixin/TrashSlot*`, `client/compat/DrawerDisplayCulling`, `mixin/FunctionalStorage*` | [client-tweaks.md](docs/agents/client-tweaks.md) |
 | Server/perf patches (Scroll Shelf, Fauna, mekmm, Grilling, Transmog, Architectury, Curios cache, GPUShift, Lootr vs Chickens, Taverns rumor, ExtendedAE Plus super machine cards + InsaneAE boost) | `compat/ScrollShelf*`, `compat/FaunaRoost*`, `compat/Mekmm*`, `mixin/Grilling*`, `mixin/SkewerRecipes*`, `mixin/Transmog*`, `mixin/Architectury*`, `mixin/CuriosCache*`, `mixin/GpuShift*`, `mixin/Chickens*`, `mixin/LootRoll*`, `mixin/AdventurersGuild*`, `compat/SuperMachineCards`, `compat/InsaneAeBoost`, `mixin/InsaneAe*` | [server-perf.md](docs/agents/server-perf.md) |
 | Shrink hotkey | `shrink/`, `client/ShrinkKeyHandler`, `mixin/Shrink*` | [shrink.md](docs/agents/shrink.md) |
 | EMI patches (EMI Slim, Sophisticated recipes, AE2 quick fill) | `emi/`, `mixin/EmiSlim*`, `client/compat/SbEmiFill`, `mixin/SbEmi*`, `mixin/Ae2EmiQuickFill*`, `mixin/EmiCraftables*` | [emi.md](docs/agents/emi.md) |
@@ -181,6 +181,10 @@ quality-of-life features sharing a jar, among them:
 32. **Large Toolbox** - `toolbox/*`, `client/toolbox/*`: a Create-Toolbox lookalike block with 16 compartments, a circle/rows
     view toggle, an opening lid and drawers, and Create's hotbar equip, in all 16 Create colours. Only exists when Create is loaded. See
     [Large Toolbox](docs/agents/large-toolbox.md).
+
+33. **Distant Horizons auto-refresh** - client-side; `client/DhRefreshQueue` hands chunks whose blocks changed back to
+    DH, which without its server mod only rebuilds them on chunk load. See
+    [Distant Horizons refresh](docs/agents/client-tweaks.md#distant-horizons-refresh-clientdhrefreshqueue).
 
 **Every parent mod is optional.** The mod must load and behave correctly with either, both, or
 neither installed. This is the single most important invariant in the codebase — see

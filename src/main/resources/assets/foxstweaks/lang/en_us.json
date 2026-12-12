@@ -153,6 +153,7 @@
   "foxstweaks.configuration.storage": "Nearby Storage",
   "foxstweaks.configuration.performance": "Performance",
   "foxstweaks.configuration.integrations": "Mod Integrations",
+  "foxstweaks.configuration.distantHorizonsRefresh": "Distant Horizons Auto-Refresh",
   "foxstweaks.configuration.misc": "Misc",
   "foxstweaks.configuration.portal": "Overworld Copy Portals",
   "foxstweaks.configuration.spawnAnchors": "Mob & Chunk Loader",

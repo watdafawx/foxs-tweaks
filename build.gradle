@@ -631,6 +631,19 @@ neoForge {
             gameDirectory = file('run-server')
         }
 
+        // Dev-only check of the Distant Horizons refresh (client/dev/DhRefreshCheck). The client joins the
+        // dedicated server on localhost:25599; put the DH jar in run-dh/mods only.
+        dhRefreshServer {
+            server()
+            gameDirectory = file('run-dh-server')
+        }
+        dhRefreshCheck {
+            client()
+            gameDirectory = file('run-dh')
+            systemProperty 'foxstweaks.dhRefreshCheck', 'true'
+            programArguments.addAll('--quickPlayMultiplayer', 'localhost:25599', '--username', 'Dev')
+        }
+
         // Dev-only check of the Taverns & Adventurers locate guard (dev/RumorLocateCheck): headless, game dir
         // run-rumor/ (the Taverns jar in run-rumor/mods), writes run-rumor/foxstweaks-rumor-check.txt and stops.
         rumorCheck {
@@ -848,6 +861,7 @@ dependencies {
     compileOnly "info.journeymap:journeymap-api-neoforge:${journeymap_api_version}"
     compileOnly "maven.modrinth:G922NeHS:${watermedia_version}"
     compileOnly "maven.modrinth:create:${create_version}"
+    compileOnly "maven.modrinth:distanthorizons:${distanthorizons_version}"
     compileOnly "maven.modrinth:immersive-furniture:${immersive_furniture_version}"
     // Tag bus editor: the ExtendedAE screen mixin shadows its MultilineTextFieldWidget fields; Glodium only
     // so javac can see ExtendedAE's supertypes. JEI's common API for the ghost-ingredient (drag) handler.

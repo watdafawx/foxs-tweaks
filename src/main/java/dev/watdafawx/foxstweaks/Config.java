@@ -554,6 +554,15 @@ public final class Config {
                     "Client-side only. Does nothing without GuideME.")
             .define("guidemeTooltipFix", true);
 
+    public static final ModConfigSpec.BooleanValue DH_AUTO_REFRESH = BUILDER
+            .comment(
+                    "Have Distant Horizons rebuild chunks whose blocks change (quarries, machines, other",
+                    "players). On a server without Distant Horizons it otherwise keeps showing the old terrain",
+                    "until the chunk is loaded again. Only chunks your client has loaded can be seen.",
+                    "",
+                    "Client-side only, sends nothing. Does nothing without Distant Horizons or in singleplayer.")
+            .define("distantHorizonsRefresh", true);
+
     public static final ModConfigSpec.BooleanValue CURIOS_TOOLTIP_WORKAROUND = BUILDER
             .comment(
                     "Recover the hovered item ourselves when a screen's own tooltip rendering forgets to",

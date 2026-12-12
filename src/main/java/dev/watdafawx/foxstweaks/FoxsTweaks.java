@@ -106,6 +106,14 @@ public class FoxsTweaks {
         if (ModList.get().isLoaded("create"))
             dev.watdafawx.foxstweaks.compat.CreateHologramCompat.init();
 
+        // Rebuild Distant Horizons' LODs for blocks that change. Client only; client/compat imports DH's API.
+        if (FMLEnvironment.dist.isClient() && ModList.get().isLoaded("distanthorizons"))
+            dev.watdafawx.foxstweaks.client.DhRefreshQueue.init();
+
+        // Dev-only check of that against a real dedicated server; `build.bat runDhRefreshCheck` sets the property.
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.dhRefreshCheck"))
+            dev.watdafawx.foxstweaks.client.dev.DhRefreshCheck.install();
+
         // FTB sidebar clicks on owo-lib screens (Accessories). Client only; imports FTB types.
         if (FMLEnvironment.dist.isClient() && ModList.get().isLoaded("ftblibrary"))
             dev.watdafawx.foxstweaks.client.compat.FtbSidebarRelease.init();

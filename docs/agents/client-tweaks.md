@@ -1,6 +1,6 @@
 # Small client patches
 
-Scope: EZActions, GuideME, Sophisticated render cache, Hats, Iris search, TrashSlot. Split out of [AGENTS.md](../../AGENTS.md), which holds the
+Scope: EZActions, GuideME, Sophisticated render cache, Hats, Iris search, TrashSlot, Distant Horizons refresh. Split out of [AGENTS.md](../../AGENTS.md), which holds the
 rules every change follows (optional dependencies, builds, rig). Read that first.
 
 ### EZActions icon picker (`mixin/IconPickerScreenMixin`, `client/compat/IconNameCache`)
@@ -113,3 +113,23 @@ so drawers behind the camera in the player's own or a grazing section still run 
 - Against Functional Storage 1.21.1-1.5.8 + Sodium 0.8.13. Client section. Toggle: `drawerDisplayCulling`
   (`performance` section). Dev check: `build.bat runDrawerCullingCheck` (run on rig; `run-drawer-cull/`,
   needs `functionalstorage`, `titanium`, `sodium` in `mods/`).
+
+### Distant Horizons refresh (`client/DhRefreshQueue`)
+
+On a remote server without DH, the client builds LODs itself and only rebuilds a chunk when it loads or the player
+clicks a block in it (`NeoforgeClientProxy`; DH has no block-update hook). `mixin/LevelChunkDhRefreshMixin` notes
+every client `setBlockState` that changes the block (not just its properties), `DhRefreshQueue` debounces per chunk
+(2 s quiet, or 10 s while it keeps changing, or at chunk unload), and `client/compat/DistantHorizonsRefresh` (the only
+class importing DH) submits it with `DhApi.Delayed.terrainRepo.overwriteChunkDataAsync`. Singleplayer is skipped: DH
+follows the integrated server there.
+
+DH still drops an update whose chunk hash is unchanged, and `getBlockBiomeHashCode` samples only every second block
+or fewer plus each column's top, so `mixin/DhUnchangedChunkMixin` overrides that comparison for submitted chunks. It
+targets DH internals by string with `require = 0`: after a DH update, rerun the check. Toggle:
+`distantHorizonsRefresh`. Against DH 3.4.1.
+
+**Check** (needs a remote server, so two processes): `build.bat runDhRefreshServer` headless on FOX (game dir
+`run-dh-server/`: `eula.txt`, `online-mode=false`, `server-port=25599`, `level-type=flat`, `Dev` in `ops.json` as the
+offline UUID `380df991-f603-344c-a090-369bad2a924a`, no DH), then `build.bat runDhRefreshCheck` on rig with the DH jar
+in `run-dh/mods`, `run-on-rig.ps1 -ExcludeDirs run-dh-server` and `ssh -N -R 25599:127.0.0.1:25599 rig`. Report:
+`run-dh/foxstweaks-dh-check.txt`. Stop the server and the ssh tunnel afterwards.
