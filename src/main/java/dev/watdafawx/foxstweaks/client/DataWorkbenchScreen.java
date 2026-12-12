@@ -6768,6 +6768,11 @@ public class DataWorkbenchScreen extends Screen {
         return false;
     }
 
+    /** True for the frame's own widgets (sidebar, item grid, context column), which sit outside every tab. */
+    public boolean devFrameWidget(Object widget) {
+        return widget instanceof WorkbenchNavButton || widget == grid || widget == gridSearch || widget == context;
+    }
+
     public List<String> devLayoutProblems() {
         List<String> out = new ArrayList<>();
         var widgets = children().stream().filter(c -> c instanceof net.minecraft.client.gui.components.AbstractWidget)

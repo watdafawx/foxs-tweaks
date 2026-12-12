@@ -282,3 +282,13 @@ block files go to `tags/block/`). Item mode is the default.
   suggestion steps): it unifies the three mods' coffee beans under `c:crops/coffee` and, with Farming for
   Blockheads, adds and removes `actuallyadditions:coffee_beans` in the Market (server RecipeManager sees the market recipe; FFB's own
   Market screen is not driven). Bakeries is not among the pack's jars.
+
+## Frame (sidebar, item grid, context column, looks)
+
+- `DataWorkbenchScreen.layout()` sets `px`/`pw` to the open tab's column; every tab lays out inside them. Below 700 GUI px
+  wide the sidebar is icons only; with no room for a grid column, *Search* shows the grid instead of the tab.
+- Looks (`client/WorkbenchLook`, pref `look`): Vanilla, Cartographer (`parchment`), Workbench, Bare; game textures only.
+  `mixin/WorkbenchButtonSkinMixin` reskins buttons only while `WorkbenchLook.skinning(true)` wraps a workbench render.
+  Draw sunken areas with `WorkbenchLook.inset`. Same four looks as effortless-building-multi's `HudLook`.
+- Plug-in tabs: a `client/datawb/WorkbenchPanel` plus a `datawb/feature/WorkbenchFeature` of the same id, registered in
+  `WorkbenchPanels` / `WorkbenchFeatures`. Sidebar labels must not repeat a tab button's label (the check presses by label).

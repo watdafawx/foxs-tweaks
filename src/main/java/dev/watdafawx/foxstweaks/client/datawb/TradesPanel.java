@@ -997,6 +997,7 @@ public final class TradesPanel extends WorkbenchPanel {
         // Every widget of this tab stays inside the content area, and the editor's two button rows below the note.
         for (var child : host.screen().children())
             if (child instanceof net.minecraft.client.gui.components.AbstractWidget w && w.getY() >= top
+                    && !((dev.watdafawx.foxstweaks.client.DataWorkbenchScreen) host.screen()).devFrameWidget(w)
                     && (w.getX() < host.left() || w.getX() + w.getWidth() > host.left() + host.contentWidth()
                             || w.getY() + w.getHeight() > bottom))
                 return false;

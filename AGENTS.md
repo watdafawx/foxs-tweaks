@@ -31,7 +31,9 @@ keep feature detail out of this file.
 | GAG Temporal Pouch curio | `gag/`, `client/TemporalPouchKeyHandler` | [gag-pouch.md](docs/agents/gag-pouch.md) |
 | Ars Nouveau source from pots, spawners, HNN | `ars/`, `mixin/BotanyPots*`, `mixin/ApotSpawnerKill*`, `mixin/SimChamber*`, `mixin/ExtraHnn*`, `mixin/HniSim*` | [ars.md](docs/agents/ars.md) |
 | ApotSpawner XP fluid, missing items | `mixin/ApotSpawnerXpFluid*`, `mixin/ApotSpawnerMissingItems*` | [apotspawner.md](docs/agents/apotspawner.md) |
-| Data Workbench | `datawb/`, `client/DataWorkbench*` | [data-workbench.md](docs/agents/data-workbench.md) |
+| Data Workbench | `datawb/`, `client/DataWorkbench*`, `client/Workbench{Look,ItemGrid,Context,NavButton}` | [data-workbench.md](docs/agents/data-workbench.md) |
+| Data Workbench: plug-in tabs (Loot, Trades, Tooltips) | `datawb/feature/`, `client/datawb/` | [workbench-loot.md](docs/agents/workbench-loot.md), [workbench-trades.md](docs/agents/workbench-trades.md), [workbench-tooltips.md](docs/agents/workbench-tooltips.md) |
+| Data Workbench: visual recipe editor, removal rules | `client/datawb/{Recipe*,ItemPicker*,Studio*}`, `datawb/Recipe{Slots,Rules}`, `client/compat/RecipeStudioJei` | [workbench-recipes.md](docs/agents/workbench-recipes.md) |
 | Attribute Dial | `attribute/`, `client/AttributeDial*` | [attribute-dial.md](docs/agents/attribute-dial.md) |
 | Tick Monitor (Overview, Entities, Block Entities, Chunks, Locate/Tp highlight, Kill) | `entitymon/`, `mixin/ServerLevelEntityTime*`, `mixin/LevelBlockEntityTime*`, `client/EntityMonitor*`, `client/TickMonitorHighlight`, `client/dev/TickMonitorCheck` | [entity-monitor.md](docs/agents/entity-monitor.md) |
 | Large Toolbox (copy of Create's Toolbox: 16 compartments, circle/rows views, lid animation, hotbar equip wheel) | `toolbox/`, `client/toolbox/`, `client/dev/LargeToolboxCheck` | [large-toolbox.md](docs/agents/large-toolbox.md) |
@@ -172,7 +174,8 @@ quality-of-life features sharing a jar, among them:
 31. **Data Workbench** - `datawb/*`, `client/DataWorkbench{Screen,KeyHandler}`: a screen (key `open_data_workbench`, or
     `/foxstweaks workbench [item]`) that inspects an item (tags, block tags, recipes using/making it, Botany Pots crop and
     soil status), edits its Botany Pots crop, lists and fixes seeds/plants with no pot crop (Missing tab), and browses/edits recipes (what scripts and datapacks changed, added or
-    removed), lists broken recipe files with suggested fixes (Broken tab), writing KubeJS (default) or datapack files and reloading (or, with Auto off, reminding to /reload). See
+    removed), lists broken recipe files with suggested fixes (Broken tab), writing KubeJS (default) or datapack files and reloading (or, with Auto off, reminding to /reload). It also edits
+    loot tables, villager trades and item tooltips, and has a visual recipe editor and removal rules. See
     [Data Workbench](docs/agents/data-workbench.md#data-workbench-datawb-clientdataworkbenchscreen).
 
 32. **Large Toolbox** - `toolbox/*`, `client/toolbox/*`: a Create-Toolbox lookalike block with 16 compartments, a circle/rows

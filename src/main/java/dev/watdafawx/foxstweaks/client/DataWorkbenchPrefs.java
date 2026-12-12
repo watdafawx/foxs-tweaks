@@ -23,7 +23,7 @@ public final class DataWorkbenchPrefs {
 
     private static boolean loaded;
     /** {@link HologramEditorScale#AUTO} fits the window, 0 follows the game, 1..{@link #MAX_SCALE} is fixed. */
-    private static int guiScale;
+    private static int guiScale = HologramEditorScale.AUTO;
     private static String look = "vanilla";
     /** Item ids of the grid's pinned (right-click) and recently picked items. */
     private static final java.util.List<String> PINS = new java.util.ArrayList<>();
@@ -115,7 +115,7 @@ public final class DataWorkbenchPrefs {
             look = p.getProperty("look", "vanilla").trim();
             ids(PINS, p.getProperty("pins", ""));
             ids(RECENTS, p.getProperty("recents", ""));
-            guiScale = Math.max(HologramEditorScale.AUTO, Math.min(MAX_SCALE, Integer.parseInt(p.getProperty("guiScale", "0").trim())));
+            guiScale = Math.max(HologramEditorScale.AUTO, Math.min(MAX_SCALE, Integer.parseInt(p.getProperty("guiScale", Integer.toString(HologramEditorScale.AUTO)).trim())));
         } catch (IOException | RuntimeException e) {
             LOGGER.warn("Data Workbench settings unreadable, using defaults: {}", e.toString());
         }

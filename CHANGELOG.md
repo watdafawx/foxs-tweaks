@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.116.0
+
+- **Data Workbench: new layout for big packs.** It now fills the window: tabs in a sidebar, a grid of every item (search by name, `@mod` or `#tag`; right-click pins; Ctrl+click collects several to tag or sell), and a column showing what the picked item is used in, made by and tagged with. Small windows show the grid behind a Search button.
+  - **Four looks:** Vanilla (default), Cartographer, Workbench and Bare, under the **View** button.
+  - The workbench's GUI scale now defaults to **Auto** (2 at 1920x1080). "Game" is still there under View.
+- **New: Loot tab.** Browse and edit entity, block and chest loot tables, with a drop preview before saving. Changes are data pack files; Undo removes them.
+- **New: Trades tab.** Add, change, remove and disable villager and wandering trader trades (`config/foxstweaks-trades.json`). Villagers that already rolled their offers keep them.
+- **New: Tooltips tab.** Add, replace or hide item tooltip lines by item or tag (`config/foxstweaks-tooltips.json`), with a live preview.
+- **New: visual recipe editor** (the *Visual* button on the Recipes tab): slot layouts for crafting, cooking and other recipe types, new recipes from a copy of any type, and the recipe's JEI layout when JEI is installed.
+- **New: removal rules.** Remove recipes by output, input, type, mod or id, after seeing which ones the rule hits.
+- **Fix:** Undo on a recipe edit with KubeJS could delete a recipe file the pack itself shipped in `kubejs/data`. It now removes only the edit.
+
 ## 1.115.1
 
 - **Fix: the Large Toolbox GUI preview came apart** when the placed box did not face south: the body turned with the box while the lid and drawers did not, so the lid floated off a squashed body. The preview now always draws the three parts the same way round.

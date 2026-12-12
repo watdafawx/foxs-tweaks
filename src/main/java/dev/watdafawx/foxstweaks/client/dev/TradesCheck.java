@@ -127,6 +127,8 @@ public final class TradesCheck {
     }
 
     public static void install() {
+        // These checks drive the game's GUI scale; the workbench's own default is Auto.
+        dev.watdafawx.foxstweaks.client.DataWorkbenchPrefs.setGuiScale(0);
         clean();
         NeoForge.EVENT_BUS.addListener(TradesCheck::otherMod);
         DataWorkbenchPrefs.setGuiScale(0);

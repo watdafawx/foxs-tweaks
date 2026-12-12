@@ -42,6 +42,8 @@ public final class TooltipCheck {
     private static void check(String name, boolean ok) { report.add((ok ? "PASS " : "FAIL ") + name); if (!ok) failures++; }
     private static void shot(Minecraft mc, String name) { Screenshot.grab(mc.gameDirectory, name + ".png", mc.getMainRenderTarget(), c -> {}); }
     public static void install() {
+        // These checks drive the game's GUI scale; the workbench's own default is Auto.
+        dev.watdafawx.foxstweaks.client.DataWorkbenchPrefs.setGuiScale(0);
         DataWorkbenchPrefs.setGuiScale(0);
         Minecraft.getInstance().getTutorial().setStep(net.minecraft.client.tutorial.TutorialSteps.NONE);
         steps.add(mc -> { mc.getWindow().setWindowed(1920, 1080); mc.setScreen(new DataWorkbenchScreen(new ItemStack(Items.OAK_LOG), null)); screen().devTab(9); });

@@ -119,6 +119,8 @@ public final class RecipeStudioCheck {
     }
 
     public static void install() {
+        // These checks drive the game's GUI scale; the workbench's own default is Auto.
+        dev.watdafawx.foxstweaks.client.DataWorkbenchPrefs.setGuiScale(0);
         Minecraft mc = Minecraft.getInstance();
         cleanFiles(mc);
         writeFixtures(mc);

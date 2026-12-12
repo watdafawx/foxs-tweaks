@@ -272,6 +272,8 @@ public final class LootCheck {
     }
 
     public static void install() {
+        // These checks drive the game's GUI scale; the workbench's own default is Auto.
+        dev.watdafawx.foxstweaks.client.DataWorkbenchPrefs.setGuiScale(0);
         kubejs = ModList.get().isLoaded("kubejs");
         cleanFiles(Minecraft.getInstance());
         DataWorkbenchPrefs.setGuiScale(0);
