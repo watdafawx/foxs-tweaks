@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.118.0
+
+- **New: `/foxstweaks dh refresh [radius]`** hands every loaded chunk within `radius` chunks (default: all of them) back to Distant Horizons, to fix areas that were already stale. Client command: it works on any server, and with the automatic refresh off.
+
 ## 1.117.0
 
 - **New: Distant Horizons auto-refresh.** On a server without Distant Horizons, terrain removed or built by quarries, machines and other players stayed stale in the distance until the chunk was loaded again. Changed chunks are now handed back to Distant Horizons a few seconds later (every 10 seconds under a running quarry). Client only, sends nothing to the server. Only chunks your client has loaded can be seen. Setting `Mod Integrations > Distant Horizons Auto-Refresh`, on by default.

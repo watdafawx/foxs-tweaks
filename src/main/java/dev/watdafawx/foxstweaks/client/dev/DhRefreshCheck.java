@@ -70,6 +70,9 @@ public final class DhRefreshCheck {
             fill("gold_block");
         });
         add(200, () -> check("switched off, DH stays stale", !hasGold(), describe()));
+        // The floor DH never heard of: the command finds it, with the automatic refresh still off.
+        add(1, () -> command("foxstweaks dh refresh 4"));
+        add(200, () -> check("the command refreshes a stale area", hasGold(), describe()));
         add(1, () -> {
             Config.DH_AUTO_REFRESH.set(true);
             fill("air");

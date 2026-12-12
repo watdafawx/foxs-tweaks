@@ -154,6 +154,8 @@
   "foxstweaks.configuration.performance": "Performance",
   "foxstweaks.configuration.integrations": "Mod Integrations",
   "foxstweaks.configuration.distantHorizonsRefresh": "Distant Horizons Auto-Refresh",
+  "foxstweaks.dh_refresh.started": "Sending %s loaded chunks to Distant Horizons",
+  "foxstweaks.dh_refresh.singleplayer": "Not needed in singleplayer: Distant Horizons follows the world itself",
   "foxstweaks.configuration.misc": "Misc",
   "foxstweaks.configuration.portal": "Overworld Copy Portals",
   "foxstweaks.configuration.spawnAnchors": "Mob & Chunk Loader",

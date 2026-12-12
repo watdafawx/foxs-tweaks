@@ -1,13 +1,22 @@
 package dev.watdafawx.foxstweaks.client;
 
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.context.CommandContext;
 import dev.watdafawx.foxstweaks.Config;
+import dev.watdafawx.foxstweaks.FoxsTweaks;
 import dev.watdafawx.foxstweaks.client.compat.DistantHorizonsRefresh;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 
@@ -26,9 +35,13 @@ public final class DhRefreshQueue {
     private static final int QUIET = 40;
     private static final int MAX_WAIT = 200;
     private static final int PER_TICK = 4;
+    /** Further than any server's view distance; only loaded chunks count anyway. */
+    private static final int MAX_RADIUS = 32;
 
     /** Chunk pos to {first change, latest change}, in client ticks. Render thread only. */
     private static final Long2ObjectLinkedOpenHashMap<int[]> DIRTY = new Long2ObjectLinkedOpenHashMap<>();
+    /** Chunks asked for by command, sent ahead of the automatic ones. Render thread only. */
+    private static final LongLinkedOpenHashSet REQUESTED = new LongLinkedOpenHashSet();
     /** Submitted chunks DH must not skip as unchanged. Read from DH's worker threads. */
     private static final Set<Long> FORCED = ConcurrentHashMap.newKeySet();
 
@@ -47,6 +60,42 @@ public final class DhRefreshQueue {
         active = true;
         NeoForge.EVENT_BUS.addListener(DhRefreshQueue::onTick);
         NeoForge.EVENT_BUS.addListener(DhRefreshQueue::onChunkUnload);
+        NeoForge.EVENT_BUS.addListener(DhRefreshQueue::onRegisterClientCommands);
+    }
+
+    /** {@code /foxstweaks dh refresh [radius]}: every loaded chunk within that many chunks, changed or not. */
+    private static void onRegisterClientCommands(RegisterClientCommandsEvent event) {
+        event.getDispatcher().register(Commands.literal(FoxsTweaks.MODID)
+                .then(Commands.literal("dh")
+                        .then(Commands.literal("refresh")
+                                .executes(context -> refreshArea(context, MAX_RADIUS))
+                                .then(Commands.argument("radius", IntegerArgumentType.integer(0, MAX_RADIUS))
+                                        .executes(context -> refreshArea(context,
+                                                IntegerArgumentType.getInteger(context, "radius")))))));
+    }
+
+    /** Works with the automatic refresh switched off: it was asked for. */
+    private static int refreshArea(CommandContext<CommandSourceStack> context, int radius) {
+        var mc = Minecraft.getInstance();
+        if (mc.hasSingleplayerServer()) {
+            context.getSource().sendFailure(Component.translatable("foxstweaks.dh_refresh.singleplayer"));
+            return 0;
+        }
+
+        follow(mc.level);
+        var centre = mc.player.chunkPosition();
+        var found = new LongArrayList();
+        for (int x = centre.x - radius; x <= centre.x + radius; x++)
+            for (int z = centre.z - radius; z <= centre.z + radius; z++)
+                if (level.getChunkSource().getChunkNow(x, z) != null)
+                    found.add(ChunkPos.asLong(x, z));
+        // Nearest first: that is the terrain the player is looking at.
+        found.sort((a, b) -> Integer.compare(
+                centre.getChessboardDistance(new ChunkPos(a)), centre.getChessboardDistance(new ChunkPos(b))));
+        REQUESTED.addAll(found);
+
+        context.getSource().sendSuccess(() -> Component.translatable("foxstweaks.dh_refresh.started", found.size()), false);
+        return found.size();
     }
 
     public static void blockChanged(LevelChunk chunk) {
@@ -75,26 +124,38 @@ public final class DhRefreshQueue {
         if (!mc.isSameThread() || mc.level == null || chunk.getLevel() != mc.level || mc.hasSingleplayerServer())
             return false;
 
-        if (level != mc.level) {
-            level = mc.level;
-            DIRTY.clear();
-            FORCED.clear();
-        }
+        follow(mc.level);
         return Config.DH_AUTO_REFRESH.get();
+    }
+
+    /** Positions mean nothing in another level. */
+    private static void follow(ClientLevel current) {
+        if (level == current)
+            return;
+
+        level = current;
+        DIRTY.clear();
+        REQUESTED.clear();
+        FORCED.clear();
     }
 
     private static void onTick(ClientTickEvent.Post event) {
         tick++;
-        var mc = Minecraft.getInstance();
-        if (level != mc.level) {
-            level = mc.level;
-            DIRTY.clear();
-            FORCED.clear();
-        }
-        if (level == null || DIRTY.isEmpty())
+        follow(Minecraft.getInstance().level);
+        if (level == null)
             return;
 
         int left = PER_TICK;
+        while (left > 0 && !REQUESTED.isEmpty()) {
+            long pos = REQUESTED.removeFirstLong();
+            var chunk = level.getChunkSource().getChunkNow(ChunkPos.getX(pos), ChunkPos.getZ(pos));
+            if (chunk != null) {
+                DIRTY.remove(pos);
+                submit(chunk);
+                left--;
+            }
+        }
+
         var entries = DIRTY.long2ObjectEntrySet().fastIterator();
         while (left > 0 && entries.hasNext()) {
             var entry = entries.next();

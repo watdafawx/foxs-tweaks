@@ -121,7 +121,8 @@ clicks a block in it (`NeoforgeClientProxy`; DH has no block-update hook). `mixi
 every client `setBlockState` that changes the block (not just its properties), `DhRefreshQueue` debounces per chunk
 (2 s quiet, or 10 s while it keeps changing, or at chunk unload), and `client/compat/DistantHorizonsRefresh` (the only
 class importing DH) submits it with `DhApi.Delayed.terrainRepo.overwriteChunkDataAsync`. Singleplayer is skipped: DH
-follows the integrated server there.
+follows the integrated server there. `/foxstweaks dh refresh [radius]` (client command) queues every loaded chunk in
+range, nearest first, ignoring the toggle; being forced too, it repairs areas that were already stale.
 
 DH still drops an update whose chunk hash is unchanged, and `getBlockBiomeHashCode` samples only every second block
 or fewer plus each column's top, so `mixin/DhUnchangedChunkMixin` overrides that comparison for submitted chunks. It
