@@ -181,6 +181,10 @@ public class FoxsTweaks {
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.dataWorkbenchCheck") && ModList.get().isLoaded("botanypots"))
             dev.watdafawx.foxstweaks.client.dev.DataWorkbenchCheck.install();
 
+        // Dev-only check of the recipe studio (visual editor, templates, removal rules); `gradlew runRecipeStudioCheck`.
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.recipeStudioCheck"))
+            dev.watdafawx.foxstweaks.client.dev.RecipeStudioCheck.install();
+
         // Dev-only check of the attribute dial screen; `build.bat runAttributeDialCheck` sets the property.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.attributeDialCheck"))
             dev.watdafawx.foxstweaks.client.dev.AttributeDialCheck.install();

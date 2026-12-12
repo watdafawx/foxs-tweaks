@@ -202,6 +202,17 @@ public class DataWorkbenchScreen extends Screen {
     public static void receive(String json) {
         if (Minecraft.getInstance().screen instanceof DataWorkbenchScreen screen)
             screen.accept(JsonParser.parseString(json).getAsJsonObject());
+        // The recipe studio's own screens (client/datawb) take their replies while they are open. Anything else (a
+        // batched reload finishing, an inspect answer) still goes to the workbench underneath, or it would keep
+        // stale data and a waiting flag that never clears.
+        else if (Minecraft.getInstance().screen instanceof dev.watdafawx.foxstweaks.client.datawb.WorkbenchSubScreen sub) {
+            JsonObject o = JsonParser.parseString(json).getAsJsonObject();
+
+            if (str(o, "kind", "").equals("feature") && str(o, "feature", "").equals(dev.watdafawx.foxstweaks.client.datawb.StudioScreen.FEATURE))
+                sub.receive(o);
+            else
+                sub.workbench().accept(o);
+        }
     }
 
     public static boolean serverHasIt() {
@@ -1431,6 +1442,84 @@ public class DataWorkbenchScreen extends Screen {
         rebuildWidgets();
     }
 
+    // ---- recipe studio (client/datawb) ----
+
+    /** The editor's text as a recipe object, or null when it is not one. */
+    private JsonObject studioJson() {
+        try {
+            JsonElement el = JsonParser.parseString(recipeText);
+            return el.isJsonObject() && el.getAsJsonObject().has("type") ? el.getAsJsonObject() : null;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Opens the visual editor on the text box's recipe. An untouched live recipe whose file loads as it is starts from
+     * the file instead, so keys the codec drops (and conditions) survive the save.
+     */
+    private void openStudio() {
+        JsonObject json = studioJson();
+
+        if (json == null)
+            return;
+
+        if (recipe != null && recipeIdField.trim().equals(selectedId) && recipeText.equals(str(recipe, "live", "")) && recipe.has("original")
+                && str(recipe, "origin", "").equals("file")) {
+            try {
+                json = JsonParser.parseString(str(recipe, "original", "")).getAsJsonObject();
+            } catch (RuntimeException ignored) {
+            }
+        }
+
+        minecraft.setScreen(new dev.watdafawx.foxstweaks.client.datawb.RecipeStudioScreen(this, recipeIdField.trim(), json));
+    }
+
+    /** For the studio's screens: requests go out as feature requests with this screen's item and reload choice. */
+    public PanelHost studioHost() {
+        return new Host();
+    }
+
+    public String studioTargetId() {
+        JsonObject t = rCurrentTarget();
+        return t == null ? "" : str(t, "id", "");
+    }
+
+    public String studioTargetLabel() {
+        return rTargetLabel();
+    }
+
+    public boolean studioPermitted() {
+        return rPermitted();
+    }
+
+    /** Back from the studio with a recipe: it goes into the Recipes tab's editor and, with {@code save}, is saved there. */
+    public void studioApply(String id, String json, boolean save) {
+        minecraft.setScreen(this);
+        setTab(TAB_RECIPES);
+        recipeIdField = id;
+        recipeText = json;
+
+        if (save)
+            recipeAction(DataWorkbenchNetwork.SAVE_RECIPE);
+        else
+            rebuildWidgets();
+    }
+
+    /** Recipes changed behind the tab's back (a removal rule was saved or deleted): drop cached lists. */
+    public void studioChanged() {
+        recipeList = null;
+        listWaiting = false;
+        data = null;
+        loadedFor = "";
+        recipe = null;
+        broken = null;
+    }
+
+    public void devOpenStudio() {
+        openStudio();
+    }
+
     /** A shaped crafting template making the inspected item (or a stick). */
     private void newRecipe() {
         String result = stack.isEmpty() ? "minecraft:stick" : BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
@@ -1480,7 +1569,8 @@ public class DataWorkbenchScreen extends Screen {
         }
 
         y += 18;
-        EditBox search = new EditBox(font, listX, y, listW - 40, 16, Component.literal("Search"));
+        int rulesW = font.width("Rules") + 8;
+        EditBox search = new EditBox(font, listX, y, listW - 42 - rulesW, 16, Component.literal("Search"));
         search.setMaxLength(100);
         search.setValue(query);
         search.setHint(Component.literal("search id, type, result").withStyle(ChatFormatting.DARK_GRAY));
@@ -1491,15 +1581,21 @@ public class DataWorkbenchScreen extends Screen {
             }
         });
         addRenderableWidget(search);
-        addRenderableWidget(Button.builder(Component.literal("+ New"), b -> newRecipe()).bounds(listX + listW - 38, y, 38, 16)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Start a new shaped recipe for this item")))
+        addRenderableWidget(Button.builder(Component.literal("Rules"), b -> minecraft.setScreen(new dev.watdafawx.foxstweaks.client.datawb.RemovalRulesScreen(this)))
+                .bounds(listX + listW - 40 - rulesW, y, rulesW, 16)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Removal rules: remove every recipe by output, input, type, mod or id")))
+                .build());
+        addRenderableWidget(Button.builder(Component.literal("+ New"), b -> minecraft.setScreen(new dev.watdafawx.foxstweaks.client.datawb.RecipeTemplateScreen(this)))
+                .bounds(listX + listW - 38, y, 38, 16)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("New recipe: copy one of any recipe type and edit it visually")))
                 .build());
         listTop = y + 20;
 
         // Right pane: info lines, id + JSON source row, editor, action row.
         int ry = contentTop + 30;
         scriptsY = contentTop + 20;
-        EditBox idBox = new EditBox(font, rx, ry, rw - 80, 16, Component.literal("Recipe id"));
+        int visW = font.width("Visual") + 8;
+        EditBox idBox = new EditBox(font, rx, ry, rw - 82 - visW, 16, Component.literal("Recipe id"));
         idBox.setMaxLength(200);
         idBox.setValue(recipeIdField);
         idBox.setHint(Component.literal("recipe id").withStyle(ChatFormatting.DARK_GRAY));
@@ -1519,6 +1615,11 @@ public class DataWorkbenchScreen extends Screen {
                 .build();
         live.active = recipe != null && recipe.has("live");
         orig.active = recipe != null && recipe.has("original");
+        Button visual = Button.builder(Component.literal("Visual"), b -> openStudio()).bounds(rx + rw - 80 - visW, ry, visW, 16)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Edit this recipe on its slot layout (click a slot to change it)")))
+                .build();
+        visual.active = studioJson() != null;
+        addRenderableWidget(visual);
         addRenderableWidget(live);
         addRenderableWidget(orig);
         ry += 20;
@@ -5567,6 +5668,13 @@ public class DataWorkbenchScreen extends Screen {
 
     public boolean devWaiting() {
         return waiting;
+    }
+
+    /** One line of the recipe state, for a dev check's timeout message. */
+    public String devRecipeState() {
+        return "tab " + tab + ", selected '" + selectedId + "', recipe " + (recipe == null ? "null" : "'" + str(recipe, "id", "?") + "'")
+                + ", list " + (recipeList == null ? "null" : "ok") + ", listWaiting " + listWaiting + ", data " + (data == null ? "null" : "ok")
+                + ", text '" + recipeText.substring(0, Math.min(160, recipeText.length())).replace('\n', ' ') + "'";
     }
 
     public String devStatus() {

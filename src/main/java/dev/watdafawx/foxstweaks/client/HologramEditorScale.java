@@ -3,6 +3,7 @@ package dev.watdafawx.foxstweaks.client;
 import com.mojang.blaze3d.platform.Window;
 import dev.watdafawx.foxstweaks.client.tagbus.TagBusEditorPrefs;
 import dev.watdafawx.foxstweaks.client.tagbus.TagBusEditorScreen;
+import dev.watdafawx.foxstweaks.client.datawb.WorkbenchSubScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
@@ -49,7 +50,7 @@ public final class HologramEditorScale {
 
     /** Screens whose scale this class manages (hologram editors and the Data Workbench). */
     private static boolean ownScale(Screen s) {
-        return isEditor(s) || s instanceof DataWorkbenchScreen || s instanceof EntityMonitorScreen || s instanceof TagBusEditorScreen;
+        return isEditor(s) || s instanceof DataWorkbenchScreen || s instanceof WorkbenchSubScreen || s instanceof EntityMonitorScreen || s instanceof TagBusEditorScreen;
     }
 
     /** What the window's scale should be for the given screen. */
@@ -61,7 +62,8 @@ public final class HologramEditorScale {
                 return autoScale(w.getWidth(), w.getHeight(), TAG_FIT_W, TAG_FIT_H);
             return w.calculateScale(tp > 0 ? tp : mc.options.guiScale().get(), mc.isEnforceUnicode());
         }
-        boolean wb = s instanceof DataWorkbenchScreen || s instanceof EntityMonitorScreen;
+        // The recipe studio's screens open from the workbench and keep its scale, so switching does not jump.
+        boolean wb = s instanceof DataWorkbenchScreen || s instanceof WorkbenchSubScreen || s instanceof EntityMonitorScreen;
         int pref = s instanceof EntityMonitorScreen ? EntityMonitorPrefs.guiScale() : wb ? DataWorkbenchPrefs.guiScale() : isEditor(s) ? HologramEditorPrefs.guiScale() : 0;
         if (pref == AUTO)
             return wb ? autoScale(w.getWidth(), w.getHeight(), WB_FIT_W, WB_FIT_H) : autoScale(w.getWidth(), w.getHeight());
