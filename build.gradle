@@ -140,6 +140,15 @@ neoForge {
             systemProperty 'foxstweaks.lootCheck', 'true'
         }
 
+        // Dev-only check of the Data Workbench's recipe studio (client/dev/RecipeStudioCheck): visual edits (shaped, cooking,
+        // Create milling when present), template, removal rules (KubeJS + World), JEI layout when present, GUI 2-4. Needs
+        // kubejs, rhino, architectury in run-studio/mods (create, jei optional). Writes run-studio/foxstweaks-studio-check.txt.
+        recipeStudioCheck {
+            client()
+            gameDirectory = file('run-studio')
+            systemProperty 'foxstweaks.recipeStudioCheck', 'true'
+        }
+
         // Dev-only check of the attribute dial (client/dev/AttributeDialCheck): flat world, fake gear, drives the real
         // screen, proves the values on the server player, writes run-attribute-dial/foxstweaks-attributedial-check.txt
         // + screenshots and quits. No extra mods needed.

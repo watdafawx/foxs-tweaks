@@ -7,7 +7,8 @@ public final class WorkbenchFeatures {
     private static final Map<String, WorkbenchFeature> ALL = Map.of(
             "loot", new LootFeature(),
             "trades", new TradesFeature(),
-            "tooltips", new TooltipFeature());
+            "tooltips", new TooltipFeature(),
+            RecipeStudioFeature.ID, new RecipeStudioFeature());
 
     private WorkbenchFeatures() {
     }

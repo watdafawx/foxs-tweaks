@@ -52,7 +52,8 @@ screen class only inside the lambda, so a dedicated server never loads it.
     refuses text that is not JSON.
   - Screen: modes Item / All / Changed / Added / Removed, search (8-tick debounce), rows F/C/A/R/D + `*` edited +
     `>` makes / `<` uses, right pane id + origin + scripts + Live / File (original) + `MultiLineEditBox` + output,
-    Undo, Remove, Save, and *+ New* (shaped template for the item, id `kubejs:workbench/<path>`).
+    Undo, Remove, Save. *Visual*, *+ New* (any recipe type from a template) and *Rules* (removal rules) open the recipe
+    studio: see [workbench-recipes.md](workbench-recipes.md).
 - **Missing tab** (`BotanyPotsMissing`, actions `MISSING_LIST` = 9, `FIX_MISSING` = 10, reply kind `missing`): every item
   a crop generator accepts that no crop or soil takes (same match as above, so uncached custom crops count, unlike
   Botany Pots' own `debug missing seeds`), leaves skipped, saplings flagged and hidden by default on the client. `PLUGINS`

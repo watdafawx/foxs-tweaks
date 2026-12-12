@@ -44,7 +44,7 @@ public final class DataWorkbenchNames {
     }
 
     /** The mod's display name, or its id in words when it is not installed. */
-    static String mod(String ns) {
+    public static String mod(String ns) {
         if (ns.equals("minecraft") || ns.equals("vanilla"))
             return "Minecraft";
 
@@ -81,7 +81,7 @@ public final class DataWorkbenchNames {
     }
 
     /** A recipe's name from its id: the last path segment in words ("pot/add/popcorn" -> "Popcorn"). */
-    static String recipeName(String id) {
+    public static String recipeName(String id) {
         String p = path(id);
         return words(p.substring(p.lastIndexOf('/') + 1));
     }
@@ -93,7 +93,7 @@ public final class DataWorkbenchNames {
         return i < 0 ? "" : String.join(" › ", java.util.Arrays.stream(p.substring(0, i).split("/")).map(DataWorkbenchNames::words).toList());
     }
 
-    static String recipeType(String type) {
+    public static String recipeType(String type) {
         if (type == null || type.isEmpty() || type.equals("?"))
             return "Unknown type";
 
