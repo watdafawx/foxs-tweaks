@@ -61,6 +61,7 @@ public class FoxsTweaks {
         modBus.addListener(dev.watdafawx.foxstweaks.hologram.HologramLooksNetwork::register);
         modBus.addListener(dev.watdafawx.foxstweaks.terraform.TerraformNetwork::register);
         dev.watdafawx.foxstweaks.terraform.TerraformNetwork.initEvents();
+        dev.watdafawx.foxstweaks.datawb.feature.TradeApply.init();
 
         FoxsTweaksComponents.COMPONENTS.register(modBus);
         FoxsTweaksItems.init(modBus);
@@ -180,6 +181,10 @@ public class FoxsTweaks {
         // Dev-only end-to-end check of the Data Workbench; `build.bat runDataWorkbenchCheck` sets the property.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.dataWorkbenchCheck") && ModList.get().isLoaded("botanypots"))
             dev.watdafawx.foxstweaks.client.dev.DataWorkbenchCheck.install();
+
+        // Dev-only end-to-end check of the trade editor; `build.bat runTradesCheck` sets the property.
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.tradesCheck"))
+            dev.watdafawx.foxstweaks.client.dev.TradesCheck.install();
 
         // Dev-only check of the attribute dial screen; `build.bat runAttributeDialCheck` sets the property.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.attributeDialCheck"))
