@@ -1,36 +1,153 @@
 package dev.watdafawx.foxstweaks.client.datawb;
 
-import com.google.gson.JsonObject;
-
+import com.google.gson.*;
+import java.util.*;
+import dev.watdafawx.foxstweaks.client.WorkbenchUi;
+import dev.watdafawx.foxstweaks.datawb.feature.TooltipRules;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.*;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.*;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 
-/** Placeholder until the editor is written. */
-final class TooltipPanel extends WorkbenchPanel {
-    @Override
-    public String id() {
-        return "tooltips";
+public final class TooltipPanel extends WorkbenchPanel {
+    private String key = "", text = "", hide = "", search = "", original = "";
+    private boolean replace, under, shift, browser, loaded, permitted;
+    private int scroll, previewScroll;
+    private List<TooltipRules.Rule> rules = List.of();
+    private List<TooltipRules.Rule> synced = TooltipClient.rules();
+    private static TooltipPanel active;
+    public static TooltipPanel active() { return active; }
+    @Override public String id() { return "tooltips"; }
+    @Override public String label() { return "Tooltips"; }
+    @Override public String tooltip() { return "Edit item descriptions; colours and styles with & codes"; }
+    private Button button(String label, int x, int y, int w, Runnable run) {
+        return host.add(Button.builder(Component.literal(label), b -> run.run()).bounds(x, y, w, 18).build());
     }
-
-    @Override
-    public String label() {
-        return "Tooltips";
+    private EditBox box(String label, String value, int x, int y, int w, java.util.function.Consumer<String> set) {
+        var b = host.add(new EditBox(host.font(), x, y, w, 18, Component.literal(label)));
+        b.setMaxLength(4000); b.setValue(value); b.setResponder(set); b.setHint(Component.literal(label)); return b;
     }
-
-    @Override
-    public String tooltip() {
-        return "Add, replace or hide item tooltip lines";
+    @Override public void init() {
+        if (Boolean.getBoolean("foxstweaks.tooltipCheck")) active = this;
+        int x = host.left(), y = host.contentTop(), w = (host.contentWidth() - 10) / 2;
+        if (key.isEmpty() && !host.stack().isEmpty()) key = BuiltInRegistries.ITEM.getKey(host.stack().getItem()).toString();
+        button(browser ? "Edit rule" : "Browse rules", x, y, w / 2 - 2, () -> { browser = !browser; host.rebuild(); });
+        button("Use picked item", x + w / 2 + 2, y, w / 2 - 2, () -> {
+            if (!host.stack().isEmpty()) select(rules.stream().filter(r -> r.key().equals(BuiltInRegistries.ITEM.getKey(host.stack().getItem()).toString())).findFirst().orElse(new TooltipRules.Rule(BuiltInRegistries.ITEM.getKey(host.stack().getItem()).toString(), "", "", false, false, false)));
+        });
+        if (browser) {
+            box("Search rules", search, x, y + 22, w, s -> { search = s; scroll = 0; });
+        } else {
+            box("Item id or #tag", key, x, y + 22, w, s -> key = s);
+            int third = w / 3;
+            button(replace ? "Replace" : "Add lines", x, y + 44, third - 2, () -> { replace = !replace; host.rebuild(); });
+            button(under ? "Under name" : "At end", x + third, y + 44, third - 2, () -> { under = !under; host.rebuild(); });
+            button(shift ? "Shift only" : "Always", x + third * 2, y + 44, w - third * 2, () -> { shift = !shift; host.rebuild(); });
+            int h = Math.max(16, host.contentBottom() - y - 122);
+            var edit = host.add(new MultiLineEditBox(host.font(), x, y + 66, w, h, Component.literal("Lines; &a green, &l bold"), Component.literal("Tooltip lines")));
+            edit.setCharacterLimit(16000); edit.setValue(text); edit.setValueListener(s -> text = s);
+            box("Hide lines containing text", hide, x, y + 80 + h, w, s -> hide = s);
+            int by = host.contentBottom() - 20;
+            button("Save", x, by, w / 2 - 2, () -> send("save")).active = permitted;
+            button("Delete", x + w / 2 + 2, by, w / 2 - 2, () -> send("delete")).active = permitted && !original.isEmpty();
+        }
+        if (!loaded) { loaded = true; JsonObject b = new JsonObject(); b.addProperty("action", "list"); host.send(id(), b); }
     }
-
-    @Override
-    public void init() {
+    private TooltipRules.Rule draft() { return TooltipRules.read(raw()); }
+    private JsonObject raw() {
+        return TooltipRules.json(new TooltipRules.Rule(key, text, hide, replace, under, shift));
     }
-
-    @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY) {
-        g.drawString(host.font(), "Not built yet.", host.left(), host.contentTop(), 0x808080);
+    private void send(String action) {
+        try {
+            JsonObject b = action.equals("save") ? TooltipRules.json(draft()) : raw();
+            b.addProperty("action", action); b.addProperty("oldKey", original);
+            if (action.equals("delete")) b.addProperty("key", original);
+            host.send(id(), b);
+        } catch (IllegalArgumentException e) { host.status(e.getMessage(), false); }
     }
-
-    @Override
-    public void receive(JsonObject json) {
+    private void select(TooltipRules.Rule r) {
+        original = r.key(); key = r.key(); text = r.lines(); hide = r.hide(); replace = r.replace(); under = r.underName(); shift = r.shift();
+        browser = false; previewScroll = 0; host.rebuild();
+    }
+    @Override public void receive(JsonObject json) {
+        if (json.has("rules")) {
+            rules = TooltipRules.parse(json.get("rules").toString());
+            permitted = json.has("permitted") && json.get("permitted").getAsBoolean();
+            original = rules.stream().anyMatch(r -> r.key().equals(key)) ? key : "";
+            host.rebuild();
+        }
+        if (json.has("message")) host.status(json.get("message").getAsString(), json.has("ok") && json.get("ok").getAsBoolean());
+    }
+    private String name(String id) {
+        if (!id.startsWith("#")) return dev.watdafawx.foxstweaks.client.DataWorkbenchNames.itemName(id);
+        return "Tag: " + dev.watdafawx.foxstweaks.client.DataWorkbenchNames.words(id.substring(id.indexOf(':') + 1));
+    }
+    private List<TooltipRules.Rule> filtered() {
+        return rules.stream().filter(r -> (name(r.key()) + " " + r.key()).toLowerCase(Locale.ROOT).contains(search.toLowerCase(Locale.ROOT))).toList();
+    }
+    private ItemStack sample() {
+        if (!host.stack().isEmpty()) return host.stack();
+        try {
+            if (!key.startsWith("#")) return new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.parse(key)));
+            var tag = net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.ITEM, ResourceLocation.parse(key.substring(1)));
+            return BuiltInRegistries.ITEM.getTag(tag).flatMap(s -> s.stream().findFirst()).map(h -> new ItemStack(h.value())).orElse(ItemStack.EMPTY);
+        } catch (Exception e) { return ItemStack.EMPTY; }
+    }
+    public List<Component> preview() {
+        ItemStack stack = sample(); if (stack.isEmpty()) return List.of(Component.literal("Pick an item to preview."));
+        var mc = Minecraft.getInstance(); List<Component> lines;
+        TooltipClient.nativeOnly = true;
+        try { lines = new ArrayList<>(stack.getTooltipLines(Item.TooltipContext.of(mc.level), mc.player, TooltipFlag.NORMAL)); }
+        finally { TooltipClient.nativeOnly = false; }
+        var draftRules = new ArrayList<>(rules);
+        draftRules.removeIf(r -> r.key().equals(original) || r.key().equals(key));
+        try { draftRules.add(draft()); } catch (Exception ignored) {}
+        draftRules.sort(Comparator.comparing(TooltipRules.Rule::key));
+        TooltipClient.apply(stack, lines, draftRules, net.minecraft.client.gui.screens.Screen.hasShiftDown());
+        return lines;
+    }
+    @Override public void render(GuiGraphics g, int mx, int my) {
+        int x = host.left(), y = host.contentTop(), w = (host.contentWidth() - 10) / 2, rx = x + w + 10, bottom = host.contentBottom();
+        if (browser) {
+            var rows = filtered(); int count = Math.max(1, (bottom - y - 48) / 26);
+            scroll = Math.min(scroll, Math.max(0, rows.size() - count));
+            for (int i = scroll; i < Math.min(rows.size(), scroll + count); i++) {
+                int ry = y + 48 + (i - scroll) * 26; var r = rows.get(i);
+                g.fill(x, ry, x + w, ry + 25, my >= ry && my < ry + 25 ? WorkbenchUi.HOVER : WorkbenchUi.PANEL);
+                g.drawString(host.font(), WorkbenchUi.fit(host.font(), name(r.key()), w - 6), x + 3, ry + 3, WorkbenchUi.TITLE);
+                g.drawString(host.font(), WorkbenchUi.fit(host.font(), r.key(), w - 6), x + 3, ry + 14, WorkbenchUi.ID);
+            }
+            if (rows.isEmpty()) g.drawString(host.font(), "No matching rules", x, y + 50, WorkbenchUi.MUTED);
+        }
+        g.drawString(host.font(), "Live tooltip preview", rx, y + 3, WorkbenchUi.TITLE);
+        g.drawString(host.font(), "&a colour  &l bold  &o italic  &r reset", rx, y + 17, WorkbenchUi.MUTED);
+        g.fill(rx, y + 30, rx + w, bottom, 0xE0100018);
+        g.enableScissor(rx + 3, y + 33, rx + w - 3, bottom - 3);
+        var wrapped = preview().stream().flatMap(c -> host.font().split(c, w - 12).stream()).toList();
+        previewScroll = Math.max(0, Math.min(previewScroll, Math.max(0, wrapped.size() * 10 - (bottom - y - 38))));
+        int py = y + 36 - previewScroll;
+        for (var line : wrapped) { g.drawString(host.font(), line, rx + 6, py, 0xFFFFFF); py += 10; }
+        g.disableScissor();
+    }
+    @Override public void tick() {
+        if (synced != TooltipClient.rules()) { synced = TooltipClient.rules(); rules = synced; }
+    }
+    @Override public boolean mouseClicked(double mx, double my, int button) {
+        int w = (host.contentWidth() - 10) / 2, y = host.contentTop() + 48;
+        if (browser && button == 0 && mx >= host.left() && mx < host.left() + w && my >= y && my < host.contentBottom()) {
+            var rows = filtered(); int i = scroll + (int)(my - y) / 26;
+            if (i < rows.size()) select(rows.get(i)); return true;
+        }
+        return false;
+    }
+    @Override public boolean mouseScrolled(double mx, double my, double amount) {
+        if (my < host.contentTop() || my >= host.contentBottom()) return false;
+        if (mx > host.left() + host.contentWidth() / 2) previewScroll = Math.max(0, previewScroll - (int)amount * 20);
+        else if (browser) scroll = Math.max(0, scroll - (int)amount);
+        else return false;
+        return true;
     }
 }

@@ -1,0 +1,8 @@
+# Workbench tooltip rules
+
+- Server file: `config/foxstweaks-tooltips.json`, JSON array. Each key is an item id or `#item:tag`; one rule per key. Fields: `lines`, `hide`, `replace`, `underName`, `shift`. Lines and hide filters use newline separators. Hide is case-sensitive substring matching and preserves the item name. Replace removes everything below the name, including advanced tooltip lines.
+- Sorted keys define application order (tags before item ids). Each rule hides/replaces existing lines, then inserts its own lines. Later rules can hide earlier additions. `&0`–`&f` colours reset styles; `&k`–`&o` styles and `&r` reset follow vanilla legacy formatting.
+- Atomic replacement when supported; failed writes leave the live table unchanged. Limits: 1000 rules, 800000 UTF-8 bytes total, 100 added lines / 16000 characters per rule, 4000 hide characters. Invalid files are reported without overwriting them.
+- Optional `foxstweaks:tooltip_rules` payload syncs login and every write to connected clients with that channel. Dist.CLIENT event subscriber applies rules at LOWEST tooltip priority and clears on disconnect. No reload or `afterWrite`.
+- Preview rebuilds native tooltip with only this handler suppressed, then applies saved rules plus draft. Shift preview follows actual keyboard state. Picked header item remains preview subject for tag rules.
+- Dev check: `runTooltipCheck`, no extra mods, `run-tooltip/`. Real screen widgets and packets; native tooltip, file, formatting, hide/replace, Shift, rule browser, deletion and screenshots at 1920x1080 GUI 2/3/4. Run on rig only. Physical Shift uses a dev-only Win32 key event on rig.

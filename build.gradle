@@ -106,6 +106,13 @@ neoForge {
             systemProperty 'foxstweaks.drawerCullingCheck', 'true'
         }
 
+        // Tooltip rule editor check; no extra mods. Run on rig only.
+        tooltipCheck {
+            client()
+            gameDirectory = file('run-tooltip')
+            systemProperty 'foxstweaks.tooltipCheck', 'true'
+        }
+
         // Dev-only end-to-end check of the Data Workbench (client/dev/DataWorkbenchCheck): Botany Pots crop editor, pot
         // growth, KubeJS/world outputs, override + restore, key/command/inventory, layout at GUI 2-4. Needs botanypots,
         // bookshelf, prickle (+ kubejs, rhino, architectury) in run-datawb/mods. Writes run-datawb/foxstweaks-datawb-check.txt.

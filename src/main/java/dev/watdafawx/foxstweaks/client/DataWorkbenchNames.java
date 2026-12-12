@@ -15,7 +15,7 @@ import net.neoforged.fml.ModList;
  * {@code Unknown item: bakeries:bottle_yeast}. Display only: anything that is acted on keeps the raw id, and the raw
  * text stays one hover or click away.
  */
-final class DataWorkbenchNames {
+public final class DataWorkbenchNames {
     private static final Pattern UNKNOWN = Pattern.compile("Unknown ([a-z_/]+): ([a-z0-9_.\\-]+):([a-z0-9_./\\-]+)");
     private static final Pattern NO_KEY = Pattern.compile("No key ([A-Za-z_]+) in MapLike");
 
@@ -23,7 +23,7 @@ final class DataWorkbenchNames {
     }
 
     /** "corn_delight" -> "Corn Delight"; "pot/add/popcorn" -> "Pot Add Popcorn". */
-    static String words(String s) {
+    public static String words(String s) {
         StringBuilder sb = new StringBuilder();
 
         for (String w : s.split("[_./\\-]+")) {
@@ -70,7 +70,7 @@ final class DataWorkbenchNames {
     }
 
     /** The item's own name, else the id's last segment in words. */
-    static String itemName(String id) {
+    public static String itemName(String id) {
         ItemStack s = item(id);
 
         if (!s.isEmpty())
