@@ -114,6 +114,15 @@ so drawers behind the camera in the player's own or a grazing section still run 
   (`performance` section). Dev check: `build.bat runDrawerCullingCheck` (run on rig; `run-drawer-cull/`,
   needs `functionalstorage`, `titanium`, `sodium` in `mods/`).
 
+### Distant Horizons streaks (`mixin/DhColumnReduceMixin`, `client/compat/DistantHorizonsColumns`)
+
+DH caps layers per column (`verticalQuality`: MEDIUM is 6, 4 from detail level 3) and `RenderDataPointReducingList.reduce`
+fits a column under the cap at draw time. Plants drawn as models and water block its merges of touching layers, and its
+later steps then stretch a layer across any air gap: floating islands get pillars to the ground. The stored LOD data is
+correct, so refreshing does nothing. The mixin replaces everything from `removeLeastImportantSegments` on: hide model
+layers, close gaps of at most 8 blocks, otherwise drop the thinnest layer. A cap of 1 (height map mode) is left alone.
+String target, `require = 0`. Toggle: `distantHorizonsNoStreaks`. Against DH 3.4.1. `DhRefreshCheck` asserts it.
+
 ### Distant Horizons refresh (`client/DhRefreshQueue`)
 
 On a remote server without DH, the client builds LODs itself and only rebuilds a chunk when it loads or the player

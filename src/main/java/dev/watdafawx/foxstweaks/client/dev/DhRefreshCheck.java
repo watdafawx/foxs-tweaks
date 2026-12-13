@@ -3,11 +3,15 @@ package dev.watdafawx.foxstweaks.client.dev;
 import com.mojang.logging.LogUtils;
 import com.seibel.distanthorizons.api.DhApi;
 import com.seibel.distanthorizons.api.objects.data.DhApiTerrainDataPoint;
+import com.seibel.distanthorizons.core.dataObjects.render.columnViews.ColumnRenderView;
+import com.seibel.distanthorizons.core.util.RenderDataPointReducingList;
+import com.seibel.distanthorizons.core.util.RenderDataPointUtil;
 import dev.watdafawx.foxstweaks.Config;
 import dev.watdafawx.foxstweaks.client.DhRefreshQueue;
 import net.minecraft.client.Minecraft;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 import org.slf4j.Logger;
 
 import java.io.IOException;
@@ -55,6 +59,7 @@ public final class DhRefreshCheck {
             layer(ROOF, "stone");
         });
         add(200, () -> check("DH has a column to compare with", column().length > 0, describe()));
+        add(1, DhRefreshCheck::checkStreaks);
 
         add(1, () -> fill("gold_block"));
         add(200, () -> check("a placed floor reaches DH", hasGold(), describe()));
@@ -80,6 +85,45 @@ public final class DhRefreshCheck {
         add(40, () -> layer(ROOF, "air"));
         add(20, () -> command("forceload remove " + x + " " + z));
         add(20, DhRefreshCheck::finish);
+    }
+
+    /**
+     * A column shaped like a floating island over grass, cut to DH's medium limit: no layer may cross the sky between
+     * them. Run with the fix off too, so the column is known to make DH do it.
+     */
+    private static void checkStreaks() {
+        Config.DH_NO_STREAKS.set(false);
+        var before = reduced();
+        Config.DH_NO_STREAKS.set(true);
+        var after = reduced();
+        check("DH alone fills the sky under this column", fillsSky(before), before.toString());
+        check("the streak fix leaves it open", !fillsSky(after), after.toString());
+    }
+
+    /** Layers as {minY, maxY}, relative to the world floor. The third number marks a layer DH draws as a model. Taken from a real column that grew a pillar. */
+    private static List<List<Integer>> reduced() {
+        int[][] layers = {{0, 28, 0}, {31, 125, 0}, {125, 126, 1}, {126, 128, 1}, {128, 129, 1}, {129, 130, 1},
+                {155, 193, 0}, {193, 194, 1}, {194, 195, 1}};
+        var view = ColumnRenderView.getPooled();
+        view.populate(new LongArrayList(new long[layers.length]), new LongArrayList(new long[layers.length]),
+                layers.length, 0, 0, layers.length);
+        for (int i = 0; i < layers.length; i++)
+            view.set(i, RenderDataPointUtil.createDataPoint(255, 100, 100, 100, layers[i][1], layers[i][0], 15, 0,
+                    layers[i][2] == 1 ? 2 : 1));
+
+        var list = new RenderDataPointReducingList();
+        list.populate(view, data -> RenderDataPointUtil.getBlockMaterialId(data) == 2);
+        list.reduce(6);
+
+        var out = new ArrayList<List<Integer>>();
+        for (int i = list.getLowest(); i != RenderDataPointReducingList.NULL; i = list.getHigher(i))
+            if (list.isIndexVisible(i))
+                out.add(List.of(list.getMinY(i), list.getMaxY(i)));
+        return out;
+    }
+
+    private static boolean fillsSky(List<List<Integer>> layers) {
+        return layers.stream().anyMatch(layer -> layer.get(0) <= 142 && layer.get(1) > 142);
     }
 
     private static void fill(String block) {

@@ -563,6 +563,16 @@ public final class Config {
                     "Client-side only, sends nothing. Does nothing without Distant Horizons or in singleplayer.")
             .define("distantHorizonsRefresh", true);
 
+    public static final ModConfigSpec.BooleanValue DH_NO_STREAKS = BUILDER
+            .comment(
+                    "Stop Distant Horizons drawing streaks from floating islands, overhangs and hollowed out",
+                    "terrain down to the ground at lower Vertical Quality settings. It drops thin layers there",
+                    "instead of filling the air between them.",
+                    "",
+                    "Client-side only. Does nothing without Distant Horizons. Areas already drawn update after",
+                    "rejoining the world.")
+            .define("distantHorizonsNoStreaks", true);
+
     public static final ModConfigSpec.BooleanValue CURIOS_TOOLTIP_WORKAROUND = BUILDER
             .comment(
                     "Recover the hovered item ourselves when a screen's own tooltip rendering forgets to",

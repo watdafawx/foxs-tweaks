@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.119.0
+
+- **Fixed: Distant Horizons streaks** running from floating islands, overhangs and dug-out terrain down to the ground at lower Vertical Quality settings. Columns with too many layers now lose thin ones instead of filling the air between them. Client only, setting `Mod Integrations > Distant Horizons Streak Fix`, on by default. Rejoin the world to redraw.
+
 ## 1.118.0
 
 - **New: `/foxstweaks dh refresh [radius]`** hands every loaded chunk within `radius` chunks (default: all of them) back to Distant Horizons, to fix areas that were already stale. Client command: it works on any server, and with the automatic refresh off.

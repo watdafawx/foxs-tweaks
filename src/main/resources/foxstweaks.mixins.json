@@ -68,6 +68,7 @@
     "BlockEntityRenderProfilerMixin",
     "BreakingRenderPoseGuardMixin",
     "CuriosCacheHandlerMixin",
+    "DhColumnReduceMixin",
     "DhUnchangedChunkMixin",
     "EditBoxSearchAssistMixin",
     "EmiCraftablesScanMixin",

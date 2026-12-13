@@ -154,6 +154,7 @@
   "foxstweaks.configuration.performance": "Performance",
   "foxstweaks.configuration.integrations": "Mod Integrations",
   "foxstweaks.configuration.distantHorizonsRefresh": "Distant Horizons Auto-Refresh",
+  "foxstweaks.configuration.distantHorizonsNoStreaks": "Distant Horizons Streak Fix",
   "foxstweaks.dh_refresh.started": "Sending %s loaded chunks to Distant Horizons",
   "foxstweaks.dh_refresh.singleplayer": "Not needed in singleplayer: Distant Horizons follows the world itself",
   "foxstweaks.configuration.misc": "Misc",
