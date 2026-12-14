@@ -3372,6 +3372,15 @@ public class HologramScreen extends Screen {
         return this.id;
     }
 
+    BlockPos creatorPos() {
+        return this.pos;
+    }
+
+    /** True once the editor was saved, cancelled or deleted: whatever finishes later must leave the hologram alone. */
+    boolean creatorClosed() {
+        return this.finalized;
+    }
+
     @Nullable
     HologramTimeline creatorTimeline() {
         return this.timeline;
