@@ -160,3 +160,22 @@ chunked, so its Content-Length check passes them) spins one core allocating 8 KB
 stream ends before the 64 KB pre-buffer fills, the constructor never returns. The redirect marks the stream `closed`
 when a read returns 0, which the loop and the constructor already handle. It must not throw: `close()` joins that
 future on the sound thread. Test with sound on: at master volume 0 Minecraft never opens the stream.
+
+### JEI memory (`client/compat/JeiStackSharing`, `mixin/MineColoniesRecipeStacksMixin`, `mixin/JeiTypedStackCacheAccessor`)
+
+Against JEI 19.70.0.469 and MineColonies 1.1.1411 in ATM10, `jeiMemoryFix` toggles both:
+
+- MineColonies' `GenericRecipe` copies every ingredient stack per recipe (1.56M stacks, about 250 MB). The mixin swaps
+  in shared stacks and lists after construction, on the client thread only. Lists become unchangeable; MineColonies'
+  and JEI's readers copy before editing.
+- JEI's `TypedItemStack.CACHE` expires entries after 1 s but Guava evicts only on use: 330k stacks stayed after
+  loading. `cleanUp()` every 100 ticks drops them.
+
+Measured: ItemStacks 4.04M to 2.14M, heap after GC about 7.1 GB against 7.4 GB (the first run on a fresh copy reads
+high, discard it). All 179,976 MineColonies recipe lists match with the fix off; the only change is which of two equal
+potion holders (NeoForge `DeferredHolder` or registry `Reference`) 563 of them carry. Largest holders left: ModernFix's ingredient soft references
+(reclaimable), JEI's `AnvilRecipe` outputs, Sophisticated Core's `CraftingDisplaySpec`, Just Enough Stuff's loot.
+
+Existing JEI mods tried on the same pack (2026-12-14): JEIOptimizer 1.2.2 faster load, no memory change; Just Enough
+Freezes 2.4 drops most anvil recipes; Just Enough Threads 0.15.0 and JEI/EMI Optimizations 1.0.5 load JEI off-thread,
+which C2ME rejects (broken categories, or no JEI at all); LazyRAM 1.0.1 crashes next to FerriteCore.

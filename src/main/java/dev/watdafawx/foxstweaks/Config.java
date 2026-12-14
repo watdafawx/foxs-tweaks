@@ -299,6 +299,14 @@ public final class Config {
         BUILDER.push("performance");
     }
 
+    public static final ModConfigSpec.BooleanValue JEI_MEMORY_FIX = BUILDER
+            .comment(
+                    "Makes JEI use less memory without removing anything from it: recipe views that copy the same",
+                    "item stacks over and over (MineColonies) share them, and JEI's stack cache is emptied when idle.",
+                    "",
+                    "Client-side. Takes effect when JEI next loads (rejoin the world).")
+            .define("jeiMemoryFix", true);
+
     public static final ModConfigSpec.BooleanValue PERF_TAB_OVERLAY = BUILDER
             .comment(
                     "Show two live performance cards (Server Performance & Client Performance) directly below",

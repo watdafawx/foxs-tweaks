@@ -110,6 +110,9 @@ public class FoxsTweaks {
         if (FMLEnvironment.dist.isClient() && ModList.get().isLoaded("distanthorizons"))
             dev.watdafawx.foxstweaks.client.DhRefreshQueue.init();
 
+        if (FMLEnvironment.dist.isClient() && ModList.get().isLoaded("jei"))
+            dev.watdafawx.foxstweaks.client.compat.JeiStackSharing.init();
+
         // Dev-only check of that against a real dedicated server; `build.bat runDhRefreshCheck` sets the property.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.dhRefreshCheck"))
             dev.watdafawx.foxstweaks.client.dev.DhRefreshCheck.install();

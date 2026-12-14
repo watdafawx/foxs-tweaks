@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.122.0
+
+- **Less memory with JEI:** about 0.3 GB in All the Mods 10. MineColonies' recipe pages share identical item stacks instead of copying them, and JEI's stack cache is emptied when idle. Nothing is removed from JEI. Client only, setting `Performance > JEI Memory Fix`, on by default.
+
 ## 1.121.0
 
 - **Fixed: Ad Astra's radio spinning a CPU core** and flooding memory after picking a station that is offline, sometimes until the game was restarted. Client only.

@@ -57,6 +57,8 @@
   ],
   "client": [
     "AdAstraRadioEofMixin",
+    "JeiTypedStackCacheAccessor",
+    "MineColoniesRecipeStacksMixin",
     "ExtendedAeTagBusScreenMixin",
     "WorkbenchButtonSkinMixin",
     "InfuserScreenMixin",
