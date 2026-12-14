@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.123.0
+
+Update the server and every client together.
+
+- **New: hologram models from mod jars.** Drop a mod's `.jar` into the hologram library (or type its path) and pick a block, item or GeckoLib model from it. The mod does not need to be installed: only the chosen model and its textures are uploaded, and the jar is closed afterwards. Animated textures and GeckoLib animations play. Blocks drawn by the mod's own code cannot be taken.
+- **New: Freeze to model.** On a hologram's block part in the Creator, turns the block into a stored model that looks the same and stays if the mod is removed.
+- A hologram may draw up to 64 different models at once without reloading them (was 8).
+- **Fixed:** an already-converted model upload could claim a smaller texture than it carried.
+
 ## 1.122.0
 
 - **Less memory with JEI:** about 0.3 GB in All the Mods 10. MineColonies' recipe pages share identical item stacks instead of copying them, and JEI's stack cache is emptied when idle. Nothing is removed from JEI. Client only, setting `Performance > JEI Memory Fix`, on by default.

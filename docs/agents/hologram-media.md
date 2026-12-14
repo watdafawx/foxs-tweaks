@@ -58,9 +58,9 @@ jukebox and real system audio are verified only by hand.
 
 A model is an asset like a picture: uploaded as `AssetPayload.MODE_MODEL` (3), sanitised on the worker thread
 (`AssetStore.prepareModel`), committed with metadata type `MODEL` (`frameCount` = animation count, no delays) and
-refcounted by `AssetNetwork.imageUses`. The stored blob is **FTM1** (`ModelData`, pure Java, hard caps: 512 nodes,
-65,536 vertices, 131,072 triangles, 8 textures at 2048 px / 8 MiB, 8 skins, 256 joints, 64 animations, 4096 channels,
-120k keys, 600 s); the original file is never kept. Nothing under `hologram/model/` imports Minecraft, so
+refcounted by `AssetNetwork.imageUses`. The stored blob is **FTM1** (`ModelData`, pure Java, hard caps: 4096 nodes,
+262,144 vertices, 524,288 triangles, 64 textures at 2048 px / 8 MiB, 32 skins, 1024 joints, 128 animations,
+16,384 channels, 400k keys, 600 s); the original file is never kept. Nothing under `hologram/model/` imports Minecraft, so
 `build.bat modelSelfTest` runs the readers, round trip and posing in a bare JVM.
 
 - **Model**: node tree (parents first, TRS with quaternion rotation), prims (pos/nrm/uv/16-bit idx, optional 4 joints +
@@ -77,11 +77,15 @@ refcounted by `AssetNetwork.imageUses`. The stored blob is **FTM1** (`ModelData`
   resource names). Catmull-Rom/Bezier play as linear. **The Euler order and face orientation were derived, not compared with a real
   Blockbench render.**
 - **`ModelPose`**: `evaluate(anim, time)` then `pose(node, prim, outPos, outNrm)` (rigid or skinned), `bounds`, `wrap`.
+- **Format 3**: textures may be a vertical frame strip with a play order in ticks (mcmeta animation, no
+  `interpolate` blending); prims may be `emissive`; `blockAnchored` models are in block space and drawn there
+  (height 1 = own size) instead of bottom-centred and scaled by bounds. Versions 1 and 2 still decode.
+  `validate()` checks each texture is a PNG of the declared size: blobs can be uploaded ready-made.
 - **Layer**: `HologramModelSettings` (`h` height in blocks, 0 = native; `anim` name; `play`; `speed`; `start`) in the
   layer's string `props`, normalised in `HologramLayer`'s constructor. The server never loads the model, so
   `HologramSpec`'s reach box is a generous column of the drawn height. `HologramNetwork.MAX_MODEL_LAYERS` = 4.
 - **Drawing**: `HologramModels.draw` keeps one runtime per asset hash (decoded model, `DynamicTexture`s, scratch arrays;
-  8 kept, freed in `HologramAssets.clearMemory`), poses every prim on the CPU per frame and emits through the layer's
+  64 kept and 64M texture pixels, freed in `HologramAssets.clearMemory`), poses every prim on the CPU per frame and emits through the layer's
   own buffer (`entityCutout`/`NoCull`/`Translucent` per texture, white texture when untextured), so tint, glow and
   shader packs behave like other layers. Clock is `mediaClock`, so the timeline playhead scrubs animations. A faint
   box shows while the asset loads. Bottom-centred, scaled so the rest-pose height is `h`.
@@ -93,6 +97,37 @@ refcounted by `AssetNetwork.imageUses`. The stored blob is **FTM1** (`ModelData`
   decode, 12 triangles drawn, and that the picture changes between two animation times. Report
   `run-hologram-model/foxstweaks-hologram-model-check.txt`. Uploads must be ≥ 1 s apart (server rate limit).
   Not verified: textured glb, skinned meshes in motion on screen, shader packs, GeckoLib-style rigs, large models.
+
+### Import from mod jars (`hologram/model/jar/*`, `client/asset/{HologramJarImport,GameAssetSource}`)
+
+Drop or type a `.jar` path in the library. The jar is only read as a zip (with its jar-in-jar assets), never loaded
+as code, on one worker thread, and closed on Back, Esc, a tab change or when the screen goes. The result is an
+ordinary model upload (`ModelData.encode()`), so the server and other players do not need the source mod. Vanilla
+and installed mods' parents and textures come from the game's `ResourceManager`. The package is pure Java, so
+`modelSelfTest` covers it.
+
+- **Importers** (`JarImporters.ALL`, one category tab each): `BlockImporter` (`variants` with x/y and uvlock;
+  `multipart` states worked out from `when`, max 64; doors and tall plants get both halves), `ItemImporter` (element
+  models; `builtin/generated` and `neoforge:item_layers` extruded; `builtin/entity` refused), `GeckoImporter`
+  (`geo/` and `geckolib/models/`, textures guessed by name, keyframes and simple Molang; non-linear easings play
+  linear).
+- **Loaders** (`LoaderBakers.ALL`): `neoforge:composite`, `neoforge:obj` (no vertex colours),
+  `neoforge:separate_transforms`. Mod-specific loaders and anything drawn by a block entity renderer cannot be read.
+- **Tint** is code in the game: none, grass, foliage or water is picked in the browser.
+- Set `JAR_SURVEY=1` on `modelSelfTest` to bake every block and item of vanilla and `run*/mods` and render samples to
+  `build/jar-import-check/`.
+- **Known limits**: a GeckoLib model whose texture has an unrelated name is refused (11 of Ars Nouveau's 83); it is
+  placed 1 block tall like other 3D models. A hologram holds 4 model layers.
+
+### Freeze to model (`client/HologramFreeze`, `client/HologramBlockBaker`)
+
+Creator action on a block part: bakes the installed block's `BakedModel` (tint, animated and atlas-only textures,
+emissive faces) into a block-anchored model, uploads it, and swaps the part only after the server accepts, in one
+undo step. Block entity renderers and fluids cannot be captured; chests and other code-drawn blocks are refused.
+
+Dev check for both: `build.bat runHologramJarCheck` (game dir `run-jarcheck/`, run on rig with `-Wait`; Create,
+Mekanism and Ars Nouveau jars go in `run-jarcheck/jars/`, not `mods/`). It compares imported and frozen models with
+the real blocks pixel by pixel. Not verified: shader packs, Sodium, freezing modded dynamic models.
 
 ### Screen-effect layers (`hologram/HologramLens`, `client/HologramScreenFx`)
 

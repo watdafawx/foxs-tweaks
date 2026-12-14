@@ -25,7 +25,7 @@ keep feature detail out of this file.
 | Holograms: data, renderer, effects, parts, structures, timeline data, assets, video, images, entity life | `hologram/`, `media/`, `client/Hologram{Client,Renderer,Entities,BlockEntities,Structure*,Timeline*,EntityLife}`, `client/asset/` | [holograms.md](docs/agents/holograms.md) |
 | Holograms: the Creator editor (UI, timeline strip, picker, grab, editor scale) | `client/HologramCreatorScreen`, `client/HologramScreen`, `client/HologramPickerScreen`, `client/HologramGrab`, `client/HologramAssetScreen`, `client/HologramTrimScreen`, `client/HologramEditorScale` | [hologram-creator.md](docs/agents/hologram-creator.md) (+ [holograms.md](docs/agents/holograms.md)) |
 | Holograms: text layers, looks, fonts | `hologram/HologramText*`, `hologram/HologramLookStore`, `client/HologramText*`, `client/HologramFonts`, `client/HologramMcFont`, `client/HologramLooks` | [hologram-text.md](docs/agents/hologram-text.md) |
-| Holograms: generated (FX/circle/pixel), screen effects (lens/ripple/haze), music-reactive, 3D models | `client/HologramProcedural`, `client/HologramPixel`, `hologram/HologramLens`, `client/HologramScreenFx`, `client/audio/`, `hologram/HologramAudioMod`, `hologram/model/`, `client/HologramModels` | [hologram-media.md](docs/agents/hologram-media.md) |
+| Holograms: generated (FX/circle/pixel), screen effects (lens/ripple/haze), music-reactive, 3D models | `client/HologramProcedural`, `client/HologramPixel`, `hologram/HologramLens`, `client/HologramScreenFx`, `client/audio/`, `hologram/HologramAudioMod`, `hologram/model/`, `client/HologramModels`, `client/HologramFreeze`, `client/HologramBlockBaker`, jar import (`client/asset/{HologramJarImport,GameAssetSource}`) | [hologram-media.md](docs/agents/hologram-media.md) |
 | Hologram light: invisible Light part, "Emits light" on any part, normal (real light blocks) and fake (client glow) | `hologram/HologramLight*`, `client/HologramLightFx` | [hologram-light.md](docs/agents/hologram-light.md) |
 | Search box assist | `client/search/`, `mixin/EditBoxSearchAssist*` | [search-assist.md](docs/agents/search-assist.md) |
 | GAG Temporal Pouch curio | `gag/`, `client/TemporalPouchKeyHandler` | [gag-pouch.md](docs/agents/gag-pouch.md) |
@@ -159,7 +159,8 @@ quality-of-life features sharing a jar, among them:
     Hologram values follow jukebox, music or (opt-in) system audio levels. See
     [Music-reactive holograms](docs/agents/hologram-media.md#music-reactive-holograms-clientaudio-hologramhologramaudiomod).
 27. **3D model holograms** - `HologramLayer.Kind.MODEL`; `.glb`/`.gltf`/`.bbmodel` go through the asset pipeline as
-    mode 3 and are stored as one canonical FTM1 blob. See [3D model layers](docs/agents/hologram-media.md#3d-model-layers-hologrammodel-hologrammodelsettings-clienthologrammodels).
+    mode 3 and are stored as one canonical FTM1 blob. Models can also be taken out of an uninstalled mod jar, or frozen
+    from a placed block. See [3D model layers](docs/agents/hologram-media.md#3d-model-layers-hologrammodel-hologrammodelsettings-clienthologrammodels).
 
 28. **Attribute Dial** - `attribute/AttributeDial`, `attribute/AttributeDialNetwork`, `client/AttributeDialScreen`,
     `client/AttributeDialClient`. A screen (inventory button or the `open_attribute_dial` key) that turns any of the
