@@ -267,6 +267,15 @@ public final class HologramAssetScreen extends Screen {
         return trimX() - 3 - 42;
     }
 
+    /** The search box sits after the library's tabs, or after the jar's category chips, which are wider. */
+    private void layoutSearch() {
+        int x = (this.jar == null ? tabEndX() : jarChipsEnd()) + 6;
+        // The jar browser has no header action button, only the close button.
+        int right = this.jar == null ? rightBtnX() - 4 : closeBtnX() - 4;
+        this.search.setX(x);
+        this.search.setWidth(Math.max(50, right - x));
+    }
+
     private void selectTab(int tab) {
         closeJar();
         this.packQueue.clear();
@@ -1210,6 +1219,7 @@ public final class HologramAssetScreen extends Screen {
                 this.creatingFolder ? HologramUi.ACCENT : HologramUi.MUTED, false);
 
         this.source.visible = this.jar == null;
+        layoutSearch();
         super.render(g, mx, my, partial);
 
         int btnY = this.py1 - 36;
@@ -1474,6 +1484,9 @@ public final class HologramAssetScreen extends Screen {
         this.jarFilterKey = "";
         this.jarBusy = false;
         this.scroll = 0;
+        // What was searched for in the jar would filter the library down to nothing.
+        if (this.search != null)
+            this.search.setValue("");
     }
 
     @Nullable
@@ -1554,7 +1567,7 @@ public final class HologramAssetScreen extends Screen {
         });
         back.tooltip = "Leave the jar (Esc)";
         x += 19;
-        int limit = tabEndX();
+        int limit = closeBtnX() - 60; // leaves the search box its minimum width
         List<HologramJarImport.Category> categories = this.jar.categories();
         for (int i = 0; i < categories.size(); i++) {
             final int index = i;
@@ -1574,6 +1587,13 @@ public final class HologramAssetScreen extends Screen {
             h.tooltip = c.entries().size() + " " + c.label().toLowerCase(Locale.ROOT) + " in " + this.jar.name();
             x += w + 3;
         }
+    }
+
+    private int jarChipsEnd() {
+        int x = this.px0 + 8 + 19;
+        for (HologramJarImport.Category c : this.jar.categories())
+            x += this.font.width(c.label()) + 13;
+        return Math.min(x - 3, closeBtnX() - 60);
     }
 
     @Nullable
