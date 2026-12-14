@@ -261,13 +261,23 @@ public final class HologramModels {
         if (r == null)
             return null;
         float[] b = r.bounds;
-        float nativeH = Math.max(0.001F, b[4] - b[1]);
         float h = layer.model().height();
-        float k = h > 0.0F ? h / nativeH : 1.0F;
+        float k = scale(r, h);
+        if (r.model.blockAnchored)
+            return new float[] { (b[0] - 0.5F) * k, b[1] * k, (b[2] - 0.5F) * k,
+                    (b[3] - 0.5F) * k, b[4] * k, (b[5] - 0.5F) * k };
         float hw = Math.max(0.05F, (b[3] - b[0]) * 0.5F * k);
         float hh = Math.max(0.05F, (b[4] - b[1]) * k);
         float hd = Math.max(0.05F, (b[5] - b[2]) * 0.5F * k);
         return new float[] { -hw, 0.0F, -hd, hw, hh, hd };
+    }
+
+    /** How much a layer asking for {@code height} blocks (0 = own size) enlarges the model. */
+    private static float scale(Runtime r, float height) {
+        if (height <= 0.0F)
+            return 1.0F;
+        // A block's height setting counts blocks, so that a slab stays half as tall as a cube.
+        return r.model.blockAnchored ? height : height / Math.max(0.001F, r.bounds[4] - r.bounds[1]);
     }
 
     private static ModelData lookup(String hash) {
@@ -477,11 +487,13 @@ public final class HologramModels {
         }
 
         float[] b = r.bounds;
-        float nativeH = Math.max(0.001F, b[4] - b[1]);
-        float k = settings.height() > 0.0F ? settings.height() / nativeH : 1.0F;
+        float k = scale(r, settings.height());
         pose.pushPose();
         pose.scale(k, k, k);
-        pose.translate(-(b[0] + b[3]) * 0.5F, -b[1], -(b[2] + b[5]) * 0.5F);
+        if (r.model.blockAnchored)
+            pose.translate(-0.5F, 0.0F, -0.5F);
+        else
+            pose.translate(-(b[0] + b[3]) * 0.5F, -b[1], -(b[2] + b[5]) * 0.5F);
 
         if (!cropped && view != null && projection != null && (anim < 0 || !dirtyPose)) {
             if (r.vbos.isEmpty() || r.vboLight != light || r.vboAnim != r.lastAnim || r.vboTime != r.lastTime)

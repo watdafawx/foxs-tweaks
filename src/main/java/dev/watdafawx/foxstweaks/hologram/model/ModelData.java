@@ -138,6 +138,12 @@ public final class ModelData {
         public final List<Channel> channels = new ArrayList<>();
     }
 
+    /**
+     * The model is in block space (0..1 is the block it came from) and is drawn there, like a block layer: a top
+     * slab stays on top and height 1 is its own size. Otherwise it is bottom-centred and {@code height} is the
+     * height of its bounding box.
+     */
+    public boolean blockAnchored;
     public final List<Node> nodes = new ArrayList<>();
     public final List<Skin> skins = new ArrayList<>();
     public final List<Texture> textures = new ArrayList<>();
@@ -312,6 +318,7 @@ public final class ModelData {
         DataOutputStream out = new DataOutputStream(bytes);
         out.writeInt(MAGIC);
         out.writeByte(VERSION);
+        out.writeBoolean(this.blockAnchored);
 
         out.writeShort(this.nodes.size());
         for (Node n : this.nodes) {
@@ -400,6 +407,8 @@ public final class ModelData {
                 throw new IOException("Unsupported model version");
             ModelData m = new ModelData();
             int total = bytes.length;
+            if (ver >= 3)
+                m.blockAnchored = in.readBoolean();
 
             int nodeCount = in.readUnsignedShort();
             if (nodeCount > MAX_NODES)

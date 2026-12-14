@@ -39,6 +39,7 @@ public final class JarSelfTest {
 
                 ModelData decoded = ModelData.decode(model.encode());
                 ModelData.Texture t = decoded.textures.get(0);
+                check.accept("jar: block models stay in block space", decoded.blockAnchored);
                 check.accept("jar: v3 round trip keeps animation",
                         t.frames == 2 && t.order.length == 2 && t.ticks[0] == 3);
 

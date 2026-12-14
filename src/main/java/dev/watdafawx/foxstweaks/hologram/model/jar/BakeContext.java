@@ -22,6 +22,8 @@ public final class BakeContext {
     public BakeContext(AssetSource source) {
         this.source = source;
         this.resolver = new ModelResolver(source);
+        // JSON models are authored inside their block.
+        this.builder.blockAnchored(true);
     }
 
     public AssetSource source() {

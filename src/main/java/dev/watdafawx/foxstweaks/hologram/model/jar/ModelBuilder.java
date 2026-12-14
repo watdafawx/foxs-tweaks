@@ -44,6 +44,11 @@ public final class ModelBuilder {
     private final List<String> warnings = new ArrayList<>();
     private int root = -1;
 
+    /** See {@link ModelData#blockAnchored}. */
+    public void blockAnchored(boolean anchored) {
+        this.data.blockAnchored = anchored;
+    }
+
     /** The node plain (unrigged) geometry goes on, created on first use. */
     public int root() {
         if (this.root < 0)
