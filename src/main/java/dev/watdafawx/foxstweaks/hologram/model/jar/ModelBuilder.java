@@ -239,6 +239,12 @@ public final class ModelBuilder {
      * coordinates, {@code texture} an index from {@link #texture} or -1 for plain colour, {@code argb} a multiplier.
      */
     public void quad(int node, float[] pos, float[] uv, int texture, int argb, boolean doubleSided, boolean emissive) {
+        quad(node, pos, uv, texture, argb, doubleSided, emissive, null);
+    }
+
+    /** Optional per-corner normals, for OBJ's explicit smooth normals. */
+    public void quad(int node, float[] pos, float[] uv, int texture, int argb, boolean doubleSided, boolean emissive,
+                     float[] normals) {
         float[] normal = normal(pos, 0, 1, 2);
         if (normal == null)
             normal = normal(pos, 0, 2, 3);
@@ -252,7 +258,10 @@ public final class ModelBuilder {
                 k -> new Mesh());
         mesh.pos.add(Arrays.copyOf(pos, 12));
         mesh.uv.add(Arrays.copyOf(uv, 8));
-        mesh.normal.add(normal);
+        float[] perCorner = new float[12];
+        for (int i = 0; i < 4; i++)
+            System.arraycopy(normals == null ? normal : normals, normals == null ? 0 : i * 3, perCorner, i * 3, 3);
+        mesh.normal.add(perCorner);
     }
 
     private static float[] normal(float[] p, int a, int b, int c) {
@@ -277,8 +286,7 @@ public final class ModelBuilder {
             for (int q = 0; q < quads; q++) {
                 System.arraycopy(mesh.pos.get(q), 0, prim.pos, q * 12, 12);
                 System.arraycopy(mesh.uv.get(q), 0, prim.uv, q * 8, 8);
-                for (int v = 0; v < 4; v++)
-                    System.arraycopy(mesh.normal.get(q), 0, prim.nrm, q * 12 + v * 3, 3);
+                System.arraycopy(mesh.normal.get(q), 0, prim.nrm, q * 12, 12);
                 int base = q * 4;
                 int[] idx = { base, base + 1, base + 2, base, base + 2, base + 3 };
                 System.arraycopy(idx, 0, prim.idx, q * 6, 6);

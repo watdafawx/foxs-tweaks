@@ -4,7 +4,7 @@ import java.util.List;
 
 /** The custom model loaders that can be read from a jar. */
 public final class LoaderBakers {
-    private static final List<LoaderBaker> ALL = List.of();
+    private static final List<LoaderBaker> ALL = List.of(new CompositeBaker(), new ObjBaker(), new SeparateTransformsBaker());
 
     private LoaderBakers() {
     }
