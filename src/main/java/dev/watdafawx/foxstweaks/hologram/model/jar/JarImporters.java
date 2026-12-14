@@ -4,7 +4,7 @@ import java.util.List;
 
 /** Every importer the jar browser offers, in the order shown. */
 public final class JarImporters {
-    public static final List<JarImporter> ALL = List.of();
+    public static final List<JarImporter> ALL = List.of(new BlockImporter(), new ItemImporter());
 
     private JarImporters() {
     }

@@ -2,12 +2,14 @@ package dev.watdafawx.foxstweaks.hologram.model.jar;
 
 import java.io.Closeable;
 import java.io.IOException;
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.stream.JsonReader;
 
 /**
  * Where a mod's asset files are read from. Nothing is loaded as code: a jar is only ever read as a zip, so closing
@@ -35,7 +37,11 @@ public interface AssetSource extends Closeable {
         if (text.startsWith("﻿"))
             text = text.substring(1);
         try {
-            return JsonParser.parseString(text).getAsJsonObject();
+            // Like the game's GsonHelper: lenient, and only the first value counts, so a stray brace at the end of
+            // a file that works in game does not lose the model here.
+            JsonReader reader = new JsonReader(new StringReader(text));
+            reader.setLenient(true);
+            return JsonParser.parseReader(reader).getAsJsonObject();
         } catch (RuntimeException e) {
             throw new IOException(namespace + ":" + path + " is not a JSON object");
         }
