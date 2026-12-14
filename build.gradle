@@ -542,6 +542,17 @@ neoForge {
             systemProperty 'foxstweaks.hologramModelCheck', 'true'
         }
 
+        // Dev-only check of the jar browser, Freeze to model and model format 3 (client/dev/HologramJarCheck): imported
+        // and frozen blocks must draw the same pixels as the block itself. Put mod jars to browse in run-jarcheck/jars/
+        // (never mods/). Report in run-jarcheck/.
+        hologramJarCheck {
+            client()
+            gameDirectory = file('run-jarcheck')
+            systemProperty 'foxstweaks.hologramJarCheck', 'true'
+            if (project.hasProperty('jarPart')) systemProperty 'foxstweaks.jarCheckPart', project.property('jarPart')
+            if (project.hasProperty('jarCase')) systemProperty 'foxstweaks.jarCheckCase', project.property('jarCase')
+        }
+
         // Dev-only check of TEXT hologram layers (client/dev/HologramTextCheck): every preset drawn + screenshotted,
         // ticker scroll. Report + screenshots in run-hologram-text/.
         hologramTextCheck {

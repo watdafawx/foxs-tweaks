@@ -300,6 +300,8 @@ public class FoxsTweaks {
             dev.watdafawx.foxstweaks.client.dev.HologramTextCheck.install();
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramModelCheck"))
             dev.watdafawx.foxstweaks.client.dev.HologramModelCheck.install();
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramJarCheck"))
+            dev.watdafawx.foxstweaks.client.dev.HologramJarCheck.install();
         // Dev-only check of IMAGE hologram layers; `build.bat runHologramImageCheck`.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramImageCheck"))
             dev.watdafawx.foxstweaks.client.dev.HologramImageCheck.install();
