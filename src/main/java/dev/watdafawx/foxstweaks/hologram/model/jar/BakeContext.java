@@ -3,6 +3,7 @@ package dev.watdafawx.foxstweaks.hologram.model.jar;
 import java.io.IOException;
 
 import org.joml.Matrix4f;
+import org.joml.Matrix3f;
 import org.joml.Vector3f;
 
 /**
@@ -52,8 +53,17 @@ public final class BakeContext {
         if (this.depth >= MAX_DEPTH)
             throw new IOException("Models are nested too deeply: " + model.name());
         this.depth++;
+        Matrix4f outer = this.transform;
         try {
             String loader = model.loader();
+            if (model.geometry() != null && model.geometry().has("transform")
+                    && !"neoforge:separate_transforms".equals(loader) && !"forge:separate_transforms".equals(loader)) {
+                Matrix4f root = RootTransform.parse(model.geometry().get("transform"));
+                // ObjModel applies its root in model-state (block-centred) coordinates.
+                if ("neoforge:obj".equals(loader) || "forge:obj".equals(loader))
+                    root = new Matrix4f().translate(.5F, .5F, .5F).mul(root).translate(-.5F, -.5F, -.5F);
+                this.transform = new Matrix4f(outer).mul(root);
+            }
             if (loader != null) {
                 LoaderBaker baker = LoaderBakers.find(loader);
                 if (baker != null)
@@ -64,6 +74,7 @@ public final class BakeContext {
                 ElementBaker.bake(model, this);
             }
         } finally {
+            this.transform = outer;
             this.depth--;
         }
     }
@@ -108,8 +119,16 @@ public final class BakeContext {
      * transform. See {@link ModelBuilder#quad}.
      */
     public void quad(float[] pos, float[] uv, int texture, int argb, boolean doubleSided, boolean emissive) {
+        quad(pos, uv, texture, argb, doubleSided, emissive, null);
+    }
+
+    /** OBJ may supply a separate normal for each corner. */
+    public void quad(float[] pos, float[] uv, int texture, int argb, boolean doubleSided, boolean emissive,
+                     float[] normals) {
         float[] p = new float[12];
         float[] t = new float[8];
+        float[] n = normals == null ? null : new float[12];
+        Matrix3f normalTransform = normals == null ? null : this.transform.normal(new Matrix3f());
         // A mirroring transform turns the quad inside out; walk the corners the other way round.
         boolean mirrored = this.transform.determinant3x3() < 0.0F;
         Vector3f v = new Vector3f();
@@ -121,7 +140,13 @@ public final class BakeContext {
             p[i * 3 + 2] = v.z;
             t[i * 2] = uv[from * 2];
             t[i * 2 + 1] = uv[from * 2 + 1];
+            if (n != null) {
+                normalTransform.transform(v.set(normals[from * 3], normals[from * 3 + 1], normals[from * 3 + 2])).normalize();
+                n[i * 3] = v.x;
+                n[i * 3 + 1] = v.y;
+                n[i * 3 + 2] = v.z;
+            }
         }
-        this.builder.quad(this.builder.root(), p, t, texture, argb, doubleSided, emissive);
+        this.builder.quad(this.builder.root(), p, t, texture, argb, doubleSided, emissive, n);
     }
 }

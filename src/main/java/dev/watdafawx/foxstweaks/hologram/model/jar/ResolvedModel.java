@@ -18,7 +18,10 @@ public record ResolvedModel(String name, Map<String, String> textures, JsonObjec
                             boolean builtinEntity) {
     /** The custom loader id that owns the geometry, or null for ordinary elements. */
     public String loader() {
-        return this.geometry != null && this.geometry.has("loader") ? this.geometry.get("loader").getAsString() : null;
+        if (this.geometry == null || !this.geometry.has("loader"))
+            return null;
+        var loader = this.geometry.get("loader");
+        return loader.isJsonObject() ? loader.getAsJsonObject().get("id").getAsString() : loader.getAsString();
     }
 
     public JsonArray elements() {

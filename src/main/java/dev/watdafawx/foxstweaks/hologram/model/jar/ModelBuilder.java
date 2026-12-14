@@ -239,20 +239,24 @@ public final class ModelBuilder {
      * coordinates, {@code texture} an index from {@link #texture} or -1 for plain colour, {@code argb} a multiplier.
      */
     public void quad(int node, float[] pos, float[] uv, int texture, int argb, boolean doubleSided, boolean emissive) {
-        float[] normal = normal(pos, 0, 1, 2);
-        if (normal == null)
-            normal = normal(pos, 0, 2, 3);
-        if (normal == null)
-            return;
-        quad(node, pos, uv, texture, argb, doubleSided, emissive, normal);
+        quad(node, pos, uv, texture, argb, doubleSided, emissive, null);
     }
 
     /**
-     * {@link #quad(int, float[], float[], int, int, boolean, boolean)} lit by {@code normal} instead of the face's own:
-     * the game lights a cross model's slanted planes as if they faced an axis.
+     * {@link #quad(int, float[], float[], int, int, boolean, boolean)} lit by {@code normals} instead of the face's
+     * own: one normal (3 floats) for the whole quad, as the game lights a cross model's slanted planes as if they
+     * faced an axis, or one per corner (12 floats), for OBJ's smooth normals. Null computes it.
      */
     public void quad(int node, float[] pos, float[] uv, int texture, int argb, boolean doubleSided, boolean emissive,
-                     float[] normal) {
+                     float[] normals) {
+        float[] normal = normals;
+        if (normal == null) {
+            normal = normal(pos, 0, 1, 2);
+            if (normal == null)
+                normal = normal(pos, 0, 2, 3);
+            if (normal == null)
+                return;
+        }
         int alpha = texture >= 0 && texture < this.alphaModes.size() ? this.alphaModes.get(texture)
                 : ModelData.ALPHA_OPAQUE;
         if (argb >>> 24 < 255)
@@ -261,7 +265,10 @@ public final class ModelBuilder {
                 k -> new Mesh());
         mesh.pos.add(Arrays.copyOf(pos, 12));
         mesh.uv.add(Arrays.copyOf(uv, 8));
-        mesh.normal.add(Arrays.copyOf(normal, 3));
+        float[] perCorner = new float[12];
+        for (int i = 0; i < 4; i++)
+            System.arraycopy(normal, normal.length == 12 ? i * 3 : 0, perCorner, i * 3, 3);
+        mesh.normal.add(perCorner);
     }
 
     private static float[] normal(float[] p, int a, int b, int c) {
@@ -286,8 +293,7 @@ public final class ModelBuilder {
             for (int q = 0; q < quads; q++) {
                 System.arraycopy(mesh.pos.get(q), 0, prim.pos, q * 12, 12);
                 System.arraycopy(mesh.uv.get(q), 0, prim.uv, q * 8, 8);
-                for (int v = 0; v < 4; v++)
-                    System.arraycopy(mesh.normal.get(q), 0, prim.nrm, q * 12 + v * 3, 3);
+                System.arraycopy(mesh.normal.get(q), 0, prim.nrm, q * 12, 12);
                 int base = q * 4;
                 int[] idx = { base, base + 1, base + 2, base, base + 2, base + 3 };
                 System.arraycopy(idx, 0, prim.idx, q * 6, 6);

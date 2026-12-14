@@ -42,6 +42,8 @@ public final class ModelResolver {
 
     private ResolvedModel walk(String name, JsonObject json, Map<String, String> textures) throws IOException {
         JsonObject geometry = null;
+        JsonElement transform = null;
+        JsonObject visibility = new JsonObject();
         boolean generated = false, entity = false;
         JsonObject at = json;
         for (int depth = 0; at != null; depth++) {
@@ -53,6 +55,12 @@ public final class ModelResolver {
                         textures.putIfAbsent(e.getKey(), e.getValue().getAsString());
             if (geometry == null && (at.has("elements") || at.has("loader")))
                 geometry = at;
+            if (transform == null && at.has("transform"))
+                transform = at.get("transform");
+            if (at.has("visibility"))
+                for (var entry : at.getAsJsonObject("visibility").entrySet())
+                    if (!visibility.has(entry.getKey()))
+                        visibility.add(entry.getKey(), entry.getValue());
             if (!at.has("parent"))
                 break;
             AssetId parent = AssetId.parse(at.get("parent").getAsString());
@@ -64,6 +72,13 @@ public final class ModelResolver {
             at = load(parent);
             if (at == null)
                 throw new IOException("Missing parent model " + parent);
+        }
+        if (geometry != null && (transform != null || !visibility.isEmpty())) {
+            geometry = geometry.deepCopy();
+            if (transform != null)
+                geometry.add("transform", transform);
+            if (!visibility.isEmpty())
+                geometry.add("visibility", visibility);
         }
         return new ResolvedModel(name, textures, geometry, generated, entity);
     }
