@@ -5,6 +5,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -25,7 +26,7 @@ import java.util.List;
  */
 public final class ModelData {
     public static final int MAGIC = 0x46544D31; // "FTM1"
-    public static final int VERSION = 2;
+    public static final int VERSION = 3;
 
     // Hard ceilings. Sized for detailed Sketchfab/game .glb props and rigged characters.
     public static final int MAX_NODES = 4096;
@@ -41,6 +42,8 @@ public final class ModelData {
     public static final int MAX_KEYS = 400_000;
     public static final float MAX_SECONDS = 600.0F;
     public static final int MAX_NAME = 64;
+    /** Longest play order of one animated texture. */
+    public static final int MAX_SEQUENCE = 4096;
 
     public static final int PATH_TRANSLATION = 0, PATH_ROTATION = 1, PATH_SCALE = 2;
     public static final int INTERP_LINEAR = 0, INTERP_STEP = 1;
@@ -72,6 +75,8 @@ public final class ModelData {
         public float cr = 1.0F, cg = 1.0F, cb = 1.0F, ca = 1.0F;
         public int alphaMode = ALPHA_OPAQUE;
         public boolean doubleSided;
+        /** Drawn at full brightness whatever the light around the hologram (a lamp's lit face). */
+        public boolean emissive;
 
         public int vertexCount() {
             return this.pos.length / 3;
@@ -88,8 +93,33 @@ public final class ModelData {
     public static final class Texture {
         public String name = "";
         public int width, height;
-        /** PNG bytes (the server re-encodes everything it accepts as PNG). */
+        /** PNG bytes. {@link #validate()} checks the header agrees with {@link #width} and {@link #height}. */
         public byte[] png = new byte[0];
+        /** Equally tall frames stacked top to bottom in the image; 1 = a still texture. UVs address one frame. */
+        public int frames = 1;
+        /** Play order as frame indices, and how many game ticks each step is shown. Empty for a still texture. */
+        public int[] order = new int[0];
+        public int[] ticks = new int[0];
+
+        public int frameHeight() {
+            return this.height / this.frames;
+        }
+
+        /** The frame to show at game tick {@code tick}. */
+        public int frameAt(long tick) {
+            if (this.order.length == 0)
+                return 0;
+            long total = 0;
+            for (int t : this.ticks)
+                total += t;
+            long at = Math.floorMod(tick, Math.max(1, total));
+            for (int i = 0; i < this.order.length; i++) {
+                at -= this.ticks[i];
+                if (at < 0)
+                    return this.order[i];
+            }
+            return this.order[0];
+        }
     }
 
     public static final class Channel {
@@ -192,9 +222,7 @@ public final class ModelData {
             finite(s.inverseBind);
         }
         for (Texture t : this.textures)
-            if (t.width < 1 || t.height < 1 || t.width > MAX_TEXTURE_DIMENSION || t.height > MAX_TEXTURE_DIMENSION
-                    || t.png.length == 0 || t.png.length > MAX_TEXTURE_BYTES)
-                throw new IOException("A texture is empty or larger than " + MAX_TEXTURE_DIMENSION + " px");
+            validate(t);
         for (Animation a : this.animations) {
             if (!(a.length >= 0.0F) || a.length > MAX_SECONDS)
                 throw new IOException("Animation \"" + a.name + "\" is longer than " + (int) MAX_SECONDS + " s");
@@ -212,6 +240,32 @@ public final class ModelData {
                 finite(c.values);
             }
         }
+    }
+
+    private static void validate(Texture t) throws IOException {
+        if (t.width < 1 || t.height < 1 || t.width > MAX_TEXTURE_DIMENSION || t.height > MAX_TEXTURE_DIMENSION
+                || t.png.length == 0 || t.png.length > MAX_TEXTURE_BYTES)
+            throw new IOException("A texture is empty or larger than " + MAX_TEXTURE_DIMENSION + " px");
+        // Every viewer's client hands these bytes to the image decoder, which allocates what the header says. A
+        // blob uploaded ready-made must not be able to claim 16x16 here and carry a huge image.
+        int[] size = pngSize(t.png);
+        if (size == null || size[0] != t.width || size[1] != t.height)
+            throw new IOException("A texture is not a PNG of the declared size");
+        if (t.frames < 1 || t.frames > t.height || t.height % t.frames != 0 || t.order.length != t.ticks.length
+                || t.order.length > MAX_SEQUENCE || (t.frames > 1 && t.order.length == 0))
+            throw new IOException("An animated texture is malformed");
+        for (int i = 0; i < t.order.length; i++)
+            if (t.order[i] < 0 || t.order[i] >= t.frames || t.ticks[i] < 1 || t.ticks[i] > 0xFFFF)
+                throw new IOException("An animated texture is malformed");
+    }
+
+    /** {width, height} from a PNG's header, or null when the bytes are not a PNG. */
+    public static int[] pngSize(byte[] png) {
+        if (png.length < 24 || (png[0] & 0xFF) != 0x89 || png[1] != 'P' || png[2] != 'N' || png[3] != 'G'
+                || png[12] != 'I' || png[13] != 'H' || png[14] != 'D' || png[15] != 'R')
+            return null;
+        ByteBuffer header = ByteBuffer.wrap(png, 16, 8);
+        return new int[] { header.getInt(), header.getInt() };
     }
 
     private static void validate(Prim p, int skinJoints) throws IOException {
@@ -290,6 +344,7 @@ public final class ModelData {
                 floats(out, p.cr, p.cg, p.cb, p.ca);
                 out.writeByte(p.alphaMode);
                 out.writeBoolean(p.doubleSided);
+                out.writeBoolean(p.emissive);
             }
         }
 
@@ -308,6 +363,12 @@ public final class ModelData {
             out.writeShort(t.height);
             out.writeInt(t.png.length);
             out.write(t.png);
+            out.writeShort(t.frames);
+            out.writeShort(t.order.length);
+            for (int i = 0; i < t.order.length; i++) {
+                out.writeShort(t.order[i]);
+                out.writeShort(t.ticks[i]);
+            }
         }
 
         out.writeByte(this.animations.size());
@@ -335,7 +396,7 @@ public final class ModelData {
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(bytes))) {
             in.readInt();
             int ver = in.readUnsignedByte();
-            if (ver != 1 && ver != VERSION)
+            if (ver < 1 || ver > VERSION)
                 throw new IOException("Unsupported model version");
             ModelData m = new ModelData();
             int total = bytes.length;
@@ -402,6 +463,8 @@ public final class ModelData {
                     p.ca = in.readFloat();
                     p.alphaMode = in.readUnsignedByte();
                     p.doubleSided = in.readBoolean();
+                    if (ver >= 3)
+                        p.emissive = in.readBoolean();
                     n.prims.add(p);
                 }
                 m.nodes.add(n);
@@ -435,6 +498,18 @@ public final class ModelData {
                     throw new IOException("A texture is too large");
                 t.png = new byte[length];
                 in.readFully(t.png);
+                if (ver >= 3) {
+                    t.frames = in.readUnsignedShort();
+                    int steps = in.readUnsignedShort();
+                    if (steps > MAX_SEQUENCE)
+                        throw new IOException("An animated texture is too long");
+                    t.order = new int[steps];
+                    t.ticks = new int[steps];
+                    for (int s = 0; s < steps; s++) {
+                        t.order[s] = in.readUnsignedShort();
+                        t.ticks[s] = in.readUnsignedShort();
+                    }
+                }
                 m.textures.add(t);
             }
 

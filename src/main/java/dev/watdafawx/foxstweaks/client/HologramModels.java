@@ -45,7 +45,13 @@ import javax.annotation.Nullable;
  * the CPU cost is what the vertex caps in {@link ModelData} bound.
  */
 public final class HologramModels {
-    private static final int MAX_RUNTIMES = 8;
+    /**
+     * Enough for a scene built out of many imported blocks. With fewer than are on screen, every draw would evict
+     * another model and decode its textures again each frame. Bounded by pixels too, for big glb textures.
+     */
+    private static final int MAX_RUNTIMES = 64;
+    private static final long MAX_TEXTURE_PIXELS = 64L * 1024 * 1024;
+    private static final int FULL_BRIGHT = 0xF000F0;
     private static final Map<String, Runtime> RUNTIMES = new LinkedHashMap<>(16, 0.75F, true);
     private static final HologramCropClipper CROP_CLIPPER = new HologramCropClipper();
     private static final org.joml.Vector3f TMP_POS = new org.joml.Vector3f();
@@ -71,6 +77,10 @@ public final class HologramModels {
         final List<ResourceLocation> locations = new ArrayList<>();
         /** Per texture: has any pixel that is not (nearly) opaque. */
         final List<Boolean> hasAlpha = new ArrayList<>();
+        /** Per texture: the whole frame strip when animated (the GPU texture holds one frame), else null. */
+        final List<NativeImage> strips = new ArrayList<>();
+        final int[] shownFrame;
+        long pixels;
         /** Scratch per mesh (identity: a prim is one object). */
         final Map<ModelData.Prim, float[][]> scratch = new IdentityHashMap<>();
         /** Cached RenderType per prim (avoids memoize lookup every frame for animated models). */
@@ -91,8 +101,13 @@ public final class HologramModels {
             this.pose = new ModelPose(model);
             this.bounds = this.pose.bounds(-1, 0.0);
             int n = ++counter;
+            this.shownFrame = new int[model.textures.size()];
             for (int i = 0; i < model.textures.size(); i++) {
-                try (NativeImage image = NativeImage.read(new ByteArrayInputStream(model.textures.get(i).png))) {
+                ModelData.Texture source = model.textures.get(i);
+                NativeImage image = null;
+                NativeImage strip = null;
+                try {
+                    image = NativeImage.read(new ByteArrayInputStream(source.png));
                     boolean translucent = false;
                     scan:
                     for (int y = 0; y < image.getHeight(); y++)
@@ -101,13 +116,27 @@ public final class HologramModels {
                                 translucent = true;
                                 break scan;
                             }
+                    DynamicTexture tex;
+                    if (source.frames > 1) {
+                        tex = new DynamicTexture(image.getWidth(), source.frameHeight(), false);
+                        strip = image;
+                        showFrame(tex, strip, source.frameHeight(), 0);
+                    } else {
+                        tex = new DynamicTexture(image);
+                    }
+                    this.pixels += (long) image.getWidth() * image.getHeight();
                     this.hasAlpha.add(translucent);
-                    DynamicTexture tex = new DynamicTexture(image);
                     ResourceLocation loc = ResourceLocation.fromNamespaceAndPath(FoxsTweaks.MODID, "model/" + n + "/" + i);
                     Minecraft.getInstance().getTextureManager().register(loc, tex);
                     this.textures.add(tex);
                     this.locations.add(loc);
+                    this.strips.add(strip);
+                    // The texture (still) or the strip list (animated) owns the pixels now.
+                    image = null;
                 } catch (IOException | RuntimeException e) {
+                    if (image != null)
+                        image.close();
+                    this.strips.add(null);
                     this.hasAlpha.add(false);
                     this.textures.add(null);
                     this.locations.add(null);
@@ -121,6 +150,24 @@ public final class HologramModels {
                         tex = white();
                     this.primTypes.put(p, renderType(this, p, tex));
                 }
+            }
+        }
+
+        /**
+         * Puts the current frame of every animated texture on the GPU. The clock is the world's, not the layer's:
+         * layers sharing a model share the texture, and vanilla animates block textures the same way.
+         */
+        void animate(long tick) {
+            for (int i = 0; i < this.strips.size(); i++) {
+                NativeImage strip = this.strips.get(i);
+                if (strip == null)
+                    continue;
+                ModelData.Texture source = this.model.textures.get(i);
+                int frame = source.frameAt(tick);
+                if (frame == this.shownFrame[i])
+                    continue;
+                showFrame(this.textures.get(i), strip, source.frameHeight(), frame);
+                this.shownFrame[i] = frame;
             }
         }
 
@@ -162,12 +209,13 @@ public final class HologramModels {
                         float[][] s = this.scratch.get(p);
                         float[] pos = s[0], nrm = s[1];
                         int cr = to255(p.cr), cg = to255(p.cg), cb = to255(p.cb), ca = to255(p.ca);
+                        int lit = p.emissive ? FULL_BRIGHT : light;
                         for (int t = 0; t + 2 < p.idx.length; t += 3) {
                             int a = p.idx[t], b = p.idx[t + 1], c = p.idx[t + 2];
-                            emitLocal(buf, pos, nrm, p.uv, a, cr, cg, cb, ca, light);
-                            emitLocal(buf, pos, nrm, p.uv, b, cr, cg, cb, ca, light);
-                            emitLocal(buf, pos, nrm, p.uv, c, cr, cg, cb, ca, light);
-                            emitLocal(buf, pos, nrm, p.uv, c, cr, cg, cb, ca, light);
+                            emitLocal(buf, pos, nrm, p.uv, a, cr, cg, cb, ca, lit);
+                            emitLocal(buf, pos, nrm, p.uv, b, cr, cg, cb, ca, lit);
+                            emitLocal(buf, pos, nrm, p.uv, c, cr, cg, cb, ca, lit);
+                            emitLocal(buf, pos, nrm, p.uv, c, cr, cg, cb, ca, lit);
                             triangles++;
                         }
                     }
@@ -189,6 +237,10 @@ public final class HologramModels {
 
         void release() {
             closeVbos();
+            for (NativeImage strip : this.strips)
+                if (strip != null)
+                    strip.close();
+            this.strips.clear();
             var manager = Minecraft.getInstance().getTextureManager();
             for (ResourceLocation loc : this.locations)
                 if (loc != null)
@@ -285,7 +337,7 @@ public final class HologramModels {
         pose.scale(k, k, k);
         pose.translate(-(b[0] + b[3]) * 0.5F, -(b[1] + b[4]) * 0.5F, -(b[2] + b[5]) * 0.5F);
         PoseStack.Pose last = pose.last();
-        int light = 0xF000F0;
+        int light = FULL_BRIGHT;
         for (int n = 0; n < r.model.nodes.size(); n++) {
             for (ModelData.Prim p : r.model.nodes.get(n).prims) {
                 float[][] s = r.scratch.get(p);
@@ -313,20 +365,39 @@ public final class HologramModels {
 
     private static Runtime runtime(String hash) {
         Runtime r = RUNTIMES.get(hash);
-        if (r != null)
-            return r;
-        ModelData m = lookup(hash);
-        if (m == null)
-            return null;
-        if (RUNTIMES.size() >= MAX_RUNTIMES) {
-            var it = RUNTIMES.entrySet().iterator();
-            var eldest = it.next();
-            eldest.getValue().release();
+        if (r == null) {
+            ModelData m = lookup(hash);
+            if (m == null)
+                return null;
+            r = new Runtime(hash, m);
+            trim(r.pixels);
+            RUNTIMES.put(hash, r);
+        }
+        var level = Minecraft.getInstance().level;
+        r.animate(level == null ? System.currentTimeMillis() / 50L : level.getGameTime());
+        return r;
+    }
+
+    /** Frees the least recently drawn models until one holding {@code incoming} texture pixels fits. */
+    private static void trim(long incoming) {
+        long pixels = incoming;
+        for (Runtime r : RUNTIMES.values())
+            pixels += r.pixels;
+        var it = RUNTIMES.values().iterator();
+        while (it.hasNext() && (RUNTIMES.size() >= MAX_RUNTIMES || pixels > MAX_TEXTURE_PIXELS)) {
+            Runtime eldest = it.next();
+            pixels -= eldest.pixels;
+            eldest.release();
             it.remove();
         }
-        r = new Runtime(hash, m);
-        RUNTIMES.put(hash, r);
-        return r;
+    }
+
+    private static void showFrame(DynamicTexture texture, NativeImage strip, int height, int frame) {
+        NativeImage target = texture.getPixels();
+        if (target == null)
+            return;
+        strip.copyRect(target, 0, frame * height, 0, 0, target.getWidth(), height, false, false);
+        texture.upload();
     }
 
     private static ResourceLocation white() {
@@ -458,17 +529,18 @@ public final class HologramModels {
                 VertexConsumer vc = out.getBuffer(type);
                 int cr = to255(p.cr), cg = to255(p.cg), cb = to255(p.cb), ca = to255(p.ca);
                 float[] pos = s[0], nrm = s[1];
+                int lit = p.emissive ? FULL_BRIGHT : light;
                 if (!cropped) {
                     for (int t = 0; t + 2 < p.idx.length; t += 3) {
                         int a = p.idx[t], bb = p.idx[t + 1], c = p.idx[t + 2];
-                        vertex(vc, last, pos, nrm, p.uv, a, cr, cg, cb, ca, light);
-                        vertex(vc, last, pos, nrm, p.uv, bb, cr, cg, cb, ca, light);
-                        vertex(vc, last, pos, nrm, p.uv, c, cr, cg, cb, ca, light);
-                        vertex(vc, last, pos, nrm, p.uv, c, cr, cg, cb, ca, light); // triangles go out as degenerate quads
+                        vertex(vc, last, pos, nrm, p.uv, a, cr, cg, cb, ca, lit);
+                        vertex(vc, last, pos, nrm, p.uv, bb, cr, cg, cb, ca, lit);
+                        vertex(vc, last, pos, nrm, p.uv, c, cr, cg, cb, ca, lit);
+                        vertex(vc, last, pos, nrm, p.uv, c, cr, cg, cb, ca, lit); // triangles go out as degenerate quads
                         triangles++;
                     }
                 } else {
-                    int lu = light & 0xFFFF, lv = (light >>> 16) & 0xFFFF;
+                    int lu = lit & 0xFFFF, lv = (lit >>> 16) & 0xFFFF;
                     HologramCropClipper.Poly in = CROP_CLIPPER.inputBuffer();
                     for (int t = 0; t + 2 < p.idx.length; t += 3) {
                         int a = p.idx[t], bb = p.idx[t + 1], c = p.idx[t + 2];
@@ -477,7 +549,7 @@ public final class HologramModels {
                         setTriVert(in, 2, pos, nrm, p.uv, c, cr, cg, cb, ca, lu, lv);
                         HologramCropClipper.Poly clipped = CROP_CLIPPER.clip(3);
                         if (clipped.count >= 3) {
-                            emitClippedModel(vc, last, clipped, light);
+                            emitClippedModel(vc, last, clipped, lit);
                             triangles += clipped.count - 2;
                         }
                     }
