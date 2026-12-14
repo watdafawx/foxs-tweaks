@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.121.0
+
+- **Fixed: Ad Astra's radio spinning a CPU core** and flooding memory after picking a station that is offline, sometimes until the game was restarted. Client only.
+
 ## 1.120.0
 
 - **Fixed: raised strips of forest and wall-like glitches in the distance** caused by 1.119.0's Distant Horizons streak fix. The fix now only touches columns with open sky under something, and avoids a Distant Horizons error on flowing water that stopped whole sections from drawing. Rejoin the world to redraw.

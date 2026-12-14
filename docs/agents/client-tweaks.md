@@ -152,3 +152,11 @@ targets DH internals by string with `require = 0`: after a DH update, rerun the 
 offline UUID `380df991-f603-344c-a090-369bad2a924a`, no DH), then `build.bat runDhRefreshCheck` on rig with the DH jar
 in `run-dh/mods`, `run-on-rig.ps1 -ExcludeDirs run-dh-server` and `ssh -N -R 25599:127.0.0.1:25599 rig`. Report:
 `run-dh/foxstweaks-dh-check.txt`. Stop the server and the ssh tunnel afterwards.
+
+### Ad Astra radio end of stream (`mixin/AdAstraRadioEofMixin`)
+
+Ad Astra's `RadioStream` download loop never checks for end of stream (1.16.26): a dead station (404/403 pages sent
+chunked, so its Content-Length check passes them) spins one core allocating 8 KB buffers, about 21 GB/s, and if the
+stream ends before the 64 KB pre-buffer fills, the constructor never returns. The redirect marks the stream `closed`
+when a read returns 0, which the loop and the constructor already handle. It must not throw: `close()` joins that
+future on the sound thread. Test with sound on: at master volume 0 Minecraft never opens the stream.
