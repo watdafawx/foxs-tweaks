@@ -64,6 +64,7 @@ public final class ModelSelfTest {
         bbmodel();
         bad();
         JarSelfTest.run(ModelSelfTest::check);
+        GeckoSelfTest.run(ModelSelfTest::check);
         System.out.println(failed == 0 ? "ALL PASS" : failed + " FAILED");
         System.exit(failed == 0 ? 0 : 1);
     }
