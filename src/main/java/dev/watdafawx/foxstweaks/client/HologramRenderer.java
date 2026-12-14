@@ -795,11 +795,8 @@ public final class HologramRenderer {
                         HologramBlockStretch.render(state, md, pose, out, light, sx, sy, sz, stretchTex);
                     }
                 }
-                // Only block models follow the depth stretch, like the block they replace; other models keep the look
-                // saved holograms already have, where depth follows width.
-                float depth = HologramModels.isBlockModel(layer.id()) ? sz : sx;
-                if (sx != 1.0F || sy != 1.0F || depth != 1.0F)
-                    pose.scale(sx, sy, depth);
+                if (sx != 1.0F || sy != 1.0F || sz != 1.0F)
+                    pose.scale(sx, sy, sz);
                 pose.translate(-0.5, 0.0, -0.5);
                 if (hasModel && !customStretch) {
                     ModelData md = be != null ? be.getModelData() : ModelData.EMPTY;
@@ -1005,8 +1002,11 @@ public final class HologramRenderer {
                 if (offX != 0.0F || offY != 0.0F || offZ != 0.0F)
                     pose.translate(offX, offY, offZ);
                 rotatePose(pose, lAngleY, lAngleX, lAngleZ);
-                if (sx != 1.0F || sy != 1.0F || sz != 1.0F)
-                    pose.scale(sx, sy, sz);
+                // Only block models follow the depth stretch, like the block they replace; other models keep the look
+                // saved holograms already have, where depth follows width.
+                float depth = HologramModels.isBlockModel(layer.id()) ? sz : sx;
+                if (sx != 1.0F || sy != 1.0F || depth != 1.0F)
+                    pose.scale(sx, sy, depth);
                 boolean hasPerVertexFx = TintedBuffer.hasPerVertexFx(effects) || TintedBuffer.hasPerVertexFx(gEffects);
                 float[] rgb = TMP_RGB;
                 rgb[0] = (totalTint >> 16 & 0xFF) / 255.0F;
