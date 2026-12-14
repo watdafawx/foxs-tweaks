@@ -114,14 +114,23 @@ so drawers behind the camera in the player's own or a grazing section still run 
   (`performance` section). Dev check: `build.bat runDrawerCullingCheck` (run on rig; `run-drawer-cull/`,
   needs `functionalstorage`, `titanium`, `sodium` in `mods/`).
 
-### Distant Horizons streaks (`mixin/DhColumnReduceMixin`, `client/compat/DistantHorizonsColumns`)
+### Distant Horizons streaks and quarry walls (`mixin/Dh{ColumnReduce,CaveCull,FlowDirection}Mixin`, `client/compat/DistantHorizons{Columns,Caves}`)
 
-DH caps layers per column (`verticalQuality`: MEDIUM is 6, 4 from detail level 3) and `RenderDataPointReducingList.reduce`
-fits a column under the cap at draw time. Plants drawn as models and water block its merges of touching layers, and its
-later steps then stretch a layer across any air gap: floating islands get pillars to the ground. The stored LOD data is
-correct, so refreshing does nothing. The mixin replaces everything from `removeLeastImportantSegments` on: hide model
-layers, close gaps of at most 8 blocks, otherwise drop the thinnest layer. A cap of 1 (height map mode) is left alone.
-String target, `require = 0`. Toggle: `distantHorizonsNoStreaks`. Against DH 3.4.1. `DhRefreshCheck` asserts it.
+Against DH 3.4.1, string targets with `require = 0`, one toggle: `distantHorizonsNoStreaks`. The stored LOD data is
+correct in both cases, so refreshing does nothing: both happen when DH turns data into what it draws.
+
+- **Streaks.** DH caps layers per column (`verticalQuality`: MEDIUM is 6, 4 from detail level 3) and
+  `RenderDataPointReducingList.reduce` fits a column under the cap. Plants drawn as models and water block its merges of
+  touching layers, and its later steps then stretch a layer across any air gap: floating islands get pillars to the
+  ground. In columns with a gap over 16 blocks only, the mixin replaces everything from `removeLeastImportantSegments`
+  on: hide model layers, close gaps of at most 8 blocks, otherwise drop the thinnest layer. Ordinary terrain stays with
+  DH. A cap of 1 (height map mode) is left alone. `DhRefreshCheck` asserts it.
+- **Quarry and cavern walls.** DH's cave culling fills everything with sky light 0 below y 60 from the block above, so a
+  dug-out space turns into walls. The mixin reports sky light 1 for unlit runs taller than 16 blocks.
+- **DH crash the first fix exposes.** `ColumnRenderBufferBuilder.makeLodRenderData` indexes `textures[6 + direction]`
+  for flowing water on an array of 8, so directions 2 and 3 throw and the whole section fails to draw: stale data shows
+  as raised strips. Reshaped water columns reach it. The redirect returns no flow direction for those two (drawn still).
+  Check: no `adjacent data, Error` lines in `latest.log`.
 
 ### Distant Horizons refresh (`client/DhRefreshQueue`)
 

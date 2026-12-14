@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.120.0
+
+- **Fixed: raised strips of forest and wall-like glitches in the distance** caused by 1.119.0's Distant Horizons streak fix. The fix now only touches columns with open sky under something, and avoids a Distant Horizons error on flowing water that stopped whole sections from drawing. Rejoin the world to redraw.
+- **Fixed: quarries and large dug-out caverns drawn as solid walls** by Distant Horizons. Unlit spaces taller than 16 blocks now stay open, under the same `Distant Horizons Streak Fix` setting.
+
 ## 1.119.0
 
 - **Fixed: Distant Horizons streaks** running from floating islands, overhangs and dug-out terrain down to the ground at lower Vertical Quality settings. Columns with too many layers now lose thin ones instead of filling the air between them. Client only, setting `Mod Integrations > Distant Horizons Streak Fix`, on by default. Rejoin the world to redraw.

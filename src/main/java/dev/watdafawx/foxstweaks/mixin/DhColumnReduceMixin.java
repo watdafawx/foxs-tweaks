@@ -30,8 +30,13 @@ public abstract class DhColumnReduceMixin {
         if (max < 2 || !Config.DH_NO_STREAKS.get())
             return;
 
+        // Everything else is left to DH: its own steps draw ordinary terrain well, and these did not.
+        var list = (RenderDataPointReducingList) (Object) this;
+        if (!DistantHorizonsColumns.hasOpenSky(list))
+            return;
+
         dropModelSegments(max);
-        DistantHorizonsColumns.reduce((RenderDataPointReducingList) (Object) this, max);
+        DistantHorizonsColumns.reduce(list, max);
         ci.cancel();
     }
 }

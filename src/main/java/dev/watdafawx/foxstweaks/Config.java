@@ -568,6 +568,8 @@ public final class Config {
                     "Stop Distant Horizons drawing streaks from floating islands, overhangs and hollowed out",
                     "terrain down to the ground at lower Vertical Quality settings. It drops thin layers there",
                     "instead of filling the air between them.",
+                    "Also stops DH's cave culling turning quarries and other large unlit spaces into walls:",
+                    "it only fills spaces up to 16 blocks tall.",
                     "",
                     "Client-side only. Does nothing without Distant Horizons. Areas already drawn update after",
                     "rejoining the world.")

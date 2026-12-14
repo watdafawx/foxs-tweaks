@@ -11,9 +11,24 @@ import com.seibel.distanthorizons.core.util.RenderDataPointReducingList;
  */
 public final class DistantHorizonsColumns {
     static final int MAX_FILL = 8;
+    /** A gap taller than this is open sky under something, the only case DH's own steps draw badly. */
+    static final int MIN_SKY = 16;
     private static final int NONE = RenderDataPointReducingList.NULL;
 
     private DistantHorizonsColumns() {
+    }
+
+    /** Whether the column has a gap tall enough that stretching a layer across it shows as a streak. */
+    public static boolean hasOpenSky(RenderDataPointReducingList list) {
+        int below = NONE;
+        for (int i = list.getLowest(); i != NONE; i = list.getHigher(i)) {
+            if (!list.isIndexVisible(i))
+                continue;
+            if (below != NONE && list.getMinY(i) - list.getMaxY(below) > MIN_SKY)
+                return true;
+            below = i;
+        }
+        return false;
     }
 
     /** {@code max} must be at least 2, so the ground is never the layer that gets dropped. */
@@ -45,7 +60,10 @@ public final class DistantHorizonsColumns {
                 below = i;
             }
 
-            if (upper == NONE) {
+            if (upper == NONE && thinnest == NONE) {
+                // Nothing visible to work on: DH leaves the count of the previous column behind for an empty one.
+                return;
+            } else if (upper == NONE) {
                 list.remove(thinnest);
             } else if (list.getSize(lower) >= list.getSize(upper)) {
                 list.setMaxY(lower, list.getMaxY(upper));
