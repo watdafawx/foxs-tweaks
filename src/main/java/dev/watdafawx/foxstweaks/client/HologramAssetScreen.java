@@ -6,8 +6,13 @@ import com.google.gson.JsonObject;
 import dev.watdafawx.foxstweaks.client.asset.HologramAssetImport;
 import dev.watdafawx.foxstweaks.client.asset.HologramAssetSearch;
 import dev.watdafawx.foxstweaks.client.asset.HologramAssets;
+import dev.watdafawx.foxstweaks.client.asset.HologramJarImport;
 import dev.watdafawx.foxstweaks.client.asset.HologramPackZip;
+import dev.watdafawx.foxstweaks.hologram.HologramImage;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
+import dev.watdafawx.foxstweaks.hologram.HologramModelSettings;
+import dev.watdafawx.foxstweaks.hologram.asset.AssetPayload;
+import dev.watdafawx.foxstweaks.hologram.model.jar.JarImporter;
 import dev.watdafawx.foxstweaks.hologram.HologramNetwork;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -30,7 +35,8 @@ import java.util.TreeSet;
 
 /**
  * The world's asset library (pictures, GIFs, converted videos, 3D models) in the simple hologram editor look,
- * with folders &amp; drag-and-drop, drop-a-{@code .zip} pack browser, in-game trim before upload, and keyless
+ * with folders &amp; drag-and-drop, drop-a-{@code .zip} pack browser, a drop-a-mod-{@code .jar} block/item browser
+ * ({@link HologramJarImport}), in-game trim before upload, and keyless
  * online CDN lookup.
  *
  * <p>It owns no hologram state: it only calls {@link HologramScreen#creatorAddLayer} and goes back to its caller.
@@ -74,6 +80,30 @@ public final class HologramAssetScreen extends Screen {
     private int packQueueTotal = 0;
     private int packQueueDone = 0;
     private int packQueueFailed = 0;
+
+    // Jar browser: blocks and items taken out of a mod jar (see HologramJarImport). Null when not browsing a jar.
+    private static final int JAR_ROW = 12;
+    private static final String[] TINT_NAMES = { "No tint", "Grass", "Foliage", "Water" };
+    private static final int[] TINT_RGB = { 0xFFFFFF, 0x91BD59, 0x77AB2F, 0x3F76E4 };
+    @Nullable
+    private HologramJarImport jar;
+    /** A jar being opened; kept so leaving before it is ready still closes it. */
+    @Nullable
+    private HologramJarImport jarOpening;
+    private int jarCategory;
+    @Nullable
+    private JarImporter.Entry jarSelected;
+    private int jarVariant;
+    private int jarTint;
+    private boolean jarBusy;
+    private long jarLastClick;
+    /** An uploaded import that came with warnings, waiting for "Place"; its animation. */
+    @Nullable
+    private String jarPlaceHash;
+    private String jarPlaceAnimation = "";
+    private List<String> jarWarnings = List.of();
+    private String jarFilterKey = "";
+    private List<JarImporter.Entry> jarFiltered = List.of();
     private String currentFolder = "";
     private boolean creatingFolder = false;
     private boolean trimOnDrop = false;
@@ -238,6 +268,7 @@ public final class HologramAssetScreen extends Screen {
     }
 
     private void selectTab(int tab) {
+        closeJar();
         this.packQueue.clear();
         this.activePack = null;
         this.creatingFolder = false;
@@ -377,6 +408,16 @@ public final class HologramAssetScreen extends Screen {
         String trimmed = text == null ? "" : text.trim();
         if (trimmed.length() >= 2 && trimmed.startsWith("\"") && trimmed.endsWith("\""))
             trimmed = trimmed.substring(1, trimmed.length() - 1).trim();
+        if (trimmed.toLowerCase(Locale.ROOT).endsWith(".jar") && !trimmed.toLowerCase(Locale.ROOT).startsWith("http")) {
+            try {
+                Path jp = trimmed.toLowerCase(Locale.ROOT).startsWith("file:") ? Path.of(java.net.URI.create(trimmed)) : Path.of(trimmed);
+                if (Files.isRegularFile(jp)) {
+                    openJar(jp);
+                    return;
+                }
+            } catch (RuntimeException ignored) {
+            }
+        }
         if (trimmed.toLowerCase(Locale.ROOT).endsWith(".zip") && !trimmed.toLowerCase(Locale.ROOT).startsWith("http")) {
             try {
                 Path zp = trimmed.toLowerCase(Locale.ROOT).startsWith("file:") ? Path.of(java.net.URI.create(trimmed)) : Path.of(trimmed);
@@ -569,6 +610,7 @@ public final class HologramAssetScreen extends Screen {
     }
 
     private void openZipPack(Path zipPath) {
+        closeJar();
         say("Scanning " + zipPath.getFileName() + "...", HologramUi.MUTED);
         Thread t = new Thread(() -> {
             try {
@@ -608,7 +650,7 @@ public final class HologramAssetScreen extends Screen {
     }
 
     private HologramPackZip.Entry packTileAt(double mx, double my) {
-        if (this.activePack == null || my < this.gridTop || my >= this.gridBottom)
+        if (this.activePack == null || this.jar != null || my < this.gridTop || my >= this.gridBottom)
             return null;
         List<HologramPackZip.Entry> list = visiblePackEntries();
         for (int i = 0; i < list.size(); i++) {
@@ -730,6 +772,8 @@ public final class HologramAssetScreen extends Screen {
     }
 
     private int contentHeight() {
+        if (this.jar != null)
+            return jarEntries().size() * JAR_ROW;
         int count = this.activePack != null ? visiblePackEntries().size()
                 : (this.activeTab == 0 ? worldGridItems().size() : this.onlineResults.size());
         int rows = (count + this.cols - 1) / this.cols;
@@ -738,7 +782,7 @@ public final class HologramAssetScreen extends Screen {
 
     @Nullable
     private GridItem worldItemAt(double mx, double my) {
-        if (this.activeTab != 0 || this.activePack != null || my < this.gridTop || my >= this.gridBottom)
+        if (this.activeTab != 0 || this.activePack != null || this.jar != null || my < this.gridTop || my >= this.gridBottom)
             return null;
         List<GridItem> list = worldGridItems();
         for (int i = 0; i < list.size(); i++) {
@@ -751,7 +795,7 @@ public final class HologramAssetScreen extends Screen {
     }
 
     private HologramAssetSearch.Result onlineTileAt(double mx, double my) {
-        if (this.activeTab == 0 || this.activePack != null || my < this.gridTop || my >= this.gridBottom)
+        if (this.activeTab == 0 || this.activePack != null || this.jar != null || my < this.gridTop || my >= this.gridBottom)
             return null;
         for (int i = 0; i < this.onlineResults.size(); i++) {
             int x = tileX(i);
@@ -766,7 +810,7 @@ public final class HologramAssetScreen extends Screen {
     public boolean mouseClicked(double mx, double my, int button) {
         if (super.mouseClicked(mx, my, button))
             return true;
-        if (button == 1 && this.activeTab == 0 && this.activePack == null) {
+        if (button == 1 && this.activeTab == 0 && this.activePack == null && this.jar == null) {
             GridItem gi = worldItemAt(mx, my);
             if (gi == null || gi.back())
                 return false;
@@ -832,6 +876,24 @@ public final class HologramAssetScreen extends Screen {
             }
         }
 
+        if (this.jar != null) {
+            JarImporter.Entry entry = jarRowAt(mx, my);
+            if (entry == null)
+                return false;
+            long now = System.currentTimeMillis();
+            boolean twice = entry == this.jarSelected && now - this.jarLastClick < 400;
+            this.jarLastClick = now;
+            if (entry != this.jarSelected) {
+                this.jarSelected = entry;
+                this.jarVariant = 0;
+                this.jarPlaceHash = null;
+                this.jarWarnings = List.of();
+                say("", HologramUi.MUTED);
+            }
+            if (twice)
+                jarImport();
+            return true;
+        }
         if (this.activePack != null) {
             HologramPackZip.Entry pe = packTileAt(mx, my);
             if (pe != null) {
@@ -923,6 +985,10 @@ public final class HologramAssetScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double dx, double dy) {
+        if (this.jar != null && my >= this.py1 - 38 && my < this.py1 - 20 && jarVariants().size() > 1) {
+            jarCycleVariant(dy > 0 ? -1 : 1);
+            return true;
+        }
         double max = Math.max(0, contentHeight() - (this.gridBottom - this.gridTop));
         this.scroll = Mth.clamp(this.scroll - dy * 24, 0, max);
         return true;
@@ -930,6 +996,11 @@ public final class HologramAssetScreen extends Screen {
 
     @Override
     public boolean keyPressed(int key, int scan, int mods) {
+        if (key == GLFW.GLFW_KEY_ESCAPE && this.jar != null) {
+            closeJar();
+            say("", HologramUi.MUTED);
+            return true;
+        }
         if (key == GLFW.GLFW_KEY_ESCAPE && this.creatingFolder) {
             this.creatingFolder = false;
             if (this.source != null) {
@@ -957,9 +1028,17 @@ public final class HologramAssetScreen extends Screen {
 
     @Override
     public void onClose() {
+        closeJar();
         HologramAssetSearch.clearThumbnails();
         if (this.minecraft != null)
             this.minecraft.setScreen(this.returnTo);
+    }
+
+    @Override
+    public void removed() {
+        // Another screen took over (or the game left the world): the jar must not stay open behind it.
+        closeJar();
+        super.removed();
     }
 
     @Override
@@ -984,7 +1063,9 @@ public final class HologramAssetScreen extends Screen {
 
         // Header bar (tabs + search + action + close)
         int headerY = this.py0 + 5;
-        for (int i = 0; i < TABS.length; i++) {
+        if (this.jar != null) {
+            renderJarHeader(g, mx, my, headerY);
+        } else for (int i = 0; i < TABS.length; i++) {
             final int tab = i;
             boolean active = this.activePack == null && i == this.activeTab;
             var h = HologramUi.chip(g, this.font, this.hits, mx, my, tabX(i), headerY, tabW(i), 14, TABS[i], active, true,
@@ -1000,7 +1081,9 @@ public final class HologramAssetScreen extends Screen {
         int rx = rightBtnX();
         boolean batching = !this.packQueue.isEmpty();
         String rightLbl = this.activePack != null ? (batching ? "Stop" : "All") : (this.activeTab > 0 ? "Go" : "+ Dir");
-        if (batching) {
+        if (this.jar != null) {
+            // The jar browser's actions live in the footer.
+        } else if (batching) {
             boolean hov = mx >= rx && mx < rx + 42 && my >= headerY && my < headerY + 14;
             g.fill(rx, headerY, rx + 42, headerY + 14, hov ? HologramUi.DANGER_ARMED : HologramUi.DANGER_BG);
             HologramUi.outline(g, rx, headerY, 42, 14, HologramUi.DANGER_BORDER);
@@ -1030,7 +1113,9 @@ public final class HologramAssetScreen extends Screen {
         // Tile grid
         String hoverTip = null;
         g.enableScissor(this.px0 + 1, this.gridTop, this.px1 - 1, this.gridBottom);
-        if (this.activePack != null) {
+        if (this.jar != null) {
+            hoverTip = renderJarRows(g, mx, my);
+        } else if (this.activePack != null) {
             HologramPackZip.Entry hover = packTileAt(mx, my);
             List<HologramPackZip.Entry> shown = visiblePackEntries();
             for (int i = 0; i < shown.size(); i++) {
@@ -1085,7 +1170,10 @@ public final class HologramAssetScreen extends Screen {
         // Empty states
         int midX = (this.px0 + this.px1) / 2;
         int emptyY = this.gridTop + Math.min(30, Math.max(12, (this.gridBottom - this.gridTop) / 3));
-        if (this.activePack != null) {
+        if (this.jar != null) {
+            if (jarEntries().isEmpty())
+                g.drawCenteredString(this.font, "Nothing matches that search.", midX, emptyY, HologramUi.MUTED);
+        } else if (this.activePack != null) {
             if (visiblePackEntries().isEmpty())
                 g.drawCenteredString(this.font, "No models in pack match that search.", midX, emptyY, HologramUi.MUTED);
         } else if (this.activeTab == 0) {
@@ -1113,18 +1201,22 @@ public final class HologramAssetScreen extends Screen {
         // Footer divider + drop hint + buttons
         g.fill(this.px0 + 1, this.gridBottom + 1, this.px1 - 1, this.gridBottom + 2, 0x20FFFFFF);
 
-        String barLabel = this.creatingFolder
+        String barLabel = this.jar != null ? jarBarLabel() : this.creatingFolder
                 ? "New folder name (Enter or Create; Esc cancels)"
                 : (this.canUpload
-                        ? "Drop image, GIF, video, 3D model, or .zip pack — or paste path/URL"
+                        ? "Drop image, GIF, video, 3D model, .zip pack or mod .jar — or paste path/URL"
                         : "Uploads are not allowed for you here");
         g.drawString(this.font, HologramUi.ellipsize(this.font, barLabel, pw - 16), this.px0 + 8, this.py1 - 48,
                 this.creatingFolder ? HologramUi.ACCENT : HologramUi.MUTED, false);
 
+        this.source.visible = this.jar == null;
         super.render(g, mx, my, partial);
 
         int btnY = this.py1 - 36;
         boolean busy = HologramAssetImport.busy();
+        if (this.jar != null) {
+            renderJarFooter(g, mx, my, btnY);
+        } else {
         if (!this.creatingFolder) {
             String rawUrl = this.source == null ? "" : this.source.getValue().trim();
             boolean validUrl = HologramNetwork.isExternalUrl(rawUrl);
@@ -1151,8 +1243,11 @@ public final class HologramAssetScreen extends Screen {
                         say("This server does not let you upload", HologramUi.DANGER);
                 });
         uploadHit.tooltip = this.creatingFolder ? "Create folder (Enter)" : "Import file or URL into the library (Enter)";
+        }
 
-        String fallbackHint = this.activeTab == 0
+        String fallbackHint = this.jar != null
+                ? "Click to pick · double-click to import · Esc leaves the jar"
+                : this.activeTab == 0
                 ? (this.currentFolder.isEmpty()
                         ? "Click to add · Drag onto folder to move · Right-click twice to delete"
                         : "Folder: " + this.currentFolder + " · Drag onto '..' to move to root")
@@ -1167,6 +1262,16 @@ public final class HologramAssetScreen extends Screen {
             g.fill(mx + 8, my - 8, mx + 8 + gw, my + 8, HologramUi.PANEL_BG);
             HologramUi.outline(g, mx + 8, my - 8, gw, 16, HologramUi.ACCENT);
             g.drawString(this.font, HologramUi.ellipsize(this.font, ghost, gw - 6), mx + 11, my - 4, HologramUi.TEXT, false);
+            return;
+        }
+
+        if (this.jar != null && !this.jarWarnings.isEmpty() && my >= this.py1 - 17 && my < this.py1 - 5
+                && mx >= this.px0 && mx < this.px1) {
+            List<Component> lines = new ArrayList<>();
+            lines.add(Component.literal("Left out of this import:"));
+            for (String w : this.jarWarnings)
+                lines.add(Component.literal("• " + w));
+            g.renderComponentTooltip(this.font, lines, mx, my);
             return;
         }
 
@@ -1309,6 +1414,323 @@ public final class HologramAssetScreen extends Screen {
                 x, y + this.cell + 2, HologramUi.TEXT, false);
         g.drawString(this.font, HologramUi.ellipsize(this.font, badge + " pack", this.cell),
                 x, y + this.cell + 11, HologramUi.FAINT, false);
+    }
+
+    // ---------------------------------------------------------------- jar browser
+
+    private void openJar(Path path) {
+        if (this.chooser != null) {
+            say("Pick a picture here, not a mod jar.", HologramUi.DANGER);
+            return;
+        }
+        closeJar();
+        this.activePack = null;
+        this.packQueue.clear();
+        say("Reading " + path.getFileName() + "...", HologramUi.MUTED);
+        this.jarOpening = HologramJarImport.open(path, opened -> {
+            if (opened != this.jarOpening)
+                return;
+            this.jarOpening = null;
+            if (opened.categories().isEmpty()) {
+                opened.close();
+                say("No blocks or items found in " + opened.name(), HologramUi.DANGER);
+                return;
+            }
+            this.jar = opened;
+            this.jarCategory = 0;
+            this.jarSelected = null;
+            this.jarVariant = 0;
+            this.jarPlaceHash = null;
+            this.jarWarnings = List.of();
+            this.jarFilterKey = "";
+            this.scroll = 0;
+            if (this.search != null)
+                this.search.setValue("");
+            if (this.source != null)
+                this.source.setValue("");
+            int total = 0;
+            for (HologramJarImport.Category c : opened.categories())
+                total += c.entries().size();
+            say(total + " things in " + opened.name() + ". Pick one, then Import.", HologramUi.GOOD);
+        }, error -> {
+            this.jarOpening = null;
+            say("Could not read the jar: " + error, HologramUi.DANGER);
+        });
+    }
+
+    private void closeJar() {
+        if (this.jarOpening != null) {
+            this.jarOpening.close();
+            this.jarOpening = null;
+        }
+        if (this.jar == null)
+            return;
+        this.jar.close();
+        this.jar = null;
+        this.jarSelected = null;
+        this.jarPlaceHash = null;
+        this.jarWarnings = List.of();
+        this.jarFiltered = List.of();
+        this.jarFilterKey = "";
+        this.jarBusy = false;
+        this.scroll = 0;
+    }
+
+    @Nullable
+    private HologramJarImport.Category jarCategory() {
+        if (this.jar == null || this.jar.categories().isEmpty())
+            return null;
+        return this.jar.categories().get(Mth.clamp(this.jarCategory, 0, this.jar.categories().size() - 1));
+    }
+
+    private List<JarImporter.Entry> jarEntries() {
+        HologramJarImport.Category category = jarCategory();
+        if (category == null)
+            return List.of();
+        String q = this.search == null ? "" : this.search.getValue().trim().toLowerCase(Locale.ROOT);
+        String key = category.label() + "\n" + q;
+        if (!key.equals(this.jarFilterKey)) {
+            this.jarFilterKey = key;
+            if (q.isEmpty()) {
+                this.jarFiltered = category.entries();
+            } else {
+                List<JarImporter.Entry> out = new ArrayList<>();
+                for (JarImporter.Entry e : category.entries())
+                    if (e.name().toLowerCase(Locale.ROOT).contains(q) || e.id().contains(q))
+                        out.add(e);
+                this.jarFiltered = out;
+            }
+            this.scroll = Mth.clamp(this.scroll, 0, Math.max(0, this.jarFiltered.size() * JAR_ROW - (this.gridBottom - this.gridTop)));
+        }
+        return this.jarFiltered;
+    }
+
+    @Nullable
+    private JarImporter.Entry jarRowAt(double mx, double my) {
+        if (this.jar == null || my < this.gridTop || my >= this.gridBottom || mx < this.px0 + 4 || mx >= this.px1 - 8)
+            return null;
+        int index = (int) Math.floor((my - this.gridTop + this.scroll) / JAR_ROW);
+        List<JarImporter.Entry> list = jarEntries();
+        return index >= 0 && index < list.size() ? list.get(index) : null;
+    }
+
+    private List<String> jarVariants() {
+        return this.jarSelected == null ? List.of() : this.jarSelected.variants();
+    }
+
+    /** The variant to build: "" (the importer's default) when there is no choice or the first one is shown. */
+    private String jarVariant() {
+        List<String> variants = jarVariants();
+        return variants.isEmpty() || this.jarVariant <= 0 ? "" : variants.get(Math.min(this.jarVariant, variants.size() - 1));
+    }
+
+    private String jarVariantLabel() {
+        List<String> variants = jarVariants();
+        if (variants.isEmpty())
+            return "Only one look";
+        String v = variants.get(Mth.clamp(this.jarVariant, 0, variants.size() - 1));
+        return (this.jarVariant + 1) + "/" + variants.size() + ": " + (v.isEmpty() ? "default" : v);
+    }
+
+    private void jarCycleVariant(int step) {
+        int n = jarVariants().size();
+        if (n <= 1)
+            return;
+        this.jarVariant = Math.floorMod(this.jarVariant + step, n);
+        this.jarPlaceHash = null;
+    }
+
+    private String jarBarLabel() {
+        if (this.jarSelected == null)
+            return "Pick a block or item from " + this.jar.name() + " (search above)";
+        return this.jarSelected.name() + " · " + this.jarSelected.id();
+    }
+
+    private void renderJarHeader(GuiGraphics g, int mx, int my, int y) {
+        int x = this.px0 + 8;
+        var back = HologramUi.button(g, this.font, this.hits, mx, my, x, y, 16, 14, "<", false, true, () -> {
+            closeJar();
+            say("", HologramUi.MUTED);
+        });
+        back.tooltip = "Leave the jar (Esc)";
+        x += 19;
+        int limit = tabEndX();
+        List<HologramJarImport.Category> categories = this.jar.categories();
+        for (int i = 0; i < categories.size(); i++) {
+            final int index = i;
+            HologramJarImport.Category c = categories.get(i);
+            int w = this.font.width(c.label()) + 10;
+            if (x + w > limit && i > 0)
+                break;
+            var h = HologramUi.chip(g, this.font, this.hits, mx, my, x, y, Math.min(w, limit - x), 14, c.label(),
+                    i == this.jarCategory, true, () -> {
+                        if (this.jarCategory != index) {
+                            this.jarCategory = index;
+                            this.jarSelected = null;
+                            this.jarPlaceHash = null;
+                            this.scroll = 0;
+                        }
+                    });
+            h.tooltip = c.entries().size() + " " + c.label().toLowerCase(Locale.ROOT) + " in " + this.jar.name();
+            x += w + 3;
+        }
+    }
+
+    @Nullable
+    private String renderJarRows(GuiGraphics g, int mx, int my) {
+        List<JarImporter.Entry> list = jarEntries();
+        JarImporter.Entry hover = jarRowAt(mx, my);
+        int first = Math.max(0, (int) (this.scroll / JAR_ROW));
+        int x0 = this.px0 + 6, x1 = this.px1 - 8;
+        String tip = null;
+        for (int i = first; i < list.size(); i++) {
+            int y = this.gridTop + i * JAR_ROW - (int) this.scroll;
+            if (y > this.gridBottom)
+                break;
+            JarImporter.Entry e = list.get(i);
+            boolean selected = e == this.jarSelected;
+            if (selected || e == hover)
+                g.fill(x0, y, x1, y + JAR_ROW, selected ? HologramUi.ACCENT_BG : HologramUi.SURFACE_HOT);
+            int idW = Math.min(this.font.width(e.id()), (x1 - x0) / 2 - 8);
+            String id = HologramUi.ellipsize(this.font, e.id(), idW);
+            g.drawString(this.font, id, x1 - 4 - this.font.width(id), y + 2, HologramUi.FAINT, false);
+            String label = e.name() + (e.variants().size() > 1 ? "  (" + e.variants().size() + ")" : "");
+            g.drawString(this.font, HologramUi.ellipsize(this.font, label, x1 - x0 - idW - 16), x0 + 4, y + 2,
+                    selected ? HologramUi.ACCENT : HologramUi.TEXT, false);
+            if (e == hover)
+                tip = e.name() + " (" + e.id() + ")" + (e.variants().size() > 1 ? " · " + e.variants().size() + " looks" : "");
+        }
+        return tip;
+    }
+
+    private void renderJarFooter(GuiGraphics g, int mx, int my, int y) {
+        int x = this.px0 + 8;
+        int importW = 48, tintW = 52;
+        int importX = this.px1 - 8 - importW;
+        int tintX = importX - 3 - tintW;
+        int variantW = tintX - 3 - x;
+        boolean many = jarVariants().size() > 1;
+        var prev = HologramUi.button(g, this.font, this.hits, mx, my, x, y, 14, 14, "<", false, many, () -> jarCycleVariant(-1));
+        prev.tooltip = "Previous look (or scroll)";
+        g.fill(x + 16, y, x + variantW - 16, y + 14, HologramUi.SURFACE);
+        HologramUi.outline(g, x + 16, y, variantW - 32, 14, 0x20FFFFFF);
+        String label = this.jarSelected == null ? "No selection" : jarVariantLabel();
+        g.drawString(this.font, HologramUi.ellipsize(this.font, label, variantW - 38), x + 19, y + 3,
+                many ? HologramUi.TEXT : HologramUi.FAINT, false);
+        var next = HologramUi.button(g, this.font, this.hits, mx, my, x + variantW - 14, y, 14, 14, ">", false, many,
+                () -> jarCycleVariant(1));
+        next.tooltip = "Next look (or scroll)";
+        if (many && mx >= x + 16 && mx < x + variantW - 16 && my >= y && my < y + 14) {
+            HologramUi.Hit h = new HologramUi.Hit(x + 16, y, variantW - 32, 14);
+            h.tooltip = jarVariants().get(Mth.clamp(this.jarVariant, 0, jarVariants().size() - 1));
+            this.hits.add(h);
+        }
+
+        var tint = HologramUi.chip(g, this.font, this.hits, mx, my, tintX, y, tintW, 14, TINT_NAMES[this.jarTint],
+                this.jarTint != 0, true, () -> {
+                    this.jarTint = (this.jarTint + 1) % TINT_NAMES.length;
+                    this.jarPlaceHash = null;
+                });
+        tint.tooltip = "Colour for tinted faces (grass, leaves, water); the game colours them by code";
+
+        boolean placing = this.jarPlaceHash != null;
+        boolean busy = this.jarBusy || HologramAssetImport.busy() || HologramAssets.uploading();
+        boolean enabled = placing || this.jarSelected != null && this.canUpload && !busy;
+        var go = HologramUi.primaryButton(g, this.font, this.hits, mx, my, importX, y, importW, 14,
+                placing ? "Place" : busy && this.jarBusy ? "..." : "Import", enabled, placing ? this::jarPlace : this::jarImport);
+        go.tooltip = placing ? "Use the imported model in the hologram"
+                : !this.canUpload ? "This server does not let you upload"
+                : "Upload this as a 3D model and place it (double-click a row does the same)";
+    }
+
+    private void jarImport() {
+        HologramJarImport browser = this.jar;
+        JarImporter.Entry entry = this.jarSelected;
+        HologramJarImport.Category category = jarCategory();
+        if (browser == null || entry == null || category == null || this.jarBusy)
+            return;
+        if (!this.canUpload) {
+            say("This server does not let you upload", HologramUi.DANGER);
+            return;
+        }
+        if (HologramAssetImport.busy() || HologramAssets.uploading()) {
+            say("Another upload is still running", HologramUi.DANGER);
+            return;
+        }
+        String variant = jarVariant();
+        this.jarBusy = true;
+        this.jarPlaceHash = null;
+        this.jarWarnings = List.of();
+        say("Building " + entry.name() + "...", HologramUi.MUTED);
+        browser.build(category, entry, variant, TINT_RGB[this.jarTint], built -> {
+            if (browser != this.jar) {
+                this.jarBusy = false;
+                return;
+            }
+            this.jarWarnings = built.warnings();
+            String folder = HologramPackZip.cleanFolderName(browser.name());
+            String name = entry.name() + (variant.isEmpty() ? "" : " (" + variant + ")");
+            String upload = folder.isEmpty() ? name : folder + "/" + name;
+            jarUpload(upload, built, 0);
+        }, error -> {
+            this.jarBusy = false;
+            say(entry.name() + ": " + error, HologramUi.DANGER);
+        });
+    }
+
+    /** Uploads once the server's one-a-second limit allows, then places (or waits for Place if there are warnings). */
+    private void jarUpload(String name, HologramJarImport.Built built, int tries) {
+        long wait = HologramJarImport.uploadWait();
+        if (wait > 0 && tries < 5) {
+            java.util.concurrent.CompletableFuture.delayedExecutor(wait + 20, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    .execute(() -> Minecraft.getInstance().execute(() -> jarUpload(name, built, tries + 1)));
+            return;
+        }
+        HologramJarImport.uploaded();
+        try {
+            HologramAssets.uploadBytes(name, built.bytes(), AssetPayload.MODE_MODEL, new HologramAssets.UploadListener() {
+                @Override
+                public void progress(int percent, String stage) {
+                    say("Uploading " + percent + "% (" + stage + ")", HologramUi.MUTED);
+                }
+
+                @Override
+                public void done(boolean ok, String message) {
+                    HologramAssetScreen.this.jarBusy = false;
+                    HologramJarImport.uploaded();
+                    if (!ok) {
+                        say(message, HologramUi.DANGER);
+                        return;
+                    }
+                    reload();
+                    HologramAssetScreen.this.jarPlaceHash = message;
+                    HologramAssetScreen.this.jarPlaceAnimation = built.animation();
+                    if (built.warnings().isEmpty() && HologramAssetScreen.this.jar != null) {
+                        jarPlace();
+                    } else {
+                        int n = built.warnings().size();
+                        say("Uploaded with " + n + (n == 1 ? " warning" : " warnings") + " (hover here): "
+                                + built.warnings().get(0) + ". Press Place to use it.", HologramUi.GOLD);
+                    }
+                }
+            });
+        } catch (java.io.IOException e) {
+            this.jarBusy = false;
+            say(e.getMessage(), HologramUi.DANGER);
+        }
+    }
+
+    private void jarPlace() {
+        String hash = this.jarPlaceHash;
+        if (hash == null)
+            return;
+        HologramModelSettings settings = new HologramModelSettings(HologramModelSettings.DEFAULT.height(),
+                this.jarPlaceAnimation, HologramImage.Playback.LOOP, 1.0F, 0.0F);
+        if (this.replacer != null)
+            this.replacer.accept(hash, true);
+        else if (this.editor != null)
+            this.editor.creatorAddLayer(HologramLayer.model(hash, 0.0F).withModel(settings));
+        onClose();
     }
 
     // ---------------------------------------------------------------- dev checks

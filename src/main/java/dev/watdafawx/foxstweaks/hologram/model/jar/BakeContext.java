@@ -4,6 +4,7 @@ import java.io.IOException;
 
 import org.joml.Matrix4f;
 import org.joml.Matrix3f;
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 /**
@@ -18,6 +19,8 @@ public final class BakeContext {
     private final ModelBuilder builder = new ModelBuilder();
     private Matrix4f transform = new Matrix4f();
     private int tint = 0xFFFFFF;
+    /** The blockstate variant's rotation while it is uv-locked, else null. See {@link ElementBaker}. */
+    private Quaternionf uvLock;
     private int depth;
 
     public BakeContext(AssetSource source) {
@@ -88,6 +91,36 @@ public final class BakeContext {
         } finally {
             this.transform = outer;
         }
+    }
+
+    /**
+     * A blockstate variant: {@code x} then {@code y} degrees (multiples of 90) about the block's centre, as vanilla's
+     * {@code BlockModelRotation} ({@code rotateYXZ(-y, -x, 0)}). With {@code uvlock} the textures stay put in the
+     * world while the shape turns.
+     */
+    public void bakeVariant(ResolvedModel model, int x, int y, boolean uvlock) throws IOException {
+        bakeVariant(model, x, y, uvlock, null);
+    }
+
+    /** {@link #bakeVariant(ResolvedModel, int, int, boolean)} moved by {@code placement} (block units), or not if null. */
+    public void bakeVariant(ResolvedModel model, int x, int y, boolean uvlock, Matrix4f placement) throws IOException {
+        boolean turned = x % 360 != 0 || y % 360 != 0;
+        Quaternionf rotation = new Quaternionf().rotateYXZ((float) Math.toRadians(-y), (float) Math.toRadians(-x), 0.0F);
+        Matrix4f local = placement == null ? new Matrix4f() : new Matrix4f(placement);
+        if (turned)
+            local.translate(0.5F, 0.5F, 0.5F).rotate(rotation).translate(-0.5F, -0.5F, -0.5F);
+        Quaternionf outer = this.uvLock;
+        this.uvLock = uvlock && turned ? rotation : null;
+        try {
+            bake(model, local);
+        } finally {
+            this.uvLock = outer;
+        }
+    }
+
+    /** The rotation faces lock their UVs against, or null. */
+    public Quaternionf uvLock() {
+        return this.uvLock;
     }
 
     /**
