@@ -16,6 +16,7 @@ import dev.watdafawx.foxstweaks.hologram.model.ModelData;
 import dev.watdafawx.foxstweaks.hologram.model.jar.AssetId;
 import dev.watdafawx.foxstweaks.hologram.model.jar.BakeContext;
 import dev.watdafawx.foxstweaks.hologram.model.jar.JarSource;
+import dev.watdafawx.foxstweaks.hologram.model.jar.ModelBuilder;
 
 /** The jar reader's part of {@code modelSelfTest}: a tiny mod jar built on the spot. */
 public final class JarSelfTest {
@@ -55,6 +56,13 @@ public final class JarSelfTest {
         } finally {
             Files.deleteIfExists(jar);
         }
+
+        // A baked game quad brings its own normal (a cross model's slanted plane is lit as if it faced an axis).
+        ModelBuilder lit = new ModelBuilder();
+        lit.quad(lit.root(), new float[] { 0, 1, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1 }, new float[8], -1, 0xFFFFFFFF, false,
+                false, new float[] { 0, 0, -1 });
+        float[] nrm = lit.build().nodes.get(0).prims.get(0).nrm;
+        check.accept("jar: a quad's given normal is kept", nrm[0] == 0 && nrm[2] == -1 && nrm[11] == -1);
     }
 
     /** Every triangle of a lone cube winds so its normal leads away from the cube's centre. */

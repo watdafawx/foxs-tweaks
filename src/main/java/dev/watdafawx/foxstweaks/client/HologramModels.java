@@ -87,6 +87,11 @@ public final class HologramModels {
         final Map<ModelData.Prim, RenderType> primTypes = new IdentityHashMap<>();
         /** Rest-pose bounds {minX, minY, minZ, maxX, maxY, maxZ}. */
         final float[] bounds;
+        /**
+         * A block-sized model is emitted every frame like the block it stands for: the compiled buffers below keep
+         * normals in model space, so a turned block would be shaded differently from the block layer it replaced.
+         */
+        final boolean alwaysImmediate;
         int lastAnim = Integer.MIN_VALUE;
         double lastTime = Double.NaN;
         /** Compiled GPU VBOs for static / rest-pose / paused draws (one draw call per RenderType). */
@@ -100,6 +105,7 @@ public final class HologramModels {
             this.model = model;
             this.pose = new ModelPose(model);
             this.bounds = this.pose.bounds(-1, 0.0);
+            this.alwaysImmediate = model.blockAnchored && model.triangleCount() <= 2048;
             int n = ++counter;
             this.shownFrame = new int[model.textures.size()];
             for (int i = 0; i < model.textures.size(); i++) {
@@ -252,6 +258,12 @@ public final class HologramModels {
     public static float nativeHeight(String hash) {
         Runtime r = RUNTIMES.get(hash);
         return r == null ? 1.0F : Math.max(0.001F, r.bounds[4] - r.bounds[1]);
+    }
+
+    /** Whether the loaded model of {@code hash} sits in block space (a frozen or imported block). */
+    static boolean isBlockModel(String hash) {
+        Runtime r = RUNTIMES.get(hash);
+        return r != null && r.model.blockAnchored;
     }
 
     /** Scaled local bounds {minX, minY, minZ, maxX, maxY, maxZ} of a MODEL layer in layer space, or null while loading. */
@@ -495,7 +507,7 @@ public final class HologramModels {
         else
             pose.translate(-(b[0] + b[3]) * 0.5F, -b[1], -(b[2] + b[5]) * 0.5F);
 
-        if (!cropped && view != null && projection != null && (anim < 0 || !dirtyPose)) {
+        if (!cropped && !r.alwaysImmediate && view != null && projection != null && (anim < 0 || !dirtyPose)) {
             if (r.vbos.isEmpty() || r.vboLight != light || r.vboAnim != r.lastAnim || r.vboTime != r.lastTime)
                 r.rebuildVbos(light);
             Matrix4f mv = TMP_MV.set(view).mul(pose.last().pose());
@@ -525,8 +537,14 @@ public final class HologramModels {
         }
 
         PoseStack.Pose last = pose.last();
-        if (cropped)
-            CROP_CLIPPER.configure(crop, b[0], b[1], b[2], b[3], b[4], b[5], false);
+        if (cropped) {
+            // A block model is cropped against its block, as a block layer is, not against a slab's own half height.
+            if (r.model.blockAnchored)
+                CROP_CLIPPER.configure(crop, Math.min(0.0F, b[0]), Math.min(0.0F, b[1]), Math.min(0.0F, b[2]),
+                        Math.max(1.0F, b[3]), Math.max(1.0F, b[4]), Math.max(1.0F, b[5]), false);
+            else
+                CROP_CLIPPER.configure(crop, b[0], b[1], b[2], b[3], b[4], b[5], false);
+        }
 
         int triangles = 0;
         for (int n = 0; n < r.model.nodes.size(); n++) {
@@ -645,6 +663,9 @@ public final class HologramModels {
     private static RenderType renderType(Runtime r, ModelData.Prim p, ResourceLocation tex) {
         boolean blend = p.alphaMode == ModelData.ALPHA_BLEND
                 && (p.ca < 0.99F || (p.texture >= 0 && p.texture < r.hasAlpha.size() && r.hasAlpha.get(p.texture)));
+        // Block models cull their back faces in the game, translucent ones too: glass must not show its far side.
+        if (blend && r.model.blockAnchored && !p.doubleSided)
+            return RenderType.entityTranslucentCull(tex);
         return blend ? RenderType.entityTranslucent(tex)
                 : p.doubleSided ? RenderType.entityCutoutNoCull(tex) : RenderType.entityCutout(tex);
     }

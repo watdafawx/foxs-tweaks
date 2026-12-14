@@ -679,7 +679,8 @@ public final class HologramRenderer {
 
         float lHover = hoverOffset(layer.hover(), layer.hoverPeriod(), seconds);
         if (movingOnPath && lHover == 0.0F && (group == null || group.hover() <= 0.0F)
-                && layer.kind() != HologramLayer.Kind.MODEL && layer.kind() != HologramLayer.Kind.ENTITY) {
+                && (layer.kind() != HologramLayer.Kind.MODEL || HologramModels.isBlockModel(layer.id()))
+                && layer.kind() != HologramLayer.Kind.ENTITY) {
             lHover = (float) (Math.sin(seconds * 2.5) * 0.12);
         }
         float lSpin = spinAngle(layer.spin(), seconds);
@@ -1001,8 +1002,8 @@ public final class HologramRenderer {
                 if (offX != 0.0F || offY != 0.0F || offZ != 0.0F)
                     pose.translate(offX, offY, offZ);
                 rotatePose(pose, lAngleY, lAngleX, lAngleZ);
-                if (sx != 1.0F || sy != 1.0F)
-                    pose.scale(sx, sy, sx);
+                if (sx != 1.0F || sy != 1.0F || sz != 1.0F)
+                    pose.scale(sx, sy, sz);
                 boolean hasPerVertexFx = TintedBuffer.hasPerVertexFx(effects) || TintedBuffer.hasPerVertexFx(gEffects);
                 float[] rgb = TMP_RGB;
                 rgb[0] = (totalTint >> 16 & 0xFF) / 255.0F;

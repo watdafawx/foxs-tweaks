@@ -1714,6 +1714,14 @@ public final class HologramCreatorScreen extends Screen {
                     toast("New group " + made.name());
             }));
         }
+        List<String> blocks = new ArrayList<>();
+        for (int i = 0; i < layers.size(); i++)
+            if (layers.get(i).kind() == HologramLayer.Kind.BLOCK && this.editor.creatorSelectionHas(i))
+                blocks.add(layers.get(i).uid());
+        if (!blocks.isEmpty())
+            items.add(new MenuItem("Freeze to model", false, !HologramFreeze.running(this.editor),
+                    "Freeze to model: keep " + what + " looking the same if the block's mod is removed (Ctrl+Z undoes)",
+                    () -> HologramFreeze.start(this.editor, blocks, this::toast)));
         boolean removable = layers.size() > count;
         items.add(new MenuItem("Remove (Del)", false, removable,
                 removable ? "Remove " + what + " (Ctrl+Z brings it back)" : "Remove: a hologram needs at least one part", () -> {
@@ -6223,7 +6231,19 @@ public final class HologramCreatorScreen extends Screen {
     }
 
     /** Editable blockstate properties of a BLOCK layer right inside Creator SHAPE. */
-    private int renderBlockShape(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
+    /** The part panel's button: the clicked part, or every selected block when it is one of a selection. */
+    private void freeze(String uid) {
+        List<HologramLayer> layers = this.editor.creatorLayers();
+        List<String> uids = new ArrayList<>();
+        uids.add(uid);
+        if (this.editor.creatorSelectionCount() > 1)
+            for (int i = 0; i < layers.size(); i++)
+                if (this.editor.creatorSelectionHas(i))
+                    uids.add(layers.get(i).uid());
+        HologramFreeze.start(this.editor, uids, this::toast);
+    }
+
+    private int renderBlockShape(GuiGraphics g,int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
         // Re-grab: copy a block (and what it holds: chest items, sign text) from the world into this part, pose kept.
         int hw = (w - 4) / 2;
         boolean hasData = !layer.data().isEmpty();
@@ -6238,6 +6258,12 @@ public final class HologramCreatorScreen extends Screen {
             toast("Cleared saved contents");
         }).tooltip = hasData ? "Clear data: forget the saved contents (chest items, sign text); the block stays. Saved: "
                 + (layer.data().toString().length() > 400 ? layer.data().toString().substring(0, 400) + "…" : layer.data().toString()) : "No data: this part has no saved contents";
+        y += ROW + 2;
+        boolean freezing = HologramFreeze.running(this.editor);
+        chip(g, mx, my, x, y, w, freezing ? "Freezing…" : "Freeze to model", freezing, () -> freeze(layer.uid())).tooltip =
+                "Freeze to model: store this block on the server as a 3D model and show that instead, so the hologram keeps "
+                        + "its look if the block's mod is removed. Undo brings the block back. Takes one of the "
+                        + dev.watdafawx.foxstweaks.hologram.HologramNetwork.MAX_MODEL_LAYERS + " model parts a hologram can hold.";
         y += ROW + 2;
         var state = dev.watdafawx.foxstweaks.hologram.HologramStates.resolve(layer.id(), layer.props());
         if (state == null)

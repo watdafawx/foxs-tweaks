@@ -244,6 +244,15 @@ public final class ModelBuilder {
             normal = normal(pos, 0, 2, 3);
         if (normal == null)
             return;
+        quad(node, pos, uv, texture, argb, doubleSided, emissive, normal);
+    }
+
+    /**
+     * {@link #quad(int, float[], float[], int, int, boolean, boolean)} lit by {@code normal} instead of the face's own:
+     * the game lights a cross model's slanted planes as if they faced an axis.
+     */
+    public void quad(int node, float[] pos, float[] uv, int texture, int argb, boolean doubleSided, boolean emissive,
+                     float[] normal) {
         int alpha = texture >= 0 && texture < this.alphaModes.size() ? this.alphaModes.get(texture)
                 : ModelData.ALPHA_OPAQUE;
         if (argb >>> 24 < 255)
@@ -252,7 +261,7 @@ public final class ModelBuilder {
                 k -> new Mesh());
         mesh.pos.add(Arrays.copyOf(pos, 12));
         mesh.uv.add(Arrays.copyOf(uv, 8));
-        mesh.normal.add(normal);
+        mesh.normal.add(Arrays.copyOf(normal, 3));
     }
 
     private static float[] normal(float[] p, int a, int b, int c) {
