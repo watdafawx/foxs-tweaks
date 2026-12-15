@@ -66,7 +66,7 @@ public final class PerfOverlayRenderer {
     private static final int FLANK_W = 188;
     private static final int FLANK_H = 84;
     private static final int CARD_GAP = 6;
-    private static final int SPARK_W = 66;
+    private static final int SPARK_W = 70;
     private static final int SPARK_H = 22;
 
     private static final long FADE_DURATION_NS = 120_000_000L; // 120ms ease-out
@@ -129,7 +129,7 @@ public final class PerfOverlayRenderer {
         return scaleFactor(Minecraft.getInstance(), Config.perfOverlayGuiScale());
     }
 
-    /** Shows a brief scale pill above the overlay after a live Tab +/-/0 scale change. */
+    /** Shows a brief toast pill above the overlay after a live Tab +/-/0 scale or placement change. */
     public static void notifyScaleChanged(int scalePref) {
         if (scalePref <= 0) {
             int game = (int) Math.round(Minecraft.getInstance().getWindow().getGuiScale());
@@ -137,6 +137,13 @@ public final class PerfOverlayRenderer {
         } else {
             scaleToastText = "Scale: " + scalePref + "x  (0 = Game)";
         }
+        scaleToastUntilNs = System.nanoTime() + SCALE_TOAST_NS;
+    }
+
+    /** Shows a brief toast pill above the overlay after cycling placement while holding Tab. */
+    public static void notifyPlacementChanged(String placement) {
+        String label = Component.translatable("screen.foxstweaks.perf_placement." + placement).getString();
+        scaleToastText = "Placement: " + label;
         scaleToastUntilNs = System.nanoTime() + SCALE_TOAST_NS;
     }
 
@@ -491,12 +498,12 @@ public final class PerfOverlayRenderer {
                 0f, 0,
                 "proc", COL_DIM);
 
-        // Heap
+        // RAM
         float heapFrac = s.heapMaxMb() > 0 ? clamp01((float) s.heapUsedMb() / s.heapMaxMb()) : 0f;
         int heapPct = Math.round(heapFrac * 100f);
         int gcCol = s.gcTimeMs1m() < 200 ? COL_DIM : (s.gcTimeMs1m() < 800 ? COL_YELLOW : COL_RED);
         drawMiniGauge(gg, font, x + c1W + gap + c2W + gap, my, c3W,
-                "Heap", fmtMem(s.heapUsedMb()), colTextPct(heapPct),
+                "RAM", fmtMem(s.heapUsedMb()), colTextPct(heapPct),
                 heapFrac, colorPct(heapPct),
                 0f, 0,
                 heapPct + "% · " + s.gcCount1m() + "x GC", gcCol);
@@ -564,7 +571,7 @@ public final class PerfOverlayRenderer {
         int heapPct = Math.round(heapFrac * 100f);
         int gcCol = c.gcTimeMs1m() < 200 ? COL_DIM : (c.gcTimeMs1m() < 800 ? COL_YELLOW : COL_RED);
         drawMiniGauge(gg, font, x + c1W + gap + c2W + gap, my, c3W,
-                "Heap", fmtMem(c.heapUsedMb()), colTextPct(heapPct),
+                "RAM", fmtMem(c.heapUsedMb()), colTextPct(heapPct),
                 heapFrac, colorPct(heapPct),
                 0f, 0,
                 heapPct + "% · " + c.gcCount1m() + "x GC", gcCol);
@@ -738,7 +745,7 @@ public final class PerfOverlayRenderer {
                     fmt1(srv.mspt10s()[0]) + "/" + fmt0(srv.mspt10s()[3]) + "ms",
                     colTextMs(srv.mspt10s()[3], 50f, 100f));
             ry += 10;
-            drawKvLine(gg, font, x, ry, w, "Srv Heap / GC",
+            drawKvLine(gg, font, x, ry, w, "Srv RAM / GC",
                     fmtMem(srv.heapUsedMb()) + "/" + fmtMem(srv.heapMaxMb())
                             + " · " + srv.gcCount1m() + "x " + srv.gcTimeMs1m() + "ms",
                     COL_NEUTRAL);
@@ -751,7 +758,7 @@ public final class PerfOverlayRenderer {
             ry += 10;
             String right = fmtMem(cli.heapUsedMb()) + "/" + fmtMem(cli.heapMaxMb())
                     + (cli.gpuPercent() >= 0f ? " · GPU " + Math.round(cli.gpuPercent()) + "%" : " · " + cli.renderDistance() + "ch");
-            drawKvLine(gg, font, x, ry, w, "Cli Heap", right, COL_NEUTRAL);
+            drawKvLine(gg, font, x, ry, w, "Cli RAM", right, COL_NEUTRAL);
         }
     }
 
@@ -782,7 +789,7 @@ public final class PerfOverlayRenderer {
                     parts.add(shortDimName(top.name()) + " " + fmt1(top.mspt()) + "ms");
                 }
                 if (heapPct >= 85 || srv.gcTimeMs1m() >= 800) {
-                    parts.add("Srv Heap " + heapPct + "% (GC " + srv.gcTimeMs1m() + "ms)");
+                    parts.add("Srv RAM " + heapPct + "% (GC " + srv.gcTimeMs1m() + "ms)");
                 } else if (srv.cpuProcess()[0] >= 85f) {
                     parts.add("Srv CPU " + Math.round(srv.cpuProcess()[0]) + "%");
                 }
@@ -798,12 +805,12 @@ public final class PerfOverlayRenderer {
                 String why = cli.gcTimeMs1m() >= 800
                         ? "Client GC " + cli.gcTimeMs1m() + "ms"
                         : heapPct >= 88
-                        ? "Client Heap " + heapPct + "%"
+                        ? "Client RAM " + heapPct + "%"
                         : "Frame p95 " + fmt1(cli.frameP95Ms()) + "ms";
                 return new Callout(why, COL_RED);
             }
             if (cli.gcTimeMs1m() >= 800 || heapPct >= 88) {
-                return new Callout("Client Heap " + heapPct + "% · GC " + cli.gcTimeMs1m() + "ms", COL_YELLOW);
+                return new Callout("Client RAM " + heapPct + "% · GC " + cli.gcTimeMs1m() + "ms", COL_YELLOW);
             }
         }
         return null;
@@ -918,42 +925,74 @@ public final class PerfOverlayRenderer {
         pose.popPose();
     }
 
-    /** Area-filled sparkline: translucent vertical gradient fill + bright 1px top ridge + dashed budget hairline. */
+    /**
+     * Smooth 1px-interpolated area wave sparkline with auto-scaled vertical range, subtle inset
+     * background (no harsh border), connected ridge line, and optional budget hairline.
+     */
     private static void drawAreaSparkline(GuiGraphics gg, int x, int y, int w, int h,
                                           float[] samples, float budgetMs, float maxScaleMs,
                                           float warnMs, float badMs) {
-        gg.fill(x, y, x + w, y + h, SPARK_BG);
-        gg.renderOutline(x, y, w, h, SPARK_BORDER);
+        // Soft inset well + subtle bottom baseline (no harsh box outline)
+        gg.fill(x, y, x + w, y + h, 0x26000000);
+        gg.fill(x, y + h - 1, x + w, y + h, 0x16FFFFFF);
 
-        int innerX = x + 2;
+        int innerX = x + 1;
         int innerY = y + 2;
-        int innerW = w - 4;
-        int innerH = h - 4;
-
-        int budgetY = innerY + innerH - Math.round(clamp01(budgetMs / maxScaleMs) * innerH);
-        for (int dx = 0; dx < innerW; dx += 4) {
-            gg.fill(innerX + dx, budgetY, Math.min(innerX + innerW, innerX + dx + 2), budgetY + 1, BUDGET_LINE);
-        }
+        int innerW = w - 2;
+        int innerH = h - 3;
+        if (innerW <= 2 || innerH <= 2)
+            return;
 
         if (samples == null || samples.length == 0)
             return;
 
-        int cols = Math.min(samples.length, innerW / 2);
-        int start = samples.length - cols;
-        int colW = Math.max(1, innerW / Math.max(cols, 1));
-        int offsetX = innerX + innerW - cols * colW;
+        // Dynamic ceiling so healthy graphs breathe across 35-75% of the height instead of hugging the floor.
+        float peak = 0f;
+        for (float v : samples) {
+            if (v > peak) peak = v;
+        }
+        float minFloor = budgetMs * 0.55f;
+        float dynScale = Math.min(maxScaleMs, Math.max(minFloor, peak * 1.28f));
 
-        for (int i = 0; i < cols; i++) {
-            float v = samples[start + i];
-            int bh = Math.max(2, Math.round(clamp01(v / maxScaleMs) * innerH));
-            int baseCol = colorMs(v, warnMs, badMs);
-            int bx = offsetX + i * colW;
-            int topY = innerY + innerH - bh;
-            // Vertical gradient fill under curve
-            gg.fillGradient(bx, topY + 1, bx + colW, innerY + innerH,
-                    withAlpha(baseCol, 0x52), withAlpha(baseCol, 0x08));
-            // Crisp 1px top ridge
-            gg.fill(bx, topY, bx + colW, topY + 1, baseCol);
+        // Subtle dashed budget line only when within visible scale (or near it)
+        if (budgetMs <= dynScale) {
+            int budgetY = innerY + innerH - Math.round(clamp01(budgetMs / dynScale) * innerH);
+            for (int dx = 0; dx < innerW; dx += 4) {
+                gg.fill(innerX + dx, budgetY, Math.min(innerX + innerW, innerX + dx + 2), budgetY + 1, 0x55F87171);
+            }
+        }
+
+        int n = samples.length;
+        int prevTopY = -1;
+        int bottomY = innerY + innerH;
+
+        for (int px = 0; px < innerW; px++) {
+            float pos = n > 1 ? (px * (n - 1f)) / (innerW - 1f) : 0f;
+            int i0 = Math.min(n - 1, (int) pos);
+            int i1 = Math.min(n - 1, i0 + 1);
+            float frac = pos - i0;
+            float v = samples[i0] + (samples[i1] - samples[i0]) * frac;
+
+            int bh = Math.max(1, Math.round(clamp01(v / dynScale) * (innerH - 1)));
+            int topY = bottomY - bh;
+            int col = colorMs(v, warnMs, badMs);
+            int bx = innerX + px;
+
+            // Smooth vertical area gradient under the wave
+            if (topY + 1 < bottomY) {
+                gg.fillGradient(bx, topY + 1, bx + 1, bottomY,
+                        withAlpha(col, 0x3C), withAlpha(col, 0x05));
+            }
+
+            // Connected 1px ridge (bridges vertical jumps > 1px so there are no gaps)
+            if (prevTopY >= 0 && Math.abs(topY - prevTopY) > 1) {
+                int yLo = Math.min(topY, prevTopY);
+                int yHi = Math.max(topY, prevTopY);
+                gg.fill(bx, yLo, bx + 1, yHi + 1, withAlpha(col, 0xDD));
+            } else {
+                gg.fill(bx, topY, bx + 1, topY + 1, withAlpha(col, 0xEE));
+            }
+            prevTopY = topY;
         }
     }
 

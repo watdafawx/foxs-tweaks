@@ -49,6 +49,7 @@ public final class PerfOverlayMover {
         int index = PLACEMENTS.indexOf(current);
         String next = PLACEMENTS.get((index + 1) % PLACEMENTS.size());
         Config.setPerfOverlayPosition(next, 0, 0);
+        dev.watdafawx.foxstweaks.perf.PerfOverlayRenderer.notifyPlacementChanged(next);
     }
 
     /**

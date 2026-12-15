@@ -1,7 +1,10 @@
 package dev.watdafawx.foxstweaks.mem;
 
 import dev.watdafawx.foxstweaks.Config;
+import dev.watdafawx.foxstweaks.mixin.BakedQuadAccessor;
+import net.minecraft.client.renderer.block.model.BakedQuad;
 
+import javax.annotation.Nullable;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
 import java.util.Arrays;
@@ -17,6 +20,16 @@ public final class BakedQuadVertexPool {
     private static final ConcurrentHashMap<WeakKey, WeakKey> POOL = new ConcurrentHashMap<>(16384);
 
     private BakedQuadVertexPool() {
+    }
+
+    public static void internQuad(@Nullable BakedQuad quad) {
+        if (quad == null || !Config.enabledOrDefaultTrue(Config.BAKED_QUAD_VERTEX_DEDUP))
+            return;
+        int[] raw = quad.getVertices();
+        int[] canon = intern(raw);
+        if (canon != raw) {
+            ((BakedQuadAccessor) quad).foxstweaks$setVertices(canon);
+        }
     }
 
     public static int[] intern(int[] vertices) {

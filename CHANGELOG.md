@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.127.0
+
+- **Fixed: invisible Create connected-texture blocks (e.g. Andesite Scaffolding)** caused by `BakedQuad Vertex Pool` intercepting `BakedQuad.<init>`, which aliased the fresh vertex array copied by Create's `BakedQuadHelper.clone(...)` before Create mutated its UVs in-place. Vertex interning now runs only when finished quads are added to `SimpleBakedModel.Builder`.
+- **Tab performance overlay polish:**
+  - Replaced stepped sparkline bars with smooth 1px-interpolated, auto-scaled area waves.
+  - Renamed `Heap` to `RAM` across the cards, Shift detail drawer, and bottleneck callouts.
+  - Blocked the bound `Move Performance Overlay` hotkey from firing other mods' keybinds while holding Tab or inside the Move/Scale placement screen, and added a brief placement toast when cycling.
+
 ## 1.126.0
 
 - **Four pure-Java memory optimizations** (all under `Performance`, on by default):

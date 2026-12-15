@@ -1,6 +1,9 @@
 package dev.watdafawx.foxstweaks.mixin;
 
+import com.mojang.blaze3d.platform.InputConstants;
+import dev.watdafawx.foxstweaks.client.FoxsTweaksKeys;
 import dev.watdafawx.foxstweaks.client.PerfOverlayMover;
+import dev.watdafawx.foxstweaks.client.PerfOverlayScreen;
 import dev.watdafawx.foxstweaks.perf.ClientPerfTracker;
 import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
@@ -13,9 +16,15 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Intercepts {@code +} ({@code =} / Numpad {@code +}), {@code -} (and Numpad {@code -}), and
- * {@code 0} (reset to Game scale) at {@link KeyboardHandler#keyPress} while the Tab performance
- * overlay is visible in-world, so vanilla and other mods' keybinds never see them.
+ * Intercepts Tab performance overlay hotkeys at {@link KeyboardHandler#keyPress} so vanilla and
+ * other mods' keybinds never see them:
+ * <ul>
+ *   <li>While holding Tab in-world: {@code +} ({@code =} / Numpad {@code +}), {@code -} (Numpad
+ *       {@code -}), {@code 0} (reset to Game scale), and the bound {@code MOVE_PERF_OVERLAY} key
+ *       (cycles placement).</li>
+ *   <li>While {@link PerfOverlayScreen} is open: swallows the bound {@code MOVE_PERF_OVERLAY} key
+ *       (closing the screen on press) so other mods bound to the same key cannot fire.</li>
+ * </ul>
  */
 @Mixin(value = KeyboardHandler.class, priority = 900)
 public abstract class PerfScaleKeyMixin {
@@ -24,10 +33,34 @@ public abstract class PerfScaleKeyMixin {
     private Minecraft minecraft;
 
     @Inject(method = "keyPress", at = @At("HEAD"), cancellable = true)
-    private void foxstweaks$interceptPerfScaleKeys(long window, int key, int scanCode, int action, int modifiers, CallbackInfo ci) {
+    private void foxstweaks$interceptPerfOverlayKeys(long window, int key, int scanCode, int action, int modifiers, CallbackInfo ci) {
         if (window != this.minecraft.getWindow().getWindow()) return;
-        if (this.minecraft.player == null || this.minecraft.screen != null) return;
+        if (this.minecraft.player == null) return;
+
+        boolean moveKeyBound = FoxsTweaksKeys.MOVE_PERF_OVERLAY.getKey().getValue() != InputConstants.UNKNOWN.getValue();
+        boolean isMoveKey = moveKeyBound && FoxsTweaksKeys.MOVE_PERF_OVERLAY.matches(key, scanCode);
+
+        // Inside the Move/Scale placement screen, swallow the Move hotkey so nothing else fires.
+        if (this.minecraft.screen instanceof PerfOverlayScreen screen) {
+            if (isMoveKey) {
+                if (action == GLFW.GLFW_PRESS) {
+                    screen.onClose();
+                }
+                ci.cancel();
+            }
+            return;
+        }
+
+        if (this.minecraft.screen != null) return;
         if (!ClientPerfTracker.isTabOverlayVisible()) return;
+
+        if (isMoveKey) {
+            if (action == GLFW.GLFW_PRESS) {
+                PerfOverlayMover.cyclePlacement();
+            }
+            ci.cancel();
+            return;
+        }
 
         int delta;
         boolean reset = false;
