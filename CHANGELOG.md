@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.126.0
+
+- **Four pure-Java memory optimizations** (all under `Performance`, on by default):
+  - **VoxelShape & BlockState Cache Dedup (`voxelShapeDedup`):** deduplicates `ArrayVoxelShape`, `SliceShape`, `SubShape`, `BitSetDiscreteVoxelShape`, coordinate lists, and `BlockStateBase$Cache` during startup, then releases all interning pools on `TitleScreen` / `ServerStartedEvent` (~189 MiB live heap on large packs even alongside FerriteCore).
+  - **BakedQuad Vertex Pool (`bakedQuadVertexDedup`):** interns identical `BakedQuad` vertex `int[]` arrays in a weak canonical pool (~125–155 MiB live heap, client-side).
+  - **owo-lib DerivedComponentMap Unwrap (`owoDerivedComponentUnwrap`):** when owo-lib is installed, skips wrapping `ItemStack` in `DerivedComponentMap` + duplicate `PatchedDataComponentMap` for `Item` subclasses that do not override `deriveStackComponents` (~130 MiB live heap; mods that override it keep full owo-lib behavior).
+  - **Static Sprite Mipmap Release (`staticSpriteMipRelease`):** closes CPU-side mipmap images above level 0 for non-animated sprites after atlas upload, keeping mip 0 untouched for Distant Horizons and shader packs (~111 MiB off-heap + ~15 MiB heap, client-side).
+
 ## 1.125.0
 
 - **Faster hologram rendering (client):**

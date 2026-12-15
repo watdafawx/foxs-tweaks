@@ -307,6 +307,36 @@ public final class Config {
                     "Client-side. Takes effect when JEI next loads (rejoin the world).")
             .define("jeiMemoryFix", true);
 
+    public static final ModConfigSpec.BooleanValue VOXEL_SHAPE_DEDUP = BUILDER
+            .comment(
+                    "Deduplicates identical VoxelShapes (ArrayVoxelShape, SliceShape, SubShape, BitSetDiscreteVoxelShape,",
+                    "and coordinate lists) and BlockStateBase$Cache instances during startup, then releases the interning",
+                    "pools once the title screen opens (or the server starts). Saves ~189 MiB on large modpacks even",
+                    "alongside FerriteCore. Requires restart to take effect.")
+            .define("voxelShapeDedup", true);
+
+    public static final ModConfigSpec.BooleanValue BAKED_QUAD_VERTEX_DEDUP = BUILDER
+            .comment(
+                    "Interns identical BakedQuad vertex int[] arrays in a pure-Java weak canonical pool.",
+                    "Saves ~125-155 MiB on large modpacks with zero native code. Client-side.")
+            .define("bakedQuadVertexDedup", true);
+
+    public static final ModConfigSpec.BooleanValue OWO_DERIVED_COMPONENT_UNWRAP = BUILDER
+            .comment(
+                    "When owo-lib is installed, skips wrapping ItemStacks in DerivedComponentMap + duplicate",
+                    "PatchedDataComponentMap for Item subclasses that do not override deriveStackComponents.",
+                    "Any mod that actually overrides deriveStackComponents keeps full owo-lib behavior.",
+                    "Saves ~130 MiB on large modpacks.")
+            .define("owoDerivedComponentUnwrap", true);
+
+    public static final ModConfigSpec.BooleanValue STATIC_SPRITE_MIP_RELEASE = BUILDER
+            .comment(
+                    "After each TextureAtlas uploads to the GPU, closes CPU-side mipmap images above level 0 for",
+                    "non-animated (static) sprites. Mip level 0 (originalImage) is kept completely untouched so",
+                    "Distant Horizons and shader packs can read pixels safely. Saves ~111 MiB off-heap + ~15 MiB heap.",
+                    "Client-side.")
+            .define("staticSpriteMipRelease", true);
+
     public static final ModConfigSpec.BooleanValue PERF_TAB_OVERLAY = BUILDER
             .comment(
                     "Show two live performance cards (Server Performance & Client Performance) directly below",
@@ -948,6 +978,11 @@ public final class Config {
         }
 
         return value.get();
+    }
+
+    /** Same as {@link #enabled}, but defaults to {@code true} before {@link #SPEC} finishes loading (for bootstrap hooks). */
+    public static boolean enabledOrDefaultTrue(ModConfigSpec.BooleanValue value) {
+        return !SPEC.isLoaded() || value.get();
     }
 
     /** Where the Tab performance cards go; see {@link #PERF_OVERLAY_PLACEMENT}. */
