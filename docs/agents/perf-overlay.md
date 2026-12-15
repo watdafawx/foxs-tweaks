@@ -21,18 +21,23 @@ Data is per-instance `Hotspot`s plus per-type `Group`s; shares and "+FPS" need t
 
 ### Tab performance cards (`perf/PerfOverlayRenderer`, `client/PerfOverlayMover`, `client/PerfOverlayScreen`)
 
-The two cards (Server / Client) are drawn from `RenderGuiLayerEvent.Post(TAB_LIST)` and positioned by
-`Config.perfOverlayPlacement`: `flank` (default) puts Server left of the player list and Client right, falling
-back to centred below it when the list is too wide, and every other value (`topLeft` … `bottomRight`) pins the
-pair to that edge or corner as a stacked block and ignores the player list entirely. `perfOverlayOffsetX/Y` move
-the pinned block (`anchorX`/`anchorY` give the base position, `clampX`/`clampY` keep it on screen), and
-`perfOverlayServerCard`/`perfOverlayClientCard` hide either card.
+The Obsidian Glass performance overlay is drawn from `RenderGuiLayerEvent.Post(TAB_LIST)` and positioned by
+`Config.perfOverlayPlacement`: `bottomCenter` (default) docks a compact horizontal Server | Client bar cleanly above
+the hotbar/status bars so it never shifts when the Tab player list grows; `topCenter` docks horizontally at the top;
+corner values (`topLeft`, `topRight`, `bottomLeft`, `bottomRight`) render a compact unified stacked card; `flank`
+draws slim Server/Client wings beside the player list (falling back below it when too narrow). Holding `Shift` while
+holding Tab expands a detail drawer with full 4-dimension bars and min/max/heap/GC breakdowns; when spiking or lagging,
+the footer swaps to an automatic bottleneck callout. `perfOverlayGuiScale` (`0` = linked to game by default, `1`–`4` =
+fixed) scales only the overlay and Mini-HUD via `GuiGraphics` pose scaling. `perfOverlayOffsetX/Y` nudge pinned
+placements, and `perfOverlayServerCard`/`perfOverlayClientCard` hide either half.
 
-Moving it in game: `key.foxstweaks.move_perf_overlay` (unbound) — pressed while the Tab overlay is up it cycles
-the seven presets and writes them with `Config.setPerfOverlayPosition` (which also `SPEC.save()`s), and pressed
-anywhere else it opens `PerfOverlayScreen`, where the block is dragged (or arrow-keyed, Shift = 1px) and released;
-release snaps to the nearest edge/corner preset and stores the remainder as a pixel offset, so the config stays
-readable. A pinned placement also draws `Move: <key>` under the block, so the key is discoverable.
+Moving & scaling it in game: while holding Tab, `+` (`=` / Numpad `+`), `-` (Numpad `-`), and `0` (reset to Game)
+adjust `perfOverlayGuiScale` on the spot and are blocked from all other keybinds via `mixin/PerfScaleKeyMixin`.
+`key.foxstweaks.move_perf_overlay` (unbound) — pressed while the Tab overlay is up it cycles the seven presets and
+writes them with `Config.setPerfOverlayPosition` (which also `SPEC.save()`s), and pressed anywhere else it opens
+`PerfOverlayScreen`, where the scaled stand-in is dragged (or arrow-keyed, Shift = 1px), scaled with `-` / `Scale` / `+`
+buttons or mouse wheel, and released; release snaps to the nearest edge/corner preset and stores the remainder as a
+pixel offset. A pinned placement also draws a `Move <key>` chip under the block.
 
 Minecraft hides and locks the cursor while no screen is open, which is why dragging happens in a screen rather
 than on the HUD; there is no mouse position to drag with on the Tab overlay itself.

@@ -157,11 +157,17 @@ public final class PerfShot {
         add(10, () -> {
             check("vanilla Tab rendered", PerfOverlayRenderer.lastVanillaTabBottomY > 0,
                     "lastVanillaTabBottomY=" + PerfOverlayRenderer.lastVanillaTabBottomY);
+            log("bottom dock scale 2: bottomY=" + PerfOverlayRenderer.lastVanillaTabBottomY
+                    + " block=" + PerfOverlayRenderer.lastBlockW + "x" + PerfOverlayRenderer.lastBlockH);
+            shot("perf-2-bottom-dock-28p-scale2.png");
+            dev.watdafawx.foxstweaks.Config.setPerfOverlayPosition("flank", 0, 0);
+        });
+        add(6, () -> {
             check("cards flanked crowded Tab at scale 2", PerfOverlayRenderer.lastFlankedVanillaTab,
                     "fell back below instead of flanking");
             log("crowded Tab scale 2: bottomY=" + PerfOverlayRenderer.lastVanillaTabBottomY
                     + " flanked=" + PerfOverlayRenderer.lastFlankedVanillaTab);
-            shot("perf-2-crowded-28p-scale2.png");
+            shot("perf-2b-crowded-28p-scale2-flank.png");
         });
 
         // Scale 3 with 28 players (tests tight flanking or graceful fallback)
@@ -210,7 +216,22 @@ public final class PerfShot {
             log("placement " + before + " -> " + after);
         });
         add(10, () -> shot("perf-6-placement-cycled.png"));
-        add(4, () -> dev.watdafawx.foxstweaks.Config.setPerfOverlayPosition("flank", 0, 0));
+        add(4, () -> dev.watdafawx.foxstweaks.Config.setPerfOverlayPosition("bottomCenter", 0, 0));
+
+        // Live Tab +/-/0 scale controls: step down from Game (2x -> 1x), screenshot toast, reset to Game (0).
+        add(6, () -> {
+            dev.watdafawx.foxstweaks.client.PerfOverlayMover.stepScale(-1);
+            int scaled = dev.watdafawx.foxstweaks.Config.perfOverlayGuiScale();
+            check("Tab - steps independent scale from Game (2x) to 1x", scaled == 1, "scale=" + scaled);
+        });
+        add(6, () -> {
+            log("scaled 1x dock: block=" + PerfOverlayRenderer.lastBlockW + "x" + PerfOverlayRenderer.lastBlockH);
+            shot("perf-7-scaled-1x.png");
+            dev.watdafawx.foxstweaks.client.PerfOverlayMover.resetScale();
+            check("Tab 0 resets scale back to Game (0)",
+                    dev.watdafawx.foxstweaks.Config.perfOverlayGuiScale() == 0,
+                    "scale=" + dev.watdafawx.foxstweaks.Config.perfOverlayGuiScale());
+        });
 
         // Release Tab and test pinned mini-HUD
         add(6, () -> {

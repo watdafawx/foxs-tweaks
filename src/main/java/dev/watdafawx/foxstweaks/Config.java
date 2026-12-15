@@ -333,15 +333,22 @@ public final class Config {
                     "flank (default): the Server card left of the player list and the Client card right of it,",
                     "falling back to centred below the list when it is too wide to fit beside it.",
                     "",
-                    "topLeft / topCenter / topRight / bottomLeft / bottomCenter / bottomRight: pin the pair to",
-                    "that edge or corner as a stacked block, ignoring the player list entirely.",
+                    "topLeft / topCenter / topRight / bottomLeft / bottomCenter / bottomRight: pin the overlay to",
+                    "that edge or corner, ignoring the player list entirely. 'bottomCenter' (default) docks a",
+                    "compact horizontal bar cleanly above the hotbar so it never shifts when players join or leave.",
                     "",
                     "Client-side only.")
             // Arrays.asList, not List.of: ModConfigSpec tests a missing key with null, and List.of's
             // immutable contains(null) throws instead of returning false.
-            .defineInList("perfOverlayPlacement", "flank",
-                    java.util.Arrays.asList("flank", "topLeft", "topCenter", "topRight",
-                            "bottomLeft", "bottomCenter", "bottomRight"));
+            .defineInList("perfOverlayPlacement", "bottomCenter",
+                    java.util.Arrays.asList("bottomCenter", "flank", "topLeft", "topCenter", "topRight",
+                            "bottomLeft", "bottomRight"));
+
+    public static final ModConfigSpec.IntValue PERF_OVERLAY_GUI_SCALE = BUILDER
+            .comment(
+                    "GUI scale for the Tab performance overlay, separate from the game's GUI scale.",
+                    "0 = follow the game's GUI scale (linked by default). 1-4 = fixed scale.")
+            .defineInRange("perfOverlayGuiScale", 0, 0, 4);
 
     public static final ModConfigSpec.IntValue PERF_OVERLAY_OFFSET_X = BUILDER
             .comment(
@@ -945,7 +952,19 @@ public final class Config {
 
     /** Where the Tab performance cards go; see {@link #PERF_OVERLAY_PLACEMENT}. */
     public static String perfOverlayPlacement() {
-        return SPEC.isLoaded() ? PERF_OVERLAY_PLACEMENT.get() : "flank";
+        return SPEC.isLoaded() ? PERF_OVERLAY_PLACEMENT.get() : "bottomCenter";
+    }
+
+    /** Separate GUI scale for the Tab performance overlay (0 = linked to game, 1-4 = fixed). */
+    public static int perfOverlayGuiScale() {
+        return SPEC.isLoaded() ? PERF_OVERLAY_GUI_SCALE.get() : 0;
+    }
+
+    public static void setPerfOverlayGuiScale(int scale) {
+        if (!SPEC.isLoaded())
+            return;
+        PERF_OVERLAY_GUI_SCALE.set(Math.max(0, Math.min(4, scale)));
+        SPEC.save();
     }
 
     public static int perfOverlayOffsetX() {

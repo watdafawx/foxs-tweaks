@@ -118,11 +118,11 @@ public final class ConfigScreenCheck {
         });
 
         add(4, () -> {
-            var screen = Minecraft.getInstance().screen;
+            var screen = (dev.watdafawx.foxstweaks.client.PerfOverlayScreen) Minecraft.getInstance().screen;
 
-            // Grab the block in the middle of the screen, drag it into a corner, drop it, close to save.
-            int cx = screen.width / 2;
-            int cy = screen.height / 2;
+            // Grab the block at its preview centre, drag it into the top-left corner, drop it, close to save.
+            int cx = screen.previewCenterX();
+            int cy = screen.previewCenterY();
             screen.mouseClicked(cx, cy, 0);
             screen.mouseDragged(30, 30, 0, 0, 0);
             screen.mouseReleased(30, 30, 0);
@@ -131,11 +131,11 @@ public final class ConfigScreenCheck {
             String after = Config.perfOverlayPlacement();
             log("dragged to placement=" + after
                     + " offsets=" + Config.perfOverlayOffsetX() + "," + Config.perfOverlayOffsetY());
-            check("dragging the block pins it to a corner instead of flank", !"flank".equals(after), "after=" + after);
-            check("the placement survives the save", "flank".equals(Config.perfOverlayPlacement()) == false,
+            check("dragging the block pins it to topLeft", "topLeft".equals(after), "after=" + after);
+            check("the placement survives the save", "topLeft".equals(Config.perfOverlayPlacement()),
                     "config=" + Config.perfOverlayPlacement());
 
-            Config.setPerfOverlayPosition("flank", 0, 0);
+            Config.setPerfOverlayPosition("bottomCenter", 0, 0);
         });
 
         add(6, () -> {

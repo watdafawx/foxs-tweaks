@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.124.0
+
+- **Redesigned Tab performance overlay and Mini-HUD.** Now uses a sleek Obsidian Glass style with calm neutral numbers (reserving green/amber/red for status badges, bars, area-filled sparklines, and actual warnings).
+  - **Bottom Dock default:** docks a compact horizontal Server | Client bar cleanly above the hotbar/status bars so it never jumps when the Tab player list grows. Corner placements render a single unified stacked card; `flank` renders slim wings.
+  - **Hold `Shift` while holding `Tab`** to expand a detail drawer with full 4-dimension bars and `min/max`, heap, GC, and GPU breakdowns.
+  - **Automatic bottleneck callout:** swaps the calm footer for the top culprit when the server or client is spiking or lagging.
+  - **Independent GUI scale:** `Performance > Tab Performance Overlay GUI Scale` (linked to the game's GUI scale by default). Adjust live while holding `Tab` with `+` (`=`), `-`, and `0` (reset to Game) — blocked from other keybinds — or with the quick scale controls / scroll wheel in the Move Performance Overlay screen.
+
 ## 1.123.0
 
 Update the server and every client together.

@@ -22,7 +22,7 @@ import java.util.List;
 @EventBusSubscriber(modid = FoxsTweaks.MODID, value = Dist.CLIENT)
 public final class PerfOverlayMover {
     private static final List<String> PLACEMENTS = List.of(
-            "flank", "topLeft", "topCenter", "topRight", "bottomLeft", "bottomCenter", "bottomRight");
+            "bottomCenter", "flank", "topLeft", "topCenter", "topRight", "bottomLeft", "bottomRight");
 
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
@@ -49,6 +49,25 @@ public final class PerfOverlayMover {
         int index = PLACEMENTS.indexOf(current);
         String next = PLACEMENTS.get((index + 1) % PLACEMENTS.size());
         Config.setPerfOverlayPosition(next, 0, 0);
+    }
+
+    /**
+     * Steps the independent Tab overlay GUI scale up/down ({@code 1..4}). When currently linked to the
+     * game ({@code 0}), starts from the game's active GUI scale so {@code -} shrinks and {@code +} grows.
+     */
+    public static void stepScale(int delta) {
+        Minecraft mc = Minecraft.getInstance();
+        int cur = Config.perfOverlayGuiScale();
+        int base = cur > 0 ? cur : (int) Math.round(mc.getWindow().getGuiScale());
+        int next = Math.max(1, Math.min(4, base + delta));
+        Config.setPerfOverlayGuiScale(next);
+        dev.watdafawx.foxstweaks.perf.PerfOverlayRenderer.notifyScaleChanged(next);
+    }
+
+    /** Resets the Tab overlay GUI scale back to {@code 0} (linked to the game's GUI scale). */
+    public static void resetScale() {
+        Config.setPerfOverlayGuiScale(0);
+        dev.watdafawx.foxstweaks.perf.PerfOverlayRenderer.notifyScaleChanged(0);
     }
 
     private PerfOverlayMover() {

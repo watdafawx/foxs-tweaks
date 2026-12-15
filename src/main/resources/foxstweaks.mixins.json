@@ -102,6 +102,7 @@
     "LevelChunkDhRefreshMixin",
     "LivingEntityRendererPoseMixin",
     "ParticleEngineMixin",
+    "PerfScaleKeyMixin",
     "PlayerTabOverlayMixin",
     "RelicOptionsMixin",
     "RelicsMidnightSkyMixin",
