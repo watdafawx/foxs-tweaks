@@ -79,6 +79,11 @@ public final class VariantCrafterCheck {
     private static final BlockPos CPU_STORAGE_POS = ORIGIN.offset(-1, 0, 0);
     private static final BlockPos CPU_ACCEL_POS = ORIGIN.offset(-1, 1, 0);
 
+    // Patterns always take the family's canonical base (_0) as input, so that is what gets stocked; the filter
+    // slot holds a sibling (_5) to prove a family resolves from any member.
+    private static final String BBZ_STOCK = "betterblockz:ambercore_blockz_0";
+    private static final String BBZ_FILTER = "betterblockz:ambercore_blockz_5";
+
     private record Step(int waitTicks, Runnable run) {
     }
 
@@ -138,6 +143,11 @@ public final class VariantCrafterCheck {
             if (factoryBase != null) {
                 inv.insert(AEItemKey.of(factoryBase), 512, Actionable.MODULATE, src);
             }
+            Item bbz = findItem(BBZ_STOCK);
+            if (bbz != null) {
+                inv.insert(AEItemKey.of(bbz), 512, Actionable.MODULATE, src);
+            }
+            Item bbzFilter = findItem(BBZ_FILTER);
 
             // Configure Family Filter with Stone, Oak Planks, and Factory Block
             be.getFilterInventory().setStack(0, new GenericStack(AEItemKey.of(Items.STONE), 1));
@@ -145,10 +155,14 @@ public final class VariantCrafterCheck {
             if (factoryBase != null) {
                 be.getFilterInventory().setStack(2, new GenericStack(AEItemKey.of(factoryBase), 1));
             }
+            if (bbzFilter != null) {
+                be.getFilterInventory().setStack(3, new GenericStack(AEItemKey.of(bbzFilter), 1));
+            }
             be.invalidatePatterns();
 
             for (VariantSource s : new VariantSource[]{
-                    VariantSource.CHIPPED, VariantSource.RECHISELED, VariantSource.CHISEL, VariantSource.FACTORY_BLOCKS}) {
+                    VariantSource.CHIPPED, VariantSource.RECHISELED, VariantSource.CHISEL, VariantSource.FACTORY_BLOCKS,
+                    VariantSource.BETTERBLOCKZ}) {
                 int count = VariantRegistry.getSourceCount(level, s);
                 log("indexed " + s.displayName + " = " + count + " (loaded=" + s.isModLoaded() + ")");
                 if (s.isModLoaded()) {
@@ -174,6 +188,8 @@ public final class VariantCrafterCheck {
             filterSet.add(Items.OAK_PLANKS);
             Item factoryBase = findItem("factory_blocks:factory");
             if (factoryBase != null) filterSet.add(factoryBase);
+            Item bbzFilterItem = findItem(BBZ_FILTER);
+            if (bbzFilterItem != null) filterSet.add(bbzFilterItem);
 
             var conversions = VariantRegistry.query(
                     level, be.getEnabledSources(), VariantRegistry.FilterMode.FAMILY_FILTER, filterSet, Set.of());
@@ -186,7 +202,8 @@ public final class VariantCrafterCheck {
                 if ((conv.source() == VariantSource.CHIPPED && "chipped".equals(ns))
                         || (conv.source() == VariantSource.RECHISELED && "rechiseled".equals(ns))
                         || (conv.source() == VariantSource.CHISEL && "chisel".equals(ns))
-                        || (conv.source() == VariantSource.FACTORY_BLOCKS && "factory_blocks".equals(ns))) {
+                        || (conv.source() == VariantSource.FACTORY_BLOCKS && "factory_blocks".equals(ns))
+                        || (conv.source() == VariantSource.BETTERBLOCKZ && "betterblockz".equals(ns))) {
                     CRAFT_TARGETS.put(conv.source(), conv.output());
                 }
             }
@@ -196,7 +213,8 @@ public final class VariantCrafterCheck {
                 if (conv.source() == VariantSource.CHIPPED
                         || conv.source() == VariantSource.RECHISELED
                         || conv.source() == VariantSource.CHISEL
-                        || conv.source() == VariantSource.FACTORY_BLOCKS) {
+                        || conv.source() == VariantSource.FACTORY_BLOCKS
+                        || conv.source() == VariantSource.BETTERBLOCKZ) {
                     CRAFT_TARGETS.put(conv.source(), conv.output());
                 }
             }
@@ -219,7 +237,8 @@ public final class VariantCrafterCheck {
 
         // 4b. Submit each computed AE2 crafting plan sequentially to our single Crafting CPU.
         for (VariantSource src : new VariantSource[]{
-                VariantSource.CHIPPED, VariantSource.RECHISELED, VariantSource.CHISEL, VariantSource.FACTORY_BLOCKS}) {
+                VariantSource.CHIPPED, VariantSource.RECHISELED, VariantSource.CHISEL, VariantSource.FACTORY_BLOCKS,
+                VariantSource.BETTERBLOCKZ}) {
             add(50, () -> onServer(p -> {
                 Future<ICraftingPlan> fut = PLAN_FUTURES.get(src);
                 if (fut == null) return null;
@@ -261,9 +280,11 @@ public final class VariantCrafterCheck {
             long planksLeft = cached.get(AEItemKey.of(Items.OAK_PLANKS));
             Item factoryBase = findItem("factory_blocks:factory");
             long factoryLeft = factoryBase != null ? cached.get(AEItemKey.of(factoryBase)) : 512;
-            long totalConsumed = (512 - stoneLeft) + (512 - planksLeft) + (512 - factoryLeft);
+            Item bbzBase = findItem(BBZ_STOCK);
+            long bbzLeft = bbzBase != null ? cached.get(AEItemKey.of(bbzBase)) : 512;
+            long totalConsumed = (512 - stoneLeft) + (512 - planksLeft) + (512 - factoryLeft) + (512 - bbzLeft);
             log("Base blocks remaining: stone=" + stoneLeft + " oak_planks=" + planksLeft
-                    + " factory=" + factoryLeft + " (consumed=" + totalConsumed + ")");
+                    + " factory=" + factoryLeft + " betterblockz=" + bbzLeft + " (consumed=" + totalConsumed + ")");
             check("Exact base blocks consumed (" + (16L * CRAFT_TARGETS.size()) + ")",
                     totalConsumed == 16L * CRAFT_TARGETS.size(),
                     "consumed=" + totalConsumed + " expected=" + (16L * CRAFT_TARGETS.size()));
