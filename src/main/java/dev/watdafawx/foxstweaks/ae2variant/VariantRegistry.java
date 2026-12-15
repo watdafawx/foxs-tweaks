@@ -36,13 +36,14 @@ import java.util.Set;
 
 /**
  * Discovers and caches block-variant equivalence groups from Chipped, Rechiseled, Chisel,
- * Factory Blocks, vanilla Stonecutter, and user-configured item tags.
+ * Factory Blocks, BetterBlockZ, vanilla Stonecutter, and user-configured item tags.
  *
  * <p>Zero hard compile-time dependencies on any variant mod: Chipped recipes, Rechiseled's
  * ChiselingRecipeManager, and Chisel's ChiselGroupLookup are queried reflectively when loaded.
  */
 public final class VariantRegistry {
     private static final Logger LOG = LoggerFactory.getLogger("foxstweaks/ae2variant");
+    private static final String BETTERBLOCKZ = "betterblockz";
 
     public enum FilterMode {
         FAMILY_FILTER(0),
@@ -199,6 +200,7 @@ public final class VariantRegistry {
         loadRechiseled(level, snap);
         loadChisel(snap);
         loadFactoryBlocks(snap);
+        loadBetterBlockz(level, snap);
         loadStonecutter(level, snap);
         loadCustomTags(snap);
 
@@ -383,10 +385,68 @@ public final class VariantRegistry {
         });
     }
 
-    // ---- Source 5: Vanilla Stonecutter ----
+    // ---- Source 5: BetterBlockZ ----
+    /**
+     * BetterBlockZ ships ~2700 1:1 stonecutting recipes between the textures of one block family (its own
+     * hub-and-spoke pairs, e.g. {@code ambercore_blockz_0} to and from every other {@code ambercore_blockz_N}).
+     * Items linked by those recipes form one family, so each connected component becomes an equivalence group:
+     * the crafter can then reach any variant from any other, not just through the hub. Families come from the
+     * recipes themselves, so nothing here lists block names and new BetterBlockZ blocks are picked up for free.
+     */
+    private static void loadBetterBlockz(Level level, Snapshot snap) {
+        if (!ModList.get().isLoaded(BETTERBLOCKZ)) return;
+        try {
+            Map<Item, Item> parent = new HashMap<>();
+            for (RecipeHolder<StonecutterRecipe> holder : level.getRecipeManager().getAllRecipesFor(RecipeType.STONECUTTING)) {
+                if (!BETTERBLOCKZ.equals(holder.id().getNamespace())) continue;
+                StonecutterRecipe recipe = holder.value();
+                ItemStack result = recipe.getResultItem(level.registryAccess());
+                // Only strict 1:1 swaps are texture variants; anything else is a different conversion.
+                if (result.isEmpty() || result.getCount() != 1 || recipe.getIngredients().isEmpty()) continue;
+                ItemStack[] inputs = recipe.getIngredients().get(0).getItems();
+                if (inputs.length != 1) continue;
+                Item in = inputs[0].getItem();
+                if (in == Items.AIR || in == result.getItem()) continue;
+                Item a = findRoot(parent, in);
+                Item b = findRoot(parent, result.getItem());
+                if (a != b) parent.put(a, b);
+            }
+
+            Map<Item, List<Item>> families = new LinkedHashMap<>();
+            for (Item item : new ArrayList<>(parent.keySet())) {
+                families.computeIfAbsent(findRoot(parent, item), k -> new ArrayList<>()).add(item);
+            }
+            for (List<Item> family : families.values()) {
+                addEquivalenceGroup(snap, VariantSource.BETTERBLOCKZ, family);
+            }
+        } catch (Throwable t) {
+            LOG.warn("Failed to read BetterBlockZ recipes: {}", t.toString());
+        }
+    }
+
+    /** Union-find root with path compression; unseen items become their own root. */
+    private static Item findRoot(Map<Item, Item> parent, Item item) {
+        Item root = item;
+        while (true) {
+            Item next = parent.putIfAbsent(root, root);
+            if (next == null || next == root) break;
+            root = next;
+        }
+        while (item != root) {
+            Item next = parent.put(item, root);
+            item = next;
+        }
+        return root;
+    }
+
+    // ---- Source 6: Vanilla Stonecutter ----
     private static void loadStonecutter(Level level, Snapshot snap) {
         List<VariantConversion> out = snap.bySource.get(VariantSource.STONECUTTER);
+        boolean skipBetterBlockz = ModList.get().isLoaded(BETTERBLOCKZ);
         for (RecipeHolder<StonecutterRecipe> holder : level.getRecipeManager().getAllRecipesFor(RecipeType.STONECUTTING)) {
+            // BetterBlockZ's recipes are exposed as full families by their own source; keeping them here too
+            // would leave them in the crafter after that source is switched off.
+            if (skipBetterBlockz && BETTERBLOCKZ.equals(holder.id().getNamespace())) continue;
             StonecutterRecipe recipe = holder.value();
             ItemStack result = recipe.getResultItem(level.registryAccess());
             if (result.isEmpty()) continue;
@@ -413,7 +473,7 @@ public final class VariantRegistry {
         }
     }
 
-    // ---- Source 6: User-configured custom item tags ----
+    // ---- Source 7: User-configured custom item tags ----
     private static void loadCustomTags(Snapshot snap) {
         List<? extends String> patterns = Config.AE2_VARIANT_CUSTOM_TAGS.get();
         if (patterns == null || patterns.isEmpty()) return;

@@ -50,6 +50,9 @@ public class VariantCrafterScreen extends AEBaseScreen<VariantCrafterMenu> {
                 VariantSource.FACTORY_BLOCKS,
                 resolveIcon("factory_blocks:factory", Items.IRON_BLOCK)));
         addToLeftToolbar(new SourceToggleButton(
+                VariantSource.BETTERBLOCKZ,
+                resolveIcon("betterblockz:blockz_core", Items.SMOOTH_STONE)));
+        addToLeftToolbar(new SourceToggleButton(
                 VariantSource.STONECUTTER,
                 Items.STONECUTTER));
         this.clearButton = addToLeftToolbar(new ActionButton(ActionItems.CLOSE, menu::clearFilters));

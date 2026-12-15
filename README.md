@@ -128,7 +128,7 @@ Two survival-craftable terraforming tools with live side-docked no-dim GUIs, `+2
 
 A single AE2 machine (`foxstweaks:me_variant_crafter`, 1 channel) that exposes block-variant conversions directly to ME autocrafting with **zero pattern encoding** and **zero external pattern providers**.
 
-- **Automatic mod discovery (no hard deps):** Chipped, Rechiseled (including Rechiseled:AE2 / Create / Chipped), Chisel Reborn, Factory Blocks, optional vanilla Stonecutter, plus configurable `ae2VariantCustomTags`.
+- **Automatic mod discovery (no hard deps):** Chipped, Rechiseled (including Rechiseled:AE2 / Create / Chipped), Chisel Reborn, Factory Blocks, BetterBlockZ, optional vanilla Stonecutter, plus configurable `ae2VariantCustomTags`.
 - **Three exposure modes:** **Family Filter** (default — 63-slot config grid), **In-Stock Only** (auto-exposes variants of base blocks currently in ME storage), and **All Variants**.
 - **Native AE2 styling:** uses AE2's own `AEBaseScreen` textures & palette, automatically theming with AE2 Darkmode resource packs.
 
@@ -261,7 +261,7 @@ Open from the **Mods → Fox's Tweaks → Config** button or via its configurabl
 | --- | --- | --- |
 | Holograms (all layers, paths, player attach, audio) | None (WATERMeDIA optional for streams; Create optional for contraptions; Immersive Furniture optional for custom furniture) | Both |
 | Biome Changer Wand & Terrain Flattener | None (JourneyMap / FTB Chunks optional for map overlays) | Both |
-| ME Variant Crafter | AE2 (+ Chipped / Rechiseled / Chisel Reborn / Factory Blocks) | Both |
+| ME Variant Crafter | AE2 (+ Chipped / Rechiseled / Chisel Reborn / Factory Blocks / BetterBlockZ) | Both |
 | Attribute Dial | None (Apothic Attributes optional for icons/tooltips) | Both |
 | Overworld Copy & Dyed Portals | None | Both |
 | Mob & Chunk Loader (Spawn Anchors) | None (Apotheosis optional for world tier) | Both |

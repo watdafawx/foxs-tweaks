@@ -34,6 +34,8 @@ public class VariantCrafterMenu extends AEBaseMenu {
     public int factoryCount = 0;
     @GuiSync(7)
     public int stonecutterCount = 0;
+    @GuiSync(8)
+    public int betterBlockzCount = 0;
 
     public VariantCrafterMenu(int id, Inventory playerInventory, VariantCrafterBlockEntity host) {
         super(Ae2VariantIntegration.MENU_TYPE.get(), id, playerInventory, host);
@@ -63,6 +65,7 @@ public class VariantCrafterMenu extends AEBaseMenu {
                 chiselCount = VariantRegistry.getSourceCount(lvl, VariantSource.CHISEL);
                 factoryCount = VariantRegistry.getSourceCount(lvl, VariantSource.FACTORY_BLOCKS);
                 stonecutterCount = VariantRegistry.getSourceCount(lvl, VariantSource.STONECUTTER);
+                betterBlockzCount = VariantRegistry.getSourceCount(lvl, VariantSource.BETTERBLOCKZ);
             }
         }
         super.broadcastChanges();
@@ -83,6 +86,7 @@ public class VariantCrafterMenu extends AEBaseMenu {
             case CHISEL -> chiselCount;
             case FACTORY_BLOCKS -> factoryCount;
             case STONECUTTER -> stonecutterCount;
+            case BETTERBLOCKZ -> betterBlockzCount;
             case CUSTOM_TAGS -> 0;
         };
     }

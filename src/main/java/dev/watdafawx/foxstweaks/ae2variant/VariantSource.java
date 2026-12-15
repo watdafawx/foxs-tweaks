@@ -9,7 +9,9 @@ public enum VariantSource {
     CHISEL(2, "chisel", "Chisel", true),
     FACTORY_BLOCKS(3, "factory_blocks", "Factory Blocks", true),
     STONECUTTER(4, "minecraft", "Stonecutter", false),
-    CUSTOM_TAGS(5, "", "Custom Tags", true);
+    CUSTOM_TAGS(5, "", "Custom Tags", true),
+    // Appended last so saved source masks (one bit per index) keep their meaning.
+    BETTERBLOCKZ(6, "betterblockz", "BetterBlockZ", true);
 
     public final int index;
     public final String modId;

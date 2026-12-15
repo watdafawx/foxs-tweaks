@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.128.0
+
+- **ME Variant Crafter: BetterBlockZ support.** New toggle (on by default) that turns each BetterBlockZ block family (e.g. `ambercore_blockz_0..N`, Zoea, Reactor, CyberLight bars) into one equivalence group, built from its 1:1 stonecutting recipes. Any texture variant can be crafted from any other in stock, not only through the `_0` hub. Needs no BetterBlockZ dependency; BetterBlockZ recipes no longer appear under the Stonecutter toggle when it is installed.
+
 ## 1.127.0
 
 - **Fixed: invisible Create connected-texture blocks (e.g. Andesite Scaffolding)** caused by `BakedQuad Vertex Pool` intercepting `BakedQuad.<init>`, which aliased the fresh vertex array copied by Create's `BakedQuadHelper.clone(...)` before Create mutated its UVs in-place. Vertex interning now runs only when finished quads are added to `SimpleBakedModel.Builder`.
