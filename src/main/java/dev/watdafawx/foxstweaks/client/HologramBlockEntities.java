@@ -15,16 +15,22 @@ import net.minecraft.world.level.block.state.BlockState;
 
 import javax.annotation.Nullable;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Set;
 
 /**
  * Block entities for block layers whose look comes from a {@link BlockEntityRenderer} or custom
  * {@code ModelData} (chests, signs, banners, AE2 drives, modded machines). Cached per
- * {@code hologramId#layerN} and ticked locally so animations advance without entering the world.
+ * {@code hologramId#layerN} and ticked locally only while recently visible on screen.
  */
 public final class HologramBlockEntities {
     private static final Map<String, Cached> CACHE = new HashMap<>();
+    private static final Map<BlockEntity, Cached> BY_ENTITY = new IdentityHashMap<>();
+    /** Monotonic render-frame counter bumped once per world hologram render pass. */
+    private static long renderFrame;
+    /** Number of world render frames a BE may go undrawn before its 20 Hz client ticker pauses. */
+    private static final long VISIBLE_GRACE_FRAMES = 4L;
 
     private static final class Cached {
         @Nullable
@@ -33,13 +39,32 @@ public final class HologramBlockEntities {
         final int dataHash;
         @Nullable
         CompoundTag lastTag;
+        long lastVisibleFrame;
+        boolean tickerResolved;
+        @Nullable
+        BlockEntityTicker<BlockEntity> ticker;
 
-        Cached(@Nullable BlockEntity entity, BlockState state, int dataHash, @Nullable CompoundTag lastTag) {
+        Cached(@Nullable BlockEntity entity, BlockState state, int dataHash, @Nullable CompoundTag lastTag, long frame) {
             this.entity = entity;
             this.state = state;
             this.dataHash = dataHash;
             this.lastTag = lastTag;
+            this.lastVisibleFrame = frame;
         }
+    }
+
+    /** Called once at the start of each world hologram render pass. */
+    static void beginRenderFrame() {
+        renderFrame++;
+    }
+
+    /** Marks a cached BE as actually rendered this frame so its client ticker keeps running. */
+    static void markVisible(@Nullable BlockEntity entity) {
+        if (entity == null)
+            return;
+        Cached c = BY_ENTITY.get(entity);
+        if (c != null)
+            c.lastVisibleFrame = renderFrame;
     }
 
     /** Convenience lookup for a hologram's first block layer (layer 0). */
@@ -103,11 +128,11 @@ public final class HologramBlockEntities {
         try {
             created = entityBlock.newBlockEntity(pos, state);
         } catch (Throwable t) {
-            CACHE.put(key, new Cached(null, state, hash, tagRef));
+            putCache(key, new Cached(null, state, hash, tagRef, renderFrame));
             return null;
         }
         if (created == null) {
-            CACHE.put(key, new Cached(null, state, hash, tagRef));
+            putCache(key, new Cached(null, state, hash, tagRef, renderFrame));
             return null;
         }
 
@@ -131,32 +156,50 @@ public final class HologramBlockEntities {
         boolean hasRenderer = renderer(created) != null;
         boolean hasModelData = created.getModelData() != net.neoforged.neoforge.client.model.data.ModelData.EMPTY;
         if (!hasRenderer && !hasModelData) {
-            CACHE.put(key, new Cached(null, state, hash, tagRef));
+            putCache(key, new Cached(null, state, hash, tagRef, renderFrame));
             return null;
         }
 
-        CACHE.put(key, new Cached(created, state, hash, tagRef));
+        putCache(key, new Cached(created, state, hash, tagRef, renderFrame));
         return created;
+    }
+
+    private static void putCache(String key, Cached entry) {
+        Cached prev = CACHE.put(key, entry);
+        if (prev != null && prev.entity != null)
+            BY_ENTITY.remove(prev.entity);
+        if (entry.entity != null)
+            BY_ENTITY.put(entry.entity, entry);
     }
 
     public static void tick(Minecraft mc) {
         if (CACHE.isEmpty() || mc.level == null)
             return;
 
-        for (var entry : CACHE.entrySet()) {
-            BlockEntity entity = entry.getValue().entity;
-            if (entity == null)
+        long cutoff = renderFrame - VISIBLE_GRACE_FRAMES;
+        for (Cached entry : CACHE.values()) {
+            BlockEntity entity = entry.entity;
+            if (entity == null || entry.lastVisibleFrame < cutoff)
                 continue;
-            BlockState state = entity.getBlockState();
-            if (!(state.getBlock() instanceof EntityBlock entityBlock))
+
+            if (!entry.tickerResolved) {
+                entry.tickerResolved = true;
+                BlockState state = entity.getBlockState();
+                if (state.getBlock() instanceof EntityBlock entityBlock) {
+                    try {
+                        @SuppressWarnings("unchecked")
+                        BlockEntityTicker<BlockEntity> t = (BlockEntityTicker<BlockEntity>) entityBlock
+                                .getTicker(mc.level, state, entity.getType());
+                        entry.ticker = t;
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+            if (entry.ticker == null)
                 continue;
 
             try {
-                @SuppressWarnings("unchecked")
-                BlockEntityTicker<BlockEntity> ticker = (BlockEntityTicker<BlockEntity>) entityBlock
-                        .getTicker(mc.level, state, entity.getType());
-                if (ticker != null)
-                    ticker.tick(mc.level, entity.getBlockPos(), state, entity);
+                entry.ticker.tick(mc.level, entity.getBlockPos(), entity.getBlockState(), entity);
             } catch (Throwable ignored) {
             }
         }
@@ -171,19 +214,34 @@ public final class HologramBlockEntities {
     public static void prune(Set<String> activeIds) {
         if (CACHE.isEmpty())
             return;
-        CACHE.keySet().removeIf(key -> {
+        CACHE.entrySet().removeIf(entry -> {
+            String key = entry.getKey();
             int sep = key.indexOf("#layer");
             String ownerId = sep >= 0 ? key.substring(0, sep) : key;
-            return !activeIds.contains(ownerId);
+            if (!activeIds.contains(ownerId)) {
+                if (entry.getValue().entity != null)
+                    BY_ENTITY.remove(entry.getValue().entity);
+                return true;
+            }
+            return false;
         });
     }
 
     public static void clear() {
         CACHE.clear();
+        BY_ENTITY.clear();
     }
 
     static void removeStructureLayer(String key) {
-        CACHE.keySet().removeIf(entry -> entry.startsWith(key + "#p"));
+        String prefix = key + "#p";
+        CACHE.entrySet().removeIf(entry -> {
+            if (entry.getKey().startsWith(prefix)) {
+                if (entry.getValue().entity != null)
+                    BY_ENTITY.remove(entry.getValue().entity);
+                return true;
+            }
+            return false;
+        });
     }
 
     private HologramBlockEntities() {

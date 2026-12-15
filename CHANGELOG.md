@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.125.0
+
+- **Faster hologram rendering (client):**
+  - Stopped flushing the shared world buffer when no holograms drew, avoiding wasted mid-frame flushes under Iris shaders.
+  - Added per-block-entity distance (`getViewDistance`) and frustum culling inside block and structure holograms.
+  - Added conservative solid-wall occlusion culling for holograms behind full opaque blocks more than 8 blocks away (glass, water, fences, and slabs never occlude).
+  - Paused 20 Hz client ticking for hologram block entities that are off-screen or occluded, and cached their tickers.
+
 ## 1.124.0
 
 - **Redesigned Tab performance overlay and Mini-HUD.** Now uses a sleek Obsidian Glass style with calm neutral numbers (reserving green/amber/red for status badges, bars, area-filled sparklines, and actual warnings).

@@ -67,12 +67,27 @@ public final class HologramRenderer {
     private static final Quaternionf TMP_QUAT = new Quaternionf();
     private static final Vector3f TMP_V1 = new Vector3f();
     private static final Vector3f TMP_V2 = new Vector3f();
+    private static final Vector3f TMP_BE_POS = new Vector3f();
     private static final Matrix4f TMP_MAT = new Matrix4f();
     private static final float[] TMP_RGB = new float[3];
     private static final int[] TMP_IMAGE_TIME_MS = new int[1];
     private static final BlockPos.MutableBlockPos TMP_POS = new BlockPos.MutableBlockPos();
+    private static final BlockPos.MutableBlockPos TMP_OCC_POS = new BlockPos.MutableBlockPos();
     private static final HologramAnim.EvalResult GROUP_EVAL = new HologramAnim.EvalResult();
     private static final HologramAnim.EvalResult LAYER_EVAL = new HologramAnim.EvalResult();
+
+    private static final class OcclusionEntry {
+        boolean occluded;
+        long checkedFrame;
+        double camX, camY, camZ;
+    }
+
+    private static final java.util.Map<String, OcclusionEntry> OCCLUSION_CACHE = new java.util.HashMap<>();
+    @Nullable
+    private static net.minecraft.client.multiplayer.ClientLevel lastOcclusionLevel;
+    private static long renderFrameCounter;
+    @Nullable
+    private static net.minecraft.client.renderer.culling.Frustum activeFrustum;
 
     private static int lastDrawn;
     private static int drawnBlockEntities;
@@ -216,6 +231,14 @@ public final class HologramRenderer {
             return;
 
         HologramTriggers.beginFrame();
+        HologramBlockEntities.beginRenderFrame();
+        renderFrameCounter++;
+        if (mc.level != lastOcclusionLevel) {
+            OCCLUSION_CACHE.clear();
+            lastOcclusionLevel = mc.level;
+        } else if (OCCLUSION_CACHE.size() > 512) {
+            OCCLUSION_CACHE.clear();
+        }
 
         PoseStack pose = event.getPoseStack();
         MultiBufferSource.BufferSource buffer = mc.renderBuffers().bufferSource();
@@ -239,53 +262,62 @@ public final class HologramRenderer {
         java.util.UUID playerUuid = mc.player != null ? mc.player.getUUID() : null;
         int drawn = 0;
         drawnBlockEntities = 0;
-        for (int i = 0; i < metas.length; i++) {
-            HologramClient.SpecMeta meta = metas[i];
-            HologramSpec spec = meta.spec;
-            if (!spec.enabled() || spec.layers().isEmpty())
-                continue;
-            if (firstPerson && playerUuid != null && spec.attach() != null && spec.attach().hideFirstPerson()
-                    && spec.attach().playerUuid().equals(playerUuid))
-                continue;
-
-            float size = meta.sizeFactor;
-            double cap = HologramRange.allowed(spec.renderDistance(), size, globalCap, growth);
-            AABB cullBox;
-            AABB frustumBox;
-            boolean hasPath = meta.hasPath;
-            if (!meta.dynamicBox) {
-                cullBox = meta.staticCullBox();
-                frustumBox = meta.staticFrustumBox();
-            } else {
-                cullBox = spec.cullBox(mc.level, partial);
-                if (cullBox == null)
+        activeFrustum = frustum;
+        try {
+            for (int i = 0; i < metas.length; i++) {
+                HologramClient.SpecMeta meta = metas[i];
+                HologramSpec spec = meta.spec;
+                if (!spec.enabled() || spec.layers().isEmpty())
                     continue;
-                if (hasPath)
-                    cullBox = spec.path().expand(cullBox);
-                frustumBox = cullBox;
-                if (spec.timeline() != null) {
-                    float pad = HologramTimelineEval.cullPad(spec.timeline()) * Math.max(1.0F, spec.scale());
-                    float ks = HologramTimelineEval.maxKeyedScale(spec.timeline());
-                    if (ks > 1.0F)
-                        pad += (float) Math.max(cullBox.getXsize(), Math.max(cullBox.getYsize(), cullBox.getZsize())) * (ks - 1.0F);
-                    if (pad > 0.0F)
-                        frustumBox = cullBox.inflate(pad);
+                if (firstPerson && playerUuid != null && spec.attach() != null && spec.attach().hideFirstPerson()
+                        && spec.attach().playerUuid().equals(playerUuid))
+                    continue;
+
+                float size = meta.sizeFactor;
+                double cap = HologramRange.allowed(spec.renderDistance(), size, globalCap, growth);
+                AABB cullBox;
+                AABB frustumBox;
+                boolean hasPath = meta.hasPath;
+                if (!meta.dynamicBox) {
+                    cullBox = meta.staticCullBox();
+                    frustumBox = meta.staticFrustumBox();
+                } else {
+                    cullBox = spec.cullBox(mc.level, partial);
+                    if (cullBox == null)
+                        continue;
+                    if (hasPath)
+                        cullBox = spec.path().expand(cullBox);
+                    frustumBox = cullBox;
+                    if (spec.timeline() != null) {
+                        float pad = HologramTimelineEval.cullPad(spec.timeline()) * Math.max(1.0F, spec.scale());
+                        float ks = HologramTimelineEval.maxKeyedScale(spec.timeline());
+                        if (ks > 1.0F)
+                            pad += (float) Math.max(cullBox.getXsize(), Math.max(cullBox.getYsize(), cullBox.getZsize())) * (ks - 1.0F);
+                        if (pad > 0.0F)
+                            frustumBox = cullBox.inflate(pad);
+                    }
                 }
+                // A skybox can span a long tunnel at 1x scale. Use its full bounds, as for path extents.
+                double distSq = hasPath || meta.hasSkybox ? distSqToBox(camera, cullBox) : HologramRange.distSq(camera, cullBox, size);
+                if (distSq > cap * cap)
+                    continue;
+
+                if (frustum != null && !frustum.isVisible(frustumBox))
+                    continue;
+
+                float appear = HologramClient.appearProgress(spec.id());
+                if (appear <= 0.01F)
+                    continue;
+
+                if (spec != preview && spec != hovered && !hasPath && !meta.hasSkybox
+                        && isOccluded(mc.level, camera, spec.id(), cullBox, distSq))
+                    continue;
+
+                drawInternal(pose, draw, spec, meta, seconds, camera, partial, appear, mc);
+                drawn++;
             }
-            // A skybox can span a long tunnel at 1x scale. Use its full bounds, as for path extents.
-            double distSq = hasPath || meta.hasSkybox ? distSqToBox(camera, cullBox) : HologramRange.distSq(camera, cullBox, size);
-            if (distSq > cap * cap)
-                continue;
-
-            if (frustum != null && !frustum.isVisible(frustumBox))
-                continue;
-
-            float appear = HologramClient.appearProgress(spec.id());
-            if (appear <= 0.01F)
-                continue;
-
-            drawInternal(pose, draw, spec, meta, seconds, camera, partial, appear, mc);
-            drawn++;
+        } finally {
+            activeFrustum = null;
         }
         lastDrawn = drawn;
 
@@ -301,12 +333,19 @@ public final class HologramRenderer {
             hoverGroup = null;
         }
 
-        if (preview != null && HologramClient.previewAnchored())
+        boolean drewPreview = false;
+        if (preview != null && HologramClient.previewAnchored()) {
             drawAnchoredPreview(pose, draw, preview, seconds, camera, mc, partial);
-        else if (preview != null && preview.path() != null && !preview.path().points().isEmpty())
+            drewPreview = true;
+        } else if (preview != null && preview.path() != null && !preview.path().points().isEmpty()) {
             drawPathOverlay(pose, buffer, preview, camera);
+            drewPreview = true;
+        }
 
-        buffer.endBatch();
+        // Only flush the shared buffer when we actually wrote into it; unconditional endBatch() forces
+        // Iris's FullyBufferedMultiBufferSource to flush the whole world mid-frame even when nothing drew.
+        if (drawn > 0 || outlined != null || drewPreview)
+            buffer.endBatch();
     }
 
     private static void drawAnchoredPreview(PoseStack pose, MultiBufferSource buffer, HologramSpec spec,
@@ -820,16 +859,19 @@ public final class HologramRenderer {
                                 : ClippingBuffer.begin(out, pose.last().pose(), crop,
                                         0.0F, 0.0F, 0.0F, 1.0F, 1.0F, 1.0F, false);
                     }
+                    float maxAxisScale = Math.max(sx, Math.max(sy, sz)) * Math.max(1.0F, spec.scale());
                     try {
-                        if (immersiveFurniture) {
+                        if (immersiveFurniture && shouldRenderBlockEntity(pose, 0.5F, 0.5F, 0.5F, maxAxisScale, 64)) {
                             dev.watdafawx.foxstweaks.client.compat.ImmersiveFurnitureClientCompat.render(
                                     state, be, layer.data(), pose, dynOut, light);
+                            HologramBlockEntities.markVisible(be);
                             drawnBlockEntities++;
                         }
                         if (hasFluid)
                             HologramStructureMesh.renderSingleFluid(state, fluid, pose, dynOut, light, spec.pos());
-                        if (ber != null) {
+                        if (ber != null && shouldRenderBlockEntity(pose, 0.5F, 0.5F, 0.5F, maxAxisScale, ber.getViewDistance())) {
                             renderBlockEntity(pose, dynOut, be, ber, partialTick, light);
+                            HologramBlockEntities.markVisible(be);
                             drawnBlockEntities++;
                         }
                     } finally {
@@ -928,27 +970,40 @@ public final class HologramRenderer {
                             ? ClippingBuffer.begin(out, pose.last().pose(), crop,
                                     (float) -halfW, 0.0F, (float) -halfD, (float) halfW, sizeY, (float) halfD, false)
                             : out;
+                    float maxAxisScale = Math.max(sx, Math.max(sy, sz)) * Math.max(1.0F, spec.scale());
                     try {
                         for (int i = 0, bn = bes.size(); i < bn; i++) {
                             HologramStructureMesh.BeSlot slot = bes.get(i);
-                            BlockEntity be = HologramBlockEntities.getByKey(
-                                    slot.cacheKey(), slot.worldPos(), slot.state(), slot.data());
+                            float localX = (float) (slot.x() - halfW);
+                            float localY = slot.y();
+                            float localZ = (float) (slot.z() - halfD);
                             if (HAS_IMMERSIVE_FURNITURE
                                     && dev.watdafawx.foxstweaks.client.compat.ImmersiveFurnitureClientCompat.isFurniture(slot.state())) {
+                                if (!shouldRenderBlockEntity(pose, localX + 0.5F, localY + 0.5F, localZ + 0.5F, maxAxisScale, 64))
+                                    continue;
+                                BlockEntity be = HologramBlockEntities.getByKey(
+                                        slot.cacheKey(), slot.worldPos(), slot.state(), slot.data());
                                 pose.pushPose();
-                                pose.translate(slot.x() - halfW, slot.y(), slot.z() - halfD);
+                                pose.translate(localX, localY, localZ);
                                 dev.watdafawx.foxstweaks.client.compat.ImmersiveFurnitureClientCompat.render(
                                         slot.state(), be, slot.data(), pose, beOut, light);
+                                HologramBlockEntities.markVisible(be);
                                 drawnBlockEntities++;
                                 pose.popPose();
                                 continue;
                             }
+                            BlockEntity be = HologramBlockEntities.getByKey(
+                                    slot.cacheKey(), slot.worldPos(), slot.state(), slot.data());
                             var ber = be == null ? null : HologramBlockEntities.renderer(be);
                             if (ber == null)
                                 continue;
+                            if (!shouldRenderBlockEntity(pose, localX + 0.5F, localY + 0.5F, localZ + 0.5F,
+                                    maxAxisScale, ber.getViewDistance()))
+                                continue;
                             pose.pushPose();
-                            pose.translate(slot.x() - halfW, slot.y(), slot.z() - halfD);
+                            pose.translate(localX, localY, localZ);
                             renderBlockEntity(pose, beOut, be, ber, partialTick, light);
+                            HologramBlockEntities.markVisible(be);
                             drawnBlockEntities++;
                             pose.popPose();
                         }
@@ -1271,6 +1326,133 @@ public final class HologramRenderer {
         } finally {
             renderingBlockEntity = prev;
         }
+    }
+
+    /**
+     * Per-BE distance and frustum check using the current camera-relative pose matrix.
+     * Skipped in GUI / anchored previews where {@link #activeFrustum} is null.
+     */
+    private static boolean shouldRenderBlockEntity(PoseStack pose, float localX, float localY, float localZ,
+                                                   float maxAxisScale, int viewDistance) {
+        if (activeFrustum == null)
+            return true;
+        pose.last().pose().transformPosition(localX, localY, localZ, TMP_BE_POS);
+        double maxDist = Math.max(8, viewDistance) * Math.max(1.0F, maxAxisScale);
+        if (TMP_BE_POS.lengthSquared() > maxDist * maxDist)
+            return false;
+        double wx = lastCamera.x + TMP_BE_POS.x;
+        double wy = lastCamera.y + TMP_BE_POS.y;
+        double wz = lastCamera.z + TMP_BE_POS.z;
+        double r = Math.max(1.0, maxAxisScale * 0.85);
+        return activeFrustum.isVisible(new AABB(wx - r, wy - r, wz - r, wx + r, wy + r, wz + r));
+    }
+
+    /**
+     * Conservative solid-wall occlusion test for holograms at least 8 blocks away.
+     * Only treats full opaque cubes ({@code isSolidRender && canOcclude}) as occluders so glass,
+     * water, fences, slabs, and leaves never hide a hologram. Cached per id and staggered across frames.
+     */
+    private static boolean isOccluded(net.minecraft.client.multiplayer.ClientLevel level, Vec3 camera,
+                                      String specId, AABB box, double distSq) {
+        if (distSq <= 64.0)
+            return false;
+        if (box.getXsize() > 16.0 || box.getYsize() > 16.0 || box.getZsize() > 16.0)
+            return false;
+
+        OcclusionEntry entry = OCCLUSION_CACHE.get(specId);
+        if (entry != null) {
+            double dx = camera.x - entry.camX;
+            double dy = camera.y - entry.camY;
+            double dz = camera.z - entry.camZ;
+            long age = renderFrameCounter - entry.checkedFrame;
+            if (dx * dx + dy * dy + dz * dz < 0.1225 && age < 8L)
+                return entry.occluded;
+            if (age < 4L && ((renderFrameCounter + specId.hashCode()) & 3L) != 0L)
+                return entry.occluded;
+        } else {
+            entry = new OcclusionEntry();
+            OCCLUSION_CACHE.put(specId, entry);
+        }
+
+        double cx = (box.minX + box.maxX) * 0.5;
+        double cy = (box.minY + box.maxY) * 0.5;
+        double cz = (box.minZ + box.maxZ) * 0.5;
+
+        // Fast path: if center is unobstructed, hologram is visible immediately.
+        boolean occ = rayBlockedBySolid(level, camera.x, camera.y, camera.z, cx, cy, cz);
+        if (occ) {
+            // Check 6 face centers inflated slightly so a hologram peeking around a wall stays visible.
+            double pad = 0.15;
+            occ = rayBlockedBySolid(level, camera.x, camera.y, camera.z, box.minX - pad, cy, cz)
+                    && rayBlockedBySolid(level, camera.x, camera.y, camera.z, box.maxX + pad, cy, cz)
+                    && rayBlockedBySolid(level, camera.x, camera.y, camera.z, cx, box.minY - pad, cz)
+                    && rayBlockedBySolid(level, camera.x, camera.y, camera.z, cx, box.maxY + pad, cz)
+                    && rayBlockedBySolid(level, camera.x, camera.y, camera.z, cx, cy, box.minZ - pad)
+                    && rayBlockedBySolid(level, camera.x, camera.y, camera.z, cx, cy, box.maxZ + pad);
+        }
+
+        entry.occluded = occ;
+        entry.checkedFrame = renderFrameCounter;
+        entry.camX = camera.x;
+        entry.camY = camera.y;
+        entry.camZ = camera.z;
+        return occ;
+    }
+
+    /** Zero-allocation voxel DDA ray test against full opaque cubes only. */
+    private static boolean rayBlockedBySolid(net.minecraft.client.multiplayer.ClientLevel level,
+                                             double x0, double y0, double z0,
+                                             double x1, double y1, double z1) {
+        int ix = Mth.floor(x0), iy = Mth.floor(y0), iz = Mth.floor(z0);
+        int tx = Mth.floor(x1), ty = Mth.floor(y1), tz = Mth.floor(z1);
+        if (ix == tx && iy == ty && iz == tz)
+            return false;
+
+        double dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
+        int stepX = dx > 0 ? 1 : (dx < 0 ? -1 : 0);
+        int stepY = dy > 0 ? 1 : (dy < 0 ? -1 : 0);
+        int stepZ = dz > 0 ? 1 : (dz < 0 ? -1 : 0);
+
+        double tDeltaX = stepX == 0 ? Double.POSITIVE_INFINITY : Math.abs(1.0 / dx);
+        double tDeltaY = stepY == 0 ? Double.POSITIVE_INFINITY : Math.abs(1.0 / dy);
+        double tDeltaZ = stepZ == 0 ? Double.POSITIVE_INFINITY : Math.abs(1.0 / dz);
+
+        double tMaxX = stepX == 0 ? Double.POSITIVE_INFINITY
+                : ((stepX > 0 ? (ix + 1.0 - x0) : (x0 - ix)) * tDeltaX);
+        double tMaxY = stepY == 0 ? Double.POSITIVE_INFINITY
+                : ((stepY > 0 ? (iy + 1.0 - y0) : (y0 - iy)) * tDeltaY);
+        double tMaxZ = stepZ == 0 ? Double.POSITIVE_INFINITY
+                : ((stepZ > 0 ? (iz + 1.0 - z0) : (z0 - iz)) * tDeltaZ);
+
+        BlockPos.MutableBlockPos pos = TMP_OCC_POS;
+        for (int steps = 0; steps < 192; steps++) {
+            if (tMaxX < tMaxY) {
+                if (tMaxX < tMaxZ) {
+                    ix += stepX;
+                    tMaxX += tDeltaX;
+                } else {
+                    iz += stepZ;
+                    tMaxZ += tDeltaZ;
+                }
+            } else {
+                if (tMaxY < tMaxZ) {
+                    iy += stepY;
+                    tMaxY += tDeltaY;
+                } else {
+                    iz += stepZ;
+                    tMaxZ += tDeltaZ;
+                }
+            }
+            if (ix == tx && iy == ty && iz == tz)
+                return false;
+            pos.set(ix, iy, iz);
+            if (!level.isLoaded(pos))
+                return false;
+            BlockState st = level.getBlockState(pos);
+            if (!st.isAir() && st.canOcclude() && st.isSolidRender(level, pos))
+                return true;
+        }
+        return false;
     }
 
     /** Part (layer index) or group the editor's mouse is over this frame; the edited hologram outlines it in gold. */
