@@ -7,6 +7,10 @@ import appeng.client.gui.style.PaletteColor;
 import appeng.client.gui.style.ScreenStyle;
 import appeng.client.gui.widgets.ActionButton;
 import appeng.client.gui.widgets.IconButton;
+import appeng.menu.SlotSemantics;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
 import dev.watdafawx.foxstweaks.ae2variant.VariantCrafterMenu;
 import dev.watdafawx.foxstweaks.ae2variant.VariantRegistry;
 import dev.watdafawx.foxstweaks.ae2variant.VariantSource;
@@ -70,6 +74,45 @@ public class VariantCrafterScreen extends AEBaseScreen<VariantCrafterMenu> {
     private static final ResourceLocation STORAGEBUS_TEX =
             ResourceLocation.fromNamespaceAndPath("ae2", "textures/guis/storagebus.png");
 
+    /** Filter-grid index of the slot, or -1 if it is not one of the 63 config slots. */
+    private int filterIndex(Slot slot) {
+        return slot == null ? -1 : menu.getSlots(SlotSemantics.CONFIG).indexOf(slot);
+    }
+
+    /** Shift + right-click on a filled filter slot toggles it between "this block's family" and "its whole mod". */
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button == 1 && Screen.hasShiftDown()) {
+            Slot slot = getSlotUnderMouse();
+            int idx = filterIndex(slot);
+            if (idx >= 0 && slot.hasItem()) {
+                menu.toggleModSlot(idx);
+                return true;
+            }
+        }
+        return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    protected List<Component> getTooltipFromContainerItem(ItemStack stack) {
+        List<Component> lines = super.getTooltipFromContainerItem(stack);
+        Slot slot = getSlotUnderMouse();
+        int idx = filterIndex(slot);
+        if (idx >= 0 && slot.hasItem()) {
+            lines = new ArrayList<>(lines);
+            if (menu.isModSlot(idx)) {
+                String ns = VariantRegistry.namespaceOf(stack.getItem());
+                lines.add(Component.literal("Mod slot: every variant from " + ns).withStyle(ChatFormatting.AQUA));
+                lines.add(Component.literal("Shift + right-click: back to this block's family only")
+                        .withStyle(ChatFormatting.DARK_GRAY));
+            } else {
+                lines.add(Component.literal("Shift + right-click: use every variant from this mod")
+                        .withStyle(ChatFormatting.DARK_GRAY));
+            }
+        }
+        return lines;
+    }
+
     @Override
     protected void updateBeforeRender() {
         super.updateBeforeRender();
@@ -89,6 +132,18 @@ public class VariantCrafterScreen extends AEBaseScreen<VariantCrafterMenu> {
     @Override
     public void drawFG(GuiGraphics guiGraphics, int offsetX, int offsetY, int mouseX, int mouseY) {
         super.drawFG(guiGraphics, offsetX, offsetY, mouseX, mouseY);
+
+        // Mark mod slots: a tinted slot with an "@" in the corner.
+        List<Slot> filterSlots = menu.getSlots(SlotSemantics.CONFIG);
+        for (int i = 0; i < filterSlots.size(); i++) {
+            if (!menu.isModSlot(i)) continue;
+            Slot s = filterSlots.get(i);
+            guiGraphics.pose().pushPose();
+            guiGraphics.pose().translate(0, 0, 300);
+            guiGraphics.fill(s.x, s.y, s.x + 16, s.y + 16, 0x4435B8FF);
+            guiGraphics.drawString(font, "@", s.x + 1, s.y + 1, 0xFF7FE0FF, true);
+            guiGraphics.pose().popPose();
+        }
 
         int mutedColor = style.getColor(PaletteColor.MUTED_TEXT_COLOR).toARGB();
         VariantRegistry.FilterMode mode = menu.getFilterMode();

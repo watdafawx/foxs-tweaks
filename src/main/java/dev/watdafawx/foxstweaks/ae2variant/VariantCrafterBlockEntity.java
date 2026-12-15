@@ -66,6 +66,8 @@ public class VariantCrafterBlockEntity extends AENetworkedBlockEntity
 
     private VariantRegistry.FilterMode filterMode = VariantRegistry.FilterMode.FAMILY_FILTER;
     private int enabledSources = VariantSource.defaultMask();
+    /** Bit i set = filter slot i is a "mod slot": it stands for every variant family of its item's mod. */
+    private long modSlotMask = 0L;
 
     private final List<GenericStack> pendingOutputs = new ArrayList<>();
     private List<IPatternDetails> cachedPatterns = null;
@@ -107,6 +109,7 @@ public class VariantCrafterBlockEntity extends AENetworkedBlockEntity
         CompoundTag tag = new CompoundTag();
         tag.putInt("FilterMode", filterMode.id);
         tag.putInt("EnabledSources", enabledSources);
+        tag.putLong("ModSlots", modSlotMask);
         CompoundTag root = new CompoundTag();
         root.put(SETTINGS_KEY, tag);
         builder.set(DataComponents.CUSTOM_DATA, CustomData.of(root));
@@ -125,6 +128,9 @@ public class VariantCrafterBlockEntity extends AENetworkedBlockEntity
         }
         if (tag.contains("EnabledSources")) {
             enabledSources = tag.getInt("EnabledSources");
+        }
+        if (tag.contains("ModSlots")) {
+            modSlotMask = tag.getLong("ModSlots");
         }
         invalidatePatterns();
         saveChanges();
@@ -145,6 +151,18 @@ public class VariantCrafterBlockEntity extends AENetworkedBlockEntity
 
     public int getEnabledSources() {
         return enabledSources;
+    }
+
+    public long getModSlotMask() {
+        return modSlotMask;
+    }
+
+    /** Turns a filled filter slot into a mod slot (or back). Empty slots are ignored. */
+    public void toggleModSlot(int slot) {
+        if (slot < 0 || slot >= FILTER_SLOTS || filterInv.getKey(slot) == null) return;
+        this.modSlotMask ^= 1L << slot;
+        invalidatePatterns();
+        saveChanges();
     }
 
     public void toggleSource(VariantSource source) {
@@ -171,6 +189,12 @@ public class VariantCrafterBlockEntity extends AENetworkedBlockEntity
     }
 
     private void onFilterChanged() {
+        // A slot that was emptied can no longer be a mod slot.
+        for (int i = 0; i < FILTER_SLOTS; i++) {
+            if ((modSlotMask & (1L << i)) != 0 && filterInv.getKey(i) == null) {
+                modSlotMask &= ~(1L << i);
+            }
+        }
         invalidatePatterns();
         saveChanges();
     }
@@ -207,14 +231,16 @@ public class VariantCrafterBlockEntity extends AENetworkedBlockEntity
             return cached;
         }
 
-        Set<Item> filterItems = collectFilterItems();
+        Set<Item> filterItems = new HashSet<>();
+        Set<String> filterNamespaces = new HashSet<>();
+        collectFilter(filterItems, filterNamespaces);
         // Stock is read in every mode: patterns list stocked substitutes as extra inputs, so AE2 can use a
         // variant that is in storage when the canonical base block is not.
         Set<Item> stockItems = collectStockItems();
         lastStockHash = stockItems.hashCode();
 
         List<VariantRegistry.VariantConversion> conversions =
-                VariantRegistry.query(level, enabledSources, filterMode, filterItems, stockItems);
+                VariantRegistry.query(level, enabledSources, filterMode, filterItems, filterNamespaces, stockItems);
 
         Item defIcon = Ae2VariantIntegration.BLOCK_ITEM.get();
         List<IPatternDetails> patterns = new ArrayList<>(conversions.size());
@@ -225,15 +251,18 @@ public class VariantCrafterBlockEntity extends AENetworkedBlockEntity
         return patterns;
     }
 
-    private Set<Item> collectFilterItems() {
-        Set<Item> items = new HashSet<>();
+    /** Splits the grid: plain slots give items (their families), mod slots give mod ids (all families). */
+    private void collectFilter(Set<Item> items, Set<String> namespaces) {
         for (int i = 0; i < filterInv.size(); i++) {
             AEKey key = filterInv.getKey(i);
             if (key instanceof AEItemKey itemKey) {
-                items.add(itemKey.getItem());
+                if ((modSlotMask & (1L << i)) != 0) {
+                    namespaces.add(VariantRegistry.namespaceOf(itemKey.getItem()));
+                } else {
+                    items.add(itemKey.getItem());
+                }
             }
         }
-        return items;
     }
 
     private Set<Item> collectStockItems() {
@@ -329,6 +358,7 @@ public class VariantCrafterBlockEntity extends AENetworkedBlockEntity
         super.saveAdditional(data, registries);
         data.putInt("FilterMode", filterMode.id);
         data.putInt("EnabledSources", enabledSources);
+        data.putLong("ModSlots", modSlotMask);
         filterInv.writeToChildTag(data, "FilterInv", registries);
 
         if (!pendingOutputs.isEmpty()) {
@@ -351,6 +381,7 @@ public class VariantCrafterBlockEntity extends AENetworkedBlockEntity
             enabledSources = data.getInt("EnabledSources");
         }
         filterInv.readFromChildTag(data, "FilterInv", registries);
+        modSlotMask = data.contains("ModSlots") ? data.getLong("ModSlots") : 0L;
 
         pendingOutputs.clear();
         if (data.contains("PendingOutputs", Tag.TAG_LIST)) {

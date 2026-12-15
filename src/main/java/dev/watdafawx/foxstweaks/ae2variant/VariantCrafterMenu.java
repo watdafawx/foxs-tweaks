@@ -15,6 +15,7 @@ public class VariantCrafterMenu extends AEBaseMenu {
     private static final String ACTION_CYCLE_MODE = "cycleMode";
     private static final String ACTION_TOGGLE_SOURCE = "toggleSource";
     private static final String ACTION_CLEAR = "clearFilters";
+    private static final String ACTION_TOGGLE_MOD_SLOT = "toggleModSlot";
 
     private final VariantCrafterBlockEntity host;
 
@@ -36,6 +37,8 @@ public class VariantCrafterMenu extends AEBaseMenu {
     public int stonecutterCount = 0;
     @GuiSync(8)
     public int betterBlockzCount = 0;
+    @GuiSync(9)
+    public long modSlotMask = 0L;
 
     public VariantCrafterMenu(int id, Inventory playerInventory, VariantCrafterBlockEntity host) {
         super(Ae2VariantIntegration.MENU_TYPE.get(), id, playerInventory, host);
@@ -50,6 +53,7 @@ public class VariantCrafterMenu extends AEBaseMenu {
         registerClientAction(ACTION_CYCLE_MODE, this::cycleMode);
         registerClientAction(ACTION_TOGGLE_SOURCE, Integer.class, this::toggleSource);
         registerClientAction(ACTION_CLEAR, this::clearFilters);
+        registerClientAction(ACTION_TOGGLE_MOD_SLOT, Integer.class, this::toggleModSlot);
     }
 
     @Override
@@ -57,6 +61,7 @@ public class VariantCrafterMenu extends AEBaseMenu {
         if (isServerSide()) {
             filterModeId = host.getFilterMode().id;
             enabledSources = host.getEnabledSources();
+            modSlotMask = host.getModSlotMask();
             activePatternCount = host.getActivePatternCount();
             Level lvl = host.getLevel();
             if (lvl != null) {
@@ -105,6 +110,18 @@ public class VariantCrafterMenu extends AEBaseMenu {
             return;
         }
         host.toggleSource(VariantSource.byIndex(sourceIndex));
+    }
+
+    public boolean isModSlot(int filterSlot) {
+        return filterSlot >= 0 && filterSlot < 64 && (modSlotMask & (1L << filterSlot)) != 0;
+    }
+
+    public void toggleModSlot(int filterSlot) {
+        if (isClientSide()) {
+            sendClientAction(ACTION_TOGGLE_MOD_SLOT, filterSlot);
+            return;
+        }
+        host.toggleModSlot(filterSlot);
     }
 
     public void clearFilters() {

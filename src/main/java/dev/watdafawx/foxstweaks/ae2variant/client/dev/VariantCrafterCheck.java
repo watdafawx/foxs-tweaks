@@ -303,6 +303,8 @@ public final class VariantCrafterCheck {
         add(10, () -> onServer(p -> {
             VariantCrafterBlockEntity be = (VariantCrafterBlockEntity) p.serverLevel().getBlockEntity(CRAFTER_POS);
             if (be != null) {
+                // Slot 3 holds a BetterBlockZ block: make it a mod slot so the screenshots show the "@" marker.
+                if (be.getFilterInventory().getKey(3) != null) be.toggleModSlot(3);
                 MenuOpener.open(Ae2VariantIntegration.MENU_TYPE.get(), p, MenuLocators.forBlockEntity(be));
             }
             return null;
@@ -329,6 +331,25 @@ public final class VariantCrafterCheck {
             }
         });
         add(15, () -> snap("variant-04-gui-all.png"));
+
+        // 6b. Mod slot: Family Filter with only slot 3 flagged must expose every BetterBlockZ family, not just one.
+        add(5, () -> onServer(p -> {
+            ServerLevel level = p.serverLevel();
+            VariantCrafterBlockEntity be = (VariantCrafterBlockEntity) level.getBlockEntity(CRAFTER_POS);
+            if (be == null) return null;
+            check("slot 3 is flagged as a mod slot", (be.getModSlotMask() & (1L << 3)) != 0,
+                    "mask=" + be.getModSlotMask());
+            int expected = VariantRegistry.getSourceCount(level, VariantSource.BETTERBLOCKZ);
+            int mod = VariantRegistry.query(level, VariantSource.BETTERBLOCKZ.bit(),
+                    VariantRegistry.FilterMode.FAMILY_FILTER, Set.of(), Set.of("betterblockz"), Set.of()).size();
+            check("mod slot exposes every BetterBlockZ conversion", mod == expected && expected > 0,
+                    "mod=" + mod + " expected=" + expected);
+            int family = VariantRegistry.query(level, VariantSource.BETTERBLOCKZ.bit(),
+                    VariantRegistry.FilterMode.FAMILY_FILTER, Set.of(findItem(BBZ_FILTER)), Set.of()).size();
+            check("a plain slot exposes only its own family", family > 0 && family < mod,
+                    "family=" + family + " mod=" + mod);
+            return null;
+        }));
 
         // 7. Moving the block: the dropped item must carry the filter grid, mode and sources, and a freshly
         // placed block must restore them (AE2 applies the item's components on placement via importSettings).
@@ -361,6 +382,8 @@ public final class VariantCrafterCheck {
                     copy.getFilterMode().id + " vs " + srcMode);
             check("placed copy restores enabled sources", copy.getEnabledSources() == srcSources,
                     copy.getEnabledSources() + " vs " + srcSources);
+            check("placed copy restores mod slots", copy.getModSlotMask() == src.getModSlotMask(),
+                    copy.getModSlotMask() + " vs " + src.getModSlotMask());
             for (int i = 0; i < 4; i++) {
                 var want = src.getFilterInventory().getKey(i);
                 var got = copy.getFilterInventory().getKey(i);

@@ -129,6 +129,7 @@ Two survival-craftable terraforming tools with live side-docked no-dim GUIs, `+2
 A single AE2 machine (`foxstweaks:me_variant_crafter`, 1 channel) that exposes block-variant conversions directly to ME autocrafting with **zero pattern encoding** and **zero external pattern providers**.
 
 - **Automatic mod discovery (no hard deps):** Chipped, Rechiseled (including Rechiseled:AE2 / Create / Chipped), Chisel Reborn, Factory Blocks, BetterBlockZ, optional vanilla Stonecutter, plus configurable `ae2VariantCustomTags`.
+- **Mod slots:** Shift + right-click a filter slot to make it stand for every variant from that block's mod.
 - **Three exposure modes:** **Family Filter** (default — 63-slot config grid), **In-Stock Only** (auto-exposes variants of base blocks currently in ME storage), and **All Variants**.
 - **Native AE2 styling:** uses AE2's own `AEBaseScreen` textures & palette, automatically theming with AE2 Darkmode resource packs.
 

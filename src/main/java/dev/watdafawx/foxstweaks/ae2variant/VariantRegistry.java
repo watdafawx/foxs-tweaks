@@ -83,6 +83,8 @@ public final class VariantRegistry {
         final EnumMap<VariantSource, Integer> counts = new EnumMap<>(VariantSource.class);
         final Map<Item, Set<Integer>> itemToGroups = new HashMap<>();
         final Map<Integer, Set<Item>> groupToItems = new HashMap<>();
+        /** Mod id -> every group that has at least one item from that mod (for "mod slots" in the filter). */
+        final Map<String, Set<Integer>> namespaceToGroups = new HashMap<>();
         /** Every item that is a primary input or substitute of some conversion; only these matter as stock. */
         final Set<Item> inputItems = new HashSet<>();
     }
@@ -111,16 +113,36 @@ public final class VariantRegistry {
             FilterMode mode,
             Set<Item> filterItems,
             Set<Item> inStockItems) {
+        return query(level, sourceMask, mode, filterItems, Set.of(), inStockItems);
+    }
+
+    /**
+     * Same as above, plus {@code filterNamespaces}: mod ids whose every variant family is allowed in Family
+     * Filter mode (a "mod slot" in the crafter's grid).
+     */
+    public static List<VariantConversion> query(
+            Level level,
+            int sourceMask,
+            FilterMode mode,
+            Set<Item> filterItems,
+            Set<String> filterNamespaces,
+            Set<Item> inStockItems) {
         Snapshot snap = getOrBuild(level);
 
         Set<Integer> allowedGroups = null;
         if (mode == FilterMode.FAMILY_FILTER) {
-            if (filterItems.isEmpty()) {
+            if (filterItems.isEmpty() && filterNamespaces.isEmpty()) {
                 return List.of();
             }
             allowedGroups = new HashSet<>();
             for (Item item : filterItems) {
                 Set<Integer> groups = snap.itemToGroups.get(item);
+                if (groups != null) {
+                    allowedGroups.addAll(groups);
+                }
+            }
+            for (String ns : filterNamespaces) {
+                Set<Integer> groups = snap.namespaceToGroups.get(ns);
                 if (groups != null) {
                     allowedGroups.addAll(groups);
                 }
@@ -146,6 +168,11 @@ public final class VariantRegistry {
                         }
                         if (source == VariantSource.STONECUTTER) {
                             if (filterItems.contains(conv.primaryInput())) yield true;
+                            if (!filterNamespaces.isEmpty()
+                                    && (filterNamespaces.contains(namespaceOf(conv.primaryInput()))
+                                    || filterNamespaces.contains(namespaceOf(conv.output())))) {
+                                yield true;
+                            }
                             Set<Integer> inGroups = snap.itemToGroups.get(conv.primaryInput());
                             if (inGroups != null && allowedGroups != null) {
                                 for (int g : inGroups) {
@@ -186,6 +213,10 @@ public final class VariantRegistry {
         return out;
     }
 
+    public static String namespaceOf(Item item) {
+        return BuiltInRegistries.ITEM.getKey(item).getNamespace();
+    }
+
     /** Returns how many variants a single filter item unlocks across the enabled sources. */
     public static int countForFilterItem(Level level, int sourceMask, Item item) {
         if (item == null || item == Items.AIR) return 0;
@@ -219,6 +250,13 @@ public final class VariantRegistry {
         loadStonecutter(level, snap);
         loadCustomTags(snap);
 
+        for (Map.Entry<Integer, Set<Item>> e : snap.groupToItems.entrySet()) {
+            for (Item item : e.getValue()) {
+                snap.namespaceToGroups
+                        .computeIfAbsent(BuiltInRegistries.ITEM.getKey(item).getNamespace(), k -> new HashSet<>())
+                        .add(e.getKey());
+            }
+        }
         for (List<VariantConversion> list : snap.bySource.values()) {
             for (VariantConversion conv : list) {
                 snap.inputItems.add(conv.primaryInput());

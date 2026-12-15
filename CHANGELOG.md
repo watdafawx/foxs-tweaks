@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.131.0
+
+- **ME Variant Crafter: mod slots.** Shift + right-click a filled filter slot to turn it into a mod slot (blue tint and an "@"). In Family Filter mode it then stands for every variant family from that item's mod (e.g. one BetterBlockZ block exposes all BetterBlockZ variants), while plain slots still expose only their own block's family. Shift + right-click again to switch back. Mod slots are saved with the block, travel with the dropped item and memory card, and clear themselves when the slot is emptied.
+
 ## 1.130.0
 
 - **ME Variant Crafter keeps its settings when moved.** Breaking or dismantling it now drops an item that carries the filter grid, the filter mode and the source toggles, and placing that item restores them. An AE2 memory card copies them too (previously a moved crafter came back blank). A crafter placed from an item made before this version still starts with defaults.
