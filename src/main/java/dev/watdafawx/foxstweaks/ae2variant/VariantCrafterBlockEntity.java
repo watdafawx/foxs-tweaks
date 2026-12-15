@@ -140,9 +140,7 @@ public class VariantCrafterBlockEntity extends AENetworkedBlockEntity
     public void onMainNodeStateChanged(IGridNodeListener.State reason) {
         super.onMainNodeStateChanged(reason);
         invalidatePatterns();
-        if (filterMode == VariantRegistry.FilterMode.IN_STOCK || !pendingOutputs.isEmpty()) {
-            wakeTicking();
-        }
+        wakeTicking();
     }
 
     @Override
@@ -156,9 +154,10 @@ public class VariantCrafterBlockEntity extends AENetworkedBlockEntity
         }
 
         Set<Item> filterItems = collectFilterItems();
-        Set<Item> stockItems = filterMode == VariantRegistry.FilterMode.IN_STOCK
-                ? collectStockItems()
-                : Collections.emptySet();
+        // Stock is read in every mode: patterns list stocked substitutes as extra inputs, so AE2 can use a
+        // variant that is in storage when the canonical base block is not.
+        Set<Item> stockItems = collectStockItems();
+        lastStockHash = stockItems.hashCode();
 
         List<VariantRegistry.VariantConversion> conversions =
                 VariantRegistry.query(level, enabledSources, filterMode, filterItems, stockItems);
@@ -166,7 +165,7 @@ public class VariantCrafterBlockEntity extends AENetworkedBlockEntity
         Item defIcon = Ae2VariantIntegration.BLOCK_ITEM.get();
         List<IPatternDetails> patterns = new ArrayList<>(conversions.size());
         for (VariantRegistry.VariantConversion conv : conversions) {
-            patterns.add(new VariantPatternDetails(defIcon, conv));
+            patterns.add(new VariantPatternDetails(defIcon, conv, stockItems));
         }
         this.cachedPatterns = patterns;
         return patterns;
@@ -193,7 +192,7 @@ public class VariantCrafterBlockEntity extends AENetworkedBlockEntity
                 items.add(itemKey.getItem());
             }
         }
-        return items;
+        return level == null ? items : VariantRegistry.relevantStock(level, items);
     }
 
     @Override
@@ -227,7 +226,7 @@ public class VariantCrafterBlockEntity extends AENetworkedBlockEntity
 
     @Override
     public TickingRequest getTickingRequest(IGridNode node) {
-        return new TickingRequest(1, 40, pendingOutputs.isEmpty() && filterMode != VariantRegistry.FilterMode.IN_STOCK);
+        return new TickingRequest(1, 40, false);
     }
 
     @Override
@@ -263,16 +262,12 @@ public class VariantCrafterBlockEntity extends AENetworkedBlockEntity
             }
         }
 
-        if (filterMode == VariantRegistry.FilterMode.IN_STOCK) {
-            int hash = collectStockItems().hashCode();
-            if (hash != lastStockHash) {
-                lastStockHash = hash;
-                invalidatePatterns();
-            }
-            return TickRateModulation.SLOWER;
+        int hash = collectStockItems().hashCode();
+        if (hash != lastStockHash) {
+            lastStockHash = hash;
+            invalidatePatterns();
         }
-
-        return TickRateModulation.SLEEP;
+        return TickRateModulation.SLOWER;
     }
 
     @Override

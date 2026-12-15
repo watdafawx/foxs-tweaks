@@ -11,7 +11,9 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -20,9 +22,11 @@ import java.util.Set;
 /**
  * Dynamic AE2 {@link IPatternDetails} representing one block-variant conversion.
  *
- * <p>Primary input is always the group's canonical base block (so AE2 recurses cleanly without
- * cycles), while other items in the same variant group are accepted as substitutes if already
- * present in ME storage.
+ * <p>Primary input is always the group's canonical base block, listed first, and it is the only item AE2
+ * ever tries to craft for this input (nothing outputs it, so AE2 never recurses into other variants).
+ * Other group members that are <em>currently in ME storage</em> are listed after it, because AE2 only
+ * extracts items named in {@link IInput#getPossibleInputs()}. The crafter rebuilds its patterns when
+ * that stocked set changes.
  */
 public final class VariantPatternDetails implements IPatternDetails {
     private static final int MAX_LISTED_SUBS = 48;
@@ -34,8 +38,10 @@ public final class VariantPatternDetails implements IPatternDetails {
     private final int outputCount;
     private final IInput[] inputs;
     private final List<GenericStack> outputs;
+    private final List<GenericStack> possibleKeys;
 
-    public VariantPatternDetails(Item definitionIcon, VariantRegistry.VariantConversion conv) {
+    public VariantPatternDetails(
+            Item definitionIcon, VariantRegistry.VariantConversion conv, Set<Item> stocked) {
         this.primaryInput = AEItemKey.of(conv.primaryInput());
         this.output = AEItemKey.of(conv.output());
         this.inputCount = conv.inputCount();
@@ -55,9 +61,23 @@ public final class VariantPatternDetails implements IPatternDetails {
             validSet.add(AEItemKey.of(sub));
         }
 
-        // Only list the canonical base block in possibleInputs so AE2's crafting calculator
-        // never branches into cyclic sub-crafts across other variants in the same group.
-        GenericStack[] possible = new GenericStack[]{new GenericStack(this.primaryInput, this.inputCount)};
+        // Base first (AE2 crafts only the first listed input); then stocked substitutes, which AE2 can
+        // extract but never crafts, so there are no cyclic sub-crafts across the group. Sorted by id so the
+        // list (and equals/hashCode) is stable between rebuilds.
+        List<Item> stockedSubs = new ArrayList<>();
+        for (Item sub : conv.substitutes()) {
+            if (stocked.contains(sub)) stockedSubs.add(sub);
+        }
+        stockedSubs.sort(Comparator.comparing(i -> BuiltInRegistries.ITEM.getKey(i).toString()));
+        if (stockedSubs.size() > MAX_LISTED_SUBS) {
+            stockedSubs = stockedSubs.subList(0, MAX_LISTED_SUBS);
+        }
+        GenericStack[] possible = new GenericStack[1 + stockedSubs.size()];
+        possible[0] = new GenericStack(this.primaryInput, this.inputCount);
+        for (int i = 0; i < stockedSubs.size(); i++) {
+            possible[i + 1] = new GenericStack(AEItemKey.of(stockedSubs.get(i)), this.inputCount);
+        }
+        this.possibleKeys = List.of(possible);
 
         this.inputs = new IInput[]{new VariantInput(possible, this.inputCount, validSet)};
         this.outputs = Collections.singletonList(new GenericStack(this.output, this.outputCount));
@@ -85,12 +105,13 @@ public final class VariantPatternDetails implements IPatternDetails {
         return inputCount == other.inputCount
                 && outputCount == other.outputCount
                 && Objects.equals(primaryInput, other.primaryInput)
-                && Objects.equals(output, other.output);
+                && Objects.equals(output, other.output)
+                && Objects.equals(possibleKeys, other.possibleKeys);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(primaryInput, output, inputCount, outputCount);
+        return Objects.hash(primaryInput, output, inputCount, outputCount, possibleKeys);
     }
 
     private record VariantInput(

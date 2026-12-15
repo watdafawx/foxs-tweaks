@@ -83,6 +83,8 @@ public final class VariantRegistry {
         final EnumMap<VariantSource, Integer> counts = new EnumMap<>(VariantSource.class);
         final Map<Item, Set<Integer>> itemToGroups = new HashMap<>();
         final Map<Integer, Set<Item>> groupToItems = new HashMap<>();
+        /** Every item that is a primary input or substitute of some conversion; only these matter as stock. */
+        final Set<Item> inputItems = new HashSet<>();
     }
 
     private static volatile Snapshot cached;
@@ -171,6 +173,19 @@ public final class VariantRegistry {
         return new ArrayList<>(byOutput.values());
     }
 
+    /**
+     * Narrows a set of stocked items to those that can feed some conversion. Keeps the set the crafter
+     * hashes for change detection small, so unrelated ME traffic never rebuilds its patterns.
+     */
+    public static Set<Item> relevantStock(Level level, Set<Item> stocked) {
+        Set<Item> inputs = getOrBuild(level).inputItems;
+        Set<Item> out = new HashSet<>();
+        for (Item item : stocked) {
+            if (inputs.contains(item)) out.add(item);
+        }
+        return out;
+    }
+
     /** Returns how many variants a single filter item unlocks across the enabled sources. */
     public static int countForFilterItem(Level level, int sourceMask, Item item) {
         if (item == null || item == Items.AIR) return 0;
@@ -203,6 +218,13 @@ public final class VariantRegistry {
         loadBetterBlockz(level, snap);
         loadStonecutter(level, snap);
         loadCustomTags(snap);
+
+        for (List<VariantConversion> list : snap.bySource.values()) {
+            for (VariantConversion conv : list) {
+                snap.inputItems.add(conv.primaryInput());
+                snap.inputItems.addAll(conv.substitutes());
+            }
+        }
 
         StringBuilder summary = new StringBuilder("ME Variant Crafter indexed:");
         for (VariantSource s : VariantSource.values()) {

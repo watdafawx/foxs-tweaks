@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.129.0
+
+- **ME Variant Crafter: stocked variants now substitute for the base block (all sources).** Patterns always took the family's canonical base block (e.g. `ambercore_blockz_0`) as input, so a network holding only other variants could not convert them. Each pattern now also lists the family members currently in ME storage as accepted inputs, after the base, and the crafter rebuilds its patterns when that stocked set changes (it now watches stock in every mode, not only In-Stock). Variants are still never crafted from each other, so there are no crafting cycles.
+
 ## 1.128.0
 
 - **ME Variant Crafter: BetterBlockZ support.** New toggle (on by default) that turns each BetterBlockZ block family (e.g. `ambercore_blockz_0..N`, Zoea, Reactor, CyberLight bars) into one equivalence group, built from its 1:1 stonecutting recipes. Any texture variant can be crafted from any other in stock, not only through the `_0` hub. Needs no BetterBlockZ dependency; BetterBlockZ recipes no longer appear under the Stonecutter toggle when it is installed.

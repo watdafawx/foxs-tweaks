@@ -79,9 +79,10 @@ public final class VariantCrafterCheck {
     private static final BlockPos CPU_STORAGE_POS = ORIGIN.offset(-1, 0, 0);
     private static final BlockPos CPU_ACCEL_POS = ORIGIN.offset(-1, 1, 0);
 
-    // Patterns always take the family's canonical base (_0) as input, so that is what gets stocked; the filter
-    // slot holds a sibling (_5) to prove a family resolves from any member.
-    private static final String BBZ_STOCK = "betterblockz:ambercore_blockz_0";
+    // The family's canonical base (_0) is deliberately NOT stocked: _7 is, and _5 (the filter slot and the craft
+    // target) is made from it, proving a stocked sibling substitutes for the base and the family resolves
+    // from any member.
+    private static final String BBZ_STOCK = "betterblockz:ambercore_blockz_7";
     private static final String BBZ_FILTER = "betterblockz:ambercore_blockz_5";
 
     private record Step(int waitTicks, Runnable run) {
@@ -203,7 +204,8 @@ public final class VariantCrafterCheck {
                         || (conv.source() == VariantSource.RECHISELED && "rechiseled".equals(ns))
                         || (conv.source() == VariantSource.CHISEL && "chisel".equals(ns))
                         || (conv.source() == VariantSource.FACTORY_BLOCKS && "factory_blocks".equals(ns))
-                        || (conv.source() == VariantSource.BETTERBLOCKZ && "betterblockz".equals(ns))) {
+                        || (conv.source() == VariantSource.BETTERBLOCKZ
+                                && conv.output() == findItem(BBZ_FILTER))) {
                     CRAFT_TARGETS.put(conv.source(), conv.output());
                 }
             }
@@ -213,10 +215,14 @@ public final class VariantCrafterCheck {
                 if (conv.source() == VariantSource.CHIPPED
                         || conv.source() == VariantSource.RECHISELED
                         || conv.source() == VariantSource.CHISEL
-                        || conv.source() == VariantSource.FACTORY_BLOCKS
-                        || conv.source() == VariantSource.BETTERBLOCKZ) {
+                        || conv.source() == VariantSource.FACTORY_BLOCKS) {
                     CRAFT_TARGETS.put(conv.source(), conv.output());
                 }
+            }
+
+            if (VariantSource.BETTERBLOCKZ.isModLoaded()) {
+                check("BetterBlockZ craft target (" + BBZ_FILTER + ") exposed",
+                        CRAFT_TARGETS.containsKey(VariantSource.BETTERBLOCKZ), "no conversion for target");
             }
 
             ICraftingSimulationRequester simReq = () -> IActionSource.ofPlayer(p, be);
