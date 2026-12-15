@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.130.0
+
+- **ME Variant Crafter keeps its settings when moved.** Breaking or dismantling it now drops an item that carries the filter grid, the filter mode and the source toggles, and placing that item restores them. An AE2 memory card copies them too (previously a moved crafter came back blank). A crafter placed from an item made before this version still starts with defaults.
+
 ## 1.129.0
 
 - **ME Variant Crafter: stocked variants now substitute for the base block (all sources).** Patterns always took the family's canonical base block (e.g. `ambercore_blockz_0`) as input, so a network holding only other variants could not convert them. Each pattern now also lists the family members currently in ME storage as accepted inputs, after the base, and the crafter rebuilds its patterns when that stocked set changes (it now watches stock in every mode, not only In-Stock). Variants are still never crafted from each other, so there are no crafting cycles.

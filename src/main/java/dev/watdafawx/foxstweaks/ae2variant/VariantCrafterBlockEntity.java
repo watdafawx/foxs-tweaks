@@ -12,6 +12,7 @@ import appeng.api.networking.security.IActionSource;
 import appeng.api.networking.ticking.IGridTickable;
 import appeng.api.networking.ticking.TickRateModulation;
 import appeng.api.networking.ticking.TickingRequest;
+import appeng.api.ids.AEComponents;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.AEKeyType;
@@ -19,13 +20,20 @@ import appeng.api.stacks.GenericStack;
 import appeng.api.stacks.KeyCounter;
 import appeng.api.storage.StorageHelper;
 import appeng.blockentity.grid.AENetworkedBlockEntity;
+import appeng.helpers.IConfigInvHost;
+import appeng.helpers.externalstorage.GenericStackInv;
 import appeng.util.ConfigInventory;
+import appeng.util.SettingsFrom;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.component.DataComponentMap;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -41,7 +49,10 @@ import java.util.Set;
  * executes pushed crafting patterns internally without external pattern providers.
  */
 public class VariantCrafterBlockEntity extends AENetworkedBlockEntity
-        implements ICraftingProvider, IGridTickable {
+        implements ICraftingProvider, IGridTickable, IConfigInvHost {
+
+    /** Key inside the item's custom_data holding the mode and sources (the filter grid uses AE2's own component). */
+    private static final String SETTINGS_KEY = "foxstweaks_variant_crafter";
 
     public static final int FILTER_SLOTS = 63;
     private static final int MAX_PENDING = 256;
@@ -75,6 +86,49 @@ public class VariantCrafterBlockEntity extends AENetworkedBlockEntity
 
     public ConfigInventory getFilterInventory() {
         return filterInv;
+    }
+
+    /**
+     * Lets AE2 carry the filter grid through memory cards ({@code EXPORTED_CONFIG_INV}) and read it back
+     * on placement; AE2's import is mode-independent, but its export only runs for memory cards.
+     */
+    @Override
+    public GenericStackInv getConfig() {
+        return filterInv;
+    }
+
+    /** Adds what AE2 does not know about: the filter mode and which sources are switched on. */
+    @Override
+    public void exportSettings(SettingsFrom mode, DataComponentMap.Builder builder, Player player) {
+        super.exportSettings(mode, builder, player);
+        if (mode == SettingsFrom.DISMANTLE_ITEM) {
+            builder.set(AEComponents.EXPORTED_CONFIG_INV, filterInv.toList());
+        }
+        CompoundTag tag = new CompoundTag();
+        tag.putInt("FilterMode", filterMode.id);
+        tag.putInt("EnabledSources", enabledSources);
+        CompoundTag root = new CompoundTag();
+        root.put(SETTINGS_KEY, tag);
+        builder.set(DataComponents.CUSTOM_DATA, CustomData.of(root));
+    }
+
+    @Override
+    public void importSettings(SettingsFrom mode, DataComponentMap input, Player player) {
+        super.importSettings(mode, input, player);
+        CustomData custom = input.get(DataComponents.CUSTOM_DATA);
+        if (custom == null) return;
+        CompoundTag root = custom.copyTag();
+        if (!root.contains(SETTINGS_KEY, Tag.TAG_COMPOUND)) return;
+        CompoundTag tag = root.getCompound(SETTINGS_KEY);
+        if (tag.contains("FilterMode")) {
+            filterMode = VariantRegistry.FilterMode.byId(tag.getInt("FilterMode"));
+        }
+        if (tag.contains("EnabledSources")) {
+            enabledSources = tag.getInt("EnabledSources");
+        }
+        invalidatePatterns();
+        saveChanges();
+        wakeTicking();
     }
 
     public VariantRegistry.FilterMode getFilterMode() {

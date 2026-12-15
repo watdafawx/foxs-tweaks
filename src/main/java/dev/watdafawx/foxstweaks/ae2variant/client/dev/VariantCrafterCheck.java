@@ -13,6 +13,7 @@ import appeng.blockentity.storage.DriveBlockEntity;
 import appeng.core.definitions.AEBlocks;
 import appeng.core.definitions.AEItems;
 import appeng.menu.MenuOpener;
+import appeng.util.SettingsFrom;
 import appeng.menu.locator.MenuLocators;
 import com.mojang.logging.LogUtils;
 import dev.watdafawx.foxstweaks.ae2variant.Ae2VariantIntegration;
@@ -36,6 +37,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
@@ -328,7 +330,49 @@ public final class VariantCrafterCheck {
         });
         add(15, () -> snap("variant-04-gui-all.png"));
 
-        // 7. Write report and exit cleanly.
+        // 7. Moving the block: the dropped item must carry the filter grid, mode and sources, and a freshly
+        // placed block must restore them (AE2 applies the item's components on placement via importSettings).
+        add(10, () -> onServer(p -> {
+            ServerLevel level = p.serverLevel();
+            VariantCrafterBlockEntity src = (VariantCrafterBlockEntity) level.getBlockEntity(CRAFTER_POS);
+            if (src == null) return null;
+            src.toggleSource(VariantSource.CHIPPED);
+            int srcMode = src.getFilterMode().id;
+            int srcSources = src.getEnabledSources();
+            check("moved-settings source differs from defaults", srcSources != VariantSource.defaultMask(),
+                    "sources=" + srcSources);
+
+            List<ItemStack> drops = Block.getDrops(level.getBlockState(CRAFTER_POS), level, CRAFTER_POS, src);
+            ItemStack dropped = ItemStack.EMPTY;
+            for (ItemStack d : drops) {
+                if (d.getItem() == Ae2VariantIntegration.BLOCK_ITEM.get()) dropped = d;
+            }
+            check("break drops the crafter item", !dropped.isEmpty(), "drops=" + drops);
+            if (dropped.isEmpty()) return null;
+
+            BlockPos dest = ORIGIN.offset(6, 0, 0);
+            level.setBlockAndUpdate(dest, Ae2VariantIntegration.BLOCK.get().defaultBlockState());
+            VariantCrafterBlockEntity copy = (VariantCrafterBlockEntity) level.getBlockEntity(dest);
+            check("destination crafter exists", copy != null, "null");
+            if (copy == null) return null;
+            copy.importSettings(SettingsFrom.DISMANTLE_ITEM, dropped.getComponents(), p);
+
+            check("placed copy restores filter mode", copy.getFilterMode().id == srcMode,
+                    copy.getFilterMode().id + " vs " + srcMode);
+            check("placed copy restores enabled sources", copy.getEnabledSources() == srcSources,
+                    copy.getEnabledSources() + " vs " + srcSources);
+            for (int i = 0; i < 4; i++) {
+                var want = src.getFilterInventory().getKey(i);
+                var got = copy.getFilterInventory().getKey(i);
+                if (want != null || got != null) {
+                    check("placed copy restores filter slot " + i, java.util.Objects.equals(want, got),
+                            got + " vs " + want);
+                }
+            }
+            return null;
+        }));
+
+        // 8. Write report and exit cleanly.
         add(10, VariantCrafterCheck::finish);
     }
 
