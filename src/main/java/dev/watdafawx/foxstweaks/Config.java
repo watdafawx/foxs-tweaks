@@ -591,6 +591,17 @@ public final class Config {
         BUILDER.push("integrations");
     }
 
+    public static final ModConfigSpec.BooleanValue FAUNA_SPAWN_CHECKS = BUILDER
+            .comment(
+                    "Let spawn blockers stop Fauna Engine creatures (Book of Dragons' dragons). Fauna Engine",
+                    "has its own spawner that never asks, so TorchMaster's mega torch and dread lamp do nothing",
+                    "to it. With this on it asks before each spawn, and the mega torch also lists Fauna's",
+                    "creatures (it only lists hostile mobs by itself). Exempt one with a \"-modid:entity\" entry",
+                    "in TorchMaster's megaTorchEntityBlockListOverrides.",
+                    "",
+                    "Server-side. Does nothing without Fauna Engine.")
+            .define("faunaSpawnChecks", true);
+
     public static final ModConfigSpec.BooleanValue GUIDEME_TOOLTIP_FIX = BUILDER
             .comment(
                     "Stop GuideME's 'Hold [G] to open guide' tooltip line from flickering, or showing another",

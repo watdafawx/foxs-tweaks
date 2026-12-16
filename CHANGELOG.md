@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.132.0
+
+- **TorchMaster now stops Book of Dragons dragons.** Fauna Engine, the library the dragons are built on, spawns creatures without telling any spawn blocker, so the mega torch and dread lamp did nothing. It now asks first, and the mega torch also covers Fauna creatures (by itself it only lists hostile mobs). Toggle: `faunaSpawnChecks` (Integrations, on by default). Dragons that spawn outside a torch's range can still fly in, and spawn eggs and other deliberate spawns still work.
+
 ## 1.131.0
 
 - **ME Variant Crafter: mod slots.** Shift + right-click a filled filter slot to turn it into a mod slot (blue tint and an "@"). In Family Filter mode it then stands for every variant family from that item's mod (e.g. one BetterBlockZ block exposes all BetterBlockZ variants), while plain slots still expose only their own block's family. Shift + right-click again to switch back. Mod slots are saved with the block, travel with the dropped item and memory card, and clear themselves when the slot is emptied.

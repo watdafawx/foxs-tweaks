@@ -28,6 +28,8 @@
     "ExtraHnnModelingMixin",
     "ExtraHnnSimMixin",
     "FaunaRoostsMixin",
+    "FaunaSpawnerSpawnCheckMixin",
+    "TorchmasterFaunaListMixin",
     "MekmmLargeWindGeneratorMixin",
     "FloraLuckParticlesMixin",
     "GrillingDataManagerInvoker",

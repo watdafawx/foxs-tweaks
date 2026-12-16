@@ -210,6 +210,7 @@ Set the **Open Data Workbench** key (or type `/foxstweaks workbench`). Look up a
 - **TACZ:** sneak + right-click the air to reset an ammo box. Guns draw faster.
 - **EMI** uses less memory, and its `+` button works with Sophisticated Backpacks.
 - **Ars Nouveau** gets source from Botany Pots, spawners and mob simulations.
+- **TorchMaster:** the Mega Torch and Dread Lamp now stop Book of Dragons dragons from spawning.
 - **Gadgets Against Grind:** wear the Temporal Pouch in its own slot.
 - **Shrink:** one key to shrink yourself or a mob.
 - **Emotecraft:** keep emoting while you walk.

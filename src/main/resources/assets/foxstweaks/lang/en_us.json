@@ -187,6 +187,7 @@
   "foxstweaks.configuration.gpushiftClassifierCache": "GPUShift Classifier Cache",
   "foxstweaks.configuration.scrollShelfCache": "Scroll Shelf Inventory Cache",
   "foxstweaks.configuration.faunaRoostCache": "Fauna Engine Roost Cache",
+  "foxstweaks.configuration.faunaSpawnChecks": "Spawn Blockers Stop Fauna Creatures",
   "foxstweaks.configuration.mekmmWindCheck": "MoreMachine Wind Generator Scan",
   "foxstweaks.configuration.disableFloraLuckParticles": "Disable Kaleidoscope Flora Luck Particles",
   "foxstweaks.configuration.fpsHighlighterSparkHook": "Auto-Highlight FPS Hotspots on /sparkc",

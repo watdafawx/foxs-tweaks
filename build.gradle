@@ -672,6 +672,15 @@ neoForge {
             systemProperty 'foxstweaks.perfCheck', 'true'
         }
 
+        // Dev-only check that TorchMaster stops Fauna Engine's spawner (dev/FaunaTorchCheck): headless, game dir
+        // run-torch/ (bookofdragons, faunaengine, torchmaster in run-torch/mods), writes
+        // run-torch/foxstweaks-faunatorch-check.txt and stops.
+        faunaTorchCheck {
+            server()
+            gameDirectory = file('run-torch')
+            systemProperty 'foxstweaks.faunaTorchCheck', 'true'
+        }
+
         // Dev-only check of Create contraption holograms (client/dev/CreateHologramCheck): flat world,
         // builds a rotating mechanical bearing contraption with holograms, proves auto-capture, live
         // rotation transform, and disassembly back to rotated world pos/yaw. Put Create jar in run-create/mods.
