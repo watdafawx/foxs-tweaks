@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.137.0
+
+- **Attribute Dial bookmarks.** A star on each row bookmarks that attribute; the star button next to "Hide unchanged" shows only bookmarked rows. The screen now remembers the last attribute you had selected, "Hide unchanged", "Bookmarked only" and your bookmarks between openings (saved in the client config, new section `attributeDial`; also editable in Settings). Search text and scroll position are not remembered.
+
 ## 1.136.1
 
 - **Screen text and alignment fixes.** Text in search boxes, hints and centred messages no longer has a dark drop shadow on light panels (Hologram picker, Creator, Asset screen and the Data Workbench panels). The Hologram Asset screen's search and path fields now use the same themed field as the rest. Button text is centred on the lit face of Applied Energistics 2's buttons in every screen (it sat 1 px low), and the same goes for the AE2 icons, the Toggle label and its ON/OFF pill (inset matches the label). Scrollbar tracks lose a stray light pixel in their top-right corner. The padlock icon no longer shows dots, and the button rail in the shared GUI kit now goes on a panel's left edge as AE2 draws it.
