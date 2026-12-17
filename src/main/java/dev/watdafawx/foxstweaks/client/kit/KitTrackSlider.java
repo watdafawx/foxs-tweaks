@@ -99,7 +99,7 @@ public final class KitTrackSlider extends AbstractWidget {
         Font font = Minecraft.getInstance().font;
         int x = getX();
         int y = getY();
-        int textY = y + (height - 7) / 2;
+        int textY = t.centredTextY(y, height);
         int textCol = active ? t.text : t.muted;
 
         if (labelW > 0)
@@ -121,7 +121,7 @@ public final class KitTrackSlider extends AbstractWidget {
             gg.renderOutline(hx - HANDLE_W / 2, y, HANDLE_W, height, t.focusRing);
 
         String val = text(current);
-        gg.drawString(font, val, x + width - 2 - font.width(val), textY, textCol, false);
+        gg.drawString(font, val, x + width - font.width(val), textY, textCol, false);
     }
 
     private void setFromMouse(double mouseX) {

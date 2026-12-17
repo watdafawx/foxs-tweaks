@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.140.0
+
+- Settings buttons now share an eight-tooth gear with an open center. Arrows, clear, check, locks and help use thinner strokes, with dark icons on light buttons and light icons on dark buttons.
+- Disabled buttons line up with resting buttons. Slider values align with the right edge. Checkboxes and switches keep their original AE2 and AE2 Darkmode artwork.
+
 ## 1.139.0
 
 - **New cog and icons.** The display cog is now AE2's settings gear (eight teeth), drawn white on light and dark screens alike like AE2's own icons. Every kit icon (gear, sun, moon, stars) is smaller in its button, leaving clear padding on all sides, and the cog button is never smaller than 15 px.

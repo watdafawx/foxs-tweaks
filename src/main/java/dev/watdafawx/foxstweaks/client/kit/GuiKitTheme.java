@@ -370,7 +370,7 @@ public final class GuiKitTheme {
 
     public void drawButtonBg(GuiGraphics gg, int x, int y, int w, int h, boolean active, boolean hovered) {
         switch (skin) {
-            case AE2_TEXTURES -> gg.blitSprite(AE2_BUTTON_SPRITES.get(active, hovered), x, y, w, h);
+            case AE2_TEXTURES -> gg.blitSprite(AE2_BUTTON_SPRITES.get(active, hovered), x, active ? y : y - 2, w, active ? h : h + 2);
             case PROCEDURAL_LIGHT -> drawBevelButton(gg, x, y, w, h, active, hovered,
                     PL_OUTER, PL_BTN_HI, PL_BTN_SHADE, PL_BTN,
                     PL_HOV_HI, PL_HOV_SHADE, PL_HOV,
@@ -386,7 +386,7 @@ public final class GuiKitTheme {
     public int buttonTextYOffset(boolean active, boolean hovered) {
         // Measured on AE2's own 20 px button sprites: the lit top surface is rows 1-15 resting, 2-16 hovered, 3-17 disabled, so text
         // (centred at (h-7)/2) sits 1 px low resting and 1 px high disabled. It follows the lit surface, not the whole sprite.
-        return !active ? 1 : (hovered ? 0 : -1);
+        return active && hovered ? 0 : -1;
     }
 
     /** Top y of a 7 px text line in a button of height {@code h} at {@code y}, centred on the lit surface of AE2's button for that state. */
@@ -493,7 +493,7 @@ public final class GuiKitTheme {
                                         int outer, int nHi, int nSh, int nFill,
                                         int hHi, int hSh, int hFill,
                                         int dHi, int dSh, int dFill) {
-        int topDrop = !active ? 2 : (hovered ? 1 : 0);
+        int topDrop = active && hovered ? 1 : 0;
         int hi = !active ? dHi : (hovered ? hHi : nHi);
         int sh = !active ? dSh : (hovered ? hSh : nSh);
         int fill = !active ? dFill : (hovered ? hFill : nFill);
@@ -504,7 +504,7 @@ public final class GuiKitTheme {
         gg.fill(x + 1, by + 1, x + w - 1, by + 2, hi);
         gg.fill(x + 1, by + 1, x + 2, by + bh - 1, hi);
         // 2px bottom shadow bevel matching AE2's button.png geometry so text centering is identical across skins.
-        // AE2's resting button has a 3 px shadow edge, the pressed (hovered) and disabled ones 2 px.
+        // AE2's resting button has a 3 px shadow edge, the pressed (hovered) ones 2 px.
         int shadeH = topDrop == 0 ? 3 : 2;
         gg.fill(x + 1, by + bh - 1 - shadeH, x + w - 1, by + bh - 1, sh);
         gg.fill(x + w - 2, by + 1, x + w - 1, by + bh - 1, sh);

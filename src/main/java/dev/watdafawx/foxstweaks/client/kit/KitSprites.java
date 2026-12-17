@@ -13,9 +13,8 @@ import net.minecraft.resources.ResourceLocation;
  * {@link GuiKitTheme#skin} is {@link GuiKitTheme.Skin#AE2_TEXTURES}, which is only chosen when AE2's own files exist.
  */
 public final class KitSprites {
-    /** true (default): kit icons are drawn white like AE2's, on light and dark buttons alike; false: tinted with the colour passed to drawIcon, so black on light buttons. The stars are always tinted (they sit on list rows, not buttons). Dev checks flip it to compare. */
-    public static volatile boolean whiteIcons = true;
     public static final ResourceLocation STATES = ae2("textures/guis/states.png");
+    private static final ResourceLocation CONTROLS = ResourceLocation.fromNamespaceAndPath(dev.watdafawx.foxstweaks.FoxsTweaks.MODID, "textures/gui/kit_controls.png");
     public static final ResourceLocation KIT_ICONS = ResourceLocation.fromNamespaceAndPath(dev.watdafawx.foxstweaks.FoxsTweaks.MODID, "textures/gui/kit_icons_mono.png");
     public static final ResourceLocation CHECKBOX = ae2("textures/guis/checkbox.png");
     public static final ResourceLocation BIG_SCROLLER = ae2Sprite("big_scroller");
@@ -40,20 +39,20 @@ public final class KitSprites {
      * drawn in a single colour, one character per pixel ({@code #} = set).
      */
     public enum Icon {
-        ARROW_UP(0, 48, "...#...", "..###..", ".#####.", "#######"),
-        ARROW_DOWN(16, 48, "#######", ".#####.", "..###..", "...#..."),
-        ARROW_RIGHT(32, 48, "#...", "##..", "###.", "####", "###.", "##..", "#..."),
-        ARROW_LEFT(48, 48, "...#", "..##", ".###", "####", ".###", "..##", "...#"),
-        CLEAR(96, 0, "##...##", ".##.##.", "..###..", "...#...", "..###..", ".##.##.", "##...##"),
+        ARROW_UP(6),
+        ARROW_DOWN(7),
+        ARROW_RIGHT(8),
+        ARROW_LEFT(9),
+        CLEAR(10),
         INVALID(0, 128, "##...##", ".##.##.", "..###..", "...#...", "..###..", ".##.##.", "##...##"),
-        VALID(-1, 0, "......##", ".....##.", "#...##..", "##.##...", ".###....", "..#....."),
-        LOCKED(144, 0, "..###..", ".#...#.", ".#...#.", "#######", "#######", "###.###", "#######", "#######"),
-        UNLOCKED(160, 0, "..###..", ".#...#.", ".#.....", "#######", "#######", "###.###", "#######", "#######"),
-        COG(32, 64, "#.###.#", ".#####.", "##...##", "##...##", "##...##", ".#####.", "#.###.#"),
-        HELP(176, 0, ".###.", "#...#", "....#", "...#.", "..#..", ".....", "..#.."),
-        // The next five come from our own kit_icons_mono.png (96x16, one 16 px column each): white and grey glyphs, tinted with the
+        VALID(11, "......##", ".....##.", "#...##..", "##.##...", ".###....", "..#....."),
+        LOCKED(12),
+        UNLOCKED(13),
+        COG(15),
+        HELP(14),
+        // All except SETTINGS below come from our own kit_icons_mono.png (96x16, one 16 px column each): white and grey glyphs, tinted with the
         // colour passed to drawIcon (the button text colour, so contrast is already handled). Same on every skin.
-        SUN(0), MOON(1), SETTINGS(2), STAR(3), STAR_OUTLINE(4), SLIDERS(5);
+        SUN(0), MOON(1), SETTINGS(15), STAR(3), STAR_OUTLINE(4), SLIDERS(5);
 
         final int u;
         final int v;
@@ -68,10 +67,10 @@ public final class KitSprites {
             this.sheet = -1;
         }
 
-        Icon(int sheet) {
+        Icon(int sheet, String... mask) {
             this.u = -1;
             this.v = 0;
-            this.mask = new String[] {"#"};
+            this.mask = mask;
             this.sheet = sheet;
         }
 
@@ -81,26 +80,24 @@ public final class KitSprites {
         }
     }
 
-    /** Draws a 16x16 icon cell at {@code (x, y)}; {@code color} only matters for the fallback mask. */
+    /** Draws a 16x16 icon cell at {@code (x, y)}; {@code color} tints masks and kit sprites. */
     public static void drawIcon(GuiGraphics gg, GuiKitTheme theme, Icon icon, int x, int y, int color) {
         if (icon.sheet >= 0) {
-            // White and grey texels, multiplied by the colour passed in (the button text colour: dark on light buttons, light on dark ones).
-            // {@link #whiteIcons} on draws them white like AE2 does; the stars are always tinted (gold when bookmarked).
-            int tint = whiteIcons && icon != Icon.STAR && icon != Icon.STAR_OUTLINE ? 0xFFFFFF : color;
-            gg.setColor((tint >> 16 & 255) / 255.0F, (tint >> 8 & 255) / 255.0F, (tint & 255) / 255.0F, 1.0F);
-            gg.blit(KIT_ICONS, x, y, icon.sheet * 16, 0, 16, 16, 96, 16);
+
+            gg.setColor((color >> 16 & 255) / 255.0F, (color >> 8 & 255) / 255.0F, (color & 255) / 255.0F, 1.0F);
+            if (icon.sheet >= 6) {
+                com.mojang.blaze3d.systems.RenderSystem.enableBlend();
+                com.mojang.blaze3d.systems.RenderSystem.defaultBlendFunc();
+                gg.blit(CONTROLS, x, y, 16, 16, (icon.sheet - 6) * 48, 0, 48, 48, 480, 48);
+                com.mojang.blaze3d.systems.RenderSystem.disableBlend();
+            } else {
+                gg.blit(KIT_ICONS, x, y, icon.sheet * 16, 0, 16, 16, 96, 16);
+            }
             gg.setColor(1.0F, 1.0F, 1.0F, 1.0F);
             return;
         }
-        // u < 0: AE2 has no such cell (its sheet has no tick mark), so the mask is used on every skin.
-        if (theme.skin == GuiKitTheme.Skin.AE2_TEXTURES && icon.u >= 0) {
-            // AE2 draws its glyphs about 1 px low inside the cell (measured: arrows sit +1.0 px below the button face centre), so lift them 1 px.
-            // The padlock cells carry stray near-transparent pixels on their left edge (AE2's own sheet; they show as dots on a dark button),
-            // so only the columns the padlock itself uses are drawn.
-            boolean lock = icon == Icon.LOCKED || icon == Icon.UNLOCKED;
-            int cx = lock ? 4 : 0;
-            int cw = lock ? 8 : 16;
-            gg.blit(STATES, x + cx, y - 1, cw, 16, icon.u + cx, icon.v, cw, 16, 256, 256);
+        if (theme.skin == GuiKitTheme.Skin.AE2_TEXTURES && (icon.u >= 0)) {
+            gg.blit(STATES, x, y - 1, icon.u, icon.v, 16, 16, 256, 256);
             return;
         }
         drawMask(gg, icon.mask, x + (16 - icon.mask[0].length()) / 2, y + (16 - icon.mask.length) / 2, color);
