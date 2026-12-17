@@ -17,6 +17,11 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
+import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
+import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
+import dev.watdafawx.foxstweaks.client.kit.KitButton;
+import dev.watdafawx.foxstweaks.client.kit.KitEditBox;
+import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
 import dev.watdafawx.foxstweaks.entitymon.EntityMonitorNetwork;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -170,10 +175,26 @@ public class EntityMonitorScreen extends Screen {
     // Clear highlight pill rect in top bar (custom drawn to avoid widget rebuilds)
     private int clearX, clearY, clearW, clearH;
 
+    private GuiKitTheme theme = GuiKitTheme.load();
     private int px, pw, top, toolbarY, dimY, summaryY, contentBottom, listTop;
-    private EditBox searchBox;
-    private Button viewBtn, freezeBtn, resortBtn, keepBtn, killAllBtn;
+    private KitEditBox searchBox;
+    private KitButton viewBtn, freezeBtn, resortBtn, keepBtn, killAllBtn;
+    private KitThemeToggle themeBtn;
     private int killAllW;
+
+    private GuiKitTheme currentTheme() {
+        return theme;
+    }
+
+    private void cycleTheme() {
+        SpawnWardThemeMode next = theme.nextMode();
+        GuiKitTheme.saveMode(next);
+        theme = GuiKitTheme.load(next);
+        if (searchBox != null)
+            searchBox.applyTheme(theme);
+        if (themeBtn != null)
+            themeBtn.updateTooltip();
+    }
 
     public EntityMonitorScreen(Screen parent) {
         this(parent, -1);
@@ -730,17 +751,27 @@ public class EntityMonitorScreen extends Screen {
     }
 
     private static int heat(double ms) {
-        return ms >= 2.0 ? 0xFF6060 : ms >= 0.5 ? 0xFFC060 : 0xA0E0A0;
+        return ms >= 2.0 ? 0xFFFF6060 : ms >= 0.5 ? 0xFFFFC060 : 0xFFA0E0A0;
+    }
+
+    private static int heatOn(double ms, int bg) {
+        int raw = ms >= 2.0 ? 0xFFE84848 : ms >= 0.5 ? 0xFFD88818 : 0xFF3CB868;
+        return GuiKitTheme.ensureContrast(raw, bg, 4.7);
+    }
+
+    private void drawCentered(GuiGraphics g, String s, int cx, int y, int color) {
+        g.drawString(font, s, cx - font.width(s) / 2, y, color, false);
     }
 
     // ---- layout & widgets ----
 
     @Override
     protected void init() {
-        pw = Math.min(width - 16, 560);
+        theme = GuiKitTheme.load();
+        pw = Math.min(width - 20, 560);
         px = (width - pw) / 2;
-        top = 4;
-        toolbarY = top + 18;
+        top = 6;
+        toolbarY = top + 19;
         dimY = toolbarY + 21;
         summaryY = lastTab == TAB_OVERVIEW ? toolbarY + 2 : dimY + 19;
         listTop = lastTab == TAB_OVERVIEW ? summaryY + 2 : summaryY + 15;
@@ -785,15 +816,15 @@ public class EntityMonitorScreen extends Screen {
             int searchW = Math.max(50, pw - btnTotal - gaps);
             killAllW = allW;
 
-            searchBox = new EditBox(font, px, y, searchW, 18, Component.literal("Search"));
-            searchBox.setMaxLength(100);
-            searchBox.setValue(query);
             String hint = switch (lastTab) {
                 case TAB_ENTITIES -> lastView == VIEW_TYPES ? "filter by entity or mod" : "filter by place or entity";
                 case TAB_BE -> lastView == VIEW_TYPES ? "filter by block entity or mod" : "filter by place or block";
                 default -> "filter by coords or contents";
             };
-            searchBox.setHint(Component.literal(hint).withStyle(ChatFormatting.DARK_GRAY));
+            searchBox = new KitEditBox(this::currentTheme, font, px, y, searchW, 18, Component.literal("Search"))
+                    .setPlaceholder(Component.literal(hint));
+            searchBox.setMaxLength(100);
+            searchBox.setValue(query);
             searchBox.setResponder(v -> {
                 query = v;
                 scroll = 0;
@@ -804,56 +835,54 @@ public class EntityMonitorScreen extends Screen {
             int x = px + searchW + 2;
 
             if (hasView) {
-                viewBtn = Button.builder(Component.literal(fit(lastView == VIEW_TYPES ? "Types" : "Places", viewW - 6)), b -> {
-                            lastView = lastView == VIEW_TYPES ? VIEW_PLACES : VIEW_TYPES;
-                            scroll = 0;
-                            confirmRowKey = "";
-                            refilter();
-                            rebuildWidgets();
-                        }).bounds(x, y, viewW, 18)
-                        .tooltip(Tooltip.create(Component.literal("Switch between Types (grouped by type) and Places (costliest chunks).")))
-                        .build();
+                viewBtn = new KitButton(this::currentTheme, x, y, viewW, 18,
+                        Component.literal(fit(lastView == VIEW_TYPES ? "Types" : "Places", viewW - 6)), b -> {
+                    lastView = lastView == VIEW_TYPES ? VIEW_PLACES : VIEW_TYPES;
+                    scroll = 0;
+                    confirmRowKey = "";
+                    refilter();
+                    rebuildWidgets();
+                });
+                viewBtn.setTooltip(Tooltip.create(Component.literal("Switch between Types (grouped by type) and Places (costliest chunks).")));
                 addRenderableWidget(viewBtn);
                 x += viewW + 2;
             }
 
-            freezeBtn = Button.builder(Component.literal(fit(freezeOrder ? "Freeze" : "Live", freezeW - 6)), b -> {
-                        freezeOrder = !freezeOrder;
-                        if (!freezeOrder && snap != null && !isConfirmOpen())
-                            ingestSnapshot(snap, true);
-                        refilter();
-                        rebuildWidgets();
-                    }).bounds(x, y, freezeW, 18)
-                    .tooltip(Tooltip.create(Component.literal(freezeOrder
-                            ? "Freeze ON: rows stay in place while values smooth & update live. Dropped rows grey out; new rows appear at the bottom with +new. Click to switch to Live."
-                            : "Live mode: rows re-sort every scan. Click to freeze row positions.")))
-                    .build();
+            freezeBtn = new KitButton(this::currentTheme, x, y, freezeW, 18,
+                    Component.literal(fit(freezeOrder ? "Freeze" : "Live", freezeW - 6)), b -> {
+                freezeOrder = !freezeOrder;
+                if (!freezeOrder && snap != null && !isConfirmOpen())
+                    ingestSnapshot(snap, true);
+                refilter();
+                rebuildWidgets();
+            }).setSelected(freezeOrder);
+            freezeBtn.setTooltip(Tooltip.create(Component.literal(freezeOrder
+                    ? "Freeze ON: rows stay in place while values smooth & update live. Dropped rows grey out; new rows appear at the bottom with +new. Click to switch to Live."
+                    : "Live mode: rows re-sort every scan. Click to freeze row positions.")));
             addRenderableWidget(freezeBtn);
             x += freezeW + 2;
 
-            resortBtn = Button.builder(Component.literal(fit("Re-sort", resortW - 6)), b -> resortNow())
-                    .bounds(x, y, resortW, 18)
-                    .tooltip(Tooltip.create(Component.literal("Re-sort rows by current tick cost, drop greyed rows and clear +new markers.")))
-                    .build();
+            resortBtn = new KitButton(this::currentTheme, x, y, resortW, 18,
+                    Component.literal(fit("Re-sort", resortW - 6)), b -> resortNow());
+            resortBtn.setTooltip(Tooltip.create(Component.literal("Re-sort rows by current tick cost, drop greyed rows and clear +new markers.")));
             addRenderableWidget(resortBtn);
             x += resortW + 2;
 
             if (isEnt) {
-                keepBtn = Button.builder(Component.literal(fit("Named:" + (keepNamed ? "on" : "off"), keepW - 6)), b -> {
-                            keepNamed = !keepNamed;
-                            rebuildWidgets();
-                        }).bounds(x, y, keepW, 18)
-                        .tooltip(Tooltip.create(Component.literal(
-                                "Keep named: ON spares entities with a custom name, tamed pets, and leashed animals. Players are never removed.")))
-                        .build();
+                keepBtn = new KitButton(this::currentTheme, x, y, keepW, 18,
+                        Component.literal(fit("Named:" + (keepNamed ? "on" : "off"), keepW - 6)), b -> {
+                    keepNamed = !keepNamed;
+                    rebuildWidgets();
+                }).setSelected(keepNamed);
+                keepBtn.setTooltip(Tooltip.create(Component.literal(
+                        "Keep named: ON spares entities with a custom name, tamed pets, and leashed animals. Players are never removed.")));
                 addRenderableWidget(keepBtn);
                 x += keepW + 2;
 
-                killAllBtn = Button.builder(Component.literal(fit(killAllLabel(), allW - 6)), b -> openKillAllPopup())
-                        .bounds(x, y, allW, 18)
-                        .tooltip(Tooltip.create(Component.literal(!permitted ? "Needs op"
-                                : "Remove everything the list below shows (dimension tab and search apply). Opens a confirmation popup.")))
-                        .build();
+                killAllBtn = new KitButton(this::currentTheme, x, y, allW, 18,
+                        Component.literal(fit(killAllLabel(), allW - 6)), b -> openKillAllPopup());
+                killAllBtn.setTooltip(Tooltip.create(Component.literal(!permitted ? "Needs op"
+                        : "Remove everything the list below shows (dimension tab and search apply). Opens a confirmation popup.")));
                 addRenderableWidget(killAllBtn);
             }
         }
@@ -867,7 +896,7 @@ public class EntityMonitorScreen extends Screen {
         topTabs.clear();
         String title = "Tick Monitor";
         int titleW = font.width(title);
-        int rightReserve = gearW() + 4 + (TickMonitorHighlight.hasActive() ? 58 : 0);
+        int rightReserve = gearW() + 18 + 4 + (TickMonitorHighlight.hasActive() ? 58 : 0);
         int startX = px + titleW + 8;
         int avail = Math.max(120, px + pw - rightReserve - startX);
         boolean compact = avail < 230;
@@ -1220,6 +1249,13 @@ public class EntityMonitorScreen extends Screen {
     // ---- rendering ----
 
     @Override
+    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        super.renderBackground(g, mouseX, mouseY, partialTick);
+        theme.drawPanel(g, px - 8, top - 4, pw + 16, height - (top - 4) - 2);
+        theme.drawDivider(g, px - 2, top + 16, pw + 4);
+    }
+
+    @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.render(g, mouseX, mouseY, partialTick);
 
@@ -1251,7 +1287,7 @@ public class EntityMonitorScreen extends Screen {
         // Status line at bottom
         String st = waiting ? "Working..." : status;
         if (!st.isEmpty())
-            g.drawString(font, fit(st, pw), px, height - 13, statusOk ? 0xA0E0A0 : 0xFF8080);
+            g.drawString(font, fit(st, pw), px, height - 13, statusOk ? theme.accentGreen : theme.error, false);
 
         if (deferredTip != null && !killAllPopupOpen && !settingsOpen)
             WorkbenchUi.drawTip(g, font, deferredTip, width, mouseX, mouseY);
@@ -1264,21 +1300,21 @@ public class EntityMonitorScreen extends Screen {
 
     private WorkbenchUi.Tip renderTopBar(GuiGraphics g, int mouseX, int mouseY) {
         layoutTopTabs();
-        g.drawString(font, "Tick Monitor", px, top + 3, 0xFFFFFF);
+        g.drawString(font, "Tick Monitor", px, top + 3, theme.text, false);
         WorkbenchUi.Tip tip = null;
 
         for (TabBox t : topTabs) {
             boolean active = t.id == lastTab;
             boolean over = t.hit(mouseX, mouseY);
-            int bg = active ? 0xF028364A : over ? 0xD0242D3C : 0xB0161B24;
-            int border = active ? 0xFF66B8FF : over ? 0xFF5A6A80 : 0xFF343E4E;
-            g.fill(t.x, t.y, t.x + t.w, t.y + t.h, bg);
-            g.renderOutline(t.x, t.y, t.w, t.h, border);
-
-            if (active)
-                g.fill(t.x + 1, t.y + t.h - 2, t.x + t.w - 1, t.y + t.h, 0xFF66B8FF);
-
-            g.drawCenteredString(font, fit(t.label, t.w - 4), t.x + t.w / 2, t.y + 3, active ? 0xFFFFFF : over ? 0xE0E6F0 : 0xA0AAB8);
+            theme.drawButtonBg(g, t.x, t.y, t.w, t.h, true, over);
+            if (active) {
+                int barCol = theme.dark ? 0xFF7CC0F5 : 0xFF1D62A8;
+                g.fill(t.x + 2, t.y + t.h - 2, t.x + t.w - 2, t.y + t.h, barCol);
+                g.renderOutline(t.x, t.y, t.w, t.h, barCol);
+            }
+            int txtCol = over ? theme.btnHoverText : theme.btnText;
+            int yOff = theme.buttonTextYOffset(true, over);
+            drawCentered(g, fit(t.label, t.w - 4), t.x + t.w / 2, t.y + (t.h - 7) / 2 + yOff, txtCol);
         }
 
         // Clear highlights pill (visible only when a highlight is active)
@@ -1288,12 +1324,11 @@ public class EntityMonitorScreen extends Screen {
             String lbl = "Clear (" + TickMonitorHighlight.remainingSeconds() + "s)";
             clearW = font.width(lbl) + 8;
             clearH = 14;
-            clearX = px + pw - gearW() - 3 - clearW;
+            clearX = px + pw - gearW() - 18 - 3 - clearW;
             clearY = top;
             boolean over = mouseX >= clearX && mouseX < clearX + clearW && mouseY >= clearY && mouseY < clearY + clearH;
-            g.fill(clearX, clearY, clearX + clearW, clearY + clearH, over ? 0xFF4A6E78 : 0xFF2C444E);
-            g.renderOutline(clearX, clearY, clearW, clearH, 0xFF58D8E8);
-            g.drawCenteredString(font, lbl, clearX + clearW / 2, clearY + 3, 0xFFFFFF);
+            theme.drawPill(g, font, clearX, clearY, clearW, clearH, Component.literal(lbl),
+                    over ? GuiKitTheme.PILL_SAPPHIRE : GuiKitTheme.PILL_TEAL);
 
             if (over) {
                 tip = new WorkbenchUi.Tip()
@@ -1313,29 +1348,31 @@ public class EntityMonitorScreen extends Screen {
         if (dimCanLeft || dimCanRight) {
             boolean overL = dimCanLeft && mouseX >= dimLeftX && mouseX < dimLeftX + 12 && mouseY >= dimBarY && mouseY < dimBarY + 16;
             boolean overR = dimCanRight && mouseX >= dimRightX && mouseX < dimRightX + 12 && mouseY >= dimBarY && mouseY < dimBarY + 16;
-            g.fill(dimLeftX, dimBarY, dimLeftX + 12, dimBarY + 16, overL ? 0xD038465A : 0xB0181D26);
-            g.renderOutline(dimLeftX, dimBarY, 12, 16, dimCanLeft ? 0xFF607088 : 0xFF28303C);
-            g.drawCenteredString(font, "<", dimLeftX + 6, dimBarY + 4, dimCanLeft ? 0xFFFFFF : 0x505868);
+            theme.drawButtonBg(g, dimLeftX, dimBarY, 12, 16, dimCanLeft, overL);
+            drawCentered(g, "<", dimLeftX + 6, dimBarY + 4 + theme.buttonTextYOffset(dimCanLeft, overL),
+                    dimCanLeft ? (overL ? theme.btnHoverText : theme.btnText) : theme.btnDisabledText);
 
-            g.fill(dimRightX, dimBarY, dimRightX + 12, dimBarY + 16, overR ? 0xD038465A : 0xB0181D26);
-            g.renderOutline(dimRightX, dimBarY, 12, 16, dimCanRight ? 0xFF607088 : 0xFF28303C);
-            g.drawCenteredString(font, ">", dimRightX + 6, dimBarY + 4, dimCanRight ? 0xFFFFFF : 0x505868);
+            theme.drawButtonBg(g, dimRightX, dimBarY, 12, 16, dimCanRight, overR);
+            drawCentered(g, ">", dimRightX + 6, dimBarY + 4 + theme.buttonTextYOffset(dimCanRight, overR),
+                    dimCanRight ? (overR ? theme.btnHoverText : theme.btnText) : theme.btnDisabledText);
         }
 
         for (DimChip c : dimChips) {
             boolean active = c.dimId.equals(lastDim);
             boolean over = c.hit(mouseX, mouseY);
-            int bg = active ? 0xF02A3748 : over ? 0xD0222B38 : 0xB0141922;
-            int border = active ? (0xFF000000 | c.accent) : over ? 0xFF5A687C : 0xFF2E3644;
+            int bg = active ? theme.rowSelBg : over ? theme.rowHoverBg : theme.rowBg;
+            int accentBorder = GuiKitTheme.ensureContrast(c.accent, bg, 3.0);
+            int border = active ? accentBorder : over ? theme.rowSelBorder : theme.dividerDark;
             g.fill(c.x, c.y, c.x + c.w, c.y + c.h, bg);
             g.renderOutline(c.x, c.y, c.w, c.h, border);
 
             if (active)
-                g.fill(c.x + 1, c.y + c.h - 2, c.x + c.w - 1, c.y + c.h, 0xFF000000 | c.accent);
+                g.fill(c.x + 1, c.y + c.h - 2, c.x + c.w - 1, c.y + c.h, accentBorder);
 
             int cx = c.x + 4;
 
             if (!c.dimId.isEmpty()) {
+                g.fill(cx - 1, c.y + 4, cx + 5, c.y + 10, 0xFF10131C);
                 g.fill(cx, c.y + 5, cx + 4, c.y + 9, 0xFF000000 | c.accent);
                 cx += 7;
             }
@@ -1343,10 +1380,13 @@ public class EntityMonitorScreen extends Screen {
             int msW = c.msText.isEmpty() ? 0 : font.width(c.msText);
             int nameMaxW = Math.max(12, c.x + c.w - 4 - cx - (msW > 0 ? msW + 3 : 0));
             String name = fit(c.label, nameMaxW);
-            g.drawString(font, name, cx, c.y + 4, active ? 0xFFFFFF : over ? 0xE0E6F0 : 0xB0BAC8, false);
+            int nameCol = GuiKitTheme.ensureContrast(theme.rowText, bg, 5.5);
+            g.drawString(font, name, cx, c.y + 4, nameCol, false);
 
             if (msW > 0 && cx + font.width(name) + 3 + msW <= c.x + c.w - 3) {
-                int msCol = c.ms <= 0.005 ? 0x707884 : heat(c.ms);
+                int msCol = c.ms <= 0.005
+                        ? GuiKitTheme.ensureContrast(theme.rowMuted, bg, 4.5)
+                        : heatOn(c.ms, bg);
                 g.drawString(font, c.msText, c.x + c.w - 4 - msW, c.y + 4, msCol, false);
             }
 
@@ -1375,7 +1415,7 @@ public class EntityMonitorScreen extends Screen {
 
     private void renderSummary(GuiGraphics g) {
         if (snap == null) {
-            g.drawString(font, enabled && permitted ? "Waiting for the server..." : "", px, summaryY + 2, 0xA0A0A0);
+            g.drawString(font, enabled && permitted ? "Waiting for the server..." : "", px, summaryY + 2, theme.muted, false);
             return;
         }
 
@@ -1408,10 +1448,10 @@ public class EntityMonitorScreen extends Screen {
             case TAB_BE -> activeCnt + " ticking block entities · " + ms(msVal) + "/t · " + Math.round(pct) + "% of " + ms(mspt) + " tick";
             default -> activeCnt + " active (E+BE) · " + ms(msVal) + "/t · " + Math.round(pct) + "% of " + ms(mspt) + " tick";
         };
-        g.drawString(font, fit(text, pw), px, summaryY + 1, heat(msVal));
+        g.drawString(font, fit(text, pw), px, summaryY + 1, heatOn(msVal, theme.panelBg), false);
         int bw = (int) (pw * Math.min(1.0, pct / 100.0));
-        g.fill(px, summaryY + 11, px + pw, summaryY + 13, 0x40FFFFFF);
-        g.fill(px, summaryY + 11, px + Math.max(1, bw), summaryY + 13, 0xFF000000 | heat(msVal));
+        g.fill(px, summaryY + 11, px + pw, summaryY + 13, theme.scrollTrack);
+        g.fill(px, summaryY + 11, px + Math.max(1, bw), summaryY + 13, heatOn(msVal, theme.scrollTrack));
     }
 
     // ---- Overview tab rendering & click ----
@@ -1425,12 +1465,13 @@ public class EntityMonitorScreen extends Screen {
     private WorkbenchUi.Tip renderOverview(GuiGraphics g, int mouseX, int mouseY) {
         int panelTop = summaryY;
         int panelBot = contentBottom;
-        g.fill(px - 2, panelTop - 2, px + pw + 2, panelBot + 2, 0x80000000);
+        theme.drawInsetFrame(g, px - 1, panelTop - 1, pw + 2, panelBot - panelTop + 2, theme.wellBg);
         ovDimRows.clear();
 
         if (snap == null) {
             if (enabled && permitted)
-                g.drawString(font, "Measuring... open for a moment while the server samples ticks.", px + 4, panelTop + 6, 0xA0A0A0);
+                g.drawString(font, "Measuring... open for a moment while the server samples ticks.", px + 4, panelTop + 6,
+                        GuiKitTheme.ensureContrast(theme.rowMuted, theme.wellBg, 4.7), false);
             return null;
         }
 
@@ -1442,22 +1483,24 @@ public class EntityMonitorScreen extends Screen {
 
         int y = panelTop + 3;
         // Row 1: KPI summary strip
-        int tpsCol = tpsVal >= 19.0 ? 0xA0E0A0 : tpsVal >= 15.0 ? 0xFFC060 : 0xFF6060;
-        int msCol = avgMspt < 30.0 ? 0xA0E0A0 : avgMspt < 45.0 ? 0xFFC060 : 0xFF6060;
+        int tpsCol = GuiKitTheme.ensureContrast(tpsVal >= 19.0 ? 0xFF3CB868 : tpsVal >= 15.0 ? 0xFFD88818 : 0xFFE84848, theme.wellBg, 4.8);
+        int msCol = GuiKitTheme.ensureContrast(avgMspt < 30.0 ? 0xFF3CB868 : avgMspt < 45.0 ? 0xFFD88818 : 0xFFE84848, theme.wellBg, 4.8);
+        int wellMuted = GuiKitTheme.ensureContrast(theme.rowMuted, theme.wellBg, 4.7);
+        int wellText = GuiKitTheme.ensureContrast(theme.rowText, theme.wellBg, 5.5);
         String tpsStr = String.format(Locale.ROOT, "TPS %.1f", tpsVal);
         String avgStr = "Avg " + ms(avgMspt);
         String maxStr = "Max " + ms(maxMspt);
         String budStr = Math.round(budgetPct) + "% of 50 ms budget";
 
         int kx = px + 4;
-        g.drawString(font, tpsStr, kx, y, tpsCol);
+        g.drawString(font, tpsStr, kx, y, tpsCol, false);
         kx += font.width(tpsStr) + 12;
-        g.drawString(font, avgStr, kx, y, msCol);
+        g.drawString(font, avgStr, kx, y, msCol, false);
         kx += font.width(avgStr) + 12;
-        g.drawString(font, maxStr, kx, y, heat(maxMspt / 5.0));
+        g.drawString(font, maxStr, kx, y, heatOn(maxMspt / 5.0, theme.wellBg), false);
         kx += font.width(maxStr) + 12;
         if (kx + font.width(budStr) <= px + pw - 4)
-            g.drawString(font, budStr, px + pw - 4 - font.width(budStr), y, 0xA0AAB8);
+            g.drawString(font, budStr, px + pw - 4 - font.width(budStr), y, wellMuted, false);
 
         y += 14;
 
@@ -1484,8 +1527,8 @@ public class EntityMonitorScreen extends Screen {
         };
 
         int barX = px + 4, barW = pw - 8, barH = 14;
-        g.fill(barX, y, barX + barW, y + barH, 0xFF1A202B);
-        g.renderOutline(barX, y, barW, barH, 0xFF404C60);
+        g.fill(barX, y, barX + barW, y + barH, 0xFF151822);
+        g.renderOutline(barX, y, barW, barH, theme.dividerDark);
 
         double phaseSum = 0.0;
         for (double v : pVals)
@@ -1545,16 +1588,20 @@ public class EntityMonitorScreen extends Screen {
 
             boolean clickable = i == 0 || i == 1;
             boolean over = mouseX >= lx && mouseX < lx + colW && mouseY >= ly && mouseY < ly + 11;
+            int cellBg = (over && clickable) ? theme.rowHoverBg : theme.wellBg;
 
             if (over && clickable)
-                g.fill(lx - 1, ly - 1, lx + colW, ly + 10, 0x28FFFFFF);
+                g.fill(lx - 1, ly - 1, lx + colW, ly + 10, cellBg);
 
+            g.fill(lx - 1, ly + 1, lx + 7, ly + 9, 0xFF10131C);
             g.fill(lx, ly + 2, lx + 6, ly + 8, pCols[i]);
             String valStr = !pMeasured[i] && pVals[i] <= 0.0 ? "n/a"
                     : ms(pVals[i]) + (avgMspt > 0 ? " (" + Math.round(pVals[i] / avgMspt * 100.0) + "%)" : "");
             int vw = font.width(valStr);
-            g.drawString(font, fit(pNames[i], colW - vw - 12), lx + 9, ly + 1, clickable ? 0xFFFFFF : 0xD0D8E4, false);
-            g.drawString(font, valStr, lx + colW - vw - 2, ly + 1, 0xA0AAB8, false);
+            int nameCol = clickable ? GuiKitTheme.ensureContrast(theme.rowText, cellBg, 5.5) : wellText;
+            int valCol = GuiKitTheme.ensureContrast(theme.rowMuted, cellBg, 4.7);
+            g.drawString(font, fit(pNames[i], colW - vw - 12), lx + 9, ly + 1, nameCol, false);
+            g.drawString(font, valStr, lx + colW - vw - 2, ly + 1, valCol, false);
 
             if (over && tip == null) {
                 WorkbenchUi.Tip lt = new WorkbenchUi.Tip()
@@ -1569,9 +1616,11 @@ public class EntityMonitorScreen extends Screen {
         y += 39;
 
         // Row 4: Per-dimension breakdown header + scrollable rows
-        g.fill(px - 1, y, px + pw + 1, y + 13, 0x60303A4A);
-        g.fill(px - 1, y + 12, px + pw + 1, y + 13, 0x40FFFFFF);
-        g.drawString(font, "Dimensions (click a row to inspect)", px + 4, y + 3, 0xFFD080, false);
+        int hdrBg = theme.dark ? 0xFF252D3D : 0xFFA2A8BC;
+        g.fill(px - 1, y, px + pw + 1, y + 13, hdrBg);
+        g.fill(px - 1, y + 12, px + pw + 1, y + 13, theme.dividerDark);
+        g.drawString(font, "Dimensions (click a row to inspect)", px + 4, y + 3,
+                GuiKitTheme.ensureContrast(theme.accentGold, hdrBg, 4.8), false);
         y += 15;
 
         JsonArray ds = dims();
@@ -1589,19 +1638,17 @@ public class EntityMonitorScreen extends Screen {
             int beTick = intOr(d, "beTicking", 0);
             int players = intOr(d, "players", 0);
             boolean over = mouseX >= px && mouseX < px + pw && mouseY >= y && mouseY < y + rowH;
+            int rowBg = over ? theme.rowHoverBg : ((i - overviewScroll) % 2 == 1 ? theme.rowBg : theme.wellBg);
+            g.fill(px - 1, y, px + pw + 1, y + rowH, rowBg);
 
-            if ((i - overviewScroll) % 2 == 1)
-                g.fill(px - 1, y, px + pw + 1, y + rowH, 0x14FFFFFF);
-
-            if (over)
-                g.fill(px - 1, y, px + pw + 1, y + rowH, 0x2EFFFFFF);
-
+            g.fill(px + 3, y + 5, px + 9, y + 11, 0xFF10131C);
             g.fill(px + 4, y + 6, px + 8, y + 10, 0xFF000000 | dimAccent(dim));
             String rightStats = "E: " + eTick + " (" + msCompact(eMs) + ")  BE: " + beTick + " (" + msCompact(beMs) + ")";
             int rw = font.width(rightStats);
             String leftTitle = dimName(dim) + (players > 0 ? " · " + players + "p" : "");
-            g.drawString(font, fit(leftTitle, pw - rw - 20), px + 12, y + 5, 0xFFFFFF, false);
-            g.drawString(font, rightStats, px + pw - rw - 4, y + 5, heat(eMs + beMs), false);
+            g.drawString(font, fit(leftTitle, pw - rw - 20), px + 12, y + 5,
+                    GuiKitTheme.ensureContrast(theme.rowText, rowBg, 5.5), false);
+            g.drawString(font, rightStats, px + pw - rw - 4, y + 5, heatOn(eMs + beMs, rowBg), false);
 
             ovDimRows.add(new DimOvRow(dim, y, rowH, eMs, beMs));
 
@@ -1624,12 +1671,13 @@ public class EntityMonitorScreen extends Screen {
     // ---- List rendering (Entities, Block Entities, Chunks) ----
 
     private WorkbenchUi.Tip renderList(GuiGraphics g, int mouseX, int mouseY) {
-        g.fill(px - 2, listTop - 2, px + pw + 2, contentBottom + 2, 0x80000000);
+        theme.drawInsetFrame(g, px - 1, listTop - 1, pw + 2, contentBottom - listTop + 2, theme.wellBg);
         scroll = Math.max(0, Math.min(scroll, maxScroll()));
 
         if (snap == null) {
             if (enabled && permitted)
-                g.drawString(font, "Measuring... open for a moment while the server samples ticks.", px + 4, listTop + 4, 0xA0A0A0);
+                g.drawString(font, "Measuring... open for a moment while the server samples ticks.", px + 4, listTop + 4,
+                        GuiKitTheme.ensureContrast(theme.rowMuted, theme.wellBg, 4.7), false);
             return null;
         }
 
@@ -1637,7 +1685,8 @@ public class EntityMonitorScreen extends Screen {
             String emptyMsg = query.isBlank()
                     ? (lastTab == TAB_BE ? "No block entities ticked in this window." : "Nothing ticked in this window.")
                     : "No match. Clear the search.";
-            g.drawString(font, emptyMsg, px + 4, listTop + 4, 0xA0E0A0);
+            g.drawString(font, emptyMsg, px + 4, listTop + 4,
+                    GuiKitTheme.ensureContrast(theme.rowAccentGreen, theme.wellBg, 4.7), false);
             return null;
         }
 
@@ -1653,12 +1702,15 @@ public class EntityMonitorScreen extends Screen {
 
             if (e.header()) {
                 boolean over = mouseX >= px && mouseX < px + pw && mouseY >= p.y && mouseY < p.y + p.h;
-                g.fill(px - 1, p.y, px + pw + 1, p.y + p.h - 1, over ? 0x704A5A70 : 0x60303A4A);
-                g.fill(px - 1, p.y + p.h - 1, px + pw + 1, p.y + p.h, 0x40FFFFFF);
+                int hdrBg = over ? theme.rowHoverBg : (theme.dark ? 0xFF252D3D : 0xFFA2A8BC);
+                g.fill(px - 1, p.y, px + pw + 1, p.y + p.h - 1, hdrBg);
+                g.fill(px - 1, p.y + p.h - 1, px + pw + 1, p.y + p.h, theme.dividerDark);
                 String arrow = folded.contains(tab + ":" + view + ":" + e.key) ? "▸ " : "▾ ";
                 int rw = font.width(e.right);
-                g.drawString(font, fit(arrow + e.title, pw - rw - 10), px + 2, p.y + 3, 0xFFFFFF);
-                g.drawString(font, e.right, px + pw - rw - 2, p.y + 3, 0xA0A8B8);
+                g.drawString(font, fit(arrow + e.title, pw - rw - 10), px + 2, p.y + 3,
+                        GuiKitTheme.ensureContrast(theme.rowText, hdrBg, 5.5), false);
+                g.drawString(font, e.right, px + pw - rw - 2, p.y + 3,
+                        GuiKitTheme.ensureContrast(theme.rowMuted, hdrBg, 4.7), false);
                 rowIndex = 0;
                 continue;
             }
@@ -1671,11 +1723,8 @@ public class EntityMonitorScreen extends Screen {
             double rowMs = r.stale ? 0.0 : r.smoothMs;
             int count = r.count;
 
-            if (rowIndex++ % 2 == 1)
-                g.fill(px - 1, p.y, px + pw + 1, p.y + p.h, 0x14FFFFFF);
-
-            if (rowHover)
-                g.fill(px - 1, p.y, px + pw + 1, p.y + p.h, 0x30FFFFFF);
+            int rowBg = rowHover ? theme.rowHoverBg : (rowIndex++ % 2 == 1 ? theme.rowBg : theme.wellBg);
+            g.fill(px - 1, p.y, px + pw + 1, p.y + p.h, rowBg);
 
             // Icon
             if (tab == TAB_ENTITIES) {
@@ -1703,24 +1752,26 @@ public class EntityMonitorScreen extends Screen {
                 }
             }
 
-            // Right-aligned tags before buttons
+            // Right-aligned backlit tags before buttons (solid dark recessed fill guarantees high contrast on light & dark)
             int leftEdge = bt[2]; // findX is leftmost button
             int kx = leftEdge - 4;
 
             if (r.stale) {
-                kx = tag(g, "gone", kx, p.y + 1, 0x7A8290);
+                kx = tag(g, "gone", kx, p.y + 1, 0xFF9EA6BC);
             } else {
                 int pctNum = mspt <= 0 ? 0 : (int) Math.round(rowMs / mspt * 100.0);
                 kx = tag(g, ms(rowMs), kx, p.y + 1, heat(rowMs));
-                kx = tag(g, pctNum + "%", kx - 2, p.y + 1, 0x9FC8E8);
+                kx = tag(g, pctNum + "%", kx - 2, p.y + 1, 0xFFA2C8FF);
                 if (r.isNew)
-                    kx = tag(g, "+new", kx - 2, p.y + 1, 0x70E0A0);
+                    kx = tag(g, "+new", kx - 2, p.y + 1, 0xFF6EFF92);
             }
 
             int tx = px + 21;
             int tw = Math.max(20, kx - 4 - tx);
-            int titleColor = r.stale ? 0x707882 : 0xFFFFFF;
-            int subColor = r.stale ? 0x545A64 : 0x909090;
+            int titleColor = r.stale
+                    ? GuiKitTheme.ensureContrast(theme.rowMuted, rowBg, 4.5)
+                    : GuiKitTheme.ensureContrast(theme.rowText, rowBg, 5.5);
+            int subColor = GuiKitTheme.ensureContrast(theme.rowMuted, rowBg, 4.5);
 
             String title;
             String sub;
@@ -1749,8 +1800,8 @@ public class EntityMonitorScreen extends Screen {
                         + (topNames(o, tab).isEmpty() ? "" : " · " + topNames(o, tab));
             }
 
-            g.drawString(font, fit(title, tw), tx, p.y + 1, titleColor);
-            g.drawString(font, fit(sub, Math.max(20, leftEdge - 4 - tx)), tx, p.y + 10, subColor);
+            g.drawString(font, fit(title, tw), tx, p.y + 1, titleColor, false);
+            g.drawString(font, fit(sub, Math.max(20, leftEdge - 4 - tx)), tx, p.y + 10, subColor, false);
 
             // Row action buttons: [Find] [Tp] ([Kill / Confirm?])
             boolean ok = permitted && !waiting;
@@ -1761,26 +1812,30 @@ public class EntityMonitorScreen extends Screen {
             boolean overKill = killX >= 0 && mouseX >= killX && mouseX < killX + kw && mouseY >= by && mouseY < by + bh;
 
             // Find button
-            g.fill(findX, by, findX + fw, by + bh, !ok ? 0xFF303030 : overFind ? 0xFF447A8A : 0xFF2E5460);
-            g.renderOutline(findX, by, fw, bh, ok ? 0xFF70C8DC : 0xFF505050);
-            g.drawCenteredString(font, "Find", findX + fw / 2, by + 3, ok ? 0xFFFFFF : 0x808080);
+            GuiKitTheme.PillColors findCol = !ok ? GuiKitTheme.PILL_DIS_NEUTRAL
+                    : overFind ? GuiKitTheme.PILL_SAPPHIRE : GuiKitTheme.PILL_TEAL;
+            theme.drawPill(g, font, findX, by, fw, bh, Component.literal("Find"), findCol);
+            if (ok && overFind)
+                g.renderOutline(findX, by, fw, bh, theme.focusRing);
 
             // Tp button
-            g.fill(tpX, by, tpX + twBtn, by + bh, !ok ? 0xFF303030 : overTp ? 0xFF6A8A5A : 0xFF4A5A44);
-            g.renderOutline(tpX, by, twBtn, bh, ok ? 0xFFA0C090 : 0xFF505050);
-            g.drawCenteredString(font, "Tp", tpX + twBtn / 2, by + 3, ok ? 0xFFFFFF : 0x808080);
+            GuiKitTheme.PillColors tpCol = !ok ? GuiKitTheme.PILL_DIS_NEUTRAL
+                    : overTp ? GuiKitTheme.PILL_ON : GuiKitTheme.PillColors.of(0xFF1A3420, 0xFF0C1C10, 0xFF8FF0A4, 6.5);
+            theme.drawPill(g, font, tpX, by, twBtn, bh, Component.literal("Tp"), tpCol);
+            if (ok && overTp)
+                g.renderOutline(tpX, by, twBtn, bh, theme.focusRing);
 
             // Kill / Confirm? inline button (fixed 46 px width, shrinking countdown bar)
             if (killX >= 0) {
                 boolean confirming = confirmRowKey.equals(r.key) && now < confirmUntilMs;
                 boolean killOk = ok && !r.stale;
-                int fill = !killOk ? 0xFF282828
-                        : confirming ? (overKill ? 0xFFD04040 : 0xFFA83030)
-                        : overKill ? 0xFF7A5656 : 0xFF564040;
-                int outline = !killOk ? 0xFF484848 : confirming ? 0xFFFF9090 : 0xFFC09090;
-                g.fill(killX, by, killX + kw, by + bh, fill);
-                g.renderOutline(killX, by, kw, bh, outline);
-                g.drawCenteredString(font, confirming ? "Confirm?" : "Kill", killX + kw / 2, by + 3, killOk ? 0xFFFFFF : 0x707070);
+                GuiKitTheme.PillColors killCol = !killOk ? GuiKitTheme.PILL_DIS_OFF
+                        : confirming ? GuiKitTheme.PillColors.of(overKill ? 0xFF8C1C1C : 0xFF6B1414, 0xFFFF8888, 0xFFFFFFFF, 6.5)
+                        : overKill ? GuiKitTheme.PillColors.of(0xFF5A2226, 0xFFFF9696, 0xFFFFD0D0, 6.5)
+                        : GuiKitTheme.PILL_OFF;
+                theme.drawPill(g, font, killX, by, kw, bh, Component.literal(confirming ? "Confirm?" : "Kill"), killCol);
+                if (killOk && (overKill || confirming))
+                    g.renderOutline(killX, by, kw, bh, confirming ? 0xFFFF9090 : theme.focusRing);
 
                 if (confirming) {
                     float frac = Math.max(0f, Math.min(1f, (confirmUntilMs - now) / (float) INLINE_CONFIRM_MS));
@@ -1820,7 +1875,8 @@ public class EntityMonitorScreen extends Screen {
         int total = shown.size();
         String foot = total + " rows" + (entries.size() > place().size() ? " · scroll for more" : "")
                 + (freezeOrder ? " · order frozen" : " · live sort");
-        g.drawString(font, fit(foot, pw - 4), px + 1, contentBottom - 8, 0x808080);
+        g.drawString(font, fit(foot, pw - 4), px + 2, contentBottom - 8,
+                GuiKitTheme.ensureContrast(theme.rowMuted, theme.wellBg, 4.5), false);
 
         return tip;
     }
@@ -1867,7 +1923,7 @@ public class EntityMonitorScreen extends Screen {
     private void renderKillAllPopup(GuiGraphics g, int mouseX, int mouseY) {
         g.pose().pushPose();
         g.pose().translate(0, 0, 400);
-        g.fill(0, 0, width, height, 0xA0000000);
+        g.fill(0, 0, width, height, 0x90000000);
 
         popW = Math.min(310, Math.max(210, pw - 20));
         int listLines = killAllTypeSummary.size();
@@ -1875,26 +1931,26 @@ public class EntityMonitorScreen extends Screen {
         popX = (width - popW) / 2;
         popY = (height - popH) / 2;
 
-        g.fill(popX - 1, popY - 1, popX + popW + 1, popY + popH + 1, 0xFFFF7070);
-        g.fill(popX, popY, popX + popW, popY + popH, 0xF5181C24);
+        theme.drawPanel(g, popX, popY, popW, popH);
+        g.renderOutline(popX, popY, popW, popH, 0xFFFF6666);
 
         int y = popY + 8;
-        g.drawString(font, "Confirm: Kill all shown", popX + 8, y, 0xFFFF8080);
+        g.drawString(font, "Confirm: Kill all shown", popX + 8, y, theme.error, false);
         y += 13;
 
         String scope = lastDim.isEmpty() ? "all dimensions" : dimName(lastDim);
         String summary = "~" + killAllTotalEst + " entities across " + killAllTargets.size() + " row(s) in " + scope;
-        g.drawString(font, fit(summary, popW - 16), popX + 8, y, 0xFFFFFF);
+        g.drawString(font, fit(summary, popW - 16), popX + 8, y, theme.text, false);
         y += 11;
 
         String namedNote = keepNamed
                 ? "Keep named: ON (named, tamed & leashed spared)"
                 : "Keep named: OFF (named & tamed WILL be removed!)";
-        g.drawString(font, fit(namedNote, popW - 16), popX + 8, y, keepNamed ? 0xA0E0A0 : 0xFFC060);
+        g.drawString(font, fit(namedNote, popW - 16), popX + 8, y, keepNamed ? theme.accentGreen : theme.accentGold, false);
         y += 13;
 
         for (String line : killAllTypeSummary) {
-            g.drawString(font, fit(line, popW - 20), popX + 10, y, 0xC0C8D4);
+            g.drawString(font, fit(line, popW - 20), popX + 10, y, theme.muted, false);
             y += 10;
         }
 
@@ -1913,19 +1969,27 @@ public class EntityMonitorScreen extends Screen {
         boolean overCancel = mouseX >= popCancelX && mouseX < popCancelX + popCancelW && mouseY >= popCancelY && mouseY < popCancelY + popCancelH;
         boolean overConfirm = mouseX >= popConfirmX && mouseX < popConfirmX + popConfirmW && mouseY >= popConfirmY && mouseY < popConfirmY + popConfirmH;
 
-        g.fill(popCancelX, popCancelY, popCancelX + popCancelW, popCancelY + popCancelH, overCancel ? 0xFF485264 : 0xFF323A48);
-        g.renderOutline(popCancelX, popCancelY, popCancelW, popCancelH, 0xFF8090A8);
-        g.drawCenteredString(font, "Cancel", popCancelX + popCancelW / 2, popCancelY + 5, 0xFFFFFF);
+        theme.drawButtonBg(g, popCancelX, popCancelY, popCancelW, popCancelH, true, overCancel);
+        drawCentered(g, "Cancel", popCancelX + popCancelW / 2, popCancelY + 5 + theme.buttonTextYOffset(true, overCancel),
+                overCancel ? theme.btnHoverText : theme.btnText);
 
-        g.fill(popConfirmX, popConfirmY, popConfirmX + popConfirmW, popConfirmY + popConfirmH, overConfirm ? 0xFFD04040 : 0xFFA42E2E);
-        g.renderOutline(popConfirmX, popConfirmY, popConfirmW, popConfirmH, 0xFFFF9090);
-        g.drawCenteredString(font, "Confirm Kill", popConfirmX + popConfirmW / 2, popConfirmY + 5, 0xFFFFFF);
+        GuiKitTheme.PillColors danger = GuiKitTheme.PillColors.of(overConfirm ? 0xFF8C1C1C : 0xFF6B1414, 0xFFFF8888, 0xFFFFFFFF, 6.5);
+        theme.drawPill(g, font, popConfirmX, popConfirmY, popConfirmW, popConfirmH, Component.literal("Confirm Kill"), danger);
+        if (overConfirm)
+            g.renderOutline(popConfirmX, popConfirmY, popConfirmW, popConfirmH, theme.focusRing);
 
         g.pose().popPose();
     }
 
     private int tag(GuiGraphics g, String text, int right, int y, int color) {
-        return WorkbenchUi.tag(g, font, text, right, y, color);
+        int w = font.width(text) + 6;
+        int x = right - w;
+        int bg = 0xFF1A1F2B;
+        int fg = GuiKitTheme.ensureContrast(color, bg, 5.5);
+        g.fill(x, y, x + w, y + 11, 0xFF0E1118);
+        g.fill(x + 1, y + 1, x + w - 1, y + 10, bg);
+        g.drawString(font, text, x + 3, y + 2, fg, false);
+        return x;
     }
 
     // ---- input ----
@@ -2198,6 +2262,27 @@ public class EntityMonitorScreen extends Screen {
         }
 
         @Override
+        public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+            int x = getX(), y = getY(), w = getWidth(), h = getHeight();
+            int trackBg = theme.dark ? 0xFF151822 : 0xFF232836;
+            theme.drawInsetFrame(g, x + 1, y + 1, w - 2, h - 2, trackBg);
+            int innerW = Math.max(0, w - 2);
+            int fillW = Math.round((float) (innerW * value));
+            int barTop = y + h - 3;
+            g.fill(x + 1, barTop, x + w - 1, y + h - 1, 0xFF0D1018);
+            if (fillW > 0) {
+                g.fill(x + 1, y + 1, x + 1 + fillW, barTop, 0x2456B4E9);
+                g.fill(x + 1, barTop, x + 1 + fillW, y + h - 1, 0xFF56B4E9);
+                g.fill(x + 1 + Math.max(0, fillW - 2), barTop, x + 1 + fillW, y + h - 1, 0xFFF2F6FF);
+            }
+            if (isHovered())
+                g.renderOutline(x, y, w, h, theme.focusRing);
+            String msg = getMessage().getString();
+            int ty = y + 1 + Math.max(1, (barTop - (y + 1) - 7) / 2);
+            g.drawString(font, msg, x + (w - font.width(msg)) / 2, ty, 0xFFF0F3FA, false);
+        }
+
+        @Override
         public boolean keyPressed(int key, int scan, int mods) {
             boolean r = super.keyPressed(key, scan, mods);
 
@@ -2217,12 +2302,12 @@ public class EntityMonitorScreen extends Screen {
     }
 
     private void initSettings() {
-        gear = Button.builder(Component.literal(GEAR_LABEL), b -> {
-                    settingsOpen = !settingsOpen;
-                    rebuildWidgets();
-                }).bounds(px + pw - gearW(), top, gearW(), 14)
-                .tooltip(Tooltip.create(Component.literal("Tick Monitor settings: GUI scale (" + scaleLabel(EntityMonitorPrefs.guiScale()) + ")")))
-                .build();
+        themeBtn = addRenderableWidget(new KitThemeToggle(this::currentTheme, px + pw - 14, top, 14, 14, b -> cycleTheme()));
+        gear = new KitButton(this::currentTheme, px + pw - 16 - gearW(), top, gearW(), 14, Component.literal(GEAR_LABEL), b -> {
+            settingsOpen = !settingsOpen;
+            rebuildWidgets();
+        });
+        gear.setTooltip(Tooltip.create(Component.literal("Tick Monitor settings: GUI scale (" + scaleLabel(EntityMonitorPrefs.guiScale()) + ")")));
         addRenderableWidget(gear);
         scaleSlider = null;
 
@@ -2243,15 +2328,14 @@ public class EntityMonitorScreen extends Screen {
 
         g.pose().pushPose();
         g.pose().translate(0, 0, 450);
-        g.fill(sX - 1, sY - 1, sX + sW + 1, sY + sH + 1, 0xFF7A8AA0);
-        g.fill(sX, sY, sX + sW, sY + sH, 0xF0181C24);
-        g.drawString(font, "Tick Monitor settings", sX + 6, sY + 6, 0xFFFFFF);
+        theme.drawPanel(g, sX, sY, sW, sH);
+        g.drawString(font, "Tick Monitor settings", sX + 6, sY + 6, theme.text, false);
         scaleSlider.render(g, mouseX, mouseY, partialTick);
         List<FormattedCharSequence> help = font.split(Component.literal(
                 "Only this screen. Game = the game's GUI scale, Auto = biggest that fits."), sW - 12);
 
         for (int i = 0; i < Math.min(3, help.size()); i++)
-            g.drawString(font, help.get(i), sX + 6, sY + 44 + i * 10, 0x9AA3B0);
+            g.drawString(font, help.get(i), sX + 6, sY + 44 + i * 10, theme.muted, false);
 
         g.pose().popPose();
     }
