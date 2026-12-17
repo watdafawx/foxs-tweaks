@@ -20,7 +20,9 @@ import com.mojang.math.Axis;
 import dev.watdafawx.foxstweaks.ClientConfig;
 import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
 import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
-import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
+import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
+import dev.watdafawx.foxstweaks.client.kit.KitScaleBinding;
+import dev.watdafawx.foxstweaks.client.kit.KitScaled;
 import dev.watdafawx.foxstweaks.toolbox.LargeToolboxMenu;
 import dev.watdafawx.foxstweaks.toolbox.LargeToolboxNetwork;
 import net.minecraft.client.gui.GuiGraphics;
@@ -51,7 +53,14 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * item drawing for them, and sends the clicks through {@link #slotClicked}. Window geometry is Create's (a 30px margin left
  * of the panel for the player inventory's overhang, shifted 11px left), so the two screens line up exactly.
  */
-public class LargeToolboxScreen extends AbstractContainerScreen<LargeToolboxMenu> {
+public class LargeToolboxScreen extends AbstractContainerScreen<LargeToolboxMenu> implements KitScaled {
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("large_toolbox", 320, 260);
+
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return SCALE;
+    }
+
     /** Slot positions of Create's ring, relative to the window origin (item top-left). */
     private static final int[] RING_X = {79, 112, 145, 151, 145, 112, 79, 73};
     private static final int[] RING_Y = {37, 31, 37, 70, 103, 109, 103, 70};
@@ -83,7 +92,7 @@ public class LargeToolboxScreen extends AbstractContainerScreen<LargeToolboxMenu
     private int hovered = -1;
     private List<Component> buttonTip = List.of();
     private GuiKitTheme theme = GuiKitTheme.load();
-    private KitThemeToggle themeBtn;
+    private KitDisplayMenu display;
 
     public LargeToolboxScreen(LargeToolboxMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
@@ -95,12 +104,9 @@ public class LargeToolboxScreen extends AbstractContainerScreen<LargeToolboxMenu
         return theme;
     }
 
-    private void cycleTheme() {
-        SpawnWardThemeMode next = theme.nextMode();
-        GuiKitTheme.saveMode(next);
-        theme = GuiKitTheme.load(next);
-        if (themeBtn != null)
-            themeBtn.updateTooltip();
+    private void setThemeMode(SpawnWardThemeMode mode) {
+        GuiKitTheme.saveMode(mode);
+        theme = GuiKitTheme.load(mode);
     }
 
     private static boolean readRows() {
@@ -116,8 +122,8 @@ public class LargeToolboxScreen extends AbstractContainerScreen<LargeToolboxMenu
         super.init();
         theme = GuiKitTheme.load();
         leftPos -= 11;
-        themeBtn = addRenderableWidget(new KitThemeToggle(
-                this::currentTheme, panelX() + PANEL_W - 20, topPos + 2, 14, 14, b -> cycleTheme()));
+        display = new KitDisplayMenu(this, this::currentTheme, this::setThemeMode, SCALE);
+        addRenderableWidget(display.trigger(panelX() + PANEL_W - 20, topPos + 2, 14));
     }
 
     private int panelX() {

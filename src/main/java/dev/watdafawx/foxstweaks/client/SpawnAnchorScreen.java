@@ -5,7 +5,9 @@ import dev.watdafawx.foxstweaks.anchor.AnchorNetwork;
 import dev.watdafawx.foxstweaks.anchor.OpenAnchorGuiPayload;
 import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
 import dev.watdafawx.foxstweaks.client.kit.KitButton;
-import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
+import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
+import dev.watdafawx.foxstweaks.client.kit.KitScaleBinding;
+import dev.watdafawx.foxstweaks.client.kit.KitScaled;
 import dev.watdafawx.foxstweaks.client.kit.KitToggleButton;
 import dev.watdafawx.foxstweaks.client.kit.KitValueButton;
 import net.minecraft.client.Minecraft;
@@ -19,7 +21,14 @@ import net.neoforged.fml.ModList;
  * radius with a live recessed chunk-grid preview, set the Apotheosis world tier it carries, hide its
  * floating name, or pick the anchor back up.
  */
-public class SpawnAnchorScreen extends Screen {
+public class SpawnAnchorScreen extends Screen implements KitScaled {
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("spawn_anchor", 300, 300);
+
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return SCALE;
+    }
+
     private static final int PANEL_W = 256;
     private static final int PANEL_H = 266;
     private static final int GOLD = 0xFFFFC933;
@@ -48,7 +57,7 @@ public class SpawnAnchorScreen extends Screen {
     private KitButton plusBtn;
     private KitValueButton tierBtn;
     private KitToggleButton nameBtn;
-    private KitThemeToggle themeBtn;
+    private KitDisplayMenu display;
 
     private int left;
     private int top;
@@ -164,18 +173,15 @@ public class SpawnAnchorScreen extends Screen {
                 Component.translatable("gui.done"),
                 b -> onClose()));
 
-        themeBtn = addRenderableWidget(new KitThemeToggle(
-                this::currentTheme, left + PANEL_W - pad - 16, top + 7, b -> cycleTheme()));
+        display = new KitDisplayMenu(this, this::currentTheme, this::setThemeMode, SCALE);
+        addRenderableWidget(display.trigger(left + PANEL_W - pad - 16, top + 7, 16));
 
         refreshButtons();
     }
 
-    private void cycleTheme() {
-        SpawnWardThemeMode next = theme.nextMode();
-        GuiKitTheme.saveMode(next);
-        theme = GuiKitTheme.load(next);
-        if (themeBtn != null)
-            themeBtn.updateTooltip();
+    private void setThemeMode(SpawnWardThemeMode mode) {
+        GuiKitTheme.saveMode(mode);
+        theme = GuiKitTheme.load(mode);
     }
 
     private void send() {

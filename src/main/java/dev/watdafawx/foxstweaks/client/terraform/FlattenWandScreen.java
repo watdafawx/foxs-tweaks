@@ -5,7 +5,9 @@ import dev.watdafawx.foxstweaks.ServerConfig;
 import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
 import dev.watdafawx.foxstweaks.client.kit.KitButton;
 import dev.watdafawx.foxstweaks.client.kit.KitSlider;
-import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
+import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
+import dev.watdafawx.foxstweaks.client.kit.KitScaleBinding;
+import dev.watdafawx.foxstweaks.client.kit.KitScaled;
 import dev.watdafawx.foxstweaks.client.kit.KitToggleButton;
 import dev.watdafawx.foxstweaks.client.kit.KitValueButton;
 import dev.watdafawx.foxstweaks.terraform.FlattenWandConfig;
@@ -29,7 +31,14 @@ import javax.annotation.Nullable;
  * Includes 1-click shape presets, recessed sliders (with mouse-wheel nudging), segmented mode
  * buttons, backlit value/toggle pills, live cut/fill stats, and instant-stamp toggle.
  */
-public final class FlattenWandScreen extends Screen {
+public final class FlattenWandScreen extends Screen implements KitScaled {
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("flatten_wand", 310, 330);
+
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return SCALE;
+    }
+
     private final InteractionHand hand;
     private FlattenWandConfig cfg;
     private GuiKitTheme theme = GuiKitTheme.load();
@@ -42,7 +51,7 @@ public final class FlattenWandScreen extends Screen {
     @Nullable
     private KitButton rollBtn;
     @Nullable
-    private KitThemeToggle themeBtn;
+    private KitDisplayMenu display;
 
     public FlattenWandScreen(InteractionHand hand, ItemStack stack) {
         super(Component.translatable("screen.foxstweaks.terrain_flattener.title"));
@@ -338,18 +347,15 @@ public final class FlattenWandScreen extends Screen {
         undoBtn.setTooltip(Tooltip.create(Component.literal("Undo last edit (in world: Shift+LClick or Ctrl+Z)")));
         addRenderableWidget(undoBtn);
 
-        themeBtn = addRenderableWidget(new KitThemeToggle(
-                this::currentTheme, panelX + panelW - pad - 16, panelY + 5, b -> cycleTheme()));
+        display = new KitDisplayMenu(this, this::currentTheme, this::setThemeMode, SCALE);
+        addRenderableWidget(display.trigger(panelX + panelW - pad - 16, panelY + 5, 16));
 
         panelH = (y + 18 + 9) - panelY;
     }
 
-    private void cycleTheme() {
-        SpawnWardThemeMode next = theme.nextMode();
-        GuiKitTheme.saveMode(next);
-        theme = GuiKitTheme.load(next);
-        if (themeBtn != null)
-            themeBtn.updateTooltip();
+    private void setThemeMode(SpawnWardThemeMode mode) {
+        GuiKitTheme.saveMode(mode);
+        theme = GuiKitTheme.load(mode);
     }
 
     private static String shortTreeLabel(FlattenWandConfig.TreeMode m) {

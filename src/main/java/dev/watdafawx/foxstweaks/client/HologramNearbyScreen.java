@@ -3,7 +3,8 @@ package dev.watdafawx.foxstweaks.client;
 import dev.watdafawx.foxstweaks.client.asset.HologramAssets;
 import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
 import dev.watdafawx.foxstweaks.client.kit.KitEditBox;
-import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
+import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
+import dev.watdafawx.foxstweaks.client.kit.KitIconButton;
 import dev.watdafawx.foxstweaks.hologram.HologramAttach;
 import dev.watdafawx.foxstweaks.hologram.HologramGroup;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
@@ -42,7 +43,8 @@ public final class HologramNearbyScreen extends Screen {
     }
 
     private GuiKitTheme theme = GuiKitTheme.load();
-    private KitThemeToggle themeBtn;
+    private KitIconButton themeBtn;
+    private KitDisplayMenu display;
     private KitEditBox search;
     private boolean showAll;
     private double scroll;
@@ -68,12 +70,10 @@ public final class HologramNearbyScreen extends Screen {
         this.listTop = this.py0 + 46;
         this.listBottom = this.py1 - 22;
 
-        this.themeBtn = this.addRenderableWidget(new KitThemeToggle(() -> this.theme, this.px1 - 8 - 14, this.py0 + 5, 14, 14, b -> {
-            GuiKitTheme.saveMode(this.theme.nextMode());
-            this.theme = GuiKitTheme.load();
-            if (this.themeBtn != null)
-                this.themeBtn.updateTooltip();
-        }));
+        this.display = new KitDisplayMenu(this, () -> this.theme, mode -> {
+            GuiKitTheme.saveMode(mode); this.theme = GuiKitTheme.load(mode);
+        }, HologramEditorScale.editorBinding());
+        this.themeBtn = addRenderableWidget(this.display.trigger(this.px1 - 8 - 14, this.py0 + 5, 14));
 
         String keep = this.search == null ? "" : this.search.getValue();
         this.search = new KitEditBox(() -> this.theme, this.font, this.px0 + 8, this.py0 + 25, w - 16 - 78, 16, Component.literal("Search"));

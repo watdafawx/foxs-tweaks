@@ -19,7 +19,7 @@ import dev.watdafawx.foxstweaks.client.WorkbenchUi;
 import dev.watdafawx.foxstweaks.client.WorkbenchUi.Tip;
 import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
 import dev.watdafawx.foxstweaks.client.kit.KitButton;
-import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
+import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
 import dev.watdafawx.foxstweaks.client.tagbus.TagExpression.Kind;
 import dev.watdafawx.foxstweaks.client.tagbus.TagExpression.Problem;
 import dev.watdafawx.foxstweaks.client.tagbus.TagExpression.Severity;
@@ -174,8 +174,8 @@ public final class TagBusEditorScreen extends Screen {
     private int cx, cy, cw, ch;
     private int prY, prH, invY, invH;
     private GuiKitTheme theme = GuiKitTheme.load();
-    private KitButton undoButton, redoButton, revertButton, saveButton, doneButton, scaleButton;
-    private KitThemeToggle themeBtn;
+    private KitButton undoButton, redoButton, revertButton, saveButton, doneButton;
+    private KitDisplayMenu display;
     private final List<Button> opButtons = new ArrayList<>();
     private Tip pendingTip;
 
@@ -183,12 +183,9 @@ public final class TagBusEditorScreen extends Screen {
         return theme;
     }
 
-    private void cycleTheme() {
-        SpawnWardThemeMode next = theme.nextMode();
-        GuiKitTheme.saveMode(next);
-        theme = GuiKitTheme.load(next);
-        if (themeBtn != null)
-            themeBtn.updateTooltip();
+    private void setThemeMode(SpawnWardThemeMode mode) {
+        GuiKitTheme.saveMode(mode);
+        theme = GuiKitTheme.load(mode);
     }
 
     private record Snap(String text, int cursor) {
@@ -265,10 +262,8 @@ public final class TagBusEditorScreen extends Screen {
         field.setValue(value);
         field.moveTo(Math.min(cursors[list], value.length()));
 
-        themeBtn = addRenderableWidget(new KitThemeToggle(this::currentTheme, px + pw - 16, top, 16, 16, b -> cycleTheme()));
-        scaleButton = new KitButton(this::currentTheme, px + pw - 16 - 2 - 62, top, 62, 16, Component.literal(scaleLabel()), b -> cycleScale());
-        scaleButton.setTooltip(Tooltip.create(Component.translatable("foxstweaks.tagbus.scale.tip")));
-        addRenderableWidget(scaleButton);
+        display = new KitDisplayMenu(this, this::currentTheme, this::setThemeMode, HologramEditorScale.tagBusBinding());
+        addRenderableWidget(display.trigger(px + pw - 16, top, 16));
 
         opButtons.clear();
         String[][] ops = {{"&", "and"}, {"|", "or"}, {"^", "xor"}, {"!", "not"}, {"( )", "parens"}, {"*", "wild"}};
@@ -305,30 +300,6 @@ public final class TagBusEditorScreen extends Screen {
 
         reparse();
         ensureCaretVisible();
-    }
-
-    private String scaleLabel() {
-        int p = TagBusEditorPrefs.guiScale();
-
-        if (p == HologramEditorScale.AUTO)
-            return tr("scale.auto", HologramEditorScale.tagBusAuto());
-
-        return p == 0 ? tr("scale.game") : tr("scale.fixed", p);
-    }
-
-    private void cycleScale() {
-        int p = TagBusEditorPrefs.guiScale();
-        int max = Math.min(TagBusEditorPrefs.MAX_SCALE, HologramEditorScale.windowMax());
-        int next = hasShiftDown() ? p - 1 : p + 1;
-
-        if (next > max)
-            next = HologramEditorScale.AUTO;
-        else if (next < HologramEditorScale.AUTO)
-            next = max;
-
-        TagBusEditorPrefs.setGuiScale(next);
-        HologramEditorScale.apply();
-        rebuildWidgets();
     }
 
     // ---- parsing, colours, problems ----

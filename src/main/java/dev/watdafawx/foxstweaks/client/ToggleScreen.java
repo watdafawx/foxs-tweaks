@@ -9,7 +9,10 @@ import dev.watdafawx.foxstweaks.Config;
 import dev.watdafawx.foxstweaks.FoxsTweaks;
 import dev.watdafawx.foxstweaks.client.compat.ApothicRows;
 import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
-import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
+import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
+import dev.watdafawx.foxstweaks.client.kit.KitIconButton;
+import dev.watdafawx.foxstweaks.client.kit.KitScaleBinding;
+import dev.watdafawx.foxstweaks.client.kit.KitScaled;
 import dev.watdafawx.foxstweaks.enchant.EnchantToggle;
 import dev.watdafawx.foxstweaks.enchant.ToggleEntryPayload;
 import net.minecraft.ChatFormatting;
@@ -43,7 +46,14 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * changed locally so the row flips this frame instead of after the slot sync. No Apotheosis type is
  * referenced here, only {@code ApothicRows}, and only after the mod is confirmed loaded.
  */
-public class ToggleScreen extends Screen {
+public class ToggleScreen extends Screen implements KitScaled {
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("toggle_overlay", 520, 340);
+
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return SCALE;
+    }
+
     /** A toggleable enchantment or affix. {@code locked} rows cannot be switched on (incompatible with an active enchantment). */
     public record Row(boolean affix, ResourceLocation id, Component label, List<Component> tip, boolean enabled, boolean locked) {
     }
@@ -67,7 +77,8 @@ public class ToggleScreen extends Screen {
     private static Boolean apotheosisLoaded;
 
     private GuiKitTheme theme = GuiKitTheme.load();
-    private KitThemeToggle themeBtn;
+    private KitIconButton themeBtn;
+    private KitDisplayMenu display;
 
     private EquipmentSlot slot;
     private int affixScroll;
@@ -188,16 +199,14 @@ public class ToggleScreen extends Screen {
             parent.resize(minecraft, width, height);
 
         // Added via addWidget so it participates in input & bounds checks, while drawn inside the z=400 overlay pass.
-        themeBtn = addWidget(new KitThemeToggle(this::currentTheme, 0, 0, b -> cycleTheme()));
+        display = new KitDisplayMenu(this, this::currentTheme, this::setThemeMode, SCALE);
+        themeBtn = addWidget(display.trigger(0, 0, 16));
         layout();
     }
 
-    private void cycleTheme() {
-        SpawnWardThemeMode next = theme.nextMode();
-        GuiKitTheme.saveMode(next);
-        theme = GuiKitTheme.load(next);
-        if (themeBtn != null)
-            themeBtn.updateTooltip();
+    private void setThemeMode(SpawnWardThemeMode mode) {
+        GuiKitTheme.saveMode(mode);
+        theme = GuiKitTheme.load(mode);
     }
 
     // ---------------------------------------------------------------------------------------------

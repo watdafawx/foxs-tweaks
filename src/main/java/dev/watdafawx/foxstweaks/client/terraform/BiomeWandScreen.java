@@ -6,7 +6,9 @@ import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
 import dev.watdafawx.foxstweaks.client.kit.KitButton;
 import dev.watdafawx.foxstweaks.client.kit.KitEditBox;
 import dev.watdafawx.foxstweaks.client.kit.KitSlider;
-import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
+import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
+import dev.watdafawx.foxstweaks.client.kit.KitScaleBinding;
+import dev.watdafawx.foxstweaks.client.kit.KitScaled;
 import dev.watdafawx.foxstweaks.client.kit.KitToggleButton;
 import dev.watdafawx.foxstweaks.client.kit.KitValueButton;
 import dev.watdafawx.foxstweaks.client.kit.KitScrollbar;
@@ -37,7 +39,14 @@ import java.util.Locale;
  * AE2-kit config + biome picker + confirm screen for the Biome Changer Wand.
  * Shows live grass & sky color swatches next to every registered biome inside a recessed well.
  */
-public final class BiomeWandScreen extends Screen {
+public final class BiomeWandScreen extends Screen implements KitScaled {
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("biome_wand", 420, 290);
+
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return SCALE;
+    }
+
     private record BiomeEntry(ResourceLocation id, String display, int grassRgb, int skyRgb) {
     }
 
@@ -48,7 +57,7 @@ public final class BiomeWandScreen extends Screen {
     private final List<BiomeEntry> filtered = new ArrayList<>();
 
     private KitEditBox searchBox;
-    private KitThemeToggle themeBtn;
+    private KitDisplayMenu display;
     private int scrollOffset = 0;
     private KitScrollbar listBar;
 
@@ -231,18 +240,15 @@ public final class BiomeWandScreen extends Screen {
             onClose();
         }));
 
-        themeBtn = addRenderableWidget(new KitThemeToggle(
-                this::currentTheme, panelX + panelW - 10 - 16, panelY + 5, b -> cycleTheme()));
+        display = new KitDisplayMenu(this, this::currentTheme, this::setThemeMode, SCALE);
+        addRenderableWidget(display.trigger(panelX + panelW - 10 - 16, panelY + 5, 16));
     }
 
-    private void cycleTheme() {
-        SpawnWardThemeMode next = theme.nextMode();
-        GuiKitTheme.saveMode(next);
-        theme = GuiKitTheme.load(next);
+    private void setThemeMode(SpawnWardThemeMode mode) {
+        GuiKitTheme.saveMode(mode);
+        theme = GuiKitTheme.load(mode);
         if (searchBox != null)
             searchBox.applyTheme(theme);
-        if (themeBtn != null)
-            themeBtn.updateTooltip();
     }
 
     private static String shortModeLabel(BiomeWandConfig.Mode m) {

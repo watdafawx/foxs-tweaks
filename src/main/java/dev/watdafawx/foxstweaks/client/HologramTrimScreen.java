@@ -4,7 +4,8 @@ import com.mojang.blaze3d.platform.NativeImage;
 import dev.watdafawx.foxstweaks.client.asset.HologramAssetFit;
 import dev.watdafawx.foxstweaks.client.asset.HologramAssetImport;
 import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
-import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
+import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
+import dev.watdafawx.foxstweaks.client.kit.KitIconButton;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -48,7 +49,8 @@ public final class HologramTrimScreen extends Screen {
     // Layout
     private int px0, py0, px1, py1;
     @Nullable
-    private KitThemeToggle themeBtn;
+    private KitIconButton themeBtn;
+    private KitDisplayMenu display;
     private final List<HologramUi.Hit> hits = new ArrayList<>();
     @Nullable
     private HologramUi.DragFn activeDrag;
@@ -94,12 +96,10 @@ public final class HologramTrimScreen extends Screen {
         this.px1 = this.px0 + w;
         this.py1 = this.py0 + h;
         int closeX = this.px1 - 8 - 14;
-        this.themeBtn = this.addRenderableWidget(new KitThemeToggle(HologramUi::theme, closeX - 18, this.py0 + 6, 14, 14, b -> {
-            GuiKitTheme.saveMode(HologramUi.theme().nextMode());
-            HologramUi.refreshTheme();
-            if (this.themeBtn != null)
-                this.themeBtn.updateTooltip();
-        }));
+        this.display = new KitDisplayMenu(this, HologramUi::theme, mode -> {
+            GuiKitTheme.saveMode(mode); HologramUi.refreshTheme();
+        }, HologramEditorScale.editorBinding());
+        this.themeBtn = addRenderableWidget(this.display.trigger(closeX - 18, this.py0 + 6, 14));
         syncPreviews();
     }
 

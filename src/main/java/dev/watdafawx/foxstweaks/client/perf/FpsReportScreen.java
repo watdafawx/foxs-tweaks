@@ -4,7 +4,9 @@ import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
 import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
 import dev.watdafawx.foxstweaks.client.kit.KitButton;
 import dev.watdafawx.foxstweaks.client.kit.KitScrollbar;
-import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
+import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
+import dev.watdafawx.foxstweaks.client.kit.KitScaleBinding;
+import dev.watdafawx.foxstweaks.client.kit.KitScaled;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
@@ -24,7 +26,14 @@ import java.util.Locale;
  * "212 drawers" view), <b>Individual</b> ranks single things. The game keeps running behind it so positions and
  * the in-world highlight stay live.
  */
-public final class FpsReportScreen extends Screen {
+public final class FpsReportScreen extends Screen implements KitScaled {
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("fps_report", 660, 360);
+
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return SCALE;
+    }
+
     private static final int ROW_H = 20;
     private static final int PAD = 8;
 
@@ -43,7 +52,7 @@ public final class FpsReportScreen extends Screen {
 
     private GuiKitTheme theme = GuiKitTheme.load();
     private KitButton showBtn, lookBtn, tpBtn, copyBtn, hideBtn, stopBtn, sparkBtn, typeTab, itemTab;
-    private KitThemeToggle themeBtn;
+    private KitDisplayMenu display;
 
     public FpsReportScreen() {
         super(Component.literal("FPS Hotspot Report"));
@@ -53,12 +62,9 @@ public final class FpsReportScreen extends Screen {
         return theme;
     }
 
-    private void cycleTheme() {
-        SpawnWardThemeMode next = theme.nextMode();
-        GuiKitTheme.saveMode(next);
-        theme = GuiKitTheme.load(next);
-        if (themeBtn != null)
-            themeBtn.updateTooltip();
+    private void setThemeMode(SpawnWardThemeMode mode) {
+        GuiKitTheme.saveMode(mode);
+        theme = GuiKitTheme.load(mode);
     }
 
     @Override
@@ -89,7 +95,8 @@ public final class FpsReportScreen extends Screen {
                 "Single block entities / entities, most expensive first.")));
         addRenderableWidget(itemTab);
 
-        themeBtn = addRenderableWidget(new KitThemeToggle(this::currentTheme, left + w - 16, top + 2, b -> cycleTheme()));
+        display = new KitDisplayMenu(this, this::currentTheme, this::setThemeMode, SCALE);
+        addRenderableWidget(display.trigger(left + w - 16, top + 2, 16));
 
         sparkBtn = new KitButton(this::currentTheme, left + w - 16 - 4 - 112, top + 2, 112, 16,
                 Component.literal("Copy spark link"), b -> {

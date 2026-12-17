@@ -4,7 +4,9 @@ import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
 import dev.watdafawx.foxstweaks.Config;
 import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
 import dev.watdafawx.foxstweaks.client.kit.KitButton;
-import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
+import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
+import dev.watdafawx.foxstweaks.client.kit.KitScaleBinding;
+import dev.watdafawx.foxstweaks.client.kit.KitScaled;
 import dev.watdafawx.foxstweaks.perf.PerfOverlayRenderer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -23,7 +25,14 @@ import java.util.List;
  * Quick scale controls ({@code -} / {@code Scale} / {@code +} or mouse wheel) adjust
  * {@link Config#PERF_OVERLAY_GUI_SCALE} independently of the game's GUI scale (0 = linked to game).
  */
-public class PerfOverlayScreen extends Screen {
+public class PerfOverlayScreen extends Screen implements KitScaled {
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("perf_overlay", 360, 200);
+
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return SCALE;
+    }
+
     private static final List<String> PLACEMENTS = List.of(
             "bottomCenter", "flank", "topLeft", "topCenter", "topRight", "bottomLeft", "bottomRight");
 
@@ -42,7 +51,7 @@ public class PerfOverlayScreen extends Screen {
     private GuiKitTheme theme = GuiKitTheme.load();
     private KitButton placementBtn;
     private KitButton scaleBtn;
-    private KitThemeToggle themeBtn;
+    private KitDisplayMenu display;
     private int barLeft, barTop, barW, barH;
 
     public PerfOverlayScreen(Screen parent) {
@@ -58,12 +67,9 @@ public class PerfOverlayScreen extends Screen {
         return theme;
     }
 
-    private void cycleTheme() {
-        SpawnWardThemeMode next = theme.nextMode();
-        GuiKitTheme.saveMode(next);
-        theme = GuiKitTheme.load(next);
-        if (themeBtn != null)
-            themeBtn.updateTooltip();
+    private void setThemeMode(SpawnWardThemeMode mode) {
+        GuiKitTheme.saveMode(mode);
+        theme = GuiKitTheme.load(mode);
     }
 
     private float scaleFactor() {
@@ -131,7 +137,8 @@ public class PerfOverlayScreen extends Screen {
         addRenderableWidget(new KitButton(this::currentTheme, left + 100, row2Y, 182, 20,
                 Component.translatable("gui.done"), b -> onClose()).setPrimary(true));
 
-        themeBtn = addRenderableWidget(new KitThemeToggle(this::currentTheme, left + 286, row2Y, 20, 20, b -> cycleTheme()));
+        display = new KitDisplayMenu(this, this::currentTheme, this::setThemeMode, SCALE);
+        addRenderableWidget(display.trigger(left + 286, row2Y, 20));
     }
 
     private void stepScale(int delta) {

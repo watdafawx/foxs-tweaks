@@ -2,7 +2,10 @@ package dev.watdafawx.foxstweaks.client;
 
 import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
 import dev.watdafawx.foxstweaks.client.kit.KitButton;
-import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
+import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
+import dev.watdafawx.foxstweaks.client.kit.KitIconButton;
+import dev.watdafawx.foxstweaks.client.kit.KitScaleBinding;
+import dev.watdafawx.foxstweaks.client.kit.KitScaled;
 import dev.watdafawx.foxstweaks.hologram.HologramSkyMask;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -13,14 +16,20 @@ import java.util.BitSet;
 import java.util.Deque;
 import java.util.function.Consumer;
 
-public final class HologramSkyMaskScreen extends Screen {
+public final class HologramSkyMaskScreen extends Screen implements KitScaled {
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return HologramEditorScale.editorBinding();
+    }
+
     private static final int SIZE = HologramSkyMask.SIZE;
     private final Screen parent;
     private final Consumer<String> apply;
     private final float aspect;
     private final Deque<BitSet> undo = new ArrayDeque<>();
     private GuiKitTheme theme = GuiKitTheme.load();
-    private KitThemeToggle themeBtn;
+    private KitIconButton themeBtn;
+    private KitDisplayMenu display;
     private BitSet pixels;
     private int px0, py0, pw, ph;
     private int x, y, w, h;
@@ -54,12 +63,10 @@ public final class HologramSkyMaskScreen extends Screen {
         x = px0 + (pw - w) / 2;
         y = py0 + 38 + Math.max(0, (ph - 104 - h) / 2);
 
-        this.themeBtn = addRenderableWidget(new KitThemeToggle(() -> this.theme, px0 + pw - 8 - 16, py0 + 6, 16, 16, b -> {
-            GuiKitTheme.saveMode(this.theme.nextMode());
-            this.theme = GuiKitTheme.load();
-            if (this.themeBtn != null)
-                this.themeBtn.updateTooltip();
-        }));
+        this.display = new KitDisplayMenu(this, () -> this.theme, mode -> {
+            GuiKitTheme.saveMode(mode); this.theme = GuiKitTheme.load(mode);
+        }, HologramEditorScale.editorBinding());
+        this.themeBtn = addRenderableWidget(this.display.trigger(px0 + pw - 8 - 16, py0 + 6, 16));
 
         int controls = py0 + ph - 52;
         int bottom = py0 + ph - 28;

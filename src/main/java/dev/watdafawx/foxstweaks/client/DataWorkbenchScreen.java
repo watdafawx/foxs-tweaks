@@ -14,7 +14,9 @@ import dev.watdafawx.foxstweaks.client.datawb.WorkbenchPanel;
 import dev.watdafawx.foxstweaks.client.datawb.WorkbenchPanels;
 import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
 import dev.watdafawx.foxstweaks.client.kit.KitEditBox;
-import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
+import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
+import dev.watdafawx.foxstweaks.client.kit.KitIconButton;
+import dev.watdafawx.foxstweaks.client.kit.KitPopovers;
 import dev.watdafawx.foxstweaks.datawb.DataWorkbenchNetwork;
 import net.minecraft.ChatFormatting;
 import dev.watdafawx.foxstweaks.client.WorkbenchUi.Tip;
@@ -192,7 +194,6 @@ public class DataWorkbenchScreen extends Screen {
     public DataWorkbenchScreen(ItemStack stack, Screen parent) {
         super(Component.literal("Data Workbench"));
         this.parent = parent;
-        settingsOpen = false;
         this.stack = stack.copyWithCount(1);
         this.itemField = stack.isEmpty() ? "" : BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
         clearDropRows();
@@ -923,7 +924,6 @@ public class DataWorkbenchScreen extends Screen {
 
         layout();
         initHeader();
-        initSettings();
         initSidebar();
         initColumns();
         recipeBox = null;
@@ -4783,13 +4783,11 @@ public class DataWorkbenchScreen extends Screen {
             g.drawString(font, lines.get(i), px, height - 26 + i * 10,
                     statusOk ? WorkbenchUi.panelGood() : WorkbenchUi.panelError(), false);
 
-        if (grid != null && !settingsOpen)
+        if (grid != null && KitPopovers.open(this) == null)
             grid.renderHover(g, mouseX, mouseY);
 
-        if (context != null && !settingsOpen)
+        if (context != null && KitPopovers.open(this) == null)
             context.renderHover(g, mouseX, mouseY);
-
-        renderSettings(g, mouseX, mouseY, partialTick);
     }
 
     @Override
@@ -5074,9 +5072,6 @@ public class DataWorkbenchScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (settingsOpen && clickSettings(mouseX, mouseY, button))
-            return true;
-
         if (gridW == 0 && gridOpen)
             return super.mouseClicked(mouseX, mouseY, button);
 
@@ -5110,7 +5105,6 @@ public class DataWorkbenchScreen extends Screen {
     private WorkbenchItemGrid grid;
     private WorkbenchContext context;
     private EditBox gridSearch;
-    private Button lookButton;
 
     /** Sidebar, then (when there is room) the item grid, the open tab, and the context column. */
     private void layout() {
@@ -5137,17 +5131,23 @@ public class DataWorkbenchScreen extends Screen {
         titleW = Math.max(40, Math.min(150, width / 5));
     }
 
+    private KitDisplayMenu display;
+
     private void initHeader() {
         int autoW = Math.max(44, font.width("Auto: off") + 8);
         int relW = Math.max(46, font.width("Reload*") + 10);
-        int right = width - margin - gearW() - 2;
+        int right = width - margin - 2;
 
-        KitThemeToggle themeBtn = new KitThemeToggle(WorkbenchLook::theme, right - 18, top, 18, 18, b -> {
-            GuiKitTheme.saveMode(WorkbenchLook.theme().nextMode());
+        display = new KitDisplayMenu(this, WorkbenchLook::theme, mode -> {
+            GuiKitTheme.saveMode(mode);
             WorkbenchLook.refreshTheme();
-            ((KitThemeToggle) b).updateTooltip();
+        }, HologramEditorScale.workbenchBinding());
+        display.addButton(Component.literal("Look: " + WorkbenchLook.current().label), () -> {
+            DataWorkbenchPrefs.setLook(WorkbenchLook.current().next().id());
+            KitDisplayMenu.keepOpenOnRebuild();
+            rebuildWidgets();
         });
-        addRenderableWidget(themeBtn);
+        addRenderableWidget(display.trigger(right - 18, top, 18));
         right -= 20;
 
         reloadButton = Button.builder(unreloaded ? Component.literal("Reload*").withStyle(ChatFormatting.GOLD) : Component.literal("Reload"), b -> reloadNow())
@@ -5458,206 +5458,8 @@ public class DataWorkbenchScreen extends Screen {
         return false;
     }
 
-    // ---- settings (own GUI scale) ----
-
-    private static final String GEAR_LABEL = "View";
-
-    private int gearW() {
-        return font.width(GEAR_LABEL) + 10;
-    }
-    /** Kept across the resize a scale change causes, so the panel stays open while trying scales. */
-    private static boolean settingsOpen;
-    private Button gear;
-    private ScaleSlider scaleSlider;
-    private int sX, sY, sW, sH;
-
-    /** Choices on the slider: Auto, Game, then every fixed scale the window allows. */
-    private static List<Integer> scaleChoices() {
-        List<Integer> out = new ArrayList<>(List.of(HologramEditorScale.AUTO, 0));
-        int max = Math.min(DataWorkbenchPrefs.MAX_SCALE, Math.max(1, HologramEditorScale.windowMax()));
-
-        for (int i = 1; i <= max; i++)
-            out.add(i);
-
-        return out;
-    }
-
-    private static String scaleLabel(int pref) {
-        Minecraft mc = Minecraft.getInstance();
-
-        if (pref == HologramEditorScale.AUTO)
-            return "Auto (" + HologramEditorScale.workbenchAuto() + ")";
-
-        if (pref == 0)
-            return "Game (" + mc.getWindow().calculateScale(mc.options.guiScale().get(), mc.isEnforceUnicode()) + ")";
-
-        return Integer.toString(pref);
-    }
-
-    /** Snaps to one choice; the scale is applied on release (a resize mid-drag would rebuild the slider under the mouse). */
-    private final class ScaleSlider extends net.minecraft.client.gui.components.AbstractSliderButton {
-        private final List<Integer> choices = scaleChoices();
-
-        ScaleSlider(int x, int y, int w) {
-            super(x, y, w, 20, Component.empty(), 0);
-            int i = Math.max(0, choices.indexOf(DataWorkbenchPrefs.guiScale()));
-            value = choices.size() < 2 ? 0 : (double) i / (choices.size() - 1);
-            updateMessage();
-        }
-
-        int pick() {
-            return choices.get((int) Math.round(value * (choices.size() - 1)));
-        }
-
-        void choose(int pref) {
-            int i = choices.indexOf(pref);
-
-            if (i >= 0)
-                setValue(choices.size() < 2 ? 0 : (double) i / (choices.size() - 1));
-        }
-
-        private void setValue(double v) {
-            double old = value;
-            value = Math.max(0, Math.min(1, v));
-
-            if (old != value) {
-                applyValue();
-                updateMessage();
-            }
-        }
-
-        @Override
-        protected void updateMessage() {
-            setMessage(Component.literal("GUI scale: " + scaleLabel(pick())));
-        }
-
-        @Override
-        protected void applyValue() {
-            // Snap so the knob sits on a choice.
-            value = choices.size() < 2 ? 0 : (double) Math.round(value * (choices.size() - 1)) / (choices.size() - 1);
-        }
-
-        @Override
-        public void onRelease(double mouseX, double mouseY) {
-            super.onRelease(mouseX, mouseY);
-            commitScale(pick());
-        }
-
-        @Override
-        public void renderWidget(GuiGraphics g, int mx, int my, float pt) {
-            GuiKitTheme t = WorkbenchLook.theme();
-            boolean hov = active && isHoveredOrFocused();
-            t.drawButtonBg(g, getX(), getY(), width, height, active, hov);
-            int fillW = (int) Math.round(Math.max(0.0, Math.min(1.0, value)) * (width - 4));
-            if (fillW > 0) {
-                int railY = getY() + height - 4;
-                g.fill(getX() + 2, railY, getX() + 2 + fillW, railY + 2, t.focusRing);
-            }
-            int color = !active ? t.btnDisabledText : (hov ? t.btnHoverText : t.btnText);
-            String msg = getMessage().getString();
-            g.drawString(font, msg, getX() + (width - font.width(msg)) / 2, t.buttonTextY(getY(), height, active, hov), color, false);
-        }
-
-        @Override
-        public boolean keyPressed(int key, int scan, int mods) {
-            boolean r = super.keyPressed(key, scan, mods);
-
-            if (r)
-                commitScale(pick());
-
-            return r;
-        }
-    }
-
-    private void commitScale(int pref) {
-        if (pref == DataWorkbenchPrefs.guiScale())
-            return;
-
-        DataWorkbenchPrefs.setGuiScale(pref);
-        HologramEditorScale.apply();
-    }
-
-    private void initSettings() {
-        gear = Button.builder(Component.literal(GEAR_LABEL), b -> {
-                    settingsOpen = !settingsOpen;
-                    rebuildWidgets();
-                }).bounds(width - margin - gearW(), top, gearW(), 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Workbench settings: look, and GUI scale (" + scaleLabel(DataWorkbenchPrefs.guiScale()) + ")")))
-                .build();
-        addRenderableWidget(gear);
-        scaleSlider = null;
-
-        if (!settingsOpen)
-            return;
-
-        sW = Math.min(190, pw);
-        sH = 96;
-        sX = width - margin - sW;
-        sY = top + 20;
-        scaleSlider = new ScaleSlider(sX + 6, sY + 18, sW - 12);
-        // Not a renderable: drawn over the panel in renderSettings, after everything else.
-        addWidget(scaleSlider);
-        lookButton = Button.builder(Component.literal("Look: " + WorkbenchLook.current().label), b -> {
-            DataWorkbenchPrefs.setLook(WorkbenchLook.current().next().id());
-            rebuildWidgets();
-        }).bounds(sX + 6, sY + 42, sW - 12, 20).build();
-        addWidget(lookButton);
-    }
-
-    private void renderSettings(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        if (!settingsOpen || scaleSlider == null)
-            return;
-
-        GuiKitTheme t = WorkbenchLook.theme();
-        g.pose().pushPose();
-        g.pose().translate(0, 0, 450);
-        t.drawPanel(g, sX, sY, sW, sH);
-        g.drawString(font, "Workbench settings", sX + 6, sY + 6, t.text, false);
-        scaleSlider.render(g, mouseX, mouseY, partialTick);
-        WorkbenchLook.skinning(true);
-        lookButton.render(g, mouseX, mouseY, partialTick);
-        WorkbenchLook.skinning(false);
-        List<FormattedCharSequence> help = font.split(Component.literal(
-                "Only this screen. Game = the game's GUI scale, Auto = biggest that fits."), sW - 12);
-
-        for (int i = 0; i < Math.min(3, help.size()); i++)
-            g.drawString(font, help.get(i), sX + 6, sY + 66 + i * 10, t.muted, false);
-
-        g.pose().popPose();
-    }
-
-    /** Clicks while the panel is open: inside goes to the slider, outside closes it (the gear still toggles). */
-    private boolean clickSettings(double mouseX, double mouseY, int button) {
-        if (gear != null && gear.isMouseOver(mouseX, mouseY))
-            return false;
-
-        if (mouseX >= sX && mouseX < sX + sW && mouseY >= sY && mouseY < sY + sH) {
-            if (lookButton != null && lookButton.mouseClicked(mouseX, mouseY, button))
-                return true;
-
-            if (scaleSlider != null && scaleSlider.mouseClicked(mouseX, mouseY, button)) {
-                setFocused(scaleSlider);
-
-                if (button == 0)
-                    setDragging(true);
-            }
-
-            return true;
-        }
-
-        settingsOpen = false;
-        rebuildWidgets();
-        return true;
-    }
-
     @Override
     public boolean keyPressed(int key, int scan, int mods) {
-        if (settingsOpen && key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
-            settingsOpen = false;
-            rebuildWidgets();
-            return true;
-        }
-
         if (panel() != null && panel().keyPressed(key, scan, mods))
             return true;
 
@@ -5812,32 +5614,31 @@ public class DataWorkbenchScreen extends Screen {
     // ---- dev hooks ----
 
     public void devSettings(boolean open) {
-        settingsOpen = open;
-        rebuildWidgets();
+        if (open != display.popover.isOpen())
+            devClickGear();
     }
 
     public boolean devSettingsOpen() {
-        return settingsOpen;
+        return display != null && display.popover.isOpen();
     }
 
-    /** Moves the slider to that choice and releases it, as a drag would; false when the panel is closed or the choice is not offered. */
+    /** Moves the scale slider to that saved scale and commits it, as a release would; false when the popover is closed or the scale is not offered. */
     public boolean devScaleSlider(int pref) {
-        if (scaleSlider == null || !scaleChoices().contains(pref))
+        if (!display.popover.isOpen() || !display.devOffers(pref))
             return false;
 
-        scaleSlider.choose(pref);
-        scaleSlider.onRelease(0, 0);
+        display.devSetScaleStep(KitDisplayMenu.stepOf(pref));
         return true;
     }
 
     public String devScaleLabel() {
-        return scaleSlider == null ? null : scaleSlider.getMessage().getString();
+        return display.popover.isOpen() ? display.devScaleLabel() : null;
     }
 
-    /** Clicks the gear through the real click path. */
+    /** Clicks the cog through the real click path. */
     public void devClickGear() {
-        if (gear != null)
-            mouseClicked(gear.getX() + 3, gear.getY() + 3, 0);
+        var cog = display.devTrigger();
+        KitPopovers.click(this, cog.getX() + cog.getWidth() / 2.0, cog.getY() + cog.getHeight() / 2.0);
     }
 
     private static int devMouseX = -1, devMouseY = -1;
@@ -6813,14 +6614,13 @@ public class DataWorkbenchScreen extends Screen {
             if (a.getX() < 0 || a.getY() < 0 || a.getX() + a.getWidth() > width || a.getY() + a.getHeight() > height)
                 out.add("off screen: " + a.getMessage().getString() + " " + a.getRectangle());
 
-            if (a instanceof Button && !(a instanceof WorkbenchNavButton) && !(a instanceof KitThemeToggle) && font.width(a.getMessage()) > a.getWidth() - 4)
+            if (a instanceof Button && !(a instanceof WorkbenchNavButton) && !(a instanceof KitIconButton) && font.width(a.getMessage()) > a.getWidth() - 4)
                 out.add("label cut: " + a.getMessage().getString() + " (" + font.width(a.getMessage()) + " > " + (a.getWidth() - 4) + ")");
 
             for (int j = i + 1; j < widgets.size(); j++) {
                 var b = widgets.get(j);
 
-                // The settings slider is drawn on its panel, over the screen, on purpose.
-                if (a != scaleSlider && b != scaleSlider && a != lookButton && b != lookButton && a.getRectangle().overlaps(b.getRectangle()))
+                if (a.getRectangle().overlaps(b.getRectangle()))
                     out.add("overlap: " + a.getMessage().getString() + " / " + b.getMessage().getString());
             }
         }
@@ -6828,11 +6628,11 @@ public class DataWorkbenchScreen extends Screen {
         if (tab == TAB_CROP && contentTop + ROW * (drops == Drops.LIST ? 5 + shownDropRows() : 5) > height - 30)
             out.add("crop form taller than the screen");
 
-        if (settingsOpen && (sX < 0 || sY < 0 || sX + sW > width || sY + sH > height))
-            out.add("settings panel off screen");
-
-        if (settingsOpen && scaleSlider != null && font.width(scaleSlider.getMessage()) > scaleSlider.getWidth() - 8)
-            out.add("slider label cut: " + scaleSlider.getMessage().getString());
+        if (display != null && display.popover.isOpen()) {
+            var pop = display.popover;
+            if (pop.getX() < 0 || pop.getY() < 0 || pop.getX() + pop.getWidth() > width || pop.getY() + pop.getHeight() > height)
+                out.add("display popover off screen");
+        }
 
         return out;
     }

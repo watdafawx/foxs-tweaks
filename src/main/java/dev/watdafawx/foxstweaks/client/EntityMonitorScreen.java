@@ -21,7 +21,8 @@ import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
 import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
 import dev.watdafawx.foxstweaks.client.kit.KitButton;
 import dev.watdafawx.foxstweaks.client.kit.KitEditBox;
-import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
+import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
+import dev.watdafawx.foxstweaks.client.kit.KitPopovers;
 import dev.watdafawx.foxstweaks.entitymon.EntityMonitorNetwork;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -179,21 +180,18 @@ public class EntityMonitorScreen extends Screen {
     private int px, pw, top, toolbarY, dimY, summaryY, contentBottom, listTop;
     private KitEditBox searchBox;
     private KitButton viewBtn, freezeBtn, resortBtn, keepBtn, killAllBtn;
-    private KitThemeToggle themeBtn;
+    private KitDisplayMenu display;
     private int killAllW;
 
     private GuiKitTheme currentTheme() {
         return theme;
     }
 
-    private void cycleTheme() {
-        SpawnWardThemeMode next = theme.nextMode();
-        GuiKitTheme.saveMode(next);
-        theme = GuiKitTheme.load(next);
+    private void setThemeMode(SpawnWardThemeMode mode) {
+        GuiKitTheme.saveMode(mode);
+        theme = GuiKitTheme.load(mode);
         if (searchBox != null)
             searchBox.applyTheme(theme);
-        if (themeBtn != null)
-            themeBtn.updateTooltip();
     }
 
     public EntityMonitorScreen(Screen parent) {
@@ -205,7 +203,6 @@ public class EntityMonitorScreen extends Screen {
         this.parent = parent;
         if (initialTab >= TAB_OVERVIEW && initialTab <= TAB_CHUNKS)
             lastTab = initialTab;
-        settingsOpen = false;
     }
 
     public static void open(Screen parent) {
@@ -896,7 +893,7 @@ public class EntityMonitorScreen extends Screen {
         topTabs.clear();
         String title = "Tick Monitor";
         int titleW = font.width(title);
-        int rightReserve = gearW() + 18 + 4 + (TickMonitorHighlight.hasActive() ? 58 : 0);
+        int rightReserve = 18 + 4 + (TickMonitorHighlight.hasActive() ? 58 : 0);
         int startX = px + titleW + 8;
         int avail = Math.max(120, px + pw - rightReserve - startX);
         boolean compact = avail < 230;
@@ -1260,8 +1257,8 @@ public class EntityMonitorScreen extends Screen {
         super.render(g, mouseX, mouseY, partialTick);
 
         // Suppress hover highlights on underlying UI while modal or settings popover is open.
-        int effMx = (killAllPopupOpen || settingsOpen) ? -1000 : mouseX;
-        int effMy = (killAllPopupOpen || settingsOpen) ? -1000 : mouseY;
+        int effMx = (killAllPopupOpen || KitPopovers.open(this) != null) ? -1000 : mouseX;
+        int effMy = (killAllPopupOpen || KitPopovers.open(this) != null) ? -1000 : mouseY;
 
         if (killAllBtn != null) {
             killAllBtn.setMessage(Component.literal(fit(killAllLabel(), killAllW - 6)));
@@ -1289,13 +1286,11 @@ public class EntityMonitorScreen extends Screen {
         if (!st.isEmpty())
             g.drawString(font, fit(st, pw), px, height - 13, statusOk ? theme.accentGreen : theme.error, false);
 
-        if (deferredTip != null && !killAllPopupOpen && !settingsOpen)
+        if (deferredTip != null && !killAllPopupOpen && KitPopovers.open(this) == null)
             WorkbenchUi.drawTip(g, font, deferredTip, width, mouseX, mouseY);
 
         if (killAllPopupOpen)
             renderKillAllPopup(g, mouseX, mouseY);
-
-        renderSettings(g, mouseX, mouseY, partialTick);
     }
 
     private WorkbenchUi.Tip renderTopBar(GuiGraphics g, int mouseX, int mouseY) {
@@ -1323,7 +1318,7 @@ public class EntityMonitorScreen extends Screen {
             String lbl = "Clear (" + TickMonitorHighlight.remainingSeconds() + "s)";
             clearW = font.width(lbl) + 8;
             clearH = 14;
-            clearX = px + pw - gearW() - 18 - 3 - clearW;
+            clearX = px + pw - 18 - 3 - clearW;
             clearY = top;
             boolean over = mouseX >= clearX && mouseX < clearX + clearW && mouseY >= clearY && mouseY < clearY + clearH;
             theme.drawPill(g, font, clearX, clearY, clearW, clearH, Component.literal(lbl),
@@ -1995,7 +1990,7 @@ public class EntityMonitorScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (killAllPopupOpen || settingsOpen)
+        if (killAllPopupOpen)
             return true;
 
         int delta = -(int) Math.signum(scrollY);
@@ -2011,9 +2006,6 @@ public class EntityMonitorScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (settingsOpen && clickSettings(mouseX, mouseY, button))
-            return true;
-
         if (killAllPopupOpen) {
             if (button == 0) {
                 if (mouseX >= popConfirmX && mouseX < popConfirmX + popConfirmW && mouseY >= popConfirmY && mouseY < popConfirmY + popConfirmH) {
@@ -2166,12 +2158,6 @@ public class EntityMonitorScreen extends Screen {
     @Override
     public boolean keyPressed(int key, int scan, int mods) {
         if (key == GLFW.GLFW_KEY_ESCAPE) {
-            if (settingsOpen) {
-                settingsOpen = false;
-                rebuildWidgets();
-                return true;
-            }
-
             if (killAllPopupOpen) {
                 killAllPopupOpen = false;
                 return true;
@@ -2196,167 +2182,11 @@ public class EntityMonitorScreen extends Screen {
         return false;
     }
 
-    // ---- settings (own GUI scale, same as the Data Workbench's) ----
-
-    private static final String GEAR_LABEL = "Scale";
-    private static boolean settingsOpen;
-    private Button gear;
-    private ScaleSlider scaleSlider;
-    private int sX, sY, sW, sH;
-
-    private int gearW() {
-        return font.width(GEAR_LABEL) + 10;
-    }
-
-    private static List<Integer> scaleChoices() {
-        List<Integer> out = new ArrayList<>(List.of(HologramEditorScale.AUTO, 0));
-        int max = Math.min(EntityMonitorPrefs.MAX_SCALE, Math.max(1, HologramEditorScale.windowMax()));
-
-        for (int i = 1; i <= max; i++)
-            out.add(i);
-
-        return out;
-    }
-
-    private static String scaleLabel(int pref) {
-        Minecraft mc = Minecraft.getInstance();
-
-        if (pref == HologramEditorScale.AUTO)
-            return "Auto (" + HologramEditorScale.workbenchAuto() + ")";
-
-        if (pref == 0)
-            return "Game (" + mc.getWindow().calculateScale(mc.options.guiScale().get(), mc.isEnforceUnicode()) + ")";
-
-        return Integer.toString(pref);
-    }
-
-    private final class ScaleSlider extends net.minecraft.client.gui.components.AbstractSliderButton {
-        private final List<Integer> choices = scaleChoices();
-
-        ScaleSlider(int x, int y, int w) {
-            super(x, y, w, 20, Component.empty(), 0);
-            int i = Math.max(0, choices.indexOf(EntityMonitorPrefs.guiScale()));
-            value = choices.size() < 2 ? 0 : (double) i / (choices.size() - 1);
-            updateMessage();
-        }
-
-        int pick() {
-            return choices.get((int) Math.round(value * (choices.size() - 1)));
-        }
-
-        @Override
-        protected void updateMessage() {
-            setMessage(Component.literal("GUI scale: " + scaleLabel(pick())));
-        }
-
-        @Override
-        protected void applyValue() {
-            value = choices.size() < 2 ? 0 : (double) Math.round(value * (choices.size() - 1)) / (choices.size() - 1);
-        }
-
-        @Override
-        public void onRelease(double mouseX, double mouseY) {
-            super.onRelease(mouseX, mouseY);
-            commitScale(pick());
-        }
-
-        @Override
-        public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-            int x = getX(), y = getY(), w = getWidth(), h = getHeight();
-            int trackBg = theme.dark ? 0xFF151822 : 0xFF232836;
-            theme.drawInsetFrame(g, x + 1, y + 1, w - 2, h - 2, trackBg);
-            int innerW = Math.max(0, w - 2);
-            int fillW = Math.round((float) (innerW * value));
-            int barTop = y + h - 3;
-            g.fill(x + 1, barTop, x + w - 1, y + h - 1, 0xFF0D1018);
-            if (fillW > 0) {
-                g.fill(x + 1, y + 1, x + 1 + fillW, barTop, 0x2456B4E9);
-                g.fill(x + 1, barTop, x + 1 + fillW, y + h - 1, 0xFF56B4E9);
-                g.fill(x + 1 + Math.max(0, fillW - 2), barTop, x + 1 + fillW, y + h - 1, 0xFFF2F6FF);
-            }
-            if (isHovered())
-                g.renderOutline(x, y, w, h, theme.focusRing);
-            String msg = getMessage().getString();
-            int ty = y + 1 + Math.max(1, (barTop - (y + 1) - 7) / 2);
-            g.drawString(font, msg, x + (w - font.width(msg)) / 2, ty, 0xFFF0F3FA, false);
-        }
-
-        @Override
-        public boolean keyPressed(int key, int scan, int mods) {
-            boolean r = super.keyPressed(key, scan, mods);
-
-            if (r)
-                commitScale(pick());
-
-            return r;
-        }
-    }
-
-    private void commitScale(int pref) {
-        if (pref == EntityMonitorPrefs.guiScale())
-            return;
-
-        EntityMonitorPrefs.setGuiScale(pref);
-        HologramEditorScale.apply();
-    }
+    // ---- display (theme and this screen's own GUI scale) ----
 
     private void initSettings() {
-        themeBtn = addRenderableWidget(new KitThemeToggle(this::currentTheme, px + pw - 14, top, 14, 14, b -> cycleTheme()));
-        gear = new KitButton(this::currentTheme, px + pw - 16 - gearW(), top, gearW(), 14, Component.literal(GEAR_LABEL), b -> {
-            settingsOpen = !settingsOpen;
-            rebuildWidgets();
-        });
-        gear.setTooltip(Tooltip.create(Component.literal("Tick Monitor settings: GUI scale (" + scaleLabel(EntityMonitorPrefs.guiScale()) + ")")));
-        addRenderableWidget(gear);
-        scaleSlider = null;
-
-        if (!settingsOpen)
-            return;
-
-        sW = Math.min(190, pw);
-        sH = 74;
-        sX = px + pw - sW;
-        sY = top + 16;
-        scaleSlider = new ScaleSlider(sX + 6, sY + 18, sW - 12);
-        addWidget(scaleSlider);
-    }
-
-    private void renderSettings(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        if (!settingsOpen || scaleSlider == null)
-            return;
-
-        g.pose().pushPose();
-        g.pose().translate(0, 0, 450);
-        theme.drawPanel(g, sX, sY, sW, sH);
-        g.drawString(font, "Tick Monitor settings", sX + 6, sY + 6, theme.text, false);
-        scaleSlider.render(g, mouseX, mouseY, partialTick);
-        List<FormattedCharSequence> help = font.split(Component.literal(
-                "Only this screen. Game = the game's GUI scale, Auto = biggest that fits."), sW - 12);
-
-        for (int i = 0; i < Math.min(3, help.size()); i++)
-            g.drawString(font, help.get(i), sX + 6, sY + 44 + i * 10, theme.muted, false);
-
-        g.pose().popPose();
-    }
-
-    private boolean clickSettings(double mouseX, double mouseY, int button) {
-        if (gear != null && gear.isMouseOver(mouseX, mouseY))
-            return false;
-
-        if (mouseX >= sX && mouseX < sX + sW && mouseY >= sY && mouseY < sY + sH) {
-            if (scaleSlider != null && scaleSlider.mouseClicked(mouseX, mouseY, button)) {
-                setFocused(scaleSlider);
-
-                if (button == 0)
-                    setDragging(true);
-            }
-
-            return true;
-        }
-
-        settingsOpen = false;
-        rebuildWidgets();
-        return true;
+        display = new KitDisplayMenu(this, this::currentTheme, this::setThemeMode, HologramEditorScale.monitorBinding());
+        addRenderableWidget(display.trigger(px + pw - 14, top, 14));
     }
 
     // ---- dev test hooks (package/dev check use only) ----
@@ -2523,8 +2353,8 @@ public class EntityMonitorScreen extends Screen {
         layoutTopTabs();
         layoutDimChips();
 
-        // Top tabs must fit inside [px, px + pw - gearW()] without overlapping each other or Scale button.
-        int gearLeft = gear != null ? gear.getX() : px + pw;
+        // Top tabs must fit inside [px, px + pw - 18] without overlapping each other or the display cog.
+        int gearLeft = display != null && display.devTrigger() != null ? display.devTrigger().getX() : px + pw;
 
         for (int i = 0; i < topTabs.size(); i++) {
             TabBox a = topTabs.get(i);

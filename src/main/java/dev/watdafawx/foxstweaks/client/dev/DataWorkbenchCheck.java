@@ -887,7 +887,7 @@ public final class DataWorkbenchCheck {
             s.devTab(0);
             s.devClickGear();
             check("gear opens the settings panel", s.devSettingsOpen(), "closed");
-            check("slider starts on Game (4)", "GUI scale: Game (4)".equals(s.devScaleLabel()), s.devScaleLabel());
+            check("slider starts on Game", "Game".equals(s.devScaleLabel()), s.devScaleLabel());
         });
         step(mc -> {
             shot("datawb-settings-game4");
@@ -900,13 +900,13 @@ public final class DataWorkbenchCheck {
             check("game option untouched (4)", mc.options.guiScale().get() == 4, "option " + mc.options.guiScale().get());
             check("pref saved as 2", DataWorkbenchPrefs.guiScale() == 2, "pref " + DataWorkbenchPrefs.guiScale());
             check("panel stays open across the resize", s.devSettingsOpen(), "closed");
-            check("slider label 2", "GUI scale: 2".equals(s.devScaleLabel()), s.devScaleLabel());
+            check("slider label 2x", "2x".equals(s.devScaleLabel()), s.devScaleLabel());
             check("scale 2 layout fits", s.devLayoutProblems().isEmpty(), s.devLayoutProblems().toString());
         });
         step(mc -> {
             shot("datawb-settings-scale2");
             var s = wb(mc);
-            s.keyPressed(GLFW.GLFW_KEY_ESCAPE, 0, 0);
+            dev.watdafawx.foxstweaks.client.kit.KitPopovers.keyPressed(s, GLFW.GLFW_KEY_ESCAPE, 0, 0);
             check("Esc closes the panel, not the screen", !s.devSettingsOpen() && mc.screen == s, "open " + s.devSettingsOpen() + " screen " + mc.screen);
         });
         step(mc -> {
@@ -919,7 +919,7 @@ public final class DataWorkbenchCheck {
             var s = wb(mc);
             int auto = HologramEditorScale.workbenchAuto();
             check("Auto picks the fit scale (" + auto + ")", (int) mc.getWindow().getGuiScale() == auto, "scale " + mc.getWindow().getGuiScale());
-            check("Auto label", ("GUI scale: Auto (" + auto + ")").equals(s.devScaleLabel()), s.devScaleLabel());
+            check("Auto label", "Auto".equals(s.devScaleLabel()), s.devScaleLabel());
             check("auto layout fits", s.devLayoutProblems().isEmpty(), s.devLayoutProblems().toString());
             s.devSettings(false);
             DataWorkbenchPrefs.setGuiScale(2);

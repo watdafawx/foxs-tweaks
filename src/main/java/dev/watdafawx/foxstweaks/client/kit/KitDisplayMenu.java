@@ -38,6 +38,7 @@ public final class KitDisplayMenu {
     private final KitScaleBinding binding;
     private final List<KitButton> themeButtons = new ArrayList<>();
     private final KitTrackSlider scale;
+    private int extraY = 70;
     private KitIconButton trigger;
 
     /**
@@ -73,6 +74,21 @@ public final class KitDisplayMenu {
         scale = popover.add(new KitTrackSlider(theme, 0, 0, CONTENT_W, 14, Component.empty(), 0, 0, steps, indexOf(binding.get(), steps - 1),
                 "", v -> {
                 }).formatter(KitDisplayMenu::stepLabel).onCommit(this::commitScale), 0, 48);
+    }
+
+    /**
+     * An extra full-width button under the scale slider for a setting only this screen has (the Workbench's "Look"). It does not
+     * close the popover; call {@link #keepOpenOnRebuild()} first if pressing it rebuilds the screen.
+     */
+    public KitButton addButton(Component label, Runnable action) {
+        KitButton b = popover.add(new KitButton(theme, 0, 0, CONTENT_W, 18, label, x -> action.run()), 0, extraY);
+        extraY += 22;
+        return b;
+    }
+
+    /** The next screen built reopens this popover (for a button that rebuilds the screen, like a scale change does). */
+    public static void keepOpenOnRebuild() {
+        reopen = true;
     }
 
     /** The cog button; add it where the theme icon used to be. Reopens the popover if a scale change just rebuilt the screen. */
@@ -146,7 +162,23 @@ public final class KitDisplayMenu {
             reopen = false;
     }
 
+    /** The slider step for a saved scale (0 Game, -1 Auto, n fixed). */
+    public static int stepOf(int saved) {
+        return indexOf(saved, MAX_STEPS);
+    }
+
+    private static final int MAX_STEPS = 8;
+
     // ---- hooks for dev checks ----
+
+    public String devScaleLabel() {
+        return stepLabel(scale.value());
+    }
+
+    /** Whether the slider offers this saved scale on this window. */
+    public boolean devOffers(int saved) {
+        return stepOf(saved) <= 1 + Math.min(binding.maxScale(), HologramEditorScale.windowMax());
+    }
 
     public KitIconButton devTrigger() {
         return trigger;
