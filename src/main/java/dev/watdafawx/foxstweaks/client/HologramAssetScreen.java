@@ -213,7 +213,7 @@ public final class HologramAssetScreen extends Screen {
         this.addRenderableWidget(this.source);
 
         int searchX = tabEndX() + 6;
-        int rightReserve = 42 + 4 + 14 + 4 + 18; // action button + close button + display cog
+        int rightReserve = 42 + 4 + 15 + 4 + 18; // action button + close button + display cog
         int searchW = Math.max(50, this.px1 - 8 - rightReserve - searchX);
         String keepSearch = this.search == null ? "" : this.search.getValue();
         this.search = new KitEditBox(HologramUi::theme, this.font, searchX, this.py0 + 5, searchW, 14, Component.literal("Search"));
@@ -230,7 +230,7 @@ public final class HologramAssetScreen extends Screen {
             dev.watdafawx.foxstweaks.client.kit.GuiKitTheme.saveMode(mode);
             HologramUi.refreshTheme();
         }, HologramEditorScale.editorBinding());
-        this.addRenderableWidget(this.display.trigger(rightBtnX() - 4 - 14, this.py0 + 5, 14));
+        this.addRenderableWidget(this.display.trigger(rightBtnX() - 4 - 15, this.py0 + 5, 15));
 
         if (!this.opened) {
             this.opened = true;

@@ -97,6 +97,8 @@ public final class KitDisplayMenu {
     }
 
     public KitIconButton trigger(int x, int y, int size) {
+        // The glyph is 11 px in a 16 px cell; under 15 px it would crowd the button edge (always keep padding around an icon).
+        size = Math.max(size, 15);
         built++;
         trigger = new KitIconButton(theme, x, y, size, KitSprites.Icon.SETTINGS, Component.translatable("foxstweaks.display.tip"),
                 b -> press(Screen.hasControlDown(), Screen.hasShiftDown()));

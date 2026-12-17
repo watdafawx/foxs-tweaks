@@ -1538,7 +1538,7 @@ public final class HologramCreatorScreen extends Screen {
                 () -> this.display.press(hasControlDown(), hasShiftDown()));
         h.tooltip = "Display: theme and this editor's GUI scale. Ctrl+click flips light/dark, Shift+click steps the scale.";
         dev.watdafawx.foxstweaks.client.kit.KitSprites.drawIcon(g, HologramUi.theme(),
-                dev.watdafawx.foxstweaks.client.kit.KitSprites.Icon.SETTINGS, x - 1, y - 1, TEXT);
+                dev.watdafawx.foxstweaks.client.kit.KitSprites.Icon.SETTINGS, x, y, TEXT);
     }
     private dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu display;
     private dev.watdafawx.foxstweaks.client.kit.KitIconButton displayCog;
