@@ -1,19 +1,26 @@
 package dev.watdafawx.foxstweaks.spawnward;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+import dev.watdafawx.foxstweaks.ServerConfig;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.fml.ModList;
 import net.neoforged.fml.loading.FMLEnvironment;
+import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
-import dev.watdafawx.foxstweaks.ServerConfig;
 
-/** Optional payloads for the Spawn Ward screen; a client without them cannot open it and nothing else breaks. */
+/** Optional payloads for the Spawn Ward screen and outline; a client without them cannot use those and nothing else breaks. */
 public final class SpawnWardNetwork {
     private SpawnWardNetwork() {
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("1").optional();
+        // "2": the payloads grew the access mode and the box sync; a v1 client simply cannot open the screen.
+        var registrar = event.registrar("2").optional();
 
         registrar.playToClient(OpenSpawnWardPayload.TYPE, OpenSpawnWardPayload.CODEC, (payload, context) ->
                 context.enqueueWork(() -> {
@@ -21,15 +28,45 @@ public final class SpawnWardNetwork {
                         dev.watdafawx.foxstweaks.client.SpawnWardScreen.open(payload);
                 }));
 
+        registrar.playToClient(SpawnWardBoxesPayload.TYPE, SpawnWardBoxesPayload.CODEC, (payload, context) ->
+                context.enqueueWork(() -> {
+                    if (FMLEnvironment.dist.isClient())
+                        dev.watdafawx.foxstweaks.client.SpawnWardOutline.receive(payload);
+                }));
+
         registrar.playToServer(UpdateSpawnWardPayload.TYPE, UpdateSpawnWardPayload.CODEC, (payload, context) ->
                 context.enqueueWork(() -> {
                     if (context.player() instanceof ServerPlayer player)
                         apply(player, payload);
                 }));
+
+        registrar.playToServer(RequestSpawnWardBoxesPayload.TYPE, RequestSpawnWardBoxesPayload.CODEC, (payload, context) ->
+                context.enqueueWork(() -> {
+                    if (context.player() instanceof ServerPlayer player)
+                        sendBoxes(player);
+                }));
     }
 
-    /** The placer, or any operator, may change a ward. A ward nobody placed (a command, a dispenser) is open to everyone. */
+    public static boolean teamsInstalled() {
+        return ModList.get().isLoaded("ftbteams");
+    }
+
+    /**
+     * Who may change a ward's switches and box: operators, its placer, anyone for a PUBLIC ward, the placer's FTB team for a
+     * TEAM ward. A ward nobody placed (a command, a dispenser) is open to everyone.
+     */
     public static boolean canEdit(ServerPlayer player, SpawnWardData.Ward ward) {
+        if (ward.owner == null || ward.owner.equals(player.getUUID()) || player.hasPermissions(2))
+            return true;
+        return switch (ward.access) {
+            case PUBLIC -> true;
+            case TEAM -> teamsInstalled() && SpawnWardTeams.sameTeam(ward.owner, player.getUUID());
+            case PRIVATE -> false;
+        };
+    }
+
+    /** Only the placer and operators may open or close the doors; a team member who may edit the box may not lock them out. */
+    public static boolean canChangeAccess(ServerPlayer player, SpawnWardData.Ward ward) {
         return ward.owner == null || ward.owner.equals(player.getUUID()) || player.hasPermissions(2);
     }
 
@@ -57,8 +94,30 @@ public final class SpawnWardNetwork {
         ward.minY = Math.max(level.getMinBuildHeight(), Math.min(level.getMaxBuildHeight() - 1, p.minY()));
         ward.maxY = Math.max(level.getMinBuildHeight(), Math.min(level.getMaxBuildHeight() - 1, p.maxY()));
         ward.normalise();
+        if (canChangeAccess(player, ward)) {
+            SpawnWardAccess access = SpawnWardAccess.of(p.access());
+            ward.access = access == SpawnWardAccess.TEAM && !teamsInstalled() ? SpawnWardAccess.PRIVATE : access;
+        }
         data.setDirty();
         return ward;
+    }
+
+    /** Sends the player the boxes of the wards near them in their dimension, nearest first, at most 64. */
+    public static void sendBoxes(ServerPlayer player) {
+        ServerLevel level = player.serverLevel();
+        double reach = ServerConfig.spawnWardMaxRange() * 2.0 + 64.0;
+        List<SpawnWardData.Ward> near = new ArrayList<>();
+        for (SpawnWardData.Ward w : SpawnWardData.get(level).all())
+            if (player.distanceToSqr(w.pos.getX() + 0.5, player.getY(), w.pos.getZ() + 0.5) <= reach * reach)
+                near.add(w);
+        near.sort(Comparator.comparingDouble(w -> player.distanceToSqr(w.pos.getX() + 0.5, player.getY(), w.pos.getZ() + 0.5)));
+        List<SpawnWardBoxesPayload.Box> out = new ArrayList<>();
+        for (SpawnWardData.Ward w : near) {
+            if (out.size() >= 64)
+                break;
+            out.add(new SpawnWardBoxesPayload.Box(w.pos, w.mega, w.dread, w.minX, w.maxX, w.minY, w.maxY, w.minZ, w.maxZ));
+        }
+        PacketDistributor.sendToPlayer(player, new SpawnWardBoxesPayload(out));
     }
 
     private static int clamp(int value, int centre, int range) {

@@ -89,7 +89,8 @@ public class SpawnWardBlock extends Block {
             PacketDistributor.sendToPlayer(sp, new OpenSpawnWardPayload(pos, ward.mega, ward.dread,
                     ward.minX, ward.maxX, ward.minY, ward.maxY, ward.minZ, ward.maxZ,
                     ServerConfig.spawnWardMaxRange(), server.getMinBuildHeight(), server.getMaxBuildHeight() - 1,
-                    SpawnWardNetwork.canEdit(sp, ward), ward.ownerName));
+                    SpawnWardNetwork.canEdit(sp, ward), ward.ownerName,
+                    ward.access.ordinal(), SpawnWardNetwork.canChangeAccess(sp, ward), SpawnWardNetwork.teamsInstalled()));
         }
         return InteractionResult.CONSUME;
     }

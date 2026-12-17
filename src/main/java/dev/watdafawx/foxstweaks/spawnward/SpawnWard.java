@@ -35,6 +35,8 @@ public final class SpawnWard {
         modBus.addListener(SpawnWardNetwork::register);
         modBus.addListener(SpawnWard::onCreativeTabs);
         SpawnWardEvents.init(NeoForge.EVENT_BUS);
+        if (net.neoforged.fml.loading.FMLEnvironment.dist.isClient())
+            dev.watdafawx.foxstweaks.client.SpawnWardOutline.init(modBus);
     }
 
     private static void onCreativeTabs(BuildCreativeModeTabContentsEvent event) {

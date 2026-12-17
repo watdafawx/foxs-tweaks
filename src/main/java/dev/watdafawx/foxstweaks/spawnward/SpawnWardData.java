@@ -39,6 +39,7 @@ public final class SpawnWardData extends SavedData {
         public String ownerName = "";
         public boolean mega = true;
         public boolean dread = true;
+        public SpawnWardAccess access = SpawnWardAccess.PRIVATE;
         public int minX, maxX, minY, maxY, minZ, maxZ;
 
         Ward(BlockPos pos) {
@@ -123,6 +124,7 @@ public final class SpawnWardData extends SavedData {
             t.putString("ownerName", ward.ownerName);
             t.putBoolean("mega", ward.mega);
             t.putBoolean("dread", ward.dread);
+            t.putString("access", ward.access.name());
             t.putInt("minX", ward.minX);
             t.putInt("maxX", ward.maxX);
             t.putInt("minY", ward.minY);
@@ -149,6 +151,7 @@ public final class SpawnWardData extends SavedData {
             ward.ownerName = t.getString("ownerName");
             ward.mega = t.getBoolean("mega");
             ward.dread = t.getBoolean("dread");
+            ward.access = SpawnWardAccess.of(t.getString("access"));
             ward.minX = t.getInt("minX");
             ward.maxX = t.getInt("maxX");
             ward.minY = t.getInt("minY");

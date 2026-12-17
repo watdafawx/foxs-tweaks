@@ -490,5 +490,14 @@
   "screen.foxstweaks.spawn_ward.size": "%s x %s x %s blocks",
   "screen.foxstweaks.spawn_ward.limit": "Corners stay within %s blocks of the ward.",
   "screen.foxstweaks.spawn_ward.apply": "Apply",
-  "screen.foxstweaks.spawn_ward.preview": "Top view"
+  "screen.foxstweaks.spawn_ward.preview": "Top view",
+  "screen.foxstweaks.spawn_ward.access": "Editors: %s",
+  "screen.foxstweaks.spawn_ward.access.private": "Only me",
+  "screen.foxstweaks.spawn_ward.access.team": "My FTB team",
+  "screen.foxstweaks.spawn_ward.access.public": "Anyone",
+  "screen.foxstweaks.spawn_ward.access_tip": "Who may change this ward's switches and area. Operators always can. Only you (or an operator) can change this setting.",
+  "screen.foxstweaks.spawn_ward.show": "Keep area shown: %s",
+  "screen.foxstweaks.spawn_ward.show_tip": "Keeps the box drawn in the world after you close this screen. It is always drawn while this screen is open, while you hold a Spawn Ward, and for 30 seconds after you close it.",
+  "screen.foxstweaks.spawn_ward.colours": "Box colour: red hostile, blue friendly, green both",
+  "screen.foxstweaks.spawn_ward.hud": "Inside a Spawn Ward area  W %s  E %s  N %s  S %s  up %s  down %s"
 }

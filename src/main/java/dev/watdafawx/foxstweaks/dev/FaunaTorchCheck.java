@@ -10,6 +10,7 @@ import java.util.TreeSet;
 import dev.watdafawx.foxstweaks.Config;
 import dev.watdafawx.foxstweaks.ServerConfig;
 import dev.watdafawx.foxstweaks.spawnward.SpawnWard;
+import dev.watdafawx.foxstweaks.spawnward.SpawnWardAccess;
 import dev.watdafawx.foxstweaks.spawnward.SpawnWardData;
 import dev.watdafawx.foxstweaks.spawnward.SpawnWardNetwork;
 import dev.watdafawx.foxstweaks.spawnward.UpdateSpawnWardPayload;
@@ -192,7 +193,7 @@ public final class FaunaTorchCheck {
         var player = FakePlayerFactory.getMinecraft(level);
         player.setPos(0.5, 120, 0.5);
         var applied = SpawnWardNetwork.apply(player, new UpdateSpawnWardPayload(at, true, false,
-                -100000, 100000, -500, 9999, -30, 40));
+                -100000, 100000, -500, 9999, -30, 40, 0));
         int range = ServerConfig.spawnWardMaxRange();
         check(out, "ward update: corners clamped to " + range + " blocks, Y to the world, switches kept",
                 applied != null && applied.minX == -range && applied.maxX == range && applied.minZ == -30
@@ -200,12 +201,33 @@ public final class FaunaTorchCheck {
                         && applied.maxY == level.getMaxBuildHeight() - 1 && applied.mega && !applied.dread);
         var theirs = data.get(at);
         theirs.owner = java.util.UUID.randomUUID();
-        var refused = SpawnWardNetwork.apply(player, new UpdateSpawnWardPayload(at, false, false, 0, 1, 0, 1, 0, 1));
+        var refused = SpawnWardNetwork.apply(player, new UpdateSpawnWardPayload(at, false, false, 0, 1, 0, 1, 0, 1, 2));
         check(out, "ward update: refused for a player who does not own it", refused == null && theirs.mega);
+
+        // Who may edit: a PUBLIC ward by anyone (but its access stays the owner's to change), a TEAM ward only by the
+        // owner's FTB team (a stranger is refused; this also runs FTB Teams' own check when it is installed).
+        theirs.access = SpawnWardAccess.PUBLIC;
+        player.setPos(0.5, 120, 0.5);
+        var open = SpawnWardNetwork.apply(player, new UpdateSpawnWardPayload(at, false, false, 0, 1, 0, 1, 0, 1, 0));
+        check(out, "ward access: a public ward is editable by a non-owner, who cannot change its access",
+                open != null && !theirs.mega && theirs.access == SpawnWardAccess.PUBLIC);
+        theirs.mega = true;
+        theirs.access = SpawnWardAccess.TEAM;
+        check(out, "ward access: a team ward is refused to someone outside the owner's team"
+                + (SpawnWardNetwork.teamsInstalled() ? " (FTB Teams answered)" : " (no FTB Teams)"),
+                !SpawnWardNetwork.canEdit(player, theirs));
+        theirs.owner = player.getUUID();
+        var mine = SpawnWardNetwork.apply(player, new UpdateSpawnWardPayload(at, true, true, 0, 1, 0, 1, 0, 1, 1));
+        check(out, "ward access: the owner can ask for team access (kept only when FTB Teams is installed)",
+                mine != null && mine.access == (SpawnWardNetwork.teamsInstalled() ? SpawnWardAccess.TEAM : SpawnWardAccess.PRIVATE));
+        mine.access = SpawnWardAccess.PRIVATE;
+        mine.minX = -20; mine.maxX = 20; mine.minZ = -20; mine.maxZ = 20; mine.minY = 0; mine.maxY = 200;
+        theirs.mega = true;
+        theirs.dread = true;
         theirs.owner = null;
         player.setPos(900, 120, 0);
         check(out, "ward update: refused from across the world", SpawnWardNetwork.apply(player,
-                new UpdateSpawnWardPayload(at, false, false, 0, 1, 0, 1, 0, 1)) == null);
+                new UpdateSpawnWardPayload(at, false, false, 0, 1, 0, 1, 0, 1, 2)) == null);
 
         level.setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
         check(out, "ward: breaking the block removes it", data.get(at) == null);

@@ -77,6 +77,8 @@ public final class SpawnWardCheck {
             }
             mc.options.guiScale().set(3);
             mc.options.hideGui = true;
+            mc.options.tutorialStep = net.minecraft.client.tutorial.TutorialSteps.NONE;
+            mc.getTutorial().setStep(net.minecraft.client.tutorial.TutorialSteps.NONE);
             mc.resizeDisplay();
         });
 
@@ -99,7 +101,8 @@ public final class SpawnWardCheck {
                     boxes().get(0).getValue() + ".." + boxes().get(2).getValue());
             shot("spawnward-gui-default.png");
 
-            // Boxes: 0 AX, 1 AZ, 2 BX, 3 BZ, 4 Y1, 5 Y2, 6 radius. Buttons: 0 mega, 1 dread, 2 hereA, 3 hereB, 4 full, 5 centre, 6 apply, 7 done.
+            // Boxes: 0 AX, 1 AZ, 2 BX, 3 BZ, 4 Y1, 5 Y2, 6 radius. Buttons: 0 mega, 1 dread, 2 hereA, 3 hereB, 4 full, 5 centre,
+            // 6 access, 7 show, 8 apply, 9 done.
             // Off and on again, so only the dread switch ends up changed.
             check("mega switch clicks", click(0) == 1 && click(0) == 1, "");
             boxes().get(0).setValue("-50");
@@ -109,7 +112,9 @@ public final class SpawnWardCheck {
             boxes().get(4).setValue("60");
             boxes().get(5).setValue("-10");
             click(1);
+            // Only me -> Anyone (no FTB Teams here, so the team step is skipped).
             click(6);
+            click(8);
         });
 
         add(10, () -> {
@@ -119,10 +124,11 @@ public final class SpawnWardCheck {
                             && w.minY == -10 && w.maxY == 60,
                     w == null ? "no ward" : w.mega + "/" + w.dread + " x" + w.minX + ".." + w.maxX + " z" + w.minZ + ".." + w.maxZ
                             + " y" + w.minY + ".." + w.maxY);
+            check("the access button reached the server (Only me -> Anyone)",
+                    w != null && w.access == dev.watdafawx.foxstweaks.spawnward.SpawnWardAccess.PUBLIC, w == null ? "no ward" : String.valueOf(w.access));
             shot("spawnward-gui-edited.png");
 
             click(2);
-            var mc = Minecraft.getInstance();
             check("Here (corner A) takes the player's block", boxes().get(0).getValue().equals("0") && boxes().get(1).getValue().equals("4"),
                     boxes().get(0).getValue() + "," + boxes().get(1).getValue());
             boxes().get(6).setValue("10");
@@ -133,7 +139,7 @@ public final class SpawnWardCheck {
             click(4);
             check("Full height spans the world", !boxes().get(4).getValue().equals(boxes().get(5).getValue()),
                     boxes().get(4).getValue() + ".." + boxes().get(5).getValue());
-            click(7);
+            click(9);
         });
 
         add(10, () -> {
@@ -144,7 +150,7 @@ public final class SpawnWardCheck {
                     w == null ? "no ward" : w.minX + ".." + w.maxX + " z" + w.minZ + ".." + w.maxZ);
 
             // Someone who may only look: every control is off, nothing is sent.
-            SpawnWardScreen.open(new OpenSpawnWardPayload(WARD, true, false, -10, 10, -60, -40, -2, 18, 512, -64, 319, false, "Steve"));
+            SpawnWardScreen.open(new OpenSpawnWardPayload(WARD, true, false, -10, 10, -60, -40, -2, 18, 512, -64, 319, false, "Steve", 0, false, true));
         });
 
         add(10, () -> {
@@ -153,13 +159,77 @@ public final class SpawnWardCheck {
                     .filter(c -> c instanceof Button || c instanceof EditBox)
                     .allMatch(c -> {
                         if (c instanceof Button b)
-                            return !b.active || b.getMessage().getString().equals("Done");
+                            return !b.active || b.getMessage().getString().equals("Done") || b.getMessage().getString().startsWith("Keep area shown");
                         return !((EditBox) c).active;
                     });
-            check("read-only screen has every control off except Done", allOff, "");
+            check("read-only screen has every control off except Done and Keep area shown", allOff, "");
             shot("spawnward-gui-readonly.png");
             mc.setScreen(null);
         });
+
+        // ---- the box drawn in the world ---------------------------------------------------------------------------------
+        // A small box (so its walls are near enough for the grid), the ward item in hand, standing inside and looking at a wall.
+        add(10, () -> {
+            onServer(p -> {
+                var w = SpawnWardData.get(p.serverLevel()).get(WARD);
+                w.minX = -12; w.maxX = 12; w.minZ = -2; w.maxZ = 22; w.minY = -61; w.maxY = -40;
+                w.mega = true;
+                w.dread = false;
+                SpawnWardData.get(p.serverLevel()).setDirty();
+                p.getInventory().setItem(p.getInventory().selected, new net.minecraft.world.item.ItemStack(SpawnWard.ITEM.get()));
+                p.teleportTo(p.serverLevel(), 0.5, -60.0, 4.5, 0f, 10f);
+                return null;
+            });
+            Minecraft.getInstance().options.hideGui = false;
+        });
+        add(90, () -> shot("spawnward-outline-inside.png"));
+
+        // From outside, to see the whole box.
+        add(5, () -> onServer(p -> {
+            p.teleportTo(p.serverLevel(), 0.5, -55.0, -40.0, 0f, 5f);
+            return null;
+        }));
+        add(40, () -> shot("spawnward-outline-outside.png"));
+
+        // The box entirely under the ground (dirt from y -63 to -62, grass at -61), seen from the surface.
+        add(5, () -> onServer(p -> {
+            var w = SpawnWardData.get(p.serverLevel()).get(WARD);
+            w.minX = -10; w.maxX = 10; w.minZ = -2; w.maxZ = 18; w.minY = -64; w.maxY = -62;
+            SpawnWardData.get(p.serverLevel()).setDirty();
+            p.teleportTo(p.serverLevel(), 0.5, -60.0, -8.0, 0f, 35f);
+            return null;
+        }));
+        add(90, () -> {
+            log("info boxes held by the client: " + dev.watdafawx.foxstweaks.client.SpawnWardOutline.debugState());
+            shot("spawnward-outline-underground.png");
+            onServer(p -> {
+                p.teleportTo(p.serverLevel(), 0.5, -60.0, -8.0, 0f, 8f);
+                return null;
+            });
+        });
+        add(20, () -> shot("spawnward-outline-underground-flat.png"));
+
+        // The screen open: the box follows the typed numbers and the world is not blurred.
+        add(5, () -> {
+            onServer(p -> {
+                var w = SpawnWardData.get(p.serverLevel()).get(WARD);
+                w.minX = -12; w.maxX = 12; w.minZ = -2; w.maxZ = 22; w.minY = -61; w.maxY = -40;
+                SpawnWardData.get(p.serverLevel()).setDirty();
+                p.teleportTo(p.serverLevel(), 0.5, -55.0, -40.0, 0f, 5f);
+                return null;
+            });
+            onServer(p -> {
+                var state = p.serverLevel().getBlockState(WARD);
+                state.useWithoutItem(p.serverLevel(), p, new BlockHitResult(Vec3.atCenterOf(WARD), net.minecraft.core.Direction.UP, WARD, false));
+                return null;
+            });
+        });
+        add(40, () -> {
+            boxes().get(0).setValue("-30");
+            boxes().get(2).setValue("30");
+        });
+        add(15, () -> shot("spawnward-outline-gui-live.png"));
+        add(5, () -> Minecraft.getInstance().setScreen(null));
 
         add(6, () -> {
             log("done: " + (failures == 0 ? "ALL PASS" : failures + " FAILURE(S)"));
@@ -185,9 +255,17 @@ public final class SpawnWardCheck {
         return out;
     }
 
+    /** A run-ward/tag.txt (e.g. "dark") prefixes every screenshot, so one build can be run under several resource packs. */
     private static void shot(String name) {
         var mc = Minecraft.getInstance();
-        Screenshot.grab(mc.gameDirectory, name, mc.getMainRenderTarget(), msg -> {
+        String tag = "";
+        try {
+            Path f = mc.gameDirectory.toPath().resolve("tag.txt");
+            if (Files.exists(f))
+                tag = Files.readString(f).trim() + "-";
+        } catch (IOException ignored) {
+        }
+        Screenshot.grab(mc.gameDirectory, tag + name, mc.getMainRenderTarget(), msg -> {
         });
     }
 

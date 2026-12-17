@@ -9,8 +9,8 @@ import net.minecraft.resources.ResourceLocation;
 
 /** Client -> server: new settings for the Spawn Ward at {@code pos}. The server re-checks all of it. */
 public record UpdateSpawnWardPayload(BlockPos pos, boolean mega, boolean dread,
-                                     int minX, int maxX, int minY, int maxY, int minZ, int maxZ)
-        implements CustomPacketPayload {
+                                     int minX, int maxX, int minY, int maxY, int minZ, int maxZ,
+                                     int access) implements CustomPacketPayload {
     public static final Type<UpdateSpawnWardPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(FoxsTweaks.MODID, "update_spawn_ward"));
 
@@ -27,11 +27,13 @@ public record UpdateSpawnWardPayload(BlockPos pos, boolean mega, boolean dread,
         buf.writeInt(p.maxY);
         buf.writeInt(p.minZ);
         buf.writeInt(p.maxZ);
+        buf.writeVarInt(p.access);
     }
 
     private static UpdateSpawnWardPayload decode(FriendlyByteBuf buf) {
         return new UpdateSpawnWardPayload(buf.readBlockPos(), buf.readBoolean(), buf.readBoolean(),
-                buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt());
+                buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(),
+                buf.readVarInt());
     }
 
     @Override
