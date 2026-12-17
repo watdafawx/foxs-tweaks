@@ -14,6 +14,18 @@ public final class RainShields {
     /** The shields of the client's dimension. Replaced whole, never edited, so readers need no lock. */
     public static volatile List<SpawnWardBoxesPayload.Box> client = List.of();
 
+    private static final java.util.ArrayList<SpawnWardBoxesPayload.Box> pending = new java.util.ArrayList<>();
+
+    static void receive(RainShieldSyncPayload page) {
+        if (page.first()) pending.clear();
+        if (pending.size() + page.boxes().size() > RainShieldSyncPayload.MAX) return;
+        pending.addAll(page.boxes());
+        if (page.last()) {
+            client = List.copyOf(pending);
+            pending.clear();
+        }
+    }
+
     /** Set by the lightning hook while it asks vanilla "is it raining here" and wants the answer without any shield. */
     public static boolean bypass;
 

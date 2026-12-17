@@ -121,6 +121,7 @@ public final class SpawnWardPicker {
         }
         int cx = s.draft.clampXZ(hit.getX(), s.draft.start.pos().getX());
         int cz = s.draft.clampXZ(hit.getZ(), s.draft.start.pos().getZ());
+        s.draft.chunks = null;
         if (s.corner == 0) {
             s.draft.ax = String.valueOf(cx);
             s.draft.az = String.valueOf(cz);

@@ -21,7 +21,16 @@ public record OpenSpawnWardPayload(BlockPos pos, boolean mega, boolean dread,
                                    int maxRange, int worldMinY, int worldMaxY,
                                    boolean canEdit, String ownerName,
                                    int access, boolean canChangeAccess, boolean teamsAvailable,
-                                   boolean rain) implements CustomPacketPayload {
+                                   boolean rain, WardChunks chunks) implements CustomPacketPayload {
+    public OpenSpawnWardPayload(BlockPos pos, boolean mega, boolean dread,
+                                   int minX, int maxX, int minY, int maxY, int minZ, int maxZ,
+                                   int maxRange, int worldMinY, int worldMaxY,
+                                   boolean canEdit, String ownerName,
+                                   int access, boolean canChangeAccess, boolean teamsAvailable,
+                                   boolean rain) {
+        this(pos, mega, dread, minX, maxX, minY, maxY, minZ, maxZ, maxRange, worldMinY, worldMaxY, canEdit, ownerName, access, canChangeAccess, teamsAvailable, rain, null);
+    }
+
     public static final Type<OpenSpawnWardPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(FoxsTweaks.MODID, "open_spawn_ward"));
 
@@ -47,13 +56,14 @@ public record OpenSpawnWardPayload(BlockPos pos, boolean mega, boolean dread,
         buf.writeBoolean(p.canChangeAccess);
         buf.writeBoolean(p.teamsAvailable);
         buf.writeBoolean(p.rain);
+        WardChunks.write(buf, p.chunks);
     }
 
     private static OpenSpawnWardPayload decode(FriendlyByteBuf buf) {
         return new OpenSpawnWardPayload(buf.readBlockPos(), buf.readBoolean(), buf.readBoolean(),
                 buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(),
                 buf.readVarInt(), buf.readInt(), buf.readInt(), buf.readBoolean(), buf.readUtf(64),
-                buf.readVarInt(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean());
+                buf.readVarInt(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), WardChunks.read(buf));
     }
 
     @Override

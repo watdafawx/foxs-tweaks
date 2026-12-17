@@ -19,8 +19,8 @@ public final class SpawnWardNetwork {
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        // "2": the payloads grew the access mode and the box sync; a v1 client simply cannot open the screen.
-        var registrar = event.registrar("2").optional();
+        // Version 3 adds chunk masks and paged weather sync.
+        var registrar = event.registrar("3").optional();
 
         registrar.playToClient(OpenSpawnWardPayload.TYPE, OpenSpawnWardPayload.CODEC, (payload, context) ->
                 context.enqueueWork(() -> {
@@ -35,7 +35,7 @@ public final class SpawnWardNetwork {
                 }));
 
         registrar.playToClient(RainShieldSyncPayload.TYPE, RainShieldSyncPayload.CODEC, (payload, context) ->
-                context.enqueueWork(() -> RainShields.client = List.copyOf(payload.boxes())));
+                context.enqueueWork(() -> RainShields.receive(payload)));
 
         registrar.playToServer(UpdateSpawnWardPayload.TYPE, UpdateSpawnWardPayload.CODEC, (payload, context) ->
                 context.enqueueWork(() -> {
@@ -76,8 +76,10 @@ public final class SpawnWardNetwork {
     /** Applies an update from a client, trusting nothing in it. Returns the ward when it was changed. */
     public static SpawnWardData.Ward apply(ServerPlayer player, UpdateSpawnWardPayload p) {
         ServerLevel level = player.serverLevel();
-        if (player.distanceToSqr(p.pos().getX() + 0.5, p.pos().getY() + 0.5, p.pos().getZ() + 0.5) > 12.0 * 12.0)
+        if (player.distanceToSqr(p.pos().getX() + 0.5, p.pos().getY() + 0.5, p.pos().getZ() + 0.5) > 12.0 * 12.0) {
+            player.displayClientMessage(Component.translatable("screen.foxstweaks.spawn_ward.too_far"), true);
             return null;
+        }
         if (!(level.getBlockState(p.pos()).getBlock() instanceof SpawnWardBlock block) || block.isRain() != p.rain())
             return null;
         SpawnWardData data = SpawnWardData.of(level, p.rain());
@@ -88,12 +90,15 @@ public final class SpawnWardNetwork {
         }
 
         int range = p.rain() ? ServerConfig.rainShieldMaxRange() : ServerConfig.spawnWardMaxRange();
+        int[] bounds = p.chunks() == null ? null : p.chunks().bounds(p.pos(), range);
+        if (p.chunks() != null && bounds == null) return null;
+        ward.chunks = p.chunks();
         ward.mega = p.mega();
         ward.dread = p.dread();
-        ward.minX = clamp(p.minX(), p.pos().getX(), range);
-        ward.maxX = clamp(p.maxX(), p.pos().getX(), range);
-        ward.minZ = clamp(p.minZ(), p.pos().getZ(), range);
-        ward.maxZ = clamp(p.maxZ(), p.pos().getZ(), range);
+        ward.minX = bounds != null ? bounds[0] : clamp(p.minX(), p.pos().getX(), range);
+        ward.maxX = bounds != null ? bounds[1] : clamp(p.maxX(), p.pos().getX(), range);
+        ward.minZ = bounds != null ? bounds[2] : clamp(p.minZ(), p.pos().getZ(), range);
+        ward.maxZ = bounds != null ? bounds[3] : clamp(p.maxZ(), p.pos().getZ(), range);
         ward.minY = Math.max(level.getMinBuildHeight(), Math.min(level.getMaxBuildHeight() - 1, p.minY()));
         ward.maxY = Math.max(level.getMinBuildHeight(), Math.min(level.getMaxBuildHeight() - 1, p.maxY()));
         ward.normalise();
@@ -121,7 +126,7 @@ public final class SpawnWardNetwork {
         for (SpawnWardData.Ward w : near) {
             if (out.size() >= 64)
                 break;
-            out.add(new SpawnWardBoxesPayload.Box(w.pos, w.mega, w.dread, w.minX, w.maxX, w.minY, w.maxY, w.minZ, w.maxZ, w.rain));
+            out.add(new SpawnWardBoxesPayload.Box(w.pos, w.mega, w.dread, w.minX, w.maxX, w.minY, w.maxY, w.minZ, w.maxZ, w.rain, w.chunks));
         }
         PacketDistributor.sendToPlayer(player, new SpawnWardBoxesPayload(out));
     }

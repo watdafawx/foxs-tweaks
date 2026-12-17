@@ -55,8 +55,9 @@ colours by what the ward blocks (red hostile, blue friendly, green both, grey no
 - **The ward marker grows with distance** (one block per 120 away) so a ward far off is a cube, not a dot.
 - **HUD** (`RegisterGuiLayersEvent`, above the hotbar): inside a shown box, the distance to each wall (W/E/N/S/up/down);
   outside, how many blocks away the nearest point is and the compass direction.
-- **When it shows**: while holding the Spawn Ward item (all cached wards), while its screen is open (the typed numbers, live; the
-  screen draws no blur), for 30 s after the screen closes, and while "Keep area shown" is on (`PINNED`, client-side).
+- **Visibility** is client-side. Holding either item shows nearby areas by default. Explicit Off hides this block immediately,
+  including the live draft, held-item overlay and HUD. On pins it. Closing the screen has no extra timer.
+  The editor map always shows the selection. Pin and hide choices clear on disconnect or dimension change.
 
 Dev check: `build.bat runSpawnWardOutlineCheck` (game dir `run-ward-outline/`, needs the TorchMaster jar): screenshots from
 inside, outside, under the ground, 300 blocks from an 800-block box, and inside it. Nothing to assert beyond "the client has
@@ -65,21 +66,32 @@ the box"; look at the pictures.
 ### The screen and its network
 
 `OpenSpawnWardPayload` (S2C, sent by the block's right-click when the client has the channel) and `UpdateSpawnWardPayload`
-(C2S) (plus `RequestSpawnWardBoxesPayload` C2S and `SpawnWardBoxesPayload` S2C for the outline), registrar version "2",
+(C2S) (plus `RequestSpawnWardBoxesPayload` C2S and `SpawnWardBoxesPayload` S2C for the outline), registrar version "3",
 `optional()`. Nothing is sent until **Apply** or **Done**. The screen has the two switches,
 Corner A / Corner B (X and Z each, plus a "Pick" button, see below), a height range with a "Full"
 button, a radius + "Centre on block" shortcut that fills the corners with a TorchMaster-style cube, a size line, and a
-top-down preview. A viewer who may not edit gets every control disabled except Done.
+clickable map. Read-only viewers can still change their own visibility and display settings.
 
 `SpawnWardNetwork.apply` trusts nothing: player within 12 blocks, the block really is a ward, `canEdit` (the placer or any
 operator; a ward nobody placed is open to everyone), corners clamped to `spawnWardMaxRange` of the block (ServerConfig,
 section `spawnWard`, default 512, 16-2048), Y clamped to the world, corners put in order. That function is also what the
 dev check calls with a `FakePlayer`.
 
-Theme and look: `client/SpawnWardTheme` uses AE2's own sprites and `palette.json` when AE2 is installed (so the AE2 Dark Mode
-pack re-skins it), else its own AE2-shaped light/dark skin; every text role is corrected to WCAG AA (4.5:1) against the
-sampled pixels. The top-right icon cycles Auto/Light/Dark (`spawnWardTheme`, ClientConfig); the "Scale" button sets this
-screen's own GUI scale (`spawnWardGuiScale`, via `HologramEditorScale`). Reusable notes: [gui-kit.md](gui-kit.md).
+### Chunk areas
+
+`client/WardMapScreen` opens from the mini map or Edit chunks. Wheel zooms at the pointer, right or middle drag pans.
+Drag replaces, Shift adds, Ctrl removes, and double-click toggles one chunk. Undo/redo keep 64 area edits.
+Select all and Expand include only whole chunks inside the horizontal block limit. Use area returns to the draft.
+Cancel or Escape discards map edits. Apply and Done save within 12 blocks of the ward. Over distance the draft stays open.
+Changing X/Z, confirming a world pick, or using Centre on block switches back to an exact box. Height edits preserve holes.
+
+`WardChunks` stores a 257-wide bit grid relative to the block's chunk, covering the maximum 2048-block reach.
+Missing mask means the original inclusive box. The server derives X/Z bounds from the mask and rejects out-of-range cells.
+Masks travel with editor, outline and weather payloads. Update both ends together. Chunk outlines skip shared walls.
+`client/compat/FtbWardTerrain` reads the current dimension's existing FTB Chunks textures only when installed.
+The fallback samples surface colours from already loaded client chunks. No claim operations or forced chunk loads.
+
+Theme and look use Fox UI. The display cog sets theme and per-screen scale. See [gui-kit.md](gui-kit.md).
 
 Picker: `client/SpawnWardPicker`. "Pick" closes the screen (typed values kept in the screen's `Draft`), raycasts up to 128
 blocks, highlights the target, updates the live outline every tick, consumes the click (no block is placed or used) and

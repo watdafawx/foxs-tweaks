@@ -1,4 +1,7 @@
 {
+  "neoforge:conditions": [
+    { "type": "neoforge:mod_loaded", "modid": "torchmaster" }
+  ],
   "type": "minecraft:block",
   "pools": [
     {

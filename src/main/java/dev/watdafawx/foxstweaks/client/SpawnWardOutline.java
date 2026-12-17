@@ -1,11 +1,11 @@
 package dev.watdafawx.foxstweaks.client;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
+
+import dev.watdafawx.foxstweaks.spawnward.WardChunks;
 
 import org.joml.Matrix4f;
 
@@ -52,13 +52,11 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * plane (so edges stay visible through terrain and past the render distance), a faint 8-block grid fades in on any wall, floor
  * or ceiling within 32 blocks, and the HUD says how far away the box is and in which direction (or how far each wall is, from
  * inside).
- * Wards are shown while the player holds the Spawn Ward item, while its screen is open (following the typed numbers), for
- * thirty seconds after the screen closes, and for as long as the screen's "keep showing" is on. Client only; the server only
+ * Holding either item shows nearby areas unless explicitly hidden. Pinned areas follow live edits. The server only
  * answers {@link RequestSpawnWardBoxesPayload}.
  */
 public final class SpawnWardOutline {
     private static final int POLL_TICKS = 60;
-    private static final int AFTER_CLOSE_TICKS = 600;
     private static final double GRID_STEP = 8.0;
     private static final double GRID_WINDOW = 20.0;
     private static final double GRID_FADE = 32.0;
@@ -66,7 +64,7 @@ public final class SpawnWardOutline {
     private static List<Box> boxes = List.of();
     private static ResourceKey<Level> boxesLevel;
     private static long lastRequest = -1000;
-    private static final Map<BlockPos, Long> SHOW_UNTIL = new HashMap<>();
+    private static final Set<BlockPos> HIDDEN = new HashSet<>();
     private static final Set<BlockPos> PINNED = new HashSet<>();
     private static Box live;
 
@@ -92,22 +90,19 @@ public final class SpawnWardOutline {
     private static void clear() {
         boxes = List.of();
         boxesLevel = null;
-        SHOW_UNTIL.clear();
+        HIDDEN.clear();
         PINNED.clear();
         live = null;
         lastRequest = -1000;
     }
 
-    /** The screen's typed numbers for the ward it edits, drawn in place of the saved box until {@link #clearLive()}. */
+    /** The screen's typed numbers for the ward it edits, drawn in place of the saved box until {@link #clearLive(BlockPos)}. */
     public static void setLive(Box box) {
         live = box;
     }
 
     public static void clearLive(BlockPos pos) {
         live = null;
-        var mc = Minecraft.getInstance();
-        if (mc.level != null)
-            SHOW_UNTIL.put(pos, mc.level.getGameTime() + AFTER_CLOSE_TICKS);
         requestNow();
     }
 
@@ -125,10 +120,13 @@ public final class SpawnWardOutline {
     }
 
     public static void setPinned(BlockPos pos, boolean on) {
-        if (on)
+        if (on) {
             PINNED.add(pos);
-        else
+            HIDDEN.remove(pos);
+        } else {
             PINNED.remove(pos);
+            HIDDEN.add(pos);
+        }
     }
 
     /** Asks the server for fresh boxes (after an Apply, so the saved box matches what was sent). */
@@ -151,11 +149,10 @@ public final class SpawnWardOutline {
                 && bi.getBlock() instanceof dev.watdafawx.foxstweaks.spawnward.SpawnWardBlock;
     }
 
-    private static boolean wanted(Box b, long now, boolean holding) {
-        if (holding || PINNED.contains(b.pos()))
-            return true;
-        Long until = SHOW_UNTIL.get(b.pos());
-        return until != null && until > now;
+    static List<Box> nearby() { return boxes; }
+
+    public static boolean visible(BlockPos pos) {
+        return PINNED.contains(pos) || (!HIDDEN.contains(pos) && holdingWard());
     }
 
     private static void onTick(ClientTickEvent.Post event) {
@@ -163,12 +160,10 @@ public final class SpawnWardOutline {
         if (mc.level == null || mc.player == null)
             return;
         if (boxesLevel != null && !boxesLevel.equals(mc.level.dimension())) {
-            boxes = List.of();
-            boxesLevel = null;
+            clear();
         }
         long now = mc.level.getGameTime();
-        SHOW_UNTIL.values().removeIf(t -> t <= now);
-        boolean any = holdingWard() || !PINNED.isEmpty() || !SHOW_UNTIL.isEmpty() || live != null;
+        boolean any = holdingWard() || !PINNED.isEmpty() || live != null;
         if (any && now - lastRequest >= POLL_TICKS)
             requestNow();
     }
@@ -185,7 +180,7 @@ public final class SpawnWardOutline {
         var mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null)
             return;
-        List<Box> shown = shownBoxes(mc.level.getGameTime());
+        List<Box> shown = shownBoxes();
         if (shown.isEmpty())
             return;
         Vec3 cam = event.getCamera().getPosition();
@@ -239,7 +234,7 @@ public final class SpawnWardOutline {
         RenderSystem.lineWidth(3.0F);
         for (Box b : shown) {
             wire(b, cam, 0.7F);
-            grid(b, cam);
+            if (b.chunks() == null) grid(b, cam);
         }
         RenderSystem.lineWidth(1.0F);
 
@@ -258,16 +253,15 @@ public final class SpawnWardOutline {
     }
 
     /** The boxes to draw now: the screen's live one, plus every cached one that is wanted. */
-    private static List<Box> shownBoxes(long now) {
-        boolean holding = holdingWard();
+    private static List<Box> shownBoxes() {
         List<Box> out = new ArrayList<>();
         for (Box b : boxes) {
             if (live != null && live.pos().equals(b.pos()))
                 continue;
-            if (wanted(b, now, holding))
+            if (visible(b.pos()))
                 out.add(b);
         }
-        if (live != null)
+        if (live != null && visible(live.pos()))
             out.add(live);
         return out;
     }
@@ -322,12 +316,16 @@ public final class SpawnWardOutline {
         float ty = (b.maxY() + 1 - b.minY()) / 2.0F;
         float tz = (b.maxZ() + 1 - b.minZ()) / 2.0F;
         BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
-        quad(bb, x1, y0, z0, x1, y0, z1, x1, y1, z1, x1, y1, z0, slide, tz, ty);   // east
-        quad(bb, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, slide, tz, ty);   // west
-        quad(bb, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, slide, tx, ty);   // south
-        quad(bb, x0, y0, z0, x1, y0, z0, x1, y1, z0, x0, y1, z0, slide, tx, ty);   // north
-        quad(bb, x0, y1, z0, x1, y1, z0, x1, y1, z1, x0, y1, z1, slide, tx, tz);   // top
-        quad(bb, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, slide, tx, tz);   // bottom
+        if (b.chunks() != null) {
+            chunkFaces(bb, b, cam, y0, y1, slide, 0);
+        } else {
+            quad(bb, x1, y0, z0, x1, y0, z1, x1, y1, z1, x1, y1, z0, slide, tz, ty);   // east
+            quad(bb, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, slide, tz, ty);   // west
+            quad(bb, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, slide, tx, ty);   // south
+            quad(bb, x0, y0, z0, x1, y0, z0, x1, y1, z0, x0, y1, z0, slide, tx, ty);   // north
+            quad(bb, x0, y1, z0, x1, y1, z0, x1, y1, z1, x0, y1, z1, slide, tx, tz);   // top
+            quad(bb, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, slide, tx, tz);   // bottom
+        }
         MeshData mesh = bb.build();
         if (mesh != null)
             BufferUploader.drawWithShader(mesh);
@@ -353,21 +351,54 @@ public final class SpawnWardOutline {
         int rgb = color(b);
         BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.DEBUG_LINES, DefaultVertexFormat.POSITION_COLOR);
         int c = (((int) (alpha * 255)) << 24) | rgb;
-        edge(bb, x0, y0, z0, x1, y0, z0, c);
-        edge(bb, x1, y0, z0, x1, y0, z1, c);
-        edge(bb, x1, y0, z1, x0, y0, z1, c);
-        edge(bb, x0, y0, z1, x0, y0, z0, c);
-        edge(bb, x0, y1, z0, x1, y1, z0, c);
-        edge(bb, x1, y1, z0, x1, y1, z1, c);
-        edge(bb, x1, y1, z1, x0, y1, z1, c);
-        edge(bb, x0, y1, z1, x0, y1, z0, c);
-        edge(bb, x0, y0, z0, x0, y1, z0, c);
-        edge(bb, x1, y0, z0, x1, y1, z0, c);
-        edge(bb, x1, y0, z1, x1, y1, z1, c);
-        edge(bb, x0, y0, z1, x0, y1, z1, c);
+        if (b.chunks() != null) {
+            chunkFaces(bb, b, cam, y0, y1, 0, c);
+        } else {
+            edge(bb, x0, y0, z0, x1, y0, z0, c);
+            edge(bb, x1, y0, z0, x1, y0, z1, c);
+            edge(bb, x1, y0, z1, x0, y0, z1, c);
+            edge(bb, x0, y0, z1, x0, y0, z0, c);
+            edge(bb, x0, y1, z0, x1, y1, z0, c);
+            edge(bb, x1, y1, z0, x1, y1, z1, c);
+            edge(bb, x1, y1, z1, x0, y1, z1, c);
+            edge(bb, x0, y1, z1, x0, y1, z0, c);
+            edge(bb, x0, y0, z0, x0, y1, z0, c);
+            edge(bb, x1, y0, z0, x1, y1, z0, c);
+            edge(bb, x1, y0, z1, x1, y1, z1, c);
+            edge(bb, x0, y0, z1, x0, y1, z1, c);
+        }
         MeshData mesh = bb.build();
         if (mesh != null)
             BufferUploader.drawWithShader(mesh);
+    }
+
+    // Draw only exposed sides. Shared faces would put walls through the middle of a selection.
+    private static void chunkFaces(BufferBuilder bb, Box b, Vec3 cam, float lo, float hi, float slide, int line) {
+        var mask = b.chunks();
+        for (int i = mask.next(0); i >= 0; i = mask.next(i + 1)) {
+            int x = WardChunks.x(b.pos(), i), z = WardChunks.z(b.pos(), i);
+            float a = (float) (x * 16 - cam.x), c = (float) (z * 16 - cam.z);
+            if (line == 0) {
+                if (Math.abs(a) > 544 || Math.abs(c) > 544) continue;
+                quad(bb, a,lo,c, a+16,lo,c, a+16,lo,c+16, a,lo,c+16, slide,8,8);
+                quad(bb, a,hi,c, a+16,hi,c, a+16,hi,c+16, a,hi,c+16, slide,8,8);
+            }
+            for (int side = 0; side < 4; side++) {
+                int dx = side == 0 ? -1 : side == 1 ? 1 : 0;
+                int dz = side == 2 ? -1 : side == 3 ? 1 : 0;
+                if (mask.has(b.pos(), x + dx, z + dz)) continue;
+                float x0 = a + (dx == 1 ? 16 : 0), x1 = a + (dx == -1 ? 0 : 16);
+                float z0 = c + (dz == 1 ? 16 : 0), z1 = c + (dz == -1 ? 0 : 16);
+                if (line == 0) {
+                    quad(bb, x0,lo,z0, x1,lo,z1, x1,hi,z1, x0,hi,z0, slide,8,(hi-lo)/2);
+                } else {
+                    edge(bb, x0,lo,z0, x1,lo,z1, line);
+                    edge(bb, x0,hi,z0, x1,hi,z1, line);
+                    edge(bb, x0,lo,z0, x0,hi,z0, line);
+                    edge(bb, x1,lo,z1, x1,hi,z1, line);
+                }
+            }
+        }
     }
 
     private static void edge(BufferBuilder bb, float x0, float y0, float z0, float x1, float y1, float z1, int argb) {
@@ -485,7 +516,7 @@ public final class SpawnWardOutline {
         var mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null || mc.options.hideGui || mc.screen != null)
             return;
-        List<Box> shown = shownBoxes(mc.level.getGameTime());
+        List<Box> shown = shownBoxes();
         if (shown.isEmpty())
             return;
         double px = mc.player.getX();
@@ -495,6 +526,29 @@ public final class SpawnWardOutline {
         Box nearest = null;
         double best = Double.MAX_VALUE;
         for (Box b : shown) {
+            if (b.chunks() != null) {
+                if (b.contains(px, py, pz)) {
+                    int x = (int) Math.floor(px) >> 4, z = (int) Math.floor(pz) >> 4;
+                    int west = x, east = x, north = z, south = z;
+                    while (b.chunks().has(b.pos(), west - 1, z)) west--;
+                    while (b.chunks().has(b.pos(), east + 1, z)) east++;
+                    while (b.chunks().has(b.pos(), x, north - 1)) north--;
+                    while (b.chunks().has(b.pos(), x, south + 1)) south++;
+                    inside = new Box(b.pos(), b.mega(), b.dread(), west*16, east*16+15, b.minY(), b.maxY(), north*16, south*16+15, b.rain());
+                    break;
+                }
+                for (int i = b.chunks().next(0); i >= 0; i = b.chunks().next(i + 1)) {
+                    int x = WardChunks.x(b.pos(), i)*16, z = WardChunks.z(b.pos(), i)*16;
+                    double dx = Math.max(0, Math.max(x-px, px-x-16)), dz = Math.max(0, Math.max(z-pz, pz-z-16));
+                    double dy = Math.max(0, Math.max(b.minY()-py, py-b.maxY()-1));
+                    double d = dx*dx + dy*dy + dz*dz;
+                    if (d < best) {
+                        best = d;
+                        nearest = new Box(b.pos(), b.mega(), b.dread(), x, x+15, b.minY(), b.maxY(), z, z+15, b.rain());
+                    }
+                }
+                continue;
+            }
             double dx = Math.max(Math.max(b.minX() - px, px - (b.maxX() + 1)), 0);
             double dy = Math.max(Math.max(b.minY() - py, py - (b.maxY() + 1)), 0);
             double dz = Math.max(Math.max(b.minZ() - pz, pz - (b.maxZ() + 1)), 0);

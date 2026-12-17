@@ -19,7 +19,7 @@ public final class RainShieldSync {
         for (SpawnWardData.Ward w : SpawnWardData.getRain(level).all()) {
             if (out.size() >= RainShieldSyncPayload.MAX)
                 break;
-            out.add(new SpawnWardBoxesPayload.Box(w.pos, w.mega, w.dread, w.minX, w.maxX, w.minY, w.maxY, w.minZ, w.maxZ, true));
+            out.add(new SpawnWardBoxesPayload.Box(w.pos, w.mega, w.dread, w.minX, w.maxX, w.minY, w.maxY, w.minZ, w.maxZ, true, w.chunks));
         }
         return new RainShieldSyncPayload(out);
     }
@@ -29,12 +29,21 @@ public final class RainShieldSync {
         RainShieldSyncPayload payload = build(level);
         for (ServerPlayer player : level.players())
             if (player.connection.hasChannel(RainShieldSyncPayload.TYPE))
-                PacketDistributor.sendToPlayer(player, payload);
+                send(player, payload);
+    }
+
+    // 64 worst-case masks fit below the clientbound payload limit.
+    private static void send(ServerPlayer player, RainShieldSyncPayload payload) {
+        var list = payload.boxes();
+        for (int i = 0; i == 0 || i < list.size(); i += 64) {
+            int end = Math.min(i + 64, list.size());
+            PacketDistributor.sendToPlayer(player, new RainShieldSyncPayload(list.subList(i, end), i == 0, end == list.size()));
+        }
     }
 
     public static void sendTo(ServerPlayer player) {
         if (player.connection.hasChannel(RainShieldSyncPayload.TYPE))
-            PacketDistributor.sendToPlayer(player, build(player.serverLevel()));
+            send(player, build(player.serverLevel()));
     }
 
     @SubscribeEvent

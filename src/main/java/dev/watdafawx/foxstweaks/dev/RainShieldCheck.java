@@ -8,6 +8,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import dev.watdafawx.foxstweaks.ServerConfig;
+import dev.watdafawx.foxstweaks.spawnward.WardChunks;
 import dev.watdafawx.foxstweaks.spawnward.RainShield;
 import dev.watdafawx.foxstweaks.spawnward.RainShieldSync;
 import dev.watdafawx.foxstweaks.spawnward.RainShieldSyncPayload;
@@ -145,6 +146,20 @@ public final class RainShieldCheck {
                         && applied.dread && applied.mega);
         check(out, "update: a Spawn Ward update cannot edit a shield",
                 SpawnWardNetwork.apply(player, new UpdateSpawnWardPayload(shieldAt, false, false, 0, 1, 0, 1, 0, 1, 0, false)) == null);
+        var bits = new java.util.BitSet();
+        int cx = shieldAt.getX() >> 4, cz = shieldAt.getZ() >> 4;
+        bits.set(WardChunks.index(shieldAt, cx, cz));
+        var mask = new WardChunks(bits);
+        var masked = new UpdateSpawnWardPayload(shieldAt, true, true, -9999, 9999, -64, 319, -9999, 9999, 0, true, mask);
+        UpdateSpawnWardPayload.CODEC.encode(buf, masked);
+        var received = UpdateSpawnWardPayload.CODEC.decode(buf);
+        check(out, "update: mask bounds derived on server", SpawnWardNetwork.apply(player, received) != null
+                && shield.minX == cx * 16 && shield.maxZ == cz * 16 + 15 && shield.chunks.count() == 1);
+        bits.set(WardChunks.index(shieldAt, cx+128, cz+128));
+        var bad = new UpdateSpawnWardPayload(shieldAt, false, false, 0, 0, 0, 0, 0, 0, 0, true, new WardChunks(bits));
+        if (range < 2048) check(out, "out-of-range chunk rejected without changing switches",
+                SpawnWardNetwork.apply(player,bad) == null && shield.mega && shield.chunks.count() == 1);
+        buf.release();
         shield.owner = UUID.randomUUID();
         check(out, "update: refused for a player who does not own it",
                 SpawnWardNetwork.apply(player, new UpdateSpawnWardPayload(shieldAt, false, false, 0, 1, 0, 1, 0, 1, 0, true)) == null

@@ -128,8 +128,8 @@ public final class SpawnWardCheck {
             boxes().get(4).setValue("60");
             boxes().get(5).setValue("-10");
             click(1);
-            // Only me -> Anyone (no FTB Teams here, so the team step is skipped).
             click(6);
+            if (dev.watdafawx.foxstweaks.spawnward.SpawnWardNetwork.teamsInstalled()) click(6);
             click(8);
         });
 
@@ -210,6 +210,17 @@ public final class SpawnWardCheck {
                             && boxes().get(2).getValue().equals("70") && boxes().get(3).getValue().equals("90"),
                     boxes().get(2).getValue() + "," + boxes().get(3).getValue());
 
+            click(3);
+            SpawnWardPicker.setTestTarget(new BlockPos(20,-60,28));
+            SpawnWardPicker.confirmTarget();
+            check("both corner picks persist without changing radius",
+                    boxes().get(0).getValue().equals("3") && boxes().get(1).getValue().equals("10")
+                    && boxes().get(2).getValue().equals("20") && boxes().get(3).getValue().equals("28")
+                    && boxes().get(6).getValue().equals("42"), "");
+        });
+        add(6, () -> {
+            shot("spawnward-corners.png");
+            var mc = Minecraft.getInstance();
             // The popover offers only Light and Dark; put the saved mode back to Auto for the rest of the run.
             ClientConfig.SPAWN_WARD_THEME.set(SpawnWardThemeMode.AUTO);
             ClientConfig.SPAWN_WARD_THEME.save();
@@ -253,7 +264,59 @@ public final class SpawnWardCheck {
             dev.watdafawx.foxstweaks.client.HologramEditorScale.apply();
         });
 
-        add(8, () -> click(9));
+        add(8, () -> click(11));
+        add(8, () -> {
+            var map = WardMapCheck.map();
+            WardMapCheck.exercise(map);
+            check("chunk selection with centre excluded", map.selectedCount() == 24, "count=" + map.selectedCount());
+        });
+        add(18, () -> shot("spawnward-map.png"));
+        add(2, () -> {
+            var map = WardMapCheck.map();
+            map.mouseScrolled(map.mapX(0),map.mapZ(8),0,-4);
+            map.mouseClicked(120,120,1);
+            map.mouseDragged(166,146,1,46,26);
+            map.mouseReleased(166,146,1);
+        });
+        add(8, () -> shot("spawnward-zoom.png"));
+        add(2, () -> { WardMapCheck.click("Use area"); click(8); });
+        add(12, () -> {
+            var w = ward();
+            check("saved 24 chunks with negative coordinates and a hole", w.chunks != null && w.chunks.count() == 24
+                    && w.contains(-1,-60,-1) && !w.contains(0,-60,8) && !w.contains(48,-60,0), "");
+            check("chunk mask survives NBT", onServer(p -> {
+                var data = SpawnWardData.get(p.serverLevel());
+                var reg = p.serverLevel().registryAccess();
+                var saved = data.save(new net.minecraft.nbt.CompoundTag(), reg);
+                var restored = SpawnWardData.FACTORY.deserializer().apply(saved,reg).get(WARD);
+                return restored.chunks != null && restored.contains(-1,-60,-1) && !restored.contains(0,-60,8);
+            }), "");
+            shot("spawnward-mask.png");
+            Minecraft.getInstance().setScreen(null);
+            onServer(p -> {
+                var state = p.serverLevel().getBlockState(WARD);
+                state.useWithoutItem(p.serverLevel(), p, new BlockHitResult(Vec3.atCenterOf(WARD), net.minecraft.core.Direction.UP, WARD, false));
+                return null;
+            });
+        });
+        add(10, () -> {
+            click(11);
+            var map = WardMapCheck.map();
+            check("reopening from server restores the hole", map.selectedCount() == 24, "count=" + map.selectedCount());
+            WardMapCheck.click("Clear selection");
+            WardMapCheck.click("Cancel");
+            click(7);
+        });
+        add(5, () -> {
+            shot("spawnward-mask-outline.png");
+            click(7);
+            check("outline off is immediate", !dev.watdafawx.foxstweaks.client.SpawnWardOutline.visible(WARD), "");
+            // The screen was reopened from the server, and the radius is a typed shortcut that is never stored, so it is back at 64.
+            boxes().get(6).setValue("10");
+            click(5);
+            click(4);
+            click(9);
+        });
 
         add(10, () -> {
             var mc = Minecraft.getInstance();
@@ -285,6 +348,7 @@ public final class SpawnWardCheck {
 
         // ---- the box drawn in the world ---------------------------------------------------------------------------------
         add(10, () -> {
+            dev.watdafawx.foxstweaks.client.SpawnWardOutline.setPinned(WARD,true);
             onServer(p -> {
                 var w = SpawnWardData.get(p.serverLevel()).get(WARD);
                 w.minX = -12; w.maxX = 12; w.minZ = -2; w.maxZ = 22; w.minY = -61; w.maxY = -40;
@@ -315,7 +379,12 @@ public final class SpawnWardCheck {
             boxes().get(0).setValue("-30");
             boxes().get(2).setValue("30");
         });
-        add(15, () -> shot("spawnward-outline-gui-live.png"));
+        add(15, () -> {
+            shot("spawnward-outline-gui-live.png");
+            click(9);
+            check("too far to save keeps the draft open", Minecraft.getInstance().screen instanceof SpawnWardScreen
+                    && boxes().get(0).getValue().equals("-30"), "");
+        });
         add(5, () -> Minecraft.getInstance().setScreen(null));
 
         add(6, () -> {

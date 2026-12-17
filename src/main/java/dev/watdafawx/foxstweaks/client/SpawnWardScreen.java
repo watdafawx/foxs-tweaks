@@ -2,6 +2,7 @@ package dev.watdafawx.foxstweaks.client;
 
 import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
 import java.util.Locale;
+import dev.watdafawx.foxstweaks.spawnward.WardChunks;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -32,7 +33,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * preview and a quick light/dark toggle.
  *
  * <p>Nothing is sent until Apply or Done; the server re-checks everything and clamps the corners to its configured range.
- * While it is open (and while picking a corner in the world) the box is drawn live via {@link SpawnWardOutline}, and the
+ * While the outline is enabled, the box is drawn live via {@link SpawnWardOutline}, and the
  * screen draws no blur so the world behind it stays sharp. All edits live in {@link Draft} so resizing the window or
  * returning from {@link SpawnWardPicker} preserves every typed value.
  */
@@ -40,7 +41,6 @@ public class SpawnWardScreen extends Screen {
     private static final int PANEL_W = 344;
     private static final int PANEL_H = 238;
     private static final int PREVIEW = 76;
-    private static final int GOLD = 0xFFFFC933;
 
     /** Mutable working state that survives {@link #init()} rebuilds and in-world corner picking. */
     static final class Draft {
@@ -55,9 +55,11 @@ public class SpawnWardScreen extends Screen {
         String y1;
         String y2;
         String radius;
+        WardChunks chunks;
 
         Draft(OpenSpawnWardPayload p) {
             this.start = p;
+            chunks = p.chunks();
             this.mega = p.mega();
             this.dread = p.dread();
             this.access = SpawnWardAccess.of(p.access());
@@ -219,10 +221,10 @@ public class SpawnWardScreen extends Screen {
         dreadBtn.setMessage(dreadLabel());
         dreadBtn.setTooltip(Tooltip.create(Component.translatable(k("dread_tip"))));
 
-        ax = field(left + 70, top + 64, draft.ax, "screen.foxstweaks.spawn_ward.coord_x_tip", v -> draft.ax = v);
-        az = field(left + 136, top + 64, draft.az, "screen.foxstweaks.spawn_ward.coord_z_tip", v -> draft.az = v);
-        bx = field(left + 70, top + 85, draft.bx, "screen.foxstweaks.spawn_ward.coord_x_tip", v -> draft.bx = v);
-        bz = field(left + 136, top + 85, draft.bz, "screen.foxstweaks.spawn_ward.coord_z_tip", v -> draft.bz = v);
+        ax = field(left + 70, top + 64, draft.ax, "screen.foxstweaks.spawn_ward.coord_x_tip", v -> { draft.chunks = null; draft.ax = v; });
+        az = field(left + 136, top + 64, draft.az, "screen.foxstweaks.spawn_ward.coord_z_tip", v -> { draft.chunks = null; draft.az = v; });
+        bx = field(left + 70, top + 85, draft.bx, "screen.foxstweaks.spawn_ward.coord_x_tip", v -> { draft.chunks = null; draft.bx = v; });
+        bz = field(left + 136, top + 85, draft.bz, "screen.foxstweaks.spawn_ward.coord_z_tip", v -> { draft.chunks = null; draft.bz = v; });
         y1 = field(left + 70, top + 106, draft.y1, "screen.foxstweaks.spawn_ward.coord_y_tip", v -> draft.y1 = v);
         y2 = field(left + 136, top + 106, draft.y2, "screen.foxstweaks.spawn_ward.coord_y_tip", v -> draft.y2 = v);
         radius = field(left + 70, top + 127, draft.radius, "screen.foxstweaks.spawn_ward.radius_tip", v -> draft.radius = v);
@@ -278,9 +280,9 @@ public class SpawnWardScreen extends Screen {
                 this::currentTheme,
                 left + 176, top + 159, half, 18,
                 Component.translatable("screen.foxstweaks.spawn_ward.show_short"),
-                () -> SpawnWardOutline.isPinned(pos),
+                () -> SpawnWardOutline.visible(pos),
                 b -> {
-                    SpawnWardOutline.setPinned(pos, !SpawnWardOutline.isPinned(pos));
+                    SpawnWardOutline.setPinned(pos, !SpawnWardOutline.visible(pos));
                     b.setMessage(showLabel());
                 }));
         showBtn.setMessage(showLabel());
@@ -298,8 +300,7 @@ public class SpawnWardScreen extends Screen {
                 left + PANEL_W - 10 - 96, top + PANEL_H - 25, 96, 18,
                 Component.translatable("gui.done"), false,
                 b -> {
-                    send();
-                    onClose();
+                    if (send()) onClose();
                 }));
         done.setTooltip(Tooltip.create(Component.translatable(canEdit
                 ? "screen.foxstweaks.spawn_ward.done_tip"
@@ -307,6 +308,10 @@ public class SpawnWardScreen extends Screen {
 
         // Placed last in widget order so indices 0..9 stay stable for automated checks; drawn in top-right inside panel.
         addRenderableWidget(display.trigger(left + PANEL_W - 10 - 16, top + 7));
+        KitButton map = addRenderableWidget(new KitButton(this::currentTheme, left + PANEL_W / 2 - 56,
+                top + PANEL_H - 25, 112, 18, Component.translatable("screen.foxstweaks.spawn_ward.map"),
+                b -> openMap()));
+        map.active = canEdit;
         refreshThemeWidgets();
 
         if (!canEdit) {
@@ -329,8 +334,8 @@ public class SpawnWardScreen extends Screen {
 
     private KitEditBox field(int x, int y, String value, String tipKey, java.util.function.Consumer<String> onChange) {
         KitEditBox box = new KitEditBox(this::currentTheme, font, x, y, 50, 16);
-        box.setMaxLength(8);
-        box.setFilter(s -> s.matches("-?\\d{0,7}"));
+        box.setMaxLength(9);
+        box.setFilter(s -> s.matches("-?\\d{0,8}"));
         box.setValue(value);
         box.setResponder(onChange);
         box.setTooltip(Tooltip.create(Component.translatable(tipKey)));
@@ -341,6 +346,7 @@ public class SpawnWardScreen extends Screen {
         if (!canEdit)
             return;
         if (Screen.hasShiftDown()) {
+            draft.chunks = null;
             BlockPos p = playerPos();
             if (corner == 0) {
                 ax.setValue(String.valueOf(p.getX()));
@@ -379,6 +385,7 @@ public class SpawnWardScreen extends Screen {
 
     /** A cube of the typed radius around the block, like TorchMaster's own torches. */
     private void centreOnBlock() {
+        draft.chunks = null;
         int r = Math.max(1, Math.min(maxRange, Draft.parse(radius.getValue(), 64)));
         radius.setValue(String.valueOf(r));
         ax.setValue(String.valueOf(pos.getX() - r));
@@ -389,13 +396,19 @@ public class SpawnWardScreen extends Screen {
         y2.setValue(String.valueOf(draft.clampY(pos.getY() + r)));
     }
 
-    private void send() {
-        if (!canEdit)
-            return;
+    private boolean tooFar() {
+        var player = Minecraft.getInstance().player;
+        return player == null || player.distanceToSqr(pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5) > 144;
+    }
+
+    private boolean send() {
+        if (!canEdit) return true;
+        if (tooFar()) return false;
         int[] b = draft.box();
         PacketDistributor.sendToServer(new UpdateSpawnWardPayload(pos, draft.mega, draft.dread,
-                b[0], b[1], b[2], b[3], b[4], b[5], draft.access.ordinal(), draft.start.rain()));
+                b[0], b[1], b[2], b[3], b[4], b[5], draft.access.ordinal(), draft.start.rain(), draft.chunks));
         SpawnWardOutline.requestNow();
+        return true;
     }
 
     private Component accessLabel() {
@@ -407,7 +420,7 @@ public class SpawnWardScreen extends Screen {
     }
 
     private Component showLabel() {
-        return Component.translatable("screen.foxstweaks.spawn_ward.show", onOffText(SpawnWardOutline.isPinned(pos)));
+        return Component.translatable("screen.foxstweaks.spawn_ward.show", onOffText(SpawnWardOutline.visible(pos)));
     }
 
     private Component megaLabel() {
@@ -426,7 +439,7 @@ public class SpawnWardScreen extends Screen {
     public void tick() {
         int[] b = draft.box();
         SpawnWardOutline.setLive(new SpawnWardBoxesPayload.Box(pos, draft.mega, draft.dread, b[0], b[1], b[2], b[3], b[4], b[5],
-                draft.start.rain()));
+                draft.start.rain(), draft.chunks));
     }
 
     @Override
@@ -469,59 +482,38 @@ public class SpawnWardScreen extends Screen {
                 left + 10, top + 181, text, false);
         gg.drawString(font, Component.translatable("screen.foxstweaks.spawn_ward.limit", maxRange),
                 left + 10, top + 191, muted, false);
-        gg.drawString(font, Component.translatable(k("colours")),
-                left + 10, top + 201, muted, false);
+        boolean far = canEdit && tooFar();
+        Component hint = far ? Component.translatable("screen.foxstweaks.spawn_ward.too_far")
+                : draft.chunks != null ? Component.translatable("screen.foxstweaks.spawn_ward.mask", draft.chunks.count())
+                : Component.translatable(k("colours"));
+        gg.drawString(font, hint, left + 10, top + 201, far ? theme.error : muted, false);
 
         drawPreview(gg, b);
     }
 
-    /** The box seen from above in an AE2-style recessed monitor cutout, matching the in-world outline colours. */
+    public void openMap() {
+        if (canEdit) Minecraft.getInstance().setScreen(new WardMapScreen(draft, theme));
+    }
+
+    @Override
+    public boolean mouseClicked(double x, double y, int button) {
+        int px = left + PANEL_W - 10 - PREVIEW, py = top + 72;
+        if (canEdit && button == 0 && !display.popover.isOpen() && x >= px && x < px + PREVIEW && y >= py && y < py + PREVIEW) {
+            openMap();
+            return true;
+        }
+        return super.mouseClicked(x, y, button);
+    }
+
     private void drawPreview(GuiGraphics gg, int[] b) {
-        int px = left + PANEL_W - 10 - PREVIEW;
-        int py = top + 72;
+        int px = left + PANEL_W - 10 - PREVIEW, py = top + 72;
         gg.drawString(font, Component.translatable("screen.foxstweaks.spawn_ward.preview"), px, py - 10, theme.muted, false);
         gg.drawString(font, "N", px + PREVIEW - font.width("N"), py - 10, theme.muted, false);
         theme.drawInsetFrame(gg, px, py, PREVIEW, PREVIEW, 0xFF151822);
-
-        // Subtle centre crosshairs inside the dark radar view.
-        int midX = px + PREVIEW / 2;
-        int midY = py + PREVIEW / 2;
-        gg.fill(px + 1, midY, px + PREVIEW - 1, midY + 1, 0xFF212636);
-        gg.fill(midX, py + 1, midX + 1, py + PREVIEW - 1, 0xFF212636);
-
-        var player = Minecraft.getInstance().player;
-        int wx0 = Math.min(b[0], pos.getX());
-        int wx1 = Math.max(b[1] + 1, pos.getX() + 1);
-        int wz0 = Math.min(b[4], pos.getZ());
-        int wz1 = Math.max(b[5] + 1, pos.getZ() + 1);
-        double span = Math.max(Math.max(wx1 - wx0, wz1 - wz0), 1);
-        double scale = (PREVIEW - 12) / span;
-        double ox = px + (PREVIEW - (wx1 - wx0) * scale) / 2.0;
-        double oz = py + (PREVIEW - (wz1 - wz0) * scale) / 2.0;
-
-        int x0 = (int) Math.round(ox + (b[0] - wx0) * scale);
-        int x1 = (int) Math.round(ox + (b[1] + 1 - wx0) * scale);
-        int z0 = (int) Math.round(oz + (b[4] - wz0) * scale);
-        int z1 = (int) Math.round(oz + (b[5] + 1 - wz0) * scale);
-
-        int outlineRgb = boxRgb(draft.start.rain(), draft.mega, draft.dread);
-        int fill = 0x48000000 | outlineRgb;
-        int edge = 0xFF000000 | outlineRgb;
-        gg.fill(x0, z0, Math.max(x1, x0 + 1), Math.max(z1, z0 + 1), fill);
-        gg.renderOutline(x0, z0, Math.max(x1 - x0, 1), Math.max(z1 - z0, 1), edge);
-
-        int bx0 = (int) Math.round(ox + (pos.getX() - wx0) * scale);
-        int bz0 = (int) Math.round(oz + (pos.getZ() - wz0) * scale);
-        gg.fill(bx0 - 1, bz0 - 1, bx0 + 2, bz0 + 2, GOLD);
-        if (player != null) {
-            int ppx = (int) Math.round(ox + (player.getBlockX() - wx0) * scale);
-            int ppz = (int) Math.round(oz + (player.getBlockZ() - wz0) * scale);
-            if (ppx >= px + 1 && ppx < px + PREVIEW - 2 && ppz >= py + 1 && ppz < py + PREVIEW - 2)
-                gg.fill(ppx, ppz, ppx + 2, ppz + 2, 0xFFFFFFFF);
-        }
+        WardMapScreen.preview(gg, font, draft, px + 2, py + 2, PREVIEW - 4, b);
     }
 
-    private static int boxRgb(boolean rain, boolean mega, boolean dread) {
+    static int boxRgb(boolean rain, boolean mega, boolean dread) {
         if (rain) {
             if (mega && dread)
                 return 0xA87CFF;

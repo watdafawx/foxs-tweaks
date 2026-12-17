@@ -61,6 +61,7 @@ public final class SpawnWardData extends SavedData {
         /** True for a Rain Shield (see {@link #getRain}). */
         public final boolean rain;
         public SpawnWardAccess access = SpawnWardAccess.PRIVATE;
+        public WardChunks chunks;
         public int minX, maxX, minY, maxY, minZ, maxZ;
 
         Ward(BlockPos pos, boolean rain) {
@@ -71,7 +72,8 @@ public final class SpawnWardData extends SavedData {
         }
 
         public boolean contains(double x, double y, double z) {
-            return x >= minX && x < maxX + 1 && y >= minY && y < maxY + 1 && z >= minZ && z < maxZ + 1;
+            return x >= minX && x < maxX + 1 && y >= minY && y < maxY + 1 && z >= minZ && z < maxZ + 1
+                    && (chunks == null || chunks.contains(pos, x, z));
         }
 
         /** Puts the corners in order. */
@@ -83,6 +85,7 @@ public final class SpawnWardData extends SavedData {
 
         /** A cube of {@code radius} blocks each way around the ward, like TorchMaster's own torches. */
         public void centreOn(int radius, int worldMinY, int worldMaxY) {
+            chunks = null;
             minX = pos.getX() - radius;
             maxX = pos.getX() + radius;
             minZ = pos.getZ() - radius;
@@ -155,6 +158,7 @@ public final class SpawnWardData extends SavedData {
             t.putInt("maxY", ward.maxY);
             t.putInt("minZ", ward.minZ);
             t.putInt("maxZ", ward.maxZ);
+            if (ward.chunks != null) t.putByteArray("chunks", ward.chunks.bytes());
             list.add(t);
         }
         tag.put("wards", list);
@@ -182,6 +186,7 @@ public final class SpawnWardData extends SavedData {
             ward.maxY = t.getInt("maxY");
             ward.minZ = t.getInt("minZ");
             ward.maxZ = t.getInt("maxZ");
+            ward.chunks = WardChunks.decode(t.getByteArray("chunks"));
             ward.normalise();
             data.wards.put(pos.asLong(), ward);
         }

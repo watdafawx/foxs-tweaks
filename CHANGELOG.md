@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.141.0
+
+- **Chunk area editor for the Spawn Ward and Rain Shield.** The top view is now a clickable area map. Click it, or press Edit chunks, for a full-screen map with zoom (wheel, at the pointer), pan (right or middle drag), Replace / Add / Remove tools (also Drag, Shift + drag, Ctrl + drag, double-click to toggle), undo/redo, Select all in range, Expand by 1 chunk, Fit area, Centre and Other areas. Holes stay unprotected, so areas can be any shape. Terrain comes from FTB Chunks' map when installed (read only, no claims touched), otherwise from loaded chunks.
+- The Rain Shield uses the same editor, and its rain, snow and lightning respect holes on both client and server.
+- The area map shows a scale and chunk grid, so different sizes no longer look identical.
+- **Keep area shown: Off** now hides that ward's outline at once, including the live draft and the held-item overlay. On pins it. There is no leftover timer.
+- Saving more than 12 blocks from the ward no longer fails silently: the draft stays open and says so.
+- Update the server and clients together: the ward and rain shield payloads changed (registrar version 3).
+- Developer-only: new `WardMapCheck`; the Spawn Ward and Rain Shield checks cover chunk holes, cancel, reopen, range limits and visibility.
+
 ## 1.140.1
 
 - Bundles [Fox UI 1.0.0](https://github.com/watdafawx/Fox-UI/releases/tag/v1.0.0). No separate library download is needed.

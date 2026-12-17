@@ -18,6 +18,10 @@ Read [spawn-ward.md](spawn-ward.md) for those; this file is only what differs.
 - Config: `rainShieldMaxRange` (ServerConfig, section `rainShield`, default 512, 16-2048). Recipe: 3 phantom membrane, 2
   lightning rods, a heart of the sea, 3 obsidian.
 
+The shared [chunk editor](spawn-ward.md#chunk-areas) applies to rain, snow and lightning. Each weather sync page
+holds at most 64 shields. The client swaps the active list only after the final page. Outline visibility has no effect
+on weather. The Rain Shield shot exercises a hole on both client and server without FTB Chunks installed.
+
 ## How the weather is stopped
 
 Weather is decided on both sides, so the shield boxes reach the client: `RainShieldSyncPayload` sends every shield of the

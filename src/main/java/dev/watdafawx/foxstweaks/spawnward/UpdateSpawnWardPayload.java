@@ -10,7 +10,13 @@ import net.minecraft.resources.ResourceLocation;
 /** Client -> server: new settings for the Spawn Ward at {@code pos}. The server re-checks all of it. */
 public record UpdateSpawnWardPayload(BlockPos pos, boolean mega, boolean dread,
                                      int minX, int maxX, int minY, int maxY, int minZ, int maxZ,
-                                     int access, boolean rain) implements CustomPacketPayload {
+                                     int access, boolean rain, WardChunks chunks) implements CustomPacketPayload {
+    public UpdateSpawnWardPayload(BlockPos pos, boolean mega, boolean dread,
+                                     int minX, int maxX, int minY, int maxY, int minZ, int maxZ,
+                                     int access, boolean rain) {
+        this(pos, mega, dread, minX, maxX, minY, maxY, minZ, maxZ, access, rain, null);
+    }
+
     /** An update for a Spawn Ward. */
     public UpdateSpawnWardPayload(BlockPos pos, boolean mega, boolean dread,
                                   int minX, int maxX, int minY, int maxY, int minZ, int maxZ, int access) {
@@ -35,12 +41,13 @@ public record UpdateSpawnWardPayload(BlockPos pos, boolean mega, boolean dread,
         buf.writeInt(p.maxZ);
         buf.writeVarInt(p.access);
         buf.writeBoolean(p.rain);
+        WardChunks.write(buf, p.chunks);
     }
 
     private static UpdateSpawnWardPayload decode(FriendlyByteBuf buf) {
         return new UpdateSpawnWardPayload(buf.readBlockPos(), buf.readBoolean(), buf.readBoolean(),
                 buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(),
-                buf.readVarInt(), buf.readBoolean());
+                buf.readVarInt(), buf.readBoolean(), WardChunks.read(buf));
     }
 
     @Override

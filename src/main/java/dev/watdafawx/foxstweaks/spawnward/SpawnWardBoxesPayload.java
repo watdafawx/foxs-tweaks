@@ -14,14 +14,20 @@ import net.minecraft.resources.ResourceLocation;
 public record SpawnWardBoxesPayload(List<Box> boxes) implements CustomPacketPayload {
     /** One ward's box (inclusive block coordinates) and which halves are on. */
     public record Box(BlockPos pos, boolean mega, boolean dread, int minX, int maxX, int minY, int maxY, int minZ, int maxZ,
-                      boolean rain) {
+                      boolean rain, WardChunks chunks) {
+        public Box(BlockPos pos, boolean mega, boolean dread, int minX, int maxX, int minY, int maxY, int minZ, int maxZ,
+                   boolean rain) {
+            this(pos, mega, dread, minX, maxX, minY, maxY, minZ, maxZ, rain, null);
+        }
+
         /** A Spawn Ward box. */
         public Box(BlockPos pos, boolean mega, boolean dread, int minX, int maxX, int minY, int maxY, int minZ, int maxZ) {
             this(pos, mega, dread, minX, maxX, minY, maxY, minZ, maxZ, false);
         }
 
         public boolean contains(double x, double y, double z) {
-            return x >= minX && x < maxX + 1 && y >= minY && y < maxY + 1 && z >= minZ && z < maxZ + 1;
+            return x >= minX && x < maxX + 1 && y >= minY && y < maxY + 1 && z >= minZ && z < maxZ + 1
+                    && (chunks == null || chunks.contains(pos, x, z));
         }
     }
 
@@ -36,11 +42,12 @@ public record SpawnWardBoxesPayload(List<Box> boxes) implements CustomPacketPayl
         buf.writeInt(b.minZ);
         buf.writeInt(b.maxZ);
         buf.writeBoolean(b.rain);
+        WardChunks.write(buf, b.chunks);
     }
 
     static Box readBox(FriendlyByteBuf buf) {
         return new Box(buf.readBlockPos(), buf.readBoolean(), buf.readBoolean(),
-                buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readBoolean());
+                buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readBoolean(), WardChunks.read(buf));
     }
 
     public static final Type<SpawnWardBoxesPayload> TYPE =

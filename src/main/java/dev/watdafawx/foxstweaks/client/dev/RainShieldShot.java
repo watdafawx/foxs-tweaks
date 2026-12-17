@@ -173,6 +173,10 @@ public final class RainShieldShot {
         // Lightning allowed vs blocked changes the box colour only; take the HUD / outline look from inside.
         add(2, () -> {
             setBox(-3, 3, -64, -20, 0, 24, true);
+            onServer(p -> {
+                p.getInventory().setItem(p.getInventory().selected, new net.minecraft.world.item.ItemStack(RainShield.ITEM.get()));
+                return null;
+            });
             at(0.5, -60.0, 10.5, 0f, 10f);
         });
         add(40, () -> shot("rain-inside-shield-lightning-blocked.png"));
@@ -187,7 +191,32 @@ public final class RainShieldShot {
             check("the Rain Shield screen opened", Minecraft.getInstance().screen instanceof SpawnWardScreen,
                     String.valueOf(Minecraft.getInstance().screen));
             shot("rain-shield-gui.png");
-            Minecraft.getInstance().setScreen(null);
+            check("held shield shows its preview before Off",
+                    dev.watdafawx.foxstweaks.client.SpawnWardOutline.visible(WARD), "");
+            WardMapCheck.click("Keep area shown");
+            check("explicit Off hides preview while holding shield",
+                    !dev.watdafawx.foxstweaks.client.SpawnWardOutline.visible(WARD), "");
+            WardMapCheck.click("Edit chunks");
+        });
+        add(10, () -> WardMapCheck.exercise(WardMapCheck.map()));
+        add(12, () -> {
+            shot("rain-shield-chunks.png");
+            WardMapCheck.click("Use area");
+            WardMapCheck.click("Done");
+        });
+        add(18, () -> {
+            var level = Minecraft.getInstance().level;
+            var wet = new BlockPos(0,-60,8);
+            var dry = new BlockPos(-1,-60,-1);
+            check("client rain and lightning respect hole", !RainShields.blocksRain(level,wet) && RainShields.blocksRain(level,dry)
+                    && !RainShields.blocksLightning(level,wet) && RainShields.blocksLightning(level,dry), "");
+            check("server rain and lightning respect hole", onServer(p -> {
+                var world = p.serverLevel();
+                return !RainShields.blocksRain(world,wet) && RainShields.blocksRain(world,dry)
+                        && !RainShields.blocksLightning(world,wet) && RainShields.blocksLightning(world,dry);
+            }), "");
+            check("hidden after close", !dev.watdafawx.foxstweaks.client.SpawnWardOutline.visible(WARD), "");
+            shot("rain-shield-off.png");
         });
 
         // Breaking it brings the rain back and empties the client's list.

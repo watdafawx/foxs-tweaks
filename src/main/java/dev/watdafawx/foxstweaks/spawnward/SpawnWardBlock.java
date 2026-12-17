@@ -112,7 +112,7 @@ public class SpawnWardBlock extends Block {
                     ward.minX, ward.maxX, ward.minY, ward.maxY, ward.minZ, ward.maxZ,
                     rain ? ServerConfig.rainShieldMaxRange() : ServerConfig.spawnWardMaxRange(), server.getMinBuildHeight(), server.getMaxBuildHeight() - 1,
                     SpawnWardNetwork.canEdit(sp, ward), ward.ownerName,
-                    ward.access.ordinal(), SpawnWardNetwork.canChangeAccess(sp, ward), SpawnWardNetwork.teamsInstalled(), rain));
+                    ward.access.ordinal(), SpawnWardNetwork.canChangeAccess(sp, ward), SpawnWardNetwork.teamsInstalled(), rain, ward.chunks));
         }
         return InteractionResult.CONSUME;
     }
