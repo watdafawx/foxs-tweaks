@@ -64,7 +64,8 @@ public final class KitSprites {
     public static void drawIcon(GuiGraphics gg, GuiKitTheme theme, Icon icon, int x, int y, int color) {
         // u < 0: AE2 has no such cell (its sheet has no tick mark), so the mask is used on every skin.
         if (theme.skin == GuiKitTheme.Skin.AE2_TEXTURES && icon.u >= 0) {
-            gg.blit(STATES, x, y, 16, 16, icon.u, icon.v, 16, 16, 256, 256);
+            // AE2 draws its glyphs about 1 px low inside the cell (measured: arrows sit +1.0 px below the button face centre), so lift them 1 px.
+            gg.blit(STATES, x, y - 1, 16, 16, icon.u, icon.v, 16, 16, 256, 256);
             return;
         }
         drawMask(gg, icon.mask, x + (16 - icon.mask[0].length()) / 2, y + (16 - icon.mask.length) / 2, color);
