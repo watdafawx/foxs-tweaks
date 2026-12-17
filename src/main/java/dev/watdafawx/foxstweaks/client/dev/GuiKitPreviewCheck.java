@@ -640,13 +640,6 @@ public final class GuiKitPreviewCheck {
                 Minecraft.getInstance().setScreen(sc);
                 sc.menuPop.open(sc.menuTrigger, dev.watdafawx.foxstweaks.client.kit.KitPopover.Side.BELOW, sc.width, sc.height);
             }, 24);
-            previewScreen(false, "kit-popover-options-tinted", () -> {
-                dev.watdafawx.foxstweaks.client.kit.KitSprites.whiteIcons = false;
-                var sc = new KitShowcaseScreen();
-                Minecraft.getInstance().setScreen(sc);
-                sc.optionsPop.open(sc.optionsTrigger, dev.watdafawx.foxstweaks.client.kit.KitPopover.Side.BELOW, sc.width, sc.height);
-            }, 24);
-            add(2, () -> dev.watdafawx.foxstweaks.client.kit.KitSprites.whiteIcons = true);
             previewScreen(false, "kit-popover-options", () -> {
                 var sc = new KitShowcaseScreen();
                 Minecraft.getInstance().setScreen(sc);

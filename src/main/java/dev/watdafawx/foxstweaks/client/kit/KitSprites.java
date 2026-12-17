@@ -13,8 +13,8 @@ import net.minecraft.resources.ResourceLocation;
  * {@link GuiKitTheme#skin} is {@link GuiKitTheme.Skin#AE2_TEXTURES}, which is only chosen when AE2's own files exist.
  */
 public final class KitSprites {
-    /** true (default): kit icons are drawn white like AE2's; false: tinted with the colour passed to drawIcon. Dev checks flip it to compare. */
-    public static volatile boolean whiteIcons = true;
+    /** true: kit icons are drawn white like AE2's; false (default): tinted with the colour passed to drawIcon, so black on light buttons and white on dark. Dev checks flip it to compare. */
+    public static volatile boolean whiteIcons = false;
     public static final ResourceLocation STATES = ae2("textures/guis/states.png");
     public static final ResourceLocation KIT_ICONS = ResourceLocation.fromNamespaceAndPath(dev.watdafawx.foxstweaks.FoxsTweaks.MODID, "textures/gui/kit_icons_mono.png");
     public static final ResourceLocation CHECKBOX = ae2("textures/guis/checkbox.png");
@@ -84,8 +84,8 @@ public final class KitSprites {
     /** Draws a 16x16 icon cell at {@code (x, y)}; {@code color} only matters for the fallback mask. */
     public static void drawIcon(GuiGraphics gg, GuiKitTheme theme, Icon icon, int x, int y, int color) {
         if (icon.sheet >= 0) {
-            // White and grey texels. White icons are what AE2 draws on its light and dark buttons alike; the star is always tinted
-            // (gold when bookmarked), and {@link #whiteIcons} off tints every icon with the colour passed in.
+            // White and grey texels, multiplied by the colour passed in (the button text colour: dark on light buttons, light on dark ones).
+            // {@link #whiteIcons} on draws them white like AE2 does; the star is always tinted (gold when bookmarked).
             int tint = whiteIcons && icon != Icon.STAR ? 0xFFFFFF : color;
             gg.setColor((tint >> 16 & 255) / 255.0F, (tint >> 8 & 255) / 255.0F, (tint & 255) / 255.0F, 1.0F);
             gg.blit(KIT_ICONS, x, y, icon.sheet * 16, 0, 16, 16, 96, 16);
