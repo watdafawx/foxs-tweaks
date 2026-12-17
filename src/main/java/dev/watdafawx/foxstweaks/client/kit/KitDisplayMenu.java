@@ -48,26 +48,21 @@ public final class KitDisplayMenu {
         popover = new KitPopover(theme, CONTENT_W, 0).title(Component.translatable("foxstweaks.display.title"));
         popover.content((gg, t, font, x, y, w, h, mx, my) -> {
             // Refreshed on every draw, so the buttons follow the theme however it changed.
-            SpawnWardThemeMode now = theme.get().mode;
-            SpawnWardThemeMode[] modes = SpawnWardThemeMode.values();
-            for (int i = 0; i < themeButtons.size(); i++)
-                themeButtons.get(i).setSelected(modes[i] == now);
+            // Auto is not a choice here: while the mode is Auto the button for the look it currently follows is the lit one.
+            boolean dark = theme.get().dark;
+            themeButtons.get(0).setSelected(!dark);
+            themeButtons.get(1).setSelected(dark);
 
             gg.drawString(font, Component.translatable("foxstweaks.display.theme"), x, y + 1, t.muted, false);
             gg.drawString(font, Component.translatable("foxstweaks.display.scale"), x, y + 36, t.muted, false);
         });
 
-        SpawnWardThemeMode[] modes = SpawnWardThemeMode.values();
         int gap = 3;
-        int bw = (CONTENT_W - gap * (modes.length - 1)) / modes.length;
-        for (int i = 0; i < modes.length; i++) {
-            SpawnWardThemeMode mode = modes[i];
-            int bx = i * (bw + gap);
-            int w = i == modes.length - 1 ? CONTENT_W - bx : bw;
-            themeButtons.add(popover.add(new KitButton(theme, 0, 0, w, 18,
-                    Component.translatable("foxstweaks.display.theme." + mode.name().toLowerCase(java.util.Locale.ROOT)),
-                    b -> onTheme.accept(mode)), bx, 12));
-        }
+        int bw = (CONTENT_W - gap) / 2;
+        themeButtons.add(popover.add(new ThemeChoice(theme, bw, Component.translatable("foxstweaks.display.theme.light"), 1,
+                b -> onTheme.accept(SpawnWardThemeMode.LIGHT)), 0, 12));
+        themeButtons.add(popover.add(new ThemeChoice(theme, CONTENT_W - bw - gap, Component.translatable("foxstweaks.display.theme.dark"), 2,
+                b -> onTheme.accept(SpawnWardThemeMode.DARK)), bw + gap, 12));
 
         int steps = 1 + Math.min(MAX_SCALE, HologramEditorScale.windowMax());
         scale = popover.add(new KitTrackSlider(theme, 0, 0, CONTENT_W, 14, Component.empty(), 0, 0, steps, indexOf(GuiKitTheme.savedGuiScale()),
@@ -78,13 +73,38 @@ public final class KitDisplayMenu {
     /** The cog button; add it where the theme icon used to be. Reopens the popover if a scale change just rebuilt the screen. */
     public KitIconButton trigger(int x, int y) {
         built++;
-        trigger = new KitIconButton(theme, x, y, 16, KitSprites.Icon.COG, Component.translatable("foxstweaks.display.tip"),
+        trigger = new KitIconButton(theme, x, y, 16, KitSprites.Icon.SETTINGS, Component.translatable("foxstweaks.display.tip"),
                 b -> popover.toggle(b, KitPopover.Side.BELOW, screen.width, screen.height));
         if (reopen) {
             reopen = false;
             popover.open(trigger, KitPopover.Side.BELOW, screen.width, screen.height);
         }
         return trigger;
+    }
+
+    /** A theme choice: the sun or moon from the theme icon sheet, then the word. */
+    private static final class ThemeChoice extends KitButton {
+        private final int column;
+
+        ThemeChoice(Supplier<GuiKitTheme> theme, int w, Component label, int column, OnPress onPress) {
+            super(theme, 0, 0, w, 18, label, false, onPress);
+            this.column = column;
+        }
+
+        @Override
+        protected void renderLabel(net.minecraft.client.gui.GuiGraphics gg, int color, int yOff) {
+            GuiKitTheme t = theme();
+            net.minecraft.client.gui.Font font = net.minecraft.client.Minecraft.getInstance().font;
+            Component msg = getMessage();
+            int iconW = 12;
+            int gap = 4;
+            int startX = getX() + Math.max(3, (width - iconW - gap - font.width(msg)) / 2);
+            int textY = getY() + (height - 7) / 2 + yOff;
+            boolean hovered = active && isHovered();
+            boolean lightBg = GuiKitTheme.relativeLuminance(hovered ? t.btnHoverBg : t.btnBg) >= 0.25;
+            gg.blit(KitThemeToggle.THEME_ICONS, startX, textY - 2, column * 12, lightBg ? 12 : 0, 12, 12, 36, 24);
+            GuiKitTheme.drawClippedText(gg, font, msg, startX + iconW + gap, getX() + width - 3, textY, color, t.btnShadow);
+        }
     }
 
     // ---- scale steps: 0 = Game (saved 0), 1 = Auto (saved -1), n >= 2 = fixed (n - 1)x ----

@@ -210,12 +210,10 @@ public final class SpawnWardCheck {
                             && boxes().get(2).getValue().equals("70") && boxes().get(3).getValue().equals("90"),
                     boxes().get(2).getValue() + "," + boxes().get(3).getValue());
 
-            // Return theme to AUTO (3rd step) before continuing.
-            cycleTheme(true);
-            if (mc.screen instanceof SpawnWardScreen sw) {
-                check("theme toggle 3 returned to AUTO", sw.debugThemeMode() == SpawnWardThemeMode.AUTO,
-                        String.valueOf(sw.debugThemeMode()));
-            }
+            // The popover offers only Light and Dark; put the saved mode back to Auto for the rest of the run.
+            ClientConfig.SPAWN_WARD_THEME.set(SpawnWardThemeMode.AUTO);
+            ClientConfig.SPAWN_WARD_THEME.save();
+            check("popover has exactly two theme choices", mc.screen instanceof SpawnWardScreen sw3 && sw3.devDisplay().devThemeButtons().size() == 2, "");
 
             boxes().get(6).setValue("10");
             click(5);
@@ -365,8 +363,8 @@ public final class SpawnWardCheck {
         var display = sw.devDisplay();
         if (!display.popover.isOpen())
             click(10);
-        var target = dev.watdafawx.foxstweaks.client.kit.GuiKitTheme.load().nextMode();
-        var b = display.devThemeButtons().get(target.ordinal());
+        // Buttons: 0 Light, 1 Dark. Each press flips to the other look, like the old cycle did (minus Auto).
+        var b = display.devThemeButtons().get(dev.watdafawx.foxstweaks.client.kit.GuiKitTheme.load().dark ? 0 : 1);
         sw.mouseClicked(b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0, 0);
         sw.mouseReleased(b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0, 0);
         if (close)

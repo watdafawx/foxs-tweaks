@@ -49,6 +49,8 @@ public final class KitSprites {
         COG(32, 64, "#.###.#", ".#####.", "##...##", "##...##", "##...##", ".#####.", "#.###.#"),
         HELP(176, 0, ".###.", "#...#", "....#", "...#.", "..#..", ".....", "..#.."),
         /** No AE2 cell: mask on every skin. Tint it muted for "not starred" and gold for "starred". */
+        /** A gear, drawn in the button's own text colour so it reads on light and dark surfaces alike (AE2's cog cell is one fixed colour). */
+        SETTINGS(-1, 0, "...###...", ".#.###.#.", "..#####..", "###...###", "###...###", "###...###", "..#####..", ".#.###.#.", "...###..."),
         STAR(-1, 0, "....#....", "....#....", "...###...", "#########", ".#######.", "..#####..", "..#####..", ".###.###.", ".##...##.");
 
         final int u;
