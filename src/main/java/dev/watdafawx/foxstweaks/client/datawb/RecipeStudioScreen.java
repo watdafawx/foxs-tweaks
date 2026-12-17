@@ -133,6 +133,7 @@ public final class RecipeStudioScreen extends StudioScreen {
 
     @Override
     protected void init() {
+        addDisplay();
         cx = 8;
         cy = 40;
         cw = width - 16 - RIGHT_W - 6;

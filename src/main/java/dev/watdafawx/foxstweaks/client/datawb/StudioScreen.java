@@ -34,6 +34,17 @@ public abstract class StudioScreen extends Screen implements WorkbenchSubScreen 
         this.host = wb.studioHost();
     }
 
+    private dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu display;
+
+    /** The display cog (theme and the workbench's GUI scale) in the top-right corner; each screen calls this first in {@code init()}. */
+    protected void addDisplay() {
+        display = new dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu(this, WorkbenchLook::theme, mode -> {
+            dev.watdafawx.foxstweaks.client.kit.GuiKitTheme.saveMode(mode);
+            WorkbenchLook.refreshTheme();
+        }, dev.watdafawx.foxstweaks.client.HologramEditorScale.workbenchBinding());
+        addRenderableWidget(display.trigger(width - 8 - 16, 1, 16));
+    }
+
     protected void send(String op, JsonObject body) {
         body.addProperty("op", op);
         host.send(FEATURE, body);
@@ -111,7 +122,7 @@ public abstract class StudioScreen extends Screen implements WorkbenchSubScreen 
             if (a.getX() < 0 || a.getY() < 0 || a.getX() + a.getWidth() > width || a.getY() + a.getHeight() > height)
                 out.add("off screen: " + a.getMessage().getString() + " " + a.getRectangle());
 
-            if (a instanceof Button && font.width(a.getMessage()) > a.getWidth() - 4)
+            if (a instanceof Button && !(a instanceof dev.watdafawx.foxstweaks.client.kit.KitIconButton) && font.width(a.getMessage()) > a.getWidth() - 4)
                 out.add("label cut: " + a.getMessage().getString());
 
             for (int j = i + 1; j < widgets.size(); j++)

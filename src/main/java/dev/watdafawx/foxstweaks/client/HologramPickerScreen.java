@@ -234,6 +234,7 @@ public class HologramPickerScreen extends Screen {
     private int midX, midW, rightX, rightW;
     private int searchY, searchW, modW;
     private int closeX, tabsRight;
+    private dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu display;
     private int cellW = CELL_MIN_W;
     private int gridX, gridY, gridW, gridH;
     private int flowX0, flowX1, flowX, flowY;
@@ -477,6 +478,14 @@ public class HologramPickerScreen extends Screen {
         int panelH = this.py1 - this.py0;
         this.pvH = Mth.clamp((panelH - 90) * 40 / 100, 56, 130);
         this.nameCache.clear();
+
+        // The display cog sits left of the close chip (drawn in drawHeader); the tabs stop before it.
+        this.display = new dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu(this, HologramUi::theme, mode -> {
+            dev.watdafawx.foxstweaks.client.kit.GuiKitTheme.saveMode(mode);
+            HologramUi.refreshTheme();
+            refreshPalette();
+        }, HologramEditorScale.editorBinding());
+        addRenderableWidget(this.display.trigger(this.px1 - 8 - 16 - 4 - 15, this.py0 + 5, 15));
 
         this.search = new PlainEditBox(this.font, this.midX + 5, this.searchY + 4, this.searchW - 24, 10, Component.literal("Search query"));
         this.search.setBordered(false);
@@ -1319,7 +1328,7 @@ public class HologramPickerScreen extends Screen {
         int x = this.px0 + 8;
         String title = titleText();
         int titleW = this.font.width(title);
-        if (x + titleW + 12 + total <= this.closeX - 6) {
+        if (x + titleW + 12 + total <= this.closeX - 25) {
             g.drawString(this.font, title, x, y + 4, TEXT, false);
             x += titleW + 12;
         }
@@ -2349,7 +2358,7 @@ public class HologramPickerScreen extends Screen {
             if (hit.x < this.px0 || hit.y < this.py0 || hit.x + hit.w > this.px1 || hit.y + hit.h > this.py1)
                 out.add(hit.label + " leaves the panel");
         }
-        if (this.tabsRight > this.closeX - 2)
+        if (this.tabsRight > this.closeX - 21)
             out.add("tabs run into the close button: " + this.tabsRight + " > " + this.closeX);
         if (this.cols < 2)
             out.add("grid has one column");

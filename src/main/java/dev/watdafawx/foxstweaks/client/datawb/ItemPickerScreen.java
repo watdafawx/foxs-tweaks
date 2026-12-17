@@ -162,6 +162,7 @@ public final class ItemPickerScreen extends StudioScreen {
 
     @Override
     protected void init() {
+        addDisplay();
         rpW = 124;
         rpx = width - 8 - rpW;
         int modeW = 44;

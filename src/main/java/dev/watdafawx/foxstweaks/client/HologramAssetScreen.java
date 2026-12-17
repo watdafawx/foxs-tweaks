@@ -127,6 +127,7 @@ public final class HologramAssetScreen extends Screen {
     private int statusColour = HologramUi.MUTED;
     private double scroll;
     private int px0, py0, px1, py1, gridTop, gridBottom, cols, cell;
+    private dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu display;
     private boolean opened;
 
     /** {@code firstImport}: a path to upload as soon as the screen is up (a file dropped on the Creator). May be null. */
@@ -212,7 +213,7 @@ public final class HologramAssetScreen extends Screen {
         this.addRenderableWidget(this.source);
 
         int searchX = tabEndX() + 6;
-        int rightReserve = 42 + 4 + 14 + 4; // action button + close button
+        int rightReserve = 42 + 4 + 14 + 4 + 18; // action button + close button + display cog
         int searchW = Math.max(50, this.px1 - 8 - rightReserve - searchX);
         String keepSearch = this.search == null ? "" : this.search.getValue();
         this.search = new KitEditBox(HologramUi::theme, this.font, searchX, this.py0 + 5, searchW, 14, Component.literal("Search"));
@@ -224,6 +225,12 @@ public final class HologramAssetScreen extends Screen {
                 this.scroll = 0;
         });
         this.addRenderableWidget(this.search);
+
+        this.display = new dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu(this, HologramUi::theme, mode -> {
+            dev.watdafawx.foxstweaks.client.kit.GuiKitTheme.saveMode(mode);
+            HologramUi.refreshTheme();
+        }, HologramEditorScale.editorBinding());
+        this.addRenderableWidget(this.display.trigger(rightBtnX() - 4 - 14, this.py0 + 5, 14));
 
         if (!this.opened) {
             this.opened = true;

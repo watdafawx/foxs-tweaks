@@ -131,6 +131,7 @@ public final class RecipeTemplateScreen extends StudioScreen {
 
     @Override
     protected void init() {
+        addDisplay();
         lx = 8;
         ly = 40;
         lw = Math.max(160, (width - 16) * 11 / 20);
