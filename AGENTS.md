@@ -19,6 +19,7 @@ keep feature detail out of this file.
 | Small client patches (EZActions, GuideME, Sophisticated render cache, Hats, Iris search, TrashSlot, Functional Storage drawer culling, Distant Horizons refresh and streak fix, Ad Astra radio end of stream, JEI memory) | `client/DhRefreshQueue`, `client/compat/DistantHorizons*`, `mixin/AdAstraRadio*`, `client/compat/Jei*`, `mixin/Jei*`, `mixin/MineColonies*`, `mixin/*Dh*`, `mixin/IconPicker*`, `mixin/GuideMe*`, `mixin/BackpackRenderInfo*`, `mixin/Hats*`, `client/compat/Iris*`, `mixin/Iris*`, `mixin/TrashSlot*`, `client/compat/DrawerDisplayCulling`, `mixin/FunctionalStorage*` | [client-tweaks.md](docs/agents/client-tweaks.md) |
 | Server/perf patches (Scroll Shelf, Fauna, mekmm, Grilling, Transmog, Architectury, Curios cache, GPUShift, Lootr vs Chickens, Taverns rumor, ExtendedAE Plus super machine cards + InsaneAE boost) | `compat/ScrollShelf*`, `compat/FaunaRoost*`, `compat/Mekmm*`, `mixin/Grilling*`, `mixin/SkewerRecipes*`, `mixin/Transmog*`, `mixin/Architectury*`, `mixin/CuriosCache*`, `mixin/GpuShift*`, `mixin/Chickens*`, `mixin/LootRoll*`, `mixin/AdventurersGuild*`, `compat/SuperMachineCards`, `compat/InsaneAeBoost`, `mixin/InsaneAe*` | [server-perf.md](docs/agents/server-perf.md) |
 | TorchMaster (and other spawn blockers) vs Fauna Engine creatures (Book of Dragons) | `compat/FaunaSpawnCheck`, `mixin/FaunaSpawnerSpawnCheck*`, `mixin/TorchmasterFaunaList*`, `dev/FaunaTorchCheck` | [fauna-spawns.md](docs/agents/fauna-spawns.md) |
+| Spawn Ward (a Mega Torch + Dread Lamp block over a player-chosen box) | `spawnward/`, `client/SpawnWardScreen`, `client/dev/SpawnWardCheck` | [spawn-ward.md](docs/agents/spawn-ward.md) |
 | Shrink hotkey | `shrink/`, `client/ShrinkKeyHandler`, `mixin/Shrink*` | [shrink.md](docs/agents/shrink.md) |
 | EMI patches (EMI Slim, Sophisticated recipes, AE2 quick fill) | `emi/`, `mixin/EmiSlim*`, `client/compat/SbEmiFill`, `mixin/SbEmi*`, `mixin/Ae2EmiQuickFill*`, `mixin/EmiCraftables*` | [emi.md](docs/agents/emi.md) |
 | FPS hotspots, Tab perf cards | `client/perf/`, `perf/`, `client/PerfOverlay*` | [perf-overlay.md](docs/agents/perf-overlay.md) |
@@ -132,7 +133,7 @@ quality-of-life features sharing a jar, among them:
     raw key. Tooltips fall back to the value's `.comment(...)`.
     **Both config files are grouped into sections** (`BUILDER.push(...)` in `push`/`pop` static initializers), which
     NeoForge renders as one "Edit" row per section instead of a flat list: common = relics, world, apotheosis,
-    storage, performance, integrations, misc, holograms; server = portal, performance, spawnAnchors, holograms, media, assets, infuser. Each section name needs
+    storage, performance, integrations, misc, holograms; server = portal, performance, spawnAnchors, spawnWard, holograms, media, assets, infuser. Each section name needs
     its own `foxstweaks.configuration.<section>` label too. Moving a key into a section **changes its path in the
     toml**, so values written before that move are ignored and fall back to defaults - say so in the CHANGELOG.
     Dev check: `build.bat runConfigCheck` (game dir `run-config/`, no extra mods) reads the specs to assert the

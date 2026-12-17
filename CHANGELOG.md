@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.133.0
+
+- **Spawn Ward: a Mega Torch and Dread Lamp in one block, over a box you choose.** Right-click it to switch the Mega Torch half (hostile mobs) and the Dread Lamp half (friendly mobs, dragons) on or off, set two corners in X and Z (a "Here" button takes the block you stand on), set the height range, or type a radius and press "Centre on block". It blocks exactly what the matching TorchMaster torch does, including your `torchmaster.toml` overrides and the Book of Dragons dragons, but only inside its own box, so TorchMaster's global radius stays as it was for everyone else. The placer or an operator can change it; anyone else can look. Corners can be at most `spawnWardMaxRange` blocks from the ward (server config, 512 by default). Needs TorchMaster. Recipe: Mega Torch, Dread Lamp, Nether Star, Eye of Ender, 5 Obsidian.
+
 ## 1.132.0
 
 - **TorchMaster now stops Book of Dragons dragons.** Fauna Engine, the library the dragons are built on, spawns creatures without telling any spawn blocker, so the mega torch and dread lamp did nothing. It now asks first, and the mega torch also covers Fauna creatures (by itself it only lists hostile mobs). Toggle: `faunaSpawnChecks` (Integrations, on by default). Dragons that spawn outside a torch's range can still fly in, and spawn eggs and other deliberate spawns still work.

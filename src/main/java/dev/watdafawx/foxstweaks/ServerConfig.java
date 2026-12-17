@@ -242,6 +242,18 @@ public final class ServerConfig {
     public static final ModConfigSpec.IntValue ASSET_MAX_PER_PLAYER = BUILDER.comment("Maximum assets owned by each player.").defineInRange("assetMaxPerPlayer", 100, 1, 10000);
     static {
         BUILDER.pop();
+        BUILDER.push("spawnWard");
+    }
+
+    public static final ModConfigSpec.IntValue SPAWN_WARD_MAX_RANGE = BUILDER
+            .comment(
+                    "How far from a Spawn Ward block each corner of its box may be, in blocks (X and Z). The ward is the",
+                    "block that works as a Mega Torch, a Dread Lamp or both over a box set in its screen; its Y range is",
+                    "bounded by the world height. Only exists with TorchMaster installed.")
+            .defineInRange("spawnWardMaxRange", 512, 16, 2048);
+
+    static {
+        BUILDER.pop();
         BUILDER.push("terraform");
     }
 
@@ -375,6 +387,10 @@ public final class ServerConfig {
 
     public static boolean spawnAnchorsEnabled() {
         return !loaded() || SPAWN_ANCHORS_ENABLED.get();
+    }
+
+    public static int spawnWardMaxRange() {
+        return loaded() ? SPAWN_WARD_MAX_RANGE.get() : 512;
     }
 
     public static int spawnAnchorsMaxRadius() {

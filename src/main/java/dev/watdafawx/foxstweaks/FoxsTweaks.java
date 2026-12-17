@@ -102,6 +102,10 @@ public class FoxsTweaks {
         if (ModList.get().isLoaded("create"))
             dev.watdafawx.foxstweaks.toolbox.LargeToolbox.init(modBus);
 
+        // Spawn Ward: one block that is a Mega Torch, a Dread Lamp or both over a box set in its screen. Uses TorchMaster's species lists.
+        if (ModList.get().isLoaded("torchmaster"))
+            dev.watdafawx.foxstweaks.spawnward.SpawnWard.init(modBus);
+
         // Create contraption holograms (auto-capture on assemble, live transform, bake on disassemble).
         if (ModList.get().isLoaded("create"))
             dev.watdafawx.foxstweaks.compat.CreateHologramCompat.init();
@@ -233,6 +237,10 @@ public class FoxsTweaks {
         // Dev-only end-to-end check of virtual spawn anchors; `build.bat runAnchorCheck` sets the property.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.anchorCheck"))
             dev.watdafawx.foxstweaks.client.dev.AnchorCheck.install();
+
+        // Dev-only check of the Spawn Ward screen; `build.bat runSpawnWardCheck` sets the property.
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.spawnWardCheck") && ModList.get().isLoaded("torchmaster"))
+            dev.watdafawx.foxstweaks.client.dev.SpawnWardCheck.install();
 
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramAssetCheck"))
             dev.watdafawx.foxstweaks.client.dev.HologramAssetCheck.install();

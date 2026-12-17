@@ -8,6 +8,15 @@ import java.util.List;
 import java.util.TreeSet;
 
 import dev.watdafawx.foxstweaks.Config;
+import dev.watdafawx.foxstweaks.ServerConfig;
+import dev.watdafawx.foxstweaks.spawnward.SpawnWard;
+import dev.watdafawx.foxstweaks.spawnward.SpawnWardData;
+import dev.watdafawx.foxstweaks.spawnward.SpawnWardNetwork;
+import dev.watdafawx.foxstweaks.spawnward.UpdateSpawnWardPayload;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.entity.MobSpawnType;
+import net.neoforged.neoforge.common.util.FakePlayerFactory;
+import net.neoforged.neoforge.event.entity.living.MobSpawnEvent;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -113,6 +122,102 @@ public final class FaunaTorchCheck {
         expect(out, "dread lamp, 1000 blocks away", spawn, rules, ruleClass, FAR, id -> true);
         level.setBlockAndUpdate(torch, Blocks.AIR.defaultBlockState());
         expect(out, "dread lamp broken", spawn, rules, ruleClass, NEAR, id -> true);
+
+        wardChecks(level, out, spawn, rules, ruleClass);
+    }
+
+    /** The Spawn Ward block: its two switches, its box, saving, removal and the screen's update path. */
+    private static void wardChecks(ServerLevel level, List<String> out, Spawn spawn, List<?> rules, Class<?> ruleClass)
+            throws Exception {
+        BlockPos at = NEAR.below(2);
+        level.setBlockAndUpdate(at, SpawnWard.BLOCK.get().defaultBlockState());
+        var data = SpawnWardData.get(level);
+        var ward = data.get(at);
+        check(out, "ward: placing the block makes a default 64-block cube", ward != null && ward.mega && ward.dread
+                && ward.minX == -64 && ward.maxX == 64 && ward.minZ == -64 && ward.maxZ == 64);
+
+        expect(out, "ward both halves, near", spawn, rules, ruleClass, NEAR, id -> false);
+        ward.dread = false;
+        expect(out, "ward mega only, near (terrible_terror is exempt from the mega list)", spawn, rules, ruleClass, NEAR,
+                id -> id.equals(EXEMPT));
+        ward.mega = false;
+        ward.dread = true;
+        expect(out, "ward dread only, near", spawn, rules, ruleClass, NEAR, id -> false);
+        ward.dread = false;
+        expect(out, "ward both halves off, near", spawn, rules, ruleClass, NEAR, id -> true);
+        ward.mega = true;
+        ward.dread = true;
+
+        expect(out, "ward, 1000 blocks away", spawn, rules, ruleClass, FAR, id -> true);
+
+        // Corners given the wrong way round still make a box.
+        ward.minX = 20; ward.maxX = -20; ward.minZ = 20; ward.maxZ = -20; ward.minY = 200; ward.maxY = 0;
+        ward.normalise();
+        check(out, "ward: swapped corners are put in order", ward.minX == -20 && ward.maxX == 20 && ward.minY == 0
+                && ward.maxY == 200);
+        expect(out, "ward, 40x40 box holds near", spawn, rules, ruleClass, NEAR, id -> false);
+        ward.minX = 500; ward.maxX = 600;
+        expect(out, "ward, box moved 500 blocks east", spawn, rules, ruleClass, NEAR, id -> true);
+        ward.minX = -20; ward.maxX = 20; ward.minY = 0; ward.maxY = 100;
+        expect(out, "ward, box ends below the spawn height", spawn, rules, ruleClass, NEAR, id -> true);
+        ward.minY = 0; ward.maxY = 200;
+
+        // Plain position checks, which every vanilla spawn goes through.
+        var creeper = EntityType.CREEPER.create(level);
+        var cow = EntityType.COW.create(level);
+        check(out, "ward position check: creeper inside, mega on", verdict(level, creeper, NEAR, MobSpawnType.NATURAL)
+                == MobSpawnEvent.PositionCheck.Result.FAIL);
+        check(out, "ward position check: cow inside, dread on", verdict(level, cow, NEAR, MobSpawnType.NATURAL)
+                == MobSpawnEvent.PositionCheck.Result.FAIL);
+        check(out, "ward position check: spawn egg is never blocked", verdict(level, creeper, NEAR, MobSpawnType.SPAWN_EGG)
+                != MobSpawnEvent.PositionCheck.Result.FAIL);
+        check(out, "ward position check: outside the box", verdict(level, creeper, new BlockPos(300, 120, 0), MobSpawnType.NATURAL)
+                != MobSpawnEvent.PositionCheck.Result.FAIL);
+        ward.dread = false;
+        check(out, "ward position check: cow with dread off", verdict(level, cow, NEAR, MobSpawnType.NATURAL)
+                != MobSpawnEvent.PositionCheck.Result.FAIL);
+        check(out, "ward position check: creeper with dread off, mega on", verdict(level, creeper, NEAR, MobSpawnType.NATURAL)
+                == MobSpawnEvent.PositionCheck.Result.FAIL);
+        ward.dread = true;
+
+        // Saved and loaded again.
+        var tag = data.save(new CompoundTag(), level.registryAccess());
+        var back = SpawnWardData.FACTORY.deserializer().apply(tag, level.registryAccess());
+        var w2 = back.get(at);
+        check(out, "ward: survives saving and loading", w2 != null && w2.mega && w2.dread && w2.minX == ward.minX
+                && w2.maxX == ward.maxX && w2.minY == ward.minY && w2.maxY == ward.maxY && w2.minZ == ward.minZ
+                && w2.maxZ == ward.maxZ);
+
+        // What the screen sends: clamped to the configured range, refused for someone else's ward.
+        var player = FakePlayerFactory.getMinecraft(level);
+        player.setPos(0.5, 120, 0.5);
+        var applied = SpawnWardNetwork.apply(player, new UpdateSpawnWardPayload(at, true, false,
+                -100000, 100000, -500, 9999, -30, 40));
+        int range = ServerConfig.spawnWardMaxRange();
+        check(out, "ward update: corners clamped to " + range + " blocks, Y to the world, switches kept",
+                applied != null && applied.minX == -range && applied.maxX == range && applied.minZ == -30
+                        && applied.maxZ == 40 && applied.minY == level.getMinBuildHeight()
+                        && applied.maxY == level.getMaxBuildHeight() - 1 && applied.mega && !applied.dread);
+        var theirs = data.get(at);
+        theirs.owner = java.util.UUID.randomUUID();
+        var refused = SpawnWardNetwork.apply(player, new UpdateSpawnWardPayload(at, false, false, 0, 1, 0, 1, 0, 1));
+        check(out, "ward update: refused for a player who does not own it", refused == null && theirs.mega);
+        theirs.owner = null;
+        player.setPos(900, 120, 0);
+        check(out, "ward update: refused from across the world", SpawnWardNetwork.apply(player,
+                new UpdateSpawnWardPayload(at, false, false, 0, 1, 0, 1, 0, 1)) == null);
+
+        level.setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
+        check(out, "ward: breaking the block removes it", data.get(at) == null);
+        expect(out, "ward broken, near", spawn, rules, ruleClass, NEAR, id -> true);
+    }
+
+    private static MobSpawnEvent.PositionCheck.Result verdict(ServerLevel level, net.minecraft.world.entity.Mob mob,
+            BlockPos at, MobSpawnType type) {
+        mob.setPos(at.getX() + 0.5, at.getY(), at.getZ() + 0.5);
+        var event = new MobSpawnEvent.PositionCheck(mob, level, type, null);
+        NeoForge.EVENT_BUS.post(event);
+        return event.getResult();
     }
 
     private interface Spawn {

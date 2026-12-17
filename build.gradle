@@ -224,6 +224,13 @@ neoForge {
             systemProperty 'foxstweaks.anchorCheck', 'true'
         }
 
+        // Dev-only check of the Spawn Ward screen (client/dev/SpawnWardCheck). Needs TorchMaster in run-ward/mods.
+        spawnWardCheck {
+            client()
+            gameDirectory = file('run-ward')
+            systemProperty 'foxstweaks.spawnWardCheck', 'true'
+        }
+
         // Dev-only end-to-end check of holograms (client/dev/HologramCheck): creates, edits through the
         // real editor, saves and deletes, then covers ae2:controller if AE2 is present.
         // Report + screenshot land in run-hologram/.

@@ -1,0 +1,25 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "torchmaster"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "OEO",
+    "MNL",
+    "OOO"
+  ],
+  "key": {
+    "O": { "item": "minecraft:obsidian" },
+    "E": { "item": "minecraft:ender_eye" },
+    "N": { "item": "minecraft:nether_star" },
+    "M": { "item": "torchmaster:megatorch" },
+    "L": { "item": "torchmaster:dreadlamp" }
+  },
+  "result": {
+    "id": "foxstweaks:spawn_ward",
+    "count": 1
+  }
+}

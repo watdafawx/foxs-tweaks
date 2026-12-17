@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "foxstweaks:spawn_ward",
+      "required": false
+    }
+  ]
+}
