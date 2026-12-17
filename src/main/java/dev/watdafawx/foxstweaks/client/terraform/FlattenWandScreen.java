@@ -1,14 +1,19 @@
 package dev.watdafawx.foxstweaks.client.terraform;
 
+import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
 import dev.watdafawx.foxstweaks.ServerConfig;
+import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
+import dev.watdafawx.foxstweaks.client.kit.KitButton;
+import dev.watdafawx.foxstweaks.client.kit.KitSlider;
+import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
+import dev.watdafawx.foxstweaks.client.kit.KitToggleButton;
+import dev.watdafawx.foxstweaks.client.kit.KitValueButton;
 import dev.watdafawx.foxstweaks.terraform.FlattenWandConfig;
 import dev.watdafawx.foxstweaks.terraform.FlattenWandItem;
 import dev.watdafawx.foxstweaks.terraform.TerraformNetwork;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.narration.NarrationElementOutput;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
@@ -18,35 +23,26 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import org.lwjgl.glfw.GLFW;
 
 import javax.annotation.Nullable;
-import java.util.function.IntConsumer;
 
 /**
- * Compact, dark-themed side-docked settings & confirmation panel for the Terrain Flattener Wand.
- * Includes 1-click shape presets, slim styled sliders (with mouse-wheel nudging), segmented mode
- * pills, live cut/fill stats, and instant-stamp toggle.
+ * Compact, AE2-kit side-docked settings & confirmation panel for the Terrain Flattener Wand.
+ * Includes 1-click shape presets, recessed sliders (with mouse-wheel nudging), segmented mode
+ * buttons, backlit value/toggle pills, live cut/fill stats, and instant-stamp toggle.
  */
 public final class FlattenWandScreen extends Screen {
-    private static final int BG = 0xDE12161F;
-    private static final int BORDER = 0xFF334056;
-    private static final int SECTION_LABEL = 0xFF7F90A8;
-    private static final int TEXT = 0xFFEAF0F7;
-    private static final int MUTED = 0xFF9AA8BC;
-    private static final int PILL_BG = 0xFF1B2230;
-    private static final int PILL_HOVER = 0xFF263145;
-    private static final int PILL_ACTIVE = 0xFF2D4B66;
-    private static final int PILL_ACTIVE_BORDER = 0xFF56B4E9;
-    private static final int ACCENT_GOLD = 0xFFF3C669;
-    private static final int APPLY_BG = 0xFF1F5A42;
-    private static final int APPLY_HOVER = 0xFF287354;
-    private static final int APPLY_BORDER = 0xFF4ADE80;
-    private static final int WARN_BG = 0xFF4C2226;
-
     private final InteractionHand hand;
     private FlattenWandConfig cfg;
+    private GuiKitTheme theme = GuiKitTheme.load();
 
-    private int panelX, panelY, panelW = 252, panelH;
+    private int panelX, panelY, panelW = 264, panelH;
+    private int statsY;
+    private int divAfterModeY;
+    private int divAfterTargetY;
+
     @Nullable
-    private PillButton rollBtn;
+    private KitButton rollBtn;
+    @Nullable
+    private KitThemeToggle themeBtn;
 
     public FlattenWandScreen(InteractionHand hand, ItemStack stack) {
         super(Component.translatable("screen.foxstweaks.terrain_flattener.title"));
@@ -54,8 +50,13 @@ public final class FlattenWandScreen extends Screen {
         this.cfg = FlattenWandItem.getConfig(stack);
     }
 
+    private GuiKitTheme currentTheme() {
+        return theme;
+    }
+
     @Override
     protected void init() {
+        theme = GuiKitTheme.load();
         boolean isBrush = cfg.mode() == FlattenWandConfig.Mode.BRUSH;
         boolean isCustomY = cfg.targetYMode() == FlattenWandConfig.TargetYMode.CUSTOM;
 
@@ -64,38 +65,44 @@ public final class FlattenWandScreen extends Screen {
         panelX = 10;
         panelY = 10;
         int x = panelX + pad;
-        int y = panelY + 24;
+        int y = panelY + 28;
 
-        // 1) Mode segmented bar: [Brush] [Box] (+ [Stamp: ON] in Brush mode)
+        // 1) Mode segmented bar: [Brush] [Box] (+ [Instant ON/OFF] in Brush mode)
         if (isBrush) {
-            int mW = 54;
+            int mW = 48;
             int stampW = w - (mW * 2) - 6;
-            addRenderableWidget(new PillButton(x, y, mW, 15, "Brush", true, () -> {}));
-            addRenderableWidget(new PillButton(x + mW + 2, y, mW, 15, "Box", false, () -> {
+            addRenderableWidget(new KitButton(this::currentTheme, x, y, mW, 18, Component.literal("Brush"), b -> {})
+                    .setSelected(true));
+            addRenderableWidget(new KitButton(this::currentTheme, x + mW + 2, y, mW, 18, Component.literal("Box"), b -> {
                 cfg = cfg.withMode(FlattenWandConfig.Mode.BOX);
                 syncConfig(false);
                 rebuildWidgets();
             }));
-            PillButton stampBtn = new PillButton(x + mW * 2 + 6, y, stampW, 15,
-                    cfg.instantStamp() ? "Stamp: ON" : "Preview Only", cfg.instantStamp(), () -> {
-                cfg = cfg.withInstantStamp(!cfg.instantStamp());
-                syncConfig(false);
-                rebuildWidgets();
-            });
-            stampBtn.tooltip = cfg.instantStamp()
+            KitToggleButton stampBtn = new KitToggleButton(
+                    this::currentTheme, x + mW * 2 + 6, y, stampW, 18,
+                    Component.literal("Instant"),
+                    () -> cfg.instantStamp(),
+                    b -> {
+                        cfg = cfg.withInstantStamp(!cfg.instantStamp());
+                        syncConfig(false);
+                        rebuildWidgets();
+                    });
+            stampBtn.setMessage(Component.literal(cfg.instantStamp() ? "Stamp: ON" : "Preview Only"));
+            stampBtn.setTooltip(Tooltip.create(Component.literal(cfg.instantStamp()
                     ? "Right-click ground to stamp immediately"
-                    : "Right-click ground to pin preview, then right-click air to apply";
+                    : "Right-click ground to pin preview, then right-click air to apply")));
             addRenderableWidget(stampBtn);
         } else {
-            int half = (w - 3) / 2;
-            addRenderableWidget(new PillButton(x, y, half, 15, "Brush", false, () -> {
+            int half = (w - 4) / 2;
+            addRenderableWidget(new KitButton(this::currentTheme, x, y, half, 18, Component.literal("Brush"), b -> {
                 cfg = cfg.withMode(FlattenWandConfig.Mode.BRUSH);
                 syncConfig(false);
                 rebuildWidgets();
             }));
-            addRenderableWidget(new PillButton(x + half + 3, y, w - half - 3, 15, "Box", true, () -> {}));
+            addRenderableWidget(new KitButton(this::currentTheme, x + half + 4, y, w - half - 4, 18, Component.literal("Box"), b -> {})
+                    .setSelected(true));
         }
-        y += 20;
+        y += 21;
 
         // 2) 1-click shape presets row
         FlattenWandConfig.Preset[] presets = FlattenWandConfig.Preset.values();
@@ -105,81 +112,87 @@ public final class FlattenWandScreen extends Screen {
             FlattenWandConfig.Preset p = presets[i];
             int px = x + i * (pW + gap);
             int curW = (i == presets.length - 1) ? (x + w - px) : pW;
-            PillButton pb = new PillButton(px, y, curW, 14, p.label, p.matches(cfg), () -> {
+            KitButton pb = new KitButton(this::currentTheme, px, y, curW, 16, Component.literal(p.label), b -> {
                 cfg = cfg.withPreset(p);
                 syncConfig(false);
                 rebuildWidgets();
-            });
-            pb.tooltip = switch (p) {
+            }).setSelected(p.matches(cfg));
+            pb.setTooltip(Tooltip.create(Component.literal(switch (p) {
                 case BUILD_PAD -> "Flat build pad with soft feathered edges";
                 case GENTLE_GRADE -> "Softly lowers hills and fills dips";
                 case NATURAL -> "World-like rolling hills & organic contours";
                 case SMOOTH_ONLY -> "Blurs jagged cliffs without changing height";
                 case CRISP_LEVEL -> "Hard, exact flat level with no feathering";
-            };
+            })));
             addRenderableWidget(pb);
         }
         y += 19;
+        divAfterModeY = y;
+        y += 5;
 
-        // 3) Slim sliders
+        // 3) Recessed sliders
         int maxR = Math.max(8, ServerConfig.flattenWandMaxRadius());
         if (isBrush) {
-            SlimSlider rSlider = new SlimSlider(x, y, w, 14, "Radius", 4, maxR, Mth.clamp(cfg.radius(), 4, maxR),
-                    " blk", 0xFF56B4E9, v -> {
+            KitSlider rSlider = new KitSlider(this::currentTheme, x, y, w, 14, "Radius", 4, maxR,
+                    Mth.clamp(cfg.radius(), 4, maxR), " blk", 0xFF56B4E9, v -> {
                 cfg = cfg.withRadius(v);
                 syncConfig(false);
             });
-            rSlider.tooltip = "Brush radius (or Shift+Scroll in world)";
+            rSlider.setTooltip(Tooltip.create(Component.literal("Brush radius (or Shift+Scroll in world)")));
             addRenderableWidget(rSlider);
-            y += 17;
+            y += 16;
         }
-        SlimSlider flatSlider = new SlimSlider(x, y, w, 14, "Flatness", 0, 100, Math.round(cfg.flatness() * 100),
-                "%", 0xFFF3C669, v -> {
+        KitSlider flatSlider = new KitSlider(this::currentTheme, x, y, w, 14, "Flatness", 0, 100,
+                Math.round(cfg.flatness() * 100), "%", 0xFFF3C669, v -> {
             cfg = cfg.withFlatness(v / 100.0F);
             syncConfig(false);
         });
-        flatSlider.tooltip = "How strongly terrain pulls toward Target Y";
+        flatSlider.setTooltip(Tooltip.create(Component.literal("How strongly terrain pulls toward Target Y")));
         addRenderableWidget(flatSlider);
-        y += 17;
-        SlimSlider smoothSlider = new SlimSlider(x, y, w, 14, "Smoothness", 0, 100, Math.round(cfg.smoothness() * 100),
-                "%", 0xFF66D9A0, v -> {
+        y += 16;
+
+        KitSlider smoothSlider = new KitSlider(this::currentTheme, x, y, w, 14, "Smoothness", 0, 100,
+                Math.round(cfg.smoothness() * 100), "%", 0xFF66D9A0, v -> {
             cfg = cfg.withSmoothness(v / 100.0F);
             syncConfig(false);
         });
-        smoothSlider.tooltip = "Gaussian blur that melts sharp cliffs and holes";
+        smoothSlider.setTooltip(Tooltip.create(Component.literal("Gaussian blur that melts sharp cliffs and holes")));
         addRenderableWidget(smoothSlider);
-        y += 17;
-        SlimSlider featherSlider = new SlimSlider(x, y, w, 14, "Edge Feather", 0, 100, Math.round(cfg.feather() * 100),
-                "%", 0xFF7DC4FF, v -> {
+        y += 16;
+
+        KitSlider featherSlider = new KitSlider(this::currentTheme, x, y, w, 14, "Edge Feather", 0, 100,
+                Math.round(cfg.feather() * 100), "%", 0xFF7DC4FF, v -> {
             cfg = cfg.withFeather(v / 100.0F);
             syncConfig(false);
         });
-        featherSlider.tooltip = "Blends edges smoothly into surrounding terrain";
+        featherSlider.setTooltip(Tooltip.create(Component.literal("Blends edges smoothly into surrounding terrain")));
         addRenderableWidget(featherSlider);
-        y += 17;
+        y += 16;
 
-        int rollW = 34;
-        SlimSlider noiseSlider = new SlimSlider(x, y, w - rollW - 3, 14, "Natural Noise", 0, 100,
+        int rollW = 36;
+        KitSlider noiseSlider = new KitSlider(this::currentTheme, x, y, w - rollW - 3, 14, "Natural Noise", 0, 100,
                 Math.round(cfg.naturalNoise() * 100), "%", 0xFFA3E635, v -> {
             cfg = cfg.withNaturalNoise(v / 100.0F);
-            if (rollBtn != null) rollBtn.active = cfg.naturalNoise() > 0.001F;
+            if (rollBtn != null)
+                rollBtn.active = cfg.naturalNoise() > 0.001F;
             syncConfig(false);
         });
-        noiseSlider.tooltip = "Adds Minecraft-like rolling hills & organic relief";
+        noiseSlider.setTooltip(Tooltip.create(Component.literal("Adds Minecraft-like rolling hills & organic relief")));
         addRenderableWidget(noiseSlider);
 
-        rollBtn = new PillButton(x + w - rollW, y, rollW, 14, "Roll", false, () -> {
+        rollBtn = new KitButton(this::currentTheme, x + w - rollW, y, rollW, 14, Component.literal("Roll"), b -> {
             cfg = cfg.withNoiseSeed(cfg.noiseSeed() + 1);
-            if (rollBtn != null) rollBtn.tooltip = "Roll a new natural hill pattern (seed #" + cfg.noiseSeed() + ")";
+            if (rollBtn != null)
+                rollBtn.setTooltip(Tooltip.create(Component.literal("Roll a new natural hill pattern (seed #" + cfg.noiseSeed() + ")")));
             syncConfig(false);
         });
         rollBtn.active = cfg.naturalNoise() > 0.001F;
-        rollBtn.tooltip = "Roll a new natural hill pattern (seed #" + cfg.noiseSeed() + ")";
+        rollBtn.setTooltip(Tooltip.create(Component.literal("Roll a new natural hill pattern (seed #" + cfg.noiseSeed() + ")")));
         addRenderableWidget(rollBtn);
-        y += 20;
+        y += 18;
 
         // 4) Target Y segmented row (+ stepper when Custom)
-        int segW = isCustomY ? 44 : (w - 6) / 3;
+        int segW = isCustomY ? 45 : (w - 6) / 3;
         int sx = x;
         for (FlattenWandConfig.TargetYMode tm : FlattenWandConfig.TargetYMode.values()) {
             String lbl = switch (tm) {
@@ -188,97 +201,131 @@ public final class FlattenWandScreen extends Screen {
                 case CUSTOM -> "Custom";
             };
             int cw = (!isCustomY && tm == FlattenWandConfig.TargetYMode.CUSTOM) ? (x + w - sx) : segW;
-            addRenderableWidget(new PillButton(sx, y, cw, 14, lbl, cfg.targetYMode() == tm, () -> {
+            addRenderableWidget(new KitButton(this::currentTheme, sx, y, cw, 16, Component.literal(lbl), b -> {
                 cfg = cfg.withTargetYMode(tm);
                 if (tm == FlattenWandConfig.TargetYMode.CUSTOM && cfg.pos1().isPresent()) {
                     cfg = cfg.withCustomY(cfg.pos1().get().getY());
                 }
                 syncConfig(false);
                 rebuildWidgets();
-            }));
+            }).setSelected(cfg.targetYMode() == tm));
             sx += cw + 3;
         }
         if (isCustomY) {
-            int remX = sx + 2;
+            int remX = sx + 1;
             int remW = (x + w) - remX;
-            int stepW = 15;
-            int valW = Math.max(24, remW - stepW * 2 - 4);
-            addRenderableWidget(new PillButton(remX, y, stepW, 14, "-", false, () -> {
+            int stepW = 16;
+            int valW = Math.max(26, remW - stepW * 2 - 4);
+            addRenderableWidget(new KitButton(this::currentTheme, remX, y, stepW, 16, Component.literal("-"), b -> {
                 cfg = cfg.withCustomY(Mth.clamp(cfg.customY() - (hasShiftDown() ? 5 : 1), -60, 315));
                 syncConfig(false);
                 rebuildWidgets();
             }));
-            PillButton yValBtn = new PillButton(remX + stepW + 2, y, valW, 14, "Y=" + cfg.customY(), true, () -> {
+            KitButton yValBtn = new KitButton(this::currentTheme, remX + stepW + 2, y, valW, 16,
+                    Component.literal("Y=" + cfg.customY()), b -> {
                 if (cfg.pos1().isPresent()) {
                     cfg = cfg.withCustomY(cfg.pos1().get().getY());
                     syncConfig(false);
                     rebuildWidgets();
                 }
-            });
-            yValBtn.tooltip = "Click to snap to Pos1 Y · Scroll to nudge (Shift = 5)";
-            yValBtn.onScroll = dir -> {
+            }).setSelected(true).setOnScroll(dir -> {
                 int step = hasShiftDown() ? 5 : 1;
                 cfg = cfg.withCustomY(Mth.clamp(cfg.customY() + dir * step, -60, 315));
                 syncConfig(false);
                 rebuildWidgets();
-            };
+            });
+            yValBtn.setTooltip(Tooltip.create(Component.literal("Click to snap to Pos1 Y · Scroll to nudge (Shift = 5)")));
             addRenderableWidget(yValBtn);
-            addRenderableWidget(new PillButton(remX + stepW + 2 + valW + 2, y, stepW, 14, "+", false, () -> {
+            addRenderableWidget(new KitButton(this::currentTheme, remX + stepW + 2 + valW + 2, y, stepW, 16, Component.literal("+"), b -> {
                 cfg = cfg.withCustomY(Mth.clamp(cfg.customY() + (hasShiftDown() ? 5 : 1), -60, 315));
                 syncConfig(false);
                 rebuildWidgets();
             }));
         }
         y += 19;
+        divAfterTargetY = y;
+        y += 5;
 
         // 5) Environment & safety pills (2x2 compact grid)
         int halfW = (w - 4) / 2;
-        addRenderableWidget(new PillButton(x, y, halfW, 14, "Trees: " + shortTreeLabel(cfg.treeMode()), false, () -> {
-            cfg = cfg.withTreeMode(cfg.treeMode().next());
-            syncConfig(false);
-            rebuildWidgets();
-        }));
-        addRenderableWidget(new PillButton(x + halfW + 4, y, w - halfW - 4, 14, "Water: " + cfg.waterMode().label, false, () -> {
-            cfg = cfg.withWaterMode(cfg.waterMode().next());
-            syncConfig(false);
-            rebuildWidgets();
-        }));
-        y += 17;
+        KitValueButton treesBtn = new KitValueButton(
+                this::currentTheme, x, y, halfW, 18,
+                Component.literal("Trees"),
+                () -> Component.literal(shortTreeLabel(cfg.treeMode())),
+                () -> switch (cfg.treeMode()) {
+                    case REMOVE -> GuiKitTheme.PILL_AMBER;
+                    case KEEP -> GuiKitTheme.PILL_SAPPHIRE;
+                    case REPLANT -> GuiKitTheme.PILL_ON;
+                },
+                b -> {
+                    cfg = cfg.withTreeMode(cfg.treeMode().next());
+                    syncConfig(false);
+                    rebuildWidgets();
+                }).setMinPillWidth(44);
+        treesBtn.setMessage(Component.literal("Trees: " + shortTreeLabel(cfg.treeMode())));
+        addRenderableWidget(treesBtn);
 
-        addRenderableWidget(new PillButton(x, y, halfW, 14, "Natural: " + (cfg.naturalOnly() ? "ON" : "OFF"),
-                cfg.naturalOnly(), () -> {
-            cfg = cfg.withNaturalOnly(!cfg.naturalOnly());
-            syncConfig(false);
-            rebuildWidgets();
-        }));
-        PillButton beBtn = new PillButton(x + halfW + 4, y, w - halfW - 4, 14,
-                "Protect BEs: " + (cfg.protectBlockEntities() ? "ON" : "OFF"), cfg.protectBlockEntities(), () -> {
-            cfg = cfg.withProtectBlockEntities(!cfg.protectBlockEntities());
-            syncConfig(false);
-            rebuildWidgets();
-        });
-        beBtn.warnWhenOff = true;
-        addRenderableWidget(beBtn);
+        KitValueButton waterBtn = new KitValueButton(
+                this::currentTheme, x + halfW + 4, y, w - halfW - 4, 18,
+                Component.literal("Water"),
+                () -> Component.literal(shortWaterLabel(cfg.waterMode())),
+                () -> switch (cfg.waterMode()) {
+                    case FILL -> GuiKitTheme.PILL_AMBER;
+                    case KEEP -> GuiKitTheme.PILL_SAPPHIRE;
+                    case LEVEL -> GuiKitTheme.PILL_TEAL;
+                },
+                b -> {
+                    cfg = cfg.withWaterMode(cfg.waterMode().next());
+                    syncConfig(false);
+                    rebuildWidgets();
+                }).setMinPillWidth(44);
+        waterBtn.setMessage(Component.literal("Water: " + cfg.waterMode().label));
+        addRenderableWidget(waterBtn);
         y += 20;
 
-        // Space for live stats bar (12px)
-        y += 14;
+        KitToggleButton natBtn = new KitToggleButton(
+                this::currentTheme, x, y, halfW, 18,
+                Component.literal("Natural"),
+                () -> cfg.naturalOnly(),
+                b -> {
+                    cfg = cfg.withNaturalOnly(!cfg.naturalOnly());
+                    syncConfig(false);
+                    rebuildWidgets();
+                });
+        natBtn.setMessage(Component.literal("Natural: " + (cfg.naturalOnly() ? "ON" : "OFF")));
+        addRenderableWidget(natBtn);
+
+        KitToggleButton beBtn = new KitToggleButton(
+                this::currentTheme, x + halfW + 4, y, w - halfW - 4, 18,
+                Component.literal("Protect BEs"),
+                () -> cfg.protectBlockEntities(),
+                b -> {
+                    cfg = cfg.withProtectBlockEntities(!cfg.protectBlockEntities());
+                    syncConfig(false);
+                    rebuildWidgets();
+                }).setWarnWhenOff(true);
+        beBtn.setMessage(Component.literal("Protect BEs: " + (cfg.protectBlockEntities() ? "ON" : "OFF")));
+        addRenderableWidget(beBtn);
+        y += 22;
+
+        // Space for recessed live stats bar (14px)
+        statsY = y;
+        y += 18;
 
         // 6) Bottom actions: [Flatten/Sculpt Now] [Clear] [Undo]
-        int clearW = 42;
-        int undoW = 42;
+        int clearW = 44;
+        int undoW = 44;
         int applyW = w - clearW - undoW - 6;
         String applyLabel = cfg.naturalNoise() > 0.01F ? "Sculpt Now" : "Flatten Now";
-        PillButton applyBtn = new PillButton(x, y, applyW, 17, applyLabel, cfg.hasSelection(), () -> {
+        KitButton applyBtn = new KitButton(this::currentTheme, x, y, applyW, 18, Component.literal(applyLabel), b -> {
             syncConfig(true);
             TerraformPreviewRenderer.invalidateFlattenCache();
             onClose();
-        });
-        applyBtn.primary = true;
+        }).setPrimary(cfg.hasSelection());
         applyBtn.active = cfg.hasSelection();
         addRenderableWidget(applyBtn);
 
-        addRenderableWidget(new PillButton(x + applyW + 3, y, clearW, 17, "Clear", false, () -> {
+        addRenderableWidget(new KitButton(this::currentTheme, x + applyW + 3, y, clearW, 18, Component.literal("Clear"), b -> {
             cfg = cfg.cleared();
             syncConfig(false);
             TerraformPreviewRenderer.clearCache();
@@ -286,13 +333,24 @@ public final class FlattenWandScreen extends Screen {
             rebuildWidgets();
         }));
 
-        PillButton undoBtn = new PillButton(x + applyW + 3 + clearW + 3, y, undoW, 17, "Undo", false, () -> {
+        KitButton undoBtn = new KitButton(this::currentTheme, x + applyW + 3 + clearW + 3, y, undoW, 18, Component.literal("Undo"), b -> {
             TerraformClient.triggerUndo(false);
         });
-        undoBtn.tooltip = "Undo last edit (in world: Shift+LClick or Ctrl+Z)";
+        undoBtn.setTooltip(Tooltip.create(Component.literal("Undo last edit (in world: Shift+LClick or Ctrl+Z)")));
         addRenderableWidget(undoBtn);
 
-        panelH = (y + 17 + 9) - panelY;
+        themeBtn = addRenderableWidget(new KitThemeToggle(
+                this::currentTheme, panelX + panelW - pad - 16, panelY + 5, b -> cycleTheme()));
+
+        panelH = (y + 18 + 9) - panelY;
+    }
+
+    private void cycleTheme() {
+        SpawnWardThemeMode next = theme.nextMode();
+        GuiKitTheme.saveMode(next);
+        theme = GuiKitTheme.load(next);
+        if (themeBtn != null)
+            themeBtn.updateTooltip();
     }
 
     private static String shortTreeLabel(FlattenWandConfig.TreeMode m) {
@@ -300,6 +358,14 @@ public final class FlattenWandScreen extends Screen {
             case REMOVE -> "Remove";
             case KEEP -> "Keep";
             case REPLANT -> "Replant";
+        };
+    }
+
+    private static String shortWaterLabel(FlattenWandConfig.WaterMode m) {
+        return switch (m) {
+            case FILL -> "Fill";
+            case KEEP -> "Keep";
+            case LEVEL -> "Smooth";
         };
     }
 
@@ -316,71 +382,58 @@ public final class FlattenWandScreen extends Screen {
 
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        // Side-docked panel with no fullscreen dim so the live 3D terrain preview stays crystal clear.
-        g.fill(panelX, panelY, panelX + panelW, panelY + panelH, BG);
-        g.renderOutline(panelX, panelY, panelW, panelH, BORDER);
-        g.fill(panelX + 1, panelY + 1, panelX + panelW - 1, panelY + 20, 0xFF181E2B);
-        g.fill(panelX + 1, panelY + 20, panelX + panelW - 1, panelY + 21, 0xFF283347);
-    }
+        // Side-docked AE2-kit panel with no fullscreen dim so the live 3D terrain preview stays crystal clear.
+        theme.drawPanel(g, panelX, panelY, panelW, panelH);
 
-    @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        super.render(g, mouseX, mouseY, partialTick);
+        // Header title + compact colour legend left of theme toggle
+        g.drawString(font, title, panelX + 10, panelY + 8, theme.text, false);
+        int lx = panelX + panelW - 118;
+        g.fill(lx, panelY + 10, lx + 4, panelY + 14, 0xFF40F273);
+        g.drawString(font, "Fill", lx + 6, panelY + 8, theme.muted, false);
+        lx += 27;
+        g.fill(lx, panelY + 10, lx + 4, panelY + 14, 0xFFFF7A29);
+        g.drawString(font, "Cut", lx + 6, panelY + 8, theme.muted, false);
+        lx += 27;
+        g.fill(lx, panelY + 10, lx + 4, panelY + 14, 0xFF59CCFF);
+        g.drawString(font, "Flat", lx + 6, panelY + 8, theme.muted, false);
 
-        // Header title + color legend dots
-        g.drawString(font, "Terrain Flattener", panelX + 10, panelY + 6, ACCENT_GOLD, false);
-        int lx = panelX + panelW - 92;
-        g.fill(lx, panelY + 8, lx + 5, panelY + 13, 0xFF40F273);
-        g.drawString(font, "Fill", lx + 7, panelY + 6, MUTED, false);
-        lx += 28;
-        g.fill(lx, panelY + 8, lx + 5, panelY + 13, 0xFFFF7A29);
-        g.drawString(font, "Cut", lx + 7, panelY + 6, MUTED, false);
-        lx += 28;
-        g.fill(lx, panelY + 8, lx + 5, panelY + 13, 0xFF59CCFF);
-        g.drawString(font, "Flat", lx + 7, panelY + 6, MUTED, false);
+        theme.drawDivider(g, panelX + 10, panelY + 23, panelW - 20);
+        theme.drawDivider(g, panelX + 10, divAfterModeY, panelW - 20);
+        theme.drawDivider(g, panelX + 10, divAfterTargetY, panelW - 20);
 
-        // Live stats bar just above action buttons
-        int statsY = panelY + panelH - 39;
+        // Recessed live stats bar just above bottom actions
         int sx = panelX + 10;
         int sw = panelW - 20;
-        g.fill(sx, statsY, sx + sw, statsY + 11, 0xFF161C27);
+        theme.drawInsetFrame(g, sx, statsY, sw, 13, 0xFF151822);
         var stats = TerraformPreviewRenderer.lastFlattenStats();
         if (cfg.hasSelection() && stats != null) {
-            String left = "Y=" + stats.targetY() + " (" + stats.columns() + " cols)";
+            String leftText = "Y=" + stats.targetY() + " (" + stats.columns() + " cols)";
             String fill = "+" + stats.fillBlocks();
             String cut = "-" + stats.cutBlocks();
-            g.drawString(font, left, sx + 4, statsY + 2, MUTED, false);
+            g.drawString(font, leftText, sx + 4, statsY + 3, 0xFFD0D8E8, false);
             int rx = sx + sw - 4;
             int cutW = font.width(cut);
             rx -= cutW;
-            g.drawString(font, cut, rx, statsY + 2, 0xFFFF8844, false);
+            g.drawString(font, cut, rx, statsY + 3, 0xFFFF9054, false);
             rx -= 6;
             int fillW = font.width(fill);
             rx -= fillW;
-            g.drawString(font, fill, rx, statsY + 2, 0xFF55EE88, false);
+            g.drawString(font, fill, rx, statsY + 3, 0xFF6EFF92, false);
         } else {
             String hint = cfg.mode() == FlattenWandConfig.Mode.BRUSH
                     ? (cfg.instantStamp() ? "Aim & RClick to stamp · Shift+Scroll r" : "RClick ground to preview brush")
                     : "RClick 2 corners to select box";
-            g.drawCenteredString(font, hint, panelX + panelW / 2, statsY + 2, SECTION_LABEL);
+            String clipped = font.plainSubstrByWidth(hint, sw - 8);
+            g.drawString(font, clipped, sx + (sw - font.width(clipped)) / 2, statsY + 3, 0xFFAAB4C8, false);
         }
 
+        // High-contrast warning pill below panel when safety toggles are off
         if (!cfg.protectBlockEntities()) {
-            g.drawString(font, "Warning: Chests/machines lose items on Undo!", panelX + 6, panelY + panelH + 4, 0xFFFF6655);
+            Component warn = Component.literal("Warning: Chests/machines lose items on Undo!");
+            theme.drawPill(g, font, panelX, panelY + panelH + 4, panelW, 13, warn, GuiKitTheme.PILL_OFF);
         } else if (!cfg.naturalOnly()) {
-            g.drawString(font, "Note: Player blocks may be overwritten", panelX + 6, panelY + panelH + 4, 0xFFFFCC55);
-        }
-
-        // Hover tooltip for active widget
-        for (var child : children()) {
-            if (child instanceof PillButton pb && pb.isHovered() && pb.tooltip != null) {
-                g.renderTooltip(font, Component.literal(pb.tooltip), mouseX, mouseY);
-                break;
-            }
-            if (child instanceof SlimSlider sl && sl.isHovered() && sl.tooltip != null) {
-                g.renderTooltip(font, Component.literal(sl.tooltip), mouseX, mouseY);
-                break;
-            }
+            Component note = Component.literal("Note: Player blocks may be overwritten");
+            theme.drawPill(g, font, panelX, panelY + panelH + 4, panelW, 13, note, GuiKitTheme.PILL_AMBER);
         }
     }
 
@@ -396,161 +449,5 @@ public final class FlattenWandScreen extends Screen {
     @Override
     public boolean isPauseScreen() {
         return false;
-    }
-
-    private static final class PillButton extends AbstractWidget {
-        private final boolean selected;
-        private final Runnable onPress;
-        boolean primary;
-        boolean warnWhenOff;
-        @Nullable
-        String tooltip;
-        @Nullable
-        IntConsumer onScroll;
-
-        PillButton(int x, int y, int w, int h, String label, boolean selected, Runnable onPress) {
-            super(x, y, w, h, Component.literal(label));
-            this.selected = selected;
-            this.onPress = onPress;
-        }
-
-        @Override
-        protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-            int bg;
-            int border;
-            int textCol;
-            if (!active) {
-                bg = 0xFF171C26;
-                border = 0xFF252D3D;
-                textCol = 0xFF5C687C;
-            } else if (primary) {
-                bg = isHovered ? APPLY_HOVER : APPLY_BG;
-                border = APPLY_BORDER;
-                textCol = 0xFFFFFFFF;
-            } else if (warnWhenOff && !selected) {
-                bg = isHovered ? 0xFF662D33 : WARN_BG;
-                border = 0xFFFF6655;
-                textCol = 0xFFFFB0A8;
-            } else if (selected) {
-                bg = isHovered ? 0xFF35597A : PILL_ACTIVE;
-                border = PILL_ACTIVE_BORDER;
-                textCol = 0xFFFFFFFF;
-            } else {
-                bg = isHovered ? PILL_HOVER : PILL_BG;
-                border = 0xFF2D384C;
-                textCol = TEXT;
-            }
-            g.fill(getX(), getY(), getX() + width, getY() + height, bg);
-            g.renderOutline(getX(), getY(), width, height, border);
-            Font f = Minecraft.getInstance().font;
-            g.drawCenteredString(f, getMessage(), getX() + width / 2, getY() + (height - 8) / 2, textCol);
-        }
-
-        @Override
-        public void onClick(double mouseX, double mouseY) {
-            if (active) onPress.run();
-        }
-
-        @Override
-        public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-            if (!isHovered || onScroll == null) return false;
-            int dir = scrollY > 0 ? 1 : (scrollY < 0 ? -1 : 0);
-            if (dir == 0) return false;
-            onScroll.accept(dir);
-            return true;
-        }
-
-        @Override
-        protected void updateWidgetNarration(NarrationElementOutput output) {
-            defaultButtonNarrationText(output);
-        }
-    }
-
-    private static final class SlimSlider extends AbstractWidget {
-        private final String label;
-        private final int min, max;
-        private final String suffix;
-        private final int accent;
-        private final IntConsumer onChange;
-        private int current;
-        private boolean dragging;
-        @Nullable
-        String tooltip;
-
-        SlimSlider(int x, int y, int w, int h, String label, int min, int max, int cur,
-                   String suffix, int accent, IntConsumer onChange) {
-            super(x, y, w, h, Component.empty());
-            this.label = label;
-            this.min = min;
-            this.max = max;
-            this.current = Mth.clamp(cur, min, max);
-            this.suffix = suffix;
-            this.accent = accent;
-            this.onChange = onChange;
-        }
-
-        @Override
-        protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-            float frac = (float) (current - min) / Math.max(1, max - min);
-            int fillW = Math.round((width - 2) * frac);
-
-            g.fill(getX(), getY(), getX() + width, getY() + height, 0xFF151B26);
-            if (fillW > 0) {
-                int fillCol = (0x44 << 24) | (accent & 0x00FFFFFF);
-                g.fill(getX() + 1, getY() + 1, getX() + 1 + fillW, getY() + height - 1, fillCol);
-                g.fill(getX() + 1 + Math.max(0, fillW - 2), getY() + 1, getX() + 1 + fillW, getY() + height - 1, accent);
-            }
-            g.renderOutline(getX(), getY(), width, height, isHovered || dragging ? 0xFF4F6482 : 0xFF2B3548);
-
-            Font f = Minecraft.getInstance().font;
-            int ty = getY() + (height - 8) / 2;
-            g.drawString(f, label, getX() + 5, ty, TEXT, false);
-            String val = current + suffix;
-            g.drawString(f, val, getX() + width - 5 - f.width(val), ty, accent, false);
-        }
-
-        private void setFromMouse(double mouseX) {
-            double frac = Mth.clamp((mouseX - (getX() + 2)) / Math.max(1.0, width - 4), 0.0, 1.0);
-            int next = Mth.clamp((int) Math.round(min + frac * (max - min)), min, max);
-            if (next != current) {
-                current = next;
-                onChange.accept(current);
-            }
-        }
-
-        @Override
-        public void onClick(double mouseX, double mouseY) {
-            dragging = true;
-            setFromMouse(mouseX);
-        }
-
-        @Override
-        protected void onDrag(double mouseX, double mouseY, double dragX, double dragY) {
-            if (dragging) setFromMouse(mouseX);
-        }
-
-        @Override
-        public void onRelease(double mouseX, double mouseY) {
-            dragging = false;
-        }
-
-        @Override
-        public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-            if (!isHovered) return false;
-            int step = Screen.hasShiftDown() ? 5 : 1;
-            int dir = scrollY > 0 ? 1 : (scrollY < 0 ? -1 : 0);
-            if (dir == 0) return false;
-            int next = Mth.clamp(current + dir * step, min, max);
-            if (next != current) {
-                current = next;
-                onChange.accept(current);
-            }
-            return true;
-        }
-
-        @Override
-        protected void updateWidgetNarration(NarrationElementOutput output) {
-            defaultButtonNarrationText(output);
-        }
     }
 }

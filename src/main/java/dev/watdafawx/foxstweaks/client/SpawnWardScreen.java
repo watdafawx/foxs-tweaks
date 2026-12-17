@@ -1,30 +1,29 @@
 package dev.watdafawx.foxstweaks.client;
 
 import java.util.Locale;
-import java.util.function.BooleanSupplier;
 
 import org.jetbrains.annotations.Nullable;
 
-import dev.watdafawx.foxstweaks.ClientConfig;
 import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
-import dev.watdafawx.foxstweaks.FoxsTweaks;
+import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
+import dev.watdafawx.foxstweaks.client.kit.KitButton;
+import dev.watdafawx.foxstweaks.client.kit.KitEditBox;
+import dev.watdafawx.foxstweaks.client.kit.KitScaleButton;
+import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
+import dev.watdafawx.foxstweaks.client.kit.KitToggleButton;
+import dev.watdafawx.foxstweaks.client.kit.KitValueButton;
 import dev.watdafawx.foxstweaks.spawnward.OpenSpawnWardPayload;
 import dev.watdafawx.foxstweaks.spawnward.SpawnWardAccess;
 import dev.watdafawx.foxstweaks.spawnward.SpawnWardBoxesPayload;
 import dev.watdafawx.foxstweaks.spawnward.UpdateSpawnWardPayload;
-import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.Mth;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
@@ -42,9 +41,6 @@ public class SpawnWardScreen extends Screen {
     private static final int PANEL_H = 238;
     private static final int PREVIEW = 76;
     private static final int GOLD = 0xFFFFC933;
-    private static final int MAX_SCALE = 6;
-    private static final ResourceLocation THEME_ICONS = ResourceLocation.fromNamespaceAndPath(
-            FoxsTweaks.MODID, "textures/gui/spawn_ward_theme_icons.png");
 
     /** Mutable working state that survives {@link #init()} rebuilds and in-world corner picking. */
     static final class Draft {
@@ -117,23 +113,23 @@ public class SpawnWardScreen extends Screen {
     private final boolean canChangeAccess;
     private final boolean teamsAvailable;
 
-    private SpawnWardTheme theme = SpawnWardTheme.load();
+    private GuiKitTheme theme = GuiKitTheme.load();
     private boolean enteringPick;
 
-    private WardToggleButton megaBtn;
-    private WardToggleButton dreadBtn;
-    private WardButton accessBtn;
-    private WardToggleButton showBtn;
-    private ThemeToggleButton themeBtn;
-    private WardButton scaleBtn;
+    private KitToggleButton megaBtn;
+    private KitToggleButton dreadBtn;
+    private KitValueButton accessBtn;
+    private KitToggleButton showBtn;
+    private KitThemeToggle themeBtn;
+    private KitScaleButton scaleBtn;
 
-    private WardEditBox ax;
-    private WardEditBox az;
-    private WardEditBox bx;
-    private WardEditBox bz;
-    private WardEditBox y1;
-    private WardEditBox y2;
-    private WardEditBox radius;
+    private KitEditBox ax;
+    private KitEditBox az;
+    private KitEditBox bx;
+    private KitEditBox bz;
+    private KitEditBox y1;
+    private KitEditBox y2;
+    private KitEditBox radius;
 
     private int left;
     private int top;
@@ -183,25 +179,23 @@ public class SpawnWardScreen extends Screen {
     }
 
     static int savedGuiScale() {
-        return ClientConfig.SPEC.isLoaded() ? ClientConfig.SPAWN_WARD_GUI_SCALE.get() : 0;
+        return GuiKitTheme.savedGuiScale();
     }
 
-    private static void saveGuiScale(int scale) {
-        if (ClientConfig.SPEC.isLoaded()) {
-            ClientConfig.SPAWN_WARD_GUI_SCALE.set(scale);
-            ClientConfig.SPAWN_WARD_GUI_SCALE.save();
-        }
+    private GuiKitTheme currentTheme() {
+        return theme;
     }
 
     @Override
     protected void init() {
         left = (width - PANEL_W) / 2;
         top = (height - PANEL_H) / 2;
-        theme = SpawnWardTheme.load();
+        theme = GuiKitTheme.load();
         enteringPick = false;
 
         int half = 158;
-        megaBtn = addRenderableWidget(new WardToggleButton(
+        megaBtn = addRenderableWidget(new KitToggleButton(
+                this::currentTheme,
                 left + 10, top + 33, half, 18,
                 Component.translatable(k("mega_short")),
                 () -> draft.mega,
@@ -212,7 +206,8 @@ public class SpawnWardScreen extends Screen {
         megaBtn.setMessage(megaLabel());
         megaBtn.setTooltip(Tooltip.create(Component.translatable(k("mega_tip"))));
 
-        dreadBtn = addRenderableWidget(new WardToggleButton(
+        dreadBtn = addRenderableWidget(new KitToggleButton(
+                this::currentTheme,
                 left + 176, top + 33, half, 18,
                 Component.translatable(k("dread_short")),
                 () -> draft.dread,
@@ -231,21 +226,24 @@ public class SpawnWardScreen extends Screen {
         y2 = field(left + 136, top + 106, draft.y2, "screen.foxstweaks.spawn_ward.coord_y_tip", v -> draft.y2 = v);
         radius = field(left + 70, top + 127, draft.radius, "screen.foxstweaks.spawn_ward.radius_tip", v -> draft.radius = v);
 
-        WardButton pickA = addRenderableWidget(new WardButton(
+        KitButton pickA = addRenderableWidget(new KitButton(
+                this::currentTheme,
                 left + 192, top + 63, 54, 18,
                 Component.translatable("screen.foxstweaks.spawn_ward.pick"), true,
                 b -> onPickButton(0)));
         pickA.setTooltip(Tooltip.create(Component.translatable("screen.foxstweaks.spawn_ward.pick_tip",
                 Component.translatable("screen.foxstweaks.spawn_ward.corner_a"))));
 
-        WardButton pickB = addRenderableWidget(new WardButton(
+        KitButton pickB = addRenderableWidget(new KitButton(
+                this::currentTheme,
                 left + 192, top + 84, 54, 18,
                 Component.translatable("screen.foxstweaks.spawn_ward.pick"), true,
                 b -> onPickButton(1)));
         pickB.setTooltip(Tooltip.create(Component.translatable("screen.foxstweaks.spawn_ward.pick_tip",
                 Component.translatable("screen.foxstweaks.spawn_ward.corner_b"))));
 
-        WardButton full = addRenderableWidget(new WardButton(
+        KitButton full = addRenderableWidget(new KitButton(
+                this::currentTheme,
                 left + 192, top + 105, 54, 18,
                 Component.translatable("screen.foxstweaks.spawn_ward.full_height"), false,
                 b -> {
@@ -254,16 +252,19 @@ public class SpawnWardScreen extends Screen {
                 }));
         full.setTooltip(Tooltip.create(Component.translatable("screen.foxstweaks.spawn_ward.full_height_tip")));
 
-        WardButton centre = addRenderableWidget(new WardButton(
+        KitButton centre = addRenderableWidget(new KitButton(
+                this::currentTheme,
                 left + 128, top + 126, 118, 18,
                 Component.translatable("screen.foxstweaks.spawn_ward.centre"), false,
                 b -> centreOnBlock()));
         centre.setTooltip(Tooltip.create(Component.translatable("screen.foxstweaks.spawn_ward.centre_tip")));
 
-        accessBtn = addRenderableWidget(new WardValueButton(
+        accessBtn = addRenderableWidget(new KitValueButton(
+                this::currentTheme,
                 left + 10, top + 159, half, 18,
                 Component.translatable("screen.foxstweaks.spawn_ward.access_short"),
                 this::accessValueLabel,
+                this::accessPillColors,
                 b -> {
                     draft.access = draft.access.next(teamsAvailable);
                     b.setMessage(accessLabel());
@@ -272,7 +273,8 @@ public class SpawnWardScreen extends Screen {
         accessBtn.setTooltip(Tooltip.create(Component.translatable("screen.foxstweaks.spawn_ward.access_tip")));
         accessBtn.active = canEdit && canChangeAccess;
 
-        showBtn = addRenderableWidget(new WardToggleButton(
+        showBtn = addRenderableWidget(new KitToggleButton(
+                this::currentTheme,
                 left + 176, top + 159, half, 18,
                 Component.translatable("screen.foxstweaks.spawn_ward.show_short"),
                 () -> SpawnWardOutline.isPinned(pos),
@@ -283,13 +285,15 @@ public class SpawnWardScreen extends Screen {
         showBtn.setMessage(showLabel());
         showBtn.setTooltip(Tooltip.create(Component.translatable("screen.foxstweaks.spawn_ward.show_tip")));
 
-        WardButton apply = addRenderableWidget(new WardButton(
+        KitButton apply = addRenderableWidget(new KitButton(
+                this::currentTheme,
                 left + 10, top + PANEL_H - 25, 96, 18,
                 Component.translatable("screen.foxstweaks.spawn_ward.apply"), false,
                 b -> send()));
         apply.setTooltip(Tooltip.create(Component.translatable("screen.foxstweaks.spawn_ward.apply_tip")));
 
-        WardButton done = addRenderableWidget(new WardButton(
+        KitButton done = addRenderableWidget(new KitButton(
+                this::currentTheme,
                 left + PANEL_W - 10 - 96, top + PANEL_H - 25, 96, 18,
                 Component.translatable("gui.done"), false,
                 b -> {
@@ -301,12 +305,8 @@ public class SpawnWardScreen extends Screen {
                 : "screen.foxstweaks.spawn_ward.done_readonly_tip")));
 
         // Placed last in widget order so indices 0..9 stay stable for automated checks; drawn in top-right inside panel.
-        themeBtn = addRenderableWidget(new ThemeToggleButton(left + PANEL_W - 10 - 16, top + 7, 16, 16, b -> cycleTheme()));
-        scaleBtn = addRenderableWidget(new WardButton(
-                left + PANEL_W - 10 - 16 - 4 - 62, top + 7, 62, 16,
-                scaleLabel(), false,
-                b -> cycleGuiScale()));
-        scaleBtn.setTooltip(Tooltip.create(Component.translatable("screen.foxstweaks.spawn_ward.scale.tip")));
+        themeBtn = addRenderableWidget(new KitThemeToggle(this::currentTheme, left + PANEL_W - 10 - 16, top + 7, b -> cycleTheme()));
+        scaleBtn = addRenderableWidget(new KitScaleButton(this::currentTheme, left + PANEL_W - 10 - 16 - 4 - 62, top + 7));
         refreshThemeWidgets();
 
         if (!canEdit) {
@@ -319,8 +319,16 @@ public class SpawnWardScreen extends Screen {
         }
     }
 
-    private WardEditBox field(int x, int y, String value, String tipKey, java.util.function.Consumer<String> onChange) {
-        WardEditBox box = new WardEditBox(font, x, y, 50, 16);
+    private GuiKitTheme.PillColors accessPillColors() {
+        return switch (draft.access) {
+            case TEAM -> GuiKitTheme.PILL_TEAL;
+            case PUBLIC -> GuiKitTheme.PILL_AMBER;
+            default -> GuiKitTheme.PILL_SAPPHIRE;
+        };
+    }
+
+    private KitEditBox field(int x, int y, String value, String tipKey, java.util.function.Consumer<String> onChange) {
+        KitEditBox box = new KitEditBox(this::currentTheme, font, x, y, 50, 16);
         box.setMaxLength(8);
         box.setFilter(s -> s.matches("-?\\d{0,7}"));
         box.setValue(value);
@@ -349,52 +357,13 @@ public class SpawnWardScreen extends Screen {
 
     private void cycleTheme() {
         SpawnWardThemeMode next = theme.nextMode();
-        SpawnWardTheme.saveMode(next);
-        theme = SpawnWardTheme.load(next);
+        GuiKitTheme.saveMode(next);
+        theme = GuiKitTheme.load(next);
         refreshThemeWidgets();
     }
 
-    private void cycleGuiScale() {
-        int cur = savedGuiScale();
-        int max = Math.min(MAX_SCALE, HologramEditorScale.windowMax());
-        // Order: Game (0) -> Auto (-1) -> 1 -> 2 -> ... -> max -> Game (0)
-        int next;
-        if (Screen.hasShiftDown()) {
-            if (cur == 0)
-                next = max;
-            else if (cur == HologramEditorScale.AUTO)
-                next = 0;
-            else if (cur == 1)
-                next = HologramEditorScale.AUTO;
-            else
-                next = cur - 1;
-        } else {
-            if (cur == 0)
-                next = HologramEditorScale.AUTO;
-            else if (cur == HologramEditorScale.AUTO)
-                next = 1;
-            else if (cur >= max)
-                next = 0;
-            else
-                next = cur + 1;
-        }
-        saveGuiScale(next);
-        HologramEditorScale.apply();
-        if (scaleBtn != null)
-            scaleBtn.setMessage(scaleLabel());
-    }
-
-    private Component scaleLabel() {
-        int s = savedGuiScale();
-        if (s == HologramEditorScale.AUTO)
-            return Component.translatable("screen.foxstweaks.spawn_ward.scale.auto", HologramEditorScale.spawnWardAuto());
-        if (s == 0)
-            return Component.translatable("screen.foxstweaks.spawn_ward.scale.game");
-        return Component.translatable("screen.foxstweaks.spawn_ward.scale.fixed", s);
-    }
-
     private void refreshThemeWidgets() {
-        for (WardEditBox box : new WardEditBox[] {ax, az, bx, bz, y1, y2, radius}) {
+        for (KitEditBox box : new KitEditBox[] {ax, az, bx, bz, y1, y2, radius}) {
             if (box != null)
                 box.applyTheme(theme);
         }
@@ -473,7 +442,7 @@ public class SpawnWardScreen extends Screen {
         int text = theme.text;
         int muted = theme.muted;
 
-        // Native AE2 left-aligned header with room for the top-right theme icon button.
+        // Native AE2 left-aligned header with room for the top-right scale & theme controls.
         gg.drawString(font, title, left + 10, top + 8, text, false);
         Component sub = canEdit
                 ? Component.translatable("screen.foxstweaks.spawn_ward.owner", ownerName.isEmpty() ? "-" : ownerName)
@@ -573,281 +542,5 @@ public class SpawnWardScreen extends Screen {
     @Override
     public boolean isPauseScreen() {
         return false;
-    }
-
-    // ---- AE2-styled widgets ----------------------------------------------------------------------------------------
-
-    private class WardButton extends Button {
-        private final boolean crosshairIcon;
-
-        WardButton(int x, int y, int w, int h, Component msg, boolean crosshairIcon, OnPress onPress) {
-            super(x, y, w, h, msg, onPress, DEFAULT_NARRATION);
-            this.crosshairIcon = crosshairIcon;
-        }
-
-        @Override
-        protected void renderWidget(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
-            boolean hovered = this.active && this.isHovered();
-            theme.drawButtonBg(gg, getX(), getY(), width, height, active, hovered);
-            if (this.active && this.isFocused() && !hovered
-                    && Minecraft.getInstance().getLastInputType().isKeyboard())
-                gg.renderOutline(getX(), getY(), width, height, theme.focusRing);
-
-            int color = !active ? theme.btnDisabledText : (hovered ? theme.btnHoverText : theme.btnText);
-            int yOff = theme.buttonTextYOffset(active, hovered);
-            renderLabel(gg, color, yOff);
-        }
-
-        protected void renderLabel(GuiGraphics gg, int color, int yOff) {
-            Component msg = getMessage();
-            int textW = font.width(msg);
-            int iconW = crosshairIcon ? 10 : 0;
-            int totalW = iconW + textW;
-            int startX = getX() + Math.max(3, (width - totalW) / 2);
-            int textY = getY() + (height - 7) / 2 + yOff;
-            if (crosshairIcon)
-                drawCrosshair(gg, startX, textY, color);
-            drawClippedText(gg, msg, startX + iconW, getX() + width - 3, textY, color, theme.btnShadow);
-        }
-
-        private void drawCrosshair(GuiGraphics gg, int x, int y, int color) {
-            // 7x7 crisp pixel-art target reticle
-            gg.fill(x + 3, y, x + 4, y + 2, color);
-            gg.fill(x + 3, y + 5, x + 4, y + 7, color);
-            gg.fill(x, y + 3, x + 2, y + 4, color);
-            gg.fill(x + 5, y + 3, x + 7, y + 4, color);
-            gg.fill(x + 1, y + 1, x + 2, y + 2, color);
-            gg.fill(x + 5, y + 1, x + 6, y + 2, color);
-            gg.fill(x + 1, y + 5, x + 2, y + 6, color);
-            gg.fill(x + 5, y + 5, x + 6, y + 6, color);
-            gg.fill(x + 3, y + 3, x + 4, y + 4, color);
-        }
-    }
-
-    private final class WardToggleButton extends WardButton {
-        private final Component shortLabel;
-        private final BooleanSupplier state;
-
-        WardToggleButton(int x, int y, int w, int h, Component shortLabel, BooleanSupplier state, OnPress onPress) {
-            super(x, y, w, h, shortLabel, false, onPress);
-            this.shortLabel = shortLabel;
-            this.state = state;
-        }
-
-        @Override
-        protected void renderLabel(GuiGraphics gg, int color, int yOff) {
-            boolean on = state.getAsBoolean();
-            int pillW = 24;
-            int pillH = 12;
-            int pillX = getX() + width - pillW - 4;
-            int pillY = getY() + 3 + yOff;
-
-            int labelX = getX() + 6;
-            int labelY = getY() + 5 + yOff;
-            drawClippedText(gg, shortLabel, labelX, pillX - 4, labelY, color, theme.btnShadow);
-
-            int pillBg = !active ? theme.pillDisBg : (on ? theme.pillOnBg : theme.pillOffBg);
-            int pillBorder = !active ? theme.pillDisBorder : (on ? theme.pillOnBorder : theme.pillOffBorder);
-            int pillText = !active
-                    ? (on ? theme.pillDisOnText : theme.pillDisOffText)
-                    : (on ? theme.pillOnText : theme.pillOffText);
-
-            gg.fill(pillX, pillY, pillX + pillW, pillY + pillH, pillBorder);
-            gg.fill(pillX + 1, pillY + 1, pillX + pillW - 1, pillY + pillH - 1, pillBg);
-            Component stateWord = onOffText(on);
-            int sw = font.width(stateWord);
-            gg.drawString(font, stateWord, pillX + (pillW - sw) / 2, pillY + 2, pillText, false);
-        }
-    }
-
-    /** Matches {@link WardToggleButton}'s left-label + right-pill grammar with distinct semantic accents per access mode. */
-    private final class WardValueButton extends WardButton {
-        private final Component shortLabel;
-        private final java.util.function.Supplier<Component> valueSupplier;
-
-        WardValueButton(int x, int y, int w, int h, Component shortLabel,
-                        java.util.function.Supplier<Component> valueSupplier, OnPress onPress) {
-            super(x, y, w, h, shortLabel, false, onPress);
-            this.shortLabel = shortLabel;
-            this.valueSupplier = valueSupplier;
-        }
-
-        @Override
-        protected void renderLabel(GuiGraphics gg, int color, int yOff) {
-            Component val = valueSupplier.get();
-            int pillW = Math.min(width - 52, Math.max(48, font.width(val) + 12));
-            int pillH = 12;
-            int pillX = getX() + width - pillW - 4;
-            int pillY = getY() + 3 + yOff;
-
-            int labelX = getX() + 6;
-            int labelY = getY() + 5 + yOff;
-            drawClippedText(gg, shortLabel, labelX, pillX - 4, labelY, color, theme.btnShadow);
-
-            int pillBg;
-            int pillBorder;
-            int pillText;
-            if (!active) {
-                pillBg = theme.pillDisBg;
-                pillBorder = theme.pillDisBorder;
-                pillText = 0xFFB8C0D2;
-            } else {
-                switch (draft.access) {
-                    case TEAM -> {
-                        pillBg = 0xFF12363A;
-                        pillBorder = 0xFF081C1F;
-                        pillText = 0xFF72F0F5;
-                    }
-                    case PUBLIC -> {
-                        pillBg = 0xFF3E290D;
-                        pillBorder = 0xFF211506;
-                        pillText = 0xFFFFD26E;
-                    }
-                    default -> {
-                        pillBg = 0xFF1C2947;
-                        pillBorder = 0xFF0D1528;
-                        pillText = 0xFFA2C8FF;
-                    }
-                }
-            }
-            gg.fill(pillX, pillY, pillX + pillW, pillY + pillH, pillBorder);
-            gg.fill(pillX + 1, pillY + 1, pillX + pillW - 1, pillY + pillH - 1, pillBg);
-            int vw = font.width(val);
-            drawClippedText(gg, val, pillX + Math.max(4, (pillW - vw) / 2), pillX + pillW - 4, pillY + 2, pillText, false);
-        }
-    }
-
-    private final class ThemeToggleButton extends WardButton {
-        ThemeToggleButton(int x, int y, int w, int h, OnPress onPress) {
-            super(x, y, w, h, Component.translatable("screen.foxstweaks.spawn_ward.theme.narration"), false, onPress);
-        }
-
-        void updateTooltip() {
-            String curKey = switch (theme.mode) {
-                case AUTO -> theme.packIsDark
-                        ? "screen.foxstweaks.spawn_ward.theme.auto_dark"
-                        : "screen.foxstweaks.spawn_ward.theme.auto_light";
-                case LIGHT -> "screen.foxstweaks.spawn_ward.theme.light";
-                case DARK -> "screen.foxstweaks.spawn_ward.theme.dark";
-            };
-            String nextKey = switch (theme.nextMode()) {
-                case AUTO -> "screen.foxstweaks.spawn_ward.theme.next_auto";
-                case LIGHT -> "screen.foxstweaks.spawn_ward.theme.next_light";
-                case DARK -> "screen.foxstweaks.spawn_ward.theme.next_dark";
-            };
-            setTooltip(Tooltip.create(Component.translatable(curKey).append("\n").append(Component.translatable(nextKey))));
-        }
-
-        @Override
-        protected void renderLabel(GuiGraphics gg, int color, int yOff) {
-            boolean hovered = this.active && this.isHovered();
-            int bg = hovered ? theme.btnHoverBg : theme.btnBg;
-            boolean lightBg = SpawnWardTheme.relativeLuminance(bg) >= 0.25;
-            int col = switch (theme.mode) {
-                case AUTO -> 0;
-                case LIGHT -> 1;
-                case DARK -> 2;
-            };
-            int u = col * 12;
-            int v = lightBg ? 12 : 0;
-            int ix = getX() + (width - 12) / 2;
-            int iy = getY() + (height - 12) / 2 + yOff - 1;
-            gg.blit(THEME_ICONS, ix, iy, u, v, 12, 12, 36, 24);
-        }
-    }
-
-    private final class WardEditBox extends EditBox {
-        private long focusStartMs = Util.getMillis();
-        private boolean editableFlag = true;
-
-        WardEditBox(Font font, int x, int y, int w, int h) {
-            super(font, x, y, w, h, Component.empty());
-        }
-
-        void applyTheme(SpawnWardTheme t) {
-            setTextColor(t.fieldText);
-            setTextColorUneditable(t.fieldDisabledText);
-        }
-
-        @Override
-        public void setEditable(boolean editable) {
-            this.editableFlag = editable;
-            super.setEditable(editable);
-        }
-
-        @Override
-        public void setFocused(boolean focused) {
-            if (focused && !isFocused())
-                focusStartMs = Util.getMillis();
-            super.setFocused(focused);
-        }
-
-        @Override
-        public void renderWidget(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
-            if (!isVisible())
-                return;
-            boolean editable = this.editableFlag && this.active;
-            boolean focused = this.isFocused();
-            theme.drawFieldBg(gg, getX(), getY(), width, height, editable, focused);
-
-            int textColor = editable ? theme.fieldText : theme.fieldDisabledText;
-            int padX = 4;
-            int innerW = Math.max(4, width - padX * 2);
-            int textX = getX() + padX;
-            int textY = getY() + 4;
-
-            String full = getValue();
-            int cursor = Mth.clamp(getCursorPosition(), 0, full.length());
-            int displayPos = 0;
-            if (font.width(full) > innerW) {
-                String upToCursor = full.substring(0, cursor);
-                while (displayPos < cursor && font.width(upToCursor.substring(displayPos)) > innerW - 4)
-                    displayPos++;
-            }
-            String shown = font.plainSubstrByWidth(full.substring(displayPos), innerW);
-
-            gg.enableScissor(getX() + 2, getY() + 1, getX() + width - 2, getY() + height - 1);
-            String highlighted = getHighlighted();
-            if (editable && focused && !highlighted.isEmpty()) {
-                int selStart = full.indexOf(highlighted, Math.max(0, cursor - highlighted.length()));
-                if (selStart >= 0) {
-                    int selEnd = selStart + highlighted.length();
-                    int a = Mth.clamp(selStart - displayPos, 0, shown.length());
-                    int b = Mth.clamp(selEnd - displayPos, 0, shown.length());
-                    if (b > a) {
-                        int sx0 = textX + font.width(shown.substring(0, a));
-                        int sx1 = textX + font.width(shown.substring(0, b));
-                        gg.fill(sx0, textY - 1, sx1, textY + 9, theme.dark ? 0x883A86CC : 0x885CA8F0);
-                    }
-                }
-            }
-            gg.drawString(font, shown, textX, textY, textColor, false);
-
-            if (editable && focused) {
-                boolean blink = ((Util.getMillis() - focusStartMs) / 400L) % 2L == 0L;
-                if (blink) {
-                    int relCursor = Mth.clamp(cursor - displayPos, 0, shown.length());
-                    int cx = textX + font.width(shown.substring(0, relCursor));
-                    gg.fill(cx, textY - 1, cx + 1, textY + 9, textColor);
-                }
-            }
-            gg.disableScissor();
-        }
-    }
-
-    private void drawClippedText(GuiGraphics gg, Component text, int minX, int maxX, int y, int color, boolean shadow) {
-        int avail = maxX - minX;
-        if (avail <= 0)
-            return;
-        int w = font.width(text);
-        if (w <= avail) {
-            gg.drawString(font, text, minX, y, color, shadow);
-            return;
-        }
-        gg.enableScissor(minX, y - 1, maxX, y + 10);
-        int overflow = w - avail;
-        double t = (Math.sin(Util.getMillis() / 1000.0 * 1.4) + 1.0) * 0.5;
-        gg.drawString(font, text, minX - (int) Math.round(overflow * t), y, color, shadow);
-        gg.disableScissor();
     }
 }

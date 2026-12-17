@@ -1,33 +1,31 @@
 package dev.watdafawx.foxstweaks.client;
 
+import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
 import dev.watdafawx.foxstweaks.anchor.AnchorNetwork;
 import dev.watdafawx.foxstweaks.anchor.OpenAnchorGuiPayload;
+import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
+import dev.watdafawx.foxstweaks.client.kit.KitButton;
+import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
+import dev.watdafawx.foxstweaks.client.kit.KitToggleButton;
+import dev.watdafawx.foxstweaks.client.kit.KitValueButton;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.neoforged.fml.ModList;
 
 /**
- * Clean configuration GUI for a placed Spawn Anchor dummy: toggle ON/OFF, adjust loaded chunk
- * radius with a live visual chunk-grid preview, set the Apotheosis world tier it carries, hide its
+ * Clean AE2-kit configuration GUI for a placed Spawn Anchor dummy: toggle ON/OFF, adjust loaded chunk
+ * radius with a live recessed chunk-grid preview, set the Apotheosis world tier it carries, hide its
  * floating name, or pick the anchor back up.
  */
 public class SpawnAnchorScreen extends Screen {
-    private static final int PANEL_W = 240;
-    private static final int PANEL_H = 274;
-    private static final int BG_COLOR = 0xD80B0D12;
-    private static final int BORDER_COLOR = 0x66FFFFFF;
-    private static final int ACCENT_ON = 0xFF55FF55;
-    private static final int ACCENT_OFF = 0xFFFF5555;
-    private static final int GOLD = 0xFFFFAA00;
-    private static final int MUTED = 0xFF9AA5B4;
-    private static final int TEXT = 0xFFE8EDF5;
+    private static final int PANEL_W = 256;
+    private static final int PANEL_H = 266;
+    private static final int GOLD = 0xFFFFC933;
 
-    /** Cycle order for the tier button. {@code ""} is "off"; {@code OWNER} follows the placer. */
+    /** Cycle order for the tier button. {@code ""} is "off"; {@code followOwner} follows the placer. */
     private static final String[] TIERS = { "haven", "frontier", "ascent", "summit", "pinnacle" };
-    private static final String OWNER = "owner";
 
     private final int entityId;
     private final int maxRadius;
@@ -43,11 +41,14 @@ public class SpawnAnchorScreen extends Screen {
     private boolean followOwner;
     private boolean hideName;
 
-    private Button toggleBtn;
-    private Button minusBtn;
-    private Button plusBtn;
-    private Button tierBtn;
-    private Button nameBtn;
+    private GuiKitTheme theme = GuiKitTheme.load();
+
+    private KitToggleButton toggleBtn;
+    private KitButton minusBtn;
+    private KitButton plusBtn;
+    private KitValueButton tierBtn;
+    private KitToggleButton nameBtn;
+    private KitThemeToggle themeBtn;
 
     private int left;
     private int top;
@@ -72,55 +73,109 @@ public class SpawnAnchorScreen extends Screen {
         Minecraft.getInstance().setScreen(new SpawnAnchorScreen(payload));
     }
 
+    private GuiKitTheme currentTheme() {
+        return theme;
+    }
+
     @Override
     protected void init() {
+        theme = GuiKitTheme.load();
         left = (width - PANEL_W) / 2;
         top = (height - PANEL_H) / 2;
 
-        int btnY = top + 156;
-        toggleBtn = addRenderableWidget(Button.builder(toggleLabel(), b -> {
-            enabled = !enabled;
-            refreshButtons();
-            send();
-        }).bounds(left + 14, btnY, 94, 20).build());
+        int pad = 10;
+        int innerW = PANEL_W - pad * 2;
 
-        minusBtn = addRenderableWidget(Button.builder(Component.literal("-"), b -> {
-            if (radius > 1) {
-                radius--;
-                refreshButtons();
-                send();
-            }
-        }).bounds(left + 116, btnY, 24, 20).build());
+        // Widget indices 0..6 are kept stable for AnchorCheck & AnchorTierCheck:
+        // 0 toggle, 1 minus, 2 plus, 3 tier, 4 name, 5 pickup, 6 done, 7 theme (last).
+        int btnY = top + 148;
+        toggleBtn = addRenderableWidget(new KitToggleButton(
+                this::currentTheme,
+                left + pad, btnY, 114, 18,
+                Component.translatable("screen.foxstweaks.spawn_anchor.status_short"),
+                () -> enabled,
+                b -> {
+                    enabled = !enabled;
+                    refreshButtons();
+                    send();
+                }));
 
-        plusBtn = addRenderableWidget(Button.builder(Component.literal("+"), b -> {
-            if (radius < maxRadius) {
-                radius++;
-                refreshButtons();
-                send();
-            }
-        }).bounds(left + PANEL_W - 14 - 24, btnY, 24, 20).build());
+        minusBtn = addRenderableWidget(new KitButton(
+                this::currentTheme,
+                left + 132, btnY, 22, 18,
+                Component.literal("-"),
+                b -> {
+                    if (radius > 1) {
+                        radius--;
+                        refreshButtons();
+                        send();
+                    }
+                }));
 
-        tierBtn = addRenderableWidget(Button.builder(tierLabel(), b -> {
-            nextTier();
-            refreshButtons();
-            send();
-        }).bounds(left + 14, top + 180, PANEL_W - 28, 20).build());
+        plusBtn = addRenderableWidget(new KitButton(
+                this::currentTheme,
+                left + PANEL_W - pad - 22, btnY, 22, 18,
+                Component.literal("+"),
+                b -> {
+                    if (radius < maxRadius) {
+                        radius++;
+                        refreshButtons();
+                        send();
+                    }
+                }));
 
-        nameBtn = addRenderableWidget(Button.builder(nameLabel(), b -> {
-            hideName = !hideName;
-            refreshButtons();
-            send();
-        }).bounds(left + 14, top + 204, PANEL_W - 28, 20).build());
+        tierBtn = addRenderableWidget(new KitValueButton(
+                this::currentTheme,
+                left + pad, top + 170, innerW, 18,
+                Component.translatable("screen.foxstweaks.spawn_anchor.tier_short"),
+                this::tierValueLabel,
+                this::tierPillColors,
+                b -> {
+                    nextTier();
+                    refreshButtons();
+                    send();
+                }));
 
-        addRenderableWidget(Button.builder(Component.translatable("screen.foxstweaks.spawn_anchor.pickup"), b -> {
-            AnchorNetwork.sendUpdate(entityId, false, radius, tier, followOwner, hideName, true);
-            onClose();
-        }).bounds(left + 14, top + 230, 114, 20).build());
+        nameBtn = addRenderableWidget(new KitToggleButton(
+                this::currentTheme,
+                left + pad, top + 192, innerW, 18,
+                Component.translatable("screen.foxstweaks.spawn_anchor.name_short"),
+                () -> !hideName,
+                Component.translatable("screen.foxstweaks.spawn_anchor.shown"),
+                Component.translatable("screen.foxstweaks.spawn_anchor.hidden"),
+                b -> {
+                    hideName = !hideName;
+                    refreshButtons();
+                    send();
+                }));
 
-        addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
-                .bounds(left + PANEL_W - 14 - 80, top + 230, 80, 20).build());
+        addRenderableWidget(new KitButton(
+                this::currentTheme,
+                left + pad, top + 221, 122, 18,
+                Component.translatable("screen.foxstweaks.spawn_anchor.pickup"),
+                b -> {
+                    AnchorNetwork.sendUpdate(entityId, false, radius, tier, followOwner, hideName, true);
+                    onClose();
+                }));
+
+        addRenderableWidget(new KitButton(
+                this::currentTheme,
+                left + PANEL_W - pad - 84, top + 221, 84, 18,
+                Component.translatable("gui.done"),
+                b -> onClose()));
+
+        themeBtn = addRenderableWidget(new KitThemeToggle(
+                this::currentTheme, left + PANEL_W - pad - 16, top + 7, b -> cycleTheme()));
 
         refreshButtons();
+    }
+
+    private void cycleTheme() {
+        SpawnWardThemeMode next = theme.nextMode();
+        GuiKitTheme.saveMode(next);
+        theme = GuiKitTheme.load(next);
+        if (themeBtn != null)
+            themeBtn.updateTooltip();
     }
 
     private void send() {
@@ -157,37 +212,41 @@ public class SpawnAnchorScreen extends Screen {
 
     private void refreshButtons() {
         if (toggleBtn != null)
-            toggleBtn.setMessage(toggleLabel());
+            toggleBtn.setMessage(Component.literal(enabled ? "Status: ON" : "Status: OFF"));
         if (minusBtn != null)
             minusBtn.active = radius > 1;
         if (plusBtn != null)
             plusBtn.active = radius < maxRadius;
         if (tierBtn != null) {
-            tierBtn.setMessage(tierLabel());
+            tierBtn.setMessage(Component.literal("Tier: " + tierValueLabel().getString()));
             tierBtn.active = apotheosisLoaded();
         }
         if (nameBtn != null)
-            nameBtn.setMessage(nameLabel());
+            nameBtn.setMessage(Component.literal(hideName ? "Name: hidden" : "Name: shown"));
     }
 
-    private Component toggleLabel() {
-        return Component.literal(enabled ? "Status: ON" : "Status: OFF")
-                .withStyle(st -> st.withColor((enabled ? ACCENT_ON : ACCENT_OFF) & 0xFFFFFF));
-    }
-
-    private Component tierLabel() {
+    private Component tierValueLabel() {
         if (!apotheosisLoaded())
-            return Component.literal("Tier: needs Apotheosis").withStyle(st -> st.withColor(MUTED & 0xFFFFFF));
+            return Component.literal("Needs Apotheosis");
         if (followOwner)
-            return Component.literal("Tier: follows " + ownerName).withStyle(st -> st.withColor(GOLD & 0xFFFFFF));
+            return Component.literal("Follows " + ownerName);
         if (tier.isEmpty())
-            return Component.literal("Tier: off").withStyle(st -> st.withColor(MUTED & 0xFFFFFF));
-        return Component.literal("Tier: " + capitalise(tier)).withStyle(st -> st.withColor(GOLD & 0xFFFFFF));
+            return Component.literal("Off");
+        return Component.literal(capitalise(tier));
     }
 
-    private Component nameLabel() {
-        return Component.literal(hideName ? "Name: hidden" : "Name: shown")
-                .withStyle(st -> st.withColor((hideName ? MUTED : TEXT) & 0xFFFFFF));
+    private GuiKitTheme.PillColors tierPillColors() {
+        if (!apotheosisLoaded())
+            return GuiKitTheme.PILL_DIS_NEUTRAL;
+        if (followOwner)
+            return GuiKitTheme.PILL_TEAL;
+        if (tier.isEmpty())
+            return GuiKitTheme.PILL_SLATE;
+        return switch (tier) {
+            case "pinnacle", "summit" -> GuiKitTheme.PILL_AMBER;
+            case "ascent" -> GuiKitTheme.PILL_VIOLET;
+            default -> GuiKitTheme.PILL_SAPPHIRE;
+        };
     }
 
     private static boolean apotheosisLoaded() {
@@ -200,31 +259,25 @@ public class SpawnAnchorScreen extends Screen {
 
     @Override
     public void renderBackground(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
-        super.renderBackground(gg, mouseX, mouseY, partialTick);
+        theme.drawPanel(gg, left, top, PANEL_W, PANEL_H);
 
-        int accent = enabled ? ACCENT_ON : ACCENT_OFF;
-        gg.fill(left, top, left + PANEL_W, top + PANEL_H, BG_COLOR);
-        gg.renderOutline(left, top, PANEL_W, PANEL_H, BORDER_COLOR);
-        gg.fill(left + 1, top + 1, left + PANEL_W - 1, top + 3, accent);
-
-        // Header
-        gg.drawCenteredString(font, title, left + PANEL_W / 2, top + 10, GOLD);
+        // Left-aligned header with room for the top-right theme toggle
+        gg.drawString(font, title, left + 10, top + 8, theme.text, false);
         String loc = blockX + ", " + blockY + ", " + blockZ + "  (" + shortDim(dimension) + ")";
-        gg.drawCenteredString(font, loc, left + PANEL_W / 2, top + 22, MUTED);
-        gg.drawCenteredString(font, Component.translatable("screen.foxstweaks.spawn_anchor.subtitle"),
-                left + PANEL_W / 2, top + 34, 0xFFB8C4D4);
+        gg.drawString(font, font.plainSubstrByWidth(loc, PANEL_W - 40), left + 10, top + 19, theme.muted, false);
 
-        // Visual chunk grid (shows (2*gridR+1)^2 cells; active cells in green, center in gold)
+        theme.drawDivider(gg, left + 10, top + 31, PANEL_W - 20);
+
+        // Visual chunk grid inside recessed ME monitor cutout
         int gridR = Math.max(4, maxRadius);
         int gridSide = gridR * 2 + 1;
-        int cellSize = gridSide <= 9 ? 9 : 7;
+        int cellSize = gridSide <= 9 ? 8 : 6;
         int gap = 1;
         int gridPx = gridSide * (cellSize + gap) - gap;
         int gx = left + (PANEL_W - gridPx) / 2;
-        int gy = top + 48;
+        int gy = top + 40;
 
-        gg.fill(gx - 3, gy - 3, gx + gridPx + 3, gy + gridPx + 3, 0x66000000);
-        gg.renderOutline(gx - 3, gy - 3, gridPx + 6, gridPx + 6, 0x33FFFFFF);
+        theme.drawInsetFrame(gg, gx - 3, gy - 3, gridPx + 6, gridPx + 6, 0xFF151822);
 
         for (int dz = -gridR; dz <= gridR; dz++) {
             for (int dx = -gridR; dx <= gridR; dx++) {
@@ -233,32 +286,39 @@ public class SpawnAnchorScreen extends Screen {
                 int cheb = Math.max(Math.abs(dx), Math.abs(dz));
                 int col;
                 if (dx == 0 && dz == 0) {
-                    col = enabled ? GOLD : 0xFF886622;
+                    col = enabled ? GOLD : 0xFF8A6824;
                 } else if (cheb <= radius) {
-                    col = enabled ? 0xCC33CC55 : 0x55AA4444;
+                    col = enabled ? 0xFF33CC66 : 0xFF8C363B;
                 } else {
-                    col = 0x28FFFFFF;
+                    col = 0xFF232838;
                 }
                 gg.fill(cx, cy, cx + cellSize, cy + cellSize, col);
             }
         }
 
-        // Chunk count summary under grid
+        // Chunk count summary directly under grid
         int side = radius * 2 + 1;
         int totalChunks = side * side;
-        int infoY = gy + gridPx + 7;
+        int infoY = gy + gridPx + 9;
         String summary = enabled
                 ? "Loading " + side + "x" + side + " (" + totalChunks + " chunks)"
                 : "Paused (" + side + "x" + side + " / " + totalChunks + " chunks)";
-        gg.drawCenteredString(font, summary, left + PANEL_W / 2, infoY, TEXT);
+        gg.drawString(font, summary, left + (PANEL_W - font.width(summary)) / 2, infoY, theme.text, false);
+
+        theme.drawDivider(gg, left + 10, top + 141, PANEL_W - 20);
 
         // Radius label centered between - and + buttons
         String radStr = "R=" + radius;
-        int midX = left + 116 + 24 + ((PANEL_W - 14 - 24) - (116 + 24)) / 2;
-        gg.drawCenteredString(font, radStr, midX, top + 162, TEXT);
+        int midLeft = left + 132 + 22;
+        int midRight = left + PANEL_W - 10 - 22;
+        gg.drawString(font, radStr, midLeft + (midRight - midLeft - font.width(radStr)) / 2, top + 153, theme.text, false);
 
-        // Footer hint
-        gg.drawCenteredString(font, "Sneak + Left-click dummy to pick up anytime", left + PANEL_W / 2, top + 258, 0xFF778090);
+        theme.drawDivider(gg, left + 10, top + 215, PANEL_W - 20);
+
+        // Footer hint inside panel
+        Component hint = Component.translatable("screen.foxstweaks.spawn_anchor.hint");
+        String clippedHint = font.plainSubstrByWidth(hint.getString(), PANEL_W - 20);
+        gg.drawString(font, clippedHint, left + (PANEL_W - font.width(clippedHint)) / 2, top + 247, theme.muted, false);
     }
 
     @Override

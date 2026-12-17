@@ -246,6 +246,8 @@ public class FoxsTweaks {
             dev.watdafawx.foxstweaks.client.dev.RainShieldShot.install();
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.spawnWardOutlineCheck") && ModList.get().isLoaded("torchmaster"))
             dev.watdafawx.foxstweaks.client.dev.SpawnWardOutlineCheck.install();
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.guiKitPreview"))
+            dev.watdafawx.foxstweaks.client.dev.GuiKitPreviewCheck.install();
 
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramAssetCheck"))
             dev.watdafawx.foxstweaks.client.dev.HologramAssetCheck.install();

@@ -231,6 +231,17 @@ neoForge {
             systemProperty 'foxstweaks.spawnWardCheck', 'true'
         }
 
+        // Dev-only preview check of the five GUI-kit restyled screens (client/dev/GuiKitPreviewCheck).
+        // Pass -Pbefore to take baseline shots; default takes LIGHT and DARK after shots.
+        guiKitPreview {
+            client()
+            gameDirectory = file('run-guikit')
+            systemProperty 'foxstweaks.guiKitPreview', 'true'
+            if (project.hasProperty('before')) {
+                systemProperty 'foxstweaks.guiKitPreview.before', 'true'
+            }
+        }
+
         // Dev-only visual check of the Rain Shield (client/dev/RainShieldShot): forced rain with and without a shield, its screen.
         // Game dir run-rain-shot/, no other mods needed. Report: run-rain-shot/foxstweaks-rainshield-shot.txt.
         rainShieldShot {

@@ -1,8 +1,9 @@
-package dev.watdafawx.foxstweaks.client;
+package dev.watdafawx.foxstweaks.client.kit;
 
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -10,42 +11,63 @@ import com.mojang.blaze3d.platform.NativeImage;
 
 import dev.watdafawx.foxstweaks.ClientConfig;
 import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.WidgetSprites;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
 
 /**
- * Visual theme and WCAG-checked colour palette for the Spawn Ward screen.
+ * Shared AE2-style visual theme, surface sampler, WCAG AA contrast solver and drawing helpers.
  *
- * <p>When AE2 is installed and the effective theme matches the active resource pack, the screen draws AE2's own
- * {@code background.png}, {@code button*.png} sprites and {@code text_field.png} directly so default AE2 gives the
- * light AE2 look and AE2 Darkmode (or any other AE2 pack) skins it automatically. When the player forces the opposite
- * polarity — or when AE2 is not installed — an original procedural beveled skin ({@link Skin#PROCEDURAL_DARK} /
- * {@link Skin#PROCEDURAL_LIGHT}) is drawn instead (zero bundled third-party textures and zero mismatched vanilla grey).
+ * <p>Zero compile-time AE2 dependency: when AE2 is installed and the desired polarity matches the active resource pack,
+ * it renders AE2's own {@code background.png}, {@code button*.png} sprites and {@code text_field.png} directly (so
+ * default AE2 gives light silver and AE2 Darkmode skins it automatically). When the player forces the opposite polarity
+ * or AE2 is absent, an original procedural beveled skin ({@link Skin#PROCEDURAL_DARK} / {@link Skin#PROCEDURAL_LIGHT})
+ * is drawn instead.
  *
- * <p>Every text colour is verified against the actual background it sits on (sampling the active textures directly)
- * and nudged to meet WCAG AA (&ge; 4.5:1) when a pack's raw palette falls short (for example AE2's raw muted grey on
- * its light silver panel, or raw dark red on Darkmode's dark panel).
+ * <p>Every text colour is verified against the actual background pixel it sits on and nudged to meet WCAG AA
+ * (&ge; 4.5:1) when a resource pack's raw palette falls short.
  */
-final class SpawnWardTheme {
-    enum Skin {
+public final class GuiKitTheme {
+    public enum Skin {
         AE2_TEXTURES,
         PROCEDURAL_LIGHT,
         PROCEDURAL_DARK
     }
 
-    static final ResourceLocation AE2_PANEL = ResourceLocation.fromNamespaceAndPath("ae2", "textures/guis/background.png");
-    static final ResourceLocation AE2_TEXT_FIELD = ResourceLocation.fromNamespaceAndPath("ae2", "textures/guis/text_field.png");
-    static final ResourceLocation AE2_PALETTE = ResourceLocation.fromNamespaceAndPath("ae2", "screens/common/palette.json");
-    static final ResourceLocation AE2_BTN_TEX = ResourceLocation.fromNamespaceAndPath("ae2", "textures/gui/sprites/button.png");
-    static final ResourceLocation AE2_BTN_HOVER_TEX = ResourceLocation.fromNamespaceAndPath("ae2", "textures/gui/sprites/button_highlighted.png");
-    static final ResourceLocation AE2_BTN_DISABLED_TEX = ResourceLocation.fromNamespaceAndPath("ae2", "textures/gui/sprites/button_disabled.png");
-    static final WidgetSprites AE2_BUTTON_SPRITES = new WidgetSprites(
+    /** Backlit pill colour triplet (solid recessed background guarantees high contrast across every skin). */
+    public record PillColors(int bg, int border, int text) {
+        public static PillColors of(int bg, int border, int rawText, double minRatio) {
+            return new PillColors(bg, border, ensureContrast(rawText, bg, minRatio));
+        }
+    }
+
+    public static final ResourceLocation AE2_PANEL = ResourceLocation.fromNamespaceAndPath("ae2", "textures/guis/background.png");
+    public static final ResourceLocation AE2_TEXT_FIELD = ResourceLocation.fromNamespaceAndPath("ae2", "textures/guis/text_field.png");
+    public static final ResourceLocation AE2_PALETTE = ResourceLocation.fromNamespaceAndPath("ae2", "screens/common/palette.json");
+    public static final ResourceLocation AE2_BTN_TEX = ResourceLocation.fromNamespaceAndPath("ae2", "textures/gui/sprites/button.png");
+    public static final ResourceLocation AE2_BTN_HOVER_TEX = ResourceLocation.fromNamespaceAndPath("ae2", "textures/gui/sprites/button_highlighted.png");
+    public static final ResourceLocation AE2_BTN_DISABLED_TEX = ResourceLocation.fromNamespaceAndPath("ae2", "textures/gui/sprites/button_disabled.png");
+    public static final WidgetSprites AE2_BUTTON_SPRITES = new WidgetSprites(
             ResourceLocation.fromNamespaceAndPath("ae2", "button"),
             ResourceLocation.fromNamespaceAndPath("ae2", "button_disabled"),
             ResourceLocation.fromNamespaceAndPath("ae2", "button_highlighted"));
+
+    // Reusable semantic pill palettes (all >= 6:1 contrast on their own recessed dark fill)
+    public static final PillColors PILL_ON = PillColors.of(0xFF14341D, 0xFF0A1D10, 0xFF6EFF92, 7.0);
+    public static final PillColors PILL_OFF = PillColors.of(0xFF3D1619, 0xFF220A0C, 0xFFFF9696, 6.5);
+    public static final PillColors PILL_DIS_ON = PillColors.of(0xFF242731, 0xFF14161D, 0xFF8FD9A0, 6.0);
+    public static final PillColors PILL_DIS_OFF = PillColors.of(0xFF242731, 0xFF14161D, 0xFFE6A2A2, 5.5);
+    public static final PillColors PILL_DIS_NEUTRAL = PillColors.of(0xFF242731, 0xFF14161D, 0xFFB8C0D2, 5.5);
+    public static final PillColors PILL_SAPPHIRE = PillColors.of(0xFF1C2947, 0xFF0D1528, 0xFFA2C8FF, 6.5);
+    public static final PillColors PILL_TEAL = PillColors.of(0xFF12363A, 0xFF081C1F, 0xFF72F0F5, 6.5);
+    public static final PillColors PILL_AMBER = PillColors.of(0xFF3E290D, 0xFF211506, 0xFFFFD26E, 6.5);
+    public static final PillColors PILL_VIOLET = PillColors.of(0xFF2B1E42, 0xFF160E24, 0xFFD4B2FF, 6.5);
+    public static final PillColors PILL_SLATE = PillColors.of(0xFF252A36, 0xFF13161E, 0xFFD0D7E6, 6.5);
 
     // Procedural light palette (original, AE2-inspired beveled geometry)
     private static final int PL_OUTER = 0xFF3C3E50;
@@ -87,49 +109,75 @@ final class SpawnWardTheme {
     private static final int PD_FLD_DIS_IN = 0xFF0B0D13;
     private static final int PD_FLD_DIS = 0xFF13161E;
 
-    final Skin skin;
-    final SpawnWardThemeMode mode;
-    final boolean hasAe2;
-    final boolean packIsDark;
-    final boolean dark;
+    public final Skin skin;
+    public final SpawnWardThemeMode mode;
+    public final boolean hasAe2;
+    public final boolean packIsDark;
+    public final boolean dark;
 
-    final int panelBg;
-    final int text;
-    final int muted;
-    final int error;
-    final int dividerDark;
-    final int dividerLight;
+    public final int panelBg;
+    public final int text;
+    public final int muted;
+    public final int error;
+    public final int dividerDark;
+    public final int dividerLight;
 
-    final int btnBg;
-    final int btnHoverBg;
-    final int btnDisabledBg;
-    final int btnText;
-    final int btnHoverText;
-    final int btnDisabledText;
-    final boolean btnShadow;
+    public final int btnBg;
+    public final int btnHoverBg;
+    public final int btnDisabledBg;
+    public final int btnText;
+    public final int btnHoverText;
+    public final int btnDisabledText;
+    public final boolean btnShadow;
 
-    final int fieldBg;
-    final int fieldDisabledBg;
-    final int fieldText;
-    final int fieldDisabledText;
-    final int focusRing;
+    public final int fieldBg;
+    public final int fieldDisabledBg;
+    public final int fieldText;
+    public final int fieldDisabledText;
+    public final int fieldHint;
+    public final int focusRing;
 
     // Backlit status pill colours (used inside ON/OFF toggle buttons; own solid bg guarantees >= 7:1 in every theme)
-    final int pillOnBg;
-    final int pillOnText;
-    final int pillOnBorder;
-    final int pillOffBg;
-    final int pillOffText;
-    final int pillOffBorder;
-    final int pillDisBg;
-    final int pillDisOnText;
-    final int pillDisOffText;
-    final int pillDisBorder;
+    public final int pillOnBg;
+    public final int pillOnText;
+    public final int pillOnBorder;
+    public final int pillOffBg;
+    public final int pillOffText;
+    public final int pillOffBorder;
+    public final int pillDisBg;
+    public final int pillDisOnText;
+    public final int pillDisOffText;
+    public final int pillDisBorder;
 
-    private SpawnWardTheme(Skin skin, SpawnWardThemeMode mode, boolean hasAe2, boolean packIsDark, boolean dark,
-                           int panelBg, int rawText, int rawMuted, int rawError,
-                           int btnBg, int btnHoverBg, int btnDisabledBg, boolean btnShadow,
-                           int fieldBg, int fieldDisabledBg, int rawFieldText, int focusRing) {
+    // Accent & list/well surface colours (all WCAG AA checked against their actual backgrounds)
+    public final int accentGold;
+    public final int accentGreen;
+    public final int accentBlue;
+    public final int wellBg;
+    public final int rowBg;
+    public final int rowHoverBg;
+    public final int rowSelBg;
+    public final int rowSelBorder;
+    public final int rowText;
+    public final int rowMuted;
+    public final int rowAccentGold;
+    public final int rowAccentGreen;
+    public final int scrollTrack;
+    public final int scrollThumb;
+
+    // Compact tooltip-style overlay palette (for ToggleScreen)
+    public final int overlayBg;
+    public final int overlayOuter;
+    public final int overlayInner;
+    public final int overlayText;
+    public final int overlayMuted;
+    public final int overlayAccent;
+    public final int overlayHover;
+
+    private GuiKitTheme(Skin skin, SpawnWardThemeMode mode, boolean hasAe2, boolean packIsDark, boolean dark,
+                        int panelBg, int rawText, int rawMuted, int rawError,
+                        int btnBg, int btnHoverBg, int btnDisabledBg, boolean btnShadow,
+                        int fieldBg, int fieldDisabledBg, int rawFieldText, int focusRing) {
         this.skin = skin;
         this.mode = mode;
         this.hasAe2 = hasAe2;
@@ -161,34 +209,70 @@ final class SpawnWardTheme {
         boolean fldDisIsDark = relativeLuminance(fieldDisabledBg) < 0.25;
         this.fieldText = ensureContrast(fldIsDark ? rawFieldText : 0xFF1A1C28, fieldBg, 5.5);
         this.fieldDisabledText = ensureContrast(fldDisIsDark ? 0xFFC2C7D6 : 0xFF232534, fieldDisabledBg, 4.8);
+        this.fieldHint = ensureContrast(fldIsDark ? 0xFF8D95AA : 0xFF474C60, fieldBg, 4.5);
 
-        // Status pills have their own recessed frame so ON / OFF stay unmistakably green / red with >= 7:1 contrast
-        // across normal, hovered, disabled, light, dark, and vanilla backgrounds.
-        this.pillOnBg = 0xFF14341D;
-        this.pillOnBorder = 0xFF0A1D10;
-        this.pillOnText = ensureContrast(0xFF6EFF92, pillOnBg, 7.0);
-        this.pillOffBg = 0xFF3D1619;
-        this.pillOffBorder = 0xFF220A0C;
-        this.pillOffText = ensureContrast(0xFFFF9696, pillOffBg, 6.5);
-        this.pillDisBg = 0xFF242731;
-        this.pillDisBorder = 0xFF14161D;
-        this.pillDisOnText = ensureContrast(0xFF8FD9A0, pillDisBg, 6.0);
-        this.pillDisOffText = ensureContrast(0xFFE6A2A2, pillDisBg, 5.5);
+        this.pillOnBg = PILL_ON.bg();
+        this.pillOnBorder = PILL_ON.border();
+        this.pillOnText = PILL_ON.text();
+        this.pillOffBg = PILL_OFF.bg();
+        this.pillOffBorder = PILL_OFF.border();
+        this.pillOffText = PILL_OFF.text();
+        this.pillDisBg = PILL_DIS_ON.bg();
+        this.pillDisBorder = PILL_DIS_ON.border();
+        this.pillDisOnText = PILL_DIS_ON.text();
+        this.pillDisOffText = PILL_DIS_OFF.text();
+
+        this.accentGold = ensureContrast(dark ? 0xFFFFC94D : 0xFF8F5200, panelBg, 4.7);
+        this.accentGreen = ensureContrast(dark ? 0xFF66EE88 : 0xFF116B2D, panelBg, 4.7);
+        this.accentBlue = ensureContrast(dark ? 0xFF7CC8FF : 0xFF16569C, panelBg, 4.7);
+
+        // Recessed list well (ME monitor charcoal in dark mode; crisp cool silver well in light mode)
+        this.wellBg = dark ? 0xFF151822 : 0xFFB2B6C6;
+        this.rowBg = dark ? 0xFF1E2230 : 0xFFC2C6D4;
+        this.rowHoverBg = dark ? 0xFF2A3145 : 0xFFD4DDF0;
+        this.rowSelBg = dark ? 0xFF2C3B54 : 0xFFA2CDF4;
+        this.rowSelBorder = dark ? 0xFF7CC0F5 : 0xFF2366A8;
+        this.rowText = ensureContrast(dark ? 0xFFEDF0F7 : 0xFF1D1F2C, rowBg, 5.5);
+        this.rowMuted = ensureContrast(dark ? 0xFF9EA6BC : 0xFF42475B, rowBg, 4.7);
+        this.rowAccentGold = ensureContrast(dark ? 0xFFFFCA4F : 0xFF7C4400, rowSelBg, 4.7);
+        this.rowAccentGreen = ensureContrast(dark ? 0xFF6AFF90 : 0xFF0E6028, rowBg, 4.7);
+        this.scrollTrack = dark ? 0xFF0F121A : 0xFF8C91A6;
+        this.scrollThumb = dark ? 0xFF5D6680 : 0xFF4F556B;
+
+        // Compact overlay box (for ToggleScreen — stays tight and tooltip-like, never a bulky modal panel)
+        this.overlayBg = dark ? 0xF2171A23 : 0xF4D4D7E2;
+        this.overlayOuter = dark ? 0xFF0B0D13 : 0xFF3C3E50;
+        this.overlayInner = dark ? 0xFF474E66 : 0xFFF4F5F8;
+        this.overlayText = ensureContrast(dark ? 0xFFF0F3FA : 0xFF1E202E, overlayBg, 6.0);
+        this.overlayMuted = ensureContrast(dark ? 0xFFA2AAC0 : 0xFF494E64, overlayBg, 4.8);
+        this.overlayAccent = ensureContrast(dark ? 0xFFFFC94D : 0xFF8E4D00, overlayBg, 4.8);
+        this.overlayHover = dark ? 0x3888C4FF : 0x44357EC7;
     }
 
-    static SpawnWardThemeMode savedMode() {
+    public static SpawnWardThemeMode savedMode() {
         return ClientConfig.SPEC.isLoaded() ? ClientConfig.SPAWN_WARD_THEME.get() : SpawnWardThemeMode.AUTO;
     }
 
-    static void saveMode(SpawnWardThemeMode mode) {
+    public static void saveMode(SpawnWardThemeMode mode) {
         if (ClientConfig.SPEC.isLoaded()) {
             ClientConfig.SPAWN_WARD_THEME.set(mode);
             ClientConfig.SPAWN_WARD_THEME.save();
         }
     }
 
+    public static int savedGuiScale() {
+        return ClientConfig.SPEC.isLoaded() ? ClientConfig.SPAWN_WARD_GUI_SCALE.get() : 0;
+    }
+
+    public static void saveGuiScale(int scale) {
+        if (ClientConfig.SPEC.isLoaded()) {
+            ClientConfig.SPAWN_WARD_GUI_SCALE.set(scale);
+            ClientConfig.SPAWN_WARD_GUI_SCALE.save();
+        }
+    }
+
     /** Cycles AUTO -> opposite of active pack -> same as active pack -> AUTO, so the first click always flips visually. */
-    SpawnWardThemeMode nextMode() {
+    public SpawnWardThemeMode nextMode() {
         SpawnWardThemeMode opposite = packIsDark ? SpawnWardThemeMode.LIGHT : SpawnWardThemeMode.DARK;
         SpawnWardThemeMode same = packIsDark ? SpawnWardThemeMode.DARK : SpawnWardThemeMode.LIGHT;
         if (mode == SpawnWardThemeMode.AUTO)
@@ -198,11 +282,11 @@ final class SpawnWardTheme {
         return SpawnWardThemeMode.AUTO;
     }
 
-    static SpawnWardTheme load() {
+    public static GuiKitTheme load() {
         return load(savedMode());
     }
 
-    static SpawnWardTheme load(SpawnWardThemeMode mode) {
+    public static GuiKitTheme load(SpawnWardThemeMode mode) {
         ResourceManager rm = Minecraft.getInstance().getResourceManager();
         boolean hasAe2 = rm.getResource(AE2_PANEL).isPresent() && rm.getResource(AE2_PALETTE).isPresent();
 
@@ -248,18 +332,18 @@ final class SpawnWardTheme {
         }
 
         return switch (skin) {
-            case AE2_TEXTURES -> new SpawnWardTheme(
+            case AE2_TEXTURES -> new GuiKitTheme(
                     Skin.AE2_TEXTURES, mode, true, packIsDark, packIsDark,
                     ae2PanelBg, ae2Text, ae2Muted, ae2Error,
                     ae2BtnBg, ae2BtnHovBg, ae2BtnDisBg, false,
                     ae2FldBg, ae2FldDisBg, ae2FldText,
                     packIsDark ? 0xFF7EC8FF : 0xFF2878C8);
-            case PROCEDURAL_LIGHT -> new SpawnWardTheme(
+            case PROCEDURAL_LIGHT -> new GuiKitTheme(
                     Skin.PROCEDURAL_LIGHT, mode, hasAe2, packIsDark, false,
                     PL_PANEL, 0xFF383A4E, 0xFF4F5368, 0xFFA21C00,
                     PL_BTN, PL_HOV, PL_DIS, false,
                     PL_FLD, PL_FLD_DIS, 0xFF1A1C28, 0xFF2878C8);
-            case PROCEDURAL_DARK -> new SpawnWardTheme(
+            case PROCEDURAL_DARK -> new GuiKitTheme(
                     Skin.PROCEDURAL_DARK, mode, hasAe2, packIsDark, true,
                     PD_PANEL, 0xFFECEFF6, 0xFFB8BECD, 0xFFFF9090,
                     PD_BTN, PD_HOV, PD_DIS, false,
@@ -269,7 +353,7 @@ final class SpawnWardTheme {
 
     // ---- Drawing helpers -------------------------------------------------------------------------------------------
 
-    void drawPanel(GuiGraphics gg, int x, int y, int w, int h) {
+    public void drawPanel(GuiGraphics gg, int x, int y, int w, int h) {
         switch (skin) {
             case AE2_TEXTURES -> nineSlice(gg, AE2_PANEL, x, y, w, h, 256, 4);
             case PROCEDURAL_LIGHT -> drawBevelPanel(gg, x, y, w, h, PL_OUTER, PL_HI, PL_SHADE, PL_PANEL);
@@ -277,7 +361,14 @@ final class SpawnWardTheme {
         }
     }
 
-    void drawButtonBg(GuiGraphics gg, int x, int y, int w, int h, boolean active, boolean hovered) {
+    /** Tight tooltip-proportioned floating overlay frame (outer 1px dark line + inner 1px bevel + translucent fill). */
+    public void drawOverlayBox(GuiGraphics gg, int x, int y, int w, int h) {
+        gg.fill(x, y, x + w, y + h, overlayBg);
+        gg.renderOutline(x, y, w, h, overlayOuter);
+        gg.renderOutline(x + 1, y + 1, w - 2, h - 2, overlayInner);
+    }
+
+    public void drawButtonBg(GuiGraphics gg, int x, int y, int w, int h, boolean active, boolean hovered) {
         switch (skin) {
             case AE2_TEXTURES -> gg.blitSprite(AE2_BUTTON_SPRITES.get(active, hovered), x, y, w, h);
             case PROCEDURAL_LIGHT -> drawBevelButton(gg, x, y, w, h, active, hovered,
@@ -292,11 +383,11 @@ final class SpawnWardTheme {
     }
 
     /** Vertical text offset matching AE2's 0 / 1 / 2 px lowered button bevel geometry (normal sits dead-centre). */
-    int buttonTextYOffset(boolean active, boolean hovered) {
+    public int buttonTextYOffset(boolean active, boolean hovered) {
         return (!active || hovered) ? 1 : 0;
     }
 
-    void drawFieldBg(GuiGraphics gg, int x, int y, int w, int h, boolean editable, boolean focused) {
+    public void drawFieldBg(GuiGraphics gg, int x, int y, int w, int h, boolean editable, boolean focused) {
         switch (skin) {
             case AE2_TEXTURES -> {
                 int stripY = !editable ? 12 : (focused ? 24 : 0);
@@ -311,13 +402,18 @@ final class SpawnWardTheme {
         }
     }
 
-    void drawDivider(GuiGraphics gg, int x, int y, int w) {
+    public void drawDivider(GuiGraphics gg, int x, int y, int w) {
         gg.fill(x, y, x + w, y + 1, dividerDark);
         gg.fill(x, y + 1, x + w, y + 2, dividerLight);
     }
 
-    /** Draws a recessed frame (like an AE2 slot / monitor cutout) for the top-down preview. */
-    void drawInsetFrame(GuiGraphics gg, int x, int y, int w, int h, int innerBg) {
+    public void drawVerticalDivider(GuiGraphics gg, int x, int y, int h) {
+        gg.fill(x, y, x + 1, y + h, dividerDark);
+        gg.fill(x + 1, y, x + 2, y + h, dividerLight);
+    }
+
+    /** Draws a recessed frame (like an AE2 slot / monitor cutout) for previews, lists and inset readouts. */
+    public void drawInsetFrame(GuiGraphics gg, int x, int y, int w, int h, int innerBg) {
         int topLeft = dark ? 0xFF10121A : 0xFF696D88;
         int bottomRight = dark ? 0xFF565C70 : 0xFFF2F2F2;
         gg.fill(x - 1, y - 1, x + w + 1, y, topLeft);
@@ -325,6 +421,42 @@ final class SpawnWardTheme {
         gg.fill(x, y + h, x + w + 1, y + h + 1, bottomRight);
         gg.fill(x + w, y - 1, x + w + 1, y + h, bottomRight);
         gg.fill(x, y, x + w, y + h, innerBg);
+    }
+
+    /** Draws a backlit recessed pill badge (12 px tall leaves room for lowercase descenders). */
+    public void drawPill(GuiGraphics gg, Font font, int x, int y, int w, int h, Component label, PillColors colors) {
+        gg.fill(x, y, x + w, y + h, colors.border());
+        gg.fill(x + 1, y + 1, x + w - 1, y + h - 1, colors.bg());
+        int lw = font.width(label);
+        int ty = y + (h - 7) / 2;
+        drawClippedText(gg, font, label, x + Math.max(2, (w - lw) / 2), x + w - 2, ty, colors.text(), false);
+    }
+
+    /** Draws a compact vertical scrollbar track + thumb. */
+    public void drawScrollbar(GuiGraphics gg, int x, int y, int w, int h, int scroll, int maxScroll, int visible, int total) {
+        if (maxScroll <= 0 || total <= 0)
+            return;
+        int knobH = Math.max(12, h * visible / total);
+        int knobY = y + (h - knobH) * scroll / maxScroll;
+        gg.fill(x, y, x + w, y + h, scrollTrack);
+        gg.fill(x, knobY, x + w, knobY + knobH, scrollThumb);
+    }
+
+    /** Draws text clipped to {@code [minX, maxX]}, smoothly panning horizontally if it overflows. */
+    public static void drawClippedText(GuiGraphics gg, Font font, Component text, int minX, int maxX, int y, int color, boolean shadow) {
+        int avail = maxX - minX;
+        if (avail <= 0)
+            return;
+        int w = font.width(text);
+        if (w <= avail) {
+            gg.drawString(font, text, minX, y, color, shadow);
+            return;
+        }
+        gg.enableScissor(minX, y - 1, maxX, y + 10);
+        int overflow = w - avail;
+        double t = (Math.sin(Util.getMillis() / 1000.0 * 1.4) + 1.0) * 0.5;
+        gg.drawString(font, text, minX - (int) Math.round(overflow * t), y, color, shadow);
+        gg.disableScissor();
     }
 
     private static void drawBevelPanel(GuiGraphics gg, int x, int y, int w, int h, int outer, int hi, int shade, int fill) {
@@ -384,7 +516,7 @@ final class SpawnWardTheme {
         gg.blit(tex, x + b, y + b, iw, ih, b, b, mid, mid, size, size);
     }
 
-    /** Nine-slices a sub-rectangle strip from AE2's {@code text_field.png} (1px left/right/bottom border, 3px top). */
+    /** Nine-slices a sub-rectangle strip from AE2's {@code text_field.png} (2px left/right, 3px top, 1px bottom). */
     private static void nineSliceStrip(GuiGraphics gg, ResourceLocation tex, int x, int y, int w, int h,
                                        int u, int v, int sw, int sh, int texW, int texH) {
         int bL = 2, bR = 2, bT = 3, bB = 1;
@@ -453,7 +585,7 @@ final class SpawnWardTheme {
         }
     }
 
-    static double relativeLuminance(int argb) {
+    public static double relativeLuminance(int argb) {
         double r = linearize(((argb >> 16) & 0xFF) / 255.0);
         double g = linearize(((argb >> 8) & 0xFF) / 255.0);
         double b = linearize((argb & 0xFF) / 255.0);
@@ -464,7 +596,7 @@ final class SpawnWardTheme {
         return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
     }
 
-    static double contrastRatio(int fg, int bg) {
+    public static double contrastRatio(int fg, int bg) {
         double l1 = relativeLuminance(fg);
         double l2 = relativeLuminance(bg);
         double hi = Math.max(l1, l2);
@@ -473,7 +605,7 @@ final class SpawnWardTheme {
     }
 
     /** Nudges {@code fg} toward white or black (whichever has higher contrast against {@code bg}) until >= {@code minRatio}. */
-    static int ensureContrast(int fg, int bg, double minRatio) {
+    public static int ensureContrast(int fg, int bg, double minRatio) {
         int base = 0xFF000000 | (fg & 0xFFFFFF);
         if (contrastRatio(base, bg) >= minRatio)
             return base;
@@ -501,9 +633,9 @@ final class SpawnWardTheme {
         return 0xFF000000 | (r << 16) | (g << 8) | bl;
     }
 
-    /** Diagnostic summary of every foreground/background contrast pair for the dev check report. */
-    String contrastSummary() {
-        return String.format(java.util.Locale.ROOT,
+    /** Diagnostic summary of every foreground/background contrast pair for dev check reports. */
+    public String contrastSummary() {
+        return String.format(Locale.ROOT,
                 "skin=%s mode=%s dark=%s | text=%.2f muted=%.2f error=%.2f | btn=%.2f hover=%.2f dis=%.2f | field=%.2f fieldDis=%.2f | pillOn=%.2f pillOff=%.2f",
                 skin, mode, dark,
                 contrastRatio(text, panelBg), contrastRatio(muted, panelBg), contrastRatio(error, panelBg),

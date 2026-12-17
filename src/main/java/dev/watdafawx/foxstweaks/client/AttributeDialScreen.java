@@ -7,8 +7,14 @@ import java.util.Locale;
 
 import org.jetbrains.annotations.Nullable;
 
+import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
 import dev.watdafawx.foxstweaks.attribute.AttributeDial;
 import dev.watdafawx.foxstweaks.attribute.AttributeDialNetwork;
+import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
+import dev.watdafawx.foxstweaks.client.kit.KitButton;
+import dev.watdafawx.foxstweaks.client.kit.KitEditBox;
+import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
+import dev.watdafawx.foxstweaks.client.kit.KitToggleButton;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -28,8 +34,7 @@ import net.minecraft.world.entity.ai.attributes.Attribute;
  * last change applied locally until that answer arrives so the slider never snaps back.
  */
 public class AttributeDialScreen extends Screen {
-    private static final int AMBER = 0xFFFFB629;
-    private static final int ROW_H = 20;
+    private static final int ROW_H = 19;
     private static final double[] PRESETS = {0.0, 0.25, 0.5, 0.75, 1.0};
 
     /** Kept between openings, like Apothic's own panel keeps its "hide unchanged". */
@@ -41,10 +46,13 @@ public class AttributeDialScreen extends Screen {
     private final @Nullable Screen parent;
     private final List<Row> rows = new ArrayList<>();
     private final List<Row> shown = new ArrayList<>();
-    private final List<Button> chips = new ArrayList<>();
-    private EditBox search;
-    private Button filterButton;
-    private Button resetButton;
+    private final List<KitButton> chips = new ArrayList<>();
+    private GuiKitTheme theme = GuiKitTheme.load();
+
+    private KitEditBox search;
+    private KitToggleButton filterButton;
+    private KitButton resetButton;
+    private KitThemeToggle themeBtn;
 
     private @Nullable ResourceLocation selected;
     private int scroll;
@@ -55,62 +63,94 @@ public class AttributeDialScreen extends Screen {
     private @Nullable ResourceLocation pendingId;
     private double pendingRatio;
 
-    private int left, top, panelW, panelH, listW, edX, edW, listTop, listBottom;
+    private int left, top, panelW, panelH, listX, listW, edX, edW, listTop, listBottom;
 
     public AttributeDialScreen(@Nullable Screen parent) {
         super(Component.translatable("foxstweaks.dial.title"));
         this.parent = parent;
     }
 
+    private GuiKitTheme currentTheme() {
+        return theme;
+    }
+
     // ---- layout ----
 
     @Override
     protected void init() {
-        panelW = Math.min(width - 16, 600);
-        panelH = Math.min(height - 16, 300);
+        theme = GuiKitTheme.load();
+        panelW = Math.min(width - 16, 560);
+        panelH = Math.min(height - 16, 286);
         left = (width - panelW) / 2;
         top = (height - panelH) / 2;
-        listW = panelW * 45 / 100;
-        edX = left + listW + 8;
-        edW = panelW - listW - 8;
-        listTop = top + 64;
-        listBottom = top + panelH - 24;
+
+        listX = left + 10;
+        listW = (panelW - 30) * 44 / 100;
+        edX = listX + listW + 12;
+        edW = left + panelW - 10 - edX;
+        listTop = top + 73;
+        listBottom = top + panelH - 32;
 
         String old = search == null ? "" : search.getValue();
-        search = new EditBox(font, left + 6, top + 22, listW - 12, 16, Component.translatable("foxstweaks.dial.search"));
-        search.setHint(Component.translatable("foxstweaks.dial.search").withStyle(ChatFormatting.DARK_GRAY));
+        search = new KitEditBox(this::currentTheme, font, listX, top + 30, listW, 16, Component.translatable("foxstweaks.dial.search"))
+                .setPlaceholder(Component.translatable("foxstweaks.dial.search"));
         search.setMaxLength(48);
         search.setValue(old);
         search.setResponder(text -> applyFilter());
         addRenderableWidget(search);
         setInitialFocus(search);
 
-        filterButton = addRenderableWidget(Button.builder(filterLabel(), b -> {
-            hideUnchanged = !hideUnchanged;
-            b.setMessage(filterLabel());
-            applyFilter();
-        }).bounds(left + 6, top + 42, listW - 12, 16).build());
+        filterButton = addRenderableWidget(new KitToggleButton(
+                this::currentTheme,
+                listX, top + 50, listW, 18,
+                Component.translatable("foxstweaks.dial.hide_unchanged_short"),
+                () -> hideUnchanged,
+                b -> {
+                    hideUnchanged = !hideUnchanged;
+                    b.setMessage(filterLabel());
+                    applyFilter();
+                }));
+        filterButton.setMessage(filterLabel());
 
-        resetButton = addRenderableWidget(Button.builder(Component.translatable("foxstweaks.dial.reset_all"), b -> {
-            AttributeDialClient.send(new AttributeDialNetwork.ResetAll());
-            pendingId = null;
-        }).bounds(left + 6, top + panelH - 20, listW - 12, 16).build());
+        resetButton = addRenderableWidget(new KitButton(
+                this::currentTheme,
+                listX, top + panelH - 26, listW, 18,
+                Component.translatable("foxstweaks.dial.reset_all"),
+                b -> {
+                    AttributeDialClient.send(new AttributeDialNetwork.ResetAll());
+                    pendingId = null;
+                }));
 
         chips.clear();
-        int gap = 3;
-        int w = (edW - 20 - gap * (PRESETS.length - 1)) / PRESETS.length;
+        int gap = 4;
+        int chipW = (edW - gap * (PRESETS.length - 1)) / PRESETS.length;
         for (int i = 0; i < PRESETS.length; i++) {
             double ratio = PRESETS[i];
+            int cx = edX + i * (chipW + gap);
+            int w = (i == PRESETS.length - 1) ? (edX + edW - cx) : chipW;
             Component label = ratio == 0.0 ? Component.translatable("foxstweaks.dial.off")
                     : ratio == 1.0 ? Component.translatable("foxstweaks.dial.full")
                     : Component.literal(Math.round(ratio * 100) + "%");
-            chips.add(addRenderableWidget(Button.builder(label, b -> commitSelected(ratio))
-                    .bounds(edX + 10 + i * (w + gap), top + 112, w, 16).build()));
+            chips.add(addRenderableWidget(new KitButton(
+                    this::currentTheme, cx, top + 128, w, 18, label, b -> commitSelected(ratio))));
         }
+
+        themeBtn = addRenderableWidget(new KitThemeToggle(
+                this::currentTheme, left + panelW - 10 - 16, top + 6, b -> cycleTheme()));
 
         lastVersion = -1;
         AttributeDialClient.send(new AttributeDialNetwork.Open());
         rebuild();
+    }
+
+    private void cycleTheme() {
+        SpawnWardThemeMode next = theme.nextMode();
+        GuiKitTheme.saveMode(next);
+        theme = GuiKitTheme.load(next);
+        if (search != null)
+            search.applyTheme(theme);
+        if (themeBtn != null)
+            themeBtn.updateTooltip();
     }
 
     private Component filterLabel() {
@@ -238,27 +278,33 @@ public class AttributeDialScreen extends Screen {
     }
 
     private int maxScroll() {
-        int visible = (listBottom - listTop) / ROW_H;
+        int visible = Math.max(1, (listBottom - listTop) / ROW_H);
         return Math.max(0, shown.size() - visible);
     }
 
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        g.fill(0, 0, width, height, 0xA0000000);
-        panel(g, left, top, listW, panelH);
-        panel(g, edX - 4, top, edW + 4, panelH);
-    }
+        g.fill(0, 0, width, height, 0x68000000);
+        theme.drawPanel(g, left, top, panelW, panelH);
 
-    private static void panel(GuiGraphics g, int x, int y, int w, int h) {
-        g.fill(x, y, x + w, y + h, 0xFF000000);
-        g.fill(x + 1, y + 1, x + w - 1, y + h - 1, 0xF0202026);
+        // Header + etched dividers
+        g.drawString(font, title, left + 10, top + 9, theme.text, false);
+        theme.drawDivider(g, left + 10, top + 24, panelW - 20);
+        theme.drawVerticalDivider(g, listX + listW + 5, top + 29, panelH - 38);
     }
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        Row cur = current();
+        double curRatio = cur != null ? ratioOf(cur) : -1.0;
+        for (int i = 0; i < chips.size(); i++) {
+            KitButton chip = chips.get(i);
+            chip.active = cur != null;
+            chip.setSelected(cur != null && Math.abs(curRatio - PRESETS[i]) < 0.005);
+        }
+
         super.render(g, mouseX, mouseY, partialTick);
 
-        g.drawString(font, title, left + 8, top + 8, 0xFFFFFFFF, true);
         renderList(g, mouseX, mouseY);
         renderEditor(g);
 
@@ -333,53 +379,62 @@ public class AttributeDialScreen extends Screen {
     }
 
     private void renderList(GuiGraphics g, int mouseX, int mouseY) {
-        int rowW = listW - 18;
-        g.enableScissor(left + 6, listTop, left + 6 + rowW + 8, listBottom);
+        int wellH = listBottom - listTop;
+        theme.drawInsetFrame(g, listX, listTop, listW, wellH, theme.wellBg);
 
-        int visible = (listBottom - listTop) / ROW_H;
+        boolean hasScroll = maxScroll() > 0;
+        int rowX = listX + 2;
+        int rowW = listW - (hasScroll ? 9 : 4);
+        g.enableScissor(listX + 1, listTop + 1, listX + listW - 1, listBottom - 1);
+
+        int visible = Math.max(1, (wellH - 2) / ROW_H);
         for (int i = 0; i < visible && scroll + i < shown.size(); i++) {
             Row row = shown.get(scroll + i);
-            int y = listTop + i * ROW_H;
+            int y = listTop + 2 + i * ROW_H;
             boolean sel = row.id().equals(selected);
-            boolean hot = mouseX >= left + 6 && mouseX < left + 6 + rowW && mouseY >= y && mouseY < y + ROW_H - 2;
+            boolean hot = mouseX >= rowX && mouseX < rowX + rowW && mouseY >= y && mouseY < y + ROW_H - 2;
 
-            g.fill(left + 6, y, left + 6 + rowW, y + ROW_H - 2, sel ? 0xFF3A3A44 : hot ? 0xFF2E2E37 : 0xFF26262C);
+            int bg = sel ? theme.rowSelBg : (hot ? theme.rowHoverBg : theme.rowBg);
+            g.fill(rowX, y, rowX + rowW, y + ROW_H - 2, bg);
             if (sel)
-                g.renderOutline(left + 6, y, rowW, ROW_H - 2, AMBER);
+                g.renderOutline(rowX, y, rowW, ROW_H - 2, theme.rowSelBorder);
 
             double ratio = ratioOf(row);
             boolean edited = ratio < 1.0;
             Component value = Component.literal(formatVal(row.id(), valueOf(row)));
-            int valueColor = edited ? AMBER : Math.abs(row.entry().gear() - row.entry().base()) < 1e-9 ? 0xFFAAAAAA : 0xFF55FF55;
+            int valueColor = edited
+                    ? GuiKitTheme.ensureContrast(theme.rowAccentGold, bg, 4.7)
+                    : Math.abs(row.entry().gear() - row.entry().base()) < 1e-9
+                            ? GuiKitTheme.ensureContrast(theme.rowMuted, bg, 4.7)
+                            : GuiKitTheme.ensureContrast(theme.rowAccentGreen, bg, 4.7);
             int valueW = font.width(value);
-            int right = left + 6 + rowW - 4;
+            int right = rowX + rowW - 4;
 
             g.drawString(font, value, right - valueW, y + 5, valueColor, false);
 
-            int reserved = valueW + 10;
+            int reserved = valueW + 8;
             if (edited) {
-                Component gear = Component.literal(formatVal(row.id(), row.entry().gear())).withStyle(ChatFormatting.GRAY, ChatFormatting.STRIKETHROUGH);
-                g.drawString(font, gear, right - valueW - 4 - font.width(gear), y + 5, 0xFF888888, false);
+                Component gear = Component.literal(formatVal(row.id(), row.entry().gear())).withStyle(ChatFormatting.STRIKETHROUGH);
+                int gearCol = GuiKitTheme.ensureContrast(theme.rowMuted, bg, 4.5);
+                g.drawString(font, gear, right - valueW - 4 - font.width(gear), y + 5, gearCol, false);
                 reserved += font.width(gear) + 4;
             }
 
-            String name = font.plainSubstrByWidth(row.name().getString(), rowW - 8 - reserved);
-            g.drawString(font, name, left + 10, y + 5, 0xFFE8E8EE, false);
+            int nameCol = GuiKitTheme.ensureContrast(theme.rowText, bg, 5.5);
+            String name = font.plainSubstrByWidth(row.name().getString(), Math.max(12, rowW - 8 - reserved));
+            g.drawString(font, name, rowX + 4, y + 5, nameCol, false);
         }
 
         g.disableScissor();
 
         if (shown.isEmpty()) {
             Component none = Component.translatable(AttributeDialClient.entries().isEmpty() ? "foxstweaks.dial.waiting" : "foxstweaks.dial.none");
-            g.drawWordWrap(font, none, left + 10, listTop + 6, listW - 20, 0xFF9A9AA8);
+            int msgCol = GuiKitTheme.ensureContrast(theme.rowMuted, theme.wellBg, 4.7);
+            g.drawWordWrap(font, none, listX + 6, listTop + 8, listW - 12, msgCol);
         }
 
-        if (maxScroll() > 0) {
-            int trackH = listBottom - listTop;
-            int knobH = Math.max(12, trackH * visible / shown.size());
-            int knobY = listTop + (trackH - knobH) * scroll / maxScroll();
-            g.fill(left + listW - 9, listTop, left + listW - 5, listBottom, 0xFF101014);
-            g.fill(left + listW - 9, knobY, left + listW - 5, knobY + knobH, 0xFF8B8B8B);
+        if (hasScroll) {
+            theme.drawScrollbar(g, listX + listW - 6, listTop + 2, 4, wellH - 4, scroll, maxScroll(), visible, shown.size());
         }
     }
 
@@ -392,25 +447,20 @@ public class AttributeDialScreen extends Screen {
     }
 
     private int sliderX() {
-        return edX + 10;
+        return edX;
     }
 
     private int sliderW() {
-        return edW - 20;
+        return edW;
     }
 
     private int sliderY() {
-        return top + 78;
+        return top + 100;
     }
 
     private void renderEditor(GuiGraphics g) {
         Row row = current();
-        boolean has = row != null;
-
-        for (Button chip : chips)
-            chip.active = has;
-
-        if (!has)
+        if (row == null)
             return;
 
         labelChips();
@@ -418,53 +468,55 @@ public class AttributeDialScreen extends Screen {
         double ratio = ratioOf(row);
         double gear = row.entry().gear();
         double value = valueOf(row);
-        int x = edX + 10;
+        int x = edX;
 
-        g.drawString(font, row.name(), x, top + 10, 0xFFFFFFFF, true);
+        g.drawString(font, font.plainSubstrByWidth(row.name().getString(), edW), x, top + 31, theme.text, false);
         String subtitle = subtitleFor(row);
-        g.drawString(font, font.plainSubstrByWidth(subtitle, edW - 20), x, top + 22, 0xFF9A9AA8, false);
+        g.drawString(font, font.plainSubstrByWidth(subtitle, edW), x, top + 43, theme.muted, false);
 
         Component big = Component.literal(formatVal(row.id(), value));
+        int bigCol = ratio < 1.0 ? theme.accentGold : theme.text;
         g.pose().pushPose();
         g.pose().scale(2.0F, 2.0F, 1.0F);
-        g.drawString(font, big, x / 2, (top + 36) / 2, ratio < 1.0 ? AMBER : 0xFFE8E8EE, true);
+        g.drawString(font, big, x / 2, (top + 58) / 2, bigCol, false);
         g.pose().popPose();
-        g.drawString(font, Component.translatable("foxstweaks.dial.of_gear", formatVal(row.id(), gear)), x + font.width(big) * 2 + 8, top + 48, 0xFF9A9AA8, false);
+        g.drawString(font, Component.translatable("foxstweaks.dial.of_gear", formatVal(row.id(), gear)),
+                x + font.width(big) * 2 + 8, top + 67, theme.muted, false);
 
-        // Fill bar: how much of the gear value is in use.
-        int by = top + 62;
-        g.fill(x, by, x + sliderW(), by + 6, 0xFF101014);
-        g.fill(x, by, x + (int) (sliderW() * ratio), by + 6, AMBER);
-        g.renderOutline(x - 1, by - 1, sliderW() + 2, 8, 0xFF3A3A44);
-
-        // Slider.
-        int sy = sliderY();
-        g.fill(x, sy, x + sliderW(), sy + 4, 0xFF101014);
-        g.renderOutline(x - 1, sy - 1, sliderW() + 2, 6, 0xFF3A3A44);
-        int kx = x + (int) (sliderW() * ratio);
-        g.fill(kx - 3, sy - 5, kx + 3, sy + 9, dragging ? 0xFFFFFFFF : AMBER);
-        g.renderOutline(kx - 3, sy - 5, 6, 14, 0xFF000000);
-
-        String low = row.entry().floor() == 0.0 ? Component.translatable("foxstweaks.dial.off").getString() : formatVal(row.id(), row.entry().floor());
-        g.drawString(font, low, x, sy + 14, 0xFF9A9AA8, false);
-        String pct = Math.round(ratio * 100) + "%";
-        g.drawString(font, pct, x + sliderW() / 2 - font.width(pct) / 2, sy + 14, 0xFFE8E8EE, false);
-        String full = formatVal(row.id(), gear);
-        g.drawString(font, full, x + sliderW() - font.width(full), sy + 14, 0xFF9A9AA8, false);
-
-        // Active preset gets an outline.
-        for (int i = 0; i < chips.size(); i++) {
-            if (Math.abs(ratio - PRESETS[i]) < 0.005) {
-                Button chip = chips.get(i);
-                g.renderOutline(chip.getX() - 1, chip.getY() - 1, chip.getWidth() + 2, chip.getHeight() + 2, AMBER);
-            }
+        // Recessed fill bar gauge (ME monitor style)
+        int by = top + 82;
+        theme.drawInsetFrame(g, x, by, sliderW(), 7, 0xFF151822);
+        int fillW = (int) Math.round(sliderW() * ratio);
+        if (fillW > 0) {
+            g.fill(x, by, x + fillW, by + 7, 0xFFE6A82E);
+            g.fill(x + Math.max(0, fillW - 2), by, x + fillW, by + 7, 0xFFFFDF78);
         }
 
-        int iy = top + 136;
+        // Recessed slider track + beveled thumb
+        int sy = sliderY();
+        theme.drawInsetFrame(g, x, sy, sliderW(), 5, 0xFF151822);
+        int kx = Mth.clamp(x + (int) Math.round(sliderW() * ratio), x + 3, x + sliderW() - 3);
+        int knobFill = dragging ? (theme.dark ? 0xFF98D2FF : 0xFF56B4E9) : 0xFFF2B632;
+        int knobOuter = theme.dark ? 0xFF0E1016 : 0xFF3C3E50;
+        g.fill(kx - 3, sy - 4, kx + 4, sy + 9, knobOuter);
+        g.fill(kx - 2, sy - 3, kx + 3, sy + 8, knobFill);
+        g.fill(kx - 2, sy - 3, kx + 3, sy - 2, 0x80FFFFFF);
+
+        String low = row.entry().floor() == 0.0 ? Component.translatable("foxstweaks.dial.off").getString() : formatVal(row.id(), row.entry().floor());
+        g.drawString(font, low, x, sy + 13, theme.muted, false);
+        String pct = Math.round(ratio * 100) + "%";
+        g.drawString(font, pct, x + sliderW() / 2 - font.width(pct) / 2, sy + 13, theme.text, false);
+        String full = formatVal(row.id(), gear);
+        g.drawString(font, full, x + sliderW() - font.width(full), sy + 13, theme.muted, false);
+
+        theme.drawDivider(g, x, top + 154, edW);
+
+        int iy = top + 162;
         Component vanilla = Component.translatable("foxstweaks.dial.vanilla", formatVal(row.id(), row.entry().floor()));
-        int used = font.split(vanilla, edW - 20).size() * 9;
-        g.drawWordWrap(font, vanilla, x, iy, edW - 20, 0xFF9A9AA8);
-        g.drawWordWrap(font, Component.translatable("foxstweaks.dial.stored", String.format(Locale.ROOT, "%.2f", ratio)), x, iy + used + 6, edW - 20, 0xFF9A9AA8);
+        int used = font.split(vanilla, edW).size() * 9;
+        g.drawWordWrap(font, vanilla, x, iy, edW, theme.muted);
+        g.drawWordWrap(font, Component.translatable("foxstweaks.dial.stored", String.format(Locale.ROOT, "%.2f", ratio)),
+                x, iy + used + 6, edW, theme.muted);
     }
 
     private String subtitleFor(Row row) {
@@ -485,10 +537,11 @@ public class AttributeDialScreen extends Screen {
     // ---- input ----
 
     private int rowAt(double mouseX, double mouseY) {
-        if (mouseX < left + 6 || mouseX >= left + listW - 10 || mouseY < listTop || mouseY >= listBottom)
+        int rightEdge = listX + listW - (maxScroll() > 0 ? 7 : 2);
+        if (mouseX < listX + 2 || mouseX >= rightEdge || mouseY < listTop + 2 || mouseY >= listBottom - 1)
             return -1;
 
-        int index = scroll + (int) ((mouseY - listTop) / ROW_H);
+        int index = scroll + (int) ((mouseY - (listTop + 2)) / ROW_H);
         return index < shown.size() ? index : -1;
     }
 
@@ -594,7 +647,7 @@ public class AttributeDialScreen extends Screen {
     }
 
     public List<Button> devChips() {
-        return chips;
+        return List.copyOf(chips);
     }
 
     public boolean devDragging() {
@@ -608,12 +661,12 @@ public class AttributeDialScreen extends Screen {
     /** Centre of a row if it is on screen, else null. */
     public double @Nullable [] devRowPoint(ResourceLocation id) {
         int index = shown.stream().map(Row::id).toList().indexOf(id);
-        int visible = (listBottom - listTop) / ROW_H;
+        int visible = Math.max(1, (listBottom - listTop - 2) / ROW_H);
 
         if (index < 0 || index < scroll || index >= scroll + visible)
             return null;
 
-        return new double[] {left + 20, listTop + (index - scroll) * ROW_H + ROW_H / 2.0 - 1};
+        return new double[] {listX + 20, listTop + 2 + (index - scroll) * ROW_H + ROW_H / 2.0 - 1};
     }
 
     public List<String> devTooltip(ResourceLocation id) {
@@ -625,7 +678,7 @@ public class AttributeDialScreen extends Screen {
 
     public void devScrollTo(ResourceLocation id) {
         int index = shown.stream().map(Row::id).toList().indexOf(id);
-        int visible = (listBottom - listTop) / ROW_H;
+        int visible = Math.max(1, (listBottom - listTop - 2) / ROW_H);
 
         if (index >= 0)
             scroll = Mth.clamp(index - visible / 2, 0, maxScroll());

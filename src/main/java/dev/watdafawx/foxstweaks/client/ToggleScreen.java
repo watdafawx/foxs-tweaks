@@ -4,16 +4,18 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
 import dev.watdafawx.foxstweaks.Config;
 import dev.watdafawx.foxstweaks.FoxsTweaks;
 import dev.watdafawx.foxstweaks.client.compat.ApothicRows;
+import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
+import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
 import dev.watdafawx.foxstweaks.enchant.EnchantToggle;
 import dev.watdafawx.foxstweaks.enchant.ToggleEntryPayload;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.screens.inventory.tooltip.TooltipRenderUtil;
 import net.minecraft.core.Holder;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
@@ -29,14 +31,13 @@ import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
- * The item's own tooltip, made clickable: a vanilla-styled tooltip box with a strip of the six
- * equipment slots on top, the enchantments packed two to a line, the affixes one per line, and the
- * gem sockets underneath (read-only). Click a line to switch it on or off.
+ * The item's own tooltip, made clickable: a compact kit-styled floating overlay with a strip of the six
+ * vanilla equipment slots on top, enchantments packed two to a line, affixes one per line with backlit
+ * status pills, and gem sockets underneath (read-only). Click a line to switch it on or off.
  *
- * <p>The box sizes itself to its content, so names are never cut short unless the screen itself is
- * too small. When the item is too tall for the screen only the affix block scrolls (mouse wheel).
- * Rows come from the item's data - {@link EnchantToggle} and {@code client.compat.ApothicRows} -
- * never from reading tooltip text back.
+ * <p>The overlay sizes itself tightly to its content (never a heavy modal panel). When the item is too
+ * tall for the screen only the affix block scrolls (mouse wheel). Rows come from the item's data -
+ * {@link EnchantToggle} and {@code client.compat.ApothicRows} - never from reading tooltip text back.
  *
  * <p>Toggling sends {@link ToggleEntryPayload}; the server is authoritative. The client stack is also
  * changed locally so the row flips this frame instead of after the slot sync. No Apotheosis type is
@@ -60,11 +61,13 @@ public class ToggleScreen extends Screen {
             EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET,
             EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND };
 
-    private static final int SLOT = 18, SLOT_GAP = 2, ROW = 12, GLYPH = 12, HDR = 11;
-
-    private static final int TEXT = 0xFFFFFFFF, GREY = 0xFF9A9A9A, DIM = 0xFF666666, HEADER = 0xFF7A7A7A, AMBER = 0xFFFFB020;
+    private static final int SLOT = 18, SLOT_GAP = 2, ROW = 14, PILL_W = 28, PILL_H = 11, HDR = 12;
+    private static final int AMBER = 0xFFFFB020;
 
     private static Boolean apotheosisLoaded;
+
+    private GuiKitTheme theme = GuiKitTheme.load();
+    private KitThemeToggle themeBtn;
 
     private EquipmentSlot slot;
     private int affixScroll;
@@ -95,6 +98,10 @@ public class ToggleScreen extends Screen {
 
         this.slot = preferred;
         this.parent = parent;
+    }
+
+    private GuiKitTheme currentTheme() {
+        return theme;
     }
 
     @Override
@@ -176,17 +183,28 @@ public class ToggleScreen extends Screen {
 
     @Override
     protected void init() {
+        theme = GuiKitTheme.load();
         if (parent != null)
             parent.resize(minecraft, width, height);
 
+        // Added via addWidget so it participates in input & bounds checks, while drawn inside the z=400 overlay pass.
+        themeBtn = addWidget(new KitThemeToggle(this::currentTheme, 0, 0, b -> cycleTheme()));
         layout();
+    }
+
+    private void cycleTheme() {
+        SpawnWardThemeMode next = theme.nextMode();
+        GuiKitTheme.saveMode(next);
+        theme = GuiKitTheme.load(next);
+        if (themeBtn != null)
+            themeBtn.updateTooltip();
     }
 
     // ---------------------------------------------------------------------------------------------
     // Layout
 
     private int labelWidth(Row row) {
-        return font.width(row.label) + GLYPH + 4;
+        return font.width(row.label) + PILL_W + 8;
     }
 
     private void layout() {
@@ -198,7 +216,7 @@ public class ToggleScreen extends Screen {
         gems = affixesEnabled() ? ApothicRows.gems(cur) : List.of();
         nameText = cur.isEmpty() ? title : cur.getHoverName();
 
-        int stripW = SLOTS.length * SLOT + (SLOTS.length - 1) * SLOT_GAP;
+        int stripW = SLOTS.length * SLOT + (SLOTS.length - 1) * SLOT_GAP + 22;
         int gridW = 0, affW = 0;
 
         for (Row r : enchRows)
@@ -207,16 +225,16 @@ public class ToggleScreen extends Screen {
         for (Row r : affRows)
             affW = Math.max(affW, labelWidth(r));
 
-        int maxW = Math.max(160, Math.min(360, width * 6 / 10));
+        int maxW = Math.max(168, Math.min(380, width * 65 / 100));
 
-        cw = Math.min(Math.max(Math.max(stripW, 120), Math.max(font.width(nameText), Math.max(gridW * 2, affW))), maxW);
+        cw = Math.min(Math.max(Math.max(stripW, 148), Math.max(font.width(nameText), Math.max(gridW * 2, affW))), maxW);
 
         int enchLines = (enchRows.size() + 1) / 2;
-        int enchH = enchRows.isEmpty() ? 0 : HDR + enchLines * ROW + 3;
+        int enchH = enchRows.isEmpty() ? 0 : HDR + enchLines * ROW + 4;
         int perGemRow = Math.max(1, cw / SLOT);
         int gemLines = gems.isEmpty() ? 0 : (gems.size() + perGemRow - 1) / perGemRow;
-        int gemH = gems.isEmpty() ? 0 : HDR + gemLines * SLOT + 3;
-        int fixed = SLOT + 4 + 12;
+        int gemH = gems.isEmpty() ? 0 : HDR + gemLines * SLOT + 4;
+        int fixed = SLOT + 6 + 13;
         int hintH = 12;
         int affHdr = affRows.isEmpty() ? 0 : HDR;
         int room = height - 28 - (fixed + enchH + gemH + hintH + affHdr);
@@ -224,17 +242,20 @@ public class ToggleScreen extends Screen {
         visibleAff = affRows.isEmpty() ? 0 : Math.max(Math.min(3, affRows.size()), Math.min(affRows.size(), room / ROW));
         affixScroll = Math.max(0, Math.min(affixScroll, affRows.size() - visibleAff));
 
-        int affH = affRows.isEmpty() ? 0 : affHdr + visibleAff * ROW + 3;
+        int affH = affRows.isEmpty() ? 0 : affHdr + visibleAff * ROW + 4;
 
         ch = fixed + enchH + affH + gemH + hintH;
         cx = (width - cw) / 2;
-        cy = Math.max(8, (height - ch) / 2);
+        cy = Math.max(10, (height - ch) / 2);
 
-        yName = cy + SLOT + 4;
-        yEnchHdr = yName + 12;
+        yName = cy + SLOT + 6;
+        yEnchHdr = yName + 13;
         yAffHdr = yEnchHdr + enchH;
         yGemHdr = yAffHdr + affH;
         yHint = yGemHdr + gemH;
+
+        if (themeBtn != null)
+            themeBtn.setPosition(cx + cw - 16, cy + 1);
 
         hits.clear();
         slotHits.clear();
@@ -265,14 +286,14 @@ public class ToggleScreen extends Screen {
 
     @Override
     public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        // Empty on purpose: a small popup over live gameplay (isPauseScreen() is false), so no blur or dim.
+        // Empty on purpose: a small floating overlay over live gameplay (isPauseScreen() is false), so no blur or dim.
     }
 
     private FormattedCharSequence fit(Component text, int maxW) {
         if (font.width(text) <= maxW)
             return text.getVisualOrderText();
 
-        FormattedText head = font.substrByWidth(text, maxW - font.width("..."));
+        FormattedText head = font.substrByWidth(text, Math.max(4, maxW - font.width("...")));
 
         return Language.getInstance().getVisualOrder(FormattedText.composite(head, FormattedText.of("...", text.getStyle())));
     }
@@ -281,7 +302,7 @@ public class ToggleScreen extends Screen {
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         if (parent != null) {
             parent.render(g, -1, -1, partialTick);
-            // Calm the inventory behind so the box is what you look at.
+            // Calm the inventory behind so the overlay is what you look at.
             g.fill(0, 0, width, height, 0x60000000);
         }
 
@@ -294,16 +315,16 @@ public class ToggleScreen extends Screen {
 
         layout();
 
-        // Above everything the screen behind drew, items included, exactly like a vanilla tooltip.
+        // Above everything the screen behind drew, items included, like a vanilla tooltip.
         g.pose().pushPose();
         g.pose().translate(0, 0, 400);
 
-        TooltipRenderUtil.renderTooltipBackground(g, cx, cy, cw, ch, 0);
+        theme.drawOverlayBox(g, cx - 6, cy - 6, cw + 12, ch + 12);
 
         List<Component> hoverTip = null;
         int besideY = -1;
 
-        // Slot strip.
+        // Vanilla-styled equipment slot strip (kept vanilla so slots stay familiar).
         for (SlotHit s : slotHits) {
             g.fill(s.x, s.y, s.x + SLOT, s.y + SLOT, 0xFF373737);
             g.fill(s.x + 1, s.y + 1, s.x + SLOT, s.y + SLOT, 0xFFFFFFFF);
@@ -345,11 +366,17 @@ public class ToggleScreen extends Screen {
             }
         }
 
-        // Item name.
-        g.drawString(font, fit(nameText, cw), cx, yName, TEXT, true);
+        if (themeBtn != null)
+            themeBtn.render(g, mouseX, mouseY, partialTick);
+
+        // Item name (contrast-checked against overlay surface, zero shadow).
+        int nameCol = theme.overlayText;
+        if (nameText.getStyle().getColor() != null)
+            nameCol = GuiKitTheme.ensureContrast(0xFF000000 | nameText.getStyle().getColor().getValue(), theme.overlayBg, 5.0);
+        g.drawString(font, font.plainSubstrByWidth(nameText.getString(), cw), cx, yName, nameCol, false);
 
         if (enchRows.isEmpty() && affRows.isEmpty())
-            g.drawString(font, Component.translatable("foxstweaks.toggle.empty"), cx, yEnchHdr, GREY, true);
+            g.drawString(font, Component.translatable("foxstweaks.toggle.empty"), cx, yEnchHdr + 1, theme.overlayMuted, false);
 
         if (!enchRows.isEmpty())
             header(g, "foxstweaks.toggle.enchantments", yEnchHdr, enchRows);
@@ -357,24 +384,37 @@ public class ToggleScreen extends Screen {
         if (!affRows.isEmpty())
             header(g, "foxstweaks.toggle.affixes", yAffHdr, affRows);
 
-        // Rows.
+        // Toggleable rows with backlit kit ON/OFF/LOCK pills.
+        Component pillOn = Component.translatable("foxstweaks.toggle.pill_on");
+        Component pillOff = Component.translatable("foxstweaks.toggle.pill_off");
+        Component pillLock = Component.translatable("foxstweaks.toggle.pill_locked");
+
         for (Hit h : hits) {
             Row row = h.row;
             boolean hovered = inside(mouseX, mouseY, h.x, h.y, h.w, h.h);
 
             if (hovered && !row.locked)
-                g.fill(h.x - 2, h.y, h.x + h.w, h.y + h.h, 0x30FFFFFF);
+                g.fill(h.x - 2, h.y, h.x + h.w, h.y + h.h, theme.overlayHover);
 
-            int color = row.locked ? DIM : 0xFFFFFFFF;
+            GuiKitTheme.PillColors pillColors = row.locked
+                    ? GuiKitTheme.PILL_DIS_OFF
+                    : (row.enabled ? GuiKitTheme.PILL_ON : GuiKitTheme.PILL_OFF);
+            Component pillText = row.locked ? pillLock : (row.enabled ? pillOn : pillOff);
+            theme.drawPill(g, font, h.x, h.y + 1, PILL_W, PILL_H, pillText, pillColors);
 
-            g.drawString(font, row.enabled ? ToggleIcons.on() : ToggleIcons.off(), h.x, h.y + 2, row.locked ? DIM : 0xFFFFFFFF, false);
+            int textCol = row.locked
+                    ? theme.overlayMuted
+                    : (row.enabled ? theme.overlayText : theme.overlayMuted);
+            int maxW = h.w - PILL_W - 6;
+            String plain = row.label.getString();
+            boolean cut = font.width(plain) > maxW;
 
-            Component label = row.enabled ? row.label
-                    : row.label.copy().withStyle(row.locked ? ChatFormatting.DARK_GRAY : ChatFormatting.GRAY);
-            int maxW = h.w - GLYPH - 3;
-            boolean cut = font.width(label) > maxW;
-
-            g.drawString(font, fit(label, maxW), h.x + GLYPH, h.y + 2, color, false);
+            if (row.enabled && row.label.getStyle().getColor() != null) {
+                int tinted = GuiKitTheme.ensureContrast(0xFF000000 | row.label.getStyle().getColor().getValue(), theme.overlayBg, 4.8);
+                g.drawString(font, fit(Component.literal(plain), maxW), h.x + PILL_W + 4, h.y + 3, tinted, false);
+            } else {
+                g.drawString(font, fit(Component.literal(plain), maxW), h.x + PILL_W + 4, h.y + 3, textCol, false);
+            }
 
             if (hovered) {
                 List<Component> tip = new ArrayList<>(row.tip);
@@ -394,22 +434,19 @@ public class ToggleScreen extends Screen {
         // Affix scrollbar, in the box's padding.
         if (affRows.size() > visibleAff) {
             int track = visibleAff * ROW;
-            int thumb = Math.max(8, track * visibleAff / affRows.size());
-            int ty = yAffHdr + HDR + (track - thumb) * affixScroll / (affRows.size() - visibleAff);
-
-            g.fill(cx + cw + 1, yAffHdr + HDR, cx + cw + 3, yAffHdr + HDR + track, 0xFF2B2B2B);
-            g.fill(cx + cw + 1, ty, cx + cw + 3, ty + thumb, 0xFFB0B0B0);
+            theme.drawScrollbar(g, cx + cw + 1, yAffHdr + HDR, 3, track, affixScroll,
+                    Math.max(1, affRows.size() - visibleAff), visibleAff, affRows.size());
         }
 
-        // Gem sockets (read-only).
+        // Gem sockets (read-only, vanilla slot visuals preserved).
         if (!gems.isEmpty()) {
             long filled = gems.stream().filter(st -> !st.isEmpty()).count();
 
-            g.drawString(font, Component.translatable("foxstweaks.toggle.sockets").getString().toUpperCase(Locale.ROOT), cx, yGemHdr + 1, HEADER, false);
+            g.drawString(font, Component.translatable("foxstweaks.toggle.sockets").getString().toUpperCase(Locale.ROOT),
+                    cx, yGemHdr + 1, theme.overlayMuted, false);
 
             String count = filled + "/" + gems.size();
-
-            g.drawString(font, count, cx + cw - font.width(count), yGemHdr + 1, HEADER, false);
+            g.drawString(font, count, cx + cw - font.width(count), yGemHdr + 1, theme.overlayMuted, false);
 
             for (GemHit gem : gemHits) {
                 g.fill(gem.x, gem.y, gem.x + SLOT, gem.y + SLOT, 0xFF373737);
@@ -427,7 +464,9 @@ public class ToggleScreen extends Screen {
             }
         }
 
-        g.drawString(font, fit(Component.translatable("foxstweaks.toggle.hint"), cw), cx, yHint + 3, HEADER, false);
+        int ruleCol = theme.dark ? 0xFF3A4156 : 0xFF8A90A6;
+        g.fill(cx, yHint, cx + cw, yHint + 1, ruleCol);
+        g.drawString(font, fit(Component.translatable("foxstweaks.toggle.hint"), cw), cx, yHint + 3, theme.overlayMuted, false);
 
         g.pose().popPose();
 
@@ -440,7 +479,7 @@ public class ToggleScreen extends Screen {
                 List<FormattedCharSequence> lines = hoverTip.stream().map(Component::getVisualOrderText).toList();
 
                 g.renderTooltip(font, lines, (sw, sh, mx, my, tw, th) -> {
-                    int x = cx + cw + 8 + tw <= sw - 2 ? cx + cw + 8 : Math.max(2, cx - 8 - tw);
+                    int x = cx + cw + 10 + tw <= sw - 2 ? cx + cw + 10 : Math.max(2, cx - 10 - tw);
                     int y = Math.max(2, Math.min(by - 4, sh - th - 2));
 
                     return new org.joml.Vector2i(x, y);
@@ -451,10 +490,18 @@ public class ToggleScreen extends Screen {
 
     private void header(GuiGraphics g, String key, int y, List<Row> rows) {
         long on = rows.stream().filter(Row::enabled).count();
+        String label = Component.translatable(key).getString().toUpperCase(Locale.ROOT);
         String count = on + "/" + rows.size() + " " + Component.translatable("foxstweaks.toggle.on").getString();
 
-        g.drawString(font, Component.translatable(key).getString().toUpperCase(Locale.ROOT), cx, y + 1, HEADER, false);
-        g.drawString(font, count, cx + cw - font.width(count), y + 1, on < rows.size() ? AMBER : HEADER, false);
+        g.drawString(font, label, cx, y + 1, theme.overlayMuted, false);
+        int countW = font.width(count);
+        int lineStart = cx + font.width(label) + 5;
+        int lineEnd = cx + cw - countW - 5;
+        int ruleCol = theme.dark ? 0xFF3A4156 : 0xFF8A90A6;
+        if (lineEnd > lineStart + 4) {
+            g.fill(lineStart, y + 5, lineEnd, y + 6, ruleCol);
+        }
+        g.drawString(font, count, cx + cw - countW, y + 1, on < rows.size() ? theme.overlayAccent : theme.overlayMuted, false);
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -463,6 +510,9 @@ public class ToggleScreen extends Screen {
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         layout();
+
+        if (super.mouseClicked(mouseX, mouseY, button))
+            return true;
 
         for (SlotHit s : slotHits) {
             if (inside(mouseX, mouseY, s.x, s.y, SLOT, SLOT)) {
@@ -485,7 +535,7 @@ public class ToggleScreen extends Screen {
         }
 
         // A click outside the box closes it, like dismissing a popup.
-        if (!inside(mouseX, mouseY, cx - 4, cy - 4, cw + 8, ch + 8))
+        if (!inside(mouseX, mouseY, cx - 6, cy - 6, cw + 12, ch + 12))
             onClose();
 
         return true;
