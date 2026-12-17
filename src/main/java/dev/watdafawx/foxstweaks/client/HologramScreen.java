@@ -61,16 +61,16 @@ import java.util.function.DoubleSupplier;
 public class HologramScreen extends Screen {
     // ---- Palette ----
     private static final int DIM = 0x1A000000;
-    private static final int PANEL_BG = 0xE80D1117;
-    private static final int PANEL_BORDER = 0x40FFFFFF;
-    private static final int SURFACE = 0xFF161C24;
-    private static final int SURFACE_HOT = 0xFF212B38;
-    private static final int SURFACE_ACTIVE = 0x404CC9F0;
-    private static final int ACCENT = 0xFF4CC9F0;
-    private static final int TEXT = 0xFFE8EDF5;
-    private static final int MUTED = 0xFF8B97A8;
-    private static final int DANGER_BG = 0x30FF4D5A;
-    private static final int DANGER_TEXT = 0xFFFF7A85;
+    private static int PANEL_BG = 0xE80D1117;
+    private static int PANEL_BORDER = 0x40FFFFFF;
+    private static int SURFACE = 0xFF161C24;
+    private static int SURFACE_HOT = 0xFF212B38;
+    private static int SURFACE_ACTIVE = 0x404CC9F0;
+    private static int ACCENT = 0xFF4CC9F0;
+    private static int TEXT = 0xFFE8EDF5;
+    private static int MUTED = 0xFF8B97A8;
+    private static int DANGER_BG = 0x30FF4D5A;
+    private static int DANGER_TEXT = 0xFFFF7A85;
     private static final int AXIS_X = 0xFFFF5E6C;
     private static final int AXIS_Y = 0xFF5EE877;
     private static final int AXIS_Z = 0xFF5CA0FF;
@@ -236,8 +236,24 @@ public class HologramScreen extends Screen {
 
 
 
+    /** Palette from the shared GUI kit theme (light or dark): see {@link HologramSimpleTheme#refresh()}. */
+    static void refreshPalette() {
+        HologramSimpleTheme.refresh();
+        PANEL_BG = HologramSimpleTheme.PANEL_BG;
+        PANEL_BORDER = HologramSimpleTheme.PANEL_BORDER;
+        SURFACE = HologramSimpleTheme.SURFACE;
+        SURFACE_HOT = HologramSimpleTheme.SURFACE_HOT;
+        SURFACE_ACTIVE = HologramSimpleTheme.ACCENT_BG;
+        ACCENT = HologramSimpleTheme.ACCENT;
+        TEXT = HologramSimpleTheme.TEXT;
+        MUTED = HologramSimpleTheme.MUTED;
+        DANGER_BG = (0x30 << 24) | (HologramSimpleTheme.DANGER & 0xFFFFFF);
+        DANGER_TEXT = HologramSimpleTheme.DANGER;
+    }
+
     @Override
     protected void init() {
+        refreshPalette();
         // The Creator draws everything; this instance keeps the hologram state, preview and camera.
         applyLocalPreviewOnly();
         if (!HologramCamera.isActive())

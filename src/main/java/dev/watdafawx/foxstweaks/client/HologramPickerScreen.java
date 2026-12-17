@@ -66,18 +66,18 @@ import java.util.function.IntConsumer;
  */
 public class HologramPickerScreen extends Screen {
     // The simple editor's palette (HologramSimpleTheme), under the names this screen always used.
-    private static final int ACCENT = HologramSimpleTheme.ACCENT;
-    private static final int ACCENT_BG = HologramSimpleTheme.ACCENT_BG;
-    private static final int TEXT = HologramSimpleTheme.TEXT;
-    private static final int MUTED = HologramSimpleTheme.MUTED;
-    private static final int FAINT = HologramSimpleTheme.FAINT;
-    private static final int GOLD = HologramSimpleTheme.GOLD;
-    private static final int SURFACE = HologramSimpleTheme.SURFACE;
-    private static final int SURFACE_HOT = HologramSimpleTheme.SURFACE_HOT;
-    private static final int OUTLINE_HOT = HologramSimpleTheme.OUTLINE_HOT;
-    private static final int ON_ACCENT = HologramSimpleTheme.ON_ACCENT;
-    private static final int ACCENT_HOT = HologramSimpleTheme.ACCENT_HOT;
-    private static final int WELL = HologramSimpleTheme.WELL;
+    private static int ACCENT = HologramSimpleTheme.ACCENT;
+    private static int ACCENT_BG = HologramSimpleTheme.ACCENT_BG;
+    private static int TEXT = HologramSimpleTheme.TEXT;
+    private static int MUTED = HologramSimpleTheme.MUTED;
+    private static int FAINT = HologramSimpleTheme.FAINT;
+    private static int GOLD = HologramSimpleTheme.GOLD;
+    private static int SURFACE = HologramSimpleTheme.SURFACE;
+    private static int SURFACE_HOT = HologramSimpleTheme.SURFACE_HOT;
+    private static int OUTLINE_HOT = HologramSimpleTheme.OUTLINE_HOT;
+    private static int ON_ACCENT = HologramSimpleTheme.ON_ACCENT;
+    private static int ACCENT_HOT = HologramSimpleTheme.ACCENT_HOT;
+    private static int WELL = HologramSimpleTheme.WELL;
 
     /** Smallest tile cell, its height, and the scale of the two-line name under the icon. */
     private static final int CELL_MIN_W = 46;
@@ -432,8 +432,26 @@ public class HologramPickerScreen extends Screen {
 
     // ================================================================ lifecycle
 
+    /** Palette from the shared GUI kit theme (light or dark): see {@link HologramSimpleTheme#refresh()}. */
+    static void refreshPalette() {
+        HologramSimpleTheme.refresh();
+        ACCENT = HologramSimpleTheme.ACCENT;
+        ACCENT_BG = HologramSimpleTheme.ACCENT_BG;
+        TEXT = HologramSimpleTheme.TEXT;
+        MUTED = HologramSimpleTheme.MUTED;
+        FAINT = HologramSimpleTheme.FAINT;
+        GOLD = HologramSimpleTheme.GOLD;
+        SURFACE = HologramSimpleTheme.SURFACE;
+        SURFACE_HOT = HologramSimpleTheme.SURFACE_HOT;
+        OUTLINE_HOT = HologramSimpleTheme.OUTLINE_HOT;
+        ON_ACCENT = HologramSimpleTheme.ON_ACCENT;
+        ACCENT_HOT = HologramSimpleTheme.ACCENT_HOT;
+        WELL = HologramSimpleTheme.WELL;
+    }
+
     @Override
     protected void init() {
+        refreshPalette();
         this.font = HologramUiFont.font(this.minecraft.font);
         // One centred panel; the world stays visible around it.
         int pw = Math.min(this.width - 16, 720);

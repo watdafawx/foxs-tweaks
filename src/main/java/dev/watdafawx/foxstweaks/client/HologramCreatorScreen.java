@@ -62,18 +62,18 @@ import java.util.function.DoubleConsumer;
 public final class HologramCreatorScreen extends Screen {
     // ---- Palette ----
     private static final int DIM = 0x1A000000;
-    private static final int PANEL_BG = 0xEA0D1117;
-    private static final int PANEL_BORDER = 0x40FFFFFF;
-    private static final int SURFACE = 0xFF161C24;
-    private static final int SURFACE_HOT = 0xFF212B38;
-    private static final int ACCENT = 0xFF4CC9F0;
-    private static final int ACCENT_BG = 0x404CC9F0;
+    private static int PANEL_BG = 0xEA0D1117;
+    private static int PANEL_BORDER = 0x40FFFFFF;
+    private static int SURFACE = 0xFF161C24;
+    private static int SURFACE_HOT = 0xFF212B38;
+    private static int ACCENT = 0xFF4CC9F0;
+    private static int ACCENT_BG = 0x404CC9F0;
     private static final int VIOLET = 0xFF8B5CFF;
-    private static final int TEXT = 0xFFE8EDF5;
-    private static final int MUTED = 0xFF8B97A8;
-    private static final int FAINT = 0xFF5A6575;
-    private static final int DANGER = 0xFFFF7A85;
-    private static final int GOLD = 0xFFFFC44D;
+    private static int TEXT = 0xFFE8EDF5;
+    private static int MUTED = 0xFF8B97A8;
+    private static int FAINT = 0xFF5A6575;
+    private static int DANGER = 0xFFFF7A85;
+    private static int GOLD = 0xFFFFC44D;
     private static final int[] AXIS_COLORS = { 0xFFFF5E6C, 0xFF5EE877, 0xFF5CA0FF };
     private static final int[] SWATCHES = {
             0x66E0FF, 0x4D88FF, 0x8B5CFF, 0xFF6EC7, 0xFF4D5A, 0xFF8C3B, 0xFFD24D, 0x5CE67A, 0xFFFFFF
@@ -237,7 +237,7 @@ public final class HologramCreatorScreen extends Screen {
     }
 
     // ---- typed numbers: one box shared by every slider ----
-    private static final int NUM_BAD = 0xFFE5484D;
+    private static int NUM_BAD = 0xFFE5484D;
     private static final java.util.regex.Pattern NUM_TEXT = java.util.regex.Pattern.compile(
             "^\\s*([+-]?(?:\\d+\\.?\\d*|\\.\\d+))\\s*(?:°|deg|x|×|m|s|hz|%|/s|b/s|blocks?)?\\s*$",
             java.util.regex.Pattern.CASE_INSENSITIVE);
@@ -423,8 +423,26 @@ public final class HologramCreatorScreen extends Screen {
 
     // ---------------------------------------------------------------- lifecycle
 
+    /** Palette from the shared GUI kit theme (light or dark): see {@link HologramSimpleTheme#refresh()}. */
+    static void refreshPalette() {
+        HologramSimpleTheme.refresh();
+        PANEL_BG = HologramSimpleTheme.PANEL_BG;
+        PANEL_BORDER = HologramSimpleTheme.PANEL_BORDER;
+        SURFACE = HologramSimpleTheme.SURFACE;
+        SURFACE_HOT = HologramSimpleTheme.SURFACE_HOT;
+        ACCENT = HologramSimpleTheme.ACCENT;
+        ACCENT_BG = HologramSimpleTheme.ACCENT_BG;
+        TEXT = HologramSimpleTheme.TEXT;
+        MUTED = HologramSimpleTheme.MUTED;
+        FAINT = HologramSimpleTheme.FAINT;
+        DANGER = HologramSimpleTheme.DANGER;
+        GOLD = HologramSimpleTheme.GOLD;
+        NUM_BAD = HologramSimpleTheme.DANGER;
+    }
+
     @Override
     protected void init() {
+        refreshPalette();
         this.font = HologramUiFont.font(this.minecraft.font);
         // The editor state owns the camera, preview and network; it needs its own init to have a font and minecraft.
         this.editor.init(this.minecraft, this.width, this.height);
@@ -1533,6 +1551,20 @@ public final class HologramCreatorScreen extends Screen {
         out.add(new MenuItem(HologramEditorScale.label(), HologramEditorPrefs.guiScale() != HologramEditorScale.AUTO, true,
                 "Editor GUI scale: step through Game, 1, 2, 3, 4. Smaller numbers leave more of the world visible.",
                 HologramEditorScale::cycle));
+        var themeMode = dev.watdafawx.foxstweaks.client.kit.GuiKitTheme.savedMode();
+        out.add(new MenuItem("Theme: " + switch (themeMode) {
+            case AUTO -> "Auto";
+            case LIGHT -> "Light";
+            case DARK -> "Dark";
+        }, themeMode != dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode.AUTO, true,
+                "Editor theme, shared with the other Fox's Tweaks screens: Auto follows the Applied Energistics look (or dark without it), "
+                        + "Light and Dark force one. Click to cycle.",
+                () -> {
+                    dev.watdafawx.foxstweaks.client.kit.GuiKitTheme.saveMode(
+                            dev.watdafawx.foxstweaks.client.kit.GuiKitTheme.load(themeMode).nextMode());
+                    HologramUi.refreshTheme();
+                    refreshPalette();
+                }));
         int uf = HologramEditorPrefs.uiFont(), us = HologramEditorPrefs.uiFontSize();
         out.add(new MenuItem("Font: " + HologramUiFont.NAMES[uf], uf != 0, true,
                 "Editor font: Minecraft, Smooth (your system's sans font, sharp at any scale) or Unicode (thin pixels). Click to cycle.",
