@@ -634,6 +634,19 @@ public final class GuiKitPreviewCheck {
         // ==== 12. Kit component showcase: look in both themes, then drive each widget ====
         previewScreen(beforeMode, "kit-showcase", () -> Minecraft.getInstance().setScreen(new KitShowcaseScreen()), 24);
         if (!beforeMode) {
+            // Popovers open on the showcase, looked at in both themes.
+            previewScreen(false, "kit-popover-menu", () -> {
+                var sc = new KitShowcaseScreen();
+                Minecraft.getInstance().setScreen(sc);
+                sc.menuPop.open(sc.menuTrigger, dev.watdafawx.foxstweaks.client.kit.KitPopover.Side.BELOW, sc.width, sc.height);
+            }, 24);
+            previewScreen(false, "kit-popover-options", () -> {
+                var sc = new KitShowcaseScreen();
+                Minecraft.getInstance().setScreen(sc);
+                sc.optionsPop.open(sc.optionsTrigger, dev.watdafawx.foxstweaks.client.kit.KitPopover.Side.BELOW, sc.width, sc.height);
+            }, 24);
+        }
+        if (!beforeMode) {
             add(6, () -> {
                 setTheme(SpawnWardThemeMode.LIGHT);
                 Minecraft.getInstance().setScreen(new KitShowcaseScreen());
@@ -685,6 +698,45 @@ public final class GuiKitPreviewCheck {
                 clickWidgetMatching(w -> w instanceof dev.watdafawx.foxstweaks.client.kit.KitToggleButton);
                 check("toggle button flips", s.toggled, "toggled=" + s.toggled);
                 checkWidgetsInBounds("kit-showcase", s);
+
+                // Popover: opens at its trigger, is modal, closes on outside click / Esc / trigger / item, and keeps on screen.
+                click(s, s.menuTrigger);
+                check("popover opens from its trigger", s.menuPop.isOpen(), "closed");
+                check("popover sits below its trigger", s.menuPop.getY() >= s.menuTrigger.getY() + s.menuTrigger.getHeight(), "y=" + s.menuPop.getY());
+                check("popover stays on screen", s.menuPop.getX() >= 0 && s.menuPop.getY() >= 0
+                        && s.menuPop.getX() + s.menuPop.getWidth() <= s.width && s.menuPop.getY() + s.menuPop.getHeight() <= s.height, "off screen");
+                int icons = s.iconClicks;
+                var icon = s.children().stream().filter(c -> c instanceof dev.watdafawx.foxstweaks.client.kit.KitIconButton)
+                        .map(c -> (AbstractWidget) c).findFirst().orElseThrow();
+                click(s, icon);
+                check("click outside closes the popover", !s.menuPop.isOpen(), "still open");
+                check("click outside does not reach the widget beneath", s.iconClicks == icons, "icon fired");
+                click(s, s.menuTrigger);
+                click(s, s.menuTrigger);
+                check("trigger press while open closes it", !s.menuPop.isOpen(), "still open");
+                click(s, s.menuTrigger);
+                s.keyPressed(256, 0, 0);
+                check("Esc closes the popover, not the screen", !s.menuPop.isOpen() && mc.screen == s, "open=" + s.menuPop.isOpen() + " screen=" + mc.screen);
+                click(s, s.menuTrigger);
+                int picks = s.menuPicks;
+                click(s, s.menuPop.childWidgets().get(1));
+                check("menu item runs its action", s.menuPicks == picks + 1, "picks=" + s.menuPicks);
+                check("menu item closes the popover", !s.menuPop.isOpen(), "still open");
+                click(s, s.optionsTrigger);
+                var popSw = (dev.watdafawx.foxstweaks.client.kit.KitSwitch) s.optionsPop.childWidgets().get(0);
+                boolean swBefore = popSw.isOn();
+                click(s, popSw);
+                check("popover child switch works", popSw.isOn() != swBefore, "still " + popSw.isOn());
+                check("popover stays open after a child click", s.optionsPop.isOpen(), "closed");
+                s.optionsPop.close();
+                // Placement: flips when the preferred side is off screen, and clamps along the edge.
+                s.menuPop.open(40, s.height - 12, 40, 12, dev.watdafawx.foxstweaks.client.kit.KitPopover.Side.BELOW, s.width, s.height);
+                check("popover flips above near the bottom edge", s.menuPop.side() == dev.watdafawx.foxstweaks.client.kit.KitPopover.Side.ABOVE
+                        && s.menuPop.getY() + s.menuPop.getHeight() <= s.height, "side=" + s.menuPop.side());
+                s.menuPop.close();
+                s.menuPop.open(s.width - 6, 40, 6, 12, dev.watdafawx.foxstweaks.client.kit.KitPopover.Side.BELOW, s.width, s.height);
+                check("popover slides in from the right edge", s.menuPop.getX() + s.menuPop.getWidth() <= s.width, "x=" + s.menuPop.getX());
+                s.menuPop.close();
                 mc.setScreen(null);
             });
         }

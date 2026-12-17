@@ -4,6 +4,7 @@ import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
 import dev.watdafawx.foxstweaks.client.kit.KitButton;
 import dev.watdafawx.foxstweaks.client.kit.KitCheckbox;
 import dev.watdafawx.foxstweaks.client.kit.KitIconButton;
+import dev.watdafawx.foxstweaks.client.kit.KitPopover;
 import dev.watdafawx.foxstweaks.client.kit.KitScrollbar;
 import dev.watdafawx.foxstweaks.client.kit.KitSlider;
 import dev.watdafawx.foxstweaks.client.kit.KitSprites;
@@ -42,7 +43,12 @@ public final class KitShowcaseScreen extends Screen {
     public KitScrollbar bigBar;
     public KitScrollbar smallBar;
     public int listScroll;
+    public KitPopover menuPop;
+    public KitPopover optionsPop;
+    public KitButton menuTrigger;
+    public KitButton optionsTrigger;
     public int iconClicks;
+    public int menuPicks;
     public boolean toggled;
 
     public KitShowcaseScreen() {
@@ -58,6 +64,19 @@ public final class KitShowcaseScreen extends Screen {
         int x = px + 10;
         int y = py + 22;
 
+        // Popovers first, as input-only children, so they win every hit test while open (see KitPopover).
+        menuPop = addWidget(new KitPopover(() -> theme, 96, 0).title(Component.literal("Actions")));
+        menuPop.addMenuItem(Component.literal("Rename"), () -> menuPicks++);
+        menuPop.addMenuItem(Component.literal("Duplicate"), () -> menuPicks++);
+        menuPop.addMenuItem(Component.literal("Delete"), () -> menuPicks++);
+        optionsPop = addWidget(new KitPopover(() -> theme, 150, 0).title(Component.literal("Display")));
+        optionsPop.add(new KitSwitch(() -> theme, 0, 0, Component.literal("Labels"), true, v -> {
+        }), 0, 0);
+        optionsPop.add(new KitCheckbox(() -> theme, 0, 18, Component.literal("Compact"), false, v -> {
+        }), 0, 18);
+        optionsPop.add(new KitTrackSlider(() -> theme, 0, 38, 150, 14, Component.literal("Zoom"), 40, 0, 100, 60, " %", v -> {
+        }), 0, 38);
+
         addRenderableWidget(new KitButton(() -> theme, x, y, 70, 20, Component.literal("Button"), b -> {
         }));
         addRenderableWidget(new KitToggleButton(() -> theme, x + 76, y, 110, 20, Component.literal("Toggle"), () -> toggled,
@@ -67,6 +86,11 @@ public final class KitShowcaseScreen extends Screen {
         KitButton off = addRenderableWidget(new KitButton(() -> theme, x + 268, y, 70, 20, Component.literal("Disabled"), b -> {
         }));
         off.active = false;
+
+        menuTrigger = addRenderableWidget(new KitButton(() -> theme, x + 296, y + 26, 50, 20, Component.literal("Menu"),
+                b -> menuPop.toggle(b, KitPopover.Side.BELOW, width, height)));
+        optionsTrigger = addRenderableWidget(new KitButton(() -> theme, x + 350, y + 26, 54, 20, Component.literal("Options"),
+                b -> optionsPop.toggle(b, KitPopover.Side.BELOW, width, height)));
 
         KitSprites.Icon[] icons = KitSprites.Icon.values();
         int ix = x;
@@ -124,7 +148,18 @@ public final class KitShowcaseScreen extends Screen {
 
     @Override
     public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
-        super.render(gg, mouseX, mouseY, partialTick);
+        boolean pop = menuPop.isOpen() || optionsPop.isOpen();
+        // Keep the widgets underneath from lighting up while a popover is open.
+        super.render(gg, pop ? -1000 : mouseX, pop ? -1000 : mouseY, partialTick);
+        menuPop.render(gg, mouseX, mouseY, partialTick);
+        optionsPop.render(gg, mouseX, mouseY, partialTick);
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (menuPop.keyPressed(keyCode, scanCode, modifiers) || optionsPop.keyPressed(keyCode, scanCode, modifiers))
+            return true;
+        return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     @Override
