@@ -63,10 +63,21 @@ public final class KitSlider extends AbstractWidget {
         float frac = (float) (current - min) / Math.max(1, max - min);
         int innerW = Math.max(0, width - 2);
         int fillW = Math.round(innerW * frac);
+        int barH = height >= 14 ? 2 : 1;
+        int barTop = y + height - 1 - barH;
+        int solidAccent = 0xFF000000 | (accent & 0xFFFFFF);
+
+        // Subtle translucent tint in the upper text zone + crisp solid progress bar in a clear bottom strip
+        // so the thumb/indicator never crosses or obscures the label or value at any position.
         if (fillW > 0) {
-            int fillCol = (0x4D << 24) | (accent & 0x00FFFFFF);
-            gg.fill(x + 1, y + 1, x + 1 + fillW, y + height - 1, fillCol);
-            gg.fill(x + 1 + Math.max(0, fillW - 2), y + 1, x + 1 + fillW, y + height - 1, 0xFF000000 | (accent & 0xFFFFFF));
+            int subtleFill = (0x24 << 24) | (accent & 0x00FFFFFF);
+            gg.fill(x + 1, y + 1, x + 1 + fillW, barTop, subtleFill);
+        }
+        gg.fill(x + 1, barTop, x + width - 1, y + height - 1, 0xFF0D1018);
+        if (fillW > 0) {
+            gg.fill(x + 1, barTop, x + 1 + fillW, y + height - 1, solidAccent);
+            int capX0 = x + 1 + Math.max(0, fillW - 2);
+            gg.fill(capX0, barTop, x + 1 + fillW, y + height - 1, 0xFFF2F6FF);
         }
 
         if (active && (isHovered() || dragging)) {
@@ -76,12 +87,24 @@ public final class KitSlider extends AbstractWidget {
         }
 
         Font f = Minecraft.getInstance().font;
-        int ty = y + (height - 7) / 2;
-        int labelCol = GuiKitTheme.ensureContrast(0xFFF0F3FA, trackBg, 6.0);
-        int valCol = GuiKitTheme.ensureContrast(accent, trackBg, 5.0);
-        gg.drawString(f, label, x + 5, ty, labelCol, false);
+        int textZoneH = barTop - (y + 1);
+        int ty = y + 1 + Math.max(1, (textZoneH - 7) / 2);
+        int blendedBg = blendAlpha(trackBg, solidAccent, 0x24);
+        int labelCol = GuiKitTheme.ensureContrast(0xFFF0F3FA, blendedBg, 6.0);
+        int valCol = GuiKitTheme.ensureContrast(accent, blendedBg, 5.0);
         String val = current + suffix;
-        gg.drawString(f, val, x + width - 5 - f.width(val), ty, valCol, false);
+        int valW = f.width(val);
+        int valX = x + width - 5 - valW;
+        GuiKitTheme.drawClippedText(gg, f, Component.literal(label), x + 5, valX - 4, ty, labelCol, false);
+        gg.drawString(f, val, valX, ty, valCol, false);
+    }
+
+    private static int blendAlpha(int bg, int fg, int alpha) {
+        int inv = 255 - alpha;
+        int r = (((bg >> 16) & 0xFF) * inv + ((fg >> 16) & 0xFF) * alpha) / 255;
+        int g = (((bg >> 8) & 0xFF) * inv + ((fg >> 8) & 0xFF) * alpha) / 255;
+        int b = ((bg & 0xFF) * inv + (fg & 0xFF) * alpha) / 255;
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
     }
 
     private void setFromMouse(double mouseX) {

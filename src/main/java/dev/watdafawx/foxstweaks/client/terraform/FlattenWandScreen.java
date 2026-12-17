@@ -88,9 +88,8 @@ public final class FlattenWandScreen extends Screen {
                         rebuildWidgets();
                     });
             stampBtn.setMessage(Component.literal(cfg.instantStamp() ? "Stamp: ON" : "Preview Only"));
-            stampBtn.setTooltip(Tooltip.create(Component.literal(cfg.instantStamp()
-                    ? "Right-click ground to stamp immediately"
-                    : "Right-click ground to pin preview, then right-click air to apply")));
+            stampBtn.setTooltip(Tooltip.create(Component.literal(
+                    "ON: right-click stamps instantly. OFF: preview only, right-click ground to pin the preview, then right-click air to apply")));
             addRenderableWidget(stampBtn);
         } else {
             int half = (w - 4) / 2;
