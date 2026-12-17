@@ -135,7 +135,7 @@ public final class KitDisplayMenu {
     }
 
     /** Plain press opens the popover; Ctrl flips light/dark at once; Shift steps to the next GUI scale. */
-    private void press(boolean ctrl, boolean shift) {
+    public void press(boolean ctrl, boolean shift) {
         if (ctrl) {
             onTheme.accept(theme.get().dark ? SpawnWardThemeMode.LIGHT : SpawnWardThemeMode.DARK);
         } else if (shift) {

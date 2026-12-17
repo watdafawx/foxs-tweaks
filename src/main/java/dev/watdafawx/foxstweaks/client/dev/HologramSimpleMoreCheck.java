@@ -313,7 +313,7 @@ public final class HologramSimpleMoreCheck {
         add(3, () -> check("Play button resumes", !HologramRenderer.isPaused(), "still paused"));
         menu("Frame:");
         menu("Restart clock:");
-        menu("Editor GUI scale:");
+        add(2, () -> creator().devDisplay().devSetScaleStep(2));
         add(4, () -> {
             check("GUI scale entry steps the editor to 1", HologramEditorPrefs.guiScale() == 1, "pref=" + HologramEditorPrefs.guiScale());
             check("editor GUI scale applied", (int) Minecraft.getInstance().getWindow().getGuiScale() == 1,

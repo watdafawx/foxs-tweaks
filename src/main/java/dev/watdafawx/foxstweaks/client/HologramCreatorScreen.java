@@ -494,6 +494,13 @@ public final class HologramCreatorScreen extends Screen {
         this.font = HologramUiFont.font(this.minecraft.font);
         // The editor state owns the camera, preview and network; it needs its own init to have a font and minecraft.
         this.editor.init(this.minecraft, this.width, this.height);
+        // The display cog (theme + this editor's own GUI scale) sits in the top bar; the bar draws it, so it is not a child widget.
+        this.display = new dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu(this, HologramUi::theme, mode -> {
+            dev.watdafawx.foxstweaks.client.kit.GuiKitTheme.saveMode(mode);
+            HologramUi.refreshTheme();
+            refreshPalette();
+        }, HologramEditorScale.editorBinding());
+        this.displayCog = this.display.trigger(0, 0, 15);
         // picture/model part rows show the library file name, which only a listing carries
         if (this.editor.current().layers().stream().anyMatch(
                 l -> l.kind() == HologramLayer.Kind.IMAGE || l.kind() == HologramLayer.Kind.MODEL))
@@ -1415,7 +1422,7 @@ public final class HologramCreatorScreen extends Screen {
             left += barW(n, compact) + 2;
         int right = barW("✔ Done", compact) + 4 + barW(barLabel("Cancel", compact), compact) + 4
                 + Math.max(barW(barLabel("Pause", compact), compact), barW(barLabel("Play", compact), compact)) + 4
-                + barW("···", compact) + 4 + barW("Sure?", compact) + 6;
+                + barW("···", compact) + 4 + barW("Sure?", compact) + 6 + 19;
         return left + 10 + right;
     }
 
@@ -1477,6 +1484,8 @@ public final class HologramCreatorScreen extends Screen {
             // unsaved marker: a small gold dot in the button's corner
             g.fill(rx + doneW - 5, y + 2, rx + doneW - 2, y + 5, GOLD);
         }
+        rx -= 19;
+        displayCog(g, mx, my, rx, y);
         if (cards) {
             int cw = this.font.width(this.addOpen || this.fxPickerOpen ? "Back" : "Cancel") + 14;
             rx -= cw + 4;
@@ -1516,6 +1525,28 @@ public final class HologramCreatorScreen extends Screen {
     }
 
     private int barMenuAnchor;
+
+    /** The display cog in the top bar: opens the popover; Ctrl flips light/dark, Shift steps the GUI scale. */
+    private void displayCog(GuiGraphics g, int mx, int my, int x, int y) {
+        boolean moved = this.displayCog.getX() != x || this.displayCog.getY() != y;
+        this.displayCog.setPosition(x, y);
+        // A rebuilt screen reopens the popover before the bar has placed the cog: follow it to its real spot.
+        if (moved && this.display.popover.isOpen())
+            this.display.popover.open(x, y, 15, 15, dev.watdafawx.foxstweaks.client.kit.KitPopover.Side.BELOW, this.width, this.height);
+        this.displayCog.setSize(15, 15);
+        Hit h = button(g, mx, my, x, y, 15, 15, "", false, true,
+                () -> this.display.press(hasControlDown(), hasShiftDown()));
+        h.tooltip = "Display: theme and this editor's GUI scale. Ctrl+click flips light/dark, Shift+click steps the scale.";
+        dev.watdafawx.foxstweaks.client.kit.KitSprites.drawIcon(g, HologramUi.theme(),
+                dev.watdafawx.foxstweaks.client.kit.KitSprites.Icon.SETTINGS, x - 1, y - 1, TEXT);
+    }
+    private dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu display;
+    private dev.watdafawx.foxstweaks.client.kit.KitIconButton displayCog;
+
+    /** Dev hook: the display menu. */
+    public dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu devDisplay() {
+        return this.display;
+    }
 
     /** One entry of the "more" popover. */
     private record MenuItem(String label, boolean lit, boolean enabled, String tip, Runnable run) {
@@ -1596,23 +1627,6 @@ public final class HologramCreatorScreen extends Screen {
         out.add(new MenuItem("Restart clock (T=0)", false, true, "Restart clock: every animation starts again from zero",
                 HologramRenderer::restartClock));
         out.add(MenuItem.caption("Editor"));
-        out.add(new MenuItem(HologramEditorScale.label(), HologramEditorPrefs.guiScale() != HologramEditorScale.AUTO, true,
-                "Editor GUI scale: step through Game, 1, 2, 3, 4. Smaller numbers leave more of the world visible.",
-                HologramEditorScale::cycle));
-        var themeMode = dev.watdafawx.foxstweaks.client.kit.GuiKitTheme.savedMode();
-        out.add(new MenuItem("Theme: " + switch (themeMode) {
-            case AUTO -> "Auto";
-            case LIGHT -> "Light";
-            case DARK -> "Dark";
-        }, themeMode != dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode.AUTO, true,
-                "Editor theme, shared with the other Fox's Tweaks screens: Auto follows the Applied Energistics look (or dark without it), "
-                        + "Light and Dark force one. Click to cycle.",
-                () -> {
-                    dev.watdafawx.foxstweaks.client.kit.GuiKitTheme.saveMode(
-                            dev.watdafawx.foxstweaks.client.kit.GuiKitTheme.load(themeMode).nextMode());
-                    HologramUi.refreshTheme();
-                    refreshPalette();
-                }));
         int uf = HologramEditorPrefs.uiFont(), us = HologramEditorPrefs.uiFontSize();
         out.add(new MenuItem("Font: " + HologramUiFont.NAMES[uf], uf != 0, true,
                 "Editor font: Minecraft, Smooth (your system's sans font, sharp at any scale) or Unicode (thin pixels). Click to cycle.",

@@ -419,7 +419,7 @@ public final class HologramSimpleKCheck {
             check("Shortcuts sits under Editor", at(m, "Shortcuts") > ed, m.toString());
             check("Font sits under Editor", m.stream().anyMatch(x -> x.startsWith("Font:")) && at(m, "Frame camera") < ed, m.toString());
             for (String tip : new String[] { "Revert to saved", "Copy part", "Paste part", "Copy hologram", "Paste hologram", "Wand paste count",
-                    "Place copy beside me", "Save as blueprint", "Frame:", "Restart clock", "Editor GUI scale", "Editor font:",
+                    "Place copy beside me", "Save as blueprint", "Frame:", "Restart clock", "Display:", "Editor font:",
                     "Smooth font size:", "Shortcuts:" })
                 check("entry keeps its tooltip " + tip, creator().devHasTooltip(tip), "controls=" + creator().devTooltips());
         });
