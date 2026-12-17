@@ -13,9 +13,13 @@ import java.util.concurrent.CompletableFuture;
 
 import org.lwjgl.glfw.GLFW;
 
+import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
 import dev.watdafawx.foxstweaks.client.HologramEditorScale;
 import dev.watdafawx.foxstweaks.client.WorkbenchUi;
 import dev.watdafawx.foxstweaks.client.WorkbenchUi.Tip;
+import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
+import dev.watdafawx.foxstweaks.client.kit.KitButton;
+import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
 import dev.watdafawx.foxstweaks.client.tagbus.TagExpression.Kind;
 import dev.watdafawx.foxstweaks.client.tagbus.TagExpression.Problem;
 import dev.watdafawx.foxstweaks.client.tagbus.TagExpression.Severity;
@@ -169,9 +173,23 @@ public final class TagBusEditorScreen extends Screen {
     private int ex, ey, ew, eh;
     private int cx, cy, cw, ch;
     private int prY, prH, invY, invH;
-    private Button undoButton, redoButton, revertButton, saveButton, doneButton, scaleButton;
+    private GuiKitTheme theme = GuiKitTheme.load();
+    private KitButton undoButton, redoButton, revertButton, saveButton, doneButton, scaleButton;
+    private KitThemeToggle themeBtn;
     private final List<Button> opButtons = new ArrayList<>();
     private Tip pendingTip;
+
+    private GuiKitTheme currentTheme() {
+        return theme;
+    }
+
+    private void cycleTheme() {
+        SpawnWardThemeMode next = theme.nextMode();
+        GuiKitTheme.saveMode(next);
+        theme = GuiKitTheme.load(next);
+        if (themeBtn != null)
+            themeBtn.updateTooltip();
+    }
 
     private record Snap(String text, int cursor) {
     }
@@ -215,6 +233,7 @@ public final class TagBusEditorScreen extends Screen {
 
     @Override
     protected void init() {
+        theme = GuiKitTheme.load();
         int room = viewerRoom();
         pw = Math.min(width - 16 - room, 640);
         px = room > 0 ? 8 : (width - pw) / 2;
@@ -246,31 +265,43 @@ public final class TagBusEditorScreen extends Screen {
         field.setValue(value);
         field.moveTo(Math.min(cursors[list], value.length()));
 
-        scaleButton = addRenderableWidget(Button.builder(Component.literal(scaleLabel()), b -> cycleScale())
-                .bounds(px + pw - 78, top, 78, 16).tooltip(Tooltip.create(Component.translatable("foxstweaks.tagbus.scale.tip"))).build());
+        themeBtn = addRenderableWidget(new KitThemeToggle(this::currentTheme, px + pw - 16, top, 16, 16, b -> cycleTheme()));
+        scaleButton = new KitButton(this::currentTheme, px + pw - 16 - 2 - 62, top, 62, 16, Component.literal(scaleLabel()), b -> cycleScale());
+        scaleButton.setTooltip(Tooltip.create(Component.translatable("foxstweaks.tagbus.scale.tip")));
+        addRenderableWidget(scaleButton);
 
         opButtons.clear();
         String[][] ops = {{"&", "and"}, {"|", "or"}, {"^", "xor"}, {"!", "not"}, {"( )", "parens"}, {"*", "wild"}};
         int ox = px + pw - ops.length * 22 + 2;
 
         for (String[] op : ops) {
-            Button b = Button.builder(Component.literal(op[0]), x -> toolbar(op[1])).bounds(ox, tabsY, 20, 16)
-                    .tooltip(Tooltip.create(Component.translatable("foxstweaks.tagbus.op." + op[1] + ".tip"))).build();
+            KitButton b = new KitButton(this::currentTheme, ox, tabsY, 20, 16, Component.literal(op[0]), x -> toolbar(op[1]));
+            b.setTooltip(Tooltip.create(Component.translatable("foxstweaks.tagbus.op." + op[1] + ".tip")));
             opButtons.add(addRenderableWidget(b));
             ox += 22;
         }
 
         int by = bottom - 20;
-        undoButton = addRenderableWidget(Button.builder(Component.translatable("foxstweaks.tagbus.undo"), b -> undo()).bounds(px, by, 50, 20)
-                .tooltip(Tooltip.create(Component.translatable("foxstweaks.tagbus.undo.tip"))).build());
-        redoButton = addRenderableWidget(Button.builder(Component.translatable("foxstweaks.tagbus.redo"), b -> redo()).bounds(px + 52, by, 50, 20)
-                .tooltip(Tooltip.create(Component.translatable("foxstweaks.tagbus.redo.tip"))).build());
-        doneButton = addRenderableWidget(Button.builder(Component.translatable("foxstweaks.tagbus.done"), b -> onClose()).bounds(px + pw - 60, by, 60, 20)
-                .tooltip(Tooltip.create(Component.translatable("foxstweaks.tagbus.done.tip"))).build());
-        saveButton = addRenderableWidget(Button.builder(Component.translatable("foxstweaks.tagbus.save"), b -> save()).bounds(px + pw - 122, by, 60, 20)
-                .tooltip(Tooltip.create(Component.translatable("foxstweaks.tagbus.save.tip"))).build());
-        revertButton = addRenderableWidget(Button.builder(Component.translatable("foxstweaks.tagbus.revert"), b -> revert()).bounds(px + pw - 184, by, 60, 20)
-                .tooltip(Tooltip.create(Component.translatable("foxstweaks.tagbus.revert.tip"))).build());
+        undoButton = new KitButton(this::currentTheme, px, by, 50, 20, Component.translatable("foxstweaks.tagbus.undo"), b -> undo());
+        undoButton.setTooltip(Tooltip.create(Component.translatable("foxstweaks.tagbus.undo.tip")));
+        addRenderableWidget(undoButton);
+
+        redoButton = new KitButton(this::currentTheme, px + 52, by, 50, 20, Component.translatable("foxstweaks.tagbus.redo"), b -> redo());
+        redoButton.setTooltip(Tooltip.create(Component.translatable("foxstweaks.tagbus.redo.tip")));
+        addRenderableWidget(redoButton);
+
+        doneButton = new KitButton(this::currentTheme, px + pw - 60, by, 60, 20, Component.translatable("foxstweaks.tagbus.done"), b -> onClose())
+                .setPrimary(true);
+        doneButton.setTooltip(Tooltip.create(Component.translatable("foxstweaks.tagbus.done.tip")));
+        addRenderableWidget(doneButton);
+
+        saveButton = new KitButton(this::currentTheme, px + pw - 122, by, 60, 20, Component.translatable("foxstweaks.tagbus.save"), b -> save());
+        saveButton.setTooltip(Tooltip.create(Component.translatable("foxstweaks.tagbus.save.tip")));
+        addRenderableWidget(saveButton);
+
+        revertButton = new KitButton(this::currentTheme, px + pw - 184, by, 60, 20, Component.translatable("foxstweaks.tagbus.revert"), b -> revert());
+        revertButton.setTooltip(Tooltip.create(Component.translatable("foxstweaks.tagbus.revert.tip")));
+        addRenderableWidget(revertButton);
 
         reparse();
         ensureCaretVisible();
@@ -1181,7 +1212,8 @@ public final class TagBusEditorScreen extends Screen {
         boolean modal = picker != null;
         int mx = modal ? -1 : mouseX, my = modal ? -1 : mouseY;
 
-        g.fill(px - 4, top - 3, px + pw + 4, bottom + 3, WorkbenchUi.PANEL);
+        theme.drawPanel(g, px - 6, top - 4, pw + 12, bottom - top + 8);
+        theme.drawDivider(g, px, top + 17, pw);
         drawHeader(g, mx, my);
         drawTabs(g, mx, my);
         drawEditor(g, mx, my);
@@ -1216,17 +1248,18 @@ public final class TagBusEditorScreen extends Screen {
     }
 
     private void drawHeader(GuiGraphics g, int mx, int my) {
-        g.drawString(font, title, px, top + 4, WorkbenchUi.TITLE);
+        g.drawString(font, title, px, top + 4, theme.text, false);
         int x = px + font.width(title) + 6;
         String sub = tr(export ? "sub.export" : "sub.storage");
-        g.drawString(font, sub, x, top + 4, WorkbenchUi.MUTED, false);
+        g.drawString(font, sub, x, top + 4, theme.muted, false);
         x += font.width(sub) + 8;
         boolean saved = saved();
         String pill = tr(saved ? "saved" : "unsaved");
-        int pw0 = font.width(pill) + 6;
-        WorkbenchUi.tag(g, font, pill, x + pw0, top + 2, saved ? WorkbenchUi.GOOD : WorkbenchUi.WARN);
+        int pw0 = font.width(pill) + 8;
+        theme.drawPill(g, font, x, top + 2, pw0, 12, Component.literal(pill),
+                saved ? GuiKitTheme.PILL_ON : GuiKitTheme.PILL_AMBER);
 
-        if (mx >= x && mx < x + pw0 && my >= top + 2 && my < top + 13)
+        if (mx >= x && mx < x + pw0 && my >= top + 2 && my < top + 14)
             pendingTip = new Tip().title(pill, saved ? WorkbenchUi.GOOD : WorkbenchUi.WARN).note(tr(saved ? "saved.tip" : "unsaved.tip"), 0xFFFFFF);
     }
 
@@ -1237,19 +1270,24 @@ public final class TagBusEditorScreen extends Screen {
             String label = tr(listKey(i));
             TagExpression e = parsed[i];
             String state = e.blank() ? tr("state.off") : e.hasErrors() ? tr("state.error") : tr("state.ok");
-            int stateColor = e.blank() ? WorkbenchUi.ID : e.hasErrors() ? WorkbenchUi.ERROR : WorkbenchUi.GOOD;
+            int rawStateCol = e.blank() ? 0xFF9EA6BC : e.hasErrors() ? 0xFFE84848 : 0xFF3CB868;
             int w = font.width(label) + font.width(state) + 22;
             boolean active = i == list;
             boolean over = mx >= x && mx < x + w && my >= tabsY && my < tabsY + 16;
-            g.fill(x, tabsY, x + w, tabsY + 16, active ? 0xC0303A4A : over ? 0x80303A4A : 0x60202630);
-            g.renderOutline(x, tabsY, w, 16, active ? BORDER : 0x60FFFFFF);
+            theme.drawButtonBg(g, x, tabsY, w, 16, true, over);
+            if (active) {
+                int barCol = theme.dark ? 0xFF7CC0F5 : 0xFF1D62A8;
+                g.fill(x + 2, tabsY + 14, x + w - 2, tabsY + 16, barCol);
+                g.renderOutline(x, tabsY, w, 16, barCol);
+            }
 
-            if (active)
-                g.fill(x + 1, tabsY + 14, x + w - 1, tabsY + 16, 0xFFFFD080);
-
-            g.drawString(font, label, x + 6, tabsY + 4, active ? 0xFFFFFF : 0xA0A8B8, false);
-            g.fill(x + 8 + font.width(label), tabsY + 6, x + 12 + font.width(label), tabsY + 10, 0xFF000000 | stateColor);
-            g.drawString(font, state, x + 16 + font.width(label), tabsY + 4, stateColor, false);
+            int btnBg = over ? theme.btnHoverBg : theme.btnBg;
+            int lblCol = over ? theme.btnHoverText : theme.btnText;
+            int stateColor = GuiKitTheme.ensureContrast(rawStateCol, btnBg, 4.7);
+            int yOff = theme.buttonTextYOffset(true, over);
+            g.drawString(font, label, x + 6, tabsY + 4 + yOff, lblCol, false);
+            g.fill(x + 8 + font.width(label), tabsY + 6 + yOff, x + 12 + font.width(label), tabsY + 10 + yOff, 0xFF000000 | rawStateCol);
+            g.drawString(font, state, x + 16 + font.width(label), tabsY + 4 + yOff, stateColor, false);
 
             if (over)
                 pendingTip = new Tip().title(label, WorkbenchUi.TITLE).note(tr(listKey(i) + ".tip"), 0xFFFFFF)
@@ -1292,11 +1330,11 @@ public final class TagBusEditorScreen extends Screen {
     }
 
     private void drawEditor(GuiGraphics g, int mx, int my) {
-        g.drawString(font, tr("editor.title"), ex, mainY + 1, WorkbenchUi.TITLE, false);
+        g.drawString(font, tr("editor.title"), ex, mainY + 1, theme.accentGold, false);
         String hint = tr("editor.hint");
-        g.drawString(font, WorkbenchUi.fit(font, hint, ew - font.width(tr("editor.title")) - 8), ex + font.width(tr("editor.title")) + 6, mainY + 1, WorkbenchUi.ID, false);
-        g.fill(ex, ey, ex + ew, ey + eh, BOX);
-        g.renderOutline(ex, ey, ew, eh, BORDER);
+        g.drawString(font, WorkbenchUi.fit(font, hint, ew - font.width(tr("editor.title")) - 8), ex + font.width(tr("editor.title")) + 6, mainY + 1, theme.muted, false);
+        // ME monitor charcoal code surface so syntax-highlighted tokens keep >= 7:1 contrast in both themes.
+        theme.drawInsetFrame(g, ex, ey, ew, eh, 0xFF151822);
 
         String v = field.value();
         List<int[]> lines = field.lines();
@@ -1422,10 +1460,9 @@ public final class TagBusEditorScreen extends Screen {
     }
 
     private void drawChips(GuiGraphics g, int mx, int my) {
-        g.drawString(font, tr("chips.title"), cx, cy - 11, WorkbenchUi.TITLE, false);
-        g.drawString(font, WorkbenchUi.fit(font, tr("chips.hint"), cw - font.width(tr("chips.title")) - 8), cx + font.width(tr("chips.title")) + 6, cy - 11, WorkbenchUi.ID, false);
-        g.fill(cx, cy, cx + cw, cy + ch, WorkbenchUi.PANEL);
-        g.renderOutline(cx, cy, cw, ch, 0x60FFFFFF);
+        g.drawString(font, tr("chips.title"), cx, cy - 11, theme.accentGold, false);
+        g.drawString(font, WorkbenchUi.fit(font, tr("chips.hint"), cw - font.width(tr("chips.title")) - 8), cx + font.width(tr("chips.title")) + 6, cy - 11, theme.muted, false);
+        theme.drawInsetFrame(g, cx, cy, cw, ch, theme.wellBg);
         g.enableScissor(cx + 1, cy + 1, cx + cw - 1, cy + ch - 1);
         List<Token> tk = expr.tokens();
         int hover = chipAt(mx, my);
@@ -1443,18 +1480,20 @@ public final class TagBusEditorScreen extends Screen {
                 case CH_TERM -> drawTermChip(g, c, y, over, mx, draggingChip && hover == ci && chips.get(pressChip).kind == CH_TERM && ci != pressChip);
                 case CH_OP -> {
                     Kind k = tk.get(c.token).kind();
-                    g.fill(c.x, y, c.x + c.w, y + c.h, over ? 0x80FFD080 : 0x40FFD080);
-                    g.renderOutline(c.x, y, c.w, c.h, 0xA0FFD080);
-                    g.drawString(font, opName(k), c.x + 4, y + 2, 0xFFFFD080, false);
+                    int bg = over ? 0xFF4A3512 : 0xFF2D210B;
+                    g.fill(c.x, y, c.x + c.w, y + c.h, bg);
+                    g.renderOutline(c.x, y, c.w, c.h, 0xFFFFD080);
+                    g.drawString(font, opName(k), c.x + 4, y + 2, 0xFFFFD26E, false);
 
                     if (over)
                         pendingTip = new Tip().title(opName(k), WorkbenchUi.TITLE).note(tr("op." + opName(k).toLowerCase(java.util.Locale.ROOT) + ".tip"), 0xFFFFFF)
                                 .gap().note(tr("chips.op.tip"), WorkbenchUi.MUTED);
                 }
                 case CH_NOT -> {
-                    g.fill(c.x, y, c.x + c.w, y + c.h, over ? 0x80FF9090 : 0x40FF9090);
-                    g.renderOutline(c.x, y, c.w, c.h, 0xA0FF9090);
-                    g.drawString(font, "NOT", c.x + 4, y + 2, C_NOT, false);
+                    int bg = over ? 0xFF5A1E24 : 0xFF3D1619;
+                    g.fill(c.x, y, c.x + c.w, y + c.h, bg);
+                    g.renderOutline(c.x, y, c.w, c.h, 0xFFFF9696);
+                    g.drawString(font, "NOT", c.x + 4, y + 2, 0xFFFF9696, false);
 
                     if (over)
                         pendingTip = new Tip().title("NOT", C_NOT & 0xFFFFFF).note(tr("chips.not.tip"), 0xFFFFFF);
@@ -1462,12 +1501,13 @@ public final class TagBusEditorScreen extends Screen {
                 case CH_PAREN -> {
                     Kind k = tk.get(c.token).kind();
                     int col = k == Kind.LP ? C_PARENS[depth++ % C_PARENS.length] : C_PARENS[Math.max(0, --depth) % C_PARENS.length];
-                    g.drawString(font, k == Kind.LP ? "(" : ")", c.x + 2, y + 4, col, false);
+                    g.drawString(font, k == Kind.LP ? "(" : ")", c.x + 2, y + 4, GuiKitTheme.ensureContrast(col, theme.wellBg, 5.0), false);
                 }
                 case CH_ADD -> {
-                    g.fill(c.x, y, c.x + c.w, y + c.h, over ? 0x6040A040 : 0x30208020);
-                    g.renderOutline(c.x, y, c.w, c.h, over ? 0xFF80E080 : 0xA060C060);
-                    g.drawString(font, "+", c.x + 5, y + 4, 0xFF80E080, false);
+                    int bg = over ? 0xFF1F4E2B : 0xFF14341D;
+                    g.fill(c.x, y, c.x + c.w, y + c.h, bg);
+                    g.renderOutline(c.x, y, c.w, c.h, 0xFF6EFF92);
+                    g.drawString(font, "+", c.x + 5, y + 4, 0xFF6EFF92, false);
 
                     if (over)
                         pendingTip = new Tip().title(tr("chips.add"), WorkbenchUi.GOOD).note(tr("chips.add.tip"), 0xFFFFFF);
@@ -1480,7 +1520,7 @@ public final class TagBusEditorScreen extends Screen {
         g.disableScissor();
 
         if (chips.size() <= 1 && expr.tokens().isEmpty())
-            g.drawString(font, tr("chips.empty"), cx + 24, cy + 8, WorkbenchUi.ID, false);
+            g.drawString(font, tr("chips.empty"), cx + 24, cy + 8, GuiKitTheme.ensureContrast(theme.rowMuted, theme.wellBg, 4.7), false);
     }
 
     private void drawTermChip(GuiGraphics g, Chip c, int y, boolean over, int mx, boolean dropTarget) {
@@ -1496,14 +1536,15 @@ public final class TagBusEditorScreen extends Screen {
         if (hasError(t))
             col = C_BAD;
 
-        int fill = dropTarget ? 0x9040A0FF : over ? 0x70303A4A : 0x50202630;
+        // Solid dark backlit chip surface guarantees >= 6:1 contrast for syntax colours in both light and dark themes.
+        int fill = dropTarget ? 0xFF1F477A : over ? 0xFF283144 : 0xFF1A202D;
         g.fill(c.x, y, c.x + c.w, y + c.h, fill);
-        g.renderOutline(c.x, y, c.w, c.h, (over ? 0xFF000000 : 0xB0000000) | (col & 0xFFFFFF));
+        g.renderOutline(c.x, y, c.w, c.h, (over ? 0xFF000000 : 0xCC000000) | (col & 0xFFFFFF));
 
         // NOT badge / toggle
         boolean overNot = over && mx < c.x + 12;
-        g.fill(c.x + 1, y + 1, c.x + 11, y + c.h - 1, neg ? 0xA0802030 : overNot ? 0x40FF9090 : 0x00000000);
-        g.drawString(font, "!", c.x + 5, y + 4, neg ? 0xFFFFB0B0 : overNot ? 0xFFFF9090 : 0x40FFFFFF, false);
+        g.fill(c.x + 1, y + 1, c.x + 11, y + c.h - 1, neg ? 0xFF6E1A26 : overNot ? 0xFF42222A : 0x00000000);
+        g.drawString(font, "!", c.x + 5, y + 4, neg ? 0xFFFFB8B8 : overNot ? 0xFFFF9696 : 0xFF6D768A, false);
 
         int x = c.x + 12;
         Entry sample = termSample(text);
@@ -1515,13 +1556,13 @@ public final class TagBusEditorScreen extends Screen {
 
         x += 13;
         String shown = WorkbenchUi.fit(font, text, 150);
-        g.drawString(font, shown, x, y + 4, col, false);
+        g.drawString(font, shown, x, y + 4, GuiKitTheme.ensureContrast(col, fill, 5.5), false);
         x += Math.min(150, font.width(text)) + 4;
         String count = countLabel(text);
-        g.drawString(font, count, x, y + 4, WorkbenchUi.MUTED, false);
+        g.drawString(font, count, x, y + 4, 0xFF9EA6BC, false);
 
         boolean overX = over && mx >= c.x + c.w - 9;
-        g.drawString(font, "x", c.x + c.w - 7, y + 4, overX ? 0xFFFF6060 : 0x60FFFFFF, false);
+        g.drawString(font, "x", c.x + c.w - 7, y + 4, overX ? 0xFFFF7878 : 0xFF9EA6BC, false);
 
         if (over && !draggingChip) {
             TagUniverse u = universe;
@@ -1567,29 +1608,31 @@ public final class TagBusEditorScreen extends Screen {
         Preview p = preview;
         boolean current = p != null && p.list == list && p.text.equals(field.value());
         String head = tr(list == 0 ? "preview.accepts" : "preview.blocks");
-        g.drawString(font, head, rx, mainY + 1, WorkbenchUi.TITLE, false);
+        g.drawString(font, head, rx, mainY + 1, theme.accentGold, false);
 
         if (current && !expr.blank())
             g.drawString(font, WorkbenchUi.fit(font, tr("preview.count", p.items, p.fluids), rw - font.width(head) - 6), rx + font.width(head) + 6, mainY + 1,
-                    p.items + p.fluids == 0 ? WorkbenchUi.WARN : 0xA0A8B8, false);
+                    p.items + p.fluids == 0 ? theme.accentGold : theme.muted, false);
 
-        g.fill(rx, prY, rx + rw, prY + prH, WorkbenchUi.PANEL);
-        g.renderOutline(rx, prY, rw, prH, 0x60FFFFFF);
+        theme.drawInsetFrame(g, rx, prY, rw, prH, theme.wellBg);
+        int wellMuted = GuiKitTheme.ensureContrast(theme.rowMuted, theme.wellBg, 4.7);
+        int wellWarn = GuiKitTheme.ensureContrast(theme.accentGold, theme.wellBg, 4.7);
+        int wellErr = GuiKitTheme.ensureContrast(theme.error, theme.wellBg, 4.7);
         int cols = Math.max(1, (rw - 4) / 18);
         int rows = Math.max(1, (prH - 16) / 18);
 
         if (universe == null || !current && p == null) {
-            g.drawString(font, tr("preview.loading"), rx + 4, prY + 4, WorkbenchUi.MUTED, false);
+            g.drawString(font, tr("preview.loading"), rx + 4, prY + 4, wellMuted, false);
         } else if (expr.blank()) {
-            drawWrapped(g, tr(list == 0 ? "preview.whiteOff" : "preview.blackOff"), rx + 4, prY + 4, rw - 8, WorkbenchUi.MUTED);
+            drawWrapped(g, tr(list == 0 ? "preview.whiteOff" : "preview.blackOff"), rx + 4, prY + 4, rw - 8, wellMuted);
         } else if (!expr.valid()) {
-            drawWrapped(g, tr("preview.invalid"), rx + 4, prY + 4, rw - 8, WorkbenchUi.ERROR);
+            drawWrapped(g, tr("preview.invalid"), rx + 4, prY + 4, rw - 8, wellErr);
         } else if (current) {
             List<Entry> first = p.first;
             int total = p.items + p.fluids;
 
             if (total == 0)
-                drawWrapped(g, tr("preview.none"), rx + 4, prY + 4, rw - 8, WorkbenchUi.WARN);
+                drawWrapped(g, tr("preview.none"), rx + 4, prY + 4, rw - 8, wellWarn);
 
             int maxScroll = Math.max(0, (first.size() + cols - 1) / cols - rows);
             previewScroll = Math.min(previewScroll, maxScroll);
@@ -1602,7 +1645,7 @@ public final class TagBusEditorScreen extends Screen {
                 boolean over = mx >= x && mx < x + 18 && my >= y && my < y + 18;
 
                 if (over)
-                    g.fill(x, y, x + 18, y + 18, WorkbenchUi.HOVER);
+                    g.fill(x, y, x + 18, y + 18, theme.rowHoverBg);
 
                 drawEntry(g, e, x + 1, y + 1);
 
@@ -1612,15 +1655,15 @@ public final class TagBusEditorScreen extends Screen {
 
             if (total > first.size() || maxScroll > 0) {
                 String more = tr("preview.more", Math.max(0, total - Math.min(first.size(), start + cols * rows)));
-                g.drawString(font, more, rx + rw - font.width(more) - 4, prY + prH - 11, WorkbenchUi.MUTED, false);
+                g.drawString(font, more, rx + rw - font.width(more) - 4, prY + prH - 11, wellMuted, false);
             }
         } else
-            g.drawString(font, tr("preview.loading"), rx + 4, prY + 4, WorkbenchUi.MUTED, false);
+            g.drawString(font, tr("preview.loading"), rx + 4, prY + 4, wellMuted, false);
 
         // what the bus as a whole takes, both lists together
         if (p != null) {
             String bus = p.busAll ? tr("preview.busAll") : tr("preview.bus", p.busItems, p.busFluids);
-            g.drawString(font, WorkbenchUi.fit(font, bus, rw - 8), rx + 4, prY + prH - 11, 0x80A8B0C0, false);
+            g.drawString(font, WorkbenchUi.fit(font, bus, rw - 8), rx + 4, prY + prH - 11, wellMuted, false);
         }
     }
 
@@ -1651,22 +1694,22 @@ public final class TagBusEditorScreen extends Screen {
     }
 
     private void drawInventory(GuiGraphics g, int mx, int my) {
-        g.drawString(font, tr("inv.title"), rx, invY - 11, WorkbenchUi.TITLE, false);
-        g.fill(rx, invY, rx + rw, invY + invH, WorkbenchUi.PANEL);
-        g.renderOutline(rx, invY, rw, invH, 0x60FFFFFF);
+        g.drawString(font, tr("inv.title"), rx, invY - 11, theme.accentGold, false);
+        theme.drawInsetFrame(g, rx, invY, rw, invH, theme.wellBg);
+        int wellMuted = GuiKitTheme.ensureContrast(theme.rowMuted, theme.wellBg, 4.7);
         List<ItemStack> stacks = inventoryStacks();
         int cols = Math.max(1, (rw - 4) / 18);
         int rows = Math.max(0, (invH - 14) / 18);
 
         if (stacks.isEmpty())
-            g.drawString(font, tr("inv.empty"), rx + 4, invY + 4, WorkbenchUi.MUTED, false);
+            g.drawString(font, tr("inv.empty"), rx + 4, invY + 4, wellMuted, false);
 
         for (int i = 0; i < stacks.size() && i < cols * rows; i++) {
             int x = rx + 3 + (i % cols) * 18, y = invY + 3 + (i / cols) * 18;
             boolean over = mx >= x && mx < x + 18 && my >= y && my < y + 18;
 
             if (over)
-                g.fill(x, y, x + 18, y + 18, WorkbenchUi.HOVER);
+                g.fill(x, y, x + 18, y + 18, theme.rowHoverBg);
 
             g.renderItem(stacks.get(i), x + 1, y + 1);
 
@@ -1675,14 +1718,14 @@ public final class TagBusEditorScreen extends Screen {
         }
 
         String hint = tr(viewerRoom() > 0 ? "inv.drop" : "inv.hint");
-        g.drawString(font, WorkbenchUi.fit(font, hint, rw - 8), rx + 4, invY + invH - 11, WorkbenchUi.ID, false);
+        g.drawString(font, WorkbenchUi.fit(font, hint, rw - 8), rx + 4, invY + invH - 11, wellMuted, false);
     }
 
     private void drawStatus(GuiGraphics g) {
         int y = mainB + 6;
         String chars = tr("status.chars", field.value().length(), TagExpression.MAX_LENGTH);
         int len = field.value().length();
-        int cc = len >= TagExpression.MAX_LENGTH ? WorkbenchUi.ERROR : len > TagExpression.MAX_LENGTH * 9 / 10 ? WorkbenchUi.WARN : WorkbenchUi.MUTED;
+        int cc = len >= TagExpression.MAX_LENGTH ? theme.error : len > TagExpression.MAX_LENGTH * 9 / 10 ? theme.accentGold : theme.muted;
         g.drawString(font, chars, px + pw - font.width(chars), y, cc, false);
         int room = pw - font.width(chars) - 8;
         String msg;
@@ -1690,7 +1733,7 @@ public final class TagBusEditorScreen extends Screen {
 
         if (flash != null && Util.getMillis() < flashUntil) {
             msg = flash;
-            color = flashColor;
+            color = GuiKitTheme.ensureContrast(flashColor, theme.panelBg, 4.7);
         } else {
             Problem first = null;
 
@@ -1705,13 +1748,13 @@ public final class TagBusEditorScreen extends Screen {
                 if (problems.size() > 1)
                     msg += "  " + tr("status.more", problems.size() - 1);
 
-                color = err ? WorkbenchUi.ERROR : WorkbenchUi.WARN;
+                color = err ? theme.error : theme.accentGold;
             } else if (expr.blank()) {
                 msg = tr(list == 0 ? "status.whiteOff" : "status.blackOff");
-                color = WorkbenchUi.MUTED;
+                color = theme.muted;
             } else {
                 msg = "✔ " + tr("status.valid");
-                color = WorkbenchUi.GOOD;
+                color = theme.accentGreen;
             }
         }
 
@@ -1808,49 +1851,50 @@ public final class TagBusEditorScreen extends Screen {
         g.fill(0, 0, width, height, 0x90000000);
         int[] b = pickerBox();
         int x0 = b[0], y0 = b[1], w = b[2], h = b[3];
-        g.fill(x0, y0, x0 + w, y0 + h, BOX);
-        g.renderOutline(x0, y0, w, h, BORDER);
+        theme.drawPanel(g, x0, y0, w, h);
         Picker p = picker;
 
         if (p.stack != null && !p.stack.isEmpty())
-            g.renderItem(p.stack, x0 + 4, y0 + 4);
+            g.renderItem(p.stack, x0 + 6, y0 + 5);
         else if (p.fluid != null && !p.fluid.isEmpty())
-            drawFluid(g, p.fluid.getFluid(), x0 + 4, y0 + 4);
+            drawFluid(g, p.fluid.getFluid(), x0 + 6, y0 + 5);
 
-        g.drawString(font, WorkbenchUi.fit(font, p.name(), w - 30), x0 + 24, y0 + 4, 0xFFFFFF, false);
-        g.drawString(font, WorkbenchUi.fit(font, tr("picker.title", tr(listKey(list))), w - 30), x0 + 24, y0 + 14, WorkbenchUi.MUTED, false);
+        g.drawString(font, WorkbenchUi.fit(font, p.name(), w - 34), x0 + 26, y0 + 5, theme.text, false);
+        g.drawString(font, WorkbenchUi.fit(font, tr("picker.title", tr(listKey(list))), w - 34), x0 + 26, y0 + 15, theme.muted, false);
 
         int rows = pickerRows(b);
         int ly = y0 + 26;
+        int listH = Math.max(14, rows * 14);
+        theme.drawInsetFrame(g, x0 + 6, ly, w - 12, listH, 0xFF151822);
         p.scroll = Math.max(0, Math.min(p.scroll, p.options.size() - rows));
 
         for (int i = p.scroll; i < p.options.size() && i < p.scroll + rows; i++) {
             TagUniverse.Option o = p.options.get(i);
             int ry = ly + (i - p.scroll) * 14;
-            boolean over = mx >= x0 + 2 && mx < x0 + w - 2 && my >= ry && my < ry + 14;
+            boolean over = mx >= x0 + 6 && mx < x0 + w - 6 && my >= ry && my < ry + 14;
 
             if (over)
-                g.fill(x0 + 2, ry, x0 + w - 2, ry + 14, WorkbenchUi.HOVER);
+                g.fill(x0 + 7, ry, x0 + w - 7, ry + 14, 0xFF28344A);
             else if (i % 2 == 1)
-                g.fill(x0 + 2, ry, x0 + w - 2, ry + 14, WorkbenchUi.STRIPE);
+                g.fill(x0 + 7, ry, x0 + w - 7, ry + 14, 0xFF1C202E);
 
-            g.renderOutline(x0 + 5, ry + 3, 8, 8, 0xFFB0B8C8);
+            g.renderOutline(x0 + 9, ry + 3, 8, 8, 0xFFB0B8C8);
 
             if (p.selected[i])
-                g.fill(x0 + 7, ry + 5, x0 + 11, ry + 9, 0xFF80E080);
+                g.fill(x0 + 11, ry + 5, x0 + 15, ry + 9, 0xFF6EFF92);
 
             boolean id = (o.kinds() & (TagUniverse.KIND_ITEM_ID | TagUniverse.KIND_FLUID_ID)) != 0;
             int col = id ? C_ID : C_TAG;
             String kind = id ? tr("picker.exact") : tr("kind." + TagUniverse.kindKey(o.kinds()));
-            int pill = WorkbenchUi.tag(g, font, kind, x0 + w - 6, ry + 1, col & 0xFFFFFF);
+            int pill = WorkbenchUi.tag(g, font, kind, x0 + w - 9, ry + 1, col & 0xFFFFFF);
             String count = String.valueOf(o.count());
-            g.drawString(font, count, pill - 4 - font.width(count), ry + 3, WorkbenchUi.MUTED, false);
-            g.drawString(font, WorkbenchUi.fit(font, o.id(), pill - 10 - font.width(count) - (x0 + 18)), x0 + 18, ry + 3, col, false);
+            g.drawString(font, count, pill - 4 - font.width(count), ry + 3, 0xFF9EA6BC, false);
+            g.drawString(font, WorkbenchUi.fit(font, o.id(), pill - 10 - font.width(count) - (x0 + 22)), x0 + 22, ry + 3, col, false);
         }
 
         if (p.options.size() > rows) {
             String more = (p.scroll + 1) + "-" + Math.min(p.options.size(), p.scroll + rows) + " / " + p.options.size();
-            g.drawString(font, more, x0 + w - 6 - font.width(more), y0 + 14, WorkbenchUi.ID, false);
+            g.drawString(font, more, x0 + w - 8 - font.width(more), y0 + 15, theme.muted, false);
         }
 
         int fy = y0 + h - 22;
@@ -1864,9 +1908,10 @@ public final class TagBusEditorScreen extends Screen {
 
     private void pickerButton(GuiGraphics g, int x, int y, int w, String label, int mx, int my, boolean enabled) {
         boolean over = enabled && mx >= x && mx < x + w && my >= y && my < y + 18;
-        g.fill(x, y, x + w, y + 18, !enabled ? 0xFF202428 : over ? 0xFF3A4560 : 0xFF2A3140);
-        g.renderOutline(x, y, w, 18, over ? 0xFFFFD080 : BORDER);
-        g.drawCenteredString(font, label, x + w / 2, y + 5, enabled ? 0xFFFFFF : 0x707070);
+        theme.drawButtonBg(g, x, y, w, 18, enabled, over);
+        int col = !enabled ? theme.btnDisabledText : (over ? theme.btnHoverText : theme.btnText);
+        int yOff = theme.buttonTextYOffset(enabled, over);
+        g.drawString(font, label, x + (w - font.width(label)) / 2, y + 5 + yOff, col, false);
     }
 
     private boolean pickerClick(double mx, double my, int button) {
