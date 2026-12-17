@@ -652,6 +652,13 @@ neoForge {
             }
         }
 
+        // Dev-only AE2-texture check of the GUI kit showcase (client/dev/KitShowcaseAe2Shot). Reuses run-ward/ (AE2 + AE2 Darkmode).
+        kitAe2Shot {
+            client()
+            gameDirectory = file('run-ward')
+            systemProperty 'foxstweaks.kitAe2Shot', 'true'
+        }
+
         // Dev-only check of the settings screen's sections (client/dev/ConfigScreenCheck):
         // report and screenshots land in run-config/. No extra mods needed.
         configCheck {

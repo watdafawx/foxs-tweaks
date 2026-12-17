@@ -358,6 +358,10 @@ public class FoxsTweaks {
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.anchorTierCheck"))
             dev.watdafawx.foxstweaks.client.dev.AnchorTierCheck.install();
 
+        // Dev-only AE2 texture check of the GUI kit showcase; `build.bat runKitAe2Shot` (run-ward has AE2 and the dark pack).
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.kitAe2Shot") && ModList.get().isLoaded("ae2"))
+            dev.watdafawx.foxstweaks.client.dev.KitShowcaseAe2Shot.install();
+
         // Dev-only check of the settings screen's sections; `build.bat runConfigCheck`.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.configCheck"))
             dev.watdafawx.foxstweaks.client.dev.ConfigScreenCheck.install();

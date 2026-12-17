@@ -631,6 +631,64 @@ public final class GuiKitPreviewCheck {
             Minecraft.getInstance().setScreen(new HologramCreatorScreen(previewHoloEditor));
         }, 16);
 
+        // ==== 12. Kit component showcase: look in both themes, then drive each widget ====
+        previewScreen(beforeMode, "kit-showcase", () -> Minecraft.getInstance().setScreen(new KitShowcaseScreen()), 24);
+        if (!beforeMode) {
+            add(6, () -> {
+                setTheme(SpawnWardThemeMode.LIGHT);
+                Minecraft.getInstance().setScreen(new KitShowcaseScreen());
+            });
+            add(8, () -> {
+                var mc = Minecraft.getInstance();
+                if (!(mc.screen instanceof KitShowcaseScreen s)) {
+                    check("kit showcase opened", false, "screen=" + mc.screen);
+                    return;
+                }
+                // Switch and checkbox flip on click, and a disabled one ignores the click.
+                boolean sw = s.switchOff.isOn();
+                click(s, s.switchOff);
+                check("switch flips on click", s.switchOff.isOn() != sw, "still " + s.switchOff.isOn());
+                boolean dis = s.switchDisabled.isOn();
+                click(s, s.switchDisabled);
+                check("disabled switch ignores click", s.switchDisabled.isOn() == dis, "flipped");
+                boolean cb = s.boxOff.isChecked();
+                click(s, s.boxOff);
+                check("checkbox flips on click", s.boxOff.isChecked() != cb, "still " + s.boxOff.isChecked());
+                click(s, s.boxDisabled);
+                check("disabled checkbox ignores click", s.boxDisabled.isChecked(), "flipped");
+
+                // Handle slider: click at the right end then the left end.
+                int ty = s.trackSlider.getY() + s.trackSlider.getHeight() / 2;
+                s.mouseClicked(s.trackSlider.getX() + s.trackSlider.getWidth() - 40, ty, 0);
+                s.mouseReleased(s.trackSlider.getX() + s.trackSlider.getWidth() - 40, ty, 0);
+                int hi = s.trackSlider.value();
+                s.mouseClicked(s.trackSlider.getX() + 44, ty, 0);
+                s.mouseReleased(s.trackSlider.getX() + 44, ty, 0);
+                int lo = s.trackSlider.value();
+                check("handle slider spans its range", hi >= 95 && lo <= 5, "hi=" + hi + " lo=" + lo);
+
+                // Scrollbar: drag the thumb to the bottom, then wheel back up, both bars stay in step.
+                var bar = s.bigBar;
+                double mx = bar.getX() + bar.getWidth() / 2.0;
+                s.mouseClicked(mx, bar.getY() + 7, 0);
+                s.mouseDragged(mx, bar.getY() + bar.getHeight() + 40, 0, 0, 40);
+                s.mouseReleased(mx, bar.getY() + bar.getHeight() + 40, 0);
+                check("scrollbar drag reaches the end", bar.value() == 18 && s.listScroll == 18, "value=" + bar.value() + " list=" + s.listScroll);
+                check("small scrollbar follows", s.smallBar.value() == bar.value(), "small=" + s.smallBar.value());
+                s.mouseScrolled(mx, bar.getY() + 20, 0, 3);
+                check("wheel scrolls the bar", bar.value() == 18 - 1, "value=" + bar.value());
+
+                // Icon button and toggle button.
+                int before = s.iconClicks;
+                clickWidgetMatching(w -> w instanceof dev.watdafawx.foxstweaks.client.kit.KitIconButton);
+                check("icon button fires", s.iconClicks == before + 1, "clicks=" + s.iconClicks);
+                clickWidgetMatching(w -> w instanceof dev.watdafawx.foxstweaks.client.kit.KitToggleButton);
+                check("toggle button flips", s.toggled, "toggled=" + s.toggled);
+                checkWidgetsInBounds("kit-showcase", s);
+                mc.setScreen(null);
+            });
+        }
+
         // ---- Finish and write report ----
         add(8, () -> {
             setTheme(SpawnWardThemeMode.AUTO);
@@ -779,6 +837,13 @@ public final class GuiKitPreviewCheck {
             return false;
         var b = buttons.get(buttonIndex);
         return screen.mouseClicked(b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0, 0);
+    }
+
+    private static void click(Screen screen, AbstractWidget w) {
+        double cx = w.getX() + w.getWidth() / 2.0;
+        double cy = w.getY() + w.getHeight() / 2.0;
+        screen.mouseClicked(cx, cy, 0);
+        screen.mouseReleased(cx, cy, 0);
     }
 
     private static boolean clickWidgetMatching(Predicate<AbstractWidget> pred) {

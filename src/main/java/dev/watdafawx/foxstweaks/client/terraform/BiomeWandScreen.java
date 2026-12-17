@@ -9,6 +9,7 @@ import dev.watdafawx.foxstweaks.client.kit.KitSlider;
 import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
 import dev.watdafawx.foxstweaks.client.kit.KitToggleButton;
 import dev.watdafawx.foxstweaks.client.kit.KitValueButton;
+import dev.watdafawx.foxstweaks.client.kit.KitScrollbar;
 import dev.watdafawx.foxstweaks.terraform.BiomeWandConfig;
 import dev.watdafawx.foxstweaks.terraform.BiomeWandItem;
 import dev.watdafawx.foxstweaks.terraform.TerraformNetwork;
@@ -49,6 +50,7 @@ public final class BiomeWandScreen extends Screen {
     private KitEditBox searchBox;
     private KitThemeToggle themeBtn;
     private int scrollOffset = 0;
+    private KitScrollbar listBar;
 
     private int panelX, panelY, panelW = 374, panelH = 248;
     private int listX, listY, listW = 166, listH = 176;
@@ -85,6 +87,8 @@ public final class BiomeWandScreen extends Screen {
             refilter(s);
         });
         addRenderableWidget(searchBox);
+        listBar = addWidget(new KitScrollbar(this::currentTheme, listX + listW - KitScrollbar.SMALL_W, listY + 1, listH - 2,
+                true, v -> scrollOffset = v));
         refilter(prevSearch);
 
         int rx = panelX + 190;
@@ -316,7 +320,7 @@ public final class BiomeWandScreen extends Screen {
         int maxScroll = Math.max(0, filtered.size() - visible);
         scrollOffset = Mth.clamp(scrollOffset, 0, maxScroll);
         boolean hasScroll = maxScroll > 0;
-        int rowW = listW - (hasScroll ? 7 : 2);
+        int rowW = listW - (hasScroll ? 8 : 2);
 
         g.enableScissor(listX + 1, listY + 1, listX + listW - 1, listY + listH - 1);
         for (int i = 0; i < visible && (scrollOffset + i) < filtered.size(); i++) {
@@ -343,8 +347,11 @@ public final class BiomeWandScreen extends Screen {
         }
         g.disableScissor();
 
+        listBar.visible = hasScroll;
         if (hasScroll) {
-            theme.drawScrollbar(g, listX + listW - 5, listY + 2, 4, listH - 4, scrollOffset, maxScroll, visible, filtered.size());
+            listBar.setRange(0, maxScroll, 2);
+            listBar.setValue(scrollOffset);
+            listBar.render(g, mouseX, mouseY, 0f);
         }
 
         // Legend under list
@@ -372,7 +379,7 @@ public final class BiomeWandScreen extends Screen {
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         int visible = listH / ROW_H;
         boolean hasScroll = filtered.size() > visible;
-        int clickRight = listX + listW - (hasScroll ? 6 : 1);
+        int clickRight = listX + listW - (hasScroll ? 7 : 1);
         if (button == 0 && mouseX >= listX + 1 && mouseX < clickRight && mouseY >= listY && mouseY < listY + listH) {
             int row = (int) ((mouseY - listY) / ROW_H);
             int idx = scrollOffset + row;

@@ -3,6 +3,7 @@ package dev.watdafawx.foxstweaks.client.perf;
 import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
 import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
 import dev.watdafawx.foxstweaks.client.kit.KitButton;
+import dev.watdafawx.foxstweaks.client.kit.KitScrollbar;
 import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
@@ -35,6 +36,7 @@ public final class FpsReportScreen extends Screen {
     private int selected;
     private int memberSel;
     private int scroll;
+    private KitScrollbar listBar;
 
     private int left, top, bottom, panelW, listW, detailX, detailW, listTop, headerH;
     private int memberListTop = Integer.MAX_VALUE;
@@ -73,6 +75,9 @@ public final class FpsReportScreen extends Screen {
         headerH = 52;
         int tabY = top + headerH;
         listTop = tabY + 22;
+
+        listBar = addWidget(new KitScrollbar(this::currentTheme, left + listW - KitScrollbar.SMALL_W, listTop + 1,
+                Math.max(ROW_H, bottom - listTop) - 2, true, v -> scroll = v));
 
         typeTab = new KitButton(this::currentTheme, left, tabY, 76, 18, Component.literal("By type"), b -> setTab(0));
         typeTab.setTooltip(Tooltip.create(Component.literal(
@@ -263,7 +268,7 @@ public final class FpsReportScreen extends Screen {
 
         double maxUs = rows.isEmpty() ? 1.0 : Math.max(1.0, rows.get(0).us());
         boolean hasScroll = rows.size() > visible;
-        int rowW = listW - (hasScroll ? 6 : 2);
+        int rowW = listW - (hasScroll ? 8 : 2);
         gg.enableScissor(left + 1, listTop + 1, left + listW - 1, listTop + listH - 1);
         for (int i = 0; i < visible && scroll + i < rows.size(); i++) {
             int idx = scroll + i;
@@ -294,9 +299,11 @@ public final class FpsReportScreen extends Screen {
         }
         gg.disableScissor();
 
+        listBar.visible = hasScroll;
         if (hasScroll) {
-            theme.drawScrollbar(gg, left + listW - 5, listTop + 2, 4, listH - 4,
-                    scroll, Math.max(1, rows.size() - visible), visible, rows.size());
+            listBar.setRange(0, rows.size() - visible, 2);
+            listBar.setValue(scroll);
+            listBar.render(gg, mouseX, mouseY, 0f);
         }
 
         drawDetail(gg, mouseX, mouseY);

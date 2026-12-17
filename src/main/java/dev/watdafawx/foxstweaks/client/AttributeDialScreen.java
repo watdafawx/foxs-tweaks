@@ -13,6 +13,7 @@ import dev.watdafawx.foxstweaks.attribute.AttributeDialNetwork;
 import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
 import dev.watdafawx.foxstweaks.client.kit.KitButton;
 import dev.watdafawx.foxstweaks.client.kit.KitEditBox;
+import dev.watdafawx.foxstweaks.client.kit.KitScrollbar;
 import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
 import dev.watdafawx.foxstweaks.client.kit.KitToggleButton;
 import net.minecraft.ChatFormatting;
@@ -56,6 +57,7 @@ public class AttributeDialScreen extends Screen {
 
     private @Nullable ResourceLocation selected;
     private int scroll;
+    private KitScrollbar listBar;
     private int lastVersion = -1;
 
     private boolean dragging;
@@ -99,6 +101,10 @@ public class AttributeDialScreen extends Screen {
         search.setResponder(text -> applyFilter());
         addRenderableWidget(search);
         setInitialFocus(search);
+
+        // Draggable AE2 scroller on the list's right edge; drawn from renderList (after the rows), so input-only here.
+        listBar = addWidget(new KitScrollbar(this::currentTheme, listX + listW - KitScrollbar.SMALL_W, listTop + 1, listBottom - listTop - 2,
+                true, v -> scroll = v));
 
         filterButton = addRenderableWidget(new KitToggleButton(
                 this::currentTheme,
@@ -433,8 +439,11 @@ public class AttributeDialScreen extends Screen {
             g.drawWordWrap(font, none, listX + 6, listTop + 8, listW - 12, msgCol);
         }
 
+        listBar.visible = hasScroll;
         if (hasScroll) {
-            theme.drawScrollbar(g, listX + listW - 6, listTop + 2, 4, wellH - 4, scroll, maxScroll(), visible, shown.size());
+            listBar.setRange(0, maxScroll(), 1);
+            listBar.setValue(scroll);
+            listBar.render(g, mouseX, mouseY, 0f);
         }
     }
 

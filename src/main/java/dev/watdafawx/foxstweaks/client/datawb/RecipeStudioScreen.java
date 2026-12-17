@@ -22,6 +22,7 @@ import com.mojang.serialization.JsonOps;
 import dev.watdafawx.foxstweaks.client.DataWorkbenchNames;
 import dev.watdafawx.foxstweaks.client.DataWorkbenchScreen;
 import dev.watdafawx.foxstweaks.client.WorkbenchLook;
+import dev.watdafawx.foxstweaks.client.kit.KitSprites;
 import dev.watdafawx.foxstweaks.client.WorkbenchUi;
 import dev.watdafawx.foxstweaks.client.kit.KitEditBox;
 import dev.watdafawx.foxstweaks.client.datawb.ItemPickerScreen.Choice;
@@ -662,9 +663,10 @@ public final class RecipeStudioScreen extends StudioScreen {
     }
 
     private void slotBox(GuiGraphics g, int x, int y, boolean hover) {
-        g.fill(x, y, x + 18, y + 18, 0xFF373737);
-        g.fill(x + 1, y + 1, x + 18, y + 18, 0xFFFFFFFF);
-        g.fill(x + 1, y + 1, x + 17, y + 17, hover ? 0xFFA8A8C8 : 0xFF8B8B8B);
+        // The kit's slot cell (AE2's own on AE2), so the grid matches the rest of the screen in light and dark.
+        KitSprites.drawSlot(g, WorkbenchLook.theme(), x, y);
+        if (hover)
+            g.fill(x + 1, y + 1, x + 17, y + 17, 0x5588C4FF);
     }
 
     private List<Component> tip(Cell c) {

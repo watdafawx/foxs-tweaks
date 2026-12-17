@@ -440,6 +440,12 @@ public final class GuiKitTheme {
         int knobY = y + (h - knobH) * scroll / maxScroll;
         gg.fill(x, y, x + w, y + h, scrollTrack);
         gg.fill(x, knobY, x + w, knobY + knobH, scrollThumb);
+        if (w >= 3) {
+            // AE2's scroller reads as a raised key: lit top and left edge, dark bottom edge.
+            gg.fill(x, knobY, x + w, knobY + 1, dark ? 0xFF8F98B4 : 0xFFF2F2F2);
+            gg.fill(x, knobY, x + 1, knobY + knobH, dark ? 0xFF8F98B4 : 0xFFF2F2F2);
+            gg.fill(x, knobY + knobH - 1, x + w, knobY + knobH, dark ? 0xFF2A3042 : 0xFF2E3246);
+        }
     }
 
     /** Draws text clipped to {@code [minX, maxX]}, smoothly panning horizontally if it overflows. */
