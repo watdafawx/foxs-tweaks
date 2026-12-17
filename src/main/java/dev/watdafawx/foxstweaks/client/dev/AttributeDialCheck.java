@@ -130,6 +130,33 @@ public final class AttributeDialCheck {
             dev.watdafawx.foxstweaks.ClientConfig.SPAWN_WARD_THEME.set(dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode.AUTO);
             dev.watdafawx.foxstweaks.ClientConfig.SPAWN_WARD_THEME.save();
         });
+        // Cog shortcuts: Ctrl flips light/dark, Shift steps the GUI scale (Game -> Auto), no popover involved.
+        STEPS.add(mc -> {
+            var s = dial(mc);
+            s.devDisplay().popover.close();
+            var tipLines = s.devDisplay().devTrigger().getTooltip().toCharSequence(mc);
+            check("cog tooltip lists title, Ctrl and Shift shortcuts", tipLines.size() == 3, String.valueOf(tipLines.size()));
+            boolean dark = dev.watdafawx.foxstweaks.client.kit.GuiKitTheme.load().dark;
+            s.devDisplay().devPress(true, false);
+            check("Ctrl+click on the cog flips light/dark", dev.watdafawx.foxstweaks.client.kit.GuiKitTheme.load().dark != dark, "dark still " + dark);
+            check("Ctrl+click does not open the popover", !s.devDisplay().popover.isOpen(), "open");
+            s.devDisplay().devPress(true, false);
+            check("Ctrl+click again flips back", dev.watdafawx.foxstweaks.client.kit.GuiKitTheme.load().dark == dark, "dark " + dev.watdafawx.foxstweaks.client.kit.GuiKitTheme.load().dark);
+            check("scale starts at Game", dev.watdafawx.foxstweaks.client.kit.KitScalePrefs.get("attribute_dial") == 0, String.valueOf(dev.watdafawx.foxstweaks.client.kit.KitScalePrefs.get("attribute_dial")));
+            s.devDisplay().devPress(false, true);
+        });
+        STEPS.add(mc -> {
+            check("Shift+click steps Game -> Auto", dev.watdafawx.foxstweaks.client.kit.KitScalePrefs.get("attribute_dial") == -1,
+                    String.valueOf(dev.watdafawx.foxstweaks.client.kit.KitScalePrefs.get("attribute_dial")));
+            dial(mc).devDisplay().devPress(false, true);
+        });
+        STEPS.add(mc -> {
+            check("Shift+click steps Auto -> 1x", dev.watdafawx.foxstweaks.client.kit.KitScalePrefs.get("attribute_dial") == 1,
+                    String.valueOf(dev.watdafawx.foxstweaks.client.kit.KitScalePrefs.get("attribute_dial")));
+            dial(mc).devDisplay().devSetScaleStep(0);
+            dev.watdafawx.foxstweaks.ClientConfig.SPAWN_WARD_THEME.set(dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode.AUTO);
+            dev.watdafawx.foxstweaks.ClientConfig.SPAWN_WARD_THEME.save();
+        });
         STEPS.add(mc -> {
             var s = dial(mc);
             check("scale back to the game scale", (int) mc.getWindow().getGuiScale() == mc.options.guiScale().get() || mc.options.guiScale().get() == 0,

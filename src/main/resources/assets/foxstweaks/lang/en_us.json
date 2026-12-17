@@ -75,6 +75,8 @@
   "foxstweaks.dial.none": "No attributes match",
   "foxstweaks.display.title": "Display",
   "foxstweaks.display.tip": "Display: theme and screen size",
+  "foxstweaks.display.tip.ctrl": "Ctrl+click: switch light / dark",
+  "foxstweaks.display.tip.shift": "Shift+click: next GUI scale",
   "foxstweaks.display.theme": "Theme",
   "foxstweaks.display.theme.light": "Light",
   "foxstweaks.display.theme.dark": "Dark",

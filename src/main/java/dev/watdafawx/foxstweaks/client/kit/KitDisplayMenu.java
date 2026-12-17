@@ -14,14 +14,14 @@ import net.minecraft.network.chat.Component;
  * One cog button that opens a {@link KitPopover} with the two "how does this screen look" settings: the theme (Auto / Light /
  * Dark) and the screen's GUI scale (Game, Auto, 1x ... Nx). Replaces a theme icon and a scale button side by side.
  *
- * <p>Glue for the host screen, on top of {@link KitPopover}'s own:
+ * <p>Host screen: build it in {@code init()} and add the trigger where the old theme icon was; the popover itself is drawn
+ * and fed input by {@link KitPopovers}, so nothing else is needed. The screen supplies {@code onTheme} (save the mode, reload its
+ * theme, restyle) and a {@link KitScaleBinding}; a screen without a scale of its own of its kind also implements {@link KitScaled}.
  * <pre>{@code
- * // init(), before any other widget is added
- * display = new KitDisplayMenu(this, this::currentTheme, this::setThemeMode);
- * addWidget(display.popover);
- * ...
- * addRenderableWidget(display.trigger(x, y));    // where the old theme icon was
+ * display = new KitDisplayMenu(this, this::currentTheme, this::setThemeMode, binding);
+ * addRenderableWidget(display.trigger(x, y));
  * }</pre>
+ * Plain click opens the popover, Ctrl+click flips light/dark at once, Shift+click steps to the next GUI scale; the hover tooltip says so.
  * The scale is applied when the slider is released, not while it moves: a new scale re-lays the screen out, which would drop the
  * drag. The screen is rebuilt by that, so the popover is reopened on the new layout.
  */
@@ -99,7 +99,11 @@ public final class KitDisplayMenu {
     public KitIconButton trigger(int x, int y, int size) {
         built++;
         trigger = new KitIconButton(theme, x, y, size, KitSprites.Icon.SETTINGS, Component.translatable("foxstweaks.display.tip"),
-                b -> popover.toggle(b, KitPopover.Side.BELOW, screen.width, screen.height));
+                b -> press(Screen.hasControlDown(), Screen.hasShiftDown()));
+        // The shortcuts go in the hover tooltip; the button's own message stays the short title (narration, screen readers).
+        trigger.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("foxstweaks.display.tip")
+                .append("\n").append(Component.translatable("foxstweaks.display.tip.ctrl"))
+                .append("\n").append(Component.translatable("foxstweaks.display.tip.shift"))));
         if (reopen) {
             reopen = false;
             popover.open(trigger, KitPopover.Side.BELOW, screen.width, screen.height);
@@ -127,6 +131,20 @@ public final class KitDisplayMenu {
             int textY = getY() + (height - 7) / 2 + yOff;
             KitSprites.drawIcon(gg, t, icon, startX, getY() + (height - 16) / 2 + yOff, color);
             GuiKitTheme.drawClippedText(gg, font, msg, startX + iconW + gap, getX() + width - 3, textY, color, t.btnShadow);
+        }
+    }
+
+    /** Plain press opens the popover; Ctrl flips light/dark at once; Shift steps to the next GUI scale. */
+    private void press(boolean ctrl, boolean shift) {
+        if (ctrl) {
+            onTheme.accept(theme.get().dark ? SpawnWardThemeMode.LIGHT : SpawnWardThemeMode.DARK);
+        } else if (shift) {
+            int steps = 1 + Math.min(binding.maxScale(), HologramEditorScale.windowMax());
+            int next = indexOf(binding.get(), steps - 1) >= steps ? 0 : indexOf(binding.get(), steps - 1) + 1;
+            scale.setValue(next);
+            commitScale(next);
+        } else {
+            popover.toggle(trigger, KitPopover.Side.BELOW, screen.width, screen.height);
         }
     }
 
@@ -170,6 +188,11 @@ public final class KitDisplayMenu {
     private static final int MAX_STEPS = 8;
 
     // ---- hooks for dev checks ----
+
+    /** A press of the cog with the given modifiers held, through the same handler a click reaches. */
+    public void devPress(boolean ctrl, boolean shift) {
+        press(ctrl, shift);
+    }
 
     public String devScaleLabel() {
         return stepLabel(scale.value());

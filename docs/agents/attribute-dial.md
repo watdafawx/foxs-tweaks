@@ -38,6 +38,7 @@ Rules that are easy to break:
   (scrolled into view once the table arrives; if its mod is gone it falls back to the first row), both filters and the
   bookmarks. The prefs live in memory and are written to the config in `removed()`, so every way out of the screen saves.
   Search text and scroll are not remembered. The star glyph is `KitSprites.Icon.STAR` (mask only, no AE2 cell).
+- **Display popover.** The cog in the top-right corner (`KitDisplayMenu`) holds the theme (Light / Dark) and the dial's own GUI scale (`KitScaleBinding.forScreen("attribute_dial", 600, 320)`, `implements KitScaled`). Ctrl+click flips light/dark, Shift+click steps the scale.
 - The inventory button only attaches to `InventoryScreen` (survival). Creative's inventory is a different screen and
   has no button; the key works there.
 - Not covered: effects that are not attributes (many affix procs, enchantment/potion effects), per-source dials
