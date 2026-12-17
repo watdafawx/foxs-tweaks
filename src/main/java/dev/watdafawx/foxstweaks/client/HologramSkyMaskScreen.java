@@ -11,7 +11,7 @@ import java.util.BitSet;
 import java.util.Deque;
 import java.util.function.Consumer;
 
-final class HologramSkyMaskScreen extends Screen {
+public final class HologramSkyMaskScreen extends Screen {
     private static final int SIZE = HologramSkyMask.SIZE;
     private final Screen parent;
     private final Consumer<String> apply;
@@ -23,7 +23,7 @@ final class HologramSkyMaskScreen extends Screen {
     private int stroke = -1;
     private int lastX, lastY;
 
-    HologramSkyMaskScreen(Screen parent, String mask, float aspect, Consumer<String> apply) {
+    public HologramSkyMaskScreen(Screen parent, String mask, float aspect, Consumer<String> apply) {
         super(Component.literal("Skybox mask"));
         this.parent = parent;
         this.apply = apply;

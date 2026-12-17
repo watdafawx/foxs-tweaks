@@ -1,5 +1,6 @@
 package dev.watdafawx.foxstweaks.client.dev;
 
+import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
 import dev.watdafawx.foxstweaks.ClientConfig;
 import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
@@ -9,15 +10,40 @@ import dev.watdafawx.foxstweaks.anchor.SpawnDummyEvents;
 import dev.watdafawx.foxstweaks.attribute.AttributeDial;
 import dev.watdafawx.foxstweaks.client.AttributeDialClient;
 import dev.watdafawx.foxstweaks.client.AttributeDialScreen;
+import dev.watdafawx.foxstweaks.client.DataWorkbenchScreen;
+import dev.watdafawx.foxstweaks.client.EntityMonitorScreen;
+import dev.watdafawx.foxstweaks.client.HologramAssetScreen;
+import dev.watdafawx.foxstweaks.client.HologramAudioScreen;
+import dev.watdafawx.foxstweaks.client.HologramAudioSettingsScreen;
+import dev.watdafawx.foxstweaks.client.HologramCreatorScreen;
+import dev.watdafawx.foxstweaks.client.HologramNearbyScreen;
+import dev.watdafawx.foxstweaks.client.HologramPickerScreen;
+import dev.watdafawx.foxstweaks.client.HologramScreen;
+import dev.watdafawx.foxstweaks.client.HologramSkyMaskScreen;
+import dev.watdafawx.foxstweaks.client.HologramTrimScreen;
+import dev.watdafawx.foxstweaks.client.PerfOverlayScreen;
 import dev.watdafawx.foxstweaks.client.SpawnAnchorScreen;
 import dev.watdafawx.foxstweaks.client.ToggleScreen;
+import dev.watdafawx.foxstweaks.client.asset.HologramAssetFit;
+import dev.watdafawx.foxstweaks.client.asset.HologramAssetImport;
+import dev.watdafawx.foxstweaks.client.datawb.RecipeStudioScreen;
+import dev.watdafawx.foxstweaks.client.perf.FpsProfiler;
+import dev.watdafawx.foxstweaks.client.perf.FpsReportScreen;
+import dev.watdafawx.foxstweaks.client.tagbus.TagBusEditorScreen;
+import dev.watdafawx.foxstweaks.client.tagbus.TagBusScreenAccess;
 import dev.watdafawx.foxstweaks.client.terraform.BiomeWandScreen;
 import dev.watdafawx.foxstweaks.client.terraform.FlattenWandScreen;
 import dev.watdafawx.foxstweaks.enchant.EnchantToggle;
+import dev.watdafawx.foxstweaks.hologram.HologramAudioMod;
+import dev.watdafawx.foxstweaks.hologram.HologramOpenPayload;
+import dev.watdafawx.foxstweaks.hologram.HologramSpec;
+import dev.watdafawx.foxstweaks.hologram.Holograms;
+import dev.watdafawx.foxstweaks.hologram.asset.AssetLimits;
 import dev.watdafawx.foxstweaks.terraform.BiomeWandConfig;
 import dev.watdafawx.foxstweaks.terraform.BiomeWandItem;
 import dev.watdafawx.foxstweaks.terraform.FlattenWandConfig;
 import dev.watdafawx.foxstweaks.terraform.FlattenWandItem;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -56,6 +82,8 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.slf4j.Logger;
 
+import java.awt.Color;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -94,6 +122,9 @@ public final class GuiKitPreviewCheck {
     private static int nextAt;
     private static int index;
     private static int anchorDummyId;
+    private static HologramSpec previewHologram;
+    private static HologramScreen previewHoloEditor;
+    private static DataWorkbenchScreen previewWorkbench;
 
     public static void install() {
         NeoForge.EVENT_BUS.addListener(GuiKitPreviewCheck::onTick);
@@ -167,8 +198,31 @@ public final class GuiKitPreviewCheck {
                 helm.enchant(reg.getOrThrow(Enchantments.AQUA_AFFINITY), 1);
                 p.setItemSlot(EquipmentSlot.HEAD, helm);
 
+                // 4) World state for Tick Monitor, FPS Report and Hologram screens
+                for (int i = 0; i < 16; i++) {
+                    level.setBlockAndUpdate(new BlockPos(-4 + (i % 8) * 2, -60, 10 + (i / 8) * 2), Blocks.CHEST.defaultBlockState());
+                    level.setBlockAndUpdate(new BlockPos(-4 + (i % 8) * 2, -60, 14 + (i / 8) * 2), Blocks.HOPPER.defaultBlockState());
+                }
+                for (int i = 0; i < 4; i++) {
+                    var pig = EntityType.PIG.create(level);
+                    if (pig != null) {
+                        pig.moveTo(-2.5 + i * 2.0, -60.0, 9.5, 0f, 0f);
+                        level.addFreshEntity(pig);
+                    }
+                }
+                p.server.getCommands().performPrefixedCommand(
+                        p.createCommandSourceStack().withPermission(4),
+                        "foxstweaks hologram add minecraft:amethyst_block");
+                p.server.getCommands().performPrefixedCommand(
+                        p.createCommandSourceStack().withPermission(4),
+                        "foxstweaks hologram add minecraft:diamond_block");
+                var holos = Holograms.list(level);
+                if (!holos.isEmpty())
+                    previewHologram = holos.get(0);
+
                 return dummy.getId();
             });
+            FpsProfiler.start(1, false);
         });
 
         // ==== 1. AttributeDialScreen ====
@@ -506,8 +560,81 @@ public final class GuiKitPreviewCheck {
             });
         }
 
+        // ==== 6. EntityMonitorScreen (Item 1) ====
+        previewScreen(beforeMode, "entity-monitor",
+                () -> Minecraft.getInstance().setScreen(new EntityMonitorScreen(null, 0)), 22);
+
+        // ==== 7. FpsReportScreen & PerfOverlayScreen (Item 2) ====
+        previewScreen(beforeMode, "fps-report",
+                () -> Minecraft.getInstance().setScreen(new FpsReportScreen()), 12);
+        previewScreen(beforeMode, "perf-overlay",
+                () -> Minecraft.getInstance().setScreen(new PerfOverlayScreen(null)), 12);
+
+        // ==== 8. TagBusEditorScreen (Item 4) ====
+        previewScreen(beforeMode, "tag-bus-editor",
+                () -> Minecraft.getInstance().setScreen(new TagBusEditorScreen(null, fakeTagBus())), 14);
+
+        // ==== 9. Small Hologram screens (Item 5) ====
+        previewScreen(beforeMode, "hologram-audio", () -> {
+            ensureHoloEditor();
+            List<HologramAudioMod> mods = new ArrayList<>();
+            mods.add(new HologramAudioMod(
+                    HologramAudioMod.Param.SCALE,
+                    HologramAudioMod.Source.MUSIC,
+                    HologramAudioMod.Signal.BASS,
+                    0.45F, 1.0F, 0.05F, 0.25F, 0.0F, Float.NaN, Float.NaN));
+            Minecraft.getInstance().setScreen(new HologramAudioScreen(
+                    null, previewHoloEditor, "Amethyst Block",
+                    () -> mods, next -> { mods.clear(); mods.addAll(next); },
+                    List.of(HologramAudioMod.Param.SCALE, HologramAudioMod.Param.BRIGHT, HologramAudioMod.Param.HUE),
+                    HologramAudioMod.Param.SCALE, 1.0F, null));
+        }, 12);
+        previewScreen(beforeMode, "hologram-audio-settings",
+                () -> Minecraft.getInstance().setScreen(new HologramAudioSettingsScreen(null)), 12);
+        previewScreen(beforeMode, "hologram-nearby",
+                () -> Minecraft.getInstance().setScreen(new HologramNearbyScreen()), 14);
+        previewScreen(beforeMode, "hologram-sky-mask",
+                () -> Minecraft.getInstance().setScreen(new HologramSkyMaskScreen(null, "", 1.5F, s -> {})), 12);
+        previewScreen(beforeMode, "hologram-trim",
+                () -> Minecraft.getInstance().setScreen(new HologramTrimScreen(fakeTrimRequest(), null, null)), 12);
+
+        // ==== 10. DataWorkbenchScreen & RecipeStudioScreen (Item 6) ====
+        previewScreen(beforeMode, "data-workbench", () -> {
+            previewWorkbench = new DataWorkbenchScreen(new ItemStack(Items.DIAMOND_SWORD), null);
+            Minecraft.getInstance().setScreen(previewWorkbench);
+        }, 16);
+        previewScreen(beforeMode, "recipe-studio", () -> {
+            if (previewWorkbench == null)
+                previewWorkbench = new DataWorkbenchScreen(new ItemStack(Items.DIAMOND_SWORD), null);
+            var recipe = JsonParser.parseString(
+                    "{\"type\":\"minecraft:crafting_shaped\",\"pattern\":[\" # \",\" # \",\" | \"],"
+                            + "\"key\":{\"#\":{\"item\":\"minecraft:diamond\"},\"|\":{\"item\":\"minecraft:stick\"}},"
+                            + "\"result\":{\"id\":\"minecraft:diamond_sword\",\"count\":1}}").getAsJsonObject();
+            Minecraft.getInstance().setScreen(new RecipeStudioScreen(previewWorkbench, "minecraft:diamond_sword", recipe));
+        }, 14);
+
+        // ==== 11. Main Hologram screens (Item 7) ====
+        previewScreen(beforeMode, "hologram-screen", () -> {
+            ensureHoloEditor();
+            Minecraft.getInstance().setScreen(previewHoloEditor);
+        }, 14);
+        previewScreen(beforeMode, "hologram-picker", () -> {
+            ensureHoloEditor();
+            Minecraft.getInstance().setScreen(new HologramPickerScreen(previewHoloEditor, HologramScreen.PICK_BLOCKS, null));
+        }, 16);
+        previewScreen(beforeMode, "hologram-asset", () -> {
+            ensureHoloEditor();
+            Minecraft.getInstance().setScreen(new HologramAssetScreen(previewHoloEditor, null, ""));
+        }, 14);
+        previewScreen(beforeMode, "hologram-creator", () -> {
+            ensureHoloEditor();
+            Minecraft.getInstance().setScreen(new HologramCreatorScreen(previewHoloEditor));
+        }, 16);
+
         // ---- Finish and write report ----
         add(8, () -> {
+            setTheme(SpawnWardThemeMode.AUTO);
+            Minecraft.getInstance().setScreen(null);
             log("done: " + (failures == 0 ? "ALL PASS" : failures + " FAILURE(S)"));
             try {
                 Files.write(Minecraft.getInstance().gameDirectory.toPath().resolve("foxstweaks-guikit-check.txt"), REPORT);
@@ -516,6 +643,98 @@ public final class GuiKitPreviewCheck {
             }
             Minecraft.getInstance().stop();
         });
+    }
+
+    private static void previewScreen(boolean beforeMode, String slug, Runnable open, int settleTicks) {
+        if (beforeMode) {
+            add(8, open);
+            add(settleTicks, () -> {
+                var mc = Minecraft.getInstance();
+                check(slug + " opened", mc.screen != null, "screen is null");
+                shot(slug + "-before.png");
+                mc.setScreen(null);
+            });
+        } else {
+            add(8, () -> {
+                setTheme(SpawnWardThemeMode.LIGHT);
+                open.run();
+            });
+            add(settleTicks, () -> {
+                var mc = Minecraft.getInstance();
+                check(slug + " opened (LIGHT)", mc.screen != null, "screen is null");
+                checkWidgetsInBounds(slug + " LIGHT", mc.screen);
+                shot(slug + "-after-light.png");
+                setTheme(SpawnWardThemeMode.DARK);
+                open.run();
+            });
+            add(settleTicks, () -> {
+                var mc = Minecraft.getInstance();
+                check(slug + " opened (DARK)", mc.screen != null, "screen is null");
+                checkWidgetsInBounds(slug + " DARK", mc.screen);
+                shot(slug + "-after-dark.png");
+                mc.setScreen(null);
+            });
+        }
+    }
+
+    private static void ensureHoloEditor() {
+        if (previewHologram == null) {
+            previewHologram = onServer(p -> {
+                var list = Holograms.list(p.serverLevel());
+                return list.isEmpty() ? null : list.get(0);
+            });
+        }
+        if (previewHologram != null) {
+            previewHoloEditor = new HologramScreen(new HologramOpenPayload(previewHologram, 64, false));
+        }
+    }
+
+    private static TagBusScreenAccess fakeTagBus() {
+        final String[] white = { "c:ingots/iron & !c:nuggets | minecraft:logs" };
+        final String[] black = { "c:dusts/redstone" };
+        return new TagBusScreenAccess() {
+            @Override
+            public String foxstweaks$filter(boolean w) {
+                return w ? white[0] : black[0];
+            }
+
+            @Override
+            public void foxstweaks$setFilter(boolean w, String text) {
+                if (w)
+                    white[0] = text;
+                else
+                    black[0] = text;
+            }
+
+            @Override
+            public boolean foxstweaks$exportBus() {
+                return false;
+            }
+        };
+    }
+
+    private static HologramAssetImport.TrimRequest fakeTrimRequest() {
+        List<BufferedImage> frames = new ArrayList<>();
+        List<Integer> delays = new ArrayList<>();
+        Color[] cols = { new Color(46, 134, 222), new Color(16, 172, 132), new Color(238, 82, 83) };
+        for (int i = 0; i < 12; i++) {
+            BufferedImage img = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+            var g = img.createGraphics();
+            g.setColor(cols[i / 4]);
+            g.fillRect(0, 0, 64, 64);
+            g.setColor(Color.WHITE);
+            g.fillRect(8 + i * 3, 24, 16, 16);
+            g.dispose();
+            frames.add(img);
+            delays.add(1000);
+        }
+        var anim = new HologramAssetFit.DecodedAnimation(frames, delays, 64, 64, 12_000, false);
+        return new HologramAssetImport.TrimRequest(
+                "preview_clip.gif", "clips", new byte[0], false, anim, 12_000,
+                AssetLimits.current(), new dev.watdafawx.foxstweaks.client.asset.HologramAssets.UploadListener() {
+                    @Override public void progress(int percent, String stage) {}
+                    @Override public void done(boolean ok, String message) {}
+                });
     }
 
     private static void setTheme(SpawnWardThemeMode mode) {
