@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.136.1
+
+- **Screen text and alignment fixes.** Text in search boxes, hints and centred messages no longer has a dark drop shadow on light panels (Hologram picker, Creator, Asset screen and the Data Workbench panels). The Hologram Asset screen's search and path fields now use the same themed field as the rest. Button text is centred on the lit face of Applied Energistics 2's buttons in every screen (it sat 1 px low), and the same goes for the AE2 icons, the Toggle label and its ON/OFF pill (inset matches the label). Scrollbar tracks lose a stray light pixel in their top-right corner. The padlock icon no longer shows dots, and the button rail in the shared GUI kit now goes on a panel's left edge as AE2 draws it.
+
 ## 1.136.0
 
 - **One look for the mod's screens.** Attribute Dial, Mob & Chunk Loader, the enchant/affix toggle overlay, the Terrain Flattener and Biome Changer wands, Tick Monitor, FPS report and its overlay, Large Toolbox, Tag bus editor, Data Workbench (all tabs) and Recipe Studio, and the Hologram screens (the small ones, the editor, the Creator and the block picker) now use the Spawn Ward's Applied Energistics 2 look: AE2's own textures (and the AE2 Dark Mode pack) when AE2 is installed, an original light or dark skin when it is not. Each has the light/dark button and its own scale setting; the Creator has Editor > Theme. Text is checked for readable contrast against the surface it sits on. The Creator's toolbar, side rail and thin lines follow the theme in light mode too.
