@@ -107,6 +107,41 @@ public final class AttributeDialCheck {
             check("no match -> empty list", s.devShown().isEmpty(), s.devShown().toString());
             s.devSearch("interaction");
         });
+        // Display popover: the cog opens it, Dark restyles in place, the scale slider rebuilds the screen and the popover comes back.
+        STEPS.add(mc -> {
+            var s = dial(mc);
+            var cog = s.devDisplay().devTrigger();
+            click(s, cog.getX() + cog.getWidth() / 2.0, cog.getY() + cog.getHeight() / 2.0);
+            check("cog opens the display popover", s.devDisplay().popover.isOpen(), "closed");
+            var dark = s.devDisplay().devThemeButtons().get(1);
+            click(s, dark.getX() + dark.getWidth() / 2.0, dark.getY() + dark.getHeight() / 2.0);
+            check("Dark button saves the DARK theme", dev.watdafawx.foxstweaks.ClientConfig.SPAWN_WARD_THEME.get() == dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode.DARK,
+                    String.valueOf(dev.watdafawx.foxstweaks.ClientConfig.SPAWN_WARD_THEME.get()));
+            check("popover stays open after a theme press", s.devDisplay().popover.isOpen(), "closed");
+            s.devDisplay().devSetScaleStep(3);
+        });
+        STEPS.add(mc -> {
+            var s = dial(mc);
+            check("scale slider pinned the dial to 2x", (int) mc.getWindow().getGuiScale() == 2, "scale " + mc.getWindow().getGuiScale());
+            check("popover reopened on the rebuilt dial", s.devDisplay().popover.isOpen(), "closed");
+            check("search text survived the rebuild", s.devShown().size() > 0 && s.devShown().contains(REACH), s.devShown().toString());
+            shot("dial-2b-scale2-popover");
+            s.devDisplay().devSetScaleStep(0);
+            dev.watdafawx.foxstweaks.ClientConfig.SPAWN_WARD_THEME.set(dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode.AUTO);
+            dev.watdafawx.foxstweaks.ClientConfig.SPAWN_WARD_THEME.save();
+        });
+        STEPS.add(mc -> {
+            var s = dial(mc);
+            check("scale back to the game scale", (int) mc.getWindow().getGuiScale() == mc.options.guiScale().get() || mc.options.guiScale().get() == 0,
+                    "scale " + mc.getWindow().getGuiScale() + " option " + mc.options.guiScale().get());
+            s.devDisplay().popover.close();
+            s.onClose();
+            mc.setScreen(new AttributeDialScreen(null));
+        });
+        STEPS.add(mc -> {
+            var s = dial(mc);
+            s.devSearch("interaction");
+        });
         STEPS.add(mc -> {
             var s = dial(mc);
             shot("dial-2-search");
@@ -310,8 +345,7 @@ public final class AttributeDialCheck {
     }
 
     private static void click(Screen screen, double x, double y) {
-        screen.mouseClicked(x, y, 0);
-        screen.mouseReleased(x, y, 0);
+        dev.watdafawx.foxstweaks.client.kit.KitPopovers.click(screen, x, y);
     }
 
     private static void clickChip(Minecraft mc, int chip) {

@@ -26,7 +26,6 @@ import net.minecraft.network.chat.Component;
  * drag. The screen is rebuilt by that, so the popover is reopened on the new layout.
  */
 public final class KitDisplayMenu {
-    private static final int MAX_SCALE = 6;
     private static final int CONTENT_W = 150;
     private static boolean reopen;
     /** Counts built triggers, to tell whether a scale change rebuilt the screen. */
@@ -36,16 +35,22 @@ public final class KitDisplayMenu {
     private final Screen screen;
     private final Supplier<GuiKitTheme> theme;
     private final Consumer<SpawnWardThemeMode> onTheme;
+    private final KitScaleBinding binding;
     private final List<KitButton> themeButtons = new ArrayList<>();
     private final KitTrackSlider scale;
     private KitIconButton trigger;
 
-    public KitDisplayMenu(Screen screen, Supplier<GuiKitTheme> theme, Consumer<SpawnWardThemeMode> onTheme) {
+    /**
+     * @param onTheme called with the look the player picked (Light or Dark); the screen saves it, reloads its theme and restyles
+     * @param binding where this screen keeps its GUI scale
+     */
+    public KitDisplayMenu(Screen screen, Supplier<GuiKitTheme> theme, Consumer<SpawnWardThemeMode> onTheme, KitScaleBinding binding) {
         this.screen = screen;
         this.theme = theme;
         this.onTheme = onTheme;
+        this.binding = binding;
 
-        popover = new KitPopover(theme, CONTENT_W, 0).title(Component.translatable("foxstweaks.display.title"));
+        popover = new KitPopover(theme, CONTENT_W, 0).title(Component.translatable("foxstweaks.display.title")).attach(screen);
         popover.content((gg, t, font, x, y, w, h, mx, my) -> {
             // Refreshed on every draw, so the buttons follow the theme however it changed.
             // Auto is not a choice here: while the mode is Auto the button for the look it currently follows is the lit one.
@@ -64,16 +69,20 @@ public final class KitDisplayMenu {
         themeButtons.add(popover.add(new ThemeChoice(theme, CONTENT_W - bw - gap, Component.translatable("foxstweaks.display.theme.dark"), KitSprites.Icon.MOON,
                 b -> onTheme.accept(SpawnWardThemeMode.DARK)), bw + gap, 12));
 
-        int steps = 1 + Math.min(MAX_SCALE, HologramEditorScale.windowMax());
-        scale = popover.add(new KitTrackSlider(theme, 0, 0, CONTENT_W, 14, Component.empty(), 0, 0, steps, indexOf(GuiKitTheme.savedGuiScale()),
+        int steps = 1 + Math.min(binding.maxScale(), HologramEditorScale.windowMax());
+        scale = popover.add(new KitTrackSlider(theme, 0, 0, CONTENT_W, 14, Component.empty(), 0, 0, steps, indexOf(binding.get(), steps - 1),
                 "", v -> {
                 }).formatter(KitDisplayMenu::stepLabel).onCommit(this::commitScale), 0, 48);
     }
 
     /** The cog button; add it where the theme icon used to be. Reopens the popover if a scale change just rebuilt the screen. */
     public KitIconButton trigger(int x, int y) {
+        return trigger(x, y, 16);
+    }
+
+    public KitIconButton trigger(int x, int y, int size) {
         built++;
-        trigger = new KitIconButton(theme, x, y, 16, KitSprites.Icon.SETTINGS, Component.translatable("foxstweaks.display.tip"),
+        trigger = new KitIconButton(theme, x, y, size, KitSprites.Icon.SETTINGS, Component.translatable("foxstweaks.display.tip"),
                 b -> popover.toggle(b, KitPopover.Side.BELOW, screen.width, screen.height));
         if (reopen) {
             reopen = false;
@@ -107,12 +116,12 @@ public final class KitDisplayMenu {
 
     // ---- scale steps: 0 = Game (saved 0), 1 = Auto (saved -1), n >= 2 = fixed (n - 1)x ----
 
-    private static int indexOf(int saved) {
+    private static int indexOf(int saved, int maxScale) {
         if (saved == 0)
             return 0;
         if (saved == HologramEditorScale.AUTO)
             return 1;
-        return Math.min(saved, MAX_SCALE) + 1;
+        return Math.min(saved, maxScale) + 1;
     }
 
     private static int savedOf(int index) {
@@ -128,7 +137,7 @@ public final class KitDisplayMenu {
     }
 
     private void commitScale(int index) {
-        GuiKitTheme.saveGuiScale(savedOf(index));
+        binding.set(savedOf(index));
         int before = built;
         reopen = popover.isOpen();
         HologramEditorScale.apply();
@@ -138,6 +147,10 @@ public final class KitDisplayMenu {
     }
 
     // ---- hooks for dev checks ----
+
+    public KitIconButton devTrigger() {
+        return trigger;
+    }
 
     public List<KitButton> devThemeButtons() {
         return List.copyOf(themeButtons);

@@ -16,7 +16,9 @@ import dev.watdafawx.foxstweaks.client.kit.KitEditBox;
 import dev.watdafawx.foxstweaks.client.kit.KitIconButton;
 import dev.watdafawx.foxstweaks.client.kit.KitScrollbar;
 import dev.watdafawx.foxstweaks.client.kit.KitSprites;
-import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
+import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
+import dev.watdafawx.foxstweaks.client.kit.KitScaleBinding;
+import dev.watdafawx.foxstweaks.client.kit.KitScaled;
 import dev.watdafawx.foxstweaks.client.kit.KitToggleButton;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
@@ -36,7 +38,10 @@ import net.minecraft.world.entity.ai.attributes.Attribute;
  * The server owns the numbers ({@link AttributeDial}); this screen only asks and shows the table it gets back, with the
  * last change applied locally until that answer arrives so the slider never snaps back.
  */
-public class AttributeDialScreen extends Screen {
+public class AttributeDialScreen extends Screen implements KitScaled {
+    /** Auto keeps the 560 x 286 panel plus margins on screen. */
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("attribute_dial", 600, 320);
+
     private static final int ROW_H = 19;
     /** The star icon is a 16 px cell; it sits STAR_PAD in from the row edge, the name starts at NAME_X. */
     private static final int STAR_PAD = 1;
@@ -56,7 +61,7 @@ public class AttributeDialScreen extends Screen {
     private KitToggleButton filterButton;
     private KitIconButton bookmarkButton;
     private KitButton resetButton;
-    private KitThemeToggle themeBtn;
+    private KitDisplayMenu display;
 
     private @Nullable ResourceLocation selected = AttributeDialPrefs.last();
     /** Scroll the remembered attribute into view once the first table arrives. */
@@ -154,22 +159,24 @@ public class AttributeDialScreen extends Screen {
                     this::currentTheme, cx, top + 128, w, 18, label, b -> commitSelected(ratio))));
         }
 
-        themeBtn = addRenderableWidget(new KitThemeToggle(
-                this::currentTheme, left + panelW - 10 - 16, top + 6, b -> cycleTheme()));
+        display = new KitDisplayMenu(this, this::currentTheme, this::setThemeMode, SCALE);
+        addRenderableWidget(display.trigger(left + panelW - 10 - 16, top + 6));
 
         lastVersion = -1;
         AttributeDialClient.send(new AttributeDialNetwork.Open());
         rebuild();
     }
 
-    private void cycleTheme() {
-        SpawnWardThemeMode next = theme.nextMode();
-        GuiKitTheme.saveMode(next);
-        theme = GuiKitTheme.load(next);
+    private void setThemeMode(SpawnWardThemeMode mode) {
+        GuiKitTheme.saveMode(mode);
+        theme = GuiKitTheme.load(mode);
         if (search != null)
             search.applyTheme(theme);
-        if (themeBtn != null)
-            themeBtn.updateTooltip();
+    }
+
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return SCALE;
     }
 
     @Override
@@ -709,6 +716,10 @@ public class AttributeDialScreen extends Screen {
     public double @Nullable [] devStarPoint(ResourceLocation id) {
         double[] p = devRowPoint(id);
         return p == null ? null : new double[] {listX + 2 + STAR_PAD + 8, p[1]};
+    }
+
+    public KitDisplayMenu devDisplay() {
+        return display;
     }
 
     public Button devResetButton() {

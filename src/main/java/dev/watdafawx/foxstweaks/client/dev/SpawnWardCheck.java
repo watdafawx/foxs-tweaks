@@ -365,8 +365,7 @@ public final class SpawnWardCheck {
             click(10);
         // Buttons: 0 Light, 1 Dark. Each press flips to the other look, like the old cycle did (minus Auto).
         var b = display.devThemeButtons().get(dev.watdafawx.foxstweaks.client.kit.GuiKitTheme.load().dark ? 0 : 1);
-        sw.mouseClicked(b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0, 0);
-        sw.mouseReleased(b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0, 0);
+        dev.watdafawx.foxstweaks.client.kit.KitPopovers.click(sw, b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0);
         if (close)
             display.popover.close();
     }
@@ -382,7 +381,9 @@ public final class SpawnWardCheck {
         if (buttonIndex >= buttons.size())
             return 0;
         var b = buttons.get(buttonIndex);
-        return screen.mouseClicked(b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0, 0) ? 1 : 0;
+        double cx = b.getX() + b.getWidth() / 2.0;
+        double cy = b.getY() + b.getHeight() / 2.0;
+        return dev.watdafawx.foxstweaks.client.kit.KitPopovers.mouseClicked(screen, cx, cy, 0) || screen.mouseClicked(cx, cy, 0) ? 1 : 0;
     }
 
     private static void add(int waitTicks, Runnable run) {

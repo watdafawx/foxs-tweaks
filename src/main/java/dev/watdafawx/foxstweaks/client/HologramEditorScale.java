@@ -39,6 +39,7 @@ public final class HologramEditorScale {
     }
 
     public static void init() {
+        dev.watdafawx.foxstweaks.client.kit.KitPopovers.init();
         NeoForge.EVENT_BUS.addListener(HologramEditorScale::onScreenOpening);
         NeoForge.EVENT_BUS.addListener(HologramEditorScale::onClientTick);
     }
@@ -54,12 +55,19 @@ public final class HologramEditorScale {
     private static boolean ownScale(Screen s) {
         return isEditor(s) || s instanceof DataWorkbenchScreen || s instanceof WorkbenchSubScreen
                 || s instanceof EntityMonitorScreen || s instanceof TagBusEditorScreen
-                || s instanceof SpawnWardScreen;
+                || s instanceof SpawnWardScreen || s instanceof dev.watdafawx.foxstweaks.client.kit.KitScaled;
     }
 
     /** What the window's scale should be for the given screen. */
     private static double target(Minecraft mc, Screen s) {
         Window w = mc.getWindow();
+        if (s instanceof dev.watdafawx.foxstweaks.client.kit.KitScaled ks) {
+            var binding = ks.scaleBinding();
+            int pref = binding.get();
+            if (pref == AUTO)
+                return binding.autoScale(w.getWidth(), w.getHeight());
+            return w.calculateScale(pref > 0 ? pref : mc.options.guiScale().get(), mc.isEnforceUnicode());
+        }
         if (s instanceof SpawnWardScreen) {
             int wp = SpawnWardScreen.savedGuiScale();
             if (wp == AUTO)
@@ -161,6 +169,33 @@ public final class HologramEditorScale {
             w.setGuiScale(want);
             s.resize(mc, w.getGuiScaledWidth(), w.getGuiScaledHeight());
         }
+    }
+
+    // ---- bindings for the display menu on screens that already own a scale preference ----
+
+    public static dev.watdafawx.foxstweaks.client.kit.KitScaleBinding spawnWardBinding() {
+        return dev.watdafawx.foxstweaks.client.kit.KitScaleBinding.of(dev.watdafawx.foxstweaks.client.kit.GuiKitTheme::savedGuiScale,
+                dev.watdafawx.foxstweaks.client.kit.GuiKitTheme::saveGuiScale, (w, h) -> autoScale(w, h, WARD_FIT_W, WARD_FIT_H), 6);
+    }
+
+    public static dev.watdafawx.foxstweaks.client.kit.KitScaleBinding tagBusBinding() {
+        return dev.watdafawx.foxstweaks.client.kit.KitScaleBinding.of(TagBusEditorPrefs::guiScale, TagBusEditorPrefs::setGuiScale,
+                (w, h) -> autoScale(w, h, TAG_FIT_W, TAG_FIT_H), TagBusEditorPrefs.MAX_SCALE);
+    }
+
+    public static dev.watdafawx.foxstweaks.client.kit.KitScaleBinding workbenchBinding() {
+        return dev.watdafawx.foxstweaks.client.kit.KitScaleBinding.of(DataWorkbenchPrefs::guiScale, DataWorkbenchPrefs::setGuiScale,
+                (w, h) -> autoScale(w, h, WB_FIT_W, WB_FIT_H), DataWorkbenchPrefs.MAX_SCALE);
+    }
+
+    public static dev.watdafawx.foxstweaks.client.kit.KitScaleBinding monitorBinding() {
+        return dev.watdafawx.foxstweaks.client.kit.KitScaleBinding.of(EntityMonitorPrefs::guiScale, EntityMonitorPrefs::setGuiScale,
+                (w, h) -> autoScale(w, h, WB_FIT_W, WB_FIT_H), EntityMonitorPrefs.MAX_SCALE);
+    }
+
+    public static dev.watdafawx.foxstweaks.client.kit.KitScaleBinding editorBinding() {
+        return dev.watdafawx.foxstweaks.client.kit.KitScaleBinding.of(HologramEditorPrefs::guiScale, HologramEditorPrefs::setGuiScale,
+                (w, h) -> autoScale(w, h, FIT_W, FIT_H), MAX);
     }
 
     public static String label() {

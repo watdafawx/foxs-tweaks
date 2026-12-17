@@ -18,22 +18,13 @@ import net.minecraft.util.Mth;
  * A small floating panel anchored to a widget, with a caret pointing at it: the kit's popover (settings flyout, "more" menu,
  * a quick picker). Opaque, themed like {@link GuiKitTheme#drawPanel}, drawn above everything the screen draws.
  *
- * <p><b>Using it in a screen</b> (three lines of glue, because vanilla's {@code Screen} routes input by child order and Esc before
- * any widget sees it):
+ * <p><b>Using it in a screen</b>: call {@link #attach(Screen)} in {@code init()}; {@link KitPopovers} then draws it after the screen
+ * and gives it every mouse and key event while it is open (Esc closes it first), so no other glue is needed.
  * <pre>{@code
- * // init(): add it FIRST so it wins hit tests, as an input-only child
- * pop = addWidget(new KitPopover(this::currentTheme, 140, 0).title(Component.literal("Options")));
+ * pop = new KitPopover(this::currentTheme, 140, 0).title(Component.literal("Options")).attach(this);
  * pop.addMenuItem(Component.literal("Rename"), () -> ...);          // or pop.add(widget, relX, relY) / pop.content(renderer)
- *
- * // wherever the trigger is pressed
+ * // wherever the trigger is pressed:
  * pop.toggle(triggerButton, KitPopover.Side.BELOW, width, height);
- *
- * // render(): draw it last, and keep the widgets underneath from lighting up while it is open
- * super.render(g, pop.isOpen() ? -1000 : mouseX, pop.isOpen() ? -1000 : mouseY, partialTick);
- * pop.render(g, mouseX, mouseY, partialTick);
- *
- * // keyPressed(): Esc closes the popover before the screen
- * if (pop.keyPressed(keyCode, scanCode, modifiers)) return true;
  * }</pre>
  *
  * <p>While open it is modal: a click outside closes it and goes no further (a click on the trigger therefore just closes it, which
@@ -102,6 +93,12 @@ public class KitPopover extends AbstractWidget {
     }
 
     // ---- building ----
+
+    /** Registers this popover with {@code screen} so {@link KitPopovers} draws it and feeds it input. Call from {@code init()}. */
+    public KitPopover attach(net.minecraft.client.gui.screens.Screen screen) {
+        KitPopovers.register(screen, this);
+        return this;
+    }
 
     public KitPopover title(@Nullable Component title) {
         this.title = title;

@@ -715,7 +715,7 @@ public final class GuiKitPreviewCheck {
                 click(s, s.menuTrigger);
                 check("trigger press while open closes it", !s.menuPop.isOpen(), "still open");
                 click(s, s.menuTrigger);
-                s.keyPressed(256, 0, 0);
+                dev.watdafawx.foxstweaks.client.kit.KitPopovers.keyPressed(s, 256, 0, 0);
                 check("Esc closes the popover, not the screen", !s.menuPop.isOpen() && mc.screen == s, "open=" + s.menuPop.isOpen() + " screen=" + mc.screen);
                 click(s, s.menuTrigger);
                 int picks = s.menuPicks;
@@ -892,10 +892,7 @@ public final class GuiKitPreviewCheck {
     }
 
     private static void click(Screen screen, AbstractWidget w) {
-        double cx = w.getX() + w.getWidth() / 2.0;
-        double cy = w.getY() + w.getHeight() / 2.0;
-        screen.mouseClicked(cx, cy, 0);
-        screen.mouseReleased(cx, cy, 0);
+        dev.watdafawx.foxstweaks.client.kit.KitPopovers.click(screen, w.getX() + w.getWidth() / 2.0, w.getY() + w.getHeight() / 2.0);
     }
 
     private static boolean clickWidgetMatching(Predicate<AbstractWidget> pred) {

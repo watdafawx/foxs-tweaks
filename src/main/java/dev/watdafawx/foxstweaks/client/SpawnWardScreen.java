@@ -191,9 +191,7 @@ public class SpawnWardScreen extends Screen {
         theme = GuiKitTheme.load();
         enteringPick = false;
 
-        // The display popover goes in first so it wins every click while open (see KitPopover).
-        display = new KitDisplayMenu(this, this::currentTheme, this::setThemeMode);
-        addWidget(display.popover);
+        display = new KitDisplayMenu(this, this::currentTheme, this::setThemeMode, HologramEditorScale.spawnWardBinding());
 
         int half = 158;
         megaBtn = addRenderableWidget(new KitToggleButton(
@@ -360,21 +358,6 @@ public class SpawnWardScreen extends Screen {
         GuiKitTheme.saveMode(mode);
         theme = GuiKitTheme.load(mode);
         refreshThemeWidgets();
-    }
-
-    @Override
-    public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
-        boolean pop = display.popover.isOpen();
-        // Keep the widgets underneath from lighting up while the popover is open.
-        super.render(gg, pop ? -1000 : mouseX, pop ? -1000 : mouseY, partialTick);
-        display.popover.render(gg, mouseX, mouseY, partialTick);
-    }
-
-    @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (display.popover.keyPressed(keyCode, scanCode, modifiers))
-            return true;
-        return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     public KitDisplayMenu devDisplay() {

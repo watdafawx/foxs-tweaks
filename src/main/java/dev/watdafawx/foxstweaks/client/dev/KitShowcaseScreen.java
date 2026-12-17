@@ -64,12 +64,11 @@ public final class KitShowcaseScreen extends Screen {
         int x = px + 10;
         int y = py + 22;
 
-        // Popovers first, as input-only children, so they win every hit test while open (see KitPopover).
-        menuPop = addWidget(new KitPopover(() -> theme, 96, 0).title(Component.literal("Actions")));
+        menuPop = new KitPopover(() -> theme, 96, 0).title(Component.literal("Actions")).attach(this);
         menuPop.addMenuItem(Component.literal("Rename"), () -> menuPicks++);
         menuPop.addMenuItem(Component.literal("Duplicate"), () -> menuPicks++);
         menuPop.addMenuItem(Component.literal("Delete"), () -> menuPicks++);
-        optionsPop = addWidget(new KitPopover(() -> theme, 150, 0).title(Component.literal("Display")));
+        optionsPop = new KitPopover(() -> theme, 150, 0).title(Component.literal("Display")).attach(this);
         optionsPop.add(new KitSwitch(() -> theme, 0, 0, Component.literal("Labels"), true, v -> {
         }), 0, 0);
         optionsPop.add(new KitCheckbox(() -> theme, 0, 18, Component.literal("Compact"), false, v -> {
@@ -146,21 +145,6 @@ public final class KitShowcaseScreen extends Screen {
             }));
     }
 
-    @Override
-    public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
-        boolean pop = menuPop.isOpen() || optionsPop.isOpen();
-        // Keep the widgets underneath from lighting up while a popover is open.
-        super.render(gg, pop ? -1000 : mouseX, pop ? -1000 : mouseY, partialTick);
-        menuPop.render(gg, mouseX, mouseY, partialTick);
-        optionsPop.render(gg, mouseX, mouseY, partialTick);
-    }
-
-    @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (menuPop.keyPressed(keyCode, scanCode, modifiers) || optionsPop.keyPressed(keyCode, scanCode, modifiers))
-            return true;
-        return super.keyPressed(keyCode, scanCode, modifiers);
-    }
 
     @Override
     public void renderBackground(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
