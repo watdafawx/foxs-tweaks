@@ -67,7 +67,7 @@ the box"; look at the pictures.
 `OpenSpawnWardPayload` (S2C, sent by the block's right-click when the client has the channel) and `UpdateSpawnWardPayload`
 (C2S) (plus `RequestSpawnWardBoxesPayload` C2S and `SpawnWardBoxesPayload` S2C for the outline), registrar version "2",
 `optional()`. Nothing is sent until **Apply** or **Done**. The screen has the two switches,
-Corner A / Corner B (X and Z each, plus a "Here" button that takes the player's block), a height range with a "Full"
+Corner A / Corner B (X and Z each, plus a "Pick" button, see below), a height range with a "Full"
 button, a radius + "Centre on block" shortcut that fills the corners with a TorchMaster-style cube, a size line, and a
 top-down preview. A viewer who may not edit gets every control disabled except Done.
 
@@ -75,6 +75,16 @@ top-down preview. A viewer who may not edit gets every control disabled except D
 operator; a ward nobody placed is open to everyone), corners clamped to `spawnWardMaxRange` of the block (ServerConfig,
 section `spawnWard`, default 512, 16-2048), Y clamped to the world, corners put in order. That function is also what the
 dev check calls with a `FakePlayer`.
+
+Theme and look: `client/SpawnWardTheme` uses AE2's own sprites and `palette.json` when AE2 is installed (so the AE2 Dark Mode
+pack re-skins it), else its own AE2-shaped light/dark skin; every text role is corrected to WCAG AA (4.5:1) against the
+sampled pixels. The top-right icon cycles Auto/Light/Dark (`spawnWardTheme`, ClientConfig); the "Scale" button sets this
+screen's own GUI scale (`spawnWardGuiScale`, via `HologramEditorScale`). Reusable notes: [gui-kit.md](gui-kit.md).
+
+Picker: `client/SpawnWardPicker`. "Pick" closes the screen (typed values kept in the screen's `Draft`), raycasts up to 128
+blocks, highlights the target, updates the live outline every tick, consumes the click (no block is placed or used) and
+reopens the screen with the corner set. Esc reopens unchanged; death, disconnect, dimension change or another screen cancel it.
+Shift-click on Pick uses the block you stand on.
 
 ### Not done
 

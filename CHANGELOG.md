@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.134.0
+
+- **Spawn Ward: see the whole area, choose who may edit it, and pick corners in the world.** The area is drawn like TorchMaster's own volume (force-field walls and a wireframe), also underground, and from far away as an outline through the terrain with a "N blocks away, to the SE" line above the hotbar; inside it shows how far each wall is. It shows while you hold the ward, while its screen is open, for a while after, or always if you switch on "Keep area shown". Green = both halves, red = hostile only, blue = friendly only. "Editors" is Only me, My FTB team (needs FTB Teams) or Anyone; operators can always edit. The screen uses Applied Energistics 2's look (and follows the AE2 Dark Mode pack) with a light/dark button, its own scale setting, and tooltips. "Pick" replaces "Here": the screen closes, you walk or fly anywhere, right-click a block within normal reach to set the corner, Esc cancels. New block art.
+
 ## 1.133.0
 
 - **Spawn Ward: a Mega Torch and Dread Lamp in one block, over a box you choose.** Right-click it to switch the Mega Torch half (hostile mobs) and the Dread Lamp half (friendly mobs, dragons) on or off, set two corners in X and Z (a "Here" button takes the block you stand on), set the height range, or type a radius and press "Centre on block". It blocks exactly what the matching TorchMaster torch does, including your `torchmaster.toml` overrides and the Book of Dragons dragons, but only inside its own box, so TorchMaster's global radius stays as it was for everyone else. The placer or an operator can change it; anyone else can look. Corners can be at most `spawnWardMaxRange` blocks from the ward (server config, 512 by default). Needs TorchMaster. Recipe: Mega Torch, Dread Lamp, Nether Star, Eye of Ender, 5 Obsidian.
