@@ -90,7 +90,7 @@ public final class RainShieldShot {
                 level.setDayTime(6000);
                 level.getGameRules().getRule(GameRules.RULE_WEATHER_CYCLE).set(false, level.getServer());
                 level.getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(false, level.getServer());
-                level.setWeatherParameters(0, 24000, true, false);
+                level.setWeatherParameters(24000, 0, false, false);
                 p.getInventory().setItem(p.getInventory().selected, new net.minecraft.world.item.ItemStack(RainShield.ITEM.get()));
                 return null;
             });
@@ -106,6 +106,35 @@ public final class RainShieldShot {
             mc.resizeDisplay();
             at(0.5, -60.0, 10.5, 0f, 10f);
         });
+        // The block itself, in clear weather, from two sides (the animated core pulses between frames).
+        add(2, () -> {
+            onServer(p -> {
+                p.serverLevel().setBlockAndUpdate(WARD, RainShield.BLOCK.get().defaultBlockState());
+                return null;
+            });
+            at(0.5, -60.0, 3.5, 0f, 12f);
+        });
+        add(60, () -> shot("rain-shield-block-front.png"));
+        add(2, () -> at(4.5, -58.5, 4.5, 30f, 20f));
+        add(40, () -> shot("rain-shield-block-angle.png"));
+        // Empty hand: the area marker the item draws would otherwise cover the art.
+        add(2, () -> {
+            onServer(p -> {
+                p.getInventory().setItem(p.getInventory().selected, net.minecraft.world.item.ItemStack.EMPTY);
+                return null;
+            });
+            at(1.5, -59.6, 5.2, -15f, 8f);
+        });
+        add(80, () -> shot("rain-shield-block-clean.png"));
+        add(2, () -> at(2.0, -59.0, 4.5, 40f, 25f));
+        add(30, () -> shot("rain-shield-block-clean-angle.png"));
+        add(2, () -> at(0.5, -60.0, 10.5, 0f, 10f));
+        add(2, () -> onServer(p -> {
+            var level = p.serverLevel();
+            level.setBlockAndUpdate(WARD, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
+            level.setWeatherParameters(0, 24000, true, false);
+            return null;
+        }));
         // Control: rain ramps up (0.01 a tick), no shield anywhere.
         add(160, () -> {
             check("control: the client sees rain", Minecraft.getInstance().level.getRainLevel(1.0F) > 0.8F,
