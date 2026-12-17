@@ -38,9 +38,9 @@ import net.minecraft.world.entity.ai.attributes.Attribute;
  */
 public class AttributeDialScreen extends Screen {
     private static final int ROW_H = 19;
-    /** Star glyph is 9 px; it sits STAR_PAD in from the row edge, the name starts at NAME_X. */
-    private static final int STAR_PAD = 3;
-    private static final int NAME_X = 16;
+    /** The star icon is a 16 px cell; it sits STAR_PAD in from the row edge, the name starts at NAME_X. */
+    private static final int STAR_PAD = 1;
+    private static final int NAME_X = 18;
     private static final double[] PRESETS = {0.0, 0.25, 0.5, 0.75, 1.0};
 
     private record Row(ResourceLocation id, Component name, String hay, AttributeDial.Entry entry) {
@@ -465,7 +465,8 @@ public class AttributeDialScreen extends Screen {
             int starCol = starred
                     ? GuiKitTheme.ensureContrast(theme.rowAccentGold, bg, 3.0)
                     : GuiKitTheme.ensureContrast(theme.rowMuted, bg, hot ? 3.0 : 1.6);
-            KitSprites.drawMask(g, KitSprites.Icon.STAR.mask(), rowX + STAR_PAD, y + (ROW_H - 2 - 9) / 2, starCol);
+            KitSprites.drawIcon(g, theme, starred ? KitSprites.Icon.STAR : KitSprites.Icon.STAR_OUTLINE,
+                    rowX + STAR_PAD, y + (ROW_H - 2 - 16) / 2, starCol);
 
             int nameCol = GuiKitTheme.ensureContrast(theme.rowText, bg, 5.5);
             String name = font.plainSubstrByWidth(row.name().getString(), Math.max(12, rowW - NAME_X - 4 - reserved));
@@ -707,7 +708,7 @@ public class AttributeDialScreen extends Screen {
     /** Centre of a row's star, if the row is on screen. */
     public double @Nullable [] devStarPoint(ResourceLocation id) {
         double[] p = devRowPoint(id);
-        return p == null ? null : new double[] {listX + 2 + STAR_PAD + 4, p[1]};
+        return p == null ? null : new double[] {listX + 2 + STAR_PAD + 8, p[1]};
     }
 
     public Button devResetButton() {

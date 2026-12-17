@@ -59,9 +59,9 @@ public final class KitDisplayMenu {
 
         int gap = 3;
         int bw = (CONTENT_W - gap) / 2;
-        themeButtons.add(popover.add(new ThemeChoice(theme, bw, Component.translatable("foxstweaks.display.theme.light"), 1,
+        themeButtons.add(popover.add(new ThemeChoice(theme, bw, Component.translatable("foxstweaks.display.theme.light"), KitSprites.Icon.SUN,
                 b -> onTheme.accept(SpawnWardThemeMode.LIGHT)), 0, 12));
-        themeButtons.add(popover.add(new ThemeChoice(theme, CONTENT_W - bw - gap, Component.translatable("foxstweaks.display.theme.dark"), 2,
+        themeButtons.add(popover.add(new ThemeChoice(theme, CONTENT_W - bw - gap, Component.translatable("foxstweaks.display.theme.dark"), KitSprites.Icon.MOON,
                 b -> onTheme.accept(SpawnWardThemeMode.DARK)), bw + gap, 12));
 
         int steps = 1 + Math.min(MAX_SCALE, HologramEditorScale.windowMax());
@@ -84,11 +84,11 @@ public final class KitDisplayMenu {
 
     /** A theme choice: the sun or moon from the theme icon sheet, then the word. */
     private static final class ThemeChoice extends KitButton {
-        private final int column;
+        private final KitSprites.Icon icon;
 
-        ThemeChoice(Supplier<GuiKitTheme> theme, int w, Component label, int column, OnPress onPress) {
+        ThemeChoice(Supplier<GuiKitTheme> theme, int w, Component label, KitSprites.Icon icon, OnPress onPress) {
             super(theme, 0, 0, w, 18, label, false, onPress);
-            this.column = column;
+            this.icon = icon;
         }
 
         @Override
@@ -96,13 +96,11 @@ public final class KitDisplayMenu {
             GuiKitTheme t = theme();
             net.minecraft.client.gui.Font font = net.minecraft.client.Minecraft.getInstance().font;
             Component msg = getMessage();
-            int iconW = 12;
-            int gap = 4;
+            int iconW = 16;
+            int gap = 2;
             int startX = getX() + Math.max(3, (width - iconW - gap - font.width(msg)) / 2);
             int textY = getY() + (height - 7) / 2 + yOff;
-            boolean hovered = active && isHovered();
-            boolean lightBg = GuiKitTheme.relativeLuminance(hovered ? t.btnHoverBg : t.btnBg) >= 0.25;
-            gg.blit(KitThemeToggle.THEME_ICONS, startX, textY - 2, column * 12, lightBg ? 12 : 0, 12, 12, 36, 24);
+            KitSprites.drawIcon(gg, t, icon, startX, getY() + (height - 16) / 2 + yOff, color);
             GuiKitTheme.drawClippedText(gg, font, msg, startX + iconW + gap, getX() + width - 3, textY, color, t.btnShadow);
         }
     }

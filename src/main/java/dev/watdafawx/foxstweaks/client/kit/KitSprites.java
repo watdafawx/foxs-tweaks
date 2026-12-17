@@ -13,7 +13,10 @@ import net.minecraft.resources.ResourceLocation;
  * {@link GuiKitTheme#skin} is {@link GuiKitTheme.Skin#AE2_TEXTURES}, which is only chosen when AE2's own files exist.
  */
 public final class KitSprites {
+    /** true (default): kit icons are drawn white like AE2's; false: tinted with the colour passed to drawIcon. Dev checks flip it to compare. */
+    public static volatile boolean whiteIcons = true;
     public static final ResourceLocation STATES = ae2("textures/guis/states.png");
+    public static final ResourceLocation KIT_ICONS = ResourceLocation.fromNamespaceAndPath(dev.watdafawx.foxstweaks.FoxsTweaks.MODID, "textures/gui/kit_icons_mono.png");
     public static final ResourceLocation CHECKBOX = ae2("textures/guis/checkbox.png");
     public static final ResourceLocation BIG_SCROLLER = ae2Sprite("big_scroller");
     public static final ResourceLocation BIG_SCROLLER_OFF = ae2Sprite("big_scroller_disabled");
@@ -48,19 +51,28 @@ public final class KitSprites {
         UNLOCKED(160, 0, "..###..", ".#...#.", ".#.....", "#######", "#######", "###.###", "#######", "#######"),
         COG(32, 64, "#.###.#", ".#####.", "##...##", "##...##", "##...##", ".#####.", "#.###.#"),
         HELP(176, 0, ".###.", "#...#", "....#", "...#.", "..#..", ".....", "..#.."),
-        /** No AE2 cell: mask on every skin. Tint it muted for "not starred" and gold for "starred". */
-        /** A gear, drawn in the button's own text colour so it reads on light and dark surfaces alike (AE2's cog cell is one fixed colour). */
-        SETTINGS(-1, 0, "...###...", ".#.###.#.", "..#####..", "###...###", "###...###", "###...###", "..#####..", ".#.###.#.", "...###..."),
-        STAR(-1, 0, "....#....", "....#....", "...###...", "#########", ".#######.", "..#####..", "..#####..", ".###.###.", ".##...##.");
+        // The next five come from our own kit_icons_mono.png (96x16, one 16 px column each): white and grey glyphs, tinted with the
+        // colour passed to drawIcon (the button text colour, so contrast is already handled). Same on every skin.
+        SUN(0), MOON(1), SETTINGS(2), STAR(3), STAR_OUTLINE(4);
 
         final int u;
         final int v;
         final String[] mask;
+        /** Column in {@code kit_icons.png}, or -1 for an AE2 cell / mask icon. */
+        final int sheet;
 
         Icon(int u, int v, String... mask) {
             this.u = u;
             this.v = v;
             this.mask = mask;
+            this.sheet = -1;
+        }
+
+        Icon(int sheet) {
+            this.u = -1;
+            this.v = 0;
+            this.mask = new String[] {"#"};
+            this.sheet = sheet;
         }
 
         /** The single-colour fallback glyph, one string per pixel row. */
@@ -71,6 +83,15 @@ public final class KitSprites {
 
     /** Draws a 16x16 icon cell at {@code (x, y)}; {@code color} only matters for the fallback mask. */
     public static void drawIcon(GuiGraphics gg, GuiKitTheme theme, Icon icon, int x, int y, int color) {
+        if (icon.sheet >= 0) {
+            // White and grey texels. White icons are what AE2 draws on its light and dark buttons alike; the star is always tinted
+            // (gold when bookmarked), and {@link #whiteIcons} off tints every icon with the colour passed in.
+            int tint = whiteIcons && icon != Icon.STAR ? 0xFFFFFF : color;
+            gg.setColor((tint >> 16 & 255) / 255.0F, (tint >> 8 & 255) / 255.0F, (tint & 255) / 255.0F, 1.0F);
+            gg.blit(KIT_ICONS, x, y, icon.sheet * 16, 0, 16, 16, 96, 16);
+            gg.setColor(1.0F, 1.0F, 1.0F, 1.0F);
+            return;
+        }
         // u < 0: AE2 has no such cell (its sheet has no tick mark), so the mask is used on every skin.
         if (theme.skin == GuiKitTheme.Skin.AE2_TEXTURES && icon.u >= 0) {
             // AE2 draws its glyphs about 1 px low inside the cell (measured: arrows sit +1.0 px below the button face centre), so lift them 1 px.
