@@ -1,6 +1,6 @@
 # Spawn Ward
 
-Scope: `spawnward/*`, `client/SpawnWardScreen`, `client/dev/SpawnWardCheck`, the ward half of `dev/FaunaTorchCheck`.
+Scope: `spawnward/*`, `client/SpawnWard*`, `client/dev/SpawnWard*Check`, the ward half of `dev/FaunaTorchCheck`.
 Split out of [AGENTS.md](../../AGENTS.md), which holds the rules every change follows. Related:
 [fauna-spawns.md](fauna-spawns.md) (how Fauna Engine creatures reach a spawn blocker at all).
 
@@ -30,10 +30,43 @@ Mega Torch + Dread Lamp + Nether Star + Eye of Ender + 5 Obsidian.
   `torchmaster.toml` applies, and the Fauna species `TorchmasterFaunaListMixin` adds to the Mega Torch list are covered.
   If TorchMaster moves those fields the ward logs one warning and blocks nothing.
 
+### Who may edit (access modes)
+
+`SpawnWardAccess` on each ward: **PRIVATE** (placer + operators, the default), **TEAM** (the placer's FTB Teams team, via
+`SpawnWardTeams`, the only class that imports FTB Teams; `compileOnly dev.ftb.mods:ftb-teams-neoforge`, reached only behind
+`ModList.isLoaded("ftbteams")`; without FTB Teams the mode is not offered and a request for it is stored as PRIVATE) and
+**PUBLIC** (anyone). Operators can always edit. A ward nobody placed is open to everyone. Only the placer or an operator can
+change the access mode itself (`SpawnWardNetwork.canChangeAccess`), so a team member who may edit the box cannot lock the owner
+out. Not exercised with a real party (the headless check only proves the FTB call answers and refuses a stranger).
+
+### The area drawn in the world (`client/SpawnWardOutline`)
+
+Client-only. The server only answers `RequestSpawnWardBoxesPayload` with `SpawnWardBoxesPayload` (the wards in the player's
+dimension within `2 * spawnWardMaxRange + 64` blocks, nearest 64). The client asks every 3 s while it wants to draw anything, and
+right after an Apply. The look is **TorchMaster's own volume overlay** (`VolumeRendererOverlay`): a tinted, scrolling
+`textures/misc/forcefield.png` on the six faces (depth tested), a wireframe, and an additive glowing cube on the ward, in
+colours by what the ward blocks (red hostile, blue friendly, green both, grey none). Added on top:
+
+- **Through terrain and past the render distance**: the wireframe and a faint 8-block grid (within 32 blocks of a wall, floor
+  or ceiling) are drawn a second time with the depth test off **and a deeper far plane** (the projection matrix's `m22`/`m32`
+  recomputed for `far = farthest corner + 64`, up to 16384). These shaders (`position_color`, `position_tex`) apply no fog, so
+  nothing else needs switching. Without that second pass an underground ward showed nothing, and an 800-block box vanished at
+  the far plane. The depth-tested pass keeps the original projection because the depth buffer was written with it.
+- **The ward marker grows with distance** (one block per 120 away) so a ward far off is a cube, not a dot.
+- **HUD** (`RegisterGuiLayersEvent`, above the hotbar): inside a shown box, the distance to each wall (W/E/N/S/up/down);
+  outside, how many blocks away the nearest point is and the compass direction.
+- **When it shows**: while holding the Spawn Ward item (all cached wards), while its screen is open (the typed numbers, live; the
+  screen draws no blur), for 30 s after the screen closes, and while "Keep area shown" is on (`PINNED`, client-side).
+
+Dev check: `build.bat runSpawnWardOutlineCheck` (game dir `run-ward-outline/`, needs the TorchMaster jar): screenshots from
+inside, outside, under the ground, 300 blocks from an 800-block box, and inside it. Nothing to assert beyond "the client has
+the box"; look at the pictures.
+
 ### The screen and its network
 
 `OpenSpawnWardPayload` (S2C, sent by the block's right-click when the client has the channel) and `UpdateSpawnWardPayload`
-(C2S), registrar version "1", `optional()`. Nothing is sent until **Apply** or **Done**. The screen has the two switches,
+(C2S) (plus `RequestSpawnWardBoxesPayload` C2S and `SpawnWardBoxesPayload` S2C for the outline), registrar version "2",
+`optional()`. Nothing is sent until **Apply** or **Done**. The screen has the two switches,
 Corner A / Corner B (X and Z each, plus a "Here" button that takes the player's block), a height range with a "Full"
 button, a radius + "Centre on block" shortcut that fills the corners with a TorchMaster-style cube, a size line, and a
 top-down preview. A viewer who may not edit gets every control disabled except Done.
@@ -45,8 +78,7 @@ dev check calls with a `FakePlayer`.
 
 ### Not done
 
-No in-world outline of the box (the screen's top view is the only picture of it), and a ward's settings are not carried
-on the dropped item, so a picked-up ward comes back as the default cube.
+A ward's settings are not carried on the dropped item, so a picked-up ward comes back as the default cube (fine by the owner).
 
 ### Dev checks
 

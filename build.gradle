@@ -231,6 +231,13 @@ neoForge {
             systemProperty 'foxstweaks.spawnWardCheck', 'true'
         }
 
+        // Dev-only check of the in-world Spawn Ward outline (client/dev/SpawnWardOutlineCheck). Needs TorchMaster in run-ward-outline/mods.
+        spawnWardOutlineCheck {
+            client()
+            gameDirectory = file('run-ward-outline')
+            systemProperty 'foxstweaks.spawnWardOutlineCheck', 'true'
+        }
+
         // Dev-only end-to-end check of holograms (client/dev/HologramCheck): creates, edits through the
         // real editor, saves and deletes, then covers ae2:controller if AE2 is present.
         // Report + screenshot land in run-hologram/.

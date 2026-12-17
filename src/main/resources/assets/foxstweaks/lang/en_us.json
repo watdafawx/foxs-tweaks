@@ -499,5 +499,6 @@
   "screen.foxstweaks.spawn_ward.show": "Keep area shown: %s",
   "screen.foxstweaks.spawn_ward.show_tip": "Keeps the box drawn in the world after you close this screen. It is always drawn while this screen is open, while you hold a Spawn Ward, and for 30 seconds after you close it.",
   "screen.foxstweaks.spawn_ward.colours": "Box colour: red hostile, blue friendly, green both",
-  "screen.foxstweaks.spawn_ward.hud": "Inside a Spawn Ward area  W %s  E %s  N %s  S %s  up %s  down %s"
+  "screen.foxstweaks.spawn_ward.hud": "Inside a Spawn Ward area  W %s  E %s  N %s  S %s  up %s  down %s",
+  "screen.foxstweaks.spawn_ward.hud_outside": "Spawn Ward area: %s blocks away, to the %s"
 }

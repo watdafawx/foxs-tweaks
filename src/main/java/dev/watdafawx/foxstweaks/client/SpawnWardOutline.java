@@ -1,16 +1,24 @@
 package dev.watdafawx.foxstweaks.client;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.OptionalDouble;
 
+import org.joml.Matrix4f;
+
+import com.mojang.blaze3d.platform.GlStateManager.DestFactor;
+import com.mojang.blaze3d.platform.GlStateManager.SourceFactor;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.vertex.MeshData;
+import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexSorting;
 
 import dev.watdafawx.foxstweaks.FoxsTweaks;
 import dev.watdafawx.foxstweaks.spawnward.RequestSpawnWardBoxesPayload;
@@ -19,8 +27,8 @@ import dev.watdafawx.foxstweaks.spawnward.SpawnWardBoxesPayload;
 import dev.watdafawx.foxstweaks.spawnward.SpawnWardBoxesPayload.Box;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.Util;
+import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
@@ -39,9 +47,12 @@ import net.neoforged.neoforge.network.PacketDistributor;
 /**
  * Draws Spawn Ward boxes in the world so a player can see the whole area, above or below ground.
  *
- * <p>Every box is twelve edges drawn twice: bright with the depth test (what is in front of the terrain) and faint
- * without it (so a box inside a mountain, or a ward in a cave, still shows). Within a few blocks of a wall, floor or ceiling a
- * 8-block grid fades in on that face, so the player can read where it is from inside a box that is far wider than the view.
+ * <p>The look is TorchMaster's own volume overlay: a coloured, scrolling force-field texture on the six faces of the box (depth
+ * tested, so terrain hides it), a wireframe, and a glowing cube on the ward block. On top of that, for areas that are
+ * hundreds of blocks wide or underground: the wireframe is drawn a second time without a depth test and with a deeper far
+ * plane (so edges stay visible through terrain and past the render distance), a faint 8-block grid fades in on any wall, floor
+ * or ceiling within 32 blocks, and the HUD says how far away the box is and in which direction (or how far each wall is, from
+ * inside).
  * Wards are shown while the player holds the Spawn Ward item, while its screen is open (following the typed numbers), for
  * thirty seconds after the screen closes, and for as long as the screen's "keep showing" is on. Client only; the server only
  * answers {@link RequestSpawnWardBoxesPayload}.
@@ -159,6 +170,8 @@ public final class SpawnWardOutline {
 
     // ---- drawing ---------------------------------------------------------------------------------------------------
 
+    private static final ResourceLocation FORCEFIELD = ResourceLocation.withDefaultNamespace("textures/misc/forcefield.png");
+
     private static void onRender(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS)
             return;
@@ -167,52 +180,105 @@ public final class SpawnWardOutline {
         var mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null)
             return;
-        long now = mc.level.getGameTime();
-        boolean holding = holdingWard();
-        Vec3 cam = event.getCamera().getPosition();
-
-        var buffers = mc.renderBuffers().bufferSource();
-        VertexConsumer through = null;
-        VertexConsumer front = null;
-        PoseStack.Pose pose = event.getPoseStack().last();
-        boolean drew = false;
-        for (Box b : boxes) {
-            if (live != null && live.pos().equals(b.pos()))
-                continue;
-            if (!wanted(b, now, holding) || far(b, cam))
-                continue;
-            if (!drew) {
-                through = buffers.getBuffer(Types.THROUGH);
-                drew = true;
-            }
-            draw(through, null, pose, cam, b);
-        }
-        if (live != null && !far(live, cam)) {
-            if (!drew)
-                through = buffers.getBuffer(Types.THROUGH);
-            drew = true;
-            draw(through, null, pose, cam, live);
-        }
-        if (!drew)
+        List<Box> shown = shownBoxes(mc.level.getGameTime());
+        if (shown.isEmpty())
             return;
-        buffers.endBatch(Types.THROUGH);
+        Vec3 cam = event.getCamera().getPosition();
+        double renderBlocks = mc.options.getEffectiveRenderDistance() * 16.0;
 
-        front = buffers.getBuffer(Types.FRONT);
-        for (Box b : boxes) {
-            if (live != null && live.pos().equals(b.pos()))
-                continue;
-            if (wanted(b, now, holding) && !far(b, cam))
-                edges(front, pose, cam, b, 0.95F);
+        // Pass 1, TorchMaster's way: depth tested, for what is within the render distance.
+        List<Box> near = new ArrayList<>();
+        for (Box b : shown)
+            if (within(b, cam, renderBlocks))
+                near.add(b);
+        if (!near.isEmpty()) {
+            RenderSystem.enableBlend();
+            RenderSystem.enableDepthTest();
+            RenderSystem.blendFuncSeparate(SourceFactor.SRC_ALPHA, DestFactor.ONE_MINUS_SRC_ALPHA, SourceFactor.ZERO, DestFactor.ONE);
+            RenderSystem.depthMask(false);
+            RenderSystem.polygonOffset(-3.0F, -3.0F);
+            RenderSystem.enablePolygonOffset();
+            RenderSystem.disableCull();
+            RenderSystem.setShaderTexture(0, FORCEFIELD);
+            for (Box b : near)
+                volume(b, cam);
+            RenderSystem.lineWidth(2.5F);
+            for (Box b : near)
+                wire(b, cam, 1.0F);
+            RenderSystem.lineWidth(1.0F);
+            RenderSystem.enableCull();
+            RenderSystem.polygonOffset(0.0F, 0.0F);
+            RenderSystem.disablePolygonOffset();
+            RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
+            RenderSystem.disableBlend();
+            RenderSystem.defaultBlendFunc();
+            RenderSystem.depthMask(true);
         }
-        if (live != null && !far(live, cam))
-            edges(front, pose, cam, live, 0.95F);
-        buffers.endBatch(Types.FRONT);
+
+        // Pass 2: the wireframe and grid again, through terrain and past the far plane.
+        double reach = 0.0;
+        for (Box b : shown)
+            reach = Math.max(reach, farthestCorner(b, cam));
+        Matrix4f original = new Matrix4f(RenderSystem.getProjectionMatrix());
+        float zn = 0.05F;
+        float zf = (float) Math.max(256.0, Math.min(16384.0, reach + 64.0));
+        Matrix4f deep = new Matrix4f(original);
+        deep.m22(-(zf + zn) / (zf - zn));
+        deep.m32(-2.0F * zf * zn / (zf - zn));
+        RenderSystem.setProjectionMatrix(deep, VertexSorting.DISTANCE_TO_ORIGIN);
+        RenderSystem.enableBlend();
+        RenderSystem.blendFuncSeparate(SourceFactor.SRC_ALPHA, DestFactor.ONE_MINUS_SRC_ALPHA, SourceFactor.ZERO, DestFactor.ONE);
+        RenderSystem.disableDepthTest();
+        RenderSystem.depthMask(false);
+        RenderSystem.disableCull();
+        RenderSystem.lineWidth(3.0F);
+        for (Box b : shown) {
+            wire(b, cam, 0.7F);
+            grid(b, cam);
+        }
+        RenderSystem.lineWidth(1.0F);
+
+        // Pass 3: a glowing cube on each ward block (TorchMaster does the same for its torches), additive, always on top.
+        RenderSystem.blendFuncSeparate(SourceFactor.SRC_ALPHA, DestFactor.ONE, SourceFactor.ONE, DestFactor.ZERO);
+        RenderSystem.setShaderTexture(0, FORCEFIELD);
+        for (Box b : shown)
+            marker(b, cam);
+        RenderSystem.setProjectionMatrix(original, VertexSorting.DISTANCE_TO_ORIGIN);
+        RenderSystem.enableCull();
+        RenderSystem.enableDepthTest();
+        RenderSystem.depthMask(true);
+        RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
+        RenderSystem.disableBlend();
+        RenderSystem.defaultBlendFunc();
     }
 
-    private static boolean far(Box b, Vec3 cam) {
+    /** The boxes to draw now: the screen's live one, plus every cached one that is wanted. */
+    private static List<Box> shownBoxes(long now) {
+        boolean holding = holdingWard();
+        List<Box> out = new ArrayList<>();
+        for (Box b : boxes) {
+            if (live != null && live.pos().equals(b.pos()))
+                continue;
+            if (wanted(b, now, holding))
+                out.add(b);
+        }
+        if (live != null)
+            out.add(live);
+        return out;
+    }
+
+    private static boolean within(Box b, Vec3 cam, double blocks) {
         double dx = Math.max(Math.max(b.minX() - cam.x, cam.x - (b.maxX() + 1)), 0);
+        double dy = Math.max(Math.max(b.minY() - cam.y, cam.y - (b.maxY() + 1)), 0);
         double dz = Math.max(Math.max(b.minZ() - cam.z, cam.z - (b.maxZ() + 1)), 0);
-        return dx * dx + dz * dz > 2048.0 * 2048.0;
+        return dx * dx + dy * dy + dz * dz <= blocks * blocks;
+    }
+
+    private static double farthestCorner(Box b, Vec3 cam) {
+        double dx = Math.max(Math.abs(b.minX() - cam.x), Math.abs(b.maxX() + 1 - cam.x));
+        double dy = Math.max(Math.abs(b.minY() - cam.y), Math.abs(b.maxY() + 1 - cam.y));
+        double dz = Math.max(Math.abs(b.minZ() - cam.z), Math.abs(b.maxZ() + 1 - cam.z));
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
     private static int color(Box b) {
@@ -225,39 +291,77 @@ public final class SpawnWardOutline {
         return 0x9A9A9A;
     }
 
-    /** The see-through pass: edges, the grid on nearby faces, and the ward block itself. */
-    private static void draw(VertexConsumer c, VertexConsumer unused, PoseStack.Pose pose, Vec3 cam, Box b) {
-        edges(c, pose, cam, b, 0.55F);
-        grid(c, pose, cam, b);
-        // The ward block, so the player can find where the box belongs.
-        double x = b.pos().getX();
-        double y = b.pos().getY();
-        double z = b.pos().getZ();
-        cuboid(c, pose, cam, x, y, z, x + 1, y + 1, z + 1, 0xFFC933, 0.9F);
+    /** The six faces with TorchMaster's scrolling force-field texture, one tile per two blocks. */
+    private static void volume(Box b, Vec3 cam) {
+        int rgb = color(b);
+        RenderSystem.setShaderColor(((rgb >> 16) & 255) / 255.0F, ((rgb >> 8) & 255) / 255.0F, (rgb & 255) / 255.0F, 0.38F);
+        RenderSystem.setShader(GameRenderer::getPositionTexShader);
+        float x0 = (float) (b.minX() - cam.x);
+        float x1 = (float) (b.maxX() + 1.0 - cam.x);
+        float y0 = (float) (b.minY() - cam.y);
+        float y1 = (float) (b.maxY() + 1.0 - cam.y);
+        float z0 = (float) (b.minZ() - cam.z);
+        float z1 = (float) (b.maxZ() + 1.0 - cam.z);
+        float slide = (float) (Util.getMillis() % 3000L) / 3000.0F;
+        float tx = (b.maxX() + 1 - b.minX()) / 2.0F;
+        float ty = (b.maxY() + 1 - b.minY()) / 2.0F;
+        float tz = (b.maxZ() + 1 - b.minZ()) / 2.0F;
+        BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
+        quad(bb, x1, y0, z0, x1, y0, z1, x1, y1, z1, x1, y1, z0, slide, tz, ty);   // east
+        quad(bb, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, slide, tz, ty);   // west
+        quad(bb, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, slide, tx, ty);   // south
+        quad(bb, x0, y0, z0, x1, y0, z0, x1, y1, z0, x0, y1, z0, slide, tx, ty);   // north
+        quad(bb, x0, y1, z0, x1, y1, z0, x1, y1, z1, x0, y1, z1, slide, tx, tz);   // top
+        quad(bb, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, slide, tx, tz);   // bottom
+        MeshData mesh = bb.build();
+        if (mesh != null)
+            BufferUploader.drawWithShader(mesh);
     }
 
-    private static void edges(VertexConsumer c, PoseStack.Pose pose, Vec3 cam, Box b, float alpha) {
-        cuboid(c, pose, cam, b.minX(), b.minY(), b.minZ(), b.maxX() + 1.0, b.maxY() + 1.0, b.maxZ() + 1.0, color(b), alpha);
+    private static void quad(BufferBuilder bb, float ax, float ay, float az, float bx, float by, float bz, float cx, float cy,
+                             float cz, float dx, float dy, float dz, float slide, float us, float vs) {
+        bb.addVertex(ax, ay, az).setUv(slide + us, slide + vs);
+        bb.addVertex(bx, by, bz).setUv(slide + us, slide);
+        bb.addVertex(cx, cy, cz).setUv(slide, slide);
+        bb.addVertex(dx, dy, dz).setUv(slide, slide + vs);
     }
 
-    private static void cuboid(VertexConsumer c, PoseStack.Pose pose, Vec3 cam, double x0, double y0, double z0,
-                               double x1, double y1, double z1, int rgb, float alpha) {
-        for (int i = 0; i < 4; i++) {
-            double x = (i & 1) == 0 ? x0 : x1;
-            double z = (i & 2) == 0 ? z0 : z1;
-            line(c, pose, cam, x, y0, z, x, y1, z, rgb, alpha);
-        }
-        for (int i = 0; i < 2; i++) {
-            double y = i == 0 ? y0 : y1;
-            line(c, pose, cam, x0, y, z0, x1, y, z0, rgb, alpha);
-            line(c, pose, cam, x0, y, z1, x1, y, z1, rgb, alpha);
-            line(c, pose, cam, x0, y, z0, x0, y, z1, rgb, alpha);
-            line(c, pose, cam, x1, y, z0, x1, y, z1, rgb, alpha);
-        }
+    /** TorchMaster's white wireframe, tinted. */
+    private static void wire(Box b, Vec3 cam, float alpha) {
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+        float x0 = (float) (b.minX() - cam.x);
+        float x1 = (float) (b.maxX() + 1.0 - cam.x);
+        float y0 = (float) (b.minY() - cam.y);
+        float y1 = (float) (b.maxY() + 1.0 - cam.y);
+        float z0 = (float) (b.minZ() - cam.z);
+        float z1 = (float) (b.maxZ() + 1.0 - cam.z);
+        int rgb = color(b);
+        BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.DEBUG_LINES, DefaultVertexFormat.POSITION_COLOR);
+        int c = (((int) (alpha * 255)) << 24) | rgb;
+        edge(bb, x0, y0, z0, x1, y0, z0, c);
+        edge(bb, x1, y0, z0, x1, y0, z1, c);
+        edge(bb, x1, y0, z1, x0, y0, z1, c);
+        edge(bb, x0, y0, z1, x0, y0, z0, c);
+        edge(bb, x0, y1, z0, x1, y1, z0, c);
+        edge(bb, x1, y1, z0, x1, y1, z1, c);
+        edge(bb, x1, y1, z1, x0, y1, z1, c);
+        edge(bb, x0, y1, z1, x0, y1, z0, c);
+        edge(bb, x0, y0, z0, x0, y1, z0, c);
+        edge(bb, x1, y0, z0, x1, y1, z0, c);
+        edge(bb, x1, y0, z1, x1, y1, z1, c);
+        edge(bb, x0, y0, z1, x0, y1, z1, c);
+        MeshData mesh = bb.build();
+        if (mesh != null)
+            BufferUploader.drawWithShader(mesh);
+    }
+
+    private static void edge(BufferBuilder bb, float x0, float y0, float z0, float x1, float y1, float z1, int argb) {
+        bb.addVertex(x0, y0, z0).setColor(argb);
+        bb.addVertex(x1, y1, z1).setColor(argb);
     }
 
     /** Faint lines every 8 blocks on each face the player is within 32 blocks of, near the player only. */
-    private static void grid(VertexConsumer c, PoseStack.Pose pose, Vec3 cam, Box b) {
+    private static void grid(Box b, Vec3 cam) {
         var player = Minecraft.getInstance().player;
         if (player == null)
             return;
@@ -265,13 +369,17 @@ public final class SpawnWardOutline {
         double[] hi = {b.maxX() + 1.0, b.maxY() + 1.0, b.maxZ() + 1.0};
         double[] p = {player.getX(), player.getY(), player.getZ()};
         int rgb = color(b);
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+        BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.DEBUG_LINES, DefaultVertexFormat.POSITION_COLOR);
+        boolean any = false;
         for (int axis = 0; axis < 3; axis++) {
             for (int side = 0; side < 2; side++) {
                 double plane = side == 0 ? lo[axis] : hi[axis];
                 double d = Math.abs(p[axis] - plane);
                 if (d > GRID_FADE)
                     continue;
-                float alpha = (float) (0.45 * (1.0 - d / GRID_FADE));
+                int a = (int) (0.55 * 255 * (1.0 - d / GRID_FADE));
+                int argb = (a << 24) | rgb;
                 int u = (axis + 1) % 3;
                 int v = (axis + 2) % 3;
                 double u0 = Math.max(lo[u], p[u] - GRID_WINDOW);
@@ -281,16 +389,19 @@ public final class SpawnWardOutline {
                 if (u0 >= u1 || v0 >= v1)
                     continue;
                 for (double uu = Math.ceil(u0 / GRID_STEP) * GRID_STEP; uu <= u1; uu += GRID_STEP)
-                    gridLine(c, pose, cam, axis, plane, u, uu, v, v0, v1, rgb, alpha);
+                    any |= gridLine(bb, cam, axis, plane, u, uu, v, v0, v1, argb);
                 for (double vv = Math.ceil(v0 / GRID_STEP) * GRID_STEP; vv <= v1; vv += GRID_STEP)
-                    gridLine(c, pose, cam, axis, plane, v, vv, u, u0, u1, rgb, alpha);
+                    any |= gridLine(bb, cam, axis, plane, v, vv, u, u0, u1, argb);
             }
         }
+        MeshData mesh = bb.build();
+        if (mesh != null)
+            BufferUploader.drawWithShader(mesh);
     }
 
     /** One grid line on the plane {@code axis = plane}: fixed on axis {@code fixed} at {@code at}, running along {@code run}. */
-    private static void gridLine(VertexConsumer c, PoseStack.Pose pose, Vec3 cam, int axis, double plane, int fixed, double at,
-                                 int run, double from, double to, int rgb, float alpha) {
+    private static boolean gridLine(BufferBuilder bb, Vec3 cam, int axis, double plane, int fixed, double at, int run, double from,
+                                    double to, int argb) {
         double[] a = new double[3];
         double[] z = new double[3];
         a[axis] = plane;
@@ -299,96 +410,114 @@ public final class SpawnWardOutline {
         z[fixed] = at;
         a[run] = from;
         z[run] = to;
-        line(c, pose, cam, a[0], a[1], a[2], z[0], z[1], z[2], rgb, alpha);
+        edge(bb, (float) (a[0] - cam.x), (float) (a[1] - cam.y), (float) (a[2] - cam.z),
+                (float) (z[0] - cam.x), (float) (z[1] - cam.y), (float) (z[2] - cam.z), argb);
+        return true;
     }
 
-    private static void line(VertexConsumer c, PoseStack.Pose pose, Vec3 cam, double x0, double y0, double z0, double x1,
-                             double y1, double z1, int rgb, float alpha) {
-        float ax = (float) (x0 - cam.x);
-        float ay = (float) (y0 - cam.y);
-        float az = (float) (z0 - cam.z);
-        float bx = (float) (x1 - cam.x);
-        float by = (float) (y1 - cam.y);
-        float bz = (float) (z1 - cam.z);
-        float nx = bx - ax;
-        float ny = by - ay;
-        float nz = bz - az;
-        float len = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
-        if (len < 1.0E-4F)
-            return;
-        nx /= len;
-        ny /= len;
-        nz /= len;
-        int r = (rgb >> 16) & 255;
-        int g = (rgb >> 8) & 255;
-        int bl = rgb & 255;
-        int a = (int) (alpha * 255.0F);
-        c.addVertex(pose, ax, ay, az).setColor(r, g, bl, a).setNormal(pose, nx, ny, nz);
-        c.addVertex(pose, bx, by, bz).setColor(r, g, bl, a).setNormal(pose, nx, ny, nz);
-    }
-
-    /** Line render types: the same lines with and without a depth test. */
-    private static final class Types extends RenderType {
-        static final RenderType THROUGH = RenderType.create("foxstweaks_ward_through", DefaultVertexFormat.POSITION_COLOR_NORMAL,
-                VertexFormat.Mode.LINES, 1536, false, false, RenderType.CompositeState.builder()
-                        .setShaderState(RENDERTYPE_LINES_SHADER)
-                        .setLineState(new LineStateShard(OptionalDouble.of(2.5)))
-                        .setLayeringState(VIEW_OFFSET_Z_LAYERING)
-                        .setTransparencyState(TRANSLUCENT_TRANSPARENCY)
-                        .setDepthTestState(NO_DEPTH_TEST)
-                        .setWriteMaskState(COLOR_WRITE)
-                        .setCullState(NO_CULL)
-                        .createCompositeState(false));
-
-        static final RenderType FRONT = RenderType.create("foxstweaks_ward_front", DefaultVertexFormat.POSITION_COLOR_NORMAL,
-                VertexFormat.Mode.LINES, 1536, false, false, RenderType.CompositeState.builder()
-                        .setShaderState(RENDERTYPE_LINES_SHADER)
-                        .setLineState(new LineStateShard(OptionalDouble.of(3.0)))
-                        .setLayeringState(VIEW_OFFSET_Z_LAYERING)
-                        .setTransparencyState(TRANSLUCENT_TRANSPARENCY)
-                        .setDepthTestState(LEQUAL_DEPTH_TEST)
-                        .setWriteMaskState(COLOR_WRITE)
-                        .setCullState(NO_CULL)
-                        .createCompositeState(false));
-
-        private Types() {
-            super("foxstweaks_ward_types", DefaultVertexFormat.POSITION_COLOR_NORMAL, VertexFormat.Mode.LINES, 1536, false, false,
-                    () -> {
-                    }, () -> {
-                    });
-        }
+    /** A glowing cube on the ward block, the way TorchMaster marks a torch. */
+    private static void marker(Box b, Vec3 cam) {
+        int rgb = color(b);
+        RenderSystem.setShaderColor(((rgb >> 16) & 255) / 255.0F, ((rgb >> 8) & 255) / 255.0F, (rgb & 255) / 255.0F, 0.8F);
+        RenderSystem.setShader(GameRenderer::getPositionTexShader);
+        // Grows with distance (one block per 60 away) so a ward hundreds of blocks off is still a findable cube, not a dot.
+        double cx = b.pos().getX() + 0.5 - cam.x;
+        double cy = b.pos().getY() + 0.5 - cam.y;
+        double cz = b.pos().getZ() + 0.5 - cam.z;
+        float half = (float) Math.max(0.5, Math.sqrt(cx * cx + cy * cy + cz * cz) / 120.0);
+        float x0 = (float) cx - half;
+        float x1 = (float) cx + half;
+        float y0 = (float) cy - half;
+        float y1 = (float) cy + half;
+        float z0 = (float) cz - half;
+        float z1 = (float) cz + half;
+        BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
+        quad(bb, x1, y0, z0, x1, y0, z1, x1, y1, z1, x1, y1, z0, 0.0F, 1.0F, 1.0F);
+        quad(bb, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, 0.0F, 1.0F, 1.0F);
+        quad(bb, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, 0.0F, 1.0F, 1.0F);
+        quad(bb, x0, y0, z0, x1, y0, z0, x1, y1, z0, x0, y1, z0, 0.0F, 1.0F, 1.0F);
+        quad(bb, x0, y1, z0, x1, y1, z0, x1, y1, z1, x0, y1, z1, 0.0F, 1.0F, 1.0F);
+        quad(bb, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, 0.0F, 1.0F, 1.0F);
+        MeshData mesh = bb.build();
+        if (mesh != null)
+            BufferUploader.drawWithShader(mesh);
+        // And a gold wire cube so it is findable from far away.
+        RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+        BufferBuilder lines = Tesselator.getInstance().begin(VertexFormat.Mode.DEBUG_LINES, DefaultVertexFormat.POSITION_COLOR);
+        int c = 0xFFFFC933;
+        edge(lines, x0, y0, z0, x1, y0, z0, c);
+        edge(lines, x1, y0, z0, x1, y0, z1, c);
+        edge(lines, x1, y0, z1, x0, y0, z1, c);
+        edge(lines, x0, y0, z1, x0, y0, z0, c);
+        edge(lines, x0, y1, z0, x1, y1, z0, c);
+        edge(lines, x1, y1, z0, x1, y1, z1, c);
+        edge(lines, x1, y1, z1, x0, y1, z1, c);
+        edge(lines, x0, y1, z1, x0, y1, z0, c);
+        edge(lines, x0, y0, z0, x0, y1, z0, c);
+        edge(lines, x1, y0, z0, x1, y1, z0, c);
+        edge(lines, x1, y0, z1, x1, y1, z1, c);
+        edge(lines, x0, y0, z1, x0, y1, z1, c);
+        MeshData lm = lines.build();
+        if (lm != null)
+            BufferUploader.drawWithShader(lm);
     }
 
     // ---- HUD -------------------------------------------------------------------------------------------------------
 
-    /** Distances to each wall while the player is inside a shown box. */
+    /** Distances to each wall while the player is inside a shown box; how far away it is, and which way, while outside. */
     private static void renderHud(GuiGraphics gg, net.minecraft.client.DeltaTracker delta) {
         var mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null || mc.options.hideGui || mc.screen != null)
             return;
-        long now = mc.level.getGameTime();
-        boolean holding = holdingWard();
-        Box inside = null;
+        List<Box> shown = shownBoxes(mc.level.getGameTime());
+        if (shown.isEmpty())
+            return;
         double px = mc.player.getX();
         double py = mc.player.getY();
         double pz = mc.player.getZ();
-        for (Box b : live != null ? java.util.stream.Stream.concat(java.util.stream.Stream.of(live), boxes.stream()).toList() : boxes) {
-            if (!(b == live) && !wanted(b, now, holding))
-                continue;
-            if (px >= b.minX() && px < b.maxX() + 1 && py >= b.minY() && py < b.maxY() + 1 && pz >= b.minZ() && pz < b.maxZ() + 1) {
+        Box inside = null;
+        Box nearest = null;
+        double best = Double.MAX_VALUE;
+        for (Box b : shown) {
+            double dx = Math.max(Math.max(b.minX() - px, px - (b.maxX() + 1)), 0);
+            double dy = Math.max(Math.max(b.minY() - py, py - (b.maxY() + 1)), 0);
+            double dz = Math.max(Math.max(b.minZ() - pz, pz - (b.maxZ() + 1)), 0);
+            double d = dx * dx + dy * dy + dz * dz;
+            if (d == 0.0) {
                 inside = b;
                 break;
             }
+            if (d < best) {
+                best = d;
+                nearest = b;
+            }
         }
-        if (inside == null)
+        Component text;
+        if (inside != null) {
+            text = Component.translatable("screen.foxstweaks.spawn_ward.hud",
+                    (int) (px - inside.minX()), (int) (inside.maxX() + 1 - px),
+                    (int) (pz - inside.minZ()), (int) (inside.maxZ() + 1 - pz),
+                    (int) (inside.maxY() + 1 - py), (int) (py - inside.minY()));
+        } else if (nearest != null) {
+            double nx = Math.max(nearest.minX(), Math.min(nearest.maxX() + 1, px));
+            double nz = Math.max(nearest.minZ(), Math.min(nearest.maxZ() + 1, pz));
+            text = Component.translatable("screen.foxstweaks.spawn_ward.hud_outside", (int) Math.sqrt(best), compass(nx - px, nz - pz));
+        } else {
             return;
-        Component text = Component.translatable("screen.foxstweaks.spawn_ward.hud",
-                (int) (px - inside.minX()), (int) (inside.maxX() + 1 - px),
-                (int) (pz - inside.minZ()), (int) (inside.maxZ() + 1 - pz),
-                (int) (inside.maxY() + 1 - py), (int) (py - inside.minY()));
+        }
         int w = mc.font.width(text);
-        int x = (gg.guiWidth() - w) / 2;
-        int y = gg.guiHeight() - 59 - 24;
-        gg.drawString(mc.font, text, x, y, 0xFFE8EDF5, true);
+        gg.drawString(mc.font, text, (gg.guiWidth() - w) / 2, gg.guiHeight() - 59 - 24, 0xFFE8EDF5, true);
+    }
+
+    /** Eight-way compass word for a step of (dx east, dz south). */
+    private static String compass(double dx, double dz) {
+        if (Math.abs(dx) < 0.5 && Math.abs(dz) < 0.5)
+            return "-";
+        double deg = Math.toDegrees(Math.atan2(dx, -dz));
+        if (deg < 0)
+            deg += 360.0;
+        String[] names = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+        return names[(int) Math.round(deg / 45.0) % 8];
     }
 }

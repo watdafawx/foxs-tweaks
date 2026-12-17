@@ -241,6 +241,8 @@ public class FoxsTweaks {
         // Dev-only check of the Spawn Ward screen; `build.bat runSpawnWardCheck` sets the property.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.spawnWardCheck") && ModList.get().isLoaded("torchmaster"))
             dev.watdafawx.foxstweaks.client.dev.SpawnWardCheck.install();
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.spawnWardOutlineCheck") && ModList.get().isLoaded("torchmaster"))
+            dev.watdafawx.foxstweaks.client.dev.SpawnWardOutlineCheck.install();
 
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramAssetCheck"))
             dev.watdafawx.foxstweaks.client.dev.HologramAssetCheck.install();
