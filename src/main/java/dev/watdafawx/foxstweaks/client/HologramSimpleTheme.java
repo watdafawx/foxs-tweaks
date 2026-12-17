@@ -30,6 +30,16 @@ final class HologramSimpleTheme {
     static int OUTLINE = 0x25FFFFFF;
     static int OUTLINE_HOT = 0x60FFFFFF;
     static int DANGER = 0xFFFF7A85;
+    static int DANGER_SOFT = 0xFFFF8A8A;
+    static int ACTIVE_TEXT = 0xFFFFFFFF;
+    static int AMBER_A = 0xFFE8D7A0;
+    static int AMBER_B = 0xFFFFE9A8;
+    static int AMBER_C = 0xFFE5A04D;
+    static int AMBER_D = 0xFFE0B860;
+    static int PANEL_RGB = 0x0D1117;
+    static int WELL_RGB = 0x0A0D12;
+    static int TEXT_RGB = 0xFFFFFF;
+    static int ACCENT_RGB = 0x4CC9F0;
     static int GREEN = 0xFF5EE877;
 
     /** Lightness of an ARGB colour, 0..1 (Rec. 709 weights, no gamma: only used to pick a side). */
@@ -75,6 +85,16 @@ final class HologramSimpleTheme {
         OUTLINE_HOT = alpha(t.text, 0x60);
         DANGER = t.error | 0xFF000000;
         GREEN = t.accentGreen | 0xFF000000;
+        DANGER_SOFT = GuiKitTheme.ensureContrast(d ? 0xFFFF8A8A : 0xFFB3261E, panel, 4.5);
+        ACTIVE_TEXT = GuiKitTheme.ensureContrast(0xFFFFFFFF, mix(ACCENT_FILL | 0xFF000000, panel, 0.2), 4.5);
+        AMBER_A = GuiKitTheme.ensureContrast(0xFFE8D7A0, panel, 4.5);
+        AMBER_B = GuiKitTheme.ensureContrast(0xFFFFE9A8, panel, 4.5);
+        AMBER_C = GuiKitTheme.ensureContrast(0xFFE5A04D, panel, 4.5);
+        AMBER_D = GuiKitTheme.ensureContrast(0xFFE0B860, panel, 4.5);
+        PANEL_RGB = t.panelBg & 0xFFFFFF;
+        WELL_RGB = t.wellBg & 0xFFFFFF;
+        TEXT_RGB = t.text & 0xFFFFFF;
+        ACCENT_RGB = ACCENT & 0xFFFFFF;
     }
 
     private HologramSimpleTheme() {

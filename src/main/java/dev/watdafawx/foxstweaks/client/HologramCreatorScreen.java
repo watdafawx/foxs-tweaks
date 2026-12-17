@@ -237,6 +237,39 @@ public final class HologramCreatorScreen extends Screen {
     }
 
     // ---- typed numbers: one box shared by every slider ----
+    private static int WELL = 0xFF0A0D12;
+    private static int ACCENT_FILL = 0xC02A7FA0;
+    private static int ACCENT_HOT = 0xFF7FDBF5;
+    private static int ON_ACCENT = 0xFF04151A;
+    private static int ACTIVE_TEXT = 0xFFFFFFFF;
+    private static int DANGER_SOFT = 0xFFFF8A8A;
+    private static int AMBER_A = 0xFFE8D7A0;
+    private static int AMBER_B = 0xFFFFE9A8;
+    private static int AMBER_C = 0xFFE5A04D;
+    private static int AMBER_D = 0xFFE0B860;
+    private static int PANEL_RGB = 0x0D1117;
+    private static int WELL_RGB = 0x0A0D12;
+    private static int TEXT_RGB = 0xFFFFFF;
+    private static int ACCENT_RGB = 0x4CC9F0;
+
+    /** A panel-coloured fill with the given alpha (the old near-black 0D1117 overlays, now following the theme). */
+    private static int panelA(int a) {
+        return (a << 24) | PANEL_RGB;
+    }
+
+    private static int wellA(int a) {
+        return (a << 24) | WELL_RGB;
+    }
+
+    /** A hairline or soft highlight: the theme's text colour at this alpha (was always white). */
+    private static int hair(int a) {
+        return (a << 24) | TEXT_RGB;
+    }
+
+    private static int accentA(int a) {
+        return (a << 24) | ACCENT_RGB;
+    }
+
     private static int NUM_BAD = 0xFFE5484D;
     private static final java.util.regex.Pattern NUM_TEXT = java.util.regex.Pattern.compile(
             "^\\s*([+-]?(?:\\d+\\.?\\d*|\\.\\d+))\\s*(?:°|deg|x|×|m|s|hz|%|/s|b/s|blocks?)?\\s*$",
@@ -438,6 +471,20 @@ public final class HologramCreatorScreen extends Screen {
         DANGER = HologramSimpleTheme.DANGER;
         GOLD = HologramSimpleTheme.GOLD;
         NUM_BAD = HologramSimpleTheme.DANGER;
+        WELL = HologramSimpleTheme.WELL;
+        ACCENT_FILL = HologramSimpleTheme.ACCENT_FILL;
+        ACCENT_HOT = HologramSimpleTheme.ACCENT_HOT;
+        ON_ACCENT = HologramSimpleTheme.ON_ACCENT;
+        ACTIVE_TEXT = HologramSimpleTheme.ACTIVE_TEXT;
+        DANGER_SOFT = HologramSimpleTheme.DANGER_SOFT;
+        AMBER_A = HologramSimpleTheme.AMBER_A;
+        AMBER_B = HologramSimpleTheme.AMBER_B;
+        AMBER_C = HologramSimpleTheme.AMBER_C;
+        AMBER_D = HologramSimpleTheme.AMBER_D;
+        PANEL_RGB = HologramSimpleTheme.PANEL_RGB;
+        WELL_RGB = HologramSimpleTheme.WELL_RGB;
+        TEXT_RGB = HologramSimpleTheme.TEXT_RGB;
+        ACCENT_RGB = HologramSimpleTheme.ACCENT_RGB;
     }
 
     @Override
@@ -772,7 +819,7 @@ public final class HologramCreatorScreen extends Screen {
                 var keyLines = this.font.split(Component.literal(s.keys()), keyW);
                 var whatLines = this.font.split(Component.literal(s.what()), whatW);
                 for (int k = 0; k < keyLines.size(); k++)
-                    g.drawString(this.font, keyLines.get(k), gx, gy + k * 10, 0xFFFFE9A8, false);
+                    g.drawString(this.font, keyLines.get(k), gx, gy + k * 10, AMBER_B, false);
                 for (int k = 0; k < whatLines.size(); k++)
                     g.drawString(this.font, whatLines.get(k), gx + keyW + 6, gy + k * 10, TEXT, false);
                 gy += shortcutRowH(s, keyW, whatW);
@@ -1101,8 +1148,8 @@ public final class HologramCreatorScreen extends Screen {
             int hw = this.font.width(hint);
             if (hw <= midR - midL) {
                 int hx = midL + (midR - midL - hw) / 2;
-                g.fill(hx - 5, this.panelTop + 2, hx + hw + 5, this.panelTop + 14, 0x900D1117);
-                g.drawString(this.font, hint, hx, this.panelTop + 4, 0xFFFFE9A8, false);
+                g.fill(hx - 5, this.panelTop + 2, hx + hw + 5, this.panelTop + 14, panelA(0x90));
+                g.drawString(this.font, hint, hx, this.panelTop + 4, AMBER_B, false);
             }
             gizmoHiddenChip(g, mx, my, midL, midR, this.panelTop + 18);
             worldHover(mx, my);
@@ -1144,7 +1191,7 @@ public final class HologramCreatorScreen extends Screen {
             int tw = this.font.width(this.toast);
             int tx = (this.width - tw) / 2;
             int ty = (cards ? this.height - 20 : this.dockY - 16);
-            g.fill(tx - 6, ty - 3, tx + tw + 6, ty + 11, 0xE0201018);
+            g.fill(tx - 6, ty - 3, tx + tw + 6, ty + 11, panelA(0xE0));
             g.drawString(this.font, this.toast, tx, ty, GOLD, false);
         }
         if (this.confirmDiscard) {
@@ -1291,7 +1338,7 @@ public final class HologramCreatorScreen extends Screen {
             if (readoutCovered(x, y, bw, bh))
                 return;
         }
-        g.fill(x, y, x + bw, y + bh, 0xE00D1117);
+        g.fill(x, y, x + bw, y + bh, panelA(0xE0));
         outline(g, x, y, bw, bh, GOLD);
         g.drawString(this.font, text, x + 4, y + 2, GOLD, false);
         noteFit("readout", x + 4, x + 4 + tw, x, x + bw);
@@ -1390,7 +1437,7 @@ public final class HologramCreatorScreen extends Screen {
     }
 
     private void simpleBar(GuiGraphics g, int mx, int my, boolean cards) {
-        g.fill(0, 0, this.width, 22, 0xC00D1117);
+        g.fill(0, 0, this.width, 22, panelA(0xC0));
         int x = 6, y = 4;
         boolean compact = !cards && barNeed(false) > this.width;
         if (cards) {
@@ -1612,7 +1659,7 @@ public final class HologramCreatorScreen extends Screen {
         this.barMenuW = w + 4 + (maxScroll > 0 ? 4 : 0);
         this.barMenuH = h;
         int bw = w + 6 + (maxScroll > 0 ? 4 : 0);
-        g.fill(x - 1, y - 1, x + bw - 1, y + h + 1, 0xF00D1117);
+        g.fill(x - 1, y - 1, x + bw - 1, y + h + 1, panelA(0xF0));
         outline(g, x - 1, y - 1, bw, h + 2, PANEL_BORDER);
         // A hit under the whole box, so a click between two entries is swallowed instead of reaching the editor.
         Hit box = hit(x - 1, y - 1, bw, h + 2);
@@ -1840,7 +1887,7 @@ public final class HologramCreatorScreen extends Screen {
         this.ctxY = y;
         this.ctxW = w + 4;
         this.ctxH = h;
-        g.fill(x - 1, y - 1, x + w + 5, y + h + 1, 0xF00D1117);
+        g.fill(x - 1, y - 1, x + w + 5, y + h + 1, panelA(0xF0));
         outline(g, x - 1, y - 1, w + 6, h + 2, PANEL_BORDER);
         hit(x - 1, y - 1, w + 6, h + 2).click = () -> {
         };
@@ -1961,7 +2008,7 @@ public final class HologramCreatorScreen extends Screen {
             boolean hover = mx >= cx && mx < cx + cw && my >= cy && my < cy + cardH;
             boolean full = this.addOpen && this.editor.creatorLayers().size() >= HologramLayer.MAX_LAYERS && i != CARD_GRAB;
             g.fill(cx, cy, cx + cw, cy + cardH, hover ? SURFACE_HOT : SURFACE);
-            outline(g, cx, cy, cw, cardH, hover ? c.fg : 0x30FFFFFF);
+            outline(g, cx, cy, cw, cardH, hover ? c.fg : hair(0x30));
             g.fill(cx + 5, cy + 5, cx + 31, cy + 31, c.bg);
             g.drawString(this.font, c.icon, cx + 18 - this.font.width(c.icon) / 2, cy + 14, c.fg, false);
             g.drawString(this.font, this.font.plainSubstrByWidth(c.title, cw - 40), cx + 37, cy + 8, full ? FAINT : TEXT, false);
@@ -1979,14 +2026,14 @@ public final class HologramCreatorScreen extends Screen {
         String note = HologramScreenFx.disabledReason();
         int capW = this.font.width("SCREEN EFFECTS & LIGHT") + 10;
         if (note != null)
-            g.drawString(this.font, this.font.plainSubstrByWidth(note, w - 20 - capW), x + 10 + capW, sy + 2, 0xFFE5A04D, false);
+            g.drawString(this.font, this.font.plainSubstrByWidth(note, w - 20 - capW), x + 10 + capW, sy + 2, AMBER_C, false);
         {
             int lightW = 78;
             int tx = x + 10, tw = w - 20 - lightW - 4, ty = sy + 14;
             boolean hover = mx >= tx && mx < tx + tw && my >= ty && my < ty + SCREEN_TILE_H;
             boolean full = this.addOpen && this.editor.creatorLayers().size() >= HologramLayer.MAX_LAYERS;
             g.fill(tx, ty, tx + tw, ty + SCREEN_TILE_H, hover ? SURFACE_HOT : SURFACE);
-            outline(g, tx, ty, tw, SCREEN_TILE_H, hover ? 0xFFFFA050 : 0x30FFFFFF);
+            outline(g, tx, ty, tw, SCREEN_TILE_H, hover ? 0xFFFFA050 : hair(0x30));
             // a strip of the effects' own icons stands for the list behind the tile
             int strip = tw >= 260 ? 6 : 3;
             int ix = tx + 5;
@@ -2015,7 +2062,7 @@ public final class HologramCreatorScreen extends Screen {
             int lx = tx + tw + 4;
             boolean lh = mx >= lx && mx < lx + lightW && my >= ty && my < ty + SCREEN_TILE_H;
             g.fill(lx, ty, lx + lightW, ty + SCREEN_TILE_H, lh ? SURFACE_HOT : SURFACE);
-            outline(g, lx, ty, lightW, SCREEN_TILE_H, lh ? 0xFFFFE680 : 0x30FFFFFF);
+            outline(g, lx, ty, lightW, SCREEN_TILE_H, lh ? 0xFFFFE680 : hair(0x30));
             g.fill(lx + 5, ty + 5, lx + 21, ty + 21, 0xFF33301A);
             g.drawString(this.font, "☀", lx + 13 - this.font.width("☀") / 2, ty + 9, 0xFFFFE680, false);
             String lt = this.font.plainSubstrByWidth("Light", lightW - 32);
@@ -2141,10 +2188,10 @@ public final class HologramCreatorScreen extends Screen {
         g.drawString(this.font, "Screen effects", x + 10, y + 9, TEXT, false);
         String note = HologramScreenFx.disabledReason();
         String hint = note != null ? note : "Hover to preview live in the world · Click to add";
-        g.drawString(this.font, this.font.plainSubstrByWidth(hint, w - 20), x + 10, y + 22, note != null ? 0xFFE5A04D : MUTED, false);
+        g.drawString(this.font, this.font.plainSubstrByWidth(hint, w - 20), x + 10, y + 22, note != null ? AMBER_C : MUTED, false);
         int sx = x + 10, sw = w - 20, sy = y + 34;
-        g.fill(sx, sy, sx + sw, sy + 15, 0xFF0A0D12);
-        outline(g, sx, sy, sw, 15, this.fxSearch.isFocused() ? ACCENT : 0x50FFFFFF);
+        g.fill(sx, sy, sx + sw, sy + 15, WELL);
+        outline(g, sx, sy, sw, 15, this.fxSearch.isFocused() ? ACCENT : hair(0x50));
         this.fxSearch.setX(sx + 4);
         this.fxSearch.setY(sy + 4);
         this.fxSearch.setWidth(sw - 8);
@@ -2202,7 +2249,7 @@ public final class HologramCreatorScreen extends Screen {
                 if (hover)
                     hoveredEntry = e;
                 g.fill(ex, ey, ex + tw, ey + rowH, hover ? SURFACE_HOT : SURFACE);
-                outline(g, ex, ey, tw, rowH, hover ? e.fg : 0x30FFFFFF);
+                outline(g, ex, ey, tw, rowH, hover ? e.fg : hair(0x30));
                 g.fill(ex + 3, ey + 3, ex + 21, ey + rowH - 3, e.bg);
                 String gl = HologramLens.glyph(e.kind());
                 g.drawString(this.font, gl, ex + 12 - this.font.width(gl) / 2, ey + (rowH - 8) / 2, e.fg, false);
@@ -2245,8 +2292,8 @@ public final class HologramCreatorScreen extends Screen {
             // scroll bar
             int barH = Math.max(12, vh * vh / Math.max(1, content));
             int barY = vt + (vh - barH) * this.fxScroll / maxScroll;
-            g.fill(x + w - 7, vt, x + w - 5, vb, 0x30FFFFFF);
-            g.fill(x + w - 7, barY, x + w - 5, barY + barH, 0xA0FFFFFF);
+            g.fill(x + w - 7, vt, x + w - 5, vb, hair(0x30));
+            g.fill(x + w - 7, barY, x + w - 5, barY + barH, hair(0xA0));
         }
         // Live preview sync + footer bar.
         if (hoveredEntry == null && this.devForcedFxHover != null) {
@@ -2263,7 +2310,7 @@ public final class HologramCreatorScreen extends Screen {
             List<String> styles = HologramLens.styles(hoveredEntry.kind());
             String stName = styles.get(Math.floorMod(stIdx, styles.size()));
             String footText = "Preview: " + hoveredEntry.title() + " (" + stName + ") · Right-click for styles";
-            g.fill(x + 6, vb + 2, x + w - 6, y + h - 4, 0xFF101822);
+            g.fill(x + 6, vb + 2, x + w - 6, y + h - 4, WELL);
             g.drawString(this.font, this.font.plainSubstrByWidth(footText, w - 20), x + 10, vb + 6, hoveredEntry.fg, false);
         } else {
             updateFxHoverPreview(null, 0);
@@ -2316,11 +2363,11 @@ public final class HologramCreatorScreen extends Screen {
                 boolean hover = mx >= tx && mx < tx + tw && my >= ty && my < ty + tileH;
                 boolean armed = this.bpArmed == store;
                 g.fill(tx, ty, tx + tw, ty + tileH, armed ? 0xFF4A1A1A : hover ? SURFACE_HOT : SURFACE);
-                outline(g, tx, ty, tw, tileH, armed ? 0xFFE5484D : hover ? 0xFF7CFFB0 : 0x30FFFFFF);
+                outline(g, tx, ty, tw, tileH, armed ? DANGER : hover ? 0xFF7CFFB0 : hair(0x30));
                 String label = armed ? "Delete? right-click again" : bp.name();
                 String shown = this.font.plainSubstrByWidth(label, tw - 10);
                 g.drawString(this.font, shown, tx + (tw - this.font.width(shown)) / 2, ty + (tileH - 8) / 2 + 1,
-                        armed ? 0xFFFF8A8A : TEXT, false);
+                        armed ? DANGER_SOFT : TEXT, false);
                 noteFit("blueprint tile", tx + (tw - this.font.width(shown)) / 2,
                         tx + (tw + this.font.width(shown)) / 2, tx, tx + tw);
                 this.drawnBlueprints.put(store, shown);
@@ -2587,7 +2634,7 @@ public final class HologramCreatorScreen extends Screen {
                     outline(g, d.x, d.y, d.w, d.h, d.layer < 0 ? GOLD : ACCENT);
             if (this.partDragFrom < layers.size()) {
                 String name = layers.get(this.partDragFrom).shortName();
-                g.fill(mx + 6, my - 4, mx + 10 + this.font.width(name), my + 8, 0xE0201018);
+                g.fill(mx + 6, my - 4, mx + 10 + this.font.width(name), my + 8, panelA(0xE0));
                 g.drawString(this.font, name, mx + 8, my - 2, TEXT, false);
             }
         }
@@ -2602,8 +2649,8 @@ public final class HologramCreatorScreen extends Screen {
             }
             HologramGroup moving = groupById(groups, this.groupDragFrom);
             if (moving != null) {
-                g.fill(mx + 6, my - 4, mx + 10 + this.font.width(moving.name()), my + 8, 0xE0201018);
-                g.drawString(this.font, moving.name(), mx + 8, my - 2, 0xFFE8D7A0, false);
+                g.fill(mx + 6, my - 4, mx + 10 + this.font.width(moving.name()), my + 8, panelA(0xE0));
+                g.drawString(this.font, moving.name(), mx + 8, my - 2, AMBER_A, false);
             }
         }
         if (gsel != null && groupById(groups, gsel) != null)
@@ -2614,7 +2661,7 @@ public final class HologramCreatorScreen extends Screen {
         boolean can = layers.size() < HologramLayer.MAX_LAYERS;
         boolean hover = can && mx >= x + 5 && mx < x + w - 5 && my >= y && my < y + 15;
         g.fill(x + 5, y, x + w - 5, y + 15, hover ? SURFACE_HOT : 0);
-        outline(g, x + 5, y, w - 10, 15, hover ? ACCENT : 0x50FFFFFF);
+        outline(g, x + 5, y, w - 10, 15, hover ? ACCENT : hair(0x50));
         String add = "+ Add";
         g.drawString(this.font, add, x + (w - this.font.width(add)) / 2, y + 4, can ? TEXT : FAINT, false);
         Hit h = hit(x + 5, y, w - 10, 15);
@@ -2639,7 +2686,7 @@ public final class HologramCreatorScreen extends Screen {
                 count++;
         boolean folded = groupsCollapsed.contains(gid);
         boolean hover = mx >= x + 2 && mx < x + w - 2 && my >= y && my < y + 15;
-        g.fill(x + 2, y, x + w - 2, y + 15, on ? ACCENT_BG : hover ? 0x22FFFFFF : 0x12FFFFFF);
+        g.fill(x + 2, y, x + w - 2, y + 15, on ? ACCENT_BG : hover ? hair(0x22) : hair(0x12));
         if (on)
             g.fill(x + 2, y, x + 4, y + 15, GOLD);
         // The row itself selects (double-click renames); the small controls on it are drawn after so they win the click.
@@ -2698,12 +2745,12 @@ public final class HologramCreatorScreen extends Screen {
             this.groupBox.setX(nameX);
             this.groupBox.setY(y + 4);
             this.groupBox.setWidth(Math.max(20, nameR - nameX));
-            g.fill(nameX - 2, y + 2, nameR, y + 13, 0xFF0D1117);
+            g.fill(nameX - 2, y + 2, nameR, y + 13, WELL);
             outline(g, nameX - 2, y + 2, nameR - nameX + 2, 11, ACCENT);
         } else {
             String label = group.name() + " (" + count + ")";
             String shownLabel = ellipsize(label, nameR - nameX);
-            int col = !group.visible() ? FAINT : on ? TEXT : 0xFFE8D7A0;
+            int col = !group.visible() ? FAINT : on ? TEXT : AMBER_A;
             g.drawString(this.font, shownLabel, nameX, y + 4, col, false);
             noteFit("group " + group.name(), nameX, nameX + this.font.width(shownLabel), x, nameR);
             if (!group.visible())
@@ -2712,7 +2759,7 @@ public final class HologramCreatorScreen extends Screen {
         boolean keyedHidden = this.tlOpen && group.visible()
                 && !tlVisibleAt(tlBase(), HologramTimeline.TargetKind.GROUP, gid, tlNow());
         if (keyedHidden)
-            g.fill(x + 3, y, x + w - 3, y + 15, 0x80101418);
+            g.fill(x + 3, y, x + w - 3, y + 15, wellA(0x80));
         int ex = x + w - 4 - iconsW;
         boolean vis = group.visible();
         String eyeTip = this.tlOpen ? "Hide/show group from the playhead on (keys visibility): " + group.name()
@@ -2739,7 +2786,7 @@ public final class HologramCreatorScreen extends Screen {
         boolean locked = layer.locked();
         boolean hover = mx >= x && mx < x + 11 && my >= y && my < y + 15;
         if (hover)
-            g.fill(x, y + 1, x + 11, y + 14, 0x30FFFFFF);
+            g.fill(x, y + 1, x + 11, y + 14, hair(0x30));
         int c = locked ? GOLD : hover ? ACCENT : FAINT;
         int ix = x + 2;
         g.fill(ix + 1, y + 3, ix + 5, y + 4, c); // shackle top
@@ -2747,7 +2794,7 @@ public final class HologramCreatorScreen extends Screen {
         if (locked)
             g.fill(ix + 4, y + 4, ix + 5, y + 7, c); // shackle right: closed
         g.fill(ix, y + 7, ix + 6, y + 12, c); // body
-        g.fill(ix + 2, y + 8, ix + 4, y + 10, 0xFF0D1117); // keyhole
+        g.fill(ix + 2, y + 8, ix + 4, y + 10, WELL); // keyhole
         Hit h = hit(x, y, 11, 15);
         h.tooltip = (locked ? "Unlock part: " : "Lock part: ") + layer.shortName() + (locked
                 ? " (handles and world clicks can reach it again)" : " (no handles, no world click picks it)");
@@ -2762,7 +2809,7 @@ public final class HologramCreatorScreen extends Screen {
     private void miniIcon(GuiGraphics g, int mx, int my, int x, int y, String glyph, int color, String tooltip, Runnable run) {
         boolean hover = mx >= x && mx < x + 11 && my >= y && my < y + 15;
         if (hover)
-            g.fill(x, y + 1, x + 11, y + 14, 0x30FFFFFF);
+            g.fill(x, y + 1, x + 11, y + 14, hair(0x30));
         g.drawString(this.font, glyph, x + (11 - this.font.width(glyph)) / 2 + 1, y + 4, hover ? ACCENT : color, false);
         Hit h = hit(x, y, 11, 15);
         h.tooltip = tooltip;
@@ -2776,7 +2823,7 @@ public final class HologramCreatorScreen extends Screen {
         HologramLayer layer = layers.get(li);
         int indent = row.group.isEmpty() ? 0 : 9;
         if (indent > 0)
-            g.fill(x + 6, y, x + 7, y + 16, 0x40E8D7A0);
+            g.fill(x + 6, y, x + 7, y + 16, hair(0x40));
         this.rowReserve = 24;
         Hit h = partRow(g, mx, my, x, y, w, indent, on, null, layer.shortName(), null);
         this.rowReserve = 0;
@@ -2787,10 +2834,10 @@ public final class HologramCreatorScreen extends Screen {
         boolean keyedHidden = this.tlOpen && layer.visible()
                 && !tlVisibleAt(tlBase(), HologramTimeline.TargetKind.LAYER, this.editor.creatorLayerUid(li), tlNow());
         if (keyedHidden)
-            g.fill(x + 3, y, x + w - 3, y + 15, 0x80101418);
+            g.fill(x + 3, y, x + w - 3, y + 15, wellA(0x80));
         if (!layer.visible()) {
             // Hidden parts stay in the list, dimmed and struck through, so they can be shown again.
-            g.fill(x + 3, y, x + w - 3, y + 15, 0x80101418);
+            g.fill(x + 3, y, x + w - 3, y + 15, wellA(0x80));
             g.fill(x + 23 + indent, y + 7, x + 23 + indent + Math.min(this.font.width(layer.shortName()), w - 28 - indent), y + 8, FAINT);
         }
         if (this.editor.creatorSoloed(li))
@@ -2802,7 +2849,7 @@ public final class HologramCreatorScreen extends Screen {
             this.groupBox.setX(nameX);
             this.groupBox.setY(y + 4);
             this.groupBox.setWidth(Math.max(20, nameR - nameX));
-            g.fill(nameX - 2, y + 2, nameR, y + 13, 0xFF0D1117);
+            g.fill(nameX - 2, y + 2, nameR, y + 13, WELL);
             outline(g, nameX - 2, y + 2, nameR - nameX + 2, 11, ACCENT);
         }
         h.tooltip = "Part: " + layer.shortName() + (layer.visible() ? "" : " (hidden)") + " · double-click renames"
@@ -3135,7 +3182,7 @@ public final class HologramCreatorScreen extends Screen {
             g.fill(x + 2 + indent, y, x + 4 + indent, y + 15, ACCENT);
         } else if (hover) {
             // a clear hover: brighter row plus a gold edge, matching the gold box drawn round that part in the world
-            g.fill(x + 2 + indent, y, x + w - 2, y + 15, 0x2CFFFFFF);
+            g.fill(x + 2 + indent, y, x + w - 2, y + 15, hair(0x2C));
             g.fill(x + 2 + indent, y, x + 3 + indent, y + 15, GOLD);
         }
         if (glyph != null)
@@ -3413,7 +3460,7 @@ public final class HologramCreatorScreen extends Screen {
         int mw = this.font.width("More ▸") + 14;
         String title = "Group: " + group.name();
         String shownTitle = ellipsize(title, w - mw - 8);
-        g.drawString(this.font, shownTitle, x, y + 3, 0xFFE8D7A0, false);
+        g.drawString(this.font, shownTitle, x, y + 3, AMBER_A, false);
         noteFit("group dock title", x, x + this.font.width(shownTitle), x, x + w - mw - 4);
         chip(g, mx, my, x + w - mw, y, mw, "More ▸", simpleDrawer, () -> {
             simpleDrawer = !simpleDrawer;
@@ -3624,8 +3671,8 @@ public final class HologramCreatorScreen extends Screen {
 
     /** The words of a text part: the one EditBox, drawn by the bottom bar or pinned atop All settings. */
     private void textField(GuiGraphics g, HologramLayer layer, int sel, int x, int y, int w) {
-        g.fill(x, y, x + w, y + 15, 0xFF0A0D12);
-        outline(g, x, y, w, 15, this.textBox.isFocused() ? ACCENT : 0x50FFFFFF);
+        g.fill(x, y, x + w, y + 15, WELL);
+        outline(g, x, y, w, 15, this.textBox.isFocused() ? ACCENT : hair(0x50));
         this.textVisible = true;
         String tip = "\\n = new line";
         this.textBox.setX(x + 4);
@@ -3668,11 +3715,11 @@ public final class HologramCreatorScreen extends Screen {
             int px = x + i * (tw + gap);
             boolean on = name.equals(pre);
             boolean hover = mx >= px && mx < px + tw && my >= y && my < y + th;
-            g.fill(px, y, px + tw, y + th, hover ? 0xFF1A2230 : 0xFF0B0F14);
+            g.fill(px, y, px + tw, y + th, hover ? SURFACE_HOT : WELL);
             HologramTextRenderer.drawPreview(g, name, pictureProps(layer), px + 2, y + 2, tw - 4, th - 12);
             String label = this.font.plainSubstrByWidth(name, tw - 4);
             g.drawString(this.font, label, px + (tw - this.font.width(label)) / 2, y + th - 9, on ? ACCENT : MUTED, false);
-            outline(g, px, y, tw, th, on ? ACCENT : hover ? 0x60FFFFFF : 0x20FFFFFF);
+            outline(g, px, y, tw, th, on ? ACCENT : hover ? hair(0x60) : hair(0x20));
             Hit h = hit(px, y, tw, th);
             h.click = () -> applyLook(sel, name);
             h.tooltip = "Style: " + name;
@@ -3680,7 +3727,7 @@ public final class HologramCreatorScreen extends Screen {
         int ax = x + w - allW;
         boolean ah = mx >= ax && mx < ax + allW && my >= y && my < y + th;
         g.fill(ax, y, ax + allW, y + th, this.simpleLooks ? ACCENT_BG : ah ? SURFACE_HOT : SURFACE);
-        outline(g, ax, y, allW, th, this.simpleLooks ? ACCENT : 0x40FFFFFF);
+        outline(g, ax, y, allW, th, this.simpleLooks ? ACCENT : hair(0x40));
         g.drawString(this.font, "All", ax + (allW - this.font.width("All")) / 2, y + 8, TEXT, false);
         g.drawString(this.font, HologramText.presets().size() + "", ax + (allW - this.font.width(HologramText.presets().size() + "")) / 2,
                 y + 19, FAINT, false);
@@ -3857,8 +3904,8 @@ public final class HologramCreatorScreen extends Screen {
 
     private void sideLooks(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w, int bottom) {
         int ix = x + 7, iw = w - 14;
-        g.fill(ix, y, ix + iw, y + 15, 0xFF0A0D12);
-        outline(g, ix, y, iw, 15, this.lookSearch.isFocused() ? ACCENT : 0x50FFFFFF);
+        g.fill(ix, y, ix + iw, y + 15, WELL);
+        outline(g, ix, y, iw, 15, this.lookSearch.isFocused() ? ACCENT : hair(0x50));
         this.lookSearch.setX(ix + 4);
         this.lookSearch.setY(y + 4);
         this.lookSearch.setWidth(iw - 8);
@@ -3890,7 +3937,7 @@ public final class HologramCreatorScreen extends Screen {
             return;
         int bh = Math.max(12, h * h / Math.max(1, total));
         int by = y + (int) ((long) (h - bh) * scroll / max);
-        g.fill(x, by, x + 2, by + bh, 0x60FFFFFF);
+        g.fill(x, by, x + 2, by + bh, hair(0x60));
     }
 
     private static final String[] FONT_TABS = { "Google", "This PC", "Files", "★ Mine" };
@@ -3907,8 +3954,8 @@ public final class HologramCreatorScreen extends Screen {
         }
         y += ROW + 3;
         // search
-        g.fill(ix, y, ix + iw, y + 15, 0xFF0A0D12);
-        outline(g, ix, y, iw, 15, this.fontSearch.isFocused() ? ACCENT : 0x50FFFFFF);
+        g.fill(ix, y, ix + iw, y + 15, WELL);
+        outline(g, ix, y, iw, 15, this.fontSearch.isFocused() ? ACCENT : hair(0x50));
         this.fontSearch.setX(ix + 4);
         this.fontSearch.setY(y + 4);
         this.fontSearch.setWidth(iw - 8);
@@ -4013,7 +4060,7 @@ public final class HologramCreatorScreen extends Screen {
             if (on)
                 g.fill(ix, ry, ix + iw, ry + rh - 1, ACCENT_BG);
             else if (hover)
-                g.fill(ix, ry, ix + iw, ry + rh - 1, 0x18FFFFFF);
+                g.fill(ix, ry, ix + iw, ry + rh - 1, hair(0x18));
             String mark = "";
             int markCol = FAINT;
             if (r[0].startsWith("g:")) {
@@ -4023,7 +4070,7 @@ public final class HologramCreatorScreen extends Screen {
                     markCol = GOLD;
                 } else if (st.startsWith("failed")) {
                     mark = "!";
-                    markCol = 0xFFFF6060;
+                    markCol = DANGER_SOFT;
                 } else if (!st.equals("ok") && !HologramFonts.googleCached(HologramFonts.displayName(r[0]))) {
                     mark = "↓";
                 }
@@ -4214,7 +4261,7 @@ public final class HologramCreatorScreen extends Screen {
                         break;
                     }
                 }
-                g.drawString(this.font, label, x + 8, footY - 12, 0xFFE0B860, false);
+                g.drawString(this.font, label, x + 8, footY - 12, AMBER_D, false);
                 Hit open = hit(x + 8, footY - 13, w - 16, 10);
                 open.tooltip = "Timeline: keyframes are edited in the Timeline strip (◆ Timeline under the parts list). Click to "
                         + (this.tlOpen ? "close" : "open") + " it.";
@@ -4510,7 +4557,7 @@ public final class HologramCreatorScreen extends Screen {
                 y += ROW + 4;
             }
             case POSE -> {
-                g.fill(x, y + 1, x + w, y + 2, 0x14FFFFFF);
+                g.fill(x, y + 1, x + w, y + 2, hair(0x14));
                 g.drawString(this.font, "PLACE", x, y + 5, MUTED, false);
                 y += 16;
                 y = renderPlace(g, mx, my, x, y, w);
@@ -4606,7 +4653,7 @@ public final class HologramCreatorScreen extends Screen {
         y += 4;
         boolean open = !collapsed.contains(s);
         boolean hover = mx >= x && mx < x + w && my >= y - 2 && my < y + 10;
-        g.fill(x, y - 3, x + w, y - 2, 0x14FFFFFF);
+        g.fill(x, y - 3, x + w, y - 2, hair(0x14));
         g.drawString(this.font, (open ? "▾ " : "▸ ") + title, x, y + 1, hover ? TEXT : MUTED, false);
         Hit h = hit(x, y - 2, w, 12);
         h.click = () -> {
@@ -4757,7 +4804,7 @@ public final class HologramCreatorScreen extends Screen {
                     sb.appendCodePoint(cp);
                     return true;
                 });
-                g.drawString(this.font, sb.toString(), x, y + 1, 0xFFE5A04D, false);
+                g.drawString(this.font, sb.toString(), x, y + 1, AMBER_C, false);
                 y += 11;
             }
             y += 1;
@@ -5131,7 +5178,7 @@ public final class HologramCreatorScreen extends Screen {
                     return true;
                 });
                 String shown = sb.toString();
-                g.drawString(this.font, shown, x, y + 1, 0xFFE5A04D, false);
+                g.drawString(this.font, shown, x, y + 1, AMBER_C, false);
                 noteFit("screen effect notice", x, x + this.font.width(shown), x, x + w);
                 all.append(all.isEmpty() ? "" : " ").append(shown.strip());
                 y += 11;
@@ -5739,7 +5786,7 @@ public final class HologramCreatorScreen extends Screen {
             if (on)
                 outline(g, px - 1, y, pw + 2, ROW - 1, 0xFFFFFFFF);
             else if (hover)
-                outline(g, px, y + 1, pw, ROW - 3, 0x90FFFFFF);
+                outline(g, px, y + 1, pw, ROW - 3, hair(0x90));
             Hit h = hit(px, y, pw, ROW - 1);
             if (word) {
                 h.click = () -> colourSelection(v);
@@ -5943,7 +5990,7 @@ public final class HologramCreatorScreen extends Screen {
             int py = y + (i / cols) * (th + 2);
             boolean on = name.equals(pre);
             boolean hover = mx >= px && mx < px + pw && my >= py && my < py + th;
-            g.fill(px, py, px + pw, py + th, hover ? 0xFF1A2230 : 0xFF0B0F14);
+            g.fill(px, py, px + pw, py + th, hover ? SURFACE_HOT : WELL);
             if (py + th > this.hitClipTop && py < this.hitClipBottom)
                 HologramTextRenderer.drawPreview(g, name, pictureProps(layer), px + 2, py + 2, pw - 4, th - 12);
             String label = this.font.plainSubstrByWidth(name, pw - 4);
@@ -5951,7 +5998,7 @@ public final class HologramCreatorScreen extends Screen {
             if (on)
                 outline(g, px, py, pw, th, ACCENT);
             else if (hover)
-                outline(g, px, py, pw, th, 0x60FFFFFF);
+                outline(g, px, py, pw, th, hair(0x60));
             var src = HologramLookStore.get(name);
             if (src != null && src.source() != HologramLookStore.Source.BUILT_IN)
                 g.drawString(this.font, src.source() == HologramLookStore.Source.SERVER ? "S" : "C", px + pw - 7, py + 2,
@@ -6002,7 +6049,7 @@ public final class HologramCreatorScreen extends Screen {
             }
             int sx = x + w - 22;
             g.fill(sx, y + 1, sx + 22, y + ROW - 2, 0xFF000000 | rgb);
-            outline(g, sx, y, 22, ROW - 1, 0x60FFFFFF);
+            outline(g, sx, y, 22, ROW - 1, hair(0x60));
             int at = -1;
             for (int k = 0; k < TEXT_COLOURS.length; k++)
                 if (TEXT_COLOURS[k].equalsIgnoreCase(col))
@@ -6694,7 +6741,7 @@ public final class HologramCreatorScreen extends Screen {
                 float t = i / (float) Math.max(1, w - 1);
                 g.fill(x + i, y, x + i + 1, y + 8, lerpColour(c1, c2, t));
             }
-            outline(g, x - 1, y - 1, w + 2, 10, 0x40FFFFFF);
+            outline(g, x - 1, y - 1, w + 2, 10, hair(0x40));
             for (int s = 0; s < 2; s++) {
                 int sx = s == 0 ? x + 3 : x + w - 4;
                 boolean on = this.gradStop == s;
@@ -6734,7 +6781,7 @@ public final class HologramCreatorScreen extends Screen {
             int c = SWATCHES[i];
             boolean on = c == current;
             g.fill(sx, y, sx + sw, y + sw, c | 0xFF000000);
-            outline(g, sx - 1, y - 1, sw + 2, sw + 2, on ? 0xFFFFFFFF : 0x30FFFFFF);
+            outline(g, sx - 1, y - 1, sw + 2, sw + 2, on ? 0xFFFFFFFF : hair(0x30));
             Hit h = hit(sx, y, sw, sw);
             h.click = () -> {
                 this.editor.creatorPushUndo();
@@ -6757,7 +6804,7 @@ public final class HologramCreatorScreen extends Screen {
     private void colourButton(GuiGraphics g, int mx, int my, int x, int y, int w, int h, int rgb, String label) {
         g.fill(x, y, x + w, y + h, 0xFF000000 | rgb);
         boolean hover = mx >= x && mx < x + w && my >= y && my < y + h;
-        outline(g, x - 1, y - 1, w + 2, h + 2, this.colourPop ? ACCENT : hover ? 0x90FFFFFF : 0x40FFFFFF);
+        outline(g, x - 1, y - 1, w + 2, h + 2, this.colourPop ? ACCENT : hover ? hair(0x90) : hair(0x40));
         // black or white text, whichever reads on this colour
         int lum = (rgb >> 16 & 0xFF) * 3 + (rgb >> 8 & 0xFF) * 6 + (rgb & 0xFF);
         String text = ellipsize(label, w - 4);
@@ -6795,7 +6842,7 @@ public final class HologramCreatorScreen extends Screen {
         // what is under the popover can't be seen, so it must not take clicks, wheel or tooltips either
         this.hits.removeIf(h -> h.x < px + pw && h.x + h.w > px && h.y < py + ph && h.y + h.h > py);
         g.flush();
-        g.fill(px, py, px + pw, py + ph, 0xFF0D1117);
+        g.fill(px, py, px + pw, py + ph, WELL);
         outline(g, px, py, pw, ph, PANEL_BORDER);
         noteFit("colour popover", px, px + pw, 0, this.width);
 
@@ -6836,7 +6883,7 @@ public final class HologramCreatorScreen extends Screen {
         int vx = wx + WHEEL + 5;
         int top = Mth.hsvToRgb(this.hue, this.sat, 1.0F) | 0xFF000000;
         g.fillGradient(vx, wy, vx + 7, wy + WHEEL, top, 0xFF000000);
-        outline(g, vx - 1, wy - 1, 9, WHEEL + 2, 0x40FFFFFF);
+        outline(g, vx - 1, wy - 1, 9, WHEEL + 2, hair(0x40));
         int vk = wy + Math.round((1.0F - this.val) * (WHEEL - 1));
         g.fill(vx - 2, vk - 1, vx + 9, vk + 1, 0xFFFFFFFF);
         Hit valHit = hit(vx - 2, wy, 11, WHEEL);
@@ -6850,7 +6897,7 @@ public final class HologramCreatorScreen extends Screen {
         int rx = vx + 14;
         int rw = x + w - rx;
         g.fill(rx, wy, rx + rw, wy + 40, current | 0xFF000000);
-        outline(g, rx - 1, wy - 1, rw + 2, 42, 0x40FFFFFF);
+        outline(g, rx - 1, wy - 1, rw + 2, 42, hair(0x40));
         int ry = wy + 50;
         g.drawString(this.font, "#", rx, ry + 1, MUTED, false);
         g.fill(rx + 7, ry - 1, rx + rw, ry + 10, SURFACE);
@@ -7032,7 +7079,7 @@ public final class HologramCreatorScreen extends Screen {
             boolean on = n > 0;
             boolean hover = mx >= tx && mx < tx + tw && my >= ty && my < ty + th;
             g.fill(tx, ty, tx + tw, ty + th, on ? ACCENT_BG : (hover ? SURFACE_HOT : SURFACE));
-            outline(g, tx, ty, tw, th, on ? ACCENT : (hover ? 0x60FFFFFF : 0x20FFFFFF));
+            outline(g, tx, ty, tw, th, on ? ACCENT : (hover ? hair(0x60) : hair(0x20)));
             String glyph = glyph(type);
             g.drawString(this.font, glyph, tx + (tw - this.font.width(glyph)) / 2, ty + 3, on ? ACCENT : TEXT, false);
             small(g, type.shortName(), tx + tw / 2, ty + 13, on ? ACCENT : MUTED);
@@ -7143,7 +7190,7 @@ public final class HologramCreatorScreen extends Screen {
             boolean dragging = this.reorderFrom == idx;
             if (this.reorderFrom >= 0 && this.reorderTo == idx && !dragging)
                 g.fill(x, ry - 1, x + w, ry, ACCENT);
-            g.fill(x, ry, x + w, ry + rowH - 1, dragging ? 0x30FFFFFF : SURFACE);
+            g.fill(x, ry, x + w, ry + rowH - 1, dragging ? hair(0x30) : SURFACE);
 
             // handle
             g.drawString(this.font, "⋮", x + 3, ry + 4, FAINT, false);
@@ -7195,13 +7242,13 @@ public final class HologramCreatorScreen extends Screen {
             // ♪: this effect's music modulations (strength, speed, offset, hue)
             int nx = wx - 13;
             boolean audio = e.hasAudio();
-            g.fill(nx, ry + 3, nx + 11, ry + 12, audio ? 0x40F5C062 : 0xFF262A34);
+            g.fill(nx, ry + 3, nx + 11, ry + 12, audio ? 0x40F5C062 : SURFACE_HOT);
             g.drawString(this.font, "♪", nx + 2, ry + 4, audio ? 0xFFF5C062 : MUTED, false);
             Hit nh = hit(nx, ry, 11, rowH - 1);
             nh.click = () -> this.editor.openEffectAudio(this, fIdx, HologramAudioMod.Param.STRENGTH);
             nh.tooltip = audio ? "Reacts to music (" + e.audio().size() + ") · click to edit"
                     : "Make it react to music";
-            g.fill(wx, ry + 3, wx + ww, ry + 12, always ? 0xFF262A34 : 0x404CC9F0);
+            g.fill(wx, ry + 3, wx + ww, ry + 12, always ? SURFACE_HOT : accentA(0x40));
             g.drawString(this.font, when, wx + 3, ry + 4, always ? MUTED : ACCENT, false);
             Hit wh = hit(wx, ry, ww, rowH - 1);
             wh.click = () -> {
@@ -7248,7 +7295,7 @@ public final class HologramCreatorScreen extends Screen {
 
             if (this.expanded == idx) {
                 boolean colourFx = e.type() == HologramEffect.Type.TINT || e.type() == HologramEffect.Type.GRADIENT;
-                g.fill(x, y - 1, x + w, y + (e.type().usesSpeed() ? 30 : 16) + (colourFx ? 16 : 0), 0xFF10151C);
+                g.fill(x, y - 1, x + w, y + (e.type().usesSpeed() ? 30 : 16) + (colourFx ? 16 : 0), WELL);
                 if (e.type().usesSpeed()) {
                     float sp = e.speed();
                     y = slider(g, mx, my, x + 4, y + 1, w - 8, "Speed", String.format(Locale.ROOT, "%.2f Hz", sp),
@@ -7286,7 +7333,7 @@ public final class HologramCreatorScreen extends Screen {
             int sx = lx + i * (sw + 2);
             int c = SWATCHES[i];
             g.fill(sx, y + 1, sx + sw, y + 1 + sw, c | 0xFF000000);
-            outline(g, sx - 1, y, sw + 2, sw + 2, c == current ? 0xFFFFFFFF : 0x30FFFFFF);
+            outline(g, sx - 1, y, sw + 2, sw + 2, c == current ? 0xFFFFFFFF : hair(0x30));
             Hit h = hit(sx, y + 1, sw, sw);
             h.click = () -> {
                 this.editor.creatorPushUndo();
@@ -7546,7 +7593,7 @@ public final class HologramCreatorScreen extends Screen {
                 h.tooltip = "Apply your look " + look.name() + " (colour, FX and motion)  ·  right-click deletes";
             } else {
                 g.fill(tx, ty, tx + tile, ty + tileH, hover ? SURFACE_HOT : SURFACE);
-                outline(g, tx, ty, tile, tileH, hover ? ACCENT : 0x30FFFFFF);
+                outline(g, tx, ty, tile, tileH, hover ? ACCENT : hair(0x30));
                 String plus = this.font.width("+ Save") <= tile - 8 ? "+ Save" : "+";
                 int plusX = tx + (tile - this.font.width(plus)) / 2;
                 g.drawString(this.font, plus, plusX, ty + (tileH - 8) / 2, hover ? ACCENT : MUTED, false);
@@ -8604,7 +8651,7 @@ public final class HologramCreatorScreen extends Screen {
         int bw = Math.max(h.w, 50);
         int bx = Mth.clamp(h.x, 2, this.width - bw - 2);
         boolean bad = parseNumber(this.numberBox.getValue()) == null;
-        g.fill(bx, h.y, bx + bw, h.y + ROW - 1, 0xFF0D1117);
+        g.fill(bx, h.y, bx + bw, h.y + ROW - 1, WELL);
         outline(g, bx, h.y, bw, ROW - 1, bad ? NUM_BAD : ACCENT);
         this.numberBox.setX(bx + 3);
         this.numberBox.setY(h.y + 3);
@@ -9802,7 +9849,7 @@ public final class HologramCreatorScreen extends Screen {
                     int sx = swx + 1 + i * 11;
                     boolean cur = ((int) selKey.value() & 0xFFFFFF) == c;
                     g.fill(sx, this.tlFlowY + 1, sx + 10, this.tlFlowY + ROW - 2, 0xFF000000 | c);
-                    outline(g, sx, this.tlFlowY + 1, 10, ROW - 3, cur ? GOLD : 0x40FFFFFF);
+                    outline(g, sx, this.tlFlowY + 1, 10, ROW - 3, cur ? GOLD : hair(0x40));
                     Hit sh = hit(sx, this.tlFlowY + 1, 10, ROW - 3);
                     sh.tooltip = String.format(Locale.ROOT, "Tint key: #%06X", c);
                     sh.click = () -> tlSetValue(c);
@@ -9866,7 +9913,7 @@ public final class HologramCreatorScreen extends Screen {
                 step = s;
                 break;
             }
-        g.fill(laneX, y, laneX + laneW, y + 10, tlZoomed() ? 0x404CC9F0 : 0x30FFFFFF);
+        g.fill(laneX, y, laneX + laneW, y + 10, tlZoomed() ? accentA(0x40) : hair(0x30));
         for (int i = (int) Math.ceil(v0 / step - 1.0E-4); i * step <= v1 + 1.0E-3F; i++) {
             int tx = tlX(i * step);
             g.fill(tx, y + 6, tx + 1, y + 10, MUTED);
@@ -9938,7 +9985,7 @@ public final class HologramCreatorScreen extends Screen {
         if (this.tlBoxRect != null) {
             int[] b = this.tlBoxRect;
             int bx0 = Math.min(b[0], b[2]), by0 = Math.min(b[1], b[3]), bx1 = Math.max(b[0], b[2]), by1 = Math.max(b[1], b[3]);
-            g.fill(bx0, by0, bx1, by1, 0x304CC9F0);
+            g.fill(bx0, by0, bx1, by1, accentA(0x30));
             outline(g, bx0, by0, Math.max(1, bx1 - bx0), Math.max(1, by1 - by0), ACCENT);
         }
         if (this.tlCurveOpen)
@@ -10135,11 +10182,11 @@ public final class HologramCreatorScreen extends Screen {
         List<TlRef> selection = tlSelection(tl);
 
         // Graph background: grid at the ruler's ticks, a hit that scrubs like the ruler.
-        g.fill(laneX, top, laneX + laneW, top + gh, 0x14FFFFFF);
+        g.fill(laneX, top, laneX + laneW, top + gh, hair(0x14));
         for (int i = (int) Math.ceil(v0 / step - 1.0E-4); i * step <= v1 + 1.0E-3F; i++) {
             int tx = tlX(i * step);
             if (tx >= laneX && tx < laneX + laneW)
-                g.fill(tx, top, tx + 1, top + gh, 0x12FFFFFF);
+                g.fill(tx, top, tx + 1, top + gh, hair(0x12));
         }
         Hit bg = hit(laneX - 3, top, laneW + 6, gh);
         bg.tooltip = "Graph: click or drag to move the playhead, scroll to step. Ctrl+scroll zooms, Shift+scroll pans";
@@ -10259,7 +10306,7 @@ public final class HologramCreatorScreen extends Screen {
                 TlRef ref = new TlRef(t.target(), t.id(), t.prop(), t.effect(), k.time());
                 boolean picked = tlContains(selection, ref);
                 boolean hover = mx >= kx - 4 && mx <= kx + 4 && my >= ky - 4 && my <= ky + 4;
-                g.fill(kx - 3, ky - 3, kx + 4, ky + 4, 0xFF10131A);
+                g.fill(kx - 3, ky - 3, kx + 4, ky + 4, WELL);
                 g.fill(kx - 2, ky - 2, kx + 3, ky + 3, picked ? GOLD : hover ? 0xFFFFFFFF : col);
                 this.tlDots.add(new DevDot(kx, ky, t.prop(), t.effect(), k.time(), k.value()));
                 Hit kh = hit(kx - 4, ky - 4, 9, 9);
@@ -10321,7 +10368,7 @@ public final class HologramCreatorScreen extends Screen {
         String label = name;
         String shownLabel = ellipsize(label, Math.max(4, textR - textX));
         g.drawString(this.font, shownLabel, textX, y + 2,
-                on ? TEXT : hidden ? FAINT : isGroup ? 0xFFE8D7A0 : MUTED, false);
+                on ? TEXT : hidden ? FAINT : isGroup ? AMBER_A : MUTED, false);
         noteFit("track " + name, textX, textX + this.font.width(shownLabel), x, x + labelW);
         if (audio)
             g.drawString(this.font, "♪", textR + 1, y + 2, VIOLET, false);
@@ -10339,7 +10386,7 @@ public final class HologramCreatorScreen extends Screen {
         ph.tooltip = "+ Track: add a track to " + name;
         ph.noUndo = true;
         ph.click = () -> tlOpenMenu(row);
-        g.fill(laneX, y + 5, laneX + laneW, y + 6, 0x30FFFFFF);
+        g.fill(laneX, y + 5, laneX + laneW, y + 6, hair(0x30));
         Hit lane = hit(laneX - 3, y, laneW + 6, 11);
         lane.tooltip = "Lane: " + name + ". Click to select it and move the playhead there; Shift-drag to box select keys";
         lane.noUndo = true;
@@ -10401,7 +10448,7 @@ public final class HologramCreatorScreen extends Screen {
         Hit kb = hit(kbx, y, 9, 11);
         kb.tooltip = "Key track: " + owner + " " + label + " at the playhead";
         kb.click = () -> tlKeyTrack(kind, id, prop, effect);
-        g.fill(laneX, y + 5, laneX + laneW, y + 6, 0x20FFFFFF);
+        g.fill(laneX, y + 5, laneX + laneW, y + 6, hair(0x20));
         Hit lane = hit(laneX - 3, y, laneW + 6, 11);
         lane.tooltip = "Lane: " + owner + " " + label + ". Click moves the playhead; Shift-drag to box select keys";
         lane.noUndo = true;
@@ -10706,8 +10753,8 @@ public final class HologramCreatorScreen extends Screen {
         this.tlCurveGY = gy;
         this.tlCurveGW = gw;
         this.tlCurveGH = gh;
-        g.fill(gx, gy, gx + gw, gy + gh, 0xFF0A0E14);
-        outline(g, gx, gy, gw, gh, 0x30FFFFFF);
+        g.fill(gx, gy, gx + gw, gy + gh, WELL);
+        outline(g, gx, gy, gw, gh, hair(0x30));
         float[] hd = tlHandles(k);
         if (this.activeDrag == null) {
             float lo = Math.min(-0.5F, Math.min(hd[1], hd[3])), hi = Math.max(1.5F, Math.max(hd[1], hd[3]));
@@ -10720,8 +10767,8 @@ public final class HologramCreatorScreen extends Screen {
             this.tlCurveHi = hi > 1.5F ? hi + 0.1F : hi;
         }
         int y0 = tlCurveY(0.0F), y1 = tlCurveY(1.0F);
-        g.fill(gx, y0, gx + gw, y0 + 1, 0x30FFFFFF);
-        g.fill(gx, y1, gx + gw, y1 + 1, 0x30FFFFFF);
+        g.fill(gx, y0, gx + gw, y0 + 1, hair(0x30));
+        g.fill(gx, y1, gx + gw, y1 + 1, hair(0x30));
         int h1x = gx + Math.round(hd[0] * gw), h1y = tlCurveY(hd[1]);
         int h2x = gx + Math.round(hd[2] * gw), h2y = tlCurveY(hd[3]);
         tlLine(g, gx, y0, h1x, h1y, 0x80FFC44D);
@@ -10896,7 +10943,7 @@ public final class HologramCreatorScreen extends Screen {
         this.tlBox.setY(chipHit.y + 3);
         this.tlBox.setWidth(Math.max(30, chipHit.w - 4));
         // The box draws after the panel (widgets render last): cover the chip's label under it.
-        g.fill(chipHit.x + 1, chipHit.y + 1, chipHit.x + chipHit.w - 1, chipHit.y + chipHit.h - 1, 0xFF0A0E14);
+        g.fill(chipHit.x + 1, chipHit.y + 1, chipHit.x + chipHit.w - 1, chipHit.y + chipHit.h - 1, WELL);
         // Same red border as the sliders' number box when the text is not something Enter could apply.
         boolean bad = tlBoxValue(this.tlBox.getValue()) == null;
         outline(g, chipHit.x, chipHit.y, chipHit.w, chipHit.h, bad ? NUM_BAD : ACCENT);
@@ -11542,9 +11589,9 @@ public final class HologramCreatorScreen extends Screen {
                        boolean enabled, Runnable onClick) {
         noteChip("button " + label, label, x, w, y);
         boolean hover = enabled && mx >= x && mx < x + w && my >= y && my < y + h;
-        g.fill(x, y, x + w, y + h, active ? 0xC02A7FA0 : (hover ? SURFACE_HOT : SURFACE));
-        outline(g, x, y, w, h, active ? ACCENT : (hover ? 0x60FFFFFF : 0x25FFFFFF));
-        int color = !enabled ? FAINT : (active ? 0xFFFFFFFF : TEXT);
+        g.fill(x, y, x + w, y + h, active ? ACCENT_FILL : (hover ? SURFACE_HOT : SURFACE));
+        outline(g, x, y, w, h, active ? ACCENT : (hover ? hair(0x60) : hair(0x25)));
+        int color = !enabled ? FAINT : (active ? ACTIVE_TEXT : TEXT);
         g.drawString(this.font, label, x + (w - this.font.width(label)) / 2, y + (h - 8) / 2, color, false);
         Hit hit = hit(x, y, w, h);
         if (enabled)
@@ -11560,9 +11607,9 @@ public final class HologramCreatorScreen extends Screen {
         boolean armed = System.currentTimeMillis() < this.deleteArmedUntil;
         boolean hover = mx >= x && mx < x + w && my >= y && my < y + h;
         g.fill(x, y, x + w, y + h, armed ? 0xFFB3261E : (hover ? 0xFF5A1F1F : SURFACE));
-        outline(g, x, y, w, h, armed || hover ? 0xFFE5484D : 0x25FFFFFF);
+        outline(g, x, y, w, h, armed || hover ? DANGER : hair(0x25));
         String label = armed ? "Sure?" : "Del";
-        int color = armed ? 0xFFFFFFFF : (hover ? 0xFFFF8A8A : 0xFFE5484D);
+        int color = armed ? 0xFFFFFFFF : (hover ? DANGER_SOFT : DANGER);
         g.drawString(this.font, label, x + (w - this.font.width(label)) / 2, y + (h - 8) / 2, color, false);
         Hit hit = hit(x, y, w, h);
         hit.tooltip = armed ? "Click again to delete this hologram" : "Delete this hologram (click twice)";
@@ -11576,8 +11623,8 @@ public final class HologramCreatorScreen extends Screen {
 
     private Hit primaryButton(GuiGraphics g, int mx, int my, int x, int y, int w, int h, String label, Runnable onClick) {
         boolean hover = mx >= x && mx < x + w && my >= y && my < y + h;
-        g.fill(x, y, x + w, y + h, hover ? 0xFF7FDBF5 : ACCENT);
-        g.drawString(this.font, label, x + (w - this.font.width(label)) / 2, y + (h - 8) / 2, 0xFF04151A, false);
+        g.fill(x, y, x + w, y + h, hover ? ACCENT_HOT : ACCENT);
+        g.drawString(this.font, label, x + (w - this.font.width(label)) / 2, y + (h - 8) / 2, ON_ACCENT, false);
         Hit hit = hit(x, y, w, h);
         hit.click = onClick;
         return hit;
@@ -11599,7 +11646,7 @@ public final class HologramCreatorScreen extends Screen {
         noteChip("chip " + label, label, x, w, y);
         boolean hover = mx >= x && mx < x + w && my >= y && my < y + ROW;
         g.fill(x, y, x + w, y + ROW - 1, on ? ACCENT_BG : (hover ? SURFACE_HOT : SURFACE));
-        outline(g, x, y, w, ROW - 1, on ? ACCENT : (hover ? 0x50FFFFFF : 0x20FFFFFF));
+        outline(g, x, y, w, ROW - 1, on ? ACCENT : (hover ? hair(0x50) : hair(0x20)));
         String text = this.font.plainSubstrByWidth(label, w - 4);
         g.drawString(this.font, text, x + (w - this.font.width(text)) / 2, y + 3, on ? ACCENT : TEXT, false);
         Hit hit = hit(x, y, w, ROW - 1);
@@ -11662,7 +11709,7 @@ public final class HologramCreatorScreen extends Screen {
                 int bw2 = Math.max(vw + 12, 50);
                 int bx2 = x + w - bw2;
                 boolean bad = parseNumber(this.numberBox.getValue()) == null;
-                g.fill(bx2, y, x + w, y + ROW - 1, 0xFF0D1117);
+                g.fill(bx2, y, x + w, y + ROW - 1, WELL);
                 outline(g, bx2, y, bw2, ROW - 1, bad ? NUM_BAD : ACCENT);
                 this.numberBox.setX(bx2 + 3);
                 this.numberBox.setY(y + 3);
@@ -11675,7 +11722,7 @@ public final class HologramCreatorScreen extends Screen {
 
     private static void bar(GuiGraphics g, int x, int y, int w, float t, float zero, int color) {
         t = Mth.clamp(t, 0.0F, 1.0F);
-        g.fill(x, y - 1, x + w, y + 2, 0xFF262A34);
+        g.fill(x, y - 1, x + w, y + 2, SURFACE_HOT);
         int z = x + Math.round(zero * w);
         int k = x + Math.round(t * w);
         g.fill(Math.min(z, k), y - 1, Math.max(z, k), y + 2, color);
@@ -11683,10 +11730,10 @@ public final class HologramCreatorScreen extends Screen {
     }
 
     private static void scrollbar(GuiGraphics g, int x, int y, int h, int scroll, int max) {
-        g.fill(x, y, x + 2, y + h, 0x20FFFFFF);
+        g.fill(x, y, x + 2, y + h, hair(0x20));
         int thumb = Math.max(12, h * h / (h + max));
         int ty = y + (int) ((h - thumb) * (scroll / (float) max));
-        g.fill(x, ty, x + 2, ty + thumb, 0x90FFFFFF);
+        g.fill(x, ty, x + 2, ty + thumb, hair(0x90));
     }
 
     private void label(GuiGraphics g, String text, int x, int y, int w, int color) {
@@ -11716,7 +11763,7 @@ public final class HologramCreatorScreen extends Screen {
             for (int i = 0; i < w; i++)
                 g.fill(x + i, y, x + i + 1, y + h, lerpColour(c1, c2, i / (float) Math.max(1, w - 1)));
         }
-        outline(g, x, y, w, h, hover ? ACCENT : 0x40FFFFFF);
+        outline(g, x, y, w, h, hover ? ACCENT : hair(0x40));
     }
 
     private void drawLayerIcon(GuiGraphics g, HologramLayer layer, int x, int y) {

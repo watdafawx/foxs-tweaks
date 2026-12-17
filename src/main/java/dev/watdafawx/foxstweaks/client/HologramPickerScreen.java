@@ -432,6 +432,11 @@ public class HologramPickerScreen extends Screen {
 
     // ================================================================ lifecycle
 
+    /** A hairline or soft highlight: the theme's text colour at this alpha (was always white). */
+    private static int hair(int a) {
+        return (a << 24) | (TEXT & 0xFFFFFF);
+    }
+
     /** Palette from the shared GUI kit theme (light or dark): see {@link HologramSimpleTheme#refresh()}. */
     static void refreshPalette() {
         HologramSimpleTheme.refresh();
@@ -1083,7 +1088,7 @@ public class HologramPickerScreen extends Screen {
         boolean hot = over(mx, my, x, y, w, h) && over(mx, my, this.clip[0], this.clip[1],
                 this.clip[2] - this.clip[0], this.clip[3] - this.clip[1]);
         g.fill(x, y, x + w, y + h, on ? ACCENT_BG : (hot ? SURFACE_HOT : SURFACE));
-        outline(g, x, y, w, h, on ? ACCENT : (hot ? OUTLINE_HOT : 0x20FFFFFF));
+        outline(g, x, y, w, h, on ? ACCENT : (hot ? OUTLINE_HOT : hair(0x20)));
         // a chip that is on screen and still too narrow for its words is a layout bug (scrolled-away ones are not)
         if (this.font.width(label) > w - 4 && y >= this.clip[1] && y + h <= this.clip[3])
             this.cutText.add(hitLabel + ": " + label);
@@ -1099,7 +1104,7 @@ public class HologramPickerScreen extends Screen {
         boolean hot = enabled && over(mx, my, x, y, w, h);
         g.fill(x, y, x + w, y + h, enabled ? (hot ? ACCENT_HOT : ACCENT) : SURFACE);
         if (!enabled)
-            outline(g, x, y, w, h, 0x15FFFFFF);
+            outline(g, x, y, w, h, hair(0x15));
         String text = this.font.plainSubstrByWidth(label, w - 4);
         g.drawString(this.font, text, x + (w - this.font.width(text)) / 2, y + (h - 8) / 2 + 1,
                 enabled ? ON_ACCENT : FAINT, false);
@@ -1386,7 +1391,7 @@ public class HologramPickerScreen extends Screen {
                 boolean hot = over(mx, my, x, y, swatch, swatch);
                 g.fill(x, y, x + swatch, y + swatch, h.swatch);
                 outline(g, x - 1, y - 1, swatch + 2, swatch + 2,
-                        this.hue == h ? ACCENT : (hot ? 0xAAFFFFFF : 0x44000000));
+                        this.hue == h ? ACCENT : (hot ? hair(0xAA) : 0x44000000));
                 if (this.hue == h)
                     outline(g, x - 2, y - 2, swatch + 4, swatch + 4, ACCENT);
                 addHit(x, y, swatch, swatch, "hue:" + h.label, () -> setHue(h)).tooltip = "Colour: " + h.label;
@@ -1458,7 +1463,7 @@ public class HologramPickerScreen extends Screen {
         // scrollbar
         int max = maxScroll();
         int barX = this.gridX + this.gridW + 3;
-        g.fill(barX, this.gridY, barX + 3, this.gridY + gridPx, 0x22FFFFFF);
+        g.fill(barX, this.gridY, barX + 3, this.gridY + gridPx, hair(0x22));
         if (max > 0) {
             int total = (this.results.size() + this.cols - 1) / this.cols;
             int thumb = Math.max(14, gridPx * this.visRows / Math.max(1, total));
@@ -1505,7 +1510,7 @@ public class HologramPickerScreen extends Screen {
         g.fill(x, y, x + w, y + h, hot && !sel ? SURFACE_HOT : SURFACE);
         if (sel)
             g.fill(x, y, x + w, y + h, ACCENT_BG);
-        outline(g, x, y, w, h, sel ? ACCENT : (hot ? OUTLINE_HOT : 0x18FFFFFF));
+        outline(g, x, y, w, h, sel ? ACCENT : (hot ? OUTLINE_HOT : hair(0x18)));
 
         int ix = x + (w - 20) / 2;
         int iy = y + 3;
@@ -1625,7 +1630,7 @@ public class HologramPickerScreen extends Screen {
 
         g.pose().pushPose();
         g.pose().translate(0.0F, 0.0F, 400.0F);
-        g.fill(this.popupX, this.popupY, this.popupX + this.popupW, this.popupY + this.popupH, 0xFF0D1117);
+        g.fill(this.popupX, this.popupY, this.popupX + this.popupW, this.popupY + this.popupH, WELL);
         outline(g, this.popupX, this.popupY, this.popupW, this.popupH, ACCENT);
         for (int i = 0; i < rows; i++) {
             String ns = options.get(this.dropdownScroll + i);
@@ -1739,7 +1744,7 @@ public class HologramPickerScreen extends Screen {
         if (this.regionH < 12)
             return;
 
-        g.fill(this.regionX, this.regionY - 1, this.regionX + bw, this.regionY, 0x33FFFFFF);
+        g.fill(this.regionX, this.regionY - 1, this.regionX + bw, this.regionY, hair(0x33));
         g.enableScissor(this.regionX, this.regionY, this.regionX + this.regionW, this.regionY + this.regionH);
         setClip(this.regionX, this.regionY, this.regionX + this.regionW, this.regionY + this.regionH);
         int end = this.regionY - this.rightScroll;
@@ -1760,7 +1765,7 @@ public class HologramPickerScreen extends Screen {
             int barX = this.regionX + this.regionW - 3;
             int thumb = Math.max(12, this.regionH * this.regionH / Math.max(1, content));
             int thumbY = this.regionY + (this.regionH - thumb) * this.rightScroll / this.rightMax;
-            g.fill(barX, this.regionY, barX + 3, this.regionY + this.regionH, 0x22FFFFFF);
+            g.fill(barX, this.regionY, barX + 3, this.regionY + this.regionH, hair(0x22));
             g.fill(barX, thumbY, barX + 3, thumbY + thumb, ACCENT);
         }
     }
@@ -2020,7 +2025,7 @@ public class HologramPickerScreen extends Screen {
                     this.hoverNext = vp;
                 if (cy + cell >= this.regionY && cy <= this.regionY + this.regionH) {
                     g.fill(cx, cy, cx + cell - 2, cy + cell - 2, on ? ACCENT_BG : (hot ? SURFACE_HOT : SURFACE));
-                    outline(g, cx, cy, cell - 2, cell - 2, on ? ACCENT : 0x22FFFFFF);
+                    outline(g, cx, cy, cell - 2, cell - 2, on ? ACCENT : hair(0x22));
                     BlockState st = HologramStates.resolve(sel.id(), vp);
                     if (st != null)
                         drawBlock3d(g, st, block, cx + (cell - 2) / 2.0F, cy + (cell - 2) / 2.0F, (cell - 2) * 0.5F, 225.0F, 30.0F);
