@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.138.0
+
+- **A display cog on every screen.** Every Fox's Tweaks screen now has a cog (gear) button that opens a small popover with the theme (Light or Dark, with sun and moon icons) and that screen's own GUI scale (Game, Auto, or 1x up to what the window allows). It replaces the old theme icon and the separate scale buttons and panels, and is on the Attribute Dial, Spawn Ward, Rain Shield, FPS report, Perf overlay, Mob & Chunk Loader, Biome and Flatten wands, Large Toolbox, Toggle overlay, Tick Monitor, Tag bus editor, Data Workbench and its Studio screens, and every hologram screen including the Creator (its top bar, where the old Theme and GUI scale entries in the "···" menu were removed). Ctrl+click on the cog flips light and dark at once; Shift+click steps to the next GUI scale; hover for the reminder. A scale change reopens the popover on the rebuilt screen.
+- **Per-screen scale file.** Screens that had no scale setting of their own keep theirs in the new `config/foxstweaks-screen-scale.properties` (default Game, so nothing changes until you set one). Screens that already had a scale setting keep using it.
+- **New AE2-style popover and icons** in the shared GUI kit (`docs/agents/gui-kit.md`): a floating panel with a caret that stays on screen, and a black/white icon sheet (sun, moon, gear, stars) tinted to the theme. The Attribute Dial's bookmark star uses it too.
+- Known: the Hologram Creator, Simple-K and Simple-More dev checks have failures that were already there before this change (start cards and the Picture card); they do not affect play.
+
+
 ## 1.137.0
 
 - **Attribute Dial bookmarks.** A star on each row bookmarks that attribute; the star button next to "Hide unchanged" shows only bookmarked rows. The screen now remembers the last attribute you had selected, "Hide unchanged", "Bookmarked only" and your bookmarks between openings (saved in the client config, new section `attributeDial`; also editable in Settings). Search text and scroll position are not remembered.
