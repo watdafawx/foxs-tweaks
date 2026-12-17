@@ -1,6 +1,7 @@
 package dev.watdafawx.foxstweaks.client.kit;
 
 import java.util.function.IntConsumer;
+import java.util.function.IntFunction;
 import java.util.function.Supplier;
 
 import net.minecraft.client.Minecraft;
@@ -29,6 +30,9 @@ public final class KitTrackSlider extends AbstractWidget {
     private final IntConsumer onChange;
     private int current;
     private boolean dragging;
+    private boolean dirty;
+    private IntFunction<String> formatter;
+    private IntConsumer onCommit;
 
     /** {@code labelW} reserves that many pixels for the label (0 = no label). */
     public KitTrackSlider(Supplier<GuiKitTheme> themeSupplier, int x, int y, int w, int h, Component label, int labelW,
@@ -44,6 +48,25 @@ public final class KitTrackSlider extends AbstractWidget {
         this.current = Mth.clamp(cur, min, max);
     }
 
+    /** Shows {@code f(value)} instead of {@code value + suffix} (named steps such as "Game" / "Auto" / "3x"). */
+    public KitTrackSlider formatter(IntFunction<String> f) {
+        this.formatter = f;
+        return this;
+    }
+
+    /**
+     * Fires once a change is settled: on mouse release after a drag or click, at once for wheel and keys. {@code onChange}
+     * still fires on every step, so use this for anything costly or disruptive (re-laying out the screen).
+     */
+    public KitTrackSlider onCommit(IntConsumer c) {
+        this.onCommit = c;
+        return this;
+    }
+
+    private String text(int v) {
+        return formatter != null ? formatter.apply(v) : v + suffix;
+    }
+
     public int value() {
         return current;
     }
@@ -53,7 +76,13 @@ public final class KitTrackSlider extends AbstractWidget {
     }
 
     private int valueW(Font font) {
-        return Math.max(font.width(max + suffix), font.width(min + suffix)) + 4;
+        if (formatter == null)
+            return Math.max(font.width(max + suffix), font.width(min + suffix)) + 4;
+
+        int widest = 0;
+        for (int v = min; v <= max; v++)
+            widest = Math.max(widest, font.width(formatter.apply(v)));
+        return widest + 4;
     }
 
     private int trackX0() {
@@ -91,7 +120,7 @@ public final class KitTrackSlider extends AbstractWidget {
         if (active && isFocused() && Minecraft.getInstance().getLastInputType().isKeyboard())
             gg.renderOutline(hx - HANDLE_W / 2, y, HANDLE_W, height, t.focusRing);
 
-        String val = current + suffix;
+        String val = text(current);
         gg.drawString(font, val, x + width - 2 - font.width(val), textY, textCol, false);
     }
 
@@ -107,6 +136,10 @@ public final class KitTrackSlider extends AbstractWidget {
         if (next != current) {
             current = next;
             onChange.accept(current);
+            if (dragging)
+                dirty = true;
+            else if (onCommit != null)
+                onCommit.accept(current);
         }
     }
 
@@ -127,6 +160,9 @@ public final class KitTrackSlider extends AbstractWidget {
     @Override
     public void onRelease(double mouseX, double mouseY) {
         dragging = false;
+        if (dirty && onCommit != null)
+            onCommit.accept(current);
+        dirty = false;
     }
 
     @Override

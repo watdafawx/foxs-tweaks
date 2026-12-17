@@ -8,8 +8,7 @@ import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
 import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
 import dev.watdafawx.foxstweaks.client.kit.KitButton;
 import dev.watdafawx.foxstweaks.client.kit.KitEditBox;
-import dev.watdafawx.foxstweaks.client.kit.KitScaleButton;
-import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
+import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
 import dev.watdafawx.foxstweaks.client.kit.KitToggleButton;
 import dev.watdafawx.foxstweaks.client.kit.KitValueButton;
 import dev.watdafawx.foxstweaks.spawnward.OpenSpawnWardPayload;
@@ -120,8 +119,7 @@ public class SpawnWardScreen extends Screen {
     private KitToggleButton dreadBtn;
     private KitValueButton accessBtn;
     private KitToggleButton showBtn;
-    private KitThemeToggle themeBtn;
-    private KitScaleButton scaleBtn;
+    private KitDisplayMenu display;
 
     private KitEditBox ax;
     private KitEditBox az;
@@ -192,6 +190,10 @@ public class SpawnWardScreen extends Screen {
         top = (height - PANEL_H) / 2;
         theme = GuiKitTheme.load();
         enteringPick = false;
+
+        // The display popover goes in first so it wins every click while open (see KitPopover).
+        display = new KitDisplayMenu(this, this::currentTheme, this::setThemeMode);
+        addWidget(display.popover);
 
         int half = 158;
         megaBtn = addRenderableWidget(new KitToggleButton(
@@ -305,8 +307,7 @@ public class SpawnWardScreen extends Screen {
                 : "screen.foxstweaks.spawn_ward.done_readonly_tip")));
 
         // Placed last in widget order so indices 0..9 stay stable for automated checks; drawn in top-right inside panel.
-        themeBtn = addRenderableWidget(new KitThemeToggle(this::currentTheme, left + PANEL_W - 10 - 16, top + 7, b -> cycleTheme()));
-        scaleBtn = addRenderableWidget(new KitScaleButton(this::currentTheme, left + PANEL_W - 10 - 16 - 4 - 62, top + 7));
+        addRenderableWidget(display.trigger(left + PANEL_W - 10 - 16, top + 7));
         refreshThemeWidgets();
 
         if (!canEdit) {
@@ -355,11 +356,29 @@ public class SpawnWardScreen extends Screen {
         SpawnWardPicker.begin(draft, corner);
     }
 
-    private void cycleTheme() {
-        SpawnWardThemeMode next = theme.nextMode();
-        GuiKitTheme.saveMode(next);
-        theme = GuiKitTheme.load(next);
+    private void setThemeMode(SpawnWardThemeMode mode) {
+        GuiKitTheme.saveMode(mode);
+        theme = GuiKitTheme.load(mode);
         refreshThemeWidgets();
+    }
+
+    @Override
+    public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
+        boolean pop = display.popover.isOpen();
+        // Keep the widgets underneath from lighting up while the popover is open.
+        super.render(gg, pop ? -1000 : mouseX, pop ? -1000 : mouseY, partialTick);
+        display.popover.render(gg, mouseX, mouseY, partialTick);
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (display.popover.keyPressed(keyCode, scanCode, modifiers))
+            return true;
+        return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    public KitDisplayMenu devDisplay() {
+        return display;
     }
 
     private void refreshThemeWidgets() {
@@ -367,8 +386,6 @@ public class SpawnWardScreen extends Screen {
             if (box != null)
                 box.applyTheme(theme);
         }
-        if (themeBtn != null)
-            themeBtn.updateTooltip();
     }
 
     private BlockPos playerPos() {

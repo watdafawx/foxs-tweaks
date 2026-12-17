@@ -144,8 +144,8 @@ public final class SpawnWardCheck {
                     w != null && w.access == dev.watdafawx.foxstweaks.spawnward.SpawnWardAccess.PUBLIC, w == null ? "no ward" : String.valueOf(w.access));
             shot("spawnward-gui-edited.png");
 
-            // ---- Theme toggle cycle & persistence ----
-            click(10);
+            // ---- Theme (display popover) cycle & persistence ----
+            cycleTheme(false);
             var mc = Minecraft.getInstance();
             if (mc.screen instanceof SpawnWardScreen sw) {
                 log("theme(toggle1): " + sw.debugThemeSummary());
@@ -157,8 +157,8 @@ public final class SpawnWardCheck {
         });
 
         add(8, () -> {
-            shot("spawnward-gui-toggle-1.png");
-            click(10);
+            shot("spawnward-gui-toggle-1.png"); // popover still open here
+            cycleTheme(true);
             var mc = Minecraft.getInstance();
             if (mc.screen instanceof SpawnWardScreen sw) {
                 savedSecondMode = sw.debugThemeMode();
@@ -210,8 +210,8 @@ public final class SpawnWardCheck {
                             && boxes().get(2).getValue().equals("70") && boxes().get(3).getValue().equals("90"),
                     boxes().get(2).getValue() + "," + boxes().get(3).getValue());
 
-            // Return theme to AUTO (3rd click) before continuing.
-            click(10);
+            // Return theme to AUTO (3rd step) before continuing.
+            cycleTheme(true);
             if (mc.screen instanceof SpawnWardScreen sw) {
                 check("theme toggle 3 returned to AUTO", sw.debugThemeMode() == SpawnWardThemeMode.AUTO,
                         String.valueOf(sw.debugThemeMode()));
@@ -226,13 +226,15 @@ public final class SpawnWardCheck {
             check("Full height spans the world", !boxes().get(4).getValue().equals(boxes().get(5).getValue()),
                     boxes().get(4).getValue() + ".." + boxes().get(5).getValue());
 
-            // Test per-screen GUI scale button (index 11): Game (0) -> Auto (-1) -> 1 -> 2, independent of game scale.
-            click(11);
-            check("scale button cycled Game -> Auto (-1)", ClientConfig.SPAWN_WARD_GUI_SCALE.get() == -1,
+            // Per-screen GUI scale slider in the display popover: Game (step 0) -> Auto (1) -> 2x (step 3), independent of game scale.
+            click(10);
+            var display = ((SpawnWardScreen) mc.screen).devDisplay();
+            check("display popover opens from the cog", display.popover.isOpen(), "closed");
+            display.devSetScaleStep(1);
+            check("scale slider Auto saves -1", ClientConfig.SPAWN_WARD_GUI_SCALE.get() == -1,
                     String.valueOf(ClientConfig.SPAWN_WARD_GUI_SCALE.get()));
-            click(11); // 1
-            click(11); // 2
-            check("scale button pinned Spawn Ward screen to 2x while game stays 3x",
+            ((SpawnWardScreen) mc.screen).devDisplay().devSetScaleStep(3);
+            check("scale slider pinned Spawn Ward screen to 2x while game stays 3x",
                     ClientConfig.SPAWN_WARD_GUI_SCALE.get() == 2
                             && mc.options.guiScale().get() == 3
                             && (int) mc.getWindow().getGuiScale() == 2,
@@ -243,6 +245,8 @@ public final class SpawnWardCheck {
         add(10, () -> {
             shot("spawnward-gui-scale2.png");
             var mc = Minecraft.getInstance();
+            check("display popover reopened on the rebuilt screen after the scale change",
+                    mc.screen instanceof SpawnWardScreen sws && sws.devDisplay().popover.isOpen(), "closed");
             check("scale change preserved edited values", boxes().get(0).getValue().equals("-10") && boxes().get(2).getValue().equals("10"),
                     boxes().get(0).getValue() + ".." + boxes().get(2).getValue());
             // Reset per-screen scale back to Game (0) so scale 3 screenshots follow.
@@ -272,7 +276,7 @@ public final class SpawnWardCheck {
                         if (c instanceof Button b) {
                             String m = b.getMessage().getString();
                             return !b.active || m.equals("Done") || m.startsWith("Keep area shown")
-                                    || m.equals("Switch light or dark theme") || m.startsWith("Scale:");
+                                    || m.equals("Display: theme and screen size");
                         }
                         return !((EditBox) c).active;
                     });
@@ -352,6 +356,21 @@ public final class SpawnWardCheck {
         }
         Screenshot.grab(mc.gameDirectory, tag + name, mc.getMainRenderTarget(), msg -> {
         });
+    }
+
+    /** Presses the next theme in the display popover (opening it first if needed); {@code close} puts it away again. */
+    private static void cycleTheme(boolean close) {
+        if (!(Minecraft.getInstance().screen instanceof SpawnWardScreen sw))
+            return;
+        var display = sw.devDisplay();
+        if (!display.popover.isOpen())
+            click(10);
+        var target = dev.watdafawx.foxstweaks.client.kit.GuiKitTheme.load().nextMode();
+        var b = display.devThemeButtons().get(target.ordinal());
+        sw.mouseClicked(b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0, 0);
+        sw.mouseReleased(b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0, 0);
+        if (close)
+            display.popover.close();
     }
 
     private static int click(int buttonIndex) {

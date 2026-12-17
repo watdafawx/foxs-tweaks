@@ -1,0 +1,137 @@
+package dev.watdafawx.foxstweaks.client.kit;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+
+import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
+import dev.watdafawx.foxstweaks.client.HologramEditorScale;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+
+/**
+ * One cog button that opens a {@link KitPopover} with the two "how does this screen look" settings: the theme (Auto / Light /
+ * Dark) and the screen's GUI scale (Game, Auto, 1x ... Nx). Replaces a theme icon and a scale button side by side.
+ *
+ * <p>Glue for the host screen, on top of {@link KitPopover}'s own:
+ * <pre>{@code
+ * // init(), before any other widget is added
+ * display = new KitDisplayMenu(this, this::currentTheme, this::setThemeMode);
+ * addWidget(display.popover);
+ * ...
+ * addRenderableWidget(display.trigger(x, y));    // where the old theme icon was
+ * }</pre>
+ * The scale is applied when the slider is released, not while it moves: a new scale re-lays the screen out, which would drop the
+ * drag. The screen is rebuilt by that, so the popover is reopened on the new layout.
+ */
+public final class KitDisplayMenu {
+    private static final int MAX_SCALE = 6;
+    private static final int CONTENT_W = 150;
+    private static boolean reopen;
+    /** Counts built triggers, to tell whether a scale change rebuilt the screen. */
+    private static int built;
+
+    public final KitPopover popover;
+    private final Screen screen;
+    private final Supplier<GuiKitTheme> theme;
+    private final Consumer<SpawnWardThemeMode> onTheme;
+    private final List<KitButton> themeButtons = new ArrayList<>();
+    private final KitTrackSlider scale;
+    private KitIconButton trigger;
+
+    public KitDisplayMenu(Screen screen, Supplier<GuiKitTheme> theme, Consumer<SpawnWardThemeMode> onTheme) {
+        this.screen = screen;
+        this.theme = theme;
+        this.onTheme = onTheme;
+
+        popover = new KitPopover(theme, CONTENT_W, 0).title(Component.translatable("foxstweaks.display.title"));
+        popover.content((gg, t, font, x, y, w, h, mx, my) -> {
+            // Refreshed on every draw, so the buttons follow the theme however it changed.
+            SpawnWardThemeMode now = theme.get().mode;
+            SpawnWardThemeMode[] modes = SpawnWardThemeMode.values();
+            for (int i = 0; i < themeButtons.size(); i++)
+                themeButtons.get(i).setSelected(modes[i] == now);
+
+            gg.drawString(font, Component.translatable("foxstweaks.display.theme"), x, y + 1, t.muted, false);
+            gg.drawString(font, Component.translatable("foxstweaks.display.scale"), x, y + 36, t.muted, false);
+        });
+
+        SpawnWardThemeMode[] modes = SpawnWardThemeMode.values();
+        int gap = 3;
+        int bw = (CONTENT_W - gap * (modes.length - 1)) / modes.length;
+        for (int i = 0; i < modes.length; i++) {
+            SpawnWardThemeMode mode = modes[i];
+            int bx = i * (bw + gap);
+            int w = i == modes.length - 1 ? CONTENT_W - bx : bw;
+            themeButtons.add(popover.add(new KitButton(theme, 0, 0, w, 18,
+                    Component.translatable("foxstweaks.display.theme." + mode.name().toLowerCase(java.util.Locale.ROOT)),
+                    b -> onTheme.accept(mode)), bx, 12));
+        }
+
+        int steps = 1 + Math.min(MAX_SCALE, HologramEditorScale.windowMax());
+        scale = popover.add(new KitTrackSlider(theme, 0, 0, CONTENT_W, 14, Component.empty(), 0, 0, steps, indexOf(GuiKitTheme.savedGuiScale()),
+                "", v -> {
+                }).formatter(KitDisplayMenu::stepLabel).onCommit(this::commitScale), 0, 48);
+    }
+
+    /** The cog button; add it where the theme icon used to be. Reopens the popover if a scale change just rebuilt the screen. */
+    public KitIconButton trigger(int x, int y) {
+        built++;
+        trigger = new KitIconButton(theme, x, y, 16, KitSprites.Icon.COG, Component.translatable("foxstweaks.display.tip"),
+                b -> popover.toggle(b, KitPopover.Side.BELOW, screen.width, screen.height));
+        if (reopen) {
+            reopen = false;
+            popover.open(trigger, KitPopover.Side.BELOW, screen.width, screen.height);
+        }
+        return trigger;
+    }
+
+    // ---- scale steps: 0 = Game (saved 0), 1 = Auto (saved -1), n >= 2 = fixed (n - 1)x ----
+
+    private static int indexOf(int saved) {
+        if (saved == 0)
+            return 0;
+        if (saved == HologramEditorScale.AUTO)
+            return 1;
+        return Math.min(saved, MAX_SCALE) + 1;
+    }
+
+    private static int savedOf(int index) {
+        return index == 0 ? 0 : index == 1 ? HologramEditorScale.AUTO : index - 1;
+    }
+
+    private static String stepLabel(int index) {
+        return switch (index) {
+            case 0 -> Component.translatable("foxstweaks.display.scale.game").getString();
+            case 1 -> Component.translatable("foxstweaks.display.scale.auto").getString();
+            default -> (index - 1) + "x";
+        };
+    }
+
+    private void commitScale(int index) {
+        GuiKitTheme.saveGuiScale(savedOf(index));
+        int before = built;
+        reopen = popover.isOpen();
+        HologramEditorScale.apply();
+        // apply() only rebuilds the screen when the scale really changed; otherwise nothing will consume the flag.
+        if (built == before)
+            reopen = false;
+    }
+
+    // ---- hooks for dev checks ----
+
+    public List<KitButton> devThemeButtons() {
+        return List.copyOf(themeButtons);
+    }
+
+    public KitTrackSlider devScaleSlider() {
+        return scale;
+    }
+
+    /** Moves the scale slider to a step and runs the same commit a mouse release does. */
+    public void devSetScaleStep(int index) {
+        scale.setValue(index);
+        commitScale(index);
+    }
+}
