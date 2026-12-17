@@ -1,6 +1,8 @@
 package dev.watdafawx.foxstweaks.client;
 
 import dev.watdafawx.foxstweaks.client.audio.AudioHub;
+import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
+import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
 import dev.watdafawx.foxstweaks.hologram.HologramAudioMod;
 import dev.watdafawx.foxstweaks.hologram.HologramAudioMod.Param;
 import net.minecraft.client.gui.GuiGraphics;
@@ -26,17 +28,6 @@ import java.util.function.Supplier;
  */
 public final class HologramAudioScreen extends Screen {
 
-    private static final int PANEL_BG = 0xE80D1117;
-    private static final int PANEL_BORDER = 0x40FFFFFF;
-    private static final int SURFACE = 0xFF161C24;
-    private static final int SURFACE_HOT = 0xFF212B38;
-    private static final int SURFACE_ACTIVE = 0x404CC9F0;
-    private static final int ACCENT = 0xFF4CC9F0;
-    private static final int WARN = 0xFFF5C062;
-    private static final int TEXT = 0xFFE8EDF5;
-    private static final int MUTED = 0xFF8B97A8;
-    private static final int DANGER_TEXT = 0xFFFF7A85;
-
     private record Hit(int x, int y, int w, int h, String label, Runnable click, @Nullable Wheel wheel) {
         boolean contains(double mx, double my) {
             return mx >= this.x && mx < this.x + this.w && my >= this.y && my < this.y + this.h;
@@ -59,6 +50,9 @@ public final class HologramAudioScreen extends Screen {
     @Nullable
     private final Consumer<HologramAudioMod.Preset> preset;
 
+    private GuiKitTheme theme = GuiKitTheme.load();
+    @Nullable
+    private KitThemeToggle themeBtn;
     private final List<Hit> hits = new ArrayList<>();
     private final float[] meter = new float[5];
     private int selected;
@@ -97,6 +91,16 @@ public final class HologramAudioScreen extends Screen {
     protected void init() {
         // Same editor font as the Creator, so the panel does not switch typeface under the player.
         this.font = HologramUiFont.font(this.minecraft.font);
+        this.theme = GuiKitTheme.load();
+        int w = Math.min(236, Math.max(180, this.width / 3));
+        int x1 = this.width - 6;
+        int y0 = 6;
+        this.themeBtn = addRenderableWidget(new KitThemeToggle(() -> this.theme, x1 - 6 - 14, y0 + 5, 14, 14, b -> {
+            GuiKitTheme.saveMode(this.theme.nextMode());
+            this.theme = GuiKitTheme.load();
+            if (this.themeBtn != null)
+                this.themeBtn.updateTooltip();
+        }));
     }
 
     @Override
@@ -188,33 +192,35 @@ public final class HologramAudioScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mx, int my, float partial) {
         this.hits.clear();
+        GuiKitTheme t = this.theme;
         int w = Math.min(236, Math.max(180, this.width / 3));
         int x0 = this.width - w - 6;
         int y0 = 6;
         int x1 = x0 + w;
         int y1 = this.height - 6;
-        g.fill(x0, y0, x1, y1, PANEL_BG);
-        g.renderOutline(x0, y0, w, y1 - y0, PANEL_BORDER);
+        t.drawPanel(g, x0, y0, w, y1 - y0);
         int x = x0 + 6;
         int iw = w - 12;
         int y = y0 + 6;
 
-        g.drawString(this.font, "♪ Audio", x, y, WARN, false);
-        g.drawString(this.font, ellipsize(this.what, iw - 50), x + 46, y, TEXT, false);
-        y += 12;
+        g.drawString(this.font, "♪ Audio", x, y + 2, t.accentGold, false);
+        g.drawString(this.font, ellipsize(this.what, iw - 68), x + 46, y + 2, t.text, false);
+        y += 14;
         for (var line : this.font.split(Component.literal(
                 "Levels only, computed on this PC. Nothing is recorded or sent."), iw)) {
-            g.drawString(this.font, line, x, y, MUTED, false);
+            g.drawString(this.font, line, x, y, t.muted, false);
             y += 9;
         }
-        y += 3;
+        y += 2;
+        t.drawDivider(g, x, y, iw);
+        y += 4;
 
         // ---- body: everything from the meter down scrolls, so a small window loses no setting.
         int footer = y1 - 24;
         this.bodyTop = y;
         this.bodyBottom = footer;
         int firstBodyHit = this.hits.size();
-        g.enableScissor(x0, this.bodyTop, x1, this.bodyBottom);
+        g.enableScissor(x0 + 2, this.bodyTop, x1 - 2, this.bodyBottom);
         y -= this.bodyScroll;
 
         // ---- meter
@@ -227,17 +233,19 @@ public final class HologramAudioScreen extends Screen {
         for (int i = 0; i < 5; i++) {
             int bx = x + i * (bw + 3);
             boolean on = cur != null && cur.signal().ordinal() == i;
-            g.fill(bx, y, bx + bw, y + bh, SURFACE);
-            int fh = Math.round(Mth.clamp(this.meter[i], 0.0F, 1.0F) * bh);
-            g.fill(bx, y + bh - fh, bx + bw, y + bh, i == 4 ? WARN : ACCENT);
+            t.drawInsetFrame(g, bx + 1, y + 1, bw - 2, bh - 2, t.wellBg);
+            int innerH = Math.max(0, bh - 2);
+            int fh = Math.round(Mth.clamp(this.meter[i], 0.0F, 1.0F) * innerH);
+            if (fh > 0)
+                g.fill(bx + 1, y + 1 + innerH - fh, bx + bw - 1, y + 1 + innerH, i == 4 ? 0xFFF5B841 : 0xFF3CC2EC);
             if (on)
-                g.renderOutline(bx, y, bw, bh, TEXT);
-            g.drawCenteredString(this.font, names[i], bx + bw / 2, y + bh + 2, on ? TEXT : MUTED);
+                g.renderOutline(bx, y, bw, bh, t.focusRing);
+            HologramUi.drawCentered(g, this.font, names[i], bx + bw / 2, y + bh + 2, on ? t.text : t.muted);
         }
         y += bh + 13;
         g.drawString(this.font, ellipsize("Hearing: " + src.label() + (src == HologramAudioMod.Source.SYSTEM
                 || src == HologramAudioMod.Source.AUTO ? " · system " + dev.watdafawx.foxstweaks.client.audio.SystemAudio.status()
-                : ""), iw), x, y, MUTED, false);
+                : ""), iw), x, y, t.muted, false);
         y += 12;
 
         // ---- list
@@ -245,7 +253,7 @@ public final class HologramAudioScreen extends Screen {
         int rows = Math.min(4, Math.max(1, list.size()));
         this.listScroll = Mth.clamp(this.listScroll, 0, Math.max(0, list.size() - rows));
         if (list.isEmpty()) {
-            g.drawString(this.font, "Nothing reacts to music yet.", x, y + 3, MUTED, false);
+            g.drawString(this.font, "Nothing reacts to music yet.", x, y + 3, t.muted, false);
             y += 15;
         }
         for (int r = 0; r < rows && r + this.listScroll < list.size(); r++) {
@@ -254,22 +262,26 @@ public final class HologramAudioScreen extends Screen {
             boolean sel = i == this.selected;
             int rw = iw - 14;
             boolean hot = inside(mx, my, x, y, rw, 13);
-            g.fill(x, y, x + rw, y + 13, sel ? SURFACE_ACTIVE : hot ? SURFACE_HOT : SURFACE);
+            int rbg = sel ? t.rowSelBg : hot ? t.rowHoverBg : t.rowBg;
+            g.fill(x, y, x + rw, y + 13, rbg);
+            if (sel)
+                g.renderOutline(x, y, rw, 13, t.rowSelBorder);
+            int rfg = sel ? GuiKitTheme.ensureContrast(t.rowText, rbg, 5.0) : t.rowText;
             g.drawString(this.font, ellipsize(m.param().label() + ": " + m.describe(), rw - 6), x + 3, y + 3,
-                    sel ? TEXT : MUTED, false);
+                    rfg, false);
             final int idx = i;
             this.hits.add(new Hit(x, y, rw, 13, "row " + i + " " + m.param().label(), () -> this.selected = idx, null));
-            button(g, mx, my, x + rw + 1, y, 13, 13, "x", "remove " + i, DANGER_TEXT, () -> remove(idx));
+            button(g, mx, my, x + rw + 1, y, 13, 13, "x", "remove " + i, t.error, () -> remove(idx));
             y += 14;
         }
         if (list.size() > rows) {
             g.drawString(this.font, (this.listScroll + 1) + "-" + Math.min(list.size(), this.listScroll + rows) + " of "
-                    + list.size() + " (wheel)", x, y, MUTED, false);
+                    + list.size() + " (wheel)", x, y, t.muted, false);
             this.hits.add(new Hit(x, y - rows * 14, iw, rows * 14 + 9, "list", () -> {
             }, (d, c) -> this.listScroll -= d));
             y += 10;
         }
-        button(g, mx, my, x, y, iw, 14, "+ Add audio", "add", ACCENT, this::add);
+        button(g, mx, my, x, y, iw, 14, "+ Add audio", "add", t.accentBlue, this::add);
         y += 18;
 
         if (this.preset != null) {
@@ -279,7 +291,7 @@ public final class HologramAudioScreen extends Screen {
                 HologramAudioMod.Preset p = ps[i];
                 int px = x + (i % 2) * (pw + 3);
                 int py = y + (i / 2) * 15;
-                button(g, mx, my, px, py, pw, 14, ellipsize(p.label(), pw - 4), "preset " + p.label(), TEXT, () -> {
+                button(g, mx, my, px, py, pw, 14, ellipsize(p.label(), pw - 4), "preset " + p.label(), t.btnText, () -> {
                     undoStep(false);
                     this.preset.accept(p);
                     List<HologramAudioMod> now = mods();
@@ -339,50 +351,54 @@ public final class HologramAudioScreen extends Screen {
                 this.hits.set(i, new Hit(h.x(), top, h.w(), bot - top, h.label(), h.click(), h.wheel()));
         }
         if (this.bodyMax > 0) {
-            int barH = Math.max(12, view * view / Math.max(1, content));
-            int barY = this.bodyTop + Math.round((view - barH) * (this.bodyScroll / (float) this.bodyMax));
-            g.fill(x1 - 3, this.bodyTop, x1 - 1, this.bodyBottom, SURFACE);
-            g.fill(x1 - 3, barY, x1 - 1, barY + barH, MUTED);
+            t.drawScrollbar(g, x1 - 4, this.bodyTop, 2, view, this.bodyScroll, this.bodyMax, view, content);
             if (this.bodyScroll < this.bodyMax)
-                g.drawCenteredString(this.font, "▼ more (wheel)", x0 + w / 2, this.bodyBottom - 9, MUTED);
+                HologramUi.drawCentered(g, this.font, "▼ more (wheel)", x0 + w / 2, this.bodyBottom - 9, t.muted);
         }
 
         // ---- footer
+        t.drawDivider(g, x, y1 - 24, iw);
         int half = (iw - 3) / 2;
-        button(g, mx, my, x, y1 - 20, half, 14, "Audio settings", "settings", TEXT,
+        button(g, mx, my, x, y1 - 20, half, 14, "Audio settings", "settings", t.btnText,
                 () -> this.minecraft.setScreen(new HologramAudioSettingsScreen(this)));
-        button(g, mx, my, x + half + 3, y1 - 20, iw - half - 3, 14, "Back", "back", ACCENT, this::onClose);
+        button(g, mx, my, x + half + 3, y1 - 20, iw - half - 3, 14, "Back", "back", t.accentBlue, this::onClose);
 
         super.render(g, mx, my, partial);
     }
 
     private int cycleRow(GuiGraphics g, int mx, int my, int x, int y, int iw, String label, String value, Runnable click) {
-        g.drawString(this.font, label, x, y + 3, MUTED, false);
+        g.drawString(this.font, label, x, y + 3, this.theme.muted, false);
         int bx = x + 62;
-        button(g, mx, my, bx, y, iw - 62, 13, ellipsize(value, iw - 68), label.toLowerCase(Locale.ROOT), TEXT, click);
+        button(g, mx, my, bx, y, iw - 62, 13, ellipsize(value, iw - 68), label.toLowerCase(Locale.ROOT), this.theme.btnText, click);
         return y + 15;
     }
 
     private int numRow(GuiGraphics g, int mx, int my, int x, int y, int iw, String label, String value, Wheel wheel) {
-        g.drawString(this.font, label, x, y + 3, MUTED, false);
+        GuiKitTheme t = this.theme;
+        g.drawString(this.font, label, x, y + 3, t.muted, false);
         int bx = x + 62;
         int vw = iw - 62 - 2 * 15;
         String key = label.toLowerCase(Locale.ROOT);
-        button(g, mx, my, bx, y, 13, 13, "-", key + " -", TEXT, () -> wheel.scroll(-1, hasShiftDown()));
+        button(g, mx, my, bx, y, 13, 13, "-", key + " -", t.btnText, () -> wheel.scroll(-1, hasShiftDown()));
         boolean hot = inside(mx, my, bx + 15, y, vw, 13);
-        g.fill(bx + 15, y, bx + 15 + vw, y + 13, hot ? SURFACE_HOT : SURFACE);
-        g.drawCenteredString(this.font, value, bx + 15 + vw / 2, y + 3, TEXT);
+        t.drawFieldBg(g, bx + 15, y, vw, 13, true, hot);
+        HologramUi.drawCentered(g, this.font, value, bx + 15 + vw / 2, y + 3, t.fieldText);
         this.hits.add(new Hit(bx + 15, y, vw, 13, key, () -> {
         }, wheel));
-        button(g, mx, my, bx + 17 + vw, y, 13, 13, "+", key + " +", TEXT, () -> wheel.scroll(1, hasShiftDown()));
+        button(g, mx, my, bx + 17 + vw, y, 13, 13, "+", key + " +", t.btnText, () -> wheel.scroll(1, hasShiftDown()));
         return y + 15;
     }
 
     private void button(GuiGraphics g, int mx, int my, int x, int y, int w, int h, String text, String key, int color,
                         Runnable click) {
+        GuiKitTheme t = this.theme;
         boolean hot = inside(mx, my, x, y, w, h);
-        g.fill(x, y, x + w, y + h, hot ? SURFACE_HOT : SURFACE);
-        g.drawCenteredString(this.font, text, x + w / 2, y + (h - 8) / 2, color);
+        t.drawButtonBg(g, x, y, w, h, true, hot);
+        int bg = hot ? t.btnHoverBg : t.btnBg;
+        int fg = (color == t.btnText) ? (hot ? t.btnHoverText : t.btnText)
+                : GuiKitTheme.ensureContrast(color, bg, 4.8);
+        int yOff = t.buttonTextYOffset(true, hot);
+        HologramUi.drawCentered(g, this.font, text, x + w / 2, y + (h - 8) / 2 + yOff, fg);
         this.hits.add(new Hit(x, y, w, h, key, click, null));
     }
 

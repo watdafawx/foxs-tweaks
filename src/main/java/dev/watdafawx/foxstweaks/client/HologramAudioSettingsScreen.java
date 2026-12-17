@@ -3,6 +3,8 @@ package dev.watdafawx.foxstweaks.client;
 import dev.watdafawx.foxstweaks.client.audio.AudioHub;
 import dev.watdafawx.foxstweaks.client.audio.AudioPrefs;
 import dev.watdafawx.foxstweaks.client.audio.SystemAudio;
+import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
+import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
 import dev.watdafawx.foxstweaks.hologram.HologramAudioMod;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -22,17 +24,6 @@ import java.util.List;
  */
 public final class HologramAudioSettingsScreen extends Screen {
 
-    private static final int PANEL_BG = 0xF00D1117;
-    private static final int PANEL_BORDER = 0x40FFFFFF;
-    private static final int SURFACE = 0xFF161C24;
-    private static final int SURFACE_HOT = 0xFF212B38;
-    private static final int SURFACE_ACTIVE = 0x404CC9F0;
-    private static final int ACCENT = 0xFF4CC9F0;
-    private static final int WARN = 0xFFF5C062;
-    private static final int TEXT = 0xFFE8EDF5;
-    private static final int MUTED = 0xFF8B97A8;
-    private static final int DANGER_TEXT = 0xFFFF7A85;
-
     private static final String PRIVACY = "System audio lets holograms react to what this PC plays (Spotify, a browser, "
             + "anything through your speakers) or to a microphone. It is off until you switch it on, it applies to "
             + "you only, and nothing is recorded, stored or sent anywhere: the sound is turned into five levels "
@@ -47,6 +38,9 @@ public final class HologramAudioSettingsScreen extends Screen {
 
     @Nullable
     private final Screen returnTo;
+    private GuiKitTheme theme = GuiKitTheme.load();
+    @Nullable
+    private KitThemeToggle themeBtn;
     private final List<Hit> hits = new ArrayList<>();
     private final float[] meter = new float[5];
     private int deviceScroll;
@@ -59,6 +53,13 @@ public final class HologramAudioSettingsScreen extends Screen {
     @Override
     protected void init() {
         this.font = HologramUiFont.font(this.minecraft.font);
+        this.theme = GuiKitTheme.load();
+        this.themeBtn = addRenderableWidget(new KitThemeToggle(() -> this.theme, 0, 0, 14, 14, b -> {
+            GuiKitTheme.saveMode(this.theme.nextMode());
+            this.theme = GuiKitTheme.load();
+            if (this.themeBtn != null)
+                this.themeBtn.updateTooltip();
+        }));
     }
 
     @Override
@@ -88,6 +89,7 @@ public final class HologramAudioSettingsScreen extends Screen {
     public void render(GuiGraphics g, int mx, int my, float partial) {
         g.fill(0, 0, this.width, this.height, 0x60000000);
         this.hits.clear();
+        GuiKitTheme t = this.theme;
         int w = Math.min(320, this.width - 20);
         int x0 = (this.width - w) / 2;
         int x = x0 + 8;
@@ -96,30 +98,43 @@ public final class HologramAudioSettingsScreen extends Screen {
         var privacy = this.font.split(Component.literal(PRIVACY), iw);
         // Height from the content (the device list only shows while system audio is on), so nothing spills.
         int deviceRows = on ? Math.min(5, Math.max(1, SystemAudio.devices().size())) : 0;
-        int h = 7 + 13 + privacy.size() * 9 + 5 + 19 + (on ? 16 + deviceRows * 14 + 4 : 0) + 11 + 23 + 15 + 26;
+        int h = 7 + 16 + privacy.size() * 9 + 5 + 19 + (on ? 16 + deviceRows * 14 + 4 : 0) + 11 + 23 + 15 + 26;
         int y0 = Math.max(6, (this.height - h) / 2);
         int y1 = Math.min(this.height - 6, y0 + h);
-        g.fill(x0, y0, x0 + w, y1, PANEL_BG);
-        g.renderOutline(x0, y0, w, y1 - y0, PANEL_BORDER);
+        t.drawPanel(g, x0, y0, w, y1 - y0);
+        if (this.themeBtn != null)
+            this.themeBtn.setPosition(x0 + w - 8 - 14, y0 + 5);
         int y = y0 + 7;
-        g.drawString(this.font, "♪ Hologram audio", x, y, WARN, false);
+        g.drawString(this.font, "♪ Hologram audio", x, y + 1, t.accentGold, false);
         y += 13;
+        t.drawDivider(g, x, y, iw);
+        y += 4;
         for (var line : privacy) {
-            g.drawString(this.font, line, x, y, MUTED, false);
+            g.drawString(this.font, line, x, y, t.muted, false);
             y += 9;
         }
         y += 5;
 
-        button(g, mx, my, x, y, iw, 15, "System audio: " + (on ? "On" : "Off"), "system", on ? ACCENT : TEXT, () -> {
+        // System audio toggle button with backlit ON/OFF pill
+        boolean sysHot = inside(mx, my, x, y, iw, 15);
+        t.drawButtonBg(g, x, y, iw, 15, true, sysHot);
+        int sysYOff = t.buttonTextYOffset(true, sysHot);
+        int pillW = 28;
+        int pillX = x + iw - pillW - 3;
+        int labelFg = sysHot ? t.btnHoverText : t.btnText;
+        g.drawString(this.font, "System audio", x + 6, y + 3 + sysYOff, labelFg, false);
+        t.drawPill(g, this.font, pillX, y + 2, pillW, 11, Component.literal(on ? "ON" : "OFF"),
+                on ? GuiKitTheme.PILL_ON : GuiKitTheme.PILL_OFF);
+        this.hits.add(new Hit(x, y, iw, 15, "system", () -> {
             AudioPrefs.setSystemEnabled(!AudioPrefs.systemEnabled());
             SystemAudio.reset();
-        });
+        }));
         y += 19;
 
         if (on) {
             String status = SystemAudio.status();
-            g.drawString(this.font, ellipsize(status, iw - 60), x, y + 3, SystemAudio.failed() ? DANGER_TEXT : MUTED, false);
-            button(g, mx, my, x + iw - 56, y, 56, 13, SystemAudio.failed() ? "Retry" : "Refresh", "refresh", TEXT, () -> {
+            g.drawString(this.font, ellipsize(status, iw - 60), x, y + 3, SystemAudio.failed() ? t.error : t.muted, false);
+            button(g, mx, my, x + iw - 56, y, 56, 13, SystemAudio.failed() ? "Retry" : "Refresh", "refresh", t.btnText, () -> {
                 SystemAudio.refreshDevices();
                 SystemAudio.reset();
             });
@@ -129,15 +144,20 @@ public final class HologramAudioSettingsScreen extends Screen {
             this.deviceScroll = Mth.clamp(this.deviceScroll, 0, Math.max(0, devices.size() - rows));
             String chosen = AudioPrefs.deviceId();
             if (devices.isEmpty())
-                g.drawString(this.font, "Looking for devices...", x, y + 3, MUTED, false);
+                g.drawString(this.font, "Looking for devices...", x, y + 3, t.muted, false);
             for (int r = 0; r < rows && r + this.deviceScroll < devices.size(); r++) {
                 SystemAudio.Device d = devices.get(r + this.deviceScroll);
                 boolean sel = d.id().equals(chosen);
-                boolean hot = inside(mx, my, x, y + r * 14, iw, 13);
-                g.fill(x, y + r * 14, x + iw, y + r * 14 + 13, sel ? SURFACE_ACTIVE : hot ? SURFACE_HOT : SURFACE);
-                g.drawString(this.font, ellipsize((d.output() ? "▶ " : "● ") + d.name(), iw - 6), x + 3, y + r * 14 + 3,
-                        sel ? TEXT : MUTED, false);
-                this.hits.add(new Hit(x, y + r * 14, iw, 13, "device " + d.name(), () -> {
+                int ry = y + r * 14;
+                boolean hot = inside(mx, my, x, ry, iw, 13);
+                int rbg = sel ? t.rowSelBg : hot ? t.rowHoverBg : t.rowBg;
+                g.fill(x, ry, x + iw, ry + 13, rbg);
+                if (sel)
+                    g.renderOutline(x, ry, iw, 13, t.rowSelBorder);
+                int rfg = sel ? GuiKitTheme.ensureContrast(t.rowText, rbg, 5.0) : t.rowText;
+                g.drawString(this.font, ellipsize((d.output() ? "▶ " : "● ") + d.name(), iw - 6), x + 3, ry + 3,
+                        rfg, false);
+                this.hits.add(new Hit(x, ry, iw, 13, "device " + d.name(), () -> {
                     AudioPrefs.setDeviceId(d.id());
                     SystemAudio.reset();
                 }));
@@ -148,31 +168,38 @@ public final class HologramAudioSettingsScreen extends Screen {
         // Meter: what holograms set to "Any music" hear right now, from where you stand.
         AudioHub.meter(on ? HologramAudioMod.Source.SYSTEM : HologramAudioMod.Source.AUTO, this.meter);
         String[] names = { "Level", "Bass", "Mid", "High", "Beat" };
-        g.drawString(this.font, on ? "System audio now:" : "Music now:", x, y, MUTED, false);
+        g.drawString(this.font, on ? "System audio now:" : "Music now:", x, y, t.muted, false);
         y += 11;
         int bw = (iw - 4 * 4) / 5;
         for (int i = 0; i < 5; i++) {
             int bx = x + i * (bw + 4);
-            g.fill(bx, y, bx + bw, y + 8, SURFACE);
-            int fw = Math.round(Mth.clamp(this.meter[i], 0.0F, 1.0F) * bw);
-            g.fill(bx, y, bx + fw, y + 8, i == 4 ? WARN : ACCENT);
-            g.drawCenteredString(this.font, names[i], bx + bw / 2, y + 10, MUTED);
+            t.drawInsetFrame(g, bx + 1, y + 1, bw - 2, 6, t.wellBg);
+            int innerW = Math.max(0, bw - 2);
+            int fw = Math.round(Mth.clamp(this.meter[i], 0.0F, 1.0F) * innerW);
+            if (fw > 0)
+                g.fill(bx + 1, y + 1, bx + 1 + fw, y + 7, i == 4 ? 0xFFF5B841 : 0xFF3CC2EC);
+            HologramUi.drawCentered(g, this.font, names[i], bx + bw / 2, y + 10, t.muted);
         }
         y += 23;
 
         boolean atPlayer = AudioPrefs.listenAtPlayer();
-        button(g, mx, my, x, y, iw, 15, "Jukebox distance from: " + (atPlayer ? "me" : "each hologram"), "listen", TEXT,
+        button(g, mx, my, x, y, iw, 15, "Jukebox distance from: " + (atPlayer ? "me" : "each hologram"), "listen", t.btnText,
                 () -> AudioPrefs.setListenAtPlayer(!AudioPrefs.listenAtPlayer()));
 
-        button(g, mx, my, x0 + w - 8 - 60, y1 - 19, 60, 14, "Back", "back", ACCENT, this::onClose);
+        button(g, mx, my, x0 + w - 8 - 60, y1 - 19, 60, 14, "Back", "back", t.accentBlue, this::onClose);
         super.render(g, mx, my, partial);
     }
 
     private void button(GuiGraphics g, int mx, int my, int x, int y, int w, int h, String text, String key, int color,
                         Runnable click) {
+        GuiKitTheme t = this.theme;
         boolean hot = inside(mx, my, x, y, w, h);
-        g.fill(x, y, x + w, y + h, hot ? SURFACE_HOT : SURFACE);
-        g.drawCenteredString(this.font, text, x + w / 2, y + (h - 8) / 2, color);
+        t.drawButtonBg(g, x, y, w, h, true, hot);
+        int bg = hot ? t.btnHoverBg : t.btnBg;
+        int fg = (color == t.btnText) ? (hot ? t.btnHoverText : t.btnText)
+                : GuiKitTheme.ensureContrast(color, bg, 4.8);
+        int yOff = t.buttonTextYOffset(true, hot);
+        HologramUi.drawCentered(g, this.font, text, x + w / 2, y + (h - 8) / 2 + yOff, fg);
         this.hits.add(new Hit(x, y, w, h, key, click));
     }
 

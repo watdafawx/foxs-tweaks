@@ -3,6 +3,8 @@ package dev.watdafawx.foxstweaks.client;
 import com.mojang.blaze3d.platform.NativeImage;
 import dev.watdafawx.foxstweaks.client.asset.HologramAssetFit;
 import dev.watdafawx.foxstweaks.client.asset.HologramAssetImport;
+import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
+import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -45,6 +47,8 @@ public final class HologramTrimScreen extends Screen {
 
     // Layout
     private int px0, py0, px1, py1;
+    @Nullable
+    private KitThemeToggle themeBtn;
     private final List<HologramUi.Hit> hits = new ArrayList<>();
     @Nullable
     private HologramUi.DragFn activeDrag;
@@ -82,12 +86,20 @@ public final class HologramTrimScreen extends Screen {
     @Override
     protected void init() {
         this.font = HologramUiFont.font(this.minecraft.font);
+        HologramUi.refreshTheme();
         int w = Math.min(this.width - 16, 360);
         int h = Math.min(this.height - 16, this.height >= 320 ? 286 : 250);
         this.px0 = (this.width - w) / 2;
         this.py0 = (this.height - h) / 2;
         this.px1 = this.px0 + w;
         this.py1 = this.py0 + h;
+        int closeX = this.px1 - 8 - 14;
+        this.themeBtn = this.addRenderableWidget(new KitThemeToggle(HologramUi::theme, closeX - 18, this.py0 + 6, 14, 14, b -> {
+            GuiKitTheme.saveMode(HologramUi.theme().nextMode());
+            HologramUi.refreshTheme();
+            if (this.themeBtn != null)
+                this.themeBtn.updateTooltip();
+        }));
         syncPreviews();
     }
 
@@ -265,21 +277,24 @@ public final class HologramTrimScreen extends Screen {
         int y = this.py0 + 8;
 
         // Header
+        GuiKitTheme t = HologramUi.theme();
         String title = this.request.video() ? "Trim video" : "Trim animation";
-        g.drawString(this.font, title, innerX, y + 1, HologramUi.TEXT, false);
+        g.drawString(this.font, title, innerX, y + 1, t.text, false);
         int closeX = this.px1 - pad - 14;
-        var closeHit = HologramUi.button(g, this.font, this.hits, mx, my, closeX, y - 1, 14, 12, "×", false, true, this::cancelTrim);
+        var closeHit = HologramUi.button(g, this.font, this.hits, mx, my, closeX, y - 2, 14, 14, "×", false, true, this::cancelTrim);
         closeHit.tooltip = "Cancel (Esc)";
-        String fileLabel = HologramUi.ellipsize(this.font, this.request.name(), Math.max(0, closeX - innerX - this.font.width(title) - 10));
+        String fileLabel = HologramUi.ellipsize(this.font, this.request.name(), Math.max(0, closeX - 20 - innerX - this.font.width(title) - 10));
         if (!fileLabel.isEmpty())
-            g.drawString(this.font, fileLabel, innerX + this.font.width(title) + 6, y + 1, HologramUi.MUTED, false);
+            g.drawString(this.font, fileLabel, innerX + this.font.width(title) + 6, y + 1, t.muted, false);
         y += 14;
+        t.drawDivider(g, innerX, y, innerW);
+        y += 4;
 
         String info = this.durationKnown
                 ? HologramUi.formatTime(this.totalMs) + " total · server max " + this.request.limits().seconds() + "s"
                 : "Length unknown · server max " + this.request.limits().seconds() + "s";
-        g.drawString(this.font, HologramUi.ellipsize(this.font, info, innerW), innerX, y, HologramUi.MUTED, false);
-        y += 13;
+        g.drawString(this.font, HologramUi.ellipsize(this.font, info, innerW), innerX, y, t.muted, false);
+        y += 12;
 
         // Footer reserves 26 px, sliders + timeline + readout reserve 74 px
         int footerY = this.py1 - 24;
@@ -297,8 +312,8 @@ public final class HologramTrimScreen extends Screen {
         int maxS = maxStartMs();
         float startT = maxS > 0 ? this.startMs / (float) maxS : 0.0F;
         sy = HologramUi.slider(g, this.font, this.hits, innerX, sy, innerW,
-                "Start", HologramUi.formatTime(this.startMs), startT, HologramUi.ACCENT,
-                t -> setStartMs((int) Math.round(t * maxS)),
+                "Start", HologramUi.formatTime(this.startMs), startT, t.focusRing,
+                tVal -> setStartMs((int) Math.round(tVal * maxS)),
                 delta -> setStartMs(this.startMs + (int) Math.round(delta * wheelStepMs())),
                 "Start time (drag or scroll)");
         sy += 3;
@@ -308,8 +323,8 @@ public final class HologramTrimScreen extends Screen {
         float lenT = maxL > MIN_LENGTH_MS ? (this.lengthMs - MIN_LENGTH_MS) / (float) (maxL - MIN_LENGTH_MS) : 1.0F;
         String lenStr = String.format(Locale.ROOT, "%.1fs", this.lengthMs / 1000.0);
         sy = HologramUi.slider(g, this.font, this.hits, innerX, sy, innerW,
-                "Length", lenStr, lenT, HologramUi.ACCENT,
-                t -> setLengthMs(MIN_LENGTH_MS + (int) Math.round(t * (maxL - MIN_LENGTH_MS))),
+                "Length", lenStr, lenT, t.focusRing,
+                tVal -> setLengthMs(MIN_LENGTH_MS + (int) Math.round(tVal * (maxL - MIN_LENGTH_MS))),
                 delta -> setLengthMs(this.lengthMs + (int) Math.round(delta * wheelStepMs())),
                 "Clip length (drag or scroll)");
         sy += 3;
@@ -326,7 +341,7 @@ public final class HologramTrimScreen extends Screen {
             summary = "Keeps " + HologramUi.formatTime(this.startMs) + " – " + HologramUi.formatTime(endMs)
                     + " (" + String.format(Locale.ROOT, "%.1fs", (endMs - this.startMs) / 1000.0) + ")";
         }
-        g.drawString(this.font, HologramUi.ellipsize(this.font, summary, innerW), innerX, sy, HologramUi.TEXT, false);
+        g.drawString(this.font, HologramUi.ellipsize(this.font, summary, innerW), innerX, sy, t.text, false);
 
         // Footer buttons
         int cancelW = 54;
@@ -363,20 +378,24 @@ public final class HologramTrimScreen extends Screen {
             drawFrameCard(g, x + cardW + gap, y, w - cardW - gap, h, this.endLoc, this.endTexW, this.endTexH,
                     "End · " + HologramUi.formatTime(endMs), this.lastEdited == 1);
         } else {
-            g.fill(x, y, x + w, y + h, HologramUi.SURFACE);
-            HologramUi.outline(g, x, y, w, h, 0x25FFFFFF);
+            GuiKitTheme t = HologramUi.theme();
+            HologramUi.inset(g, x, y, w, h);
             int cy = y + h / 2;
             String badge = "VIDEO · " + formatSize(this.request.rawBytes().length);
-            g.drawCenteredString(this.font, badge, x + w / 2, cy - 10, HologramUi.ACCENT);
+            HologramUi.drawCentered(g, this.font, badge, x + w / 2, cy - 10,
+                    GuiKitTheme.ensureContrast(t.accentBlue, t.wellBg, 4.7));
             String note = HologramUi.ellipsize(this.font, "Server ffmpeg seeks to start and keeps this clip", w - 12);
-            g.drawCenteredString(this.font, note, x + w / 2, cy + 2, HologramUi.MUTED);
+            HologramUi.drawCentered(g, this.font, note, x + w / 2, cy + 2,
+                    GuiKitTheme.ensureContrast(t.rowMuted, t.wellBg, 4.7));
         }
     }
 
     private void drawFrameCard(GuiGraphics g, int x, int y, int w, int h, @Nullable ResourceLocation tex,
                                int tw, int th, String caption, boolean highlight) {
-        g.fill(x, y, x + w, y + h, HologramUi.SURFACE);
-        HologramUi.outline(g, x, y, w, h, highlight ? HologramUi.ACCENT : 0x25FFFFFF);
+        GuiKitTheme t = HologramUi.theme();
+        HologramUi.inset(g, x, y, w, h);
+        if (highlight)
+            HologramUi.outline(g, x, y, w, h, t.focusRing);
         int captionH = 12;
         int imgX = x + 3;
         int imgY = y + 3;
@@ -388,24 +407,25 @@ public final class HologramTrimScreen extends Screen {
             int dh = Math.max(1, (int) Math.round(th * s));
             g.blit(tex, imgX + (imgW - dw) / 2, imgY + (imgH - dh) / 2, dw, dh, 0.0F, 0.0F, tw, th, tw, th);
         } else {
-            g.drawCenteredString(this.font, "…", x + w / 2, imgY + imgH / 2 - 4, HologramUi.FAINT);
+            HologramUi.drawCentered(g, this.font, "…", x + w / 2, imgY + imgH / 2 - 4,
+                    GuiKitTheme.ensureContrast(t.rowMuted, t.wellBg, 4.7));
         }
-        g.fill(x + 1, y + h - captionH, x + w - 1, y + h - 1, 0xB00D1117);
+        g.fill(x + 1, y + h - captionH, x + w - 1, y + h - 1, 0xD8121620);
         String cap = HologramUi.ellipsize(this.font, caption, w - 6);
-        g.drawCenteredString(this.font, cap, x + w / 2, y + h - captionH + 2,
-                highlight ? HologramUi.ACCENT : HologramUi.MUTED);
+        HologramUi.drawCentered(g, this.font, cap, x + w / 2, y + h - captionH + 2,
+                highlight ? 0xFF7AD8FF : 0xFFE4E8F2);
     }
 
     private void renderTimeline(GuiGraphics g, int x, int y, int w, int h) {
-        g.fill(x, y, x + w, y + h, HologramUi.TRACK_BG);
-        HologramUi.outline(g, x, y, w, h, 0x25FFFFFF);
+        GuiKitTheme t = HologramUi.theme();
+        HologramUi.inset(g, x, y, w, h);
         int endMs = Math.min(this.totalMs, this.startMs + this.lengthMs);
-        int x0 = x + Math.round((this.startMs / (float) this.totalMs) * w);
-        int x1 = x + Math.round((endMs / (float) this.totalMs) * w);
-        x1 = Math.max(x0 + 3, Math.min(x + w, x1));
-        g.fill(x0, y + 1, x1, y + h - 1, HologramUi.ACCENT_BG);
-        g.fill(x0, y + 1, Math.min(x0 + 2, x1), y + h - 1, HologramUi.ACCENT);
-        g.fill(Math.max(x0, x1 - 2), y + 1, x1, y + h - 1, HologramUi.ACCENT);
+        int x0 = x + 1 + Math.round((this.startMs / (float) this.totalMs) * (w - 2));
+        int x1 = x + 1 + Math.round((endMs / (float) this.totalMs) * (w - 2));
+        x1 = Math.max(x0 + 3, Math.min(x + w - 1, x1));
+        g.fill(x0, y + 1, x1, y + h - 1, t.dark ? 0x554CC9F0 : 0x552878C8);
+        g.fill(x0, y + 1, Math.min(x0 + 2, x1), y + h - 1, t.focusRing);
+        g.fill(Math.max(x0, x1 - 2), y + 1, x1, y + h - 1, t.focusRing);
 
         HologramUi.Hit hit = new HologramUi.Hit(x, y, w, h);
         hit.tooltip = "Drag or scroll to shift clip window";

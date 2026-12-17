@@ -1,5 +1,7 @@
 package dev.watdafawx.foxstweaks.client;
 
+import dev.watdafawx.foxstweaks.ClientConfig;
+import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.util.Mth;
@@ -10,8 +12,8 @@ import java.util.Locale;
 import java.util.function.DoubleConsumer;
 
 /**
- * Shared palette and immediate-mode drawing primitives for hologram editor screens (matching the simple
- * {@link HologramCreatorScreen} look).
+ * Shared palette and immediate-mode drawing primitives for hologram editor screens, backed by the shared
+ * {@link GuiKitTheme} (AE2-style light/dark beveled kit with WCAG AA contrast and no text drop shadow).
  */
 final class HologramUi {
     static final int MODAL_DIM = 0x99000000;
@@ -36,7 +38,53 @@ final class HologramUi {
 
     static final int ROW = 14;
 
+    private static GuiKitTheme cachedTheme;
+    private static ClientConfig.SpawnWardThemeMode cachedMode;
+
     private HologramUi() {
+    }
+
+    static GuiKitTheme theme() {
+        ClientConfig.SpawnWardThemeMode mode = GuiKitTheme.savedMode();
+        if (cachedTheme == null || cachedMode != mode) {
+            cachedMode = mode;
+            cachedTheme = GuiKitTheme.load(mode);
+        }
+        return cachedTheme;
+    }
+
+    static GuiKitTheme refreshTheme() {
+        cachedMode = GuiKitTheme.savedMode();
+        cachedTheme = GuiKitTheme.load(cachedMode);
+        return cachedTheme;
+    }
+
+    static int text() {
+        return theme().text;
+    }
+
+    static int muted() {
+        return theme().muted;
+    }
+
+    static int accent() {
+        return theme().accentBlue;
+    }
+
+    static int good() {
+        return theme().accentGreen;
+    }
+
+    static int gold() {
+        return theme().accentGold;
+    }
+
+    static int danger() {
+        return theme().error;
+    }
+
+    static void drawCentered(GuiGraphics g, Font font, String text, int cx, int y, int color) {
+        g.drawString(font, text, cx - font.width(text) / 2, y, color, false);
     }
 
     @FunctionalInterface
@@ -67,8 +115,12 @@ final class HologramUi {
     }
 
     static void panel(GuiGraphics g, int x, int y, int w, int h) {
-        g.fill(x, y, x + w, y + h, PANEL_BG);
-        outline(g, x, y, w, h, PANEL_BORDER);
+        theme().drawPanel(g, x, y, w, h);
+    }
+
+    static void inset(GuiGraphics g, int x, int y, int w, int h) {
+        GuiKitTheme t = theme();
+        t.drawInsetFrame(g, x + 1, y + 1, Math.max(1, w - 2), Math.max(1, h - 2), t.wellBg);
     }
 
     static void outline(GuiGraphics g, int x, int y, int w, int h, int color) {
@@ -80,12 +132,23 @@ final class HologramUi {
 
     static Hit chip(GuiGraphics g, Font font, List<Hit> hits, int mx, int my, int x, int y, int w, int h,
                     String label, boolean on, boolean enabled, Runnable onClick) {
+        GuiKitTheme t = theme();
         boolean hover = enabled && mx >= x && mx < x + w && my >= y && my < y + h;
-        g.fill(x, y, x + w, y + h, on ? ACCENT_BG : (hover ? SURFACE_HOT : SURFACE));
-        outline(g, x, y, w, h, on ? ACCENT : (hover ? 0x50FFFFFF : 0x20FFFFFF));
+        int color;
+        int yOff = 0;
+        if (on && enabled) {
+            int bg = hover ? 0xFF1A4B5E : 0xFF143B4A;
+            int border = hover ? 0xFF70D8F5 : 0xFF39A8CC;
+            g.fill(x, y, x + w, y + h, border);
+            g.fill(x + 1, y + 1, x + w - 1, y + h - 1, bg);
+            color = GuiKitTheme.ensureContrast(0xFF9CEBFF, bg, 6.5);
+        } else {
+            t.drawButtonBg(g, x, y, w, h, enabled, hover);
+            color = !enabled ? t.btnDisabledText : (hover ? t.btnHoverText : t.btnText);
+            yOff = t.buttonTextYOffset(enabled, hover);
+        }
         String text = ellipsize(font, label, w - 4);
-        int color = !enabled ? FAINT : (on ? ACCENT : TEXT);
-        g.drawString(font, text, x + (w - font.width(text)) / 2, y + (h - 8) / 2, color, false);
+        g.drawString(font, text, x + (w - font.width(text)) / 2, y + (h - 8) / 2 + yOff, color, false);
         Hit hit = new Hit(x, y, w, h);
         if (enabled)
             hit.click = onClick;
@@ -95,12 +158,23 @@ final class HologramUi {
 
     static Hit button(GuiGraphics g, Font font, List<Hit> hits, int mx, int my, int x, int y, int w, int h,
                       String label, boolean active, boolean enabled, Runnable onClick) {
+        GuiKitTheme t = theme();
         boolean hover = enabled && mx >= x && mx < x + w && my >= y && my < y + h;
-        g.fill(x, y, x + w, y + h, active ? 0xC02A7FA0 : (hover ? SURFACE_HOT : SURFACE));
-        outline(g, x, y, w, h, active ? ACCENT : (hover ? 0x60FFFFFF : 0x25FFFFFF));
-        int color = !enabled ? FAINT : (active ? 0xFFFFFFFF : TEXT);
+        int color;
+        int yOff = 0;
+        if (active && enabled) {
+            int bg = hover ? 0xFF215E78 : 0xFF194B61;
+            int border = hover ? 0xFF7AD8F5 : 0xFF3BA8CC;
+            g.fill(x, y, x + w, y + h, border);
+            g.fill(x + 1, y + 1, x + w - 1, y + h - 1, bg);
+            color = GuiKitTheme.ensureContrast(0xFFFFFFFF, bg, 7.0);
+        } else {
+            t.drawButtonBg(g, x, y, w, h, enabled, hover);
+            color = !enabled ? t.btnDisabledText : (hover ? t.btnHoverText : t.btnText);
+            yOff = t.buttonTextYOffset(enabled, hover);
+        }
         String text = ellipsize(font, label, w - 4);
-        g.drawString(font, text, x + (w - font.width(text)) / 2, y + (h - 8) / 2, color, false);
+        g.drawString(font, text, x + (w - font.width(text)) / 2, y + (h - 8) / 2 + yOff, color, false);
         Hit hit = new Hit(x, y, w, h);
         if (enabled)
             hit.click = onClick;
@@ -110,13 +184,29 @@ final class HologramUi {
 
     static Hit primaryButton(GuiGraphics g, Font font, List<Hit> hits, int mx, int my, int x, int y, int w, int h,
                              String label, boolean enabled, Runnable onClick) {
+        GuiKitTheme t = theme();
         boolean hover = enabled && mx >= x && mx < x + w && my >= y && my < y + h;
-        g.fill(x, y, x + w, y + h, !enabled ? SURFACE : (hover ? ACCENT_HOVER : ACCENT));
-        if (!enabled)
-            outline(g, x, y, w, h, 0x25FFFFFF);
+        int color;
+        int yOff = 0;
+        if (!enabled) {
+            t.drawButtonBg(g, x, y, w, h, false, false);
+            color = t.btnDisabledText;
+            yOff = t.buttonTextYOffset(false, false);
+        } else {
+            int bg = hover ? 0xFF2678A8 : 0xFF1C608A;
+            int outer = 0xFF0E293D;
+            int hi = hover ? 0xFF8CD8FF : 0xFF53A8D8;
+            int shade = 0xFF123F5C;
+            g.fill(x, y, x + w, y + h, outer);
+            g.fill(x + 1, y + 1, x + w - 1, y + h - 1, bg);
+            g.fill(x + 1, y + 1, x + w - 1, y + 2, hi);
+            g.fill(x + 1, y + 1, x + 2, y + h - 1, hi);
+            g.fill(x + 1, y + h - 2, x + w - 1, y + h - 1, shade);
+            g.fill(x + w - 2, y + 1, x + w - 1, y + h - 1, shade);
+            color = GuiKitTheme.ensureContrast(0xFFFFFFFF, bg, 6.0);
+        }
         String text = ellipsize(font, label, w - 4);
-        g.drawString(font, text, x + (w - font.width(text)) / 2, y + (h - 8) / 2,
-                enabled ? ACCENT_TEXT_DARK : FAINT, false);
+        g.drawString(font, text, x + (w - font.width(text)) / 2, y + (h - 8) / 2 + yOff, color, false);
         Hit hit = new Hit(x, y, w, h);
         if (enabled)
             hit.click = onClick;
@@ -124,25 +214,31 @@ final class HologramUi {
         return hit;
     }
 
-    static void bar(GuiGraphics g, int x, int y, int w, float t, float zero, int color) {
-        t = Mth.clamp(t, 0.0F, 1.0F);
-        g.fill(x, y - 1, x + w, y + 2, TRACK_BG);
+    static void bar(GuiGraphics g, int x, int y, int w, float tVal, float zero, int color) {
+        GuiKitTheme t = theme();
+        tVal = Mth.clamp(tVal, 0.0F, 1.0F);
+        g.fill(x, y - 1, x + w, y + 2, t.scrollTrack);
         int z = x + Math.round(zero * w);
-        int k = x + Math.round(t * w);
-        g.fill(Math.min(z, k), y - 1, Math.max(z, k), y + 2, color);
-        g.fill(k - 2, y - 3, k + 2, y + 4, 0xFFFFFFFF);
+        int k = x + Math.round(tVal * w);
+        int fillCol = t.dark ? color : GuiKitTheme.ensureContrast(color, t.panelBg, 3.0);
+        g.fill(Math.min(z, k), y - 1, Math.max(z, k), y + 2, fillCol);
+        int thumbOuter = t.dark ? 0xFF0E1016 : 0xFF282C3C;
+        int thumbInner = t.dark ? 0xFFF2F4FA : 0xFFFFFFFF;
+        g.fill(k - 2, y - 3, k + 2, y + 4, thumbOuter);
+        g.fill(k - 1, y - 2, k + 1, y + 3, thumbInner);
     }
 
     static int slider(GuiGraphics g, Font font, List<Hit> hits, int x, int y, int w, String label, String value,
-                      float t, int color, DoubleConsumer set, DoubleConsumer wheel, String tooltip) {
+                      float tVal, int color, DoubleConsumer set, DoubleConsumer wheel, String tooltip) {
+        GuiKitTheme t = theme();
         int labelW = Math.max(40, font.width(label) + 6);
-        g.drawString(font, label, x, y + 3, MUTED, false);
+        g.drawString(font, label, x, y + 3, t.muted, false);
         int vw = Math.max(34, font.width(value));
-        g.drawString(font, value, x + w - font.width(value), y + 3, TEXT, false);
+        g.drawString(font, value, x + w - font.width(value), y + 3, t.text, false);
         int bx = x + labelW;
         int bw = w - labelW - vw - 6;
         if (bw > 8) {
-            bar(g, bx, y + 6, bw, t, 0.0F, color);
+            bar(g, bx, y + 6, bw, tVal, 0.0F, color);
             Hit h = new Hit(bx - 3, y, bw + 6, ROW);
             h.drag = (ax, ay) -> set.accept(Mth.clamp((ax - bx) / bw, 0.0, 1.0));
             h.wheel = wheel;
@@ -153,10 +249,7 @@ final class HologramUi {
     }
 
     static void scrollbar(GuiGraphics g, int x, int y, int h, int scroll, int max) {
-        g.fill(x, y, x + 2, y + h, 0x20FFFFFF);
-        int thumb = Math.max(12, h * h / (h + max));
-        int ty = y + (int) ((h - thumb) * (scroll / (float) max));
-        g.fill(x, ty, x + 2, ty + thumb, 0x90FFFFFF);
+        theme().drawScrollbar(g, x, y, 3, h, scroll, max, h, h + max);
     }
 
     static String ellipsize(Font font, String text, int maxW) {

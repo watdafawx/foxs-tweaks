@@ -1,6 +1,9 @@
 package dev.watdafawx.foxstweaks.client;
 
 import dev.watdafawx.foxstweaks.client.asset.HologramAssets;
+import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
+import dev.watdafawx.foxstweaks.client.kit.KitEditBox;
+import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
 import dev.watdafawx.foxstweaks.hologram.HologramAttach;
 import dev.watdafawx.foxstweaks.hologram.HologramGroup;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
@@ -30,15 +33,6 @@ import java.util.UUID;
  */
 public final class HologramNearbyScreen extends Screen {
     private static final int DIM = 0x99000000;
-    private static final int PANEL = 0xF0141820;
-    private static final int EDGE = 0xFF2B3544;
-    private static final int ROW_BG = 0xFF1A202B;
-    private static final int ROW_HOVER = 0xFF232C3B;
-    private static final int ACCENT = 0xFF4CC3E8;
-    private static final int TEXT = 0xFFE6ECF2;
-    private static final int MUTED = 0xFF8C9AAD;
-    private static final int FAINT = 0xFF5C697A;
-    private static final int BAD = 0xFFE06C75;
 
     private static final double NEARBY_RANGE = 32.0;
     private static final int ROW_H = 26;
@@ -47,7 +41,9 @@ public final class HologramNearbyScreen extends Screen {
     private record Entry(HologramSpec spec, boolean attachedToSelf, double dist) {
     }
 
-    private EditBox search;
+    private GuiKitTheme theme = GuiKitTheme.load();
+    private KitThemeToggle themeBtn;
+    private KitEditBox search;
     private boolean showAll;
     private double scroll;
     private int px0, py0, px1, py1, listTop, listBottom;
@@ -61,6 +57,7 @@ public final class HologramNearbyScreen extends Screen {
     @Override
     protected void init() {
         this.font = HologramUiFont.font(this.minecraft.font);
+        this.theme = GuiKitTheme.load();
         HologramAssets.learnNames();
         int w = Math.min(this.width - 20, 380);
         int h = Math.min(this.height - 24, 280);
@@ -68,11 +65,18 @@ public final class HologramNearbyScreen extends Screen {
         this.py0 = (this.height - h) / 2;
         this.px1 = this.px0 + w;
         this.py1 = this.py0 + h;
-        this.listTop = this.py0 + 44;
+        this.listTop = this.py0 + 46;
         this.listBottom = this.py1 - 22;
 
+        this.themeBtn = this.addRenderableWidget(new KitThemeToggle(() -> this.theme, this.px1 - 8 - 14, this.py0 + 5, 14, 14, b -> {
+            GuiKitTheme.saveMode(this.theme.nextMode());
+            this.theme = GuiKitTheme.load();
+            if (this.themeBtn != null)
+                this.themeBtn.updateTooltip();
+        }));
+
         String keep = this.search == null ? "" : this.search.getValue();
-        this.search = new EditBox(this.font, this.px0 + 8, this.py0 + 22, w - 16 - 78, 15, Component.literal("Search"));
+        this.search = new KitEditBox(() -> this.theme, this.font, this.px0 + 8, this.py0 + 25, w - 16 - 78, 16, Component.literal("Search"));
         this.search.setMaxLength(64);
         this.search.setHint(Component.literal("Search holograms..."));
         this.search.setValue(keep);
@@ -166,21 +170,33 @@ public final class HologramNearbyScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mx, int my, float pt) {
         renderBackground(g, mx, my, pt);
-        g.fill(this.px0, this.py0, this.px1, this.py1, PANEL);
-        g.renderOutline(this.px0, this.py0, this.px1 - this.px0, this.py1 - this.py0, EDGE);
+        GuiKitTheme t = this.theme;
+        int pw = this.px1 - this.px0;
+        int ph = this.py1 - this.py0;
+        t.drawPanel(g, this.px0, this.py0, pw, ph);
 
         List<Entry> list = entries();
-        g.drawString(this.font, "HOLOGRAMS", this.px0 + 8, this.py0 + 7, ACCENT, false);
+        g.drawString(this.font, "HOLOGRAMS", this.px0 + 8, this.py0 + 8, t.accentBlue, false);
         String count = list.size() + (this.showAll ? " in dimension" : " nearby / attached");
-        g.drawString(this.font, count, this.px1 - 8 - this.font.width(count), this.py0 + 7, FAINT, false);
+        g.drawString(this.font, count, this.px1 - 8 - 18 - this.font.width(count), this.py0 + 8, t.muted, false);
+        t.drawDivider(g, this.px0 + 8, this.py0 + 21, pw - 16);
 
         // Filter toggle button next to search box
         int fx = filterX();
-        int fy = this.py0 + 22;
-        boolean overFilter = mx >= fx && mx < fx + 74 && my >= fy && my < fy + 15;
-        g.fill(fx, fy, fx + 74, fy + 15, this.showAll ? 0xFF1F5D75 : overFilter ? 0xFF283244 : 0xFF1D2430);
-        g.renderOutline(fx, fy, 74, 15, this.showAll ? ACCENT : EDGE);
-        g.drawCenteredString(this.font, this.showAll ? "All in dim" : "Nearby 32m", fx + 37, fy + 4, TEXT);
+        int fy = this.py0 + 25;
+        boolean overFilter = mx >= fx && mx < fx + 74 && my >= fy && my < fy + 16;
+        if (this.showAll) {
+            int fbg = overFilter ? 0xFF1E576E : 0xFF144052;
+            g.fill(fx, fy, fx + 74, fy + 16, 0xFF39A8CC);
+            g.fill(fx + 1, fy + 1, fx + 73, fy + 15, fbg);
+            HologramUi.drawCentered(g, this.font, "All in dim", fx + 37, fy + 4,
+                    GuiKitTheme.ensureContrast(0xFFA2EEFF, fbg, 6.5));
+        } else {
+            t.drawButtonBg(g, fx, fy, 74, 16, true, overFilter);
+            int yOff = t.buttonTextYOffset(true, overFilter);
+            HologramUi.drawCentered(g, this.font, "Nearby 32m", fx + 37, fy + 4 + yOff,
+                    overFilter ? t.btnHoverText : t.btnText);
+        }
 
         super.render(g, mx, my, pt);
 
@@ -189,29 +205,33 @@ public final class HologramNearbyScreen extends Screen {
         double maxScroll = Math.max(0, contentH - viewH);
         this.scroll = Mth.clamp(this.scroll, 0, maxScroll);
 
-        g.enableScissor(this.px0 + 1, this.listTop, this.px1 - 1, this.listBottom);
+        t.drawInsetFrame(g, this.px0 + 8, this.listTop, pw - 16, viewH, t.wellBg);
+        g.enableScissor(this.px0 + 8, this.listTop, this.px1 - 8, this.listBottom);
         if (list.isEmpty()) {
-            g.drawCenteredString(this.font, "No holograms found.", (this.px0 + this.px1) / 2, this.listTop + 24, MUTED);
-            g.drawCenteredString(this.font, "Right-click a block with the wand to create one.",
-                    (this.px0 + this.px1) / 2, this.listTop + 36, FAINT);
+            int wellMuted = GuiKitTheme.ensureContrast(t.rowMuted, t.wellBg, 4.7);
+            int wellText = GuiKitTheme.ensureContrast(t.rowText, t.wellBg, 5.5);
+            HologramUi.drawCentered(g, this.font, "No holograms found.", (this.px0 + this.px1) / 2, this.listTop + 24, wellText);
+            HologramUi.drawCentered(g, this.font, "Right-click a block with the wand to create one.",
+                    (this.px0 + this.px1) / 2, this.listTop + 36, wellMuted);
         } else {
             long now = System.currentTimeMillis();
             if (now > this.armedDeleteUntil)
                 this.armedDeleteId = "";
 
-            int rowX = this.px0 + 8;
-            int rowW = (this.px1 - this.px0) - 16 - (maxScroll > 0 ? 6 : 0);
+            int rowX = this.px0 + 9;
+            int rowW = pw - 18 - (maxScroll > 0 ? 5 : 0);
             for (int i = 0; i < list.size(); i++) {
-                int y = this.listTop + i * ROW_H - (int) this.scroll;
+                int y = this.listTop + 1 + i * ROW_H - (int) this.scroll;
                 if (y + ROW_H < this.listTop || y > this.listBottom)
                     continue;
                 Entry e = list.get(i);
                 HologramSpec spec = e.spec();
                 boolean hover = mx >= rowX && mx < rowX + rowW && my >= y && my < y + ROW_H - 2
                         && my >= this.listTop && my < this.listBottom;
-                g.fill(rowX, y, rowX + rowW, y + ROW_H - 2, hover ? ROW_HOVER : ROW_BG);
+                int rbg = hover ? t.rowHoverBg : t.rowBg;
+                g.fill(rowX, y, rowX + rowW, y + ROW_H - 2, rbg);
                 if (e.attachedToSelf())
-                    g.fill(rowX, y, rowX + 2, y + ROW_H - 2, ACCENT);
+                    g.fill(rowX, y, rowX + 2, y + ROW_H - 2, t.focusRing);
 
                 int delW = 30;
                 int attW = 44;
@@ -228,8 +248,9 @@ public final class HologramNearbyScreen extends Screen {
 
                 int textMax = editX - rowX - 10;
                 String title = displayTitle(spec) + (spec.enabled() ? "" : " (off)");
-                g.drawString(this.font, this.font.plainSubstrByWidth(title, textMax), rowX + 6, y + 4,
-                        spec.enabled() ? TEXT : FAINT, false);
+                int titleCol = spec.enabled() ? GuiKitTheme.ensureContrast(t.rowText, rbg, 5.5)
+                        : GuiKitTheme.ensureContrast(t.rowMuted, rbg, 4.7);
+                g.drawString(this.font, this.font.plainSubstrByWidth(title, textMax), rowX + 6, y + 4, titleCol, false);
 
                 String sub;
                 boolean accentSub = e.attachedToSelf();
@@ -246,53 +267,67 @@ public final class HologramNearbyScreen extends Screen {
                     String distStr = Double.isFinite(e.dist()) ? String.format(Locale.ROOT, "%.1fm", e.dist()) : "?";
                     sub = distStr + " · " + spec.layers().size() + "L · " + spec.id();
                 }
-                g.drawString(this.font, this.font.plainSubstrByWidth(sub, textMax), rowX + 6, y + 14,
-                        accentSub ? ACCENT : MUTED, false);
+                int subCol = accentSub ? GuiKitTheme.ensureContrast(t.accentBlue, rbg, 4.7)
+                        : GuiKitTheme.ensureContrast(t.rowMuted, rbg, 4.7);
+                g.drawString(this.font, this.font.plainSubstrByWidth(sub, textMax), rowX + 6, y + 14, subCol, false);
 
-                // Edit button
+                // Edit button (primary sapphire backlit pill)
                 boolean overEdit = hover && mx >= editX && mx < editX + editW && my >= btnY && my < btnY + btnH;
-                g.fill(editX, btnY, editX + editW, btnY + btnH, overEdit ? 0xFF2A7FA0 : 0xFF1F6A86);
-                g.drawCenteredString(this.font, "Edit", editX + editW / 2, btnY + 4, TEXT);
+                int editBg = overEdit ? 0xFF266D94 : 0xFF1B5373;
+                g.fill(editX, btnY, editX + editW, btnY + btnH, 0xFF0E293D);
+                g.fill(editX + 1, btnY + 1, editX + editW - 1, btnY + btnH - 1, editBg);
+                HologramUi.drawCentered(g, this.font, "Edit", editX + editW / 2, btnY + 4,
+                        GuiKitTheme.ensureContrast(0xFFFFFFFF, editBg, 6.0));
 
-                // On/Off visibility toggle
+                // On/Off visibility toggle (backlit semantic pill)
                 boolean overOn = hover && mx >= onX && mx < onX + onW && my >= btnY && my < btnY + btnH;
-                g.fill(onX, btnY, onX + onW, btnY + btnH,
-                        spec.enabled() ? (overOn ? 0xFF28503C : 0xFF1E3B2D) : (overOn ? 0xFF3A3038 : 0xFF252028));
-                g.drawCenteredString(this.font, spec.enabled() ? "On" : "Off", onX + onW / 2, btnY + 4,
-                        spec.enabled() ? 0xFF66E890 : FAINT);
+                GuiKitTheme.PillColors onPill = spec.enabled() ? GuiKitTheme.PILL_ON : GuiKitTheme.PILL_OFF;
+                g.fill(onX, btnY, onX + onW, btnY + btnH, overOn ? t.focusRing : onPill.border());
+                g.fill(onX + 1, btnY + 1, onX + onW - 1, btnY + btnH - 1, onPill.bg());
+                HologramUi.drawCentered(g, this.font, spec.enabled() ? "On" : "Off", onX + onW / 2, btnY + 4, onPill.text());
 
                 // Copy button
                 boolean overCopy = hover && mx >= copyX && mx < copyX + copyW && my >= btnY && my < btnY + btnH;
-                g.fill(copyX, btnY, copyX + copyW, btnY + btnH, overCopy ? 0xFF2E4054 : 0xFF212C3B);
-                g.drawCenteredString(this.font, "Copy", copyX + copyW / 2, btnY + 4, TEXT);
+                t.drawButtonBg(g, copyX, btnY, copyW, btnH, true, overCopy);
+                HologramUi.drawCentered(g, this.font, "Copy", copyX + copyW / 2,
+                        btnY + 4 + t.buttonTextYOffset(true, overCopy), overCopy ? t.btnHoverText : t.btnText);
 
                 // Attach / Detach button (Shift+click attaches to nearest Create contraption)
                 boolean overAtt = hover && mx >= attX && mx < attX + attW && my >= btnY && my < btnY + btnH;
                 boolean isAttached = spec.isAttached() || spec.isContraptionAttached();
-                g.fill(attX, btnY, attX + attW, btnY + btnH,
-                        isAttached ? (overAtt ? 0xFF395066 : 0xFF28394A) : (overAtt ? 0xFF2E4054 : 0xFF212C3B));
-                g.drawCenteredString(this.font, isAttached ? "Detach" : "Attach", attX + attW / 2, btnY + 4, TEXT);
+                if (isAttached) {
+                    int attBg = overAtt ? 0xFF284766 : GuiKitTheme.PILL_SAPPHIRE.bg();
+                    g.fill(attX, btnY, attX + attW, btnY + btnH, overAtt ? t.focusRing : GuiKitTheme.PILL_SAPPHIRE.border());
+                    g.fill(attX + 1, btnY + 1, attX + attW - 1, btnY + btnH - 1, attBg);
+                    HologramUi.drawCentered(g, this.font, "Detach", attX + attW / 2, btnY + 4,
+                            GuiKitTheme.ensureContrast(GuiKitTheme.PILL_SAPPHIRE.text(), attBg, 6.0));
+                } else {
+                    t.drawButtonBg(g, attX, btnY, attW, btnH, true, overAtt);
+                    HologramUi.drawCentered(g, this.font, "Attach", attX + attW / 2,
+                            btnY + 4 + t.buttonTextYOffset(true, overAtt), overAtt ? t.btnHoverText : t.btnText);
+                }
 
                 // Delete button (2-click confirm)
                 boolean armed = spec.id().equals(this.armedDeleteId);
                 boolean overDel = hover && mx >= delX && mx < delX + delW && my >= btnY && my < btnY + btnH;
-                g.fill(delX, btnY, delX + delW, btnY + btnH,
-                        armed ? 0xFFA82C36 : overDel ? 0xFF6B242B : 0xFF3A1D22);
-                g.drawCenteredString(this.font, armed ? "Sure?" : "Del", delX + delW / 2, btnY + 4, armed ? TEXT : BAD);
+                int delBg = armed ? 0xFFA8242E : overDel ? 0xFF6B2028 : GuiKitTheme.PILL_OFF.bg();
+                g.fill(delX, btnY, delX + delW, btnY + btnH, armed ? 0xFFFF8890 : GuiKitTheme.PILL_OFF.border());
+                g.fill(delX + 1, btnY + 1, delX + delW - 1, btnY + btnH - 1, delBg);
+                HologramUi.drawCentered(g, this.font, armed ? "Sure?" : "Del", delX + delW / 2, btnY + 4,
+                        GuiKitTheme.ensureContrast(armed ? 0xFFFFFFFF : GuiKitTheme.PILL_OFF.text(), delBg, 5.5));
             }
         }
         g.disableScissor();
 
         if (maxScroll > 0) {
-            int barH = Math.max(14, (int) (viewH * (double) viewH / contentH));
-            int barY = this.listTop + (int) ((viewH - barH) * (this.scroll / maxScroll));
-            g.fill(this.px1 - 6, barY, this.px1 - 4, barY + barH, FAINT);
+            t.drawScrollbar(g, this.px1 - 11, this.listTop + 1, 3, viewH - 2,
+                    (int) this.scroll, (int) Math.max(1, maxScroll), viewH, contentH);
         }
 
         String footer = dev.watdafawx.foxstweaks.hologram.HologramContraption.isCreateAvailable()
                 ? "Click to edit · Shift+Attach = contraption · Esc closes"
                 : "Click any hologram to edit · Esc closes";
-        g.drawString(this.font, footer, this.px0 + 8, this.py1 - 14, FAINT, false);
+        g.drawString(this.font, footer, this.px0 + 8, this.py1 - 14, t.muted, false);
     }
 
     @Override
@@ -303,8 +338,8 @@ public final class HologramNearbyScreen extends Screen {
             return false;
 
         int fx = filterX();
-        int fy = this.py0 + 22;
-        if (mx >= fx && mx < fx + 74 && my >= fy && my < fy + 15) {
+        int fy = this.py0 + 25;
+        if (mx >= fx && mx < fx + 74 && my >= fy && my < fy + 16) {
             this.showAll = !this.showAll;
             this.scroll = 0;
             return true;
@@ -316,11 +351,11 @@ public final class HologramNearbyScreen extends Screen {
         List<Entry> list = entries();
         int viewH = this.listBottom - this.listTop;
         double maxScroll = Math.max(0, list.size() * ROW_H - viewH);
-        int rowX = this.px0 + 8;
-        int rowW = (this.px1 - this.px0) - 16 - (maxScroll > 0 ? 6 : 0);
+        int rowX = this.px0 + 9;
+        int rowW = (this.px1 - this.px0) - 18 - (maxScroll > 0 ? 5 : 0);
 
         for (int i = 0; i < list.size(); i++) {
-            int y = this.listTop + i * ROW_H - (int) this.scroll;
+            int y = this.listTop + 1 + i * ROW_H - (int) this.scroll;
             if (mx < rowX || mx >= rowX + rowW || my < y || my >= y + ROW_H - 2)
                 continue;
             HologramSpec spec = list.get(i).spec();
