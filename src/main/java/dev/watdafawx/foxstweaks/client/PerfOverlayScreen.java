@@ -1,10 +1,13 @@
 package dev.watdafawx.foxstweaks.client;
 
+import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
 import dev.watdafawx.foxstweaks.Config;
+import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
+import dev.watdafawx.foxstweaks.client.kit.KitButton;
+import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
 import dev.watdafawx.foxstweaks.perf.PerfOverlayRenderer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
@@ -36,8 +39,11 @@ public class PerfOverlayScreen extends Screen {
     private int dragGrabX;
     private int dragGrabY;
 
-    private Button placementBtn;
-    private Button scaleBtn;
+    private GuiKitTheme theme = GuiKitTheme.load();
+    private KitButton placementBtn;
+    private KitButton scaleBtn;
+    private KitThemeToggle themeBtn;
+    private int barLeft, barTop, barW, barH;
 
     public PerfOverlayScreen(Screen parent) {
         super(Component.translatable("screen.foxstweaks.perf_placement.title"));
@@ -46,6 +52,18 @@ public class PerfOverlayScreen extends Screen {
         this.offsetX = Config.perfOverlayOffsetX();
         this.offsetY = Config.perfOverlayOffsetY();
         this.guiScale = Config.perfOverlayGuiScale();
+    }
+
+    private GuiKitTheme currentTheme() {
+        return theme;
+    }
+
+    private void cycleTheme() {
+        SpawnWardThemeMode next = theme.nextMode();
+        GuiKitTheme.saveMode(next);
+        theme = GuiKitTheme.load(next);
+        if (themeBtn != null)
+            themeBtn.updateTooltip();
     }
 
     private float scaleFactor() {
@@ -72,42 +90,48 @@ public class PerfOverlayScreen extends Screen {
 
     @Override
     protected void init() {
+        theme = GuiKitTheme.load();
         snapBlockToConfig();
 
         int left = width / 2 - 153;
         int row1Y = height - 54;
         int row2Y = height - 30;
+        barLeft = left - 8;
+        barTop = row1Y - 6;
+        barW = 306 + 16;
+        barH = 54;
 
-        placementBtn = addRenderableWidget(Button.builder(placementLabel(), b -> {
+        placementBtn = addRenderableWidget(new KitButton(this::currentTheme, left, row1Y, 166, 20, placementLabel(), b -> {
             int index = PLACEMENTS.indexOf(placement);
             placement = PLACEMENTS.get((index + 1) % PLACEMENTS.size());
             offsetX = 0;
             offsetY = 0;
             snapBlockToConfig();
             placementBtn.setMessage(placementLabel());
-        }).bounds(left, row1Y, 166, 20).build());
+        }));
 
-        addRenderableWidget(Button.builder(Component.literal("-"), b -> stepScale(-1))
-                .bounds(left + 170, row1Y, 20, 20).build());
+        addRenderableWidget(new KitButton(this::currentTheme, left + 170, row1Y, 20, 20, Component.literal("-"), b -> stepScale(-1)));
 
-        scaleBtn = addRenderableWidget(Button.builder(scaleLabel(), b -> {
+        scaleBtn = addRenderableWidget(new KitButton(this::currentTheme, left + 192, row1Y, 92, 20, scaleLabel(), b -> {
             guiScale = (guiScale + 1) % 5; // 0 (Game) -> 1 -> 2 -> 3 -> 4 -> 0
             onScaleChanged();
-        }).bounds(left + 192, row1Y, 92, 20).build());
+        }));
 
-        addRenderableWidget(Button.builder(Component.literal("+"), b -> stepScale(1))
-                .bounds(left + 286, row1Y, 20, 20).build());
+        addRenderableWidget(new KitButton(this::currentTheme, left + 286, row1Y, 20, 20, Component.literal("+"), b -> stepScale(1)));
 
-        addRenderableWidget(Button.builder(Component.translatable("screen.foxstweaks.perf_placement.reset"), b -> {
+        addRenderableWidget(new KitButton(this::currentTheme, left, row2Y, 96, 20,
+                Component.translatable("screen.foxstweaks.perf_placement.reset"), b -> {
             offsetX = 0;
             offsetY = 0;
             guiScale = 0;
             onScaleChanged();
             snapBlockToConfig();
-        }).bounds(left, row2Y, 98, 20).build());
+        }));
 
-        addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
-                .bounds(left + 104, row2Y, 202, 20).build());
+        addRenderableWidget(new KitButton(this::currentTheme, left + 100, row2Y, 182, 20,
+                Component.translatable("gui.done"), b -> onClose()).setPrimary(true));
+
+        themeBtn = addRenderableWidget(new KitThemeToggle(this::currentTheme, left + 286, row2Y, 20, 20, b -> cycleTheme()));
     }
 
     private void stepScale(int delta) {
@@ -160,38 +184,45 @@ public class PerfOverlayScreen extends Screen {
         int w = blockW();
         int h = blockH();
         boolean overBlock = isOverBlock(mouseX, mouseY);
-        int highlight = dragging ? 0xFFF59E0B : overBlock ? 0x88FFFFFF : 0;
+        int highlight = dragging ? 0xFFF59E0B : overBlock ? theme.focusRing : 0;
 
         PerfOverlayRenderer.drawGlassShell(gg, blockX, blockY, w, h);
         if (highlight != 0) {
             gg.renderOutline(blockX, blockY, w, h, highlight);
         }
 
+        Component srv = Component.translatable("screen.foxstweaks.perf_placement.server");
+        Component cli = Component.translatable("screen.foxstweaks.perf_placement.client");
         if (PerfOverlayRenderer.isHorizontalPlacement(placement) || "flank".equals(placement)) {
             int midX = blockX + w / 2;
             gg.fill(midX, blockY + 8, midX + 1, blockY + h - 8, 0x22FFFFFF);
-            gg.drawCenteredString(font, Component.translatable("screen.foxstweaks.perf_placement.server"),
-                    blockX + w / 4, blockY + h / 2 - 4, 0xFFF59E0B);
-            gg.drawCenteredString(font, Component.translatable("screen.foxstweaks.perf_placement.client"),
-                    blockX + (w * 3) / 4, blockY + h / 2 - 4, 0xFF38BDF8);
+            gg.drawString(font, srv, blockX + w / 4 - font.width(srv) / 2, blockY + h / 2 - 4, 0xFFF59E0B, false);
+            gg.drawString(font, cli, blockX + (w * 3) / 4 - font.width(cli) / 2, blockY + h / 2 - 4, 0xFF38BDF8, false);
         } else {
             int midY = blockY + h / 2;
             gg.fill(blockX + 8, midY, blockX + w - 8, midY + 1, 0x22FFFFFF);
-            gg.drawCenteredString(font, Component.translatable("screen.foxstweaks.perf_placement.server"),
-                    blockX + w / 2, blockY + h / 4 - 4, 0xFFF59E0B);
-            gg.drawCenteredString(font, Component.translatable("screen.foxstweaks.perf_placement.client"),
-                    blockX + w / 2, blockY + (h * 3) / 4 - 4, 0xFF38BDF8);
+            gg.drawString(font, srv, blockX + w / 2 - font.width(srv) / 2, blockY + h / 4 - 4, 0xFFF59E0B, false);
+            gg.drawString(font, cli, blockX + w / 2 - font.width(cli) / 2, blockY + (h * 3) / 4 - 4, 0xFF38BDF8, false);
         }
 
-        gg.drawCenteredString(font, Component.translatable("screen.foxstweaks.perf_placement.hint"),
-                width / 2, 12, 0xFFBFC8D6);
-        gg.drawCenteredString(font, Component.translatable("screen.foxstweaks.perf_placement.scale_hint"),
-                width / 2, 24, 0xFF7C889B);
+        // Top hint banner in a compact AE2 overlay box so text stays high-contrast over any world backdrop.
+        Component hint1 = Component.translatable("screen.foxstweaks.perf_placement.hint");
+        Component hint2 = Component.translatable("screen.foxstweaks.perf_placement.scale_hint");
+        int hw = Math.min(width - 16, Math.max(font.width(hint1), font.width(hint2)) + 20);
+        int hx = (width - hw) / 2;
+        theme.drawOverlayBox(gg, hx, 6, hw, 28);
+        gg.drawString(font, hint1, width / 2 - font.width(hint1) / 2, 11, theme.overlayText, false);
+        gg.drawString(font, hint2, width / 2 - font.width(hint2) / 2, 22, theme.overlayMuted, false);
 
         if ("flank".equals(placement)) {
-            gg.drawCenteredString(font, Component.translatable("screen.foxstweaks.perf_placement.flank_note"),
-                    width / 2, height - 70, 0xFFF59E0B);
+            Component note = Component.translatable("screen.foxstweaks.perf_placement.flank_note");
+            int nw = Math.min(width - 16, font.width(note) + 16);
+            theme.drawOverlayBox(gg, (width - nw) / 2, barTop - 18, nw, 14);
+            gg.drawString(font, note, width / 2 - font.width(note) / 2, barTop - 15, theme.overlayAccent, false);
         }
+
+        // Bottom control bar framed with the AE2 kit panel.
+        theme.drawPanel(gg, barLeft, barTop, barW, barH);
     }
 
     private boolean isOverBlock(double mouseX, double mouseY) {
