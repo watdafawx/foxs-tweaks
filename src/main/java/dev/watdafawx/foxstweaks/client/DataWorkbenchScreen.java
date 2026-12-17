@@ -12,6 +12,9 @@ import com.google.gson.JsonParser;
 import dev.watdafawx.foxstweaks.client.datawb.PanelHost;
 import dev.watdafawx.foxstweaks.client.datawb.WorkbenchPanel;
 import dev.watdafawx.foxstweaks.client.datawb.WorkbenchPanels;
+import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
+import dev.watdafawx.foxstweaks.client.kit.KitEditBox;
+import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
 import dev.watdafawx.foxstweaks.datawb.DataWorkbenchNetwork;
 import net.minecraft.ChatFormatting;
 import dev.watdafawx.foxstweaks.client.WorkbenchUi.Tip;
@@ -912,6 +915,7 @@ public class DataWorkbenchScreen extends Screen {
 
     @Override
     protected void init() {
+        WorkbenchLook.refreshTheme();
         focusTab = tab;
 
         if (tab == TAB_MARKET && !marketLoaded())
@@ -1098,10 +1102,10 @@ public class DataWorkbenchScreen extends Screen {
     }
 
     private EditBox box(int x, int y, int w, String value, java.util.function.Consumer<String> set, String hint) {
-        EditBox box = new EditBox(font, x, y, w, 18, Component.literal(hint));
+        EditBox box = new KitEditBox(WorkbenchLook::theme, font, x, y, w, 18, Component.literal(hint));
         box.setMaxLength(200);
         box.setValue(value);
-        box.setHint(Component.literal(hint).withStyle(ChatFormatting.DARK_GRAY));
+        box.setHint(Component.literal(hint));
         box.setResponder(set);
         return box;
     }
@@ -1493,7 +1497,7 @@ public class DataWorkbenchScreen extends Screen {
 
         y += 18;
         int rulesW = font.width("Rules") + 8;
-        EditBox search = new EditBox(font, listX, y, listW - 42 - rulesW, 16, Component.literal("Search"));
+        EditBox search = new KitEditBox(WorkbenchLook::theme, font, listX, y, listW - 42 - rulesW, 16, Component.literal("Search"));
         search.setMaxLength(100);
         search.setValue(query);
         search.setHint(Component.literal("search id, type, result").withStyle(ChatFormatting.DARK_GRAY));
@@ -1518,7 +1522,7 @@ public class DataWorkbenchScreen extends Screen {
         int ry = contentTop + 30;
         scriptsY = contentTop + 20;
         int visW = font.width("Visual") + 8;
-        EditBox idBox = new EditBox(font, rx, ry, rw - 82 - visW, 16, Component.literal("Recipe id"));
+        EditBox idBox = new KitEditBox(WorkbenchLook::theme, font, rx, ry, rw - 82 - visW, 16, Component.literal("Recipe id"));
         idBox.setMaxLength(200);
         idBox.setValue(recipeIdField);
         idBox.setHint(Component.literal("recipe id").withStyle(ChatFormatting.DARK_GRAY));
@@ -2016,7 +2020,7 @@ public class DataWorkbenchScreen extends Screen {
         refW = (int) (refW * k);
         fixW = pw - searchW - 8 - sapW - outW - refW;
 
-        EditBox search = new EditBox(font, px, y, searchW, 18, Component.literal("Search"));
+        EditBox search = new KitEditBox(WorkbenchLook::theme, font, px, y, searchW, 18, Component.literal("Search"));
         search.setMaxLength(100);
         search.setValue(mQuery);
         search.setHint(Component.literal("filter by name or id").withStyle(ChatFormatting.DARK_GRAY));
@@ -2538,7 +2542,7 @@ public class DataWorkbenchScreen extends Screen {
         heldW = (int) (heldW * k);
         refW = pw - searchW - 10 - modeW - outW - scopeW - heldW;
 
-        EditBox search = new EditBox(font, px, y, searchW, 18, Component.literal("Search"));
+        EditBox search = new KitEditBox(WorkbenchLook::theme, font, px, y, searchW, 18, Component.literal("Search"));
         search.setMaxLength(100);
         search.setValue(mkQuery);
         search.setHint(Component.literal("filter by name or id").withStyle(ChatFormatting.DARK_GRAY));
@@ -2651,7 +2655,7 @@ public class DataWorkbenchScreen extends Screen {
                 .build());
         x += catW + 2;
 
-        EditBox pay = new EditBox(font, x, y, payW, 18, Component.literal("Payment item"));
+        EditBox pay = new KitEditBox(WorkbenchLook::theme, font, x, y, payW, 18, Component.literal("Payment item"));
         pay.setMaxLength(100);
         pay.setValue(marketPay);
         pay.setHint(Component.literal("payment item").withStyle(ChatFormatting.DARK_GRAY));
@@ -3564,7 +3568,7 @@ public class DataWorkbenchScreen extends Screen {
                 .build());
 
         if (!tgItemMode) {
-            EditBox search = new EditBox(font, px + tgHeadW, y, tgLeftW - tgHeadW, 18, Component.literal("Search tags"));
+            EditBox search = new KitEditBox(WorkbenchLook::theme, font, px + tgHeadW, y, tgLeftW - tgHeadW, 18, Component.literal("Search tags"));
             search.setMaxLength(100);
             search.setValue(tgQuery);
             search.setHint(Component.literal("search tags").withStyle(ChatFormatting.DARK_GRAY));
@@ -3581,7 +3585,7 @@ public class DataWorkbenchScreen extends Screen {
         int nameW = Math.min(52, tgRw / 5);
         String pickLabel = font.width("Pick for me") + 10 <= Math.min(70, tgRw / 5) ? "Pick for me" : "Pick";
         int pickW = Math.max(font.width(pickLabel) + 10, Math.min(70, tgRw / 5));
-        EditBox tag = new EditBox(font, tgRx, y, tgRw - nameW - pickW - 4, 18, Component.literal("Tag"));
+        EditBox tag = new KitEditBox(WorkbenchLook::theme, font, tgRx, y, tgRw - nameW - pickW - 4, 18, Component.literal("Tag"));
         tag.setMaxLength(120);
         tag.setValue(tgTag);
         tag.setHint(Component.literal("tag, e.g. c:crops/coffee").withStyle(ChatFormatting.DARK_GRAY));
@@ -4344,7 +4348,7 @@ public class DataWorkbenchScreen extends Screen {
         refW = (int) (refW * k);
         fixW = pw - searchW - 6 - outW - refW;
 
-        EditBox search = new EditBox(font, px, y, searchW, 18, Component.literal("Search"));
+        EditBox search = new KitEditBox(WorkbenchLook::theme, font, px, y, searchW, 18, Component.literal("Search"));
         search.setMaxLength(100);
         search.setValue(bQuery);
         search.setHint(Component.literal("filter by id, pack or error").withStyle(ChatFormatting.DARK_GRAY));
@@ -4742,7 +4746,7 @@ public class DataWorkbenchScreen extends Screen {
             g.renderItem(stack, margin + 2, top);
 
         g.drawString(font, fit(stack.isEmpty() ? "Data Workbench" : stack.getHoverName().getString(), titleW - 24),
-                margin + 22, top + 5, 0xFFFFFF);
+                margin + 22, top + 5, WorkbenchUi.panelText(), false);
         WorkbenchLook.divider(g, margin, contentTop - 7, width - margin * 2);
 
         if (reloadButton != null) {
@@ -4776,7 +4780,8 @@ public class DataWorkbenchScreen extends Screen {
         List<FormattedCharSequence> lines = font.split(Component.literal(line), Math.max(60, statusW));
 
         for (int i = 0; i < Math.min(2, lines.size()); i++)
-            g.drawString(font, lines.get(i), px, height - 26 + i * 10, statusOk ? 0xA0E0A0 : 0xFF8080);
+            g.drawString(font, lines.get(i), px, height - 26 + i * 10,
+                    statusOk ? WorkbenchUi.panelGood() : WorkbenchUi.panelError(), false);
 
         if (grid != null && !settingsOpen)
             grid.renderHover(g, mouseX, mouseY);
@@ -4801,12 +4806,12 @@ public class DataWorkbenchScreen extends Screen {
 
         for (int i = 0; i < visible && i + scroll < lines.size(); i++) {
             Line l = lines.get(i + scroll);
-            g.drawString(font, fit(l.text, pw - l.indent), px + l.indent, contentTop + i * lineH, l.color);
+            g.drawString(font, fit(l.text, pw - l.indent), px + l.indent, contentTop + i * lineH, l.color, false);
         }
 
         if (lines.size() > visible)
             g.drawString(font, (scroll + 1) + "-" + Math.min(lines.size(), scroll + visible) + "/" + lines.size(),
-                    px + pw - 50, contentBottom - 9, 0x808080);
+                    px + pw - 50, contentBottom - 9, 0xFF9EA6BC, false);
     }
 
     private record Line(String text, int color, int indent) {
@@ -4902,33 +4907,34 @@ public class DataWorkbenchScreen extends Screen {
         JsonObject b = botany();
 
         if (data == null) {
-            g.drawString(font, waiting ? "Loading..." : "Nothing inspected yet.", px, contentTop, 0xA0A0A0);
+            g.drawString(font, waiting ? "Loading..." : "Nothing inspected yet.", px, contentTop, WorkbenchUi.panelMuted(), false);
             return;
         }
 
         if (b == null || base == null) {
-            g.drawString(font, "Botany Pots is not installed on the server.", px, contentTop, 0xFF8080);
+            g.drawString(font, "Botany Pots is not installed on the server.", px, contentTop, WorkbenchUi.panelError(), false);
             return;
         }
 
         int x = px, y = contentTop + 5;
-        g.drawString(font, "Block", x, y, 0xD0D0D0);
+        int labelCol = WorkbenchUi.panelText();
+        g.drawString(font, "Block", x, y, labelCol, false);
         y += ROW;
-        g.drawString(font, "Soil", x, y, 0xD0D0D0);
+        g.drawString(font, "Soil", x, y, labelCol, false);
         y += ROW;
-        g.drawString(font, "Grow s", x, y, 0xD0D0D0);
-        g.drawString(font, "Light", x + 44 + 44, y, 0xD0D0D0);
-        g.drawString(font, "Yield", x + 44 + 110, y, 0xD0D0D0);
+        g.drawString(font, "Grow s", x, y, labelCol, false);
+        g.drawString(font, "Light", x + 44 + 44, y, labelCol, false);
+        g.drawString(font, "Yield", x + 44 + 110, y, labelCol, false);
         y += ROW;
-        g.drawString(font, "Drops", x, y, 0xD0D0D0);
+        g.drawString(font, "Drops", x, y, labelCol, false);
         y += ROW;
 
         if (drops == Drops.LIST) {
-            g.drawString(font, "item / count / chance", x, y - 13, 0x808080);
+            g.drawString(font, "item / count / chance", x, y - 13, WorkbenchUi.panelMuted(), false);
             y += ROW * shownDropRows();
         }
 
-        g.drawString(font, "Save to", x, y, 0xD0D0D0);
+        g.drawString(font, "Save to", x, y, labelCol, false);
 
         // Right column: what the crop is now, where it saves, drops preview.
         int rx = px + leftW + 10, rw = pw - leftW - 10;
@@ -5136,6 +5142,14 @@ public class DataWorkbenchScreen extends Screen {
         int relW = Math.max(46, font.width("Reload*") + 10);
         int right = width - margin - gearW() - 2;
 
+        KitThemeToggle themeBtn = new KitThemeToggle(WorkbenchLook::theme, right - 18, top, 18, 18, b -> {
+            GuiKitTheme.saveMode(WorkbenchLook.theme().nextMode());
+            WorkbenchLook.refreshTheme();
+            ((KitThemeToggle) b).updateTooltip();
+        });
+        addRenderableWidget(themeBtn);
+        right -= 20;
+
         reloadButton = Button.builder(unreloaded ? Component.literal("Reload*").withStyle(ChatFormatting.GOLD) : Component.literal("Reload"), b -> reloadNow())
                 .bounds(right - relW, top, relW, 18)
                 .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
@@ -5166,10 +5180,10 @@ public class DataWorkbenchScreen extends Screen {
         right -= 52;
 
         int left = margin + titleW;
-        EditBox item = new EditBox(font, left, top, Math.max(60, right - left), 18, Component.literal("Item id"));
+        EditBox item = new KitEditBox(WorkbenchLook::theme, font, left, top, Math.max(60, right - left), 18, Component.literal("Item id"));
         item.setMaxLength(200);
         item.setValue(itemField);
-        item.setHint(Component.literal("item id, e.g. minecraft:wheat_seeds").withStyle(ChatFormatting.DARK_GRAY));
+        item.setHint(Component.literal("item id, e.g. minecraft:wheat_seeds"));
         item.setResponder(v -> itemField = v);
         addRenderableWidget(item);
         addRenderableWidget(inspect);
@@ -5283,10 +5297,10 @@ public class DataWorkbenchScreen extends Screen {
     private void initGrid(int x, int w) {
         int count = WorkbenchItemGrid.SELECTED.size();
         int barH = count > 0 ? 22 : 0;
-        gridSearch = new EditBox(font, x, contentTop, w, 18, Component.literal("Search items"));
+        gridSearch = new KitEditBox(WorkbenchLook::theme, font, x, contentTop, w, 18, Component.literal("Search items"));
         gridSearch.setMaxLength(100);
         gridSearch.setValue(WorkbenchItemGrid.query());
-        gridSearch.setHint(Component.literal("name @mod #tag").withStyle(ChatFormatting.DARK_GRAY));
+        gridSearch.setHint(Component.literal("name @mod #tag"));
         addRenderableWidget(gridSearch);
         grid = addRenderableWidget(new WorkbenchItemGrid(x, contentTop + 20, w, contentBottom - contentTop - 20 - barH,
                 stackId(), this::pickItem, this::rebuildWidgets));
@@ -5530,6 +5544,22 @@ public class DataWorkbenchScreen extends Screen {
         }
 
         @Override
+        public void renderWidget(GuiGraphics g, int mx, int my, float pt) {
+            GuiKitTheme t = WorkbenchLook.theme();
+            boolean hov = active && isHoveredOrFocused();
+            t.drawButtonBg(g, getX(), getY(), width, height, active, hov);
+            int fillW = (int) Math.round(Math.max(0.0, Math.min(1.0, value)) * (width - 4));
+            if (fillW > 0) {
+                int railY = getY() + height - 4;
+                g.fill(getX() + 2, railY, getX() + 2 + fillW, railY + 2, t.focusRing);
+            }
+            int color = !active ? t.btnDisabledText : (hov ? t.btnHoverText : t.btnText);
+            int yOff = t.buttonTextYOffset(active, hov);
+            String msg = getMessage().getString();
+            g.drawString(font, msg, getX() + (width - font.width(msg)) / 2, getY() + (height - 8) / 2 - 1 + yOff, color, false);
+        }
+
+        @Override
         public boolean keyPressed(int key, int scan, int mods) {
             boolean r = super.keyPressed(key, scan, mods);
 
@@ -5579,11 +5609,11 @@ public class DataWorkbenchScreen extends Screen {
         if (!settingsOpen || scaleSlider == null)
             return;
 
+        GuiKitTheme t = WorkbenchLook.theme();
         g.pose().pushPose();
         g.pose().translate(0, 0, 450);
-        g.fill(sX - 1, sY - 1, sX + sW + 1, sY + sH + 1, 0xFF7A8AA0);
-        g.fill(sX, sY, sX + sW, sY + sH, 0xF0181C24);
-        g.drawString(font, "Workbench settings", sX + 6, sY + 6, 0xFFFFFF);
+        t.drawPanel(g, sX, sY, sW, sH);
+        g.drawString(font, "Workbench settings", sX + 6, sY + 6, t.text, false);
         scaleSlider.render(g, mouseX, mouseY, partialTick);
         WorkbenchLook.skinning(true);
         lookButton.render(g, mouseX, mouseY, partialTick);
@@ -5592,7 +5622,7 @@ public class DataWorkbenchScreen extends Screen {
                 "Only this screen. Game = the game's GUI scale, Auto = biggest that fits."), sW - 12);
 
         for (int i = 0; i < Math.min(3, help.size()); i++)
-            g.drawString(font, help.get(i), sX + 6, sY + 66 + i * 10, 0x9AA3B0);
+            g.drawString(font, help.get(i), sX + 6, sY + 66 + i * 10, t.muted, false);
 
         g.pose().popPose();
     }
@@ -6784,7 +6814,7 @@ public class DataWorkbenchScreen extends Screen {
             if (a.getX() < 0 || a.getY() < 0 || a.getX() + a.getWidth() > width || a.getY() + a.getHeight() > height)
                 out.add("off screen: " + a.getMessage().getString() + " " + a.getRectangle());
 
-            if (a instanceof Button && !(a instanceof WorkbenchNavButton) && font.width(a.getMessage()) > a.getWidth() - 4)
+            if (a instanceof Button && !(a instanceof WorkbenchNavButton) && !(a instanceof KitThemeToggle) && font.width(a.getMessage()) > a.getWidth() - 4)
                 out.add("label cut: " + a.getMessage().getString() + " (" + font.width(a.getMessage()) + " > " + (a.getWidth() - 4) + ")");
 
             for (int j = i + 1; j < widgets.size(); j++) {

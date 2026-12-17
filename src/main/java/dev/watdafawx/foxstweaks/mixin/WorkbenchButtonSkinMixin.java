@@ -6,6 +6,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import dev.watdafawx.foxstweaks.client.WorkbenchLook;
+import dev.watdafawx.foxstweaks.client.kit.KitButton;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
@@ -15,7 +16,7 @@ import net.minecraft.client.gui.components.AbstractButton;
 public class WorkbenchButtonSkinMixin {
     @Inject(method = "renderWidget", at = @At("HEAD"), cancellable = true)
     private void foxstweaks$workbenchLook(GuiGraphics g, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
-        if (!WorkbenchLook.skinning())
+        if (!WorkbenchLook.skinning() || (Object) this instanceof KitButton)
             return;
 
         WorkbenchLook.button(g, Minecraft.getInstance().font, (AbstractButton) (Object) this);

@@ -2,16 +2,20 @@ package dev.watdafawx.foxstweaks.client;
 
 import java.util.Locale;
 
+import dev.watdafawx.foxstweaks.ClientConfig;
+import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.TextColor;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * The looks the Data Workbench can wear: same layout, different materials, built only from the game's own textures so
- * resource packs carry through. Vanilla draws the game's buttons; the other three reskin them through
- * {@code mixin/WorkbenchButtonSkinMixin} while {@link #skinning} is set, which only the workbench does.
+ * The looks the Data Workbench can wear: same layout, different materials. The default look ({@link #VANILLA}) is
+ * backed by the shared AE2-style {@link GuiKitTheme}; the other three keep their built-in material skins. Buttons are
+ * reskinned through {@code mixin/WorkbenchButtonSkinMixin} while {@link #skinning} is set, which only the workbench
+ * and its sub-screens do.
  */
 public enum WorkbenchLook {
     VANILLA("Vanilla"),
@@ -19,14 +23,18 @@ public enum WorkbenchLook {
     WORKBENCH("Workbench"),
     BARE("Bare");
 
-    private static final ResourceLocation BUTTON = sprite("widget/button"), BUTTON_HOVER = sprite("widget/button_highlighted"),
-            BUTTON_OFF = sprite("widget/button_disabled");
-    private static final ResourceLocation SEPARATOR = sprite("textures/gui/header_separator.png"),
-            PAPER = sprite("textures/map/map_background.png"), DARK = sprite("textures/block/dark_oak_planks.png"),
+    private static final ResourceLocation PAPER = sprite("textures/map/map_background.png"),
+            DARK = sprite("textures/block/dark_oak_planks.png"),
             SPRUCE = sprite("textures/block/spruce_planks.png");
+
+    /** ME-monitor dark cutout used inside {@link #inset} so every tab's list/grid text has high contrast in Light and Dark. */
+    private static final int MONITOR_WELL_BG = 0xFF151822;
 
     /** True while the workbench draws its widgets. */
     private static boolean skinning;
+
+    private static GuiKitTheme cachedTheme;
+    private static ClientConfig.SpawnWardThemeMode cachedMode;
 
     public final String label;
 
@@ -52,8 +60,25 @@ public enum WorkbenchLook {
         return VANILLA;
     }
 
+    public static GuiKitTheme theme() {
+        ClientConfig.SpawnWardThemeMode mode = GuiKitTheme.savedMode();
+
+        if (cachedTheme == null || cachedMode != mode) {
+            cachedMode = mode;
+            cachedTheme = GuiKitTheme.load(mode);
+        }
+
+        return cachedTheme;
+    }
+
+    public static GuiKitTheme refreshTheme() {
+        cachedMode = GuiKitTheme.savedMode();
+        cachedTheme = GuiKitTheme.load(cachedMode);
+        return cachedTheme;
+    }
+
     public static void skinning(boolean on) {
-        skinning = on && current() != VANILLA;
+        skinning = on;
     }
 
     public static boolean skinning() {
@@ -68,10 +93,8 @@ public enum WorkbenchLook {
     public static void frame(GuiGraphics g, int width, int height) {
         switch (current()) {
             case VANILLA -> {
-                g.fill(0, 0, width, height, 0xB0000000);
-                g.fill(3, 3, width - 3, height - 3, 0xE8141414);
-                g.renderOutline(2, 2, width - 4, height - 4, 0xFF8B8B8B);
-                g.renderOutline(1, 1, width - 2, height - 2, 0xFF000000);
+                g.fill(0, 0, width, height, 0x98000000);
+                theme().drawPanel(g, 2, 2, Math.max(8, width - 4), Math.max(8, height - 4));
             }
             case PARCHMENT -> {
                 g.fill(0, 0, width, height, 0xC0140C04);
@@ -89,7 +112,7 @@ public enum WorkbenchLook {
 
     public static void divider(GuiGraphics g, int x, int y, int w) {
         switch (current()) {
-            case VANILLA -> g.blit(SEPARATOR, x, y, 0, 0, w, 2, 32, 2);
+            case VANILLA -> theme().drawDivider(g, x, y, w);
             case PARCHMENT -> g.fill(x, y, x + w, y + 1, 0xFF8A6A40);
             case WORKBENCH -> tile(g, SPRUCE, x, y, w, 2, 0, 0, 16, 16, 16);
             case BARE -> g.fill(x, y, x + w, y + 1, 0x40FFFFFF);
@@ -98,6 +121,11 @@ public enum WorkbenchLook {
 
     /** A sunken area: a list, a preview, a column. Corners, like {@code GuiGraphics.fill}. */
     public static void inset(GuiGraphics g, int x1, int y1, int x2, int y2) {
+        if (current() == VANILLA) {
+            theme().drawInsetFrame(g, x1, y1, Math.max(1, x2 - x1), Math.max(1, y2 - y1), MONITOR_WELL_BG);
+            return;
+        }
+
         g.fill(x1, y1, x2, y2, 0x80000000);
         g.renderOutline(x1 - 1, y1 - 1, x2 - x1 + 2, y2 - y1 + 2, switch (current()) {
             case VANILLA -> 0xFF555555;
@@ -110,10 +138,15 @@ public enum WorkbenchLook {
     public static void button(GuiGraphics g, int x, int y, int w, int h, boolean active, boolean hovered, boolean selected) {
         switch (current()) {
             case VANILLA -> {
-                g.blitSprite(!active ? BUTTON_OFF : hovered || selected ? BUTTON_HOVER : BUTTON, x, y, w, h);
-
-                if (selected)
-                    g.fill(x + 3, y + h - 3, x + w - 3, y + h - 2, 0xFFFFFF55);
+                if (selected) {
+                    int bg = hovered ? 0xFF215E78 : 0xFF194B61;
+                    int border = hovered ? 0xFF7AD8F5 : 0xFF3BA8CC;
+                    g.fill(x, y, x + w, y + h, border);
+                    g.fill(x + 1, y + 1, x + w - 1, y + h - 1, bg);
+                }
+                else {
+                    theme().drawButtonBg(g, x, y, w, h, active, hovered);
+                }
             }
             case PARCHMENT -> {
                 paper(g, x, y, w, h);
@@ -140,16 +173,37 @@ public enum WorkbenchLook {
 
     /** A vanilla widget button drawn in the current look, with its own label. */
     public static void button(GuiGraphics g, Font font, AbstractButton b) {
-        button(g, b.getX(), b.getY(), b.getWidth(), b.getHeight(), b.active, b.isHoveredOrFocused(), false);
+        boolean hovered = b.active && b.isHoveredOrFocused();
+        button(g, b.getX(), b.getY(), b.getWidth(), b.getHeight(), b.active, hovered, false);
         Component text = b.getMessage();
-        String s = WorkbenchUi.fit(font, text.getString(), b.getWidth() - 4);
-        int color = b.active ? 0xFFFFFF : 0xA0A0A0;
+        String raw = text.getString();
+        String s = WorkbenchUi.fit(font, raw, b.getWidth() - 4);
+
+        if (current() == VANILLA) {
+            GuiKitTheme t = theme();
+            int bg = !b.active ? t.btnDisabledBg : (hovered ? t.btnHoverBg : t.btnBg);
+            int color = !b.active ? t.btnDisabledText : (hovered ? t.btnHoverText : t.btnText);
+            TextColor styled = text.getStyle().getColor();
+
+            if (b.active && styled != null)
+                color = GuiKitTheme.ensureContrast(0xFF000000 | styled.getValue(), bg, 4.8);
+
+            int yOff = t.buttonTextYOffset(b.active, hovered);
+            int tx = b.getX() + (b.getWidth() - font.width(s)) / 2;
+            int ty = b.getY() + (b.getHeight() - 8) / 2 + yOff;
+            g.drawString(font, s, tx, ty, color, false);
+            return;
+        }
+
+        int color = b.active ? 0xFFFFFFFF : 0xFFA0A0A0;
+        int tx = b.getX() + (b.getWidth() - font.width(s)) / 2;
+        int ty = b.getY() + (b.getHeight() - 8) / 2;
 
         // The label keeps its own style (the gold "Reload*") unless it had to be cut.
-        if (s.equals(text.getString()))
-            g.drawCenteredString(font, text, b.getX() + b.getWidth() / 2, b.getY() + (b.getHeight() - 8) / 2, color);
+        if (s.equals(raw))
+            g.drawString(font, text, tx, ty, color, false);
         else
-            g.drawCenteredString(font, s, b.getX() + b.getWidth() / 2, b.getY() + (b.getHeight() - 8) / 2, color);
+            g.drawString(font, s, tx, ty, color, false);
     }
 
     private static void board(GuiGraphics g, ResourceLocation wood, int x, int y, int w, int h) {

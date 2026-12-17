@@ -120,7 +120,7 @@ final class WorkbenchContext extends AbstractWidget {
             }
 
             g.drawString(font, WorkbenchUi.fit(font, l.text, width - 8), getX() + (l.heading ? 4 : 8), y,
-                    l.heading ? 0xFFFF55 : l.open != null ? 0xE0E0E0 : 0x909090);
+                    l.heading ? 0xFFFFD060 : l.open != null ? 0xFFEAEFF7 : 0xFF9EA6BC, false);
         }
     }
 

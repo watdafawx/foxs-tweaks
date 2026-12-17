@@ -181,7 +181,7 @@ final class WorkbenchItemGrid extends AbstractWidget {
         int y = getY() + 2;
 
         if (headRows > 0) {
-            g.drawString(font, "Pinned and recent", getX() + 3, y + 1, 0xA8A8A8);
+            g.drawString(font, "Pinned and recent", getX() + 3, y + 1, 0xFF9EA6BC, false);
 
             for (int i = 0; i < head.size(); i++)
                 cell(g, head.get(i), getX() + 1 + (i % cols) * CELL, y + LABEL - 1 + (i / cols) * CELL, hover);
@@ -190,7 +190,7 @@ final class WorkbenchItemGrid extends AbstractWidget {
         }
 
         String count = results.size() + (results.size() == 1 ? " item" : " items");
-        g.drawString(font, WorkbenchUi.fit(font, count, width - 6), getX() + 3, y + 1, 0xA8A8A8);
+        g.drawString(font, WorkbenchUi.fit(font, count, width - 6), getX() + 3, y + 1, 0xFF9EA6BC, false);
         int rows = (results.size() + cols - 1) / cols;
         scroll = Math.max(0, Math.min(scroll, rows - visibleRows()));
 

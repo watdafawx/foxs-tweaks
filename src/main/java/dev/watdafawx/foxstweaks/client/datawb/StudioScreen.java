@@ -68,7 +68,7 @@ public abstract class StudioScreen extends Screen implements WorkbenchSubScreen 
 
     protected void drawStatus(GuiGraphics g, int x, int y, int w) {
         if (!status.isEmpty())
-            g.drawString(font, WorkbenchUi.fit(font, status, w), x, y, statusOk ? WorkbenchUi.GOOD : WorkbenchUi.ERROR, false);
+            g.drawString(font, WorkbenchUi.fit(font, status, w), x, y, statusOk ? WorkbenchUi.panelGood() : WorkbenchUi.panelError(), false);
     }
 
     protected Button button(String label, int x, int y, int w, int h, String tip, Button.OnPress press) {

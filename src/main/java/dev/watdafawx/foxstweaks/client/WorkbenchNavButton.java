@@ -36,8 +36,19 @@ final class WorkbenchNavButton extends Button {
 
         if (text) {
             var font = Minecraft.getInstance().font;
+            int color;
+
+            if (selected)
+                color = 0xFFFFFFFF;
+            else if (WorkbenchLook.current() == WorkbenchLook.VANILLA) {
+                var t = WorkbenchLook.theme();
+                color = isHoveredOrFocused() ? t.btnHoverText : t.text;
+            }
+            else
+                color = isHoveredOrFocused() ? 0xFFFFFFFF : 0xFFC8C8C8;
+
             g.drawString(font, WorkbenchUi.fit(font, getMessage().getString(), getWidth() - 24), getX() + 22,
-                    getY() + (getHeight() - 8) / 2, selected ? 0xFFFFFF : 0xC8C8C8);
+                    getY() + (getHeight() - 8) / 2, color, false);
         }
     }
 }

@@ -3,6 +3,7 @@ package dev.watdafawx.foxstweaks.client;
 import java.util.ArrayList;
 import java.util.List;
 
+import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
@@ -29,18 +30,49 @@ public final class WorkbenchUi {
     private WorkbenchUi() {
     }
 
+    /** Primary text on the outer workbench panel (WCAG AA checked against both Light and Dark kit skins). */
+    public static int panelText() {
+        return WorkbenchLook.current() == WorkbenchLook.VANILLA ? WorkbenchLook.theme().text : 0xFFFFFFFF;
+    }
+
+    public static int panelMuted() {
+        return WorkbenchLook.current() == WorkbenchLook.VANILLA ? WorkbenchLook.theme().muted : 0xFF9AA3B0;
+    }
+
+    public static int panelTitle() {
+        return WorkbenchLook.current() == WorkbenchLook.VANILLA ? WorkbenchLook.theme().accentGold : 0xFFFFD080;
+    }
+
+    public static int panelGood() {
+        return WorkbenchLook.current() == WorkbenchLook.VANILLA ? WorkbenchLook.theme().accentGreen : 0xFFA0E0A0;
+    }
+
+    public static int panelError() {
+        return WorkbenchLook.current() == WorkbenchLook.VANILLA ? WorkbenchLook.theme().error : 0xFFFF8080;
+    }
+
+    public static int panelWarn() {
+        return WorkbenchLook.current() == WorkbenchLook.VANILLA ? WorkbenchLook.theme().accentGold : 0xFFFFC060;
+    }
+
     /** Cuts {@code s} to {@code w} pixels with "..." when it does not fit. */
     public static String fit(Font font, String s, int w) {
         return font.width(s) <= w ? s : font.plainSubstrByWidth(s, w - font.width("...")) + "...";
     }
 
-    /** A small coloured tag right-aligned at {@code right}; returns its left edge. */
+    /** A small coloured backlit pill tag right-aligned at {@code right}; returns its left edge. */
     public static int tag(GuiGraphics g, Font font, String text, int right, int y, int color) {
         int w = font.width(text) + 6;
         int x = right - w;
-        g.fill(x, y, x + w, y + 11, 0x38000000 | (color & 0xFFFFFF));
-        g.renderOutline(x, y, w, 11, 0xA0000000 | (color & 0xFFFFFF));
-        g.drawString(font, text, x + 3, y + 2, color, false);
+        int r = (color >> 16) & 0xFF;
+        int gr = (color >> 8) & 0xFF;
+        int b = color & 0xFF;
+        int bg = 0xFF000000 | ((r / 5) << 16) | ((gr / 5) << 8) | (b / 5);
+        int border = 0xFF000000 | ((r / 2) << 16) | ((gr / 2) << 8) | (b / 2);
+        int fg = GuiKitTheme.ensureContrast(0xFF000000 | (color & 0xFFFFFF), bg, 6.0);
+        g.fill(x, y, x + w, y + 11, border);
+        g.fill(x + 1, y + 1, x + w - 1, y + 10, bg);
+        g.drawString(font, text, x + 3, y + 2, fg, false);
         return x;
     }
 

@@ -23,6 +23,7 @@ import dev.watdafawx.foxstweaks.client.DataWorkbenchNames;
 import dev.watdafawx.foxstweaks.client.DataWorkbenchScreen;
 import dev.watdafawx.foxstweaks.client.WorkbenchLook;
 import dev.watdafawx.foxstweaks.client.WorkbenchUi;
+import dev.watdafawx.foxstweaks.client.kit.KitEditBox;
 import dev.watdafawx.foxstweaks.client.datawb.ItemPickerScreen.Choice;
 import dev.watdafawx.foxstweaks.client.datawb.RecipeLayout.Cell;
 import dev.watdafawx.foxstweaks.client.datawb.RecipeLayout.Kind;
@@ -142,10 +143,10 @@ public final class RecipeStudioScreen extends StudioScreen {
             relayout();
         }
 
-        EditBox idBox = new EditBox(font, cx, 18, cw, 16, Component.literal("Recipe id"));
+        EditBox idBox = new KitEditBox(WorkbenchLook::theme, font, cx, 18, cw, 16, Component.literal("Recipe id"));
         idBox.setMaxLength(200);
         idBox.setValue(id);
-        idBox.setHint(Component.literal("recipe id, e.g. kubejs:my_recipe").withStyle(ChatFormatting.DARK_GRAY));
+        idBox.setHint(Component.literal("recipe id, e.g. kubejs:my_recipe"));
         idBox.setResponder(v -> {
             id = v.trim();
 
@@ -163,7 +164,7 @@ public final class RecipeStudioScreen extends StudioScreen {
                 break;
 
             String key = e.getKey();
-            EditBox box = new EditBox(font, rx, y + 10, RIGHT_W, 16, Component.literal(key));
+            EditBox box = new KitEditBox(WorkbenchLook::theme, font, rx, y + 10, RIGHT_W, 16, Component.literal(key));
             box.setMaxLength(20);
             box.setValue(number(json.get(key)));
             box.setResponder(v -> setNumber(key, v));
@@ -548,11 +549,11 @@ public final class RecipeStudioScreen extends StudioScreen {
         super.render(g, mouseX, mouseY, partialTick);
         place();
         int rx = width - 8 - RIGHT_W;
-        g.drawString(font, WorkbenchUi.fit(font, "Recipe editor: " + DataWorkbenchNames.recipeType(type()), cw), 8, 6, WorkbenchUi.TITLE, false);
-        g.drawString(font, WorkbenchUi.fit(font, "Saves to " + wb.studioTargetLabel(), RIGHT_W), rx, 6, WorkbenchUi.MUTED, false);
+        g.drawString(font, WorkbenchUi.fit(font, "Recipe editor: " + DataWorkbenchNames.recipeType(type()), cw), 8, 6, WorkbenchUi.panelTitle(), false);
+        g.drawString(font, WorkbenchUi.fit(font, "Saves to " + wb.studioTargetLabel(), RIGHT_W), rx, 6, WorkbenchUi.panelMuted(), false);
         String kind = jeiShown() ? "JEI: " + jei.category() : layout.kind == Kind.ROW ? "Slots found in the JSON" : "Crafting grid";
-        g.drawString(font, WorkbenchUi.fit(font, kind, RIGHT_W), rx, 22, 0xFFFFFF, false);
-        g.drawString(font, WorkbenchUi.fit(font, layout.slots.size() + " slot" + (layout.slots.size() == 1 ? "" : "s"), RIGHT_W), rx, 32, WorkbenchUi.MUTED, false);
+        g.drawString(font, WorkbenchUi.fit(font, kind, RIGHT_W), rx, 22, WorkbenchUi.panelText(), false);
+        g.drawString(font, WorkbenchUi.fit(font, layout.slots.size() + " slot" + (layout.slots.size() == 1 ? "" : "s"), RIGHT_W), rx, 32, WorkbenchUi.panelMuted(), false);
 
         int y = 46;
 
@@ -560,12 +561,12 @@ public final class RecipeStudioScreen extends StudioScreen {
             if (y + 26 > height - 22 - 40)
                 break;
 
-            g.drawString(font, WorkbenchUi.fit(font, RecipeLayout.nice(key), RIGHT_W), rx, y, WorkbenchUi.MUTED, false);
+            g.drawString(font, WorkbenchUi.fit(font, RecipeLayout.nice(key), RIGHT_W), rx, y, WorkbenchUi.panelMuted(), false);
             y += 30;
         }
 
         if (hiddenNumbers > 0)
-            g.drawString(font, WorkbenchUi.fit(font, "+" + hiddenNumbers + " more (Text to edit)", RIGHT_W), rx, y, WorkbenchUi.MUTED, false);
+            g.drawString(font, WorkbenchUi.fit(font, "+" + hiddenNumbers + " more (Text to edit)", RIGHT_W), rx, y, WorkbenchUi.panelMuted(), false);
 
         // The hint, bottom of the right column.
         List<FormattedCharSequence> hint = font.split(Component.literal("Click a slot to change it. Right-click takes a list slot out."), RIGHT_W);
@@ -573,7 +574,7 @@ public final class RecipeStudioScreen extends StudioScreen {
 
         if (hy > y + 10)
             for (FormattedCharSequence line : hint) {
-                g.drawString(font, line, rx, hy, WorkbenchUi.MUTED, false);
+                g.drawString(font, line, rx, hy, WorkbenchUi.panelMuted(), false);
                 hy += 10;
             }
 
@@ -586,9 +587,9 @@ public final class RecipeStudioScreen extends StudioScreen {
             drawLayout(g, hovered);
 
         if (problem != null)
-            g.drawString(font, WorkbenchUi.fit(font, "Does not load: " + problem, cw + RIGHT_W), 8, height - 44, WorkbenchUi.ERROR, false);
+            g.drawString(font, WorkbenchUi.fit(font, "Does not load: " + problem, cw + RIGHT_W), 8, height - 44, WorkbenchUi.panelError(), false);
         else
-            g.drawString(font, WorkbenchUi.fit(font, "Loads as a " + DataWorkbenchNames.recipeType(type()) + " recipe.", cw + RIGHT_W), 8, height - 44, WorkbenchUi.GOOD, false);
+            g.drawString(font, WorkbenchUi.fit(font, "Loads as a " + DataWorkbenchNames.recipeType(type()) + " recipe.", cw + RIGHT_W), 8, height - 44, WorkbenchUi.panelGood(), false);
 
         drawStatus(g, 8, height - 33, width - 16);
 
