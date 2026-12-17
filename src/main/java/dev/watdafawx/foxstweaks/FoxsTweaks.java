@@ -103,6 +103,7 @@ public class FoxsTweaks {
             dev.watdafawx.foxstweaks.toolbox.LargeToolbox.init(modBus);
 
         // Spawn Ward: one block that is a Mega Torch, a Dread Lamp or both over a box set in its screen. Uses TorchMaster's species lists.
+        dev.watdafawx.foxstweaks.spawnward.RainShield.init(modBus);
         if (ModList.get().isLoaded("torchmaster"))
             dev.watdafawx.foxstweaks.spawnward.SpawnWard.init(modBus);
 
@@ -241,6 +242,8 @@ public class FoxsTweaks {
         // Dev-only check of the Spawn Ward screen; `build.bat runSpawnWardCheck` sets the property.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.spawnWardCheck") && ModList.get().isLoaded("torchmaster"))
             dev.watdafawx.foxstweaks.client.dev.SpawnWardCheck.install();
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.rainShieldShot"))
+            dev.watdafawx.foxstweaks.client.dev.RainShieldShot.install();
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.spawnWardOutlineCheck") && ModList.get().isLoaded("torchmaster"))
             dev.watdafawx.foxstweaks.client.dev.SpawnWardOutlineCheck.install();
 

@@ -254,6 +254,18 @@ public final class ServerConfig {
 
     static {
         BUILDER.pop();
+        BUILDER.push("rainShield");
+    }
+
+    public static final ModConfigSpec.IntValue RAIN_SHIELD_MAX_RANGE = BUILDER
+            .comment(
+                    "How far from a Rain Shield block each corner of its box may be, in blocks (X and Z). The shield stops",
+                    "rain and snow (and, if switched on, lightning) inside a box set in its screen; its Y range is",
+                    "bounded by the world height.")
+            .defineInRange("rainShieldMaxRange", 512, 16, 2048);
+
+    static {
+        BUILDER.pop();
         BUILDER.push("terraform");
     }
 
@@ -391,6 +403,10 @@ public final class ServerConfig {
 
     public static int spawnWardMaxRange() {
         return loaded() ? SPAWN_WARD_MAX_RANGE.get() : 512;
+    }
+
+    public static int rainShieldMaxRange() {
+        return loaded() ? RAIN_SHIELD_MAX_RANGE.get() : 512;
     }
 
     public static int spawnAnchorsMaxRadius() {

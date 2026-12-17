@@ -10,7 +10,13 @@ import net.minecraft.resources.ResourceLocation;
 /** Client -> server: new settings for the Spawn Ward at {@code pos}. The server re-checks all of it. */
 public record UpdateSpawnWardPayload(BlockPos pos, boolean mega, boolean dread,
                                      int minX, int maxX, int minY, int maxY, int minZ, int maxZ,
-                                     int access) implements CustomPacketPayload {
+                                     int access, boolean rain) implements CustomPacketPayload {
+    /** An update for a Spawn Ward. */
+    public UpdateSpawnWardPayload(BlockPos pos, boolean mega, boolean dread,
+                                  int minX, int maxX, int minY, int maxY, int minZ, int maxZ, int access) {
+        this(pos, mega, dread, minX, maxX, minY, maxY, minZ, maxZ, access, false);
+    }
+
     public static final Type<UpdateSpawnWardPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(FoxsTweaks.MODID, "update_spawn_ward"));
 
@@ -28,12 +34,13 @@ public record UpdateSpawnWardPayload(BlockPos pos, boolean mega, boolean dread,
         buf.writeInt(p.minZ);
         buf.writeInt(p.maxZ);
         buf.writeVarInt(p.access);
+        buf.writeBoolean(p.rain);
     }
 
     private static UpdateSpawnWardPayload decode(FriendlyByteBuf buf) {
         return new UpdateSpawnWardPayload(buf.readBlockPos(), buf.readBoolean(), buf.readBoolean(),
                 buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(),
-                buf.readVarInt());
+                buf.readVarInt(), buf.readBoolean());
     }
 
     @Override

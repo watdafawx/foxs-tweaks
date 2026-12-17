@@ -178,7 +178,7 @@ public final class SpawnWardPicker {
         int[] b = previewBox(s);
         SpawnWardOutline.setLive(new SpawnWardBoxesPayload.Box(
                 s.draft.start.pos(), s.draft.mega, s.draft.dread,
-                b[0], b[1], b[2], b[3], b[4], b[5]));
+                b[0], b[1], b[2], b[3], b[4], b[5], s.draft.start.rain()));
     }
 
     // ---- Events ----------------------------------------------------------------------------------------------------

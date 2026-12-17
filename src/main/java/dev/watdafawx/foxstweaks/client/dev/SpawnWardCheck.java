@@ -261,7 +261,7 @@ public final class SpawnWardCheck {
                     w == null ? "no ward" : w.minX + ".." + w.maxX + " z" + w.minZ + ".." + w.maxZ);
 
             // Someone who may only look: every edit control is off, nothing is sent.
-            SpawnWardScreen.open(new OpenSpawnWardPayload(WARD, true, false, -10, 10, -60, -40, -2, 18, 512, -64, 319, false, "Steve", 0, false, true));
+            SpawnWardScreen.open(new OpenSpawnWardPayload(WARD, true, false, -10, 10, -60, -40, -2, 18, 512, -64, 319, false, "Steve", 0, false, true, false));
         });
 
         add(10, () -> {

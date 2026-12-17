@@ -23,12 +23,31 @@ import net.minecraft.world.level.saveddata.SavedData;
  */
 public final class SpawnWardData extends SavedData {
     private static final String NAME = "foxstweaks_spawn_wards";
-    public static final Factory<SpawnWardData> FACTORY = new Factory<>(SpawnWardData::new, SpawnWardData::load, null);
+    private static final String RAIN_NAME = "foxstweaks_rain_shields";
+    public static final Factory<SpawnWardData> FACTORY = new Factory<>(() -> new SpawnWardData(false),
+            (tag, registries) -> load(false, tag), null);
+    public static final Factory<SpawnWardData> RAIN_FACTORY = new Factory<>(() -> new SpawnWardData(true),
+            (tag, registries) -> load(true, tag), null);
 
     private final Map<Long, Ward> wards = new HashMap<>();
+    /** True for the Rain Shield's own saved data: same shape as a ward, a different block and different defaults. */
+    private final boolean rain;
+
+    private SpawnWardData(boolean rain) {
+        this.rain = rain;
+    }
 
     public static SpawnWardData get(ServerLevel level) {
         return level.getDataStorage().computeIfAbsent(FACTORY, NAME);
+    }
+
+    /** The Rain Shields of a dimension. A shield reuses {@link Ward}: {@code mega} = stops rain and snow, {@code dread} = stops lightning. */
+    public static SpawnWardData getRain(ServerLevel level) {
+        return level.getDataStorage().computeIfAbsent(RAIN_FACTORY, RAIN_NAME);
+    }
+
+    public static SpawnWardData of(ServerLevel level, boolean rain) {
+        return rain ? getRain(level) : get(level);
     }
 
     /** One ward: what it blocks and the box it blocks in (inclusive block coordinates, always min <= max). */
@@ -39,11 +58,16 @@ public final class SpawnWardData extends SavedData {
         public String ownerName = "";
         public boolean mega = true;
         public boolean dread = true;
+        /** True for a Rain Shield (see {@link #getRain}). */
+        public final boolean rain;
         public SpawnWardAccess access = SpawnWardAccess.PRIVATE;
         public int minX, maxX, minY, maxY, minZ, maxZ;
 
-        Ward(BlockPos pos) {
+        Ward(BlockPos pos, boolean rain) {
             this.pos = pos;
+            this.rain = rain;
+            // A new shield stops rain and lets lightning through; a new ward switches both halves on.
+            this.dread = !rain;
         }
 
         public boolean contains(double x, double y, double z) {
@@ -74,7 +98,7 @@ public final class SpawnWardData extends SavedData {
     public Ward getOrCreate(ServerLevel level, BlockPos pos) {
         Ward ward = wards.get(pos.asLong());
         if (ward == null) {
-            ward = new Ward(pos.immutable());
+            ward = new Ward(pos.immutable(), rain);
             ward.centreOn(DEFAULT_RADIUS, level.getMinBuildHeight(), level.getMaxBuildHeight() - 1);
             wards.put(pos.asLong(), ward);
             setDirty();
@@ -137,15 +161,15 @@ public final class SpawnWardData extends SavedData {
         return tag;
     }
 
-    private static SpawnWardData load(CompoundTag tag, HolderLookup.Provider registries) {
-        SpawnWardData data = new SpawnWardData();
+    private static SpawnWardData load(boolean rain, CompoundTag tag) {
+        SpawnWardData data = new SpawnWardData(rain);
         ListTag list = tag.getList("wards", 10);
         for (int i = 0; i < list.size(); i++) {
             CompoundTag t = list.getCompound(i);
             BlockPos pos = NbtUtils.readBlockPos(t, "pos").orElse(null);
             if (pos == null)
                 continue;
-            Ward ward = new Ward(pos);
+            Ward ward = new Ward(pos, rain);
             if (t.hasUUID("owner"))
                 ward.owner = t.getUUID("owner");
             ward.ownerName = t.getString("ownerName");

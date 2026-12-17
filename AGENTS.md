@@ -20,6 +20,7 @@ keep feature detail out of this file.
 | Server/perf patches (Scroll Shelf, Fauna, mekmm, Grilling, Transmog, Architectury, Curios cache, GPUShift, Lootr vs Chickens, Taverns rumor, ExtendedAE Plus super machine cards + InsaneAE boost) | `compat/ScrollShelf*`, `compat/FaunaRoost*`, `compat/Mekmm*`, `mixin/Grilling*`, `mixin/SkewerRecipes*`, `mixin/Transmog*`, `mixin/Architectury*`, `mixin/CuriosCache*`, `mixin/GpuShift*`, `mixin/Chickens*`, `mixin/LootRoll*`, `mixin/AdventurersGuild*`, `compat/SuperMachineCards`, `compat/InsaneAeBoost`, `mixin/InsaneAe*` | [server-perf.md](docs/agents/server-perf.md) |
 | TorchMaster (and other spawn blockers) vs Fauna Engine creatures (Book of Dragons) | `compat/FaunaSpawnCheck`, `mixin/FaunaSpawnerSpawnCheck*`, `mixin/TorchmasterFaunaList*`, `dev/FaunaTorchCheck` | [fauna-spawns.md](docs/agents/fauna-spawns.md) |
 | Spawn Ward (a Mega Torch + Dread Lamp block over a player-chosen box) | `spawnward/`, `client/SpawnWard*`, `client/dev/SpawnWard*Check` | [spawn-ward.md](docs/agents/spawn-ward.md) (GUI look: [gui-kit.md](docs/agents/gui-kit.md)) |
+| Rain Shield (a block that stops rain, snow and optionally lightning over a chosen box; shares the Spawn Ward's screen) | `spawnward/Rain*`, `mixin/*RainShield*`, `client/RainShieldClient`, `client/dev/RainShieldShot`, `dev/RainShieldCheck` | [rain-shield.md](docs/agents/rain-shield.md) (+ [spawn-ward.md](docs/agents/spawn-ward.md)) |
 | Shrink hotkey | `shrink/`, `client/ShrinkKeyHandler`, `mixin/Shrink*` | [shrink.md](docs/agents/shrink.md) |
 | EMI patches (EMI Slim, Sophisticated recipes, AE2 quick fill) | `emi/`, `mixin/EmiSlim*`, `client/compat/SbEmiFill`, `mixin/SbEmi*`, `mixin/Ae2EmiQuickFill*`, `mixin/EmiCraftables*` | [emi.md](docs/agents/emi.md) |
 | FPS hotspots, Tab perf cards | `client/perf/`, `perf/`, `client/PerfOverlay*` | [perf-overlay.md](docs/agents/perf-overlay.md) |
@@ -188,6 +189,9 @@ quality-of-life features sharing a jar, among them:
 33. **Distant Horizons auto-refresh** - client-side; `client/DhRefreshQueue` hands chunks whose blocks changed back to
     DH, which without its server mod only rebuilds them on chunk load. See
     [Distant Horizons refresh](docs/agents/client-tweaks.md#distant-horizons-refresh-clientdhrefreshqueue).
+
+34. **Rain Shield** - `spawnward/RainShield*`: a block that stops rain and snow (and, if you choose, lightning) over a box set in the
+    same screen as the Spawn Ward; client and server weather mixins. Needs no other mod. See [Rain Shield](docs/agents/rain-shield.md).
 
 **Every parent mod is optional.** The mod must load and behave correctly with either, both, or
 neither installed. This is the single most important invariant in the codebase — see
@@ -361,7 +365,7 @@ overrides — widening only the parent makes *Minecraft itself* fail to recompil
 - **Solve-on-pickup requires the mod server-side.** `ResearchData.complete()` writes a
   server-authoritative data attachment and refuses anything that is not a `ServerPlayer`.
   Singleplayer runs an integrated server in-process, so a client-only install still works there.
-- The mod adds **no entities** and one block, the Large Toolbox, registered only when Create is loaded. It does add two craftable items with recipes (the Mob & Chunk
+- The mod adds **no entities** and three blocks: the Large Toolbox (only when Create is loaded), the Spawn Ward (only with TorchMaster) and the Rain Shield (always). It does add two craftable items with recipes (the Mob & Chunk
   Loader dummy and the Hologram Wand) and ships some data: the
   `foxstweaks:overworld_copy` dimension (datapack, behind the `overworldCopy` load condition), the two
   Curios slot definitions (behind `neoforge:mod_loaded`), and the stale-mixin guard. Config is `COMMON`

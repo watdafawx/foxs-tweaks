@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "PPP",
+    "LHL",
+    "OOO"
+  ],
+  "key": {
+    "P": { "item": "minecraft:phantom_membrane" },
+    "L": { "item": "minecraft:lightning_rod" },
+    "H": { "item": "minecraft:heart_of_the_sea" },
+    "O": { "item": "minecraft:obsidian" }
+  },
+  "result": {
+    "id": "foxstweaks:rain_shield",
+    "count": 1
+  }
+}

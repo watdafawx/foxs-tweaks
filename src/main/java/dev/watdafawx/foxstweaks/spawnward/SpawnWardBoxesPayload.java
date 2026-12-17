@@ -13,7 +13,34 @@ import net.minecraft.resources.ResourceLocation;
 /** Server -> client: the Spawn Ward boxes in the player's dimension near them, to draw in the world. */
 public record SpawnWardBoxesPayload(List<Box> boxes) implements CustomPacketPayload {
     /** One ward's box (inclusive block coordinates) and which halves are on. */
-    public record Box(BlockPos pos, boolean mega, boolean dread, int minX, int maxX, int minY, int maxY, int minZ, int maxZ) {
+    public record Box(BlockPos pos, boolean mega, boolean dread, int minX, int maxX, int minY, int maxY, int minZ, int maxZ,
+                      boolean rain) {
+        /** A Spawn Ward box. */
+        public Box(BlockPos pos, boolean mega, boolean dread, int minX, int maxX, int minY, int maxY, int minZ, int maxZ) {
+            this(pos, mega, dread, minX, maxX, minY, maxY, minZ, maxZ, false);
+        }
+
+        public boolean contains(double x, double y, double z) {
+            return x >= minX && x < maxX + 1 && y >= minY && y < maxY + 1 && z >= minZ && z < maxZ + 1;
+        }
+    }
+
+    static void writeBox(FriendlyByteBuf buf, Box b) {
+        buf.writeBlockPos(b.pos);
+        buf.writeBoolean(b.mega);
+        buf.writeBoolean(b.dread);
+        buf.writeInt(b.minX);
+        buf.writeInt(b.maxX);
+        buf.writeInt(b.minY);
+        buf.writeInt(b.maxY);
+        buf.writeInt(b.minZ);
+        buf.writeInt(b.maxZ);
+        buf.writeBoolean(b.rain);
+    }
+
+    static Box readBox(FriendlyByteBuf buf) {
+        return new Box(buf.readBlockPos(), buf.readBoolean(), buf.readBoolean(),
+                buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readBoolean());
     }
 
     public static final Type<SpawnWardBoxesPayload> TYPE =
@@ -24,25 +51,15 @@ public record SpawnWardBoxesPayload(List<Box> boxes) implements CustomPacketPayl
 
     private static void encode(FriendlyByteBuf buf, SpawnWardBoxesPayload p) {
         buf.writeVarInt(p.boxes.size());
-        for (Box b : p.boxes) {
-            buf.writeBlockPos(b.pos);
-            buf.writeBoolean(b.mega);
-            buf.writeBoolean(b.dread);
-            buf.writeInt(b.minX);
-            buf.writeInt(b.maxX);
-            buf.writeInt(b.minY);
-            buf.writeInt(b.maxY);
-            buf.writeInt(b.minZ);
-            buf.writeInt(b.maxZ);
-        }
+        for (Box b : p.boxes)
+            writeBox(buf, b);
     }
 
     private static SpawnWardBoxesPayload decode(FriendlyByteBuf buf) {
         int n = Math.min(buf.readVarInt(), 256);
         List<Box> out = new ArrayList<>(n);
         for (int i = 0; i < n; i++)
-            out.add(new Box(buf.readBlockPos(), buf.readBoolean(), buf.readBoolean(),
-                    buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt()));
+            out.add(readBox(buf));
         return new SpawnWardBoxesPayload(out);
     }
 

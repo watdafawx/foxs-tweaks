@@ -231,6 +231,14 @@ neoForge {
             systemProperty 'foxstweaks.spawnWardCheck', 'true'
         }
 
+        // Dev-only visual check of the Rain Shield (client/dev/RainShieldShot): forced rain with and without a shield, its screen.
+        // Game dir run-rain-shot/, no other mods needed. Report: run-rain-shot/foxstweaks-rainshield-shot.txt.
+        rainShieldShot {
+            client()
+            gameDirectory = file('run-rain-shot')
+            systemProperty 'foxstweaks.rainShieldShot', 'true'
+        }
+
         // Dev-only check of the in-world Spawn Ward outline (client/dev/SpawnWardOutlineCheck). Needs TorchMaster in run-ward-outline/mods.
         spawnWardOutlineCheck {
             client()
@@ -693,6 +701,14 @@ neoForge {
             server()
             gameDirectory = file('run-torch')
             systemProperty 'foxstweaks.faunaTorchCheck', 'true'
+        }
+
+        // Dev-only headless check of the Rain Shield (dev/RainShieldCheck): game dir run-rain/ (flat world, no other mods),
+        // writes run-rain/foxstweaks-rainshield-check.txt and stops.
+        rainShieldCheck {
+            server()
+            gameDirectory = file('run-rain')
+            systemProperty 'foxstweaks.rainShieldCheck', 'true'
         }
 
         // Dev-only check of Create contraption holograms (client/dev/CreateHologramCheck): flat world,

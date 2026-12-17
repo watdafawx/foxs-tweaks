@@ -4,6 +4,10 @@
     {
       "id": "foxstweaks:spawn_ward",
       "required": false
+    },
+    {
+      "id": "foxstweaks:rain_shield",
+      "required": false
     }
   ]
 }

@@ -22,7 +22,6 @@ import com.mojang.blaze3d.vertex.VertexSorting;
 
 import dev.watdafawx.foxstweaks.FoxsTweaks;
 import dev.watdafawx.foxstweaks.spawnward.RequestSpawnWardBoxesPayload;
-import dev.watdafawx.foxstweaks.spawnward.SpawnWard;
 import dev.watdafawx.foxstweaks.spawnward.SpawnWardBoxesPayload;
 import dev.watdafawx.foxstweaks.spawnward.SpawnWardBoxesPayload.Box;
 import net.minecraft.client.Minecraft;
@@ -143,7 +142,13 @@ public final class SpawnWardOutline {
 
     private static boolean holdingWard() {
         var player = Minecraft.getInstance().player;
-        return player != null && (player.getMainHandItem().is(SpawnWard.ITEM.get()) || player.getOffhandItem().is(SpawnWard.ITEM.get()));
+        return player != null && (isWardItem(player.getMainHandItem()) || isWardItem(player.getOffhandItem()));
+    }
+
+    /** A Spawn Ward or a Rain Shield: both draw their area. */
+    private static boolean isWardItem(net.minecraft.world.item.ItemStack stack) {
+        return stack.getItem() instanceof net.minecraft.world.item.BlockItem bi
+                && bi.getBlock() instanceof dev.watdafawx.foxstweaks.spawnward.SpawnWardBlock;
     }
 
     private static boolean wanted(Box b, long now, boolean holding) {
@@ -282,6 +287,16 @@ public final class SpawnWardOutline {
     }
 
     private static int color(Box b) {
+        if (b.rain()) {
+            // Rain Shield: cyan for rain only, violet when it also stops lightning, yellow for lightning only.
+            if (b.mega() && b.dread())
+                return 0xA87CFF;
+            if (b.mega())
+                return 0x3FD8F2;
+            if (b.dread())
+                return 0xFFD23F;
+            return 0x9A9A9A;
+        }
         if (b.mega() && b.dread())
             return 0x44FF66;
         if (b.mega())
@@ -495,14 +510,15 @@ public final class SpawnWardOutline {
         }
         Component text;
         if (inside != null) {
-            text = Component.translatable("screen.foxstweaks.spawn_ward.hud",
+            text = Component.translatable(inside.rain() ? "screen.foxstweaks.rain_shield.hud" : "screen.foxstweaks.spawn_ward.hud",
                     (int) (px - inside.minX()), (int) (inside.maxX() + 1 - px),
                     (int) (pz - inside.minZ()), (int) (inside.maxZ() + 1 - pz),
                     (int) (inside.maxY() + 1 - py), (int) (py - inside.minY()));
         } else if (nearest != null) {
             double nx = Math.max(nearest.minX(), Math.min(nearest.maxX() + 1, px));
             double nz = Math.max(nearest.minZ(), Math.min(nearest.maxZ() + 1, pz));
-            text = Component.translatable("screen.foxstweaks.spawn_ward.hud_outside", (int) Math.sqrt(best), compass(nx - px, nz - pz));
+            text = Component.translatable(nearest.rain() ? "screen.foxstweaks.rain_shield.hud_outside"
+                    : "screen.foxstweaks.spawn_ward.hud_outside", (int) Math.sqrt(best), compass(nx - px, nz - pz));
         } else {
             return;
         }

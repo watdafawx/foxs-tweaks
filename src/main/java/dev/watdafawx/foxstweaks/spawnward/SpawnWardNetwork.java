@@ -34,6 +34,9 @@ public final class SpawnWardNetwork {
                         dev.watdafawx.foxstweaks.client.SpawnWardOutline.receive(payload);
                 }));
 
+        registrar.playToClient(RainShieldSyncPayload.TYPE, RainShieldSyncPayload.CODEC, (payload, context) ->
+                context.enqueueWork(() -> RainShields.client = List.copyOf(payload.boxes())));
+
         registrar.playToServer(UpdateSpawnWardPayload.TYPE, UpdateSpawnWardPayload.CODEC, (payload, context) ->
                 context.enqueueWork(() -> {
                     if (context.player() instanceof ServerPlayer player)
@@ -75,16 +78,16 @@ public final class SpawnWardNetwork {
         ServerLevel level = player.serverLevel();
         if (player.distanceToSqr(p.pos().getX() + 0.5, p.pos().getY() + 0.5, p.pos().getZ() + 0.5) > 12.0 * 12.0)
             return null;
-        if (!level.getBlockState(p.pos()).is(SpawnWard.BLOCK.get()))
+        if (!(level.getBlockState(p.pos()).getBlock() instanceof SpawnWardBlock block) || block.isRain() != p.rain())
             return null;
-        SpawnWardData data = SpawnWardData.get(level);
+        SpawnWardData data = SpawnWardData.of(level, p.rain());
         SpawnWardData.Ward ward = data.getOrCreate(level, p.pos());
         if (!canEdit(player, ward)) {
             player.displayClientMessage(Component.translatable("message.foxstweaks.spawn_ward.not_yours", ward.ownerName), true);
             return null;
         }
 
-        int range = ServerConfig.spawnWardMaxRange();
+        int range = p.rain() ? ServerConfig.rainShieldMaxRange() : ServerConfig.spawnWardMaxRange();
         ward.mega = p.mega();
         ward.dread = p.dread();
         ward.minX = clamp(p.minX(), p.pos().getX(), range);
@@ -99,23 +102,26 @@ public final class SpawnWardNetwork {
             ward.access = access == SpawnWardAccess.TEAM && !teamsInstalled() ? SpawnWardAccess.PRIVATE : access;
         }
         data.setDirty();
+        if (p.rain())
+            RainShieldSync.broadcast(level);
         return ward;
     }
 
     /** Sends the player the boxes of the wards near them in their dimension, nearest first, at most 64. */
     public static void sendBoxes(ServerPlayer player) {
         ServerLevel level = player.serverLevel();
-        double reach = ServerConfig.spawnWardMaxRange() * 2.0 + 64.0;
+        double reach = Math.max(ServerConfig.spawnWardMaxRange(), ServerConfig.rainShieldMaxRange()) * 2.0 + 64.0;
         List<SpawnWardData.Ward> near = new ArrayList<>();
-        for (SpawnWardData.Ward w : SpawnWardData.get(level).all())
-            if (player.distanceToSqr(w.pos.getX() + 0.5, player.getY(), w.pos.getZ() + 0.5) <= reach * reach)
-                near.add(w);
+        for (SpawnWardData data : new SpawnWardData[] {SpawnWardData.get(level), SpawnWardData.getRain(level)})
+            for (SpawnWardData.Ward w : data.all())
+                if (player.distanceToSqr(w.pos.getX() + 0.5, player.getY(), w.pos.getZ() + 0.5) <= reach * reach)
+                    near.add(w);
         near.sort(Comparator.comparingDouble(w -> player.distanceToSqr(w.pos.getX() + 0.5, player.getY(), w.pos.getZ() + 0.5)));
         List<SpawnWardBoxesPayload.Box> out = new ArrayList<>();
         for (SpawnWardData.Ward w : near) {
             if (out.size() >= 64)
                 break;
-            out.add(new SpawnWardBoxesPayload.Box(w.pos, w.mega, w.dread, w.minX, w.maxX, w.minY, w.maxY, w.minZ, w.maxZ));
+            out.add(new SpawnWardBoxesPayload.Box(w.pos, w.mega, w.dread, w.minX, w.maxX, w.minY, w.maxY, w.minZ, w.maxZ, w.rain));
         }
         PacketDistributor.sendToPlayer(player, new SpawnWardBoxesPayload(out));
     }

@@ -34,9 +34,25 @@ public class SpawnWardBlock extends Block {
 
     private static final VoxelShape SHAPE = Block.box(3, 0, 3, 13, 16, 13);
 
+    private final boolean rain;
+
     public SpawnWardBlock() {
-        super(BlockBehaviour.Properties.of().mapColor(MapColor.COLOR_YELLOW).strength(3.0F, 6.0F)
-                .sound(SoundType.LANTERN).lightLevel(s -> 12).noOcclusion().requiresCorrectToolForDrops());
+        this(BlockBehaviour.Properties.of().mapColor(MapColor.COLOR_YELLOW).strength(3.0F, 6.0F)
+                .sound(SoundType.LANTERN).lightLevel(s -> 12).noOcclusion().requiresCorrectToolForDrops(), false);
+    }
+
+    /** {@code rain} makes this a Rain Shield, which shares all of this class (see {@link RainShieldBlock}). */
+    protected SpawnWardBlock(BlockBehaviour.Properties properties, boolean rain) {
+        super(properties);
+        this.rain = rain;
+    }
+
+    public boolean isRain() {
+        return rain;
+    }
+
+    private SpawnWardData data(ServerLevel level) {
+        return SpawnWardData.of(level, rain);
     }
 
     @Override
@@ -55,10 +71,10 @@ public class SpawnWardBlock extends Block {
                             @NotNull ItemStack stack) {
         super.setPlacedBy(level, pos, state, placer, stack);
         if (level instanceof ServerLevel server && placer instanceof Player player) {
-            SpawnWardData.Ward ward = SpawnWardData.get(server).getOrCreate(server, pos);
+            SpawnWardData.Ward ward = data(server).getOrCreate(server, pos);
             ward.owner = player.getUUID();
             ward.ownerName = player.getGameProfile().getName();
-            SpawnWardData.get(server).setDirty();
+            data(server).setDirty();
         }
     }
 
@@ -66,15 +82,21 @@ public class SpawnWardBlock extends Block {
     protected void onPlace(@NotNull BlockState state, @NotNull Level level, @NotNull BlockPos pos, @NotNull BlockState oldState,
                            boolean movedByPiston) {
         super.onPlace(state, level, pos, oldState, movedByPiston);
-        if (level instanceof ServerLevel server && !oldState.is(this))
-            SpawnWardData.get(server).getOrCreate(server, pos);
+        if (level instanceof ServerLevel server && !oldState.is(this)) {
+            data(server).getOrCreate(server, pos);
+            if (rain)
+                RainShieldSync.broadcast(server);
+        }
     }
 
     @Override
     protected void onRemove(@NotNull BlockState state, @NotNull Level level, @NotNull BlockPos pos, @NotNull BlockState newState,
                             boolean movedByPiston) {
-        if (level instanceof ServerLevel server && !newState.is(this))
-            SpawnWardData.get(server).remove(pos);
+        if (level instanceof ServerLevel server && !newState.is(this)) {
+            data(server).remove(pos);
+            if (rain)
+                RainShieldSync.broadcast(server);
+        }
         super.onRemove(state, level, pos, newState, movedByPiston);
     }
 
@@ -85,12 +107,12 @@ public class SpawnWardBlock extends Block {
             return InteractionResult.SUCCESS;
         if (level instanceof ServerLevel server && player instanceof ServerPlayer sp
                 && sp.connection.hasChannel(OpenSpawnWardPayload.TYPE)) {
-            SpawnWardData.Ward ward = SpawnWardData.get(server).getOrCreate(server, pos);
+            SpawnWardData.Ward ward = data(server).getOrCreate(server, pos);
             PacketDistributor.sendToPlayer(sp, new OpenSpawnWardPayload(pos, ward.mega, ward.dread,
                     ward.minX, ward.maxX, ward.minY, ward.maxY, ward.minZ, ward.maxZ,
-                    ServerConfig.spawnWardMaxRange(), server.getMinBuildHeight(), server.getMaxBuildHeight() - 1,
+                    rain ? ServerConfig.rainShieldMaxRange() : ServerConfig.spawnWardMaxRange(), server.getMinBuildHeight(), server.getMaxBuildHeight() - 1,
                     SpawnWardNetwork.canEdit(sp, ward), ward.ownerName,
-                    ward.access.ordinal(), SpawnWardNetwork.canChangeAccess(sp, ward), SpawnWardNetwork.teamsInstalled()));
+                    ward.access.ordinal(), SpawnWardNetwork.canChangeAccess(sp, ward), SpawnWardNetwork.teamsInstalled(), rain));
         }
         return InteractionResult.CONSUME;
     }

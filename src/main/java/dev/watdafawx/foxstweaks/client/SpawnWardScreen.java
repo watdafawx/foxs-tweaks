@@ -143,7 +143,7 @@ public class SpawnWardScreen extends Screen {
     }
 
     SpawnWardScreen(Draft draft) {
-        super(Component.translatable("screen.foxstweaks.spawn_ward.title"));
+        super(Component.translatable(key(draft.start.rain(), "title")));
         this.draft = draft;
         OpenSpawnWardPayload p = draft.start;
         this.pos = p.pos();
@@ -154,6 +154,15 @@ public class SpawnWardScreen extends Screen {
         this.ownerName = p.ownerName();
         this.canChangeAccess = p.canChangeAccess();
         this.teamsAvailable = p.teamsAvailable();
+    }
+
+    /** Texts that differ between the Spawn Ward and the Rain Shield (the same screen serves both). */
+    private static String key(boolean rain, String suffix) {
+        return "screen.foxstweaks." + (rain ? "rain_shield." : "spawn_ward.") + suffix;
+    }
+
+    private String k(String suffix) {
+        return key(draft.start.rain(), suffix);
     }
 
     public static void open(OpenSpawnWardPayload payload) {
@@ -194,25 +203,25 @@ public class SpawnWardScreen extends Screen {
         int half = 158;
         megaBtn = addRenderableWidget(new WardToggleButton(
                 left + 10, top + 33, half, 18,
-                Component.translatable("screen.foxstweaks.spawn_ward.mega_short"),
+                Component.translatable(k("mega_short")),
                 () -> draft.mega,
                 b -> {
                     draft.mega = !draft.mega;
                     b.setMessage(megaLabel());
                 }));
         megaBtn.setMessage(megaLabel());
-        megaBtn.setTooltip(Tooltip.create(Component.translatable("screen.foxstweaks.spawn_ward.mega_tip")));
+        megaBtn.setTooltip(Tooltip.create(Component.translatable(k("mega_tip"))));
 
         dreadBtn = addRenderableWidget(new WardToggleButton(
                 left + 176, top + 33, half, 18,
-                Component.translatable("screen.foxstweaks.spawn_ward.dread_short"),
+                Component.translatable(k("dread_short")),
                 () -> draft.dread,
                 b -> {
                     draft.dread = !draft.dread;
                     b.setMessage(dreadLabel());
                 }));
         dreadBtn.setMessage(dreadLabel());
-        dreadBtn.setTooltip(Tooltip.create(Component.translatable("screen.foxstweaks.spawn_ward.dread_tip")));
+        dreadBtn.setTooltip(Tooltip.create(Component.translatable(k("dread_tip"))));
 
         ax = field(left + 70, top + 64, draft.ax, "screen.foxstweaks.spawn_ward.coord_x_tip", v -> draft.ax = v);
         az = field(left + 136, top + 64, draft.az, "screen.foxstweaks.spawn_ward.coord_z_tip", v -> draft.az = v);
@@ -415,7 +424,7 @@ public class SpawnWardScreen extends Screen {
             return;
         int[] b = draft.box();
         PacketDistributor.sendToServer(new UpdateSpawnWardPayload(pos, draft.mega, draft.dread,
-                b[0], b[1], b[2], b[3], b[4], b[5], draft.access.ordinal()));
+                b[0], b[1], b[2], b[3], b[4], b[5], draft.access.ordinal(), draft.start.rain()));
         SpawnWardOutline.requestNow();
     }
 
@@ -432,11 +441,11 @@ public class SpawnWardScreen extends Screen {
     }
 
     private Component megaLabel() {
-        return Component.translatable("screen.foxstweaks.spawn_ward.mega", onOffText(draft.mega));
+        return Component.translatable(k("mega"), onOffText(draft.mega));
     }
 
     private Component dreadLabel() {
-        return Component.translatable("screen.foxstweaks.spawn_ward.dread", onOffText(draft.dread));
+        return Component.translatable(k("dread"), onOffText(draft.dread));
     }
 
     private static Component onOffText(boolean on) {
@@ -446,7 +455,8 @@ public class SpawnWardScreen extends Screen {
     @Override
     public void tick() {
         int[] b = draft.box();
-        SpawnWardOutline.setLive(new SpawnWardBoxesPayload.Box(pos, draft.mega, draft.dread, b[0], b[1], b[2], b[3], b[4], b[5]));
+        SpawnWardOutline.setLive(new SpawnWardBoxesPayload.Box(pos, draft.mega, draft.dread, b[0], b[1], b[2], b[3], b[4], b[5],
+                draft.start.rain()));
     }
 
     @Override
@@ -489,7 +499,7 @@ public class SpawnWardScreen extends Screen {
                 left + 10, top + 181, text, false);
         gg.drawString(font, Component.translatable("screen.foxstweaks.spawn_ward.limit", maxRange),
                 left + 10, top + 191, muted, false);
-        gg.drawString(font, Component.translatable("screen.foxstweaks.spawn_ward.colours"),
+        gg.drawString(font, Component.translatable(k("colours")),
                 left + 10, top + 201, muted, false);
 
         drawPreview(gg, b);
@@ -524,7 +534,7 @@ public class SpawnWardScreen extends Screen {
         int z0 = (int) Math.round(oz + (b[4] - wz0) * scale);
         int z1 = (int) Math.round(oz + (b[5] + 1 - wz0) * scale);
 
-        int outlineRgb = boxRgb(draft.mega, draft.dread);
+        int outlineRgb = boxRgb(draft.start.rain(), draft.mega, draft.dread);
         int fill = 0x48000000 | outlineRgb;
         int edge = 0xFF000000 | outlineRgb;
         gg.fill(x0, z0, Math.max(x1, x0 + 1), Math.max(z1, z0 + 1), fill);
@@ -541,7 +551,16 @@ public class SpawnWardScreen extends Screen {
         }
     }
 
-    private static int boxRgb(boolean mega, boolean dread) {
+    private static int boxRgb(boolean rain, boolean mega, boolean dread) {
+        if (rain) {
+            if (mega && dread)
+                return 0xA87CFF;
+            if (mega)
+                return 0x3FD8F2;
+            if (dread)
+                return 0xFFD23F;
+            return 0x9A9A9A;
+        }
         if (mega && dread)
             return 0x44FF66;
         if (mega)

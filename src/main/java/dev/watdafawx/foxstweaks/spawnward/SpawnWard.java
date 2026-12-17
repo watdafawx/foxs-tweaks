@@ -32,11 +32,9 @@ public final class SpawnWard {
     public static void init(IEventBus modBus) {
         BLOCKS.register(modBus);
         ITEMS.register(modBus);
-        modBus.addListener(SpawnWardNetwork::register);
         modBus.addListener(SpawnWard::onCreativeTabs);
         SpawnWardEvents.init(NeoForge.EVENT_BUS);
-        if (net.neoforged.fml.loading.FMLEnvironment.dist.isClient())
-            dev.watdafawx.foxstweaks.client.SpawnWardOutline.init(modBus);
+        // The payloads and the area outline are shared with the Rain Shield, so RainShield.init wires them up.
     }
 
     private static void onCreativeTabs(BuildCreativeModeTabContentsEvent event) {
