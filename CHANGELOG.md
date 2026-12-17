@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.139.0
+
+- **New cog and icons.** The display cog is now AE2's settings gear (eight teeth), drawn white on light and dark screens alike like AE2's own icons. Every kit icon (gear, sun, moon, stars) is smaller in its button, leaving clear padding on all sides, and the cog button is never smaller than 15 px.
+- **Attribute Dial inventory button.** The button in the player inventory is now a kit button with a new three-sliders icon, in the Light or Dark look you chose, above the crafting grid. Same click, same shortcut.
+- **Asset library header.** Tabs, search, action button, cog and close now share one row height, and the search box always ends before the cog instead of running under it.
+- Developer-only: every in-game check and screenshot task runs at 1920x1080, the GUI kit preview fails when an icon button overlaps another widget, and two stale check expectations were fixed (config sections, showcase layout). Known: the Hologram Trim and Hologram Creator checks still have the failures they had before.
+
 ## 1.138.0
 
 - **A display cog on every screen.** Every Fox's Tweaks screen now has a cog (gear) button that opens a small popover with the theme (Light or Dark, with sun and moon icons) and that screen's own GUI scale (Game, Auto, or 1x up to what the window allows). It replaces the old theme icon and the separate scale buttons and panels, and is on the Attribute Dial, Spawn Ward, Rain Shield, FPS report, Perf overlay, Mob & Chunk Loader, Biome and Flatten wands, Large Toolbox, Toggle overlay, Tick Monitor, Tag bus editor, Data Workbench and its Studio screens, and every hologram screen including the Creator (its top bar, where the old Theme and GUI scale entries in the "···" menu were removed). Ctrl+click on the cog flips light and dark at once; Shift+click steps to the next GUI scale; hover for the reminder. A scale change reopens the popover on the rebuilt screen.

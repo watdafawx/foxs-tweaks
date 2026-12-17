@@ -268,6 +268,10 @@ public final class AttributeDialCheck {
             var button = mc.screen == null ? null : mc.screen.children().stream()
                     .filter(c -> c instanceof AttributeDialClient.DialButton).map(c -> (AttributeDialClient.DialButton) c).findFirst().orElse(null);
             check("inventory shows the dial button", button != null, "no DialButton among children");
+            if (button != null && mc.screen instanceof InventoryScreen inv) {
+                check("dial button sits above the crafting grid (clear of slots)", button.getY() + button.getHeight() <= inv.getGuiTop() + 18, "y=" + button.getY() + " h=" + button.getHeight() + " top=" + inv.getGuiTop());
+                check("dial button stays inside the inventory panel", button.getX() + button.getWidth() <= inv.getGuiLeft() + inv.getXSize(), "x=" + button.getX());
+            }
             if (button != null)
                 click(mc.screen, button.getX() + 6, button.getY() + 6);
         });

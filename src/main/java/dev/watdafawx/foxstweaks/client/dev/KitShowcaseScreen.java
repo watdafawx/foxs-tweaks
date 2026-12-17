@@ -86,9 +86,9 @@ public final class KitShowcaseScreen extends Screen {
         }));
         off.active = false;
 
-        menuTrigger = addRenderableWidget(new KitButton(() -> theme, x + 296, y + 26, 50, 20, Component.literal("Menu"),
+        menuTrigger = addRenderableWidget(new KitButton(() -> theme, x + 300, y + 54, 50, 20, Component.literal("Menu"),
                 b -> menuPop.toggle(b, KitPopover.Side.BELOW, width, height)));
-        optionsTrigger = addRenderableWidget(new KitButton(() -> theme, x + 350, y + 26, 54, 20, Component.literal("Options"),
+        optionsTrigger = addRenderableWidget(new KitButton(() -> theme, x + 300, y + 78, 54, 20, Component.literal("Options"),
                 b -> optionsPop.toggle(b, KitPopover.Side.BELOW, width, height)));
 
         KitSprites.Icon[] icons = KitSprites.Icon.values();

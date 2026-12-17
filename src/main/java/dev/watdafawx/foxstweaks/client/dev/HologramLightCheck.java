@@ -95,7 +95,7 @@ public final class HologramLightCheck {
         add(40, () -> {
             Minecraft mc = Minecraft.getInstance();
             try {
-                mc.getWindow().setWindowed(1280, 720);
+                mc.getWindow().setWindowed(1920, 1080);
             } catch (Throwable ignored) {
             }
             mc.options.cloudStatus().set(CloudStatus.OFF);

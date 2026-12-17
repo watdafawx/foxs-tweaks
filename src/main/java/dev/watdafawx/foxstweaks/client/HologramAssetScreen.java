@@ -213,10 +213,9 @@ public final class HologramAssetScreen extends Screen {
         this.addRenderableWidget(this.source);
 
         int searchX = tabEndX() + 6;
-        int rightReserve = 42 + 4 + 15 + 4 + 18; // action button + close button + display cog
-        int searchW = Math.max(50, this.px1 - 8 - rightReserve - searchX);
+        int searchW = Math.max(50, searchRight() - searchX);
         String keepSearch = this.search == null ? "" : this.search.getValue();
-        this.search = new KitEditBox(HologramUi::theme, this.font, searchX, this.py0 + 5, searchW, 14, Component.literal("Search"));
+        this.search = new KitEditBox(HologramUi::theme, this.font, searchX, this.py0 + 4, searchW, HDR, Component.literal("Search"));
         this.search.setMaxLength(64);
         this.search.setHint(Component.literal("Search"));
         this.search.setValue(keepSearch);
@@ -230,7 +229,7 @@ public final class HologramAssetScreen extends Screen {
             dev.watdafawx.foxstweaks.client.kit.GuiKitTheme.saveMode(mode);
             HologramUi.refreshTheme();
         }, HologramEditorScale.editorBinding());
-        this.addRenderableWidget(this.display.trigger(rightBtnX() - 4 - 15, this.py0 + 5, 15));
+        this.addRenderableWidget(this.display.trigger(cogX(), this.py0 + 4, HDR));
 
         if (!this.opened) {
             this.opened = true;
@@ -255,8 +254,20 @@ public final class HologramAssetScreen extends Screen {
         return tabX(TABS.length - 1) + tabW(TABS.length - 1);
     }
 
+    /** Height of every header control (tabs, search, action, display cog, close): one row, all the same height, so they line up. */
+    private static final int HDR = 16;
+
     private int closeBtnX() {
-        return this.px1 - 8 - 14;
+        return this.px1 - 8 - HDR;
+    }
+
+    /** The display cog sits left of the action button; the search box ends before it in every mode (jar browser included). */
+    private int cogX() {
+        return rightBtnX() - 4 - HDR;
+    }
+
+    private int searchRight() {
+        return cogX() - 4;
     }
 
     private int rightBtnX() {
@@ -278,10 +289,8 @@ public final class HologramAssetScreen extends Screen {
     /** The search box sits after the library's tabs, or after the jar's category chips, which are wider. */
     private void layoutSearch() {
         int x = (this.jar == null ? tabEndX() : jarChipsEnd()) + 6;
-        // The jar browser has no header action button, only the close button.
-        int right = this.jar == null ? rightBtnX() - 4 : closeBtnX() - 4;
         this.search.setX(x);
-        this.search.setWidth(Math.max(50, right - x));
+        this.search.setWidth(Math.max(50, searchRight() - x));
     }
 
     private void selectTab(int tab) {
@@ -1079,13 +1088,13 @@ public final class HologramAssetScreen extends Screen {
         HologramUi.panel(g, this.px0, this.py0, pw, ph);
 
         // Header bar (tabs + search + action + close)
-        int headerY = this.py0 + 5;
+        int headerY = this.py0 + 4;
         if (this.jar != null) {
             renderJarHeader(g, mx, my, headerY);
         } else for (int i = 0; i < TABS.length; i++) {
             final int tab = i;
             boolean active = this.activePack == null && i == this.activeTab;
-            var h = HologramUi.chip(g, this.font, this.hits, mx, my, tabX(i), headerY, tabW(i), 14, TABS[i], active, true,
+            var h = HologramUi.chip(g, this.font, this.hits, mx, my, tabX(i), headerY, tabW(i), HDR, TABS[i], active, true,
                     () -> selectTab(tab));
             h.tooltip = switch (i) {
                 case 0 -> "World asset library";
@@ -1101,16 +1110,16 @@ public final class HologramAssetScreen extends Screen {
         if (this.jar != null) {
             // The jar browser's actions live in the footer.
         } else if (batching) {
-            boolean hov = mx >= rx && mx < rx + 42 && my >= headerY && my < headerY + 14;
-            g.fill(rx, headerY, rx + 42, headerY + 14, hov ? HologramUi.DANGER_ARMED : HologramUi.DANGER_BG);
-            HologramUi.outline(g, rx, headerY, 42, 14, HologramUi.DANGER_BORDER);
-            HologramUi.drawCentered(g, this.font, rightLbl, rx + 21, headerY + 3, HologramUi.TEXT);
-            HologramUi.Hit h = new HologramUi.Hit(rx, headerY, 42, 14);
+            boolean hov = mx >= rx && mx < rx + 42 && my >= headerY && my < headerY + HDR;
+            g.fill(rx, headerY, rx + 42, headerY + HDR, hov ? HologramUi.DANGER_ARMED : HologramUi.DANGER_BG);
+            HologramUi.outline(g, rx, headerY, 42, HDR, HologramUi.DANGER_BORDER);
+            HologramUi.drawCentered(g, this.font, rightLbl, rx + 21, headerY + (HDR - 8) / 2, HologramUi.TEXT);
+            HologramUi.Hit h = new HologramUi.Hit(rx, headerY, 42, HDR);
             h.click = this::startImportAllPack;
             h.tooltip = "Stop importing pack";
             this.hits.add(h);
         } else {
-            var h = HologramUi.button(g, this.font, this.hits, mx, my, rx, headerY, 42, 14, rightLbl, false, true, () -> {
+            var h = HologramUi.button(g, this.font, this.hits, mx, my, rx, headerY, 42, HDR, rightLbl, false, true, () -> {
                 if (this.activePack != null)
                     startImportAllPack();
                 else if (this.activeTab > 0)
@@ -1122,7 +1131,7 @@ public final class HologramAssetScreen extends Screen {
                     : (this.activeTab > 0 ? "Run online search (Enter)" : "Create a library folder");
         }
 
-        var closeHit = HologramUi.button(g, this.font, this.hits, mx, my, closeBtnX(), headerY, 14, 14, "×", false, true, this::onClose);
+        var closeHit = HologramUi.button(g, this.font, this.hits, mx, my, closeBtnX(), headerY, HDR, HDR, "×", false, true, this::onClose);
         closeHit.tooltip = "Close (Esc)";
 
         g.fill(this.px0 + 1, this.gridTop - 3, this.px1 - 1, this.gridTop - 2, 0x20FFFFFF);
@@ -1569,7 +1578,7 @@ public final class HologramAssetScreen extends Screen {
 
     private void renderJarHeader(GuiGraphics g, int mx, int my, int y) {
         int x = this.px0 + 8;
-        var back = HologramUi.button(g, this.font, this.hits, mx, my, x, y, 16, 14, "<", false, true, () -> {
+        var back = HologramUi.button(g, this.font, this.hits, mx, my, x, y, 16, HDR, "<", false, true, () -> {
             closeJar();
             say("", HologramUi.MUTED);
         });
@@ -1583,7 +1592,7 @@ public final class HologramAssetScreen extends Screen {
             int w = this.font.width(c.label()) + 10;
             if (x + w > limit && i > 0)
                 break;
-            var h = HologramUi.chip(g, this.font, this.hits, mx, my, x, y, Math.min(w, limit - x), 14, c.label(),
+            var h = HologramUi.chip(g, this.font, this.hits, mx, my, x, y, Math.min(w, limit - x), HDR, c.label(),
                     i == this.jarCategory, true, () -> {
                         if (this.jarCategory != index) {
                             this.jarCategory = index;

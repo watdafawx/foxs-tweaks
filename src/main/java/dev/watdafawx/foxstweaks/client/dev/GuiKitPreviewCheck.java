@@ -875,6 +875,21 @@ public final class GuiKitPreviewCheck {
             }
         }
         check(label + " widgets fit without clipping", clipped.isEmpty(), String.join("; ", clipped));
+
+        // An icon button (the display cog) never overlaps a neighbouring widget (the Asset screen's search box ran under it once).
+        List<String> overlaps = new ArrayList<>();
+        var widgets = screen.children().stream().filter(c -> c instanceof AbstractWidget w && w.visible).map(c -> (AbstractWidget) c).toList();
+        for (var a : widgets) {
+            if (!(a instanceof dev.watdafawx.foxstweaks.client.kit.KitIconButton))
+                continue;
+            for (var b : widgets) {
+                if (a != b && a.getX() < b.getX() + b.getWidth() && b.getX() < a.getX() + a.getWidth()
+                        && a.getY() < b.getY() + b.getHeight() && b.getY() < a.getY() + a.getHeight())
+                    overlaps.add("icon@(" + a.getX() + "," + a.getY() + "," + a.getWidth() + "x" + a.getHeight() + ") vs " + b.getMessage().getString()
+                            + "@(" + b.getX() + "," + b.getY() + "," + b.getWidth() + "x" + b.getHeight() + ")");
+            }
+        }
+        check(label + " icon buttons overlap nothing", overlaps.isEmpty(), String.join("; ", overlaps));
     }
 
     private static boolean clickButtonIndex(int buttonIndex) {

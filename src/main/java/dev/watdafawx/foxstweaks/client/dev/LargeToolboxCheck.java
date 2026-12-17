@@ -69,8 +69,8 @@ public final class LargeToolboxCheck {
         // Place the box, fill it, stand the player in front of it.
         add(30, () -> {
             var mc = Minecraft.getInstance();
-            // A window tall enough for the whole 255px screen at GUI scale 2.
-            org.lwjgl.glfw.GLFW.glfwSetWindowSize(mc.getWindow().getWindow(), 1280, 960);
+            // 1080p, like every other check; tall enough for the whole 255px screen at GUI scale 2.
+            org.lwjgl.glfw.GLFW.glfwSetWindowSize(mc.getWindow().getWindow(), 1920, 1080);
             mc.options.guiScale().set(2);
             var server = mc.getSingleplayerServer();
             server.submit(() -> {

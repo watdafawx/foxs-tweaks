@@ -95,53 +95,29 @@ public final class AttributeDialClient {
     }
 
     /**
-     * Small button in the inventory's top-right corner. It follows the inventory every frame because Apothic
-     * Attributes' own panel shifts the whole inventory sideways when it opens.
+     * Kit icon button (three sliders) in the inventory's top-right corner, above the crafting grid. It follows the inventory every
+     * frame because Apothic Attributes' own panel shifts the whole inventory sideways when it opens.
      */
-    public static final class DialButton extends AbstractWidget {
+    public static final class DialButton extends dev.watdafawx.foxstweaks.client.kit.KitIconButton {
+        private static final int SIZE = 14;
         private final InventoryScreen inventory;
 
         public DialButton(InventoryScreen inventory) {
-            super(0, 0, 12, 12, Component.translatable("foxstweaks.dial.button"));
+            super(dev.watdafawx.foxstweaks.client.kit.GuiKitTheme::load, 0, 0, SIZE, dev.watdafawx.foxstweaks.client.kit.KitSprites.Icon.SLIDERS,
+                    Component.translatable("foxstweaks.dial.button"), b -> open(inventory));
             this.inventory = inventory;
             reposition();
-            setTooltip(net.minecraft.client.gui.components.Tooltip.create(getMessage()));
         }
 
         private void reposition() {
-            setX(inventory.getGuiLeft() + inventory.getXSize() - 16);
-            setY(inventory.getGuiTop() + 4);
-        }
-
-        @Override
-        public void onClick(double mouseX, double mouseY) {
-            open(inventory);
+            setX(inventory.getGuiLeft() + inventory.getXSize() - SIZE - 4);
+            setY(inventory.getGuiTop() + 3);
         }
 
         @Override
         protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
             reposition();
-            int x = getX(), y = getY();
-            boolean hot = isHoveredOrFocused();
-            g.fill(x, y, x + 12, y + 12, 0xFF000000);
-            g.fill(x + 1, y + 1, x + 11, y + 11, hot ? 0xFFB0B0B0 : 0xFF8B8B8B);
-            g.fill(x + 1, y + 1, x + 11, y + 2, 0xFFFFFFFF);
-            g.fill(x + 1, y + 1, x + 2, y + 11, 0xFFFFFFFF);
-            g.fill(x + 10, y + 1, x + 11, y + 11, 0xFF555555);
-            g.fill(x + 1, y + 10, x + 11, y + 11, 0xFF555555);
-
-            // Three slider tracks with a knob each: reads as "dial".
-            int[] knob = {7, 3, 6};
-            for (int i = 0; i < 3; i++) {
-                int ty = y + 3 + i * 3;
-                g.fill(x + 2, ty, x + 10, ty + 1, 0xFF373737);
-                g.fill(x + knob[i] - 1, ty - 1, x + knob[i] + 1, ty + 2, 0xFFFFB629);
-            }
-        }
-
-        @Override
-        protected void updateWidgetNarration(NarrationElementOutput output) {
-            defaultButtonNarrationText(output);
+            super.renderWidget(g, mouseX, mouseY, partialTick);
         }
     }
 }

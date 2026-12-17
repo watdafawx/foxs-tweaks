@@ -168,7 +168,7 @@ public final class HologramJarCheck {
         });
         waitFor(() -> mc.player != null && mc.getSingleplayerServer() != null && mc.screen == null, 1200);
         client(() -> {
-            mc.getWindow().setWindowed(1600, 1000);
+            mc.getWindow().setWindowed(1920, 1080);
             mc.options.cloudStatus().set(CloudStatus.OFF);
             mc.options.particles().set(ParticleStatus.MINIMAL);
             mc.options.bobView().set(false);

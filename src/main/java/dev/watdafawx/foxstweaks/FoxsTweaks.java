@@ -249,6 +249,9 @@ public class FoxsTweaks {
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.guiKitPreview"))
             dev.watdafawx.foxstweaks.client.dev.GuiKitPreviewCheck.install();
 
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && dev.watdafawx.foxstweaks.client.dev.Dev1080p.wanted())
+            dev.watdafawx.foxstweaks.client.dev.Dev1080p.install();
+
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.hologramAssetCheck"))
             dev.watdafawx.foxstweaks.client.dev.HologramAssetCheck.install();
 
