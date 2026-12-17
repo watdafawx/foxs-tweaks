@@ -41,7 +41,7 @@ public class KitValueButton extends KitButton {
         int maxPillW = Math.max(24, width - Math.min(52, font.width(shortLabel) + 14));
         int pillW = Math.min(maxPillW, Math.max(minPillWidth, font.width(val) + 12));
         int pillH = Math.min(12, Math.max(10, height - 4));
-        int pillX = getX() + width - pillW - 4;
+        int pillX = getX() + width - pillW - 6; // same 6 px inset as the label on the left
         int pillY = getY() + (height - pillH) / 2 + yOff;
 
         int labelX = getX() + 6;

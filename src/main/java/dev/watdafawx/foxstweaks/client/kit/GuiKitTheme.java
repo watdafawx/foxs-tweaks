@@ -382,9 +382,11 @@ public final class GuiKitTheme {
         }
     }
 
-    /** Vertical text offset matching AE2's 0 / 1 / 2 px lowered button bevel geometry (normal sits dead-centre). */
+    /** Vertical text offset from the centred baseline: resting -1, hovered 0, disabled +1, following AE2's lowered button surface. */
     public int buttonTextYOffset(boolean active, boolean hovered) {
-        return (!active || hovered) ? 1 : 0;
+        // Measured on AE2's own 20 px button sprites: the lit top surface is rows 1-15 resting, 2-16 hovered, 3-17 disabled, so text
+        // (centred at (h-7)/2) sits 1 px low resting and 1 px high disabled. It follows the lit surface, not the whole sprite.
+        return !active ? 1 : (hovered ? 0 : -1);
     }
 
     public void drawFieldBg(GuiGraphics gg, int x, int y, int w, int h, boolean editable, boolean focused) {
@@ -419,7 +421,7 @@ public final class GuiKitTheme {
         gg.fill(x - 1, y - 1, x + w + 1, y, topLeft);
         gg.fill(x - 1, y, x, y + h + 1, topLeft);
         gg.fill(x, y + h, x + w + 1, y + h + 1, bottomRight);
-        gg.fill(x + w, y - 1, x + w + 1, y + h, bottomRight);
+        gg.fill(x + w, y, x + w + 1, y + h, bottomRight);
         gg.fill(x, y, x + w, y + h, innerBg);
     }
 
@@ -492,7 +494,9 @@ public final class GuiKitTheme {
         gg.fill(x + 1, by + 1, x + w - 1, by + 2, hi);
         gg.fill(x + 1, by + 1, x + 2, by + bh - 1, hi);
         // 2px bottom shadow bevel matching AE2's button.png geometry so text centering is identical across skins.
-        gg.fill(x + 1, by + bh - 3, x + w - 1, by + bh - 1, sh);
+        // AE2's resting button has a 3 px shadow edge, the pressed (hovered) and disabled ones 2 px.
+        int shadeH = topDrop == 0 ? 3 : 2;
+        gg.fill(x + 1, by + bh - 1 - shadeH, x + w - 1, by + bh - 1, sh);
         gg.fill(x + w - 2, by + 1, x + w - 1, by + bh - 1, sh);
     }
 
