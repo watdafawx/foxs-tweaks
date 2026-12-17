@@ -1,5 +1,6 @@
 package dev.watdafawx.foxstweaks.client;
 
+import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -10,16 +11,16 @@ import org.jetbrains.annotations.Nullable;
 import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
 import dev.watdafawx.foxstweaks.attribute.AttributeDial;
 import dev.watdafawx.foxstweaks.attribute.AttributeDialNetwork;
-import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
-import dev.watdafawx.foxstweaks.client.kit.KitButton;
-import dev.watdafawx.foxstweaks.client.kit.KitEditBox;
-import dev.watdafawx.foxstweaks.client.kit.KitIconButton;
-import dev.watdafawx.foxstweaks.client.kit.KitScrollbar;
-import dev.watdafawx.foxstweaks.client.kit.KitSprites;
+import io.github.watdafawx.foxui.GuiKitTheme;
+import io.github.watdafawx.foxui.KitButton;
+import io.github.watdafawx.foxui.KitEditBox;
+import io.github.watdafawx.foxui.KitIconButton;
+import io.github.watdafawx.foxui.KitScrollbar;
+import io.github.watdafawx.foxui.KitSprites;
 import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
 import dev.watdafawx.foxstweaks.client.kit.KitScaleBinding;
 import dev.watdafawx.foxstweaks.client.kit.KitScaled;
-import dev.watdafawx.foxstweaks.client.kit.KitToggleButton;
+import io.github.watdafawx.foxui.KitToggleButton;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -55,7 +56,7 @@ public class AttributeDialScreen extends Screen implements KitScaled {
     private final List<Row> rows = new ArrayList<>();
     private final List<Row> shown = new ArrayList<>();
     private final List<KitButton> chips = new ArrayList<>();
-    private GuiKitTheme theme = GuiKitTheme.load();
+    private GuiKitTheme theme = KitPreferences.load();
 
     private KitEditBox search;
     private KitToggleButton filterButton;
@@ -90,7 +91,7 @@ public class AttributeDialScreen extends Screen implements KitScaled {
 
     @Override
     protected void init() {
-        theme = GuiKitTheme.load();
+        theme = KitPreferences.load();
         panelW = Math.min(width - 16, 560);
         panelH = Math.min(height - 16, 286);
         left = (width - panelW) / 2;
@@ -168,8 +169,8 @@ public class AttributeDialScreen extends Screen implements KitScaled {
     }
 
     private void setThemeMode(SpawnWardThemeMode mode) {
-        GuiKitTheme.saveMode(mode);
-        theme = GuiKitTheme.load(mode);
+        KitPreferences.saveMode(mode);
+        theme = KitPreferences.load(mode);
         if (search != null)
             search.applyTheme(theme);
     }

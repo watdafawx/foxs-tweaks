@@ -1,11 +1,12 @@
 package dev.watdafawx.foxstweaks.client;
 
+import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
 import dev.watdafawx.foxstweaks.client.audio.AudioHub;
 import dev.watdafawx.foxstweaks.client.audio.AudioPrefs;
 import dev.watdafawx.foxstweaks.client.audio.SystemAudio;
-import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
+import io.github.watdafawx.foxui.GuiKitTheme;
 import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
-import dev.watdafawx.foxstweaks.client.kit.KitIconButton;
+import io.github.watdafawx.foxui.KitIconButton;
 import dev.watdafawx.foxstweaks.hologram.HologramAudioMod;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -39,7 +40,7 @@ public final class HologramAudioSettingsScreen extends Screen {
 
     @Nullable
     private final Screen returnTo;
-    private GuiKitTheme theme = GuiKitTheme.load();
+    private GuiKitTheme theme = KitPreferences.load();
     @Nullable
     private KitIconButton themeBtn;
     private KitDisplayMenu display;
@@ -55,9 +56,9 @@ public final class HologramAudioSettingsScreen extends Screen {
     @Override
     protected void init() {
         this.font = HologramUiFont.font(this.minecraft.font);
-        this.theme = GuiKitTheme.load();
+        this.theme = KitPreferences.load();
         this.display = new KitDisplayMenu(this, () -> this.theme, mode -> {
-            GuiKitTheme.saveMode(mode); this.theme = GuiKitTheme.load(mode);
+            KitPreferences.saveMode(mode); this.theme = KitPreferences.load(mode);
         }, HologramEditorScale.editorBinding());
         this.themeBtn = addRenderableWidget(this.display.trigger(0, 0, 14));
     }

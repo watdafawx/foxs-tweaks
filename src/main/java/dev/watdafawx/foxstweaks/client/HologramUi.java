@@ -1,7 +1,8 @@
 package dev.watdafawx.foxstweaks.client;
 
+import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
 import dev.watdafawx.foxstweaks.ClientConfig;
-import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
+import io.github.watdafawx.foxui.GuiKitTheme;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.util.Mth;
@@ -45,17 +46,17 @@ final class HologramUi {
     }
 
     static GuiKitTheme theme() {
-        ClientConfig.SpawnWardThemeMode mode = GuiKitTheme.savedMode();
+        ClientConfig.SpawnWardThemeMode mode = KitPreferences.savedMode();
         if (cachedTheme == null || cachedMode != mode) {
             cachedMode = mode;
-            cachedTheme = GuiKitTheme.load(mode);
+            cachedTheme = KitPreferences.load(mode);
         }
         return cachedTheme;
     }
 
     static GuiKitTheme refreshTheme() {
-        cachedMode = GuiKitTheme.savedMode();
-        cachedTheme = GuiKitTheme.load(cachedMode);
+        cachedMode = KitPreferences.savedMode();
+        cachedTheme = KitPreferences.load(cachedMode);
         return cachedTheme;
     }
 

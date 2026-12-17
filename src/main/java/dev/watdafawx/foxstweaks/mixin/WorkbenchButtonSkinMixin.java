@@ -6,7 +6,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import dev.watdafawx.foxstweaks.client.WorkbenchLook;
-import dev.watdafawx.foxstweaks.client.kit.KitButton;
+import io.github.watdafawx.foxui.KitButton;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;

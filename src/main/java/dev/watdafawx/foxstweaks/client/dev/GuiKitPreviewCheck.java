@@ -693,9 +693,9 @@ public final class GuiKitPreviewCheck {
 
                 // Icon button and toggle button.
                 int before = s.iconClicks;
-                clickWidgetMatching(w -> w instanceof dev.watdafawx.foxstweaks.client.kit.KitIconButton);
+                clickWidgetMatching(w -> w instanceof io.github.watdafawx.foxui.KitIconButton);
                 check("icon button fires", s.iconClicks == before + 1, "clicks=" + s.iconClicks);
-                clickWidgetMatching(w -> w instanceof dev.watdafawx.foxstweaks.client.kit.KitToggleButton);
+                clickWidgetMatching(w -> w instanceof io.github.watdafawx.foxui.KitToggleButton);
                 check("toggle button flips", s.toggled, "toggled=" + s.toggled);
                 checkWidgetsInBounds("kit-showcase", s);
 
@@ -706,7 +706,7 @@ public final class GuiKitPreviewCheck {
                 check("popover stays on screen", s.menuPop.getX() >= 0 && s.menuPop.getY() >= 0
                         && s.menuPop.getX() + s.menuPop.getWidth() <= s.width && s.menuPop.getY() + s.menuPop.getHeight() <= s.height, "off screen");
                 int icons = s.iconClicks;
-                var icon = s.children().stream().filter(c -> c instanceof dev.watdafawx.foxstweaks.client.kit.KitIconButton)
+                var icon = s.children().stream().filter(c -> c instanceof io.github.watdafawx.foxui.KitIconButton)
                         .map(c -> (AbstractWidget) c).findFirst().orElseThrow();
                 click(s, icon);
                 check("click outside closes the popover", !s.menuPop.isOpen(), "still open");
@@ -723,7 +723,7 @@ public final class GuiKitPreviewCheck {
                 check("menu item runs its action", s.menuPicks == picks + 1, "picks=" + s.menuPicks);
                 check("menu item closes the popover", !s.menuPop.isOpen(), "still open");
                 click(s, s.optionsTrigger);
-                var popSw = (dev.watdafawx.foxstweaks.client.kit.KitSwitch) s.optionsPop.childWidgets().get(0);
+                var popSw = (io.github.watdafawx.foxui.KitSwitch) s.optionsPop.childWidgets().get(0);
                 boolean swBefore = popSw.isOn();
                 click(s, popSw);
                 check("popover child switch works", popSw.isOn() != swBefore, "still " + popSw.isOn());
@@ -880,7 +880,7 @@ public final class GuiKitPreviewCheck {
         List<String> overlaps = new ArrayList<>();
         var widgets = screen.children().stream().filter(c -> c instanceof AbstractWidget w && w.visible).map(c -> (AbstractWidget) c).toList();
         for (var a : widgets) {
-            if (!(a instanceof dev.watdafawx.foxstweaks.client.kit.KitIconButton))
+            if (!(a instanceof io.github.watdafawx.foxui.KitIconButton))
                 continue;
             for (var b : widgets) {
                 if (a != b && a.getX() < b.getX() + b.getWidth() && b.getX() < a.getX() + a.getWidth()

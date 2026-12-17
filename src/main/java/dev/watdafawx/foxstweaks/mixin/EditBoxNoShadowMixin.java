@@ -4,7 +4,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 
-import dev.watdafawx.foxstweaks.client.kit.PlainEditBox;
+import io.github.watdafawx.foxui.PlainEditBox;
 import net.minecraft.client.gui.components.EditBox;
 
 /**

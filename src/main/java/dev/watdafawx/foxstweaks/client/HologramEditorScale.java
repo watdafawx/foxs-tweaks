@@ -174,8 +174,8 @@ public final class HologramEditorScale {
     // ---- bindings for the display menu on screens that already own a scale preference ----
 
     public static dev.watdafawx.foxstweaks.client.kit.KitScaleBinding spawnWardBinding() {
-        return dev.watdafawx.foxstweaks.client.kit.KitScaleBinding.of(dev.watdafawx.foxstweaks.client.kit.GuiKitTheme::savedGuiScale,
-                dev.watdafawx.foxstweaks.client.kit.GuiKitTheme::saveGuiScale, (w, h) -> autoScale(w, h, WARD_FIT_W, WARD_FIT_H), 6);
+        return dev.watdafawx.foxstweaks.client.kit.KitScaleBinding.of(dev.watdafawx.foxstweaks.client.kit.KitPreferences::savedGuiScale,
+                dev.watdafawx.foxstweaks.client.kit.KitPreferences::saveGuiScale, (w, h) -> autoScale(w, h, WARD_FIT_W, WARD_FIT_H), 6);
     }
 
     public static dev.watdafawx.foxstweaks.client.kit.KitScaleBinding tagBusBinding() {

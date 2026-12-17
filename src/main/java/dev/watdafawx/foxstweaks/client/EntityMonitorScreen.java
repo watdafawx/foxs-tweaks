@@ -1,5 +1,6 @@
 package dev.watdafawx.foxstweaks.client;
 
+import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -18,9 +19,9 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
-import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
-import dev.watdafawx.foxstweaks.client.kit.KitButton;
-import dev.watdafawx.foxstweaks.client.kit.KitEditBox;
+import io.github.watdafawx.foxui.GuiKitTheme;
+import io.github.watdafawx.foxui.KitButton;
+import io.github.watdafawx.foxui.KitEditBox;
 import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
 import dev.watdafawx.foxstweaks.client.kit.KitPopovers;
 import dev.watdafawx.foxstweaks.entitymon.EntityMonitorNetwork;
@@ -176,7 +177,7 @@ public class EntityMonitorScreen extends Screen {
     // Clear highlight pill rect in top bar (custom drawn to avoid widget rebuilds)
     private int clearX, clearY, clearW, clearH;
 
-    private GuiKitTheme theme = GuiKitTheme.load();
+    private GuiKitTheme theme = KitPreferences.load();
     private int px, pw, top, toolbarY, dimY, summaryY, contentBottom, listTop;
     private KitEditBox searchBox;
     private KitButton viewBtn, freezeBtn, resortBtn, keepBtn, killAllBtn;
@@ -188,8 +189,8 @@ public class EntityMonitorScreen extends Screen {
     }
 
     private void setThemeMode(SpawnWardThemeMode mode) {
-        GuiKitTheme.saveMode(mode);
-        theme = GuiKitTheme.load(mode);
+        KitPreferences.saveMode(mode);
+        theme = KitPreferences.load(mode);
         if (searchBox != null)
             searchBox.applyTheme(theme);
     }
@@ -764,7 +765,7 @@ public class EntityMonitorScreen extends Screen {
 
     @Override
     protected void init() {
-        theme = GuiKitTheme.load();
+        theme = KitPreferences.load();
         pw = Math.min(width - 20, 560);
         px = (width - pw) / 2;
         top = 6;

@@ -1,16 +1,17 @@
 package dev.watdafawx.foxstweaks.client;
 
+import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
 import java.util.Locale;
 
 import org.jetbrains.annotations.Nullable;
 
 import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
-import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
-import dev.watdafawx.foxstweaks.client.kit.KitButton;
-import dev.watdafawx.foxstweaks.client.kit.KitEditBox;
+import io.github.watdafawx.foxui.GuiKitTheme;
+import io.github.watdafawx.foxui.KitButton;
+import io.github.watdafawx.foxui.KitEditBox;
 import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
-import dev.watdafawx.foxstweaks.client.kit.KitToggleButton;
-import dev.watdafawx.foxstweaks.client.kit.KitValueButton;
+import io.github.watdafawx.foxui.KitToggleButton;
+import io.github.watdafawx.foxui.KitValueButton;
 import dev.watdafawx.foxstweaks.spawnward.OpenSpawnWardPayload;
 import dev.watdafawx.foxstweaks.spawnward.SpawnWardAccess;
 import dev.watdafawx.foxstweaks.spawnward.SpawnWardBoxesPayload;
@@ -112,7 +113,7 @@ public class SpawnWardScreen extends Screen {
     private final boolean canChangeAccess;
     private final boolean teamsAvailable;
 
-    private GuiKitTheme theme = GuiKitTheme.load();
+    private GuiKitTheme theme = KitPreferences.load();
     private boolean enteringPick;
 
     private KitToggleButton megaBtn;
@@ -169,7 +170,7 @@ public class SpawnWardScreen extends Screen {
     }
 
     public SpawnWardThemeMode debugThemeMode() {
-        return theme.mode;
+        return SpawnWardThemeMode.valueOf(theme.mode.name());
     }
 
     public boolean debugThemeIsDark() {
@@ -177,7 +178,7 @@ public class SpawnWardScreen extends Screen {
     }
 
     static int savedGuiScale() {
-        return GuiKitTheme.savedGuiScale();
+        return KitPreferences.savedGuiScale();
     }
 
     private GuiKitTheme currentTheme() {
@@ -188,7 +189,7 @@ public class SpawnWardScreen extends Screen {
     protected void init() {
         left = (width - PANEL_W) / 2;
         top = (height - PANEL_H) / 2;
-        theme = GuiKitTheme.load();
+        theme = KitPreferences.load();
         enteringPick = false;
 
         display = new KitDisplayMenu(this, this::currentTheme, this::setThemeMode, HologramEditorScale.spawnWardBinding());
@@ -355,8 +356,8 @@ public class SpawnWardScreen extends Screen {
     }
 
     private void setThemeMode(SpawnWardThemeMode mode) {
-        GuiKitTheme.saveMode(mode);
-        theme = GuiKitTheme.load(mode);
+        KitPreferences.saveMode(mode);
+        theme = KitPreferences.load(mode);
         refreshThemeWidgets();
     }
 

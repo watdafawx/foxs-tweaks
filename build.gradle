@@ -893,7 +893,15 @@ repositories {
     }
 }
 
+repositories {
+    exclusiveContent {
+        forRepository { maven { url = rootProject.file('gradle/fox-ui') } }
+        filter { includeModule 'io.github.watdafawx', 'fox-ui-neoforge'; includeModule 'io.github.watdafawx', 'fox-ui-fabric' }
+    }
+}
+
 dependencies {
+    jarJar(implementation("io.github.watdafawx:fox-ui-neoforge:${fox_ui_version}"))
     // All optional parent-mod integrations. compileOnly: none of these may leak into the shipped
     // jar's dependency requirements (see neoforge.mods.toml, which lists relics/apotheosis as
     // "optional" by hand) - at runtime the real mods, if installed, are what's actually loaded.

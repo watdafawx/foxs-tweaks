@@ -1,15 +1,16 @@
 package dev.watdafawx.foxstweaks.client;
 
+import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
 import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
 import dev.watdafawx.foxstweaks.anchor.AnchorNetwork;
 import dev.watdafawx.foxstweaks.anchor.OpenAnchorGuiPayload;
-import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
-import dev.watdafawx.foxstweaks.client.kit.KitButton;
+import io.github.watdafawx.foxui.GuiKitTheme;
+import io.github.watdafawx.foxui.KitButton;
 import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
 import dev.watdafawx.foxstweaks.client.kit.KitScaleBinding;
 import dev.watdafawx.foxstweaks.client.kit.KitScaled;
-import dev.watdafawx.foxstweaks.client.kit.KitToggleButton;
-import dev.watdafawx.foxstweaks.client.kit.KitValueButton;
+import io.github.watdafawx.foxui.KitToggleButton;
+import io.github.watdafawx.foxui.KitValueButton;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -50,7 +51,7 @@ public class SpawnAnchorScreen extends Screen implements KitScaled {
     private boolean followOwner;
     private boolean hideName;
 
-    private GuiKitTheme theme = GuiKitTheme.load();
+    private GuiKitTheme theme = KitPreferences.load();
 
     private KitToggleButton toggleBtn;
     private KitButton minusBtn;
@@ -88,7 +89,7 @@ public class SpawnAnchorScreen extends Screen implements KitScaled {
 
     @Override
     protected void init() {
-        theme = GuiKitTheme.load();
+        theme = KitPreferences.load();
         left = (width - PANEL_W) / 2;
         top = (height - PANEL_H) / 2;
 
@@ -180,8 +181,8 @@ public class SpawnAnchorScreen extends Screen implements KitScaled {
     }
 
     private void setThemeMode(SpawnWardThemeMode mode) {
-        GuiKitTheme.saveMode(mode);
-        theme = GuiKitTheme.load(mode);
+        KitPreferences.saveMode(mode);
+        theme = KitPreferences.load(mode);
     }
 
     private void send() {

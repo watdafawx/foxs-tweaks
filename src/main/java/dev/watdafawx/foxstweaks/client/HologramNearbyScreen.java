@@ -1,10 +1,11 @@
 package dev.watdafawx.foxstweaks.client;
 
+import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
 import dev.watdafawx.foxstweaks.client.asset.HologramAssets;
-import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
-import dev.watdafawx.foxstweaks.client.kit.KitEditBox;
+import io.github.watdafawx.foxui.GuiKitTheme;
+import io.github.watdafawx.foxui.KitEditBox;
 import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
-import dev.watdafawx.foxstweaks.client.kit.KitIconButton;
+import io.github.watdafawx.foxui.KitIconButton;
 import dev.watdafawx.foxstweaks.hologram.HologramAttach;
 import dev.watdafawx.foxstweaks.hologram.HologramGroup;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
@@ -42,7 +43,7 @@ public final class HologramNearbyScreen extends Screen {
     private record Entry(HologramSpec spec, boolean attachedToSelf, double dist) {
     }
 
-    private GuiKitTheme theme = GuiKitTheme.load();
+    private GuiKitTheme theme = KitPreferences.load();
     private KitIconButton themeBtn;
     private KitDisplayMenu display;
     private KitEditBox search;
@@ -59,7 +60,7 @@ public final class HologramNearbyScreen extends Screen {
     @Override
     protected void init() {
         this.font = HologramUiFont.font(this.minecraft.font);
-        this.theme = GuiKitTheme.load();
+        this.theme = KitPreferences.load();
         HologramAssets.learnNames();
         int w = Math.min(this.width - 20, 380);
         int h = Math.min(this.height - 24, 280);
@@ -71,7 +72,7 @@ public final class HologramNearbyScreen extends Screen {
         this.listBottom = this.py1 - 22;
 
         this.display = new KitDisplayMenu(this, () -> this.theme, mode -> {
-            GuiKitTheme.saveMode(mode); this.theme = GuiKitTheme.load(mode);
+            KitPreferences.saveMode(mode); this.theme = KitPreferences.load(mode);
         }, HologramEditorScale.editorBinding());
         this.themeBtn = addRenderableWidget(this.display.trigger(this.px1 - 8 - 14, this.py0 + 5, 14));
 

@@ -1,6 +1,6 @@
 package dev.watdafawx.foxstweaks.client.datawb;
 
-import dev.watdafawx.foxstweaks.client.kit.PlainEditBox;
+import io.github.watdafawx.foxui.PlainEditBox;
 import com.google.gson.*;
 import java.util.*;
 import dev.watdafawx.foxstweaks.client.WorkbenchUi;

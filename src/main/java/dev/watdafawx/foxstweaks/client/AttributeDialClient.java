@@ -98,12 +98,12 @@ public final class AttributeDialClient {
      * Kit icon button (three sliders) in the inventory's top-right corner, above the crafting grid. It follows the inventory every
      * frame because Apothic Attributes' own panel shifts the whole inventory sideways when it opens.
      */
-    public static final class DialButton extends dev.watdafawx.foxstweaks.client.kit.KitIconButton {
+    public static final class DialButton extends io.github.watdafawx.foxui.KitIconButton {
         private static final int SIZE = 14;
         private final InventoryScreen inventory;
 
         public DialButton(InventoryScreen inventory) {
-            super(dev.watdafawx.foxstweaks.client.kit.GuiKitTheme::load, 0, 0, SIZE, dev.watdafawx.foxstweaks.client.kit.KitSprites.Icon.SLIDERS,
+            super(dev.watdafawx.foxstweaks.client.kit.KitPreferences::load, 0, 0, SIZE, io.github.watdafawx.foxui.KitSprites.Icon.SLIDERS,
                     Component.translatable("foxstweaks.dial.button"), b -> open(inventory));
             this.inventory = inventory;
             reposition();

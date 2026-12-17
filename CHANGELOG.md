@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.140.1
+
+- Bundles [Fox UI 1.0.0](https://github.com/watdafawx/Fox-UI/releases/tag/v1.0.0). No separate library download is needed.
+- The display menu, theme settings, and screen scales keep working as before.
+- The interface takes inspiration from Applied Energistics 2 by Team AppliedEnergistics and the AE2 Darkmode 1.4 resource pack. Both are optional.
+
 ## 1.140.0
 
 - Settings buttons now share an eight-tooth gear with an open center. Arrows, clear, check, locks and help use thinner strokes, with dark icons on light buttons and light icons on dark buttons.

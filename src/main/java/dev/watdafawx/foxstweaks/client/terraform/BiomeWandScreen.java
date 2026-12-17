@@ -1,17 +1,18 @@
 package dev.watdafawx.foxstweaks.client.terraform;
 
+import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
 import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
 import dev.watdafawx.foxstweaks.ServerConfig;
-import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
-import dev.watdafawx.foxstweaks.client.kit.KitButton;
-import dev.watdafawx.foxstweaks.client.kit.KitEditBox;
-import dev.watdafawx.foxstweaks.client.kit.KitSlider;
+import io.github.watdafawx.foxui.GuiKitTheme;
+import io.github.watdafawx.foxui.KitButton;
+import io.github.watdafawx.foxui.KitEditBox;
+import io.github.watdafawx.foxui.KitSlider;
 import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
 import dev.watdafawx.foxstweaks.client.kit.KitScaleBinding;
 import dev.watdafawx.foxstweaks.client.kit.KitScaled;
-import dev.watdafawx.foxstweaks.client.kit.KitToggleButton;
-import dev.watdafawx.foxstweaks.client.kit.KitValueButton;
-import dev.watdafawx.foxstweaks.client.kit.KitScrollbar;
+import io.github.watdafawx.foxui.KitToggleButton;
+import io.github.watdafawx.foxui.KitValueButton;
+import io.github.watdafawx.foxui.KitScrollbar;
 import dev.watdafawx.foxstweaks.terraform.BiomeWandConfig;
 import dev.watdafawx.foxstweaks.terraform.BiomeWandItem;
 import dev.watdafawx.foxstweaks.terraform.TerraformNetwork;
@@ -52,7 +53,7 @@ public final class BiomeWandScreen extends Screen implements KitScaled {
 
     private final InteractionHand hand;
     private BiomeWandConfig cfg;
-    private GuiKitTheme theme = GuiKitTheme.load();
+    private GuiKitTheme theme = KitPreferences.load();
     private final List<BiomeEntry> allBiomes = new ArrayList<>();
     private final List<BiomeEntry> filtered = new ArrayList<>();
 
@@ -77,7 +78,7 @@ public final class BiomeWandScreen extends Screen implements KitScaled {
 
     @Override
     protected void init() {
-        theme = GuiKitTheme.load();
+        theme = KitPreferences.load();
         panelX = 12;
         panelY = Math.max(8, (height - panelH) / 2);
         listX = panelX + 10;
@@ -245,8 +246,8 @@ public final class BiomeWandScreen extends Screen implements KitScaled {
     }
 
     private void setThemeMode(SpawnWardThemeMode mode) {
-        GuiKitTheme.saveMode(mode);
-        theme = GuiKitTheme.load(mode);
+        KitPreferences.saveMode(mode);
+        theme = KitPreferences.load(mode);
         if (searchBox != null)
             searchBox.applyTheme(theme);
     }

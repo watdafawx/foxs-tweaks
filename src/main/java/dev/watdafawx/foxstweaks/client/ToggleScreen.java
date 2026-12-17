@@ -1,5 +1,6 @@
 package dev.watdafawx.foxstweaks.client;
 
+import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -8,9 +9,9 @@ import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
 import dev.watdafawx.foxstweaks.Config;
 import dev.watdafawx.foxstweaks.FoxsTweaks;
 import dev.watdafawx.foxstweaks.client.compat.ApothicRows;
-import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
+import io.github.watdafawx.foxui.GuiKitTheme;
 import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
-import dev.watdafawx.foxstweaks.client.kit.KitIconButton;
+import io.github.watdafawx.foxui.KitIconButton;
 import dev.watdafawx.foxstweaks.client.kit.KitScaleBinding;
 import dev.watdafawx.foxstweaks.client.kit.KitScaled;
 import dev.watdafawx.foxstweaks.enchant.EnchantToggle;
@@ -76,7 +77,7 @@ public class ToggleScreen extends Screen implements KitScaled {
 
     private static Boolean apotheosisLoaded;
 
-    private GuiKitTheme theme = GuiKitTheme.load();
+    private GuiKitTheme theme = KitPreferences.load();
     private KitIconButton themeBtn;
     private KitDisplayMenu display;
 
@@ -194,7 +195,7 @@ public class ToggleScreen extends Screen implements KitScaled {
 
     @Override
     protected void init() {
-        theme = GuiKitTheme.load();
+        theme = KitPreferences.load();
         if (parent != null)
             parent.resize(minecraft, width, height);
 
@@ -205,8 +206,8 @@ public class ToggleScreen extends Screen implements KitScaled {
     }
 
     private void setThemeMode(SpawnWardThemeMode mode) {
-        GuiKitTheme.saveMode(mode);
-        theme = GuiKitTheme.load(mode);
+        KitPreferences.saveMode(mode);
+        theme = KitPreferences.load(mode);
     }
 
     // ---------------------------------------------------------------------------------------------

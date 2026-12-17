@@ -23,7 +23,7 @@ import dev.watdafawx.foxstweaks.hologram.HologramTimeline;
 import dev.watdafawx.foxstweaks.hologram.HologramTimelineEval;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import dev.watdafawx.foxstweaks.client.kit.PlainEditBox;
+import io.github.watdafawx.foxui.PlainEditBox;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.texture.DynamicTexture;
@@ -496,7 +496,7 @@ public final class HologramCreatorScreen extends Screen {
         this.editor.init(this.minecraft, this.width, this.height);
         // The display cog (theme + this editor's own GUI scale) sits in the top bar; the bar draws it, so it is not a child widget.
         this.display = new dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu(this, HologramUi::theme, mode -> {
-            dev.watdafawx.foxstweaks.client.kit.GuiKitTheme.saveMode(mode);
+            dev.watdafawx.foxstweaks.client.kit.KitPreferences.saveMode(mode);
             HologramUi.refreshTheme();
             refreshPalette();
         }, HologramEditorScale.editorBinding());
@@ -1537,11 +1537,11 @@ public final class HologramCreatorScreen extends Screen {
         Hit h = button(g, mx, my, x, y, 15, 15, "", false, true,
                 () -> this.display.press(hasControlDown(), hasShiftDown()));
         h.tooltip = "Display: theme and this editor's GUI scale. Ctrl+click flips light/dark, Shift+click steps the scale.";
-        dev.watdafawx.foxstweaks.client.kit.KitSprites.drawIcon(g, HologramUi.theme(),
-                dev.watdafawx.foxstweaks.client.kit.KitSprites.Icon.SETTINGS, x, y, TEXT);
+        io.github.watdafawx.foxui.KitSprites.drawIcon(g, HologramUi.theme(),
+                io.github.watdafawx.foxui.KitSprites.Icon.SETTINGS, x, y, TEXT);
     }
     private dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu display;
-    private dev.watdafawx.foxstweaks.client.kit.KitIconButton displayCog;
+    private io.github.watdafawx.foxui.KitIconButton displayCog;
 
     /** Dev hook: the display menu. */
     public dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu devDisplay() {

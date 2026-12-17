@@ -3,7 +3,7 @@ package dev.watdafawx.foxstweaks.client;
 import java.util.ArrayList;
 import java.util.List;
 
-import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
+import io.github.watdafawx.foxui.GuiKitTheme;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;

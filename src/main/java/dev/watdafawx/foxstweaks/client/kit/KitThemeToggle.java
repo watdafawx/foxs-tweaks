@@ -1,5 +1,8 @@
 package dev.watdafawx.foxstweaks.client.kit;
 
+import io.github.watdafawx.foxui.GuiKitTheme;
+import io.github.watdafawx.foxui.KitButton;
+
 import java.util.function.Supplier;
 
 import dev.watdafawx.foxstweaks.FoxsTweaks;

@@ -16,7 +16,7 @@ import dev.watdafawx.foxstweaks.client.WorkbenchUi;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
-import dev.watdafawx.foxstweaks.client.kit.PlainEditBox;
+import io.github.watdafawx.foxui.PlainEditBox;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;

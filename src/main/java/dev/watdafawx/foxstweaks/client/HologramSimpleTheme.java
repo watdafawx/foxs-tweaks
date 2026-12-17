@@ -1,6 +1,6 @@
 package dev.watdafawx.foxstweaks.client;
 
-import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
+import io.github.watdafawx.foxui.GuiKitTheme;
 import net.minecraft.client.gui.GuiGraphics;
 
 /**

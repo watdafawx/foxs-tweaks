@@ -1,5 +1,6 @@
 package dev.watdafawx.foxstweaks.client.tagbus;
 
+import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -17,8 +18,8 @@ import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
 import dev.watdafawx.foxstweaks.client.HologramEditorScale;
 import dev.watdafawx.foxstweaks.client.WorkbenchUi;
 import dev.watdafawx.foxstweaks.client.WorkbenchUi.Tip;
-import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
-import dev.watdafawx.foxstweaks.client.kit.KitButton;
+import io.github.watdafawx.foxui.GuiKitTheme;
+import io.github.watdafawx.foxui.KitButton;
 import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
 import dev.watdafawx.foxstweaks.client.tagbus.TagExpression.Kind;
 import dev.watdafawx.foxstweaks.client.tagbus.TagExpression.Problem;
@@ -173,7 +174,7 @@ public final class TagBusEditorScreen extends Screen {
     private int ex, ey, ew, eh;
     private int cx, cy, cw, ch;
     private int prY, prH, invY, invH;
-    private GuiKitTheme theme = GuiKitTheme.load();
+    private GuiKitTheme theme = KitPreferences.load();
     private KitButton undoButton, redoButton, revertButton, saveButton, doneButton;
     private KitDisplayMenu display;
     private final List<Button> opButtons = new ArrayList<>();
@@ -184,8 +185,8 @@ public final class TagBusEditorScreen extends Screen {
     }
 
     private void setThemeMode(SpawnWardThemeMode mode) {
-        GuiKitTheme.saveMode(mode);
-        theme = GuiKitTheme.load(mode);
+        KitPreferences.saveMode(mode);
+        theme = KitPreferences.load(mode);
     }
 
     private record Snap(String text, int cursor) {
@@ -230,7 +231,7 @@ public final class TagBusEditorScreen extends Screen {
 
     @Override
     protected void init() {
-        theme = GuiKitTheme.load();
+        theme = KitPreferences.load();
         int room = viewerRoom();
         pw = Math.min(width - 16 - room, 640);
         px = room > 0 ? 8 : (width - pw) / 2;

@@ -7,6 +7,7 @@ modId = "${mod_id}"
 version = "${mod_version}"
 displayName = "${mod_name}"
 authors = "${mod_authors}"
+credits = "Fox UI is inspired by Applied Energistics 2 by Team AppliedEnergistics and the AE2 Darkmode 1.4 resource pack."
 logoFile = "foxstweaks.png"
 description = '''
 A set of quality-of-life tweaks for gear mods. Every feature is an optional integration - install

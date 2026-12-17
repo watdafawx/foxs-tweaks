@@ -136,12 +136,12 @@ public final class AttributeDialCheck {
             s.devDisplay().popover.close();
             var tipLines = s.devDisplay().devTrigger().getTooltip().toCharSequence(mc);
             check("cog tooltip lists title, Ctrl and Shift shortcuts", tipLines.size() == 3, String.valueOf(tipLines.size()));
-            boolean dark = dev.watdafawx.foxstweaks.client.kit.GuiKitTheme.load().dark;
+            boolean dark = dev.watdafawx.foxstweaks.client.kit.KitPreferences.load().dark;
             s.devDisplay().devPress(true, false);
-            check("Ctrl+click on the cog flips light/dark", dev.watdafawx.foxstweaks.client.kit.GuiKitTheme.load().dark != dark, "dark still " + dark);
+            check("Ctrl+click on the cog flips light/dark", dev.watdafawx.foxstweaks.client.kit.KitPreferences.load().dark != dark, "dark still " + dark);
             check("Ctrl+click does not open the popover", !s.devDisplay().popover.isOpen(), "open");
             s.devDisplay().devPress(true, false);
-            check("Ctrl+click again flips back", dev.watdafawx.foxstweaks.client.kit.GuiKitTheme.load().dark == dark, "dark " + dev.watdafawx.foxstweaks.client.kit.GuiKitTheme.load().dark);
+            check("Ctrl+click again flips back", dev.watdafawx.foxstweaks.client.kit.KitPreferences.load().dark == dark, "dark " + dev.watdafawx.foxstweaks.client.kit.KitPreferences.load().dark);
             check("scale starts at Game", dev.watdafawx.foxstweaks.client.kit.KitScalePrefs.get("attribute_dial") == 0, String.valueOf(dev.watdafawx.foxstweaks.client.kit.KitScalePrefs.get("attribute_dial")));
             s.devDisplay().devPress(false, true);
         });

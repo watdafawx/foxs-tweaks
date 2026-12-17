@@ -1,5 +1,6 @@
 package dev.watdafawx.foxstweaks.client.toolbox;
 
+import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
 import static dev.watdafawx.foxstweaks.client.toolbox.ToolboxGui.PANEL_H;
 import static dev.watdafawx.foxstweaks.client.toolbox.ToolboxGui.PANEL_W;
 import static dev.watdafawx.foxstweaks.client.toolbox.ToolboxGui.PLAYER_H;
@@ -19,7 +20,7 @@ import com.mojang.math.Axis;
 
 import dev.watdafawx.foxstweaks.ClientConfig;
 import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
-import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
+import io.github.watdafawx.foxui.GuiKitTheme;
 import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
 import dev.watdafawx.foxstweaks.client.kit.KitScaleBinding;
 import dev.watdafawx.foxstweaks.client.kit.KitScaled;
@@ -91,7 +92,7 @@ public class LargeToolboxScreen extends AbstractContainerScreen<LargeToolboxMenu
     private int page;
     private int hovered = -1;
     private List<Component> buttonTip = List.of();
-    private GuiKitTheme theme = GuiKitTheme.load();
+    private GuiKitTheme theme = KitPreferences.load();
     private KitDisplayMenu display;
 
     public LargeToolboxScreen(LargeToolboxMenu menu, Inventory inventory, Component title) {
@@ -105,8 +106,8 @@ public class LargeToolboxScreen extends AbstractContainerScreen<LargeToolboxMenu
     }
 
     private void setThemeMode(SpawnWardThemeMode mode) {
-        GuiKitTheme.saveMode(mode);
-        theme = GuiKitTheme.load(mode);
+        KitPreferences.saveMode(mode);
+        theme = KitPreferences.load(mode);
     }
 
     private static boolean readRows() {
@@ -120,7 +121,7 @@ public class LargeToolboxScreen extends AbstractContainerScreen<LargeToolboxMenu
     @Override
     protected void init() {
         super.init();
-        theme = GuiKitTheme.load();
+        theme = KitPreferences.load();
         leftPos -= 11;
         display = new KitDisplayMenu(this, this::currentTheme, this::setThemeMode, SCALE);
         addRenderableWidget(display.trigger(panelX() + PANEL_W - 20, topPos + 2, 14));

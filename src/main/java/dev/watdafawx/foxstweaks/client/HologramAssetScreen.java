@@ -16,7 +16,7 @@ import dev.watdafawx.foxstweaks.hologram.model.jar.JarImporter;
 import dev.watdafawx.foxstweaks.hologram.HologramNetwork;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import dev.watdafawx.foxstweaks.client.kit.KitEditBox;
+import io.github.watdafawx.foxui.KitEditBox;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -226,7 +226,7 @@ public final class HologramAssetScreen extends Screen {
         this.addRenderableWidget(this.search);
 
         this.display = new dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu(this, HologramUi::theme, mode -> {
-            dev.watdafawx.foxstweaks.client.kit.GuiKitTheme.saveMode(mode);
+            dev.watdafawx.foxstweaks.client.kit.KitPreferences.saveMode(mode);
             HologramUi.refreshTheme();
         }, HologramEditorScale.editorBinding());
         this.addRenderableWidget(this.display.trigger(cogX(), this.py0 + 4, HDR));

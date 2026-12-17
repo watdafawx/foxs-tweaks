@@ -1,5 +1,8 @@
 package dev.watdafawx.foxstweaks.client.kit;
 
+import io.github.watdafawx.foxui.GuiKitTheme;
+import io.github.watdafawx.foxui.KitButton;
+
 import java.util.function.Supplier;
 
 import dev.watdafawx.foxstweaks.client.HologramEditorScale;
@@ -26,7 +29,7 @@ public final class KitScaleButton extends KitButton {
     }
 
     private static void cycle(Button button) {
-        int cur = GuiKitTheme.savedGuiScale();
+        int cur = KitPreferences.savedGuiScale();
         int max = Math.min(MAX_SCALE, HologramEditorScale.windowMax());
         int next;
         if (Screen.hasShiftDown()) {
@@ -48,13 +51,13 @@ public final class KitScaleButton extends KitButton {
             else
                 next = cur + 1;
         }
-        GuiKitTheme.saveGuiScale(next);
+        KitPreferences.saveGuiScale(next);
         HologramEditorScale.apply();
         button.setMessage(scaleLabel());
     }
 
     public static Component scaleLabel() {
-        int s = GuiKitTheme.savedGuiScale();
+        int s = KitPreferences.savedGuiScale();
         if (s == HologramEditorScale.AUTO)
             return Component.translatable("screen.foxstweaks.spawn_ward.scale.auto", HologramEditorScale.spawnWardAuto());
         if (s == 0)

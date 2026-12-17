@@ -1,9 +1,10 @@
 package dev.watdafawx.foxstweaks.client.perf;
 
+import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
 import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
-import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
-import dev.watdafawx.foxstweaks.client.kit.KitButton;
-import dev.watdafawx.foxstweaks.client.kit.KitScrollbar;
+import io.github.watdafawx.foxui.GuiKitTheme;
+import io.github.watdafawx.foxui.KitButton;
+import io.github.watdafawx.foxui.KitScrollbar;
 import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
 import dev.watdafawx.foxstweaks.client.kit.KitScaleBinding;
 import dev.watdafawx.foxstweaks.client.kit.KitScaled;
@@ -50,7 +51,7 @@ public final class FpsReportScreen extends Screen implements KitScaled {
     private int left, top, bottom, panelW, listW, detailX, detailW, listTop, headerH;
     private int memberListTop = Integer.MAX_VALUE;
 
-    private GuiKitTheme theme = GuiKitTheme.load();
+    private GuiKitTheme theme = KitPreferences.load();
     private KitButton showBtn, lookBtn, tpBtn, copyBtn, hideBtn, stopBtn, sparkBtn, typeTab, itemTab;
     private KitDisplayMenu display;
 
@@ -63,13 +64,13 @@ public final class FpsReportScreen extends Screen implements KitScaled {
     }
 
     private void setThemeMode(SpawnWardThemeMode mode) {
-        GuiKitTheme.saveMode(mode);
-        theme = GuiKitTheme.load(mode);
+        KitPreferences.saveMode(mode);
+        theme = KitPreferences.load(mode);
     }
 
     @Override
     protected void init() {
-        theme = GuiKitTheme.load();
+        theme = KitPreferences.load();
         int w = Math.min(width - 20, 620);
         panelW = w;
         left = (width - w) / 2;

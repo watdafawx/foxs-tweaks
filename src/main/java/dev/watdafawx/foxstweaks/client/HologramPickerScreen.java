@@ -6,7 +6,7 @@ import dev.watdafawx.foxstweaks.hologram.HologramLayer;
 import dev.watdafawx.foxstweaks.hologram.HologramStates;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import dev.watdafawx.foxstweaks.client.kit.PlainEditBox;
+import io.github.watdafawx.foxui.PlainEditBox;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipPositioner;
@@ -481,7 +481,7 @@ public class HologramPickerScreen extends Screen {
 
         // The display cog sits left of the close chip (drawn in drawHeader); the tabs stop before it.
         this.display = new dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu(this, HologramUi::theme, mode -> {
-            dev.watdafawx.foxstweaks.client.kit.GuiKitTheme.saveMode(mode);
+            dev.watdafawx.foxstweaks.client.kit.KitPreferences.saveMode(mode);
             HologramUi.refreshTheme();
             refreshPalette();
         }, HologramEditorScale.editorBinding());

@@ -1,5 +1,6 @@
 package dev.watdafawx.foxstweaks.client.dev;
 
+import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -13,7 +14,7 @@ import com.mojang.logging.LogUtils;
 
 import dev.watdafawx.foxstweaks.ClientConfig;
 import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
-import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
+import io.github.watdafawx.foxui.GuiKitTheme;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.AccessibilityOnboardingScreen;
@@ -67,14 +68,14 @@ public final class KitShowcaseAe2Shot {
         });
         add(200, () -> Minecraft.getInstance().setScreen(new KitShowcaseScreen()));
         add(30, () -> {
-            var t = GuiKitTheme.load();
+            var t = KitPreferences.load();
             check("light pack: AE2 skin, light", t.skin == GuiKitTheme.Skin.AE2_TEXTURES && !t.dark, t.skin + " dark=" + t.dark);
             shot("kit-ae2-light.png");
             selectPacks(true);
         });
         add(200, () -> Minecraft.getInstance().setScreen(new KitShowcaseScreen()));
         add(30, () -> {
-            var t = GuiKitTheme.load();
+            var t = KitPreferences.load();
             check("dark pack: AE2 skin, dark", t.skin == GuiKitTheme.Skin.AE2_TEXTURES && t.dark, t.skin + " dark=" + t.dark);
             shot("kit-ae2-dark.png");
             // Opposite polarity on the dark pack falls back to the procedural light skin.
@@ -82,7 +83,7 @@ public final class KitShowcaseAe2Shot {
             Minecraft.getInstance().setScreen(new KitShowcaseScreen());
         });
         add(30, () -> {
-            var t = GuiKitTheme.load();
+            var t = KitPreferences.load();
             check("dark pack, LIGHT forced: procedural light", t.skin == GuiKitTheme.Skin.PROCEDURAL_LIGHT, t.skin.toString());
             shot("kit-ae2-forced-light.png");
             setTheme(SpawnWardThemeMode.AUTO);

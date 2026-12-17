@@ -1,16 +1,17 @@
 package dev.watdafawx.foxstweaks.client.dev;
 
-import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
-import dev.watdafawx.foxstweaks.client.kit.KitButton;
-import dev.watdafawx.foxstweaks.client.kit.KitCheckbox;
-import dev.watdafawx.foxstweaks.client.kit.KitIconButton;
+import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
+import io.github.watdafawx.foxui.GuiKitTheme;
+import io.github.watdafawx.foxui.KitButton;
+import io.github.watdafawx.foxui.KitCheckbox;
+import io.github.watdafawx.foxui.KitIconButton;
 import dev.watdafawx.foxstweaks.client.kit.KitPopover;
-import dev.watdafawx.foxstweaks.client.kit.KitScrollbar;
-import dev.watdafawx.foxstweaks.client.kit.KitSlider;
-import dev.watdafawx.foxstweaks.client.kit.KitSprites;
-import dev.watdafawx.foxstweaks.client.kit.KitSwitch;
-import dev.watdafawx.foxstweaks.client.kit.KitToggleButton;
-import dev.watdafawx.foxstweaks.client.kit.KitTrackSlider;
+import io.github.watdafawx.foxui.KitScrollbar;
+import io.github.watdafawx.foxui.KitSlider;
+import io.github.watdafawx.foxui.KitSprites;
+import io.github.watdafawx.foxui.KitSwitch;
+import io.github.watdafawx.foxui.KitToggleButton;
+import io.github.watdafawx.foxui.KitTrackSlider;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -28,7 +29,7 @@ public final class KitShowcaseScreen extends Screen {
     private static final int ROW_H = 12;
     private static final int ITEMS = 24;
 
-    private GuiKitTheme theme = GuiKitTheme.load();
+    private GuiKitTheme theme = KitPreferences.load();
     private int px;
     private int py;
 
@@ -57,7 +58,7 @@ public final class KitShowcaseScreen extends Screen {
 
     @Override
     protected void init() {
-        theme = GuiKitTheme.load();
+        theme = KitPreferences.load();
         com.mojang.logging.LogUtils.getLogger().info("KitShowcase skin={} dark={} mode={}", theme.skin, theme.dark, theme.mode);
         px = (width - PW) / 2;
         py = (height - PH) / 2;

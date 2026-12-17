@@ -1,11 +1,12 @@
 package dev.watdafawx.foxstweaks.client.toolbox;
 
+import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
 import static dev.watdafawx.foxstweaks.toolbox.LargeToolboxInventory.PAGES;
 import static dev.watdafawx.foxstweaks.toolbox.LargeToolboxInventory.PER_PAGE;
 
 import com.mojang.blaze3d.platform.InputConstants;
 
-import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
+import io.github.watdafawx.foxui.GuiKitTheme;
 import dev.watdafawx.foxstweaks.toolbox.LargeToolbox;
 import dev.watdafawx.foxstweaks.toolbox.LargeToolboxBlockEntity;
 import dev.watdafawx.foxstweaks.toolbox.LargeToolboxHandler;
@@ -96,7 +97,7 @@ final class LargeToolboxWheel extends Screen {
         }
 
         // Centre: name, page, and what a click there does, in a contrast-safe AE2 overlay badge.
-        GuiKitTheme theme = GuiKitTheme.load();
+        GuiKitTheme theme = KitPreferences.load();
         Component pageComp = Component.translatable("foxstweaks.toolbox.wheel_page", page + 1, PAGES);
         Component slotComp = Component.translatable("foxstweaks.toolbox.wheel_slot", hotbar() + 1);
         Component unlinkComp = linked.isPresent() ? Component.translatable("foxstweaks.toolbox.wheel_unlink") : null;

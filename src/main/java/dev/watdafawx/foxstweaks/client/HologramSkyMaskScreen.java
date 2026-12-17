@@ -1,9 +1,10 @@
 package dev.watdafawx.foxstweaks.client;
 
-import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
-import dev.watdafawx.foxstweaks.client.kit.KitButton;
+import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
+import io.github.watdafawx.foxui.GuiKitTheme;
+import io.github.watdafawx.foxui.KitButton;
 import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
-import dev.watdafawx.foxstweaks.client.kit.KitIconButton;
+import io.github.watdafawx.foxui.KitIconButton;
 import dev.watdafawx.foxstweaks.client.kit.KitScaleBinding;
 import dev.watdafawx.foxstweaks.client.kit.KitScaled;
 import dev.watdafawx.foxstweaks.hologram.HologramSkyMask;
@@ -27,7 +28,7 @@ public final class HologramSkyMaskScreen extends Screen implements KitScaled {
     private final Consumer<String> apply;
     private final float aspect;
     private final Deque<BitSet> undo = new ArrayDeque<>();
-    private GuiKitTheme theme = GuiKitTheme.load();
+    private GuiKitTheme theme = KitPreferences.load();
     private KitIconButton themeBtn;
     private KitDisplayMenu display;
     private BitSet pixels;
@@ -49,7 +50,7 @@ public final class HologramSkyMaskScreen extends Screen implements KitScaled {
 
     @Override
     protected void init() {
-        this.theme = GuiKitTheme.load();
+        this.theme = KitPreferences.load();
         int maxWidth = Math.min(width - 44, 288);
         int maxHeight = Math.max(24, height - 116);
         w = Math.clamp(Math.round(Math.min(maxWidth, maxHeight * aspect)), 20, maxWidth);
@@ -64,7 +65,7 @@ public final class HologramSkyMaskScreen extends Screen implements KitScaled {
         y = py0 + 38 + Math.max(0, (ph - 104 - h) / 2);
 
         this.display = new KitDisplayMenu(this, () -> this.theme, mode -> {
-            GuiKitTheme.saveMode(mode); this.theme = GuiKitTheme.load(mode);
+            KitPreferences.saveMode(mode); this.theme = KitPreferences.load(mode);
         }, HologramEditorScale.editorBinding());
         this.themeBtn = addRenderableWidget(this.display.trigger(px0 + pw - 8 - 16, py0 + 6, 16));
 

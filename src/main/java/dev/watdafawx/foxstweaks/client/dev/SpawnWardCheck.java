@@ -364,7 +364,7 @@ public final class SpawnWardCheck {
         if (!display.popover.isOpen())
             click(10);
         // Buttons: 0 Light, 1 Dark. Each press flips to the other look, like the old cycle did (minus Auto).
-        var b = display.devThemeButtons().get(dev.watdafawx.foxstweaks.client.kit.GuiKitTheme.load().dark ? 0 : 1);
+        var b = display.devThemeButtons().get(dev.watdafawx.foxstweaks.client.kit.KitPreferences.load().dark ? 0 : 1);
         dev.watdafawx.foxstweaks.client.kit.KitPopovers.click(sw, b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0);
         if (close)
             display.popover.close();

@@ -1,5 +1,6 @@
 package dev.watdafawx.foxstweaks.client;
 
+import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -12,10 +13,9 @@ import com.google.gson.JsonParser;
 import dev.watdafawx.foxstweaks.client.datawb.PanelHost;
 import dev.watdafawx.foxstweaks.client.datawb.WorkbenchPanel;
 import dev.watdafawx.foxstweaks.client.datawb.WorkbenchPanels;
-import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
-import dev.watdafawx.foxstweaks.client.kit.KitEditBox;
+import io.github.watdafawx.foxui.KitEditBox;
 import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
-import dev.watdafawx.foxstweaks.client.kit.KitIconButton;
+import io.github.watdafawx.foxui.KitIconButton;
 import dev.watdafawx.foxstweaks.client.kit.KitPopovers;
 import dev.watdafawx.foxstweaks.datawb.DataWorkbenchNetwork;
 import net.minecraft.ChatFormatting;
@@ -5139,7 +5139,7 @@ public class DataWorkbenchScreen extends Screen {
         int right = width - margin - 2;
 
         display = new KitDisplayMenu(this, WorkbenchLook::theme, mode -> {
-            GuiKitTheme.saveMode(mode);
+            KitPreferences.saveMode(mode);
             WorkbenchLook.refreshTheme();
         }, HologramEditorScale.workbenchBinding());
         display.addButton(Component.literal("Look: " + WorkbenchLook.current().label), () -> {

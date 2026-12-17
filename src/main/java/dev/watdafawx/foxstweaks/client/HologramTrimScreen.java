@@ -1,11 +1,12 @@
 package dev.watdafawx.foxstweaks.client;
 
+import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
 import com.mojang.blaze3d.platform.NativeImage;
 import dev.watdafawx.foxstweaks.client.asset.HologramAssetFit;
 import dev.watdafawx.foxstweaks.client.asset.HologramAssetImport;
-import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
+import io.github.watdafawx.foxui.GuiKitTheme;
 import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
-import dev.watdafawx.foxstweaks.client.kit.KitIconButton;
+import io.github.watdafawx.foxui.KitIconButton;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -97,7 +98,7 @@ public final class HologramTrimScreen extends Screen {
         this.py1 = this.py0 + h;
         int closeX = this.px1 - 8 - 14;
         this.display = new KitDisplayMenu(this, HologramUi::theme, mode -> {
-            GuiKitTheme.saveMode(mode); HologramUi.refreshTheme();
+            KitPreferences.saveMode(mode); HologramUi.refreshTheme();
         }, HologramEditorScale.editorBinding());
         this.themeBtn = addRenderableWidget(this.display.trigger(closeX - 18, this.py0 + 6, 14));
         syncPreviews();
