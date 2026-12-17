@@ -47,7 +47,9 @@ public final class KitSprites {
         LOCKED(144, 0, "..###..", ".#...#.", ".#...#.", "#######", "#######", "###.###", "#######", "#######"),
         UNLOCKED(160, 0, "..###..", ".#...#.", ".#.....", "#######", "#######", "###.###", "#######", "#######"),
         COG(32, 64, "#.###.#", ".#####.", "##...##", "##...##", "##...##", ".#####.", "#.###.#"),
-        HELP(176, 0, ".###.", "#...#", "....#", "...#.", "..#..", ".....", "..#..");
+        HELP(176, 0, ".###.", "#...#", "....#", "...#.", "..#..", ".....", "..#.."),
+        /** No AE2 cell: mask on every skin. Tint it muted for "not starred" and gold for "starred". */
+        STAR(-1, 0, "....#....", "....#....", "...###...", "#########", ".#######.", "..#####..", "..#####..", ".###.###.", ".##...##.");
 
         final int u;
         final int v;
@@ -57,6 +59,11 @@ public final class KitSprites {
             this.u = u;
             this.v = v;
             this.mask = mask;
+        }
+
+        /** The single-colour fallback glyph, one string per pixel row. */
+        public String[] mask() {
+            return mask;
         }
     }
 

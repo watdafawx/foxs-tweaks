@@ -31,6 +31,13 @@ Rules that are easy to break:
   item icons; modifiers here only carry an id, so no icon.
 - **Search** is substring per word, else letters in order; **Hide unchanged** hides rows where `gear == base` and the
   dial is untouched (Apothic's own panel hides `base == value`).
+- **Bookmarks and remembered state** (`client/AttributeDialPrefs`, client config section `attributeDial`: `dialBookmarks`,
+  `dialLastAttribute`, `dialHideUnchanged`, `dialBookmarkedOnly`). A star at the left of every list row bookmarks that
+  attribute (click zone = the star's 14 px, the rest of the row selects); the star icon button beside "Hide unchanged"
+  switches the list to bookmarked rows only (empty list says so). On open the screen restores the last selected attribute
+  (scrolled into view once the table arrives; if its mod is gone it falls back to the first row), both filters and the
+  bookmarks. The prefs live in memory and are written to the config in `removed()`, so every way out of the screen saves.
+  Search text and scroll are not remembered. The star glyph is `KitSprites.Icon.STAR` (mask only, no AE2 cell).
 - The inventory button only attaches to `InventoryScreen` (survival). Creative's inventory is a different screen and
   has no button; the key works there.
 - Not covered: effects that are not attributes (many affix procs, enchantment/potion effects), per-source dials
@@ -40,4 +47,5 @@ Dev check: `build.bat runAttributeDialCheck` (run on rig, game dir `run-attribut
 a transient +100 on block interaction range (raw 104.5, cap 64) and attack damage; the check opens the screen with the
 real key, types into the search box, clicks rows, drags the slider, clicks presets, the filter and Reset, then proves
 values on the **server** player (50% -> 34.25 = 4.5 + half of 59.5, Base chip -> 4.5, gear swapped while dialled, reset, respawn, inventory button).
-Report + screenshots: `run-attribute-dial/foxstweaks-attributedial-check.txt`, `screenshots/`. 45 checks, all PASS (hover tooltip lines, chip label, respawn included).
+Report + screenshots: `run-attribute-dial/foxstweaks-attributedial-check.txt`, `screenshots/`. 59 checks, all PASS (hover tooltip lines, chip label, respawn, bookmarks, bookmarked-only list and the reopen restore included).
+A screenshot shows the frame rendered *before* the step that grabs it, so grab it one step after the action it shows.

@@ -51,6 +51,33 @@ public final class ClientConfig {
         BUILDER.pop();
     }
 
+    // ---- attributeDial ----
+    static {
+        BUILDER.push("attributeDial");
+    }
+
+    public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> DIAL_BOOKMARKS = BUILDER
+            .comment(
+                    "Attribute ids starred in the Attribute Dial. The star on a list row adds or removes one;",
+                    "this is only needed to edit the list by hand.")
+            .defineListAllowEmpty("dialBookmarks", java.util.List.of(), () -> "minecraft:generic.luck", o -> o instanceof String);
+
+    public static final ModConfigSpec.ConfigValue<String> DIAL_LAST_ATTRIBUTE = BUILDER
+            .comment("The attribute the Attribute Dial had selected last time. Remembered automatically.")
+            .define("dialLastAttribute", "");
+
+    public static final ModConfigSpec.BooleanValue DIAL_HIDE_UNCHANGED = BUILDER
+            .comment("Whether the Attribute Dial hides attributes you have not dialled. Remembered automatically.")
+            .define("dialHideUnchanged", false);
+
+    public static final ModConfigSpec.BooleanValue DIAL_BOOKMARKED_ONLY = BUILDER
+            .comment("Whether the Attribute Dial lists only starred attributes. Remembered automatically.")
+            .define("dialBookmarkedOnly", false);
+
+    static {
+        BUILDER.pop();
+    }
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 
     private ClientConfig() {

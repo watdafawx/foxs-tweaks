@@ -13,7 +13,9 @@ import dev.watdafawx.foxstweaks.attribute.AttributeDialNetwork;
 import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
 import dev.watdafawx.foxstweaks.client.kit.KitButton;
 import dev.watdafawx.foxstweaks.client.kit.KitEditBox;
+import dev.watdafawx.foxstweaks.client.kit.KitIconButton;
 import dev.watdafawx.foxstweaks.client.kit.KitScrollbar;
+import dev.watdafawx.foxstweaks.client.kit.KitSprites;
 import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
 import dev.watdafawx.foxstweaks.client.kit.KitToggleButton;
 import net.minecraft.ChatFormatting;
@@ -36,10 +38,10 @@ import net.minecraft.world.entity.ai.attributes.Attribute;
  */
 public class AttributeDialScreen extends Screen {
     private static final int ROW_H = 19;
+    /** Star glyph is 9 px; it sits STAR_PAD in from the row edge, the name starts at NAME_X. */
+    private static final int STAR_PAD = 3;
+    private static final int NAME_X = 16;
     private static final double[] PRESETS = {0.0, 0.25, 0.5, 0.75, 1.0};
-
-    /** Kept between openings, like Apothic's own panel keeps its "hide unchanged". */
-    private static boolean hideUnchanged;
 
     private record Row(ResourceLocation id, Component name, String hay, AttributeDial.Entry entry) {
     }
@@ -52,10 +54,13 @@ public class AttributeDialScreen extends Screen {
 
     private KitEditBox search;
     private KitToggleButton filterButton;
+    private KitIconButton bookmarkButton;
     private KitButton resetButton;
     private KitThemeToggle themeBtn;
 
-    private @Nullable ResourceLocation selected;
+    private @Nullable ResourceLocation selected = AttributeDialPrefs.last();
+    /** Scroll the remembered attribute into view once the first table arrives. */
+    private boolean revealSelected = selected != null;
     private int scroll;
     private KitScrollbar listBar;
     private int lastVersion = -1;
@@ -106,17 +111,25 @@ public class AttributeDialScreen extends Screen {
         listBar = addWidget(new KitScrollbar(this::currentTheme, listX + listW - KitScrollbar.SMALL_W, listTop + 1, listBottom - listTop - 2,
                 true, v -> scroll = v));
 
+        int starSize = 18;
+        int filterW = listW - starSize - 4;
         filterButton = addRenderableWidget(new KitToggleButton(
                 this::currentTheme,
-                listX, top + 50, listW, 18,
+                listX, top + 50, filterW, 18,
                 Component.translatable("foxstweaks.dial.hide_unchanged_short"),
-                () -> hideUnchanged,
+                AttributeDialPrefs::hideUnchanged,
                 b -> {
-                    hideUnchanged = !hideUnchanged;
-                    b.setMessage(filterLabel());
+                    AttributeDialPrefs.setHideUnchanged(!AttributeDialPrefs.hideUnchanged());
                     applyFilter();
                 }));
-        filterButton.setMessage(filterLabel());
+        bookmarkButton = addRenderableWidget(new KitIconButton(
+                this::currentTheme,
+                listX + filterW + 4, top + 50, starSize, KitSprites.Icon.STAR,
+                Component.translatable("foxstweaks.dial.bookmarked"),
+                b -> {
+                    AttributeDialPrefs.setBookmarkedOnly(!AttributeDialPrefs.bookmarkedOnly());
+                    applyFilter();
+                }));
 
         resetButton = addRenderableWidget(new KitButton(
                 this::currentTheme,
@@ -159,13 +172,17 @@ public class AttributeDialScreen extends Screen {
             themeBtn.updateTooltip();
     }
 
-    private Component filterLabel() {
-        return Component.translatable("foxstweaks.dial.hide_unchanged", hideUnchanged ? "On" : "Off");
-    }
-
     @Override
     public void onClose() {
         minecraft.setScreen(parent);
+    }
+
+    /** Every way out of the screen (Esc, inventory key, a parent replacing it) ends here, so the state is saved once. */
+    @Override
+    public void removed() {
+        AttributeDialPrefs.setLast(selected);
+        AttributeDialPrefs.save();
+        super.removed();
     }
 
     @Override
@@ -194,7 +211,10 @@ public class AttributeDialScreen extends Screen {
         String[] words = search == null ? new String[0] : search.getValue().toLowerCase(Locale.ROOT).trim().split("\\s+");
 
         for (Row row : rows) {
-            if (hideUnchanged && row.entry().ratio() >= 1.0 && Math.abs(row.entry().gear() - row.entry().base()) < 1e-9)
+            if (AttributeDialPrefs.bookmarkedOnly() && !AttributeDialPrefs.isBookmarked(row.id()))
+                continue;
+
+            if (AttributeDialPrefs.hideUnchanged() && row.entry().ratio() >= 1.0 && Math.abs(row.entry().gear() - row.entry().base()) < 1e-9)
                 continue;
 
             boolean ok = true;
@@ -210,8 +230,18 @@ public class AttributeDialScreen extends Screen {
 
         scroll = Mth.clamp(scroll, 0, maxScroll());
 
+        // The remembered attribute may belong to a mod that is gone: once the table is here, fall back to the first row.
+        if (!rows.isEmpty() && current() == null)
+            selected = null;
+
         if (selected == null && !shown.isEmpty())
             selected = shown.get(0).id();
+
+        if (revealSelected && !rows.isEmpty()) {
+            revealSelected = false;
+            if (selected != null)
+                devScrollTo(selected);
+        }
     }
 
     /** Substring first; otherwise the letters in order ("blkrng" finds "block interaction range"). */
@@ -301,6 +331,7 @@ public class AttributeDialScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        bookmarkButton.setSelected(AttributeDialPrefs.bookmarkedOnly());
         Row cur = current();
         double curRatio = cur != null ? ratioOf(cur) : -1.0;
         for (int i = 0; i < chips.size(); i++) {
@@ -315,7 +346,11 @@ public class AttributeDialScreen extends Screen {
         renderEditor(g);
 
         int hovered = rowAt(mouseX, mouseY);
-        if (hovered >= 0 && !dragging) {
+        if (hovered >= 0 && !dragging && mouseX < listX + 2 + NAME_X - 2) {
+            Component tip = Component.translatable(AttributeDialPrefs.isBookmarked(shown.get(hovered).id())
+                    ? "foxstweaks.dial.star_remove" : "foxstweaks.dial.star_add");
+            g.renderTooltip(font, tip, mouseX, mouseY);
+        } else if (hovered >= 0 && !dragging) {
             Row row = shown.get(hovered);
             boolean rendered = false;
             if (minecraft != null && minecraft.player != null
@@ -426,15 +461,23 @@ public class AttributeDialScreen extends Screen {
                 reserved += font.width(gear) + 4;
             }
 
+            boolean starred = AttributeDialPrefs.isBookmarked(row.id());
+            int starCol = starred
+                    ? GuiKitTheme.ensureContrast(theme.rowAccentGold, bg, 3.0)
+                    : GuiKitTheme.ensureContrast(theme.rowMuted, bg, hot ? 3.0 : 1.6);
+            KitSprites.drawMask(g, KitSprites.Icon.STAR.mask(), rowX + STAR_PAD, y + (ROW_H - 2 - 9) / 2, starCol);
+
             int nameCol = GuiKitTheme.ensureContrast(theme.rowText, bg, 5.5);
-            String name = font.plainSubstrByWidth(row.name().getString(), Math.max(12, rowW - 8 - reserved));
-            g.drawString(font, name, rowX + 4, y + 5, nameCol, false);
+            String name = font.plainSubstrByWidth(row.name().getString(), Math.max(12, rowW - NAME_X - 4 - reserved));
+            g.drawString(font, name, rowX + NAME_X, y + 5, nameCol, false);
         }
 
         g.disableScissor();
 
         if (shown.isEmpty()) {
-            Component none = Component.translatable(AttributeDialClient.entries().isEmpty() ? "foxstweaks.dial.waiting" : "foxstweaks.dial.none");
+            Component none = Component.translatable(AttributeDialClient.entries().isEmpty() ? "foxstweaks.dial.waiting"
+                    : AttributeDialPrefs.bookmarkedOnly() && !AttributeDialPrefs.hasBookmarks() ? "foxstweaks.dial.no_bookmarks"
+                    : "foxstweaks.dial.none");
             int msgCol = GuiKitTheme.ensureContrast(theme.rowMuted, theme.wellBg, 4.7);
             g.drawWordWrap(font, none, listX + 6, listTop + 8, listW - 12, msgCol);
         }
@@ -573,6 +616,12 @@ public class AttributeDialScreen extends Screen {
 
         int index = rowAt(mouseX, mouseY);
         if (index >= 0) {
+            if (mouseX < listX + 2 + NAME_X - 2) {
+                AttributeDialPrefs.toggleBookmark(shown.get(index).id());
+                applyFilter();
+                return true;
+            }
+
             selected = shown.get(index).id();
             pendingId = null;
             labelChips();
@@ -649,6 +698,16 @@ public class AttributeDialScreen extends Screen {
 
     public Button devFilterButton() {
         return filterButton;
+    }
+
+    public Button devBookmarkButton() {
+        return bookmarkButton;
+    }
+
+    /** Centre of a row's star, if the row is on screen. */
+    public double @Nullable [] devStarPoint(ResourceLocation id) {
+        double[] p = devRowPoint(id);
+        return p == null ? null : new double[] {listX + 2 + STAR_PAD + 4, p[1]};
     }
 
     public Button devResetButton() {

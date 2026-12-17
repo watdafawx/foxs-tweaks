@@ -15,6 +15,7 @@ import com.mojang.logging.LogUtils;
 
 import dev.watdafawx.foxstweaks.attribute.AttributeDial;
 import dev.watdafawx.foxstweaks.client.AttributeDialClient;
+import dev.watdafawx.foxstweaks.client.AttributeDialPrefs;
 import dev.watdafawx.foxstweaks.client.AttributeDialScreen;
 import dev.watdafawx.foxstweaks.client.FoxsTweaksKeys;
 import net.minecraft.client.KeyMapping;
@@ -217,11 +218,60 @@ public final class AttributeDialCheck {
         });
         STEPS.add(mc -> {
             shot("dial-6-from-inventory");
-            if (mc.screen instanceof AttributeDialScreen s)
-                s.onClose();
+            var s = dial(mc);
+            // Bookmarks: star two rows through the real click handler, filter to them, pick one, turn hide-unchanged on, close.
+            s.devSearch("");
+            s.devScrollTo(REACH);
+            var star = s.devStarPoint(REACH);
+            check("reach star is on screen", star != null, "scrolled out");
+            if (star != null)
+                click(s, star[0], star[1]);
+            s.devScrollTo(DAMAGE);
+            star = s.devStarPoint(DAMAGE);
+            check("damage star is on screen", star != null, "scrolled out");
+            if (star != null)
+                click(s, star[0], star[1]);
+            check("star click bookmarks reach", AttributeDialPrefs.isBookmarked(REACH), "not bookmarked");
+            check("star click bookmarks damage", AttributeDialPrefs.isBookmarked(DAMAGE), "not bookmarked");
+            click(s, s.devBookmarkButton().getX() + 5, s.devBookmarkButton().getY() + 5);
+            check("bookmarked-only lists exactly the starred rows", java.util.Set.copyOf(s.devShown()).equals(java.util.Set.of(REACH, DAMAGE)), s.devShown().toString());
+            var at = s.devRowPoint(DAMAGE);
+            check("damage row visible in bookmarked-only", at != null, "scrolled out");
+            if (at != null)
+                click(s, at[0], at[1]);
+            check("click selects damage", DAMAGE.equals(s.devSelected()), "selected " + s.devSelected());
+            click(s, s.devFilterButton().getX() + 5, s.devFilterButton().getY() + 5);
+            check("hide unchanged on is remembered in memory", AttributeDialPrefs.hideUnchanged(), "off");
+        });
+        STEPS.add(mc -> {
+            shot("dial-8-bookmarked-only"); // grabbed one step later: a shot shows the frame before the step ran
+            dial(mc).onClose();
         });
         STEPS.add(mc -> {
             check("closing returns to the inventory", mc.screen instanceof InventoryScreen, "screen " + mc.screen);
+            // A fresh screen, with the in-memory copy dropped so the values come back from the config.
+            AttributeDialPrefs.reload();
+            mc.setScreen(new AttributeDialScreen(null));
+        });
+        STEPS.add(mc -> {
+            shot("dial-9-reopened");
+            var s = dial(mc);
+            check("reopen: last attribute restored", DAMAGE.equals(s.devSelected()), "selected " + s.devSelected());
+            check("reopen: hide unchanged restored", AttributeDialPrefs.hideUnchanged(), "off");
+            check("reopen: bookmarked-only restored", AttributeDialPrefs.bookmarkedOnly(), "off");
+            check("reopen: bookmarks restored", AttributeDialPrefs.isBookmarked(REACH) && AttributeDialPrefs.isBookmarked(DAMAGE), "lost");
+            check("reopen: list is the bookmarked rows", java.util.Set.copyOf(s.devShown()).equals(java.util.Set.of(REACH, DAMAGE)), s.devShown().toString());
+            // Unstar everything and put the prefs back, so the dev game dir is left clean.
+            AttributeDialPrefs.toggleBookmark(REACH);
+            AttributeDialPrefs.toggleBookmark(DAMAGE);
+            AttributeDialPrefs.setBookmarkedOnly(false);
+            AttributeDialPrefs.setHideUnchanged(false);
+        });
+        STEPS.add(mc -> dial(mc).onClose());
+        STEPS.add(mc -> {
+            AttributeDialPrefs.reload();
+            check("cleanup saved: no bookmarks", !AttributeDialPrefs.hasBookmarks(), "still has bookmarks");
+            check("cleanup saved: filters off", !AttributeDialPrefs.hideUnchanged() && !AttributeDialPrefs.bookmarkedOnly(), "still on");
             finish(mc);
         });
         NeoForge.EVENT_BUS.addListener(AttributeDialCheck::onTick);
