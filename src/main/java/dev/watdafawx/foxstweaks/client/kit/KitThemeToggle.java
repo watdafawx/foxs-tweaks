@@ -56,7 +56,7 @@ public final class KitThemeToggle extends KitButton {
         int u = col * 12;
         int v = lightBg ? 12 : 0;
         int ix = getX() + (width - 12) / 2;
-        int iy = getY() + (height - 12) / 2 + yOff - 1;
+        int iy = getY() + (height - 12) / 2 + yOff;
         gg.blit(THEME_ICONS, ix, iy, u, v, 12, 12, 36, 24);
     }
 }

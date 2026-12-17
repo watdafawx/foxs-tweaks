@@ -24,6 +24,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
+import dev.watdafawx.foxstweaks.client.kit.PlainEditBox;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.MultiLineEditBox;
 import net.minecraft.client.gui.components.Tooltip;
@@ -157,7 +158,7 @@ public final class LootPanel extends WorkbenchPanel {
         formBottom = bottom - 18;
         followItem();
 
-        EditBox search = new EditBox(host.font(), left, top, leftW, 18, Component.literal("Search loot tables"));
+        EditBox search = new PlainEditBox(host.font(), left, top, leftW, 18, Component.literal("Search loot tables"));
         search.setMaxLength(100);
         search.setValue(query);
         search.setHint(Component.literal("search: cow, dungeon...").withStyle(ChatFormatting.DARK_GRAY));
@@ -510,7 +511,7 @@ public final class LootPanel extends WorkbenchPanel {
 
         String key = k + ".name";
         String value = LootModel.string(e, field);
-        EditBox box = new EditBox(host.font(), bx, y, end - bx, 14, Component.literal("Id"));
+        EditBox box = new PlainEditBox(host.font(), bx, y, end - bx, 14, Component.literal("Id"));
         box.setMaxLength(200);
         // The vanilla namespace is left off so long ids fit; it is put back when typed text is stored.
         box.setValue(LootModel.bare(value));
@@ -669,7 +670,7 @@ public final class LootPanel extends WorkbenchPanel {
     }
 
     private EditBox box(String key, int x, int y, int w, String value, String tip, Consumer<String> changed) {
-        EditBox box = new EditBox(host.font(), x, y, w, 14, Component.literal(key));
+        EditBox box = new PlainEditBox(host.font(), x, y, w, 14, Component.literal(key));
         box.setMaxLength(40);
         box.setValue(value);
         box.moveCursorToStart(false);

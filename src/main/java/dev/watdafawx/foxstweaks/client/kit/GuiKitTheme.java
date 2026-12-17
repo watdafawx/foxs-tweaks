@@ -389,6 +389,16 @@ public final class GuiKitTheme {
         return !active ? 1 : (hovered ? 0 : -1);
     }
 
+    /** Top y of a 7 px text line in a button of height {@code h} at {@code y}, centred on the lit surface of AE2's button for that state. */
+    public int buttonTextY(int y, int h, boolean active, boolean hovered) {
+        return y + (h - 7) / 2 + buttonTextYOffset(active, hovered);
+    }
+
+    /** Top y of a 7 px text line centred in a flat (unbevelled) box. */
+    public int centredTextY(int y, int h) {
+        return y + (h - 7) / 2;
+    }
+
     public void drawFieldBg(GuiGraphics gg, int x, int y, int w, int h, boolean editable, boolean focused) {
         switch (skin) {
             case AE2_TEXTURES -> {

@@ -5554,9 +5554,8 @@ public class DataWorkbenchScreen extends Screen {
                 g.fill(getX() + 2, railY, getX() + 2 + fillW, railY + 2, t.focusRing);
             }
             int color = !active ? t.btnDisabledText : (hov ? t.btnHoverText : t.btnText);
-            int yOff = t.buttonTextYOffset(active, hov);
             String msg = getMessage().getString();
-            g.drawString(font, msg, getX() + (width - font.width(msg)) / 2, getY() + (height - 8) / 2 - 1 + yOff, color, false);
+            g.drawString(font, msg, getX() + (width - font.width(msg)) / 2, t.buttonTextY(getY(), height, active, hov), color, false);
         }
 
         @Override

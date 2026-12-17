@@ -193,8 +193,7 @@ public final class HologramNearbyScreen extends Screen {
                     GuiKitTheme.ensureContrast(0xFFA2EEFF, fbg, 6.5));
         } else {
             t.drawButtonBg(g, fx, fy, 74, 16, true, overFilter);
-            int yOff = t.buttonTextYOffset(true, overFilter);
-            HologramUi.drawCentered(g, this.font, "Nearby 32m", fx + 37, fy + 4 + yOff,
+            HologramUi.drawCentered(g, this.font, "Nearby 32m", fx + 37, t.buttonTextY(fy, 16, true, overFilter),
                     overFilter ? t.btnHoverText : t.btnText);
         }
 
@@ -290,7 +289,7 @@ public final class HologramNearbyScreen extends Screen {
                 boolean overCopy = hover && mx >= copyX && mx < copyX + copyW && my >= btnY && my < btnY + btnH;
                 t.drawButtonBg(g, copyX, btnY, copyW, btnH, true, overCopy);
                 HologramUi.drawCentered(g, this.font, "Copy", copyX + copyW / 2,
-                        btnY + 4 + t.buttonTextYOffset(true, overCopy), overCopy ? t.btnHoverText : t.btnText);
+                        t.buttonTextY(btnY, btnH, true, overCopy), overCopy ? t.btnHoverText : t.btnText);
 
                 // Attach / Detach button (Shift+click attaches to nearest Create contraption)
                 boolean overAtt = hover && mx >= attX && mx < attX + attW && my >= btnY && my < btnY + btnH;
@@ -304,7 +303,7 @@ public final class HologramNearbyScreen extends Screen {
                 } else {
                     t.drawButtonBg(g, attX, btnY, attW, btnH, true, overAtt);
                     HologramUi.drawCentered(g, this.font, "Attach", attX + attW / 2,
-                            btnY + 4 + t.buttonTextYOffset(true, overAtt), overAtt ? t.btnHoverText : t.btnText);
+                            t.buttonTextY(btnY, btnH, true, overAtt), overAtt ? t.btnHoverText : t.btnText);
                 }
 
                 // Delete button (2-click confirm)

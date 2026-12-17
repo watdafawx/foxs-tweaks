@@ -16,6 +16,7 @@ import dev.watdafawx.foxstweaks.client.WorkbenchUi;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import dev.watdafawx.foxstweaks.client.kit.PlainEditBox;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -137,7 +138,7 @@ public final class RecipeTemplateScreen extends StudioScreen {
         sx = lx + lw + 8;
         sw = width - 8 - sx;
         int modW = Math.min(110, lw / 2);
-        EditBox search = new EditBox(font, lx, 18, lw - modW - 2, 16, Component.literal("Search"));
+        EditBox search = new PlainEditBox(font, lx, 18, lw - modW - 2, 16, Component.literal("Search"));
         search.setMaxLength(100);
         search.setValue(query);
         search.setHint(Component.literal("search recipe types").withStyle(ChatFormatting.DARK_GRAY));

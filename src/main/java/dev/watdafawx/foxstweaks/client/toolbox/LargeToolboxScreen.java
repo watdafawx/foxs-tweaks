@@ -258,8 +258,7 @@ public class LargeToolboxScreen extends AbstractContainerScreen<LargeToolboxMenu
     private void drawKitTextBtn(GuiGraphics g, int x, int y, boolean hovered, String text) {
         theme.drawButtonBg(g, x, y, 18, 18, true, hovered);
         int col = hovered ? theme.btnHoverText : theme.btnText;
-        int yOff = theme.buttonTextYOffset(true, hovered);
-        g.drawString(font, text, x + (18 - font.width(text)) / 2, y + 5 + yOff, col, false);
+        g.drawString(font, text, x + (18 - font.width(text)) / 2, theme.buttonTextY(y, 18, true, hovered), col, false);
     }
 
     private void buttons(GuiGraphics g, int mx, int my) {

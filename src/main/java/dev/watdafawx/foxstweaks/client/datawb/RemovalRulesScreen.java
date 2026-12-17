@@ -13,6 +13,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import dev.watdafawx.foxstweaks.client.kit.PlainEditBox;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -118,7 +119,7 @@ public final class RemovalRulesScreen extends StudioScreen {
             rebuildWidgets();
         });
         x += kw + 2;
-        EditBox box = new EditBox(font, x, 18, width - 8 - x - pw - vw - 4, 16, Component.literal("Rule value"));
+        EditBox box = new PlainEditBox(font, x, 18, width - 8 - x - pw - vw - 4, 16, Component.literal("Rule value"));
         box.setMaxLength(200);
         box.setValue(value);
         box.setHint(Component.literal(HINTS[kind]).withStyle(ChatFormatting.DARK_GRAY));

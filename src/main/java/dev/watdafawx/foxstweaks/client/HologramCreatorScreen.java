@@ -23,6 +23,7 @@ import dev.watdafawx.foxstweaks.hologram.HologramTimeline;
 import dev.watdafawx.foxstweaks.hologram.HologramTimelineEval;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import dev.watdafawx.foxstweaks.client.kit.PlainEditBox;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.texture.DynamicTexture;
@@ -506,25 +507,25 @@ public final class HologramCreatorScreen extends Screen {
         this.panelBottom = this.height - 8;
         this.panelTop = 26;
 
-        this.hexBox = new EditBox(this.font, 0, 0, 50, 10, Component.literal("hex"));
+        this.hexBox = new PlainEditBox(this.font, 0, 0, 50, 10, Component.literal("hex"));
         this.hexBox.setBordered(false);
         this.hexBox.setMaxLength(7);
         this.hexBox.setTextColor(TEXT);
         this.hexBox.visible = false;
         addRenderableWidget(this.hexBox);
-        this.textBox = new EditBox(this.font, 0, 0, 50, 10, Component.literal("text"));
+        this.textBox = new PlainEditBox(this.font, 0, 0, 50, 10, Component.literal("text"));
         this.textBox.setBordered(false);
         this.textBox.setMaxLength(HologramText.MAX_TEXT);
         this.textBox.setTextColor(TEXT);
         this.textBox.visible = false;
         addRenderableWidget(this.textBox);
-        this.groupBox = new EditBox(this.font, 0, 0, 50, 10, Component.literal("group name"));
+        this.groupBox = new PlainEditBox(this.font, 0, 0, 50, 10, Component.literal("group name"));
         this.groupBox.setBordered(false);
         this.groupBox.setMaxLength(32);
         this.groupBox.setTextColor(TEXT);
         this.groupBox.visible = false;
         addRenderableWidget(this.groupBox);
-        this.fontSearch = new EditBox(this.font, 0, 0, 50, 10, Component.literal("font search"));
+        this.fontSearch = new PlainEditBox(this.font, 0, 0, 50, 10, Component.literal("font search"));
         this.fontSearch.setBordered(false);
         this.fontSearch.setMaxLength(40);
         this.fontSearch.setTextColor(TEXT);
@@ -532,7 +533,7 @@ public final class HologramCreatorScreen extends Screen {
         this.fontSearch.visible = false;
         this.fontSearch.setResponder(q -> this.sideScroll = 0);
         addRenderableWidget(this.fontSearch);
-        this.lookSearch = new EditBox(this.font, 0, 0, 50, 10, Component.literal("style search"));
+        this.lookSearch = new PlainEditBox(this.font, 0, 0, 50, 10, Component.literal("style search"));
         this.lookSearch.setBordered(false);
         this.lookSearch.setMaxLength(40);
         this.lookSearch.setTextColor(TEXT);
@@ -540,7 +541,7 @@ public final class HologramCreatorScreen extends Screen {
         this.lookSearch.visible = false;
         this.lookSearch.setResponder(q -> this.sideScroll = 0);
         addRenderableWidget(this.lookSearch);
-        this.fxSearch = new EditBox(this.font, 0, 0, 50, 10, Component.literal("screen effect search"));
+        this.fxSearch = new PlainEditBox(this.font, 0, 0, 50, 10, Component.literal("screen effect search"));
         this.fxSearch.setBordered(false);
         this.fxSearch.setMaxLength(40);
         this.fxSearch.setTextColor(TEXT);
@@ -549,7 +550,7 @@ public final class HologramCreatorScreen extends Screen {
         this.fxSearch.setResponder(q -> this.fxScroll = 0);
         addRenderableWidget(this.fxSearch);
         this.fxPickerOpen = false;
-        this.numberBox =new EditBox(this.font, 0, 0, 50, 10, Component.literal("number"));
+        this.numberBox = new PlainEditBox(this.font, 0, 0, 50, 10, Component.literal("number"));
         this.numberBox.setBordered(false);
         this.numberBox.setMaxLength(14);
         this.numberBox.setTextColor(TEXT);
@@ -10892,7 +10893,7 @@ public final class HologramCreatorScreen extends Screen {
 
     private EditBox tlEnsureBox() {
         if (this.tlBox == null) {
-            this.tlBox = new EditBox(this.font, 0, 0, 60, 10, Component.literal("timeline value"));
+            this.tlBox = new PlainEditBox(this.font, 0, 0, 60, 10, Component.literal("timeline value"));
             this.tlBox.setBordered(false);
             this.tlBox.setMaxLength(12);
             this.tlBox.setTextColor(TEXT);

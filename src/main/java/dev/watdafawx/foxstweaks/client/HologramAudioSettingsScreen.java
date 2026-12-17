@@ -118,12 +118,12 @@ public final class HologramAudioSettingsScreen extends Screen {
         // System audio toggle button with backlit ON/OFF pill
         boolean sysHot = inside(mx, my, x, y, iw, 15);
         t.drawButtonBg(g, x, y, iw, 15, true, sysHot);
-        int sysYOff = t.buttonTextYOffset(true, sysHot);
+        int sysTextY = t.buttonTextY(y, 15, true, sysHot);
         int pillW = 28;
-        int pillX = x + iw - pillW - 3;
+        int pillX = x + iw - pillW - 6; // same inset as the label on the left
         int labelFg = sysHot ? t.btnHoverText : t.btnText;
-        g.drawString(this.font, "System audio", x + 6, y + 3 + sysYOff, labelFg, false);
-        t.drawPill(g, this.font, pillX, y + 2, pillW, 11, Component.literal(on ? "ON" : "OFF"),
+        g.drawString(this.font, "System audio", x + 6, sysTextY, labelFg, false);
+        t.drawPill(g, this.font, pillX, sysTextY - 2, pillW, 11, Component.literal(on ? "ON" : "OFF"),
                 on ? GuiKitTheme.PILL_ON : GuiKitTheme.PILL_OFF);
         this.hits.add(new Hit(x, y, iw, 15, "system", () -> {
             AudioPrefs.setSystemEnabled(!AudioPrefs.systemEnabled());
@@ -198,8 +198,7 @@ public final class HologramAudioSettingsScreen extends Screen {
         int bg = hot ? t.btnHoverBg : t.btnBg;
         int fg = (color == t.btnText) ? (hot ? t.btnHoverText : t.btnText)
                 : GuiKitTheme.ensureContrast(color, bg, 4.8);
-        int yOff = t.buttonTextYOffset(true, hot);
-        HologramUi.drawCentered(g, this.font, text, x + w / 2, y + (h - 8) / 2 + yOff, fg);
+        HologramUi.drawCentered(g, this.font, text, x + w / 2, t.buttonTextY(y, h, true, hot), fg);
         this.hits.add(new Hit(x, y, w, h, key, click));
     }
 

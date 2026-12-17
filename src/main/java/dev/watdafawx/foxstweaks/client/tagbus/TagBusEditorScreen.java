@@ -1284,10 +1284,10 @@ public final class TagBusEditorScreen extends Screen {
             int btnBg = over ? theme.btnHoverBg : theme.btnBg;
             int lblCol = over ? theme.btnHoverText : theme.btnText;
             int stateColor = GuiKitTheme.ensureContrast(rawStateCol, btnBg, 4.7);
-            int yOff = theme.buttonTextYOffset(true, over);
-            g.drawString(font, label, x + 6, tabsY + 4 + yOff, lblCol, false);
-            g.fill(x + 8 + font.width(label), tabsY + 6 + yOff, x + 12 + font.width(label), tabsY + 10 + yOff, 0xFF000000 | rawStateCol);
-            g.drawString(font, state, x + 16 + font.width(label), tabsY + 4 + yOff, stateColor, false);
+            int ty = theme.buttonTextY(tabsY, 16, true, over);
+            g.drawString(font, label, x + 6, ty, lblCol, false);
+            g.fill(x + 8 + font.width(label), ty + 2, x + 12 + font.width(label), ty + 6, 0xFF000000 | rawStateCol);
+            g.drawString(font, state, x + 16 + font.width(label), ty, stateColor, false);
 
             if (over)
                 pendingTip = new Tip().title(label, WorkbenchUi.TITLE).note(tr(listKey(i) + ".tip"), 0xFFFFFF)
@@ -1910,8 +1910,7 @@ public final class TagBusEditorScreen extends Screen {
         boolean over = enabled && mx >= x && mx < x + w && my >= y && my < y + 18;
         theme.drawButtonBg(g, x, y, w, 18, enabled, over);
         int col = !enabled ? theme.btnDisabledText : (over ? theme.btnHoverText : theme.btnText);
-        int yOff = theme.buttonTextYOffset(enabled, over);
-        g.drawString(font, label, x + (w - font.width(label)) / 2, y + 5 + yOff, col, false);
+        g.drawString(font, label, x + (w - font.width(label)) / 2, theme.buttonTextY(y, 18, enabled, over), col, false);
     }
 
     private boolean pickerClick(double mx, double my, int button) {

@@ -89,6 +89,7 @@
     "DhFlowDirectionMixin",
     "DhUnchangedChunkMixin",
     "EditBoxSearchAssistMixin",
+    "EditBoxNoShadowMixin",
     "EmiCraftablesScanMixin",
     "EmiSlimItemStackMixin",
     "EmiSlimListIngredientMixin",

@@ -397,8 +397,7 @@ public final class HologramAudioScreen extends Screen {
         int bg = hot ? t.btnHoverBg : t.btnBg;
         int fg = (color == t.btnText) ? (hot ? t.btnHoverText : t.btnText)
                 : GuiKitTheme.ensureContrast(color, bg, 4.8);
-        int yOff = t.buttonTextYOffset(true, hot);
-        HologramUi.drawCentered(g, this.font, text, x + w / 2, y + (h - 8) / 2 + yOff, fg);
+        HologramUi.drawCentered(g, this.font, text, x + w / 2, t.buttonTextY(y, h, true, hot), fg);
         this.hits.add(new Hit(x, y, w, h, key, click, null));
     }
 

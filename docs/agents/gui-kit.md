@@ -77,3 +77,12 @@ All of these are read from `ae2:*` by whichever pack is active, only when `GuiKi
 - **Button rail**: GUI sprite `ae2:vertical_buttons_bg` (21x26, nine-slice border top 2, bottom 4, left/right 0). It is framed on top, left and bottom and **open on its right**, so it goes against the LEFT edge of a panel (width = button + 6, buttons 3 px in); on a right edge it shows its open side outward.
 - **Tabs** are not a component: use `KitButton.setSelected(true)` (accent underline).
 - Not worth copying: `extra_panels.png` (inset panel and 3x3 grid panel) and `pattern_modes.png`; `drawInsetFrame` and `drawPanel` already cover them.
+
+### 7. Fix it in one place (what every screen must call)
+
+Layout facts live in the kit, not in screens, so changing one spot changes every screen:
+- **Button text position**: `theme.buttonTextY(y, h, active, hovered)` (never `y + 5 + ...` or `(h - 8) / 2`). It is centred on the *lit surface* of AE2's button for that state (resting, hovered, disabled differ by 1 px each). `theme.centredTextY(y, h)` for flat, unbevelled boxes. `buttonTextYOffset` is the single source both use.
+- **Text fields**: `KitEditBox` (AE2 field look) or `PlainEditBox` (vanilla field a screen paints its own background for). Plain `new EditBox(...)` draws its text with a drop shadow; `EditBoxNoShadowMixin` strips that for `PlainEditBox` only.
+- **Centred text**: `HologramUi.drawCentered` or `drawString(..., false)`. `drawCenteredString` and the 5-argument `drawString` always shadow. `uv run python scripts/lint-gui-text.py` fails on any of those outside its allow list (add a file there only with a reason: light text on a fixed dark surface, world overlays, other mods' screens).
+- **Insets and corners**: `drawInsetFrame`, `drawPanel`, `drawButtonBg`, `drawSlot`, `drawButtonRail` in `GuiKitTheme` / `KitSprites`.
+- A screen that drew its own button label with a hand-tuned offset must be moved onto `buttonTextY`, otherwise it will not follow a change to the kit.

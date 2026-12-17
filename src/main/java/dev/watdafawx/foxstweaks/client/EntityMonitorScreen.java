@@ -1313,8 +1313,7 @@ public class EntityMonitorScreen extends Screen {
                 g.renderOutline(t.x, t.y, t.w, t.h, barCol);
             }
             int txtCol = over ? theme.btnHoverText : theme.btnText;
-            int yOff = theme.buttonTextYOffset(true, over);
-            drawCentered(g, fit(t.label, t.w - 4), t.x + t.w / 2, t.y + (t.h - 7) / 2 + yOff, txtCol);
+            drawCentered(g, fit(t.label, t.w - 4), t.x + t.w / 2, theme.buttonTextY(t.y, t.h, true, over), txtCol);
         }
 
         // Clear highlights pill (visible only when a highlight is active)
@@ -1349,11 +1348,11 @@ public class EntityMonitorScreen extends Screen {
             boolean overL = dimCanLeft && mouseX >= dimLeftX && mouseX < dimLeftX + 12 && mouseY >= dimBarY && mouseY < dimBarY + 16;
             boolean overR = dimCanRight && mouseX >= dimRightX && mouseX < dimRightX + 12 && mouseY >= dimBarY && mouseY < dimBarY + 16;
             theme.drawButtonBg(g, dimLeftX, dimBarY, 12, 16, dimCanLeft, overL);
-            drawCentered(g, "<", dimLeftX + 6, dimBarY + 4 + theme.buttonTextYOffset(dimCanLeft, overL),
+            drawCentered(g, "<", dimLeftX + 6, theme.buttonTextY(dimBarY, 16, dimCanLeft, overL),
                     dimCanLeft ? (overL ? theme.btnHoverText : theme.btnText) : theme.btnDisabledText);
 
             theme.drawButtonBg(g, dimRightX, dimBarY, 12, 16, dimCanRight, overR);
-            drawCentered(g, ">", dimRightX + 6, dimBarY + 4 + theme.buttonTextYOffset(dimCanRight, overR),
+            drawCentered(g, ">", dimRightX + 6, theme.buttonTextY(dimBarY, 16, dimCanRight, overR),
                     dimCanRight ? (overR ? theme.btnHoverText : theme.btnText) : theme.btnDisabledText);
         }
 
@@ -1970,7 +1969,7 @@ public class EntityMonitorScreen extends Screen {
         boolean overConfirm = mouseX >= popConfirmX && mouseX < popConfirmX + popConfirmW && mouseY >= popConfirmY && mouseY < popConfirmY + popConfirmH;
 
         theme.drawButtonBg(g, popCancelX, popCancelY, popCancelW, popCancelH, true, overCancel);
-        drawCentered(g, "Cancel", popCancelX + popCancelW / 2, popCancelY + 5 + theme.buttonTextYOffset(true, overCancel),
+        drawCentered(g, "Cancel", popCancelX + popCancelW / 2, theme.buttonTextY(popCancelY, popCancelH, true, overCancel),
                 overCancel ? theme.btnHoverText : theme.btnText);
 
         GuiKitTheme.PillColors danger = GuiKitTheme.PillColors.of(overConfirm ? 0xFF8C1C1C : 0xFF6B1414, 0xFFFF8888, 0xFFFFFFFF, 6.5);

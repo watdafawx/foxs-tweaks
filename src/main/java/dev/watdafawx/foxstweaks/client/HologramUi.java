@@ -148,7 +148,7 @@ final class HologramUi {
             yOff = t.buttonTextYOffset(enabled, hover);
         }
         String text = ellipsize(font, label, w - 4);
-        g.drawString(font, text, x + (w - font.width(text)) / 2, y + (h - 8) / 2 + yOff, color, false);
+        g.drawString(font, text, x + (w - font.width(text)) / 2, t.centredTextY(y, h) + yOff, color, false);
         Hit hit = new Hit(x, y, w, h);
         if (enabled)
             hit.click = onClick;
@@ -174,7 +174,7 @@ final class HologramUi {
             yOff = t.buttonTextYOffset(enabled, hover);
         }
         String text = ellipsize(font, label, w - 4);
-        g.drawString(font, text, x + (w - font.width(text)) / 2, y + (h - 8) / 2 + yOff, color, false);
+        g.drawString(font, text, x + (w - font.width(text)) / 2, t.centredTextY(y, h) + yOff, color, false);
         Hit hit = new Hit(x, y, w, h);
         if (enabled)
             hit.click = onClick;
@@ -206,7 +206,7 @@ final class HologramUi {
             color = GuiKitTheme.ensureContrast(0xFFFFFFFF, bg, 6.0);
         }
         String text = ellipsize(font, label, w - 4);
-        g.drawString(font, text, x + (w - font.width(text)) / 2, y + (h - 8) / 2 + yOff, color, false);
+        g.drawString(font, text, x + (w - font.width(text)) / 2, t.centredTextY(y, h) + yOff, color, false);
         Hit hit = new Hit(x, y, w, h);
         if (enabled)
             hit.click = onClick;

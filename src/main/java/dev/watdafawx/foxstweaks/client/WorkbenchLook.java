@@ -188,9 +188,8 @@ public enum WorkbenchLook {
             if (b.active && styled != null)
                 color = GuiKitTheme.ensureContrast(0xFF000000 | styled.getValue(), bg, 4.8);
 
-            int yOff = t.buttonTextYOffset(b.active, hovered);
             int tx = b.getX() + (b.getWidth() - font.width(s)) / 2;
-            int ty = b.getY() + (b.getHeight() - 8) / 2 + yOff;
+            int ty = t.buttonTextY(b.getY(), b.getHeight(), b.active, hovered);
             g.drawString(font, s, tx, ty, color, false);
             return;
         }

@@ -16,6 +16,7 @@ import dev.watdafawx.foxstweaks.hologram.model.jar.JarImporter;
 import dev.watdafawx.foxstweaks.hologram.HologramNetwork;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import dev.watdafawx.foxstweaks.client.kit.KitEditBox;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -116,8 +117,8 @@ public final class HologramAssetScreen extends Screen {
     private double dragStartX, dragStartY;
     private boolean dragging;
 
-    private EditBox source;
-    private EditBox search;
+    private KitEditBox source;
+    private KitEditBox search;
     private String pendingDelete = "";
     private boolean canUpload = true;
     private boolean loading = true;
@@ -204,7 +205,7 @@ public final class HologramAssetScreen extends Screen {
         int footerButtonsW = 42 + 3 + 34 + 3 + 48; // Stream + Trim + Upload
         int sourceW = Math.max(60, w - 16 - footerButtonsW - 4);
         String keep = this.source == null ? "" : this.source.getValue();
-        this.source = new EditBox(this.font, this.px0 + 8, this.py1 - 36, sourceW, 14, Component.literal("Path or address"));
+        this.source = new KitEditBox(HologramUi::theme, this.font, this.px0 + 8, this.py1 - 36, sourceW, 14, Component.literal("Path or address"));
         this.source.setMaxLength(1024);
         this.source.setHint(Component.literal(this.creatingFolder ? "Folder name (Enter to create)" : "File path or http(s) address"));
         this.source.setValue(keep);
@@ -214,7 +215,7 @@ public final class HologramAssetScreen extends Screen {
         int rightReserve = 42 + 4 + 14 + 4; // action button + close button
         int searchW = Math.max(50, this.px1 - 8 - rightReserve - searchX);
         String keepSearch = this.search == null ? "" : this.search.getValue();
-        this.search = new EditBox(this.font, searchX, this.py0 + 5, searchW, 14, Component.literal("Search"));
+        this.search = new KitEditBox(HologramUi::theme, this.font, searchX, this.py0 + 5, searchW, 14, Component.literal("Search"));
         this.search.setMaxLength(64);
         this.search.setHint(Component.literal("Search"));
         this.search.setValue(keepSearch);
@@ -1096,7 +1097,7 @@ public final class HologramAssetScreen extends Screen {
             boolean hov = mx >= rx && mx < rx + 42 && my >= headerY && my < headerY + 14;
             g.fill(rx, headerY, rx + 42, headerY + 14, hov ? HologramUi.DANGER_ARMED : HologramUi.DANGER_BG);
             HologramUi.outline(g, rx, headerY, 42, 14, HologramUi.DANGER_BORDER);
-            g.drawCenteredString(this.font, rightLbl, rx + 21, headerY + 3, HologramUi.TEXT);
+            HologramUi.drawCentered(g, this.font, rightLbl, rx + 21, headerY + 3, HologramUi.TEXT);
             HologramUi.Hit h = new HologramUi.Hit(rx, headerY, 42, 14);
             h.click = this::startImportAllPack;
             h.tooltip = "Stop importing pack";
@@ -1181,24 +1182,24 @@ public final class HologramAssetScreen extends Screen {
         int emptyY = this.gridTop + Math.min(30, Math.max(12, (this.gridBottom - this.gridTop) / 3));
         if (this.jar != null) {
             if (jarEntries().isEmpty())
-                g.drawCenteredString(this.font, "Nothing matches that search.", midX, emptyY, HologramUi.MUTED);
+                HologramUi.drawCentered(g, this.font, "Nothing matches that search.", midX, emptyY, HologramUi.MUTED);
         } else if (this.activePack != null) {
             if (visiblePackEntries().isEmpty())
-                g.drawCenteredString(this.font, "No models in pack match that search.", midX, emptyY, HologramUi.MUTED);
+                HologramUi.drawCentered(g, this.font, "No models in pack match that search.", midX, emptyY, HologramUi.MUTED);
         } else if (this.activeTab == 0) {
             if (!this.assets.isEmpty() && worldGridItems().isEmpty() && !this.loading) {
-                g.drawCenteredString(this.font, "Nothing matches that search.", midX, emptyY, HologramUi.MUTED);
+                HologramUi.drawCentered(g, this.font, "Nothing matches that search.", midX, emptyY, HologramUi.MUTED);
             }
             if (this.assets.isEmpty() && EMPTY_FOLDERS.isEmpty() && !this.loading) {
-                g.drawCenteredString(this.font, HologramUi.ellipsize(this.font,
+                HologramUi.drawCentered(g, this.font, HologramUi.ellipsize(this.font,
                         "Nothing here yet. Drop a file, .zip pack, or paste a URL.", pw - 20), midX, emptyY, HologramUi.MUTED);
-                g.drawCenteredString(this.font, HologramUi.ellipsize(this.font,
+                HologramUi.drawCentered(g, this.font, HologramUi.ellipsize(this.font,
                         "Or switch to Images / GIFs / 3D above.", pw - 20), midX, emptyY + 12, HologramUi.FAINT);
             }
         } else if (this.onlineLoading) {
-            g.drawCenteredString(this.font, "Searching public CDN...", midX, emptyY, HologramUi.MUTED);
+            HologramUi.drawCentered(g, this.font, "Searching public CDN...", midX, emptyY, HologramUi.MUTED);
         } else if (this.onlineResults.isEmpty()) {
-            g.drawCenteredString(this.font, "Type a keyword above and press Enter or Go.", midX, emptyY, HologramUi.MUTED);
+            HologramUi.drawCentered(g, this.font, "Type a keyword above and press Enter or Go.", midX, emptyY, HologramUi.MUTED);
         }
 
         // Scrollbar
@@ -1333,7 +1334,7 @@ public final class HologramAssetScreen extends Screen {
                 dropHighlight ? 0xFF243B4E : hover ? HologramUi.SURFACE_HOT : HologramUi.SURFACE);
         HologramUi.outline(g, x, y, this.cell, this.cell,
                 dropHighlight ? HologramUi.GOOD : hover ? HologramUi.ACCENT : 0x20FFFFFF);
-        g.drawCenteredString(this.font, "..", x + this.cell / 2, y + this.cell / 2 - 4, HologramUi.ACCENT);
+        HologramUi.drawCentered(g, this.font, "..", x + this.cell / 2, y + this.cell / 2 - 4, HologramUi.ACCENT);
         g.drawString(this.font, "Back", x, y + this.cell + 2, HologramUi.TEXT, false);
         g.drawString(this.font, this.dragging ? "Drop->root" : "to root", x, y + this.cell + 11, HologramUi.FAINT, false);
     }
@@ -1352,7 +1353,7 @@ public final class HologramAssetScreen extends Screen {
             if (tex != null) {
                 g.blit(tex, x + 2, y + 2, this.cell - 4, this.cell - 4, 0.0F, 0.0F, 96, 96, 96, 96);
             } else {
-                g.drawCenteredString(this.font, "3D", x + this.cell / 2, y + this.cell / 2 - 4, HologramUi.ACCENT);
+                HologramUi.drawCentered(g, this.font, "3D", x + this.cell / 2, y + this.cell / 2 - 4, HologramUi.ACCENT);
             }
             g.fill(x + 2, y + 2, x + 16, y + 12, 0xC00D1117);
             g.drawString(this.font, "3D", x + 4, y + 3, HologramUi.ACCENT, false);
@@ -1362,7 +1363,7 @@ public final class HologramAssetScreen extends Screen {
             int h = Math.max(1, (int) Math.round(a.height() * s));
             g.blit(tex, x + (this.cell - w) / 2, y + (this.cell - h) / 2, w, h, 0.0F, 0.0F, a.width(), a.height(), a.width(), a.height());
         } else {
-            g.drawCenteredString(this.font, "…", x + this.cell / 2, y + this.cell / 2 - 4, HologramUi.FAINT);
+            HologramUi.drawCentered(g, this.font, "…", x + this.cell / 2, y + this.cell / 2 - 4, HologramUi.FAINT);
         }
 
         if (armed) {
@@ -1399,7 +1400,7 @@ public final class HologramAssetScreen extends Screen {
         if (tex != null) {
             g.blit(tex, x + 2, y + 2, this.cell - 4, this.cell - 4, 0.0F, 0.0F, 128, 128, 128, 128);
         } else {
-            g.drawCenteredString(this.font, r.kind() == HologramAssetSearch.Kind.MODEL ? "3D" : "…",
+            HologramUi.drawCentered(g, this.font, r.kind() == HologramAssetSearch.Kind.MODEL ? "3D" : "…",
                     x + this.cell / 2, y + this.cell / 2 - 4,
                     r.kind() == HologramAssetSearch.Kind.MODEL ? HologramUi.ACCENT : HologramUi.FAINT);
         }
@@ -1417,7 +1418,7 @@ public final class HologramAssetScreen extends Screen {
     private void drawPackTile(GuiGraphics g, HologramPackZip.Entry e, int x, int y, boolean hover) {
         g.fill(x, y, x + this.cell, y + this.cell, hover ? HologramUi.SURFACE_HOT : HologramUi.SURFACE);
         HologramUi.outline(g, x, y, this.cell, this.cell, hover ? HologramUi.ACCENT : 0x20FFFFFF);
-        g.drawCenteredString(this.font, "3D", x + this.cell / 2, y + this.cell / 2 - 4, HologramUi.ACCENT);
+        HologramUi.drawCentered(g, this.font, "3D", x + this.cell / 2, y + this.cell / 2 - 4, HologramUi.ACCENT);
         String badge = e.format().label;
         drawBadge(g, x + this.cell - 2, y + 2, badge, 0xC00D1117, HologramUi.ACCENT);
         g.drawString(this.font, HologramUi.ellipsize(this.font, e.name(), this.cell),

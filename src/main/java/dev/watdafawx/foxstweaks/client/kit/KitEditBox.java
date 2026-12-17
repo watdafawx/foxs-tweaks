@@ -34,6 +34,13 @@ public class KitEditBox extends EditBox {
         applyTheme(themeSupplier.get());
     }
 
+    /** Vanilla hints (setHint) show as the placeholder, so screens can swap an EditBox for this without touching their hint calls. */
+    @Override
+    public void setHint(Component hint) {
+        super.setHint(hint);
+        this.placeholder = hint;
+    }
+
     public KitEditBox setPlaceholder(@Nullable Component placeholder) {
         this.placeholder = placeholder;
         return this;
