@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.136.0
+
+- **One look for the mod's screens.** Attribute Dial, Mob & Chunk Loader, the enchant/affix toggle overlay, the Terrain Flattener and Biome Changer wands, Tick Monitor, FPS report and its overlay, Large Toolbox, Tag bus editor, Data Workbench (all tabs) and Recipe Studio, and the Hologram screens (the small ones, the editor, the Creator and the block picker) now use the Spawn Ward's Applied Energistics 2 look: AE2's own textures (and the AE2 Dark Mode pack) when AE2 is installed, an original light or dark skin when it is not. Each has the light/dark button and its own scale setting; the Creator has Editor > Theme. Text is checked for readable contrast against the surface it sits on. The Creator's toolbar, side rail and thin lines follow the theme in light mode too.
+- **Draggable scrollbars.** The lists in the Attribute Dial, Biome Changer and FPS report now have an AE2-style scrollbar you can drag or click; other lists get a raised thumb. Recipe Studio's grid slots use the same slot look.
+- **Shared GUI kit.** New switch, tick box, scrollbar, handle slider, icon button, slot and button rail pieces for building further screens, documented in `docs/agents/gui-kit.md`. Developer-only showcase and checks (`runGuiKitPreview`, `runKitAe2Shot`); nothing to configure.
+- Known: the Hologram Creator dev check has 4 failures that were already there before this change (start cards and the Picture card); they do not affect play.
+
 ## 1.135.0
 
 - **Rain Shield: a block that stops rain over an area you choose.** Right-click it (same screen as the Spawn Ward: corners, Pick, height, radius, who may edit, area shown in the world) and rain and snow stop inside the box: none is drawn or heard, nothing gets wet, crops are not watered, cauldrons do not fill and no snow or ice forms. Inside the box the sky and fog clear too. A second switch, "Stop lightning", decides whether thunderstorm lightning may still strike inside (off by default). The box is cyan (rain), violet (rain and lightning) or yellow (lightning only). Needs no other mod. Recipe: 3 phantom membrane, 2 lightning rods, a heart of the sea, 3 obsidian. Range limit: `rainShieldMaxRange` (server config, 512 by default). Known limits: a lightning rod outside the box can still draw a bolt, and the sky only clears while you are inside the box.
