@@ -65,7 +65,12 @@ public final class KitSprites {
         // u < 0: AE2 has no such cell (its sheet has no tick mark), so the mask is used on every skin.
         if (theme.skin == GuiKitTheme.Skin.AE2_TEXTURES && icon.u >= 0) {
             // AE2 draws its glyphs about 1 px low inside the cell (measured: arrows sit +1.0 px below the button face centre), so lift them 1 px.
-            gg.blit(STATES, x, y - 1, 16, 16, icon.u, icon.v, 16, 16, 256, 256);
+            // The padlock cells carry stray near-transparent pixels on their left edge (AE2's own sheet; they show as dots on a dark button),
+            // so only the columns the padlock itself uses are drawn.
+            boolean lock = icon == Icon.LOCKED || icon == Icon.UNLOCKED;
+            int cx = lock ? 4 : 0;
+            int cw = lock ? 8 : 16;
+            gg.blit(STATES, x + cx, y - 1, cw, 16, icon.u + cx, icon.v, cw, 16, 256, 256);
             return;
         }
         drawMask(gg, icon.mask, x + (16 - icon.mask[0].length()) / 2, y + (16 - icon.mask.length) / 2, color);
@@ -100,17 +105,20 @@ public final class KitSprites {
     }
 
     /**
-     * The backing strip behind a column of icon buttons (AE2's {@code vertical_buttons_bg}, which nine-slices with a
-     * 2 px top and 4 px bottom edge). Any width works; it is meant to sit flush against a panel's side.
+     * The backing strip behind a column of icon buttons (AE2's {@code vertical_buttons_bg}, nine-sliced with a 2 px top and 4 px
+     * bottom edge). It is framed on top, left and bottom and open on its RIGHT, so it belongs against the LEFT edge of a panel (as in
+     * AE2); on a panel's right edge it would show its open side outward. Use a width of the button size + 6 and buttons 3 px in.
      */
     public static void drawButtonRail(GuiGraphics gg, GuiKitTheme theme, int x, int y, int w, int h) {
         if (theme.skin == GuiKitTheme.Skin.AE2_TEXTURES) {
             gg.blitSprite(BUTTON_RAIL, x, y, w, h);
             return;
         }
+        // Framed on top, left and bottom; the right edge is left open to meet the panel.
         gg.fill(x, y, x + w, y + h, theme.dark ? 0xFF0E1016 : 0xFF3C3E50);
-        gg.fill(x + 1, y + 1, x + w - 1, y + h - 1, theme.panelBg);
-        gg.fill(x + 1, y + 1, x + w - 1, y + 2, theme.dividerLight);
-        gg.fill(x + 1, y + h - 3, x + w - 1, y + h - 1, theme.dividerDark);
+        gg.fill(x + 1, y + 1, x + w, y + h - 1, theme.panelBg);
+        gg.fill(x + 1, y + 1, x + w, y + 2, theme.dividerLight);
+        gg.fill(x + 1, y + 1, x + 2, y + h - 1, theme.dividerLight);
+        gg.fill(x + 1, y + h - 3, x + w, y + h - 1, theme.dividerDark);
     }
 }

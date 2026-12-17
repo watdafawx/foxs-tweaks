@@ -113,12 +113,12 @@ public final class KitShowcaseScreen extends Screen {
         bigBar.setRange(0, ITEMS - ROWS, 1);
         smallBar.setRange(0, ITEMS - ROWS, 1);
 
-        // Icon rail on the right edge of the panel.
-        int rx = px + PW - 34;
+        // Icon rail against the LEFT edge of the panel (the sprite is open on its right side).
+        int rx = px - 26;
         int ry = py + 22 + 26 + 60;
         KitSprites.Icon[] rail = {KitSprites.Icon.COG, KitSprites.Icon.LOCKED, KitSprites.Icon.HELP};
         for (int i = 0; i < rail.length; i++)
-            addRenderableWidget(new KitIconButton(() -> theme, rx + 7, ry + 4 + i * 22, 20, rail[i], Component.literal(rail[i].name()), b -> {
+            addRenderableWidget(new KitIconButton(() -> theme, rx + 3, ry + 4 + i * 22, 20, rail[i], Component.literal(rail[i].name()), b -> {
             }));
     }
 
@@ -156,9 +156,9 @@ public final class KitShowcaseScreen extends Screen {
         }
 
         // Rail.
-        int rx = px + PW - 34;
+        int rx = px - 26;
         int ry = py + 22 + 26 + 60;
-        KitSprites.drawButtonRail(gg, theme, rx, ry, 34, 76);
+        KitSprites.drawButtonRail(gg, theme, rx, ry, 26, 76);
     }
 
     @Override
