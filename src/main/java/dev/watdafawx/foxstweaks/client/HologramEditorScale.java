@@ -32,6 +32,8 @@ public final class HologramEditorScale {
     static final int WB_FIT_W = 720, WB_FIT_H = 420;
     /** Auto for the tag bus editor: editor + chips on the left, preview and suggestions on the right. */
     static final int TAG_FIT_W = 520, TAG_FIT_H = 330;
+    /** Auto for the Spawn Ward screen: 344x238 panel plus comfortable margins. */
+    static final int WARD_FIT_W = 400, WARD_FIT_H = 270;
 
     private HologramEditorScale() {
     }
@@ -48,14 +50,22 @@ public final class HologramEditorScale {
                 || s instanceof HologramAudioScreen || s instanceof HologramAudioSettingsScreen;
     }
 
-    /** Screens whose scale this class manages (hologram editors and the Data Workbench). */
+    /** Screens whose scale this class manages (hologram editors, Data Workbench, Tick Monitor, Tag Bus, Spawn Ward). */
     private static boolean ownScale(Screen s) {
-        return isEditor(s) || s instanceof DataWorkbenchScreen || s instanceof WorkbenchSubScreen || s instanceof EntityMonitorScreen || s instanceof TagBusEditorScreen;
+        return isEditor(s) || s instanceof DataWorkbenchScreen || s instanceof WorkbenchSubScreen
+                || s instanceof EntityMonitorScreen || s instanceof TagBusEditorScreen
+                || s instanceof SpawnWardScreen;
     }
 
     /** What the window's scale should be for the given screen. */
     private static double target(Minecraft mc, Screen s) {
         Window w = mc.getWindow();
+        if (s instanceof SpawnWardScreen) {
+            int wp = SpawnWardScreen.savedGuiScale();
+            if (wp == AUTO)
+                return autoScale(w.getWidth(), w.getHeight(), WARD_FIT_W, WARD_FIT_H);
+            return w.calculateScale(wp > 0 ? wp : mc.options.guiScale().get(), mc.isEnforceUnicode());
+        }
         if (s instanceof TagBusEditorScreen) {
             int tp = TagBusEditorPrefs.guiScale();
             if (tp == AUTO)
@@ -119,6 +129,12 @@ public final class HologramEditorScale {
     public static int tagBusAuto() {
         Window w = Minecraft.getInstance().getWindow();
         return autoScale(w.getWidth(), w.getHeight(), TAG_FIT_W, TAG_FIT_H);
+    }
+
+    /** The scale the Spawn Ward screen's Auto would pick for this window. */
+    public static int spawnWardAuto() {
+        Window w = Minecraft.getInstance().getWindow();
+        return autoScale(w.getWidth(), w.getHeight(), WARD_FIT_W, WARD_FIT_H);
     }
 
     /** The largest scale the window allows (what the vanilla option calls Auto). */

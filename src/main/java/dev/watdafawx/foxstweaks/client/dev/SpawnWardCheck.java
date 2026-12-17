@@ -1,6 +1,9 @@
 package dev.watdafawx.foxstweaks.client.dev;
 
 import com.mojang.logging.LogUtils;
+import dev.watdafawx.foxstweaks.ClientConfig;
+import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
+import dev.watdafawx.foxstweaks.client.SpawnWardPicker;
 import dev.watdafawx.foxstweaks.client.SpawnWardScreen;
 import dev.watdafawx.foxstweaks.spawnward.OpenSpawnWardPayload;
 import dev.watdafawx.foxstweaks.spawnward.SpawnWard;
@@ -38,7 +41,8 @@ import java.util.function.Function;
 
 /**
  * Dev-only check of the Spawn Ward screen (run {@code build.bat runSpawnWardCheck} on rig; needs TorchMaster in
- * run-ward/mods): opens it through the block's real right-click, edits its widgets, and asserts the server's ward
+ * run-ward/mods): opens it through the block's real right-click, edits its widgets, tests the in-world corner picker
+ * and light/dark toggle persistence, verifies the read-only state and GUI scales 3 & 2, and asserts the server's ward
  * changed. Screenshots land in run-ward/screenshots. Report: run-ward/foxstweaks-spawnward-check.txt.
  */
 public final class SpawnWardCheck {
@@ -55,6 +59,8 @@ public final class SpawnWardCheck {
     private static int tick;
     private static int nextAt;
     private static int index;
+    private static boolean initialDark;
+    private static SpawnWardThemeMode savedSecondMode;
 
     public static void install() {
         NeoForge.EVENT_BUS.addListener(SpawnWardCheck::onTick);
@@ -63,6 +69,13 @@ public final class SpawnWardCheck {
 
     private static void scenarios() {
         add(40, () -> {
+            // Start each run from AUTO theme and Game GUI scale so every setup exercises its default look first.
+            if (ClientConfig.SPEC.isLoaded()) {
+                ClientConfig.SPAWN_WARD_THEME.set(SpawnWardThemeMode.AUTO);
+                ClientConfig.SPAWN_WARD_THEME.save();
+                ClientConfig.SPAWN_WARD_GUI_SCALE.set(0);
+                ClientConfig.SPAWN_WARD_GUI_SCALE.save();
+            }
             onServer(p -> {
                 var level = p.serverLevel();
                 level.setDayTime(6000);
@@ -97,13 +110,16 @@ public final class SpawnWardCheck {
         add(20, () -> {
             var mc = Minecraft.getInstance();
             check("right-click opened the Spawn Ward screen", mc.screen instanceof SpawnWardScreen, String.valueOf(mc.screen));
+            if (mc.screen instanceof SpawnWardScreen sw) {
+                initialDark = sw.debugThemeIsDark();
+                log("theme(auto): " + sw.debugThemeSummary());
+            }
             check("default box shows -64..64 in X", boxes().get(0).getValue().equals("-64") && boxes().get(2).getValue().equals("64"),
                     boxes().get(0).getValue() + ".." + boxes().get(2).getValue());
             shot("spawnward-gui-default.png");
 
-            // Boxes: 0 AX, 1 AZ, 2 BX, 3 BZ, 4 Y1, 5 Y2, 6 radius. Buttons: 0 mega, 1 dread, 2 hereA, 3 hereB, 4 full, 5 centre,
-            // 6 access, 7 show, 8 apply, 9 done.
-            // Off and on again, so only the dread switch ends up changed.
+            // Boxes: 0 AX, 1 AZ, 2 BX, 3 BZ, 4 Y1, 5 Y2, 6 radius.
+            // Buttons: 0 mega, 1 dread, 2 pickA, 3 pickB, 4 full, 5 centre, 6 access, 7 show, 8 apply, 9 done, 10 theme.
             check("mega switch clicks", click(0) == 1 && click(0) == 1, "");
             boxes().get(0).setValue("-50");
             boxes().get(1).setValue("-40");
@@ -128,9 +144,79 @@ public final class SpawnWardCheck {
                     w != null && w.access == dev.watdafawx.foxstweaks.spawnward.SpawnWardAccess.PUBLIC, w == null ? "no ward" : String.valueOf(w.access));
             shot("spawnward-gui-edited.png");
 
+            // ---- Theme toggle cycle & persistence ----
+            click(10);
+            var mc = Minecraft.getInstance();
+            if (mc.screen instanceof SpawnWardScreen sw) {
+                log("theme(toggle1): " + sw.debugThemeSummary());
+                check("theme toggle 1 flipped dark/light polarity", sw.debugThemeIsDark() != initialDark,
+                        "initialDark=" + initialDark + " now=" + sw.debugThemeIsDark());
+                check("theme toggle 1 saved to ClientConfig", ClientConfig.SPAWN_WARD_THEME.get() == sw.debugThemeMode(),
+                        String.valueOf(ClientConfig.SPAWN_WARD_THEME.get()));
+            }
+        });
+
+        add(8, () -> {
+            shot("spawnward-gui-toggle-1.png");
+            click(10);
+            var mc = Minecraft.getInstance();
+            if (mc.screen instanceof SpawnWardScreen sw) {
+                savedSecondMode = sw.debugThemeMode();
+                log("theme(toggle2): " + sw.debugThemeSummary());
+                check("theme toggle 2 switched to explicit opposite mode", sw.debugThemeMode() != SpawnWardThemeMode.AUTO,
+                        String.valueOf(sw.debugThemeMode()));
+            }
+        });
+
+        add(8, () -> {
+            shot("spawnward-gui-toggle-2.png");
+            // ---- In-world corner picker: edit radius, pick Corner A, verify other edits survive ----
+            boxes().get(6).setValue("42");
             click(2);
-            check("Here (corner A) takes the player's block", boxes().get(0).getValue().equals("0") && boxes().get(1).getValue().equals("4"),
+            var mc = Minecraft.getInstance();
+            check("Pick (corner A) closed screen and entered picking mode",
+                    mc.screen == null && SpawnWardPicker.isActive(),
+                    "screen=" + mc.screen + " picking=" + SpawnWardPicker.isActive());
+            SpawnWardPicker.setTestTarget(new BlockPos(3, -61, 10));
+        });
+
+        add(15, () -> {
+            shot("spawnward-picker-hud.png");
+            boolean confirmed = SpawnWardPicker.confirmTarget();
+            var mc = Minecraft.getInstance();
+            check("right-click in picker committed Corner A and reopened screen",
+                    confirmed && !SpawnWardPicker.isActive() && mc.screen instanceof SpawnWardScreen,
+                    "confirmed=" + confirmed + " screen=" + mc.screen);
+            check("picked Corner A updated X/Z to 3,10",
+                    boxes().get(0).getValue().equals("3") && boxes().get(1).getValue().equals("10"),
                     boxes().get(0).getValue() + "," + boxes().get(1).getValue());
+            check("picker preserved other typed values (Corner B, Y, radius)",
+                    boxes().get(2).getValue().equals("70") && boxes().get(3).getValue().equals("90")
+                            && boxes().get(4).getValue().equals("60") && boxes().get(5).getValue().equals("-10")
+                            && boxes().get(6).getValue().equals("42"),
+                    boxes().get(2).getValue() + "," + boxes().get(3).getValue() + " r=" + boxes().get(6).getValue());
+            if (mc.screen instanceof SpawnWardScreen sw) {
+                check("theme mode survived closing and reopening the screen",
+                        sw.debugThemeMode() == savedSecondMode,
+                        "expected=" + savedSecondMode + " got=" + sw.debugThemeMode());
+            }
+
+            // Test Esc cancel on Corner B leaves Corner B untouched.
+            click(3);
+            SpawnWardPicker.setTestTarget(new BlockPos(99, -60, 99));
+            SpawnWardPicker.cancelAndReopen();
+            check("Esc in picker reopened screen with Corner B unchanged",
+                    !SpawnWardPicker.isActive() && mc.screen instanceof SpawnWardScreen
+                            && boxes().get(2).getValue().equals("70") && boxes().get(3).getValue().equals("90"),
+                    boxes().get(2).getValue() + "," + boxes().get(3).getValue());
+
+            // Return theme to AUTO (3rd click) before continuing.
+            click(10);
+            if (mc.screen instanceof SpawnWardScreen sw) {
+                check("theme toggle 3 returned to AUTO", sw.debugThemeMode() == SpawnWardThemeMode.AUTO,
+                        String.valueOf(sw.debugThemeMode()));
+            }
+
             boxes().get(6).setValue("10");
             click(5);
             check("Centre on block with radius 10", boxes().get(0).getValue().equals("-10") && boxes().get(2).getValue().equals("10")
@@ -139,8 +225,33 @@ public final class SpawnWardCheck {
             click(4);
             check("Full height spans the world", !boxes().get(4).getValue().equals(boxes().get(5).getValue()),
                     boxes().get(4).getValue() + ".." + boxes().get(5).getValue());
-            click(9);
+
+            // Test per-screen GUI scale button (index 11): Game (0) -> Auto (-1) -> 1 -> 2, independent of game scale.
+            click(11);
+            check("scale button cycled Game -> Auto (-1)", ClientConfig.SPAWN_WARD_GUI_SCALE.get() == -1,
+                    String.valueOf(ClientConfig.SPAWN_WARD_GUI_SCALE.get()));
+            click(11); // 1
+            click(11); // 2
+            check("scale button pinned Spawn Ward screen to 2x while game stays 3x",
+                    ClientConfig.SPAWN_WARD_GUI_SCALE.get() == 2
+                            && mc.options.guiScale().get() == 3
+                            && (int) mc.getWindow().getGuiScale() == 2,
+                    "cfg=" + ClientConfig.SPAWN_WARD_GUI_SCALE.get() + " game=" + mc.options.guiScale().get()
+                            + " win=" + mc.getWindow().getGuiScale());
         });
+
+        add(10, () -> {
+            shot("spawnward-gui-scale2.png");
+            var mc = Minecraft.getInstance();
+            check("scale change preserved edited values", boxes().get(0).getValue().equals("-10") && boxes().get(2).getValue().equals("10"),
+                    boxes().get(0).getValue() + ".." + boxes().get(2).getValue());
+            // Reset per-screen scale back to Game (0) so scale 3 screenshots follow.
+            ClientConfig.SPAWN_WARD_GUI_SCALE.set(0);
+            ClientConfig.SPAWN_WARD_GUI_SCALE.save();
+            dev.watdafawx.foxstweaks.client.HologramEditorScale.apply();
+        });
+
+        add(8, () -> click(9));
 
         add(10, () -> {
             var mc = Minecraft.getInstance();
@@ -149,7 +260,7 @@ public final class SpawnWardCheck {
             check("Done applied the centred box", w != null && w.minX == -10 && w.maxX == 10 && w.minZ == -2 && w.maxZ == 18,
                     w == null ? "no ward" : w.minX + ".." + w.maxX + " z" + w.minZ + ".." + w.maxZ);
 
-            // Someone who may only look: every control is off, nothing is sent.
+            // Someone who may only look: every edit control is off, nothing is sent.
             SpawnWardScreen.open(new OpenSpawnWardPayload(WARD, true, false, -10, 10, -60, -40, -2, 18, 512, -64, 319, false, "Steve", 0, false, true));
         });
 
@@ -158,17 +269,19 @@ public final class SpawnWardCheck {
             boolean allOff = mc.screen instanceof SpawnWardScreen s && s.children().stream()
                     .filter(c -> c instanceof Button || c instanceof EditBox)
                     .allMatch(c -> {
-                        if (c instanceof Button b)
-                            return !b.active || b.getMessage().getString().equals("Done") || b.getMessage().getString().startsWith("Keep area shown");
+                        if (c instanceof Button b) {
+                            String m = b.getMessage().getString();
+                            return !b.active || m.equals("Done") || m.startsWith("Keep area shown")
+                                    || m.equals("Switch light or dark theme") || m.startsWith("Scale:");
+                        }
                         return !((EditBox) c).active;
                     });
-            check("read-only screen has every control off except Done and Keep area shown", allOff, "");
+            check("read-only screen has every edit control off except Done, Keep area shown, theme and scale", allOff, "");
             shot("spawnward-gui-readonly.png");
             mc.setScreen(null);
         });
 
         // ---- the box drawn in the world ---------------------------------------------------------------------------------
-        // A small box (so its walls are near enough for the grid), the ward item in hand, standing inside and looking at a wall.
         add(10, () -> {
             onServer(p -> {
                 var w = SpawnWardData.get(p.serverLevel()).get(WARD);
@@ -182,49 +295,21 @@ public final class SpawnWardCheck {
             });
             Minecraft.getInstance().options.hideGui = false;
         });
-        add(90, () -> shot("spawnward-outline-inside.png"));
+        add(60, () -> shot("spawnward-outline-inside.png"));
 
-        // From outside, to see the whole box.
         add(5, () -> onServer(p -> {
             p.teleportTo(p.serverLevel(), 0.5, -55.0, -40.0, 0f, 5f);
             return null;
         }));
-        add(40, () -> shot("spawnward-outline-outside.png"));
-
-        // The box entirely under the ground (dirt from y -63 to -62, grass at -61), seen from the surface.
-        add(5, () -> onServer(p -> {
-            var w = SpawnWardData.get(p.serverLevel()).get(WARD);
-            w.minX = -10; w.maxX = 10; w.minZ = -2; w.maxZ = 18; w.minY = -64; w.maxY = -62;
-            SpawnWardData.get(p.serverLevel()).setDirty();
-            p.teleportTo(p.serverLevel(), 0.5, -60.0, -8.0, 0f, 35f);
-            return null;
-        }));
-        add(90, () -> {
-            log("info boxes held by the client: " + dev.watdafawx.foxstweaks.client.SpawnWardOutline.debugState());
-            shot("spawnward-outline-underground.png");
-            onServer(p -> {
-                p.teleportTo(p.serverLevel(), 0.5, -60.0, -8.0, 0f, 8f);
-                return null;
-            });
-        });
-        add(20, () -> shot("spawnward-outline-underground-flat.png"));
+        add(30, () -> shot("spawnward-outline-outside.png"));
 
         // The screen open: the box follows the typed numbers and the world is not blurred.
-        add(5, () -> {
-            onServer(p -> {
-                var w = SpawnWardData.get(p.serverLevel()).get(WARD);
-                w.minX = -12; w.maxX = 12; w.minZ = -2; w.maxZ = 22; w.minY = -61; w.maxY = -40;
-                SpawnWardData.get(p.serverLevel()).setDirty();
-                p.teleportTo(p.serverLevel(), 0.5, -55.0, -40.0, 0f, 5f);
-                return null;
-            });
-            onServer(p -> {
-                var state = p.serverLevel().getBlockState(WARD);
-                state.useWithoutItem(p.serverLevel(), p, new BlockHitResult(Vec3.atCenterOf(WARD), net.minecraft.core.Direction.UP, WARD, false));
-                return null;
-            });
-        });
-        add(40, () -> {
+        add(5, () -> onServer(p -> {
+            var state = p.serverLevel().getBlockState(WARD);
+            state.useWithoutItem(p.serverLevel(), p, new BlockHitResult(Vec3.atCenterOf(WARD), net.minecraft.core.Direction.UP, WARD, false));
+            return null;
+        }));
+        add(25, () -> {
             boxes().get(0).setValue("-30");
             boxes().get(2).setValue("30");
         });
