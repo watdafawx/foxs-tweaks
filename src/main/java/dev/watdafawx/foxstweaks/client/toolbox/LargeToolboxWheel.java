@@ -5,6 +5,7 @@ import static dev.watdafawx.foxstweaks.toolbox.LargeToolboxInventory.PER_PAGE;
 
 import com.mojang.blaze3d.platform.InputConstants;
 
+import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
 import dev.watdafawx.foxstweaks.toolbox.LargeToolbox;
 import dev.watdafawx.foxstweaks.toolbox.LargeToolboxBlockEntity;
 import dev.watdafawx.foxstweaks.toolbox.LargeToolboxHandler;
@@ -94,12 +95,25 @@ final class LargeToolboxWheel extends Screen {
                 g.fillGradient(x + 1, y + 1, x + SQUARE - 1, y + SQUARE - 1, 0x60FFFFFF, 0x60FFFFFF);
         }
 
-        // Centre: name, page, and what a click there does.
-        g.drawCenteredString(font, title, cx, cy - 20, 0xFFE4B763);
-        g.drawCenteredString(font, Component.translatable("foxstweaks.toolbox.wheel_page", page + 1, PAGES), cx, cy - 8, 0xFFFFFF);
-        g.drawCenteredString(font, Component.translatable("foxstweaks.toolbox.wheel_slot", hotbar() + 1), cx, cy + 4, 0xAAAAAA);
-        if (linked.isPresent())
-            g.drawCenteredString(font, Component.translatable("foxstweaks.toolbox.wheel_unlink"), cx, cy + 16, overCenter ? 0xFFE4B763 : 0x888888);
+        // Centre: name, page, and what a click there does, in a contrast-safe AE2 overlay badge.
+        GuiKitTheme theme = GuiKitTheme.load();
+        Component pageComp = Component.translatable("foxstweaks.toolbox.wheel_page", page + 1, PAGES);
+        Component slotComp = Component.translatable("foxstweaks.toolbox.wheel_slot", hotbar() + 1);
+        Component unlinkComp = linked.isPresent() ? Component.translatable("foxstweaks.toolbox.wheel_unlink") : null;
+        int bw = Math.max(font.width(title), Math.max(font.width(pageComp), font.width(slotComp)));
+        if (unlinkComp != null)
+            bw = Math.max(bw, font.width(unlinkComp));
+        bw = Math.min(96, bw + 12);
+        int bh = unlinkComp != null ? 50 : 38;
+        int bx = cx - bw / 2;
+        int by = cy - 24;
+        theme.drawOverlayBox(g, bx, by, bw, bh);
+        g.drawString(font, title, cx - font.width(title) / 2, cy - 20, theme.overlayAccent, false);
+        g.drawString(font, pageComp, cx - font.width(pageComp) / 2, cy - 8, theme.overlayText, false);
+        g.drawString(font, slotComp, cx - font.width(slotComp) / 2, cy + 4, theme.overlayMuted, false);
+        if (unlinkComp != null)
+            g.drawString(font, unlinkComp, cx - font.width(unlinkComp) / 2, cy + 16,
+                    overCenter ? theme.overlayAccent : theme.overlayMuted, false);
 
         if (hovered >= 0) {
             ItemStack filter = box.inventory().filter(hovered);

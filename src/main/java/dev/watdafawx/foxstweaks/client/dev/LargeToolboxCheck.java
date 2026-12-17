@@ -159,6 +159,32 @@ public final class LargeToolboxCheck {
             if (box != null)
                 check("screen open: lid up", box.lid(1f) > 0.95f, "lid=" + box.lid(1f));
             shot(mc, "toolbox-2-circle.png");
+            if (ClientConfig.SPEC.isLoaded()) {
+                ClientConfig.SPAWN_WARD_THEME.set(ClientConfig.SpawnWardThemeMode.LIGHT);
+                ClientConfig.SPAWN_WARD_THEME.save();
+            }
+            if (mc.screen instanceof LargeToolboxScreen s)
+                s.init(mc, mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight());
+        });
+        add(5, () -> {
+            var mc = Minecraft.getInstance();
+            shot(mc, "large-toolbox-after-light.png");
+            if (ClientConfig.SPEC.isLoaded()) {
+                ClientConfig.SPAWN_WARD_THEME.set(ClientConfig.SpawnWardThemeMode.DARK);
+                ClientConfig.SPAWN_WARD_THEME.save();
+            }
+            if (mc.screen instanceof LargeToolboxScreen s)
+                s.init(mc, mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight());
+        });
+        add(5, () -> {
+            var mc = Minecraft.getInstance();
+            shot(mc, "large-toolbox-after-dark.png");
+            if (ClientConfig.SPEC.isLoaded()) {
+                ClientConfig.SPAWN_WARD_THEME.set(ClientConfig.SpawnWardThemeMode.AUTO);
+                ClientConfig.SPAWN_WARD_THEME.save();
+            }
+            if (mc.screen instanceof LargeToolboxScreen s)
+                s.init(mc, mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight());
         });
 
         // Next page in circle view, then toggle to rows with the real button.

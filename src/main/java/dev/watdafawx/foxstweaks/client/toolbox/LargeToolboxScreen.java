@@ -18,6 +18,9 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.math.Axis;
 
 import dev.watdafawx.foxstweaks.ClientConfig;
+import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
+import dev.watdafawx.foxstweaks.client.kit.GuiKitTheme;
+import dev.watdafawx.foxstweaks.client.kit.KitThemeToggle;
 import dev.watdafawx.foxstweaks.toolbox.LargeToolboxMenu;
 import dev.watdafawx.foxstweaks.toolbox.LargeToolboxNetwork;
 import net.minecraft.client.gui.GuiGraphics;
@@ -79,11 +82,25 @@ public class LargeToolboxScreen extends AbstractContainerScreen<LargeToolboxMenu
     private int page;
     private int hovered = -1;
     private List<Component> buttonTip = List.of();
+    private GuiKitTheme theme = GuiKitTheme.load();
+    private KitThemeToggle themeBtn;
 
     public LargeToolboxScreen(LargeToolboxMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
         imageWidth = PANEL_LEFT + PANEL_W;
         imageHeight = PANEL_H + PLAYER_H - 24;
+    }
+
+    private GuiKitTheme currentTheme() {
+        return theme;
+    }
+
+    private void cycleTheme() {
+        SpawnWardThemeMode next = theme.nextMode();
+        GuiKitTheme.saveMode(next);
+        theme = GuiKitTheme.load(next);
+        if (themeBtn != null)
+            themeBtn.updateTooltip();
     }
 
     private static boolean readRows() {
@@ -97,7 +114,10 @@ public class LargeToolboxScreen extends AbstractContainerScreen<LargeToolboxMenu
     @Override
     protected void init() {
         super.init();
+        theme = GuiKitTheme.load();
         leftPos -= 11;
+        themeBtn = addRenderableWidget(new KitThemeToggle(
+                this::currentTheme, panelX() + PANEL_W - 20, topPos + 2, 14, 14, b -> cycleTheme()));
     }
 
     private int panelX() {
@@ -147,21 +167,30 @@ public class LargeToolboxScreen extends AbstractContainerScreen<LargeToolboxMenu
         int px = panelX();
         int py = topPos;
 
-        if (rows)
-            ToolboxGui.panelWithoutCircle(g, px, py);
-        else
-            ToolboxGui.panel(g, px, py);
-        g.drawString(font, title, px + 15, py + 4, 0x592424, false);
+        // Upper toolbox panel in the AE2 kit skin
+        theme.drawPanel(g, px, py, PANEL_W, PANEL_H);
+        g.drawString(font, title, px + 8, py + 6, theme.text, false);
+        theme.drawDivider(g, px + 6, py + 17, PANEL_W - 12);
 
-        g.blit(ToolboxGui.PLAYER, leftPos, topPos + imageHeight - PLAYER_H, 0, 0, PLAYER_W, PLAYER_H);
-        // Create's screen labels its inventory too, in the light grey the panel's own texture leaves room for.
-        g.drawString(font, playerInventoryTitle, leftPos + 7, topPos + imageHeight - PLAYER_H + 5, 0xE8E8E8, false);
+        // Recessed compartment arena
+        theme.drawInsetFrame(g, px + 5, py + 21, PANEL_W - 10, 122, theme.wellBg);
 
-        if (rows)
-            for (int c = 0; c < COMPARTMENTS; c++) {
-                int[] s = squareOf(c);
-                ToolboxGui.slotSquare(g, s[0], s[1], s[2]);
+        // Lower player inventory panel in the AE2 kit skin with vanilla-style slot squares
+        int invY = topPos + imageHeight - PLAYER_H;
+        theme.drawPanel(g, leftPos, invY, PLAYER_W, PLAYER_H);
+        g.drawString(font, playerInventoryTitle, leftPos + 8, invY + 6, theme.text, false);
+        for (Slot slot : menu.slots) {
+            if (slot.isActive()) {
+                ToolboxGui.slotSquare(g, leftPos + slot.x - 1, topPos + slot.y - 1, 18);
             }
+        }
+
+        // Compartment slot squares (vanilla style in both rows and circle views)
+        for (int c = 0; c < COMPARTMENTS; c++) {
+            int[] s = squareOf(c);
+            if (s != null)
+                ToolboxGui.slotSquare(g, s[0], s[1], s[2]);
+        }
 
         buttons(g, mouseX, mouseY);
         compartments(g, mouseX, mouseY);
@@ -214,32 +243,52 @@ public class LargeToolboxScreen extends AbstractContainerScreen<LargeToolboxMenu
         pose.popPose();
     }
 
+    private void drawKitIconBtn(GuiGraphics g, int x, int y, boolean hovered, int[] icon) {
+        theme.drawButtonBg(g, x, y, 18, 18, true, hovered);
+        int bg = hovered ? theme.btnHoverBg : theme.btnBg;
+        boolean lightSurface = GuiKitTheme.relativeLuminance(bg) >= 0.25;
+        int yOff = theme.buttonTextYOffset(true, hovered);
+        if (lightSurface)
+            RenderSystem.setShaderColor(0.12F, 0.14F, 0.22F, 1.0F);
+        g.blit(ToolboxGui.ICONS, x + 1, y + 1 + yOff, icon[0] * 16, icon[1] * 16, 16, 16);
+        if (lightSurface)
+            RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
+    }
+
+    private void drawKitTextBtn(GuiGraphics g, int x, int y, boolean hovered, String text) {
+        theme.drawButtonBg(g, x, y, 18, 18, true, hovered);
+        int col = hovered ? theme.btnHoverText : theme.btnText;
+        int yOff = theme.buttonTextYOffset(true, hovered);
+        g.drawString(font, text, x + (18 - font.width(text)) / 2, y + 5 + yOff, col, false);
+    }
+
     private void buttons(GuiGraphics g, int mx, int my) {
         int px = panelX();
-        boolean down = minecraft != null && minecraft.mouseHandler.isLeftPressed();
         var tip = new ArrayList<Component>();
 
         int ty = topPos + BAR_Y;
         int toggleY = topPos + TOGGLE_Y;
         boolean overToggle = inside(mx, my, px + TOGGLE_X, toggleY, 18, 18);
-        ToolboxGui.iconButton(g, px + TOGGLE_X, toggleY, overToggle, down, rows ? ToolboxGui.ICON_TARGET : ToolboxGui.ICON_GRID);
+        drawKitIconBtn(g, px + TOGGLE_X, toggleY, overToggle, rows ? ToolboxGui.ICON_TARGET : ToolboxGui.ICON_GRID);
         if (overToggle)
             tip.add(Component.translatable(rows ? "foxstweaks.toolbox.view_circle" : "foxstweaks.toolbox.view_rows"));
 
         boolean overConfirm = inside(mx, my, px + CONFIRM_X, ty, 18, 18);
-        ToolboxGui.iconButton(g, px + CONFIRM_X, ty, overConfirm, down, ToolboxGui.ICON_CONFIRM);
+        drawKitIconBtn(g, px + CONFIRM_X, ty, overConfirm, ToolboxGui.ICON_CONFIRM);
 
         boolean overDispose = inside(mx, my, disposeX(), disposeY(), 18, 18);
-        ToolboxGui.iconButton(g, disposeX(), disposeY(), overDispose, down, ToolboxGui.ICON_TOOLBOX);
+        drawKitIconBtn(g, disposeX(), disposeY(), overDispose, ToolboxGui.ICON_TOOLBOX);
         if (overDispose)
             tip.add(Component.translatable("create.toolbox.depositBox"));
 
         if (!rows) {
             boolean overPrev = inside(mx, my, px + PAGE_X, topPos + PREV_Y, 18, 18);
             boolean overNext = inside(mx, my, px + PAGE_X, topPos + NEXT_Y, 18, 18);
-            ToolboxGui.textButton(g, font, px + PAGE_X, topPos + PREV_Y, overPrev, down, "^");
-            ToolboxGui.textButton(g, font, px + PAGE_X, topPos + NEXT_Y, overNext, down, "v");
-            g.drawCenteredString(font, (page + 1) + "/" + PAGES, px + PAGE_X + 9, topPos + PREV_Y + 22, 0xE4B763);
+            drawKitTextBtn(g, px + PAGE_X, topPos + PREV_Y, overPrev, "^");
+            drawKitTextBtn(g, px + PAGE_X, topPos + NEXT_Y, overNext, "v");
+            String pg = (page + 1) + "/" + PAGES;
+            int pgCol = GuiKitTheme.ensureContrast(theme.accentGold, theme.wellBg, 4.8);
+            g.drawString(font, pg, px + PAGE_X + 9 - font.width(pg) / 2, topPos + PREV_Y + 22, pgCol, false);
             if (overPrev || overNext)
                 tip.add(Component.translatable("foxstweaks.toolbox.page_hint"));
         }
