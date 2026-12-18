@@ -1,6 +1,7 @@
 package dev.watdafawx.foxstweaks.client.kit;
 
 import io.github.watdafawx.foxui.GuiKitTheme;
+import io.github.watdafawx.foxui.KitToggleButton;
 import io.github.watdafawx.foxui.KitButton;
 import io.github.watdafawx.foxui.KitIconButton;
 import io.github.watdafawx.foxui.KitSprites;
@@ -44,7 +45,8 @@ public final class KitDisplayMenu {
     private final KitScaleBinding binding;
     private final List<KitButton> themeButtons = new ArrayList<>();
     private final KitTrackSlider scale;
-    private int extraY = 70;
+    private final KitToggleButton glass;
+    private int extraY = 92;
     private KitIconButton trigger;
 
     /**
@@ -80,6 +82,13 @@ public final class KitDisplayMenu {
         scale = popover.add(new KitTrackSlider(theme, 0, 0, CONTENT_W, 14, Component.empty(), 0, 0, steps, indexOf(binding.get(), steps - 1),
                 "", v -> {
                 }).formatter(KitDisplayMenu::stepLabel).onCommit(this::commitScale), 0, 48);
+
+        // Glass is a look on top of Light or Dark, so it reloads the theme through the screen's own callback.
+        glass = popover.add(new KitToggleButton(theme, 0, 0, CONTENT_W, 18, Component.translatable("foxstweaks.display.glass"),
+                KitPreferences::savedGlass, b -> {
+                    KitPreferences.saveGlass(!KitPreferences.savedGlass());
+                    onTheme.accept(KitPreferences.savedMode());
+                }), 0, 70);
     }
 
     /**
@@ -217,6 +226,10 @@ public final class KitDisplayMenu {
 
     public List<KitButton> devThemeButtons() {
         return List.copyOf(themeButtons);
+    }
+
+    public KitToggleButton devGlass() {
+        return glass;
     }
 
     public KitTrackSlider devScaleSlider() {

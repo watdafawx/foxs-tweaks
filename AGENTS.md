@@ -220,6 +220,10 @@ Two environment facts that will otherwise waste your time:
 `toolchain/` is gitignored and absent from a fresh clone - see [Local setup](#local-setup). `libs/` is
 gone for good: everything it held is now a normal Gradle dependency.
 
+**Fox UI** (the shared GUI widgets, repo `X:\Dev\Minecraft\Fox-UI`) is bundled jar-in-jar from the local Maven
+folder `gradle/fox-ui`, pinned by `fox_ui_version` in `gradle.properties`. Nothing to set up for a build; to take a
+new version, follow [Fox UI setup and updates](docs/agents/gui-kit.md#fox-ui-setup-and-updates).
+
 ## Local setup
 
 **Compiling needs nothing manual.** Every `compileOnly` dependency in `build.gradle` (Relics, Curios,

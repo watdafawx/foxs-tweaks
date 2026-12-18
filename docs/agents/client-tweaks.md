@@ -126,7 +126,10 @@ correct in both cases, so refreshing does nothing: both happen when DH turns dat
   on: hide model layers, close gaps of at most 8 blocks, otherwise drop the thinnest layer. Ordinary terrain stays with
   DH. A cap of 1 (height map mode) is left alone. `DhRefreshCheck` asserts it.
 - **Quarry and cavern walls.** DH's cave culling fills everything with sky light 0 below y 60 from the block above, so a
-  dug-out space turns into walls. The mixin reports sky light 1 for unlit runs taller than 16 blocks.
+  dug-out space turns into walls. The mixin reports sky light 1 for an unlit point whose see-through run (air and other
+  non-solid blocks, lit or not) is taller than 16 blocks. Counting only the unlit part was wrong: DH stretches the last
+  block it drew (the roof) down to the culled point, skipping lit air, so a big roofed room whose upper air catches a
+  little sky light got roof-to-floor pillars wherever its bottom dark layer was 16 blocks or less (fixed in 1.142.0).
 - **DH crash the first fix exposes.** `ColumnRenderBufferBuilder.makeLodRenderData` indexes `textures[6 + direction]`
   for flowing water on an array of 8, so directions 2 and 3 throw and the whole section fails to draw: stale data shows
   as raised strips. Reshaped water columns reach it. The redirect returns no flow direction for those two (drawn still).

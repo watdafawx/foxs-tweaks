@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.142.0
+
+- Bundles Fox UI 1.1.0. Screens match AE2 and AE2 Darkmode more closely: no green outline on primary buttons, selected buttons and tabs use AE2's light-blue face, and switches, tick boxes, slots and scrollbars follow AE2's own artwork.
+- **Frosted glass.** The cog menu on every screen has a new Frosted glass switch: panels, buttons and fields turn translucent, in the Light or Dark look. Also in the settings screen as Frosted Glass Screens (client config `guiGlass`).
+- **Distant Horizons: no more pillars in big roofed rooms.** A large room under a roof (a dug-out base, a mega-build interior) no longer shows roof-to-floor pillars in the LODs. The pillars appeared where the room's upper air caught a little sky light and only the bottom few blocks were dark. Already-built LODs redraw when DH rebuilds them; `/foxstweaks dh refresh` or rejoining forces it.
+
 ## 1.141.0
 
 - **Chunk area editor for the Spawn Ward and Rain Shield.** The top view is now a clickable area map. Click it, or press Edit chunks, for a full-screen map with zoom (wheel, at the pointer), pan (right or middle drag), Replace / Add / Remove tools (also Drag, Shift + drag, Ctrl + drag, double-click to toggle), undo/redo, Select all in range, Expand by 1 chunk, Fit area, Centre and Other areas. Holes stay unprotected, so areas can be any shape. Terrain comes from FTB Chunks' map when installed (read only, no claims touched), otherwise from loaded chunks.

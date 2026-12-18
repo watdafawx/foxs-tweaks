@@ -2,7 +2,21 @@
 
 How to reproduce the Spawn Ward screen's AE2-native look (light, AE2 Darkmode, and procedural fallback when AE2 is absent or polarity is overridden) in any other screen of this mod (or another NeoForge 1.21.1 mod) without compiling against AE2 classes.
 
-Shared widgets live in `Fox-UI/src/main/java/io/github/watdafawx/foxui/`. This mod bundles the pinned Maven artifact in `gradle/fox-ui`. Keep preferences, scale, popover hooks and the display menu in `client/kit/`. Use `KitPreferences.load()` to load the local theme. Fox UI is inspired by Applied Energistics 2 by Team AppliedEnergistics and the AE2 Darkmode 1.4 resource pack.
+Shared widgets live in `Fox-UI/src/main/java/io/github/watdafawx/foxui/`. This mod bundles the pinned Maven artifact in `gradle/fox-ui`. Keep preferences, scale, popover hooks and the display menu in `client/kit/`. Use `KitPreferences.load()` to load the local theme (it passes the `guiGlass` client config, the cog menu's "Frosted glass" switch, to `GuiKitTheme.load(mode, glass)`). Fox UI is inspired by Applied Energistics 2 by Team AppliedEnergistics and the AE2 Darkmode 1.4 resource pack.
+
+### Fox UI setup and updates
+
+Fox UI is its own repo, `X:\Dev\Minecraft\Fox-UI` ([watdafawx/Fox-UI](https://github.com/watdafawx/Fox-UI)). This mod never compiles its source: `build.gradle` reads `io.github.watdafawx:fox-ui-neoforge:${fox_ui_version}` from the local Maven folder `gradle/fox-ui` (an `exclusiveContent` repository) and ships it jar-in-jar, so players need no separate download. A fresh clone builds with nothing extra; the source zip beside the pin rebuilds Fox UI offline.
+
+To take a new Fox UI version:
+
+1. In `Fox-UI`, check the branch and that `version` in its `gradle.properties` is the one you want (never rebuild a published version with different code).
+2. Build it with this mod's JDK: `JAVA_HOME=X:/Dev/Minecraft/foxs-tweaks/toolchain/jdk-21.0.12.1+1 ./gradlew bundle` (writes `build/repo`).
+3. `pwsh -NoProfile -File scripts/Sync-FoxUI.ps1 ../foxs-tweaks` copies the jar, pom and source zip into `gradle/fox-ui` and sets `fox_ui_version`.
+4. `git rm` the previous version's folder and source zip under `gradle/fox-ui`, then `build.bat build` (add `--offline` if a Maven host times out) and check `META-INF/jarjar/fox-ui-neoforge-<version>.jar` is in the built jar.
+5. Fix any API changes in `client/kit/`, bump `mod_version`, and note the Fox UI version in the CHANGELOG.
+
+Wider changes to a widget's look belong in Fox UI, not here; screens pick them up on the next sync.
 - `GuiKitTheme.java`: skin resolution (`AE2_TEXTURES` / `PROCEDURAL_LIGHT` / `PROCEDURAL_DARK`), AE2 palette & surface pixel sampling, WCAG AA contrast solver, reusable `PillColors` presets, and panel/overlay/button/field/divider/inset/pill/scrollbar drawing helpers.
 - `KitButton.java`: beveled button with WCAG contrast, zero drop shadow, `isHovered()` hover state, keyboard-only focus ring, optional crosshair icon, optional `selected`/`primary` accent, and optional scroll-wheel handler.
 - `KitToggleButton.java`: left-aligned label + right-aligned 12 px backlit status pill (`ON`/`OFF` or custom on/off words, optional `warnWhenOff` border).

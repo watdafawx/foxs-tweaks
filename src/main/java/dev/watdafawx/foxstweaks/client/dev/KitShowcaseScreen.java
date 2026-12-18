@@ -93,10 +93,12 @@ public final class KitShowcaseScreen extends Screen {
                 b -> optionsPop.toggle(b, KitPopover.Side.BELOW, width, height)));
 
         KitSprites.Icon[] icons = KitSprites.Icon.values();
+        // Fox UI keeps adding icons, so the row shrinks its step to fit the screen (never under the 15 px icon-button minimum).
+        int step = Math.max(17, Math.min(22, (width - 4 - x) / icons.length));
         int ix = x;
         for (KitSprites.Icon icon : icons) {
-            addRenderableWidget(new KitIconButton(() -> theme, ix, y + 26, 20, icon, Component.literal(icon.name()), b -> iconClicks++));
-            ix += 22;
+            addRenderableWidget(new KitIconButton(() -> theme, ix, y + 26, step - 2, icon, Component.literal(icon.name()), b -> iconClicks++));
+            ix += step;
         }
 
         int sy = y + 54;

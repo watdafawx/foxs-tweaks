@@ -126,6 +126,19 @@ public final class AttributeDialCheck {
             check("popover reopened on the rebuilt dial", s.devDisplay().popover.isOpen(), "closed");
             check("search text survived the rebuild", s.devShown().size() > 0 && s.devShown().contains(REACH), s.devShown().toString());
             shot("dial-2b-scale2-popover");
+            // Frosted glass: the switch saves guiGlass, the screen reloads its theme as glass and the popover stays open.
+            var glass = s.devDisplay().devGlass();
+            click(s, glass.getX() + glass.getWidth() / 2.0, glass.getY() + glass.getHeight() / 2.0);
+            check("Frosted glass switch saves guiGlass", dev.watdafawx.foxstweaks.ClientConfig.GUI_GLASS.get(), "false");
+            check("theme reloads as glass", dev.watdafawx.foxstweaks.client.kit.KitPreferences.load().glass, "not glass");
+            check("popover stays open after the glass switch", s.devDisplay().popover.isOpen(), "closed");
+        });
+        STEPS.add(mc -> {
+            var s = dial(mc);
+            shot("dial-2c-glass");
+            var glass = s.devDisplay().devGlass();
+            click(s, glass.getX() + glass.getWidth() / 2.0, glass.getY() + glass.getHeight() / 2.0);
+            check("second press turns glass off", !dev.watdafawx.foxstweaks.ClientConfig.GUI_GLASS.get(), "true");
             s.devDisplay().devSetScaleStep(0);
             dev.watdafawx.foxstweaks.ClientConfig.SPAWN_WARD_THEME.set(dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode.AUTO);
             dev.watdafawx.foxstweaks.ClientConfig.SPAWN_WARD_THEME.save();

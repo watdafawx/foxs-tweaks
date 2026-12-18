@@ -47,6 +47,12 @@ public final class ClientConfig {
                     "and 1-6 pins a fixed scale.")
             .defineInRange("spawnWardGuiScale", 0, -1, 6);
 
+    public static final ModConfigSpec.BooleanValue GUI_GLASS = BUILDER
+            .comment(
+                    "Draw every Fox UI screen of this mod as translucent frosted glass, light or dark per the theme.",
+                    "The Glass switch in each screen's cog menu flips this.")
+            .define("guiGlass", false);
+
     static {
         BUILDER.pop();
     }

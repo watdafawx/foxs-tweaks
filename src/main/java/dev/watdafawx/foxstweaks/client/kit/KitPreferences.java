@@ -30,11 +30,22 @@ public final class KitPreferences {
         }
     }
 
+    public static boolean savedGlass() {
+        return ClientConfig.SPEC.isLoaded() && ClientConfig.GUI_GLASS.get();
+    }
+
+    public static void saveGlass(boolean glass) {
+        if (ClientConfig.SPEC.isLoaded()) {
+            ClientConfig.GUI_GLASS.set(glass);
+            ClientConfig.GUI_GLASS.save();
+        }
+    }
+
     public static GuiKitTheme load() {
         return load(savedMode());
     }
 
     public static GuiKitTheme load(SpawnWardThemeMode mode) {
-        return GuiKitTheme.load(GuiKitTheme.Mode.valueOf(mode.name()));
+        return GuiKitTheme.load(GuiKitTheme.Mode.valueOf(mode.name()), savedGlass());
     }
 }
