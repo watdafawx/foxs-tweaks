@@ -122,9 +122,20 @@ correct in both cases, so refreshing does nothing: both happen when DH turns dat
 - **Streaks.** DH caps layers per column (`verticalQuality`: MEDIUM is 6, 4 from detail level 3) and
   `RenderDataPointReducingList.reduce` fits a column under the cap. Plants drawn as models and water block its merges of
   touching layers, and its later steps then stretch a layer across any air gap: floating islands get pillars to the
-  ground. In columns with a gap over 16 blocks only, the mixin replaces everything from `removeLeastImportantSegments`
-  on: hide model layers, close gaps of at most 8 blocks, otherwise drop the thinnest layer. Ordinary terrain stays with
-  DH. A cap of 1 (height map mode) is left alone. `DhRefreshCheck` asserts it.
+  ground. In columns over the cap with a gap over 16 blocks, the mixin replaces all of `reduce` (from 1.142.1 at HEAD,
+  so DH's merge steps cannot join a roof and floor either): hide model layers, close gaps of at most 8 blocks,
+  otherwise drop the thinnest layer. Ordinary terrain stays with DH. A cap of 1 (height map mode) is left alone.
+  `DhRefreshCheck` asserts it. A tracer logs (first 20 per session, `WARN`) any reduced column, ours or DH's, with a
+  layer spanning a former gap over 16 blocks: `DH streak made by <ours|dh> reduction ...`, with the layers before and
+  after. Ask for those lines before guessing at a new streak report.
+- **Room repro.** `build.bat runDhRoomShot` on rig (game dir `run-dh-room/`, gitignored: DH in `mods/`, real `.mca`
+  region files from the affected world in `region-src/`, copied into a fresh flat world before any of their chunks
+  load). Stands at `-Dfoxstweaks.dhRoom.pos=x,y,z,yaw,pitch` on Medium and screenshots the LODs with the fix on, off
+  and on again; the report counts how often the fix ran. DH Turbo needs `-Pneo_version=21.1.268` (it requires
+  NeoForge 21.1.253+). Offline, real LOD columns can be read from the client's
+  `Distant_Horizons_server_data/<server>/<dim>/DistantHorizons.sqlite` (`FullData` table, `Data`/`Mapping` blobs in
+  DH's own format: decode them with DH's private `FullDataSourceV2DTO#readBlobToDataSourceDataArrayV2` by
+  reflection, compression mode 4 is Z_STD_BLOCK).
 - **Quarry and cavern walls.** DH's cave culling fills everything with sky light 0 below y 60 from the block above, so a
   dug-out space turns into walls. The mixin reports sky light 1 for an unlit point whose see-through run (air and other
   non-solid blocks, lit or not) is taller than 16 blocks. Counting only the unlit part was wrong: DH stretches the last

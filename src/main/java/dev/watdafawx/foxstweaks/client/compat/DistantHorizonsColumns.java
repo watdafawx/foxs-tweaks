@@ -14,8 +14,68 @@ public final class DistantHorizonsColumns {
     /** A gap taller than this is open sky under something, the only case DH's own steps draw badly. */
     static final int MIN_SKY = 16;
     private static final int NONE = RenderDataPointReducingList.NULL;
+    /** Diagnostics: columns that reached the fix, and columns it reshaped. */
+    public static volatile long reached;
+    public static volatile long applied;
 
     private DistantHorizonsColumns() {
+    }
+
+    private static final org.slf4j.Logger LOG = com.mojang.logging.LogUtils.getLogger();
+    private static final int MAX_LOGGED = 20;
+    private static final java.util.concurrent.atomic.AtomicInteger LOGGED = new java.util.concurrent.atomic.AtomicInteger();
+    /** Visible layers ({min, max} pairs) of the column being reduced on this thread, taken before reduction. */
+    private static final ThreadLocal<int[]> BEFORE = ThreadLocal.withInitial(() -> new int[0]);
+
+    /** Remembers the column's visible layers, so {@link #checkReduced} can tell a layer that now crosses open sky. */
+    public static void snapshot(RenderDataPointReducingList list) {
+        int n = 0;
+        for (int i = list.getLowest(); i != NONE; i = list.getHigher(i))
+            if (list.isIndexVisible(i))
+                n++;
+        int[] out = new int[n * 2];
+        int k = 0;
+        for (int i = list.getLowest(); i != NONE; i = list.getHigher(i)) {
+            if (!list.isIndexVisible(i))
+                continue;
+            out[k++] = list.getMinY(i);
+            out[k++] = list.getMaxY(i);
+        }
+        BEFORE.set(out);
+    }
+
+    /**
+     * Logs (the first {@value #MAX_LOGGED} times) a reduced column with a visible layer spanning a gap of more than
+     * {@link #MIN_SKY} blocks it did not have before: a streak, and which reduction made it.
+     */
+    public static void checkReduced(RenderDataPointReducingList list, int max, String path) {
+        int[] before = BEFORE.get();
+        if (before.length < 4 || LOGGED.get() >= MAX_LOGGED)
+            return;
+        BEFORE.set(new int[0]);
+
+        for (int i = list.getLowest(); i != NONE; i = list.getHigher(i)) {
+            if (!list.isIndexVisible(i))
+                continue;
+            int lo = list.getMinY(i), hi = list.getMaxY(i);
+            for (int k = 2; k < before.length; k += 2) {
+                int gapLo = before[k - 1], gapHi = before[k];
+                if (gapHi - gapLo > MIN_SKY && lo < gapLo + 1 && hi > gapHi - 1) {
+                    if (LOGGED.incrementAndGet() <= MAX_LOGGED)
+                        LOG.warn("DH streak made by {} reduction (limit {}): layer {}..{} crosses gap {}..{}; before {}; after {}",
+                                path, max, lo, hi, gapLo, gapHi, java.util.Arrays.toString(before), describe(list));
+                    return;
+                }
+            }
+        }
+    }
+
+    private static String describe(RenderDataPointReducingList list) {
+        var sb = new StringBuilder("[");
+        for (int i = list.getLowest(); i != NONE; i = list.getHigher(i))
+            if (list.isIndexVisible(i))
+                sb.append(list.getMinY(i)).append("..").append(list.getMaxY(i)).append(list.isModel(i) ? "m " : " ");
+        return sb.append(']').toString();
     }
 
     /** Whether the column has a gap tall enough that stretching a layer across it shows as a streak. */

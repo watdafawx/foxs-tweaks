@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.142.1
+
+- **Distant Horizons: pillars in big roofed rooms, second pass.** On Medium vertical quality the fix now takes over DH's whole layer reduction for columns with open space under a roof, not just its last steps, so no step of DH's can join a roof to the floor.
+- If a pillar still appears, the log says which reduction made it: look for `DH streak made by` in `latest.log` (at most 20 lines per session).
+- Developer-only: `runDhRoomShot` reproduces a reported room from real region files on rig.
+
 ## 1.142.0
 
 - Bundles Fox UI 1.1.0. Screens match AE2 and AE2 Darkmode more closely: no green outline on primary buttons, selected buttons and tabs use AE2's light-blue face, and switches, tick boxes, slots and scrollbars follow AE2's own artwork.

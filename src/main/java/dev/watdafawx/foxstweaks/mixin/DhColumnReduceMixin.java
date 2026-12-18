@@ -11,8 +11,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Replaces the last three steps of DH's column reduction, the ones that can stretch a layer across open sky. The two
- * before them only join layers that touch. See {@link DistantHorizonsColumns}.
+ * Takes over DH's column reduction for any column with open sky under something: none of DH's steps may run there,
+ * since its merge steps can join a roof and a floor as well as its later ones. Other columns stay with DH, and a
+ * column DH still stretches across open sky is logged (see {@link DistantHorizonsColumns#checkReduced}).
  */
 @Pseudo
 @Mixin(targets = "com.seibel.distanthorizons.core.util.RenderDataPointReducingList", remap = false)
@@ -22,21 +23,28 @@ public abstract class DhColumnReduceMixin {
         throw new AssertionError();
     }
 
-    @Inject(method = "reduce", require = 0, cancellable = true,
-            at = @At(value = "INVOKE",
-                    target = "Lcom/seibel/distanthorizons/core/util/RenderDataPointReducingList;removeLeastImportantSegments(I)Z"))
+    @Inject(method = "reduce", require = 0, cancellable = true, at = @At("HEAD"))
     private void foxstweaks$keepSkyOpen(int max, CallbackInfo ci) {
+        var list = (RenderDataPointReducingList) (Object) this;
+        DistantHorizonsColumns.reached++;
         // A limit of one is DH's height map mode, where a solid column is the point.
-        if (max < 2 || !Config.DH_NO_STREAKS.get())
+        if (max < 2 || list.getSizeWithoutAir() <= max || !Config.DH_NO_STREAKS.get())
             return;
 
-        // Everything else is left to DH: its own steps draw ordinary terrain well, and these did not.
-        var list = (RenderDataPointReducingList) (Object) this;
+        DistantHorizonsColumns.snapshot(list);
         if (!DistantHorizonsColumns.hasOpenSky(list))
             return;
 
         dropModelSegments(max);
         DistantHorizonsColumns.reduce(list, max);
+        DistantHorizonsColumns.applied++;
+        DistantHorizonsColumns.checkReduced(list, max, "ours");
         ci.cancel();
+    }
+
+    @Inject(method = "reduce", require = 0, at = @At("RETURN"))
+    private void foxstweaks$checkDh(int max, CallbackInfo ci) {
+        if (max >= 2 && Config.DH_NO_STREAKS.get())
+            DistantHorizonsColumns.checkReduced((RenderDataPointReducingList) (Object) this, max, "dh");
     }
 }

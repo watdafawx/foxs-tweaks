@@ -88,3 +88,4 @@ run-rain/
 run-rain-shot/
 run-guikit/
 !gradle/fox-ui/**/*.jar
+run-dh-room/

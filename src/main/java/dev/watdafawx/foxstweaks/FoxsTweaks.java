@@ -119,6 +119,8 @@ public class FoxsTweaks {
             dev.watdafawx.foxstweaks.client.compat.JeiStackSharing.init();
 
         // Dev-only check of that against a real dedicated server; `build.bat runDhRefreshCheck` sets the property.
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.dhRoomShot"))
+            dev.watdafawx.foxstweaks.client.dev.DhRoomShot.install();
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.dhRefreshCheck"))
             dev.watdafawx.foxstweaks.client.dev.DhRefreshCheck.install();
 

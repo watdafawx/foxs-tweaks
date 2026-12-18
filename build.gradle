@@ -688,6 +688,14 @@ neoForge {
             server()
             gameDirectory = file('run-dh-server')
         }
+        // Dev-only repro of DH pillars in a big roofed room (client/dev/DhRoomShot): game dir run-dh-room/, DH in mods/,
+        // real region files in region-src/. Report run-dh-room/foxstweaks-dh-room.txt, screenshots room-*.png.
+        dhRoomShot {
+            client()
+            gameDirectory = file('run-dh-room')
+            systemProperty 'foxstweaks.dhRoomShot', 'true'
+        }
+
         dhRefreshCheck {
             client()
             gameDirectory = file('run-dh')
