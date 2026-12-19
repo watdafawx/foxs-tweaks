@@ -139,6 +139,8 @@ public final class HologramLensCheck {
                 level.setDayTime(6000);
                 level.getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(false, player.server);
                 level.getGameRules().getRule(GameRules.RULE_WEATHER_CYCLE).set(false, player.server);
+                // A fresh world can start in rain, which moves the whole picture between frames and fails the "unchanged" checks.
+                level.setWeatherParameters(1000000, 0, false, false);
                 // Checker wall behind the hologram: 2x2 cells, so bending is easy to see and measure.
                 for (int x = -16; x <= 16; x++)
                     for (int y = -60; y <= -44; y++)
@@ -1175,7 +1177,10 @@ public final class HologramLensCheck {
             }
             log(String.format(Locale.ROOT, "info %s: field %.0f px at %.1f blocks; centre %.2f (noise %.2f), far %.3f (noise %.3f) big %d (noise %d), pillar %.2f over %.0f px (noise %.2f)",
                     name, field, l[4], best, inNoise, worstFar, farNoise, worstBigFar, bigFarNoise, worstFront, frontPx, frontNoise));
-            check(name + ": the middle changes", best > Math.max(2.0, inNoise * 2 + 1.0),
+            // A cone is a point at the emitter that widens with distance, so the disc round the emitter is almost all clear
+            // air: its mean moves by hundredths where a shaft or a field moves it by whole levels. It must still move.
+            double needed = "volumetric_cone".equals(style) ? Math.max(0.02, inNoise * 2 + 0.02) : Math.max(2.0, inNoise * 2 + 1.0);
+            check(name + ": the middle changes", best > needed,
                     String.format(Locale.ROOT, "mean diff %.2f (noise %.2f)", best, inNoise));
             boolean pack = !tag.equals("plain") && !tag.equals("vanilla") || farNoise > 0.5 || bigFarNoise > 50; // a noisy plain frame (rain, clouds) is treated like a pack
             // Packs' moving clouds flip a hundred-odd far pixels between any two frames; an effect leaking past its

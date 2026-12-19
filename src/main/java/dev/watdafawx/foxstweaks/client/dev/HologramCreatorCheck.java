@@ -260,7 +260,8 @@ public final class HologramCreatorCheck {
             } catch (IOException ignored) {
             }
         });
-        // WebP is refused with a clear message instead of a server error.
+        // A broken WebP is refused with a readable message instead of a server error (WebP is converted like a video since 1.7x;
+        // this file is only the header, so ffmpeg rejects it).
         add(2, () -> {
             try {
                 Path webp = Minecraft.getInstance().gameDirectory.toPath().resolve("foxstweaks-creator-check.webp");
@@ -278,7 +279,8 @@ public final class HologramCreatorCheck {
         });
         add(40, () -> {
             var s = (dev.watdafawx.foxstweaks.client.HologramAssetScreen) Minecraft.getInstance().screen;
-            check("WebP gets a clear message", s != null && s.devStatus().contains("WebP"),
+            check("a broken WebP gets a readable message", s != null && !s.devStatus().isBlank()
+                            && (s.devStatus().contains("WebP") || s.devStatus().contains("ffmpeg")) && !s.devStatus().contains("Exception"),
                     s == null ? "no screen" : s.devStatus());
             try {
                 if (webpFile != null)
