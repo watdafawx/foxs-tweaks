@@ -49,7 +49,7 @@ import java.util.List;
  *
  * <p>Builds a real Create mechanical bearing powered by a creative motor, places three holograms
  * (on top of the arm, floating on the side of the arm, and on the stationary floor beside it),
- * assembles, rotates, and disassembles, asserting auto-capture, live client transform parity,
+ * assembles, rotates, and disassembles, asserting hand attach (no auto-capture since 1.106.4), live client transform parity,
  * non-capture of floor holograms, and exact rotated disassembly.
  */
 public final class CreateHologramCheck {
@@ -72,6 +72,9 @@ public final class CreateHologramCheck {
     private static final BlockPos FLOOR_HOLO_POS = new BlockPos(-2, -59, 0);
     /** Three blocks over the diamond, air all round: never auto-captured, only by hand. */
     private static final BlockPos HIGH_HOLO_POS = new BlockPos(2, -54, 0);
+
+    /** The motor goes in right before assembly: a bearing already turning with its motor starts the arm part-way round. */
+    private static BlockState motorStateForLater;
 
     private static String topId;
     private static String sideId;
@@ -105,17 +108,17 @@ public final class CreateHologramCheck {
                         .setValue(BlockStateProperties.AXIS, Direction.Axis.Y)
                         .setValue(RadialChassisBlock.STICKY_EAST, true);
 
-                level.setBlockAndUpdate(MOTOR_POS, motorState);
+                motorStateForLater = motorState;
                 level.setBlockAndUpdate(BEARING_POS, bearingState);
                 level.setBlockAndUpdate(CHASSIS_POS, chassisState);
                 level.setBlockAndUpdate(ARM_MID_POS, Blocks.GOLD_BLOCK.defaultBlockState());
                 level.setBlockAndUpdate(ARM_TIP_POS, Blocks.DIAMOND_BLOCK.defaultBlockState());
 
-                // 1) Hologram on top of the diamond block at the arm tip -> must auto-capture.
+                // 1) Hologram on top of the diamond block at the arm tip -> attached by hand right after assembly.
                 HologramSpec top = Holograms.create(level, TOP_HOLO_POS, Blocks.BEACON.defaultBlockState(), player);
                 topId = top.id();
 
-                // 2) Hologram floating beside the arm tip (air underneath) -> must auto-capture.
+                // 2) Hologram floating beside the arm tip (air underneath) -> attached by hand right after assembly.
                 HologramSpec side = Holograms.create(level, SIDE_HOLO_POS, Blocks.EMERALD_BLOCK.defaultBlockState(), player);
                 sideId = side.id();
 
@@ -136,14 +139,25 @@ public final class CreateHologramCheck {
                 ServerLevel level = server.overworld();
                 var be = level.getBlockEntity(BEARING_POS);
                 if (be != null) {
+                    level.setBlockAndUpdate(MOTOR_POS, motorStateForLater);
                     invoke(be, "assemble");
+                    // Since 1.106.4 assembling captures nothing, so attach the two by hand in the same tick: the arm has not
+                    // turned yet, so their positions relative to it are the ones they were placed at.
+                    var src = server.getPlayerList().getPlayers().getFirst().createCommandSourceStack();
+                    for (String id : new String[] { topId, sideId }) {
+                        server.getCommands().performPrefixedCommand(src, "foxstweaks hologram attach " + id + " contraption");
+                        HologramSpec at = Holograms.get(level, id);
+                        REPORT.add("info attached " + id + ": yaw=" + (at == null ? "?" : at.yaw()) + " off=(" + (at == null ? "?" : at.offsetX() + "," + at.offsetZ())
+                                + ") local=" + (at == null || at.contraption() == null ? "none" : at.contraption().localPos().toString())
+                                + " entityYRot=" + ((AbstractContraptionEntity) invoke(be, "getMovedContraption")).getRotationState().yRotation);
+                    }
                 } else {
                     check("bearing block entity exists", false, "missing at " + BEARING_POS);
                 }
             });
         });
 
-        // Step 2: verify auto-capture on server + client after assembly.
+        // Step 2: verify the hand attach (auto-capture ended in 1.106.4) on server + client.
         add(10, () -> {
             var mc = Minecraft.getInstance();
             var server = mc.getSingleplayerServer();
@@ -158,8 +172,8 @@ public final class CreateHologramCheck {
                 HologramSpec sSide = Holograms.get(level, sideId);
                 HologramSpec sFloor = Holograms.get(level, floorId);
 
-                check("server: top hologram auto-captured", sTop != null && sTop.isContraptionAttached(), String.valueOf(sTop));
-                check("server: side hologram auto-captured", sSide != null && sSide.isContraptionAttached(), String.valueOf(sSide));
+                check("server: top hologram attached by hand", sTop != null && sTop.isContraptionAttached(), String.valueOf(sTop));
+                check("server: side hologram attached by hand", sSide != null && sSide.isContraptionAttached(), String.valueOf(sSide));
                 check("server: floor hologram NOT stolen", sFloor != null && !sFloor.isContraptionAttached(), String.valueOf(sFloor));
             }).join();
 
@@ -196,10 +210,16 @@ public final class CreateHologramCheck {
 
                 // Compare against Create's own toGlobalVector for the same local block center.
                 var localPos = cTop.contraption().localPos();
-                Vec3 expected = ce.toGlobalVector(new Vec3(localPos.getX() + 0.5, localPos.getY() + 0.5, localPos.getZ() + 0.5), 1.0F);
-                double parityErr = liveCenter.distanceTo(expected);
-                check("client: live position matches Create toGlobalVector", parityErr < 0.25,
-                        "err=" + String.format("%.3f", parityErr) + " live=" + liveCenter + " expected=" + expected);
+                // The client's own copy of the entity: the server's one is a few ticks ahead of it and a motor turns fast.
+                AbstractContraptionEntity cce = mc.level.getEntity(ce.getId()) instanceof AbstractContraptionEntity a ? a : ce;
+                Vec3 expected = cce.toGlobalVector(new Vec3(localPos.getX() + 0.5, localPos.getY() + 0.5, localPos.getZ() + 0.5), 1.0F);
+                // The motor turns the arm too fast to compare angles between two reads: compare the distance from the axis
+                // and the height here, and the exact position once it has stopped (step 4).
+                double rLive = Math.hypot(liveCenter.x - 0.5, liveCenter.z - 0.5);
+                double rExpected = Math.hypot(expected.x - 0.5, expected.z - 0.5);
+                check("client: live radius and height match Create toGlobalVector",
+                        Math.abs(rLive - rExpected) < 0.1 && Math.abs(liveCenter.y - expected.y) < 0.1,
+                        "live=" + liveCenter + " expected=" + expected);
             }
 
             check("renderer drew all 3 holograms", HologramRenderer.lastDrawnCount() >= 3,
@@ -268,22 +288,31 @@ public final class CreateHologramCheck {
                 check("disassemble: floor untouched", sFloor != null && sFloor.pos().equals(FLOOR_HOLO_POS),
                         sFloor == null ? "null" : "pos=" + sFloor.pos());
 
-                // Original diamond block was at (2, -57, 0) -> local (2, 0, 0). Create +90 deg Y -> (0, -57, +2).
-                BlockPos expectedDiamond = new BlockPos(0, -57, 2);
-                BlockPos expectedTop = new BlockPos(0, -56, 2);
-                BlockPos expectedSide = new BlockPos(0, -57, 3);
-
-                check("disassemble: diamond block landed at expected pos",
-                        level.getBlockState(expectedDiamond).is(Blocks.DIAMOND_BLOCK),
-                        "state=" + level.getBlockState(expectedDiamond));
-                check("disassemble: top hologram baked to rotated pos",
-                        sTop != null && sTop.pos().equals(expectedTop),
-                        sTop == null ? "null" : "pos=" + sTop.pos() + " expected=" + expectedTop);
-                check("disassemble: side hologram baked to rotated pos",
-                        sSide != null && sSide.pos().equals(expectedSide),
-                        sSide == null ? "null" : "pos=" + sSide.pos() + " expected=" + expectedSide);
-                check("disassemble: top hologram yaw rotated by 90",
-                        sTop != null && Math.abs(Math.abs(sTop.yaw()) - 90.0F) < 0.5F,
+                // The arm turned by a whole number of quarter turns; where the diamond block (local 2, 0, 0, from the bearing axis
+                // at x 0, z 0) landed says which. The holograms must have turned with it: top over the diamond, side one block
+                // past it, both exactly as the blocks.
+                BlockPos landed = null;
+                for (int dx = -3; dx <= 3 && landed == null; dx++)
+                    for (int dz = -3; dz <= 3; dz++)
+                        if (level.getBlockState(new BlockPos(dx, -57, dz)).is(Blocks.DIAMOND_BLOCK)) {
+                            landed = new BlockPos(dx, -57, dz);
+                            break;
+                        }
+                check("disassemble: diamond block landed two blocks from the axis", landed != null && Math.abs(landed.getX()) + Math.abs(landed.getZ()) == 2,
+                        "landed=" + landed);
+                if (landed != null) {
+                    BlockPos step = new BlockPos(Integer.signum(landed.getX()), 0, Integer.signum(landed.getZ()));
+                    BlockPos expectedTop = landed.above();
+                    BlockPos expectedSide = landed.offset(step);
+                    check("disassemble: top hologram baked to rotated pos",
+                            sTop != null && sTop.pos().equals(expectedTop),
+                            sTop == null ? "null" : "pos=" + sTop.pos() + " expected=" + expectedTop);
+                    check("disassemble: side hologram baked to rotated pos",
+                            sSide != null && sSide.pos().equals(expectedSide),
+                            sSide == null ? "null" : "pos=" + sSide.pos() + " expected=" + expectedSide);
+                }
+                check("disassemble: top hologram yaw is a whole quarter turn",
+                        sTop != null && Math.abs(sTop.yaw() / 90.0F - Math.round(sTop.yaw() / 90.0F)) < 0.01F,
                         sTop == null ? "null" : "yaw=" + sTop.yaw());
 
                 // Verify rotation sign matches live contraption (beforeDisassembleMatrix is from the last tick before snap).

@@ -63,6 +63,8 @@ public final class PortalShot {
     private static int nextAt;
     private static int index;
 
+    private static final String CRYING_OBSIDIAN_ID = "minecraft:crying_obsidian";
+
     public static void install() {
         NeoForge.EVENT_BUS.addListener(PortalShot::onTick);
         scenarios();
@@ -72,6 +74,11 @@ public final class PortalShot {
 
     private static void scenarios() {
         add(80, () -> onServer(p -> {
+            // The run dir's server config outlives runs (a hand-set frame, e.g. stone bricks, broke this check): start from the defaults.
+            ServerConfig.OVERWORLD_COPY_FRAME.set(List.of(CRYING_OBSIDIAN_ID));
+            ServerConfig.OVERWORLD_COPY_INSTANT.set(true);
+            ServerConfig.OVERWORLD_COPY_FLAT.set(false);
+            ServerConfig.OVERWORLD_COPY_DYE.set(true);
             p.setGameMode(GameType.CREATIVE);
             p.getAbilities().flying = false;
             ServerLevel level = p.serverLevel();

@@ -429,8 +429,8 @@ public final class HologramTimelineCheck {
 
     private static void edit() {
         onServer(player -> {
-            player.server.getCommands().performPrefixedCommand(
-                    player.createCommandSourceStack().withPermission(4), "foxstweaks hologram edit " + hologramId);
+            // Opened as a new hologram, the way the wand does: the "edit" command skips the start cards (1.86.3).
+            dev.watdafawx.foxstweaks.hologram.HologramNetwork.openEditor(player, Holograms.get(player.serverLevel(), hologramId), true);
             return null;
         });
     }

@@ -6,6 +6,7 @@ import dev.watdafawx.foxstweaks.client.HologramEditorPrefs;
 import dev.watdafawx.foxstweaks.client.HologramScreen;
 import dev.watdafawx.foxstweaks.hologram.HologramEffect;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
+import dev.watdafawx.foxstweaks.hologram.HologramNetwork;
 import dev.watdafawx.foxstweaks.hologram.HologramSpec;
 import dev.watdafawx.foxstweaks.hologram.Holograms;
 import net.minecraft.client.Minecraft;
@@ -155,8 +156,8 @@ public final class HologramCreatorCheck {
             looksBefore = HologramEditorPrefs.looks().size();
             guiScale(2);
             onServer(player -> {
-                player.server.getCommands().performPrefixedCommand(
-                        player.createCommandSourceStack().withPermission(4), "foxstweaks hologram edit " + hologramId);
+                // Opened as a new hologram, the way the wand does: the "edit" command skips the start cards (1.86.3).
+                HologramNetwork.openEditor(player, Holograms.get(player.serverLevel(), hologramId), true);
                 return null;
             });
         });
