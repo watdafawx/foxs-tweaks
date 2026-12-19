@@ -891,8 +891,9 @@ public final class HologramTextRenderer {
         }
 
         boolean glowing = !mat && (c.glow > 0.0F || c.neon || c.font.equals("tube"));
-        int haloR = (int) Mth.clamp(fontPx * maxMul * 0.18F, 3.0F, 40.0F);
-        int marg = mat ? 0 : glowing ? haloR * 2 + 2 : (c.edge >= 0 ? Math.round(c.edgeW * ppb) : 0) + 2;
+        int haloR = (int) Mth.clamp(fontPx * maxMul * 0.24F, 3.0F, 48.0F);
+        // the bloom reaches about 2.6 radii from a stroke (see bloom), so the cell/strip margin has to hold that or the glow is cut flat
+        int marg = mat ? 0 : glowing ? Math.round(haloR * 2.7F) + 2 : (c.edge >= 0 ? Math.round(c.edgeW * ppb) : 0) + 2;
         float margB = marg / (float) ppb;
 
         int cellPx = mat ? Math.max(3, Math.round(c.size * ppb / rows)) : 0;
@@ -1953,11 +1954,11 @@ public final class HologramTextRenderer {
                 g.setStroke(new BasicStroke(core * 2.2F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                 g.setColor(col(tinted ? 0xB0B0B0 : color, 1.0F));
                 g.draw(s);
-                g.setColor(col(tinted ? 0xFFFFFF : lerpRgb(color, 0xFFFFFF, 0.78F), 1.0F));
+                g.setColor(col(tinted ? 0xFFFFFF : lerpRgb(color, 0xFFFFFF, 0.93F), 1.0F));
                 g.fill(s);
             }
             g.dispose();
-            halo(img, color, Math.max(c.glow, 0.6F) * (tinted ? 0.7F : 1.0F), haloR);
+            bloom(img, color, Math.max(c.glow, 0.6F) * (tinted ? 0.7F : 1.0F), haloR);
             return;
         }
         float shOff = Math.max(1.0F, fontPx * 0.05F);
@@ -1980,7 +1981,7 @@ public final class HologramTextRenderer {
         }
         g.dispose();
         if (c.glow > 0.0F)
-            halo(img, color, c.glow * (tinted ? 0.7F : 1.0F), haloR);
+            bloom(img, color, c.glow * (tinted ? 0.7F : 1.0F), haloR);
     }
 
     /**
@@ -2034,7 +2035,7 @@ public final class HologramTextRenderer {
                         g.fill(new Ellipse2D.Float(bx + x + 0.5F - rr, by + y + 0.5F - rr, rr * 2, rr * 2));
         }
         g.dispose();
-        halo(img, color, Math.max(c.glow, 0.7F) * (tinted ? 0.7F : 1.0F), haloR);
+        bloom(img, color, Math.max(c.glow, 0.7F) * (tinted ? 0.7F : 1.0F), haloR);
     }
 
     /** Zhang-Suen thinning in place: leaves an 8-connected, one-pixel-wide centre line. The border must be empty. */
@@ -2170,6 +2171,64 @@ public final class HologramTextRenderer {
                     sum -= t[(y - r) * w + x];
             }
         }
+    }
+
+    private static float[] blur3(float[] src, int w, int h, int r) {
+        float[] a = src.clone();
+        for (int i = 0; i < 3; i++)
+            blur(a, w, h, Math.max(1, r));
+        return a;
+    }
+
+    /**
+     * Neon bloom under whatever is already drawn: the strokes are spread a little (so thin letters still glow), then three
+     * soft blurs (a tight, a medium and a wide one) feed an exponential response, so the light is strongest at the tube, fades
+     * smoothly to nothing about 2.6 radii out, never flattens into a slab around dense text, and runs whiter near the tube.
+     * (The earlier plateau-and-clamp halo read as a flat tinted box with visible cell edges.)
+     */
+    private static void bloom(BufferedImage img, int rgb, float strength, int radius) {
+        int w = img.getWidth(), h = img.getHeight();
+        int[] px = img.getRGB(0, 0, w, h, null, 0, w);
+        float[] d = new float[w * h];
+        for (int i = 0; i < d.length; i++)
+            d[i] = (px[i] >>> 24) / 255.0F;
+        for (int pass = 0; pass < 2; pass++) {
+            float[] n = d.clone();
+            for (int y = 1; y < h - 1; y++) {
+                for (int x = 1; x < w - 1; x++) {
+                    int i = y * w + x;
+                    n[i] = Math.max(d[i], Math.max(Math.max(d[i - 1], d[i + 1]), Math.max(d[i - w], d[i + w])));
+                }
+            }
+            d = n;
+        }
+        float[] g1 = blur3(d, w, h, Math.round(radius * 0.30F));
+        float[] g2 = blur3(d, w, h, Math.round(radius * 0.62F));
+        float[] g3 = blur3(d, w, h, Math.round(radius * 0.86F));
+        float gr = rgb >> 16 & 255, gg = rgb >> 8 & 255, gb = rgb & 255;
+        for (int i = 0; i < px.length; i++) {
+            // Three layers that combine as light does (1 - product of the gaps): a tight, saturating core hugging the tube, and
+            // two wide skirts that are LINEAR in the blurred ink. Linear skirts keep dense text from plateauing into a pad and
+            // fade to exactly nothing at the kernel edge, so neither a word-wide box nor a per-letter circle shows.
+            float s1 = Math.min(1.6F, strength);
+            float a1 = 0.78F * (1.0F - (float) Math.exp(-g1[i] * s1 * 3.2F));
+            float a2 = Math.min(0.30F, 0.34F * g2[i] * s1);
+            float a3 = Math.min(0.16F, 0.16F * g3[i] * s1 * 1.4F);
+            float ga = 1.0F - (1.0F - a1) * (1.0F - a2) * (1.0F - a3);
+            if (ga <= 0.004F)
+                continue;
+            float hot = Math.min(1.0F, g1[i] * strength * 1.1F) * 0.55F;
+            int s = px[i];
+            float sa = (s >>> 24) / 255.0F;
+            float oa = sa + ga * (1.0F - sa);
+            float k = ga * (1.0F - sa);
+            float cr = gr + (255.0F - gr) * hot, cg = gg + (255.0F - gg) * hot, cb = gb + (255.0F - gb) * hot;
+            int r = Math.round(((s >> 16 & 255) * sa + cr * k) / oa);
+            int g = Math.round(((s >> 8 & 255) * sa + cg * k) / oa);
+            int bl = Math.round(((s & 255) * sa + cb * k) / oa);
+            px[i] = Math.round(oa * 255.0F) << 24 | Mth.clamp(r, 0, 255) << 16 | Mth.clamp(g, 0, 255) << 8 | Mth.clamp(bl, 0, 255);
+        }
+        img.setRGB(0, 0, w, h, px, 0, w);
     }
 
     /** Puts a soft glow of {@code rgb} under whatever is already drawn on the image. */

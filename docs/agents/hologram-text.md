@@ -32,10 +32,7 @@ replaces the style and keeps the text unless it is still the preset's sample. Wo
   (a ticker's badge appeared mirrored at the far end). Since nothing hides the far face either, `drawLayer` also skips the
   face whose normal points away from the camera (camera-relative pose: skip when `normal . position > 0`); otherwise the
   front letters show mirrored through the back one. With a slab both faces draw (the slab occludes).
-- **Glow (`halo`)**: two blurs (tight + wide) through a soft saturation capped at 0.62 alpha; the old straight multiply hit 1.0
-  around dense text and the halo became an opaque slab that swallowed the letters. Neon letters are a saturated rim under a
-  near-white body (tinted/gradient bakes: white body, grey rim), never glow-coloured fill with a thin outline. Tinted bakes use
-  halo strength x0.7. Prototype glow changes in a scratch Java2D file first (copy `blur`/`halo`/`ink`), then confirm under shaders.
+- **Glow (`bloom`)**: strokes dilated twice, three triple-box blurs (0.30/0.62/0.86 of `haloR` = fontPx*maxMul*0.24), combined as light (1 - product of gaps): a saturating core (0.78 cap) plus two LINEAR skirts (caps 0.30, 0.16). Linear skirts are what stop dense text plateauing into a word-wide pad and per-letter cells showing circles; an exponential response over the wide blurs did both. Cell margin is 2.7*haloR+2 so the kernel never clips. Neon letters are a saturated rim under a near-white body; tinted fills weaken glow x0.7. Old `halo()` remains for frame/LED glow. Prototype in a scratch Java2D file first, then confirm under shaders.
 - **Wrap and hologram finish** (looks `hologram`, `holoring`, `holotower`). Props: `wrap` 0..360 degrees, `facets` (3..16 flat
   panels, 0 = smooth), `bevel` 0..0.45 (angled corner panels, full turn only), `taper` -0.8..0.8 (top wider by this
   fraction), `hback` (brightness of the panels facing away, default 0.55), `holo` 0..1 with `hlines` (line size),

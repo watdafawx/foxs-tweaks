@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.143.3
+
+- **Text glow rebuilt as a soft bloom.** The glow no longer flattens into a box-shaped pad behind a word or shows a circle per letter (frost). A tight hot core hugs the strokes and two wide skirts fade linearly to nothing, so light stays strongest at the tube and the letters keep their shape. Checked under Complementary Unbound + Euphoria Patches by day and at night on twelve looks.
+
 ## 1.143.2
 
 - **Clouds no longer paint over text holograms.** Under shader packs (Complementary's clouds, at night especially) clouds drew on top of the letters, because the glow-friendly text layers never wrote depth. After drawing, a text layer now writes its solid letters into the depth buffer only, so clouds and other late passes stop behind them. Switch it off per layer with the `depth` prop set to 0. A faint pale patch can show in the clouds where the glow is.
