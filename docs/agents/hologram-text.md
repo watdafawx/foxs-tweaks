@@ -53,6 +53,11 @@ replaces the style and keeps the text unless it is still the preset's sample. Wo
   strip/flick/letter quads only, not the board; `localBounds`/`estimate` take in the ring. Checked under Complementary
   Unbound + Euphoria on sky, black concrete, white concrete and bricks (`-PcloseNames=holotower-sky,holotower-dark,...`:
   suffixes `-sky`, `-dark`, `-white` pick the backdrop, rings and towers are filmed from 8 blocks).
+- **Depth pass** (`depth` prop, default on): the glass types do not write depth, so a pack's clouds (drawn after holograms, depth-tested
+  against a buffer that never saw the text) painted over the letters. `drawLayer` re-runs `drawFace` with `depthOnly` after
+  the colour passes: no board, no scanlines, strip/flick/letter quads through `TextTypes.depth` (alpha-cut entity shader,
+  `DEPTH_WRITE` only). Done last so it cannot notch a neighbour's glow. Halo pixels over ~0.1 alpha write depth too (a faint pale
+  patch in clouds around the glow). Checked under Complementary at night and by day.
 - **Close-up check:** `build.bat runHologramTextClose` (run on rig, **with shaders: see "Anything you can see is tested with shaders" in AGENTS.md**; `-PcloseNames=a,b` runs only those entries; `HologramTextCheck` stage 60/61, `CLOSE` array, entries
   ending `-back` view the sign from behind with the wall removed) writes 18-frame sequences `close-<name>-NN.png` under
   `run-hologram-text/screenshots/`; use it with Iris + a pack to look at shader output.

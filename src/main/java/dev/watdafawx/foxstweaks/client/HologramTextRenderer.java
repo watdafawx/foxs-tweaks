@@ -141,6 +141,8 @@ public final class HologramTextRenderer {
         final float hback;
         /** Faceted wrap: size of the angled corner panels (fraction of a panel, 0 = sharp corners), and the taper (top wider by this fraction). */
         final float bevel, taper;
+        /** Writes the letters into the depth buffer after drawing, so clouds and other late passes do not paint over them. */
+        final boolean depth;
         /** Per-line size factor and colour ({@code lsize}/{@code lcolor}, "|"-separated); null when not set. */
         final float[] lsize;
         final int[] lcolor;
@@ -320,6 +322,7 @@ public final class HologramTextRenderer {
             this.hspeed = num("hspeed", 1.0F, 0.0F, 4.0F);
             this.hglitch = num("hglitch", 1.0F, 0.0F, 1.0F);
             this.hback = num("hback", 0.35F, 0.0F, 1.0F);
+            this.depth = flag("depth", true);
             this.bevel = num("bevel", 0.0F, 0.0F, 0.45F);
             this.taper = num("taper", 0.0F, -0.8F, 0.8F);
             this.bsync = switch (str("bsync", "none")) {
@@ -2668,6 +2671,26 @@ public final class HologramTextRenderer {
             drawFace(pose.last(), drawOut, b, c, lit, seconds, face == 1);
             pose.popPose();
         }
+        if (c.depth) {
+            // The glass types do not write depth, so a pack's clouds (drawn after the hologram, depth-tested against a depth
+            // buffer that never saw the text) painted over the letters. Once everything is drawn, write the letters'
+            // solid pixels into the depth buffer alone (no colour, alpha-cut), so later passes stop behind them.
+            depthOnly = true;
+            try {
+                for (int face = 0; face < faces; face++) {
+                    pose.pushPose();
+                    if (face == 1)
+                        pose.mulPose(TMP_QUAT.rotationY((float) Math.PI));
+                    float zOff = (depth > 0.0F ? depth : faces == 2 ? 0.024F : 0.0F) * 0.5F;
+                    if (zOff != 0.0F)
+                        pose.translate(0.0F, 0.0F, zOff);
+                    drawFace(pose.last(), drawOut, b, c, lit, seconds, face == 1);
+                    pose.popPose();
+                }
+            } finally {
+                depthOnly = false;
+            }
+        }
         } finally {
             bendR = 0.0F;
             bendBack = 1.0F;
@@ -2701,13 +2724,16 @@ public final class HologramTextRenderer {
         return bendR > 0.0F && c.bga < 0.95F ? TextTypes.glass(tex) : TextTypes.panel(tex);
     }
 
+    /** True during the depth-only pass that follows a layer's colour passes (see {@link TextTypes#depth}). */
+    private static boolean depthOnly;
+
     private static void drawFace(PoseStack.Pose p, MultiBufferSource out, Baked b, Cfg c, int light, double t, boolean back) {
         float hw = b.pw * 0.5F;
         float y0 = b.lift;
         int white = 0xFFFFFFFF;
 
         int boardCol = white;
-        float music = c.bsync != 0 ? musicLevel(b, c) : -1.0F;
+        float music = c.bsync != 0 && !depthOnly ? musicLevel(b, c) : -1.0F;
         overlayGain = music < 0.0F ? 1.0F : 0.35F + 2.2F * music;
         if (music >= 0.0F) {
             // follows the music: dim in silence (never dark, the text must still read), full on a hit
@@ -2717,7 +2743,9 @@ public final class HologramTextRenderer {
             int k = Math.round((0.68F + 0.32F * (0.5F + 0.5F * (float) Math.sin(t * c.bas * 2.2))) * 255.0F);
             boardCol = 0xFF000000 | k << 16 | k << 8 | k;
         }
-        if (b.base != null) {
+        if (depthOnly) {
+            // depth-only pass: no board, only the text below
+        } else if (b.base != null) {
             // moving background: base fill (writes depth), the sliding pattern, then frame/badge/LEDs on top
             RenderType bt = boardType(b.base, c);
             quad(out.getBuffer(bt), p, -hw, y0, hw, y0 + b.ph, 0.0F, 0.0F, 1.0F, 0.0F, 1.0F, boardCol, boardCol, boardCol, boardCol, light);
@@ -2737,7 +2765,7 @@ public final class HologramTextRenderer {
             quad(vc, p, -hw, y0, hw, y0 + b.ph, 0.0F, 0.0F, 1.0F, 0.0F, 1.0F, boardCol, boardCol, boardCol, boardCol, light);
             flush(pt);
         }
-        if (!c.bg.equals("none") && (c.banim == BA_SHIMMER || c.banim == BA_SCAN)) {
+        if (!depthOnly && !c.bg.equals("none") && (c.banim == BA_SHIMMER || c.banim == BA_SCAN)) {
             RenderType gt = TextTypes.glass(WHITE);
             if (c.banim == BA_SHIMMER)
                 drawShimmer(out.getBuffer(gt), p, b, c, -hw, y0, t);
@@ -2745,7 +2773,7 @@ public final class HologramTextRenderer {
                 drawScan(out.getBuffer(gt), p, b, c, -hw, y0, t);
             flush(gt);
         }
-        if (c.banim == BA_CHASE && (!c.bg.equals("none") || !c.frame.equals("none"))) {
+        if (!depthOnly && c.banim == BA_CHASE && (!c.bg.equals("none") || !c.frame.equals("none"))) {
             HologramProcedural.ensureGlow();
             RenderType ct = TextTypes.glass(HologramProcedural.GLOW);
             drawChase(out.getBuffer(ct), p, b, c, -hw, y0, t);
@@ -2753,7 +2781,7 @@ public final class HologramTextRenderer {
         }
 
         // marquee bulbs
-        if (b.bulbs.length > 0) {
+        if (!depthOnly && b.bulbs.length > 0) {
             HologramProcedural.ensureGlow();
             RenderType bt = TextTypes.glass(HologramProcedural.GLOW);
             VertexConsumer vc = out.getBuffer(bt);
@@ -2781,7 +2809,8 @@ public final class HologramTextRenderer {
             float waver = hash01((int) Math.floor(t * 11.0) + 71) < 0.07F ? 0.75F : 1.0F;
             alpha *= (1.0F - 0.05F * c.holo) * waver; // the letters stay solid; the glass (board opacity) is what is see-through
         }
-        scanBegin(c, t, ih);
+        if (!depthOnly)
+            scanBegin(c, t, ih);
 
         boolean horiz = c.scroll == LEFT || c.scroll == RIGHT || c.scroll == BOUNCE;
         boolean vertical = c.scroll == UP || c.scroll == DOWN;
@@ -2816,7 +2845,7 @@ public final class HologramTextRenderer {
             tMax = Mth.clamp((b.tx0 + frac * (b.tx1 - b.tx0) + 0.02F) / iw, 0.0F, 1.0F);
         }
 
-        RenderType st = TextTypes.glass(b.strip);
+        RenderType st = depthOnly ? TextTypes.depth(b.strip) : TextTypes.glass(b.strip);
         VertexConsumer vc = out.getBuffer(st);
         float zStrip = 0.004F;
         if (b.gn > 0) {
@@ -2865,7 +2894,7 @@ public final class HologramTextRenderer {
             float on = hash01((int) Math.floor(t * c.fxs * 7.0) + 31) > 0.4F ? 1.0F : 0.4F; // an unlit tube still shows (0.22 vanished under shader packs)
             float buzz = 0.9F + 0.1F * hash01((int) Math.floor(t * 40.0));
             int col = argb(0xFFFFFF, on * buzz);
-            RenderType ft = TextTypes.glass(b.flick);
+            RenderType ft = depthOnly ? TextTypes.depth(b.flick) : TextTypes.glass(b.flick);
             VertexConsumer fv = out.getBuffer(ft);
             quad(fv, p, wx0, wy0, wx0 + iw, wy0 + ih, 0.006F, 0.0F, 1.0F, 0.0F, 1.0F, col, col, col, col, light);
             flush(ft);
@@ -3245,6 +3274,30 @@ public final class HologramTextRenderer {
             // No depth write: letter cells overlap by their glow margin, and a transparent halo that wrote depth cut
             // notches out of the neighbouring letter. The far face of a board-less sign is skipped in drawLayer instead.
             return CACHE.computeIfAbsent(tex, t -> build(t, true));
+        }
+
+        private static final Map<ResourceLocation, RenderType> DEPTHS = new LinkedHashMap<>(16, 0.75F, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<ResourceLocation, RenderType> e) {
+                return size() > 96;
+            }
+        };
+
+        /**
+         * Depth only: the same texture through the alpha-cut entity shader (pixels under about 0.1 alpha are discarded), with
+         * colour writes off. Drawn after a layer's colour passes so it can never notch a neighbour's glow.
+         */
+        static synchronized RenderType depth(ResourceLocation tex) {
+            return DEPTHS.computeIfAbsent(tex, t -> RenderType.create("foxstweaks_text_d_" + t.getPath(), DefaultVertexFormat.NEW_ENTITY,
+                    VertexFormat.Mode.QUADS, 1536, true, false, RenderType.CompositeState.builder()
+                            .setShaderState(RENDERTYPE_ENTITY_CUTOUT_NO_CULL_SHADER)
+                            .setTextureState(new TextureStateShard(t, true, false))
+                            .setTransparencyState(NO_TRANSPARENCY)
+                            .setCullState(NO_CULL)
+                            .setLightmapState(LIGHTMAP)
+                            .setOverlayState(OVERLAY)
+                            .setWriteMaskState(DEPTH_WRITE)
+                            .createCompositeState(false)));
         }
 
         /** The board itself: smooth like the text, and it does write depth. */

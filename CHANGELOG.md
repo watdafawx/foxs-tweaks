@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.143.2
+
+- **Clouds no longer paint over text holograms.** Under shader packs (Complementary's clouds, at night especially) clouds drew on top of the letters, because the glow-friendly text layers never wrote depth. After drawing, a text layer now writes its solid letters into the depth buffer only, so clouds and other late passes stop behind them. Switch it off per layer with the `depth` prop set to 0. A faint pale patch can show in the clouds where the glow is.
+
 ## 1.143.1
 
 - **Hologram text reads better on bright backdrops.** Hologram letters get a thin dark rim and stay solid (the glass, not the letters, is see-through), scanlines dim less, and the far side of a wrapped board shows at 0.35 instead of 0.55. `holoring` is wider. Checked under Complementary Unbound + Euphoria Patches by day, on white and at night.
