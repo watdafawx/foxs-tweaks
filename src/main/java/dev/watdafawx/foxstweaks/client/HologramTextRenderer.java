@@ -319,7 +319,7 @@ public final class HologramTextRenderer {
             this.hlines = num("hlines", 1.0F, 0.4F, 6.0F);
             this.hspeed = num("hspeed", 1.0F, 0.0F, 4.0F);
             this.hglitch = num("hglitch", 1.0F, 0.0F, 1.0F);
-            this.hback = num("hback", 0.55F, 0.0F, 1.0F);
+            this.hback = num("hback", 0.35F, 0.0F, 1.0F);
             this.bevel = num("bevel", 0.0F, 0.0F, 0.45F);
             this.taper = num("taper", 0.0F, -0.8F, 0.8F);
             this.bsync = switch (str("bsync", "none")) {
@@ -1935,6 +1935,13 @@ public final class HologramTextRenderer {
             tubeInk(img, shapes, c, color, tinted, fontPx, haloR);
             return;
         }
+        if (c.holo > 0.0F) {
+            // A thin dark rim behind the letters keeps a see-through hologram readable on a bright sky or snow.
+            g.setStroke(new BasicStroke(Math.max(2.5F, fontPx * 0.09F), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g.setColor(col(0x0A0014, 0.85F));
+            for (Path2D.Float s : shapes)
+                g.draw(s);
+        }
         if (c.neon) {
             // A saturated rim under a hot, near-white body. The body used to be the glow colour with only a thin bright
             // outline, which read as hollow letters sitting in their own halo.
@@ -2495,7 +2502,7 @@ public final class HologramTextRenderer {
         if (c.holo <= 0.0F)
             return;
         scanPitch = Math.max(height / 140.0F, 0.025F * c.hlines); // fine lines (chunky ones read as blinds), but few enough to fit SCAN_Y
-        scanDark = 1.0F - 0.5F * c.holo;
+        scanDark = 1.0F - 0.3F * c.holo;
         scanPhase = (float) ((t * 0.35 * c.hspeed) % (scanPitch * 2.0));
         int step = (int) Math.floor(t * 9.0);
         boolean burst = hash01(step / 4 * 29 + 3) > 0.86F && c.holo > 0.2F && c.hglitch > 0.0F;
@@ -2772,7 +2779,7 @@ public final class HologramTextRenderer {
         if (c.holo > 0.0F) {
             // a hologram is a little see-through and its light wavers now and then (never below 0.7 of its level, so it reads)
             float waver = hash01((int) Math.floor(t * 11.0) + 71) < 0.07F ? 0.75F : 1.0F;
-            alpha *= (1.0F - 0.18F * c.holo) * waver;
+            alpha *= (1.0F - 0.05F * c.holo) * waver; // the letters stay solid; the glass (board opacity) is what is see-through
         }
         scanBegin(c, t, ih);
 

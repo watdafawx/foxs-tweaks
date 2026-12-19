@@ -4,7 +4,7 @@
   "props": {
     "font": "block",
     "b": "0",
-    "size": "0.55",
+    "size": "0.6",
     "color": "FF4AE8",
     "color2": "5AF2FF",
     "fill": "gradient",
@@ -12,7 +12,7 @@
     "glow": "0.75",
     "holo": "1",
     "wrap": "360",
-    "w": "14",
+    "w": "22",
     "pad": "0",
     "scroll": "left",
     "speed": "1.2",

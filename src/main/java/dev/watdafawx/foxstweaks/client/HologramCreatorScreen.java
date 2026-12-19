@@ -5932,7 +5932,7 @@ public final class HologramCreatorScreen extends Screen {
                         "Cuts every corner with a narrow angled panel instead of a sharp edge (full ring only). 0 = sharp.");
         }
         if (HologramProcedural.num(layer, "wrap", 0.0F, 0.0F, 360.0F) > 0.0F)
-            y = propSlider(g, mx, my, layer, sel, x, y, w, "Back side", "hback", 0.55F, 0.0F, 1.0F, 0.05F,
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Back side", "hback", 0.35F, 0.0F, 1.0F, 0.05F,
                     "How bright the panels on the far side are, seen through the front (their text reads mirrored). 1 = as bright as the front, 0 = hidden.");
         if (HologramProcedural.num(layer, "holo", 0.0F, 0.0F, 1.0F) > 0.0F) {
             y = propSlider(g, mx, my, layer, sel, x, y, w, "Line size", "hlines", 1.0F, 0.4F, 6.0F, 0.1F, "Scanline thickness (1 = fine).");

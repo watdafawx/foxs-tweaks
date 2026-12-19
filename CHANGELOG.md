@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.143.1
+
+- **Hologram text reads better on bright backdrops.** Hologram letters get a thin dark rim and stay solid (the glass, not the letters, is see-through), scanlines dim less, and the far side of a wrapped board shows at 0.35 instead of 0.55. `holoring` is wider. Checked under Complementary Unbound + Euphoria Patches by day, on white and at night.
+- Developer-only: close-up names ending `-night` film at night (and set the time of day for every close-up).
+
 ## 1.143.0
 
 - **Glow no longer swallows the letters.** The halo around glowing and neon text used to saturate to an opaque slab around dense text, so letters read as hollow outlines or holes inside their own glow (worst on gradient neon like `cyberpunk`). It now falls off softly and never goes past a translucent cap, and neon letters are a hot near-white body with a coloured rim. Dead tubes of a "broken" neon sign now stay visible (0.4, was 0.22). Checked under Iris with Complementary Unbound + Euphoria Patches.

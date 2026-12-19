@@ -850,9 +850,11 @@ public final class HologramTextCheck {
                 }
                 if (!cs[0].endsWith("-back")) { // the backdrop: bricks by default, -dark black concrete, -white white concrete, -sky nothing
                     var wall = cs[0].endsWith("-dark") ? Blocks.BLACK_CONCRETE : cs[0].endsWith("-white") ? Blocks.WHITE_CONCRETE
-                            : cs[0].endsWith("-sky") ? Blocks.AIR : Blocks.BRICKS;
+                            : cs[0].endsWith("-sky") || cs[0].endsWith("-night") ? Blocks.AIR : Blocks.BRICKS;
+                    boolean night = cs[0].endsWith("-night");
                     onServer(player -> {
                         var level = player.serverLevel();
+                        level.setDayTime(night ? 18000L : 6000L); // every close-up sets its own time of day
                         for (int x = -9; x <= 9; x++)
                             for (int y = -62; y <= -54; y++)
                                 level.setBlock(new BlockPos(x, y, -2), wall.defaultBlockState(), 3);
@@ -951,6 +953,10 @@ public final class HologramTextCheck {
             {"hologram-dark", HologramText.sampleFor("hologram"), "hologram"},
             {"cyberpunk-dark", "NEON DISTRICT", "cyberpunk"},
             {"cyberpunk-sky", "NEON DISTRICT", "cyberpunk"},
+            {"holotower-night", HologramText.sampleFor("holotower"), "holotower"},
+            {"holoring-night", HologramText.sampleFor("holoring"), "holoring"},
+            {"hologram-night", HologramText.sampleFor("hologram"), "hologram"},
+            {"cyberpunk-night", "NEON DISTRICT", "cyberpunk"},
     };
     /** Base looks, then every letter effect from the front, then from behind (a "-back" case moves the camera for the rest). */
     private static final String[][] CLOSE = java.util.stream.Stream.of(
