@@ -118,8 +118,9 @@ public final class HologramTextCheck {
                 wait(60, 3); // bake + sync
             }
             case 3 -> {
+                // the PNG is written on another thread; under a shader pack a big one needs longer than 15 ticks (tubeneon read as unchanged)
                 shot("text-" + presets.get(presetIndex) + ".png");
-                wait(15, 4);
+                wait(40, 4);
             }
             case 4 -> {
                 String name = presets.get(presetIndex);
@@ -566,8 +567,7 @@ public final class HologramTextCheck {
             }
             case 19 -> {
                 check("Frame segment picks tube", "tube".equals(props().get("frame")), String.valueOf(props().get("frame")));
-                click("Tab: Motion", 0);
-                wait(4, 57);
+                tab("Tab: Motion", 57);
             }
             case 57 -> {
                 reveal("Anim: rise");
@@ -579,8 +579,7 @@ public final class HologramTextCheck {
             }
             case 58 -> {
                 check("board animation picks rise (stripes can move)", "rise".equals(props().get("banim")), String.valueOf(props().get("banim")));
-                click("Tab: Text", 0);
-                wait(4, 59);
+                tab("Tab: Text", 59);
             }
             case 59 -> {
                 reveal("Flow: v");
@@ -599,8 +598,7 @@ public final class HologramTextCheck {
             }
             case 88 -> {
                 click("Flow: h", 0);
-                click("Tab: Extras", 0);
-                wait(4, 20);
+                tab("Tab: Extras", 20);
             }
             case 20 -> {
                 reveal("Badge: LIVE");
@@ -614,8 +612,7 @@ public final class HologramTextCheck {
                 check("Badge segment sets a badge", "LIVE".equals(props().getOrDefault("badge", "")), String.valueOf(props().get("badge")));
                 check("badge colour shows with a badge", creator.devReveal("Badge: #"), "no badge swatches");
                 shot("creator-text-4-extras.png");
-                click("Tab: Letters", 0);
-                wait(4, 63);
+                tab("Tab: Letters", 63);
             }
             case 63 -> {
                 reveal("Select letters");
@@ -759,6 +756,44 @@ public final class HologramTextCheck {
                 var p = props();
                 check("Shape chip Flat clears every wrap prop", !p.containsKey("wrap") && !p.containsKey("facets") && !p.containsKey("taper")
                         && !p.containsKey("bevel"), String.valueOf(p));
+                reveal("Parts:");
+                wait(4, 217);
+            }
+            case 217 -> {
+                click("Parts:", 0);
+                wait(4, 218);
+            }
+            case 218 -> {
+                reveal("Copy Ink");
+                wait(4, 213);
+            }
+            case 230 -> {
+                click(pendingTab, 0);
+                wait(4, pendingNext);
+            }
+            case 213 -> { // Parts: copy a part, reset it, paste it back
+                var p = props();
+                plainText = p.getOrDefault("color", "") + "|" + p.getOrDefault("fill", "") + "|" + p.getOrDefault("neon", "");
+                click("Copy Ink", 0);
+                wait(4, 214);
+            }
+            case 214 -> {
+                click("Reset Ink", 0);
+                wait(6, 215);
+            }
+            case 215 -> {
+                var p = props();
+                check("Part Reset clears that part only", !p.containsKey("color") && !p.containsKey("fill") && !p.containsKey("neon")
+                        && p.containsKey("font"), String.valueOf(p));
+                click("Paste Ink", 0);
+                wait(6, 216);
+            }
+            case 216 -> {
+                var p = props();
+                String now = p.getOrDefault("color", "") + "|" + p.getOrDefault("fill", "") + "|" + p.getOrDefault("neon", "");
+                check("Part Paste restores the copied ink in one step", now.equals(plainText) && !plainText.equals("||"), plainText + " vs " + now);
+                shot("creator-text-parts.png");
+                click("Parts:", 0); // closed again, the tab strip back where the other checks expect it
                 reveal("Line 2 colour");
                 wait(4, 130);
             }
@@ -1017,6 +1052,17 @@ public final class HologramTextCheck {
     private static void click(String tooltip, int button) {
         if (!creator.devClick(tooltip, button))
             check("control clickable: " + tooltip, false, "not found or out of view");
+    }
+
+    private static String pendingTab;
+    private static int pendingNext;
+
+    /** Clicks a tab even when the panel is scrolled down (a tall gallery above pushes the strip off screen): scroll to it, let it draw, click. */
+    private static void tab(String tooltip, int next) {
+        reveal(tooltip);
+        pendingTab = tooltip;
+        pendingNext = next;
+        wait(4, 230);
     }
 
     private static void reveal(String tooltip) {

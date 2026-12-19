@@ -5836,6 +5836,8 @@ public final class HologramCreatorScreen extends Screen {
             }
         }
 
+        y = slotCards(g, mx, my, layer, sel, x, y, w);
+
         // tabs; a dot marks a tab that has something switched on
         boolean[] busy = {
                 false,
@@ -5923,6 +5925,100 @@ public final class HologramCreatorScreen extends Screen {
         if (!stacked && !isSet(layer, "matrix", "none") && layer.id().contains("\\n"))
             y = lineRows(g, mx, my, layer, sel, x, y, w);
         return y;
+    }
+
+    /** A sign's parts: label, the props each one owns, and the Text tab that edits it (see {@link #slotCards}). */
+    private static final String[][] SLOTS = {
+            { "Font", "font,b,i,fsx,worn,rel,rlf,shadow", "0" },
+            { "Ink", "fill,color,color2,edge,edgew,neon,glow", "0" },
+            { "Board", "bg,bgc,bgc2,bga,round,pad", "3" },
+            { "Frame", "frame,framec,framew", "3" },
+            { "Shape", "wrap,facets,taper,bevel,hback,arc,holo,hlines,hspeed,hglitch", "0" },
+            { "Mount", "mount,mh,mc,slab", "4" },
+            { "Motion", "scroll,speed,gap,fade,fx,fxs,lfx,lfxs,lfxa,banim,bas,bsync", "1" } };
+    /** One copied part per slot, kept for the session so it can be pasted onto another sign (or another hologram). A null value = "not set". */
+    private static final Map<String, Map<String, String>> SLOT_CLIP = new LinkedHashMap<>();
+    /** Closed by default: seven rows would push the tab strip off the screen. */
+    private static boolean partsOpen;
+
+    private static String slotSummary(HologramLayer layer, int slot) {
+        Map<String, String> p = layer.props();
+        return switch (SLOTS[slot][0]) {
+            case "Font" -> p.getOrDefault("font", "sans") + ("1".equals(p.get("b")) ? " bold" : "") + ("1".equals(p.get("i")) ? " italic" : "");
+            case "Ink" -> (flagOn(layer, "neon", "0") ? "neon " : "") + p.getOrDefault("fill", "solid") + " #" + p.getOrDefault("color", "FFFFFF");
+            case "Board" -> p.getOrDefault("bg", "none");
+            case "Frame" -> p.getOrDefault("frame", "none");
+            case "Shape" -> shapeMode(layer) + (HologramProcedural.num(layer, "holo", 0.0F, 0.0F, 1.0F) > 0.0F ? " + holo" : "");
+            case "Mount" -> p.getOrDefault("mount", "none") + (flagOn(layer, "slab", "0") ? " slab" : "");
+            default -> {
+                String m = isSet(layer, "scroll", "none") ? "scroll " + p.get("scroll") : "";
+                if (isSet(layer, "fx", "none"))
+                    m += (m.isEmpty() ? "" : " ") + p.get("fx");
+                if (isSet(layer, "lfx", "none"))
+                    m += (m.isEmpty() ? "" : " ") + p.get("lfx");
+                yield m.isEmpty() ? "still" : m;
+            }
+        };
+    }
+
+    /**
+     * PARTS: one row per part of the sign (font, ink, board, frame, shape, mount, motion) with its current value and Copy /
+     * Paste / Reset. Copy keeps that part's props for the session; Paste writes them onto this sign (props the source did not
+     * set are cleared, so the part really matches), in one undo step. A part moves between signs without touching the text or
+     * anything else. Clicking the label opens the tab that edits it.
+     */
+    private int slotCards(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
+        chip(g, mx, my, x, y, w, "Parts " + (partsOpen ? "▾" : "▸") + (SLOT_CLIP.isEmpty() ? "" : "  (" + SLOT_CLIP.size() + " copied)"), partsOpen,
+                () -> partsOpen = !partsOpen).tooltip = "Parts: font, ink, board, frame, shape, mount and motion. Copy one from this sign and paste it on another";
+        y += ROW + 2;
+        if (!partsOpen)
+            return y;
+        int copyW = this.font.width("Copy") + 8, pasteW = this.font.width("Paste") + 8, xW = 14;
+        for (int i = 0; i < SLOTS.length; i++) {
+            String name = SLOTS[i][0];
+            String[] keys = SLOTS[i][1].split(",");
+            int tab = Integer.parseInt(SLOTS[i][2]);
+            int bx = x + w - xW;
+            int px = bx - 2 - pasteW, cx = px - 2 - copyW;
+            Hit lh = hit(x, y, cx - 2 - x, ROW - 1);
+            lh.click = () -> textTab = tab;
+            lh.tooltip = "Part " + name + ": opens its settings";
+            g.drawString(this.font, name, x + 1, y + 3, MUTED, false);
+            String sum = this.font.plainSubstrByWidth(slotSummary(layer, i), cx - 4 - (x + LABEL_W));
+            g.drawString(this.font, sum, x + LABEL_W, y + 3, TEXT, false);
+            chip(g, mx, my, cx, y, copyW, "Copy", false, () -> {
+                Map<String, String> m = new LinkedHashMap<>();
+                for (String k : keys)
+                    m.put(k, layer.props().get(k)); // null when unset
+                SLOT_CLIP.put(name, m);
+            }).tooltip = "Copy " + name + ": keep this sign's " + name.toLowerCase(Locale.ROOT) + " to paste on another";
+            Map<String, String> clip = SLOT_CLIP.get(name);
+            chip(g, mx, my, px, y, pasteW, "Paste", clip != null, () -> {
+                if (clip != null)
+                    setProps(sel, clip);
+            }).tooltip = "Paste " + name + (clip == null ? ": nothing copied yet" : ": " + clipSummary(clip));
+            chip(g, mx, my, bx, y, xW, "×", false, () -> {
+                Map<String, String> m = new LinkedHashMap<>();
+                for (String k : keys)
+                    m.put(k, null);
+                setProps(sel, m);
+            }).tooltip = "Reset " + name + ": back to the defaults";
+            y += ROW + 1;
+        }
+        return y + 3;
+    }
+
+    private static String clipSummary(Map<String, String> clip) {
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, String> e : clip.entrySet())
+            if (e.getValue() != null) {
+                if (sb.length() > 0)
+                    sb.append(", ");
+                sb.append(e.getKey()).append(' ').append(e.getValue());
+                if (sb.length() > 60)
+                    return sb + "...";
+            }
+        return sb.length() == 0 ? "the defaults" : sb.toString();
     }
 
     private static final String[] SHAPE_MODES = { "flat", "ring", "tower" };

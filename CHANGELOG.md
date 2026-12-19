@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.146.0
+
+- **Parts: copy a part of a sign onto another sign.** A new Parts row on the Text tab (closed by default) lists the sign's seven parts, Font, Ink, Board, Frame, Shape, Mount and Motion, with what each is set to. Copy keeps one part for the session, Paste writes it onto the sign you are editing (settings the source never set are cleared, so the part really matches) in one undo step, and the cross resets that part to its defaults. The text and every other part are untouched, and a copied part also pastes onto a different hologram. Clicking a part's name opens the tab that edits it.
+- Developer-only: `build.bat runHologramTextCheck -PcloseNames=none` skips the 20-minute close-up filming; the check clicks a tab by scrolling to it first, and waits longer for a screenshot to reach disk.
 ## 1.145.0
 
 - **Board and Frame are picked from pictures.** The Board tab shows every background and frame as a small render of your own sign (your text, colours and font), instead of a list of names. Tiles bake a few per tick and only for what is on screen, so opening a gallery does not stall.

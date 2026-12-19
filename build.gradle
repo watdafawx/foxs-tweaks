@@ -592,6 +592,8 @@ neoForge {
             client()
             gameDirectory = file('run-hologram-text')
             systemProperty 'foxstweaks.hologramTextCheck', 'true'
+            // -PcloseNames=none skips the ~20 minute close-up filming that follows the Creator checks
+            if (project.hasProperty('closeNames')) systemProperty 'foxstweaks.textCloseNames', project.property('closeNames')
         }
 
         // Close-ups against a brick wall with frame sequences for GIFs; put iris + sodium in run-hologram-text/mods and a
