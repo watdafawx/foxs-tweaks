@@ -385,7 +385,7 @@ public final class HologramTextCheck {
             }
             case 150 -> { // Minecraft font + looks as data
                 long builtIn = HologramLookStore.all().stream().filter(l -> l.source() == HologramLookStore.Source.BUILT_IN).count();
-                check("JSON looks: every built-in look loaded", builtIn == 38, "built-in looks " + builtIn);
+                check("JSON looks: every built-in look loaded", builtIn == 41, "built-in looks " + builtIn);
                 for (String n : new String[] { "sign", "wooden", "hanging", "plain" })
                     check("look " + n + " uses the Minecraft font", "mc".equals(HologramText.preset(n).get("font")), String.valueOf(HologramText.preset(n).get("font")));
                 check("look neon keeps its own font", !"mc".equals(HologramText.preset("neon").get("font")), String.valueOf(HologramText.preset("neon").get("font")));
@@ -739,6 +739,26 @@ public final class HologramTextCheck {
                 String ls = props().getOrDefault("lsize", "");
                 check("Line size chip sets line 1", ls.startsWith("1.8|"), ls);
                 check("Curve slider shows on flat text", creator.devReveal("Bends the text"), "no Curve row");
+                reveal("Shape: Tower");
+                wait(4, 210);
+            }
+            case 210 -> {
+                click("Shape: Tower", 0);
+                wait(6, 211);
+            }
+            case 211 -> {
+                var p = props();
+                check("Shape chip Tower sets wrap, facets, bevel and taper at once", "360".equals(p.get("wrap")) && "4".equals(p.get("facets"))
+                        && "0.25".equals(p.get("bevel")) && "0.2".equals(p.get("taper")), String.valueOf(p));
+                check("Tower shows its own sliders", creator.devReveal("Cuts every corner"), "no Bevel row");
+                shot("creator-text-shape-tower.png");
+                click("Shape: Flat", 0);
+                wait(6, 212);
+            }
+            case 212 -> {
+                var p = props();
+                check("Shape chip Flat clears every wrap prop", !p.containsKey("wrap") && !p.containsKey("facets") && !p.containsKey("taper")
+                        && !p.containsKey("bevel"), String.valueOf(p));
                 reveal("Line 2 colour");
                 wait(4, 130);
             }

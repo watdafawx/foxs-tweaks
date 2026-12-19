@@ -5916,34 +5916,107 @@ public final class HologramCreatorScreen extends Screen {
         if (!stacked && !isSet(layer, "matrix", "none"))
             y = propSlider(g, mx, my, layer, sel, x, y, w, "Curve", "arc", 0.0F, -300.0F, 300.0F, 10.0F,
                     "Bends the text along an arc, in degrees: positive arches it like a round shop sign, negative bends it down. Still text only (no scroll or typing).");
-        y = propSlider(g, mx, my, layer, sel, x, y, w, "Wrap", "wrap", 0.0F, 0.0F, 360.0F, 15.0F,
-                "Bends the whole text round a vertical axis at this layer's position, in degrees: 360 is a ring round whatever stands there, "
-                        + "its radius set by the text's width (Scroll left + a wider Width makes it circle). From inside it reads mirrored.");
-        y = propSlider(g, mx, my, layer, sel, x, y, w, "Hologram", "holo", 0.0F, 0.0F, 1.0F, 0.1F,
-                "Hologram finish: scanlines crawling up the text, a little see-through, flicker and rare sideways glitches.");
-        if (HologramProcedural.num(layer, "wrap", 0.0F, 0.0F, 360.0F) > 0.0F)
-            y = propSlider(g, mx, my, layer, sel, x, y, w, "Facets", "facets", 0.0F, 0.0F, 12.0F, 1.0F,
-                    "0 = a smooth curve. 3 or more = that many flat glass panels (4 = a square tower, 6 = a hexagon), the blocky look.");
-        if (HologramProcedural.num(layer, "wrap", 0.0F, 0.0F, 360.0F) > 0.0F) {
-            y = propSlider(g, mx, my, layer, sel, x, y, w, "Taper", "taper", 0.0F, -0.8F, 0.8F, 0.05F,
-                    "Makes the shape wider at the top (positive) or at the bottom (negative), like a flared tower. 0 = straight.");
-            if (HologramProcedural.num(layer, "facets", 0.0F, 0.0F, 16.0F) >= 3.0F && HologramProcedural.num(layer, "wrap", 0.0F, 0.0F, 360.0F) >= 355.0F)
-                y = propSlider(g, mx, my, layer, sel, x, y, w, "Bevel", "bevel", 0.0F, 0.0F, 0.45F, 0.05F,
-                        "Cuts every corner with a narrow angled panel instead of a sharp edge (full ring only). 0 = sharp.");
-        }
-        if (HologramProcedural.num(layer, "wrap", 0.0F, 0.0F, 360.0F) > 0.0F)
-            y = propSlider(g, mx, my, layer, sel, x, y, w, "Back side", "hback", 0.35F, 0.0F, 1.0F, 0.05F,
-                    "How bright the panels on the far side are, seen through the front (their text reads mirrored). 1 = as bright as the front, 0 = hidden.");
-        if (HologramProcedural.num(layer, "holo", 0.0F, 0.0F, 1.0F) > 0.0F) {
-            y = propSlider(g, mx, my, layer, sel, x, y, w, "Line size", "hlines", 1.0F, 0.4F, 6.0F, 0.1F, "Scanline thickness (1 = fine).");
-            y = propSlider(g, mx, my, layer, sel, x, y, w, "Line speed", "hspeed", 1.0F, 0.0F, 4.0F, 0.1F, "How fast the scanlines crawl up (0 = still).");
-            y = propSlider(g, mx, my, layer, sel, x, y, w, "Glitch", "hglitch", 1.0F, 0.0F, 1.0F, 0.1F, "How strong the sideways glitch bursts are (0 = none).");
-        }
+        y = shapeBlock(g, mx, my, layer, sel, x, y, w);
         if (stacked || layer.id().contains("\\n"))
             y = propSlider(g, mx, my, layer, sel, x, y, w, stacked ? "Spacing" : "Gap", "ls", 1.0F, 0.8F, 2.0F, 0.05F,
                     stacked ? "Space between letters down a column." : "Space between lines.");
         if (!stacked && !isSet(layer, "matrix", "none") && layer.id().contains("\\n"))
             y = lineRows(g, mx, my, layer, sel, x, y, w);
+        return y;
+    }
+
+    private static final String[] SHAPE_MODES = { "flat", "ring", "tower" };
+
+    /** The shape the wrap props describe: flat, a ring round the spot, or a faceted tower. */
+    private static String shapeMode(HologramLayer layer) {
+        if (HologramProcedural.num(layer, "wrap", 0.0F, 0.0F, 360.0F) <= 0.0F)
+            return "flat";
+        return HologramProcedural.num(layer, "facets", 0.0F, 0.0F, 16.0F) >= 3.0F ? "tower" : "ring";
+    }
+
+    /** Sets several props in one undo step; a null value removes the key (so a default does not eat the prop budget). */
+    private void setProps(int sel, Map<String, String> changes) {
+        this.editor.creatorPushUndo();
+        this.editor.creatorUpdateLayer(sel, l -> {
+            Map<String, String> m = new LinkedHashMap<>(l.props());
+            for (Map.Entry<String, String> e : changes.entrySet()) {
+                if (e.getValue() == null)
+                    m.remove(e.getKey());
+                else
+                    m.put(e.getKey(), e.getValue());
+            }
+            m.remove("pre"); // no longer exactly that style
+            return l.withProps(m);
+        });
+    }
+
+    /** Applies a shape: one choice that sets every wrap prop it needs, instead of five sliders to line up by hand. */
+    private void applyShape(int sel, String mode) {
+        Map<String, String> m = new LinkedHashMap<>();
+        switch (mode) {
+            case "ring" -> {
+                m.put("wrap", "360");
+                m.put("facets", null);
+                m.put("taper", null);
+                m.put("bevel", null);
+            }
+            case "tower" -> {
+                m.put("wrap", "360");
+                m.put("facets", "4");
+                m.put("bevel", "0.25");
+                m.put("taper", "0.2");
+            }
+            default -> {
+                m.put("wrap", null);
+                m.put("facets", null);
+                m.put("taper", null);
+                m.put("bevel", null);
+                m.put("hback", null);
+            }
+        }
+        setProps(sel, m);
+    }
+
+    /** SHAPE: one mode chip row, then only the sliders that mode uses; HOLOGRAM: the see-through finish. */
+    private int shapeBlock(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
+        y += 3;
+        textHeading(g, "SHAPE", x, y);
+        y += 11;
+        String mode = shapeMode(layer);
+        String[] names = { "Flat", "Ring", "Tower" };
+        String[] tips = { "Flat: an ordinary sign", "Ring: wraps round whatever stands at this spot (360 degrees)",
+                "Tower: flat glass panels round the spot (a square tower by default), with bevelled corners and a flare" };
+        for (int i = 0; i < SHAPE_MODES.length; i++) {
+            String v = SHAPE_MODES[i];
+            int px = x + i * w / SHAPE_MODES.length, pw = x + (i + 1) * w / SHAPE_MODES.length - px - 2;
+            chip(g, mx, my, px, y, pw, names[i], mode.equals(v), () -> {
+                if (!mode.equals(v))
+                    applyShape(sel, v);
+            }).tooltip = "Shape: " + tips[i];
+        }
+        y += ROW + 2;
+        if (!mode.equals("flat")) {
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Wrap", "wrap", 0.0F, 0.0F, 360.0F, 15.0F,
+                    "Bends the whole text round a vertical axis at this layer's position, in degrees: 360 is a ring round whatever stands there, "
+                            + "its radius set by the text's width (Scroll left + a wider Width makes it circle). From inside it reads mirrored.");
+            if (mode.equals("tower"))
+                y = propSlider(g, mx, my, layer, sel, x, y, w, "Facets", "facets", 0.0F, 0.0F, 12.0F, 1.0F,
+                        "0 = a smooth curve. 3 or more = that many flat glass panels (4 = a square tower, 6 = a hexagon), the blocky look.");
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Taper", "taper", 0.0F, -0.8F, 0.8F, 0.05F,
+                    "Makes the shape wider at the top (positive) or at the bottom (negative), like a flared tower. 0 = straight.");
+            if (HologramProcedural.num(layer, "facets", 0.0F, 0.0F, 16.0F) >= 3.0F && HologramProcedural.num(layer, "wrap", 0.0F, 0.0F, 360.0F) >= 355.0F)
+                y = propSlider(g, mx, my, layer, sel, x, y, w, "Bevel", "bevel", 0.0F, 0.0F, 0.45F, 0.05F,
+                        "Cuts every corner with a narrow angled panel instead of a sharp edge (full ring only). 0 = sharp.");
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Back side", "hback", 0.35F, 0.0F, 1.0F, 0.05F,
+                    "How bright the panels on the far side are, seen through the front (their text reads mirrored). 1 = as bright as the front, 0 = hidden.");
+        }
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Hologram", "holo", 0.0F, 0.0F, 1.0F, 0.1F,
+                "Hologram finish: scanlines crawling up the text, a little see-through, flicker and rare sideways glitches.");
+        if (HologramProcedural.num(layer, "holo", 0.0F, 0.0F, 1.0F) > 0.0F) {
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Line size", "hlines", 1.0F, 0.4F, 6.0F, 0.1F, "Scanline thickness (1 = fine).");
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Line speed", "hspeed", 1.0F, 0.0F, 4.0F, 0.1F, "How fast the scanlines crawl up (0 = still).");
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Glitch", "hglitch", 1.0F, 0.0F, 1.0F, 0.1F, "How strong the sideways glitch bursts are (0 = none).");
+        }
         return y;
     }
 
@@ -6200,9 +6273,9 @@ public final class HologramCreatorScreen extends Screen {
     }
 
     private int boardTab(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
-        y = seg(g, mx, my, layer, sel, x, y, w, null, "bg", "none",
-                "none|solid|gradient|glass|wood|metal|marble|paper|grid|stripes|checker|hex|carbon|halftone|circuit|stars|crt|brick|rays|synth|grunge",
-                "No board|Solid|Gradient|Glass|Wood|Metal|Marble|Paper|Grid|Stripes|Checker|Hex|Carbon|Halftone|Circuit|Stars|CRT|Brick|Rays|Synth|Grunge",
+        y = partGallery(g, mx, my, layer, sel, x, y, w, "bg", "none",
+                "none|solid|gradient|glass|wood|metal|marble|paper|grid|stripes|checker|hex|carbon|halftone|circuit|stars|crt|brick|rays|synth|grunge".split("\\|"),
+                "No board|Solid|Gradient|Glass|Wood|Metal|Marble|Paper|Grid|Stripes|Checker|Hex|Carbon|Halftone|Circuit|Stars|CRT|Brick|Rays|Synth|Grunge".split("\\|"),
                 4, "Background");
         String bg = layer.props().getOrDefault("bg", "none");
         if (!bg.equals("none")) {
@@ -6215,8 +6288,8 @@ public final class HologramCreatorScreen extends Screen {
         y = pictureRows(g, mx, my, layer, sel, x, y, w);
         textHeading(g, "FRAME", x, y);
         y += 11;
-        y = seg(g, mx, my, layer, sel, x, y, w, null, "frame", "none", "none|line|double|bevel|tube|marquee|inset",
-                "None|Line|Double|Bevel|Tube|Bulbs|Inset", 4, "Frame");
+        y = partGallery(g, mx, my, layer, sel, x, y, w, "frame", "none", "none|line|double|bevel|tube|marquee|inset".split("\\|"),
+                "None|Line|Double|Bevel|Tube|Bulbs|Inset".split("\\|"), 4, "Frame");
         if (isSet(layer, "frame", "none")) {
             y = swatches(g, mx, my, layer, sel, x, y, w, "Colour", "framec", "C8C8C8", false, "Frame colour");
             y = propSlider(g, mx, my, layer, sel, x, y, w, "Border", "framew", 0.06F, 0.01F, 0.4F, 0.01F, "Frame thickness.");
@@ -6227,6 +6300,56 @@ public final class HologramCreatorScreen extends Screen {
         y = propSlider(g, mx, my, layer, sel, x, y, w, "Board height", "h", 0.0F, 0.0F, 12.0F, 0.1F, "Board height in blocks. 0 fits the text.");
         y = propSlider(g, mx, my, layer, sel, x, y, w, "Pad", "pad", 0.15F, 0.0F, 1.0F, 0.05F, "Space around the text.");
         return y;
+    }
+
+    /** The props a part-gallery tile needs: the layer's own letters, colours, board and frame, and nothing that moves or resizes. */
+    private static final String[] GALLERY_KEEP = { "font", "b", "i", "fsx", "color", "color2", "fill", "edge", "edgew", "neon", "glow",
+            "shadow", "bg", "bgc", "bgc2", "bga", "round", "pad", "frame", "framec", "framew" };
+
+    /**
+     * A part picked from pictures: one tile per value of {@code key}, each a small render of THIS sign with that value, so a
+     * board or frame is chosen by how it looks on the user's own text. Replaces a row of words. Tiles bake a few per tick
+     * (see {@code HologramTextRenderer#drawPropsPreview}) and only for what is on screen.
+     */
+    private int partGallery(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w, String key, String def,
+                            String[] values, String[] names, int cols, String tip) {
+        String cur = layer.props().getOrDefault(key, def);
+        Map<String, String> base = new LinkedHashMap<>();
+        for (String k : GALLERY_KEEP) {
+            String v = layer.props().get(k);
+            if (v != null)
+                base.put(k, v);
+        }
+        String text = HologramTextMarkup.strip(layer.id());
+        int th = 34;
+        for (int i = 0; i < values.length; i++) {
+            String v = values[i];
+            int px = x + (i % cols) * w / cols, pw = x + (i % cols + 1) * w / cols - px - 2;
+            int py = y + (i / cols) * (th + 2);
+            boolean on = v.equalsIgnoreCase(cur);
+            boolean hover = mx >= px && mx < px + pw && my >= py && my < py + th;
+            g.fill(px, py, px + pw, py + th, hover ? SURFACE_HOT : WELL);
+            if (py + th > this.hitClipTop && py < this.hitClipBottom) {
+                Map<String, String> p = new LinkedHashMap<>(base);
+                p.put(key, v);
+                HologramTextRenderer.drawPropsPreview(g, p, text, px + 2, py + 2, pw - 4, th - 12);
+            }
+            String label = this.font.plainSubstrByWidth(names[i], pw - 2);
+            g.drawString(this.font, label, px + (pw - this.font.width(label)) / 2, py + th - 9, on ? ACCENT : MUTED, false);
+            if (on)
+                outline(g, px, py, pw, th, ACCENT);
+            else if (hover)
+                outline(g, px, py, pw, th, hair(0x60));
+            Hit h = hit(px, py, pw, th);
+            h.click = () -> {
+                if (v.equalsIgnoreCase(layer.props().getOrDefault(key, def)))
+                    return;
+                this.editor.creatorPushUndo();
+                setProp(sel, key, v);
+            };
+            h.tooltip = key + ": " + (v.isEmpty() ? "none" : v) + (tip == null ? "" : ". " + tip);
+        }
+        return y + ((values.length + cols - 1) / cols) * (th + 2) + 3;
     }
 
     private int moreTab(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {

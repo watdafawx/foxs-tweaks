@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.145.0
+
+- **Board and Frame are picked from pictures.** The Board tab shows every background and frame as a small render of your own sign (your text, colours and font), instead of a list of names. Tiles bake a few per tick and only for what is on screen, so opening a gallery does not stall.
+- **One Shape row instead of five sliders.** The Text tab has Flat / Ring / Tower chips: a click sets every wrap prop at once (a tower is 4 facets, bevel 0.25, taper 0.2) and only the sliders that shape uses show; Flat clears them all. Curve and Hologram are unchanged.
+- **Glow is no longer cut flat above and below the text**, scanlines no longer slice the glow into bars, and the far side of a see-through wrap no longer punches grey cut-outs through the sky (it writes no depth). Broken neon tubes keep a visible body and only lose their light, and the ring and tower looks repeat with a tighter gap and a fainter back side. Hologram letters get a slightly thinner dark rim.
+- Known: under Complementary, night clouds can still eat the top of a glow over open sky (the glow writes no depth, so the pack draws its clouds over it).
+
 ## 1.144.0
 
 - **Neon glow is real light now.** The bloom is baked apart from the letters and drawn as an additive pass under them, so it lights the wall or sky behind instead of painting a pale film over it, neighbouring halos can no longer discolour a finished letter, and the depth pass that stops clouds painting over text now sees only the letters (no more dark cutout in the clouds round tube neon). Thumbnails in the Creator still show it.

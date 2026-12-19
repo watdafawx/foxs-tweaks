@@ -195,3 +195,9 @@ when it is bigger than 1x. See "When a hologram disappears" in [holograms.md](ho
 - Dev check `build.bat runHologramCropCheck` (`run-hologram-crop/`).
 
 **Studio camera keys (`client/HologramCamera`):** WASD fly, Space/E up, Shift/Q down. Shift is also the fine-step key for gizmo drags, sliders and numbers, so it is *claimed*: if it goes down over a gizmo handle (`setGizmoHover`), over a panel, or during a drag (`movementBlocked`), it stays the editor's until released (`shiftClaimed`) and never flies the camera down. Q is never claimed. Ctrl blocks all flying (editor shortcuts).
+
+## Part galleries and the Shape row (Text tab)
+
+- `partGallery()` in `HologramCreatorScreen` draws one tile per value of a prop (Board `bg`, Frame `frame`) as a render of the layer's own sign (`GALLERY_KEEP` props only, so unrelated slider drags do not rebake). Tooltips stay `bg: <value>` / `frame: <value>`, which the dev check clicks.
+- `shapeBlock()` shows Flat / Ring / Tower chips (`applyShape` sets or removes wrap, facets, taper, bevel, hback in one undo and clears `pre`) and only the sliders that shape needs, then Hologram. Curve stays on the Text page. Checked by `HologramTextCheck` stages 210-212.
+- Ideas not built yet (from the Neon / Astra reviews): slot cards with add/remove, copy/paste of one slot between signs, Surprise Me, per-slot JSON part presets, merging Letters into Motion.

@@ -55,6 +55,8 @@ replaces the style and keeps the text unless it is still the preset's sample. Wo
   the colour passes: no board, no scanlines, strip/flick/letter quads through `TextTypes.depth` (alpha-cut entity shader,
   `DEPTH_WRITE` only). Done last so it cannot notch a neighbour's glow. The bloom is a separate texture, so
   the depth pass sees the letters only. Checked under Complementary at night and by day.
+- **Glow texture is taller than the strip** (`Baked.glowPad`, `gsh`, `glowPxH`): `bloom` pads the letters by the cell margin above and below, and the glow quad overhangs the text window by the same, so the bloom is round, not cut at the line (not for vertical scroll or LED boards). Scanlines are off for the glow pass. In the depth-only pass `quad()` skips cells dimmed by `hback` (far side of a wrap). The glow render type is the eyes shader with additive blending; the entity shader was tried and turns the glow into an opaque pad. Clouds can still eat the glow over open sky under Complementary (no depth write).
+- **Gallery previews:** `drawPropsPreview(g, props, text, ...)` bakes a still of arbitrary props on the layer's own text, cached with the look thumbnails (160 entries) and limited to 3 new bakes per GUI tick.
 - **Close-up check:** `build.bat runHologramTextClose` (run on rig, **with shaders: see "Anything you can see is tested with shaders" in AGENTS.md**; `-PcloseNames=a,b` runs only those entries; `HologramTextCheck` stage 60/61, `CLOSE` array, entries
   ending `-back` view the sign from behind with the wall removed) writes 18-frame sequences `close-<name>-NN.png` under
   `run-hologram-text/screenshots/`; use it with Iris + a pack to look at shader output.

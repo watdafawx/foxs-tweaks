@@ -16,8 +16,9 @@
     "pad": "0",
     "scroll": "left",
     "speed": "1.2",
-    "gap": "0.7",
+    "gap": "0.1",
     "fade": "0",
-    "lit": "1"
+    "lit": "1",
+    "hback": "0.1"
   }
 }

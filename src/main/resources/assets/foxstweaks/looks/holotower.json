@@ -20,7 +20,7 @@
     "pad": "0.2",
     "scroll": "left",
     "speed": "1",
-    "gap": "0.7",
+    "gap": "0.1",
     "fade": "0",
     "bg": "glass",
     "bgc": "0C2A3A",
@@ -29,6 +29,6 @@
     "framec": "5AF2FF",
     "framew": "0.04",
     "lit": "1",
-    "hback": "0.25"
+    "hback": "0.1"
   }
 }

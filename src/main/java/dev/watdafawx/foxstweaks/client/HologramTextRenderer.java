@@ -434,6 +434,8 @@ public final class HologramTextRenderer {
     private static final class Baked {
         Cfg cfg;
         ResourceLocation panel, strip, flick;
+        float glowPad, gsh; // the glow texture is this much (blocks) taller above and below the strip, so the bloom is never cut flat
+        int glowPxH;
         ResourceLocation glow, glowFlick; // the bloom, baked apart from the letters and drawn additively under them
         ResourceLocation base, marks; // a moving background: base fill + repeating pattern (panel then has no bg)
         float tileW, tileH, radius;
@@ -491,6 +493,37 @@ public final class HologramTextRenderer {
      */
     public static void drawPreview(GuiGraphics g, String preset, Map<String, String> extra, int x, int y, int w, int h) {
         String key = extra.isEmpty() ? preset : preset + "\u0001" + new java.util.TreeMap<>(extra);
+        drawPreviewKeyed(g, key, () -> {
+            Map<String, String> m = new LinkedHashMap<>(HologramText.preset(preset));
+            for (String k : PREVIEW_DROP)
+                m.remove(k);
+            m.putAll(extra);
+            return m;
+        }, HologramText.sampleFor(preset), x, y, w, h);
+    }
+
+    /**
+     * A thumbnail of arbitrary props with the given text (the Creator's part galleries: one board, frame or shape at a time
+     * on the layer's own letters). Same pipeline and cache as the look thumbnails.
+     */
+    public static void drawPropsPreview(GuiGraphics g, Map<String, String> props, String text, int x, int y, int w, int h) {
+        String key = "p\u0001" + new java.util.TreeMap<>(props) + "\u0001" + text;
+        drawPreviewKeyed(g, key, () -> {
+            Map<String, String> m = new LinkedHashMap<>(props);
+            for (String k : PREVIEW_DROP)
+                m.remove(k);
+            return m;
+        }, text, x, y, w, h);
+    }
+
+    /** Motion and size props a still thumbnail must not carry. */
+    private static final String[] PREVIEW_DROP = { "lfx", "scroll", "fx", "banim", "mount", "w", "h", "arc", "badge" };
+    /** Thumbnails baked in the current GUI tick: a gallery of dozens fills in over a few ticks instead of freezing one frame. */
+    private static long previewTick = -1;
+    private static int previewBakes;
+
+    private static void drawPreviewKeyed(GuiGraphics g, String key, java.util.function.Supplier<Map<String, String>> props, String text,
+                                         int x, int y, int w, int h) {
         Baked b = PREVIEWS.get(key);
         if (b != null && b.pending && b.gen != assetGen()) {
             release(Minecraft.getInstance().getTextureManager(), b);
@@ -500,14 +533,18 @@ public final class HologramTextRenderer {
         if (b == null) {
             if (FAILED.contains("pv:" + key))
                 return;
+            long tick = Minecraft.getInstance().gui.getGuiTicks();
+            if (tick != previewTick) {
+                previewTick = tick;
+                previewBakes = 0;
+            }
+            if (previewBakes >= 3)
+                return; // over this tick's budget: the tile stays empty until a later frame
+            previewBakes++;
             try {
-                Map<String, String> m = new LinkedHashMap<>(HologramText.preset(preset));
-                for (String k : new String[] { "lfx", "scroll", "fx", "banim", "mount", "w", "h", "arc", "badge" })
-                    m.remove(k);
-                m.putAll(extra);
+                Map<String, String> m = props.get();
                 m.put("q", "1");
                 m.put("_pv", "1");
-                String text = HologramText.sampleFor(preset);
                 String first = HologramTextMarkup.strip(text);
                 if (!m.containsKey("lsize")) {
                     int nl = first.indexOf("\\n");
@@ -520,13 +557,15 @@ public final class HologramTextRenderer {
                     if (parts[i].length() > 14)
                         parts[i] = parts[i].substring(0, 14).trim();
                 first = String.join("\\n", parts);
+                if (first.isBlank())
+                    first = "Aa";
                 b = bake(new Cfg(HologramLayer.text(first, m, 0.0F)), 64, 0);
             } catch (Exception | LinkageError e) {
                 FAILED.add("pv:" + key);
                 return;
             }
             PREVIEWS.put(key, b);
-            if (PREVIEWS.size() > 64) {
+            if (PREVIEWS.size() > 160) {
                 var it = PREVIEWS.entrySet().iterator();
                 release(Minecraft.getInstance().getTextureManager(), it.next().getValue());
                 it.remove();
@@ -541,9 +580,9 @@ public final class HologramTextRenderer {
             g.blit(b.panel, Math.round(ox), Math.round(oy), Math.max(1, Math.round(dw)), Math.max(1, Math.round(dh)),
                     0.0F, 0.0F, b.panelPxW, b.panelPxH, b.panelPxW, b.panelPxH);
         if (b.glow != null) {
-            float gx = ox + b.wx * s, gy = oy + (b.ph - b.wy - b.ih) * s;
-            g.blit(b.glow, Math.round(gx), Math.round(gy), Math.max(1, Math.round(b.iw * s)), Math.max(1, Math.round(b.ih * s)),
-                    0.0F, 0.0F, b.stripPxW, b.stripPxH, b.stripPxW, b.stripPxH);
+            float gx = ox + b.wx * s, gy = oy + (b.ph - b.wy - b.ih - b.glowPad) * s;
+            g.blit(b.glow, Math.round(gx), Math.round(gy), Math.max(1, Math.round(b.iw * s)), Math.max(1, Math.round((b.ih + 2.0F * b.glowPad) * s)),
+                    0.0F, 0.0F, b.stripPxW, b.glowPxH, b.stripPxW, b.glowPxH);
         }
         if (b.strip != null) {
             // the strip covers the text window: wx/wy from the board's bottom-left
@@ -1137,8 +1176,15 @@ public final class HologramTextRenderer {
         boolean broken = c.fx == FX_BROKEN && !mat;
         BufferedImage main = new BufferedImage(stripW, stripH, BufferedImage.TYPE_INT_ARGB);
         BufferedImage flick = broken ? new BufferedImage(stripW, stripH, BufferedImage.TYPE_INT_ARGB) : null;
-        BufferedImage gmain = new BufferedImage(stripW, stripH, BufferedImage.TYPE_INT_ARGB);
-        BufferedImage gflick = broken ? new BufferedImage(stripW, stripH, BufferedImage.TYPE_INT_ARGB) : null;
+        // The bloom reaches about 2.7 radii past a stroke, but the strip is only as tall as the text: a glow texture taller by
+        // that margin above and below (drawn on a quad that overhangs the window) stops it being cut flat at the line.
+        int gvm = glowing && !mat && !vertical ? Math.min(marg, Math.max(0, (MAX_STRIP_H - stripH) / 2)) : 0;
+        int gH = stripH + 2 * gvm;
+        b.glowPad = gvm / (float) ppb;
+        b.gsh = gH / (float) ppb;
+        b.glowPxH = gH;
+        BufferedImage gmain = new BufferedImage(stripW, gH, BufferedImage.TYPE_INT_ARGB);
+        BufferedImage gflick = broken ? new BufferedImage(stripW, gH, BufferedImage.TYPE_INT_ARGB) : null;
         glowMain = false;
         glowFlickOn = false;
         if (mat) {
@@ -1259,7 +1305,7 @@ public final class HologramTextRenderer {
                     atlasW += (int) Math.ceil(sx1[k] - sx0[k]) + 2 * marg;
                 if (atlasW <= MAX_STRIP_W) {
                     BufferedImage atlas = new BufferedImage(Math.max(4, atlasW), stripH, BufferedImage.TYPE_INT_ARGB);
-                    BufferedImage gatlas = new BufferedImage(Math.max(4, atlasW), stripH, BufferedImage.TYPE_INT_ARGB);
+                    BufferedImage gatlas = new BufferedImage(Math.max(4, atlasW), gH, BufferedImage.TYPE_INT_ARGB);
                     Graphics2D ag = atlas.createGraphics();
                     Graphics2D gag = gatlas.createGraphics();
                     glowDrawn = false;
@@ -1267,7 +1313,7 @@ public final class HologramTextRenderer {
                     for (int k = 0; k < n; k++) {
                         int cw2 = (int) Math.ceil(sx1[k] - sx0[k]) + 2 * marg;
                         BufferedImage cell = new BufferedImage(cw2, stripH, BufferedImage.TYPE_INT_ARGB);
-                        BufferedImage gcell = new BufferedImage(cw2, stripH, BufferedImage.TYPE_INT_ARGB);
+                        BufferedImage gcell = new BufferedImage(cw2, gH, BufferedImage.TYPE_INT_ARGB);
                         int gi = gidx[k];
                         AffineTransform mv = AffineTransform.getTranslateInstance(marg - sx0[k], 0);
                         List<Path2D.Float> moved = new ArrayList<>();
@@ -1955,7 +2001,7 @@ public final class HologramTextRenderer {
         Graphics2D gout = glow.createGraphics();
         for (long k : keys) {
             BufferedImage layer = new BufferedImage(img.getWidth(), img.getHeight(), BufferedImage.TYPE_INT_ARGB);
-            BufferedImage glayer = new BufferedImage(img.getWidth(), img.getHeight(), BufferedImage.TYPE_INT_ARGB);
+            BufferedImage glayer = new BufferedImage(glow.getWidth(), glow.getHeight(), BufferedImage.TYPE_INT_ARGB);
             IntPredicate mine = gi -> keep.test(gi) && (((long) gcol[gi] << 32) | (gedge[gi] & 0xFFFFFFFFL)) == k;
             ink(layer, glayer, shapes(lines, xs, bl, mine), c, (int) (k >> 32), (int) k, fontPx, ppb, haloR);
             out.drawImage(layer, 0, 0, null);
@@ -1979,7 +2025,7 @@ public final class HologramTextRenderer {
         }
         if (c.holo > 0.0F) {
             // A thin dark rim behind the letters keeps a see-through hologram readable on a bright sky or snow.
-            g.setStroke(new BasicStroke(Math.max(3.0F, fontPx * 0.17F), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g.setStroke(new BasicStroke(Math.max(3.0F, fontPx * 0.14F), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             g.setColor(col(0x0A0014, 0.95F));
             for (Path2D.Float s : shapes)
                 g.draw(s);
@@ -2242,11 +2288,12 @@ public final class HologramTextRenderer {
      * (The earlier plateau-and-clamp halo read as a flat tinted box with visible cell edges.)
      */
     private static void bloom(BufferedImage img, BufferedImage glow, int rgb, float strength, int radius) {
-        int w = img.getWidth(), h = img.getHeight();
-        int[] px = img.getRGB(0, 0, w, h, null, 0, w);
+        int w = img.getWidth(), ih = img.getHeight();
+        int h = glow.getHeight(), vm = (h - ih) / 2; // the glow image may be taller than the letters, by vm above and below
+        int[] src = img.getRGB(0, 0, w, ih, null, 0, w);
         float[] d = new float[w * h];
-        for (int i = 0; i < d.length; i++)
-            d[i] = (px[i] >>> 24) / 255.0F;
+        for (int i = 0; i < src.length; i++)
+            d[vm * w + i] = (src[i] >>> 24) / 255.0F;
         for (int pass = 0; pass < 2; pass++) {
             float[] n = d.clone();
             for (int y = 1; y < h - 1; y++) {
@@ -2261,8 +2308,8 @@ public final class HologramTextRenderer {
         float[] g2 = blur3(d, w, h, Math.round(radius * 0.62F));
         float[] g3 = blur3(d, w, h, Math.round(radius * 0.86F));
         float gr = rgb >> 16 & 255, gg = rgb >> 8 & 255, gb = rgb & 255;
-        int[] gp = new int[px.length];
-        for (int i = 0; i < px.length; i++) {
+        int[] gp = new int[d.length];
+        for (int i = 0; i < d.length; i++) {
             // Three layers that combine as light does (1 - product of the gaps): a tight, saturating core hugging the tube, and
             // two wide skirts that are LINEAR in the blurred ink. Linear skirts keep dense text from plateauing into a pad and
             // fade to exactly nothing at the kernel edge, so neither a word-wide box nor a per-letter circle shows.
@@ -2573,7 +2620,12 @@ public final class HologramTextRenderer {
                 float xa = xs[ix] + shift, xb = xs[ix + 1] + shift;
                 if (bendN > 0)
                     bendPanel = facetAt((xs[ix] + xs[ix + 1]) * 0.5F + bendHalfW);
-                float cellMul = bendR > 0.0F ? rowMul * backDim(p, (xs[ix] + xs[ix + 1]) * 0.5F) : rowMul;
+                float bd = bendR > 0.0F ? backDim(p, (xs[ix] + xs[ix + 1]) * 0.5F) : 1.0F;
+                // The far side of a see-through wrap is dimmed, but its letters still passed the depth pass's alpha cut and
+                // punched grey cut-outs through the sky behind it: it writes no depth.
+                if (depthOnly && bd < 0.999F)
+                    continue;
+                float cellMul = rowMul * bd;
                 int c00 = scaleAlpha(bilerpArgb(cbl, cbr, ctr, ctl, sa, ta), cellMul);
                 int c10 = scaleAlpha(bilerpArgb(cbl, cbr, ctr, ctl, sb, ta), cellMul);
                 int c11 = scaleAlpha(bilerpArgb(cbl, cbr, ctr, ctl, sb, tb), cellMul);
@@ -2960,11 +3012,17 @@ public final class HologramTextRenderer {
         // Pass 0 is the bloom (additive light, no depth), pass 1 the letters over it, so a neighbour's halo can never
         // discolour a finished letter and the depth pass below sees the letters alone.
         for (int pass = b.glow != null && !depthOnly ? 0 : 1; pass < 2; pass++) {
+        // Scanlines slice the letters, not their light: the bloom is drawn plain.
+        if (pass == 0)
+            scanEnd();
+        else if (!depthOnly)
+            scanBegin(c, t, ih);
+        float gpad = pass == 0 ? b.glowPad : 0.0F;
         ResourceLocation stripTex = pass == 0 ? b.glow : b.strip;
         RenderType st = pass == 0 ? TextTypes.add(stripTex) : depthOnly ? TextTypes.depth(stripTex) : TextTypes.glass(stripTex);
         VertexConsumer vc = out.getBuffer(st);
         if (b.gn > 0) {
-            drawLetters(vc, p, b, c, wx0, wy0, ih, alpha, t, light, back);
+            drawLetters(vc, p, b, c, wx0, wy0, ih, alpha, t, light, back, pass == 0);
         } else {
             // boundaries along the scroll axis, with edge fade and rainbow colour
             boolean fading = c.fade && (horiz || vertical);
@@ -2995,7 +3053,7 @@ public final class HologramTextRenderer {
                     if (ta >= tMax)
                         break;
                     float tbe = Math.min(tb, tMax);
-                    quad(vc, p, wx0 + ta * iw, wy0, wx0 + tbe * iw, wy0 + ih, zStrip,
+                    quad(vc, p, wx0 + ta * iw, wy0 - gpad, wx0 + tbe * iw, wy0 + ih + gpad, zStrip,
                             uOff + ta * uSpan, uOff + tbe * uSpan, vOff, vOff + vSpan, ca, cb, cb, ca, light);
                 } else {
                     quad(vc, p, wx0, wy0 + (1.0F - tb) * ih, wx0 + iw, wy0 + (1.0F - ta) * ih, zStrip,
@@ -3007,14 +3065,18 @@ public final class HologramTextRenderer {
         flush(st);
         }
         if (b.flick != null) {
-            float on = hash01((int) Math.floor(t * c.fxs * 7.0) + 31) > 0.4F ? 1.0F : 0.4F; // an unlit tube still shows (0.22 vanished under shader packs)
+            boolean lit = hash01((int) Math.floor(t * c.fxs * 7.0) + 31) > 0.4F;
+            float on = lit ? 1.0F : 0.6F; // an unlit tube still shows (0.22 vanished under shader packs); its light is what goes out
             float buzz = 0.9F + 0.1F * hash01((int) Math.floor(t * 40.0));
             int col = argb(0xFFFFFF, on * buzz);
             if (b.glowFlick != null && !depthOnly) {
+                scanEnd();
+                int gcol = argb(0xFFFFFF, lit ? on * buzz : 0.12F);
                 RenderType gt = TextTypes.add(b.glowFlick);
                 VertexConsumer gv = out.getBuffer(gt);
-                quad(gv, p, wx0, wy0, wx0 + iw, wy0 + ih, 0.005F, 0.0F, 1.0F, 0.0F, 1.0F, col, col, col, col, light);
+                quad(gv, p, wx0, wy0 - b.glowPad, wx0 + iw, wy0 + ih + b.glowPad, 0.005F, 0.0F, 1.0F, 0.0F, 1.0F, gcol, gcol, gcol, gcol, light);
                 flush(gt);
+                scanBegin(c, t, ih);
             }
             RenderType ft = depthOnly ? TextTypes.depth(b.flick) : TextTypes.glass(b.flick);
             VertexConsumer fv = out.getBuffer(ft);
@@ -3217,7 +3279,7 @@ public final class HologramTextRenderer {
      * and then rests before it starts over.
      */
     private static void drawLetters(VertexConsumer vc, PoseStack.Pose p, Baked b, Cfg c, float wx0, float wy0, float ih,
-                                    float alpha, double t, int light, boolean back) {
+                                    float alpha, double t, int light, boolean back, boolean glowPass) {
         float zStrip = 0.004F;
         float unit = c.size * 0.5F * c.lfxa;
         double sp = c.lfxs;
@@ -3317,11 +3379,15 @@ public final class HologramTextRenderer {
                 rgb = ((rgb >> 16 & 0xFF) * (tint >> 16 & 0xFF) / 255) << 16 | ((rgb >> 8 & 0xFF) * (tint >> 8 & 0xFF) / 255) << 8
                         | (rgb & 0xFF) * (tint & 0xFF) / 255;
             int col = argb(rgb, a);
-            float y1 = wy0 + ih - b.gy0[k] + dy;
-            float y0 = wy0 + ih - b.gy1[k] + dy;
+            // In the glow pass a rect that touches the strip's top or bottom reaches on into the glow's extra margin.
+            float gyT = b.gy0[k] - (glowPass && b.gy0[k] <= 1.0e-4F ? b.glowPad : 0.0F);
+            float gyB = b.gy1[k] + (glowPass && b.gy1[k] >= b.sh - 1.0e-4F ? b.glowPad : 0.0F);
+            float y1 = wy0 + ih - gyT + dy;
+            float y0 = wy0 + ih - gyB + dy;
             float cx = wx0 + (b.gx0[k] + b.gx1[k]) * 0.5F + dx, hw = (b.gx1[k] - b.gx0[k]) * 0.5F * sx;
             float cy = (y0 + y1) * 0.5F, hh = (y1 - y0) * 0.5F * sy;
-            float vt = b.gy0[k] / b.sh, vb = b.gy1[k] / b.sh;
+            float vt = glowPass ? (gyT + b.glowPad) / b.gsh : b.gy0[k] / b.sh;
+            float vb = glowPass ? (gyB + b.glowPad) / b.gsh : b.gy1[k] / b.sh;
             float arot = 0.0F;
             if (b.arc != 0.0F) {
                 // Curved text: the letter's distance from the middle becomes an arc length on a circle of radius
@@ -3437,6 +3503,8 @@ public final class HologramTextRenderer {
                             .setTextureState(new TextureStateShard(t, true, false))
                             .setTransparencyState(ADDITIVE_TRANSPARENCY)
                             .setCullState(NO_CULL)
+                            .setLightmapState(LIGHTMAP)
+                            .setOverlayState(OVERLAY)
                             .setWriteMaskState(COLOR_WRITE)
                             .createCompositeState(false)));
         }
