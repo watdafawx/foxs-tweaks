@@ -129,6 +129,18 @@ public final class HologramTextRenderer {
         final float bas;
         /** Curved text: the angle in radians the widest line bends through (0 = flat; positive = an arch, negative = a smile). */
         final float arc;
+        /** Wrap round an object: the radians (up to a full turn) the whole board bends through round a vertical axis at the layer origin. */
+        final float wrap;
+        /** Hologram finish 0..1: scanlines that crawl up the text, a little see-through, flicker and rare sideways glitches. */
+        final float holo;
+        /** With a wrap: this many flat panels (3..16) instead of a smooth curve, a blocky glass prism; 0 = smooth. */
+        final int facets;
+        /** Hologram finish tuning: scanline size multiplier, crawl speed multiplier, glitch burst amount (0 = none). */
+        final float hlines, hspeed, hglitch;
+        /** Wrapped boards: how bright the panels facing away from the viewer are (their mirrored text), 0..1. */
+        final float hback;
+        /** Faceted wrap: size of the angled corner panels (fraction of a panel, 0 = sharp corners), and the taper (top wider by this fraction). */
+        final float bevel, taper;
         /** Per-line size factor and colour ({@code lsize}/{@code lcolor}, "|"-separated); null when not set. */
         final float[] lsize;
         final int[] lcolor;
@@ -300,6 +312,16 @@ public final class HologramTextRenderer {
             this.mc = rgb("mc", 0x5A3A1A);
             this.preview = flag("_pv", false);
             this.arc = this.stacked || this.matrix != 0 ? 0.0F : num("arc", 0.0F, -300.0F, 300.0F) * Mth.DEG_TO_RAD;
+            this.wrap = this.preview ? 0.0F : num("wrap", 0.0F, 0.0F, 360.0F) * Mth.DEG_TO_RAD;
+            this.holo = this.preview ? 0.0F : num("holo", 0.0F, 0.0F, 1.0F);
+            int fc = (int) num("facets", 0.0F, 0.0F, 16.0F);
+            this.facets = fc >= 3 ? fc : 0;
+            this.hlines = num("hlines", 1.0F, 0.4F, 6.0F);
+            this.hspeed = num("hspeed", 1.0F, 0.0F, 4.0F);
+            this.hglitch = num("hglitch", 1.0F, 0.0F, 1.0F);
+            this.hback = num("hback", 0.55F, 0.0F, 1.0F);
+            this.bevel = num("bevel", 0.0F, 0.0F, 0.45F);
+            this.taper = num("taper", 0.0F, -0.8F, 0.8F);
             this.bsync = switch (str("bsync", "none")) {
                 case "beat" -> 1;
                 case "bass" -> 2;
@@ -879,6 +901,12 @@ public final class HologramTextRenderer {
         float textWB = mat ? textWD * cellB : textWD / ppb;
         float textHB = mat ? textHD * cellB : textHD / ppb;
         float iwB = c.w > 0.0F ? c.w : horiz ? 6.0F : textWB + 2.0F * margB;
+        if (horiz && !mat && c.wrap >= 6.1F && c.scroll != BOUNCE) {
+            // A scrolling full ring must hold a whole number of copies of the text, or the seam behind the object shows a
+            // cut word. The width the layer asked for (or 6) is rounded to that.
+            float period = textWB + 2.0F * margB + c.gap;
+            iwB = Math.max(1, Math.round(iwB / Math.max(0.1F, period))) * period;
+        }
         float ihB = c.h > 0.0F ? c.h : (vertical ? Math.min(textHB, c.size * c.ls * 3.0F) : textHB) + 0.02F + sagD / ppb;
         if (mat) {
             iwB = Math.max(cellB, (float) Math.floor(iwB / cellB) * cellB);
@@ -1908,16 +1936,18 @@ public final class HologramTextRenderer {
             return;
         }
         if (c.neon) {
+            // A saturated rim under a hot, near-white body. The body used to be the glow colour with only a thin bright
+            // outline, which read as hollow letters sitting in their own halo.
             float core = Math.max(1.5F, fontPx * 0.05F);
             for (Path2D.Float s : shapes) {
-                g.setColor(col(tinted ? 0x484848 : color, 1.0F));
-                g.fill(s);
-                g.setStroke(new BasicStroke(core, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                g.setColor(col(lerpRgb(color, 0xFFFFFF, 0.8F), 1.0F));
+                g.setStroke(new BasicStroke(core * 2.2F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g.setColor(col(tinted ? 0xB0B0B0 : color, 1.0F));
                 g.draw(s);
+                g.setColor(col(tinted ? 0xFFFFFF : lerpRgb(color, 0xFFFFFF, 0.78F), 1.0F));
+                g.fill(s);
             }
             g.dispose();
-            halo(img, color, Math.max(c.glow, 0.6F) * (tinted ? 0.28F : 1.0F), haloR);
+            halo(img, color, Math.max(c.glow, 0.6F) * (tinted ? 0.7F : 1.0F), haloR);
             return;
         }
         float shOff = Math.max(1.0F, fontPx * 0.05F);
@@ -1940,7 +1970,7 @@ public final class HologramTextRenderer {
         }
         g.dispose();
         if (c.glow > 0.0F)
-            halo(img, color, c.glow * (tinted ? 0.28F : 1.0F), haloR);
+            halo(img, color, c.glow * (tinted ? 0.7F : 1.0F), haloR);
     }
 
     /**
@@ -1994,7 +2024,7 @@ public final class HologramTextRenderer {
                         g.fill(new Ellipse2D.Float(bx + x + 0.5F - rr, by + y + 0.5F - rr, rr * 2, rr * 2));
         }
         g.dispose();
-        halo(img, color, Math.max(c.glow, 0.7F) * (tinted ? 0.3F : 1.0F), haloR);
+        halo(img, color, Math.max(c.glow, 0.7F) * (tinted ? 0.7F : 1.0F), haloR);
     }
 
     /** Zhang-Suen thinning in place: leaves an 8-connected, one-pixel-wide centre line. The border must be empty. */
@@ -2139,11 +2169,18 @@ public final class HologramTextRenderer {
         float[] a = new float[w * h];
         for (int i = 0; i < a.length; i++)
             a[i] = (px[i] >>> 24) / 255.0F;
+        // Two spreads, a tight one that hugs the letters and a wide one that fades out, so the glow falls off smoothly.
+        float[] tight = a.clone();
+        blur(tight, w, h, Math.max(1, radius / 3));
+        blur(tight, w, h, Math.max(1, radius / 3));
         blur(a, w, h, Math.max(1, radius));
         blur(a, w, h, Math.max(1, radius));
         float gr = rgb >> 16 & 255, gg = rgb >> 8 & 255, gb = rgb & 255;
         for (int i = 0; i < px.length; i++) {
-            float ga = Math.min(1.0F, a[i] * strength * 2.4F);
+            // Soft saturation, capped at 0.62: the old straight multiply hit 1.0 around dense text, so the halo became an
+            // opaque slab of the glow colour that swallowed the letters (they read as holes) and the gaps between them.
+            float x = (a[i] * 0.55F + tight[i] * 0.45F) * strength * 2.0F;
+            float ga = (1.0F - (float) Math.exp(-x * 1.6F)) * 0.62F;
             if (ga <= 0.002F)
                 continue;
             int s = px[i];
@@ -2172,6 +2209,15 @@ public final class HologramTextRenderer {
         if (b == null)
             return new float[] { -0.5F, 0.0F, -0.04F, 0.5F, 1.0F, 0.04F };
         float hw = b.pw * 0.5F;
+        if (b.cfg.wrap > 0.0F && b.pw > 0.01F) { // wrapped round the origin: the box takes in the whole ring
+            float r = b.cfg.facets > 0
+                    ? b.pw / b.cfg.facets / (2.0F * (float) Math.sin(b.cfg.wrap / (2.0F * b.cfg.facets)))
+                    : b.pw / b.cfg.wrap;
+            r *= Math.max(1.0F, 1.0F + b.cfg.taper);
+            float reach = b.cfg.wrap >= (float) Math.PI ? r : r * (float) Math.sin(b.cfg.wrap * 0.5F);
+            float back = b.cfg.wrap >= (float) Math.PI ? -r : r * (float) Math.cos(b.cfg.wrap * 0.5F);
+            return new float[] { -reach, b.lift, back, reach, b.lift + b.ph, r + 0.04F };
+        }
         return new float[] { -hw, b.lift, -0.04F, hw, b.lift + b.ph, 0.04F };
     }
 
@@ -2206,8 +2252,142 @@ public final class HologramTextRenderer {
         return 0xFF000000 | r << 16 | g << 8 | b;
     }
 
+    /** Radius of the vertical cylinder the board is being drawn round (blocks), 0 = flat. Set by {@link #draw} for a wrapped layer. */
+    private static float bendR;
+    /**
+     * Faceted wrap (a prism of flat panels, the blocky look): the facet tables, filled by {@link #buildFacets}. Facet {@code f}
+     * starts {@code FU[f]} along the unrolled board, is {@code FL[f]} long, begins at layer-space {@code (FX[f], FZ[f])} and
+     * faces the angle whose sine and cosine are {@code FSIN/FCOS}. {@code bendN} is the facet count (0 = smooth curve) and
+     * {@code bendPanel} the facet of the cell being emitted (-1 = work it out from x).
+     */
+    private static int bendN, bendPanel = -1;
+    private static float bendHalfW, bendBack = 1.0F, bendTaper, bendY0, bendH = 1.0F;
+    private static final float[] FU = new float[40], FL = new float[40], FX = new float[40], FZ = new float[40],
+            FSIN = new float[40], FCOS = new float[40];
+
+    private static int facetAt(float along) {
+        int i = bendN - 1;
+        while (i > 0 && along < FU[i])
+            i--;
+        return i;
+    }
+
+    /**
+     * Fills the facet tables for {@code facets} panels over the board's width {@code pw}. A full turn with {@code bevel} > 0
+     * puts a narrow angled panel (that fraction of each panel's share) on every corner: an equiangular 2n-gon with
+     * alternating side lengths, which always closes. Otherwise n equal panels. Returns the circumradius.
+     */
+    private static float buildFacets(Cfg c, float pw) {
+        int n = c.facets;
+        float s = pw / n;
+        float wrap = c.wrap;
+        float bev = wrap >= 6.2F ? c.bevel : 0.0F;
+        float step = wrap / n;
+        float max = 0.0F;
+        if (bev > 0.001F) {
+            float m = s * (1.0F - bev), ch = s * bev;
+            bendN = 2 * n;
+            float px = 0.0F, pz = 0.0F, sx = 0.0F, sz = 0.0F;
+            for (int f = 0; f < bendN; f++) {
+                int k = f / 2;
+                boolean main = (f & 1) == 0;
+                float psi = -wrap * 0.5F + (k + 1) * step + (main ? 0.0F : step * 0.5F);
+                FU[f] = k * s + (main ? 0.0F : m);
+                FL[f] = main ? m : ch;
+                FSIN[f] = (float) Math.sin(psi);
+                FCOS[f] = (float) Math.cos(psi);
+                FX[f] = px;
+                FZ[f] = pz;
+                sx += px;
+                sz += pz;
+                px += FL[f] * FCOS[f];
+                pz -= FL[f] * FSIN[f];
+            }
+            sx /= bendN; // the polygon is symmetric about its middle, so the mean corner is the centre
+            sz /= bendN;
+            for (int f = 0; f < bendN; f++) {
+                FX[f] -= sx;
+                FZ[f] -= sz;
+            }
+        } else {
+            bendN = n;
+            float apo = s / (2.0F * (float) Math.tan(step * 0.5F));
+            for (int f = 0; f < n; f++) {
+                float psi = -wrap * 0.5F + (f + 1) * step;
+                FU[f] = f * s;
+                FL[f] = s;
+                FSIN[f] = (float) Math.sin(psi);
+                FCOS[f] = (float) Math.cos(psi);
+                FX[f] = apo * FSIN[f] - s * 0.5F * FCOS[f];
+                FZ[f] = apo * FCOS[f] + s * 0.5F * FSIN[f];
+            }
+        }
+        for (int f = 0; f < bendN; f++)
+            max = Math.max(max, (float) Math.hypot(FX[f], FZ[f]));
+        return max;
+    }
+
+    /** Brightness factor for the wrapped cell around board x = {@code xm}: {@link #bendBack} when it faces away from the viewer. */
+    private static float backDim(PoseStack.Pose p, float xm) {
+        if (bendBack >= 0.999F)
+            return 1.0F;
+        float sn, cs, px, pz;
+        if (bendN > 0) {
+            int i = bendPanel >= 0 ? bendPanel : facetAt(xm + bendHalfW);
+            sn = FSIN[i];
+            cs = FCOS[i];
+            px = FX[i] + FL[i] * 0.5F * cs;
+            pz = FZ[i] - FL[i] * 0.5F * sn;
+        } else {
+            float th = xm / bendR;
+            sn = (float) Math.sin(th);
+            cs = (float) Math.cos(th);
+            px = bendR * sn;
+            pz = bendR * cs;
+        }
+        Vector3f pos = p.pose().transformPosition(px, 0.0F, pz, TMP_V1);
+        Vector3f nrm = p.pose().transformDirection(sn, 0.0F, cs, TMP_V2);
+        return nrm.dot(pos) > 0.0F ? bendBack : 1.0F;
+    }
+    /** Scanlines: row height in blocks (0 = off), how far the rows have crawled, and how dark the odd rows get. */
+    private static float scanPitch, scanPhase, scanDark;
+    /** The current burst of sideways glitching: its step number (< 0 = calm) and strength in blocks. */
+    private static int scanStep = -1;
+    private static float scanJit;
+    private static final float[] SCAN_Y = new float[160];
+    private static final float[] SCAN_X = new float[140];
+
     private static void vtx(VertexConsumer vc, PoseStack.Pose p, float x, float y, float z, float u, float v, int color,
                             int light, float nx, float ny, float nz) {
+        if (bendN > 0) {
+            // Prism: the board's x is a distance along the unrolled facets; each facet is a flat plane at its own angle.
+            float along = x + bendHalfW;
+            int i = bendPanel >= 0 ? bendPanel : facetAt(along);
+            float e = along - FU[i];
+            float sn = FSIN[i], cs = FCOS[i];
+            float zz = FZ[i] - e * sn + z * cs;
+            x = FX[i] + e * cs + z * sn;
+            z = zz;
+            float nx2 = nx * cs + nz * sn;
+            nz = -nx * sn + nz * cs;
+            nx = nx2;
+        } else if (bendR > 0.0F) {
+            // Wrapped round an object: the x along the board becomes an angle on a circle, the board's own depth (z) the
+            // distance outside it. Seen from inside the ring the text is mirrored, which is what a hologram looks like.
+            float th = x / bendR;
+            float sn = (float) Math.sin(th), cs = (float) Math.cos(th);
+            float rr = bendR + z;
+            x = rr * sn;
+            z = rr * cs;
+            float nx2 = nx * cs + nz * sn;
+            nz = -nx * sn + nz * cs;
+            nx = nx2;
+        }
+        if (bendTaper != 0.0F && bendR > 0.0F) { // tapered: wider (or narrower) towards the top
+            float k = 1.0F + bendTaper * (y - bendY0) / bendH;
+            x *= k;
+            z *= k;
+        }
         vc.addVertex(p, x, y, z)
                 .setColor(color)
                 .setUv(u, v)
@@ -2219,10 +2399,113 @@ public final class HologramTextRenderer {
     /** A front-facing quad with a colour per corner (bottom-left, bottom-right, top-right, top-left). */
     private static void quad(VertexConsumer vc, PoseStack.Pose p, float x0, float y0, float x1, float y1, float z,
                              float ua, float ub, float vTop, float vBot, int cbl, int cbr, int ctr, int ctl, int light) {
-        vtx(vc, p, x0, y0, z, ua, vBot, cbl, light, 0, 0, 1);
-        vtx(vc, p, x1, y0, z, ub, vBot, cbr, light, 0, 0, 1);
-        vtx(vc, p, x1, y1, z, ub, vTop, ctr, light, 0, 0, 1);
-        vtx(vc, p, x0, y1, z, ua, vTop, ctl, light, 0, 0, 1);
+        if (bendR <= 0.0F && scanPitch <= 0.0F) {
+            vtx(vc, p, x0, y0, z, ua, vBot, cbl, light, 0, 0, 1);
+            vtx(vc, p, x1, y0, z, ub, vBot, cbr, light, 0, 0, 1);
+            vtx(vc, p, x1, y1, z, ub, vTop, ctr, light, 0, 0, 1);
+            vtx(vc, p, x0, y1, z, ua, vTop, ctl, light, 0, 0, 1);
+            return;
+        }
+        // Wrapped and/or scanlined: cut the quad into columns (about 6 degrees each, so a curve is smooth) and rows (one
+        // scanline each; every other row is dimmed, a few slide sideways in a glitch burst) and emit each cell on its own.
+        float[] xs = SCAN_X;
+        int nx = 1;
+        xs[0] = x0;
+        if (bendN > 0) { // a prism: cut exactly on the facet edges, each piece is flat
+            for (int f = 1; f < bendN && nx < xs.length - 2; f++) {
+                float xb = FU[f] - bendHalfW;
+                if (xb > x0 + 1.0e-4F && xb < x1 - 1.0e-4F)
+                    xs[nx++] = xb;
+            }
+        } else if (bendR > 0.0F) {
+            int n = Mth.clamp((int) Math.ceil((x1 - x0) / (bendR * 0.105F)), 1, 120);
+            for (int i = 1; i < n; i++)
+                xs[nx++] = x0 + (x1 - x0) * i / n;
+        }
+        xs[nx] = x1;
+        float[] ys = SCAN_Y;
+        int ny = 1;
+        ys[0] = y0;
+        if (scanPitch > 0.0F && (y1 - y0) / scanPitch < ys.length - 3) {
+            float yb = ((float) Math.floor((y0 + scanPhase) / scanPitch) + 1.0F) * scanPitch - scanPhase;
+            while (yb < y1 - 1.0e-4F && ny < ys.length - 2) {
+                if (yb > y0 + 1.0e-4F)
+                    ys[ny++] = yb;
+                yb += scanPitch;
+            }
+        }
+        ys[ny] = y1;
+        for (int iy = 0; iy < ny; iy++) {
+            float ya = ys[iy], yb = ys[iy + 1];
+            float ta = (ya - y0) / Math.max(1.0e-6F, y1 - y0), tb = (yb - y0) / Math.max(1.0e-6F, y1 - y0);
+            float rowMul = 1.0F;
+            float shift = 0.0F;
+            if (scanPitch > 0.0F) {
+                int k = (int) Math.floor(((ya + yb) * 0.5F + scanPhase) / scanPitch);
+                if ((k & 1) != 0)
+                    rowMul = scanDark;
+                if (scanStep >= 0 && hash01(k * 7 + scanStep * 131) > 0.8F)
+                    shift = (hash01(k * 13 + scanStep * 17) - 0.5F) * scanJit;
+            }
+            for (int ix = 0; ix < nx; ix++) {
+                float sa = (xs[ix] - x0) / Math.max(1.0e-6F, x1 - x0), sb = (xs[ix + 1] - x0) / Math.max(1.0e-6F, x1 - x0);
+                float xa = xs[ix] + shift, xb = xs[ix + 1] + shift;
+                if (bendN > 0)
+                    bendPanel = facetAt((xs[ix] + xs[ix + 1]) * 0.5F + bendHalfW);
+                float cellMul = bendR > 0.0F ? rowMul * backDim(p, (xs[ix] + xs[ix + 1]) * 0.5F) : rowMul;
+                int c00 = scaleAlpha(bilerpArgb(cbl, cbr, ctr, ctl, sa, ta), cellMul);
+                int c10 = scaleAlpha(bilerpArgb(cbl, cbr, ctr, ctl, sb, ta), cellMul);
+                int c11 = scaleAlpha(bilerpArgb(cbl, cbr, ctr, ctl, sb, tb), cellMul);
+                int c01 = scaleAlpha(bilerpArgb(cbl, cbr, ctr, ctl, sa, tb), cellMul);
+                float ua2 = ua + (ub - ua) * sa, ub2 = ua + (ub - ua) * sb;
+                float vA = vBot + (vTop - vBot) * ta, vB = vBot + (vTop - vBot) * tb;
+                vtx(vc, p, xa, ya, z, ua2, vA, c00, light, 0, 0, 1);
+                vtx(vc, p, xb, ya, z, ub2, vA, c10, light, 0, 0, 1);
+                vtx(vc, p, xb, yb, z, ub2, vB, c11, light, 0, 0, 1);
+                vtx(vc, p, xa, yb, z, ua2, vB, c01, light, 0, 0, 1);
+            }
+        }
+        bendPanel = -1;
+    }
+
+    /** The colour at {@code (s, t)} (0..1 across, 0..1 up) of a quad whose corners are bottom-left, bottom-right, top-right, top-left. */
+    private static int bilerpArgb(int cbl, int cbr, int ctr, int ctl, float s, float t) {
+        if (cbl == cbr && cbl == ctr && cbl == ctl)
+            return cbl;
+        int out = 0;
+        for (int sh = 0; sh < 32; sh += 8) {
+            float bot = (cbl >>> sh & 255) * (1.0F - s) + (cbr >>> sh & 255) * s;
+            float top = (ctl >>> sh & 255) * (1.0F - s) + (ctr >>> sh & 255) * s;
+            out |= Mth.clamp(Math.round(bot * (1.0F - t) + top * t), 0, 255) << sh;
+        }
+        return out;
+    }
+
+    private static int scaleAlpha(int argb, float k) {
+        if (k >= 0.999F)
+            return argb;
+        return Mth.clamp(Math.round((argb >>> 24) * k), 0, 255) << 24 | argb & 0xFFFFFF;
+    }
+
+    /**
+     * Starts the hologram finish for the text quads that follow (scanlines crawling up, rare sideways glitch bursts);
+     * {@link #scanEnd} stops it. Nothing happens for a layer without {@code holo}.
+     */
+    private static void scanBegin(Cfg c, double t, float height) {
+        if (c.holo <= 0.0F)
+            return;
+        scanPitch = Math.max(height / 140.0F, 0.025F * c.hlines); // fine lines (chunky ones read as blinds), but few enough to fit SCAN_Y
+        scanDark = 1.0F - 0.5F * c.holo;
+        scanPhase = (float) ((t * 0.35 * c.hspeed) % (scanPitch * 2.0));
+        int step = (int) Math.floor(t * 9.0);
+        boolean burst = hash01(step / 4 * 29 + 3) > 0.86F && c.holo > 0.2F && c.hglitch > 0.0F;
+        scanStep = burst ? step : -1;
+        scanJit = 0.07F * c.holo * c.hglitch; // 0.16 tore the text apart on a bright sky
+    }
+
+    private static void scanEnd() {
+        scanPitch = 0.0F;
+        scanStep = -1;
     }
 
     private static void box(VertexConsumer vc, PoseStack.Pose p, float x0, float y0, float z0, float x1, float y1, float z1,
@@ -2341,7 +2624,19 @@ public final class HologramTextRenderer {
         if (c.slab || !c.mount.equals("none"))
             flush(RenderType.entityTranslucent(WHITE));
 
-        int faces = c.sides ? 2 : 1;
+        // A wrapped board is one surface round the layer's origin: one face is enough, since nothing culls it and from the
+        // far side (inside the ring) the same text shows mirrored, which is the hologram look.
+        boolean ring = c.wrap > 0.0F && b.pw > 0.01F;
+        bendR = ring ? b.pw / c.wrap : 0.0F;
+        bendN = 0;
+        bendBack = ring ? c.hback : 1.0F;
+        bendTaper = ring ? c.taper : 0.0F;
+        bendY0 = b.lift;
+        bendH = Math.max(0.01F, b.ph);
+        bendHalfW = b.pw * 0.5F;
+        if (ring && c.facets > 0)
+            bendR = buildFacets(c, b.pw); // the circumradius: keeps the "wrapped" flag and the bounds honest
+        int faces = c.sides && !ring ? 2 : 1;
         for (int face = 0; face < faces; face++) {
             pose.pushPose();
             if (face == 1)
@@ -2367,6 +2662,12 @@ public final class HologramTextRenderer {
             pose.popPose();
         }
         } finally {
+            bendR = 0.0F;
+            bendBack = 1.0F;
+            bendTaper = 0.0F;
+            bendN = 0;
+            bendPanel = -1;
+            scanEnd();
             if (cropped)
                 ClippingBuffer.flushShared();
             pose.popPose();
@@ -2383,6 +2684,14 @@ public final class HologramTextRenderer {
         // started so far; at each call only the batch just written is waiting.
         ClippingBuffer.flushPendingShared();
         Minecraft.getInstance().renderBuffers().bufferSource().endBatch();
+    }
+
+    /**
+     * The render type for the board. A see-through board round an object (wrap, board alpha under 0.95) must not write
+     * depth, or its near side would hide the far side's panels and text: the whole point of a glass prism.
+     */
+    private static RenderType boardType(ResourceLocation tex, Cfg c) {
+        return bendR > 0.0F && c.bga < 0.95F ? TextTypes.glass(tex) : TextTypes.panel(tex);
     }
 
     private static void drawFace(PoseStack.Pose p, MultiBufferSource out, Baked b, Cfg c, int light, double t, boolean back) {
@@ -2403,7 +2712,7 @@ public final class HologramTextRenderer {
         }
         if (b.base != null) {
             // moving background: base fill (writes depth), the sliding pattern, then frame/badge/LEDs on top
-            RenderType bt = TextTypes.panel(b.base);
+            RenderType bt = boardType(b.base, c);
             quad(out.getBuffer(bt), p, -hw, y0, hw, y0 + b.ph, 0.0F, 0.0F, 1.0F, 0.0F, 1.0F, boardCol, boardCol, boardCol, boardCol, light);
             flush(bt);
             RenderType mt = TextTypes.glass(b.marks);
@@ -2416,7 +2725,7 @@ public final class HologramTextRenderer {
             }
         } else if (b.panel != null) {
             // panel (background, frame, badge, unlit LEDs)
-            RenderType pt = TextTypes.panel(b.panel);
+            RenderType pt = boardType(b.panel, c);
             VertexConsumer vc = out.getBuffer(pt);
             quad(vc, p, -hw, y0, hw, y0 + b.ph, 0.0F, 0.0F, 1.0F, 0.0F, 1.0F, boardCol, boardCol, boardCol, boardCol, light);
             flush(pt);
@@ -2460,6 +2769,12 @@ public final class HologramTextRenderer {
         float wy0 = y0 + b.wy;
         float iw = b.iw, ih = b.ih;
         float alpha = c.fx == FX_BROKEN || c.fx == FX_TYPE ? 1.0F : fxAlpha(c, t);
+        if (c.holo > 0.0F) {
+            // a hologram is a little see-through and its light wavers now and then (never below 0.7 of its level, so it reads)
+            float waver = hash01((int) Math.floor(t * 11.0) + 71) < 0.07F ? 0.75F : 1.0F;
+            alpha *= (1.0F - 0.18F * c.holo) * waver;
+        }
+        scanBegin(c, t, ih);
 
         boolean horiz = c.scroll == LEFT || c.scroll == RIGHT || c.scroll == BOUNCE;
         boolean vertical = c.scroll == UP || c.scroll == DOWN;
@@ -2540,7 +2855,7 @@ public final class HologramTextRenderer {
 
         flush(st);
         if (b.flick != null) {
-            float on = hash01((int) Math.floor(t * c.fxs * 7.0) + 31) > 0.4F ? 1.0F : 0.22F; // an unlit tube still shows
+            float on = hash01((int) Math.floor(t * c.fxs * 7.0) + 31) > 0.4F ? 1.0F : 0.4F; // an unlit tube still shows (0.22 vanished under shader packs)
             float buzz = 0.9F + 0.1F * hash01((int) Math.floor(t * 40.0));
             int col = argb(0xFFFFFF, on * buzz);
             RenderType ft = TextTypes.glass(b.flick);
@@ -2548,6 +2863,7 @@ public final class HologramTextRenderer {
             quad(fv, p, wx0, wy0, wx0 + iw, wy0 + ih, 0.006F, 0.0F, 1.0F, 0.0F, 1.0F, col, col, col, col, light);
             flush(ft);
         }
+        scanEnd();
     }
 
     /** Strength of the board overlays this frame (shine, scan, chase); above 1 on a loud hit when the board follows music. */

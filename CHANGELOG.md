@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.143.0
+
+- **Glow no longer swallows the letters.** The halo around glowing and neon text used to saturate to an opaque slab around dense text, so letters read as hollow outlines or holes inside their own glow (worst on gradient neon like `cyberpunk`). It now falls off softly and never goes past a translucent cap, and neon letters are a hot near-white body with a coloured rim. Dead tubes of a "broken" neon sign now stay visible (0.4, was 0.22). Checked under Iris with Complementary Unbound + Euphoria Patches.
+- **Wrap text round an object.** New Text-tab sliders: **Wrap** (bend the whole text round a vertical axis at the layer, up to a full 360 ring that scrolls round whatever stands there), **Facets** (3-12 flat glass panels instead of a smooth curve: a square tower, a hexagon), **Bevel** (angled corner panels), **Taper** (wider at the top or bottom) and **Back side** (how bright the far panels show through; their text reads mirrored).
+- **Hologram finish.** **Hologram** adds scanlines crawling up the text, a little see-through, flicker and rare sideways glitches; **Line size**, **Line speed** and **Glitch** tune it. The board's Opacity is the glass.
+- New looks: `hologram` (flat), `holoring` (scrolling ring) and `holotower` (bevelled, tapered glass tower).
+- Developer-only: `runHologramTextClose -PcloseNames=a,b` runs just those close-ups, with `-sky` / `-dark` / `-white` backdrops. Shader setup for every visual check is now in AGENTS.md.
+
 ## 1.142.1
 
 - **Distant Horizons: pillars in big roofed rooms, second pass.** On Medium vertical quality the fix now takes over DH's whole layer reduction for columns with open space under a roof, not just its last steps, so no step of DH's can join a roof to the floor.

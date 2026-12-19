@@ -174,6 +174,10 @@ public final class HologramText {
             case "post", "posts" -> num(p, "mh", 1.0F, 0.0F, 6.0F);
             default -> 0.0F;
         };
-        return new float[] { Math.min(badgeW + w + pad * 2.0F + 0.3F, 40.0F), Math.min(h + pad * 2.0F + 0.3F, 20.0F), lift };
+        float boardW = badgeW + w + pad * 2.0F + 0.3F;
+        float wrap = num(p, "wrap", 0.0F, 0.0F, 360.0F);
+        if (wrap > 0.0F) // wrapped round the origin: the board's width becomes the ring's circumference
+            boardW = Math.max(boardW, 2.0F * boardW / (wrap * Mth.DEG_TO_RAD));
+        return new float[] { Math.min(boardW, 40.0F), Math.min(h + pad * 2.0F + 0.3F, 20.0F), lift };
     }
 }

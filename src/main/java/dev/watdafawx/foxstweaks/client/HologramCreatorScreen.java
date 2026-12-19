@@ -5916,6 +5916,29 @@ public final class HologramCreatorScreen extends Screen {
         if (!stacked && !isSet(layer, "matrix", "none"))
             y = propSlider(g, mx, my, layer, sel, x, y, w, "Curve", "arc", 0.0F, -300.0F, 300.0F, 10.0F,
                     "Bends the text along an arc, in degrees: positive arches it like a round shop sign, negative bends it down. Still text only (no scroll or typing).");
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Wrap", "wrap", 0.0F, 0.0F, 360.0F, 15.0F,
+                "Bends the whole text round a vertical axis at this layer's position, in degrees: 360 is a ring round whatever stands there, "
+                        + "its radius set by the text's width (Scroll left + a wider Width makes it circle). From inside it reads mirrored.");
+        y = propSlider(g, mx, my, layer, sel, x, y, w, "Hologram", "holo", 0.0F, 0.0F, 1.0F, 0.1F,
+                "Hologram finish: scanlines crawling up the text, a little see-through, flicker and rare sideways glitches.");
+        if (HologramProcedural.num(layer, "wrap", 0.0F, 0.0F, 360.0F) > 0.0F)
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Facets", "facets", 0.0F, 0.0F, 12.0F, 1.0F,
+                    "0 = a smooth curve. 3 or more = that many flat glass panels (4 = a square tower, 6 = a hexagon), the blocky look.");
+        if (HologramProcedural.num(layer, "wrap", 0.0F, 0.0F, 360.0F) > 0.0F) {
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Taper", "taper", 0.0F, -0.8F, 0.8F, 0.05F,
+                    "Makes the shape wider at the top (positive) or at the bottom (negative), like a flared tower. 0 = straight.");
+            if (HologramProcedural.num(layer, "facets", 0.0F, 0.0F, 16.0F) >= 3.0F && HologramProcedural.num(layer, "wrap", 0.0F, 0.0F, 360.0F) >= 355.0F)
+                y = propSlider(g, mx, my, layer, sel, x, y, w, "Bevel", "bevel", 0.0F, 0.0F, 0.45F, 0.05F,
+                        "Cuts every corner with a narrow angled panel instead of a sharp edge (full ring only). 0 = sharp.");
+        }
+        if (HologramProcedural.num(layer, "wrap", 0.0F, 0.0F, 360.0F) > 0.0F)
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Back side", "hback", 0.55F, 0.0F, 1.0F, 0.05F,
+                    "How bright the panels on the far side are, seen through the front (their text reads mirrored). 1 = as bright as the front, 0 = hidden.");
+        if (HologramProcedural.num(layer, "holo", 0.0F, 0.0F, 1.0F) > 0.0F) {
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Line size", "hlines", 1.0F, 0.4F, 6.0F, 0.1F, "Scanline thickness (1 = fine).");
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Line speed", "hspeed", 1.0F, 0.0F, 4.0F, 0.1F, "How fast the scanlines crawl up (0 = still).");
+            y = propSlider(g, mx, my, layer, sel, x, y, w, "Glitch", "hglitch", 1.0F, 0.0F, 1.0F, 0.1F, "How strong the sideways glitch bursts are (0 = none).");
+        }
         if (stacked || layer.id().contains("\\n"))
             y = propSlider(g, mx, my, layer, sel, x, y, w, stacked ? "Spacing" : "Gap", "ls", 1.0F, 0.8F, 2.0F, 0.05F,
                     stacked ? "Space between letters down a column." : "Space between lines.");

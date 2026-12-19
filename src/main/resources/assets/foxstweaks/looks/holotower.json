@@ -1,0 +1,33 @@
+{
+  "name": "holotower",
+  "sample": "YOU'RE HIT!",
+  "props": {
+    "font": "block",
+    "b": "0",
+    "size": "0.85",
+    "color": "FF4AE8",
+    "color2": "5AF2FF",
+    "fill": "gradient",
+    "neon": "1",
+    "glow": "0.7",
+    "holo": "1",
+    "wrap": "360",
+    "facets": "4",
+    "bevel": "0.25",
+    "taper": "0.2",
+    "w": "12",
+    "h": "3.2",
+    "pad": "0.2",
+    "scroll": "left",
+    "speed": "1",
+    "gap": "0.7",
+    "fade": "0",
+    "bg": "solid",
+    "bgc": "0C2A3A",
+    "bga": "0.2",
+    "frame": "line",
+    "framec": "5AF2FF",
+    "framew": "0.04",
+    "lit": "1"
+  }
+}

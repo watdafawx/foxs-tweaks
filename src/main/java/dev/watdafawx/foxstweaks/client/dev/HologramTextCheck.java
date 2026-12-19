@@ -848,11 +848,23 @@ public final class HologramTextCheck {
                     else
                         over.put(cs[k], cs[k + 1]);
                 }
+                if (!cs[0].endsWith("-back")) { // the backdrop: bricks by default, -dark black concrete, -white white concrete, -sky nothing
+                    var wall = cs[0].endsWith("-dark") ? Blocks.BLACK_CONCRETE : cs[0].endsWith("-white") ? Blocks.WHITE_CONCRETE
+                            : cs[0].endsWith("-sky") ? Blocks.AIR : Blocks.BRICKS;
+                    onServer(player -> {
+                        var level = player.serverLevel();
+                        for (int x = -9; x <= 9; x++)
+                            for (int y = -62; y <= -54; y++)
+                                level.setBlock(new BlockPos(x, y, -2), wall.defaultBlockState(), 3);
+                        return null;
+                    });
+                }
                 if (!cs[0].endsWith("-back")) { // tall (stacked, valign) signs need a step back and a look up to fit
                     boolean tall = cs[0].startsWith("hotel") || cs[0].startsWith("valign") || cs[0].equals("circus");
                     boolean wide = cs[0].equals("poster");
+                    boolean ring = cs[0].startsWith("holoring") || cs[0].startsWith("holotower"); // a ring round the origin: stand well back, slightly above
                     onServer(player -> {
-                        player.teleportTo(player.serverLevel(), 0.5, -60.0, tall || wide ? 5.0 : 3.2, 180.0F, tall ? -14.0F : wide ? 0.0F : 6.0F);
+                        player.teleportTo(player.serverLevel(), 0.5, -60.0, ring ? 8.0 : tall || wide ? 5.0 : 3.2, 180.0F, ring ? -2.0F : tall ? -14.0F : wide ? 0.0F : 6.0F);
                         return null;
                     });
                 }
@@ -924,6 +936,21 @@ public final class HologramTextCheck {
             {"circus", HologramText.sampleFor("circus"), "circus"},
             {"poster", HologramText.sampleFor("poster"), "poster"},
             {"club", HologramText.sampleFor("club"), "club"},
+            {"hologram", HologramText.sampleFor("hologram"), "hologram"},
+            {"holoring", HologramText.sampleFor("holoring"), "holoring"},
+            {"holoring-tall", "YOU'RE HIT!  POLICE", "holoring", "size", "1.0", "w", "20"},
+            {"holotower", HologramText.sampleFor("holotower"), "holotower"},
+            {"holotower-sky", HologramText.sampleFor("holotower"), "holotower"},
+            {"holotower-sharp", HologramText.sampleFor("holotower"), "holotower", "bevel", "", "taper", ""},
+            {"holotower-hex-sky", HologramText.sampleFor("holotower"), "holotower", "facets", "6", "bevel", "0.2"},
+            {"holotower-dark", HologramText.sampleFor("holotower"), "holotower"},
+            {"holotower-white", HologramText.sampleFor("holotower"), "holotower"},
+            {"holoring-sky", HologramText.sampleFor("holoring"), "holoring"},
+            {"holoring-dark", HologramText.sampleFor("holoring"), "holoring"},
+            {"hologram-sky", HologramText.sampleFor("hologram"), "hologram"},
+            {"hologram-dark", HologramText.sampleFor("hologram"), "hologram"},
+            {"cyberpunk-dark", "NEON DISTRICT", "cyberpunk"},
+            {"cyberpunk-sky", "NEON DISTRICT", "cyberpunk"},
     };
     /** Base looks, then every letter effect from the front, then from behind (a "-back" case moves the camera for the rest). */
     private static final String[][] CLOSE = java.util.stream.Stream.of(
@@ -933,7 +960,11 @@ public final class HologramTextCheck {
                     new String[]{"neontext-back", "[wave]NEON[/wave] [fire]FIRE[/fire]", "neontext"},
                     new String[]{"cyberpunk-back", "[wave]NEON[/wave] DISTRICT", "cyberpunk"}),
             java.util.Arrays.stream(EFFECTS).map(e -> new String[]{"fx-" + e + "-back", "[" + e + "]" + e.toUpperCase() + " TEXT[/" + e + "]", "neontext"}))
-            .flatMap(x -> x).toArray(String[][]::new);
+            .flatMap(x -> x)
+            // build.bat runHologramTextClose -PcloseNames=hologram,holoring runs just those close-ups
+            .filter(cs -> System.getProperty("foxstweaks.textCloseNames") == null
+                    || java.util.Arrays.asList(System.getProperty("foxstweaks.textCloseNames").split(",")).contains(cs[0]))
+            .toArray(String[][]::new);
 
     private static HologramCreatorScreen creator;
     private static int layersBefore;

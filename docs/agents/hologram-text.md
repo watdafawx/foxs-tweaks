@@ -32,7 +32,28 @@ replaces the style and keeps the text unless it is still the preset's sample. Wo
   (a ticker's badge appeared mirrored at the far end). Since nothing hides the far face either, `drawLayer` also skips the
   face whose normal points away from the camera (camera-relative pose: skip when `normal . position > 0`); otherwise the
   front letters show mirrored through the back one. With a slab both faces draw (the slab occludes).
-- **Close-up check:** `build.bat runHologramTextClose` (run on rig; `HologramTextCheck` stage 60/61, `CLOSE` array, entries
+- **Glow (`halo`)**: two blurs (tight + wide) through a soft saturation capped at 0.62 alpha; the old straight multiply hit 1.0
+  around dense text and the halo became an opaque slab that swallowed the letters. Neon letters are a saturated rim under a
+  near-white body (tinted/gradient bakes: white body, grey rim), never glow-coloured fill with a thin outline. Tinted bakes use
+  halo strength x0.7. Prototype glow changes in a scratch Java2D file first (copy `blur`/`halo`/`ink`), then confirm under shaders.
+- **Wrap and hologram finish** (looks `hologram`, `holoring`, `holotower`). Props: `wrap` 0..360 degrees, `facets` (3..16 flat
+  panels, 0 = smooth), `bevel` 0..0.45 (angled corner panels, full turn only), `taper` -0.8..0.8 (top wider by this
+  fraction), `hback` (brightness of the panels facing away, default 0.55), `holo` 0..1 with `hlines` (line size),
+  `hspeed`, `hglitch`. The board's own opacity `bga` is the glass: under 0.95 a wrapped board uses the no-depth-write
+  type (`boardType`), otherwise its near side would hide the far panels.
+  `bendR` makes `vtx` map the board's x onto the layer-space circle round the origin (radius `pw / wrap`, z = distance
+  outside it); with `facets` it maps onto the facet tables built by `buildFacets` (`FU/FL/FX/FZ/FSIN/FCOS`; bevel = an
+  equiangular 2n-gon with alternating side lengths, which always closes; a flat panel, not a corner, faces the front).
+  `quad` cuts every quad on facet edges / into ~6 degree columns first and emits each cell (`bendPanel` says which
+  facet). `bendTaper` scales x/z by height. `backDim` dims cells whose normal points away from the camera. One face only
+  (nothing culls, so inside the ring the text reads mirrored). A scrolling full ring rounds its window to a whole number of
+  text periods so the seam never cuts a word (so `w` is only a hint; one copy of a short text is normal). `holo` =
+  `scanBegin/scanEnd`: rows of `scanPitch` (odd rows dimmed to `1 - 0.5*holo`) crawl up, rare bursts shift rows sideways
+  (0.07 blocks; 0.16 tore text apart on a bright sky), alpha x(1-0.18*holo) with an occasional waver. They apply to the
+  strip/flick/letter quads only, not the board; `localBounds`/`estimate` take in the ring. Checked under Complementary
+  Unbound + Euphoria on sky, black concrete, white concrete and bricks (`-PcloseNames=holotower-sky,holotower-dark,...`:
+  suffixes `-sky`, `-dark`, `-white` pick the backdrop, rings and towers are filmed from 8 blocks).
+- **Close-up check:** `build.bat runHologramTextClose` (run on rig, **with shaders: see "Anything you can see is tested with shaders" in AGENTS.md**; `-PcloseNames=a,b` runs only those entries; `HologramTextCheck` stage 60/61, `CLOSE` array, entries
   ending `-back` view the sign from behind with the wall removed) writes 18-frame sequences `close-<name>-NN.png` under
   `run-hologram-text/screenshots/`; use it with Iris + a pack to look at shader output.
 - Billboard facing (`bb`) rebuilds the pose the way `drawImage` does.

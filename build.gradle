@@ -601,6 +601,7 @@ neoForge {
             gameDirectory = file('run-hologram-text')
             systemProperty 'foxstweaks.hologramTextCheck', 'true'
             systemProperty 'foxstweaks.textCloseOnly', 'true'
+            if (project.hasProperty('closeNames')) systemProperty 'foxstweaks.textCloseNames', project.property('closeNames')
         }
 
         // Dev-only interactive QA driver (client/dev/HologramQaDev): flat world, then runs one-line commands from

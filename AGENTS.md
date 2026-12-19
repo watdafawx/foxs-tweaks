@@ -309,6 +309,19 @@ runs, other machines or subagents. Whoever edits it runs
   `run-*/mods` copies with the source, so hand-placed jars travel. `-Stop` kills the game and its
   tunnels; always call it when the check is done. `-Tunnel 47861:47860` forwards rig's mc-mcp if an
   agent needs to drive the window (screenshot, click).
+- **Anything you can see is tested with shaders, always.** A render/GUI/hologram check without Iris + a shader pack
+  proves nothing (glow, blending and depth all differ). Main pack: `ComplementaryUnbound_r5.10.1 + EuphoriaPatches_1.11.7`
+  from the ATM10 instance (`G:\Games\Minecraft\Curse\Instances\All the Mods 10 - ATM10\shaderpacks\`, a folder, copy it whole
+  with its `.txt`). Setup for any `run-*` dir (copy, don't symlink; they mirror to rig):
+  - `mods/`: `iris-neoforge-1.8.14-beta.1+mc1.21.1.jar` from that instance **and Sodium 0.8.13**
+    (`X:\Dev\Minecraft\hungry-loop\run\mods\sodium-neoforge-0.8.13+mc1.21.1.jar`). **Not the instance's Sodium 0.8.15**: it needs
+    NeoForge 21.1.262 and the dev client is 21.1.248, so the client dies at load with "Mod sodium requires neoforge 21.1.262".
+  - `shaderpacks/<pack folder>` (+ its `.txt`), and `config/iris.properties` with `enableShaders=true`, `allowUnknownShaders=true`,
+    `shaderPack=<pack folder name>`.
+  - Run on rig with `-Wait`, then look at the screenshots (`\\Rig\g\rig-run\foxs-tweaks\<run dir>\screenshots`, `Q:\` on FOX).
+    Also try Complementary Reimagined, BSL and Photon from the same folder when the change is about blending or glow.
+  If the log shows "Missing or unsupported mandatory dependencies", read the `Mod ID ... Requested by` lines: a version mismatch
+  like the above is the usual cause.
 - **Keep dev clients muted**: master volume 0 (`soundCategory_master:0.0` in the run dir's
   `options.txt`), unmute only when the change under test makes sound.
 - One dev client per game directory at a time - Gradle and the world lock the dir, and two of the same
