@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.147.0
+
+- **Data Workbench: the left rail looks like buttons.** Fox UI 1.2.2 adds a rail widget (`KitRail`, `KitRailButton`): every entry is an ordinary raised button (the same as the kit's other buttons) in a recessed gutter, the open one is lit with an accent bar on the edge facing the content, hover presses a button, and the keyboard focus ring and disabled look follow the kit. The Workbench uses it in the Vanilla look, labelled and icon-only (the icon-only rail is 6 px wider, with larger buttons so the icons have room); the other three looks keep their own buttons.
+- Fox UI 1.1.0 to 1.2.2 (1.2.0 added smoked glass surfaces and world blur).
 ## 1.146.0
 
 - **Parts: copy a part of a sign onto another sign.** A new Parts row on the Text tab (closed by default) lists the sign's seven parts, Font, Ink, Board, Frame, Shape, Mount and Motion, with what each is set to. Copy keeps one part for the session, Paste writes it onto the sign you are editing (settings the source never set are cleared, so the part really matches) in one undo step, and the cross resets that part to its defaults. The text and every other part are untouched, and a copied part also pastes onto a different hologram. Clicking a part's name opens the tab that edits it.

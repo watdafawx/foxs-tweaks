@@ -6,6 +6,8 @@ import io.github.watdafawx.foxui.KitButton;
 import io.github.watdafawx.foxui.KitCheckbox;
 import io.github.watdafawx.foxui.KitIconButton;
 import dev.watdafawx.foxstweaks.client.kit.KitPopover;
+import io.github.watdafawx.foxui.KitRail;
+import io.github.watdafawx.foxui.KitRailButton;
 import io.github.watdafawx.foxui.KitScrollbar;
 import io.github.watdafawx.foxui.KitSlider;
 import io.github.watdafawx.foxui.KitSprites;
@@ -51,9 +53,29 @@ public final class KitShowcaseScreen extends Screen {
     public int iconClicks;
     public int menuPicks;
     public boolean toggled;
+    public int railSelected = 2;
+    public int railClicks;
+    public final KitRailButton[] railButtons = new KitRailButton[7];
+    private static final net.minecraft.world.item.Item[] RAIL_ITEMS = {Items.COMPASS, Items.SPYGLASS, Items.CRAFTING_TABLE,
+            Items.NAME_TAG, Items.CHEST, Items.EMERALD, Items.BARRIER};
+    private static final String[] RAIL_NAMES = {"Search", "Inspect", "Recipes", "Tags", "Loot", "Trades", "Broken"};
+    private final java.util.List<KitRailButton> railAll = new java.util.ArrayList<>();
+    /** Dev checks only: where the cursor is taken to be, so a shot can show a hovered plate (-1 = the real cursor). */
+    public static int devMouseX = -1;
+    public static int devMouseY = -1;
+    private KitRail vRail;
+    private KitRail wRail;
+    private KitRail hRail;
 
     public KitShowcaseScreen() {
         super(Component.literal("GUI kit showcase"));
+        devMouseX = -1;
+        devMouseY = -1;
+    }
+
+    @Override
+    public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
+        super.render(gg, devMouseX >= 0 ? devMouseX : mouseX, devMouseX >= 0 ? devMouseY : mouseY, partialTick);
     }
 
     @Override
@@ -139,15 +161,37 @@ public final class KitShowcaseScreen extends Screen {
         bigBar.setRange(0, ITEMS - ROWS, 1);
         smallBar.setRange(0, ITEMS - ROWS, 1);
 
-        // Icon rail against the LEFT edge of the panel (the sprite is open on its right side).
-        int rx = px - 26;
-        int ry = py + 22 + 26 + 60;
-        KitSprites.Icon[] rail = {KitSprites.Icon.COG, KitSprites.Icon.LOCKED, KitSprites.Icon.HELP};
-        for (int i = 0; i < rail.length; i++)
-            addRenderableWidget(new KitIconButton(() -> theme, rx + 3, ry + 4 + i * 22, 20, rail[i], Component.literal(rail[i].name()), b -> {
-            }));
+        // Rails: icon-only against the LEFT edge of the panel, a wide labelled one on the RIGHT, a horizontal one inside the panel.
+        // Every plate is a button on its own: zebra tones, hover lift, the picked one lit with a bar on the content side.
+        railAll.clear();
+        vRail = new KitRail(() -> theme, KitRail.Orientation.VERTICAL, px - 26, py + 22, 24, KitRail.Edge.RIGHT);
+        for (int i = 0; i < RAIL_ITEMS.length; i++) {
+            railButtons[i] = railPlate(vRail, i, 20, false);
+            if (i == 0)
+                vRail.gap(4);
+        }
+        wRail = new KitRail(() -> theme, KitRail.Orientation.VERTICAL, px + PW + 4, py + 80, 84, KitRail.Edge.LEFT);
+        for (int i = 0; i < 5; i++)
+            railPlate(wRail, i, 20, true);
+        hRail = new KitRail(() -> theme, KitRail.Orientation.HORIZONTAL, px + 210, py + PH - 38, 28, KitRail.Edge.BOTTOM);
+        for (int i = 0; i < RAIL_ITEMS.length; i++)
+            railPlate(hRail, i, 22, false);
     }
 
+    private KitRailButton railPlate(KitRail rail, int i, int along, boolean label) {
+        KitRailButton b = rail.add(KitRailButton.item(() -> theme, 0, 0, 0, 0, new ItemStack(RAIL_ITEMS[i]), Component.literal(RAIL_NAMES[i]),
+                Component.literal(RAIL_NAMES[i]), x0 -> pickRail(i)).setSelected(i == railSelected).setShowLabel(label), along);
+        b.active = i != RAIL_ITEMS.length - 1; // the last one is the disabled sample
+        railAll.add(b);
+        return addRenderableWidget(b);
+    }
+
+    private void pickRail(int index) {
+        railSelected = index;
+        railClicks++;
+        for (int i = 0; i < railAll.size(); i++)
+            railAll.get(i).setSelected(RAIL_NAMES[index].equals(railAll.get(i).getMessage().getString()));
+    }
 
     @Override
     public void renderBackground(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
@@ -177,10 +221,10 @@ public final class KitShowcaseScreen extends Screen {
                 gg.renderItem(new ItemStack(i % 2 == 0 ? Items.DIAMOND : Items.IRON_INGOT), cx + 1, cy + 1);
         }
 
-        // Rail.
-        int rx = px - 26;
-        int ry = py + 22 + 26 + 60;
-        KitSprites.drawButtonRail(gg, theme, rx, ry, 26, 76);
+        // Rails (the plates draw themselves as widgets).
+        vRail.render(gg);
+        wRail.render(gg);
+        hRail.render(gg);
     }
 
     @Override

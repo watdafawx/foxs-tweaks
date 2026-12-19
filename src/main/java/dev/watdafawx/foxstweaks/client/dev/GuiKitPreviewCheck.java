@@ -602,7 +602,12 @@ public final class GuiKitPreviewCheck {
         previewScreen(beforeMode, "data-workbench", () -> {
             previewWorkbench = new DataWorkbenchScreen(new ItemStack(Items.DIAMOND_SWORD), null);
             Minecraft.getInstance().setScreen(previewWorkbench);
+            // Rail shot: the cursor rests on the 6th plate of the rail (hover lift).
+            previewWorkbench.children().stream().filter(c -> c instanceof io.github.watdafawx.foxui.KitRailButton).skip(5).findFirst()
+                    .ifPresent(c -> DataWorkbenchScreen.devHover(((io.github.watdafawx.foxui.KitRailButton) c).getX() + 8,
+                            ((io.github.watdafawx.foxui.KitRailButton) c).getY() + 6));
         }, 16);
+        add(1, () -> DataWorkbenchScreen.devHover(-1, -1));
         previewScreen(beforeMode, "recipe-studio", () -> {
             if (previewWorkbench == null)
                 previewWorkbench = new DataWorkbenchScreen(new ItemStack(Items.DIAMOND_SWORD), null);
@@ -632,7 +637,14 @@ public final class GuiKitPreviewCheck {
         }, 16);
 
         // ==== 12. Kit component showcase: look in both themes, then drive each widget ====
-        previewScreen(beforeMode, "kit-showcase", () -> Minecraft.getInstance().setScreen(new KitShowcaseScreen()), 24);
+        previewScreen(beforeMode, "kit-showcase", () -> {
+            var sc = new KitShowcaseScreen();
+            Minecraft.getInstance().setScreen(sc);
+            // Rail shot: the cursor rests on the 4th plate of the icon rail, so one plate shows its hover lift.
+            var hover = sc.railButtons[3];
+            KitShowcaseScreen.devMouseX = hover.getX() + hover.getWidth() / 2;
+            KitShowcaseScreen.devMouseY = hover.getY() + hover.getHeight() / 2;
+        }, 24);
         if (!beforeMode) {
             // Popovers open on the showcase, looked at in both themes.
             previewScreen(false, "kit-popover-menu", () -> {
@@ -697,6 +709,12 @@ public final class GuiKitPreviewCheck {
                 check("icon button fires", s.iconClicks == before + 1, "clicks=" + s.iconClicks);
                 clickWidgetMatching(w -> w instanceof io.github.watdafawx.foxui.KitToggleButton);
                 check("toggle button flips", s.toggled, "toggled=" + s.toggled);
+                int rails = s.railClicks;
+                clickWidgetMatching(w -> w == s.railButtons[4]);
+                check("rail plate fires and takes the selection", s.railClicks == rails + 1 && s.railSelected == 4
+                        && s.railButtons[4].isSelected() && !s.railButtons[2].isSelected(), "clicks=" + s.railClicks + " sel=" + s.railSelected);
+                clickWidgetMatching(w -> w == s.railButtons[6]);
+                check("a disabled rail plate ignores the click", s.railClicks == rails + 1, "clicks=" + s.railClicks);
                 checkWidgetsInBounds("kit-showcase", s);
 
                 // Popover: opens at its trigger, is modal, closes on outside click / Esc / trigger / item, and keeps on screen.

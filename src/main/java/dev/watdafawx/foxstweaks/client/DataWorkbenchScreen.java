@@ -16,6 +16,8 @@ import dev.watdafawx.foxstweaks.client.datawb.WorkbenchPanels;
 import io.github.watdafawx.foxui.KitEditBox;
 import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
 import io.github.watdafawx.foxui.KitIconButton;
+import io.github.watdafawx.foxui.KitRail;
+import io.github.watdafawx.foxui.KitRailButton;
 import dev.watdafawx.foxstweaks.client.kit.KitPopovers;
 import dev.watdafawx.foxstweaks.datawb.DataWorkbenchNetwork;
 import net.minecraft.ChatFormatting;
@@ -4793,6 +4795,9 @@ public class DataWorkbenchScreen extends Screen {
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         WorkbenchLook.frame(g, width, height);
+
+        if (rail != null)
+            rail.render(g);
     }
 
     private void renderInspect(GuiGraphics g) {
@@ -5111,7 +5116,7 @@ public class DataWorkbenchScreen extends Screen {
         top = 7;
         contentTop = top + 29;
         contentBottom = height - 30;
-        railW = width < 700 ? 22 : 82;
+        railW = width < 700 ? (WorkbenchLook.current() == WorkbenchLook.VANILLA ? 28 : 22) : 82;
         int x = margin + railW + 6;
         int room = width - margin - x;
         int want = Math.max(100, Math.min(240, (int) (room * 0.26F)));
@@ -5132,6 +5137,7 @@ public class DataWorkbenchScreen extends Screen {
     }
 
     private KitDisplayMenu display;
+    private KitRail rail;
 
     private void initHeader() {
         int autoW = Math.max(44, font.width("Auto: off") + 8);
@@ -5227,7 +5233,39 @@ public class DataWorkbenchScreen extends Screen {
         boolean items = gridW == 0;
         int free = contentBottom - contentTop + 6;
         int groups = 3;
-        int rowH = Math.min(20, (free - groups * 4) / (navs.size() + (items ? 1 : 0)));
+        int count = navs.size() + (items ? 1 : 0);
+        rail = null;
+
+        if (WorkbenchLook.current() == WorkbenchLook.VANILLA) {
+            // Kit rail: every entry is a button plate in a recessed gutter (room: 2 px rim + room each end, 1 px between plates).
+            int plateH = Math.min(24, (free - 2 * KitRail.INSET - (count - 1) * KitRail.GAP - groups * 4) / count);
+            rail = new KitRail(WorkbenchLook::theme, KitRail.Orientation.VERTICAL, margin, contentTop, railW, KitRail.Edge.RIGHT);
+
+            if (items) {
+                addRenderableWidget(rail.add(KitRailButton.item(WorkbenchLook::theme, 0, 0, 0, 0, new ItemStack(Items.COMPASS),
+                        Component.literal("Search"), Component.literal(text ? "Search every item" : "Search: Search every item"),
+                        b -> {
+                            gridOpen = !gridOpen;
+                            rebuildWidgets();
+                        }).setSelected(gridOpen).setShowLabel(text), plateH));
+                rail.gap(4);
+            }
+
+            String railGroup = navs.get(0).group();
+
+            for (Nav n : navs) {
+                if (!n.group().equals(railGroup))
+                    rail.gap(4);
+
+                railGroup = n.group();
+                addRenderableWidget(rail.add(KitRailButton.item(WorkbenchLook::theme, 0, 0, 0, 0, new ItemStack(n.icon()),
+                        Component.literal(n.name()), Component.literal(text ? n.tip() : n.name() + ": " + n.tip()),
+                        b -> setTab(n.tab())).setSelected(tab == n.tab() && !(items && gridOpen)).setShowLabel(text), plateH));
+            }
+            return;
+        }
+
+        int rowH = Math.min(20, (free - groups * 4) / count);
         int y = contentTop;
 
         if (items) {
@@ -6590,7 +6628,7 @@ public class DataWorkbenchScreen extends Screen {
     /** Widgets that stick out of the screen, overlap each other, or labels wider than their button. */
     public boolean devPressNav(String name) {
         for (var c : children())
-            if (c instanceof WorkbenchNavButton b && b.getMessage().getString().equals(name)) {
+            if (c instanceof Button b && (b instanceof WorkbenchNavButton || b instanceof KitRailButton) && b.getMessage().getString().equals(name)) {
                 b.onPress();
                 return true;
             }
@@ -6600,7 +6638,7 @@ public class DataWorkbenchScreen extends Screen {
 
     /** True for the frame's own widgets (sidebar, item grid, context column), which sit outside every tab. */
     public boolean devFrameWidget(Object widget) {
-        return widget instanceof WorkbenchNavButton || widget == grid || widget == gridSearch || widget == context;
+        return widget instanceof WorkbenchNavButton || widget instanceof KitRailButton || widget == grid || widget == gridSearch || widget == context;
     }
 
     public List<String> devLayoutProblems() {
@@ -6614,7 +6652,7 @@ public class DataWorkbenchScreen extends Screen {
             if (a.getX() < 0 || a.getY() < 0 || a.getX() + a.getWidth() > width || a.getY() + a.getHeight() > height)
                 out.add("off screen: " + a.getMessage().getString() + " " + a.getRectangle());
 
-            if (a instanceof Button && !(a instanceof WorkbenchNavButton) && !(a instanceof KitIconButton) && font.width(a.getMessage()) > a.getWidth() - 4)
+            if (a instanceof Button && !(a instanceof WorkbenchNavButton) && !(a instanceof KitRailButton) && !(a instanceof KitIconButton) && font.width(a.getMessage()) > a.getWidth() - 4)
                 out.add("label cut: " + a.getMessage().getString() + " (" + font.width(a.getMessage()) + " > " + (a.getWidth() - 4) + ")");
 
             for (int j = i + 1; j < widgets.size(); j++) {
