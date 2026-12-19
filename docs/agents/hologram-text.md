@@ -32,7 +32,7 @@ replaces the style and keeps the text unless it is still the preset's sample. Wo
   (a ticker's badge appeared mirrored at the far end). Since nothing hides the far face either, `drawLayer` also skips the
   face whose normal points away from the camera (camera-relative pose: skip when `normal . position > 0`); otherwise the
   front letters show mirrored through the back one. With a slab both faces draw (the slab occludes).
-- **Glow (`bloom`)**: strokes dilated twice, three triple-box blurs (0.30/0.62/0.86 of `haloR` = fontPx*maxMul*0.24), combined as light (1 - product of gaps): a saturating core (0.78 cap) plus two LINEAR skirts (caps 0.30, 0.16). Linear skirts are what stop dense text plateauing into a word-wide pad and per-letter cells showing circles; an exponential response over the wide blurs did both. Cell margin is 2.7*haloR+2 so the kernel never clips. Neon letters are a saturated rim under a near-white body; tinted fills weaken glow x0.7. Old `halo()` remains for frame/LED glow. Prototype in a scratch Java2D file first, then confirm under shaders.
+- **Glow (`bloom`) is its own texture** (`Baked.glow`, `glowFlick`; same size and atlas layout as the strip). `ink(img, glow, ...)` draws the letters into `img` and `bloom` writes only light into `glow` (colour in RGB, strength in alpha). `drawFace` draws it first as pass 0 through `TextTypes.add` (eyes shader, `ADDITIVE_TRANSPARENCY`, colour write only, no lightmap tint), then the letters as pass 1. Bloom maths: strokes dilated twice, three triple-box blurs (0.30/0.62/0.86 of `haloR` = fontPx*maxMul*0.24), combined as light (1 - product of gaps): a saturating core (0.78 cap) plus two LINEAR skirts (caps 0.30, 0.16); linear skirts stop dense text plateauing into a pad or showing per-letter circles. Cell margin 2.7*haloR+2 so the kernel never clips. The depth pass uses the letters only. Neon branch of `ink()` honours `edge` (stroke outside the tube) and the gradient; body is the colour mixed 45% (30% on a gradient) toward white. Tinted fills weaken glow x0.7. Old `halo()` remains for frame/LED glow. Prototype in a scratch Java2D file first, then confirm under shaders.
 - **Wrap and hologram finish** (looks `hologram`, `holoring`, `holotower`). Props: `wrap` 0..360 degrees, `facets` (3..16 flat
   panels, 0 = smooth), `bevel` 0..0.45 (angled corner panels, full turn only), `taper` -0.8..0.8 (top wider by this
   fraction), `hback` (brightness of the panels facing away, default 0.55), `holo` 0..1 with `hlines` (line size),
@@ -53,8 +53,8 @@ replaces the style and keeps the text unless it is still the preset's sample. Wo
 - **Depth pass** (`depth` prop, default on): the glass types do not write depth, so a pack's clouds (drawn after holograms, depth-tested
   against a buffer that never saw the text) painted over the letters. `drawLayer` re-runs `drawFace` with `depthOnly` after
   the colour passes: no board, no scanlines, strip/flick/letter quads through `TextTypes.depth` (alpha-cut entity shader,
-  `DEPTH_WRITE` only). Done last so it cannot notch a neighbour's glow. Halo pixels over ~0.1 alpha write depth too (a faint pale
-  patch in clouds around the glow). Checked under Complementary at night and by day.
+  `DEPTH_WRITE` only). Done last so it cannot notch a neighbour's glow. The bloom is a separate texture, so
+  the depth pass sees the letters only. Checked under Complementary at night and by day.
 - **Close-up check:** `build.bat runHologramTextClose` (run on rig, **with shaders: see "Anything you can see is tested with shaders" in AGENTS.md**; `-PcloseNames=a,b` runs only those entries; `HologramTextCheck` stage 60/61, `CLOSE` array, entries
   ending `-back` view the sign from behind with the wall removed) writes 18-frame sequences `close-<name>-NN.png` under
   `run-hologram-text/screenshots/`; use it with Iris + a pack to look at shader output.

@@ -434,6 +434,7 @@ public final class HologramTextRenderer {
     private static final class Baked {
         Cfg cfg;
         ResourceLocation panel, strip, flick;
+        ResourceLocation glow, glowFlick; // the bloom, baked apart from the letters and drawn additively under them
         ResourceLocation base, marks; // a moving background: base fill + repeating pattern (panel then has no bg)
         float tileW, tileH, radius;
         float pw, ph;          // whole panel
@@ -539,6 +540,11 @@ public final class HologramTextRenderer {
         if (b.panel != null)
             g.blit(b.panel, Math.round(ox), Math.round(oy), Math.max(1, Math.round(dw)), Math.max(1, Math.round(dh)),
                     0.0F, 0.0F, b.panelPxW, b.panelPxH, b.panelPxW, b.panelPxH);
+        if (b.glow != null) {
+            float gx = ox + b.wx * s, gy = oy + (b.ph - b.wy - b.ih) * s;
+            g.blit(b.glow, Math.round(gx), Math.round(gy), Math.max(1, Math.round(b.iw * s)), Math.max(1, Math.round(b.ih * s)),
+                    0.0F, 0.0F, b.stripPxW, b.stripPxH, b.stripPxW, b.stripPxH);
+        }
         if (b.strip != null) {
             // the strip covers the text window: wx/wy from the board's bottom-left
             float sx = ox + b.wx * s, sy = oy + (b.ph - b.wy - b.ih) * s;
@@ -586,6 +592,10 @@ public final class HologramTextRenderer {
             tm.release(b.strip);
         if (b.flick != null)
             tm.release(b.flick);
+        if (b.glow != null)
+            tm.release(b.glow);
+        if (b.glowFlick != null)
+            tm.release(b.glowFlick);
         if (b.base != null)
             tm.release(b.base);
         if (b.marks != null)
@@ -1127,6 +1137,10 @@ public final class HologramTextRenderer {
         boolean broken = c.fx == FX_BROKEN && !mat;
         BufferedImage main = new BufferedImage(stripW, stripH, BufferedImage.TYPE_INT_ARGB);
         BufferedImage flick = broken ? new BufferedImage(stripW, stripH, BufferedImage.TYPE_INT_ARGB) : null;
+        BufferedImage gmain = new BufferedImage(stripW, stripH, BufferedImage.TYPE_INT_ARGB);
+        BufferedImage gflick = broken ? new BufferedImage(stripW, stripH, BufferedImage.TYPE_INT_ARGB) : null;
+        glowMain = false;
+        glowFlickOn = false;
         if (mat) {
             drawMatrix(main, c, lines, asc, desc, cellPx, stripW, stripH, horiz);
         } else {
@@ -1178,9 +1192,13 @@ public final class HologramTextRenderer {
             b.tx0 = (minX == Float.MAX_VALUE ? 0.0F : minX) / ppb;
             b.tx1 = Math.max(b.tx0 + 0.01F, maxX / ppb);
             IntPredicate chosen = gi -> (gi * 5 + 2) % 7 < 2;
-            inkGroups(main, lines, xs, bl, broken ? chosen.negate() : gi -> true, c, gcol, gedge, fontPx, ppb, haloR);
+            inkGroups(main, gmain, lines, xs, bl, broken ? chosen.negate() : gi -> true, c, gcol, gedge, fontPx, ppb, haloR);
+            glowMain = glowDrawn;
+            glowDrawn = false;
             if (broken)
-                inkGroups(flick, lines, xs, bl, chosen, c, gcol, gedge, fontPx, ppb, haloR);
+                inkGroups(flick, gflick, lines, xs, bl, chosen, c, gcol, gedge, fontPx, ppb, haloR);
+            glowFlickOn = glowDrawn;
+            glowDrawn = false;
             // Per-letter rects: only for a still, un-typed, un-broken text with some letter effect.
             boolean any = false;
             if (gfx != null)
@@ -1241,18 +1259,23 @@ public final class HologramTextRenderer {
                     atlasW += (int) Math.ceil(sx1[k] - sx0[k]) + 2 * marg;
                 if (atlasW <= MAX_STRIP_W) {
                     BufferedImage atlas = new BufferedImage(Math.max(4, atlasW), stripH, BufferedImage.TYPE_INT_ARGB);
+                    BufferedImage gatlas = new BufferedImage(Math.max(4, atlasW), stripH, BufferedImage.TYPE_INT_ARGB);
                     Graphics2D ag = atlas.createGraphics();
+                    Graphics2D gag = gatlas.createGraphics();
+                    glowDrawn = false;
                     int off = 0;
                     for (int k = 0; k < n; k++) {
                         int cw2 = (int) Math.ceil(sx1[k] - sx0[k]) + 2 * marg;
                         BufferedImage cell = new BufferedImage(cw2, stripH, BufferedImage.TYPE_INT_ARGB);
+                        BufferedImage gcell = new BufferedImage(cw2, stripH, BufferedImage.TYPE_INT_ARGB);
                         int gi = gidx[k];
                         AffineTransform mv = AffineTransform.getTranslateInstance(marg - sx0[k], 0);
                         List<Path2D.Float> moved = new ArrayList<>();
                         for (Path2D.Float s : shapes(lines, xs, bl, g2 -> g2 == gi))
                             moved.add(new Path2D.Float(s, mv));
-                        ink(cell, moved, c, gcol[gi], gedge[gi], fontPx, ppb, haloR);
+                        ink(cell, gcell, moved, c, gcol[gi], gedge[gi], fontPx, ppb, haloR);
                         ag.drawImage(cell, off, 0, null);
+                        gag.drawImage(gcell, off, 0, null);
                         b.gu0[k] = off / (float) atlas.getWidth();
                         b.gu1[k] = (off + cw2) / (float) atlas.getWidth();
                         b.gx0[k] = (sx0[k] - marg) / ppb;
@@ -1264,7 +1287,11 @@ public final class HologramTextRenderer {
                         off += cw2;
                     }
                     ag.dispose();
+                    gag.dispose();
                     main = atlas;
+                    gmain = gatlas;
+                    glowMain = glowDrawn;
+                    glowDrawn = false;
                 } else {
                     for (int k = 0; k < n; k++) {
                         b.gu0[k] = b.gx0[k] / b.sw;
@@ -1308,14 +1335,21 @@ public final class HologramTextRenderer {
         b.pending = bakePending;
         b.gen = genAtStart;
         b.strip = register(main, c.color);
+        if (glowMain)
+            b.glow = register(gmain, c.color);
         b.panelPxW = panelW;
         b.panelPxH = panelH;
         b.stripPxW = main.getWidth();
         b.stripPxH = main.getHeight();
         if (flick != null)
             b.flick = register(flick, c.color);
+        if (gflick != null && glowFlickOn)
+            b.glowFlick = register(gflick, c.color);
         return b;
     }
+
+    /** Set by {@link #bloom} when it wrote any glow; the bake reads and clears it after each ink step. */
+    private static boolean glowDrawn, glowMain, glowFlickOn;
 
     private static ResourceLocation register(BufferedImage img, int fringe) {
         int w = img.getWidth(), h = img.getHeight();
@@ -1902,10 +1936,10 @@ public final class HologramTextRenderer {
      * effect is in use) glyphs of one colour and outline are inked together, each group in its own image so its glow has
      * its own colour, and the groups are laid over each other.
      */
-    private static void inkGroups(BufferedImage img, Line[] lines, float[] xs, float[] bl, IntPredicate keep, Cfg c,
+    private static void inkGroups(BufferedImage img, BufferedImage glow, Line[] lines, float[] xs, float[] bl, IntPredicate keep, Cfg c,
                                   int[] gcol, int[] gedge, float fontPx, int ppb, int haloR) {
         if (gcol == null) {
-            ink(img, shapes(lines, xs, bl, keep), c, c.color, c.edge, fontPx, ppb, haloR);
+            ink(img, glow, shapes(lines, xs, bl, keep), c, c.color, c.edge, fontPx, ppb, haloR);
             return;
         }
         Set<Long> keys = new java.util.LinkedHashSet<>();
@@ -1914,21 +1948,25 @@ public final class HologramTextRenderer {
                 keys.add(((long) gcol[gi] << 32) | (gedge[gi] & 0xFFFFFFFFL));
         if (keys.size() == 1) {
             long k = keys.iterator().next();
-            ink(img, shapes(lines, xs, bl, keep), c, (int) (k >> 32), (int) k, fontPx, ppb, haloR);
+            ink(img, glow, shapes(lines, xs, bl, keep), c, (int) (k >> 32), (int) k, fontPx, ppb, haloR);
             return;
         }
         Graphics2D out = img.createGraphics();
+        Graphics2D gout = glow.createGraphics();
         for (long k : keys) {
             BufferedImage layer = new BufferedImage(img.getWidth(), img.getHeight(), BufferedImage.TYPE_INT_ARGB);
+            BufferedImage glayer = new BufferedImage(img.getWidth(), img.getHeight(), BufferedImage.TYPE_INT_ARGB);
             IntPredicate mine = gi -> keep.test(gi) && (((long) gcol[gi] << 32) | (gedge[gi] & 0xFFFFFFFFL)) == k;
-            ink(layer, shapes(lines, xs, bl, mine), c, (int) (k >> 32), (int) k, fontPx, ppb, haloR);
+            ink(layer, glayer, shapes(lines, xs, bl, mine), c, (int) (k >> 32), (int) k, fontPx, ppb, haloR);
             out.drawImage(layer, 0, 0, null);
+            gout.drawImage(glayer, 0, 0, null);
         }
         out.dispose();
+        gout.dispose();
     }
 
     /** Draws text shapes with the layer's look (shadow, outline, fill, neon, glow) onto a transparent image. */
-    private static void ink(BufferedImage img, List<Path2D.Float> shapes, Cfg c, int color, int edge, float fontPx, int ppb, int haloR) {
+    private static void ink(BufferedImage img, BufferedImage glow, List<Path2D.Float> shapes, Cfg c, int color, int edge, float fontPx, int ppb, int haloR) {
         Graphics2D g = img.createGraphics();
         aa(g, true);
         // A white bake is tinted by vertex colour (rainbow, fire). Then a neon tube must keep its light-on-dark contrast
@@ -1936,13 +1974,13 @@ public final class HologramTextRenderer {
         boolean tinted = color == 0xFFFFFF && (c.fill == RAINBOW || c.color != 0xFFFFFF);
         if (c.font.equals("tube")) {
             g.dispose();
-            tubeInk(img, shapes, c, color, tinted, fontPx, haloR);
+            tubeInk(img, glow, shapes, c, color, tinted, fontPx, haloR);
             return;
         }
         if (c.holo > 0.0F) {
             // A thin dark rim behind the letters keeps a see-through hologram readable on a bright sky or snow.
-            g.setStroke(new BasicStroke(Math.max(2.5F, fontPx * 0.09F), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            g.setColor(col(0x0A0014, 0.85F));
+            g.setStroke(new BasicStroke(Math.max(3.0F, fontPx * 0.17F), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g.setColor(col(0x0A0014, 0.95F));
             for (Path2D.Float s : shapes)
                 g.draw(s);
         }
@@ -1950,15 +1988,32 @@ public final class HologramTextRenderer {
             // A saturated rim under a hot, near-white body. The body used to be the glow colour with only a thin bright
             // outline, which read as hollow letters sitting in their own halo.
             float core = Math.max(1.5F, fontPx * 0.05F);
+            boolean grad = c.fill == GRADIENT && !tinted;
             for (Path2D.Float s : shapes) {
+                // The look's outline sits outside the tube, so a pale tube keeps its contrast on a bright sky.
+                if (edge >= 0 && c.edgeW > 0.0F) {
+                    g.setStroke(new BasicStroke(core * 2.2F + c.edgeW * ppb * 2.0F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                    g.setColor(col(edge, 1.0F));
+                    g.draw(s);
+                }
+                Rectangle2D nb = s.getBounds2D();
+                boolean gp = grad && nb.getHeight() > 1.0;
                 g.setStroke(new BasicStroke(core * 2.2F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                g.setColor(col(tinted ? 0xB0B0B0 : color, 1.0F));
+                if (gp)
+                    g.setPaint(new GradientPaint(0, (float) nb.getMinY(), col(color, 1.0F), 0, (float) nb.getMaxY(), col(c.color2, 1.0F)));
+                else
+                    g.setColor(col(tinted ? 0xB0B0B0 : color, 1.0F));
                 g.draw(s);
-                g.setColor(col(tinted ? 0xFFFFFF : lerpRgb(color, 0xFFFFFF, 0.93F), 1.0F));
+                // A body that keeps most of the tube's hue (0.93 of white read pale beige under a shader pack's tonemap).
+                if (gp)
+                    g.setPaint(new GradientPaint(0, (float) nb.getMinY(), col(lerpRgb(color, 0xFFFFFF, 0.3F), 1.0F), 0,
+                            (float) nb.getMaxY(), col(lerpRgb(c.color2, 0xFFFFFF, 0.3F), 1.0F)));
+                else
+                    g.setColor(col(tinted ? 0xFFFFFF : lerpRgb(color, 0xFFFFFF, 0.45F), 1.0F));
                 g.fill(s);
             }
             g.dispose();
-            bloom(img, color, Math.max(c.glow, 0.6F) * (tinted ? 0.7F : 1.0F), haloR);
+            bloom(img, glow, grad ? lerpRgb(color, c.color2, 0.5F) : color, Math.max(c.glow, 0.6F) * (tinted ? 0.7F : 1.0F), haloR);
             return;
         }
         float shOff = Math.max(1.0F, fontPx * 0.05F);
@@ -1981,7 +2036,7 @@ public final class HologramTextRenderer {
         }
         g.dispose();
         if (c.glow > 0.0F)
-            bloom(img, color, c.glow * (tinted ? 0.7F : 1.0F), haloR);
+            bloom(img, glow, color, c.glow * (tinted ? 0.7F : 1.0F), haloR);
     }
 
     /**
@@ -1989,7 +2044,7 @@ public final class HologramTextRenderer {
      * centre-line pixel is redrawn as a round glass tube (coloured body, white-hot core, then the halo). Round caps
      * fall out of the round brush, which is what makes it read as bent glass rather than a font.
      */
-    private static void tubeInk(BufferedImage img, List<Path2D.Float> shapes, Cfg c, int color, boolean tinted, float fontPx, int haloR) {
+    private static void tubeInk(BufferedImage img, BufferedImage glow, List<Path2D.Float> shapes, Cfg c, int color, boolean tinted, float fontPx, int haloR) {
         Rectangle2D all = null;
         for (Path2D.Float s : shapes) {
             Rectangle2D r = s.getBounds2D();
@@ -2035,7 +2090,7 @@ public final class HologramTextRenderer {
                         g.fill(new Ellipse2D.Float(bx + x + 0.5F - rr, by + y + 0.5F - rr, rr * 2, rr * 2));
         }
         g.dispose();
-        bloom(img, color, Math.max(c.glow, 0.7F) * (tinted ? 0.7F : 1.0F), haloR);
+        bloom(img, glow, color, Math.max(c.glow, 0.7F) * (tinted ? 0.7F : 1.0F), haloR);
     }
 
     /** Zhang-Suen thinning in place: leaves an 8-connected, one-pixel-wide centre line. The border must be empty. */
@@ -2186,7 +2241,7 @@ public final class HologramTextRenderer {
      * smoothly to nothing about 2.6 radii out, never flattens into a slab around dense text, and runs whiter near the tube.
      * (The earlier plateau-and-clamp halo read as a flat tinted box with visible cell edges.)
      */
-    private static void bloom(BufferedImage img, int rgb, float strength, int radius) {
+    private static void bloom(BufferedImage img, BufferedImage glow, int rgb, float strength, int radius) {
         int w = img.getWidth(), h = img.getHeight();
         int[] px = img.getRGB(0, 0, w, h, null, 0, w);
         float[] d = new float[w * h];
@@ -2206,6 +2261,7 @@ public final class HologramTextRenderer {
         float[] g2 = blur3(d, w, h, Math.round(radius * 0.62F));
         float[] g3 = blur3(d, w, h, Math.round(radius * 0.86F));
         float gr = rgb >> 16 & 255, gg = rgb >> 8 & 255, gb = rgb & 255;
+        int[] gp = new int[px.length];
         for (int i = 0; i < px.length; i++) {
             // Three layers that combine as light does (1 - product of the gaps): a tight, saturating core hugging the tube, and
             // two wide skirts that are LINEAR in the blurred ink. Linear skirts keep dense text from plateauing into a pad and
@@ -2217,18 +2273,14 @@ public final class HologramTextRenderer {
             float ga = 1.0F - (1.0F - a1) * (1.0F - a2) * (1.0F - a3);
             if (ga <= 0.004F)
                 continue;
-            float hot = Math.min(1.0F, g1[i] * strength * 1.1F) * 0.55F;
-            int s = px[i];
-            float sa = (s >>> 24) / 255.0F;
-            float oa = sa + ga * (1.0F - sa);
-            float k = ga * (1.0F - sa);
+            // The glow is its own image, added to the scene as light under the letters: colour here, strength in alpha.
+            float hot = Math.min(1.0F, g1[i] * strength * 1.1F) * 0.15F;
             float cr = gr + (255.0F - gr) * hot, cg = gg + (255.0F - gg) * hot, cb = gb + (255.0F - gb) * hot;
-            int r = Math.round(((s >> 16 & 255) * sa + cr * k) / oa);
-            int g = Math.round(((s >> 8 & 255) * sa + cg * k) / oa);
-            int bl = Math.round(((s & 255) * sa + cb * k) / oa);
-            px[i] = Math.round(oa * 255.0F) << 24 | Mth.clamp(r, 0, 255) << 16 | Mth.clamp(g, 0, 255) << 8 | Mth.clamp(bl, 0, 255);
+            gp[i] = Math.round(ga * 255.0F) << 24 | Mth.clamp(Math.round(cr), 0, 255) << 16 | Mth.clamp(Math.round(cg), 0, 255) << 8
+                    | Mth.clamp(Math.round(cb), 0, 255);
+            glowDrawn = true;
         }
-        img.setRGB(0, 0, w, h, px, 0, w);
+        glow.setRGB(0, 0, w, h, gp, 0, w);
     }
 
     /** Puts a soft glow of {@code rgb} under whatever is already drawn on the image. */
@@ -2904,9 +2956,13 @@ public final class HologramTextRenderer {
             tMax = Mth.clamp((b.tx0 + frac * (b.tx1 - b.tx0) + 0.02F) / iw, 0.0F, 1.0F);
         }
 
-        RenderType st = depthOnly ? TextTypes.depth(b.strip) : TextTypes.glass(b.strip);
-        VertexConsumer vc = out.getBuffer(st);
         float zStrip = 0.004F;
+        // Pass 0 is the bloom (additive light, no depth), pass 1 the letters over it, so a neighbour's halo can never
+        // discolour a finished letter and the depth pass below sees the letters alone.
+        for (int pass = b.glow != null && !depthOnly ? 0 : 1; pass < 2; pass++) {
+        ResourceLocation stripTex = pass == 0 ? b.glow : b.strip;
+        RenderType st = pass == 0 ? TextTypes.add(stripTex) : depthOnly ? TextTypes.depth(stripTex) : TextTypes.glass(stripTex);
+        VertexConsumer vc = out.getBuffer(st);
         if (b.gn > 0) {
             drawLetters(vc, p, b, c, wx0, wy0, ih, alpha, t, light, back);
         } else {
@@ -2949,10 +3005,17 @@ public final class HologramTextRenderer {
         }
 
         flush(st);
+        }
         if (b.flick != null) {
             float on = hash01((int) Math.floor(t * c.fxs * 7.0) + 31) > 0.4F ? 1.0F : 0.4F; // an unlit tube still shows (0.22 vanished under shader packs)
             float buzz = 0.9F + 0.1F * hash01((int) Math.floor(t * 40.0));
             int col = argb(0xFFFFFF, on * buzz);
+            if (b.glowFlick != null && !depthOnly) {
+                RenderType gt = TextTypes.add(b.glowFlick);
+                VertexConsumer gv = out.getBuffer(gt);
+                quad(gv, p, wx0, wy0, wx0 + iw, wy0 + ih, 0.005F, 0.0F, 1.0F, 0.0F, 1.0F, col, col, col, col, light);
+                flush(gt);
+            }
             RenderType ft = depthOnly ? TextTypes.depth(b.flick) : TextTypes.glass(b.flick);
             VertexConsumer fv = out.getBuffer(ft);
             quad(fv, p, wx0, wy0, wx0 + iw, wy0 + ih, 0.006F, 0.0F, 1.0F, 0.0F, 1.0F, col, col, col, col, light);
@@ -3356,6 +3419,25 @@ public final class HologramTextRenderer {
                             .setLightmapState(LIGHTMAP)
                             .setOverlayState(OVERLAY)
                             .setWriteMaskState(DEPTH_WRITE)
+                            .createCompositeState(false)));
+        }
+
+        private static final Map<ResourceLocation, RenderType> ADDS = new LinkedHashMap<>(16, 0.75F, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<ResourceLocation, RenderType> e) {
+                return size() > 96;
+            }
+        };
+
+        /** The bloom: the eyes shader (no lightmap tint) with additive blending, colour only, so it lights what is behind it. */
+        static synchronized RenderType add(ResourceLocation tex) {
+            return ADDS.computeIfAbsent(tex, t -> RenderType.create("foxstweaks_text_a_" + t.getPath(), DefaultVertexFormat.NEW_ENTITY,
+                    VertexFormat.Mode.QUADS, 1536, true, true, RenderType.CompositeState.builder()
+                            .setShaderState(RENDERTYPE_EYES_SHADER)
+                            .setTextureState(new TextureStateShard(t, true, false))
+                            .setTransparencyState(ADDITIVE_TRANSPARENCY)
+                            .setCullState(NO_CULL)
+                            .setWriteMaskState(COLOR_WRITE)
                             .createCompositeState(false)));
         }
 

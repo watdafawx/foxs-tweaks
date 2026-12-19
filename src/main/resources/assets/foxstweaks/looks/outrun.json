@@ -15,6 +15,7 @@
     "lfx": "pulse",
     "lfxs": "0.7",
     "lit": "1",
-    "sides": "1"
+    "sides": "1",
+    "lfxa": "0.25"
   }
 }

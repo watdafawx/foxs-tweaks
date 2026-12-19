@@ -9,7 +9,7 @@
     "color2": "5AF2FF",
     "fill": "gradient",
     "neon": "1",
-    "glow": "0.7",
+    "glow": "1",
     "holo": "1",
     "wrap": "360",
     "facets": "4",
@@ -22,12 +22,13 @@
     "speed": "1",
     "gap": "0.7",
     "fade": "0",
-    "bg": "solid",
+    "bg": "glass",
     "bgc": "0C2A3A",
-    "bga": "0.2",
+    "bga": "0.45",
     "frame": "line",
     "framec": "5AF2FF",
     "framew": "0.04",
-    "lit": "1"
+    "lit": "1",
+    "hback": "0.25"
   }
 }

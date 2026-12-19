@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.144.0
+
+- **Neon glow is real light now.** The bloom is baked apart from the letters and drawn as an additive pass under them, so it lights the wall or sky behind instead of painting a pale film over it, neighbouring halos can no longer discolour a finished letter, and the depth pass that stops clouds painting over text now sees only the letters (no more dark cutout in the clouds round tube neon). Thumbnails in the Creator still show it.
+- **Neon honours the look's outline and gradient.** Neon text used to ignore both. Frost now has its navy outline and blue gradient, outrun and cyberpunk their gradients, and the tube keeps more of its hue (body 45% white, 30% on a gradient, down from 93%).
+- Hologram letters get a thicker, darker rim so they stay readable on a bright sky. Looks: `holotower` has a visible glass board (alpha 0.45, back side 0.25), `outrun` and `glitch` pulse less so letters stop colliding.
+
 ## 1.143.3
 
 - **Text glow rebuilt as a soft bloom.** The glow no longer flattens into a box-shaped pad behind a word or shows a circle per letter (frost). A tight hot core hugs the strokes and two wide skirts fade linearly to nothing, so light stays strongest at the tube and the letters keep their shape. Checked under Complementary Unbound + Euphoria Patches by day and at night on twelve looks.
