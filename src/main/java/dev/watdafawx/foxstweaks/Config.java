@@ -51,7 +51,8 @@ public final class Config {
                     "exactly what a manual upgrade costs - nothing is skipped, and a relic with no chosen",
                     "ability is never touched.",
                     "",
-                    "Server-side: the server needs this mod, and the client needs it for the button.")
+                    "Server-side: the server needs this mod, and the client needs it for the button.",
+                    "Only on Relics older than 0.12.14, which removed ability upgrades; does nothing there.")
             .define("relicAutoLevel", true);
 
     public static final ModConfigSpec.IntValue RELIC_AUTO_LEVEL_MIN_XP = BUILDER

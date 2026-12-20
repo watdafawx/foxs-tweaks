@@ -27,7 +27,9 @@ public class ResearchScreenHandler {
     @SubscribeEvent
     public static void onAbilityScreenInit(ScreenEvent.Init.Post event) {
         if (!(event.getScreen() instanceof it.hurts.sskirillss.relics.client.screen.description.ability.AbilityDescriptionScreen screen)
-                || !Config.RELIC_AUTO_LEVEL.get())
+                || !Config.RELIC_AUTO_LEVEL.get()
+                // Relics 0.12.14+ has no ability upgrades to auto-level.
+                || !dev.watdafawx.foxstweaks.relics.RelicsCompat.UPGRADES)
             return;
 
         screen.addRenderableWidget(new AutoLevelWidget(screen.x + 289, screen.y + 126, screen));

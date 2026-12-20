@@ -28,6 +28,10 @@ public class AutoLevelHandler {
 
     /** Menu-slot based, like Relics' own packets, so Curios slots in the open menu work too. */
     public static void choose(ServerPlayer player, int container, int slot, String ability, int action) {
+        // Abilities cannot be upgraded on Relics 0.12.14+, so there is nothing to mark.
+        if (!RelicsCompat.UPGRADES)
+            return;
+
         var menu = player.containerMenu;
 
         if (menu.containerId != container || !menu.isValidSlotIndex(slot))
@@ -106,8 +110,9 @@ public class AutoLevelHandler {
     }
 
     /**
-     * Relics' unlock step is five clicks on a ready ability card, which the client reports with a
-     * plain "unlocks = N" packet. Ready = researched, relic level and rank high enough.
+     * Relics' unlock step is five clicks on a ready ability card (older Relics, reported with a plain
+     * "unlocks = N" packet; ready = researched, relic level and rank high enough) or one click that
+     * opens the research lock (0.12.14+, see {@link RelicsCompat}).
      */
     private static boolean unlockReady(it.hurts.sskirillss.relics.api.relics.data.RelicData data) {
         boolean changed = false;
@@ -118,6 +123,14 @@ public class AutoLevelHandler {
 
             if (ability == null || ability.getTemplate() == null)
                 continue;
+
+            // Relics 0.12.14 dropped LockData (the five-click counter): its unlock packet now just
+            // checks mayUnlock() (level + rank enough, lock still shut) and opens the lock.
+            if (!RelicsCompat.UPGRADES) {
+                changed |= RelicsCompat.unlockNew(ability);
+
+                continue;
+            }
 
             var lock = ability.getLockData();
 
@@ -144,6 +157,10 @@ public class AutoLevelHandler {
             return false;
 
         boolean changed = Config.RELIC_AUTO_UNLOCK.get() && unlockReady(data);
+
+        // Relics 0.12.14+ has no ability upgrades, so there is nothing to auto-level or rank up for.
+        if (!RelicsCompat.UPGRADES)
+            return changed;
 
         var setting = AutoLevelSetting.of(stack);
 

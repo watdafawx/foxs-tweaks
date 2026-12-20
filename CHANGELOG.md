@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.147.1
+
+- **Relics 0.12.14 compatibility: fixes being kicked on join ("Internal server error").** Relics 0.12.14 removed ability upgrades and `AbilityData.getLockData()` (the five-click unlock counter), so the auto-unlock step threw `NoSuchMethodError` on every player tick for anyone holding a relic, and the server dropped them. Now the mod checks which Relics it is running with (`RelicsCompat`): on 0.12.14 and newer, auto-unlock opens the research lock the way Relics' own unlock packet does, and auto-level, auto rank-up and the star button on the ability screen are switched off (nothing left to upgrade). On older Relics everything works as before.
+
 ## 1.147.0
 
 - **Data Workbench: the left rail looks like buttons.** Fox UI 1.2.2 adds a rail widget (`KitRail`, `KitRailButton`): every entry is an ordinary raised button (the same as the kit's other buttons) in a recessed gutter, the open one is lit with an accent bar on the edge facing the content, hover presses a button, and the keyboard focus ring and disabled look follow the kit. The Workbench uses it in the Vanilla look, labelled and icon-only (the icon-only rail is 6 px wider, with larger buttons so the icons have room); the other three looks keep their own buttons.

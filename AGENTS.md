@@ -59,7 +59,10 @@ quality-of-life features sharing a jar, among them:
    single-id `auto_level_ability` is still read as a one-ability list. Mode "in order" finishes the first ability before
    the next, "round robin" gives one upgrade each in turn. Rank-up waits until every marked ability is done. Left click
    on the star marks/unmarks, right or Shift click cycles the mode; payload channel version "2"), set by `AutoLevelPayload` from `AutoLevelWidget` on the
-   ability screen). Dev check: `build.bat runRelicsShot` (game dir `run-relics/`, needs relics, curios, OctoLib,
+   ability screen). **Relics API generations:** we compile against the old one (ability upgrades, `LockData`); Relics
+   0.12.14+ removed both, so `relics/RelicsCompat.UPGRADES` gates every old-API call (auto-level, rank-up, the star widget,
+   `choose`) and the new unlock (`mayUnlock` + `ResearchData#setLockOpen`) is reflective. Any new call into a Relics type must
+   be checked against the 0.12.14 jar (`javap`) or gated the same way. Dev check: `build.bat runRelicsShot` (game dir `run-relics/`, needs relics, curios, OctoLib,
    architectury jars) writes `foxstweaks-relics-check.txt`.
    **Overworld copy** (`dimension/`, `mixin/NetherPortalBlockMixin`): datapack dimension `foxstweaks:overworld_copy`
    (gated by the `foxstweaks:overworld_copy` load condition, i.e. the `overworldCopy` config). Portals are vanilla
