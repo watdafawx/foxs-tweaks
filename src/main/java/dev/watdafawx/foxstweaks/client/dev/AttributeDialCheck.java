@@ -1,5 +1,6 @@
 package dev.watdafawx.foxstweaks.client.dev;
 
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -130,7 +131,7 @@ public final class AttributeDialCheck {
             var glass = s.devDisplay().devGlass();
             click(s, glass.getX() + glass.getWidth() / 2.0, glass.getY() + glass.getHeight() / 2.0);
             check("Frosted glass switch saves guiGlass", dev.watdafawx.foxstweaks.ClientConfig.GUI_GLASS.get(), "false");
-            check("theme reloads as glass", dev.watdafawx.foxstweaks.client.kit.KitPreferences.load().glass, "not glass");
+            check("theme reloads as glass", FoxKit.PREFS.loadTheme().glass, "not glass");
             check("popover stays open after the glass switch", s.devDisplay().popover.isOpen(), "closed");
         });
         STEPS.add(mc -> {
@@ -147,25 +148,29 @@ public final class AttributeDialCheck {
         STEPS.add(mc -> {
             var s = dial(mc);
             s.devDisplay().popover.close();
+        });
+        // The cog hides its tooltip while its popover is open and has it back on the next frame.
+        STEPS.add(mc -> {
+            var s = dial(mc);
             var tipLines = s.devDisplay().devTrigger().getTooltip().toCharSequence(mc);
             check("cog tooltip lists title, Ctrl and Shift shortcuts", tipLines.size() == 3, String.valueOf(tipLines.size()));
-            boolean dark = dev.watdafawx.foxstweaks.client.kit.KitPreferences.load().dark;
-            s.devDisplay().devPress(true, false);
-            check("Ctrl+click on the cog flips light/dark", dev.watdafawx.foxstweaks.client.kit.KitPreferences.load().dark != dark, "dark still " + dark);
+            boolean dark = FoxKit.PREFS.loadTheme().dark;
+            s.devDisplay().press(true, false);
+            check("Ctrl+click on the cog flips light/dark", FoxKit.PREFS.loadTheme().dark != dark, "dark still " + dark);
             check("Ctrl+click does not open the popover", !s.devDisplay().popover.isOpen(), "open");
-            s.devDisplay().devPress(true, false);
-            check("Ctrl+click again flips back", dev.watdafawx.foxstweaks.client.kit.KitPreferences.load().dark == dark, "dark " + dev.watdafawx.foxstweaks.client.kit.KitPreferences.load().dark);
-            check("scale starts at Game", dev.watdafawx.foxstweaks.client.kit.KitScalePrefs.get("attribute_dial") == 0, String.valueOf(dev.watdafawx.foxstweaks.client.kit.KitScalePrefs.get("attribute_dial")));
-            s.devDisplay().devPress(false, true);
+            s.devDisplay().press(true, false);
+            check("Ctrl+click again flips back", FoxKit.PREFS.loadTheme().dark == dark, "dark " + FoxKit.PREFS.loadTheme().dark);
+            check("scale starts at Game", FoxKit.PREFS.scale("attribute_dial") == 0, String.valueOf(FoxKit.PREFS.scale("attribute_dial")));
+            s.devDisplay().press(false, true);
         });
         STEPS.add(mc -> {
-            check("Shift+click steps Game -> Auto", dev.watdafawx.foxstweaks.client.kit.KitScalePrefs.get("attribute_dial") == -1,
-                    String.valueOf(dev.watdafawx.foxstweaks.client.kit.KitScalePrefs.get("attribute_dial")));
-            dial(mc).devDisplay().devPress(false, true);
+            check("Shift+click steps Game -> Auto", FoxKit.PREFS.scale("attribute_dial") == -1,
+                    String.valueOf(FoxKit.PREFS.scale("attribute_dial")));
+            dial(mc).devDisplay().press(false, true);
         });
         STEPS.add(mc -> {
-            check("Shift+click steps Auto -> 1x", dev.watdafawx.foxstweaks.client.kit.KitScalePrefs.get("attribute_dial") == 1,
-                    String.valueOf(dev.watdafawx.foxstweaks.client.kit.KitScalePrefs.get("attribute_dial")));
+            check("Shift+click steps Auto -> 1x", FoxKit.PREFS.scale("attribute_dial") == 1,
+                    String.valueOf(FoxKit.PREFS.scale("attribute_dial")));
             dial(mc).devDisplay().devSetScaleStep(0);
             dev.watdafawx.foxstweaks.ClientConfig.SPAWN_WARD_THEME.set(dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode.AUTO);
             dev.watdafawx.foxstweaks.ClientConfig.SPAWN_WARD_THEME.save();
@@ -389,7 +394,7 @@ public final class AttributeDialCheck {
     }
 
     private static void click(Screen screen, double x, double y) {
-        dev.watdafawx.foxstweaks.client.kit.KitPopovers.click(screen, x, y);
+        FoxKit.POPOVERS.click(screen, x, y);
     }
 
     private static void clickChip(Minecraft mc, int chip) {

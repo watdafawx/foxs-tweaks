@@ -1,6 +1,6 @@
 package dev.watdafawx.foxstweaks.client;
 
-import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import java.util.Locale;
 
 import dev.watdafawx.foxstweaks.ClientConfig;
@@ -35,7 +35,7 @@ public enum WorkbenchLook {
     private static boolean skinning;
 
     private static GuiKitTheme cachedTheme;
-    private static ClientConfig.SpawnWardThemeMode cachedMode;
+    private static GuiKitTheme.Mode cachedMode;
 
     public final String label;
 
@@ -62,19 +62,19 @@ public enum WorkbenchLook {
     }
 
     public static GuiKitTheme theme() {
-        ClientConfig.SpawnWardThemeMode mode = KitPreferences.savedMode();
+        GuiKitTheme.Mode mode = FoxKit.PREFS.themeMode();
 
-        if (cachedTheme == null || cachedMode != mode) {
+        if (cachedTheme == null || cachedMode != mode || cachedTheme.glass != FoxKit.PREFS.glass()) {
             cachedMode = mode;
-            cachedTheme = KitPreferences.load(mode);
+            cachedTheme = FoxKit.PREFS.loadTheme();
         }
 
         return cachedTheme;
     }
 
     public static GuiKitTheme refreshTheme() {
-        cachedMode = KitPreferences.savedMode();
-        cachedTheme = KitPreferences.load(cachedMode);
+        cachedMode = FoxKit.PREFS.themeMode();
+        cachedTheme = FoxKit.PREFS.loadTheme();
         return cachedTheme;
     }
 

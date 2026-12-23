@@ -1,12 +1,12 @@
 package dev.watdafawx.foxstweaks.client;
 
-import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitButton;
-import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
+import io.github.watdafawx.foxui.KitDisplayMenu;
 import io.github.watdafawx.foxui.KitIconButton;
-import dev.watdafawx.foxstweaks.client.kit.KitScaleBinding;
-import dev.watdafawx.foxstweaks.client.kit.KitScaled;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
 import dev.watdafawx.foxstweaks.hologram.HologramSkyMask;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -28,7 +28,7 @@ public final class HologramSkyMaskScreen extends Screen implements KitScaled {
     private final Consumer<String> apply;
     private final float aspect;
     private final Deque<BitSet> undo = new ArrayDeque<>();
-    private GuiKitTheme theme = KitPreferences.load();
+    private GuiKitTheme theme = FoxKit.PREFS.loadTheme();
     private KitIconButton themeBtn;
     private KitDisplayMenu display;
     private BitSet pixels;
@@ -50,7 +50,7 @@ public final class HologramSkyMaskScreen extends Screen implements KitScaled {
 
     @Override
     protected void init() {
-        this.theme = KitPreferences.load();
+        this.theme = FoxKit.PREFS.loadTheme();
         int maxWidth = Math.min(width - 44, 288);
         int maxHeight = Math.max(24, height - 116);
         w = Math.clamp(Math.round(Math.min(maxWidth, maxHeight * aspect)), 20, maxWidth);
@@ -64,8 +64,8 @@ public final class HologramSkyMaskScreen extends Screen implements KitScaled {
         x = px0 + (pw - w) / 2;
         y = py0 + 38 + Math.max(0, (ph - 104 - h) / 2);
 
-        this.display = new KitDisplayMenu(this, () -> this.theme, mode -> {
-            KitPreferences.saveMode(mode); this.theme = KitPreferences.load(mode);
+        this.display = new KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, () -> this.theme, mode -> {
+            FoxKit.PREFS.saveThemeMode(mode); this.theme = FoxKit.PREFS.loadTheme();
         }, HologramEditorScale.editorBinding());
         this.themeBtn = addRenderableWidget(this.display.trigger(px0 + pw - 8 - 16, py0 + 6, 16));
 

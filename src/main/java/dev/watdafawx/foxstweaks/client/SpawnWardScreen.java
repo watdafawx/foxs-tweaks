@@ -1,6 +1,8 @@
 package dev.watdafawx.foxstweaks.client;
 
-import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import java.util.Locale;
 import dev.watdafawx.foxstweaks.spawnward.WardChunks;
 
@@ -10,7 +12,7 @@ import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
 import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitButton;
 import io.github.watdafawx.foxui.KitEditBox;
-import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
+import io.github.watdafawx.foxui.KitDisplayMenu;
 import io.github.watdafawx.foxui.KitToggleButton;
 import io.github.watdafawx.foxui.KitValueButton;
 import dev.watdafawx.foxstweaks.spawnward.OpenSpawnWardPayload;
@@ -37,7 +39,12 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * screen draws no blur so the world behind it stays sharp. All edits live in {@link Draft} so resizing the window or
  * returning from {@link SpawnWardPicker} preserves every typed value.
  */
-public class SpawnWardScreen extends Screen {
+public class SpawnWardScreen extends Screen implements KitScaled {
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return HologramEditorScale.spawnWardBinding();
+    }
+
     private static final int PANEL_W = 344;
     private static final int PANEL_H = 238;
     private static final int PREVIEW = 76;
@@ -115,7 +122,7 @@ public class SpawnWardScreen extends Screen {
     private final boolean canChangeAccess;
     private final boolean teamsAvailable;
 
-    private GuiKitTheme theme = KitPreferences.load();
+    private GuiKitTheme theme = FoxKit.PREFS.loadTheme();
     private boolean enteringPick;
 
     private KitToggleButton megaBtn;
@@ -179,10 +186,6 @@ public class SpawnWardScreen extends Screen {
         return theme.dark;
     }
 
-    static int savedGuiScale() {
-        return KitPreferences.savedGuiScale();
-    }
-
     private GuiKitTheme currentTheme() {
         return theme;
     }
@@ -191,10 +194,10 @@ public class SpawnWardScreen extends Screen {
     protected void init() {
         left = (width - PANEL_W) / 2;
         top = (height - PANEL_H) / 2;
-        theme = KitPreferences.load();
+        theme = FoxKit.PREFS.loadTheme();
         enteringPick = false;
 
-        display = new KitDisplayMenu(this, this::currentTheme, this::setThemeMode, HologramEditorScale.spawnWardBinding());
+        display = new KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, this::currentTheme, this::setThemeMode, HologramEditorScale.spawnWardBinding());
 
         int half = 158;
         megaBtn = addRenderableWidget(new KitToggleButton(
@@ -361,9 +364,9 @@ public class SpawnWardScreen extends Screen {
         SpawnWardPicker.begin(draft, corner);
     }
 
-    private void setThemeMode(SpawnWardThemeMode mode) {
-        KitPreferences.saveMode(mode);
-        theme = KitPreferences.load(mode);
+    private void setThemeMode(GuiKitTheme.Mode mode) {
+        FoxKit.PREFS.saveThemeMode(mode);
+        theme = FoxKit.PREFS.loadTheme();
         refreshThemeWidgets();
     }
 

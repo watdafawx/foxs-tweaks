@@ -13,10 +13,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import dev.watdafawx.foxstweaks.Config;
+import dev.watdafawx.foxstweaks.client.search.DidYouMeanBox;
 import dev.watdafawx.foxstweaks.client.search.SearchAssist;
 import dev.watdafawx.foxstweaks.client.search.SearchVocab;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
@@ -24,10 +23,10 @@ import net.minecraft.network.chat.Component;
 /**
  * Every search box: grey autocomplete (Tab takes it), a "Did you mean" line for misspelled words (Tab takes
  * that too) and, optionally, the corrected text handed to the box's listener so the misspelling still finds
- * things. What counts as a search box is {@link SearchAssist#isSearchBox}. Client section.
+ * things. {@link WidgetDidYouMeanMixin} draws that line. What counts as a search box is {@link SearchAssist#isSearchBox}. Client section.
  */
 @Mixin(EditBox.class)
-public abstract class EditBoxSearchAssistMixin extends AbstractWidget {
+public abstract class EditBoxSearchAssistMixin extends AbstractWidget implements DidYouMeanBox {
     @Shadow private String suggestion;
     @Shadow private Component hint;
     @Shadow private Consumer<String> responder;
@@ -116,16 +115,8 @@ public abstract class EditBoxSearchAssistMixin extends AbstractWidget {
         cir.setReturnValue(true);
     }
 
-    @Inject(method = "renderWidget", at = @At("TAIL"), require = 0)
-    private void foxstweaks$drawDidYouMean(GuiGraphics g, int mouseX, int mouseY, float delta, CallbackInfo ci) {
-        if (foxstweaks$didYouMean == null || !isFocused()) {
-            return;
-        }
-        g.pose().pushPose();
-        g.pose().translate(0, 0, 400);
-        g.drawString(Minecraft.getInstance().font,
-                Component.translatable("foxstweaks.search_assist.did_you_mean", foxstweaks$didYouMean),
-                getX(), getY() + getHeight() + 3, 0xFFE0C060);
-        g.pose().popPose();
+    @Override
+    public String foxstweaks$didYouMean() {
+        return foxstweaks$didYouMean;
     }
 }

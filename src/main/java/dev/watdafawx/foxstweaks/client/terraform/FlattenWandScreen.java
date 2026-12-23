@@ -1,14 +1,13 @@
 package dev.watdafawx.foxstweaks.client.terraform;
 
-import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
-import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import dev.watdafawx.foxstweaks.ServerConfig;
 import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitButton;
 import io.github.watdafawx.foxui.KitSlider;
-import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
-import dev.watdafawx.foxstweaks.client.kit.KitScaleBinding;
-import dev.watdafawx.foxstweaks.client.kit.KitScaled;
+import io.github.watdafawx.foxui.KitDisplayMenu;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
 import io.github.watdafawx.foxui.KitToggleButton;
 import io.github.watdafawx.foxui.KitValueButton;
 import dev.watdafawx.foxstweaks.terraform.FlattenWandConfig;
@@ -33,7 +32,7 @@ import javax.annotation.Nullable;
  * buttons, backlit value/toggle pills, live cut/fill stats, and instant-stamp toggle.
  */
 public final class FlattenWandScreen extends Screen implements KitScaled {
-    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("flatten_wand", 310, 330);
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(FoxKit.PREFS, "flatten_wand", 310, 330);
 
     @Override
     public KitScaleBinding scaleBinding() {
@@ -42,7 +41,7 @@ public final class FlattenWandScreen extends Screen implements KitScaled {
 
     private final InteractionHand hand;
     private FlattenWandConfig cfg;
-    private GuiKitTheme theme = KitPreferences.load();
+    private GuiKitTheme theme = FoxKit.PREFS.loadTheme();
 
     private int panelX, panelY, panelW = 264, panelH;
     private int statsY;
@@ -66,7 +65,7 @@ public final class FlattenWandScreen extends Screen implements KitScaled {
 
     @Override
     protected void init() {
-        theme = KitPreferences.load();
+        theme = FoxKit.PREFS.loadTheme();
         boolean isBrush = cfg.mode() == FlattenWandConfig.Mode.BRUSH;
         boolean isCustomY = cfg.targetYMode() == FlattenWandConfig.TargetYMode.CUSTOM;
 
@@ -330,7 +329,7 @@ public final class FlattenWandScreen extends Screen implements KitScaled {
             syncConfig(true);
             TerraformPreviewRenderer.invalidateFlattenCache();
             onClose();
-        }).setPrimary(cfg.hasSelection());
+        });
         applyBtn.active = cfg.hasSelection();
         addRenderableWidget(applyBtn);
 
@@ -348,15 +347,15 @@ public final class FlattenWandScreen extends Screen implements KitScaled {
         undoBtn.setTooltip(Tooltip.create(Component.literal("Undo last edit (in world: Shift+LClick or Ctrl+Z)")));
         addRenderableWidget(undoBtn);
 
-        display = new KitDisplayMenu(this, this::currentTheme, this::setThemeMode, SCALE);
+        display = new KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, this::currentTheme, this::setThemeMode, SCALE);
         addRenderableWidget(display.trigger(panelX + panelW - pad - 16, panelY + 5, 16));
 
         panelH = (y + 18 + 9) - panelY;
     }
 
-    private void setThemeMode(SpawnWardThemeMode mode) {
-        KitPreferences.saveMode(mode);
-        theme = KitPreferences.load(mode);
+    private void setThemeMode(GuiKitTheme.Mode mode) {
+        FoxKit.PREFS.saveThemeMode(mode);
+        theme = FoxKit.PREFS.loadTheme();
     }
 
     private static String shortTreeLabel(FlattenWandConfig.TreeMode m) {

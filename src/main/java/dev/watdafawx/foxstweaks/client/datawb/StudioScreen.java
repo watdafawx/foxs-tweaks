@@ -1,5 +1,9 @@
 package dev.watdafawx.foxstweaks.client.datawb;
 
+import dev.watdafawx.foxstweaks.client.HologramEditorScale;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -19,7 +23,12 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 
 /** Shared base of the recipe studio's screens: the way back, requests to the server feature, the status line. */
-public abstract class StudioScreen extends Screen implements WorkbenchSubScreen {
+public abstract class StudioScreen extends Screen implements KitScaled, WorkbenchSubScreen {
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return HologramEditorScale.workbenchBinding();
+    }
+
     public static final String FEATURE = "recipestudio";
     protected final DataWorkbenchScreen wb;
     protected final Screen back;
@@ -34,12 +43,12 @@ public abstract class StudioScreen extends Screen implements WorkbenchSubScreen 
         this.host = wb.studioHost();
     }
 
-    private dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu display;
+    private io.github.watdafawx.foxui.KitDisplayMenu display;
 
     /** The display cog (theme and the workbench's GUI scale) in the top-right corner; each screen calls this first in {@code init()}. */
     protected void addDisplay() {
-        display = new dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu(this, WorkbenchLook::theme, mode -> {
-            dev.watdafawx.foxstweaks.client.kit.KitPreferences.saveMode(mode);
+        display = new io.github.watdafawx.foxui.KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, WorkbenchLook::theme, mode -> {
+            FoxKit.PREFS.saveThemeMode(mode);
             WorkbenchLook.refreshTheme();
         }, dev.watdafawx.foxstweaks.client.HologramEditorScale.workbenchBinding());
         addRenderableWidget(display.trigger(width - 8 - 16, 1, 16));

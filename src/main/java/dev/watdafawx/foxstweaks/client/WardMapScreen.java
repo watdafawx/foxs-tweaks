@@ -108,7 +108,7 @@ public final class WardMapScreen extends Screen {
             high.setValue(Integer.toString(draft.start.worldMaxY()));
         });
         button(x, height-25, 55, "cancel", this::onClose);
-        use = button(x+58, height-25, 73, "use", this::accept).setPrimary(true);
+        use = button(x+58, height-25, 73, "use", this::accept);
         if (zoom == 0) fit();
         SpawnWardOutline.requestNow();
     }

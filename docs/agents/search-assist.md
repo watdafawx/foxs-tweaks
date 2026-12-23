@@ -17,7 +17,9 @@ mods use `EditBox` near a "search" string (EMI, JEI, AE2/RS terminals, Create, P
 - **Did you mean**: `SearchVocab.correct` fixes each plain word of 4+ letters that is not a known word (and
   is not a still-growing prefix on the last word): same first letter, optimal-string-alignment distance 1
   (2 from 8 letters), most common candidate wins. Any search syntax (`@ # $ / " - |` ...) skips the whole
-  query. Shown under the focused box; Tab takes it.
+  query. Shown under the focused box; Tab takes it. The line is drawn by `WidgetDidYouMeanMixin`, right after
+  `AbstractWidget.render` calls `renderWidget`, so boxes that draw themselves (shadowless `PlainEditBox`, `KitEditBox`)
+  get it too and none gets it twice. `EditBoxSearchAssistMixin` hands it the text through `DidYouMeanBox`.
 - **Autocorrect** (`searchAssistAutocorrect`): `@ModifyArg` on the `responder.accept` call inside
   `onValueChange` hands the listener the corrected text; the box keeps what was typed. Boxes that read
   `getValue()` themselves only get the suggestion. `getValue` is deliberately not hooked: mods write it back.
@@ -25,13 +27,13 @@ mods use `EditBox` near a "search" string (EMI, JEI, AE2/RS terminals, Create, P
   rebuilt when `Language.getInstance()` changes. It does not know mod-specific words (setting names, quest
   titles), so those boxes get fewer suggestions; a word absent from it is never "corrected" unless a known
   word is within the distance above.
-- Targets the private `EditBox#onValueChange(String)`, `keyPressed`, `renderWidget` (Mojang names, checked
+- Targets the private `EditBox#onValueChange(String)`, `keyPressed` and `AbstractWidget#render` (Mojang names, checked
   with `javap`); `require = 0`, so an upstream rename drops the feature silently. Client section, toggle
   `searchAssist`.
 - **Dev check**: `build.bat runSearchAssistCheck` (game dir `run-search/`, no extra mods, run it on rig). Needs no
   world: `client/dev/SearchAssistCheck` types into real `EditBox`es on the title screen and checks the listener text,
-  suggestion, did-you-mean, Tab, search syntax, prefix words and a non-search box. Report
-  `run-search/foxstweaks-search-check.txt` (21 checks, all PASS).
+  suggestion, did-you-mean, Tab, search syntax, prefix words, a non-search box, and that the line is drawn once on each kind of box. Report
+  `run-search/foxstweaks-search-check.txt` (36 checks, all PASS).
 - **Real-mod checks**: `runSearchEmiCheck`, `runSearchJeiCheck`, `runSearchAe2Check` (`client/dev/SearchAssistModsCheck`, reflection
   only; game dirs `run-search-emi|jei|ae2`, drop the mod jars in each `mods/` first: EMI; JEI; AE2 + GuideME). They build a
   flat creative world, open the viewer (AE2: place an `ae2:terminal` part, open it), type `diamnod`, then `iron ing`, check

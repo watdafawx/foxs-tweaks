@@ -1,6 +1,6 @@
 package dev.watdafawx.foxstweaks.client.toolbox;
 
-import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import static dev.watdafawx.foxstweaks.client.toolbox.ToolboxGui.PANEL_H;
 import static dev.watdafawx.foxstweaks.client.toolbox.ToolboxGui.PANEL_W;
 import static dev.watdafawx.foxstweaks.client.toolbox.ToolboxGui.PLAYER_H;
@@ -19,11 +19,10 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.math.Axis;
 
 import dev.watdafawx.foxstweaks.ClientConfig;
-import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
 import io.github.watdafawx.foxui.GuiKitTheme;
-import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
-import dev.watdafawx.foxstweaks.client.kit.KitScaleBinding;
-import dev.watdafawx.foxstweaks.client.kit.KitScaled;
+import io.github.watdafawx.foxui.KitDisplayMenu;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
 import dev.watdafawx.foxstweaks.toolbox.LargeToolboxMenu;
 import dev.watdafawx.foxstweaks.toolbox.LargeToolboxNetwork;
 import net.minecraft.client.gui.GuiGraphics;
@@ -55,7 +54,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * of the panel for the player inventory's overhang, shifted 11px left), so the two screens line up exactly.
  */
 public class LargeToolboxScreen extends AbstractContainerScreen<LargeToolboxMenu> implements KitScaled {
-    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("large_toolbox", 320, 260);
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(FoxKit.PREFS, "large_toolbox", 320, 260);
 
     @Override
     public KitScaleBinding scaleBinding() {
@@ -92,7 +91,7 @@ public class LargeToolboxScreen extends AbstractContainerScreen<LargeToolboxMenu
     private int page;
     private int hovered = -1;
     private List<Component> buttonTip = List.of();
-    private GuiKitTheme theme = KitPreferences.load();
+    private GuiKitTheme theme = FoxKit.PREFS.loadTheme();
     private KitDisplayMenu display;
 
     public LargeToolboxScreen(LargeToolboxMenu menu, Inventory inventory, Component title) {
@@ -105,9 +104,9 @@ public class LargeToolboxScreen extends AbstractContainerScreen<LargeToolboxMenu
         return theme;
     }
 
-    private void setThemeMode(SpawnWardThemeMode mode) {
-        KitPreferences.saveMode(mode);
-        theme = KitPreferences.load(mode);
+    private void setThemeMode(GuiKitTheme.Mode mode) {
+        FoxKit.PREFS.saveThemeMode(mode);
+        theme = FoxKit.PREFS.loadTheme();
     }
 
     private static boolean readRows() {
@@ -121,9 +120,9 @@ public class LargeToolboxScreen extends AbstractContainerScreen<LargeToolboxMenu
     @Override
     protected void init() {
         super.init();
-        theme = KitPreferences.load();
+        theme = FoxKit.PREFS.loadTheme();
         leftPos -= 11;
-        display = new KitDisplayMenu(this, this::currentTheme, this::setThemeMode, SCALE);
+        display = new KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, this::currentTheme, this::setThemeMode, SCALE);
         addRenderableWidget(display.trigger(panelX() + PANEL_W - 20, topPos + 2, 14));
     }
 

@@ -1,6 +1,6 @@
 package dev.watdafawx.foxstweaks.client.toolbox;
 
-import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import static dev.watdafawx.foxstweaks.toolbox.LargeToolboxInventory.PAGES;
 import static dev.watdafawx.foxstweaks.toolbox.LargeToolboxInventory.PER_PAGE;
 
@@ -97,7 +97,7 @@ final class LargeToolboxWheel extends Screen {
         }
 
         // Centre: name, page, and what a click there does, in a contrast-safe AE2 overlay badge.
-        GuiKitTheme theme = KitPreferences.load();
+        GuiKitTheme theme = FoxKit.PREFS.loadTheme();
         Component pageComp = Component.translatable("foxstweaks.toolbox.wheel_page", page + 1, PAGES);
         Component slotComp = Component.translatable("foxstweaks.toolbox.wheel_slot", hotbar() + 1);
         Component unlinkComp = linked.isPresent() ? Component.translatable("foxstweaks.toolbox.wheel_unlink") : null;

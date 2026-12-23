@@ -23,7 +23,7 @@ ALLOW = {
     # drawn on slots / item icons / other mods' screens
     "client/ToggleScreen.java", "client/HologramPickerScreen.java", "ae2variant/client/VariantCrafterScreen.java",
     "client/compat/IrisSettingsSearch.java", "client/tagbus/TagBusClient.java", "client/toolbox/ToolboxGui.java",
-    "mixin/EditBoxSearchAssistMixin.java",
+    "client/search/SearchAssist.java",
 }
 
 

@@ -6,11 +6,19 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
+import io.github.watdafawx.foxui.GuiKitTheme;
+import io.github.watdafawx.foxui.KitEditBox;
+import io.github.watdafawx.foxui.PlainEditBox;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.AccessibilityOnboardingScreen;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.common.NeoForge;
 
@@ -40,10 +48,18 @@ public final class SearchAssistCheck {
         try {
             run(mc);
         } catch (Throwable t) {
-            failures++;
-            REPORT.add("FAIL exception: " + t);
-            t.printStackTrace();
+            failed(t);
         }
+        mc.setScreen(new Boxes());
+    }
+
+    private static void failed(Throwable t) {
+        failures++;
+        REPORT.add("FAIL exception: " + t);
+        t.printStackTrace();
+    }
+
+    private static void finish(Minecraft mc) {
         REPORT.add(failures == 0 ? "ALL PASS" : failures + " FAILED");
         try {
             Files.write(Path.of(mc.gameDirectory.getPath(), "foxstweaks-search-check.txt"), REPORT);
@@ -104,6 +120,74 @@ public final class SearchAssistCheck {
         EditBox filter = box(mc, "Filter", heard);
         filter.setValue("ingto");
         check("'filter' label counts as search", "ingot".equals(last(heard)), "listener got " + last(heard));
+    }
+
+    /** One search box of each kind on a real screen, driven by real input: which of them show the "Did you mean" line, and how often. */
+    private static final class Boxes extends Screen {
+        private final List<EditBox> boxes = new ArrayList<>();
+        private int ticks;
+
+        Boxes() {
+            super(Component.literal("Search assist boxes"));
+        }
+
+        @Override
+        protected void init() {
+            boxes.clear();
+            var theme = GuiKitTheme.load(GuiKitTheme.Mode.DARK);
+            boxes.add(new EditBox(font, 40, 40, 200, 16, Component.literal("Search vanilla")));
+            boxes.add(new PlainEditBox(font, 40, 80, 200, 16, Component.literal("Search plain")));
+            boxes.add(new PlainEditBox(font, 40, 120, 200, 16, Component.literal("Search shadowless")).setShadowless(true));
+            boxes.add(new KitEditBox(() -> theme, font, 40, 160, 200, 16, Component.literal("Search kit")));
+            boxes.forEach(this::addRenderableWidget);
+        }
+
+        @Override
+        public void tick() {
+            // Per box: click and type, a screenshot a little later, then Tab.
+            int at = ticks / 10;
+            int phase = ticks++ % 10;
+            try {
+                if (at < boxes.size())
+                    step(boxes.get(at), phase);
+                else
+                    finish(minecraft);
+            } catch (Throwable t) {
+                failed(t);
+                finish(minecraft);
+            }
+        }
+
+        private void step(EditBox box, int phase) {
+            String name = box.getMessage().getString();
+            if (phase == 0) {
+                RealInput.click(box);
+                RealInput.type("diamnod");
+                check(name + ": typed", "diamnod".equals(box.getValue()), box.getValue());
+                check(name + ": line drawn once", lines(box) == 1, "drawn " + lines(box) + " times");
+            } else if (phase == 5) {
+                Screenshot.grab(minecraft.gameDirectory, "did-you-mean-" + name.substring(7) + ".png", minecraft.getMainRenderTarget(), m -> {
+                });
+            } else if (phase == 7) {
+                RealInput.key(258);
+                check(name + ": Tab takes the correction", "diamond".equals(box.getValue()), box.getValue());
+                check(name + ": line gone after Tab", lines(box) == 0, "drawn " + lines(box) + " times");
+            }
+        }
+
+        private int lines(EditBox box) {
+            int[] n = {0};
+            var g = new GuiGraphics(minecraft, minecraft.renderBuffers().bufferSource()) {
+                @Override
+                public int drawString(Font font, Component text, int x, int y, int color) {
+                    if (text.getContents() instanceof TranslatableContents t && t.getKey().equals("foxstweaks.search_assist.did_you_mean"))
+                        n[0]++;
+                    return 0;
+                }
+            };
+            box.render(g, 0, 0, 0);
+            return n[0];
+        }
     }
 
     private static EditBox box(Minecraft mc, String label, List<String> heard) {

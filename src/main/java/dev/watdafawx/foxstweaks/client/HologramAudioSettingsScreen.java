@@ -1,11 +1,13 @@
 package dev.watdafawx.foxstweaks.client;
 
-import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import dev.watdafawx.foxstweaks.client.audio.AudioHub;
 import dev.watdafawx.foxstweaks.client.audio.AudioPrefs;
 import dev.watdafawx.foxstweaks.client.audio.SystemAudio;
 import io.github.watdafawx.foxui.GuiKitTheme;
-import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
+import io.github.watdafawx.foxui.KitDisplayMenu;
 import io.github.watdafawx.foxui.KitIconButton;
 import dev.watdafawx.foxstweaks.hologram.HologramAudioMod;
 import net.minecraft.client.gui.GuiGraphics;
@@ -24,7 +26,12 @@ import java.util.List;
  *
  * <p>Never the vanilla blur, like every hologram screen: it can be opened over the editor.
  */
-public final class HologramAudioSettingsScreen extends Screen {
+public final class HologramAudioSettingsScreen extends Screen implements KitScaled {
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return HologramEditorScale.editorBinding();
+    }
+
 
     private static final String PRIVACY = "System audio lets holograms react to what this PC plays (Spotify, a browser, "
             + "anything through your speakers) or to a microphone. It is off until you switch it on, it applies to "
@@ -40,7 +47,7 @@ public final class HologramAudioSettingsScreen extends Screen {
 
     @Nullable
     private final Screen returnTo;
-    private GuiKitTheme theme = KitPreferences.load();
+    private GuiKitTheme theme = FoxKit.PREFS.loadTheme();
     @Nullable
     private KitIconButton themeBtn;
     private KitDisplayMenu display;
@@ -56,9 +63,9 @@ public final class HologramAudioSettingsScreen extends Screen {
     @Override
     protected void init() {
         this.font = HologramUiFont.font(this.minecraft.font);
-        this.theme = KitPreferences.load();
-        this.display = new KitDisplayMenu(this, () -> this.theme, mode -> {
-            KitPreferences.saveMode(mode); this.theme = KitPreferences.load(mode);
+        this.theme = FoxKit.PREFS.loadTheme();
+        this.display = new KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, () -> this.theme, mode -> {
+            FoxKit.PREFS.saveThemeMode(mode); this.theme = FoxKit.PREFS.loadTheme();
         }, HologramEditorScale.editorBinding());
         this.themeBtn = addRenderableWidget(this.display.trigger(0, 0, 14));
     }

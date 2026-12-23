@@ -1,6 +1,6 @@
 package dev.watdafawx.foxstweaks.client;
 
-import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import dev.watdafawx.foxstweaks.ClientConfig;
 import io.github.watdafawx.foxui.GuiKitTheme;
 import net.minecraft.client.gui.Font;
@@ -40,23 +40,23 @@ final class HologramUi {
     static final int ROW = 14;
 
     private static GuiKitTheme cachedTheme;
-    private static ClientConfig.SpawnWardThemeMode cachedMode;
+    private static GuiKitTheme.Mode cachedMode;
 
     private HologramUi() {
     }
 
     static GuiKitTheme theme() {
-        ClientConfig.SpawnWardThemeMode mode = KitPreferences.savedMode();
-        if (cachedTheme == null || cachedMode != mode) {
+        GuiKitTheme.Mode mode = FoxKit.PREFS.themeMode();
+        if (cachedTheme == null || cachedMode != mode || cachedTheme.glass != FoxKit.PREFS.glass()) {
             cachedMode = mode;
-            cachedTheme = KitPreferences.load(mode);
+            cachedTheme = FoxKit.PREFS.loadTheme();
         }
         return cachedTheme;
     }
 
     static GuiKitTheme refreshTheme() {
-        cachedMode = KitPreferences.savedMode();
-        cachedTheme = KitPreferences.load(cachedMode);
+        cachedMode = FoxKit.PREFS.themeMode();
+        cachedTheme = FoxKit.PREFS.loadTheme();
         return cachedTheme;
     }
 

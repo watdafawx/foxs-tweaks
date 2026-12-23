@@ -1,15 +1,14 @@
 package dev.watdafawx.foxstweaks.client.terraform;
 
-import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
-import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import dev.watdafawx.foxstweaks.ServerConfig;
 import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitButton;
 import io.github.watdafawx.foxui.KitEditBox;
 import io.github.watdafawx.foxui.KitSlider;
-import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
-import dev.watdafawx.foxstweaks.client.kit.KitScaleBinding;
-import dev.watdafawx.foxstweaks.client.kit.KitScaled;
+import io.github.watdafawx.foxui.KitDisplayMenu;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
 import io.github.watdafawx.foxui.KitToggleButton;
 import io.github.watdafawx.foxui.KitValueButton;
 import io.github.watdafawx.foxui.KitScrollbar;
@@ -41,7 +40,7 @@ import java.util.Locale;
  * Shows live grass & sky color swatches next to every registered biome inside a recessed well.
  */
 public final class BiomeWandScreen extends Screen implements KitScaled {
-    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("biome_wand", 420, 290);
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(FoxKit.PREFS, "biome_wand", 420, 290);
 
     @Override
     public KitScaleBinding scaleBinding() {
@@ -53,7 +52,7 @@ public final class BiomeWandScreen extends Screen implements KitScaled {
 
     private final InteractionHand hand;
     private BiomeWandConfig cfg;
-    private GuiKitTheme theme = KitPreferences.load();
+    private GuiKitTheme theme = FoxKit.PREFS.loadTheme();
     private final List<BiomeEntry> allBiomes = new ArrayList<>();
     private final List<BiomeEntry> filtered = new ArrayList<>();
 
@@ -78,7 +77,7 @@ public final class BiomeWandScreen extends Screen implements KitScaled {
 
     @Override
     protected void init() {
-        theme = KitPreferences.load();
+        theme = FoxKit.PREFS.loadTheme();
         panelX = 12;
         panelY = Math.max(8, (height - panelH) / 2);
         listX = panelX + 10;
@@ -221,7 +220,7 @@ public final class BiomeWandScreen extends Screen implements KitScaled {
                 Component.literal("Confirm & Apply"), b -> {
             syncConfig(true);
             onClose();
-        }).setPrimary(cfg.hasSelection());
+        });
         applyBtn.active = cfg.hasSelection();
         addRenderableWidget(applyBtn);
 
@@ -241,13 +240,13 @@ public final class BiomeWandScreen extends Screen implements KitScaled {
             onClose();
         }));
 
-        display = new KitDisplayMenu(this, this::currentTheme, this::setThemeMode, SCALE);
+        display = new KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, this::currentTheme, this::setThemeMode, SCALE);
         addRenderableWidget(display.trigger(panelX + panelW - 10 - 16, panelY + 5, 16));
     }
 
-    private void setThemeMode(SpawnWardThemeMode mode) {
-        KitPreferences.saveMode(mode);
-        theme = KitPreferences.load(mode);
+    private void setThemeMode(GuiKitTheme.Mode mode) {
+        FoxKit.PREFS.saveThemeMode(mode);
+        theme = FoxKit.PREFS.loadTheme();
         if (searchBox != null)
             searchBox.applyTheme(theme);
     }

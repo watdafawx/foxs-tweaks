@@ -13,11 +13,16 @@ import org.slf4j.Logger;
 import com.mojang.logging.LogUtils;
 
 import dev.watdafawx.foxstweaks.ClientConfig;
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import dev.watdafawx.foxstweaks.client.toolbox.LargeToolboxScreen;
 import dev.watdafawx.foxstweaks.toolbox.LargeToolbox;
 import dev.watdafawx.foxstweaks.toolbox.LargeToolboxBlockEntity;
 import dev.watdafawx.foxstweaks.toolbox.LargeToolboxHandler;
 import dev.watdafawx.foxstweaks.toolbox.LargeToolboxInventory;
+import io.github.watdafawx.foxui.GuiKitTheme;
+import io.github.watdafawx.foxui.KitDisplayMenu;
+import io.github.watdafawx.foxui.KitEditBox;
+import io.github.watdafawx.foxui.KitPopover;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.AccessibilityOnboardingScreen;
@@ -27,6 +32,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponentPatch;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
@@ -418,11 +424,88 @@ public final class LargeToolboxCheck {
             shot(mc, "toolbox-10-inventory.png");
             mc.screen.onClose();
         });
+        popovers();
 
         add(10, LargeToolboxCheck::finish);
     }
 
     /** The crafting recipe: a Create toolbox with items in it goes in, a Large Toolbox with the same items comes out. */
+    /** Popovers over a container, driven by real input: E in a text field, theme, glass, scale, and an outside click with an item on the cursor. */
+    private static void popovers() {
+        add(10, () -> {
+            ClientConfig.LARGE_TOOLBOX_ROWS.set(true);
+            var server = Minecraft.getInstance().getSingleplayerServer();
+            server.submit(() -> server.getPlayerList().getPlayers().getFirst()
+                    .openMenu((LargeToolboxBlockEntity) server.overworld().getBlockEntity(BOX), buf -> buf.writeBlockPos(BOX))).join();
+        });
+        add(15, () -> {
+            var mc = Minecraft.getInstance();
+            var screen = (LargeToolboxScreen) mc.screen;
+            var pop = new KitPopover(FoxKit.PREFS::loadTheme, 120, 20).title(Component.literal("Typing")).attach(FoxKit.POPOVERS, screen);
+            var field = pop.add(new KitEditBox(FoxKit.PREFS::loadTheme, mc.font, 0, 0, 120, 16, Component.literal("Name")), 0, 0);
+            pop.open(FoxKit.POPOVERS.menu(screen).devTrigger(), KitPopover.Side.BELOW, screen.width, screen.height);
+            RealInput.click(field);
+            RealInput.type("eel");
+            check("E typed in a popover field stays there", mc.screen == screen && "eel".equals(field.getValue()), "screen=" + mc.screen + " text=" + field.getValue());
+        });
+        add(3, () -> {
+            var mc = Minecraft.getInstance();
+            shot(mc, "toolbox-popover-typing.png");
+            RealInput.key(256);
+            check("Esc closes the popover, not the container", !FoxKit.POPOVERS.anyOpen() && mc.screen instanceof LargeToolboxScreen, String.valueOf(mc.screen));
+            var screen = (LargeToolboxScreen) mc.screen;
+            RealInput.click(rowX(screen, 5), rowY(screen, 5));
+        });
+        add(8, () -> {
+            var mc = Minecraft.getInstance();
+            check("carrying torches", mc.player.containerMenu.getCarried().is(Items.TORCH), String.valueOf(mc.player.containerMenu.getCarried()));
+            var menu = FoxKit.POPOVERS.menu(mc.screen);
+            RealInput.click(menu.devTrigger());
+            check("cog opens over a container with an item on the cursor", menu.popover.isOpen(), "closed");
+            RealInput.click(menu.devThemeButtons().get(0));
+            check("Light saved from a container", ClientConfig.SPAWN_WARD_THEME.get() == ClientConfig.SpawnWardThemeMode.LIGHT, String.valueOf(ClientConfig.SPAWN_WARD_THEME.get()));
+            RealInput.click(menu.devGlass());
+            check("glass saved from a container", ClientConfig.GUI_GLASS.get(), "off");
+            menu.devSetScaleStep(KitDisplayMenu.stepOf(3));
+        });
+        add(5, () -> {
+            var mc = Minecraft.getInstance();
+            var menu = FoxKit.POPOVERS.menu(mc.screen);
+            check("container at its own scale 3, popover reopened", (int) mc.getWindow().getGuiScale() == 3 && menu.popover.isOpen(),
+                    "scale=" + mc.getWindow().getGuiScale() + " open=" + menu.popover.isOpen());
+            shot(mc, "toolbox-popover-light-glass-scale3.png");
+            RealInput.press(3, 3);
+        });
+        // The release comes in a later tick, as a hand does it; the popover is closed by then.
+        add(2, () -> {
+            check("outside press closed the popover", !FoxKit.POPOVERS.anyOpen(), "open");
+            RealInput.release(3, 3);
+        });
+        add(8, () -> {
+            var mc = Minecraft.getInstance();
+            var server = mc.getSingleplayerServer();
+            ItemStack onServer = server.submit(() -> server.getPlayerList().getPlayers().getFirst().containerMenu.getCarried().copy()).join();
+            check("outside click kept the carried item", mc.player.containerMenu.getCarried().is(Items.TORCH) && onServer.is(Items.TORCH),
+                    mc.player.containerMenu.getCarried() + " vs " + onServer);
+            shot(mc, "toolbox-popover-closed-still-carrying.png");
+            // Control: the same click with no popover does drop it, so the check above means something.
+            RealInput.click(3, 3);
+        });
+        add(8, () -> {
+            var mc = Minecraft.getInstance();
+            check("control: without a popover that click drops it", mc.player.containerMenu.getCarried().isEmpty(), String.valueOf(mc.player.containerMenu.getCarried()));
+            FoxKit.POPOVERS.menu(mc.screen).devSetScaleStep(0);
+            FoxKit.PREFS.saveGlass(false);
+            FoxKit.PREFS.saveThemeMode(GuiKitTheme.Mode.AUTO);
+        });
+        add(5, () -> {
+            var mc = Minecraft.getInstance();
+            check("container back at the game scale", (int) mc.getWindow().getGuiScale() == 2, "scale=" + mc.getWindow().getGuiScale());
+            RealInput.key(69);
+            check("E closes the container without a popover", mc.screen == null, String.valueOf(mc.screen));
+        });
+    }
+
     private static void upgradeRecipe(ServerLevel level, BlockPos pos) {
         var handler = level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK, pos, null);
         check("create toolbox exposes an item handler", handler != null, "null");

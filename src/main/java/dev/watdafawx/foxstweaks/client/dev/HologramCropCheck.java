@@ -1,11 +1,11 @@
 package dev.watdafawx.foxstweaks.client.dev;
 
+import io.github.watdafawx.foxui.KitScale;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.logging.LogUtils;
 import dev.watdafawx.foxstweaks.client.HologramCreatorScreen;
 import dev.watdafawx.foxstweaks.client.HologramCropMesh;
 import dev.watdafawx.foxstweaks.client.HologramEditorPrefs;
-import dev.watdafawx.foxstweaks.client.HologramEditorScale;
 import dev.watdafawx.foxstweaks.client.HologramRenderer;
 import dev.watdafawx.foxstweaks.hologram.HologramCrop;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
@@ -190,7 +190,7 @@ public final class HologramCropCheck {
         // Return to GUI 2 for interactive tests
         add(2, () -> {
             HologramEditorPrefs.setGuiScale(2);
-            HologramEditorScale.apply();
+            KitScale.apply();
         });
         add(12, () -> {
             HologramCreatorScreen c = creator();
@@ -546,7 +546,7 @@ public final class HologramCropCheck {
     private static void uiFitAt(int gui) {
         add(2, () -> {
             HologramEditorPrefs.setGuiScale(gui);
-            HologramEditorScale.apply();
+            KitScale.apply();
             HologramCreatorScreen c = creator();
             if (c != null) {
                 c.devRecordFits();

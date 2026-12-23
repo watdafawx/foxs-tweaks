@@ -1,10 +1,12 @@
 package dev.watdafawx.foxstweaks.client;
 
-import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import dev.watdafawx.foxstweaks.client.asset.HologramAssets;
 import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitEditBox;
-import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
+import io.github.watdafawx.foxui.KitDisplayMenu;
 import io.github.watdafawx.foxui.KitIconButton;
 import dev.watdafawx.foxstweaks.hologram.HologramAttach;
 import dev.watdafawx.foxstweaks.hologram.HologramGroup;
@@ -33,7 +35,12 @@ import java.util.UUID;
  * Quick picker for holograms attached to the player or nearby in the world.
  * Opened by right-clicking the air with the Hologram Wand or pressing the Open Hologram Picker key.
  */
-public final class HologramNearbyScreen extends Screen {
+public final class HologramNearbyScreen extends Screen implements KitScaled {
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return HologramEditorScale.editorBinding();
+    }
+
     private static final int DIM = 0x99000000;
 
     private static final double NEARBY_RANGE = 32.0;
@@ -43,7 +50,7 @@ public final class HologramNearbyScreen extends Screen {
     private record Entry(HologramSpec spec, boolean attachedToSelf, double dist) {
     }
 
-    private GuiKitTheme theme = KitPreferences.load();
+    private GuiKitTheme theme = FoxKit.PREFS.loadTheme();
     private KitIconButton themeBtn;
     private KitDisplayMenu display;
     private KitEditBox search;
@@ -60,7 +67,7 @@ public final class HologramNearbyScreen extends Screen {
     @Override
     protected void init() {
         this.font = HologramUiFont.font(this.minecraft.font);
-        this.theme = KitPreferences.load();
+        this.theme = FoxKit.PREFS.loadTheme();
         HologramAssets.learnNames();
         int w = Math.min(this.width - 20, 380);
         int h = Math.min(this.height - 24, 280);
@@ -71,8 +78,8 @@ public final class HologramNearbyScreen extends Screen {
         this.listTop = this.py0 + 46;
         this.listBottom = this.py1 - 22;
 
-        this.display = new KitDisplayMenu(this, () -> this.theme, mode -> {
-            KitPreferences.saveMode(mode); this.theme = KitPreferences.load(mode);
+        this.display = new KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, () -> this.theme, mode -> {
+            FoxKit.PREFS.saveThemeMode(mode); this.theme = FoxKit.PREFS.loadTheme();
         }, HologramEditorScale.editorBinding());
         this.themeBtn = addRenderableWidget(this.display.trigger(this.px1 - 8 - 14, this.py0 + 5, 14));
 

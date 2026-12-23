@@ -1,5 +1,6 @@
 package dev.watdafawx.foxstweaks.client.dev;
 
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
 import dev.watdafawx.foxstweaks.ClientConfig;
@@ -560,6 +561,14 @@ public final class GuiKitPreviewCheck {
             });
         }
 
+        if (!beforeMode) {
+            cogSteps("attribute-dial", () -> Minecraft.getInstance().setScreen(new AttributeDialScreen(null)), 10);
+            cogSteps("spawn-anchor", openAnchor, 10);
+            cogSteps("toggle", openToggle, 10);
+            cogSteps("flatten-wand", () -> Minecraft.getInstance().setScreen(new FlattenWandScreen(InteractionHand.MAIN_HAND, new ItemStack(FoxsTweaksItems.TERRAIN_FLATTENER.get()))), 10);
+            cogSteps("biome-wand", () -> Minecraft.getInstance().setScreen(new BiomeWandScreen(InteractionHand.MAIN_HAND, new ItemStack(FoxsTweaksItems.BIOME_WAND.get()))), 10);
+        }
+
         // ==== 6. EntityMonitorScreen (Item 1) ====
         previewScreen(beforeMode, "entity-monitor",
                 () -> Minecraft.getInstance().setScreen(new EntityMonitorScreen(null, 0)), 22);
@@ -636,6 +645,27 @@ public final class GuiKitPreviewCheck {
             Minecraft.getInstance().setScreen(new HologramCreatorScreen(previewHoloEditor));
         }, 16);
 
+        if (!beforeMode) {
+            // A shadowless field on a real screen still shows the "Did you mean" line.
+            add(6, () -> {
+                ensureHoloEditor();
+                Minecraft.getInstance().setScreen(new HologramPickerScreen(previewHoloEditor, HologramScreen.PICK_BLOCKS, null));
+            });
+            add(16, () -> {
+                var s = Minecraft.getInstance().screen;
+                var box = s.children().stream().filter(c -> c instanceof io.github.watdafawx.foxui.PlainEditBox)
+                        .map(c -> (AbstractWidget) c).findFirst().orElseThrow();
+                RealInput.click(box);
+                RealInput.type("diamnod");
+                check("picker search corrects diamnod", box instanceof dev.watdafawx.foxstweaks.client.search.DidYouMeanBox d
+                        && "diamond".equals(d.foxstweaks$didYouMean()), "none");
+            });
+            add(4, () -> {
+                shot("picker-did-you-mean.png");
+                Minecraft.getInstance().setScreen(null);
+            });
+        }
+
         // ==== 12. Kit component showcase: look in both themes, then drive each widget ====
         previewScreen(beforeMode, "kit-showcase", () -> {
             var sc = new KitShowcaseScreen();
@@ -650,12 +680,12 @@ public final class GuiKitPreviewCheck {
             previewScreen(false, "kit-popover-menu", () -> {
                 var sc = new KitShowcaseScreen();
                 Minecraft.getInstance().setScreen(sc);
-                sc.menuPop.open(sc.menuTrigger, dev.watdafawx.foxstweaks.client.kit.KitPopover.Side.BELOW, sc.width, sc.height);
+                sc.menuPop.open(sc.menuTrigger, io.github.watdafawx.foxui.KitPopover.Side.BELOW, sc.width, sc.height);
             }, 24);
             previewScreen(false, "kit-popover-options", () -> {
                 var sc = new KitShowcaseScreen();
                 Minecraft.getInstance().setScreen(sc);
-                sc.optionsPop.open(sc.optionsTrigger, dev.watdafawx.foxstweaks.client.kit.KitPopover.Side.BELOW, sc.width, sc.height);
+                sc.optionsPop.open(sc.optionsTrigger, io.github.watdafawx.foxui.KitPopover.Side.BELOW, sc.width, sc.height);
             }, 24);
         }
         if (!beforeMode) {
@@ -733,7 +763,7 @@ public final class GuiKitPreviewCheck {
                 click(s, s.menuTrigger);
                 check("trigger press while open closes it", !s.menuPop.isOpen(), "still open");
                 click(s, s.menuTrigger);
-                dev.watdafawx.foxstweaks.client.kit.KitPopovers.keyPressed(s, 256, 0, 0);
+                FoxKit.POPOVERS.keyPressed(s, 256, 0, 0);
                 check("Esc closes the popover, not the screen", !s.menuPop.isOpen() && mc.screen == s, "open=" + s.menuPop.isOpen() + " screen=" + mc.screen);
                 click(s, s.menuTrigger);
                 int picks = s.menuPicks;
@@ -748,11 +778,11 @@ public final class GuiKitPreviewCheck {
                 check("popover stays open after a child click", s.optionsPop.isOpen(), "closed");
                 s.optionsPop.close();
                 // Placement: flips when the preferred side is off screen, and clamps along the edge.
-                s.menuPop.open(40, s.height - 12, 40, 12, dev.watdafawx.foxstweaks.client.kit.KitPopover.Side.BELOW, s.width, s.height);
-                check("popover flips above near the bottom edge", s.menuPop.side() == dev.watdafawx.foxstweaks.client.kit.KitPopover.Side.ABOVE
+                s.menuPop.open(40, s.height - 12, 40, 12, io.github.watdafawx.foxui.KitPopover.Side.BELOW, s.width, s.height);
+                check("popover flips above near the bottom edge", s.menuPop.side() == io.github.watdafawx.foxui.KitPopover.Side.ABOVE
                         && s.menuPop.getY() + s.menuPop.getHeight() <= s.height, "side=" + s.menuPop.side());
                 s.menuPop.close();
-                s.menuPop.open(s.width - 6, 40, 6, 12, dev.watdafawx.foxstweaks.client.kit.KitPopover.Side.BELOW, s.width, s.height);
+                s.menuPop.open(s.width - 6, 40, 6, 12, io.github.watdafawx.foxui.KitPopover.Side.BELOW, s.width, s.height);
                 check("popover slides in from the right edge", s.menuPop.getX() + s.menuPop.getWidth() <= s.width, "x=" + s.menuPop.getX());
                 s.menuPop.close();
                 mc.setScreen(null);
@@ -802,7 +832,80 @@ public final class GuiKitPreviewCheck {
                 shot(slug + "-after-dark.png");
                 mc.setScreen(null);
             });
+            cogSteps(slug, open, settleTicks);
         }
+    }
+
+    private static int cogScaleBefore;
+
+    /** The display cog of a screen, through real clicks: popover, theme, glass, this screen's scale and its reopening. Skips a screen without one. */
+    private static void cogSteps(String slug, Runnable open, int settleTicks) {
+        add(4, () -> {
+            setTheme(SpawnWardThemeMode.DARK);
+            open.run();
+        });
+        add(settleTicks, () -> {
+            var menu = cogMenu();
+            if (menu == null)
+                return;
+            cogScaleBefore = menu.devScaleSlider().value();
+            RealInput.click(menu.devTrigger());
+            check(slug + " cog opens its popover", menu.popover.isOpen(), "closed");
+        });
+        add(3, () -> {
+            var menu = cogMenu();
+            if (menu == null)
+                return;
+            shot(slug + "-cog.png");
+            RealInput.click(menu.devThemeButtons().get(0));
+            check(slug + " Light is saved", ClientConfig.SPAWN_WARD_THEME.get() == SpawnWardThemeMode.LIGHT, String.valueOf(ClientConfig.SPAWN_WARD_THEME.get()));
+            RealInput.click(menu.devGlass());
+            check(slug + " glass is saved", ClientConfig.GUI_GLASS.get(), "off");
+            check(slug + " popover stays open", menu.popover.isOpen(), "closed");
+        });
+        add(3, () -> {
+            var menu = cogMenu();
+            if (menu == null)
+                return;
+            shot(slug + "-cog-light-glass.png");
+            menu.devSetScaleStep(io.github.watdafawx.foxui.KitDisplayMenu.stepOf(2));
+        });
+        add(4, () -> {
+            var mc = Minecraft.getInstance();
+            var menu = cogMenu();
+            if (menu == null)
+                return;
+            check(slug + " runs at its own scale 2", (int) mc.getWindow().getGuiScale() == 2 && mc.options.guiScale().get() == 3, "window " + mc.getWindow().getGuiScale());
+            var cog = menu.devTrigger();
+            check(slug + " popover reopened next to the cog", menu.popover.isOpen() && (menu.popover.getY() >= cog.getY() + cog.getHeight() || menu.popover.getY() + menu.popover.getHeight() <= cog.getY())
+                    && cog.getX() + cog.getWidth() / 2 >= menu.popover.getX() && cog.getX() + cog.getWidth() / 2 <= menu.popover.getX() + menu.popover.getWidth(),
+                    "open=" + menu.popover.isOpen() + " popover " + menu.popover.getX() + "," + menu.popover.getY() + " cog " + cog.getX() + "," + cog.getY());
+            shot(slug + "-cog-scale2.png");
+            var before = mc.screen;
+            RealInput.click(2, before.height - 2);
+            check(slug + " outside click closes only the popover", !menu.popover.isOpen() && mc.screen == before, "open=" + menu.popover.isOpen() + " screen=" + mc.screen);
+            mc.setScreen(null);
+        });
+        add(3, () -> {
+            var mc = Minecraft.getInstance();
+            check(slug + " game scale back after closing", (int) mc.getWindow().getGuiScale() == 3, "window " + mc.getWindow().getGuiScale());
+            open.run();
+        });
+        add(settleTicks, () -> {
+            var mc = Minecraft.getInstance();
+            var menu = cogMenu();
+            if (menu != null) {
+                check(slug + " opens again at its own scale 2", (int) mc.getWindow().getGuiScale() == 2, "window " + mc.getWindow().getGuiScale());
+                check(slug + " popover stays closed", !menu.popover.isOpen(), "open");
+                menu.devSetScaleStep(cogScaleBefore);
+            }
+            FoxKit.PREFS.saveGlass(false);
+            mc.setScreen(null);
+        });
+    }
+
+    private static io.github.watdafawx.foxui.KitDisplayMenu cogMenu() {
+        return FoxKit.POPOVERS.menu(Minecraft.getInstance().screen);
     }
 
     private static void ensureHoloEditor() {
@@ -925,7 +1028,7 @@ public final class GuiKitPreviewCheck {
     }
 
     private static void click(Screen screen, AbstractWidget w) {
-        dev.watdafawx.foxstweaks.client.kit.KitPopovers.click(screen, w.getX() + w.getWidth() / 2.0, w.getY() + w.getHeight() / 2.0);
+        FoxKit.POPOVERS.click(screen, w.getX() + w.getWidth() / 2.0, w.getY() + w.getHeight() / 2.0);
     }
 
     private static boolean clickWidgetMatching(Predicate<AbstractWidget> pred) {

@@ -1,11 +1,13 @@
 package dev.watdafawx.foxstweaks.client;
 
-import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import com.mojang.blaze3d.platform.NativeImage;
 import dev.watdafawx.foxstweaks.client.asset.HologramAssetFit;
 import dev.watdafawx.foxstweaks.client.asset.HologramAssetImport;
 import io.github.watdafawx.foxui.GuiKitTheme;
-import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
+import io.github.watdafawx.foxui.KitDisplayMenu;
 import io.github.watdafawx.foxui.KitIconButton;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -29,7 +31,12 @@ import java.util.Locale;
  * animation (GIF/APNG) or video before upload. Shows client-decoded start and end frames for animations,
  * a visual timeline range bar, and draggable / scrollable Start and Length sliders.
  */
-public final class HologramTrimScreen extends Screen {
+public final class HologramTrimScreen extends Screen implements KitScaled {
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return HologramEditorScale.editorBinding();
+    }
+
     private static final int MIN_LENGTH_MS = 100;
     private static final int PREVIEW_CAP = 160;
 
@@ -97,8 +104,8 @@ public final class HologramTrimScreen extends Screen {
         this.px1 = this.px0 + w;
         this.py1 = this.py0 + h;
         int closeX = this.px1 - 8 - 14;
-        this.display = new KitDisplayMenu(this, HologramUi::theme, mode -> {
-            KitPreferences.saveMode(mode); HologramUi.refreshTheme();
+        this.display = new KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, HologramUi::theme, mode -> {
+            FoxKit.PREFS.saveThemeMode(mode); HologramUi.refreshTheme();
         }, HologramEditorScale.editorBinding());
         this.themeBtn = addRenderableWidget(this.display.trigger(closeX - 18, this.py0 + 6, 14));
         syncPreviews();

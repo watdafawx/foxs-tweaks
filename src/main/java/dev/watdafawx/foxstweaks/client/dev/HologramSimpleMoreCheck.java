@@ -1,12 +1,12 @@
 package dev.watdafawx.foxstweaks.client.dev;
 
+import io.github.watdafawx.foxui.KitScale;
 import com.mojang.logging.LogUtils;
 import dev.watdafawx.foxstweaks.client.HologramAudioScreen;
 import dev.watdafawx.foxstweaks.client.HologramClipboard;
 import dev.watdafawx.foxstweaks.client.HologramAssetScreen;
 import dev.watdafawx.foxstweaks.client.HologramCreatorScreen;
 import dev.watdafawx.foxstweaks.client.HologramEditorPrefs;
-import dev.watdafawx.foxstweaks.client.HologramEditorScale;
 import dev.watdafawx.foxstweaks.client.HologramModels;
 import dev.watdafawx.foxstweaks.client.HologramRenderer;
 import dev.watdafawx.foxstweaks.client.asset.HologramAssets;
@@ -319,7 +319,7 @@ public final class HologramSimpleMoreCheck {
             check("editor GUI scale applied", (int) Minecraft.getInstance().getWindow().getGuiScale() == 1,
                     "scale=" + Minecraft.getInstance().getWindow().getGuiScale());
             HologramEditorPrefs.setGuiScale(0);
-            HologramEditorScale.apply();
+            KitScale.apply();
         });
         add(4, () -> check("back on the game's GUI scale", (int) Minecraft.getInstance().getWindow().getGuiScale() == 2,
                 "scale=" + Minecraft.getInstance().getWindow().getGuiScale()));

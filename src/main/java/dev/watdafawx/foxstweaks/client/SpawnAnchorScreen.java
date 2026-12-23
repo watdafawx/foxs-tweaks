@@ -1,14 +1,13 @@
 package dev.watdafawx.foxstweaks.client;
 
-import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
-import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import dev.watdafawx.foxstweaks.anchor.AnchorNetwork;
 import dev.watdafawx.foxstweaks.anchor.OpenAnchorGuiPayload;
 import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitButton;
-import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
-import dev.watdafawx.foxstweaks.client.kit.KitScaleBinding;
-import dev.watdafawx.foxstweaks.client.kit.KitScaled;
+import io.github.watdafawx.foxui.KitDisplayMenu;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
 import io.github.watdafawx.foxui.KitToggleButton;
 import io.github.watdafawx.foxui.KitValueButton;
 import net.minecraft.client.Minecraft;
@@ -23,7 +22,7 @@ import net.neoforged.fml.ModList;
  * floating name, or pick the anchor back up.
  */
 public class SpawnAnchorScreen extends Screen implements KitScaled {
-    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("spawn_anchor", 300, 300);
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(FoxKit.PREFS, "spawn_anchor", 300, 300);
 
     @Override
     public KitScaleBinding scaleBinding() {
@@ -51,7 +50,7 @@ public class SpawnAnchorScreen extends Screen implements KitScaled {
     private boolean followOwner;
     private boolean hideName;
 
-    private GuiKitTheme theme = KitPreferences.load();
+    private GuiKitTheme theme = FoxKit.PREFS.loadTheme();
 
     private KitToggleButton toggleBtn;
     private KitButton minusBtn;
@@ -89,7 +88,7 @@ public class SpawnAnchorScreen extends Screen implements KitScaled {
 
     @Override
     protected void init() {
-        theme = KitPreferences.load();
+        theme = FoxKit.PREFS.loadTheme();
         left = (width - PANEL_W) / 2;
         top = (height - PANEL_H) / 2;
 
@@ -174,15 +173,15 @@ public class SpawnAnchorScreen extends Screen implements KitScaled {
                 Component.translatable("gui.done"),
                 b -> onClose()));
 
-        display = new KitDisplayMenu(this, this::currentTheme, this::setThemeMode, SCALE);
+        display = new KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, this::currentTheme, this::setThemeMode, SCALE);
         addRenderableWidget(display.trigger(left + PANEL_W - pad - 16, top + 7, 16));
 
         refreshButtons();
     }
 
-    private void setThemeMode(SpawnWardThemeMode mode) {
-        KitPreferences.saveMode(mode);
-        theme = KitPreferences.load(mode);
+    private void setThemeMode(GuiKitTheme.Mode mode) {
+        FoxKit.PREFS.saveThemeMode(mode);
+        theme = FoxKit.PREFS.loadTheme();
     }
 
     private void send() {

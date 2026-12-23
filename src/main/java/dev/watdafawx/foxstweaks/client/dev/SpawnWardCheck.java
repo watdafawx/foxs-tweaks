@@ -1,5 +1,7 @@
 package dev.watdafawx.foxstweaks.client.dev;
 
+import io.github.watdafawx.foxui.KitScale;
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import com.mojang.logging.LogUtils;
 import dev.watdafawx.foxstweaks.ClientConfig;
 import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
@@ -261,7 +263,7 @@ public final class SpawnWardCheck {
             // Reset per-screen scale back to Game (0) so scale 3 screenshots follow.
             ClientConfig.SPAWN_WARD_GUI_SCALE.set(0);
             ClientConfig.SPAWN_WARD_GUI_SCALE.save();
-            dev.watdafawx.foxstweaks.client.HologramEditorScale.apply();
+            KitScale.apply();
         });
 
         add(8, () -> click(11));
@@ -433,8 +435,8 @@ public final class SpawnWardCheck {
         if (!display.popover.isOpen())
             click(10);
         // Buttons: 0 Light, 1 Dark. Each press flips to the other look, like the old cycle did (minus Auto).
-        var b = display.devThemeButtons().get(dev.watdafawx.foxstweaks.client.kit.KitPreferences.load().dark ? 0 : 1);
-        dev.watdafawx.foxstweaks.client.kit.KitPopovers.click(sw, b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0);
+        var b = display.devThemeButtons().get(FoxKit.PREFS.loadTheme().dark ? 0 : 1);
+        FoxKit.POPOVERS.click(sw, b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0);
         if (close)
             display.popover.close();
     }
@@ -452,7 +454,7 @@ public final class SpawnWardCheck {
         var b = buttons.get(buttonIndex);
         double cx = b.getX() + b.getWidth() / 2.0;
         double cy = b.getY() + b.getHeight() / 2.0;
-        return dev.watdafawx.foxstweaks.client.kit.KitPopovers.mouseClicked(screen, cx, cy, 0) || screen.mouseClicked(cx, cy, 0) ? 1 : 0;
+        return FoxKit.POPOVERS.mouseClicked(screen, cx, cy, 0) || screen.mouseClicked(cx, cy, 0) ? 1 : 0;
     }
 
     private static void add(int waitTicks, Runnable run) {

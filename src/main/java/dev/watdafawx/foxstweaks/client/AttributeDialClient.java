@@ -1,5 +1,6 @@
 package dev.watdafawx.foxstweaks.client;
 
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import java.util.List;
 
 import dev.watdafawx.foxstweaks.Config;
@@ -103,7 +104,7 @@ public final class AttributeDialClient {
         private final InventoryScreen inventory;
 
         public DialButton(InventoryScreen inventory) {
-            super(dev.watdafawx.foxstweaks.client.kit.KitPreferences::load, 0, 0, SIZE, io.github.watdafawx.foxui.KitSprites.Icon.SLIDERS,
+            super(FoxKit.PREFS::loadTheme, 0, 0, SIZE, io.github.watdafawx.foxui.KitSprites.Icon.SLIDERS,
                     Component.translatable("foxstweaks.dial.button"), b -> open(inventory));
             this.inventory = inventory;
             reposition();

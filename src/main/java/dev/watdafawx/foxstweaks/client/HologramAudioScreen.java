@@ -1,9 +1,11 @@
 package dev.watdafawx.foxstweaks.client;
 
-import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import dev.watdafawx.foxstweaks.client.audio.AudioHub;
 import io.github.watdafawx.foxui.GuiKitTheme;
-import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
+import io.github.watdafawx.foxui.KitDisplayMenu;
 import io.github.watdafawx.foxui.KitIconButton;
 import dev.watdafawx.foxstweaks.hologram.HologramAudioMod;
 import dev.watdafawx.foxstweaks.hologram.HologramAudioMod.Param;
@@ -28,7 +30,12 @@ import java.util.function.Supplier;
  * Like every hologram screen it never draws the vanilla blur. Immediate mode: every control registers a {@link Hit}
  * per frame, which is also what the dev check presses ({@link #devClick}).
  */
-public final class HologramAudioScreen extends Screen {
+public final class HologramAudioScreen extends Screen implements KitScaled {
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return HologramEditorScale.editorBinding();
+    }
+
 
     private record Hit(int x, int y, int w, int h, String label, Runnable click, @Nullable Wheel wheel) {
         boolean contains(double mx, double my) {
@@ -52,7 +59,7 @@ public final class HologramAudioScreen extends Screen {
     @Nullable
     private final Consumer<HologramAudioMod.Preset> preset;
 
-    private GuiKitTheme theme = KitPreferences.load();
+    private GuiKitTheme theme = FoxKit.PREFS.loadTheme();
     @Nullable
     private KitIconButton themeBtn;
     private KitDisplayMenu display;
@@ -94,12 +101,12 @@ public final class HologramAudioScreen extends Screen {
     protected void init() {
         // Same editor font as the Creator, so the panel does not switch typeface under the player.
         this.font = HologramUiFont.font(this.minecraft.font);
-        this.theme = KitPreferences.load();
+        this.theme = FoxKit.PREFS.loadTheme();
         int w = Math.min(236, Math.max(180, this.width / 3));
         int x1 = this.width - 6;
         int y0 = 6;
-        this.display = new KitDisplayMenu(this, () -> this.theme, mode -> {
-            KitPreferences.saveMode(mode); this.theme = KitPreferences.load(mode);
+        this.display = new KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, () -> this.theme, mode -> {
+            FoxKit.PREFS.saveThemeMode(mode); this.theme = FoxKit.PREFS.loadTheme();
         }, HologramEditorScale.editorBinding());
         this.themeBtn = addRenderableWidget(this.display.trigger(x1 - 6 - 14, y0 + 5, 14));
     }

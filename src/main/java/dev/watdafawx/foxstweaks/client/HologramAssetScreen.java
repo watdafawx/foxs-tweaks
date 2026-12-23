@@ -1,5 +1,8 @@
 package dev.watdafawx.foxstweaks.client;
 
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -42,7 +45,12 @@ import java.util.TreeSet;
  *
  * <p>It owns no hologram state: it only calls {@link HologramScreen#creatorAddLayer} and goes back to its caller.
  */
-public final class HologramAssetScreen extends Screen {
+public final class HologramAssetScreen extends Screen implements KitScaled {
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return HologramEditorScale.editorBinding();
+    }
+
     private static final int FOLDER_BG = 0xFF1A222E;
     private static final int FOLDER_GOLD = 0xFFE6B450;
 
@@ -127,7 +135,7 @@ public final class HologramAssetScreen extends Screen {
     private int statusColour = HologramUi.MUTED;
     private double scroll;
     private int px0, py0, px1, py1, gridTop, gridBottom, cols, cell;
-    private dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu display;
+    private io.github.watdafawx.foxui.KitDisplayMenu display;
     private boolean opened;
 
     /** {@code firstImport}: a path to upload as soon as the screen is up (a file dropped on the Creator). May be null. */
@@ -225,8 +233,8 @@ public final class HologramAssetScreen extends Screen {
         });
         this.addRenderableWidget(this.search);
 
-        this.display = new dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu(this, HologramUi::theme, mode -> {
-            dev.watdafawx.foxstweaks.client.kit.KitPreferences.saveMode(mode);
+        this.display = new io.github.watdafawx.foxui.KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, HologramUi::theme, mode -> {
+            FoxKit.PREFS.saveThemeMode(mode);
             HologramUi.refreshTheme();
         }, HologramEditorScale.editorBinding());
         this.addRenderableWidget(this.display.trigger(cogX(), this.py0 + 4, HDR));

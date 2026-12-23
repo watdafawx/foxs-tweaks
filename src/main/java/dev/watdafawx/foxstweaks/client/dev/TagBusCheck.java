@@ -1,5 +1,6 @@
 package dev.watdafawx.foxstweaks.client.dev;
 
+import io.github.watdafawx.foxui.KitScale;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -348,7 +349,7 @@ public final class TagBusCheck {
             scaleShot(mc, scale);
         step("scale back to auto", 5, () -> {
             TagBusEditorPrefs.setGuiScale(HologramEditorScale.AUTO);
-            HologramEditorScale.apply();
+            KitScale.apply();
             ed(mc).devSetList(0);
         });
         step("click Done", 5, () -> clickButton(mc, "Done"));
@@ -458,7 +459,7 @@ public final class TagBusCheck {
     private static void scaleShot(Minecraft mc, int scale) {
         step("scale " + scale, 10, () -> {
             TagBusEditorPrefs.setGuiScale(scale);
-            HologramEditorScale.apply();
+            KitScale.apply();
         });
         step("scale " + scale + " check", 5, () -> {
             var s = ed(mc);

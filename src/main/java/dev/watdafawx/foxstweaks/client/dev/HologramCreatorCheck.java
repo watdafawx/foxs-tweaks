@@ -1,5 +1,6 @@
 package dev.watdafawx.foxstweaks.client.dev;
 
+import io.github.watdafawx.foxui.KitScale;
 import com.mojang.logging.LogUtils;
 import dev.watdafawx.foxstweaks.client.HologramCreatorScreen;
 import dev.watdafawx.foxstweaks.client.HologramEditorPrefs;
@@ -344,7 +345,7 @@ public final class HologramCreatorCheck {
             var mc = Minecraft.getInstance();
             check("game GUI scale is 3 here", mc.getWindow().getGuiScale() == 3.0, "scale=" + mc.getWindow().getGuiScale());
             dev.watdafawx.foxstweaks.client.HologramEditorPrefs.setGuiScale(2);
-            dev.watdafawx.foxstweaks.client.HologramEditorScale.apply();
+            KitScale.apply();
         });
         add(6, () -> {
             var mc = Minecraft.getInstance();
@@ -352,7 +353,7 @@ public final class HologramCreatorCheck {
                     "scale=" + mc.getWindow().getGuiScale() + " screen=" + mc.screen);
             shot("creator-own-scale-2-game-3.png");
             dev.watdafawx.foxstweaks.client.HologramEditorPrefs.setGuiScale(0);
-            dev.watdafawx.foxstweaks.client.HologramEditorScale.apply();
+            KitScale.apply();
         });
         add(6, () -> {
             var mc = Minecraft.getInstance();

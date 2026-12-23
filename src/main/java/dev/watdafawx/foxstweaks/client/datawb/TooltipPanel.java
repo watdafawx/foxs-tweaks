@@ -28,7 +28,7 @@ public final class TooltipPanel extends WorkbenchPanel {
         return host.add(Button.builder(Component.literal(label), b -> run.run()).bounds(x, y, w, 18).build());
     }
     private EditBox box(String label, String value, int x, int y, int w, java.util.function.Consumer<String> set) {
-        var b = host.add(new PlainEditBox(host.font(), x, y, w, 18, Component.literal(label)));
+        var b = host.add(new PlainEditBox(host.font(), x, y, w, 18, Component.literal(label)).setShadowless(true));
         b.setMaxLength(4000); b.setValue(value); b.setResponder(set); b.setHint(Component.literal(label)); return b;
     }
     @Override public void init() {

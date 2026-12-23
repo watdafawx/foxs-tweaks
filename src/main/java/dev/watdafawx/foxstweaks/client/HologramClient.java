@@ -243,7 +243,7 @@ public final class HologramClient {
         NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.HIGHEST,
                 HologramClient::onUseKey);
         NeoForge.EVENT_BUS.addListener(HologramClient::onRenderGui);
-        HologramEditorScale.init();
+        dev.watdafawx.foxstweaks.client.kit.FoxKit.init();
         NeoForge.EVENT_BUS.addListener(HologramClient::onLevelUnload);
         HologramTriggers.install();
         dev.watdafawx.foxstweaks.client.audio.AudioHub.install();

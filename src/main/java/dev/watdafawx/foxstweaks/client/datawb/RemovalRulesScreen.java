@@ -120,7 +120,7 @@ public final class RemovalRulesScreen extends StudioScreen {
             rebuildWidgets();
         });
         x += kw + 2;
-        EditBox box = new PlainEditBox(font, x, 18, width - 8 - x - pw - vw - 4, 16, Component.literal("Rule value"));
+        EditBox box = new PlainEditBox(font, x, 18, width - 8 - x - pw - vw - 4, 16, Component.literal("Rule value")).setShadowless(true);
         box.setMaxLength(200);
         box.setValue(value);
         box.setHint(Component.literal(HINTS[kind]).withStyle(ChatFormatting.DARK_GRAY));

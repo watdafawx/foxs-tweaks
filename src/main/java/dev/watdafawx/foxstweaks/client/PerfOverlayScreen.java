@@ -1,13 +1,12 @@
 package dev.watdafawx.foxstweaks.client;
 
-import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
-import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import dev.watdafawx.foxstweaks.Config;
 import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitButton;
-import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
-import dev.watdafawx.foxstweaks.client.kit.KitScaleBinding;
-import dev.watdafawx.foxstweaks.client.kit.KitScaled;
+import io.github.watdafawx.foxui.KitDisplayMenu;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
 import dev.watdafawx.foxstweaks.perf.PerfOverlayRenderer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -27,7 +26,7 @@ import java.util.List;
  * {@link Config#PERF_OVERLAY_GUI_SCALE} independently of the game's GUI scale (0 = linked to game).
  */
 public class PerfOverlayScreen extends Screen implements KitScaled {
-    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("perf_overlay", 360, 200);
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(FoxKit.PREFS, "perf_overlay", 360, 200);
 
     @Override
     public KitScaleBinding scaleBinding() {
@@ -49,7 +48,7 @@ public class PerfOverlayScreen extends Screen implements KitScaled {
     private int dragGrabX;
     private int dragGrabY;
 
-    private GuiKitTheme theme = KitPreferences.load();
+    private GuiKitTheme theme = FoxKit.PREFS.loadTheme();
     private KitButton placementBtn;
     private KitButton scaleBtn;
     private KitDisplayMenu display;
@@ -68,9 +67,9 @@ public class PerfOverlayScreen extends Screen implements KitScaled {
         return theme;
     }
 
-    private void setThemeMode(SpawnWardThemeMode mode) {
-        KitPreferences.saveMode(mode);
-        theme = KitPreferences.load(mode);
+    private void setThemeMode(GuiKitTheme.Mode mode) {
+        FoxKit.PREFS.saveThemeMode(mode);
+        theme = FoxKit.PREFS.loadTheme();
     }
 
     private float scaleFactor() {
@@ -97,7 +96,7 @@ public class PerfOverlayScreen extends Screen implements KitScaled {
 
     @Override
     protected void init() {
-        theme = KitPreferences.load();
+        theme = FoxKit.PREFS.loadTheme();
         snapBlockToConfig();
 
         int left = width / 2 - 153;
@@ -136,9 +135,9 @@ public class PerfOverlayScreen extends Screen implements KitScaled {
         }));
 
         addRenderableWidget(new KitButton(this::currentTheme, left + 100, row2Y, 182, 20,
-                Component.translatable("gui.done"), b -> onClose()).setPrimary(true));
+                Component.translatable("gui.done"), b -> onClose()));
 
-        display = new KitDisplayMenu(this, this::currentTheme, this::setThemeMode, SCALE);
+        display = new KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, this::currentTheme, this::setThemeMode, SCALE);
         addRenderableWidget(display.trigger(left + 286, row2Y, 20));
     }
 

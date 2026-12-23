@@ -1,19 +1,18 @@
 package dev.watdafawx.foxstweaks.client;
 
-import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
 import dev.watdafawx.foxstweaks.Config;
 import dev.watdafawx.foxstweaks.FoxsTweaks;
 import dev.watdafawx.foxstweaks.client.compat.ApothicRows;
 import io.github.watdafawx.foxui.GuiKitTheme;
-import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
+import io.github.watdafawx.foxui.KitDisplayMenu;
 import io.github.watdafawx.foxui.KitIconButton;
-import dev.watdafawx.foxstweaks.client.kit.KitScaleBinding;
-import dev.watdafawx.foxstweaks.client.kit.KitScaled;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
 import dev.watdafawx.foxstweaks.enchant.EnchantToggle;
 import dev.watdafawx.foxstweaks.enchant.ToggleEntryPayload;
 import net.minecraft.ChatFormatting;
@@ -48,7 +47,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * referenced here, only {@code ApothicRows}, and only after the mod is confirmed loaded.
  */
 public class ToggleScreen extends Screen implements KitScaled {
-    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("toggle_overlay", 520, 340);
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(FoxKit.PREFS, "toggle_overlay", 520, 340);
 
     @Override
     public KitScaleBinding scaleBinding() {
@@ -77,7 +76,7 @@ public class ToggleScreen extends Screen implements KitScaled {
 
     private static Boolean apotheosisLoaded;
 
-    private GuiKitTheme theme = KitPreferences.load();
+    private GuiKitTheme theme = FoxKit.PREFS.loadTheme();
     private KitIconButton themeBtn;
     private KitDisplayMenu display;
 
@@ -195,19 +194,19 @@ public class ToggleScreen extends Screen implements KitScaled {
 
     @Override
     protected void init() {
-        theme = KitPreferences.load();
+        theme = FoxKit.PREFS.loadTheme();
         if (parent != null)
             parent.resize(minecraft, width, height);
 
         // Added via addWidget so it participates in input & bounds checks, while drawn inside the z=400 overlay pass.
-        display = new KitDisplayMenu(this, this::currentTheme, this::setThemeMode, SCALE);
+        display = new KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, this::currentTheme, this::setThemeMode, SCALE);
         themeBtn = addWidget(display.trigger(0, 0, 16));
         layout();
     }
 
-    private void setThemeMode(SpawnWardThemeMode mode) {
-        KitPreferences.saveMode(mode);
-        theme = KitPreferences.load(mode);
+    private void setThemeMode(GuiKitTheme.Mode mode) {
+        FoxKit.PREFS.saveThemeMode(mode);
+        theme = FoxKit.PREFS.loadTheme();
     }
 
     // ---------------------------------------------------------------------------------------------

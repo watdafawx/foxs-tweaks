@@ -1,10 +1,10 @@
 package dev.watdafawx.foxstweaks.client.dev;
 
+import io.github.watdafawx.foxui.KitScale;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.logging.LogUtils;
 import dev.watdafawx.foxstweaks.client.HologramCreatorScreen;
 import dev.watdafawx.foxstweaks.client.HologramEditorPrefs;
-import dev.watdafawx.foxstweaks.client.HologramEditorScale;
 import dev.watdafawx.foxstweaks.client.HologramRenderer;
 import dev.watdafawx.foxstweaks.client.HologramScreen;
 import dev.watdafawx.foxstweaks.client.HologramScreenFx;
@@ -1355,7 +1355,7 @@ public final class HologramLensCheck {
                 uiSlow = false;
                 add(2, () -> {
                     HologramEditorPrefs.setGuiScale(2);
-                    HologramEditorScale.apply();
+                    KitScale.apply();
                     HologramScreenFx.devSwitchOff = true;
                     HologramCreatorScreen c = creator();
                     if (c != null)
@@ -1630,7 +1630,7 @@ public final class HologramLensCheck {
     private static void uiAt(int gui) {
         add(uw(2), () -> {
             HologramEditorPrefs.setGuiScale(gui);
-            HologramEditorScale.apply();
+            KitScale.apply();
             HologramCreatorScreen c = creator();
             if (c != null) {
                 c.devOpenAdd(false);

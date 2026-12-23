@@ -1,6 +1,8 @@
 package dev.watdafawx.foxstweaks.client;
 
-import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -14,11 +16,10 @@ import dev.watdafawx.foxstweaks.client.datawb.PanelHost;
 import dev.watdafawx.foxstweaks.client.datawb.WorkbenchPanel;
 import dev.watdafawx.foxstweaks.client.datawb.WorkbenchPanels;
 import io.github.watdafawx.foxui.KitEditBox;
-import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
+import io.github.watdafawx.foxui.KitDisplayMenu;
 import io.github.watdafawx.foxui.KitIconButton;
 import io.github.watdafawx.foxui.KitRail;
 import io.github.watdafawx.foxui.KitRailButton;
-import dev.watdafawx.foxstweaks.client.kit.KitPopovers;
 import dev.watdafawx.foxstweaks.datawb.DataWorkbenchNetwork;
 import net.minecraft.ChatFormatting;
 import dev.watdafawx.foxstweaks.client.WorkbenchUi.Tip;
@@ -44,7 +45,12 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * suggestion) and only overwrites the keys it shows, so fields it does not know (display, functions, load conditions)
  * survive a save.
  */
-public class DataWorkbenchScreen extends Screen {
+public class DataWorkbenchScreen extends Screen implements KitScaled {
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return HologramEditorScale.workbenchBinding();
+    }
+
     private static final int TAB_INSPECT = 0;
     private static final int TAB_CROP = 1;
     private static final int TAB_RECIPES = 2;
@@ -4785,10 +4791,10 @@ public class DataWorkbenchScreen extends Screen {
             g.drawString(font, lines.get(i), px, height - 26 + i * 10,
                     statusOk ? WorkbenchUi.panelGood() : WorkbenchUi.panelError(), false);
 
-        if (grid != null && KitPopovers.open(this) == null)
+        if (grid != null && FoxKit.POPOVERS.open(this) == null)
             grid.renderHover(g, mouseX, mouseY);
 
-        if (context != null && KitPopovers.open(this) == null)
+        if (context != null && FoxKit.POPOVERS.open(this) == null)
             context.renderHover(g, mouseX, mouseY);
     }
 
@@ -5144,13 +5150,13 @@ public class DataWorkbenchScreen extends Screen {
         int relW = Math.max(46, font.width("Reload*") + 10);
         int right = width - margin - 2;
 
-        display = new KitDisplayMenu(this, WorkbenchLook::theme, mode -> {
-            KitPreferences.saveMode(mode);
+        display = new KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, WorkbenchLook::theme, mode -> {
+            FoxKit.PREFS.saveThemeMode(mode);
             WorkbenchLook.refreshTheme();
         }, HologramEditorScale.workbenchBinding());
         display.addButton(Component.literal("Look: " + WorkbenchLook.current().label), () -> {
             DataWorkbenchPrefs.setLook(WorkbenchLook.current().next().id());
-            KitDisplayMenu.keepOpenOnRebuild();
+            display.keepOpenOnRebuild();
             rebuildWidgets();
         });
         addRenderableWidget(display.trigger(right - 18, top, 18));
@@ -5676,7 +5682,7 @@ public class DataWorkbenchScreen extends Screen {
     /** Clicks the cog through the real click path. */
     public void devClickGear() {
         var cog = display.devTrigger();
-        KitPopovers.click(this, cog.getX() + cog.getWidth() / 2.0, cog.getY() + cog.getHeight() / 2.0);
+        FoxKit.POPOVERS.click(this, cog.getX() + cog.getWidth() / 2.0, cog.getY() + cog.getHeight() / 2.0);
     }
 
     private static int devMouseX = -1, devMouseY = -1;

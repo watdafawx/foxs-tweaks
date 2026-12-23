@@ -167,7 +167,7 @@ screen class only inside the lambda, so a dedicated server never loads it.
   (status, `unreloaded`, *Reload\**, not live), Reload now (live, 3 flint), two-click *Fix all* (mod guard), and the tab
   at GUI 2/3/4.
 - **Own GUI scale** (`client/DataWorkbenchPrefs`, key `guiScale` in `config/foxstweaks-datawb.properties`: -1 Auto, 0 Game,
-  1-6 fixed): applied by `HologramEditorScale` (its `ownScale` covers the workbench; `isEditor` does not, since the studio
+  1-6 fixed): applied through `HologramEditorScale.workbenchBinding()` and Fox UI's `KitScale` (`isEditor` does not cover the workbench, since the studio
   camera reads it). Auto fits `WB_FIT_W` x `WB_FIT_H` (540x360) GUI px. UI: *Scale* button top right toggles the settings
   panel (static `settingsOpen`, kept across the resize a change causes, reset on open); its `AbstractSliderButton` is
   `addWidget`-only and drawn over the panel, and commits on release/arrow key (a resize mid-drag would rebuild it under

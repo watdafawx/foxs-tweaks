@@ -126,7 +126,7 @@ public final class TradesPanel extends WorkbenchPanel {
         layout();
         writeButtons.clear();
         discard = null;
-        searchBox = host.add(new PlainEditBox(host.font(), sx, top, sw, 16, Component.literal("Search trade sources")));
+        searchBox = host.add(new PlainEditBox(host.font(), sx, top, sw, 16, Component.literal("Search trade sources")).setShadowless(true));
         searchBox.setHint(Component.literal("search...").withStyle(ChatFormatting.DARK_GRAY));
         searchBox.setValue(query);
         searchBox.setResponder(v -> {
@@ -243,7 +243,7 @@ public final class TradesPanel extends WorkbenchPanel {
     }
 
     private EditBox box(String ref, int field, String label, int x, int y, int w, int max) {
-        var box = new PlainEditBox(host.font(), x, y, w, 16, Component.literal(label));
+        var box = new PlainEditBox(host.font(), x, y, w, 16, Component.literal(label)).setShadowless(true);
         box.setMaxLength(max);
         box.setValue(form(ref).get(field));
         box.moveCursorToStart(false);

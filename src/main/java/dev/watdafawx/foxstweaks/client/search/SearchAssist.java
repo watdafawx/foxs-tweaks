@@ -8,10 +8,12 @@ import java.util.concurrent.ConcurrentHashMap;
 import com.mojang.logging.LogUtils;
 import dev.watdafawx.foxstweaks.Config;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
+import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 
 /**
@@ -82,6 +84,22 @@ public final class SearchAssist {
         } catch (RuntimeException e) {
             return false;
         }
+    }
+
+    /** The "Did you mean" line under a focused box; nothing without a correction. */
+    public static void drawDidYouMean(GuiGraphics g, EditBox box, @Nullable String correction) {
+        if (correction == null || !box.isFocused()) {
+            return;
+        }
+        g.pose().pushPose();
+        g.pose().translate(0, 0, 400);
+        var font = Minecraft.getInstance().font;
+        var line = Component.translatable("foxstweaks.search_assist.did_you_mean", correction);
+        int x = box.getX(), y = box.getY() + box.getHeight() + 3;
+        // Backing plate: the line sits on whatever is below the box, which may be a light panel or other widgets.
+        g.fill(x - 2, y - 2, x + font.width(line) + 2, y + font.lineHeight + 1, 0xE0101018);
+        g.drawString(font, line, x, y, 0xFFE0C060);
+        g.pose().popPose();
     }
 
     /** The EditBox's class and parents up to EditBox, so subclasses of skipped boxes match too. */

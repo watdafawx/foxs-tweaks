@@ -1,13 +1,12 @@
 package dev.watdafawx.foxstweaks.client.perf;
 
-import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
-import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitButton;
 import io.github.watdafawx.foxui.KitScrollbar;
-import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
-import dev.watdafawx.foxstweaks.client.kit.KitScaleBinding;
-import dev.watdafawx.foxstweaks.client.kit.KitScaled;
+import io.github.watdafawx.foxui.KitDisplayMenu;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
@@ -28,7 +27,7 @@ import java.util.Locale;
  * the in-world highlight stay live.
  */
 public final class FpsReportScreen extends Screen implements KitScaled {
-    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("fps_report", 660, 360);
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(FoxKit.PREFS, "fps_report", 660, 360);
 
     @Override
     public KitScaleBinding scaleBinding() {
@@ -51,7 +50,7 @@ public final class FpsReportScreen extends Screen implements KitScaled {
     private int left, top, bottom, panelW, listW, detailX, detailW, listTop, headerH;
     private int memberListTop = Integer.MAX_VALUE;
 
-    private GuiKitTheme theme = KitPreferences.load();
+    private GuiKitTheme theme = FoxKit.PREFS.loadTheme();
     private KitButton showBtn, lookBtn, tpBtn, copyBtn, hideBtn, stopBtn, sparkBtn, typeTab, itemTab;
     private KitDisplayMenu display;
 
@@ -63,14 +62,14 @@ public final class FpsReportScreen extends Screen implements KitScaled {
         return theme;
     }
 
-    private void setThemeMode(SpawnWardThemeMode mode) {
-        KitPreferences.saveMode(mode);
-        theme = KitPreferences.load(mode);
+    private void setThemeMode(GuiKitTheme.Mode mode) {
+        FoxKit.PREFS.saveThemeMode(mode);
+        theme = FoxKit.PREFS.loadTheme();
     }
 
     @Override
     protected void init() {
-        theme = KitPreferences.load();
+        theme = FoxKit.PREFS.loadTheme();
         int w = Math.min(width - 20, 620);
         panelW = w;
         left = (width - w) / 2;
@@ -96,7 +95,7 @@ public final class FpsReportScreen extends Screen implements KitScaled {
                 "Single block entities / entities, most expensive first.")));
         addRenderableWidget(itemTab);
 
-        display = new KitDisplayMenu(this, this::currentTheme, this::setThemeMode, SCALE);
+        display = new KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, this::currentTheme, this::setThemeMode, SCALE);
         addRenderableWidget(display.trigger(left + w - 16, top + 2, 16));
 
         sparkBtn = new KitButton(this::currentTheme, left + w - 16 - 4 - 112, top + 2, 112, 16,
@@ -221,7 +220,6 @@ public final class FpsReportScreen extends Screen implements KitScaled {
         Row r = row();
         boolean has = r != null;
         showBtn.active = has;
-        showBtn.setPrimary(has);
         lookBtn.active = has;
         copyBtn.active = has;
         hideBtn.active = has;

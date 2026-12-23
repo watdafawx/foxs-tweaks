@@ -1,11 +1,11 @@
 package dev.watdafawx.foxstweaks.client.dev;
 
-import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitButton;
 import io.github.watdafawx.foxui.KitCheckbox;
 import io.github.watdafawx.foxui.KitIconButton;
-import dev.watdafawx.foxstweaks.client.kit.KitPopover;
+import io.github.watdafawx.foxui.KitPopover;
 import io.github.watdafawx.foxui.KitRail;
 import io.github.watdafawx.foxui.KitRailButton;
 import io.github.watdafawx.foxui.KitScrollbar;
@@ -31,7 +31,7 @@ public final class KitShowcaseScreen extends Screen {
     private static final int ROW_H = 12;
     private static final int ITEMS = 24;
 
-    private GuiKitTheme theme = KitPreferences.load();
+    private GuiKitTheme theme = FoxKit.PREFS.loadTheme();
     private int px;
     private int py;
 
@@ -80,18 +80,18 @@ public final class KitShowcaseScreen extends Screen {
 
     @Override
     protected void init() {
-        theme = KitPreferences.load();
+        theme = FoxKit.PREFS.loadTheme();
         com.mojang.logging.LogUtils.getLogger().info("KitShowcase skin={} dark={} mode={}", theme.skin, theme.dark, theme.mode);
         px = (width - PW) / 2;
         py = (height - PH) / 2;
         int x = px + 10;
         int y = py + 22;
 
-        menuPop = new KitPopover(() -> theme, 96, 0).title(Component.literal("Actions")).attach(this);
+        menuPop = new KitPopover(() -> theme, 96, 0).title(Component.literal("Actions")).attach(FoxKit.POPOVERS, this);
         menuPop.addMenuItem(Component.literal("Rename"), () -> menuPicks++);
         menuPop.addMenuItem(Component.literal("Duplicate"), () -> menuPicks++);
         menuPop.addMenuItem(Component.literal("Delete"), () -> menuPicks++);
-        optionsPop = new KitPopover(() -> theme, 150, 0).title(Component.literal("Display")).attach(this);
+        optionsPop = new KitPopover(() -> theme, 150, 0).title(Component.literal("Display")).attach(FoxKit.POPOVERS, this);
         optionsPop.add(new KitSwitch(() -> theme, 0, 0, Component.literal("Labels"), true, v -> {
         }), 0, 0);
         optionsPop.add(new KitCheckbox(() -> theme, 0, 18, Component.literal("Compact"), false, v -> {

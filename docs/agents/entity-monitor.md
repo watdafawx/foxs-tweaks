@@ -2,7 +2,7 @@
 
 Scope: `entitymon/*`, `mixin/ServerLevelEntityTimeMixin`, `mixin/LevelBlockEntityTimeMixin`, `client/EntityMonitor*`, `client/TickMonitorHighlight`, `client/dev/TickMonitorCheck`. Split out of [AGENTS.md](../../AGENTS.md).
 
-Key `open_entity_monitor` (unbound; display name *Open Tick Monitor*) or client commands `/foxstweaks ticks` (plus `/foxstweaks entities`, and `/foxstweaks ticks clear` / `/foxstweaks entities clear` to dismiss active highlights). A screen laid out like the Data Workbench (dark list panel, foldable dimension headers, `Tip`-style tooltips, status line, and its own GUI scale pref via `HologramEditorScale.ownScale`) for finding what slows down a server tick.
+Key `open_entity_monitor` (unbound; display name *Open Tick Monitor*) or client commands `/foxstweaks ticks` (plus `/foxstweaks entities`, and `/foxstweaks ticks clear` / `/foxstweaks entities clear` to dismiss active highlights). A screen laid out like the Data Workbench (dark list panel, foldable dimension headers, `Tip`-style tooltips, status line, and its own GUI scale pref via `HologramEditorScale.monitorBinding()`) for finding what slows down a server tick.
 
 ## Tabs & Views
 

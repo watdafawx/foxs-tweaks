@@ -1,5 +1,8 @@
 package dev.watdafawx.foxstweaks.client;
 
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
@@ -65,7 +68,12 @@ import java.util.function.IntConsumer;
  * immediate mode: each frame {@link #render} rebuilds {@link #hits}, and clicks, wheel and drags are routed to
  * the last-drawn rectangle under the cursor. The dev check clicks through the very same list by label.
  */
-public class HologramPickerScreen extends Screen {
+public class HologramPickerScreen extends Screen implements KitScaled {
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return HologramEditorScale.editorBinding();
+    }
+
     // The simple editor's palette (HologramSimpleTheme), under the names this screen always used.
     private static int ACCENT = HologramSimpleTheme.ACCENT;
     private static int ACCENT_BG = HologramSimpleTheme.ACCENT_BG;
@@ -234,7 +242,7 @@ public class HologramPickerScreen extends Screen {
     private int midX, midW, rightX, rightW;
     private int searchY, searchW, modW;
     private int closeX, tabsRight;
-    private dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu display;
+    private io.github.watdafawx.foxui.KitDisplayMenu display;
     private int cellW = CELL_MIN_W;
     private int gridX, gridY, gridW, gridH;
     private int flowX0, flowX1, flowX, flowY;
@@ -480,14 +488,14 @@ public class HologramPickerScreen extends Screen {
         this.nameCache.clear();
 
         // The display cog sits left of the close chip (drawn in drawHeader); the tabs stop before it.
-        this.display = new dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu(this, HologramUi::theme, mode -> {
-            dev.watdafawx.foxstweaks.client.kit.KitPreferences.saveMode(mode);
+        this.display = new io.github.watdafawx.foxui.KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, HologramUi::theme, mode -> {
+            FoxKit.PREFS.saveThemeMode(mode);
             HologramUi.refreshTheme();
             refreshPalette();
         }, HologramEditorScale.editorBinding());
         addRenderableWidget(this.display.trigger(this.px1 - 8 - 16 - 4 - 15, this.py0 + 5, 15));
 
-        this.search = new PlainEditBox(this.font, this.midX + 5, this.searchY + 4, this.searchW - 24, 10, Component.literal("Search query"));
+        this.search = new PlainEditBox(this.font, this.midX + 5, this.searchY + 4, this.searchW - 24, 10, Component.literal("Search query")).setShadowless(true);
         this.search.setBordered(false);
         this.search.setTextColor(TEXT);
         this.search.setMaxLength(80);

@@ -1,6 +1,8 @@
 package dev.watdafawx.foxstweaks.client;
 
-import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -18,12 +20,10 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
-import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
 import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitButton;
 import io.github.watdafawx.foxui.KitEditBox;
-import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
-import dev.watdafawx.foxstweaks.client.kit.KitPopovers;
+import io.github.watdafawx.foxui.KitDisplayMenu;
 import dev.watdafawx.foxstweaks.entitymon.EntityMonitorNetwork;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -57,7 +57,12 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * the bottom with a {@code +new} marker. Rows never move while an inline or modal confirm is open, and routine 1 Hz
  * snapshots never rebuild widgets so scroll position, fold state, search focus, and hover stay steady.
  */
-public class EntityMonitorScreen extends Screen {
+public class EntityMonitorScreen extends Screen implements KitScaled {
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return HologramEditorScale.monitorBinding();
+    }
+
     public static final int TAB_OVERVIEW = 0;
     public static final int TAB_ENTITIES = 1;
     public static final int TAB_BE = 2;
@@ -177,7 +182,7 @@ public class EntityMonitorScreen extends Screen {
     // Clear highlight pill rect in top bar (custom drawn to avoid widget rebuilds)
     private int clearX, clearY, clearW, clearH;
 
-    private GuiKitTheme theme = KitPreferences.load();
+    private GuiKitTheme theme = FoxKit.PREFS.loadTheme();
     private int px, pw, top, toolbarY, dimY, summaryY, contentBottom, listTop;
     private KitEditBox searchBox;
     private KitButton viewBtn, freezeBtn, resortBtn, keepBtn, killAllBtn;
@@ -188,9 +193,9 @@ public class EntityMonitorScreen extends Screen {
         return theme;
     }
 
-    private void setThemeMode(SpawnWardThemeMode mode) {
-        KitPreferences.saveMode(mode);
-        theme = KitPreferences.load(mode);
+    private void setThemeMode(GuiKitTheme.Mode mode) {
+        FoxKit.PREFS.saveThemeMode(mode);
+        theme = FoxKit.PREFS.loadTheme();
         if (searchBox != null)
             searchBox.applyTheme(theme);
     }
@@ -765,7 +770,7 @@ public class EntityMonitorScreen extends Screen {
 
     @Override
     protected void init() {
-        theme = KitPreferences.load();
+        theme = FoxKit.PREFS.loadTheme();
         pw = Math.min(width - 20, 560);
         px = (width - pw) / 2;
         top = 6;
@@ -1258,8 +1263,8 @@ public class EntityMonitorScreen extends Screen {
         super.render(g, mouseX, mouseY, partialTick);
 
         // Suppress hover highlights on underlying UI while modal or settings popover is open.
-        int effMx = (killAllPopupOpen || KitPopovers.open(this) != null) ? -1000 : mouseX;
-        int effMy = (killAllPopupOpen || KitPopovers.open(this) != null) ? -1000 : mouseY;
+        int effMx = (killAllPopupOpen || FoxKit.POPOVERS.open(this) != null) ? -1000 : mouseX;
+        int effMy = (killAllPopupOpen || FoxKit.POPOVERS.open(this) != null) ? -1000 : mouseY;
 
         if (killAllBtn != null) {
             killAllBtn.setMessage(Component.literal(fit(killAllLabel(), killAllW - 6)));
@@ -1287,7 +1292,7 @@ public class EntityMonitorScreen extends Screen {
         if (!st.isEmpty())
             g.drawString(font, fit(st, pw), px, height - 13, statusOk ? theme.accentGreen : theme.error, false);
 
-        if (deferredTip != null && !killAllPopupOpen && KitPopovers.open(this) == null)
+        if (deferredTip != null && !killAllPopupOpen && FoxKit.POPOVERS.open(this) == null)
             WorkbenchUi.drawTip(g, font, deferredTip, width, mouseX, mouseY);
 
         if (killAllPopupOpen)
@@ -2186,7 +2191,7 @@ public class EntityMonitorScreen extends Screen {
     // ---- display (theme and this screen's own GUI scale) ----
 
     private void initSettings() {
-        display = new KitDisplayMenu(this, this::currentTheme, this::setThemeMode, HologramEditorScale.monitorBinding());
+        display = new KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, this::currentTheme, this::setThemeMode, HologramEditorScale.monitorBinding());
         addRenderableWidget(display.trigger(px + pw - 14, top, 14));
     }
 

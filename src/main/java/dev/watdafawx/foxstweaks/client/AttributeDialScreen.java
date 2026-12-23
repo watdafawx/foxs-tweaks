@@ -1,6 +1,6 @@
 package dev.watdafawx.foxstweaks.client;
 
-import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -8,7 +8,6 @@ import java.util.Locale;
 
 import org.jetbrains.annotations.Nullable;
 
-import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
 import dev.watdafawx.foxstweaks.attribute.AttributeDial;
 import dev.watdafawx.foxstweaks.attribute.AttributeDialNetwork;
 import io.github.watdafawx.foxui.GuiKitTheme;
@@ -17,9 +16,9 @@ import io.github.watdafawx.foxui.KitEditBox;
 import io.github.watdafawx.foxui.KitIconButton;
 import io.github.watdafawx.foxui.KitScrollbar;
 import io.github.watdafawx.foxui.KitSprites;
-import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
-import dev.watdafawx.foxstweaks.client.kit.KitScaleBinding;
-import dev.watdafawx.foxstweaks.client.kit.KitScaled;
+import io.github.watdafawx.foxui.KitDisplayMenu;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
 import io.github.watdafawx.foxui.KitToggleButton;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
@@ -41,7 +40,7 @@ import net.minecraft.world.entity.ai.attributes.Attribute;
  */
 public class AttributeDialScreen extends Screen implements KitScaled {
     /** Auto keeps the 560 x 286 panel plus margins on screen. */
-    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("attribute_dial", 600, 320);
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(FoxKit.PREFS, "attribute_dial", 600, 320);
 
     private static final int ROW_H = 19;
     /** The star icon is a 16 px cell; it sits STAR_PAD in from the row edge, the name starts at NAME_X. */
@@ -56,7 +55,7 @@ public class AttributeDialScreen extends Screen implements KitScaled {
     private final List<Row> rows = new ArrayList<>();
     private final List<Row> shown = new ArrayList<>();
     private final List<KitButton> chips = new ArrayList<>();
-    private GuiKitTheme theme = KitPreferences.load();
+    private GuiKitTheme theme = FoxKit.PREFS.loadTheme();
 
     private KitEditBox search;
     private KitToggleButton filterButton;
@@ -91,7 +90,7 @@ public class AttributeDialScreen extends Screen implements KitScaled {
 
     @Override
     protected void init() {
-        theme = KitPreferences.load();
+        theme = FoxKit.PREFS.loadTheme();
         panelW = Math.min(width - 16, 560);
         panelH = Math.min(height - 16, 286);
         left = (width - panelW) / 2;
@@ -160,7 +159,7 @@ public class AttributeDialScreen extends Screen implements KitScaled {
                     this::currentTheme, cx, top + 128, w, 18, label, b -> commitSelected(ratio))));
         }
 
-        display = new KitDisplayMenu(this, this::currentTheme, this::setThemeMode, SCALE);
+        display = new KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, this::currentTheme, this::setThemeMode, SCALE);
         addRenderableWidget(display.trigger(left + panelW - 10 - 16, top + 6));
 
         lastVersion = -1;
@@ -168,9 +167,9 @@ public class AttributeDialScreen extends Screen implements KitScaled {
         rebuild();
     }
 
-    private void setThemeMode(SpawnWardThemeMode mode) {
-        KitPreferences.saveMode(mode);
-        theme = KitPreferences.load(mode);
+    private void setThemeMode(GuiKitTheme.Mode mode) {
+        FoxKit.PREFS.saveThemeMode(mode);
+        theme = FoxKit.PREFS.loadTheme();
         if (search != null)
             search.applyTheme(theme);
     }

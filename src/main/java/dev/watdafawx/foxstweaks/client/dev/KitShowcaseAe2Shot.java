@@ -1,6 +1,6 @@
 package dev.watdafawx.foxstweaks.client.dev;
 
-import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -68,14 +68,14 @@ public final class KitShowcaseAe2Shot {
         });
         add(200, () -> Minecraft.getInstance().setScreen(new KitShowcaseScreen()));
         add(30, () -> {
-            var t = KitPreferences.load();
+            var t = FoxKit.PREFS.loadTheme();
             check("light pack: AE2 skin, light", t.skin == GuiKitTheme.Skin.AE2_TEXTURES && !t.dark, t.skin + " dark=" + t.dark);
             shot("kit-ae2-light.png");
             selectPacks(true);
         });
         add(200, () -> Minecraft.getInstance().setScreen(new KitShowcaseScreen()));
         add(30, () -> {
-            var t = KitPreferences.load();
+            var t = FoxKit.PREFS.loadTheme();
             check("dark pack: AE2 skin, dark", t.skin == GuiKitTheme.Skin.AE2_TEXTURES && t.dark, t.skin + " dark=" + t.dark);
             shot("kit-ae2-dark.png");
             // Opposite polarity on the dark pack falls back to the procedural light skin.
@@ -83,7 +83,7 @@ public final class KitShowcaseAe2Shot {
             Minecraft.getInstance().setScreen(new KitShowcaseScreen());
         });
         add(30, () -> {
-            var t = KitPreferences.load();
+            var t = FoxKit.PREFS.loadTheme();
             check("dark pack, LIGHT forced: procedural light", t.skin == GuiKitTheme.Skin.PROCEDURAL_LIGHT, t.skin.toString());
             shot("kit-ae2-forced-light.png");
             setTheme(SpawnWardThemeMode.AUTO);

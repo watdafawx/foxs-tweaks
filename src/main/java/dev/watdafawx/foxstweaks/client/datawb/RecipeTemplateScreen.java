@@ -139,7 +139,7 @@ public final class RecipeTemplateScreen extends StudioScreen {
         sx = lx + lw + 8;
         sw = width - 8 - sx;
         int modW = Math.min(110, lw / 2);
-        EditBox search = new PlainEditBox(font, lx, 18, lw - modW - 2, 16, Component.literal("Search"));
+        EditBox search = new PlainEditBox(font, lx, 18, lw - modW - 2, 16, Component.literal("Search")).setShadowless(true);
         search.setMaxLength(100);
         search.setValue(query);
         search.setHint(Component.literal("search recipe types").withStyle(ChatFormatting.DARK_GRAY));

@@ -1,6 +1,8 @@
 package dev.watdafawx.foxstweaks.client.tagbus;
 
-import dev.watdafawx.foxstweaks.client.kit.KitPreferences;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -14,13 +16,12 @@ import java.util.concurrent.CompletableFuture;
 
 import org.lwjgl.glfw.GLFW;
 
-import dev.watdafawx.foxstweaks.ClientConfig.SpawnWardThemeMode;
 import dev.watdafawx.foxstweaks.client.HologramEditorScale;
 import dev.watdafawx.foxstweaks.client.WorkbenchUi;
 import dev.watdafawx.foxstweaks.client.WorkbenchUi.Tip;
 import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitButton;
-import dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu;
+import io.github.watdafawx.foxui.KitDisplayMenu;
 import dev.watdafawx.foxstweaks.client.tagbus.TagExpression.Kind;
 import dev.watdafawx.foxstweaks.client.tagbus.TagExpression.Problem;
 import dev.watdafawx.foxstweaks.client.tagbus.TagExpression.Severity;
@@ -55,7 +56,12 @@ import net.neoforged.neoforge.fluids.FluidStack;
  * a live preview of what the list matches, and the player's items to pick tags from. JEI / EMI drops and inventory
  * clicks all land in {@link #acceptDrop}, which opens the tag picker.
  */
-public final class TagBusEditorScreen extends Screen {
+public final class TagBusEditorScreen extends Screen implements KitScaled {
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return HologramEditorScale.tagBusBinding();
+    }
+
     private static final int LH = 10;
     private static final int MAX_SUGGESTIONS = 9;
     private static final long TYPE_COALESCE_MS = 600;
@@ -174,7 +180,7 @@ public final class TagBusEditorScreen extends Screen {
     private int ex, ey, ew, eh;
     private int cx, cy, cw, ch;
     private int prY, prH, invY, invH;
-    private GuiKitTheme theme = KitPreferences.load();
+    private GuiKitTheme theme = FoxKit.PREFS.loadTheme();
     private KitButton undoButton, redoButton, revertButton, saveButton, doneButton;
     private KitDisplayMenu display;
     private final List<Button> opButtons = new ArrayList<>();
@@ -184,9 +190,9 @@ public final class TagBusEditorScreen extends Screen {
         return theme;
     }
 
-    private void setThemeMode(SpawnWardThemeMode mode) {
-        KitPreferences.saveMode(mode);
-        theme = KitPreferences.load(mode);
+    private void setThemeMode(GuiKitTheme.Mode mode) {
+        FoxKit.PREFS.saveThemeMode(mode);
+        theme = FoxKit.PREFS.loadTheme();
     }
 
     private record Snap(String text, int cursor) {
@@ -231,7 +237,7 @@ public final class TagBusEditorScreen extends Screen {
 
     @Override
     protected void init() {
-        theme = KitPreferences.load();
+        theme = FoxKit.PREFS.loadTheme();
         int room = viewerRoom();
         pw = Math.min(width - 16 - room, 640);
         px = room > 0 ? 8 : (width - pw) / 2;
@@ -263,7 +269,7 @@ public final class TagBusEditorScreen extends Screen {
         field.setValue(value);
         field.moveTo(Math.min(cursors[list], value.length()));
 
-        display = new KitDisplayMenu(this, this::currentTheme, this::setThemeMode, HologramEditorScale.tagBusBinding());
+        display = new KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, this::currentTheme, this::setThemeMode, HologramEditorScale.tagBusBinding());
         addRenderableWidget(display.trigger(px + pw - 16, top, 16));
 
         opButtons.clear();
@@ -286,8 +292,7 @@ public final class TagBusEditorScreen extends Screen {
         redoButton.setTooltip(Tooltip.create(Component.translatable("foxstweaks.tagbus.redo.tip")));
         addRenderableWidget(redoButton);
 
-        doneButton = new KitButton(this::currentTheme, px + pw - 60, by, 60, 20, Component.translatable("foxstweaks.tagbus.done"), b -> onClose())
-                .setPrimary(true);
+        doneButton = new KitButton(this::currentTheme, px + pw - 60, by, 60, 20, Component.translatable("foxstweaks.tagbus.done"), b -> onClose());
         doneButton.setTooltip(Tooltip.create(Component.translatable("foxstweaks.tagbus.done.tip")));
         addRenderableWidget(doneButton);
 

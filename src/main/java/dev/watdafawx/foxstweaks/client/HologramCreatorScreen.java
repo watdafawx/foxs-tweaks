@@ -1,5 +1,8 @@
 package dev.watdafawx.foxstweaks.client;
 
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import dev.watdafawx.foxstweaks.hologram.HologramSkybox;
 import dev.watdafawx.foxstweaks.hologram.HologramSkyMask;
 
@@ -60,7 +63,12 @@ import java.util.function.DoubleConsumer;
  * and the mouse handlers walk those boxes. Layout therefore cannot drift from what is on screen, which mattered
  * because the right panel scrolls and its sections collapse.
  */
-public final class HologramCreatorScreen extends Screen {
+public final class HologramCreatorScreen extends Screen implements KitScaled {
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return HologramEditorScale.editorBinding();
+    }
+
     // ---- Palette ----
     private static final int DIM = 0x1A000000;
     private static int PANEL_BG = 0xEA0D1117;
@@ -495,8 +503,8 @@ public final class HologramCreatorScreen extends Screen {
         // The editor state owns the camera, preview and network; it needs its own init to have a font and minecraft.
         this.editor.init(this.minecraft, this.width, this.height);
         // The display cog (theme + this editor's own GUI scale) sits in the top bar; the bar draws it, so it is not a child widget.
-        this.display = new dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu(this, HologramUi::theme, mode -> {
-            dev.watdafawx.foxstweaks.client.kit.KitPreferences.saveMode(mode);
+        this.display = new io.github.watdafawx.foxui.KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, HologramUi::theme, mode -> {
+            FoxKit.PREFS.saveThemeMode(mode);
             HologramUi.refreshTheme();
             refreshPalette();
         }, HologramEditorScale.editorBinding());
@@ -514,25 +522,25 @@ public final class HologramCreatorScreen extends Screen {
         this.panelBottom = this.height - 8;
         this.panelTop = 26;
 
-        this.hexBox = new PlainEditBox(this.font, 0, 0, 50, 10, Component.literal("hex"));
+        this.hexBox = new PlainEditBox(this.font, 0, 0, 50, 10, Component.literal("hex")).setShadowless(true);
         this.hexBox.setBordered(false);
         this.hexBox.setMaxLength(7);
         this.hexBox.setTextColor(TEXT);
         this.hexBox.visible = false;
         addRenderableWidget(this.hexBox);
-        this.textBox = new PlainEditBox(this.font, 0, 0, 50, 10, Component.literal("text"));
+        this.textBox = new PlainEditBox(this.font, 0, 0, 50, 10, Component.literal("text")).setShadowless(true);
         this.textBox.setBordered(false);
         this.textBox.setMaxLength(HologramText.MAX_TEXT);
         this.textBox.setTextColor(TEXT);
         this.textBox.visible = false;
         addRenderableWidget(this.textBox);
-        this.groupBox = new PlainEditBox(this.font, 0, 0, 50, 10, Component.literal("group name"));
+        this.groupBox = new PlainEditBox(this.font, 0, 0, 50, 10, Component.literal("group name")).setShadowless(true);
         this.groupBox.setBordered(false);
         this.groupBox.setMaxLength(32);
         this.groupBox.setTextColor(TEXT);
         this.groupBox.visible = false;
         addRenderableWidget(this.groupBox);
-        this.fontSearch = new PlainEditBox(this.font, 0, 0, 50, 10, Component.literal("font search"));
+        this.fontSearch = new PlainEditBox(this.font, 0, 0, 50, 10, Component.literal("font search")).setShadowless(true);
         this.fontSearch.setBordered(false);
         this.fontSearch.setMaxLength(40);
         this.fontSearch.setTextColor(TEXT);
@@ -540,7 +548,7 @@ public final class HologramCreatorScreen extends Screen {
         this.fontSearch.visible = false;
         this.fontSearch.setResponder(q -> this.sideScroll = 0);
         addRenderableWidget(this.fontSearch);
-        this.lookSearch = new PlainEditBox(this.font, 0, 0, 50, 10, Component.literal("style search"));
+        this.lookSearch = new PlainEditBox(this.font, 0, 0, 50, 10, Component.literal("style search")).setShadowless(true);
         this.lookSearch.setBordered(false);
         this.lookSearch.setMaxLength(40);
         this.lookSearch.setTextColor(TEXT);
@@ -548,7 +556,7 @@ public final class HologramCreatorScreen extends Screen {
         this.lookSearch.visible = false;
         this.lookSearch.setResponder(q -> this.sideScroll = 0);
         addRenderableWidget(this.lookSearch);
-        this.fxSearch = new PlainEditBox(this.font, 0, 0, 50, 10, Component.literal("screen effect search"));
+        this.fxSearch = new PlainEditBox(this.font, 0, 0, 50, 10, Component.literal("screen effect search")).setShadowless(true);
         this.fxSearch.setBordered(false);
         this.fxSearch.setMaxLength(40);
         this.fxSearch.setTextColor(TEXT);
@@ -557,7 +565,7 @@ public final class HologramCreatorScreen extends Screen {
         this.fxSearch.setResponder(q -> this.fxScroll = 0);
         addRenderableWidget(this.fxSearch);
         this.fxPickerOpen = false;
-        this.numberBox = new PlainEditBox(this.font, 0, 0, 50, 10, Component.literal("number"));
+        this.numberBox = new PlainEditBox(this.font, 0, 0, 50, 10, Component.literal("number")).setShadowless(true);
         this.numberBox.setBordered(false);
         this.numberBox.setMaxLength(14);
         this.numberBox.setTextColor(TEXT);
@@ -1528,23 +1536,21 @@ public final class HologramCreatorScreen extends Screen {
 
     /** The display cog in the top bar: opens the popover; Ctrl flips light/dark, Shift steps the GUI scale. */
     private void displayCog(GuiGraphics g, int mx, int my, int x, int y) {
-        boolean moved = this.displayCog.getX() != x || this.displayCog.getY() != y;
+        // An open popover follows the cog, so one reopened by a rebuild moves here from the corner.
         this.displayCog.setPosition(x, y);
-        // A rebuilt screen reopens the popover before the bar has placed the cog: follow it to its real spot.
-        if (moved && this.display.popover.isOpen())
-            this.display.popover.open(x, y, 15, 15, dev.watdafawx.foxstweaks.client.kit.KitPopover.Side.BELOW, this.width, this.height);
         this.displayCog.setSize(15, 15);
         Hit h = button(g, mx, my, x, y, 15, 15, "", false, true,
                 () -> this.display.press(hasControlDown(), hasShiftDown()));
-        h.tooltip = "Display: theme and this editor's GUI scale. Ctrl+click flips light/dark, Shift+click steps the scale.";
+        if (!this.display.popover.isOpen())
+            h.tooltip = "Display: theme and this editor's GUI scale. Ctrl+click flips light/dark, Shift+click steps the scale.";
         io.github.watdafawx.foxui.KitSprites.drawIcon(g, HologramUi.theme(),
                 io.github.watdafawx.foxui.KitSprites.Icon.SETTINGS, x, y, TEXT);
     }
-    private dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu display;
+    private io.github.watdafawx.foxui.KitDisplayMenu display;
     private io.github.watdafawx.foxui.KitIconButton displayCog;
 
     /** Dev hook: the display menu. */
-    public dev.watdafawx.foxstweaks.client.kit.KitDisplayMenu devDisplay() {
+    public io.github.watdafawx.foxui.KitDisplayMenu devDisplay() {
         return this.display;
     }
 
@@ -11149,7 +11155,7 @@ public final class HologramCreatorScreen extends Screen {
 
     private EditBox tlEnsureBox() {
         if (this.tlBox == null) {
-            this.tlBox = new PlainEditBox(this.font, 0, 0, 60, 10, Component.literal("timeline value"));
+            this.tlBox = new PlainEditBox(this.font, 0, 0, 60, 10, Component.literal("timeline value")).setShadowless(true);
             this.tlBox.setBordered(false);
             this.tlBox.setMaxLength(12);
             this.tlBox.setTextColor(TEXT);

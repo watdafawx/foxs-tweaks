@@ -1,5 +1,7 @@
 package dev.watdafawx.foxstweaks.client;
 
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
@@ -11,7 +13,12 @@ import net.minecraft.client.gui.screens.Screen;
  * once this screen is removed and nothing else took its place, the editor it came from is put back. The
  * editor is the same instance, so its layers, undo history and studio camera are all still there.
  */
-public final class HologramChatScreen extends ChatScreen {
+public final class HologramChatScreen extends ChatScreen implements KitScaled {
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return HologramEditorScale.editorBinding();
+    }
+
     private final Screen parent;
 
     public HologramChatScreen(String initial, Screen parent) {

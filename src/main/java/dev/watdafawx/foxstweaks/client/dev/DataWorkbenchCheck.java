@@ -1,5 +1,7 @@
 package dev.watdafawx.foxstweaks.client.dev;
 
+import io.github.watdafawx.foxui.KitScale;
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -906,7 +908,7 @@ public final class DataWorkbenchCheck {
         step(mc -> {
             shot("datawb-settings-scale2");
             var s = wb(mc);
-            dev.watdafawx.foxstweaks.client.kit.KitPopovers.keyPressed(s, GLFW.GLFW_KEY_ESCAPE, 0, 0);
+            FoxKit.POPOVERS.keyPressed(s, GLFW.GLFW_KEY_ESCAPE, 0, 0);
             check("Esc closes the panel, not the screen", !s.devSettingsOpen() && mc.screen == s, "open " + s.devSettingsOpen() + " screen " + mc.screen);
         });
         step(mc -> {
@@ -923,7 +925,7 @@ public final class DataWorkbenchCheck {
             check("auto layout fits", s.devLayoutProblems().isEmpty(), s.devLayoutProblems().toString());
             s.devSettings(false);
             DataWorkbenchPrefs.setGuiScale(2);
-            HologramEditorScale.apply();
+            KitScale.apply();
             mc.setScreen(null);
         });
         step(mc -> check("game scale back after closing", (int) mc.getWindow().getGuiScale() == 4, "scale " + mc.getWindow().getGuiScale()));
@@ -934,7 +936,7 @@ public final class DataWorkbenchCheck {
             check("reopened at its own scale 2", (int) mc.getWindow().getGuiScale() == 2, "scale " + mc.getWindow().getGuiScale());
             check("panel closed on reopen", !wb(mc).devSettingsOpen(), "open");
             DataWorkbenchPrefs.setGuiScale(0);
-            HologramEditorScale.apply();
+            KitScale.apply();
         });
         step(mc -> check("Game again follows 4", (int) mc.getWindow().getGuiScale() == 4, "scale " + mc.getWindow().getGuiScale()));
         frameSteps();

@@ -45,7 +45,7 @@ are refused with a status message; paste is sanitised and cut to 1024 with a war
 
 ### Editor (`TagBusEditorScreen`)
 
-- Own GUI scale via `HologramEditorScale` (`ownScale`/`target` know `TagBusEditorScreen`; Auto fits
+- Own GUI scale via `HologramEditorScale` (`tagBusBinding()`, returned by the screen's `scaleBinding()`; Auto fits
   520x330, `TAG_FIT_*`), pref in `config/foxstweaks-tagbus.properties` (`TagBusEditorPrefs`).
 - Text: a `MultilineTextField` subclass (`TagTextField`) for cursor/selection/wrap; the screen draws the text itself
   (colours per token, wavy underlines red = error / yellow = warning with a tooltip, matched parentheses,
