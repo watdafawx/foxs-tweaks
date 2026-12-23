@@ -474,6 +474,17 @@ public final class LargeToolboxCheck {
             check("container at its own scale 3, popover reopened", (int) mc.getWindow().getGuiScale() == 3 && menu.popover.isOpen(),
                     "scale=" + mc.getWindow().getGuiScale() + " open=" + menu.popover.isOpen());
             shot(mc, "toolbox-popover-light-glass-scale3.png");
+            // The held stack over the popover: the blank end of the "Theme" line, above the Dark button, where no tooltip opens.
+            var by = menu.devThemeButtons().get(1);
+            RealInput.move(by.getX() + by.getWidth() / 2.0, by.getY() - 8);
+        });
+        add(5, () -> {
+            var mc = Minecraft.getInstance();
+            var menu = FoxKit.POPOVERS.menu(mc.screen);
+            check("popover still open with the held stack over it",
+                    menu.popover.isOpen() && mc.player.containerMenu.getCarried().is(Items.TORCH),
+                    "open=" + menu.popover.isOpen() + " carried=" + mc.player.containerMenu.getCarried());
+            shot(mc, "toolbox-popover-held-stack.png");
             RealInput.press(3, 3);
         });
         // The release comes in a later tick, as a hand does it; the popover is closed by then.

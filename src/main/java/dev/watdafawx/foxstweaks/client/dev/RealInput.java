@@ -15,6 +15,21 @@ final class RealInput {
     private RealInput() {
     }
 
+    /** Puts the cursor there without a button, so the next frames draw the held stack and hovers at that point. */
+    static void move(double x, double y) {
+        var mc = Minecraft.getInstance();
+        var w = mc.getWindow();
+        try {
+            for (var at : new Object[][] {{"xpos", x * w.getScreenWidth() / w.getGuiScaledWidth()}, {"ypos", y * w.getScreenHeight() / w.getGuiScaledHeight()}}) {
+                var f = MouseHandler.class.getDeclaredField((String) at[0]);
+                f.setAccessible(true);
+                f.setDouble(mc.mouseHandler, (double) at[1]);
+            }
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     static void press(double x, double y) {
         button(x, y, 1);
     }
@@ -53,15 +68,7 @@ final class RealInput {
     private static void button(double x, double y, int action) {
         var mc = Minecraft.getInstance();
         var w = mc.getWindow();
-        try {
-            for (var at : new Object[][] {{"xpos", x * w.getScreenWidth() / w.getGuiScaledWidth()}, {"ypos", y * w.getScreenHeight() / w.getGuiScaledHeight()}}) {
-                var f = MouseHandler.class.getDeclaredField((String) at[0]);
-                f.setAccessible(true);
-                f.setDouble(mc.mouseHandler, (double) at[1]);
-            }
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException(e);
-        }
+        move(x, y);
         call(MouseHandler.class, mc.mouseHandler, "onPress", new Class<?>[] {long.class, int.class, int.class, int.class}, w.getWindow(), 0, action, 0);
     }
 

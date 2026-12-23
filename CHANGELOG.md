@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Fox UI 1.3.0.** The display cog, its popover, the glass switch and per-screen GUI scale now come from the shared library. Saved theme, glass and per-screen scales carry over. In the cog menu, Frosted Glass is a switch above the scale slider, the menu has no drop shadow, and the cog's tooltip hides while the menu is open.
+- **Fox UI 1.3.1.** A stack held on the cursor now draws above an open popover; before, the popover hid its icon and left only the count. The display cog, its popover, the glass switch and per-screen GUI scale now come from the shared library. Saved theme, glass and per-screen scales carry over. In the cog menu, Frosted Glass is a switch above the scale slider, the menu has no drop shadow, and the cog's tooltip hides while the menu is open.
 - **"Did you mean" shows on every search box that offers it**, including boxes with the mod's own look, where Tab already took the correction but the line was missing. The line has a dark backing, so it stays readable over light panels and other buttons.
 - Developer-only: dev checks click through the cog menu on every previewed screen (theme, glass, scale, reopen), a popover over the Large Toolbox while carrying an item, and the "Did you mean" line on four kinds of box.
 
