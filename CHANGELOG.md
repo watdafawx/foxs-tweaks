@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.149.0
+
+- **Frosted Glass looks like AE2 now** (Fox UI 1.4.0): the same raised buttons, sunken fields, slots and light-blue selection as the solid theme, with see-through surfaces. With an AE2 resource pack active it takes the pack's colours.
+
 ## 1.148.0
 
 - **Fox UI 1.3.1.** A stack held on the cursor now draws above an open popover; before, the popover hid its icon and left only the count. The display cog, its popover, the glass switch and per-screen GUI scale now come from the shared library. Saved theme, glass and per-screen scales carry over. In the cog menu, Frosted Glass is a switch above the scale slider, the menu has no drop shadow, and the cog's tooltip hides while the menu is open.
