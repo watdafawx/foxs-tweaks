@@ -1,9 +1,10 @@
 package dev.watdafawx.foxstweaks.ae2variant.client;
 
 import appeng.api.config.ActionItems;
+import appeng.api.stacks.AEKeyType;
+import appeng.api.stacks.AmountFormat;
 import appeng.client.gui.AEBaseScreen;
 import appeng.client.gui.Icon;
-import appeng.client.gui.style.BackgroundGenerator;
 import appeng.client.gui.style.PaletteColor;
 import appeng.client.gui.style.ScreenStyle;
 import appeng.client.gui.widgets.ActionButton;
@@ -22,6 +23,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
@@ -122,53 +124,181 @@ public class VariantCrafterScreen extends AEBaseScreen<VariantCrafterMenu> {
         clearButton.setVisibility(menu.getFilterMode() == VariantRegistry.FilterMode.FAMILY_FILTER);
     }
 
-    /** Activity panel, to the right of the window and clear of the sidebar buttons other mods put there. */
-    private static final int PANEL_GAP = 24;
-    private static final int PANEL_WIDTH = 100;
-    private static final int PANEL_HEIGHT = 144;
+    /**
+     * Activity panel, built from AE2's crafting CPU list (same texture, cells and offsets), so it matches the
+     * Crafting Status screen under any resource pack. Sits right of the window, clear of the sidebar buttons
+     * other mods put there.
+     */
+    private static final int PANEL_GAP = 12;
+    private static final int PANEL_WIDTH = 94;
+    private static final int PANEL_HEIGHT = 164;
+    private static final int CELL_X = 9;
+    private static final int CELL_Y = 19;
+    private static final int CELL_WIDTH = 67;
+    private static final int CELL_HEIGHT = 22;
+    private static final int CELL_PITCH = 23;
+    /** The sixth cell of the texture holds the totals. */
+    private static final int ROWS = 5;
+    private static final float SMALL = 0.666f;
+    private static final ResourceLocation SCROLLER = ResourceLocation.fromNamespaceAndPath("ae2", "big_scroller");
+    private static final ResourceLocation SCROLLER_DISABLED =
+            ResourceLocation.fromNamespaceAndPath("ae2", "big_scroller_disabled");
+
+    private static final ResourceLocation CPU_SELECTOR_TEX =
+            ResourceLocation.fromNamespaceAndPath("ae2", "textures/guis/cpu_selector.png");
+    /** Columns of the texture's left edge, in the order that mirrors it onto the right. */
+    private static final int[] RIGHT_EDGE = {2, 2, 2, 1, 0};
+
+    private int scroll;
+
+    private record Craft(ItemStack item, long amount, boolean active) {
+    }
+
+    private List<Craft> crafts() {
+        var list = new ArrayList<Craft>();
+        if (menu.recentCrafts.isEmpty()) return list;
+        for (String entry : menu.recentCrafts.split(";")) {
+            String[] parts = entry.split("\\*");
+            var item = BuiltInRegistries.ITEM.get(ResourceLocation.parse(parts[0]));
+            list.add(new Craft(new ItemStack(item), Long.parseLong(parts[1]), "1".equals(parts[2])));
+        }
+        return list;
+    }
+
+    private int panelX() {
+        return leftPos + imageWidth + PANEL_GAP;
+    }
 
     private boolean panelFits() {
-        return leftPos + imageWidth + PANEL_GAP + PANEL_WIDTH <= width;
+        return panelX() + PANEL_WIDTH <= width;
+    }
+
+    private boolean overPanel(double mouseX, double mouseY) {
+        return panelFits() && mouseX >= panelX() && mouseX < panelX() + PANEL_WIDTH
+                && mouseY >= topPos && mouseY < topPos + PANEL_HEIGHT;
     }
 
     @Override
     public List<Rect2i> getExclusionZones() {
         var zones = new ArrayList<>(super.getExclusionZones());
         if (panelFits()) {
-            zones.add(new Rect2i(leftPos + imageWidth + PANEL_GAP, topPos, PANEL_WIDTH, PANEL_HEIGHT));
+            zones.add(new Rect2i(panelX(), topPos, PANEL_WIDTH, PANEL_HEIGHT));
         }
         return zones;
     }
 
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (overPanel(mouseX, mouseY)) {
+            scroll = Mth.clamp(scroll - (int) Math.signum(scrollY), 0, Math.max(0, crafts().size() - ROWS));
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
     private void drawActivity(GuiGraphics guiGraphics, int x, int y) {
-        BackgroundGenerator.draw(PANEL_WIDTH, PANEL_HEIGHT, guiGraphics, x, y);
+        style.getImage("activityPanel").dest(x, y).blit(guiGraphics);
+        // AE2 merges its CPU list into the window on the right, so the texture stops short with no border there.
+        for (int i = 0; i < RIGHT_EDGE.length; i++) {
+            guiGraphics.blit(CPU_SELECTOR_TEX, x + PANEL_WIDTH - RIGHT_EDGE.length + i, y, RIGHT_EDGE[i], 0, 1,
+                    PANEL_HEIGHT);
+        }
         int text = style.getColor(PaletteColor.DEFAULT_TEXT_COLOR).toARGB();
         int muted = style.getColor(PaletteColor.MUTED_TEXT_COLOR).toARGB();
 
-        guiGraphics.drawString(font, activity("title"), x + 8, y + 7, text, false);
         boolean online = menu.status == VariantCrafterBlockEntity.STATUS_ONLINE;
-        String status = switch (menu.status) {
+        guiGraphics.drawString(font, online ? activity("title") : activity(statusKey()),
+                x + 8, y + 7, online ? text : 0xFFD04040, false);
+
+        var crafts = crafts();
+        int hidden = Math.max(0, crafts.size() - ROWS);
+        scroll = Math.min(scroll, hidden);
+        for (int row = 0; row < Math.min(ROWS, crafts.size()); row++) {
+            drawCraft(guiGraphics, crafts.get(scroll + row), x + CELL_X, y + CELL_Y + row * CELL_PITCH, text);
+        }
+        if (crafts.isEmpty()) {
+            drawSmall(guiGraphics, activity("none"), x + CELL_X + 3, y + CELL_Y + 8, muted);
+        }
+
+        int totals = y + CELL_Y + ROWS * CELL_PITCH;
+        drawSmall(guiGraphics, activity("crafted", format(menu.totalCrafted)), x + CELL_X + 3, totals + 4, text);
+        drawSmall(guiGraphics, activity("waiting", format(menu.waitingCount)), x + CELL_X + 3, totals + 13,
+                menu.waitingCount > 0 ? 0xFFD04040 : muted);
+
+        // 12 x 15 handle running down the texture's track.
+        int travel = CELL_PITCH * 6 - 15 - 1;
+        int handle = hidden == 0 ? 0 : travel * scroll / hidden;
+        guiGraphics.blitSprite(hidden == 0 ? SCROLLER_DISABLED : SCROLLER, x + 77, y + CELL_Y + handle, 12, 15);
+    }
+
+    private void drawCraft(GuiGraphics guiGraphics, Craft craft, int x, int y, int color) {
+        style.getImage(craft.active() ? "activityCellSelected" : "activityCell").dest(x, y).blit(guiGraphics);
+
+        // The selected cell is light blue in every theme, where a dark theme's pale text disappears.
+        if (craft.active()) color = 0xFF1D2330;
+
+        String name = craft.item().getHoverName().getString();
+        int room = (int) ((CELL_WIDTH - 5) / SMALL);
+        if (font.width(name) > room) {
+            name = font.plainSubstrByWidth(name, room - font.width("...")) + "...";
+        }
+        drawSmall(guiGraphics, Component.literal(name), x + 3, y + 2, color);
+        Icon.CRAFT_HAMMER.getBlitter().dest(x + 2, y + 9, 11, 11).blit(guiGraphics);
+        drawSmall(guiGraphics, Component.literal(format(craft.amount())), x + 15, y + 13, color);
+
+        var pose = guiGraphics.pose();
+        pose.pushPose();
+        pose.translate(x + 53, y + 9, 0);
+        pose.scale(SMALL, SMALL, 1);
+        guiGraphics.renderItem(craft.item(), 0, 0);
+        pose.popPose();
+
+        if (craft.active()) {
+            guiGraphics.fill(x + 1, y + CELL_HEIGHT - 2, x + CELL_WIDTH - 1, y + CELL_HEIGHT - 1, 0xFF7DA9D2);
+        }
+    }
+
+    private void drawSmall(GuiGraphics guiGraphics, Component line, int x, int y, int color) {
+        var pose = guiGraphics.pose();
+        pose.pushPose();
+        pose.translate(x, y, 0);
+        pose.scale(SMALL, SMALL, 1);
+        guiGraphics.drawString(font, line, 0, 0, color, false);
+        pose.popPose();
+    }
+
+    @Override
+    protected void renderTooltip(GuiGraphics guiGraphics, int x, int y) {
+        super.renderTooltip(guiGraphics, x, y);
+        if (!overPanel(x, y)) return;
+
+        int row = (y - topPos - CELL_Y) / CELL_PITCH;
+        var crafts = crafts();
+        List<Component> lines = new ArrayList<>();
+        if (y >= topPos + CELL_Y && row < ROWS && scroll + row < crafts.size() && x < panelX() + CELL_X + CELL_WIDTH) {
+            var craft = crafts.get(scroll + row);
+            lines.add(craft.item().getHoverName());
+            lines.add(activity("crafted", craft.amount()).copy().withStyle(ChatFormatting.GRAY));
+            if (craft.active()) lines.add(activity("now").copy().withStyle(ChatFormatting.AQUA));
+        } else {
+            lines.add(activity(statusKey()));
+            lines.add(activity("crafted", menu.totalCrafted).copy().withStyle(ChatFormatting.GRAY));
+            lines.add(activity("waiting", menu.waitingCount).copy().withStyle(ChatFormatting.GRAY));
+        }
+        guiGraphics.renderComponentTooltip(font, lines, x, y);
+    }
+
+    private String statusKey() {
+        return switch (menu.status) {
             case VariantCrafterBlockEntity.STATUS_NO_POWER -> "no_power";
             case VariantCrafterBlockEntity.STATUS_NO_CHANNEL -> "no_channel";
             case VariantCrafterBlockEntity.STATUS_STORAGE_FULL -> "storage_full";
             default -> "online";
         };
-        guiGraphics.drawString(font, activity(status), x + 8, y + 19, online ? 0xFF2E9E57 : 0xFFD04040, false);
-        guiGraphics.drawString(font, activity("waiting", menu.waitingCount), x + 8, y + 30, muted, false);
-        guiGraphics.drawString(font, activity("crafted", menu.totalCrafted), x + 8, y + 41, muted, false);
+    }
 
-        if (menu.recentCrafts.isEmpty()) {
-            guiGraphics.drawString(font, activity("none"), x + 8, y + 56, muted, false);
-            return;
-        }
-        int row = y + 52;
-        for (String entry : menu.recentCrafts.split(";")) {
-            int split = entry.lastIndexOf('*');
-            var item = BuiltInRegistries.ITEM.get(ResourceLocation.parse(entry.substring(0, split)));
-            guiGraphics.renderItem(new ItemStack(item), x + 8, row);
-            guiGraphics.drawString(font, "x" + entry.substring(split + 1), x + 28, row + 4, text, false);
-            row += 17;
-        }
+    private static String format(long amount) {
+        return AEKeyType.items().formatAmount(amount, AmountFormat.SLOT);
     }
 
     private static Component activity(String key, Object... args) {

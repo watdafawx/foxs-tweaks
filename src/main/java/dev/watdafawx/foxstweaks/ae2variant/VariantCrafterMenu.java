@@ -47,7 +47,7 @@ public class VariantCrafterMenu extends AEBaseMenu {
     public long waitingCount = 0L;
     @GuiSync(12)
     public long totalCrafted = 0L;
-    /** "item id*count" entries joined by ';', newest first. */
+    /** "item id*count*crafting(0/1)" entries joined by ';', newest first. */
     @GuiSync(13)
     public String recentCrafts = "";
 
@@ -78,7 +78,7 @@ public class VariantCrafterMenu extends AEBaseMenu {
             waitingCount = host.getWaitingCount();
             totalCrafted = host.getTotalCrafted();
             recentCrafts = host.getRecentCrafts().stream()
-                    .map(stack -> stack.what().getId() + "*" + stack.amount())
+                    .map(stack -> stack.what().getId() + "*" + stack.amount() + "*" + (host.isCrafting(stack.what()) ? 1 : 0))
                     .collect(Collectors.joining(";"));
             Level lvl = host.getLevel();
             if (lvl != null) {

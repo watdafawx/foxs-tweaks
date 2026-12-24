@@ -8,6 +8,26 @@
     "texture": "guis/storagebus.png",
     "srcRect": [0, 0, 176, 253]
   },
+  "images": {
+    "activityPanel": {
+      "texture": "guis/cpu_selector.png",
+      "textureWidth": 256,
+      "textureHeight": 256,
+      "srcRect": [0, 0, 94, 164]
+    },
+    "activityCell": {
+      "texture": "guis/cpu_selector.png",
+      "textureWidth": 256,
+      "textureHeight": 256,
+      "srcRect": [100, 0, 67, 22]
+    },
+    "activityCellSelected": {
+      "texture": "guis/cpu_selector.png",
+      "textureWidth": 256,
+      "textureHeight": 256,
+      "srcRect": [100, 22, 67, 22]
+    }
+  },
   "slots": {
     "CONFIG": {
       "left": 8,

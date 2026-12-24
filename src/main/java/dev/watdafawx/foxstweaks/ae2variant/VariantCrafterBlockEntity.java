@@ -39,9 +39,11 @@ import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -79,10 +81,13 @@ public class VariantCrafterBlockEntity extends AENetworkedBlockEntity
     public static final int STATUS_NO_POWER = 1;
     public static final int STATUS_NO_CHANNEL = 2;
     public static final int STATUS_STORAGE_FULL = 3;
-    private static final int RECENT_CRAFTS = 5;
+    private static final int RECENT_CRAFTS = 24;
+    /** An output counts as being crafted for this many ticks after its last push. */
+    private static final int ACTIVE_TICKS = 20;
 
     /** Activity shown in the GUI, newest first. Since load only; not saved. */
     private final List<GenericStack> recentCrafts = new ArrayList<>();
+    private final Map<AEKey, Long> craftedAt = new HashMap<>();
     private long totalCrafted = 0L;
     private boolean storageFull = false;
 
@@ -299,7 +304,13 @@ public class VariantCrafterBlockEntity extends AENetworkedBlockEntity
         return recentCrafts;
     }
 
+    public boolean isCrafting(AEKey key) {
+        Long at = craftedAt.get(key);
+        return at != null && level != null && level.getGameTime() - at < ACTIVE_TICKS;
+    }
+
     private void recordCraft(GenericStack out) {
+        if (level != null) craftedAt.put(out.what(), level.getGameTime());
         totalCrafted += out.amount();
         long amount = out.amount();
         for (int i = 0; i < recentCrafts.size(); i++) {
@@ -309,7 +320,7 @@ public class VariantCrafterBlockEntity extends AENetworkedBlockEntity
             }
         }
         recentCrafts.add(0, new GenericStack(out.what(), amount));
-        if (recentCrafts.size() > RECENT_CRAFTS) recentCrafts.remove(RECENT_CRAFTS);
+        if (recentCrafts.size() > RECENT_CRAFTS) craftedAt.remove(recentCrafts.remove(RECENT_CRAFTS).what());
     }
 
     /** Splits the grid: plain slots give items (their families), mod slots give mod ids (all families). */

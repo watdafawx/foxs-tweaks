@@ -424,6 +424,11 @@ public final class VariantCrafterCheck {
             snap("variant-02-gui-filter.png");
         });
 
+        // Fill the activity list: a few outputs pushed earlier, one just now (the highlighted cell).
+        add(5, () -> onServer(p -> pushSome(p, 0, 7)));
+        add(40, () -> onServer(p -> pushSome(p, 7, 8)));
+        add(8, () -> snap("variant-02b-gui-activity.png"));
+
         // Switch to In-Stock mode and screenshot
         add(15, () -> {
             if (Minecraft.getInstance().screen instanceof VariantCrafterScreen screen) {
@@ -505,6 +510,17 @@ public final class VariantCrafterCheck {
 
         // 8. Write report and exit cleanly.
         add(10, VariantCrafterCheck::finish);
+    }
+
+    /** Calls the crafter directly (no inputs consumed): only there to give the screenshot something to list. */
+    private static Object pushSome(ServerPlayer player, int from, int to) {
+        var be = (VariantCrafterBlockEntity) player.serverLevel().getBlockEntity(CRAFTER_POS);
+        if (be == null) return null;
+        var patterns = be.getAvailablePatterns();
+        for (int i = from; i < Math.min(to, patterns.size()); i++) {
+            be.pushPattern(patterns.get(i * 37 % patterns.size()), null);
+        }
+        return null;
     }
 
     private static ServerLevel level(ServerPlayer player) {

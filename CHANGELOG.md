@@ -1,10 +1,13 @@
 # Changelog
 
+## 1.150.1
+
+- **Activity panel** beside the ME Variant Crafter screen, styled like AE2's crafting CPU list: recent outputs with their counts (the one being crafted is highlighted, scroll for up to 24), the total crafted since loading, items waiting to enter storage, and a red heading for no power, no channel or storage full.
+
 ## 1.150.0
 
 - **ME Variant Crafter: large autocrafting jobs no longer stall.** A job stopped at "Scheduled" for good as soon as the variants in ME storage changed, or in In-Stock mode when it took the last of the stock.
 - **ME Variant Crafter jobs survive a restart or chunk reload.** AE2 could not read the saved patterns back.
-- **Activity panel** beside the ME Variant Crafter screen: online, no power, no channel or storage full; items waiting to enter storage; how much it has crafted since loading; and the last five outputs.
 - Jobs already stuck need cancelling and ordering again.
 
 ## 1.149.0

@@ -270,6 +270,7 @@
   "gui.foxstweaks.variant_crafter.activity.storage_full": "Storage full",
   "gui.foxstweaks.variant_crafter.activity.waiting": "Waiting: %s",
   "gui.foxstweaks.variant_crafter.activity.crafted": "Crafted: %s",
+  "gui.foxstweaks.variant_crafter.activity.now": "Crafting now",
   "gui.foxstweaks.variant_crafter.activity.none": "No crafts yet",
   "gui.foxstweaks.variant_crafter.mode.title": "Variant Filter Mode",
   "gui.foxstweaks.variant_crafter.mode.family_filter": "Family Filter: only expose variants of blocks placed in the grid",
