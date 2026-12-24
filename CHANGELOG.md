@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.150.3
+
+- **ME Variant Crafter animation:** the diamond-shaped finish is now a basket weave.
+
 ## 1.150.2
 
 - **New animated ME Variant Crafter texture:** a laser recarves one block through six finishes, inside AE2's own frame, so AE2 Darkmode restyles it too.
