@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.150.2
+
+- **New animated ME Variant Crafter texture:** a laser recarves one block through six finishes, inside AE2's own frame, so AE2 Darkmode restyles it too.
+
 ## 1.150.1
 
 - **Activity panel** beside the ME Variant Crafter screen, styled like AE2's crafting CPU list: recent outputs with their counts (the one being crafted is highlighted, scroll for up to 24), the total crafted since loading, items waiting to enter storage, and a red heading for no power, no channel or storage full.
