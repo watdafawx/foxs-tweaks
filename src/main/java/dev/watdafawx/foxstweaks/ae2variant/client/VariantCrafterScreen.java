@@ -3,12 +3,15 @@ package dev.watdafawx.foxstweaks.ae2variant.client;
 import appeng.api.config.ActionItems;
 import appeng.client.gui.AEBaseScreen;
 import appeng.client.gui.Icon;
+import appeng.client.gui.style.BackgroundGenerator;
 import appeng.client.gui.style.PaletteColor;
 import appeng.client.gui.style.ScreenStyle;
 import appeng.client.gui.widgets.ActionButton;
 import appeng.client.gui.widgets.IconButton;
 import appeng.menu.SlotSemantics;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.renderer.Rect2i;
+import dev.watdafawx.foxstweaks.ae2variant.VariantCrafterBlockEntity;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import dev.watdafawx.foxstweaks.ae2variant.VariantCrafterMenu;
@@ -119,9 +122,65 @@ public class VariantCrafterScreen extends AEBaseScreen<VariantCrafterMenu> {
         clearButton.setVisibility(menu.getFilterMode() == VariantRegistry.FilterMode.FAMILY_FILTER);
     }
 
+    /** Activity panel, to the right of the window and clear of the sidebar buttons other mods put there. */
+    private static final int PANEL_GAP = 24;
+    private static final int PANEL_WIDTH = 100;
+    private static final int PANEL_HEIGHT = 144;
+
+    private boolean panelFits() {
+        return leftPos + imageWidth + PANEL_GAP + PANEL_WIDTH <= width;
+    }
+
+    @Override
+    public List<Rect2i> getExclusionZones() {
+        var zones = new ArrayList<>(super.getExclusionZones());
+        if (panelFits()) {
+            zones.add(new Rect2i(leftPos + imageWidth + PANEL_GAP, topPos, PANEL_WIDTH, PANEL_HEIGHT));
+        }
+        return zones;
+    }
+
+    private void drawActivity(GuiGraphics guiGraphics, int x, int y) {
+        BackgroundGenerator.draw(PANEL_WIDTH, PANEL_HEIGHT, guiGraphics, x, y);
+        int text = style.getColor(PaletteColor.DEFAULT_TEXT_COLOR).toARGB();
+        int muted = style.getColor(PaletteColor.MUTED_TEXT_COLOR).toARGB();
+
+        guiGraphics.drawString(font, activity("title"), x + 8, y + 7, text, false);
+        boolean online = menu.status == VariantCrafterBlockEntity.STATUS_ONLINE;
+        String status = switch (menu.status) {
+            case VariantCrafterBlockEntity.STATUS_NO_POWER -> "no_power";
+            case VariantCrafterBlockEntity.STATUS_NO_CHANNEL -> "no_channel";
+            case VariantCrafterBlockEntity.STATUS_STORAGE_FULL -> "storage_full";
+            default -> "online";
+        };
+        guiGraphics.drawString(font, activity(status), x + 8, y + 19, online ? 0xFF2E9E57 : 0xFFD04040, false);
+        guiGraphics.drawString(font, activity("waiting", menu.waitingCount), x + 8, y + 30, muted, false);
+        guiGraphics.drawString(font, activity("crafted", menu.totalCrafted), x + 8, y + 41, muted, false);
+
+        if (menu.recentCrafts.isEmpty()) {
+            guiGraphics.drawString(font, activity("none"), x + 8, y + 56, muted, false);
+            return;
+        }
+        int row = y + 52;
+        for (String entry : menu.recentCrafts.split(";")) {
+            int split = entry.lastIndexOf('*');
+            var item = BuiltInRegistries.ITEM.get(ResourceLocation.parse(entry.substring(0, split)));
+            guiGraphics.renderItem(new ItemStack(item), x + 8, row);
+            guiGraphics.drawString(font, "x" + entry.substring(split + 1), x + 28, row + 4, text, false);
+            row += 17;
+        }
+    }
+
+    private static Component activity(String key, Object... args) {
+        return Component.translatable("gui.foxstweaks.variant_crafter.activity." + key, args);
+    }
+
     @Override
     public void drawBG(GuiGraphics guiGraphics, int offsetX, int offsetY, int mouseX, int mouseY, float partialTicks) {
         super.drawBG(guiGraphics, offsetX, offsetY, mouseX, mouseY, partialTicks);
+        if (panelFits()) {
+            drawActivity(guiGraphics, offsetX + imageWidth + PANEL_GAP, offsetY);
+        }
         // storagebus.png only bakes slot boxes for the top 2 rows (AE2 draws rows 3-7 only with Capacity Cards).
         // Repeat the exact 9-slot row strip from the active storagebus.png so all 63 slots match AE2 / Darkmode.
         for (int row = 2; row < 7; row++) {

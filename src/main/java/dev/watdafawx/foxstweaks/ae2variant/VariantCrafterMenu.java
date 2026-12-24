@@ -7,6 +7,8 @@ import appeng.menu.slot.FakeSlot;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.level.Level;
 
+import java.util.stream.Collectors;
+
 /**
  * AE2 menu for the ME Variant Crafter. Exposes 63 fake config slots (matching AE2's Storage Bus
  * layout), live synced mode/source/pattern counters, and client-to-server button actions.
@@ -39,6 +41,15 @@ public class VariantCrafterMenu extends AEBaseMenu {
     public int betterBlockzCount = 0;
     @GuiSync(9)
     public long modSlotMask = 0L;
+    @GuiSync(10)
+    public int status = VariantCrafterBlockEntity.STATUS_ONLINE;
+    @GuiSync(11)
+    public long waitingCount = 0L;
+    @GuiSync(12)
+    public long totalCrafted = 0L;
+    /** "item id*count" entries joined by ';', newest first. */
+    @GuiSync(13)
+    public String recentCrafts = "";
 
     public VariantCrafterMenu(int id, Inventory playerInventory, VariantCrafterBlockEntity host) {
         super(Ae2VariantIntegration.MENU_TYPE.get(), id, playerInventory, host);
@@ -63,6 +74,12 @@ public class VariantCrafterMenu extends AEBaseMenu {
             enabledSources = host.getEnabledSources();
             modSlotMask = host.getModSlotMask();
             activePatternCount = host.getActivePatternCount();
+            status = host.getStatus();
+            waitingCount = host.getWaitingCount();
+            totalCrafted = host.getTotalCrafted();
+            recentCrafts = host.getRecentCrafts().stream()
+                    .map(stack -> stack.what().getId() + "*" + stack.amount())
+                    .collect(Collectors.joining(";"));
             Level lvl = host.getLevel();
             if (lvl != null) {
                 chippedCount = VariantRegistry.getSourceCount(lvl, VariantSource.CHIPPED);

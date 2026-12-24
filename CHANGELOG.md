@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.150.0
+
+- **ME Variant Crafter: large autocrafting jobs no longer stall.** A job stopped at "Scheduled" for good as soon as the variants in ME storage changed, or in In-Stock mode when it took the last of the stock.
+- **ME Variant Crafter jobs survive a restart or chunk reload.** AE2 could not read the saved patterns back.
+- **Activity panel** beside the ME Variant Crafter screen: online, no power, no channel or storage full; items waiting to enter storage; how much it has crafted since loading; and the last five outputs.
+- Jobs already stuck need cancelling and ordering again.
+
 ## 1.149.0
 
 - **Frosted Glass looks like AE2 now** (Fox UI 1.4.0): the same raised buttons, sunken fields, slots and light-blue selection as the solid theme, with see-through surfaces. With an AE2 resource pack active it takes the pack's colours.

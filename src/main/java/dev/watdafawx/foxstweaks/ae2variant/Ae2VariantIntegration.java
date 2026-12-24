@@ -1,6 +1,7 @@
 package dev.watdafawx.foxstweaks.ae2variant;
 
 import appeng.api.AECapabilities;
+import appeng.api.crafting.PatternDetailsHelper;
 import appeng.block.AEBaseBlockItem;
 import appeng.menu.implementations.MenuTypeBuilder;
 import dev.watdafawx.foxstweaks.FoxsTweaks;
@@ -78,11 +79,10 @@ public final class Ae2VariantIntegration {
     }
 
     private static void onCommonSetup(FMLCommonSetupEvent event) {
-        event.enqueueWork(() -> BLOCK.get().setBlockEntity(
-                VariantCrafterBlockEntity.class,
-                BLOCK_ENTITY.get(),
-                null,
-                null));
+        event.enqueueWork(() -> {
+            BLOCK.get().setBlockEntity(VariantCrafterBlockEntity.class, BLOCK_ENTITY.get(), null, null);
+            PatternDetailsHelper.registerDecoder(new VariantPatternDetails.Decoder());
+        });
     }
 
     private static void onRegisterCapabilities(RegisterCapabilitiesEvent event) {

@@ -1,6 +1,7 @@
 package dev.watdafawx.foxstweaks.ae2variant.client.dev;
 
 import appeng.api.config.Actionable;
+import appeng.api.crafting.PatternDetailsHelper;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.crafting.CalculationStrategy;
 import appeng.api.networking.crafting.ICraftingPlan;
@@ -86,6 +87,12 @@ public final class VariantCrafterCheck {
     // from any member.
     private static final String BBZ_STOCK = "betterblockz:ambercore_blockz_7";
     private static final String BBZ_FILTER = "betterblockz:ambercore_blockz_5";
+
+    private static final String BBZ_SIBLING = "betterblockz:ambercore_blockz_3";
+    private static final int LONG_JOB = 256;
+    private static Future<ICraftingPlan> longPlan;
+    private static long lastStock;
+    private static long stockedBefore;
 
     private record Step(int waitTicks, Runnable run) {
     }
@@ -299,6 +306,107 @@ public final class VariantCrafterCheck {
             return null;
         }));
 
+        // 5b. A long job must survive a stock change halfway (patterns are rebuilt under it), and its saved
+        // pattern must decode again, which is how AE2 restores a job after a restart or chunk reload.
+        add(5, () -> onServer(p -> {
+            ServerLevel level = p.serverLevel();
+            VariantCrafterBlockEntity be = (VariantCrafterBlockEntity) level.getBlockEntity(CRAFTER_POS);
+            Item target = findItem(BBZ_FILTER);
+            if (be == null || be.getMainNode().getGrid() == null || target == null) return null;
+            AEItemKey key = AEItemKey.of(target);
+
+            for (var pattern : be.getAvailablePatterns()) {
+                if (!pattern.getOutputs().get(0).what().equals(key)) continue;
+                var decoded = PatternDetailsHelper.decodePattern(pattern.getDefinition(), level);
+                check("saved pattern decodes back to the same pattern", pattern.equals(decoded), "decoded=" + decoded);
+            }
+
+            longPlan = be.getMainNode().getGrid().getCraftingService().beginCraftingCalculation(
+                    level, () -> IActionSource.ofPlayer(p, be), key, LONG_JOB, CalculationStrategy.REPORT_MISSING_ITEMS);
+            return null;
+        }));
+        add(40, () -> onServer(p -> {
+            VariantCrafterBlockEntity be = (VariantCrafterBlockEntity) p.serverLevel().getBlockEntity(CRAFTER_POS);
+            if (be == null || longPlan == null) return null;
+            try {
+                var submit = be.getMainNode().getGrid().getCraftingService().submitJob(
+                        longPlan.get(2, TimeUnit.SECONDS), null, null, false, IActionSource.ofPlayer(p));
+                check("long job submitted", submit.successful(), "error=" + submit.errorCode());
+            } catch (Exception ex) {
+                check("long job submitted", false, ex.toString());
+            }
+            return null;
+        }));
+        add(20, () -> onServer(p -> {
+            VariantCrafterBlockEntity be = (VariantCrafterBlockEntity) p.serverLevel().getBlockEntity(CRAFTER_POS);
+            Item sibling = findItem(BBZ_SIBLING);
+            if (be == null || sibling == null) return null;
+            var grid = be.getMainNode().getGrid();
+            check("long job still running when stock changes",
+                    grid.getCraftingService().getCpus().stream().anyMatch(cpu -> cpu.isBusy()), "already done");
+            grid.getStorageService().getInventory()
+                    .insert(AEItemKey.of(sibling), 1, Actionable.MODULATE, IActionSource.ofPlayer(p));
+            return null;
+        }));
+        add(900, () -> onServer(p -> {
+            VariantCrafterBlockEntity be = (VariantCrafterBlockEntity) p.serverLevel().getBlockEntity(CRAFTER_POS);
+            Item target = findItem(BBZ_FILTER);
+            if (be == null || target == null) return null;
+            var grid = be.getMainNode().getGrid();
+            long stored = grid.getStorageService().getCachedInventory().get(AEItemKey.of(target));
+            check("long job finishes after stock changes", stored == 16 + LONG_JOB,
+                    "stored=" + stored + " expected=" + (16 + LONG_JOB));
+            grid.getCraftingService().getCpus().forEach(cpu -> cpu.cancelJob());
+            return null;
+        }));
+
+        // 5c. In-Stock mode: a job that takes the last of the stock must keep its own pattern.
+        add(5, () -> onServer(p -> {
+            VariantCrafterBlockEntity be = (VariantCrafterBlockEntity) p.serverLevel().getBlockEntity(CRAFTER_POS);
+            if (be == null) return null;
+            be.setFilterMode(VariantRegistry.FilterMode.IN_STOCK);
+            return null;
+        }));
+        add(40, () -> onServer(p -> {
+            VariantCrafterBlockEntity be = (VariantCrafterBlockEntity) p.serverLevel().getBlockEntity(CRAFTER_POS);
+            if (be == null) return null;
+            var grid = be.getMainNode().getGrid();
+            var cached = grid.getStorageService().getCachedInventory();
+            stockedBefore = cached.get(AEItemKey.of(findItem(BBZ_FILTER)));
+            lastStock = cached.get(AEItemKey.of(findItem(BBZ_STOCK))) + cached.get(AEItemKey.of(findItem(BBZ_SIBLING)));
+            longPlan = grid.getCraftingService().beginCraftingCalculation(level(p), () -> IActionSource.ofPlayer(p, be),
+                    AEItemKey.of(findItem(BBZ_FILTER)), lastStock, CalculationStrategy.REPORT_MISSING_ITEMS);
+            return null;
+        }));
+        add(40, () -> onServer(p -> {
+            VariantCrafterBlockEntity be = (VariantCrafterBlockEntity) p.serverLevel().getBlockEntity(CRAFTER_POS);
+            if (be == null || longPlan == null) return null;
+            try {
+                var submit = be.getMainNode().getGrid().getCraftingService().submitJob(
+                        longPlan.get(2, TimeUnit.SECONDS), null, null, false, IActionSource.ofPlayer(p));
+                check("In-Stock job for all " + lastStock + " stocked submitted", submit.successful(),
+                        "error=" + submit.errorCode());
+            } catch (Exception ex) {
+                check("In-Stock job submitted", false, ex.toString());
+            }
+            return null;
+        }));
+        add(900, () -> onServer(p -> {
+            VariantCrafterBlockEntity be = (VariantCrafterBlockEntity) p.serverLevel().getBlockEntity(CRAFTER_POS);
+            if (be == null) return null;
+            var grid = be.getMainNode().getGrid();
+            long stored = grid.getStorageService().getCachedInventory().get(AEItemKey.of(findItem(BBZ_FILTER)));
+            check("In-Stock job finishes after taking the last stock", stored == stockedBefore + lastStock,
+                    "stored=" + stored + " expected=" + (stockedBefore + lastStock));
+            check("activity counts every craft", be.getTotalCrafted() == 16 + LONG_JOB + lastStock,
+                    "crafted=" + be.getTotalCrafted());
+            check("activity lists the recent output", !be.getRecentCrafts().isEmpty()
+                    && be.getStatus() == VariantCrafterBlockEntity.STATUS_ONLINE, "status=" + be.getStatus());
+            grid.getCraftingService().getCpus().forEach(cpu -> cpu.cancelJob());
+            be.setFilterMode(VariantRegistry.FilterMode.FAMILY_FILTER);
+            return null;
+        }));
+
         // 6. Open the real AE2-styled ME Variant Crafter screen & capture screenshots of all 3 modes!
         add(10, () -> onServer(p -> {
             VariantCrafterBlockEntity be = (VariantCrafterBlockEntity) p.serverLevel().getBlockEntity(CRAFTER_POS);
@@ -397,6 +505,10 @@ public final class VariantCrafterCheck {
 
         // 8. Write report and exit cleanly.
         add(10, VariantCrafterCheck::finish);
+    }
+
+    private static ServerLevel level(ServerPlayer player) {
+        return player.serverLevel();
     }
 
     private static Item findItem(String id) {

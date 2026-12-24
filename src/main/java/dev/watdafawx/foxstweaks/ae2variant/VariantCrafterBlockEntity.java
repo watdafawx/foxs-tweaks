@@ -72,6 +72,19 @@ public class VariantCrafterBlockEntity extends AENetworkedBlockEntity
     private final List<GenericStack> pendingOutputs = new ArrayList<>();
     private List<IPatternDetails> cachedPatterns = null;
     private int lastStockHash = 0;
+    /** The last built list, so In-Stock mode can keep a running job's patterns after it has taken the stock. */
+    private List<IPatternDetails> lastPatterns = List.of();
+
+    public static final int STATUS_ONLINE = 0;
+    public static final int STATUS_NO_POWER = 1;
+    public static final int STATUS_NO_CHANNEL = 2;
+    public static final int STATUS_STORAGE_FULL = 3;
+    private static final int RECENT_CRAFTS = 5;
+
+    /** Activity shown in the GUI, newest first. Since load only; not saved. */
+    private final List<GenericStack> recentCrafts = new ArrayList<>();
+    private long totalCrafted = 0L;
+    private boolean storageFull = false;
 
     public VariantCrafterBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) {
         super(type, pos, state);
@@ -144,6 +157,7 @@ public class VariantCrafterBlockEntity extends AENetworkedBlockEntity
     public void setFilterMode(VariantRegistry.FilterMode mode) {
         if (this.filterMode == mode) return;
         this.filterMode = mode;
+        lastPatterns = List.of();
         invalidatePatterns();
         saveChanges();
         wakeTicking();
@@ -167,6 +181,7 @@ public class VariantCrafterBlockEntity extends AENetworkedBlockEntity
 
     public void toggleSource(VariantSource source) {
         this.enabledSources ^= source.bit();
+        lastPatterns = List.of();
         invalidatePatterns();
         saveChanges();
     }
@@ -247,8 +262,54 @@ public class VariantCrafterBlockEntity extends AENetworkedBlockEntity
         for (VariantRegistry.VariantConversion conv : conversions) {
             patterns.add(new VariantPatternDetails(defIcon, conv, stockItems));
         }
+        if (filterMode == VariantRegistry.FilterMode.IN_STOCK && isAnyCpuBusy()) {
+            var listed = new HashSet<>(patterns);
+            for (var old : lastPatterns) {
+                if (!listed.contains(old)) patterns.add(old);
+            }
+        }
+        this.lastPatterns = patterns;
         this.cachedPatterns = patterns;
         return patterns;
+    }
+
+    private boolean isAnyCpuBusy() {
+        IGrid grid = getMainNode().getGrid();
+        return grid != null && grid.getCraftingService().getCpus().stream().anyMatch(cpu -> cpu.isBusy());
+    }
+
+    public int getStatus() {
+        if (!getMainNode().isPowered()) return STATUS_NO_POWER;
+        if (!getMainNode().isActive()) return STATUS_NO_CHANNEL;
+        return storageFull ? STATUS_STORAGE_FULL : STATUS_ONLINE;
+    }
+
+    /** Crafted items still waiting to get into ME storage. */
+    public long getWaitingCount() {
+        long total = 0;
+        for (var stack : pendingOutputs) total += stack.amount();
+        return total;
+    }
+
+    public long getTotalCrafted() {
+        return totalCrafted;
+    }
+
+    public List<GenericStack> getRecentCrafts() {
+        return recentCrafts;
+    }
+
+    private void recordCraft(GenericStack out) {
+        totalCrafted += out.amount();
+        long amount = out.amount();
+        for (int i = 0; i < recentCrafts.size(); i++) {
+            if (recentCrafts.get(i).what().equals(out.what())) {
+                amount += recentCrafts.remove(i).amount();
+                break;
+            }
+        }
+        recentCrafts.add(0, new GenericStack(out.what(), amount));
+        if (recentCrafts.size() > RECENT_CRAFTS) recentCrafts.remove(RECENT_CRAFTS);
     }
 
     /** Splits the grid: plain slots give items (their families), mod slots give mod ids (all families). */
@@ -296,6 +357,7 @@ public class VariantCrafterBlockEntity extends AENetworkedBlockEntity
         for (GenericStack out : patternDetails.getOutputs()) {
             if (out != null && out.amount() > 0) {
                 pendingOutputs.add(out);
+                recordCraft(out);
             }
         }
         wakeTicking();
@@ -340,10 +402,12 @@ public class VariantCrafterBlockEntity extends AENetworkedBlockEntity
                     break;
                 }
             }
-            if (!pendingOutputs.isEmpty()) {
+            storageFull = !pendingOutputs.isEmpty();
+            if (storageFull) {
                 return TickRateModulation.SLOWER;
             }
         }
+        storageFull = false;
 
         int hash = collectStockItems().hashCode();
         if (hash != lastStockHash) {
