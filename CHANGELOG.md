@@ -2,21 +2,10 @@
 
 ## 1.150.3
 
-- **ME Variant Crafter animation:** the diamond-shaped finish is now a basket weave.
-
-## 1.150.2
-
-- **New animated ME Variant Crafter texture:** a laser recarves one block through six finishes, inside AE2's own frame, so AE2 Darkmode restyles it too.
-
-## 1.150.1
-
-- **Activity panel** beside the ME Variant Crafter screen, styled like AE2's crafting CPU list: recent outputs with their counts (the one being crafted is highlighted, scroll for up to 24), the total crafted since loading, items waiting to enter storage, and a red heading for no power, no channel or storage full.
-
-## 1.150.0
-
-- **ME Variant Crafter: large autocrafting jobs no longer stall.** A job stopped at "Scheduled" for good as soon as the variants in ME storage changed, or in In-Stock mode when it took the last of the stock.
+- **ME Variant Crafter: large autocrafting jobs no longer stall.** A job stopped at "Scheduled" for good as soon as the variants in ME storage changed, or in In-Stock mode when it took the last of the stock. Jobs already stuck need cancelling and ordering again.
 - **ME Variant Crafter jobs survive a restart or chunk reload.** AE2 could not read the saved patterns back.
-- Jobs already stuck need cancelling and ordering again.
+- **Activity panel** beside the ME Variant Crafter screen, styled like AE2's crafting CPU list: recent outputs with their counts (the one being crafted is highlighted, scroll for up to 24), the total crafted since loading, items waiting to enter storage, and a red heading for no power, no channel or storage full.
+- **New animated ME Variant Crafter texture:** a laser recarves one block through six finishes, inside AE2's own frame, so AE2 Darkmode restyles it too.
 
 ## 1.149.0
 
