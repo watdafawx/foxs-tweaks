@@ -195,10 +195,10 @@ public final class MagnetHandler {
     }
 
     private static boolean wanted(ServerPlayer player, MagnetSettings s, ItemEntity item) {
-        // PreventRemoteMovement: the convention Create and others use to say "leave this item alone".
+        // Foreign PreventRemoteMovement: the convention Create and others use to say "leave this item alone".
         // A delay of 32767 marks an item that is never meant to be picked up.
         return item.isAlive() && item.pickupDelay != Short.MAX_VALUE
-                && !item.getPersistentData().contains("PreventRemoteMovement")
+                && !MagnetHold.foreign(item)
                 && (item.target == null || item.target.equals(player.getUUID()))
                 && !(s.flags().ignoreOwn() && player.getUUID().equals(item.thrower))
                 && s.pickup().passes(item.getItem())

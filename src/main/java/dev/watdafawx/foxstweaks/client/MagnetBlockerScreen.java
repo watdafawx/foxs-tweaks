@@ -215,10 +215,10 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
             rebuildWidgets();
         }, SCALE);
         addRenderableWidget(display.trigger(left + W - 26, top + 6));
-        addRenderableWidget(new KitButton(this::theme, left + W - 84, top + 6, 54, 18, Component.translatable(text("simple")), b -> {
+        explain(addRenderableWidget(new KitButton(this::theme, left + W - 84, top + 6, 54, 18, Component.translatable(text("simple")), b -> {
             advanced = false;
             rebuildWidgets();
-        }));
+        })), "simple");
 
         for (MagnetBlocker.Shape shape : MagnetBlocker.Shape.values()) {
             String name = shape.name().toLowerCase(Locale.ROOT);
@@ -320,7 +320,12 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
             rebuildWidgets();
         }));
         lit(button, on.getAsBoolean());
-        button.setTooltip(Tooltip.create(tip.get()));
+        // The state, then in grey what a click does.
+        Component state = tip.get();
+        String key = state.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents t ? t.getKey() : "";
+        key = I18n.exists(key + ".tip") ? key : key.replace("item_collector", "magnet_blocker");
+        button.setTooltip(Tooltip.create(I18n.exists(key + ".tip") ? Component.empty().append(state).append("\n")
+                .append(Component.translatable(key + ".tip").withStyle(net.minecraft.ChatFormatting.GRAY)) : state));
         icons.add(new Icon(button, name, 16));
         return button;
     }
@@ -330,6 +335,15 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
         var button = addRenderableWidget(new KitButton(this::theme, x, y, w, h,
                 Component.literal("    ").append(Component.translatable(text(key))), b -> press.run()));
         icons.add(new Icon(button, name, 12));
+        return explain(button, key);
+    }
+
+    private KitButton explain(KitButton button, String key) {
+        String tip = text(key + ".tip");
+
+        if (I18n.exists(tip))
+            button.setTooltip(Tooltip.create(Component.translatable(tip)));
+
         return button;
     }
 

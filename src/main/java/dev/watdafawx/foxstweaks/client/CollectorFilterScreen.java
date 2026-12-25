@@ -74,12 +74,12 @@ public class CollectorFilterScreen extends Screen implements KitScaled {
     }
 
     private void tab(int x, Tab own) {
-        addRenderableWidget(new KitButton(this::theme, x, top + 24, 54, 18,
-                Component.translatable("foxstweaks.item_collector." + own.name().toLowerCase(Locale.ROOT)), b -> {
-                    open = own;
-                    panel.close();
-                    rebuildWidgets();
-                })).setSelected(open == own);
+        String name = "foxstweaks.item_collector." + own.name().toLowerCase(Locale.ROOT);
+        Tips.tip(addRenderableWidget(new KitButton(this::theme, x, top + 24, 54, 18, Component.translatable(name), b -> {
+            open = own;
+            panel.close();
+            rebuildWidgets();
+        })), name).setSelected(open == own);
     }
 
     private Direction mounted() {
@@ -180,15 +180,15 @@ public class CollectorFilterScreen extends Screen implements KitScaled {
         tab(left + 10, Tab.COLLECT);
         tab(left + 66, Tab.VOID);
         tab(left + 122, Tab.OUTPUT);
-        addRenderableWidget(new KitButton(this::theme, left + W - 64, top + 5, 54, 18,
-                Component.translatable("foxstweaks.item_collector.back"), b -> onClose()));
+        Tips.tip(addRenderableWidget(new KitButton(this::theme, left + W - 64, top + 5, 54, 18,
+                Component.translatable("foxstweaks.item_collector.back"), b -> onClose())), "foxstweaks.item_collector.back");
 
         if (open == Tab.VOID) {
-            addRenderableWidget(new KitToggleButton(this::theme, left + 180, top + 24, 154, 18,
+            Tips.tip(addRenderableWidget(new KitToggleButton(this::theme, left + 180, top + 24, 154, 18,
                     Component.translatable("foxstweaks.magnet.protect"), () -> protect, b -> {
                         protect = !protect;
                         save();
-                    }));
+                    })), "foxstweaks.item_collector.protect");
             panel.init(left + 10, top + 80, () -> voids, r -> {
                 voids = r;
                 save();
@@ -213,12 +213,12 @@ public class CollectorFilterScreen extends Screen implements KitScaled {
             return;
         }
 
-        addRenderableWidget(new KitButton(this::theme, left + 10, top + 48, 160, 18,
-                Component.translatable("foxstweaks.item_collector.collect." + (collect.whitelist() ? "white" : "black")), b -> {
-                    collect = new MagnetSettings.Filter(!collect.whitelist(), collect.rules());
-                    save();
-                    rebuildWidgets();
-                }));
+        String mode = "foxstweaks.item_collector.collect." + (collect.whitelist() ? "white" : "black");
+        Tips.tip(addRenderableWidget(new KitButton(this::theme, left + 10, top + 48, 160, 18, Component.translatable(mode), b -> {
+            collect = new MagnetSettings.Filter(!collect.whitelist(), collect.rules());
+            save();
+            rebuildWidgets();
+        })), mode);
         panel.init(left + 10, top + 80, () -> collect.rules(), r -> {
             collect = new MagnetSettings.Filter(collect.whitelist(), r);
             save();

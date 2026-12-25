@@ -447,8 +447,112 @@ public final class MagnetCheck {
         });
         collectorSteps();
         hudSteps();
+        otherMagnetSteps();
         step(10, MagnetCheck::finish);
         NeoForge.EVENT_BUS.addListener(MagnetCheck::onTick);
+    }
+
+    /**
+     * Other mods' magnets against a blocker: something in its field stays, something outside is still taken. Each needs
+     * its mod in run-magnet/mods. The player stands at home, the field covers 3 to 9 blocks east.
+     */
+    private static void otherMagnetSteps() {
+        onServer(5, p -> {
+            reset(p);
+            // Away from the collectors placed earlier, or they take the control items first.
+            home = home.offset(0, 0, 80);
+            p.teleportTo(p.serverLevel(), home.getX() + 0.5, home.getY(), home.getZ() + 0.5, -90, 30);
+            top.theillusivec4.curios.api.CuriosApi.getCuriosInventory(p)
+                    .ifPresent(inv -> inv.setEquippedCurio("charm", 0, ItemStack.EMPTY));
+            post = home.offset(6, 0, 0);
+            p.level().setBlockAndUpdate(post, MagnetBlocks.MAGNET_BLOCKER.get().defaultBlockState());
+            field(p, d -> new MagnetBlocker(d.at(), p.getUUID(), "Dev", new Vec3i(7, 5, 7), Vec3i.ZERO,
+                    MagnetBlocker.Shape.BOX, true, MagnetBlocker.Redstone.IGNORED, true, false));
+        });
+        other("Simple Magnets", "simplemagnets", p -> p.getInventory()
+                .setItem(0, new ItemStack(item("simplemagnets:basicmagnet"))));
+        other("Draconic magnet", "draconicevolution", p -> p.getInventory()
+                .setItem(0, new ItemStack(item("draconicevolution:magnet"))));
+        other("Artifacts magnetism", "artifacts", p -> p.addEffect(new net.minecraft.world.effect.MobEffectInstance(
+                BuiltInRegistries.MOB_EFFECT.getHolder(ResourceLocation.parse("artifacts:magnetism")).orElseThrow(), 2000, 4)));
+        onServer(2, p -> {
+            p.level().setBlockAndUpdate(post, Blocks.AIR.defaultBlockState());
+            p.removeAllEffects();
+            reset(p);
+            home = home.offset(0, 0, -80);
+            p.teleportTo(home.getX() + 0.5, home.getY(), home.getZ() + 0.5);
+        });
+    }
+
+    private static Item item(String id) {
+        return BuiltInRegistries.ITEM.get(ResourceLocation.parse(id));
+    }
+
+    private static void other(String name, String mod, Consumer<ServerPlayer> give) {
+        if (!net.neoforged.fml.ModList.get().isLoaded(mod))
+            return;
+
+        onServer(5, p -> {
+            p.removeAllEffects();
+            reset(p);
+            give.accept(p);
+            drop(p, Items.APPLE, 1, 4);
+            drop(p, Items.BONE, 1, -4);
+        });
+        // A magnet that starts switched off is switched on the way its key would.
+        onServer(30, p -> {
+            if (count(p, Items.BONE) == 0)
+                switchOn(p, p.getInventory().getItem(0));
+        });
+        onServer(60, p -> {
+            check(name + ": pulls outside the field", count(p, Items.BONE) == 1, "bones " + count(p, Items.BONE));
+            check(name + ": leaves what the blocker covers", onGround(p, Items.APPLE) == 1 && count(p, Items.APPLE) == 0,
+                    "ground " + onGround(p, Items.APPLE) + " held " + count(p, Items.APPLE));
+            field(p, d -> d.switches(false, d.redstone(), true));
+        });
+        onServer(60, p -> {
+            check(name + ": takes it once the blocker is off", count(p, Items.APPLE) == 1, "apples " + count(p, Items.APPLE));
+            field(p, d -> d.switches(true, d.redstone(), true));
+        });
+    }
+
+    private static void switchOn(ServerPlayer p, ItemStack magnet) {
+        try {
+            var type = magnet.getItem().getClass();
+
+            for (Class<?> c = type; c != null; c = c.getSuperclass())
+                for (var method : c.getDeclaredMethods())
+                    if (method.getName().equals("toggleMagnet"))
+                        method.invoke(null, p, magnet);
+                    else if (method.getName().equals("toggleEnabled"))
+                        method.invoke(null, magnet, p);
+        } catch (ReflectiveOperationException e) {
+            check("switching " + magnet + " on", false, e.toString());
+        }
+    }
+
+    /** Every button on a magnet screen explains itself. Buttons with no label (the theme menu) are left out. */
+    private static void tooltips(String name) {
+        var screen = Minecraft.getInstance().screen;
+
+        if (screen == null || !(screen.getClass().getSimpleName().contains("Magnet")
+                || screen.getClass().getSimpleName().contains("Collector")))
+            return;
+
+        try {
+            var field = net.minecraft.client.gui.components.AbstractWidget.class.getDeclaredField("tooltip");
+            field.setAccessible(true);
+            var missing = new ArrayList<String>();
+
+            for (var child : screen.children())
+                if (child instanceof io.github.watdafawx.foxui.KitButton button && !button.getMessage().getString().isBlank()
+                        && ((net.minecraft.client.gui.components.WidgetTooltipHolder) field.get(button)).get() == null)
+                    missing.add(button.getMessage().getString().strip());
+
+            REPORT.add("INFO " + name + " buttons without a tooltip: " + missing);
+        } catch (ReflectiveOperationException e) {
+            check("tooltips readable", false, e.toString());
+        }
     }
 
     private static void hudSteps() {
@@ -837,6 +941,7 @@ public final class MagnetCheck {
 
     private static void shot(String name) {
         var mc = Minecraft.getInstance();
+        tooltips(name);
         Screenshot.grab(mc.gameDirectory, name + ".png", mc.getMainRenderTarget(), msg -> {
         });
     }

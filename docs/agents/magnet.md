@@ -19,6 +19,16 @@ rules every change follows. Read that first.
   link is cached per player per tick. `magnetAeNeedsRange` requires an active access point of that network in range.
 - **Zones** (`MagnetZones`, SavedData on the overworld): a box per owner, optionally for everyone. A magnet does nothing when
   the player is inside, and ignores items inside.
+- **Other mods' magnets** (`MagnetHold`): items and XP orbs inside an active blocker or an everyone-zone get
+  `PreventRemoteMovement` + `AllowMachineRemoteMovement` (checked on join and every 5 ticks, taken off again only where
+  our `FoxsMagnetHeld` mark is). Most magnets honour that tag; `mixin/OtherMagnetsMixin` filters the entity queries of
+  those that do not (Mekanism, Ender IO, Artifacts, Angel Ring, Reliquified Artifacts, plus XP for some), with
+  `require = 0`, so a mod update that renames a method fails silently: recheck with `javap`. It is item-based, so another
+  mod's magnet still pulls from outside the field when its owner stands inside, and "My own magnet works here" only
+  covers our magnet. Our magnet and collector treat only a tag without our mark as foreign (`MagnetHold.foreign`).
+  Server config `magnetBlockerStopsOtherMods`.
+- **Tooltips:** a button's explanation is its label's lang key plus `.tip` (`client/Tips`; the blocker screen's `text()`
+  applies the collector's wording). `MagnetCheck` lists buttons without one in its report.
 - **Magnet Blocker** (block `foxstweaks:magnet_blocker`): its settings are a `MagnetBlocker` record kept in
   `MagnetZones` keyed by position, not in a block entity, so it works with its chunk unloaded. The field is `size`
   (blocks per axis) moved by `offset`; `MagnetBlocker.low` says where it starts (an even size reaches one further up),
@@ -49,7 +59,8 @@ rules every change follows. Read that first.
   the player do not count). Position is a `MagnetHudSpot` plus offsets; a drag re-hangs it from the nearest spot.
   `gui/magnet_hud.png` is frame 0 of the item art without its spark.
 - **Art:** `textures/item/magnet{,_off}.png`; the off model is picked by the `foxstweaks:off` item property.
-- **Check:** `build.bat runMagnetCheck` on rig (game dir `run-magnet/`: curios, ae2, guideme, iris + sodium). Writes
+- **Check:** `build.bat runMagnetCheck` on rig (game dir `run-magnet/`: curios, ae2, guideme, iris + sodium; for the other-magnet
+  steps also Simple Magnets + supermartijn642 core/config lib, Draconic Evolution + BrandonsCore + CodeChickenLib, Artifacts). Writes
   `foxstweaks-magnet-check.txt`. An access point only connects on its back, so the test network is a shell around it.
 
 Output routing (`magnet/Routing`, Output tab of `CollectorFilterScreen`): each rule may carry a `side` (a neighbour of

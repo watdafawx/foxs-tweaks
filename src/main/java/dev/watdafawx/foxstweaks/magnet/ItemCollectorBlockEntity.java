@@ -193,7 +193,7 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
 
         for (ItemEntity item : items) {
             // Never a pickup delay of 32767 (display and /give leftovers), nor what another mod asked to be left alone.
-            if (!item.isAlive() || item.pickupDelay == Short.MAX_VALUE || item.getPersistentData().contains("PreventRemoteMovement")
+            if (!item.isAlive() || item.pickupDelay == Short.MAX_VALUE || MagnetHold.foreign(item)
                     || !field.inside(item.position()))
                 continue;
 

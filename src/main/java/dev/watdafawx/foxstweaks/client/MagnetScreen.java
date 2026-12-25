@@ -100,9 +100,9 @@ public class MagnetScreen extends Screen implements KitScaled {
                 new ItemStack(Items.LAVA_BUCKET), new ItemStack(MagnetBlocks.MAGNET_BLOCKER_ITEM.get())};
         for (Tab t : Tab.values()) {
             int x = left + 10 + t.ordinal() * tabW;
-            addRenderableWidget(new KitButton(this::theme, x, top + 24, tabW - 2, 18, Component.literal(PAD)
-                    .append(Component.translatable("foxstweaks.magnet.tab." + t.name().toLowerCase(java.util.Locale.ROOT))), b -> show(t)))
-                    .setSelected(t == tab);
+            String name = "foxstweaks.magnet.tab." + t.name().toLowerCase(java.util.Locale.ROOT);
+            Tips.tip(addRenderableWidget(new KitButton(this::theme, x, top + 24, tabW - 2, 18,
+                    Component.literal(PAD).append(Component.translatable(name)), b -> show(t))), name).setSelected(t == tab);
             icons.add(new Icon(tabIcons[t.ordinal()], x + 3, top + 24));
         }
 
@@ -162,19 +162,19 @@ public class MagnetScreen extends Screen implements KitScaled {
     }
 
     private void flag(int x, int y, int w, int bit, String key, boolean iconed) {
-        addRenderableWidget(new KitToggleButton(this::theme, x, y, w, 18,
+        Tips.tip(addRenderableWidget(new KitToggleButton(this::theme, x, y, w, 18,
                 Component.literal(iconed ? PAD : "").append(Component.translatable("foxstweaks.magnet." + key)),
                 () -> settings.flags().get(bit),
-                b -> change(settings.withFlags(settings.flags().toggled(bit)))));
+                b -> change(settings.withFlags(settings.flags().toggled(bit))))), "foxstweaks.magnet." + key);
     }
 
     private void mode(int x, int y, int w, String key, MagnetSettings.Filter filter,
             java.util.function.Function<MagnetSettings.Filter, MagnetSettings> apply) {
-        addRenderableWidget(new KitButton(this::theme, x, y, w, 18,
-                Component.translatable("foxstweaks.magnet." + key + (filter.whitelist() ? ".white" : ".black")), b -> {
-                    change(apply.apply(new MagnetSettings.Filter(!filter.whitelist(), filter.rules())));
-                    rebuildWidgets();
-                }));
+        String label = "foxstweaks.magnet." + key + (filter.whitelist() ? ".white" : ".black");
+        Tips.tip(addRenderableWidget(new KitButton(this::theme, x, y, w, 18, Component.translatable(label), b -> {
+            change(apply.apply(new MagnetSettings.Filter(!filter.whitelist(), filter.rules())));
+            rebuildWidgets();
+        })), label);
     }
 
     private void initGeneral(int y) {
@@ -187,9 +187,9 @@ public class MagnetScreen extends Screen implements KitScaled {
             icons.add(new Icon(art[bit], x + 4, rowY));
         }
 
-        addRenderableWidget(new KitSlider(this::theme, left + 10, y + 70, W - 20, 18,
+        Tips.tip(addRenderableWidget(new KitSlider(this::theme, left + 10, y + 70, W - 20, 18,
                 Component.translatable("foxstweaks.magnet.range").getString(), 1, maxRange,
-                Math.min(settings.range(), maxRange), "", 0xFF56B4E9, v -> change(settings.withRange(v))));
+                Math.min(settings.range(), maxRange), "", 0xFF56B4E9, v -> change(settings.withRange(v)))), "foxstweaks.magnet.range");
         button(left + 10, y + 140, 160, "hud.edit", () -> minecraft.setScreen(new MagnetHudScreen(this)));
     }
 
@@ -208,17 +208,20 @@ public class MagnetScreen extends Screen implements KitScaled {
             BlockPos at = minecraft.player.blockPosition();
             addZone(at.offset(-radius, -radius, -radius), at.offset(radius, radius, radius));
         });
-        addRenderableWidget(new KitSlider(this::theme, left + 119, y + 22, 215, 18,
-                Component.translatable("foxstweaks.magnet.zone.radius").getString(), 1, 64, radius, "", 0xFF56B4E9, v -> radius = v));
-        addRenderableWidget(new KitToggleButton(this::theme, left + 10, y + 44, 160, 18,
-                Component.translatable("foxstweaks.magnet.zone.everyone"), () -> everyone, b -> everyone = !everyone));
-        addRenderableWidget(new KitToggleButton(this::theme, left + 174, y + 44, 160, 18,
+        Tips.tip(addRenderableWidget(new KitSlider(this::theme, left + 119, y + 22, 215, 18,
+                Component.translatable("foxstweaks.magnet.zone.radius").getString(), 1, 64, radius, "", 0xFF56B4E9,
+                v -> radius = v)), "foxstweaks.magnet.zone.radius");
+        Tips.tip(addRenderableWidget(new KitToggleButton(this::theme, left + 10, y + 44, 160, 18,
+                Component.translatable("foxstweaks.magnet.zone.everyone"), () -> everyone, b -> everyone = !everyone)),
+                "foxstweaks.magnet.zone.everyone");
+        Tips.tip(addRenderableWidget(new KitToggleButton(this::theme, left + 174, y + 44, 160, 18,
                 Component.translatable("foxstweaks.magnet.zone.show"), () -> MagnetClient.showOutlines,
-                b -> MagnetClient.showOutlines = !MagnetClient.showOutlines));
+                b -> MagnetClient.showOutlines = !MagnetClient.showOutlines)), "foxstweaks.magnet.zone.show");
     }
 
     private void button(int x, int y, int w, String key, Runnable action) {
-        addRenderableWidget(new KitButton(this::theme, x, y, w, 18, Component.translatable("foxstweaks.magnet." + key), b -> action.run()));
+        Tips.tip(addRenderableWidget(new KitButton(this::theme, x, y, w, 18, Component.translatable("foxstweaks.magnet." + key),
+                b -> action.run())), "foxstweaks.magnet." + key);
     }
 
     private BlockPos here() {

@@ -93,6 +93,19 @@ public final class MagnetZones extends SavedData {
         return false;
     }
 
+    /** In a field that stops every magnet: what other mods' magnets, which have no owner to us, must leave alone. */
+    public boolean blocksEveryone(Level level, Vec3 pos) {
+        for (Zone zone : zones)
+            if (zone.everyone() && zone.covers(level, pos, MagnetBlocker.NOBODY))
+                return true;
+
+        for (MagnetBlocker blocker : blockers.values())
+            if (blocker.active() && level.dimension() == blocker.at().dimension() && blocker.inside(pos))
+                return true;
+
+        return false;
+    }
+
     public MagnetBlocker blocker(GlobalPos at) {
         return blockers.get(at);
     }

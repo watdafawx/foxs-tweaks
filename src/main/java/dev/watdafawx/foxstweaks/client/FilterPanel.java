@@ -110,7 +110,7 @@ public final class FilterPanel {
                 .setPlaceholder(text("add_hint"));
         typed.setMaxLength(128);
         screen.addRenderableWidget(typed);
-        button(x + WIDTH - 46, y + 57, 46, text("add"), this::addTyped);
+        Tips.tip(button(x + WIDTH - 46, y + 57, 46, text("add"), this::addTyped), "foxstweaks.filter.add");
     }
 
     private KitButton button(int bx, int by, int w, Component label, Runnable press) {
@@ -126,6 +126,7 @@ public final class FilterPanel {
         int quarter = (WIDTH + 2) / 4;
 
         var one = button(x, y + 58, quarter - 2, text("by.item"), () -> update(rule.matching(Rule.By.ITEM, "")));
+        Tips.tip(one, "foxstweaks.filter.by.item");
         one.active = !sample.isEmpty();
         one.setSelected(rule.by() == Rule.By.ITEM);
 
@@ -142,21 +143,24 @@ public final class FilterPanel {
             for (String t : tags)
                 tip.append(Component.literal("\n#" + t).withStyle(t.equals(rule.value()) ? ChatFormatting.AQUA : ChatFormatting.GRAY));
             tag.setTooltip(Tooltip.create(tip));
+        } else {
+            Tips.tip(tag, "foxstweaks.filter.by.tag.none");
         }
 
         var whole = button(x + 2 * quarter, y + 58, quarter - 2, text("by.mod"), () -> update(rule.matching(Rule.By.MOD, mod)));
+        Tips.tip(whole, "foxstweaks.filter.by.mod");
         whole.active = !mod.isEmpty();
         whole.setSelected(rule.by() == Rule.By.MOD);
         if (!mod.isEmpty())
-            whole.setTooltip(Tooltip.create(Component.literal("@" + mod)));
+            whole.setTooltip(Tooltip.create(text("by.mod.tip").copy().append(" @" + mod)));
 
         var any = button(x + 3 * quarter, y + 58, quarter - 2, text("by.any"), () -> update(rule.matching(Rule.By.ANY, "")));
-        any.setSelected(rule.by() == Rule.By.ANY);
+        Tips.tip(any, "foxstweaks.filter.by.any").setSelected(rule.by() == Rule.By.ANY);
 
         int third = (WIDTH + 2) / 3;
         var enchanted = button(x, y + 78, third - 2, text("enchanted." + rule.enchanted().ordinal()),
                 () -> update(rule.enchanted(Rule.Tri.values()[(rule.enchanted().ordinal() + 1) % 3])));
-        enchanted.setSelected(rule.enchanted() != Rule.Tri.EITHER);
+        Tips.tip(enchanted, "foxstweaks.filter.enchanted").setSelected(rule.enchanted() != Rule.Tri.EITHER);
 
         var worn = button(x + third, y + 78, third - 2, rule.durability() > 0 ? text("durability.below", rule.durability())
                 : text(rule.durability() == Rule.UNUSED ? "durability.unused" : "durability.any"), () -> {
@@ -166,7 +170,7 @@ public final class FilterPanel {
                             at = i;
                     update(rule.worn(DURABILITY[(at + 1) % DURABILITY.length]));
                 });
-        worn.setSelected(rule.durability() != 0);
+        Tips.tip(worn, "foxstweaks.filter.durability").setSelected(rule.durability() != 0);
 
         ItemStack held = carried(rule.item());
         var exact = button(x + 2 * third, y + 78, third - 2, text(rule.data().isPresent() ? "data.exact" : "data.any"),
@@ -186,20 +190,18 @@ public final class FilterPanel {
         if (amount != null) {
             var less = button(x + WIDTH - 108, y + 118, 24, Component.literal("-"), () -> count(index, -1));
             var more = button(x + WIDTH - 24, y + 118, 24, Component.literal("+"), () -> count(index, 1));
-            if (amount.equals(PRIORITY)) {
-                less.setTooltip(Tooltip.create(text("priority.tip")));
-                more.setTooltip(Tooltip.create(text("priority.tip")));
-            }
+            Tips.tip(less, "foxstweaks.filter." + amount);
+            Tips.tip(more, "foxstweaks.filter." + amount);
         }
 
-        button(x, y + 138, 100, text("remove"), () -> {
+        Tips.tip(button(x, y + 138, 100, text("remove"), () -> {
             remove(index);
             rebuild.run();
-        });
-        button(x + WIDTH - 100, y + 138, 100, text("done"), () -> {
+        }), "foxstweaks.filter.remove");
+        Tips.tip(button(x + WIDTH - 100, y + 138, 100, text("done"), () -> {
             close();
             rebuild.run();
-        });
+        }), "foxstweaks.filter.done");
     }
 
     private void replace(int index, Rule next) {

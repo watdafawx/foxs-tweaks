@@ -47,31 +47,31 @@ public class MagnetHudScreen extends Screen {
         }
 
         // The last preset row has one button; the preview switch shares it.
-        addRenderableWidget(new KitButton(() -> theme, left + 82, top + 84, 146, 16,
+        Tips.tip(addRenderableWidget(new KitButton(() -> theme, left + 82, top + 84, 146, 16,
                 text("preview", text("state" + preview)), b -> {
                     preview = preview % MagnetNetwork.HUD_SNEAK + 1;
                     rebuildWidgets();
-                }));
+                })), "foxstweaks.magnet.hud.preview");
 
-        addRenderableWidget(new KitButton(() -> theme, left + 8, top + 104, 146, 16,
+        Tips.tip(addRenderableWidget(new KitButton(() -> theme, left + 8, top + 104, 146, 16,
                 text("animation." + ClientConfig.MAGNET_HUD_ANIMATION.get().name().toLowerCase(Locale.ROOT)), b -> {
                     MagnetHudAnimation[] all = MagnetHudAnimation.values();
                     ClientConfig.MAGNET_HUD_ANIMATION.set(all[(ClientConfig.MAGNET_HUD_ANIMATION.get().ordinal() + 1) % all.length]);
                     rebuildWidgets();
-                }));
-        addRenderableWidget(new KitToggleButton(() -> theme, left + 156, top + 104, 72, 16, text("shown"),
-                () -> ClientConfig.MAGNET_HUD.get(), b -> ClientConfig.MAGNET_HUD.set(!ClientConfig.MAGNET_HUD.get())));
-        addRenderableWidget(new KitToggleButton(() -> theme, left + 8, top + 123, 220, 16, text("background"),
+                })), "foxstweaks.magnet.hud.animation");
+        Tips.tip(addRenderableWidget(new KitToggleButton(() -> theme, left + 156, top + 104, 72, 16, text("shown"),
+                () -> ClientConfig.MAGNET_HUD.get(), b -> ClientConfig.MAGNET_HUD.set(!ClientConfig.MAGNET_HUD.get()))), "foxstweaks.magnet.hud.shown");
+        Tips.tip(addRenderableWidget(new KitToggleButton(() -> theme, left + 8, top + 123, 220, 16, text("background"),
                 () -> ClientConfig.MAGNET_HUD_BACKGROUND.get(),
-                b -> ClientConfig.MAGNET_HUD_BACKGROUND.set(!ClientConfig.MAGNET_HUD_BACKGROUND.get())));
-        addRenderableWidget(new KitSlider(() -> theme, left + 8, top + 144, 98, 18, text("size").getString(), 50, 300,
-                ClientConfig.MAGNET_HUD_SCALE.get(), "", 0xFF56B4E9, v -> ClientConfig.MAGNET_HUD_SCALE.set(v)));
-        addRenderableWidget(new KitButton(() -> theme, left + 108, top + 145, 58, 16, text("reset"), b -> {
+                b -> ClientConfig.MAGNET_HUD_BACKGROUND.set(!ClientConfig.MAGNET_HUD_BACKGROUND.get()))), "foxstweaks.magnet.hud.background");
+        Tips.tip(addRenderableWidget(new KitSlider(() -> theme, left + 8, top + 144, 98, 18, text("size").getString(), 50, 300,
+                ClientConfig.MAGNET_HUD_SCALE.get(), "", 0xFF56B4E9, v -> ClientConfig.MAGNET_HUD_SCALE.set(v))), "foxstweaks.magnet.hud.size");
+        Tips.tip(addRenderableWidget(new KitButton(() -> theme, left + 108, top + 145, 58, 16, text("reset"), b -> {
             ClientConfig.MAGNET_HUD_SCALE.set(100);
             place(MagnetHudSpot.LEFT_OF_HOTBAR, 0, 0);
             rebuildWidgets();
-        }));
-        addRenderableWidget(new KitButton(() -> theme, left + 170, top + 145, 58, 16, text("done"), b -> onClose()));
+        })), "foxstweaks.magnet.hud.reset");
+        Tips.tip(addRenderableWidget(new KitButton(() -> theme, left + 170, top + 145, 58, 16, text("done"), b -> onClose())), "foxstweaks.magnet.hud.done");
     }
 
     private static Component text(String key, Object... args) {

@@ -397,6 +397,10 @@ public final class ServerConfig {
             .comment("Largest radius and height a Magnet Blocker block's field can be set to.")
             .defineInRange("magnetBlockerMaxRange", 64, 1, 256);
 
+    public static final ModConfigSpec.BooleanValue MAGNET_BLOCKS_OTHERS = BUILDER
+            .comment("Magnet Blockers (and zones that stop everyone) also stop other mods' magnets.")
+            .define("magnetBlockerStopsOtherMods", true);
+
     static { BUILDER.pop(); }
 
     public static final ModConfigSpec SPEC = BUILDER.build();
@@ -588,6 +592,10 @@ public final class ServerConfig {
 
     public static boolean magnetWorksInInventory() {
         return loaded() && MAGNET_WORKS_IN_INVENTORY.get();
+    }
+
+    public static boolean magnetBlocksOthers() {
+        return SPEC.isLoaded() && MAGNET_BLOCKS_OTHERS.get();
     }
 
     public static int magnetBlockerMaxRange() {
