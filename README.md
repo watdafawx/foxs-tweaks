@@ -168,6 +168,7 @@ Pulls dropped items (and XP) to you. Wear it in the **charm** slot with Curios, 
 - **Right-click** for the menu, **Sneak + right-click** to turn it on or off.
 - **Filter** what it picks up, **destroy** junk automatically, or send pickups straight to **AE2**.
 - **No-go zones** so it leaves your farms alone.
+- **No pickup delay** if you want items the instant it reaches them, thrown ones too.
 - **Magnet Blocker:** a block that stops magnets in an area you choose, other mods' magnets too.
 - **Item Collector:** a block that fills the chest it sits on.
 

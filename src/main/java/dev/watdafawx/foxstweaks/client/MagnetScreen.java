@@ -187,10 +187,13 @@ public class MagnetScreen extends Screen implements KitScaled {
             icons.add(new Icon(art[bit], x + 4, rowY));
         }
 
-        Tips.tip(addRenderableWidget(new KitSlider(this::theme, left + 10, y + 70, W - 20, 18,
+        flag(left + 10, y + 66, 160, 10, "no_delay", true);
+        icons.add(new Icon(new ItemStack(Items.CLOCK), left + 14, y + 66));
+
+        Tips.tip(addRenderableWidget(new KitSlider(this::theme, left + 10, y + 92, W - 20, 18,
                 Component.translatable("foxstweaks.magnet.range").getString(), 1, maxRange,
                 Math.min(settings.range(), maxRange), "", 0xFF56B4E9, v -> change(settings.withRange(v)))), "foxstweaks.magnet.range");
-        button(left + 10, y + 140, 160, "hud.edit", () -> minecraft.setScreen(new MagnetHudScreen(this)));
+        button(left + 10, y + 154, 160, "hud.edit", () -> minecraft.setScreen(new MagnetHudScreen(this)));
     }
 
     private void filters(Supplier<List<Rule>> rules, Function<List<Rule>, MagnetSettings> apply, String amount) {
@@ -265,7 +268,7 @@ public class MagnetScreen extends Screen implements KitScaled {
         }
 
         if (tab == Tab.GENERAL) {
-            g.drawWordWrap(font, Component.translatable("foxstweaks.magnet.tooltip.use"), left + 10, y + 100, W - 20, theme.muted);
+            g.drawWordWrap(font, Component.translatable("foxstweaks.magnet.tooltip.use"), left + 10, y + 120, W - 20, theme.muted);
         } else if (tab == Tab.ZONES) {
             renderZones(g, y + 68);
         } else {

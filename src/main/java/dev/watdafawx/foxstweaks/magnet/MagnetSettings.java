@@ -15,16 +15,17 @@ public record MagnetSettings(Flags flags, int range, Filter pickup, Filter ae, L
     public static final int MAX_ENTRIES = 54;
 
     public record Flags(boolean enabled, boolean instant, boolean follow, boolean xp, boolean sneakPauses, boolean ignoreOwn,
-            boolean aeOn, boolean aeOverflow, boolean voidOn, boolean protect) {
+            boolean aeOn, boolean aeOverflow, boolean voidOn, boolean protect, boolean noDelay) {
         static final Codec<Flags> CODEC = Codec.INT.xmap(Flags::unpack, Flags::pack);
 
         static Flags unpack(int bits) {
             return new Flags((bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0, (bits & 8) != 0, (bits & 16) != 0,
-                    (bits & 32) != 0, (bits & 64) != 0, (bits & 128) != 0, (bits & 256) != 0, (bits & 512) != 0);
+                    (bits & 32) != 0, (bits & 64) != 0, (bits & 128) != 0, (bits & 256) != 0, (bits & 512) != 0,
+                    (bits & 1024) != 0);
         }
 
         int pack() {
-            boolean[] all = {enabled, instant, follow, xp, sneakPauses, ignoreOwn, aeOn, aeOverflow, voidOn, protect};
+            boolean[] all = {enabled, instant, follow, xp, sneakPauses, ignoreOwn, aeOn, aeOverflow, voidOn, protect, noDelay};
             int bits = 0;
             for (int i = 0; i < all.length; i++)
                 if (all[i])
@@ -77,7 +78,7 @@ public record MagnetSettings(Flags flags, int range, Filter pickup, Filter ae, L
     }
 
     public static final MagnetSettings DEFAULT = new MagnetSettings(
-            new Flags(true, false, true, true, false, true, false, false, false, true), 8,
+            new Flags(true, false, true, true, false, true, false, false, false, true, false), 8,
             new Filter(false, List.of()), new Filter(true, List.of()), List.of());
 
     public static final Codec<MagnetSettings> CODEC = RecordCodecBuilder.create(i -> i.group(

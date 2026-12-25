@@ -378,7 +378,7 @@ public final class ServerConfig {
             .defineInRange("magnetMaxRange", 32, 1, 64);
 
     public static final ModConfigSpec.BooleanValue MAGNET_ALLOW_INSTANT = BUILDER
-            .comment("Allow the magnet's instant pickup.")
+            .comment("Allow the magnet's instant pickup and its no-pickup-delay switch.")
             .define("magnetAllowInstant", true);
 
     public static final ModConfigSpec.BooleanValue MAGNET_ALLOW_VOID = BUILDER

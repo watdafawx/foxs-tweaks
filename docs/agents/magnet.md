@@ -13,6 +13,8 @@ rules every change follows. Read that first.
   The stack must be shrunk **in place**: vanilla already holds that object, and `setItem` with a copy would duplicate.
 - **Void** `keep` counts that item in the whole inventory. A rule'd item never goes to the network. "Keep named/enchanted"
   skips any stack with a component patch.
+- **Pickup delay:** instant zeroes it on drops with no thrower; the `noDelay` flag (bit 10) zeroes it on anything
+  wanted, throws included, with or without instant. Both are gated by `magnetAllowInstant`; 32767 is never touched.
 - **Skipped items:** `PreventRemoteMovement` data, pickup delay 32767, another player's target, own throws (optional).
 - **AE2** (`MagnetAe2`, only behind `isLoaded("ae2")`): the magnet registers with `GridLinkables` (links in a Wireless Access
   Point); unlinked, it uses a linked wireless terminal from the inventory or Curios (rescanned every 40 ticks). The resolved

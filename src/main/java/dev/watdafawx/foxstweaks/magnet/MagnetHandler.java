@@ -126,6 +126,7 @@ public final class MagnetHandler {
         MagnetZones zones = MagnetZones.get(player.server);
         AABB box = player.getBoundingBox().inflate(Math.min(s.range(), ServerConfig.magnetMaxRange()));
         boolean instant = s.flags().instant() && ServerConfig.magnetAllowInstant();
+        boolean noDelay = s.flags().noDelay() && ServerConfig.magnetAllowInstant();
 
         List<ItemEntity> items = player.level().getEntitiesOfClass(ItemEntity.class, box, item -> wanted(player, s, item)
                 && !zones.blocked(item.level(), item.position(), player.getUUID()));
@@ -134,11 +135,12 @@ public final class MagnetHandler {
             if (!s.flags().follow() && !canTake(player, magnet, s, item.getItem()))
                 continue;
 
-            if (instant) {
-                // Block and mob drops wait half a second by default; a player's own throw keeps its delay.
-                if (item.hasPickUpDelay() && item.thrower == null)
-                    item.setNoPickUpDelay();
+            // Block and mob drops wait half a second by default. A thrown item keeps its delay unless asked not to,
+            // or dropping something would put it straight back.
+            if (item.hasPickUpDelay() && (noDelay || instant && item.thrower == null))
+                item.setNoPickUpDelay();
 
+            if (instant) {
                 if (!item.hasPickUpDelay()) {
                     item.playerTouch(player);
                     pulled |= !item.isAlive();

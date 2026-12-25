@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.160.0
+
+- Item Magnet: new "No pickup delay" switch (off by default). The magnet takes items at once, thrown ones included;
+  "Instant pickup" alone still waits on thrown items. Servers turn it off with magnetAllowInstant.
+
 ## 1.159.1
 
 - Tag Pattern (AE2): hold an encoded pattern and right-click to make it stand for every item of a tag. One

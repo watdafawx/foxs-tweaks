@@ -128,6 +128,18 @@ public final class MagnetCheck {
         });
         onServer(3, p -> {
             check("instant pickup within 3 ticks from 10 blocks", count(p, Items.GRAVEL) == 3, "has " + count(p, Items.GRAVEL));
+            // Own throws are ignored by default (bit 5); with that off, instant alone still respects their delay.
+            set(p, s -> s.withFlags(s.flags().toggled(5)));
+            reset(p);
+            thrown(p, Items.FLINT, 2, 5);
+        });
+        onServer(5, p -> {
+            check("instant pickup leaves a throw's delay", count(p, Items.FLINT) == 0, "has " + count(p, Items.FLINT));
+            set(p, s -> s.withFlags(s.flags().toggled(10)));
+        });
+        onServer(3, p -> {
+            check("no pickup delay takes a fresh throw at once", count(p, Items.FLINT) == 2, "has " + count(p, Items.FLINT));
+            set(p, s -> s.withFlags(s.flags().toggled(5).toggled(10)));
             set(p, s -> s.withFlags(s.flags().toggled(1))
                     .withPickup(new MagnetSettings.Filter(true, List.of(Rule.of("minecraft:iron_ingot")))));
             reset(p);
@@ -953,6 +965,15 @@ public final class MagnetCheck {
         ItemEntity entity = new ItemEntity(p.level(), home.getX() + 0.5 + distance, home.getY() + 0.3, home.getZ() + 0.5,
                 new ItemStack(item, count), 0, 0, 0);
         entity.setDefaultPickUpDelay();
+        p.level().addFreshEntity(entity);
+    }
+
+    /** Like {@link #drop}, but thrown by the player a moment ago. */
+    private static void thrown(ServerPlayer p, Item item, int count, int distance) {
+        ItemEntity entity = new ItemEntity(p.level(), home.getX() + 0.5 + distance, home.getY() + 0.3, home.getZ() + 0.5,
+                new ItemStack(item, count), 0, 0, 0);
+        entity.setThrower(p);
+        entity.setPickUpDelay(40);
         p.level().addFreshEntity(entity);
     }
 
