@@ -148,11 +148,12 @@ public final class MagnetHandler {
                 && !item.getPersistentData().contains("PreventRemoteMovement")
                 && (item.target == null || item.target.equals(player.getUUID()))
                 && !(s.flags().ignoreOwn() && player.getUUID().equals(item.thrower))
-                && s.pickup().passes(item.getItem());
+                && s.pickup().passes(item.getItem())
+                && (s.pickup().amount(item.getItem()) == 0 || carried(player, item.getItem()) < s.pickup().amount(item.getItem()));
     }
 
     private static boolean canTake(ServerPlayer player, ItemStack magnet, MagnetSettings s, ItemStack stack) {
-        return s.flags().voidOn() && s.voidRule(stack) != null || room(player, stack) > 0 || routesToAe(player, magnet, s, stack)
+        return s.flags().voidOn() && MagnetSettings.first(s.voids(), stack) != null || room(player, stack) > 0 || routesToAe(player, magnet, s, stack)
                 || s.flags().aeOn() && s.flags().aeOverflow() && ae2(player, magnet) && MagnetAe2.online(player, magnet);
     }
 
@@ -229,16 +230,20 @@ public final class MagnetHandler {
         int original = stack.getCount();
         ItemStack kind = stack.copy();
         boolean special = !stack.getComponentsPatch().isEmpty();
-        MagnetSettings.VoidRule rule = s.flags().voidOn() && ServerConfig.magnetAllowVoid() && !(s.flags().protect() && special)
-                ? s.voidRule(stack) : null;
+        Rule rule = s.flags().voidOn() && ServerConfig.magnetAllowVoid() && !(s.flags().protect() && special)
+                ? MagnetSettings.first(s.voids(), stack) : null;
 
         if (rule != null)
-            stack.setCount(Math.min(stack.getCount(), Math.max(0, rule.keep() - carried(player, stack))));
+            stack.setCount(Math.min(stack.getCount(), Math.max(0, rule.amount() - carried(player, stack))));
 
         // A void rule's "keep" is what stays in the inventory, so those never go to the network.
         if (rule == null && !stack.isEmpty()) {
-            if (routesToAe(player, magnet, s, stack))
-                stack.shrink(MagnetAe2.insert(player, magnet, stack, stack.getCount()));
+            if (routesToAe(player, magnet, s, stack)) {
+                // A listed amount stays with the player; only what is over it goes to the network.
+                int stays = Math.max(0, s.ae().amount(stack) - carried(player, stack));
+                if (stack.getCount() > stays)
+                    stack.shrink(MagnetAe2.insert(player, magnet, stack, stack.getCount() - stays));
+            }
             else if (s.flags().aeOn() && s.flags().aeOverflow() && ae2(player, magnet))
                 stack.shrink(MagnetAe2.insert(player, magnet, stack, stack.getCount() - room(player, stack)));
         }

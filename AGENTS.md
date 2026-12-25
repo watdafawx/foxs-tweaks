@@ -197,7 +197,7 @@ quality-of-life features sharing a jar, among them:
 34. **Rain Shield** - `spawnward/RainShield*`: a block that stops rain and snow (and, if you choose, lightning) over a box set in the
     same screen as the Spawn Ward; client and server weather mixins. Needs no other mod. See [Rain Shield](docs/agents/rain-shield.md).
 
-35. **Item Magnet** - `magnet/*`: a configurable charm-slot magnet with pickup/void/AE2 filters, no-go zones and the Magnet Blocker block that stops magnets in an area. See
+35. **Item Magnet** - `magnet/*`: a configurable charm-slot magnet with pickup/void/AE2 filters, no-go zones, the Magnet Blocker block that stops magnets in an area and the Item Collector block that fills the inventory it sits on. See
     [Item Magnet](docs/agents/magnet.md).
 
 **Every parent mod is optional.** The mod must load and behave correctly with either, both, or

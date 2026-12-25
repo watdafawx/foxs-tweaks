@@ -21,11 +21,19 @@ public final class MagnetBlocks {
     public static final DeferredItem<Item> MAGNET_BLOCKER_ITEM = ITEMS.register("magnet_blocker",
             () -> new BlockItem(MAGNET_BLOCKER.get(), new Item.Properties()));
 
+    public static final DeferredBlock<ItemCollectorBlock> ITEM_COLLECTOR = BLOCKS.register("item_collector", ItemCollectorBlock::new);
+    public static final DeferredItem<Item> ITEM_COLLECTOR_ITEM = ITEMS.register("item_collector",
+            () -> new BlockItem(ITEM_COLLECTOR.get(), new Item.Properties()));
+
     public static final DeferredRegister<BlockEntityType<?>> ENTITIES =
             DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, FoxsTweaks.MODID);
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<MagnetHeadBlockEntity>> HEAD =
             ENTITIES.register("magnet_blocker", () -> BlockEntityType.Builder
                     .of(MagnetHeadBlockEntity::new, MAGNET_BLOCKER.get()).build(null));
+
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<ItemCollectorBlockEntity>> COLLECTOR =
+            ENTITIES.register("item_collector", () -> BlockEntityType.Builder
+                    .of(ItemCollectorBlockEntity::new, ITEM_COLLECTOR.get()).build(null));
 
     private MagnetBlocks() {
     }
@@ -37,6 +45,8 @@ public final class MagnetBlocks {
         modBus.addListener((BuildCreativeModeTabContentsEvent event) -> {
             if (event.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS)
                 event.accept(MAGNET_BLOCKER_ITEM.get());
+            if (event.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS)
+                event.accept(ITEM_COLLECTOR_ITEM.get());
         });
     }
 }

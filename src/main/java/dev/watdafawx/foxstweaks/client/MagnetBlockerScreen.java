@@ -13,6 +13,7 @@ import org.lwjgl.glfw.GLFW;
 import dev.watdafawx.foxstweaks.FoxsTweaks;
 import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import dev.watdafawx.foxstweaks.magnet.MagnetBlocker;
+import dev.watdafawx.foxstweaks.magnet.MagnetBlocks;
 import dev.watdafawx.foxstweaks.magnet.MagnetNetwork;
 import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitButton;
@@ -20,11 +21,13 @@ import io.github.watdafawx.foxui.KitDisplayMenu;
 import io.github.watdafawx.foxui.KitScaleBinding;
 import io.github.watdafawx.foxui.KitScaled;
 import io.github.watdafawx.foxui.KitWindowDrag;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Vec3i;
 import net.minecraft.network.chat.Component;
@@ -64,15 +67,23 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
     /** Icons drawn over their buttons after the widgets. */
     private final List<Icon> icons = new ArrayList<>();
     private KitButton redstone;
+    /** The same screen sets the area of an Item Collector, which also has filters. */
+    private final boolean collector;
     /** Each layout remembers where the player put it. */
     private final KitWindowDrag simpleMove = FoxKit.windowDrag("magnet_blocker");
     private final KitWindowDrag advancedMove = FoxKit.windowDrag("magnet_blocker.more");
 
     public MagnetBlockerScreen(MagnetNetwork.MagnetBlockerState state) {
-        super(Component.translatable("block.foxstweaks.magnet_blocker"));
+        super(Component.translatable(collects(state.blocker())
+                ? "block.foxstweaks.item_collector" : "block.foxstweaks.magnet_blocker"));
+        collector = collects(state.blocker());
         settings = state.blocker();
         canEdit = state.canEdit();
         maxRange = state.maxRange();
+    }
+
+    private static boolean collects(MagnetBlocker at) {
+        return Minecraft.getInstance().level.getBlockState(at.at().pos()).is(MagnetBlocks.ITEM_COLLECTOR.get());
     }
 
     public MagnetBlocker settings() {
@@ -110,6 +121,11 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
     /** For client/dev/MagnetCheck. */
     public void devRedstone() {
         redstone.onPress();
+    }
+
+    /** For client/dev/MagnetCheck: what the collector's filter button does. */
+    public void devFilters() {
+        minecraft.setScreen(new CollectorFilterScreen(new MagnetNetwork.MagnetBlockerState(true, settings, canEdit, maxRange)));
     }
 
     /** For client/dev/MagnetCheck: where the panel is. */
@@ -168,8 +184,10 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
         return theme;
     }
 
-    private static String text(String key) {
-        return "foxstweaks.magnet_blocker." + key;
+    /** The blocker's wording, except where the collector has its own. */
+    private String text(String key) {
+        String own = "foxstweaks.item_collector." + key;
+        return collector && I18n.exists(own) ? own : "foxstweaks.magnet_blocker." + key;
     }
 
     @Override
@@ -263,9 +281,14 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
                         MagnetBlocker.Redstone.values()[(settings.redstone().ordinal() + (hasShiftDown() ? 3 : 1)) % 4],
                         settings.ownerPasses())));
         redstone.active = canEdit;
-        iconButton(x + 48, y, "magnet", () -> Component.translatable(text("owner_passes." + (settings.ownerPasses() ? "on" : "off"))),
-                () -> settings.ownerPasses(),
-                () -> change(settings.switches(settings.enabled(), settings.redstone(), !settings.ownerPasses()))).active = canEdit;
+        if (collector)
+            iconButton(x + 48, y, "whitelist", () -> Component.translatable(text("filters")), () -> false, () -> minecraft.tell(
+                    () -> minecraft.setScreen(new CollectorFilterScreen(
+                            new MagnetNetwork.MagnetBlockerState(true, settings, canEdit, maxRange))))).active = canEdit;
+        else
+            iconButton(x + 48, y, "magnet", () -> Component.translatable(text("owner_passes." + (settings.ownerPasses() ? "on" : "off"))),
+                    () -> settings.ownerPasses(),
+                    () -> change(settings.switches(settings.enabled(), settings.redstone(), !settings.ownerPasses()))).active = canEdit;
         iconButton(x + 72, y, "area", () -> Component.translatable(text("show." + (MagnetClient.pinned.containsKey(settings.at()) ? "on" : "off"))),
                 () -> MagnetClient.pinned.containsKey(settings.at()), () -> {
                     if (MagnetClient.pinned.remove(settings.at()) == null)

@@ -108,11 +108,28 @@ public final class MagnetNetwork {
         }
     }
 
+    /** An Item Collector's filters, from its screen. Its area travels with {@link MagnetBlockerSave}. */
+    public record CollectorFilters(BlockPos pos, MagnetSettings.Filter collect, List<Rule> voids) implements CustomPacketPayload {
+        public static final Type<CollectorFilters> TYPE = MagnetNetwork.type("collector_filters");
+        public static final StreamCodec<RegistryFriendlyByteBuf, CollectorFilters> CODEC = StreamCodec.composite(
+                BlockPos.STREAM_CODEC, CollectorFilters::pos,
+                ByteBufCodecs.fromCodecWithRegistries(MagnetSettings.Filter.CODEC), CollectorFilters::collect,
+                ByteBufCodecs.fromCodecWithRegistries(Rule.CODEC.listOf()), CollectorFilters::voids, CollectorFilters::new);
+
+        @Override
+        public Type<CollectorFilters> type() {
+            return TYPE;
+        }
+    }
+
     public static void openMagnetBlocker(ServerPlayer player, BlockPos pos) {
         if (!player.connection.hasChannel(MagnetBlockerState.TYPE))
             return;
 
-        MagnetBlocker d = MagnetBlockerBlock.settings(player.serverLevel(), pos);
+        MagnetBlocker d = areaAt(player.serverLevel(), pos);
+        if (d == null)
+            return;
+
         PacketDistributor.sendToPlayer(player, new MagnetBlockerState(true, d, canEdit(player, d), ServerConfig.magnetBlockerMaxRange()));
     }
 
@@ -121,18 +138,36 @@ public final class MagnetNetwork {
         return d.owner().equals(MagnetBlocker.NOBODY) || d.owner().equals(player.getUUID()) || player.hasPermissions(2);
     }
 
+    /** The settings of the blocker or collector there, or null. */
+    private static MagnetBlocker areaAt(ServerLevel level, BlockPos pos) {
+        if (level.getBlockEntity(pos) instanceof ItemCollectorBlockEntity collector)
+            return collector.area();
+
+        return level.getBlockState(pos).getBlock() instanceof MagnetBlockerBlock ? MagnetBlockerBlock.settings(level, pos) : null;
+    }
+
+    private static boolean inReach(ServerPlayer player, BlockPos pos) {
+        return player.serverLevel().isLoaded(pos) && pos.closerToCenterThan(player.position(), ServerConfig.magnetBlockerMaxRange() * 3 + 8);
+    }
+
     private static void saveMagnetBlocker(ServerPlayer player, MagnetBlocker edit) {
         BlockPos pos = edit.at().pos();
         ServerLevel level = player.serverLevel();
 
-        if (!level.dimension().equals(edit.at().dimension()) || !level.isLoaded(pos) || !pos.closerToCenterThan(player.position(), ServerConfig.magnetBlockerMaxRange() * 3 + 8)
-                || !(level.getBlockState(pos).getBlock() instanceof MagnetBlockerBlock))
+        if (!level.dimension().equals(edit.at().dimension()) || !inReach(player, pos))
             return;
 
-        MagnetBlocker current = MagnetBlockerBlock.settings(level, pos);
+        MagnetBlocker current = areaAt(level, pos);
 
-        if (canEdit(player, current))
-            MagnetBlockerBlock.apply(level, current.edited(edit, ServerConfig.magnetBlockerMaxRange()));
+        if (current == null || !canEdit(player, current))
+            return;
+
+        MagnetBlocker next = current.edited(edit, ServerConfig.magnetBlockerMaxRange());
+
+        if (level.getBlockEntity(pos) instanceof ItemCollectorBlockEntity collector)
+            collector.setArea(next);
+        else
+            MagnetBlockerBlock.apply(level, next);
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
@@ -175,6 +210,13 @@ public final class MagnetNetwork {
         registrar.playToServer(MagnetBlockerSave.TYPE, MagnetBlockerSave.CODEC, (payload, context) -> context.enqueueWork(() -> {
             if (context.player() instanceof ServerPlayer player)
                 saveMagnetBlocker(player, payload.blocker());
+        }));
+
+        registrar.playToServer(CollectorFilters.TYPE, CollectorFilters.CODEC, (payload, context) -> context.enqueueWork(() -> {
+            if (context.player() instanceof ServerPlayer player && inReach(player, payload.pos())
+                    && player.serverLevel().getBlockEntity(payload.pos()) instanceof ItemCollectorBlockEntity collector
+                    && canEdit(player, collector.area()))
+                collector.setFilters(payload.collect(), payload.voids());
         }));
 
         registrar.playToClient(MagnetBlockerState.TYPE, MagnetBlockerState.CODEC, (payload, context) -> context.enqueueWork(() ->

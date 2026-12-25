@@ -145,7 +145,8 @@ public final class MagnetClient {
         if (mc.level.dimension() != d.at().dimension())
             return false;
 
-        if (mc.level.getBlockState(d.at().pos()).is(MagnetBlocks.MAGNET_BLOCKER.get()))
+        var block = mc.level.getBlockState(d.at().pos());
+        if (block.is(MagnetBlocks.MAGNET_BLOCKER.get()) || block.is(MagnetBlocks.ITEM_COLLECTOR.get()))
             return true;
 
         if (mc.level.isLoaded(d.at().pos()))

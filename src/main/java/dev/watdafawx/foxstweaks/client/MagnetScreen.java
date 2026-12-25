@@ -2,6 +2,8 @@ package dev.watdafawx.foxstweaks.client;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 import dev.watdafawx.foxstweaks.FoxsTweaksItems;
 import dev.watdafawx.foxstweaks.client.kit.FoxKit;
@@ -9,6 +11,7 @@ import dev.watdafawx.foxstweaks.magnet.MagnetBlocks;
 import dev.watdafawx.foxstweaks.magnet.MagnetNetwork;
 import dev.watdafawx.foxstweaks.magnet.MagnetSettings;
 import dev.watdafawx.foxstweaks.magnet.MagnetZones;
+import dev.watdafawx.foxstweaks.magnet.Rule;
 import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitButton;
 import io.github.watdafawx.foxui.KitDisplayMenu;
@@ -16,7 +19,6 @@ import io.github.watdafawx.foxui.KitEditBox;
 import io.github.watdafawx.foxui.KitScaleBinding;
 import io.github.watdafawx.foxui.KitScaled;
 import io.github.watdafawx.foxui.KitSlider;
-import io.github.watdafawx.foxui.KitSprites;
 import io.github.watdafawx.foxui.KitToggleButton;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -38,8 +40,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
  */
 public class MagnetScreen extends Screen implements KitScaled {
     private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(FoxKit.PREFS, "magnet", 360, 250);
-    private static final int W = 344, H = 238;
-    private static final int COLS = 18, ENTRY_ROWS = 3;
+    private static final int W = 344, H = 244;
     private static final int ZONE_ROWS = 8, ZONE_H = 13;
 
     public enum Tab {
@@ -65,7 +66,7 @@ public class MagnetScreen extends Screen implements KitScaled {
     private int ae;
     private List<MagnetZones.Zone> zones;
     private int zoneScroll;
-    private KitEditBox typed;
+    private final FilterPanel panel = new FilterPanel(this, this::theme, this::rebuildWidgets);
     private int left, top;
     /** The block looked at when the menu was opened, for the zone corners. */
     private final BlockPos looked;
@@ -117,18 +118,20 @@ public class MagnetScreen extends Screen implements KitScaled {
             case GENERAL -> initGeneral(y);
             case PICKUP -> {
                 mode(left + 10, y, 160, "pickup", settings.pickup(), f -> settings.withPickup(f));
-                initTypedRow(y);
+                filters(() -> settings.pickup().rules(), r -> settings.withPickup(new MagnetSettings.Filter(settings.pickup().whitelist(), r)),
+                        settings.pickup().whitelist() ? "amount.limit" : null);
             }
             case AE2 -> {
                 flag(left + 10, y, 100, 6, "ae_on");
                 flag(left + 114, y, 100, 7, "ae_overflow");
                 mode(left + 218, y, 116, "ae", settings.ae(), f -> settings.withAe(f));
-                initTypedRow(y);
+                filters(() -> settings.ae().rules(), r -> settings.withAe(new MagnetSettings.Filter(settings.ae().whitelist(), r)),
+                        settings.ae().whitelist() ? "amount.stay" : null);
             }
             case VOID -> {
                 flag(left + 10, y, 160, 8, "void_on");
                 flag(left + 174, y, 160, 9, "protect");
-                initTypedRow(y);
+                filters(() -> settings.voids(), r -> settings.withVoids(r), "amount.keep");
             }
             case ZONES -> initZones(y);
         }
@@ -140,6 +143,7 @@ public class MagnetScreen extends Screen implements KitScaled {
 
     public void show(Tab next) {
         tab = next;
+        panel.close();
         rebuildWidgets();
     }
 
@@ -168,7 +172,7 @@ public class MagnetScreen extends Screen implements KitScaled {
             java.util.function.Function<MagnetSettings.Filter, MagnetSettings> apply) {
         addRenderableWidget(new KitButton(this::theme, x, y, w, 18,
                 Component.translatable("foxstweaks.magnet." + key + (filter.whitelist() ? ".white" : ".black")), b -> {
-                    change(apply.apply(new MagnetSettings.Filter(!filter.whitelist(), filter.entries())));
+                    change(apply.apply(new MagnetSettings.Filter(!filter.whitelist(), filter.rules())));
                     rebuildWidgets();
                 }));
     }
@@ -188,22 +192,8 @@ public class MagnetScreen extends Screen implements KitScaled {
                 Math.min(settings.range(), maxRange), "", 0xFF56B4E9, v -> change(settings.withRange(v))));
     }
 
-    private void initTypedRow(int y) {
-        typed = new KitEditBox(this::theme, font, left + 10, y + 90, W - 70, 16, Component.translatable("foxstweaks.magnet.add_hint"))
-                .setPlaceholder(Component.translatable("foxstweaks.magnet.add_hint"));
-        typed.setMaxLength(128);
-        addRenderableWidget(typed);
-        addRenderableWidget(new KitButton(this::theme, left + W - 56, y + 89, 46, 18,
-                Component.translatable("foxstweaks.magnet.add"), b -> addTyped()));
-    }
-
-    private void addTyped() {
-        String entry = MagnetSettings.normalise(typed.getValue());
-
-        if (entry != null) {
-            add(entry);
-            typed.setValue("");
-        }
+    private void filters(Supplier<List<Rule>> rules, Function<List<Rule>, MagnetSettings> apply, String amount) {
+        panel.init(left + 10, top + 80, rules, r -> change(apply.apply(r)), amount);
     }
 
     private void initZones(int y) {
@@ -239,102 +229,7 @@ public class MagnetScreen extends Screen implements KitScaled {
         PacketDistributor.sendToServer(new MagnetNetwork.EditZone(held, false, zone));
     }
 
-    // ---- filter lists ----
-
-    private List<String> entries() {
-        return switch (tab) {
-            case PICKUP -> settings.pickup().entries();
-            case AE2 -> settings.ae().entries();
-            case VOID -> settings.voids().stream().map(MagnetSettings.VoidRule::match).toList();
-            default -> List.of();
-        };
-    }
-
-    /** Replaces entry {@code index} (-1 appends); a null value removes it. */
-    private void edit(int index, String value) {
-        if (tab == Tab.VOID) {
-            List<MagnetSettings.VoidRule> rules = new ArrayList<>(settings.voids());
-            if (index < 0)
-                rules.add(new MagnetSettings.VoidRule(value, 0));
-            else if (value == null)
-                rules.remove(index);
-            else
-                rules.set(index, new MagnetSettings.VoidRule(value, rules.get(index).keep()));
-            change(settings.withVoids(rules));
-            return;
-        }
-
-        MagnetSettings.Filter filter = tab == Tab.AE2 ? settings.ae() : settings.pickup();
-        List<String> list = new ArrayList<>(filter.entries());
-        if (index < 0)
-            list.add(value);
-        else if (value == null)
-            list.remove(index);
-        else
-            list.set(index, value);
-        var next = new MagnetSettings.Filter(filter.whitelist(), List.copyOf(list));
-        change(tab == Tab.AE2 ? settings.withAe(next) : settings.withPickup(next));
-    }
-
-    private void add(String entry) {
-        if (entries().size() < MagnetSettings.MAX_ENTRIES && !entries().contains(entry))
-            edit(-1, entry);
-    }
-
-    private static ItemStack icon(String entry) {
-        if (entry.startsWith("@") || entry.startsWith("#")) {
-            var matching = BuiltInRegistries.ITEM.stream().map(ItemStack::new)
-                    .filter(s -> !s.isEmpty() && MagnetSettings.matches(entry, s)).limit(32).toList();
-            return matching.isEmpty() ? ItemStack.EMPTY : matching.get((int) (System.currentTimeMillis() / 1000 % matching.size()));
-        }
-
-        return new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.parse(entry)));
-    }
-
-    /** item -> each of its tags -> its mod -> item again. */
-    private static String cycle(String entry) {
-        ItemStack sample = icon(entry);
-        if (sample.isEmpty())
-            return entry;
-
-        List<String> forms = new ArrayList<>();
-        ResourceLocation id = BuiltInRegistries.ITEM.getKey(sample.getItem());
-        forms.add(id.toString());
-        sample.getTags().map(t -> "#" + t.location()).sorted().forEach(forms::add);
-        forms.add("@" + id.getNamespace());
-        return forms.get((forms.indexOf(entry) + 1) % forms.size());
-    }
-
-    private int entryX() {
-        return left + 10;
-    }
-
-    private int entryY() {
-        return top + 48 + 32;
-    }
-
-    private int invX() {
-        return left + (W - 162) / 2;
-    }
-
-    private int invY() {
-        return top + 48 + 112;
-    }
-
-    private int entryAt(double mouseX, double mouseY) {
-        int col = Mth.floor((mouseX - entryX()) / 18), row = Mth.floor((mouseY - entryY()) / 18);
-        return col >= 0 && col < COLS && row >= 0 && row < ENTRY_ROWS ? row * COLS + col : -1;
-    }
-
-    /** Inventory index under the mouse: main rows first, hotbar last, as the inventory screen lays them out. */
-    private int invSlotAt(double mouseX, double mouseY) {
-        int col = Mth.floor((mouseX - invX()) / 18), row = Mth.floor((mouseY - invY()) / 18);
-        if (col < 0 || col >= 9 || row < 0 || row >= 4)
-            return -1;
-        return row == 3 ? col : 9 + row * 9 + col;
-    }
-
-    private boolean listTab() {
+    private static boolean listTab() {
         return tab == Tab.PICKUP || tab == Tab.AE2 || tab == Tab.VOID;
     }
 
@@ -347,10 +242,7 @@ public class MagnetScreen extends Screen implements KitScaled {
         g.drawString(font, title, left + 10, top + 9, theme.text, false);
 
         if (listTab()) {
-            for (int i = 0; i < COLS * ENTRY_ROWS; i++)
-                KitSprites.drawSlot(g, theme, entryX() + i % COLS * 18, entryY() + i / COLS * 18);
-            for (int i = 0; i < 36; i++)
-                KitSprites.drawSlot(g, theme, invX() + i % 9 * 18, invY() + i / 9 * 18);
+            panel.drawSlots(g);
         }
     }
 
@@ -373,60 +265,9 @@ public class MagnetScreen extends Screen implements KitScaled {
         } else if (tab == Tab.ZONES) {
             renderZones(g, y + 68);
         } else {
-            Component status = tab == Tab.AE2 ? Component.translatable("foxstweaks.magnet.ae.status" + ae)
-                    : Component.translatable(tab == Tab.VOID ? "foxstweaks.magnet.keep_help" : "foxstweaks.magnet.list_help");
+            Component status = Component.translatable(tab == Tab.AE2 ? "foxstweaks.magnet.ae.status" + ae : "foxstweaks.magnet.list_help");
             g.drawString(font, status, left + 10, y + 22, theme.muted, false);
-            renderList(g, mouseX, mouseY);
-        }
-    }
-
-    private void renderList(GuiGraphics g, int mouseX, int mouseY) {
-        List<String> entries = entries();
-
-        for (int i = 0; i < entries.size() && i < COLS * ENTRY_ROWS; i++) {
-            int x = entryX() + i % COLS * 18 + 1, y = entryY() + i / COLS * 18 + 1;
-            String entry = entries.get(i);
-            ItemStack icon = icon(entry);
-            g.renderItem(icon, x, y);
-
-            String mark = entry.startsWith("#") ? "#" : entry.startsWith("@") ? "@" : "";
-            g.pose().pushPose();
-            g.pose().translate(0, 0, 200);
-            g.drawString(font, mark, x, y, 0xFFFFD54A, true);
-            if (tab == Tab.VOID) {
-                int keep = settings.voids().get(i).keep();
-                g.pose().translate(x + 16, y + 11, 0);
-                g.pose().scale(0.67F, 0.67F, 1.0F);
-                String text = Integer.toString(keep);
-                g.drawString(font, text, -font.width(text), 0, keep == 0 ? 0xFFFF7070 : 0xFFFFFFFF, true);
-            }
-            g.pose().popPose();
-        }
-
-        var inventory = minecraft.player.getInventory();
-        for (int i = 0; i < 36; i++) {
-            int row = i < 9 ? 3 : (i - 9) / 9;
-            ItemStack stack = inventory.getItem(i);
-            g.renderItem(stack, invX() + i % 9 * 18 + 1, invY() + row * 18 + 1);
-            g.renderItemDecorations(font, stack, invX() + i % 9 * 18 + 1, invY() + row * 18 + 1);
-        }
-
-        int hovered = entryAt(mouseX, mouseY);
-        int slot = invSlotAt(mouseX, mouseY);
-
-        if (hovered >= 0 && hovered < entries.size()) {
-            List<Component> lines = new ArrayList<>();
-            String entry = entries.get(hovered);
-            lines.add(entry.startsWith("#") || entry.startsWith("@") ? Component.literal(entry) : icon(entry).getHoverName());
-            if (tab == Tab.VOID) {
-                int keep = settings.voids().get(hovered).keep();
-                lines.add(keep == 0 ? Component.translatable("foxstweaks.magnet.keep_all")
-                        : Component.translatable("foxstweaks.magnet.keep", keep));
-            }
-            lines.add(Component.translatable("foxstweaks.magnet.entry_help").withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
-            g.renderComponentTooltip(font, lines, mouseX, mouseY);
-        } else if (slot >= 0 && !inventory.getItem(slot).isEmpty()) {
-            g.renderTooltip(font, inventory.getItem(slot), mouseX, mouseY);
+            panel.render(g, font, mouseX, mouseY);
         }
     }
 
@@ -457,17 +298,7 @@ public class MagnetScreen extends Screen implements KitScaled {
             return true;
 
         if (listTab()) {
-            int index = entryAt(mouseX, mouseY);
-            if (index >= 0 && index < entries().size()) {
-                edit(index, button == 1 ? cycle(entries().get(index)) : null);
-                return true;
-            }
-
-            int slot = invSlotAt(mouseX, mouseY);
-            if (slot >= 0 && !minecraft.player.getInventory().getItem(slot).isEmpty()) {
-                add(BuiltInRegistries.ITEM.getKey(minecraft.player.getInventory().getItem(slot).getItem()).toString());
-                return true;
-            }
+            return panel.clicked(mouseX, mouseY, button);
         } else if (tab == Tab.ZONES && mouseX >= left + W - 22 && mouseX < left + W - 10) {
             int row = Mth.floor((mouseY - (top + 48 + 68)) / ZONE_H);
             if (row >= 0 && row < ZONE_ROWS && zoneScroll + row < zones.size()) {
@@ -481,18 +312,9 @@ public class MagnetScreen extends Screen implements KitScaled {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (tab == Tab.VOID) {
-            int index = entryAt(mouseX, mouseY);
-            if (index >= 0 && index < settings.voids().size()) {
-                List<MagnetSettings.VoidRule> rules = new ArrayList<>(settings.voids());
-                MagnetSettings.VoidRule rule = rules.get(index);
-                ItemStack icon = icon(rule.match());
-                int step = Screen.hasShiftDown() || icon.isEmpty() ? 1 : icon.getMaxStackSize();
-                int keep = Math.clamp(rule.keep() + (int) Math.signum(scrollY) * step, 0, MagnetSettings.MAX_KEEP);
-                rules.set(index, new MagnetSettings.VoidRule(rule.match(), keep));
-                change(settings.withVoids(rules));
+        if (listTab()) {
+            if (panel.scrolled(mouseX, mouseY, scrollY))
                 return true;
-            }
         } else if (tab == Tab.ZONES) {
             zoneScroll -= (int) Math.signum(scrollY);
             return true;
@@ -503,12 +325,10 @@ public class MagnetScreen extends Screen implements KitScaled {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (getFocused() == typed && typed != null && (keyCode == 257 || keyCode == 335)) {
-            addTyped();
+        if (listTab() && panel.keyPressed(keyCode))
             return true;
-        }
 
-        if (keyCode != 256 && getFocused() != typed && (FoxsTweaksKeys.MAGNET.matches(keyCode, scanCode)
+        if (keyCode != 256 && !(getFocused() instanceof KitEditBox) && (FoxsTweaksKeys.MAGNET.matches(keyCode, scanCode)
                 || minecraft.options.keyInventory.matches(keyCode, scanCode))) {
             onClose();
             return true;
@@ -534,7 +354,11 @@ public class MagnetScreen extends Screen implements KitScaled {
     }
 
     public void devClickInventory(int slot) {
-        int row = slot < 9 ? 3 : (slot - 9) / 9;
-        mouseClicked(invX() + slot % 9 * 18 + 9, invY() + row * 18 + 9, 0);
+        panel.clickInventory(slot);
+    }
+
+    /** Opens the settings of a listed rule. */
+    public void devEditRule(int index) {
+        panel.open(index);
     }
 }

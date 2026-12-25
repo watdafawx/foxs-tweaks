@@ -25,6 +25,7 @@ import dev.watdafawx.foxstweaks.magnet.MagnetBlocks;
 import dev.watdafawx.foxstweaks.magnet.MagnetHandler;
 import dev.watdafawx.foxstweaks.magnet.MagnetNetwork;
 import dev.watdafawx.foxstweaks.magnet.MagnetSettings;
+import dev.watdafawx.foxstweaks.magnet.Rule;
 import dev.watdafawx.foxstweaks.magnet.MagnetZones;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
@@ -72,7 +73,7 @@ public final class MagnetCheck {
     private static final List<Object[]> STEPS = new ArrayList<>();
     private static int failures, index, wait = 80;
     private static boolean worldRequested;
-    private static BlockPos home, wap, post;
+    private static BlockPos home, wap, post, bin;
 
     private static void step(int ticks, Consumer<Minecraft> action) {
         STEPS.add(new Object[] {ticks, action});
@@ -123,7 +124,7 @@ public final class MagnetCheck {
         onServer(3, p -> {
             check("instant pickup within 3 ticks from 10 blocks", count(p, Items.GRAVEL) == 3, "has " + count(p, Items.GRAVEL));
             set(p, s -> s.withFlags(s.flags().toggled(1))
-                    .withPickup(new MagnetSettings.Filter(true, List.of("minecraft:iron_ingot"))));
+                    .withPickup(new MagnetSettings.Filter(true, List.of(Rule.of("minecraft:iron_ingot")))));
             reset(p);
             drop(p, Items.IRON_INGOT, 2, 5);
             drop(p, Items.SAND, 2, 5);
@@ -146,7 +147,7 @@ public final class MagnetCheck {
             check("zone removed: item comes", count(p, Items.CLAY_BALL) == 1, "has " + count(p, Items.CLAY_BALL));
             reset(p);
             set(p, s -> s.withFlags(s.flags().toggled(8))
-                    .withVoids(List.of(new MagnetSettings.VoidRule("minecraft:cobblestone", 64))));
+                    .withVoids(List.of(Rule.of("minecraft:cobblestone").counted(64))));
             p.getInventory().add(new ItemStack(Items.COBBLESTONE, 60));
             drop(p, Items.COBBLESTONE, 32, 5);
         });
@@ -155,7 +156,7 @@ public final class MagnetCheck {
             check("void removes the rest", onGround(p, Items.COBBLESTONE) == 0, "ground " + onGround(p, Items.COBBLESTONE));
             reset(p);
             fill(p);
-            set(p, s -> s.withVoids(List.of(new MagnetSettings.VoidRule("minecraft:cobblestone", 0))));
+            set(p, s -> s.withVoids(List.of(Rule.of("minecraft:cobblestone").counted(0))));
             drop(p, Items.COBBLESTONE, 16, 5);
             drop(p, Items.EMERALD, 1, 8);
         });
@@ -178,7 +179,7 @@ public final class MagnetCheck {
             ItemStack magnet = MagnetHandler.findEquipped(p);
             magnet.set(FoxsTweaksComponents.MAGNET_LINK.get(), GlobalPos.of(p.level().dimension(), wap));
             set(p, s -> s.withFlags(s.flags().toggled(6))
-                    .withAe(new MagnetSettings.Filter(true, List.of("minecraft:diamond"))));
+                    .withAe(new MagnetSettings.Filter(true, List.of(Rule.of("minecraft:diamond")))));
             drop(p, Items.DIAMOND, 7, 5);
             drop(p, Items.GOLD_INGOT, 4, 5);
         });
@@ -221,7 +222,7 @@ public final class MagnetCheck {
         step(5, mc -> menu(mc).devClickInventory(0));
         step(10, mc -> shot("magnet-2-pickup"));
         onServer(2, p -> check("clicking an inventory item adds it to the filter",
-                MagnetHandler.findEquipped(p).get(FoxsTweaksComponents.MAGNET.get()).pickup().entries().contains("minecraft:cobblestone"),
+                MagnetHandler.findEquipped(p).get(FoxsTweaksComponents.MAGNET.get()).pickup().rules().contains(Rule.of("minecraft:cobblestone")),
                 "not in the server's list"));
         step(2, mc -> menu(mc).show(MagnetScreen.Tab.AE2));
         step(10, mc -> shot("magnet-3-ae2"));
@@ -439,8 +440,139 @@ public final class MagnetCheck {
             check("blocker: breaking it removes the field", !MagnetZones.get(p.server).blocked(p.level(),
                     post.offset(2, 0, 0).getCenter(), p.getUUID()), "still blocked");
         });
+        collectorSteps();
         step(10, MagnetCheck::finish);
         NeoForge.EVENT_BUS.addListener(MagnetCheck::onTick);
+    }
+
+    private static void collectorSteps() {
+        onServer(5, p -> {
+            reset(p);
+            set(p, s -> s.withFlags(s.flags().toggled(0)).withPickup(new MagnetSettings.Filter(false, List.of())));
+            p.teleportTo(home.getX() + 0.5, home.getY(), home.getZ() + 20.5);
+            bin = home.offset(-6, 0, 0);
+            p.level().setBlockAndUpdate(bin, Blocks.CHEST.defaultBlockState());
+            p.level().setBlockAndUpdate(bin.above(), MagnetBlocks.ITEM_COLLECTOR.get().defaultBlockState());
+        });
+        onServer(10, p -> drop(p, Items.IRON_INGOT, 5, -3));
+        onServer(3, p -> {
+            check("collector: a drop is in the chest within 3 ticks", stored(p, Items.IRON_INGOT) == 5, "chest " + stored(p, Items.IRON_INGOT));
+            drop(p, Items.STICK, 1, -3);
+            entities(p, Items.STICK).forEach(ItemEntity::makeFakeItem);
+        });
+        onServer(20, p -> {
+            check("collector: leaves a fake (never picked up) item", stored(p, Items.STICK) == 0, "chest " + stored(p, Items.STICK));
+            reset(p);
+            var lucky = Rule.parse("*").named("lucky");
+            var enchanted = Rule.parse("*").enchanted(Rule.Tri.YES);
+            collector(p).setFilters(new MagnetSettings.Filter(true, List.of(lucky, enchanted, Rule.parse("#c:ingots/gold"),
+                    Rule.of("minecraft:emerald").counted(3))), List.of(Rule.of("minecraft:cobblestone").counted(10)));
+            ItemStack named = new ItemStack(Items.BONE);
+            named.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, net.minecraft.network.chat.Component.literal("Lucky bone"));
+            throwStack(p, named);
+            ItemStack sword = new ItemStack(Items.IRON_SWORD);
+            sword.enchant(p.serverLevel().registryAccess().lookupOrThrow(Registries.ENCHANTMENT)
+                    .getOrThrow(net.minecraft.world.item.enchantment.Enchantments.SHARPNESS), 1);
+            throwStack(p, sword);
+            throwStack(p, new ItemStack(Items.WOODEN_SWORD));
+            drop(p, Items.GOLD_INGOT, 2, -3);
+            drop(p, Items.SAND, 2, -3);
+            drop(p, Items.EMERALD, 8, -3);
+            drop(p, Items.COBBLESTONE, 25, -3);
+        });
+        onServer(20, p -> {
+            check("collector: name rule", stored(p, Items.BONE) == 1, "chest " + stored(p, Items.BONE));
+            check("collector: enchanted rule", stored(p, Items.IRON_SWORD) == 1 && stored(p, Items.WOODEN_SWORD) == 0, "swords wrong");
+            check("collector: tag rule", stored(p, Items.GOLD_INGOT) == 2, "chest " + stored(p, Items.GOLD_INGOT));
+            check("collector: unlisted stays", onGround(p, Items.SAND) == 2, "ground " + onGround(p, Items.SAND));
+            check("collector: limit stops at 3", stored(p, Items.EMERALD) == 3 && onGround(p, Items.EMERALD) == 5,
+                    "chest " + stored(p, Items.EMERALD) + " ground " + onGround(p, Items.EMERALD));
+            check("collector: destroys beyond the kept 10", stored(p, Items.COBBLESTONE) == 10 && onGround(p, Items.COBBLESTONE) == 0,
+                    "chest " + stored(p, Items.COBBLESTONE) + " ground " + onGround(p, Items.COBBLESTONE));
+            reset(p);
+            collector(p).setFilters(new MagnetSettings.Filter(false, List.of()), List.of());
+            var chest = (net.minecraft.world.Container) p.level().getBlockEntity(bin);
+            for (int i = 0; i < chest.getContainerSize(); i++)
+                chest.setItem(i, new ItemStack(Items.BEDROCK, 64));
+            drop(p, Items.CLAY_BALL, 4, -3);
+        });
+        onServer(30, p -> {
+            check("collector: full chest, item stays", onGround(p, Items.CLAY_BALL) == 4, "ground " + onGround(p, Items.CLAY_BALL));
+            ((net.minecraft.world.Container) p.level().getBlockEntity(bin)).clearContent();
+        });
+        onServer(30, p -> {
+            check("collector: takes it once there is room", stored(p, Items.CLAY_BALL) == 4, "chest " + stored(p, Items.CLAY_BALL));
+            var was = collector(p).area();
+            collector(p).setArea(was.switches(true, MagnetBlocker.Redstone.PULSE, false));
+            drop(p, Items.APPLE, 2, -3);
+        });
+        onServer(30, p -> {
+            check("collector: pulse mode waits for a pulse", stored(p, Items.APPLE) == 0, "chest " + stored(p, Items.APPLE));
+            p.level().setBlockAndUpdate(bin.above().south(), Blocks.REDSTONE_BLOCK.defaultBlockState());
+        });
+        onServer(3, p -> {
+            check("collector: a pulse collects once", stored(p, Items.APPLE) == 2, "chest " + stored(p, Items.APPLE));
+            p.level().setBlockAndUpdate(bin.above().south(), Blocks.AIR.defaultBlockState());
+            collector(p).setArea(collector(p).area().switches(true, MagnetBlocker.Redstone.IGNORED, false));
+            reset(p);
+            p.getInventory().setItem(0, new ItemStack(Items.DIAMOND_PICKAXE));
+            p.teleportTo(p.serverLevel(), bin.getX() + 0.5, bin.getY() + 1, bin.getZ() + 4.5, 180, 25);
+        });
+        onServer(20, p -> MagnetNetwork.openMagnetBlocker(p, bin.above()));
+        step(15, mc -> {
+            check("collector: its screen opens", mc.screen instanceof MagnetBlockerScreen, "screen " + mc.screen);
+            shot("magnet-10-collector");
+            if (mc.screen instanceof MagnetBlockerScreen screen)
+                screen.devFilters();
+        });
+        step(5, mc -> {
+            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.CollectorFilterScreen screen)
+                screen.devClickInventory(0);
+        });
+        step(10, mc -> shot("magnet-11-collector-filters"));
+        onServer(2, p -> check("collector: the filter screen saves",
+                collector(p).filter().rules().contains(Rule.of("minecraft:diamond_pickaxe")), collector(p).filter().toString()));
+        // The conditions of one entry, in the magnet's menu.
+        step(2, mc -> mc.setScreen(null));
+        onServer(5, p -> {
+            set(p, s -> s.withPickup(new MagnetSettings.Filter(true, List.of(Rule.of("minecraft:diamond_pickaxe")))));
+            MagnetNetwork.sendState(p, true, false);
+        });
+        step(15, mc -> menu(mc).show(MagnetScreen.Tab.PICKUP));
+        step(3, mc -> menu(mc).devEditRule(0));
+        step(10, mc -> shot("magnet-12-rule"));
+        step(2, mc -> mc.setScreen(null));
+        onServer(2, p -> {
+            BlockPos side = bin.offset(0, 0, -2);
+            p.level().setBlockAndUpdate(side, Blocks.CHEST.defaultBlockState());
+            p.level().setBlockAndUpdate(side.east(), MagnetBlocks.ITEM_COLLECTOR.get().defaultBlockState()
+                    .setValue(dev.watdafawx.foxstweaks.magnet.ItemCollectorBlock.FACING, net.minecraft.core.Direction.WEST));
+            p.getInventory().clearContent();
+            p.teleportTo(p.serverLevel(), bin.getX() - 1.5, bin.getY() + 1.0, bin.getZ() + 2.0, -135, 30);
+        });
+        step(5, mc -> mc.options.hideGui = true);
+        step(40, mc -> {
+            shot("magnet-13-collector-block");
+            mc.options.hideGui = false;
+        });
+    }
+
+    private static dev.watdafawx.foxstweaks.magnet.ItemCollectorBlockEntity collector(ServerPlayer p) {
+        return (dev.watdafawx.foxstweaks.magnet.ItemCollectorBlockEntity) p.level().getBlockEntity(bin.above());
+    }
+
+    private static int stored(ServerPlayer p, Item item) {
+        var inventory = p.serverLevel().getCapability(Capabilities.ItemHandler.BLOCK, bin, null);
+        int count = 0;
+        for (int i = 0; i < inventory.getSlots(); i++)
+            if (inventory.getStackInSlot(i).is(item))
+                count += inventory.getStackInSlot(i).getCount();
+        return count;
+    }
+
+    private static void throwStack(ServerPlayer p, ItemStack stack) {
+        ItemEntity entity = new ItemEntity(p.level(), home.getX() - 2.5, home.getY() + 0.3, home.getZ() + 0.5, stack, 0, 0, 0);
+        p.level().addFreshEntity(entity);
     }
 
     // ---- helpers ----

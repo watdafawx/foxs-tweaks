@@ -5,6 +5,12 @@
 - The Magnet Blocker has a new model, a horseshoe magnet on a striped base, that turns to face you.
 - New redstone mode: pulse (each pulse switches it on or off).
 - New button icons.
+- New **Item Collector** block (hopper, iron, an ender pearl and a redstone block): place it on a chest or any other
+  inventory and drops in its area go straight into it. Same area controls as the Magnet Blocker, with a collect
+  whitelist/blacklist and a list of items to destroy.
+- Much finer filters, for the magnet and the collector: match an item, one of its tags, its whole mod or anything, and
+  narrow it by name, enchanted, durability left or exact data. Set how many to stop at or keep. Filters set in a test
+  build of 1.153.0 have to be set again.
 
 ## 1.153.0
 

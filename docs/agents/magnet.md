@@ -31,6 +31,16 @@ rules every change follows. Read that first.
   is only the base: the magnet on it is `block/magnet_blocker_head(_off)`, drawn by `MagnetHeadRenderer` and turned
   toward the nearest player by `MagnetHeadBlockEntity` (client only, holds still when not `lit`). The full model
   `block/magnet_blocker` is for the item.
+- **Item Collector** (block `foxstweaks:item_collector`, `ItemCollectorBlock` + `ItemCollectorBlockEntity`): `facing`
+  points at the inventory it is mounted on; drops go straight into that item handler, nothing is stored. Its area is a
+  `MagnetBlocker` record kept in the block entity (same screen, picker and world drawing; wording overrides are
+  `foxstweaks.item_collector.*`). A drop is queued at `EntityJoinLevelEvent` and taken next tick (taking it inside the
+  event would dupe `/give`'s fake item and could refill a breaking chest); a sweep every 8 ticks (20 when full) catches
+  items that move in. Pickup delay is ignored except 32767 and `PreventRemoteMovement`. `CollectorFilterScreen` edits
+  the filter and destroy list (`CollectorFilters` payload). The magnet on top looks at what it last took (block event).
+- **Filters** (`Rule`, shared by the magnet and collector; `client/FilterPanel` draws them): item, tag, mod or any,
+  narrowed by name, enchanted, durability and exact components. `amount` means "stop at" in a whitelist, "keep in
+  inventory" for AE2, "keep" in void/destroy lists.
 - **Menu:** `MagnetNetwork`; key `key.foxstweaks.magnet` (unbound) toggles, with Shift opens. Right-click the held magnet
   opens it, sneak + right-click toggles. No container menu: filters are filled from a drawn copy of the inventory.
 - **Art:** `textures/item/magnet{,_off}.png`; the off model is picked by the `foxstweaks:off` item property.

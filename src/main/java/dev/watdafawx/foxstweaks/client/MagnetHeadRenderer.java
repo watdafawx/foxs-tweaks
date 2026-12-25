@@ -23,7 +23,7 @@ import net.neoforged.neoforge.client.event.ModelEvent;
 import net.neoforged.neoforge.client.model.data.ModelData;
 
 /** Draws the turning magnet on top of the still foot, which is an ordinary block model. */
-public class MagnetHeadRenderer implements BlockEntityRenderer<MagnetHeadBlockEntity> {
+public class MagnetHeadRenderer<T extends MagnetHeadBlockEntity> implements BlockEntityRenderer<T> {
     private static final String[] BLOCKS = {"magnet_blocker", "item_collector"};
 
     private static ModelResourceLocation head(String block, boolean lit) {
@@ -32,7 +32,7 @@ public class MagnetHeadRenderer implements BlockEntityRenderer<MagnetHeadBlockEn
     }
 
     @Override
-    public void render(MagnetHeadBlockEntity entity, float partialTick, PoseStack pose, MultiBufferSource buffers, int light, int overlay) {
+    public void render(T entity, float partialTick, PoseStack pose, MultiBufferSource buffers, int light, int overlay) {
         BlockState state = entity.getBlockState();
         Minecraft mc = Minecraft.getInstance();
         var model = mc.getModelManager().getModel(head(BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath(),
@@ -53,7 +53,8 @@ public class MagnetHeadRenderer implements BlockEntityRenderer<MagnetHeadBlockEn
     public static final class Setup {
         @SubscribeEvent
         public static void onRenderers(EntityRenderersEvent.RegisterRenderers event) {
-            event.registerBlockEntityRenderer(MagnetBlocks.HEAD.get(), context -> new MagnetHeadRenderer());
+            event.registerBlockEntityRenderer(MagnetBlocks.HEAD.get(), context -> new MagnetHeadRenderer<>());
+            event.registerBlockEntityRenderer(MagnetBlocks.COLLECTOR.get(), context -> new MagnetHeadRenderer<>());
         }
 
         @SubscribeEvent
