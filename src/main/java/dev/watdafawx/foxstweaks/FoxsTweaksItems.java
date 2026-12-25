@@ -43,12 +43,18 @@ public final class FoxsTweaksItems {
     public static final DeferredItem<Item> TERRAIN_FLATTENER = ITEMS.register("terrain_flattener",
             () -> new dev.watdafawx.foxstweaks.terraform.FlattenWandItem(new Item.Properties().stacksTo(1).attributes(terraformReach())));
 
+    public static final DeferredItem<Item> ITEM_MAGNET = ITEMS.register("item_magnet",
+            () -> new dev.watdafawx.foxstweaks.magnet.MagnetItem(new Item.Properties().stacksTo(1)));
+
     public static void init(IEventBus modBus) {
         ITEMS.register(modBus);
         modBus.addListener(FoxsTweaksItems::onCreativeTabs);
     }
 
     private static void onCreativeTabs(BuildCreativeModeTabContentsEvent event) {
+        if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES)
+            event.accept(ITEM_MAGNET.get());
+
         if (event.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS) {
             event.accept(SPAWN_ANCHOR.get());
             event.accept(HOLOGRAM_WAND.get());

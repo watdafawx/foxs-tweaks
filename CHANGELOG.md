@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.151.0
+
+- New **Item Magnet**, worn in the Curios charm slot (crafted from iron, redstone, lapis and an ender pearl).
+  - Hotkey toggles it, Shift + hotkey opens its menu (bind "Item Magnet on/off" in Controls). Right-click the held
+    magnet for the menu too.
+  - Range, instant pickup, XP, follow you while your inventory is full, pause while sneaking, ignore what you throw.
+  - Pickup whitelist/blacklist by item, tag or mod.
+  - AE2: send listed (or unlisted) items to your network, and overflow when full. Link the magnet in a Wireless Access
+    Point, or carry a linked wireless terminal.
+  - Void filter with a "keep this many" count per entry; named and enchanted items are kept.
+  - No-go zones: boxes where magnets do nothing, for you or for everyone, with outlines.
+- New `[magnet]` server config section.
+
 ## 1.150.3
 
 - **ME Variant Crafter: large autocrafting jobs no longer stall.** A job stopped at "Scheduled" for good as soon as the variants in ME storage changed, or in In-Stock mode when it took the last of the stock. Jobs already stuck need cancelling and ordering again.

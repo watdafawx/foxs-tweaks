@@ -123,6 +123,13 @@ public class FoxsTweaksKeys {
             InputConstants.UNKNOWN.getValue(),
             CATEGORY);
 
+    /** Switches the item magnet on or off; with Shift it opens the magnet's menu. Unbound by default. */
+    public static final KeyMapping MAGNET = new KeyMapping(
+            "key." + FoxsTweaks.MODID + ".magnet",
+            InputConstants.Type.KEYSYM,
+            InputConstants.UNKNOWN.getValue(),
+            CATEGORY);
+
     @SubscribeEvent
     public static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
         event.register(OPEN_DATA_WORKBENCH);
@@ -139,6 +146,7 @@ public class FoxsTweaksKeys {
         event.register(TOGGLE_PERF_HUD);
         event.register(MOVE_PERF_OVERLAY);
         event.register(TERRAFORM_UNDO);
+        event.register(MAGNET);
     }
 
     /**

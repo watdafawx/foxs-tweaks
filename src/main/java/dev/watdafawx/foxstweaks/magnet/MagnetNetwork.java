@@ -1,0 +1,153 @@
+package dev.watdafawx.foxstweaks.magnet;
+
+import java.util.List;
+
+import dev.watdafawx.foxstweaks.FoxsTweaks;
+import dev.watdafawx.foxstweaks.FoxsTweaksComponents;
+import dev.watdafawx.foxstweaks.ServerConfig;
+import io.netty.buffer.ByteBuf;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.fml.ModList;
+import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+
+/** The magnet's menu traffic. The server owns the settings and zones; the client only asks. */
+public final class MagnetNetwork {
+    /** AE2 status shown in the menu. */
+    public static final int NO_AE2 = 0, UNLINKED = 1, OFFLINE = 2, ONLINE = 3;
+
+    private MagnetNetwork() {
+    }
+
+    private static <T extends CustomPacketPayload> CustomPacketPayload.Type<T> type(String path) {
+        return new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(FoxsTweaks.MODID, path));
+    }
+
+    /** {@code open = false} is the on/off hotkey; {@code true} asks for the menu. */
+    public record Key(boolean open) implements CustomPacketPayload {
+        public static final Type<Key> TYPE = MagnetNetwork.type("magnet_key");
+        public static final StreamCodec<ByteBuf, Key> CODEC = ByteBufCodecs.BOOL.map(Key::new, Key::open);
+
+        @Override
+        public Type<Key> type() {
+            return TYPE;
+        }
+    }
+
+    public record Save(boolean held, MagnetSettings settings) implements CustomPacketPayload {
+        public static final Type<Save> TYPE = MagnetNetwork.type("magnet_save");
+        public static final StreamCodec<RegistryFriendlyByteBuf, Save> CODEC = StreamCodec.composite(
+                ByteBufCodecs.BOOL, Save::held, MagnetSettings.STREAM_CODEC, Save::settings, Save::new);
+
+        @Override
+        public Type<Save> type() {
+            return TYPE;
+        }
+    }
+
+    public record EditZone(boolean held, boolean remove, MagnetZones.Zone zone) implements CustomPacketPayload {
+        public static final Type<EditZone> TYPE = MagnetNetwork.type("magnet_zone");
+        public static final StreamCodec<RegistryFriendlyByteBuf, EditZone> CODEC = StreamCodec.composite(
+                ByteBufCodecs.BOOL, EditZone::held, ByteBufCodecs.BOOL, EditZone::remove,
+                MagnetZones.Zone.STREAM_CODEC, EditZone::zone, EditZone::new);
+
+        @Override
+        public Type<EditZone> type() {
+            return TYPE;
+        }
+    }
+
+    public record State(boolean open, boolean held, MagnetSettings settings, int ae, int maxRange, List<MagnetZones.Zone> zones)
+            implements CustomPacketPayload {
+        public static final Type<State> TYPE = MagnetNetwork.type("magnet_state");
+        public static final StreamCodec<RegistryFriendlyByteBuf, State> CODEC = StreamCodec.of((buf, s) -> {
+            buf.writeBoolean(s.open);
+            buf.writeBoolean(s.held);
+            MagnetSettings.STREAM_CODEC.encode(buf, s.settings);
+            buf.writeVarInt(s.ae);
+            buf.writeVarInt(s.maxRange);
+            MagnetZones.Zone.STREAM_CODEC.apply(ByteBufCodecs.list()).encode(buf, s.zones);
+        }, buf -> new State(buf.readBoolean(), buf.readBoolean(), MagnetSettings.STREAM_CODEC.decode(buf), buf.readVarInt(),
+                buf.readVarInt(), MagnetZones.Zone.STREAM_CODEC.apply(ByteBufCodecs.list()).decode(buf)));
+
+        @Override
+        public Type<State> type() {
+            return TYPE;
+        }
+    }
+
+    public static void register(RegisterPayloadHandlersEvent event) {
+        var registrar = event.registrar("1").optional();
+
+        registrar.playToServer(Key.TYPE, Key.CODEC, (payload, context) -> context.enqueueWork(() -> {
+            if (!(context.player() instanceof ServerPlayer player))
+                return;
+
+            if (payload.open())
+                sendState(player, true, true);
+            else
+                MagnetHandler.toggle(player, MagnetHandler.findForMenu(player, false));
+        }));
+
+        registrar.playToServer(Save.TYPE, Save.CODEC, (payload, context) -> context.enqueueWork(() -> {
+            if (!(context.player() instanceof ServerPlayer player))
+                return;
+
+            ItemStack magnet = MagnetHandler.findForMenu(player, payload.held());
+            if (!magnet.isEmpty())
+                magnet.set(FoxsTweaksComponents.MAGNET.get(), payload.settings().sanitised(ServerConfig.magnetMaxRange()));
+        }));
+
+        registrar.playToServer(EditZone.TYPE, EditZone.CODEC, (payload, context) -> context.enqueueWork(() -> {
+            if (!(context.player() instanceof ServerPlayer player) || MagnetHandler.findForMenu(player, payload.held()).isEmpty())
+                return;
+
+            MagnetZones zones = MagnetZones.get(player.server);
+            MagnetZones.Zone z = payload.zone();
+
+            if (payload.remove())
+                zones.remove(z, player.getUUID(), player.hasPermissions(2));
+            else if (!zones.add(MagnetZones.Zone.of(player.getUUID(), player.level().dimension(), z.min(), z.max(), z.everyone())))
+                player.displayClientMessage(Component.translatable("foxstweaks.magnet.zones_full"), true);
+
+            sendState(player, false, payload.held());
+        }));
+
+        registrar.playToClient(State.TYPE, State.CODEC, (payload, context) -> context.enqueueWork(() ->
+                dev.watdafawx.foxstweaks.client.MagnetClient.receive(payload)));
+    }
+
+    /** {@code preferHeld}: edit the magnet in hand if there is one. */
+    public static void sendState(ServerPlayer player, boolean open, boolean preferHeld) {
+        ItemStack magnet = MagnetHandler.findForMenu(player, preferHeld);
+
+        if (magnet.isEmpty()) {
+            player.displayClientMessage(Component.translatable("foxstweaks.magnet.none"), true);
+            return;
+        }
+
+        if (!player.connection.hasChannel(State.TYPE))
+            return;
+
+        boolean held = preferHeld && (magnet == player.getMainHandItem() || magnet == player.getOffhandItem());
+        int ae = !ModList.get().isLoaded("ae2") ? NO_AE2
+                : !MagnetAe2.linked(player, magnet) ? UNLINKED
+                : MagnetAe2.online(player, magnet) ? ONLINE : OFFLINE;
+
+        PacketDistributor.sendToPlayer(player, new State(open, held, MagnetItem.settings(magnet), ae, ServerConfig.magnetMaxRange(),
+                MagnetZones.get(player.server).visibleTo(player.getUUID())));
+    }
+
+    /** AE2 needs the item registered as linkable once registries are filled. */
+    public static void commonSetup() {
+        if (ModList.get().isLoaded("ae2"))
+            MagnetAe2.register();
+    }
+}

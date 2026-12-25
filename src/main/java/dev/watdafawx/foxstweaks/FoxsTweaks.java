@@ -48,6 +48,8 @@ public class FoxsTweaks {
         modBus.addListener(NearbyItemsNetwork::register);
         modBus.addListener(dev.watdafawx.foxstweaks.enchant.ToggleNetwork::register);
         modBus.addListener(TemporalPouchNetwork::register);
+        modBus.addListener(dev.watdafawx.foxstweaks.magnet.MagnetNetwork::register);
+        modBus.addListener((FMLCommonSetupEvent event) -> event.enqueueWork(dev.watdafawx.foxstweaks.magnet.MagnetNetwork::commonSetup));
         modBus.addListener(dev.watdafawx.foxstweaks.relics.AutoLevelNetwork::register);
         modBus.addListener(dev.watdafawx.foxstweaks.relics.RelicParticlesNetwork::register);
         modBus.addListener(dev.watdafawx.foxstweaks.shrink.ShrinkNetwork::register);
@@ -375,6 +377,10 @@ public class FoxsTweaks {
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production
                 && Boolean.getBoolean("foxstweaks.variantCrafterCheck") && ModList.get().isLoaded("ae2"))
             dev.watdafawx.foxstweaks.ae2variant.client.dev.VariantCrafterCheck.install();
+
+        // Dev-only check of the item magnet; `build.bat runMagnetCheck` sets the property.
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.magnetCheck"))
+            dev.watdafawx.foxstweaks.client.dev.MagnetCheck.install();
 
         // Dev-only end-to-end check of the Tick Monitor; `build.bat runTickMonitorCheck`.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.tickMonitorCheck"))

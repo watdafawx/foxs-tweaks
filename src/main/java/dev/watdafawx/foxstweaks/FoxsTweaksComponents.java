@@ -60,6 +60,20 @@ public final class FoxsTweaksComponents {
                     .networkSynchronized(dev.watdafawx.foxstweaks.terraform.FlattenWandConfig.STREAM_CODEC)
                     .build());
 
+    /** Item magnet settings (see {@code magnet.MagnetSettings}). Absent = the defaults. */
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<dev.watdafawx.foxstweaks.magnet.MagnetSettings>> MAGNET =
+            COMPONENTS.register("magnet", () -> DataComponentType.<dev.watdafawx.foxstweaks.magnet.MagnetSettings>builder()
+                    .persistent(dev.watdafawx.foxstweaks.magnet.MagnetSettings.CODEC)
+                    .networkSynchronized(dev.watdafawx.foxstweaks.magnet.MagnetSettings.STREAM_CODEC)
+                    .build());
+
+    /** The Wireless Access Point a magnet is linked to. */
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<net.minecraft.core.GlobalPos>> MAGNET_LINK =
+            COMPONENTS.register("magnet_link", () -> DataComponentType.<net.minecraft.core.GlobalPos>builder()
+                    .persistent(net.minecraft.core.GlobalPos.CODEC)
+                    .networkSynchronized(net.minecraft.core.GlobalPos.STREAM_CODEC)
+                    .build());
+
     private FoxsTweaksComponents() {
     }
 }

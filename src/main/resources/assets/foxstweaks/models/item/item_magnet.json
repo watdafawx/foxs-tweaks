@@ -1,0 +1,14 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "foxstweaks:item/magnet"
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "foxstweaks:off": 1
+      },
+      "model": "foxstweaks:item/item_magnet_off"
+    }
+  ]
+}

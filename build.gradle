@@ -158,6 +158,14 @@ neoForge {
             systemProperty 'foxstweaks.attributeDialCheck', 'true'
         }
 
+        // Dev-only check of the item magnet (client/dev/MagnetCheck): charm slot, pulling, filters, zones, void, AE2,
+        // menu screenshots. curios, ae2 and guideme in run-magnet/mods. Writes run-magnet/foxstweaks-magnet-check.txt.
+        magnetCheck {
+            client()
+            gameDirectory = file('run-magnet')
+            systemProperty 'foxstweaks.magnetCheck', 'true'
+        }
+
         // Dev-only end-to-end check of the Biome Changer & Terrain Flattener wands (client/dev/TerraformCheck):
         // flat world, proves 1x1x1 exact biome borders, live tint refresh, Y-slice, gradual flattening,
         // strata preservation, tree replant, GUIs and undo. Writes run-terraform/foxstweaks-terraform-check.txt.

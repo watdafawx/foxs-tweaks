@@ -368,6 +368,31 @@ public final class ServerConfig {
             .comment("With infuserMoreEnchantments: offer curses too.")
             .define("infuserCurses", false);
 
+    static {
+        BUILDER.pop();
+        BUILDER.push("magnet");
+    }
+
+    public static final ModConfigSpec.IntValue MAGNET_MAX_RANGE = BUILDER
+            .comment("Largest range, in blocks, an item magnet can be set to.")
+            .defineInRange("magnetMaxRange", 32, 1, 64);
+
+    public static final ModConfigSpec.BooleanValue MAGNET_ALLOW_INSTANT = BUILDER
+            .comment("Allow the magnet's instant pickup.")
+            .define("magnetAllowInstant", true);
+
+    public static final ModConfigSpec.BooleanValue MAGNET_ALLOW_VOID = BUILDER
+            .comment("Allow the magnet's void filter to delete picked-up items.")
+            .define("magnetAllowVoid", true);
+
+    public static final ModConfigSpec.BooleanValue MAGNET_AE_NEEDS_RANGE = BUILDER
+            .comment("Sending to AE2 needs a Wireless Access Point of the linked network in range, like a wireless terminal.")
+            .define("magnetAeNeedsRange", true);
+
+    public static final ModConfigSpec.BooleanValue MAGNET_WORKS_IN_INVENTORY = BUILDER
+            .comment("Also work from the inventory, not only from a Curios slot. Always the case without Curios.")
+            .define("magnetWorksInInventory", false);
+
     static { BUILDER.pop(); }
 
     public static final ModConfigSpec SPEC = BUILDER.build();
@@ -539,6 +564,26 @@ public final class ServerConfig {
 
     public static int entityMonitorPermission() {
         return loaded() ? ENTITY_MONITOR_PERMISSION.get() : 2;
+    }
+
+    public static int magnetMaxRange() {
+        return loaded() ? MAGNET_MAX_RANGE.get() : 32;
+    }
+
+    public static boolean magnetAllowInstant() {
+        return !loaded() || MAGNET_ALLOW_INSTANT.get();
+    }
+
+    public static boolean magnetAllowVoid() {
+        return !loaded() || MAGNET_ALLOW_VOID.get();
+    }
+
+    public static boolean magnetAeNeedsRange() {
+        return !loaded() || MAGNET_AE_NEEDS_RANGE.get();
+    }
+
+    public static boolean magnetWorksInInventory() {
+        return loaded() && MAGNET_WORKS_IN_INVENTORY.get();
     }
 
     private ServerConfig() {

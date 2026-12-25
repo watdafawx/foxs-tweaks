@@ -1,0 +1,26 @@
+# Item Magnet
+
+Scope: `magnet/*`, `client/Magnet{Client,Screen}`, `client/dev/MagnetCheck`. Split out of [AGENTS.md](../../AGENTS.md), which holds the
+rules every change follows. Read that first.
+
+- **Item** `foxstweaks:item_magnet`, Curios `charm` slot (`data/curios/tags/item/charm.json`,
+  `data/foxstweaks/curios/entities/magnet.json`). Without Curios, or with `magnetWorksInInventory`, it works from the
+  inventory. Curios types live only in `MagnetCurios`.
+- **Settings** are the `foxstweaks:magnet` component (`MagnetSettings`). Flags are one int; `Flags.pack` order is the bit
+  number the screen toggles, so only append. Filter entries are `mod:item`, `#tag`, `@modid`.
+- **Two halves** (`MagnetHandler`): the player tick only *moves* items (and calls `playerTouch` for instant pickup); where a
+  stack goes (void, ME, inventory) is decided on `ItemEntityPickupEvent.Pre`, so walked-over items follow the same rules.
+  The stack must be shrunk **in place**: vanilla already holds that object, and `setItem` with a copy would duplicate.
+- **Void** `keep` counts that item in the whole inventory. A rule'd item never goes to the network. "Keep named/enchanted"
+  skips any stack with a component patch.
+- **Skipped items:** `PreventRemoteMovement` data, pickup delay 32767, another player's target, own throws (optional).
+- **AE2** (`MagnetAe2`, only behind `isLoaded("ae2")`): the magnet registers with `GridLinkables` (links in a Wireless Access
+  Point); unlinked, it uses a linked wireless terminal from the inventory or Curios (rescanned every 40 ticks). The resolved
+  link is cached per player per tick. `magnetAeNeedsRange` requires an active access point of that network in range.
+- **Zones** (`MagnetZones`, SavedData on the overworld): a box per owner, optionally for everyone. A magnet does nothing when
+  the player is inside, and ignores items inside.
+- **Menu:** `MagnetNetwork`; key `key.foxstweaks.magnet` (unbound) toggles, with Shift opens. Right-click the held magnet
+  opens it, sneak + right-click toggles. No container menu: filters are filled from a drawn copy of the inventory.
+- **Art:** `textures/item/magnet{,_off}.png`; the off model is picked by the `foxstweaks:off` item property.
+- **Check:** `build.bat runMagnetCheck` on rig (game dir `run-magnet/`: curios, ae2, guideme, iris + sodium). Writes
+  `foxstweaks-magnet-check.txt`. An access point only connects on its back, so the test network is a shell around it.

@@ -1,0 +1,394 @@
+package dev.watdafawx.foxstweaks.client.dev;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.Function;
+
+import org.slf4j.Logger;
+
+import com.mojang.logging.LogUtils;
+
+import dev.watdafawx.foxstweaks.FoxsTweaksComponents;
+import dev.watdafawx.foxstweaks.FoxsTweaksItems;
+import dev.watdafawx.foxstweaks.client.MagnetScreen;
+import dev.watdafawx.foxstweaks.magnet.MagnetHandler;
+import dev.watdafawx.foxstweaks.magnet.MagnetNetwork;
+import dev.watdafawx.foxstweaks.magnet.MagnetSettings;
+import dev.watdafawx.foxstweaks.magnet.MagnetZones;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.screens.AccessibilityOnboardingScreen;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.LevelSettings;
+import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import net.minecraft.world.phys.AABB;
+import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.items.ItemHandlerHelper;
+
+/**
+ * Dev-only check of the item magnet ({@code magnet/*}). {@code build.bat runMagnetCheck} on rig, game dir
+ * {@code run-magnet/} with curios, and ae2 + guideme for the ME part. Everything is proven on the server: items are
+ * dropped around a survival player wearing the magnet in the charm slot. Writes {@code foxstweaks-magnet-check.txt}
+ * and screenshots, then quits.
+ */
+public final class MagnetCheck {
+    private static final Logger LOG = LogUtils.getLogger();
+    private static final List<String> REPORT = new ArrayList<>();
+    /** A step and how many client ticks to wait before it. */
+    private static final List<Object[]> STEPS = new ArrayList<>();
+    private static int failures, index, wait = 80;
+    private static boolean worldRequested;
+    private static BlockPos home, wap;
+
+    private static void step(int ticks, Consumer<Minecraft> action) {
+        STEPS.add(new Object[] {ticks, action});
+    }
+
+    /** A step run on the server thread. */
+    private static void onServer(int ticks, Consumer<ServerPlayer> action) {
+        step(ticks, mc -> {
+            var server = mc.getSingleplayerServer();
+            server.submit(() -> {
+                try {
+                    action.accept(server.getPlayerList().getPlayer(mc.player.getUUID()));
+                } catch (Throwable t) {
+                    LOG.error("Magnet check step", t);
+                    check("step without exception", false, t.toString());
+                }
+            }).join();
+        });
+    }
+
+    public static void install() {
+        onServer(1, p -> {
+            p.setGameMode(GameType.SURVIVAL);
+            home = p.blockPosition();
+            var curios = top.theillusivec4.curios.api.CuriosApi.getCuriosInventory(p);
+            curios.ifPresent(inv -> inv.setEquippedCurio("charm", 0, new ItemStack(FoxsTweaksItems.ITEM_MAGNET.get())));
+        });
+        onServer(20, p -> {
+            check("magnet found in the charm slot", !MagnetHandler.findEquipped(p).isEmpty(), "none");
+            drop(p, Items.COBBLESTONE, 5, 6);
+        });
+        onServer(40, p -> {
+            check("pulls a block drop from 6 blocks", count(p, Items.COBBLESTONE) == 5, "has " + count(p, Items.COBBLESTONE));
+            set(p, s -> s.withFlags(s.flags().toggled(0)));
+            reset(p);
+            drop(p, Items.DIRT, 1, 5);
+        });
+        onServer(40, p -> {
+            check("switched off: item stays", count(p, Items.DIRT) == 0 && onGround(p, Items.DIRT) == 1, "has " + count(p, Items.DIRT));
+            set(p, s -> s.withFlags(s.flags().toggled(0)).withRange(3));
+        });
+        onServer(30, p -> {
+            check("outside range 3: item stays", onGround(p, Items.DIRT) == 1, "ground " + onGround(p, Items.DIRT));
+            set(p, s -> s.withRange(12).withFlags(s.flags().toggled(1)));
+            reset(p);
+            drop(p, Items.GRAVEL, 3, 10);
+        });
+        onServer(3, p -> {
+            check("instant pickup within 3 ticks from 10 blocks", count(p, Items.GRAVEL) == 3, "has " + count(p, Items.GRAVEL));
+            set(p, s -> s.withFlags(s.flags().toggled(1))
+                    .withPickup(new MagnetSettings.Filter(true, List.of("minecraft:iron_ingot"))));
+            reset(p);
+            drop(p, Items.IRON_INGOT, 2, 5);
+            drop(p, Items.SAND, 2, 5);
+        });
+        onServer(50, p -> {
+            check("whitelist pulls the listed item", count(p, Items.IRON_INGOT) == 2, "has " + count(p, Items.IRON_INGOT));
+            check("whitelist leaves the rest", count(p, Items.SAND) == 0 && onGround(p, Items.SAND) == 2, "ground " + onGround(p, Items.SAND));
+            set(p, s -> s.withPickup(new MagnetSettings.Filter(false, List.of())));
+            reset(p);
+            MagnetZones.get(p.server).add(MagnetZones.Zone.of(p.getUUID(), p.level().dimension(),
+                    home.offset(4, -2, -2), home.offset(8, 3, 2), false));
+            drop(p, Items.CLAY_BALL, 1, 6);
+        });
+        onServer(40, p -> {
+            check("no-go zone: item stays", onGround(p, Items.CLAY_BALL) == 1, "ground " + onGround(p, Items.CLAY_BALL));
+            var zones = MagnetZones.get(p.server);
+            zones.visibleTo(p.getUUID()).forEach(z -> zones.remove(z, p.getUUID(), false));
+        });
+        onServer(40, p -> {
+            check("zone removed: item comes", count(p, Items.CLAY_BALL) == 1, "has " + count(p, Items.CLAY_BALL));
+            reset(p);
+            set(p, s -> s.withFlags(s.flags().toggled(8))
+                    .withVoids(List.of(new MagnetSettings.VoidRule("minecraft:cobblestone", 64))));
+            p.getInventory().add(new ItemStack(Items.COBBLESTONE, 60));
+            drop(p, Items.COBBLESTONE, 32, 5);
+        });
+        onServer(40, p -> {
+            check("void keeps 64", count(p, Items.COBBLESTONE) == 64, "has " + count(p, Items.COBBLESTONE));
+            check("void removes the rest", onGround(p, Items.COBBLESTONE) == 0, "ground " + onGround(p, Items.COBBLESTONE));
+            reset(p);
+            fill(p);
+            set(p, s -> s.withVoids(List.of(new MagnetSettings.VoidRule("minecraft:cobblestone", 0))));
+            drop(p, Items.COBBLESTONE, 16, 5);
+            drop(p, Items.EMERALD, 1, 8);
+        });
+        onServer(40, p -> {
+            check("full inventory: voided item still consumed", onGround(p, Items.COBBLESTONE) == 0, "ground " + onGround(p, Items.COBBLESTONE));
+            var near = entities(p, Items.EMERALD);
+            check("full inventory: item follows the player", near.size() == 1 && near.getFirst().distanceTo(p) < 2.5,
+                    near.size() + " at " + (near.isEmpty() ? -1 : near.getFirst().distanceTo(p)));
+            reset(p);
+            set(p, s -> s.withFlags(s.flags().toggled(8)).withVoids(List.of()));
+        });
+        onServer(5, p -> {
+            p.giveExperiencePoints(-p.totalExperience);
+            p.level().addFreshEntity(new net.minecraft.world.entity.ExperienceOrb(p.level(), home.getX() + 6.5, home.getY() + 0.5,
+                    home.getZ() + 0.5, 5));
+        });
+        onServer(40, p -> check("pulls XP orbs", p.totalExperience == 5, "xp " + p.totalExperience));
+        onServer(5, MagnetCheck::buildNetwork);
+        onServer(80, p -> {
+            ItemStack magnet = MagnetHandler.findEquipped(p);
+            magnet.set(FoxsTweaksComponents.MAGNET_LINK.get(), GlobalPos.of(p.level().dimension(), wap));
+            set(p, s -> s.withFlags(s.flags().toggled(6))
+                    .withAe(new MagnetSettings.Filter(true, List.of("minecraft:diamond"))));
+            drop(p, Items.DIAMOND, 7, 5);
+            drop(p, Items.GOLD_INGOT, 4, 5);
+        });
+        onServer(50, p -> {
+            check("AE2: listed item goes to the network", inNetwork(p, Items.DIAMOND) == 7 && count(p, Items.DIAMOND) == 0,
+                    "network " + inNetwork(p, Items.DIAMOND) + " inventory " + count(p, Items.DIAMOND));
+            check("AE2: unlisted item goes to the inventory", count(p, Items.GOLD_INGOT) == 4, "has " + count(p, Items.GOLD_INGOT));
+            reset(p);
+            fill(p);
+            set(p, s -> s.withFlags(s.flags().toggled(7)));
+            drop(p, Items.QUARTZ, 9, 5);
+        });
+        onServer(50, p -> {
+            check("AE2: overflow goes to the network when full", inNetwork(p, Items.QUARTZ) == 9, "network " + inNetwork(p, Items.QUARTZ));
+            reset(p);
+            p.getInventory().add(new ItemStack(Items.COBBLESTONE, 12));
+            p.getInventory().add(new ItemStack(Items.DIAMOND, 3));
+        });
+        onServer(5, p -> {
+            reset(p);
+            MagnetHandler.findEquipped(p).remove(FoxsTweaksComponents.MAGNET_LINK.get());
+            ItemStack terminal = new ItemStack(ae("wireless_terminal"));
+            terminal.set(appeng.api.ids.AEComponents.WIRELESS_LINK_TARGET, GlobalPos.of(p.level().dimension(), wap));
+            p.getInventory().setItem(8, terminal);
+        });
+        // The terminal lookup is cached for two seconds.
+        onServer(50, p -> drop(p, Items.DIAMOND, 2, 5));
+        onServer(50, p -> {
+            check("AE2: a carried linked terminal works too", inNetwork(p, Items.DIAMOND) == 9 && count(p, Items.DIAMOND) == 0,
+                    "network " + inNetwork(p, Items.DIAMOND) + " inventory " + count(p, Items.DIAMOND));
+            reset(p);
+            p.getInventory().add(new ItemStack(Items.COBBLESTONE, 12));
+        });
+        step(10, mc -> PacketDistributor.sendToServer(new MagnetNetwork.Key(true)));
+        step(15, mc -> {
+            check("Shift + key opens the menu", mc.screen instanceof MagnetScreen, "screen " + mc.screen);
+            shot("magnet-1-general");
+            menu(mc).show(MagnetScreen.Tab.PICKUP);
+        });
+        step(5, mc -> menu(mc).devClickInventory(0));
+        step(10, mc -> shot("magnet-2-pickup"));
+        onServer(2, p -> check("clicking an inventory item adds it to the filter",
+                MagnetHandler.findEquipped(p).get(FoxsTweaksComponents.MAGNET.get()).pickup().entries().contains("minecraft:cobblestone"),
+                "not in the server's list"));
+        step(2, mc -> menu(mc).show(MagnetScreen.Tab.AE2));
+        step(10, mc -> shot("magnet-3-ae2"));
+        step(2, mc -> {
+            menu(mc).show(MagnetScreen.Tab.VOID);
+            menu(mc).devClickInventory(0);
+        });
+        step(10, mc -> {
+            shot("magnet-4-void");
+            menu(mc).show(MagnetScreen.Tab.ZONES);
+        });
+        onServer(2, p -> MagnetZones.get(p.server).add(MagnetZones.Zone.of(p.getUUID(), p.level().dimension(),
+                home.offset(3, 0, 3), home.offset(6, 2, 6), true)));
+        step(2, mc -> PacketDistributor.sendToServer(new MagnetNetwork.EditZone(false, false,
+                new MagnetZones.Zone(mc.player.getUUID(), mc.level.dimension(), mc.player.blockPosition().offset(10, 0, 0),
+                        mc.player.blockPosition().offset(14, 2, 4), false))));
+        step(10, mc -> shot("magnet-5-zones"));
+        step(5, mc -> {
+            mc.setScreen(null);
+            dev.watdafawx.foxstweaks.client.MagnetClient.devShowOutlines(true);
+            mc.player.setYRot(-45);
+            mc.player.setXRot(25);
+        });
+        step(20, mc -> shot("magnet-7-outlines"));
+        onServer(5, p -> {
+            p.getInventory().setItem(1, new ItemStack(FoxsTweaksItems.ITEM_MAGNET.get()));
+            ItemStack off = new ItemStack(FoxsTweaksItems.ITEM_MAGNET.get());
+            off.set(FoxsTweaksComponents.MAGNET.get(), MagnetSettings.DEFAULT.withFlags(MagnetSettings.DEFAULT.flags().toggled(0)));
+            p.getInventory().setItem(2, off);
+        });
+        step(5, mc -> mc.setScreen(new InventoryScreen(mc.player)));
+        step(10, mc -> shot("magnet-6-inventory"));
+        step(10, MagnetCheck::finish);
+        NeoForge.EVENT_BUS.addListener(MagnetCheck::onTick);
+    }
+
+    // ---- helpers ----
+
+    private static MagnetScreen menu(Minecraft mc) {
+        if (!(mc.screen instanceof MagnetScreen s))
+            throw new IllegalStateException("magnet menu not open: " + mc.screen);
+        return s;
+    }
+
+    private static void set(ServerPlayer p, Function<MagnetSettings, MagnetSettings> change) {
+        ItemStack magnet = MagnetHandler.findEquipped(p);
+        magnet.set(FoxsTweaksComponents.MAGNET.get(),
+                change.apply(magnet.getOrDefault(FoxsTweaksComponents.MAGNET.get(), MagnetSettings.DEFAULT)));
+    }
+
+    private static void reset(ServerPlayer p) {
+        p.getInventory().clearContent();
+        p.serverLevel().getEntitiesOfClass(ItemEntity.class, new AABB(home).inflate(40)).forEach(ItemEntity::discard);
+    }
+
+    private static void fill(ServerPlayer p) {
+        for (int i = 0; i < 36; i++)
+            p.getInventory().items.set(i, new ItemStack(Items.BEDROCK, 64));
+        p.getInventory().offhand.set(0, new ItemStack(Items.BEDROCK, 64));
+    }
+
+    /** A drop {@code distance} blocks east of the start, with the usual half-second delay. */
+    private static void drop(ServerPlayer p, Item item, int count, int distance) {
+        ItemEntity entity = new ItemEntity(p.level(), home.getX() + 0.5 + distance, home.getY() + 0.3, home.getZ() + 0.5,
+                new ItemStack(item, count), 0, 0, 0);
+        entity.setDefaultPickUpDelay();
+        p.level().addFreshEntity(entity);
+    }
+
+    private static List<ItemEntity> entities(ServerPlayer p, Item item) {
+        return p.serverLevel().getEntitiesOfClass(ItemEntity.class, new AABB(home).inflate(40), e -> e.getItem().is(item));
+    }
+
+    private static int onGround(ServerPlayer p, Item item) {
+        return entities(p, item).stream().mapToInt(e -> e.getItem().getCount()).sum();
+    }
+
+    private static int count(ServerPlayer p, Item item) {
+        return p.getInventory().countItem(item);
+    }
+
+    private static Item ae(String path) {
+        return BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("ae2", path));
+    }
+
+    /** Creative cell, a drive with an item cell and a wireless access point: the smallest network there is. */
+    private static void buildNetwork(ServerPlayer p) {
+        ServerLevel level = p.serverLevel();
+        wap = home.offset(-4, 1, 0);
+        var cell = BuiltInRegistries.BLOCK.get(ResourceLocation.parse("ae2:creative_energy_cell")).defaultBlockState();
+        level.setBlockAndUpdate(wap, BuiltInRegistries.BLOCK.get(ResourceLocation.parse("ae2:wireless_access_point")).defaultBlockState());
+        // A whole shell, so whichever side is the access point's back, everything is one network.
+        for (BlockPos at : BlockPos.betweenClosed(wap.offset(-1, -1, -1), wap.offset(1, 1, 1)))
+            if (!at.equals(wap))
+                level.setBlockAndUpdate(at, cell);
+        BlockPos drive = wap.below(2);
+        level.setBlockAndUpdate(drive, BuiltInRegistries.BLOCK.get(ResourceLocation.parse("ae2:drive")).defaultBlockState());
+        var slots = level.getCapability(Capabilities.ItemHandler.BLOCK, drive, null);
+        check("AE2 drive took a storage cell", slots != null
+                && ItemHandlerHelper.insertItem(slots, new ItemStack(ae("item_storage_cell_64k")), false).isEmpty(), "no cell");
+    }
+
+    private static long inNetwork(ServerPlayer p, Item item) {
+        var grid = ((appeng.api.implementations.blockentities.IWirelessAccessPoint) p.level().getBlockEntity(wap)).getGrid();
+        return grid.getStorageService().getInventory().getAvailableStacks().get(appeng.api.stacks.AEItemKey.of(item));
+    }
+
+    private static void shot(String name) {
+        var mc = Minecraft.getInstance();
+        Screenshot.grab(mc.gameDirectory, name + ".png", mc.getMainRenderTarget(), msg -> {
+        });
+    }
+
+    private static void check(String name, boolean ok, String why) {
+        if (!ok)
+            failures++;
+        String line = (ok ? "PASS " : "FAIL ") + name + (ok ? "" : ": " + why);
+        REPORT.add(line);
+        LOG.info("Magnet check: {}", line);
+    }
+
+    private static void finish(Minecraft mc) {
+        REPORT.add(failures == 0 ? "ALL PASS" : failures + " FAILURE(S)");
+        try {
+            Files.write(mc.gameDirectory.toPath().resolve("foxstweaks-magnet-check.txt"), REPORT);
+        } catch (IOException ex) {
+            LOG.error("Magnet check report", ex);
+        }
+        mc.stop();
+    }
+
+    private static void onTick(ClientTickEvent.Post e) {
+        var mc = Minecraft.getInstance();
+        mc.options.pauseOnLostFocus = false;
+        mc.options.getSoundSourceOptionInstance(net.minecraft.sounds.SoundSource.MASTER).set(0.0);
+
+        if (!worldRequested && mc.getOverlay() == null
+                && (mc.screen instanceof TitleScreen || mc.screen instanceof AccessibilityOnboardingScreen)) {
+            worldRequested = true;
+            createWorld(mc);
+        }
+
+        if (mc.player == null || mc.getSingleplayerServer() == null || index >= STEPS.size() || --wait > 0)
+            return;
+
+        @SuppressWarnings("unchecked")
+        Consumer<Minecraft> action = (Consumer<Minecraft>) STEPS.get(index++)[1];
+        try {
+            action.accept(mc);
+        } catch (Throwable t) {
+            check("step " + index + " no exception", false, t.toString());
+            LOG.error("Magnet check crashed", t);
+            finish(mc);
+            index = STEPS.size();
+        }
+
+        if (index < STEPS.size())
+            wait = (int) STEPS.get(index)[0];
+    }
+
+    private static void createWorld(Minecraft mc) {
+        var world = "foxstweaks-magnet-check";
+        Path dir = mc.gameDirectory.toPath().resolve("saves").resolve(world);
+        if (Files.exists(dir)) {
+            try (var walk = Files.walk(dir)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+            } catch (IOException ignored) {
+            }
+        }
+        var rules = new GameRules();
+        rules.getRule(GameRules.RULE_DOMOBSPAWNING).set(false, null);
+        var settings = new LevelSettings(world, GameType.CREATIVE, false, Difficulty.PEACEFUL, true, rules, WorldDataConfiguration.DEFAULT);
+        mc.createWorldOpenFlows().createFreshLevel(world, settings, new WorldOptions(0L, false, false),
+                access -> access.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.FLAT).value().createWorldDimensions(),
+                new TitleScreen());
+    }
+
+    private MagnetCheck() {
+    }
+}
