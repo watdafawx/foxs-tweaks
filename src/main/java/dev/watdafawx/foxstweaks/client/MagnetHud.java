@@ -29,8 +29,11 @@ public final class MagnetHud {
 
     private static final ResourceLocation STILL = texture("gui/magnet_hud");
     private static final ResourceLocation OFF = texture("item/magnet_off");
-    /** The item's own four frames: a spark flying into the poles. */
-    private static final ResourceLocation FRAMES = texture("item/magnet");
+    /**
+     * A copy of the item's four frames (a spark flying into the poles), without its .mcmeta: in a modpack the animated
+     * item texture was loaded as a single 16x16 frame, so sampling it as a 16x64 sheet stretched four rows over the icon.
+     */
+    private static final ResourceLocation FRAMES = texture("gui/magnet_hud_frames");
     private static final long FRAME_MS = 140, IDLE_EVERY_MS = 4000;
 
     private static int state = MagnetNetwork.HUD_HIDDEN;

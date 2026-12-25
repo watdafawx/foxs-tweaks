@@ -7,6 +7,7 @@
   with processing and crafting patterns in AE2 and AdvancedAE providers and the ExtendedAE assembler matrix.
   Vary the dye in "8 cables + dye" and one pattern covers every colour; the editor picks the dye itself.
   The new # button in the pattern encoding terminal encodes the grid and makes it a Tag Pattern in one go.
+- Fixed: the magnet HUD icon no longer stretches while animating.
 
 ## 1.158.0
 
