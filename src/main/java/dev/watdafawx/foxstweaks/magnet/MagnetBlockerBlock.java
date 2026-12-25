@@ -6,7 +6,6 @@ import org.jetbrains.annotations.Nullable;
 import com.mojang.serialization.MapCodec;
 
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -14,17 +13,19 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.EntityBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityTicker;
+import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
-import net.minecraft.world.level.block.state.properties.DirectionProperty;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
@@ -32,20 +33,16 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 /** A block that stops item magnets in a field set in its screen. All its settings live in {@link MagnetZones}. */
-public class MagnetBlockerBlock extends Block {
+public class MagnetBlockerBlock extends Block implements EntityBlock {
     public static final MapCodec<MagnetBlockerBlock> CODEC = simpleCodec(p -> new MagnetBlockerBlock());
     public static final BooleanProperty ACTIVE = BlockStateProperties.LIT;
 
-    /** The way the sign faces. */
-    public static final DirectionProperty FACING = BlockStateProperties.HORIZONTAL_FACING;
-
-    private static final VoxelShape FACING_Z = Shapes.or(Block.box(3, 0, 5, 13, 4, 11), Block.box(2, 4, 6, 14, 16, 10));
-    private static final VoxelShape FACING_X = Shapes.or(Block.box(5, 0, 3, 11, 4, 13), Block.box(6, 4, 2, 10, 16, 14));
+    private static final VoxelShape SHAPE = Shapes.or(Block.box(0.5, 0, 0.5, 15.5, 4, 15.5), Block.box(3, 4, 3, 13, 15, 13));
 
     public MagnetBlockerBlock() {
         super(BlockBehaviour.Properties.of().mapColor(MapColor.METAL).strength(3.0F, 6.0F).sound(SoundType.COPPER)
                 .lightLevel(s -> s.getValue(ACTIVE) ? 9 : 0).noOcclusion().requiresCorrectToolForDrops());
-        registerDefaultState(stateDefinition.any().setValue(ACTIVE, true).setValue(FACING, Direction.NORTH));
+        registerDefaultState(stateDefinition.any().setValue(ACTIVE, true));
     }
 
     @Override
@@ -55,18 +52,25 @@ public class MagnetBlockerBlock extends Block {
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(ACTIVE, FACING);
+        builder.add(ACTIVE);
     }
 
     @Override
     protected @NotNull VoxelShape getShape(@NotNull BlockState state, @NotNull BlockGetter level, @NotNull BlockPos pos,
             @NotNull CollisionContext context) {
-        return state.getValue(FACING).getAxis() == Direction.Axis.Z ? FACING_Z : FACING_X;
+        return SHAPE;
     }
 
     @Override
-    public BlockState getStateForPlacement(@NotNull BlockPlaceContext context) {
-        return defaultBlockState().setValue(FACING, context.getHorizontalDirection().getOpposite());
+    public BlockEntity newBlockEntity(@NotNull BlockPos pos, @NotNull BlockState state) {
+        return new MagnetHeadBlockEntity(pos, state);
+    }
+
+    @Override
+    public <T extends BlockEntity> BlockEntityTicker<T> getTicker(@NotNull Level level, @NotNull BlockState state,
+            @NotNull BlockEntityType<T> type) {
+        return level.isClientSide && type == MagnetBlocks.HEAD.get()
+                ? (l, p, st, be) -> MagnetHeadBlockEntity.clientTick(l, p, st, (MagnetHeadBlockEntity) be) : null;
     }
 
     private static GlobalPos at(Level level, BlockPos pos) {
@@ -112,8 +116,16 @@ public class MagnetBlockerBlock extends Block {
     @Override
     protected void neighborChanged(@NotNull BlockState state, @NotNull Level level, @NotNull BlockPos pos, @NotNull Block block,
             @NotNull BlockPos from, boolean moved) {
-        if (level instanceof ServerLevel server)
-            apply(server, settings(server, pos).powered(server.hasNeighborSignal(pos)));
+        if (level instanceof ServerLevel server) {
+            MagnetBlocker was = settings(server, pos);
+            boolean signal = server.hasNeighborSignal(pos);
+            MagnetBlocker now = was.powered(signal);
+
+            if (was.redstone() == MagnetBlocker.Redstone.PULSE && signal && !was.powered())
+                now = now.switches(!now.enabled(), now.redstone(), now.ownerPasses());
+
+            apply(server, now);
+        }
     }
 
     @Override

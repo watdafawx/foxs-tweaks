@@ -19,6 +19,8 @@ import dev.watdafawx.foxstweaks.client.MagnetBlockerScreen;
 import dev.watdafawx.foxstweaks.client.MagnetScreen;
 import dev.watdafawx.foxstweaks.magnet.MagnetBlocker;
 import dev.watdafawx.foxstweaks.magnet.MagnetBlockerBlock;
+import dev.watdafawx.foxstweaks.magnet.MagnetHeadBlockEntity;
+import net.minecraft.util.Mth;
 import dev.watdafawx.foxstweaks.magnet.MagnetBlocks;
 import dev.watdafawx.foxstweaks.magnet.MagnetHandler;
 import dev.watdafawx.foxstweaks.magnet.MagnetNetwork;
@@ -341,6 +343,8 @@ public final class MagnetCheck {
             shot("magnet-8e-blocker-high");
             ((MagnetBlockerScreen) mc.screen).devRedstone();
         });
+        // Past pulse to ignored.
+        step(3, mc -> ((MagnetBlockerScreen) mc.screen).devRedstone());
         onServer(10, p -> {
             MagnetBlocker d = MagnetBlockerBlock.settings(p.serverLevel(), post);
             check("blocker: redstone ignored is always on", d.redstone() == MagnetBlocker.Redstone.IGNORED && d.active(),
@@ -401,6 +405,25 @@ public final class MagnetCheck {
         // The sign straight on (it faces north as placed here).
         onServer(5, p -> p.teleportTo(p.serverLevel(), post.getX() + 0.5, post.getY() + 0.0, post.getZ() - 1.6, 0, 26));
         step(30, mc -> shot("magnet-9d-front"));
+        step(10, mc -> {
+            var head = (MagnetHeadBlockEntity) mc.level.getBlockEntity(post);
+            float off = head == null ? 999 : Math.abs(Mth.wrapDegrees(head.yaw - head.yawTowards(mc.player.getEyePosition())));
+            check("blocker: the magnet turns to the player", off < 8, "off by " + off);
+        });
+        onServer(5, p -> p.teleportTo(p.serverLevel(), post.getX() + 2.4, post.getY() + 0.0, post.getZ() - 1.4, 60, 28));
+        step(40, mc -> shot("magnet-9e-turned"));
+        // A pulse flips it.
+        onServer(2, p -> field(p, d -> d.switches(true, MagnetBlocker.Redstone.PULSE, false)));
+        onServer(3, p -> p.level().setBlockAndUpdate(post.south(), Blocks.REDSTONE_BLOCK.defaultBlockState()));
+        onServer(5, p -> {
+            check("blocker: a pulse switches it off", !MagnetBlockerBlock.settings(p.serverLevel(), post).enabled(), "still on");
+            p.level().setBlockAndUpdate(post.south(), Blocks.AIR.defaultBlockState());
+        });
+        onServer(3, p -> p.level().setBlockAndUpdate(post.south(), Blocks.REDSTONE_BLOCK.defaultBlockState()));
+        onServer(5, p -> {
+            check("blocker: the next pulse switches it on", MagnetBlockerBlock.settings(p.serverLevel(), post).enabled(), "off");
+            p.level().setBlockAndUpdate(post.south(), Blocks.AIR.defaultBlockState());
+        });
         onServer(5, p -> {
             field(p, d -> d.shaped(MagnetBlocker.Shape.SPHERE).area(new Vec3i(11, 11, 11), Vec3i.ZERO));
             p.teleportTo(p.serverLevel(), home.getX() - 6.0, home.getY() + 6.0, home.getZ() + 12.0, -131, 22);

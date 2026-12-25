@@ -699,6 +699,7 @@
   "foxstweaks.magnet_blocker.redstone.ignored": "Redstone: ignored",
   "foxstweaks.magnet_blocker.redstone.low": "Redstone: low (off while powered)",
   "foxstweaks.magnet_blocker.redstone.high": "Redstone: high (on only while powered)",
+  "foxstweaks.magnet_blocker.redstone.pulse": "Redstone: pulse (each pulse switches it on or off)",
   "foxstweaks.magnet_blocker.owner_passes.on": "My own magnet: still works here",
   "foxstweaks.magnet_blocker.owner_passes.off": "My own magnet: blocked too",
   "foxstweaks.magnet_blocker.show.on": "Area outline: always shown",

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.154.0
+
+- The Magnet Blocker has a new model, a horseshoe magnet on a striped base, that turns to face you.
+- New redstone mode: pulse (each pulse switches it on or off).
+- New button icons.
+
 ## 1.153.0
 
 - New **Magnet Blocker** block, a "no magnets" sign: item magnets do nothing in the area you set (crafted from iron,

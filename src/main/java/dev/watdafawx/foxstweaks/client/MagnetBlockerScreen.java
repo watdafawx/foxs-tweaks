@@ -260,7 +260,7 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
                 () -> change(settings.switches(!settings.enabled(), settings.redstone(), settings.ownerPasses()))).active = canEdit;
         redstone = iconButton(x + 24, y, null, () -> Component.translatable(text("redstone." + mode())), () -> false,
                 () -> change(settings.switches(settings.enabled(),
-                        MagnetBlocker.Redstone.values()[(settings.redstone().ordinal() + (hasShiftDown() ? 2 : 1)) % 3],
+                        MagnetBlocker.Redstone.values()[(settings.redstone().ordinal() + (hasShiftDown() ? 3 : 1)) % 4],
                         settings.ownerPasses())));
         redstone.active = canEdit;
         iconButton(x + 48, y, "magnet", () -> Component.translatable(text("owner_passes." + (settings.ownerPasses() ? "on" : "off"))),
@@ -273,7 +273,7 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
                 });
     }
 
-    private record Icon(KitButton button, String name, int inset) {
+    private record Icon(KitButton button, String name, int size) {
     }
 
     private String mode() {
@@ -288,7 +288,7 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
         }));
         button.setSelected(on.getAsBoolean());
         button.setTooltip(Tooltip.create(tip.get()));
-        icons.add(new Icon(button, name, 4));
+        icons.add(new Icon(button, name, 16));
         return button;
     }
 
@@ -296,7 +296,7 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
     private KitButton iconText(int x, int y, int w, int h, String name, String key, Runnable press) {
         var button = addRenderableWidget(new KitButton(this::theme, x, y, w, h,
                 Component.literal("    ").append(Component.translatable(text(key))), b -> press.run()));
-        icons.add(new Icon(button, name, 3));
+        icons.add(new Icon(button, name, 12));
         return button;
     }
 
@@ -422,9 +422,14 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
                 case IGNORED -> "ignore";
                 case LOW -> "low";
                 case HIGH -> "high";
+                case PULSE -> "pulse";
             };
+            // Square buttons show the whole 16x16 icon; text buttons its middle 12x12.
+            int size = icon.size();
+            int crop = (16 - size) / 2;
+            int inset = size == 16 ? 2 : 3;
             g.blit(ResourceLocation.fromNamespaceAndPath(FoxsTweaks.MODID, "textures/gui/magnet_blocker/" + name + ".png"),
-                    button.getX() + icon.inset(), button.getY() + (button.getHeight() - 12) / 2, 0, 0, 12, 12, 12, 12);
+                    button.getX() + inset, button.getY() + (button.getHeight() - size) / 2, crop, crop, size, size, 16, 16);
         }
 
         if (!advanced)

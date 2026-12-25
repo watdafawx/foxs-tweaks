@@ -29,9 +29,9 @@ public record MagnetBlocker(GlobalPos at, UUID owner, String ownerName, Vec3i si
         BOX, CYLINDER, SPHERE
     }
 
-    /** The usual mod redstone modes: take no notice, or work only without (LOW) or only with (HIGH) a signal. */
+    /** The usual mod redstone modes: take no notice, work only without (LOW) or with (HIGH) a signal, or act once per pulse. */
     public enum Redstone {
-        IGNORED, LOW, HIGH
+        IGNORED, LOW, HIGH, PULSE
     }
 
     public static final Codec<MagnetBlocker> CODEC = RecordCodecBuilder.create(i -> i.group(
@@ -42,7 +42,7 @@ public record MagnetBlocker(GlobalPos at, UUID owner, String ownerName, Vec3i si
             Vec3i.CODEC.fieldOf("offset").forGetter(MagnetBlocker::offset),
             Codec.intRange(0, 2).xmap(n -> Shape.values()[n], Shape::ordinal).fieldOf("shape").forGetter(MagnetBlocker::shape),
             Codec.BOOL.fieldOf("enabled").forGetter(MagnetBlocker::enabled),
-            Codec.intRange(0, 2).xmap(n -> Redstone.values()[n], Redstone::ordinal).fieldOf("redstone").forGetter(MagnetBlocker::redstone),
+            Codec.intRange(0, 3).xmap(n -> Redstone.values()[n], Redstone::ordinal).fieldOf("redstone").forGetter(MagnetBlocker::redstone),
             Codec.BOOL.fieldOf("ownerPasses").forGetter(MagnetBlocker::ownerPasses),
             Codec.BOOL.fieldOf("powered").forGetter(MagnetBlocker::powered)
     ).apply(i, MagnetBlocker::new));
@@ -87,7 +87,7 @@ public record MagnetBlocker(GlobalPos at, UUID owner, String ownerName, Vec3i si
 
     /** Switched on, and the redstone mode is satisfied. */
     public boolean active() {
-        return enabled && (redstone == Redstone.IGNORED || powered == (redstone == Redstone.HIGH));
+        return enabled && (redstone == Redstone.IGNORED || redstone == Redstone.PULSE || powered == (redstone == Redstone.HIGH));
     }
 
     /** The first block of the field on one axis, counted from the blocker. An even size reaches one further up. */
