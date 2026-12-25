@@ -266,7 +266,7 @@ public final class MagnetCheck {
             curios.ifPresent(inv -> inv.setEquippedCurio("charm", 0, new ItemStack(FoxsTweaksItems.ITEM_MAGNET.get())));
             post = home.offset(6, 0, 0);
             p.level().setBlockAndUpdate(post, MagnetBlocks.MAGNET_BLOCKER.get().defaultBlockState());
-            field(p, d -> new MagnetBlocker(d.at(), p.getUUID(), "Dev", new Vec3i(7, 5, 7), Vec3i.ZERO, MagnetBlocker.Shape.BOX, true, true, false, false));
+            field(p, d -> new MagnetBlocker(d.at(), p.getUUID(), "Dev", new Vec3i(7, 5, 7), Vec3i.ZERO, MagnetBlocker.Shape.BOX, true, MagnetBlocker.Redstone.LOW, false, false));
         });
         onServer(5, p -> drop(p, Items.APPLE, 3, 8));
         onServer(40, p -> check("blocker: item in the field stays", onGround(p, Items.APPLE) == 3, "ground " + onGround(p, Items.APPLE)));
@@ -276,13 +276,13 @@ public final class MagnetCheck {
             check("blocker: block goes dark", !p.level().getBlockState(post).getValue(MagnetBlockerBlock.ACTIVE), "still lit");
             p.level().setBlockAndUpdate(post.south(), Blocks.AIR.defaultBlockState());
             reset(p);
-            field(p, d -> d.switches(true, true, true));
+            field(p, d -> d.switches(true, MagnetBlocker.Redstone.LOW, true));
             drop(p, Items.APPLE, 2, 8);
         });
         onServer(40, p -> {
             check("blocker: the owner's magnet may pass", count(p, Items.APPLE) == 2, "has " + count(p, Items.APPLE));
             reset(p);
-            field(p, d -> d.shaped(MagnetBlocker.Shape.SPHERE).switches(true, true, false));
+            field(p, d -> d.shaped(MagnetBlocker.Shape.SPHERE).switches(true, MagnetBlocker.Redstone.LOW, false));
             drop(p, Items.APPLE, 1, 8);
             drop(p, Items.BONE, 1, 2);
         });
@@ -313,7 +313,7 @@ public final class MagnetCheck {
             press(mc, "More options...");
         });
         step(5, mc -> mc.screen.children().stream()
-                .filter(c -> c instanceof Button b && b.getMessage().getString().equals("Cylinder")).map(c -> (Button) c)
+                .filter(c -> c instanceof Button b && b.getMessage().getString().strip().equals("Cylinder")).map(c -> (Button) c)
                 .findFirst().ifPresent(Button::onPress));
         onServer(20, p -> check("blocker: screen change reaches the server",
                 MagnetBlockerBlock.settings(p.serverLevel(), post).shape() == MagnetBlocker.Shape.CYLINDER,
@@ -330,11 +330,27 @@ public final class MagnetCheck {
         step(10, mc -> shot("magnet-8b-blocker-fine"));
         // Marking two corners from the simple screen.
         step(2, mc -> ((MagnetBlockerScreen) mc.screen).devSimple());
+        // The redstone button cycles low, high, ignored; high without a signal holds the field off.
+        step(3, mc -> ((MagnetBlockerScreen) mc.screen).devRedstone());
+        onServer(10, p -> {
+            MagnetBlocker d = MagnetBlockerBlock.settings(p.serverLevel(), post);
+            check("blocker: redstone high needs a signal", d.redstone() == MagnetBlocker.Redstone.HIGH && !d.active(),
+                    d.redstone() + " active " + d.active());
+        });
+        step(5, mc -> {
+            shot("magnet-8e-blocker-high");
+            ((MagnetBlockerScreen) mc.screen).devRedstone();
+        });
+        onServer(10, p -> {
+            MagnetBlocker d = MagnetBlockerBlock.settings(p.serverLevel(), post);
+            check("blocker: redstone ignored is always on", d.redstone() == MagnetBlocker.Redstone.IGNORED && d.active(),
+                    d.redstone() + " active " + d.active());
+        });
         // Dragged by an empty spot of its title, then put back with a right click.
         step(3, mc -> {
             var screen = (MagnetBlockerScreen) mc.screen;
             int home = screen.devLeft();
-            double y = (screen.height - 254) / 2.0 + 10;
+            double y = (screen.height - 202) / 2.0 + 10;
             screen.mouseClicked(home + 100, y, 1);
             screen.mouseClicked(home + 100, y, 0);
             screen.mouseDragged(home + 160, y + 6, 0, 60, 6);
@@ -407,7 +423,7 @@ public final class MagnetCheck {
     // ---- helpers ----
 
     private static void press(Minecraft mc, String label) {
-        mc.screen.children().stream().filter(c -> c instanceof Button b && b.getMessage().getString().equals(label))
+        mc.screen.children().stream().filter(c -> c instanceof Button b && b.getMessage().getString().strip().equals(label))
                 .map(c -> (Button) c).findFirst().ifPresent(Button::onPress);
     }
 

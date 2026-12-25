@@ -21,12 +21,17 @@ import net.minecraft.world.phys.Vec3;
  * {@code offset} moves it away from the block, so any block-aligned area can be covered; the round shapes fill that box.
  */
 public record MagnetBlocker(GlobalPos at, UUID owner, String ownerName, Vec3i size, Vec3i offset, Shape shape, boolean enabled,
-        boolean redstone, boolean ownerPasses, boolean powered) {
+        Redstone redstone, boolean ownerPasses, boolean powered) {
     public static final UUID NOBODY = new UUID(0, 0);
     public static final Vec3i DEFAULT_SIZE = new Vec3i(17, 9, 17);
 
     public enum Shape {
         BOX, CYLINDER, SPHERE
+    }
+
+    /** The usual mod redstone modes: take no notice, or work only without (LOW) or only with (HIGH) a signal. */
+    public enum Redstone {
+        IGNORED, LOW, HIGH
     }
 
     public static final Codec<MagnetBlocker> CODEC = RecordCodecBuilder.create(i -> i.group(
@@ -37,7 +42,7 @@ public record MagnetBlocker(GlobalPos at, UUID owner, String ownerName, Vec3i si
             Vec3i.CODEC.fieldOf("offset").forGetter(MagnetBlocker::offset),
             Codec.intRange(0, 2).xmap(n -> Shape.values()[n], Shape::ordinal).fieldOf("shape").forGetter(MagnetBlocker::shape),
             Codec.BOOL.fieldOf("enabled").forGetter(MagnetBlocker::enabled),
-            Codec.BOOL.fieldOf("redstone").forGetter(MagnetBlocker::redstone),
+            Codec.intRange(0, 2).xmap(n -> Redstone.values()[n], Redstone::ordinal).fieldOf("redstone").forGetter(MagnetBlocker::redstone),
             Codec.BOOL.fieldOf("ownerPasses").forGetter(MagnetBlocker::ownerPasses),
             Codec.BOOL.fieldOf("powered").forGetter(MagnetBlocker::powered)
     ).apply(i, MagnetBlocker::new));
@@ -45,7 +50,7 @@ public record MagnetBlocker(GlobalPos at, UUID owner, String ownerName, Vec3i si
     public static final StreamCodec<RegistryFriendlyByteBuf, MagnetBlocker> STREAM_CODEC = ByteBufCodecs.fromCodecWithRegistries(CODEC);
 
     public static MagnetBlocker placed(GlobalPos at, boolean powered) {
-        return new MagnetBlocker(at, NOBODY, "", DEFAULT_SIZE, Vec3i.ZERO, Shape.BOX, true, true, false, powered);
+        return new MagnetBlocker(at, NOBODY, "", DEFAULT_SIZE, Vec3i.ZERO, Shape.BOX, true, Redstone.IGNORED, false, powered);
     }
 
     public MagnetBlocker owned(UUID id, String name) {
@@ -64,7 +69,7 @@ public record MagnetBlocker(GlobalPos at, UUID owner, String ownerName, Vec3i si
         return new MagnetBlocker(at, owner, ownerName, size, offset, next, enabled, redstone, ownerPasses, powered);
     }
 
-    public MagnetBlocker switches(boolean on, boolean byRedstone, boolean ownerFree) {
+    public MagnetBlocker switches(boolean on, Redstone byRedstone, boolean ownerFree) {
         return new MagnetBlocker(at, owner, ownerName, size, offset, shape, on, byRedstone, ownerFree, powered);
     }
 
@@ -80,9 +85,9 @@ public record MagnetBlocker(GlobalPos at, UUID owner, String ownerName, Vec3i si
                 edit.shape, edit.enabled, edit.redstone, edit.ownerPasses, powered);
     }
 
-    /** Switched on and not held off by a redstone signal. */
+    /** Switched on, and the redstone mode is satisfied. */
     public boolean active() {
-        return enabled && !(redstone && powered);
+        return enabled && (redstone == Redstone.IGNORED || powered == (redstone == Redstone.HIGH));
     }
 
     /** The first block of the field on one axis, counted from the blocker. An even size reaches one further up. */

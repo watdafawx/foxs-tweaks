@@ -1,13 +1,16 @@
 package dev.watdafawx.foxstweaks.client;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 
 import org.lwjgl.glfw.GLFW;
 
+import dev.watdafawx.foxstweaks.FoxsTweaks;
 import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import dev.watdafawx.foxstweaks.magnet.MagnetBlocker;
 import dev.watdafawx.foxstweaks.magnet.MagnetNetwork;
@@ -16,15 +19,16 @@ import io.github.watdafawx.foxui.KitButton;
 import io.github.watdafawx.foxui.KitDisplayMenu;
 import io.github.watdafawx.foxui.KitScaleBinding;
 import io.github.watdafawx.foxui.KitScaled;
-import io.github.watdafawx.foxui.KitToggleButton;
 import io.github.watdafawx.foxui.KitWindowDrag;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Vec3i;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -36,8 +40,10 @@ import net.neoforged.neoforge.network.PacketDistributor;
  */
 public class MagnetBlockerScreen extends Screen implements KitScaled {
     private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(FoxKit.PREFS, "magnet_blocker", 396, 264);
-    private static final int W = 380, H = 250, VIEW_W = 156;
-    private static final int SIMPLE_W = 212, SIMPLE_H = 254;
+    private static final int W = 380, H = 212, VIEW_W = 156;
+    private static final int SIMPLE_W = 212, SIMPLE_H = 202;
+    /** The width of the row of four switches. */
+    private static final int SWITCHES = 92;
     /** Width, height and depth of the ready-made areas. */
     private static final Vec3i[] SIZES = {new Vec3i(7, 5, 7), MagnetBlocker.DEFAULT_SIZE, new Vec3i(33, 17, 33)};
     private static final String[] SIZE_NAMES = {"small", "medium", "large"};
@@ -55,6 +61,9 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
     private final KitButton[] presets = new KitButton[SIZES.length];
     private final Stepper[] sizes = new Stepper[3], offsets = new Stepper[3];
     private View dragged;
+    /** Icons drawn over their buttons after the widgets. */
+    private final List<Icon> icons = new ArrayList<>();
+    private KitButton redstone;
     /** Each layout remembers where the player put it. */
     private final KitWindowDrag simpleMove = FoxKit.windowDrag("magnet_blocker");
     private final KitWindowDrag advancedMove = FoxKit.windowDrag("magnet_blocker.more");
@@ -96,6 +105,11 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
         sizes[2].typed = "999";
         sizes[2].commit();
         offsets[1].nudge(-2);
+    }
+
+    /** For client/dev/MagnetCheck. */
+    public void devRedstone() {
+        redstone.onPress();
     }
 
     /** For client/dev/MagnetCheck: where the panel is. */
@@ -161,6 +175,7 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
     @Override
     protected void init() {
         theme = FoxKit.PREFS.loadTheme();
+        icons.clear();
 
         if (!advanced) {
             initSimple();
@@ -168,8 +183,8 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
         }
 
         place();
-        views[0].place(left + 10, top + 30, VIEW_W, 130);
-        views[1].place(left + 10, top + 164, VIEW_W, 76);
+        views[0].place(left + 10, top + 30, VIEW_W, 108);
+        views[1].place(left + 10, top + 142, VIEW_W, 62);
         int x = left + VIEW_W + 18, w = W - VIEW_W - 28;
 
         var display = new KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, this::theme, mode -> {
@@ -183,11 +198,11 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
         }));
 
         for (MagnetBlocker.Shape shape : MagnetBlocker.Shape.values()) {
-            var button = addRenderableWidget(new KitButton(this::theme, x + shape.ordinal() * (w / 3), top + 30, w / 3 - 2, 18,
-                    Component.translatable(text("shape." + shape.name().toLowerCase(Locale.ROOT))), b -> {
-                        change(settings.shaped(shape));
-                        rebuildWidgets();
-                    }));
+            String name = shape.name().toLowerCase(Locale.ROOT);
+            var button = iconText(x + shape.ordinal() * (w / 3), top + 30, w / 3 - 2, 18, name, "shape." + name, () -> {
+                change(settings.shaped(shape));
+                rebuildWidgets();
+            });
             button.setSelected(settings.shape() == shape);
             button.active = canEdit;
         }
@@ -201,14 +216,7 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
         preset(x + 2 * (w / 3), top + 102, w / 3 - 2, "above",
                 () -> settings.area(settings.size(), with(settings.offset(), 1, Math.min(maxRange, (settings.size().getY() - 1) / 2))));
 
-        toggle(x, top + 148, w, "enabled", () -> settings.enabled(),
-                () -> change(settings.switches(!settings.enabled(), settings.redstone(), settings.ownerPasses())));
-        toggle(x, top + 170, w, "redstone", () -> settings.redstone(),
-                () -> change(settings.switches(settings.enabled(), !settings.redstone(), settings.ownerPasses())));
-        toggle(x, top + 192, w, "owner_passes", () -> settings.ownerPasses(),
-                () -> change(settings.switches(settings.enabled(), settings.redstone(), !settings.ownerPasses())));
-
-        showToggle(x, top + 222, w);
+        switches(x + (w - SWITCHES) / 2, top + 176);
     }
 
     private void place() {
@@ -228,47 +236,72 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
 
         for (int i = 0; i < SIZES.length; i++) {
             Vec3i size = SIZES[i];
-            presets[i] = addRenderableWidget(new KitButton(this::theme, x + i * third, top + 44, third - 2, 18,
-                    Component.translatable(text("preset." + SIZE_NAMES[i])), b -> change(sized(size))));
+            presets[i] = iconText(x + i * third, top + 44, third - 2, 18, SIZE_NAMES[i], "preset." + SIZE_NAMES[i],
+                    () -> change(sized(size)));
             presets[i].active = canEdit;
         }
 
         areaSteppers(x, top + 74, w, 30);
 
-        addRenderableWidget(new KitButton(this::theme, x, top + 112, w, 20, Component.translatable(text("mark")),
-                b -> markCorners())).active = canEdit;
+        iconText(x, top + 112, w, 20, "mark", "mark", this::markCorners).active = canEdit;
 
-        toggle(x, top + 148, w, "enabled", () -> settings.enabled(),
-                () -> change(settings.switches(!settings.enabled(), settings.redstone(), settings.ownerPasses())));
-        toggle(x, top + 168, w, "redstone", () -> settings.redstone(),
-                () -> change(settings.switches(settings.enabled(), !settings.redstone(), settings.ownerPasses())));
-        toggle(x, top + 188, w, "owner_passes", () -> settings.ownerPasses(),
-                () -> change(settings.switches(settings.enabled(), settings.redstone(), !settings.ownerPasses())));
-        showToggle(x, top + 208, w);
+        switches(x + (w - SWITCHES) / 2, top + 150);
 
-        addRenderableWidget(new KitButton(this::theme, x, top + 232, w, 16, Component.translatable(text("more")), b -> {
+        iconText(x, top + 176, w, 18, "more", "more", () -> {
             advanced = true;
             rebuildWidgets();
-        }));
+        });
     }
 
-    private void showToggle(int x, int y, int w) {
-        addRenderableWidget(new KitToggleButton(this::theme, x, y, w, 18,
-                Component.translatable(text("show")), () -> MagnetClient.pinned.containsKey(settings.at()),
-                b -> {
+    /** The square buttons every mod has: on/off, redstone mode, the owner's magnet, the area outline. */
+    private void switches(int x, int y) {
+        iconButton(x, y, "power", () -> Component.translatable(text("enabled." + (settings.enabled() ? "on" : "off"))),
+                () -> settings.enabled(),
+                () -> change(settings.switches(!settings.enabled(), settings.redstone(), settings.ownerPasses()))).active = canEdit;
+        redstone = iconButton(x + 24, y, null, () -> Component.translatable(text("redstone." + mode())), () -> false,
+                () -> change(settings.switches(settings.enabled(),
+                        MagnetBlocker.Redstone.values()[(settings.redstone().ordinal() + (hasShiftDown() ? 2 : 1)) % 3],
+                        settings.ownerPasses())));
+        redstone.active = canEdit;
+        iconButton(x + 48, y, "magnet", () -> Component.translatable(text("owner_passes." + (settings.ownerPasses() ? "on" : "off"))),
+                () -> settings.ownerPasses(),
+                () -> change(settings.switches(settings.enabled(), settings.redstone(), !settings.ownerPasses()))).active = canEdit;
+        iconButton(x + 72, y, "area", () -> Component.translatable(text("show." + (MagnetClient.pinned.containsKey(settings.at()) ? "on" : "off"))),
+                () -> MagnetClient.pinned.containsKey(settings.at()), () -> {
                     if (MagnetClient.pinned.remove(settings.at()) == null)
                         MagnetClient.pinned.put(settings.at(), settings);
-                }));
+                });
     }
 
-    private void preset(int x, int y, int w, String key, java.util.function.Supplier<MagnetBlocker> next) {
-        addRenderableWidget(new KitButton(this::theme, x, y, w, 16, Component.translatable(text("preset." + key)),
-                b -> change(next.get()))).active = canEdit;
+    private record Icon(KitButton button, String name, int inset) {
     }
 
-    private void toggle(int x, int y, int w, String key, BooleanSupplier state, Runnable flip) {
-        addRenderableWidget(new KitToggleButton(this::theme, x, y, w, 18, Component.translatable(text(key)), state,
-                b -> flip.run())).active = canEdit;
+    private String mode() {
+        return settings.redstone().name().toLowerCase(Locale.ROOT);
+    }
+
+    /** A 20x20 button showing an icon; a null icon is the redstone mode's. Lit when {@code on}. */
+    private KitButton iconButton(int x, int y, String name, Supplier<Component> tip, BooleanSupplier on, Runnable press) {
+        var button = addRenderableWidget(new KitButton(this::theme, x, y, 20, 20, Component.empty(), b -> {
+            press.run();
+            rebuildWidgets();
+        }));
+        button.setSelected(on.getAsBoolean());
+        button.setTooltip(Tooltip.create(tip.get()));
+        icons.add(new Icon(button, name, 4));
+        return button;
+    }
+
+    /** A text button with its icon at the left; the label makes room for it. */
+    private KitButton iconText(int x, int y, int w, int h, String name, String key, Runnable press) {
+        var button = addRenderableWidget(new KitButton(this::theme, x, y, w, h,
+                Component.literal("    ").append(Component.translatable(text(key))), b -> press.run()));
+        icons.add(new Icon(button, name, 3));
+        return button;
+    }
+
+    private void preset(int x, int y, int w, String key, Supplier<MagnetBlocker> next) {
+        iconText(x, y, w, 16, key.equals("above") ? "floor" : key, "preset." + key, () -> change(next.get())).active = canEdit;
     }
 
     private static int part(Vec3i v, int axis) {
@@ -362,7 +395,8 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
     }
 
     private Component status() {
-        return Component.translatable(text("status." + (!settings.enabled() ? "off" : settings.active() ? "active" : "powered")));
+        return Component.translatable(text("status." + (!settings.enabled() ? "off" : settings.active() ? "active"
+                : settings.powered() ? "powered" : "unpowered")));
     }
 
     private void drawSimple(GuiGraphics g) {
@@ -381,6 +415,17 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.render(g, mouseX, mouseY, partialTick);
+
+        for (Icon icon : icons) {
+            var button = icon.button();
+            String name = icon.name() != null ? icon.name() : switch (settings.redstone()) {
+                case IGNORED -> "ignore";
+                case LOW -> "low";
+                case HIGH -> "high";
+            };
+            g.blit(ResourceLocation.fromNamespaceAndPath(FoxsTweaks.MODID, "textures/gui/magnet_blocker/" + name + ".png"),
+                    button.getX() + icon.inset(), button.getY() + (button.getHeight() - 12) / 2, 0, 0, 12, 12, 12, 12);
+        }
 
         if (!advanced)
             return;

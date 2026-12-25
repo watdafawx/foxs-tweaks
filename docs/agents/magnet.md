@@ -24,7 +24,8 @@ rules every change follows. Read that first.
   (blocks per axis) moved by `offset`; `MagnetBlocker.low` says where it starts (an even size reaches one further up),
   and cylinder/sphere are the ellipses that fill that box. A save goes through `edited`, which clamps and keeps position
   and owner; only the owner or an op may save, from up to three times the maximum range away (corner marking).
-  `lit` is "field active". `MagnetBlockerScreen` has a simple and a "More options" layout (both draggable, `KitWindowDrag`); `MagnetBlockerPicker` turns
+  `lit` is "field active". Redstone is the usual ignored/low/high; the screen's icon buttons come from
+  `art/magnet_blocker/icons.py` (not in git). `MagnetBlockerScreen` has a simple and a "More options" layout (both draggable, `KitWindowDrag`); `MagnetBlockerPicker` turns
   two right-clicked corners into size and offset. The world drawing is in `MagnetClient` (`surface` faces, then `wire`
   edges). Textures, models and blockstate are written by `art/magnet_blocker/make.py` (not in git).
 - **Menu:** `MagnetNetwork`; key `key.foxstweaks.magnet` (unbound) toggles, with Shift opens. Right-click the held magnet

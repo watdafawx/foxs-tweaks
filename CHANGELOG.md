@@ -6,7 +6,8 @@
   copper, an ender pearl and a redstone block).
   - Pick Small, Medium or Large, set size and move on each axis, or right-click two opposite corners in the world. The area
     shows while you set it and can be left visible.
-  - Redstone can turn it off, and you can let your own magnet keep working there.
+  - Redstone mode: ignored, low or high. You can let your own magnet keep working there.
+  - Icon buttons throughout.
   - Both panels can be dragged around; right-click puts one back.
   - "More options": box, cylinder or sphere, and views from above and the side that you can
     drag.
