@@ -403,6 +403,14 @@ public final class ServerConfig {
 
     static { BUILDER.pop(); }
 
+    static { BUILDER.push("tagPatterns"); }
+
+    public static final ModConfigSpec.IntValue TAG_PATTERN_MAX = BUILDER
+            .comment("The most patterns one Tag Pattern may stand for.")
+            .defineInRange("tagPatternMaxRecipes", 512, 1, 8192);
+
+    static { BUILDER.pop(); }
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 
     /** False before a world's server config is read (main menu, datapack loading); callers fall back to the defaults. */
@@ -603,5 +611,9 @@ public final class ServerConfig {
     }
 
     private ServerConfig() {
+    }
+
+    public static int tagPatternMaxRecipes() {
+        return SPEC.isLoaded() ? TAG_PATTERN_MAX.get() : 512;
     }
 }

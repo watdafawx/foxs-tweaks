@@ -53,6 +53,13 @@ public final class FoxsTweaksComponents {
                     .networkSynchronized(dev.watdafawx.foxstweaks.tagcard.TagCardFilter.STREAM_CODEC)
                     .build());
 
+    /** The rule that makes an AE2 encoded pattern a Tag Pattern (see {@code tagpattern.TagPatterns}). */
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<dev.watdafawx.foxstweaks.tagpattern.TagPatternRule>> TAG_PATTERN =
+            COMPONENTS.register("tag_pattern", () -> DataComponentType.<dev.watdafawx.foxstweaks.tagpattern.TagPatternRule>builder()
+                    .persistent(dev.watdafawx.foxstweaks.tagpattern.TagPatternRule.CODEC)
+                    .networkSynchronized(dev.watdafawx.foxstweaks.tagpattern.TagPatternRule.STREAM_CODEC)
+                    .build());
+
     /** Settings and selection state for the Biome Changer Wand. */
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<dev.watdafawx.foxstweaks.terraform.BiomeWandConfig>> BIOME_WAND =
             COMPONENTS.register("biome_wand", () -> DataComponentType.<dev.watdafawx.foxstweaks.terraform.BiomeWandConfig>builder()

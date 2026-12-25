@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.159.0
+
+- Tag Pattern (AE2): hold an encoded pattern and right-click to make it stand for every item of a tag. One
+  "any log -> stripped log" pattern takes a single provider slot, and each log is still craftable on its own. Works
+  with processing and crafting patterns in AE2 and AdvancedAE providers and the ExtendedAE assembler matrix.
+  The new # button in the pattern encoding terminal encodes the grid and makes it a Tag Pattern in one go.
+
 ## 1.158.0
 
 - The Magnet Blocker (and no-go zones set to stop everyone) now stops other mods' magnets too: Simple Magnets,

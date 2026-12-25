@@ -785,6 +785,14 @@ neoForge {
             systemProperty 'foxstweaks.tagCardCheck', 'true'
         }
 
+// Dev-only check of Tag Patterns (client/dev/TagPatternCheck). run-tagpattern/mods: AE2, GuideME, ExtendedAE, Glodium,
+        // AdvancedAE (+ ae2addonlib, geckolib, ae2wtlib), JEI. Writes foxstweaks-tagpattern-check.txt and quits.
+        tagPatternCheck {
+            client()
+            gameDirectory = file('run-tagpattern')
+            systemProperty 'foxstweaks.tagPatternCheck', 'true'
+        }
+
         tagBusCheck {
             client()
             gameDirectory = file('run-ae')

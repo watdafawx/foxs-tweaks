@@ -43,6 +43,7 @@ keep feature detail out of this file.
 | Large Toolbox (copy of Create's Toolbox: 16 compartments, circle/rows views, lid animation, hotbar equip wheel) | `toolbox/`, `client/toolbox/`, `client/dev/LargeToolboxCheck` | [large-toolbox.md](docs/agents/large-toolbox.md) |
 | Tag bus editor (ExtendedAE Tag Storage/Export Bus) | `client/tagbus/`, `mixin/ExtendedAeTagBusScreenMixin`, `client/compat/TagBus*`, `client/WorkbenchUi` | [tag-bus-editor.md](docs/agents/tag-bus-editor.md) |
 | Tag Card (AE2 upgrade card: filter by tags, wheel on the filter slots) | `tagcard/`, `tag/`, `mixin/Ae2TagCard*`, `client/tagbus/TagCard*`, `client/dev/TagCardCheck` | [tag-card.md](docs/agents/tag-card.md) |
+| Tag Pattern (one AE2 encoded pattern that stands for every item of a tag) | `tagpattern/`, `client/tagpattern/`, `mixin/TagPatternProvider*`, `client/dev/TagPatternCheck` | [tag-pattern.md](docs/agents/tag-pattern.md) |
 | Enchanting Infuser x Apothic Enchanting (infusion mode, stat sliders, JEI/EMI fill), Mekanism tools enchantable | `infuser/`, `compat/InfuserApoth*`, `client/infuser/`, `client/compat/Infuser*`, `mixin/Infuser*`, `mixin/MekanismEnchantable*`, `client/dev/InfuserCheck*` | [infuser-apothic.md](docs/agents/infuser-apothic.md) |
 
 Features not in the table (overworld copy, IPN sidebar, settings screen, stale mixin guard, Bedrock Ores fix) are
@@ -203,6 +204,9 @@ quality-of-life features sharing a jar, among them:
 
 36. **Tag Card** - `tagcard/*`: an AE2 upgrade card that makes buses and cells filter by tag, picked with the wheel on the
     filter slots or written in the tag editor. See [Tag Card](docs/agents/tag-card.md).
+
+37. **Tag Pattern** - `tagpattern/*`: an encoded AE2 pattern that providers read as one pattern per item of a tag. See
+    [Tag Pattern](docs/agents/tag-pattern.md).
 
 **Every parent mod is optional.** The mod must load and behave correctly with either, both, or
 neither installed. This is the single most important invariant in the codebase — see

@@ -12,6 +12,7 @@
     "ApotSpawnerXpFluidMixin",
     "ArchitecturyEventInvokeMixin",
     "OtherMagnetsMixin",
+    "TagPatternProviderMixin",
     "Ae2TagCardCellMixin",
     "Ae2TagCardExportBusMixin",
     "Ae2TagCardIoBusInvoker",

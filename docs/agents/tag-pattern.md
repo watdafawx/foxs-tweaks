@@ -1,0 +1,22 @@
+# Tag Pattern (`tagpattern/`, `client/tagpattern/`, `mixin/TagPatternProviderMixin`)
+
+One encoded AE2 pattern that stands for every item of a tag. AE2 only.
+
+- **What it is:** a normal encoded processing or crafting pattern with the `foxstweaks:tag_pattern` component
+  (`TagPatternRule`: example ingredient, tag, output mode, unticked items). Removing the component gives the plain
+  pattern back. Right-click the held pattern (not sneaking: that is AE2's clear) to open `TagPatternScreen`.
+- **Terminal button (`TagPatternTerminal`):** "#" in crafting and processing mode of any `PatternEncodingTermScreen`. It
+  calls `menu.encode()`, waits for the encoded slot, and pushes the editor as a GUI layer so the terminal stays open.
+- **Expansion:** `TagPatternExpander` builds real AE2 patterns in memory, so the planner, CPUs and terminals are
+  untouched. `TagPatternProviderMixin` wraps the `AppEngInternalInventory#iterator()` call in `updatePatterns` of
+  AE2's `PatternProviderLogic`, AdvancedAE's `AdvPatternProviderLogic` and ExtendedAE's assembler matrix pattern core.
+  Another provider with its own reader only gets the example; add it to that mixin's targets. Cached until tags or
+  recipes reload. Cap: server config `tagPatternMaxRecipes`.
+- **Outputs (`TagPatternOutputs`):** AUTO tries RECIPE (recipe types that make the example), AXE (stripping), NAME
+  (shared id words are the material); a rule counts only if it reproduces the example. SAME is manual only. Crafting
+  patterns always go by the game's crafting recipes. Items with no result are skipped. Mekanism-style recipes without
+  `getIngredients` cannot be read by RECIPE.
+- **Limits:** one ingredient varies per pattern; stonecutting and smithing patterns are not covered.
+- **Related mods:** `aeallpattern` publishes all recipes of a bound machine as virtual patterns, without tag picking.
+- **Check:** `build.bat runTagPatternCheck` (game dir `run-tagpattern/`: AE2, GuideME, ExtendedAE, Glodium, AdvancedAE,
+  ae2addonlib, geckolib, ae2wtlib, JEI, Iris + Sodium + shaders). Runs real crafts; `foxstweaks-tagpattern-check.txt`.
