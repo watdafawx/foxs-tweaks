@@ -1,5 +1,6 @@
 package dev.watdafawx.foxstweaks.client.tagbus;
 
+import dev.watdafawx.foxstweaks.tag.TagExpression;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;

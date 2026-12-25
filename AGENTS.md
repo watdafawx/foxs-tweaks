@@ -42,6 +42,7 @@ keep feature detail out of this file.
 | Tick Monitor (Overview, Entities, Block Entities, Chunks, Locate/Tp highlight, Kill) | `entitymon/`, `mixin/ServerLevelEntityTime*`, `mixin/LevelBlockEntityTime*`, `client/EntityMonitor*`, `client/TickMonitorHighlight`, `client/dev/TickMonitorCheck` | [entity-monitor.md](docs/agents/entity-monitor.md) |
 | Large Toolbox (copy of Create's Toolbox: 16 compartments, circle/rows views, lid animation, hotbar equip wheel) | `toolbox/`, `client/toolbox/`, `client/dev/LargeToolboxCheck` | [large-toolbox.md](docs/agents/large-toolbox.md) |
 | Tag bus editor (ExtendedAE Tag Storage/Export Bus) | `client/tagbus/`, `mixin/ExtendedAeTagBusScreenMixin`, `client/compat/TagBus*`, `client/WorkbenchUi` | [tag-bus-editor.md](docs/agents/tag-bus-editor.md) |
+| Tag Card (AE2 upgrade card: filter by tags, wheel on the filter slots) | `tagcard/`, `tag/`, `mixin/Ae2TagCard*`, `client/tagbus/TagCard*`, `client/dev/TagCardCheck` | [tag-card.md](docs/agents/tag-card.md) |
 | Enchanting Infuser x Apothic Enchanting (infusion mode, stat sliders, JEI/EMI fill), Mekanism tools enchantable | `infuser/`, `compat/InfuserApoth*`, `client/infuser/`, `client/compat/Infuser*`, `mixin/Infuser*`, `mixin/MekanismEnchantable*`, `client/dev/InfuserCheck*` | [infuser-apothic.md](docs/agents/infuser-apothic.md) |
 
 Features not in the table (overworld copy, IPN sidebar, settings screen, stale mixin guard, Bedrock Ores fix) are
@@ -199,6 +200,9 @@ quality-of-life features sharing a jar, among them:
 
 35. **Item Magnet** - `magnet/*`: a configurable charm-slot magnet with pickup/void/AE2 filters, no-go zones, the Magnet Blocker block that stops magnets in an area and the Item Collector block that fills the inventory it sits on. See
     [Item Magnet](docs/agents/magnet.md).
+
+36. **Tag Card** - `tagcard/*`: an AE2 upgrade card that makes buses and cells filter by tag, picked with the wheel on the
+    filter slots or written in the tag editor. See [Tag Card](docs/agents/tag-card.md).
 
 **Every parent mod is optional.** The mod must load and behave correctly with either, both, or
 neither installed. This is the single most important invariant in the codebase — see

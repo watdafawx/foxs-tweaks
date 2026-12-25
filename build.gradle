@@ -770,6 +770,14 @@ neoForge {
         // and a Tag Export Bus on chests, types into the editor, drops an item, saves, checks the server part,
         // screenshots at GUI scale 2/3/4. Writes run-ae/foxstweaks-tagbus-check.txt and quits. Needs ExtendedAE,
         // AE2, GuideME, Glodium, ae2wtlib (and optionally JEI) in run-ae/mods.
+        // Dev-only check of the Tag Card (client/dev/TagCardCheck): export, import and storage bus, cells, view cell and
+        // the card editor. run-tagcard/mods: AE2, GuideME. Writes run-tagcard/foxstweaks-tagcard-check.txt and quits.
+        tagCardCheck {
+            client()
+            gameDirectory = file('run-tagcard')
+            systemProperty 'foxstweaks.tagCardCheck', 'true'
+        }
+
         tagBusCheck {
             client()
             gameDirectory = file('run-ae')

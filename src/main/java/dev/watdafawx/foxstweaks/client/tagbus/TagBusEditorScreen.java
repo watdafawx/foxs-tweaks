@@ -1,5 +1,6 @@
 package dev.watdafawx.foxstweaks.client.tagbus;
 
+import dev.watdafawx.foxstweaks.tag.TagExpression;
 import io.github.watdafawx.foxui.KitScaleBinding;
 import io.github.watdafawx.foxui.KitScaled;
 import dev.watdafawx.foxstweaks.client.kit.FoxKit;
@@ -22,10 +23,10 @@ import dev.watdafawx.foxstweaks.client.WorkbenchUi.Tip;
 import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitButton;
 import io.github.watdafawx.foxui.KitDisplayMenu;
-import dev.watdafawx.foxstweaks.client.tagbus.TagExpression.Kind;
-import dev.watdafawx.foxstweaks.client.tagbus.TagExpression.Problem;
-import dev.watdafawx.foxstweaks.client.tagbus.TagExpression.Severity;
-import dev.watdafawx.foxstweaks.client.tagbus.TagExpression.Token;
+import dev.watdafawx.foxstweaks.tag.TagExpression.Kind;
+import dev.watdafawx.foxstweaks.tag.TagExpression.Problem;
+import dev.watdafawx.foxstweaks.tag.TagExpression.Severity;
+import dev.watdafawx.foxstweaks.tag.TagExpression.Token;
 import dev.watdafawx.foxstweaks.client.tagbus.TagUniverse.Entry;
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
@@ -215,13 +216,21 @@ public final class TagBusEditorScreen extends Screen implements KitScaled {
         CompletableFuture.supplyAsync(TagUniverse::get, Util.backgroundExecutor()).thenAccept(u -> universe = u);
     }
 
-    private static String tr(String key, Object... args) {
+    /** A card has its own wording for the strings that speak of "the bus". */
+    private String tr(String key, Object... args) {
+        if (bus.foxstweaks$card() && I18n.exists("foxstweaks.tagbus.card." + key))
+            return I18n.get("foxstweaks.tagbus.card." + key, args);
+
         return I18n.get("foxstweaks.tagbus." + key, args);
     }
 
     /** Room kept free on the right for JEI's / EMI's item list, so items can be dragged in. */
     static int viewerRoom() {
         return ModList.get().isLoaded("jei") || ModList.get().isLoaded("emi") ? 150 : 0;
+    }
+
+    private String subKey() {
+        return bus.foxstweaks$card() ? "sub.card" : export ? "sub.export" : "sub.storage";
     }
 
     // ---- layout ----
@@ -293,15 +302,15 @@ public final class TagBusEditorScreen extends Screen implements KitScaled {
         addRenderableWidget(redoButton);
 
         doneButton = new KitButton(this::currentTheme, px + pw - 60, by, 60, 20, Component.translatable("foxstweaks.tagbus.done"), b -> onClose());
-        doneButton.setTooltip(Tooltip.create(Component.translatable("foxstweaks.tagbus.done.tip")));
+        doneButton.setTooltip(Tooltip.create(Component.literal(tr("done.tip"))));
         addRenderableWidget(doneButton);
 
         saveButton = new KitButton(this::currentTheme, px + pw - 122, by, 60, 20, Component.translatable("foxstweaks.tagbus.save"), b -> save());
-        saveButton.setTooltip(Tooltip.create(Component.translatable("foxstweaks.tagbus.save.tip")));
+        saveButton.setTooltip(Tooltip.create(Component.literal(tr("save.tip"))));
         addRenderableWidget(saveButton);
 
         revertButton = new KitButton(this::currentTheme, px + pw - 184, by, 60, 20, Component.translatable("foxstweaks.tagbus.revert"), b -> revert());
-        revertButton.setTooltip(Tooltip.create(Component.translatable("foxstweaks.tagbus.revert.tip")));
+        revertButton.setTooltip(Tooltip.create(Component.literal(tr("revert.tip"))));
         addRenderableWidget(revertButton);
 
         reparse();
@@ -1227,7 +1236,7 @@ public final class TagBusEditorScreen extends Screen implements KitScaled {
     private void drawHeader(GuiGraphics g, int mx, int my) {
         g.drawString(font, title, px, top + 4, theme.text, false);
         int x = px + font.width(title) + 6;
-        String sub = tr(export ? "sub.export" : "sub.storage");
+        String sub = tr(subKey());
         g.drawString(font, sub, x, top + 4, theme.muted, false);
         x += font.width(sub) + 8;
         boolean saved = saved();
@@ -2481,7 +2490,7 @@ public final class TagBusEditorScreen extends Screen implements KitScaled {
     /** Named regions of the layout for the overlap check: x, y, w, h. */
     public Map<String, int[]> devRegions() {
         Map<String, int[]> out = new LinkedHashMap<>();
-        int titleW = font.width(title) + 6 + font.width(tr(export ? "sub.export" : "sub.storage")) + 8 + font.width(tr(saved() ? "saved" : "unsaved")) + 6;
+        int titleW = font.width(title) + 6 + font.width(tr(subKey())) + 8 + font.width(tr(saved() ? "saved" : "unsaved")) + 6;
         out.put("header", new int[] {px, top, titleW, 14});
         int tabsW = 0;
 

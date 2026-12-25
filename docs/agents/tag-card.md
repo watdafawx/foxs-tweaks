@@ -1,0 +1,44 @@
+# Tag Card
+
+Scope: `tagcard/*`, `tag/TagExpression`, `mixin/Ae2TagCard*`, `client/tagbus/TagCard{Slots,Target}`,
+`client/dev/TagCardCheck`. Split out of [AGENTS.md](../../AGENTS.md); read that first.
+
+## What it is
+`foxstweaks:tag_card`, an AE2 upgrade card (registered only with AE2): the device filters by tag. Recipe: advanced
+card + paper + string. ExtendedAE is not needed.
+
+## Rules (`TagCardFilter` component, evaluated by `TagPartitionList`)
+- Every filter slot is a rule: the exact item, or the term picked for it. Picks are keyed by **item id**, not slot.
+- The include expression is one more rule; exclude picks and the exclude expression veto. "Match all" requires every
+  rule; otherwise any. No positive rule: everything not vetoed.
+- A blank card does nothing. A broken include matches nothing; a broken exclude vetoes everything.
+- Inverter card flips the result. Fuzzy card applies to exact slots only.
+
+## Editing
+- On a device with the card: wheel over a filled filter slot cycles `TagOptions.options` (exact, tags, `c:*/x`),
+  right-click toggles exclude, the slot tooltip lists the choices, title-row buttons Any/All and Editor
+  (`TagCardSlots`, payload `tag_card_installed`).
+- Card in hand: right-click opens the tag bus editor on it (`TagCardTarget`); sneak + right-click clears it.
+  The editor's wording for a card is `foxstweaks.tagbus.card.*`.
+
+## Devices and seams (AE2 19.2)
+| Device | Seam |
+|---|---|
+| Import bus | `IOBusPart#getFilter` |
+| Export bus | same, plus `ExportBusPart#doBusWork`: with a card it walks the network's stock, not the slots |
+| Storage bus | `StorageBusPart#createFilter` |
+| Storage / portable cells | `BasicCellInventory` constructor |
+| View cell | `ViewCellItem#createFilter` |
+
+Not built: formation plane, level emitter, ME Interface. ExtendedAE's `ex_*` buses do not take the card.
+
+AE2 facts the screen code depends on: ghost slots return a **new stack on every `getItem()`** (compare by value).
+
+## Art
+`textures/item/tag_card.png` is an animated strip: AE2-style card, ingot / dust / block in real material colours,
+diagonal wipe between them (`.mcmeta` sets the timing).
+
+## Dev check
+`build.bat runTagCardCheck` on rig (`run-tagcard/mods`: AE2, GuideME, Iris, Sodium 0.8.13 + shader pack). Writes
+`run-tagcard/foxstweaks-tagcard-check.txt`: the three buses, cells, view cell, both editors, wheel / right-click /
+Any-All with real input. Not covered: fluid slots, the cell workbench screen.

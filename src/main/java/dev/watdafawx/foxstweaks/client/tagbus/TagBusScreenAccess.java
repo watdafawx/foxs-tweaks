@@ -17,4 +17,9 @@ public interface TagBusScreenAccess {
 
     /** True on the export bus screen. */
     boolean foxstweaks$exportBus();
+
+    /** True when the target is a Tag Card rather than a bus, which changes the editor's wording. */
+    default boolean foxstweaks$card() {
+        return false;
+    }
 }

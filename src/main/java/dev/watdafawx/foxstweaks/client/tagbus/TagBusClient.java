@@ -30,7 +30,17 @@ public final class TagBusClient {
 
     public static void init() {
         NeoForge.EVENT_BUS.addListener(TagBusClient::onInit);
-        NeoForge.EVENT_BUS.addListener(TagBusClient::onTick);
+        watchTicks();
+    }
+
+    private static boolean watching;
+
+    /** The Tag Card's screen buttons open the same editor over a container, with or without ExtendedAE. */
+    static void watchTicks() {
+        if (!watching) {
+            watching = true;
+            NeoForge.EVENT_BUS.addListener(TagBusClient::onTick);
+        }
     }
 
     private static void onInit(ScreenEvent.Init.Post event) {

@@ -46,6 +46,13 @@ public final class FoxsTweaksComponents {
                     .networkSynchronized(net.minecraft.network.codec.ByteBufCodecs.BOOL)
                     .build());
 
+    /** The expressions on a Tag Card (see {@code tagcard.TagCards}). */
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<dev.watdafawx.foxstweaks.tagcard.TagCardFilter>> TAG_CARD_FILTER =
+            COMPONENTS.register("tag_card_filter", () -> DataComponentType.<dev.watdafawx.foxstweaks.tagcard.TagCardFilter>builder()
+                    .persistent(dev.watdafawx.foxstweaks.tagcard.TagCardFilter.CODEC)
+                    .networkSynchronized(dev.watdafawx.foxstweaks.tagcard.TagCardFilter.STREAM_CODEC)
+                    .build());
+
     /** Settings and selection state for the Biome Changer Wand. */
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<dev.watdafawx.foxstweaks.terraform.BiomeWandConfig>> BIOME_WAND =
             COMPONENTS.register("biome_wand", () -> DataComponentType.<dev.watdafawx.foxstweaks.terraform.BiomeWandConfig>builder()

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.156.0
+
+- New: **Tag Card**, an AE2 upgrade card for import, export and storage buses, storage cells, portable cells and view
+  cells. With it, scroll over a filter slot to pick which of the item's tags it stands for; right-click to exclude.
+  Right-click the card in hand (or the device's Editor button) for full include / exclude expressions.
+  Recipe: advanced card + paper + string.
+
 ## 1.155.0
 
 - The Item Magnet has a HUD icon showing whether it is on, off, pulling, paused by sneaking or blocked by a no-go zone

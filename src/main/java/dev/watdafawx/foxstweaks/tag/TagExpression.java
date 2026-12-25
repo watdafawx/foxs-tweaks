@@ -1,4 +1,4 @@
-package dev.watdafawx.foxstweaks.client.tagbus;
+package dev.watdafawx.foxstweaks.tag;
 
 import java.util.ArrayList;
 import java.util.List;

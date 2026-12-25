@@ -98,6 +98,10 @@ public class FoxsTweaks {
         if (ModList.get().isLoaded(RELICS))
             RelicsIntegration.init();
 
+        // Tag Card (AE2 upgrade card filtering by tag expression).
+        if (ModList.get().isLoaded("ae2"))
+            dev.watdafawx.foxstweaks.tagcard.TagCards.init(modBus);
+
         // ME Variant Crafter (AE2 block-variant autocrafting). Only loads AE2 classes when AE2 is installed.
         if (ModList.get().isLoaded("ae2"))
             dev.watdafawx.foxstweaks.ae2variant.Ae2VariantIntegration.init(modBus);
@@ -157,6 +161,10 @@ public class FoxsTweaks {
         // Dev-only check of the Infuser integration; `build.bat runInfuserCheck` (and the jei/bare/noei variants) set it.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && System.getProperty("foxstweaks.infuserCheck") != null)
             dev.watdafawx.foxstweaks.client.dev.InfuserCheck.install(System.getProperty("foxstweaks.infuserCheck"));
+
+        // Dev-only check of the Tag Card; `build.bat runTagCardCheck` sets the property.
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.tagCardCheck") && ModList.get().isLoaded("ae2"))
+            dev.watdafawx.foxstweaks.client.dev.TagCardCheck.install();
 
         // Dev-only end-to-end check of the tag bus editor; `build.bat runTagBusCheck` sets the property.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.tagBusCheck") && ModList.get().isLoaded("extendedae"))
