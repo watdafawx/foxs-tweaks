@@ -77,9 +77,25 @@ public final class TagPatternScreen extends Screen {
             }
         }
 
-        // Start on the first ingredient that has a tag to speak of.
-        pickInput(inputs.stream().filter(i -> i.getDefaultInstance().getTags().findAny().isPresent()).findFirst()
-                .orElse(inputs.getFirst()));
+        // Start on the ingredient that changes the most: in "cables + dye" that is the dye, not the cable.
+        Item best = inputs.getFirst();
+        long most = -1;
+
+        for (var candidate : inputs) {
+            pickInput(candidate);
+            long made = outputs(result);
+
+            if (made > most) {
+                best = candidate;
+                most = made;
+            }
+        }
+
+        pickInput(best);
+    }
+
+    private static long outputs(TagPatternExpander.Result result) {
+        return result.entries().stream().map(e -> e.output().getItem()).distinct().count();
     }
 
     private void pickInput(Item item) {
@@ -94,14 +110,20 @@ public final class TagPatternScreen extends Screen {
         refresh();
     }
 
-    /** The tag that makes the most patterns, the narrowest of them on a tie: big grab-bag tags add only misses. */
+    /**
+     * The tag that makes the most different things, then the most patterns, then the narrowest: big grab-bag tags add
+     * only misses.
+     */
     private String bestTag() {
         var best = "";
-        int most = -1, size = 0;
+        long most = -1;
+        int size = 0;
 
         for (var candidate : tags) {
             tag = candidate;
-            int count = TagPatternExpander.expand(example, rule(), minecraft.level).count();
+            var tried = TagPatternExpander.expand(example, rule(), minecraft.level);
+            // Outputs outrank patterns: the cap on patterns is below 10,000.
+            long count = outputs(tried) * 10_000 + tried.count();
             int members = TagPatternExpander.members(ResourceLocation.parse(candidate)).size();
 
             if (count > most || count == most && members < size) {

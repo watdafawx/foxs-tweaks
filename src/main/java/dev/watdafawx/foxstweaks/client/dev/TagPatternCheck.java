@@ -264,7 +264,25 @@ public final class TagPatternCheck {
                 check("and makes a processing tag pattern", AEItems.PROCESSING_PATTERN.is(encoded)
                         && encoded.has(FoxsTweaksComponents.TAG_PATTERN.get()), encoded.toString());
             });
-        else if (t == 1220)
+        else if (t == 1210) {
+            mc.screen.onClose();
+            server(mc, (level, player) -> player.setItemInHand(InteractionHand.MAIN_HAND, cables()));
+        } else if (t == 1240)
+            mc.gameMode.useItem(mc.player, InteractionHand.MAIN_HAND);
+        else if (t == 1250)
+            move(mc, 4, 4);
+        else if (t == 1270) {
+            shot(mc, "tagpattern-dye-default");
+            press(mc, "foxstweaks.tagpattern.save");
+        } else if (t == 1290)
+            server(mc, (level, player) -> {
+                var rule = player.getMainHandItem().get(FoxsTweaksComponents.TAG_PATTERN.get());
+                check("cables + dye starts on the dye", rule != null && rule.item().equals("minecraft:red_dye")
+                        && rule.tag().equals("c:dyes"), String.valueOf(rule));
+                check("and covers all sixteen colours", rule != null
+                        && TagPatternExpander.patterns(player.getMainHandItem(), rule, level).size() == 16, "");
+            });
+        else if (t == 1300)
             finish(mc);
     }
 
@@ -306,6 +324,21 @@ public final class TagPatternCheck {
         pattern.set(FoxsTweaksComponents.TAG_PATTERN.get(),
                 new TagPatternRule(BuiltInRegistries.ITEM.getKey(item).toString(), tag, mode, List.of(excluded)));
         return pattern;
+    }
+
+    /** Eight fluix smart cables round a red dye. */
+    private static ItemStack cables() {
+        var cable = AEParts.SMART_CABLE.item(AEColor.TRANSPARENT).asItem();
+        var grid = new ItemStack[9];
+
+        for (int i = 0; i < 9; i++)
+            grid[i] = new ItemStack(i == 4 ? Items.RED_DYE : cable);
+
+        var level = Minecraft.getInstance().getSingleplayerServer().overworld();
+        var recipe = level.getRecipeManager()
+                .getRecipeFor(RecipeType.CRAFTING, CraftingInput.of(3, 3, java.util.Arrays.asList(grid)), level).orElseThrow();
+        return PatternDetailsHelper.encodeCraftingPattern(recipe, grid,
+                recipe.value().getResultItem(level.registryAccess()).copy(), false, false);
     }
 
     private static ItemStack planks() {

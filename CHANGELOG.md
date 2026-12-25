@@ -1,10 +1,11 @@
 # Changelog
 
-## 1.159.0
+## 1.159.1
 
 - Tag Pattern (AE2): hold an encoded pattern and right-click to make it stand for every item of a tag. One
   "any log -> stripped log" pattern takes a single provider slot, and each log is still craftable on its own. Works
   with processing and crafting patterns in AE2 and AdvancedAE providers and the ExtendedAE assembler matrix.
+  Vary the dye in "8 cables + dye" and one pattern covers every colour; the editor picks the dye itself.
   The new # button in the pattern encoding terminal encodes the grid and makes it a Tag Pattern in one go.
 
 ## 1.158.0
