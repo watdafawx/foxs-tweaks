@@ -168,6 +168,17 @@ public class MagnetScreen extends Screen implements KitScaled {
                 b -> change(settings.withFlags(settings.flags().toggled(bit))))), "foxstweaks.magnet." + key);
     }
 
+    /** A square toggle that shows only an icon and is lit while on; its tooltip names it. */
+    private void iconFlag(int x, int y, int bit, String key, ItemStack icon) {
+        KitButton button = new KitButton(this::theme, x, y, 18, 18, Component.empty(), b -> {
+            change(settings.withFlags(settings.flags().toggled(bit)));
+            ((KitButton) b).setSelected(settings.flags().get(bit));
+        });
+        button.setSelected(settings.flags().get(bit));
+        Tips.tip(addRenderableWidget(button), "foxstweaks.magnet." + key);
+        icons.add(new Icon(icon, x + 3, y));
+    }
+
     private void mode(int x, int y, int w, String key, MagnetSettings.Filter filter,
             java.util.function.Function<MagnetSettings.Filter, MagnetSettings> apply) {
         String label = "foxstweaks.magnet." + key + (filter.whitelist() ? ".white" : ".black");
@@ -183,17 +194,18 @@ public class MagnetScreen extends Screen implements KitScaled {
                 new ItemStack(Items.EXPERIENCE_BOTTLE), new ItemStack(Items.LEATHER_BOOTS), new ItemStack(Items.DROPPER)};
         for (int bit = 0; bit < keys.length; bit++) {
             int x = left + 10 + bit % 2 * 164, rowY = y + bit / 2 * 22;
-            flag(x, rowY, 160, bit, keys[bit], true);
+            // Instant pickup is a split button: its right end is the no-pickup-delay switch.
+            flag(x, rowY, bit == 1 ? 141 : 160, bit, keys[bit], true);
             icons.add(new Icon(art[bit], x + 4, rowY));
+
+            if (bit == 1)
+                iconFlag(x + 142, rowY, 10, "no_delay", new ItemStack(Items.CLOCK));
         }
 
-        flag(left + 10, y + 66, 160, 10, "no_delay", true);
-        icons.add(new Icon(new ItemStack(Items.CLOCK), left + 14, y + 66));
-
-        Tips.tip(addRenderableWidget(new KitSlider(this::theme, left + 10, y + 92, W - 20, 18,
+        Tips.tip(addRenderableWidget(new KitSlider(this::theme, left + 10, y + 70, W - 20, 18,
                 Component.translatable("foxstweaks.magnet.range").getString(), 1, maxRange,
                 Math.min(settings.range(), maxRange), "", 0xFF56B4E9, v -> change(settings.withRange(v)))), "foxstweaks.magnet.range");
-        button(left + 10, y + 154, 160, "hud.edit", () -> minecraft.setScreen(new MagnetHudScreen(this)));
+        button(left + 10, y + 140, 160, "hud.edit", () -> minecraft.setScreen(new MagnetHudScreen(this)));
     }
 
     private void filters(Supplier<List<Rule>> rules, Function<List<Rule>, MagnetSettings> apply, String amount) {
@@ -268,7 +280,7 @@ public class MagnetScreen extends Screen implements KitScaled {
         }
 
         if (tab == Tab.GENERAL) {
-            g.drawWordWrap(font, Component.translatable("foxstweaks.magnet.tooltip.use"), left + 10, y + 120, W - 20, theme.muted);
+            g.drawWordWrap(font, Component.translatable("foxstweaks.magnet.tooltip.use"), left + 10, y + 100, W - 20, theme.muted);
         } else if (tab == Tab.ZONES) {
             renderZones(g, y + 68);
         } else {

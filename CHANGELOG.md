@@ -1,8 +1,8 @@
 # Changelog
 
-## 1.160.0
+## 1.160.1
 
-- Item Magnet: new "No pickup delay" switch (off by default). The magnet takes items at once, thrown ones included;
+- Item Magnet: new "No pickup delay" switch (off by default), the clock on the end of "Instant pickup". The magnet takes items at once, thrown ones included;
   "Instant pickup" alone still waits on thrown items. Servers turn it off with magnetAllowInstant.
 
 ## 1.159.1

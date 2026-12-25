@@ -594,6 +594,11 @@ public final class MagnetCheck {
         onServer(10, p -> MagnetNetwork.sendState(p, true, false));
         step(15, mc -> menu(mc).show(MagnetScreen.Tab.GENERAL));
         hover("tip-1-follow", "foxstweaks.magnet.follow", 0);
+        step(3, mc -> clickNoDelay(mc));
+        step(10, mc -> shot("tip-1b-no-delay-on"));
+        onServer(2, p -> check("the clock half of the split button switches no pickup delay on",
+                MagnetHandler.findEquipped(p).get(FoxsTweaksComponents.MAGNET.get()).flags().noDelay(), "still off"));
+        step(3, mc -> clickNoDelay(mc));
         step(3, mc -> menu(mc).show(MagnetScreen.Tab.PICKUP));
         hover("tip-2-pickup-mode", "foxstweaks.magnet.pickup.black", 0);
         step(3, mc -> mc.setScreen(null));
@@ -607,6 +612,19 @@ public final class MagnetCheck {
     }
 
     /** Rests the cursor on the button with that label, or on the n-th button that has only an icon, then takes a shot. */
+    /** Clicks the small right end of the "Instant pickup" split button, leaving the mouse on it. */
+    private static void clickNoDelay(net.minecraft.client.Minecraft mc) {
+        var tip = mc.screen.children().stream()
+                .filter(c -> c instanceof io.github.watdafawx.foxui.KitButton b && b.getWidth() == 18
+                        && b.getMessage().getString().isEmpty() && b.getTooltip() != null)
+                .map(c -> (io.github.watdafawx.foxui.KitButton) c).reduce((first, last) -> last);
+        check("split button: clock half found", tip.isPresent(), "none");
+        tip.ifPresent(b -> {
+            TagBusCheck.mouseTo(mc, b.getX() + 9, b.getY() + 9);
+            mc.screen.mouseClicked(b.getX() + 9, b.getY() + 9, 0);
+        });
+    }
+
     private static void hover(String shot, String labelKey, int icon) {
         step(5, mc -> {
             var buttons = mc.screen.children().stream()
