@@ -47,3 +47,7 @@ rules every change follows. Read that first.
 - **Art:** `textures/item/magnet{,_off}.png`; the off model is picked by the `foxstweaks:off` item property.
 - **Check:** `build.bat runMagnetCheck` on rig (game dir `run-magnet/`: curios, ae2, guideme, iris + sodium). Writes
   `foxstweaks-magnet-check.txt`. An access point only connects on its back, so the test network is a shell around it.
+
+Output routing (`magnet/Routing`, Output tab of `CollectorFilterScreen`): each rule may carry a `side` (a neighbour of
+the collector); unmatched items use `rest`; empty = the mounted block. All matching rules are tried, highest
+`Rule.priority` first (list order between equals); what none can take stays on the ground.

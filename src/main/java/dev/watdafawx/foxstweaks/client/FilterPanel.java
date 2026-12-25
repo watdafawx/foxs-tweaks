@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 import org.jetbrains.annotations.Nullable;
@@ -44,10 +45,15 @@ public final class FilterPanel {
     private Supplier<List<Rule>> rules = List::of;
     private Consumer<List<Rule>> save = r -> {
     };
+    /** Passed as the amount key where the number set is a rule's priority instead. */
+    static final String PRIORITY = "priority";
     /** What a rule's amount means here, as a language key; null where it means nothing. */
     private @Nullable String amount;
     private KitEditBox typed;
     private int editing = -1;
+    /** A small picture on each entry and a line in its tooltip; null for none. */
+    private @Nullable Function<Rule, ItemStack> badge;
+    private @Nullable Function<Rule, Component> note;
     private int x, y;
 
     public FilterPanel(Screen screen, Supplier<GuiKitTheme> theme, Runnable rebuild) {
@@ -65,6 +71,16 @@ public final class FilterPanel {
         editing = -1;
     }
 
+    public int editing() {
+        return editing;
+    }
+
+    /** Lasts until the next {@link #init}. */
+    public void annotate(Function<Rule, ItemStack> badge, Function<Rule, Component> note) {
+        this.badge = badge;
+        this.note = note;
+    }
+
     public void open(int index) {
         editing = index;
         rebuild.run();
@@ -77,6 +93,8 @@ public final class FilterPanel {
         this.save = save;
         this.amount = amount;
         typed = null;
+        badge = null;
+        note = null;
 
         if (editing >= rules.get().size())
             editing = -1;
@@ -166,8 +184,12 @@ public final class FilterPanel {
         screen.addRenderableWidget(name);
 
         if (amount != null) {
-            button(x + WIDTH - 108, y + 118, 24, Component.literal("-"), () -> count(index, -1));
-            button(x + WIDTH - 24, y + 118, 24, Component.literal("+"), () -> count(index, 1));
+            var less = button(x + WIDTH - 108, y + 118, 24, Component.literal("-"), () -> count(index, -1));
+            var more = button(x + WIDTH - 24, y + 118, 24, Component.literal("+"), () -> count(index, 1));
+            if (amount.equals(PRIORITY)) {
+                less.setTooltip(Tooltip.create(text("priority.tip")));
+                more.setTooltip(Tooltip.create(text("priority.tip")));
+            }
         }
 
         button(x, y + 138, 100, text("remove"), () -> {
@@ -201,6 +223,11 @@ public final class FilterPanel {
     /** One click is one item, a stack with Shift. */
     private void count(int index, int way) {
         Rule rule = rules.get().get(index);
+        if (PRIORITY.equals(amount)) {
+            replace(index, rule.ranked(rule.priority() + way * (Screen.hasShiftDown() ? 10 : 1)));
+            return;
+        }
+
         ItemStack sample = icon(rule);
         replace(index, rule.counted(rule.amount() + way * (Screen.hasShiftDown() ? Math.max(1, sample.getMaxStackSize()) : 1)));
     }
@@ -311,11 +338,24 @@ public final class FilterPanel {
                     || rule.data().isPresent();
             if (narrowed)
                 g.fill(sx + 12, sy, sx + 16, sy + 4, 0xFF40E0FF);
-            if (amount != null && (rule.amount() > 0 || amount.equals("amount.keep"))) {
+            if (PRIORITY.equals(amount) && rule.priority() != 0) {
+                String rank = Integer.toString(rule.priority());
+                g.pose().pushPose();
+                g.pose().translate(sx, sy + 11, 0);
+                g.pose().scale(0.67F, 0.67F, 1.0F);
+                g.drawString(font, rank, 0, 0, rule.priority() < 0 ? 0xFFFF7070 : 0xFFFFFFFF, true);
+                g.pose().popPose();
+            }
+            if (amount != null && !amount.equals(PRIORITY) && (rule.amount() > 0 || amount.equals("amount.keep"))) {
                 String count = Integer.toString(rule.amount());
                 g.pose().translate(sx + 16, sy + 11, 0);
                 g.pose().scale(0.67F, 0.67F, 1.0F);
                 g.drawString(font, count, -font.width(count), 0, rule.amount() == 0 ? 0xFFFF7070 : 0xFFFFFFFF, true);
+            }
+            if (badge != null) {
+                g.pose().translate(sx + 8, sy + 8, 0);
+                g.pose().scale(0.5F, 0.5F, 0.5F);
+                g.renderItem(badge.apply(rule), 0, 0);
             }
             g.pose().popPose();
         }
@@ -323,7 +363,8 @@ public final class FilterPanel {
         if (editing >= 0 && editing < list.size() && amount != null) {
             Rule rule = list.get(editing);
             g.drawString(font, text(amount), x, y + 123, theme.get().text, false);
-            Component count = rule.amount() == 0 ? text(amount + ".none") : Component.literal(Integer.toString(rule.amount()));
+            Component count = amount.equals(PRIORITY) ? Component.literal(Integer.toString(rule.priority()))
+                    : rule.amount() == 0 ? text(amount + ".none") : Component.literal(Integer.toString(rule.amount()));
             g.drawString(font, count, x + WIDTH - 54 - font.width(count) / 2, y + 123, theme.get().text, false);
         }
 
@@ -350,8 +391,12 @@ public final class FilterPanel {
                 lines.add(rule.durability() > 0 ? text("durability.below", rule.durability()) : text("durability.unused"));
             if (rule.data().isPresent())
                 lines.add(text("data.exact"));
-            if (amount != null && rule.amount() > 0)
+            if (PRIORITY.equals(amount))
+                lines.add(Component.empty().append(text(amount)).append(" " + rule.priority()));
+            else if (amount != null && rule.amount() > 0)
                 lines.add(Component.empty().append(text(amount)).append(" " + rule.amount()));
+            if (note != null)
+                lines.add(note.apply(rule));
             lines.add(text("entry_help").copy().withStyle(ChatFormatting.DARK_GRAY));
             g.renderComponentTooltip(font, lines, mouseX, mouseY);
         } else if (slot >= 0 && !inventory.getItem(slot).isEmpty()) {
@@ -394,6 +439,11 @@ public final class FilterPanel {
             return false;
 
         Rule rule = rules.get().get(index);
+        if (amount.equals(PRIORITY)) {
+            replace(index, rule.ranked(rule.priority() + (int) Math.signum(scrollY) * (Screen.hasShiftDown() ? 10 : 1)));
+            return true;
+        }
+
         int step = Screen.hasShiftDown() ? 1 : Math.max(1, icon(rule).getMaxStackSize());
         replace(index, rule.counted(rule.amount() + (int) Math.signum(scrollY) * step));
         return true;

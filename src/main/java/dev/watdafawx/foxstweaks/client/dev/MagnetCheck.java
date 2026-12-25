@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -25,6 +26,7 @@ import dev.watdafawx.foxstweaks.magnet.MagnetBlocks;
 import dev.watdafawx.foxstweaks.magnet.MagnetHandler;
 import dev.watdafawx.foxstweaks.magnet.MagnetNetwork;
 import dev.watdafawx.foxstweaks.magnet.MagnetSettings;
+import dev.watdafawx.foxstweaks.magnet.Routing;
 import dev.watdafawx.foxstweaks.magnet.Rule;
 import dev.watdafawx.foxstweaks.magnet.MagnetZones;
 import net.minecraft.client.Minecraft;
@@ -474,7 +476,7 @@ public final class MagnetCheck {
             var lucky = Rule.parse("*").named("lucky");
             var enchanted = Rule.parse("*").enchanted(Rule.Tri.YES);
             collector(p).setFilters(new MagnetSettings.Filter(true, List.of(lucky, enchanted, Rule.parse("#c:ingots/gold"),
-                    Rule.of("minecraft:emerald").counted(3))), List.of(Rule.of("minecraft:cobblestone").counted(10)), true);
+                    Rule.of("minecraft:emerald").counted(3))), List.of(Rule.of("minecraft:cobblestone").counted(10)), true, Routing.NONE);
             ItemStack named = new ItemStack(Items.BONE);
             named.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, net.minecraft.network.chat.Component.literal("Lucky bone"));
             throwStack(p, named);
@@ -498,7 +500,7 @@ public final class MagnetCheck {
             check("collector: destroys beyond the kept 10", stored(p, Items.COBBLESTONE) == 10 && onGround(p, Items.COBBLESTONE) == 0,
                     "chest " + stored(p, Items.COBBLESTONE) + " ground " + onGround(p, Items.COBBLESTONE));
             reset(p);
-            collector(p).setFilters(new MagnetSettings.Filter(false, List.of()), List.of(Rule.of("minecraft:flint")), true);
+            collector(p).setFilters(new MagnetSettings.Filter(false, List.of()), List.of(Rule.of("minecraft:flint")), true, Routing.NONE);
             ItemStack keepsake = new ItemStack(Items.FLINT);
             keepsake.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, net.minecraft.network.chat.Component.literal("Keepsake"));
             throwStack(p, keepsake);
@@ -531,6 +533,39 @@ public final class MagnetCheck {
             p.level().setBlockAndUpdate(bin.above().south(), Blocks.AIR.defaultBlockState());
             collector(p).setArea(collector(p).area().switches(true, MagnetBlocker.Redstone.IGNORED, false));
             reset(p);
+            p.level().setBlockAndUpdate(bin.above().east(), Blocks.BARREL.defaultBlockState());
+            collector(p).setFilters(new MagnetSettings.Filter(false, List.of()), List.of(), true, new Routing(List.of(
+                    Rule.of("minecraft:stick").to(Optional.of(net.minecraft.core.Direction.EAST)),
+                    Rule.of("minecraft:feather").to(Optional.of(net.minecraft.core.Direction.NORTH))), Optional.empty()));
+            drop(p, Items.STICK, 3, -3);
+            drop(p, Items.BONE, 2, -3);
+            drop(p, Items.FEATHER, 1, -3);
+        });
+        onServer(10, p -> {
+            var barrel = (net.minecraft.world.Container) p.level().getBlockEntity(bin.above().east());
+            check("collector: a routed item goes to its side", barrel.countItem(Items.STICK) == 3 && stored(p, Items.STICK) == 0,
+                    "barrel " + barrel.countItem(Items.STICK) + " chest " + stored(p, Items.STICK));
+            check("collector: the rest goes to the mounted block", stored(p, Items.BONE) == 2 && barrel.countItem(Items.BONE) == 0,
+                    "chest " + stored(p, Items.BONE));
+            check("collector: nothing on that side, item stays", onGround(p, Items.FEATHER) == 1 && stored(p, Items.FEATHER) == 0,
+                    "ground " + onGround(p, Items.FEATHER));
+            reset(p);
+            // Barrel first with room for one stick, the mounted chest after it.
+            for (int i = 0; i < barrel.getContainerSize(); i++)
+                barrel.setItem(i, new ItemStack(Items.BEDROCK, 64));
+            barrel.setItem(0, new ItemStack(Items.STRING, 63));
+            var any = Rule.parse("*");
+            collector(p).setFilters(new MagnetSettings.Filter(false, List.of()), List.of(), true, new Routing(List.of(
+                    any.to(Optional.of(net.minecraft.core.Direction.DOWN)).ranked(-1),
+                    any.to(Optional.of(net.minecraft.core.Direction.EAST)).ranked(5)), Optional.empty()));
+            drop(p, Items.STRING, 4, -3);
+        });
+        onServer(10, p -> {
+            var barrel = (net.minecraft.world.Container) p.level().getBlockEntity(bin.above().east());
+            check("collector: higher priority first, overflow to the next", barrel.countItem(Items.STRING) == 64
+                    && stored(p, Items.STRING) == 3, "barrel " + barrel.countItem(Items.STRING) + " chest " + stored(p, Items.STRING));
+            barrel.clearContent();
+            reset(p);
             p.getInventory().setItem(0, new ItemStack(Items.DIAMOND_PICKAXE));
             p.teleportTo(p.serverLevel(), bin.getX() + 0.5, bin.getY() + 1, bin.getZ() + 4.5, 180, 25);
         });
@@ -559,7 +594,14 @@ public final class MagnetCheck {
             if (mc.screen instanceof dev.watdafawx.foxstweaks.client.CollectorFilterScreen screen)
                 screen.devDestroyTab();
         });
-        step(10, mc -> shot("magnet-11b-collector-destroy"));
+        step(10, mc -> {
+            shot("magnet-11b-collector-destroy");
+            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.CollectorFilterScreen screen)
+                screen.devOutputTab(0, net.minecraft.core.Direction.EAST);
+        });
+        step(10, mc -> shot("magnet-11c-collector-output"));
+        onServer(2, p -> check("collector: the output tab saves", collector(p).routing().rules().getFirst().side()
+                .equals(Optional.of(net.minecraft.core.Direction.EAST)), collector(p).routing().toString()));
         onServer(2, p -> check("collector: the filter screen saves",
                 collector(p).filter().rules().contains(Rule.of("minecraft:diamond_pickaxe")), collector(p).filter().toString()));
         // The conditions of one entry, in the magnet's menu.

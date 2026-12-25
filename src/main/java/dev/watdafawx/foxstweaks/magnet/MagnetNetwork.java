@@ -109,13 +109,15 @@ public final class MagnetNetwork {
     }
 
     /** An Item Collector's filters, from its screen. Its area travels with {@link MagnetBlockerSave}. */
-    public record CollectorFilters(BlockPos pos, MagnetSettings.Filter collect, List<Rule> voids, boolean protect) implements CustomPacketPayload {
+    public record CollectorFilters(BlockPos pos, MagnetSettings.Filter collect, List<Rule> voids, boolean protect,
+            Routing routing) implements CustomPacketPayload {
         public static final Type<CollectorFilters> TYPE = MagnetNetwork.type("collector_filters");
         public static final StreamCodec<RegistryFriendlyByteBuf, CollectorFilters> CODEC = StreamCodec.composite(
                 BlockPos.STREAM_CODEC, CollectorFilters::pos,
                 ByteBufCodecs.fromCodecWithRegistries(MagnetSettings.Filter.CODEC), CollectorFilters::collect,
                 ByteBufCodecs.fromCodecWithRegistries(Rule.CODEC.listOf()), CollectorFilters::voids,
-                ByteBufCodecs.BOOL, CollectorFilters::protect, CollectorFilters::new);
+                ByteBufCodecs.BOOL, CollectorFilters::protect,
+                ByteBufCodecs.fromCodecWithRegistries(Routing.CODEC), CollectorFilters::routing, CollectorFilters::new);
 
         @Override
         public Type<CollectorFilters> type() {
@@ -217,7 +219,7 @@ public final class MagnetNetwork {
             if (context.player() instanceof ServerPlayer player && inReach(player, payload.pos())
                     && player.serverLevel().getBlockEntity(payload.pos()) instanceof ItemCollectorBlockEntity collector
                     && canEdit(player, collector.area()))
-                collector.setFilters(payload.collect(), payload.voids(), payload.protect());
+                collector.setFilters(payload.collect(), payload.voids(), payload.protect(), payload.routing());
         }));
 
         registrar.playToClient(MagnetBlockerState.TYPE, MagnetBlockerState.CODEC, (payload, context) -> context.enqueueWork(() ->

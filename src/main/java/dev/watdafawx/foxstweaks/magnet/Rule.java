@@ -6,6 +6,7 @@ import java.util.Optional;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
+import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponentPatch;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -16,12 +17,15 @@ import net.minecraft.world.item.ItemStack;
  * One line of a filter. {@code by} says what is matched: {@code item} itself, the tag or mod named in {@code value}, or
  * any item. The other conditions narrow it: {@code name} (part of the shown name), {@code enchanted}, {@code durability}
  * ({@link #UNUSED}, or "less than N percent left") and {@code data} (exactly these components). {@code amount} is what
- * the list using the rule makes of a count: a limit, or how many to keep; 0 is none.
+ * the list using the rule makes of a count: a limit, or how many to keep; 0 is none. {@code side} and {@code priority}
+ * (higher first) are only for an Item Collector's {@link Routing}.
  */
 public record Rule(String item, By by, String value, String name, Tri enchanted, int durability,
-        Optional<DataComponentPatch> data, int amount) {
+        Optional<DataComponentPatch> data, int amount,
+        Optional<Direction> side, int priority) {
     public static final int UNUSED = -1;
     public static final int MAX_AMOUNT = 1_000_000;
+    public static final int MAX_PRIORITY = 999;
 
     public enum By {
         ITEM, TAG, MOD, ANY
@@ -43,11 +47,13 @@ public record Rule(String item, By by, String value, String name, Tri enchanted,
             named(Tri.class).optionalFieldOf("enchanted", Tri.EITHER).forGetter(Rule::enchanted),
             Codec.INT.optionalFieldOf("durability", 0).forGetter(Rule::durability),
             DataComponentPatch.CODEC.optionalFieldOf("data").forGetter(Rule::data),
-            Codec.INT.optionalFieldOf("amount", 0).forGetter(Rule::amount)
+            Codec.INT.optionalFieldOf("amount", 0).forGetter(Rule::amount),
+            Direction.CODEC.optionalFieldOf("side").forGetter(Rule::side),
+            Codec.INT.optionalFieldOf("priority", 0).forGetter(Rule::priority)
     ).apply(i, Rule::new));
 
     public static Rule of(String itemId) {
-        return new Rule(itemId, By.ITEM, "", "", Tri.EITHER, 0, Optional.empty(), 0);
+        return new Rule(itemId, By.ITEM, "", "", Tri.EITHER, 0, Optional.empty(), 0, Optional.empty(), 0);
     }
 
     /** A typed line: {@code mod:item}, {@code #tag}, {@code @mod} or {@code *} (any item). Null if it is none of these. */
@@ -106,27 +112,36 @@ public record Rule(String item, By by, String value, String name, Tri enchanted,
     }
 
     public Rule matching(By next, String nextValue) {
-        return new Rule(item, next, nextValue, name, enchanted, durability, data, amount);
+        return new Rule(item, next, nextValue, name, enchanted, durability, data, amount, side, priority);
     }
 
     public Rule named(String next) {
-        return new Rule(item, by, value, next, enchanted, durability, data, amount);
+        return new Rule(item, by, value, next, enchanted, durability, data, amount, side, priority);
     }
 
     public Rule enchanted(Tri next) {
-        return new Rule(item, by, value, name, next, durability, data, amount);
+        return new Rule(item, by, value, name, next, durability, data, amount, side, priority);
     }
 
     public Rule worn(int next) {
-        return new Rule(item, by, value, name, enchanted, next, data, amount);
+        return new Rule(item, by, value, name, enchanted, next, data, amount, side, priority);
     }
 
     public Rule exact(Optional<DataComponentPatch> next) {
-        return new Rule(item, by, value, name, enchanted, durability, next, amount);
+        return new Rule(item, by, value, name, enchanted, durability, next, amount, side, priority);
     }
 
     public Rule counted(int next) {
-        return new Rule(item, by, value, name, enchanted, durability, data, Math.clamp(next, 0, MAX_AMOUNT));
+        return new Rule(item, by, value, name, enchanted, durability, data, Math.clamp(next, 0, MAX_AMOUNT), side, priority);
+    }
+
+    public Rule to(Optional<Direction> next) {
+        return new Rule(item, by, value, name, enchanted, durability, data, amount, next, priority);
+    }
+
+    public Rule ranked(int next) {
+        return new Rule(item, by, value, name, enchanted, durability, data, amount, side,
+                Math.clamp(next, -MAX_PRIORITY, MAX_PRIORITY));
     }
 
     /** Server-side bounds for what a client sends; null for a line that is too long to keep. */
@@ -135,6 +150,7 @@ public record Rule(String item, By by, String value, String name, Tri enchanted,
             return null;
 
         return new Rule(item, by, value, name.length() > 64 ? name.substring(0, 64) : name, enchanted,
-                Math.clamp(durability, UNUSED, 100), data, Math.clamp(amount, 0, MAX_AMOUNT));
+                Math.clamp(durability, UNUSED, 100), data, Math.clamp(amount, 0, MAX_AMOUNT), side,
+                Math.clamp(priority, -MAX_PRIORITY, MAX_PRIORITY));
     }
 }

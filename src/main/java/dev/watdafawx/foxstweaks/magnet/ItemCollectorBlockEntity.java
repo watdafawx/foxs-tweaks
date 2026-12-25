@@ -37,10 +37,10 @@ import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.items.ItemHandlerHelper;
 
 /**
- * The Item Collector: drops in its area go straight into the inventory it is mounted on, with nothing stored in
- * between. A block or mob drop is taken as it joins the level and never exists in the world; other new items are noted
+ * The Item Collector: drops in its area go straight into the inventory it is mounted on, or whichever neighbour its
+ * {@link Routing} names, with nothing stored in between. A block or mob drop is taken as it joins the level and never exists in the world; other new items are noted
  * then and taken on the next tick. A sweep every few ticks catches the ones that move in, and slows down while the
- * inventory is full.
+ * inventory is full. What the named neighbours cannot take stays on the ground; it never goes anywhere else.
  */
 public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
     private static final int SWEEP = 8, FULL_SWEEP = 20;
@@ -55,11 +55,15 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
     private List<Rule> voids = List.of();
     /** Never destroy a named, enchanted or otherwise changed item. */
     private boolean protect = true;
+    private Routing routing = Routing.NONE;
 
     private final List<ItemEntity> noticed = new ArrayList<>();
-    private @Nullable BlockCapabilityCache<IItemHandler, Direction> target;
+    @SuppressWarnings("unchecked")
+    private final BlockCapabilityCache<IItemHandler, Direction>[] targets = new BlockCapabilityCache[6];
     private int wait;
-    private boolean full, taking;
+    /** A bit per side whose inventory took nothing last time. */
+    private int full;
+    private boolean taking;
 
     private Vec3 grabbed;
     private long grabbedAt, signalled;
@@ -84,6 +88,10 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
         return protect;
     }
 
+    public Routing routing() {
+        return routing;
+    }
+
     public void setArea(MagnetBlocker next) {
         area = next;
         changed();
@@ -93,17 +101,18 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
             level.setBlock(worldPosition, state.setValue(ItemCollectorBlock.ACTIVE, next.active()), Block.UPDATE_CLIENTS);
     }
 
-    public void setFilters(MagnetSettings.Filter collect, List<Rule> trash, boolean keepSpecial) {
+    public void setFilters(MagnetSettings.Filter collect, List<Rule> trash, boolean keepSpecial, Routing outputs) {
         filter = collect.sanitised();
         voids = MagnetSettings.trim(trash);
         protect = keepSpecial;
+        routing = outputs.sanitised();
         changed();
     }
 
     private void changed() {
         setChanged();
         wait = 0;
-        full = false;
+        full = 0;
         level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
     }
 
@@ -118,8 +127,8 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
 
     public static void serverTick(Level level, BlockPos pos, BlockState state, ItemCollectorBlockEntity self) {
         if (!self.noticed.isEmpty()) {
-            if (self.collecting() && !self.full)
-                self.take(self.noticed);
+            if (self.collecting())
+                self.take(self.noticed, true);
 
             self.noticed.clear();
         }
@@ -129,12 +138,12 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
     }
 
     private void sweep() {
-        full = false;
+        full = 0;
 
-        if (target() != null)
-            take(level.getEntitiesOfClass(ItemEntity.class, area().bounds()));
+        if (connected())
+            take(level.getEntitiesOfClass(ItemEntity.class, area().bounds()), false);
 
-        wait = full ? FULL_SWEEP : SWEEP;
+        wait = full != 0 ? FULL_SWEEP : SWEEP;
     }
 
     /**
@@ -142,33 +151,44 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
      * from a container or {@code /give}'s leftover (which is only made fake after it has joined) is left to the next tick.
      */
     private boolean takeAtSpawn(ItemEntity item) {
-        if (full || taking || item.pickupDelay != DROP_DELAY || item.thrower != null)
+        if (taking || item.pickupDelay != DROP_DELAY || item.thrower != null)
             return false;
 
         // Guards against an inventory that drops something while being filled.
         taking = true;
-        take(List.of(item));
+        take(List.of(item), true);
         taking = false;
 
         return item.isRemoved();
     }
 
-    private @Nullable IItemHandler target() {
-        if (target == null) {
-            Direction facing = getBlockState().getValue(ItemCollectorBlock.FACING);
-            target = BlockCapabilityCache.create(Capabilities.ItemHandler.BLOCK, (ServerLevel) level,
-                    worldPosition.relative(facing), facing.getOpposite());
-        }
-
-        return target.getCapability();
+    private Direction mounted() {
+        return getBlockState().getValue(ItemCollectorBlock.FACING);
     }
 
-    private void take(List<ItemEntity> items) {
-        IItemHandler into = target();
+    private @Nullable IItemHandler target(Direction side) {
+        int i = side.ordinal();
 
-        if (into == null)
-            return;
+        if (targets[i] == null)
+            targets[i] = BlockCapabilityCache.create(Capabilities.ItemHandler.BLOCK, (ServerLevel) level,
+                    worldPosition.relative(side), side.getOpposite());
 
+        return targets[i].getCapability();
+    }
+
+    /** Whether any side something is sent to has an inventory. */
+    private boolean connected() {
+        if (target(routing.rest().orElse(mounted())) != null)
+            return true;
+
+        for (Rule rule : routing.rules())
+            if (target(rule.side().orElse(mounted())) != null)
+                return true;
+
+        return false;
+    }
+
+    private void take(List<ItemEntity> items, boolean skipFull) {
         MagnetBlocker field = area();
 
         for (ItemEntity item : items) {
@@ -177,12 +197,29 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
                     || !field.inside(item.position()))
                 continue;
 
-            take(into, item);
+            take(item, skipFull);
         }
     }
 
-    private void take(IItemHandler into, ItemEntity item) {
+    private void take(ItemEntity item, boolean skipFull) {
         ItemStack stack = item.getItem();
+        List<IItemHandler> into = new ArrayList<>();
+        List<Direction> sides = new ArrayList<>();
+        boolean open = false;
+
+        for (Direction side : routing.sides(stack, mounted())) {
+            IItemHandler handler = target(side);
+
+            if (handler != null) {
+                into.add(handler);
+                sides.add(side);
+                open |= (full & 1 << side.ordinal()) == 0;
+            }
+        }
+
+        if (into.isEmpty() || skipFull && !open)
+            return;
+
         int count = stack.getCount();
         boolean kept = protect && !stack.getComponentsPatch().isEmpty();
         Rule trash = ServerConfig.magnetAllowVoid() && !kept ? MagnetSettings.first(voids, stack) : null;
@@ -193,15 +230,23 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
         // How many may still go in: a void rule keeps that many and destroys the rest; a collect rule just stops.
         int limit = trash != null ? trash.amount() : filter.amount(stack);
         int room = trash != null || limit > 0 ? Math.clamp(limit - held(into, stack), 0, count) : count;
-        int stored = room == 0 ? 0 : room - ItemHandlerHelper.insertItemStacked(into, stack.copyWithCount(room), false).getCount();
+        ItemStack rest = stack.copyWithCount(room);
+
+        for (int i = 0; i < into.size() && !rest.isEmpty(); i++) {
+            int before = rest.getCount();
+            rest = ItemHandlerHelper.insertItemStacked(into.get(i), rest, false);
+
+            if (rest.getCount() == before)
+                full |= 1 << sides.get(i).ordinal();
+        }
+
+        int stored = room - rest.getCount();
 
         // Over the kept amount goes; what was to be kept but did not fit stays on the ground.
         int left = trash != null ? room - stored : count - stored;
 
-        if (left == count) {
-            full |= room > 0;
+        if (left == count)
             return;
-        }
 
         grabbed(item.position());
 
@@ -211,12 +256,13 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
             item.setItem(stack.copyWithCount(left));
     }
 
-    private static int held(IItemHandler inventory, ItemStack stack) {
+    private static int held(List<IItemHandler> inventories, ItemStack stack) {
         int count = 0;
 
-        for (int i = 0; i < inventory.getSlots(); i++)
-            if (inventory.getStackInSlot(i).is(stack.getItem()))
-                count += inventory.getStackInSlot(i).getCount();
+        for (IItemHandler inventory : inventories)
+            for (int i = 0; i < inventory.getSlots(); i++)
+                if (inventory.getStackInSlot(i).is(stack.getItem()))
+                    count += inventory.getStackInSlot(i).getCount();
 
         return count;
     }
@@ -297,6 +343,7 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
         MagnetSettings.Filter.CODEC.encodeStart(ops, filter).result().ifPresent(v -> tag.put("filter", v));
         Rule.CODEC.listOf().encodeStart(ops, voids).result().ifPresent(v -> tag.put("voids", v));
         tag.putBoolean("protect", protect);
+        Routing.CODEC.encodeStart(ops, routing).result().ifPresent(v -> tag.put("routing", v));
     }
 
     @Override
@@ -315,6 +362,9 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
             Rule.CODEC.listOf().parse(ops, tag.get("voids")).result().ifPresent(v -> voids = v);
 
         protect = !tag.contains("protect") || tag.getBoolean("protect");
+
+        if (tag.contains("routing"))
+            Routing.CODEC.parse(ops, tag.get("routing")).result().ifPresent(v -> routing = v);
     }
 
     @Override

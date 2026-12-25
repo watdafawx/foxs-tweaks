@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.154.4
+
+- Item Collector: a new Output tab sends items to any of the six neighbouring blocks, per filter entry, with a
+  default for everything else. The tab shows which block is on each side.
+- Item Collector: output entries have a priority. Higher is filled first, negative last, and what does not fit moves
+  on to the next matching entry.
+
 ## 1.154.3
 
 - The Magnet Blocker and Item Collector are smaller blocks.
