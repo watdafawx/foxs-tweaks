@@ -1,6 +1,9 @@
 package dev.watdafawx.foxstweaks.magnet;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 import dev.watdafawx.foxstweaks.FoxsTweaks;
 import dev.watdafawx.foxstweaks.FoxsTweaksComponents;
@@ -23,6 +26,8 @@ import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.common.util.TriState;
 import net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 
 /**
@@ -32,6 +37,10 @@ import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 @EventBusSubscriber(modid = FoxsTweaks.MODID)
 public final class MagnetHandler {
     private static final double PULL_SPEED = 0.6;
+    private static final double HOVER_SQR = 2.25;
+    private static final int WORKING_HOLD = 20;
+    /** Per player: the HUD state the client has, and until when it counts as working. */
+    private static final Map<UUID, Integer> SENT = new HashMap<>(), WORKING_UNTIL = new HashMap<>();
 
     private MagnetHandler() {
     }
@@ -92,16 +101,28 @@ public final class MagnetHandler {
         if (!(event.getEntity() instanceof ServerPlayer player))
             return;
 
+        report(player, tick(player));
+    }
+
+    /** What the HUD icon should show after this tick. */
+    private static int tick(ServerPlayer player) {
         ItemStack magnet = findEquipped(player);
 
-        if (!working(player, magnet))
-            return;
+        if (magnet.isEmpty() || !player.isAlive() || player.isSpectator())
+            return MagnetNetwork.HUD_HIDDEN;
 
         MagnetSettings s = MagnetItem.settings(magnet);
 
-        if (s.flags().sneakPauses() && player.isShiftKeyDown())
-            return;
+        if (!s.flags().enabled())
+            return MagnetNetwork.HUD_OFF;
 
+        if (!working(player, magnet))
+            return MagnetNetwork.HUD_BLOCKED;
+
+        if (s.flags().sneakPauses() && player.isShiftKeyDown())
+            return MagnetNetwork.HUD_SNEAK;
+
+        boolean pulled = false;
         MagnetZones zones = MagnetZones.get(player.server);
         AABB box = player.getBoundingBox().inflate(Math.min(s.range(), ServerConfig.magnetMaxRange()));
         boolean instant = s.flags().instant() && ServerConfig.magnetAllowInstant();
@@ -118,27 +139,59 @@ public final class MagnetHandler {
                 if (item.hasPickUpDelay() && item.thrower == null)
                     item.setNoPickUpDelay();
 
-                if (!item.hasPickUpDelay())
+                if (!item.hasPickUpDelay()) {
                     item.playerTouch(player);
+                    pulled |= !item.isAlive();
+                }
             }
 
-            if (item.isAlive())
+            if (item.isAlive()) {
+                // Items already hovering at the player (follow with a full inventory) do not count as work.
+                pulled |= item.distanceToSqr(player) > HOVER_SQR;
                 pull(player, item);
+            }
         }
 
         if (!s.flags().xp())
-            return;
+            return pulled ? MagnetNetwork.HUD_WORKING : MagnetNetwork.HUD_ON;
 
         for (ExperienceOrb orb : player.level().getEntitiesOfClass(ExperienceOrb.class, box,
                 orb -> orb.isAlive() && !zones.blocked(orb.level(), orb.position(), player.getUUID()))) {
             if (instant) {
                 player.takeXpDelay = 0;
                 orb.playerTouch(player);
+                pulled |= !orb.isAlive();
             }
 
-            if (orb.isAlive())
+            if (orb.isAlive()) {
+                pulled |= orb.distanceToSqr(player) > HOVER_SQR;
                 pull(player, orb);
+            }
         }
+
+        return pulled ? MagnetNetwork.HUD_WORKING : MagnetNetwork.HUD_ON;
+    }
+
+    /** Sends the HUD state when it changes. "Working" is held for a moment so it does not flicker between drops. */
+    private static void report(ServerPlayer player, int state) {
+        UUID id = player.getUUID();
+
+        if (state == MagnetNetwork.HUD_WORKING)
+            WORKING_UNTIL.put(id, player.server.getTickCount() + WORKING_HOLD);
+        else if (state == MagnetNetwork.HUD_ON && WORKING_UNTIL.getOrDefault(id, 0) > player.server.getTickCount())
+            state = MagnetNetwork.HUD_WORKING;
+
+        if (SENT.getOrDefault(id, MagnetNetwork.HUD_HIDDEN) == state || !player.connection.hasChannel(MagnetNetwork.Hud.TYPE))
+            return;
+
+        SENT.put(id, state);
+        PacketDistributor.sendToPlayer(player, new MagnetNetwork.Hud(state));
+    }
+
+    @SubscribeEvent
+    public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
+        SENT.remove(event.getEntity().getUUID());
+        WORKING_UNTIL.remove(event.getEntity().getUUID());
     }
 
     private static boolean wanted(ServerPlayer player, MagnetSettings s, ItemEntity item) {

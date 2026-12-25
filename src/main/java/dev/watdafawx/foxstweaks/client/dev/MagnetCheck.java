@@ -17,6 +17,9 @@ import dev.watdafawx.foxstweaks.FoxsTweaksComponents;
 import dev.watdafawx.foxstweaks.FoxsTweaksItems;
 import dev.watdafawx.foxstweaks.client.MagnetBlockerPicker;
 import dev.watdafawx.foxstweaks.client.MagnetBlockerScreen;
+import dev.watdafawx.foxstweaks.client.MagnetHud;
+import dev.watdafawx.foxstweaks.client.MagnetHudScreen;
+import dev.watdafawx.foxstweaks.ClientConfig;
 import dev.watdafawx.foxstweaks.client.MagnetScreen;
 import dev.watdafawx.foxstweaks.magnet.MagnetBlocker;
 import dev.watdafawx.foxstweaks.magnet.MagnetBlockerBlock;
@@ -443,8 +446,103 @@ public final class MagnetCheck {
                     post.offset(2, 0, 0).getCenter(), p.getUUID()), "still blocked");
         });
         collectorSteps();
+        hudSteps();
         step(10, MagnetCheck::finish);
         NeoForge.EVENT_BUS.addListener(MagnetCheck::onTick);
+    }
+
+    private static void hudSteps() {
+        onServer(5, p -> {
+            reset(p);
+            p.teleportTo(p.serverLevel(), home.getX() + 0.5, home.getY(), home.getZ() - 19.5, -90, 10);
+            p.getAbilities().flying = false;
+            p.onUpdateAbilities();
+            var curios = top.theillusivec4.curios.api.CuriosApi.getCuriosInventory(p);
+            curios.ifPresent(inv -> inv.setEquippedCurio("charm", 0, new ItemStack(FoxsTweaksItems.ITEM_MAGNET.get())));
+        });
+        hud(30, "on", MagnetNetwork.HUD_ON);
+        frames("hud-idle", false);
+        frames("hud-pull", true);
+        hud(40, "on again", MagnetNetwork.HUD_ON);
+        onServer(2, p -> set(p, s -> s.withFlags(s.flags().toggled(0))));
+        hud(10, "off", MagnetNetwork.HUD_OFF);
+        onServer(2, p -> set(p, s -> s.withFlags(s.flags().toggled(0).toggled(4))));
+        step(2, mc -> mc.options.keyShift.setDown(true));
+        hud(10, "sneak", MagnetNetwork.HUD_SNEAK);
+        step(2, mc -> mc.options.keyShift.setDown(false));
+        onServer(10, p -> MagnetZones.get(p.server).add(MagnetZones.Zone.of(p.getUUID(), p.level().dimension(),
+                p.blockPosition().offset(-3, -3, -3), p.blockPosition().offset(3, 3, 3), false)));
+        hud(10, "blocked", MagnetNetwork.HUD_BLOCKED);
+        onServer(2, p -> {
+            var zones = MagnetZones.get(p.server);
+            zones.visibleTo(p.getUUID()).forEach(z -> zones.remove(z, p.getUUID(), false));
+            var curios = top.theillusivec4.curios.api.CuriosApi.getCuriosInventory(p);
+            curios.ifPresent(inv -> inv.setEquippedCurio("charm", 0, ItemStack.EMPTY));
+        });
+        hud(10, "hidden", MagnetNetwork.HUD_HIDDEN);
+        onServer(2, p -> {
+            var curios = top.theillusivec4.curios.api.CuriosApi.getCuriosInventory(p);
+            curios.ifPresent(inv -> inv.setEquippedCurio("charm", 0, new ItemStack(FoxsTweaksItems.ITEM_MAGNET.get())));
+            MagnetNetwork.sendState(p, true, false);
+        });
+        step(15, mc -> {
+            menu(mc).show(MagnetScreen.Tab.GENERAL);
+            shot("hud-menu-button");
+            press(mc, "Move HUD icon...");
+        });
+        step(10, mc -> {
+            check("hud: the editor opens", mc.screen instanceof MagnetHudScreen, "screen " + mc.screen);
+            shot("hud-editor");
+            if (!(mc.screen instanceof MagnetHudScreen screen))
+                return;
+            int size = Math.round(MagnetHud.SIZE * MagnetHud.scale());
+            double x = screen.width / 2.0 - 91 - 4 - size / 2.0, y = screen.height - size / 2.0 - 1;
+            screen.mouseClicked(x, y, 0);
+            screen.mouseDragged(x - 40, y - 60, 0, -40, -60);
+            screen.mouseReleased(x - 40, y - 60, 0);
+        });
+        step(10, mc -> {
+            shot("hud-editor-dragged");
+            if (mc.screen != null)
+                mc.screen.onClose();
+            check("hud: a drag is saved", ClientConfig.MAGNET_HUD_X.get() != 0 || ClientConfig.MAGNET_HUD_Y.get() != 0,
+                    ClientConfig.MAGNET_HUD_SPOT.get() + " " + ClientConfig.MAGNET_HUD_X.get() + " " + ClientConfig.MAGNET_HUD_Y.get());
+        });
+        step(5, mc -> mc.setScreen(null));
+        step(10, mc -> {
+            shot("hud-moved");
+            ClientConfig.MAGNET_HUD_SPOT.set(ClientConfig.MagnetHudSpot.LEFT_OF_HOTBAR);
+            ClientConfig.MAGNET_HUD_X.set(0);
+            ClientConfig.MAGNET_HUD_Y.set(0);
+            ClientConfig.SPEC.save();
+        });
+    }
+
+    private static void hud(int ticks, String name, int state) {
+        step(ticks, mc -> {
+            check("hud: " + name, MagnetHud.devState() == state, "state " + MagnetHud.devState());
+            shot("hud-state-" + name.replace(' ', '-'));
+        });
+    }
+
+    /** Forty frames two ticks apart, for a GIF of the icon; {@code pulling} keeps drops coming. */
+    private static void frames(String name, boolean pulling) {
+        for (int i = 0; i < 40; i++) {
+            int frame = i;
+            step(1, mc -> {
+                if (pulling && frame % 4 == 0)
+                    mc.getSingleplayerServer().execute(() -> {
+                        var p = mc.getSingleplayerServer().getPlayerList().getPlayer(mc.player.getUUID());
+                        ItemEntity item = new ItemEntity(p.level(), p.getX() + 7, p.getY() + 0.3, p.getZ(),
+                                new ItemStack(Items.IRON_NUGGET), 0, 0, 0);
+                        item.setDefaultPickUpDelay();
+                        p.level().addFreshEntity(item);
+                    });
+                if (pulling && frame == 20)
+                    check("hud: pulling", MagnetHud.devState() == MagnetNetwork.HUD_WORKING, "state " + MagnetHud.devState());
+            });
+            step(1, mc -> shot(name + "-" + String.format("%02d", frame)));
+        }
     }
 
     private static void collectorSteps() {

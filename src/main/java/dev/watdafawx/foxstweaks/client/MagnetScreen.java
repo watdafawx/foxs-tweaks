@@ -190,6 +190,7 @@ public class MagnetScreen extends Screen implements KitScaled {
         addRenderableWidget(new KitSlider(this::theme, left + 10, y + 70, W - 20, 18,
                 Component.translatable("foxstweaks.magnet.range").getString(), 1, maxRange,
                 Math.min(settings.range(), maxRange), "", 0xFF56B4E9, v -> change(settings.withRange(v))));
+        button(left + 10, y + 140, 160, "hud.edit", () -> minecraft.setScreen(new MagnetHudScreen(this)));
     }
 
     private void filters(Supplier<List<Rule>> rules, Function<List<Rule>, MagnetSettings> apply, String amount) {

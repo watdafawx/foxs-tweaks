@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.155.0
+
+- The Item Magnet has a HUD icon showing whether it is on, off, pulling, paused by sneaking or blocked by a no-go zone
+  or Magnet Blocker.
+  - "Move HUD icon..." in the magnet menu: drag it anywhere or pick a preset, set its size, animation or hide it.
+
 ## 1.154.8
 
 - New 3D models for the Hologram Wand, Biome Changer Wand and Terrain Flattener, with animated cores that glow in the

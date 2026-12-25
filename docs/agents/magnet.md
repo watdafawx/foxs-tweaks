@@ -1,6 +1,6 @@
 # Item Magnet
 
-Scope: `magnet/*`, `client/Magnet{Client,Screen}`, `client/MagnetBlocker{Screen,Picker}`, `client/dev/MagnetCheck`. Split out of [AGENTS.md](../../AGENTS.md), which holds the
+Scope: `magnet/*`, `client/Magnet{Client,Screen,Hud,HudScreen}`, `client/MagnetBlocker{Screen,Picker}`, `client/dev/MagnetCheck`. Split out of [AGENTS.md](../../AGENTS.md), which holds the
 rules every change follows. Read that first.
 
 - **Item** `foxstweaks:item_magnet`, Curios `charm` slot (`data/curios/tags/item/charm.json`,
@@ -44,6 +44,10 @@ rules every change follows. Read that first.
   inventory" for AE2, "keep" in void/destroy lists.
 - **Menu:** `MagnetNetwork`; key `key.foxstweaks.magnet` (unbound) toggles, with Shift opens. Right-click the held magnet
   opens it, sneak + right-click toggles. No container menu: filters are filled from a drawn copy of the inventory.
+- **HUD icon** (`client/MagnetHud`, `MagnetHudScreen` = drag editor, ClientConfig `magnetHud`): the server sends
+  `MagnetNetwork.Hud` only when the state changes (`MagnetHandler#report`; "working" is held 20 ticks, items hovering at
+  the player do not count). Position is a `MagnetHudSpot` plus offsets; a drag re-hangs it from the nearest spot.
+  `gui/magnet_hud.png` is frame 0 of the item art without its spark.
 - **Art:** `textures/item/magnet{,_off}.png`; the off model is picked by the `foxstweaks:off` item property.
 - **Check:** `build.bat runMagnetCheck` on rig (game dir `run-magnet/`: curios, ae2, guideme, iris + sodium). Writes
   `foxstweaks-magnet-check.txt`. An access point only connects on its back, so the test network is a shell around it.

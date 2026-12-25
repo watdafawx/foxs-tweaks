@@ -84,6 +84,62 @@ public final class ClientConfig {
         BUILDER.pop();
     }
 
+    // ---- magnetHud ----
+    public enum MagnetHudSpot {
+        LEFT_OF_HOTBAR,
+        RIGHT_OF_HOTBAR,
+        ABOVE_HOTBAR,
+        TOP_LEFT,
+        TOP_CENTER,
+        TOP_RIGHT,
+        MIDDLE_LEFT,
+        MIDDLE_RIGHT,
+        BOTTOM_LEFT,
+        BOTTOM_RIGHT
+    }
+
+    public enum MagnetHudAnimation {
+        OFF,
+        WORKING,
+        ALWAYS
+    }
+
+    static {
+        BUILDER.push("magnetHud");
+    }
+
+    public static final ModConfigSpec.BooleanValue MAGNET_HUD = BUILDER
+            .comment("Show the Item Magnet's on/off icon on the HUD.")
+            .define("magnetHudShown", true);
+
+    public static final ModConfigSpec.BooleanValue MAGNET_HUD_BACKGROUND = BUILDER
+            .comment("Draw a dark square behind the magnet icon.")
+            .define("magnetHudBackground", false);
+
+    public static final ModConfigSpec.EnumValue<MagnetHudSpot> MAGNET_HUD_SPOT = BUILDER
+            .comment("The point of the screen the magnet icon hangs from. The magnet menu's HUD icon editor sets this.")
+            .defineEnum("magnetHudSpot", MagnetHudSpot.LEFT_OF_HOTBAR);
+
+    public static final ModConfigSpec.IntValue MAGNET_HUD_X = BUILDER
+            .comment("Sideways offset of the magnet icon from its spot, in GUI pixels.")
+            .defineInRange("magnetHudX", 0, -4000, 4000);
+
+    public static final ModConfigSpec.IntValue MAGNET_HUD_Y = BUILDER
+            .comment("Vertical offset of the magnet icon from its spot, in GUI pixels.")
+            .defineInRange("magnetHudY", 0, -4000, 4000);
+
+    public static final ModConfigSpec.IntValue MAGNET_HUD_SCALE = BUILDER
+            .comment("Size of the magnet icon, in percent.")
+            .defineInRange("magnetHudScale", 100, 50, 300);
+
+    public static final ModConfigSpec.EnumValue<MagnetHudAnimation> MAGNET_HUD_ANIMATION = BUILDER
+            .comment("OFF: still icon. WORKING: moves while pulling. ALWAYS: also a faint spark now and then while on.")
+            .defineEnum("magnetHudAnimation", MagnetHudAnimation.ALWAYS);
+
+    static {
+        BUILDER.pop();
+    }
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 
     private ClientConfig() {

@@ -85,6 +85,7 @@ public class FoxsTweaks {
             modBus.addListener(dev.watdafawx.foxstweaks.client.HologramLightFx::registerShaders);
             dev.watdafawx.foxstweaks.client.HologramLooks.init(modBus);
             dev.watdafawx.foxstweaks.client.terraform.TerraformClient.init();
+            dev.watdafawx.foxstweaks.client.MagnetHud.init(modBus);
         }
 
         // Settings screen (Mods list "Config" button + hotkey).

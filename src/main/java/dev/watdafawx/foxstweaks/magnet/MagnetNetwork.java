@@ -25,7 +25,21 @@ public final class MagnetNetwork {
     /** AE2 status shown in the menu. */
     public static final int NO_AE2 = 0, UNLINKED = 1, OFFLINE = 2, ONLINE = 3;
 
+    /** What the HUD icon shows. */
+    public static final int HUD_HIDDEN = 0, HUD_ON = 1, HUD_WORKING = 2, HUD_OFF = 3, HUD_BLOCKED = 4, HUD_SNEAK = 5;
+
     private MagnetNetwork() {
+    }
+
+    /** Server to client, only when it changes. */
+    public record Hud(int state) implements CustomPacketPayload {
+        public static final Type<Hud> TYPE = MagnetNetwork.type("magnet_hud");
+        public static final StreamCodec<ByteBuf, Hud> CODEC = ByteBufCodecs.VAR_INT.map(Hud::new, Hud::state);
+
+        @Override
+        public Type<Hud> type() {
+            return TYPE;
+        }
     }
 
     private static <T extends CustomPacketPayload> CustomPacketPayload.Type<T> type(String path) {
@@ -221,6 +235,9 @@ public final class MagnetNetwork {
                     && canEdit(player, collector.area()))
                 collector.setFilters(payload.collect(), payload.voids(), payload.protect(), payload.routing());
         }));
+
+        registrar.playToClient(Hud.TYPE, Hud.CODEC, (payload, context) -> context.enqueueWork(() ->
+                dev.watdafawx.foxstweaks.client.MagnetHud.receive(payload.state())));
 
         registrar.playToClient(MagnetBlockerState.TYPE, MagnetBlockerState.CODEC, (payload, context) -> context.enqueueWork(() ->
                 dev.watdafawx.foxstweaks.client.MagnetClient.receive(payload)));
