@@ -25,7 +25,7 @@ rules every change follows. Read that first.
   and cylinder/sphere are the ellipses that fill that box. A save goes through `edited`, which clamps and keeps position
   and owner; only the owner or an op may save, from up to three times the maximum range away (corner marking).
   `lit` is "field active". Redstone is ignored/low/high, or pulse (a rising edge flips `enabled`, in `neighborChanged`).
-  Icons are 16x16 (`art/magnet_blocker/icons_astra/draw.py`, not in git); text buttons show their middle 12x12. `MagnetBlockerScreen` has a simple and a "More options" layout (both draggable, `KitWindowDrag`); `MagnetBlockerPicker` turns
+  Icons are white 16x16 tinted like the button label (`art/magnet_blocker/mono_*`, not in git); text buttons show their middle 12x12. `MagnetBlockerScreen` has a simple and a "More options" layout (both draggable, `KitWindowDrag`); `MagnetBlockerPicker` turns
   two right-clicked corners into size and offset. The world drawing is in `MagnetClient` (`surface` faces, then `wire`
   edges). Textures, models and blockstate are written by `art/magnet_blocker/make.py` (not in git). The block model
   is only the base: the magnet on it is `block/magnet_blocker_head(_off)`, drawn by `MagnetHeadRenderer` and turned

@@ -1,8 +1,10 @@
 package dev.watdafawx.foxstweaks.client;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
@@ -67,6 +69,8 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
     /** Icons drawn over their buttons after the widgets. */
     private final List<Icon> icons = new ArrayList<>();
     private KitButton redstone;
+    /** KitButton does not say whether it is selected. */
+    private final Map<KitButton, Boolean> selected = new IdentityHashMap<>();
     /** The same screen sets the area of an Item Collector, which also has filters. */
     private final boolean collector;
     /** Each layout remembers where the player put it. */
@@ -194,6 +198,7 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
     protected void init() {
         theme = FoxKit.PREFS.loadTheme();
         icons.clear();
+        selected.clear();
 
         if (!advanced) {
             initSimple();
@@ -221,7 +226,7 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
                 change(settings.shaped(shape));
                 rebuildWidgets();
             });
-            button.setSelected(settings.shape() == shape);
+            lit(button, settings.shape() == shape);
             button.active = canEdit;
         }
 
@@ -296,6 +301,11 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
                 });
     }
 
+    private void lit(KitButton button, boolean on) {
+        button.setSelected(on);
+        selected.put(button, on);
+    }
+
     private record Icon(KitButton button, String name, int size) {
     }
 
@@ -309,7 +319,7 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
             press.run();
             rebuildWidgets();
         }));
-        button.setSelected(on.getAsBoolean());
+        lit(button, on.getAsBoolean());
         button.setTooltip(Tooltip.create(tip.get()));
         icons.add(new Icon(button, name, 16));
         return button;
@@ -432,7 +442,7 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
         hint(g, "hint.mark", left + 8, top + 137, SIMPLE_W - 16);
 
         for (int i = 0; i < SIZES.length; i++)
-            presets[i].setSelected(sized(SIZES[i]).equals(settings));
+            lit(presets[i], sized(SIZES[i]).equals(settings));
     }
 
     @Override
@@ -447,13 +457,20 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
                 case HIGH -> "high";
                 case PULSE -> "pulse";
             };
+            // The icons are white: tinted like the button's label, and moved with it when the face is pressed.
+            boolean lit = Boolean.TRUE.equals(selected.get(button));
+            int ink = KitButton.labelColor(theme, button, lit);
+            int press = theme.buttonTextYOffset(button.active, KitButton.isHot(button)) + 1;
+            g.setColor((ink >> 16 & 255) / 255F, (ink >> 8 & 255) / 255F, (ink & 255) / 255F, 1);
             // Square buttons show the whole 16x16 icon; text buttons its middle 12x12.
             int size = icon.size();
             int crop = (16 - size) / 2;
             int inset = size == 16 ? 2 : 3;
             g.blit(ResourceLocation.fromNamespaceAndPath(FoxsTweaks.MODID, "textures/gui/magnet_blocker/" + name + ".png"),
-                    button.getX() + inset, button.getY() + (button.getHeight() - size) / 2, crop, crop, size, size, 16, 16);
+                    button.getX() + inset, button.getY() + (button.getHeight() - size) / 2 + press - 1, crop, crop, size, size, 16, 16);
         }
+
+        g.setColor(1, 1, 1, 1);
 
         if (!advanced)
             return;

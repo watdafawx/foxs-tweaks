@@ -530,8 +530,17 @@ public final class MagnetCheck {
         step(15, mc -> {
             check("collector: its screen opens", mc.screen instanceof MagnetBlockerScreen, "screen " + mc.screen);
             shot("magnet-10-collector");
+            dev.watdafawx.foxstweaks.client.kit.FoxKit.PREFS.saveThemeMode(io.github.watdafawx.foxui.GuiKitTheme.Mode.DARK);
             if (mc.screen instanceof MagnetBlockerScreen screen)
+                screen.devSimple();
+        });
+        step(10, mc -> {
+            shot("magnet-10b-collector-dark");
+            dev.watdafawx.foxstweaks.client.kit.FoxKit.PREFS.saveThemeMode(io.github.watdafawx.foxui.GuiKitTheme.Mode.LIGHT);
+            if (mc.screen instanceof MagnetBlockerScreen screen) {
+                screen.devSimple();
                 screen.devFilters();
+            }
         });
         step(5, mc -> {
             if (mc.screen instanceof dev.watdafawx.foxstweaks.client.CollectorFilterScreen screen)

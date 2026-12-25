@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.154.2
+
+- One-colour button icons that follow the light or dark theme.
+
 ## 1.154.1
 
 - The Item Collector takes block and mob drops before they ever appear.
