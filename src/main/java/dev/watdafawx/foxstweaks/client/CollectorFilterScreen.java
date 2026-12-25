@@ -12,6 +12,7 @@ import io.github.watdafawx.foxui.KitButton;
 import io.github.watdafawx.foxui.KitEditBox;
 import io.github.watdafawx.foxui.KitScaleBinding;
 import io.github.watdafawx.foxui.KitScaled;
+import io.github.watdafawx.foxui.KitToggleButton;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -29,6 +30,7 @@ public class CollectorFilterScreen extends Screen implements KitScaled {
     private MagnetSettings.Filter collect = new MagnetSettings.Filter(false, List.of());
     private List<Rule> voids = List.of();
     private boolean destroying;
+    private boolean protect = true;
     private int left, top;
 
     CollectorFilterScreen(MagnetNetwork.MagnetBlockerState back) {
@@ -38,6 +40,7 @@ public class CollectorFilterScreen extends Screen implements KitScaled {
         if (Minecraft.getInstance().level.getBlockEntity(back.blocker().at().pos()) instanceof ItemCollectorBlockEntity collector) {
             collect = collector.filter();
             voids = collector.voids();
+            protect = collector.protect();
         }
     }
 
@@ -46,7 +49,7 @@ public class CollectorFilterScreen extends Screen implements KitScaled {
     }
 
     private void save() {
-        PacketDistributor.sendToServer(new MagnetNetwork.CollectorFilters(back.blocker().at().pos(), collect, voids));
+        PacketDistributor.sendToServer(new MagnetNetwork.CollectorFilters(back.blocker().at().pos(), collect, voids, protect));
     }
 
     private void tab(int x, String key, boolean own) {
@@ -70,6 +73,11 @@ public class CollectorFilterScreen extends Screen implements KitScaled {
                 Component.translatable("foxstweaks.item_collector.back"), b -> onClose()));
 
         if (destroying) {
+            addRenderableWidget(new KitToggleButton(this::theme, left + 174, top + 24, 160, 18,
+                    Component.translatable("foxstweaks.magnet.protect"), () -> protect, b -> {
+                        protect = !protect;
+                        save();
+                    }));
             panel.init(left + 10, top + 80, () -> voids, r -> {
                 voids = r;
                 save();
@@ -145,6 +153,13 @@ public class CollectorFilterScreen extends Screen implements KitScaled {
     @Override
     public boolean isPauseScreen() {
         return false;
+    }
+
+    /** For client/dev/MagnetCheck. */
+    public void devDestroyTab() {
+        destroying = true;
+        panel.close();
+        rebuildWidgets();
     }
 
     /** For client/dev/MagnetCheck. */

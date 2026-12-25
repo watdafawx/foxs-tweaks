@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.154.3
+
+- The Magnet Blocker and Item Collector are smaller blocks.
+- The Item Collector keeps named and enchanted items out of its destroy list unless you switch that off.
+
 ## 1.154.2
 
 - One-colour button icons that follow the light or dark theme.

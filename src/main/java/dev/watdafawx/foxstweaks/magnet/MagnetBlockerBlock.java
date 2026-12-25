@@ -37,7 +37,7 @@ public class MagnetBlockerBlock extends Block implements EntityBlock {
     public static final MapCodec<MagnetBlockerBlock> CODEC = simpleCodec(p -> new MagnetBlockerBlock());
     public static final BooleanProperty ACTIVE = BlockStateProperties.LIT;
 
-    private static final VoxelShape SHAPE = Shapes.or(Block.box(0.5, 0, 0.5, 15.5, 4, 15.5), Block.box(3, 4, 3, 13, 15, 13));
+    private static final VoxelShape SHAPE = Shapes.or(Block.box(3.5, 0, 3.5, 12.5, 2.4, 12.5), Block.box(5, 2.4, 5, 11, 9, 11));
 
     public MagnetBlockerBlock() {
         super(BlockBehaviour.Properties.of().mapColor(MapColor.METAL).strength(3.0F, 6.0F).sound(SoundType.COPPER)

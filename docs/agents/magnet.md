@@ -38,7 +38,7 @@ rules every change follows. Read that first.
   inserted right away and the join cancelled, so it never exists; anything else is queued for the next tick, because
   `/give`'s leftover is made fake only after joining and a container spill (delay 0) must not refill a breaking chest. a sweep every 8 ticks (20 when full) catches
   items that move in. Pickup delay is ignored except 32767 and `PreventRemoteMovement`. `CollectorFilterScreen` edits
-  the filter and destroy list (`CollectorFilters` payload). The magnet on top looks at what it last took (block event).
+  the filter, destroy list and keep named/enchanted switch (`CollectorFilters` payload). The magnet on top looks at what it last took (block event).
 - **Filters** (`Rule`, shared by the magnet and collector; `client/FilterPanel` draws them): item, tag, mod or any,
   narrowed by name, enchanted, durability and exact components. `amount` means "stop at" in a whitelist, "keep in
   inventory" for AE2, "keep" in void/destroy lists.

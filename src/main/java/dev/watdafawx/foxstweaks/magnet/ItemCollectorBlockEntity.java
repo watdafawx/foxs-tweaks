@@ -53,6 +53,8 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
     private @Nullable MagnetBlocker area;
     private MagnetSettings.Filter filter = new MagnetSettings.Filter(false, List.of());
     private List<Rule> voids = List.of();
+    /** Never destroy a named, enchanted or otherwise changed item. */
+    private boolean protect = true;
 
     private final List<ItemEntity> noticed = new ArrayList<>();
     private @Nullable BlockCapabilityCache<IItemHandler, Direction> target;
@@ -78,6 +80,10 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
         return voids;
     }
 
+    public boolean protect() {
+        return protect;
+    }
+
     public void setArea(MagnetBlocker next) {
         area = next;
         changed();
@@ -87,9 +93,10 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
             level.setBlock(worldPosition, state.setValue(ItemCollectorBlock.ACTIVE, next.active()), Block.UPDATE_CLIENTS);
     }
 
-    public void setFilters(MagnetSettings.Filter collect, List<Rule> trash) {
+    public void setFilters(MagnetSettings.Filter collect, List<Rule> trash, boolean keepSpecial) {
         filter = collect.sanitised();
         voids = MagnetSettings.trim(trash);
+        protect = keepSpecial;
         changed();
     }
 
@@ -177,7 +184,8 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
     private void take(IItemHandler into, ItemEntity item) {
         ItemStack stack = item.getItem();
         int count = stack.getCount();
-        Rule trash = ServerConfig.magnetAllowVoid() ? MagnetSettings.first(voids, stack) : null;
+        boolean kept = protect && !stack.getComponentsPatch().isEmpty();
+        Rule trash = ServerConfig.magnetAllowVoid() && !kept ? MagnetSettings.first(voids, stack) : null;
 
         if (trash == null && !filter.passes(stack))
             return;
@@ -288,6 +296,7 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
 
         MagnetSettings.Filter.CODEC.encodeStart(ops, filter).result().ifPresent(v -> tag.put("filter", v));
         Rule.CODEC.listOf().encodeStart(ops, voids).result().ifPresent(v -> tag.put("voids", v));
+        tag.putBoolean("protect", protect);
     }
 
     @Override
@@ -304,6 +313,8 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
 
         if (tag.contains("voids"))
             Rule.CODEC.listOf().parse(ops, tag.get("voids")).result().ifPresent(v -> voids = v);
+
+        protect = !tag.contains("protect") || tag.getBoolean("protect");
     }
 
     @Override

@@ -44,7 +44,7 @@ public class ItemCollectorBlock extends Block implements EntityBlock {
 
     static {
         for (Direction d : Direction.values())
-            SHAPES[d.ordinal()] = Shapes.or(slab(d, 0.5, 0, 4), slab(d, 3, 4, 15));
+            SHAPES[d.ordinal()] = Shapes.or(slab(d, 3.5, 0, 2.4), slab(d, 5, 2.4, 9));
     }
 
     /** A box {@code inset} from the sides, from depth {@code from} to {@code to} out of the face it is mounted on. */

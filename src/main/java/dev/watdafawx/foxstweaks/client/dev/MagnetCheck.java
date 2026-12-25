@@ -474,7 +474,7 @@ public final class MagnetCheck {
             var lucky = Rule.parse("*").named("lucky");
             var enchanted = Rule.parse("*").enchanted(Rule.Tri.YES);
             collector(p).setFilters(new MagnetSettings.Filter(true, List.of(lucky, enchanted, Rule.parse("#c:ingots/gold"),
-                    Rule.of("minecraft:emerald").counted(3))), List.of(Rule.of("minecraft:cobblestone").counted(10)));
+                    Rule.of("minecraft:emerald").counted(3))), List.of(Rule.of("minecraft:cobblestone").counted(10)), true);
             ItemStack named = new ItemStack(Items.BONE);
             named.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, net.minecraft.network.chat.Component.literal("Lucky bone"));
             throwStack(p, named);
@@ -498,7 +498,15 @@ public final class MagnetCheck {
             check("collector: destroys beyond the kept 10", stored(p, Items.COBBLESTONE) == 10 && onGround(p, Items.COBBLESTONE) == 0,
                     "chest " + stored(p, Items.COBBLESTONE) + " ground " + onGround(p, Items.COBBLESTONE));
             reset(p);
-            collector(p).setFilters(new MagnetSettings.Filter(false, List.of()), List.of());
+            collector(p).setFilters(new MagnetSettings.Filter(false, List.of()), List.of(Rule.of("minecraft:flint")), true);
+            ItemStack keepsake = new ItemStack(Items.FLINT);
+            keepsake.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, net.minecraft.network.chat.Component.literal("Keepsake"));
+            throwStack(p, keepsake);
+            drop(p, Items.FLINT, 2, -3);
+        });
+        onServer(10, p -> {
+            check("collector: never destroys a named item", stored(p, Items.FLINT) == 1 && onGround(p, Items.FLINT) == 0,
+                    "chest " + stored(p, Items.FLINT) + " ground " + onGround(p, Items.FLINT));
             var chest = (net.minecraft.world.Container) p.level().getBlockEntity(bin);
             for (int i = 0; i < chest.getContainerSize(); i++)
                 chest.setItem(i, new ItemStack(Items.BEDROCK, 64));
@@ -546,7 +554,12 @@ public final class MagnetCheck {
             if (mc.screen instanceof dev.watdafawx.foxstweaks.client.CollectorFilterScreen screen)
                 screen.devClickInventory(0);
         });
-        step(10, mc -> shot("magnet-11-collector-filters"));
+        step(10, mc -> {
+            shot("magnet-11-collector-filters");
+            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.CollectorFilterScreen screen)
+                screen.devDestroyTab();
+        });
+        step(10, mc -> shot("magnet-11b-collector-destroy"));
         onServer(2, p -> check("collector: the filter screen saves",
                 collector(p).filter().rules().contains(Rule.of("minecraft:diamond_pickaxe")), collector(p).filter().toString()));
         // The conditions of one entry, in the magnet's menu.
