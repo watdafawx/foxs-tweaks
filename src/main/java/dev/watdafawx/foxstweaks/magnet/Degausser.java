@@ -1,0 +1,122 @@
+package dev.watdafawx.foxstweaks.magnet;
+
+import java.util.UUID;
+
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
+import net.minecraft.core.UUIDUtil;
+import net.minecraft.core.Vec3i;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * One placed Degausser: where it is and the field it was set to. The field's {@code size} is in blocks on each axis and
+ * {@code offset} moves it away from the block, so any block-aligned area can be covered; the round shapes fill that box.
+ */
+public record Degausser(GlobalPos at, UUID owner, String ownerName, Vec3i size, Vec3i offset, Shape shape, boolean enabled,
+        boolean redstone, boolean ownerPasses, boolean powered) {
+    public static final UUID NOBODY = new UUID(0, 0);
+    public static final Vec3i DEFAULT_SIZE = new Vec3i(17, 9, 17);
+
+    public enum Shape {
+        BOX, CYLINDER, SPHERE
+    }
+
+    public static final Codec<Degausser> CODEC = RecordCodecBuilder.create(i -> i.group(
+            GlobalPos.CODEC.fieldOf("at").forGetter(Degausser::at),
+            UUIDUtil.CODEC.fieldOf("owner").forGetter(Degausser::owner),
+            Codec.STRING.fieldOf("ownerName").forGetter(Degausser::ownerName),
+            Vec3i.CODEC.fieldOf("size").forGetter(Degausser::size),
+            Vec3i.CODEC.fieldOf("offset").forGetter(Degausser::offset),
+            Codec.intRange(0, 2).xmap(n -> Shape.values()[n], Shape::ordinal).fieldOf("shape").forGetter(Degausser::shape),
+            Codec.BOOL.fieldOf("enabled").forGetter(Degausser::enabled),
+            Codec.BOOL.fieldOf("redstone").forGetter(Degausser::redstone),
+            Codec.BOOL.fieldOf("ownerPasses").forGetter(Degausser::ownerPasses),
+            Codec.BOOL.fieldOf("powered").forGetter(Degausser::powered)
+    ).apply(i, Degausser::new));
+
+    public static final StreamCodec<RegistryFriendlyByteBuf, Degausser> STREAM_CODEC = ByteBufCodecs.fromCodecWithRegistries(CODEC);
+
+    public static Degausser placed(GlobalPos at, boolean powered) {
+        return new Degausser(at, NOBODY, "", DEFAULT_SIZE, Vec3i.ZERO, Shape.BOX, true, true, false, powered);
+    }
+
+    public Degausser owned(UUID id, String name) {
+        return new Degausser(at, id, name, size, offset, shape, enabled, redstone, ownerPasses, powered);
+    }
+
+    public Degausser powered(boolean now) {
+        return new Degausser(at, owner, ownerName, size, offset, shape, enabled, redstone, ownerPasses, now);
+    }
+
+    public Degausser area(Vec3i newSize, Vec3i newOffset) {
+        return new Degausser(at, owner, ownerName, newSize, newOffset, shape, enabled, redstone, ownerPasses, powered);
+    }
+
+    public Degausser shaped(Shape next) {
+        return new Degausser(at, owner, ownerName, size, offset, next, enabled, redstone, ownerPasses, powered);
+    }
+
+    public Degausser switches(boolean on, boolean byRedstone, boolean ownerFree) {
+        return new Degausser(at, owner, ownerName, size, offset, shape, on, byRedstone, ownerFree, powered);
+    }
+
+    /** A player's edit: only the field settings are taken from {@code edit}, never position or owner. */
+    public Degausser edited(Degausser edit, int maxRange) {
+        int widest = maxRange * 2 + 1;
+        Vec3i s = edit.size, o = edit.offset;
+
+        return new Degausser(at, owner, ownerName,
+                new Vec3i(Math.clamp(s.getX(), 1, widest), Math.clamp(s.getY(), 1, widest), Math.clamp(s.getZ(), 1, widest)),
+                new Vec3i(Math.clamp(o.getX(), -maxRange, maxRange), Math.clamp(o.getY(), -maxRange, maxRange),
+                        Math.clamp(o.getZ(), -maxRange, maxRange)),
+                edit.shape, edit.enabled, edit.redstone, edit.ownerPasses, powered);
+    }
+
+    /** Switched on and not held off by a redstone signal. */
+    public boolean active() {
+        return enabled && !(redstone && powered);
+    }
+
+    /** The first block of the field on one axis, counted from the degausser. An even size reaches one further up. */
+    public static int low(int size, int offset) {
+        return offset - (size - 1) / 2;
+    }
+
+    /** The box the field fills, in world coordinates. */
+    public AABB bounds() {
+        BlockPos pos = at.pos();
+        int x = pos.getX() + low(size.getX(), offset.getX()), y = pos.getY() + low(size.getY(), offset.getY()),
+                z = pos.getZ() + low(size.getZ(), offset.getZ());
+
+        return new AABB(x, y, z, x + size.getX(), y + size.getY(), z + size.getZ());
+    }
+
+    /** Whether a point in the world lies in the field. */
+    public boolean inside(Vec3 point) {
+        AABB box = bounds();
+
+        if (point.x < box.minX || point.x > box.maxX || point.y < box.minY || point.y > box.maxY || point.z < box.minZ || point.z > box.maxZ)
+            return false;
+
+        Vec3 mid = box.getCenter();
+        double x = (point.x - mid.x) * 2 / size.getX(), y = (point.y - mid.y) * 2 / size.getY(), z = (point.z - mid.z) * 2 / size.getZ();
+
+        return switch (shape) {
+            case BOX -> true;
+            case CYLINDER -> x * x + z * z <= 1;
+            case SPHERE -> x * x + y * y + z * z <= 1;
+        };
+    }
+
+    boolean covers(Level level, Vec3 pos, UUID player) {
+        return active() && level.dimension() == at.dimension() && !(ownerPasses && owner.equals(player)) && inside(pos);
+    }
+}

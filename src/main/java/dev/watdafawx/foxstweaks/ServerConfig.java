@@ -393,6 +393,10 @@ public final class ServerConfig {
             .comment("Also work from the inventory, not only from a Curios slot. Always the case without Curios.")
             .define("magnetWorksInInventory", false);
 
+    public static final ModConfigSpec.IntValue DEGAUSSER_MAX_RANGE = BUILDER
+            .comment("Largest radius and height a Degausser block's field can be set to.")
+            .defineInRange("degausserMaxRange", 64, 1, 256);
+
     static { BUILDER.pop(); }
 
     public static final ModConfigSpec SPEC = BUILDER.build();
@@ -584,6 +588,10 @@ public final class ServerConfig {
 
     public static boolean magnetWorksInInventory() {
         return loaded() && MAGNET_WORKS_IN_INVENTORY.get();
+    }
+
+    public static int degausserMaxRange() {
+        return loaded() ? DEGAUSSER_MAX_RANGE.get() : 64;
     }
 
     private ServerConfig() {

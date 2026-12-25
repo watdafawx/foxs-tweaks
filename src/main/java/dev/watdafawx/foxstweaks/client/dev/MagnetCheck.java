@@ -14,16 +14,22 @@ import com.mojang.logging.LogUtils;
 
 import dev.watdafawx.foxstweaks.FoxsTweaksComponents;
 import dev.watdafawx.foxstweaks.FoxsTweaksItems;
+import dev.watdafawx.foxstweaks.client.DegausserScreen;
 import dev.watdafawx.foxstweaks.client.MagnetScreen;
+import dev.watdafawx.foxstweaks.magnet.Degausser;
+import dev.watdafawx.foxstweaks.magnet.DegausserBlock;
+import dev.watdafawx.foxstweaks.magnet.MagnetBlocks;
 import dev.watdafawx.foxstweaks.magnet.MagnetHandler;
 import dev.watdafawx.foxstweaks.magnet.MagnetNetwork;
 import dev.watdafawx.foxstweaks.magnet.MagnetSettings;
 import dev.watdafawx.foxstweaks.magnet.MagnetZones;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.AccessibilityOnboardingScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.core.Vec3i;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -38,6 +44,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.levelgen.WorldOptions;
@@ -62,7 +69,7 @@ public final class MagnetCheck {
     private static final List<Object[]> STEPS = new ArrayList<>();
     private static int failures, index, wait = 80;
     private static boolean worldRequested;
-    private static BlockPos home, wap;
+    private static BlockPos home, wap, post;
 
     private static void step(int ticks, Consumer<Minecraft> action) {
         STEPS.add(new Object[] {ticks, action});
@@ -244,11 +251,126 @@ public final class MagnetCheck {
         });
         step(5, mc -> mc.setScreen(new InventoryScreen(mc.player)));
         step(10, mc -> shot("magnet-6-inventory"));
+        step(5, mc -> {
+            mc.setScreen(null);
+            dev.watdafawx.foxstweaks.client.MagnetClient.devShowOutlines(false);
+        });
+        onServer(5, p -> {
+            var zones = MagnetZones.get(p.server);
+            zones.visibleTo(p.getUUID()).forEach(z -> zones.remove(z, p.getUUID(), false));
+            reset(p);
+            p.teleportTo(home.getX() + 0.5, home.getY(), home.getZ() + 0.5);
+            p.getInventory().clearContent();
+            var curios = top.theillusivec4.curios.api.CuriosApi.getCuriosInventory(p);
+            curios.ifPresent(inv -> inv.setEquippedCurio("charm", 0, new ItemStack(FoxsTweaksItems.ITEM_MAGNET.get())));
+            post = home.offset(6, 0, 0);
+            p.level().setBlockAndUpdate(post, MagnetBlocks.DEGAUSSER.get().defaultBlockState());
+            field(p, d -> new Degausser(d.at(), p.getUUID(), "Dev", new Vec3i(7, 5, 7), Vec3i.ZERO, Degausser.Shape.BOX, true, true, false, false));
+        });
+        onServer(5, p -> drop(p, Items.APPLE, 3, 8));
+        onServer(40, p -> check("degausser: item in the field stays", onGround(p, Items.APPLE) == 3, "ground " + onGround(p, Items.APPLE)));
+        onServer(2, p -> p.level().setBlockAndUpdate(post.south(), Blocks.REDSTONE_BLOCK.defaultBlockState()));
+        onServer(40, p -> {
+            check("degausser: redstone switches it off", count(p, Items.APPLE) == 3, "has " + count(p, Items.APPLE));
+            check("degausser: block goes dark", !p.level().getBlockState(post).getValue(DegausserBlock.ACTIVE), "still lit");
+            p.level().setBlockAndUpdate(post.south(), Blocks.AIR.defaultBlockState());
+            reset(p);
+            field(p, d -> d.switches(true, true, true));
+            drop(p, Items.APPLE, 2, 8);
+        });
+        onServer(40, p -> {
+            check("degausser: the owner's magnet may pass", count(p, Items.APPLE) == 2, "has " + count(p, Items.APPLE));
+            reset(p);
+            field(p, d -> d.shaped(Degausser.Shape.SPHERE).switches(true, true, false));
+            drop(p, Items.APPLE, 1, 8);
+            drop(p, Items.BONE, 1, 2);
+        });
+        onServer(30, p -> {
+            check("degausser: sphere covers inside, not beyond", onGround(p, Items.APPLE) == 1 && count(p, Items.BONE) == 1,
+                    "apple ground " + onGround(p, Items.APPLE) + " bones " + count(p, Items.BONE));
+            reset(p);
+            field(p, d -> d.shaped(Degausser.Shape.BOX).area(new Vec3i(3, 5, 7), new Vec3i(4, 0, 0)));
+            drop(p, Items.APPLE, 1, 9);
+            drop(p, Items.BONE, 1, 6);
+        });
+        step(5, mc -> {
+            mc.player.setYRot(-70);
+            mc.player.setXRot(25);
+        });
+        // The block's real right-click, then the screen's own Box/Cylinder/Sphere button.
+        onServer(30, p -> {
+            check("degausser: offset moves the field", onGround(p, Items.APPLE) == 1 && count(p, Items.BONE) == 1,
+                    "apple ground " + onGround(p, Items.APPLE) + " bones " + count(p, Items.BONE));
+            MagnetNetwork.openDegausser(p, post);
+        });
+        step(20, mc -> {
+            check("degausser screen opens", mc.screen instanceof DegausserScreen, "screen " + mc.screen);
+            shot("magnet-8-degausser");
+        });
+        step(5, mc -> mc.screen.children().stream()
+                .filter(c -> c instanceof Button b && b.getMessage().getString().equals("Cylinder")).map(c -> (Button) c)
+                .findFirst().ifPresent(Button::onPress));
+        onServer(20, p -> check("degausser: screen change reaches the server",
+                DegausserBlock.settings(p.serverLevel(), post).shape() == Degausser.Shape.CYLINDER,
+                DegausserBlock.settings(p.serverLevel(), post).shape().name()));
+        step(5, mc -> {
+            var screen = (DegausserScreen) mc.screen;
+            screen.devSteppers();
+        });
+        onServer(20, p -> {
+            Degausser d = DegausserBlock.settings(p.serverLevel(), post);
+            check("degausser: fine controls step, type and clamp",
+                    d.size().equals(new Vec3i(4, 11, 129)) && d.offset().equals(new Vec3i(4, -2, 0)), d.size() + " " + d.offset());
+        });
+        step(10, mc -> shot("magnet-8b-degausser-fine"));
+        // Pictures with a field worth looking at: a box standing on the floor, then a dome.
+        step(2, mc -> mc.setScreen(null));
+        onServer(5, p -> {
+            reset(p);
+            p.getInventory().clearContent();
+            field(p, d -> d.shaped(Degausser.Shape.BOX).area(new Vec3i(11, 5, 9), new Vec3i(1, 2, 0)));
+            drop(p, Items.DIAMOND, 1, 8);
+            drop(p, Items.APPLE, 1, 9);
+            MagnetNetwork.openDegausser(p, post);
+        });
+        step(30, mc -> shot("magnet-8c-degausser-box"));
+        step(5, mc -> {
+            dev.watdafawx.foxstweaks.client.MagnetClient.devPin(((DegausserScreen) mc.screen).settings());
+            mc.setScreen(null);
+            mc.options.hideGui = true;
+        });
+        onServer(5, p -> {
+            p.getAbilities().flying = true;
+            p.onUpdateAbilities();
+            p.teleportTo(p.serverLevel(), home.getX() - 4.0, home.getY() + 4.0, home.getZ() + 11.0, -132, 20);
+        });
+        step(30, mc -> shot("magnet-9-field"));
+        onServer(5, p -> p.teleportTo(p.serverLevel(), home.getX() + 4.2, home.getY() + 0.6, home.getZ() + 2.4, -131, 34));
+        step(30, mc -> shot("magnet-9b-block"));
+        onServer(5, p -> {
+            field(p, d -> d.shaped(Degausser.Shape.SPHERE).area(new Vec3i(11, 11, 11), Vec3i.ZERO));
+            p.teleportTo(p.serverLevel(), home.getX() - 6.0, home.getY() + 6.0, home.getZ() + 12.0, -131, 22);
+        });
+        step(5, mc -> dev.watdafawx.foxstweaks.client.MagnetClient.devPin(
+                DegausserBlock.settings(mc.getSingleplayerServer().getLevel(mc.level.dimension()), post)));
+        step(30, mc -> {
+            shot("magnet-9c-sphere");
+            mc.options.hideGui = false;
+        });
+        onServer(2, p -> {
+            p.level().setBlockAndUpdate(post, Blocks.AIR.defaultBlockState());
+            check("degausser: breaking it removes the field", !MagnetZones.get(p.server).blocked(p.level(),
+                    post.offset(2, 0, 0).getCenter(), p.getUUID()), "still blocked");
+        });
         step(10, MagnetCheck::finish);
         NeoForge.EVENT_BUS.addListener(MagnetCheck::onTick);
     }
 
     // ---- helpers ----
+
+    private static void field(ServerPlayer p, Function<Degausser, Degausser> change) {
+        DegausserBlock.apply(p.serverLevel(), change.apply(DegausserBlock.settings(p.serverLevel(), post)));
+    }
 
     private static MagnetScreen menu(Minecraft mc) {
         if (!(mc.screen instanceof MagnetScreen s))

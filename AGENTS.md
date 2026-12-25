@@ -37,7 +37,7 @@ keep feature detail out of this file.
 | Data Workbench | `datawb/`, `client/DataWorkbench*`, `client/Workbench{Look,ItemGrid,Context,NavButton}` | [data-workbench.md](docs/agents/data-workbench.md) |
 | Data Workbench: plug-in tabs (Loot, Trades, Tooltips) | `datawb/feature/`, `client/datawb/` | [workbench-loot.md](docs/agents/workbench-loot.md), [workbench-trades.md](docs/agents/workbench-trades.md), [workbench-tooltips.md](docs/agents/workbench-tooltips.md) |
 | Data Workbench: visual recipe editor, removal rules | `client/datawb/{Recipe*,ItemPicker*,Studio*}`, `datawb/Recipe{Slots,Rules}`, `client/compat/RecipeStudioJei` | [workbench-recipes.md](docs/agents/workbench-recipes.md) |
-| Item Magnet (charm slot; filters, AE2, void, no-go zones) | `magnet/`, `client/Magnet*`, `client/dev/MagnetCheck` | [magnet.md](docs/agents/magnet.md) |
+| Item Magnet (charm slot; filters, AE2, void, no-go zones, Degausser block) | `magnet/`, `client/Magnet*`, `client/DegausserScreen`, `client/dev/MagnetCheck` | [magnet.md](docs/agents/magnet.md) |
 | Attribute Dial | `attribute/`, `client/AttributeDial*` | [attribute-dial.md](docs/agents/attribute-dial.md) |
 | Tick Monitor (Overview, Entities, Block Entities, Chunks, Locate/Tp highlight, Kill) | `entitymon/`, `mixin/ServerLevelEntityTime*`, `mixin/LevelBlockEntityTime*`, `client/EntityMonitor*`, `client/TickMonitorHighlight`, `client/dev/TickMonitorCheck` | [entity-monitor.md](docs/agents/entity-monitor.md) |
 | Large Toolbox (copy of Create's Toolbox: 16 compartments, circle/rows views, lid animation, hotbar equip wheel) | `toolbox/`, `client/toolbox/`, `client/dev/LargeToolboxCheck` | [large-toolbox.md](docs/agents/large-toolbox.md) |
@@ -197,7 +197,7 @@ quality-of-life features sharing a jar, among them:
 34. **Rain Shield** - `spawnward/RainShield*`: a block that stops rain and snow (and, if you choose, lightning) over a box set in the
     same screen as the Spawn Ward; client and server weather mixins. Needs no other mod. See [Rain Shield](docs/agents/rain-shield.md).
 
-35. **Item Magnet** - `magnet/*`: a configurable charm-slot magnet with pickup/void/AE2 filters and no-go zones. See
+35. **Item Magnet** - `magnet/*`: a configurable charm-slot magnet with pickup/void/AE2 filters, no-go zones and the Degausser block that stops magnets in an area. See
     [Item Magnet](docs/agents/magnet.md).
 
 **Every parent mod is optional.** The mod must load and behave correctly with either, both, or
@@ -389,7 +389,7 @@ overrides — widening only the parent makes *Minecraft itself* fail to recompil
 - **Solve-on-pickup requires the mod server-side.** `ResearchData.complete()` writes a
   server-authoritative data attachment and refuses anything that is not a `ServerPlayer`.
   Singleplayer runs an integrated server in-process, so a client-only install still works there.
-- The mod adds **no entities** and three blocks: the Large Toolbox (only when Create is loaded), the Spawn Ward (only with TorchMaster) and the Rain Shield (always). It does add craftable items with recipes (the Mob & Chunk
+- The mod adds **no entities** and four blocks: the Large Toolbox (only when Create is loaded), the Spawn Ward (only with TorchMaster), the Rain Shield and the Degausser (both always). It does add craftable items with recipes (the Mob & Chunk
   Loader dummy, the Hologram Wand and the Item Magnet) and ships some data: the
   `foxstweaks:overworld_copy` dimension (datapack, behind the `overworldCopy` load condition), the two
   Curios slot definitions (behind `neoforge:mod_loaded`), and the stale-mixin guard. Config is `COMMON`

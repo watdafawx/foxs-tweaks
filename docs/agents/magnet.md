@@ -1,6 +1,6 @@
 # Item Magnet
 
-Scope: `magnet/*`, `client/Magnet{Client,Screen}`, `client/dev/MagnetCheck`. Split out of [AGENTS.md](../../AGENTS.md), which holds the
+Scope: `magnet/*`, `client/Magnet{Client,Screen}`, `client/DegausserScreen`, `client/dev/MagnetCheck`. Split out of [AGENTS.md](../../AGENTS.md), which holds the
 rules every change follows. Read that first.
 
 - **Item** `foxstweaks:item_magnet`, Curios `charm` slot (`data/curios/tags/item/charm.json`,
@@ -19,6 +19,12 @@ rules every change follows. Read that first.
   link is cached per player per tick. `magnetAeNeedsRange` requires an active access point of that network in range.
 - **Zones** (`MagnetZones`, SavedData on the overworld): a box per owner, optionally for everyone. A magnet does nothing when
   the player is inside, and ignores items inside.
+- **Degausser** (block `foxstweaks:degausser`): its settings are a `Degausser` record kept in `MagnetZones` keyed by
+  position, not in a block entity, so it works with its chunk unloaded. The field is `size` (blocks per axis) moved by
+  `offset`; `Degausser.low` says where it starts (an even size reaches one further up), and cylinder/sphere are the
+  ellipses that fill that box. A save from the screen goes through `edited`, which clamps and keeps position and owner;
+  only the owner or an op may save. The `lit` blockstate is "field active". The world drawing is in `MagnetClient`
+  (`surface` faces, then `wire` edges). Its textures and models come from `art/degausser/make.py` (not in git).
 - **Menu:** `MagnetNetwork`; key `key.foxstweaks.magnet` (unbound) toggles, with Shift opens. Right-click the held magnet
   opens it, sneak + right-click toggles. No container menu: filters are filled from a drawn copy of the inventory.
 - **Art:** `textures/item/magnet{,_off}.png`; the off model is picked by the `foxstweaks:off` item property.

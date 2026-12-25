@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.152.0
+
+- New **Degausser** block: stops item magnets in an area you set (crafted from iron, copper, an ender pearl and a
+  redstone block).
+  - Box, cylinder or sphere; size and offset per axis; drag the top and side views to move or resize it.
+  - Redstone can switch it off, you can let your own magnet ignore it, and the area can stay visible in the world.
+  - New server setting for the maximum range.
+- The Item Magnet menu has icons.
+
 ## 1.151.0
 
 - New **Item Magnet**, worn in the Curios charm slot (crafted from iron, redstone, lapis and an ender pearl).

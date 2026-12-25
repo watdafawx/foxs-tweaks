@@ -1,13 +1,16 @@
 package dev.watdafawx.foxstweaks.magnet;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.core.registries.Registries;
@@ -54,6 +57,8 @@ public final class MagnetZones extends SavedData {
     }
 
     private final List<Zone> zones = new ArrayList<>();
+    /** Degausser blocks, kept here so they work with their chunk unloaded. */
+    private final Map<GlobalPos, Degausser> degaussers = new HashMap<>();
 
     public static MagnetZones get(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(
@@ -63,12 +68,16 @@ public final class MagnetZones extends SavedData {
     private static MagnetZones load(CompoundTag tag, HolderLookup.Provider registries) {
         MagnetZones data = new MagnetZones();
         Zone.CODEC.listOf().parse(NbtOps.INSTANCE, tag.get("zones")).result().ifPresent(data.zones::addAll);
+        Degausser.CODEC.listOf().parse(NbtOps.INSTANCE, tag.get("degaussers")).result()
+                .ifPresent(list -> list.forEach(d -> data.degaussers.put(d.at(), d)));
         return data;
     }
 
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         Zone.CODEC.listOf().encodeStart(NbtOps.INSTANCE, zones).result().ifPresent(value -> tag.put("zones", value));
+        Degausser.CODEC.listOf().encodeStart(NbtOps.INSTANCE, List.copyOf(degaussers.values())).result()
+                .ifPresent(value -> tag.put("degaussers", value));
         return tag;
     }
 
@@ -77,7 +86,25 @@ public final class MagnetZones extends SavedData {
             if (zone.covers(level, pos, player))
                 return true;
 
+        for (Degausser degausser : degaussers.values())
+            if (degausser.covers(level, pos, player))
+                return true;
+
         return false;
+    }
+
+    public Degausser degausser(GlobalPos at) {
+        return degaussers.get(at);
+    }
+
+    public void put(Degausser degausser) {
+        degaussers.put(degausser.at(), degausser);
+        setDirty();
+    }
+
+    public void removeDegausser(GlobalPos at) {
+        if (degaussers.remove(at) != null)
+            setDirty();
     }
 
     /** The zones a player sees: their own and the ones that apply to everyone. */

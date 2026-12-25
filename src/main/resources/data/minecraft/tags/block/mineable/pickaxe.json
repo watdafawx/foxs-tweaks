@@ -8,6 +8,10 @@
     {
       "id": "foxstweaks:rain_shield",
       "required": false
+    },
+    {
+      "id": "foxstweaks:degausser",
+      "required": false
     }
   ]
 }

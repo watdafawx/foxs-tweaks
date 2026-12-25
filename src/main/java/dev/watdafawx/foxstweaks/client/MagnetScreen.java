@@ -3,7 +3,9 @@ package dev.watdafawx.foxstweaks.client;
 import java.util.ArrayList;
 import java.util.List;
 
+import dev.watdafawx.foxstweaks.FoxsTweaksItems;
 import dev.watdafawx.foxstweaks.client.kit.FoxKit;
+import dev.watdafawx.foxstweaks.magnet.MagnetBlocks;
 import dev.watdafawx.foxstweaks.magnet.MagnetNetwork;
 import dev.watdafawx.foxstweaks.magnet.MagnetSettings;
 import dev.watdafawx.foxstweaks.magnet.MagnetZones;
@@ -23,6 +25,8 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -47,6 +51,13 @@ public class MagnetScreen extends Screen implements KitScaled {
     private static boolean everyone;
     private static int radius = 8;
 
+    private record Icon(ItemStack stack, int x, int y) {
+    }
+
+    /** Room left at the start of a label for its icon. */
+    private static final String PAD = "    ";
+
+    private final List<Icon> icons = new ArrayList<>();
     private GuiKitTheme theme = FoxKit.PREFS.loadTheme();
     private final boolean held;
     private final int maxRange;
@@ -82,11 +93,17 @@ public class MagnetScreen extends Screen implements KitScaled {
         left = (width - W) / 2;
         top = (height - H) / 2;
 
+        icons.clear();
         int tabW = (W - 20) / Tab.values().length;
-        for (Tab t : Tab.values())
-            addRenderableWidget(new KitButton(this::theme, left + 10 + t.ordinal() * tabW, top + 24, tabW - 2, 18,
-                    Component.translatable("foxstweaks.magnet.tab." + t.name().toLowerCase(java.util.Locale.ROOT)), b -> show(t)))
+        ItemStack[] tabIcons = {new ItemStack(FoxsTweaksItems.ITEM_MAGNET.get()), new ItemStack(Items.HOPPER), aeIcon(),
+                new ItemStack(Items.LAVA_BUCKET), new ItemStack(MagnetBlocks.DEGAUSSER_ITEM.get())};
+        for (Tab t : Tab.values()) {
+            int x = left + 10 + t.ordinal() * tabW;
+            addRenderableWidget(new KitButton(this::theme, x, top + 24, tabW - 2, 18, Component.literal(PAD)
+                    .append(Component.translatable("foxstweaks.magnet.tab." + t.name().toLowerCase(java.util.Locale.ROOT))), b -> show(t)))
                     .setSelected(t == tab);
+            icons.add(new Icon(tabIcons[t.ordinal()], x + 3, top + 24));
+        }
 
         KitDisplayMenu display = new KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, this::theme, mode -> {
             FoxKit.PREFS.saveThemeMode(mode);
@@ -131,9 +148,19 @@ public class MagnetScreen extends Screen implements KitScaled {
         PacketDistributor.sendToServer(new MagnetNetwork.Save(held, next));
     }
 
+    private static ItemStack aeIcon() {
+        Item cell = BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("ae2", "item_storage_cell_1k"));
+        return new ItemStack(cell == Items.AIR ? Items.ENDER_CHEST : cell);
+    }
+
     private void flag(int x, int y, int w, int bit, String key) {
+        flag(x, y, w, bit, key, false);
+    }
+
+    private void flag(int x, int y, int w, int bit, String key, boolean iconed) {
         addRenderableWidget(new KitToggleButton(this::theme, x, y, w, 18,
-                Component.translatable("foxstweaks.magnet." + key), () -> settings.flags().get(bit),
+                Component.literal(iconed ? PAD : "").append(Component.translatable("foxstweaks.magnet." + key)),
+                () -> settings.flags().get(bit),
                 b -> change(settings.withFlags(settings.flags().toggled(bit)))));
     }
 
@@ -148,8 +175,13 @@ public class MagnetScreen extends Screen implements KitScaled {
 
     private void initGeneral(int y) {
         String[] keys = {"enabled", "instant", "follow", "xp", "sneak", "own"};
-        for (int bit = 0; bit < keys.length; bit++)
-            flag(left + 10 + bit % 2 * 164, y + bit / 2 * 22, 160, bit, keys[bit]);
+        ItemStack[] art = {new ItemStack(Items.LEVER), new ItemStack(Items.ENDER_PEARL), new ItemStack(Items.CHEST),
+                new ItemStack(Items.EXPERIENCE_BOTTLE), new ItemStack(Items.LEATHER_BOOTS), new ItemStack(Items.DROPPER)};
+        for (int bit = 0; bit < keys.length; bit++) {
+            int x = left + 10 + bit % 2 * 164, rowY = y + bit / 2 * 22;
+            flag(x, rowY, 160, bit, keys[bit], true);
+            icons.add(new Icon(art[bit], x + 4, rowY));
+        }
 
         addRenderableWidget(new KitSlider(this::theme, left + 10, y + 70, W - 20, 18,
                 Component.translatable("foxstweaks.magnet.range").getString(), 1, maxRange,
@@ -326,6 +358,15 @@ public class MagnetScreen extends Screen implements KitScaled {
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.render(g, mouseX, mouseY, partialTick);
         int y = top + 48;
+
+        // Small item icons sitting in the space the labels leave at their left.
+        for (Icon icon : icons) {
+            g.pose().pushPose();
+            g.pose().translate(icon.x(), icon.y() + 3, 0);
+            g.pose().scale(0.75F, 0.75F, 1.0F);
+            g.renderItem(icon.stack(), 0, 0);
+            g.pose().popPose();
+        }
 
         if (tab == Tab.GENERAL) {
             g.drawWordWrap(font, Component.translatable("foxstweaks.magnet.tooltip.use"), left + 10, y + 100, W - 20, theme.muted);

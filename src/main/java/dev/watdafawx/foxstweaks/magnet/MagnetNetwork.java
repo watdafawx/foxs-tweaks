@@ -6,12 +6,14 @@ import dev.watdafawx.foxstweaks.FoxsTweaks;
 import dev.watdafawx.foxstweaks.FoxsTweaksComponents;
 import dev.watdafawx.foxstweaks.ServerConfig;
 import io.netty.buffer.ByteBuf;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.fml.ModList;
@@ -83,6 +85,56 @@ public final class MagnetNetwork {
         }
     }
 
+    public record DegausserState(boolean open, Degausser degausser, boolean canEdit, int maxRange) implements CustomPacketPayload {
+        public static final Type<DegausserState> TYPE = MagnetNetwork.type("degausser_state");
+        public static final StreamCodec<RegistryFriendlyByteBuf, DegausserState> CODEC = StreamCodec.composite(
+                ByteBufCodecs.BOOL, DegausserState::open, Degausser.STREAM_CODEC, DegausserState::degausser,
+                ByteBufCodecs.BOOL, DegausserState::canEdit, ByteBufCodecs.VAR_INT, DegausserState::maxRange, DegausserState::new);
+
+        @Override
+        public Type<DegausserState> type() {
+            return TYPE;
+        }
+    }
+
+    public record DegausserSave(Degausser degausser) implements CustomPacketPayload {
+        public static final Type<DegausserSave> TYPE = MagnetNetwork.type("degausser_save");
+        public static final StreamCodec<RegistryFriendlyByteBuf, DegausserSave> CODEC =
+                Degausser.STREAM_CODEC.map(DegausserSave::new, DegausserSave::degausser);
+
+        @Override
+        public Type<DegausserSave> type() {
+            return TYPE;
+        }
+    }
+
+    public static void openDegausser(ServerPlayer player, BlockPos pos) {
+        if (!player.connection.hasChannel(DegausserState.TYPE))
+            return;
+
+        Degausser d = DegausserBlock.settings(player.serverLevel(), pos);
+        PacketDistributor.sendToPlayer(player, new DegausserState(true, d, canEdit(player, d), ServerConfig.degausserMaxRange()));
+    }
+
+    /** The placer and operators; a block nobody placed is open to everyone. */
+    private static boolean canEdit(ServerPlayer player, Degausser d) {
+        return d.owner().equals(Degausser.NOBODY) || d.owner().equals(player.getUUID()) || player.hasPermissions(2);
+    }
+
+    private static void saveDegausser(ServerPlayer player, Degausser edit) {
+        BlockPos pos = edit.at().pos();
+        ServerLevel level = player.serverLevel();
+
+        if (!level.dimension().equals(edit.at().dimension()) || !level.isLoaded(pos) || !player.canInteractWithBlock(pos, 4)
+                || !(level.getBlockState(pos).getBlock() instanceof DegausserBlock))
+            return;
+
+        Degausser current = DegausserBlock.settings(level, pos);
+
+        if (canEdit(player, current))
+            DegausserBlock.apply(level, current.edited(edit, ServerConfig.degausserMaxRange()));
+    }
+
     public static void register(RegisterPayloadHandlersEvent event) {
         var registrar = event.registrar("1").optional();
 
@@ -119,6 +171,14 @@ public final class MagnetNetwork {
 
             sendState(player, false, payload.held());
         }));
+
+        registrar.playToServer(DegausserSave.TYPE, DegausserSave.CODEC, (payload, context) -> context.enqueueWork(() -> {
+            if (context.player() instanceof ServerPlayer player)
+                saveDegausser(player, payload.degausser());
+        }));
+
+        registrar.playToClient(DegausserState.TYPE, DegausserState.CODEC, (payload, context) -> context.enqueueWork(() ->
+                dev.watdafawx.foxstweaks.client.MagnetClient.receive(payload)));
 
         registrar.playToClient(State.TYPE, State.CODEC, (payload, context) -> context.enqueueWork(() ->
                 dev.watdafawx.foxstweaks.client.MagnetClient.receive(payload)));
