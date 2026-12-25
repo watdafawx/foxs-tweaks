@@ -2,73 +2,29 @@
 
 ## 1.154.6
 
-- Item Collector: the Output tab side buttons now match the other buttons.
-
-## 1.154.5
-
-- Item Collector: fixed the striped side buttons and off-centre labels on the Output tab. A new output entry now opens by itself,
-  ready for its side to be picked.
-
-## 1.154.4
-
-- Item Collector: a new Output tab sends items to any of the six neighbouring blocks, per filter entry, with a
-  default for everything else. The tab shows which block is on each side.
-- Item Collector: output entries have a priority. Higher is filled first, negative last, and what does not fit moves
-  on to the next matching entry.
-
-## 1.154.3
-
-- The Magnet Blocker and Item Collector are smaller blocks.
-- The Item Collector keeps named and enchanted items out of its destroy list unless you switch that off.
-
-## 1.154.2
-
-- One-colour button icons that follow the light or dark theme.
-
-## 1.154.1
-
-- The Item Collector takes block and mob drops before they ever appear.
-- New button icons.
-
-## 1.154.0
-
-- The Magnet Blocker has a new model, a horseshoe magnet on a striped base, that turns to face you.
-- New redstone mode: pulse (each pulse switches it on or off).
-- New button icons.
-- New **Item Collector** block (hopper, iron, an ender pearl and a redstone block): place it on a chest or any other
-  inventory and drops in its area go straight into it. Same area controls as the Magnet Blocker, with a collect
-  whitelist/blacklist and a list of items to destroy.
-- Much finer filters, for the magnet and the collector: match an item, one of its tags, its whole mod or anything, and
-  narrow it by name, enchanted, durability left or exact data. Set how many to stop at or keep. Filters set in a test
-  build of 1.153.0 have to be set again.
-
-## 1.153.0
-
-- New **Magnet Blocker** block, a "no magnets" sign: item magnets do nothing in the area you set (crafted from iron,
-  copper, an ender pearl and a redstone block).
-  - Pick Small, Medium or Large, set size and move on each axis, or right-click two opposite corners in the world. The area
-    shows while you set it and can be left visible.
-  - Redstone mode: ignored, low or high. You can let your own magnet keep working there.
-  - Icon buttons throughout.
-  - Both panels can be dragged around; right-click puts one back.
-  - "More options": box, cylinder or sphere, and views from above and the side that you can
-    drag.
-  - New server setting for the maximum range.
-- The Item Magnet menu has icons.
-- Fox UI 1.6.0.
-
-## 1.151.0
-
 - New **Item Magnet**, worn in the Curios charm slot (crafted from iron, redstone, lapis and an ender pearl).
   - Hotkey toggles it, Shift + hotkey opens its menu (bind "Item Magnet on/off" in Controls). Right-click the held
     magnet for the menu too.
   - Range, instant pickup, XP, follow you while your inventory is full, pause while sneaking, ignore what you throw.
-  - Pickup whitelist/blacklist by item, tag or mod.
+  - Pickup whitelist/blacklist, and a void filter with a "keep this many" count per entry. Named and enchanted items are
+    kept.
   - AE2: send listed (or unlisted) items to your network, and overflow when full. Link the magnet in a Wireless Access
     Point, or carry a linked wireless terminal.
-  - Void filter with a "keep this many" count per entry; named and enchanted items are kept.
   - No-go zones: boxes where magnets do nothing, for you or for everyone, with outlines.
-- New `[magnet]` server config section.
+- New **Magnet Blocker** block: item magnets do nothing in the area you set (iron, copper, an ender pearl and a
+  redstone block).
+  - Small, Medium or Large, size and move on each axis, or right-click two opposite corners in the world. "More
+    options" adds box, cylinder or sphere and draggable views from above and the side.
+  - Redstone mode: ignored, low, high or pulse. You can let your own magnet keep working there.
+- New **Item Collector** block (hopper, iron, an ender pearl and a redstone block): place it on a chest or any other
+  inventory and drops in its area go straight into it. Block and mob drops never appear on the ground.
+  - Same area controls as the Magnet Blocker, with a collect whitelist/blacklist and a list of items to destroy
+    (named and enchanted items are kept unless you switch that off).
+  - **Output** tab: send items to any of the six neighbouring blocks, with a default for everything else. Each entry
+    has a priority: higher is filled first, negative last, and what does not fit moves on to the next matching entry.
+- Filters for the magnet and the collector match an item, one of its tags, its whole mod or anything, narrowed by name,
+  enchanted, durability left or exact data, with an amount to stop at or keep.
+- New `[magnet]` server config section. Fox UI 1.6.0.
 
 ## 1.150.3
 
