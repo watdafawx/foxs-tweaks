@@ -448,6 +448,7 @@ public final class MagnetCheck {
         collectorSteps();
         hudSteps();
         otherMagnetSteps();
+        tooltipShots();
         step(10, MagnetCheck::finish);
         NeoForge.EVENT_BUS.addListener(MagnetCheck::onTick);
     }
@@ -513,6 +514,14 @@ public final class MagnetCheck {
         onServer(60, p -> {
             check(name + ": takes it once the blocker is off", count(p, Items.APPLE) == 1, "apples " + count(p, Items.APPLE));
             field(p, d -> d.switches(true, d.redstone(), true));
+            // Standing just inside the field, with an item outside it and in the magnet's reach.
+            p.teleportTo(home.getX() + 3.5, home.getY(), home.getZ() + 0.5);
+            drop(p, Items.COAL, 1, 0);
+        });
+        onServer(60, p -> {
+            check(name + ": pulls nothing in while its owner stands in the field", onGround(p, Items.COAL) == 1
+                    && count(p, Items.COAL) == 0, "ground " + onGround(p, Items.COAL) + " held " + count(p, Items.COAL));
+            p.teleportTo(home.getX() + 0.5, home.getY(), home.getZ() + 0.5);
         });
     }
 
@@ -553,6 +562,52 @@ public final class MagnetCheck {
         } catch (ReflectiveOperationException e) {
             check("tooltips readable", false, e.toString());
         }
+    }
+
+    /** Screenshots of tooltips as a player sees them, with the cursor resting on the button. */
+    private static void tooltipShots() {
+        step(5, mc -> {
+            mc.setScreen(null);
+            dev.watdafawx.foxstweaks.client.kit.FoxKit.PREFS.saveThemeMode(io.github.watdafawx.foxui.GuiKitTheme.Mode.LIGHT);
+        });
+        onServer(5, p -> {
+            reset(p);
+            top.theillusivec4.curios.api.CuriosApi.getCuriosInventory(p).ifPresent(
+                    inv -> inv.setEquippedCurio("charm", 0, new ItemStack(FoxsTweaksItems.ITEM_MAGNET.get())));
+            post = home.offset(3, 0, 80);
+            p.teleportTo(home.getX() + 0.5, home.getY(), home.getZ() + 80.5);
+            p.level().setBlockAndUpdate(post, MagnetBlocks.MAGNET_BLOCKER.get().defaultBlockState());
+            field(p, d -> d.owned(p.getUUID(), "Dev"));
+        });
+        onServer(10, p -> MagnetNetwork.sendState(p, true, false));
+        step(15, mc -> menu(mc).show(MagnetScreen.Tab.GENERAL));
+        hover("tip-1-follow", "foxstweaks.magnet.follow", 0);
+        step(3, mc -> menu(mc).show(MagnetScreen.Tab.PICKUP));
+        hover("tip-2-pickup-mode", "foxstweaks.magnet.pickup.black", 0);
+        step(3, mc -> mc.setScreen(null));
+        onServer(5, p -> MagnetNetwork.openMagnetBlocker(p, post));
+        step(15, mc -> {
+            if (mc.screen instanceof MagnetBlockerScreen screen)
+                screen.devSimple();
+        });
+        hover("tip-3-own-magnet", null, 2);
+        hover("tip-4-mark", "foxstweaks.magnet_blocker.mark", 0);
+    }
+
+    /** Rests the cursor on the button with that label, or on the n-th button that has only an icon, then takes a shot. */
+    private static void hover(String shot, String labelKey, int icon) {
+        step(5, mc -> {
+            var buttons = mc.screen.children().stream()
+                    .filter(c -> c instanceof io.github.watdafawx.foxui.KitButton)
+                    .map(c -> (io.github.watdafawx.foxui.KitButton) c).toList();
+            var found = labelKey == null
+                    ? buttons.stream().filter(b -> b.getMessage().getString().isEmpty()).skip(icon).findFirst()
+                    : buttons.stream().filter(b -> b.getMessage().getString().strip()
+                            .equals(net.minecraft.client.resources.language.I18n.get(labelKey))).findFirst();
+            check(shot + ": button found", found.isPresent(), "none");
+            found.ifPresent(b -> TagBusCheck.mouseTo(mc, b.getX() + b.getWidth() * 0.6, b.getY() + b.getHeight() * 0.6));
+        });
+        step(10, mc -> shot(shot));
     }
 
     private static void hudSteps() {

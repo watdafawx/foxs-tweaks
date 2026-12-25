@@ -8,6 +8,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -38,13 +40,24 @@ public final class MagnetHold {
         return entity.getPersistentData().contains(PREVENT) && !held(entity);
     }
 
-    /** A query result without the held items and orbs; the same list when there are none. */
-    public static <T> List<T> free(List<T> found) {
+    /**
+     * What another mod's magnet gets to see of the items and orbs it found in {@code box}: none while the box is centred
+     * (on whoever holds the magnet) in a blocked area, so nothing is pulled from outside either; otherwise all but the
+     * held ones. The same list when nothing is taken out.
+     */
+    public static <T> List<T> free(Level world, AABB box, List<T> found) {
+        boolean inside = world instanceof ServerLevel level && ServerConfig.magnetBlocksOthers()
+                && MagnetZones.get(level.getServer()).blocksEveryone(level, box.getCenter());
+
         for (T t : found)
-            if (t instanceof Entity e && held(e))
-                return new java.util.ArrayList<>(found.stream().filter(o -> !(o instanceof Entity other && held(other))).toList());
+            if (hidden(t, inside))
+                return new java.util.ArrayList<>(found.stream().filter(o -> !hidden(o, inside)).toList());
 
         return found;
+    }
+
+    private static boolean hidden(Object o, boolean inside) {
+        return (o instanceof ItemEntity || o instanceof ExperienceOrb) && (inside || held((Entity) o));
     }
 
     // Before other join handlers: some magnets claim an item the moment it appears.

@@ -21,11 +21,12 @@ rules every change follows. Read that first.
   the player is inside, and ignores items inside.
 - **Other mods' magnets** (`MagnetHold`): items and XP orbs inside an active blocker or an everyone-zone get
   `PreventRemoteMovement` + `AllowMachineRemoteMovement` (checked on join and every 5 ticks, taken off again only where
-  our `FoxsMagnetHeld` mark is). Most magnets honour that tag; `mixin/OtherMagnetsMixin` filters the entity queries of
-  those that do not (Mekanism, Ender IO, Artifacts, Angel Ring, Reliquified Artifacts, plus XP for some), with
-  `require = 0`, so a mod update that renames a method fails silently: recheck with `javap`. It is item-based, so another
-  mod's magnet still pulls from outside the field when its owner stands inside, and "My own magnet works here" only
-  covers our magnet. Our magnet and collector treat only a tag without our mark as foreign (`MagnetHold.foreign`).
+  our `FoxsMagnetHeld` mark is). Most magnets honour that tag. `mixin/OtherMagnetsMixin` also wraps their entity query:
+  it returns no items while the query box's centre (the holder) is in a blocked area, and never a held one. Covered:
+  Simple Magnets, Draconic, Sophisticated, Actually Additions, Reliquary, Silent Gear, PneumaticCraft, Mekanism,
+  Ender IO, Artifacts, Angel Ring, Reliquified Artifacts. `require = 0`, so an update that renames a method fails
+  silently: recheck with `javap`. "My own magnet works here" only covers our magnet: the tag cannot name an exception.
+  Our magnet and collector treat only a tag without our mark as foreign (`MagnetHold.foreign`).
   Server config `magnetBlockerStopsOtherMods`.
 - **Tooltips:** a button's explanation is its label's lang key plus `.tip` (`client/Tips`; the blocker screen's `text()`
   applies the collector's wording). `MagnetCheck` lists buttons without one in its report.

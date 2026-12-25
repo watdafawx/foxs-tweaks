@@ -4,7 +4,8 @@
 
 - The Magnet Blocker (and no-go zones set to stop everyone) now stops other mods' magnets too: Simple Magnets,
   Draconic Evolution, Sophisticated, Actually Additions, Artifacts, Mekanism, Ender IO and others.
-  Belts and collector blocks can still move those items. Turn it off with "Blockers stop other mods' magnets" in the
+  Standing inside the area, those magnets pull nothing in from outside either. Belts and collector blocks can still
+  move those items. Turn it off with "Blockers stop other mods' magnets" in the
   server settings.
 - Every button on the Item Magnet, Magnet Blocker and Item Collector screens has a tooltip saying what it does.
 
