@@ -130,13 +130,34 @@ public class CollectorFilterScreen extends Screen implements KitScaled {
             Direction side = SIDES[i];
             BlockPos pos = back.blocker().at().pos().relative(side);
             boolean inventory = minecraft.level.getCapability(Capabilities.ItemHandler.BLOCK, pos, side.getOpposite()) != null;
-            var button = addRenderableWidget(new KitButton(this::theme, left + 10 + i * 54, top + 58, 52, 22,
-                    Component.empty(), b -> choose(side)));
+            var button = addRenderableWidget(new SideButton(left + 10 + i * 54, top + 58, side));
             // A modded inventory may only answer on the server, so anything with a block entity can be picked.
             button.active = inventory || minecraft.level.getBlockEntity(pos) != null;
             button.setSelected(chosen() == side);
             button.setTooltip(Tooltip.create(Component.empty().append(sideName(side)).append(": ")
                     .append(button.active ? blockName(side) : Component.translatable("foxstweaks.item_collector.side.none"))));
+        }
+    }
+
+    /** A neighbour's block beside the side's name, the pair centred; 20 tall, the height of the kit's button art. */
+    private class SideButton extends KitButton {
+        private final Direction side;
+
+        SideButton(int x, int y, Direction side) {
+            super(CollectorFilterScreen.this::theme, x, y, 52, 20, sideName(side), b -> choose(side));
+            this.side = side;
+        }
+
+        @Override
+        protected void renderLabel(GuiGraphics g, int color, int yOff) {
+            ItemStack block = neighbour(side);
+            int icon = block.isEmpty() ? 0 : 17;
+            int x = getX() + (width - icon - font.width(getMessage())) / 2;
+
+            if (icon > 0)
+                g.renderItem(block, x, getY() + 2 + yOff);
+
+            g.drawString(font, getMessage(), x + icon, getY() + (height - 7) / 2 + yOff, color, false);
         }
     }
 
@@ -167,8 +188,12 @@ public class CollectorFilterScreen extends Screen implements KitScaled {
 
         if (open == Tab.OUTPUT) {
             panel.init(left + 10, top + 98, () -> routing.rules(), r -> {
+                boolean added = r.size() > routing.rules().size();
                 routing = new Routing(r, routing.rest());
                 save();
+                // A new entry opens at once, ready for its side to be picked.
+                if (added)
+                    panel.open(r.size() - 1);
             }, FilterPanel.PRIORITY);
             panel.annotate(rule -> neighbour(rule.side().orElse(mounted())), rule -> {
                 Direction side = rule.side().orElse(mounted());
@@ -204,7 +229,8 @@ public class CollectorFilterScreen extends Screen implements KitScaled {
                     ? "foxstweaks.item_collector.output.entry" : "foxstweaks.item_collector.output.rest",
                     sideName(chosen()), blockName(chosen())), left + 10, top + 47, theme.text, false);
 
-        g.drawString(font, Component.translatable("foxstweaks.magnet.list_help"), left + 10,
+        g.drawString(font, Component.translatable(open == Tab.OUTPUT
+                ? "foxstweaks.item_collector.output.help" : "foxstweaks.magnet.list_help"), left + 10,
                 top + (open == Tab.OUTPUT ? 87 : 70), theme.muted, false);
         panel.drawSlots(g);
     }
@@ -212,12 +238,6 @@ public class CollectorFilterScreen extends Screen implements KitScaled {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.render(g, mouseX, mouseY, partialTick);
-
-        for (int i = 0; i < SIDES.length && open == Tab.OUTPUT; i++) {
-            int x = left + 10 + i * 54;
-            g.renderItem(neighbour(SIDES[i]), x + 3, top + 61);
-            g.drawString(font, sideName(SIDES[i]), x + 21, top + 65, theme.text, false);
-        }
 
         panel.render(g, font, mouseX, mouseY);
     }
@@ -273,6 +293,20 @@ public class CollectorFilterScreen extends Screen implements KitScaled {
         open = Tab.OUTPUT;
         panel.open(entry);
         choose(side);
+    }
+
+    /** For client/dev/MagnetCheck: types a line into the output list, then sends that entry to a side. */
+    public void devAddOutput(String typed, Direction side) {
+        var rules = new ArrayList<>(routing.rules());
+        rules.add(Rule.parse(typed));
+        routing = new Routing(List.copyOf(rules), routing.rest());
+        devOutputTab(rules.size() - 1, side);
+    }
+
+    /** For client/dev/MagnetCheck: the output list with nothing selected. */
+    public void devOutputList() {
+        panel.close();
+        rebuildWidgets();
     }
 
     /** For client/dev/MagnetCheck. */

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.154.5
+
+- Item Collector: fixed the striped side buttons and off-centre labels on the Output tab. A new output entry now opens by itself,
+  ready for its side to be picked.
+
 ## 1.154.4
 
 - Item Collector: a new Output tab sends items to any of the six neighbouring blocks, per filter entry, with a

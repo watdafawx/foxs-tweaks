@@ -697,6 +697,7 @@
   "foxstweaks.item_collector.collect.black": "Collect all but listed",
   "foxstweaks.item_collector.void.help": "Listed items are destroyed, beyond the number to keep",
   "foxstweaks.item_collector.back": "Back",
+  "foxstweaks.item_collector.output.help": "Add an item, #tag or @mod below, then pick its side above",
   "foxstweaks.filter.priority": "Priority",
   "foxstweaks.filter.priority.tip": "Higher goes first, negative last. What does not fit moves on to the next matching entry. Shift: 10 at a time.",
   "foxstweaks.item_collector.output": "Output",

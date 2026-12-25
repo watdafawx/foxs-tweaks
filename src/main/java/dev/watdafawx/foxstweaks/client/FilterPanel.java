@@ -246,8 +246,8 @@ public final class FilterPanel {
         Rule rule = Rule.parse(typed.getValue());
 
         if (rule != null) {
-            add(rule);
             typed.setValue("");
+            add(rule);
         }
     }
 

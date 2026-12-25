@@ -599,7 +599,17 @@ public final class MagnetCheck {
             if (mc.screen instanceof dev.watdafawx.foxstweaks.client.CollectorFilterScreen screen)
                 screen.devOutputTab(0, net.minecraft.core.Direction.EAST);
         });
-        step(10, mc -> shot("magnet-11c-collector-output"));
+        step(10, mc -> {
+            shot("magnet-11c-collector-output");
+            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.CollectorFilterScreen screen)
+                screen.devAddOutput("@minecraft", net.minecraft.core.Direction.DOWN);
+        });
+        step(10, mc -> {
+            shot("magnet-11d-output-mod-down");
+            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.CollectorFilterScreen screen)
+                screen.devOutputList();
+        });
+        step(10, mc -> shot("magnet-11e-output-list"));
         onServer(2, p -> check("collector: the output tab saves", collector(p).routing().rules().getFirst().side()
                 .equals(Optional.of(net.minecraft.core.Direction.EAST)), collector(p).routing().toString()));
         onServer(2, p -> check("collector: the filter screen saves",
