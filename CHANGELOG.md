@@ -7,9 +7,6 @@
   remove it.
   - "Text" switches back to the expression boxes, "Editor" opens the full editor. Expressions too complex for slots
     show as text.
-
-## 1.156.0
-
 - New: **Tag Card**, an AE2 upgrade card for import, export and storage buses, storage cells, portable cells and view
   cells. With it, scroll over a filter slot to pick which of the item's tags it stands for; right-click to exclude.
   A slot set to a tag shows each item the tag covers in turn.
