@@ -65,6 +65,7 @@ public final class TagCardCheck {
     private static boolean requested, finished;
     private static int tick, step, failures;
     private static BlockPos base;
+    private static final java.util.Set<String> ICONS = new java.util.LinkedHashSet<>();
 
     public static void install() {
         NeoForge.EVENT_BUS.addListener(TagCardCheck::onTick);
@@ -198,25 +199,41 @@ public final class TagCardCheck {
                 check("but still nothing untagged", !names(exportChest(level)).contains("diamond"), names(exportChest(level)));
             });
             shot(mc, "tagcard-picked");
-        } else if (t == 910)
+            ICONS.clear();
+            ICONS.add(ghost(mc));
+        } else if (t == 909) {
+            move(mc, 4, 4);
+        } else if (t == 930 || t == 950) {
+            ICONS.add(ghost(mc));
+            shot(mc, "tagcard-ghost-" + t);
+        } else if (t == 955) {
+            check("the ghost icon cycles through the tag", ICONS.size() > 1, String.valueOf(ICONS));
+            check("the slot itself keeps its item", configSlot(mc).getItem().is(Items.IRON_INGOT), "");
+            moveTo(mc, configSlot(mc));
+        } else if (t == 960)
             button(mc, 1);
-        else if (t == 920) {
+        else if (t == 970) {
             var pick = installed(mc).picks().get("minecraft:iron_ingot");
             check("right-click excludes", pick != null && pick.exclude() && pick.term().equals("c:ingots"), String.valueOf(pick));
             check("and leaves the slot filled", configSlot(mc).hasItem(), "");
             button(mc, 1);
-        } else if (t == 930)
+        } else if (t == 980)
             clickButton(mc, "foxstweaks.tagcard.any");
-        else if (t == 940) {
+        else if (t == 990) {
             check("any/all button", installed(mc).matchAll(), String.valueOf(installed(mc)));
             clickButton(mc, "foxstweaks.tagbus.button");
-        } else if (t == 960) {
+        } else if (t == 1010) {
             check("Editor button opens the card's editor", mc.screen instanceof TagBusEditorScreen, String.valueOf(mc.screen));
             mc.screen.onClose();
-        } else if (t == 970) {
+        } else if (t == 1020) {
             check("and Done returns to the bus", mc.screen instanceof AbstractContainerScreen<?>, String.valueOf(mc.screen));
             finish(mc);
         }
+    }
+
+    private static String ghost(Minecraft mc) {
+        var slot = configSlot(mc);
+        return dev.watdafawx.foxstweaks.client.TagGhostIcons.icon.apply(slot, slot.getItem()).getItem().toString();
     }
 
     private static Container exportChest(ServerLevel level) {

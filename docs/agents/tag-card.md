@@ -1,7 +1,8 @@
 # Tag Card
 
 Scope: `tagcard/*`, `tag/TagExpression`, `mixin/Ae2TagCard*`, `client/tagbus/TagCard{Slots,Target}`,
-`client/dev/TagCardCheck`. Split out of [AGENTS.md](../../AGENTS.md); read that first.
+`client/dev/TagCardCheck`,
+`client/TagGhostIcons`, `mixin/TagCardGhostIconMixin`. Split out of [AGENTS.md](../../AGENTS.md); read that first.
 
 ## What it is
 `foxstweaks:tag_card`, an AE2 upgrade card (registered only with AE2): the device filters by tag. Recipe: advanced
@@ -34,9 +35,11 @@ Not built: formation plane, level emitter, ME Interface. ExtendedAE's `ex_*` bus
 
 AE2 facts the screen code depends on: ghost slots return a **new stack on every `getItem()`** (compare by value).
 
-## Art
-`textures/item/tag_card.png` is an animated strip: AE2-style card, ingot / dust / block in real material colours,
-diagonal wipe between them (`.mcmeta` sets the timing).
+## Art and ghost icons
+`textures/item/tag_card.png`: AE2-style card with a grey `#`, static.
+A filter slot with a picked tag draws each matching item / fluid in turn (`mixin/TagCardGhostIconMixin` on
+`renderSlotContents` -> `client/TagGhostIcons`, filled in by `TagCardSlots`). The slot's real item and tooltip are
+unchanged.
 
 ## Dev check
 `build.bat runTagCardCheck` on rig (`run-tagcard/mods`: AE2, GuideME, Iris, Sodium 0.8.13 + shader pack). Writes

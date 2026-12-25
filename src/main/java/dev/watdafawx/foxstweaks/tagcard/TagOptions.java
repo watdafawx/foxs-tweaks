@@ -31,7 +31,7 @@ public final class TagOptions {
     }
 
     /** The same strings ExtendedAE's tag bus uses: every tag plus the id. Other kinds of key never match. */
-    static String[] inputs(AEKey key) {
+    public static String[] inputs(AEKey key) {
         if (!(key instanceof AEItemKey || key instanceof AEFluidKey))
             return new String[0];
 

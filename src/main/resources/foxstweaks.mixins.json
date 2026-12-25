@@ -138,6 +138,7 @@
     "StaticSpriteMipReleaseMixin",
     "TaczAttachmentTooltipMixin",
     "TaczBedrockCubeMixin",
+    "TagCardGhostIconMixin",
     "TerraformUndoKeyMixin",
     "TransmogInventoryMixin",
     "TrashSlotGuiHandlerMixin"

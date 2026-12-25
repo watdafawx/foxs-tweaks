@@ -1,22 +1,34 @@
 package dev.watdafawx.foxstweaks.client.tagbus;
 
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import appeng.api.stacks.AEFluidKey;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import appeng.menu.AEBaseMenu;
 import appeng.menu.SlotSemantics;
 import dev.watdafawx.foxstweaks.FoxsTweaksComponents;
+import dev.watdafawx.foxstweaks.client.TagGhostIcons;
+import dev.watdafawx.foxstweaks.tag.TagExpression;
 import dev.watdafawx.foxstweaks.tagcard.TagCardFilter;
 import dev.watdafawx.foxstweaks.tagcard.TagCardNetwork;
 import dev.watdafawx.foxstweaks.tagcard.TagCards;
 import dev.watdafawx.foxstweaks.tagcard.TagOptions;
 import net.minecraft.ChatFormatting;
+import net.minecraft.Util;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.neoforged.neoforge.event.TagsUpdatedEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
@@ -35,12 +47,45 @@ public final class TagCardSlots {
 
     public static void init() {
         TagBusClient.watchTicks();
+        TagGhostIcons.icon = TagCardSlots::ghostIcon;
         NeoForge.EVENT_BUS.addListener(TagCardSlots::onInit);
         NeoForge.EVENT_BUS.addListener(TagCardSlots::onFrame);
         NeoForge.EVENT_BUS.addListener(TagCardSlots::onRender);
         NeoForge.EVENT_BUS.addListener(TagCardSlots::onScroll);
         NeoForge.EVENT_BUS.addListener(TagCardSlots::onClick);
         NeoForge.EVENT_BUS.addListener(TagCardSlots::onTooltip);
+        NeoForge.EVENT_BUS.addListener((TagsUpdatedEvent e) -> ICONS.clear());
+    }
+
+    private static final long CYCLE_MS = 900;
+    private static final int MAX_ICONS = 256;
+    private static final Map<String, List<ItemStack>> ICONS = new HashMap<>();
+
+    /** A filter slot standing for a tag shows everything the tag covers, one after the other. */
+    private static ItemStack ghostIcon(Slot slot, ItemStack stack) {
+        if (stack.isEmpty() || !(Minecraft.getInstance().screen instanceof AbstractContainerScreen<?> screen)
+                || !(screen.getMenu() instanceof AEBaseMenu menu) || !menu.getSlots(SlotSemantics.CONFIG).contains(slot))
+            return stack;
+
+        var card = TagCards.cardSlot(menu);
+        var pick = card == null ? null : filter(card).picks().get(key(slot).getId().toString());
+
+        if (pick == null || pick.term().isEmpty())
+            return stack;
+
+        boolean fluid = key(slot) instanceof AEFluidKey;
+        var icons = ICONS.computeIfAbsent((fluid ? "fluid " : "item ") + pick.term(), k -> matching(pick.term(), fluid));
+        return icons.isEmpty() ? stack : icons.get((int) (Util.getMillis() / CYCLE_MS % icons.size()));
+    }
+
+    private static List<ItemStack> matching(String term, boolean fluid) {
+        var expression = TagExpression.parse(TagExpression.storable(term));
+        var keys = fluid ? BuiltInRegistries.FLUID.stream()
+                .filter(f -> f.isSource(f.defaultFluidState())).map(f -> (AEKey) AEFluidKey.of(f))
+                : BuiltInRegistries.ITEM.stream().filter(i -> i != Items.AIR).map(i -> (AEKey) AEItemKey.of(i));
+
+        return keys.filter(k -> expression.eval(TagOptions.inputs(k)) == 1).limit(MAX_ICONS)
+                .map(k -> k instanceof AEItemKey item ? item.toStack() : GenericStack.wrapInItemStack(k, 1)).toList();
     }
 
     private static TagCardFilter filter(Slot card) {
@@ -116,7 +161,7 @@ public final class TagCardSlots {
 
         // Compared by value: AE2's ghost slots build a new stack on every read.
         if (card == null || screen.getSlotUnderMouse() == null
-                || !net.minecraft.world.item.ItemStack.matches(screen.getSlotUnderMouse().getItem(), event.getItemStack()))
+                || !ItemStack.matches(screen.getSlotUnderMouse().getItem(), event.getItemStack()))
             return;
 
         var key = hovered(screen);

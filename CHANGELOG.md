@@ -4,6 +4,7 @@
 
 - New: **Tag Card**, an AE2 upgrade card for import, export and storage buses, storage cells, portable cells and view
   cells. With it, scroll over a filter slot to pick which of the item's tags it stands for; right-click to exclude.
+  A slot set to a tag shows each item the tag covers in turn.
   Right-click the card in hand (or the device's Editor button) for full include / exclude expressions.
   Recipe: advanced card + paper + string.
 
