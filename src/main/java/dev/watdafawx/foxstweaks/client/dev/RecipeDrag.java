@@ -1,0 +1,94 @@
+package dev.watdafawx.foxstweaks.client.dev;
+
+import org.lwjgl.glfw.GLFW;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.fml.ModList;
+
+/**
+ * A real drag out of JEI's or EMI's item list, for the checks: press on an item in the list, move over several ticks,
+ * release on the target. The viewer's own mouse handling does the rest; only its classes are asked what is under the
+ * cursor. Call {@link #tick} once a tick until it returns true.
+ */
+final class RecipeDrag {
+    private static final int MOVES = 8;
+    private static int phase;
+    private static double[] from;
+    /** The id of the item dragged; null when the list offered none. */
+    static String item;
+
+    private RecipeDrag() {
+    }
+
+    static String viewer() {
+        return ModList.get().isLoaded("emi") ? "emi" : ModList.get().isLoaded("jei") ? "jei" : null;
+    }
+
+    static void reset() {
+        phase = 0;
+        from = null;
+        item = null;
+    }
+
+    static boolean tick(Minecraft mc, double x, double y) {
+        if (!(mc.screen instanceof AbstractContainerScreen<?> screen))
+            return false;
+
+        if (phase == 0) {
+            // Right of the GUI, where both viewers keep their list; skip what the last drag took.
+            for (int sy = 30; sy < screen.height - 30 && from == null; sy += 9)
+                for (int sx = screen.getGuiLeft() + screen.getXSize() + 24; sx < screen.width - 8 && from == null; sx += 9) {
+                    TagBusCheck.mouseTo(mc, sx, sy);
+                    var under = viewer().equals("emi") ? Emi.under(sx, sy) : Jei.under();
+
+                    if (under != null && !under.isEmpty()) {
+                        from = new double[] {sx, sy};
+                        item = BuiltInRegistries.ITEM.getKey(under.getItem()).toString();
+                    }
+                }
+
+            // The list can take a while to appear: keep looking.
+            if (from != null)
+                phase = 1;
+        } else if (phase == 1) {
+            // Minecraft only turns moves into drags while its window counts as active.
+            mc.setWindowActive(true);
+            TagBusCheck.mouseTo(mc, from[0], from[1]);
+            TagBusCheck.mouseButton(mc, GLFW.GLFW_PRESS);
+            phase = 2;
+        } else if (phase < 2 + MOVES) {
+            double t = (phase - 1) / (double) MOVES;
+            TagBusCheck.mouseMove(mc, from[0] + (x - from[0]) * t, from[1] + (y - from[1]) * t);
+            phase++;
+        } else {
+            TagBusCheck.info("drag release: " + viewer() + " " + item + ", window active " + mc.isWindowActive()
+                    + (viewer().equals("emi") ? ", draggedStack " + dev.emi.emi.screen.EmiScreenManager.draggedStack : ""));
+            TagBusCheck.mouseButton(mc, GLFW.GLFW_RELEASE);
+            return true;
+        }
+
+        return false;
+    }
+
+    private static final class Jei {
+        static ItemStack under() {
+            var runtime = dev.watdafawx.foxstweaks.client.compat.TagBusJeiPlugin.runtime();
+            return runtime == null ? null : runtime.getIngredientListOverlay()
+                    .getIngredientUnderMouse(mezz.jei.api.constants.VanillaTypes.ITEM_STACK);
+        }
+    }
+
+    private static final class Emi {
+        static ItemStack under(int x, int y) {
+            var hovered = dev.emi.emi.screen.EmiScreenManager.getHoveredStack(x, y, false);
+
+            if (hovered == null || hovered.isEmpty() || hovered.getStack().getEmiStacks().isEmpty())
+                return null;
+
+            return hovered.getStack().getEmiStacks().get(0).getItemStack();
+        }
+    }
+}

@@ -778,6 +778,13 @@ neoForge {
             systemProperty 'foxstweaks.tagCardCheck', 'true'
         }
 
+        // The same check with EMI instead of JEI: run-tagcard-emi/mods has AE2, GuideME and EMI.
+        tagCardEmiCheck {
+            client()
+            gameDirectory = file('run-tagcard-emi')
+            systemProperty 'foxstweaks.tagCardCheck', 'true'
+        }
+
         tagBusCheck {
             client()
             gameDirectory = file('run-ae')

@@ -63,7 +63,7 @@ public final class TagCardCheck {
     private static final List<String> REPORT = new ArrayList<>();
     private static final Item[] MIXED = {Items.IRON_INGOT, Items.GOLD_INGOT, Items.NETHERITE_INGOT, Items.DIAMOND, Items.DIRT};
     private static boolean requested, finished;
-    private static int tick, step, failures;
+    private static int tick, step, failures, dragged;
     private static BlockPos base;
     private static final java.util.Set<String> ICONS = new java.util.LinkedHashSet<>();
 
@@ -227,8 +227,34 @@ public final class TagCardCheck {
             mc.screen.onClose();
         } else if (t == 1020) {
             check("and Done returns to the bus", mc.screen instanceof AbstractContainerScreen<?>, String.valueOf(mc.screen));
+
+            if (RecipeDrag.viewer() == null)
+                finish(mc);
+
+            RecipeDrag.reset();
+        } else if (t > 1040 && dragged == 0) {
+            var slot = configSlot(mc, 1);
+            var screen = (AbstractContainerScreen<?>) mc.screen;
+
+            if (RecipeDrag.tick(mc, screen.getGuiLeft() + slot.x + 8, screen.getGuiTop() + slot.y + 8))
+                dragged = t;
+            else if (t > 1300) {
+                check("the recipe viewer offers an item to drag", RecipeDrag.item != null, "");
+                finish(mc);
+            }
+        } else if (dragged > 0 && t == dragged + 20) {
+            var held = configSlot(mc, 1).getItem();
+            var id = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(held.getItem()).toString();
+            check("real " + RecipeDrag.viewer() + " drag fills an AE2 filter slot with the card in",
+                    !held.isEmpty() && id.equals(RecipeDrag.item), RecipeDrag.item + " vs " + id);
+            shot(mc, "tagcard-drag");
+            server(mc, (level, player) -> {
+                var key = ((appeng.helpers.IConfigInvHost) exportBus(level)).getConfig().getKey(1);
+                check("and the server's bus has it", key != null && key.getId().toString().equals(RecipeDrag.item),
+                        String.valueOf(key));
+            });
+        } else if (dragged > 0 && t == dragged + 40)
             finish(mc);
-        }
     }
 
     private static String ghost(Minecraft mc) {
@@ -262,8 +288,12 @@ public final class TagCardCheck {
     }
 
     private static net.minecraft.world.inventory.Slot configSlot(Minecraft mc) {
+        return configSlot(mc, 0);
+    }
+
+    private static net.minecraft.world.inventory.Slot configSlot(Minecraft mc, int index) {
         var menu = (appeng.menu.AEBaseMenu) ((AbstractContainerScreen<?>) mc.screen).getMenu();
-        return menu.getSlots(appeng.menu.SlotSemantics.CONFIG).get(0);
+        return menu.getSlots(appeng.menu.SlotSemantics.CONFIG).get(index);
     }
 
     private static TagCardFilter installed(Minecraft mc) {

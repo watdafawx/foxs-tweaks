@@ -30,6 +30,7 @@ public final class TagBusClient {
 
     public static void init() {
         NeoForge.EVENT_BUS.addListener(TagBusClient::onInit);
+        TagBusSimple.init();
         watchTicks();
     }
 

@@ -1,7 +1,7 @@
 # Tag bus editor (ExtendedAE)
 
 Scope: `client/tagbus/*`, `mixin/ExtendedAeTagBusScreenMixin`, `client/compat/TagBus{Jei,Emi}Plugin`,
-`client/dev/TagBusCheck`. Split out of [AGENTS.md](../../AGENTS.md), which holds the rules every change follows
+`client/dev/{TagBusCheck,RecipeDrag}`. Split out of [AGENTS.md](../../AGENTS.md), which holds the rules every change follows
 (optional dependencies, builds, rig). Read that first.
 
 ### What it is
@@ -10,6 +10,19 @@ An *Editor* button on ExtendedAE's Tag Storage Bus and Tag Export Bus screens op
 filter expressions (whitelist, blacklist). Client-side only; toggle `tagBusEditor` (integrations section). Written
 against ExtendedAE 2.2.44 (`curse.maven:extendedae-892005:9884657`, compile only, plus Glodium for its widget's
 superclass).
+
+### Simple slot view (`TagBusSimple`)
+
+The default look of both bus screens: 18 include and 9 exclude slots drawn over ExtendedAE's two boxes, which are only
+hidden (`visible = false`, focus cleared, re-applied every frame). The data stays the two expression strings, so there is
+no server side: slots read a flat `a | b | c` list and write one back through `foxstweaks$setFilter`. Anything else
+(`&`, `!`, brackets, problems, too many terms) shows the text boxes and greys out the toggle. The Text / Slots toggle
+sits at GUI (134, 115), right of "Inventory" (the title row is full); the choice lasts for the session.
+Drawing is `ContainerScreenEvent.Render.Foreground` (above AE2's labels, below tooltips); clicks and the wheel are
+cancelled over the whole panel, or `GuiTagStorageBus.mouseClicked` would clear a hidden box on right-click.
+JEI (ghost handler registered by class name) and EMI (generic drag-drop handler) drop onto `TagBusSimple.targets`.
+The option list and cycling icon are shared with the Tag Card (`TagPickUi`). Gated by `tagBusEditor` like the Editor.
+`SOURCES` remembers which item a term came from; after a restart the first item the term covers stands in.
 
 ### How it reaches ExtendedAE (and nothing else does)
 
@@ -83,6 +96,10 @@ blacklist; scales 2/3/4 on 1920x1080 without overlapping regions; Done writes th
 after the menu closes (b); reopening shows the edit (c); export bus (d); blacklist (e); a real JEI drag onto the
 editor; the picker offers block tags for a block item and the real `TagPriorityList` (reflection) lists the item for
 every option; no stale footer status under the picker.
+
+It then checks the slot view (`20`-`24` shots): complex expression stays text, click removes, cursor drop, wheel,
+right-click, a real JEI/EMI drag onto a slot (`RecipeDrag`), Text / Slots, and the server part after closing.
+These runs need Iris, Sodium 0.8.13, the shader pack and its config in the run dir too.
 
 **EMI run:** `build.bat runTagBusEmiCheck` (game dir `run-ae-emi/`): the same check with `emi-1.1.24+1.21.1+neoforge.jar`
 (needs only NeoForge) instead of JEI (never both). It does a real EMI drag: press on an index stack, move events

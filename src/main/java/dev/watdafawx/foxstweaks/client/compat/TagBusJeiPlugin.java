@@ -3,6 +3,9 @@ package dev.watdafawx.foxstweaks.client.compat;
 import java.util.List;
 
 import dev.watdafawx.foxstweaks.client.tagbus.TagBusEditorScreen;
+import dev.watdafawx.foxstweaks.client.tagbus.TagBusSimple;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.neoforged.fml.ModList;
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.JeiPlugin;
 import mezz.jei.api.gui.handlers.IGhostIngredientHandler;
@@ -49,6 +52,50 @@ public final class TagBusJeiPlugin implements IModPlugin {
     public void registerGuiHandlers(IGuiHandlerRegistration registration) {
         registration.addGuiScreenHandler(TagBusEditorScreen.class, TagBusJeiPlugin::properties);
         registration.addGhostIngredientHandler(TagBusEditorScreen.class, new Ghost());
+
+        // The tag bus screens themselves, by name: their simple slots take drops too.
+        if (ModList.get().isLoaded("extendedae"))
+            for (var name : List.of("GuiTagStorageBus", "GuiTagExportBus"))
+                registerSimple(registration, "com.glodblock.github.extendedae.client.gui." + name);
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static void registerSimple(IGuiHandlerRegistration registration, String screen) {
+        try {
+            registration.addGhostIngredientHandler((Class) Class.forName(screen), new SimpleGhost());
+        } catch (ClassNotFoundException e) {
+            // Another ExtendedAE version: no drops from JEI, the slots still take items from the cursor.
+        }
+    }
+
+    private static final class SimpleGhost implements IGhostIngredientHandler<AbstractContainerScreen<?>> {
+        @Override
+        public <I> List<Target<I>> getTargetsTyped(AbstractContainerScreen<?> screen, ITypedIngredient<I> ingredient,
+                boolean doStart) {
+            Object o = ingredient.getIngredient();
+
+            if (!(o instanceof ItemStack) && !(o instanceof FluidStack))
+                return List.of();
+
+            return TagBusSimple.targets(screen).stream().<Target<I>>map(target -> new Target<I>() {
+                @Override
+                public Rect2i getArea() {
+                    return target.area();
+                }
+
+                @Override
+                public void accept(I dropped) {
+                    if (dropped instanceof ItemStack s)
+                        TagBusSimple.drop(screen, target.exclude(), s);
+                    else if (dropped instanceof FluidStack f)
+                        TagBusSimple.drop(screen, target.exclude(), f.getFluid());
+                }
+            }).toList();
+        }
+
+        @Override
+        public void onComplete() {
+        }
     }
 
     private static IGuiProperties properties(TagBusEditorScreen screen) {

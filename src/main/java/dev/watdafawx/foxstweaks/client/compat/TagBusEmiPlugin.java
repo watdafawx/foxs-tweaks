@@ -16,6 +16,8 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import dev.watdafawx.foxstweaks.client.tagbus.TagBusEditorScreen;
+import dev.watdafawx.foxstweaks.client.tagbus.TagBusSimple;
+import net.neoforged.fml.ModList;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -129,6 +131,27 @@ public final class TagBusEmiPlugin implements EmiPlugin {
             return new Bounds(b[0], b[1], b[2], b[3]);
         });
         registry.addDragDropHandler(TagBusEditorScreen.class, new Drop());
+
+        // The simple slots on the tag bus screens.
+        if (ModList.get().isLoaded("extendedae"))
+            registry.addGenericDragDropHandler((screen, ingredient, x, y) -> {
+                if (!(screen instanceof AbstractContainerScreen<?> bus) || ingredient.getEmiStacks().isEmpty())
+                    return false;
+
+                var stack = ingredient.getEmiStacks().get(0);
+
+                for (var target : TagBusSimple.targets(bus))
+                    if (target.area().contains(x, y)) {
+                        if (stack.getKey() instanceof Fluid fluid)
+                            TagBusSimple.drop(bus, target.exclude(), fluid);
+                        else if (!stack.getItemStack().isEmpty())
+                            TagBusSimple.drop(bus, target.exclude(), stack.getItemStack());
+
+                        return true;
+                    }
+
+                return false;
+            });
     }
 
     private static final class Drop implements dev.emi.emi.api.EmiDragDropHandler<TagBusEditorScreen> {

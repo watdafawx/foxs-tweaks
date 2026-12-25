@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.157.0
+
+- The Tag Storage Bus and Tag Export Bus (ExtendedAE) have a simple slot view: drop an item from your inventory, JEI or
+  EMI, scroll to pick which of its tags it stands for, right-click to move it between include and exclude, click to
+  remove it.
+  - "Text" switches back to the expression boxes, "Editor" opens the full editor. Expressions too complex for slots
+    show as text.
+
 ## 1.156.0
 
 - New: **Tag Card**, an AE2 upgrade card for import, export and storage buses, storage cells, portable cells and view

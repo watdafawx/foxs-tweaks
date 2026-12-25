@@ -41,7 +41,14 @@ A filter slot with a picked tag draws each matching item / fluid in turn (`mixin
 `renderSlotContents` -> `client/TagGhostIcons`, filled in by `TagCardSlots`). The slot's real item and tooltip are
 unchanged.
 
+## JEI / EMI drags
+
+Dragging from the list onto an AE2 filter slot is not ours: EMI works with AE2 alone, JEI needs AE2 JEI Integration.
+The card leaves it as it is.
+
 ## Dev check
 `build.bat runTagCardCheck` on rig (`run-tagcard/mods`: AE2, GuideME, Iris, Sodium 0.8.13 + shader pack). Writes
 `run-tagcard/foxstweaks-tagcard-check.txt`: the three buses, cells, view cell, both editors, wheel / right-click /
 Any-All with real input. Not covered: fluid slots, the cell workbench screen.
+`build.bat runTagCardEmiCheck` (`run-tagcard-emi/mods`: the same with EMI) repeats it with EMI. With EMI, or JEI plus
+`ae2jeiintegration` in `run-tagcard/mods`, both end with a real drag onto a filter slot.

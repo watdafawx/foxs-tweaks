@@ -453,6 +453,158 @@ public final class TagBusCheck {
             check("(d) export server part whitelist", E1.equals(serverFilter(chestB.above(), true)), serverFilter(chestB.above(), true));
             check("(d) export server part blacklist untouched", "".equals(serverFilter(chestB.above(), false)), serverFilter(chestB.above(), false));
         });
+
+        simple(mc);
+    }
+
+    /** The slot view: what it shows, what each click and the wheel write, and a real drag from JEI or EMI. */
+    private static void simple(Minecraft mc) {
+        step("open storage bus again", 0, () -> openBus(mc, chestA.above()));
+        until("storage bus again", 100, () -> mc.screen instanceof TagBusScreenAccess);
+        step("complex stays text", 10, () -> {
+            check("(s) an expression with & and ! keeps the text boxes", boxes(mc, true), "boxes hidden");
+            shot(mc, "20-simple-complex");
+            key(mc, GLFW.GLFW_KEY_ESCAPE, 0);
+        });
+        until("storage bus closed", 40, () -> mc.screen == null);
+        step("open export bus again", 0, () -> openBus(mc, chestB.above()));
+        until("export bus again", 100, () -> mc.screen instanceof TagBusScreenAccess);
+        step("slot view", 10, () -> {
+            check("(s) a plain list shows as slots", boxes(mc, false), "boxes still shown");
+            mouseTo(mc, slotX(mc, 0), slotY(mc, false));
+        });
+        step("slot tooltip shot", 5, () -> {
+            shot(mc, "21-simple-slots");
+            mouseMove(mc, 4, 4);
+        });
+        step("slots without a tooltip", 5, () -> shot(mc, "21b-simple-plain"));
+        step("remove all three", 5, () -> {
+            // Three terms: click each away from the front.
+            for (int i = 0; i < 3; i++)
+                click(mc, slotX(mc, 0), slotY(mc, false));
+        });
+        step("removed", 10, () -> {
+            check("(s) clicking removes terms", "".equals(filter(mc, true)), filter(mc, true));
+            int[] at = inventory(mc, Items.IRON_INGOT);
+            click(mc, at[0], at[1]);
+        });
+        step("drop from cursor", 5, () -> click(mc, slotX(mc, 0), slotY(mc, false)));
+        step("dropped", 10, () -> {
+            check("(s) an item from the cursor becomes its id", "minecraft:iron_ingot".equals(filter(mc, true)), filter(mc, true));
+            check("(s) and stays on the cursor", mc.player.containerMenu.getCarried().is(Items.IRON_INGOT), "");
+            int[] at = inventory(mc, Items.AIR);
+            click(mc, at[0], at[1]);
+        });
+        step("wheel", 10, () -> {
+            mouseTo(mc, slotX(mc, 0), slotY(mc, false));
+            wheel(mc, -1);
+        });
+        step("wheeled", 10, () -> {
+            var text = filter(mc, true);
+            check("(s) the wheel picks a tag", text.startsWith("c:"), text);
+            shot(mc, "22-simple-picked");
+        });
+        step("right click", 5, () -> {
+            mouseTo(mc, slotX(mc, 0), slotY(mc, false));
+            mouseButton(mc, 1, GLFW.GLFW_PRESS);
+            mouseButton(mc, 1, GLFW.GLFW_RELEASE);
+        });
+        step("excluded", 10, () -> {
+            check("(s) right-click moves it to exclude", "".equals(filter(mc, true)) && filter(mc, false).startsWith("c:"),
+                    filter(mc, true) + " / " + filter(mc, false));
+            click(mc, slotX(mc, 0), slotY(mc, true));
+        });
+        step("cleared", 10, () -> check("(s) both empty again", "".equals(filter(mc, true)) && "".equals(filter(mc, false)),
+                filter(mc, true) + " / " + filter(mc, false)));
+
+        if (RecipeDrag.viewer() != null) {
+            step("viewer drag setup", 0, RecipeDrag::reset);
+            STEPS.add(new Step("viewer drag", 10, 200, () -> RecipeDrag.tick(mc, slotX(mc, 0), slotY(mc, false))));
+            step("viewer drop result", 5, () -> {
+                check("(s " + RecipeDrag.viewer() + ") a real drag onto a slot adds the item",
+                        RecipeDrag.item != null && RecipeDrag.item.replace('-', '.').equals(filter(mc, true)),
+                        RecipeDrag.item + " vs " + filter(mc, true));
+                shot(mc, "23-simple-viewer-drop");
+            });
+        }
+
+        step("text button", 5, () -> clickToggle(mc));
+        step("text view", 10, () -> {
+            check("(s) Text brings the boxes back", boxes(mc, true), "boxes hidden");
+            shot(mc, "24-simple-text");
+            clickToggle(mc);
+        });
+        step("slots view", 10, () -> {
+            check("(s) Slots hides them again", boxes(mc, false), "boxes shown");
+            key(mc, GLFW.GLFW_KEY_ESCAPE, 0);
+        });
+        until("closed", 40, () -> mc.screen == null);
+        // ExtendedAE writes the part when the screen closes.
+        step("server has the slots' value", 10, () -> {
+            var expected = RecipeDrag.item == null ? "" : RecipeDrag.item.replace('-', '.');
+            check("(s) the server part has what the slots wrote", expected.equals(serverFilter(chestB.above(), true)),
+                    serverFilter(chestB.above(), true) + " vs " + expected);
+        });
+    }
+
+    private static boolean boxes(Minecraft mc, boolean visible) {
+        var boxes = mc.screen.children().stream().filter(c -> c.getClass().getSimpleName().equals("MultilineTextFieldWidget"))
+                .map(c -> (AbstractWidget) c).toList();
+        return !boxes.isEmpty() && boxes.stream().allMatch(b -> b.visible == visible);
+    }
+
+    private static String filter(Minecraft mc, boolean white) {
+        return ((TagBusScreenAccess) mc.screen).foxstweaks$filter(white);
+    }
+
+    private static double slotX(Minecraft mc, int column) {
+        return ((AbstractContainerScreen<?>) mc.screen).getGuiLeft() + 16 + column * 18;
+    }
+
+    private static double slotY(Minecraft mc, boolean exclude) {
+        return ((AbstractContainerScreen<?>) mc.screen).getGuiTop() + (exclude ? 94 : 44);
+    }
+
+    private static int[] inventory(Minecraft mc, net.minecraft.world.item.Item item) {
+        var screen = (AbstractContainerScreen<?>) mc.screen;
+
+        for (var slot : screen.getMenu().slots)
+            if (slot.container == mc.player.getInventory() && (item == Items.AIR ? !slot.hasItem() : slot.getItem().is(item)))
+                return new int[] {screen.getGuiLeft() + slot.x + 8, screen.getGuiTop() + slot.y + 8};
+
+        check("inventory has " + item, false, "");
+        return new int[] {0, 0};
+    }
+
+    private static void clickToggle(Minecraft mc) {
+        for (var child : mc.screen.children())
+            if (child instanceof AbstractWidget w && w.visible && (w.getMessage().getString().equals(I18n.get("foxstweaks.tagbus.simple.text"))
+                    || w.getMessage().getString().equals(I18n.get("foxstweaks.tagbus.simple.slots")))) {
+                click(mc, w.getX() + w.getWidth() / 2.0, w.getY() + w.getHeight() / 2.0);
+                return;
+            }
+
+        check("(s) Text/Slots button found", false, "");
+    }
+
+    private static void wheel(Minecraft mc, double delta) {
+        try {
+            Method m = MouseHandler.class.getDeclaredMethod("onScroll", long.class, double.class, double.class);
+            m.setAccessible(true);
+            m.invoke(mc.mouseHandler, mc.getWindow().getWindow(), 0.0, delta);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    static void mouseButton(Minecraft mc, int button, int action) {
+        try {
+            Method m = MouseHandler.class.getDeclaredMethod("onPress", long.class, int.class, int.class, int.class);
+            m.setAccessible(true);
+            m.invoke(mc.mouseHandler, mc.getWindow().getWindow(), button, action, 0);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** Opens the editor at a fixed GUI scale on a 1920x1080 window, screenshots it and checks no regions overlap. */
@@ -873,6 +1025,7 @@ public final class TagBusCheck {
                 if (from == null)
                     return;
 
+                mc.setWindowActive(true);
                 mouseTo(mc, from[0], from[1]);
                 mouseButton(mc, GLFW.GLFW_PRESS);
                 info("EMI after press: pressedStack=" + pressed() + " hovered=" + dev.emi.emi.screen.EmiScreenManager.getHoveredStack((int) from[0], (int) from[1], false).getStack());
