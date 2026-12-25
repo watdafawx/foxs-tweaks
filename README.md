@@ -27,10 +27,11 @@ A bundle of handy extras for **modded Minecraft 1.21.1 (NeoForge)**: decorations
 
 | Build and decorate | AE2 storage | Gear | World and tools |
 | --- | --- | --- | --- |
-| [Holograms](#holograms) | [ME Variant Crafter](#me-variant-crafter-ae2) | [Apotheosis](#apotheosis-gear) | [Second Overworld](#second-overworld) |
-| [Biome Wand](#biome-changer-wand) | [Tag Bus Editor](#tag-bus-editor-extendedae) | [Relics](#relics) | [Mob & Chunk Loader](#mob--chunk-loader) |
-| [Terrain Flattener](#terrain-flattener) | | [Enchanting Infuser](#enchanting-infuser) | [Data Workbench](#data-workbench) |
-| [Large Toolbox](#large-toolbox-create) | | [Attribute Dial](#attribute-dial) | [Lag and FPS tools](#lag-and-fps-tools) |
+| [Holograms](#holograms) | [Tag Pattern](#tag-pattern-ae2) | [Item Magnet](#item-magnet) | [Second Overworld](#second-overworld) |
+| [Biome Wand](#biome-changer-wand) | [Tag Card](#tag-card-ae2) | [Apotheosis](#apotheosis-gear) | [Mob & Chunk Loader](#mob--chunk-loader) |
+| [Terrain Flattener](#terrain-flattener) | [Tag Bus Editor](#tag-bus-editor-extendedae) | [Relics](#relics) | [Spawn Ward & Rain Shield](#spawn-ward-and-rain-shield) |
+| [Large Toolbox](#large-toolbox-create) | [ME Variant Crafter](#me-variant-crafter-ae2) | [Enchanting Infuser](#enchanting-infuser) | [Data Workbench](#data-workbench) |
+| | | [Attribute Dial](#attribute-dial) | [Lag and FPS tools](#lag-and-fps-tools) |
 
 Plus [lots of small extras](#small-extras-and-fixes).
 
@@ -94,6 +95,32 @@ Flatten ground for a base without digging it by hand. It tries not to touch your
 
 ---
 
+## Tag Pattern (AE2)
+
+**One pattern instead of dozens.** "Any log becomes its stripped log", or "8 cables + any dye", takes a single slot in your pattern provider. Every result still shows up in the terminal on its own, and the craft uses the exact item you asked for.
+
+1. In the **Pattern Encoding Terminal**, set up one example (crafting or processing).
+2. Press the small **#** button. (Or right-click a pattern you already have.)
+3. Check the list, untick anything you don't want, then **Save**.
+
+To change what varies, click an ingredient at the top and scroll its tag.
+
+| The button | One pattern, 16 colours |
+| --- | --- |
+| ![The # button in the encoding terminal](docs/screenshots/tag-pattern-terminal.png) | ![Tag Pattern editor](docs/screenshots/tag-pattern-editor.png) |
+
+Works in AE2 and AdvancedAE pattern providers and the ExtendedAE Assembler Matrix. One ingredient can vary per pattern; stonecutting and smithing patterns aren't covered.
+
+## Tag Card (AE2)
+
+An upgrade card that makes a bus or storage cell **filter by tag**: "all ingots" instead of one slot per ingot.
+
+1. Craft it (Advanced Card + paper + string) and put it in an import, export or storage bus, a cell or a view cell.
+2. Put an item in a filter slot and **scroll the mouse wheel** over it to pick one of its tags.
+3. **Right-click** a slot to exclude it instead. **Editor** is there for more complicated rules.
+
+![Picking a tag with the wheel](docs/screenshots/tag-card.png)
+
 ## ME Variant Crafter (AE2)
 
 Lets your AE2 system craft **every decorative version of a block**, without making any patterns.
@@ -113,9 +140,13 @@ Lets your AE2 system craft **every decorative version of a block**, without maki
 
 ## Tag Bus Editor (ExtendedAE)
 
-The Tag Storage Bus and Tag Export Bus get an **Editor** button. It opens a big, easy screen: pick items instead of typing tag names, and see exactly what the bus will accept.
+The Tag Storage Bus and Tag Export Bus show **simple slots** instead of a text box: drop an item in (from your inventory, JEI or EMI) and scroll to pick its tag. **Text** switches back to typing.
 
-![Tag bus editor](docs/screenshots/tag-bus-editor.png)
+For anything complicated, the **Editor** button opens a big screen: pick items instead of typing tag names, and see exactly what the bus will accept.
+
+| Simple slots | Editor |
+| --- | --- |
+| ![Tag bus slot view](docs/screenshots/tag-bus-slots.png) | ![Tag bus editor](docs/screenshots/tag-bus-editor.png) |
 
 ---
 
@@ -129,6 +160,22 @@ Like Create's Toolbox, but with **16 compartments** instead of 8. Comes in all 1
 ![Inside the Large Toolbox](docs/screenshots/large-toolbox.png)
 
 ---
+
+## Item Magnet
+
+Pulls dropped items (and XP) to you. Wear it in the **charm** slot with Curios, or just carry it.
+
+- **Right-click** for the menu, **Sneak + right-click** to turn it on or off.
+- **Filter** what it picks up, **destroy** junk automatically, or send pickups straight to **AE2**.
+- **No-go zones** so it leaves your farms alone.
+- **Magnet Blocker:** a block that stops magnets in an area you choose, other mods' magnets too.
+- **Item Collector:** a block that fills the chest it sits on.
+
+![Item Magnet menu](docs/screenshots/item-magnet.png)
+
+| Magnet Blocker | Item Collector |
+| --- | --- |
+| ![Magnet Blocker area](docs/screenshots/magnet-blocker.png) | ![Item Collector](docs/screenshots/item-collector.png) |
 
 ## Apotheosis gear
 
@@ -177,6 +224,19 @@ Place it, **right-click** to turn it on or change the size, **sneak + left-click
 
 ---
 
+## Spawn Ward and Rain Shield
+
+Two blocks that protect **a box you choose**. Right-click one, set the corners (type them, pick them in the world, or select chunks on a map), and press **Apply**.
+
+- **Spawn Ward** (needs TorchMaster): a Mega Torch, a Dread Lamp or both, for when their fixed radius is wrong.
+- **Rain Shield:** no rain or snow inside the box, and no lightning if you like. Needs no other mod.
+
+| Spawn Ward | Rain Shield |
+| --- | --- |
+| ![Spawn Ward screen](docs/screenshots/spawn-ward.png) | ![Rain Shield screen](docs/screenshots/rain-shield.png) |
+
+---
+
 ## Data Workbench
 
 For pack owners and admins: change the game's data **without writing files by hand**.
@@ -211,8 +271,6 @@ Set the **Open Data Workbench** key (or type `/foxstweaks workbench`). Look up a
 - **EMI** uses less memory, and its `+` button works with Sophisticated Backpacks.
 - **Ars Nouveau** gets source from Botany Pots, spawners and mob simulations.
 - **TorchMaster:** the Mega Torch and Dread Lamp now stop Book of Dragons dragons from spawning.
-- **Rain Shield:** a block that stops rain and snow from falling, showing or soaking anything inside a box you pick (and, if you choose, lightning too), with the area drawn in the world. Same screen as the Spawn Ward.
-- **TorchMaster:** a Spawn Ward block that is a Mega Torch, a Dread Lamp or both over a box you pick in its screen, for when the fixed 64-block radius is wrong.
 - **Gadgets Against Grind:** wear the Temporal Pouch in its own slot.
 - **Shrink:** one key to shrink yourself or a mob.
 - **Emotecraft:** keep emoting while you walk.
