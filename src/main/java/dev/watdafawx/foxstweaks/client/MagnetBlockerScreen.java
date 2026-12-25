@@ -1,5 +1,6 @@
 package dev.watdafawx.foxstweaks.client;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
@@ -8,7 +9,7 @@ import java.util.function.IntSupplier;
 import org.lwjgl.glfw.GLFW;
 
 import dev.watdafawx.foxstweaks.client.kit.FoxKit;
-import dev.watdafawx.foxstweaks.magnet.Degausser;
+import dev.watdafawx.foxstweaks.magnet.MagnetBlocker;
 import dev.watdafawx.foxstweaks.magnet.MagnetNetwork;
 import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitButton;
@@ -16,6 +17,7 @@ import io.github.watdafawx.foxui.KitDisplayMenu;
 import io.github.watdafawx.foxui.KitScaleBinding;
 import io.github.watdafawx.foxui.KitScaled;
 import io.github.watdafawx.foxui.KitToggleButton;
+import io.github.watdafawx.foxui.KitWindowDrag;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
@@ -28,34 +30,63 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
- * The Degausser's screen: live top and side views of the field on the left (drag an edge to resize it, the middle to
- * move it; dropped items show as dots, red when shielded), per-axis size and offset, shape and switches on the right.
- * Changes apply at once.
+ * The Magnet Blocker's screen. It opens simple, docked to the left so the area itself shows in the world: ready-made
+ * sizes, size and move per axis, and marking two corners by right-clicking them. "More options" has the precise controls:
+ * shape and views from above and from the side that can be dragged. Both panels can be dragged. Changes apply at once.
  */
-public class DegausserScreen extends Screen implements KitScaled {
-    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(FoxKit.PREFS, "degausser", 396, 264);
+public class MagnetBlockerScreen extends Screen implements KitScaled {
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(FoxKit.PREFS, "magnet_blocker", 396, 264);
     private static final int W = 380, H = 250, VIEW_W = 156;
+    private static final int SIMPLE_W = 212, SIMPLE_H = 254;
+    /** Width, height and depth of the ready-made areas. */
+    private static final Vec3i[] SIZES = {new Vec3i(7, 5, 7), MagnetBlocker.DEFAULT_SIZE, new Vec3i(33, 17, 33)};
+    private static final String[] SIZE_NAMES = {"small", "medium", "large"};
+    /** Which of the two the player left open last. */
+    private static boolean advanced;
     private static final int FIELD = 0xFF33E6FF, FIELD_OFF = 0xFF7A8290;
     private static final int[] AXIS = {0xFFFF6B6B, 0xFF6DFF8A, 0xFF6BA8FF};
 
     private final int maxRange;
     private final boolean canEdit;
-    private Degausser settings;
+    private MagnetBlocker settings;
     private GuiKitTheme theme = FoxKit.PREFS.loadTheme();
     private int left, top;
     private final View[] views = {new View(2), new View(1)};
+    private final KitButton[] presets = new KitButton[SIZES.length];
     private final Stepper[] sizes = new Stepper[3], offsets = new Stepper[3];
     private View dragged;
+    /** Each layout remembers where the player put it. */
+    private final KitWindowDrag simpleMove = FoxKit.windowDrag("magnet_blocker");
+    private final KitWindowDrag advancedMove = FoxKit.windowDrag("magnet_blocker.more");
 
-    public DegausserScreen(MagnetNetwork.DegausserState state) {
-        super(Component.translatable("block.foxstweaks.degausser"));
-        settings = state.degausser();
+    public MagnetBlockerScreen(MagnetNetwork.MagnetBlockerState state) {
+        super(Component.translatable("block.foxstweaks.magnet_blocker"));
+        settings = state.blocker();
         canEdit = state.canEdit();
         maxRange = state.maxRange();
     }
 
-    public Degausser settings() {
+    public MagnetBlocker settings() {
         return settings;
+    }
+
+    /** Closes the screen; the next two right-clicks in the world are opposite corners of the area. */
+    private void markCorners() {
+        MagnetBlockerPicker.start(new MagnetNetwork.MagnetBlockerState(true, settings, canEdit, maxRange));
+    }
+
+    /** A ready-made area: it stands on the floor the block is on. */
+    private MagnetBlocker sized(Vec3i size) {
+        int widest = maxRange * 2 + 1;
+        var fitted = new Vec3i(Math.min(size.getX(), widest), Math.min(size.getY(), widest), Math.min(size.getZ(), widest));
+
+        return settings.shaped(MagnetBlocker.Shape.BOX).area(fitted, new Vec3i(0, (fitted.getY() - 1) / 2, 0));
+    }
+
+    /** For client/dev/MagnetCheck. */
+    public void devSimple() {
+        advanced = false;
+        rebuildWidgets();
     }
 
     /** For client/dev/MagnetCheck: a click, a bigger step, a typed value past the limit and a negative offset. */
@@ -67,19 +98,76 @@ public class DegausserScreen extends Screen implements KitScaled {
         offsets[1].nudge(-2);
     }
 
+    /** For client/dev/MagnetCheck: where the panel is. */
+    public int devLeft() {
+        return left;
+    }
+
+    private KitWindowDrag move() {
+        return advanced ? advancedMove : simpleMove;
+    }
+
+    private int homeX() {
+        return advanced ? (width - W) / 2 : 8;
+    }
+
+    private int homeY() {
+        return (height - (advanced ? H : SIMPLE_H)) / 2;
+    }
+
+    private int panelWidth() {
+        return advanced ? W : SIMPLE_W;
+    }
+
+    private int panelHeight() {
+        return advanced ? H : SIMPLE_H;
+    }
+
+    /** Size and move on all three axes, one column each. */
+    private void areaSteppers(int x, int y, int w, int label) {
+        int column = (w - label) / 3;
+
+        for (int axis = 0; axis < 3; axis++) {
+            int a = axis, sx = x + label + axis * column;
+            sizes[axis] = addRenderableWidget(new Stepper(sx, y, column - 2, 1, maxRange * 2 + 1,
+                    () -> part(settings.size(), a), v -> change(settings.area(with(settings.size(), a, v), settings.offset()))));
+            offsets[axis] = addRenderableWidget(new Stepper(sx, y + 19, column - 2, -maxRange, maxRange,
+                    () -> part(settings.offset(), a), v -> change(settings.area(settings.size(), with(settings.offset(), a, v)))));
+        }
+    }
+
+    /** The column titles and row labels around {@link #areaSteppers}. */
+    private void areaLabels(GuiGraphics g, int x, int y, int w, int label) {
+        String[] names = {"width", "height", "depth"};
+        int column = (w - label) / 3;
+
+        for (int axis = 0; axis < 3; axis++) {
+            Component name = Component.translatable(text(names[axis]));
+            g.drawString(font, name, x + label + axis * column + (column - 2 - font.width(name)) / 2, y - 10, AXIS[axis], false);
+        }
+
+        g.drawString(font, Component.translatable(text("size")), x, y + 4, theme.text, false);
+        g.drawString(font, Component.translatable(text("offset")), x, y + 23, theme.text, false);
+    }
+
     private GuiKitTheme theme() {
         return theme;
     }
 
     private static String text(String key) {
-        return "foxstweaks.degausser." + key;
+        return "foxstweaks.magnet_blocker." + key;
     }
 
     @Override
     protected void init() {
         theme = FoxKit.PREFS.loadTheme();
-        left = (width - W) / 2;
-        top = (height - H) / 2;
+
+        if (!advanced) {
+            initSimple();
+            return;
+        }
+
+        place();
         views[0].place(left + 10, top + 30, VIEW_W, 130);
         views[1].place(left + 10, top + 164, VIEW_W, 76);
         int x = left + VIEW_W + 18, w = W - VIEW_W - 28;
@@ -89,8 +177,12 @@ public class DegausserScreen extends Screen implements KitScaled {
             rebuildWidgets();
         }, SCALE);
         addRenderableWidget(display.trigger(left + W - 26, top + 6));
+        addRenderableWidget(new KitButton(this::theme, left + W - 84, top + 6, 54, 18, Component.translatable(text("simple")), b -> {
+            advanced = false;
+            rebuildWidgets();
+        }));
 
-        for (Degausser.Shape shape : Degausser.Shape.values()) {
+        for (MagnetBlocker.Shape shape : MagnetBlocker.Shape.values()) {
             var button = addRenderableWidget(new KitButton(this::theme, x + shape.ordinal() * (w / 3), top + 30, w / 3 - 2, 18,
                     Component.translatable(text("shape." + shape.name().toLowerCase(Locale.ROOT))), b -> {
                         change(settings.shaped(shape));
@@ -100,15 +192,7 @@ public class DegausserScreen extends Screen implements KitScaled {
             button.active = canEdit;
         }
 
-        int column = (w - 38) / 3;
-
-        for (int axis = 0; axis < 3; axis++) {
-            int a = axis, sx = x + 38 + axis * column;
-            sizes[axis] = addRenderableWidget(new Stepper(sx, top + 62, column - 2, 1, maxRange * 2 + 1,
-                    () -> part(settings.size(), a), v -> change(settings.area(with(settings.size(), a, v), settings.offset()))));
-            offsets[axis] = addRenderableWidget(new Stepper(sx, top + 82, column - 2, -maxRange, maxRange,
-                    () -> part(settings.offset(), a), v -> change(settings.area(settings.size(), with(settings.offset(), a, v)))));
-        }
+        areaSteppers(x, top + 62, w, 38);
 
         preset(x, top + 102, w / 3 - 2, "centre", () -> settings.area(settings.size(), Vec3i.ZERO));
         preset(x + w / 3, top + 102, w / 3 - 2, "square",
@@ -124,7 +208,52 @@ public class DegausserScreen extends Screen implements KitScaled {
         toggle(x, top + 192, w, "owner_passes", () -> settings.ownerPasses(),
                 () -> change(settings.switches(settings.enabled(), settings.redstone(), !settings.ownerPasses())));
 
-        addRenderableWidget(new KitToggleButton(this::theme, x, top + 222, w, 18,
+        showToggle(x, top + 222, w);
+    }
+
+    private void place() {
+        left = move().x(homeX(), panelWidth(), width);
+        top = move().y(homeY(), panelHeight(), height);
+    }
+
+    private void initSimple() {
+        place();
+        int x = left + 8, w = SIMPLE_W - 16, third = w / 3;
+
+        var display = new KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, this::theme, mode -> {
+            FoxKit.PREFS.saveThemeMode(mode);
+            rebuildWidgets();
+        }, SCALE);
+        addRenderableWidget(display.trigger(left + SIMPLE_W - 24, top + 6));
+
+        for (int i = 0; i < SIZES.length; i++) {
+            Vec3i size = SIZES[i];
+            presets[i] = addRenderableWidget(new KitButton(this::theme, x + i * third, top + 44, third - 2, 18,
+                    Component.translatable(text("preset." + SIZE_NAMES[i])), b -> change(sized(size))));
+            presets[i].active = canEdit;
+        }
+
+        areaSteppers(x, top + 74, w, 30);
+
+        addRenderableWidget(new KitButton(this::theme, x, top + 112, w, 20, Component.translatable(text("mark")),
+                b -> markCorners())).active = canEdit;
+
+        toggle(x, top + 148, w, "enabled", () -> settings.enabled(),
+                () -> change(settings.switches(!settings.enabled(), settings.redstone(), settings.ownerPasses())));
+        toggle(x, top + 168, w, "redstone", () -> settings.redstone(),
+                () -> change(settings.switches(settings.enabled(), !settings.redstone(), settings.ownerPasses())));
+        toggle(x, top + 188, w, "owner_passes", () -> settings.ownerPasses(),
+                () -> change(settings.switches(settings.enabled(), settings.redstone(), !settings.ownerPasses())));
+        showToggle(x, top + 208, w);
+
+        addRenderableWidget(new KitButton(this::theme, x, top + 232, w, 16, Component.translatable(text("more")), b -> {
+            advanced = true;
+            rebuildWidgets();
+        }));
+    }
+
+    private void showToggle(int x, int y, int w) {
+        addRenderableWidget(new KitToggleButton(this::theme, x, y, w, 18,
                 Component.translatable(text("show")), () -> MagnetClient.pinned.containsKey(settings.at()),
                 b -> {
                     if (MagnetClient.pinned.remove(settings.at()) == null)
@@ -132,7 +261,7 @@ public class DegausserScreen extends Screen implements KitScaled {
                 }));
     }
 
-    private void preset(int x, int y, int w, String key, java.util.function.Supplier<Degausser> next) {
+    private void preset(int x, int y, int w, String key, java.util.function.Supplier<MagnetBlocker> next) {
         addRenderableWidget(new KitButton(this::theme, x, y, w, 16, Component.translatable(text("preset." + key)),
                 b -> change(next.get()))).active = canEdit;
     }
@@ -150,14 +279,14 @@ public class DegausserScreen extends Screen implements KitScaled {
         return new Vec3i(axis == 0 ? value : v.getX(), axis == 1 ? value : v.getY(), axis == 2 ? value : v.getZ());
     }
 
-    private void change(Degausser next) {
+    private void change(MagnetBlocker next) {
         if (!canEdit || next.equals(settings))
             return;
 
         settings = next;
         if (MagnetClient.pinned.containsKey(next.at()))
             MagnetClient.pinned.put(next.at(), next);
-        PacketDistributor.sendToServer(new MagnetNetwork.DegausserSave(next));
+        PacketDistributor.sendToServer(new MagnetNetwork.MagnetBlockerSave(next));
     }
 
     @Override
@@ -168,10 +297,17 @@ public class DegausserScreen extends Screen implements KitScaled {
         setFocused(null);
 
         for (View view : views) {
-            if (canEdit && button == 0 && view.grab(mouseX, mouseY)) {
+            if (advanced && canEdit && button == 0 && view.grab(mouseX, mouseY)) {
                 dragged = view;
                 return true;
             }
+        }
+
+        // Anywhere else on the panel moves it.
+        if (move().press(mouseX, mouseY, button, left, top, panelWidth(), panelHeight())) {
+            if (button == 1)
+                rebuildWidgets();
+            return true;
         }
 
         return false;
@@ -179,6 +315,12 @@ public class DegausserScreen extends Screen implements KitScaled {
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        if (move().held()) {
+            if (move().drag(mouseX, mouseY, homeX(), homeY(), panelWidth(), panelHeight(), width, height))
+                rebuildWidgets();
+            return true;
+        }
+
         if (dragged == null)
             return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
 
@@ -189,11 +331,17 @@ public class DegausserScreen extends Screen implements KitScaled {
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
         dragged = null;
+        move().release();
         return super.mouseReleased(mouseX, mouseY, button);
     }
 
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        if (!advanced) {
+            drawSimple(g);
+            return;
+        }
+
         theme.drawPanel(g, left, top, W, H);
         g.drawString(font, title, left + 10, top + 8, theme.text, false);
         Component sub = !canEdit ? Component.translatable(text("read_only"), settings.ownerName())
@@ -201,24 +349,47 @@ public class DegausserScreen extends Screen implements KitScaled {
                         : Component.translatable(text("owner"), settings.ownerName());
         g.drawString(font, sub, left + 10, top + 19, canEdit ? theme.muted : theme.error, false);
 
-        String status = !settings.enabled() ? "off" : settings.active() ? "active" : "powered";
-        Component line = Component.translatable(text("status." + status));
-        g.drawString(font, line, left + W - 32 - font.width(line), top + 11, settings.active() ? theme.accentBlue : theme.muted, false);
+        Component line = status();
+        g.drawString(font, line, left + W - 90 - font.width(line), top + 11, settings.active() ? theme.accentBlue : theme.muted, false);
 
-        int x = left + VIEW_W + 18, w = W - VIEW_W - 28, column = (w - 38) / 3;
-
-        for (int axis = 0; axis < 3; axis++) {
-            String name = "XYZ".substring(axis, axis + 1);
-            g.drawString(font, name, x + 38 + axis * column + (column - 2 - font.width(name)) / 2, top + 52, AXIS[axis], false);
-        }
-
-        g.drawString(font, Component.translatable(text("size")), x, top + 66, theme.text, false);
-        g.drawString(font, Component.translatable(text("offset")), x, top + 86, theme.text, false);
+        int x = left + VIEW_W + 18, w = W - VIEW_W - 28;
+        areaLabels(g, x, top + 62, w, 38);
         hint(g, "hint.steps", x, top + 123, w);
         hint(g, "hint.drag", x, top + 133, w);
 
         views[0].draw(g, "top");
         views[1].draw(g, "side");
+    }
+
+    private Component status() {
+        return Component.translatable(text("status." + (!settings.enabled() ? "off" : settings.active() ? "active" : "powered")));
+    }
+
+    private void drawSimple(GuiGraphics g) {
+        theme.drawPanel(g, left, top, SIMPLE_W, SIMPLE_H);
+        g.drawString(font, title, left + 8, top + 9, theme.text, false);
+        g.drawString(font, status(), left + 8, top + 21, settings.active() ? theme.accentBlue : theme.error, false);
+        g.drawString(font, Component.translatable(text(canEdit ? "area" : "read_only"), settings.ownerName()), left + 8, top + 33,
+                canEdit ? theme.muted : theme.error, false);
+        areaLabels(g, left + 8, top + 74, SIMPLE_W - 16, 30);
+        hint(g, "hint.mark", left + 8, top + 137, SIMPLE_W - 16);
+
+        for (int i = 0; i < SIZES.length; i++)
+            presets[i].setSelected(sized(SIZES[i]).equals(settings));
+    }
+
+    @Override
+    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        super.render(g, mouseX, mouseY, partialTick);
+
+        if (!advanced)
+            return;
+
+        for (View view : views)
+            if (dragged == null && view.over(mouseX, mouseY))
+                g.renderComponentTooltip(font, List.of(Component.translatable(text("legend.drag")),
+                        Component.translatable(text("legend.block")), Component.translatable(text("legend.you")),
+                        Component.translatable(text("legend.items"))), mouseX, mouseY);
     }
 
     private void hint(GuiGraphics g, String key, int x, int y, int w) {
@@ -249,7 +420,7 @@ public class DegausserScreen extends Screen implements KitScaled {
         private int x, y, w, h;
         private double scale = 1;
         private double pressX, pressY;
-        private Degausser pressed;
+        private MagnetBlocker pressed;
         /** Per screen direction: -1 the low edge is held, 1 the high edge, 0 the whole field moves. */
         private int edgeU, edgeV;
 
@@ -264,9 +435,9 @@ public class DegausserScreen extends Screen implements KitScaled {
             this.h = h;
         }
 
-        /** Blocks from the middle of the degausser to the field's furthest side on an axis. */
+        /** Blocks from the middle of the blocker to the field's furthest side on an axis. */
         private double reach(int axis) {
-            int low = Degausser.low(part(settings.size(), axis), part(settings.offset(), axis));
+            int low = MagnetBlocker.low(part(settings.size(), axis), part(settings.offset(), axis));
             return Math.max(2, Math.max(0.5 - low, low + part(settings.size(), axis) - 0.5));
         }
 
@@ -278,13 +449,22 @@ public class DegausserScreen extends Screen implements KitScaled {
             return y + h / 2.0 + (v == 1 ? -1 : 1) * (blocks - 0.5) * scale;
         }
 
-        private int[] rect(Degausser d) {
-            int lu = Degausser.low(d.size().getX(), d.offset().getX());
-            int lv = Degausser.low(part(d.size(), v), part(d.offset(), v));
+        private int[] rect(MagnetBlocker d) {
+            int lu = MagnetBlocker.low(d.size().getX(), d.offset().getX());
+            int lv = MagnetBlocker.low(part(d.size(), v), part(d.offset(), v));
             double a = py(lv), b = py(lv + part(d.size(), v));
 
             return new int[] {(int) Math.round(px(lu)), (int) Math.round(Math.min(a, b)),
                     (int) Math.round(px(lu + d.size().getX())), (int) Math.round(Math.max(a, b))};
+        }
+
+        private boolean over(double mouseX, double mouseY) {
+            return mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
+        }
+
+        private void handle(GuiGraphics g, int hx, int hy) {
+            g.fill(hx - 2, hy - 2, hx + 3, hy + 3, 0xFF10131C);
+            g.fill(hx - 1, hy - 1, hx + 2, hy + 2, 0xFFFFFFFF);
         }
 
         private boolean grab(double mouseX, double mouseY) {
@@ -307,7 +487,7 @@ public class DegausserScreen extends Screen implements KitScaled {
         private void drag(double mouseX, double mouseY) {
             int du = (int) Math.round((mouseX - pressX) / scale);
             int dv = (int) Math.round((mouseY - pressY) / scale) * (v == 1 ? -1 : 1);
-            Degausser next = pressed;
+            MagnetBlocker next = pressed;
 
             // Grabbing an edge or a corner resizes only; grabbing the middle moves.
             if (edgeU == 0 && edgeV == 0)
@@ -318,16 +498,16 @@ public class DegausserScreen extends Screen implements KitScaled {
             change(next);
         }
 
-        private Degausser move(Degausser d, int axis, int by) {
+        private MagnetBlocker move(MagnetBlocker d, int axis, int by) {
             int offset = Mth.clamp(part(d.offset(), axis) + by, -maxRange, maxRange);
             return d.area(d.size(), with(d.offset(), axis, offset));
         }
 
-        private Degausser resize(Degausser d, int axis, int edge, int by) {
+        private MagnetBlocker resize(MagnetBlocker d, int axis, int edge, int by) {
             if (edge == 0)
                 return d;
 
-            int size = part(d.size(), axis), low = Degausser.low(size, part(d.offset(), axis)), high = low + size;
+            int size = part(d.size(), axis), low = MagnetBlocker.low(size, part(d.offset(), axis)), high = low + size;
 
             if (edge < 0)
                 low = Math.min(low + by, high - 1);
@@ -360,8 +540,8 @@ public class DegausserScreen extends Screen implements KitScaled {
 
             int colour = settings.active() ? FIELD : FIELD_OFF;
             int[] r = rect(settings);
-            boolean round = settings.shape() == Degausser.Shape.SPHERE
-                    || settings.shape() == Degausser.Shape.CYLINDER && v == 2;
+            boolean round = settings.shape() == MagnetBlocker.Shape.SPHERE
+                    || settings.shape() == MagnetBlocker.Shape.CYLINDER && v == 2;
 
             shape(g, r, round, colour & 0x00FFFFFF | 0x26000000, colour);
 
@@ -380,18 +560,21 @@ public class DegausserScreen extends Screen implements KitScaled {
             // Handles.
             if (canEdit) {
                 int mx = (r[0] + r[2]) / 2, my = (r[1] + r[3]) / 2;
-                dot(g, r[0], my, AXIS[0]);
-                dot(g, r[2] - 1, my, AXIS[0]);
-                dot(g, mx, r[1], AXIS[v]);
-                dot(g, mx, r[3] - 1, AXIS[v]);
+                handle(g, r[0], my);
+                handle(g, r[2] - 1, my);
+                handle(g, mx, r[1]);
+                handle(g, mx, r[3] - 1);
             }
 
             BlockPos pos = settings.at().pos();
 
             for (ItemEntity item : minecraft.level.getEntitiesOfClass(ItemEntity.class, settings.bounds().inflate(span))) {
                 double u = item.getX() - pos.getX(), other = v == 1 ? item.getY() - pos.getY() : item.getZ() - pos.getZ();
-                boolean shielded = settings.active() && settings.inside(item.position());
-                dot(g, (int) px(u), (int) py(other), shielded ? 0xFFFF5A5A : 0xFFFFD54A);
+                g.pose().pushPose();
+                g.pose().translate((float) px(u) - 4, (float) py(other) - 4, 0);
+                g.pose().scale(0.5F, 0.5F, 0.5F);
+                g.renderItem(item.getItem(), 0, 0);
+                g.pose().popPose();
             }
 
             var player = minecraft.player;
@@ -399,7 +582,7 @@ public class DegausserScreen extends Screen implements KitScaled {
             dot(g, Mth.clamp((int) px(player.getX() - pos.getX()), x + 4, x + w - 5),
                     Mth.clamp((int) py(other), y + 4, y + h - 5), 0xFF6DFF8A);
 
-            // The degausser itself.
+            // The blocker itself.
             int half = Math.max(2, (int) (scale / 2));
             int bx = (int) Math.round(px(0.5)), by = (int) Math.round(py(0.5));
             g.fill(bx - half, by - half, bx + half, by + half, 0xFFC87A45);

@@ -85,54 +85,54 @@ public final class MagnetNetwork {
         }
     }
 
-    public record DegausserState(boolean open, Degausser degausser, boolean canEdit, int maxRange) implements CustomPacketPayload {
-        public static final Type<DegausserState> TYPE = MagnetNetwork.type("degausser_state");
-        public static final StreamCodec<RegistryFriendlyByteBuf, DegausserState> CODEC = StreamCodec.composite(
-                ByteBufCodecs.BOOL, DegausserState::open, Degausser.STREAM_CODEC, DegausserState::degausser,
-                ByteBufCodecs.BOOL, DegausserState::canEdit, ByteBufCodecs.VAR_INT, DegausserState::maxRange, DegausserState::new);
+    public record MagnetBlockerState(boolean open, MagnetBlocker blocker, boolean canEdit, int maxRange) implements CustomPacketPayload {
+        public static final Type<MagnetBlockerState> TYPE = MagnetNetwork.type("blocker_state");
+        public static final StreamCodec<RegistryFriendlyByteBuf, MagnetBlockerState> CODEC = StreamCodec.composite(
+                ByteBufCodecs.BOOL, MagnetBlockerState::open, MagnetBlocker.STREAM_CODEC, MagnetBlockerState::blocker,
+                ByteBufCodecs.BOOL, MagnetBlockerState::canEdit, ByteBufCodecs.VAR_INT, MagnetBlockerState::maxRange, MagnetBlockerState::new);
 
         @Override
-        public Type<DegausserState> type() {
+        public Type<MagnetBlockerState> type() {
             return TYPE;
         }
     }
 
-    public record DegausserSave(Degausser degausser) implements CustomPacketPayload {
-        public static final Type<DegausserSave> TYPE = MagnetNetwork.type("degausser_save");
-        public static final StreamCodec<RegistryFriendlyByteBuf, DegausserSave> CODEC =
-                Degausser.STREAM_CODEC.map(DegausserSave::new, DegausserSave::degausser);
+    public record MagnetBlockerSave(MagnetBlocker blocker) implements CustomPacketPayload {
+        public static final Type<MagnetBlockerSave> TYPE = MagnetNetwork.type("blocker_save");
+        public static final StreamCodec<RegistryFriendlyByteBuf, MagnetBlockerSave> CODEC =
+                MagnetBlocker.STREAM_CODEC.map(MagnetBlockerSave::new, MagnetBlockerSave::blocker);
 
         @Override
-        public Type<DegausserSave> type() {
+        public Type<MagnetBlockerSave> type() {
             return TYPE;
         }
     }
 
-    public static void openDegausser(ServerPlayer player, BlockPos pos) {
-        if (!player.connection.hasChannel(DegausserState.TYPE))
+    public static void openMagnetBlocker(ServerPlayer player, BlockPos pos) {
+        if (!player.connection.hasChannel(MagnetBlockerState.TYPE))
             return;
 
-        Degausser d = DegausserBlock.settings(player.serverLevel(), pos);
-        PacketDistributor.sendToPlayer(player, new DegausserState(true, d, canEdit(player, d), ServerConfig.degausserMaxRange()));
+        MagnetBlocker d = MagnetBlockerBlock.settings(player.serverLevel(), pos);
+        PacketDistributor.sendToPlayer(player, new MagnetBlockerState(true, d, canEdit(player, d), ServerConfig.magnetBlockerMaxRange()));
     }
 
     /** The placer and operators; a block nobody placed is open to everyone. */
-    private static boolean canEdit(ServerPlayer player, Degausser d) {
-        return d.owner().equals(Degausser.NOBODY) || d.owner().equals(player.getUUID()) || player.hasPermissions(2);
+    private static boolean canEdit(ServerPlayer player, MagnetBlocker d) {
+        return d.owner().equals(MagnetBlocker.NOBODY) || d.owner().equals(player.getUUID()) || player.hasPermissions(2);
     }
 
-    private static void saveDegausser(ServerPlayer player, Degausser edit) {
+    private static void saveMagnetBlocker(ServerPlayer player, MagnetBlocker edit) {
         BlockPos pos = edit.at().pos();
         ServerLevel level = player.serverLevel();
 
-        if (!level.dimension().equals(edit.at().dimension()) || !level.isLoaded(pos) || !player.canInteractWithBlock(pos, 4)
-                || !(level.getBlockState(pos).getBlock() instanceof DegausserBlock))
+        if (!level.dimension().equals(edit.at().dimension()) || !level.isLoaded(pos) || !pos.closerToCenterThan(player.position(), ServerConfig.magnetBlockerMaxRange() * 3 + 8)
+                || !(level.getBlockState(pos).getBlock() instanceof MagnetBlockerBlock))
             return;
 
-        Degausser current = DegausserBlock.settings(level, pos);
+        MagnetBlocker current = MagnetBlockerBlock.settings(level, pos);
 
         if (canEdit(player, current))
-            DegausserBlock.apply(level, current.edited(edit, ServerConfig.degausserMaxRange()));
+            MagnetBlockerBlock.apply(level, current.edited(edit, ServerConfig.magnetBlockerMaxRange()));
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
@@ -172,12 +172,12 @@ public final class MagnetNetwork {
             sendState(player, false, payload.held());
         }));
 
-        registrar.playToServer(DegausserSave.TYPE, DegausserSave.CODEC, (payload, context) -> context.enqueueWork(() -> {
+        registrar.playToServer(MagnetBlockerSave.TYPE, MagnetBlockerSave.CODEC, (payload, context) -> context.enqueueWork(() -> {
             if (context.player() instanceof ServerPlayer player)
-                saveDegausser(player, payload.degausser());
+                saveMagnetBlocker(player, payload.blocker());
         }));
 
-        registrar.playToClient(DegausserState.TYPE, DegausserState.CODEC, (payload, context) -> context.enqueueWork(() ->
+        registrar.playToClient(MagnetBlockerState.TYPE, MagnetBlockerState.CODEC, (payload, context) -> context.enqueueWork(() ->
                 dev.watdafawx.foxstweaks.client.MagnetClient.receive(payload)));
 
         registrar.playToClient(State.TYPE, State.CODEC, (payload, context) -> context.enqueueWork(() ->

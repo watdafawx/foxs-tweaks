@@ -1,13 +1,18 @@
 # Changelog
 
-## 1.152.0
+## 1.153.0
 
-- New **Degausser** block: stops item magnets in an area you set (crafted from iron, copper, an ender pearl and a
-  redstone block).
-  - Box, cylinder or sphere; size and offset per axis; drag the top and side views to move or resize it.
-  - Redstone can switch it off, you can let your own magnet ignore it, and the area can stay visible in the world.
+- New **Magnet Blocker** block, a "no magnets" sign: item magnets do nothing in the area you set (crafted from iron,
+  copper, an ender pearl and a redstone block).
+  - Pick Small, Medium or Large, set size and move on each axis, or right-click two opposite corners in the world. The area
+    shows while you set it and can be left visible.
+  - Redstone can turn it off, and you can let your own magnet keep working there.
+  - Both panels can be dragged around; right-click puts one back.
+  - "More options": box, cylinder or sphere, and views from above and the side that you can
+    drag.
   - New server setting for the maximum range.
 - The Item Magnet menu has icons.
+- Fox UI 1.6.0.
 
 ## 1.151.0
 

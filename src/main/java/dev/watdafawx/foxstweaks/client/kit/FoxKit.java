@@ -7,6 +7,7 @@ import io.github.watdafawx.foxui.KitPreferences;
 import io.github.watdafawx.foxui.KitScale;
 import io.github.watdafawx.foxui.KitScaleBinding;
 import io.github.watdafawx.foxui.KitScalePrefs;
+import io.github.watdafawx.foxui.KitWindowDrag;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
@@ -68,6 +69,11 @@ public final class FoxKit {
     private static boolean installed;
 
     private FoxKit() {
+    }
+
+    /** A panel the player can drag, kept in the same file as the screen scales. */
+    public static KitWindowDrag windowDrag(String key) {
+        return new KitWindowDrag(SCALES, key);
     }
 
     /** The Spawn Ward and Rain Shield screen keeps its scale in the client config instead of the file. */

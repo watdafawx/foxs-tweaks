@@ -6,7 +6,7 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "name": "foxstweaks:degausser"
+          "name": "foxstweaks:magnet_blocker"
         }
       ],
       "conditions": [

@@ -96,7 +96,7 @@ public class MagnetScreen extends Screen implements KitScaled {
         icons.clear();
         int tabW = (W - 20) / Tab.values().length;
         ItemStack[] tabIcons = {new ItemStack(FoxsTweaksItems.ITEM_MAGNET.get()), new ItemStack(Items.HOPPER), aeIcon(),
-                new ItemStack(Items.LAVA_BUCKET), new ItemStack(MagnetBlocks.DEGAUSSER_ITEM.get())};
+                new ItemStack(Items.LAVA_BUCKET), new ItemStack(MagnetBlocks.MAGNET_BLOCKER_ITEM.get())};
         for (Tab t : Tab.values()) {
             int x = left + 10 + t.ordinal() * tabW;
             addRenderableWidget(new KitButton(this::theme, x, top + 24, tabW - 2, 18, Component.literal(PAD)

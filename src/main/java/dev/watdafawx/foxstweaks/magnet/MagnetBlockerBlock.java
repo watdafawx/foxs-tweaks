@@ -6,6 +6,7 @@ import org.jetbrains.annotations.Nullable;
 import com.mojang.serialization.MapCodec;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -13,6 +14,7 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -22,6 +24,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.properties.DirectionProperty;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
@@ -29,16 +32,20 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 /** A block that stops item magnets in a field set in its screen. All its settings live in {@link MagnetZones}. */
-public class DegausserBlock extends Block {
-    public static final MapCodec<DegausserBlock> CODEC = simpleCodec(p -> new DegausserBlock());
+public class MagnetBlockerBlock extends Block {
+    public static final MapCodec<MagnetBlockerBlock> CODEC = simpleCodec(p -> new MagnetBlockerBlock());
     public static final BooleanProperty ACTIVE = BlockStateProperties.LIT;
 
-    private static final VoxelShape SHAPE = Shapes.or(Block.box(1, 0, 1, 15, 4, 15), Block.box(2, 4, 2, 14, 14, 14));
+    /** The way the sign faces. */
+    public static final DirectionProperty FACING = BlockStateProperties.HORIZONTAL_FACING;
 
-    public DegausserBlock() {
+    private static final VoxelShape FACING_Z = Shapes.or(Block.box(3, 0, 5, 13, 4, 11), Block.box(2, 4, 6, 14, 16, 10));
+    private static final VoxelShape FACING_X = Shapes.or(Block.box(5, 0, 3, 11, 4, 13), Block.box(6, 4, 2, 10, 16, 14));
+
+    public MagnetBlockerBlock() {
         super(BlockBehaviour.Properties.of().mapColor(MapColor.METAL).strength(3.0F, 6.0F).sound(SoundType.COPPER)
                 .lightLevel(s -> s.getValue(ACTIVE) ? 9 : 0).noOcclusion().requiresCorrectToolForDrops());
-        registerDefaultState(stateDefinition.any().setValue(ACTIVE, true));
+        registerDefaultState(stateDefinition.any().setValue(ACTIVE, true).setValue(FACING, Direction.NORTH));
     }
 
     @Override
@@ -48,13 +55,18 @@ public class DegausserBlock extends Block {
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(ACTIVE);
+        builder.add(ACTIVE, FACING);
     }
 
     @Override
     protected @NotNull VoxelShape getShape(@NotNull BlockState state, @NotNull BlockGetter level, @NotNull BlockPos pos,
             @NotNull CollisionContext context) {
-        return SHAPE;
+        return state.getValue(FACING).getAxis() == Direction.Axis.Z ? FACING_Z : FACING_X;
+    }
+
+    @Override
+    public BlockState getStateForPlacement(@NotNull BlockPlaceContext context) {
+        return defaultBlockState().setValue(FACING, context.getHorizontalDirection().getOpposite());
     }
 
     private static GlobalPos at(Level level, BlockPos pos) {
@@ -62,12 +74,12 @@ public class DegausserBlock extends Block {
     }
 
     /** The block's settings, created if the block got here without a placement (commands, world edits). */
-    public static Degausser settings(ServerLevel level, BlockPos pos) {
+    public static MagnetBlocker settings(ServerLevel level, BlockPos pos) {
         MagnetZones zones = MagnetZones.get(level.getServer());
-        Degausser found = zones.degausser(at(level, pos));
+        MagnetBlocker found = zones.blocker(at(level, pos));
 
         if (found == null) {
-            found = Degausser.placed(at(level, pos), level.hasNeighborSignal(pos));
+            found = MagnetBlocker.placed(at(level, pos), level.hasNeighborSignal(pos));
             zones.put(found);
         }
 
@@ -75,13 +87,13 @@ public class DegausserBlock extends Block {
     }
 
     /** Stores new settings and lights or darkens the block to match. */
-    public static void apply(ServerLevel level, Degausser degausser) {
-        MagnetZones.get(level.getServer()).put(degausser);
-        BlockPos pos = degausser.at().pos();
+    public static void apply(ServerLevel level, MagnetBlocker blocker) {
+        MagnetZones.get(level.getServer()).put(blocker);
+        BlockPos pos = blocker.at().pos();
         BlockState state = level.getBlockState(pos);
 
-        if (state.getBlock() instanceof DegausserBlock && state.getValue(ACTIVE) != degausser.active())
-            level.setBlock(pos, state.setValue(ACTIVE, degausser.active()), Block.UPDATE_CLIENTS);
+        if (state.getBlock() instanceof MagnetBlockerBlock && state.getValue(ACTIVE) != blocker.active())
+            level.setBlock(pos, state.setValue(ACTIVE, blocker.active()), Block.UPDATE_CLIENTS);
     }
 
     @Override
@@ -107,7 +119,7 @@ public class DegausserBlock extends Block {
     @Override
     protected void onRemove(@NotNull BlockState state, @NotNull Level level, @NotNull BlockPos pos, @NotNull BlockState next, boolean moved) {
         if (level instanceof ServerLevel server && !next.is(this))
-            MagnetZones.get(server.getServer()).removeDegausser(at(level, pos));
+            MagnetZones.get(server.getServer()).removeMagnetBlocker(at(level, pos));
 
         super.onRemove(state, level, pos, next, moved);
     }
@@ -116,7 +128,7 @@ public class DegausserBlock extends Block {
     protected @NotNull InteractionResult useWithoutItem(@NotNull BlockState state, @NotNull Level level, @NotNull BlockPos pos,
             @NotNull Player player, @NotNull BlockHitResult hit) {
         if (player instanceof ServerPlayer server)
-            MagnetNetwork.openDegausser(server, pos);
+            MagnetNetwork.openMagnetBlocker(server, pos);
 
         return InteractionResult.sidedSuccess(level.isClientSide);
     }

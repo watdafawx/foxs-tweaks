@@ -57,8 +57,8 @@ public final class MagnetZones extends SavedData {
     }
 
     private final List<Zone> zones = new ArrayList<>();
-    /** Degausser blocks, kept here so they work with their chunk unloaded. */
-    private final Map<GlobalPos, Degausser> degaussers = new HashMap<>();
+    /** MagnetBlocker blocks, kept here so they work with their chunk unloaded. */
+    private final Map<GlobalPos, MagnetBlocker> blockers = new HashMap<>();
 
     public static MagnetZones get(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(
@@ -68,16 +68,16 @@ public final class MagnetZones extends SavedData {
     private static MagnetZones load(CompoundTag tag, HolderLookup.Provider registries) {
         MagnetZones data = new MagnetZones();
         Zone.CODEC.listOf().parse(NbtOps.INSTANCE, tag.get("zones")).result().ifPresent(data.zones::addAll);
-        Degausser.CODEC.listOf().parse(NbtOps.INSTANCE, tag.get("degaussers")).result()
-                .ifPresent(list -> list.forEach(d -> data.degaussers.put(d.at(), d)));
+        MagnetBlocker.CODEC.listOf().parse(NbtOps.INSTANCE, tag.get("blockers")).result()
+                .ifPresent(list -> list.forEach(d -> data.blockers.put(d.at(), d)));
         return data;
     }
 
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         Zone.CODEC.listOf().encodeStart(NbtOps.INSTANCE, zones).result().ifPresent(value -> tag.put("zones", value));
-        Degausser.CODEC.listOf().encodeStart(NbtOps.INSTANCE, List.copyOf(degaussers.values())).result()
-                .ifPresent(value -> tag.put("degaussers", value));
+        MagnetBlocker.CODEC.listOf().encodeStart(NbtOps.INSTANCE, List.copyOf(blockers.values())).result()
+                .ifPresent(value -> tag.put("blockers", value));
         return tag;
     }
 
@@ -86,24 +86,24 @@ public final class MagnetZones extends SavedData {
             if (zone.covers(level, pos, player))
                 return true;
 
-        for (Degausser degausser : degaussers.values())
-            if (degausser.covers(level, pos, player))
+        for (MagnetBlocker blocker : blockers.values())
+            if (blocker.covers(level, pos, player))
                 return true;
 
         return false;
     }
 
-    public Degausser degausser(GlobalPos at) {
-        return degaussers.get(at);
+    public MagnetBlocker blocker(GlobalPos at) {
+        return blockers.get(at);
     }
 
-    public void put(Degausser degausser) {
-        degaussers.put(degausser.at(), degausser);
+    public void put(MagnetBlocker blocker) {
+        blockers.put(blocker.at(), blocker);
         setDirty();
     }
 
-    public void removeDegausser(GlobalPos at) {
-        if (degaussers.remove(at) != null)
+    public void removeMagnetBlocker(GlobalPos at) {
+        if (blockers.remove(at) != null)
             setDirty();
     }
 

@@ -11,7 +11,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.watdafawx.foxstweaks.FoxsTweaks;
 import dev.watdafawx.foxstweaks.FoxsTweaksComponents;
 import dev.watdafawx.foxstweaks.FoxsTweaksItems;
-import dev.watdafawx.foxstweaks.magnet.Degausser;
+import dev.watdafawx.foxstweaks.magnet.MagnetBlocker;
 import dev.watdafawx.foxstweaks.magnet.MagnetBlocks;
 import dev.watdafawx.foxstweaks.magnet.MagnetNetwork;
 import dev.watdafawx.foxstweaks.magnet.MagnetZones;
@@ -40,8 +40,8 @@ import net.neoforged.neoforge.network.PacketDistributor;
 public final class MagnetClient {
     private static List<MagnetZones.Zone> zones = List.of();
     static boolean showOutlines;
-    /** Degaussers whose field stays drawn after their screen closes. */
-    static final Map<GlobalPos, Degausser> pinned = new HashMap<>();
+    /** Magnet blockers whose field stays drawn after their screen closes. */
+    static final Map<GlobalPos, MagnetBlocker> pinned = new HashMap<>();
 
     private MagnetClient() {
     }
@@ -51,8 +51,8 @@ public final class MagnetClient {
         showOutlines = show;
     }
 
-    public static void devPin(Degausser degausser) {
-        pinned.put(degausser.at(), degausser);
+    public static void devPin(MagnetBlocker blocker) {
+        pinned.put(blocker.at(), blocker);
     }
 
     public static void receive(MagnetNetwork.State state) {
@@ -65,9 +65,9 @@ public final class MagnetClient {
             screen.update(state);
     }
 
-    public static void receive(MagnetNetwork.DegausserState state) {
+    public static void receive(MagnetNetwork.MagnetBlockerState state) {
         if (state.open())
-            Minecraft.getInstance().setScreen(new DegausserScreen(state));
+            Minecraft.getInstance().setScreen(new MagnetBlockerScreen(state));
     }
 
     @SubscribeEvent
@@ -91,9 +91,15 @@ public final class MagnetClient {
     public static void onRender(RenderLevelStageEvent event) {
         Minecraft mc = Minecraft.getInstance();
 
-        Degausser editing = mc.screen instanceof DegausserScreen screen ? screen.settings() : null;
+        if (mc.level == null || event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS)
+            return;
 
-        if (!showOutlines && pinned.isEmpty() && editing == null || mc.level == null || event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS)
+        // The area being set: in its screen, or by the two corners being marked.
+        MagnetBlocker marking = MagnetBlockerPicker.preview();
+        MagnetBlocker editing = marking != null ? marking
+                : mc.screen instanceof MagnetBlockerScreen screen ? screen.settings() : null;
+
+        if (!showOutlines && pinned.isEmpty() && editing == null)
             return;
 
         Vec3 camera = event.getCamera().getPosition();
@@ -103,7 +109,7 @@ public final class MagnetClient {
         pose.pushPose();
         pose.translate(-camera.x, -camera.y, -camera.z);
 
-        List<Degausser> fields = new ArrayList<>(pinned.values());
+        List<MagnetBlocker> fields = new ArrayList<>(pinned.values());
         if (editing != null) {
             fields.removeIf(d -> d.at().equals(editing.at()));
             fields.add(editing);
@@ -112,12 +118,12 @@ public final class MagnetClient {
 
         // Faces first, then edges: the buffer source holds one of these two render types at a time.
         VertexConsumer faces = buffers.getBuffer(RenderType.debugQuads());
-        for (Degausser d : fields)
+        for (MagnetBlocker d : fields)
             surface(d, (p, q, r, t) -> quad(pose, faces, d, p, q, r, t));
         buffers.endBatch(RenderType.debugQuads());
 
         VertexConsumer lines = buffers.getBuffer(RenderType.lines());
-        for (Degausser d : fields)
+        for (MagnetBlocker d : fields)
             wire(pose, lines, d);
 
         for (MagnetZones.Zone zone : showOutlines ? zones : List.<MagnetZones.Zone>of()) {
@@ -134,12 +140,12 @@ public final class MagnetClient {
         buffers.endBatch(RenderType.lines());
     }
 
-    /** Whether a degausser's field is drawn here; a pin whose block is gone is dropped. */
-    private static boolean shown(Minecraft mc, Degausser d) {
+    /** Whether a blocker's field is drawn here; a pin whose block is gone is dropped. */
+    private static boolean shown(Minecraft mc, MagnetBlocker d) {
         if (mc.level.dimension() != d.at().dimension())
             return false;
 
-        if (mc.level.getBlockState(d.at().pos()).is(MagnetBlocks.DEGAUSSER.get()))
+        if (mc.level.getBlockState(d.at().pos()).is(MagnetBlocks.MAGNET_BLOCKER.get()))
             return true;
 
         if (mc.level.isLoaded(d.at().pos()))
@@ -152,10 +158,10 @@ public final class MagnetClient {
     }
 
     /** The faces of a field: the box, or the elliptic cylinder or ellipsoid that fills it. */
-    private static void surface(Degausser d, Quad quad) {
+    private static void surface(MagnetBlocker d, Quad quad) {
         AABB box = d.bounds();
 
-        if (d.shape() == Degausser.Shape.BOX) {
+        if (d.shape() == MagnetBlocker.Shape.BOX) {
             Vec3[] v = new Vec3[8];
             for (int i = 0; i < 8; i++)
                 v[i] = new Vec3((i & 1) == 0 ? box.minX : box.maxX, (i & 2) == 0 ? box.minY : box.maxY, (i & 4) == 0 ? box.minZ : box.maxZ);
@@ -169,7 +175,7 @@ public final class MagnetClient {
             return;
         }
 
-        boolean sphere = d.shape() == Degausser.Shape.SPHERE;
+        boolean sphere = d.shape() == MagnetBlocker.Shape.SPHERE;
         int rows = sphere ? 16 : 1;
 
         for (int row = 0; row < rows; row++) {
@@ -200,23 +206,23 @@ public final class MagnetClient {
         return new Vec3(mid.x + Math.cos(angle) * width * box.getXsize() / 2, y, mid.z + Math.sin(angle) * width * box.getZsize() / 2);
     }
 
-    private static float[] colour(Degausser d) {
+    private static float[] colour(MagnetBlocker d) {
         return d.active() ? new float[] {0.2F, 0.9F, 1.0F} : new float[] {0.6F, 0.6F, 0.6F};
     }
 
-    private static void quad(PoseStack pose, VertexConsumer faces, Degausser d, Vec3... corners) {
+    private static void quad(PoseStack pose, VertexConsumer faces, MagnetBlocker d, Vec3... corners) {
         float[] c = colour(d);
         for (Vec3 v : corners)
             faces.addVertex(pose.last(), (float) v.x, (float) v.y, (float) v.z).setColor(c[0], c[1], c[2], 0.1F);
     }
 
     /** The field's edges, the block picked out, and a line to the field's middle when it has been moved. */
-    private static void wire(PoseStack pose, VertexConsumer lines, Degausser d) {
+    private static void wire(PoseStack pose, VertexConsumer lines, MagnetBlocker d) {
         float[] c = colour(d);
         AABB box = d.bounds();
-        boolean sphere = d.shape() == Degausser.Shape.SPHERE;
+        boolean sphere = d.shape() == MagnetBlocker.Shape.SPHERE;
 
-        if (d.shape() == Degausser.Shape.BOX) {
+        if (d.shape() == MagnetBlocker.Shape.BOX) {
             LevelRenderer.renderLineBox(pose, lines, box, c[0], c[1], c[2], 1.0F);
         } else {
             int rows = sphere ? 8 : 2;

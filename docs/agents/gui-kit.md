@@ -104,3 +104,4 @@ Layout facts live in the kit, not in screens, so changing one spot changes every
 - **Insets and corners**: `drawInsetFrame`, `drawPanel`, `drawButtonBg`, `drawSlot`, `drawButtonRail` in `GuiKitTheme` / `KitSprites`.
 - A screen that drew its own button label with a hand-tuned offset must be moved onto `buttonTextY`, otherwise it will not follow a change to the kit.
 - **Dev checks run at 1920x1080.** `client/dev/Dev1080p` sizes the window for every `foxstweaks.*Check`, `*Shot` and `*Preview` task, so overlaps show up at the size screens are judged at. `GuiKitPreviewCheck` fails when an icon button overlaps any other widget on a previewed screen.
+- `KitWindowDrag` (Fox UI 1.6.0): drags a panel around its screen and remembers the place; right click puts it back. Get one from `FoxKit.windowDrag(key)` (used by the Magnet Blocker screen).

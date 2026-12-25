@@ -17,10 +17,10 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * One placed Degausser: where it is and the field it was set to. The field's {@code size} is in blocks on each axis and
+ * One placed MagnetBlocker: where it is and the field it was set to. The field's {@code size} is in blocks on each axis and
  * {@code offset} moves it away from the block, so any block-aligned area can be covered; the round shapes fill that box.
  */
-public record Degausser(GlobalPos at, UUID owner, String ownerName, Vec3i size, Vec3i offset, Shape shape, boolean enabled,
+public record MagnetBlocker(GlobalPos at, UUID owner, String ownerName, Vec3i size, Vec3i offset, Shape shape, boolean enabled,
         boolean redstone, boolean ownerPasses, boolean powered) {
     public static final UUID NOBODY = new UUID(0, 0);
     public static final Vec3i DEFAULT_SIZE = new Vec3i(17, 9, 17);
@@ -29,51 +29,51 @@ public record Degausser(GlobalPos at, UUID owner, String ownerName, Vec3i size, 
         BOX, CYLINDER, SPHERE
     }
 
-    public static final Codec<Degausser> CODEC = RecordCodecBuilder.create(i -> i.group(
-            GlobalPos.CODEC.fieldOf("at").forGetter(Degausser::at),
-            UUIDUtil.CODEC.fieldOf("owner").forGetter(Degausser::owner),
-            Codec.STRING.fieldOf("ownerName").forGetter(Degausser::ownerName),
-            Vec3i.CODEC.fieldOf("size").forGetter(Degausser::size),
-            Vec3i.CODEC.fieldOf("offset").forGetter(Degausser::offset),
-            Codec.intRange(0, 2).xmap(n -> Shape.values()[n], Shape::ordinal).fieldOf("shape").forGetter(Degausser::shape),
-            Codec.BOOL.fieldOf("enabled").forGetter(Degausser::enabled),
-            Codec.BOOL.fieldOf("redstone").forGetter(Degausser::redstone),
-            Codec.BOOL.fieldOf("ownerPasses").forGetter(Degausser::ownerPasses),
-            Codec.BOOL.fieldOf("powered").forGetter(Degausser::powered)
-    ).apply(i, Degausser::new));
+    public static final Codec<MagnetBlocker> CODEC = RecordCodecBuilder.create(i -> i.group(
+            GlobalPos.CODEC.fieldOf("at").forGetter(MagnetBlocker::at),
+            UUIDUtil.CODEC.fieldOf("owner").forGetter(MagnetBlocker::owner),
+            Codec.STRING.fieldOf("ownerName").forGetter(MagnetBlocker::ownerName),
+            Vec3i.CODEC.fieldOf("size").forGetter(MagnetBlocker::size),
+            Vec3i.CODEC.fieldOf("offset").forGetter(MagnetBlocker::offset),
+            Codec.intRange(0, 2).xmap(n -> Shape.values()[n], Shape::ordinal).fieldOf("shape").forGetter(MagnetBlocker::shape),
+            Codec.BOOL.fieldOf("enabled").forGetter(MagnetBlocker::enabled),
+            Codec.BOOL.fieldOf("redstone").forGetter(MagnetBlocker::redstone),
+            Codec.BOOL.fieldOf("ownerPasses").forGetter(MagnetBlocker::ownerPasses),
+            Codec.BOOL.fieldOf("powered").forGetter(MagnetBlocker::powered)
+    ).apply(i, MagnetBlocker::new));
 
-    public static final StreamCodec<RegistryFriendlyByteBuf, Degausser> STREAM_CODEC = ByteBufCodecs.fromCodecWithRegistries(CODEC);
+    public static final StreamCodec<RegistryFriendlyByteBuf, MagnetBlocker> STREAM_CODEC = ByteBufCodecs.fromCodecWithRegistries(CODEC);
 
-    public static Degausser placed(GlobalPos at, boolean powered) {
-        return new Degausser(at, NOBODY, "", DEFAULT_SIZE, Vec3i.ZERO, Shape.BOX, true, true, false, powered);
+    public static MagnetBlocker placed(GlobalPos at, boolean powered) {
+        return new MagnetBlocker(at, NOBODY, "", DEFAULT_SIZE, Vec3i.ZERO, Shape.BOX, true, true, false, powered);
     }
 
-    public Degausser owned(UUID id, String name) {
-        return new Degausser(at, id, name, size, offset, shape, enabled, redstone, ownerPasses, powered);
+    public MagnetBlocker owned(UUID id, String name) {
+        return new MagnetBlocker(at, id, name, size, offset, shape, enabled, redstone, ownerPasses, powered);
     }
 
-    public Degausser powered(boolean now) {
-        return new Degausser(at, owner, ownerName, size, offset, shape, enabled, redstone, ownerPasses, now);
+    public MagnetBlocker powered(boolean now) {
+        return new MagnetBlocker(at, owner, ownerName, size, offset, shape, enabled, redstone, ownerPasses, now);
     }
 
-    public Degausser area(Vec3i newSize, Vec3i newOffset) {
-        return new Degausser(at, owner, ownerName, newSize, newOffset, shape, enabled, redstone, ownerPasses, powered);
+    public MagnetBlocker area(Vec3i newSize, Vec3i newOffset) {
+        return new MagnetBlocker(at, owner, ownerName, newSize, newOffset, shape, enabled, redstone, ownerPasses, powered);
     }
 
-    public Degausser shaped(Shape next) {
-        return new Degausser(at, owner, ownerName, size, offset, next, enabled, redstone, ownerPasses, powered);
+    public MagnetBlocker shaped(Shape next) {
+        return new MagnetBlocker(at, owner, ownerName, size, offset, next, enabled, redstone, ownerPasses, powered);
     }
 
-    public Degausser switches(boolean on, boolean byRedstone, boolean ownerFree) {
-        return new Degausser(at, owner, ownerName, size, offset, shape, on, byRedstone, ownerFree, powered);
+    public MagnetBlocker switches(boolean on, boolean byRedstone, boolean ownerFree) {
+        return new MagnetBlocker(at, owner, ownerName, size, offset, shape, on, byRedstone, ownerFree, powered);
     }
 
     /** A player's edit: only the field settings are taken from {@code edit}, never position or owner. */
-    public Degausser edited(Degausser edit, int maxRange) {
+    public MagnetBlocker edited(MagnetBlocker edit, int maxRange) {
         int widest = maxRange * 2 + 1;
         Vec3i s = edit.size, o = edit.offset;
 
-        return new Degausser(at, owner, ownerName,
+        return new MagnetBlocker(at, owner, ownerName,
                 new Vec3i(Math.clamp(s.getX(), 1, widest), Math.clamp(s.getY(), 1, widest), Math.clamp(s.getZ(), 1, widest)),
                 new Vec3i(Math.clamp(o.getX(), -maxRange, maxRange), Math.clamp(o.getY(), -maxRange, maxRange),
                         Math.clamp(o.getZ(), -maxRange, maxRange)),
@@ -85,7 +85,7 @@ public record Degausser(GlobalPos at, UUID owner, String ownerName, Vec3i size, 
         return enabled && !(redstone && powered);
     }
 
-    /** The first block of the field on one axis, counted from the degausser. An even size reaches one further up. */
+    /** The first block of the field on one axis, counted from the blocker. An even size reaches one further up. */
     public static int low(int size, int offset) {
         return offset - (size - 1) / 2;
     }

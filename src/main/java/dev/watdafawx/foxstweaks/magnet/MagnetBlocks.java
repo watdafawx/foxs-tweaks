@@ -14,9 +14,9 @@ public final class MagnetBlocks {
     public static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(FoxsTweaks.MODID);
     public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(FoxsTweaks.MODID);
 
-    public static final DeferredBlock<DegausserBlock> DEGAUSSER = BLOCKS.register("degausser", DegausserBlock::new);
-    public static final DeferredItem<Item> DEGAUSSER_ITEM = ITEMS.register("degausser",
-            () -> new BlockItem(DEGAUSSER.get(), new Item.Properties()));
+    public static final DeferredBlock<MagnetBlockerBlock> MAGNET_BLOCKER = BLOCKS.register("magnet_blocker", MagnetBlockerBlock::new);
+    public static final DeferredItem<Item> MAGNET_BLOCKER_ITEM = ITEMS.register("magnet_blocker",
+            () -> new BlockItem(MAGNET_BLOCKER.get(), new Item.Properties()));
 
     private MagnetBlocks() {
     }
@@ -26,7 +26,7 @@ public final class MagnetBlocks {
         ITEMS.register(modBus);
         modBus.addListener((BuildCreativeModeTabContentsEvent event) -> {
             if (event.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS)
-                event.accept(DEGAUSSER_ITEM.get());
+                event.accept(MAGNET_BLOCKER_ITEM.get());
         });
     }
 }
