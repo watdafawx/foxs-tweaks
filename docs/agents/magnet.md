@@ -34,8 +34,9 @@ rules every change follows. Read that first.
 - **Item Collector** (block `foxstweaks:item_collector`, `ItemCollectorBlock` + `ItemCollectorBlockEntity`): `facing`
   points at the inventory it is mounted on; drops go straight into that item handler, nothing is stored. Its area is a
   `MagnetBlocker` record kept in the block entity (same screen, picker and world drawing; wording overrides are
-  `foxstweaks.item_collector.*`). A drop is queued at `EntityJoinLevelEvent` and taken next tick (taking it inside the
-  event would dupe `/give`'s fake item and could refill a breaking chest); a sweep every 8 ticks (20 when full) catches
+  `foxstweaks.item_collector.*`). At `EntityJoinLevelEvent` a block or mob drop (pickup delay 10, no thrower) is
+  inserted right away and the join cancelled, so it never exists; anything else is queued for the next tick, because
+  `/give`'s leftover is made fake only after joining and a container spill (delay 0) must not refill a breaking chest. a sweep every 8 ticks (20 when full) catches
   items that move in. Pickup delay is ignored except 32767 and `PreventRemoteMovement`. `CollectorFilterScreen` edits
   the filter and destroy list (`CollectorFilters` payload). The magnet on top looks at what it last took (block event).
 - **Filters** (`Rule`, shared by the magnet and collector; `client/FilterPanel` draws them): item, tag, mod or any,

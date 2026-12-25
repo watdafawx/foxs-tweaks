@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.154.1
+
+- The Item Collector takes block and mob drops before they ever appear.
+- New button icons.
+
 ## 1.154.0
 
 - The Magnet Blocker has a new model, a horseshoe magnet on a striped base, that turns to face you.

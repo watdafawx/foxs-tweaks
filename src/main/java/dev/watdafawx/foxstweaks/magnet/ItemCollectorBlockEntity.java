@@ -38,11 +38,14 @@ import net.neoforged.neoforge.items.ItemHandlerHelper;
 
 /**
  * The Item Collector: drops in its area go straight into the inventory it is mounted on, with nothing stored in
- * between. A new drop is noted as it joins the level and taken on the next tick; a sweep every few ticks catches the
- * ones that move in, and slows down while the inventory is full.
+ * between. A block or mob drop is taken as it joins the level and never exists in the world; other new items are noted
+ * then and taken on the next tick. A sweep every few ticks catches the ones that move in, and slows down while the
+ * inventory is full.
  */
 public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
     private static final int SWEEP = 8, FULL_SWEEP = 20;
+    /** The pickup delay block and mob drops spawn with. */
+    private static final int DROP_DELAY = 10;
     /** How long the magnet keeps looking at what it last took, on the client. */
     private static final int STARE = 40;
     private static final Map<Level, Set<ItemCollectorBlockEntity>> LOADED = new HashMap<>();
@@ -54,7 +57,7 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
     private final List<ItemEntity> noticed = new ArrayList<>();
     private @Nullable BlockCapabilityCache<IItemHandler, Direction> target;
     private int wait;
-    private boolean full;
+    private boolean full, taking;
 
     private Vec3 grabbed;
     private long grabbedAt, signalled;
@@ -125,6 +128,22 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
             take(level.getEntitiesOfClass(ItemEntity.class, area().bounds()));
 
         wait = full ? FULL_SWEEP : SWEEP;
+    }
+
+    /**
+     * Takes a drop before it enters the level; true if nothing of it is left. Only a block or mob drop: a throw, a spill
+     * from a container or {@code /give}'s leftover (which is only made fake after it has joined) is left to the next tick.
+     */
+    private boolean takeAtSpawn(ItemEntity item) {
+        if (full || taking || item.pickupDelay != DROP_DELAY || item.thrower != null)
+            return false;
+
+        // Guards against an inventory that drops something while being filled.
+        taking = true;
+        take(List.of(item));
+        taking = false;
+
+        return item.isRemoved();
     }
 
     private @Nullable IItemHandler target() {
@@ -303,12 +322,16 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
         @SubscribeEvent(priority = EventPriority.LOWEST)
         public static void onJoin(EntityJoinLevelEvent event) {
             if (!(event.getEntity() instanceof ItemEntity item) || !(event.getLevel() instanceof ServerLevel level)
-                    || !level.getServer().isSameThread())
+                    || event.loadedFromDisk() || !level.getServer().isSameThread())
                 return;
 
             for (ItemCollectorBlockEntity collector : LOADED.getOrDefault(level, Set.of()))
                 if (collector.collecting() && collector.area().inside(item.position())) {
-                    collector.noticed.add(item);
+                    if (collector.takeAtSpawn(item))
+                        event.setCanceled(true);
+                    else
+                        collector.noticed.add(item);
+
                     return;
                 }
         }

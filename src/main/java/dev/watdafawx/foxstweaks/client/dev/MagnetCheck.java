@@ -454,14 +454,22 @@ public final class MagnetCheck {
             p.level().setBlockAndUpdate(bin, Blocks.CHEST.defaultBlockState());
             p.level().setBlockAndUpdate(bin.above(), MagnetBlocks.ITEM_COLLECTOR.get().defaultBlockState());
         });
-        onServer(10, p -> drop(p, Items.IRON_INGOT, 5, -3));
+        onServer(10, p -> {
+            drop(p, Items.IRON_INGOT, 5, -3);
+            check("collector: a block drop goes in without ever being on the ground",
+                    stored(p, Items.IRON_INGOT) == 5 && entities(p, Items.IRON_INGOT).isEmpty(), "chest " + stored(p, Items.IRON_INGOT));
+            throwStack(p, new ItemStack(Items.COAL, 2));
+        });
         onServer(3, p -> {
-            check("collector: a drop is in the chest within 3 ticks", stored(p, Items.IRON_INGOT) == 5, "chest " + stored(p, Items.IRON_INGOT));
-            drop(p, Items.STICK, 1, -3);
-            entities(p, Items.STICK).forEach(ItemEntity::makeFakeItem);
+            check("collector: any other new item is in the chest within 3 ticks", stored(p, Items.COAL) == 2, "chest " + stored(p, Items.COAL));
+            p.teleportTo(bin.getX() + 0.5, bin.getY(), bin.getZ() + 4.5);
+            p.server.getCommands().performPrefixedCommand(p.createCommandSourceStack().withPermission(4).withSuppressedOutput(),
+                    "give @s minecraft:stick");
         });
         onServer(20, p -> {
-            check("collector: leaves a fake (never picked up) item", stored(p, Items.STICK) == 0, "chest " + stored(p, Items.STICK));
+            check("collector: /give is not duplicated", stored(p, Items.STICK) == 0 && count(p, Items.STICK) == 1,
+                    "chest " + stored(p, Items.STICK) + " inventory " + count(p, Items.STICK));
+            p.teleportTo(home.getX() + 0.5, home.getY(), home.getZ() + 20.5);
             reset(p);
             var lucky = Rule.parse("*").named("lucky");
             var enchanted = Rule.parse("*").enchanted(Rule.Tri.YES);
