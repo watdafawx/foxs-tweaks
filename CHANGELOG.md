@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.154.7
+
+- New 3D models with animated cores for the Hologram Wand, Biome Changer Wand and Terrain Flattener.
+
 ## 1.154.6
 
 - New **Item Magnet**, worn in the Curios charm slot (crafted from iron, redstone, lapis and an ender pearl).
