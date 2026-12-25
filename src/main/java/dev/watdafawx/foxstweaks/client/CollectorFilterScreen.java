@@ -139,25 +139,35 @@ public class CollectorFilterScreen extends Screen implements KitScaled {
         }
     }
 
-    /** A neighbour's block beside the side's name, the pair centred; 20 tall, the height of the kit's button art. */
+    /**
+     * A neighbour's block beside the side's name, the pair centred. 18 tall like every other button here: the kit draws a
+     * disabled or selected face up to 2 px above the box, and past the art's 20 px its rows repeat as stripes.
+     */
     private class SideButton extends KitButton {
         private final Direction side;
 
         SideButton(int x, int y, Direction side) {
-            super(CollectorFilterScreen.this::theme, x, y, 52, 20, sideName(side), b -> choose(side));
+            super(CollectorFilterScreen.this::theme, x, y, 52, 18, sideName(side), b -> choose(side));
             this.side = side;
         }
 
         @Override
         protected void renderLabel(GuiGraphics g, int color, int yOff) {
             ItemStack block = neighbour(side);
-            int icon = block.isEmpty() ? 0 : 17;
+            // Three quarters size, so the block stays on the face.
+            int icon = block.isEmpty() ? 0 : 14;
             int x = getX() + (width - icon - font.width(getMessage())) / 2;
+            int y = getY() + (height - 7) / 2 + yOff;
 
-            if (icon > 0)
-                g.renderItem(block, x, getY() + 2 + yOff);
+            if (icon > 0) {
+                g.pose().pushPose();
+                g.pose().translate(x, y - 2.5F, 0);
+                g.pose().scale(0.75F, 0.75F, 0.75F);
+                g.renderItem(block, 0, 0);
+                g.pose().popPose();
+            }
 
-            g.drawString(font, getMessage(), x + icon, getY() + (height - 7) / 2 + yOff, color, false);
+            g.drawString(font, getMessage(), x + icon, y, color, false);
         }
     }
 

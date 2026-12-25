@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.154.6
+
+- Item Collector: the Output tab side buttons now match the other buttons.
+
 ## 1.154.5
 
 - Item Collector: fixed the striped side buttons and off-centre labels on the Output tab. A new output entry now opens by itself,
