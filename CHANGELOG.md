@@ -2,11 +2,9 @@
 
 ## 1.154.8
 
-- The cores of the three new wand models glow in the dark.
-
-## 1.154.7
-
-- New 3D models with animated cores for the Hologram Wand, Biome Changer Wand and Terrain Flattener.
+- New 3D models for the Hologram Wand, Biome Changer Wand and Terrain Flattener, with animated cores that glow in the
+  dark.
+- The Hologram Wand no longer has the enchanted shimmer.
 
 ## 1.154.6
 
