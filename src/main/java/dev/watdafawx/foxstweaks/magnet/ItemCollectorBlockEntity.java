@@ -55,6 +55,13 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
     private List<Rule> voids = List.of();
     /** Never destroy a named, enchanted or otherwise changed item. */
     private boolean protect = true;
+    final CollectorAe2 ae = net.neoforged.fml.ModList.get().isLoaded("ae2") ? new CollectorAe2(this) : null;
+    private String status = "unlinked";
+
+    public String status() {
+        return status;
+    }
+
     private Routing routing = Routing.NONE;
 
     private final List<ItemEntity> noticed = new ArrayList<>();
@@ -143,6 +150,13 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
     }
 
     public static void serverTick(Level level, BlockPos pos, BlockState state, ItemCollectorBlockEntity self) {
+        if (self.ae != null && level.getGameTime() % 10 == 0) {
+            String next = self.ae.resolve(self).status();
+            if (!next.equals(self.status)) {
+                self.status = next;
+                self.changed();
+            }
+        }
         if (!self.noticed.isEmpty()) {
             if (self.collecting())
                 self.take(self.noticed, true);
@@ -195,6 +209,8 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
 
     /** Whether any side something is sent to has an inventory. */
     private boolean connected() {
+        if (ae != null && !ae.resolve(this).status().equals("unlinked"))
+            return true;
         if (target(routing.rest().orElse(mounted())) != null)
             return true;
 
@@ -224,7 +240,17 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
         List<Direction> sides = new ArrayList<>();
         boolean open = false;
 
-        for (Direction side : routing.sides(stack, mounted())) {
+        var output = ae == null ? null : ae.resolve(this);
+        var routes = routing.sides(stack, mounted(), output != null && !output.status().equals("unlinked"));
+        int network = -1;
+        for (var route : routes) {
+            if (route.isEmpty() && output != null) {
+                network = into.size();
+                open = true;
+                if (!routing.fallback() || routes.contains(java.util.Optional.of(mounted())))
+                    continue;
+            }
+            Direction side = route.orElse(mounted());
             IItemHandler handler = target(side);
 
             if (handler != null) {
@@ -234,7 +260,7 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
             }
         }
 
-        if (into.isEmpty() || skipFull && !open)
+        if ((network < 0 && into.isEmpty()) || (skipFull && !open))
             return;
 
         int count = stack.getCount();
@@ -246,10 +272,20 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
 
         // How many may still go in: a void rule keeps that many and destroys the rest; a collect rule just stops.
         int limit = trash != null ? trash.amount() : filter.amount(stack);
-        int room = trash != null || limit > 0 ? Math.clamp(limit - held(into, stack), 0, count) : count;
+        int room = count;
+        if (trash != null || limit > 0) {
+            long present = held(into, stack);
+            if (network >= 0)
+                present += output.held(stack);
+            room = Math.clamp(limit - present, 0, count);
+        }
         ItemStack rest = stack.copyWithCount(room);
 
-        for (int i = 0; i < into.size() && !rest.isEmpty(); i++) {
+        for (int i = 0; i <= into.size() && !rest.isEmpty(); i++) {
+            if (i == network)
+                rest.shrink(output.insert(rest));
+            if (i == into.size() || rest.isEmpty())
+                break;
             int before = rest.getCount();
             rest = ItemHandlerHelper.insertItemStacked(into.get(i), rest, false);
 
@@ -331,10 +367,14 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
         if (!level.isClientSide) {
             LOADED.computeIfAbsent(level, l -> new LinkedHashSet<>()).add(this);
             zone();
+            if (ae != null)
+                ae.create(this);
         }
     }
 
     private void forget() {
+        if (ae != null)
+            ae.destroy();
         if (level != null && !level.isClientSide && LOADED.containsKey(level))
             LOADED.get(level).remove(this);
     }
@@ -354,6 +394,8 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
     @Override
     protected void saveAdditional(@NotNull CompoundTag tag, HolderLookup.@NotNull Provider registries) {
         super.saveAdditional(tag, registries);
+        if (ae != null && level instanceof ServerLevel)
+            ae.save(tag);
         var ops = registries.createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE);
 
         if (area != null)
@@ -368,6 +410,10 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
     @Override
     protected void loadAdditional(@NotNull CompoundTag tag, HolderLookup.@NotNull Provider registries) {
         super.loadAdditional(tag, registries);
+        if (ae != null && level == null)
+            ae.load(tag);
+        if (tag.contains("meStatus"))
+            status = tag.getString("meStatus");
         var ops = registries.createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE);
         Tag saved = tag.get("area");
 
@@ -390,7 +436,9 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
 
     @Override
     public @NotNull CompoundTag getUpdateTag(HolderLookup.@NotNull Provider registries) {
-        return saveCustomOnly(registries);
+        var tag = saveCustomOnly(registries);
+        tag.putString("meStatus", status);
+        return tag;
     }
 
     @Override

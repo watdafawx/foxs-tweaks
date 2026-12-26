@@ -22,7 +22,7 @@ import net.minecraft.world.item.ItemStack;
  */
 public record Rule(String item, By by, String value, String name, Tri enchanted, int durability,
         Optional<DataComponentPatch> data, int amount,
-        Optional<Direction> side, int priority) {
+        Optional<Direction> side, int priority, boolean me) {
     public static final int UNUSED = -1;
     public static final int MAX_AMOUNT = 1_000_000;
     public static final int MAX_PRIORITY = 999;
@@ -49,11 +49,12 @@ public record Rule(String item, By by, String value, String name, Tri enchanted,
             DataComponentPatch.CODEC.optionalFieldOf("data").forGetter(Rule::data),
             Codec.INT.optionalFieldOf("amount", 0).forGetter(Rule::amount),
             Direction.CODEC.optionalFieldOf("side").forGetter(Rule::side),
-            Codec.INT.optionalFieldOf("priority", 0).forGetter(Rule::priority)
+            Codec.INT.optionalFieldOf("priority", 0).forGetter(Rule::priority),
+            Codec.BOOL.optionalFieldOf("me", false).forGetter(Rule::me)
     ).apply(i, Rule::new));
 
     public static Rule of(String itemId) {
-        return new Rule(itemId, By.ITEM, "", "", Tri.EITHER, 0, Optional.empty(), 0, Optional.empty(), 0);
+        return new Rule(itemId, By.ITEM, "", "", Tri.EITHER, 0, Optional.empty(), 0, Optional.empty(), 0, false);
     }
 
     /** A typed line: {@code mod:item}, {@code #tag}, {@code @mod} or {@code *} (any item). Null if it is none of these. */
@@ -112,36 +113,40 @@ public record Rule(String item, By by, String value, String name, Tri enchanted,
     }
 
     public Rule matching(By next, String nextValue) {
-        return new Rule(item, next, nextValue, name, enchanted, durability, data, amount, side, priority);
+        return new Rule(item, next, nextValue, name, enchanted, durability, data, amount, side, priority, me);
     }
 
     public Rule named(String next) {
-        return new Rule(item, by, value, next, enchanted, durability, data, amount, side, priority);
+        return new Rule(item, by, value, next, enchanted, durability, data, amount, side, priority, me);
     }
 
     public Rule enchanted(Tri next) {
-        return new Rule(item, by, value, name, next, durability, data, amount, side, priority);
+        return new Rule(item, by, value, name, next, durability, data, amount, side, priority, me);
     }
 
     public Rule worn(int next) {
-        return new Rule(item, by, value, name, enchanted, next, data, amount, side, priority);
+        return new Rule(item, by, value, name, enchanted, next, data, amount, side, priority, me);
     }
 
     public Rule exact(Optional<DataComponentPatch> next) {
-        return new Rule(item, by, value, name, enchanted, durability, next, amount, side, priority);
+        return new Rule(item, by, value, name, enchanted, durability, next, amount, side, priority, me);
     }
 
     public Rule counted(int next) {
-        return new Rule(item, by, value, name, enchanted, durability, data, Math.clamp(next, 0, MAX_AMOUNT), side, priority);
+        return new Rule(item, by, value, name, enchanted, durability, data, Math.clamp(next, 0, MAX_AMOUNT), side, priority, me);
     }
 
     public Rule to(Optional<Direction> next) {
-        return new Rule(item, by, value, name, enchanted, durability, data, amount, next, priority);
+        return new Rule(item, by, value, name, enchanted, durability, data, amount, next, priority, false);
+    }
+
+    public Rule toMe() {
+        return new Rule(item, by, value, name, enchanted, durability, data, amount, Optional.empty(), priority, true);
     }
 
     public Rule ranked(int next) {
         return new Rule(item, by, value, name, enchanted, durability, data, amount, side,
-                Math.clamp(next, -MAX_PRIORITY, MAX_PRIORITY));
+                Math.clamp(next, -MAX_PRIORITY, MAX_PRIORITY), me);
     }
 
     /** Server-side bounds for what a client sends; null for a line that is too long to keep. */
@@ -151,6 +156,6 @@ public record Rule(String item, By by, String value, String name, Tri enchanted,
 
         return new Rule(item, by, value, name.length() > 64 ? name.substring(0, 64) : name, enchanted,
                 Math.clamp(durability, UNUSED, 100), data, Math.clamp(amount, 0, MAX_AMOUNT), side,
-                Math.clamp(priority, -MAX_PRIORITY, MAX_PRIORITY));
+                Math.clamp(priority, -MAX_PRIORITY, MAX_PRIORITY), me);
     }
 }

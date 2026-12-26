@@ -42,6 +42,8 @@ public final class MagnetBlocks {
         BLOCKS.register(modBus);
         ITEMS.register(modBus);
         ENTITIES.register(modBus);
+        if (net.neoforged.fml.ModList.get().isLoaded("ae2"))
+            modBus.addListener(CollectorAe2::capabilities);
         modBus.addListener((BuildCreativeModeTabContentsEvent event) -> {
             if (event.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS)
                 event.accept(ITEM_COLLECTOR_ITEM.get());

@@ -798,8 +798,55 @@ public final class MagnetCheck {
             reset(p);
             set(p, s -> s.withFlags(s.flags().toggled(0)).withPickup(new MagnetSettings.Filter(false, List.of())));
             p.teleportTo(home.getX() + 0.5, home.getY(), home.getZ() + 20.5);
-            bin = home.offset(-6, 0, 0);
+            bin = home.offset(-7, 0, 0);
+            var cable = appeng.api.parts.PartHelper.placePartHost(p, p.level(), bin.above().east());
+            check("Magnetar: glass cable placed", cable != null && cable.addPart(
+                    (appeng.api.parts.IPartItem<?>) ae("fluix_glass_cable"), null, p) != null, "no cable");
             p.level().setBlockAndUpdate(bin, Blocks.CHEST.defaultBlockState());
+            p.level().setBlockAndUpdate(bin.above(), MagnetBlocks.ITEM_COLLECTOR.get().defaultBlockState());
+        });
+        onServer(80, p -> {
+            drop(p, Items.AMETHYST_SHARD, 7, -3);
+            check("Magnetar: wired ME default", collector(p).status().equals("cable")
+                    && inNetwork(p, Items.AMETHYST_SHARD) == 7 && stored(p, Items.AMETHYST_SHARD) == 0
+                    && onGround(p, Items.AMETHYST_SHARD) == 0, collector(p).status());
+            p.level().removeBlock(bin.above().east(), false);
+            var stack = new ItemStack(MagnetBlocks.ITEM_COLLECTOR_ITEM.get());
+            appeng.api.features.GridLinkables.get(stack.getItem()).link(stack, GlobalPos.of(p.level().dimension(), wap));
+            collector(p).applyComponentsFromItemStack(stack);
+        });
+        onServer(80, p -> {
+            drop(p, Items.AMETHYST_SHARD, 4, -3);
+            check("Magnetar: wireless ME default", collector(p).status().equals("wireless")
+                    && inNetwork(p, Items.AMETHYST_SHARD) == 11 && stored(p, Items.AMETHYST_SHARD) == 0
+                    && onGround(p, Items.AMETHYST_SHARD) == 0, collector(p).status());
+            var all = new MagnetSettings.Filter(false, List.of());
+            collector(p).setFilters(all, List.of(), true, new Routing(List.of(Rule.of("minecraft:amethyst_shard").toMe(),
+                    Rule.of("minecraft:brick").to(Optional.of(net.minecraft.core.Direction.DOWN))), Optional.empty()));
+            drop(p, Items.AMETHYST_SHARD, 2, -3);
+            drop(p, Items.BRICK, 6, -3);
+            check("Magnetar: ME and side rules", inNetwork(p, Items.AMETHYST_SHARD) == 13
+                    && stored(p, Items.AMETHYST_SHARD) == 0 && stored(p, Items.BRICK) == 6 && inNetwork(p, Items.BRICK) == 0
+                    && onGround(p, Items.BRICK) + onGround(p, Items.AMETHYST_SHARD) == 0, collector(p).routing().toString());
+            var drops = net.minecraft.world.level.block.Block.getDrops(collector(p).getBlockState(), p.serverLevel(),
+                    bin.above(), collector(p));
+            check("Magnetar: drop retains link", drops.size() == 1 && GlobalPos.of(p.level().dimension(), wap)
+                    .equals(drops.getFirst().get(FoxsTweaksComponents.MAGNET_LINK.get())), drops.toString());
+            var drive = p.serverLevel().getCapability(Capabilities.ItemHandler.BLOCK, wap.below(2), null);
+            check("Magnetar: remove storage cell", !drive.extractItem(0, 1, false).isEmpty(), "empty drive");
+        });
+        onServer(20, p -> {
+            var all = new MagnetSettings.Filter(false, List.of());
+            collector(p).setFilters(all, List.of(), true, new Routing(List.of(), Optional.empty(), true, true, false));
+            drop(p, Items.BRICK, 5, -3);
+            check("Magnetar: storage refused to mount", stored(p, Items.BRICK) == 11 && onGround(p, Items.BRICK) == 0
+                    && inNetwork(p, Items.BRICK) == 0, "mounted " + stored(p, Items.BRICK));
+            collector(p).setFilters(all, List.of(), true, new Routing(List.of(), Optional.empty(), true, false, false));
+            drop(p, Items.BRICK, 3, -3);
+            check("Magnetar: storage refused to ground", stored(p, Items.BRICK) == 11 && onGround(p, Items.BRICK) == 3
+                    && inNetwork(p, Items.BRICK) == 0, "ground " + onGround(p, Items.BRICK));
+            reset(p);
+            p.level().removeBlock(bin.above(), false);
             p.level().setBlockAndUpdate(bin.above(), MagnetBlocks.ITEM_COLLECTOR.get().defaultBlockState());
         });
         onServer(10, p -> {
@@ -956,7 +1003,12 @@ public final class MagnetCheck {
             if (mc.screen instanceof dev.watdafawx.foxstweaks.client.CollectorFilterScreen screen)
                 screen.devOutputList();
         });
-        step(10, mc -> shot("magnet-11e-output-list"));
+        step(10, mc -> {
+            shot("magnet-11e-output-list");
+            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.CollectorFilterScreen screen)
+                screen.devOutputTab(-1, null);
+        });
+        step(10, mc -> shot("magnet-11f-output-me"));
         onServer(2, p -> check("collector: the output tab saves", collector(p).routing().rules().getFirst().side()
                 .equals(Optional.of(net.minecraft.core.Direction.EAST)), collector(p).routing().toString()));
         onServer(2, p -> check("collector: the filter screen saves",

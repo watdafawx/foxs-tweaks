@@ -37,10 +37,10 @@ final class MagnetAe2 {
     }
 
     static void register() {
-        GridLinkables.register(FoxsTweaksItems.ITEM_MAGNET.get(), new IGridLinkableHandler() {
+        var handler = new IGridLinkableHandler() {
             @Override
             public boolean canLink(ItemStack stack) {
-                return stack.getItem() instanceof MagnetItem;
+                return stack.getItem() instanceof MagnetItem || stack.is(MagnetBlocks.ITEM_COLLECTOR_ITEM.get());
             }
 
             @Override
@@ -52,7 +52,9 @@ final class MagnetAe2 {
             public void unlink(ItemStack stack) {
                 stack.remove(FoxsTweaksComponents.MAGNET_LINK.get());
             }
-        });
+        };
+        GridLinkables.register(FoxsTweaksItems.ITEM_MAGNET.get(), handler);
+        GridLinkables.register(MagnetBlocks.ITEM_COLLECTOR_ITEM.get(), handler);
     }
 
     private record Link(IActionHost access, IGrid grid) {
@@ -180,7 +182,7 @@ final class MagnetAe2 {
                 var at = point.getLocation();
 
                 if (point.isActive() && (at.getLevel() == player.level()
-                        && player.position().closerThan(at.getPos().getCenter(), point.getRange()) || boosted(player, point)))
+                        && player.position().closerThan(at.getPos().getCenter(), point.getRange()) || boosted(player.level(), point)))
                     return new Link(point, grid);
             }
         }
@@ -192,7 +194,7 @@ final class MagnetAe2 {
      * AEInfinityBooster's cards in the access point. It only patches the terminal's signal check, not
      * {@code getRange()}, so the magnet has to read the card itself.
      */
-    private static boolean boosted(ServerPlayer player, IWirelessAccessPoint point) {
+    static boolean boosted(net.minecraft.world.level.Level level, IWirelessAccessPoint point) {
         if (!(point instanceof WirelessAccessPointBlockEntity block))
             return false;
 
@@ -202,7 +204,7 @@ final class MagnetAe2 {
             return false;
 
         return card.getPath().equals("dimension_card")
-                || card.getPath().equals("infinity_card") && block.getLevel() == player.level();
+                || card.getPath().equals("infinity_card") && block.getLevel() == level;
     }
 
     /** True when items can be sent right now. */

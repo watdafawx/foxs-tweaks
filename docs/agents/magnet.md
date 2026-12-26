@@ -77,6 +77,15 @@ Output routing (`magnet/Routing`, Output tab of `CollectorFilterScreen`): each r
 the collector); unmatched items use `rest`; empty = the mounted block. All matching rules are tried, highest
 `Rule.priority` first (list order between equals); what none can take stays on the ground.
 
+With AE2, Magnetar exposes a one-channel in-world node through the conditional capability in `CollectorAe2`.
+Placement already accepts any face. A powered cable takes precedence over the wireless link. Link the block item
+in a Wireless Access Point. Vanilla block components retain `magnet_link` on placement and the loot table copies it
+back on break. The active AP must be loaded. Same dimension has unlimited range, cross-dimension needs a Dimension Card.
+Default routing follows ME when connected or linked. Explicit sides override this. Old routes with rules or a side
+keep their previous destinations. `me` selects ME for a rule or the rest, `fallback` enables mounted overflow.
+`StorageHelper.poweredInsert` accounts for energy and returns the accepted count. Only that count leaves the stack.
+`MagnetCheck` exercises both connections, link drops, mixed routing and overflow when storage refuses items.
+
 ## JEI and EMI
 
 `MagnetScreen` and `CollectorFilterScreen` are plain screens, which both viewers skip unless registered: they implement

@@ -102,6 +102,23 @@ public class CollectorFilterScreen extends Screen implements KitScaled, GhostFil
     }
 
     /** The side the selected entry, or else everything unlisted, goes to now. */
+    private static final boolean AE = net.neoforged.fml.ModList.get().isLoaded("ae2");
+
+    private static Component meLabel(String key) {
+        return Component.translatable("foxstweaks.item_collector.me." + key);
+    }
+
+    private String status() {
+        return minecraft.level.getBlockEntity(back.blocker().at().pos()) instanceof ItemCollectorBlockEntity collector
+                ? collector.status() : "unlinked";
+    }
+
+    private boolean toMe() {
+        int i = panel.editing();
+        return AE && (i >= 0 && i < routing.rules().size() ? routing.rules().get(i).me()
+                : routing.me() || routing.automatic() && !status().equals("unlinked"));
+    }
+
     private Direction chosen() {
         int i = panel.editing();
         return (i >= 0 && i < routing.rules().size() ? routing.rules().get(i).side() : routing.rest()).orElse(mounted());
@@ -109,15 +126,15 @@ public class CollectorFilterScreen extends Screen implements KitScaled, GhostFil
 
     /** The mounted block is stored as "none", so it stays right wherever the collector is put. */
     private void choose(Direction side) {
-        Optional<Direction> next = side == mounted() ? Optional.empty() : Optional.of(side);
+        Optional<Direction> next = side == mounted() ? Optional.empty() : Optional.ofNullable(side);
         int i = panel.editing();
 
         if (i >= 0 && i < routing.rules().size()) {
             var rules = new ArrayList<>(routing.rules());
-            rules.set(i, rules.get(i).to(next));
-            routing = new Routing(List.copyOf(rules), routing.rest());
+            rules.set(i, side == null ? rules.get(i).toMe() : rules.get(i).to(next));
+            routing = routing.withRules(List.copyOf(rules));
         } else {
-            routing = new Routing(routing.rules(), next);
+            routing = new Routing(routing.rules(), next, side == null, routing.fallback(), false);
         }
 
         save();
@@ -133,7 +150,7 @@ public class CollectorFilterScreen extends Screen implements KitScaled, GhostFil
             var button = addRenderableWidget(new SideButton(left + 10 + i * 54, top + 58, side));
             // A modded inventory may only answer on the server, so anything with a block entity can be picked.
             button.active = inventory || minecraft.level.getBlockEntity(pos) != null;
-            button.setSelected(chosen() == side);
+            button.setSelected(!toMe() && chosen() == side);
             button.setTooltip(Tooltip.create(Component.empty().append(sideName(side)).append(": ")
                     .append(button.active ? blockName(side) : Component.translatable("foxstweaks.item_collector.side.none"))));
         }
@@ -199,13 +216,28 @@ public class CollectorFilterScreen extends Screen implements KitScaled, GhostFil
         if (open == Tab.OUTPUT) {
             panel.init(left + 10, top + 98, () -> routing.rules(), r -> {
                 boolean added = r.size() > routing.rules().size();
-                routing = new Routing(r, routing.rest());
+                routing = routing.withRules(r);
                 save();
                 // A new entry opens at once, ready for its side to be picked.
                 if (added)
                     panel.open(r.size() - 1);
             }, FilterPanel.PRIORITY);
-            panel.annotate(rule -> neighbour(rule.side().orElse(mounted())), rule -> {
+            if (AE) {
+                var me = addRenderableWidget(new KitButton(this::theme, left + 180, top + 24, 68, 18,
+                        meLabel("network"), b -> choose(null)));
+                me.setSelected(toMe());
+                me.setTooltip(Tooltip.create(meLabel("tip")));
+                var fallback = addRenderableWidget(new KitButton(this::theme, left + 250, top + 24, 84, 18,
+                        meLabel(routing.fallback() ? "mount" : "ground"), b -> {
+                            routing = new Routing(routing.rules(), routing.rest(), routing.me(), !routing.fallback(), routing.automatic());
+                            save();
+                            rebuildWidgets();
+                        }));
+                fallback.setTooltip(Tooltip.create(meLabel("refusal")));
+            }
+            panel.annotate(rule -> AE && rule.me() ? ItemStack.EMPTY : neighbour(rule.side().orElse(mounted())), rule -> {
+                if (AE && rule.me())
+                    return meLabel("network");
                 Direction side = rule.side().orElse(mounted());
                 return Component.translatable("foxstweaks.item_collector.output.to", sideName(side), blockName(side));
             });
@@ -229,13 +261,16 @@ public class CollectorFilterScreen extends Screen implements KitScaled, GhostFil
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         g.fill(0, 0, width, height, 0x68000000);
         theme.drawPanel(g, left, top, W, open == Tab.OUTPUT ? OUTPUT_H : H);
+        if (open == Tab.OUTPUT && AE)
+            g.drawString(font, meLabel(status()), left + 116, top + 9, theme.text, false);
         g.drawString(font, title, left + 10, top + 9, theme.text, false);
 
         if (open == Tab.VOID)
             g.drawString(font, Component.translatable("foxstweaks.item_collector.void.help"), left + 10, top + 53, theme.muted, false);
 
         if (open == Tab.OUTPUT)
-            g.drawString(font, Component.translatable(panel.editing() >= 0
+            g.drawString(font, toMe() ? meLabel(panel.editing() >= 0 ? "entry" : "rest")
+                    : Component.translatable(panel.editing() >= 0
                     ? "foxstweaks.item_collector.output.entry" : "foxstweaks.item_collector.output.rest",
                     sideName(chosen()), blockName(chosen())), left + 10, top + 47, theme.text, false);
 
@@ -319,7 +354,7 @@ public class CollectorFilterScreen extends Screen implements KitScaled, GhostFil
     public void devAddOutput(String typed, Direction side) {
         var rules = new ArrayList<>(routing.rules());
         rules.add(Rule.parse(typed));
-        routing = new Routing(List.copyOf(rules), routing.rest());
+        routing = routing.withRules(List.copyOf(rules));
         devOutputTab(rules.size() - 1, side);
     }
 

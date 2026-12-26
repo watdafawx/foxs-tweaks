@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.168.0
+
+- Magnetars can send drops to ME storage through a cable or linked Wireless Access Point. Choose ME per output rule and send overflow to the mounted inventory or leave it on the ground.
+
 ## 1.167.1
 
 - The Item Magnet reaches the AE2 network wherever your wireless terminal does (booster cards, quantum bridge card,

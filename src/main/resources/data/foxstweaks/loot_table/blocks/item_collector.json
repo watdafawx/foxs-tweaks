@@ -6,7 +6,14 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "name": "foxstweaks:item_collector"
+          "name": "foxstweaks:item_collector",
+          "functions": [
+            {
+              "function": "minecraft:copy_components",
+              "source": "block_entity",
+              "include": ["foxstweaks:magnet_link"]
+            }
+          ]
         }
       ],
       "conditions": [
