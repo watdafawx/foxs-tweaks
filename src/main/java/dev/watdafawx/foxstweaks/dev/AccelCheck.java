@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 
 import appeng.api.crafting.PatternDetailsHelper;
+import appeng.api.parts.IPart;
 import appeng.api.parts.IPartHost;
 import appeng.api.parts.IPartItem;
 import appeng.api.parts.PartHelper;
@@ -125,6 +126,7 @@ public final class AccelCheck {
             }
             bulkPush(level);
             omni(level);
+            conversions(level);
         } else if (tick > 60 && tick <= 60 + RUN_TICKS) {
             STATIONS.forEach(AccelCheck::pump);
         } else if (tick == 61 + RUN_TICKS) {
@@ -375,6 +377,64 @@ public final class AccelCheck {
                 cards(((IPartHost) level.getBlockEntity(bus)).getPart(Direction.UP)) == 1);
         int left = player.getItemInHand(InteractionHand.MAIN_HAND).getCount();
         check("omni: exactly 3 cards used (" + left + " left)", left == 2);
+        player.setShiftKeyDown(false);
+        player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+    }
+
+    /**
+     * The other addons' conversion upgrades, batch used on a row of two blocks and a cable part (routers have no part).
+     * More items than targets, so an install that never fails would show.
+     */
+    private static void conversions(ServerLevel level) {
+        if (!ModList.get().isLoaded("omni_upgrades")) {
+            return;
+        }
+        convert(level, 20, "expandedae:exp_pattern_provider_upgrade", "ae2:pattern_provider",
+                "ae2:cable_pattern_provider", "expandedae:exp_pattern_provider", "expandedae:exp_pattern_provider_part");
+        convert(level, 23, "appliedcreate:brass_pattern_provider_upgrade", "appliedcreate:andesite_pattern_provider",
+                "appliedcreate:andesite_pattern_provider_part", "appliedcreate:brass_pattern_provider",
+                "appliedcreate:brass_pattern_provider_part");
+        convert(level, 26, "merouter:dense_me_router_upgrade", "merouter:me_router", null,
+                "merouter:dense_me_router", null);
+        convert(level, 29, "merouter:mystic_me_router_upgrade", "merouter:dense_me_router", null,
+                "merouter:mystic_me_router", null);
+    }
+
+    private static void convert(ServerLevel level, int z, String upgrade, String from, String fromPart, String to,
+            String toPart) {
+        if (BuiltInRegistries.ITEM.get(ResourceLocation.parse(upgrade)) == Items.AIR) {
+            REPORT.add("INFO " + upgrade + " absent");
+            return;
+        }
+        BlockPos start = new BlockPos(1, 100, z);
+        set(level, start, from);
+        set(level, start.east(), from);
+        BlockPos bus = start.east(2);
+        if (fromPart != null) {
+            PartHelper.setPart(level, bus, null, null, (IPartItem<?>) item("ae2:fluix_glass_cable"));
+            PartHelper.setPart(level, bus, Direction.UP, null, (IPartItem<?>) item(fromPart));
+            check(upgrade + " test part placed",
+                    ((IPartHost) level.getBlockEntity(bus)).getPart(Direction.UP) != null);
+        }
+
+        var player = FakePlayerFactory.getMinecraft(level);
+        player.moveTo(start.getX(), start.getY() + 2, start.getZ());
+        player.setShiftKeyDown(true);
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(item(upgrade), 8));
+        CommonHooks.onRightClickBlock(player, InteractionHand.MAIN_HAND, start,
+                new BlockHitResult(Vec3.atCenterOf(start), Direction.UP, start, false));
+
+        String first = BuiltInRegistries.BLOCK.getKey(level.getBlockState(start).getBlock()).toString();
+        String second = BuiltInRegistries.BLOCK.getKey(level.getBlockState(start.east()).getBlock()).toString();
+        check(upgrade + " converted both blocks (" + first + ", " + second + ")", first.equals(to) && second.equals(to));
+        int used = 8 - player.getItemInHand(InteractionHand.MAIN_HAND).getCount();
+        if (fromPart != null) {
+            IPart after = ((IPartHost) level.getBlockEntity(bus)).getPart(Direction.UP);
+            check(upgrade + " converted the cable part (" + (after == null ? null : after.getClass().getSimpleName())
+                    + ")", after != null && after.getPartItem().asItem() == item(toPart));
+        }
+        int expected = fromPart == null ? 2 : 3;
+        check(upgrade + " used " + expected + " (" + used + ")", used == expected);
         player.setShiftKeyDown(false);
         player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
     }

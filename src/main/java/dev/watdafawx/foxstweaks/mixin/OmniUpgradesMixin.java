@@ -1,5 +1,6 @@
 package dev.watdafawx.foxstweaks.mixin;
 
+import dev.watdafawx.foxstweaks.compat.OmniConversions;
 import dev.watdafawx.foxstweaks.compat.OmniImportCard;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.InteractionHand;
@@ -13,13 +14,23 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** Lets Omni Upgrades' (batch) install put ae2helpers' import card into pattern providers. */
+/**
+ * Teaches Omni Upgrades two things: ae2helpers' import card in its own slot, and {@link OmniConversions} (batch only, a
+ * single click stays the item's own).
+ */
 @Pseudo
 @Mixin(targets = "com.sakurain.omni_upgrades.compat.AE2Compat", remap = false)
-public abstract class OmniImportCardMixin {
+public abstract class OmniUpgradesMixin {
+    @Inject(method = "isUpgradeItem", at = @At("HEAD"), cancellable = true)
+    private void foxstweaks$conversions(ItemStack stack, CallbackInfoReturnable<Boolean> cir) {
+        if (OmniConversions.isConversion(stack)) {
+            cir.setReturnValue(true);
+        }
+    }
+
     @Inject(method = "isMachine", at = @At("HEAD"), cancellable = true)
     private void foxstweaks$providersToo(Level level, BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
-        if (OmniImportCard.isProvider(level, pos)) {
+        if (OmniImportCard.isProvider(level, pos) || OmniConversions.isMachine(level, pos)) {
             cir.setReturnValue(true);
         }
     }
@@ -29,6 +40,8 @@ public abstract class OmniImportCardMixin {
     private void foxstweaks$acceptsCard(Level level, BlockPos pos, ItemStack upgrade, CallbackInfoReturnable<Boolean> cir) {
         if (OmniImportCard.isCard(upgrade)) {
             cir.setReturnValue(OmniImportCard.canAccept(level, pos, upgrade, null));
+        } else if (OmniConversions.isConversion(upgrade)) {
+            cir.setReturnValue(OmniConversions.canAccept(level, pos, upgrade));
         }
     }
 
@@ -38,6 +51,9 @@ public abstract class OmniImportCardMixin {
             CallbackInfoReturnable<Boolean> cir) {
         if (OmniImportCard.isCard(upgrade)) {
             cir.setReturnValue(OmniImportCard.canAccept(level, pos, upgrade, click));
+        } else if (OmniConversions.isConversion(upgrade)) {
+            // Asked with a click point only for a single click, which passes through to the item.
+            cir.setReturnValue(click == null && OmniConversions.canAccept(level, pos, upgrade));
         }
     }
 
@@ -47,6 +63,8 @@ public abstract class OmniImportCardMixin {
             CallbackInfoReturnable<Boolean> cir) {
         if (OmniImportCard.isCard(upgrade)) {
             cir.setReturnValue(OmniImportCard.install(player, level, pos, upgrade, null));
+        } else if (OmniConversions.isConversion(upgrade)) {
+            cir.setReturnValue(OmniConversions.install(player, hand, level, pos, upgrade));
         }
     }
 
@@ -56,6 +74,8 @@ public abstract class OmniImportCardMixin {
             ItemStack upgrade, CallbackInfoReturnable<Boolean> cir) {
         if (OmniImportCard.isCard(upgrade)) {
             cir.setReturnValue(OmniImportCard.install(player, level, pos, upgrade, click));
+        } else if (OmniConversions.isConversion(upgrade)) {
+            cir.setReturnValue(OmniConversions.install(player, hand, level, pos, upgrade));
         }
     }
 }

@@ -4,9 +4,8 @@
 
 - Omni Upgrades can install ae2helpers' import card into pattern providers, one or all connected ones with Sneak +
   Right-Click.
-
-## 1.166.1
-
+- Omni Upgrades' Sneak + Right-Click also converts connected machines with ExpandedAE's and Applied Create's pattern
+  provider upgrades and ME Router's router upgrades.
 - Fox's Tweaks leaves ae2helpers' import card alone once ae2helpers has these fixes itself
   (Rearth/ae2helpers#13), so bulk results are not expected twice.
 

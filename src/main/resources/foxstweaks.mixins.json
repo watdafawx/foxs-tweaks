@@ -53,7 +53,7 @@
     "InsaneAeBulkImportMixin",
     "Ae2HelpersCardSlotMixin",
     "Ae2ProviderCardQuickMoveMixin",
-    "OmniImportCardMixin",
+    "OmniUpgradesMixin",
     "NeoEcoOverclockMixin",
     "LevelBlockEntityTimeMixin",
     "LevelParticleSuppressMixin",
