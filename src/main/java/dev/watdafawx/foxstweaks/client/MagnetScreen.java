@@ -12,9 +12,11 @@ import dev.watdafawx.foxstweaks.magnet.MagnetSettings;
 import dev.watdafawx.foxstweaks.magnet.MagnetZones;
 import dev.watdafawx.foxstweaks.magnet.Rule;
 import io.github.watdafawx.foxui.GuiKitTheme;
+import io.github.watdafawx.foxui.KitButton;
 import io.github.watdafawx.foxui.KitDisplayMenu;
 import io.github.watdafawx.foxui.KitEditBox;
 import io.github.watdafawx.foxui.KitIconButton;
+import io.github.watdafawx.foxui.KitPopover;
 import io.github.watdafawx.foxui.KitScaleBinding;
 import io.github.watdafawx.foxui.KitScaled;
 import io.github.watdafawx.foxui.KitSlider;
@@ -46,7 +48,7 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
     private static final int NOMINAL_H = 186;
     /** Below the title and the tabs. */
     private static final int BODY = 44;
-    private static final int ZONE_ROWS = 6, ZONE_H = 20, ZONE_LIST = 43;
+    private static final int ZONE_ROWS = 6, ZONE_H = 20, ZONE_LIST = 22;
 
     public enum Tab {
         GENERAL, PICKUP, AE2, VOID, ZONES
@@ -75,6 +77,8 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
     private int zoneScroll;
     private MagnetZones.Zone hovered;
     private ItemButton around;
+    /** How far a zone around the player reaches; the box shows in the world meanwhile. */
+    private KitPopover reach;
 
     public MagnetScreen(MagnetNetwork.State state) {
         super(Component.translatable("foxstweaks.magnet.title"));
@@ -107,8 +111,10 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
     @Override
     protected void init() {
         theme = FoxKit.PREFS.loadTheme();
+        FoxKit.POPOVERS.forget(this);
         left = (width - W) / 2;
         aeSwitch = null;
+        reach = null;
 
         // The height first: the panel's follows from the room under what the tab puts above it. An open entry is a page of
         // its own, without the tab's switches.
@@ -188,7 +194,7 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
     /** The zone to show with faces in the world: the open one, the one under the mouse, or what the button would make. */
     MagnetZones.Zone picked() {
         return tab != Tab.ZONES ? null : zone != null ? zone : hovered != null ? hovered
-                : around != null && around.isHovered() ? aroundMe() : null;
+                : around != null && (around.isHovered() || reach != null && reach.isOpen()) ? aroundMe() : null;
     }
 
     private GuiKitTheme theme() {
@@ -207,7 +213,7 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
         PacketDistributor.sendToServer(new MagnetNetwork.Save(held, next));
     }
 
-    private static ItemStack aeIcon() {
+    static ItemStack aeIcon() {
         Item cell = BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("ae2", "item_storage_cell_1k"));
         return new ItemStack(cell == Items.AIR ? Items.ENDER_CHEST : cell);
     }
@@ -314,19 +320,22 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
             return;
         }
 
-        around = addRenderableWidget(new ItemButton(this::theme, x, y, ItemButton.Icon.AROUND, "foxstweaks.magnet.zone.around", () -> {
+        around = addRenderableWidget(new ItemButton(this::theme, x, y, ItemButton.Icon.AROUND, "foxstweaks.magnet.zone.around",
+                () -> reach.toggle(around, KitPopover.Side.BELOW, width, height))).litWhile(() -> reach.isOpen());
+        reach = new KitPopover(this::theme, 120, 0).title(Component.translatable("foxstweaks.magnet.zone.around"));
+        Tips.tip(reach.add(new KitSlider(this::theme, 0, 0, 120, 18, Component.translatable("foxstweaks.magnet.zone.radius").getString(),
+                1, 64, radius, "", 0xFF56B4E9, v -> radius = v), 0, 0), "foxstweaks.magnet.zone.radius");
+        reach.add(new KitButton(this::theme, 0, 0, 120, 18, Component.translatable("foxstweaks.magnet.zone.add"), b -> {
             put(null, aroundMe());
             rebuildWidgets();
-        }));
+        }), 0, 21);
+        reach.attach(FoxKit.POPOVERS, this);
         addRenderableWidget(new ItemButton(this::theme, x + 20, y, ItemButton.mono("mark"), "foxstweaks.magnet.zone.mark",
                 () -> MagnetBlockerPicker.startZone(made -> {
                     put(null, made);
                     minecraft.setScreen(this);
                 })));
         outlines(x + 144, y);
-        Tips.tip(addRenderableWidget(new KitSlider(this::theme, x, y + 21, FilterPanel.WIDTH, 18,
-                Component.translatable("foxstweaks.magnet.zone.radius").getString(), 1, 64, radius, "", 0xFF56B4E9,
-                v -> radius = v)), "foxstweaks.magnet.zone.radius");
         textY = y + ZONE_LIST;
     }
 
@@ -412,6 +421,10 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.render(g, mouseX, mouseY, partialTick);
+
+        // Under an open popover nothing is pointed at.
+        if (FoxKit.POPOVERS.open(this) != null)
+            mouseX = mouseY = -1;
         int x = left + MARGIN;
 
         if (tab == Tab.GENERAL) {
@@ -611,6 +624,10 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
 
     public void devClickInventory(int slot) {
         panel.clickInventory(slot);
+    }
+
+    public MagnetZones.Zone devPicked() {
+        return picked();
     }
 
     public MagnetZones.Zone devZone() {

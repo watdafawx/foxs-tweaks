@@ -17,16 +17,15 @@ import dev.watdafawx.foxstweaks.magnet.MagnetSettings;
 import dev.watdafawx.foxstweaks.magnet.Routing;
 import dev.watdafawx.foxstweaks.magnet.Rule;
 import io.github.watdafawx.foxui.GuiKitTheme;
-import io.github.watdafawx.foxui.KitButton;
 import io.github.watdafawx.foxui.KitDisplayMenu;
 import io.github.watdafawx.foxui.KitEditBox;
+import io.github.watdafawx.foxui.KitPopover;
 import io.github.watdafawx.foxui.KitScaleBinding;
 import io.github.watdafawx.foxui.KitScaled;
 import io.github.watdafawx.foxui.KitWindowDrag;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.BlockPos;
@@ -47,11 +46,9 @@ import net.neoforged.neoforge.network.PacketDistributor;
 public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
     private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(FoxKit.PREFS, "collector", 320, 240);
     private static final int W = MagnetScreen.W, MARGIN = MagnetScreen.MARGIN, BODY = 44;
-    private static final Direction[] SIDES = {Direction.UP, Direction.DOWN, Direction.NORTH, Direction.SOUTH,
-            Direction.WEST, Direction.EAST};
 
     /** In the Area tab: its height, where the numbers and the state start, and the room for the numbers' names. */
-    private static final int AREA_H = 100, STEPPERS = 52, STATE = 91, LABEL = 26;
+    private static final int AREA_H = 82, STEPPERS = 34, STATE = 73, LABEL = 26;
 
     private final AreaEditor area;
     private final KitWindowDrag move = FoxKit.windowDrag("magnetar");
@@ -68,6 +65,9 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
     private boolean protect = true;
     private int left, top, h;
     private ItemButton redstone;
+    /** What the open tab keeps out of sight: the area's shape and presets, or where items go. */
+    private KitPopover popover;
+    private ItemButton opener;
 
     MagnetarScreen(MagnetNetwork.MagnetBlockerState state) {
         super(Component.translatable("block.foxstweaks.item_collector"));
@@ -150,46 +150,80 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
                 .explain(() -> Component.translatable(key + (on ? ".on" : ".off"))).toggles(() -> on);
     }
 
-    /** What it does in the first row, the area in the second, then the exact numbers. */
+    /** What it does and what is done in the world, then the exact numbers. Shape and presets are in {@link #areaPopover}. */
     private void initArea(int x, int y) {
+        // For the pictures only: a press starts from the settings of that moment, which the popover may have changed.
         MagnetBlocker now = area.settings;
         state(x, y, ItemButton.mono("power"), "enabled", now.enabled(),
-                () -> area.change(now.switches(!now.enabled(), now.redstone(), now.ownerPasses())));
+                () -> area.change(area.settings.switches(!now.enabled(), area.settings.redstone(), area.settings.ownerPasses())));
         redstone = tool(x + 22, y, ItemButton.mono(area.redstoneIcon()), text("redstone." + now.redstone().name().toLowerCase(Locale.ROOT)),
                 area::nextRedstone);
-        mode(x + 42, y, Items.HOPPER, "collects", now.collects(), () -> now.modes(now.magnets(), !now.collects()));
-        mode(x + 62, y, MagnetBlocks.MAGNET_BLOCKER_ITEM.get(), "magnets", now.magnets(), () -> now.modes(!now.magnets(), now.collects()));
-        // Only means something while magnets are blocked.
-        state(x + 84, y, ItemButton.item(new ItemStack(FoxsTweaksItems.ITEM_MAGNET.get())), "owner_passes", now.ownerPasses(),
-                () -> area.change(now.switches(now.enabled(), now.redstone(), !now.ownerPasses()))).active = area.canEdit && now.magnets();
-        // What is done or seen in the world.
-        tool(x + 104, y, ItemButton.mono("mark"), text("mark"), area::markCorners);
-        tool(x + 124, y, ItemButton.Icon.SHAPE, "foxstweaks.magnet.zone.adjust", () -> area.shapeInWorld(() -> minecraft.setScreen(this)));
-        state(x + 144, y, ItemButton.Icon.OUTLINES, "show", area.pinned(), area::togglePin).active = true;
+        mode(x + 42, y, Items.HOPPER, "collects", now.collects(), () -> area.settings.modes(now.magnets(), !now.collects()));
+        mode(x + 62, y, MagnetBlocks.MAGNET_BLOCKER_ITEM.get(), "magnets", now.magnets(), () -> area.settings.modes(!now.magnets(), now.collects()));
+        // Done or seen in the world.
+        tool(x + 84, y, ItemButton.mono("mark"), text("mark"), area::markCorners);
+        tool(x + 104, y, ItemButton.Icon.SHAPE, "foxstweaks.magnet.zone.adjust", () -> area.shapeInWorld(() -> minecraft.setScreen(this)));
+        state(x + 124, y, ItemButton.Icon.OUTLINES, "show", area.pinned(), area::togglePin).active = true;
 
-        int row = y + 20;
-        String shape = now.shape().name().toLowerCase(Locale.ROOT);
-        var shapes = MagnetBlocker.Shape.values();
-        tool(x, row, ItemButton.mono(shape), text("shape." + shape),
-                () -> area.change(now.shaped(shapes[(now.shape().ordinal() + (hasShiftDown() ? shapes.length - 1 : 1)) % shapes.length])))
-                .explain(() -> Component.empty().append(Component.translatable(text("shape." + shape + ".tip"))).append(" ")
-                        .append(Component.translatable("foxstweaks.magnetar.shape.next")));
-
-        for (int i = 0; i < AreaEditor.SIZES.length; i++) {
-            Vec3i size = AreaEditor.SIZES[i];
-            preset(x + 22 + i * 20, row, AreaEditor.SIZE_NAMES[i], AreaEditor.SIZE_NAMES[i], () -> area.sized(size))
-                    .litWhile(() -> area.sized(size).equals(area.settings));
-        }
-
-        preset(x + 104, row, "square", "square", area::square);
-        preset(x + 124, row, "centre", "centre", area::centred);
-        preset(x + 144, row, "floor", "above", area::onFloor);
+        areaPopover(now.magnets());
+        opener(x + 144, y, this::drawShape,
+                "foxstweaks.magnetar.more").active = area.canEdit;
 
         area.steppers(this::addRenderableWidget, x, y + STEPPERS, FilterPanel.WIDTH, LABEL);
     }
 
-    private ItemButton preset(int x, int y, String icon, String key, Supplier<MagnetBlocker> next) {
-        return tool(x, y, ItemButton.mono(icon), text("preset." + key), () -> area.change(next.get()));
+    private static String shapeName(MagnetBlocker.Shape shape) {
+        return shape.name().toLowerCase(Locale.ROOT);
+    }
+
+    private void drawShape(GuiGraphics g, int x, int y, int color) {
+        ItemButton.mono(shapeName(area.settings.shape())).draw(g, x, y, color);
+    }
+
+    /** The button that opens the tab's popover. */
+    private ItemButton opener(int x, int y, ItemButton.Art art, String key) {
+        opener = addRenderableWidget(new ItemButton(this::theme, x, y, art, key,
+                () -> popover.toggle(opener, KitPopover.Side.BELOW, width, height))).litWhile(() -> popover.isOpen());
+        return opener;
+    }
+
+    /** What is set once: shape, ready-made sizes, where the box sits, and whether the owner's own magnet is blocked too. */
+    private void areaPopover(boolean blocks) {
+        popover = new KitPopover(this::theme, 104, 0).title(Component.translatable("foxstweaks.magnetar.more"));
+        String[] rows = {"shape", "size", "place", "own"};
+        popover.content((g, t, font, px, py, w, h, mx, my) -> {
+            for (int i = 0; i < rows.length; i++)
+                GuiKitTheme.drawClippedText(g, font, Component.translatable("foxstweaks.magnetar.more." + rows[i]), px, px + 43,
+                        py + 5 + i * 20, t.text, false);
+        });
+
+        for (MagnetBlocker.Shape shape : MagnetBlocker.Shape.values())
+            inPopover(shape.ordinal(), 0, shapeName(shape), "shape." + shapeName(shape), () -> area.settings.shaped(shape))
+                    .litWhile(() -> area.settings.shape() == shape);
+
+        for (int i = 0; i < AreaEditor.SIZES.length; i++) {
+            Vec3i size = AreaEditor.SIZES[i];
+            inPopover(i, 1, AreaEditor.SIZE_NAMES[i], "preset." + AreaEditor.SIZE_NAMES[i], () -> area.sized(size))
+                    .litWhile(() -> area.sized(size).equals(area.settings));
+        }
+
+        inPopover(0, 2, "square", "preset.square", area::square);
+        inPopover(1, 2, "centre", "preset.centre", area::centred);
+        inPopover(2, 2, "floor", "preset.above", area::onFloor);
+
+        var own = new ItemButton(this::theme, 0, 0, ItemButton.item(new ItemStack(FoxsTweaksItems.ITEM_MAGNET.get())),
+                "foxstweaks.magnetar.own", () -> area.change(area.settings.switches(area.settings.enabled(), area.settings.redstone(),
+                        !area.settings.ownerPasses()))).toggles(() -> area.settings.ownerPasses());
+        // Only means something while magnets are blocked.
+        own.active = blocks;
+        popover.add(own, 46, 60);
+        popover.attach(FoxKit.POPOVERS, this);
+    }
+
+    private ItemButton inPopover(int column, int row, String icon, String key, Supplier<MagnetBlocker> next) {
+        String name = text(key);
+        return popover.add(new ItemButton(this::theme, 0, 0, ItemButton.SIZE, ItemButton.mono(icon), Component.translatable(name),
+                () -> area.change(next.get())), 46 + column * 20, row * 20).explain(() -> Component.translatable(name + ".tip"));
     }
 
     /** What it is doing, or why it does nothing. */
@@ -274,30 +308,50 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
         rebuildWidgets();
     }
 
-    /** One button per neighbour, showing the block that is there. */
-    private void sides() {
-        // The ME network is one more side, where there is one.
-        int pitch = AE ? 23 : 27;
-
-        for (int i = 0; i < SIDES.length; i++) {
-            Direction side = SIDES[i];
-            BlockPos pos = area.settings.at().pos().relative(side);
-            boolean inventory = minecraft.level.getCapability(Capabilities.ItemHandler.BLOCK, pos, side.getOpposite()) != null;
-            var button = addRenderableWidget(new SideButton(left + MARGIN + i * pitch, top + BODY + 11, pitch - 2, side));
-            // A modded inventory may only answer on the server, so anything with a block entity can be picked.
-            button.active = inventory || minecraft.level.getBlockEntity(pos) != null;
-            button.setSelected(!toMe() && chosen() == side);
-            button.setTooltip(Tooltip.create(Component.empty().append(sideName(side)).append(": ")
-                    .append(button.active ? blockName(side) : Component.translatable("foxstweaks.item_collector.side.none"))));
-        }
+    /** The button that shows where items go and opens the unfolded block to change it. */
+    private void output(int x, int y) {
+        boolean entry = panel.editing() >= 0;
+        var sides = new SidePopover(this::theme, Component.translatable("foxstweaks.sides.title." + (entry ? "entry" : "rest")),
+                this::destination, AE)
+                .sides(this::neighbour, this::blockName, this::takesItems, () -> toMe() ? null : chosen(),
+                        side -> side == mounted() ? Component.translatable("foxstweaks.sides.mounted").withStyle(ChatFormatting.GRAY) : null,
+                        this::choose);
 
         if (AE) {
-            var me = addRenderableWidget(new KitButton(this::theme, left + MARGIN + 6 * pitch, top + BODY + 11, 24, 18,
-                    Component.literal("ME"), b -> choose(null)));
-            me.setSelected(toMe());
-            me.setTooltip(Tooltip.create(Component.empty().append(meLabel("tip")).append("\n")
-                    .append(meLabel(status()).copy().withStyle(online() ? ChatFormatting.GREEN : ChatFormatting.RED))));
+            sides.extra(0, MagnetScreen::aeIcon, meLabel("network"), () -> Component.empty().append(meLabel("tip")).append("\n")
+                    .append(meLabel(status()).copy().withStyle(online() ? ChatFormatting.GREEN : ChatFormatting.RED)),
+                    this::toMe, () -> choose(null));
+            // What the network refuses, the same for every entry; nothing to choose while nothing is sent there.
+            if (toMe() || routing.me() || routing.rules().stream().anyMatch(Rule::me))
+                sides.extra(2, () -> routing.fallback() ? neighbour(mounted()) : new ItemStack(Items.GRASS_BLOCK), meLabel("full"),
+                    () -> Component.empty().append(meLabel(routing.fallback() ? "mount" : "ground")).append("\n")
+                            .append(meLabel("refusal").copy().withStyle(ChatFormatting.GRAY)), () -> false, () -> {
+                                routing = new Routing(routing.rules(), routing.rest(), routing.me(), !routing.fallback(), routing.automatic());
+                                save();
+                            });
         }
+
+        popover = sides.popover().attach(FoxKit.POPOVERS, this);
+        opener(x, y, this::drawTarget, "foxstweaks.sides.open")
+                .explain(() -> Component.empty().append(target()).append("\n").append(Component.translatable("foxstweaks.sides.open.tip")));
+    }
+
+    /** The block items go to, with an arrow into it; a red one while the network cannot be reached. */
+    private void drawTarget(GuiGraphics g, int x, int y, int color) {
+        ItemStack block = toMe() ? MagnetScreen.aeIcon() : neighbour(chosen());
+        (block.isEmpty() ? ItemButton.mono("box") : ItemButton.item(block))
+                .under(toMe() && !online() ? ItemButton.Icon.OUT_BROKEN : ItemButton.Icon.OUT).draw(g, x, y, color);
+    }
+
+    /** A modded inventory may only answer on the server, so anything with a block entity can be picked. */
+    private boolean takesItems(Direction side) {
+        BlockPos pos = area.settings.at().pos().relative(side);
+        return minecraft.level.getCapability(Capabilities.ItemHandler.BLOCK, pos, side.getOpposite()) != null
+                || minecraft.level.getBlockEntity(pos) != null;
+    }
+
+    private Component destination() {
+        return toMe() ? meLabel("network") : Component.empty().append(sideName(chosen())).append(": ").append(blockName(chosen()));
     }
 
     private boolean online() {
@@ -315,38 +369,16 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
         return online() ? me : Component.empty().append(me).append(" ").append(meLabel("down"));
     }
 
-    /**
-     * The side's first letter and the block there. 18 tall like every other button here: the kit draws a disabled or
-     * selected face up to 2 px above the box, and past the art's 20 px its rows repeat as stripes.
-     */
-    private class SideButton extends KitButton {
-        private final Direction side;
-
-        SideButton(int x, int y, int w, Direction side) {
-            super(MagnetarScreen.this::theme, x, y, w, 18, sideName(side), b -> choose(side));
-            this.side = side;
-        }
-
-        @Override
-        protected void renderLabel(GuiGraphics g, int color, int yOff) {
-            ItemStack block = neighbour(side);
-            String letter = getMessage().getString().substring(0, 1);
-            int icon = block.isEmpty() ? 0 : ItemButton.ICON;
-            int x = getX() + (width - icon - font.width(letter) + 1) / 2;
-
-            g.drawString(font, letter, x, getY() + (height - 7) / 2 + yOff, color, false);
-            if (icon > 0)
-                ItemButton.draw(g, block, x + font.width(letter), getY() + 3 + yOff);
-        }
-    }
-
     @Override
     protected void init() {
         theme = FoxKit.PREFS.loadTheme();
+        // Laid out anew, also without the screen event that does this.
+        FoxKit.POPOVERS.forget(this);
+        popover = null;
         boolean entry = panel.editing() >= 0;
-        // An entry's side is picked above its settings.
-        int above = open == Tab.OUTPUT ? BODY + 32 : BODY;
-        panel.tools(open != Tab.OUTPUT || AE ? 1 : 0);
+        // An entry's side stands above its settings, where the list has its header, so the entry stays in place.
+        int above = open == Tab.OUTPUT && entry ? BODY + 20 : BODY;
+        panel.tools(1);
         int body = switch (open) {
             case AREA -> AREA_H;
             case COLLECT -> panel.plan(above, () -> collect.rules(), r -> {
@@ -362,8 +394,10 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
                 routing = routing.withRules(r);
                 save();
                 // A new entry opens at once, ready for its side to be picked.
-                if (added)
+                if (added) {
                     panel.open(r.size() - 1);
+                    opener.onPress();
+                }
             }, FilterPanel.PRIORITY, "foxstweaks.item_collector.output.help");
         };
         h = above + body + MARGIN;
@@ -386,16 +420,7 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
         }
 
         if (open == Tab.OUTPUT) {
-            sides();
-
-            if (AE && !entry)
-                addRenderableWidget(new ItemButton(this::theme, x, y + 32,
-                        ItemButton.item(routing.fallback() ? neighbour(mounted()) : new ItemStack(Items.GRASS_BLOCK)),
-                        "foxstweaks.item_collector.me." + (routing.fallback() ? "mount" : "ground"), () -> {
-                            routing = new Routing(routing.rules(), routing.rest(), routing.me(), !routing.fallback(), routing.automatic());
-                            save();
-                            rebuildWidgets();
-                        })).explain(() -> meLabel("refusal"));
+            output(x, y);
         } else if (open == Tab.VOID && !entry) {
             addRenderableWidget(new ItemButton(this::theme, x, y, ItemButton.item(new ItemStack(Items.NAME_TAG)),
                     "foxstweaks.magnet.protect", () -> {
@@ -430,8 +455,8 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
         GuiKitTheme.drawClippedText(g, font, Component.empty().append(title).append(": ").append(Component.translatable(key(open))),
                 left + MARGIN + 1, left + W - MARGIN - 20, top + 8, theme.text, false);
 
-        if (open == Tab.OUTPUT)
-            GuiKitTheme.drawClippedText(g, font, target(), left + MARGIN, left + W - MARGIN, top + BODY,
+        if (open == Tab.OUTPUT && panel.editing() >= 0)
+            GuiKitTheme.drawClippedText(g, font, target(), left + MARGIN + 23, left + W - MARGIN, top + BODY + 5,
                     toMe() && !online() ? theme.error : theme.text, false);
 
         if (open != Tab.AREA) {
@@ -448,6 +473,10 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.render(g, mouseX, mouseY, partialTick);
+
+        // Under an open popover nothing is pointed at.
+        if (FoxKit.POPOVERS.open(this) != null)
+            mouseX = mouseY = -1;
 
         if (open != Tab.AREA) {
             panel.render(g, font, mouseX, mouseY);
@@ -548,6 +577,11 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
     /** For client/dev/MagnetCheck. */
     public void devCollect() {
         show(Tab.COLLECT);
+    }
+
+    /** For client/dev/MagnetCheck: opens the tab's popover, as its button does. */
+    public void devPopover() {
+        opener.onPress();
     }
 
     /** For client/dev/MagnetCheck. */

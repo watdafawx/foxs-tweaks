@@ -12,6 +12,8 @@
 - The hotbar in those screens is set apart from the rest of the inventory, as everywhere else.
 - The Magnetar has one window with four tabs (Area, Collect, Destroy, Output) instead of three separate screens.
   Its area is shaped in the world, too: look at a side of the box and scroll.
+- Where the Magnetar puts items is picked on the unfolded block, as in Mekanism: click the side, or the ME network.
+  Shape and size presets, and the reach of a new zone, open from a button instead of always being on screen.
 - Magnet zones: a list with names, distance and direction. New zones are made around you or from two corners, and shaped in
   the world the same way.
 

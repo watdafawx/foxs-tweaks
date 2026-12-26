@@ -1,6 +1,6 @@
 # Item Magnet
 
-Scope: `magnet/*`, `client/Magnet{Client,Screen,Hud,HudScreen}`, `client/{MagnetarScreen,AreaEditor,Stepper,FilterPanel,ItemButton,ZoneAdjuster}`, `client/MagnetBlocker{Screen,Picker}`, `client/dev/MagnetCheck`. Split out of [AGENTS.md](../../AGENTS.md), which holds the
+Scope: `magnet/*`, `client/Magnet{Client,Screen,Hud,HudScreen}`, `client/{MagnetarScreen,AreaEditor,Stepper,SidePopover,FilterPanel,ItemButton,ZoneAdjuster}`, `client/MagnetBlocker{Screen,Picker}`, `client/dev/MagnetCheck`. Split out of [AGENTS.md](../../AGENTS.md), which holds the
 rules every change follows. Read that first.
 
 - **Item** `foxstweaks:item_magnet`, Curios `charm` slot (`data/curios/tags/item/charm.json`,
@@ -100,8 +100,13 @@ places the window. Its top is the same for all tabs (`MagnetScreen.place`), so t
   are items, `ItemButton.Icon` (`textures/gui/filter_icons.png`, drawn by `tools/filter-icons/make.py`), `mono` (the white blocker icons)
   or a `glyph`. Do not bring back wide text buttons.
 - **Tool buttons of a list** stand at the start of its header line: `panel.tools(count)`, `FilterPanel.TOOL` px apart.
-- **Magnetar:** one window; the Area tab holds everything (mode, presets, steppers, marking and shaping in the world) through `AreaEditor`, which the
+- **Magnetar:** one window; the Area tab holds mode, steppers, marking and shaping in the world, with shape, presets and the owner's magnet in a popover, through `AreaEditor`, which the
   old Magnet Blocker's screen shares. `MagnetBlockerScreen.of(state)` picks the screen. Centred, can be dragged.
+- **Set once = popover:** what is rarely changed sits in a `KitPopover` behind one picture button (`MagnetarScreen#opener`; the reach of "Zone
+  around me"). Popover widgets do not rebuild the screen, so buttons behind it must read `area.settings` when pressed, not a copy from `init`.
+  `init()` calls `POPOVERS.forget(this)`; the panel gets no mouse position while one is open. `MagnetCheck#popoverFits` checks them.
+- **Output side** (`SidePopover`): the block unfolded as in Mekanism's side configuration, output only. The middle is the side facing the player,
+  turned by `player.getDirection()`. ME and "when ME is full" stand in a column apart. A pick closes it. Do not bring back a row of U/D/N/S/W/E.
 - **Zones:** a list (nearest first, arrow relative to where the player looks) and a page per zone. The server only adds and removes, so
   a change is remove + add (`MagnetScreen#put`), only for own zones in the current dimension; `awaited` counts the answers.
 - **Areas are shaped in the world** (`ZoneAdjuster`, for zones and the Magnetar): look at a side, scroll. A zone map and the Magnetar's
@@ -110,7 +115,7 @@ places the window. Its top is the same for all tabs (`MagnetScreen.place`), so t
   not fit are reached with the arrows in the header or the wheel (on an entry with an amount the wheel changes the amount). If fewer than
   `FEW_ROWS` rows fit above the inventory, the unfolded grid takes the inventory's place. The pattern is Logistics Networks'
   `FilterScreen`: 176 px, nine a row, the window grows by whole rows, an entry's settings are a page with a back button.
-- **Open entry:** replaces the tab's switches, the field and the inventory; only the Output tab keeps its side buttons.
+- **Open entry:** replaces the tab's switches, the field and the inventory; only the Output tab keeps its side button, on the line of the list's header.
 - **Inventory:** `slotX`/`slotY` are the only place that knows where an inventory index is drawn (hotbar 4 px apart).
 - **Text** drawn by hand goes through `drawClippedText`, labels must fit their button: `MagnetCheck#fits` fails on a cut label, an
   overlap or anything outside the window, for every tab in light, AE2 darkmode, GUI scale 4 and 320x240.

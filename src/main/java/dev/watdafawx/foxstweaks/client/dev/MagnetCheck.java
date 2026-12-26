@@ -1441,7 +1441,11 @@ public final class MagnetCheck {
         for (Look look : LOOKS) {
             look(look);
             step(2, mc -> filters(mc).devArea());
-            step(4, mc -> fits("collector-" + look.name() + "-area"));
+            step(4, mc -> {
+                fits("collector-" + look.name() + "-area");
+                filters(mc).devPopover();
+            });
+            step(4, mc -> popoverFits("collector-" + look.name() + "-area-popover"));
             for (int tab = 0; tab < 3; tab++) {
                 int t = tab;
                 String name = "collector-" + look.name() + "-" + List.of("collect", "destroy", "output").get(tab);
@@ -1457,6 +1461,16 @@ public final class MagnetCheck {
                     filters(mc).ghostPanel().open(0);
                 });
                 step(4, mc -> fits(name + "-entry"));
+                if (t < 2)
+                    continue;
+
+                step(2, mc -> filters(mc).devPopover());
+                step(4, mc -> popoverFits(name + "-entry-sides"));
+                step(2, mc -> {
+                    filters(mc).devOutputList();
+                    filters(mc).devPopover();
+                });
+                step(4, mc -> popoverFits(name + "-sides"));
             }
         }
 
@@ -1477,6 +1491,11 @@ public final class MagnetCheck {
             mc.player.setYRot(0);
             mc.player.setXRot(0);
             click(mc, "foxstweaks.magnet.zone.around");
+        });
+        step(5, mc -> {
+            popoverFits("zone-around-popover");
+            check("zones: the box shows while its reach is set", menu(mc).devPicked() != null, "nothing");
+            clickIn(mc, say("magnet.zone.add"));
         });
         onServer(5, p -> check("zones: around me", near(p).size() == 1 && near(p).getFirst().size().equals("17x17x17"), near(p).toString()));
         step(3, mc -> {
@@ -1536,11 +1555,27 @@ public final class MagnetCheck {
     /** The Magnetar's Area tab does what the old blocker's two screens do: buttons, numbers, pictures, moving the window. */
     private static void areaSteps() {
         step(3, mc -> filters(mc).devArea());
-        for (String key : List.of("magnet_blocker.shape.box", "magnet_blocker.preset.small", "magnetar.magnets", "item_collector.enabled.on"))
+        for (String key : List.of("magnetar.more", "magnetar.own", "magnet_blocker.preset.small", "magnet_blocker.shape.sphere"))
+            step(3, mc -> {
+                if (key.equals("magnetar.more"))
+                    click(mc, "foxstweaks." + key);
+                else
+                    clickIn(mc, say(key));
+            });
+        onServer(5, p -> check("magnetar: the popover sets shape, size and the owner's magnet", collector(p).area().ownerPasses() && collector(p).area().shape() == MagnetBlocker.Shape.SPHERE
+                && collector(p).area().size().equals(new Vec3i(7, 5, 7)), String.valueOf(collector(p).area())));
+        step(3, mc -> clickIn(mc, say("magnet_blocker.shape.box")));
+        // A click beside it only closes it.
+        step(3, mc -> {
+            dev.watdafawx.foxstweaks.client.kit.FoxKit.POPOVERS.click(mc.screen, 2, 2);
+            check("magnetar: a click beside the popover closes it", dev.watdafawx.foxstweaks.client.kit.FoxKit.POPOVERS.open(mc.screen) == null, "open");
+        });
+        for (String key : List.of("magnetar.magnets", "item_collector.enabled.on"))
             step(3, mc -> click(mc, "foxstweaks." + key));
         onServer(5, p -> {
             MagnetBlocker d = collector(p).area();
-            check("magnetar: size, mode and power buttons reach the server", d != null && d.size().equals(new Vec3i(7, 5, 7)) && !d.enabled(),
+            check("magnetar: size, mode and power buttons reach the server", d != null && d.size().equals(new Vec3i(7, 5, 7)) && !d.enabled()
+                    && !d.magnets() && d.ownerPasses(),
                     String.valueOf(d));
         });
         step(3, mc -> click(mc, "foxstweaks.item_collector.enabled.off"));
@@ -1550,7 +1585,9 @@ public final class MagnetCheck {
             check("magnetar: numbers step, type and clamp", d.enabled() && d.size().getX() == 8 && d.size().getY() == 11
                     && d.offset().getY() == 0, d.toString());
         });
-        step(3, mc -> click(mc, "foxstweaks.magnet_blocker.preset.small"));
+        step(3, mc -> click(mc, "foxstweaks.magnetar.more"));
+        step(3, mc -> clickIn(mc, say("magnet_blocker.preset.small")));
+        step(3, mc -> dev.watdafawx.foxstweaks.client.kit.FoxKit.POPOVERS.click(mc.screen, 2, 2));
         step(5, mc -> {
             int[] w = filters(mc).panelBounds();
             filters(mc).mouseClicked(w[0] + 100, w[1] + 4, 0);
@@ -1586,6 +1623,7 @@ public final class MagnetCheck {
         });
         step(5, mc -> check("magnetar: the window comes back after marking",
                 mc.screen instanceof dev.watdafawx.foxstweaks.client.MagnetarScreen, "screen " + mc.screen));
+        sideSteps();
         if (PART != null) {
             step(2, mc -> filters(mc).devCollect());
             viewerDrag("magnetar-viewer", p -> collector(p).filter().rules());
@@ -1593,12 +1631,98 @@ public final class MagnetCheck {
         step(2, mc -> mc.setScreen(null));
     }
 
+    /** The unfolded block: the middle faces the player, a side is picked by a click, for the rest and for one entry. */
+    private static void sideSteps() {
+        onServer(5, p -> collector(p).setFilters(filter, voids, true, new Routing(List.of(Rule.of("minecraft:stone")), Optional.empty())));
+        step(2, mc -> mc.player.setYRot(180));
+        step(3, mc -> {
+            filters(mc).devShow(2, List.of(Rule.of("minecraft:stone")));
+            click(mc, "foxstweaks.sides.open");
+        });
+        step(5, mc -> {
+            var pop = dev.watdafawx.foxstweaks.client.kit.FoxKit.POPOVERS.open(mc.screen);
+            var front = pop.childWidgets().getFirst();
+            check("sides: facing north, the middle is the south side", front.getMessage().getString()
+                    .startsWith(say("sides.front", say("item_collector.side.south"))), front.getMessage().getString());
+            var east = pop.childWidgets().get(1);
+            check("sides: east is on the right", east.getX() > front.getX() && east.getMessage().getString()
+                    .startsWith(say("sides.right", say("item_collector.side.east"))), east.getMessage().getString());
+            TagBusCheck.mouseTo(mc, east.getX() + 11, east.getY() + 11);
+        });
+        step(10, mc -> {
+            shot("sides-hover");
+            clickIn(mc, say("sides.right", say("item_collector.side.east")));
+            check("sides: a pick closes the popover", dev.watdafawx.foxstweaks.client.kit.FoxKit.POPOVERS.open(mc.screen) == null, "open");
+        });
+        onServer(5, p -> check("sides: the rest goes east", collector(p).routing().rest().equals(Optional.of(net.minecraft.core.Direction.EAST))
+                && collector(p).routing().rules().getFirst().side().isEmpty(), collector(p).routing().toString()));
+        step(3, mc -> {
+            filters(mc).ghostPanel().open(0);
+            click(mc, "foxstweaks.sides.open");
+        });
+        step(3, mc -> clickIn(mc, say("item_collector.me.network")));
+        onServer(5, p -> check("sides: one entry goes to ME, the rest still east", collector(p).routing().rules().getFirst().me()
+                && collector(p).routing().rest().equals(Optional.of(net.minecraft.core.Direction.EAST)), collector(p).routing().toString()));
+        step(3, mc -> click(mc, "foxstweaks.sides.open"));
+        step(3, mc -> clickIn(mc, say("item_collector.me.full")));
+        onServer(5, p -> check("sides: what ME refuses stays on the ground", !collector(p).routing().fallback(), collector(p).routing().toString()));
+        // Another side that takes nothing cannot be picked.
+        step(3, mc -> clickIn(mc, say("sides.front", say("item_collector.side.south"))));
+        onServer(5, p -> check("sides: a side without an inventory is not taken", collector(p).routing().rules().getFirst().me(),
+                collector(p).routing().toString()));
+        step(5, mc -> shot("sides-me"));
+        onServer(5, p -> collector(p).setFilters(filter, voids, true, routing));
+    }
+
     private static void click(Minecraft mc, String key) {
         String label = net.minecraft.client.resources.language.I18n.get(key);
         var found = mc.screen.children().stream().filter(c -> c instanceof io.github.watdafawx.foxui.KitButton b
                 && b.getMessage().getString().equals(label)).map(c -> (io.github.watdafawx.foxui.KitButton) c).findFirst();
         check("button \"" + label + "\" is there", found.isPresent(), "none");
-        found.ifPresent(b -> mc.screen.mouseClicked(b.getX() + 9, b.getY() + 9, 0));
+        found.ifPresent(b -> dev.watdafawx.foxstweaks.client.kit.FoxKit.POPOVERS.click(mc.screen, b.getX() + 9, b.getY() + 9));
+    }
+
+    /** Clicks a widget of the open popover whose name starts with that text, the way a player's click arrives. */
+    private static void clickIn(Minecraft mc, String name) {
+        var pop = dev.watdafawx.foxstweaks.client.kit.FoxKit.POPOVERS.open(mc.screen);
+        var found = pop == null ? Optional.<net.minecraft.client.gui.components.AbstractWidget>empty()
+                : pop.childWidgets().stream().filter(w -> w.getMessage().getString().startsWith(name)).findFirst();
+        check("popover: \"" + name + "\" is there", found.isPresent(), pop == null ? "no popover" : "none");
+        found.ifPresent(w -> dev.watdafawx.foxstweaks.client.kit.FoxKit.POPOVERS.click(mc.screen, w.getX() + 9, w.getY() + 9));
+    }
+
+    private static String say(String key, Object... args) {
+        return net.minecraft.client.resources.language.I18n.get("foxstweaks." + key, args);
+    }
+
+    /** A shot of the open popover, and: it is on the screen, nothing in it overlaps or sticks out, all but plain text buttons explain themselves. */
+    private static void popoverFits(String name) {
+        var mc = Minecraft.getInstance();
+        shot(name);
+        var pop = dev.watdafawx.foxstweaks.client.kit.FoxKit.POPOVERS.open(mc.screen);
+        if (pop == null) {
+            check(name + ": the popover is open", false, "closed");
+            return;
+        }
+
+        var wrong = new ArrayList<String>();
+        if (pop.getX() < 0 || pop.getY() < 0 || pop.getX() + pop.getWidth() > mc.screen.width || pop.getY() + pop.getHeight() > mc.screen.height
+                || pop.maxScrollOffset() > 0)
+            wrong.add("leaves the screen or scrolls");
+        var kids = pop.childWidgets();
+        for (int i = 0; i < kids.size(); i++) {
+            var a = kids.get(i);
+            if (a.getX() < pop.getX() + 4 || a.getY() < pop.getY() + 4 || a.getX() + a.getWidth() > pop.getX() + pop.getWidth() - 4
+                    || a.getY() + a.getHeight() > pop.getY() + pop.getHeight() - 4)
+                wrong.add("sticks out: " + a.getMessage().getString());
+            if (a.getTooltip() == null && a.getClass() != io.github.watdafawx.foxui.KitButton.class)
+                wrong.add("no tooltip: " + a.getMessage().getString());
+            for (var b : kids.subList(i + 1, kids.size()))
+                if (a.getX() < b.getX() + b.getWidth() && b.getX() < a.getX() + a.getWidth() && a.getY() < b.getY() + b.getHeight()
+                        && b.getY() < a.getY() + a.getHeight())
+                    wrong.add("overlap: " + a.getMessage().getString() + " and " + b.getMessage().getString());
+        }
+        check(name + ": the popover fits", wrong.isEmpty(), String.join("; ", wrong));
     }
 
     private static dev.watdafawx.foxstweaks.client.MagnetarScreen filters(Minecraft mc) {

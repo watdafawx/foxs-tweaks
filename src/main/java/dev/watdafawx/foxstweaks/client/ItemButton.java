@@ -45,7 +45,7 @@ class ItemButton extends KitButton {
 
     /** The columns of filter_icons.png, which tools/filter-icons/make.py draws. */
     enum Icon implements Art {
-        WHITELIST, BLACKLIST, HUD, OVERFLOW, AROUND, OUTLINES, TRASH, SHAPE, OFF;
+        WHITELIST, BLACKLIST, HUD, OVERFLOW, AROUND, OUTLINES, TRASH, SHAPE, OUT, OUT_BROKEN, OFF;
 
         @Override
         public void draw(GuiGraphics g, int x, int y, int color) {
