@@ -137,12 +137,15 @@ final class RavenMagic {
         var side = along.cross(new Vec3(0, table ? 1 : 0, table ? 0 : 1)).normalize();
         var over = side.cross(along).normalize();
 
-        // Two strands a stat, wound around each other.
+        // Two strands a stat, wound around each other. The whole stream has one budget: more colours share it instead of piling up.
+        float total = fx.stats[0].at(f.pt()) + fx.stats[1].at(f.pt()) + fx.stats[2].at(f.pt());
+        float share = 1 / Math.max(1, total * 0.85F), second = Mth.clamp(1.7F - total, 0, 1);
         for (int k = 0; k < 6; k++) {
             int s = k;
-            float stat = fx.stats[k % 3].at(f.pt());
-            if (stat < 0.01F)
+            float stat = fx.stats[k % 3].at(f.pt()), weight = k < 3 ? 1 : second;
+            if (stat < 0.01F || weight < 0.02F)
                 continue;
+            float ribbon = stat * life * weight * (0.35F + 0.35F * share);
             int color = RavenShelfFx.STAT_COLORS[s % 3];
             int bright = RavenDraw.mix(color, 0xFFFFFF, 0.22F);
             var glow = f.buffers().getBuffer(RavenDraw.glow());
@@ -152,32 +155,32 @@ final class RavenMagic {
                 float u = i / (float) parts;
                 var p = strand(f, from, mid, to, side, over, s, u, table);
                 if (last != null)
-                    RavenDraw.ribbon(glow, pose, last, p, f.eye(), 0.03F, 0.03F, RavenDraw.argb(strandLight(u - 1F / parts, f, s) * stat * life, color),
-                            RavenDraw.argb(strandLight(u, f, s) * stat * life, color));
+                    RavenDraw.ribbon(glow, pose, last, p, f.eye(), 0.03F, 0.03F, RavenDraw.argb(strandLight(u - 1F / parts, f, s) * ribbon, color),
+                            RavenDraw.argb(strandLight(u, f, s) * ribbon, color));
                 last = p;
             }
-            int n = 3 + Math.round(7 * stat);
+            int n = 2 + Math.round(4 * stat * share + stat);
             for (int j = 0; j < n; j++) {
                 float u = Mth.frac((float) j / n + f.time() * 0.0125F + s * 0.11F);
                 var p = strand(f, from, mid, to, side, over, s, u, table);
-                float fade = Mth.clamp(Math.min(u * 6, (1 - u) * 5), 0, 1) * life * clear(f, p);
-                RavenDraw.halo(f.buffers().getBuffer(RavenDraw.glow()), pose, (float) p.x, (float) p.y, (float) p.z, f.right(), f.up(), 0.15F, RavenDraw.argb(0.38F * fade, color));
+                float fade = Mth.clamp(Math.min(u * 6, (1 - u) * 5), 0, 1) * life * weight * clear(f, p);
+                RavenDraw.halo(f.buffers().getBuffer(RavenDraw.glow()), pose, (float) p.x, (float) p.y, (float) p.z, f.right(), f.up(), 0.15F, RavenDraw.argb((0.12F + 0.14F * share) * fade, color));
             }
             var runes = f.buffers().getBuffer(RavenDraw.runes());
             for (int j = 0; j < n; j++) {
                 float u = Mth.frac((float) j / n + f.time() * 0.0125F + s * 0.11F);
                 var p = strand(f, from, mid, to, side, over, s, u, table);
-                float fade = Mth.clamp(Math.min(u * 6, (1 - u) * 5), 0, 1) * life * clear(f, p);
+                float fade = Mth.clamp(Math.min(u * 6, (1 - u) * 5), 0, 1) * life * weight * clear(f, p);
                 int glyph = (int) (RavenDraw.hash(j * 7 + s, (int) (f.time() / 16 + j * 0.37F)) * 26);
                 float size = 0.082F * (0.75F + 0.35F * Mth.sin(u * Mth.PI));
                 RavenDraw.letter(runes, pose, glyph, (float) p.x, (float) p.y, (float) p.z, f.right(), f.up(), size, 0.3F * Mth.sin(f.time() * 0.05F + j), RavenDraw.argb(fade, bright));
-                RavenDraw.letter(runes, pose, glyph, (float) p.x, (float) p.y, (float) p.z, f.right(), f.up(), size, 0.3F * Mth.sin(f.time() * 0.05F + j), RavenDraw.argb(fade * 0.35F, bright));
+                RavenDraw.letter(runes, pose, glyph, (float) p.x, (float) p.y, (float) p.z, f.right(), f.up(), size, 0.3F * Mth.sin(f.time() * 0.05F + j), RavenDraw.argb(fade * 0.35F * share, bright));
             }
         }
         if (table) {
             var glow = f.buffers().getBuffer(RavenDraw.glow());
             float beat = 0.7F + 0.3F * Mth.sin(f.time() * 0.2F);
-            RavenDraw.halo(glow, pose, (float) to.x, (float) to.y, (float) to.z, f.right(), f.up(), 0.34F, RavenDraw.argb(0.35F * beat * life, fx.blend()));
+            RavenDraw.halo(glow, pose, (float) to.x, (float) to.y, (float) to.z, f.right(), f.up(), 0.34F, RavenDraw.argb(0.24F * beat * life, fx.blend()));
         }
     }
 
@@ -211,12 +214,14 @@ final class RavenMagic {
 
         boolean table = fx.shelf.getLevel().getBlockState(fx.familiarAt).getBlock() instanceof EnchantingTableBlock;
         var target = fx.toLocal(fx.familiarAt.getCenter()).add(0, table ? 1.22 : 1.0, 0);
+        // A pipe or tank on top of the machine: circle around it, not through it.
+        float wide = fx.shelf.getLevel().getBlockState(fx.familiarAt.above()).isAir() ? 0.42F : 1.05F;
         float t = f.time();
         float there = RavenDraw.smooth((p - 0.8F) / 0.2F);
-        var at = familiarAt(f, target, p, there, t);
-        var next = familiarAt(f, target, Math.min(1, p + 0.02F), there, t + 1.5F);
+        var at = familiarAt(f, target, wide, p, there, t);
+        var next = familiarAt(f, target, wide, Math.min(1, p + 0.02F), there, t + 1.5F);
         if (fx.familiar.now < fx.familiar.old)
-            next = familiarAt(f, target, Math.max(0, p - 0.02F), there, t + 1.5F);
+            next = familiarAt(f, target, wide, Math.max(0, p - 0.02F), there, t + 1.5F);
         var ahead = next.subtract(at);
         if (ahead.lengthSqr() < 1.0E-7)
             ahead = new Vec3(0, 0, -1);
@@ -260,7 +265,7 @@ final class RavenMagic {
         for (int i = 0; i <= 18; i++) {
             float back = i * 0.9F;
             float q = fx.familiar.now >= fx.familiar.old ? Math.max(0, p - back * 0.021F * (1 - there)) : Math.min(1, p + back * 0.021F);
-            var w = familiarAt(f, target, q, RavenDraw.smooth((q - 0.8F) / 0.2F), t - back);
+            var w = familiarAt(f, target, wide, q, RavenDraw.smooth((q - 0.8F) / 0.2F), t - back);
             if (last != null) {
                 float a = 1 - i / 18F;
                 RavenDraw.ribbon(glow, pose, last, w, f.eye(), 0.07F * a, 0.07F * a, RavenDraw.argb(0.5F * a * a, blend), RavenDraw.argb(0.5F * a * a, blend));
@@ -275,7 +280,7 @@ final class RavenMagic {
             float q = Mth.clamp(p - age * 0.021F * (1 - there), 0, 1);
             if (q <= 0.03F)
                 continue;
-            var w = familiarAt(f, target, q, RavenDraw.smooth((q - 0.8F) / 0.2F), born)
+            var w = familiarAt(f, target, wide, q, RavenDraw.smooth((q - 0.8F) / 0.2F), born)
                     .add(0.10 * Mth.sin(age * 0.13F + i), -0.0125 * age, 0.10 * Mth.cos(age * 0.11F + i));
             float s = 0.075F * Mth.clamp(Math.min(age / 6F, (77 - age) / 14F), 0, 1);
             RavenDraw.sprite(solidAgain, pose, (float) w.x, (float) w.y, (float) w.z, f.right(), f.up(), s * 0.42F, s, Mth.sin(age * 0.12F + i) * 1.1F, 48, 64, 55, 80, RavenDraw.TEX, 0xFFFFFFFF);
@@ -304,10 +309,10 @@ final class RavenMagic {
         return new Quaternionf().setFromNormalized(new org.joml.Matrix3f(x, y, z));
     }
 
-    private static Vec3 familiarAt(RavenFrame f, Vec3 target, float p, float there, float t) {
+    private static Vec3 familiarAt(RavenFrame f, Vec3 target, float wide, float p, float there, float t) {
         var home = new Vec3(0.5, 0.62, 0.05);
         float a = t * 0.035F;
-        var hover = target.add(Mth.cos(a) * 0.42 * there, 0.05 * Mth.sin(t * 0.09F), Mth.sin(a) * 0.42 * there);
+        var hover = target.add(Mth.cos(a) * wide * there, 0.05 * Mth.sin(t * 0.09F), Mth.sin(a) * wide * there);
         float e = RavenDraw.smooth(p);
         var gate = new Vec3(0.5, 1.7, -0.9).add(target.subtract(home).scale(0.25));
         return RavenBooks.bezier(home, gate, hover, e).add(0.10 * Mth.sin(p * 9) * (1 - there), 0, 0);
@@ -474,7 +479,8 @@ final class RavenMagic {
         int blend = f.fx().blend();
         var solid = f.buffers().getBuffer(RavenDraw.SOLID);
         int bright = LightTexture.pack(14, 15);
-        for (int i = 0; i < 90; i++) {
+        int pages = 25 + Math.round(60 * f.fx().burstPower);
+        for (int i = 0; i < pages; i++) {
             float delay = RavenDraw.hash(i, 31) * 9;
             float age = t - delay, span = 60 + 60 * RavenDraw.hash(i, 32);
             if (age <= 0 || age >= span)

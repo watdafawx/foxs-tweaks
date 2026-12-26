@@ -107,6 +107,8 @@ public final class RavenShelfCheck {
         };
         double fov = 50;
         boolean gui;
+        /** Frames that pass unseen before the first one. */
+        int settle = 45;
 
         Clip(String name, double seconds) {
             this.name = name;
@@ -249,6 +251,16 @@ public final class RavenShelfCheck {
         add(30, () -> {
             check("an open Raven table marks the shelf busy", TABLE.equals(shelf().busy()), "busy " + shelf().busy() + ", screen " + Minecraft.getInstance().screen);
             check("the tome is on its way", RavenShelfDev.familiar(shelf()) > 0, "" + RavenShelfDev.familiar(shelf()));
+            woken = shelf().awakenings;
+            check("sliders alone do not awaken it", woken == 0 && RavenShelfDev.awake(shelf()) == 0, woken + ", " + RavenShelfDev.awake(shelf()));
+            check("a sword is enchanted at the Raven table", enchant(), "");
+        });
+        add(12, () -> {
+            check("and that awakens the shelf", shelf().awakenings == woken + 1 && RavenShelfDev.awake(shelf()) > 0, shelf().awakenings + ", " + RavenShelfDev.awake(shelf()));
+            check("another right after it does not", enchant(), "");
+        });
+        add(12, () -> {
+            check("(still once)", shelf().awakenings == woken + 1, "" + shelf().awakenings);
             if (Minecraft.getInstance().player.containerMenu != Minecraft.getInstance().player.inventoryMenu)
                 Minecraft.getInstance().player.closeContainer();
         });
@@ -256,17 +268,17 @@ public final class RavenShelfCheck {
 
         machines();
 
-        // unseen books move, watched ones do not
         add(1, () -> {
+            int titles = RavenShelfDev.differentTitles(100);
+            check("100 looks bring 100 different titles", titles >= 99, "" + titles);
+            RavenShelfDev.eye(false);
+            RavenShelfDev.aimed(false);
             RavenShelfDev.watched(true);
             arrangement = RavenShelfDev.arrangement(shelf());
         });
-        add(80, () -> {
-            check("watched books stay put", arrangement.equals(RavenShelfDev.arrangement(shelf())), "");
-            RavenShelfDev.watched(false);
-        });
-        add(120, () -> {
-            check("unwatched books trade places", !arrangement.equals(RavenShelfDev.arrangement(shelf())), "");
+        add(130, () -> {
+            check("books trade places in plain sight", !arrangement.equals(RavenShelfDev.arrangement(shelf())), "");
+            RavenShelfDev.aimed(null);
             RavenShelfDev.watched(null);
             decorate();
             writeReport();
@@ -275,7 +287,30 @@ public final class RavenShelfCheck {
     }
 
     private static String arrangement = "";
-    private static boolean forceRunning;
+    private static int woken;
+
+    /** Enchants a sword at the table whose menu is open, as the player's click on the third option does. */
+    private static boolean enchant() {
+        return onServer(p -> {
+            var menu = p.containerMenu;
+            menu.getSlot(0).set(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND_SWORD));
+            menu.getSlot(1).set(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.LAPIS_LAZULI, 64));
+            boolean done = menu.clickMenuButton(p, 2) && menu.getSlot(0).getItem().isEnchanted();
+            menu.getSlot(0).set(net.minecraft.world.item.ItemStack.EMPTY);
+            menu.getSlot(1).set(net.minecraft.world.item.ItemStack.EMPTY);
+            return done;
+        });
+    }
+
+    /** A new shelf in the old one's place, rested and ready to awaken. */
+    private static void freshShelf(int e, int q, int a) {
+        onServer(p -> {
+            p.serverLevel().setBlockAndUpdate(SHELF, Blocks.AIR.defaultBlockState());
+            p.serverLevel().setBlockAndUpdate(SHELF, shelfState());
+            return null;
+        });
+        set(e, q, a);
+    }
 
     /** The two infusers: Fuzs' reads the shelf through its menu; Create's calls the tome while it works. */
     private static void machines() {
@@ -298,39 +333,88 @@ public final class RavenShelfCheck {
             check("an open Enchanting Infuser marks the shelf busy", TABLE.equals(shelf().busy()), "busy " + shelf().busy());
             Minecraft.getInstance().player.closeContainer();
             onServer(p -> {
-                p.serverLevel().setBlockAndUpdate(TABLE, Blocks.AIR.defaultBlockState());
-                p.serverLevel().setBlockAndUpdate(TABLE.above(), other("create_enchantment_industry:infuser"));
+                serverShelf(p).setSettings(new RavenShelfSettings(30, 20, 10, false, false, false));
+                infuserRig(p.serverLevel(), true);
+                feed(p.serverLevel(), 3);
                 return null;
             });
         });
-        add(65, () -> {
-            check("an idle Create infuser does not", shelf().busy() == null, "busy " + shelf().busy());
-            forceRunning = true;
+        // Create's infuser looks at its shelves again every ten seconds.
+        add(215, () -> {
+            var m = onServer(p -> Rig.read(p.serverLevel()));
+            check("a real Create infuser reads 30 / 20 / 10 by itself", m.stats.contains("30") && m.stats.contains("20") && m.stats.contains("10"), m.toString());
+            woken = shelf().awakenings;
+            check("too weak for the recipe: it stands still, the shelf stays idle", !m.running && m.done == 0 && shelf().busy() == null, m + ", busy " + shelf().busy());
+            check("the runes run to the infuser", INFUSER.equals(RavenShelfDev.runeTarget(shelf())), "" + RavenShelfDev.runeTarget(shelf()));
+            onServer(p -> RavenShelfNetwork.apply(p, new RavenShelfNetwork.SetShelf(SHELF, new RavenShelfSettings(60, 40, 40, false, false, false))));
         });
-        add(15, () -> {
-            check("a running Create infuser marks the shelf busy", TABLE.above().equals(shelf().busy()), "busy " + shelf().busy());
-            forceRunning = false;
+        add(230, () -> {
+            var m = onServer(p -> Rig.read(p.serverLevel()));
+            check("sliders up to 60 / 40 / 40: it starts working", m.stats.contains("60") && (m.running || m.done > 0), m.toString());
+        });
+        add(60, () -> {
+            var m = onServer(p -> Rig.read(p.serverLevel()));
+            check("the working infuser calls the tome", INFUSER.equals(shelf().busy()) && RavenShelfDev.familiar(shelf()) > 0, m + ", busy " + shelf().busy() + ", tome " + RavenShelfDev.familiar(shelf()));
+        });
+        add(260, () -> {
+            var m = onServer(p -> Rig.read(p.serverLevel()));
+            check("three dormant deepshelves became three deepshelves, for experience", m.done == 3 && m.left == 0 && m.fluid < Rig.filled, m + " of " + Rig.filled + " mB");
+            check("out of work, the infuser lets the tome go", !m.running && shelf().busy() == null, m + ", busy " + shelf().busy());
+            check("its first finished item awakened the shelf, the next ones did not", shelf().awakenings == woken + 1, woken + " -> " + shelf().awakenings);
             onServer(p -> {
-                p.serverLevel().setBlockAndUpdate(TABLE.above(), Blocks.AIR.defaultBlockState());
-                p.serverLevel().setBlockAndUpdate(TABLE, other("apothic_enchanting:raven_enchanting_table"));
+                infuserRig(p.serverLevel(), false);
                 return null;
             });
         });
-        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.tick.ServerTickEvent.Pre e) -> {
-            if (!forceRunning)
-                return;
+    }
 
-            // As if it had an item and experience to work with.
-            var be = e.getServer().overworld().getBlockEntity(TABLE.above());
-            try {
-                var running = be.getClass().getDeclaredField("running");
-                running.setAccessible(true);
-                running.setBoolean(be, true);
-            } catch (ReflectiveOperationException x) {
-                forceRunning = false;
-                LOG.error("running", x);
+    private static final BlockPos BASIN = TABLE;
+    private static final BlockPos INFUSER = TABLE.above(2);
+
+    /** Create's infuser as a player builds it: over a basin with one block between, its tank full of experience. */
+    private static void infuserRig(ServerLevel level, boolean on) {
+        for (var at : new BlockPos[] {INFUSER, BASIN})
+            level.setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
+        if (!on) {
+            level.setBlockAndUpdate(TABLE, other("apothic_enchanting:raven_enchanting_table"));
+            return;
+        }
+        level.setBlockAndUpdate(BASIN, other("create:basin"));
+        level.setBlockAndUpdate(INFUSER, other("create_enchantment_industry:infuser").setValue(net.minecraft.world.level.block.HorizontalDirectionalBlock.FACING, Direction.SOUTH));
+        var tank = level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.FluidHandler.BLOCK, INFUSER, Direction.UP);
+        var experience = BuiltInRegistries.FLUID.get(ResourceLocation.parse("create_enchantment_industry:experience"));
+        Rig.filled = tank.fill(new net.neoforged.neoforge.fluids.FluidStack(experience, 100_000), net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE);
+    }
+
+    private static void feed(ServerLevel level, int count) {
+        var basin = level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK, BASIN, Direction.UP);
+        var item = BuiltInRegistries.ITEM.get(ResourceLocation.parse("apothic_enchanting:dormant_deepshelf"));
+        var rest = net.neoforged.neoforge.items.ItemHandlerHelper.insertItem(basin, new net.minecraft.world.item.ItemStack(item, count), false);
+        if (!rest.isEmpty())
+            throw new IllegalStateException("the basin refused " + rest);
+    }
+
+    /** What the machine is doing, read from outside. */
+    private record Rig(boolean running, String stats, int left, int done, int fluid) {
+        static int filled;
+
+        static Rig read(ServerLevel level) {
+            var be = level.getBlockEntity(INFUSER);
+            int left = 0, done = 0;
+            var basin = level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK, BASIN, null);
+            for (int i = 0; i < basin.getSlots(); i++) {
+                var stack = basin.getStackInSlot(i);
+                var id = BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
+                left += id.equals("dormant_deepshelf") ? stack.getCount() : 0;
+                done += id.equals("deepshelf") ? stack.getCount() : 0;
             }
-        });
+            var tank = level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.FluidHandler.BLOCK, INFUSER, Direction.UP);
+            try {
+                return new Rig(be.getClass().getField("running").getBoolean(be), String.valueOf(be.getClass().getField("infusionStats").get(be)), left, done, tank.getFluidInTank(0).getAmount());
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+        }
     }
 
     /** Create: Enchantment Industry's infuser reads around the block below itself. */
@@ -542,29 +626,15 @@ public final class RavenShelfCheck {
     }
 
     private static void clips() {
-        var c = clip("1-shuffle-books-move-unseen", 17);
+        var c = clip("1-shuffle-books-trade-places", 16);
         c.before = () -> {
             only(ClientConfig.RAVEN_SHUFFLE);
+            RavenShelfDev.aimed(false);
             set(70, 60, 65);
         };
         c.camera = t -> {
-            double away = ease(2.2, 3.1, t) - ease(5.0, 5.7, t) + ease(8.0, 8.9, t) - ease(10.6, 11.3, t);
-            var eye = v(0.9, -58.2, 1.15);
-            double yaw = away * 1.75;
-            var d = SEE.subtract(eye);
-            return new View(eye, eye.add(d.x * Math.cos(yaw) - d.z * Math.sin(yaw), d.y * (1 - 0.6 * away), d.x * Math.sin(yaw) + d.z * Math.cos(yaw)));
-        };
-        c.during = t -> {
-            if (at(t, 0))
-                caption("Watched: nothing moves");
-            if (at(t, 2.4) || at(t, 8.2))
-                caption("Looking away...");
-            if (at(t, 5.5) || at(t, 11.1))
-                caption("...and every book has moved");
-            if (at(t, 13.2)) {
-                caption("What it does behind your back");
-                RavenShelfDev.watched(false);
-            }
+            double a = 0.42 - 0.07 * t;
+            return new View(v(0.5 + Math.sin(a) * 2.45, -58.2, -1.5 + Math.cos(a) * 2.45), v(0.5, -58.45, -1.1));
         };
 
         c = clip("2-title-runes-resolve", 15);
@@ -657,26 +727,29 @@ public final class RavenShelfCheck {
                 tableMenu(false);
         };
 
-        c = clip("6-awakening-all-sliders-max", 16);
+        c = clip("6-awakening-after-enchanting", 18);
         c.before = () -> {
             only(ClientConfig.RAVEN_AWAKENING);
-            set(40, 30, 35);
+            freshShelf(80, 45, 75);
         };
         c.fov = 62;
         c.camera = t -> {
-            double up = ease(3.2, 6.5, t), a = 0.35 + t * 0.045;
+            double up = ease(3.0, 6.0, t), a = 0.55 + t * 0.03;
             return new View(v(0.5 + Math.sin(a) * (4.2 + up * 0.6), -57.9 - up * 0.5, -1.5 + Math.cos(a) * (4.2 + up * 0.6)), v(0.5, -58.2 + up * 1.25, -1.5));
         };
         c.during = t -> {
-            if (at(t, 0))
-                caption("40 / 30 / 35");
+            if (at(t, 0.2))
+                tableMenu(true);
             if (at(t, 1.6)) {
-                caption("100 / 100 / 100");
-                set(100, 100, 100);
+                caption("A sword is enchanted");
+                if (!enchant())
+                    LOG.error("clip 6: nothing enchanted");
             }
+            if (at(t, 4))
+                tableMenu(false);
         };
 
-        c = clip("7-endless-library-inside", 14);
+        c = clip("7-endless-library-inside", 24);
         c.before = () -> {
             only(ClientConfig.RAVEN_ENDLESS);
             RavenShelfDev.aimed(false);
@@ -684,11 +757,11 @@ public final class RavenShelfCheck {
         };
         c.fov = 46;
         c.camera = t -> {
-            double near = ease(1.5, 5, t) + 0.35 * ease(8, 11, t) - 0.6 * ease(12, 13.9, t), side = Math.sin(Math.max(0, t - 3) * 0.95);
+            double near = ease(1.5, 5, t) + 0.35 * ease(8, 11, t) - 0.6 * ease(22, 23.9, t), side = Math.sin(Math.max(0, t - 3) * 0.6);
             return new View(v(0.5 + side * (0.9 - 0.45 * near), -58.45 + 0.16 * Math.sin(t * 0.8), 1.9 - 1.75 * near), v(0.5 + side * 0.06, -58.5, -1.4));
         };
 
-        c.during = t -> RavenShelfDev.aimed(t > 2.6 && t < 13);
+        c.during = t -> RavenShelfDev.aimed(t > 2.6 && t < 23);
 
         c = clip("8-moods-of-the-day", 27);
         c.before = () -> {
@@ -717,7 +790,7 @@ public final class RavenShelfCheck {
         c.before = () -> {
             all(true);
             RavenShelfDev.mood(2);
-            set(55, 30, 70);
+            freshShelf(55, 30, 70);
         };
         c.fov = 56;
         c.camera = t -> {
@@ -728,10 +801,10 @@ public final class RavenShelfCheck {
             RavenShelfDev.aimed(t > 1.5 && t < 8);
             if (at(t, 5.5))
                 tableMenu(true);
-            if (at(t, 12)) {
-                set(100, 100, 100);
+            if (at(t, 12))
+                enchant();
+            if (at(t, 14))
                 tableMenu(false);
-            }
         };
 
         c = clip("10-gui-sliders-live", 15);
@@ -745,27 +818,91 @@ public final class RavenShelfCheck {
         c.camera = t -> new View(v(0.7, -58.0, 1.4), v(0.72, -58.35, -1.5));
         c.during = RavenShelfCheck::driveGui;
 
-        c = clip("11-sides-back-and-bottom", 17);
+        c = clip("11-top-sides-back-bottom", 24);
         c.before = () -> {
             only(ClientConfig.RAVEN_ENDLESS);
             RavenShelfDev.aimed(false);
             set(40, 30, 70);
             showcase(true);
         };
-        c.fov = 46;
+        c.fov = 62;
         c.camera = t -> {
-            // Once around it, then down to look at it from below.
-            double a = 0.35 + ease(0.3, 12.3, t) * Math.PI * 2, low = ease(12.4, 14.2, t);
-            double r = 2.35 - low * 1.05;
-            return new View(v(0.5 + Math.sin(a) * r, -57.95 - low * 1.75, -1.5 + Math.cos(a) * r), v(0.5, -58.5 - low * 0.45, -1.5 + low * 0.1));
+            // Once around it, up over the lid, then down to look at it from below.
+            double up = ease(11.3, 13.2, t) - ease(17.2, 19, t), low = ease(17.8, 20, t);
+            double a = 0.35 + ease(0.3, 11.3, t) * Math.PI * 2 + ease(11.5, 17.5, t) * 0.5 - low * 0.85;
+            double r = 1.9 - low * 1.78 - up * 1.2;
+            return new View(v(0.5 + Math.sin(a) * r, -57.95 + up * 0.6 - low * 1.95, -1.5 + Math.cos(a) * r),
+                    v(0.5, -58.5 + up * 0.5 - low * 0.45, -1.5));
         };
         c.during = t -> {
             if (at(t, 0.2))
                 caption("Folded wings on the sides, a tail fan on the back");
-            if (at(t, 12.6))
-                caption("And the raven's footprint underneath");
-            if (at(t, 16.9))
+            if (at(t, 11.8))
+                caption("On top: a grimoire on a bed of feathers");
+            if (at(t, 18.2))
+                caption("Underneath: the raven's seal");
+            if (at(t, 23.9))
                 showcase(false);
+        };
+
+        if (!ModList.get().isLoaded("create_enchantment_industry"))
+            return;
+
+        c = clip("12-create-infuser-at-work", 20);
+        c.before = () -> {
+            only(ClientConfig.RAVEN_RUNES, ClientConfig.RAVEN_FAMILIAR, ClientConfig.RAVEN_AWAKENING);
+            freshShelf(60, 40, 40);
+            onServer(p -> {
+                infuserRig(p.serverLevel(), true);
+                return null;
+            });
+        };
+        c.settle = 330; // the infuser rereads its shelves every ten seconds
+        c.fov = 54;
+        c.camera = t -> {
+            double a = 1.0 - t * 0.012, r = 4.2;
+            return new View(v(0.5 + Math.sin(a) * r, -57.35, -0.3 + Math.cos(a) * r), v(0.5, -58.05, -0.55));
+        };
+        c.during = t -> {
+            if (at(t, 0))
+                caption("Create's infuser, 60 / 40 / 40");
+            if (at(t, 2)) {
+                caption("Three dormant deepshelves into the basin");
+                onServer(p -> {
+                    feed(p.serverLevel(), 3);
+                    return null;
+                });
+            }
+        };
+
+        c = clip("13-create-infuser-everything", 20);
+        c.before = () -> {
+            all(true);
+            RavenShelfDev.mood(2);
+            freshShelf(60, 45, 70);
+            onServer(p -> {
+                var level = p.serverLevel();
+                infuserRig(level, true);
+                // Fed from above, as in a factory.
+                var pipe = other("create:glass_fluid_pipe").setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.AXIS, Direction.Axis.Y);
+                level.setBlockAndUpdate(INFUSER.above(), pipe);
+                level.setBlockAndUpdate(INFUSER.above(2), pipe);
+                return null;
+            });
+        };
+        c.settle = 330;
+        c.fov = 60;
+        c.camera = t -> {
+            double up = ease(5.2, 7.5, t) - ease(14, 17, t), a = 1.0 - t * 0.015, r = 4.0 + up * 1.0;
+            return new View(v(0.5 + Math.sin(a) * r, -57.3 - up * 0.6, -0.6 + Math.cos(a) * r), v(0.5, -58.0 + up * 0.9, -0.8));
+        };
+        c.during = t -> {
+            RavenShelfDev.aimed(t > 1 && t < 6);
+            if (at(t, 1))
+                onServer(p -> {
+                    feed(p.serverLevel(), 4);
+                    return null;
+                });
         };
     }
 
@@ -932,7 +1069,7 @@ public final class RavenShelfCheck {
         mc.options.fov().set((int) clip.fov);
         mc.gui.getChat().clearMessages(true);
         // Let the last effect fade, chunks and the pack's exposure settle.
-        frame = -45;
+        frame = -clip.settle;
         try {
             var dir = mc.gameDirectory.toPath().resolve("screenshots");
             Files.createDirectories(dir);

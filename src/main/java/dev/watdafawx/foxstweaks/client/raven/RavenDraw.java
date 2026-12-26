@@ -59,6 +59,7 @@ final class RavenDraw {
         static final RenderType RUNE = make("rune", RUNES, LIGHTNING_TRANSPARENCY, false, false);
         static final RenderType LETTER = make("letter", LETTERS, LIGHTNING_TRANSPARENCY, false, false);
         static final RenderType LIT = make("lit", SHEET, NO_TRANSPARENCY, true, false);
+        static final RenderType HALL = make("hall", net.minecraft.world.inventory.InventoryMenu.BLOCK_ATLAS, NO_TRANSPARENCY, true, false);
         static final RenderType VEIL = make("veil", SHEET, TRANSLUCENT_TRANSPARENCY, false, false);
     }
 
@@ -75,9 +76,14 @@ final class RavenDraw {
         return Types.LETTER;
     }
 
-    /** Opaque and self-lit: the eye and the library, which must look the same at noon and at midnight. */
+    /** Opaque and self-lit: the eye, which must look the same at noon and at midnight. */
     static RenderType lit() {
         return Types.LIT;
+    }
+
+    /** Blocks of the library, from the game's own atlas. */
+    static RenderType hall() {
+        return Types.HALL;
     }
 
     /** Self-lit and see-through. */

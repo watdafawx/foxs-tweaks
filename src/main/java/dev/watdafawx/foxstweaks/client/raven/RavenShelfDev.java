@@ -48,6 +48,21 @@ public final class RavenShelfDev {
         return RavenShelfFx.of(shelf).familiar.now;
     }
 
+    /** How many different titles the next {@code n} looks bring. */
+    public static int differentTitles(int n) {
+        var seen = new java.util.HashSet<Integer>();
+        int last = -1;
+        for (int i = 0; i < n; i++)
+            seen.add(last = RavenShelfFx.nextTitle(last));
+        return seen.size();
+    }
+
+    /** The table or machine the runes run to. */
+    @Nullable
+    public static net.minecraft.core.BlockPos runeTarget(RavenShelfBlockEntity shelf) {
+        return RavenShelfFx.of(shelf).reader;
+    }
+
     public static float awake(RavenShelfBlockEntity shelf) {
         return RavenShelfFx.of(shelf).awake.now;
     }

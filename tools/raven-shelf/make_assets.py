@@ -150,39 +150,300 @@ def tail():
     return far, mid, near
 
 
-def bottom():
-    """The underside: a raven's footprint in a gold ring."""
-    im = framed(planks(8))
-    for x in range(S):
-        for y in range(S):
-            if abs(math.hypot(x - 15.5, y - 15.5) - 10.6) < .55:
-                put(im, x, y, GOLD[2] if (x + y) % 7 == 0 else GOLD[1])
-    toes = ((-34, 8.6), (0, 9.4), (34, 8.6), (180, 6))
-    for deg, ln in toes:
-        for k in range(int(ln * 4)):
-            t = k / 4
-            x, y = 15.5 + math.sin(math.radians(deg)) * t, 17.5 - math.cos(math.radians(deg)) * t
-            claw = t > ln - 2
-            for ox in ((0,) if claw else (0, 1)):
-                put(im, int(x + ox * .9), int(y), GOLD[3] if claw else PLUME[4] if ox == 0 else PLUME[2])
+# ---- lid and underside, at twice the resolution: the letters need it (pictures: front of the shelf at the top) ----
+
+HD = 64
+AMETHYST = [(52, 26, 84), (92, 50, 146), (138, 84, 206), (190, 140, 246), (236, 210, 255)]
+# Letters of the enchanting table's alphabet.
+SGA = {
+    "a": "..##. .#..# .#... .#... .#... .#... ##...",
+    "e": "#...# #.... #.... #.... #.... #.... #####",
+    "f": "##### ..... #.#.#",
+    "g": "..# ..# ..# ### ..# ..# ..#",
+    "h": "##### ..... ##### ..#.. ..#.. ..#.. ..#..",
+    "i": "# # # . # # #",
+    "n": "#..# #..# ...# ..#. ..#. .#.. #...",
+    "o": "#### ...# ...# ..#. ..#. .#.. #...",
+    "r": "#..# .... .... .... .... .... #..#",
+    "t": "##### ....# ....# ....# ....# ..... ....#",
+    "v": "..#.. ..#.. ..#.. ..#.. ##### ..... #####",
+    "y": "#.# #.# #.# #.# #.# #.# #.#",
+}
+
+
+def blank(n=HD):
+    return Image.new("RGBA", (n, n))
+
+
+def paint(im, f):
+    """Colours every pixel by its place in block units (0..16)."""
+    k = 16 / im.width
+    for x in range(im.width):
+        for y in range(im.height):
+            c = f((x + .5) * k, (y + .5) * k)
+            if c:
+                put(im, x, y, c)
+
+
+def stamp(im, glyph, cx, cy, turn, tones):
+    """A letter around a centre, turned by quarter turns: lit from above, with a dark edge below."""
+    g = SGA[glyph].split()
+    for _ in range(turn):
+        g = ["".join(row[x] for row in reversed(g)) for x in range(len(g[0]))]
+    x0, y0 = round(cx - len(g[0]) / 2), round(cy - len(g) / 2)
+    px = [(x0 + x, y0 + y) for y, row in enumerate(g) for x, c in enumerate(row) if c == "#"]
+    for x, y in px:
+        put(im, x + 1, y + 1, tones[0])
+    for x, y in px:
+        put(im, x, y, tones[2] if (x, y - 1) not in px else tones[1])
+
+
+def band(r, r0, r1, a, tones=GOLD):
+    """A gold ring: lit on one side, shaded on the other."""
+    if not r0 <= r < r1:
+        return None
+    v = math.cos(a + 2.2) * .5 + .5 + (.25 if r - r0 < (r1 - r0) / 2 else -.15)
+    return tones[max(0, min(3, int(v * 3.4)))]
+
+
+def sole_bed():
+    """The boards the circle is let into, stained by it."""
+    im = planks(33, dark=1).resize((HD, HD), 0)
+
+    def f(x, y):
+        c, d = im.getpixel((int(x * 4), int(y * 4))), math.hypot(x - 8, y - 8)
+        t = max(0, 1 - d / 7.2)
+        if d < 6.85:
+            t = .25 + .55 * t
+            c = [v * .55 for v in c[:3]]
+        return tuple(int(v + (g - v) * t * .8) for v, g in zip(c, (74, 34, 122)))
+    paint(im, f)
+    for sx in (0, 1):                               # a gold leaf in each corner
+        for sy in (0, 1):
+            for k in range(8):
+                for m in range(8 - k):
+                    if k == 0 or m == 0 or k + m == 7 or (k == m and k < 3):
+                        x, y = 5 + k, 5 + m
+                        put(im, 63 - x if sx else x, 63 - y if sy else y, GOLD[2 if k + m == 7 or k == 0 else 1])
     return im
 
 
-def top():
-    im = framed(planks(5))
-    c = 15.5
-    for x in range(S):
-        for y in range(S):
-            r = math.hypot(x - c, y - c)
-            if abs(r - 10.4) < .5:
-                put(im, x, y, GOLD[2] if (x + y) % 6 == 0 else GOLD[1])
-            elif abs(r - 8.0) < .5:
-                put(im, x, y, GOLD[1])
-            elif r < 2.3:
-                put(im, x, y, (118, 62, 170) if r < 1.3 else GOLD[2])
-            elif 2.3 < r < 6.4 and min(abs(x - 15.5), abs(y - 15.5), abs(abs(x - 15.5) - abs(y - 15.5))) < .6:
-                put(im, x, y, GOLD[1])
+def sigil():
+    """A summoning circle: the moon in the middle, a raven across it, and its name in the enchanting alphabet around."""
+    gold, bird, glow = blank(), blank(), blank()
+    q = random.Random(9)
+    pits = [(6.9, 6.5, .75), (9.4, 9.6, .55), (9.7, 6.4, .4), (6.6, 9.6, .5), (8.2, 10.6, .4)]
+
+    def moon(x, y):
+        d = math.hypot(x - 8, y - 8)
+        if d < 3.75:
+            t = max(0, min(1, (math.hypot(x - 7, y - 6.6)) / 5))
+            c = [a + (b - a) * t for a, b in zip((244, 232, 255), (150, 98, 222))]
+            for px, py, pr in pits:
+                e = math.hypot(x - px, y - py) / pr
+                if e < 1:
+                    c = [v * (.80 if e < .75 else .9) for v in c]
+            return tuple(int(v) // 8 * 8 for v in c)
+        if d < 4.15:
+            return AMETHYST[1]
+        return None
+    paint(glow, moon)
+
+    def rings(x, y):
+        d, a = math.hypot(x - 8, y - 8), math.atan2(y - 8, x - 8)
+        for r0, r1 in ((6.62, 6.92), (4.62, 4.88)):
+            c = band(d, r0, r1, a)
+            if c:
+                return c
+        return None
+    paint(gold, rings)
+    for i in range(48):                             # tick marks on the outer ring's inside
+        a = i * math.tau / 48
+        put(gold, int(32 + math.cos(a) * 25.6), int(32 + math.sin(a) * 25.6), GOLD[1])
+    word = "ravenofnight"                           # three letters between each two moons
+    for i, ch in enumerate(word):
+        a = math.radians(-90 + (i // 3) * 90 + (i % 3 + 1) * 22.5)
+        turn = round((math.degrees(a) + 90) / 90 + (.01 if i % 3 != 1 else -.01)) % 4
+        stamp(glow, ch, 32 + math.cos(a) * 22.9, 32 + math.sin(a) * 22.9, turn, (AMETHYST[0], AMETHYST[2], AMETHYST[3]))
+    for i in range(4):                              # new, waxing, full, waning
+        a = math.radians(-90 + 90 * i)
+        mx, my = 8 + math.cos(a) * 5.75, 8 + math.sin(a) * 5.75
+
+        def phase(x, y):
+            d = math.hypot(x - mx, y - my)
+            if d >= 1.3:
+                return None
+            if d >= .95:
+                return band(d, .95, 1.3, math.atan2(y - my, x - mx))
+            lit = (True, math.hypot(x - mx - .55, y - my) > .85, False, math.hypot(x - mx + .55, y - my) > .85)[i]
+            return ((232, 222, 246) if d < .7 else (190, 170, 220)) if lit else (30, 20, 46)
+        paint(gold, phase)
+    # The raven, wings raised, black against the moon.
+    for d in (-3, 3, -2, 2, -1, 1, 0):
+        feather(bird, 32 + d * .7, 37, d * 10, 10.4 - abs(d) * .9, 1.4, 0 if d % 2 else 1)
+    for sx in (-1, 1):
+        for k in range(9):                          # primaries, the top one longest
+            feather(bird, 32 + sx * (5.6 + k * .1), 26.5 + k * .75, sx * (140 - k * 13.5), 12.9 - k * .75, 1.7, -1)
+        for k in range(6):
+            feather(bird, 32 + sx * (2.8 + k * .2), 27 + k * 1.1, sx * (128 - k * 19), 7.6 - k * .5, 1.5, 0)
+
+    def body(x, y):
+        x, y = x * 4, y * 4
+        w = 3.7 if y > 27 else 2.5                   # breast, then a neck
+        parts = (math.hypot((x - 32) / 3.7, (y - 32.5) / 7), math.hypot((x - 32) / 2.6, (y - 25.5) / 4), math.hypot((x - 32.4) / 3.1, (y - 20.8) / 2.9))
+        e = min(parts)
+        if e >= 1:
+            return PLUME[0] if e < 1.3 else None
+        if parts[2] < 1:
+            return PLUME[3 if y < 20 else 2]
+        return PLUME[4 if (int(y) * 2 + abs(int(x) - 32)) % 6 == 0 else 3 if (int(y) * 2 + abs(int(x) - 32)) % 6 == 1 and abs(x - 32) < w - 1 else 2]
+    paint(bird, body)
+    for k, (a, b) in enumerate(((20, 22), (20, 22), (20, 21), (21, 22), (22, 22))):      # beak, hooked
+        for y in range(a, b + 1):
+            put(bird, 35 + k, y, GOLD[3 if y == a else 2 if y < b else 1])
+    put(bird, 33, 20, AMETHYST[4]); put(bird, 34, 20, AMETHYST[3]); put(bird, 33, 19, PLUME[0]); put(bird, 34, 19, PLUME[0])
+    for sx in (-1, 1):                              # feet, holding the lower ring's edge
+        for k in (-1, 0, 1):
+            put(bird, int(32 + sx * 3 + k - (sx < 0)), 41, GOLD[2]); put(bird, int(32 + sx * 3 + k * 1.6 - (sx < 0)), 42, GOLD[1])
+    # Moonlight along the wings' upper edge.
+    shape = bird.copy()
+    for x in range(HD):
+        for y in range(1, 34):
+            if shape.getpixel((x, y))[3] and not shape.getpixel((x, y - 1))[3] and abs(x - 32) > 5:
+                put(bird, x, y, AMETHYST[3 if (x + y) % 3 else 2])
+                if shape.getpixel((x, y + 1))[3]:
+                    put(bird, x, y + 1, AMETHYST[1])
+    return gold, bird, glow
+
+
+def lid_bed():
+    """Feathers the book lies on: a wing spread out to each side of it."""
+    far, near = blank(), blank()
+    for i in range(26):
+        a = i * math.tau / 26
+        feather(far, 32 + math.cos(a) * 17, 33 + math.sin(a) * 17, math.degrees(math.atan2(math.cos(a), math.sin(a))), 9.5 + 4 * abs(math.sin(2 * a)), 3.0, 0, VIOLET if i % 2 else TEAL)
+    for sx in (-1, 1):
+        for k in range(8):
+            feather(near, 32 + sx * 15, 18 + k * 4.1, sx * (112 - k * 7), 11.5 - abs(k - 3) * .5, 2.7, 1 if k % 2 else 0, VIOLET if k % 2 else None)
+    return far, near
+
+
+PAPER = {"parchment": dict(page=[(112, 92, 70), (160, 138, 104), (186, 164, 126), (204, 184, 146)], ink=(70, 46, 84), edge=[(140, 118, 86), (190, 168, 128)]),
+         "midnight": dict(page=[(16, 12, 26), (30, 23, 47), (40, 31, 62), (50, 40, 78)], ink=(202, 158, 76), edge=[(120, 84, 34), (208, 160, 72)])}
+BOOK = (2.7, 13.3, 3.9, 12.9)                       # x0, x1, z0, z1 of the page block
+
+
+def tome(kind):
+    """The open pages seen from above, and what glows on them. Drawn as the reader in front of the shelf sees it."""
+    p, pages, glow = PAPER[kind], blank(), blank()
+    x0, x1, z0, z1 = BOOK
+    # reader's frame: the page block turned half round
+    rx0, rx1, ry0, ry1 = 64 - int(x1 * 4), 64 - int(x0 * 4), 64 - int(z1 * 4), 64 - int(z0 * 4)
+    q = random.Random(6)
+    for x in range(rx0 - 1, rx1 + 1):
+        for y in range(ry0 - 1, ry1 + 1):
+            g, e = abs(x + .5 - 32), min(x - rx0, rx1 - 1 - x, y - ry0, ry1 - 1 - y)
+            t = 0 if g < 1 else 1 if g < 3 or e < 1 else 2 if g < 6 or e < 2 or q.random() < .10 else 3
+            put(pages, x, y, p["page"][t])
+    ink = p["ink"]
+
+    def line(x, y, end):
+        while x < end:
+            n = min(q.choice((2, 3, 3, 4, 5)), end - x)
+            for k in range(n):
+                put(pages, x + k, y, ink)
+                if q.random() < .28:
+                    put(pages, x + k, y + (1 if q.random() < .5 else -1), ink)
+            x += n + 1
+    # left page: an illuminated letter and a text
+    lx, ly = rx0 + 3, ry0 + 4
+    for x in range(9):
+        for y in range(10):
+            rim = x in (0, 8) or y in (0, 9)
+            put(pages, lx + x, ly + y, GOLD[2 if x == 0 or y == 0 else 1] if rim else AMETHYST[0])
+    stamp(glow, "a", lx + 4.5, ly + 5, 0, (AMETHYST[0], AMETHYST[3], AMETHYST[4]))
+    for y in range(ly + 1, ly + 10, 4):
+        line(lx + 11, y, 30)
+    for y in range(ly + 13, ry1 - 4, 4):
+        line(lx, y, 30 if y < ry1 - 7 else 25)
+    # right page: the eye under a crescent, and a line of runes
+    cx, cy = (34 + rx1 - 2) / 2, ry0 + 15
+
+    def eye(x, y):
+        dx, dy = x * 4 - cx, y * 4 - cy
+        lidy = 5.4 * (1 - (dx / 8.6) ** 2)
+        if abs(dx) < 8.6 and abs(dy) < lidy:
+            d = math.hypot(dx, dy)
+            return "rim" if abs(dy) > lidy - 1.3 or abs(dx) > 7.2 else "pupil" if abs(dx) < 1.1 and d < 3.6 else "iris" if d < 4.2 else "white"
+        return None
+    for x in range(HD):
+        for y in range(HD):
+            v = eye((x + .5) / 4, (y + .5) / 4)
+            if v == "rim":
+                put(pages, x, y, GOLD[2])
+            elif v == "white":
+                put(pages, x, y, AMETHYST[0])
+            elif v == "pupil":
+                put(pages, x, y, (14, 8, 22))
+            elif v == "iris":
+                put(glow, x, y, AMETHYST[4 if y < cy - 2 else 3 if y < cy + 1 else 2])
+    for k in range(-3, 4):                          # lashes of light above, tears of ink below
+        a = math.radians(-90 + k * 21)
+        for m in range(2 if k % 2 else 3):
+            put(pages, int(cx + math.cos(a) * (9 + m) * (1 if k else .9)), int(cy + 1 + math.sin(a) * (8 + m)), GOLD[2] if kind == "midnight" else ink)
+    x = 35
+    for ch in "van":
+        w = SGA[ch].index(" ")
+        stamp(glow, ch, x + w / 2, ry1 - 9, 0, (p["page"][1], AMETHYST[2], AMETHYST[3]))
+        x += w + 1
+    line(36, ry1 - 3, rx1 - 4)
+    return pages.rotate(180), glow.rotate(180)
+
+
+def pages_edge(kind):
+    """The cut edge of the page block, leaf by leaf."""
+    a, b = PAPER[kind]["edge"]
+    im = Image.new("RGBA", (16, 16))
+    q = random.Random(2)
+    for y in range(16):
+        for x in range(16):
+            put(im, x, y, a if y % 2 or q.random() < .08 else b)
     return im
+
+
+def cover():
+    im = Image.new("RGBA", (16, 16))
+    q = random.Random(8)
+    for x in range(16):
+        for y in range(16):
+            put(im, x, y, (88, 40, 132) if q.random() < .6 else (74, 32, 114) if q.random() < .7 else (106, 54, 154))
+    return im
+
+
+LAYERS = (("wing", 3), ("tail", 3), ("lid", 2), ("sole", 2))
+LIT = {"neoforge_data": {"block_light": 15, "sky_light": 15, "ambient_occlusion": False}}
+
+
+def book_boxes(me):
+    """The tome itself: boards, a page block that arches up from the gutter, gold corners, a ribbon."""
+    x0, x1, z0, z1 = BOOK
+    out = [box([x0 - .45, 15.62, z0 - .45], [x1 + .45, 15.95, z1 + .45], "#cover", uv=[0, 0, 12, 10]),
+           box([7.3, 15.62, z0 - .6], [8.7, 15.9, z1 + .6], "#cover", uv=[2, 0, 4, 10])]
+    for a in (x0 - .6, x1 - .85):
+        for c in (z0 - .6, z1 - .85):
+            out.append(box([a, 15.6, c], [a + 1.45, 16.02, c + 1.45], me, uv=[0, 0, 4, 4]))
+    half = 8 - x0
+    for d0, d1, top in ((0, .5, 16.12), (.5, 1.0, 16.4), (1.0, half - .75, 16.58), (half - .75, half - .25, 16.42), (half - .25, half, 16.22)):
+        for a, b in ((8 - d1, 8 - d0), (8 + d0, 8 + d1)):
+            e = box([a, 15.95, z0], [b, top, z1], {"*": "#edge", "up": "#tome"}, only=("up", "north", "south", "west", "east"))
+            for f in ("north", "south"):
+                e["faces"][f]["uv"] = [a, 0, b, (top - 15.95) * 8]
+            for f in ("west", "east"):
+                e["faces"][f]["uv"] = [0, 0, 9, (top - 15.95) * 8]
+            out.append(e)
+    out.append({**box([x0, 16.6, z0], [x1, 16.6, z1], "#tomeglow", only=("up",)), **LIT})
+    out += [box([7.75, 16.1, z0 - .1], [8.25, 16.16, z1 - 2], "#ribbon", uv=[0, 0, 2, 12]), box([7.75, 15.7, z0 - 1.5], [8.25, 15.98, z0 - .1], "#ribbon", uv=[0, 0, 2, 4])]
+    return out
 
 
 def frame():
@@ -327,24 +588,29 @@ def box(a, b, tex, cull=(), uv=None, only=None):
     return {"from": a, "to": b, "faces": faces}
 
 
-def main():
+def design(paper="midnight"):
+    """Every texture, and the block model's elements."""
     texs = {
-        "block/raven_shelf_side.png": side(), "block/raven_shelf_top.png": top(), "block/raven_shelf_bottom.png": bottom(), "block/raven_shelf_frame.png": frame(),
+        "block/raven_shelf_side.png": side(), "block/raven_shelf_frame.png": frame(),
         "block/raven_shelf_inner.png": planks(21, dark=1), "block/raven_shelf_metal.png": metal(),
         "block/raven_shelf_feathers.png": feather_plate(), "entity/raven_shelf.png": sheet(),
     }
-    for name, layers in (("wing", wing()), ("tail", tail())):
+    texs["block/raven_shelf_tome.png"], texs["block/raven_shelf_tome_glow.png"] = tome(paper)
+    texs["block/raven_shelf_edge.png"], texs["block/raven_shelf_cover.png"], texs["block/raven_shelf_sole.png"] = pages_edge(paper), cover(), sole_bed()
+    gold, bird, texs["block/raven_shelf_sole_glow.png"] = sigil()
+    for name, layers in (("wing", wing()), ("tail", tail()), ("lid", lid_bed()), ("sole", (gold, bird))):
         for i, im in enumerate(layers):
             texs[f"block/raven_shelf_{name}_{i}.png"] = im
             texs[f"block/raven_shelf_{name}_{i}_under.png"] = under(im)
-    for k, v in texs.items():
-        save(v, k)
 
-    side_t, top_t, fr, inn, me, fe = "#side", "#top", "#frame", "#inner", "#metal", "#feathers"
-    el = [
-        box([0, 0, 0], [16, 1, 16], {"*": side_t, "north": fr, "up": inn, "down": "#bottom"}, ("down", "south", "east", "west")),
-        box([0, 15, 0], [16, 16, 16], {"*": side_t, "north": fr, "up": top_t, "down": inn}, ("up", "south", "east", "west")),
-    ]
+    side_t, fr, inn, me, fe = "#side", "#frame", "#inner", "#metal", "#feathers"
+    el = []
+    # Lid and floor: a rim of four bars around a panel that lies deeper.
+    for y0, y1, out, inside in ((0, 1, "down", "up"), (15, 16, "up", "down")):
+        for a, b, cull in (([0, y0, 0], [16, y1, 1], ()), ([0, y0, 15], [16, y1, 16], ("south",)), ([0, y0, 1], [1, y1, 15], ("west",)), ([15, y0, 1], [16, y1, 15], ("east",))):
+            el.append(box(a, b, {"*": side_t, "north": fr, inside: inn}, (out,) + cull))
+        d0, d1 = (.6, 1) if y0 == 0 else (15, 15.4)
+        el.append(box([1, d0, 1], [15, d1, 15], {"*": side_t, "down": "#sole", inside: inn}, (out,), only=("up", "down")))
     # The walls sit back behind a rim, and the wings and the tail lie in that recess.
     deep = .6
     for x0, x1, out, inside in ((0, 1, "west", "east"), (15, 16, "east", "west")):
@@ -357,14 +623,17 @@ def main():
     def layer(face, depth, tex):
         """A whole-face picture at a depth in from that face; the front of the shelf is always at the picture's left."""
         a, b = [0, 0, 0], [16, 16, 16]
-        i = {"west": 0, "east": 0, "south": 2}[face]
-        a[i] = b[i] = round(depth if face == "west" else 16 - depth, 3)
-        e = box(a, b, tex, (face,), uv=[16, 0, 0, 16] if face == "east" else [0, 0, 16, 16], only=(face,))
+        i = {"west": 0, "east": 0, "south": 2, "up": 1, "down": 1}[face]
+        a[i] = b[i] = round(depth if face in ("west", "down") else 16 - depth, 3)
+        e = box(a, b, tex, (face,), uv={"east": [16, 0, 0, 16], "down": [16, 16, 0, 0]}.get(face, [0, 0, 16, 16]), only=(face,))
         return e
 
-    for face, name in (("west", "wing"), ("east", "wing"), ("south", "tail")):
-        for i, depth in enumerate((.42, .20, -.04)):
+    for face, name, depths in (("west", "wing", (.42, .20, -.04)), ("east", "wing", (.42, .20, -.04)), ("south", "tail", (.42, .20, -.04)),
+                               ("up", "lid", (.44, .22)), ("down", "sole", (.30, -.04))):
+        for i, depth in enumerate(depths):
             el += [layer(face, depth + .11, f"#{name}{i}u"), layer(face, depth, f"#{name}{i}")]
+    el.append({**layer("down", .46, "#soleglow"), **LIT})
+    el += book_boxes(me)
     # clasps that hold them: a gold setting with an amethyst
     el += [
         box([-.35, 11.6, 2.6], [.5, 13.6, 4.6], me, uv=[0, 0, 4, 4]), box([-.6, 12.1, 3.1], [.3, 13.1, 4.1], "#eye", uv=[2, 2, 5, 5]),
@@ -392,12 +661,20 @@ def main():
         box([4.4, 14.6, -.35], [6.6, 15.3, .3], fe, uv=[0, 0, 5, 2]),
         box([9.4, 14.6, -.35], [11.6, 15.3, .3], fe, uv=[0, 0, 5, 2]),
     ]
+    return texs, el
+
+
+def main():
+    texs, el = design()
+    for k, v in texs.items():
+        save(v, k)
     b = "foxstweaks:block/raven_shelf_"
     js(A / "models/block/raven_bookshelf.json", {
         "parent": "minecraft:block/block", "render_type": "minecraft:cutout",
-        "textures": {"particle": b + "side", "side": b + "side", "top": b + "top", "frame": b + "frame", "inner": b + "inner",
-                     "metal": b + "metal", "feathers": b + "feathers", "eye": "minecraft:block/amethyst_block", "bottom": b + "bottom",
-                     **{f"{n}{i}{u and 'u'}": f"{b}{n}_{i}{u}" for n in ("wing", "tail") for i in range(3) for u in ("", "_under")}},
+        "textures": {"particle": b + "side", "side": b + "side", "cover": b + "cover", "edge": b + "edge", "tome": b + "tome", "tomeglow": b + "tome_glow",
+                     "sole": b + "sole", "soleglow": b + "sole_glow", "ribbon": "minecraft:block/purple_wool", "frame": b + "frame", "inner": b + "inner",
+                     "metal": b + "metal", "feathers": b + "feathers", "eye": "minecraft:block/amethyst_block", 
+                     **{f"{n}{i}{u and 'u'}": f"{b}{n}_{i}{u}" for n, c in LAYERS for i in range(c) for u in ("", "_under")}},
         "elements": el})
     # In a GUI the block entity is not drawn, so the item gets still books of its own.
     r = random.Random(5)
@@ -432,8 +709,7 @@ def main():
         "result": {"id": "foxstweaks:raven_bookshelf", "count": 1}})
     js(D / "foxstweaks/tags/block/raven_shelf_readers.json", {"values": [{"id": i, "required": False} for i in (
         "enchantinginfuser:enchanting_infuser", "enchantinginfuser:advanced_enchanting_infuser",
-        "create_enchantment_industry:infuser", "create_enchantment_industry:blaze_enchanter",
-        "create_enchantment_industry:classic_blaze_enchanter")]})
+        "create_enchantment_industry:infuser")]})
     axe = D / "minecraft/tags/block/mineable/axe.json"
     t = json.loads(axe.read_text(encoding="utf-8"))
     if not any(v["id"] == "foxstweaks:raven_bookshelf" for v in t["values"]):
@@ -441,15 +717,18 @@ def main():
         js(axe, t)
 
     if len(sys.argv) > 1:
-        out = Image.new("RGBA", (2390, 800), (90, 90, 96, 255))
-        for k, name in enumerate(("wing", "tail")):
-            flat = side()
-            for i in range(3):
+        out = Image.new("RGBA", (3180, 800), (90, 90, 96, 255))
+        for k, (name, count) in enumerate(LAYERS):
+            flat = texs["block/raven_shelf_sole.png"].copy() if name == "sole" else side()
+            if name == "sole":
+                flat.alpha_composite(texs["block/raven_shelf_sole_glow.png"])
+            for i in range(count):
                 t = texs[f"block/raven_shelf_{name}_{i}.png"]
+                flat = flat.resize(t.size, 0)
                 flat.alpha_composite(t)
             out.paste(flat.resize((768, 768), 0), (16 + 790 * k, 16))
-        out.paste(texs["block/raven_shelf_bottom.png"].resize((768, 768), 0), (1596, 16))
         out.save(sys.argv[1])
 
 
-main()
+if __name__ == "__main__":
+    main()

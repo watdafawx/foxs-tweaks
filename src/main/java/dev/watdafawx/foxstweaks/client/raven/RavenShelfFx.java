@@ -35,7 +35,9 @@ final class RavenShelfFx {
     static final int PURPLE = 0xA63CF0;
     static final int[] STAT_COLORS = {GREEN, RED, PURPLE};
     private static final int[] PLAIN = {0x3B2C3F, 0x2C2A3C, 0x47352B, 0x33303A, 0x4A3040};
-    static final int TITLES = 40;
+    static final int TITLES = 100;
+    /** Titles not shown yet. Shared by all shelves: none comes back before every other one has been. */
+    private static final List<Integer> UNSEEN = new ArrayList<>();
 
     // Dev-only overrides for the video recorder; null = behave normally.
     @Nullable static Boolean devWatched;
@@ -102,7 +104,6 @@ final class RavenShelfFx {
     boolean near;
     boolean watched = true;
     private boolean occluded;
-    private int unseen;
     private int nextShuffle;
     RavenMood mood = RavenMood.CALM;
     final Glide[] stats = {new Glide(), new Glide(), new Glide()};
@@ -127,7 +128,10 @@ final class RavenShelfFx {
     @Nullable BlockPos familiarAt;
     final Glide awake = new Glide();
     int burstAt = -10000;
-    private boolean wasMaxed;
+    /** How much power the last enchantment had, 0-1: how large the burst is. */
+    float burstPower = 1;
+    private int seenAwakenings;
+    private boolean wasAimed;
     final Glide title = new Glide();
     int titleIndex = -1;
     int titleAge;
@@ -158,8 +162,7 @@ final class RavenShelfFx {
         for (int i = 0; i < ring.length; i++)
             books[ring[i]].orbit = i;
         arrange(false);
-        // A shelf loaded already awake does not burst; one turned up in front of you does.
-        wasMaxed = shelf.settings().maxed();
+        seenAwakenings = shelf.awakenings;
         for (int i = 0; i < 3; i++)
             stats[i].old = stats[i].now = shelf.settings().stat(i) / 100F;
         lids.now = lids.old = 0;
@@ -258,28 +261,11 @@ final class RavenShelfFx {
         if (!ClientConfig.RAVEN_SHUFFLE.get())
             return;
 
-        if (!watched && near) {
-            unseen++;
-            if (unseen > 8 && !moving() && --nextShuffle <= 0) {
-                arrange(true);
-                nextShuffle = mood.shuffle / 3 + random.nextInt(mood.shuffle);
-                sound(SoundEvents.BOOK_PAGE_TURN, 0.35F, 0.7F + random.nextFloat() * 0.4F);
-            }
-        } else {
-            // Caught: whatever is still in the air dives for its place.
-            if (unseen > 0)
-                for (var b : books) {
-                    float p = b.moved(age);
-                    if (b.moveStart > -1000 && p < 1) {
-                        if (p <= 0)
-                            b.moveStart = age;
-                        int left = 5 + b.index % 4;
-                        b.moveTime = Math.max(1, Math.round(left / (1 - Math.max(0, p))));
-                        b.moveStart = age - Math.round(p * b.moveTime);
-                    }
-                }
-            unseen = 0;
-            nextShuffle = Math.min(nextShuffle, 10);
+        // In plain sight: it is the best thing they do. Never while the eye is out or someone looks into the hall between them.
+        if (near && eye.now <= 0 && part.now <= 0 && !moving() && --nextShuffle <= 0) {
+            arrange(true);
+            nextShuffle = 25 + mood.shuffle / 2 + random.nextInt(mood.shuffle);
+            sound(SoundEvents.BOOK_PAGE_TURN, 0.35F, 0.7F + random.nextFloat() * 0.4F);
         }
     }
 
@@ -337,6 +323,10 @@ final class RavenShelfFx {
         if (age % 20 == 1)
             reader = findReader();
 
+        // They stir when you turn to them, if they have rested a while.
+        if (aimed && !wasAimed && nextShuffle > 12)
+            nextShuffle = Math.min(nextShuffle, 12);
+        wasAimed = aimed;
         tickBooks(settings);
         tickEye();
         tickTitle(aimed);
@@ -356,19 +346,24 @@ final class RavenShelfFx {
         }
         familiar.step(near && busy != null ? 1 : 0, 0.021F);
 
-        boolean maxed = settings.maxed();
-        if (maxed && !wasMaxed)
-            burst();
-        wasMaxed = maxed;
-        awake.step(near && maxed && ClientConfig.RAVEN_AWAKENING.get() ? 1 : 0, awake.now < 1 && maxed ? 0.012F : 0.03F);
+        if (shelf.awakenings != seenAwakenings) {
+            seenAwakenings = shelf.awakenings;
+            if (near)
+                burst(shelf.awakenPower);
+        }
+        // Drawn while the pages fly, there for a while, then it fades.
+        boolean lit = near && age - burstAt < 340 && ClientConfig.RAVEN_AWAKENING.get();
+        awake.step(lit ? 1 : 0, lit ? 0.012F : 0.02F);
     }
 
-    void burst() {
+    /** An enchantment has just been finished beside this shelf. */
+    private void burst(float power) {
         if (!ClientConfig.RAVEN_AWAKENING.get())
             return;
 
         burstAt = age;
-        sound(SoundEvents.ILLUSIONER_PREPARE_MIRROR, 1.0F, 0.6F);
+        burstPower = power;
+        sound(SoundEvents.ILLUSIONER_PREPARE_MIRROR, 0.4F + 0.6F * power, 0.6F);
         sound(SoundEvents.ENCHANTMENT_TABLE_USE, 1.0F, 0.6F);
     }
 
@@ -378,6 +373,8 @@ final class RavenShelfFx {
         boolean open = near && watched && ClientConfig.RAVEN_EYE.get() && viewer.distanceTo(pos.getCenter()) < 11 && eyeClock % cycle < mood.open;
         if (devEye != null)
             open = devEye && ClientConfig.RAVEN_EYE.get();
+        // It waits until no book is in its way.
+        open &= eyeOpen || !moving();
         eyeOpen = open;
         eye.step(open ? 1 : 0, open ? 0.055F : 0.075F);
 
@@ -410,11 +407,20 @@ final class RavenShelfFx {
         pupil.toward(mood == RavenMood.CURIOUS ? 0.75F : mood == RavenMood.RESTLESS ? 0.12F + 0.25F * random.nextFloat() : mood == RavenMood.SLEEPY ? 0.5F : 0.28F, 0.12F);
     }
 
+    static int nextTitle(int last) {
+        if (UNSEEN.isEmpty()) {
+            for (int i = 0; i < TITLES; i++)
+                if (i != last)
+                    UNSEEN.add(i);
+            Collections.shuffle(UNSEEN);
+        }
+        return UNSEEN.remove(UNSEEN.size() - 1);
+    }
+
     private void tickTitle(boolean aimed) {
         boolean show = aimed && ClientConfig.RAVEN_TITLES.get();
         if (show && title.now <= 0.02F) {
-            int next = random.nextInt(TITLES);
-            titleIndex = next == titleIndex ? (next + 1) % TITLES : next;
+            titleIndex = nextTitle(titleIndex);
             titleAge = 0;
         }
         titleAge++;

@@ -16,6 +16,8 @@ import net.minecraft.nbt.NbtUtils;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.stats.Stats;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.EnchantmentMenu;
@@ -31,6 +33,16 @@ public class RavenShelfBlockEntity extends BlockEntity {
     private BlockPos busy;
     private final List<BlockPos> readers = new ArrayList<>();
     private int age;
+    /** The player enchanting beside it and their "items enchanted" count, which every table raises when it is done. */
+    @Nullable
+    private ServerPlayer user;
+    private int enchanted;
+    /** The running machine's countdown at the last look. */
+    private int countdown;
+    private int restUntil;
+    /** Client only: how many enchantments have woken it, and how strong the last was (0-1). */
+    public int awakenings;
+    public float awakenPower;
     /** The client's animation state ({@code client.raven.RavenShelfFx}); an Object so nothing here names a client class. */
     public Object fx;
 
@@ -77,17 +89,47 @@ public class RavenShelfBlockEntity extends BlockEntity {
         if (age % 5 != 0)
             return;
 
+        if (user != null && count(user) > enchanted)
+            awaken(400);
+        user = null;
         BlockPos now = null;
         for (var pos : readers)
             if (inUse(pos)) {
                 now = pos;
                 break;
             }
+        enchanted = user == null ? 0 : count(user);
+        if (now == null)
+            countdown = 0;
         if (java.util.Objects.equals(now, busy))
             return;
 
         busy = now;
         level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 2);
+    }
+
+    private static int count(ServerPlayer player) {
+        return player.getStats().getValue(Stats.CUSTOM.get(Stats.ENCHANT_ITEM));
+    }
+
+    /** Something has just been enchanted with this shelf's help. {@code rest}: ticks before it may happen again. */
+    private void awaken(int rest) {
+        if (age < restUntil)
+            return;
+
+        restUntil = age + rest;
+        var s = settings.capped();
+        level.blockEvent(worldPosition, getBlockState().getBlock(), 1, Math.round((s.eterna() + s.quanta() + s.arcana()) / 3F));
+    }
+
+    @Override
+    public boolean triggerEvent(int id, int power) {
+        if (id != 1)
+            return super.triggerEvent(id, power);
+
+        awakenPower = power / 100F;
+        awakenings++;
+        return true;
     }
 
     /** Tables read shelves up to two blocks away on their own level and one above; Create's infuser hangs one higher. */
@@ -105,12 +147,20 @@ public class RavenShelfBlockEntity extends BlockEntity {
             return false;
 
         var machine = level.getBlockEntity(pos);
-        if (machine != null && !(state.getBlock() instanceof EnchantingTableBlock) && Machine.running(machine))
+        if (machine != null && !(state.getBlock() instanceof EnchantingTableBlock) && Machine.RUNNING.on(machine) > 0) {
+            // The countdown starts over or stops: one item is done. A factory would never let it rest, hence the long pause.
+            int left = Machine.COUNTDOWN.on(machine);
+            if (countdown > 0 && (left <= 0 || left > countdown))
+                awaken(6000);
+            countdown = left;
             return true;
+        }
 
         for (Player player : level.players())
-            if (player.containerMenu != player.inventoryMenu && player.distanceToSqr(pos.getCenter()) < 64 && enchants(player.containerMenu))
+            if (player.containerMenu != player.inventoryMenu && player.distanceToSqr(pos.getCenter()) < 64 && enchants(player.containerMenu)) {
+                user = (ServerPlayer) player;
                 return true;
+            }
         return false;
     }
 
@@ -127,35 +177,32 @@ public class RavenShelfBlockEntity extends BlockEntity {
         }
     }
 
-    /** Create: Enchantment Industry's machines, read by field name so nothing here depends on that mod. */
-    private static final class Machine {
-        private static final ClassValue<Field> FIELD = new ClassValue<>() {
-            @Override
-            protected Field computeValue(Class<?> type) {
-                for (String name : new String[] {"running", "processingTicks", "processingTime"})
-                    for (Class<?> c = type; c != null && c != BlockEntity.class; c = c.getSuperclass())
-                        try {
-                            var f = c.getDeclaredField(name);
-                            if (f.getType() != boolean.class && f.getType() != int.class)
-                                continue;
-                            f.setAccessible(true);
-                            return f;
-                        } catch (ReflectiveOperationException | RuntimeException next) {
-                            // not on this class
-                        }
-                return null;
-            }
-        };
+    /** Public fields of Create: Enchantment Industry's infuser, by name so nothing here depends on that mod. */
+    private enum Machine {
+        RUNNING("running"), COUNTDOWN("processingTicks");
 
-        static boolean running(BlockEntity machine) {
-            var field = FIELD.get(machine.getClass());
-            if (field == null)
-                return false;
+        private final ClassValue<java.util.Optional<Field>> field;
 
+        Machine(String name) {
+            field = new ClassValue<>() {
+                @Override
+                protected java.util.Optional<Field> computeValue(Class<?> type) {
+                    try {
+                        return java.util.Optional.of(type.getField(name));
+                    } catch (NoSuchFieldException notThisOne) {
+                        return java.util.Optional.empty();
+                    }
+                }
+            };
+        }
+
+        /** The field as a number; 0 for a machine without it. */
+        int on(BlockEntity machine) {
             try {
-                return field.getType() == boolean.class ? field.getBoolean(machine) : field.getInt(machine) > 0;
-            } catch (IllegalAccessException e) {
-                return false;
+                var f = field.get(machine.getClass());
+                return f.isEmpty() ? 0 : f.get().get(machine) instanceof Boolean on ? on ? 1 : 0 : f.get().getInt(machine);
+            } catch (IllegalAccessException | IllegalArgumentException e) {
+                return 0;
             }
         }
     }

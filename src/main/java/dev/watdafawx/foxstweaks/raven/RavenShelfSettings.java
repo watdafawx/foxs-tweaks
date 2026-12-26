@@ -56,12 +56,4 @@ public record RavenShelfSettings(int eterna, int quanta, int arcana, boolean tre
     public RavenShelfSettings withFlag(int index, boolean on) {
         return new RavenShelfSettings(eterna, quanta, arcana, index == 0 ? on : treasure, index == 1 ? on : stable, index == 2 ? on : clues);
     }
-
-    /** Every slider at the server's cap: the shelf is awakened. */
-    public boolean maxed() {
-        for (int row = 0; row < 3; row++)
-            if (stat(row) < Math.max(1, RavenShelf.cap(row)))
-                return false;
-        return true;
-    }
 }

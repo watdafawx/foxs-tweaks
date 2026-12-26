@@ -197,21 +197,24 @@ final class RavenBooks {
         return Mth.clamp((f.fx().stats[1].at(f.pt()) - 0.35F) / 0.65F, 0, 1);
     }
 
-    private static Vec3 jolt(RavenFrame f, Book b) {
-        float s = shake(f);
-        if (s <= 0)
-            return Vec3.ZERO;
+    /** A number that wanders smoothly between -1 and 1. */
+    private static float wander(float t, int seed) {
+        int step = Mth.floor(t);
+        return Mth.lerp(RavenDraw.smooth(t - step), RavenDraw.hash(step, seed), RavenDraw.hash(step + 1, seed)) * 2 - 1;
+    }
 
-        // Held for two ticks, then somewhere else: a glitch, not a wobble.
-        int step = (int) (f.time() / 2);
-        boolean hit = RavenDraw.hash(step, b.orbit * 13) < 0.25F + 0.5F * s;
-        float k = hit ? 0.13F * s : 0.02F * s;
-        return new Vec3((RavenDraw.hash(step, b.orbit * 3 + 1) - 0.5) * 2 * k, (RavenDraw.hash(step, b.orbit * 3 + 2) - 0.5) * 2 * k,
-                (RavenDraw.hash(step, b.orbit * 3 + 3) - 0.5) * 2 * k);
+    /** Quanta's unrest: a tremble that swells and dies away again, never a jump. */
+    private static float unrest(RavenFrame f, Book b, float t) {
+        return shake(f) * (0.25F + 0.75F * RavenDraw.smooth(wander(t * 0.05F, b.orbit * 17 + 5) * 1.6F - 0.1F));
+    }
+
+    private static Vec3 tremble(RavenFrame f, Book b, float t) {
+        float k = 0.085F * unrest(f, b, t);
+        return k <= 0 ? Vec3.ZERO : new Vec3(wander(t * 0.24F, b.orbit * 3 + 1) * k, wander(t * 0.29F, b.orbit * 3 + 2) * k, wander(t * 0.24F, b.orbit * 3 + 3) * k);
     }
 
     private static Vec3 orbitAt(RavenFrame f, Book b, float t) {
-        return ring(f, b, 0).add(jolt(f, b));
+        return ring(f, b, 0).add(tremble(f, b, t));
     }
 
     private static Quaternionf orbitTurn(RavenFrame f, Book b, float t) {
@@ -219,10 +222,9 @@ final class RavenBooks {
         // The open pages face out, the spine the shelf.
         var out = new Vector3f(Mth.sin(a), 0.12F, -Mth.cos(a)).normalize();
         var q = basis(new Vector3f(0, 1, 0), out);
-        float s = shake(f);
-        int step = (int) (f.time() / 2);
-        return q.rotateZ(0.16F * Mth.sin(f.time() * 0.06F + b.orbit) + s * 0.5F * (RavenDraw.hash(step, b.orbit * 5) - 0.5F))
-                .rotateX(0.12F * Mth.sin(f.time() * 0.05F + b.orbit * 2) + s * 0.4F * (RavenDraw.hash(step, b.orbit * 5 + 9) - 0.5F));
+        float s = unrest(f, b, t);
+        return q.rotateZ(0.16F * Mth.sin(f.time() * 0.06F + b.orbit) + s * 0.22F * wander(t * 0.3F, b.orbit * 5))
+                .rotateX(0.12F * Mth.sin(f.time() * 0.05F + b.orbit * 2) + s * 0.18F * wander(t * 0.27F, b.orbit * 5 + 9));
     }
 
     /** The turn that sends +y near {@code up} and +z exactly to {@code forward}. */
@@ -248,25 +250,23 @@ final class RavenBooks {
             for (int i = 0; i <= parts; i++) {
                 float back = i * 1.35F;
                 var p = ring(f, b, back).add(0, b.high * RavenTome.TX * 0.5, 0);
-                if (shake > 0) {
-                    float k = 0.07F * shake;
-                    int step = (int) ((f.time() - back) / 2);
-                    p = p.add((RavenDraw.hash(step, b.orbit * 3 + 1) - 0.5) * k, (RavenDraw.hash(step, b.orbit * 3 + 2) - 0.5) * k, 0);
-                }
+                if (shake > 0)
+                    p = p.add(tremble(f, b, f.time() - back));
                 if (last != null) {
                     float a0 = 1 - (i - 1F) / parts, a1 = 1 - (float) i / parts;
                     RavenDraw.ribbon(glow, pose, last, p, f.eye(), 0.075F * a0 + 0.01F, 0.075F * a1 + 0.01F, RavenDraw.argb(0.65F * a0 * a0 * out, color), RavenDraw.argb(0.65F * a1 * a1 * out, color));
                 }
                 last = p;
             }
-            // Sparks off the ones Quanta throws about.
-            if (shake > 0.05F) {
-                int step = (int) (f.time() / 2);
-                if (RavenDraw.hash(step, b.orbit * 13) < 0.25F + 0.5F * shake) {
-                    var p = orbitAt(f, b, f.time()).add(0, 0.18, 0);
-                    for (int i = 0; i < 5; i++)
-                        RavenDraw.star(glow, pose, (float) p.x + (RavenDraw.hash(step, i * 7 + b.orbit) - 0.5F) * 0.5F, (float) p.y + (RavenDraw.hash(step, i * 7 + 2 + b.orbit) - 0.5F) * 0.5F,
-                                (float) p.z + (RavenDraw.hash(step, i * 7 + 4 + b.orbit) - 0.5F) * 0.5F, f.right(), f.up(), 0.05F, i, RavenDraw.argb(shake, 0xFF7A70));
+            // Sparks off the ones Quanta has hold of, each with a life of its own.
+            float heat = unrest(f, b, f.time());
+            if (heat > 0.1F) {
+                var p = orbitAt(f, b, f.time()).add(0, 0.18, 0);
+                for (int i = 0; i < 4; i++) {
+                    float life = f.time() / 11 + i * 0.25F + b.orbit * 0.37F, u = Mth.frac(life);
+                    int born = Mth.floor(life);
+                    RavenDraw.star(glow, pose, (float) p.x + (RavenDraw.hash(born, i * 7 + b.orbit) - 0.5F) * 0.55F * (0.4F + u), (float) p.y + (RavenDraw.hash(born, i * 7 + 2) - 0.5F) * 0.4F - 0.12F * u,
+                            (float) p.z + (RavenDraw.hash(born, i * 7 + 4) - 0.5F) * 0.55F * (0.4F + u), f.right(), f.up(), 0.045F * Mth.sin(u * Mth.PI), i, RavenDraw.argb(heat, 0xFF7A70));
                 }
             }
         }

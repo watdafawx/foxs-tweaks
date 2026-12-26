@@ -174,7 +174,7 @@ public final class ClientConfig {
     }
 
     public static final ModConfigSpec.BooleanValue RAVEN_SHUFFLE = BUILDER
-            .comment("Bookshelf of the Raven: its books trade places while you are not looking.")
+            .comment("Bookshelf of the Raven: its books fly out and trade places every now and then.")
             .define("ravenShelfShuffle", true);
 
     public static final ModConfigSpec.BooleanValue RAVEN_TITLES = BUILDER
@@ -186,7 +186,7 @@ public final class ClientConfig {
             .define("ravenShelfEye", true);
 
     public static final ModConfigSpec.BooleanValue RAVEN_ORBIT = BUILDER
-            .comment("Bookshelf of the Raven: some of its books circle it. High Quanta makes them twitch.")
+            .comment("Bookshelf of the Raven: some of its books circle it. High Quanta makes them tremble.")
             .define("ravenShelfOrbit", true);
 
     public static final ModConfigSpec.BooleanValue RAVEN_RUNES = BUILDER
@@ -198,7 +198,7 @@ public final class ClientConfig {
             .define("ravenShelfFamiliar", true);
 
     public static final ModConfigSpec.BooleanValue RAVEN_AWAKENING = BUILDER
-            .comment("Bookshelf of the Raven: every slider at its maximum bursts pages and lights a raven constellation above it.")
+            .comment("Bookshelf of the Raven: finishing an enchantment beside it bursts pages and lights a raven constellation above it for a while.")
             .define("ravenShelfAwakening", true);
 
     public static final ModConfigSpec.BooleanValue RAVEN_ENDLESS = BUILDER
