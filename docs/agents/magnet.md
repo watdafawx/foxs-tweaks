@@ -74,3 +74,9 @@ rules every change follows. Read that first.
 Output routing (`magnet/Routing`, Output tab of `CollectorFilterScreen`): each rule may carry a `side` (a neighbour of
 the collector); unmatched items use `rest`; empty = the mounted block. All matching rules are tried, highest
 `Rule.priority` first (list order between equals); what none can take stays on the ground.
+
+## JEI and EMI
+
+`MagnetScreen` and `CollectorFilterScreen` are plain screens, which both viewers skip unless registered: they implement
+`client/GhostFilters`, and `client/compat/TagBusJeiPlugin` / `TagBusEmiPlugin` show the list beside them and drop items on the
+entry slots. The drag and typing steps in `MagnetCheck` run only with a JEI or EMI jar in `run-magnet/mods` (never both).

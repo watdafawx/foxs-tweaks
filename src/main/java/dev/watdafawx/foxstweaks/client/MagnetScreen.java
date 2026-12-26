@@ -38,7 +38,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * The magnet's quick menu. Every change is sent to the server at once. Filter lists are filled by clicking items in
  * the inventory shown at the bottom (or typing a tag / mod), so no container menu is needed.
  */
-public class MagnetScreen extends Screen implements KitScaled {
+public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
     private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(FoxKit.PREFS, "magnet", 360, 250);
     private static final int W = 344, H = 244;
     private static final int ZONE_ROWS = 8, ZONE_H = 13;
@@ -354,6 +354,16 @@ public class MagnetScreen extends Screen implements KitScaled {
         }
 
         return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
+    public FilterPanel ghostPanel() {
+        return listTab() ? panel : null;
+    }
+
+    @Override
+    public int[] panelBounds() {
+        return new int[] {left, top, W, H};
     }
 
     @Override

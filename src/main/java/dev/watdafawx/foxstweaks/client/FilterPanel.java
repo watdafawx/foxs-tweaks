@@ -426,11 +426,19 @@ public final class FilterPanel {
         return true;
     }
 
-    public void clickInventory(int slot) {
-        ItemStack stack = Minecraft.getInstance().player.getInventory().getItem(slot);
+    /** x, y, width, height of the entry slots: where an item dragged out of JEI or EMI may be let go. */
+    public int[] dropArea() {
+        return new int[] {x, y, COLS * 18, ROWS * 18};
+    }
 
+    /** An item dragged out of JEI or EMI becomes an entry, as a clicked inventory item does. */
+    public void drop(ItemStack stack) {
         if (!stack.isEmpty())
             add(Rule.of(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString()));
+    }
+
+    public void clickInventory(int slot) {
+        drop(Minecraft.getInstance().player.getInventory().getItem(slot));
     }
 
     /** The wheel changes an entry's amount, a stack at a time (one with Shift). */

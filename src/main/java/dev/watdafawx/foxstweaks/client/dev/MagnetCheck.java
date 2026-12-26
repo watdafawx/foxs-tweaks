@@ -238,6 +238,7 @@ public final class MagnetCheck {
         });
         step(5, mc -> menu(mc).devClickInventory(0));
         step(10, mc -> shot("magnet-2-pickup"));
+        viewerDrag("magnet-2b-viewer", p -> MagnetHandler.findEquipped(p).get(FoxsTweaksComponents.MAGNET.get()).pickup().rules());
         onServer(2, p -> check("clicking an inventory item adds it to the filter",
                 MagnetHandler.findEquipped(p).get(FoxsTweaksComponents.MAGNET.get()).pickup().rules().contains(Rule.of("minecraft:cobblestone")),
                 "not in the server's list"));
@@ -878,6 +879,7 @@ public final class MagnetCheck {
             if (mc.screen instanceof dev.watdafawx.foxstweaks.client.CollectorFilterScreen screen)
                 screen.devClickInventory(0);
         });
+        viewerDrag("magnet-10b-viewer", p -> collector(p).filter().rules());
         step(10, mc -> {
             shot("magnet-11-collector-filters");
             if (mc.screen instanceof dev.watdafawx.foxstweaks.client.CollectorFilterScreen screen)
@@ -932,6 +934,67 @@ public final class MagnetCheck {
      * The Magnetar's two modes, on the chest used above: what its filter lists is collected, the rest stays on the
      * ground where no magnet can take it, as for a recipe that is made by dropping things.
      */
+    private static boolean dragged;
+    private static net.minecraft.client.gui.screens.Screen typingOn;
+
+    /** With JEI or EMI in run-magnet/mods: a real drag from its list onto the open screen's filter adds an entry. */
+    private static void viewerDrag(String name, java.util.function.Function<ServerPlayer, List<Rule>> rules) {
+        if (RecipeDrag.viewer() == null)
+            return;
+
+        step(20, mc -> {
+            RecipeDrag.reset();
+            dragged = false;
+        });
+
+        for (int i = 0; i < 40; i++)
+            step(2, mc -> {
+                if (!dragged && mc.screen instanceof dev.watdafawx.foxstweaks.client.GhostFilters screen) {
+                    int[] a = screen.ghostPanel().dropArea();
+                    dragged = RecipeDrag.tick(mc, a[0] + a[2] / 2.0, a[1] + a[3] / 2.0);
+                }
+            });
+
+        step(10, mc -> shot(name));
+        onServer(5, p -> check(name + ": a drag from " + RecipeDrag.viewer() + "'s list adds a filter entry",
+                RecipeDrag.item != null && rules.apply(p).contains(Rule.of(RecipeDrag.item)),
+                "dragged " + RecipeDrag.item + " (released " + dragged + "), list " + rules.apply(p)));
+
+        step(5, mc -> {
+            boolean emi = RecipeDrag.viewer().equals("emi");
+            var s = mc.screen;
+            typingOn = s;
+
+            if (emi) {
+                var box = dev.emi.emi.screen.EmiScreenManager.search;
+                TagBusCheck.click(mc, box.getX() + 10, box.getY() + box.getHeight() / 2.0);
+            } else {
+                // JEI's search field sits at the bottom of its right-hand list.
+                TagBusCheck.click(mc, s.width * 0.875, s.height * 0.955);
+            }
+        });
+        step(5, mc -> {
+            TagBusCheck.key(mc, org.lwjgl.glfw.GLFW.GLFW_KEY_E, 0);
+            TagBusCheck.type(mc, "e");
+        });
+        step(5, mc -> {
+            boolean emi = RecipeDrag.viewer().equals("emi");
+            var jei = emi ? null : dev.watdafawx.foxstweaks.client.compat.TagBusJeiPlugin.runtime().getIngredientFilter();
+            String typed = emi ? dev.emi.emi.screen.EmiScreenManager.search.getValue() : jei.getFilterText();
+            check(name + ": E typed into " + RecipeDrag.viewer() + "'s search stays there",
+                    mc.screen == typingOn && typed.equals("e"), "typed '" + typed + "', screen " + mc.screen);
+
+            if (emi) {
+                dev.emi.emi.screen.EmiScreenManager.search.setValue("");
+                dev.emi.emi.screen.EmiScreenManager.search.setFocused(false);
+            } else {
+                jei.setFilterText("");
+                // A click elsewhere takes the focus off JEI's field.
+                TagBusCheck.click(mc, 4, 4);
+            }
+        });
+    }
+
     private static void magnetarSteps() {
         onServer(5, p -> {
             reset(p);

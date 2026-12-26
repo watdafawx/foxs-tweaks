@@ -15,6 +15,9 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import dev.watdafawx.foxstweaks.client.CollectorFilterScreen;
+import dev.watdafawx.foxstweaks.client.GhostFilters;
+import dev.watdafawx.foxstweaks.client.MagnetScreen;
 import dev.watdafawx.foxstweaks.client.tagbus.TagBusEditorScreen;
 import dev.watdafawx.foxstweaks.client.tagbus.TagBusSimple;
 import net.neoforged.fml.ModList;
@@ -25,7 +28,7 @@ import net.minecraft.world.level.material.Fluid;
 import net.neoforged.neoforge.fluids.FluidStack;
 
 /**
- * EMI on the tag bus editor: its sidebars beside the editor (a plain screen needs a bounds provider for EMI to draw at
+ * EMI on our plain screens (the tag bus editor, and the magnet's and Magnetar's filters). On the editor: its sidebars beside the editor (a plain screen needs a bounds provider for EMI to draw at
  * all) and drag-and-drop of an item or fluid onto the editor, which opens the editor's tag picker. EMI finds this class
  * by its annotation, so it never loads without EMI. Touches no ExtendedAE type.
  */
@@ -43,7 +46,9 @@ public final class TagBusEmiPlugin implements EmiPlugin {
      * EMI's MouseMixin reaches every screen.
      */
     private static void onRender(ScreenEvent.Render.Post event) {
-        if (!(event.getScreen() instanceof TagBusEditorScreen screen) || EmiScreenBase.of(screen) == null)
+        Screen screen = event.getScreen();
+
+        if (!ours(screen))
             return;
 
         // EMI lays its search box and buttons out from the screen size when its init hook runs, which a plain screen
@@ -66,7 +71,9 @@ public final class TagBusEmiPlugin implements EmiPlugin {
     }
 
     private static boolean ours(Screen screen) {
-        return screen instanceof TagBusEditorScreen && !(screen instanceof AbstractContainerScreen<?>) && EmiScreenBase.of(screen) != null;
+        boolean wanted = screen instanceof TagBusEditorScreen
+                || screen instanceof GhostFilters filters && filters.ghostPanel() != null;
+        return wanted && !(screen instanceof AbstractContainerScreen<?>) && EmiScreenBase.of(screen) != null;
     }
 
     private static void onPress(ScreenEvent.MouseButtonPressed.Pre event) {
@@ -101,7 +108,11 @@ public final class TagBusEmiPlugin implements EmiPlugin {
     private static void onKey(ScreenEvent.KeyPressed.Pre event) {
         var search = EmiScreenManager.search;
 
-        if (ours(event.getScreen()) && search != null && search.isFocused() && search.keyPressed(event.getKeyCode(), event.getScanCode(), event.getModifiers()))
+        if (!ours(event.getScreen()) || search == null || !search.isFocused())
+            return;
+
+        // Letters are not "used" here (they arrive as characters), but the screen must not see them: E would close it.
+        if (search.keyPressed(event.getKeyCode(), event.getScanCode(), event.getModifiers()) || event.getKeyCode() != 256)
             event.setCanceled(true);
     }
 
@@ -132,6 +143,9 @@ public final class TagBusEmiPlugin implements EmiPlugin {
         });
         registry.addDragDropHandler(TagBusEditorScreen.class, new Drop());
 
+        registerFilters(registry, MagnetScreen.class);
+        registerFilters(registry, CollectorFilterScreen.class);
+
         // The simple slots on the tag bus screens.
         if (ModList.get().isLoaded("extendedae"))
             registry.addGenericDragDropHandler((screen, ingredient, x, y) -> {
@@ -152,6 +166,44 @@ public final class TagBusEmiPlugin implements EmiPlugin {
 
                 return false;
             });
+    }
+
+    /** The magnet's and the Magnetar's filter screens: EMI's sidebars beside them, items dropped on the entry slots. */
+    private static <S extends Screen & GhostFilters> void registerFilters(EmiRegistry registry, Class<S> type) {
+        registry.addScreenBoundsProvider(type, screen -> {
+            int[] b = screen.panelBounds();
+            return new Bounds(b[0], b[1], b[2], b[3]);
+        });
+        registry.addDragDropHandler(type, new dev.emi.emi.api.EmiDragDropHandler<S>() {
+            @Override
+            public boolean dropStack(S screen, EmiIngredient ingredient, int x, int y) {
+                var panel = screen.ghostPanel();
+
+                if (panel == null || ingredient.getEmiStacks().isEmpty())
+                    return false;
+
+                int[] a = panel.dropArea();
+                ItemStack stack = ingredient.getEmiStacks().get(0).getItemStack();
+
+                if (stack.isEmpty() || !new Bounds(a[0], a[1], a[2], a[3]).contains(x, y))
+                    return false;
+
+                panel.drop(stack);
+                return true;
+            }
+
+            @Override
+            public void render(S screen, EmiIngredient dragged, GuiGraphics g, int mouseX, int mouseY, float delta) {
+                var panel = screen.ghostPanel();
+
+                if (panel == null)
+                    return;
+
+                int[] a = panel.dropArea();
+                boolean over = new Bounds(a[0], a[1], a[2], a[3]).contains(mouseX, mouseY);
+                g.fill(a[0], a[1], a[0] + a[2], a[1] + a[3], over ? 0x5040A0FF : 0x2840A0FF);
+            }
+        });
     }
 
     private static final class Drop implements dev.emi.emi.api.EmiDragDropHandler<TagBusEditorScreen> {

@@ -33,7 +33,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * What an Item Collector takes, what it destroys and which neighbouring block each item goes to. Every change is sent
  * at once.
  */
-public class CollectorFilterScreen extends Screen implements KitScaled {
+public class CollectorFilterScreen extends Screen implements KitScaled, GhostFilters {
     private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(FoxKit.PREFS, "collector", 360, 268);
     private static final int W = 344, H = 244, OUTPUT_H = 262;
     private static final Direction[] SIDES = {Direction.UP, Direction.DOWN, Direction.NORTH, Direction.SOUTH,
@@ -279,6 +279,16 @@ public class CollectorFilterScreen extends Screen implements KitScaled {
     @Override
     public void onClose() {
         minecraft.setScreen(new MagnetBlockerScreen(back));
+    }
+
+    @Override
+    public FilterPanel ghostPanel() {
+        return panel;
+    }
+
+    @Override
+    public int[] panelBounds() {
+        return new int[] {left, top, W, open == Tab.OUTPUT ? OUTPUT_H : H};
     }
 
     @Override

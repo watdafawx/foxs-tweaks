@@ -2,6 +2,8 @@ package dev.watdafawx.foxstweaks.client.dev;
 
 import org.lwjgl.glfw.GLFW;
 
+import dev.watdafawx.foxstweaks.client.GhostFilters;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -34,13 +36,20 @@ final class RecipeDrag {
     }
 
     static boolean tick(Minecraft mc, double x, double y) {
-        if (!(mc.screen instanceof AbstractContainerScreen<?> screen))
+        var screen = mc.screen;
+        int edge;
+
+        if (screen instanceof AbstractContainerScreen<?> container)
+            edge = container.getGuiLeft() + container.getXSize();
+        else if (screen instanceof GhostFilters filters)
+            edge = filters.panelBounds()[0] + filters.panelBounds()[2];
+        else
             return false;
 
         if (phase == 0) {
             // Right of the GUI, where both viewers keep their list; skip what the last drag took.
             for (int sy = 30; sy < screen.height - 30 && from == null; sy += 9)
-                for (int sx = screen.getGuiLeft() + screen.getXSize() + 24; sx < screen.width - 8 && from == null; sx += 9) {
+                for (int sx = edge + 12; sx < screen.width - 8 && from == null; sx += 9) {
                     TagBusCheck.mouseTo(mc, sx, sy);
                     var under = viewer().equals("emi") ? Emi.under(sx, sy) : Jei.under();
 

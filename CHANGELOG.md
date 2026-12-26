@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.164.0
+
+- The magnet's and the Magnetar's filter screens show JEI or EMI beside them, and items can be dragged from the list
+  onto the filter.
+
 ## 1.163.0
 
 - Magnetar: the Item Collector and the Magnet Blocker are now one block with two switches, "Block magnets" and "Collect
