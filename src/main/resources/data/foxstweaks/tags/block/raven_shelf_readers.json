@@ -1,0 +1,24 @@
+{
+  "values": [
+    {
+      "id": "enchantinginfuser:enchanting_infuser",
+      "required": false
+    },
+    {
+      "id": "enchantinginfuser:advanced_enchanting_infuser",
+      "required": false
+    },
+    {
+      "id": "create_enchantment_industry:infuser",
+      "required": false
+    },
+    {
+      "id": "create_enchantment_industry:blaze_enchanter",
+      "required": false
+    },
+    {
+      "id": "create_enchantment_industry:classic_blaze_enchanter",
+      "required": false
+    }
+  ]
+}

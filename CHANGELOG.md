@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.168.0
+
+- New block: Bookshelf of the Raven (needs Apothic Enchanting). One shelf replaces a whole setup: set Eterna, Quanta and
+  Arcana with sliders and switch treasure, stability and all clues on or off. Works with every Apothic table, the
+  Enchanting Infuser and Create: Enchantment Industry's infuser. Servers can cap each value.
+- The shelf is alive: books that move when nobody looks, an eye that follows you, orbiting books, rune streams, a tome that
+  helps while you enchant, an awakening at full power, an endless library inside and a new mood every day. Each effect has
+  its own client setting.
+
 ## 1.167.1
 
 - The Item Magnet reaches the AE2 network wherever your wireless terminal does (booster cards, quantum bridge card,

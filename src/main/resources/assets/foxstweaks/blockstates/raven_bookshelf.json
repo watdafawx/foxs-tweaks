@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "foxstweaks:block/raven_bookshelf"
+    },
+    "facing=east": {
+      "model": "foxstweaks:block/raven_bookshelf",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "foxstweaks:block/raven_bookshelf",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "foxstweaks:block/raven_bookshelf",
+      "y": 270
+    }
+  }
+}

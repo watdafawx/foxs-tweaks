@@ -64,6 +64,10 @@
     {
       "id": "foxstweaks:large_toolbox",
       "required": false
+    },
+    {
+      "id": "foxstweaks:raven_bookshelf",
+      "required": false
     }
   ]
 }
