@@ -869,7 +869,7 @@
   "foxstweaks.magnet.ae.status1": "Link it in an access point, or carry a linked terminal",
   "foxstweaks.magnet.ae.status2": "Linked, out of range or offline",
   "foxstweaks.magnet.ae.status3": "Linked and in range",
-  "foxstweaks.magnet.list_help": "Shift-click or drag an item here to add it, click an entry to set it up",
+  "foxstweaks.magnet.list_help": "Shift-click or drag an item to add it, click an entry to set up",
   "foxstweaks.magnet.zone.a": "Corner A",
   "foxstweaks.magnet.zone.b": "Corner B",
   "foxstweaks.magnet.zone.add": "Add zone A to B",
