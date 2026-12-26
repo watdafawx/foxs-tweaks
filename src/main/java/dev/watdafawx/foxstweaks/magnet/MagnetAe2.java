@@ -9,15 +9,20 @@ import appeng.api.features.GridLinkables;
 import appeng.api.features.IGridLinkableHandler;
 import appeng.api.implementations.blockentities.IWirelessAccessPoint;
 import appeng.api.networking.IGrid;
+import appeng.api.networking.security.IActionHost;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.storage.StorageHelper;
+import appeng.blockentity.networking.WirelessAccessPointBlockEntity;
+import appeng.helpers.WirelessTerminalMenuHost;
 import appeng.items.tools.powered.WirelessTerminalItem;
+import appeng.menu.locator.MenuLocators;
 import dev.watdafawx.foxstweaks.FoxsTweaks;
 import dev.watdafawx.foxstweaks.FoxsTweaksComponents;
 import dev.watdafawx.foxstweaks.FoxsTweaksItems;
 import dev.watdafawx.foxstweaks.ServerConfig;
 import net.minecraft.core.GlobalPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -50,11 +55,11 @@ final class MagnetAe2 {
         });
     }
 
-    private record Link(IWirelessAccessPoint access, IGrid grid) {
+    private record Link(IActionHost access, IGrid grid) {
     }
 
-    /** A player's carried terminal target, looked up again only every couple of seconds. */
-    private record Terminal(long until, GlobalPos pos) {
+    /** A player's carried terminal (empty if none), looked up again only every couple of seconds. */
+    private record Terminal(long until, ItemStack stack) {
     }
 
     /** The last resolved link, reused for the rest of the tick: a mob farm picks up many stacks at once. */
@@ -65,13 +70,19 @@ final class MagnetAe2 {
     private static final Map<ServerPlayer, Cached> LINKS = new WeakHashMap<>();
     private static final int TERMINAL_RESCAN = 40;
 
-    /** The magnet's own link, else that of a linked wireless terminal in the inventory or a Curios slot. */
+    /** The magnet's own link, else that of a carried linked wireless terminal. */
     private static GlobalPos target(ServerPlayer player, ItemStack magnet) {
         GlobalPos own = magnet.get(FoxsTweaksComponents.MAGNET_LINK.get());
 
         if (own != null)
             return own;
 
+        ItemStack terminal = terminal(player);
+        return terminal.getItem() instanceof WirelessTerminalItem item ? item.getLinkedPosition(terminal) : null;
+    }
+
+    /** The first linked wireless terminal in the inventory or a Curios slot. */
+    private static ItemStack terminal(ServerPlayer player) {
         long now = player.level().getGameTime();
         Terminal known = TERMINALS.get(player);
 
@@ -80,25 +91,19 @@ final class MagnetAe2 {
             TERMINALS.put(player, known);
         }
 
-        return known.pos();
+        return known.stack();
     }
 
-    private static GlobalPos findTerminal(ServerPlayer player) {
+    private static ItemStack findTerminal(ServerPlayer player) {
         Predicate<ItemStack> linked = stack -> stack.getItem() instanceof WirelessTerminalItem terminal
                 && terminal.getLinkedPosition(stack) != null;
         var inventory = player.getInventory();
 
         for (int i = 0; i < inventory.getContainerSize(); i++)
             if (linked.test(inventory.getItem(i)))
-                return ((WirelessTerminalItem) inventory.getItem(i).getItem()).getLinkedPosition(inventory.getItem(i));
+                return inventory.getItem(i);
 
-        if (ModList.get().isLoaded(FoxsTweaks.CURIOS)) {
-            ItemStack worn = MagnetCurios.find(player, linked);
-            if (!worn.isEmpty())
-                return ((WirelessTerminalItem) worn.getItem()).getLinkedPosition(worn);
-        }
-
-        return null;
+        return ModList.get().isLoaded(FoxsTweaks.CURIOS) ? MagnetCurios.find(player, linked) : ItemStack.EMPTY;
     }
 
     /** True when there is somewhere to send items at all, reachable or not. */
@@ -111,17 +116,50 @@ final class MagnetAe2 {
         Cached cached = LINKS.get(player);
 
         if (cached == null || cached.tick() != now || cached.magnet() != magnet) {
-            cached = new Cached(now, magnet, resolve(player, target(player, magnet)));
+            GlobalPos pos = target(player, magnet);
+            Link link = viaTerminal(player, pos);
+            cached = new Cached(now, magnet, link != null ? link : resolve(player, pos));
             LINKS.put(player, cached);
         }
 
         return cached.link();
     }
 
-    private static Link resolve(ServerPlayer player, GlobalPos pos) {
+    private static IWirelessAccessPoint accessPoint(ServerPlayer player, GlobalPos pos) {
         ServerLevel level = pos == null ? null : player.server.getLevel(pos.dimension());
 
-        if (level == null || !level.isLoaded(pos.pos()) || !(level.getBlockEntity(pos.pos()) instanceof IWirelessAccessPoint linked))
+        return level != null && level.isLoaded(pos.pos()) && level.getBlockEntity(pos.pos()) instanceof IWirelessAccessPoint point
+                ? point : null;
+    }
+
+    /**
+     * Asks the carried terminal whether it is connected, which covers everything that extends its reach (booster and
+     * quantum bridge cards, add-ons patching its signal check). Only for the network the magnet itself is linked to.
+     */
+    private static Link viaTerminal(ServerPlayer player, GlobalPos pos) {
+        ItemStack stack = terminal(player);
+
+        if (!(stack.getItem() instanceof WirelessTerminalItem terminal) || terminal.getLinkedPosition(stack) == null)
+            return null;
+
+        IWirelessAccessPoint linked = accessPoint(player, pos);
+
+        if (linked == null || linked.getGrid() == null)
+            return null;
+
+        if (!(terminal.getMenuHost(player, MenuLocators.forStack(stack), null) instanceof WirelessTerminalMenuHost<?> host)
+                || !host.getLinkStatus().connected())
+            return null;
+
+        var node = host.getActionableNode();
+        return node != null && node.getGrid() == linked.getGrid() ? new Link(host, node.getGrid()) : null;
+    }
+
+    /** The magnet's own check, for a magnet linked with no (charged) terminal to ask. */
+    private static Link resolve(ServerPlayer player, GlobalPos pos) {
+        IWirelessAccessPoint linked = accessPoint(player, pos);
+
+        if (linked == null)
             return null;
 
         IGrid grid = linked.getGrid();
@@ -141,13 +179,30 @@ final class MagnetAe2 {
                 IWirelessAccessPoint point = (IWirelessAccessPoint) machine;
                 var at = point.getLocation();
 
-                if (point.isActive() && at.getLevel() == player.level()
-                        && player.position().closerThan(at.getPos().getCenter(), point.getRange()))
+                if (point.isActive() && (at.getLevel() == player.level()
+                        && player.position().closerThan(at.getPos().getCenter(), point.getRange()) || boosted(player, point)))
                     return new Link(point, grid);
             }
         }
 
         return null;
+    }
+
+    /**
+     * AEInfinityBooster's cards in the access point. It only patches the terminal's signal check, not
+     * {@code getRange()}, so the magnet has to read the card itself.
+     */
+    private static boolean boosted(ServerPlayer player, IWirelessAccessPoint point) {
+        if (!(point instanceof WirelessAccessPointBlockEntity block))
+            return false;
+
+        var card = BuiltInRegistries.ITEM.getKey(block.getInternalInventory().getStackInSlot(0).getItem());
+
+        if (!card.getNamespace().equals("aeinfinitybooster"))
+            return false;
+
+        return card.getPath().equals("dimension_card")
+                || card.getPath().equals("infinity_card") && block.getLevel() == player.level();
     }
 
     /** True when items can be sent right now. */

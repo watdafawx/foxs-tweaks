@@ -18,7 +18,9 @@ rules every change follows. Read that first.
 - **Skipped items:** `PreventRemoteMovement` data, pickup delay 32767, another player's target, own throws (optional).
 - **AE2** (`MagnetAe2`, only behind `isLoaded("ae2")`): the magnet registers with `GridLinkables` (links in a Wireless Access
   Point); unlinked, it uses a linked wireless terminal from the inventory or Curios (rescanned every 40 ticks). The resolved
-  link is cached per player per tick. `magnetAeNeedsRange` requires an active access point of that network in range.
+  link is cached per player per tick. A carried terminal on that network is asked first (`getMenuHost().getLinkStatus()`), so its range add-ons count.
+  Without one, `magnetAeNeedsRange` requires an active access point of that network in range, or one holding an AEInfinityBooster
+  card (read by item id: that mod only patches the terminal signal, not `getRange()`).
 - **Zones** (`MagnetZones`, SavedData on the overworld): a box per owner, optionally for everyone. A magnet does nothing when
   the player is inside, and ignores items inside.
 - **Other mods' magnets** (`MagnetHold`): items and XP orbs inside an active blocker or an everyone-zone get
@@ -67,7 +69,7 @@ rules every change follows. Read that first.
   the player do not count). Position is a `MagnetHudSpot` plus offsets; a drag re-hangs it from the nearest spot.
   `gui/magnet_hud.png` is frame 0 of the item art without its spark.
 - **Art:** `textures/item/magnet{,_off}.png`; the off model is picked by the `foxstweaks:off` item property.
-- **Check:** `build.bat runMagnetCheck` on rig (game dir `run-magnet/`: curios, ae2, guideme, iris + sodium; for the other-magnet
+- **Check:** `build.bat runMagnetCheck` on rig (game dir `run-magnet/`: curios, ae2, guideme, iris + sodium; for the  booster card steps `aeinfinitybooster`; for the other-magnet
   steps also Simple Magnets + supermartijn642 core/config lib, Draconic Evolution + BrandonsCore + CodeChickenLib, Artifacts). Writes
   `foxstweaks-magnet-check.txt`. An access point only connects on its back, so the test network is a shell around it.
 

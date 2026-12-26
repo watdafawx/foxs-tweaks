@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.167.1
+
+- The Item Magnet reaches the AE2 network wherever your wireless terminal does (booster cards, quantum bridge card,
+  range add-ons). A magnet linked on its own also counts AEInfinityBooster's Infinity and Dimension cards.
+
 ## 1.167.0
 
 - Omni Upgrades can install ae2helpers' import card into pattern providers, one or all connected ones with Sneak +

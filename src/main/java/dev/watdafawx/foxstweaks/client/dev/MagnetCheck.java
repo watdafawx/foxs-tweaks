@@ -228,8 +228,10 @@ public final class MagnetCheck {
             check("AE2: a carried linked terminal works too", inNetwork(p, Items.DIAMOND) == 9 && count(p, Items.DIAMOND) == 0,
                     "network " + inNetwork(p, Items.DIAMOND) + " inventory " + count(p, Items.DIAMOND));
             reset(p);
-            p.getInventory().add(new ItemStack(Items.COBBLESTONE, 12));
         });
+        if (net.neoforged.fml.ModList.get().isLoaded("aeinfinitybooster"))
+            boosterSteps();
+        onServer(5, p -> p.getInventory().add(new ItemStack(Items.COBBLESTONE, 12)));
         step(10, mc -> PacketDistributor.sendToServer(new MagnetNetwork.Key(true)));
         step(15, mc -> {
             check("Shift + key opens the menu", mc.screen instanceof MagnetScreen, "screen " + mc.screen);
@@ -496,6 +498,60 @@ public final class MagnetCheck {
             p.removeAllEffects();
             reset(p);
             home = home.offset(0, 0, -80);
+            p.teleportTo(home.getX() + 0.5, home.getY(), home.getZ() + 0.5);
+        });
+    }
+
+    /** 60 blocks from the access point, far past its own range: only a booster card in it reaches. */
+    private static void boosterSteps() {
+        onServer(5, p -> {
+            MagnetHandler.findEquipped(p).set(FoxsTweaksComponents.MAGNET_LINK.get(), GlobalPos.of(p.level().dimension(), wap));
+            home = home.offset(60, 0, 0);
+            p.teleportTo(home.getX() + 0.5, home.getY(), home.getZ() + 0.5);
+        });
+        onServer(40, p -> drop(p, Items.IRON_INGOT, 1, 0));
+        // AE2 is switched on by the earlier steps and lists only diamonds, so the card test drops diamonds too.
+        onServer(5, p -> drop(p, Items.DIAMOND, 3, 3));
+        onServer(50, p -> {
+            check("AE2: out of range without a card", inNetwork(p, Items.DIAMOND) == 9 && count(p, Items.DIAMOND) == 3,
+                    "network " + inNetwork(p, Items.DIAMOND) + " inventory " + count(p, Items.DIAMOND));
+            reset(p);
+        });
+        for (String card : new String[] { "infinity_card", "dimension_card" }) {
+            long[] before = new long[1];
+            onServer(10, p -> {
+                ((appeng.blockentity.networking.WirelessAccessPointBlockEntity) p.level().getBlockEntity(wap))
+                        .getInternalInventory().setItemDirect(0, new ItemStack(item("aeinfinitybooster:" + card)));
+                before[0] = inNetwork(p, Items.DIAMOND);
+                drop(p, Items.DIAMOND, 3, 3);
+            });
+            onServer(50, p -> {
+                check("AE2: " + card + " reaches from 60 blocks", inNetwork(p, Items.DIAMOND) == before[0] + 3
+                        && count(p, Items.DIAMOND) == 0, "network " + inNetwork(p, Items.DIAMOND) + " inventory " + count(p, Items.DIAMOND));
+                reset(p);
+            });
+        }
+        // The way most players have it: no link on the magnet, a charged terminal that reaches because of the card.
+        long[] had = new long[1];
+        onServer(5, p -> {
+            MagnetHandler.findEquipped(p).remove(FoxsTweaksComponents.MAGNET_LINK.get());
+            ItemStack terminal = new ItemStack(ae("wireless_terminal"));
+            terminal.set(appeng.api.ids.AEComponents.WIRELESS_LINK_TARGET, GlobalPos.of(p.level().dimension(), wap));
+            ((appeng.items.tools.powered.WirelessTerminalItem) terminal.getItem())
+                    .injectAEPower(terminal, 10000, appeng.api.config.Actionable.MODULATE);
+            p.getInventory().setItem(8, terminal);
+        });
+        onServer(50, p -> {
+            had[0] = inNetwork(p, Items.DIAMOND);
+            drop(p, Items.DIAMOND, 3, 3);
+        });
+        onServer(50, p -> {
+            check("AE2: a charged terminal with a booster card reaches", inNetwork(p, Items.DIAMOND) == had[0] + 3
+                    && count(p, Items.DIAMOND) == 0, "network " + inNetwork(p, Items.DIAMOND) + " inventory " + count(p, Items.DIAMOND));
+            reset(p);
+        });
+        onServer(5, p -> {
+            home = home.offset(-60, 0, 0);
             p.teleportTo(home.getX() + 0.5, home.getY(), home.getZ() + 0.5);
         });
     }
