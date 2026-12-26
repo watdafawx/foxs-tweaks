@@ -5,6 +5,10 @@
 - Item Magnet: AE2 Overflow now works on its own. Before, it did nothing unless Send to AE2 was on too.
 - The inventory in the magnet and Magnetar filter screens now works like a normal one: move, split, swap and throw items.
   Shift+click an item, or drag it onto the filter slots, to add it.
+- The magnet and Magnetar filter screens are as wide as the inventory now, without the empty space. The filter list is one
+  row until you click its header, which opens all 54 slots. An entry's settings open as a page of their own.
+- The hotbar in those screens is set apart from the rest of the inventory, as everywhere else.
+- The Magnetar's filter screen has the display menu (theme and GUI scale) too.
 
 ## 1.168.0
 

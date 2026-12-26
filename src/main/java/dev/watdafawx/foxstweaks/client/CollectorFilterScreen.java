@@ -14,10 +14,14 @@ import dev.watdafawx.foxstweaks.magnet.Routing;
 import dev.watdafawx.foxstweaks.magnet.Rule;
 import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitButton;
+import io.github.watdafawx.foxui.KitCheckbox;
+import io.github.watdafawx.foxui.KitDisplayMenu;
 import io.github.watdafawx.foxui.KitEditBox;
+import io.github.watdafawx.foxui.KitIconButton;
 import io.github.watdafawx.foxui.KitScaleBinding;
 import io.github.watdafawx.foxui.KitScaled;
-import io.github.watdafawx.foxui.KitToggleButton;
+import io.github.watdafawx.foxui.KitSprites;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
@@ -31,11 +35,11 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
  * What an Item Collector takes, what it destroys and which neighbouring block each item goes to. Every change is sent
- * at once.
+ * at once. Laid out as {@link MagnetScreen}: as wide as the inventory screen, as tall as the tab needs.
  */
 public class CollectorFilterScreen extends Screen implements KitScaled, GhostFilters {
-    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(FoxKit.PREFS, "collector", 360, 268);
-    private static final int W = 344, H = 244, OUTPUT_H = 262;
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(FoxKit.PREFS, "collector", 320, 240);
+    private static final int W = MagnetScreen.W, MARGIN = MagnetScreen.MARGIN, BODY = 44;
     private static final Direction[] SIDES = {Direction.UP, Direction.DOWN, Direction.NORTH, Direction.SOUTH,
             Direction.WEST, Direction.EAST};
 
@@ -51,7 +55,7 @@ public class CollectorFilterScreen extends Screen implements KitScaled, GhostFil
     private Tab open = Tab.COLLECT;
     private Routing routing = Routing.NONE;
     private boolean protect = true;
-    private int left, top;
+    private int left, top, h;
 
     CollectorFilterScreen(MagnetNetwork.MagnetBlockerState back) {
         super(Component.translatable("block.foxstweaks.item_collector"));
@@ -75,7 +79,7 @@ public class CollectorFilterScreen extends Screen implements KitScaled, GhostFil
 
     private void tab(int x, Tab own) {
         String name = "foxstweaks.item_collector." + own.name().toLowerCase(Locale.ROOT);
-        Tips.tip(addRenderableWidget(new KitButton(this::theme, x, top + 24, 54, 18, Component.translatable(name), b -> {
+        Tips.tip(addRenderableWidget(new KitButton(this::theme, x, top + 22, 52, 18, Component.translatable(name), b -> {
             open = own;
             panel.close();
             rebuildWidgets();
@@ -143,48 +147,67 @@ public class CollectorFilterScreen extends Screen implements KitScaled, GhostFil
 
     /** One button per neighbour, showing the block that is there. */
     private void sides() {
+        // The ME network is one more side, where there is one.
+        int pitch = AE ? 23 : 27;
+
         for (int i = 0; i < SIDES.length; i++) {
             Direction side = SIDES[i];
             BlockPos pos = back.blocker().at().pos().relative(side);
             boolean inventory = minecraft.level.getCapability(Capabilities.ItemHandler.BLOCK, pos, side.getOpposite()) != null;
-            var button = addRenderableWidget(new SideButton(left + 10 + i * 54, top + 58, side));
+            var button = addRenderableWidget(new SideButton(left + MARGIN + i * pitch, top + BODY + 11, pitch - 2, side));
             // A modded inventory may only answer on the server, so anything with a block entity can be picked.
             button.active = inventory || minecraft.level.getBlockEntity(pos) != null;
             button.setSelected(!toMe() && chosen() == side);
             button.setTooltip(Tooltip.create(Component.empty().append(sideName(side)).append(": ")
                     .append(button.active ? blockName(side) : Component.translatable("foxstweaks.item_collector.side.none"))));
         }
+
+        if (AE) {
+            var me = addRenderableWidget(new KitButton(this::theme, left + MARGIN + 6 * pitch, top + BODY + 11, 24, 18,
+                    Component.literal("ME"), b -> choose(null)));
+            me.setSelected(toMe());
+            me.setTooltip(Tooltip.create(Component.empty().append(meLabel("tip")).append("\n")
+                    .append(meLabel(status()).copy().withStyle(online() ? ChatFormatting.GREEN : ChatFormatting.RED))));
+        }
+    }
+
+    private boolean online() {
+        return status().equals("cable") || status().equals("wireless");
+    }
+
+    /** Where the open entry, or else everything unlisted, goes now. */
+    private Component target() {
+        String who = panel.editing() >= 0 ? "entry" : "rest";
+
+        if (!toMe())
+            return Component.translatable("foxstweaks.item_collector.output." + who, sideName(chosen()), blockName(chosen()));
+
+        Component me = meLabel(who);
+        return online() ? me : Component.empty().append(me).append(" ").append(meLabel("down"));
     }
 
     /**
-     * A neighbour's block beside the side's name, the pair centred. 18 tall like every other button here: the kit draws a
-     * disabled or selected face up to 2 px above the box, and past the art's 20 px its rows repeat as stripes.
+     * The side's first letter and the block there. 18 tall like every other button here: the kit draws a disabled or
+     * selected face up to 2 px above the box, and past the art's 20 px its rows repeat as stripes.
      */
     private class SideButton extends KitButton {
         private final Direction side;
 
-        SideButton(int x, int y, Direction side) {
-            super(CollectorFilterScreen.this::theme, x, y, 52, 18, sideName(side), b -> choose(side));
+        SideButton(int x, int y, int w, Direction side) {
+            super(CollectorFilterScreen.this::theme, x, y, w, 18, sideName(side), b -> choose(side));
             this.side = side;
         }
 
         @Override
         protected void renderLabel(GuiGraphics g, int color, int yOff) {
             ItemStack block = neighbour(side);
-            // Three quarters size, so the block stays on the face.
-            int icon = block.isEmpty() ? 0 : 14;
-            int x = getX() + (width - icon - font.width(getMessage())) / 2;
-            int y = getY() + (height - 7) / 2 + yOff;
+            String letter = getMessage().getString().substring(0, 1);
+            int icon = block.isEmpty() ? 0 : ItemButton.ICON;
+            int x = getX() + (width - icon - font.width(letter) + 1) / 2;
 
-            if (icon > 0) {
-                g.pose().pushPose();
-                g.pose().translate(x, y - 2.5F, 0);
-                g.pose().scale(0.75F, 0.75F, 0.75F);
-                g.renderItem(block, 0, 0);
-                g.pose().popPose();
-            }
-
-            g.drawString(font, getMessage(), x + icon, y, color, false);
+            g.drawString(font, letter, x, getY() + (height - 7) / 2 + yOff, color, false);
+            if (icon > 0)
+                ItemButton.draw(g, block, x + font.width(letter), getY() + 3 + yOff);
         }
     }
 
@@ -192,42 +215,50 @@ public class CollectorFilterScreen extends Screen implements KitScaled, GhostFil
     protected void init() {
         theme = FoxKit.PREFS.loadTheme();
         left = (width - W) / 2;
-        top = (height - OUTPUT_H) / 2;
-
-        tab(left + 10, Tab.COLLECT);
-        tab(left + 66, Tab.VOID);
-        tab(left + 122, Tab.OUTPUT);
-        Tips.tip(addRenderableWidget(new KitButton(this::theme, left + W - 64, top + 5, 54, 18,
-                Component.translatable("foxstweaks.item_collector.back"), b -> onClose())), "foxstweaks.item_collector.back");
-
-        if (open == Tab.VOID) {
-            Tips.tip(addRenderableWidget(new KitToggleButton(this::theme, left + 180, top + 24, 154, 18,
-                    Component.translatable("foxstweaks.magnet.protect"), () -> protect, b -> {
-                        protect = !protect;
-                        save();
-                    })), "foxstweaks.item_collector.protect");
-            panel.init(left + 10, top + 80, () -> voids, r -> {
+        boolean entry = panel.editing() >= 0;
+        int above = switch (open) {
+            case COLLECT -> entry ? BODY : BODY + 21;
+            case VOID -> entry ? BODY : BODY + 19;
+            // An entry's side is picked above its settings.
+            case OUTPUT -> !entry && AE ? BODY + 52 : BODY + 32;
+        };
+        int body = switch (open) {
+            case COLLECT -> panel.plan(above, () -> collect.rules(), r -> {
+                collect = new MagnetSettings.Filter(collect.whitelist(), r);
+                save();
+            }, collect.whitelist() ? "amount.limit" : null, "foxstweaks.magnet.list_help");
+            case VOID -> panel.plan(above, () -> voids, r -> {
                 voids = r;
                 save();
-            }, "amount.keep");
-            return;
-        }
-
-        if (open == Tab.OUTPUT) {
-            panel.init(left + 10, top + 98, () -> routing.rules(), r -> {
+            }, "amount.keep", "foxstweaks.item_collector.void.help");
+            case OUTPUT -> panel.plan(above, () -> routing.rules(), r -> {
                 boolean added = r.size() > routing.rules().size();
                 routing = routing.withRules(r);
                 save();
                 // A new entry opens at once, ready for its side to be picked.
                 if (added)
                     panel.open(r.size() - 1);
-            }, FilterPanel.PRIORITY);
-            if (AE) {
-                var me = addRenderableWidget(new KitButton(this::theme, left + 180, top + 24, 68, 18,
-                        meLabel("network"), b -> choose(null)));
-                me.setSelected(toMe());
-                me.setTooltip(Tooltip.create(meLabel("tip")));
-                var fallback = addRenderableWidget(new KitButton(this::theme, left + 250, top + 24, 84, 18,
+            }, FilterPanel.PRIORITY, "foxstweaks.item_collector.output.help");
+        };
+        h = above + body + MARGIN;
+        top = MagnetScreen.place(height, h);
+
+        int x = left + MARGIN, y = top + BODY;
+        tab(x, Tab.COLLECT);
+        tab(x + 55, Tab.VOID);
+        tab(x + 110, Tab.OUTPUT);
+        addRenderableWidget(new KitIconButton(this::theme, x, top + 4, 16, KitSprites.Icon.ARROW_LEFT,
+                Component.translatable("foxstweaks.item_collector.back.tip"), b -> onClose()));
+        addRenderableWidget(new KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, this::theme, mode -> {
+            FoxKit.PREFS.saveThemeMode(mode);
+            rebuildWidgets();
+        }, SCALE).trigger(left + W - MARGIN - 16, top + 4));
+
+        if (open == Tab.OUTPUT) {
+            sides();
+
+            if (AE && !entry) {
+                var fallback = addRenderableWidget(new KitButton(this::theme, x, y + 31, FilterPanel.WIDTH, 18,
                         meLabel(routing.fallback() ? "mount" : "ground"), b -> {
                             routing = new Routing(routing.rules(), routing.rest(), routing.me(), !routing.fallback(), routing.automatic());
                             save();
@@ -235,48 +266,42 @@ public class CollectorFilterScreen extends Screen implements KitScaled, GhostFil
                         }));
                 fallback.setTooltip(Tooltip.create(meLabel("refusal")));
             }
+        } else if (open == Tab.VOID && !entry) {
+            Tips.tip(addRenderableWidget(new KitCheckbox(this::theme, x, y, Component.translatable("foxstweaks.magnet.protect"),
+                    protect, on -> {
+                        protect = on;
+                        save();
+                    })), "foxstweaks.item_collector.protect");
+        } else if (open == Tab.COLLECT && !entry) {
+            String mode = "foxstweaks.item_collector.collect." + (collect.whitelist() ? "white" : "black");
+            Tips.tip(addRenderableWidget(new KitButton(this::theme, x, y, FilterPanel.WIDTH, 18, Component.translatable(mode), b -> {
+                collect = new MagnetSettings.Filter(!collect.whitelist(), collect.rules());
+                save();
+                rebuildWidgets();
+            })), mode);
+        }
+
+        panel.place(x, top + above);
+
+        if (open == Tab.OUTPUT)
             panel.annotate(rule -> AE && rule.me() ? ItemStack.EMPTY : neighbour(rule.side().orElse(mounted())), rule -> {
                 if (AE && rule.me())
                     return meLabel("network");
                 Direction side = rule.side().orElse(mounted());
                 return Component.translatable("foxstweaks.item_collector.output.to", sideName(side), blockName(side));
             });
-            sides();
-            return;
-        }
-
-        String mode = "foxstweaks.item_collector.collect." + (collect.whitelist() ? "white" : "black");
-        Tips.tip(addRenderableWidget(new KitButton(this::theme, left + 10, top + 48, 160, 18, Component.translatable(mode), b -> {
-            collect = new MagnetSettings.Filter(!collect.whitelist(), collect.rules());
-            save();
-            rebuildWidgets();
-        })), mode);
-        panel.init(left + 10, top + 80, () -> collect.rules(), r -> {
-            collect = new MagnetSettings.Filter(collect.whitelist(), r);
-            save();
-        }, collect.whitelist() ? "amount.limit" : null);
     }
 
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         g.fill(0, 0, width, height, 0x68000000);
-        theme.drawPanel(g, left, top, W, open == Tab.OUTPUT ? OUTPUT_H : H);
-        if (open == Tab.OUTPUT && AE)
-            g.drawString(font, meLabel(status()), left + 116, top + 9, theme.text, false);
-        g.drawString(font, title, left + 10, top + 9, theme.text, false);
-
-        if (open == Tab.VOID)
-            g.drawString(font, Component.translatable("foxstweaks.item_collector.void.help"), left + 10, top + 53, theme.muted, false);
+        theme.drawPanel(g, left, top, W, h);
+        g.drawString(font, title, left + MARGIN + 21, top + 8, theme.text, false);
 
         if (open == Tab.OUTPUT)
-            g.drawString(font, toMe() ? meLabel(panel.editing() >= 0 ? "entry" : "rest")
-                    : Component.translatable(panel.editing() >= 0
-                    ? "foxstweaks.item_collector.output.entry" : "foxstweaks.item_collector.output.rest",
-                    sideName(chosen()), blockName(chosen())), left + 10, top + 47, theme.text, false);
+            GuiKitTheme.drawClippedText(g, font, target(), left + MARGIN, left + W - MARGIN, top + BODY,
+                    toMe() && !online() ? theme.error : theme.text, false);
 
-        g.drawString(font, Component.translatable(open == Tab.OUTPUT
-                ? "foxstweaks.item_collector.output.help" : "foxstweaks.magnet.list_help"), left + 10,
-                top + (open == Tab.OUTPUT ? 87 : 70), theme.muted, false);
         panel.drawSlots(g);
     }
 
@@ -333,7 +358,7 @@ public class CollectorFilterScreen extends Screen implements KitScaled, GhostFil
 
     @Override
     public int[] panelBounds() {
-        return new int[] {left, top, W, open == Tab.OUTPUT ? OUTPUT_H : H};
+        return new int[] {left, top, W, h};
     }
 
     @Override
@@ -351,6 +376,16 @@ public class CollectorFilterScreen extends Screen implements KitScaled, GhostFil
         open = Tab.VOID;
         panel.close();
         rebuildWidgets();
+    }
+
+    /** For client/dev/MagnetCheck: a tab by number, with that list on it. */
+    public void devShow(int tab, List<Rule> rules) {
+        open = Tab.values()[tab];
+        collect = new MagnetSettings.Filter(true, rules);
+        voids = rules;
+        routing = routing.withRules(rules);
+        save();
+        devOutputList();
     }
 
     /** For client/dev/MagnetCheck: the output tab with an entry selected and sent to a side. */

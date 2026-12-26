@@ -106,6 +106,15 @@ public final class MagnetCheck {
             var curios = top.theillusivec4.curios.api.CuriosApi.getCuriosInventory(p);
             curios.ifPresent(inv -> inv.setEquippedCurio("charm", 0, new ItemStack(FoxsTweaksItems.ITEM_MAGNET.get())));
         });
+
+        // MAGNET_PART=gui looks at the filter screens only, MAGNET_PART=game skips that: the two can run side by side.
+        if ("gui".equals(PART)) {
+            guiPart();
+            step(10, MagnetCheck::finish);
+            NeoForge.EVENT_BUS.addListener(MagnetCheck::onTick);
+            return;
+        }
+
         onServer(20, p -> {
             check("magnet found in the charm slot", !MagnetHandler.findEquipped(p).isEmpty(), "none");
             drop(p, Items.COBBLESTONE, 5, 6);
@@ -247,6 +256,8 @@ public final class MagnetCheck {
                 MagnetHandler.findEquipped(p).get(FoxsTweaksComponents.MAGNET.get()).pickup().rules().contains(Rule.of("minecraft:cobblestone")),
                 "not in the server's list"));
         inventorySteps();
+        if (PART == null)
+            layoutSteps();
         step(2, mc -> menu(mc).show(MagnetScreen.Tab.AE2));
         step(10, mc -> shot("magnet-3-ae2"));
         step(2, mc -> {
@@ -677,9 +688,9 @@ public final class MagnetCheck {
     /** Clicks the small right end of the "Instant pickup" split button, leaving the mouse on it. */
     private static void clickNoDelay(net.minecraft.client.Minecraft mc) {
         var tip = mc.screen.children().stream()
-                .filter(c -> c instanceof io.github.watdafawx.foxui.KitButton b && b.getWidth() == 18
-                        && b.getMessage().getString().isEmpty() && b.getTooltip() != null)
-                .map(c -> (io.github.watdafawx.foxui.KitButton) c).reduce((first, last) -> last);
+                .filter(c -> c instanceof io.github.watdafawx.foxui.KitButton b && b.getMessage().getString()
+                        .equals(net.minecraft.client.resources.language.I18n.get("foxstweaks.magnet.no_delay")) && b.getTooltip() != null)
+                .map(c -> (io.github.watdafawx.foxui.KitButton) c).findFirst();
         check("split button: clock half found", tip.isPresent(), "none");
         tip.ifPresent(b -> {
             TagBusCheck.mouseTo(mc, b.getX() + 9, b.getY() + 9);
@@ -1016,6 +1027,8 @@ public final class MagnetCheck {
                 .equals(Optional.of(net.minecraft.core.Direction.EAST)), collector(p).routing().toString()));
         onServer(2, p -> check("collector: the filter screen saves",
                 collector(p).filter().rules().contains(Rule.of("minecraft:diamond_pickaxe")), collector(p).filter().toString()));
+        if (PART == null)
+            collectorLayoutSteps();
         // The conditions of one entry, in the magnet's menu.
         step(2, mc -> mc.setScreen(null));
         onServer(5, p -> {
@@ -1288,6 +1301,227 @@ public final class MagnetCheck {
         menu(mc).mouseReleased(end[0], end[1], 0);
     }
 
+    private static final String PART = System.getenv("MAGNET_PART");
+
+    private static void guiPart() {
+        onServer(20, p -> {
+            var bag = p.getInventory();
+            var items = List.of(Items.DIAMOND_PICKAXE, Items.COBBLESTONE, Items.TORCH, Items.CHEST, Items.IRON_INGOT, Items.BREAD);
+            for (int i = 0; i < 24; i++)
+                bag.setItem(i * 3 % 36, new ItemStack(items.get(i % items.size()), i % 6 == 0 ? 1 : 5 + i));
+            bin = home.offset(-7, 0, 0);
+            p.level().setBlockAndUpdate(bin, Blocks.CHEST.defaultBlockState());
+            p.level().setBlockAndUpdate(bin.above().east(), Blocks.BARREL.defaultBlockState());
+            p.level().setBlockAndUpdate(bin.above(), MagnetBlocks.ITEM_COLLECTOR.get().defaultBlockState());
+            for (int i = 0; i < 7; i++)
+                MagnetZones.get(p.server).add(MagnetZones.Zone.of(p.getUUID(), p.level().dimension(),
+                        home.offset(30 + i * 1000, 0, -30000), home.offset(36 + i * 1000, 2, -29990), i % 2 == 0));
+        });
+        layoutSteps();
+        step(2, mc -> mc.setScreen(null));
+        onServer(5, p -> p.teleportTo(p.serverLevel(), bin.getX() + 0.5, bin.getY() + 1, bin.getZ() + 4.5, 180, 25));
+        onServer(20, p -> MagnetNetwork.openMagnetBlocker(p, bin.above()));
+        step(15, mc -> ((MagnetBlockerScreen) mc.screen).devFilters());
+        collectorLayoutSteps();
+    }
+
+    /** How the filter screens are looked at: a name for the shots, the window, the GUI scale and AE2's dark pack or not. */
+    private record Look(String name, int w, int h, int scale, boolean dark) {
+    }
+
+    private static final String DARK_PACK = "file/AE2-darkmode-1.4.zip";
+    private static final List<Look> LOOKS = List.of(new Look("light", 1920, 1080, 3, false), new Look("dark", 1920, 1080, 3, true),
+            // 1080p at scale 4, and the smallest screen the game lays itself out for (320 x 240).
+            new Look("scale4", 1920, 1080, 4, true), new Look("small", 1280, 960, 4, false));
+    private static MagnetSettings before;
+
+    private static void look(Look look) {
+        step(3, mc -> {
+            dev.watdafawx.foxstweaks.client.kit.FoxKit.PREFS.saveThemeMode(io.github.watdafawx.foxui.GuiKitTheme.Mode.AUTO);
+            mc.getWindow().setWindowed(look.w(), look.h());
+            mc.options.guiScale().set(look.scale());
+            var packs = mc.getResourcePackRepository();
+            packs.reload();
+            var ids = new java.util.LinkedHashSet<>(packs.getSelectedIds());
+            if (look.dark() ? packs.getAvailableIds().contains(DARK_PACK) && ids.add(DARK_PACK) : ids.remove(DARK_PACK)) {
+                packs.setSelected(ids);
+                mc.reloadResourcePacks();
+            }
+        });
+        step(10, mc -> {
+            mc.resizeDisplay();
+            REPORT.add("INFO look " + look.name() + ": " + mc.screen.width + "x" + mc.screen.height);
+        });
+    }
+
+    private static List<Rule> full() {
+        return BuiltInRegistries.ITEM.stream().filter(i -> i != Items.AIR).limit(MagnetSettings.MAX_ENTRIES)
+                .map(i -> Rule.of(BuiltInRegistries.ITEM.getKey(i).toString())).toList();
+    }
+
+    /** Every tab of the magnet's menu, folded, unfolded and with an entry open, in every look. */
+    private static void layoutSteps() {
+        onServer(2, p -> {
+            before = MagnetHandler.findEquipped(p).get(FoxsTweaksComponents.MAGNET.get());
+            set(p, s -> s.withPickup(new MagnetSettings.Filter(true, full())));
+            MagnetNetwork.sendState(p, true, false);
+        });
+
+        for (Look look : LOOKS) {
+            look(look);
+            for (MagnetScreen.Tab tab : MagnetScreen.Tab.values()) {
+                step(2, mc -> menu(mc).show(tab));
+                step(4, mc -> fits("gui-" + look.name() + "-" + tab.name().toLowerCase(java.util.Locale.ROOT)));
+            }
+            step(2, mc -> {
+                menu(mc).show(MagnetScreen.Tab.PICKUP);
+                menu(mc).devEditRule(0);
+            });
+            step(4, mc -> fits("gui-" + look.name() + "-entry"));
+            step(2, mc -> {
+                menu(mc).show(MagnetScreen.Tab.PICKUP);
+                fold(mc);
+            });
+            step(4, mc -> {
+                fits("gui-" + look.name() + "-unfolded");
+                reachLast(mc, look.name(), menu(mc).devPanel());
+            });
+            step(2, MagnetCheck::fold);
+            step(2, mc -> {
+                check(look.name() + ": the header folds the list again", !menu(mc).devPanel().devUnfolded(), "still unfolded");
+                reachLast(mc, look.name() + " folded", menu(mc).devPanel());
+            });
+        }
+
+        step(2, mc -> {
+            double[] at = menu(mc).devPanel().devEntry(MagnetSettings.MAX_ENTRIES - 1);
+            menu(mc).mouseClicked(at[0], at[1], 1);
+        });
+        onServer(10, p -> check("a right click on the last entry removes that one",
+                MagnetHandler.findEquipped(p).get(FoxsTweaksComponents.MAGNET.get()).pickup().rules()
+                        .equals(full().subList(0, MagnetSettings.MAX_ENTRIES - 1)), "list differs"));
+        look(LOOKS.getFirst());
+        onServer(2, p -> {
+            set(p, s -> before);
+            MagnetNetwork.sendState(p, true, false);
+        });
+        step(10, mc -> menu(mc).show(MagnetScreen.Tab.PICKUP));
+    }
+
+    private static MagnetSettings.Filter filter;
+    private static List<Rule> voids;
+    private static Routing routing;
+
+    /** The same for the Magnetar's three tabs. */
+    private static void collectorLayoutSteps() {
+        onServer(2, p -> {
+            filter = collector(p).filter();
+            voids = collector(p).voids();
+            routing = collector(p).routing();
+        });
+
+        for (Look look : LOOKS) {
+            look(look);
+            for (int tab = 0; tab < 3; tab++) {
+                int t = tab;
+                String name = "collector-" + look.name() + "-" + List.of("collect", "destroy", "output").get(tab);
+                step(2, mc -> filters(mc).devShow(t, full()));
+                step(4, mc -> fits(name));
+                step(2, MagnetCheck::fold);
+                step(4, mc -> {
+                    fits(name + "-unfolded");
+                    reachLast(mc, name, filters(mc).ghostPanel());
+                });
+                step(2, mc -> {
+                    fold(mc);
+                    filters(mc).ghostPanel().open(0);
+                });
+                step(4, mc -> fits(name + "-entry"));
+            }
+        }
+
+        look(LOOKS.getFirst());
+        onServer(5, p -> collector(p).setFilters(filter, voids, true, routing));
+    }
+
+    private static dev.watdafawx.foxstweaks.client.CollectorFilterScreen filters(Minecraft mc) {
+        return (dev.watdafawx.foxstweaks.client.CollectorFilterScreen) mc.screen;
+    }
+
+    /** Clicks the list's header, as a player would. */
+    private static void fold(Minecraft mc) {
+        mc.screen.children().stream().filter(c -> c instanceof io.github.watdafawx.foxui.KitCollapsibleHeader)
+                .map(c -> (net.minecraft.client.gui.components.AbstractWidget) c).findFirst()
+                .ifPresent(h -> mc.screen.mouseClicked(h.getX() + 5, h.getY() + 5, 0));
+    }
+
+    /** The last slot a list can have is in sight, or the arrow down brings it there. */
+    private static void reachLast(Minecraft mc, String name, dev.watdafawx.foxstweaks.client.FilterPanel panel) {
+        int last = MagnetSettings.MAX_ENTRIES - 1, clicks = 0;
+        for (; clicks < 6 && panel.devEntry(last) == null; clicks++) {
+            panel.drawSlots(new net.minecraft.client.gui.GuiGraphics(mc, mc.renderBuffers().bufferSource()));
+            mc.screen.children().stream().filter(c -> c instanceof io.github.watdafawx.foxui.KitIconButton b && b.visible
+                    && b.getMessage().getString().equals(net.minecraft.client.resources.language.I18n.get("foxstweaks.filter.down")))
+                    .map(c -> (io.github.watdafawx.foxui.KitIconButton) c).findFirst()
+                    .ifPresent(b -> mc.screen.mouseClicked(b.getX() + 7, b.getY() + 7, 0));
+        }
+        check(name + ": entry " + (last + 1) + " can be reached (arrow clicks: " + clicks + ")", panel.devEntry(last) != null, "out of sight");
+    }
+
+    /** A shot, and: every widget and slot area is inside the window, on nothing else, and wide enough for its label. */
+    private static void fits(String name) {
+        var mc = Minecraft.getInstance();
+        shot(name);
+        var screen = mc.screen;
+        var ghost = (dev.watdafawx.foxstweaks.client.GhostFilters) screen;
+        int[] w = ghost.panelBounds();
+        var wrong = new ArrayList<String>();
+        var areas = new ArrayList<int[]>();
+        var names = new ArrayList<String>();
+
+        if (w[2] != 176)
+            wrong.add("window " + w[2] + " wide");
+        if (w[0] < 0 || w[1] < 0 || w[0] + w[2] > screen.width || w[1] + w[3] > screen.height)
+            wrong.add("window " + java.util.Arrays.toString(w) + " leaves the " + screen.width + "x" + screen.height + " screen");
+
+        for (var child : screen.children())
+            if (child instanceof net.minecraft.client.gui.components.AbstractWidget a && a.visible) {
+                areas.add(new int[] {a.getX(), a.getY(), a.getWidth(), a.getHeight()});
+                String label = a.getMessage().getString();
+                names.add(label.strip());
+                String kind = a.getClass().getSimpleName();
+                int room = switch (kind) {
+                    case "KitButton" -> a.getWidth() - 6;
+                    case "KitToggleButton" -> a.getWidth() - 40;
+                    case "KitCollapsibleHeader" -> a.getWidth() - 18;
+                    default -> Integer.MAX_VALUE;
+                };
+                // A tag's own name may be cut: its tooltip has it in full.
+                if (mc.font.width(label) > room && !label.startsWith("#"))
+                    wrong.add("label cut: " + label.strip() + " " + mc.font.width(label) + " in " + room);
+            }
+
+        if (ghost.ghostPanel() != null)
+            for (int[] area : ghost.ghostPanel().devAreas()) {
+                areas.add(area);
+                names.add("slots");
+            }
+
+        for (int i = 0; i < areas.size(); i++) {
+            int[] a = areas.get(i);
+            if (a[0] < w[0] + 5 || a[1] < w[1] + 3 || a[0] + a[2] > w[0] + w[2] - 5 || a[1] + a[3] > w[1] + w[3] - 5)
+                wrong.add("leaves the window: " + names.get(i) + " " + java.util.Arrays.toString(a));
+            for (int j = i + 1; j < areas.size(); j++) {
+                int[] b = areas.get(j);
+                if (a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3])
+                    wrong.add("overlap: " + names.get(i) + " and " + names.get(j));
+            }
+        }
+
+        check(name + ": everything fits the window (" + w[2] + "x" + w[3] + ")", wrong.isEmpty(), String.join("; ", wrong) + " window "
+                + java.util.Arrays.toString(w));
+    }
+
     private static MagnetScreen menu(Minecraft mc) {
         if (!(mc.screen instanceof MagnetScreen s))
             throw new IllegalStateException("magnet menu not open: " + mc.screen);
@@ -1402,7 +1636,7 @@ public final class MagnetCheck {
             createWorld(mc);
         }
 
-        if (mc.player == null || mc.getSingleplayerServer() == null || index >= STEPS.size() || --wait > 0)
+        if (mc.player == null || mc.getSingleplayerServer() == null || index >= STEPS.size() || mc.getOverlay() != null || --wait > 0)
             return;
 
         @SuppressWarnings("unchecked")

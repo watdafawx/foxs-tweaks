@@ -13,7 +13,9 @@ import dev.watdafawx.foxstweaks.magnet.MagnetSettings;
 import dev.watdafawx.foxstweaks.magnet.Rule;
 import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitButton;
+import io.github.watdafawx.foxui.KitCollapsibleHeader;
 import io.github.watdafawx.foxui.KitEditBox;
+import io.github.watdafawx.foxui.KitIconButton;
 import io.github.watdafawx.foxui.KitSprites;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -21,6 +23,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -33,17 +36,25 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 /**
- * A filter list inside a screen, used by the magnet and the item collector: a grid of ghost slots filled from the
- * player's inventory (or typed), and, for a clicked entry, its conditions in place of the inventory. {@value #WIDTH}
- * wide, 156 tall from the grid's top.
+ * A filter list inside a screen, used by the magnet and the item collector: a grid of ghost slots, a field to type into
+ * and the player's inventory, {@value #WIDTH} wide so the window is as wide as the inventory screen. The grid is folded
+ * to one row; its header unfolds it to every slot an entry can take, and the window grows with it. A clicked entry shows its
+ * conditions in place of the field and the inventory.
+ *
+ * <p>A screen first calls {@link #plan}, which says how tall the panel will be, then {@link #place}.
  *
  * <p>The inventory behaves like a real one: the screen has no menu of its own, so clicks go to the player's inventory
  * menu, which is the open one while a plain screen is up. Shift+click, or dragging an item onto the entry slots,
  * adds it to the filter without using it up.
  */
 public final class FilterPanel {
-    public static final int WIDTH = 324;
-    private static final int COLS = 18, ROWS = 3;
+    public static final int WIDTH = 162;
+    private static final int COLS = 9, ALL_ROWS = (MagnetSettings.MAX_ENTRIES + COLS - 1) / COLS;
+    private static final int HEADER = 15, TYPED = 21;
+    /** Main rows, vanilla's gap, hotbar. */
+    private static final int HOTBAR = 58, INVENTORY = HOTBAR + 18;
+    /** With less than this many rows of an unfolded grid in sight, the inventory gives up its place. */
+    private static final int FEW_ROWS = 3;
     private static final int[] DURABILITY = {0, Rule.UNUSED, 10, 25, 50};
 
     private final Screen screen;
@@ -62,6 +73,14 @@ public final class FilterPanel {
     private @Nullable Function<Rule, ItemStack> badge;
     private @Nullable Function<Rule, Component> note;
     private int x, y;
+    /** Unfolded or not is kept while the game runs, for both screens. */
+    private static boolean unfolded;
+    /** The grid's top, how many of its rows are in sight and which is the first of them. */
+    private int gridY, rows = 1, scroll;
+    private boolean inventory = true;
+    private String help = "foxstweaks.magnet.list_help";
+    private @Nullable KitCollapsibleHeader header;
+    private @Nullable KitIconButton up, down;
     private int mouseX, mouseY;
     /** The inventory slot the cursor stack was picked up from, and the one a held mouse button picked from; -1 for none. */
     private int origin = -1, pressed = -1;
@@ -97,31 +116,103 @@ public final class FilterPanel {
         rebuild.run();
     }
 
-    public void init(int left, int top, Supplier<List<Rule>> rules, Consumer<List<Rule>> save, @Nullable String amount) {
-        this.x = left;
-        this.y = top;
+    /**
+     * Takes the list to show and works out what fits {@code offset} below the window's top.
+     *
+     * @return the panel's height
+     */
+    public int plan(int offset, Supplier<List<Rule>> rules, Consumer<List<Rule>> save, @Nullable String amount, String help) {
         this.rules = rules;
         this.save = save;
         this.amount = amount;
+        this.help = help;
         typed = null;
         badge = null;
         note = null;
+        header = null;
+        up = down = null;
 
         if (editing >= rules.get().size())
             editing = -1;
 
+        if (editing >= 0) {
+            rows = 1;
+            inventory = false;
+            scroll = editing / COLS;
+            return 18 + 3 + (amount == null ? 97 : 117);
+        }
+
+        // The window's bottom margin, and 2 px of world above and below it.
+        int room = screen.height - offset - 7 - 4 - HEADER - TYPED;
+        int fit = (room - INVENTORY) / 18;
+        inventory = !unfolded || fit >= FEW_ROWS;
+        rows = unfolded ? Mth.clamp(inventory ? fit : room / 18, 1, ALL_ROWS) : 1;
+        scroll = Mth.clamp(scroll, 0, lastScroll());
+
+        if (!inventory)
+            release();
+
+        return HEADER + rows * 18 + TYPED + (inventory ? INVENTORY : -2);
+    }
+
+    /** Adds the widgets, at the place the height from {@link #plan} led to. */
+    public void place(int left, int top) {
+        x = left;
+        y = top;
+        gridY = editing < 0 ? top + HEADER : top;
+
         if (editing < 0)
-            initTyped();
+            initList();
         else
             initRule(rules.get().get(editing));
     }
 
-    private void initTyped() {
-        typed = new KitEditBox(theme, Minecraft.getInstance().font, x, y + 58, WIDTH - 50, 16, text("add_hint"))
+    /** Folded, the grid can be walked down to the first free slot; unfolded, to the last slot there is. */
+    private int lastScroll() {
+        int used = Math.min(rules.get().size() + 1, MagnetSettings.MAX_ENTRIES);
+        return Math.max(0, (unfolded ? ALL_ROWS : (used + COLS - 1) / COLS) - rows);
+    }
+
+    private void scroll(int by) {
+        scroll = Mth.clamp(scroll + by, 0, lastScroll());
+    }
+
+    private void initList() {
+        header = screen.addRenderableWidget(new KitCollapsibleHeader(theme, x, y, WIDTH, 14, Component.empty(), unfolded, open -> {
+            unfolded = open;
+            scroll = 0;
+            rebuild.run();
+        }));
+        header.setTooltip(Tooltip.create(Component.empty().append(Component.translatable(help)).append("\n")
+                .append(text(unfolded ? "fold" : "unfold", MagnetSettings.MAX_ENTRIES).copy().withStyle(ChatFormatting.GRAY))));
+        up = screen.addRenderableWidget(new KitIconButton(theme, x + WIDTH - 31, y - 1, 15, KitSprites.Icon.ARROW_UP,
+                text("up"), b -> scroll(-1)));
+        down = screen.addRenderableWidget(new KitIconButton(theme, x + WIDTH - 15, y - 1, 15, KitSprites.Icon.ARROW_DOWN,
+                text("down"), b -> scroll(1)));
+        syncHeader();
+
+        int fieldY = gridY + rows * 18 + 3;
+        typed = new KitEditBox(theme, Minecraft.getInstance().font, x, fieldY, WIDTH - 36, 16, text("add_hint"))
                 .setPlaceholder(text("add_hint"));
         typed.setMaxLength(128);
+        typed.setTooltip(Tooltip.create(text("add_hint.tip")));
         screen.addRenderableWidget(typed);
-        Tips.tip(button(x + WIDTH - 46, y + 57, 46, text("add"), this::addTyped), "foxstweaks.filter.add");
+        Tips.tip(button(x + WIDTH - 34, fieldY - 1, 34, text("add"), this::addTyped), "foxstweaks.filter.add");
+    }
+
+    /** The list can grow without the screen being laid out again, so the header follows it. */
+    private void syncHeader() {
+        if (header == null)
+            return;
+
+        boolean arrows = lastScroll() > 0;
+        scroll(0);
+        up.visible = down.visible = arrows;
+        up.active = scroll > 0;
+        down.active = scroll < lastScroll();
+        header.setWidth(arrows ? WIDTH - 33 : WIDTH);
+        header.setMessage(rules.get().isEmpty() && !arrows ? text("empty")
+                : text("count", rules.get().size(), MagnetSettings.MAX_ENTRIES));
     }
 
     private KitButton button(int bx, int by, int w, Component label, Runnable press) {
@@ -134,14 +225,27 @@ public final class FilterPanel {
         String mod = rule.item().isEmpty() ? (rule.by() == Rule.By.MOD ? rule.value() : "")
                 : ResourceLocation.parse(rule.item()).getNamespace();
         boolean tagged = rule.by() == Rule.By.TAG;
-        int quarter = (WIDTH + 2) / 4;
+        int row = gridY + 21;
+        int index = editing;
 
-        var one = button(x, y + 58, quarter - 2, text("by.item"), () -> update(rule.matching(Rule.By.ITEM, "")));
+        // As a page of its own: back, the entry's name, remove.
+        var back = screen.addRenderableWidget(new KitIconButton(theme, x, row, 18, KitSprites.Icon.ARROW_LEFT, text("done"), b -> {
+            close();
+            rebuild.run();
+        }));
+        Tips.tip(back, "foxstweaks.filter.done");
+        Tips.tip(button(x + WIDTH - 48, row, 48, text("remove"), () -> {
+            remove(index);
+            rebuild.run();
+        }), "foxstweaks.filter.remove");
+        row += 20;
+
+        var one = button(x, row, 32, text("by.item"), () -> update(rule.matching(Rule.By.ITEM, "")));
         Tips.tip(one, "foxstweaks.filter.by.item");
         one.active = !sample.isEmpty();
         one.setSelected(rule.by() == Rule.By.ITEM);
 
-        var tag = button(x + quarter, y + 58, quarter - 2,
+        var tag = button(x + 34, row, 62,
                 tagged ? Component.literal("#" + ResourceLocation.parse(rule.value()).getPath()) : text("by.tag"), () -> {
                     int step = Screen.hasShiftDown() ? tags.size() - 1 : 1;
                     int at = tagged ? tags.indexOf(rule.value()) : -step;
@@ -158,22 +262,22 @@ public final class FilterPanel {
             Tips.tip(tag, "foxstweaks.filter.by.tag.none");
         }
 
-        var whole = button(x + 2 * quarter, y + 58, quarter - 2, text("by.mod"), () -> update(rule.matching(Rule.By.MOD, mod)));
+        var whole = button(x + 98, row, 31, text("by.mod"), () -> update(rule.matching(Rule.By.MOD, mod)));
         Tips.tip(whole, "foxstweaks.filter.by.mod");
         whole.active = !mod.isEmpty();
         whole.setSelected(rule.by() == Rule.By.MOD);
         if (!mod.isEmpty())
             whole.setTooltip(Tooltip.create(text("by.mod.tip").copy().append(" @" + mod)));
 
-        var any = button(x + 3 * quarter, y + 58, quarter - 2, text("by.any"), () -> update(rule.matching(Rule.By.ANY, "")));
+        var any = button(x + 131, row, 31, text("by.any"), () -> update(rule.matching(Rule.By.ANY, "")));
         Tips.tip(any, "foxstweaks.filter.by.any").setSelected(rule.by() == Rule.By.ANY);
+        row += 20;
 
-        int third = (WIDTH + 2) / 3;
-        var enchanted = button(x, y + 78, third - 2, text("enchanted." + rule.enchanted().ordinal()),
+        var enchanted = button(x, row, 80, text("enchanted." + rule.enchanted().ordinal()),
                 () -> update(rule.enchanted(Rule.Tri.values()[(rule.enchanted().ordinal() + 1) % 3])));
         Tips.tip(enchanted, "foxstweaks.filter.enchanted").setSelected(rule.enchanted() != Rule.Tri.EITHER);
 
-        var worn = button(x + third, y + 78, third - 2, rule.durability() > 0 ? text("durability.below", rule.durability())
+        var worn = button(x + 82, row, 80, rule.durability() > 0 ? text("durability.under", rule.durability())
                 : text(rule.durability() == Rule.UNUSED ? "durability.unused" : "durability.any"), () -> {
                     int at = 0;
                     for (int i = 0; i < DURABILITY.length; i++)
@@ -182,37 +286,30 @@ public final class FilterPanel {
                     update(rule.worn(DURABILITY[(at + 1) % DURABILITY.length]));
                 });
         Tips.tip(worn, "foxstweaks.filter.durability").setSelected(rule.durability() != 0);
+        row += 20;
 
         ItemStack held = carried(rule.item());
-        var exact = button(x + 2 * third, y + 78, third - 2, text(rule.data().isPresent() ? "data.exact" : "data.any"),
+        var exact = button(x, row, WIDTH, text(rule.data().isPresent() ? "data.exact" : "data.any"),
                 () -> update(rule.exact(rule.data().isPresent() ? Optional.empty() : Optional.of(held.getComponentsPatch()))));
         exact.active = rule.data().isPresent() || !held.isEmpty();
         exact.setSelected(rule.data().isPresent());
         exact.setTooltip(Tooltip.create(text("data.tip")));
+        row += 20;
 
-        var name = new KitEditBox(theme, Minecraft.getInstance().font, x, y + 99, WIDTH, 16, text("name"))
+        var name = new KitEditBox(theme, Minecraft.getInstance().font, x, row, WIDTH, 16, text("name"))
                 .setPlaceholder(text("name"));
         name.setMaxLength(64);
         name.setValue(rule.name());
-        int index = editing;
         name.setResponder(value -> replace(index, rules.get().get(index).named(value)));
         screen.addRenderableWidget(name);
+        row += 19;
 
         if (amount != null) {
-            var less = button(x + WIDTH - 108, y + 118, 24, Component.literal("-"), () -> count(index, -1));
-            var more = button(x + WIDTH - 24, y + 118, 24, Component.literal("+"), () -> count(index, 1));
+            var less = button(x + WIDTH - 90, row, 18, Component.literal("-"), () -> count(index, -1));
+            var more = button(x + WIDTH - 18, row, 18, Component.literal("+"), () -> count(index, 1));
             Tips.tip(less, "foxstweaks.filter." + amount);
             Tips.tip(more, "foxstweaks.filter." + amount);
         }
-
-        Tips.tip(button(x, y + 138, 100, text("remove"), () -> {
-            remove(index);
-            rebuild.run();
-        }), "foxstweaks.filter.remove");
-        Tips.tip(button(x + WIDTH - 100, y + 138, 100, text("done"), () -> {
-            close();
-            rebuild.run();
-        }), "foxstweaks.filter.done");
     }
 
     private void replace(int index, Rule next) {
@@ -253,6 +350,11 @@ public final class FilterPanel {
 
         list.add(rule);
         save.accept(List.copyOf(list));
+
+        // The new entry is always in sight, however the grid is folded.
+        if (editing < 0)
+            scroll = Mth.clamp((list.size() - 1) / COLS, scroll, scroll + rows - 1) == (list.size() - 1) / COLS ? scroll
+                    : Mth.clamp((list.size() - 1) / COLS - rows + 1, 0, lastScroll());
     }
 
     private void addTyped() {
@@ -299,37 +401,52 @@ public final class FilterPanel {
             case ITEM -> item(rule.item()).getHoverName();
             case TAG -> Component.literal("#" + rule.value());
             case MOD -> Component.literal("@" + rule.value());
-            case ANY -> text("by.any");
+            case ANY -> text("any_item");
         };
     }
 
-    private int invX() {
-        return x + (WIDTH - 162) / 2;
+    private int invY() {
+        return gridY + rows * 18 + TYPED;
     }
 
-    private int invY() {
-        return y + 80;
+    /** Where an inventory index is drawn: main rows first, the hotbar last and set apart, as in any inventory. */
+    private int slotX(int index) {
+        return x + index % 9 * 18;
+    }
+
+    private int slotY(int index) {
+        return invY() + (index < 9 ? HOTBAR : (index - 9) / 9 * 18);
     }
 
     private int entryAt(double mouseX, double mouseY) {
-        int col = Mth.floor((mouseX - x) / 18), row = Mth.floor((mouseY - y) / 18);
-        return col >= 0 && col < COLS && row >= 0 && row < ROWS ? row * COLS + col : -1;
+        int col = Mth.floor((mouseX - x) / 18), row = Mth.floor((mouseY - gridY) / 18);
+        int index = (row + scroll) * COLS + col;
+        return col >= 0 && col < COLS && row >= 0 && row < rows && index < MagnetSettings.MAX_ENTRIES ? index : -1;
     }
 
-    /** Inventory index under the mouse: main rows first, hotbar last, as the inventory screen lays them out. */
+    /** Inventory index under the mouse, -1 for none (between the main rows and the hotbar, too). */
     private int invSlotAt(double mouseX, double mouseY) {
-        int col = Mth.floor((mouseX - invX()) / 18), row = Mth.floor((mouseY - invY()) / 18);
-        if (editing >= 0 || col < 0 || col >= 9 || row < 0 || row >= 4)
-            return -1;
-        return row == 3 ? col : 9 + row * 9 + col;
+        for (int i = 0; i < 36 && inventory; i++)
+            if (mouseX >= slotX(i) && mouseX < slotX(i) + 18 && mouseY >= slotY(i) && mouseY < slotY(i) + 18)
+                return i;
+
+        return -1;
+    }
+
+    /** On the entries or what belongs to them, so a dragged item is easy to let go on a folded grid. */
+    private boolean onList(double mouseX, double mouseY) {
+        int[] a = dropArea();
+        return mouseX >= a[0] && mouseX < a[0] + a[2] && mouseY >= a[1] && mouseY < a[1] + a[3];
     }
 
     public void drawSlots(GuiGraphics g) {
-        for (int i = 0; i < COLS * ROWS; i++)
-            KitSprites.drawSlot(g, theme.get(), x + i % COLS * 18, y + i / COLS * 18);
+        syncHeader();
 
-        for (int i = 0; i < 36 && editing < 0; i++)
-            KitSprites.drawSlot(g, theme.get(), invX() + i % 9 * 18, invY() + i / 9 * 18);
+        for (int i = 0; i < COLS * rows; i++)
+            KitSprites.drawSlot(g, theme.get(), x + i % COLS * 18, gridY + i / COLS * 18);
+
+        for (int i = 0; i < 36 && inventory; i++)
+            KitSprites.drawSlot(g, theme.get(), slotX(i), slotY(i));
     }
 
     public void render(GuiGraphics g, Font font, int mouseX, int mouseY) {
@@ -337,8 +454,8 @@ public final class FilterPanel {
         this.mouseX = mouseX;
         this.mouseY = mouseY;
 
-        for (int i = 0; i < list.size() && i < COLS * ROWS; i++) {
-            int sx = x + i % COLS * 18 + 1, sy = y + i / COLS * 18 + 1;
+        for (int i = scroll * COLS; i < list.size() && i < (scroll + rows) * COLS; i++) {
+            int sx = x + i % COLS * 18 + 1, sy = gridY + (i / COLS - scroll) * 18 + 1;
             Rule rule = list.get(i);
 
             if (i == editing)
@@ -375,24 +492,31 @@ public final class FilterPanel {
             g.pose().popPose();
         }
 
-        if (editing >= 0 && editing < list.size() && amount != null) {
+        if (editing >= 0 && editing < list.size()) {
             Rule rule = list.get(editing);
-            g.drawString(font, text(amount), x, y + 123, theme.get().text, false);
-            Component count = amount.equals(PRIORITY) ? Component.literal(Integer.toString(rule.priority()))
-                    : rule.amount() == 0 ? text(amount + ".none") : Component.literal(Integer.toString(rule.amount()));
-            g.drawString(font, count, x + WIDTH - 54 - font.width(count) / 2, y + 123, theme.get().text, false);
+            GuiKitTheme.drawClippedText(g, font, title(rule), x + 23, x + WIDTH - 52, gridY + 26, theme.get().text, false);
+
+            if (amount != null) {
+                int line = gridY + 21 + 99 + 5;
+                GuiKitTheme.drawClippedText(g, font, text(amount), x, x + WIDTH - 93, line, theme.get().text, false);
+                Component count = amount.equals(PRIORITY) ? Component.literal(Integer.toString(rule.priority()))
+                        : rule.amount() == 0 ? text(amount + ".none") : Component.literal(Integer.toString(rule.amount()));
+                g.drawString(font, count, x + WIDTH - 45 - font.width(count) / 2, line, theme.get().text, false);
+            }
         }
 
-        var inventory = Minecraft.getInstance().player.getInventory();
-        for (int i = 0; i < 36 && editing < 0; i++) {
-            int row = i < 9 ? 3 : (i - 9) / 9;
-            ItemStack stack = inventory.getItem(i);
-            g.renderItem(stack, invX() + i % 9 * 18 + 1, invY() + row * 18 + 1);
-            g.renderItemDecorations(font, stack, invX() + i % 9 * 18 + 1, invY() + row * 18 + 1);
+        var items = Minecraft.getInstance().player.getInventory();
+        for (int i = 0; i < 36 && inventory; i++) {
+            ItemStack stack = items.getItem(i);
+            g.renderItem(stack, slotX(i) + 1, slotY(i) + 1);
+            g.renderItemDecorations(font, stack, slotX(i) + 1, slotY(i) + 1);
         }
 
         int hovered = entryAt(mouseX, mouseY);
         int slot = invSlotAt(mouseX, mouseY);
+
+        if (slot >= 0)
+            AbstractContainerScreen.renderSlotHighlight(g, slotX(slot) + 1, slotY(slot) + 1, 0);
 
         if (!cursor().isEmpty()) {
             g.pose().pushPose();
@@ -420,8 +544,8 @@ public final class FilterPanel {
                 lines.add(note.apply(rule));
             lines.add(text("entry_help").copy().withStyle(ChatFormatting.DARK_GRAY));
             g.renderComponentTooltip(font, lines, mouseX, mouseY);
-        } else if (slot >= 0 && !inventory.getItem(slot).isEmpty()) {
-            g.renderTooltip(font, inventory.getItem(slot), mouseX, mouseY);
+        } else if (slot >= 0 && !items.getItem(slot).isEmpty()) {
+            g.renderTooltip(font, items.getItem(slot), mouseX, mouseY);
         }
     }
 
@@ -479,7 +603,7 @@ public final class FilterPanel {
         int slot = invSlotAt(mouseX, mouseY);
 
         if (!cursor().isEmpty()) {
-            if (index >= 0) {
+            if (onList(mouseX, mouseY)) {
                 drop(cursor());
                 putBack();
             } else if (button > 1) {
@@ -527,7 +651,7 @@ public final class FilterPanel {
 
         int slot = invSlotAt(mouseX, mouseY);
 
-        if (entryAt(mouseX, mouseY) >= 0) {
+        if (onList(mouseX, mouseY)) {
             drop(cursor());
             putBack();
         } else if (slot >= 0 && slot != from) {
@@ -540,9 +664,9 @@ public final class FilterPanel {
         return true;
     }
 
-    /** x, y, width, height of the entry slots: where an item dragged out of JEI or EMI may be let go. */
+    /** x, y, width, height of where an item dragged out of JEI or EMI may be let go: header, entry slots and field. */
     public int[] dropArea() {
-        return new int[] {x, y, COLS * 18, ROWS * 18};
+        return editing >= 0 ? new int[] {x, gridY, WIDTH, 18} : new int[] {x, y, WIDTH, HEADER + rows * 18 + TYPED - 2};
     }
 
     /** An item dragged out of JEI or EMI becomes an entry, as a clicked inventory item does. */
@@ -555,9 +679,14 @@ public final class FilterPanel {
         drop(Minecraft.getInstance().player.getInventory().getItem(slot));
     }
 
-    /** The wheel changes an entry's amount, a stack at a time (one with Shift). */
+    /** The wheel changes an entry's amount, a stack at a time (one with Shift); elsewhere on the list it moves the rows. */
     public boolean scrolled(double mouseX, double mouseY, double scrollY) {
         int index = entryAt(mouseX, mouseY);
+
+        if (editing < 0 && onList(mouseX, mouseY) && (amount == null || index < 0 || index >= rules.get().size())) {
+            scroll(-(int) Math.signum(scrollY));
+            return true;
+        }
 
         if (amount == null || index < 0 || index >= rules.get().size())
             return false;
@@ -606,10 +735,31 @@ public final class FilterPanel {
 
     /** For client/dev/MagnetCheck: the middle of an inventory slot, and of the first entry slot. */
     public double[] devSlot(int index) {
-        return new double[] {invX() + index % 9 * 18 + 9, invY() + (index < 9 ? 3 : (index - 9) / 9) * 18 + 9};
+        return new double[] {slotX(index) + 9, slotY(index) + 9};
     }
 
     public double[] devEntries() {
-        return new double[] {x + 9, y + 9};
+        return new double[] {x + 9, gridY + 9};
+    }
+
+    /** For client/dev/MagnetCheck: the entry slots, the main rows and the hotbar, each as x, y, width, height. */
+    public List<int[]> devAreas() {
+        List<int[]> areas = new ArrayList<>();
+        areas.add(new int[] {x, gridY, WIDTH, rows * 18});
+        if (inventory) {
+            areas.add(new int[] {x, invY(), WIDTH, 54});
+            areas.add(new int[] {x, invY() + HOTBAR, WIDTH, 18});
+        }
+        return areas;
+    }
+
+    /** For client/dev/MagnetCheck: the middle of an entry's slot, or null while it is not in sight. */
+    public double @Nullable [] devEntry(int index) {
+        int row = index / COLS - scroll;
+        return row < 0 || row >= rows ? null : new double[] {x + index % COLS * 18 + 9, gridY + row * 18 + 9};
+    }
+
+    public boolean devUnfolded() {
+        return unfolded;
     }
 }

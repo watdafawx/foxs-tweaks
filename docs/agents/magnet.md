@@ -1,6 +1,6 @@
 # Item Magnet
 
-Scope: `magnet/*`, `client/Magnet{Client,Screen,Hud,HudScreen}`, `client/MagnetBlocker{Screen,Picker}`, `client/dev/MagnetCheck`. Split out of [AGENTS.md](../../AGENTS.md), which holds the
+Scope: `magnet/*`, `client/Magnet{Client,Screen,Hud,HudScreen}`, `client/{CollectorFilterScreen,FilterPanel,ItemButton}`, `client/MagnetBlocker{Screen,Picker}`, `client/dev/MagnetCheck`. Split out of [AGENTS.md](../../AGENTS.md), which holds the
 rules every change follows. Read that first.
 
 - **Item** `foxstweaks:item_magnet`, Curios `charm` slot (`data/curios/tags/item/charm.json`,
@@ -72,7 +72,8 @@ rules every change follows. Read that first.
 - **Art:** `textures/item/magnet{,_off}.png`; the off model is picked by the `foxstweaks:off` item property.
 - **Check:** `build.bat runMagnetCheck` on rig (game dir `run-magnet/`: curios, ae2, guideme, iris + sodium; for the  booster card steps `aeinfinitybooster`; for the other-magnet
   steps also Simple Magnets + supermartijn642 core/config lib, Draconic Evolution + BrandonsCore + CodeChickenLib, Artifacts). Writes
-  `foxstweaks-magnet-check.txt`. An access point only connects on its back, so the test network is a shell around it.
+  `foxstweaks-magnet-check.txt`. `resourcepacks/AE2-darkmode-1.4.zip` for the dark shots. Set the environment variable `MAGNET_PART` to
+  `gui` (filter screens only) or `game` (the rest) to run half of it, e.g. side by side in two rig slots. An access point only connects on its back, so the test network is a shell around it.
 
 Output routing (`magnet/Routing`, Output tab of `CollectorFilterScreen`): each rule may carry a `side` (a neighbour of
 the collector); unmatched items use `rest`; empty = the mounted block. All matching rules are tried, highest
@@ -86,6 +87,23 @@ Default routing follows ME when connected or linked. Explicit sides override thi
 keep their previous destinations. `me` selects ME for a rule or the rest, `fallback` enables mounted overflow.
 `StorageHelper.poweredInsert` accounts for energy and returns the accepted count. Only that count leaves the stack.
 `MagnetCheck` exercises both connections, link drops, mixed routing and overflow when storage refuses items.
+
+## Layout of the two filter screens
+
+`MagnetScreen` and `CollectorFilterScreen` are 176 px wide like the inventory screen (`FilterPanel.WIDTH` 162 = nine slots, 7 px
+margins) and as tall as the tab needs, at most 240 so they fit the smallest GUI size. Keep new rows inside that: the tallest folded
+tabs are the Output tab and Zones. `init()` first picks what stands above the panel, then `panel.plan(offset, ...)` returns the
+panel's height, then `panel.place(x, y)` adds its widgets. The window's top is fixed for all tabs (`MagnetScreen.place`), so tab
+buttons do not move when the height changes.
+
+- **Filter grid:** one row of nine, unfolded to all `MAX_ENTRIES` by its header (`FilterPanel.unfolded`, kept while the game runs). Rows that do
+  not fit are reached with the arrows in the header or the wheel (on an entry with an amount the wheel changes the amount). If fewer than
+  `FEW_ROWS` rows fit above the inventory, the unfolded grid takes the inventory's place. The pattern is Logistics Networks'
+  `FilterScreen`: 176 px, nine a row, the window grows by whole rows, an entry's settings are a page with a back button.
+- **Open entry:** replaces the tab's switches, the field and the inventory; only the Output tab keeps its side buttons.
+- **Inventory:** `slotX`/`slotY` are the only place that knows where an inventory index is drawn (hotbar 4 px apart).
+- **Text** drawn by hand goes through `drawClippedText`, labels must fit their button: `MagnetCheck#fits` fails on a cut label, an
+  overlap or anything outside the window, for every tab in light, AE2 darkmode, GUI scale 4 and 320x240.
 
 ## JEI and EMI
 
