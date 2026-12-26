@@ -3,8 +3,7 @@ package dev.watdafawx.foxstweaks.tagpattern;
 import java.util.Optional;
 
 import appeng.api.crafting.PatternDetailsHelper;
-import appeng.menu.SlotSemantics;
-import appeng.menu.me.items.PatternEncodingTermMenu;
+import appeng.menu.AEBaseMenu;
 import dev.watdafawx.foxstweaks.FoxsTweaks;
 import dev.watdafawx.foxstweaks.FoxsTweaksComponents;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -21,15 +20,15 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 /** Tag Patterns: one encoded AE2 pattern that stands for every item of a tag. Only loaded with AE2 installed. */
 public final class TagPatterns {
     /**
-     * The editor's save: sets, or with an empty rule removes, the rule. On the held pattern when {@code containerId} is
-     * negative, else on the encoded pattern waiting in that encoding terminal.
+     * The editor's save: sets, or with an empty rule removes, the rule. With a negative {@code containerId} on the pattern
+     * held in {@code slot} (an {@link InteractionHand}), else on the one in that slot of the open AE2 terminal.
      */
-    public record Save(int containerId, boolean offhand, Optional<TagPatternRule> rule) implements CustomPacketPayload {
+    public record Save(int containerId, int slot, Optional<TagPatternRule> rule) implements CustomPacketPayload {
         public static final Type<Save> TYPE =
                 new Type<>(ResourceLocation.fromNamespaceAndPath(FoxsTweaks.MODID, "tag_pattern_save"));
         public static final StreamCodec<RegistryFriendlyByteBuf, Save> CODEC = StreamCodec.composite(
                 ByteBufCodecs.VAR_INT, Save::containerId,
-                ByteBufCodecs.BOOL, Save::offhand,
+                ByteBufCodecs.VAR_INT, Save::slot,
                 ByteBufCodecs.optional(TagPatternRule.STREAM_CODEC), Save::rule, Save::new);
 
         @Override
@@ -49,24 +48,29 @@ public final class TagPatterns {
     }
 
     private static void register(RegisterPayloadHandlersEvent event) {
-        event.registrar("2").optional().playToServer(Save.TYPE, Save.CODEC, (payload, context) -> {
+        event.registrar("3").optional().playToServer(Save.TYPE, Save.CODEC, (payload, context) -> {
             var player = context.player();
 
             if (payload.containerId() < 0) {
-                apply(player.getItemInHand(payload.offhand() ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND), payload.rule());
+                var hand = payload.slot() == 1 ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+                apply(player.getItemInHand(hand), payload.rule());
                 return;
             }
 
-            if (!(player.containerMenu instanceof PatternEncodingTermMenu menu) || menu.containerId != payload.containerId()
-                    || !menu.stillValid(player))
+            // Any AE2 menu: AE2's encoding terminals, and WCWT, which keeps new patterns in a cache of its own.
+            if (!(player.containerMenu instanceof AEBaseMenu menu) || menu.containerId != payload.containerId()
+                    || !menu.stillValid(player) || payload.slot() < 0 || payload.slot() >= menu.slots.size())
                 return;
 
-            for (var slot : menu.getSlots(SlotSemantics.ENCODED_PATTERN)) {
-                var stack = slot.getItem().copy();
+            var slot = menu.slots.get(payload.slot());
 
-                if (apply(stack, payload.rule()))
-                    slot.set(stack);
-            }
+            if (!slot.mayPickup(player))
+                return;
+
+            var stack = slot.getItem().copy();
+
+            if (apply(stack, payload.rule()))
+                slot.set(stack);
         });
     }
 

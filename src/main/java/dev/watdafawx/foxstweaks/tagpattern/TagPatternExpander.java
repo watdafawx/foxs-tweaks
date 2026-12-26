@@ -2,12 +2,16 @@ package dev.watdafawx.foxstweaks.tagpattern;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Stream;
 
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.crafting.PatternDetailsHelper;
@@ -28,6 +32,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.common.NeoForge;
@@ -60,8 +65,58 @@ public final class TagPatternExpander {
     private record Swapped(AEItemKey pattern, Item from, Item to) {
     }
 
-    /** The crafting recipe a grid makes with one item swapped in; many tags share members. */
-    private static final Map<Swapped, Optional<RecipeHolder<CraftingRecipe>>> GRIDS = new ConcurrentHashMap<>();
+    private static final Map<RecipeManager, Grids> GRIDS = new ConcurrentHashMap<>();
+
+    /**
+     * The crafting recipes by what they take. Asking the game what a grid makes reads every crafting recipe until one fits,
+     * and most members of a big tag fit none: in a large pack that froze the editor. {@code always} holds those that do not
+     * say what they take, {@code found} the answers so far (many tags share members), {@code source} what was read.
+     */
+    private record Grids(Collection<RecipeHolder<?>> source, Map<Item, List<RecipeHolder<CraftingRecipe>>> byItem,
+            List<RecipeHolder<CraftingRecipe>> always, Map<Swapped, Optional<RecipeHolder<CraftingRecipe>>> found) {
+
+        static Grids of(RecipeManager manager) {
+            var byItem = new HashMap<Item, List<RecipeHolder<CraftingRecipe>>>();
+            var always = new ArrayList<RecipeHolder<CraftingRecipe>>();
+
+            for (var holder : manager.getAllRecipesFor(RecipeType.CRAFTING)) {
+                var items = new HashSet<Item>();
+
+                try {
+                    if (!holder.value().isSpecial())
+                        for (var ingredient : holder.value().getIngredients())
+                            for (var stack : ingredient.getItems())
+                                items.add(stack.getItem());
+                } catch (RuntimeException e) {
+                    items.clear();
+                }
+
+                if (items.isEmpty())
+                    always.add(holder);
+                else
+                    items.forEach(item -> byItem.computeIfAbsent(item, i -> new ArrayList<>()).add(holder));
+            }
+
+            return new Grids(manager.getRecipes(), byItem, always, new ConcurrentHashMap<>());
+        }
+
+        /** What the grid makes, knowing {@code member} is in it. */
+        @Nullable
+        RecipeHolder<CraftingRecipe> find(Swapped key, CraftingInput input, Level level) {
+            return found.computeIfAbsent(key, k -> Stream.concat(byItem.getOrDefault(k.to(), List.of()).stream(), always.stream())
+                    .filter(holder -> holder.value().matches(input, level)).findFirst()).orElse(null);
+        }
+    }
+
+    private static Grids grids(Level level) {
+        var manager = level.getRecipeManager();
+        var grids = GRIDS.get(manager);
+
+        if (grids == null || grids.source() != manager.getRecipes())
+            GRIDS.put(manager, grids = Grids.of(manager));
+
+        return grids;
+    }
 
     static {
         // Fires on world load, /reload and a client's sync: recipes and tags may both have changed.
@@ -131,6 +186,15 @@ public final class TagPatternExpander {
     }
 
     public static Result expand(ItemStack stack, TagPatternRule rule, Level level) {
+        return expand(stack, rule, level, true);
+    }
+
+    /** As {@link #expand}, without encoding the patterns: all the editor needs. */
+    public static Result preview(ItemStack stack, TagPatternRule rule, Level level) {
+        return expand(stack, rule, level, false);
+    }
+
+    private static Result expand(ItemStack stack, TagPatternRule rule, Level level, boolean encode) {
         var details = PatternDetailsHelper.decodePattern(stack, level);
         var inId = ResourceLocation.tryParse(rule.item());
         var tag = ResourceLocation.tryParse(rule.tag());
@@ -146,15 +210,16 @@ public final class TagPatternExpander {
         var members = members(tag);
 
         if (details instanceof AECraftingPattern crafting)
-            return crafting(crafting, AEItemKey.of(stack), rule, in, members, level);
+            return crafting(crafting, AEItemKey.of(stack), rule, in, members, level, encode);
 
         if (details instanceof AEProcessingPattern processing)
-            return processing(processing, rule, in, members, level);
+            return processing(processing, rule, in, members, level, encode);
 
         return NOTHING;
     }
 
-    private static Result processing(AEProcessingPattern pattern, TagPatternRule rule, Item in, List<Item> members, Level level) {
+    private static Result processing(AEProcessingPattern pattern, TagPatternRule rule, Item in, List<Item> members, Level level,
+            boolean encode) {
         var outputs = pattern.getSparseOutputs();
         var first = outputs.stream().filter(s -> s != null).findFirst().orElse(null);
 
@@ -192,7 +257,8 @@ public final class TagPatternExpander {
             if (out != null)
                 newOut.set(outputs.indexOf(first), new GenericStack(AEItemKey.of(result), first.amount()));
 
-            entries.add(new Entry(member, shown, PatternDetailsHelper.encodeProcessingPattern(newIn, newOut), false));
+            entries.add(new Entry(member, shown, encode ? PatternDetailsHelper.encodeProcessingPattern(newIn, newOut) : ItemStack.EMPTY,
+                    false));
             made++;
         }
 
@@ -201,7 +267,8 @@ public final class TagPatternExpander {
 
     /** A crafting grid needs no rule: the game's own crafting recipes say what each member makes there. */
     private static Result crafting(AECraftingPattern pattern, AEItemKey self, TagPatternRule rule, Item in, List<Item> members,
-            Level level) {
+            Level level, boolean encode) {
+        var grids = grids(level);
         var sparse = pattern.getSparseInputs();
         var entries = new ArrayList<Entry>();
         int unmatched = 0, made = 0;
@@ -215,8 +282,7 @@ public final class TagPatternExpander {
                     grid[i] = key.toStack();
 
             var input = CraftingInput.of(3, 3, Arrays.asList(grid));
-            var recipe = GRIDS.computeIfAbsent(new Swapped(self, in, member),
-                    k -> level.getRecipeManager().getRecipeFor(RecipeType.CRAFTING, input, level)).orElse(null);
+            var recipe = grids.find(new Swapped(self, in, member), input, level);
             var result = recipe == null ? ItemStack.EMPTY : recipe.value().assemble(input, level.registryAccess());
 
             if (result.isEmpty()) {
@@ -232,8 +298,8 @@ public final class TagPatternExpander {
             if (made >= ServerConfig.tagPatternMaxRecipes())
                 break;
 
-            entries.add(new Entry(member, result, PatternDetailsHelper.encodeCraftingPattern(recipe, grid, result,
-                    pattern.canSubstitute(), pattern.canSubstituteFluids()), false));
+            entries.add(new Entry(member, result, encode ? PatternDetailsHelper.encodeCraftingPattern(recipe, grid, result,
+                    pattern.canSubstitute(), pattern.canSubstituteFluids()) : ItemStack.EMPTY, false));
             made++;
         }
 

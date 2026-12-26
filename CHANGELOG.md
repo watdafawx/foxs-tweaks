@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.162.0
+
+- Tag Pattern: the "#" button is in AE2 WCWT's all-in-one terminal too. It does not auto upload the pattern.
+- Fixed: the Tag Pattern editor was still slow to open in large packs, mostly for crafting patterns. Pattern providers
+  work out crafting Tag Patterns faster too.
+
 ## 1.161.1
 
 - Fixed: opening the Tag Pattern editor could freeze the game for a minute in large packs.

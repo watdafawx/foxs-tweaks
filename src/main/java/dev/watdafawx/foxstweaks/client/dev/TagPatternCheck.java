@@ -36,6 +36,17 @@ import dev.watdafawx.foxstweaks.client.tagpattern.TagPatternScreen;
 import dev.watdafawx.foxstweaks.tagpattern.TagPatternExpander;
 import dev.watdafawx.foxstweaks.tagpattern.TagPatternRule;
 import dev.watdafawx.foxstweaks.tagpattern.TagPatternRule.Mode;
+import net.minecraft.core.NonNullList;
+import net.minecraft.world.item.crafting.CraftingBookCategory;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.ShapelessRecipe;
+import appeng.api.ids.AEComponents;
+import appeng.api.implementations.items.IAEItemPowerStorage;
+import appeng.parts.encoding.PatternEncodingLogic;
+import net.minecraft.core.GlobalPos;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.neoforged.fml.ModList;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.components.AbstractButton;
@@ -301,8 +312,106 @@ public final class TagPatternCheck {
                 check("and covers all sixteen colours", rule != null
                         && TagPatternExpander.patterns(player.getMainHandItem(), rule, level).size() == 16, "");
             });
-        else if (t == 1300)
+        else if (t == 1300 && ModList.get().isLoaded("wcwt"))
+            server(mc, TagPatternCheck::giveWcwt);
+        else if (t == 1340 && ModList.get().isLoaded("wcwt"))
+            mc.gameMode.useItem(mc.player, InteractionHand.MAIN_HAND);
+        else if ((t == 1360 || t == 1370 || t == 1380) && ModList.get().isLoaded("wcwt")) {
+            int step = (t - 1360) / 10;
+            server(mc, (level, player) -> fillWcwt(player, step));
+        }
+        else if (t == 1390 && ModList.get().isLoaded("wcwt")) {
+            // WCWT puts its first-time tutorial over the terminal.
+            if (mc.screen != null && mc.screen.getClass().getName().endsWith("WcwtPracticeGuideScreen"))
+                mc.screen.onClose();
+        } else if (t == 1400 && ModList.get().isLoaded("wcwt")) {
+            var hash = mc.screen == null ? null : hash(mc);
+            check("WCWT has the # button", hash != null, String.valueOf(mc.screen));
+            shot(mc, "tagpattern-wcwt");
+
+            if (hash != null)
+                hash.onPress();
+        } else if (t == 1440 && ModList.get().isLoaded("wcwt")) {
+            check("WCWT: # opens the editor", mc.screen instanceof TagPatternScreen, String.valueOf(mc.screen));
+            shot(mc, "tagpattern-wcwt-editor");
+
+            if (mc.screen instanceof TagPatternScreen)
+                press(mc, "foxstweaks.tagpattern.save");
+        } else if (t == 1470 && ModList.get().isLoaded("wcwt"))
+            server(mc, (level, player) -> {
+                var found = player.containerMenu.slots.stream().map(s -> s.getItem())
+                        .filter(s -> s.has(FoxsTweaksComponents.TAG_PATTERN.get())).map(String::valueOf).toList();
+                check("WCWT keeps the tag pattern, not uploaded", !found.isEmpty(), found.toString());
+            });
+        else if (t == 1480) {
+            mc.setScreen(null);
+            bigPack(mc);
             finish(mc);
+        }
+    }
+
+    /** A linked, charged WCWT in the hand, and an access point on the terminal's cable. */
+    private static void giveWcwt(ServerLevel level, ServerPlayer player) {
+        player.closeContainer();
+        BlockPos point = base.offset(0, 2, 0);
+        level.setBlockAndUpdate(point, AEBlocks.WIRELESS_ACCESS_POINT.block().defaultBlockState()
+                .setValue(BlockStateProperties.FACING, Direction.UP));
+        var item = BuiltInRegistries.ITEM.get(ResourceLocation.parse("wcwt:wireless_comprehensive_work_terminal"));
+        var stack = new ItemStack(item);
+        stack.set(AEComponents.WIRELESS_LINK_TARGET, GlobalPos.of(level.dimension(), point));
+        ((IAEItemPowerStorage) item).injectAEPower(stack, 1_000_000_000, Actionable.MODULATE);
+        player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+    }
+
+    /**
+     * Processing "oak log -> stripped oak log" with blank patterns, set straight into the terminal's own logic. One
+     * change a time: WCWT writes each into the held item's tag, and several in a tick race the packet that sends it.
+     */
+    private static void fillWcwt(ServerPlayer player, int step) {
+        try {
+            var menu = player.containerMenu;
+            var field = menu.getClass().getDeclaredField("patternEncodingLogic");
+            field.setAccessible(true);
+            var logic = (PatternEncodingLogic) field.get(menu);
+
+            if (step == 0) {
+                menu.getClass().getMethod("setPatternEncodingMode", EncodingMode.class).invoke(menu, EncodingMode.PROCESSING);
+                logic.getBlankPatternInv().addItems(AEItems.BLANK_PATTERN.stack(4));
+            } else if (step == 1) {
+                logic.getEncodedInputInv().setStack(0, one(Items.OAK_LOG));
+            } else {
+                logic.getEncodedOutputInv().setStack(0, one(Items.STRIPPED_OAK_LOG));
+            }
+        } catch (ReflectiveOperationException e) {
+            check("WCWT menu as expected", false, e.toString());
+        }
+    }
+
+    /** As many crafting recipes as a big pack has: opening the editor must not search them once per tagged item. */
+    private static void bigPack(Minecraft mc) {
+        var manager = mc.level.getRecipeManager();
+        var all = new ArrayList<RecipeHolder<?>>();
+
+        // Ahead of the real ones, so that every search has to pass them.
+        for (int i = 0; i < 50_000; i++)
+            all.add(new RecipeHolder<>(ResourceLocation.fromNamespaceAndPath("foxstweaks", "dummy_" + i),
+                    new ShapelessRecipe("", CraftingBookCategory.MISC, new ItemStack(Items.BEDROCK),
+                            NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.BARRIER)))));
+
+        all.addAll(manager.getRecipes());
+        manager.replaceRecipes(all);
+        // Patterns no earlier step used: their answers must not be cached already.
+        opens(mc, "crafting", planks(Items.BIRCH_LOG, Items.BIRCH_PLANKS));
+        opens(mc, "processing", processing(Items.RAW_COPPER, Items.COPPER_INGOT));
+    }
+
+    private static void opens(Minecraft mc, String name, ItemStack pattern) {
+        long started = System.nanoTime();
+        mc.setScreen(new TagPatternScreen(() -> pattern, rule -> {
+        }, null));
+        long ms = (System.nanoTime() - started) / 1_000_000;
+        check("opens quickly with 50,000 recipes: " + name, ms < 100, ms + " ms");
+        mc.setScreen(null);
     }
 
     private static AbstractButton hash(Minecraft mc) {
@@ -361,13 +470,17 @@ public final class TagPatternCheck {
     }
 
     private static ItemStack planks() {
+        return planks(Items.OAK_LOG, Items.OAK_PLANKS);
+    }
+
+    private static ItemStack planks(Item log, Item planks) {
         var grid = new ItemStack[9];
         java.util.Arrays.fill(grid, ItemStack.EMPTY);
-        grid[0] = new ItemStack(Items.OAK_LOG);
+        grid[0] = new ItemStack(log);
         var level = Minecraft.getInstance().getSingleplayerServer().overworld();
         var recipe = level.getRecipeManager()
                 .getRecipeFor(RecipeType.CRAFTING, CraftingInput.of(3, 3, java.util.Arrays.asList(grid)), level).orElseThrow();
-        return PatternDetailsHelper.encodeCraftingPattern(recipe, grid, new ItemStack(Items.OAK_PLANKS, 4), false, false);
+        return PatternDetailsHelper.encodeCraftingPattern(recipe, grid, new ItemStack(planks, 4), false, false);
     }
 
     private static void rules(ServerLevel level) {

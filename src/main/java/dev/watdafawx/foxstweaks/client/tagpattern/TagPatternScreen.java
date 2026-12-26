@@ -82,11 +82,15 @@ public final class TagPatternScreen extends Screen implements KitScaled {
         this.fallback = fallback;
     }
 
+    /** Most an ingredient's tags may take to compare before the best so far is taken: the render thread is waiting. */
+    private static final long SCORE_NANOS = 250_000_000;
+
     private void load() {
         long started = System.nanoTime();
         pick();
         // In the log of a big pack this says whether opening is still the slow part.
-        LogUtils.getLogger().info("Tag Pattern editor opened in {} ms", (System.nanoTime() - started) / 1_000_000);
+        LogUtils.getLogger().info("Tag Pattern editor opened in {} ms ({} pattern, {} tags, {} counted)",
+                (System.nanoTime() - started) / 1_000_000, crafting ? "crafting" : "processing", tags.size(), counts.size());
     }
 
     private void pick() {
@@ -143,9 +147,9 @@ public final class TagPatternScreen extends Screen implements KitScaled {
         excluded.clear();
         counts.clear();
         tag = bestTag();
-        // Best first, so the wheel and the tooltip start with what is worth picking.
-        tags = tags.stream().sorted(Comparator.<String>comparingInt(c -> -count(c).made())
-                .thenComparingInt(c -> count(c).unmatched())).toList();
+        // Best first, so the wheel and the tooltip start with what is worth picking. Any not counted yet go last.
+        tags = tags.stream().sorted(Comparator.<String>comparingInt(c -> counts.containsKey(c) ? -counts.get(c).made() : 1)
+                .thenComparingInt(c -> counts.containsKey(c) ? counts.get(c).unmatched() : 0)).toList();
         refresh();
     }
 
@@ -163,9 +167,15 @@ public final class TagPatternScreen extends Screen implements KitScaled {
         long most = -1;
         int size = 0;
 
-        for (var candidate : tags) {
+        long deadline = System.nanoTime() + SCORE_NANOS;
+
+        // Narrowest first: those are quick, and if time runs out it is the grab-bag tags that are left out.
+        for (var candidate : tags.reversed()) {
+            if (most >= 0 && System.nanoTime() > deadline)
+                break;
+
             tag = candidate;
-            var tried = TagPatternExpander.expand(example, rule(), minecraft.level);
+            var tried = TagPatternExpander.preview(example, rule(), minecraft.level);
             counts.put(candidate, new Count(tried.count(), tried.unmatched()));
             // Outputs outrank patterns: the cap on patterns is below 10,000.
             long count = outputs(tried) * 10_000 + tried.count();
@@ -187,7 +197,7 @@ public final class TagPatternScreen extends Screen implements KitScaled {
     }
 
     private void refresh() {
-        result = TagPatternExpander.expand(example, rule(), minecraft.level);
+        result = TagPatternExpander.preview(example, rule(), minecraft.level);
         scroll = Math.clamp(scroll, 0, Math.max(0, result.entries().size() - rows));
     }
 
@@ -205,7 +215,7 @@ public final class TagPatternScreen extends Screen implements KitScaled {
     /** What a tag would do under the current mode. */
     private Count count(String candidate) {
         return counts.computeIfAbsent(candidate, c -> {
-            var tried = TagPatternExpander.expand(example, new TagPatternRule(rule().item(), c, mode, List.of()), minecraft.level);
+            var tried = TagPatternExpander.preview(example, new TagPatternRule(rule().item(), c, mode, List.of()), minecraft.level);
             return new Count(tried.count(), tried.unmatched());
         });
     }

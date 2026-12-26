@@ -53,7 +53,7 @@ public final class TagPatternClient {
         var hand = event.getHand();
         var player = Minecraft.getInstance().player;
         Minecraft.getInstance().setScreen(new TagPatternScreen(() -> player.getItemInHand(hand),
-                rule -> PacketDistributor.sendToServer(new TagPatterns.Save(-1, hand == InteractionHand.OFF_HAND, rule)), null));
+                rule -> PacketDistributor.sendToServer(new TagPatterns.Save(-1, hand.ordinal(), rule)), null));
     }
 
     private static void onTooltip(ItemTooltipEvent event) {
