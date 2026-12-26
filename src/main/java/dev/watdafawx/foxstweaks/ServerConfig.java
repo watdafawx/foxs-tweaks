@@ -411,6 +411,34 @@ public final class ServerConfig {
 
     static { BUILDER.pop(); }
 
+    static { BUILDER.push("ravenShelf"); }
+
+    public static final ModConfigSpec.IntValue RAVEN_SHELF_MAX_ETERNA = BUILDER
+            .comment("Highest Eterna a Bookshelf of the Raven can be set to. Lowering it also lowers shelves already placed.")
+            .defineInRange("ravenShelfMaxEterna", 100, 0, 100);
+
+    public static final ModConfigSpec.IntValue RAVEN_SHELF_MAX_QUANTA = BUILDER
+            .comment("Highest Quanta a Bookshelf of the Raven can be set to.")
+            .defineInRange("ravenShelfMaxQuanta", 100, 0, 100);
+
+    public static final ModConfigSpec.IntValue RAVEN_SHELF_MAX_ARCANA = BUILDER
+            .comment("Highest Arcana a Bookshelf of the Raven can be set to.")
+            .defineInRange("ravenShelfMaxArcana", 100, 0, 100);
+
+    public static final ModConfigSpec.BooleanValue RAVEN_SHELF_TREASURE = BUILDER
+            .comment("Let a Bookshelf of the Raven allow treasure enchantments.")
+            .define("ravenShelfTreasure", true);
+
+    public static final ModConfigSpec.BooleanValue RAVEN_SHELF_STABILITY = BUILDER
+            .comment("Let a Bookshelf of the Raven give stability (Quanta can no longer lower the result).")
+            .define("ravenShelfStability", true);
+
+    public static final ModConfigSpec.BooleanValue RAVEN_SHELF_CLUES = BUILDER
+            .comment("Let a Bookshelf of the Raven reveal every enchantment an option will give.")
+            .define("ravenShelfClues", true);
+
+    static { BUILDER.pop(); }
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 
     /** False before a world's server config is read (main menu, datapack loading); callers fall back to the defaults. */

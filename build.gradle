@@ -899,6 +899,19 @@ neoForge {
             systemProperty 'foxstweaks.infuserCheck', 'noei'
         }
 
+        // Dev-only check and video recorder of the Bookshelf of the Raven (client/dev/RavenShelfCheck), on rig. run-raven/mods:
+        // ApothicEnchanting, ApothicAttributes, Placebo, EnchantingInfuser, PuzzlesLib, Create, CreateDragonsPlus, Create Enchantment
+        // Industry, Iris, Sodium 0.8.13; Complementary Unbound + Euphoria in shaderpacks/. Writes run-raven/foxstweaks-raven-check.txt
+        // and screenshots/<clip>.mjpeg (tools/raven-shelf/encode.py). -Pclips=3,6 films only those, -Pdraft every tenth frame.
+        ravenShelfCheck {
+            client()
+            gameDirectory = file('run-raven')
+            systemProperty 'foxstweaks.ravenShelfCheck', 'true'
+            jvmArguments.addAll('-Xmx6G')
+            if (project.hasProperty('clips')) systemProperty 'foxstweaks.ravenClips', project.property('clips').toString()
+            if (project.hasProperty('draft')) systemProperty 'foxstweaks.ravenDraft', 'true'
+        }
+
         // Dev-only end-to-end check of the Tick Monitor (client/dev/TickMonitorCheck): Overview bars, 50 hoppers
         // block entities, frozen row order across 3 scans, Re-sort, scroll/fold persistence, inline + popup confirm
         // without row shift, Kill + keepNamed, GUI 2/3/4 layout, Find highlight pixel diff + clear/timeout, cross-dim

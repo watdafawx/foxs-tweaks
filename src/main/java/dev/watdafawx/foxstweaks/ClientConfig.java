@@ -168,6 +168,59 @@ public final class ClientConfig {
         BUILDER.pop();
     }
 
+    // ---- ravenShelf ----
+    static {
+        BUILDER.push("ravenShelf");
+    }
+
+    public static final ModConfigSpec.BooleanValue RAVEN_SHUFFLE = BUILDER
+            .comment("Bookshelf of the Raven: its books fly out and trade places every now and then.")
+            .define("ravenShelfShuffle", true);
+
+    public static final ModConfigSpec.BooleanValue RAVEN_TITLES = BUILDER
+            .comment("Bookshelf of the Raven: looking at it writes one of its titles above it, out of enchanting-table runes.")
+            .define("ravenShelfTitles", true);
+
+    public static final ModConfigSpec.BooleanValue RAVEN_EYE = BUILDER
+            .comment("Bookshelf of the Raven: an eye opens between the books and follows you.")
+            .define("ravenShelfEye", true);
+
+    public static final ModConfigSpec.BooleanValue RAVEN_ORBIT = BUILDER
+            .comment("Bookshelf of the Raven: some of its books circle it. High Quanta makes them tremble.")
+            .define("ravenShelfOrbit", true);
+
+    public static final ModConfigSpec.BooleanValue RAVEN_RUNES = BUILDER
+            .comment("Bookshelf of the Raven: runes in the slider colours stream to the table beside it.")
+            .define("ravenShelfRunes", true);
+
+    public static final ModConfigSpec.BooleanValue RAVEN_FAMILIAR = BUILDER
+            .comment("Bookshelf of the Raven: a winged tome flies to a nearby table or infuser while it is in use.")
+            .define("ravenShelfFamiliar", true);
+
+    public static final ModConfigSpec.BooleanValue RAVEN_AWAKENING = BUILDER
+            .comment("Bookshelf of the Raven: finishing an enchantment beside it bursts pages and lights a raven constellation above it for a while.")
+            .define("ravenShelfAwakening", true);
+
+    public static final ModConfigSpec.BooleanValue RAVEN_ENDLESS = BUILDER
+            .comment("Bookshelf of the Raven: an endless library behind the books instead of a wooden back.")
+            .define("ravenShelfEndless", true);
+
+    public static final ModConfigSpec.BooleanValue RAVEN_MOODS = BUILDER
+            .comment("Bookshelf of the Raven: a new temper every in-game day, which changes how its eye and books behave.")
+            .define("ravenShelfMoods", true);
+
+    public static final ModConfigSpec.BooleanValue RAVEN_SOUNDS = BUILDER
+            .comment("Bookshelf of the Raven: quiet page and wing sounds.")
+            .define("ravenShelfSounds", true);
+
+    public static final ModConfigSpec.IntValue RAVEN_DISTANCE = BUILDER
+            .comment("How near you must be, in blocks, for the Bookshelf of the Raven to come alive. Farther away only its books are drawn.")
+            .defineInRange("ravenShelfDistance", 16, 4, 48);
+
+    static {
+        BUILDER.pop();
+    }
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 
     private ClientConfig() {

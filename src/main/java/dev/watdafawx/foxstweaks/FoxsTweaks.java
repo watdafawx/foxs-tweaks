@@ -128,6 +128,16 @@ public class FoxsTweaks {
         if (ModList.get().isLoaded("torchmaster"))
             dev.watdafawx.foxstweaks.spawnward.SpawnWard.init(modBus);
 
+        // Bookshelf of the Raven: one shelf with Eterna/Quanta/Arcana sliders. Its block implements an Apothic interface,
+        // so nothing under raven/ may load without that mod.
+        if (ModList.get().isLoaded("apothic_enchanting")) {
+            dev.watdafawx.foxstweaks.raven.RavenShelf.init(modBus);
+
+            // Dev-only check and video recorder; `build.bat runRavenShelfCheck` sets the property.
+            if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.ravenShelfCheck"))
+                dev.watdafawx.foxstweaks.client.dev.RavenShelfCheck.install();
+        }
+
         // Create contraption holograms (auto-capture on assemble, live transform, bake on disassemble).
         if (ModList.get().isLoaded("create"))
             dev.watdafawx.foxstweaks.compat.CreateHologramCompat.init();

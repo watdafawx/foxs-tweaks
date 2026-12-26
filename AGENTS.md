@@ -47,6 +47,7 @@ keep feature detail out of this file.
 | Logistics Networks: flow picture, node screen line | `lnet/`, `client/lnet/`, `client/dev/LnetCheck` | [logistics-networks.md](docs/agents/logistics-networks.md) |
 | Tag Pattern (one AE2 encoded pattern that stands for every item of a tag) | `tagpattern/`, `client/tagpattern/`, `mixin/TagPatternProvider*`, `client/dev/TagPatternCheck` | [tag-pattern.md](docs/agents/tag-pattern.md) |
 | Enchanting Infuser x Apothic Enchanting (infusion mode, stat sliders, JEI/EMI fill), Mekanism tools enchantable | `infuser/`, `compat/InfuserApoth*`, `client/infuser/`, `client/compat/Infuser*`, `mixin/Infuser*`, `mixin/MekanismEnchantable*`, `client/dev/InfuserCheck*` | [infuser-apothic.md](docs/agents/infuser-apothic.md) |
+| Bookshelf of the Raven (one adjustable Apothic bookshelf with its effects) | `raven/`, `client/raven/`, `client/dev/RavenShelf*`, `tools/raven-shelf/` | [raven-shelf.md](docs/agents/raven-shelf.md) |
 
 Features not in the table (overworld copy, IPN sidebar, settings screen, stale mixin guard, Bedrock Ores fix) are
 fully described in this file.
@@ -142,7 +143,7 @@ quality-of-life features sharing a jar, among them:
     raw key. Tooltips fall back to the value's `.comment(...)`.
     **Both config files are grouped into sections** (`BUILDER.push(...)` in `push`/`pop` static initializers), which
     NeoForge renders as one "Edit" row per section instead of a flat list: common = relics, world, apotheosis,
-    storage, performance, integrations, misc, holograms; server = portal, performance, spawnAnchors, spawnWard, holograms, media, assets, infuser. Each section name needs
+    storage, performance, integrations, misc, holograms; server = portal, performance, spawnAnchors, spawnWard, holograms, media, assets, infuser, ravenShelf. Each section name needs
     its own `foxstweaks.configuration.<section>` label too. Moving a key into a section **changes its path in the
     toml**, so values written before that move are ignored and fall back to defaults - say so in the CHANGELOG.
     Dev check: `build.bat runConfigCheck` (game dir `run-config/`, no extra mods) reads the specs to assert the
@@ -211,6 +212,9 @@ quality-of-life features sharing a jar, among them:
     [Tag Pattern](docs/agents/tag-pattern.md).
 
 38. **Logistics Networks UI** - `lnet/*`, `client/lnet/*`: the network as a left-to-right flow picture plus a line and a channel list on the node screen saying where each channel goes. See [Logistics Networks](docs/agents/logistics-networks.md).
+
+39. **Bookshelf of the Raven** - `raven/*`, `client/raven/*`: one bookshelf with Eterna/Quanta/Arcana sliders that replaces a whole shelf
+    setup, plus client-side effects. Only exists when Apothic Enchanting is loaded. See [Bookshelf of the Raven](docs/agents/raven-shelf.md).
 
 **Every parent mod is optional.** The mod must load and behave correctly with either, both, or
 neither installed. This is the single most important invariant in the codebase — see
@@ -405,7 +409,7 @@ overrides — widening only the parent makes *Minecraft itself* fail to recompil
 - **Solve-on-pickup requires the mod server-side.** `ResearchData.complete()` writes a
   server-authoritative data attachment and refuses anything that is not a `ServerPlayer`.
   Singleplayer runs an integrated server in-process, so a client-only install still works there.
-- The mod adds **no entities** and four blocks: the Large Toolbox (only when Create is loaded), the Spawn Ward (only with TorchMaster), the Rain Shield and the Magnet Blocker (both always). It does add craftable items with recipes (the Mob & Chunk
+- The mod adds **no entities** and five blocks: the Large Toolbox (only when Create is loaded), the Spawn Ward (only with TorchMaster), the Bookshelf of the Raven (only with Apothic Enchanting), the Rain Shield and the Magnet Blocker (both always). It does add craftable items with recipes (the Mob & Chunk
   Loader dummy, the Hologram Wand and the Item Magnet) and ships some data: the
   `foxstweaks:overworld_copy` dimension (datapack, behind the `overworldCopy` load condition), the two
   Curios slot definitions (behind `neoforge:mod_loaded`), and the stale-mixin guard. Config is `COMMON`

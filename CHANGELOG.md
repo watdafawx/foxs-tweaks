@@ -3,6 +3,12 @@
 ## 1.168.0
 
 - Magnetars can send drops to ME storage through a cable or linked Wireless Access Point. Choose ME per output rule and send overflow to the mounted inventory or leave it on the ground.
+- New block: Bookshelf of the Raven (needs Apothic Enchanting). One shelf replaces a whole setup: set Eterna, Quanta and
+  Arcana with sliders and switch treasure, stability and all clues on or off. Works with every Apothic table, the
+  Enchanting Infuser and Create: Enchantment Industry's infuser. Servers can cap each value.
+- The shelf is alive: its books fly out and trade places, an eye follows you, books orbit it, runes stream to the table, a
+  winged tome helps while you enchant or Create's infuser works, a finished enchantment awakens a raven constellation, a
+  library of real blocks, mist and flying books runs on behind the books, and it has a new mood every day. Each effect has its own client setting.
 
 ## 1.167.1
 
