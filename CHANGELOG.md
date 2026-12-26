@@ -3,6 +3,11 @@
 ## 1.168.0
 
 - Magnetars can send drops to ME storage through a cable or linked Wireless Access Point. Choose ME per output rule and send overflow to the mounted inventory or leave it on the ground.
+- New: Effects. The status effect list beside your inventory and the icons on the HUD are readable now, however many you have.
+  Effects your gear keeps refreshing share one ring; effects that will really end get a countdown with their time, harmful ones first in red.
+  Click an effect in the inventory to pin it to the HUD, right-click to hide it until it runs out. Drag the panel by its title and
+  resize it at its corner; the cog opens settings and the HUD editor. Works on any server. Turn it off with "Ring and cards"
+  in the mod's settings.
 
 ## 1.167.1
 

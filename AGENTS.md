@@ -47,6 +47,7 @@ keep feature detail out of this file.
 | Logistics Networks: flow picture, node screen line | `lnet/`, `client/lnet/`, `client/dev/LnetCheck` | [logistics-networks.md](docs/agents/logistics-networks.md) |
 | Tag Pattern (one AE2 encoded pattern that stands for every item of a tag) | `tagpattern/`, `client/tagpattern/`, `mixin/TagPatternProvider*`, `client/dev/TagPatternCheck` | [tag-pattern.md](docs/agents/tag-pattern.md) |
 | Enchanting Infuser x Apothic Enchanting (infusion mode, stat sliders, JEI/EMI fill), Mekanism tools enchantable | `infuser/`, `compat/InfuserApoth*`, `client/infuser/`, `client/compat/Infuser*`, `mixin/Infuser*`, `mixin/MekanismEnchantable*`, `client/dev/InfuserCheck*` | [infuser-apothic.md](docs/agents/infuser-apothic.md) |
+| Effects (status effects as a ring and countdowns, on the HUD and beside inventories) | `client/effects/`, `client/FoxConfigSection`, `client/compat/Effects*`, `client/compat/FtbMinimapArea`, `client/dev/EffectsCheck*` | [effects.md](docs/agents/effects.md) |
 
 Features not in the table (overworld copy, IPN sidebar, settings screen, stale mixin guard, Bedrock Ores fix) are
 fully described in this file.
@@ -211,6 +212,9 @@ quality-of-life features sharing a jar, among them:
     [Tag Pattern](docs/agents/tag-pattern.md).
 
 38. **Logistics Networks UI** - `lnet/*`, `client/lnet/*`: the network as a left-to-right flow picture plus a line and a channel list on the node screen saying where each channel goes. See [Logistics Networks](docs/agents/logistics-networks.md).
+
+39. **Effects** - `client/effects/*`: replaces vanilla's status effect list and HUD icons. What gear keeps refreshing becomes one ring,
+    what really ends gets a countdown. Client only. See [Effects](docs/agents/effects.md).
 
 **Every parent mod is optional.** The mod must load and behave correctly with either, both, or
 neither installed. This is the single most important invariant in the codebase — see

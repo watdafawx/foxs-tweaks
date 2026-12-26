@@ -31,16 +31,37 @@ final class RealInput {
     }
 
     static void press(double x, double y) {
-        button(x, y, 1);
+        button(x, y, 0, 1);
     }
 
     static void release(double x, double y) {
-        button(x, y, 0);
+        button(x, y, 0, 0);
     }
 
     static void click(double x, double y) {
         press(x, y);
         release(x, y);
+    }
+
+    static void rightClick(double x, double y) {
+        button(x, y, 1, 1);
+        button(x, y, 1, 0);
+    }
+
+    /** A real move event: drags when a button is held. Takes effect on the next frame. */
+    static void drag(double x, double y) {
+        var mc = Minecraft.getInstance();
+        var w = mc.getWindow();
+        // The handler ignores moves of a window in the background, and the test window may be one.
+        mc.setWindowActive(true);
+        call(MouseHandler.class, mc.mouseHandler, "onMove", new Class<?>[] {long.class, double.class, double.class}, w.getWindow(),
+                x * w.getScreenWidth() / w.getGuiScaledWidth(), y * w.getScreenHeight() / w.getGuiScaledHeight());
+    }
+
+    static void scroll(double x, double y, double amount) {
+        move(x, y);
+        call(MouseHandler.class, Minecraft.getInstance().mouseHandler, "onScroll", new Class<?>[] {long.class, double.class, double.class},
+                Minecraft.getInstance().getWindow().getWindow(), 0.0, amount);
     }
 
     static void click(AbstractWidget w) {
@@ -65,11 +86,11 @@ final class RealInput {
         }
     }
 
-    private static void button(double x, double y, int action) {
+    private static void button(double x, double y, int button, int action) {
         var mc = Minecraft.getInstance();
         var w = mc.getWindow();
         move(x, y);
-        call(MouseHandler.class, mc.mouseHandler, "onPress", new Class<?>[] {long.class, int.class, int.class, int.class}, w.getWindow(), 0, action, 0);
+        call(MouseHandler.class, mc.mouseHandler, "onPress", new Class<?>[] {long.class, int.class, int.class, int.class}, w.getWindow(), button, action, 0);
     }
 
     private static void call(Class<?> owner, Object target, String name, Class<?>[] types, Object... args) {
