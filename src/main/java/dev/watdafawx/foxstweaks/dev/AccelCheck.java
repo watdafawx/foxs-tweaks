@@ -96,6 +96,13 @@ public final class AccelCheck {
 
     private static void step(MinecraftServer server) throws Exception {
         ServerLevel level = server.overworld();
+        if (Boolean.getBoolean("foxstweaks.accelDump")) {
+            if (tick == 20) {
+                dump(level);
+                finish(server);
+            }
+            return;
+        }
         if (tick == 20) {
             level.setChunkForced(0, 0, true);
             registration();
@@ -112,6 +119,35 @@ public final class AccelCheck {
         } else if (tick == 61 + RUN_TICKS) {
             results();
             finish(server);
+        }
+    }
+
+    /** Every item that takes the Acceleration Card, with what would (or would not) speed it up. */
+    private static void dump(ServerLevel level) {
+        Item speed = item("ae2:speed_card");
+        for (Item machine : BuiltInRegistries.ITEM) {
+            int max = Upgrades.getMaxInstallable(speed, machine);
+            if (max <= 0) {
+                continue;
+            }
+            String id = BuiltInRegistries.ITEM.getKey(machine).toString();
+            Class<?> type = null;
+            try {
+                if (machine instanceof appeng.items.parts.PartItem<?> part) {
+                    type = part.createPart().getClass();
+                } else if (machine instanceof net.minecraft.world.item.BlockItem block
+                        && block.getBlock() instanceof net.minecraft.world.level.block.EntityBlock entity) {
+                    var made = entity.newBlockEntity(BlockPos.ZERO, block.getBlock().defaultBlockState());
+                    type = made == null ? null : made.getClass();
+                }
+            } catch (Throwable t) {
+                REPORT.add("WARN " + id + " " + t);
+            }
+            REPORT.add("MACHINE " + id + " max=" + max + (type == null ? " class=none" : " class=" + type.getName()
+                    + " tickable=" + appeng.api.networking.ticking.IGridTickable.class.isAssignableFrom(type)
+                    + " upgradeable=" + IUpgradeableObject.class.isAssignableFrom(type)
+                    + " hook=" + AccelCards.hasOwnSpeedHook(type))
+                    + (Upgrades.getMaxInstallable(item("insaneae:turbo_card"), machine) > 0 ? " turbo" : " noturbo"));
         }
     }
 
@@ -142,7 +178,7 @@ public final class AccelCheck {
             if (Upgrades.getMaxInstallable(speed, machine) > 0) {
                 String id = BuiltInRegistries.ITEM.getKey(machine).toString();
                 machines.add(id);
-                if (id.equals("ae2:vibration_chamber") || id.equals("ae2:matter_cannon")) {
+                if (!AccelCards.speedsUp(machine)) {
                     continue;
                 }
                 check(id + " takes turbo", Upgrades.getMaxInstallable(item("insaneae:turbo_card"), machine) > 0);

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.166.0
+
+- InsaneAE's and AE2 Overclocked's cards now only fit machines they actually speed up. No longer offered on storage
+  cells, generators, the Arcane Assembler, the Batch Molecular Assembler, the ME Spawner and Experience Liquefier, or
+  machines that do not run on the AE network tick (AE2 Crystal Science, Applied Pneumatics).
+- ExtendedAE's Extended Molecular Assembler is no longer sped up twice by InsaneAE's cards.
+
 ## 1.165.0
 
 - Any AE2 machine that takes the Acceleration Card now takes InsaneAE's acceleration cards too, and they speed it up

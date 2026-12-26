@@ -162,6 +162,8 @@ public class FoxsTweaks {
             dev.watdafawx.foxstweaks.compat.AccelCards.init(modBus);
         if (!FMLEnvironment.production && Boolean.getBoolean("foxstweaks.accelCheck"))
             dev.watdafawx.foxstweaks.dev.AccelCheck.install();
+        if (!FMLEnvironment.production && Boolean.getBoolean("foxstweaks.accelAll"))
+            dev.watdafawx.foxstweaks.dev.AccelAllCheck.install();
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.accelGuiCheck"))
             dev.watdafawx.foxstweaks.client.dev.AccelGuiCheck.install();
 

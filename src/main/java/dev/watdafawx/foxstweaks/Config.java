@@ -875,10 +875,11 @@ public final class Config {
 
     public static final ModConfigSpec.BooleanValue UNIVERSAL_ACCEL_CARDS = BUILDER
             .comment(
-                    "Any machine that takes AE2's Acceleration Card, from any addon, also takes InsaneAE's acceleration",
+                    "A machine that takes AE2's Acceleration Card, from any addon, also takes InsaneAE's acceleration",
                     "cards (blocks also AE2 Overclocked's capacity and super energy cards), and InsaneAE's cards speed it",
-                    "up by ticking it more than once per tick. Machines that do not run on the AE network tick take the",
-                    "cards but do not get faster. Server-side. Needs AE2. Takes effect on the next game start.")
+                    "up by ticking it more than once per tick. Only machines that get faster this way take them: not",
+                    "storage cells, generators or machines that do not run on the AE network tick. Server-side. Needs",
+                    "AE2. Takes effect on the next game start.")
             .define("universalAccelerationCards", true);
 
     public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> ACCEL_CARDS_SKIP = BUILDER

@@ -703,6 +703,23 @@ neoForge {
             programArgument '--nogui'
         }
 
+        // The same check's machine survey against every AE2 addon at once (run-accel-all/mods).
+        accelDump {
+            server()
+            gameDirectory = file('run-accel-all')
+            systemProperty 'foxstweaks.accelCheck', 'true'
+            systemProperty 'foxstweaks.accelDump', 'true'
+            programArgument '--nogui'
+        }
+
+        // Runs a job through every machine that takes the cards, counting items (run-accel-all/).
+        accelAll {
+            server()
+            gameDirectory = file('run-accel-all')
+            systemProperty 'foxstweaks.accelAll', 'true'
+            programArgument '--nogui'
+        }
+
         // Dev-only GUI check of the merged ae2helpers card slot (client/dev/AccelGuiCheck), on rig. run-accel-gui/mods:
         // run-accel's plus Iris + Sodium, with a shader pack. Writes foxstweaks-accel-gui-check.txt and quits.
         accelGuiCheck {
@@ -1077,5 +1094,12 @@ jar {
                 'Implementation-Version': mod_version,
                 'Implementation-Vendor' : mod_authors
         ])
+    }
+}
+
+// A world left from the last run keeps its cards and items, which the check would count as its own.
+['runAccelAll': 'run-accel-all', 'runAccelCheck': 'run-accel'].each { name, dir ->
+    tasks.matching { it.name == name }.configureEach {
+        doFirst { delete "${dir}/accelworld" }
     }
 }
