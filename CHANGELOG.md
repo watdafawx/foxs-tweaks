@@ -2,16 +2,10 @@
 
 ## 1.166.0
 
-- InsaneAE's and AE2 Overclocked's cards now only fit machines they actually speed up. No longer offered on storage
-  cells, generators, the Arcane Assembler, the Batch Molecular Assembler, the ME Spawner and Experience Liquefier, or
-  machines that do not run on the AE network tick (AE2 Crystal Science, Applied Pneumatics).
-- ExtendedAE's Extended Molecular Assembler is no longer sped up twice by InsaneAE's cards.
-
-## 1.165.0
-
-- Any AE2 machine that takes the Acceleration Card now takes InsaneAE's acceleration cards too, and they speed it up
-  (ECO Integrated Working Station included). Blocks also take AE2 Overclocked's capacity and super energy cards; the ECO
-  station also its overclock card. New settings `universalAccelerationCards` and `universalAccelerationCardsSkip`.
+- AE2 machines from any addon that the Acceleration Card speeds up through AE2's network tick now take InsaneAE's
+  acceleration cards too (ECO Integrated Working Station included). Blocks also take AE2 Overclocked's capacity and super
+  energy cards; the ECO station also its overclock card. Machines a card would do nothing for are not offered it. New
+  settings `universalAccelerationCards` and `universalAccelerationCardsSkip`.
 - ae2helpers' import card: its slot now sits in the upgrade column instead of on top of it, and is gone from the ECO
   Large station's pattern bus, where it did nothing. Results pushed in bulk by InsaneAE's Quantum CPU are imported.
 - Shift-clicking an upgrade card into a pattern provider installs it instead of dropping it in the return inventory.
