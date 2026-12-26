@@ -935,6 +935,8 @@ public final class MagnetCheck {
      * ground where no magnet can take it, as for a recipe that is made by dropping things.
      */
     private static boolean dragged;
+    private static String favorite;
+    private static final java.util.Set<String> listed = new java.util.HashSet<>();
     private static net.minecraft.client.gui.screens.Screen typingOn;
 
     /** With JEI or EMI in run-magnet/mods: a real drag from its list onto the open screen's filter adds an entry. */
@@ -993,6 +995,36 @@ public final class MagnetCheck {
                 TagBusCheck.click(mc, 4, 4);
             }
         });
+
+        // The same from the favourites: favourite an item the filter does not hold yet, then drag it from the left.
+        onServer(5, p -> {
+            rules.apply(p).forEach(r -> listed.add(r.item()));
+        });
+        step(10, mc -> {
+            favorite = RecipeDrag.favorite(mc, listed);
+            // Pressing the key on a favourite again would remove it.
+            listed.add(favorite);
+        });
+        step(5, mc -> TagBusCheck.key(mc, org.lwjgl.glfw.GLFW.GLFW_KEY_A, 0));
+        step(20, mc -> {
+            RecipeDrag.reset();
+            RecipeDrag.favorites = true;
+            RecipeDrag.wanted = favorite;
+            dragged = false;
+        });
+
+        for (int i = 0; i < 40; i++)
+            step(2, mc -> {
+                if (!dragged && mc.screen instanceof dev.watdafawx.foxstweaks.client.GhostFilters screen) {
+                    int[] a = screen.ghostPanel().dropArea();
+                    dragged = RecipeDrag.tick(mc, a[0] + a[2] / 2.0, a[1] + a[3] / 2.0);
+                }
+            });
+
+        step(10, mc -> shot(name + "-favorite"));
+        onServer(5, p -> check(name + ": a drag from " + RecipeDrag.viewer() + "'s favourites adds a filter entry",
+                favorite != null && favorite.equals(RecipeDrag.item) && rules.apply(p).contains(Rule.of(favorite)),
+                "favourited " + favorite + ", dragged " + RecipeDrag.item + ", list " + rules.apply(p)));
     }
 
     private static void magnetarSteps() {

@@ -7,6 +7,7 @@ import dev.emi.emi.api.stack.EmiIngredient;
 import dev.emi.emi.api.stack.EmiStack;
 import dev.emi.emi.EmiPort;
 import dev.emi.emi.api.widget.Bounds;
+import dev.emi.emi.config.EmiConfig;
 import dev.emi.emi.runtime.EmiDrawContext;
 import dev.emi.emi.screen.EmiScreenBase;
 import dev.emi.emi.screen.EmiScreenManager;
@@ -22,6 +23,7 @@ import dev.watdafawx.foxstweaks.client.tagbus.TagBusEditorScreen;
 import dev.watdafawx.foxstweaks.client.tagbus.TagBusSimple;
 import net.neoforged.fml.ModList;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.material.Fluid;
@@ -108,8 +110,19 @@ public final class TagBusEmiPlugin implements EmiPlugin {
     private static void onKey(ScreenEvent.KeyPressed.Pre event) {
         var search = EmiScreenManager.search;
 
-        if (!ours(event.getScreen()) || search == null || !search.isFocused())
+        if (!ours(event.getScreen()))
             return;
+
+        if (search == null || !search.isFocused()) {
+            // EMI's favourite key: its hook is container-screens-only as well. Not its recipe keys: from a plain screen
+            // EMI would leave it for the inventory.
+            if (!(event.getScreen().getFocused() instanceof EditBox)
+                    && EmiConfig.favorite.matchesKey(event.getKeyCode(), event.getScanCode())
+                    && EmiScreenManager.keyPressed(event.getKeyCode(), event.getScanCode(), event.getModifiers()))
+                event.setCanceled(true);
+
+            return;
+        }
 
         // Letters are not "used" here (they arrive as characters), but the screen must not see them: E would close it.
         if (search.keyPressed(event.getKeyCode(), event.getScanCode(), event.getModifiers()) || event.getKeyCode() != 256)

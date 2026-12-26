@@ -3,7 +3,7 @@
 ## 1.164.0
 
 - The magnet's and the Magnetar's filter screens show JEI or EMI beside them, and items can be dragged from the list
-  onto the filter.
+  onto the filter. Favourites drag too, and EMI's favourite key now works on these screens and the tag bus editor.
 
 ## 1.163.0
 
