@@ -35,8 +35,8 @@ import net.minecraft.world.phys.HitResult;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
- * The magnet's quick menu. Every change is sent to the server at once. Filter lists are filled by clicking items in
- * the inventory shown at the bottom (or typing a tag / mod), so no container menu is needed.
+ * The magnet's quick menu. Every change is sent to the server at once. Filter lists are filled from
+ * the inventory shown at the bottom (see {@link FilterPanel}) or by typing a tag / mod, so no container menu is needed.
  */
 public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
     private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(FoxKit.PREFS, "magnet", 360, 250);
@@ -344,7 +344,7 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (listTab() && panel.keyPressed(keyCode))
+        if (listTab() && panel.keyPressed(keyCode, scanCode))
             return true;
 
         if (keyCode != 256 && !(getFocused() instanceof KitEditBox) && (FoxsTweaksKeys.MAGNET.matches(keyCode, scanCode)
@@ -354,6 +354,16 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
         }
 
         return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        return listTab() && panel.released(mouseX, mouseY, button) || super.mouseReleased(mouseX, mouseY, button);
+    }
+
+    @Override
+    public void removed() {
+        panel.release();
     }
 
     @Override
@@ -384,6 +394,10 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
 
     public void devClickInventory(int slot) {
         panel.clickInventory(slot);
+    }
+
+    public FilterPanel devPanel() {
+        return panel;
     }
 
     /** Opens the settings of a listed rule. */

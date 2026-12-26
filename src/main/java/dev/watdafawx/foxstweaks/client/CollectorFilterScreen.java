@@ -299,7 +299,7 @@ public class CollectorFilterScreen extends Screen implements KitScaled, GhostFil
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (panel.keyPressed(keyCode))
+        if (panel.keyPressed(keyCode, scanCode))
             return true;
 
         if (keyCode != 256 && !(getFocused() instanceof KitEditBox) && minecraft.options.keyInventory.matches(keyCode, scanCode)) {
@@ -308,6 +308,16 @@ public class CollectorFilterScreen extends Screen implements KitScaled, GhostFil
         }
 
         return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        return panel.released(mouseX, mouseY, button) || super.mouseReleased(mouseX, mouseY, button);
+    }
+
+    @Override
+    public void removed() {
+        panel.release();
     }
 
     /** Back to the area screen. */

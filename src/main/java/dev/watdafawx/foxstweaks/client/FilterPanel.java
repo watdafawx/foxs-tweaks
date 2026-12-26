@@ -24,8 +24,11 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
@@ -33,6 +36,10 @@ import net.minecraft.world.item.Items;
  * A filter list inside a screen, used by the magnet and the item collector: a grid of ghost slots filled from the
  * player's inventory (or typed), and, for a clicked entry, its conditions in place of the inventory. {@value #WIDTH}
  * wide, 156 tall from the grid's top.
+ *
+ * <p>The inventory behaves like a real one: the screen has no menu of its own, so clicks go to the player's inventory
+ * menu, which is the open one while a plain screen is up. Shift+click, or dragging an item onto the entry slots,
+ * adds it to the filter without using it up.
  */
 public final class FilterPanel {
     public static final int WIDTH = 324;
@@ -55,6 +62,9 @@ public final class FilterPanel {
     private @Nullable Function<Rule, ItemStack> badge;
     private @Nullable Function<Rule, Component> note;
     private int x, y;
+    private int mouseX, mouseY;
+    /** The inventory slot the cursor stack was picked up from, and the one a held mouse button picked from; -1 for none. */
+    private int origin = -1, pressed = -1;
 
     public FilterPanel(Screen screen, Supplier<GuiKitTheme> theme, Runnable rebuild) {
         this.screen = screen;
@@ -69,6 +79,7 @@ public final class FilterPanel {
     /** Back to the inventory, for when the list under the panel changes. */
     public void close() {
         editing = -1;
+        release();
     }
 
     public int editing() {
@@ -323,6 +334,8 @@ public final class FilterPanel {
 
     public void render(GuiGraphics g, Font font, int mouseX, int mouseY) {
         List<Rule> list = rules.get();
+        this.mouseX = mouseX;
+        this.mouseY = mouseY;
 
         for (int i = 0; i < list.size() && i < COLS * ROWS; i++) {
             int sx = x + i % COLS * 18 + 1, sy = y + i / COLS * 18 + 1;
@@ -381,7 +394,13 @@ public final class FilterPanel {
         int hovered = entryAt(mouseX, mouseY);
         int slot = invSlotAt(mouseX, mouseY);
 
-        if (hovered >= 0 && hovered < list.size()) {
+        if (!cursor().isEmpty()) {
+            g.pose().pushPose();
+            g.pose().translate(0, 0, 300);
+            g.renderItem(cursor(), mouseX - 8, mouseY - 8);
+            g.renderItemDecorations(font, cursor(), mouseX - 8, mouseY - 8);
+            g.pose().popPose();
+        } else if (hovered >= 0 && hovered < list.size()) {
             Rule rule = list.get(hovered);
             List<Component> lines = new ArrayList<>();
             lines.add(title(rule));
@@ -406,8 +425,74 @@ public final class FilterPanel {
         }
     }
 
+    private static ItemStack cursor() {
+        var player = Minecraft.getInstance().player;
+        return player == null ? ItemStack.EMPTY : player.inventoryMenu.getCarried();
+    }
+
+    /** The inventory menu's number for an inventory index: the hotbar comes after the main rows there. */
+    private static int menuSlot(int index) {
+        return index < 9 ? 36 + index : index;
+    }
+
+    /** The same click the inventory screen would send. */
+    private static void send(int slot, int button, ClickType type) {
+        var minecraft = Minecraft.getInstance();
+        minecraft.gameMode.handleInventoryMouseClick(minecraft.player.inventoryMenu.containerId, slot, button, type,
+                minecraft.player);
+    }
+
+    private boolean outside(double mouseX, double mouseY) {
+        if (!(screen instanceof GhostFilters window))
+            return false;
+
+        int[] at = window.panelBounds();
+        return mouseX < at[0] || mouseY < at[1] || mouseX >= at[0] + at[2] || mouseY >= at[1] + at[3];
+    }
+
+    /** Puts the cursor stack back where it came from, if that slot can still take it. */
+    private void putBack() {
+        if (cursor().isEmpty() || origin < 0)
+            return;
+
+        ItemStack there = Minecraft.getInstance().player.getInventory().getItem(origin);
+        if (there.isEmpty() || ItemStack.isSameItemSameComponents(there, cursor()))
+            send(menuSlot(origin), 0, ClickType.PICKUP);
+    }
+
+    /** Nothing stays on the cursor once the inventory is gone from the screen. */
+    public void release() {
+        pressed = -1;
+        putBack();
+
+        if (cursor().isEmpty())
+            return;
+
+        // Closing the inventory menu is what makes the server give the stack back.
+        var player = Minecraft.getInstance().player;
+        player.connection.send(new ServerboundContainerClosePacket(player.inventoryMenu.containerId));
+        player.inventoryMenu.setCarried(ItemStack.EMPTY);
+    }
+
     public boolean clicked(double mouseX, double mouseY, int button) {
         int index = entryAt(mouseX, mouseY);
+        int slot = invSlotAt(mouseX, mouseY);
+
+        if (!cursor().isEmpty()) {
+            if (index >= 0) {
+                drop(cursor());
+                putBack();
+            } else if (button > 1) {
+                return false;
+            } else if (slot >= 0) {
+                send(menuSlot(slot), button, ClickType.PICKUP);
+            } else if (outside(mouseX, mouseY)) {
+                send(AbstractContainerMenu.SLOT_CLICKED_OUTSIDE, button, ClickType.PICKUP);
+            } else {
+                return false;
+            }
+            return true;
+        }
 
         if (index >= 0 && index < rules.get().size()) {
             if (button == 1 || Screen.hasShiftDown())
@@ -418,11 +503,40 @@ public final class FilterPanel {
             return true;
         }
 
-        int slot = invSlotAt(mouseX, mouseY);
-        if (slot < 0)
+        if (slot < 0 || button > 1)
             return false;
 
-        clickInventory(slot);
+        if (Screen.hasShiftDown()) {
+            clickInventory(slot);
+            return true;
+        }
+
+        send(menuSlot(slot), button, ClickType.PICKUP);
+        if (!cursor().isEmpty())
+            origin = pressed = slot;
+        return true;
+    }
+
+    /** Lets go of a dragged item: onto the entries to filter it, onto another slot to move it, outside to throw it. */
+    public boolean released(double mouseX, double mouseY, int button) {
+        int from = pressed;
+        pressed = -1;
+
+        if (from < 0 || cursor().isEmpty())
+            return false;
+
+        int slot = invSlotAt(mouseX, mouseY);
+
+        if (entryAt(mouseX, mouseY) >= 0) {
+            drop(cursor());
+            putBack();
+        } else if (slot >= 0 && slot != from) {
+            send(menuSlot(slot), 0, ClickType.PICKUP);
+        } else if (outside(mouseX, mouseY)) {
+            send(AbstractContainerMenu.SLOT_CLICKED_OUTSIDE, button, ClickType.PICKUP);
+        } else {
+            return false;
+        }
         return true;
     }
 
@@ -459,12 +573,43 @@ public final class FilterPanel {
         return true;
     }
 
-    public boolean keyPressed(int keyCode) {
+    public boolean keyPressed(int keyCode, int scanCode) {
         if (typed != null && screen.getFocused() == typed && (keyCode == 257 || keyCode == 335)) {
             addTyped();
             return true;
         }
 
+        int slot = invSlotAt(mouseX, mouseY);
+        if (screen.getFocused() instanceof KitEditBox || slot < 0 || !cursor().isEmpty())
+            return false;
+
+        var options = Minecraft.getInstance().options;
+
+        if (options.keyDrop.matches(keyCode, scanCode)) {
+            send(menuSlot(slot), Screen.hasControlDown() ? 1 : 0, ClickType.THROW);
+            return true;
+        }
+
+        if (options.keySwapOffhand.matches(keyCode, scanCode)) {
+            send(menuSlot(slot), 40, ClickType.SWAP);
+            return true;
+        }
+
+        for (int i = 0; i < 9; i++)
+            if (options.keyHotbarSlots[i].matches(keyCode, scanCode)) {
+                send(menuSlot(slot), i, ClickType.SWAP);
+                return true;
+            }
+
         return false;
+    }
+
+    /** For client/dev/MagnetCheck: the middle of an inventory slot, and of the first entry slot. */
+    public double[] devSlot(int index) {
+        return new double[] {invX() + index % 9 * 18 + 9, invY() + (index < 9 ? 3 : (index - 9) / 9) * 18 + 9};
+    }
+
+    public double[] devEntries() {
+        return new double[] {x + 9, y + 9};
     }
 }

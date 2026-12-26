@@ -21,6 +21,7 @@ rules every change follows. Read that first.
   link is cached per player per tick. A carried terminal on that network is asked first (`getMenuHost().getLinkStatus()`), so its range add-ons count.
   Without one, `magnetAeNeedsRange` requires an active access point of that network in range, or one holding an AEInfinityBooster
   card (read by item id: that mod only patches the terminal signal, not `getRange()`).
+  "Send to AE2" (`aeOn`) governs the list only; Overflow is independent of it.
 - **Zones** (`MagnetZones`, SavedData on the overworld): a box per owner, optionally for everyone. A magnet does nothing when
   the player is inside, and ignores items inside.
 - **Other mods' magnets** (`MagnetHold`): items and XP orbs inside an active blocker or an everyone-zone get

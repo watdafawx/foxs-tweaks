@@ -209,7 +209,7 @@ public final class MagnetHandler {
 
     private static boolean canTake(ServerPlayer player, ItemStack magnet, MagnetSettings s, ItemStack stack) {
         return s.flags().voidOn() && MagnetSettings.first(s.voids(), stack) != null || room(player, stack) > 0 || routesToAe(player, magnet, s, stack)
-                || s.flags().aeOn() && s.flags().aeOverflow() && ae2(player, magnet) && MagnetAe2.online(player, magnet);
+                || s.flags().aeOverflow() && ae2(player, magnet) && MagnetAe2.online(player, magnet);
     }
 
     private static void pull(ServerPlayer player, Entity entity) {
@@ -299,7 +299,7 @@ public final class MagnetHandler {
                 if (stack.getCount() > stays)
                     stack.shrink(MagnetAe2.insert(player, magnet, stack, stack.getCount() - stays));
             }
-            else if (s.flags().aeOn() && s.flags().aeOverflow() && ae2(player, magnet))
+            else if (s.flags().aeOverflow() && ae2(player, magnet))
                 stack.shrink(MagnetAe2.insert(player, magnet, stack, stack.getCount() - room(player, stack)));
         }
 

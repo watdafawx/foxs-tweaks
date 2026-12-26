@@ -206,12 +206,14 @@ public final class MagnetCheck {
             check("AE2: unlisted item goes to the inventory", count(p, Items.GOLD_INGOT) == 4, "has " + count(p, Items.GOLD_INGOT));
             reset(p);
             fill(p);
-            set(p, s -> s.withFlags(s.flags().toggled(7)));
+            // Send to AE2 off, Overflow on: overflow has to work by itself.
+            set(p, s -> s.withFlags(s.flags().toggled(6).toggled(7)));
             drop(p, Items.QUARTZ, 9, 5);
         });
         onServer(50, p -> {
-            check("AE2: overflow goes to the network when full", inNetwork(p, Items.QUARTZ) == 9, "network " + inNetwork(p, Items.QUARTZ));
+            check("AE2: overflow works with Send to AE2 off", inNetwork(p, Items.QUARTZ) == 9, "network " + inNetwork(p, Items.QUARTZ));
             reset(p);
+            set(p, s -> s.withFlags(s.flags().toggled(6)));
             p.getInventory().add(new ItemStack(Items.COBBLESTONE, 12));
             p.getInventory().add(new ItemStack(Items.DIAMOND, 3));
         });
@@ -244,6 +246,7 @@ public final class MagnetCheck {
         onServer(2, p -> check("clicking an inventory item adds it to the filter",
                 MagnetHandler.findEquipped(p).get(FoxsTweaksComponents.MAGNET.get()).pickup().rules().contains(Rule.of("minecraft:cobblestone")),
                 "not in the server's list"));
+        inventorySteps();
         step(2, mc -> menu(mc).show(MagnetScreen.Tab.AE2));
         step(10, mc -> shot("magnet-3-ae2"));
         step(2, mc -> {
@@ -1246,6 +1249,43 @@ public final class MagnetCheck {
 
     private static void field(ServerPlayer p, Function<MagnetBlocker, MagnetBlocker> change) {
         MagnetBlockerBlock.apply(p.serverLevel(), change.apply(MagnetBlockerBlock.settings(p.serverLevel(), post)));
+    }
+
+    /** The filter screen's inventory, driven by the mouse as a player would. */
+    private static void inventorySteps() {
+        onServer(2, p -> p.getInventory().setItem(1, new ItemStack(Items.BONE, 5)));
+        step(10, mc -> drag(mc, 1, -1));
+        onServer(10, p -> check("inventory: dragging onto the filter adds it and keeps the item",
+                MagnetHandler.findEquipped(p).get(FoxsTweaksComponents.MAGNET.get()).pickup().rules().contains(Rule.of("minecraft:bone"))
+                        && p.getInventory().getItem(1).getCount() == 5 && p.inventoryMenu.getCarried().isEmpty(),
+                "slot " + p.getInventory().getItem(1) + " carried " + p.inventoryMenu.getCarried()));
+        step(2, mc -> drag(mc, 1, 2));
+        onServer(10, p -> check("inventory: dragging to another slot moves it",
+                p.getInventory().getItem(1).isEmpty() && p.getInventory().getItem(2).getCount() == 5,
+                p.getInventory().getItem(1) + " / " + p.getInventory().getItem(2)));
+        step(2, mc -> {
+            double[] at = menu(mc).devPanel().devSlot(2);
+            menu(mc).mouseClicked(at[0], at[1], 0);
+            menu(mc).show(MagnetScreen.Tab.GENERAL);
+            menu(mc).show(MagnetScreen.Tab.PICKUP);
+        });
+        onServer(10, p -> check("inventory: leaving the tab puts the held item back",
+                p.getInventory().getItem(2).getCount() == 5 && p.inventoryMenu.getCarried().isEmpty(),
+                p.getInventory().getItem(2) + " carried " + p.inventoryMenu.getCarried()));
+        step(2, mc -> {
+            double[] at = menu(mc).devPanel().devSlot(2);
+            menu(mc).mouseClicked(at[0], at[1], 0);
+            menu(mc).mouseReleased(2, 2, 0);
+        });
+        onServer(10, p -> check("inventory: dragging outside the window throws it", count(p, Items.BONE) == 0, "has " + count(p, Items.BONE)));
+    }
+
+    /** Press on an inventory slot and let go on another, or on the filter's entries for -1. */
+    private static void drag(Minecraft mc, int from, int to) {
+        double[] start = menu(mc).devPanel().devSlot(from);
+        double[] end = to < 0 ? menu(mc).devPanel().devEntries() : menu(mc).devPanel().devSlot(to);
+        menu(mc).mouseClicked(start[0], start[1], 0);
+        menu(mc).mouseReleased(end[0], end[1], 0);
     }
 
     private static MagnetScreen menu(Minecraft mc) {

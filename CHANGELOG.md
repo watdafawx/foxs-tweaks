@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.168.1
+
+- Item Magnet: AE2 Overflow now works on its own. Before, it did nothing unless Send to AE2 was on too.
+- The inventory in the magnet and Magnetar filter screens now works like a normal one: move, split, swap and throw items.
+  Shift+click an item, or drag it onto the filter slots, to add it.
+
 ## 1.168.0
 
 - Magnetars can send drops to ME storage through a cable or linked Wireless Access Point. Choose ME per output rule and send overflow to the mounted inventory or leave it on the ground.
