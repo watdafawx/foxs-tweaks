@@ -43,6 +43,7 @@ keep feature detail out of this file.
 | Large Toolbox (copy of Create's Toolbox: 16 compartments, circle/rows views, lid animation, hotbar equip wheel) | `toolbox/`, `client/toolbox/`, `client/dev/LargeToolboxCheck` | [large-toolbox.md](docs/agents/large-toolbox.md) |
 | Tag bus editor (ExtendedAE Tag Storage/Export Bus) | `client/tagbus/`, `mixin/ExtendedAeTagBusScreenMixin`, `client/compat/TagBus*`, `client/WorkbenchUi` | [tag-bus-editor.md](docs/agents/tag-bus-editor.md) |
 | Tag Card (AE2 upgrade card: filter by tags, wheel on the filter slots) | `tagcard/`, `tag/`, `mixin/Ae2TagCard*`, `client/tagbus/TagCard*`, `client/dev/TagCardCheck` | [tag-card.md](docs/agents/tag-card.md) |
+| Logistics Networks: flow picture, node screen line | `lnet/`, `client/lnet/`, `client/dev/LnetCheck` | [logistics-networks.md](docs/agents/logistics-networks.md) |
 | Tag Pattern (one AE2 encoded pattern that stands for every item of a tag) | `tagpattern/`, `client/tagpattern/`, `mixin/TagPatternProvider*`, `client/dev/TagPatternCheck` | [tag-pattern.md](docs/agents/tag-pattern.md) |
 | Enchanting Infuser x Apothic Enchanting (infusion mode, stat sliders, JEI/EMI fill), Mekanism tools enchantable | `infuser/`, `compat/InfuserApoth*`, `client/infuser/`, `client/compat/Infuser*`, `mixin/Infuser*`, `mixin/MekanismEnchantable*`, `client/dev/InfuserCheck*` | [infuser-apothic.md](docs/agents/infuser-apothic.md) |
 
@@ -207,6 +208,8 @@ quality-of-life features sharing a jar, among them:
 
 37. **Tag Pattern** - `tagpattern/*`: an encoded AE2 pattern that providers read as one pattern per item of a tag. See
     [Tag Pattern](docs/agents/tag-pattern.md).
+
+38. **Logistics Networks UI** - `lnet/*`, `client/lnet/*`: the network as a left-to-right flow picture plus a line and a channel list on the node screen saying where each channel goes. See [Logistics Networks](docs/agents/logistics-networks.md).
 
 **Every parent mod is optional.** The mod must load and behave correctly with either, both, or
 neither installed. This is the single most important invariant in the codebase — see

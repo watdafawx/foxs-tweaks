@@ -104,6 +104,17 @@ public class FoxsTweaks {
             dev.watdafawx.foxstweaks.tagpattern.TagPatterns.init(modBus);
         }
 
+        // Fox's screens on top of Logistics Networks: what goes where. Its types stay behind this check.
+        if (ModList.get().isLoaded("logisticsnetworks")) {
+            dev.watdafawx.foxstweaks.lnet.LnetNetwork.init(modBus);
+
+            if (FMLEnvironment.dist.isClient())
+                dev.watdafawx.foxstweaks.client.lnet.LnetClient.install();
+
+            if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.lnetCheck"))
+                dev.watdafawx.foxstweaks.client.dev.LnetCheck.install();
+        }
+
         // ME Variant Crafter (AE2 block-variant autocrafting). Only loads AE2 classes when AE2 is installed.
         if (ModList.get().isLoaded("ae2"))
             dev.watdafawx.foxstweaks.ae2variant.Ae2VariantIntegration.init(modBus);

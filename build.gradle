@@ -793,6 +793,14 @@ neoForge {
             systemProperty 'foxstweaks.tagPatternCheck', 'true'
         }
 
+        // Dev-only check of Fox's screens for Logistics Networks (client/dev/LnetCheck). run-lnet/mods: that mod,
+        // Iris + Sodium. Writes foxstweaks-lnet-check.txt and quits.
+        lnetCheck {
+            client()
+            gameDirectory = file('run-lnet')
+            systemProperty 'foxstweaks.lnetCheck', 'true'
+        }
+
         tagBusCheck {
             client()
             gameDirectory = file('run-ae')
@@ -894,6 +902,12 @@ repositories {
         content { includeGroup "dev.architectury" }
     }
 
+    // CurseForge mirror, for Logistics Networks, which is not on Modrinth.
+    maven {
+        url "https://cursemaven.com"
+        content { includeGroup "curse.maven" }
+    }
+
     // Modrinth mirrors every mod hosted there as a Maven repo (group "maven.modrinth", artifact is
     // the slug, version is the Modrinth *version id*, not the version number). Relics and OctoLib
     // have no maven of their own, so this is the only way to resolve them without a manual jar.
@@ -964,6 +978,7 @@ dependencies {
     compileOnly "maven.modrinth:shatterbyte-lib:${octolib_version}" // OctoLib; "shatterbyte-lib" is its Modrinth slug.
     compileOnly "maven.modrinth:vics-point-blank:${pointblank_version}"
     compileOnly "maven.modrinth:ae2:${ae2_version}"
+    compileOnly "curse.maven:logisticsnetworks-1448257:${logisticsnetworks_file}"
     compileOnly "maven.modrinth:emi:${emi_version}"
     compileOnly "maven.modrinth:iris:${iris_version}"
     compileOnly "maven.modrinth:ars-nouveau:${ars_nouveau_version}"

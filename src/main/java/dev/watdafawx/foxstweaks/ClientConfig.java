@@ -140,6 +140,19 @@ public final class ClientConfig {
         BUILDER.pop();
     }
 
+    // ---- logisticsNetworks ----
+    static {
+        BUILDER.push("logisticsNetworks");
+    }
+
+    public static final ModConfigSpec.BooleanValue LNET_FOXS_UI = BUILDER
+            .comment("Fox's panel and network map on top of Logistics Networks' screens. The button beside those screens flips this.")
+            .define("lnetFoxsUi", true);
+
+    static {
+        BUILDER.pop();
+    }
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 
     private ClientConfig() {

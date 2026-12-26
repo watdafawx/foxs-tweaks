@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.161.0
+
+- Logistics Networks: "Flow", a picture of the whole network from left to right, with what each box sends drawn as a
+  coloured line. Nodes on the same kind of block, wired the same way, become one box ("8x Furnace"). Click a box to open
+  one of its nodes, right-click to name it.
+- Logistics Networks: one line above a node's screen says where the open channel goes. Point at another channel tab to
+  see where that one goes; click the far end to open that node.
+- Logistics Networks: a channel list beside the node screen, with each channel's name, direction, items, source and destination.
+  Click a row to switch to it, or its other end to open that node.
+- Logistics Networks: "Flow" opened from a node starts lit on that node's channel; pointing at a box lights its chain.
+- With JEI or EMI, their favourites stay visible above these, and their panels do not overlap them.
+- A button beside those screens turns all of it off. Needed on the server as well as the client.
+
 ## 1.160.1
 
 - Item Magnet: new "No pickup delay" switch (off by default), the clock on the end of "Instant pickup". The magnet takes items at once, thrown ones included;
