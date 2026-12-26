@@ -218,7 +218,7 @@ public final class MagnetNetwork {
 
             if (payload.remove())
                 zones.remove(z, player.getUUID(), player.hasPermissions(2));
-            else if (!zones.add(MagnetZones.Zone.of(player.getUUID(), player.level().dimension(), z.min(), z.max(), z.everyone())))
+            else if (!zones.add(MagnetZones.Zone.of(player.getUUID(), player.level().dimension(), z.min(), z.max(), z.everyone()).named(z.name())))
                 player.displayClientMessage(Component.translatable("foxstweaks.magnet.zones_full"), true);
 
             sendState(player, false, payload.held());

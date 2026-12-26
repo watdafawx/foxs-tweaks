@@ -1,10 +1,13 @@
 package dev.watdafawx.foxstweaks.client;
 
+import java.util.function.Consumer;
+
 import org.jetbrains.annotations.Nullable;
 
 import dev.watdafawx.foxstweaks.FoxsTweaks;
 import dev.watdafawx.foxstweaks.magnet.MagnetBlocker;
 import dev.watdafawx.foxstweaks.magnet.MagnetNetwork;
+import dev.watdafawx.foxstweaks.magnet.MagnetZones;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Vec3i;
@@ -21,7 +24,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
  * Sets a Magnet Blocker's area from two corners right-clicked in the world. The clicked blocks give width and depth; the
- * height stays as it was, stretched if the corners are further apart than that.
+ * height stays as it was, stretched if the corners are further apart than that. The magnet's zones are marked the same way.
  */
 @EventBusSubscriber(modid = FoxsTweaks.MODID, value = Dist.CLIENT)
 public final class MagnetBlockerPicker {
@@ -29,15 +32,51 @@ public final class MagnetBlockerPicker {
     private static final double AIM = 64;
 
     private static MagnetNetwork.MagnetBlockerState picking;
+    /** Set instead while a zone of the magnet is being marked. */
+    private static Consumer<MagnetZones.Zone> zone;
+    /** Corners clicked on the floor still make a zone that holds what lies and bounces there. */
+    private static final int ZONE_HEIGHT = 5;
     private static BlockPos first;
 
     private MagnetBlockerPicker() {
     }
 
     static void start(MagnetNetwork.MagnetBlockerState state) {
+        zone = null;
         picking = state;
         first = null;
         Minecraft.getInstance().setScreen(null);
+    }
+
+    /** Closes the screen; the zone between the next two corners goes to {@code done}. */
+    static void startZone(Consumer<MagnetZones.Zone> done) {
+        picking = null;
+        zone = done;
+        first = null;
+        Minecraft.getInstance().setScreen(null);
+    }
+
+    private static MagnetZones.Zone zoneBetween(BlockPos a, BlockPos b) {
+        int low = Math.min(a.getY(), b.getY()), high = Math.max(Math.max(a.getY(), b.getY()), low + ZONE_HEIGHT - 1);
+        var player = Minecraft.getInstance().player;
+        return MagnetZones.Zone.of(player.getUUID(), player.level().dimension(), a.atY(low), b.atY(high), false);
+    }
+
+    /** The zone as it would be if the second corner were clicked now, or null. */
+    static @Nullable MagnetZones.Zone zonePreview() {
+        Minecraft mc = Minecraft.getInstance();
+
+        if (zone == null || mc.player == null)
+            return null;
+
+        BlockPos aimed = aimed(mc);
+        return zoneBetween(first == null ? aimed : first, aimed);
+    }
+
+    private static void stop() {
+        picking = null;
+        zone = null;
+        first = null;
     }
 
     /** The area as it would be if the second corner were clicked now, or null. */
@@ -78,11 +117,20 @@ public final class MagnetBlockerPicker {
 
     /** Takes a corner; after the second the area is saved and the screen comes back. */
     public static void corner(BlockPos pos) {
-        if (picking == null)
+        if (picking == null && zone == null)
             return;
 
         if (first == null) {
             first = pos;
+            return;
+        }
+
+        if (zone != null) {
+            var done = zone;
+            var marked = zoneBetween(first, pos);
+            stop();
+            Minecraft.getInstance().player.displayClientMessage(Component.empty(), true);
+            done.accept(marked);
             return;
         }
 
@@ -98,19 +146,19 @@ public final class MagnetBlockerPicker {
         var reopen = new MagnetNetwork.MagnetBlockerState(true, next, picking.canEdit(), picking.maxRange());
         picking = null;
         mc.player.displayClientMessage(Component.empty(), true);
-        mc.setScreen(new MagnetBlockerScreen(reopen));
+        mc.setScreen(MagnetBlockerScreen.of(reopen));
     }
 
     @SubscribeEvent
     public static void onClick(InputEvent.InteractionKeyMappingTriggered event) {
-        if (picking == null || !(event.isUseItem() || event.isAttack()))
+        if (picking == null && zone == null || !(event.isUseItem() || event.isAttack()))
             return;
 
         event.setCanceled(true);
         event.setSwingHand(false);
 
         if (event.isAttack()) {
-            picking = null;
+            stop();
             Minecraft.getInstance().player.displayClientMessage(Component.empty(), true);
         } else if (event.getHand() == net.minecraft.world.InteractionHand.MAIN_HAND) {
             corner(aimed(Minecraft.getInstance()));
@@ -121,13 +169,13 @@ public final class MagnetBlockerPicker {
     public static void onTick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
 
-        if (picking != null && mc.player != null)
+        if ((picking != null || zone != null) && mc.player != null)
             mc.player.displayClientMessage(
                     Component.translatable("foxstweaks.magnet_blocker.pick." + (first == null ? "first" : "second")), true);
     }
 
     @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
-        picking = null;
+        stop();
     }
 }

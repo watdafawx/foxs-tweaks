@@ -30,13 +30,15 @@ public final class MagnetZones extends SavedData {
     public static final int MAX_PER_PLAYER = 32;
     public static final int MAX_SIZE = 512;
 
-    public record Zone(UUID owner, ResourceKey<Level> dimension, BlockPos min, BlockPos max, boolean everyone) {
+    public record Zone(UUID owner, ResourceKey<Level> dimension, BlockPos min, BlockPos max, boolean everyone, String name) {
+        public static final int NAME = 24;
         static final Codec<Zone> CODEC = RecordCodecBuilder.create(i -> i.group(
                 UUIDUtil.CODEC.fieldOf("owner").forGetter(Zone::owner),
                 ResourceKey.codec(Registries.DIMENSION).fieldOf("dimension").forGetter(Zone::dimension),
                 BlockPos.CODEC.fieldOf("min").forGetter(Zone::min),
                 BlockPos.CODEC.fieldOf("max").forGetter(Zone::max),
-                Codec.BOOL.fieldOf("everyone").forGetter(Zone::everyone)
+                Codec.BOOL.fieldOf("everyone").forGetter(Zone::everyone),
+                Codec.STRING.optionalFieldOf("name", "").forGetter(Zone::name)
         ).apply(i, Zone::new));
 
         public static final StreamCodec<RegistryFriendlyByteBuf, Zone> STREAM_CODEC = ByteBufCodecs.fromCodecWithRegistries(CODEC);
@@ -45,7 +47,24 @@ public final class MagnetZones extends SavedData {
             BlockPos min = BlockPos.min(a, b);
             BlockPos max = BlockPos.max(a, b);
             max = new BlockPos(Math.min(max.getX(), min.getX() + MAX_SIZE - 1), max.getY(), Math.min(max.getZ(), min.getZ() + MAX_SIZE - 1));
-            return new Zone(owner, dimension, min, max, everyone);
+            return new Zone(owner, dimension, min, max, everyone, "");
+        }
+
+        public Zone between(BlockPos min, BlockPos max) {
+            return new Zone(owner, dimension, min, max, everyone, name);
+        }
+
+        public Zone forEveryone(boolean everyone) {
+            return new Zone(owner, dimension, min, max, everyone, name);
+        }
+
+        public Zone named(String name) {
+            return new Zone(owner, dimension, min, max, everyone, name.length() > NAME ? name.substring(0, NAME) : name);
+        }
+
+        /** Width, height and depth, as "7x5x7". */
+        public String size() {
+            return (max.getX() - min.getX() + 1) + "x" + (max.getY() - min.getY() + 1) + "x" + (max.getZ() - min.getZ() + 1);
         }
 
         boolean covers(Level level, Vec3 pos, UUID player) {

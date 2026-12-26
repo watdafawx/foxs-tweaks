@@ -21,6 +21,7 @@ import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.item.ItemProperties;
+import net.minecraft.core.Direction;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.Vec3i;
 import net.minecraft.resources.ResourceLocation;
@@ -67,7 +68,7 @@ public final class MagnetClient {
 
     public static void receive(MagnetNetwork.MagnetBlockerState state) {
         if (state.open())
-            Minecraft.getInstance().setScreen(new MagnetBlockerScreen(state));
+            Minecraft.getInstance().setScreen(MagnetBlockerScreen.of(state));
     }
 
     @SubscribeEvent
@@ -97,9 +98,22 @@ public final class MagnetClient {
         // The area being set: in its screen, or by the two corners being marked.
         MagnetBlocker marking = MagnetBlockerPicker.preview();
         MagnetBlocker editing = marking != null ? marking
-                : mc.screen instanceof MagnetBlockerScreen screen ? screen.settings() : null;
+                : mc.screen instanceof MagnetBlockerScreen screen ? screen.settings()
+                : mc.screen instanceof MagnetarScreen screen ? screen.settings() : null;
 
-        if (!showOutlines && pinned.isEmpty() && editing == null)
+        // The zones too, while their tab is open or one is being marked.
+        MagnetZones.Zone marked = MagnetBlockerPicker.zonePreview();
+        List<MagnetZones.Zone> outlined = new ArrayList<>(showOutlines || mc.screen instanceof MagnetScreen magnet && magnet.showsZones()
+                ? zones : List.of());
+        // The one being made, shaped, or pointed at in the menu gets faces too.
+        MagnetZones.Zone picked = marked != null ? marked : ZoneAdjuster.zone() != null ? ZoneAdjuster.zone()
+                : mc.screen instanceof MagnetScreen magnet ? magnet.picked() : null;
+        if (picked != null && mc.level.dimension() == picked.dimension())
+            outlined.add(picked);
+        else
+            picked = null;
+
+        if (outlined.isEmpty() && pinned.isEmpty() && editing == null)
             return;
 
         Vec3 camera = event.getCamera().getPosition();
@@ -120,20 +134,27 @@ public final class MagnetClient {
         VertexConsumer faces = buffers.getBuffer(RenderType.debugQuads());
         for (MagnetBlocker d : fields)
             surface(d, (p, q, r, t) -> quad(pose, faces, d, p, q, r, t));
+        if (picked != null) {
+            // A little larger, so faces that touch the ground do not flicker.
+            AABB box = ZoneAdjuster.box(picked).inflate(0.01);
+            float green = picked.everyone() ? 0.65F : 0.9F, blue = picked.everyone() ? 0.3F : 1.0F, red = picked.everyone() ? 1.0F : 0.2F;
+            for (Direction side : Direction.values())
+                face(pose, faces, box, side, red, green, blue, ZoneAdjuster.zone() != null && side == ZoneAdjuster.side() ? 0.32F : 0.1F);
+        }
         buffers.endBatch(RenderType.debugQuads());
 
         VertexConsumer lines = buffers.getBuffer(RenderType.lines());
         for (MagnetBlocker d : fields)
             wire(pose, lines, d);
 
-        for (MagnetZones.Zone zone : showOutlines ? zones : List.<MagnetZones.Zone>of()) {
+        for (MagnetZones.Zone zone : outlined) {
             if (mc.level.dimension() != zone.dimension())
                 continue;
 
             LevelRenderer.renderLineBox(pose, lines,
                     zone.min().getX(), zone.min().getY(), zone.min().getZ(),
                     zone.max().getX() + 1, zone.max().getY() + 1, zone.max().getZ() + 1,
-                    1.0F, zone.everyone() ? 0.6F : 0.25F, 0.25F, 1.0F);
+                    zone.everyone() ? 1.0F : 0.2F, zone.everyone() ? 0.65F : 0.9F, zone.everyone() ? 0.3F : 1.0F, 1.0F);
         }
 
         pose.popPose();
@@ -209,6 +230,24 @@ public final class MagnetClient {
 
     private static float[] colour(MagnetBlocker d) {
         return d.active() ? new float[] {0.2F, 0.9F, 1.0F} : new float[] {0.6F, 0.6F, 0.6F};
+    }
+
+    private static void face(PoseStack pose, VertexConsumer faces, AABB b, Direction side, float red, float green, float blue, float alpha) {
+        double at = switch (side) {
+            case DOWN -> b.minY;
+            case UP -> b.maxY;
+            case NORTH -> b.minZ;
+            case SOUTH -> b.maxZ;
+            case WEST -> b.minX;
+            case EAST -> b.maxX;
+        };
+        Vec3[] corners = switch (side.getAxis()) {
+            case X -> new Vec3[] {new Vec3(at, b.minY, b.minZ), new Vec3(at, b.maxY, b.minZ), new Vec3(at, b.maxY, b.maxZ), new Vec3(at, b.minY, b.maxZ)};
+            case Y -> new Vec3[] {new Vec3(b.minX, at, b.minZ), new Vec3(b.maxX, at, b.minZ), new Vec3(b.maxX, at, b.maxZ), new Vec3(b.minX, at, b.maxZ)};
+            case Z -> new Vec3[] {new Vec3(b.minX, b.minY, at), new Vec3(b.maxX, b.minY, at), new Vec3(b.maxX, b.maxY, at), new Vec3(b.minX, b.maxY, at)};
+        };
+        for (Vec3 v : corners)
+            faces.addVertex(pose.last(), (float) v.x, (float) v.y, (float) v.z).setColor(red, green, blue, alpha);
     }
 
     private static void quad(PoseStack pose, VertexConsumer faces, MagnetBlocker d, Vec3... corners) {

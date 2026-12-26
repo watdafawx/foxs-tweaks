@@ -2,7 +2,7 @@ package dev.watdafawx.foxstweaks.client.compat;
 
 import java.util.List;
 
-import dev.watdafawx.foxstweaks.client.CollectorFilterScreen;
+import dev.watdafawx.foxstweaks.client.MagnetarScreen;
 import dev.watdafawx.foxstweaks.client.GhostFilters;
 import dev.watdafawx.foxstweaks.client.MagnetScreen;
 import dev.watdafawx.foxstweaks.client.tagbus.TagBusEditorScreen;
@@ -57,7 +57,7 @@ public final class TagBusJeiPlugin implements IModPlugin {
                 screen -> properties(screen, TagBusEditorScreen.class, screen.panelBounds()));
         registration.addGhostIngredientHandler(TagBusEditorScreen.class, new Ghost());
         registerFilters(registration, MagnetScreen.class);
-        registerFilters(registration, CollectorFilterScreen.class);
+        registerFilters(registration, MagnetarScreen.class);
 
         // The tag bus screens themselves, by name: their simple slots take drops too.
         if (ModList.get().isLoaded("extendedae"))

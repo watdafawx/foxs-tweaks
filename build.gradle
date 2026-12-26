@@ -165,6 +165,13 @@ neoForge {
             gameDirectory = file('run-magnet')
             systemProperty 'foxstweaks.magnetCheck', 'true'
         }
+        // Its screens only, none of what the magnet does: for work on the look.
+        magnetUiCheck {
+            client()
+            gameDirectory = file('run-magnet')
+            systemProperty 'foxstweaks.magnetCheck', 'true'
+            systemProperty 'foxstweaks.magnetPart', 'gui'
+        }
 
         // Dev-only check of the Effects ring, cards and inventory panel (client/dev/EffectsCheck). The same check in four
         // game dirs: alone, with JEI + Jeed + JourneyMap, with EMI + Jeed + FTB Chunks, with Xaero's Minimap.

@@ -16,7 +16,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.common.NeoForge;
-import dev.watdafawx.foxstweaks.client.CollectorFilterScreen;
+import dev.watdafawx.foxstweaks.client.MagnetarScreen;
 import dev.watdafawx.foxstweaks.client.GhostFilters;
 import dev.watdafawx.foxstweaks.client.MagnetScreen;
 import dev.watdafawx.foxstweaks.client.tagbus.TagBusEditorScreen;
@@ -157,7 +157,7 @@ public final class TagBusEmiPlugin implements EmiPlugin {
         registry.addDragDropHandler(TagBusEditorScreen.class, new Drop());
 
         registerFilters(registry, MagnetScreen.class);
-        registerFilters(registry, CollectorFilterScreen.class);
+        registerFilters(registry, MagnetarScreen.class);
 
         // The simple slots on the tag bus screens.
         if (ModList.get().isLoaded("extendedae"))

@@ -107,9 +107,11 @@ public final class MagnetCheck {
             curios.ifPresent(inv -> inv.setEquippedCurio("charm", 0, new ItemStack(FoxsTweaksItems.ITEM_MAGNET.get())));
         });
 
-        // MAGNET_PART=gui looks at the filter screens only, MAGNET_PART=game skips that: the two can run side by side.
+        // runMagnetUiCheck (or MAGNET_PART=gui) looks at the screens only, MAGNET_PART=game skips them: the two can run side by side.
         if ("gui".equals(PART)) {
             guiPart();
+            hudSteps();
+            tooltipShots();
             step(10, MagnetCheck::finish);
             NeoForge.EVENT_BUS.addListener(MagnetCheck::onTick);
             return;
@@ -272,7 +274,7 @@ public final class MagnetCheck {
                 home.offset(3, 0, 3), home.offset(6, 2, 6), true)));
         step(2, mc -> PacketDistributor.sendToServer(new MagnetNetwork.EditZone(false, false,
                 new MagnetZones.Zone(mc.player.getUUID(), mc.level.dimension(), mc.player.blockPosition().offset(10, 0, 0),
-                        mc.player.blockPosition().offset(14, 2, 4), false))));
+                        mc.player.blockPosition().offset(14, 2, 4), false, ""))));
         step(10, mc -> shot("magnet-5-zones"));
         step(5, mc -> {
             mc.setScreen(null);
@@ -669,11 +671,17 @@ public final class MagnetCheck {
         hover("tip-1-follow", "foxstweaks.magnet.follow", 0);
         step(3, mc -> clickNoDelay(mc));
         step(10, mc -> shot("tip-1b-no-delay-on"));
-        onServer(2, p -> check("the clock half of the split button switches no pickup delay on",
+        onServer(2, p -> check("the clock button switches no pickup delay on",
                 MagnetHandler.findEquipped(p).get(FoxsTweaksComponents.MAGNET.get()).flags().noDelay(), "still off"));
         step(3, mc -> clickNoDelay(mc));
         step(3, mc -> menu(mc).show(MagnetScreen.Tab.PICKUP));
         hover("tip-2-pickup-mode", "foxstweaks.magnet.pickup.black", 0);
+        step(3, mc -> mc.screen.mouseClicked(mouse(mc)[0], mouse(mc)[1], 0));
+        onServer(5, p -> check("a click on the black list makes it a white list",
+                MagnetHandler.findEquipped(p).get(FoxsTweaksComponents.MAGNET.get()).pickup().whitelist(), "still black"));
+        hover("tip-2b-pickup-whitelist", "foxstweaks.magnet.pickup.white", 0);
+        step(3, mc -> menu(mc).show(MagnetScreen.Tab.AE2));
+        hover("tip-2c-ae-switch", "foxstweaks.magnet.ae_on", 0);
         step(3, mc -> mc.setScreen(null));
         onServer(5, p -> MagnetNetwork.openMagnetBlocker(p, post));
         step(15, mc -> {
@@ -684,20 +692,20 @@ public final class MagnetCheck {
         hover("tip-4-mark", "foxstweaks.magnet_blocker.mark", 0);
     }
 
-    /** Rests the cursor on the button with that label, or on the n-th button that has only an icon, then takes a shot. */
-    /** Clicks the small right end of the "Instant pickup" split button, leaving the mouse on it. */
+    /** Clicks the no-pickup-delay switch, leaving the mouse on it. */
     private static void clickNoDelay(net.minecraft.client.Minecraft mc) {
         var tip = mc.screen.children().stream()
                 .filter(c -> c instanceof io.github.watdafawx.foxui.KitButton b && b.getMessage().getString()
                         .equals(net.minecraft.client.resources.language.I18n.get("foxstweaks.magnet.no_delay")) && b.getTooltip() != null)
                 .map(c -> (io.github.watdafawx.foxui.KitButton) c).findFirst();
-        check("split button: clock half found", tip.isPresent(), "none");
+        check("clock button found", tip.isPresent(), "none");
         tip.ifPresent(b -> {
             TagBusCheck.mouseTo(mc, b.getX() + 9, b.getY() + 9);
             mc.screen.mouseClicked(b.getX() + 9, b.getY() + 9, 0);
         });
     }
 
+    /** Rests the cursor on the button with that label, or on the n-th button that has only an icon, then takes a shot. */
     private static void hover(String shot, String labelKey, int icon) {
         step(5, mc -> {
             var buttons = mc.screen.children().stream()
@@ -711,6 +719,11 @@ public final class MagnetCheck {
             found.ifPresent(b -> TagBusCheck.mouseTo(mc, b.getX() + b.getWidth() * 0.6, b.getY() + b.getHeight() * 0.6));
         });
         step(10, mc -> shot(shot));
+    }
+
+    private static double[] mouse(Minecraft mc) {
+        double scale = mc.getWindow().getGuiScale();
+        return new double[] {mc.mouseHandler.xpos() / scale, mc.mouseHandler.ypos() / scale};
     }
 
     private static void hudSteps() {
@@ -750,7 +763,7 @@ public final class MagnetCheck {
         step(15, mc -> {
             menu(mc).show(MagnetScreen.Tab.GENERAL);
             shot("hud-menu-button");
-            press(mc, "Move HUD icon...");
+            press(mc, "HUD icon");
         });
         step(10, mc -> {
             check("hud: the editor opens", mc.screen instanceof MagnetHudScreen, "screen " + mc.screen);
@@ -978,48 +991,47 @@ public final class MagnetCheck {
         });
         onServer(20, p -> MagnetNetwork.openMagnetBlocker(p, bin.above()));
         step(15, mc -> {
-            check("collector: its screen opens", mc.screen instanceof MagnetBlockerScreen, "screen " + mc.screen);
+            check("collector: its screen opens", mc.screen instanceof dev.watdafawx.foxstweaks.client.MagnetarScreen, "screen " + mc.screen);
             shot("magnet-10-collector");
             dev.watdafawx.foxstweaks.client.kit.FoxKit.PREFS.saveThemeMode(io.github.watdafawx.foxui.GuiKitTheme.Mode.DARK);
-            if (mc.screen instanceof MagnetBlockerScreen screen)
-                screen.devSimple();
+            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.MagnetarScreen screen)
+                screen.devArea();
         });
         step(10, mc -> {
             shot("magnet-10b-collector-dark");
             dev.watdafawx.foxstweaks.client.kit.FoxKit.PREFS.saveThemeMode(io.github.watdafawx.foxui.GuiKitTheme.Mode.LIGHT);
-            if (mc.screen instanceof MagnetBlockerScreen screen) {
-                screen.devSimple();
-                screen.devFilters();
+            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.MagnetarScreen screen) {
+                screen.devCollect();
             }
         });
         step(5, mc -> {
-            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.CollectorFilterScreen screen)
+            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.MagnetarScreen screen)
                 screen.devClickInventory(0);
         });
         viewerDrag("magnet-10b-viewer", p -> collector(p).filter().rules());
         step(10, mc -> {
             shot("magnet-11-collector-filters");
-            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.CollectorFilterScreen screen)
+            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.MagnetarScreen screen)
                 screen.devDestroyTab();
         });
         step(10, mc -> {
             shot("magnet-11b-collector-destroy");
-            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.CollectorFilterScreen screen)
+            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.MagnetarScreen screen)
                 screen.devOutputTab(0, net.minecraft.core.Direction.EAST);
         });
         step(10, mc -> {
             shot("magnet-11c-collector-output");
-            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.CollectorFilterScreen screen)
+            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.MagnetarScreen screen)
                 screen.devAddOutput("@minecraft", net.minecraft.core.Direction.DOWN);
         });
         step(10, mc -> {
             shot("magnet-11d-output-mod-down");
-            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.CollectorFilterScreen screen)
+            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.MagnetarScreen screen)
                 screen.devOutputList();
         });
         step(10, mc -> {
             shot("magnet-11e-output-list");
-            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.CollectorFilterScreen screen)
+            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.MagnetarScreen screen)
                 screen.devOutputTab(-1, null);
         });
         step(10, mc -> shot("magnet-11f-output-me"));
@@ -1207,25 +1219,24 @@ public final class MagnetCheck {
         });
         onServer(10, p -> MagnetNetwork.openMagnetBlocker(p, bin.above()));
         step(15, mc -> {
-            if (mc.screen instanceof MagnetBlockerScreen screen)
-                screen.devSimple();
+            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.MagnetarScreen screen)
+                screen.devArea();
         });
         step(10, mc -> {
             shot("magnet-14-magnetar");
-            if (mc.screen instanceof MagnetBlockerScreen screen)
+            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.MagnetarScreen screen)
                 screen.devModes(true, false);
         });
         step(10, mc -> {
             shot("magnet-14b-magnetar-blocking");
-            if (mc.screen instanceof MagnetBlockerScreen screen) {
+            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.MagnetarScreen screen) {
                 screen.devModes(true, true);
-                screen.devAdvanced();
             }
         });
         step(10, mc -> {
             shot("magnet-14c-magnetar-more");
-            if (mc.screen instanceof MagnetBlockerScreen screen)
-                screen.devSimple();
+            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.MagnetarScreen screen)
+                screen.devArea();
             mc.setScreen(null);
         });
         onServer(5, p -> {
@@ -1301,7 +1312,7 @@ public final class MagnetCheck {
         menu(mc).mouseReleased(end[0], end[1], 0);
     }
 
-    private static final String PART = System.getenv("MAGNET_PART");
+    private static final String PART = System.getProperty("foxstweaks.magnetPart", System.getenv("MAGNET_PART"));
 
     private static void guiPart() {
         onServer(20, p -> {
@@ -1321,7 +1332,6 @@ public final class MagnetCheck {
         step(2, mc -> mc.setScreen(null));
         onServer(5, p -> p.teleportTo(p.serverLevel(), bin.getX() + 0.5, bin.getY() + 1, bin.getZ() + 4.5, 180, 25));
         onServer(20, p -> MagnetNetwork.openMagnetBlocker(p, bin.above()));
-        step(15, mc -> ((MagnetBlockerScreen) mc.screen).devFilters());
         collectorLayoutSteps();
     }
 
@@ -1350,6 +1360,7 @@ public final class MagnetCheck {
         });
         step(10, mc -> {
             mc.resizeDisplay();
+            TagBusCheck.mouseTo(mc, 1, 1);
             REPORT.add("INFO look " + look.name() + ": " + mc.screen.width + "x" + mc.screen.height);
         });
     }
@@ -1374,6 +1385,11 @@ public final class MagnetCheck {
                 step(4, mc -> fits("gui-" + look.name() + "-" + tab.name().toLowerCase(java.util.Locale.ROOT)));
             }
             step(2, mc -> {
+                menu(mc).show(MagnetScreen.Tab.ZONES);
+                menu(mc).devOpenZone(0);
+            });
+            step(4, mc -> fits("gui-" + look.name() + "-zone-selected"));
+            step(2, mc -> {
                 menu(mc).show(MagnetScreen.Tab.PICKUP);
                 menu(mc).devEditRule(0);
             });
@@ -1393,6 +1409,8 @@ public final class MagnetCheck {
             });
         }
 
+        zoneSteps();
+        step(2, mc -> menu(mc).show(MagnetScreen.Tab.PICKUP));
         step(2, mc -> {
             double[] at = menu(mc).devPanel().devEntry(MagnetSettings.MAX_ENTRIES - 1);
             menu(mc).mouseClicked(at[0], at[1], 1);
@@ -1422,6 +1440,8 @@ public final class MagnetCheck {
 
         for (Look look : LOOKS) {
             look(look);
+            step(2, mc -> filters(mc).devArea());
+            step(4, mc -> fits("collector-" + look.name() + "-area"));
             for (int tab = 0; tab < 3; tab++) {
                 int t = tab;
                 String name = "collector-" + look.name() + "-" + List.of("collect", "destroy", "output").get(tab);
@@ -1442,10 +1462,147 @@ public final class MagnetCheck {
 
         look(LOOKS.getFirst());
         onServer(5, p -> collector(p).setFilters(filter, voids, true, routing));
+        areaSteps();
     }
 
-    private static dev.watdafawx.foxstweaks.client.CollectorFilterScreen filters(Minecraft mc) {
-        return (dev.watdafawx.foxstweaks.client.CollectorFilterScreen) mc.screen;
+    private static List<MagnetZones.Zone> near(ServerPlayer p) {
+        return MagnetZones.get(p.server).visibleTo(p.getUUID()).stream()
+                .filter(z -> z.min().closerThan(p.blockPosition(), 200)).toList();
+    }
+
+    /** Zones: made around the player, named, resized, shaped in the world, for everyone, marked by corners, removed. */
+    private static void zoneSteps() {
+        step(2, mc -> {
+            menu(mc).show(MagnetScreen.Tab.ZONES);
+            mc.player.setYRot(0);
+            mc.player.setXRot(0);
+            click(mc, "foxstweaks.magnet.zone.around");
+        });
+        onServer(5, p -> check("zones: around me", near(p).size() == 1 && near(p).getFirst().size().equals("17x17x17"), near(p).toString()));
+        step(3, mc -> {
+            check("zones: its page opens", menu(mc).devZone() != null, "list");
+            shot("zone-page");
+            menu(mc).devNameZone("Mob farm");
+        });
+        onServer(5, p -> check("zones: a name is kept", near(p).size() == 1 && near(p).getFirst().name().equals("Mob farm"), near(p).toString()));
+        step(5, mc -> shot("zone-list"));
+        step(2, mc -> menu(mc).devOpenZone(0));
+        step(3, mc -> click(mc, "foxstweaks.magnet.zone.adjust"));
+        step(3, mc -> {
+            check("zones: shaping closes the menu", mc.screen == null, "screen " + mc.screen);
+            // Standing in it and looking south: that side goes out by 5, then the whole zone by 2.
+            dev.watdafawx.foxstweaks.client.ZoneAdjuster.pull(5, false);
+        });
+        step(5, mc -> {
+            shot("zone-adjust-inside");
+            dev.watdafawx.foxstweaks.client.ZoneAdjuster.pull(2, true);
+            dev.watdafawx.foxstweaks.client.ZoneAdjuster.finish(true);
+        });
+        step(3, mc -> check("zones: the menu comes back to the page", mc.screen instanceof MagnetScreen m && m.devZone() != null,
+                "screen " + mc.screen));
+        onServer(5, p -> {
+            var z = near(p).isEmpty() ? null : near(p).getFirst();
+            check("zones: the side looked at was pulled, then all of it moved", near(p).size() == 1 && z.size().equals("17x17x22")
+                    && z.min().getZ() == p.getBlockZ() - 6 && z.name().equals("Mob farm"), near(p).toString());
+        });
+        step(3, mc -> click(mc, "foxstweaks.magnet.zone.everyone"));
+        onServer(5, p -> check("zones: the head makes it stop everyone", near(p).size() == 1 && near(p).getFirst().everyone(), near(p).toString()));
+        step(3, mc -> click(mc, "foxstweaks.magnet.zone.remove"));
+        onServer(5, p -> check("zones: the bin removes it", near(p).isEmpty(), near(p).toString()));
+        step(3, mc -> click(mc, "foxstweaks.magnet.zone.mark"));
+        step(5, mc -> {
+            check("zones: marking closes the menu", mc.screen == null, "screen " + mc.screen);
+            MagnetBlockerPicker.corner(mc.player.blockPosition().offset(-3, -1, 6));
+            MagnetBlockerPicker.corner(mc.player.blockPosition().offset(3, -1, 11));
+        });
+        step(5, mc -> {
+            check("zones: the menu comes back with the marked zone open", mc.screen instanceof MagnetScreen m && m.devZone() != null,
+                    "screen " + mc.screen);
+            click(mc, "foxstweaks.magnet.zone.adjust");
+        });
+        step(5, mc -> shot("zone-adjust-outside"));
+        step(2, mc -> {
+            dev.watdafawx.foxstweaks.client.ZoneAdjuster.pull(3, false);
+            dev.watdafawx.foxstweaks.client.ZoneAdjuster.finish(false);
+        });
+        onServer(5, p -> {
+            check("zones: two corners make one, five high, and a cancelled change is dropped", near(p).size() == 1
+                    && near(p).getFirst().size().equals("7x5x6"), near(p).toString());
+            var zones = MagnetZones.get(p.server);
+            near(p).forEach(z -> zones.remove(z, p.getUUID(), true));
+        });
+    }
+
+    /** The Magnetar's Area tab does what the old blocker's two screens do: buttons, numbers, pictures, moving the window. */
+    private static void areaSteps() {
+        step(3, mc -> filters(mc).devArea());
+        for (String key : List.of("magnet_blocker.shape.box", "magnet_blocker.preset.small", "magnetar.magnets", "item_collector.enabled.on"))
+            step(3, mc -> click(mc, "foxstweaks." + key));
+        onServer(5, p -> {
+            MagnetBlocker d = collector(p).area();
+            check("magnetar: size, mode and power buttons reach the server", d != null && d.size().equals(new Vec3i(7, 5, 7)) && !d.enabled(),
+                    String.valueOf(d));
+        });
+        step(3, mc -> click(mc, "foxstweaks.item_collector.enabled.off"));
+        step(3, mc -> filters(mc).devSteppers());
+        onServer(5, p -> {
+            MagnetBlocker d = collector(p).area();
+            check("magnetar: numbers step, type and clamp", d.enabled() && d.size().getX() == 8 && d.size().getY() == 11
+                    && d.offset().getY() == 0, d.toString());
+        });
+        step(3, mc -> click(mc, "foxstweaks.magnet_blocker.preset.small"));
+        step(5, mc -> {
+            int[] w = filters(mc).panelBounds();
+            filters(mc).mouseClicked(w[0] + 100, w[1] + 4, 0);
+            filters(mc).mouseDragged(w[0] + 160, w[1] + 10, 0, 60, 6);
+            filters(mc).mouseReleased(w[0] + 160, w[1] + 10, 0);
+            check("magnetar: the window drags", filters(mc).panelBounds()[0] == w[0] + 60, filters(mc).panelBounds()[0] + " from " + w[0]);
+            filters(mc).mouseClicked(w[0] + 160, w[1] + 10, 1);
+            check("magnetar: right click puts it back", filters(mc).panelBounds()[0] == w[0], filters(mc).panelBounds()[0] + "");
+        });
+        step(10, mc -> shot("magnetar-area-end"));
+        step(3, mc -> click(mc, "foxstweaks.magnet.zone.adjust"));
+        step(5, mc -> {
+            check("magnetar: shaping closes the window", mc.screen == null, "screen " + mc.screen);
+            mc.player.setYRot(180);
+            mc.player.setXRot(0);
+        });
+        step(5, mc -> {
+            shot("magnetar-shape");
+            dev.watdafawx.foxstweaks.client.ZoneAdjuster.pull(3, false);
+            dev.watdafawx.foxstweaks.client.ZoneAdjuster.finish(true);
+        });
+        onServer(5, p -> {
+            MagnetBlocker d = collector(p).area();
+            check("magnetar: the side looked at was pulled", d.size().equals(new Vec3i(7, 5, 10)), d.size() + " " + d.offset());
+        });
+        step(3, mc -> check("magnetar: its window comes back after shaping",
+                mc.screen instanceof dev.watdafawx.foxstweaks.client.MagnetarScreen, "screen " + mc.screen));
+        step(3, mc -> click(mc, "foxstweaks.magnet_blocker.mark"));
+        step(5, mc -> {
+            check("magnetar: marking closes the window", mc.screen == null, "screen " + mc.screen);
+            MagnetBlockerPicker.corner(bin.above().offset(-3, -1, -2));
+            MagnetBlockerPicker.corner(bin.above().offset(5, -1, 4));
+        });
+        step(5, mc -> check("magnetar: the window comes back after marking",
+                mc.screen instanceof dev.watdafawx.foxstweaks.client.MagnetarScreen, "screen " + mc.screen));
+        if (PART != null) {
+            step(2, mc -> filters(mc).devCollect());
+            viewerDrag("magnetar-viewer", p -> collector(p).filter().rules());
+        }
+        step(2, mc -> mc.setScreen(null));
+    }
+
+    private static void click(Minecraft mc, String key) {
+        String label = net.minecraft.client.resources.language.I18n.get(key);
+        var found = mc.screen.children().stream().filter(c -> c instanceof io.github.watdafawx.foxui.KitButton b
+                && b.getMessage().getString().equals(label)).map(c -> (io.github.watdafawx.foxui.KitButton) c).findFirst();
+        check("button \"" + label + "\" is there", found.isPresent(), "none");
+        found.ifPresent(b -> mc.screen.mouseClicked(b.getX() + 9, b.getY() + 9, 0));
+    }
+
+    private static dev.watdafawx.foxstweaks.client.MagnetarScreen filters(Minecraft mc) {
+        return (dev.watdafawx.foxstweaks.client.MagnetarScreen) mc.screen;
     }
 
     /** Clicks the list's header, as a player would. */
@@ -1489,6 +1646,8 @@ public final class MagnetCheck {
                 areas.add(new int[] {a.getX(), a.getY(), a.getWidth(), a.getHeight()});
                 String label = a.getMessage().getString();
                 names.add(label.strip());
+                if (a instanceof io.github.watdafawx.foxui.KitButton && a.getTooltip() == null)
+                    wrong.add("no tooltip: " + label);
                 String kind = a.getClass().getSimpleName();
                 int room = switch (kind) {
                     case "KitButton" -> a.getWidth() - 6;

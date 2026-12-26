@@ -1,6 +1,5 @@
 package dev.watdafawx.foxstweaks.client;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -13,19 +12,19 @@ import dev.watdafawx.foxstweaks.magnet.MagnetSettings;
 import dev.watdafawx.foxstweaks.magnet.MagnetZones;
 import dev.watdafawx.foxstweaks.magnet.Rule;
 import io.github.watdafawx.foxui.GuiKitTheme;
-import io.github.watdafawx.foxui.KitButton;
-import io.github.watdafawx.foxui.KitCheckbox;
 import io.github.watdafawx.foxui.KitDisplayMenu;
 import io.github.watdafawx.foxui.KitEditBox;
+import io.github.watdafawx.foxui.KitIconButton;
 import io.github.watdafawx.foxui.KitScaleBinding;
 import io.github.watdafawx.foxui.KitScaled;
 import io.github.watdafawx.foxui.KitSlider;
-import io.github.watdafawx.foxui.KitToggleButton;
+import io.github.watdafawx.foxui.KitSprites;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -33,8 +32,6 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.HitResult;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
@@ -46,40 +43,38 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
     private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(FoxKit.PREFS, "magnet", 320, 240);
     static final int W = 176, MARGIN = 7;
     /** Every tab starts where a window this tall would, so the tab buttons stay put when the height changes. */
-    private static final int NOMINAL_H = 236;
+    private static final int NOMINAL_H = 186;
     /** Below the title and the tabs. */
     private static final int BODY = 44;
-    private static final int ZONE_ROWS = 5, ZONE_H = 20;
+    private static final int ZONE_ROWS = 6, ZONE_H = 20, ZONE_LIST = 43;
 
     public enum Tab {
         GENERAL, PICKUP, AE2, VOID, ZONES
     }
 
     private static Tab tab = Tab.GENERAL;
-    private static BlockPos cornerA, cornerB;
-    private static boolean everyone;
-    private static int radius = 8;
-
-    private record Icon(ItemStack stack, int x, int y) {
-    }
-
-    /** Room left at the start of a label for its icon. */
-    private static final String PAD = "    ";
-
-    private final List<Icon> icons = new ArrayList<>();
     private GuiKitTheme theme = FoxKit.PREFS.loadTheme();
     private final boolean held;
     private final int maxRange;
     private MagnetSettings settings;
     private int ae;
     private List<MagnetZones.Zone> zones;
-    private int zoneScroll;
     private final FilterPanel panel = new FilterPanel(this, this::theme, this::rebuildWidgets);
     private int left, top, h = NOMINAL_H;
-    /** Where the AE2 status line or the zone list starts. */
+    /** Shows the network's state, which arrives while the screen is open. */
+    private ItemButton aeSwitch;
+    /** Where the help line or the zone list starts. */
     private int textY;
-    /** The block looked at when the menu was opened, for the zone corners. */
-    private final BlockPos looked;
+    /** The zone whose page is open, null for the list. */
+    private MagnetZones.Zone zone;
+    /** Answers of the server to wait for before an open zone that is not listed counts as gone. */
+    private int awaited;
+    /** A name being typed, sent once the page or the screen is left. */
+    private String typedName;
+    private static int radius = 8;
+    private int zoneScroll;
+    private MagnetZones.Zone hovered;
+    private ItemButton around;
 
     public MagnetScreen(MagnetNetwork.State state) {
         super(Component.translatable("foxstweaks.magnet.title"));
@@ -88,16 +83,23 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
         settings = state.settings();
         ae = state.ae();
         zones = state.zones();
-
-        HitResult hit = net.minecraft.client.Minecraft.getInstance().hitResult;
-        looked = hit instanceof BlockHitResult block && hit.getType() == HitResult.Type.BLOCK ? block.getBlockPos() : null;
     }
 
     void update(MagnetNetwork.State state) {
         zones = state.zones();
         ae = state.ae();
 
-        // The list is as long as its zones.
+        if (aeSwitch != null)
+            aeSwitch.refresh();
+
+        awaited--;
+
+        if (zone != null && (awaited > 0 || zones.contains(zone)))
+            return;
+
+        // The list is as long as its zones; an open one that is gone leads back to it.
+        zone = null;
+        typedName = null;
         if (tab == Tab.ZONES && minecraft != null)
             rebuildWidgets();
     }
@@ -106,40 +108,32 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
     protected void init() {
         theme = FoxKit.PREFS.loadTheme();
         left = (width - W) / 2;
-        icons.clear();
+        aeSwitch = null;
 
         // The height first: the panel's follows from the room under what the tab puts above it. An open entry is a page of
         // its own, without the tab's switches.
         boolean entry = listTab() && panel.editing() >= 0;
-        int above = entry ? BODY : switch (tab) {
-            case GENERAL, ZONES -> BODY;
-            case PICKUP -> BODY + 21;
-            case AE2 -> BODY + 48;
-            case VOID -> BODY + 35;
-        };
+        panel.tools(tab == Tab.PICKUP ? 1 : tab == Tab.AE2 ? 3 : 2);
         int body = switch (tab) {
-            case GENERAL -> 178;
-            case ZONES -> 82 + Mth.clamp(zones.size(), 1, ZONE_ROWS) * ZONE_H;
-            case PICKUP -> plan(above, () -> settings.pickup().rules(),
+            case GENERAL -> 62;
+            case ZONES -> zone != null ? 100 : ZONE_LIST + Mth.clamp(zones.size(), 1, ZONE_ROWS) * ZONE_H;
+            case PICKUP -> plan(() -> settings.pickup().rules(),
                     r -> settings.withPickup(new MagnetSettings.Filter(settings.pickup().whitelist(), r)),
                     settings.pickup().whitelist() ? "amount.limit" : null);
-            case AE2 -> plan(above, () -> settings.ae().rules(),
+            case AE2 -> plan(() -> settings.ae().rules(),
                     r -> settings.withAe(new MagnetSettings.Filter(settings.ae().whitelist(), r)),
                     settings.ae().whitelist() ? "amount.stay" : null);
-            case VOID -> plan(above, () -> settings.voids(), r -> settings.withVoids(r), "amount.keep");
+            case VOID -> plan(() -> settings.voids(), r -> settings.withVoids(r), "amount.keep");
         };
-        h = above + body + MARGIN;
+        h = BODY + body + MARGIN;
         top = place(height, h);
 
         int x = left + MARGIN;
         ItemStack[] tabIcons = {new ItemStack(FoxsTweaksItems.ITEM_MAGNET.get()), new ItemStack(Items.HOPPER), aeIcon(),
                 new ItemStack(Items.LAVA_BUCKET), new ItemStack(MagnetBlocks.MAGNET_BLOCKER_ITEM.get())};
         for (Tab t : Tab.values()) {
-            KitButton button = addRenderableWidget(new ItemButton(this::theme, x + t.ordinal() * 33, top + 22, 30,
-                    tabIcons[t.ordinal()], name(t), () -> show(t)));
-            button.setSelected(t == tab);
-            button.setTooltip(Tooltip.create(Component.empty().append(name(t)).append("\n")
-                    .append(Component.translatable(key(t) + ".tip").withStyle(ChatFormatting.GRAY))));
+            addRenderableWidget(new ItemButton(this::theme, x + t.ordinal() * 33, top + 22, 30, ItemButton.item(tabIcons[t.ordinal()]),
+                    name(t), () -> show(t))).explain(() -> Component.translatable(key(t) + ".tip")).setSelected(t == tab);
         }
 
         KitDisplayMenu display = new KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, this::theme, mode -> {
@@ -156,19 +150,21 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
                 case PICKUP -> mode(x, y, "pickup", settings.pickup(), f -> settings.withPickup(f));
                 case AE2 -> {
                     mode(x, y, "ae", settings.ae(), f -> settings.withAe(f));
-                    tick(x, y + 20, 6, "ae_on");
-                    tick(x + 90, y + 20, 7, "ae_overflow");
-                    textY = y + 36;
+                    aeSwitch = flag(x + FilterPanel.TOOL, y, 6, "ae_on", ItemButton.item(aeIcon()).under(this::drawLink));
+                    aeSwitch.explain(() -> Component.empty().append(Component.translatable("foxstweaks.magnet.ae_on.tip")).append("\n")
+                            .append(Component.translatable("foxstweaks.magnet.ae.status" + ae).withStyle(LINK_TEXT[ae])).append(". ")
+                            .append(Component.translatable("foxstweaks.magnet.ae.status" + ae + ".tip")));
+                    flag(x + 2 * FilterPanel.TOOL, y, 7, "ae_overflow", ItemButton.Icon.OVERFLOW);
                 }
                 case VOID -> {
-                    tick(x, y, 8, "void_on");
-                    tick(x, y + 16, 9, "protect");
+                    flag(x, y, 8, "void_on", ItemButton.item(new ItemStack(Items.LAVA_BUCKET)));
+                    flag(x + FilterPanel.TOOL, y, 9, "protect", ItemButton.item(new ItemStack(Items.NAME_TAG)));
                 }
                 case ZONES -> initZones(x, y);
             }
 
         if (listTab())
-            panel.place(x, top + above);
+            panel.place(x, y);
     }
 
     /** The top of a window that tall: where the usual one starts, unless it would leave the screen at the bottom. */
@@ -184,11 +180,23 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
         return Component.translatable(key(t));
     }
 
+    /** Whether the zones are on show, here and in the world. */
+    boolean showsZones() {
+        return tab == Tab.ZONES;
+    }
+
+    /** The zone to show with faces in the world: the open one, the one under the mouse, or what the button would make. */
+    MagnetZones.Zone picked() {
+        return tab != Tab.ZONES ? null : zone != null ? zone : hovered != null ? hovered
+                : around != null && around.isHovered() ? aroundMe() : null;
+    }
+
     private GuiKitTheme theme() {
         return theme;
     }
 
     public void show(Tab next) {
+        leaveZone();
         tab = next;
         panel.close();
         rebuildWidgets();
@@ -204,106 +212,180 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
         return new ItemStack(cell == Items.AIR ? Items.ENDER_CHEST : cell);
     }
 
-    private void flag(int x, int y, int w, int bit, String key) {
-        Tips.tip(addRenderableWidget(new KitToggleButton(this::theme, x, y, w, 18,
-                Component.literal(PAD).append(Component.translatable("foxstweaks.magnet." + key)),
-                () -> settings.flags().get(bit),
-                b -> change(settings.withFlags(settings.flags().toggled(bit))))), "foxstweaks.magnet." + key);
+    /** The network's state as a dot in the corner of the AE2 switch: none, not linked, out of range, in range. */
+    private static final int[] LINK = {0xFF8A8A8A, 0xFFFF5555, 0xFFFFAA00, 0xFF55FF55};
+    private static final ChatFormatting[] LINK_TEXT = {ChatFormatting.GRAY, ChatFormatting.RED, ChatFormatting.GOLD, ChatFormatting.GREEN};
+
+    private void drawLink(GuiGraphics g, int x, int y, int color) {
+        g.fill(x - 1, y + 8, x + 4, y + 13, 0xFF1E1E28);
+        g.fill(x, y + 9, x + 3, y + 12, LINK[ae]);
     }
 
-    /** The same as a tick box, where two share a row. */
-    private void tick(int x, int y, int bit, String key) {
-        Tips.tip(addRenderableWidget(new KitCheckbox(this::theme, x, y, Component.translatable("foxstweaks.magnet." + key),
-                settings.flags().get(bit), on -> change(settings.withFlags(settings.flags().toggled(bit))))),
-                "foxstweaks.magnet." + key);
+    private ItemButton flag(int x, int y, int bit, String key, ItemButton.Art art) {
+        return addRenderableWidget(new ItemButton(this::theme, x, y, art, "foxstweaks.magnet." + key,
+                () -> change(settings.withFlags(settings.flags().toggled(bit))))).toggles(() -> settings.flags().get(bit));
     }
 
-    /** A square toggle that shows only an icon and is lit while on; its tooltip names it. */
-    private void iconFlag(int x, int y, int bit, String key, ItemStack icon) {
-        KitButton button = addRenderableWidget(new ItemButton(this::theme, x, y, 18, icon,
-                Component.translatable("foxstweaks.magnet." + key), () -> {
-                    change(settings.withFlags(settings.flags().toggled(bit)));
-                    rebuildWidgets();
-                }));
-        Tips.tip(button, "foxstweaks.magnet." + key).setSelected(settings.flags().get(bit));
-    }
-
+    /** White or black sheet of paper: only the list, or all but the list. */
     private void mode(int x, int y, String key, MagnetSettings.Filter filter,
             java.util.function.Function<MagnetSettings.Filter, MagnetSettings> apply) {
-        String label = "foxstweaks.magnet." + key + (filter.whitelist() ? ".white" : ".black");
-        Tips.tip(addRenderableWidget(new KitButton(this::theme, x, y, FilterPanel.WIDTH, 18, Component.translatable(label), b -> {
+        addRenderableWidget(listMode(this::theme, x, y, "foxstweaks.magnet." + key, filter.whitelist(), () -> {
             change(apply.apply(new MagnetSettings.Filter(!filter.whitelist(), filter.rules())));
             rebuildWidgets();
-        })), label);
+        }));
+    }
+
+    static ItemButton listMode(Supplier<GuiKitTheme> theme, int x, int y, String key, boolean white, Runnable flip) {
+        return new ItemButton(theme, x, y, white ? ItemButton.Icon.WHITELIST : ItemButton.Icon.BLACKLIST,
+                key + (white ? ".white" : ".black"), flip);
     }
 
     private void initGeneral(int x, int y) {
-        String[] keys = {"enabled", "instant", "follow", "xp", "sneak", "own"};
-        ItemStack[] art = {new ItemStack(Items.LEVER), new ItemStack(Items.ENDER_PEARL), new ItemStack(Items.CHEST),
-                new ItemStack(Items.EXPERIENCE_BOTTLE), new ItemStack(Items.LEATHER_BOOTS), new ItemStack(Items.DROPPER)};
-        for (int bit = 0; bit < keys.length; bit++) {
-            int rowY = y + bit * 20;
-            // Instant pickup is a split button: its right end is the no-pickup-delay switch.
-            flag(x, rowY, bit == 1 ? 142 : FilterPanel.WIDTH, bit, keys[bit]);
-            icons.add(new Icon(art[bit], x + 4, rowY));
+        flag(x, y, 0, "enabled", ItemButton.item(new ItemStack(FoxsTweaksItems.ITEM_MAGNET.get())));
+        String[] keys = {"instant", "no_delay", "follow", "xp", "sneak", "own"};
+        int[] bits = {1, 10, 2, 3, 4, 5};
+        Item[] art = {Items.ENDER_PEARL, Items.CLOCK, Items.CHEST, Items.EXPERIENCE_BOTTLE, Items.LEATHER_BOOTS, Items.DROPPER};
+        for (int i = 0; i < keys.length; i++)
+            flag(x + 22 + i * FilterPanel.TOOL, y, bits[i], keys[i], ItemButton.item(new ItemStack(art[i])));
+        addRenderableWidget(new ItemButton(this::theme, x + 144, y, ItemButton.Icon.HUD, "foxstweaks.magnet.hud.edit",
+                () -> minecraft.setScreen(new MagnetHudScreen(this))));
 
-            if (bit == 1)
-                iconFlag(x + 144, rowY, 10, "no_delay", new ItemStack(Items.CLOCK));
-        }
-
-        Tips.tip(addRenderableWidget(new KitSlider(this::theme, x, y + 120, FilterPanel.WIDTH, 18,
+        Tips.tip(addRenderableWidget(new KitSlider(this::theme, x, y + 21, FilterPanel.WIDTH, 18,
                 Component.translatable("foxstweaks.magnet.range").getString(), 1, maxRange,
                 Math.min(settings.range(), maxRange), "", 0xFF56B4E9, v -> change(settings.withRange(v)))), "foxstweaks.magnet.range");
-        button(x, y + 140, FilterPanel.WIDTH, "hud.edit", () -> minecraft.setScreen(new MagnetHudScreen(this)));
-        textY = y + 161;
+        textY = y + 43;
     }
 
-    private int plan(int above, Supplier<List<Rule>> rules, Function<List<Rule>, MagnetSettings> apply, String amount) {
-        return panel.plan(above, rules, r -> change(apply.apply(r)), amount, "foxstweaks.magnet.list_help");
+    private int plan(Supplier<List<Rule>> rules, Function<List<Rule>, MagnetSettings> apply, String amount) {
+        return panel.plan(BODY, rules, r -> change(apply.apply(r)), amount, "foxstweaks.magnet.list_help");
     }
 
-    /** Sets a corner; the button then says which block it is. */
-    private void corner(int x, int y, String key, String letter, BlockPos at, Runnable set) {
-        Component label = at == null ? Component.translatable("foxstweaks.magnet." + key)
-                : Component.literal(letter + ": " + at.getX() + " " + at.getY() + " " + at.getZ());
-        Tips.tip(addRenderableWidget(new KitButton(this::theme, x, y, 80, 18, label, b -> {
-            set.run();
-            rebuildWidgets();
-        })), "foxstweaks.magnet." + key);
+    private MagnetZones.Zone aroundMe() {
+        BlockPos at = minecraft.player.blockPosition();
+        return MagnetZones.Zone.of(minecraft.player.getUUID(), minecraft.level.dimension(), at.offset(-radius, -radius, -radius),
+                at.offset(radius, radius, radius), false);
+    }
+
+    /** Own zones in this dimension: the server puts what it is sent under the player's name, in the player's dimension. */
+    private boolean editable(MagnetZones.Zone z) {
+        return z.owner().equals(minecraft.player.getUUID()) && z.dimension() == minecraft.level.dimension();
+    }
+
+    private boolean removable(MagnetZones.Zone z) {
+        return z.owner().equals(minecraft.player.getUUID()) || minecraft.player.hasPermissions(2);
+    }
+
+    /** Swaps a zone for a changed one, or adds one, and keeps its page open. */
+    private void put(MagnetZones.Zone old, MagnetZones.Zone next) {
+        if (typedName != null)
+            next = next.named(typedName);
+        typedName = null;
+
+        if (next.equals(old))
+            return;
+
+        if (old != null)
+            PacketDistributor.sendToServer(new MagnetNetwork.EditZone(held, true, old));
+        PacketDistributor.sendToServer(new MagnetNetwork.EditZone(held, false, next));
+        zone = next;
+        awaited = old == null ? 1 : 2;
+    }
+
+    private void drop(MagnetZones.Zone z) {
+        typedName = null;
+        zone = null;
+        PacketDistributor.sendToServer(new MagnetNetwork.EditZone(held, true, z));
+    }
+
+    /** Back to the list, with what was typed kept. */
+    private void leaveZone() {
+        if (zone != null && typedName != null)
+            put(zone, zone);
+        zone = null;
+        typedName = null;
     }
 
     private void initZones(int x, int y) {
-        corner(x, y, "zone.a", "A", cornerA, () -> cornerA = here());
-        corner(x + 82, y, "zone.b", "B", cornerB, () -> cornerB = here());
-        button(x, y + 20, FilterPanel.WIDTH, "zone.add", () -> addZone(cornerA, cornerB)).active = cornerA != null && cornerB != null;
-        button(x, y + 40, 84, "zone.around", () -> {
-            BlockPos at = minecraft.player.blockPosition();
-            addZone(at.offset(-radius, -radius, -radius), at.offset(radius, radius, radius));
-        });
-        Tips.tip(addRenderableWidget(new KitSlider(this::theme, x + 86, y + 40, 76, 18,
+        around = null;
+        hovered = null;
+
+        if (zone != null) {
+            initZone(x, y);
+            return;
+        }
+
+        around = addRenderableWidget(new ItemButton(this::theme, x, y, ItemButton.Icon.AROUND, "foxstweaks.magnet.zone.around", () -> {
+            put(null, aroundMe());
+            rebuildWidgets();
+        }));
+        addRenderableWidget(new ItemButton(this::theme, x + 20, y, ItemButton.mono("mark"), "foxstweaks.magnet.zone.mark",
+                () -> MagnetBlockerPicker.startZone(made -> {
+                    put(null, made);
+                    minecraft.setScreen(this);
+                })));
+        outlines(x + 144, y);
+        Tips.tip(addRenderableWidget(new KitSlider(this::theme, x, y + 21, FilterPanel.WIDTH, 18,
                 Component.translatable("foxstweaks.magnet.zone.radius").getString(), 1, 64, radius, "", 0xFF56B4E9,
                 v -> radius = v)), "foxstweaks.magnet.zone.radius");
-        Tips.tip(addRenderableWidget(new KitCheckbox(this::theme, x, y + 61,
-                Component.translatable("foxstweaks.magnet.zone.everyone"), everyone, on -> everyone = on)),
-                "foxstweaks.magnet.zone.everyone");
-        Tips.tip(addRenderableWidget(new KitCheckbox(this::theme, x + 96, y + 61,
-                Component.translatable("foxstweaks.magnet.zone.show"), MagnetClient.showOutlines,
-                on -> MagnetClient.showOutlines = on)), "foxstweaks.magnet.zone.show");
-        textY = y + 82;
+        textY = y + ZONE_LIST;
     }
 
-    private KitButton button(int x, int y, int w, String key, Runnable action) {
-        return Tips.tip(addRenderableWidget(new KitButton(this::theme, x, y, w, 18, Component.translatable("foxstweaks.magnet." + key),
-                b -> action.run())), "foxstweaks.magnet." + key);
+    private void outlines(int x, int y) {
+        addRenderableWidget(new ItemButton(this::theme, x, y, ItemButton.Icon.OUTLINES, "foxstweaks.magnet.zone.show",
+                () -> MagnetClient.showOutlines = !MagnetClient.showOutlines)).toggles(() -> MagnetClient.showOutlines);
     }
 
-    private BlockPos here() {
-        return looked != null ? looked : minecraft.player.blockPosition();
-    }
+    /** One zone as a page of its own: name, shaping it in the world, whom it stops, exact numbers. */
+    private void initZone(int x, int y) {
+        boolean mine = editable(zone);
+        addRenderableWidget(new KitIconButton(this::theme, x, y, 18, KitSprites.Icon.ARROW_LEFT,
+                Component.translatable("foxstweaks.magnet.zone.back"), b -> {
+                    leaveZone();
+                    rebuildWidgets();
+                }));
 
-    private void addZone(BlockPos a, BlockPos b) {
-        var zone = new MagnetZones.Zone(minecraft.player.getUUID(), minecraft.level.dimension(), a, b, everyone);
-        PacketDistributor.sendToServer(new MagnetNetwork.EditZone(held, false, zone));
+        var name = new KitEditBox(this::theme, font, x + 20, y + 1, 122, 16, Component.translatable("foxstweaks.magnet.zone.name"))
+                .setPlaceholder(Component.translatable("foxstweaks.magnet.zone.name"));
+        name.setMaxLength(MagnetZones.Zone.NAME);
+        name.setValue(typedName != null ? typedName : zone.name());
+        name.setResponder(value -> typedName = value);
+        name.setEditable(mine);
+        addRenderableWidget(name);
+
+        addRenderableWidget(new ItemButton(this::theme, x + 144, y, ItemButton.Icon.TRASH, "foxstweaks.magnet.zone.remove", () -> {
+            drop(zone);
+            rebuildWidgets();
+        })).active = removable(zone);
+
+        int row = y + 21;
+        addRenderableWidget(new ItemButton(this::theme, x, row, ItemButton.Icon.SHAPE, "foxstweaks.magnet.zone.adjust",
+                () -> ZoneAdjuster.start(zone, shaped -> {
+                    if (shaped != null)
+                        put(zone, shaped);
+                    minecraft.setScreen(this);
+                }))).active = mine;
+        addRenderableWidget(new ItemButton(this::theme, x + 20, row, ItemButton.item(new ItemStack(Items.PLAYER_HEAD)),
+                "foxstweaks.magnet.zone.everyone", () -> put(zone, zone.forEveryone(!zone.everyone()))))
+                .toggles(() -> zone != null && zone.everyone()).active = mine;
+        outlines(x + 144, row);
+
+        textY = y + 42;
+        for (Direction.Axis axis : Direction.Axis.values()) {
+            int sx = x + 27 + axis.ordinal() * 45;
+            int most = axis.isHorizontal() ? MagnetZones.MAX_SIZE : 4096;
+            Direction up = Direction.get(Direction.AxisDirection.POSITIVE, axis);
+            Stepper size = new Stepper(this::theme, sx, textY + 10, 43, 1, most,
+                    () -> zone == null ? 0 : zone.max().get(axis) - zone.min().get(axis) + 1,
+                    v -> put(zone, zone.between(zone.min(), zone.max().relative(up, v - 1 - zone.max().get(axis) + zone.min().get(axis)))));
+            Stepper move = new Stepper(this::theme, sx, textY + 29, 43, -30_000_000, 30_000_000,
+                    () -> zone == null ? 0 : zone.min().get(axis), v -> {
+                        int by = v - zone.min().get(axis);
+                        put(zone, zone.between(zone.min().relative(up, by), zone.max().relative(up, by)));
+                    }).caption(axis.getName().toUpperCase(java.util.Locale.ROOT));
+            size.active = move.active = mine;
+            addRenderableWidget(size);
+            addRenderableWidget(move);
+        }
     }
 
     private static boolean listTab() {
@@ -314,7 +396,9 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
 
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        g.fill(0, 0, width, height, 0x68000000);
+        // The zones are outlined in the world while their tab is open.
+        if (tab != Tab.ZONES)
+            g.fill(0, 0, width, height, 0x68000000);
         theme.drawPanel(g, left, top, W, h);
         // The tabs are pictures, so the title names the open one.
         GuiKitTheme.drawClippedText(g, font, Component.empty().append(title).append(": ").append(name(tab)), left + MARGIN + 1,
@@ -330,63 +414,96 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
         super.render(g, mouseX, mouseY, partialTick);
         int x = left + MARGIN;
 
-        // Small item icons sitting in the space the labels leave at their left.
-        for (Icon icon : icons)
-            ItemButton.draw(g, icon.stack(), icon.x(), icon.y() + 3);
-
         if (tab == Tab.GENERAL) {
             g.drawWordWrap(font, Component.translatable("foxstweaks.magnet.tooltip.use"), x, textY, FilterPanel.WIDTH, theme.muted);
         } else if (tab == Tab.ZONES) {
             renderZones(g, x, mouseX, mouseY);
         } else {
-            if (tab == Tab.AE2 && panel.editing() < 0) {
-                GuiKitTheme.drawClippedText(g, font, Component.translatable("foxstweaks.magnet.ae.status" + ae), x,
-                        x + FilterPanel.WIDTH, textY, ae == 3 ? theme.accentGreen : theme.muted, false);
-
-                if (mouseX >= x && mouseX < x + FilterPanel.WIDTH && mouseY >= textY - 1 && mouseY < textY + 9)
-                    g.renderTooltip(font, font.split(Component.translatable("foxstweaks.magnet.ae.status" + ae + ".tip"), 170),
-                            mouseX, mouseY);
-            }
-
             panel.render(g, font, mouseX, mouseY);
         }
     }
 
-    /** The listed zone under the mouse, -1 for none. */
-    private int zoneAt(double mouseX, double mouseY) {
-        int row = Mth.floor((mouseY - textY) / ZONE_H);
-        return mouseX >= left + MARGIN && mouseX < left + W - MARGIN && row >= 0 && row < ZONE_ROWS && zoneScroll + row < zones.size()
-                ? zoneScroll + row : -1;
+    /** Nearest first, those of other dimensions last. */
+    private List<MagnetZones.Zone> sorted() {
+        return zones.stream().sorted(java.util.Comparator.comparingInt(z -> z.dimension() == minecraft.level.dimension() ? far(z)
+                : Integer.MAX_VALUE)).toList();
     }
 
-    /** Two lines a zone: its first corner and size (the tooltip has both corners), then the dimension and whom it stops. The cross takes it away. */
+    private static Component title(MagnetZones.Zone z) {
+        return z.name().isBlank() ? Component.translatable("foxstweaks.magnet.zone.unnamed", z.size()) : Component.literal(z.name());
+    }
+
+    /** How to get there: inside, or how far and which way from where the player looks; the dimension if it is another. */
+    private Component way(MagnetZones.Zone z) {
+        if (z.dimension() != minecraft.level.dimension())
+            return Component.literal(z.dimension().location().getPath());
+
+        int far = far(z);
+        if (far == 0)
+            return Component.translatable("foxstweaks.magnet.zone.inside");
+
+        double dx = (z.min().getX() + z.max().getX() + 1) / 2.0 - minecraft.player.getX();
+        double dz = (z.min().getZ() + z.max().getZ() + 1) / 2.0 - minecraft.player.getZ();
+        double turn = Math.toDegrees(Math.atan2(-dx, dz)) - minecraft.player.getYRot();
+        String arrow = "\u2191\u2197\u2192\u2198\u2193\u2199\u2190\u2196".substring(Math.floorMod(Math.round(turn / 45), 8)).substring(0, 1);
+        return Component.translatable("foxstweaks.magnet.zone.far", far, arrow);
+    }
+
     private void renderZones(GuiGraphics g, int x, int mouseX, int mouseY) {
         int right = x + FilterPanel.WIDTH;
-        theme.drawDivider(g, x, textY - 4, FilterPanel.WIDTH);
 
-        if (zones.isEmpty())
-            g.drawString(font, Component.translatable("foxstweaks.magnet.zone.none"), x, textY + 1, theme.muted, false);
-
-        zoneScroll = Mth.clamp(zoneScroll, 0, Math.max(0, zones.size() - ZONE_ROWS));
-
-        for (int i = 0; i < ZONE_ROWS && zoneScroll + i < zones.size(); i++) {
-            MagnetZones.Zone z = zones.get(zoneScroll + i);
-            int y = textY + 1 + i * ZONE_H;
-            GuiKitTheme.drawClippedText(g, font, size(z), x, right - 12, y, theme.text, false);
-            GuiKitTheme.drawClippedText(g, font, where(z), x, right - 12, y + 9, theme.muted, false);
-            g.drawString(font, "x", right - 7, y, theme.error, false);
+        if (zone != null) {
+            GuiKitTheme.drawClippedText(g, font, way(zone), x + 44, x + 140, textY - 16, theme.muted, false);
+            String[] names = {"width", "height", "depth"};
+            for (int i = 0; i < 3; i++) {
+                Component name = Component.translatable("foxstweaks.magnet_blocker." + names[i]);
+                g.drawString(font, name, x + 27 + i * 45 + (43 - font.width(name)) / 2, textY, theme.text, false);
+            }
+            g.drawString(font, Component.translatable("foxstweaks.magnet_blocker.size"), x, textY + 14, theme.text, false);
+            g.drawString(font, Component.translatable("foxstweaks.magnet_blocker.offset"), x, textY + 33, theme.text, false);
+            GuiKitTheme.drawClippedText(g, font, corners(zone), x, right, textY + 49, theme.muted, false);
+            return;
         }
 
-        int hovered = zoneAt(mouseX, mouseY);
-        if (hovered >= 0)
-            g.renderComponentTooltip(font, mouseX >= right - 12 ? List.of(Component.translatable("foxstweaks.magnet.zone.remove"))
-                    : List.of(corners(zones.get(hovered)), where(zones.get(hovered))), mouseX, mouseY);
+        Component count = Component.literal(zones.size() + " / " + MagnetZones.MAX_PER_PLAYER);
+        g.drawString(font, count, x + 92 - font.width(count) / 2, textY - ZONE_LIST + 5, theme.muted, false);
+
+        if (zones.isEmpty())
+            GuiKitTheme.drawClippedText(g, font, Component.translatable("foxstweaks.magnet.zone.none"), x, right, textY + 5, theme.muted, false);
+
+        List<MagnetZones.Zone> all = sorted();
+        zoneScroll = Mth.clamp(zoneScroll, 0, Math.max(0, all.size() - ZONE_ROWS));
+        hovered = zoneAt(all, mouseX, mouseY);
+
+        for (int i = 0; i < ZONE_ROWS && zoneScroll + i < all.size(); i++) {
+            MagnetZones.Zone z = all.get(zoneScroll + i);
+            int y = textY + i * ZONE_H;
+            theme.drawButtonBg(g, x, y, FilterPanel.WIDTH, ZONE_H - 2, true, z.equals(hovered), false);
+            int ink = z.equals(hovered) ? theme.btnHoverText : theme.btnText, press = theme.buttonTextYOffset(true, z.equals(hovered));
+            // The colour it has in the world.
+            g.fill(x + 3, y + 3 + press, x + 6, y + ZONE_H - 6 + press, z.everyone() ? 0xFFFFA64D : 0xFF33E6FF);
+            Component way = way(z);
+            GuiKitTheme.drawClippedText(g, font, title(z), x + 10, right - 8 - font.width(way), y + 5 + press, ink, false);
+            g.drawString(font, way, right - 4 - font.width(way), y + 5 + press, ink, false);
+        }
+
+        if (hovered != null)
+            g.renderComponentTooltip(font, List.of(title(hovered), corners(hovered), where(hovered),
+                    Component.translatable("foxstweaks.filter.entry_help").withStyle(ChatFormatting.DARK_GRAY)), mouseX, mouseY);
     }
 
-    private static Component size(MagnetZones.Zone z) {
-        return Component.literal(z.min().getX() + " " + z.min().getY() + " " + z.min().getZ() + ", "
-                + (z.max().getX() - z.min().getX() + 1) + "x" + (z.max().getY() - z.min().getY() + 1) + "x"
-                + (z.max().getZ() - z.min().getZ() + 1));
+    private MagnetZones.Zone zoneAt(List<MagnetZones.Zone> all, double mouseX, double mouseY) {
+        int row = Mth.floor((mouseY - textY) / ZONE_H);
+        return mouseX >= left + MARGIN && mouseX < left + W - MARGIN && row >= 0 && row < ZONE_ROWS && zoneScroll + row < all.size()
+                ? all.get(zoneScroll + row) : null;
+    }
+
+    /** Blocks from the player to the zone's nearest side, 0 inside. */
+    private int far(MagnetZones.Zone z) {
+        var at = minecraft.player.position();
+        double dx = Math.max(0, Math.max(z.min().getX() - at.x, at.x - z.max().getX() - 1));
+        double dz = Math.max(0, Math.max(z.min().getZ() - at.z, at.z - z.max().getZ() - 1));
+        return (int) Math.sqrt(dx * dx + dz * dz);
     }
 
     private static Component corners(MagnetZones.Zone z) {
@@ -408,8 +525,18 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
 
         if (listTab()) {
             return panel.clicked(mouseX, mouseY, button);
-        } else if (tab == Tab.ZONES && mouseX >= left + W - MARGIN - 12 && zoneAt(mouseX, mouseY) >= 0) {
-            PacketDistributor.sendToServer(new MagnetNetwork.EditZone(held, true, zones.get(zoneAt(mouseX, mouseY))));
+        } else if (tab == Tab.ZONES) {
+            // A number being typed is taken once it is left.
+            setFocused(null);
+            MagnetZones.Zone at = zone == null ? zoneAt(sorted(), mouseX, mouseY) : null;
+            if (at == null || button > 1)
+                return false;
+
+            if (button == 0)
+                zone = at;
+            else if (removable(at))
+                drop(at);
+            rebuildWidgets();
             return true;
         }
 
@@ -421,7 +548,7 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
         if (listTab()) {
             if (panel.scrolled(mouseX, mouseY, scrollY))
                 return true;
-        } else if (tab == Tab.ZONES) {
+        } else if (tab == Tab.ZONES && zone == null && textY <= mouseY) {
             zoneScroll -= (int) Math.signum(scrollY);
             return true;
         }
@@ -434,7 +561,7 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
         if (listTab() && panel.keyPressed(keyCode, scanCode))
             return true;
 
-        if (keyCode != 256 && !(getFocused() instanceof KitEditBox) && (FoxsTweaksKeys.MAGNET.matches(keyCode, scanCode)
+        if (keyCode != 256 && !(getFocused() instanceof KitEditBox) && !(getFocused() instanceof Stepper s && s.typing()) && (FoxsTweaksKeys.MAGNET.matches(keyCode, scanCode)
                 || minecraft.options.keyInventory.matches(keyCode, scanCode))) {
             onClose();
             return true;
@@ -450,6 +577,9 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
 
     @Override
     public void removed() {
+        // Kept for the way back from shaping it in the world.
+        if (zone != null && typedName != null)
+            put(zone, zone);
         panel.release();
     }
 
@@ -481,6 +611,24 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
 
     public void devClickInventory(int slot) {
         panel.clickInventory(slot);
+    }
+
+    public MagnetZones.Zone devZone() {
+        return zone;
+    }
+
+    /** Opens the page of the n-th listed zone, or the list again. */
+    public void devOpenZone(int index) {
+        leaveZone();
+        if (index >= 0)
+            zone = sorted().get(index);
+        rebuildWidgets();
+    }
+
+    public void devNameZone(String name) {
+        typedName = name;
+        leaveZone();
+        rebuildWidgets();
     }
 
     public FilterPanel devPanel() {

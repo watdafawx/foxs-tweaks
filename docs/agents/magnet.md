@@ -1,6 +1,6 @@
 # Item Magnet
 
-Scope: `magnet/*`, `client/Magnet{Client,Screen,Hud,HudScreen}`, `client/{CollectorFilterScreen,FilterPanel,ItemButton}`, `client/MagnetBlocker{Screen,Picker}`, `client/dev/MagnetCheck`. Split out of [AGENTS.md](../../AGENTS.md), which holds the
+Scope: `magnet/*`, `client/Magnet{Client,Screen,Hud,HudScreen}`, `client/{MagnetarScreen,AreaEditor,Stepper,FilterPanel,ItemButton,ZoneAdjuster}`, `client/MagnetBlocker{Screen,Picker}`, `client/dev/MagnetCheck`. Split out of [AGENTS.md](../../AGENTS.md), which holds the
 rules every change follows. Read that first.
 
 - **Item** `foxstweaks:item_magnet`, Curios `charm` slot (`data/curios/tags/item/charm.json`,
@@ -58,7 +58,7 @@ rules every change follows. Read that first.
   `foxstweaks.item_collector.*`). At `EntityJoinLevelEvent` a block or mob drop (pickup delay 10, no thrower) is
   inserted right away and the join cancelled, so it never exists; anything else is queued for the next tick, because
   `/give`'s leftover is made fake only after joining and a container spill (delay 0) must not refill a breaking chest. a sweep every 8 ticks (20 when full) catches
-  items that move in. Pickup delay is ignored except 32767 and `PreventRemoteMovement`. `CollectorFilterScreen` edits
+  items that move in. Pickup delay is ignored except 32767 and `PreventRemoteMovement`. `MagnetarScreen` edits
   the filter, destroy list and keep named/enchanted switch (`CollectorFilters` payload). The magnet on top looks at what it last took (block event).
 - **Filters** (`Rule`, shared by the magnet and collector; `client/FilterPanel` draws them): item, tag, mod or any,
   narrowed by name, enchanted, durability and exact components. `amount` means "stop at" in a whitelist, "keep in
@@ -72,10 +72,11 @@ rules every change follows. Read that first.
 - **Art:** `textures/item/magnet{,_off}.png`; the off model is picked by the `foxstweaks:off` item property.
 - **Check:** `build.bat runMagnetCheck` on rig (game dir `run-magnet/`: curios, ae2, guideme, iris + sodium; for the  booster card steps `aeinfinitybooster`; for the other-magnet
   steps also Simple Magnets + supermartijn642 core/config lib, Draconic Evolution + BrandonsCore + CodeChickenLib, Artifacts). Writes
-  `foxstweaks-magnet-check.txt`. `resourcepacks/AE2-darkmode-1.4.zip` for the dark shots. Set the environment variable `MAGNET_PART` to
-  `gui` (filter screens only) or `game` (the rest) to run half of it, e.g. side by side in two rig slots. An access point only connects on its back, so the test network is a shell around it.
+  `foxstweaks-magnet-check.txt`. `resourcepacks/AE2-darkmode-1.4.zip` for the dark shots. **For work on the look run
+  `build.bat runMagnetUiCheck`**: every screen, tab and tooltip, zones and the HUD editor, none of what the magnet does. The
+  environment variable `MAGNET_PART=game` makes `runMagnetCheck` skip the layout part; give two runs their own `-Slot`. An access point only connects on its back, so the test network is a shell around it.
 
-Output routing (`magnet/Routing`, Output tab of `CollectorFilterScreen`): each rule may carry a `side` (a neighbour of
+Output routing (`magnet/Routing`, Output tab of `MagnetarScreen`): each rule may carry a `side` (a neighbour of
 the collector); unmatched items use `rest`; empty = the mounted block. All matching rules are tried, highest
 `Rule.priority` first (list order between equals); what none can take stays on the ground.
 
@@ -88,14 +89,23 @@ keep their previous destinations. `me` selects ME for a rule or the rest, `fallb
 `StorageHelper.poweredInsert` accounts for energy and returns the accepted count. Only that count leaves the stack.
 `MagnetCheck` exercises both connections, link drops, mixed routing and overflow when storage refuses items.
 
-## Layout of the two filter screens
+## Layout of the magnet's and the Magnetar's window
 
-`MagnetScreen` and `CollectorFilterScreen` are 176 px wide like the inventory screen (`FilterPanel.WIDTH` 162 = nine slots, 7 px
-margins) and as tall as the tab needs, at most 240 so they fit the smallest GUI size. Keep new rows inside that: the tallest folded
-tabs are the Output tab and Zones. `init()` first picks what stands above the panel, then `panel.plan(offset, ...)` returns the
-panel's height, then `panel.place(x, y)` adds its widgets. The window's top is fixed for all tabs (`MagnetScreen.place`), so tab
-buttons do not move when the height changes.
+`MagnetScreen` and `MagnetarScreen` are 176 px wide like the inventory screen (`FilterPanel.WIDTH` 162 = nine slots, 7 px
+margins) and as tall as the tab needs, at most 236 so they fit the smallest GUI size. `init()` first works out the height, then
+places the window. Its top is the same for all tabs (`MagnetScreen.place`), so tab buttons do not move.
 
+- **Buttons are pictures** (`ItemButton`), as in Just Dire Things, LaserIO, Ender IO and the like: 18 px, name + state + explanation in the
+  tooltip (`fits` fails on a button without one). `toggles` = lit while on, red slash while off; `litWhile` = one of a choice. Pictures
+  are items, `ItemButton.Icon` (`textures/gui/filter_icons.png`, drawn by `tools/filter-icons/make.py`), `mono` (the white blocker icons)
+  or a `glyph`. Do not bring back wide text buttons.
+- **Tool buttons of a list** stand at the start of its header line: `panel.tools(count)`, `FilterPanel.TOOL` px apart.
+- **Magnetar:** one window; the Area tab holds everything (mode, presets, steppers, marking and shaping in the world) through `AreaEditor`, which the
+  old Magnet Blocker's screen shares. `MagnetBlockerScreen.of(state)` picks the screen. Centred, can be dragged.
+- **Zones:** a list (nearest first, arrow relative to where the player looks) and a page per zone. The server only adds and removes, so
+  a change is remove + add (`MagnetScreen#put`), only for own zones in the current dimension; `awaited` counts the answers.
+- **Areas are shaped in the world** (`ZoneAdjuster`, for zones and the Magnetar): look at a side, scroll. A zone map and the Magnetar's
+  drawings from above and from the side were dropped: a diagram says less than the box itself. Only the old blocker still has them.
 - **Filter grid:** one row of nine, unfolded to all `MAX_ENTRIES` by its header (`FilterPanel.unfolded`, kept while the game runs). Rows that do
   not fit are reached with the arrows in the header or the wheel (on an entry with an amount the wheel changes the amount). If fewer than
   `FEW_ROWS` rows fit above the inventory, the unfolded grid takes the inventory's place. The pattern is Logistics Networks'
@@ -107,6 +117,6 @@ buttons do not move when the height changes.
 
 ## JEI and EMI
 
-`MagnetScreen` and `CollectorFilterScreen` are plain screens, which both viewers skip unless registered: they implement
+`MagnetScreen` and `MagnetarScreen` are plain screens, which both viewers skip unless registered: they implement
 `client/GhostFilters`, and `client/compat/TagBusJeiPlugin` / `TagBusEmiPlugin` show the list beside them and drop items on the
 entry slots. The drag and typing steps in `MagnetCheck` run only with a JEI or EMI jar in `run-magnet/mods` (never both).

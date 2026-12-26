@@ -50,7 +50,7 @@ import net.minecraft.world.item.Items;
 public final class FilterPanel {
     public static final int WIDTH = 162;
     private static final int COLS = 9, ALL_ROWS = (MagnetSettings.MAX_ENTRIES + COLS - 1) / COLS;
-    private static final int HEADER = 15, TYPED = 21;
+    private static final int HEADER = 20, TYPED = 21;
     /** Main rows, vanilla's gap, hotbar. */
     private static final int HOTBAR = 58, INVENTORY = HOTBAR + 18;
     /** With less than this many rows of an unfolded grid in sight, the inventory gives up its place. */
@@ -78,6 +78,8 @@ public final class FilterPanel {
     /** The grid's top, how many of its rows are in sight and which is the first of them. */
     private int gridY, rows = 1, scroll;
     private boolean inventory = true;
+    /** Room the screen's own buttons take at the start of the header line. */
+    private int tools;
     private String help = "foxstweaks.magnet.list_help";
     private @Nullable KitCollapsibleHeader header;
     private @Nullable KitIconButton up, down;
@@ -116,6 +118,13 @@ public final class FilterPanel {
         rebuild.run();
     }
 
+    /** How many of the screen's {@link ItemButton}s stand at the start of the header line, {@link #TOOL} px apart. */
+    public void tools(int count) {
+        tools = count * TOOL;
+    }
+
+    static final int TOOL = ItemButton.SIZE + 2;
+
     /**
      * Takes the list to show and works out what fits {@code offset} below the window's top.
      *
@@ -139,7 +148,7 @@ public final class FilterPanel {
             rows = 1;
             inventory = false;
             scroll = editing / COLS;
-            return 18 + 3 + (amount == null ? 97 : 117);
+            return 18 + 3 + (amount == null ? 56 : 77);
         }
 
         // The window's bottom margin, and 2 px of world above and below it.
@@ -178,26 +187,26 @@ public final class FilterPanel {
     }
 
     private void initList() {
-        header = screen.addRenderableWidget(new KitCollapsibleHeader(theme, x, y, WIDTH, 14, Component.empty(), unfolded, open -> {
+        header = screen.addRenderableWidget(new KitCollapsibleHeader(theme, x + tools, y + 2, WIDTH - tools, 14, Component.empty(), unfolded, open -> {
             unfolded = open;
             scroll = 0;
             rebuild.run();
         }));
         header.setTooltip(Tooltip.create(Component.empty().append(Component.translatable(help)).append("\n")
                 .append(text(unfolded ? "fold" : "unfold", MagnetSettings.MAX_ENTRIES).copy().withStyle(ChatFormatting.GRAY))));
-        up = screen.addRenderableWidget(new KitIconButton(theme, x + WIDTH - 31, y - 1, 15, KitSprites.Icon.ARROW_UP,
+        up = screen.addRenderableWidget(new KitIconButton(theme, x + WIDTH - 31, y + 1, 15, KitSprites.Icon.ARROW_UP,
                 text("up"), b -> scroll(-1)));
-        down = screen.addRenderableWidget(new KitIconButton(theme, x + WIDTH - 15, y - 1, 15, KitSprites.Icon.ARROW_DOWN,
+        down = screen.addRenderableWidget(new KitIconButton(theme, x + WIDTH - 15, y + 1, 15, KitSprites.Icon.ARROW_DOWN,
                 text("down"), b -> scroll(1)));
         syncHeader();
 
         int fieldY = gridY + rows * 18 + 3;
-        typed = new KitEditBox(theme, Minecraft.getInstance().font, x, fieldY, WIDTH - 36, 16, text("add_hint"))
+        typed = new KitEditBox(theme, Minecraft.getInstance().font, x, fieldY, WIDTH - 20, 16, text("add_hint"))
                 .setPlaceholder(text("add_hint"));
         typed.setMaxLength(128);
         typed.setTooltip(Tooltip.create(text("add_hint.tip")));
         screen.addRenderableWidget(typed);
-        Tips.tip(button(x + WIDTH - 34, fieldY - 1, 34, text("add"), this::addTyped), "foxstweaks.filter.add");
+        tool(x + WIDTH - 18, fieldY - 1, ItemButton.glyph("+"), "add", this::addTyped);
     }
 
     /** The list can grow without the screen being laid out again, so the header follows it. */
@@ -210,13 +219,18 @@ public final class FilterPanel {
         up.visible = down.visible = arrows;
         up.active = scroll > 0;
         down.active = scroll < lastScroll();
-        header.setWidth(arrows ? WIDTH - 33 : WIDTH);
-        header.setMessage(rules.get().isEmpty() && !arrows ? text("empty")
-                : text("count", rules.get().size(), MagnetSettings.MAX_ENTRIES));
+        int room = WIDTH - tools - (arrows ? 33 : 0);
+        header.setWidth(room);
+        boolean hint = rules.get().isEmpty() && Minecraft.getInstance().font.width(text("empty")) <= room - 20;
+        header.setMessage(hint ? text("empty") : text("count", rules.get().size(), MagnetSettings.MAX_ENTRIES));
     }
 
     private KitButton button(int bx, int by, int w, Component label, Runnable press) {
         return screen.addRenderableWidget(new KitButton(theme, bx, by, w, 18, label, b -> press.run()));
+    }
+
+    private ItemButton tool(int bx, int by, ItemButton.Art art, String key, Runnable press) {
+        return screen.addRenderableWidget(new ItemButton(theme, bx, by, art, "foxstweaks.filter." + key, press));
     }
 
     private void initRule(Rule rule) {
@@ -234,66 +248,70 @@ public final class FilterPanel {
             rebuild.run();
         }));
         Tips.tip(back, "foxstweaks.filter.done");
-        Tips.tip(button(x + WIDTH - 48, row, 48, text("remove"), () -> {
+        tool(x + WIDTH - 18, row, ItemButton.Icon.TRASH, "remove", () -> {
             remove(index);
             rebuild.run();
-        }), "foxstweaks.filter.remove");
+        });
         row += 20;
 
-        var one = button(x, row, 32, text("by.item"), () -> update(rule.matching(Rule.By.ITEM, "")));
-        Tips.tip(one, "foxstweaks.filter.by.item");
+        // What it matches, with the signs its slot and the text field use.
+        var one = tool(x, row, sample.isEmpty() ? ItemButton.glyph("1") : ItemButton.item(sample), "by.item",
+                () -> update(rule.matching(Rule.By.ITEM, "")));
         one.active = !sample.isEmpty();
         one.setSelected(rule.by() == Rule.By.ITEM);
 
-        var tag = button(x + 34, row, 62,
-                tagged ? Component.literal("#" + ResourceLocation.parse(rule.value()).getPath()) : text("by.tag"), () -> {
-                    int step = Screen.hasShiftDown() ? tags.size() - 1 : 1;
-                    int at = tagged ? tags.indexOf(rule.value()) : -step;
-                    update(rule.matching(Rule.By.TAG, tags.get(Math.floorMod(at + step, tags.size()))));
-                });
+        var tag = tool(x + TOOL, row, ItemButton.glyph("#"), "by.tag", () -> {
+            int step = Screen.hasShiftDown() ? tags.size() - 1 : 1;
+            int at = tagged ? tags.indexOf(rule.value()) : -step;
+            update(rule.matching(Rule.By.TAG, tags.get(Math.floorMod(at + step, tags.size()))));
+        });
         tag.active = !tags.isEmpty();
         tag.setSelected(tagged);
-        if (!tags.isEmpty()) {
+        tag.explain(() -> {
+            if (tags.isEmpty())
+                return text("by.tag.none.tip");
+
             MutableComponent tip = Component.empty().append(text("by.tag.tip"));
             for (String t : tags)
                 tip.append(Component.literal("\n#" + t).withStyle(t.equals(rule.value()) ? ChatFormatting.AQUA : ChatFormatting.GRAY));
-            tag.setTooltip(Tooltip.create(tip));
-        } else {
-            Tips.tip(tag, "foxstweaks.filter.by.tag.none");
-        }
+            return tip;
+        });
 
-        var whole = button(x + 98, row, 31, text("by.mod"), () -> update(rule.matching(Rule.By.MOD, mod)));
-        Tips.tip(whole, "foxstweaks.filter.by.mod");
+        var whole = tool(x + 2 * TOOL, row, ItemButton.glyph("@"), "by.mod", () -> update(rule.matching(Rule.By.MOD, mod)));
         whole.active = !mod.isEmpty();
         whole.setSelected(rule.by() == Rule.By.MOD);
         if (!mod.isEmpty())
-            whole.setTooltip(Tooltip.create(text("by.mod.tip").copy().append(" @" + mod)));
+            whole.explain(() -> text("by.mod.tip").copy().append(" @" + mod));
 
-        var any = button(x + 131, row, 31, text("by.any"), () -> update(rule.matching(Rule.By.ANY, "")));
-        Tips.tip(any, "foxstweaks.filter.by.any").setSelected(rule.by() == Rule.By.ANY);
-        row += 20;
+        tool(x + 3 * TOOL, row, ItemButton.glyph("*"), "by.any", () -> update(rule.matching(Rule.By.ANY, "")))
+                .setSelected(rule.by() == Rule.By.ANY);
 
-        var enchanted = button(x, row, 80, text("enchanted." + rule.enchanted().ordinal()),
-                () -> update(rule.enchanted(Rule.Tri.values()[(rule.enchanted().ordinal() + 1) % 3])));
-        Tips.tip(enchanted, "foxstweaks.filter.enchanted").setSelected(rule.enchanted() != Rule.Tri.EITHER);
+        // What narrows it, apart at the right end; lit while it does.
+        int right = x + WIDTH + 2 - 3 * TOOL;
+        ItemButton.Art book = ItemButton.item(new ItemStack(Items.ENCHANTED_BOOK));
+        tool(right, row, rule.enchanted() == Rule.Tri.NO ? book.under(ItemButton.Icon.OFF) : book, "enchanted." + rule.enchanted().ordinal(),
+                () -> update(rule.enchanted(Rule.Tri.values()[(rule.enchanted().ordinal() + 1) % 3])))
+                .explain(() -> text("enchanted.tip")).setSelected(rule.enchanted() != Rule.Tri.EITHER);
 
-        var worn = button(x + 82, row, 80, rule.durability() > 0 ? text("durability.under", rule.durability())
-                : text(rule.durability() == Rule.UNUSED ? "durability.unused" : "durability.any"), () -> {
+        ItemButton.Art pick = ItemButton.item(new ItemStack(Items.IRON_PICKAXE));
+        Component wear = rule.durability() > 0 ? text("durability.below", rule.durability())
+                : text(rule.durability() == Rule.UNUSED ? "durability.unused" : "durability.any");
+        screen.addRenderableWidget(new ItemButton(theme, right + TOOL, row, ItemButton.SIZE, rule.durability() == 0 ? pick
+                : pick.under(ItemButton.corner(rule.durability() > 0 ? "<" + rule.durability() : "100")), wear, () -> {
                     int at = 0;
                     for (int i = 0; i < DURABILITY.length; i++)
                         if (DURABILITY[i] == rule.durability())
                             at = i;
                     update(rule.worn(DURABILITY[(at + 1) % DURABILITY.length]));
-                });
-        Tips.tip(worn, "foxstweaks.filter.durability").setSelected(rule.durability() != 0);
-        row += 20;
+                })).explain(() -> text("durability.tip")).setSelected(rule.durability() != 0);
 
         ItemStack held = carried(rule.item());
-        var exact = button(x, row, WIDTH, text(rule.data().isPresent() ? "data.exact" : "data.any"),
+        var exact = tool(right + 2 * TOOL, row, ItemButton.item(new ItemStack(Items.COMPARATOR)),
+                rule.data().isPresent() ? "data.exact" : "data.any",
                 () -> update(rule.exact(rule.data().isPresent() ? Optional.empty() : Optional.of(held.getComponentsPatch()))));
+        exact.explain(() -> text("data.tip"));
         exact.active = rule.data().isPresent() || !held.isEmpty();
         exact.setSelected(rule.data().isPresent());
-        exact.setTooltip(Tooltip.create(text("data.tip")));
         row += 20;
 
         var name = new KitEditBox(theme, Minecraft.getInstance().font, x, row, WIDTH, 16, text("name"))
@@ -494,10 +512,10 @@ public final class FilterPanel {
 
         if (editing >= 0 && editing < list.size()) {
             Rule rule = list.get(editing);
-            GuiKitTheme.drawClippedText(g, font, title(rule), x + 23, x + WIDTH - 52, gridY + 26, theme.get().text, false);
+            GuiKitTheme.drawClippedText(g, font, title(rule), x + 23, x + WIDTH - 22, gridY + 26, theme.get().text, false);
 
             if (amount != null) {
-                int line = gridY + 21 + 99 + 5;
+                int line = gridY + 21 + 59 + 5;
                 GuiKitTheme.drawClippedText(g, font, text(amount), x, x + WIDTH - 93, line, theme.get().text, false);
                 Component count = amount.equals(PRIORITY) ? Component.literal(Integer.toString(rule.priority()))
                         : rule.amount() == 0 ? text(amount + ".none") : Component.literal(Integer.toString(rule.amount()));
