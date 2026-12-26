@@ -362,6 +362,8 @@
   "foxstweaks.configuration.tagBusEditor": "Tag Bus Editor",
   "foxstweaks.configuration.superMachineCards": "ExtendedAE Cards in Super Machines",
   "foxstweaks.configuration.superMachineCardsSkip": "Cards Not Copied to Super Machines",
+  "foxstweaks.configuration.universalAccelerationCards": "Acceleration cards on every AE2 machine",
+  "foxstweaks.configuration.universalAccelerationCardsSkip": "Machines without extra acceleration cards",
   "foxstweaks.configuration.insaneAeBoostClasses": "InsaneAE Card Boosted Machines",
   "foxstweaks.tagbus.card.sub.card": "Tag Card",
   "foxstweaks.tagbus.card.unsaved.tip": "Done, Esc or Save writes your changes to the card. Revert goes back to what it had when the editor opened.",

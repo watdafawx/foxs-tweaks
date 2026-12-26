@@ -12,6 +12,7 @@ keep feature detail out of this file.
 
 | Feature | Main paths | Doc |
 |---|---|---|
+| AE2 upgrade cards (universal acceleration cards, ae2helpers import card) | `compat/AccelCards`, `compat/Ae2HelpersImports`, `mixin/Ae2HelpersCard*`, `mixin/Ae2ProviderCard*`, `mixin/InsaneAeBulk*`, `mixin/NeoEco*`, `dev/AccelCheck`, `client/dev/AccelGuiCheck` | [ae2-cards.md](docs/agents/ae2-cards.md) |
 | Apotheosis tooltip panel, enchant/affix toggles, rarity patches, gun damage | `client/AffixTooltipHandler`, `client/ToggleScreen`, `enchant/`, `apotheosis/`, `compat/Apothic*`, `client/compat/Apothic*` | [apotheosis.md](docs/agents/apotheosis.md) |
 | Relics research solver (auto-level: see item 1 below) | `relics/` | [relics.md](docs/agents/relics.md) |
 | Nearby-storage crafting (Point Blank printer, TACZ gunsmith, AE2) | `storage/`, `pointblank/`, `tacz/Workbench*`, `tacz/NearbyBacked*`, `mixin/PointBlank*`, `mixin/Printer*`, `mixin/GunSmithTable*` | [storage.md](docs/agents/storage.md) |

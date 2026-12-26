@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.165.0
+
+- Any AE2 machine that takes the Acceleration Card now takes InsaneAE's acceleration cards too, and they speed it up
+  (ECO Integrated Working Station included). Blocks also take AE2 Overclocked's capacity and super energy cards; the ECO
+  station also its overclock card. New settings `universalAccelerationCards` and `universalAccelerationCardsSkip`.
+- ae2helpers' import card: its slot now sits in the upgrade column instead of on top of it, and is gone from the ECO
+  Large station's pattern bus, where it did nothing. Results pushed in bulk by InsaneAE's Quantum CPU are imported.
+- Shift-clicking an upgrade card into a pattern provider installs it instead of dropping it in the return inventory.
+
 ## 1.164.0
 
 - The magnet's and the Magnetar's filter screens show JEI or EMI beside them, and items can be dragged from the list

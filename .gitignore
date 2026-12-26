@@ -8,6 +8,7 @@ build-log.txt
 *.log
 .vscode/
 run-server/
+run-accel*/
 run-lite/
 run-dh/
 run-dh-server/

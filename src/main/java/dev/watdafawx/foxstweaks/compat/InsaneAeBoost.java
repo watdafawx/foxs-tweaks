@@ -12,6 +12,14 @@ public final class InsaneAeBoost {
     private InsaneAeBoost() {
     }
 
+    /**
+     * True for a machine to burst: a listed one, or, with universal acceleration cards on, any that InsaneAE has no hook
+     * of its own on. {@code AccelCards} is only touched here, once InsaneAE (and so AE2 and Mixin) is running.
+     */
+    public static boolean boost(Class<?> type) {
+        return listed(type) || AccelCards.enabled() && !AccelCards.hasOwnSpeedHook(type);
+    }
+
     /** True when {@code type} or a parent class is in {@code insaneAeBoostClasses} (full or simple name). */
     public static boolean listed(Class<?> type) {
         List<? extends String> names = Config.SPEC.isLoaded()

@@ -50,6 +50,10 @@
     "GunSmithTableMenuMixin",
     "HniSimChamberMixin",
     "InsaneAeTickBoostMixin",
+    "InsaneAeBulkImportMixin",
+    "Ae2HelpersCardSlotMixin",
+    "Ae2ProviderCardQuickMoveMixin",
+    "NeoEcoOverclockMixin",
     "LevelBlockEntityTimeMixin",
     "LevelParticleSuppressMixin",
     "LevelRainShieldMixin",
@@ -77,6 +81,7 @@
   ],
   "client": [
     "AdAstraRadioEofMixin",
+    "Ae2HelpersCardTooltipMixin",
     "JeiTypedStackCacheAccessor",
     "MineColoniesRecipeStacksMixin",
     "ExtendedAeTagBusScreenMixin",

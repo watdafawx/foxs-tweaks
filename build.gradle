@@ -693,6 +693,24 @@ neoForge {
             gameDirectory = file('run-server')
         }
 
+        // Dev-only headless check of the universal acceleration cards, the ECO station and the InsaneAE bulk push fix
+        // (dev/AccelCheck). run-accel/mods: AE2, GuideME, Neo ECO AE (+ ldlib2), InsaneAE, AE2 Overclocked, AppFlux,
+        // ExtendedAE, Glodium, ExtendedAE Plus, ae2helpers, AdvancedAE, geckolib. Writes foxstweaks-accel-check.txt.
+        accelCheck {
+            server()
+            gameDirectory = file('run-accel')
+            systemProperty 'foxstweaks.accelCheck', 'true'
+            programArgument '--nogui'
+        }
+
+        // Dev-only GUI check of the merged ae2helpers card slot (client/dev/AccelGuiCheck), on rig. run-accel-gui/mods:
+        // run-accel's plus Iris + Sodium, with a shader pack. Writes foxstweaks-accel-gui-check.txt and quits.
+        accelGuiCheck {
+            client()
+            gameDirectory = file('run-accel-gui')
+            systemProperty 'foxstweaks.accelGuiCheck', 'true'
+        }
+
         // Dev-only check of the Distant Horizons refresh (client/dev/DhRefreshCheck). The client joins the
         // dedicated server on localhost:25599; put the DH jar in run-dh/mods only.
         dhRefreshServer {

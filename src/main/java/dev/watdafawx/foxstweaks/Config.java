@@ -873,6 +873,23 @@ public final class Config {
                             "ae2_overclocked:parallel_card_max", "ae2_overclocked:overclock_card"),
                     () -> "somemod:some_card", o -> o instanceof String);
 
+    public static final ModConfigSpec.BooleanValue UNIVERSAL_ACCEL_CARDS = BUILDER
+            .comment(
+                    "Any machine that takes AE2's Acceleration Card, from any addon, also takes InsaneAE's acceleration",
+                    "cards (blocks also AE2 Overclocked's capacity and super energy cards), and InsaneAE's cards speed it",
+                    "up by ticking it more than once per tick. Machines that do not run on the AE network tick take the",
+                    "cards but do not get faster. Server-side. Needs AE2. Takes effect on the next game start.")
+            .define("universalAccelerationCards", true);
+
+    public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> ACCEL_CARDS_SKIP = BUILDER
+            .comment(
+                    "Machines universalAccelerationCards leaves alone (item ids), e.g. one that misbehaves when ticked",
+                    "extra. Takes effect on the next game start. Default: the handheld Matter Cannon (not a machine) and the",
+                    "Vibration Chamber (a generator: extra ticks would burn its fuel that much faster).")
+            .defineListAllowEmpty("universalAccelerationCardsSkip",
+                    java.util.List.of("ae2:matter_cannon", "ae2:vibration_chamber"),
+                    () -> "somemod:some_machine", o -> o instanceof String);
+
     public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> INSANE_AE_BOOST_CLASSES = BUILDER
             .comment(
                     "Machines whose speed InsaneAE's acceleration cards should multiply by ticking them more than once",

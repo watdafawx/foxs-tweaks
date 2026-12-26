@@ -19,7 +19,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class InsaneAeTickBoostMixin {
     @Inject(method = "lookup(Ljava/lang/Class;)Z", at = @At("RETURN"), cancellable = true, require = 0)
     private static void foxstweaks$extraClasses(Class<?> type, CallbackInfoReturnable<Boolean> cir) {
-        if (!cir.getReturnValueZ() && InsaneAeBoost.listed(type)) {
+        if (!cir.getReturnValueZ() && InsaneAeBoost.boost(type)) {
             cir.setReturnValue(true);
         }
     }

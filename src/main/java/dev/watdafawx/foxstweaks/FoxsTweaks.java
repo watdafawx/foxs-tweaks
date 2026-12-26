@@ -157,6 +157,14 @@ public class FoxsTweaks {
         if (ModList.get().isLoaded("extendedae_plus"))
             dev.watdafawx.foxstweaks.compat.SuperMachineCards.init(modBus);
 
+        // Any machine that takes AE2's Acceleration Card takes InsaneAE's too. After SuperMachineCards.
+        if (ModList.get().isLoaded("ae2"))
+            dev.watdafawx.foxstweaks.compat.AccelCards.init(modBus);
+        if (!FMLEnvironment.production && Boolean.getBoolean("foxstweaks.accelCheck"))
+            dev.watdafawx.foxstweaks.dev.AccelCheck.install();
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.accelGuiCheck"))
+            dev.watdafawx.foxstweaks.client.dev.AccelGuiCheck.install();
+
         // Tag expression editor on ExtendedAE's tag buses. Client only; touches ExtendedAE only through the screen mixin.
         if (FMLEnvironment.dist.isClient() && ModList.get().isLoaded("extendedae"))
             dev.watdafawx.foxstweaks.client.tagbus.TagBusClient.init();
