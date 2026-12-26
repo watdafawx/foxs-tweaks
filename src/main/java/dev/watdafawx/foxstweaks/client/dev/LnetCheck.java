@@ -22,6 +22,7 @@ import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.AccessibilityOnboardingScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
@@ -132,8 +133,11 @@ public final class LnetCheck {
         } else if (t == 400) {
             check("a node opens from the picture", mc.screen instanceof NodeEditorScreen, String.valueOf(mc.screen));
             move(mc, 4, 4);
-        } else if (t == 420)
+        } else if (t == 420) {
+            // Map button, toggle and channel list.
+            fits(mc, "small node screen", 3);
             shot(mc, "a4-node-line");
+        }
         else if (t == 425)
             mc.player.closeContainer();
         // ---- scaled up
@@ -194,8 +198,10 @@ public final class LnetCheck {
         }
         else if (t == 980)
             move(mc, 4, 4);
-        else if (t == 1000)
+        else if (t == 1000) {
+            fits(mc, "busy node screen", 3);
             shot(mc, "d1-busy-node");
+        }
         // ---- pointing at another tab previews it
         else if (t == 1010) {
             var screen = (AbstractContainerScreen<?>) mc.screen;
@@ -265,10 +271,49 @@ public final class LnetCheck {
             check("with a Flow button beside it", mc.screen instanceof AbstractContainerScreen<?>
                     && LnetClient.devMapButton(mc.screen) != null, String.valueOf(mc.screen));
             move(mc, 4, 4);
-        } else if (t == 1330)
+        } else if (t == 1330) {
+            fits(mc, "computer screen", 2);
             shot(mc, "e5-computer");
+        }
         else if (t == 1340)
             finish(mc);
+    }
+
+    /** Fox's widgets are all there, inside the screen, and on neither each other nor the mod's window. */
+    private static void fits(Minecraft mc, String where, int expected) {
+        var screen = (AbstractContainerScreen<?>) mc.screen;
+        var areas = LnetClient.covered(screen);
+        var window = new Rect2i(screen.getGuiLeft(), screen.getGuiTop(), screen.getXSize(), screen.getYSize());
+        List<String> wrong = new ArrayList<>();
+
+        if (areas.size() != expected)
+            wrong.add(areas.size() + " widgets, expected " + expected);
+
+        for (int i = 0; i < areas.size(); i++) {
+            var a = areas.get(i);
+
+            if (a.getWidth() <= 0 || a.getHeight() <= 0 || a.getX() < 0 || a.getY() < 0
+                    || a.getX() + a.getWidth() > screen.width || a.getY() + a.getHeight() > screen.height)
+                wrong.add("off screen: " + text(a) + " in " + screen.width + "x" + screen.height);
+
+            if (overlap(a, window))
+                wrong.add("on the mod's window: " + text(a) + " over " + text(window));
+
+            for (int j = i + 1; j < areas.size(); j++)
+                if (overlap(a, areas.get(j)))
+                    wrong.add("overlap: " + text(a) + " and " + text(areas.get(j)));
+        }
+
+        check("Fox's widgets fit the " + where, wrong.isEmpty(), String.join("; ", wrong));
+    }
+
+    private static boolean overlap(Rect2i a, Rect2i b) {
+        return a.getX() < b.getX() + b.getWidth() && b.getX() < a.getX() + a.getWidth()
+                && a.getY() < b.getY() + b.getHeight() && b.getY() < a.getY() + a.getHeight();
+    }
+
+    private static String text(Rect2i r) {
+        return "[" + r.getX() + "," + r.getY() + " " + r.getWidth() + "x" + r.getHeight() + "]";
     }
 
     private static void busy(ServerLevel level, ServerPlayer player, LogisticsNodeEntity node) {

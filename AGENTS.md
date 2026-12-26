@@ -349,6 +349,8 @@ runs, other machines or subagents. Whoever edits it runs
 - New in-game checks copy the pattern in `.claude/skills/neoforge-ingame-selftest/SKILL.md` (dev-only
   class behind a system property, own `run-*/` dir, PASS/FAIL text report, screenshots, quits at the
   end) and get their own run config + section here.
+- In-game GUI checks assert that our widgets are on screen and overlap neither each other nor the host window
+  (`LnetCheck#fits`), and you look at the screenshots before saying done: a PASS report alone is not enough.
 
 ### Delegation
 
