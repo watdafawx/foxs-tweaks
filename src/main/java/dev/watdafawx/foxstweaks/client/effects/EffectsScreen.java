@@ -51,7 +51,8 @@ public class EffectsScreen extends Screen {
         add(new KitButton(() -> theme, x + half + 4, top + 90, half, 18, text("resetpanel"), b -> EffectsPanel.reset()), "resetpanel");
 
         forget(x, half, "unpin", ClientConfig.EFFECTS_PINNED);
-        forget(x + half + 4, half, "unhide", ClientConfig.EFFECTS_HIDDEN);
+        add(new KitButton(() -> theme, x + half + 4, top + 112, half, 18, text("filters"),
+                b -> minecraft.setScreen(new EffectsFilterScreen(this))), "filters");
 
         addRenderableWidget(new KitButton(() -> theme, x, top + 138, w, 18, text("done"), b -> onClose()));
     }

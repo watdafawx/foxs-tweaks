@@ -307,6 +307,29 @@ public final class EffectsCheck {
             check("pins and hides are in the config file", file().contains(KEPT_AT(0)) && file().contains(KEPT_AT(1)), "");
             shot("inventory-marks");
         });
+        add(2, () -> {
+            var hud = dev.watdafawx.foxstweaks.client.effects.EffectFilter.HUD;
+            var side = dev.watdafawx.foxstweaks.client.effects.EffectFilter.PANEL;
+            var never = dev.watdafawx.foxstweaks.client.effects.EffectFilter.Mode.NEVER;
+            side.set(KEPT_AT(2), never);
+            check("an inventory filter leaves the HUD alone", EffectsClient.kept(false).size() == 7 && EffectsClient.kept(true).size() == 7
+                    && ids(EffectsClient.kept(true)).contains(KEPT_AT(2)), ids(EffectsClient.kept(false)));
+            hud.set(SPEED, never);
+            check("a HUD filter leaves the inventory alone", !ids(EffectsClient.countdowns(true)).contains(SPEED)
+                    && ids(EffectsClient.countdowns(false)).contains(SPEED), ids(EffectsClient.countdowns(true)));
+            dev.watdafawx.foxstweaks.client.effects.EffectFilter.showAll = true;
+            check("show everything lifts both", EffectsClient.kept(true).size() == 8 && EffectsClient.kept(false).size() == 8
+                    && ids(EffectsClient.countdowns(true)).contains(SPEED), "");
+            dev.watdafawx.foxstweaks.client.effects.EffectFilter.showAll = false;
+            var mc = Minecraft.getInstance();
+            mc.setScreen(new dev.watdafawx.foxstweaks.client.effects.EffectsFilterScreen(mc.screen));
+        });
+        add(6, () -> {
+            shot("filters");
+            dev.watdafawx.foxstweaks.client.effects.EffectFilter.PANEL.set(KEPT_AT(2), dev.watdafawx.foxstweaks.client.effects.EffectFilter.Mode.SHOW);
+            dev.watdafawx.foxstweaks.client.effects.EffectFilter.HUD.set(SPEED, dev.watdafawx.foxstweaks.client.effects.EffectFilter.Mode.SHOW);
+            Minecraft.getInstance().screen.onClose();
+        });
 
         if (mods.isLoaded("jeed"))
             add(1, () -> {
@@ -818,6 +841,9 @@ public final class EffectsCheck {
         ClientConfig.EFFECTS_PANEL_HEIGHT.set(0);
         ClientConfig.EFFECTS_PINNED.set(List.of());
         ClientConfig.EFFECTS_HIDDEN.set(List.of());
+        ClientConfig.EFFECTS_HUD_NEVER.set(List.of());
+        ClientConfig.EFFECTS_PANEL_HIDDEN.set(List.of());
+        ClientConfig.EFFECTS_PANEL_NEVER.set(List.of());
     }
 
     private static void add(int wait, Runnable run) {

@@ -130,6 +130,13 @@ public class FoxsTweaksKeys {
             InputConstants.UNKNOWN.getValue(),
             CATEGORY);
 
+    /** Shows every filtered effect, on the HUD and in inventories, until pressed again. Unbound by default. */
+    public static final KeyMapping EFFECTS_SHOW_ALL = new KeyMapping(
+            "key." + FoxsTweaks.MODID + ".effects_show_all",
+            InputConstants.Type.KEYSYM,
+            InputConstants.UNKNOWN.getValue(),
+            CATEGORY);
+
     @SubscribeEvent
     public static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
         event.register(OPEN_DATA_WORKBENCH);
@@ -147,6 +154,7 @@ public class FoxsTweaksKeys {
         event.register(MOVE_PERF_OVERLAY);
         event.register(TERRAFORM_UNDO);
         event.register(MAGNET);
+        event.register(EFFECTS_SHOW_ALL);
     }
 
     /**

@@ -138,7 +138,7 @@ public final class EffectsPanel {
     /** Whether the panel is up: an inventory is open and there is something to list. */
     public static boolean shown(Screen screen) {
         return screen instanceof EffectRenderingInventoryScreen<?> && EffectsClient.on() && Minecraft.getInstance().player != null
-                && !(EffectsClient.kept(false).isEmpty() && EffectsClient.countdowns(false).isEmpty());
+                && EffectsClient.any();
     }
 
     /** The panel's rectangle, for item lists to stay clear of; null when it is not up. */
@@ -324,7 +324,7 @@ public final class EffectsPanel {
             // Held relative to the panel, or the icons would trail behind it while it is dragged.
             int[] p = motion.glide(c.entry.id, c.x - at.x, c.y - at.y, c.x - at.x);
             int x = at.x + p[0], y = at.y + p[1] - scroll;
-            float alpha = EffectsClient.hidden(c.entry) ? 0.4F : 1;
+            float alpha = EffectsClient.onHudMode(c.entry) == EffectFilter.Mode.SHOW ? 1 : 0.4F;
 
             if (c.card)
                 look.row(g, c.entry, x, y, c.w, c.entry == hovered, alpha, screen);
@@ -368,7 +368,7 @@ public final class EffectsPanel {
         KitSprites.drawIcon(g, theme, KitSprites.Icon.COG, gearX(at) - 1, at.y + 1, lit ? theme.btnHoverText : theme.btnText);
     }
 
-    /** A cyan corner for pinned, a red stroke for hidden. */
+    /** A cyan corner for pinned; a stroke for off the HUD, amber until it runs out and red for never. */
     private static void marks(GuiGraphics g, Entry e, int x, int y, int h) {
         g.pose().pushPose();
         g.pose().translate(0, 0, 2);
@@ -377,9 +377,12 @@ public final class EffectsPanel {
             g.fill(x, y, x + 6, y + 6, EffectsDraw.BLACK);
             g.fill(x + 1, y + 1, x + 5, y + 5, EffectsDraw.PIN);
         }
-        else if (EffectsClient.hidden(e))
+        else if (EffectsClient.onHudMode(e) != EffectFilter.Mode.SHOW) {
+            int colour = EffectsClient.onHudMode(e) == EffectFilter.Mode.NEVER ? EffectsDraw.HARM : 0xFFFFB347;
+
             for (int i = 0; i < h - 6; i++)
-                g.fill(x + 3 + i, y + h - 4 - i, x + 5 + i, y + h - 3 - i, EffectsDraw.HARM);
+                g.fill(x + 3 + i, y + h - 4 - i, x + 5 + i, y + h - 3 - i, colour);
+        }
 
         g.pose().popPose();
     }
@@ -441,7 +444,9 @@ public final class EffectsPanel {
 
         if (!e.harmful) {
             lines.add(text(EffectsClient.pinned(e) ? "unpin" : "pin").withStyle(ChatFormatting.GRAY));
-            lines.add(text(EffectsClient.hidden(e) ? "unhide" : "hide").withStyle(ChatFormatting.GRAY));
+            for (var filter : EffectFilter.values())
+                lines.add(text("filter." + filter.name().toLowerCase(java.util.Locale.ROOT),
+                        text("mode." + filter.mode(e.id).name().toLowerCase(java.util.Locale.ROOT))).withStyle(ChatFormatting.GRAY));
         }
         else
             lines.add(text("harmful").withStyle(ChatFormatting.GRAY));
@@ -523,7 +528,7 @@ public final class EffectsPanel {
         }
         else if (!e.harmful && button == 1) {
             click();
-            EffectsClient.toggleHide(e);
+            (Screen.hasControlDown() ? EffectFilter.PANEL : EffectFilter.HUD).cycle(e.id);
         }
     }
 

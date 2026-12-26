@@ -26,7 +26,10 @@ works on any server. Call it "Effects", never "Auras". Off switch: `effectsEnabl
   `EffectsLook.ALL`, lang `foxstweaks.effects.look.<name>` and `.tip`; the picker and the dev check pick it up from the enum.
 - **HUD** (`EffectsHud`): placed by one square (the look's `size()`), which hangs from one of nine screen points. AUTO is top right, left of the
   minimap (`MinimapArea`: JourneyMap and Xaero by reflection, FTB Chunks by its config), top left if the position cannot be read.
-- **Pins and hides** are id lists in the client config. A hidden effect comes back once it is really ending (`staysHidden`).
+- **Pins and filters** are client config. `EffectFilter` holds one set for the HUD and one for the panel: a snooze list (back
+  once it is really ending, `staysHidden`), a never list and an infinite-effects switch. Harmful effects ignore them all.
+  `showAll` (unbound key `effects_show_all`, not saved) lifts everything. The panel stays up while any effect exists, so its
+  cog is reachable when all are filtered. UI: right-click / Ctrl+right-click in the panel, `EffectsFilterScreen` under the cog.
 - **Other mods:** icons and text go through `IClientMobEffectExtensions`. JEI's own effect handler is disabled for the whole session, so
   `EffectsJeiPlugin` also reports the vanilla list's area while the feature is off. EMI offers no such switch: it still keeps clear of
   the vanilla list's area as well as of our panel. Jeed: Shift+click or middle click opens its page, its recipe key works on the hovered icon. With EMI, Jeed's own click only finds effects

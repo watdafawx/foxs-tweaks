@@ -9,6 +9,9 @@
 - The shelf is alive: its books fly out and trade places, an eye follows you, books orbit it, runes stream to the table, a
   winged tome helps while you enchant or Create's infuser works, a finished enchantment awakens a raven constellation, a
   library of real blocks, mist and flying books runs on behind the books, and it has a new mood every day. Each effect has its own client setting.
+- Effects filters, separate for the HUD and the inventory: hide an effect until it runs out or for good, hide infinite
+  effects, and a bindable "show everything" key. Right-click in the panel changes the HUD, Ctrl+right-click the
+  inventory, and the cog's Filters page lists and searches them.
 - New: Effects. The status effect list beside your inventory and the icons on the HUD are readable now, however many you have.
   Effects your gear keeps refreshing are gathered in one place; effects that will really end get a countdown with their time, harmful ones first in red.
   Click an effect in the inventory to pin it to the HUD, right-click to hide it until it runs out. Drag the panel by its title and

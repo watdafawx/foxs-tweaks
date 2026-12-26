@@ -314,8 +314,28 @@ public final class ClientConfig {
             .defineListAllowEmpty("effectsPinned", java.util.List.of(), () -> "minecraft:luck", o -> o instanceof String);
 
     public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> EFFECTS_HIDDEN = BUILDER
-            .comment("Effects left off the HUD until they run out. Right-click one in the inventory panel to hide it.")
+            .comment("Effects left off the HUD until they run out. Right-click one in the inventory panel to change it.")
             .defineListAllowEmpty("effectsHidden", java.util.List.of(), () -> "minecraft:luck", o -> o instanceof String);
+
+    public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> EFFECTS_HUD_NEVER = BUILDER
+            .comment("Effects never shown on the HUD, at any level.")
+            .defineListAllowEmpty("effectsHudNever", java.util.List.of(), () -> "minecraft:luck", o -> o instanceof String);
+
+    public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> EFFECTS_PANEL_HIDDEN = BUILDER
+            .comment("Effects left out of the inventory panel until they run out.")
+            .defineListAllowEmpty("effectsPanelHidden", java.util.List.of(), () -> "minecraft:luck", o -> o instanceof String);
+
+    public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> EFFECTS_PANEL_NEVER = BUILDER
+            .comment("Effects never shown in the inventory panel, at any level.")
+            .defineListAllowEmpty("effectsPanelNever", java.util.List.of(), () -> "minecraft:luck", o -> o instanceof String);
+
+    public static final ModConfigSpec.BooleanValue EFFECTS_HUD_INFINITE = BUILDER
+            .comment("Whether effects that never run out show on the HUD. Harmful ones always do.")
+            .define("effectsHudInfinite", true);
+
+    public static final ModConfigSpec.BooleanValue EFFECTS_PANEL_INFINITE = BUILDER
+            .comment("Whether effects that never run out show in the inventory panel. Harmful ones always do.")
+            .define("effectsPanelInfinite", true);
 
     static {
         BUILDER.pop();

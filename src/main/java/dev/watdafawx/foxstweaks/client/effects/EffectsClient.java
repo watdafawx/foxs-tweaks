@@ -5,13 +5,18 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import dev.watdafawx.foxstweaks.ClientConfig;
 import dev.watdafawx.foxstweaks.FoxsTweaks;
+import dev.watdafawx.foxstweaks.client.FoxsTweaksKeys;
 import dev.watdafawx.foxstweaks.client.effects.EffectTracker.Entry;
 import dev.watdafawx.foxstweaks.client.effects.EffectTracker.Look;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.EffectRenderingInventoryScreen;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectCategory;
@@ -20,6 +25,7 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
+import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.client.extensions.common.IClientMobEffectExtensions;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import net.neoforged.neoforge.common.NeoForge;
@@ -60,6 +66,13 @@ public final class EffectsClient {
             DOT_SINCE.clear();
             FADING.clear();
             player = null;
+            EffectFilter.showAll = false;
+        });
+        // A key mapping only counts clicks in the world, so inventory screens listen for the key themselves.
+        NeoForge.EVENT_BUS.addListener((ScreenEvent.KeyPressed.Post e) -> {
+            if (on() && e.getScreen() instanceof EffectRenderingInventoryScreen<?>
+                    && FoxsTweaksKeys.EFFECTS_SHOW_ALL.isActiveAndMatches(InputConstants.getKey(e.getKeyCode(), e.getScanCode())))
+                toggleShowAll();
         });
         EffectsPanel.init();
     }
@@ -77,6 +90,10 @@ public final class EffectsClient {
 
         if (mc.player == null || mc.level == null || mc.isPaused())
             return;
+
+        while (FoxsTweaksKeys.EFFECTS_SHOW_ALL.consumeClick())
+            if (on())
+                toggleShowAll();
 
         List<EffectTracker.Seen> seen = new ArrayList<>();
 
@@ -140,7 +157,10 @@ public final class EffectsClient {
     }
 
     private static boolean inInventory(Entry e) {
-        return !(e.token instanceof MobEffectInstance effect) || IClientMobEffectExtensions.of(effect).isVisibleInInventory(effect);
+        if (e.token instanceof MobEffectInstance effect && !IClientMobEffectExtensions.of(effect).isVisibleInInventory(effect))
+            return false;
+
+        return EffectFilter.PANEL.shows(e);
     }
 
     private static boolean onHud(Entry e) {
@@ -148,7 +168,7 @@ public final class EffectsClient {
                 && (!effect.showIcon() || !IClientMobEffectExtensions.of(effect).isVisibleInGui(effect)))
             return false;
 
-        return !hidden(e) || !EffectTracker.staysHidden(e);
+        return EffectFilter.HUD.shows(e);
     }
 
     // ---- pins and hides
@@ -157,37 +177,31 @@ public final class EffectsClient {
         return !e.harmful && ClientConfig.EFFECTS_PINNED.get().contains(e.id);
     }
 
-    static boolean hidden(Entry e) {
-        return !e.harmful && ClientConfig.EFFECTS_HIDDEN.get().contains(e.id);
+    /** Filtered off the HUD in some way, which the panel marks. */
+    static EffectFilter.Mode onHudMode(Entry e) {
+        return e.harmful ? EffectFilter.Mode.SHOW : EffectFilter.HUD.mode(e.id);
     }
 
     static void togglePin(Entry e) {
         boolean pin = !pinned(e);
-        put(ClientConfig.EFFECTS_PINNED, e.id, pin);
+        EffectFilter.put(ClientConfig.EFFECTS_PINNED, e.id, pin);
 
         if (pin)
-            put(ClientConfig.EFFECTS_HIDDEN, e.id, false);
+            EffectFilter.HUD.set(e.id, EffectFilter.Mode.SHOW);
 
         ClientConfig.SPEC.save();
     }
 
-    static void toggleHide(Entry e) {
-        boolean hide = !hidden(e);
-        put(ClientConfig.EFFECTS_HIDDEN, e.id, hide);
-
-        if (hide)
-            put(ClientConfig.EFFECTS_PINNED, e.id, false);
-
-        ClientConfig.SPEC.save();
+    /** Whether there is anything at all, filtered or not: the panel stays up then, for its cog. */
+    static boolean any() {
+        return !TRACKER.kept().isEmpty() || !TRACKER.countdowns().isEmpty();
     }
 
-    private static void put(net.neoforged.neoforge.common.ModConfigSpec.ConfigValue<List<? extends String>> list, String id, boolean in) {
-        List<String> next = new ArrayList<>(list.get());
-        next.remove(id);
+    private static void toggleShowAll() {
+        EffectFilter.showAll = !EffectFilter.showAll;
+        var player = Minecraft.getInstance().player;
 
-        if (in)
-            next.add(id);
-
-        list.set(next);
+        if (player != null)
+            player.displayClientMessage(Component.translatable("foxstweaks.effects.show_all." + (EffectFilter.showAll ? "on" : "off")), true);
     }
 }
