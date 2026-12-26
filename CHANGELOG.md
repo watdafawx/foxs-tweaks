@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.166.1
+
+- Fox's Tweaks leaves ae2helpers' import card alone once ae2helpers has these fixes itself
+  (Rearth/ae2helpers#13), so bulk results are not expected twice.
+
 ## 1.166.0
 
 - AE2 machines from any addon that the Acceleration Card speeds up through AE2's network tick now take InsaneAE's

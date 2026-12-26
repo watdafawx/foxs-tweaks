@@ -21,6 +21,8 @@ The super machine card copy and the InsaneAE tick boost mixin are in [server-per
   the skip list.
 
 ## ae2helpers import card
+- Proposed upstream as Rearth/ae2helpers#13. When the installed ae2helpers has `ae2helpers$expectResults`
+  (`Ae2HelpersImports#fixedUpstream`), all of the card fixes here stand aside; once a release has it, delete them.
 - Its slot joins AE2's upgrade column when AppFlux or ExtendedAE Plus is loaded (its own panel overlapped theirs).
   Hidden on the ECO Large station's pattern bus. It keeps its own inventory, so installed cards survive.
 - InsaneAE's `pushPatternBulk` skips `pushPattern`; `Ae2HelpersImports` adds the expected results by reflection.

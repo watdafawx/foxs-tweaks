@@ -1,5 +1,6 @@
 package dev.watdafawx.foxstweaks.mixin;
 
+import dev.watdafawx.foxstweaks.compat.Ae2HelpersImports;
 import appeng.menu.SlotSemantic;
 import appeng.menu.SlotSemantics;
 import net.neoforged.fml.ModList;
@@ -21,6 +22,9 @@ public abstract class Ae2HelpersCardSlotMixin {
     /** The ECO Large Working Station's bus never pushes into a neighbour, so the card could do nothing there. */
     @Inject(method = "ae2helpers$createUpgradeSlots", at = @At("HEAD"), cancellable = true, require = 0)
     private void foxstweaks$noSlotOnEcoBus(CallbackInfo ci) {
+        if (Ae2HelpersImports.fixedUpstream()) {
+            return;
+        }
         Object target = ((appeng.menu.AEBaseMenu) (Object) this).getTarget();
         if (target instanceof appeng.helpers.patternprovider.PatternProviderLogicHost host && host.getLogic().getClass()
                 .getName().equals("cn.dancingsnow.neoecoae.blocks.entity.LargeWorkstationPatternProvider")) {
@@ -32,6 +36,7 @@ public abstract class Ae2HelpersCardSlotMixin {
             target = "Lappeng/menu/implementations/PatternProviderMenu;addSlot(Lnet/minecraft/world/inventory/Slot;Lappeng/menu/SlotSemantic;)Lnet/minecraft/world/inventory/Slot;"),
             index = 1, require = 0)
     private SlotSemantic foxstweaks$intoUpgradeColumn(SlotSemantic own) {
-        return ModList.get().isLoaded("appflux") || ModList.get().isLoaded("extendedae_plus") ? SlotSemantics.UPGRADE : own;
+        boolean column = ModList.get().isLoaded("appflux") || ModList.get().isLoaded("extendedae_plus");
+        return column && !Ae2HelpersImports.fixedUpstream() ? SlotSemantics.UPGRADE : own;
     }
 }

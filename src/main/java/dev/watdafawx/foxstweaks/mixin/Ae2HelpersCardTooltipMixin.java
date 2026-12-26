@@ -1,5 +1,6 @@
 package dev.watdafawx.foxstweaks.mixin;
 
+import dev.watdafawx.foxstweaks.compat.Ae2HelpersImports;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -31,7 +32,7 @@ public abstract class Ae2HelpersCardTooltipMixin {
     @Inject(method = "getTooltip", at = @At("RETURN"), cancellable = true, require = 0)
     private void foxstweaks$listImportCard(int mouseX, int mouseY, CallbackInfoReturnable<Tooltip> cir) {
         Tooltip tooltip = cir.getReturnValue();
-        if (tooltip == null || slots.size() < 2) {
+        if (tooltip == null || slots.size() < 2 || Ae2HelpersImports.fixedUpstream()) {
             return;
         }
 

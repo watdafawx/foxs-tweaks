@@ -21,8 +21,21 @@ public final class Ae2HelpersImports {
     private Ae2HelpersImports() {
     }
 
+    /**
+     * True for an ae2helpers that has these fixes itself (it then offers {@code expectResults}): everything Fox's Tweaks
+     * does for its card has to stand aside, or bulk results would be expected twice.
+     */
+    public static boolean fixedUpstream() {
+        for (var method : PatternProviderLogic.class.getMethods()) {
+            if (method.getName().equals("ae2helpers$expectResults")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static void expect(Object logic, IPatternDetails details, long crafts) {
-        if (crafts <= 0 || broken || !ModList.get().isLoaded("ae2helpers")) {
+        if (crafts <= 0 || broken || !ModList.get().isLoaded("ae2helpers") || fixedUpstream()) {
             return;
         }
 
