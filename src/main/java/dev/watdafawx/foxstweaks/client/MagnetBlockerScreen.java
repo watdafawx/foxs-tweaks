@@ -30,6 +30,9 @@ import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.language.I18n;
+import dev.watdafawx.foxstweaks.magnet.ItemCollectorBlock;
+import dev.watdafawx.foxstweaks.magnet.ItemCollectorBlockEntity;
+import net.minecraft.core.Direction;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Vec3i;
 import net.minecraft.network.chat.Component;
@@ -47,8 +50,8 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
     private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(FoxKit.PREFS, "magnet_blocker", 396, 264);
     private static final int W = 380, H = 212, VIEW_W = 156;
     private static final int SIMPLE_W = 212, SIMPLE_H = 202;
-    /** The width of the row of four switches. */
-    private static final int SWITCHES = 92;
+    /** The Magnetar's row of two modes, which the old blocker has no use for. */
+    private static final int MODES = 22;
     /** Width, height and depth of the ready-made areas. */
     private static final Vec3i[] SIZES = {new Vec3i(7, 5, 7), MagnetBlocker.DEFAULT_SIZE, new Vec3i(33, 17, 33)};
     private static final String[] SIZE_NAMES = {"small", "medium", "large"};
@@ -71,7 +74,7 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
     private KitButton redstone;
     /** KitButton does not say whether it is selected. */
     private final Map<KitButton, Boolean> selected = new IdentityHashMap<>();
-    /** The same screen sets the area of an Item Collector, which also has filters. */
+    /** The same screen sets the area of a Magnetar, which also collects items. */
     private final boolean collector;
     /** Each layout remembers where the player put it. */
     private final KitWindowDrag simpleMove = FoxKit.windowDrag("magnet_blocker");
@@ -113,6 +116,12 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
         rebuildWidgets();
     }
 
+    /** For client/dev/MagnetCheck. */
+    public void devAdvanced() {
+        advanced = true;
+        rebuildWidgets();
+    }
+
     /** For client/dev/MagnetCheck: a click, a bigger step, a typed value past the limit and a negative offset. */
     public void devSteppers() {
         sizes[0].nudge(1);
@@ -146,7 +155,7 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
     }
 
     private int homeY() {
-        return (height - (advanced ? H : SIMPLE_H)) / 2;
+        return (height - panelHeight()) / 2;
     }
 
     private int panelWidth() {
@@ -154,7 +163,7 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
     }
 
     private int panelHeight() {
-        return advanced ? H : SIMPLE_H;
+        return advanced ? H : SIMPLE_H + (collector ? MODES : 0);
     }
 
     /** Size and move on all three axes, one column each. */
@@ -190,8 +199,15 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
 
     /** The blocker's wording, except where the collector has its own. */
     private String text(String key) {
+        // What the area is for follows the modes.
+        if (collector && settings.collects() && settings.magnets() && (key.equals("area") || key.equals("legend.items")
+                || key.equals("status.active")))
+            return "foxstweaks.magnetar.both." + key;
+
         String own = "foxstweaks.item_collector." + key;
-        return collector && I18n.exists(own) ? own : "foxstweaks.magnet_blocker." + key;
+        boolean collects = collector && (settings.collects() || !key.equals("area") && !key.equals("legend.items")
+                && !key.equals("status.active"));
+        return collects && I18n.exists(own) ? own : "foxstweaks.magnet_blocker." + key;
     }
 
     @Override
@@ -239,7 +255,34 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
         preset(x + 2 * (w / 3), top + 102, w / 3 - 2, "above",
                 () -> settings.area(settings.size(), with(settings.offset(), 1, Math.min(maxRange, (settings.size().getY() - 1) / 2))));
 
-        switches(x + (w - SWITCHES) / 2, top + 176);
+        if (collector)
+            modes(x, top + 148, w);
+
+        switches(x, top + 176, w);
+    }
+
+    /** What the Magnetar does with its area. */
+    private void modes(int x, int y, int w) {
+        mode(x, y, w / 2 - 1, "magnets", settings.magnets(), () -> settings.modes(!settings.magnets(), settings.collects()));
+        mode(x + w / 2 + 1, y, w / 2 - 1, "collects", settings.collects(),
+                () -> settings.modes(settings.magnets(), !settings.collects()));
+    }
+
+    private void mode(int x, int y, int w, String name, boolean on, Supplier<MagnetBlocker> next) {
+        String key = "foxstweaks.magnetar." + name;
+        var button = addRenderableWidget(new KitButton(this::theme, x, y, w, 18, Component.translatable(key), b -> {
+            change(next.get());
+            rebuildWidgets();
+        }));
+        lit(button, on);
+        button.setTooltip(Tooltip.create(Component.translatable(key + (on ? ".on" : ".off"))));
+        button.active = canEdit;
+    }
+
+    /** For client/dev/MagnetCheck. */
+    public void devModes(boolean magnets, boolean collects) {
+        change(settings.modes(magnets, collects));
+        rebuildWidgets();
     }
 
     private void place() {
@@ -264,37 +307,56 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
             presets[i].active = canEdit;
         }
 
-        areaSteppers(x, top + 74, w, 30);
+        // The modes go first, as they say what the area below is for.
+        int shift = 0;
 
-        iconText(x, top + 112, w, 20, "mark", "mark", this::markCorners).active = canEdit;
+        if (collector) {
+            modes(x, top + 44, w);
+            shift = MODES;
 
-        switches(x + (w - SWITCHES) / 2, top + 150);
+            for (var preset : presets)
+                preset.setY(preset.getY() + shift);
+        }
 
-        iconText(x, top + 176, w, 18, "more", "more", () -> {
+        areaSteppers(x, top + 74 + shift, w, 30);
+
+        iconText(x, top + 112 + shift, w, 20, "mark", "mark", this::markCorners).active = canEdit;
+
+        switches(x, top + 150 + shift, w);
+
+        iconText(x, top + 176 + shift, w, 18, "more", "more", () -> {
             advanced = true;
             rebuildWidgets();
         });
     }
 
-    /** The square buttons every mod has: on/off, redstone mode, the owner's magnet, the area outline. */
-    private void switches(int x, int y) {
+    /** The square buttons every mod has, centred: on/off, redstone mode, what belongs to each mode, the area outline. */
+    private void switches(int left, int y, int width) {
+        boolean magnets = !collector || settings.magnets(), collects = collector && settings.collects();
+        int count = 3 + (magnets ? 1 : 0) + (collects ? 1 : 0);
+        int x = left + (width - (count * 24 - 4)) / 2;
+
         iconButton(x, y, "power", () -> Component.translatable(text("enabled." + (settings.enabled() ? "on" : "off"))),
                 () -> settings.enabled(),
                 () -> change(settings.switches(!settings.enabled(), settings.redstone(), settings.ownerPasses()))).active = canEdit;
-        redstone = iconButton(x + 24, y, null, () -> Component.translatable(text("redstone." + mode())), () -> false,
+        redstone = iconButton(x += 24, y, null, () -> Component.translatable(text("redstone." + mode())), () -> false,
                 () -> change(settings.switches(settings.enabled(),
                         MagnetBlocker.Redstone.values()[(settings.redstone().ordinal() + (hasShiftDown() ? 3 : 1)) % 4],
                         settings.ownerPasses())));
         redstone.active = canEdit;
-        if (collector)
-            iconButton(x + 48, y, "whitelist", () -> Component.translatable(text("filters")), () -> false, () -> minecraft.tell(
-                    () -> minecraft.setScreen(new CollectorFilterScreen(
-                            new MagnetNetwork.MagnetBlockerState(true, settings, canEdit, maxRange))))).active = canEdit;
-        else
-            iconButton(x + 48, y, "magnet", () -> Component.translatable(text("owner_passes." + (settings.ownerPasses() ? "on" : "off"))),
+
+        if (magnets)
+            iconButton(x += 24, y, "magnet",
+                    () -> Component.translatable(text("owner_passes." + (settings.ownerPasses() ? "on" : "off"))),
                     () -> settings.ownerPasses(),
                     () -> change(settings.switches(settings.enabled(), settings.redstone(), !settings.ownerPasses()))).active = canEdit;
-        iconButton(x + 72, y, "area", () -> Component.translatable(text("show." + (MagnetClient.pinned.containsKey(settings.at()) ? "on" : "off"))),
+
+        if (collects)
+            iconButton(x += 24, y, "whitelist", () -> Component.translatable(text("filters")), () -> false, () -> minecraft.tell(
+                    () -> minecraft.setScreen(new CollectorFilterScreen(
+                            new MagnetNetwork.MagnetBlockerState(true, settings, canEdit, maxRange))))).active = canEdit;
+
+        iconButton(x + 24, y, "area", () -> Component.translatable(text("show." + (MagnetClient.pinned.containsKey(settings.at()) ? "on" : "off"))),
                 () -> MagnetClient.pinned.containsKey(settings.at()), () -> {
                     if (MagnetClient.pinned.remove(settings.at()) == null)
                         MagnetClient.pinned.put(settings.at(), settings);
@@ -442,18 +504,40 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
     }
 
     private Component status() {
+        if (collector && !settings.magnets() && !settings.collects())
+            return Component.translatable("foxstweaks.magnetar.idle");
+
+        if (collector && settings.collects() && settings.active() && !hasInventory())
+            return Component.translatable("foxstweaks.magnetar." + (settings.magnets() ? "both." : "") + "no_inventory");
+
         return Component.translatable(text("status." + (!settings.enabled() ? "off" : settings.active() ? "active"
                 : settings.powered() ? "powered" : "unpowered")));
     }
 
+    /** Whether the block this one is mounted on can take items, as far as the client can tell. */
+    private boolean hasInventory() {
+        var level = minecraft.level;
+        BlockPos pos = settings.at().pos();
+        var state = level.getBlockState(pos);
+
+        if (!(level.getBlockEntity(pos) instanceof ItemCollectorBlockEntity collects)
+                || !state.hasProperty(ItemCollectorBlock.FACING))
+            return false;
+
+        Direction side = collects.routing().rest().orElse(state.getValue(ItemCollectorBlock.FACING));
+
+        return !collects.routing().rules().isEmpty() || level.getBlockEntity(pos.relative(side)) != null;
+    }
+
     private void drawSimple(GuiGraphics g) {
-        theme.drawPanel(g, left, top, SIMPLE_W, SIMPLE_H);
+        theme.drawPanel(g, left, top, SIMPLE_W, panelHeight());
         g.drawString(font, title, left + 8, top + 9, theme.text, false);
         g.drawString(font, status(), left + 8, top + 21, settings.active() ? theme.accentBlue : theme.error, false);
         g.drawString(font, Component.translatable(text(canEdit ? "area" : "read_only"), settings.ownerName()), left + 8, top + 33,
                 canEdit ? theme.muted : theme.error, false);
-        areaLabels(g, left + 8, top + 74, SIMPLE_W - 16, 30);
-        hint(g, "hint.mark", left + 8, top + 137, SIMPLE_W - 16);
+        int shift = collector ? MODES : 0;
+        areaLabels(g, left + 8, top + 74 + shift, SIMPLE_W - 16, 30);
+        hint(g, "hint.mark", left + 8, top + 137 + shift, SIMPLE_W - 16);
 
         for (int i = 0; i < SIZES.length; i++)
             lit(presets[i], sized(SIZES[i]).equals(settings));

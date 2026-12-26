@@ -44,7 +44,12 @@ rules every change follows. Read that first.
   is only the base: the magnet on it is `block/magnet_blocker_head(_off)`, drawn by `MagnetHeadRenderer` and turned
   toward the nearest player by `MagnetHeadBlockEntity` (client only, holds still when not `lit`). The full model
   `block/magnet_blocker` is for the item.
-- **Item Collector** (block `foxstweaks:item_collector`, `ItemCollectorBlock` + `ItemCollectorBlockEntity`): `facing`
+- **Magnetar** = the Item Collector plus blocking (same ids and classes: `item_collector`, `ItemCollector*`). The area
+  record's `magnets` / `collects` pick the modes. Blocking is an entry in `MagnetZones` that the block entity keeps in
+  step (`zone()`); areas saved before the modes only collect. New ones do both. The `magnet_blocker` block still works
+  but has no recipe (old one + hopper makes a Magnetar). `HintItem` tooltips name the old blocks for item search.
+  A pulse collects once, or toggles `enabled` when not collecting.
+- **Collecting** (`ItemCollectorBlock` + `ItemCollectorBlockEntity`): `facing`
   points at the inventory it is mounted on; drops go straight into that item handler, nothing is stored. Its area is a
   `MagnetBlocker` record kept in the block entity (same screen, picker and world drawing; wording overrides are
   `foxstweaks.item_collector.*`). At `EntityJoinLevelEvent` a block or mob drop (pickup delay 10, no thrower) is

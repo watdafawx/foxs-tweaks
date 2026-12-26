@@ -73,7 +73,7 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
     }
 
     public MagnetBlocker area() {
-        return area != null ? area : MagnetBlocker.placed(GlobalPos.of(level.dimension(), worldPosition), false);
+        return area != null ? area : MagnetBlocker.placed(GlobalPos.of(level.dimension(), worldPosition), false).modes(true, true);
     }
 
     public MagnetSettings.Filter filter() {
@@ -95,10 +95,26 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
     public void setArea(MagnetBlocker next) {
         area = next;
         changed();
+        zone();
 
         BlockState state = getBlockState();
-        if (state.getValue(ItemCollectorBlock.ACTIVE) != next.active())
-            level.setBlock(worldPosition, state.setValue(ItemCollectorBlock.ACTIVE, next.active()), Block.UPDATE_CLIENTS);
+        boolean lit = next.active() && (next.magnets() || next.collects());
+
+        if (state.getValue(ItemCollectorBlock.ACTIVE) != lit)
+            level.setBlock(worldPosition, state.setValue(ItemCollectorBlock.ACTIVE, lit), Block.UPDATE_CLIENTS);
+    }
+
+    /** Magnets are stopped by what {@link MagnetZones} holds, which works with this chunk unloaded. */
+    private void zone() {
+        if (!(level instanceof ServerLevel server))
+            return;
+
+        MagnetZones zones = MagnetZones.get(server.getServer());
+
+        if (area().magnets())
+            zones.put(area());
+        else
+            zones.removeMagnetBlocker(area().at());
     }
 
     public void setFilters(MagnetSettings.Filter collect, List<Rule> trash, boolean keepSpecial, Routing outputs) {
@@ -118,11 +134,12 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
 
     /** A rising edge in pulse mode. */
     void pulse() {
-        sweep();
+        if (area().collects())
+            sweep();
     }
 
     private boolean collecting() {
-        return area().active() && area().redstone() != MagnetBlocker.Redstone.PULSE;
+        return area().collects() && area().active() && area().redstone() != MagnetBlocker.Redstone.PULSE;
     }
 
     public static void serverTick(Level level, BlockPos pos, BlockState state, ItemCollectorBlockEntity self) {
@@ -311,8 +328,10 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
     public void onLoad() {
         super.onLoad();
 
-        if (!level.isClientSide)
+        if (!level.isClientSide) {
             LOADED.computeIfAbsent(level, l -> new LinkedHashSet<>()).add(this);
+            zone();
+        }
     }
 
     private void forget() {
@@ -352,8 +371,10 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
         var ops = registries.createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE);
         Tag saved = tag.get("area");
 
+        // Saved before the Magnetar: an Item Collector, which goes on only collecting.
         if (saved != null)
-            MagnetBlocker.CODEC.parse(ops, saved).result().ifPresent(v -> area = v);
+            MagnetBlocker.CODEC.parse(ops, saved).result()
+                    .ifPresent(v -> area = ((CompoundTag) saved).contains("magnets") ? v : v.modes(false, true));
 
         if (tag.contains("filter"))
             MagnetSettings.Filter.CODEC.parse(ops, tag.get("filter")).result().ifPresent(v -> filter = v);

@@ -7,6 +7,7 @@ import com.mojang.serialization.MapCodec;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
@@ -34,7 +35,11 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
-/** Mounted on an inventory ({@code facing} points at it); see {@link ItemCollectorBlockEntity}. */
+/**
+ * The Magnetar (registered as {@code item_collector}, which it grew out of): keeps magnets out of its area, collects what
+ * drops there into the inventory it is mounted on ({@code facing} points at it), or both. See
+ * {@link ItemCollectorBlockEntity}.
+ */
 public class ItemCollectorBlock extends Block implements EntityBlock {
     public static final MapCodec<ItemCollectorBlock> CODEC = simpleCodec(p -> new ItemCollectorBlock());
     public static final BooleanProperty ACTIVE = BlockStateProperties.LIT;
@@ -118,6 +123,15 @@ public class ItemCollectorBlock extends Block implements EntityBlock {
     }
 
     @Override
+    protected void onRemove(@NotNull BlockState state, @NotNull Level level, @NotNull BlockPos pos, @NotNull BlockState next,
+            boolean moved) {
+        if (level instanceof ServerLevel server && !next.is(this))
+            MagnetZones.get(server.getServer()).removeMagnetBlocker(GlobalPos.of(server.dimension(), pos.immutable()));
+
+        super.onRemove(state, level, pos, next, moved);
+    }
+
+    @Override
     protected void neighborChanged(@NotNull BlockState state, @NotNull Level level, @NotNull BlockPos pos, @NotNull Block block,
             @NotNull BlockPos from, boolean moved) {
         if (!(level instanceof ServerLevel server) || !(server.getBlockEntity(pos) instanceof ItemCollectorBlockEntity collector))
@@ -129,9 +143,16 @@ public class ItemCollectorBlock extends Block implements EntityBlock {
         if (signal == was.powered())
             return;
 
-        collector.setArea(was.powered(signal));
+        MagnetBlocker now = was.powered(signal);
+        boolean pulse = signal && was.redstone() == MagnetBlocker.Redstone.PULSE;
 
-        if (signal && was.redstone() == MagnetBlocker.Redstone.PULSE && was.enabled())
+        // A pulse collects once; with nothing to collect it switches the blocking over, as on a Magnet Blocker.
+        if (pulse && !was.collects())
+            now = now.switches(!now.enabled(), now.redstone(), now.ownerPasses());
+
+        collector.setArea(now);
+
+        if (pulse && was.enabled())
             collector.pulse();
     }
 

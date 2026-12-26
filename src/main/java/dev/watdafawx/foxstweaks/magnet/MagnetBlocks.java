@@ -19,11 +19,11 @@ public final class MagnetBlocks {
 
     public static final DeferredBlock<MagnetBlockerBlock> MAGNET_BLOCKER = BLOCKS.register("magnet_blocker", MagnetBlockerBlock::new);
     public static final DeferredItem<Item> MAGNET_BLOCKER_ITEM = ITEMS.register("magnet_blocker",
-            () -> new BlockItem(MAGNET_BLOCKER.get(), new Item.Properties()));
+            () -> new HintItem(MAGNET_BLOCKER.get(), "foxstweaks.magnet_blocker.item"));
 
     public static final DeferredBlock<ItemCollectorBlock> ITEM_COLLECTOR = BLOCKS.register("item_collector", ItemCollectorBlock::new);
     public static final DeferredItem<Item> ITEM_COLLECTOR_ITEM = ITEMS.register("item_collector",
-            () -> new BlockItem(ITEM_COLLECTOR.get(), new Item.Properties()));
+            () -> new HintItem(ITEM_COLLECTOR.get(), "foxstweaks.magnetar.item"));
 
     public static final DeferredRegister<BlockEntityType<?>> ENTITIES =
             DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, FoxsTweaks.MODID);
@@ -43,8 +43,6 @@ public final class MagnetBlocks {
         ITEMS.register(modBus);
         ENTITIES.register(modBus);
         modBus.addListener((BuildCreativeModeTabContentsEvent event) -> {
-            if (event.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS)
-                event.accept(MAGNET_BLOCKER_ITEM.get());
             if (event.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS)
                 event.accept(ITEM_COLLECTOR_ITEM.get());
         });

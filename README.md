@@ -169,12 +169,12 @@ Pulls dropped items (and XP) to you. Wear it in the **charm** slot with Curios, 
 - **Filter** what it picks up, **destroy** junk automatically, or send pickups straight to **AE2**.
 - **No-go zones** so it leaves your farms alone.
 - **No pickup delay** (the clock beside Instant pickup) if you want items the instant it reaches them, thrown ones too.
-- **Magnet Blocker:** a block that stops magnets in an area you choose, other mods' magnets too.
-- **Item Collector:** a block that fills the chest it sits on.
+- **Magnetar:** one block that keeps magnets out of an area you choose (other mods' magnets too), collects the drops
+  there into the chest it sits on, or both. It was the Item Collector and the Magnet Blocker.
 
 ![Item Magnet menu](docs/screenshots/item-magnet.png)
 
-| Magnet Blocker | Item Collector |
+| Magnetar: blocking | Magnetar: collecting |
 | --- | --- |
 | ![Magnet Blocker area](docs/screenshots/magnet-blocker.png) | ![Item Collector](docs/screenshots/item-collector.png) |
 

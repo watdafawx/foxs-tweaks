@@ -92,7 +92,7 @@ public class MagnetBlockerBlock extends Block implements EntityBlock {
 
     /** Stores new settings and lights or darkens the block to match. */
     public static void apply(ServerLevel level, MagnetBlocker blocker) {
-        MagnetZones.get(level.getServer()).put(blocker);
+        MagnetZones.get(level.getServer()).put(blocker.modes(true, false));
         BlockPos pos = blocker.at().pos();
         BlockState state = level.getBlockState(pos);
 

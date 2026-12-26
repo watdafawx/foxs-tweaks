@@ -21,7 +21,7 @@ import net.minecraft.world.phys.Vec3;
  * {@code offset} moves it away from the block, so any block-aligned area can be covered; the round shapes fill that box.
  */
 public record MagnetBlocker(GlobalPos at, UUID owner, String ownerName, Vec3i size, Vec3i offset, Shape shape, boolean enabled,
-        Redstone redstone, boolean ownerPasses, boolean powered) {
+        Redstone redstone, boolean ownerPasses, boolean powered, boolean magnets, boolean collects) {
     public static final UUID NOBODY = new UUID(0, 0);
     public static final Vec3i DEFAULT_SIZE = new Vec3i(17, 9, 17);
 
@@ -44,33 +44,42 @@ public record MagnetBlocker(GlobalPos at, UUID owner, String ownerName, Vec3i si
             Codec.BOOL.fieldOf("enabled").forGetter(MagnetBlocker::enabled),
             Codec.intRange(0, 3).xmap(n -> Redstone.values()[n], Redstone::ordinal).fieldOf("redstone").forGetter(MagnetBlocker::redstone),
             Codec.BOOL.fieldOf("ownerPasses").forGetter(MagnetBlocker::ownerPasses),
-            Codec.BOOL.fieldOf("powered").forGetter(MagnetBlocker::powered)
+            Codec.BOOL.fieldOf("powered").forGetter(MagnetBlocker::powered),
+            Codec.BOOL.optionalFieldOf("magnets", true).forGetter(MagnetBlocker::magnets),
+            Codec.BOOL.optionalFieldOf("collects", false).forGetter(MagnetBlocker::collects)
     ).apply(i, MagnetBlocker::new));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, MagnetBlocker> STREAM_CODEC = ByteBufCodecs.fromCodecWithRegistries(CODEC);
 
     public static MagnetBlocker placed(GlobalPos at, boolean powered) {
-        return new MagnetBlocker(at, NOBODY, "", DEFAULT_SIZE, Vec3i.ZERO, Shape.BOX, true, Redstone.IGNORED, false, powered);
+        return new MagnetBlocker(at, NOBODY, "", DEFAULT_SIZE, Vec3i.ZERO, Shape.BOX, true, Redstone.IGNORED, false, powered, true, false);
     }
 
     public MagnetBlocker owned(UUID id, String name) {
-        return new MagnetBlocker(at, id, name, size, offset, shape, enabled, redstone, ownerPasses, powered);
+        return new MagnetBlocker(at, id, name, size, offset, shape, enabled, redstone, ownerPasses, powered, magnets, collects);
     }
 
     public MagnetBlocker powered(boolean now) {
-        return new MagnetBlocker(at, owner, ownerName, size, offset, shape, enabled, redstone, ownerPasses, now);
+        return new MagnetBlocker(at, owner, ownerName, size, offset, shape, enabled, redstone, ownerPasses, now, magnets, collects);
     }
 
     public MagnetBlocker area(Vec3i newSize, Vec3i newOffset) {
-        return new MagnetBlocker(at, owner, ownerName, newSize, newOffset, shape, enabled, redstone, ownerPasses, powered);
+        return new MagnetBlocker(at, owner, ownerName, newSize, newOffset, shape, enabled, redstone, ownerPasses, powered, magnets,
+                collects);
     }
 
     public MagnetBlocker shaped(Shape next) {
-        return new MagnetBlocker(at, owner, ownerName, size, offset, next, enabled, redstone, ownerPasses, powered);
+        return new MagnetBlocker(at, owner, ownerName, size, offset, next, enabled, redstone, ownerPasses, powered, magnets, collects);
     }
 
     public MagnetBlocker switches(boolean on, Redstone byRedstone, boolean ownerFree) {
-        return new MagnetBlocker(at, owner, ownerName, size, offset, shape, on, byRedstone, ownerFree, powered);
+        return new MagnetBlocker(at, owner, ownerName, size, offset, shape, on, byRedstone, ownerFree, powered, magnets, collects);
+    }
+
+    /** What the block does with its area: keeps magnets out of it, collects what drops in it (Magnetar only), or both. */
+    public MagnetBlocker modes(boolean blocking, boolean collecting) {
+        return new MagnetBlocker(at, owner, ownerName, size, offset, shape, enabled, redstone, ownerPasses, powered, blocking,
+                collecting);
     }
 
     /** A player's edit: only the field settings are taken from {@code edit}, never position or owner. */
@@ -82,7 +91,7 @@ public record MagnetBlocker(GlobalPos at, UUID owner, String ownerName, Vec3i si
                 new Vec3i(Math.clamp(s.getX(), 1, widest), Math.clamp(s.getY(), 1, widest), Math.clamp(s.getZ(), 1, widest)),
                 new Vec3i(Math.clamp(o.getX(), -maxRange, maxRange), Math.clamp(o.getY(), -maxRange, maxRange),
                         Math.clamp(o.getZ(), -maxRange, maxRange)),
-                edit.shape, edit.enabled, edit.redstone, edit.ownerPasses, powered);
+                edit.shape, edit.enabled, edit.redstone, edit.ownerPasses, powered, edit.magnets, edit.collects);
     }
 
     /** Switched on, and the redstone mode is satisfied. */

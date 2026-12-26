@@ -286,7 +286,8 @@ public final class MagnetCheck {
             curios.ifPresent(inv -> inv.setEquippedCurio("charm", 0, new ItemStack(FoxsTweaksItems.ITEM_MAGNET.get())));
             post = home.offset(6, 0, 0);
             p.level().setBlockAndUpdate(post, MagnetBlocks.MAGNET_BLOCKER.get().defaultBlockState());
-            field(p, d -> new MagnetBlocker(d.at(), p.getUUID(), "Dev", new Vec3i(7, 5, 7), Vec3i.ZERO, MagnetBlocker.Shape.BOX, true, MagnetBlocker.Redstone.LOW, false, false));
+            field(p, d -> new MagnetBlocker(d.at(), p.getUUID(), "Dev", new Vec3i(7, 5, 7), Vec3i.ZERO, MagnetBlocker.Shape.BOX, true, MagnetBlocker.Redstone.LOW, false, false, true,
+                    false));
         });
         onServer(5, p -> drop(p, Items.APPLE, 3, 8));
         onServer(40, p -> check("blocker: item in the field stays", onGround(p, Items.APPLE) == 3, "ground " + onGround(p, Items.APPLE)));
@@ -458,6 +459,7 @@ public final class MagnetCheck {
                     post.offset(2, 0, 0).getCenter(), p.getUUID()), "still blocked");
         });
         collectorSteps();
+        magnetarSteps();
         hudSteps();
         otherMagnetSteps();
         tooltipShots();
@@ -480,7 +482,7 @@ public final class MagnetCheck {
             post = home.offset(6, 0, 0);
             p.level().setBlockAndUpdate(post, MagnetBlocks.MAGNET_BLOCKER.get().defaultBlockState());
             field(p, d -> new MagnetBlocker(d.at(), p.getUUID(), "Dev", new Vec3i(7, 5, 7), Vec3i.ZERO,
-                    MagnetBlocker.Shape.BOX, true, MagnetBlocker.Redstone.IGNORED, true, false));
+                    MagnetBlocker.Shape.BOX, true, MagnetBlocker.Redstone.IGNORED, true, false, true, false));
         });
         other("Simple Magnets", "simplemagnets", p -> p.getInventory()
                 .setItem(0, new ItemStack(item("simplemagnets:basicmagnet"))));
@@ -923,6 +925,94 @@ public final class MagnetCheck {
         step(40, mc -> {
             shot("magnet-13-collector-block");
             mc.options.hideGui = false;
+        });
+    }
+
+    /**
+     * The Magnetar's two modes, on the chest used above: what its filter lists is collected, the rest stays on the
+     * ground where no magnet can take it, as for a recipe that is made by dropping things.
+     */
+    private static void magnetarSteps() {
+        onServer(5, p -> {
+            reset(p);
+            // The one the last screenshot placed: its area would take these drops.
+            p.level().setBlockAndUpdate(bin.offset(1, 0, -2), Blocks.AIR.defaultBlockState());
+            p.level().setBlockAndUpdate(bin.above(), Blocks.AIR.defaultBlockState());
+            p.level().setBlockAndUpdate(bin, Blocks.AIR.defaultBlockState());
+            p.level().setBlockAndUpdate(bin, Blocks.CHEST.defaultBlockState());
+            p.level().setBlockAndUpdate(bin.above(), MagnetBlocks.ITEM_COLLECTOR.get().defaultBlockState());
+            p.teleportTo(home.getX() + 0.5, home.getY(), home.getZ() + 0.5);
+        });
+        onServer(5, p -> {
+            var zones = MagnetZones.get(p.server);
+            check("magnetar: a new one blocks and collects", collector(p).area().magnets() && collector(p).area().collects()
+                    && zones.blocked(p.level(), bin.above().getCenter(), p.getUUID()), collector(p).area().toString());
+            collector(p).setFilters(new MagnetSettings.Filter(true, List.of(Rule.of("minecraft:gold_ingot"))), List.of(), true,
+                    Routing.NONE);
+            drop(p, Items.GOLD_INGOT, 3, -5);
+            drop(p, Items.REDSTONE, 4, -5);
+        });
+        onServer(30, p -> {
+            check("magnetar: collects what is listed", stored(p, Items.GOLD_INGOT) == 3, "chest " + stored(p, Items.GOLD_INGOT));
+            var held = entities(p, Items.REDSTONE);
+            check("magnetar: the rest stays, held against magnets", onGround(p, Items.REDSTONE) == 4
+                    && !held.isEmpty() && dev.watdafawx.foxstweaks.magnet.MagnetHold.held(held.getFirst()),
+                    "ground " + onGround(p, Items.REDSTONE));
+            collector(p).setArea(collector(p).area().modes(false, true));
+        });
+        onServer(10, p -> {
+            check("magnetar: without blocking there is no field",
+                    !MagnetZones.get(p.server).blocked(p.level(), bin.above().getCenter(), p.getUUID()), "still blocked");
+            collector(p).setArea(collector(p).area().modes(true, false));
+            drop(p, Items.GOLD_INGOT, 2, -5);
+        });
+        onServer(30, p -> {
+            check("magnetar: without collecting the chest gets nothing", stored(p, Items.GOLD_INGOT) == 3
+                    && onGround(p, Items.GOLD_INGOT) == 2, "chest " + stored(p, Items.GOLD_INGOT));
+
+            // What an Item Collector saved before there was a mode: no "magnets" in its area.
+            var saved = collector(p).saveCustomOnly(p.registryAccess());
+            saved.getCompound("area").remove("magnets");
+            saved.getCompound("area").remove("collects");
+            collector(p).loadCustomOnly(saved, p.registryAccess());
+            check("magnetar: an old collector only collects", !collector(p).area().magnets() && collector(p).area().collects(),
+                    collector(p).area().toString());
+            collector(p).setArea(collector(p).area().modes(true, true));
+            var tip = new ItemStack(MagnetBlocks.ITEM_COLLECTOR_ITEM.get())
+                    .getTooltipLines(net.minecraft.world.item.Item.TooltipContext.of(p.level()), p,
+                            net.minecraft.world.item.TooltipFlag.NORMAL)
+                    .stream().map(c -> c.getString()).toList().toString();
+            check("magnetar: the tooltip names both old blocks", tip.contains("Item Collector") && tip.contains("Magnet Blocker")
+                    && tip.contains("demagnetizer"), tip);
+            p.teleportTo(p.serverLevel(), bin.getX() + 0.5, bin.getY() + 1, bin.getZ() + 4.5, 180, 25);
+        });
+        onServer(10, p -> MagnetNetwork.openMagnetBlocker(p, bin.above()));
+        step(15, mc -> {
+            if (mc.screen instanceof MagnetBlockerScreen screen)
+                screen.devSimple();
+        });
+        step(10, mc -> {
+            shot("magnet-14-magnetar");
+            if (mc.screen instanceof MagnetBlockerScreen screen)
+                screen.devModes(true, false);
+        });
+        step(10, mc -> {
+            shot("magnet-14b-magnetar-blocking");
+            if (mc.screen instanceof MagnetBlockerScreen screen) {
+                screen.devModes(true, true);
+                screen.devAdvanced();
+            }
+        });
+        step(10, mc -> {
+            shot("magnet-14c-magnetar-more");
+            if (mc.screen instanceof MagnetBlockerScreen screen)
+                screen.devSimple();
+            mc.setScreen(null);
+        });
+        onServer(5, p -> {
+            p.level().setBlockAndUpdate(bin.above(), Blocks.AIR.defaultBlockState());
+            check("magnetar: breaking it removes the field",
+                    !MagnetZones.get(p.server).blocked(p.level(), bin.above().getCenter(), p.getUUID()), "still blocked");
         });
     }
 

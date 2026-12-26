@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.163.0
+
+- Magnetar: the Item Collector and the Magnet Blocker are now one block with two switches, "Block magnets" and "Collect
+  items". With both on, it keeps magnets out of an area and collects only what its filter lists. Placed collectors keep
+  working as before. Placed Magnet Blockers keep working but are no longer craftable: craft one with a hopper into a
+  Magnetar.
+
 ## 1.162.0
 
 - Tag Pattern: the "#" button is in AE2 WCWT's all-in-one terminal too. It does not auto upload the pattern.
