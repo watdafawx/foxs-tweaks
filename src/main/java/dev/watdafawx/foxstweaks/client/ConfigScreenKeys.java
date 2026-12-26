@@ -20,7 +20,11 @@ import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 public class ConfigScreenKeys {
     /** Called from the mod constructor on the client only. */
     public static void registerScreen(ModContainer container) {
-        container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
+        container.registerExtensionPoint(IConfigScreenFactory.class, ConfigScreenKeys::create);
+    }
+
+    private static ConfigurationScreen create(ModContainer container, net.minecraft.client.gui.screens.Screen parent) {
+        return new ConfigurationScreen(container, parent, FoxConfigSection::new);
     }
 
     @SubscribeEvent
@@ -32,7 +36,7 @@ public class ConfigScreenKeys {
                 continue;
 
             ModList.get().getModContainerById(FoxsTweaks.MODID)
-                    .ifPresent(container -> mc.setScreen(new ConfigurationScreen(container, null)));
+                    .ifPresent(container -> mc.setScreen(create(container, null)));
         }
     }
 }

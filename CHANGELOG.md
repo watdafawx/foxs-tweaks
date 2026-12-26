@@ -9,6 +9,13 @@
 - The shelf is alive: its books fly out and trade places, an eye follows you, books orbit it, runes stream to the table, a
   winged tome helps while you enchant or Create's infuser works, a finished enchantment awakens a raven constellation, a
   library of real blocks, mist and flying books runs on behind the books, and it has a new mood every day. Each effect has its own client setting.
+- New: Effects. The status effect list beside your inventory and the icons on the HUD are readable now, however many you have.
+  Effects your gear keeps refreshing are gathered in one place; effects that will really end get a countdown with their time, harmful ones first in red.
+  Click an effect in the inventory to pin it to the HUD, right-click to hide it until it runs out. Drag the panel by its title and
+  resize it at its corner; the cog opens settings and the HUD editor. Works on any server. Turn it off with "Fox's effects display"
+  in the mod's settings.
+  Eight looks to choose from, separately for the HUD and the inventory: Medallion, Cards, Colour bars, Soft fade, Vials, Honeycomb,
+  Vanilla frames (follows your resource pack) and Plain text. Pick one with a live preview under the cog, "Choose a look".
 
 ## 1.167.1
 

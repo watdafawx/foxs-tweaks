@@ -86,6 +86,10 @@ public class FoxsTweaks {
             dev.watdafawx.foxstweaks.client.HologramLooks.init(modBus);
             dev.watdafawx.foxstweaks.client.terraform.TerraformClient.init();
             dev.watdafawx.foxstweaks.client.MagnetHud.init(modBus);
+            dev.watdafawx.foxstweaks.client.effects.EffectsClient.init(modBus);
+
+            if (ModList.get().isLoaded("jeed"))
+                modBus.addListener((net.neoforged.fml.event.lifecycle.FMLLoadCompleteEvent e) -> e.enqueueWork(dev.watdafawx.foxstweaks.client.compat.EffectsJeed::init));
         }
 
         // Settings screen (Mods list "Config" button + hotkey).
@@ -298,6 +302,9 @@ public class FoxsTweaks {
             dev.watdafawx.foxstweaks.client.dev.SpawnWardOutlineCheck.install();
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.guiKitPreview"))
             dev.watdafawx.foxstweaks.client.dev.GuiKitPreviewCheck.install();
+
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.effectsCheck"))
+            dev.watdafawx.foxstweaks.client.dev.EffectsCheck.install();
 
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && dev.watdafawx.foxstweaks.client.dev.Dev1080p.wanted())
             dev.watdafawx.foxstweaks.client.dev.Dev1080p.install();

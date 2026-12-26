@@ -20,6 +20,8 @@ ALLOW = {
     # world overlays and labels over the game view
     "client/SpawnWardOutline.java", "client/HologramGizmo.java", "client/HologramSkyWand.java",
     "client/terraform/TerraformClient.java", "client/compat/FtbChunksPreview.java",
+    # white level numerals over effect icons, on fixed dark tiles
+    "client/effects/EffectsDraw.java",
     # drawn on slots / item icons / other mods' screens
     "client/ToggleScreen.java", "client/HologramPickerScreen.java", "ae2variant/client/VariantCrafterScreen.java",
     "client/compat/IrisSettingsSearch.java", "client/tagbus/TagBusClient.java", "client/toolbox/ToolboxGui.java",

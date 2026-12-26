@@ -221,6 +221,106 @@ public final class ClientConfig {
         BUILDER.pop();
     }
 
+    // ---- effects ----
+    /** The point of the screen the effects HUD hangs from; AUTO finds a place itself. */
+    public enum EffectsHudSpot {
+        AUTO,
+        TOP_LEFT, TOP, TOP_RIGHT,
+        LEFT, CENTER, RIGHT,
+        BOTTOM_LEFT, BOTTOM, BOTTOM_RIGHT
+    }
+
+    /** What the inventory panel's side sticks to. */
+    public enum EffectsPanelX {
+        AUTO, SCREEN_LEFT, WINDOW_LEFT, WINDOW_RIGHT, SCREEN_RIGHT
+    }
+
+    public enum EffectsPanelY {
+        SCREEN_TOP, WINDOW_TOP, WINDOW_BOTTOM, SCREEN_BOTTOM
+    }
+
+    /** How the effects are drawn; {@code client/effects/EffectsLook} has the drawing for each. */
+    public enum EffectsStyle implements net.neoforged.neoforge.common.TranslatableEnum {
+        MEDALLION, CARDS, BARS, SOFT, VIALS, HONEYCOMB, FRAMES, TEXT;
+
+        @Override
+        public net.minecraft.network.chat.Component getTranslatedName() {
+            return net.minecraft.network.chat.Component.translatable("foxstweaks.effects.look." + name().toLowerCase(java.util.Locale.ROOT));
+        }
+    }
+
+    static {
+        BUILDER.push("effects");
+    }
+
+    public static final ModConfigSpec.BooleanValue EFFECTS_ENABLED = BUILDER
+            .comment("Fox's display of status effects, in inventories and on the HUD: what gear keeps up in one place, what ends with a countdown.", "Off: the vanilla list and icons.")
+            .define("effectsEnabled", true);
+
+    public static final ModConfigSpec.BooleanValue EFFECTS_ANIMATE = BUILDER
+            .comment("Movement in the effects display: glow, fuses, sliding. Off: the same display, standing still.")
+            .define("effectsAnimate", true);
+
+    public static final ModConfigSpec.EnumValue<EffectsStyle> EFFECTS_HUD_LOOK = BUILDER
+            .comment("How the effects look on the HUD.")
+            .defineEnum("effectsHudLook", EffectsStyle.MEDALLION);
+
+    public static final ModConfigSpec.EnumValue<EffectsStyle> EFFECTS_PANEL_LOOK = BUILDER
+            .comment("How the effects look beside the inventory.")
+            .defineEnum("effectsPanelLook", EffectsStyle.MEDALLION);
+
+    public static final ModConfigSpec.EnumValue<EffectsHudSpot> EFFECTS_HUD_SPOT = BUILDER
+            .comment("The point of the screen the effects HUD hangs from. AUTO: top right, left of the minimap.", "Edit HUD sets this.")
+            .defineEnum("effectsHudSpot", EffectsHudSpot.AUTO);
+
+    public static final ModConfigSpec.IntValue EFFECTS_HUD_X = BUILDER
+            .comment("Sideways offset of the effects HUD from its spot, in GUI pixels.")
+            .defineInRange("effectsHudX", 0, -4000, 4000);
+
+    public static final ModConfigSpec.IntValue EFFECTS_HUD_Y = BUILDER
+            .comment("Vertical offset of the effects HUD from its spot, in GUI pixels.")
+            .defineInRange("effectsHudY", 0, -4000, 4000);
+
+    public static final ModConfigSpec.IntValue EFFECTS_HUD_SCALE = BUILDER
+            .comment("Size of the effects HUD, in percent.")
+            .defineInRange("effectsHudScale", 100, 50, 300);
+
+    public static final ModConfigSpec.EnumValue<EffectsPanelX> EFFECTS_PANEL_ANCHOR_X = BUILDER
+            .comment("What the inventory panel is attached to, sideways. Dragging the panel sets this. AUTO: right of the inventory.")
+            .defineEnum("effectsPanelAnchorX", EffectsPanelX.AUTO);
+
+    public static final ModConfigSpec.EnumValue<EffectsPanelY> EFFECTS_PANEL_ANCHOR_Y = BUILDER
+            .comment("What the inventory panel is attached to, vertically. Dragging the panel sets this.")
+            .defineEnum("effectsPanelAnchorY", EffectsPanelY.WINDOW_TOP);
+
+    public static final ModConfigSpec.IntValue EFFECTS_PANEL_X = BUILDER
+            .comment("Sideways offset of the inventory panel, in GUI pixels.")
+            .defineInRange("effectsPanelX", 0, -4000, 4000);
+
+    public static final ModConfigSpec.IntValue EFFECTS_PANEL_Y = BUILDER
+            .comment("Vertical offset of the inventory panel, in GUI pixels.")
+            .defineInRange("effectsPanelY", 0, -4000, 4000);
+
+    public static final ModConfigSpec.IntValue EFFECTS_PANEL_COLUMNS = BUILDER
+            .comment("Icons in a row of the inventory panel. 0: as many as fit. Dragging the panel's corner sets this.")
+            .defineInRange("effectsPanelColumns", 0, 0, 16);
+
+    public static final ModConfigSpec.IntValue EFFECTS_PANEL_HEIGHT = BUILDER
+            .comment("Greatest height of the inventory panel, in GUI pixels; it scrolls beyond that. 0: no limit.")
+            .defineInRange("effectsPanelHeight", 0, 0, 2000);
+
+    public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> EFFECTS_PINNED = BUILDER
+            .comment("Effects shown with their icon beside the ring. Click one in the inventory panel to pin it.")
+            .defineListAllowEmpty("effectsPinned", java.util.List.of(), () -> "minecraft:luck", o -> o instanceof String);
+
+    public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> EFFECTS_HIDDEN = BUILDER
+            .comment("Effects left off the HUD until they run out. Right-click one in the inventory panel to hide it.")
+            .defineListAllowEmpty("effectsHidden", java.util.List.of(), () -> "minecraft:luck", o -> o instanceof String);
+
+    static {
+        BUILDER.pop();
+    }
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 
     private ClientConfig() {
