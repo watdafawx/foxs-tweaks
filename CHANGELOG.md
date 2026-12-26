@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.167.0
+
+- Omni Upgrades can install ae2helpers' import card into pattern providers, one or all connected ones with Sneak +
+  Right-Click.
+
 ## 1.166.1
 
 - Fox's Tweaks leaves ae2helpers' import card alone once ae2helpers has these fixes itself

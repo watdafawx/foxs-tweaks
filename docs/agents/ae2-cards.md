@@ -1,7 +1,7 @@
 # AE2 upgrade cards
 
 Scope: `compat/AccelCards`, `compat/Ae2HelpersImports`, `mixin/Ae2HelpersCard*`, `mixin/Ae2ProviderCardQuickMoveMixin`,
-`mixin/InsaneAeBulkImportMixin`, `mixin/NeoEcoOverclockMixin`, `dev/AccelCheck`,
+`mixin/InsaneAeBulkImportMixin`, `compat/OmniImportCard`, `mixin/OmniImportCardMixin`, `mixin/NeoEcoOverclockMixin`, `dev/AccelCheck`,
 `dev/AccelAllCheck`, `client/dev/AccelGuiCheck`.
 The super machine card copy and the InsaneAE tick boost mixin are in [server-perf.md](server-perf.md).
 
@@ -29,6 +29,13 @@ The super machine card copy and the InsaneAE tick boost mixin are in [server-per
 - Shift-click into a pattern provider tries upgrade slots first: the return inventory precedes them and AE2
   Overclocked's `quickMoveStack` goes by slot order.
 - AppFlux's induction card cannot work on the ECO bus: AppFlux reads its own hidden inventory, not the bus's.
+
+## Omni Upgrades (`compat/OmniImportCard`, `mixin/OmniImportCardMixin`)
+- Its AE2 handler takes every card with an AE2 `Upgrades` entry, but only fills `IUpgradeableObject` inventories. The
+  import card's slot is ae2helpers' own, so we add it (needed with or without the upstream fixes).
+- `runAccelCheck` sneak-clicks through the real event when the jar is in `run-accel/mods`; `runAccelDump` lists every
+  upgrade-like item as `OMNI-YES`/`OMNI-NO`. Other addons' block-converter upgrades (AE2 Crystal Science, ExpandedAE,
+  Applied Create, ME Router) are not recognised by Omni.
 
 ## Checks
 - `build.bat runAccelCheck` (headless, FOX): registration, hook detection, station speed and exact input/output counts,

@@ -695,7 +695,7 @@ neoForge {
 
         // Dev-only headless check of the universal acceleration cards, the ECO station and the InsaneAE bulk push fix
         // (dev/AccelCheck). run-accel/mods: AE2, GuideME, Neo ECO AE (+ ldlib2), InsaneAE, AE2 Overclocked, AppFlux,
-        // ExtendedAE, Glodium, ExtendedAE Plus, ae2helpers, AdvancedAE, geckolib. Writes foxstweaks-accel-check.txt.
+        // ExtendedAE, Glodium, ExtendedAE Plus, ae2helpers, AdvancedAE, geckolib, optionally Omni Upgrades. Writes foxstweaks-accel-check.txt.
         accelCheck {
             server()
             gameDirectory = file('run-accel')

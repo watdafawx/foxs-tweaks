@@ -10,6 +10,9 @@ import java.util.List;
 import java.util.Map;
 
 import appeng.api.crafting.PatternDetailsHelper;
+import appeng.api.parts.IPartHost;
+import appeng.api.parts.IPartItem;
+import appeng.api.parts.PartHelper;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
@@ -20,16 +23,23 @@ import appeng.api.upgrades.Upgrades;
 import dev.watdafawx.foxstweaks.compat.AccelCards;
 import dev.watdafawx.foxstweaks.compat.InsaneAeBoost;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.fml.ModList;
+import net.neoforged.neoforge.common.CommonHooks;
+import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.crafting.SizedIngredient;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -114,6 +124,7 @@ public final class AccelCheck {
                 install(station);
             }
             bulkPush(level);
+            omni(level);
         } else if (tick > 60 && tick <= 60 + RUN_TICKS) {
             STATIONS.forEach(AccelCheck::pump);
         } else if (tick == 61 + RUN_TICKS) {
@@ -124,6 +135,7 @@ public final class AccelCheck {
 
     /** Every item that takes the Acceleration Card, with what would (or would not) speed it up. */
     private static void dump(ServerLevel level) {
+        omniSurvey();
         Item speed = item("ae2:speed_card");
         for (Item machine : BuiltInRegistries.ITEM) {
             int max = Upgrades.getMaxInstallable(speed, machine);
@@ -335,6 +347,67 @@ public final class AccelCheck {
         Map<?, ?> expected = (Map<?, ?>) field.get(logic);
         check("bulk push expects 5 stone (" + expected + ")",
                 Long.valueOf(5).equals(expected.get((AEKey) AEItemKey.of(Items.STONE))));
+    }
+
+    /** Omni Upgrades' sneak click, through the real event: the import card goes into every connected provider. */
+    private static void omni(ServerLevel level) {
+        if (!ModList.get().isLoaded("omni_upgrades")) {
+            REPORT.add("INFO omni_upgrades absent, batch install not checked");
+            return;
+        }
+        BlockPos start = new BlockPos(8, 100, 14);
+        set(level, start, "ae2:pattern_provider");
+        set(level, start.east(), "extendedae:ex_pattern_provider");
+        BlockPos bus = start.east(2);
+        PartHelper.setPart(level, bus, null, null, (IPartItem<?>) item("ae2:fluix_glass_cable"));
+        PartHelper.setPart(level, bus, Direction.UP, null, (IPartItem<?>) item("ae2:cable_pattern_provider"));
+
+        var player = FakePlayerFactory.getMinecraft(level);
+        player.moveTo(start.getX(), start.getY() + 2, start.getZ());
+        player.setShiftKeyDown(true);
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(item("ae2helpers:result_import_card"), 5));
+        CommonHooks.onRightClickBlock(player, InteractionHand.MAIN_HAND, start,
+                new BlockHitResult(Vec3.atCenterOf(start), Direction.UP, start, false));
+
+        check("omni: block provider got the card", cards(level.getBlockEntity(start)) == 1);
+        check("omni: ExtendedAE provider got the card", cards(level.getBlockEntity(start.east())) == 1);
+        check("omni: cable provider got the card",
+                cards(((IPartHost) level.getBlockEntity(bus)).getPart(Direction.UP)) == 1);
+        int left = player.getItemInHand(InteractionHand.MAIN_HAND).getCount();
+        check("omni: exactly 3 cards used (" + left + " left)", left == 2);
+        player.setShiftKeyDown(false);
+        player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+    }
+
+    private static int cards(Object host) {
+        try {
+            Object logic = call(host, "getLogic");
+            return ((IUpgradeInventory) call(logic, "ae2helpers$getUpgradeInventory"))
+                    .getInstalledUpgrades(item("ae2helpers:result_import_card"));
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Items that look like upgrades, and whether Omni Upgrades would batch install them. */
+    private static void omniSurvey() {
+        if (!ModList.get().isLoaded("omni_upgrades")) {
+            return;
+        }
+        try {
+            Method find = Class.forName("com.sakurain.omni_upgrades.compat.CompatManager")
+                    .getMethod("getCompatFor", ItemStack.class);
+            for (Item item : BuiltInRegistries.ITEM) {
+                ResourceLocation id = BuiltInRegistries.ITEM.getKey(item);
+                if (item instanceof appeng.items.materials.UpgradeCardItem
+                        || id.getPath().matches(".*(_card|upgrade).*")) {
+                    REPORT.add((find.invoke(null, new ItemStack(item)) == null ? "OMNI-NO " : "OMNI-YES ")
+                            + id + " " + item.getClass().getName());
+                }
+            }
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static Object call(Object target, String name) throws ReflectiveOperationException {
