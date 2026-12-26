@@ -1,5 +1,6 @@
 package dev.watdafawx.foxstweaks.client.effects;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -26,6 +27,7 @@ final class EffectsDraw {
     static final int TILE = 22, RING = 26;
     static final int BLACK = 0xFF0B0B11, WELL = 0xFF15161E, EDGE = 0xFF262833, TRACK = 0xFF30323E;
     static final int NAME = 0xFFE8EAF2, TIME = 0xFFCFD3E2, SOON = 0xFFFFB648, HARM = 0xFFFF6B62, HARM_EDGE = 0xFF7A2F2F, PIN = 0xFF7FD6E8;
+    static final int HARM_NAME = 0xFFFFB3AD, SHADE = 0xC80B0B11;
 
     /** Seconds since the client started, for the moving parts; stands still with animations off. */
     static float time() {
@@ -37,6 +39,10 @@ final class EffectsDraw {
     }
 
     private EffectsDraw() {
+    }
+
+    /** One effect's share of a ring, in fractions of a turn. */
+    record Arc(Entry entry, float from, float to) {
     }
 
     /** Where things were last frame, so an effect glides from one place to the next instead of jumping. One per surface. */
@@ -91,7 +97,7 @@ final class EffectsDraw {
         }
 
         /** Segments grow in and shrink out in place, so joining or leaving never makes the others jump. */
-        private Iterable<Segment> ring(List<Entry> kept) {
+        List<Arc> arcs(List<Entry> kept) {
             segments.values().forEach(s -> s.wanted = false);
 
             for (Entry e : kept) {
@@ -110,7 +116,19 @@ final class EffectsDraw {
                     s.weight = 1;
             }
 
-            return segments.values();
+            float all = 0.0001F, from = 0;
+
+            for (Segment s : segments.values())
+                all += s.weight;
+
+            List<Arc> out = new ArrayList<>();
+
+            for (Segment s : segments.values()) {
+                out.add(new Arc(s.entry, from / all, (from + s.weight) / all));
+                from += s.weight;
+            }
+
+            return out;
         }
 
         void forget() {
@@ -137,31 +155,19 @@ final class EffectsDraw {
     static void ring(GuiGraphics g, Motion motion, List<Entry> kept, int x, int y) {
         tile(g, x, y, RING, RING, EDGE);
         int side = RING - 2, n = 4 * (side - 1);
-        float total = 0;
-        int count = 0;
-        var segments = motion.ring(kept);
-
-        for (var s : segments) {
-            total += s.weight;
-            count++;
-        }
+        var arcs = motion.arcs(kept);
+        int count = arcs.size();
 
         if (count > 0) {
-            float all = total;
             // With this many the gaps would eat the segments.
             boolean gaps = count > 1 && count <= 24;
             float t = time();
             g.drawManaged(() -> {
-                float from = 0;
-                int k = 0, amount = (int) Math.max(1, Math.round(all));
-
-                for (var s : segments) {
-                    int a = Math.round(from / all * n);
-                    from += s.weight;
-                    int b = Math.round(from / all * n) - (gaps ? 1 : 0);
-                    float glow = animate() ? 0.86F + 0.14F * Mth.sin(t * 1.6F - k * Mth.TWO_PI / amount) : 1;
-                    int colour = fade(colour(s.entry), glow);
-                    k++;
+                for (int k = 0; k < count; k++) {
+                    var arc = arcs.get(k);
+                    int a = Math.round(arc.from() * n), b = Math.round(arc.to() * n) - (gaps ? 1 : 0);
+                    float glow = animate() ? 0.86F + 0.14F * Mth.sin(t * 1.6F - k * Mth.TWO_PI / count) : 1;
+                    int colour = dim(colour(arc.entry()), glow);
 
                     for (int i = a; i < b; i++) {
                         int[] p = rim(side, i);
@@ -197,16 +203,48 @@ final class EffectsDraw {
         g.setColor(1, 1, 1, 1);
     }
 
-    static void level(GuiGraphics g, Entry e, int x, int y) {
-        if (e.amplifier < 1)
-            return;
+    /** The icon at half size. */
+    static void small(GuiGraphics g, Entry e, int x, int y, float alpha) {
+        g.pose().pushPose();
+        g.pose().translate(x, y, 0);
+        g.pose().scale(0.5F, 0.5F, 1);
+        icon(g, e, 0, 0, alpha, null);
+        g.pose().popPose();
+    }
 
-        String s = String.valueOf(e.amplifier + 1);
+    /** The effect's level from II on, ending at {@code right}. */
+    static void levelAt(GuiGraphics g, Entry e, int right, int y) {
+        if (e.amplifier >= 1)
+            over(g, String.valueOf(e.amplifier + 1), right, y);
+    }
+
+    private static void over(GuiGraphics g, String s, int right, int y) {
         Font font = Minecraft.getInstance().font;
         g.pose().pushPose();
         g.pose().translate(0, 0, 1);
-        g.drawString(font, s, x + TILE - 1 - font.width(s), y + 13, 0xFFFFFFFF, true);
+        g.drawString(font, s, right - font.width(s), y, 0xFFFFFFFF, true);
         g.pose().popPose();
+    }
+
+    /** Words straight on the game, which need their shadow. */
+    static void worldText(GuiGraphics g, String s, int x, int y, int colour) {
+        g.drawString(Minecraft.getInstance().font, s, x, y, colour, true);
+    }
+
+    /** A few words on a patch of their own. */
+    static void label(GuiGraphics g, String s, int x, int y, int w, int h, int colour, int background) {
+        Font font = Minecraft.getInstance().font;
+        g.pose().pushPose();
+        g.pose().translate(0, 0, 1);
+        g.fill(x, y, x + w, y + h, background);
+        g.drawString(font, s, x + (w - font.width(s) + 1) / 2, y + (h - 7) / 2, colour, false);
+        g.pose().popPose();
+    }
+
+    /** Lets the effect's mod write its own text, its first line at {@code top}; false if it leaves that to us. */
+    static boolean ownText(GuiGraphics g, Entry e, int x, int top, EffectRenderingInventoryScreen<?> screen) {
+        return screen != null && e.token instanceof MobEffectInstance effect
+                && IClientMobEffectExtensions.of(effect).renderInventoryText(effect, screen, g, x - 28, top - 6, 0);
     }
 
     /** A square for one effect: its colour round it when kept, a rim that runs down when it is ending. */
@@ -214,7 +252,7 @@ final class EffectsDraw {
         if (e.look != Look.COUNTDOWN) {
             tile(g, x, y, TILE, TILE, lit ? 0xFFFFFFFF : colour(e));
             icon(g, e, x + 2, y + 2, alpha, screen);
-            level(g, e, x, y);
+            levelAt(g, e, x + TILE - 1, y + 13);
             return;
         }
 
@@ -223,7 +261,7 @@ final class EffectsDraw {
         int n = 4 * (TILE - 3), left = Math.round(n * left(e));
         int colour = lit ? 0xFFFFFFFF : timeColour(e);
 
-        if (!soon(e) || blink())
+        if (!flash(e))
             g.drawManaged(() -> {
                 for (int i = n - left; i < n; i++) {
                     int[] p = rim(TILE - 2, i);
@@ -231,34 +269,25 @@ final class EffectsDraw {
                 }
             });
 
-        if (soon(e)) {
-            String s = String.valueOf(Mth.ceil(e.left / 20F));
-            Font font = Minecraft.getInstance().font;
-            g.pose().pushPose();
-            g.pose().translate(0, 0, 1);
-            g.drawString(font, s, x + TILE - 1 - font.width(s), y + 13, 0xFFFFFFFF, true);
-            g.pose().popPose();
-        }
+        if (soon(e))
+            over(g, String.valueOf(Mth.ceil(e.left / 20F)), x + TILE - 1, y + 13);
         else
-            level(g, e, x, y);
+            levelAt(g, e, x + TILE - 1, y + 13);
     }
 
     /** Icon, name, time, and a fuse burning down towards the left. */
     static void card(GuiGraphics g, Entry e, int x, int y, int w, boolean lit, float alpha, EffectRenderingInventoryScreen<?> screen) {
         int colour = timeColour(e);
-        tile(g, x, y, w, TILE, lit ? 0xFFFFFFFF : soon(e) && blink() ? colour : e.harmful ? HARM_EDGE : EDGE);
+        tile(g, x, y, w, TILE, lit ? 0xFFFFFFFF : soon(e) && !flash(e) ? colour : e.harmful ? HARM_EDGE : EDGE);
         icon(g, e, x + 3, y + 1, alpha, screen);
         Font font = Minecraft.getInstance().font;
 
-        boolean ownText = screen != null && e.token instanceof MobEffectInstance effect
-                && IClientMobEffectExtensions.of(effect).renderInventoryText(effect, screen, g, x - 4, y - 1, 0);
-
-        if (!ownText) {
+        if (!ownText(g, e, x + 24, y + 5, screen)) {
             String time = e.steady && !e.infinite() ? "" : time(e.left);
             int timeWidth = font.width(time);
             g.drawString(font, time, x + w - 4 - timeWidth, y + 6, colour, false);
             g.drawString(font, cut(font, name(e).getString(), w - 28 - (timeWidth == 0 ? 0 : timeWidth + 4)), x + 24, y + 6,
-                    e.harmful ? 0xFFFFB3AD : NAME, false);
+                    e.harmful ? HARM_NAME : NAME, false);
         }
 
         int length = Math.max(0, Math.round((w - 4) * left(e)));
@@ -321,16 +350,23 @@ final class EffectsDraw {
         return e.look == Look.COUNTDOWN && !e.steady && e.left < 200;
     }
 
-    private static boolean blink() {
-        return !animate() || Mth.sin(time() * 9) > -0.2F;
+    /** The off beat of the last ten seconds' blinking. */
+    static boolean flash(Entry e) {
+        return soon(e) && animate() && Mth.sin(time() * 9) <= -0.2F;
     }
 
-    private static int timeColour(Entry e) {
+    static int timeColour(Entry e) {
         return e.harmful ? HARM : soon(e) ? SOON : TIME;
     }
 
     static int fade(int argb, float alpha) {
         return (int) (Mth.clamp(alpha, 0, 1) * (argb >>> 24)) << 24 | argb & 0xFFFFFF;
+    }
+
+    /** Darker below 1, brighter above. */
+    static int dim(int argb, float by) {
+        int r = Math.min(255, Math.round((argb >> 16 & 255) * by)), green = Math.min(255, Math.round((argb >> 8 & 255) * by));
+        return argb & 0xFF000000 | r << 16 | green << 8 | Math.min(255, Math.round((argb & 255) * by));
     }
 
     /** The effect's own colour, lifted until it stands out on the dark tile: many are close to black. */

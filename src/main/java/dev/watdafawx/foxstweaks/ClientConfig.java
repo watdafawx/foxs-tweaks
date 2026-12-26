@@ -186,17 +186,35 @@ public final class ClientConfig {
         SCREEN_TOP, WINDOW_TOP, WINDOW_BOTTOM, SCREEN_BOTTOM
     }
 
+    /** How the effects are drawn; {@code client/effects/EffectsLook} has the drawing for each. */
+    public enum EffectsStyle implements net.neoforged.neoforge.common.TranslatableEnum {
+        MEDALLION, CARDS, BARS, SOFT, VIALS, HONEYCOMB, FRAMES, TEXT;
+
+        @Override
+        public net.minecraft.network.chat.Component getTranslatedName() {
+            return net.minecraft.network.chat.Component.translatable("foxstweaks.effects.look." + name().toLowerCase(java.util.Locale.ROOT));
+        }
+    }
+
     static {
         BUILDER.push("effects");
     }
 
     public static final ModConfigSpec.BooleanValue EFFECTS_ENABLED = BUILDER
-            .comment("Show status effects as Fox's ring and countdown cards, in inventories and on the HUD.", "Off: the vanilla list and icons.")
+            .comment("Fox's display of status effects, in inventories and on the HUD: what gear keeps up in one place, what ends with a countdown.", "Off: the vanilla list and icons.")
             .define("effectsEnabled", true);
 
     public static final ModConfigSpec.BooleanValue EFFECTS_ANIMATE = BUILDER
-            .comment("Burning fuses, the ring's glow and sliding. Off: the same display, standing still.")
+            .comment("Movement in the effects display: glow, fuses, sliding. Off: the same display, standing still.")
             .define("effectsAnimate", true);
+
+    public static final ModConfigSpec.EnumValue<EffectsStyle> EFFECTS_HUD_LOOK = BUILDER
+            .comment("How the effects look on the HUD.")
+            .defineEnum("effectsHudLook", EffectsStyle.MEDALLION);
+
+    public static final ModConfigSpec.EnumValue<EffectsStyle> EFFECTS_PANEL_LOOK = BUILDER
+            .comment("How the effects look beside the inventory.")
+            .defineEnum("effectsPanelLook", EffectsStyle.MEDALLION);
 
     public static final ModConfigSpec.EnumValue<EffectsHudSpot> EFFECTS_HUD_SPOT = BUILDER
             .comment("The point of the screen the effects HUD hangs from. AUTO: top right, left of the minimap.", "Edit HUD sets this.")

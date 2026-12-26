@@ -15,7 +15,7 @@ import net.minecraft.network.chat.Component;
 
 /** Settings of the effects display, behind the cog of its inventory panel and in the mod's config screen. */
 public class EffectsScreen extends Screen {
-    private static final int W = 210, H = 142;
+    private static final int W = 210, H = 164;
 
     private final Screen back;
     private final GuiKitTheme theme = FoxKit.PREFS.loadTheme();
@@ -45,18 +45,19 @@ public class EffectsScreen extends Screen {
                 b -> flip(ClientConfig.EFFECTS_ENABLED)), "enabled");
         add(new KitToggleButton(() -> theme, x, top + 44, w, 18, text("animate"), () -> ClientConfig.EFFECTS_ANIMATE.get(),
                 b -> flip(ClientConfig.EFFECTS_ANIMATE)), "animate");
-        add(new KitButton(() -> theme, x, top + 68, half, 18, text("edithud"),
-                b -> minecraft.setScreen(new EffectsHudScreen(this))).setPrimary(true), "edithud");
-        add(new KitButton(() -> theme, x + half + 4, top + 68, half, 18, text("resetpanel"), b -> EffectsPanel.reset()), "resetpanel");
+        add(new KitButton(() -> theme, x, top + 68, w, 18, text("looks"), b -> minecraft.setScreen(new EffectsLookScreen(this))).setPrimary(true), "looks");
+        add(new KitButton(() -> theme, x, top + 90, half, 18, text("edithud"),
+                b -> minecraft.setScreen(new EffectsHudScreen(this))), "edithud");
+        add(new KitButton(() -> theme, x + half + 4, top + 90, half, 18, text("resetpanel"), b -> EffectsPanel.reset()), "resetpanel");
 
         forget(x, half, "unpin", ClientConfig.EFFECTS_PINNED);
         forget(x + half + 4, half, "unhide", ClientConfig.EFFECTS_HIDDEN);
 
-        addRenderableWidget(new KitButton(() -> theme, x, top + 116, w, 18, text("done"), b -> onClose()));
+        addRenderableWidget(new KitButton(() -> theme, x, top + 138, w, 18, text("done"), b -> onClose()));
     }
 
     private void forget(int x, int w, String key, net.neoforged.neoforge.common.ModConfigSpec.ConfigValue<List<? extends String>> list) {
-        var button = new KitButton(() -> theme, x, top + 90, w, 18, text(key, list.get().size()), b -> {
+        var button = new KitButton(() -> theme, x, top + 112, w, 18, text(key, list.get().size()), b -> {
             list.set(List.of());
             ClientConfig.SPEC.save();
             rebuildWidgets();

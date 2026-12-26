@@ -55,6 +55,8 @@ public final class EffectTracker {
         public Look look = Look.NONE;
         /** Was in the ring since it was last applied afresh. */
         public boolean wasKept;
+        /** Ticks since it is shown the way it is now. */
+        public int shownFor;
         /** Something is refreshing it right now; for a harmful one that means a card without a fuse. */
         public boolean steady;
 
@@ -151,7 +153,9 @@ public final class EffectTracker {
             if (e.present() && seen.stream().noneMatch(s -> s.id().equals(e.id)))
                 e.goneAt = now;
 
+            Look was = e.look;
             decide(e);
+            e.shownFor = e.look == was ? e.shownFor + 1 : 0;
         }
 
         entries.values().removeIf(e -> e.look == Look.NONE && !e.present() && now - e.goneAt > Math.max(200, e.linger()));

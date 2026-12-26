@@ -17,7 +17,14 @@ works on any server. Call it "Effects", never "Auras". Off switch: `effectsEnabl
 - **Panel** (`EffectsPanel`): drawn in `ContainerScreenEvent.Render.Foreground`, clicked through `ScreenEvent` at HIGH; there are
   no widgets. `layout` is the one source of positions, for drawing, clicks, JEI and EMI. It hangs from the nearest screen or window edge
   (`effectsPanelAnchorX/Y` plus an offset), which is how it survives resizes. `effectsPanelColumns` 0 = by itself.
-- **HUD** (`EffectsHud`): placed by the ring's square, which hangs from one of nine screen points. AUTO is top right, left of the
+- **Looks** (`EffectsLook` + eight `Look*` classes, enum `ClientConfig.EffectsStyle`): `effectsHudLook` and `effectsPanelLook` are separate,
+  default Medallion, picked in `EffectsLookScreen` (live preview from `EffectsSample`; hovering previews, a click sets). A look only draws: what is a countdown, where things hang and
+  what a click does is the same for all. On the HUD, offsets count from the screen edge (`Hud.x/y`), so a look never asks which side it is on;
+  `Hud.put` both reports the covered place and glides. Two shapes are shared: `rows` (cards, bars, soft, text) and `coins` (medallion, vials,
+  honeycomb, frames; name shown for the first 3.5 s of a countdown). In the panel a look gives a 22 px `tile`, a `row` and its `rowHeight`.
+  Round shapes are painted pixel by pixel through `Pixels.paint`, one quad per run of equal colour. **A new look** = enum value, class, entry in
+  `EffectsLook.ALL`, lang `foxstweaks.effects.look.<name>` and `.tip`; the picker and the dev check pick it up from the enum.
+- **HUD** (`EffectsHud`): placed by one square (the look's `size()`), which hangs from one of nine screen points. AUTO is top right, left of the
   minimap (`MinimapArea`: JourneyMap and Xaero by reflection, FTB Chunks by its config), top left if the position cannot be read.
 - **Pins and hides** are id lists in the client config. A hidden effect comes back once it is really ending (`staysHidden`).
 - **Other mods:** icons and text go through `IClientMobEffectExtensions`. JEI's own effect handler is disabled for the whole session, so
@@ -27,5 +34,5 @@ works on any server. Call it "Effects", never "Auras". Off switch: `effectsEnabl
 
 **Dev check:** `build.bat runEffectsCheck` (Iris + Sodium only), `runEffectsJeiCheck` (JEI + mezz_config, Jeed, JourneyMap, Iron's
 Spellbooks), `runEffectsEmiCheck` (EMI, Jeed, FTB Chunks), `runEffectsXaeroCheck` (Xaero's Minimap). One script, game dirs `run-effects*/`,
-on rig. Writes `foxstweaks-effects-check.txt`, screenshots, and film frames in `screenshots/film/`. Curios must be 9.5.1:
+on rig. Writes `foxstweaks-effects-check.txt`, screenshots (`look-<name>-{hud,corner,panel,narrow}` for each look), and film frames in `screenshots/film/` and `film-looks/`. Curios must be 9.5.1:
 9.6.1 needs a newer NeoForge than the dev client.

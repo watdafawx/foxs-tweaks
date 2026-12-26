@@ -8,6 +8,7 @@ import java.util.Set;
 import com.electronwill.nightconfig.core.UnmodifiableConfig;
 
 import dev.watdafawx.foxstweaks.client.effects.EffectsHudScreen;
+import dev.watdafawx.foxstweaks.client.effects.EffectsLookScreen;
 import dev.watdafawx.foxstweaks.client.effects.EffectsScreen;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
@@ -53,7 +54,8 @@ public class FoxConfigSection extends ConfigurationScreen.ConfigurationSectionSc
         if (!context.keylist().equals(List.of(EFFECTS)))
             return List.of();
 
-        return List.of(link("edithud", b -> minecraft.setScreen(new EffectsHudScreen(this))),
+        return List.of(link("looks", b -> minecraft.setScreen(new EffectsLookScreen(this))),
+                link("edithud", b -> minecraft.setScreen(new EffectsHudScreen(this))),
                 link("open", b -> minecraft.setScreen(new EffectsScreen(this))));
     }
 

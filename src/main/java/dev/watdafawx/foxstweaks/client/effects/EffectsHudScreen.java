@@ -1,12 +1,10 @@
 package dev.watdafawx.foxstweaks.client.effects;
 
-import java.util.ArrayList;
 import java.util.List;
 
 import dev.watdafawx.foxstweaks.ClientConfig;
 import dev.watdafawx.foxstweaks.ClientConfig.EffectsHudSpot;
 import dev.watdafawx.foxstweaks.client.effects.EffectTracker.Entry;
-import dev.watdafawx.foxstweaks.client.effects.EffectTracker.Seen;
 import dev.watdafawx.foxstweaks.client.effects.EffectsDraw.Motion;
 import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import io.github.watdafawx.foxui.GuiKitTheme;
@@ -16,12 +14,8 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.Rect2i;
-import net.minecraft.core.Holder;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
-import net.minecraft.world.effect.MobEffect;
-import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
 
 /** Moves and resizes the effects HUD: drag it, scroll over it, or nudge it with the arrow keys. */
 public class EffectsHudScreen extends Screen {
@@ -31,7 +25,7 @@ public class EffectsHudScreen extends Screen {
     private final GuiKitTheme theme = FoxKit.PREFS.loadTheme();
     private final Motion motion = new Motion();
     /** Stand-ins, so there is something to place when nothing is active. */
-    private final EffectTracker sample = sample();
+    private final EffectsSample sample = new EffectsSample();
     public Rect2i covered = new Rect2i(0, 0, 0, 0);
     private boolean dragging;
     private double grabX, grabY;
@@ -40,39 +34,6 @@ public class EffectsHudScreen extends Screen {
     public EffectsHudScreen(Screen back) {
         super(Component.translatable("foxstweaks.effects.hud.title"));
         this.back = back;
-    }
-
-    private static EffectTracker sample() {
-        var out = new EffectTracker();
-
-        for (int tick = 0; tick < 3; tick++) {
-            List<Seen> seen = new ArrayList<>();
-
-            for (Holder<MobEffect> kept : List.of(MobEffects.NIGHT_VISION, MobEffects.REGENERATION, MobEffects.FIRE_RESISTANCE,
-                    MobEffects.LUCK, MobEffects.DAMAGE_BOOST))
-                seen.add(seen(new MobEffectInstance(kept, 400)));
-
-            // Only one instance of the timed ones ever: they are not refreshed.
-            if (tick == 0) {
-                out.observe(List.of(seen(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 1800, 1))), false);
-                out.get(BuiltId.of(MobEffects.MOVEMENT_SPEED)).left = 1240;
-            }
-
-            seen.add(new Seen(BuiltId.of(MobEffects.MOVEMENT_SPEED), out.get(BuiltId.of(MobEffects.MOVEMENT_SPEED)).token, 1240, 1, false));
-            out.observe(seen, false);
-        }
-
-        return out;
-    }
-
-    private static Seen seen(MobEffectInstance effect) {
-        return new Seen(BuiltId.of(effect.getEffect()), effect, effect.getDuration(), effect.getAmplifier(), false);
-    }
-
-    private static final class BuiltId {
-        static String of(Holder<MobEffect> effect) {
-            return effect.unwrapKey().orElseThrow().location().toString();
-        }
     }
 
     private static Component text(String key, Object... args) {
@@ -100,14 +61,14 @@ public class EffectsHudScreen extends Screen {
         addRenderableWidget(new KitButton(() -> theme, left + 115, top + 52, 103, 16, text("done"), b -> onClose()).setPrimary(true));
     }
 
-    /** Keeps the ring's middle where it is, unless the place is still automatic. */
+    /** Keeps its middle where it is, unless the place is still automatic. */
     private void resize(int percent) {
         var was = EffectsHud.spot(width, height);
         boolean auto = ClientConfig.EFFECTS_HUD_SPOT.get() == EffectsHudSpot.AUTO;
         ClientConfig.EFFECTS_HUD_SCALE.set(percent);
 
         if (!auto) {
-            int size = Math.round(EffectsDraw.RING * EffectsHud.scale());
+            int size = EffectsHud.size();
             // One already against an edge stays against it.
             int x = was.x() <= EffectsHud.MARGIN ? was.x() : was.x() + was.size() >= width - EffectsHud.MARGIN
                     ? was.x() + was.size() - size : was.x() + (was.size() - size) / 2;
@@ -142,7 +103,7 @@ public class EffectsHudScreen extends Screen {
             guides(g);
 
         var at = EffectsHud.spot(width, height);
-        var box = EffectsHud.draw(g, motion, at, width, height, kept, timed, List.of());
+        var box = EffectsHud.draw(g, EffectsLook.hud(), motion, at, width, height, kept, timed, List.of());
 
         if (box != null) {
             covered = box;
@@ -167,7 +128,7 @@ public class EffectsHudScreen extends Screen {
     }
 
     private void moveTo(int x, int y, boolean snap) {
-        int size = Math.round(EffectsDraw.RING * EffectsHud.scale()), m = EffectsHud.MARGIN;
+        int size = EffectsHud.size(), m = EffectsHud.MARGIN;
         lineX = lineY = -1;
 
         if (snap) {
@@ -244,6 +205,11 @@ public class EffectsHudScreen extends Screen {
         }
 
         return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
+    public void tick() {
+        sample.tick();
     }
 
     @Override

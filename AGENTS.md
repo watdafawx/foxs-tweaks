@@ -214,7 +214,7 @@ quality-of-life features sharing a jar, among them:
 38. **Logistics Networks UI** - `lnet/*`, `client/lnet/*`: the network as a left-to-right flow picture plus a line and a channel list on the node screen saying where each channel goes. See [Logistics Networks](docs/agents/logistics-networks.md).
 
 39. **Effects** - `client/effects/*`: replaces vanilla's status effect list and HUD icons. What gear keeps refreshing becomes one ring,
-    what really ends gets a countdown. Client only. See [Effects](docs/agents/effects.md).
+    what really ends gets a countdown. Eight looks, chosen separately for HUD and inventory. Client only. See [Effects](docs/agents/effects.md).
 
 **Every parent mod is optional.** The mod must load and behave correctly with either, both, or
 neither installed. This is the single most important invariant in the codebase — see

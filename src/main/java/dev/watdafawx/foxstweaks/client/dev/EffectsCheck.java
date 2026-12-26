@@ -23,6 +23,7 @@ import dev.watdafawx.foxstweaks.client.effects.EffectTracker.Seen;
 import dev.watdafawx.foxstweaks.client.effects.EffectsClient;
 import dev.watdafawx.foxstweaks.client.effects.EffectsHud;
 import dev.watdafawx.foxstweaks.client.effects.EffectsHudScreen;
+import dev.watdafawx.foxstweaks.client.effects.EffectsLookScreen;
 import dev.watdafawx.foxstweaks.client.effects.EffectsPanel;
 import dev.watdafawx.foxstweaks.client.effects.EffectsScreen;
 import dev.watdafawx.foxstweaks.client.effects.MinimapArea;
@@ -94,6 +95,7 @@ public final class EffectsCheck {
     private static boolean requested, vanillaCancelled, filming, watching;
     private static long lastFrame;
     private static int frame;
+    private static String filmTo = "film";
     /** While {@link #watching}: every state the display went through, to prove nothing flickered. */
     private static final HashSet<String> SEEN = new HashSet<>();
     private static Rect2i before;
@@ -426,6 +428,41 @@ public final class EffectsCheck {
         add(5, () -> {
             check("Done returns to the settings", Minecraft.getInstance().screen instanceof EffectsScreen, screenName());
             check("the HUD's place is in the config file", file().contains("effectsHudSpot = \"LEFT\"") && file().contains("effectsHudScale = 130"), "");
+            press("foxstweaks.effects.settings.looks");
+        });
+        add(8, () -> {
+            check("Choose a look opens the picker", Minecraft.getInstance().screen instanceof EffectsLookScreen, screenName());
+            fits("look picker");
+            press("foxstweaks.effects.look.bars");
+        });
+        add(8, () -> {
+            check("a click sets the HUD's look only", ClientConfig.EFFECTS_HUD_LOOK.get() == ClientConfig.EffectsStyle.BARS
+                    && ClientConfig.EFFECTS_PANEL_LOOK.get() == ClientConfig.EffectsStyle.MEDALLION, "");
+            shot("picker-hud");
+            press("foxstweaks.effects.look.panel");
+        });
+        add(5, () -> press("foxstweaks.effects.look.vials"));
+        add(8, () -> {
+            check("the inventory's look is its own", ClientConfig.EFFECTS_HUD_LOOK.get() == ClientConfig.EffectsStyle.BARS
+                    && ClientConfig.EFFECTS_PANEL_LOOK.get() == ClientConfig.EffectsStyle.VIALS, "");
+            check("both looks are in the config file", file().contains("effectsHudLook = \"BARS\"") && file().contains("effectsPanelLook = \"VIALS\""), "");
+            shot("picker-inventory");
+            press("foxstweaks.effects.look.hud");
+        });
+        add(5, () -> {
+            for (var widget : widgets(Minecraft.getInstance().screen))
+                if (widget.getMessage().getString().equals(I18n.get("foxstweaks.effects.look.honeycomb")))
+                    RealInput.move(widget.getX() + 20, widget.getY() + 6);
+        });
+        add(25, () -> {
+            check("hovering only previews", ClientConfig.EFFECTS_HUD_LOOK.get() == ClientConfig.EffectsStyle.BARS, "");
+            shot("picker-hover");
+            press("foxstweaks.effects.look.done");
+        });
+        add(5, () -> {
+            check("Done returns from the picker to the settings", Minecraft.getInstance().screen instanceof EffectsScreen, screenName());
+            ClientConfig.EFFECTS_HUD_LOOK.set(ClientConfig.EffectsStyle.MEDALLION);
+            ClientConfig.EFFECTS_PANEL_LOOK.set(ClientConfig.EffectsStyle.MEDALLION);
             press("foxstweaks.effects.settings.done");
         });
         add(5, () -> {
@@ -476,7 +513,7 @@ public final class EffectsCheck {
         add(5, () -> {
             long links = widgets(Minecraft.getInstance().screen).stream()
                     .filter(b -> b.getMessage().getString().equals(I18n.get("foxstweaks.effects.config.button"))).count();
-            check("the Effects section links the HUD editor and the settings", Minecraft.getInstance().screen instanceof FoxConfigSection && links == 2,
+            check("the Effects section links the looks, the HUD editor and the settings", Minecraft.getInstance().screen instanceof FoxConfigSection && links == 3,
                     screenName() + " " + links);
             shot("config-section");
             Minecraft.getInstance().setScreen(null);
@@ -499,6 +536,52 @@ public final class EffectsCheck {
             panel("crowded panel", true);
             shot("inventory-crowded");
             Minecraft.getInstance().setScreen(null);
+        });
+
+        // Every look with the crowd, in the corner it finds itself and in the opposite one, and beside the inventory.
+        for (var style : ClientConfig.EffectsStyle.values()) {
+            String name = style.name().toLowerCase(java.util.Locale.ROOT);
+            add(2, () -> {
+                ClientConfig.EFFECTS_HUD_LOOK.set(style);
+                ClientConfig.EFFECTS_PANEL_LOOK.set(style);
+                give("minecraft:poison", 260, 0);
+                filmTo = "film-looks";
+                filming = !Boolean.getBoolean("foxstweaks.noFilm");
+            });
+            add(40, () -> {
+                hud(name + " HUD");
+                shot("look-" + name + "-hud");
+            });
+            add(12, () -> {
+                filming = false;
+                ClientConfig.EFFECTS_HUD_SPOT.set(ClientConfig.EffectsHudSpot.BOTTOM_LEFT);
+                ClientConfig.EFFECTS_HUD_X.set(4);
+                ClientConfig.EFFECTS_HUD_Y.set(-4);
+            });
+            add(12, () -> {
+                hud(name + " HUD at the bottom left", false);
+                shot("look-" + name + "-corner");
+                ClientConfig.EFFECTS_HUD_SPOT.set(ClientConfig.EffectsHudSpot.AUTO);
+                ClientConfig.EFFECTS_HUD_X.set(0);
+                ClientConfig.EFFECTS_HUD_Y.set(0);
+                Minecraft.getInstance().setScreen(new InventoryScreen(Minecraft.getInstance().player));
+            });
+            add(10, () -> {
+                panel(name + " panel", true);
+                shot("look-" + name + "-panel");
+                ClientConfig.EFFECTS_PANEL_COLUMNS.set(3);
+            });
+            add(8, () -> {
+                panel(name + " panel, narrow", true);
+                shot("look-" + name + "-narrow");
+                ClientConfig.EFFECTS_PANEL_COLUMNS.set(0);
+                Minecraft.getInstance().setScreen(null);
+            });
+        }
+        add(2, () -> {
+            ClientConfig.EFFECTS_HUD_LOOK.set(ClientConfig.EffectsStyle.MEDALLION);
+            ClientConfig.EFFECTS_PANEL_LOOK.set(ClientConfig.EffectsStyle.MEDALLION);
+            filmTo = "film";
         });
 
         // Switched off: vanilla again.
@@ -569,13 +652,17 @@ public final class EffectsCheck {
     private static final List<String> KEPT_ORDER = new ArrayList<>();
 
     private static void hud(String what) {
+        hud(what, true);
+    }
+
+    private static void hud(String what, boolean clearOfMap) {
         var at = EffectsHud.drawn;
         check(what + ": on screen", at != null && at.getX() >= 0 && at.getY() >= 0 && at.getX() + at.getWidth() <= w()
                 && at.getY() + at.getHeight() <= h(), rect(at) + " in " + w() + "x" + h());
         var map = MinimapArea.find();
         boolean has = ModList.get().isLoaded("journeymap") || ModList.get().isLoaded("ftbchunks") || ModList.get().isLoaded("xaerominimap");
 
-        if (has) {
+        if (has && clearOfMap) {
             check(what + ": the minimap's place is known", map.known() && map.area() != null, String.valueOf(map));
             check(what + ": clear of the minimap", at != null && map.area() != null && !overlap(at, map.area()), rect(at) + " / " + rect(map.area()));
             log("minimap at " + rect(map.area()) + ", HUD at " + rect(at));
@@ -717,6 +804,8 @@ public final class EffectsCheck {
     private static void resetConfig() {
         ClientConfig.EFFECTS_ENABLED.set(true);
         ClientConfig.EFFECTS_ANIMATE.set(true);
+        ClientConfig.EFFECTS_HUD_LOOK.set(ClientConfig.EffectsStyle.MEDALLION);
+        ClientConfig.EFFECTS_PANEL_LOOK.set(ClientConfig.EffectsStyle.MEDALLION);
         ClientConfig.EFFECTS_HUD_SPOT.set(ClientConfig.EffectsHudSpot.AUTO);
         ClientConfig.EFFECTS_HUD_X.set(0);
         ClientConfig.EFFECTS_HUD_Y.set(0);
@@ -751,7 +840,7 @@ public final class EffectsCheck {
         lastFrame = Math.max(lastFrame + 33, now - 33);
         var mc = Minecraft.getInstance();
         int n = frame++;
-        Path to = mc.gameDirectory.toPath().resolve("screenshots/film").resolve(String.format("%04d.png", n));
+        Path to = mc.gameDirectory.toPath().resolve("screenshots/" + filmTo).resolve(String.format("%04d.png", n));
         var full = Screenshot.takeScreenshot(mc.getMainRenderTarget());
         Util.ioPool().execute(() -> {
             int width = Math.min(960, full.getWidth()), height = Math.min(540, full.getHeight());

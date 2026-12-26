@@ -59,12 +59,20 @@ public final class EffectsPanel {
     private static double grabX, grabY;
 
     /** One effect's place, in screen pixels before scrolling. */
-    public record Cell(Entry entry, int x, int y, int w, boolean card) {
+    public record Cell(Entry entry, int x, int y, int w, int h, boolean card) {
     }
 
     public record Layout(int x, int y, int w, int h, int full, List<Cell> cells) {
         boolean over(double mx, double my) {
             return mx >= x && my >= y && mx < x + w && my < y + h;
+        }
+
+        Cell at(double mx, double my) {
+            for (Cell c : cells)
+                if (mx >= c.x && mx < c.x + c.w && my + scroll >= c.y && my + scroll < c.y + c.h)
+                    return c;
+
+            return null;
         }
 
         int overflow() {
@@ -169,28 +177,9 @@ public final class EffectsPanel {
 
     public static Layout layout(EffectRenderingInventoryScreen<?> screen) {
         int columns = columns(screen), w = width(columns);
-        var kept = EffectsClient.kept(false);
-        var timed = EffectsClient.countdowns(false);
-        boolean cards = columns >= CARD_COLUMNS;
         List<Cell> cells = new ArrayList<>();
-        int y = TITLE;
-
-        for (int i = 0; i < kept.size(); i++)
-            cells.add(new Cell(kept.get(i), PAD + i % columns * TILE, y + i / columns * TILE, TILE, false));
-
-        y += (kept.size() + columns - 1) / columns * TILE;
-
-        if (!kept.isEmpty() && !timed.isEmpty())
-            y += 3;
-
-        for (int i = 0; i < timed.size(); i++)
-            cells.add(cards ? new Cell(timed.get(i), PAD, y + i * (TILE + 1), columns * TILE, true)
-                    : new Cell(timed.get(i), PAD + i % columns * TILE, y + i / columns * TILE, TILE, false));
-
-        if (!timed.isEmpty())
-            y += cards ? timed.size() * (TILE + 1) - 1 : (timed.size() + columns - 1) / columns * TILE;
-
-        int full = y + PAD, limit = ClientConfig.EFFECTS_PANEL_HEIGHT.get();
+        int full = place(EffectsLook.panel(), columns, EffectsClient.kept(false), EffectsClient.countdowns(false), cells);
+        int limit = ClientConfig.EFFECTS_PANEL_HEIGHT.get();
         int h = Math.min(full, screen.height - 4);
 
         if (limit > 0)
@@ -204,14 +193,34 @@ public final class EffectsPanel {
         else
             px = baseX(side, screen, w) + ClientConfig.EFFECTS_PANEL_X.get();
 
-        px = Mth.clamp(px, 0, Math.max(0, screen.width - w));
-        py = Mth.clamp(py, 0, Math.max(0, screen.height - h));
-        List<Cell> placed = new ArrayList<>(cells.size());
+        return at(Mth.clamp(px, 0, Math.max(0, screen.width - w)), Mth.clamp(py, 0, Math.max(0, screen.height - h)), w, h, full, cells);
+    }
 
-        for (Cell c : cells)
-            placed.add(new Cell(c.entry, px + c.x, py + c.y, c.w, c.card));
+    private static Layout at(int x, int y, int w, int h, int full, List<Cell> cells) {
+        return new Layout(x, y, w, h, full, cells.stream().map(c -> new Cell(c.entry, x + c.x, y + c.y, c.w, c.h, c.card)).toList());
+    }
 
-        return new Layout(px, py, w, h, full, placed);
+    /** Fills {@code cells}, relative to the panel, and returns how high all of it is. */
+    private static int place(EffectsLook look, int columns, List<Entry> kept, List<Entry> timed, List<Cell> cells) {
+        boolean cards = columns >= CARD_COLUMNS;
+        int y = TITLE, row = look.rowHeight();
+
+        for (int i = 0; i < kept.size(); i++)
+            cells.add(new Cell(kept.get(i), PAD + i % columns * TILE, y + i / columns * TILE, TILE, TILE, false));
+
+        y += Mth.positiveCeilDiv(kept.size(), columns) * TILE;
+
+        if (!kept.isEmpty() && !timed.isEmpty())
+            y += 3;
+
+        for (int i = 0; i < timed.size(); i++)
+            cells.add(cards ? new Cell(timed.get(i), PAD, y + i * (row + 1), columns * TILE, row, true)
+                    : new Cell(timed.get(i), PAD + i % columns * TILE, y + i / columns * TILE, TILE, TILE, false));
+
+        if (!timed.isEmpty())
+            y += cards ? timed.size() * (row + 1) - 1 : Mth.positiveCeilDiv(timed.size(), columns) * TILE;
+
+        return y + PAD;
     }
 
     private static int baseX(EffectsPanelX side, EffectRenderingInventoryScreen<?> screen, int w) {
@@ -280,49 +289,61 @@ public final class EffectsPanel {
         g.pose().pushPose();
         // The event draws relative to the window.
         g.pose().translate(-screen.getGuiLeft(), -screen.getGuiTop(), 200);
-        theme.drawPanel(g, at.x, at.y, at.w, at.h);
         drawn = new Rect2i(at.x, at.y, at.w, at.h);
-        title(g, at, mouseX, mouseY);
 
-        int top = at.y + TITLE, bottom = at.y + at.h - PAD + 1;
+        if (over && hold == Hold.NONE && mouseY >= at.y + TITLE && mouseY < at.y + at.h - PAD + 1) {
+            Cell c = at.at(mouseX, mouseY);
+            hovered = c == null ? null : c.entry;
+        }
 
-        if (over && hold == Hold.NONE && mouseY >= top && mouseY < bottom)
-            for (Cell c : at.cells)
-                if (mouseX >= c.x && mouseX < c.x + c.w && mouseY + scroll >= c.y && mouseY + scroll < c.y + TILE)
-                    hovered = c.entry;
+        paint(g, theme, EffectsLook.panel(), MOTION, at, scroll, onGear(at, mouseX, mouseY) && hold == Hold.NONE,
+                hold == Hold.SIZE || hold == Hold.NONE && onCorner(at, mouseX, mouseY), hovered, EffectsClient.dots(false), screen);
+        g.pose().popPose();
+    }
 
+    /** The panel with made-up effects, its middle at {@code x}, {@code y}; for the look picker. */
+    static void sample(GuiGraphics g, GuiKitTheme theme, EffectsLook look, Motion motion, int x, int y, int columns, List<Entry> kept, List<Entry> timed) {
+        List<Cell> cells = new ArrayList<>();
+        int w = width(columns), h = place(look, columns, kept, timed, cells);
+        paint(g, theme, look, motion, at(x - w / 2, y - h / 2, w, h, h, cells), 0, false, false, null, List.of(), null);
+    }
+
+    private static void paint(GuiGraphics g, GuiKitTheme theme, EffectsLook look, Motion motion, Layout at, int scroll, boolean gearLit,
+            boolean cornerLit, Entry hovered, List<Entry> dots, EffectRenderingInventoryScreen<?> screen) {
+        look.back(g, theme, at.x, at.y, at.w, at.h);
+        title(g, theme, look, motion, at, gearLit, dots);
+        int top = at.y + TITLE, bottom = at.y + at.h - PAD + 1, muted = look.dark() ? 0xFF9196A6 : theme.muted;
         boolean clip = at.overflow() > 0;
 
         if (clip)
             g.enableScissor(at.x, top, at.x + at.w, bottom);
 
-        MOTION.begin();
+        motion.begin();
 
         for (Cell c : at.cells) {
             // Held relative to the panel, or the icons would trail behind it while it is dragged.
-            int[] p = MOTION.glide(c.entry.id, c.x - at.x, c.y - at.y, c.x - at.x);
+            int[] p = motion.glide(c.entry.id, c.x - at.x, c.y - at.y, c.x - at.x);
             int x = at.x + p[0], y = at.y + p[1] - scroll;
             float alpha = EffectsClient.hidden(c.entry) ? 0.4F : 1;
 
             if (c.card)
-                EffectsDraw.card(g, c.entry, x, y, c.w, c.entry == hovered, alpha, screen);
+                look.row(g, c.entry, x, y, c.w, c.entry == hovered, alpha, screen);
             else
-                EffectsDraw.iconTile(g, c.entry, x, y, c.entry == hovered, alpha, screen);
+                look.tile(g, c.entry, x, y, c.entry == hovered, alpha, screen);
 
-            marks(g, c.entry, x, y);
+            marks(g, c.entry, x, y, Math.min(TILE, c.h));
         }
 
         if (clip) {
             g.disableScissor();
             int track = bottom - top, thumb = Math.max(8, track * at.h / at.full), pos = (track - thumb) * scroll / at.overflow();
-            g.fill(at.x + at.w - 4, top + pos, at.x + at.w - 2, top + pos + thumb, theme.muted);
+            g.fill(at.x + at.w - 4, top + pos, at.x + at.w - 2, top + pos + thumb, muted);
         }
 
-        corner(g, at, hold == Hold.SIZE || hold == Hold.NONE && onCorner(at, mouseX, mouseY));
-        g.pose().popPose();
+        corner(g, at, cornerLit ? theme.focusRing : muted);
     }
 
-    private static void title(GuiGraphics g, Layout at, int mouseX, int mouseY) {
+    private static void title(GuiGraphics g, GuiKitTheme theme, EffectsLook look, Motion motion, Layout at, boolean lit, List<Entry> dots) {
         var font = Minecraft.getInstance().font;
         String amount = String.valueOf(at.cells.size());
         int right = gearX(at) - 3 - font.width(amount), x = at.x + PAD + 1;
@@ -330,28 +351,25 @@ public final class EffectsPanel {
         boolean named = x + font.width(word) + 4 <= right;
 
         if (named) {
-            g.drawString(font, word, x, at.y + 5, theme.text, false);
+            g.drawString(font, word, x, at.y + 5, look.dark() ? EffectsDraw.NAME : theme.text, false);
             x += font.width(word) + 5;
         }
         else
             right = x;
 
-        g.drawString(font, amount, right, at.y + 5, GuiKitTheme.ensureContrast(0xFF7FD6E8, theme.panelBg, 4.5), false);
+        g.drawString(font, amount, right, at.y + 5, look.dark() ? EffectsDraw.PIN : GuiKitTheme.ensureContrast(EffectsDraw.PIN, theme.panelBg, 4.5),
+                false);
 
-        if (named) {
-            var dots = EffectsClient.dots(false);
-
+        if (named)
             for (int i = 0; i < dots.size() && x + 5 < right - 2; i++, x += 7)
-                EffectsDraw.dot(g, MOTION, dots.get(i), x, at.y + 6);
-        }
+                EffectsDraw.dot(g, motion, dots.get(i), x, at.y + 6);
 
-        boolean lit = onGear(at, mouseX, mouseY) && hold == Hold.NONE;
         theme.drawButtonBg(g, gearX(at), at.y + 2, 14, 14, true, lit);
         KitSprites.drawIcon(g, theme, KitSprites.Icon.COG, gearX(at) - 1, at.y + 1, lit ? theme.btnHoverText : theme.btnText);
     }
 
     /** A cyan corner for pinned, a red stroke for hidden. */
-    private static void marks(GuiGraphics g, Entry e, int x, int y) {
+    private static void marks(GuiGraphics g, Entry e, int x, int y, int h) {
         g.pose().pushPose();
         g.pose().translate(0, 0, 2);
 
@@ -360,14 +378,14 @@ public final class EffectsPanel {
             g.fill(x + 1, y + 1, x + 5, y + 5, EffectsDraw.PIN);
         }
         else if (EffectsClient.hidden(e))
-            for (int i = 0; i < TILE - 6; i++)
-                g.fill(x + 3 + i, y + TILE - 4 - i, x + 5 + i, y + TILE - 3 - i, EffectsDraw.HARM);
+            for (int i = 0; i < h - 6; i++)
+                g.fill(x + 3 + i, y + h - 4 - i, x + 5 + i, y + h - 3 - i, EffectsDraw.HARM);
 
         g.pose().popPose();
     }
 
-    private static void corner(GuiGraphics g, Layout at, boolean lit) {
-        int x = at.x + at.w - 3, y = at.y + at.h - 3, colour = lit ? theme.focusRing : theme.muted;
+    private static void corner(GuiGraphics g, Layout at, int colour) {
+        int x = at.x + at.w - 3, y = at.y + at.h - 3;
         g.pose().pushPose();
         g.pose().translate(0, 0, 3);
 
@@ -481,10 +499,12 @@ public final class EffectsPanel {
                 reset();
             }
         }
-        else if (my < at.y + at.h - PAD + 1)
-            for (Cell c : at.cells)
-                if (mx >= c.x && mx < c.x + c.w && my + scroll >= c.y && my + scroll < c.y + TILE)
-                    choose(c.entry, mx, my, button);
+        else if (my < at.y + at.h - PAD + 1) {
+            Cell c = at.at(mx, my);
+
+            if (c != null)
+                choose(c.entry, mx, my, button);
+        }
 
         return true;
     }
