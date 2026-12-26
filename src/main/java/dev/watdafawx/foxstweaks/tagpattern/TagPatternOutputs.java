@@ -2,8 +2,13 @@ package dev.watdafawx.foxstweaks.tagpattern;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
 import dev.watdafawx.foxstweaks.tagpattern.TagPatternRule.Mode;
@@ -15,12 +20,28 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.TagsUpdatedEvent;
 import org.jetbrains.annotations.Nullable;
 
 /** Finds what each item of the tag turns into, going by what the example input turns into. */
 public final class TagPatternOutputs {
     /** {@code mode} is the rule actually in use (never AUTO), or null when none explains the example. */
     public record Rule(@Nullable Mode mode, Function<Item, Item> output) {
+    }
+
+    private record Example(Item in, Item out) {
+    }
+
+    /**
+     * Reading every recipe of a big pack takes long, and the editor asks once per tag of every ingredient: each example is
+     * read once. Empty when no recipe makes the example.
+     */
+    private static final Map<Example, Optional<Function<Item, Item>>> RECIPES = new ConcurrentHashMap<>();
+
+    static {
+        // Fires on world load, /reload and a client's sync.
+        NeoForge.EVENT_BUS.addListener((TagsUpdatedEvent e) -> RECIPES.clear());
     }
 
     private TagPatternOutputs() {
@@ -35,7 +56,8 @@ public final class TagPatternOutputs {
                 continue;
 
             var found = switch (mode) {
-                case RECIPE -> recipes(in, out, level);
+                case RECIPE -> RECIPES.computeIfAbsent(new Example(in, out),
+                        e -> Optional.ofNullable(recipes(in, out, level))).orElse(null);
                 case AXE -> (Function<Item, Item>) TagPatternOutputs::stripped;
                 default -> names(in, out);
             };
@@ -68,19 +90,29 @@ public final class TagPatternOutputs {
         if (shapes.isEmpty())
             return null;
 
-        var candidates = all.stream().map(h -> h.value()).filter(r -> shapes.contains(shape(r))).toList();
+        // What each item makes in recipes of those types, indexed once: asking them all again per item is too slow.
+        var makes = new HashMap<Item, Set<Item>>();
+
+        for (var holder : all) {
+            var recipe = holder.value();
+            var made = shapes.contains(shape(recipe)) ? result(recipe, level) : null;
+
+            if (made == null)
+                continue;
+
+            try {
+                for (var ingredient : recipe.getIngredients())
+                    for (var stack : ingredient.getItems())
+                        makes.computeIfAbsent(stack.getItem(), item -> new LinkedHashSet<>()).add(made);
+            } catch (RuntimeException ignored) {
+                // As in uses(): a recipe that cannot say what it takes is no use as a rule.
+            }
+        }
+
         var byName = names(in, out);
 
         return item -> {
-            var results = new LinkedHashSet<Item>();
-
-            for (var recipe : candidates)
-                if (uses(recipe, item)) {
-                    var made = result(recipe, level);
-
-                    if (made != null)
-                        results.add(made);
-                }
+            var results = makes.getOrDefault(item, Set.of());
 
             if (item == in && results.contains(out))
                 return out;

@@ -6,6 +6,7 @@ import java.util.Comparator;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 import appeng.api.crafting.IPatternDetails;
@@ -25,6 +26,8 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingInput;
+import net.minecraft.world.item.crafting.CraftingRecipe;
+import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.common.NeoForge;
@@ -54,9 +57,18 @@ public final class TagPatternExpander {
     private record Key(AEItemKey pattern, int limit) {
     }
 
+    private record Swapped(AEItemKey pattern, Item from, Item to) {
+    }
+
+    /** The crafting recipe a grid makes with one item swapped in; many tags share members. */
+    private static final Map<Swapped, Optional<RecipeHolder<CraftingRecipe>>> GRIDS = new ConcurrentHashMap<>();
+
     static {
         // Fires on world load, /reload and a client's sync: recipes and tags may both have changed.
-        NeoForge.EVENT_BUS.addListener((TagsUpdatedEvent e) -> CACHE.clear());
+        NeoForge.EVENT_BUS.addListener((TagsUpdatedEvent e) -> {
+            CACHE.clear();
+            GRIDS.clear();
+        });
     }
 
     private TagPatternExpander() {
@@ -134,7 +146,7 @@ public final class TagPatternExpander {
         var members = members(tag);
 
         if (details instanceof AECraftingPattern crafting)
-            return crafting(crafting, rule, in, members, level);
+            return crafting(crafting, AEItemKey.of(stack), rule, in, members, level);
 
         if (details instanceof AEProcessingPattern processing)
             return processing(processing, rule, in, members, level);
@@ -188,7 +200,8 @@ public final class TagPatternExpander {
     }
 
     /** A crafting grid needs no rule: the game's own crafting recipes say what each member makes there. */
-    private static Result crafting(AECraftingPattern pattern, TagPatternRule rule, Item in, List<Item> members, Level level) {
+    private static Result crafting(AECraftingPattern pattern, AEItemKey self, TagPatternRule rule, Item in, List<Item> members,
+            Level level) {
         var sparse = pattern.getSparseInputs();
         var entries = new ArrayList<Entry>();
         int unmatched = 0, made = 0;
@@ -202,7 +215,8 @@ public final class TagPatternExpander {
                     grid[i] = key.toStack();
 
             var input = CraftingInput.of(3, 3, Arrays.asList(grid));
-            var recipe = level.getRecipeManager().getRecipeFor(RecipeType.CRAFTING, input, level).orElse(null);
+            var recipe = GRIDS.computeIfAbsent(new Swapped(self, in, member),
+                    k -> level.getRecipeManager().getRecipeFor(RecipeType.CRAFTING, input, level)).orElse(null);
             var result = recipe == null ? ItemStack.EMPTY : recipe.value().assemble(input, level.registryAccess());
 
             if (result.isEmpty()) {

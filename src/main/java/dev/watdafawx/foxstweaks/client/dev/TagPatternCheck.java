@@ -163,6 +163,8 @@ public final class TagPatternCheck {
         else if (t == 650)
             // Over the tag button: one step on, then back.
             move(mc, mc.screen.width / 2.0, (mc.screen.height - 222) / 2.0 + 48);
+        else if (t == 653)
+            shot(mc, "tagpattern-tag-tooltip");
         else if (t == 655)
             scroll(mc, -1);
         else if (t == 665)
@@ -174,7 +176,24 @@ public final class TagPatternCheck {
             move(mc, (mc.screen.width - 304) / 2.0 + 16, (mc.screen.height - 222) / 2.0 + 89);
         else if (t == 680)
             button(mc, 0);
-        else if (t == 690) {
+        else if (t == 682) {
+            // Drag the corner out, then all the way back so the later clicks land as before.
+            var screen = mc.screen;
+            double cornerX = (screen.width + 304) / 2.0 - 4, cornerY = (screen.height + 222) / 2.0 - 4;
+            screen.mouseClicked(cornerX, cornerY, 0);
+            screen.mouseDragged(cornerX + 60, cornerY + 40, 0, 60, 40);
+            screen.mouseReleased(cornerX + 60, cornerY + 40, 0);
+        } else if (t == 686) {
+            var screen = mc.screen;
+            shot(mc, "tagpattern-resized");
+            int wide = dev.watdafawx.foxstweaks.ClientConfig.TAG_PATTERN_WIDTH.get();
+            int rows = dev.watdafawx.foxstweaks.ClientConfig.TAG_PATTERN_ROWS.get();
+            check("dragging the corner resizes the editor", wide > 304 && rows > 5, wide + " wide, " + rows + " rows");
+            double cornerX = (screen.width + wide) / 2.0 - 4, cornerY = (screen.height + 132 + rows * 18) / 2.0 - 4;
+            screen.mouseClicked(cornerX, cornerY, 0);
+            screen.mouseDragged(0, 0, 0, -cornerX, -cornerY);
+            screen.mouseReleased(0, 0, 0);
+        } else if (t == 690) {
             shot(mc, "tagpattern-unticked");
             press(mc, "foxstweaks.tagpattern.save");
         } else if (t == 710) {

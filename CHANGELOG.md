@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.161.1
+
+- Fixed: opening the Tag Pattern editor could freeze the game for a minute in large packs.
+- Tag Pattern editor: pointing at the tag lists every tag with how many patterns it makes, scroll to choose. Drag the
+  corner to resize, the cog sets light or dark and the GUI scale, and it uses the same widgets as the other screens.
+
 ## 1.161.0
 
 - Logistics Networks: "Flow", a picture of the whole network from left to right, with what each box sends drawn as a

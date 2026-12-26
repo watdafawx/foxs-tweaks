@@ -6,6 +6,9 @@ One encoded AE2 pattern that stands for every item of a tag. AE2 only.
   (`TagPatternRule`: example ingredient, tag, output mode, unticked items). Removing the component gives the plain
   pattern back. Right-click the held pattern (not sneaking: that is AE2's clear) to open `TagPatternScreen`.
 - **Editor defaults:** the ingredient and tag that give the most different outputs (in "cables + dye", the dye).
+- **Editor UI:** Fox UI widgets, resizable (size in client config `tagPattern`), Create-style scroll tooltip as the tag
+  picker. Tag counts and recipe lookups are cached: the screen runs on the render thread, so never search all recipes
+  per tag or per ingredient (that hung large packs).
 - **Terminal button (`TagPatternTerminal`):** "#" in crafting and processing mode of any `PatternEncodingTermScreen`. It
   calls `menu.encode()`, waits for the encoded slot, and pushes the editor as a GUI layer so the terminal stays open.
 - **Expansion:** `TagPatternExpander` builds real AE2 patterns in memory, so the planner, CPUs and terminals are

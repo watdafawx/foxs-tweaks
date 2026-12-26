@@ -142,6 +142,21 @@ public final class ClientConfig {
 
     // ---- logisticsNetworks ----
     static {
+        BUILDER.push("tagPattern");
+    }
+
+    public static final ModConfigSpec.IntValue TAG_PATTERN_WIDTH = BUILDER
+            .comment("Width of the Tag Pattern editor; drag its corner to change it")
+            .defineInRange("tagPatternWidth", 304, 304, 640);
+    public static final ModConfigSpec.IntValue TAG_PATTERN_ROWS = BUILDER
+            .comment("Rows in the Tag Pattern editor's list; drag its corner to change it")
+            .defineInRange("tagPatternRows", 5, 5, 16);
+
+    static {
+        BUILDER.pop();
+    }
+
+    static {
         BUILDER.push("logisticsNetworks");
     }
 
