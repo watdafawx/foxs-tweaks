@@ -97,9 +97,12 @@ files = ["tagpattern/**", "client/tagpattern/**", "mixin/TagPatternProviderMixin
 files = ["client/compat/Ipn*", "mixin/Ipn*", "client/dev/IpnSidebarCheck.java"]
 [lnetCheck]
 files = ["lnet/**", "client/lnet/**"]
+[wireWorldShot]
+# Wiring in the world: clicks of the Wire Tool, the lines, the state line.
+files = ["client/wires/WireHandClient.java", "client/wires/WireLines.java", "client/wires/node/**", "wires/WireHand.java", "wires/WireView.java", "wires/node/WireToolItem.java", "wires/node/WireNodeEvents.java"]
 [wiresShot]
 # The whole way too: nodes, chart, engine. WireGraph for the places of boxes.
-files = ["client/wires/**", "wires/WireGraph.java", "wires/WireNetwork.java", "wires/WireHub.java", "wires/WireManage.java", "wires/WireSnapshot.java", "client/dev/WiresGuest.java"]
+files = ["client/wires/Wire[!HL]*.java", "client/wires/WireLa*.java", "client/wires/WireLook.java", "client/wires/WireHighlight.java", "client/wires/node/**", "wires/WireGraph.java", "wires/WireNetwork.java", "wires/WireHub.java", "wires/WireManage.java", "wires/WireSnapshot.java", "client/dev/WiresGuest.java"]
 [wiresShot.lines]
 "client/FoxsTweaksKeys.java" = "WIRE_FRAMES"
 [variantCrafterCheck]
@@ -290,4 +293,4 @@ files = []
 files = ["wires/node/**", "dev/WireNodesCheck.java"]
 
 [wiresCheck]
-files = ["wires/engine/**", "wires/*.java", "dev/WiresCheck.java", "dev/WireNetsCheck.java", "dev/ScriptedPlayer.java"]
+files = ["wires/engine/**", "wires/*.java", "dev/WiresCheck.java", "dev/WireNetsCheck.java", "dev/WireHandCheck.java", "dev/ScriptedPlayer.java"]

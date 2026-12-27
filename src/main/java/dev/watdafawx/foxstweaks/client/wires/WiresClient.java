@@ -32,6 +32,7 @@ public final class WiresClient {
         WireNetwork.onSnapshot = WiresClient::receive;
         WireNetwork.onNetworks = value -> networks = value;
         WireNetwork.onNotice = WiresClient::notice;
+        WireHandClient.init(modBus);
         WireNetwork.onBoxes = (network, boxes) -> {
             if (Minecraft.getInstance().screen instanceof WiresScreen screen)
                 screen.boxes(network, boxes);
@@ -74,6 +75,11 @@ public final class WiresClient {
                 return entry;
 
         return null;
+    }
+
+    /** The one the player's wire items work with, or null. */
+    static @Nullable Networks.Entry current() {
+        return network(networks.current().orElse(null));
     }
 
     // ---- frames

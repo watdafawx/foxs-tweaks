@@ -1,6 +1,6 @@
 # Wires (Fox's own logistics)
 
-Scope: `wires/*`, `client/wires/*`, `dev/Wire*Check`, `dev/ScriptedPlayer`, `client/dev/Wires{Shot,Guest}`. Rules every change follows:
+Scope: `wires/*`, `client/wires/*`, `dev/Wire*Check`, `dev/ScriptedPlayer`, `client/dev/Wires{Shot,Guest}`, `client/dev/WireWorldShot`, `tools/wires`. Rules every change follows:
 [AGENTS.md](../../AGENTS.md).
 
 Our own wiring system, written from scratch. Logistics Networks is All Rights Reserved: follow how it attaches a
@@ -48,6 +48,37 @@ node to a block, never copy its code or art. No new textures: reuse vanilla (or 
 `ClientConfig.WIRE_FRAMES`: always, while holding a wire item (default), never. Changed by the button beside the display menu and the
 key `wire_frames` (unbound). `NodeRef#hidden` hides one node's frame for everyone who holds no wire item. The rule is `WiresClient#showsFrame`.
 
+## Wiring in the world: the Wire Tool (`WireHand`, `WireView`, client: `WireHandClient`, `WireLines`)
+**A node has no in/out mode. Direction belongs to the wire.** The labels IN / OUT on a node are only read from its wires.
+
+| Click | Does |
+|---|---|
+| right, block with storage | puts a node there, in the player's network; costs a Wire Node from anywhere in the inventory |
+| right, node, nothing held | opens the chart of its network |
+| Shift+right, node | holds it as "sends to"; again "takes from"; again lets go. On a block without a node it places one first |
+| right while holding | wire between the held and the clicked one, node placed first if needed, in the held node's network |
+| right, air | lets go, or opens the chart |
+| left, node | takes it off. The tool breaks no blocks at all (`canAttackBlock`), so a long press can't take the chest too |
+| Shift+scroll | kind: auto, items, fluids, power |
+
+- The server keeps who holds what (`WireHand#held`); a client sends only the game's own click packets and `WireView.Choose`. Everything
+  that can refuse a link is asked before a node is placed. Graph changes go through `WireManage#edit`, like the chart's.
+- Placing for the item and the tool is one method, `WireNodePlacement#put` (`refusal` asks without doing it).
+- The left click comes in as `LeftClickBlock`, which the game posts **before** it looks at reach and spawn protection: `WireHand#remove` asks itself.
+- Auto takes the first kind both have (items first) and never adds a second wire to a pair; a chosen kind does. The same pair again adds the
+  off-hand item to its filter. Wire Nodes and the tool in the off hand are no filter.
+- Between networks: the wire goes into the network that links the other one, the held node's first; the box is added there when missing.
+- The kind belongs to the client (only told to the server) and both start with Auto at login: no echo that could undo a fast scroll.
+- `WireHandClient` lets a held mouse button act once: the game repeats it every few ticks, which would place and then open the chart.
+- The line above the action bar (`WireHandClient#state`) is always there with the tool in hand; results are plain action bar messages.
+- `WireView` sends links and the held node only to players with the tool in hand, only for the network they work with (the held node's), only
+  points in their dimension, and those of a linked network only with access to it. Resent when `WireHub#stamp` changes.
+- `WireLines`: line per wire in the colour of the chart's `KIND`, dots run in flow direction, standing dots: switched off or paused. Nodes of
+  a group get one line each to the nearest on the other side. Lines fade from 20 to 56 blocks, at most 160; with a node held or aimed at,
+  the others step back. Drawn twice: faintly through blocks, then depth tested. Not tied to the frames setting.
+  The IN / OUT labels are projected onto the screen and drawn with the HUD (shader packs darken text drawn in the world); one that would cover a
+  nearer one is left out. No preview line over a link that already exists.
+
 ## Folders
 | Part | Where |
 |---|---|
@@ -65,6 +96,9 @@ key `wire_frames` (unbound). `NodeRef#hidden` hides one node's frame for everyon
   Teams, links and every way they break, another dimension, saving. Its players are `ScriptedPlayer`s: logged in for real, with
   a connection that ends in memory. `run-wires/mods`: AE2, GuideME, FTB Teams, FTB Library, Architectury.
 - `runWireNodesCheck` (headless, `run-wire-nodes/`, no mods, so also that nothing needs FTB Teams): placing, claims, locks, taking off.
+- `WireHandCheck` runs as the last part of `runWiresCheck`: every click through `ServerPlayerGameMode`, claims, access, forged packets, two networks.
+- `runWireWorldShot` (on rig, `run-wires-world/`, Iris + Sodium): a survival player builds a factory with real clicks; pictures of each step,
+  of 60 links, at night, behind a wall. Also leaves frames `clip1-*` (linking) and `clip2-*` (dots): `tools/wires/clip.py` makes GIFs of them.
 - `runWiresShot` (on rig, `run-wires-gui/`): the chart with real clicks, the settings, links, frames in the world. It also starts a
   second client (`WiresGuest`, folder `run-wires-gui/guest`) that joins as a real second player, is invited, wires, and is taken off.
 

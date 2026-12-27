@@ -62,6 +62,7 @@ run-hologram-tabs/
 run-config/
 run-wires/
 run-wires-gui/
+run-wires-world/
 run-wire-nodes/
 
 /run-hologram-asset/

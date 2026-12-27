@@ -524,7 +524,11 @@ public final class WiresShot {
         step(10, mc -> look(mc, from.offset(2, 0, 0)));
         step(1, mc -> check("shaders are on, if Iris is there", shaders(), "off"));
         shot("h1-node-frames", false);
-        step(3, mc -> mc.player.getInventory().selected = 1);
+        step(3, mc -> {
+            mc.player.getInventory().selected = 1;
+            // Into the air: on a block without storage the tool only says so.
+            mc.player.setXRot(-60);
+        });
         step(10, mc -> use(mc));
         step(5, mc -> {
             check("the wire tool opens the chart", mc.screen instanceof WiresScreen, String.valueOf(mc.screen));
@@ -915,7 +919,7 @@ public final class WiresShot {
         return graph.boxOf(graph.nodes().values().stream().filter(n -> n.pos().equals(pos)).findFirst().orElseThrow().id()).id();
     }
 
-    private static boolean shaders() throws Exception {
+    static boolean shaders() throws Exception {
         if (!net.neoforged.fml.ModList.get().isLoaded("iris"))
             return true;
 
@@ -1194,7 +1198,7 @@ public final class WiresShot {
 
     // ---- real input, through the handlers GLFW itself calls
 
-    private static void scale(Minecraft mc, int scale) {
+    static void scale(Minecraft mc, int scale) {
         mc.options.guiScale().set(scale);
         mc.resizeDisplay();
     }
@@ -1213,12 +1217,12 @@ public final class WiresShot {
     }
 
     /** Turns to a block from where the player stands. */
-    private static void look(Minecraft mc, BlockPos pos) {
+    static void look(Minecraft mc, BlockPos pos) {
         mc.player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, net.minecraft.world.phys.Vec3.atCenterOf(pos));
     }
 
     /** A right click in the world. */
-    private static void use(Minecraft mc) throws Exception {
+    static void use(Minecraft mc) throws Exception {
         press(mc, 1, true);
         press(mc, 1, false);
     }
@@ -1235,13 +1239,13 @@ public final class WiresShot {
         press(mc, 0, false);
     }
 
-    private static void scroll(Minecraft mc, double by) throws Exception {
+    static void scroll(Minecraft mc, double by) throws Exception {
         var method = net.minecraft.client.MouseHandler.class.getDeclaredMethod("onScroll", long.class, double.class, double.class);
         method.setAccessible(true);
         method.invoke(mc.mouseHandler, mc.getWindow().getWindow(), 0.0, by);
     }
 
-    private static void key(Minecraft mc, int key) {
+    static void key(Minecraft mc, int key) {
         var window = mc.getWindow().getWindow();
         var scan = GLFW.glfwGetKeyScancode(key);
         mc.keyboardHandler.keyPress(window, key, scan, 1, 0);

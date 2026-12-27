@@ -1,16 +1,24 @@
 package dev.watdafawx.foxstweaks.wires.node;
 
+import java.util.EnumSet;
+import java.util.Set;
 
 import org.jetbrains.annotations.Nullable;
 
+import dev.watdafawx.foxstweaks.wires.Kind;
 import dev.watdafawx.foxstweaks.wires.NodeRef;
+import dev.watdafawx.foxstweaks.wires.WireAccess;
 import dev.watdafawx.foxstweaks.wires.WireNet;
 import dev.watdafawx.foxstweaks.wires.WireStore;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -61,6 +69,27 @@ public final class WireNodePlacement {
         return false;
     }
 
+    /** What a wire could move into or out of the block there. The engine only works through the six sides. */
+    public static Set<Kind> kinds(ServerLevel level, BlockPos pos) {
+        var kinds = EnumSet.noneOf(Kind.class);
+
+        if (isAe2Interface(BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock())))
+            kinds.addAll(EnumSet.of(Kind.ITEM, Kind.FLUID));
+
+        for (var side : Direction.values()) {
+            if (level.getCapability(Capabilities.ItemHandler.BLOCK, pos, side) != null)
+                kinds.add(Kind.ITEM);
+
+            if (level.getCapability(Capabilities.FluidHandler.BLOCK, pos, side) != null)
+                kinds.add(Kind.FLUID);
+
+            if (level.getCapability(Capabilities.EnergyStorage.BLOCK, pos, side) != null)
+                kinds.add(Kind.ENERGY);
+        }
+
+        return kinds;
+    }
+
     @Nullable
     public static WireNodeEntity findAt(Level level, BlockPos pos) {
         for (var node : level.getEntitiesOfClass(WireNodeEntity.class, new AABB(pos).inflate(0.1))) {
@@ -91,6 +120,61 @@ public final class WireNodePlacement {
             return Result.NO_CAPABILITY;
 
         return Result.OK;
+    }
+
+    /**
+     * Why that player cannot put a node there, or null when they can.
+     *
+     * @param with  what they click with
+     * @param nodes the Wire Nodes it is paid with
+     */
+    public static @Nullable Component refusal(ServerPlayer player, BlockPos pos, Direction face, ItemStack with, ItemStack nodes) {
+        if (!mayUse(player.serverLevel(), player, pos, face, with))
+            return Component.translatable("foxstweaks.wires.hand.not_allowed");
+
+        var refused = says(validate(player.serverLevel(), pos));
+        return refused != null || player.hasInfiniteMaterials() || !nodes.isEmpty() ? refused : Component.translatable("foxstweaks.wires.no_node_item");
+    }
+
+    private static @Nullable Component says(Result result) {
+        return switch (result) {
+            case OK -> null;
+            case AIR, NO_CAPABILITY -> Component.translatable("foxstweaks.wires.no_capability");
+            case ALREADY_EXISTS -> Component.translatable("foxstweaks.wires.already_exists");
+            case LIMIT_REACHED -> Component.translatable("foxstweaks.wires.limit_reached");
+            case FAILED -> Component.translatable("foxstweaks.wires.hand.not_allowed");
+        };
+    }
+
+    /**
+     * A player puts a node there and pays for it, with the Wire Node item or the Wire Tool.
+     *
+     * @param into the network it joins; null: the one they used last
+     * @return why not, or null when it is done
+     */
+    public static @Nullable Component put(ServerPlayer player, BlockPos pos, Direction face, ItemStack with, ItemStack nodes, @Nullable WireNet into) {
+        // Asked first, so that a failed try does not make a player their first network.
+        var refused = refusal(player, pos, face, with, nodes);
+
+        if (refused != null)
+            return refused;
+
+        var level = player.serverLevel();
+        var net = into != null ? into : WireStore.get(level.getServer()).current(player);
+
+        if (!WireAccess.canEdit(net, player))
+            return Component.translatable("foxstweaks.wires.no_access", net.name());
+
+        refused = says(place(level, pos, face, net));
+
+        if (refused != null)
+            return refused;
+
+        if (!player.hasInfiniteMaterials())
+            nodes.shrink(1);
+
+        level.playSound(null, pos, SoundEvents.COPPER_PLACE, SoundSource.BLOCKS, 0.9F, 1.15F);
+        return null;
     }
 
     /**

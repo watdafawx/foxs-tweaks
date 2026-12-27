@@ -16,7 +16,7 @@ import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.energy.EnergyStorage;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
-/** Dev-only headless check of the wire engine, {@code runWiresCheck}; {@link WireNetsCheck} then checks sharing and links. */
+/** Dev-only headless check of the wire engine, {@code runWiresCheck}; {@link WireNetsCheck} then checks sharing and links, {@link WireHandCheck} the Wire Tool. */
 public final class WiresCheck {
     private final UUID owner = UUID.randomUUID();
     private final List<String> report = new ArrayList<>();
@@ -26,6 +26,7 @@ public final class WiresCheck {
     private WireNet net;
     private WireGraph graph;
     private WireNetsCheck nets;
+    private WireHandCheck hand;
     private int ticks, a, b, c, d, network;
     private Wire last;
 
@@ -84,7 +85,9 @@ public final class WiresCheck {
     private void tick(ServerTickEvent.Post event) {
         var server = event.getServer();
         try {
-            if (nets != null && nets.tick()) return;
+            if (nets != null && hand == null && nets.tick()) return;
+            if (nets != null && hand == null) hand = new WireHandCheck(level, report);
+            if (hand != null && hand.tick()) return;
             if (ticks++ == 0) {
                 level = server.overworld();
                 store = WireStore.get(server);
