@@ -143,16 +143,16 @@ public final class InfuserClient {
                     if (panelRef[0] != null)
                         panelRef[0].snapToRecipe();
                 })
-                .bounds(px + 7, py + 122, 52, 18)
+                .bounds(px + 7, py + 122, 62, 18)
                 .build();
         var shelves = Button.builder(Component.translatable("foxstweaks.infuser.auto"), b -> setStats(id, true, -1, -1, -1, true))
-                .bounds(px + 62, py + 122, 60, 18)
+                .bounds(px + 71, py + 122, 68, 18)
                 .tooltip(Tooltip.create(Component.translatable("foxstweaks.infuser.auto.tip",
                         fmt(sync.shelfEterna()), fmt(sync.shelfQuanta()), fmt(sync.shelfArcana()))))
                 .build();
         var infuse = Button.builder(Component.translatable("foxstweaks.infuser.infuse"),
                         b -> send(new InfuserApothNetwork.Infuse(id, Screen.hasShiftDown())))
-                .bounds(px + 125, py + 122, 64, 18)
+                .bounds(px + 141, py + 122, 48, 18)
                 .tooltip(Tooltip.create(Component.translatable("foxstweaks.infuser.infuse.tip")))
                 .build();
         var panel = new InfuserPanel(screen, px, py, close, fit, shelves, infuse);

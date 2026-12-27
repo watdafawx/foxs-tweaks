@@ -241,8 +241,9 @@ public class AttributeDialScreen extends Screen implements KitScaled {
         if (!rows.isEmpty() && current() == null)
             selected = null;
 
-        if (selected == null && !shown.isEmpty())
-            selected = shown.get(0).id();
+        // The right side always shows a row of the list, so what you turn is what you searched for.
+        if (!rows.isEmpty() && shown.stream().noneMatch(r -> r.id().equals(selected)))
+            selected = shown.isEmpty() ? null : shown.get(0).id();
 
         if (revealSelected && !rows.isEmpty()) {
             revealSelected = false;
@@ -277,6 +278,11 @@ public class AttributeDialScreen extends Screen implements KitScaled {
         return null;
     }
 
+    /** Gear adds nothing, so there is nothing to turn down. */
+    private boolean flat(Row row) {
+        return ratioOf(row) >= 1.0 && row.entry().gear() - row.entry().floor() < 1e-9;
+    }
+
     private double ratioOf(Row row) {
         if (dragging && row.id().equals(selected))
             return dragRatio;
@@ -293,7 +299,7 @@ public class AttributeDialScreen extends Screen implements KitScaled {
     private void commitSelected(double ratio) {
         Row row = current();
 
-        if (row == null)
+        if (row == null || flat(row) && !dragging)
             return;
 
         ratio = Math.round(Mth.clamp(ratio, 0.0, 1.0) * 100.0) / 100.0;
@@ -343,8 +349,8 @@ public class AttributeDialScreen extends Screen implements KitScaled {
         double curRatio = cur != null ? ratioOf(cur) : -1.0;
         for (int i = 0; i < chips.size(); i++) {
             KitButton chip = chips.get(i);
-            chip.active = cur != null;
-            chip.setSelected(cur != null && Math.abs(curRatio - PRESETS[i]) < 0.005);
+            chip.active = cur != null && !flat(cur);
+            chip.setSelected(chip.active && Math.abs(curRatio - PRESETS[i]) < 0.005);
         }
 
         super.render(g, mouseX, mouseY, partialTick);
@@ -461,8 +467,9 @@ public class AttributeDialScreen extends Screen implements KitScaled {
             g.drawString(font, value, right - valueW, y + 5, valueColor, false);
 
             int reserved = valueW + 8;
-            if (edited) {
-                Component gear = Component.literal(formatVal(row.id(), row.entry().gear())).withStyle(ChatFormatting.STRIKETHROUGH);
+            Component gear = Component.literal(formatVal(row.id(), row.entry().gear())).withStyle(ChatFormatting.STRIKETHROUGH);
+            // The old value gives way when the name needs the room; the right side and the tooltip have it too.
+            if (edited && font.width(row.name()) + reserved + font.width(gear) + 4 <= rowW - NAME_X - 4) {
                 int gearCol = GuiKitTheme.ensureContrast(theme.rowMuted, bg, 4.5);
                 g.drawString(font, gear, right - valueW - 4 - font.width(gear), y + 5, gearCol, false);
                 reserved += font.width(gear) + 4;
@@ -476,7 +483,10 @@ public class AttributeDialScreen extends Screen implements KitScaled {
                     rowX + STAR_PAD, y + (ROW_H - 2 - 16) / 2, starCol);
 
             int nameCol = GuiKitTheme.ensureContrast(theme.rowText, bg, 5.5);
-            String name = font.plainSubstrByWidth(row.name().getString(), Math.max(12, rowW - NAME_X - 4 - reserved));
+            String name = row.name().getString();
+            int room = Math.max(12, rowW - NAME_X - 4 - reserved);
+            if (font.width(name) > room)
+                name = font.plainSubstrByWidth(name, room - font.width("\u2026")) + "\u2026";
             g.drawString(font, name, rowX + NAME_X, y + 5, nameCol, false);
         }
 
@@ -520,12 +530,16 @@ public class AttributeDialScreen extends Screen implements KitScaled {
 
     private void renderEditor(GuiGraphics g) {
         Row row = current();
+        for (KitButton chip : chips)
+            chip.visible = row != null;
+
         if (row == null)
             return;
 
         labelChips();
 
-        double ratio = ratioOf(row);
+        boolean flat = flat(row);
+        double ratio = flat ? 0.0 : ratioOf(row);
         double gear = row.entry().gear();
         double value = valueOf(row);
         int x = edX;
@@ -535,7 +549,7 @@ public class AttributeDialScreen extends Screen implements KitScaled {
         g.drawString(font, font.plainSubstrByWidth(subtitle, edW), x, top + 43, theme.muted, false);
 
         Component big = Component.literal(formatVal(row.id(), value));
-        int bigCol = ratio < 1.0 ? theme.accentGold : theme.text;
+        int bigCol = !flat && ratio < 1.0 ? theme.accentGold : theme.text;
         g.pose().pushPose();
         g.pose().scale(2.0F, 2.0F, 1.0F);
         g.drawString(font, big, x / 2, (top + 58) / 2, bigCol, false);
@@ -558,9 +572,17 @@ public class AttributeDialScreen extends Screen implements KitScaled {
         int kx = Mth.clamp(x + (int) Math.round(sliderW() * ratio), x + 3, x + sliderW() - 3);
         int knobFill = dragging ? (theme.dark ? 0xFF98D2FF : 0xFF56B4E9) : 0xFFF2B632;
         int knobOuter = theme.dark ? 0xFF0E1016 : 0xFF3C3E50;
-        g.fill(kx - 3, sy - 4, kx + 4, sy + 9, knobOuter);
-        g.fill(kx - 2, sy - 3, kx + 3, sy + 8, knobFill);
-        g.fill(kx - 2, sy - 3, kx + 3, sy - 2, 0x80FFFFFF);
+        if (!flat) {
+            g.fill(kx - 3, sy - 4, kx + 4, sy + 9, knobOuter);
+            g.fill(kx - 2, sy - 3, kx + 3, sy + 8, knobFill);
+            g.fill(kx - 2, sy - 3, kx + 3, sy - 2, 0x80FFFFFF);
+        }
+
+        if (flat) {
+            theme.drawDivider(g, x, top + 154, edW);
+            g.drawWordWrap(font, Component.translatable("foxstweaks.dial.flat"), x, top + 162, edW, theme.muted);
+            return;
+        }
 
         String low = row.entry().floor() == 0.0 ? Component.translatable("foxstweaks.dial.off").getString() : formatVal(row.id(), row.entry().floor());
         g.drawString(font, low, x, sy + 13, theme.muted, false);
@@ -575,7 +597,7 @@ public class AttributeDialScreen extends Screen implements KitScaled {
         Component vanilla = Component.translatable("foxstweaks.dial.vanilla", formatVal(row.id(), row.entry().floor()));
         int used = font.split(vanilla, edW).size() * 9;
         g.drawWordWrap(font, vanilla, x, iy, edW, theme.muted);
-        g.drawWordWrap(font, Component.translatable("foxstweaks.dial.stored", String.format(Locale.ROOT, "%.2f", ratio)),
+        g.drawWordWrap(font, Component.translatable("foxstweaks.dial.stored"),
                 x, iy + used + 6, edW, theme.muted);
     }
 
@@ -606,7 +628,7 @@ public class AttributeDialScreen extends Screen implements KitScaled {
     }
 
     private boolean onSlider(double mouseX, double mouseY) {
-        return current() != null && mouseX >= sliderX() - 6 && mouseX <= sliderX() + sliderW() + 6
+        return current() != null && !flat(current()) && mouseX >= sliderX() - 6 && mouseX <= sliderX() + sliderW() + 6
                 && mouseY >= sliderY() - 8 && mouseY <= sliderY() + 12;
     }
 

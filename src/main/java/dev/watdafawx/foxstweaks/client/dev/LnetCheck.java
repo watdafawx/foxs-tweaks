@@ -151,6 +151,17 @@ public final class LnetCheck {
             move(mc, 4, 4);
         } else if (t == 670)
             shot(mc, "b3-flow");
+        else if (t == 672) {
+            var places = map(mc).devPlaces();
+            check("big: boxes with the same title say where they are", places.stream().allMatch(p -> !p.isEmpty())
+                    && places.stream().distinct().count() >= 4, String.valueOf(places));
+            var cog = map(mc).devDisplay().devTrigger();
+            mc.screen.mouseClicked(cog.getX() + 5, cog.getY() + 5, 0);
+            check("big: the cog opens the display menu", map(mc).devDisplay().popover.isOpen(), "closed");
+        } else if (t == 676) {
+            shot(mc, "b3-flow-display");
+            map(mc).devDisplay().popover.close();
+        }
         else if (t == 680)
             map(mc).devOpen("8x Furnace");
         else if (t == 700) {

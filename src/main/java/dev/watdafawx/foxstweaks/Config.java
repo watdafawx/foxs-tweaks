@@ -837,8 +837,8 @@ public final class Config {
                     "Inventory Profiles Next editor + settings buttons in FTB Library's sidebar (top-left, next to",
                     "the FTB icons; move or hide them in FTB's sidebar edit mode). Click = open. On the editor button:",
                     "Shift+click = toggle IPN ignore for this screen, Ctrl+click = for this container,",
-                    "Alt+click = player-side only; a corner dot shows the state. Turn IPN's own per-screen",
-                    "buttons off in its GUI settings.",
+                    "Alt+click = player-side only; a corner dot shows the state. IPN's own two buttons are hidden",
+                    "while these are shown.",
                     "",
                     "Client-side only. Needs both Inventory Profiles Next and FTB Library.")
             .define("ipnSidebarButtons", true);

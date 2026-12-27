@@ -106,6 +106,9 @@ public final class AttributeDialCheck {
             check("hover tooltip has Modifiers header", tip.contains("Modifiers:"), tip.toString());
             s.devSearch("zzzzqq");
             check("no match -> empty list", s.devShown().isEmpty(), s.devShown().toString());
+            check("no match -> nothing selected on the right", s.devSelected() == null, "selected " + s.devSelected());
+            s.devSearch("luck");
+            check("a search selects its first result", s.devShown().contains(s.devSelected()), "selected " + s.devSelected());
             s.devSearch("interaction");
         });
         // Display popover: the cog opens it, Dark restyles in place, the scale slider rebuilds the screen and the popover comes back.

@@ -53,9 +53,13 @@ public final class IpnSidebar {
 
             if (id.equals(EDITOR)) {
                 button.setTooltipOverride(IpnSidebar::editorTooltip);
-                button.addOverlayRender(IpnSidebar::renderState);
+                button.addOverlayRender((g, font, size) -> {
+                    IpnOwnButtons.drewEditor();
+                    renderState(g, font, size);
+                });
             } else {
                 button.setTooltipOverride(() -> List.of(Component.literal("IPN Settings")));
+                button.addOverlayRender((g, font, size) -> IpnOwnButtons.drewSettings());
             }
         });
 
@@ -120,8 +124,9 @@ public final class IpnSidebar {
         lines.add(line("Shift: ignore screen", IpnBridge.get(screen, Flag.SCREEN_IGNORE)));
         lines.add(line("Ctrl: ignore container", IpnBridge.get(screen, Flag.CONTAINER_IGNORE)));
         lines.add(line("Alt: player side only", IpnBridge.get(screen, Flag.PLAYER_SIDE_ONLY)));
-        lines.add(Component.literal(screen.getClass().getSimpleName() + " / " + screen.getMenu().getClass().getSimpleName())
-                .withStyle(ChatFormatting.DARK_GRAY));
+        if (Minecraft.getInstance().options.advancedItemTooltips)
+            lines.add(Component.literal(screen.getClass().getSimpleName() + " / " + screen.getMenu().getClass().getSimpleName())
+                    .withStyle(ChatFormatting.DARK_GRAY));
         return lines;
     }
 

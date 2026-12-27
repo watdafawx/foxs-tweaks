@@ -83,7 +83,7 @@ is under the DLB licence: this code is a clean-room rewrite from observed behavi
     - three Raven sliders (Apothic's own sprites, lang keys and colours; 1 px = 1 point, dragged)
     - a coloured line under each bar showing the input recipe's range
     - a vanilla-framed output preview slot (with full item tooltip on hover) + name + cost / range hint
-    - **Fit** (one-click snaps/cycles sliders to the item's matching infusion recipe), **Shelves** (follows surrounding
+    - **Set sliders** (`fit`; one-click snaps/cycles sliders to the item's matching infusion recipe), **Use shelves** (follows surrounding
       bookshelves), **Infuse**, and a header close button (`×`).
   - Both JEI (`IGuiContainerHandler#getGuiExtraAreas`) and EMI (`addGenericExclusionArea`) exclude the tab/panel bounds
     via `InfuserClient.extraArea`.

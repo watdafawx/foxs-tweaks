@@ -30,6 +30,14 @@
 - Tag Pattern: the items without a match are listed after the others. Click "20 without a match" to jump to them. Unticked rows
   can be read in the light theme.
 - FPS highlights: labels in the world no longer cover each other. One that has no room is counted on the label in its place ("+3"). They have a dark background and stay readable with shaders.
+- Logistics flow picture: has a title, a Back button and the cog menu. Every box says where its block is, so three chests can be told
+  apart; point at a box for the whole list.
+- Attribute Dial: an attribute your gear does not raise says so instead of showing Full at 100%. A search selects its first result.
+- Enchanting Infuser: "Out of range" now names the stat, like "Quanta is 60, needs 30-50". Fit is called Set sliders, Shelves is
+  called Use shelves.
+- Relics auto-level star: moved off the gold cap, and its corner shows the mode: this ability's turn as a number, or a loop for
+  round robin.
+- Inventory Profiles Next's own two buttons are hidden while ours are in FTB's sidebar, where they used to lie on top of each other.
 - Terrain Flattener: works near the bottom of the world, where "natural blocks only" refused every column, and never replaces bedrock.
 
 ## 1.168.1

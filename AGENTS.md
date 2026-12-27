@@ -66,7 +66,7 @@ quality-of-life features sharing a jar, among them:
    and mode live in the `auto_level` data component, an `AutoLevelSetting`: id list, round-robin flag, cursor; the old
    single-id `auto_level_ability` is still read as a one-ability list. Mode "in order" finishes the first ability before
    the next, "round robin" gives one upgrade each in turn. Rank-up waits until every marked ability is done. Left click
-   on the star marks/unmarks, right or Shift click cycles the mode; payload channel version "2"), set by `AutoLevelPayload` from `AutoLevelWidget` on the
+   on the star (above Relics' button column; its corner shows the turn number or a loop) marks/unmarks, right or Shift click cycles the mode; payload channel version "2"), set by `AutoLevelPayload` from `AutoLevelWidget` on the
    ability screen). **Relics API generations:** we compile against the old one (ability upgrades, `LockData`); Relics
    0.12.14+ removed both, so `relics/RelicsCompat.UPGRADES` gates every old-API call (auto-level, rank-up, the star widget,
    `choose`) and the new unlock (`mayUnlock` + `ResearchData#setLockOpen`) is reflective. Any new call into a Relics type must
@@ -123,6 +123,8 @@ quality-of-life features sharing a jar, among them:
     Kotlin for Forge, FTB Library and Architectury in `run-lite/mods`. IPN 2.2.5 crashes on a near-empty
     mod list (cyclic static init, `Features.ENABLE_PROFILES$delegate` null); `IpnSidebar#devInitOrder`
     works around it in dev runs only.
+    IPN's own editor/settings widgets are hidden while FTB draws ours (`mixin/IpnOwnButtonsMixin`: IPN sets their
+    visibility from its config every frame). Dev check: `build.bat runIpnCheck` (`run-ipn/`, the same mods plus shaders).
     **owo-lib screens (Accessories' default `AccessoriesExperimentalScreen`)** broke the whole FTB sidebar:
     owo's UI adapter spans the screen, so it wins vanilla's release lookup (`getChildAt`) and FTB, which fires
     clicks on release, never sees them (`client/compat/FtbSidebarRelease` forwards the release); and the

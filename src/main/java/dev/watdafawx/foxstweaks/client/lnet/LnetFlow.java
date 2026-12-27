@@ -38,13 +38,17 @@ record LnetFlow(List<Group> groups, List<Edge> edges, int columns, int idle) {
 
         /** The player's name, else the block's: "Furnace", or "8x Furnace". */
         String title() {
-            String shown = name.isEmpty() ? BuiltInRegistries.BLOCK.get(ResourceLocation.parse(block)).getName().getString() : name;
+            String shown = name.isEmpty() ? blockName(block) : name;
             return members.size() > 1 ? members.size() + "x " + shown : shown;
         }
     }
 
     /** {@code channels}: the names the player gave the channels behind this arrow, empty if none; {@code mask}: their numbers. */
     record Edge(Group from, Group to, List<ItemStack> items, String channels, int mask) {
+    }
+
+    static String blockName(String block) {
+        return BuiltInRegistries.BLOCK.get(ResourceLocation.parse(block)).getName().getString();
     }
 
     static ItemStack icon(String block) {

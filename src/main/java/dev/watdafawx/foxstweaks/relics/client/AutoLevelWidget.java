@@ -26,7 +26,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import java.util.List;
 
 /**
- * Toggle under Relics' upgrade / reroll / reset column: marks the open ability as the one this
+ * Toggle above Relics' upgrade / reroll / reset column: marks the open ability as the one this
  * relic levels up by itself (see {@code AutoLevelHandler}). Reads the selected ability live, so it
  * follows the card the player picks without being rebuilt.
  */
@@ -36,6 +36,9 @@ public class AutoLevelWidget extends AbstractDescriptionWidget implements IHover
 
     private static final int STAR_SIZE = 17;
     private static final int STAR_SHEET_HEIGHT = 136;
+
+    /** Two arrows chasing each other, one bit per pixel: round robin. */
+    private static final int[] LOOP = {0b0111101, 0b1000011, 0b1000111, 0b0000000, 0b1110001, 0b1100001, 0b1011110};
 
     private final AbilityDescriptionScreen screen;
 
@@ -140,6 +143,33 @@ public class AutoLevelWidget extends AbstractDescriptionWidget implements IHover
 
         RenderSystem.disableBlend();
         poseStack.popPose();
+        badge(guiGraphics, on);
+    }
+
+    /** The mode, on the corner: this ability's turn as a number in order, or the loop when they take turns. */
+    private void badge(GuiGraphics g, boolean on) {
+        var setting = setting();
+
+        if (setting.abilities().isEmpty() || !on && !setting.roundRobin())
+            return;
+
+        int x = getX() + 9, y = getY() + 8, color = on ? 0xFFFFE08A : 0xFF9A8A60;
+        String place = Integer.toString(setting.abilities().indexOf(ability()) + 1);
+        int w = setting.roundRobin() ? 7 : minecraft.font.width(place) - 1;
+
+        g.pose().pushPose();
+        g.pose().translate(0, 0, 10);
+        g.fill(x - 1, y - 1, x + w + 1, y + 8, 0xFF15101F);
+
+        if (setting.roundRobin()) {
+            for (int row = 0; row < 7; row++)
+                for (int col = 0; col < 7; col++)
+                    if ((LOOP[row] >> 6 - col & 1) != 0)
+                        g.fill(x + col, y + row, x + col + 1, y + row + 1, color);
+        } else
+            g.drawString(minecraft.font, place, x, y, color, false);
+
+        g.pose().popPose();
     }
 
     @Override

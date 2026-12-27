@@ -32,7 +32,7 @@ public class ResearchScreenHandler {
                 || !dev.watdafawx.foxstweaks.relics.RelicsCompat.UPGRADES)
             return;
 
-        screen.addRenderableWidget(new AutoLevelWidget(screen.x + 289, screen.y + 126, screen));
+        screen.addRenderableWidget(new AutoLevelWidget(screen.x + 289, screen.y + 30, screen));
     }
 
     @SubscribeEvent

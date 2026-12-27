@@ -864,6 +864,13 @@ neoForge {
 
         // Dev-only check of Fox's screens for Logistics Networks (client/dev/LnetCheck). run-lnet/mods: that mod,
         // Iris + Sodium. Writes foxstweaks-lnet-check.txt and quits.
+        // Dev-only check of the IPN buttons in FTB's sidebar (client/dev/IpnSidebarCheck).
+        ipnCheck {
+            client()
+            gameDirectory = file('run-ipn')
+            systemProperty 'foxstweaks.ipnCheck', 'true'
+        }
+
         lnetCheck {
             client()
             gameDirectory = file('run-lnet')

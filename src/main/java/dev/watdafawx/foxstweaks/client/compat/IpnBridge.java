@@ -48,6 +48,13 @@ public final class IpnBridge {
             new SettingsWidget(screen, HintsManagerNG.INSTANCE.getHints(screen.getClass())).onClick();
     }
 
+    /** For the dev check: whether IPN's editor and settings buttons are shown; null when it has none here. */
+    public static Boolean[] devOwnButtons() {
+        EditorWidget e = find(EditorWidget.class);
+        SettingsWidget s = find(SettingsWidget.class);
+        return new Boolean[] {e == null ? null : e.getVisible(), s == null ? null : s.getVisible()};
+    }
+
     public static boolean get(AbstractContainerScreen<?> screen, Flag flag) {
         HintClassData hints = hintsFor(screen, flag);
         return flag == Flag.PLAYER_SIDE_ONLY ? hints.getPlayerSideOnly() : hints.getIgnore();

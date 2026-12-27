@@ -192,7 +192,7 @@ final class InfuserCheckApoth {
 
     private static Button fitButton(AbstractContainerScreen<?> screen) {
         for (var c : screen.children())
-            if (c instanceof Button b && b.getMessage().getString().equals("Fit"))
+            if (c instanceof Button b && b.getMessage().getString().equals("Set sliders"))
                 return b;
         return null;
     }

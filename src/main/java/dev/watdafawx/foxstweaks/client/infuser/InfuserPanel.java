@@ -35,7 +35,7 @@ final class InfuserPanel extends AbstractWidget {
 
     private static final ResourceLocation TEX = ResourceLocation.fromNamespaceAndPath("apothic_enchanting", "textures/gui/enchanting_table.png");
     private static final String[] LABELS = {"gui.apothic_enchanting.enchant.eterna", "gui.apothic_enchanting.enchant.quanta", "gui.apothic_enchanting.enchant.arcana"};
-    private static final int[] COLORS = {0x3DB53D, 0xFC5454, 0xA800A8};
+    private static final int[] COLORS = {0x2A8F2A, 0xC83232, 0x8A00A0};
     private static final int[] ICON_V = {74, 84, 94};
     private static final int[] TRACK_V = {75, 85, 95};
     private static final int[] BAR_V = {197, 202, 207};
@@ -171,7 +171,8 @@ final class InfuserPanel extends AbstractWidget {
             g.blit(TEX, bx + px - 2, ry + 1, 122, HANDLE_V[row], 4, 7, 256, 256);
             // Numeric value in crisp dark grey on the #C6C6C6 surface
             var text = InfuserClient.fmt(values[row]);
-            g.drawString(font, text, x0 + PANEL_W - 8 - font.width(text), ry, 0x404040, false);
+            boolean off = preview.output().isEmpty() && InfuserApothRecipes.outside(preview, row, values[row]);
+            g.drawString(font, text, x0 + PANEL_W - 8 - font.width(text), ry, off ? 0xC00000 : 0x404040, false);
             if (mouseY >= ry - 2 && mouseY < ry + 10 && mouseX >= bx - 2 && mouseX <= bx + BAR_W + 2 && sync != null)
                 screen.setTooltipForNextRenderPass(Component.translatable("foxstweaks.infuser.cap", cap));
         }
@@ -183,7 +184,7 @@ final class InfuserPanel extends AbstractWidget {
         if (sync != null)
             shelves.active = !sync.auto();
 
-        renderPreview(g, mc, input, preview, sync);
+        renderPreview(g, mc, input, preview, sync, values);
     }
 
     private void updateFitTooltip(List<InfuserApothRecipes.FitTarget> targets) {
@@ -205,7 +206,7 @@ final class InfuserPanel extends AbstractWidget {
     }
 
     private void renderPreview(GuiGraphics g, Minecraft mc, ItemStack input, InfuserApothRecipes.Preview preview,
-                               InfuserApothNetwork.Sync sync) {
+                               InfuserApothNetwork.Sync sync, float[] values) {
         var font = mc.font;
         var player = mc.player;
         int x0 = getX();
@@ -245,8 +246,15 @@ final class InfuserPanel extends AbstractWidget {
             line1 = shownStack.isEmpty()
                     ? Component.translatable("foxstweaks.infuser.outOfRange").withStyle(ChatFormatting.RED)
                     : shownStack.getHoverName().copy().withStyle(ChatFormatting.GOLD);
-            line2 = Component.translatable("foxstweaks.infuser.outOfRange").withStyle(ChatFormatting.RED);
-            line3 = preview.hint();
+            // Up to two lines name what is off; with all three off the ranges say it shorter.
+            var off = new java.util.ArrayList<Component>();
+            for (int row = 0; row < 3; row++)
+                if (InfuserApothRecipes.outside(preview, row, values[row]))
+                    off.add(Component.translatable("foxstweaks.infuser.statOff", Component.translatable(LABELS[row]),
+                            InfuserClient.fmt(values[row]), InfuserApothRecipes.range(preview, row)).withStyle(ChatFormatting.RED));
+            boolean named = off.size() == 1 || off.size() == 2;
+            line2 = named ? off.get(0) : Component.translatable("foxstweaks.infuser.outOfRange").withStyle(ChatFormatting.RED);
+            line3 = off.size() == 2 ? off.get(1) : preview.hint();
         } else {
             shownStack = preview.output();
             g.renderItem(shownStack, sx + 1, sy + 1);

@@ -32,5 +32,6 @@ github.com/Almana-mc/LogisticsNetworks, branch `1.21.1`.
 - **Flow picture** (`LnetFlow`): nodes with the same block, name and wiring are one box; columns are the longest path
   from a source. `LnetMapScreen#arrows` gives everything one box sends alike one colour and its own upright lane, so
   lines never share a track. Unloaded nodes are not drawn.
+  A box says its position, or how near the nearest of several is; the tooltip lists them all. The screen has the cog menu.
 - **Check:** `build.bat runLnetCheck` on rig (game dir `run-lnet/`: the mod, Iris + Sodium, shader pack). Writes
   `foxstweaks-lnet-check.txt`: a small smelting line, a scaled one, and the same with names, with screenshots.

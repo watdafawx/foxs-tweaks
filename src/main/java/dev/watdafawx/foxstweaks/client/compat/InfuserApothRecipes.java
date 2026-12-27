@@ -92,6 +92,17 @@ public final class InfuserApothRecipes {
         return new float[] {stats.eterna(), stats.quanta(), stats.arcana()};
     }
 
+    /** Whether a stat is outside what the previewed recipe takes. */
+    public static boolean outside(Preview preview, int row, float value) {
+        return preview.min() != null && (value < preview.min()[row] || preview.max()[row] >= 0 && value > preview.max()[row]);
+    }
+
+    /** "30-50", or "60+" without an upper limit. */
+    public static String range(Preview preview, int row) {
+        float max = preview.max()[row];
+        return fmt(preview.min()[row]) + (max < 0 ? "+" : "-" + fmt(max));
+    }
+
     /** "Needs E60-100 Q30-50 A50+" from a recipe's requirements, coloured like Apothic's stats. */
     public static Component needs(EnchantingStatRegistry.Stats min, EnchantingStatRegistry.Stats max) {
         return Component.translatable("foxstweaks.infuser.needs", ranges(min, max));

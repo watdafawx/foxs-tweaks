@@ -166,6 +166,8 @@ public class FoxsTweaks {
         // IPN buttons in FTB Library's sidebar. Client only; IpnSidebar imports FTB and IPN types.
         if (FMLEnvironment.dist.isClient() && ModList.get().isLoaded("ftblibrary") && ModList.get().isLoaded("inventoryprofilesnext"))
             dev.watdafawx.foxstweaks.client.compat.IpnSidebar.init(modBus);
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.ipnCheck"))
+            dev.watdafawx.foxstweaks.client.dev.IpnSidebarCheck.install();
 
         // ExtendedAE machines' upgrade cards on ExtendedAE Plus' super machines (EAE+ needs ExtendedAE and AE2).
         if (ModList.get().isLoaded("extendedae_plus"))

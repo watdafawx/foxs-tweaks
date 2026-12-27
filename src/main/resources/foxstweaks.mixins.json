@@ -118,6 +118,7 @@
     "EntityRenderProfilerMixin",
     "FtbChunksMapOverlayMixin",
     "FtbSidebarTooltipFlushMixin",
+    "IpnOwnButtonsMixin",
     "FunctionalStorageDrawerCullingMixin",
     "FunctionalStorageFluidDrawerCullingMixin",
     "GpuShiftClassifierMixin",

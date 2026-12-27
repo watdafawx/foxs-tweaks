@@ -15,8 +15,13 @@ import dev.watdafawx.foxstweaks.lnet.LnetNetwork;
 import dev.watdafawx.foxstweaks.lnet.LnetView;
 import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitButton;
+import io.github.watdafawx.foxui.KitDisplayMenu;
 import io.github.watdafawx.foxui.KitEditBox;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
@@ -27,7 +32,10 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * The whole network as one picture, left to right: what feeds what, and with which items. Clicking a box lists the
  * nodes in it; clicking one of those opens the mod's own screen.
  */
-public class LnetMapScreen extends Screen {
+public class LnetMapScreen extends Screen implements KitScaled {
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(FoxKit.PREFS, "lnet_flow", 532, 280);
+    /** Positions a tooltip lists before it says how many more there are. */
+    private static final int TIP_NODES = 8;
     private static final int BOX_H = 30, ROW_GAP = 16, GAP = 56;
     private static final int BAD = 0xFFE04848;
     private static final int[] COLOURS = { 0xFFF2A33C, 0xFF5CC8FF, 0xFF7ED957, 0xFFD98CFF, 0xFFFF7A90, 0xFFFFE066 };
@@ -49,6 +57,7 @@ public class LnetMapScreen extends Screen {
     /** The clicked box, remembered by a member so it survives a refresh. */
     private java.util.UUID selected, renaming;
     private KitEditBox rename;
+    private KitDisplayMenu display;
     private int left, top, w, h, scroll, content, ticks;
 
     /** Where the player came from: that node's arrows on that channel start lit, until a click on empty space. */
@@ -80,10 +89,35 @@ public class LnetMapScreen extends Screen {
         left = (width - w) / 2;
         top = 6;
 
-        addRenderableWidget(new KitButton(() -> theme, left + 8, top + 5, 140, 16,
-                view == null ? title : Component.literal(view.name()), b -> nextNetwork()));
-        addRenderableWidget(new KitButton(() -> theme, left + w - 78, top + 5, 70, 16,
-                Component.translatable("foxstweaks.lnet.original"), b -> onClose()));
+        // With one network its name is plain text; a button would promise a choice.
+        if (severalNetworks()) {
+            var next = new KitButton(() -> theme, nameX(), top + 5, Math.min(140, font.width(view.name()) + 16), 16,
+                    Component.literal(view.name()), b -> nextNetwork());
+            next.setTooltip(Tooltip.create(Component.translatable("foxstweaks.lnet.next")));
+            addRenderableWidget(next);
+        }
+
+        var back = new KitButton(() -> theme, left + w - 82, top + 5, 52, 16, Component.translatable("gui.back"), b -> onClose());
+        back.setTooltip(Tooltip.create(Component.translatable("foxstweaks.lnet.back.tip")));
+        addRenderableWidget(back);
+        display = new KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, () -> theme, mode -> {
+            FoxKit.PREFS.saveThemeMode(mode);
+            theme = FoxKit.PREFS.loadTheme();
+        }, SCALE);
+        addRenderableWidget(display.trigger(left + w - 26, top + 5));
+    }
+
+    private boolean severalNetworks() {
+        return view != null && view.networks().size() > 1;
+    }
+
+    private int nameX() {
+        return left + 8 + font.width(title) + 8;
+    }
+
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return SCALE;
     }
 
     private void nextNetwork() {
@@ -111,6 +145,12 @@ public class LnetMapScreen extends Screen {
         FoxKit.frost(g, partialTick);
         g.fill(0, 0, width, height, 0xB0000000);
         theme.drawPanel(g, left, top, w, h);
+        g.drawString(font, title, left + 8, top + 9, theme.text, false);
+
+        if (view != null && !severalNetworks())
+            g.drawString(font, view.name(), nameX(), top + 9, theme.muted, false);
+
+        theme.drawDivider(g, left + 6, top + 24, w - 12);
     }
 
     @Override
@@ -126,7 +166,7 @@ public class LnetMapScreen extends Screen {
         LnetFlow.Group open = flow.groups().stream().filter(group -> group.members.stream().anyMatch(n -> n.id().equals(selected)))
                 .findFirst().orElse(null);
         int drawer = open == null ? 14 : 62;
-        int areaTop = top + 26, areaBottom = top + h - drawer - 4;
+        int areaTop = top + 28, areaBottom = top + h - drawer - 4;
         int columns = flow.columns();
         int boxW = Math.min(116, (w - 24 - (columns - 1) * GAP) / columns);
         int gap = columns > 1 ? Math.min(100, (w - 24 - columns * boxW) / (columns - 1)) : 0;
@@ -222,14 +262,47 @@ public class LnetMapScreen extends Screen {
             rename.render(g, mouseX, mouseY, partialTick);
             g.pose().popPose();
         }
+
+        if (hovered != null && !display.popover.isOpen())
+            setTooltipForNextRenderPass(where(hovered.title(), hovered.members));
     }
 
     private void box(GuiGraphics g, LnetFlow.Group group, int x, int y, int boxW, boolean open) {
         g.fill(x, y, x + boxW, y + BOX_H, open ? 0xFF35506A : 0xFF2A2A32);
         g.renderOutline(x, y, boxW, BOX_H, open ? 0xFF6FC3FF : 0xFF8A8A94);
         g.renderItem(group.icon(), x + 5, y + 7);
-        String title = group.title();
-        g.drawString(font, font.plainSubstrByWidth(title, boxW - 28), x + 25, y + 11, 0xFFFFFFFF, false);
+        g.drawString(font, cut(group.title(), boxW - 28), x + 25, y + 6, 0xFFFFFFFF, false);
+        g.drawString(font, cut(place(group), boxW - 28), x + 25, y + 17, 0xFFA8A8B4, false);
+    }
+
+    /** What tells two boxes with the same title apart: where the block is, or how near the nearest of several is. */
+    private String place(LnetFlow.Group group) {
+        if (group.members.size() == 1)
+            return group.members.getFirst().pos().toShortString();
+
+        var player = minecraft.player;
+        return group.members.stream().filter(this::here).mapToDouble(n -> n.pos().distToCenterSqr(player.position())).min().stream()
+                .mapToObj(d -> Component.translatable("foxstweaks.lnet.nearest", (int) Math.sqrt(d) + "m").getString())
+                .findFirst().orElse("");
+    }
+
+    private List<net.minecraft.util.FormattedCharSequence> where(String title, List<LnetView.Node> nodes) {
+        List<Component> lines = new ArrayList<>(List.of(Component.literal(title)));
+        nodes.stream().limit(TIP_NODES).forEach(n -> lines.add(Component.literal(n.pos().toShortString() + " \u00b7 "
+                + (here(n) ? distance(n) : n.dimension())).withStyle(ChatFormatting.GRAY)));
+
+        if (nodes.size() > TIP_NODES)
+            lines.add(Component.translatable("foxstweaks.lnet.more", nodes.size() - TIP_NODES).withStyle(ChatFormatting.DARK_GRAY));
+
+        return lines.stream().map(Component::getVisualOrderText).toList();
+    }
+
+    private String cut(String text, int room) {
+        return font.width(text) <= room ? text : font.plainSubstrByWidth(text, room - font.width("\u2026")) + "\u2026";
+    }
+
+    private boolean here(LnetView.Node node) {
+        return minecraft.player.level().dimension().location().toString().equals(node.dimension());
     }
 
     /** What leads into a box and what follows from it, all the way. */
@@ -394,6 +467,11 @@ public class LnetMapScreen extends Screen {
             boolean hovered = mouseX >= x && mouseX < x + chip && mouseY >= rowY && mouseY < rowY + 18;
             g.fill(x, rowY, x + chip, rowY + 18, hovered ? 0xFF4A6A8A : 0xFF2A2A32);
             g.renderItem(group.icon(), x + 1, rowY + 1);
+
+            if (hovered)
+                setTooltipForNextRenderPass(where(group.members.size() > 1 && LnetFlow.named(node).isEmpty()
+                        ? LnetFlow.blockName(node.block()) : group.title(), List.of(node)));
+
             g.drawString(font, text, x + 19, rowY + 5, 0xFFFFFFFF, false);
             int chipX = x, chipY = rowY;
             hits.add(new Hit(x, rowY, chip, 18, () -> PacketDistributor.sendToServer(new LnetNetwork.Open(node.id(), firstChannel(node))),
@@ -439,7 +517,7 @@ public class LnetMapScreen extends Screen {
 
     private String distance(LnetView.Node node) {
         var player = minecraft.player;
-        return player.level().dimension().location().toString().equals(node.dimension())
+        return here(node)
                 ? (int) Math.sqrt(node.pos().distToCenterSqr(player.position())) + "m" : "far";
     }
 
@@ -486,6 +564,15 @@ public class LnetMapScreen extends Screen {
     }
 
     // ---- hooks for client/dev/LnetCheck ----
+
+    /** What each box says under its title. */
+    public List<String> devPlaces() {
+        return flow == null ? List.of() : flow.groups().stream().map(this::place).toList();
+    }
+
+    public KitDisplayMenu devDisplay() {
+        return display;
+    }
 
     public LnetView devView() {
         return view;

@@ -111,8 +111,8 @@ public final class AttributeDialClient {
         }
 
         private void reposition() {
-            setX(inventory.getGuiLeft() + inventory.getXSize() - SIZE - 4);
-            setY(inventory.getGuiTop() + 3);
+            setX(inventory.getGuiLeft() + inventory.getXSize() - SIZE - 6);
+            setY(inventory.getGuiTop() + 4);
         }
 
         @Override

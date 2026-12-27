@@ -41,6 +41,8 @@ Rules that are easy to break:
 - **Display popover.** The cog in the top-right corner (`KitDisplayMenu`) holds the theme (Light / Dark) and the dial's own GUI scale (`FoxKit.PREFS.scales().forScreen("attribute_dial", 600, 320)`, `implements KitScaled`). Ctrl+click flips light/dark, Shift+click steps the scale.
 - The inventory button only attaches to `InventoryScreen` (survival). Creative's inventory is a different screen and
   has no button; the key works there.
+- **Nothing to turn down** (`flat`: gear == floor and not dialled): no chip is lit or clickable, no slider knob, and a line says why.
+  The right side always shows a row of the filtered list, or nothing when the list is empty.
 - Not covered: effects that are not attributes (many affix procs, enchantment/potion effects), per-source dials
   (the ratio applies to the total), raising above gear.
 
