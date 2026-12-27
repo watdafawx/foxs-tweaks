@@ -7,7 +7,9 @@ import java.util.Optional;
 import java.util.function.Supplier;
 
 import dev.watdafawx.foxstweaks.FoxsTweaksItems;
+import dev.watdafawx.foxstweaks.ServerConfig;
 import dev.watdafawx.foxstweaks.client.kit.FoxKit;
+import dev.watdafawx.foxstweaks.magnet.CollectorXp;
 import dev.watdafawx.foxstweaks.magnet.ItemCollectorBlock;
 import dev.watdafawx.foxstweaks.magnet.ItemCollectorBlockEntity;
 import dev.watdafawx.foxstweaks.magnet.MagnetBlocker;
@@ -31,11 +33,17 @@ import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Vec3i;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.material.Fluid;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.client.extensions.common.IClientFluidTypeExtensions;
+import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
@@ -57,11 +65,22 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
     private MagnetSettings.Filter collect = new MagnetSettings.Filter(false, List.of());
     private List<Rule> voids = List.of();
     private enum Tab {
-        AREA, COLLECT, VOID, OUTPUT
+        AREA, COLLECT, VOID, OUTPUT, XP;
+
+        /** Whether the tab is a list of entries over the inventory. */
+        boolean lists() {
+            return this == COLLECT || this == VOID || this == OUTPUT;
+        }
     }
+
+    /** In the Experience tab: where the bar, the picked fluid's name and the fluids start. Rows beyond the last do not fit the smallest screen. */
+    private static final int XP_BAR = 23, XP_NAME = 41, XP_FLUIDS = 53, XP_ROWS = 6;
+    private static final int XP_COLOR = 0xFF5FA82E;
 
     private static Tab open = Tab.AREA;
     private Routing routing = Routing.NONE;
+    private CollectorXp.Settings xp = CollectorXp.Settings.NONE;
+    private final List<Fluid> fluids = CollectorXp.fluids();
     private boolean protect = true;
     private int left, top, h;
     private ItemButton redstone;
@@ -81,6 +100,7 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
             voids = collector.voids();
             protect = collector.protect();
             routing = collector.routing();
+            xp = collector.xp().settings();
         }
     }
 
@@ -97,10 +117,11 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
     }
 
     private void tab(Tab own, Item icon) {
-        var button = addRenderableWidget(new ItemButton(this::theme, left + MARGIN + own.ordinal() * 41, top + 22, 39,
+        var button = addRenderableWidget(new ItemButton(this::theme, left + MARGIN + own.ordinal() * 33, top + 22, 30,
                 ItemButton.item(new ItemStack(icon)), Component.translatable(key(own)), () -> show(own)));
         button.explain(() -> Component.translatable(key(own) + ".tip")).setSelected(open == own);
-        button.active = own == Tab.AREA || area.canEdit;
+        button.active = own == Tab.AREA || area.canEdit
+                && (own != Tab.XP || minecraft.getConnection().hasChannel(MagnetNetwork.CollectorXpSave.TYPE));
     }
 
     private void show(Tab own) {
@@ -233,6 +254,9 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
         if (!area.canEdit)
             return Component.translatable(text("read_only"), now.ownerName());
 
+        if (!now.magnets() && !now.collects() && xp.collects() && now.active())
+            return Component.translatable("foxstweaks.magnetar.xp.only");
+
         if (!now.magnets() && !now.collects())
             return Component.translatable("foxstweaks.magnetar.idle");
 
@@ -343,6 +367,133 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
                 .under(toMe() && !online() ? ItemButton.Icon.OUT_BROKEN : ItemButton.Icon.OUT).draw(g, x, y, color);
     }
 
+    private void saveXp(CollectorXp.Settings next) {
+        xp = next;
+        PacketDistributor.sendToServer(new MagnetNetwork.CollectorXpSave(area.settings.at().pos(), xp));
+    }
+
+    private int fluidRows() {
+        return Math.clamp((fluids.size() + 8) / 9, 1, XP_ROWS);
+    }
+
+    /** Collecting, the overflow and where it goes; under them the buffer and every XP fluid there is. */
+    private void initXp(int x, int y) {
+        addRenderableWidget(new ItemButton(this::theme, x, y, ItemButton.item(new ItemStack(Items.EXPERIENCE_BOTTLE)),
+                "foxstweaks.magnetar.xp.collect", () -> saveXp(xp.collecting(!xp.collects())))).toggles(() -> xp.collects());
+        addRenderableWidget(new ItemButton(this::theme, x + 20, y, ItemButton.Icon.OVERFLOW,
+                "foxstweaks.magnetar.xp.void", () -> saveXp(xp.voiding(!xp.voids())))).toggles(() -> xp.voids())
+                .active = ServerConfig.magnetAllowVoid();
+
+        var sides = new SidePopover(this::theme, Component.translatable("foxstweaks.magnetar.xp.sides"), this::xpTarget, AE)
+                .sides(this::neighbour, this::blockName, this::takesFluid, () -> xp.me() ? null : xpSide(),
+                        side -> side == mounted() ? Component.translatable("foxstweaks.sides.mounted").withStyle(ChatFormatting.GRAY) : null,
+                        side -> xpTo(side == mounted() ? Optional.empty() : Optional.of(side), false));
+        if (AE)
+            sides.extra(0, MagnetScreen::aeIcon, meLabel("network"), () -> Component.empty()
+                    .append(Component.translatable("foxstweaks.magnetar.xp.me")).append("\n")
+                    .append(meLabel(status()).copy().withStyle(online() ? ChatFormatting.GREEN : ChatFormatting.RED)),
+                    () -> xp.me(), () -> xpTo(Optional.empty(), true));
+
+        popover = sides.popover().attach(FoxKit.POPOVERS, this);
+        opener(x + 144, y, (g, px, py, color) -> {
+            ItemStack block = xp.me() ? MagnetScreen.aeIcon() : neighbour(xpSide());
+            (block.isEmpty() ? ItemButton.mono("box") : ItemButton.item(block))
+                    .under(xp.me() && !online() ? ItemButton.Icon.OUT_BROKEN : ItemButton.Icon.OUT).draw(g, px, py, color);
+        }, "foxstweaks.magnetar.xp.sides").explain(() -> Component.empty().append(xpTarget()).append("\n")
+                .append(Component.translatable("foxstweaks.magnetar.xp.sides.tip")));
+
+        for (int i = 0; i < Math.min(fluids.size(), XP_ROWS * 9); i++) {
+            Fluid fluid = fluids.get(i);
+            var id = BuiltInRegistries.FLUID.getKey(fluid);
+            addRenderableWidget(new ItemButton(this::theme, x + i % 9 * 18, y + XP_FLUIDS + i / 9 * 18, ItemButton.SIZE, fluidArt(fluid),
+                    fluidName(fluid), () -> saveXp(xp.as(picked(fluid) ? Optional.empty() : Optional.of(id)))))
+                    .litWhile(() -> picked(fluid))
+                    // Many of them have the same name, so the mod is what tells them apart.
+                    .explain(() -> Component.empty().append(Component.literal(modName(id.getNamespace())).withStyle(ChatFormatting.BLUE))
+                            .append("\n").append(Component.translatable("foxstweaks.magnetar.xp.rate", CollectorXp.rate(fluid))));
+        }
+    }
+
+    private boolean picked(Fluid fluid) {
+        return xp.fluid().equals(Optional.of(BuiltInRegistries.FLUID.getKey(fluid)));
+    }
+
+    private static Component fluidName(Fluid fluid) {
+        return new FluidStack(fluid, 1).getHoverName();
+    }
+
+    private static String modName(String id) {
+        return ModList.get().getModContainerById(id).map(c -> c.getModInfo().getDisplayName()).orElse(id);
+    }
+
+    private static ItemButton.Art fluidArt(Fluid fluid) {
+        var look = IClientFluidTypeExtensions.of(fluid);
+        return (g, x, y, color) -> {
+            int tint = look.getTintColor();
+            g.blit(x, y, 0, ItemButton.ICON, ItemButton.ICON,
+                    Minecraft.getInstance().getTextureAtlas(InventoryMenu.BLOCK_ATLAS).apply(look.getStillTexture()),
+                    (tint >> 16 & 255) / 255F, (tint >> 8 & 255) / 255F, (tint & 255) / 255F, 1);
+        };
+    }
+
+    private Direction xpSide() {
+        return xp.side().orElse(mounted());
+    }
+
+    private void xpTo(Optional<Direction> side, boolean me) {
+        saveXp(xp.to(side, me));
+        rebuildWidgets();
+    }
+
+    private Component xpTarget() {
+        return xp.me() ? meLabel("network") : Component.empty().append(sideName(xpSide())).append(": ").append(blockName(xpSide()));
+    }
+
+    private boolean takesFluid(Direction side) {
+        BlockPos pos = area.settings.at().pos().relative(side);
+        return minecraft.level.getCapability(Capabilities.FluidHandler.BLOCK, pos, side.getOpposite()) != null
+                || minecraft.level.getBlockEntity(pos) != null;
+    }
+
+    /** The level a player would have with that many points, with the part of the next one behind the point. */
+    private static double level(int points) {
+        if (points < 352)
+            return Math.sqrt(points + 9.0) - 3;
+        if (points < 1507)
+            return 8.1 + Math.sqrt(0.4 * (points - 195.975));
+        return 325 / 18.0 + Math.sqrt(2 / 9.0 * (points - 54215 / 72.0));
+    }
+
+    private void drawXp(GuiGraphics g, int x, int y) {
+        var collector = minecraft.level.getBlockEntity(area.settings.at().pos()) instanceof ItemCollectorBlockEntity c ? c : null;
+        int points = collector == null ? 0 : collector.xp().points();
+        boolean full = collector != null && collector.xp().full();
+        int w = FilterPanel.WIDTH, right = x + w;
+
+        GuiKitTheme.drawClippedText(g, font, xpTarget(), x + 44, x + 140, y + 5, xp.me() && !online() ? theme.error : theme.text, false);
+
+        g.fill(x, y + XP_BAR, right, y + XP_BAR + 14, theme.dark ? 0xFF08080C : 0xFF3C3D4A);
+        g.fill(x + 1, y + XP_BAR + 1, right - 1, y + XP_BAR + 13, 0xFF1B1D22);
+        // How far into the level, as the game's own bar: against all it can hold it would never move.
+        double level = level(points);
+        g.fill(x + 1, y + XP_BAR + 1, x + 1 + (int) ((level - Math.floor(level)) * (w - 2)), y + XP_BAR + 13, XP_COLOR);
+        Component amount = Component.translatable("foxstweaks.magnetar.xp.amount", String.format("%,d", points), String.format("%,d", (int) level));
+        g.drawString(font, amount, x + (w - font.width(amount)) / 2, y + XP_BAR + 3, 0xFFFFFFFF, false);
+
+        Fluid fluid = fluids.stream().filter(this::picked).findFirst().orElse(null);
+        Component line = fluids.isEmpty() ? Component.translatable("foxstweaks.magnetar.xp.no_fluids")
+                : fluid == null ? Component.translatable("foxstweaks.magnetar.xp.pick")
+                : Component.translatable("foxstweaks.magnetar.xp.as", fluidName(fluid), modName(BuiltInRegistries.FLUID.getKey(fluid).getNamespace()));
+        GuiKitTheme.drawClippedText(g, font, line, x, right, y + XP_NAME, theme.text, false);
+
+        MagnetBlocker now = area.settings;
+        String state = !now.enabled() ? "off" : !now.active() ? "waits"
+                : fluid != null && collector != null && collector.xp().stuck() ? "stuck" : !xp.collects() ? "idle"
+                : full ? xp.voids() ? "voiding" : "full" : fluid == null ? "stores" : "active";
+        GuiKitTheme.drawClippedText(g, font, Component.translatable("foxstweaks.magnetar.xp.state." + state), x, right,
+                y + XP_FLUIDS + fluidRows() * 18 + 4, state.equals("active") || state.equals("stores") ? theme.accentBlue : theme.error, false);
+    }
+
     /** A modded inventory may only answer on the server, so anything with a block entity can be picked. */
     private boolean takesItems(Direction side) {
         BlockPos pos = area.settings.at().pos().relative(side);
@@ -381,6 +532,7 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
         panel.tools(1);
         int body = switch (open) {
             case AREA -> AREA_H;
+            case XP -> XP_FLUIDS + fluidRows() * 18 + 13;
             case COLLECT -> panel.plan(above, () -> collect.rules(), r -> {
                 collect = new MagnetSettings.Filter(collect.whitelist(), r);
                 save();
@@ -409,6 +561,7 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
         tab(Tab.COLLECT, Items.HOPPER);
         tab(Tab.VOID, Items.LAVA_BUCKET);
         tab(Tab.OUTPUT, Items.CHEST);
+        tab(Tab.XP, Items.EXPERIENCE_BOTTLE);
         addRenderableWidget(new KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, this::theme, mode -> {
             FoxKit.PREFS.saveThemeMode(mode);
             rebuildWidgets();
@@ -416,6 +569,11 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
 
         if (open == Tab.AREA) {
             initArea(x, y);
+            return;
+        }
+
+        if (open == Tab.XP) {
+            initXp(x, y);
             return;
         }
 
@@ -465,12 +623,17 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
             GuiKitTheme.drawClippedText(g, font, target(), left + MARGIN + 23, left + W - MARGIN, top + BODY + 5,
                     toMe() && !online() ? theme.error : theme.text, false);
 
-        if (open != Tab.AREA) {
+        if (open.lists()) {
             panel.drawSlots(g);
             return;
         }
 
         int x = left + MARGIN, y = top + BODY;
+        if (open == Tab.XP) {
+            drawXp(g, x, y);
+            return;
+        }
+
         area.labels(g, x, y + STEPPERS, FilterPanel.WIDTH, LABEL);
         GuiKitTheme.drawClippedText(g, font, working(), x, x + FilterPanel.WIDTH, y + STATE,
                 area.settings.active() && area.canEdit ? theme.accentBlue : theme.error, false);
@@ -484,7 +647,10 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
         if (FoxKit.POPOVERS.open(this) != null)
             mouseX = mouseY = -1;
 
-        if (open != Tab.AREA) {
+        if (open == Tab.XP)
+            return;
+
+        if (open.lists()) {
             panel.render(g, font, mouseX, mouseY);
             return;
         }
@@ -502,7 +668,7 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
         if (open == Tab.AREA) {
             // A number being typed is taken once it is left.
             setFocused(null);
-        } else if (panel.clicked(mouseX, mouseY, button)) {
+        } else if (open.lists() && panel.clicked(mouseX, mouseY, button)) {
             return true;
         }
 
@@ -528,12 +694,12 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        return open != Tab.AREA && panel.scrolled(mouseX, mouseY, scrollY) || super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+        return open.lists() && panel.scrolled(mouseX, mouseY, scrollY) || super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (open != Tab.AREA && panel.keyPressed(keyCode, scanCode))
+        if (open.lists() && panel.keyPressed(keyCode, scanCode))
             return true;
 
         if (keyCode != 256 && !(getFocused() instanceof KitEditBox) && !(getFocused() instanceof Stepper s && s.typing()) && minecraft.options.keyInventory.matches(keyCode, scanCode)) {
@@ -547,7 +713,7 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
         move.release();
-        return open != Tab.AREA && panel.released(mouseX, mouseY, button) || super.mouseReleased(mouseX, mouseY, button);
+        return open.lists() && panel.released(mouseX, mouseY, button) || super.mouseReleased(mouseX, mouseY, button);
     }
 
     @Override
@@ -557,7 +723,7 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
 
     @Override
     public FilterPanel ghostPanel() {
-        return open == Tab.AREA ? null : panel;
+        return open.lists() ? panel : null;
     }
 
     @Override
@@ -578,6 +744,11 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
     /** For client/dev/MagnetCheck. */
     public void devArea() {
         show(Tab.AREA);
+    }
+
+    /** For client/dev/MagnetCheck. */
+    public void devXp() {
+        show(Tab.XP);
     }
 
     /** For client/dev/MagnetCheck. */

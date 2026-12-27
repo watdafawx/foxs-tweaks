@@ -164,6 +164,7 @@ neoForge {
             client()
             gameDirectory = file('run-magnet')
             systemProperty 'foxstweaks.magnetCheck', 'true'
+            systemProperty 'foxstweaks.magnetPart', 'game'
         }
         // Its screens only, none of what the magnet does: for work on the look.
         magnetUiCheck {

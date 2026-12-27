@@ -70,15 +70,26 @@ rules every change follows. Read that first.
   the player do not count). Position is a `MagnetHudSpot` plus offsets; a drag re-hangs it from the nearest spot.
   `gui/magnet_hud.png` is frame 0 of the item art without its spark.
 - **Art:** `textures/item/magnet{,_off}.png`; the off model is picked by the `foxstweaks:off` item property.
-- **Check:** `build.bat runMagnetCheck` on rig (game dir `run-magnet/`: curios, ae2, guideme, iris + sodium; for the  booster card steps `aeinfinitybooster`; for the other-magnet
+- **Check:** `build.bat runMagnetCheck` on rig (game dir `run-magnet/`: curios, ae2, guideme, iris + sodium; for the  booster card steps `aeinfinitybooster`; for the XP steps
+  sophisticatedcore and pneumaticcraft; for the other-magnet
   steps also Simple Magnets + supermartijn642 core/config lib, Draconic Evolution + BrandonsCore + CodeChickenLib, Artifacts). Writes
   `foxstweaks-magnet-check.txt`. `resourcepacks/AE2-darkmode-1.4.zip` for the dark shots. **For work on the look run
-  `build.bat runMagnetUiCheck`**: every screen, tab and tooltip, zones and the HUD editor, none of what the magnet does. The
-  environment variable `MAGNET_PART=game` makes `runMagnetCheck` skip the layout part; give two runs their own `-Slot`. An access point only connects on its back, so the test network is a shell around it.
+  `build.bat runMagnetUiCheck`**: every screen, tab and tooltip, zones and the HUD editor, none of what the magnet does. `runMagnetCheck`
+  leaves the screens to it; the two run side by side. An access point only connects on its back, so the test network is a shell around it.
 
 Output routing (`magnet/Routing`, Output tab of `MagnetarScreen`): each rule may carry a `side` (a neighbour of
 the collector); unmatched items use `rest`; empty = the mounted block. All matching rules are tried, highest
 `Rule.priority` first (list order between equals); what none can take stays on the ground.
+
+**Experience** (`CollectorXp`, `XpOrbs`, tab XP of `MagnetarScreen`): independent of `collects`, off by default. Orbs are taken at
+`EntityJoinLevelEvent` or by a sweep into a buffer of *points*; `drawn` is the fluid already given out of the next point, so pulls smaller
+than a point neither lose nor make XP. Changing the fluid drops a started point. Offered fluids = sources in our fluid tag
+`foxstweaks:experience` (`#c:experience`, `#c:xpjuice`, and Create Enchantment Industry's, which is in neither). Rates: 20 mB a
+point unless listed in `magnetarXpRates`; there is no common API for them, check the mod's code before adding a default.
+Clumps keeps an orb's worth in its own map, `value * count` is wrong with it: always go through `XpOrbs`. It is reached by
+reflection and is not in `run-magnet/mods`: put it there and run the check again after touching orbs.
+Broken, the points stay in the item as `foxstweaks:stored_xp` (implicit component + loot table); its settings do not. The buffer's
+number goes out as `CollectorXpState` to players near it, not as a block update.
 
 With AE2, Magnetar exposes a one-channel in-world node through the conditional capability in `CollectorAe2`.
 Placement already accepts any face. A powered cable takes precedence over the wireless link. Link the block item

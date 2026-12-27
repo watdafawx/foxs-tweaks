@@ -81,6 +81,13 @@ public final class FoxsTweaksComponents {
                     .networkSynchronized(dev.watdafawx.foxstweaks.magnet.MagnetSettings.STREAM_CODEC)
                     .build());
 
+    /** Points of experience in a Magnetar that was broken. Absent when there are none, so empty ones stack. */
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Integer>> STORED_XP =
+            COMPONENTS.register("stored_xp", () -> DataComponentType.<Integer>builder()
+                    .persistent(net.minecraft.util.ExtraCodecs.POSITIVE_INT)
+                    .networkSynchronized(net.minecraft.network.codec.ByteBufCodecs.VAR_INT)
+                    .build());
+
     /** The Wireless Access Point a magnet is linked to. */
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<net.minecraft.core.GlobalPos>> MAGNET_LINK =
             COMPONENTS.register("magnet_link", () -> DataComponentType.<net.minecraft.core.GlobalPos>builder()

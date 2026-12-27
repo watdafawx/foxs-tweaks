@@ -147,7 +147,7 @@ public class ItemCollectorBlock extends Block implements EntityBlock {
         boolean pulse = signal && was.redstone() == MagnetBlocker.Redstone.PULSE;
 
         // A pulse collects once; with nothing to collect it switches the blocking over, as on a Magnet Blocker.
-        if (pulse && !was.collects())
+        if (pulse && !collector.takes())
             now = now.switches(!now.enabled(), now.redstone(), now.ownerPasses());
 
         collector.setArea(now);

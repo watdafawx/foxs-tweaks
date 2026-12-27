@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.171.0
+
+- Magnetar: collects experience. The new Experience tab switches it on, shows how much it holds (up to 2,147,483,647 XP), and lists every
+  XP fluid your mods add. Pick one and it is pushed into the block you choose or the ME network; pipes can pull it from any side.
+  The rate follows the fluid's own mod (20 mB for 1 XP for most, 1 mB for Create Enchantment Industry), and can be set in the server config.
+- Magnetar: when the XP buffer is full, more orbs are destroyed, or stay on the ground if you switch off Destroy overflow. Breaking the
+  block keeps the XP in the item.
+- XP collecting is off until you switch it on, also on Magnetars you already placed.
+
 ## 1.170.0
 
 - Buttons say what state they are in: the chosen one is light blue, the one under the mouse is a lighter grey, one you cannot

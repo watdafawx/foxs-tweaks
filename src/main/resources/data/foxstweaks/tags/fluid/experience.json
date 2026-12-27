@@ -1,0 +1,7 @@
+{
+  "values": [
+    { "id": "#c:experience", "required": false },
+    { "id": "#c:xpjuice", "required": false },
+    { "id": "create_enchantment_industry:experience", "required": false }
+  ]
+}

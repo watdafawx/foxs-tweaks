@@ -11,6 +11,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import dev.watdafawx.foxstweaks.FoxsTweaks;
+import dev.watdafawx.foxstweaks.FoxsTweaksComponents;
 import dev.watdafawx.foxstweaks.ServerConfig;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -43,7 +44,7 @@ import net.neoforged.neoforge.items.ItemHandlerHelper;
  * inventory is full. What the named neighbours cannot take stays on the ground; it never goes anywhere else.
  */
 public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
-    private static final int SWEEP = 8, FULL_SWEEP = 20;
+    static final int SWEEP = 8, FULL_SWEEP = 20;
     /** The pickup delay block and mob drops spawn with. */
     private static final int DROP_DELAY = 10;
     /** How long the magnet keeps looking at what it last took, on the client. */
@@ -63,6 +64,7 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
     }
 
     private Routing routing = Routing.NONE;
+    private final CollectorXp xp = new CollectorXp(this);
 
     private final List<ItemEntity> noticed = new ArrayList<>();
     @SuppressWarnings("unchecked")
@@ -103,9 +105,12 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
         area = next;
         changed();
         zone();
+        light();
+    }
 
+    private void light() {
         BlockState state = getBlockState();
-        boolean lit = next.active() && (next.magnets() || next.collects());
+        boolean lit = area().active() && (area().magnets() || takes());
 
         if (state.getValue(ItemCollectorBlock.ACTIVE) != lit)
             level.setBlock(worldPosition, state.setValue(ItemCollectorBlock.ACTIVE, lit), Block.UPDATE_CLIENTS);
@@ -132,6 +137,26 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
         changed();
     }
 
+    public CollectorXp xp() {
+        return xp;
+    }
+
+    public void setXp(CollectorXp.Settings next) {
+        xp.set(next);
+        changed();
+        light();
+    }
+
+    /** Whether it takes anything at all out of its area. */
+    boolean takes() {
+        return area().collects() || xp.settings().collects();
+    }
+
+    /** Switched on and not waiting for a pulse. */
+    boolean running() {
+        return area().active() && area().redstone() != MagnetBlocker.Redstone.PULSE;
+    }
+
     private void changed() {
         setChanged();
         wait = 0;
@@ -143,10 +168,12 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
     void pulse() {
         if (area().collects())
             sweep();
+        if (xp.settings().collects())
+            xp.sweep((ServerLevel) level);
     }
 
     private boolean collecting() {
-        return area().collects() && area().active() && area().redstone() != MagnetBlocker.Redstone.PULSE;
+        return area().collects() && running();
     }
 
     public static void serverTick(Level level, BlockPos pos, BlockState state, ItemCollectorBlockEntity self) {
@@ -166,6 +193,8 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
 
         if (--self.wait <= 0 && self.collecting())
             self.sweep();
+
+        self.xp.tick((ServerLevel) level);
     }
 
     private void sweep() {
@@ -193,7 +222,7 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
         return item.isRemoved();
     }
 
-    private Direction mounted() {
+    Direction mounted() {
         return getBlockState().getValue(ItemCollectorBlock.FACING);
     }
 
@@ -321,7 +350,7 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
     }
 
     /** Tells nearby clients where the magnet should look, at most a few times a second. */
-    private void grabbed(Vec3 at) {
+    void grabbed(Vec3 at) {
         if (level.getGameTime() - signalled < 4)
             return;
 
@@ -392,6 +421,20 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
     }
 
     @Override
+    protected void applyImplicitComponents(@NotNull DataComponentInput input) {
+        super.applyImplicitComponents(input);
+        xp.stored(input.getOrDefault(FoxsTweaksComponents.STORED_XP.get(), 0));
+    }
+
+    @Override
+    protected void collectImplicitComponents(net.minecraft.core.component.DataComponentMap.@NotNull Builder components) {
+        super.collectImplicitComponents(components);
+
+        if (xp.stored() > 0)
+            components.set(FoxsTweaksComponents.STORED_XP.get(), xp.stored());
+    }
+
+    @Override
     protected void saveAdditional(@NotNull CompoundTag tag, HolderLookup.@NotNull Provider registries) {
         super.saveAdditional(tag, registries);
         if (ae != null && level instanceof ServerLevel)
@@ -405,6 +448,7 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
         Rule.CODEC.listOf().encodeStart(ops, voids).result().ifPresent(v -> tag.put("voids", v));
         tag.putBoolean("protect", protect);
         Routing.CODEC.encodeStart(ops, routing).result().ifPresent(v -> tag.put("routing", v));
+        tag.put("xp", xp.save());
     }
 
     @Override
@@ -430,6 +474,8 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
 
         protect = !tag.contains("protect") || tag.getBoolean("protect");
 
+        xp.load(tag.getCompound("xp"));
+
         if (tag.contains("routing"))
             Routing.CODEC.parse(ops, tag.get("routing")).result().ifPresent(v -> routing = v);
     }
@@ -451,6 +497,11 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
     public static final class Drops {
         @SubscribeEvent(priority = EventPriority.LOWEST)
         public static void onJoin(EntityJoinLevelEvent event) {
+            if (event.getEntity() instanceof net.minecraft.world.entity.ExperienceOrb orb) {
+                onOrb(event, orb);
+                return;
+            }
+
             if (!(event.getEntity() instanceof ItemEntity item) || !(event.getLevel() instanceof ServerLevel level)
                     || event.loadedFromDisk() || !level.getServer().isSameThread())
                 return;
@@ -462,6 +513,18 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
                     else
                         collector.noticed.add(item);
 
+                    return;
+                }
+        }
+
+        private static void onOrb(EntityJoinLevelEvent event, net.minecraft.world.entity.ExperienceOrb orb) {
+            if (!(event.getLevel() instanceof ServerLevel level) || event.loadedFromDisk() || !level.getServer().isSameThread())
+                return;
+
+            for (ItemCollectorBlockEntity collector : LOADED.getOrDefault(level, Set.of()))
+                if (collector.xp.settings().collects() && collector.running() && collector.area().inside(orb.position())
+                        && collector.xp.take(orb)) {
+                    event.setCanceled(true);
                     return;
                 }
         }

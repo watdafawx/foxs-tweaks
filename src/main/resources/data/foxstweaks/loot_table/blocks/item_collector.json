@@ -11,7 +11,7 @@
             {
               "function": "minecraft:copy_components",
               "source": "block_entity",
-              "include": ["foxstweaks:magnet_link"]
+              "include": ["foxstweaks:magnet_link", "foxstweaks:stored_xp"]
             }
           ]
         }

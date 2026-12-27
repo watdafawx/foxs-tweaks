@@ -139,6 +139,31 @@ public final class MagnetNetwork {
         }
     }
 
+    public record CollectorXpSave(BlockPos pos, CollectorXp.Settings settings) implements CustomPacketPayload {
+        public static final Type<CollectorXpSave> TYPE = MagnetNetwork.type("collector_xp_save");
+        public static final StreamCodec<RegistryFriendlyByteBuf, CollectorXpSave> CODEC = StreamCodec.composite(
+                BlockPos.STREAM_CODEC, CollectorXpSave::pos,
+                ByteBufCodecs.fromCodecWithRegistries(CollectorXp.Settings.CODEC), CollectorXpSave::settings, CollectorXpSave::new);
+
+        @Override
+        public Type<CollectorXpSave> type() {
+            return TYPE;
+        }
+    }
+
+    /** How much a Magnetar's buffer holds, to those near it. */
+    public record CollectorXpState(BlockPos pos, int points, boolean full, boolean stuck) implements CustomPacketPayload {
+        public static final Type<CollectorXpState> TYPE = MagnetNetwork.type("collector_xp");
+        public static final StreamCodec<ByteBuf, CollectorXpState> CODEC = StreamCodec.composite(
+                BlockPos.STREAM_CODEC, CollectorXpState::pos, ByteBufCodecs.VAR_INT, CollectorXpState::points,
+                ByteBufCodecs.BOOL, CollectorXpState::full, ByteBufCodecs.BOOL, CollectorXpState::stuck, CollectorXpState::new);
+
+        @Override
+        public Type<CollectorXpState> type() {
+            return TYPE;
+        }
+    }
+
     public static void openMagnetBlocker(ServerPlayer player, BlockPos pos) {
         if (!player.connection.hasChannel(MagnetBlockerState.TYPE))
             return;
@@ -146,6 +171,10 @@ public final class MagnetNetwork {
         MagnetBlocker d = areaAt(player.serverLevel(), pos);
         if (d == null)
             return;
+
+        // Its buffer first, which may have changed since the chunk was sent.
+        if (player.serverLevel().getBlockEntity(pos) instanceof ItemCollectorBlockEntity collector)
+            collector.xp().tell(player);
 
         PacketDistributor.sendToPlayer(player, new MagnetBlockerState(true, d, canEdit(player, d), ServerConfig.magnetBlockerMaxRange()));
     }
@@ -234,6 +263,18 @@ public final class MagnetNetwork {
                     && player.serverLevel().getBlockEntity(payload.pos()) instanceof ItemCollectorBlockEntity collector
                     && canEdit(player, collector.area()))
                 collector.setFilters(payload.collect(), payload.voids(), payload.protect(), payload.routing());
+        }));
+
+        registrar.playToServer(CollectorXpSave.TYPE, CollectorXpSave.CODEC, (payload, context) -> context.enqueueWork(() -> {
+            if (context.player() instanceof ServerPlayer player && inReach(player, payload.pos())
+                    && player.serverLevel().getBlockEntity(payload.pos()) instanceof ItemCollectorBlockEntity collector
+                    && canEdit(player, collector.area()))
+                collector.setXp(payload.settings());
+        }));
+
+        registrar.playToClient(CollectorXpState.TYPE, CollectorXpState.CODEC, (payload, context) -> context.enqueueWork(() -> {
+            if (context.player().level().getBlockEntity(payload.pos()) instanceof ItemCollectorBlockEntity collector)
+                collector.xp().told(payload.points(), payload.full(), payload.stuck());
         }));
 
         registrar.playToClient(Hud.TYPE, Hud.CODEC, (payload, context) -> context.enqueueWork(() ->

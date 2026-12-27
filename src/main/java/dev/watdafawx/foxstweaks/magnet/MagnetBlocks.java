@@ -44,6 +44,9 @@ public final class MagnetBlocks {
         ENTITIES.register(modBus);
         if (net.neoforged.fml.ModList.get().isLoaded("ae2"))
             modBus.addListener(CollectorAe2::capabilities);
+        modBus.addListener((net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent event) ->
+                event.registerBlockEntity(net.neoforged.neoforge.capabilities.Capabilities.FluidHandler.BLOCK, COLLECTOR.get(),
+                        (be, side) -> be.xp().tank));
         modBus.addListener((BuildCreativeModeTabContentsEvent event) -> {
             if (event.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS)
                 event.accept(ITEM_COLLECTOR_ITEM.get());

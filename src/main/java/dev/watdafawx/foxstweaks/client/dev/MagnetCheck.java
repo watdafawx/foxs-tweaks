@@ -148,7 +148,7 @@ public final class MagnetCheck {
             check("instant pickup leaves a throw's delay", count(p, Items.FLINT) == 0, "has " + count(p, Items.FLINT));
             set(p, s -> s.withFlags(s.flags().toggled(10)));
         });
-        onServer(3, p -> {
+        onServer(8, p -> {
             check("no pickup delay takes a fresh throw at once", count(p, Items.FLINT) == 2, "has " + count(p, Items.FLINT));
             set(p, s -> s.withFlags(s.flags().toggled(5).toggled(10)));
             set(p, s -> s.withFlags(s.flags().toggled(1))
@@ -479,6 +479,7 @@ public final class MagnetCheck {
         });
         collectorSteps();
         magnetarSteps();
+        xpSteps();
         hudSteps();
         otherMagnetSteps();
         tooltipShots();
@@ -1163,6 +1164,143 @@ public final class MagnetCheck {
                 "favourited " + favorite + ", dragged " + RecipeDrag.item + ", list " + rules.apply(p)));
     }
 
+    private static final java.util.function.Function<ServerPlayer, dev.watdafawx.foxstweaks.magnet.CollectorXp> XP = p -> collector(p).xp();
+
+    private static void orb(ServerPlayer p, int value) {
+        var at = bin.above().getCenter();
+        p.level().addFreshEntity(new net.minecraft.world.entity.ExperienceOrb(p.level(), at.x + 2, at.y, at.z, value));
+    }
+
+    private static List<net.minecraft.world.entity.ExperienceOrb> orbs(ServerPlayer p) {
+        return p.level().getEntitiesOfClass(net.minecraft.world.entity.ExperienceOrb.class,
+                new net.minecraft.world.phys.AABB(bin).inflate(16));
+    }
+
+    private static int tank(ServerPlayer p, net.minecraft.core.Direction side) {
+        var tank = p.serverLevel().getCapability(Capabilities.FluidHandler.BLOCK, bin.above().relative(side), side.getOpposite());
+        return tank == null ? -1 : tank.getFluidInTank(0).getAmount();
+    }
+
+    /** Collecting XP, the buffer, its overflow, and leaving as a fluid. With sophisticatedcore's fluid and pneumaticcraft's tank. */
+    private static void xpSteps() {
+        var liquid = Optional.of(ResourceLocation.parse("sophisticatedcore:xp_still"));
+        var east = net.minecraft.core.Direction.EAST;
+        onServer(5, p -> {
+            p.teleportTo(home.getX() + 0.5, home.getY(), home.getZ() + 25.5);
+            orbs(p).forEach(net.minecraft.world.entity.Entity::discard);
+            p.level().setBlockAndUpdate(bin.above(), Blocks.AIR.defaultBlockState());
+            p.level().setBlockAndUpdate(bin.above(), MagnetBlocks.ITEM_COLLECTOR.get().defaultBlockState());
+            REPORT.add("INFO clumps: " + net.neoforged.fml.ModList.get().isLoaded("clumps"));
+            check("xp: overflow is destroyed by default", XP.apply(p).settings().voids(), "off");
+            orb(p, 7);
+        });
+        onServer(30, p -> {
+            check("xp: off until switched on", orbs(p).size() == 1 && XP.apply(p).points() == 0, "points " + XP.apply(p).points());
+            // Three equal orbs stacked in one, as vanilla merges them; with Clumps all of them merge by themselves.
+            boolean clumps = net.neoforged.fml.ModList.get().isLoaded("clumps");
+            if (!clumps)
+                orbs(p).getFirst().count = 3;
+            for (int value : clumps ? new int[] {7, 7, 11} : new int[] {11})
+                orb(p, value);
+        });
+        onServer(60, p -> {
+            REPORT.add("INFO xp: 4 orbs lie as " + orbs(p).size() + " entities");
+            collector(p).setXp(XP.apply(p).settings().collecting(true));
+        });
+        onServer(30, p -> {
+            check("xp: takes what lies there, merged orbs in full", XP.apply(p).points() == 32 && orbs(p).isEmpty(),
+                    "points " + XP.apply(p).points() + ", orbs " + orbs(p).size());
+            orb(p, 100);
+            check("xp: a new orb never enters the world", XP.apply(p).points() == 132 && orbs(p).isEmpty(), "points " + XP.apply(p).points());
+            check("xp: no fluid picked, nothing to pull", XP.apply(p).available().isEmpty(), XP.apply(p).available().toString());
+
+            // 20 mB a point; a part of a point stays owed.
+            collector(p).setXp(XP.apply(p).settings().as(liquid));
+            var pipe = p.serverLevel().getCapability(Capabilities.FluidHandler.BLOCK, bin.above(), east);
+            check("xp: pipes see the picked fluid", pipe != null && pipe.getFluidInTank(0).getAmount() == 2640, String.valueOf(pipe));
+            pipe.drain(30, net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.SIMULATE);
+            check("xp: a simulated pull takes nothing", XP.apply(p).points() == 132, "points " + XP.apply(p).points());
+            int got = 0;
+            for (int i = 0; i < 8; i++)
+                got += pipe.drain(5, net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE).getAmount();
+            check("xp: 8 pulls of 5 mB cost 2 points", got == 40 && XP.apply(p).points() == 130
+                    && pipe.getFluidInTank(0).getAmount() == 2600, got + " mB, points " + XP.apply(p).points());
+            check("xp: nothing can be put in", pipe.fill(new net.neoforged.neoforge.fluids.FluidStack(
+                    BuiltInRegistries.FLUID.get(liquid.get()), 1000), net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE) == 0, "filled");
+
+            // Changing fluid with a part of a point given out must not hand that part out twice.
+            pipe.drain(5, net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE);
+            collector(p).setXp(XP.apply(p).settings().as(Optional.empty()));
+            check("xp: a started point is gone when the fluid changes", XP.apply(p).points() == 129, "points " + XP.apply(p).points());
+            collector(p).setXp(XP.apply(p).settings().as(Optional.of(ResourceLocation.withDefaultNamespace("water"))));
+            check("xp: a fluid outside the tag is refused", XP.apply(p).settings().fluid().isEmpty(), XP.apply(p).settings().toString());
+
+            collector(p).setXp(XP.apply(p).settings().as(liquid));
+            var saved = collector(p).saveCustomOnly(p.registryAccess());
+            collector(p).loadCustomOnly(saved, p.registryAccess());
+            check("xp: survives a reload", XP.apply(p).points() == 129 && XP.apply(p).settings().fluid().equals(liquid)
+                    && XP.apply(p).settings().collects(), saved.toString());
+
+            p.level().setBlockAndUpdate(bin.above().east(),
+                    BuiltInRegistries.BLOCK.get(ResourceLocation.parse("pneumaticcraft:small_tank")).defaultBlockState());
+            collector(p).setXp(XP.apply(p).settings().to(Optional.of(east), false));
+        });
+        onServer(30, p -> {
+            check("xp: pushed into the chosen side", tank(p, east) == 2580 && XP.apply(p).points() == 0,
+                    tank(p, east) + " mB, points " + XP.apply(p).points());
+
+            check("xp: a tank is not called missing", !XP.apply(p).stuck(), "stuck");
+            // ME: a fluid cell in the drive of the test network.
+            var drive = p.serverLevel().getCapability(Capabilities.ItemHandler.BLOCK, wap.below(2), null);
+            var left = drive.insertItem(1, new ItemStack(ae("fluid_storage_cell_1k")), false);
+            var stack = new ItemStack(MagnetBlocks.ITEM_COLLECTOR_ITEM.get());
+            appeng.api.features.GridLinkables.get(stack.getItem()).link(stack, GlobalPos.of(p.level().dimension(), wap));
+            collector(p).applyComponentsFromItemStack(stack);
+            check("xp: fluid cell in the drive", left.isEmpty(), left.toString());
+            collector(p).setXp(XP.apply(p).settings().to(Optional.empty(), true));
+            orb(p, 50);
+        });
+        onServer(40, p -> {
+            var point = (appeng.api.implementations.blockentities.IWirelessAccessPoint) p.level().getBlockEntity(wap);
+            long held = point.getGrid().getStorageService().getInventory().getAvailableStacks()
+                    .get(appeng.api.stacks.AEFluidKey.of(BuiltInRegistries.FLUID.get(liquid.get())));
+            check("xp: sent to the ME network", held == 1000 && XP.apply(p).points() == 0, held + " mB, points " + XP.apply(p).points());
+
+            // Almost full, as a broken one that is placed again.
+            var kept = new ItemStack(MagnetBlocks.ITEM_COLLECTOR_ITEM.get());
+            kept.set(FoxsTweaksComponents.STORED_XP.get(), Integer.MAX_VALUE - 10);
+            collector(p).applyComponentsFromItemStack(kept);
+            collector(p).setXp(XP.apply(p).settings().as(liquid).to(Optional.of(net.minecraft.core.Direction.UP), false).voiding(false));
+            check("xp: the item's points come back, and the fluid amount does not overflow", XP.apply(p).points() == Integer.MAX_VALUE - 10
+                    && XP.apply(p).available().getAmount() == Integer.MAX_VALUE, "points " + XP.apply(p).points());
+            orb(p, 25);
+        });
+        onServer(30, p -> {
+            long lies = orbs(p).stream().mapToLong(o -> dev.watdafawx.foxstweaks.magnet.CollectorXp.devWorth(o)).sum();
+            check("xp: says that nothing takes the fluid", XP.apply(p).stuck(), "not stuck");
+            check("xp: what does not fit stays, none lost", XP.apply(p).full() && lies > 0
+                    && XP.apply(p).points() + lies == Integer.MAX_VALUE + 15L, "points " + XP.apply(p).points() + " + " + lies);
+            collector(p).setXp(XP.apply(p).settings().voiding(true));
+        });
+        onServer(30, p -> {
+            check("xp: overflow is destroyed when asked", orbs(p).isEmpty() && XP.apply(p).points() == Integer.MAX_VALUE,
+                    "points " + XP.apply(p).points());
+            // Three points and a bit left out: whole points only go into the item.
+            var pipe = p.serverLevel().getCapability(Capabilities.FluidHandler.BLOCK, bin.above(), east);
+            pipe.drain(65, net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE);
+            var drops = net.minecraft.world.level.block.Block.getDrops(collector(p).getBlockState(), p.serverLevel(), bin.above(), collector(p));
+            check("xp: the broken block keeps it", drops.size() == 1 && Integer.valueOf(Integer.MAX_VALUE - 4)
+                    .equals(drops.getFirst().get(FoxsTweaksComponents.STORED_XP.get())), drops.toString());
+            collector(p).applyComponentsFromItemStack(new ItemStack(MagnetBlocks.ITEM_COLLECTOR_ITEM.get()));
+            check("xp: an empty one carries nothing", net.minecraft.world.level.block.Block.getDrops(collector(p).getBlockState(), p.serverLevel(),
+                    bin.above(), collector(p)).getFirst().get(FoxsTweaksComponents.STORED_XP.get()) == null, "component present");
+            p.level().setBlockAndUpdate(bin.above(), Blocks.AIR.defaultBlockState());
+            check("xp: no orbs from the broken block", orbs(p).isEmpty(), "orbs " + orbs(p).size());
+            p.level().setBlockAndUpdate(bin.above().east(), Blocks.AIR.defaultBlockState());
+            p.teleportTo(p.serverLevel(), bin.getX() + 0.5, bin.getY() + 1, bin.getZ() + 4.5, 180, 25);
+        });
+    }
+
     private static void magnetarSteps() {
         onServer(5, p -> {
             reset(p);
@@ -1331,6 +1469,13 @@ public final class MagnetCheck {
         layoutSteps();
         step(2, mc -> mc.setScreen(null));
         onServer(5, p -> p.teleportTo(p.serverLevel(), bin.getX() + 0.5, bin.getY() + 1, bin.getZ() + 4.5, 180, 25));
+        onServer(20, p -> {
+            var held = new ItemStack(MagnetBlocks.ITEM_COLLECTOR_ITEM.get());
+            held.set(FoxsTweaksComponents.STORED_XP.get(), 1_234_567);
+            collector(p).applyComponentsFromItemStack(held);
+            collector(p).setXp(collector(p).xp().settings().collecting(true)
+                    .as(Optional.of(ResourceLocation.parse("sophisticatedcore:xp_still"))));
+        });
         onServer(20, p -> MagnetNetwork.openMagnetBlocker(p, bin.above()));
         collectorLayoutSteps();
     }
@@ -1446,6 +1591,12 @@ public final class MagnetCheck {
                 filters(mc).devPopover();
             });
             step(4, mc -> popoverFits("collector-" + look.name() + "-area-popover"));
+            step(2, mc -> filters(mc).devXp());
+            step(4, mc -> {
+                fits("collector-" + look.name() + "-xp");
+                filters(mc).devPopover();
+            });
+            step(4, mc -> popoverFits("collector-" + look.name() + "-xp-sides"));
             for (int tab = 0; tab < 3; tab++) {
                 int t = tab;
                 String name = "collector-" + look.name() + "-" + List.of("collect", "destroy", "output").get(tab);

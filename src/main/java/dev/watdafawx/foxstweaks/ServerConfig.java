@@ -406,6 +406,13 @@ public final class ServerConfig {
             .comment("Magnet Blockers (and zones that stop everyone) also stop other mods' magnets.")
             .define("magnetBlockerStopsOtherMods", true);
 
+    public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> MAGNETAR_XP_RATES = BUILDER
+            .comment("Millibuckets per point of experience, as fluid=amount, for XP fluids that do not use the usual 20.",
+                    "Set what the fluid's own mod uses, or changing between fluids makes or loses XP.")
+            .defineListAllowEmpty("magnetarXpRates",
+                    java.util.List.of("create_enchantment_industry:experience=1", "cofh_core:experience=25"),
+                    () -> "mod:fluid=20", o -> o instanceof String s && s.matches("[a-z0-9_.-]+:[a-z0-9_./-]+=\\d{1,4}"));
+
     static { BUILDER.pop(); }
 
     static { BUILDER.push("tagPatterns"); }
@@ -637,6 +644,10 @@ public final class ServerConfig {
 
     public static boolean magnetBlocksOthers() {
         return SPEC.isLoaded() && MAGNET_BLOCKS_OTHERS.get();
+    }
+
+    public static java.util.List<? extends String> magnetarXpRates() {
+        return loaded() ? MAGNETAR_XP_RATES.get() : MAGNETAR_XP_RATES.getDefault();
     }
 
     public static int magnetBlockerMaxRange() {

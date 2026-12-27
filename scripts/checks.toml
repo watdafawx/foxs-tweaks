@@ -40,10 +40,9 @@ files = ["client/datawb/Recipe*", "client/datawb/ItemPicker*", "client/datawb/St
 
 # --- world blocks and items
 [magnetUiCheck]
-files = ["client/Magnet*", "client/FilterPanel.java", "client/SidePopover.java", "client/ItemButton.java", "client/AreaEditor.java", "client/ZoneAdjuster.java", "client/Stepper.java", "client/GhostFilters.java"]
+files = ["client/Magnet*", "client/dev/MagnetCheck.java", "client/FilterPanel.java", "client/SidePopover.java", "client/ItemButton.java", "client/AreaEditor.java", "client/ZoneAdjuster.java", "client/Stepper.java", "client/GhostFilters.java"]
 [magnetCheck]
-files = ["magnet/**", "mixin/OtherMagnetsMixin.java"]
-includes = ["magnetUiCheck"]
+files = ["magnet/**", "mixin/OtherMagnetsMixin.java", "client/dev/MagnetCheck.java"]
 [terraformCheck]
 files = ["terraform/**", "client/terraform/**", "mixin/TerraformUndoKeyMixin.java"]
 [shrinkCheck]

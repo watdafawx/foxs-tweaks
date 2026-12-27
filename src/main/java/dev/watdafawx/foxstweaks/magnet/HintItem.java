@@ -23,6 +23,10 @@ class HintItem extends BlockItem {
 
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> lines, TooltipFlag flag) {
+        int xp = stack.getOrDefault(dev.watdafawx.foxstweaks.FoxsTweaksComponents.STORED_XP.get(), 0);
+        if (xp > 0)
+            lines.add(Component.translatable("foxstweaks.magnetar.xp.stored", String.format("%,d", xp)).withStyle(ChatFormatting.GREEN));
+
         lines.add(Component.translatable(key + ".1").withStyle(ChatFormatting.GRAY));
         lines.add(Component.translatable(key + ".2").withStyle(ChatFormatting.DARK_GRAY));
     }

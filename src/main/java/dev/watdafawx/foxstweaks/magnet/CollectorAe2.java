@@ -54,6 +54,14 @@ final class CollectorAe2 {
                     AEItemKey.of(stack), stack.getCount(), IActionSource.ofMachine(host), Actionable.MODULATE);
         }
 
+        /** Millibuckets the network took. */
+        int insert(net.minecraft.world.level.material.Fluid fluid, int amount) {
+            if (grid == null)
+                return 0;
+            return (int) StorageHelper.poweredInsert(grid.getEnergyService(), grid.getStorageService().getInventory(),
+                    appeng.api.stacks.AEFluidKey.of(fluid), amount, IActionSource.ofMachine(host), Actionable.MODULATE);
+        }
+
         long held(ItemStack stack) {
             return grid == null ? 0 : grid.getStorageService().getInventory().getAvailableStacks().get(AEItemKey.of(stack));
         }
