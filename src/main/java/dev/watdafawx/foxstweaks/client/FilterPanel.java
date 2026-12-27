@@ -3,21 +3,23 @@ package dev.watdafawx.foxstweaks.client;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 
 import org.jetbrains.annotations.Nullable;
 
 import dev.watdafawx.foxstweaks.magnet.MagnetSettings;
 import dev.watdafawx.foxstweaks.magnet.Rule;
 import io.github.watdafawx.foxui.GuiKitTheme;
-import io.github.watdafawx.foxui.KitButton;
 import io.github.watdafawx.foxui.KitCollapsibleHeader;
 import io.github.watdafawx.foxui.KitEditBox;
 import io.github.watdafawx.foxui.KitIconButton;
 import io.github.watdafawx.foxui.KitSprites;
 import net.minecraft.ChatFormatting;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -69,8 +71,8 @@ public final class FilterPanel {
     private @Nullable String amount;
     private KitEditBox typed;
     private int editing = -1;
-    /** A small picture on each entry and a line in its tooltip; null for none. */
-    private @Nullable Function<Rule, ItemStack> badge;
+    /** A letter or two on each entry and a line in its tooltip; null for none. */
+    private @Nullable Function<Rule, Component> badge;
     private @Nullable Function<Rule, Component> note;
     private int x, y;
     /** Unfolded or not is kept while the game runs, for both screens. */
@@ -83,6 +85,15 @@ public final class FilterPanel {
     private String help = "foxstweaks.magnet.list_help";
     private @Nullable KitCollapsibleHeader header;
     private @Nullable KitIconButton up, down;
+    /** The end of a language key, white (only the list) or black (all but the list), null where the list is neither. */
+    private @Nullable String mode;
+    private BooleanSupplier off = () -> false;
+    /** The open entry's number, which may be half typed. */
+    private @Nullable Stepper number;
+    /** Why the last entry was refused, until when that is shown, and the entry that is in the way. */
+    private @Nullable Component refusal;
+    private long refusedUntil;
+    private int listed = -1;
     private int mouseX, mouseY;
     /** The inventory slot the cursor stack was picked up from, and the one a held mouse button picked from; -1 for none. */
     private int origin = -1, pressed = -1;
@@ -97,8 +108,21 @@ public final class FilterPanel {
         return Component.translatable("foxstweaks.filter." + key, args);
     }
 
+    /** What the header says about the list; {@code off} while it is not used at all. Lasts until it is called again. */
+    public void describe(@Nullable String mode, BooleanSupplier off) {
+        this.mode = mode;
+        this.off = off;
+    }
+
+    /** Takes a number that is still being typed. */
+    private void commit() {
+        if (number != null)
+            number.commit();
+    }
+
     /** Back to the inventory, for when the list under the panel changes. */
     public void close() {
+        commit();
         editing = -1;
         release();
     }
@@ -108,12 +132,13 @@ public final class FilterPanel {
     }
 
     /** Lasts until the next {@link #init}. */
-    public void annotate(Function<Rule, ItemStack> badge, Function<Rule, Component> note) {
+    public void annotate(Function<Rule, Component> badge, Function<Rule, Component> note) {
         this.badge = badge;
         this.note = note;
     }
 
     public void open(int index) {
+        commit();
         editing = index;
         rebuild.run();
     }
@@ -140,6 +165,7 @@ public final class FilterPanel {
         note = null;
         header = null;
         up = down = null;
+        number = null;
 
         if (editing >= rules.get().size())
             editing = -1;
@@ -204,6 +230,7 @@ public final class FilterPanel {
         typed = new KitEditBox(theme, Minecraft.getInstance().font, x, fieldY, WIDTH - 20, 16, text("add_hint"))
                 .setPlaceholder(text("add_hint"));
         typed.setMaxLength(128);
+        typed.setResponder(value -> refusedUntil = 0);
         typed.setTooltip(Tooltip.create(text("add_hint.tip")));
         screen.addRenderableWidget(typed);
         tool(x + WIDTH - 18, fieldY - 1, ItemButton.glyph("+"), "add", this::addTyped);
@@ -221,12 +248,29 @@ public final class FilterPanel {
         down.active = scroll < lastScroll();
         int room = WIDTH - tools - (arrows ? 33 : 0);
         header.setWidth(room);
-        boolean hint = rules.get().isEmpty() && Minecraft.getInstance().font.width(text("empty")) <= room - 20;
-        header.setMessage(hint ? text("empty") : text("count", rules.get().size(), MagnetSettings.MAX_ENTRIES));
+        header.setMessage(headline(room - 20));
     }
 
-    private KitButton button(int bx, int by, int w, Component label, Runnable press) {
-        return screen.addRenderableWidget(new KitButton(theme, bx, by, w, 18, label, b -> press.run()));
+    /** What the list does and how full it is, or how to fill it: as much of it as there is room for. */
+    private Component headline(int room) {
+        int size = rules.get().size();
+        Component count = text("count", size, MagnetSettings.MAX_ENTRIES);
+        List<Component> lines = new ArrayList<>();
+
+        if (size == 0 && !off.getAsBoolean())
+            lines.add(text(mode == null ? "empty" : "empty." + mode));
+
+        if (off.getAsBoolean() || mode != null) {
+            Component what = off.getAsBoolean() ? text("off").copy().withColor(theme.get().error & 0xFFFFFF) : text("mode." + mode);
+            lines.add(Component.empty().append(what).append(" ").append(count));
+            lines.add(Component.empty().append(what).append(" " + size));
+            lines.add(what);
+        } else {
+            lines.add(count);
+        }
+
+        var font = Minecraft.getInstance().font;
+        return lines.stream().filter(line -> font.width(line) <= room).findFirst().orElse(lines.getLast());
     }
 
     private ItemButton tool(int bx, int by, ItemButton.Art art, String key, Runnable press) {
@@ -256,14 +300,14 @@ public final class FilterPanel {
 
         // What it matches, with the signs its slot and the text field use.
         var one = tool(x, row, sample.isEmpty() ? ItemButton.glyph("1") : ItemButton.item(sample), "by.item",
-                () -> update(rule.matching(Rule.By.ITEM, "")));
+                () -> update(r -> r.matching(Rule.By.ITEM, "")));
         one.active = !sample.isEmpty();
         one.setSelected(rule.by() == Rule.By.ITEM);
 
         var tag = tool(x + TOOL, row, ItemButton.glyph("#"), "by.tag", () -> {
             int step = Screen.hasShiftDown() ? tags.size() - 1 : 1;
             int at = tagged ? tags.indexOf(rule.value()) : -step;
-            update(rule.matching(Rule.By.TAG, tags.get(Math.floorMod(at + step, tags.size()))));
+            update(r -> r.matching(Rule.By.TAG, tags.get(Math.floorMod(at + step, tags.size()))));
         });
         tag.active = !tags.isEmpty();
         tag.setSelected(tagged);
@@ -277,20 +321,20 @@ public final class FilterPanel {
             return tip;
         });
 
-        var whole = tool(x + 2 * TOOL, row, ItemButton.glyph("@"), "by.mod", () -> update(rule.matching(Rule.By.MOD, mod)));
+        var whole = tool(x + 2 * TOOL, row, ItemButton.glyph("@"), "by.mod", () -> update(r -> r.matching(Rule.By.MOD, mod)));
         whole.active = !mod.isEmpty();
         whole.setSelected(rule.by() == Rule.By.MOD);
         if (!mod.isEmpty())
             whole.explain(() -> text("by.mod.tip").copy().append(" @" + mod));
 
-        tool(x + 3 * TOOL, row, ItemButton.glyph("*"), "by.any", () -> update(rule.matching(Rule.By.ANY, "")))
+        tool(x + 3 * TOOL, row, ItemButton.glyph("*"), "by.any", () -> update(r -> r.matching(Rule.By.ANY, "")))
                 .setSelected(rule.by() == Rule.By.ANY);
 
         // What narrows it, apart at the right end; lit while it does.
         int right = x + WIDTH + 2 - 3 * TOOL;
         ItemButton.Art book = ItemButton.item(new ItemStack(Items.ENCHANTED_BOOK));
         tool(right, row, rule.enchanted() == Rule.Tri.NO ? book.under(ItemButton.Icon.OFF) : book, "enchanted." + rule.enchanted().ordinal(),
-                () -> update(rule.enchanted(Rule.Tri.values()[(rule.enchanted().ordinal() + 1) % 3])))
+                () -> update(r -> r.enchanted(Rule.Tri.values()[(rule.enchanted().ordinal() + 1) % 3])))
                 .explain(() -> text("enchanted.tip")).setSelected(rule.enchanted() != Rule.Tri.EITHER);
 
         ItemButton.Art pick = ItemButton.item(new ItemStack(Items.IRON_PICKAXE));
@@ -302,13 +346,14 @@ public final class FilterPanel {
                     for (int i = 0; i < DURABILITY.length; i++)
                         if (DURABILITY[i] == rule.durability())
                             at = i;
-                    update(rule.worn(DURABILITY[(at + 1) % DURABILITY.length]));
+                    int next = DURABILITY[(at + 1) % DURABILITY.length];
+                    update(r -> r.worn(next));
                 })).explain(() -> text("durability.tip")).setSelected(rule.durability() != 0);
 
         ItemStack held = carried(rule.item());
         var exact = tool(right + 2 * TOOL, row, ItemButton.item(new ItemStack(Items.COMPARATOR)),
                 rule.data().isPresent() ? "data.exact" : "data.any",
-                () -> update(rule.exact(rule.data().isPresent() ? Optional.empty() : Optional.of(held.getComponentsPatch()))));
+                () -> update(r -> r.exact(rule.data().isPresent() ? Optional.empty() : Optional.of(held.getComponentsPatch()))));
         exact.explain(() -> text("data.tip"));
         exact.active = rule.data().isPresent() || !held.isEmpty();
         exact.setSelected(rule.data().isPresent());
@@ -323,10 +368,19 @@ public final class FilterPanel {
         row += 19;
 
         if (amount != null) {
-            var less = button(x + WIDTH - 90, row, 18, Component.literal("-"), () -> count(index, -1));
-            var more = button(x + WIDTH - 18, row, 18, Component.literal("+"), () -> count(index, 1));
-            Tips.tip(less, "foxstweaks.filter." + amount);
-            Tips.tip(more, "foxstweaks.filter." + amount);
+            boolean ranks = amount.equals(PRIORITY);
+            number = new Stepper(theme, x + WIDTH - 90, row + 1, 90, ranks ? -Rule.MAX_PRIORITY : 0, ranks ? Rule.MAX_PRIORITY : Rule.MAX_AMOUNT,
+                    () -> {
+                        Rule now = index < rules.get().size() ? rules.get().get(index) : rule;
+                        return ranks ? now.priority() : now.amount();
+                    }, value -> {
+                        // A number left half typed is taken late: by then another entry may be open, or this one gone.
+                        if (editing == index && index < rules.get().size())
+                            replace(index, ranks ? rules.get().get(index).ranked(value) : rules.get().get(index).counted(value));
+                    }).shift(() -> ranks ? 10 : Math.max(1, icon(rule).getMaxStackSize()));
+            if (!ranks)
+                number.none(text(amount + ".none"));
+            screen.addRenderableWidget(Tips.tip(number, "foxstweaks.filter." + amount));
         }
     }
 
@@ -336,8 +390,10 @@ public final class FilterPanel {
         save.accept(List.copyOf(list));
     }
 
-    private void update(Rule next) {
-        replace(editing, next);
+    /** Changes the open entry as it is now: its name or number may have been typed since the buttons were made. */
+    private void update(UnaryOperator<Rule> change) {
+        commit();
+        replace(editing, change.apply(rules.get().get(editing)));
         rebuild.run();
     }
 
@@ -348,40 +404,67 @@ public final class FilterPanel {
         save.accept(List.copyOf(list));
     }
 
-    /** One click is one item, a stack with Shift. */
-    private void count(int index, int way) {
-        Rule rule = rules.get().get(index);
-        if (PRIORITY.equals(amount)) {
-            replace(index, rule.ranked(rule.priority() + way * (Screen.hasShiftDown() ? 10 : 1)));
-            return;
-        }
-
-        ItemStack sample = icon(rule);
-        replace(index, rule.counted(rule.amount() + way * (Screen.hasShiftDown() ? Math.max(1, sample.getMaxStackSize()) : 1)));
-    }
-
     private void add(Rule rule) {
         List<Rule> list = new ArrayList<>(rules.get());
 
-        if (list.size() >= MagnetSettings.MAX_ENTRIES || list.contains(rule))
+        if (list.contains(rule) || list.size() >= MagnetSettings.MAX_ENTRIES) {
+            refuse(list.contains(rule) ? "listed" : "full", list.indexOf(rule));
             return;
+        }
 
         list.add(rule);
         save.accept(List.copyOf(list));
 
         // The new entry is always in sight, however the grid is folded.
         if (editing < 0)
-            scroll = Mth.clamp((list.size() - 1) / COLS, scroll, scroll + rows - 1) == (list.size() - 1) / COLS ? scroll
-                    : Mth.clamp((list.size() - 1) / COLS - rows + 1, 0, lastScroll());
+            reveal(list.size() - 1);
+    }
+
+    private void reveal(int index) {
+        int row = index / COLS;
+        if (row < scroll || row >= scroll + rows)
+            scroll = Mth.clamp(row - rows + 1, 0, lastScroll());
     }
 
     private void addTyped() {
-        Rule rule = Rule.parse(typed.getValue());
+        if (typed.getValue().isBlank())
+            return;
 
-        if (rule != null) {
-            typed.setValue("");
-            add(rule);
+        Rule rule = Rule.parse(typed.getValue());
+        if (rule == null) {
+            refuse("invalid", -1);
+            return;
         }
+
+        // Emptied first: a new entry may open at once, and the field is gone then.
+        if (!rules.get().contains(rule) && rules.get().size() < MagnetSettings.MAX_ENTRIES)
+            typed.setValue("");
+        add(rule);
+    }
+
+    /** Says for a moment why nothing was added, and lights the entry that is there already. */
+    private void refuse(String why, int there) {
+        refusal = text("refused." + why);
+        refusedUntil = Util.getMillis() + 3000;
+        listed = there;
+        if (there >= 0 && editing < 0)
+            reveal(there);
+    }
+
+    private boolean refused() {
+        return refusal != null && Util.getMillis() < refusedUntil;
+    }
+
+    /** The reason stands at the end of the field, over whatever is typed there. */
+    private void drawRefusal(GuiGraphics g, Font font) {
+        typed.setInvalid(refused());
+        typed.setPlaceholder(refused() ? Component.empty() : text("add_hint"));
+        if (!refused())
+            return;
+
+        int right = typed.getX() + typed.getWidth() - 4, y = typed.getY(), ground = theme.get().fieldBg | 0xFF000000;
+        g.fill(right - font.width(refusal) - 4, y + 3, right + 2, y + typed.getHeight() - 1, ground);
+        g.drawString(font, refusal, right - font.width(refusal), y + 4, GuiKitTheme.ensureContrast(theme.get().error, ground, 4.5), false);
     }
 
     private static ItemStack item(String id) {
@@ -476,7 +559,7 @@ public final class FilterPanel {
             int sx = x + i % COLS * 18 + 1, sy = gridY + (i / COLS - scroll) * 18 + 1;
             Rule rule = list.get(i);
 
-            if (i == editing)
+            if (i == editing || i == listed && editing < 0 && refused())
                 g.fill(sx - 1, sy - 1, sx + 17, sy + 17, 0x8040C0FF);
 
             g.renderItem(icon(rule), sx, sy);
@@ -496,19 +579,29 @@ public final class FilterPanel {
                 g.drawString(font, rank, 0, 0, rule.priority() < 0 ? 0xFFFF7070 : 0xFFFFFFFF, true);
                 g.pose().popPose();
             }
-            if (amount != null && !amount.equals(PRIORITY) && (rule.amount() > 0 || amount.equals("amount.keep"))) {
+            if (amount != null && !amount.equals(PRIORITY) && rule.amount() > 0) {
                 String count = Integer.toString(rule.amount());
                 g.pose().translate(sx + 16, sy + 11, 0);
                 g.pose().scale(0.67F, 0.67F, 1.0F);
-                g.drawString(font, count, -font.width(count), 0, rule.amount() == 0 ? 0xFFFF7070 : 0xFFFFFFFF, true);
+                g.drawString(font, count, -font.width(count), 0, 0xFFFFFFFF, true);
             }
             if (badge != null) {
-                g.pose().translate(sx + 8, sy + 8, 0);
-                g.pose().scale(0.5F, 0.5F, 0.5F);
-                g.renderItem(badge.apply(rule), 0, 0);
+                Component letter = badge.apply(rule);
+                g.drawString(font, letter, sx + 17 - font.width(letter), sy + 9, 0xFFFFFFFF, true);
             }
             g.pose().popPose();
         }
+
+        if (editing < 0 && off.getAsBoolean()) {
+            // In front of the items: the list can be edited, but nothing uses it.
+            g.pose().pushPose();
+            g.pose().translate(0, 0, 260);
+            g.fill(x, gridY, x + WIDTH, gridY + rows * 18, theme.get().panelFill & 0xFFFFFF | 0x99000000);
+            g.pose().popPose();
+        }
+
+        if (typed != null)
+            drawRefusal(g, font);
 
         if (editing >= 0 && editing < list.size()) {
             Rule rule = list.get(editing);
@@ -517,9 +610,6 @@ public final class FilterPanel {
             if (amount != null) {
                 int line = gridY + 21 + 59 + 5;
                 GuiKitTheme.drawClippedText(g, font, text(amount), x, x + WIDTH - 93, line, theme.get().text, false);
-                Component count = amount.equals(PRIORITY) ? Component.literal(Integer.toString(rule.priority()))
-                        : rule.amount() == 0 ? text(amount + ".none") : Component.literal(Integer.toString(rule.amount()));
-                g.drawString(font, count, x + WIDTH - 45 - font.width(count) / 2, line, theme.get().text, false);
             }
         }
 
@@ -558,6 +648,8 @@ public final class FilterPanel {
                 lines.add(Component.empty().append(text(amount)).append(" " + rule.priority()));
             else if (amount != null && rule.amount() > 0)
                 lines.add(Component.empty().append(text(amount)).append(" " + rule.amount()));
+            else if ("amount.keep".equals(amount))
+                lines.add(text("amount.keep.all"));
             if (note != null)
                 lines.add(note.apply(rule));
             lines.add(text("entry_help").copy().withStyle(ChatFormatting.DARK_GRAY));
@@ -602,8 +694,9 @@ public final class FilterPanel {
             send(menuSlot(origin), 0, ClickType.PICKUP);
     }
 
-    /** Nothing stays on the cursor once the inventory is gone from the screen. */
+    /** Nothing stays on the cursor, or half typed, once the inventory is gone from the screen. */
     public void release() {
+        commit();
         pressed = -1;
         putBack();
 
@@ -617,6 +710,7 @@ public final class FilterPanel {
     }
 
     public boolean clicked(double mouseX, double mouseY, int button) {
+        commit();
         int index = entryAt(mouseX, mouseY);
         int slot = invSlotAt(mouseX, mouseY);
 
@@ -697,26 +791,12 @@ public final class FilterPanel {
         drop(Minecraft.getInstance().player.getInventory().getItem(slot));
     }
 
-    /** The wheel changes an entry's amount, a stack at a time (one with Shift); elsewhere on the list it moves the rows. */
+    /** The wheel only ever moves the rows; an entry's number is set on its own page. */
     public boolean scrolled(double mouseX, double mouseY, double scrollY) {
-        int index = entryAt(mouseX, mouseY);
-
-        if (editing < 0 && onList(mouseX, mouseY) && (amount == null || index < 0 || index >= rules.get().size())) {
-            scroll(-(int) Math.signum(scrollY));
-            return true;
-        }
-
-        if (amount == null || index < 0 || index >= rules.get().size())
+        if (!onList(mouseX, mouseY))
             return false;
 
-        Rule rule = rules.get().get(index);
-        if (amount.equals(PRIORITY)) {
-            replace(index, rule.ranked(rule.priority() + (int) Math.signum(scrollY) * (Screen.hasShiftDown() ? 10 : 1)));
-            return true;
-        }
-
-        int step = Screen.hasShiftDown() ? 1 : Math.max(1, icon(rule).getMaxStackSize());
-        replace(index, rule.counted(rule.amount() + (int) Math.signum(scrollY) * step));
+        scroll(-(int) Math.signum(scrollY));
         return true;
     }
 
@@ -775,6 +855,29 @@ public final class FilterPanel {
     public double @Nullable [] devEntry(int index) {
         int row = index / COLS - scroll;
         return row < 0 || row >= rows ? null : new double[] {x + index % COLS * 18 + 9, gridY + row * 18 + 9};
+    }
+
+    /** For client/dev/MagnetCheck: types a line and adds it, as Enter does; gives back what is left in the field. */
+    public String devType(String line) {
+        KitEditBox field = typed;
+        field.setValue(line);
+        addTyped();
+        return field.getValue();
+    }
+
+    public boolean devRefused() {
+        return refused();
+    }
+
+    /** For client/dev/MagnetCheck: a number typed into the open entry, then the entry left without Enter. */
+    public void devNumber(String digits) {
+        number.typed = digits;
+        close();
+        rebuild.run();
+    }
+
+    public String devHeadline() {
+        return header == null ? "" : header.getMessage().getString();
     }
 
     public boolean devUnfolded() {

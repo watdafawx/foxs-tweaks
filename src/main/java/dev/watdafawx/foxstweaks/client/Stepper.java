@@ -16,7 +16,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 
 /**
- * A number with - and + either side. Click: 1, Shift: 5, Ctrl: 10; the wheel does the same; clicking the number
+ * A number with - and + either side. Click: 1, Shift: 5 (or {@link #shift}), Ctrl: 10; the wheel does the same; clicking the number
  * lets it be typed.
  */
 final class Stepper extends AbstractWidget {
@@ -28,6 +28,9 @@ final class Stepper extends AbstractWidget {
     String typed;
     /** Stands in for the number, which then cannot be typed. */
     private String caption;
+    /** Written instead of 0. */
+    private Component none;
+    private IntSupplier shift = () -> 5;
 
     Stepper(Supplier<GuiKitTheme> theme, int x, int y, int width, int min, int max, IntSupplier value, IntConsumer set) {
         super(x, y, width, 16, Component.empty());
@@ -43,12 +46,23 @@ final class Stepper extends AbstractWidget {
         return this;
     }
 
+    Stepper none(Component none) {
+        this.none = none;
+        return this;
+    }
+
+    /** What a click with Shift held adds. */
+    Stepper shift(IntSupplier shift) {
+        this.shift = shift;
+        return this;
+    }
+
     boolean typing() {
         return typed != null;
     }
 
-    private static int step() {
-        return Screen.hasControlDown() ? 10 : Screen.hasShiftDown() ? 5 : 1;
+    private int step() {
+        return Screen.hasControlDown() ? 10 : Screen.hasShiftDown() ? shift.getAsInt() : 1;
     }
 
     void nudge(int by) {
@@ -133,7 +147,8 @@ final class Stepper extends AbstractWidget {
                 g.fill(cx - 1, cy - 2, cx + 1, cy + 4, ink);
         }
 
-        String shown = caption != null ? caption : typed == null ? Integer.toString(value.getAsInt())
+        String shown = caption != null ? caption : typed == null ? none != null && value.getAsInt() == 0 ? none.getString()
+                : Integer.toString(value.getAsInt())
                 : typed + (System.currentTimeMillis() / 500 % 2 == 0 ? "_" : " ");
         g.drawString(font, shown, getX() + (width - font.width(shown)) / 2, t.centredTextY(getY(), height) + 1,
                 active ? t.fieldText : t.fieldDisabledText, false);

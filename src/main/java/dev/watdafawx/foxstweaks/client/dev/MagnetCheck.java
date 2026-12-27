@@ -202,6 +202,7 @@ public final class MagnetCheck {
                     home.getZ() + 0.5, 5));
         });
         onServer(40, p -> check("pulls XP orbs", p.totalExperience == 5, "xp " + p.totalExperience));
+        instantSteps();
         onServer(5, MagnetCheck::buildNetwork);
         onServer(80, p -> {
             ItemStack magnet = MagnetHandler.findEquipped(p);
@@ -491,6 +492,162 @@ public final class MagnetCheck {
      * Other mods' magnets against a blocker: something in its field stays, something outside is still taken. Each needs
      * its mod in run-magnet/mods. The player stands at home, the field covers 3 to 9 blocks east.
      */
+    /** Server ticks timed since {@code timed} was set to 0, for the first ten of them. */
+    private static int timed = 10;
+    private static long tickStart, spent;
+    private static final long[][] TIMES = new long[4][5];
+
+    /** Instant: a drop is caught before it is in the world, and what may not be taken still enters it. */
+    private static void instantSteps() {
+        onServer(5, p -> {
+            reset(p);
+            p.giveExperiencePoints(-p.totalExperience);
+            set(p, s -> s.withFlags(s.flags().toggled(1)));
+        });
+        // Broken and killed for real, so the drops come the way they do in play.
+        onServer(5, p -> {
+            BlockPos at = home.offset(8, 0, 0);
+            var before = p.level().getBlockState(at);
+            p.level().setBlockAndUpdate(at, net.minecraft.world.level.block.Blocks.DIAMOND_BLOCK.defaultBlockState());
+            p.level().destroyBlock(at, true, p);
+            check("instant: a block's drop never enters the world", onGround(p, Items.DIAMOND_BLOCK) == 0, "ground " + onGround(p, Items.DIAMOND_BLOCK));
+            p.level().setBlockAndUpdate(at, before);
+            tickOf = p.server.getTickCount();
+        });
+        onServer(1, p -> check("instant: and is in the inventory a tick later", count(p, Items.DIAMOND_BLOCK) == 1,
+                "has " + count(p, Items.DIAMOND_BLOCK) + " after " + (p.server.getTickCount() - tickOf)));
+        onServer(5, p -> {
+            var orb = new net.minecraft.world.entity.ExperienceOrb(p.level(), home.getX() + 8.5, home.getY() + 0.5, home.getZ() + 0.5, 7);
+            orb.count = 3;
+            check("instant: an orb never enters the world", !p.level().addFreshEntity(orb), "added");
+        });
+        onServer(2, p -> check("instant: a stacked orb gives all it holds", p.totalExperience >= 21, "xp " + p.totalExperience));
+        onServer(5, p -> {
+            var golem = net.minecraft.world.entity.EntityType.IRON_GOLEM.create(p.serverLevel());
+            golem.moveTo(home.getX() + 5.5, home.getY(), home.getZ() + 0.5);
+            p.level().addFreshEntity(golem);
+            golem.hurt(p.damageSources().playerAttack(p), 1000);
+            check("instant: a mob's drops never enter the world", !golem.isAlive() && onGround(p, Items.IRON_INGOT) == 0, "ground " + onGround(p, Items.IRON_INGOT));
+        });
+        onServer(2, p -> check("instant: and are in the inventory", count(p, Items.IRON_INGOT) >= 3, "has " + count(p, Items.IRON_INGOT)));
+        onServer(5, p -> {
+            // A hand emptied by the item in use, with the drop spawned before the game writes that slot.
+            reset(p);
+            for (int i = 0; i < 35; i++)
+                p.getInventory().items.set(i == p.getInventory().selected ? 35 : i, new ItemStack(Items.BEDROCK, 64));
+            p.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+            drop(p, Items.EMERALD, 4, 5);
+            p.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new ItemStack(Items.GLASS_BOTTLE));
+        });
+        onServer(5, p -> {
+            check("instant: a drop is not lost to a hand being swapped", count(p, Items.EMERALD) + onGround(p, Items.EMERALD) == 4,
+                    "has " + count(p, Items.EMERALD) + " ground " + onGround(p, Items.EMERALD));
+            check("instant: with no room it lies in the world", onGround(p, Items.EMERALD) == 4, "ground " + onGround(p, Items.EMERALD));
+            reset(p);
+            // Room for part of a stack.
+            fill(p);
+            p.getInventory().items.set(20, new ItemStack(Items.EMERALD, 60));
+            drop(p, Items.EMERALD, 10, 5);
+        });
+        onServer(5, p -> {
+            check("instant: a part that fits is taken, the rest lies there", count(p, Items.EMERALD) == 64 && onGround(p, Items.EMERALD) == 6,
+                    "has " + count(p, Items.EMERALD) + " ground " + onGround(p, Items.EMERALD));
+            reset(p);
+            set(p, s -> s.withPickup(new MagnetSettings.Filter(false, List.of(Rule.of("minecraft:sand")))));
+        });
+        onServer(5, p -> {
+            drop(p, Items.SAND, 2, 5);
+            check("instant: a filtered drop enters the world at once", onGround(p, Items.SAND) == 2, "ground " + onGround(p, Items.SAND));
+            set(p, s -> s.withPickup(new MagnetSettings.Filter(false, List.of()))
+                    .withFlags(s.flags().toggled(8)).withVoids(List.of(Rule.of("minecraft:cobblestone").counted(5))));
+        });
+        onServer(5, p -> {
+            reset(p);
+            drop(p, Items.COBBLESTONE, 32, 5);
+            drop(p, Items.COBBLESTONE, 32, 5);
+        });
+        onServer(5, p -> {
+            check("instant: void keeps what it should", count(p, Items.COBBLESTONE) == 5 && onGround(p, Items.COBBLESTONE) == 0,
+                    "has " + count(p, Items.COBBLESTONE) + " ground " + onGround(p, Items.COBBLESTONE));
+            reset(p);
+            set(p, s -> s.withFlags(s.flags().toggled(8)).withVoids(List.of()));
+            MagnetZones.get(p.server).add(MagnetZones.Zone.of(p.getUUID(), p.level().dimension(),
+                    home.offset(4, -2, -2), home.offset(8, 3, 2), false));
+            drop(p, Items.CLAY_BALL, 1, 6);
+            check("instant: a drop in a no-go zone enters the world", onGround(p, Items.CLAY_BALL) == 1, "ground " + onGround(p, Items.CLAY_BALL));
+            var zones = MagnetZones.get(p.server);
+            zones.visibleTo(p.getUUID()).forEach(z -> zones.remove(z, p.getUUID(), false));
+            reset(p);
+            // What the spawner changes right after adding the drop still counts.
+            ItemEntity marked = new ItemEntity(p.level(), home.getX() + 5.5, home.getY() + 0.3, home.getZ() + 0.5, new ItemStack(Items.FLINT), 0, 0, 0);
+            marked.setDefaultPickUpDelay();
+            p.level().addFreshEntity(marked);
+            marked.getPersistentData().putBoolean("PreventRemoteMovement", true);
+        });
+        onServer(5, p -> {
+            check("instant: another mod's mark set after the spawn is respected", count(p, Items.FLINT) == 0 && onGround(p, Items.FLINT) == 1,
+                    "has " + count(p, Items.FLINT) + " ground " + onGround(p, Items.FLINT));
+            reset(p);
+            NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.tick.ServerTickEvent.Pre e) -> tickStart = System.nanoTime());
+            NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.tick.ServerTickEvent.Post e) -> {
+                if (timed++ < 10)
+                    spent += System.nanoTime() - tickStart;
+            });
+        });
+
+        // The two ways in turn, after a round of each that is not counted: 2000 drops with room, then with none.
+        for (int round = -1; round < 5; round++)
+            for (int way = 0; way < 4; way++)
+                bulk(round, way);
+
+        onServer(2, p -> {
+            MagnetHandler.devCatch = true;
+            double[] ms = new double[4];
+            for (int way = 0; way < 4; way++) {
+                java.util.Arrays.sort(TIMES[way]);
+                ms[way] = TIMES[way][2] / 1e6;
+                REPORT.add("INFO instant, 2000 drops, " + (way < 2 ? "room for all" : "full inventory") + ", "
+                        + (way % 2 == 0 ? "from the world" : "caught at spawn") + ": "
+                        + java.util.Arrays.stream(TIMES[way]).mapToObj(n -> String.format(java.util.Locale.ROOT, "%.1f", n / 1e6)).toList()
+                        + " ms in ten ticks");
+            }
+            check("instant: catching 2000 drops costs less than fetching them", ms[1] < ms[0], ms[1] + " against " + ms[0] + " ms");
+            check("instant: with no room it costs about the same", ms[3] < ms[2] * 1.25, ms[3] + " against " + ms[2] + " ms");
+            reset(p);
+            set(p, s -> s.withFlags(s.flags().toggled(1)));
+        });
+    }
+
+    private static int tickOf;
+
+    private static void bulk(int round, int way) {
+        onServer(20, p -> {
+            reset(p);
+            if (way >= 2)
+                fill(p);
+            MagnetHandler.devCatch = way % 2 == 1;
+        });
+        onServer(5, p -> {
+            long start = System.nanoTime();
+            // Spread over a 16 x 8 field, so that lying drops do not all merge at once.
+            for (int i = 0; i < 2000; i++) {
+                ItemEntity e = new ItemEntity(p.level(), home.getX() - 7.5 + i % 16, home.getY() + 0.3, home.getZ() - 3.5 + i / 16 % 8,
+                        new ItemStack(Items.COBBLESTONE), 0, 0, 0);
+                e.setDefaultPickUpDelay();
+                p.level().addFreshEntity(e);
+            }
+            spent = System.nanoTime() - start;
+            timed = 0;
+        });
+        onServer(20, p -> {
+            if (round >= 0)
+                TIMES[way][round] = spent;
+            if (round == 0 && way < 2)
+                check("instant: 2000 drops, all of them arrive (" + (way == 0 ? "from the world" : "caught") + ")",
+                        count(p, Items.COBBLESTONE) == 2000, "has " + count(p, Items.COBBLESTONE));
+        });
+    }
+
     private static void otherMagnetSteps() {
         onServer(5, p -> {
             reset(p);
@@ -1530,6 +1687,8 @@ public final class MagnetCheck {
                 step(4, mc -> fits("gui-" + look.name() + "-" + tab.name().toLowerCase(java.util.Locale.ROOT)));
             }
             step(2, mc -> {
+                menu(mc).show(MagnetScreen.Tab.GENERAL);
+                check(look.name() + ": the short names fit", menu(mc).devCut().isEmpty(), menu(mc).devCut().toString());
                 menu(mc).show(MagnetScreen.Tab.ZONES);
                 menu(mc).devOpenZone(0);
             });
@@ -1554,9 +1713,11 @@ public final class MagnetCheck {
             });
         }
 
+        listSteps();
         zoneSteps();
         step(2, mc -> menu(mc).show(MagnetScreen.Tab.PICKUP));
         step(2, mc -> {
+            reachLast(mc, "last entry", menu(mc).devPanel());
             double[] at = menu(mc).devPanel().devEntry(MagnetSettings.MAX_ENTRIES - 1);
             menu(mc).mouseClicked(at[0], at[1], 1);
         });
@@ -1569,6 +1730,44 @@ public final class MagnetCheck {
             MagnetNetwork.sendState(p, true, false);
         });
         step(10, mc -> menu(mc).show(MagnetScreen.Tab.PICKUP));
+    }
+
+    /** On a full list: the wheel, what is said about a refused line, the header and a typed number. */
+    private static void listSteps() {
+        step(2, mc -> menu(mc).show(MagnetScreen.Tab.AE2));
+        step(2, mc -> {
+            check("list: AE2's says that it is off", menu(mc).devPanel().devHeadline().startsWith(say("filter.off")), menu(mc).devPanel().devHeadline());
+            menu(mc).show(MagnetScreen.Tab.PICKUP);
+        });
+        step(2, mc -> {
+            var panel = menu(mc).devPanel();
+            check("list: the header names the mode", panel.devHeadline().startsWith(say("filter.mode.white")), panel.devHeadline());
+            for (int i = 0; i < 6; i++)
+                menu(mc).mouseScrolled(panel.devEntries()[0], panel.devEntries()[1], 0, 1);
+            double[] at = panel.devEntry(0);
+            check("list: the wheel over an entry moves up to the first row", at != null, "row out of sight");
+            menu(mc).mouseScrolled(panel.devEntries()[0], panel.devEntries()[1], 0, -1);
+            check("list: and down again", panel.devEntry(0) == null, "row still there");
+            check("list: a line already listed stays typed, with the reason", panel.devType("stone").equals("stone") && panel.devRefused(), "taken");
+            check("list: the listed entry comes into sight", panel.devEntry(0) != null, "out of sight");
+        });
+        step(3, mc -> shot("list-refused"));
+        step(2, mc -> {
+            var panel = menu(mc).devPanel();
+            check("list: an unknown item stays typed", panel.devType("no_such_thing").equals("no_such_thing") && panel.devRefused(), "taken");
+            check("list: a full list says so", panel.devType("#minecraft:logs").equals("#minecraft:logs") && panel.devRefused(), "taken");
+        });
+        onServer(5, p -> check("list: neither wheel nor refused lines changed it", MagnetHandler.findEquipped(p)
+                .get(FoxsTweaksComponents.MAGNET.get()).pickup().rules().equals(full()), "list differs"));
+        step(2, mc -> menu(mc).devEditRule(0));
+        step(2, mc -> {
+            menu(mc).devPanel().devNumber("77");
+            menu(mc).devEditRule(0);
+        });
+        step(4, mc -> shot("list-number"));
+        onServer(5, p -> check("list: a typed number is kept when the page is left", MagnetHandler.findEquipped(p)
+                .get(FoxsTweaksComponents.MAGNET.get()).pickup().rules().getFirst().amount() == 77, "amount differs"));
+        step(2, mc -> menu(mc).devPanel().devNumber("0"));
     }
 
     private static MagnetSettings.Filter filter;
@@ -1596,7 +1795,12 @@ public final class MagnetCheck {
                 fits("collector-" + look.name() + "-xp");
                 filters(mc).devPopover();
             });
-            step(4, mc -> popoverFits("collector-" + look.name() + "-xp-sides"));
+            step(4, mc -> {
+                popoverFits("collector-" + look.name() + "-xp-sides");
+                var open = dev.watdafawx.foxstweaks.client.kit.FoxKit.POPOVERS.open(mc.screen).childWidgets().stream()
+                        .filter(w -> w.active && w.getMessage().getString().contains(": ")).map(w -> w.getMessage().getString()).toList();
+                check("collector-" + look.name() + ": no chest is offered as a tank", open.isEmpty(), open.toString());
+            });
             for (int tab = 0; tab < 3; tab++) {
                 int t = tab;
                 String name = "collector-" + look.name() + "-" + List.of("collect", "destroy", "output").get(tab);
@@ -1626,7 +1830,17 @@ public final class MagnetCheck {
         }
 
         look(LOOKS.getFirst());
-        onServer(5, p -> collector(p).setFilters(filter, voids, true, routing));
+        onServer(5, p -> {
+            collector(p).setFilters(filter, voids, true, routing);
+            var brim = new ItemStack(MagnetBlocks.ITEM_COLLECTOR_ITEM.get());
+            brim.set(FoxsTweaksComponents.STORED_XP.get(), Integer.MAX_VALUE);
+            collector(p).applyComponentsFromItemStack(brim);
+        });
+        step(2, mc -> filters(mc).devXp());
+        step(20, mc -> {
+            shot("collector-xp-full");
+            check("magnetar: a full buffer says that XP is destroyed, tank or not", filters(mc).devXpState.equals("voiding"), filters(mc).devXpState);
+        });
         areaSteps();
     }
 

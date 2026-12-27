@@ -1,5 +1,6 @@
 package dev.watdafawx.foxstweaks.magnet;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -9,6 +10,8 @@ import dev.watdafawx.foxstweaks.FoxsTweaks;
 import dev.watdafawx.foxstweaks.FoxsTweaksComponents;
 import dev.watdafawx.foxstweaks.ServerConfig;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -25,10 +28,13 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.common.util.TriState;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 /**
  * Server side of the magnet: pulls items in (tick) and decides where each picked-up stack goes (void, ME network,
@@ -41,6 +47,24 @@ public final class MagnetHandler {
     private static final int WORKING_HOLD = 20;
     /** Per player: the HUD state the client has, and until when it counts as working. */
     private static final Map<UUID, Integer> SENT = new HashMap<>(), WORKING_UNTIL = new HashMap<>();
+
+    /** A block or mob drop's delay; {@link ItemEntity#setDefaultPickUpDelay()}. */
+    private static final int DROP_DELAY = 10;
+    /** Players whose Instant magnet worked in their last tick, so a new drop needs no Curios lookup. */
+    private static final Map<UUID, Active> INSTANT = new HashMap<>();
+    /** Drops and orbs caught before they entered the world, handed over when the tick ends. */
+    private static final List<Caught> CAUGHT = new ArrayList<>();
+    private static boolean handing;
+    /** The magnet whose drops are being handed over; spares the pickup event a lookup per drop. */
+    private static Active current;
+    /** For client/dev/MagnetCheck, which times Instant with and without this. */
+    public static boolean devCatch = true;
+
+    private record Active(ServerPlayer player, ItemStack magnet, MagnetSettings settings, AABB box) {
+    }
+
+    private record Caught(UUID player, ServerLevel level, Entity entity) {
+    }
 
     private MagnetHandler() {
     }
@@ -106,6 +130,7 @@ public final class MagnetHandler {
 
     /** What the HUD icon should show after this tick. */
     private static int tick(ServerPlayer player) {
+        INSTANT.remove(player.getUUID());
         ItemStack magnet = findEquipped(player);
 
         if (magnet.isEmpty() || !player.isAlive() || player.isSpectator())
@@ -127,6 +152,9 @@ public final class MagnetHandler {
         AABB box = player.getBoundingBox().inflate(Math.min(s.range(), ServerConfig.magnetMaxRange()));
         boolean instant = s.flags().instant() && ServerConfig.magnetAllowInstant();
         boolean noDelay = s.flags().noDelay() && ServerConfig.magnetAllowInstant();
+
+        if (instant)
+            INSTANT.put(player.getUUID(), new Active(player, magnet, s, box));
 
         List<ItemEntity> items = player.level().getEntitiesOfClass(ItemEntity.class, box, item -> wanted(player, s, item)
                 && !zones.blocked(item.level(), item.position(), player.getUUID()));
@@ -160,8 +188,7 @@ public final class MagnetHandler {
         for (ExperienceOrb orb : player.level().getEntitiesOfClass(ExperienceOrb.class, box,
                 orb -> orb.isAlive() && !zones.blocked(orb.level(), orb.position(), player.getUUID()))) {
             if (instant) {
-                player.takeXpDelay = 0;
-                orb.playerTouch(player);
+                absorb(player, orb);
                 pulled |= !orb.isAlive();
             }
 
@@ -172,6 +199,122 @@ public final class MagnetHandler {
         }
 
         return pulled ? MagnetNetwork.HUD_WORKING : MagnetNetwork.HUD_ON;
+    }
+
+    /** Vanilla hands out a stacked orb one part per touch. */
+    private static void absorb(ServerPlayer player, ExperienceOrb orb) {
+        for (int before = orb.count + 1; orb.isAlive() && orb.count < before;) {
+            before = orb.count;
+            player.takeXpDelay = 0;
+            orb.playerTouch(player);
+        }
+    }
+
+    /**
+     * Catches a new drop or orb for the nearest Instant magnet, before it enters the world. Called by the Magnetar's join
+     * handler, which has the first say. It is only set aside here: whoever spawns it may be in the middle of using up the
+     * item in the player's hand, and a drop put into that slot now would be overwritten.
+     */
+    static void onSpawn(EntityJoinLevelEvent event, ServerLevel level) {
+        if (INSTANT.isEmpty() || handing || !devCatch)
+            return;
+
+        Entity entity = event.getEntity();
+
+        // Only what blocks and mobs drop. A throw, or a delay another mod chose, is left to the tick.
+        if (entity instanceof ItemEntity item && (item.pickupDelay != DROP_DELAY || item.thrower != null))
+            return;
+
+        Active nearest = null;
+        for (Active a : INSTANT.values())
+            if (a.player().level() == level && a.box().contains(entity.position()) && takes(a, entity)
+                    && (nearest == null || entity.distanceToSqr(a.player()) < entity.distanceToSqr(nearest.player())))
+                nearest = a;
+
+        if (nearest == null)
+            return;
+
+        CAUGHT.add(new Caught(nearest.player().getUUID(), level, entity));
+        event.setCanceled(true);
+    }
+
+    private static boolean takes(Active a, Entity entity) {
+        ServerPlayer player = a.player();
+
+        if (!entity.isAlive() || MagnetZones.get(player.server).blocked(entity.level(), entity.position(), player.getUUID()))
+            return false;
+
+        return entity instanceof ItemEntity item
+                ? wanted(player, a.settings(), item) && canTake(player, a.magnet(), a.settings(), item.getItem())
+                : a.settings().flags().xp();
+    }
+
+    @SubscribeEvent
+    public static void onServerTick(ServerTickEvent.Post event) {
+        handOver(event.getServer());
+    }
+
+    // Before the last save: what is still set aside is in no world yet.
+    @SubscribeEvent
+    public static void onStopping(ServerStoppingEvent event) {
+        INSTANT.clear();
+        handOver(event.getServer());
+    }
+
+    private static void handOver(MinecraftServer server) {
+        if (CAUGHT.isEmpty())
+            return;
+
+        List<Caught> caught = List.copyOf(CAUGHT);
+        CAUGHT.clear();
+        Map<UUID, Integer> got = new HashMap<>();
+
+        for (Caught c : caught) {
+            Active a = INSTANT.get(c.player());
+
+            // Looked at again: the spawner may have changed it since, and the drops before it may have filled the inventory.
+            if (a != null && a.player().level() == c.level() && !a.player().hasDisconnected() && a.player().isAlive()
+                    && !(c.entity() instanceof ItemEntity item && item.thrower != null) && takes(a, c.entity())) {
+                current = a;
+                try {
+                    if (c.entity() instanceof ItemEntity item) {
+                        int count = item.getItem().getCount();
+                        item.setNoPickUpDelay();
+                        item.playerTouch(a.player());
+                        if (!item.isAlive() || item.getItem().getCount() < count)
+                            got.merge(c.player(), 1, (x, y) -> x | y);
+                    } else if (c.entity() instanceof ExperienceOrb orb) {
+                        absorb(a.player(), orb);
+                        if (!orb.isAlive())
+                            got.merge(c.player(), 2, (x, y) -> x | y);
+                    }
+                } finally {
+                    current = null;
+                }
+            }
+
+            if (c.entity().isAlive()) {
+                handing = true;
+                try {
+                    c.level().addFreshEntity(c.entity());
+                } finally {
+                    handing = false;
+                }
+            }
+        }
+
+        got.forEach((id, what) -> {
+            ServerPlayer player = INSTANT.get(id).player();
+            WORKING_UNTIL.put(id, server.getTickCount() + WORKING_HOLD);
+            // Clients play the pickup sound for an item they know. These they never saw, so once for the lot.
+            var random = player.getRandom();
+            if ((what & 1) != 0)
+                player.level().playSound(null, player.getX(), player.getY(), player.getZ(), SoundEvents.ITEM_PICKUP, SoundSource.PLAYERS,
+                        0.2F, (random.nextFloat() - random.nextFloat()) * 1.4F + 2.0F);
+            if ((what & 2) != 0)
+                player.level().playSound(null, player.getX(), player.getY(), player.getZ(), SoundEvents.EXPERIENCE_ORB_PICKUP, SoundSource.PLAYERS,
+                        0.1F, (random.nextFloat() - random.nextFloat()) * 0.35F + 0.9F);
+        });
     }
 
     /** Sends the HUD state when it changes. "Working" is held for a moment so it does not flicker between drops. */
@@ -194,6 +337,7 @@ public final class MagnetHandler {
     public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
         SENT.remove(event.getEntity().getUUID());
         WORKING_UNTIL.remove(event.getEntity().getUUID());
+        INSTANT.remove(event.getEntity().getUUID());
     }
 
     private static boolean wanted(ServerPlayer player, MagnetSettings s, ItemEntity item) {
@@ -273,9 +417,10 @@ public final class MagnetHandler {
         if (item.hasPickUpDelay() || item.target != null && !item.target.equals(player.getUUID()))
             return;
 
-        ItemStack magnet = findEquipped(player);
+        boolean known = current != null && current.player() == player;
+        ItemStack magnet = known ? current.magnet() : findEquipped(player);
 
-        if (!working(player, magnet)
+        if (!known && !working(player, magnet)
                 || MagnetZones.get(player.server).blocked(item.level(), item.position(), player.getUUID()))
             return;
 

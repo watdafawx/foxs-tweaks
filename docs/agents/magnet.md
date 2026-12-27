@@ -15,6 +15,12 @@ rules every change follows. Read that first.
   skips any stack with a component patch.
 - **Pickup delay:** instant zeroes it on drops with no thrower; the `noDelay` flag (bit 10) zeroes it on anything
   wanted, throws included, with or without instant. Both are gated by `magnetAllowInstant`; 32767 is never touched.
+- **Instant catches drops at spawn** (`MagnetHandler.onSpawn`, called from the Magnetar's `Drops.onJoin`, which goes first): a drop with
+  the default delay of 10 and no thrower, or an orb, is cancelled out of `EntityJoinLevelEvent`, kept in `CAUGHT` and handed over at
+  `ServerTickEvent.Post`; what is left over is added to the world then. **Never put it in the inventory inside the join event:** the
+  spawner may be using up the item in the player's hand, the drop lands in that empty slot and the game writes over it. `INSTANT`
+  holds the magnets that worked in their player's last tick, so a drop costs no Curios lookup. `current` does the same for the pickup
+  event. `MagnetHandler.devCatch = false` gives the old way, for the timing in `MagnetCheck#instantSteps`.
 - **Skipped items:** `PreventRemoteMovement` data, pickup delay 32767, another player's target, own throws (optional).
 - **AE2** (`MagnetAe2`, only behind `isLoaded("ae2")`): the magnet registers with `GridLinkables` (links in a Wireless Access
   Point); unlinked, it uses a linked wireless terminal from the inventory or Curios (rescanned every 40 ticks). The resolved
@@ -125,9 +131,15 @@ places the window. Its top is the same for all tabs (`MagnetScreen.place`), so t
 - **Areas are shaped in the world** (`ZoneAdjuster`, for zones and the Magnetar): look at a side, scroll. A zone map and the Magnetar's
   drawings from above and from the side were dropped: a diagram says less than the box itself. Only the old blocker still has them.
 - **Filter grid:** one row of nine, unfolded to all `MAX_ENTRIES` by its header (`FilterPanel.unfolded`, kept while the game runs). Rows that do
-  not fit are reached with the arrows in the header or the wheel (on an entry with an amount the wheel changes the amount). If fewer than
+  not fit are reached with the arrows in the header or the wheel, which only ever scrolls. If fewer than
   `FEW_ROWS` rows fit above the inventory, the unfolded grid takes the inventory's place. The pattern is Logistics Networks'
   `FilterScreen`: 176 px, nine a row, the window grows by whole rows, an entry's settings are a page with a back button.
+- **Header** (`FilterPanel.headline`): Include, Exclude or Off and the count; an Off list is drawn faded. A line that cannot be added stays in
+  the field with the reason (`refuse`). On a Destroy or Void list no number means all of it, so no 0 is drawn.
+- **Amount and priority** are `Stepper`s on the entry's page: typed or stepped. Leaving the page commits what was typed (`commit`).
+- **Output tab:** its own row says where everything else goes, and entries carry their side's letter.
+- **XP side:** `SidePopover` greys out a block that does not take the fluid (`takesFluid`), items-only chests included.
+- **Not usable** buttons are drawn under a veil by `ItemButton`; vanilla's own disabled look did not show on the light theme.
 - **Open entry:** replaces the tab's switches, the field and the inventory; only the Output tab keeps its side button, on the line of the list's header.
 - **Inventory:** `slotX`/`slotY` are the only place that knows where an inventory index is drawn (hotbar 4 px apart).
 - **Text** drawn by hand goes through `drawClippedText`, labels must fit their button: `MagnetCheck#fits` fails on a cut label, an

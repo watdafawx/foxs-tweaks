@@ -123,8 +123,13 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
         // its own, without the tab's switches.
         boolean entry = listTab() && panel.editing() >= 0;
         panel.tools(tab == Tab.PICKUP ? 1 : tab == Tab.AE2 ? 3 : 2);
+        switch (tab) {
+            case PICKUP -> panel.describe(settings.pickup().whitelist() ? "white" : "black", () -> false);
+            case AE2 -> panel.describe(settings.ae().whitelist() ? "white" : "black", () -> !settings.flags().get(6));
+            default -> panel.describe(null, () -> tab == Tab.VOID && !settings.flags().get(8));
+        }
         int body = switch (tab) {
-            case GENERAL -> 62;
+            case GENERAL -> 123;
             case ZONES -> zone != null ? 100 : ZONE_LIST + Mth.clamp(zones.size(), 1, ZONE_ROWS) * ZONE_H;
             case PICKUP -> plan(() -> settings.pickup().rules(),
                     r -> settings.withPickup(new MagnetSettings.Filter(settings.pickup().whitelist(), r)),
@@ -159,7 +164,7 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
                 case PICKUP -> mode(x, y, "pickup", settings.pickup(), f -> settings.withPickup(f));
                 case AE2 -> {
                     mode(x, y, "ae", settings.ae(), f -> settings.withAe(f));
-                    aeSwitch = flag(x + FilterPanel.TOOL, y, 6, "ae_on", ItemButton.item(aeIcon()).under(this::drawLink));
+                    aeSwitch = flag(x + FilterPanel.TOOL, y, 6, "ae_on", ItemButton.item(aeIcon()));
                     aeSwitch.explain(() -> Component.empty().append(Component.translatable("foxstweaks.magnet.ae_on.tip")).append("\n")
                             .append(Component.translatable("foxstweaks.magnet.ae.status" + ae).withStyle(LINK_TEXT[ae])).append(". ")
                             .append(Component.translatable("foxstweaks.magnet.ae.status" + ae + ".tip")));
@@ -221,13 +226,12 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
         return new ItemStack(cell == Items.AIR ? Items.ENDER_CHEST : cell);
     }
 
-    /** The network's state as a dot in the corner of the AE2 switch: none, not linked, out of range, in range. */
-    private static final int[] LINK = {0xFF8A8A8A, 0xFFFF5555, 0xFFFFAA00, 0xFF55FF55};
     private static final ChatFormatting[] LINK_TEXT = {ChatFormatting.GRAY, ChatFormatting.RED, ChatFormatting.GOLD, ChatFormatting.GREEN};
 
-    private void drawLink(GuiGraphics g, int x, int y, int color) {
-        g.fill(x - 1, y + 8, x + 4, y + 13, 0xFF1E1E28);
-        g.fill(x, y + 9, x + 3, y + 12, LINK[ae]);
+    /** The network's state in a word or two, at the right end of the title. */
+    private Component link() {
+        int color = ae == 0 ? theme.muted : ae == 1 ? theme.error : ae == 2 ? theme.accentGold : theme.accentGreen;
+        return Component.translatable("foxstweaks.magnet.ae.short" + ae).withColor(color & 0xFFFFFF);
     }
 
     private ItemButton flag(int x, int y, int bit, String key, ItemButton.Art art) {
@@ -249,20 +253,31 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
                 key + (white ? ".white" : ".black"), flip);
     }
 
-    private void initGeneral(int x, int y) {
-        flag(x, y, 0, "enabled", ItemButton.item(new ItemStack(FoxsTweaksItems.ITEM_MAGNET.get())));
-        String[] keys = {"instant", "no_delay", "follow", "xp", "sneak", "own"};
-        int[] bits = {1, 10, 2, 3, 4, 5};
-        Item[] art = {Items.ENDER_PEARL, Items.CLOCK, Items.CHEST, Items.EXPERIENCE_BOTTLE, Items.LEATHER_BOOTS, Items.DROPPER};
-        for (int i = 0; i < keys.length; i++)
-            flag(x + 22 + i * FilterPanel.TOOL, y, bits[i], keys[i], ItemButton.item(new ItemStack(art[i])));
-        addRenderableWidget(new ItemButton(this::theme, x + 144, y, ItemButton.Icon.HUD, "foxstweaks.magnet.hud.edit",
-                () -> minecraft.setScreen(new MagnetHudScreen(this))));
+    /** The place of the n-th switch: two columns, each a picture and a short name. */
+    private static int column(int x, int n) {
+        return x + n % 2 * SWITCH_W;
+    }
 
-        Tips.tip(addRenderableWidget(new KitSlider(this::theme, x, y + 21, FilterPanel.WIDTH, 18,
+    private static final int SWITCH_W = FilterPanel.WIDTH / 2, SWITCH_H = 20;
+
+    private void initGeneral(int x, int y) {
+        String[] keys = {"enabled", "instant", "no_delay", "follow", "xp", "sneak", "own"};
+        int[] bits = {0, 1, 10, 2, 3, 4, 5};
+        Item[] art = {FoxsTweaksItems.ITEM_MAGNET.get(), Items.ENDER_PEARL, Items.CLOCK, Items.CHEST, Items.EXPERIENCE_BOTTLE, Items.LEATHER_BOOTS, Items.DROPPER};
+        for (int i = 0; i < keys.length; i++)
+            wide(flag(column(x, i), y + i / 2 * SWITCH_H, bits[i], keys[i], ItemButton.item(new ItemStack(art[i]))), keys[i]);
+        wide(addRenderableWidget(new ItemButton(this::theme, column(x, keys.length), y + keys.length / 2 * SWITCH_H, ItemButton.Icon.HUD,
+                "foxstweaks.magnet.hud.edit", () -> minecraft.setScreen(new MagnetHudScreen(this)))), "hud");
+
+        Tips.tip(addRenderableWidget(new KitSlider(this::theme, x, y + 82, FilterPanel.WIDTH, 18,
                 Component.translatable("foxstweaks.magnet.range").getString(), 1, maxRange,
                 Math.min(settings.range(), maxRange), "", 0xFF56B4E9, v -> change(settings.withRange(v)))), "foxstweaks.magnet.range");
-        textY = y + 43;
+        textY = y + 104;
+    }
+
+    private static void wide(ItemButton button, String key) {
+        button.setWidth(SWITCH_W);
+        button.label(Component.translatable("foxstweaks.magnet.short." + key));
     }
 
     private int plan(Supplier<List<Rule>> rules, Function<List<Rule>, MagnetSettings> apply, String amount) {
@@ -427,8 +442,13 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
             g.fill(0, 0, width, height, 0x68000000);
         theme.drawPanel(g, left, top, W, h);
         // The buttons are pictures, so the title names the one under the mouse, else the open tab.
-        GuiKitTheme.drawClippedText(g, font, Component.empty().append(title).append(": ").append(ItemButton.titled(this, name(tab))), left + MARGIN + 1,
-                left + W - MARGIN - 20, top + 8, theme.text, false);
+        Component line = Component.empty().append(title).append(": ").append(ItemButton.titled(this, name(tab)));
+        int from = left + MARGIN + 1, to = left + W - MARGIN - 20;
+        GuiKitTheme.drawClippedText(g, font, line, from, to, top + 8, theme.text, false);
+
+        // Gives way to the longer name of a button.
+        if (tab == Tab.AE2 && from + font.width(line) + 6 + font.width(link()) <= to)
+            g.drawString(font, link(), to - font.width(link()), top + 8, theme.text, false);
 
         if (listTab()) {
             panel.drawSlots(g);
@@ -445,7 +465,13 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
         int x = left + MARGIN;
 
         if (tab == Tab.GENERAL) {
-            g.drawWordWrap(font, Component.translatable("foxstweaks.magnet.tooltip.use"), x, textY, FilterPanel.WIDTH, theme.muted);
+            // The first only works with the magnet in the hand, so the second says whether there is a key.
+            boolean none = FoxsTweaksKeys.MAGNET.isUnbound();
+            int right = x + FilterPanel.WIDTH;
+            GuiKitTheme.drawClippedText(g, font, Component.translatable("foxstweaks.magnet.use.hand"), x, right, textY, theme.muted, false);
+            GuiKitTheme.drawClippedText(g, font, none ? Component.translatable("foxstweaks.magnet.use.no_key")
+                    : Component.translatable("foxstweaks.magnet.use.key", FoxsTweaksKeys.MAGNET.getTranslatedKeyMessage()), x, right, textY + 10,
+                    none ? theme.error : theme.muted, false);
         } else if (tab == Tab.ZONES) {
             renderZones(g, x, mouseX, mouseY);
         } else {
@@ -460,7 +486,8 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
     }
 
     private static Component title(MagnetZones.Zone z) {
-        return z.name().isBlank() ? Component.translatable("foxstweaks.magnet.zone.unnamed", z.size()) : Component.literal(z.name());
+        return z.name().isBlank() ? Component.translatable("foxstweaks.magnet.zone.unnamed",
+                Math.floorDiv(z.min().getX() + z.max().getX(), 2), Math.floorDiv(z.min().getZ() + z.max().getZ(), 2)) : Component.literal(z.name());
     }
 
     /** How to get there: inside, or how far and which way from where the player looks; the dimension if it is another. */
@@ -546,7 +573,7 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
 
     private static Component corners(MagnetZones.Zone z) {
         return Component.literal(z.min().getX() + " " + z.min().getY() + " " + z.min().getZ() + " \u2192 "
-                + z.max().getX() + " " + z.max().getY() + " " + z.max().getZ());
+                + z.max().getX() + " " + z.max().getY() + " " + z.max().getZ() + " (" + z.size() + ")");
     }
 
     private static Component where(MagnetZones.Zone z) {
@@ -649,6 +676,12 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
 
     public void devClickInventory(int slot) {
         panel.clickInventory(slot);
+    }
+
+    /** The short names in the General tab that are wider than their place. */
+    public List<String> devCut() {
+        return children().stream().filter(c -> c instanceof ItemButton b && b.devLabelCut())
+                .map(c -> ((ItemButton) c).getMessage().getString()).toList();
     }
 
     public MagnetZones.Zone devPicked() {

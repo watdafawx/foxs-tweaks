@@ -8,6 +8,16 @@
 - Magnetar: when the XP buffer is full, more orbs are destroyed, or stay on the ground if you switch off Destroy overflow. Breaking the
   block keeps the XP in the item.
 - XP collecting is off until you switch it on, also on Magnetars you already placed.
+- Item Magnet: Instant takes what blocks and mobs drop, and their XP, before it appears in the world, like the Magnetar does. Filters,
+  no-go zones and Void still apply, and what does not fit lands on the ground.
+- Item Magnet: the General tab writes a short name next to every switch, and says which key toggles the magnet or that none is set.
+- Item Magnet and Magnetar lists: the wheel only scrolls, it no longer changes an entry's amount or priority. Those are now typed or
+  stepped on the entry's own page. The header says Include, Exclude or Off, an entry that is refused says why, and the red 0 on
+  Destroy and Void lists is gone: no number means all of it is deleted.
+- Item Magnet: the AE2 tab writes the link status next to its title.
+- Magnetar: the Output tab says where everything else goes, and each entry shows the letter of its side.
+- Zones without a name show their position. Size presets read S, M and L. Disabled buttons look disabled in the light theme.
+- Fixed: a name typed into a list entry was lost when you then changed how the entry matches.
 
 ## 1.170.0
 

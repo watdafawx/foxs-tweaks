@@ -45,7 +45,7 @@ class ItemButton extends KitButton {
 
     /** The columns of filter_icons.png, which tools/filter-icons/make.py draws. */
     enum Icon implements Art {
-        WHITELIST, BLACKLIST, HUD, OVERFLOW, AROUND, OUTLINES, TRASH, SHAPE, OUT, OUT_BROKEN, OFF;
+        WHITELIST, BLACKLIST, HUD, OVERFLOW, AROUND, OUTLINES, TRASH, SHAPE, OUT, OUT_BROKEN, OFF, GROUND;
 
         @Override
         public void draw(GuiGraphics g, int x, int y, int color) {
@@ -99,6 +99,8 @@ class ItemButton extends KitButton {
     private final Art art;
     private @Nullable BooleanSupplier on, lit;
     private @Nullable Supplier<Component> tip;
+    /** A short name beside the picture; the whole width is the button then. */
+    private @Nullable Component label;
 
     ItemButton(Supplier<GuiKitTheme> theme, int x, int y, int w, Art art, Component name, Runnable press) {
         super(theme, x, y, w, SIZE, name, b -> press.run());
@@ -133,6 +135,17 @@ class ItemButton extends KitButton {
         return this;
     }
 
+    /** Writes a short name to the right of the picture, up to the button's width. */
+    ItemButton label(Component label) {
+        this.label = label;
+        return this;
+    }
+
+    /** For client/dev/MagnetCheck: whether the short name does not fit. */
+    boolean devLabelCut() {
+        return label != null && Minecraft.getInstance().font.width(label) > width - SIZE - 2;
+    }
+
     /** Writes the tooltip anew: name, on or off, explanation. */
     void refresh() {
         MutableComponent text = Component.empty().append(getMessage());
@@ -156,7 +169,22 @@ class ItemButton extends KitButton {
             setSelected(on.getAsBoolean());
         else if (lit != null)
             setSelected(lit.getAsBoolean());
+        // Only the key is drawn as a button, the name beside it belongs to it all the same.
+        int whole = width;
+        width = label == null ? whole : SIZE;
         super.renderWidget(g, mouseX, mouseY, partialTick);
+        if (!active) {
+            // The kit's disabled key is as bright as the window, and the picture on it would stay in full colour.
+            g.pose().pushPose();
+            g.pose().translate(0, 0, 250);
+            g.fill(getX(), getY(), getX() + width, getY() + height, theme().dark ? 0xA0202028 : 0x90606478);
+            g.pose().popPose();
+        }
+        width = whole;
+
+        if (label != null)
+            GuiKitTheme.drawClippedText(g, Minecraft.getInstance().font, label, getX() + SIZE + 2, getX() + width, getY() + 5,
+                    on == null || on.getAsBoolean() ? theme().text : theme().muted, false);
     }
 
     @Override

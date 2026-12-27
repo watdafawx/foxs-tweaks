@@ -219,18 +219,18 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
         });
 
         for (MagnetBlocker.Shape shape : MagnetBlocker.Shape.values())
-            inPopover(shape.ordinal(), 0, shapeName(shape), "shape." + shapeName(shape), () -> area.settings.shaped(shape))
+            inPopover(shape.ordinal(), 0, ItemButton.mono(shapeName(shape)), "shape." + shapeName(shape), () -> area.settings.shaped(shape))
                     .litWhile(() -> area.settings.shape() == shape);
 
         for (int i = 0; i < AreaEditor.SIZES.length; i++) {
             Vec3i size = AreaEditor.SIZES[i];
-            inPopover(i, 1, AreaEditor.SIZE_NAMES[i], "preset." + AreaEditor.SIZE_NAMES[i], () -> area.sized(size))
+            inPopover(i, 1, ItemButton.glyph(AreaEditor.SIZE_NAMES[i].substring(0, 1).toUpperCase(Locale.ROOT)), "preset." + AreaEditor.SIZE_NAMES[i], () -> area.sized(size))
                     .litWhile(() -> area.sized(size).equals(area.settings));
         }
 
-        inPopover(0, 2, "square", "preset.square", area::square);
-        inPopover(1, 2, "centre", "preset.centre", area::centred);
-        inPopover(2, 2, "floor", "preset.above", area::onFloor);
+        inPopover(0, 2, ItemButton.mono("square"), "preset.square", area::square);
+        inPopover(1, 2, ItemButton.mono("centre"), "preset.centre", area::centred);
+        inPopover(2, 2, ItemButton.mono("floor"), "preset.above", area::onFloor);
 
         var own = new ItemButton(this::theme, 0, 0, ItemButton.item(new ItemStack(FoxsTweaksItems.ITEM_MAGNET.get())),
                 "foxstweaks.magnetar.own", () -> area.change(area.settings.switches(area.settings.enabled(), area.settings.redstone(),
@@ -241,9 +241,9 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
         popover.attach(FoxKit.POPOVERS, this);
     }
 
-    private ItemButton inPopover(int column, int row, String icon, String key, Supplier<MagnetBlocker> next) {
+    private ItemButton inPopover(int column, int row, ItemButton.Art icon, String key, Supplier<MagnetBlocker> next) {
         String name = text(key);
-        return popover.add(new ItemButton(this::theme, 0, 0, ItemButton.SIZE, ItemButton.mono(icon), Component.translatable(name),
+        return popover.add(new ItemButton(this::theme, 0, 0, ItemButton.SIZE, icon, Component.translatable(name),
                 () -> area.change(next.get())), 46 + column * 20, row * 20).explain(() -> Component.translatable(name + ".tip"));
     }
 
@@ -347,9 +347,9 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
                     this::toMe, () -> choose(null));
             // What the network refuses, the same for every entry; nothing to choose while nothing is sent there.
             if (toMe() || routing.me() || routing.rules().stream().anyMatch(Rule::me))
-                sides.extra(2, () -> routing.fallback() ? neighbour(mounted()) : new ItemStack(Items.GRASS_BLOCK), meLabel("full"),
-                    () -> Component.empty().append(meLabel(routing.fallback() ? "mount" : "ground")).append("\n")
-                            .append(meLabel("refusal").copy().withStyle(ChatFormatting.GRAY)), () -> false, () -> {
+                sides.lowest(meLabel("full.short"), () -> routing.fallback() ? neighbour(mounted()) : ItemStack.EMPTY, ItemButton.Icon.GROUND,
+                    meLabel("full"), () -> Component.empty().append(meLabel(routing.fallback() ? "mount" : "ground")).append("\n")
+                            .append(meLabel("refusal").copy().withStyle(ChatFormatting.GRAY)), () -> {
                                 routing = new Routing(routing.rules(), routing.rest(), routing.me(), !routing.fallback(), routing.automatic());
                                 save();
                             });
@@ -357,7 +357,7 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
 
         popover = sides.popover().attach(FoxKit.POPOVERS, this);
         opener(x, y, this::drawTarget, "foxstweaks.sides.open")
-                .explain(() -> Component.empty().append(target()).append("\n").append(Component.translatable("foxstweaks.sides.open.tip")));
+                .explain(() -> Component.empty().append(destination()).append("\n").append(Component.translatable("foxstweaks.sides.open.tip")));
     }
 
     /** The block items go to, with an arrow into it; a red one while the network cannot be reached. */
@@ -376,16 +376,16 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
         return Math.clamp((fluids.size() + 8) / 9, 1, XP_ROWS);
     }
 
-    /** Collecting, the overflow and where it goes; under them the buffer and every XP fluid there is. */
+    /** Where it goes, collecting and the overflow; under them the buffer and every XP fluid there is. */
     private void initXp(int x, int y) {
-        addRenderableWidget(new ItemButton(this::theme, x, y, ItemButton.item(new ItemStack(Items.EXPERIENCE_BOTTLE)),
+        addRenderableWidget(new ItemButton(this::theme, x + 124, y, ItemButton.item(new ItemStack(Items.EXPERIENCE_BOTTLE)),
                 "foxstweaks.magnetar.xp.collect", () -> saveXp(xp.collecting(!xp.collects())))).toggles(() -> xp.collects());
-        addRenderableWidget(new ItemButton(this::theme, x + 20, y, ItemButton.Icon.OVERFLOW,
+        addRenderableWidget(new ItemButton(this::theme, x + 144, y, ItemButton.item(new ItemStack(Items.LAVA_BUCKET)),
                 "foxstweaks.magnetar.xp.void", () -> saveXp(xp.voiding(!xp.voids())))).toggles(() -> xp.voids())
                 .active = ServerConfig.magnetAllowVoid();
 
         var sides = new SidePopover(this::theme, Component.translatable("foxstweaks.magnetar.xp.sides"), this::xpTarget, AE)
-                .sides(this::neighbour, this::blockName, this::takesFluid, () -> xp.me() ? null : xpSide(),
+                .sides(this::neighbour, this::blockName, this::takesFluid, () -> xp.me() || !takesFluid(xpSide()) ? null : xpSide(),
                         side -> side == mounted() ? Component.translatable("foxstweaks.sides.mounted").withStyle(ChatFormatting.GRAY) : null,
                         side -> xpTo(side == mounted() ? Optional.empty() : Optional.of(side), false));
         if (AE)
@@ -395,8 +395,8 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
                     () -> xp.me(), () -> xpTo(Optional.empty(), true));
 
         popover = sides.popover().attach(FoxKit.POPOVERS, this);
-        opener(x + 144, y, (g, px, py, color) -> {
-            ItemStack block = xp.me() ? MagnetScreen.aeIcon() : neighbour(xpSide());
+        opener(x, y, (g, px, py, color) -> {
+            ItemStack block = xp.me() ? MagnetScreen.aeIcon() : takesFluid(xpSide()) ? neighbour(xpSide()) : ItemStack.EMPTY;
             (block.isEmpty() ? ItemButton.mono("box") : ItemButton.item(block))
                     .under(xp.me() && !online() ? ItemButton.Icon.OUT_BROKEN : ItemButton.Icon.OUT).draw(g, px, py, color);
         }, "foxstweaks.magnetar.xp.sides").explain(() -> Component.empty().append(xpTarget()).append("\n")
@@ -446,13 +446,15 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
     }
 
     private Component xpTarget() {
-        return xp.me() ? meLabel("network") : Component.empty().append(sideName(xpSide())).append(": ").append(blockName(xpSide()));
+        return xp.me() ? meLabel("network") : !takesFluid(xpSide()) ? Component.translatable("foxstweaks.magnetar.xp.sides.none") : Component.empty().append(sideName(xpSide())).append(": ").append(blockName(xpSide()));
     }
 
+    /** A modded tank may only answer on the server, so of the rest only what is known to hold items is left out. */
     private boolean takesFluid(Direction side) {
         BlockPos pos = area.settings.at().pos().relative(side);
         return minecraft.level.getCapability(Capabilities.FluidHandler.BLOCK, pos, side.getOpposite()) != null
-                || minecraft.level.getBlockEntity(pos) != null;
+                || minecraft.level.getBlockEntity(pos) != null
+                && minecraft.level.getCapability(Capabilities.ItemHandler.BLOCK, pos, side.getOpposite()) == null;
     }
 
     /** The level a player would have with that many points, with the part of the next one behind the point. */
@@ -464,13 +466,16 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
         return 325 / 18.0 + Math.sqrt(2 / 9.0 * (points - 54215 / 72.0));
     }
 
+    /** For client/dev/MagnetCheck: which line the Experience tab showed last. */
+    public String devXpState = "";
+
     private void drawXp(GuiGraphics g, int x, int y) {
         var collector = minecraft.level.getBlockEntity(area.settings.at().pos()) instanceof ItemCollectorBlockEntity c ? c : null;
         int points = collector == null ? 0 : collector.xp().points();
         boolean full = collector != null && collector.xp().full();
         int w = FilterPanel.WIDTH, right = x + w;
 
-        GuiKitTheme.drawClippedText(g, font, xpTarget(), x + 44, x + 140, y + 5, xp.me() && !online() ? theme.error : theme.text, false);
+        GuiKitTheme.drawClippedText(g, font, xpTarget(), x + 23, x + 121, y + 5, xp.me() && !online() ? theme.error : theme.text, false);
 
         g.fill(x, y + XP_BAR, right, y + XP_BAR + 14, theme.dark ? 0xFF08080C : 0xFF3C3D4A);
         g.fill(x + 1, y + XP_BAR + 1, right - 1, y + XP_BAR + 13, 0xFF1B1D22);
@@ -488,8 +493,11 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
 
         MagnetBlocker now = area.settings;
         String state = !now.enabled() ? "off" : !now.active() ? "waits"
-                : fluid != null && collector != null && collector.xp().stuck() ? "stuck" : !xp.collects() ? "idle"
-                : full ? xp.voids() ? "voiding" : "full" : fluid == null ? "stores" : "active";
+                // What becomes of the orbs comes before why nothing leaves.
+                : xp.collects() && full ? xp.voids() && ServerConfig.magnetAllowVoid() ? "voiding" : "full"
+                : fluid != null && collector != null && collector.xp().stuck() ? "stuck"
+                : !xp.collects() ? "idle" : fluid == null ? "stores" : "active";
+        devXpState = state;
         GuiKitTheme.drawClippedText(g, font, Component.translatable("foxstweaks.magnetar.xp.state." + state), x, right,
                 y + XP_FLUIDS + fluidRows() * 18 + 4, state.equals("active") || state.equals("stores") ? theme.accentBlue : theme.error, false);
     }
@@ -527,9 +535,10 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
         FoxKit.POPOVERS.forget(this);
         popover = null;
         boolean entry = panel.editing() >= 0;
-        // An entry's side stands above its settings, where the list has its header, so the entry stays in place.
-        int above = open == Tab.OUTPUT && entry ? BODY + 20 : BODY;
-        panel.tools(1);
+        // The side has a line of its own above the list or the entry.
+        int above = open == Tab.OUTPUT ? BODY + 20 : BODY;
+        panel.tools(open == Tab.OUTPUT ? 0 : 1);
+        panel.describe(open != Tab.COLLECT ? null : collect.whitelist() ? "white" : "black", () -> false);
         int body = switch (open) {
             case AREA -> AREA_H;
             case XP -> XP_FLUIDS + fluidRows() * 18 + 13;
@@ -596,7 +605,9 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
         panel.place(x, top + above);
 
         if (open == Tab.OUTPUT)
-            panel.annotate(rule -> AE && rule.me() ? ItemStack.EMPTY : neighbour(rule.side().orElse(mounted())), rule -> {
+            panel.annotate(rule -> AE && rule.me() ? Component.translatable("foxstweaks.sides.letter.me")
+                    .withStyle(online() ? ChatFormatting.AQUA : ChatFormatting.RED)
+                    : Component.translatable("foxstweaks.sides.letter." + rule.side().orElse(mounted()).getSerializedName()), rule -> {
                 if (AE && rule.me())
                     return meLabel("network");
                 Direction side = rule.side().orElse(mounted());
@@ -619,7 +630,7 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
         GuiKitTheme.drawClippedText(g, font, Component.empty().append(title).append(": ").append(ItemButton.titled(this, Component.translatable(key(open)))),
                 left + MARGIN + 1, left + W - MARGIN - 20, top + 8, theme.text, false);
 
-        if (open == Tab.OUTPUT && panel.editing() >= 0)
+        if (open == Tab.OUTPUT)
             GuiKitTheme.drawClippedText(g, font, target(), left + MARGIN + 23, left + W - MARGIN, top + BODY + 5,
                     toMe() && !online() ? theme.error : theme.text, false);
 

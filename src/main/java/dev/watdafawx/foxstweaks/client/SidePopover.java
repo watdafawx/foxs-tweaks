@@ -34,6 +34,8 @@ final class SidePopover {
     private final Supplier<Component> current;
     private final int left;
     private @Nullable Face pointed;
+    /** Written over the lowest place of the extra column. */
+    private @Nullable Component caption;
 
     /**
      * @param current what is chosen now, written under the sides while the mouse is on none
@@ -46,6 +48,8 @@ final class SidePopover {
         popover = new KitPopover(theme, WIDTH, 3 * PITCH + 11).title(title).content((g, t, font, x, y, w, h, mx, my) -> {
             Component line = pointed != null && pointed.isHovered() ? pointed.getMessage() : current.get();
             GuiKitTheme.drawClippedText(g, font, line, x, x + w, y + 3 * PITCH + 3, t.text, false);
+            if (caption != null)
+                g.drawString(font, caption, x + COLUMN + (FACE - font.width(caption)) / 2, y + 2 * PITCH - 10, t.text, false);
         });
     }
 
@@ -81,13 +85,20 @@ final class SidePopover {
     }
 
     /** Something beside the sides, from the top down. */
-    void extra(int row, Supplier<ItemStack> picture, Component label, Supplier<Component> tip, Supplier<Boolean> lit, Runnable press) {
+    Face extra(int row, Supplier<ItemStack> picture, Component label, Supplier<Component> tip, Supplier<Boolean> lit, Runnable press) {
         Face[] self = new Face[1];
         self[0] = add(COLUMN, row * PITCH, picture, label, lit, () -> {
             press.run();
             self[0].setTooltip(Tooltip.create(tip.get()));
         });
         self[0].setTooltip(Tooltip.create(tip.get()));
+        return self[0];
+    }
+
+    /** The lowest place of that column, under a word of its own; {@code empty} is drawn while there is no picture. */
+    void lowest(Component caption, Supplier<ItemStack> picture, ItemButton.Art empty, Component label, Supplier<Component> tip, Runnable press) {
+        this.caption = caption;
+        extra(2, picture, label, tip, () -> false, press).empty = empty;
     }
 
     private Face add(int x, int y, Supplier<ItemStack> picture, Component label, Supplier<Boolean> lit, Runnable press) {
@@ -99,6 +110,7 @@ final class SidePopover {
         private final Supplier<ItemStack> picture;
         private final Supplier<Boolean> lit;
         private final Runnable press;
+        private ItemButton.@Nullable Art empty;
 
         Face(Supplier<ItemStack> picture, Component label, Supplier<Boolean> lit, Runnable press) {
             super(0, 0, FACE, FACE, label);
@@ -124,7 +136,11 @@ final class SidePopover {
             g.fill(x + 1, y + 1, r - 1, b - 1, on ? t.accentBlue : active ? t.btnBg : t.wellBg);
             if (on)
                 g.fill(x + 3, y + 3, r - 3, b - 3, t.btnBg);
-            g.renderItem(picture.get(), x + 3, y + 3);
+            ItemStack shown = picture.get();
+            if (shown.isEmpty() && empty != null)
+                empty.draw(g, x + (FACE - ItemButton.ICON) / 2, y + (FACE - ItemButton.ICON) / 2, t.btnText);
+            else
+                g.renderItem(shown, x + 3, y + 3);
 
             if (active && !isHovered())
                 return;

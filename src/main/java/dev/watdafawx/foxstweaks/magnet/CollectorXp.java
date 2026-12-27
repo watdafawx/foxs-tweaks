@@ -109,7 +109,7 @@ public final class CollectorXp {
     }
 
     public boolean full() {
-        return full;
+        return full || points == CAPACITY;
     }
 
     /** What can be picked, without flowing variants, sorted by id. */

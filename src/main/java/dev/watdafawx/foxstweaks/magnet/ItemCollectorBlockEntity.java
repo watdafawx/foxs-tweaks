@@ -492,7 +492,7 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
         return ClientboundBlockEntityDataPacket.create(this);
     }
 
-    /** Notes new drops for the collectors around them. */
+    /** Offers new drops to the collectors around them, then to Instant magnets. */
     @EventBusSubscriber(modid = FoxsTweaks.MODID)
     public static final class Drops {
         @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -515,6 +515,8 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
 
                     return;
                 }
+
+            MagnetHandler.onSpawn(event, level);
         }
 
         private static void onOrb(EntityJoinLevelEvent event, net.minecraft.world.entity.ExperienceOrb orb) {
@@ -527,6 +529,8 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
                     event.setCanceled(true);
                     return;
                 }
+
+            MagnetHandler.onSpawn(event, level);
         }
 
         @SubscribeEvent
