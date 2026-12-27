@@ -44,6 +44,10 @@ public final class WireNetwork {
     };
     public static Consumer<Component> onNotice = text -> {
     };
+    public static Consumer<WireView.Links> onLinks = links -> {
+    };
+    public static Consumer<WireView.Hand> onHand = hand -> {
+    };
 
     public enum Look {
         /** Refresh what is on screen. */
@@ -179,6 +183,9 @@ public final class WireNetwork {
         toServer(registrar, Edit.TYPE, Edit.CODEC, WireNetwork::handle);
         toServer(registrar, Manage.TYPE, Manage.CODEC, WireNetwork::handle);
         toServer(registrar, Browse.TYPE, Browse.CODEC, WireNetwork::handle);
+        toServer(registrar, WireView.Choose.TYPE, WireView.Choose.CODEC, WireHand::handle);
+        registrar.playToClient(WireView.Links.TYPE, WireView.Links.CODEC, (payload, context) -> context.enqueueWork(() -> onLinks.accept(payload)));
+        registrar.playToClient(WireView.Hand.TYPE, WireView.Hand.CODEC, (payload, context) -> context.enqueueWork(() -> onHand.accept(payload)));
         registrar.playToClient(Snapshot.TYPE, Snapshot.CODEC, (payload, context) -> context.enqueueWork(() -> onSnapshot.accept(payload.data())));
         registrar.playToClient(Networks.TYPE, Networks.CODEC, (payload, context) -> context.enqueueWork(() -> onNetworks.accept(payload)));
         registrar.playToClient(Boxes.TYPE, Boxes.CODEC, (payload, context) -> context.enqueueWork(() -> onBoxes.accept(payload.network(), payload.boxes())));

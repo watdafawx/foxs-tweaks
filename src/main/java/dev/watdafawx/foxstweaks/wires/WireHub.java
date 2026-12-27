@@ -164,7 +164,7 @@ public final class WireHub {
     }
 
     /** Changes whenever what that player's chart shows does, except for the statuses. */
-    private static Object stamp(WireNet net, ServerPlayer player) {
+    static Object stamp(WireNet net, ServerPlayer player) {
         var store = WireStore.get(player.server);
         List<Object> stamp = new ArrayList<>(List.of(net.revision(), net.graph.revision(), WireAccess.canManage(net, player)));
 

@@ -16,6 +16,7 @@ import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
@@ -61,8 +62,8 @@ final class ScriptedPlayer {
             bundle.subPackets().forEach(this::add);
         else if (message instanceof ClientboundCustomPayloadPacket custom)
             received.add(custom.payload());
-        else if (message instanceof ClientboundAddEntityPacket entity)
-            received.add(entity);
+        else if (message instanceof ClientboundAddEntityPacket || message instanceof ClientboundSystemChatPacket)
+            received.add(message);
     }
 
     /** What came in of that type since this was last asked, oldest first. */

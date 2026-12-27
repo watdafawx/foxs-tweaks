@@ -8,6 +8,8 @@ public final class Wires {
     public static void init(IEventBus modBus) {
         modBus.addListener(WireNetwork::register);
         WireHub.init();
+        WireHand.init();
+        WireView.init();
         dev.watdafawx.foxstweaks.wires.node.WireNodes.init(modBus);
         dev.watdafawx.foxstweaks.wires.engine.WireEngine.init();
 
@@ -19,6 +21,9 @@ public final class Wires {
 
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.wiresShot"))
             dev.watdafawx.foxstweaks.client.dev.WiresShot.install();
+
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.wireWorldShot"))
+            dev.watdafawx.foxstweaks.client.dev.WireWorldShot.install();
 
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.wiresGuest"))
             dev.watdafawx.foxstweaks.client.dev.WiresGuest.install();

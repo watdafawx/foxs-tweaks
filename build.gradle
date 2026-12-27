@@ -754,6 +754,13 @@ neoForge {
             systemProperty 'foxstweaks.wiresShot', 'true'
         }
 
+        // Dev-only check and screenshots of wiring in the world with the Wire Tool (client/dev/WireWorldShot), on rig.
+        wireWorldShot {
+            client()
+            gameDirectory = file('run-wires-world')
+            systemProperty 'foxstweaks.wireWorldShot', 'true'
+        }
+
         // The same check's machine survey against every AE2 addon at once (run-accel-all/mods).
         accelDump {
             server()

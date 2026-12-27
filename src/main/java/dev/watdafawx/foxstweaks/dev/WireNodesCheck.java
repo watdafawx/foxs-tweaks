@@ -38,7 +38,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 /**
  * Dev-only headless check of wire nodes ({@code -Dfoxstweaks.wireNodesCheck=true}, {@code runWireNodesCheck},
  * game dir {@code run-wire-nodes/}, no other mods). Verifies capability validation, one-node-per-block,
- * graph recording, NBT persistence, block swap refresh, block break/missing drop, sneak-use wire tool removal
+ * graph recording, NBT persistence, block swap refresh, block break/missing drop, left-click wire tool removal
  * (member check), claims, locked chests, {@code /kill} cleanup, and unload preservation. Report: {@code foxstweaks-wire-nodes-check.txt}.
  */
 @EventBusSubscriber(modid = FoxsTweaks.MODID)
@@ -169,7 +169,7 @@ public final class WireNodesCheck {
                 chestNode.isRemoved() && !graph.nodes().containsKey(chestNode.getUUID())
                         && hasDroppedWireNode(level, chestPos));
 
-        // 8. Sneak-use of wire tool: non-owner denied, owner removes node and receives item
+        // 8. Left click with the wire tool: non-owner denied, owner removes node and receives item
         var placeBarrel = WireNodePlacement.place(level, barrelPos, Direction.UP, net);
         var barrelNode = WireNodePlacement.findAt(level, barrelPos);
         check(out, "barrel node placed for tool test",
@@ -177,20 +177,18 @@ public final class WireNodesCheck {
 
         var toolOther = new ItemStack(WireNodes.WIRE_TOOL_ITEM.get());
         other.setItemInHand(InteractionHand.MAIN_HAND, toolOther);
-        other.setShiftKeyDown(true);
-        var denyRes = toolOther.useOn(hit(level, other, barrelPos, Direction.UP));
-        check(out, "non-owner sneak-use with wire tool denied",
-                denyRes == InteractionResult.FAIL && barrelNode.isAlive()
+        leftClick(other, barrelPos);
+        check(out, "non-owner left click with wire tool denied",
+                barrelNode.isAlive()
                         && graph.nodes().containsKey(barrelNode.getUUID()));
 
         owner.getInventory().clearContent();
         var toolOwner = new ItemStack(WireNodes.WIRE_TOOL_ITEM.get());
         owner.setItemInHand(InteractionHand.MAIN_HAND, toolOwner);
-        owner.setShiftKeyDown(true);
-        var remRes = toolOwner.useOn(hit(level, owner, barrelPos, Direction.UP));
+        leftClick(owner, barrelPos);
         boolean ownerGotNode = owner.getInventory().countItem(WireNodes.WIRE_NODE_ITEM.get()) == 1;
-        check(out, "owner sneak-use with wire tool removes node and returns item",
-                remRes == InteractionResult.CONSUME && barrelNode.isRemoved()
+        check(out, "owner left click with wire tool removes node, returns item, keeps block",
+                level.getBlockState(barrelPos).is(Blocks.BARREL) && barrelNode.isRemoved()
                         && !graph.nodes().containsKey(barrelNode.getUUID()) && ownerGotNode);
 
         // 8b. Someone invited may take it off, gets the item, and new nodes join the network used last
@@ -202,9 +200,9 @@ public final class WireNodesCheck {
         check(out, "a member's is", shared.broadcastToPlayer(other));
         other.getInventory().clearContent();
         other.setItemInHand(InteractionHand.MAIN_HAND, toolOther);
-        check(out, "a member takes it off", toolOther.useOn(hit(level, other, barrelPos, Direction.UP)) == InteractionResult.CONSUME && shared.isRemoved()
+        leftClick(other, barrelPos);
+        check(out, "a member takes it off", shared.isRemoved()
                 && other.getInventory().countItem(WireNodes.WIRE_NODE_ITEM.get()) == 1);
-        other.setShiftKeyDown(false);
         store.use(other, net);
         var otherStack = new ItemStack(WireNodes.WIRE_NODE_ITEM.get(), 2);
         other.setItemInHand(InteractionHand.MAIN_HAND, otherStack);
@@ -272,6 +270,12 @@ public final class WireNodesCheck {
             event.setCanceled(true);
         else if (denies == ClaimKind.DENIES_BLOCK)
             event.setUseBlock(net.neoforged.neoforge.common.util.TriState.FALSE);
+    }
+
+    /** Through the game's own handler, from beside the block. */
+    private static void leftClick(net.minecraft.server.level.ServerPlayer player, BlockPos pos) {
+        player.setPos(Vec3.atCenterOf(pos).add(0, 1, 0));
+        player.gameMode.handleBlockBreakAction(pos, net.minecraft.network.protocol.game.ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, Direction.UP, 320, 0);
     }
 
     private static UseOnContext hit(ServerLevel level, net.minecraft.world.entity.player.Player player,

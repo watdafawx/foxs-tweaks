@@ -2,14 +2,19 @@
 
 ## 1.174.0
 
-- Wires, a logistics system of our own. Right-click a chest, tank or machine with a Wire Node, then open the chart with the Wire Tool.
+- Wires, a logistics system of our own. Wire chests, tanks and machines right in the world with the Wire Tool, or on a chart.
+- Wire Tool: right-click a block to add it (costs a Wire Node). Shift+right-click it to hold it: it sends to the blocks you click next; once
+  more and it takes from them; once more lets go. Shift+scroll picks items, fluids or power, and an item in your off hand becomes the filter.
+  Left-click takes a Wire Node off again and never breaks the block. Right-click the air to let go, or to open the chart.
+- With the Wire Tool in hand you see the links as coloured lines with dots running the way things go, IN and OUT on every block, a
+  preview of the next link, and a line above the hotbar with network, held block, direction and kind.
 - Drag from one box to another to move items, fluids or power. No channels: only wired boxes exchange anything.
 - Each wire has a filter (items or tags), a keep amount, a priority, a way of sharing and block sides. Boxes can be grouped and named.
 - The chart shows the factory from left to right and marks only problems. Click a box to see what comes in and what goes out.
 - Works with AE2: a node on an ME Interface can use the whole storage network.
 - Made for playing together: wiring lives in named networks. Invite friends, or let your FTB team or everyone on the server edit one, and
   you all see each other's changes while the chart is open. You get your first network by itself; the button at the top left switches,
-  makes and changes them. New Wire Nodes join the network you used last, and the Wire Tool on a node opens the network it belongs to.
+  makes and changes them. New Wire Nodes join the network you used last. Right-click one with the Wire Tool to open its network.
 - Networks exchange nothing until you link them. Then you can add boxes of the other network to your chart and wire them; they carry its
   colour and name. If the link ends, those wires pause and say why, and no items are lost.
 - Node frames have the colour of their network, and only players who can edit it see them. Show them always, while you hold a wire item,
