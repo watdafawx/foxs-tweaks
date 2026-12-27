@@ -228,8 +228,8 @@ public class SpawnWardScreen extends Screen implements KitScaled {
         az = field(left + 136, top + 64, draft.az, "screen.foxstweaks.spawn_ward.coord_z_tip", v -> { draft.chunks = null; draft.az = v; });
         bx = field(left + 70, top + 85, draft.bx, "screen.foxstweaks.spawn_ward.coord_x_tip", v -> { draft.chunks = null; draft.bx = v; });
         bz = field(left + 136, top + 85, draft.bz, "screen.foxstweaks.spawn_ward.coord_z_tip", v -> { draft.chunks = null; draft.bz = v; });
-        y1 = field(left + 70, top + 106, draft.y1, "screen.foxstweaks.spawn_ward.coord_y_tip", v -> draft.y1 = v);
-        y2 = field(left + 136, top + 106, draft.y2, "screen.foxstweaks.spawn_ward.coord_y_tip", v -> draft.y2 = v);
+        y1 = field(left + 70, top + 106, draft.y1, "screen.foxstweaks.spawn_ward.low_tip", v -> draft.y1 = v);
+        y2 = field(left + 136, top + 106, draft.y2, "screen.foxstweaks.spawn_ward.high_tip", v -> draft.y2 = v);
         radius = field(left + 70, top + 127, draft.radius, "screen.foxstweaks.spawn_ward.radius_tip", v -> draft.radius = v);
 
         KitButton pickA = addRenderableWidget(new KitButton(
@@ -301,7 +301,7 @@ public class SpawnWardScreen extends Screen implements KitScaled {
         KitButton done = addRenderableWidget(new KitButton(
                 this::currentTheme,
                 left + PANEL_W - 10 - 96, top + PANEL_H - 25, 96, 18,
-                Component.translatable("gui.done"), false,
+                Component.translatable(canEdit ? "screen.foxstweaks.spawn_ward.save_close" : "gui.done"), false,
                 b -> {
                     if (send()) onClose();
                 }));
@@ -438,8 +438,20 @@ public class SpawnWardScreen extends Screen implements KitScaled {
         return Component.translatable(on ? "screen.foxstweaks.spawn_ward.on" : "screen.foxstweaks.spawn_ward.off");
     }
 
+    /** The first height field is the lower one. Swapped only once both are left, so typing is never interrupted. */
+    private void orderHeights() {
+        if (y1.isFocused() || y2.isFocused())
+            return;
+        int low = Draft.parse(draft.y1, Integer.MIN_VALUE), high = Draft.parse(draft.y2, Integer.MIN_VALUE);
+        if (high == Integer.MIN_VALUE || low <= high)
+            return;
+        y1.setValue(String.valueOf(high));
+        y2.setValue(String.valueOf(low));
+    }
+
     @Override
     public void tick() {
+        orderHeights();
         int[] b = draft.box();
         SpawnWardOutline.setLive(new SpawnWardBoxesPayload.Box(pos, draft.mega, draft.dread, b[0], b[1], b[2], b[3], b[4], b[5],
                 draft.start.rain(), draft.chunks));
@@ -462,7 +474,8 @@ public class SpawnWardScreen extends Screen implements KitScaled {
         // Native AE2 left-aligned header with room for the top-right scale & theme controls.
         gg.drawString(font, title, left + 10, top + 8, text, false);
         Component sub = canEdit
-                ? Component.translatable("screen.foxstweaks.spawn_ward.owner", ownerName.isEmpty() ? "-" : ownerName)
+                ? ownerName.isEmpty() ? Component.translatable("screen.foxstweaks.spawn_ward.no_owner")
+                        : Component.translatable("screen.foxstweaks.spawn_ward.owner", ownerName)
                 : Component.translatable("screen.foxstweaks.spawn_ward.read_only", ownerName);
         gg.drawString(font, sub, left + 10, top + 19, canEdit ? muted : theme.error, false);
 
@@ -473,8 +486,13 @@ public class SpawnWardScreen extends Screen implements KitScaled {
         gg.drawString(font, Component.translatable("screen.foxstweaks.spawn_ward.y"), left + 10, top + 110, text, false);
         gg.drawString(font, Component.translatable("screen.foxstweaks.spawn_ward.radius"), left + 10, top + 131, text, false);
         for (int row : new int[] {68, 89, 110}) {
-            gg.drawString(font, row == 110 ? "Y" : "X", left + 62, top + row, muted, false);
-            gg.drawString(font, row == 110 ? "Y" : "Z", left + 128, top + row, muted, false);
+            if (row == 110) {
+                Component to = Component.translatable("screen.foxstweaks.spawn_ward.to");
+                gg.drawString(font, to, left + 133 - font.width(to), top + row, muted, false);
+                continue;
+            }
+            gg.drawString(font, "X", left + 62, top + row, muted, false);
+            gg.drawString(font, "Z", left + 128, top + row, muted, false);
         }
 
         theme.drawDivider(gg, left + 10, top + 153, PANEL_W - 20);

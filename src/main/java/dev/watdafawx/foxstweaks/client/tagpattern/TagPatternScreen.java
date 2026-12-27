@@ -35,6 +35,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.tags.TagKey;
@@ -198,7 +199,7 @@ public final class TagPatternScreen extends Screen implements KitScaled {
 
     private void refresh() {
         result = TagPatternExpander.preview(example, rule(), minecraft.level);
-        scroll = Math.clamp(scroll, 0, Math.max(0, result.entries().size() - rows));
+        scrollTo(scroll);
     }
 
     private void cycleTag(int step) {
@@ -220,8 +221,13 @@ public final class TagPatternScreen extends Screen implements KitScaled {
         });
     }
 
+    /** Rows of the list: what makes something, then what does not. */
+    private int listed() {
+        return result.entries().size() + result.misses().size();
+    }
+
     private void scrollTo(int row) {
-        scroll = Math.clamp(row, 0, Math.max(0, result.entries().size() - rows));
+        scroll = Math.clamp(row, 0, Math.max(0, listed() - rows));
     }
 
     /** As on Create's scroll inputs: every choice in the tooltip, the chosen one marked, the wheel moves it. */
@@ -345,30 +351,45 @@ public final class TagPatternScreen extends Screen implements KitScaled {
         g.drawString(font, Component.translatable("foxstweaks.tagpattern.output"), left + 8, top + 64, theme.text, false);
 
         theme.drawInsetFrame(g, left + 8, top + LIST_Y - 2, w - 24, rows * ROW + 4, theme.fieldBg);
-        bar.setRange(0, Math.max(0, result.entries().size() - rows), 1);
+        bar.setRange(0, Math.max(0, listed() - rows), 1);
         bar.setValue(scroll);
-        drawEntries(g);
+        drawEntries(g, mouseX, mouseY);
 
         // Three short diagonals: drag to resize.
         for (int i = 2; i <= 6; i += 2)
             for (int j = 0; j <= i; j++)
                 g.fill(left + w - 3 - j, top + h - 3 - i + j, left + w - 2 - j, top + h - 2 - i + j, theme.muted);
 
+        if (overMisses(mouseX, mouseY))
+            setTooltipForNextRenderPass(Component.translatable("foxstweaks.tagpattern.misses.tip"));
+
         if (!tags.isEmpty() && (tagButton.isMouseOver(mouseX, mouseY) || overInputs(mouseX, mouseY)))
             setTooltipForNextRenderPass(tagTooltip());
     }
 
-    private void drawEntries(GuiGraphics g) {
-        if (result.entries().isEmpty())
+    private void drawEntries(GuiGraphics g, int mouseX, int mouseY) {
+        if (listed() == 0)
             g.drawString(font, Component.translatable("foxstweaks.tagpattern.nothing"), left + 14, top + LIST_Y + 5,
                     theme.fieldHint, false);
 
         int middle = w / 2 - 4;
 
-        for (int row = 0; row < rows && scroll + row < result.entries().size(); row++) {
-            var entry = result.entries().get(scroll + row);
+        for (int row = 0; row < rows && scroll + row < listed(); row++) {
             int y = top + LIST_Y + row * ROW;
-            int color = entry.excluded() ? theme.fieldDisabledText : theme.fieldText;
+            int miss = scroll + row - result.entries().size();
+
+            // No tick box: there is nothing to choose. These items are not in the pattern.
+            if (miss >= 0) {
+                var item = result.misses().get(miss).getDefaultInstance();
+                g.renderItem(item, left + 28, y + 1);
+                text(g, item.getHoverName(), left + 47, y + 5, middle - 50, theme.rowMuted);
+                g.drawString(font, "\u2192", left + middle, y + 5, theme.rowMuted, false);
+                g.drawString(font, Component.translatable("foxstweaks.tagpattern.miss"), left + middle + 14, y + 5, theme.rowMuted, false);
+                continue;
+            }
+
+            var entry = result.entries().get(scroll + row);
+            int color = entry.excluded() ? theme.rowMuted : theme.fieldText;
             KitCheckbox.paint(g, theme, left + 11, y + 2, !entry.excluded(), false, true);
 
             var in = entry.input().getDefaultInstance();
@@ -380,9 +401,37 @@ public final class TagPatternScreen extends Screen implements KitScaled {
             text(g, entry.output().getHoverName(), left + middle + 30, y + 5, w - middle - 50, color);
         }
 
+        int y = top + LIST_Y + rows * ROW + 7;
+
+        if (result.entries().isEmpty() && result.unmatched() > 0) {
+            g.drawString(font, Component.translatable("foxstweaks.tagpattern.nothing"), left + 8, y, theme.error, false);
+            return;
+        }
+
+        g.drawString(font, countText(), left + 8, y, theme.muted, false);
+
+        if (result.unmatched() > 0)
+            g.drawString(font, missText().withStyle(style -> style.withUnderlined(overMisses(mouseX, mouseY))),
+                    left + 8 + font.width(countText()), y, theme.text, false);
+    }
+
+    private Component countText() {
         int skipped = result.entries().size() - result.count();
-        g.drawString(font, Component.translatable("foxstweaks.tagpattern.count", result.count(), skipped, result.unmatched()),
-                left + 8, top + LIST_Y + rows * ROW + 7, theme.muted, false);
+        var text = Component.translatable("foxstweaks.tagpattern.count", result.count(), skipped);
+        return result.unmatched() > 0 ? text.append(", ") : text;
+    }
+
+    private MutableComponent missText() {
+        return Component.translatable("foxstweaks.tagpattern.misses", result.unmatched());
+    }
+
+    /** Over "20 without a match", which jumps to those rows. */
+    private boolean overMisses(double x, double y) {
+        if (result.unmatched() == 0 || result.entries().isEmpty())
+            return false;
+
+        int from = left + 8 + font.width(countText()), line = top + LIST_Y + rows * ROW + 7;
+        return x >= from && x < from + font.width(missText()) && y >= line - 2 && y < line + 11;
     }
 
     private Component cut(Component text, int w) {
@@ -402,6 +451,16 @@ public final class TagPatternScreen extends Screen implements KitScaled {
 
         int row = scroll + (int) (y - top - LIST_Y) / ROW;
         return row < result.entries().size() ? row : -1;
+    }
+
+    /** For the dev check: a point on "20 without a match". */
+    public int[] devMissSpot() {
+        return new int[] {left + 8 + font.width(countText()) + font.width(missText()) / 2, top + LIST_Y + rows * ROW + 11};
+    }
+
+    /** For the dev check: which item without a match the first row shows, negative while it shows one that has. */
+    public int devFirstMiss() {
+        return scroll - result.entries().size();
     }
 
     private boolean overInputs(double x, double y) {
@@ -424,6 +483,11 @@ public final class TagPatternScreen extends Screen implements KitScaled {
                 rebuildWidgets();
             }
 
+            return true;
+        }
+
+        if (overMisses(x, y)) {
+            scrollTo(result.entries().size());
             return true;
         }
 

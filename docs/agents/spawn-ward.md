@@ -67,7 +67,7 @@ the box"; look at the pictures.
 
 `OpenSpawnWardPayload` (S2C, sent by the block's right-click when the client has the channel) and `UpdateSpawnWardPayload`
 (C2S) (plus `RequestSpawnWardBoxesPayload` C2S and `SpawnWardBoxesPayload` S2C for the outline), registrar version "3",
-`optional()`. Nothing is sent until **Apply** or **Done**. The screen has the two switches,
+`optional()`. Nothing is sent until **Save** or **Save & close**. The screen has the two switches (named by what they block, not after TorchMaster's blocks),
 Corner A / Corner B (X and Z each, plus a "Pick" button, see below), a height range with a "Full"
 button, a radius + "Centre on block" shortcut that fills the corners with a TorchMaster-style cube, a size line, and a
 clickable map. Read-only viewers can still change their own visibility and display settings.
@@ -82,7 +82,7 @@ dev check calls with a `FakePlayer`.
 `client/WardMapScreen` opens from the mini map or Edit chunks. Wheel zooms at the pointer, right or middle drag pans.
 Drag replaces, Shift adds, Ctrl removes, and double-click toggles one chunk. Undo/redo keep 64 area edits.
 Select all and Expand include only whole chunks inside the horizontal block limit. Use area returns to the draft.
-Cancel or Escape discards map edits. Apply and Done save within 12 blocks of the ward. Over distance the draft stays open.
+Cancel or Escape discards map edits. Save and Save & close save within 12 blocks of the ward. Over distance the draft stays open.
 Changing X/Z, confirming a world pick, or using Centre on block switches back to an exact box. Height edits preserve holes.
 
 `WardChunks` stores a 257-wide bit grid relative to the block's chunk, covering the maximum 2048-block reach.

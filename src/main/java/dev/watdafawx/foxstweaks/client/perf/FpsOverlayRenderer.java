@@ -15,10 +15,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
-import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
@@ -27,7 +25,9 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.joml.Matrix4f;
+import org.joml.Vector4f;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -38,20 +38,21 @@ import java.util.Locale;
  *
  * <p>Which labels you see is not random: the world shows the top {@value #MAX_LABELS} entries in rank order
  * (the number matches the HUD list and the report), within {@value #MAX_LABEL_DIST} blocks. Everything else in
- * the list still gets its box. Labels keep a constant size on screen (see {@link #labelScale}).
+ * the list still gets its box. Labels sit on the HUD at one size and never cover each other:
+ * a lower rank moves up a line or two, or is counted as "+3" on the label in its place (see {@link #place}).
  */
 @EventBusSubscriber(modid = FoxsTweaks.MODID, value = Dist.CLIENT)
 public final class FpsOverlayRenderer {
     private static final double MAX_LABEL_DIST = 160.0;
     private static final int MAX_LABELS = 20;
     private static final int HUD_ROWS = 5;
+    /** Font pixels a label line takes, and how many lines it may move up to get clear of another. */
+    private static final int LABEL_H = 11, MAX_RAISE = 2;
+    /** Room kept beside the text for "+12", which is only known once every label is placed. */
+    private static final String MORE_ROOM = "  +99";
+    private static List<Label> drawn = List.of();
 
     private FpsOverlayRenderer() {
-    }
-
-    /** Constant on-screen size: world size grows with distance (clamped so it never explodes up close). */
-    private static float labelScale(double dist) {
-        return (float) (0.0030 * Mth.clamp(dist, 2.0, 120.0));
     }
 
     @SubscribeEvent
@@ -60,6 +61,7 @@ public final class FpsOverlayRenderer {
             return;
         if (dev.watdafawx.foxstweaks.client.compat.IrisShadowPass.active())
             return; // shader shadow pass: an overlay drawn there casts a shadow
+        drawn = List.of();
         if (!FpsProfiler.isShowingOverlay())
             return;
 
@@ -128,48 +130,131 @@ public final class FpsOverlayRenderer {
                 BufferUploader.drawWithShader(mesh);
         }
 
-        // Pass 3: numbered labels, rank order, so "#3" here is "3." in the HUD list and the report.
-        MultiBufferSource.BufferSource buf = mc.renderBuffers().bufferSource();
-        Font font = mc.font;
-        int labelsDrawn = 0;
-        int maxLabels = FpsProfiler.getFocusType() != null ? MAX_LABELS * 2 : MAX_LABELS;
-        for (int i = 0; i < list.size() && labelsDrawn < maxLabels; i++) {
-            FpsProfiler.Hotspot h = list.get(i);
-            AABB box = FpsProfiler.resolveBox(mc, h);
-            if (box == null)
-                continue;
-            Vec3 center = box.getCenter();
-            double dist = center.distanceTo(camPos);
-            if (dist > MAX_LABEL_DIST)
-                continue;
-
-            float scale = labelScale(dist);
-            double us = h.microsPerFrame();
-            Component text = Component.literal(focused ? "" : "#" + (i + 1) + " ")
-                    .withStyle(Style.EMPTY.withColor(FpsProfiler.heatChat(us)).withBold(true))
-                    .append(Component.literal(String.format(Locale.ROOT, "%.0f µs", us))
-                            .withStyle(FpsProfiler.heatChat(us)))
-                    .append(Component.literal(percentOf(us) + "  " + h.label()).withStyle(ChatFormatting.WHITE));
-
-            pose.pushPose();
-            pose.translate(center.x, box.maxY + 0.2 + 5.0 * scale, center.z);
-            pose.mulPose(camera.rotation());
-            pose.scale(scale, -scale, scale);
-
-            float x = -font.width(text) / 2.0f;
-            // Drop shadow instead of the font's backdrop quad: the backdrop z-fought with the text and dimmed its tail.
-            font.drawInBatch(text, x, 0, 0xFFFFFFFF, true, pose.last().pose(), buf,
-                    Font.DisplayMode.SEE_THROUGH, 0, 0xF000F0);
-            pose.popPose();
-            labelsDrawn++;
-        }
-        buf.endBatch();
+        // The numbered labels are drawn on the HUD (see onRenderGuiPre): in the world, shaders fade them into the sky.
+        layoutLabels(mc, list, camPos, new Matrix4f(event.getProjectionMatrix()).mul(event.getModelViewMatrix()));
 
         RenderSystem.enableCull();
         RenderSystem.depthMask(true);
         RenderSystem.enableDepthTest();
         RenderSystem.disableBlend();
         pose.popPose();
+    }
+
+    /** Rank order, so "#3" here is "3." in the HUD list and the report. */
+    private static void layoutLabels(Minecraft mc, List<FpsProfiler.Hotspot> list, Vec3 camPos, Matrix4f toWindow) {
+        boolean focused = FpsProfiler.getFocusItem() != null;
+        int width = mc.getWindow().getWidth(), height = mc.getWindow().getHeight();
+        // Window pixels per font pixel: whole, so the letters stay crisp, and the same at every GUI scale.
+        int unit = Math.max(1, Math.round(height / 540.0f));
+        List<Label> labels = new ArrayList<>();
+        int maxLabels = FpsProfiler.getFocusType() != null ? MAX_LABELS * 2 : MAX_LABELS;
+        for (int i = 0; i < list.size() && labels.size() < maxLabels; i++) {
+            FpsProfiler.Hotspot h = list.get(i);
+            AABB box = FpsProfiler.resolveBox(mc, h);
+            if (box == null)
+                continue;
+            Vec3 center = box.getCenter();
+            if (center.distanceTo(camPos) > MAX_LABEL_DIST)
+                continue;
+
+            Vector4f at = toWindow.transform(new Vector4f((float) (center.x - camPos.x), (float) (box.maxY + 0.2 - camPos.y),
+                    (float) (center.z - camPos.z), 1.0f));
+            if (at.w < 0.05f)
+                continue; // behind the camera
+
+            double us = h.microsPerFrame();
+            Component text = Component.literal(focused ? "" : "#" + (i + 1) + " ")
+                    .withStyle(Style.EMPTY.withColor(FpsProfiler.heatChat(us)).withBold(true))
+                    .append(Component.literal(String.format(Locale.ROOT, "%.0f µs", us))
+                            .withStyle(FpsProfiler.heatChat(us)))
+                    .append(Component.literal(percentOf(us) + "  " + h.label()).withStyle(ChatFormatting.WHITE));
+            int x = Math.round((at.x / at.w + 1) / 2 * width), y = Math.round((1 - at.y / at.w) / 2 * height);
+            int half = (mc.font.width(text) + mc.font.width(MORE_ROOM)) / 2 * unit + 2 * unit;
+            if (x + half < 0 || x - half > width || y < 0 || y - LABEL_H * unit > height)
+                continue;
+            place(labels, new Label(text, x, y, half, unit));
+        }
+        drawn = labels;
+    }
+
+    @SubscribeEvent
+    public static void onRenderGuiPre(RenderGuiEvent.Pre event) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!FpsProfiler.isShowingOverlay() || mc.options.hideGui || mc.screen instanceof FpsReportScreen)
+            return;
+
+        GuiGraphics gg = event.getGuiGraphics();
+        float gui = (float) mc.getWindow().getGuiScale();
+        for (Label label : drawn) {
+            Component text = label.more == 0 ? label.text
+                    : label.text.copy().append(Component.literal("  +" + label.more).withStyle(ChatFormatting.GRAY));
+            int w = mc.font.width(text);
+            gg.pose().pushPose();
+            gg.pose().translate(label.x / gui, label.bottom / gui, 0);
+            gg.pose().scale(label.unit / gui, label.unit / gui, 1);
+            gg.fill(-w / 2 - 2, 1 - LABEL_H, w - w / 2 + 2, 0, 0xB00B0D12);
+            gg.drawString(mc.font, text, -w / 2, 2 - LABEL_H, 0xFFFFFFFF, false);
+            gg.pose().popPose();
+        }
+    }
+
+    /** Adds the label where nobody is yet: in place, or up to {@link #MAX_RAISE} lines higher. Else the one in the way counts it. */
+    private static void place(List<Label> labels, Label label) {
+        Label blocker = null;
+        for (int line = 0; line <= MAX_RAISE; line++) {
+            label.raise(line);
+            Label hit = null;
+            for (Label other : labels)
+                if (label.overlaps(other)) {
+                    hit = other;
+                    break;
+                }
+            if (hit == null) {
+                labels.add(label);
+                return;
+            }
+            if (blocker == null)
+                blocker = hit;
+        }
+        blocker.more++;
+    }
+
+    /** For the dev check: pairs of labels that covered each other in the last frame, and how many were drawn. */
+    public static int[] devLabels() {
+        int overlaps = 0, hidden = 0;
+        for (int i = 0; i < drawn.size(); i++) {
+            hidden += drawn.get(i).more;
+            for (int j = 0; j < i; j++)
+                if (drawn.get(i).overlaps(drawn.get(j)))
+                    overlaps++;
+        }
+        return new int[] {overlaps, drawn.size(), hidden};
+    }
+
+    /** A label and the room it takes, in window pixels from the top left. */
+    private static final class Label {
+        final Component text;
+        final int x, y, half, unit;
+        int bottom;
+        /** Labels left out because this one was in their place. */
+        int more;
+
+        Label(Component text, int x, int y, int half, int unit) {
+            this.text = text;
+            this.x = x;
+            this.y = y;
+            this.half = half;
+            this.unit = unit;
+            raise(0);
+        }
+
+        void raise(int lines) {
+            bottom = y - lines * LABEL_H * unit;
+        }
+
+        boolean overlaps(Label o) {
+            return Math.abs(x - o.x) < half + o.half && Math.abs(bottom - o.bottom) < LABEL_H * unit;
+        }
     }
 
     private static String percentOf(double us) {

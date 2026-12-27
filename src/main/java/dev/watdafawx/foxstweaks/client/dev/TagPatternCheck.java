@@ -204,7 +204,21 @@ public final class TagPatternCheck {
             screen.mouseClicked(cornerX, cornerY, 0);
             screen.mouseDragged(0, 0, 0, -cornerX, -cornerY);
             screen.mouseReleased(0, 0, 0);
-        } else if (t == 690) {
+        } else if (t == 687) {
+            // "20 without a match" under the list jumps to those items.
+            var spot = ((TagPatternScreen) mc.screen).devMissSpot();
+            move(mc, spot[0], spot[1]);
+        } else if (t == 688)
+            shot(mc, "tagpattern-misses-hover");
+        else if (t == 689)
+            button(mc, 0);
+        else if (t == 693) {
+            shot(mc, "tagpattern-misses");
+            check("the count jumps to the items without a match", ((TagPatternScreen) mc.screen).devFirstMiss() == 0,
+                    "first row is miss " + ((TagPatternScreen) mc.screen).devFirstMiss());
+            for (int i = 0; i < 40; i++)
+                scroll(mc, 1); // one row a notch: back to the top
+        } else if (t == 695) {
             shot(mc, "tagpattern-unticked");
             press(mc, "foxstweaks.tagpattern.save");
         } else if (t == 710) {

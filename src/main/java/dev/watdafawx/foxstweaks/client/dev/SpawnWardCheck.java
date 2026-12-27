@@ -144,6 +144,8 @@ public final class SpawnWardCheck {
                             + " y" + w.minY + ".." + w.maxY);
             check("the access button reached the server (Only me -> Anyone)",
                     w != null && w.access == dev.watdafawx.foxstweaks.spawnward.SpawnWardAccess.PUBLIC, w == null ? "no ward" : String.valueOf(w.access));
+            check("heights typed the wrong way round stand in order", boxes().get(4).getValue().equals("-10")
+                    && boxes().get(5).getValue().equals("60"), boxes().get(4).getValue() + " to " + boxes().get(5).getValue());
             shot("spawnward-gui-edited.png");
 
             // ---- Theme (display popover) cycle & persistence ----
@@ -194,7 +196,7 @@ public final class SpawnWardCheck {
                     boxes().get(0).getValue() + "," + boxes().get(1).getValue());
             check("picker preserved other typed values (Corner B, Y, radius)",
                     boxes().get(2).getValue().equals("70") && boxes().get(3).getValue().equals("90")
-                            && boxes().get(4).getValue().equals("60") && boxes().get(5).getValue().equals("-10")
+                            && boxes().get(4).getValue().equals("-10") && boxes().get(5).getValue().equals("60")
                             && boxes().get(6).getValue().equals("42"),
                     boxes().get(2).getValue() + "," + boxes().get(3).getValue() + " r=" + boxes().get(6).getValue());
             if (mc.screen instanceof SpawnWardScreen sw) {

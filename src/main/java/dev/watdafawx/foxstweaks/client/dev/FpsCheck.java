@@ -2,6 +2,7 @@ package dev.watdafawx.foxstweaks.client.dev;
 
 import com.mojang.logging.LogUtils;
 import dev.watdafawx.foxstweaks.client.perf.FpsActions;
+import dev.watdafawx.foxstweaks.client.perf.FpsOverlayRenderer;
 import dev.watdafawx.foxstweaks.client.perf.FpsProfiler;
 import dev.watdafawx.foxstweaks.client.perf.FpsReportScreen;
 import net.minecraft.client.CameraType;
@@ -140,7 +141,10 @@ public final class FpsCheck {
             check("top hotspots non-empty", !FpsProfiler.getHotspots().isEmpty(), "hotspots empty");
         });
 
-        add(6, () -> shot("fps-1-world-overlay.png"));
+        add(6, () -> {
+            labels("scan");
+            shot("fps-1-world-overlay.png");
+        });
 
         // Report screen, both tabs.
         add(4, FpsProfiler::openReport);
@@ -174,6 +178,7 @@ public final class FpsCheck {
         add(6, () -> {
             check("focus on a type lists its members", FpsProfiler.worldList().size() >= 30,
                     "size=" + FpsProfiler.worldList().size());
+            labels("every chest");
             shot("fps-5-show-type.png");
         });
         add(2, () -> {
@@ -253,6 +258,13 @@ public final class FpsCheck {
             }
             Minecraft.getInstance().stop();
         });
+    }
+
+    private static void labels(String when) {
+        int[] seen = FpsOverlayRenderer.devLabels();
+        check("no label covers another (" + when + ")", seen[0] == 0 && seen[1] >= 3,
+                seen[0] + " overlaps, " + seen[1] + " labels");
+        log(when + ": " + seen[1] + " labels, " + seen[2] + " more counted on them");
     }
 
     private static void command(String cmd) {

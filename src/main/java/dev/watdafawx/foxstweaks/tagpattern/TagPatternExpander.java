@@ -49,14 +49,18 @@ public final class TagPatternExpander {
     public record Entry(Item input, ItemStack output, ItemStack pattern, boolean excluded) {
     }
 
-    /** {@code used} is how outputs were found (null when nothing explains the example). */
-    public record Result(List<Entry> entries, @Nullable Mode used, int unmatched) {
+    /** {@code used} is how outputs were found (null when nothing explains the example), {@code misses} what makes nothing. */
+    public record Result(List<Entry> entries, @Nullable Mode used, List<Item> misses) {
+        public int unmatched() {
+            return misses.size();
+        }
+
         public int count() {
             return (int) entries.stream().filter(e -> !e.excluded()).count();
         }
     }
 
-    private static final Result NOTHING = new Result(List.of(), null, 0);
+    private static final Result NOTHING = new Result(List.of(), null, List.of());
     private static final Map<Key, List<ItemStack>> CACHE = new ConcurrentHashMap<>();
 
     private record Key(AEItemKey pattern, int limit) {
@@ -231,13 +235,14 @@ public final class TagPatternExpander {
         var found = out == null ? new TagPatternOutputs.Rule(Mode.SAME, item -> in)
                 : TagPatternOutputs.of(rule.mode(), in, out, level);
         var entries = new ArrayList<Entry>();
-        int unmatched = 0, made = 0;
+        var misses = new ArrayList<Item>();
+        int made = 0;
 
         for (var member : members) {
             var result = found.output().apply(member);
 
             if (result == null) {
-                unmatched++;
+                misses.add(member);
                 continue;
             }
 
@@ -262,7 +267,7 @@ public final class TagPatternExpander {
             made++;
         }
 
-        return new Result(entries, found.mode(), unmatched);
+        return new Result(entries, found.mode(), misses);
     }
 
     /** A crafting grid needs no rule: the game's own crafting recipes say what each member makes there. */
@@ -271,7 +276,8 @@ public final class TagPatternExpander {
         var grids = grids(level);
         var sparse = pattern.getSparseInputs();
         var entries = new ArrayList<Entry>();
-        int unmatched = 0, made = 0;
+        var misses = new ArrayList<Item>();
+        int made = 0;
 
         for (var member : members) {
             var grid = new ItemStack[9];
@@ -286,7 +292,7 @@ public final class TagPatternExpander {
             var result = recipe == null ? ItemStack.EMPTY : recipe.value().assemble(input, level.registryAccess());
 
             if (result.isEmpty()) {
-                unmatched++;
+                misses.add(member);
                 continue;
             }
 
@@ -303,7 +309,7 @@ public final class TagPatternExpander {
             made++;
         }
 
-        return new Result(entries, Mode.RECIPE, unmatched);
+        return new Result(entries, Mode.RECIPE, misses);
     }
 
     @Nullable

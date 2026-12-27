@@ -142,9 +142,9 @@ files = ["client/DhRefreshQueue.java", "mixin/LevelChunkDhRefreshMixin.java", "m
 [dhRoomShot]
 files = ["mixin/DhColumnReduceMixin.java", "mixin/DhFlowDirectionMixin.java", "mixin/DhCaveCullMixin.java"]
 [perfShot]
-files = ["client/PerfOverlay*", "perf/**", "client/perf/**", "mixin/PlayerTabOverlayMixin.java"]
+files = ["client/PerfOverlay*", "perf/**", "client/perf/Perf*", "mixin/PlayerTabOverlayMixin.java"]
 [fpsCheck]
-files = ["mixin/BlockEntityRenderProfilerMixin.java", "mixin/EntityRenderProfilerMixin.java"]
+files = ["client/perf/Fps*", "mixin/BlockEntityRenderProfilerMixin.java", "mixin/EntityRenderProfilerMixin.java"]
 
 # --- holograms: world side
 [hologramCheck]

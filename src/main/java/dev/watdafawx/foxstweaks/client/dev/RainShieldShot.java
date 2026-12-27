@@ -202,7 +202,7 @@ public final class RainShieldShot {
         add(12, () -> {
             shot("rain-shield-chunks.png");
             WardMapCheck.click("Use area");
-            WardMapCheck.click("Done");
+            WardMapCheck.click("Save & close");
         });
         add(18, () -> {
             var level = Minecraft.getInstance().level;

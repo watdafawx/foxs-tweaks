@@ -13,11 +13,11 @@ Data is per-instance `Hotspot`s plus per-type `Group`s; shares and "+FPS" need t
 - **The local player and camera entity are never hotspots** (`playerMicros()` reports them): in first person only a shader
   pack's shadow pass draws them. Entities not in `mc.level` (`getEntity(id) != entity`) are dropped: GUI paper-dolls share ids.
 - **Times are self time** (child stack per depth), so nested dispatcher calls are not counted twice.
-- **Labels**: ranked, top 20 within 160 blocks, constant screen size (`0.003 * clamp(dist, 2, 120)`). Not every box has a label by design.
+- **Labels**: ranked, top 20 within 160 blocks, drawn on the HUD with a dark plate, one size at every GUI scale (in the world, shaders faded them into the sky). Not every box has a label by design. Labels are laid out in window space before drawing (`FpsOverlayRenderer#place`): a lower rank moves up at most 2 lines, else it is counted as "+n" on the label in its way. Labels outside the window do not count to the 20.
 - **Chat buttons run client commands** (`/foxstweaks fps look|tp|show ...`, 1-based rank in `getInstances()`/`getGroups()`).
   The report screen opens a tick later (`pendingReport`) because the chat screen closes itself after a command.
 - Teleport = real `/tp @s x y z facing ...` to a collision-free spot (`FpsActions.findSpot`), only when `hasPermissions(2)`.
-- **Verified in game** (rig, `build.bat runFpsCheck`, `client/dev/FpsCheck`): scan, player excluded from hotspots, by-type groups, report screen at GUI scale 2 and 3, show type / item beam, `look` / `tp` / `show off` / `clear` through real client commands, ignore type. Labels use a drop shadow, not the font backdrop (it z-fought and dimmed the text tail). Not checked: label size under a shader pack.
+- **Verified in game** (rig, `build.bat runFpsCheck`, `client/dev/FpsCheck`): scan, player excluded from hotspots, by-type groups, report screen at GUI scale 2 and 3, show type / item beam, `look` / `tp` / `show off` / `clear` through real client commands, ignore type. Labels checked under Complementary Unbound.
 
 ### Tab performance cards (`perf/PerfOverlayRenderer`, `client/PerfOverlayMover`, `client/PerfOverlayScreen`)
 

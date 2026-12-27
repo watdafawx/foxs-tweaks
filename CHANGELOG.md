@@ -25,6 +25,11 @@
   Turn curves are dashed, the Move tab is now Motion, and an item part says "Change item".
 - Hologram picker: pointing at another mob or block no longer shows its picture beside the settings of the selected one, and no
   tooltip covers the Pick button.
+- Spawn Ward: the two switches say what they do (Block hostile spawns, Block friendly spawns), the height fields read "from ... to"
+  and put themselves in order, and the buttons are Save and Save & close. The Rain Shield shares the last two.
+- Tag Pattern: the items without a match are listed after the others. Click "20 without a match" to jump to them. Unticked rows
+  can be read in the light theme.
+- FPS highlights: labels in the world no longer cover each other. One that has no room is counted on the label in its place ("+3"). They have a dark background and stay readable with shaders.
 - Terrain Flattener: works near the bottom of the world, where "natural blocks only" refused every column, and never replaces bedrock.
 
 ## 1.168.1

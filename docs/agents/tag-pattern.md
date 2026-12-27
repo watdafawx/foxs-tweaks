@@ -23,6 +23,8 @@ One encoded AE2 pattern that stands for every item of a tag. AE2 only.
   (shared id words are the material); a rule counts only if it reproduces the example. SAME is manual only. Crafting
   patterns always go by the game's crafting recipes. Items with no result are skipped. Mekanism-style recipes without
   `getIngredients` cannot be read by RECIPE.
+- **Items without a match** (`Result.misses`) are listed after the entries, without a tick box; the count under the list jumps
+  to them.
 - **Limits:** one ingredient varies per pattern; stonecutting and smithing patterns are not covered.
 - **Related mods:** `aeallpattern` publishes all recipes of a bound machine as virtual patterns, without tag picking.
 - **Check:** `build.bat runTagPatternCheck` (game dir `run-tagpattern/`: AE2, GuideME, ExtendedAE, Glodium, AdvancedAE,
