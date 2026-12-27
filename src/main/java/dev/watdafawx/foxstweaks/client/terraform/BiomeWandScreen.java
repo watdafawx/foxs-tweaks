@@ -139,7 +139,7 @@ public final class BiomeWandScreen extends Screen implements KitScaled {
             ry += 18;
         }
 
-        // Height mode: Surface / Full Y / Y-Slice
+        // Height mode: surface, whole column, between two heights
         KitValueButton heightBtn = new KitValueButton(
                 this::currentTheme, rx, ry, rw, 18,
                 Component.literal("Height"),
@@ -156,9 +156,9 @@ public final class BiomeWandScreen extends Screen implements KitScaled {
                 }).setMinPillWidth(66);
         heightBtn.setMessage(Component.literal("Height: " + cfg.heightMode().label));
         heightBtn.setTooltip(Tooltip.create(Component.literal(switch (cfg.heightMode()) {
-            case SURFACE -> "Surface (Keep Caves)";
-            case FULL -> "Full Y Column";
-            case SLICE -> "Custom Y-Slice (" + cfg.sliceMinY() + ".." + cfg.sliceMaxY() + ")";
+            case SURFACE -> "The surface only: caves keep their biome";
+            case FULL -> "The whole column, bottom to top";
+            case SLICE -> "Between two heights (" + cfg.sliceMinY() + ".." + cfg.sliceMaxY() + ")";
         })));
         addRenderableWidget(heightBtn);
         ry += 21;
@@ -263,8 +263,8 @@ public final class BiomeWandScreen extends Screen implements KitScaled {
     private static String shortHeightLabel(BiomeWandConfig.HeightMode hm) {
         return switch (hm) {
             case SURFACE -> "Surface";
-            case FULL -> "Full Y";
-            case SLICE -> "Y-Slice";
+            case FULL -> "Full";
+            case SLICE -> "Range";
         };
     }
 
@@ -302,6 +302,12 @@ public final class BiomeWandScreen extends Screen implements KitScaled {
             }
         }
         PacketDistributor.sendToServer(new TerraformNetwork.UpdateBiomeWandPayload(hand == InteractionHand.MAIN_HAND, cfg, applyNow));
+    }
+
+    /** The preview is in the world. */
+    @Override
+    public boolean blursWorld() {
+        return false;
     }
 
     @Override

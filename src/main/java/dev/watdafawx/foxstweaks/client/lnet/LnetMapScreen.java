@@ -108,6 +108,7 @@ public class LnetMapScreen extends Screen {
 
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        FoxKit.frost(g, partialTick);
         g.fill(0, 0, width, height, 0xB0000000);
         theme.drawPanel(g, left, top, w, h);
     }

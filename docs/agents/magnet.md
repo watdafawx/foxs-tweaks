@@ -99,6 +99,8 @@ places the window. Its top is the same for all tabs (`MagnetScreen.place`), so t
   tooltip (`fits` fails on a button without one). `toggles` = lit while on, red slash while off; `litWhile` = one of a choice. Pictures
   are items, `ItemButton.Icon` (`textures/gui/filter_icons.png`, drawn by `tools/filter-icons/make.py`), `mono` (the white blocker icons)
   or a `glyph`. Do not bring back wide text buttons.
+- **Names:** `ItemButton.titled(screen, title)` puts the hovered button's name in the window title, so pictures can be learned without
+  waiting for a tooltip.
 - **Tool buttons of a list** stand at the start of its header line: `panel.tools(count)`, `FilterPanel.TOOL` px apart.
 - **Magnetar:** one window; the Area tab holds mode, steppers, marking and shaping in the world, with shape, presets and the owner's magnet in a popover, through `AreaEditor`, which the
   old Magnet Blocker's screen shares. `MagnetBlockerScreen.of(state)` picks the screen. Centred, can be dragged.

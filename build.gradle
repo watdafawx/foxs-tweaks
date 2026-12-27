@@ -1149,3 +1149,21 @@ jar {
         doFirst { delete "${dir}/accelworld" }
     }
 }
+
+// A dev check quits normally whatever it found, so a run whose report holds a FAIL line would still count as a success.
+tasks.withType(JavaExec).configureEach {
+    if (!name.startsWith('run'))
+        return
+
+    def task = it
+    def started = 0L
+    doFirst { started = System.currentTimeMillis() }
+    doLast {
+        def dir = task.hasProperty('gameDirectory') ? task.gameDirectory.get().asFile : workingDir
+        def failed = (dir.listFiles() ?: [] as File[])
+                .findAll { it.name ==~ /foxstweaks-.*\.txt/ && it.lastModified() >= started }
+                .collectMany { report -> report.readLines('UTF-8').findAll { it.trim() ==~ /(\[[^\]]*\] *)?FAIL\b.*/ }.collect { "${report.name}: ${it.trim()}" } }
+        if (failed)
+            throw new GradleException("${failed.size()} failed check line(s):\n  " + failed.join('\n  '))
+    }
+}

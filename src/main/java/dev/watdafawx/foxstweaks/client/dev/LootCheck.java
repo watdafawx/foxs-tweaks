@@ -415,6 +415,12 @@ public final class LootCheck {
             check("a killed zombie drops 3 emeralds", emeralds == 3, drops.toString());
             check("and 3 rotten flesh", rotten == 3, drops.toString());
         });
+        // Saving reloads the datapacks, which used to leave the item column on "Loading..." for good.
+        when(() -> ((DataWorkbenchScreen) Minecraft.getInstance().screen).devContextFresh(), mc -> {
+            check("an item is picked", !((DataWorkbenchScreen) mc.screen).devStack().isEmpty(), "none");
+            check("item column loads again after a save", ((DataWorkbenchScreen) mc.screen).devContextLoaded(), "still loading");
+            shot("loot-column-after-save");
+        });
 
         // ---- layout at every scale ----
         for (int scale = 2; scale <= 4; scale++) {

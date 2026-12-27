@@ -407,4 +407,31 @@ public final class ApothicTooltip {
 
         return width;
     }
+
+    /** The same elements with every text line wrapped to {@code maxWidth}; sockets draw themselves and stay whole. */
+    public static List<Either<FormattedText, TooltipComponent>> wrap(Font font, List<Either<FormattedText, TooltipComponent>> elements, int maxWidth) {
+        List<Either<FormattedText, TooltipComponent>> out = new ArrayList<>();
+
+        for (var element : elements) {
+            if (element.left().isEmpty() || font.width(element.left().get()) <= maxWidth) {
+                out.add(element);
+                continue;
+            }
+
+            for (FormattedText line : font.getSplitter().splitLines(element.left().get(), maxWidth, net.minecraft.network.chat.Style.EMPTY))
+                out.add(Either.left(line));
+        }
+
+        return out;
+    }
+
+    public static int height(Font font, List<Either<FormattedText, TooltipComponent>> elements) {
+        int height = 0;
+
+        for (var element : elements)
+            height += element.right().orElse(null) instanceof SocketTooltipRenderer.SocketComponent socket
+                    ? new SocketTooltipRenderer(socket).getHeight() : 10;
+
+        return height;
+    }
 }

@@ -875,6 +875,12 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
         return false;
     }
 
+    /** The hologram behind the panels is the thing being edited. */
+    @Override
+    public boolean blursWorld() {
+        return false;
+    }
+
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         // Never vanilla's blur: the hologram behind the panels is the thing being edited.

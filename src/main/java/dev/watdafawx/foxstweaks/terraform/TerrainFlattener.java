@@ -360,13 +360,15 @@ public final class TerrainFlattener {
                 if (job.cfg.protectBlockEntities() && level.getBlockEntity(mp) != null) return false;
                 if (job.cfg.naturalOnly()) {
                     BlockState st = level.getBlockState(mp);
-                    if (!st.isAir() && !isNaturalOrVegetation(st)) return false;
+                    // Bedrock is never edited, so it must not stop the ground just above it from being shaped.
+                    if (!st.isAir() && !st.is(Blocks.BEDROCK) && !isNaturalOrVegetation(st)) return false;
                 }
             }
         }
 
         // Capture surface strata (top block + 3 subsurface blocks) so the result looks naturally generated
         BlockState surface = level.getBlockState(mp.set(wx, oldY, wz));
+        if (surface.is(Blocks.BEDROCK)) return false;
         if (surface.isAir() || isVegetation(surface) || isWaterOrAquatic(surface)
                 || (waterTop != Integer.MIN_VALUE && job.cfg.waterMode() == FlattenWandConfig.WaterMode.FILL && (surface.is(Blocks.DIRT) || surface.is(Blocks.GRAVEL) || surface.is(Blocks.CLAY)))) {
             surface = Blocks.GRASS_BLOCK.defaultBlockState();
@@ -440,7 +442,8 @@ public final class TerrainFlattener {
     private static void setTracked(ActiveJob job, BlockPos pos, BlockState newState) {
         BlockPos imm = pos.immutable();
         BlockState prev = job.level.getBlockState(imm);
-        if (prev.equals(newState)) return;
+        // Bedrock is the floor of the world: strata shifted down onto it stop there.
+        if (prev.equals(newState) || prev.is(Blocks.BEDROCK)) return;
         job.backup.putIfAbsent(imm, prev);
         job.level.setBlock(imm, newState, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
     }
@@ -497,7 +500,7 @@ public final class TerrainFlattener {
     }
 
     private static BlockState pickSubsurface(BlockState candidate, BlockState fallbackSurface) {
-        if (!candidate.isAir() && !isVegetation(candidate) && !candidate.is(Blocks.WATER)) {
+        if (!candidate.isAir() && !candidate.is(Blocks.BEDROCK) && !isVegetation(candidate) && !candidate.is(Blocks.WATER)) {
             if (candidate.is(Blocks.GRASS_BLOCK) || candidate.is(Blocks.MYCELIUM) || candidate.is(Blocks.PODZOL)) {
                 return Blocks.DIRT.defaultBlockState();
             }

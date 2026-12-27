@@ -92,7 +92,12 @@ All of these are read from `ae2:*` by whichever pack is active, only when `GuiKi
 - **Switch and checkbox**: `ae2:textures/guis/checkbox.png` (64x64). Switch 22x12: off `(0,28)`, off + focus `(22,28)`, on `(0,40)`, on + focus `(22,40)`. Tick box 14x14: off `(28,0)`, off + focus `(42,0)`, on `(28,14)`, on + focus `(42,14)`.
 - **Icons and slot**: `ae2:textures/guis/states.png` (256x256, 16x16 cells). Only invalid uses a native icon cell. Arrows, clear, check, locks and help use the paths in `Fox-UI/scripts/icons/kit_controls.svg` on every skin. Export at 480x48 to `textures/gui/kit_controls.png` (ten 48 px cells rendered at 16 GUI px). The checkbox keeps its own original tick mask in procedural mode. **Many cells are empty** (magenta in the montage), e.g. `(16,128)` is not a tick, so check a cell on the real sheet before adding it. Item slot cell: `(192,192)` 18x18. Other cells seen: sort by name/amount `(0/16, 64)`, priority `(144,64)`, fullness `(0/16/32, 80)`, fuzzy modes `(0..64, 96)`, whitelist/blacklist `(32/48, 128)`; 8x8 `S_*` icons start at `(224,192)`.
 - **Button rail**: GUI sprite `ae2:vertical_buttons_bg` (21x26, nine-slice border top 2, bottom 4, left/right 0). It is framed on top, left and bottom and **open on its right**, so it goes against the LEFT edge of a panel (width = button + 6, buttons 3 px in); on a right edge it shows its open side outward.
-- **Tabs** are not a component: use `KitButton.setSelected(true)` (accent underline).
+- **Tabs** are not a component: use `KitButton.setSelected(true)` (light blue key).
+- **States** (Fox UI 1.7.0): a state recolours the whole key and never its shape: selected = light blue (`btnSelected*`), hovered = lighter
+  grey, disabled = flat and faint, primary = dark blue with white text (`setPrimary`, one per screen). A chosen button stays active; do not
+  use `active = false` for "chosen". Draw your own keys with `drawButtonBg` / `drawPrimaryButton`, never a lit edge or underline.
+- **Blur** (Fox UI 1.7.0, `guiGlassBlur`): `FoxKit.frost` blurs the world once per frame; `KitScaled` screens get it by themselves, others call
+  it. A screen that needs the world sharp returns false from `blursWorld()`. `GameRendererBlurMixin` holds back vanilla's blur meanwhile.
 - Not worth copying: `extra_panels.png` (inset panel and 3x3 grid panel) and `pattern_modes.png`; `drawInsetFrame` and `drawPanel` already cover them.
 
 ### 7. Fix it in one place (what every screen must call)

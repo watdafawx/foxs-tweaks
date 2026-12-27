@@ -138,6 +138,7 @@ public class EffectsFilterScreen extends Screen {
 
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        FoxKit.frost(g, partialTick);
         super.renderBackground(g, mouseX, mouseY, partialTick);
         theme.drawPanel(g, left, top, W, H);
         g.drawString(font, title, left + 10, top + 9, theme.text, false);

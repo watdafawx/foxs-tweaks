@@ -95,11 +95,7 @@ public final class HologramSkyMaskScreen extends Screen implements KitScaled {
     @Override
     public void renderBackground(GuiGraphics g, int mx, int my, float tick) {
         g.fill(0, 0, this.width, this.height, 0x80000000);
-    }
-
-    @Override
-    public void render(GuiGraphics g, int mx, int my, float tick) {
-        renderBackground(g, mx, my, tick);
+        // Here and not in render: super.render draws the background again, which would dim the finished panel.
         GuiKitTheme t = this.theme;
         t.drawPanel(g, px0, py0, pw, ph);
         g.drawString(font, title, px0 + 10, py0 + 10, t.text, false);
@@ -113,7 +109,6 @@ public final class HologramSkyMaskScreen extends Screen implements KitScaled {
                 g.fill(x + col * w / SIZE, y + row * h / SIZE, x + (col + 1) * w / SIZE, y + (row + 1) * h / SIZE, color);
             }
         }
-        super.render(g, mx, my, tick);
     }
 
     @Override

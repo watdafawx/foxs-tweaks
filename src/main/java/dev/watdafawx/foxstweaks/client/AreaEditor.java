@@ -26,7 +26,7 @@ final class AreaEditor {
     /** Width, height and depth of the ready-made areas. */
     static final Vec3i[] SIZES = {new Vec3i(7, 5, 7), MagnetBlocker.DEFAULT_SIZE, new Vec3i(33, 17, 33)};
     static final String[] SIZE_NAMES = {"small", "medium", "large"};
-    private static final int FIELD = 0xFF33E6FF, FIELD_OFF = 0xFF7A8290;
+    private static final int FIELD = 0xFF33E6FF, FIELD_OFF = 0xFF7A8290, FIELD_ON_LIGHT = 0xFF006C8C;
 
     MagnetBlocker settings;
     final boolean canEdit;
@@ -328,7 +328,9 @@ final class AreaEditor {
             if (dragged != this)
                 scale = Math.min((w / 2 - 8) / reach(0), (h / 2 - 10) / reach(v));
 
-            theme.get().drawInsetFrame(g, x, y, w, h, 0xFF10131C);
+            var t = theme.get();
+            int grid = t.fieldText & 0x00FFFFFF;
+            t.drawInsetFrame(g, x, y, w, h, t.fieldBg);
             g.enableScissor(x + 1, y + 1, x + w - 1, y + h - 1);
 
             int every = scale >= 4 ? 1 : 8;
@@ -337,12 +339,13 @@ final class AreaEditor {
             for (int i = -span; i <= span; i++) {
                 if (i % every == 0) {
                     int lineX = (int) Math.round(px(i)), lineY = (int) Math.round(py(i));
-                    g.fill(lineX, y + 1, lineX + 1, y + h - 1, i % 8 == 0 ? 0x22FFFFFF : 0x10FFFFFF);
-                    g.fill(x + 1, lineY, x + w - 1, lineY + 1, i % 8 == 0 ? 0x22FFFFFF : 0x10FFFFFF);
+                    g.fill(lineX, y + 1, lineX + 1, y + h - 1, grid | (i % 8 == 0 ? 0x30000000 : 0x14000000));
+                    g.fill(x + 1, lineY, x + w - 1, lineY + 1, grid | (i % 8 == 0 ? 0x30000000 : 0x14000000));
                 }
             }
 
-            int colour = settings.active() ? FIELD : FIELD_OFF;
+            // The world's cyan is too pale to find on a light picture.
+            int colour = !settings.active() ? FIELD_OFF : t.dark ? FIELD : FIELD_ON_LIGHT;
             int[] r = rect(settings);
             boolean round = settings.shape() == MagnetBlocker.Shape.SPHERE
                     || settings.shape() == MagnetBlocker.Shape.CYLINDER && v == 2;
@@ -384,7 +387,7 @@ final class AreaEditor {
             var player = Minecraft.getInstance().player;
             double other = v == 1 ? player.getY() - pos.getY() : player.getZ() - pos.getZ();
             dot(g, Mth.clamp((int) px(player.getX() - pos.getX()), x + 4, x + w - 5),
-                    Mth.clamp((int) py(other), y + 4, y + h - 5), 0xFF6DFF8A);
+                    Mth.clamp((int) py(other), y + 4, y + h - 5), t.dark ? 0xFF6DFF8A : 0xFF1C7A34);
 
             // The blocker itself.
             int half = Math.max(2, (int) (scale / 2));
@@ -393,9 +396,9 @@ final class AreaEditor {
             g.renderOutline(bx - half, by - half, half * 2, half * 2, 0xFF5A2F17);
             g.disableScissor();
 
-            g.drawString(font, Component.translatable(text.apply("view." + name)), x + 4, y + 3, 0xFF8B93A6, false);
+            g.drawString(font, Component.translatable(text.apply("view." + name)), x + 4, y + 3, t.fieldText, false);
             String size = settings.size().getX() + " x " + part(settings.size(), v);
-            g.drawString(font, size, x + w - font.width(size) - 4, y + h - 10, 0xFF8B93A6, false);
+            g.drawString(font, size, x + w - font.width(size) - 4, y + h - 10, t.fieldText, false);
         }
 
         private void shape(GuiGraphics g, int[] r, boolean round, int fill, int edge) {

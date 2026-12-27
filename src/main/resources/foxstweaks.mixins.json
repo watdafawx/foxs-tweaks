@@ -91,6 +91,7 @@
     "InfuserScreenMixin",
     "HologramToastDeferMixin",
     "NoPauseOnFocusLossMixin",
+    "GameRendererBlurMixin",
     "ChannelAudioTapMixin",
     "SoundEngineAudioTapMixin",
     "Ae2EmiQuickFillMixin",

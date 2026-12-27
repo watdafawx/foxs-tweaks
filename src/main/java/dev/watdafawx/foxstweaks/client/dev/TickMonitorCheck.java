@@ -343,6 +343,14 @@ public final class TickMonitorCheck {
         add(2, () -> {
             shot("tickmon-6-killall-popup.png");
             EntityMonitorScreen s = screen();
+            int spared = s.devKillToll();
+            check("Kill all button shows the number that dies", s.devKillAllLabel().contains(String.valueOf(spared)), s.devKillAllLabel() + " vs " + spared);
+            s.devToggleVillagers();
+            check("the tick box adds the 12 villagers", s.devKillToll() == spared + 12, spared + " -> " + s.devKillToll());
+        });
+        add(10, () -> {
+            shot("tickmon-6b-killall-villagers.png");
+            EntityMonitorScreen s = screen();
             s.devCancelKillAll();
             check("Esc closes Kill-all popup", !s.devIsKillAllPopupOpen(), "popup still open");
         });
@@ -352,6 +360,15 @@ public final class TickMonitorCheck {
             EntityMonitorScreen s = screen();
             s.devSetKeepNamed(true);
             s.devSetDim("minecraft:overworld");
+            // Only the pigs there now count: more may spawn by themselves right after.
+            doomed.clear();
+            doomed.addAll(onServer(p -> {
+                var ids = new java.util.HashSet<java.util.UUID>();
+                for (Entity e : p.serverLevel().getAllEntities())
+                    if (e.getType() == EntityType.PIG && !e.hasCustomName())
+                        ids.add(e.getUUID());
+                return ids;
+            }));
             // Ensure pig row is visible (scroll 0 or search "pig")
             boolean arm = s.devClickRowButton("minecraft:pig", "kill");
             boolean confirm = arm && s.devClickRowButton("minecraft:pig", "kill");
@@ -364,14 +381,14 @@ public final class TickMonitorCheck {
                     if (e.getType() == EntityType.PIG && !e.isRemoved()) {
                         if (e.hasCustomName())
                             named++;
-                        else
+                        else if (doomed.contains(e.getUUID()))
                             unnamed++;
                     }
                 }
                 return new int[]{unnamed, named};
             });
             check("kill removes unnamed pigs and spares named pig (keepNamed=on)",
-                    pigCounts[0] == 0 && pigCounts[1] == 1,
+                    doomed.size() >= 9 && pigCounts[0] == 0 && pigCounts[1] == 1,
                     "unnamed=" + pigCounts[0] + " named=" + pigCounts[1]);
         });
 
@@ -418,7 +435,7 @@ public final class TickMonitorCheck {
             worldNoHighlight = grab("tickmon-10-world-no-highlight.png");
             EntityMonitorScreen.open(null, EntityMonitorScreen.TAB_BE);
         });
-        add(6, () -> {
+        addWait(6, () -> screen() != null && screen().devSnapSeq() >= 1, 60, () -> {
             EntityMonitorScreen s = screen();
             s.devSetView(EntityMonitorScreen.VIEW_PLACES);
             s.devSetDim("minecraft:overworld");
@@ -443,7 +460,7 @@ public final class TickMonitorCheck {
             // Clear button test
             EntityMonitorScreen.open(null, EntityMonitorScreen.TAB_ENTITIES);
         });
-        add(6, () -> {
+        addWait(6, () -> screen() != null && screen().devSnapSeq() >= 1, 60, () -> {
             EntityMonitorScreen s = screen();
             boolean cleared = s.devClickClearHighlight();
             check("Clear highlights button clears active highlight", cleared && !TickMonitorHighlight.hasActive(),
@@ -461,7 +478,8 @@ public final class TickMonitorCheck {
             shot("tickmon-12-entity-highlight.png");
             TickMonitorHighlight.devExpireInMs(120);
         });
-        add(8, () -> {
+        // By the clock, not by ticks: a frame that took long runs several ticks at once.
+        addWait(4, () -> !TickMonitorHighlight.hasActive(), 60, () -> {
             check("highlight auto-clears after timeout", !TickMonitorHighlight.hasActive(), "still active after timeout");
         });
 
@@ -565,6 +583,8 @@ public final class TickMonitorCheck {
     private static void add(int waitTicks, Runnable run) {
         STEPS.add(new Step(waitTicks, null, 0, run));
     }
+
+    private static final java.util.Set<java.util.UUID> doomed = new java.util.HashSet<>();
 
     private static void addWait(int minWait, BooleanSupplier ready, int maxWait, Runnable run) {
         STEPS.add(new Step(minWait, ready, maxWait, run));

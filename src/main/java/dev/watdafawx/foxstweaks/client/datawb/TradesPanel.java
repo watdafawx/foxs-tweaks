@@ -147,20 +147,20 @@ public final class TradesPanel extends WorkbenchPanel {
     private void initPools() {
         if (source.equals(WANDERER)) {
             int w = (ow - 2) / 2;
-            button("Common", ox, top, w, 16, "The wandering trader picks 5 of these", () -> pickRare(false)).active = rare;
-            button("Rare", ox + w + 2, top, ow - w - 2, 16, "The wandering trader picks 1 of these", () -> pickRare(true)).active = !rare;
+            WorkbenchLook.picked(button("Common", ox, top, w, 16, "The wandering trader picks 5 of these", () -> pickRare(false)), !rare);
+            WorkbenchLook.picked(button("Rare", ox + w + 2, top, ow - w - 2, 16, "The wandering trader picks 1 of these", () -> pickRare(true)), rare);
         }
         else {
             int w = (ow - 8) / 5;
 
             for (int i = 0; i < 5; i++) {
                 int l = i + 1;
-                button(Integer.toString(l), ox + i * (w + 2), top, i == 4 ? ow - 4 * (w + 2) : w, 16,
+                WorkbenchLook.picked(button(Integer.toString(l), ox + i * (w + 2), top, i == 4 ? ow - 4 * (w + 2) : w, 16,
                         LEVELS[i] + " (level " + l + ")", () -> {
                             level = l;
                             offerScroll = 0;
                             host.rebuild();
-                        }).active = level != l;
+                        }), level == l);
             }
         }
 

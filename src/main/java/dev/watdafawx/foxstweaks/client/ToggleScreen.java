@@ -293,6 +293,12 @@ public class ToggleScreen extends Screen implements KitScaled {
     // ---------------------------------------------------------------------------------------------
     // Drawing
 
+    /** A small overlay over live gameplay. */
+    @Override
+    public boolean blursWorld() {
+        return false;
+    }
+
     @Override
     public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         // Empty on purpose: a small floating overlay over live gameplay (isPauseScreen() is false), so no blur or dim.

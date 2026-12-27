@@ -254,7 +254,7 @@ public final class LootPanel extends WorkbenchPanel {
     }
 
     private void view(String name, int x, int w, String label, View target, String tip) {
-        button("view." + name, x, bodyY, w, 14, label, tip, () -> setView(target)).active = view != target;
+        WorkbenchLook.picked(button("view." + name, x, bodyY, w, 14, label, tip, () -> setView(target)), view == target);
     }
 
     private void initActions() {

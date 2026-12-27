@@ -26,6 +26,11 @@ ALLOW = {
     "client/ToggleScreen.java", "client/HologramPickerScreen.java", "ae2variant/client/VariantCrafterScreen.java",
     "client/compat/IrisSettingsSearch.java", "client/tagbus/TagBusClient.java", "client/toolbox/ToolboxGui.java",
     "client/search/SearchAssist.java",
+    # counts and marks on item icons, as vanilla draws a stack's count
+    "client/FilterPanel.java", "client/ItemButton.java", "client/tagbus/TagBusSimple.java", "client/tagbus/TagCardSlots.java",
+    "client/tagpattern/TagPatternClient.java",
+    # own dark buttons beside another mod's screen; channel names in their line's bright colour
+    "client/lnet/LnetClient.java", "client/lnet/LnetMapScreen.java",
 }
 
 

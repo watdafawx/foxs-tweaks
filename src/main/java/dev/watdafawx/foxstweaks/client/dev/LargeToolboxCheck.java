@@ -430,6 +430,20 @@ public final class LargeToolboxCheck {
     }
 
     /** The crafting recipe: a Create toolbox with items in it goes in, a Large Toolbox with the same items comes out. */
+    private static double sharpness;
+
+    /** The mean step between neighbouring pixels in the left quarter of the window, where only the world shows. */
+    private static double sharpness(Minecraft mc) {
+        try (var image = net.minecraft.client.Screenshot.takeScreenshot(mc.getMainRenderTarget())) {
+            long sum = 0;
+            int w = image.getWidth() / 4, h = image.getHeight();
+            for (int y = 0; y < h; y++)
+                for (int x = 1; x < w; x++)
+                    sum += Math.abs((image.getPixelRGBA(x, y) >> 8 & 0xFF) - (image.getPixelRGBA(x - 1, y) >> 8 & 0xFF));
+            return sum / (double) (w * h);
+        }
+    }
+
     /** Popovers over a container, driven by real input: E in a text field, theme, glass, scale, and an outside click with an item on the cursor. */
     private static void popovers() {
         add(10, () -> {
@@ -466,6 +480,8 @@ public final class LargeToolboxCheck {
             check("Light saved from a container", ClientConfig.SPAWN_WARD_THEME.get() == ClientConfig.SpawnWardThemeMode.LIGHT, String.valueOf(ClientConfig.SPAWN_WARD_THEME.get()));
             RealInput.click(menu.devGlass());
             check("glass saved from a container", ClientConfig.GUI_GLASS.get(), "off");
+            check("the cog menu has a live Blur slider", menu.devBlurSlider() != null, "none");
+            FoxKit.PREFS.saveGlassBlur(0);
             menu.devSetScaleStep(KitDisplayMenu.stepOf(3));
         });
         add(5, () -> {
@@ -473,6 +489,24 @@ public final class LargeToolboxCheck {
             var menu = FoxKit.POPOVERS.menu(mc.screen);
             check("container at its own scale 3, popover reopened", (int) mc.getWindow().getGuiScale() == 3 && menu.popover.isOpen(),
                     "scale=" + mc.getWindow().getGuiScale() + " open=" + menu.popover.isOpen());
+            check("the Blur slider is usable on glass", menu.devBlurSlider().active, "inactive");
+            shot(mc, "toolbox-blur-0.png");
+            sharpness = sharpness(mc);
+            var blur = FoxKit.POPOVERS.menu(mc.screen).devBlurSlider();
+            RealInput.click(blur.getX() + blur.getWidth() - 34, blur.getY() + blur.getHeight() / 2.0);
+            check("clicking far right on the Blur slider saves a strong blur", ClientConfig.GUI_GLASS_BLUR.get() >= 90,
+                    ClientConfig.GUI_GLASS_BLUR.get() + "%");
+        });
+        add(5, () -> {
+            var mc = Minecraft.getInstance();
+            double blurred = sharpness(mc);
+            check("full blur softens the world behind the glass", blurred < sharpness * .7, sharpness + " -> " + blurred);
+            shot(mc, "toolbox-blur-100.png");
+            FoxKit.PREFS.saveGlassBlur(50);
+        });
+        add(5, () -> {
+            var mc = Minecraft.getInstance();
+            var menu = FoxKit.POPOVERS.menu(mc.screen);
             shot(mc, "toolbox-popover-light-glass-scale3.png");
             // The held stack over the popover: the blank end of the "Theme" line, above the Dark button, where no tooltip opens.
             var by = menu.devThemeButtons().get(1);

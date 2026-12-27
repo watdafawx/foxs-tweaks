@@ -266,7 +266,7 @@ public final class SpawnWardCheck {
             KitScale.apply();
         });
 
-        add(8, () -> click(11));
+        add(8, SpawnWardCheck::openMap);
         add(8, () -> {
             var map = WardMapCheck.map();
             WardMapCheck.exercise(map);
@@ -302,7 +302,7 @@ public final class SpawnWardCheck {
             });
         });
         add(10, () -> {
-            click(11);
+            openMap();
             var map = WardMapCheck.map();
             check("reopening from server restores the hole", map.selectedCount() == 24, "count=" + map.selectedCount());
             WardMapCheck.click("Clear selection");
@@ -439,6 +439,12 @@ public final class SpawnWardCheck {
         FoxKit.POPOVERS.click(sw, b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0);
         if (close)
             display.popover.close();
+    }
+
+    /** By its label: an open popover puts its own buttons in the screen's list and shifts every index after them. */
+    private static void openMap() {
+        ((SpawnWardScreen) Minecraft.getInstance().screen).devDisplay().popover.close();
+        WardMapCheck.click("Edit chunks");
     }
 
     private static int click(int buttonIndex) {

@@ -86,7 +86,7 @@ public final class SearchAssist {
         }
     }
 
-    /** The "Did you mean" line under a focused box; nothing without a correction. */
+    /** The "Did you mean" line of a focused box; nothing without a correction. */
     public static void drawDidYouMean(GuiGraphics g, EditBox box, @Nullable String correction) {
         if (correction == null || !box.isFocused()) {
             return;
@@ -94,9 +94,15 @@ public final class SearchAssist {
         g.pose().pushPose();
         g.pose().translate(0, 0, 400);
         var font = Minecraft.getInstance().font;
-        var line = Component.translatable("foxstweaks.search_assist.did_you_mean", correction);
-        int x = box.getX(), y = box.getY() + box.getHeight() + 3;
-        // Backing plate: the line sits on whatever is below the box, which may be a light panel or other widgets.
+        // In the free end of the box itself where it fits, so it hides nothing; under it otherwise.
+        var line = Component.translatable("foxstweaks.search_assist.did_you_mean.short", correction);
+        int x = box.getX() + box.getWidth() - font.width(line) - 4, y = box.getY() + (box.getHeight() - font.lineHeight) / 2 + (box.isBordered() ? 1 : 0);
+        if (x < box.getX() + font.width(box.getValue()) + 14 || box.getHeight() < font.lineHeight) {
+            line = Component.translatable("foxstweaks.search_assist.did_you_mean", correction);
+            x = box.getX();
+            y = box.getY() + box.getHeight() + 3;
+        }
+        // Backing plate: the box may be light, and so may whatever is below it.
         g.fill(x - 2, y - 2, x + font.width(line) + 2, y + font.lineHeight + 1, 0xE0101018);
         g.drawString(font, line, x, y, 0xFFE0C060);
         g.pose().popPose();

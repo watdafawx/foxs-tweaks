@@ -671,7 +671,7 @@ public final class HologramClient {
         HologramSpec clip = HologramClipboard.peek();
         if (clip == null) {
             player.displayClientMessage(net.minecraft.network.chat.Component
-                    .literal("Clipboard is empty - copy a hologram from its editor's Layers tab.")
+                    .literal("Clipboard is empty - copy a hologram in its editor first.")
                     .withStyle(net.minecraft.ChatFormatting.GRAY), true);
             return;
         }

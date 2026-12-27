@@ -2,16 +2,23 @@ package dev.watdafawx.foxstweaks.client.kit;
 
 import dev.watdafawx.foxstweaks.ClientConfig;
 import io.github.watdafawx.foxui.GuiKitTheme;
+import io.github.watdafawx.foxui.KitBackdrop;
 import io.github.watdafawx.foxui.KitPopovers;
 import io.github.watdafawx.foxui.KitPreferences;
 import io.github.watdafawx.foxui.KitScale;
 import io.github.watdafawx.foxui.KitScaleBinding;
 import io.github.watdafawx.foxui.KitScalePrefs;
+import io.github.watdafawx.foxui.KitScaled;
 import io.github.watdafawx.foxui.KitWindowDrag;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.PostChain;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * This mod's side of Fox UI: where the GUI choices are stored, and the screen events routed into the shared popovers and
@@ -56,6 +63,20 @@ public final class FoxKit {
         }
 
         @Override
+        public int glassBlur() {
+            return ClientConfig.SPEC.isLoaded() ? ClientConfig.GUI_GLASS_BLUR.get() : 0;
+        }
+
+        @Override
+        public void saveGlassBlur(int percent) {
+            if (!ClientConfig.SPEC.isLoaded())
+                return;
+
+            ClientConfig.GUI_GLASS_BLUR.set(percent);
+            ClientConfig.GUI_GLASS_BLUR.save();
+        }
+
+        @Override
         public int scale(String key) {
             return SCALES.get(key);
         }
@@ -66,9 +87,31 @@ public final class FoxKit {
         }
     };
 
+    /** The game's menu blur, which {@code GameRenderer} keeps private. */
+    public interface BlurSource {
+        @Nullable PostChain foxstweaks$blurEffect();
+    }
+
     private static boolean installed;
 
     private FoxKit() {
+    }
+
+    /**
+     * Blurs the world behind a Frosted Glass screen, as strongly as the Blur slider says. {@link KitScaled} screens get it by
+     * themselves, unless they answer {@code blursWorld()} with false; any other screen calls this first in {@code renderBackground}.
+     */
+    public static void frost(GuiGraphics g, float partialTick) {
+        var mc = Minecraft.getInstance();
+
+        if (mc.level != null && PREFS.glass() && mc.gameRenderer instanceof BlurSource source)
+            KitBackdrop.blur(g, source.foxstweaks$blurEffect(), partialTick, KitBackdrop.strength(PREFS));
+    }
+
+    /** Whether vanilla has to leave its own menu blur out: one of our glass screens is open, and its slider decides. */
+    public static boolean ownsBlur() {
+        var mc = Minecraft.getInstance();
+        return mc.level != null && mc.screen != null && PREFS.glass() && (mc.screen instanceof KitScaled || KitBackdrop.isBlurred());
     }
 
     /** A panel the player can drag, kept in the same file as the screen scales. */
@@ -99,6 +142,11 @@ public final class FoxKit {
         // A screen being (re)built drops its old popovers, its init() attaches fresh ones; a closed one would stay in memory.
         bus.addListener((ScreenEvent.Init.Pre e) -> POPOVERS.forget(e.getScreen()));
         bus.addListener((ScreenEvent.Closing e) -> POPOVERS.forget(e.getScreen()));
+        bus.addListener((RenderFrameEvent.Pre e) -> KitBackdrop.beginFrame());
+        bus.addListener((ScreenEvent.Render.Pre e) -> {
+            if (e.getScreen() instanceof KitScaled screen && screen.blursWorld())
+                frost(e.getGuiGraphics(), e.getPartialTick());
+        });
         bus.addListener((ScreenEvent.Render.Post e) ->
                 POPOVERS.render(e.getScreen(), e.getGuiGraphics(), e.getMouseX(), e.getMouseY(), e.getPartialTick()));
 

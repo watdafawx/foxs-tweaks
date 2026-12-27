@@ -163,7 +163,13 @@ public class FoxsTweaksKeys {
      * <p>{@link KeyMapping#isDown()} stays false while a screen is open, and a tooltip only exists
      * while a screen is open, so the device has to be polled directly.
      */
+    /** Dev checks hold the key with this: the real state comes straight from GLFW. */
+    public static boolean devAffixInfoHeld;
+
     public static boolean isShowAffixInfoHeld() {
+        if (devAffixInfoHeld)
+            return true;
+
         InputConstants.Key key = SHOW_AFFIX_INFO.getKey();
 
         if (key.getValue() == InputConstants.UNKNOWN.getValue())

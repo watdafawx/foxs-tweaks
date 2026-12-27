@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.169.0
+
+- Buttons say what state they are in: the chosen one is light blue, the one under the mouse is a lighter grey, one you cannot
+  use is flat and faint, and a screen's main action is dark blue. Before, hovering looked the same as chosen.
+- Ticked boxes show a tick instead of a dash.
+- Frosted Glass has a Blur slider in the cog menu. All the way left turns the blur off.
+- Tick Monitor: Kill all is red, shows about how many mobs it will remove, and leaves villagers alone unless you tick a box.
+- Magnet and Magnetar: the window title names the button you point at, the - and + of number fields can be seen, the zone list has
+  a scrollbar, and the area pictures of the Magnet Blocker follow the light theme.
+- Magnet HUD editor: the spot in use is lit.
+- "Did you mean" stands inside the search box where there is room, so it no longer covers what is below.
+- Settings show words instead of names like WINDOW_TOP, and the effects options say "Inventory" where they mean that panel.
+  Filters say Include and Exclude. The wands and the hologram list lost their jargon.
+- The Effects look screen lights the look in use; the hologram list and sky mask screens are no longer dimmed twice.
+- Affix panel: long lines wrap instead of running off the screen.
+- Data Workbench: the column about an item updates when you save, and the removal rules text no longer runs under the cog.
+- Terrain Flattener: works near the bottom of the world, where "natural blocks only" refused every column, and never replaces bedrock.
+
 ## 1.168.1
 
 - Item Magnet: AE2 Overflow now works on its own. Before, it did nothing unless Send to AE2 was on too.

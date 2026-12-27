@@ -53,7 +53,7 @@ public class EffectsLookScreen extends Screen {
                 chosen().set(style);
                 ClientConfig.SPEC.save();
                 rebuildWidgets();
-            }).setPrimary(chosen().get() == style);
+            }).setSelected(chosen().get() == style);
             addRenderableWidget(button);
         }
 
@@ -71,6 +71,7 @@ public class EffectsLookScreen extends Screen {
 
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        FoxKit.frost(g, partialTick);
         super.renderBackground(g, mouseX, mouseY, partialTick);
         theme.drawPanel(g, left, top, W, H);
         g.drawString(font, title, left + 10, top + 9, theme.text, false);

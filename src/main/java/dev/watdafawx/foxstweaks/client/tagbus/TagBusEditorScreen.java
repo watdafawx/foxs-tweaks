@@ -1260,15 +1260,10 @@ public final class TagBusEditorScreen extends Screen implements KitScaled {
             int w = font.width(label) + font.width(state) + 22;
             boolean active = i == list;
             boolean over = mx >= x && mx < x + w && my >= tabsY && my < tabsY + 16;
-            theme.drawButtonBg(g, x, tabsY, w, 16, true, over);
-            if (active) {
-                int barCol = theme.dark ? 0xFF7CC0F5 : 0xFF1D62A8;
-                g.fill(x + 2, tabsY + 14, x + w - 2, tabsY + 16, barCol);
-                g.renderOutline(x, tabsY, w, 16, barCol);
-            }
+            theme.drawButtonBg(g, x, tabsY, w, 16, true, over, active);
 
-            int btnBg = over ? theme.btnHoverBg : theme.btnBg;
-            int lblCol = over ? theme.btnHoverText : theme.btnText;
+            int btnBg = active ? theme.btnSelectedBg : over ? theme.btnHoverBg : theme.btnBg;
+            int lblCol = active ? theme.btnSelectedText : over ? theme.btnHoverText : theme.btnText;
             int stateColor = GuiKitTheme.ensureContrast(rawStateCol, btnBg, 4.7);
             int ty = theme.buttonTextY(tabsY, 16, true, over);
             g.drawString(font, label, x + 6, ty, lblCol, false);

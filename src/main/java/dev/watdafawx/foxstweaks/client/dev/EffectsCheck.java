@@ -454,6 +454,9 @@ public final class EffectsCheck {
             press("foxstweaks.effects.settings.looks");
         });
         add(8, () -> {
+            long picked = widgets(Minecraft.getInstance().screen).stream()
+                    .filter(w -> w instanceof io.github.watdafawx.foxui.KitButton b && b.isSelected()).count();
+            check("the current look and the HUD tab are lit", picked == 2, picked + " selected");
             check("Choose a look opens the picker", Minecraft.getInstance().screen instanceof EffectsLookScreen, screenName());
             fits("look picker");
             press("foxstweaks.effects.look.bars");

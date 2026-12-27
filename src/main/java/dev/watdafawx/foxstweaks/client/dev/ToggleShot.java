@@ -12,6 +12,8 @@ import org.slf4j.Logger;
 import com.mojang.logging.LogUtils;
 
 import dev.watdafawx.foxstweaks.FoxsTweaks;
+import dev.watdafawx.foxstweaks.client.AffixTooltipHandler;
+import dev.watdafawx.foxstweaks.client.FoxsTweaksKeys;
 import dev.watdafawx.foxstweaks.client.ToggleScreen;
 import dev.watdafawx.foxstweaks.compat.ApothicAffixToggle;
 import dev.watdafawx.foxstweaks.compat.ApothicTestGear;
@@ -158,6 +160,9 @@ public final class ToggleShot {
             check("closing returns to the inventory", mc.screen instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>, String.valueOf(mc.screen));
         });
 
+        if (apotheosis)
+            affixPanel();
+
         add(10, () -> {
             log("done: " + (failures == 0 ? "ALL PASS" : failures + " FAILURE(S)"));
             try {
@@ -167,6 +172,46 @@ public final class ToggleShot {
             }
             Minecraft.getInstance().stop();
         });
+    }
+
+    /** The affix panel beside the tooltip of the first and the last hotbar slot must stay on the screen at every GUI scale. */
+    private static void affixPanel() {
+        add(2, () -> onServer(p -> {
+            p.getInventory().setItem(p.getInventory().selected == 8 ? 0 : 8, p.getMainHandItem().copy());
+            return null;
+        }));
+
+        for (int scale : new int[] { 2, 3, 4 }) {
+            add(10, () -> {
+                var mc = Minecraft.getInstance();
+
+                FoxsTweaksKeys.devAffixInfoHeld = true;
+                mc.options.guiScale().set(scale);
+                mc.resizeDisplay();
+                mc.setScreen(new net.minecraft.client.gui.screens.inventory.InventoryScreen(mc.player));
+            });
+
+            for (boolean last : new boolean[] { false, true }) {
+                String name = "affix-panel-scale" + scale + (last ? "-right" : "-left");
+
+                add(6, () -> {
+                    AffixTooltipHandler.lastPanel = null;
+                    var screen = (net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>) Minecraft.getInstance().screen;
+                    var slots = screen.getMenu().slots.stream().filter(s -> s.getItem().is(Items.NETHERITE_SWORD)).toList();
+                    var slot = last ? slots.getLast() : slots.getFirst();
+
+                    RealInput.move(screen.getGuiLeft() + slot.x + 8, screen.getGuiTop() + slot.y + 8);
+                });
+                add(6, () -> {
+                    int[] panel = AffixTooltipHandler.lastPanel;
+
+                    check(name + " is on the screen", panel != null && panel[0] >= 0 && panel[0] + panel[1] <= panel[2], java.util.Arrays.toString(panel));
+                    shot(name + ".png");
+                });
+            }
+        }
+
+        add(2, () -> FoxsTweaksKeys.devAffixInfoHeld = false);
     }
 
     private static ItemStack enchanted(ServerPlayer p, ItemStack stack, List<ResourceKey<Enchantment>> keys) {

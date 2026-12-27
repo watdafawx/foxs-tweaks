@@ -116,6 +116,12 @@ public final class HologramAudioScreen extends Screen implements KitScaled {
         return false;
     }
 
+    /** The point of this panel is watching the hologram react. */
+    @Override
+    public boolean blursWorld() {
+        return false;
+    }
+
     @Override
     public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         // No blur and almost no tint: the point of this panel is watching the hologram react.

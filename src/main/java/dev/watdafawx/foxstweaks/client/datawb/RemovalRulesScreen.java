@@ -273,7 +273,7 @@ public final class RemovalRulesScreen extends StudioScreen {
         super.render(g, mouseX, mouseY, partialTick);
         g.drawString(font, title.getString(), 8, 6, WorkbenchUi.TITLE, false);
         String to = "New rules go to " + wb.studioTargetLabel();
-        g.drawString(font, to, width - 8 - font.width(to), 6, WorkbenchUi.MUTED, false);
+        g.drawString(font, to, width - 8 - 16 - 6 - font.width(to), 6, WorkbenchUi.MUTED, false);
         WorkbenchLook.inset(g, lx, ly, lx + lw, ly + lh);
         WorkbenchLook.inset(g, rx, ly, rx + rw, ly + lh);
 

@@ -38,6 +38,7 @@ keep feature detail out of this file.
 | Data Workbench | `datawb/`, `client/DataWorkbench*`, `client/Workbench{Look,ItemGrid,Context,NavButton}` | [data-workbench.md](docs/agents/data-workbench.md) |
 | Data Workbench: plug-in tabs (Loot, Trades, Tooltips) | `datawb/feature/`, `client/datawb/` | [workbench-loot.md](docs/agents/workbench-loot.md), [workbench-trades.md](docs/agents/workbench-trades.md), [workbench-tooltips.md](docs/agents/workbench-tooltips.md) |
 | Data Workbench: visual recipe editor, removal rules | `client/datawb/{Recipe*,ItemPicker*,Studio*}`, `datawb/Recipe{Slots,Rules}`, `client/compat/RecipeStudioJei` | [workbench-recipes.md](docs/agents/workbench-recipes.md) |
+| Variant Crafter (AE2 machine: block variants as autocrafting patterns), no doc yet | `ae2variant/` | read the class comments |
 | Item Magnet (charm slot; filters, AE2, void, no-go zones, Magnet Blocker block) | `magnet/`, `client/Magnet*`, `client/{FilterPanel,SidePopover,ItemButton,AreaEditor,ZoneAdjuster,Stepper}`, `client/dev/MagnetCheck`, `tools/filter-icons/` | [magnet.md](docs/agents/magnet.md) |
 | Attribute Dial | `attribute/`, `client/AttributeDial*` | [attribute-dial.md](docs/agents/attribute-dial.md) |
 | Tick Monitor (Overview, Entities, Block Entities, Chunks, Locate/Tp highlight, Kill) | `entitymon/`, `mixin/ServerLevelEntityTime*`, `mixin/LevelBlockEntityTime*`, `client/EntityMonitor*`, `client/TickMonitorHighlight`, `client/dev/TickMonitorCheck` | [entity-monitor.md](docs/agents/entity-monitor.md) |
@@ -358,6 +359,8 @@ runs, other machines or subagents. Whoever edits it runs
 - New in-game checks copy the pattern in `.claude/skills/neoforge-ingame-selftest/SKILL.md` (dev-only
   class behind a system property, own `run-*/` dir, PASS/FAIL text report, screenshots, quits at the
   end) and get their own run config + section here.
+- A `run*` task ends with an error when a `foxstweaks-*.txt` report written during it holds a FAIL line (`build.gradle`); use
+  `--continue` to run several checks in one go.
 - In-game GUI checks assert that our widgets are on screen and overlap neither each other nor the host window
   (`LnetCheck#fits`), and you look at the screenshots before saying done: a PASS report alone is not enough.
 

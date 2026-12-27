@@ -51,6 +51,15 @@ public class AffixTooltipHandler {
      */
     private static final int FRAME = 14;
 
+    /** Closest the panel's text comes to the screen edge. */
+    private static final int EDGE = 6;
+
+    /** Narrower than this a wrapped panel is a column of single words, so it goes below or above instead. */
+    private static final int MIN_WRAP = 120;
+
+    /** Left edge, width and screen width of the last panel drawn, for the dev check. */
+    public static int[] lastPanel;
+
     /**
      * Drawing a tooltip fires this same event again, so without this the first hover would recurse
      * until the stack overflows.
@@ -99,11 +108,35 @@ public class AffixTooltipHandler {
 
         int width = ApothicTooltip.width(font, elements);
         int x = anchor.x() + mainWidth + GAP;
+        int y = anchor.y();
+        int right = event.getScreenWidth() - FRAME - x;
+        int left = anchor.x() - FRAME - GAP - EDGE;
 
         // Flip to the left of the main tooltip rather than letting the positioner shove the panel
-        // back inside the screen, where it would land on top of the tooltip it belongs to.
-        if (x + width + FRAME > event.getScreenWidth())
-            x = anchor.x() - width - FRAME - GAP;
+        // back inside the screen, where it would land on top of the tooltip it belongs to. When it fits
+        // on neither side, wrap it into the wider one; when both are too narrow to read, go below or above.
+        if (width > right) {
+            if (width > left && Math.max(left, right) < MIN_WRAP) {
+                int room = event.getScreenWidth() - 2 * FRAME;
+                elements = ApothicTooltip.wrap(font, elements, room);
+                width = ApothicTooltip.width(font, elements);
+                int height = ApothicTooltip.height(font, elements);
+                int below = y + mainHeight + FRAME;
+
+                x = Math.max(EDGE, Math.min(anchor.x(), event.getScreenWidth() - width - FRAME));
+                y = below + height + EDGE <= event.getScreenHeight() ? below : Math.max(EDGE, y - height - FRAME);
+            } else {
+                if (width > left) {
+                    elements = ApothicTooltip.wrap(font, elements, Math.max(left, right));
+                    width = ApothicTooltip.width(font, elements);
+                }
+
+                if (width > right)
+                    x = anchor.x() - width - FRAME - GAP;
+            }
+        }
+
+        lastPanel = new int[]{x, width, event.getScreenWidth()};
 
         rendering = true;
 
@@ -111,7 +144,7 @@ public class AffixTooltipHandler {
             event.getGraphics().renderComponentTooltipFromElements(
                     font, elements,
                     x - POSITIONER_X_OFFSET,
-                    anchor.y() + POSITIONER_Y_OFFSET,
+                    y + POSITIONER_Y_OFFSET,
                     stack);
         } finally {
             rendering = false;

@@ -23,10 +23,15 @@ public final class ClientConfig {
     }
 
     // ---- spawnWard ----
-    public enum SpawnWardThemeMode {
+    public enum SpawnWardThemeMode implements net.neoforged.neoforge.common.TranslatableEnum {
         AUTO,
         LIGHT,
-        DARK
+        DARK;
+
+        @Override
+        public net.minecraft.network.chat.Component getTranslatedName() {
+            return net.minecraft.network.chat.Component.translatable("foxstweaks.option.theme." + name().toLowerCase(java.util.Locale.ROOT));
+        }
     }
 
     static {
@@ -52,6 +57,12 @@ public final class ClientConfig {
                     "Draw every Fox UI screen of this mod as translucent frosted glass, light or dark per the theme.",
                     "The Glass switch in each screen's cog menu flips this.")
             .define("guiGlass", false);
+
+    public static final ModConfigSpec.IntValue GUI_GLASS_BLUR = BUILDER
+            .comment(
+                    "How blurry the world behind Frosted Glass screens is, in percent. 0 keeps it sharp.",
+                    "The Blur slider in each screen's cog menu sets this.")
+            .defineInRange("guiGlassBlur", 50, 0, 100);
 
     static {
         BUILDER.pop();
@@ -85,7 +96,7 @@ public final class ClientConfig {
     }
 
     // ---- magnetHud ----
-    public enum MagnetHudSpot {
+    public enum MagnetHudSpot implements net.neoforged.neoforge.common.TranslatableEnum {
         LEFT_OF_HOTBAR,
         RIGHT_OF_HOTBAR,
         ABOVE_HOTBAR,
@@ -95,13 +106,23 @@ public final class ClientConfig {
         MIDDLE_LEFT,
         MIDDLE_RIGHT,
         BOTTOM_LEFT,
-        BOTTOM_RIGHT
+        BOTTOM_RIGHT;
+
+        @Override
+        public net.minecraft.network.chat.Component getTranslatedName() {
+            return net.minecraft.network.chat.Component.translatable("foxstweaks.magnet.hud.spot." + name().toLowerCase(java.util.Locale.ROOT));
+        }
     }
 
-    public enum MagnetHudAnimation {
+    public enum MagnetHudAnimation implements net.neoforged.neoforge.common.TranslatableEnum {
         OFF,
         WORKING,
-        ALWAYS
+        ALWAYS;
+
+        @Override
+        public net.minecraft.network.chat.Component getTranslatedName() {
+            return net.minecraft.network.chat.Component.translatable("foxstweaks.option.magnet_animation." + name().toLowerCase(java.util.Locale.ROOT));
+        }
     }
 
     static {
@@ -223,20 +244,35 @@ public final class ClientConfig {
 
     // ---- effects ----
     /** The point of the screen the effects HUD hangs from; AUTO finds a place itself. */
-    public enum EffectsHudSpot {
+    public enum EffectsHudSpot implements net.neoforged.neoforge.common.TranslatableEnum {
         AUTO,
         TOP_LEFT, TOP, TOP_RIGHT,
         LEFT, CENTER, RIGHT,
-        BOTTOM_LEFT, BOTTOM, BOTTOM_RIGHT
+        BOTTOM_LEFT, BOTTOM, BOTTOM_RIGHT;
+
+        @Override
+        public net.minecraft.network.chat.Component getTranslatedName() {
+            return net.minecraft.network.chat.Component.translatable("foxstweaks.option.spot." + name().toLowerCase(java.util.Locale.ROOT));
+        }
     }
 
     /** What the inventory panel's side sticks to. */
-    public enum EffectsPanelX {
-        AUTO, SCREEN_LEFT, WINDOW_LEFT, WINDOW_RIGHT, SCREEN_RIGHT
+    public enum EffectsPanelX implements net.neoforged.neoforge.common.TranslatableEnum {
+        AUTO, SCREEN_LEFT, WINDOW_LEFT, WINDOW_RIGHT, SCREEN_RIGHT;
+
+        @Override
+        public net.minecraft.network.chat.Component getTranslatedName() {
+            return net.minecraft.network.chat.Component.translatable("foxstweaks.option.anchor." + name().toLowerCase(java.util.Locale.ROOT));
+        }
     }
 
-    public enum EffectsPanelY {
-        SCREEN_TOP, WINDOW_TOP, WINDOW_BOTTOM, SCREEN_BOTTOM
+    public enum EffectsPanelY implements net.neoforged.neoforge.common.TranslatableEnum {
+        SCREEN_TOP, WINDOW_TOP, WINDOW_BOTTOM, SCREEN_BOTTOM;
+
+        @Override
+        public net.minecraft.network.chat.Component getTranslatedName() {
+            return net.minecraft.network.chat.Component.translatable("foxstweaks.option.anchor." + name().toLowerCase(java.util.Locale.ROOT));
+        }
     }
 
     /** How the effects are drawn; {@code client/effects/EffectsLook} has the drawing for each. */

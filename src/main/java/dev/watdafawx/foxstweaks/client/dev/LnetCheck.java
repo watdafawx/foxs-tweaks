@@ -244,8 +244,12 @@ public final class LnetCheck {
             move(mc, at[0], at[1]);
         } else if (t == 1140)
             shot(mc, "e3-line-hover");
-        else if (t == 1145)
+        else if (t == 1145) {
+            // Again: the real mouse of the machine may have moved since.
+            var at = LnetClient.devLink();
+            move(mc, at[0], at[1]);
             button(mc, 0);
+        }
         else if (t == 1200) {
             var menu = mc.player.containerMenu;
             check("clicking the far end opens it", menu instanceof me.almana.logisticsnetworks.menu.NodeMenu node

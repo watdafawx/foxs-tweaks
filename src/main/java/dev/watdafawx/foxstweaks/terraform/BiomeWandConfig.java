@@ -12,7 +12,7 @@ import java.util.Optional;
 
 /**
  * Stored as a DataComponent on the Biome Wand item. Holds the selection mode, target biome,
- * vertical range mode (Surface / Full Column / Custom Y-Slice), precision/snow options, and
+ * vertical range mode (surface / whole column / between two heights), precision/snow options, and
  * current selection points.
  */
 public record BiomeWandConfig(
@@ -53,8 +53,8 @@ public record BiomeWandConfig(
 
     public enum HeightMode {
         SURFACE("Surface (Keep Caves)"),
-        FULL("Full Y Column"),
-        SLICE("Custom Y-Slice");
+        FULL("Whole column"),
+        SLICE("Between two heights");
 
         public final String label;
 

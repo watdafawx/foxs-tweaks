@@ -19,6 +19,12 @@ public final class HologramChatScreen extends ChatScreen implements KitScaled {
         return HologramEditorScale.editorBinding();
     }
 
+    /** Chat is opened to look at the hologram while typing. */
+    @Override
+    public boolean blursWorld() {
+        return false;
+    }
+
     private final Screen parent;
 
     public HologramChatScreen(String initial, Screen parent) {

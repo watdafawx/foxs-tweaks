@@ -45,7 +45,7 @@ public class EffectsScreen extends Screen {
                 b -> flip(ClientConfig.EFFECTS_ENABLED)), "enabled");
         add(new KitToggleButton(() -> theme, x, top + 44, w, 18, text("animate"), () -> ClientConfig.EFFECTS_ANIMATE.get(),
                 b -> flip(ClientConfig.EFFECTS_ANIMATE)), "animate");
-        add(new KitButton(() -> theme, x, top + 68, w, 18, text("looks"), b -> minecraft.setScreen(new EffectsLookScreen(this))).setPrimary(true), "looks");
+        add(new KitButton(() -> theme, x, top + 68, w, 18, text("looks"), b -> minecraft.setScreen(new EffectsLookScreen(this))), "looks");
         add(new KitButton(() -> theme, x, top + 90, half, 18, text("edithud"),
                 b -> minecraft.setScreen(new EffectsHudScreen(this))), "edithud");
         add(new KitButton(() -> theme, x + half + 4, top + 90, half, 18, text("resetpanel"), b -> EffectsPanel.reset()), "resetpanel");
@@ -74,6 +74,7 @@ public class EffectsScreen extends Screen {
 
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        FoxKit.frost(g, partialTick);
         super.renderBackground(g, mouseX, mouseY, partialTick);
         theme.drawPanel(g, left, top, W, H);
         g.drawString(font, title, left + 10, top + 9, theme.text, false);

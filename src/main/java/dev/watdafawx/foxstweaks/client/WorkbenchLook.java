@@ -1,7 +1,10 @@
 package dev.watdafawx.foxstweaks.client;
 
 import dev.watdafawx.foxstweaks.client.kit.FoxKit;
+import java.util.Collections;
 import java.util.Locale;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 import dev.watdafawx.foxstweaks.ClientConfig;
 import io.github.watdafawx.foxui.GuiKitTheme;
@@ -138,17 +141,7 @@ public enum WorkbenchLook {
 
     public static void button(GuiGraphics g, int x, int y, int w, int h, boolean active, boolean hovered, boolean selected) {
         switch (current()) {
-            case VANILLA -> {
-                if (selected) {
-                    int bg = hovered ? 0xFF215E78 : 0xFF194B61;
-                    int border = hovered ? 0xFF7AD8F5 : 0xFF3BA8CC;
-                    g.fill(x, y, x + w, y + h, border);
-                    g.fill(x + 1, y + 1, x + w - 1, y + h - 1, bg);
-                }
-                else {
-                    theme().drawButtonBg(g, x, y, w, h, active, hovered);
-                }
-            }
+            case VANILLA -> theme().drawButtonBg(g, x, y, w, h, active, hovered, selected);
             case PARCHMENT -> {
                 paper(g, x, y, w, h);
                 g.fill(x + 1, y + 1, x + w - 1, y + h - 1,
@@ -172,30 +165,44 @@ public enum WorkbenchLook {
         }
     }
 
+    /** The vanilla buttons that stand for the open view: vanilla has no such state. */
+    private static final Set<AbstractButton> PICKED = Collections.newSetFromMap(new WeakHashMap<>());
+
+    /** One of a row of views: the open one is lit and takes no clicks, instead of looking like it is out of order. */
+    public static void picked(AbstractButton b, boolean picked) {
+        b.active = !picked;
+
+        if (picked)
+            PICKED.add(b);
+        else
+            PICKED.remove(b);
+    }
+
     /** A vanilla widget button drawn in the current look, with its own label. */
     public static void button(GuiGraphics g, Font font, AbstractButton b) {
         boolean hovered = b.active && b.isHoveredOrFocused();
-        button(g, b.getX(), b.getY(), b.getWidth(), b.getHeight(), b.active, hovered, false);
+        boolean picked = PICKED.contains(b), live = b.active || picked;
+        button(g, b.getX(), b.getY(), b.getWidth(), b.getHeight(), live, hovered, picked);
         Component text = b.getMessage();
         String raw = text.getString();
         String s = WorkbenchUi.fit(font, raw, b.getWidth() - 4);
 
         if (current() == VANILLA) {
             GuiKitTheme t = theme();
-            int bg = !b.active ? t.btnDisabledBg : (hovered ? t.btnHoverBg : t.btnBg);
-            int color = !b.active ? t.btnDisabledText : (hovered ? t.btnHoverText : t.btnText);
+            int bg = picked ? t.btnSelectedBg : !b.active ? t.btnDisabledBg : (hovered ? t.btnHoverBg : t.btnBg);
+            int color = picked ? t.btnSelectedText : !b.active ? t.btnDisabledText : (hovered ? t.btnHoverText : t.btnText);
             TextColor styled = text.getStyle().getColor();
 
-            if (b.active && styled != null)
+            if (live && styled != null)
                 color = GuiKitTheme.ensureContrast(0xFF000000 | styled.getValue(), bg, 4.8);
 
             int tx = b.getX() + (b.getWidth() - font.width(s)) / 2;
-            int ty = t.buttonTextY(b.getY(), b.getHeight(), b.active, hovered);
+            int ty = t.buttonTextY(b.getY(), b.getHeight(), live, hovered);
             g.drawString(font, s, tx, ty, color, false);
             return;
         }
 
-        int color = b.active ? 0xFFFFFFFF : 0xFFA0A0A0;
+        int color = live ? 0xFFFFFFFF : 0xFFA0A0A0;
         int tx = b.getX() + (b.getWidth() - font.width(s)) / 2;
         int ty = b.getY() + (b.getHeight() - 8) / 2;
 

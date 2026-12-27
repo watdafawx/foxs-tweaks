@@ -875,12 +875,12 @@ public final class EntityMonitor {
 
     /**
      * One kill target: a dimension plus an entity type, a chunk, or both. {@code keepNamed} spares entities with a
-     * custom name, a tamed owner, or a leash; players are never touched.
+     * custom name, a tamed owner, or a leash, {@code keepVillagers} villagers and wandering traders; players are never touched.
      */
     public record Target(ResourceLocation dim, ResourceLocation type, Integer cx, Integer cz) {
     }
 
-    public static int kill(MinecraftServer server, List<Target> targets, boolean keepNamed) {
+    public static int kill(MinecraftServer server, List<Target> targets, boolean keepNamed, boolean keepVillagers) {
         int killed = 0;
 
         for (Target t : targets) {
@@ -913,6 +913,9 @@ public final class EntityMonitor {
                 if (keepNamed && spared(e))
                     continue;
 
+                if (keepVillagers && isVillager(e.getType()))
+                    continue;
+
                 hit.add(e);
             }
 
@@ -923,6 +926,11 @@ public final class EntityMonitor {
         }
 
         return killed;
+    }
+
+    /** What "villagers" means for Kill all, on both sides. */
+    public static boolean isVillager(EntityType<?> type) {
+        return type == EntityType.VILLAGER || type == EntityType.WANDERING_TRADER;
     }
 
     private static boolean spared(Entity e) {

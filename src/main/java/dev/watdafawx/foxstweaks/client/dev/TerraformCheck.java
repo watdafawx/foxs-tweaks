@@ -306,6 +306,11 @@ public final class TerraformCheck {
             check("natural noise sculpted height variation on flat ground", maxH - minH >= 2,
                     "minH=" + minH + " maxH=" + maxH);
             check("natural noise preserved grass surface strata", allGrass, "non-grass surface found");
+            boolean floor = true;
+            for (int d = -14; d <= 14; d++)
+                floor &= mc.level.getBlockState(new BlockPos(80 + d, -64, 30)).is(Blocks.BEDROCK)
+                        && !mc.level.getBlockState(new BlockPos(80 + d, -63, 30)).is(Blocks.BEDROCK);
+            check("bedrock stays where it is and is not copied upwards", floor, "row z=30");
             finish(mc);
         });
 

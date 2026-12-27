@@ -87,6 +87,15 @@ class ItemButton extends KitButton {
         };
     }
 
+    /** What a window is titled: the button under the mouse, as pictures cannot say it, else {@code open}. */
+    static Component titled(net.minecraft.client.gui.screens.Screen screen, Component open) {
+        for (var child : screen.children())
+            if (child instanceof ItemButton b && b.visible && b.isHovered())
+                return b.getMessage();
+
+        return open;
+    }
+
     private final Art art;
     private @Nullable BooleanSupplier on, lit;
     private @Nullable Supplier<Component> tip;

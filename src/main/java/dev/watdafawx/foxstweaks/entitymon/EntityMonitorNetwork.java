@@ -117,7 +117,8 @@ public final class EntityMonitorNetwork {
                     }
 
                 boolean keep = !body.has("keepNamed") || body.get("keepNamed").getAsBoolean();
-                int killed = EntityMonitor.kill(player.server, targets, keep);
+                boolean keepVillagers = body.has("keepVillagers") && body.get("keepVillagers").getAsBoolean();
+                int killed = EntityMonitor.kill(player.server, targets, keep, keepVillagers);
                 LOG.info("Tick Monitor: {} removed {} entities", player.getGameProfile().getName(), killed);
                 out.addProperty("killed", killed);
                 out.addProperty("message", killed == 0 ? "Nothing to remove (already gone, or kept: named, tamed or leashed)."

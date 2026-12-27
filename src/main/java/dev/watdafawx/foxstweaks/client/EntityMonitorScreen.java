@@ -117,6 +117,10 @@ public class EntityMonitorScreen extends Screen implements KitScaled {
     private boolean killAllPopupOpen;
     private List<Row> killAllTargets = List.of();
     private int killAllTotalEst;
+    private int killAllVillagers;
+    /** The popup's tick box: off each time it opens. */
+    private boolean killVillagers;
+    private int popTickY;
     private List<String> killAllTypeSummary = List.of();
     private int popX, popY, popW, popH;
     private int popCancelX, popCancelY, popCancelW, popCancelH;
@@ -883,9 +887,17 @@ public class EntityMonitorScreen extends Screen implements KitScaled {
                 x += keepW + 2;
 
                 killAllBtn = new KitButton(this::currentTheme, x, y, allW, 18,
-                        Component.literal(fit(killAllLabel(), allW - 6)), b -> openKillAllPopup());
+                        Component.literal(fit(killAllLabel(), allW - 6)), b -> openKillAllPopup()) {
+                    @Override
+                    protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+                        if (active)
+                            theme.drawPill(g, font, getX(), getY(), getWidth(), getHeight(), getMessage(), dangerPill(isHoveredOrFocused()));
+                        else
+                            super.renderWidget(g, mouseX, mouseY, partialTick);
+                    }
+                };
                 killAllBtn.setTooltip(Tooltip.create(Component.literal(!permitted ? "Needs op"
-                        : "Remove everything the list below shows (dimension tab and search apply). Opens a confirmation popup.")));
+                        : "Remove everything the list below shows (dimension tab and search apply), except villagers unless you tick them. Asks first.")));
                 addRenderableWidget(killAllBtn);
             }
         }
@@ -1035,7 +1047,38 @@ public class EntityMonitorScreen extends Screen implements KitScaled {
     }
 
     private String killAllLabel() {
-        return "Kill all (" + activeShownCount() + ")";
+        int n = 0, villagers = 0;
+
+        for (Row r : shown)
+            if (!r.stale) {
+                n += Math.max(1, r.count);
+                villagers += villagersIn(r);
+            }
+
+        // Villagers are spared unless ticked in the popup; a list of nothing else still opens it.
+        return "Kill ~" + (n > villagers ? n - villagers : n);
+    }
+
+    private static boolean isVillager(String typeId) {
+        ResourceLocation id = ResourceLocation.tryParse(typeId);
+        return id != null && BuiltInRegistries.ENTITY_TYPE.getOptional(id).map(dev.watdafawx.foxstweaks.entitymon.EntityMonitor::isVillager).orElse(false);
+    }
+
+    /** Villagers and wandering traders in a row, as far as the row's own list goes. */
+    private int villagersIn(Row r) {
+        if (lastView == VIEW_TYPES)
+            return isVillager(str(r.o, "type", "")) ? Math.max(1, r.count) : 0;
+
+        int n = 0;
+
+        for (JsonElement el : arrayOf(r.o, "top")) {
+            JsonArray a = el.getAsJsonArray();
+
+            if (a.size() >= 2 && isVillager(a.get(0).getAsString()))
+                n += a.get(1).getAsInt();
+        }
+
+        return n;
     }
 
     // ---- actions: Kill, Locate (Find), Tp ----
@@ -1054,14 +1097,14 @@ public class EntityMonitorScreen extends Screen implements KitScaled {
         return t;
     }
 
-    private void sendKill(List<Row> rows) {
+    private void sendKill(List<Row> rows, boolean keepVillagers) {
         if (!permitted || waiting || rows.isEmpty())
             return;
 
         List<Row> live = new ArrayList<>();
 
         for (Row r : rows)
-            if (!r.stale)
+            if (!r.stale && !(keepVillagers && lastView == VIEW_TYPES && villagersIn(r) > 0))
                 live.add(r);
 
         if (live.isEmpty())
@@ -1072,6 +1115,7 @@ public class EntityMonitorScreen extends Screen implements KitScaled {
         live.forEach(r -> targets.add(killTarget(r)));
         body.add("targets", targets);
         body.addProperty("keepNamed", keepNamed);
+        body.addProperty("keepVillagers", keepVillagers);
         waiting = true;
         setStatus("Removing...", true);
         send(EntityMonitorNetwork.KILL, body);
@@ -1091,7 +1135,8 @@ public class EntityMonitorScreen extends Screen implements KitScaled {
         }
 
         confirmRowKey = "";
-        sendKill(List.of(r));
+        // One row, asked for by name: a Villager row means villagers.
+        sendKill(List.of(r), false);
     }
 
     private void openKillAllPopup() {
@@ -1109,13 +1154,19 @@ public class EntityMonitorScreen extends Screen implements KitScaled {
 
         confirmRowKey = "";
         killAllTargets = live;
+        killVillagers = false;
+        killAllVillagers = 0;
         int total = 0;
         Map<String, Integer> byType = new LinkedHashMap<>();
 
         for (Row r : live) {
             total += Math.max(1, r.count);
+            killAllVillagers += villagersIn(r);
 
             if (lastView == VIEW_TYPES) {
+                if (villagersIn(r) > 0)
+                    continue;
+
                 String name = entityName(str(r.o, "type", ""));
                 byType.merge(name, Math.max(1, r.count), Integer::sum);
             } else {
@@ -1123,7 +1174,7 @@ public class EntityMonitorScreen extends Screen implements KitScaled {
 
                 for (JsonElement el : top) {
                     JsonArray a = el.getAsJsonArray();
-                    if (a.size() >= 2)
+                    if (a.size() >= 2 && !isVillager(a.get(0).getAsString()))
                         byType.merge(entityName(a.get(0).getAsString()), a.get(1).getAsInt(), Integer::sum);
                 }
             }
@@ -1141,7 +1192,7 @@ public class EntityMonitorScreen extends Screen implements KitScaled {
         }
 
         if (sorted.size() > cap)
-            lines.add("...and " + (sorted.size() - cap) + " more type(s)");
+            lines.add("...and " + (sorted.size() - cap) + (sorted.size() - cap == 1 ? " more type" : " more types"));
 
         killAllTypeSummary = lines;
         killAllPopupOpen = true;
@@ -1307,13 +1358,8 @@ public class EntityMonitorScreen extends Screen implements KitScaled {
         for (TabBox t : topTabs) {
             boolean active = t.id == lastTab;
             boolean over = t.hit(mouseX, mouseY);
-            theme.drawButtonBg(g, t.x, t.y, t.w, t.h, true, over);
-            if (active) {
-                int barCol = theme.dark ? 0xFF7CC0F5 : 0xFF1D62A8;
-                g.fill(t.x + 2, t.y + t.h - 2, t.x + t.w - 2, t.y + t.h, barCol);
-                g.renderOutline(t.x, t.y, t.w, t.h, barCol);
-            }
-            int txtCol = over ? theme.btnHoverText : theme.btnText;
+            theme.drawButtonBg(g, t.x, t.y, t.w, t.h, true, over, active);
+            int txtCol = active ? theme.btnSelectedText : over ? theme.btnHoverText : theme.btnText;
             drawCentered(g, fit(t.label, t.w - 4), t.x + t.w / 2, theme.buttonTextY(t.y, t.h, true, over), txtCol);
         }
 
@@ -1384,7 +1430,8 @@ public class EntityMonitorScreen extends Screen implements KitScaled {
             g.drawString(font, name, cx, c.y + 4, nameCol, false);
 
             if (msW > 0 && cx + font.width(name) + 3 + msW <= c.x + c.w - 3) {
-                int msCol = c.ms <= 0.005
+                // On the lit blue a warning colour only blurs; the other chips show it.
+                int msCol = active ? nameCol : c.ms <= 0.005
                         ? GuiKitTheme.ensureContrast(theme.rowMuted, bg, 4.5)
                         : heatOn(c.ms, bg);
                 g.drawString(font, c.msText, c.x + c.w - 4 - msW, c.y + 4, msCol, false);
@@ -1927,7 +1974,7 @@ public class EntityMonitorScreen extends Screen implements KitScaled {
 
         popW = Math.min(310, Math.max(210, pw - 20));
         int listLines = killAllTypeSummary.size();
-        popH = 74 + listLines * 10 + (listLines > 0 ? 6 : 0);
+        popH = 74 + listLines * 10 + (listLines > 0 ? 6 : 0) + (killAllVillagers > 0 ? 18 : 0);
         popX = (width - popW) / 2;
         popY = (height - popH) / 2;
 
@@ -1939,7 +1986,8 @@ public class EntityMonitorScreen extends Screen implements KitScaled {
         y += 13;
 
         String scope = lastDim.isEmpty() ? "all dimensions" : dimName(lastDim);
-        String summary = "~" + killAllTotalEst + " entities across " + killAllTargets.size() + " row(s) in " + scope;
+        int toll = killToll();
+        String summary = "~" + toll + (toll == 1 ? " entity in " : " entities in ") + scope;
         g.drawString(font, fit(summary, popW - 16), popX + 8, y, theme.text, false);
         y += 11;
 
@@ -1952,6 +2000,15 @@ public class EntityMonitorScreen extends Screen implements KitScaled {
         for (String line : killAllTypeSummary) {
             g.drawString(font, fit(line, popW - 20), popX + 10, y, theme.muted, false);
             y += 10;
+        }
+
+        if (killAllVillagers > 0) {
+            y += 3;
+            popTickY = y;
+            boolean overTick = overVillagerTick(mouseX, mouseY);
+            io.github.watdafawx.foxui.KitCheckbox.paint(g, theme, popX + 10, y, killVillagers, overTick, true);
+            g.drawString(font, fit("Also kill " + killAllVillagers + (killAllVillagers == 1 ? " villager" : " villagers"), popW - 38),
+                    popX + 28, y + 3, theme.accentGold, false);
         }
 
         // Popup buttons: Cancel (left) and Confirm Kill (right)
@@ -1973,12 +2030,26 @@ public class EntityMonitorScreen extends Screen implements KitScaled {
         drawCentered(g, "Cancel", popCancelX + popCancelW / 2, theme.buttonTextY(popCancelY, popCancelH, true, overCancel),
                 overCancel ? theme.btnHoverText : theme.btnText);
 
-        GuiKitTheme.PillColors danger = GuiKitTheme.PillColors.of(overConfirm ? 0xFF8C1C1C : 0xFF6B1414, 0xFFFF8888, 0xFFFFFFFF, 6.5);
+        overConfirm &= toll > 0;
+        GuiKitTheme.PillColors danger = toll == 0 ? GuiKitTheme.PillColors.of(0xFF3A2A2C, 0xFF6A5054, 0xFFB8A8AA, 4.5) : dangerPill(overConfirm);
         theme.drawPill(g, font, popConfirmX, popConfirmY, popConfirmW, popConfirmH, Component.literal("Confirm Kill"), danger);
         if (overConfirm)
             g.renderOutline(popConfirmX, popConfirmY, popConfirmW, popConfirmH, theme.focusRing);
 
         g.pose().popPose();
+    }
+
+    private static GuiKitTheme.PillColors dangerPill(boolean hot) {
+        return GuiKitTheme.PillColors.of(hot ? 0xFF8C1C1C : 0xFF6B1414, 0xFFFF8888, 0xFFFFFFFF, 6.5);
+    }
+
+    /** How many the popup's Confirm would remove, before named and tamed ones are spared. */
+    private int killToll() {
+        return killAllTotalEst - (killVillagers ? 0 : killAllVillagers);
+    }
+
+    private boolean overVillagerTick(double mouseX, double mouseY) {
+        return killAllVillagers > 0 && mouseX >= popX + 10 && mouseX < popX + popW - 10 && mouseY >= popTickY && mouseY < popTickY + 14;
     }
 
     private int tag(GuiGraphics g, String text, int right, int y, int color) {
@@ -2015,10 +2086,18 @@ public class EntityMonitorScreen extends Screen implements KitScaled {
         if (killAllPopupOpen) {
             if (button == 0) {
                 if (mouseX >= popConfirmX && mouseX < popConfirmX + popConfirmW && mouseY >= popConfirmY && mouseY < popConfirmY + popConfirmH) {
+                    if (killToll() == 0)
+                        return true;
+
                     List<Row> targets = new ArrayList<>(killAllTargets);
                     killAllPopupOpen = false;
                     killAllTargets = List.of();
-                    sendKill(targets);
+                    sendKill(targets, !killVillagers);
+                    return true;
+                }
+
+                if (overVillagerTick(mouseX, mouseY)) {
+                    killVillagers = !killVillagers;
                     return true;
                 }
 
@@ -2326,6 +2405,18 @@ public class EntityMonitorScreen extends Screen implements KitScaled {
 
     public String devConfirmRowKey() {
         return confirmRowKey;
+    }
+
+    public String devKillAllLabel() {
+        return killAllLabel();
+    }
+
+    public int devKillToll() {
+        return killToll();
+    }
+
+    public void devToggleVillagers() {
+        mouseClicked(popX + 16, popTickY + 7, 0);
     }
 
     public void devOpenKillAll() {

@@ -67,6 +67,8 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
     private static final String[] MODE_LABELS = {"Item", "All", "Changed", "Added", "Removed"};
     private static final int LIST_ROW = 20;
     private static final int ROW = 22;
+    /** The row of column names above the drop list. */
+    private static final int DROP_HEAD = 10;
     private static final int DROP_ROWS = 4;
     private static final String DEFAULT_SOIL = "";
     private static final String KEEP = "<keep>";
@@ -83,6 +85,9 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
     private final List<WorkbenchPanel> panels = WorkbenchPanels.create(new Host());
     private JsonObject data;
     private boolean waiting;
+    /** The last inspect reply, kept while {@link #data} is being asked for again. */
+    private JsonObject shownData;
+    private int contextTicks;
     private String status = "";
     private boolean statusOk = true;
     private int scroll;
@@ -525,6 +530,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
 
         waiting = false;
         data = json;
+        shownData = json;
 
         if (json.has("maxTickMs") && json.get("maxTickMs").isJsonPrimitive()) {
             watchdogMs = json.get("maxTickMs").getAsLong();
@@ -547,7 +553,40 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         if (!item.equals(loadedFor) || saved)
             loadEditor();
 
-        rebuildWidgets();
+        // The plug-in tabs show nothing of this but the context column, which reads it live: rebuilding would take the cursor out of a field.
+        if (panel() == null)
+            rebuildWidgets();
+    }
+
+    /** What the context column shows: the current reply, or the last one for the same item while a new one is on its way. */
+    private JsonObject contextData() {
+        return data != null ? data : shownData;
+    }
+
+    /**
+     * A save or reload drops {@link #data}, and only the item tabs ask for it again, so the context column beside the others
+     * would say "Loading..." for good. The server turns away an inspect within 250 ms of the last one without a reply: ask again.
+     */
+    private void refreshContext() {
+        if (context == null || data != null || waiting || stack.isEmpty() || !serverHasIt() || --contextTicks > 0)
+            return;
+
+        contextTicks = 20;
+        PacketDistributor.sendToServer(new DataWorkbenchNetwork.Request(DataWorkbenchNetwork.INSPECT, stack, "{}"));
+    }
+
+    public ItemStack devStack() {
+        return stack;
+    }
+
+    /** For the dev checks: whether the context column has something to show for the picked item. */
+    public boolean devContextLoaded() {
+        JsonObject d = contextData();
+        return context == null || stack.isEmpty() || d != null && str(d, "item", "").equals(stackId());
+    }
+
+    public boolean devContextFresh() {
+        return context == null || stack.isEmpty() || data != null;
     }
 
     private void sendEdit(int action, JsonObject body) {
@@ -1049,6 +1088,8 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         y += ROW;
 
         if (drops == Drops.LIST) {
+            y += DROP_HEAD;
+
             for (int r = 0; r < shownDropRows(); r++) {
                 final int row = r;
                 addRenderableWidget(box(x, y, w - 82, dropRows[r][0], v -> dropRows[row][0] = v, "item id"));
@@ -1095,7 +1136,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
 
     /** Drop rows that fit under the form at this GUI scale (block, soil, grow, drops, target = 5 rows besides). */
     private int shownDropRows() {
-        int free = (height - 30 - contentTop) / ROW - 5;
+        int free = (height - 30 - contentTop - DROP_HEAD) / ROW - 5;
         return Math.max(1, Math.min(DROP_ROWS, free));
     }
 
@@ -1616,6 +1657,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
     @Override
     public void tick() {
         super.tick();
+        refreshContext();
 
         if (panel() != null)
             panel().tick();
@@ -4939,8 +4981,10 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         y += ROW;
 
         if (drops == Drops.LIST) {
-            g.drawString(font, "item / count / chance", x, y - 13, WorkbenchUi.panelMuted(), false);
-            y += ROW * shownDropRows();
+            g.drawString(font, "Item", x, y - 1, WorkbenchUi.panelMuted(), false);
+            g.drawString(font, "Count", x + leftW - 78, y - 1, WorkbenchUi.panelMuted(), false);
+            g.drawString(font, "Chance", x + leftW - 44, y - 1, WorkbenchUi.panelMuted(), false);
+            y += DROP_HEAD + ROW * shownDropRows();
         }
 
         g.drawString(font, "Save to", x, y, labelCol, false);
@@ -5306,7 +5350,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
 
         if (ctxW > 0) {
             context = addRenderableWidget(new WorkbenchContext(ctxX, contentTop, ctxW, contentBottom - contentTop,
-                    () -> data, this::stackId, new WorkbenchContext.Links() {
+                    this::contextData, this::stackId, new WorkbenchContext.Links() {
                         @Override
                         public void recipe(String id) {
                             setTab(TAB_RECIPES);
@@ -6669,7 +6713,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             }
         }
 
-        if (tab == TAB_CROP && contentTop + ROW * (drops == Drops.LIST ? 5 + shownDropRows() : 5) > height - 30)
+        if (tab == TAB_CROP && contentTop + (drops == Drops.LIST ? DROP_HEAD + ROW * (5 + shownDropRows()) : ROW * 5) > height - 30)
             out.add("crop form taller than the screen");
 
         if (display != null && display.popover.isOpen()) {

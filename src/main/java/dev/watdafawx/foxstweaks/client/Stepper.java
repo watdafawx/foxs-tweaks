@@ -21,7 +21,6 @@ import net.minecraft.util.Mth;
  */
 final class Stepper extends AbstractWidget {
     private static final int BUTTON = 12;
-    private static final int FIELD = 0xFF33E6FF, FIELD_OFF = 0xFF7A8290;
     private final Supplier<GuiKitTheme> theme;
     private final int min, max;
     private final IntSupplier value;
@@ -119,19 +118,25 @@ final class Stepper extends AbstractWidget {
     @Override
     protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         var font = Minecraft.getInstance().font;
-        theme.get().drawInsetFrame(g, getX() + BUTTON, getY(), width - BUTTON * 2, height, 0xFF10131C);
+        var t = theme.get();
+        t.drawFieldBg(g, getX() + BUTTON, getY(), width - BUTTON * 2, height, active, typed != null);
 
         for (int side = 0; side < 2; side++) {
             int bx = side == 0 ? getX() : getX() + width - BUTTON;
             boolean hover = active && mouseX >= bx && mouseX < bx + BUTTON && mouseY >= getY() && mouseY < getY() + height;
-            theme.get().drawPanel(g, bx, getY(), BUTTON, height);
-            g.drawCenteredString(font, side == 0 ? "-" : "+", bx + BUTTON / 2, getY() + 4,
-                    hover ? FIELD : active ? 0xFFFFFFFF : FIELD_OFF);
+            t.drawButtonBg(g, bx, getY(), BUTTON, height, active, hover);
+            // Drawn, not typed: the font's own - is too thin to find on the key.
+            int ink = !active ? t.btnDisabledText : hover ? t.btnHoverText : t.btnText;
+            int cx = bx + BUTTON / 2, cy = t.buttonTextY(getY(), height, active, hover) + 3;
+            g.fill(cx - 3, cy, cx + 3, cy + 2, ink);
+            if (side == 1)
+                g.fill(cx - 1, cy - 2, cx + 1, cy + 4, ink);
         }
 
         String shown = caption != null ? caption : typed == null ? Integer.toString(value.getAsInt())
                 : typed + (System.currentTimeMillis() / 500 % 2 == 0 ? "_" : " ");
-        g.drawCenteredString(font, shown, getX() + width / 2, getY() + 4, typed == null ? 0xFFFFFFFF : FIELD);
+        g.drawString(font, shown, getX() + (width - font.width(shown)) / 2, t.centredTextY(getY(), height) + 1,
+                active ? t.fieldText : t.fieldDisabledText, false);
     }
 
     @Override

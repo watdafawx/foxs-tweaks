@@ -98,3 +98,7 @@ run-guikit/
 run-dh-room/
 run-hologram-text/
 run-raven*/
+run-fps/
+run-hologram-simple-h/
+run-hologram-trim/
+run-terraform/

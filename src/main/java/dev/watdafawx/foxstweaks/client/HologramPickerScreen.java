@@ -1884,9 +1884,9 @@ public class HologramPickerScreen extends Screen implements KitScaled {
 
     private int drawNote(GuiGraphics g, int x, int y, int w) {
         String note = switch (this.kind) {
-            case ITEM -> "Items render like in an item frame. Use Replace to swap the selected layer, or + Add layer.";
-            case ENTITY -> "Mobs have no variants. Use Replace to swap the selected layer, or + Add layer.";
-            default -> "Particles have no variants. Use Replace to swap the selected layer, or + Add layer.";
+            case ITEM -> "Items render like in an item frame. Pick swaps the part you are editing, Add as new keeps it.";
+            case ENTITY -> "Mobs have no variants. Pick swaps the part you are editing, Add as new keeps it.";
+            default -> "Particles have no variants. Pick swaps the part you are editing, Add as new keeps it.";
         };
         for (var line : this.font.split(Component.literal(note), w)) {
             g.drawString(this.font, line, x, y, MUTED, false);

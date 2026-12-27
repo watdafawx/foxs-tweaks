@@ -135,19 +135,8 @@ final class HologramUi {
                     String label, boolean on, boolean enabled, Runnable onClick) {
         GuiKitTheme t = theme();
         boolean hover = enabled && mx >= x && mx < x + w && my >= y && my < y + h;
-        int color;
-        int yOff = 0;
-        if (on && enabled) {
-            int bg = hover ? 0xFF1A4B5E : 0xFF143B4A;
-            int border = hover ? 0xFF70D8F5 : 0xFF39A8CC;
-            g.fill(x, y, x + w, y + h, border);
-            g.fill(x + 1, y + 1, x + w - 1, y + h - 1, bg);
-            color = GuiKitTheme.ensureContrast(0xFF9CEBFF, bg, 6.5);
-        } else {
-            t.drawButtonBg(g, x, y, w, h, enabled, hover);
-            color = !enabled ? t.btnDisabledText : (hover ? t.btnHoverText : t.btnText);
-            yOff = t.buttonTextYOffset(enabled, hover);
-        }
+        int color = keyFace(g, t, x, y, w, h, enabled, hover, on);
+        int yOff = t.buttonTextYOffset(enabled, hover);
         String text = ellipsize(font, label, w - 4);
         g.drawString(font, text, x + (w - font.width(text)) / 2, t.centredTextY(y, h) + yOff, color, false);
         Hit hit = new Hit(x, y, w, h);
@@ -157,23 +146,18 @@ final class HologramUi {
         return hit;
     }
 
+    /** Draws the kit's button face for that state and returns the colour its label takes. */
+    private static int keyFace(GuiGraphics g, GuiKitTheme t, int x, int y, int w, int h, boolean enabled, boolean hover, boolean selected) {
+        t.drawButtonBg(g, x, y, w, h, enabled, hover, selected);
+        return !enabled ? t.btnDisabledText : selected ? t.btnSelectedText : hover ? t.btnHoverText : t.btnText;
+    }
+
     static Hit button(GuiGraphics g, Font font, List<Hit> hits, int mx, int my, int x, int y, int w, int h,
                       String label, boolean active, boolean enabled, Runnable onClick) {
         GuiKitTheme t = theme();
         boolean hover = enabled && mx >= x && mx < x + w && my >= y && my < y + h;
-        int color;
-        int yOff = 0;
-        if (active && enabled) {
-            int bg = hover ? 0xFF215E78 : 0xFF194B61;
-            int border = hover ? 0xFF7AD8F5 : 0xFF3BA8CC;
-            g.fill(x, y, x + w, y + h, border);
-            g.fill(x + 1, y + 1, x + w - 1, y + h - 1, bg);
-            color = GuiKitTheme.ensureContrast(0xFFFFFFFF, bg, 7.0);
-        } else {
-            t.drawButtonBg(g, x, y, w, h, enabled, hover);
-            color = !enabled ? t.btnDisabledText : (hover ? t.btnHoverText : t.btnText);
-            yOff = t.buttonTextYOffset(enabled, hover);
-        }
+        int color = keyFace(g, t, x, y, w, h, enabled, hover, active);
+        int yOff = t.buttonTextYOffset(enabled, hover);
         String text = ellipsize(font, label, w - 4);
         g.drawString(font, text, x + (w - font.width(text)) / 2, t.centredTextY(y, h) + yOff, color, false);
         Hit hit = new Hit(x, y, w, h);

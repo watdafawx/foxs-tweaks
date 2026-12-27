@@ -446,13 +446,19 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
             });
     }
 
+    /** The area is outlined in the world while its tab is open. */
+    @Override
+    public boolean blursWorld() {
+        return open != Tab.AREA;
+    }
+
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         // The area is drawn in the world, so nothing dims that while it is being set.
         if (open != Tab.AREA)
             g.fill(0, 0, width, height, 0x68000000);
         theme.drawPanel(g, left, top, W, h);
-        GuiKitTheme.drawClippedText(g, font, Component.empty().append(title).append(": ").append(Component.translatable(key(open))),
+        GuiKitTheme.drawClippedText(g, font, Component.empty().append(title).append(": ").append(ItemButton.titled(this, Component.translatable(key(open)))),
                 left + MARGIN + 1, left + W - MARGIN - 20, top + 8, theme.text, false);
 
         if (open == Tab.OUTPUT && panel.editing() >= 0)

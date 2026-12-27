@@ -19,6 +19,7 @@ import io.github.watdafawx.foxui.KitIconButton;
 import io.github.watdafawx.foxui.KitPopover;
 import io.github.watdafawx.foxui.KitScaleBinding;
 import io.github.watdafawx.foxui.KitScaled;
+import io.github.watdafawx.foxui.KitScrollbar;
 import io.github.watdafawx.foxui.KitSlider;
 import io.github.watdafawx.foxui.KitSprites;
 import net.minecraft.ChatFormatting;
@@ -75,6 +76,8 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
     private String typedName;
     private static int radius = 8;
     private int zoneScroll;
+    /** Null while every zone fits. */
+    private KitScrollbar zoneBar;
     private MagnetZones.Zone hovered;
     private ItemButton around;
     /** How far a zone around the player reaches; the box shows in the world meanwhile. */
@@ -313,6 +316,7 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
 
     private void initZones(int x, int y) {
         around = null;
+        zoneBar = null;
         hovered = null;
 
         if (zone != null) {
@@ -337,6 +341,13 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
                 })));
         outlines(x + 144, y);
         textY = y + ZONE_LIST;
+
+        if (zones.size() > ZONE_ROWS) {
+            zoneBar = addRenderableWidget(new KitScrollbar(this::theme, x + FilterPanel.WIDTH - KitScrollbar.SMALL_W, textY,
+                    ZONE_ROWS * ZONE_H - 2, true, v -> zoneScroll = v));
+            zoneBar.setRange(0, zones.size() - ZONE_ROWS, 1);
+            zoneBar.setValue(zoneScroll);
+        }
     }
 
     private void outlines(int x, int y) {
@@ -403,14 +414,20 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
 
     // ---- drawing ----
 
+    /** The zones are outlined in the world while their tab is open. */
+    @Override
+    public boolean blursWorld() {
+        return tab != Tab.ZONES;
+    }
+
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         // The zones are outlined in the world while their tab is open.
         if (tab != Tab.ZONES)
             g.fill(0, 0, width, height, 0x68000000);
         theme.drawPanel(g, left, top, W, h);
-        // The tabs are pictures, so the title names the open one.
-        GuiKitTheme.drawClippedText(g, font, Component.empty().append(title).append(": ").append(name(tab)), left + MARGIN + 1,
+        // The buttons are pictures, so the title names the one under the mouse, else the open tab.
+        GuiKitTheme.drawClippedText(g, font, Component.empty().append(title).append(": ").append(ItemButton.titled(this, name(tab))), left + MARGIN + 1,
                 left + W - MARGIN - 20, top + 8, theme.text, false);
 
         if (listTab()) {
@@ -487,17 +504,21 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
         List<MagnetZones.Zone> all = sorted();
         zoneScroll = Mth.clamp(zoneScroll, 0, Math.max(0, all.size() - ZONE_ROWS));
         hovered = zoneAt(all, mouseX, mouseY);
+        int rowW = rowWidth(), end = x + rowW;
+
+        if (zoneBar != null)
+            zoneBar.setValue(zoneScroll);
 
         for (int i = 0; i < ZONE_ROWS && zoneScroll + i < all.size(); i++) {
             MagnetZones.Zone z = all.get(zoneScroll + i);
             int y = textY + i * ZONE_H;
-            theme.drawButtonBg(g, x, y, FilterPanel.WIDTH, ZONE_H - 2, true, z.equals(hovered), false);
+            theme.drawButtonBg(g, x, y, rowW, ZONE_H - 2, true, z.equals(hovered), false);
             int ink = z.equals(hovered) ? theme.btnHoverText : theme.btnText, press = theme.buttonTextYOffset(true, z.equals(hovered));
             // The colour it has in the world.
             g.fill(x + 3, y + 3 + press, x + 6, y + ZONE_H - 6 + press, z.everyone() ? 0xFFFFA64D : 0xFF33E6FF);
             Component way = way(z);
-            GuiKitTheme.drawClippedText(g, font, title(z), x + 10, right - 8 - font.width(way), y + 5 + press, ink, false);
-            g.drawString(font, way, right - 4 - font.width(way), y + 5 + press, ink, false);
+            GuiKitTheme.drawClippedText(g, font, title(z), x + 10, end - 8 - font.width(way), y + 5 + press, ink, false);
+            g.drawString(font, way, end - 4 - font.width(way), y + 5 + press, ink, false);
         }
 
         if (hovered != null)
@@ -505,9 +526,13 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
                     Component.translatable("foxstweaks.filter.entry_help").withStyle(ChatFormatting.DARK_GRAY)), mouseX, mouseY);
     }
 
+    private int rowWidth() {
+        return FilterPanel.WIDTH - (zoneBar == null ? 0 : KitScrollbar.SMALL_W + 1);
+    }
+
     private MagnetZones.Zone zoneAt(List<MagnetZones.Zone> all, double mouseX, double mouseY) {
         int row = Mth.floor((mouseY - textY) / ZONE_H);
-        return mouseX >= left + MARGIN && mouseX < left + W - MARGIN && row >= 0 && row < ZONE_ROWS && zoneScroll + row < all.size()
+        return mouseX >= left + MARGIN && mouseX < left + MARGIN + rowWidth() && row >= 0 && row < ZONE_ROWS && zoneScroll + row < all.size()
                 ? all.get(zoneScroll + row) : null;
     }
 

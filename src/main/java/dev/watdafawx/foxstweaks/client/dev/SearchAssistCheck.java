@@ -180,7 +180,7 @@ public final class SearchAssistCheck {
             var g = new GuiGraphics(minecraft, minecraft.renderBuffers().bufferSource()) {
                 @Override
                 public int drawString(Font font, Component text, int x, int y, int color) {
-                    if (text.getContents() instanceof TranslatableContents t && t.getKey().equals("foxstweaks.search_assist.did_you_mean"))
+                    if (text.getContents() instanceof TranslatableContents t && t.getKey().startsWith("foxstweaks.search_assist.did_you_mean"))
                         n[0]++;
                     return 0;
                 }

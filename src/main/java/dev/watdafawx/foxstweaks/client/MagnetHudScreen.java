@@ -28,6 +28,7 @@ public class MagnetHudScreen extends Screen {
     private boolean dragging;
     private double grabX, grabY;
     private int left, top;
+    private final KitButton[] spotButtons = new KitButton[MagnetHudSpot.values().length];
 
     public MagnetHudScreen(Screen back) {
         super(Component.translatable("foxstweaks.magnet.hud.title"));
@@ -42,7 +43,7 @@ public class MagnetHudScreen extends Screen {
         MagnetHudSpot[] spots = MagnetHudSpot.values();
         for (MagnetHudSpot s : spots) {
             int i = s.ordinal();
-            addRenderableWidget(new KitButton(() -> theme, left + 8 + i % 3 * 74, top + 30 + i / 3 * 18, 72, 16,
+            spotButtons[i] = addRenderableWidget(new KitButton(() -> theme, left + 8 + i % 3 * 74, top + 30 + i / 3 * 18, 72, 16,
                     text("spot." + s.name().toLowerCase(Locale.ROOT)), b -> place(s, 0, 0)));
         }
 
@@ -116,6 +117,10 @@ public class MagnetHudScreen extends Screen {
 
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        // The icon stands on a preset only until it is dragged or nudged off it.
+        for (MagnetHudSpot s : MagnetHudSpot.values())
+            spotButtons[s.ordinal()].setSelected(s == spot && offsetX == 0 && offsetY == 0);
+
         // No dimming: the icon has to be judged against the world.
         theme.drawPanel(g, left, top, W, H);
         g.drawString(font, title, left + 8, top + 8, theme.text, false);

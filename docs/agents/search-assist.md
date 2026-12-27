@@ -17,7 +17,7 @@ mods use `EditBox` near a "search" string (EMI, JEI, AE2/RS terminals, Create, P
 - **Did you mean**: `SearchVocab.correct` fixes each plain word of 4+ letters that is not a known word (and
   is not a still-growing prefix on the last word): same first letter, optimal-string-alignment distance 1
   (2 from 8 letters), most common candidate wins. Any search syntax (`@ # $ / " - |` ...) skips the whole
-  query. Shown under the focused box; Tab takes it. The line is drawn by `WidgetDidYouMeanMixin`, right after
+  query. Shown in the free right end of the focused box (short text), or under it when it does not fit; Tab takes it. The line is drawn by `WidgetDidYouMeanMixin`, right after
   `AbstractWidget.render` calls `renderWidget`, so boxes that draw themselves (shadowless `PlainEditBox`, `KitEditBox`)
   get it too and none gets it twice. `EditBoxSearchAssistMixin` hands it the text through `DidYouMeanBox`.
 - **Autocorrect** (`searchAssistAutocorrect`): `@ModifyArg` on the `responder.accept` call inside

@@ -170,14 +170,14 @@ public final class HologramNearbyScreen extends Screen implements KitScaled {
         return this.px1 - 8 - 74;
     }
 
-    @Override
-    public void renderBackground(GuiGraphics g, int mx, int my, float pt) {
-        g.fill(0, 0, this.width, this.height, DIM);
+    private static String parts(int n) {
+        return n == 1 ? "1 part" : n + " parts";
     }
 
     @Override
-    public void render(GuiGraphics g, int mx, int my, float pt) {
-        renderBackground(g, mx, my, pt);
+    public void renderBackground(GuiGraphics g, int mx, int my, float pt) {
+        g.fill(0, 0, this.width, this.height, DIM);
+        // Here and not in render: super.render draws the background again, which would dim the finished panel.
         GuiKitTheme t = this.theme;
         int pw = this.px1 - this.px0;
         int ph = this.py1 - this.py0;
@@ -193,19 +193,17 @@ public final class HologramNearbyScreen extends Screen implements KitScaled {
         int fx = filterX();
         int fy = this.py0 + 25;
         boolean overFilter = mx >= fx && mx < fx + 74 && my >= fy && my < fy + 16;
-        if (this.showAll) {
-            int fbg = overFilter ? 0xFF1E576E : 0xFF144052;
-            g.fill(fx, fy, fx + 74, fy + 16, 0xFF39A8CC);
-            g.fill(fx + 1, fy + 1, fx + 73, fy + 15, fbg);
-            HologramUi.drawCentered(g, this.font, "All in dim", fx + 37, fy + 4,
-                    GuiKitTheme.ensureContrast(0xFFA2EEFF, fbg, 6.5));
-        } else {
-            t.drawButtonBg(g, fx, fy, 74, 16, true, overFilter);
-            HologramUi.drawCentered(g, this.font, "Nearby 32m", fx + 37, t.buttonTextY(fy, 16, true, overFilter),
-                    overFilter ? t.btnHoverText : t.btnText);
-        }
+        t.drawButtonBg(g, fx, fy, 74, 16, true, overFilter, this.showAll);
+        HologramUi.drawCentered(g, this.font, this.showAll ? "All in dim" : "Nearby 32m", fx + 37, t.buttonTextY(fy, 16, true, overFilter),
+                this.showAll ? t.btnSelectedText : overFilter ? t.btnHoverText : t.btnText);
+    }
 
+    @Override
+    public void render(GuiGraphics g, int mx, int my, float pt) {
         super.render(g, mx, my, pt);
+        GuiKitTheme t = this.theme;
+        int pw = this.px1 - this.px0;
+        List<Entry> list = entries();
 
         int viewH = this.listBottom - this.listTop;
         int contentH = list.size() * ROW_H;
@@ -264,15 +262,15 @@ public final class HologramNearbyScreen extends Screen implements KitScaled {
                 if (spec.attach() != null) {
                     HologramAttach a = spec.attach();
                     String who = e.attachedToSelf() ? "you" : (a.playerName().isEmpty() ? "player" : a.playerName());
-                    sub = "Attached: " + who + " · " + a.follow().label + " · " + spec.layers().size() + "L";
+                    sub = "Attached: " + who + " · " + a.follow().label + " · " + parts(spec.layers().size());
                 } else if (spec.contraption() != null) {
                     String kind = spec.contraption().isTrain() ? "train" : "contraption";
                     String distStr = Double.isFinite(e.dist()) ? String.format(Locale.ROOT, "%.1fm", e.dist()) : "?";
-                    sub = "On " + kind + " · " + distStr + " · " + spec.layers().size() + "L";
+                    sub = "On " + kind + " · " + distStr + " · " + parts(spec.layers().size());
                     accentSub = true;
                 } else {
                     String distStr = Double.isFinite(e.dist()) ? String.format(Locale.ROOT, "%.1fm", e.dist()) : "?";
-                    sub = distStr + " · " + spec.layers().size() + "L · " + spec.id();
+                    sub = distStr + " · " + parts(spec.layers().size()) + " · " + spec.id();
                 }
                 int subCol = accentSub ? GuiKitTheme.ensureContrast(t.accentBlue, rbg, 4.7)
                         : GuiKitTheme.ensureContrast(t.rowMuted, rbg, 4.7);

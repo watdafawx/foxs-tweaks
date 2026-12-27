@@ -226,9 +226,7 @@ public final class FpsReportScreen extends Screen implements KitScaled {
         tpBtn.active = has && FpsActions.canTeleport();
         stopBtn.active = FpsProfiler.getFocusItem() != null || FpsProfiler.getFocusType() != null;
         sparkBtn.active = FpsProfiler.getSparkUrl() != null;
-        typeTab.active = tab != 0;
         typeTab.setSelected(tab == 0);
-        itemTab.active = tab != 1;
         itemTab.setSelected(tab == 1);
     }
 
@@ -238,6 +236,12 @@ public final class FpsReportScreen extends Screen implements KitScaled {
     }
 
     // ---- Drawing ----
+
+    /** The highlights in the world belong to the report. */
+    @Override
+    public boolean blursWorld() {
+        return false;
+    }
 
     @Override
     public void renderBackground(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
@@ -295,7 +299,7 @@ public final class FpsReportScreen extends Screen implements KitScaled {
             int rw = font.width(right);
             int rankCol = GuiKitTheme.ensureContrast(theme.rowMuted, rowBg, 4.5);
             int nameCol = GuiKitTheme.ensureContrast(theme.rowText, rowBg, 5.5);
-            int heatCol = GuiKitTheme.ensureContrast(FpsProfiler.heatArgb(r.us()), rowBg, 4.7);
+            int heatCol = sel ? nameCol : GuiKitTheme.ensureContrast(FpsProfiler.heatArgb(r.us()), rowBg, 4.7);
             gg.drawString(font, String.valueOf(idx + 1), left + 4, y + 4, rankCol, false);
             String name = r.group() && r.count() > 1 ? r.label() + "  x" + r.count() : r.label();
             if (!r.group() && !r.members().isEmpty())

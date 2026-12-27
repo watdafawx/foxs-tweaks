@@ -329,11 +329,16 @@ public final class ServerConfig {
     }
 
     /** How far the Infuser's Eterna/Quanta/Arcana sliders may go (see {@code infuser/}). */
-    public enum InfuserStatCap {
+    public enum InfuserStatCap implements net.neoforged.neoforge.common.TranslatableEnum {
         /** 0 up to what the bookshelves around the Infuser give: dial down only, like a normal table. */
         SHELVES,
         /** 0 up to Apothic's maximum (Eterna also capped by the player's Max Eterna), like the Raven table. */
-        FREE
+        FREE;
+
+        @Override
+        public net.minecraft.network.chat.Component getTranslatedName() {
+            return net.minecraft.network.chat.Component.translatable("foxstweaks.option.stat_cap." + name().toLowerCase(java.util.Locale.ROOT));
+        }
     }
 
     public static final ModConfigSpec.BooleanValue INFUSER_APOTHIC = BUILDER

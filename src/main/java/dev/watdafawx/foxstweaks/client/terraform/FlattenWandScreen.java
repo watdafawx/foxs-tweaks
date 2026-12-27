@@ -305,14 +305,14 @@ public final class FlattenWandScreen extends Screen implements KitScaled {
 
         KitToggleButton beBtn = new KitToggleButton(
                 this::currentTheme, x + halfW + 4, y, w - halfW - 4, 18,
-                Component.literal("Protect BEs"),
+                Component.literal("Keep chests"),
                 () -> cfg.protectBlockEntities(),
                 b -> {
                     cfg = cfg.withProtectBlockEntities(!cfg.protectBlockEntities());
                     syncConfig(false);
                     rebuildWidgets();
                 }).setWarnWhenOff(true);
-        beBtn.setMessage(Component.literal("Protect BEs: " + (cfg.protectBlockEntities() ? "ON" : "OFF")));
+        beBtn.setMessage(Component.literal("Keep chests: " + (cfg.protectBlockEntities() ? "ON" : "OFF")));
         addRenderableWidget(beBtn);
         y += 22;
 
@@ -383,6 +383,12 @@ public final class FlattenWandScreen extends Screen implements KitScaled {
             }
         }
         PacketDistributor.sendToServer(new TerraformNetwork.UpdateFlattenWandPayload(hand == InteractionHand.MAIN_HAND, cfg, applyNow));
+    }
+
+    /** The preview is in the world. */
+    @Override
+    public boolean blursWorld() {
+        return false;
     }
 
     @Override
