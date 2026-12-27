@@ -150,16 +150,27 @@ public final class ConfigScreenCheck {
         });
     }
 
-    /** Top-level section name -> the keys directly inside it. */
+    /** Top-level section name -> the keys inside it. */
     private static Map<String, Set<String>> sections(Map<String, Object> spec) {
         Map<String, Set<String>> out = new LinkedHashMap<>();
         for (Map.Entry<String, Object> entry : spec.entrySet()) {
             if (entry.getValue() instanceof UnmodifiableConfig sub)
-                out.put(entry.getKey(), sub.valueMap().keySet());
+                out.put(entry.getKey(), keys(sub));
             else
                 out.computeIfAbsent("(ungrouped)", k -> new LinkedHashSet<>()).add(entry.getKey());
         }
         return out;
+    }
+
+    /** Also what lies in sections inside it: each has a row and a label of its own. */
+    private static Set<String> keys(UnmodifiableConfig section) {
+        Set<String> all = new LinkedHashSet<>(section.valueMap().keySet());
+
+        for (var value : section.valueMap().values())
+            if (value instanceof UnmodifiableConfig inner)
+                all.addAll(keys(inner));
+
+        return all;
     }
 
     /** False when the label is missing, i.e. the screen would show the raw key. */

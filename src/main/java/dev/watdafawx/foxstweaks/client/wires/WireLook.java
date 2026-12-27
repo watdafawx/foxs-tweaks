@@ -17,23 +17,25 @@ import dev.watdafawx.foxstweaks.wires.LinkState;
 import dev.watdafawx.foxstweaks.wires.Linked;
 import dev.watdafawx.foxstweaks.wires.NodeRef;
 import dev.watdafawx.foxstweaks.wires.Status;
+import dev.watdafawx.foxstweaks.wires.Tier;
 import dev.watdafawx.foxstweaks.wires.Wire;
 import dev.watdafawx.foxstweaks.wires.WireGraph;
+import dev.watdafawx.foxstweaks.wires.WireSnapshot;
+import dev.watdafawx.foxstweaks.wires.carry.Carrier;
 import io.github.watdafawx.foxui.GuiKitTheme;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.core.DefaultedRegistry;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.DyeItem;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
-import net.minecraft.world.level.material.Fluids;
-import net.neoforged.neoforge.fluids.FluidUtil;
+import net.minecraft.world.level.material.Fluid;
 
 /** How boxes, wires and filter entries read on the chart: names, icons, short descriptions. */
 final class WireLook {
@@ -184,54 +186,95 @@ final class WireLook {
         return new ItemStack(DyeItem.byColor(color));
     }
 
-    /** What a wire carries, in a few words. */
-    static Component what(Wire wire) {
-        if (wire.kind() == Kind.ENERGY || wire.filter().isEmpty())
-            return text(wire.kind() == Kind.ENERGY ? "kind.energy" : wire.kind() == Kind.FLUID ? "all_fluids" : "all_items");
+    // ---- levels
 
-        Component entries = wire.filter().size() == 1 ? entryName(wire.kind(), wire.filter().getFirst())
-                : text(wire.kind() == Kind.FLUID ? "fluids" : "items", wire.filter().size());
-        return wire.deny() ? text("all_but", entries) : entries;
+    /** The level a wire runs at: its own or that of its network, whichever is higher. */
+    static Tier tier(WireSnapshot data, Wire wire) {
+        return wire.tier().max(data.info().tier());
+    }
+
+    static int color(Tier tier) {
+        return switch (tier) {
+            case BASIC -> 0xFF8A93A8;
+            case IRON -> 0xFFE3E6EC;
+            case GOLD -> 0xFFFFD24A;
+            case DIAMOND -> 0xFF5CF0E0;
+            case NETHERITE -> 0xFFC79BB0;
+        };
+    }
+
+    /** What a level moves of a kind, short enough for a panel. Power per tick, since it moves in every one; the rest per second. */
+    static Component speed(Tier tier, Kind kind) {
+        var each = kind == Kind.ENERGY ? tier.amount(kind) : tier.amount(kind) * 20.0 / tier.ticks(kind);
+        return text("speed." + lower(kind), brief(each));
+    }
+
+    /** At most four digits or so: 640, 1.2k, 43G. */
+    private static String brief(double value) {
+        var units = new String[] { "", "k", "M", "G", "T" };
+        var unit = 0;
+
+        while (value >= 10000 && unit < units.length - 1 || unit > 0 && value >= 1000) {
+            value /= 1000;
+            unit++;
+        }
+
+        return String.format(Locale.ROOT, value < 10 && value != Math.rint(value) ? "%.1f" : "%.0f", value) + units[unit];
     }
 
     // ---- filter entries
 
-    private static <T> java.util.Optional<T> firstOf(net.minecraft.core.Registry<T> registry,
-            net.minecraft.resources.ResourceKey<? extends net.minecraft.core.Registry<T>> key, ResourceLocation tag) {
-        return registry.getTag(TagKey.create(key, tag)).filter(set -> set.size() > 0)
-                .map(set -> set.get((int) (Util.getMillis() / 1000 % set.size())).value());
+    /** What a wire carries, in a few words. */
+    static Component what(Wire wire) {
+        var kind = lower(wire.kind());
+
+        if (!wire.kind().filterable() || wire.filter().isEmpty())
+            return text(wire.kind().filterable() ? "all." + kind : "kind." + kind);
+
+        Component entries = wire.filter().size() == 1 ? entryName(wire.kind(), wire.filter().getFirst()) : text("several." + kind, wire.filter().size());
+        return wire.deny() ? text("all_but", entries) : entries;
     }
 
-    /** The item, a fluid's bucket, or for a tag its members in turn. */
-    static ItemStack entryIcon(Kind kind, String entry) {
+    /** The item, fluid or chemical an entry names, for a tag its members in turn. Null when there is no such thing. */
+    private static @Nullable Object entryType(Kind kind, String entry) {
         var tag = entry.startsWith("#");
         var id = ResourceLocation.tryParse(tag ? entry.substring(1) : entry);
 
-        if (id == null)
-            return ItemStack.EMPTY;
+        if (id == null || !tag)
+            return id == null ? null : Carrier.of(kind).byId(id);
 
-        if (kind == Kind.FLUID) {
-            var fluid = tag ? firstOf(BuiltInRegistries.FLUID, Registries.FLUID, id) : BuiltInRegistries.FLUID.getOptional(id);
-            return fluid.map(f -> new ItemStack(f.getBucket())).orElse(ItemStack.EMPTY);
+        var members = new ArrayList<Object>();
+        Carrier.of(kind).inTag(id).forEach(h -> members.add(h.value()));
+        return members.isEmpty() ? null : members.get((int) (Util.getMillis() / 1000 % members.size()));
+    }
+
+    /** Draws the item, the bucket of a fluid or the look of a chemical. False when there is nothing to draw. */
+    static boolean entryIcon(GuiGraphics g, Kind kind, String entry, int x, int y) {
+        var type = entryType(kind, entry);
+
+        if (type == null)
+            return false;
+
+        if (kind == Kind.CHEMICAL) {
+            ChemicalIcon.draw(g, type, x, y);
+            return true;
         }
 
-        var item = tag ? firstOf(BuiltInRegistries.ITEM, Registries.ITEM, id) : BuiltInRegistries.ITEM.getOptional(id);
-        return item.map(ItemStack::new).orElse(ItemStack.EMPTY);
+        var stack = new ItemStack(type instanceof Fluid fluid ? fluid.getBucket() : (Item) type);
+
+        if (stack.isEmpty())
+            return false;
+
+        g.renderItem(stack, x, y);
+        return true;
     }
 
     static Component entryName(Kind kind, String entry) {
-        var id = entry.startsWith("#") ? null : ResourceLocation.tryParse(entry);
-
-        if (id != null && kind == Kind.FLUID && BuiltInRegistries.FLUID.containsKey(id))
-            return BuiltInRegistries.FLUID.get(id).getFluidType().getDescription();
-
-        if (id != null && kind == Kind.ITEM && BuiltInRegistries.ITEM.containsKey(id))
-            return new ItemStack(BuiltInRegistries.ITEM.get(id)).getHoverName();
-
-        return Component.literal(entry);
+        var type = entry.startsWith("#") ? null : entryType(kind, entry);
+        return type == null ? Component.literal(entry) : Carrier.of(kind).name(type);
     }
 
-    /** What the player typed as a filter entry, or null when no such item, fluid or tag exists: a typo would block the wire. */
+    /** What the player typed as a filter entry, or null when there is no such thing or tag: a typo would block the wire. */
     static @Nullable String parse(Kind kind, String typed) {
         var text = typed.strip().toLowerCase(Locale.ROOT);
         var tag = text.startsWith("#");
@@ -240,28 +283,21 @@ final class WireLook {
         if (id == null || id.getPath().isEmpty())
             return null;
 
-        boolean known;
+        var carrier = Carrier.of(kind);
+        var all = carrier.registry();
 
-        if (kind == Kind.FLUID)
-            known = tag ? BuiltInRegistries.FLUID.getTag(TagKey.create(Registries.FLUID, id)).isPresent()
-                    : BuiltInRegistries.FLUID.getOptional(id).filter(f -> f != Fluids.EMPTY).isPresent();
-        else
-            known = tag ? BuiltInRegistries.ITEM.getTag(TagKey.create(Registries.ITEM, id)).isPresent()
-                    : BuiltInRegistries.ITEM.getOptional(id).filter(i -> i != Items.AIR).isPresent();
+        if (all == null)
+            return null;
 
+        // Air, the empty fluid and the empty chemical are what their registries fall back on.
+        var known = tag ? carrier.inTag(id).iterator().hasNext() : carrier.byId(id) != null && !(all instanceof DefaultedRegistry<?> none && none.getDefaultKey().equals(id));
         return known ? (tag ? "#" : "") + id : null;
     }
 
-    /** The filter entry an inventory stack stands for: its item, or the fluid inside it. Null when it has none. */
+    /** The filter entry an inventory stack stands for: its item, or the fluid or chemical inside it. Null when it has none. */
     static @Nullable String entryOf(Kind kind, ItemStack stack) {
-        if (stack.isEmpty())
-            return null;
-
-        if (kind == Kind.FLUID)
-            return FluidUtil.getFluidContained(stack).filter(f -> !f.isEmpty())
-                    .map(f -> BuiltInRegistries.FLUID.getKey(f.getFluid()).toString()).orElse(null);
-
-        return BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+        var type = Carrier.of(kind).named(stack);
+        return type == null ? null : Carrier.of(kind).id(type);
     }
 
     static String joined(Kind kind, List<String> entries, int most) {

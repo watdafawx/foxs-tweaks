@@ -13,6 +13,7 @@ import java.util.UUID;
 
 import org.jetbrains.annotations.Nullable;
 
+import dev.watdafawx.foxstweaks.wires.carry.Carrier;
 import dev.watdafawx.foxstweaks.wires.node.WireNodeEntity;
 import dev.watdafawx.foxstweaks.wires.node.WireNodePlacement;
 import dev.watdafawx.foxstweaks.wires.node.WireNodeItem;
@@ -36,7 +37,6 @@ import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
-import net.neoforged.neoforge.fluids.FluidUtil;
 
 /**
  * Wiring in the world with the Wire Tool. The server keeps which node each player holds and in which direction, so a client can only
@@ -47,8 +47,23 @@ public final class WireHand {
     /** Names of filter entries in a message. */
     private static final int NAMES = 3;
 
-    /** @param kinds what it could carry when it was taken: asked again unless its chunk is not loaded */
-    private record Held(UUID net, NodeRef node, boolean sends, Set<Kind> kinds) {
+    /** @param can what it could carry when it was taken: asked again unless its chunk is not loaded */
+    private record Held(UUID net, NodeRef node, boolean sends, Can can) {
+    }
+
+    /**
+     * @param all  what a block can carry
+     * @param main what it is for, see {@link WireNodePlacement#purpose}: Auto looks at this first
+     */
+    private record Can(Set<Kind> all, Set<Kind> main) {
+        static @Nullable Kind auto(Can a, Can b) {
+            var both = first(a.main, b.main);
+            return both != null ? both : first(a.all, b.all);
+        }
+
+        private static @Nullable Kind first(Set<Kind> a, Set<Kind> b) {
+            return Kind.usable().stream().filter(k -> a.contains(k) && b.contains(k)).findFirst().orElse(null);
+        }
     }
 
     private static final Map<UUID, Held> held = new HashMap<>();
@@ -110,7 +125,7 @@ public final class WireHand {
     }
 
     private static void hold(ServerPlayer player, WireNet net, NodeRef node, boolean sends) {
-        held.put(player.getUUID(), new Held(net.id, node, sends, kinds(player.server, net, net.graph.boxOf(node.id()))));
+        held.put(player.getUUID(), new Held(net.id, node, sends, can(player.server, net, net.graph.boxOf(node.id()))));
         // What is placed next belongs beside it.
         WireStore.get(player.server).use(player, net);
     }
@@ -288,22 +303,21 @@ public final class WireHand {
         if (node != null && there != net && hosts(server, net, there).isEmpty())
             return no(player, text("not_linked", net.name(), there.name()));
 
-        var mineCan = kinds(server, net, myBox);
-        mineCan = mineCan.isEmpty() ? mine.kinds : mineCan;
-        var otherCan = node != null ? kinds(server, there, there.graph.boxOf(node.getUUID())) : WireNodePlacement.kinds(level, pos);
+        var mineCan = can(server, net, myBox);
+        mineCan = mineCan.all.isEmpty() ? mine.can : mineCan;
+        var otherCan = node != null ? can(server, there, there.graph.boxOf(node.getUUID()))
+                : new Can(WireNodePlacement.kinds(level, pos), WireNodePlacement.purpose(level, pos));
         var myName = title(net, mine.node.id());
         var otherName = node != null ? title(there, node.getUUID()) : blockName(BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock()));
         var kind = chosen.get(player.getUUID());
 
-        if (kind != null && !(mineCan.contains(kind) && otherCan.contains(kind)))
-            return no(player, text("no_kind", mineCan.contains(kind) ? otherName : myName, text("word." + lower(kind))));
+        if (kind != null && !(mineCan.all.contains(kind) && otherCan.all.contains(kind)))
+            return no(player, text("no_kind", mineCan.all.contains(kind) ? otherName : myName, text("word." + lower(kind))));
 
         var auto = kind == null;
 
         if (auto) {
-            for (var possible : Kind.values())
-                if (kind == null && mineCan.contains(possible) && otherCan.contains(possible))
-                    kind = possible;
+            kind = Can.auto(mineCan, otherCan);
 
             if (kind == null)
                 return no(player, text("nothing_shared", myName, otherName));
@@ -353,15 +367,19 @@ public final class WireHand {
         }
 
         message.append(sentence(wire, from, to));
+        var tier = Tier.of(only);
 
-        if (kind == Kind.FLUID && entry == null && filters(only))
-            message.append(" ").append(text("no_fluid_inside", only.getHoverName()).withStyle(ChatFormatting.YELLOW));
+        if (tier != null)
+            message.append(" ").append(upgrade(player, place.host, wire, tier));
+
+        if ((kind == Kind.FLUID || kind == Kind.CHEMICAL) && entry == null && filters(only))
+            message.append(" ").append(text("no_" + lower(kind) + "_inside", only.getHoverName()).withStyle(ChatFormatting.YELLOW));
 
         if (loop)
             message.append(" ").append(text("loop").withStyle(ChatFormatting.YELLOW));
 
         // The engine takes from a storage network only what a list names.
-        if (wire.filter().isEmpty() && kind != Kind.ENERGY && storage(mine.sends ? net : there, mine.sends ? myBox : target))
+        if (wire.filter().isEmpty() && kind.filterable() && storage(mine.sends ? net : there, mine.sends ? myBox : target))
             message.append(" ").append(text("needs_filter").withStyle(ChatFormatting.YELLOW));
 
         level.playSound(null, pos, SoundEvents.TRIPWIRE_CLICK_ON, SoundSource.BLOCKS, 0.5F, 1.8F);
@@ -374,8 +392,27 @@ public final class WireHand {
         return InteractionResult.FAIL;
     }
 
-    /** That pair is wired already: nothing is doubled, but an item in the off hand joins the filter. */
+    /** Puts the level from the off hand on a wire, unless that would only waste it. Returns what to tell the player. */
+    private static Component upgrade(ServerPlayer player, WireNet host, Wire wire, Tier tier) {
+        if (host.tier().compareTo(tier) >= 0)
+            return text("tier.network", host.tier().title()).withStyle(ChatFormatting.YELLOW);
+
+        if (wire.tier().compareTo(tier) >= 0)
+            return text("tier.has", wire.tier().title()).withStyle(ChatFormatting.YELLOW);
+
+        var refused = WireManage.edit(player, host, WireEdit.upgrade(wire.id(), tier));
+        return refused != null ? bad(refused) : text("tier.now", tier.title()).withStyle(ChatFormatting.GREEN);
+    }
+
+    /** That pair is wired already: nothing is doubled, but an item in the off hand joins the filter, or an upgrade makes it faster. */
     private static InteractionResult again(ServerPlayer player, WireNet host, Wire wire, ItemStack only, Component from, Component to) {
+        var tier = Tier.of(only);
+
+        if (tier != null) {
+            say(player, Component.empty().append(sentence(wire, from, to)).append(" ").append(upgrade(player, host, wire, tier)));
+            return InteractionResult.CONSUME;
+        }
+
         var entry = entry(wire.kind(), only);
         var add = entry != null && !wire.deny() && !wire.filter().contains(entry) && wire.filter().size() < Wire.MAX_FILTER;
 
@@ -395,14 +432,14 @@ public final class WireHand {
     }
 
     private static Wire filtered(Wire w, List<String> filter) {
-        return new Wire(w.id(), w.from(), w.to(), w.kind(), filter, false, w.keep(), w.priority(), w.split(), w.enabled(), w.fromSide(), w.toSide());
+        return new Wire(w.id(), w.from(), w.to(), w.kind(), filter, false, w.keep(), w.priority(), w.split(), w.enabled(), w.fromSide(), w.toSide(), w.upgrade());
     }
 
     /** "Barrel sends items to Chest, only Iron Ingot". */
     private static MutableComponent sentence(Wire wire, Component from, Component to) {
         var what = text("word." + lower(wire.kind()));
 
-        if (wire.filter().isEmpty() || wire.kind() == Kind.ENERGY)
+        if (wire.filter().isEmpty() || !wire.kind().filterable())
             return text("links", from, what, to);
 
         var names = Component.empty();
@@ -416,31 +453,23 @@ public final class WireHand {
         return text(wire.deny() ? "links.but" : "links.only", from, what, to, names);
     }
 
-    /** Whether the off hand holds something meant as a filter; spare Wire Nodes are not. */
+    /** Whether the off hand holds something meant as a filter; spare Wire Nodes and upgrades are not. */
     private static boolean filters(ItemStack stack) {
-        return !stack.isEmpty() && !(stack.getItem() instanceof WireNodeItem) && !(stack.getItem() instanceof WireToolItem);
+        return !stack.isEmpty() && !(stack.getItem() instanceof WireNodeItem) && !(stack.getItem() instanceof WireToolItem)
+                && Tier.of(stack) == null;
     }
 
     private static @Nullable String entry(Kind kind, ItemStack stack) {
-        if (!filters(stack) || kind == Kind.ENERGY)
+        if (!filters(stack) || !kind.filterable())
             return null;
 
-        if (kind == Kind.FLUID)
-            return FluidUtil.getFluidContained(stack).filter(f -> !f.isEmpty()).map(f -> BuiltInRegistries.FLUID.getKey(f.getFluid()).toString()).orElse(null);
-
-        return BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+        var type = Carrier.of(kind).named(stack);
+        return type == null ? null : Carrier.of(kind).id(type);
     }
 
     private static Component entryName(Kind kind, String entry) {
-        var id = entry.startsWith("#") ? null : ResourceLocation.tryParse(entry);
-
-        if (id != null && kind == Kind.FLUID && BuiltInRegistries.FLUID.containsKey(id))
-            return BuiltInRegistries.FLUID.get(id).getFluidType().getDescription();
-
-        if (id != null && kind == Kind.ITEM && BuiltInRegistries.ITEM.containsKey(id))
-            return new ItemStack(BuiltInRegistries.ITEM.get(id)).getHoverName();
-
-        return Component.literal(entry);
+        var type = entry.startsWith("#") ? null : Carrier.of(kind).byId(ResourceLocation.tryParse(entry));
+        return type == null ? Component.literal(entry) : Carrier.of(kind).name(type);
     }
 
     // ---- between two networks
@@ -544,18 +573,20 @@ public final class WireHand {
     }
 
     /** What the loaded blocks of a box can hold. */
-    private static Set<Kind> kinds(MinecraftServer server, WireNet net, Box box) {
-        var all = EnumSet.noneOf(Kind.class);
+    private static Can can(MinecraftServer server, WireNet net, Box box) {
+        var can = new Can(EnumSet.noneOf(Kind.class), EnumSet.noneOf(Kind.class));
 
         for (var id : box.nodes()) {
             var node = net.graph.nodes().get(id);
             var level = server.getLevel(ResourceKey.create(Registries.DIMENSION, node.dimension()));
 
-            if (all.size() < Kind.values().length && level != null && level.isLoaded(node.pos()))
-                all.addAll(WireNodePlacement.kinds(level, node.pos()));
+            if (can.main.size() < Kind.usable().size() && level != null && level.isLoaded(node.pos())) {
+                can.all.addAll(WireNodePlacement.kinds(level, node.pos()));
+                can.main.addAll(WireNodePlacement.purpose(level, node.pos()));
+            }
         }
 
-        return all;
+        return can;
     }
 
     private static boolean storage(WireNet net, Box box) {

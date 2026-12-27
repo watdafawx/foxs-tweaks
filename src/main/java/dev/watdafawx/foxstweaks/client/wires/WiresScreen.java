@@ -25,6 +25,7 @@ import dev.watdafawx.foxstweaks.wires.Linked;
 import dev.watdafawx.foxstweaks.wires.NodeRef;
 import dev.watdafawx.foxstweaks.wires.Split;
 import dev.watdafawx.foxstweaks.wires.Status;
+import dev.watdafawx.foxstweaks.wires.Tier;
 import dev.watdafawx.foxstweaks.wires.Wire;
 import dev.watdafawx.foxstweaks.wires.WireEdit;
 import dev.watdafawx.foxstweaks.wires.WireGraph;
@@ -121,6 +122,9 @@ public final class WiresScreen extends Screen implements KitScaled {
     private KitDisplayMenu display;
     private KitScrollbar troubleBar, memberBar;
     private KitDropdown<Optional<Direction>> fromSide;
+    private KitDropdown<Kind> kindChoice;
+    private KitButton levelButton;
+    private final WireLevels levels = new WireLevels(this);
     private WireSlots.Filter slots;
     private KitPopover picker;
     private int sideX, panelY, panelBottom, membersY, membersH, troubleY, troubleH, memberScroll;
@@ -209,6 +213,10 @@ public final class WiresScreen extends Screen implements KitScaled {
         return data;
     }
 
+    WireLevels levels() {
+        return levels;
+    }
+
     GuiKitTheme theme() {
         return theme;
     }
@@ -263,7 +271,7 @@ public final class WiresScreen extends Screen implements KitScaled {
         var box = box();
 
         if (wire != null)
-            return List.of(wire, graph().boxes().get(wire.from()), graph().boxes().get(wire.to()));
+            return List.of(wire, data.info().tier(), graph().boxes().get(wire.from()), graph().boxes().get(wire.to()));
 
         if (box != null) {
             var nodes = WireLook.members(graph(), box);
@@ -282,7 +290,11 @@ public final class WiresScreen extends Screen implements KitScaled {
     void edit(WireEdit edit) {
         edit.apply(graph());
         chart.data(data);
+        send(edit);
+    }
 
+    /** Only asks the server for a change. */
+    private void send(WireEdit edit) {
         if (!connected())
             return;
 
@@ -348,11 +360,11 @@ public final class WiresScreen extends Screen implements KitScaled {
     }
 
     private static Wire with(Wire w, Kind kind, List<String> filter, boolean deny, long keep, int priority) {
-        return new Wire(w.id(), w.from(), w.to(), kind, filter, deny, keep, priority, w.split(), w.enabled(), w.fromSide(), w.toSide());
+        return new Wire(w.id(), w.from(), w.to(), kind, filter, deny, keep, priority, w.split(), w.enabled(), w.fromSide(), w.toSide(), w.upgrade());
     }
 
     private static Wire with(Wire w, Split split, boolean enabled, Optional<Direction> fromSide, Optional<Direction> toSide) {
-        return new Wire(w.id(), w.from(), w.to(), w.kind(), w.filter(), w.deny(), w.keep(), w.priority(), split, enabled, fromSide, toSide);
+        return new Wire(w.id(), w.from(), w.to(), w.kind(), w.filter(), w.deny(), w.keep(), w.priority(), split, enabled, fromSide, toSide, w.upgrade());
     }
 
     private void setFilter(List<String> filter) {
@@ -487,7 +499,7 @@ public final class WiresScreen extends Screen implements KitScaled {
         }
 
         // A second pull between the same boxes means another kind: the first route is there already.
-        for (var kind : Kind.values()) {
+        for (var kind : Kind.usable()) {
             if (route(from, to, kind) != null)
                 continue;
 
@@ -547,7 +559,7 @@ public final class WiresScreen extends Screen implements KitScaled {
         box.setInvalid(entry == null);
 
         if (entry == null) {
-            note = WireLook.text(wire.kind() == Kind.FLUID ? "note.no_fluid" : "note.no_item", typed.strip());
+            note = WireLook.text("note.no_" + WireLook.lower(wire.kind()), typed.strip());
             return;
         }
 
@@ -751,8 +763,8 @@ public final class WiresScreen extends Screen implements KitScaled {
 
     private void wirePanel(Wire wire) {
         labels.clear();
-        // Eight rows, the slots and what is above them.
-        row = Mth.clamp((panelBottom - panelY - 44 - WireSlots.Filter.ROWS * WireSlots.CELL - 5) / 8, 18, 23);
+        // Nine rows, the slots and what is above them.
+        row = Mth.clamp((panelBottom - panelY - 44 - WireSlots.Filter.ROWS * WireSlots.CELL - 5) / 9, 18, 23);
         final int ROW = row;
         var x = sideX + LABEL_W;
         var w = SIDE_W - LABEL_W;
@@ -763,28 +775,41 @@ public final class WiresScreen extends Screen implements KitScaled {
         var y = panelY + 44;
 
         label(y, "carries");
-        side(new KitSegmentedControl(() -> theme, x, y, w, 16, names("kind", Kind.values()), wire.kind().ordinal(), i -> {
-            var kind = Kind.values()[i];
+        var kinds = new KitDropdown<>(() -> theme, FoxKit.POPOVERS, w, 16, Kind.usable(), wire.kind(), k -> WireLook.text("kind." + WireLook.lower(k)), kind -> {
             var from = graph().boxes().get(wire.from());
             var taken = route(from, graph().boxes().get(wire.to()), kind);
 
             if (taken != null && taken.id() != wire.id())
                 note = WireLook.text("note.kind_taken");
-            else
+            else if (taken == null)
                 // A filter of item ids means nothing to a fluid wire.
                 setWire(v -> with(v, kind, List.of(), false, 0, v.priority()));
 
             stale = true;
-        }), "carries");
+        });
+        kinds.setPosition(x, y);
+        kindChoice = side(kinds, "carries");
         y += ROW;
 
-        if (wire.kind() != Kind.ENERGY) {
+        label(y, "level");
+        var tier = WireLook.tier(data, wire);
+        var fromNetwork = data.info().tier() != Tier.BASIC && data.info().tier().compareTo(wire.tier()) >= 0;
+        var about = Component.empty().append(WireLook.text(fromNetwork ? "level.of_network" : "level.tip")).append("\n").append(tier.rate(wire.kind()).copy().withStyle(ChatFormatting.GRAY));
+        levelButton = side(levels.button(x, y - 1, 82, tier, wire.tier(), List.of(wire.kind()), 1, about, chosen -> {
+            // Not shown before the server has taken the items.
+            send(WireEdit.upgrade(wire.id(), chosen));
+            clearNote();
+        }), null);
+        labels.add(new Label(x + 87, y + 5, WireLook.speed(tier, wire.kind()), false));
+        y += ROW;
+
+        if (wire.kind().filterable()) {
             side(new KitSegmentedControl(() -> theme, sideX, y, SIDE_W, 16, List.of(WireLook.text("allow"), WireLook.text("deny")), wire.deny() ? 1 : 0,
                     i -> setWire(v -> with(v, v.kind(), v.filter(), i == 1, v.keep(), v.priority()))), "mode");
             y += ROW;
             slots = side(new WireSlots.Filter(() -> theme, sideX + (SIDE_W - WireSlots.Filter.COLUMNS * WireSlots.CELL) / 2, y, this::wireOrNone, this::setFilter, this::openPicker), null);
             y += slots.getHeight() + 3;
-            field("filter", sideX, y, SIDE_W - 39, "", 128, this::addTyped).setPlaceholder(WireLook.text(wire.kind() == Kind.FLUID ? "filter.hint_fluid" : "filter.hint"));
+            field("filter", sideX, y, SIDE_W - 39, "", 128, this::addTyped).setPlaceholder(WireLook.text("filter.hint." + WireLook.lower(wire.kind())));
             side(new KitButton(() -> theme, sideX + SIDE_W - 36, y, 36, 16, WireLook.text("add"), b -> addTyped(fields.get("filter").box.getValue())), "add");
             y += ROW;
         }
@@ -1221,7 +1246,7 @@ public final class WiresScreen extends Screen implements KitScaled {
     }
 
     /** What a route carries and how, on one line; what is wrong with it comes first. */
-    private static String line(Wire wire, Status status) {
+    private String line(Wire wire, Status status) {
         var text = new StringBuilder();
 
         if (WireLook.speaks(status))
@@ -1234,6 +1259,9 @@ public final class WiresScreen extends Screen implements KitScaled {
 
         if (wire.priority() != 0)
             text.append(" \u00b7 ").append(WireLook.text("route.priority", wire.priority()).getString());
+
+        if (WireLook.tier(data, wire) != Tier.BASIC)
+            text.append(" \u00b7 ").append(WireLook.tier(data, wire).title().getString());
 
         return text.toString();
     }
@@ -1657,6 +1685,18 @@ public final class WiresScreen extends Screen implements KitScaled {
 
     public int devHot() {
         return hotTrouble;
+    }
+
+    public AbstractWidget devKind() {
+        return kindChoice;
+    }
+
+    public AbstractWidget devLevel() {
+        return settings ? netPanel.devLevel() : levelButton;
+    }
+
+    public @Nullable KitPopover devLevels() {
+        return levels.menu();
     }
 
     public AbstractWidget devNetwork() {

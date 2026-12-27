@@ -46,9 +46,10 @@ public record WireSnapshot(Info info, WireGraph graph, Set<UUID> unloaded, Map<I
      * @param manage the player may delete it and decide who edits it
      * @param links  networks whose boxes can be used here
      * @param users  networks that use boxes of this one
+     * @param tier   the level of the whole network
      */
     public record Info(UUID id, String name, DyeColor color, UUID owner, String ownerName, Map<UUID, String> members, boolean everyone, boolean team,
-            boolean teams, boolean manage, List<LinkInfo> links, List<LinkInfo> users) {
+            boolean teams, boolean manage, List<LinkInfo> links, List<LinkInfo> users, Tier tier) {
         static final Codec<Info> CODEC = RecordCodecBuilder.create(i -> i.group(
                 UUIDUtil.STRING_CODEC.fieldOf("id").forGetter(Info::id),
                 Codec.STRING.fieldOf("name").forGetter(Info::name),
@@ -61,7 +62,8 @@ public record WireSnapshot(Info info, WireGraph graph, Set<UUID> unloaded, Map<I
                 Codec.BOOL.fieldOf("teams").forGetter(Info::teams),
                 Codec.BOOL.fieldOf("manage").forGetter(Info::manage),
                 LinkInfo.CODEC.listOf().fieldOf("links").forGetter(Info::links),
-                LinkInfo.CODEC.listOf().fieldOf("users").forGetter(Info::users))
+                LinkInfo.CODEC.listOf().fieldOf("users").forGetter(Info::users),
+                Tier.CODEC.fieldOf("tier").forGetter(Info::tier))
                 .apply(i, Info::new));
     }
 
@@ -101,7 +103,7 @@ public record WireSnapshot(Info info, WireGraph graph, Set<UUID> unloaded, Map<I
                     WireAccess.link(server, net, e.getKey()), e.getValue().byName(), other != null && WireAccess.canEdit(other, player));
         }).toList();
         var info = new Info(net.id, net.name(), net.color(), net.owner, net.ownerName, Map.copyOf(net.members), net.everyone(), net.team(),
-                WireAccess.teams(), WireAccess.canManage(net, player), links, store.usersOf(net.id).stream().map(user).toList());
+                WireAccess.teams(), WireAccess.canManage(net, player), links, store.usersOf(net.id).stream().map(user).toList(), net.tier());
         return new WireSnapshot(info, graph, unloaded, new HashMap<>(store.status(net.id)), open, ack);
     }
 

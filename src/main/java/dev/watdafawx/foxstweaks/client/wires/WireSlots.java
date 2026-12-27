@@ -123,13 +123,10 @@ abstract class WireSlots extends AbstractWidget {
             if (at >= filter.size())
                 return;
 
-            var icon = WireLook.entryIcon(wire.get().kind(), filter.get(at));
+            var known = WireLook.entryIcon(g, wire.get().kind(), filter.get(at), cellX, cellY);
 
-            if (!icon.isEmpty())
-                g.renderItem(icon, cellX, cellY);
-
-            if (icon.isEmpty() || filter.get(at).startsWith("#"))
-                overlay(g, () -> g.drawString(font, icon.isEmpty() ? "?" : "#", cellX + 1, cellY + 8, 0xFFFFFFFF, true));
+            if (!known || filter.get(at).startsWith("#"))
+                overlay(g, () -> g.drawString(font, known ? "#" : "?", cellX + 1, cellY + 8, 0xFFFFFFFF, true));
         }
 
         @Override
@@ -211,7 +208,7 @@ abstract class WireSlots extends AbstractWidget {
                 return null;
 
             var entry = WireLook.entryOf(kind(), stack);
-            return entry == null ? WireLook.text("picker.no_fluid") : WireLook.entryName(kind(), entry);
+            return entry == null ? WireLook.text("picker.no_" + WireLook.lower(kind())) : WireLook.entryName(kind(), entry);
         }
 
         @Override

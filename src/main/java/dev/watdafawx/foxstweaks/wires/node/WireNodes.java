@@ -1,6 +1,10 @@
 package dev.watdafawx.foxstweaks.wires.node;
 
+import java.util.EnumMap;
+import java.util.Map;
+
 import dev.watdafawx.foxstweaks.FoxsTweaks;
+import dev.watdafawx.foxstweaks.wires.Tier;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
@@ -36,6 +40,14 @@ public final class WireNodes {
     public static final DeferredItem<Item> WIRE_TOOL_ITEM = ITEMS.register("wire_tool",
             () -> new WireToolItem(new Item.Properties().stacksTo(1)));
 
+    /** The upgrade items by level. {@link Tier#of} finds them by id. */
+    public static final Map<Tier, DeferredItem<Item>> UPGRADES = new EnumMap<>(Tier.class);
+
+    static {
+        for (var tier : Tier.UPGRADES)
+            UPGRADES.put(tier, ITEMS.register("wire_upgrade_" + tier.lower(), () -> new WireUpgradeItem(tier, new Item.Properties())));
+    }
+
     public static void init(IEventBus modBus) {
         ENTITIES.register(modBus);
         ITEMS.register(modBus);
@@ -50,6 +62,7 @@ public final class WireNodes {
         if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
             event.accept(WIRE_TOOL_ITEM.get());
             event.accept(WIRE_NODE_ITEM.get());
+            UPGRADES.values().forEach(item -> event.accept(item.get()));
         }
     }
 

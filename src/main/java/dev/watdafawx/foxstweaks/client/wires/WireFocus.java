@@ -11,6 +11,7 @@ import org.jetbrains.annotations.Nullable;
 
 import dev.watdafawx.foxstweaks.wires.Box;
 import dev.watdafawx.foxstweaks.wires.Status;
+import dev.watdafawx.foxstweaks.wires.Tier;
 import dev.watdafawx.foxstweaks.wires.Wire;
 import dev.watdafawx.foxstweaks.wires.WireSnapshot;
 import io.github.watdafawx.foxui.GuiKitTheme;
@@ -289,11 +290,23 @@ final class WireFocus {
             WireChart.stroke(g, new float[] { at - 2, middle, at + 2, middle }, 4, 0xFFFFFFFF);
         }
 
+        // As many arrow heads as steps up, so it reads without knowing the colours.
+        var tier = WireLook.tier(data, lane.wire);
+        var says = WireLook.speaks(status) ? WireLook.text(status == Status.NOTHING_TO_MOVE ? "lane.idle" : "status." + WireLook.lower(status)).getString() : "";
+        var heads = tier == Tier.BASIC ? 0 : 10 + tier.ordinal() * 5;
+
+        // Beside the status, or not at all: what is wrong matters more than how fast it would be.
+        if (font.width(says) > width - heads - 4)
+            heads = 0;
+
+        for (var i = 0; heads > 0 && i < tier.ordinal(); i++)
+            WireChart.arrow(g, left + 12 + i * 5, middle + 11, 1, off ? chart.quiet() : WireLook.color(tier));
+
         g.flush();
         centred(g, WireLook.what(lane.wire).getString(), left, width, middle - 13, color);
 
-        if (WireLook.speaks(status))
-            centred(g, WireLook.text(status == Status.NOTHING_TO_MOVE ? "lane.idle" : "status." + WireLook.lower(status)).getString(), left, width, middle + 6, chart.color(status));
+        if (!says.isEmpty())
+            centred(g, says, left + heads, width - heads, middle + 6, chart.color(status));
     }
 
     private void centred(GuiGraphics g, String text, int left, int width, int top, int color) {

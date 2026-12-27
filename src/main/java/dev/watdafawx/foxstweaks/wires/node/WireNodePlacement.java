@@ -10,6 +10,7 @@ import dev.watdafawx.foxstweaks.wires.NodeRef;
 import dev.watdafawx.foxstweaks.wires.WireAccess;
 import dev.watdafawx.foxstweaks.wires.WireNet;
 import dev.watdafawx.foxstweaks.wires.WireStore;
+import dev.watdafawx.foxstweaks.wires.carry.Carrier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -24,7 +25,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BaseContainerBlockEntity;
 import net.minecraft.world.phys.AABB;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.items.IItemHandler;
 
 /** Placement validation, capability checks and node lookup helpers. */
 public final class WireNodePlacement {
@@ -55,16 +58,10 @@ public final class WireNodePlacement {
         if (isAe2Interface(blockId))
             return true;
 
-        for (var side : SIDES) {
-            if (level.getCapability(Capabilities.ItemHandler.BLOCK, pos, side) != null)
-                return true;
-
-            if (level.getCapability(Capabilities.FluidHandler.BLOCK, pos, side) != null)
-                return true;
-
-            if (level.getCapability(Capabilities.EnergyStorage.BLOCK, pos, side) != null)
-                return true;
-        }
+        for (var kind : Kind.usable())
+            for (var side : SIDES)
+                if (level.getCapability(Carrier.of(kind).capability(), pos, side) != null)
+                    return true;
 
         return false;
     }
@@ -74,18 +71,46 @@ public final class WireNodePlacement {
         var kinds = EnumSet.noneOf(Kind.class);
 
         if (isAe2Interface(BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock())))
-            kinds.addAll(EnumSet.of(Kind.ITEM, Kind.FLUID));
+            kinds.addAll(stored());
 
-        for (var side : Direction.values()) {
-            if (level.getCapability(Capabilities.ItemHandler.BLOCK, pos, side) != null)
-                kinds.add(Kind.ITEM);
+        for (var kind : Kind.usable())
+            for (var side : Direction.values())
+                if (level.getCapability(Carrier.of(kind).capability(), pos, side) != null)
+                    kinds.add(kind);
 
-            if (level.getCapability(Capabilities.FluidHandler.BLOCK, pos, side) != null)
-                kinds.add(Kind.FLUID);
+        return kinds;
+    }
 
-            if (level.getCapability(Capabilities.EnergyStorage.BLOCK, pos, side) != null)
-                kinds.add(Kind.ENERGY);
+    /**
+     * What the block there is for, as far as it shows: a tank or a battery has a slot or two to fill a bucket from, but nobody wires it
+     * for those.
+     */
+    public static Set<Kind> purpose(ServerLevel level, BlockPos pos) {
+        var kinds = kinds(level, pos);
+
+        if (kinds.size() > 1 && kinds.contains(Kind.ITEM)) {
+            var most = 0;
+
+            for (var side : Direction.values())
+                if (level.getCapability(Capabilities.ItemHandler.BLOCK, pos, side) instanceof IItemHandler handler)
+                    most = Math.max(most, handler.getSlots());
+
+            if (most > 0 && most <= 2)
+                kinds.remove(Kind.ITEM);
         }
+
+        return kinds;
+    }
+
+    /** What ME storage can hold with the installed addons. */
+    private static Set<Kind> stored() {
+        var kinds = EnumSet.of(Kind.ITEM, Kind.FLUID);
+
+        if (Kind.CHEMICAL.available() && ModList.get().isLoaded("appmek"))
+            kinds.add(Kind.CHEMICAL);
+
+        if (Kind.SOURCE.available() && ModList.get().isLoaded("arseng"))
+            kinds.add(Kind.SOURCE);
 
         return kinds;
     }

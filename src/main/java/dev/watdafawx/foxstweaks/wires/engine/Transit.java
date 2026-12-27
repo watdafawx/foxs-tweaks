@@ -1,85 +1,124 @@
 package dev.watdafawx.foxstweaks.wires.engine;
 
-import java.util.*;
-import dev.watdafawx.foxstweaks.wires.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+import org.jetbrains.annotations.Nullable;
+
+import com.mojang.logging.LogUtils;
+
+import dev.watdafawx.foxstweaks.wires.Kind;
+import dev.watdafawx.foxstweaks.wires.NodeRef;
+import dev.watdafawx.foxstweaks.wires.carry.Carrier;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.nbt.*;
-import net.minecraft.resources.ResourceKey;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.saveddata.SavedData;
-import net.neoforged.neoforge.fluids.FluidStack;
 
 /** An insert can change after simulation, and output-only slots can reject rollback. */
 final class Transit extends SavedData {
-    private record Pending(Endpoint target, Object stack, int count) {}
-    private final List<Pending> pending = new ArrayList<>();
-
-    static Transit get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(
-                new Factory<>(Transit::new, Transit::load), "foxstweaks_wire_transit");
+    private record Pending(Endpoint target, Object what, int count) {
     }
 
-    void hold(Endpoint.Offer offer, Endpoint dest, int count) {
-        pending.add(new Pending(dest, offer.stack(), count));
+    private final List<Pending> pending = new ArrayList<>();
+    /** What could not be read, most likely as its mod is not installed now. Written back as it was. */
+    private final List<Tag> unread = new ArrayList<>();
+
+    static Transit get(MinecraftServer server) {
+        return server.overworld().getDataStorage().computeIfAbsent(new Factory<>(Transit::new, Transit::load), "foxstweaks_wire_transit");
+    }
+
+    void hold(Object what, Endpoint dest, int count) {
+        pending.add(new Pending(dest, what, count));
         setDirty();
     }
 
     void retry(MinecraftServer server) {
         var it = pending.listIterator();
+
         while (it.hasNext()) {
             var p = it.next();
-            if (!p.target.open(server)) continue;
+
+            if (!p.target.open(server))
+                continue;
+
+            var world = p.target.level(server);
+
             // The block it was for is gone, so nothing will ever take it: into the world with it.
-            var world = server.getLevel(ResourceKey.create(Registries.DIMENSION, p.target.node.dimension()));
-            if (p.stack instanceof ItemStack item && world.isEmptyBlock(p.target.node.pos())) {
-                for (int left = p.count; left > 0; left -= item.getMaxStackSize())
+            if (p.what instanceof ItemStack item && world.isEmptyBlock(p.target.node.pos())) {
+                for (var left = p.count; left > 0; left -= item.getMaxStackSize())
                     Block.popResource(world, p.target.node.pos(), item.copyWithCount(Math.min(left, item.getMaxStackSize())));
+
                 it.remove();
                 setDirty();
                 continue;
             }
-            int sent = p.target.put(p.stack, p.count, false);
-            if (sent <= 0) continue;
-            if (sent == p.count) it.remove();
-            else it.set(new Pending(p.target, p.stack, p.count - sent));
+
+            var sent = p.target.put(p.what, p.count, false);
+
+            if (sent <= 0)
+                continue;
+
+            if (sent == p.count)
+                it.remove();
+            else
+                it.set(new Pending(p.target, p.what, p.count - sent));
+
             setDirty();
         }
     }
 
     private static Transit load(CompoundTag tag, HolderLookup.Provider registries) {
         var data = new Transit();
+
         for (var entry : tag.getList("pending", Tag.TAG_COMPOUND)) {
-            var row = (CompoundTag) entry;
-            var node = NodeRef.CODEC.parse(NbtOps.INSTANCE, row.get("node")).getOrThrow();
-            var kind = Kind.valueOf(row.getString("kind"));
-            var dest = new Endpoint(node, kind, Optional.ofNullable(Direction.byName(row.getString("side"))));
-            Object stack = switch (kind) {
-                case ITEM -> ItemStack.parse(registries, row.get("stack")).orElseThrow();
-                case FLUID -> FluidStack.parse(registries, row.get("stack")).orElseThrow();
-                case ENERGY -> Kind.ENERGY;
-            };
-            data.pending.add(new Pending(dest, stack, row.getInt("count")));
+            var read = read((CompoundTag) entry, registries);
+
+            if (read != null) {
+                data.pending.add(read);
+            } else {
+                data.unread.add(entry);
+                LogUtils.getLogger().warn("Wires: something on its way could not be read and waits: {}", entry);
+            }
         }
+
         return data;
+    }
+
+    private static @Nullable Pending read(CompoundTag row, HolderLookup.Provider registries) {
+        var kind = Kind.usable().stream().filter(k -> k.name().equals(row.getString("kind"))).findFirst();
+        var node = NodeRef.CODEC.parse(NbtOps.INSTANCE, row.get("node")).result();
+
+        if (kind.isEmpty() || node.isEmpty())
+            return null;
+
+        var what = Carrier.of(kind.get()).load(row.get("stack"), registries);
+        var side = Optional.ofNullable(Direction.byName(row.getString("side")));
+        return what.isEmpty() ? null : new Pending(new Endpoint(node.get(), kind.get(), side), what.get(), row.getInt("count"));
     }
 
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         var rows = new ListTag();
+
         for (var p : pending) {
             var row = new CompoundTag();
             row.put("node", NodeRef.CODEC.encodeStart(NbtOps.INSTANCE, p.target.node).getOrThrow());
             row.putString("kind", p.target.kind.name());
             p.target.side.ifPresent(side -> row.putString("side", side.getName()));
             row.putInt("count", p.count);
-            if (p.stack instanceof ItemStack i) row.put("stack", i.copyWithCount(1).save(registries));
-            if (p.stack instanceof FluidStack f) row.put("stack", f.save(registries));
+            row.put("stack", Carrier.of(p.target.kind).save(p.what, registries));
             rows.add(row);
         }
+
+        rows.addAll(unread);
         tag.put("pending", rows);
         return tag;
     }

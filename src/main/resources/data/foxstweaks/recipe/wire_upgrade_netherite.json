@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "RNR",
+    "RUR",
+    "RRR"
+  ],
+  "key": {
+    "R": {
+      "item": "minecraft:redstone"
+    },
+    "N": {
+      "item": "minecraft:netherite_ingot"
+    },
+    "U": {
+      "item": "foxstweaks:wire_upgrade_diamond"
+    }
+  },
+  "result": {
+    "id": "foxstweaks:wire_upgrade_netherite",
+    "count": 1
+  }
+}

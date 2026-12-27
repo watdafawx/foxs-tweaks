@@ -1,6 +1,7 @@
 package dev.watdafawx.foxstweaks.wires;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -45,7 +46,9 @@ public record WireEdit(Op op, int a, int b, List<Integer> boxes, String text, Op
         /** box a of the linked network given as node. Only the server can do it. */
         ADD_LINKED,
         /** box a, which is of a linked network. */
-        REMOVE_LINKED
+        REMOVE_LINKED,
+        /** wire id a gets level text, {@code BASIC} to take it off. The server takes and gives the items: {@link WireManage#edit}. */
+        UPGRADE
     }
 
     public static final Codec<WireEdit> CODEC = RecordCodecBuilder.create(i -> i.group(
@@ -115,6 +118,10 @@ public record WireEdit(Op op, int a, int b, List<Integer> boxes, String text, Op
         return of(Op.REMOVE_LINKED, box, 0, List.of(), "");
     }
 
+    public static WireEdit upgrade(int wire, Tier tier) {
+        return of(Op.UPGRADE, wire, 0, List.of(), tier.name());
+    }
+
     /** Never trusted: a changed client can send any wire. */
     private static Wire sane(Wire w) {
         return new Wire(w.id(), w.from(), w.to(), w.kind(), w.filter().stream().filter(f -> f.length() <= FILTER_LENGTH).toList(), w.deny(), w.keep(),
@@ -140,18 +147,24 @@ public record WireEdit(Op op, int a, int b, List<Integer> boxes, String text, Op
                     graph.putBox(box.withIcon(text));
             }
             case CONNECT -> {
-                for (var kind : Kind.values()) {
+                for (var kind : Kind.usable()) {
                     if (kind.name().equals(text))
                         graph.addWire(a, b, kind);
                 }
             }
-            case UPDATE -> wire.map(WireEdit::sane).ifPresent(graph::updateWire);
+            case UPDATE -> wire.filter(w -> w.kind().available()).map(WireEdit::sane).ifPresent(graph::updateWire);
             case DISCONNECT -> graph.removeWire(a);
             case GROUP -> graph.group(boxes, name);
             case UNGROUP -> graph.ungroup(a);
             case STORAGE -> node.map(graph.nodes()::get).ifPresent(n -> graph.putNode(n.withStorageNetwork(a == 1)));
             case HIDE -> node.map(graph.nodes()::get).ifPresent(n -> graph.putNode(n.withHidden(a == 1)));
             case REMOVE_LINKED -> graph.removeLinked(a);
+            case UPGRADE -> {
+                var tier = Tier.byName(text);
+
+                if (tier != null)
+                    graph.upgrade(a, tier == Tier.BASIC ? Optional.empty() : Optional.of(new Upgrade(tier, Map.of())));
+            }
             // Needs the other network, which the chart does not have: WireNetwork does it.
             case ADD_LINKED -> {
             }

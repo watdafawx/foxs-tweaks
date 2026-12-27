@@ -15,11 +15,14 @@ import dev.watdafawx.foxstweaks.ClientConfig;
 import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import dev.watdafawx.foxstweaks.client.wires.WiresClient;
 import dev.watdafawx.foxstweaks.client.wires.WiresScreen;
+import dev.watdafawx.foxstweaks.dev.WireLevelsCheck;
+import dev.watdafawx.foxstweaks.dev.WiresCheck;
 import dev.watdafawx.foxstweaks.wires.Box;
 import dev.watdafawx.foxstweaks.wires.Kind;
 import dev.watdafawx.foxstweaks.wires.NodeRef;
 import dev.watdafawx.foxstweaks.wires.Split;
 import dev.watdafawx.foxstweaks.wires.Status;
+import dev.watdafawx.foxstweaks.wires.Tier;
 import dev.watdafawx.foxstweaks.wires.Wire;
 import dev.watdafawx.foxstweaks.wires.WireGraph;
 import dev.watdafawx.foxstweaks.wires.WireNet;
@@ -563,7 +566,200 @@ public final class WiresShot {
         shot("i1-empty", true);
         step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
         step(1, mc -> check("Escape closes the empty chart", mc.screen == null, String.valueOf(mc.screen)));
+        levels();
         networks();
+    }
+
+    // ---- chemicals, Source and speed levels
+
+    private static int chemicalWire, itemWire;
+
+    private static void levels() {
+        if (!net.neoforged.fml.ModList.get().isLoaded("mekanism") || !net.neoforged.fml.ModList.get().isLoaded("ars_nouveau"))
+            return;
+
+        step(30, mc -> server(mc, WiresShot::six));
+        step(10, mc -> openChart());
+        step(3, mc -> {
+            chemicalWire = kindWire(mc, Kind.CHEMICAL);
+            itemWire = kindWire(mc, Kind.ITEM);
+            tidyLook(mc, "chemicals and Source");
+            away(mc);
+        });
+        shot("t1-kinds", true);
+        step(3, mc -> click(mc, screen(mc).devLine(wireBy(mc, chemicalWire).from(), wireBy(mc, chemicalWire).to())));
+        step(2, mc -> {
+            check("a click opens the chemical wire", screen(mc).devWire() == chemicalWire, "" + screen(mc).devWire());
+            click(mc, centre(screen(mc).devField("filter")));
+        });
+        step(2, mc -> type(mc, "mekanism:hydrogen"));
+        step(12, mc -> key(mc, GLFW.GLFW_KEY_ENTER));
+        saved("a chemical goes into the filter", g -> g.wires().get(chemicalWire).filter().equals(List.of("mekanism:hydrogen")));
+        step(3, mc -> {
+            key(mc, GLFW.GLFW_KEY_ESCAPE);
+            click(mc, centre(screen(mc).devKind()));
+        });
+        step(3, mc -> away(mc));
+        shot("t2-kind-list", false);
+        step(3, mc -> FoxKit.POPOVERS.open(mc.screen).close());
+
+        // ---- an upgrade for one wire
+        step(3, mc -> click(mc, centre(screen(mc).devLevel())));
+        step(2, mc -> {
+            check("the speed button lists the five levels", screen(mc).devLevels() != null && screen(mc).devLevels().childWidgets().size() == 5, "" + screen(mc).devLevels());
+            at(mc, centre(level(mc, Tier.GOLD)));
+        });
+        step(15, mc -> {
+        });
+        shot("t3-level-list", false);
+        step(12, mc -> click(mc, centre(level(mc, Tier.GOLD))));
+        step(3, mc -> away(mc));
+        upgrades("a gold upgrade goes onto the wire", Tier.GOLD, 0, net -> net.graph.wires().get(chemicalWire).tier() == Tier.GOLD);
+        shot("t4-gold-wire", true);
+        step(3, mc -> click(mc, centre(screen(mc).devLevel())));
+        step(12, mc -> click(mc, centre(level(mc, Tier.IRON))));
+        upgrades("one the player lacks changes nothing", Tier.GOLD, 0, net -> net.graph.wires().get(chemicalWire).tier() == Tier.GOLD);
+        step(3, mc -> away(mc));
+        shot("t5-none-left", true);
+        step(3, mc -> click(mc, centre(screen(mc).devLevel())));
+        step(12, mc -> click(mc, centre(level(mc, Tier.BASIC))));
+        upgrades("taken off, it comes back", Tier.GOLD, 1, net -> net.graph.wires().get(chemicalWire).tier() == Tier.BASIC);
+        step(3, mc -> click(mc, centre(screen(mc).devLevel())));
+        step(12, mc -> click(mc, centre(level(mc, Tier.GOLD))));
+
+        // ---- one for the network
+        step(3, mc -> click(mc, centre(screen(mc).devNetwork())));
+        step(3, mc -> click(mc, centre(child(screen(mc).devMenu(), "Settings"))));
+        step(3, mc -> away(mc));
+        shot("t6-network-basic", true);
+        step(3, mc -> click(mc, centre(screen(mc).devLevel())));
+        step(2, mc -> at(mc, centre(level(mc, Tier.IRON))));
+        step(15, mc -> {
+        });
+        shot("t7-network-list", false);
+        step(12, mc -> click(mc, centre(level(mc, Tier.DIAMOND))));
+        step(3, mc -> away(mc));
+        upgrades("one diamond upgrade speeds up the network", Tier.DIAMOND, 0, net -> net.tier() == Tier.DIAMOND);
+        shot("t8-network-diamond", true);
+        step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
+        step(3, mc -> click(mc, centre(widget(mc, "foxstweaks.wires.gui.fit"))));
+        step(3, mc -> away(mc));
+        shot("t9-upgraded-overview", true);
+        step(3, mc -> click(mc, screen(mc).devLine(wireBy(mc, itemWire).from(), wireBy(mc, itemWire).to())));
+        step(3, mc -> away(mc));
+        shot("t10-wire-by-network", true);
+        step(1, mc -> server(mc, (graph, player) -> {
+            var level = player.serverLevel();
+            check("chemicals and Source arrive, none lost", WireLevelsCheck.tankHolds(level, base.offset(3, 0, 0)) > 0
+                    && WireLevelsCheck.tankHolds(level, base) + WireLevelsCheck.tankHolds(level, base.offset(3, 0, 0)) == 900_000
+                    && WireLevelsCheck.jarHolds(level, base.offset(3, 0, 2)) > 0
+                    && WireLevelsCheck.jarHolds(level, base.offset(0, 0, 2)) + WireLevelsCheck.jarHolds(level, base.offset(3, 0, 2)) == 10_000,
+                    WireLevelsCheck.tankHolds(level, base.offset(3, 0, 0)) + ", " + WireLevelsCheck.jarHolds(level, base.offset(3, 0, 2)));
+        }));
+        step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
+        step(3, mc -> click(mc, centre(screen(mc).devNetwork())));
+        step(3, mc -> click(mc, centre(child(screen(mc).devMenu(), "Settings"))));
+        step(3, mc -> click(mc, centre(screen(mc).devLevel())));
+        step(12, mc -> click(mc, centre(level(mc, Tier.BASIC))));
+        upgrades("the network's comes back too", Tier.DIAMOND, 1, net -> net.tier() == Tier.BASIC);
+        step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
+        step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
+
+        // ---- the items
+        step(10, mc -> {
+            if (mc.screen != null)
+                mc.screen.onClose();
+
+            server(mc, (graph, player) -> {
+                clear(player);
+                player.getInventory().clearContent();
+                player.getInventory().add(new ItemStack(WireNodes.WIRE_TOOL_ITEM.get()));
+                player.getInventory().add(new ItemStack(WireNodes.WIRE_NODE_ITEM.get(), 16));
+                WireNodes.UPGRADES.values().forEach(item -> player.getInventory().add(new ItemStack(item.get(), 4)));
+            });
+        });
+        step(10, mc -> mc.setScreen(new net.minecraft.client.gui.screens.inventory.InventoryScreen(mc.player)));
+        step(3, mc -> away(mc));
+        shot("u1-inventory", false);
+        step(3, mc -> mc.setScreen(null));
+
+        for (var slot = 0; slot < 6; slot++) {
+            var at = slot;
+            step(15, mc -> {
+                mc.options.hideGui = false;
+                look(mc, base.offset(2, 0, 1));
+                mc.player.getInventory().selected = at;
+            });
+            shot("u2-hand-" + slot, false);
+        }
+
+        step(15, mc -> {
+            mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_FRONT);
+            mc.player.getInventory().selected = 0;
+        });
+        shot("u3-third-person", false);
+        step(10, mc -> {
+            mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
+            server(mc, (graph, player) -> player.setGameMode(GameType.CREATIVE));
+        });
+    }
+
+    private static AbstractWidget level(Minecraft mc, Tier tier) {
+        return (AbstractWidget) screen(mc).devLevels().childWidgets().get(tier.ordinal());
+    }
+
+    private static Wire wireBy(Minecraft mc, int id) {
+        return screen(mc).devData().graph().wires().get(id);
+    }
+
+    private static int kindWire(Minecraft mc, Kind kind) {
+        return screen(mc).devData().graph().wires().values().stream().filter(w -> w.kind() == kind).findFirst().orElseThrow().id();
+    }
+
+    /** How many of an upgrade the player has left, and what the server says about the network. */
+    private static void upgrades(String name, Tier tier, int left, Predicate<WireNet> test) {
+        step(5, mc -> server(mc, (graph, player) -> {
+            var net = WireStore.get(player.server).current(player);
+            var has = player.getInventory().countItem(tier.icon().getItem());
+            check(name, has == left && test.test(net), has + " left, " + net.tier() + " " + net.graph.wires().values());
+        }));
+    }
+
+    /** Two of each: tanks, jars, barrels. In survival, or upgrades would cost nothing. */
+    private static void six(WireGraph graph, ServerPlayer player) {
+        clear(player);
+        WiresCheck.rates(false);
+        var level = player.serverLevel();
+        WireLevelsCheck.tank(level, base, 900_000);
+        WireLevelsCheck.tank(level, base.offset(3, 0, 0), 0);
+        WireLevelsCheck.jar(level, base.offset(0, 0, 2), 10_000);
+        WireLevelsCheck.jar(level, base.offset(3, 0, 2), 0);
+        level.setBlockAndUpdate(base.offset(0, 0, 4), Blocks.BARREL.defaultBlockState());
+        level.setBlockAndUpdate(base.offset(3, 0, 4), Blocks.BARREL.defaultBlockState());
+
+        for (var i = 0; i < 27; i++)
+            ((Container) level.getBlockEntity(base.offset(0, 0, 4))).setItem(i, new ItemStack(Items.COBBLESTONE, 64));
+
+        for (var row = 0; row < 3; row++) {
+            var ends = new int[2];
+
+            for (var i = 0; i < 2; i++) {
+                var pos = base.offset(i * 3, 0, row * 2);
+                var result = WireNodePlacement.place(level, pos, Direction.UP, WireStore.get(player.server).current(player));
+
+                if (result != WireNodePlacement.Result.OK)
+                    throw new IllegalStateException(level.getBlockState(pos) + ": " + result);
+
+                ends[i] = graph.boxOf(WireNodePlacement.findAt(level, pos).getUUID()).id();
+            }
+
+            graph.addWire(ends[0], ends[1], List.of(Kind.CHEMICAL, Kind.SOURCE, Kind.ITEM).get(row));
+        }
+
+        player.setGameMode(GameType.SURVIVAL);
+        player.getInventory().clearContent();
+        player.getInventory().add(new ItemStack(Tier.GOLD.icon().getItem()));
+        player.getInventory().add(new ItemStack(Tier.DIAMOND.icon().getItem()));
     }
 
     // ---- networks: several, linked, with a friend
@@ -945,9 +1141,17 @@ public final class WiresShot {
 
     // ---- the base
 
+    /** How fast wires without an upgrade are: at a crawl, or as fast as the clicks need it. */
+    private static void slow(boolean slow) {
+        WiresCheck.rates(true);
+
+        if (slow)
+            dev.watdafawx.foxstweaks.ServerConfig.WIRE_TIERS.get(Tier.BASIC).amounts().get(Kind.ITEM).set(1);
+    }
+
     private static void seed(WireGraph graph, ServerPlayer player) {
         // Slow enough that the storage lasts for the whole check.
-        dev.watdafawx.foxstweaks.ServerConfig.WIRES_ITEMS_PER_OP.set(1);
+        slow(true);
         player.serverLevel().setDayTime(5000);
         base = player.blockPosition().offset(0, 0, 6);
         mob = box(player, "Mob farms", 0, Blocks.HOPPER, Blocks.HOPPER, Blocks.HOPPER);
@@ -1083,7 +1287,7 @@ public final class WiresShot {
             player.serverLevel().setBlockAndUpdate(base.offset(i, 0, 0), Blocks.AIR.defaultBlockState());
         }
 
-        dev.watdafawx.foxstweaks.ServerConfig.WIRES_ITEMS_PER_OP.set(64);
+        slow(false);
         from = base.offset(-2, 0, -3);
         to = base.offset(2, 0, -3);
         player.serverLevel().setBlockAndUpdate(from, Blocks.BARREL.defaultBlockState());

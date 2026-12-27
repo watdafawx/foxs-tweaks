@@ -43,11 +43,12 @@ public final class WireView {
                 ByteBufCodecs.VAR_INT, Point::box, Point::new);
     }
 
-    /** One wire. An end in another dimension, or one the player may not know, has no points. Not running: switched off or paused. */
-    public record Line(int id, int from, int to, Kind kind, boolean running) {
+    /** One wire. An end in another dimension, or one the player may not know, has no points. Not running: switched off or paused. The level is the one that counts. */
+    public record Line(int id, int from, int to, Kind kind, boolean running, Tier tier) {
         static final StreamCodec<ByteBuf, Line> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Line::id, ByteBufCodecs.VAR_INT, Line::from,
-                ByteBufCodecs.VAR_INT, Line::to, ByteBufCodecs.idMapper(i -> Kind.values()[Math.floorMod(i, 3)], Kind::ordinal), Line::kind,
-                ByteBufCodecs.BOOL, Line::running, Line::new);
+                ByteBufCodecs.VAR_INT, Line::to, ByteBufCodecs.idMapper(i -> Kind.values()[Math.floorMod(i, Kind.values().length)], Kind::ordinal), Line::kind,
+                ByteBufCodecs.BOOL, Line::running,
+                ByteBufCodecs.idMapper(i -> Tier.values()[Math.floorMod(i, Tier.values().length)], Tier::ordinal), Line::tier, Line::new);
     }
 
     public record Links(List<Point> points, List<Line> lines) implements CustomPacketPayload {
@@ -83,7 +84,7 @@ public final class WireView {
     public record Choose(Optional<Kind> kind) implements CustomPacketPayload {
         public static final Type<Choose> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(FoxsTweaks.MODID, "wires_choose"));
         public static final StreamCodec<ByteBuf, Choose> CODEC = ByteBufCodecs.VAR_INT.map(
-                i -> new Choose(i < 1 || i > Kind.values().length ? Optional.empty() : Optional.of(Kind.values()[i - 1])),
+                i -> new Choose(i < 1 || i > Kind.values().length ? Optional.empty() : Optional.of(Kind.values()[i - 1]).filter(Kind::available)),
                 c -> c.kind().map(k -> k.ordinal() + 1).orElse(0));
 
         @Override
@@ -165,8 +166,8 @@ public final class WireView {
                     here.add(box.id());
                 }
 
-        var lines = net.graph.wires().values().stream().filter(w -> here.contains(w.from()) || here.contains(w.to()))
-                .map(w -> new Line(w.id(), w.from(), w.to(), w.kind(), !still.contains(w.id()))).toList();
+        var lines = net.graph.wires().values().stream().filter(w -> w.kind().available() && (here.contains(w.from()) || here.contains(w.to())))
+                .map(w -> new Line(w.id(), w.from(), w.to(), w.kind(), !still.contains(w.id()), w.tier().max(net.tier()))).toList();
         return new Links(List.copyOf(points), lines);
     }
 

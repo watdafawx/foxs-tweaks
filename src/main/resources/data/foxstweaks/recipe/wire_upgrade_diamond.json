@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "RDR",
+    "DUD",
+    "RDR"
+  ],
+  "key": {
+    "R": {
+      "item": "minecraft:redstone"
+    },
+    "D": {
+      "item": "minecraft:diamond"
+    },
+    "U": {
+      "item": "foxstweaks:wire_upgrade_gold"
+    }
+  },
+  "result": {
+    "id": "foxstweaks:wire_upgrade_diamond",
+    "count": 1
+  }
+}

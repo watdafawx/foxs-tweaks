@@ -407,7 +407,7 @@ final class WireHandCheck {
             choose(anna, null);
             air(anna);
 
-            for (var forged : new int[] { -1, 4, 99, Integer.MAX_VALUE }) {
+            for (var forged : new int[] { -1, Kind.values().length + 1, 99, Integer.MAX_VALUE }) {
                 var buffer = Unpooled.buffer();
                 VarInt.write(buffer, forged);
                 check("a kind that does not exist reads as Auto: " + forged, WireView.Choose.CODEC.decode(buffer).kind().isEmpty(), "");

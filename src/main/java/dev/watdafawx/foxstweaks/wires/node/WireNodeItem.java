@@ -12,7 +12,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.context.UseOnContext;
 
-/** Attaches a {@link WireNodeEntity} to any block with an item, fluid or energy capability. */
+/** Attaches a {@link WireNodeEntity} to any block that holds something a wire can carry. */
 public class WireNodeItem extends Item {
     public WireNodeItem(Properties properties) {
         super(properties);

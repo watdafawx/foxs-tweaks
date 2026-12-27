@@ -11,7 +11,9 @@ import java.util.function.Supplier;
 
 import org.jetbrains.annotations.Nullable;
 
+import dev.watdafawx.foxstweaks.ServerConfig;
 import dev.watdafawx.foxstweaks.client.kit.FoxKit;
+import dev.watdafawx.foxstweaks.wires.Kind;
 import dev.watdafawx.foxstweaks.wires.LinkState;
 import dev.watdafawx.foxstweaks.wires.Linked;
 import dev.watdafawx.foxstweaks.wires.WireEdit;
@@ -102,6 +104,7 @@ final class WireNetPanel {
     private @Nullable UUID boxesOf;
     private Map<Integer, Linked> boxes = Map.of();
     private @Nullable KitPopover popover;
+    private KitButton levelButton;
 
     WireNetPanel(WiresScreen screen) {
         this.screen = screen;
@@ -111,6 +114,10 @@ final class WireNetPanel {
         tab = value;
         scroll = 0;
         sure = false;
+    }
+
+    KitButton devLevel() {
+        return levelButton;
     }
 
     /** What the panel depends on besides the snapshot. */
@@ -179,6 +186,13 @@ final class WireNetPanel {
         }
 
         y += 50;
+        screen.label(x, y + 5, WireLook.text("level"), false);
+        var tip = Component.empty().append(WireLook.text(info.manage() ? "level.network.tip" : "owner_only.tip")).append("\n")
+                .append(WireLevels.rates(info.tier(), Kind.usable()));
+        levelButton = screen.side(screen.levels().button(x + 44, y, w - 44, info.tier(), info.tier(), Kind.usable(), ServerConfig.WIRES_NETWORK_UPGRADE_COST.get(), tip,
+                tier -> manage(WireManage.Op.UPGRADE, tier.name(), null, false)), null);
+        levelButton.active = info.manage();
+        y += ROW + 6;
         screen.label(x, y, Component.literal(screen.cut(WireLook.text("owner", info.ownerName()).getString(), w)), false);
 
         if (!info.manage() && !info.members().containsKey(screen.me()))
