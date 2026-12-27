@@ -33,7 +33,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
-import net.neoforged.neoforge.event.server.ServerStartedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 /**
  * Dev-only headless check of wire nodes ({@code -Dfoxstweaks.wireNodesCheck=true}, {@code runWireNodesCheck},
@@ -46,10 +46,22 @@ public final class WireNodesCheck {
     private WireNodesCheck() {
     }
 
+    private static int waited;
+    private static boolean done;
+
+    // Entities added to a chunk before it can hold them are invisible to lookups, so wait for it.
     @SubscribeEvent
-    public static void onStarted(ServerStartedEvent event) {
-        if (FMLEnvironment.production || !Boolean.getBoolean("foxstweaks.wireNodesCheck"))
+    public static void onTick(ServerTickEvent.Post event) {
+        if (done || FMLEnvironment.production || !Boolean.getBoolean("foxstweaks.wireNodesCheck"))
             return;
+
+        var level = event.getServer().getLevel(Level.OVERWORLD);
+        level.setChunkForced(0, 0, true);
+
+        if (++waited < 1200 && !level.isPositionEntityTicking(BlockPos.ZERO))
+            return;
+
+        done = true;
 
         var out = new ArrayList<String>();
 
@@ -78,6 +90,9 @@ public final class WireNodesCheck {
         var other = FakePlayerFactory.get(level, new GameProfile(UUID.randomUUID(), "WireOther"));
         var store = WireStore.get(level.getServer());
         var graph = store.graph(owner.getUUID());
+
+        // The world is kept between runs: nodes left by the last one would block placement.
+        level.getEntitiesOfClass(WireNodeEntity.class, new net.minecraft.world.phys.AABB(0, 60, 0, 16, 80, 16)).forEach(n -> n.discard());
 
         BlockPos stonePos = new BlockPos(4, 70, 4);
         BlockPos chestPos = new BlockPos(6, 70, 4);

@@ -422,7 +422,7 @@ overrides — widening only the parent makes *Minecraft itself* fail to recompil
 - **Solve-on-pickup requires the mod server-side.** `ResearchData.complete()` writes a
   server-authoritative data attachment and refuses anything that is not a `ServerPlayer`.
   Singleplayer runs an integrated server in-process, so a client-only install still works there.
-- The mod adds **no entities** and five blocks: the Large Toolbox (only when Create is loaded), the Spawn Ward (only with TorchMaster), the Bookshelf of the Raven (only with Apothic Enchanting), the Rain Shield and the Magnetar (both always). It does add craftable items with recipes (the Mob & Chunk
+- The mod adds one entity (the invisible Wire Node) and five blocks: the Large Toolbox (only when Create is loaded), the Spawn Ward (only with TorchMaster), the Bookshelf of the Raven (only with Apothic Enchanting), the Rain Shield and the Magnetar (both always). It does add craftable items with recipes (the Mob & Chunk
   Loader dummy, the Hologram Wand and the Item Magnet) and ships some data: the
   `foxstweaks:overworld_copy` dimension (datapack, behind the `overworldCopy` load condition), the two
   Curios slot definitions (behind `neoforge:mod_loaded`), and the stale-mixin guard. Config is `COMMON`
