@@ -281,5 +281,8 @@ files = []
 "client/HologramCreatorScreen.java" = "[bB]lueprint|[sS]hortcutSheet"
 
 # --- Wires
-[runWireNodesCheck]
+[wireNodesCheck]
 files = ["wires/node/**", "dev/WireNodesCheck.java"]
+
+[wiresCheck]
+files = ["wires/engine/**", "dev/WiresCheck.java", "wires/WireGraph.java", "wires/WireStore.java", "wires/Wire.java"]
