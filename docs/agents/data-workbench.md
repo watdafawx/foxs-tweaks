@@ -293,3 +293,9 @@ block files go to `tags/block/`). Item mode is the default.
   Draw sunken areas with `WorkbenchLook.inset`. Same four looks as effortless-building-multi's `HudLook`.
 - Plug-in tabs: a `client/datawb/WorkbenchPanel` plus a `datawb/feature/WorkbenchFeature` of the same id, registered in
   `WorkbenchPanels` / `WorkbenchFeatures`. Sidebar labels must not repeat a tab button's label (the check presses by label).
+
+**Colours:** draw text with `WorkbenchUi.text(g, ...)` and rows with `WorkbenchUi.fill(g, ...)`, not `g.drawString`/`g.fill`. The
+literal colours are the dark theme's; on the light theme (`WorkbenchLook.light()`) those helpers darken text until it reads and turn
+lightening rows into shading ones. Only popups that stay dark (tooltips, the loot hint list, the tooltip preview) use plain calls.
+The status line's colour comes from `WorkbenchUi.statusColor` (amber for "Warning:" and "wins over it"). Light screenshots:
+`datawb-light-<tab>` in `runDataWorkbenchCheck`.

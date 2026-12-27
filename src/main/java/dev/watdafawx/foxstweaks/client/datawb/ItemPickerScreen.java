@@ -10,6 +10,7 @@ import java.util.function.Consumer;
 import dev.watdafawx.foxstweaks.client.DataWorkbenchScreen;
 import dev.watdafawx.foxstweaks.client.WorkbenchLook;
 import dev.watdafawx.foxstweaks.client.WorkbenchUi;
+import dev.watdafawx.foxstweaks.client.search.SearchWords;
 import io.github.watdafawx.foxui.KitEditBox;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
@@ -109,6 +110,19 @@ public final class ItemPickerScreen extends StudioScreen {
         return names;
     }
 
+    /** Name and id apart: the filter joins them, but "pickaxe minecraft" is nothing to suggest. */
+    private static List<String> itemWords() {
+        List<String> out = new ArrayList<>();
+
+        for (String text : names().values()) {
+            int id = text.indexOf(' ');
+            out.add(text.substring(0, id));
+            out.add(text.substring(id + 1));
+        }
+
+        return out;
+    }
+
     private void filter() {
         String q = query.trim().toLowerCase(Locale.ROOT);
         String mod = null;
@@ -168,6 +182,8 @@ public final class ItemPickerScreen extends StudioScreen {
         int modeW = 44;
         EditBox search = new KitEditBox(WorkbenchLook::theme, font, 8, 18, (opt.tag() ? rpx - 8 - 6 - 2 * modeW - 2 : rpx - 8 - 6), 16, Component.literal("Search"));
         search.setMaxLength(100);
+        SearchWords.of(search, () -> tags ? BuiltInRegistries.ITEM.getTagNames().map(t -> t.location().toString()).toList()
+                : itemWords());
         search.setValue(query);
         search.setHint(Component.literal("search name or id, @mod"));
         search.setResponder(v -> {
@@ -350,7 +366,7 @@ public final class ItemPickerScreen extends StudioScreen {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.render(g, mouseX, mouseY, partialTick);
-        g.drawString(font, WorkbenchUi.fit(font, title.getString(), rpx - 16), 8, 6, WorkbenchUi.panelTitle(), false);
+        WorkbenchUi.text(g, font, WorkbenchUi.fit(font, title.getString(), rpx - 16), 8, 6, WorkbenchUi.panelTitle(), false);
         WorkbenchLook.inset(g, gx - 1, gy - 1, gx + gw + 1, gy + rows * CELL + 1);
         int hovered = indexAt(mouseX, mouseY);
 
@@ -369,7 +385,7 @@ public final class ItemPickerScreen extends StudioScreen {
                     boolean sel = t.location().toString().equals(selTag);
 
                     if (sel || i == hovered)
-                        g.fill(gx, y, gx + gw, y + CELL, sel ? 0x6040A0FF : WorkbenchUi.HOVER);
+                        WorkbenchUi.fill(g, gx, y, gx + gw, y + CELL, sel ? 0x6040A0FF : WorkbenchUi.HOVER);
 
                     var set = BuiltInRegistries.ITEM.getTag(t);
                     int n = set.map(HolderSet::size).orElse(0);
@@ -378,17 +394,17 @@ public final class ItemPickerScreen extends StudioScreen {
                         g.renderItem(new ItemStack(set.get().get((int) (System.currentTimeMillis() / 1000 % n))), x + 1, y + 1);
 
                     String countLabel = String.valueOf(n);
-                    g.drawString(font, WorkbenchUi.fit(font, "#" + t.location(), gw - 24 - font.width(countLabel) - 6), x + 20, y + 5, 0xFFFFFF, false);
-                    g.drawString(font, countLabel, gx + gw - 3 - font.width(countLabel), y + 5, WorkbenchUi.MUTED, false);
+                    WorkbenchUi.text(g, font, WorkbenchUi.fit(font, "#" + t.location(), gw - 24 - font.width(countLabel) - 6), x + 20, y + 5, 0xFFFFFF, false);
+                    WorkbenchUi.text(g, font, countLabel, gx + gw - 3 - font.width(countLabel), y + 5, WorkbenchUi.MUTED, false);
                 }
                 else {
                     Item item = items.get(i);
                     boolean sel = BuiltInRegistries.ITEM.getKey(item).toString().equals(selItem);
 
                     if (sel)
-                        g.fill(x, y, x + CELL, y + CELL, 0x8040A0FF);
+                        WorkbenchUi.fill(g, x, y, x + CELL, y + CELL, 0x8040A0FF);
                     else if (i == hovered)
-                        g.fill(x, y, x + CELL, y + CELL, WorkbenchUi.HOVER);
+                        WorkbenchUi.fill(g, x, y, x + CELL, y + CELL, WorkbenchUi.HOVER);
 
                     g.renderItem(new ItemStack(item), x + 1, y + 1);
                 }
@@ -396,7 +412,7 @@ public final class ItemPickerScreen extends StudioScreen {
         }
 
         if (total() == 0)
-            g.drawString(font, "Nothing matches.", gx + 4, gy + 4, WorkbenchUi.MUTED, false);
+            WorkbenchUi.text(g, font, "Nothing matches.", gx + 4, gy + 4, WorkbenchUi.MUTED, false);
 
         // Right panel: what is picked.
         int y = 40;
@@ -412,20 +428,20 @@ public final class ItemPickerScreen extends StudioScreen {
         }
 
         String name = tags ? (selTag == null ? "No tag picked" : "#" + selTag) : selItem == null ? "Nothing picked" : shown.isEmpty() ? selItem : shown.getHoverName().getString();
-        g.drawString(font, WorkbenchUi.fit(font, name, rpW - 40), rpx + 40, y + 6, WorkbenchUi.panelText(), false);
+        WorkbenchUi.text(g, font, WorkbenchUi.fit(font, name, rpW - 40), rpx + 40, y + 6, WorkbenchUi.panelText(), false);
 
         if (!tags && selItem != null)
-            g.drawString(font, WorkbenchUi.fit(font, selItem, rpW - 40), rpx + 40, y + 18, WorkbenchUi.panelMuted(), false);
+            WorkbenchUi.text(g, font, WorkbenchUi.fit(font, selItem, rpW - 40), rpx + 40, y + 18, WorkbenchUi.panelMuted(), false);
 
         int ly = 80;
 
         if (opt.count()) {
-            g.drawString(font, "Count", rpx, ly + 4, WorkbenchUi.panelMuted(), false);
+            WorkbenchUi.text(g, font, "Count", rpx, ly + 4, WorkbenchUi.panelMuted(), false);
             ly += 20;
         }
 
         if (opt.chance())
-            g.drawString(font, "Chance %", rpx, ly + 4, WorkbenchUi.panelMuted(), false);
+            WorkbenchUi.text(g, font, "Chance %", rpx, ly + 4, WorkbenchUi.panelMuted(), false);
 
         if (hovered >= 0) {
             if (tags) {
@@ -447,7 +463,7 @@ public final class ItemPickerScreen extends StudioScreen {
         drawStatus(g, 8, height - 14, rpx - 16);
 
         if (status.isEmpty())
-            g.drawString(font, WorkbenchUi.fit(font, total() + (tags ? " tag" : " item") + (total() == 1 ? "" : "s") + ". Click to pick, double-click for OK.", rpx - 16), 8, height - 14, WorkbenchUi.panelMuted(), false);
+            WorkbenchUi.text(g, font, WorkbenchUi.fit(font, total() + (tags ? " tag" : " item") + (total() == 1 ? "" : "s") + ". Click to pick, double-click for OK.", rpx - 16), 8, height - 14, WorkbenchUi.panelMuted(), false);
     }
 
     private ItemStack tagIcon() {

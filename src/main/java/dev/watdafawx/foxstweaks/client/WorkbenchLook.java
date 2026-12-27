@@ -31,8 +31,8 @@ public enum WorkbenchLook {
             DARK = sprite("textures/block/dark_oak_planks.png"),
             SPRUCE = sprite("textures/block/spruce_planks.png");
 
-    /** ME-monitor dark cutout used inside {@link #inset} so every tab's list/grid text has high contrast in Light and Dark. */
-    private static final int MONITOR_WELL_BG = 0xFF151822;
+    /** What {@link #inset} is filled with, dark and light: {@link WorkbenchUi#text} fits its colours to the one in use. */
+    private static final int MONITOR_WELL_BG = 0xFF151822, LIGHT_WELL_BG = 0xFFE2E4EB;
 
     /** True while the workbench draws its widgets. */
     private static boolean skinning;
@@ -73,6 +73,11 @@ public enum WorkbenchLook {
         }
 
         return cachedTheme;
+    }
+
+    /** The workbench wears the light theme. The three material looks are always dark. */
+    public static boolean light() {
+        return current() == VANILLA && !theme().dark;
     }
 
     public static GuiKitTheme refreshTheme() {
@@ -126,7 +131,7 @@ public enum WorkbenchLook {
     /** A sunken area: a list, a preview, a column. Corners, like {@code GuiGraphics.fill}. */
     public static void inset(GuiGraphics g, int x1, int y1, int x2, int y2) {
         if (current() == VANILLA) {
-            theme().drawInsetFrame(g, x1, y1, Math.max(1, x2 - x1), Math.max(1, y2 - y1), MONITOR_WELL_BG);
+            theme().drawInsetFrame(g, x1, y1, Math.max(1, x2 - x1), Math.max(1, y2 - y1), light() ? LIGHT_WELL_BG : MONITOR_WELL_BG);
             return;
         }
 

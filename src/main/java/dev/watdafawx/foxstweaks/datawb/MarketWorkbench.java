@@ -115,7 +115,9 @@ public final class MarketWorkbench {
                         categories.add(category);
 
                     JsonObject pay = json.has("payment") && json.get("payment").isJsonObject() ? json.getAsJsonObject("payment") : new JsonObject();
-                    sold.putIfAbsent(item, new Sold(h.id(), category, paymentName(pay), pay.has("count") ? pay.get("count").getAsInt() : 1));
+                    Price asked = pay.has("ingredient") ? null : defaultPrice(h.value());
+                    sold.putIfAbsent(item, new Sold(h.id(), category, asked == null ? paymentName(pay) : asked.item(),
+                            asked != null ? asked.count() : pay.has("count") ? pay.get("count").getAsInt() : 1));
                 }
                 else if (botany && CROP_TYPE.equals(type)) {
                     JsonObject json = encode(ops, h);
@@ -172,6 +174,26 @@ public final class MarketWorkbench {
         String id = r.has("item") ? str(r, "item") : str(r, "id");
         ResourceLocation rl = ResourceLocation.tryParse(id);
         return rl != null && BuiltInRegistries.ITEM.containsKey(rl) ? BuiltInRegistries.ITEM.get(rl) : null;
+    }
+
+    private record Price(String item, int count) {
+    }
+
+    /** What a recipe that names no payment costs: its preset's price, which only the recipe itself can look up. */
+    private static Price defaultPrice(Object recipe) {
+        try {
+            Object pay = recipe.getClass().getMethod("getPaymentOrDefault").invoke(recipe);
+            Class<?> type = Class.forName("net.blay09.mods.farmingforblockheads.api.Payment", false, recipe.getClass().getClassLoader());
+            Ingredient ing = (Ingredient) type.getMethod("ingredient").invoke(pay);
+            return new Price(first(ing), (int) type.getMethod("count").invoke(pay));
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return new Price("minecraft:emerald", 1); // its own fallback
+        }
+    }
+
+    private static String first(Ingredient ing) {
+        var items = ing.getItems();
+        return items.length == 0 ? "minecraft:emerald" : BuiltInRegistries.ITEM.getKey(items[0].getItem()).toString();
     }
 
     private static String paymentName(JsonObject pay) {

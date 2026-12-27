@@ -243,6 +243,11 @@ public final class HologramClient {
         NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.HIGHEST,
                 HologramClient::onUseKey);
         NeoForge.EVENT_BUS.addListener(HologramClient::onRenderGui);
+        // The Creator's panels lie where the hotbar, the crosshair and the HUD overlays are.
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.RenderGuiEvent.Pre e) -> {
+            if (Minecraft.getInstance().screen instanceof HologramCreatorScreen)
+                e.setCanceled(true);
+        });
         dev.watdafawx.foxstweaks.client.kit.FoxKit.init();
         NeoForge.EVENT_BUS.addListener(HologramClient::onLevelUnload);
         HologramTriggers.install();

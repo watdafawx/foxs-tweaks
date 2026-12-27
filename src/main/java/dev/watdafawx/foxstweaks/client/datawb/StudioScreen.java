@@ -88,7 +88,7 @@ public abstract class StudioScreen extends Screen implements KitScaled, Workbenc
 
     protected void drawStatus(GuiGraphics g, int x, int y, int w) {
         if (!status.isEmpty())
-            g.drawString(font, WorkbenchUi.fit(font, status, w), x, y, statusOk ? WorkbenchUi.panelGood() : WorkbenchUi.panelError(), false);
+            WorkbenchUi.text(g, font, WorkbenchUi.fit(font, status, w), x, y, WorkbenchUi.statusColor(status, statusOk), false);
     }
 
     protected Button button(String label, int x, int y, int w, int h, String tip, Button.OnPress press) {

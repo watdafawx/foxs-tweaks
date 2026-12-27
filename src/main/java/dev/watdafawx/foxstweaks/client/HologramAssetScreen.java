@@ -11,6 +11,7 @@ import dev.watdafawx.foxstweaks.client.asset.HologramAssetSearch;
 import dev.watdafawx.foxstweaks.client.asset.HologramAssets;
 import dev.watdafawx.foxstweaks.client.asset.HologramJarImport;
 import dev.watdafawx.foxstweaks.client.asset.HologramPackZip;
+import dev.watdafawx.foxstweaks.client.search.SearchWords;
 import dev.watdafawx.foxstweaks.hologram.HologramImage;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
 import dev.watdafawx.foxstweaks.hologram.HologramModelSettings;
@@ -226,6 +227,7 @@ public final class HologramAssetScreen extends Screen implements KitScaled {
         this.search = new KitEditBox(HologramUi::theme, this.font, searchX, this.py0 + 4, searchW, HDR, Component.literal("Search"));
         this.search.setMaxLength(64);
         this.search.setHint(Component.literal("Search"));
+        SearchWords.of(this.search, this::searchNames);
         this.search.setValue(keepSearch);
         this.search.setResponder(v -> {
             if (this.activeTab == 0)
@@ -742,6 +744,17 @@ public final class HologramAssetScreen extends Screen implements KitScaled {
         else if (this.editor != null)
             this.editor.creatorAddLayer(model ? HologramLayer.model(url, 0.0F) : HologramLayer.image(url, 0.0F));
         onClose();
+    }
+
+    /** The names in the list on screen. An online search has none until it answers, so it gets no suggestions. */
+    private List<String> searchNames() {
+        if (this.jar != null) {
+            HologramJarImport.Category category = jarCategory();
+            return category == null ? List.of() : category.entries().stream().map(JarImporter.Entry::name).toList();
+        }
+        if (this.activePack != null)
+            return this.activePack.entries().stream().map(HologramPackZip.Entry::name).toList();
+        return this.activeTab == 0 ? this.assets.stream().map(Asset::name).toList() : List.of();
     }
 
     private List<Asset> visible() {

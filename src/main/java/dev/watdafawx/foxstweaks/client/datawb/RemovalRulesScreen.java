@@ -271,16 +271,16 @@ public final class RemovalRulesScreen extends StudioScreen {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.render(g, mouseX, mouseY, partialTick);
-        g.drawString(font, title.getString(), 8, 6, WorkbenchUi.TITLE, false);
+        WorkbenchUi.text(g, font, title.getString(), 8, 6, WorkbenchUi.TITLE, false);
         String to = "New rules go to " + wb.studioTargetLabel();
-        g.drawString(font, to, width - 8 - 16 - 6 - font.width(to), 6, WorkbenchUi.MUTED, false);
+        WorkbenchUi.text(g, font, to, width - 8 - 16 - 6 - font.width(to), 6, WorkbenchUi.MUTED, false);
         WorkbenchLook.inset(g, lx, ly, lx + lw, ly + lh);
         WorkbenchLook.inset(g, rx, ly, rx + rw, ly + lh);
 
         // Left: the impact list.
         List<JsonObject> hits = impactRows();
         String head = impact == null ? "Preview shows what the rule hits." : impact.has("error") ? "Not usable" : impactHead();
-        g.drawString(font, WorkbenchUi.fit(font, head, lw - 8), lx + 4, ly + 4, impact != null && !impact.has("error") ? 0xFFFFFF : WorkbenchUi.MUTED, false);
+        WorkbenchUi.text(g, font, WorkbenchUi.fit(font, head, lw - 8), lx + 4, ly + 4, impact != null && !impact.has("error") ? 0xFFFFFF : WorkbenchUi.MUTED, false);
         var rm = Minecraft.getInstance().getConnection() == null ? null : Minecraft.getInstance().getConnection().getRecipeManager();
         var access = Minecraft.getInstance().getConnection() == null ? null : Minecraft.getInstance().getConnection().registryAccess();
 
@@ -306,23 +306,23 @@ public final class RemovalRulesScreen extends StudioScreen {
             if (!tag.isEmpty())
                 right = WorkbenchUi.tag(g, font, tag, right, y + 4, tag.equals("shared") ? WorkbenchUi.MUTED : WorkbenchUi.WARN) - 3;
 
-            g.drawString(font, WorkbenchUi.fit(font, id, right - lx - 22), lx + 22, y + 5, 0xFFFFFF, false);
+            WorkbenchUi.text(g, font, WorkbenchUi.fit(font, id, right - lx - 22), lx + 22, y + 5, 0xFFFFFF, false);
         }
 
         if (impact != null && !impact.has("error") && hits.size() < impact.get("count").getAsInt() && iScroll + visibleImpact() >= hits.size())
-            g.drawString(font, "+" + (impact.get("count").getAsInt() - hits.size()) + " more", lx + 4, ly + lh - 10, WorkbenchUi.MUTED, false);
+            WorkbenchUi.text(g, font, "+" + (impact.get("count").getAsInt() - hits.size()) + " more", lx + 4, ly + lh - 10, WorkbenchUi.MUTED, false);
 
         // Right: saved rules.
         List<JsonObject> rs = ruleRows();
-        g.drawString(font, rules == null ? "Loading rules..." : rs.isEmpty() ? "No rules yet." : "Saved rules (" + rs.size() + ")", rx + 4, ly + 4, WorkbenchUi.MUTED, false);
+        WorkbenchUi.text(g, font, rules == null ? "Loading rules..." : rs.isEmpty() ? "No rules yet." : "Saved rules (" + rs.size() + ")", rx + 4, ly + 4, WorkbenchUi.MUTED, false);
 
         for (int i = 0; i < visibleRules() && rScroll + i < rs.size(); i++) {
             JsonObject r = rs.get(rScroll + i);
             int y = ly + 16 + i * RROW;
             String line = LABELS[java.util.Arrays.asList(KINDS).indexOf(str(r, "kind"))] + ": " + str(r, "value");
-            g.drawString(font, WorkbenchUi.fit(font, line, rw - 30), rx + 4, y + 1, 0xFFFFFF, false);
+            WorkbenchUi.text(g, font, WorkbenchUi.fit(font, line, rw - 30), rx + 4, y + 1, 0xFFFFFF, false);
             int n = r.has("count") ? r.get("count").getAsInt() : 0;
-            g.drawString(font, WorkbenchUi.fit(font, str(r, "targetLabel") + " · " + n + " recipe" + (n == 1 ? "" : "s") + " when saved", rw - 30), rx + 4, y + 11,
+            WorkbenchUi.text(g, font, WorkbenchUi.fit(font, str(r, "targetLabel") + " · " + n + " recipe" + (n == 1 ? "" : "s") + " when saved", rw - 30), rx + 4, y + 11,
                     WorkbenchUi.MUTED, false);
         }
 

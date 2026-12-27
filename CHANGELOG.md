@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.169.0
+## 1.170.0
 
 - Buttons say what state they are in: the chosen one is light blue, the one under the mouse is a lighter grey, one you cannot
   use is flat and faint, and a screen's main action is dark blue. Before, hovering looked the same as chosen.
@@ -16,6 +16,15 @@
 - The Effects look screen lights the look in use; the hologram list and sky mask screens are no longer dimmed twice.
 - Affix panel: long lines wrap instead of running off the screen.
 - Data Workbench: the column about an item updates when you save, and the removal rules text no longer runs under the cog.
+- Search boxes in our own screens only suggest and correct to words that are in the list you are searching.
+- Data Workbench: the light theme covers the lists and panes too, not just the frame. Market prices name the item when a recipe
+  uses the default payment, instead of "1 x ?". A save that another pack overrides is amber, not green, and the message goes away
+  when you change tab or item. The tooltip rule buttons are labelled Action, Where and When.
+- Hologram Creator: the text field shows coloured words in their colour instead of codes, and Enter starts a new line. The Codes
+  button shows the codes. The hotbar and other overlays are hidden while it is open, the hint line can be read in the light theme,
+  Turn curves are dashed, the Move tab is now Motion, and an item part says "Change item".
+- Hologram picker: pointing at another mob or block no longer shows its picture beside the settings of the selected one, and no
+  tooltip covers the Pick button.
 - Terrain Flattener: works near the bottom of the world, where "natural blocks only" refused every column, and never replaces bedrock.
 
 ## 1.168.1

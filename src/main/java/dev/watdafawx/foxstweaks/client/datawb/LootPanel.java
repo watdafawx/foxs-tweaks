@@ -20,11 +20,12 @@ import com.google.gson.JsonParser;
 import dev.watdafawx.foxstweaks.client.LootNames;
 import dev.watdafawx.foxstweaks.client.WorkbenchLook;
 import dev.watdafawx.foxstweaks.client.WorkbenchUi;
+import dev.watdafawx.foxstweaks.client.search.SearchWords;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
-import io.github.watdafawx.foxui.PlainEditBox;
+import io.github.watdafawx.foxui.KitEditBox;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.MultiLineEditBox;
 import net.minecraft.client.gui.components.Tooltip;
@@ -158,7 +159,7 @@ public final class LootPanel extends WorkbenchPanel {
         formBottom = bottom - 18;
         followItem();
 
-        EditBox search = new PlainEditBox(host.font(), left, top, leftW, 18, Component.literal("Search loot tables")).setShadowless(true);
+        EditBox search = new KitEditBox(WorkbenchLook::theme, host.font(), left, top, leftW, 18, Component.literal("Search loot tables"));
         search.setMaxLength(100);
         search.setValue(query);
         search.setHint(Component.literal("search: cow, dungeon...").withStyle(ChatFormatting.DARK_GRAY));
@@ -168,6 +169,7 @@ public final class LootPanel extends WorkbenchPanel {
                 queryTicks = 6;
             }
         });
+        SearchWords.paged(search, "loot", () -> rows.stream().map(r -> LootModel.string(r, "id")).toList());
         add("search", search);
 
         int x = rx;
@@ -511,7 +513,7 @@ public final class LootPanel extends WorkbenchPanel {
 
         String key = k + ".name";
         String value = LootModel.string(e, field);
-        EditBox box = new PlainEditBox(host.font(), bx, y, end - bx, 14, Component.literal("Id")).setShadowless(true);
+        EditBox box = new KitEditBox(WorkbenchLook::theme, host.font(), bx, y, end - bx, 14, Component.literal("Id"));
         box.setMaxLength(200);
         // The vanilla namespace is left off so long ids fit; it is put back when typed text is stored.
         box.setValue(LootModel.bare(value));
@@ -670,7 +672,7 @@ public final class LootPanel extends WorkbenchPanel {
     }
 
     private EditBox box(String key, int x, int y, int w, String value, String tip, Consumer<String> changed) {
-        EditBox box = new PlainEditBox(host.font(), x, y, w, 14, Component.literal(key)).setShadowless(true);
+        EditBox box = new KitEditBox(WorkbenchLook::theme, host.font(), x, y, w, 14, Component.literal(key));
         box.setMaxLength(40);
         box.setValue(value);
         box.moveCursorToStart(false);
@@ -1145,7 +1147,7 @@ public final class LootPanel extends WorkbenchPanel {
 
         if (table == null) {
             String text = tableWaiting ? "Loading..." : selected.isEmpty() ? "Pick a loot table on the left." : "Could not load " + selected + ".";
-            g.drawString(host.font(), WorkbenchUi.fit(host.font(), text, rw), rx, bodyY + 3, WorkbenchUi.MUTED);
+            WorkbenchUi.text(g, host.font(), WorkbenchUi.fit(host.font(), text, rw), rx, bodyY + 3, WorkbenchUi.MUTED);
         }
         else {
             WorkbenchUi.Tip header = renderHeader(g, mouseX, mouseY);
@@ -1177,18 +1179,18 @@ public final class LootPanel extends WorkbenchPanel {
             boolean over = mouseX >= x && mouseX < x + leftW && mouseY >= y && mouseY < y + LIST_ROW;
 
             if (id.equals(selected))
-                g.fill(x, y, x + leftW, y + LIST_ROW, 0x605078C0);
+                WorkbenchUi.fill(g, x, y, x + leftW, y + LIST_ROW, 0x605078C0);
             else if (over)
-                g.fill(x, y, x + leftW, y + LIST_ROW, WorkbenchUi.HOVER);
+                WorkbenchUi.fill(g, x, y, x + leftW, y + LIST_ROW, WorkbenchUi.HOVER);
 
             g.renderItem(LootLookup.icon(id, LootModel.string(row, "cat")), x + 2, y + 2);
             boolean mine = row.has("ours");
             int textW = leftW - 23 - (mine ? 7 : 0);
-            g.drawString(font, WorkbenchUi.fit(font, LootLookup.title(id), textW), x + 21, y + 1, mine ? WorkbenchUi.GOOD : 0xFFFFFF);
-            g.drawString(font, WorkbenchUi.fit(font, LootLookup.subtitle(id), textW), x + 21, y + 11, WorkbenchUi.ID);
+            WorkbenchUi.text(g, font, WorkbenchUi.fit(font, LootLookup.title(id), textW), x + 21, y + 1, mine ? WorkbenchUi.GOOD : 0xFFFFFF);
+            WorkbenchUi.text(g, font, WorkbenchUi.fit(font, LootLookup.subtitle(id), textW), x + 21, y + 11, WorkbenchUi.ID);
 
             if (mine)
-                g.drawString(font, "*", x + leftW - 7, y + 6, WorkbenchUi.GOOD);
+                WorkbenchUi.text(g, font, "*", x + leftW - 7, y + 6, WorkbenchUi.GOOD);
 
             if (over)
                 tip = new WorkbenchUi.Tip().title(LootLookup.title(id), WorkbenchUi.TITLE).field("From", LootLookup.subtitle(id))
@@ -1196,7 +1198,7 @@ public final class LootPanel extends WorkbenchPanel {
         }
 
         String foot = total < 0 ? "Loading..." : total == 0 ? "No table matches." : total + (total == 1 ? " table" : " tables");
-        g.drawString(font, foot, x + 2, bottom - 9, 0x808080);
+        WorkbenchUi.text(g, font, foot, x + 2, bottom - 9, 0x808080);
         return tip;
     }
 
@@ -1213,7 +1215,7 @@ public final class LootPanel extends WorkbenchPanel {
             right = WorkbenchUi.tag(g, font, "!", right, bodyY + 1, WorkbenchUi.WARN) - 3;
 
         String name = WorkbenchUi.fit(font, LootLookup.title(selected), Math.max(20, right - rx));
-        g.drawString(font, name, rx, bodyY + 3, 0xFFFFFF);
+        WorkbenchUi.text(g, font, name, rx, bodyY + 3, 0xFFFFFF);
 
         if (mouseX < rx || mouseX >= rx + rw - 119 || mouseY < bodyY || mouseY >= bodyY + 14)
             return null;
@@ -1228,11 +1230,11 @@ public final class LootPanel extends WorkbenchPanel {
         var font = host.font();
         WorkbenchUi.Tip tip = null;
         int labelY = bodyY + 16;
-        g.drawString(font, "Entry", rx + 1, labelY, WorkbenchUi.MUTED);
-        g.drawString(font, "Weight", colX(5) - 6, labelY, WorkbenchUi.MUTED);
-        g.drawString(font, "Qual", colX(4) + 1, labelY, WorkbenchUi.MUTED);
-        g.drawString(font, "Min", colX(3) + 5, labelY, WorkbenchUi.MUTED);
-        g.drawString(font, "Max", colX(2) + 4, labelY, WorkbenchUi.MUTED);
+        WorkbenchUi.text(g, font, "Entry", rx + 1, labelY, WorkbenchUi.MUTED);
+        WorkbenchUi.text(g, font, "Weight", colX(5) - 6, labelY, WorkbenchUi.MUTED);
+        WorkbenchUi.text(g, font, "Qual", colX(4) + 1, labelY, WorkbenchUi.MUTED);
+        WorkbenchUi.text(g, font, "Min", colX(3) + 5, labelY, WorkbenchUi.MUTED);
+        WorkbenchUi.text(g, font, "Max", colX(2) + 4, labelY, WorkbenchUi.MUTED);
 
         for (Placed p : placed) {
             Row row = p.row();
@@ -1240,16 +1242,16 @@ public final class LootPanel extends WorkbenchPanel {
             boolean over = mouseX >= rx && mouseX < rx + rw && mouseY >= y && mouseY < y + 14;
 
             if (row.kind() == Kind.NOTE) {
-                g.drawString(font, WorkbenchUi.fit(font, row.text(), rw), rx + 1, y + 3, row.color());
+                WorkbenchUi.text(g, font, WorkbenchUi.fit(font, row.text(), rw), rx + 1, y + 3, row.color());
 
                 if (over && font.width(row.text()) > rw)
                     tip = WorkbenchUi.Tip.of(row.text());
             }
             else if (row.kind() == Kind.POOL) {
-                g.fill(rx - 2, y - 2, rx + rw, y - 1, 0x80FFD080);
-                g.drawString(font, row.text(), rx + 1, y + 3, WorkbenchUi.TITLE);
-                g.drawString(font, "Rolls", rx + 36, y + 3, 0xFFFFFF);
-                g.drawString(font, "Bonus", rx + 104, y + 3, 0xFFFFFF);
+                WorkbenchUi.fill(g, rx - 2, y - 2, rx + rw, y - 1, 0x80FFD080);
+                WorkbenchUi.text(g, font, row.text(), rx + 1, y + 3, WorkbenchUi.TITLE);
+                WorkbenchUi.text(g, font, "Rolls", rx + 36, y + 3, 0xFFFFFF);
+                WorkbenchUi.text(g, font, "Bonus", rx + 104, y + 3, 0xFFFFFF);
             }
             else if (row.kind() == Kind.ENTRY) {
                 JsonObject e = row.obj();
@@ -1257,10 +1259,10 @@ public final class LootPanel extends WorkbenchPanel {
                 int x = rx + row.depth() * 8;
 
                 if (row.depth() > 0)
-                    g.fill(x - 5, y, x - 4, y + ROW, 0x60FFFFFF);
+                    WorkbenchUi.fill(g, x - 5, y, x - 4, y + ROW, 0x60FFFFFF);
 
                 if (LootModel.composite(e)) {
-                    g.drawString(font, switch (type) {
+                    WorkbenchUi.text(g, font, switch (type) {
                         case "alternatives" -> "First of these that passes:";
                         case "group" -> "All of these:";
                         default -> "These in order, until one fails:";
@@ -1277,18 +1279,18 @@ public final class LootPanel extends WorkbenchPanel {
                         tip = new WorkbenchUi.Tip().title(stack.getHoverName().getString(), WorkbenchUi.TITLE).id(id);
                 }
                 else if (type.equals("empty"))
-                    g.drawString(font, "Nothing", x + 36, y + 3, WorkbenchUi.MUTED);
+                    WorkbenchUi.text(g, font, "Nothing", x + 36, y + 3, WorkbenchUi.MUTED);
                 else if (type.equals("loot_table") && e.has("value") && !e.get("value").isJsonPrimitive())
-                    g.drawString(font, "A table written here (see JSON)", x + 36, y + 3, WorkbenchUi.MUTED);
+                    WorkbenchUi.text(g, font, "A table written here (see JSON)", x + 36, y + 3, WorkbenchUi.MUTED);
                 else if (!type.equals("tag") && !type.equals("loot_table"))
-                    g.drawString(font, "Other: " + LootNames.words(type.substring(type.indexOf(':') + 1)), x + 1, y + 3, WorkbenchUi.MUTED);
+                    WorkbenchUi.text(g, font, "Other: " + LootNames.words(type.substring(type.indexOf(':') + 1)), x + 1, y + 3, WorkbenchUi.MUTED);
             }
         }
 
         for (int i = 0; i < badges.size(); i++) {
             int[] b = badges.get(i);
             List<String> kept = badgeTips.get(i);
-            g.drawString(font, "+" + kept.size(), b[0], b[1] + 3, WorkbenchUi.WARN);
+            WorkbenchUi.text(g, font, "+" + kept.size(), b[0], b[1] + 3, WorkbenchUi.WARN);
 
             if (mouseX >= b[0] && mouseX < b[0] + 14 && mouseY >= b[1] && mouseY < b[1] + 14) {
                 var t = new WorkbenchUi.Tip().title("Kept as they are", WorkbenchUi.TITLE);
@@ -1303,8 +1305,8 @@ public final class LootPanel extends WorkbenchPanel {
             int h = visibleRows * ROW;
             int thumb = Math.max(8, h * visibleRows / rowCount);
             int ty = formTop + (h - thumb) * formScroll / Math.max(1, rowCount - visibleRows);
-            g.fill(rx + rw + 2, formTop, rx + rw + 4, formTop + h, 0x40FFFFFF);
-            g.fill(rx + rw + 2, ty, rx + rw + 4, ty + thumb, 0xC0FFFFFF);
+            WorkbenchUi.fill(g, rx + rw + 2, formTop, rx + rw + 4, formTop + h, 0x40FFFFFF);
+            WorkbenchUi.fill(g, rx + rw + 2, ty, rx + rw + 4, ty + thumb, 0xC0FFFFFF);
         }
 
         return tip;
@@ -1316,7 +1318,7 @@ public final class LootPanel extends WorkbenchPanel {
         WorkbenchLook.inset(g, rx - 2, top - 2, rx + rw, bottom);
 
         if (preview == null) {
-            g.drawString(font, previewFailed ? "Not rolled." : "Rolling...", rx + 2, top + 2, WorkbenchUi.MUTED);
+            WorkbenchUi.text(g, font, previewFailed ? "Not rolled." : "Rolling...", rx + 2, top + 2, WorkbenchUi.MUTED);
             return;
         }
 
@@ -1325,13 +1327,13 @@ public final class LootPanel extends WorkbenchPanel {
         int rolls = preview.get("rolls").getAsInt();
         String head = rolls + " rolls · " + percent(preview.get("empty").getAsDouble()) + " give nothing"
                 + (note.isEmpty() ? " · loot modifiers not included" : " · " + note);
-        g.drawString(font, WorkbenchUi.fit(font, head, rw - 2), rx + 1, top, note.isEmpty() ? WorkbenchUi.MUTED : WorkbenchUi.WARN);
+        WorkbenchUi.text(g, font, WorkbenchUi.fit(font, head, rw - 2), rx + 1, top, note.isEmpty() ? WorkbenchUi.MUTED : WorkbenchUi.WARN);
         int listTop = top + 11;
         int visible = Math.max(1, (bottom - listTop) / HINT_ROW);
         previewScroll = Math.max(0, Math.min(previewScroll, items.size() - visible));
 
         if (items.isEmpty()) {
-            g.drawString(font, "No items came out.", rx + 2, listTop + 4, 0xFFFFFF);
+            WorkbenchUi.text(g, font, "No items came out.", rx + 2, listTop + 4, 0xFFFFFF);
             return;
         }
 
@@ -1341,8 +1343,8 @@ public final class LootPanel extends WorkbenchPanel {
             int y = listTop + i * HINT_ROW;
             String numbers = percent(row.get("chance").getAsDouble()) + "   " + average(row.get("avg").getAsDouble()) + " per roll";
             g.renderItem(LootNames.item(id), rx + 1, y - 1);
-            g.drawString(font, WorkbenchUi.fit(font, LootNames.itemName(id), rw - font.width(numbers) - 28), rx + 20, y + 4, 0xFFFFFF);
-            g.drawString(font, numbers, rx + rw - font.width(numbers) - 3, y + 4, WorkbenchUi.GOOD);
+            WorkbenchUi.text(g, font, WorkbenchUi.fit(font, LootNames.itemName(id), rw - font.width(numbers) - 28), rx + 20, y + 4, 0xFFFFFF);
+            WorkbenchUi.text(g, font, numbers, rx + rw - font.width(numbers) - 3, y + 4, WorkbenchUi.GOOD);
         }
     }
 

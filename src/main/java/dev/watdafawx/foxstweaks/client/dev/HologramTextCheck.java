@@ -106,11 +106,12 @@ public final class HologramTextCheck {
                     return null;
                 });
                 check("hologram created", !hologramId.isEmpty(), "none");
-                wait(40, Boolean.getBoolean("foxstweaks.textCloseOnly") ? 60 : 1);
+                wait(40, Boolean.getBoolean("foxstweaks.textCloseOnly") ? 60
+                        : Boolean.getBoolean("foxstweaks.textCreatorOnly") ? 7 : 1);
             }
             case 1 -> {
                 shot("base.png");
-                wait(15, 2);
+                wait(40, 2); // as in case 3: read before it was written, every preset counted as "no change"
             }
             case 2 -> {
                 baseline = pixels("base.png");
@@ -627,7 +628,7 @@ public final class HologramTextCheck {
                 check("Wave chip wraps the text in tags", id.startsWith("[wave]") && id.endsWith("[/wave]"), id);
                 shot("creator-text-6-letters.png");
                 plainText = dev.watdafawx.foxstweaks.hologram.HologramTextMarkup.strip(id);
-                creator.devSelectText(6, 9); // first three letters, inside the [wave] pair
+                creator.devSelectText(0, 3); // the field shows the letters, not the [wave] pair
                 wait(4, 42);
             }
             case 42 -> {
@@ -641,16 +642,17 @@ public final class HologramTextCheck {
                 wait(2, 44);
             }
             case 44 -> {
+                creator.devSelectText(0, 0); // styling keeps the selection, this one is about none
                 click("Select letters in the text box, then click: wraps them in an outline tag", 0);
                 wait(6, 45);
             }
             case 45 -> {
                 String id = layerId();
-                check("Outline chip wraps the whole text with nothing selected", id.startsWith("[e=") && id.endsWith("[/e]") && id.contains("[wave]"), id);
+                check("Outline chip wraps the whole text with nothing selected", id.matches("(?s)\\[wave]\\[e=[0-9A-Fa-f]{6}].*\\[/e]\\[/wave]"), id);
                 wait(2, 46);
             }
             case 46 -> {
-                click("Remove every tag", 0);
+                click("Clear the styles", 0);
                 wait(6, 47);
             }
             case 47 -> {
@@ -664,22 +666,22 @@ public final class HologramTextCheck {
             }
             case 48 -> {
                 check("window really is at GUI scale 3", mc.getWindow().getGuiScale() == 3, String.valueOf(mc.getWindow().getGuiScale()));
-                reveal("Remove every tag");
+                reveal("Clear the styles");
                 wait(4, 49);
             }
             case 49 -> {
-                check("Letters chips reachable at GUI scale 3", creator.devClick("Remove every tag", 1), "Clear tags not in view");
+                check("Letters chips reachable at GUI scale 3", creator.devClick("Clear the styles", 1), "Clear tags not in view");
                 shot("creator-text-s3-letters.png");
                 guiScale(4);
                 wait(10, 50);
             }
             case 50 -> {
                 check("window really is at GUI scale 4", mc.getWindow().getGuiScale() == 4, String.valueOf(mc.getWindow().getGuiScale()));
-                reveal("Remove every tag");
+                reveal("Clear the styles");
                 wait(4, 51);
             }
             case 51 -> {
-                check("Letters chips reachable at GUI scale 4", creator.devClick("Remove every tag", 1), "Clear tags not in view");
+                check("Letters chips reachable at GUI scale 4", creator.devClick("Clear the styles", 1), "Clear tags not in view");
                 shot("creator-text-s4-letters.png");
                 guiScale(2);
                 wait(10, 120);

@@ -286,7 +286,6 @@ public final class HologramTimeline4Check {
             edit();
         });
         add(10, () -> check("simple editor open", creator() != null, String.valueOf(Minecraft.getInstance().screen)));
-        add(4, () -> click("Start: Sign"));
         add(2, () -> click("Timeline (off)"));
         add(4, () -> {
             check("strip opens", creator().devTimelineOpen(), "closed");

@@ -551,11 +551,11 @@ public final class RecipeStudioScreen extends StudioScreen {
         super.render(g, mouseX, mouseY, partialTick);
         place();
         int rx = width - 8 - RIGHT_W;
-        g.drawString(font, WorkbenchUi.fit(font, "Recipe editor: " + DataWorkbenchNames.recipeType(type()), cw), 8, 6, WorkbenchUi.panelTitle(), false);
-        g.drawString(font, WorkbenchUi.fit(font, "Saves to " + wb.studioTargetLabel(), RIGHT_W), rx, 6, WorkbenchUi.panelMuted(), false);
+        WorkbenchUi.text(g, font, WorkbenchUi.fit(font, "Recipe editor: " + DataWorkbenchNames.recipeType(type()), cw), 8, 6, WorkbenchUi.panelTitle(), false);
+        WorkbenchUi.text(g, font, WorkbenchUi.fit(font, "Saves to " + wb.studioTargetLabel(), RIGHT_W), rx, 6, WorkbenchUi.panelMuted(), false);
         String kind = jeiShown() ? "JEI: " + jei.category() : layout.kind == Kind.ROW ? "Slots found in the JSON" : "Crafting grid";
-        g.drawString(font, WorkbenchUi.fit(font, kind, RIGHT_W), rx, 22, WorkbenchUi.panelText(), false);
-        g.drawString(font, WorkbenchUi.fit(font, layout.slots.size() + " slot" + (layout.slots.size() == 1 ? "" : "s"), RIGHT_W), rx, 32, WorkbenchUi.panelMuted(), false);
+        WorkbenchUi.text(g, font, WorkbenchUi.fit(font, kind, RIGHT_W), rx, 22, WorkbenchUi.panelText(), false);
+        WorkbenchUi.text(g, font, WorkbenchUi.fit(font, layout.slots.size() + " slot" + (layout.slots.size() == 1 ? "" : "s"), RIGHT_W), rx, 32, WorkbenchUi.panelMuted(), false);
 
         int y = 46;
 
@@ -563,12 +563,12 @@ public final class RecipeStudioScreen extends StudioScreen {
             if (y + 26 > height - 22 - 40)
                 break;
 
-            g.drawString(font, WorkbenchUi.fit(font, RecipeLayout.nice(key), RIGHT_W), rx, y, WorkbenchUi.panelMuted(), false);
+            WorkbenchUi.text(g, font, WorkbenchUi.fit(font, RecipeLayout.nice(key), RIGHT_W), rx, y, WorkbenchUi.panelMuted(), false);
             y += 30;
         }
 
         if (hiddenNumbers > 0)
-            g.drawString(font, WorkbenchUi.fit(font, "+" + hiddenNumbers + " more (Text to edit)", RIGHT_W), rx, y, WorkbenchUi.panelMuted(), false);
+            WorkbenchUi.text(g, font, WorkbenchUi.fit(font, "+" + hiddenNumbers + " more (Text to edit)", RIGHT_W), rx, y, WorkbenchUi.panelMuted(), false);
 
         // The hint, bottom of the right column.
         List<FormattedCharSequence> hint = font.split(Component.literal("Click a slot to change it. Right-click takes a list slot out."), RIGHT_W);
@@ -576,7 +576,7 @@ public final class RecipeStudioScreen extends StudioScreen {
 
         if (hy > y + 10)
             for (FormattedCharSequence line : hint) {
-                g.drawString(font, line, rx, hy, WorkbenchUi.panelMuted(), false);
+                WorkbenchUi.text(g, font, line, rx, hy, WorkbenchUi.panelMuted(), false);
                 hy += 10;
             }
 
@@ -589,9 +589,9 @@ public final class RecipeStudioScreen extends StudioScreen {
             drawLayout(g, hovered);
 
         if (problem != null)
-            g.drawString(font, WorkbenchUi.fit(font, "Does not load: " + problem, cw + RIGHT_W), 8, height - 44, WorkbenchUi.panelError(), false);
+            WorkbenchUi.text(g, font, WorkbenchUi.fit(font, "Does not load: " + problem, cw + RIGHT_W), 8, height - 44, WorkbenchUi.panelError(), false);
         else
-            g.drawString(font, WorkbenchUi.fit(font, "Loads as a " + DataWorkbenchNames.recipeType(type()) + " recipe.", cw + RIGHT_W), 8, height - 44, WorkbenchUi.panelGood(), false);
+            WorkbenchUi.text(g, font, WorkbenchUi.fit(font, "Loads as a " + DataWorkbenchNames.recipeType(type()) + " recipe.", cw + RIGHT_W), 8, height - 44, WorkbenchUi.panelGood(), false);
 
         drawStatus(g, 8, height - 33, width - 16);
 
@@ -609,16 +609,16 @@ public final class RecipeStudioScreen extends StudioScreen {
 
         // Arrow.
         int ax = layout.arrowX, ay = layout.arrowY + 7;
-        g.fill(ax, ay, ax + 14, ay + 2, 0xFFB0B0B0);
-        g.fill(ax + 10, ay - 2, ax + 12, ay + 4, 0xFFB0B0B0);
-        g.fill(ax + 12, ay - 1, ax + 14, ay + 3, 0xFFB0B0B0);
+        WorkbenchUi.fill(g, ax, ay, ax + 14, ay + 2, 0xFFB0B0B0);
+        WorkbenchUi.fill(g, ax + 10, ay - 2, ax + 12, ay + 4, 0xFFB0B0B0);
+        WorkbenchUi.fill(g, ax + 12, ay - 1, ax + 14, ay + 3, 0xFFB0B0B0);
 
         for (Cell c : layout.cells) {
             int x = c.x(), y = c.y();
             slotBox(g, x, y, c == hovered);
 
             if (c.grow() != null) {
-                g.drawString(font, "+", x + 6, y + 5, WorkbenchUi.MUTED, false);
+                WorkbenchUi.text(g, font, "+", x + 6, y + 5, WorkbenchUi.MUTED, false);
                 continue;
             }
 
@@ -629,20 +629,20 @@ public final class RecipeStudioScreen extends StudioScreen {
                 g.renderItemDecorations(font, s, x + 1, y + 1);
             }
             else if (c.slot() != null && RecipeSlots.get(json, c.slot().path()) != null)
-                g.drawString(font, "?", x + 6, y + 5, WorkbenchUi.ERROR, false);
+                WorkbenchUi.text(g, font, "?", x + 6, y + 5, WorkbenchUi.ERROR, false);
 
             pose.pushPose();
             pose.translate(0, 0, 250);
             pose.scale(0.5f, 0.5f, 1);
 
             if (isTag(c))
-                g.drawString(font, "#", (x + 1) * 2, (y + 1) * 2, WorkbenchUi.TITLE, false);
+                WorkbenchUi.text(g, font, "#", (x + 1) * 2, (y + 1) * 2, WorkbenchUi.TITLE, false);
             else if (c.slot() != null && c.slot().form() == Form.CUSTOM)
-                g.drawString(font, "*", (x + 1) * 2, (y + 1) * 2, WorkbenchUi.TITLE, false);
+                WorkbenchUi.text(g, font, "*", (x + 1) * 2, (y + 1) * 2, WorkbenchUi.TITLE, false);
 
             if (c.slot() != null && RecipeSlots.chanceable(json, c.slot()) && RecipeSlots.chance(json, c.slot()) < 1) {
                 String pct = Math.round(RecipeSlots.chance(json, c.slot()) * 100) + "%";
-                g.drawString(font, pct, (x + 17) * 2 - font.width(pct), (y + 1) * 2, 0xFFE080, true);
+                WorkbenchUi.text(g, font, pct, (x + 17) * 2 - font.width(pct), (y + 1) * 2, 0xFFE080, true);
             }
 
             pose.popPose();
@@ -653,7 +653,7 @@ public final class RecipeStudioScreen extends StudioScreen {
         // Labels at normal size, right-aligned against their (zoomed) slot.
         for (Cell c : layout.cells)
             if (c.label() != null)
-                g.drawString(font, c.label(), ox + c.x() * zoom - font.width(c.label()) - 4, oy + c.y() * zoom + (18 * zoom - 8) / 2, WorkbenchUi.MUTED, false);
+                WorkbenchUi.text(g, font, c.label(), ox + c.x() * zoom - font.width(c.label()) - 4, oy + c.y() * zoom + (18 * zoom - 8) / 2, WorkbenchUi.MUTED, false);
     }
 
     private boolean isTag(Cell c) {
@@ -667,7 +667,7 @@ public final class RecipeStudioScreen extends StudioScreen {
         // The kit's slot cell (AE2's own on AE2), so the grid matches the rest of the screen in light and dark.
         KitSprites.drawSlot(g, WorkbenchLook.theme(), x, y);
         if (hover)
-            g.fill(x + 1, y + 1, x + 17, y + 17, 0x5588C4FF);
+            WorkbenchUi.fill(g, x + 1, y + 1, x + 17, y + 17, 0x5588C4FF);
     }
 
     private List<Component> tip(Cell c) {

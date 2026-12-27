@@ -1,9 +1,11 @@
 package dev.watdafawx.foxstweaks.client.datawb;
 
-import io.github.watdafawx.foxui.PlainEditBox;
+import io.github.watdafawx.foxui.KitEditBox;
 import com.google.gson.*;
 import java.util.*;
+import dev.watdafawx.foxstweaks.client.WorkbenchLook;
 import dev.watdafawx.foxstweaks.client.WorkbenchUi;
+import dev.watdafawx.foxstweaks.client.search.SearchWords;
 import dev.watdafawx.foxstweaks.datawb.feature.TooltipRules;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -25,11 +27,17 @@ public final class TooltipPanel extends WorkbenchPanel {
     @Override public String label() { return "Tooltips"; }
     @Override public String tooltip() { return "Edit item descriptions; colours and styles with & codes"; }
     private Button button(String label, int x, int y, int w, Runnable run) {
-        return host.add(Button.builder(Component.literal(label), b -> run.run()).bounds(x, y, w, 18).build());
+        return button(label, null, x, y, w, run);
     }
+    private Button button(String label, String tip, int x, int y, int w, Runnable run) {
+        return host.add(Button.builder(Component.literal(label), b -> run.run()).bounds(x, y, w, 18)
+                .tooltip(tip == null ? null : Tooltip.create(Component.literal(tip))).build());
+    }
+    /** Room for the three captions over the buttons; a very low screen has only their tooltips. */
+    private int captions() { return host.contentBottom() - host.contentTop() >= 160 ? 10 : 0; }
     private EditBox box(String label, String value, int x, int y, int w, java.util.function.Consumer<String> set) {
-        var b = host.add(new PlainEditBox(host.font(), x, y, w, 18, Component.literal(label)).setShadowless(true));
-        b.setMaxLength(4000); b.setValue(value); b.setResponder(set); b.setHint(Component.literal(label)); return b;
+        var b = host.add(new KitEditBox(WorkbenchLook::theme, host.font(), x, y, w, 18, Component.literal(label)));
+        b.setMaxLength(4000); b.setValue(value); b.setResponder(set); b.setHint(Component.literal(label).withColor(WorkbenchUi.MUTED)); return b;
     }
     @Override public void init() {
         if (Boolean.getBoolean("foxstweaks.tooltipCheck")) active = this;
@@ -40,13 +48,15 @@ public final class TooltipPanel extends WorkbenchPanel {
             if (!host.stack().isEmpty()) select(rules.stream().filter(r -> r.key().equals(BuiltInRegistries.ITEM.getKey(host.stack().getItem()).toString())).findFirst().orElse(new TooltipRules.Rule(BuiltInRegistries.ITEM.getKey(host.stack().getItem()).toString(), "", "", false, false, false)));
         });
         if (browser) {
-            box("Search rules", search, x, y + 22, w, s -> { search = s; scroll = 0; });
+            SearchWords.of(box("Search rules", search, x, y + 22, w, s -> { search = s; scroll = 0; }),
+                    () -> rules.stream().flatMap(r -> java.util.stream.Stream.of(name(r.key()), r.key())).toList());
         } else {
             box("Item id or #tag", key, x, y + 22, w, s -> key = s);
             int third = w / 3;
-            button(replace ? "Replace" : "Add lines", x, y + 44, third - 2, () -> { replace = !replace; host.rebuild(); });
-            button(under ? "Under name" : "At end", x + third, y + 44, third - 2, () -> { under = !under; host.rebuild(); });
-            button(shift ? "Shift only" : "Always", x + third * 2, y + 44, w - third * 2, () -> { shift = !shift; host.rebuild(); });
+            y += captions();
+            button(replace ? "Replace" : "Add lines", "Action: add the lines below, or replace everything under the name with them", x, y + 44, third - 2, () -> { replace = !replace; host.rebuild(); });
+            button(under ? "Under name" : "At end", "Where: right under the item name, or at the end of the tooltip", x + third, y + 44, third - 2, () -> { under = !under; host.rebuild(); });
+            button(shift ? "Shift only" : "Always", "When: always, or only while Shift is held", x + third * 2, y + 44, w - third * 2, () -> { shift = !shift; host.rebuild(); });
             int h = Math.max(16, host.contentBottom() - y - 122);
             var edit = host.add(new MultiLineEditBox(host.font(), x, y + 66, w, h, Component.literal("Lines; &a green, &l bold"), Component.literal("Tooltip lines")));
             edit.setCharacterLimit(16000); edit.setValue(text); edit.setValueListener(s -> text = s);
@@ -117,14 +127,17 @@ public final class TooltipPanel extends WorkbenchPanel {
             scroll = Math.min(scroll, Math.max(0, rows.size() - count));
             for (int i = scroll; i < Math.min(rows.size(), scroll + count); i++) {
                 int ry = y + 48 + (i - scroll) * 26; var r = rows.get(i);
-                g.fill(x, ry, x + w, ry + 25, my >= ry && my < ry + 25 ? WorkbenchUi.HOVER : WorkbenchUi.PANEL);
-                g.drawString(host.font(), WorkbenchUi.fit(host.font(), name(r.key()), w - 6), x + 3, ry + 3, WorkbenchUi.TITLE);
-                g.drawString(host.font(), WorkbenchUi.fit(host.font(), r.key(), w - 6), x + 3, ry + 14, WorkbenchUi.ID);
+                WorkbenchUi.fill(g, x, ry, x + w, ry + 25, my >= ry && my < ry + 25 ? WorkbenchUi.HOVER : WorkbenchUi.PANEL);
+                WorkbenchUi.text(g, host.font(), WorkbenchUi.fit(host.font(), name(r.key()), w - 6), x + 3, ry + 3, WorkbenchUi.TITLE);
+                WorkbenchUi.text(g, host.font(), WorkbenchUi.fit(host.font(), r.key(), w - 6), x + 3, ry + 14, WorkbenchUi.ID);
             }
-            if (rows.isEmpty()) g.drawString(host.font(), "No matching rules", x, y + 50, WorkbenchUi.MUTED);
+            if (rows.isEmpty()) WorkbenchUi.text(g, host.font(), "No matching rules", x, y + 50, WorkbenchUi.MUTED);
         }
-        g.drawString(host.font(), "Live tooltip preview", rx, y + 3, WorkbenchUi.TITLE);
-        g.drawString(host.font(), "&a colour  &l bold  &o italic  &r reset", rx, y + 17, WorkbenchUi.MUTED);
+        if (!browser && captions() > 0)
+            for (int i = 0; i < 3; i++)
+                WorkbenchUi.text(g, host.font(), new String[] {"Action", "Where", "When"}[i], x + w / 3 * i + 1, y + 44, WorkbenchUi.MUTED);
+        WorkbenchUi.text(g, host.font(), "Live tooltip preview", rx, y + 3, WorkbenchUi.TITLE);
+        WorkbenchUi.text(g, host.font(), "&a colour  &l bold  &o italic  &r reset", rx, y + 17, WorkbenchUi.MUTED);
         g.fill(rx, y + 30, rx + w, bottom, 0xE0100018);
         g.enableScissor(rx + 3, y + 33, rx + w - 3, bottom - 3);
         var wrapped = preview().stream().flatMap(c -> host.font().split(c, w - 12).stream()).toList();

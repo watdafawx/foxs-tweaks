@@ -5,6 +5,7 @@ import io.github.watdafawx.foxui.KitScaled;
 import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.vertex.PoseStack;
+import dev.watdafawx.foxstweaks.client.search.SearchWords;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
 import dev.watdafawx.foxstweaks.hologram.HologramStates;
 import net.minecraft.client.Minecraft;
@@ -499,6 +500,8 @@ public class HologramPickerScreen extends Screen implements KitScaled {
         this.search.setBordered(false);
         this.search.setTextColor(TEXT);
         this.search.setMaxLength(80);
+        // The grey rest of the name is this screen's own (updateSuggestion); the list is for "Did you mean".
+        SearchWords.of(this.search, () -> baseList().stream().map(Entry::name).toList());
         this.search.setValue(this.searchText);
         this.search.setResponder(text -> {
             this.searchText = text;
@@ -638,7 +641,8 @@ public class HologramPickerScreen extends Screen implements KitScaled {
         // An older completion must not linger on the box once the text it completed is gone.
         this.search.setSuggestion(null);
         String raw = this.searchText;
-        if (raw.isEmpty())
+        // A misspelling reaches us corrected; the rest of the right word does not belong behind the wrong one.
+        if (raw.isEmpty() || !raw.equals(this.search.getValue()))
             return;
         for (int i = 0; i < raw.length(); i++) {
             if (" @#$&-|\"".indexOf(raw.charAt(i)) >= 0) {
@@ -988,7 +992,7 @@ public class HologramPickerScreen extends Screen implements KitScaled {
             if (typing && !this.suggestion.isEmpty()) {
                 this.search.setValue(this.searchText + this.suggestion);
                 this.search.moveCursorToEnd(false);
-            } else {
+            } else if (!typing || !this.search.keyPressed(keyCode, scanCode, modifiers)) {
                 setFocused(this.search);
                 this.search.setFocused(true);
             }
@@ -1224,17 +1228,9 @@ public class HologramPickerScreen extends Screen implements KitScaled {
 
         if (this.dropdownOpen || this.orbiting)
             return;
-        if (this.hovered != null) {
-            Entry h = this.hovered;
-            List<Component> tip = List.of(
-                    Component.literal(h.name()).withStyle(net.minecraft.ChatFormatting.WHITE),
-                    Component.literal(h.id()).withStyle(net.minecraft.ChatFormatting.AQUA),
-                    Component.literal(modName(h.ns())).withStyle(net.minecraft.ChatFormatting.GRAY),
-                    Component.literal("Click select · 2x-click pick · Shift+click add · RClick favourite")
-                            .withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
-            renderPickerTooltip(g, tip, mx, my);
+        // Name, id and mod of the hovered entry are in the side pane, which a tooltip would cover.
+        if (this.hovered != null)
             return;
-        }
         for (int i = this.hits.size() - 1; i >= 0; i--) {
             Hit hit = this.hits.get(i);
             if (hit.tooltip != null && hit.contains(mx, my)) {
@@ -1766,7 +1762,10 @@ public class HologramPickerScreen extends Screen implements KitScaled {
         g.enableScissor(this.regionX, this.regionY, this.regionX + this.regionW, this.regionY + this.regionH);
         setClip(this.regionX, this.regionY, this.regionX + this.regionW, this.regionY + this.regionH);
         int end = this.regionY - this.rightScroll;
-        if (this.selected != null && this.kind == HologramLayer.Kind.BLOCK && this.selected.block() != null)
+        // The preview shows the hovered entry, and these settings would be the selected one's.
+        if (this.hovered != null && this.hovered != this.selected)
+            end = drawHoverNote(g, this.regionX, this.regionY + 3 - this.rightScroll, this.regionW - 6);
+        else if (this.selected != null && this.kind == HologramLayer.Kind.BLOCK && this.selected.block() != null)
             end = drawBlockControls(g, mx, my, this.regionX, this.regionY + 3 - this.rightScroll, this.regionW - 6);
         else if (this.selected != null && this.kind == HologramLayer.Kind.ENTITY && this.selected.mobEffect() == null)
             end = drawEntityControls(g, mx, my, this.regionX, this.regionY + 3 - this.rightScroll, this.regionW - 6);
@@ -1786,6 +1785,16 @@ public class HologramPickerScreen extends Screen implements KitScaled {
             g.fill(barX, this.regionY, barX + 3, this.regionY + this.regionH, hair(0x22));
             g.fill(barX, thumbY, barX + 3, thumbY + thumb, ACCENT);
         }
+    }
+
+    private int drawHoverNote(GuiGraphics g, int x, int y, int w) {
+        for (String line : new String[] { "Click: select it" + (this.kind == HologramLayer.Kind.BLOCK || this.kind == HologramLayer.Kind.ENTITY
+                ? " and set it up here" : ""), "Double-click: pick it", "Shift+click: add it as new", "Right-click: favourite" })
+            for (FormattedCharSequence part : this.font.split(Component.literal(line), w)) {
+                g.drawString(this.font, part, x, y + 1, MUTED, false);
+                y += 11;
+            }
+        return y;
     }
 
     private static String cleanEntityName(String raw, ResourceLocation key) {
@@ -1825,9 +1834,7 @@ public class HologramPickerScreen extends Screen implements KitScaled {
         }
         List<HologramEntityStates.Prop> eProps = HologramEntityStates.properties(id);
         if (!eProps.isEmpty()) {
-            String stateTitle = (this.hovered != null && this.hovered != this.selected)
-                    ? "STATE (" + this.selected.name() + ")" : "STATE";
-            g.drawString(this.font, this.font.plainSubstrByWidth(stateTitle, w), x, y + 1, MUTED, false);
+            g.drawString(this.font, "STATE", x, y + 1, MUTED, false);
             y += 11;
             // two columns while every "Label: value" fits one, else one per row
             int cw = (w - 4) / 2;

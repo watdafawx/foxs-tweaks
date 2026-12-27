@@ -58,7 +58,7 @@ public abstract class EditBoxSearchAssistMixin extends AbstractWidget implements
         EditBox self = (EditBox) (Object) this;
         if (text instanceof String typed && Config.enabled(Config.SEARCH_ASSIST_AUTOCORRECT)
                 && SearchAssist.canAutocorrect(self) && foxstweaks$search()) {
-            String fixed = SearchVocab.correct(typed);
+            String fixed = SearchVocab.replace(self, typed);
             if (fixed != null && !fixed.equals(typed)) {
                 try {
                     original.call(instance, fixed);
@@ -74,12 +74,13 @@ public abstract class EditBoxSearchAssistMixin extends AbstractWidget implements
     @Inject(method = "onValueChange", at = @At("TAIL"), require = 0)
     private void foxstweaks$refresh(String newText, CallbackInfo ci) {
         boolean search = foxstweaks$search();
-        String completion = search && !newText.isEmpty() ? SearchVocab.complete(newText) : null;
+        EditBox self = (EditBox) (Object) this;
+        String completion = search && !newText.isEmpty() ? SearchVocab.complete(self, newText) : null;
         if (suggestion == null || suggestion.isEmpty() || suggestion.equals(foxstweaks$ours)) {
             setSuggestion(completion);
             foxstweaks$ours = completion;
         }
-        foxstweaks$didYouMean = search && !newText.isEmpty() ? SearchVocab.correct(newText) : null;
+        foxstweaks$didYouMean = search && !newText.isEmpty() ? SearchVocab.correct(self, newText) : null;
     }
 
     /** Right click on a search box empties it and focuses it, like JEI and EMI. */

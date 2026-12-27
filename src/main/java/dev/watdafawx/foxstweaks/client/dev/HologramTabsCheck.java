@@ -169,7 +169,7 @@ public final class HologramTabsCheck {
         add(4, () -> HologramCreatorScreen.devDrawer(true));
         add(10, () -> {
             check("a part has four tabs", has("Settings tab: Part") && has("Settings tab: Pose")
-                    && has("Settings tab: Look") && has("Settings tab: Move"), "rail incomplete");
+                    && has("Settings tab: Look") && has("Settings tab: Motion"), "rail incomplete");
             check("a part has no Follow tab", !has("Settings tab: Follow"), "present");
         });
         tab("block", "Part", () -> only("block Part", "Glow (on/off)", "Part size: "));
@@ -178,7 +178,7 @@ public final class HologramTabsCheck {
             tiles("block Look", HologramEffect.Type.SCANLINE, HologramEffect.Type.SPIN);
             check("block Look has the stack the effect tiles add to", has("Copy stack"), "missing");
         });
-        tab("block", "Move", () -> tiles("block Move", HologramEffect.Type.SPIN, HologramEffect.Type.SCANLINE));
+        tab("block", "Motion", () -> tiles("block Move", HologramEffect.Type.SPIN, HologramEffect.Type.SCANLINE));
 
         // ---- the open tab follows to the next part ----
         add(2, () -> creator().devSelectLayer(0));
@@ -203,7 +203,7 @@ public final class HologramTabsCheck {
         });
         tab("text", "Look", () -> {
         });
-        tab("text", "Move", () -> {
+        tab("text", "Motion", () -> {
         });
 
         // ---- a screen effect has nothing under LOOK ----
@@ -217,7 +217,7 @@ public final class HologramTabsCheck {
         });
         tab("godrays", "Pose", () -> {
         });
-        tab("godrays", "Move", () -> {
+        tab("godrays", "Motion", () -> {
         });
 
         // ---- a group ----
@@ -229,7 +229,7 @@ public final class HologramTabsCheck {
         tab("group", "Pose", () -> only("group Pose", "Group size: ", "Group glow"));
         tab("group", "Look", () -> {
         });
-        tab("group", "Move", () -> {
+        tab("group", "Motion", () -> {
         });
 
         // ---- the whole hologram ----
@@ -269,7 +269,7 @@ public final class HologramTabsCheck {
         add(2, () -> click("Settings tab: Pose"));
         add(6, () -> {
             check("clicking the open tab folds the drawer", !HologramCreatorScreen.devDrawerOpen(), "still open");
-            check("the rail stays when folded", has("Settings tab: Part") && has("Settings tab: Move") && has("Click to open all settings"), "no rail");
+            check("the rail stays when folded", has("Settings tab: Part") && has("Settings tab: Motion") && has("Click to open all settings"), "no rail");
             check("no Whole bar while folded", !creator().devWholeBar(), "drawn");
             shot("tabs-folded.png");
         });

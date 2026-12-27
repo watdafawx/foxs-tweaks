@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.TreeSet;
 
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.locale.Language;
 import net.neoforged.fml.ModList;
@@ -176,6 +177,34 @@ public final class SearchVocab {
             }
         }
         return bestWord == null ? null : bestWord.substring(token.length());
+    }
+
+    static boolean knows(String word) {
+        ensureBuilt();
+        return Arrays.binarySearch(words, word) >= 0;
+    }
+
+    /** {@link #complete(String)}, from the box's own list where it has one. */
+    public static String complete(EditBox box, String value) {
+        SearchWords own = SearchWords.get(box);
+        return own == null || syntax(value) ? complete(value) : own.completion(value);
+    }
+
+    /** {@link #correct(String)}, from the box's own list where it has one. */
+    public static String correct(EditBox box, String value) {
+        SearchWords own = SearchWords.get(box);
+        return own == null || syntax(value) ? correct(value) : own.correction(value);
+    }
+
+    /** What the box's listener gets instead of {@code value}, or null: never for a list we have only part of. */
+    public static String replace(EditBox box, String value) {
+        SearchWords own = SearchWords.get(box);
+        return own != null && !own.complete() ? null : correct(box, value);
+    }
+
+    /** {@code @mod}, {@code #tag} and {@code $tooltip} words mean the same in our lists as anywhere else. */
+    private static boolean syntax(String value) {
+        return value.indexOf('@') >= 0 || value.indexOf('#') >= 0 || value.indexOf('$') >= 0;
     }
 
     /** The text to add after {@code value} to finish a name, or null. */

@@ -322,13 +322,11 @@ runs, other machines or subagents. Whoever edits it runs
 
   ```bat
   pwsh -NoProfile -File X:\Dev\tools\run-on-rig.ps1 -Project X:\Dev\Minecraft\foxs-tweaks -Command "build.bat runClientLite"
-  pwsh -NoProfile -File X:\Dev\tools\run-on-rig.ps1 -Project X:\Dev\Minecraft\foxs-tweaks -Command "build.bat runToggleShot" -Wait
   pwsh -NoProfile -File X:\Dev\tools\run-on-rig.ps1 -Project X:\Dev\Minecraft\foxs-tweaks -Stop
   ```
 
   Always `-NoProfile -File`: without it pwsh can hang for hours loading the user profile and never reach rig.
-  `-Wait` is for checks that quit by themselves (the `run*Shot`/`run*Check` tasks); an interactive
-  client needs the rig-windows MCP tools or the tunnel instead.
+  `-Wait` is for runs that quit by themselves; an interactive client needs the rig-windows MCP tools or the tunnel instead.
 
   The script mirrors this folder to `G:\rig-run\foxs-tweaks\` (FOX is the source of truth; `build`,
   `.gradle`, `.git` are skipped), runs the command in rig's desktop session and streams
@@ -352,6 +350,11 @@ runs, other machines or subagents. Whoever edits it runs
     Also try Complementary Reimagined, BSL and Photon from the same folder when the change is about blending or glow.
   If the log shows "Missing or unsupported mandatory dependencies", read the `Mod ID ... Requested by` lines: a version mismatch
   like the above is the usual cause.
+- **Run only the checks your change needs, never the whole set.** `uv run --no-project X:/Dev/Minecraft/checks/checks.py` lists
+  them with the reason, adding `run` runs them (rig clients in parallel, headless ones here) and remembers each pass, so a
+  re-run after a fix starts only what is still open. `run-on-rig.ps1` refuses checks started any other way. The map is
+  `scripts/checks.toml`: a new check, or a file it reports as covered by nothing, gets an entry there. How it works:
+  `X:\Dev\Minecraft\checks\README.md`.
 - **Keep dev clients muted**: master volume 0 (`soundCategory_master:0.0` in the run dir's
   `options.txt`), unmute only when the change under test makes sound.
 - One dev client per game directory at a time - Gradle and the world lock the dir, and two of the same

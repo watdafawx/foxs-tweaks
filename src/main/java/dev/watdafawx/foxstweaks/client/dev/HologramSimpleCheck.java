@@ -253,8 +253,38 @@ public final class HologramSimpleCheck {
             String want = "[c=FF3030]" + b.substring(0, Math.min(5, b.length())) + "[/c]" + b.substring(Math.min(5, b.length()));
             check("selected word gets a colour tag", id.equals(want), id + " (want " + want + ")");
         });
-        add(8, () -> shot("simple-s2-word-colour.png"));
-        add(2, () -> creator().editor().undo());
+        add(8, () -> {
+            check("the field shows the words, not the code", creator().devFieldText().equals(before[0]), creator().devFieldText());
+            shot("simple-s2-word-colour.png");
+            creator().devTypeText(2, "xy");
+        });
+        add(2, () -> {
+            String id = layers().get(0).id();
+            check("typing inside the word keeps its colour", id.startsWith("[c=FF3030]" + before[0].substring(0, 2) + "xy" + before[0].substring(2, 4)), id);
+            creator().devTypeText(creator().devFieldText().length(), "\nz");
+        });
+        add(2, () -> {
+            String id = layers().get(0).id();
+            check("Enter starts a new line", id.endsWith("\\nz") && creator().devFieldText().endsWith("\u21B5z"), id + " shown " + creator().devFieldText());
+            click("Codes:");
+        });
+        add(4, () -> {
+            check("Codes shows the stored text", creator().devFieldText().equals(layers().get(0).id()), creator().devFieldText());
+            click("Codes:");
+        });
+        add(4, () -> {
+            check("and back to the words", !creator().devFieldText().contains("["), creator().devFieldText());
+            creator().devTheme(io.github.watdafawx.foxui.GuiKitTheme.Mode.LIGHT);
+        });
+        add(8, () -> {
+            shot("simple-s2-light.png");
+            creator().devTheme(io.github.watdafawx.foxui.GuiKitTheme.Mode.AUTO);
+        });
+        add(4, () -> creator().editor().undo());
+        add(4, () -> {
+            if (!layers().get(0).id().equals(before[0]))
+                creator().editor().undo();
+        });
         add(4, () -> check("undo removes the word colour", layers().get(0).id().equals(before[0]), layers().get(0).id()));
 
         // ---- font row and the All settings drawer ----

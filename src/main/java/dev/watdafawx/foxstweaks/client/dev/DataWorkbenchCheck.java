@@ -944,6 +944,11 @@ public final class DataWorkbenchCheck {
         NeoForge.EVENT_BUS.addListener(DataWorkbenchCheck::onTick);
     }
 
+    private static void theme(io.github.watdafawx.foxui.GuiKitTheme.Mode mode) {
+        dev.watdafawx.foxstweaks.client.kit.FoxKit.PREFS.saveThemeMode(mode);
+        dev.watdafawx.foxstweaks.client.WorkbenchLook.refreshTheme();
+    }
+
     /** The frame in every look (at the Auto scale), the plug-in tabs, and the item page of a small window. */
     private static void frameSteps() {
         for (var look : dev.watdafawx.foxstweaks.client.WorkbenchLook.values()) {
@@ -976,7 +981,22 @@ public final class DataWorkbenchCheck {
             });
         }
 
+        step(mc -> theme(io.github.watdafawx.foxui.GuiKitTheme.Mode.LIGHT));
+
+        for (int i = 0; i < 10; i++) {
+            int t = i;
+            step(mc -> wb(mc).devTab(t));
+            step(mc -> {
+                if (t == 2)
+                    wb(mc).devSelectRecipe("minecraft:bread");
+            });
+            step(mc -> {
+            });
+            step(mc -> shot("datawb-light-" + t));
+        }
+
         step(mc -> {
+            theme(io.github.watdafawx.foxui.GuiKitTheme.Mode.AUTO);
             mc.setScreen(null);
             DataWorkbenchPrefs.setGuiScale(0);
         });

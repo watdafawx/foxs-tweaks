@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -16,11 +17,12 @@ import com.google.gson.JsonObject;
 import dev.watdafawx.foxstweaks.client.TradeNames;
 import dev.watdafawx.foxstweaks.client.WorkbenchLook;
 import dev.watdafawx.foxstweaks.client.WorkbenchUi;
+import dev.watdafawx.foxstweaks.client.search.SearchWords;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
-import io.github.watdafawx.foxui.PlainEditBox;
+import io.github.watdafawx.foxui.KitEditBox;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
@@ -126,13 +128,14 @@ public final class TradesPanel extends WorkbenchPanel {
         layout();
         writeButtons.clear();
         discard = null;
-        searchBox = host.add(new PlainEditBox(host.font(), sx, top, sw, 16, Component.literal("Search trade sources")).setShadowless(true));
+        searchBox = host.add(new KitEditBox(WorkbenchLook::theme, host.font(), sx, top, sw, 16, Component.literal("Search trade sources")));
         searchBox.setHint(Component.literal("search...").withStyle(ChatFormatting.DARK_GRAY));
         searchBox.setValue(query);
         searchBox.setResponder(v -> {
             query = v;
             sourceScroll = 0;
         });
+        SearchWords.of(searchBox, () -> sourceList("").stream().flatMap(s -> Stream.of(s.name, s.id)).toList());
         initPools();
 
         if (sources == null && !sourcesPending)
@@ -243,7 +246,7 @@ public final class TradesPanel extends WorkbenchPanel {
     }
 
     private EditBox box(String ref, int field, String label, int x, int y, int w, int max) {
-        var box = new PlainEditBox(host.font(), x, y, w, 16, Component.literal(label)).setShadowless(true);
+        var box = new KitEditBox(WorkbenchLook::theme, host.font(), x, y, w, 16, Component.literal(label));
         box.setMaxLength(max);
         box.setValue(form(ref).get(field));
         box.moveCursorToStart(false);
@@ -452,6 +455,10 @@ public final class TradesPanel extends WorkbenchPanel {
     }
 
     private List<Source> sourceList() {
+        return sourceList(query);
+    }
+
+    private List<Source> sourceList(String query) {
         List<Source> out = new ArrayList<>();
 
         if (sources == null)
@@ -595,19 +602,19 @@ public final class TradesPanel extends WorkbenchPanel {
         WorkbenchUi.Tip tip = null;
 
         if (sources == null)
-            g.drawString(font, "Loading...", sx + 3, y0 + 2, WorkbenchUi.MUTED);
+            WorkbenchUi.text(g, font, "Loading...", sx + 3, y0 + 2, WorkbenchUi.MUTED);
         else if (list.isEmpty())
-            g.drawString(font, "No match", sx + 3, y0 + 2, WorkbenchUi.MUTED);
+            WorkbenchUi.text(g, font, "No match", sx + 3, y0 + 2, WorkbenchUi.MUTED);
 
         for (int i = 0; i < sourceRows() && i + sourceScroll < list.size(); i++) {
             Source s = list.get(i + sourceScroll);
             int y = y0 + i * SOURCE_ROW;
 
             if (s.id.equals(source))
-                g.fill(sx, y, sx + sw, y + SOURCE_ROW, WorkbenchUi.HEADER);
+                WorkbenchUi.fill(g, sx, y, sx + sw, y + SOURCE_ROW, WorkbenchUi.HEADER);
 
             if (s.id.equals(over)) {
-                g.fill(sx, y, sx + sw, y + SOURCE_ROW, WorkbenchUi.HOVER);
+                WorkbenchUi.fill(g, sx, y, sx + sw, y + SOURCE_ROW, WorkbenchUi.HOVER);
                 tip = new WorkbenchUi.Tip().title(s.name, WorkbenchUi.TITLE);
 
                 if (!s.id.equals(WANDERER)) {
@@ -620,10 +627,10 @@ public final class TradesPanel extends WorkbenchPanel {
             }
 
             int w = sw - 4 - (s.edits > 0 ? 7 : 0);
-            g.drawString(font, WorkbenchUi.fit(font, s.name, w), sx + 3, y + 2, s.id.equals(source) ? 0xFFFFFF : 0xD0D0D0, false);
+            WorkbenchUi.text(g, font, WorkbenchUi.fit(font, s.name, w), sx + 3, y + 2, s.id.equals(source) ? 0xFFFFFF : 0xD0D0D0, false);
 
             if (s.edits > 0)
-                g.drawString(font, "*", sx + sw - 8, y + 2, WorkbenchUi.WARN, false);
+                WorkbenchUi.text(g, font, "*", sx + sw - 8, y + 2, WorkbenchUi.WARN, false);
         }
 
         return tip;
@@ -693,7 +700,7 @@ public final class TradesPanel extends WorkbenchPanel {
             head = active == 0 ? "No offers here" : who + Math.min(picks, active) + " of " + active;
         }
 
-        g.drawString(font, WorkbenchUi.fit(font, head, ow), ox + 1, top + 19, WorkbenchUi.MUTED);
+        WorkbenchUi.text(g, font, WorkbenchUi.fit(font, head, ow), ox + 1, top + 19, WorkbenchUi.MUTED);
         WorkbenchLook.inset(g, ox, listTop - 1, ox + ow, listBottom);
         List<String> refs = offerRefs();
         offerScroll = clamp(offerScroll, refs.size(), offerRows());
@@ -706,12 +713,12 @@ public final class TradesPanel extends WorkbenchPanel {
             int y = listTop + i * OFFER_ROW;
 
             if (ref.equals(picked()))
-                g.fill(ox, y, ox + ow, y + OFFER_ROW, WorkbenchUi.HEADER);
+                WorkbenchUi.fill(g, ox, y, ox + ow, y + OFFER_ROW, WorkbenchUi.HEADER);
             else if (i % 2 == 1)
-                g.fill(ox, y, ox + ow, y + OFFER_ROW, WorkbenchUi.STRIPE);
+                WorkbenchUi.fill(g, ox, y, ox + ow, y + OFFER_ROW, WorkbenchUi.STRIPE);
 
             if (ref.equals(over)) {
-                g.fill(ox, y, ox + ow, y + OFFER_ROW, WorkbenchUi.HOVER);
+                WorkbenchUi.fill(g, ox, y, ox + ow, y + OFFER_ROW, WorkbenchUi.HOVER);
                 tip = offerTip(row);
             }
 
@@ -734,7 +741,7 @@ public final class TradesPanel extends WorkbenchPanel {
             if (!b.isEmpty())
                 icon(g, b, ox + 18, y + 3);
 
-            g.drawString(font, ">", ox + 36, y + 7, WorkbenchUi.MUTED, false);
+            WorkbenchUi.text(g, font, ">", ox + 36, y + 7, WorkbenchUi.MUTED, false);
             icon(g, out, ox + 43, y + 3);
 
             String state = str(row, "state");
@@ -756,10 +763,10 @@ public final class TradesPanel extends WorkbenchPanel {
 
             int tx = ox + 62, tw = ow - 64;
             boolean dim = state.equals("off") || state.equals("removed") || state.equals("orphan");
-            g.drawString(font, WorkbenchUi.fit(font, name, tw), tx, marks.isEmpty() ? y + 7 : y + 2, dim ? 0x808080 : 0xFFFFFF, false);
+            WorkbenchUi.text(g, font, WorkbenchUi.fit(font, name, tw), tx, marks.isEmpty() ? y + 7 : y + 2, dim ? 0x808080 : 0xFFFFFF, false);
 
             if (!marks.isEmpty())
-                g.drawString(font, WorkbenchUi.fit(font, String.join(", ", marks), tw), tx, y + 12,
+                WorkbenchUi.text(g, font, WorkbenchUi.fit(font, String.join(", ", marks), tw), tx, y + 12,
                         draft != null ? WorkbenchUi.WARN : row != null && row.has("problem") ? WorkbenchUi.ERROR
                                 : state.equals("original") ? WorkbenchUi.WARN : stateColor(state), false);
         }
@@ -873,7 +880,7 @@ public final class TradesPanel extends WorkbenchPanel {
         else if (!stateName(state).isEmpty() && !ref.startsWith("n:"))
             title += " (" + stateName(state).toLowerCase(Locale.ROOT) + ")";
 
-        g.drawString(font, WorkbenchUi.fit(font, title, ew), ex + 1, top + 1, WorkbenchUi.TITLE);
+        WorkbenchUi.text(g, font, WorkbenchUi.fit(font, title, ew), ex + 1, top + 1, WorkbenchUi.TITLE);
         TradeForm form = form(ref);
         ItemStack hovered = ItemStack.EMPTY;
 
@@ -897,21 +904,21 @@ public final class TradesPanel extends WorkbenchPanel {
         for (int i = 0; i < 3; i++) {
             int y = rowY[i];
             ItemStack stack = typed(form.get(i * 2), form.get(i * 2 + 1));
-            g.drawString(font, label[i], ex, y + 4, WorkbenchUi.MUTED);
+            WorkbenchUi.text(g, font, label[i], ex, y + 4, WorkbenchUi.MUTED);
             icon(g, stack, ex + ICON_X, y);
 
             if (!stack.isEmpty() && mouseX >= ex + ICON_X && mouseX < ex + ICON_X + 16 && mouseY >= y && mouseY < y + 16)
                 hovered = stack;
 
             if (names && !form.get(i * 2).isBlank())
-                g.drawString(font, WorkbenchUi.fit(font, stack.isEmpty() ? "Unknown item" : describe(stack), ew - BOX_X),
+                WorkbenchUi.text(g, font, WorkbenchUi.fit(font, stack.isEmpty() ? "Unknown item" : describe(stack), ew - BOX_X),
                         ex + BOX_X, y + 18, stack.isEmpty() ? WorkbenchUi.ERROR : 0xD0D0D0, false);
         }
 
         int third = ew / 3, y = rowY[3] + 4;
-        g.drawString(font, "Uses", ex, y, WorkbenchUi.MUTED);
-        g.drawString(font, "XP", ex + third, y, WorkbenchUi.MUTED);
-        g.drawString(font, "Price", ex + 2 * third + 2, y, WorkbenchUi.MUTED);
+        WorkbenchUi.text(g, font, "Uses", ex, y, WorkbenchUi.MUTED);
+        WorkbenchUi.text(g, font, "XP", ex + third, y, WorkbenchUi.MUTED);
+        WorkbenchUi.text(g, font, "Price", ex + 2 * third + 2, y, WorkbenchUi.MUTED);
 
         String note = str(row, "problem");
         int color = WorkbenchUi.ERROR;
@@ -940,7 +947,7 @@ public final class TradesPanel extends WorkbenchPanel {
             if (y + 9 > maxY)
                 break;
 
-            g.drawString(host.font(), line, x, y, color);
+            WorkbenchUi.text(g, host.font(), line, x, y, color);
             y += 10;
         }
 

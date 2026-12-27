@@ -27,6 +27,11 @@ mods use `EditBox` near a "search" string (EMI, JEI, AE2/RS terminals, Create, P
   rebuilt when `Language.getInstance()` changes. It does not know mod-specific words (setting names, quest
   titles), so those boxes get fewer suggestions; a word absent from it is never "corrected" unless a known
   word is within the distance above.
+- **Our own search boxes use their own list** (`SearchWords`): `SearchWords.of(box, names)` for a list the client holds
+  whole, `SearchWords.paged(box, key, names)` for one the server filters and sends in pages (names of every reply are
+  remembered until the connection changes; a correction is only offered there, never sent silently). Such a box is never
+  completed or corrected from `SearchVocab`; `@ # $` words still are. **Register every new search box**, before
+  its first `setValue`, or it will suggest words its list does not hold.
 - Targets the private `EditBox#onValueChange(String)`, `keyPressed` and `AbstractWidget#render` (Mojang names, checked
   with `javap`); `require = 0`, so an upstream rename drops the feature silently. Client section, toggle
   `searchAssist`.

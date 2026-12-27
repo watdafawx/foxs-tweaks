@@ -13,10 +13,11 @@ import dev.watdafawx.foxstweaks.client.DataWorkbenchNames;
 import dev.watdafawx.foxstweaks.client.DataWorkbenchScreen;
 import dev.watdafawx.foxstweaks.client.WorkbenchLook;
 import dev.watdafawx.foxstweaks.client.WorkbenchUi;
+import dev.watdafawx.foxstweaks.client.search.SearchWords;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
-import io.github.watdafawx.foxui.PlainEditBox;
+import io.github.watdafawx.foxui.KitEditBox;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -125,6 +126,19 @@ public final class RecipeTemplateScreen extends StudioScreen {
         mods.addAll(ns);
     }
 
+    private List<String> typeNames() {
+        List<String> out = new ArrayList<>();
+
+        if (types != null)
+            for (JsonElement e : types.getAsJsonArray("types")) {
+                String type = str(e.getAsJsonObject(), "type");
+                out.add(type);
+                out.add(DataWorkbenchNames.recipeType(type));
+            }
+
+        return out;
+    }
+
     private static boolean usable(JsonObject row) {
         return row.get("count").getAsInt() > 0 && !row.has("special");
     }
@@ -139,7 +153,7 @@ public final class RecipeTemplateScreen extends StudioScreen {
         sx = lx + lw + 8;
         sw = width - 8 - sx;
         int modW = Math.min(110, lw / 2);
-        EditBox search = new PlainEditBox(font, lx, 18, lw - modW - 2, 16, Component.literal("Search")).setShadowless(true);
+        EditBox search = new KitEditBox(WorkbenchLook::theme, font, lx, 18, lw - modW - 2, 16, Component.literal("Search"));
         search.setMaxLength(100);
         search.setValue(query);
         search.setHint(Component.literal("search recipe types").withStyle(ChatFormatting.DARK_GRAY));
@@ -150,6 +164,7 @@ public final class RecipeTemplateScreen extends StudioScreen {
                 filter();
             }
         });
+        SearchWords.of(search, this::typeNames);
         addRenderableWidget(search);
         button(mod.isEmpty() ? "All mods" : DataWorkbenchNames.mod(mod), lx + lw - modW, 18, modW, 16, "Show the types of one mod (click to cycle)", b -> {
             int i = mods.indexOf(mod);
@@ -268,12 +283,12 @@ public final class RecipeTemplateScreen extends StudioScreen {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.render(g, mouseX, mouseY, partialTick);
-        g.drawString(font, WorkbenchUi.fit(font, title.getString(), width - 16), 8, 6, WorkbenchUi.TITLE, false);
+        WorkbenchUi.text(g, font, WorkbenchUi.fit(font, title.getString(), width - 16), 8, 6, WorkbenchUi.TITLE, false);
         WorkbenchLook.inset(g, lx, ly, lx + lw, ly + lh);
         WorkbenchLook.inset(g, sx, ly, sx + sw, ly + lh);
 
         if (types == null)
-            g.drawString(font, "Loading recipe types...", lx + 4, ly + 4, WorkbenchUi.MUTED, false);
+            WorkbenchUi.text(g, font, "Loading recipe types...", lx + 4, ly + 4, WorkbenchUi.MUTED, false);
 
         for (int i = 0; i < visible() && scroll + i < rows.size(); i++) {
             JsonObject row = rows.get(scroll + i);
@@ -282,24 +297,24 @@ public final class RecipeTemplateScreen extends StudioScreen {
             boolean ok = usable(row);
 
             if (type.equals(selType))
-                g.fill(lx, y, lx + lw, y + ROW, 0x6040A0FF);
+                WorkbenchUi.fill(g, lx, y, lx + lw, y + ROW, 0x6040A0FF);
             else if (mouseX >= lx && mouseX < lx + lw && mouseY >= y && mouseY < y + ROW)
-                g.fill(lx, y, lx + lw, y + ROW, WorkbenchUi.HOVER);
+                WorkbenchUi.fill(g, lx, y, lx + lw, y + ROW, WorkbenchUi.HOVER);
 
             String count = row.has("special") ? "code" : String.valueOf(row.get("count").getAsInt());
-            g.drawString(font, count, lx + lw - 4 - font.width(count), y + 3, WorkbenchUi.MUTED, false);
-            g.drawString(font, WorkbenchUi.fit(font, DataWorkbenchNames.recipeType(type), lw - 14 - font.width(count)), lx + 4, y + 3, ok ? 0xFFFFFF : 0x707070, false);
+            WorkbenchUi.text(g, font, count, lx + lw - 4 - font.width(count), y + 3, WorkbenchUi.MUTED, false);
+            WorkbenchUi.text(g, font, WorkbenchUi.fit(font, DataWorkbenchNames.recipeType(type), lw - 14 - font.width(count)), lx + 4, y + 3, ok ? 0xFFFFFF : 0x707070, false);
         }
 
         // Right: the picked type and which recipe to copy.
         int y = ly + 4;
 
         if (selType.isEmpty())
-            g.drawString(font, WorkbenchUi.fit(font, "Pick a recipe type on the left.", sw - 8), sx + 4, y, WorkbenchUi.MUTED, false);
+            WorkbenchUi.text(g, font, WorkbenchUi.fit(font, "Pick a recipe type on the left.", sw - 8), sx + 4, y, WorkbenchUi.MUTED, false);
         else {
-            g.drawString(font, WorkbenchUi.fit(font, DataWorkbenchNames.recipeType(selType), sw - 8), sx + 4, y, WorkbenchUi.TITLE, false);
-            g.drawString(font, WorkbenchUi.fit(font, selType, sw - 8), sx + 4, y + 10, WorkbenchUi.ID, false);
-            g.drawString(font, WorkbenchUi.fit(font, waiting || template == null ? "Loading..." : "Copy which one? (" + template.get("total").getAsInt() + ")", sw - 8), sx + 4, y + 22, WorkbenchUi.MUTED, false);
+            WorkbenchUi.text(g, font, WorkbenchUi.fit(font, DataWorkbenchNames.recipeType(selType), sw - 8), sx + 4, y, WorkbenchUi.TITLE, false);
+            WorkbenchUi.text(g, font, WorkbenchUi.fit(font, selType, sw - 8), sx + 4, y + 10, WorkbenchUi.ID, false);
+            WorkbenchUi.text(g, font, WorkbenchUi.fit(font, waiting || template == null ? "Loading..." : "Copy which one? (" + template.get("total").getAsInt() + ")", sw - 8), sx + 4, y + 22, WorkbenchUi.MUTED, false);
             List<String> s = samples();
             String from = template == null ? "" : str(template, "from");
 
@@ -310,9 +325,9 @@ public final class RecipeTemplateScreen extends StudioScreen {
                 String id = s.get(sScroll + i);
 
                 if (id.equals(from))
-                    g.fill(sx, ry, sx + sw, ry + S_ROW, 0x6040A0FF);
+                    WorkbenchUi.fill(g, sx, ry, sx + sw, ry + S_ROW, 0x6040A0FF);
                 else if (mouseX >= sx && mouseX < sx + sw && mouseY >= ry && mouseY < ry + S_ROW)
-                    g.fill(sx, ry, sx + sw, ry + S_ROW, WorkbenchUi.HOVER);
+                    WorkbenchUi.fill(g, sx, ry, sx + sw, ry + S_ROW, WorkbenchUi.HOVER);
 
                 // The result as an icon (from the client's copy of the recipes), then the id.
                 ResourceLocation rl = ResourceLocation.tryParse(id);
@@ -323,7 +338,7 @@ public final class RecipeTemplateScreen extends StudioScreen {
                     } catch (RuntimeException ignored) {
                     }
 
-                g.drawString(font, WorkbenchUi.fit(font, id, sw - 26), sx + 22, ry + 5, 0xFFFFFF, false);
+                WorkbenchUi.text(g, font, WorkbenchUi.fit(font, id, sw - 26), sx + 22, ry + 5, 0xFFFFFF, false);
             }
         }
 

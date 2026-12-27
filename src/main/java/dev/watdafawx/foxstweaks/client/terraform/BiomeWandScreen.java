@@ -12,6 +12,7 @@ import io.github.watdafawx.foxui.KitScaled;
 import io.github.watdafawx.foxui.KitToggleButton;
 import io.github.watdafawx.foxui.KitValueButton;
 import io.github.watdafawx.foxui.KitScrollbar;
+import dev.watdafawx.foxstweaks.client.search.SearchWords;
 import dev.watdafawx.foxstweaks.terraform.BiomeWandConfig;
 import dev.watdafawx.foxstweaks.terraform.BiomeWandItem;
 import dev.watdafawx.foxstweaks.terraform.TerraformNetwork;
@@ -34,6 +35,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.Stream;
 
 /**
  * AE2-kit config + biome picker + confirm screen for the Biome Changer Wand.
@@ -90,6 +92,7 @@ public final class BiomeWandScreen extends Screen implements KitScaled {
         String prevSearch = searchBox != null ? searchBox.getValue() : "";
         searchBox = new KitEditBox(this::currentTheme, font, listX, panelY + 30, listW, 16, Component.literal("Search biomes"))
                 .setPlaceholder(Component.literal("Search biomes..."));
+        SearchWords.of(searchBox, () -> allBiomes.stream().flatMap(b -> Stream.of(b.display, b.id.toString())).toList());
         searchBox.setValue(prevSearch);
         searchBox.setResponder(s -> {
             scrollOffset = 0;

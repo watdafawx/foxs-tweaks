@@ -3,6 +3,7 @@ package dev.watdafawx.foxstweaks.client;
 import io.github.watdafawx.foxui.KitScaleBinding;
 import io.github.watdafawx.foxui.KitScaled;
 import dev.watdafawx.foxstweaks.client.kit.FoxKit;
+import dev.watdafawx.foxstweaks.client.search.SearchWords;
 import dev.watdafawx.foxstweaks.hologram.HologramSkybox;
 import dev.watdafawx.foxstweaks.hologram.HologramSkyMask;
 
@@ -21,6 +22,7 @@ import dev.watdafawx.foxstweaks.hologram.HologramRepeat;
 import dev.watdafawx.foxstweaks.hologram.HologramSpec;
 import dev.watdafawx.foxstweaks.hologram.HologramStructure;
 import dev.watdafawx.foxstweaks.hologram.HologramText;
+import dev.watdafawx.foxstweaks.hologram.HologramTextEdit;
 import dev.watdafawx.foxstweaks.hologram.HologramTextMarkup;
 import dev.watdafawx.foxstweaks.hologram.HologramTimeline;
 import dev.watdafawx.foxstweaks.hologram.HologramTimelineEval;
@@ -118,7 +120,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
                 "....#....,...###...,....#....,.#..#..#.,#########,.#..#..#.,....#....,...###...,....#...."),
         LOOK("Look", "colour, effects, light",
                 "..#####..,.####..#.,#####...#,#####...#,#####...#,#####...#,#####...#,.####..#.,..#####.."),
-        MOVE("Move", "motion, music",
+        MOVE("Motion", "motion, music",
                 "..####...,.#....#.#,#......##,#.....###,#........,#.......#,#.......#,.#.....#.,..#####.."),
         WHOLE("Whole", "size, range, placement, attach, path, music, reveal, bounds",
                 "..#####..,.#.....#.,#..###..#,#.#####.#,#.#####.#,#.#####.#,#..###..#,.#.....#.,..#####..");
@@ -532,6 +534,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
         this.textBox.setBordered(false);
         this.textBox.setMaxLength(HologramText.MAX_TEXT);
         this.textBox.setTextColor(TEXT);
+        this.textBox.setFormatter(this::textLetters);
         this.textBox.visible = false;
         addRenderableWidget(this.textBox);
         this.groupBox = new PlainEditBox(this.font, 0, 0, 50, 10, Component.literal("group name")).setShadowless(true);
@@ -547,6 +550,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
         this.fontSearch.setHint(Component.literal("Search fonts").withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
         this.fontSearch.visible = false;
         this.fontSearch.setResponder(q -> this.sideScroll = 0);
+        SearchWords.of(this.fontSearch, HologramCreatorScreen::fontNames);
         addRenderableWidget(this.fontSearch);
         this.lookSearch = new PlainEditBox(this.font, 0, 0, 50, 10, Component.literal("style search")).setShadowless(true);
         this.lookSearch.setBordered(false);
@@ -555,6 +559,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
         this.lookSearch.setHint(Component.literal("Search styles").withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
         this.lookSearch.visible = false;
         this.lookSearch.setResponder(q -> this.sideScroll = 0);
+        SearchWords.of(this.lookSearch, HologramText::presets);
         addRenderableWidget(this.lookSearch);
         this.fxSearch = new PlainEditBox(this.font, 0, 0, 50, 10, Component.literal("screen effect search")).setShadowless(true);
         this.fxSearch.setBordered(false);
@@ -563,6 +568,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
         this.fxSearch.setHint(Component.literal("Search screen effects").withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
         this.fxSearch.visible = false;
         this.fxSearch.setResponder(q -> this.fxScroll = 0);
+        SearchWords.of(this.fxSearch, () -> java.util.Arrays.stream(FX_ENTRIES).map(FxEntry::title).toList());
         addRenderableWidget(this.fxSearch);
         this.fxPickerOpen = false;
         this.numberBox = new PlainEditBox(this.font, 0, 0, 50, 10, Component.literal("number")).setShadowless(true);
@@ -1170,8 +1176,9 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
             int hw = this.font.width(hint);
             if (hw <= midR - midL) {
                 int hx = midL + (midR - midL - hw) / 2;
-                g.fill(hx - 5, this.panelTop + 2, hx + hw + 5, this.panelTop + 14, panelA(0x90));
-                g.drawString(this.font, hint, hx, this.panelTop + 4, AMBER_B, false);
+                // Nearly solid, in the panels' own text colour: it lies over the open world in both themes.
+                g.fill(hx - 5, this.panelTop + 2, hx + hw + 5, this.panelTop + 14, panelA(0xF0));
+                g.drawString(this.font, hint, hx, this.panelTop + 4, TEXT, false);
             }
             gizmoHiddenChip(g, mx, my, midL, midR, this.panelTop + 18);
             worldHover(mx, my);
@@ -3533,7 +3540,8 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
     @Nullable
     private static String changeLabel(HologramLayer.Kind kind) {
         return switch (kind) {
-            case BLOCK, ITEM -> "Change block…";
+            case BLOCK -> "Change block…";
+            case ITEM -> "Change item…";
             case ENTITY -> "Change mob…";
             case IMAGE -> "Change picture…";
             case MODEL -> "Change model…";
@@ -3696,37 +3704,99 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
         return (8 + fontCols(w) - 1) / fontCols(w);
     }
 
+    /** The text field shows the stored text with its codes. Kept for the session: whoever writes codes wants them on. */
+    private static boolean textCodes;
+    /** The part the text field edits, its stored text, and that text as letters. */
+    private int textSel;
+    private String textRaw = "";
+    private HologramTextEdit textShown = HologramTextEdit.of("");
+
     /** The words of a text part: the one EditBox, drawn by the bottom bar or pinned atop All settings. */
-    private void textField(GuiGraphics g, HologramLayer layer, int sel, int x, int y, int w) {
+    private void textField(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
         g.fill(x, y, x + w, y + 15, WELL);
         outline(g, x, y, w, 15, this.textBox.isFocused() ? ACCENT : hair(0x50));
         this.textVisible = true;
-        String tip = "\\n = new line";
+        int codesW = this.font.width("Codes") + 8;
+        String tip = w < 260 ? "" : textCodes ? "\\n = new line" : "Enter = new line";
         this.textBox.setX(x + 4);
         this.textBox.setY(y + 4);
-        this.textBox.setWidth(w - 12 - this.font.width(tip));
-        if (!this.textBox.isFocused() && !layer.id().equals(this.textBox.getValue())) {
-            this.textBox.setResponder(null);
-            this.textBox.setValue(layer.id());
-        }
-        this.textBox.setResponder(text -> {
-            if (text.equals(layer.id()))
-                return;
+        this.textBox.setWidth(w - 14 - codesW - this.font.width(tip));
+        this.textSel = sel;
+        this.textRaw = layer.id();
+        this.textShown = HologramTextEdit.of(this.textRaw);
+        String now = textCodes ? this.textRaw : this.textShown.visible();
+        this.textBox.setResponder(null);
+        if (!this.textBox.isFocused() && !now.equals(this.textBox.getValue()))
+            this.textBox.setValue(now);
+        this.textBox.setResponder(this::textTyped);
+        g.drawString(this.font, tip, x + w - codesW - 6 - this.font.width(tip), y + 4, FAINT, false);
+        hit(x, y, w, 15).tooltip = textCodes
+                ? "Text codes: \\n is a new line. Tags style single letters: "
+                        + "[c=FF0000]red[/c] [e=000000]outline[/e] [wave] [bounce] [shake] [rainbow] [drop] [pulse] [type] [glitch] "
+                        + "[flip] [fire] [flicker] [jelly] [swing] [sweep] [zoom] (close with [/wave] ...)."
+                : "Text: type your words, Enter starts a new line (" + HologramTextEdit.BREAK + "), Esc is done. Select letters to colour or animate "
+                        + "just those: coloured letters show their colour, animated ones are underlined";
+        chip(g, mx, my, x + w - codesW - 1, y + 1, codesW, "Codes", textCodes, () -> {
+            textCodes = !textCodes;
+            this.textBox.setFocused(false);
+            setFocused(null);
+        }).tooltip = "Codes: show the text with its style codes, to write or copy them by hand";
+    }
+
+    /** The text box changed. Without codes only the letters did: their styles are carried over. */
+    private void textTyped(String text) {
+        String raw = textCodes ? text : HologramTextEdit.of(this.textRaw).retype(text).raw();
+        if (raw.length() > HologramText.MAX_TEXT)
+            raw = this.textRaw; // the codes count too: no room for this one
+        if (!raw.equals(this.textRaw)) {
             long now = System.currentTimeMillis();
             if (now - this.textUndoMs > 800L)
                 this.editor.creatorPushUndo();
             this.textUndoMs = now;
-            this.editor.creatorUpdateLayer(sel, l -> l.withContent(l.kind(), text.isEmpty() ? " " : text, l.props(), l.data()));
-        });
-        g.drawString(this.font, tip, x + w - 4 - this.font.width(tip), y + 4, FAINT, false);
-        hit(x, y, w, 15).tooltip = "Text: type your words. Write \\n for a new line. Tags style single letters: "
-                + "[c=FF0000]red[/c] [e=000000]outline[/e] [wave] [bounce] [shake] [rainbow] [drop] [pulse] [type] [glitch] "
-                + "[flip] [fire] [flicker] [jelly] [swing] [sweep] [zoom] (close with [/wave] ...).";
+            setTextRaw(raw);
+        }
+        if (textCodes)
+            return;
+        // A code typed out by hand (a \\n, a tag) has just turned into what it stands for.
+        String shown = this.textShown.visible();
+        if (!shown.equals(text)) {
+            int cursor = Mth.clamp(this.textBox.getCursorPosition() - (text.length() - shown.length()), 0, shown.length());
+            this.textBox.setResponder(null);
+            this.textBox.setValue(shown);
+            this.textBox.moveCursorTo(cursor, false);
+            this.textBox.setResponder(this::textTyped);
+        }
+    }
+
+    private void setTextRaw(String raw) {
+        this.textRaw = raw;
+        this.textShown = HologramTextEdit.of(raw);
+        this.editor.creatorUpdateLayer(this.textSel, l -> l.withContent(l.kind(), raw.isEmpty() ? " " : raw, l.props(), l.data()));
+    }
+
+    /** The letters {@code s} of the field from {@code start} on, each as it is styled. */
+    private FormattedCharSequence textLetters(String s, int start) {
+        if (textCodes)
+            return FormattedCharSequence.forward(s, net.minecraft.network.chat.Style.EMPTY);
+        List<FormattedCharSequence> out = new ArrayList<>();
+        for (int i = 0; i < s.length(); i++) {
+            HologramTextMarkup.Style st = this.textShown.style(start + i);
+            var look = net.minecraft.network.chat.Style.EMPTY;
+            if (s.charAt(i) == HologramTextEdit.BREAK)
+                look = look.withColor(ACCENT & 0xFFFFFF);
+            else {
+                if (st.color() != -1)
+                    look = look.withColor(io.github.watdafawx.foxui.GuiKitTheme.ensureContrast(0xFF000000 | st.color(), 0xFF000000 | WELL_RGB, 2.5) & 0xFFFFFF);
+                look = look.withUnderlined(st.fx() != 0 || st.edge() != -1);
+            }
+            out.add(FormattedCharSequence.forward(s.substring(i, i + 1), look));
+        }
+        return FormattedCharSequence.composite(out);
     }
 
     /** Text: the words, a strip of looks, colour, then size and motion. */
     private void textDock(GuiGraphics g, int mx, int my, HologramLayer layer, int sel, int x, int y, int w) {
-        textField(g, layer, sel, x, y, w);
+        textField(g, mx, my, layer, sel, x, y, w);
         if (dockCompact())
             return;
         y += 15 + 4;
@@ -3904,6 +3974,18 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
             sideLooks(g, mx, my, layer, sel, x, top + 20, w, top + h - 4);
         else
             sideFonts(g, mx, my, layer, sel, x, top + 20, w, top + h - 4);
+    }
+
+    /** The font names in the open tab, for the search box's suggestions. */
+    private static List<String> fontNames() {
+        if (fontTab == 0) {
+            List<HologramFonts.Catalog> cat = HologramFonts.catalog();
+            return cat == null ? List.of() : cat.stream().map(HologramFonts.Catalog::family).toList();
+        }
+        if (fontTab == 1)
+            return HologramFonts.systemFamilies();
+        return java.util.stream.Stream.concat(HologramFonts.favourites().stream(), HologramFonts.recent().stream())
+                .map(HologramFonts::displayName).toList();
     }
 
     /** The styles whose name contains the search text (case-insensitive); all of them while it is blank. */
@@ -4317,7 +4399,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
         }
         // Pinned over the scrolling rows: an EditBox is a widget, which the scissor below would not clip.
         if ((flat || tab == Tab.PART) && !root && group == null && layer.kind() == HologramLayer.Kind.TEXT) {
-            textField(g, layer, sel, bodyX + 8, clipTop + 1, bodyW - 16);
+            textField(g, mx, my, layer, sel, bodyX + 8, clipTop + 1, bodyW - 16);
             clipTop += 20;
         }
         int viewH = clipBottom - clipTop;
@@ -5693,9 +5775,26 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
         String selected = this.textBox.getHighlighted();
         if (selected.isEmpty())
             return;
+        if (!textCodes) {
+            int rgb = Integer.parseInt(hex, 16);
+            styleLetters(s -> new HologramTextMarkup.Style(rgb, s.edge(), s.fx()));
+            return;
+        }
         this.editor.creatorPushUndo();
         this.textUndoMs = System.currentTimeMillis();
         this.textBox.insertText("[c=" + hex + "]" + selected + "[/c]");
+    }
+
+    /** Restyles the selected letters, or all of them, as one undo step. The selection stays, for the next style. */
+    private void styleLetters(java.util.function.UnaryOperator<HologramTextMarkup.Style> with) {
+        int cursor = this.textBox.getCursorPosition();
+        int other = ((dev.watdafawx.foxstweaks.mixin.EditBoxSelectionAccessor) this.textBox).foxstweaks$highlightPos();
+        String raw = HologramTextEdit.of(this.textRaw).restyle(Math.min(cursor, other), Math.max(cursor, other), with).raw();
+        if (raw.length() > HologramText.MAX_TEXT || raw.equals(this.textRaw))
+            return;
+        this.editor.creatorPushUndo();
+        this.textUndoMs = System.currentTimeMillis();
+        setTextRaw(raw);
     }
 
     private void wrapText(String open, String close) {
@@ -6360,6 +6459,13 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
             int px = x + (i % cols) * w / cols, pw = x + (i % cols + 1) * w / cols - px - 2;
             int py = y + (i / cols) * (ROW + 1);
             chip(g, mx, my, px, py, pw, tg[0], false, () -> {
+                if (!textCodes) {
+                    int fx = tg[1] == null ? 0 : HologramTextMarkup.fxMask(tg[1].replaceAll("[\\[\\]]", ""));
+                    int rgb = tg[1] == null ? Integer.parseInt(TEXT_COLOURS[this.tagColour++ % TEXT_COLOURS.length], 16) : -1;
+                    styleLetters(s -> tg[2].isEmpty() ? HologramTextMarkup.PLAIN
+                            : new HologramTextMarkup.Style(tg[2].equals("[/c]") ? rgb : s.color(), tg[2].equals("[/e]") ? rgb : s.edge(), s.fx() | fx));
+                    return;
+                }
                 this.editor.creatorPushUndo();
                 if (tg[1] != null && tg[1].isEmpty()) {
                     this.textBox.setValue(HologramTextMarkup.strip(this.textBox.getValue()));
@@ -6372,9 +6478,9 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
                 }
                 wrapText(open, tg[2]);
             }).tooltip = tg[1] != null && tg[1].isEmpty()
-                    ? "Remove every tag from the text."
+                    ? "Clear the styles of the selected letters; of all of them with nothing selected"
                     : "Select letters in the text box, then click: wraps them in " + (tg[1] == null ? (tg[2].equals("[/c]") ? "a colour tag" : "an outline tag") + " (each click picks the next colour)" : tg[1])
-                            + ". With nothing selected it wraps the whole text. Tags can be typed by hand too.";
+                            + ". With nothing selected it wraps the whole text.";
         }
         y += ((tags.length + cols - 1) / cols) * (ROW + 1) + 2;
         return y;
@@ -8439,7 +8545,11 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
             return true;
         }
         if (this.textBox.isFocused()) {
-            if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER || key == GLFW.GLFW_KEY_ESCAPE) {
+            if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
+                this.textBox.insertText(textCodes ? "\\n" : String.valueOf(HologramTextEdit.BREAK));
+                return true;
+            }
+            if (key == GLFW.GLFW_KEY_ESCAPE) {
                 this.textBox.setFocused(false);
                 setFocused(null);
                 return true;
@@ -8706,6 +8816,30 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
     public void devRecordFits() {
         this.recordFits = true;
         this.fits.clear();
+    }
+
+    /** Dev check: what the text layer's field shows. */
+    public String devFieldText() {
+        return this.textBox.getValue();
+    }
+
+    /** Dev check: focuses the text layer's field with the cursor at {@code at} and types {@code text} (a line feed is Enter). */
+    public void devTypeText(int at, String text) {
+        setFocused(this.textBox);
+        this.textBox.setFocused(true);
+        this.textBox.moveCursorTo(at, false);
+        for (char c : text.toCharArray())
+            if (c == '\n')
+                keyPressed(GLFW.GLFW_KEY_ENTER, 0, 0);
+            else
+                charTyped(c, 0);
+    }
+
+    /** Dev check: the theme picked in the cog menu. */
+    public void devTheme(io.github.watdafawx.foxui.GuiKitTheme.Mode mode) {
+        FoxKit.PREFS.saveThemeMode(mode);
+        HologramUi.refreshTheme();
+        init(this.minecraft, this.width, this.height);
     }
 
     /** Dev check: select characters {@code from..to} in the text layer's text box, as a drag would. */
@@ -10265,14 +10399,20 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
 
     // ---- curves view: the lanes' room shows the selected target's single-value tracks as lines
 
+    /** Turn X/Y/Z are drawn as dashes, so six curves in three axis colours stay six curves. */
+    private static boolean tlDashed(HologramTimeline.Prop prop) {
+        return prop == HologramTimeline.Prop.ROT_X || prop == HologramTimeline.Prop.ROT_Y || prop == HologramTimeline.Prop.ROT_Z;
+    }
+
     private static int tlPlotColour(HologramTimeline.Prop prop) {
         return switch (prop) {
             case OFFSET_X -> 0xFFFF4D5A;
             case OFFSET_Y -> 0xFF4DFF88;
             case OFFSET_Z -> 0xFF4CC9F0;
-            case ROT_X -> 0xFFFF9AA3;
-            case ROT_Y -> 0xFF9AFFBB;
-            case ROT_Z -> 0xFF9ADFF5;
+            // The axis colours again: tlDashed tells Turn from Move.
+            case ROT_X -> 0xFFFF4D5A;
+            case ROT_Y -> 0xFF4DFF88;
+            case ROT_Z -> 0xFF4CC9F0;
             case SCALE -> GOLD;
             case EFFECT -> 0xFFB9A6FF;
             case EFFECT_SPEED -> 0xFFFF7AD9;
@@ -10515,7 +10655,13 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
                 String rangeText = trimNumber(range[0]) + " to " + trimNumber(range[1]);
                 if (soloOn && shown)
                     g.fill(x, ry, x + labelW, ry + 11, ACCENT_BG);
-                g.fill(x + 2, ry + 3, x + 7, ry + 8, shown ? col : (col & 0x00FFFFFF) | 0x55000000);
+                int swatch = shown ? col : (col & 0x00FFFFFF) | 0x55000000;
+                if (tlDashed(t.prop())) {
+                    g.fill(x + 1, ry + 5, x + 4, ry + 7, swatch);
+                    g.fill(x + 6, ry + 5, x + 9, ry + 7, swatch);
+                } else {
+                    g.fill(x + 2, ry + 3, x + 7, ry + 8, swatch);
+                }
                 int textX = x + 10, textR = x + labelW - 2;
                 String shownLabel = ellipsize(label, Math.max(4, textR - textX));
                 int lw = this.font.width(shownLabel);
@@ -10558,7 +10704,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
                 ts[i] = time;
                 vals[i] = v;
                 ys[i] = py;
-                if (i > 0)
+                if (i > 0 && !(tlDashed(t.prop()) && i % 6 >= 4))
                     tlThickLine(g, pxPrev, pyPrev, px, py, col);
                 pxPrev = px;
                 pyPrev = py;

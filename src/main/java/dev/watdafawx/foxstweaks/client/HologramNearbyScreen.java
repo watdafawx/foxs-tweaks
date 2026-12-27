@@ -8,6 +8,7 @@ import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitEditBox;
 import io.github.watdafawx.foxui.KitDisplayMenu;
 import io.github.watdafawx.foxui.KitIconButton;
+import dev.watdafawx.foxstweaks.client.search.SearchWords;
 import dev.watdafawx.foxstweaks.hologram.HologramAttach;
 import dev.watdafawx.foxstweaks.hologram.HologramGroup;
 import dev.watdafawx.foxstweaks.hologram.HologramLayer;
@@ -87,6 +88,7 @@ public final class HologramNearbyScreen extends Screen implements KitScaled {
         this.search = new KitEditBox(() -> this.theme, this.font, this.px0 + 8, this.py0 + 25, w - 16 - 78, 16, Component.literal("Search"));
         this.search.setMaxLength(64);
         this.search.setHint(Component.literal("Search holograms..."));
+        SearchWords.of(this.search, () -> HologramClient.specs().stream().map(HologramNearbyScreen::displayTitle).toList());
         this.search.setValue(keep);
         this.search.setResponder(v -> this.scroll = 0);
         this.addRenderableWidget(this.search);

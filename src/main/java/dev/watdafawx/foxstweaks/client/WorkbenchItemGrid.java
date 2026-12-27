@@ -56,6 +56,15 @@ final class WorkbenchItemGrid extends AbstractWidget {
         return query;
     }
 
+    static List<String> names() {
+        List<String> out = new ArrayList<>();
+        all().forEach(c -> {
+            out.add(c.stack.getHoverName().getString());
+            out.add(c.id);
+        });
+        return out;
+    }
+
     void setQuery(String q) {
         if (q.equals(query))
             return;
@@ -181,7 +190,7 @@ final class WorkbenchItemGrid extends AbstractWidget {
         int y = getY() + 2;
 
         if (headRows > 0) {
-            g.drawString(font, "Pinned and recent", getX() + 3, y + 1, 0xFF9EA6BC, false);
+            WorkbenchUi.text(g, font, "Pinned and recent", getX() + 3, y + 1, 0xFF9EA6BC, false);
 
             for (int i = 0; i < head.size(); i++)
                 cell(g, head.get(i), getX() + 1 + (i % cols) * CELL, y + LABEL - 1 + (i / cols) * CELL, hover);
@@ -190,7 +199,7 @@ final class WorkbenchItemGrid extends AbstractWidget {
         }
 
         String count = results.size() + (results.size() == 1 ? " item" : " items");
-        g.drawString(font, WorkbenchUi.fit(font, count, width - 6), getX() + 3, y + 1, 0xFF9EA6BC, false);
+        WorkbenchUi.text(g, font, WorkbenchUi.fit(font, count, width - 6), getX() + 3, y + 1, 0xFF9EA6BC, false);
         int rows = (results.size() + cols - 1) / cols;
         scroll = Math.max(0, Math.min(scroll, rows - visibleRows()));
 
@@ -207,7 +216,7 @@ final class WorkbenchItemGrid extends AbstractWidget {
             int track = visibleRows() * CELL;
             int bar = Math.max(8, track * visibleRows() / rows);
             int by = resultsTop() + (track - bar) * scroll / (rows - visibleRows());
-            g.fill(getX() + width - 2, by, getX() + width, by + bar, 0xA0FFFFFF);
+            WorkbenchUi.fill(g, getX() + width - 2, by, getX() + width, by + bar, 0xA0FFFFFF);
         }
     }
 
@@ -218,9 +227,9 @@ final class WorkbenchItemGrid extends AbstractWidget {
             g.renderOutline(x, y, CELL, CELL, 0xFFFFFF55);
 
         if (marked)
-            g.fill(x, y, x + CELL, y + CELL, 0x8060C060);
+            WorkbenchUi.fill(g, x, y, x + CELL, y + CELL, 0x8060C060);
         else if (hover != null && hover.id.equals(c.id))
-            g.fill(x, y, x + CELL, y + CELL, 0x40FFFFFF);
+            WorkbenchUi.fill(g, x, y, x + CELL, y + CELL, 0x40FFFFFF);
 
         g.renderItem(c.stack, x + 1, y + 1);
     }

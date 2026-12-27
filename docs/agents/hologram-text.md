@@ -158,8 +158,14 @@ replaces the style and keeps the text unless it is still the preset's sample. Wo
   `key: value` when unlabeled, e.g. `bg: stripes`), `toggles` (`Label (on/off)`) and `swatches` (`Label: #RRGGBB`);
   dependent rows (speed, colour 2, badge colour, mount length) only render when they apply, so a check must click the
   parent first and wait a frame. Command `/foxstweaks hologram text <preset> [text...]`.
-- **Dev check**: `build.bat runHologramTextCheck` (`run-hologram-text/`, run on rig with `-Wait`): draws every preset against
+- **Dev check**: (`-PcreatorOnly` runs just the Creator's text tabs, `checks.py` picks that part) `build.bat runHologramTextCheck` (`run-hologram-text/`, run on rig with `-Wait`): draws every preset against
   an empty baseline, checks the ticker scrolls, letter effects move, stacked text is taller than wide, valign moves the
   text, every board animation changes between two frames, walks every Creator tab, then closes the Creator (its live
   preview would replace the close-up layers) and records the close-ups. Screenshots in `run-hologram-text/screenshots/`. Not verified: shader packs,
   the Creator panel in a live client, many text layers at once.
+
+**The Creator's text field shows letters, not codes** (`hologram/HologramTextEdit`): each visible letter carries its
+`HologramTextMarkup.Style`, `↵` stands for `\n`, and `raw()` writes the tags back, so what is stored is unchanged. `textTyped`
+carries styles over an edit, `styleLetters` restyles the selection, `textLetters` (the box's formatter) colours them and
+underlines animated or outlined ones. The *Codes* chip switches the field to the stored text. Selection indices in checks are
+visible letters (`devSelectText`), also with tags in the text.

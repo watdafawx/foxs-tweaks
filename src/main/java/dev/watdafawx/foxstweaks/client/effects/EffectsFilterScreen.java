@@ -6,6 +6,7 @@ import java.util.Locale;
 
 import dev.watdafawx.foxstweaks.ClientConfig;
 import dev.watdafawx.foxstweaks.client.kit.FoxKit;
+import dev.watdafawx.foxstweaks.client.search.SearchWords;
 import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitButton;
 import net.minecraft.client.gui.GuiGraphics;
@@ -69,6 +70,8 @@ public class EffectsFilterScreen extends Screen {
 
         var box = new EditBox(font, x + 1, top + 66, w - 2, 16, text("search"));
         box.setHint(text("search"));
+        SearchWords.of(box, () -> BuiltInRegistries.MOB_EFFECT.stream().filter(e -> e.getCategory() != MobEffectCategory.HARMFUL)
+                .map(e -> e.getDisplayName().getString()).toList());
         box.setValue(search);
         box.setResponder(typed -> {
             search = typed;

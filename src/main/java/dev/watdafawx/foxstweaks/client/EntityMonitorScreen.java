@@ -24,6 +24,7 @@ import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitButton;
 import io.github.watdafawx.foxui.KitEditBox;
 import io.github.watdafawx.foxui.KitDisplayMenu;
+import dev.watdafawx.foxstweaks.client.search.SearchWords;
 import dev.watdafawx.foxstweaks.entitymon.EntityMonitorNetwork;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -686,6 +687,30 @@ public class EntityMonitorScreen extends Screen implements KitScaled {
         return String.join(", ", parts);
     }
 
+    /** What the search looks through in one row. */
+    private static List<String> rowWords(JsonObject o, int tab, int view) {
+        if (view != VIEW_TYPES || tab != TAB_ENTITIES && tab != TAB_BE)
+            return List.of(where(o), topNames(o, tab));
+
+        String type = str(o, "type", "");
+        return List.of(tab == TAB_ENTITIES ? entityName(type) : beName(type), type, DataWorkbenchNames.mod(DataWorkbenchNames.namespace(type)));
+    }
+
+    private List<String> rowNames() {
+        List<String> out = new ArrayList<>();
+        String prefix = groupKey(lastTab, activeView(), "");
+        pinnedOrder.forEach((group, keys) -> {
+            if (group.startsWith(prefix))
+                for (String key : keys) {
+                    RowData rd = rowCache.get(key);
+
+                    if (rd != null && rd.raw != null)
+                        out.addAll(rowWords(rd.raw, lastTab, activeView()));
+                }
+        });
+        return out;
+    }
+
     private void refilter() {
         entries.clear();
         shown.clear();
@@ -713,17 +738,7 @@ public class EntityMonitorScreen extends Screen implements KitScaled {
                     continue;
 
                 JsonObject o = rd.raw;
-                String hay = switch (tab) {
-                    case TAB_ENTITIES -> view == VIEW_TYPES
-                            ? entityName(str(o, "type", "")) + " " + str(o, "type", "") + " " + DataWorkbenchNames.mod(DataWorkbenchNames.namespace(str(o, "type", "")))
-                            : where(o) + " " + topNames(o, tab);
-                    case TAB_BE -> view == VIEW_TYPES
-                            ? beName(str(o, "type", "")) + " " + str(o, "type", "") + " " + DataWorkbenchNames.mod(DataWorkbenchNames.namespace(str(o, "type", "")))
-                            : where(o) + " " + topNames(o, tab);
-                    default -> where(o) + " " + topNames(o, tab);
-                };
-
-                if (matches(hay))
+                if (matches(String.join(" ", rowWords(o, tab, view))))
                     rows.add(new Row(rd.key, dim, o, rd.smoothMs, rd.count, rd.stale, rd.isNew));
             }
 
@@ -831,6 +846,7 @@ public class EntityMonitorScreen extends Screen implements KitScaled {
             searchBox = new KitEditBox(this::currentTheme, font, px, y, searchW, 18, Component.literal("Search"))
                     .setPlaceholder(Component.literal(hint));
             searchBox.setMaxLength(100);
+            SearchWords.of(searchBox, this::rowNames);
             searchBox.setValue(query);
             searchBox.setResponder(v -> {
                 query = v;

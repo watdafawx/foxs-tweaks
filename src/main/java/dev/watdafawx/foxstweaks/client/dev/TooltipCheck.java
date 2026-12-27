@@ -3,7 +3,6 @@ package dev.watdafawx.foxstweaks.client.dev;
 import java.nio.file.*;
 import java.util.*;
 import java.util.function.Consumer;
-import org.lwjgl.glfw.GLFW;
 import dev.watdafawx.foxstweaks.client.*;
 import dev.watdafawx.foxstweaks.client.datawb.*;
 import net.minecraft.client.*;
@@ -74,17 +73,10 @@ public final class TooltipCheck {
         });
         steps.add(mc -> {
             check("shift rule hidden without shift", !has("Shift text") && has("Tag line"));
-            try {
-                GLFW.glfwFocusWindow(mc.getWindow().getWindow());
-                shiftKey(false);
-            } catch (Exception ex) { throw new RuntimeException(ex); }
-        });
-        steps.add(mc -> {
+            // In one step: GLFW lets go of a Shift nobody holds the next time it polls.
+            shiftKey(false);
             try { check("native tooltip while Shift held", Screen.hasShiftDown() && tooltip().size() == 2 && has("Shift text")); }
-            finally {
-                try { shiftKey(true); }
-                catch (Exception ex) { throw new RuntimeException(ex); }
-            }
+            finally { shiftKey(true); }
             click("Delete");
         });
         steps.add(mc -> {
@@ -111,9 +103,11 @@ public final class TooltipCheck {
         NeoForge.EVENT_BUS.addListener(TooltipCheck::tick);
     }
     private static void shiftKey(boolean release) {
-        // Win32 input on rig; AWT is headless in Minecraft even with a real GLFW window.
-        com.sun.jna.NativeLibrary.getInstance("user32").getFunction("keybd_event").invokeVoid(
-            new Object[]{(byte)0xA0, (byte)0x2A, release ? 2 : 0, new com.sun.jna.NativeLong(0)});
+        // The key message goes to our own window, so it works while another client on rig has the focus.
+        long window = org.lwjgl.glfw.GLFWNativeWin32.glfwGetWin32Window(Minecraft.getInstance().getWindow().getWindow());
+        long scan = 1L | 0x2A << 16 | (release ? 0xC0000000L : 0L);
+        com.sun.jna.NativeLibrary.getInstance("user32").getFunction("SendMessageW").invokeLong(
+            new Object[]{new com.sun.jna.Pointer(window), release ? 0x0101 : 0x0100, 0x10L, scan});
     }
     private static String readFile(Minecraft mc) {
         try { return Files.readString(mc.gameDirectory.toPath().resolve("config/foxstweaks-tooltips.json")); }

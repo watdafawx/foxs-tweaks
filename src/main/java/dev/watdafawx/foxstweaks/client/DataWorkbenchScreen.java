@@ -20,6 +20,7 @@ import io.github.watdafawx.foxui.KitDisplayMenu;
 import io.github.watdafawx.foxui.KitIconButton;
 import io.github.watdafawx.foxui.KitRail;
 import io.github.watdafawx.foxui.KitRailButton;
+import dev.watdafawx.foxstweaks.client.search.SearchWords;
 import dev.watdafawx.foxstweaks.datawb.DataWorkbenchNetwork;
 import net.minecraft.ChatFormatting;
 import dev.watdafawx.foxstweaks.client.WorkbenchUi.Tip;
@@ -1190,6 +1191,10 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
 
     private void setTab(int t) {
         gridOpen = false;
+
+        if (tab != t)
+            clearStatus();
+
         tab = t;
         lastTab = t;
 
@@ -1201,6 +1206,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
 
     /** A new item was picked: the Tags tab's By item view starts over for it. */
     private void itemChanged() {
+        clearStatus();
         tgDetail = null;
         tgChecked.clear();
         tgItemFor = "";
@@ -1556,6 +1562,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
                 queryTicks = 8;
             }
         });
+        SearchWords.paged(search, "recipes", () -> names(listRows(), "id", "type", "result"));
         addRenderableWidget(search);
         addRenderableWidget(Button.builder(Component.literal("Rules"), b -> minecraft.setScreen(new dev.watdafawx.foxstweaks.client.datawb.RemovalRulesScreen(this)))
                 .bounds(listX + listW - 40 - rulesW, y, rulesW, 16)
@@ -1705,6 +1712,26 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         }
     }
 
+    private static JsonArray rows(JsonObject reply) {
+        return reply != null && reply.has("rows") ? reply.getAsJsonArray("rows") : new JsonArray();
+    }
+
+    /** What a search over {@code rows} looks through: those fields, and the display name of any item among them. */
+    private static List<String> names(JsonArray rows, String... keys) {
+        List<String> out = new ArrayList<>();
+
+        for (JsonElement e : rows)
+            for (String key : keys) {
+                String text = str(e.getAsJsonObject(), key, "");
+                out.add(text);
+
+                if (key.equals("item"))
+                    out.add(itemName(text));
+            }
+
+        return out;
+    }
+
     private JsonArray listRows() {
         return recipeList != null && recipeList.has("rows") ? recipeList.getAsJsonArray("rows") : new JsonArray();
     }
@@ -1794,9 +1821,9 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         Tip hover = null;
 
         if (listWaiting && recipeList == null)
-            g.drawString(font, "Loading...", listX + 2, listTop + 2, 0xA0A0A0);
+            WorkbenchUi.text(g, font, "Loading...", listX + 2, listTop + 2, 0xA0A0A0);
         else if (rows.isEmpty())
-            g.drawString(font, "No recipes.", listX + 2, listTop + 2, 0xA0A0A0);
+            WorkbenchUi.text(g, font, "No recipes.", listX + 2, listTop + 2, 0xA0A0A0);
 
         List<Placed> placed = place(entries, listScroll, listTop, listBottom(), LIST_ROW);
 
@@ -1820,14 +1847,14 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             int y = p.y;
 
             if (id.equals(selectedId))
-                g.fill(listX - 1, y, listX + listW + 1, y + p.h, 0x605A7A9A);
+                WorkbenchUi.fill(g, listX - 1, y, listX + listW + 1, y + p.h, 0x605A7A9A);
             else if (over)
-                g.fill(listX - 1, y, listX + listW + 1, y + p.h, 0x30FFFFFF);
+                WorkbenchUi.fill(g, listX - 1, y, listX + listW + 1, y + p.h, 0x30FFFFFF);
             else if (p.index % 2 == 0)
-                g.fill(listX - 1, y, listX + listW + 1, y + p.h, 0x14FFFFFF);
+                WorkbenchUi.fill(g, listX - 1, y, listX + listW + 1, y + p.h, 0x14FFFFFF);
 
             if (result.isEmpty())
-                g.drawString(font, "?", listX + 7, y + 6, 0x707070);
+                WorkbenchUi.text(g, font, "?", listX + 7, y + 6, 0x707070);
             else
                 icon(g, result, listX + 1, y + 2);
 
@@ -1843,8 +1870,8 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
 
             int tx = listX + 20, tw = right - tx - 1;
             String name = result.isEmpty() ? DataWorkbenchNames.recipeName(id) : DataWorkbenchNames.itemName(result);
-            g.drawString(font, fit(name, tw), tx, y + 2, origin.equals("removed") || origin.equals("disabled") ? 0xC08080 : 0xFFFFFF);
-            g.drawString(font, fit(DataWorkbenchNames.recipeType(str(r, "type", "")), listX + listW - tx - 2), tx, y + 11, 0x8A93A0);
+            WorkbenchUi.text(g, font, fit(name, tw), tx, y + 2, origin.equals("removed") || origin.equals("disabled") ? 0xC08080 : 0xFFFFFF);
+            WorkbenchUi.text(g, font, fit(DataWorkbenchNames.recipeType(str(r, "type", "")), listX + listW - tx - 2), tx, y + 11, 0x8A93A0);
 
             if (over)
                 hover = recipeTip(r);
@@ -1852,8 +1879,8 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
 
         int total = recipeList == null ? 0 : recipeList.get("total").getAsInt();
         String foot = rows.isEmpty() ? "" : rows.size() + (total > rows.size() ? " of " + total + " (first " + rows.size() + ")" : "") + (rows.size() == 1 && total <= 1 ? " recipe" : " recipes");
-        g.drawString(font, fit(foot, listW - 30), listX + 1, contentBottom - 8, 0x808080);
-        g.drawString(font, "?", listX + listW - 8, contentBottom - 8, 0x808080);
+        WorkbenchUi.text(g, font, fit(foot, listW - 30), listX + 1, contentBottom - 8, 0x808080);
+        WorkbenchUi.text(g, font, "?", listX + listW - 8, contentBottom - 8, 0x808080);
 
         if (mouseX >= listX + listW - 10 && mouseX < listX + listW && mouseY >= contentBottom - 9 && mouseY < contentBottom + 1)
             hover = new Tip().title("Recipe list", 0xFFFFFF)
@@ -1889,8 +1916,8 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             if (!on.isEmpty())
                 right = tag(g, on, right, contentTop, originColor(origin)) - 3;
 
-            g.drawString(font, fit(name, right - tx), tx, contentTop + 1, 0xFFFFFF);
-            g.drawString(font, fit(DataWorkbenchNames.recipeType(str(recipe, "type", "?")) + "  ·  " + DataWorkbenchNames.source(str(recipe, "source", "")),
+            WorkbenchUi.text(g, font, fit(name, right - tx), tx, contentTop + 1, 0xFFFFFF);
+            WorkbenchUi.text(g, font, fit(DataWorkbenchNames.recipeType(str(recipe, "type", "?")) + "  ·  " + DataWorkbenchNames.source(str(recipe, "source", "")),
                     rx + rw - tx), tx, contentTop + 11, 0x9AA3B0);
 
             if (mouseX >= rx && mouseX < rx + rw && mouseY >= contentTop && mouseY < scriptsY)
@@ -1907,7 +1934,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
                 line = "Script: " + str(h, "file", "") + ":" + str(h, "line", "") + (hits.size() > 1 ? "  (+" + (hits.size() - 1) + ", hover)" : "  (hover)");
             }
 
-            g.drawString(font, fit(line, rw), rx, scriptsY, hits.isEmpty() ? 0x808080 : 0xFFD060);
+            WorkbenchUi.text(g, font, fit(line, rw), rx, scriptsY, hits.isEmpty() ? 0x808080 : 0xFFD060);
 
             if (!hits.isEmpty() && mouseX >= rx && mouseX < rx + rw && mouseY >= scriptsY && mouseY < scriptsY + 9) {
                 Tip t = new Tip().title("KubeJS lines naming this recipe", 0xFFD060);
@@ -1925,11 +1952,11 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             }
         }
         else if (!selectedId.isEmpty() && waiting)
-            g.drawString(font, "Loading " + fit(selectedId, rw - 50) + "...", rx, contentTop, 0xA0A0A0);
+            WorkbenchUi.text(g, font, "Loading " + fit(selectedId, rw - 50) + "...", rx, contentTop, 0xA0A0A0);
         else if (recipeText.isBlank())
-            g.drawString(font, "Pick a recipe on the left.", rx, contentTop, 0xA0A0A0);
+            WorkbenchUi.text(g, font, "Pick a recipe on the left.", rx, contentTop, 0xA0A0A0);
         else
-            g.drawString(font, "New recipe", rx, contentTop, 0xFFFFFF);
+            WorkbenchUi.text(g, font, "New recipe", rx, contentTop, 0xFFFFFF);
 
         if (hover != null)
             drawTip(g, hover, mouseX, mouseY);
@@ -2079,6 +2106,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             mScroll = 0;
             fixArmedUntil = 0;
         });
+        SearchWords.of(search, () -> names(rows(missing), "item"));
         addRenderableWidget(search);
         int x = px + searchW + 2;
 
@@ -2229,11 +2257,11 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         String hover = null;
 
         if (missing == null)
-            g.drawString(font, missingWaiting ? "Scanning every item..." : "Nothing scanned yet.", px + 2, mListTop + 2, 0xA0A0A0);
+            WorkbenchUi.text(g, font, missingWaiting ? "Scanning every item..." : "Nothing scanned yet.", px + 2, mListTop + 2, 0xA0A0A0);
         else if (missing.has("error"))
-            g.drawString(font, fit(str(missing, "error", ""), pw - 4), px + 2, mListTop + 2, 0xFF8080);
+            WorkbenchUi.text(g, font, fit(str(missing, "error", ""), pw - 4), px + 2, mListTop + 2, 0xFF8080);
         else if (rows.isEmpty())
-            g.drawString(font, missing.getAsJsonArray("rows").isEmpty() ? "Nothing missing: every seed and plant grows in a pot."
+            WorkbenchUi.text(g, font, missing.getAsJsonArray("rows").isEmpty() ? "Nothing missing: every seed and plant grows in a pot."
                     : mQuery.isBlank() ? "Only saplings are missing. Turn Saplings on to see them."
                     : "No match. Clear the search" + (mSaplings ? "." : " or turn Saplings on."), px + 2, mListTop + 2, 0xA0E0A0);
 
@@ -2248,10 +2276,10 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             boolean rowHover = mouseX >= px && mouseX < px + pw && mouseY >= y && mouseY < y + MISSING_ROW;
 
             if (i % 2 == 1)
-                g.fill(px - 1, y, px + pw + 1, y + MISSING_ROW, 0x14FFFFFF);
+                WorkbenchUi.fill(g, px - 1, y, px + pw + 1, y + MISSING_ROW, 0x14FFFFFF);
 
             if (rowHover)
-                g.fill(px - 1, y, px + pw + 1, y + MISSING_ROW, 0x30FFFFFF);
+                WorkbenchUi.fill(g, px - 1, y, px + pw + 1, y + MISSING_ROW, 0x30FFFFFF);
 
             icon(g, id, px + 1, y + 2);
             String kind = kindLabel(str(r, "kind", ""));
@@ -2267,11 +2295,11 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
                 kx = tag(g, ownTagLabel(own), kx - 2, y + 1, 0xD8A0F0);
 
             int tx = px + 21, tw = kx - 4 - tx;
-            g.drawString(font, fit(itemName(id), tw), tx, y + 1, warn ? 0xFFC060 : 0xFFFFFF);
+            WorkbenchUi.text(g, font, fit(itemName(id), tw), tx, y + 1, warn ? 0xFFC060 : 0xFFFFFF);
             String soil = str(r, "soil", "");
             String sub = DataWorkbenchNames.mod(DataWorkbenchNames.namespace(id))
                     + (soil.isEmpty() ? "" : "  ·  soil: " + DataWorkbenchNames.words(DataWorkbenchNames.path(soil).replace("soil/", "")));
-            g.drawString(font, fit(sub, bt[1] - 4 - tx), tx, y + 10, 0x909090);
+            WorkbenchUi.text(g, font, fit(sub, bt[1] - 4 - tx), tx, y + 10, 0x909090);
 
             hover2 = drawRowButton(g, bt[1], bt[2], bt[3], bt[4], "Edit", true, mouseX, mouseY,
                     new Tip().title("Edit " + itemName(id), 0xFFFFFF).note("Opens the Pot crop editor, filled with the suggested crop.", 0xC0C0C0), hover2);
@@ -2305,7 +2333,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         int total = missing == null || !missing.has("total") ? 0 : missing.get("total").getAsInt();
         String foot = missing == null ? "" : rows.isEmpty() ? total + " missing in all" : (mScroll + 1) + "-" + Math.min(rows.size(), mScroll + visible)
                 + " of " + rows.size() + " shown, " + total + " missing in all";
-        g.drawString(font, fit(foot, pw - 4), px + 1, contentBottom - 8, 0x808080);
+        WorkbenchUi.text(g, font, fit(foot, pw - 4), px + 1, contentBottom - 8, 0x808080);
 
         if (hover2 != null)
             drawTip(g, hover2, mouseX, mouseY);
@@ -2315,6 +2343,15 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
 
     private Tip drawRowButton(GuiGraphics g, int x, int y, int w, int h, String label, boolean active, int mouseX, int mouseY, Tip tip, Tip hover) {
         boolean over = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
+
+        if (WorkbenchLook.current() == WorkbenchLook.VANILLA) {
+            var t = WorkbenchLook.theme();
+            WorkbenchLook.button(g, x, y, w, h, active, over && active, false);
+            g.drawString(font, label, x + (w - font.width(label)) / 2, t.buttonTextY(y, h, active, over && active),
+                    !active ? t.btnDisabledText : over ? t.btnHoverText : t.btnText, false);
+            return over ? tip : hover;
+        }
+
         g.fill(x, y, x + w, y + h, !active ? 0xFF303030 : over ? 0xFF6A8A5A : 0xFF4A5A44);
         g.renderOutline(x, y, w, h, active ? 0xFFA0C090 : 0xFF505050);
         g.drawCenteredString(font, label, x + w / 2, y + 3, active ? 0xFFFFFF : 0x808080);
@@ -2594,6 +2631,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
 
         EditBox search = new KitEditBox(WorkbenchLook::theme, font, px, y, searchW, 18, Component.literal("Search"));
         search.setMaxLength(100);
+        SearchWords.paged(search, "market", () -> names(rows(market), "item"));
         search.setValue(mkQuery);
         search.setHint(Component.literal("filter by name or id").withStyle(ChatFormatting.DARK_GRAY));
         search.setResponder(v -> {
@@ -2952,11 +2990,11 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         }
 
         if (market == null)
-            g.drawString(font, marketWaiting || mkRetryTicks > 0 ? "Scanning the recipes..." : "Nothing scanned yet.", px + 2, mkListTop + 2, 0xA0A0A0);
+            WorkbenchUi.text(g, font, marketWaiting || mkRetryTicks > 0 ? "Scanning the recipes..." : "Nothing scanned yet.", px + 2, mkListTop + 2, 0xA0A0A0);
         else if (market.has("error"))
-            g.drawString(font, fit(str(market, "error", ""), pw - 4), px + 2, mkListTop + 2, 0xFF8080);
+            WorkbenchUi.text(g, font, fit(str(market, "error", ""), pw - 4), px + 2, mkListTop + 2, 0xFF8080);
         else if (rows.isEmpty())
-            g.drawString(font, fit(!mkQuery.isBlank() ? "No match. Clear the search."
+            WorkbenchUi.text(g, font, fit(!mkQuery.isBlank() ? "No match. Clear the search."
                     : mkSold() ? "The market sells nothing yet." : mkAny() ? "Nothing left to add." : "Nothing left to add: every plant found is already sold.", pw - 4), px + 2, mkListTop + 2, 0xA0E0A0);
 
         boolean permitted = mkPermitted() && !waiting;
@@ -2970,10 +3008,10 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             boolean rowHover = mouseX >= px && mouseX < px + pw && mouseY >= y && mouseY < y + MARKET_ROW;
 
             if (i % 2 == 1)
-                g.fill(px - 1, y, px + pw + 1, y + MARKET_ROW, 0x14FFFFFF);
+                WorkbenchUi.fill(g, px - 1, y, px + pw + 1, y + MARKET_ROW, 0x14FFFFFF);
 
             if (rowHover)
-                g.fill(px - 1, y, px + pw + 1, y + MARKET_ROW, 0x30FFFFFF);
+                WorkbenchUi.fill(g, px - 1, y, px + pw + 1, y + MARKET_ROW, 0x30FFFFFF);
 
             icon(g, id, px + 1, y + 2);
             boolean rs = r.has("recipe");
@@ -2988,7 +3026,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
                 kx = tag(g, catName(cat), kx, y + 1, catColor(cat)) - 2;
 
             int tx = px + 21, tw = kx - 2 - tx;
-            g.drawString(font, fit(itemName(id), tw), tx, y + 1, 0xFFFFFF);
+            WorkbenchUi.text(g, font, fit(itemName(id), tw), tx, y + 1, 0xFFFFFF);
             String sub = DataWorkbenchNames.mod(DataWorkbenchNames.namespace(id));
 
             if (rs && !pending)
@@ -2996,7 +3034,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             else if (!rs)
                 sub += "  ·  " + srcName(str(r, "src", ""));
 
-            g.drawString(font, fit(sub, bt[0] - 4 - tx), tx, y + 10, 0x909090);
+            WorkbenchUi.text(g, font, fit(sub, bt[0] - 4 - tx), tx, y + 10, 0x909090);
 
             String label = rs ? "Remove" : "Add";
             boolean active = permitted;
@@ -3042,7 +3080,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         // Any scope stops at 1000 rows: say so instead of leaving a list that just ends.
         if (mkAny() && market != null && market.has("rows") && market.getAsJsonArray("rows").size() < total && mkLimit >= 1000)
             foot += ", refine your search";
-        g.drawString(font, fit(foot, pw - 4), px + 1, contentBottom - 8, 0x808080);
+        WorkbenchUi.text(g, font, fit(foot, pw - 4), px + 1, contentBottom - 8, 0x808080);
 
         if (hover != null)
             drawTip(g, hover, mouseX, mouseY);
@@ -3620,6 +3658,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         if (!tgItemMode) {
             EditBox search = new KitEditBox(WorkbenchLook::theme, font, px + tgHeadW, y, tgLeftW - tgHeadW, 18, Component.literal("Search tags"));
             search.setMaxLength(100);
+            SearchWords.paged(search, "tags", () -> names(rows(tgList), "tag"));
             search.setValue(tgQuery);
             search.setHint(Component.literal("search tags").withStyle(ChatFormatting.DARK_GRAY));
             search.setResponder(v -> {
@@ -3929,7 +3968,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             tagIcon = new ItemStack(net.minecraft.world.item.Items.NAME_TAG);
 
         if (tgBlocks && tgRep != null)
-            g.drawString(font, fit("Items tags only",tgRw - Math.min(tgRw, 150) - 8), tgRx + Math.min(tgRw, 150) + 6, contentTop + 53, 0x808080);
+            WorkbenchUi.text(g, font, fit("Items tags only",tgRw - Math.min(tgRw, 150) - 8), tgRx + Math.min(tgRw, 150) + 6, contentTop + 53, 0x808080);
 
         Tip hover = null;
         boolean permitted = tgPermitted() && !waiting;
@@ -3973,7 +4012,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             int undoW = undoText.isEmpty() ? 0 : font.width(undoText) + 4;
             String shown = fit(live, tgRw - undoW - 6);
             tgLiveShown = shown;
-            g.drawString(font, shown, tgRx + 1, contentTop + TG_LIVE_Y + 1, liveColor);
+            WorkbenchUi.text(g, font, shown, tgRx + 1, contentTop + TG_LIVE_Y + 1, liveColor);
 
             if (!near.isEmpty() && !flag(ty, "exists") && !tgNorm().isEmpty())
                 tgNearRect = new int[]{tgRx, contentTop + TG_LIVE_Y, Math.min(tgRw - undoW, font.width(shown) + 2), 10};
@@ -3981,8 +4020,8 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             if (autos > 0) {
                 int ux = tgRx + tgRw - undoW + 2;
                 boolean uh = mouseX >= ux - 2 && mouseX < tgRx + tgRw && mouseY >= contentTop + TG_LIVE_Y - 1 && mouseY < contentTop + TG_LIVE_Y + 10;
-                g.drawString(font, undoText, ux, contentTop + TG_LIVE_Y + 1, uh ? 0xFFFFFF : 0x9FC8E8);
-                g.fill(ux, contentTop + TG_LIVE_Y + 10, ux + font.width(undoText), contentTop + TG_LIVE_Y + 11, uh ? 0xFFFFFFFF : 0xFF9FC8E8);
+                WorkbenchUi.text(g, font, undoText, ux, contentTop + TG_LIVE_Y + 1, uh ? 0xFFFFFF : 0x9FC8E8);
+                WorkbenchUi.fill(g, ux, contentTop + TG_LIVE_Y + 10, ux + font.width(undoText), contentTop + TG_LIVE_Y + 11, uh ? 0xFFFFFFFF : 0xFF9FC8E8);
                 tgUndoAutoRect = new int[]{ux - 2, contentTop + TG_LIVE_Y - 1, tgRx + tgRw - ux + 2, 12};
 
                 if (uh)
@@ -3997,9 +4036,9 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
                 String ctag = str(c, "tag", "");
                 boolean chover = mouseX >= rc[0] && mouseX < rc[0] + rc[2] && mouseY >= rc[1] && mouseY < rc[1] + rc[3];
                 int edge = ctag.equals(sel) ? 0xFFFFD060 : ctag.equals(tgPick()) ? 0xFF7FD67F : 0xFF707070;
-                g.fill(rc[0], rc[1], rc[0] + rc[2], rc[1] + rc[3], chover ? 0xFF3A3A3A : 0xFF222222);
+                WorkbenchUi.fill(g, rc[0], rc[1], rc[0] + rc[2], rc[1] + rc[3], chover ? 0xFF3A3A3A : 0xFF222222);
                 g.renderOutline(rc[0], rc[1], rc[2], rc[3], edge);
-                g.drawString(font, fit(tgChipLabel(c), rc[2] - 6), rc[0] + 4, rc[1] + 3, flag(c, "isNew") ? 0x9FC8E8 : 0xFFFFFF);
+                WorkbenchUi.text(g, font, fit(tgChipLabel(c), rc[2] - 6), rc[0] + 4, rc[1] + 3, flag(c, "isNew") ? 0x9FC8E8 : 0xFFFFFF);
 
                 if (chover) {
                     Tip t = new Tip().title(ctag, 0xFFFFFF)
@@ -4021,12 +4060,12 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             int ix = px + tgHeadW;
 
             if (stack.isEmpty())
-                g.drawString(font, fit("No item yet", px + tgLeftW - ix), ix, contentTop + 5, 0xA0A0A0);
+                WorkbenchUi.text(g, font, fit("No item yet", px + tgLeftW - ix), ix, contentTop + 5, 0xA0A0A0);
             else if (tgBlocks && tgItemId().isEmpty())
-                g.drawString(font, fit("No block", px + tgLeftW - ix), ix, contentTop + 5, 0xFFB050);
+                WorkbenchUi.text(g, font, fit("No block", px + tgLeftW - ix), ix, contentTop + 5, 0xFFB050);
             else {
                 tgIcon(g, tgItemId().isEmpty() ? BuiltInRegistries.ITEM.getKey(stack.getItem()).toString() : tgItemId(), ix, contentTop + 1);
-                g.drawString(font, fit(stack.getHoverName().getString(), px + tgLeftW - ix - 20), ix + 20, contentTop + 5, 0xFFFFFF);
+                WorkbenchUi.text(g, font, fit(stack.getHoverName().getString(), px + tgLeftW - ix - 20), ix + 20, contentTop + 5, 0xFFFFFF);
             }
         }
 
@@ -4038,7 +4077,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             String msg = tgItemMode ? (stack.isEmpty() ? "Inspect an item above." : tgItemId().isEmpty() ? "That item places no block." : tgDetail == null ? "Loading..." : "This item is in no tag.")
                     : tgList == null ? (tgListWaiting || tgRetryTicks > 0 ? "Loading the tags..." : "Nothing loaded yet.")
                     : tgList.has("error") ? str(tgList, "error", "") : "No tag matches.";
-            g.drawString(font, fit(msg, tgLeftW - 4), px + 2, tgLTop + 2, 0xA0A0A0);
+            WorkbenchUi.text(g, font, fit(msg, tgLeftW - 4), px + 2, tgLTop + 2, 0xA0A0A0);
         }
 
         String sel = tgNorm();
@@ -4050,11 +4089,11 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             boolean rowHover = mouseX >= px && mouseX < px + tgLeftW && mouseY >= y && mouseY < y + TAG_ROW;
 
             if (tag.equals(sel))
-                g.fill(px - 1, y, px + tgLeftW + 1, y + TAG_ROW, 0x40FFD060);
+                WorkbenchUi.fill(g, px - 1, y, px + tgLeftW + 1, y + TAG_ROW, 0x40FFD060);
             else if (rowHover)
-                g.fill(px - 1, y, px + tgLeftW + 1, y + TAG_ROW, 0x30FFFFFF);
+                WorkbenchUi.fill(g, px - 1, y, px + tgLeftW + 1, y + TAG_ROW, 0x30FFFFFF);
             else if (i % 2 == 1)
-                g.fill(px - 1, y, px + tgLeftW + 1, y + TAG_ROW, 0x14FFFFFF);
+                WorkbenchUi.fill(g, px - 1, y, px + tgLeftW + 1, y + TAG_ROW, 0x14FFFFFF);
 
             g.renderItem(tagIcon, px + 1, y + 2);
             int right = tgItemMode ? tgLeftButton(i)[0] - 4 : px + tgLeftW - 2;
@@ -4064,9 +4103,9 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
                 right = tag(g, flag(r, "pending") ? "Not reloaded" : flag(r, "emptied") ? "Emptied" : "Edited", right, y + 1, 0xFFD060) - 2;
 
             int tx = px + 21;
-            g.drawString(font, fit(DataWorkbenchNames.words(DataWorkbenchNames.path(tag)), right - tx), tx, y + 1, 0xFFFFFF);
+            WorkbenchUi.text(g, font, fit(DataWorkbenchNames.words(DataWorkbenchNames.path(tag)), right - tx), tx, y + 1, 0xFFFFFF);
             int cnt = intOr(r, "count", 0);
-            g.drawString(font, fit(DataWorkbenchNames.mod(DataWorkbenchNames.namespace(tag)) + "  ·  " + cnt + (cnt == 1 ? " item" : " items"),
+            WorkbenchUi.text(g, font, fit(DataWorkbenchNames.mod(DataWorkbenchNames.namespace(tag)) + "  ·  " + cnt + (cnt == 1 ? " item" : " items"),
                     px + tgLeftW - 2 - tx), tx, y + 10, 0x909090);
 
             if (tgItemMode) {
@@ -4095,7 +4134,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         String lfoot = tgItemMode ? left.size() + " tag(s)"
                 : tgList == null ? "" : left.isEmpty() ? intOr(tgList, "total", 0) + " in all"
                 : (tgScroll + 1) + "-" + Math.min(left.size(), tgScroll + lv) + " of " + left.size() + " shown, " + intOr(tgList, "total", 0) + " in all";
-        g.drawString(font, fit(lfoot, tgLeftW - 4), px + 1, contentBottom - 8, 0x808080);
+        WorkbenchUi.text(g, font, fit(lfoot, tgLeftW - 4), px + 1, contentBottom - 8, 0x808080);
 
         // ---- right: members or suggestions ----
         WorkbenchLook.inset(g, tgRx - 2, tgRTop - 2, px + pw + 2, contentBottom + 2);
@@ -4104,13 +4143,13 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         tgRScroll = Math.max(0, Math.min(tgRScroll, rows.size() - rv));
 
         if (tgDetail == null)
-            g.drawString(font, fit(tgDetailWaiting ? "Loading..." : tgItemMode && stack.isEmpty() ? "Type an item id above, then Inspect (or Held)."
+            WorkbenchUi.text(g, font, fit(tgDetailWaiting ? "Loading..." : tgItemMode && stack.isEmpty() ? "Type an item id above, then Inspect (or Held)."
                     : tgItemMode && tgItemId().isEmpty() ? "That item places no block."
                     : !tgItemMode && sel.isEmpty() ? "Pick a tag on the left, or type a tag name above." : "Nothing loaded.", tgRw - 4), tgRx + 2, tgRTop + 2, 0xA0A0A0);
         else if (tgDetail.has("error"))
-            g.drawString(font, fit(str(tgDetail, "error", ""), tgRw - 4), tgRx + 2, tgRTop + 2, 0xFF8080);
+            WorkbenchUi.text(g, font, fit(str(tgDetail, "error", ""), tgRw - 4), tgRx + 2, tgRTop + 2, 0xFF8080);
         else if (rows.isEmpty())
-            g.drawString(font, fit(tgSuggest ? (tgDetail.has("suggestNote") ? str(tgDetail, "suggestNote", "") : "No similar items found.")
+            WorkbenchUi.text(g, font, fit(tgSuggest ? (tgDetail.has("suggestNote") ? str(tgDetail, "suggestNote", "") : "No similar items found.")
                     : sel.isEmpty() ? "Type a tag name above." : "No members yet. Add items from the suggestions.", tgRw - 4), tgRx + 2, tgRTop + 2, 0xA0E0A0);
 
         for (int i = 0; i < rv && i + tgRScroll < rows.size(); i++) {
@@ -4125,19 +4164,19 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             boolean dim = fit.equals("no") && !in;
 
             if (rowHover)
-                g.fill(tgRx - 1, y, px + pw + 1, y + TAG_ROW, 0x30FFFFFF);
+                WorkbenchUi.fill(g, tgRx - 1, y, px + pw + 1, y + TAG_ROW, 0x30FFFFFF);
             else if (i % 2 == 1)
-                g.fill(tgRx - 1, y, px + pw + 1, y + TAG_ROW, 0x14FFFFFF);
+                WorkbenchUi.fill(g, tgRx - 1, y, px + pw + 1, y + TAG_ROW, 0x14FFFFFF);
 
             int ix = tgRx + 1;
 
             if (tgSuggest) {
                 int cx = tgRx + 2, cy = y + 6;
-                g.fill(cx, cy, cx + 9, cy + 9, 0xFF202020);
+                WorkbenchUi.fill(g, cx, cy, cx + 9, cy + 9, 0xFF202020);
                 g.renderOutline(cx, cy, 9, 9, in ? 0xFF505050 : dim ? 0xFF707070 : 0xFFA0A0A0);
 
                 if (tgChecked.contains(id) && !in)
-                    g.fill(cx + 2, cy + 2, cx + 7, cy + 7, 0xFF7FD67F);
+                    WorkbenchUi.fill(g, cx + 2, cy + 2, cx + 7, cy + 7, 0xFF7FD67F);
 
                 ix = tgRx + 14;
             }
@@ -4160,13 +4199,13 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
                 kx = tag(g, "Added by you", kx, y + 1, 0xFFD060) - 2;
 
             int tx = ix + 20;
-            g.drawString(font, fit(tgName(id), kx - 2 - tx), tx, y + 1, dim ? 0x808080 : 0xFFFFFF);
+            WorkbenchUi.text(g, font, fit(tgName(id), kx - 2 - tx), tx, y + 1, dim ? 0x808080 : 0xFFFFFF);
             String sub = ref ? "Tag reference, read-only" : DataWorkbenchNames.mod(DataWorkbenchNames.namespace(id));
 
             if (tgSuggest)
                 sub += "  ·  " + (dim ? str(r, "fitWhy", "").replace("Not checked: ", "Not checked, ") : reasonText(str(r, "reason", "")));
 
-            g.drawString(font, fit(sub, bt[0] - 4 - tx), tx, y + 10, dim ? 0xA08060 : 0x909090);
+            WorkbenchUi.text(g, font, fit(sub, bt[0] - 4 - tx), tx, y + 10, dim ? 0xA08060 : 0x909090);
 
             boolean active = permitted && !tgNorm().isEmpty() && !in;
             String label = tgSuggest ? "Add" : "Remove";
@@ -4203,7 +4242,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         int total = tgSuggest ? rows.size() : intOr(tgDetail, "membersTotal", rows.size());
         String foot = tgDetail == null ? "" : rows.isEmpty() ? "0 " + what : (tgRScroll + 1) + "-" + Math.min(rows.size(), tgRScroll + rv) + " of " + total + " " + what
                 + (tgDetail != null && intOr(tgDetail, "removedByUs", 0) > 0 ? ", " + intOr(tgDetail, "removedByUs", 0) + " hidden by us" : "");
-        g.drawString(font, fit(foot, tgRw - 4), tgRx + 1, contentBottom - 8, 0x808080);
+        WorkbenchUi.text(g, font, fit(foot, tgRw - 4), tgRx + 1, contentBottom - 8, 0x808080);
 
         if (hover != null)
             drawTip(g, hover, mouseX, mouseY);
@@ -4400,6 +4439,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
 
         EditBox search = new KitEditBox(WorkbenchLook::theme, font, px, y, searchW, 18, Component.literal("Search"));
         search.setMaxLength(100);
+        SearchWords.paged(search, "broken", () -> names(rows(broken), "id", "source", "error"));
         search.setValue(bQuery);
         search.setHint(Component.literal("filter by id, pack or error").withStyle(ChatFormatting.DARK_GRAY));
         search.setResponder(v -> {
@@ -4567,9 +4607,9 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         boolean permitted = bPermitted() && !waiting;
 
         if (broken == null)
-            g.drawString(font, brokenWaiting ? "Decoding every recipe file..." : "Nothing scanned yet.", px + 2, bListTop + 2, 0xA0A0A0);
+            WorkbenchUi.text(g, font, brokenWaiting ? "Decoding every recipe file..." : "Nothing scanned yet.", px + 2, bListTop + 2, 0xA0A0A0);
         else if (rows.isEmpty())
-            g.drawString(font, broken.getAsJsonArray("rows").isEmpty() ? "No broken recipes: every recipe file loads (or is switched off on purpose)."
+            WorkbenchUi.text(g, font, broken.getAsJsonArray("rows").isEmpty() ? "No broken recipes: every recipe file loads (or is switched off on purpose)."
                     : "No match. Clear the search.", px + 2, bListTop + 2, 0xA0E0A0);
 
         int stripe = 0;
@@ -4597,12 +4637,12 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             boolean rowHover = mouseX >= px && mouseX < px + pw && mouseY >= y && mouseY < y + p.h;
 
             if (stripe++ % 2 == 1)
-                g.fill(px - 1, y, px + pw + 1, y + p.h, 0x14FFFFFF);
+                WorkbenchUi.fill(g, px - 1, y, px + pw + 1, y + p.h, 0x14FFFFFF);
 
             if (selected)
-                g.fill(px - 1, y, px + pw + 1, y + p.h, 0x50608060);
+                WorkbenchUi.fill(g, px - 1, y, px + pw + 1, y + p.h, 0x50608060);
             else if (rowHover)
-                g.fill(px - 1, y, px + pw + 1, y + p.h, 0x30FFFFFF);
+                WorkbenchUi.fill(g, px - 1, y, px + pw + 1, y + p.h, 0x30FFFFFF);
 
             icon(g, str(r, "icon", ""), px + 1, y + 2);
             String fix = str(r, "fix", "");
@@ -4610,13 +4650,13 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             int tagX = fix.isEmpty() ? right : tag(g, DataWorkbenchNames.fixName(fix), right, y + 1, DataWorkbenchNames.fixColor(fix));
             int tx = px + 21;
             String name = fit(DataWorkbenchNames.recipeName(id), tagX - 4 - tx);
-            g.drawString(font, name, tx, y + 1, 0xFFFFFF);
+            WorkbenchUi.text(g, font, name, tx, y + 1, 0xFFFFFF);
             int typeX = tx + font.width(name) + 6;
 
             if (typeX < tagX - 20)
-                g.drawString(font, fit(DataWorkbenchNames.recipeType(str(r, "type", "")), tagX - 4 - typeX), typeX, y + 1, 0x8A93A0);
+                WorkbenchUi.text(g, font, fit(DataWorkbenchNames.recipeType(str(r, "type", "")), tagX - 4 - typeX), typeX, y + 1, 0x8A93A0);
 
-            g.drawString(font, fit(DataWorkbenchNames.problem(str(r, "error", "")), right - tx), tx, y + 10, 0xE89090);
+            WorkbenchUi.text(g, font, fit(DataWorkbenchNames.problem(str(r, "error", "")), right - tx), tx, y + 10, 0xE89090);
 
             if (!fix.isEmpty())
                 hover = drawRowButton(g, bt[0], bt[1], bt[2], bt[3], "Fix", permitted, mouseX, mouseY,
@@ -4635,9 +4675,9 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
                 + (rows.size() < total ? " · " + rows.size() + " shown" : "");
 
         if (bSelected.isEmpty())
-            g.drawString(font, fit(foot, pw - 4), px + 1, contentBottom - 8, 0x808080);
+            WorkbenchUi.text(g, font, fit(foot, pw - 4), px + 1, contentBottom - 8, 0x808080);
         else {
-            g.drawString(font, fit(foot, pw - 4), px + 1, bListBottom + 4, 0x808080);
+            WorkbenchUi.text(g, font, fit(foot, pw - 4), px + 1, bListBottom + 4, 0x808080);
             hover = renderBrokenDetail(g, mouseX, mouseY, bListBottom + 16, hover);
         }
 
@@ -4651,12 +4691,12 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         WorkbenchLook.inset(g, px - 2, y0 - 2, px + pw + 2, contentBottom + 2);
 
         if (bDetail == null) {
-            g.drawString(font, "Loading " + DataWorkbenchNames.recipeName(bSelected) + "...", px + 2, y0 + 2, 0xA0A0A0);
+            WorkbenchUi.text(g, font, "Loading " + DataWorkbenchNames.recipeName(bSelected) + "...", px + 2, y0 + 2, 0xA0A0A0);
             return hover;
         }
 
         if (bDetail.has("gone")) {
-            g.drawString(font, fit(DataWorkbenchNames.recipeName(bSelected) + " loads now (fixed, or the files changed).", pw - 4), px + 2, y0 + 2, 0xA0E0A0);
+            WorkbenchUi.text(g, font, fit(DataWorkbenchNames.recipeName(bSelected) + " loads now (fixed, or the files changed).", pw - 4), px + 2, y0 + 2, 0xA0E0A0);
             return hover;
         }
 
@@ -4667,11 +4707,11 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
 
         icon(g, str(bDetail, "icon", ""), px + 1, y0);
         String title = fit(DataWorkbenchNames.recipeName(bSelected), pw / 2);
-        g.drawString(font, title, px + 21, y0 + 1, 0xFFFFFF);
+        WorkbenchUi.text(g, font, title, px + 21, y0 + 1, 0xFFFFFF);
         int sx = px + 21 + font.width(title) + 6;
-        g.drawString(font, fit(DataWorkbenchNames.recipeType(str(bDetail, "type", "")) + " · " + DataWorkbenchNames.source(str(bDetail, "source", "")),
+        WorkbenchUi.text(g, font, fit(DataWorkbenchNames.recipeType(str(bDetail, "type", "")) + " · " + DataWorkbenchNames.source(str(bDetail, "source", "")),
                 px + pw - 2 - sx), sx, y0 + 1, 0x8A93A0);
-        g.drawString(font, fit(bSelected, pw - 24), px + 21, y0 + 10, 0x6E7480);
+        WorkbenchUi.text(g, font, fit(bSelected, pw - 24), px + 21, y0 + 10, 0x6E7480);
 
         if (mouseY >= y0 && mouseY < y0 + 18 && mouseX >= px && mouseX < px + pw)
             hover = new Tip().title(DataWorkbenchNames.recipeName(bSelected), 0xFFFFFF)
@@ -4687,7 +4727,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         List<FormattedCharSequence> prob = font.split(Component.literal(DataWorkbenchNames.problem(shortError)), pw - 6);
 
         for (int i = 0; i < Math.min(2, prob.size()); i++)
-            g.drawString(font, prob.get(i), px + 2, py + i * 10, 0xFF9A9A);
+            WorkbenchUi.text(g, font, prob.get(i), px + 2, py + i * 10, 0xFF9A9A);
 
         List<FormattedCharSequence> err = font.split(Component.literal(str(bDetail, "error", "")), pw - 6);
         int errTop = py + Math.min(2, prob.size()) * 10 + 4;
@@ -4696,7 +4736,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         bDetailScroll = Math.max(0, Math.min(bDetailScroll, err.size() - errLines));
 
         for (int i = 0; i < errLines && i + bDetailScroll < err.size(); i++)
-            g.drawString(font, err.get(i + bDetailScroll), px + 2, errTop + i * 10, 0x8A8F98);
+            WorkbenchUi.text(g, font, err.get(i + bDetailScroll), px + 2, errTop + i * 10, 0x8A8F98);
 
         if (mouseY >= errTop && mouseY < fixesTop && mouseX >= px && mouseX < px + pw && bDetail.has("file"))
             hover = new Tip().title("The file now", 0xFFFFFF).id(str(bDetail, "file", ""));
@@ -4710,7 +4750,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             String kind = str(f, "kind", "");
             int tx = tag(g, DataWorkbenchNames.fixName(kind), px + 2 + font.width("Mod check") + 6, y + 2, DataWorkbenchNames.fixColor(kind));
             int lx = px + 2 + font.width("Mod check") + 10;
-            g.drawString(font, fit(str(f, "label", ""), box[0] - 6 - lx), lx, y + 4, kind.equals("disable") ? 0xC8C8C8 : 0xFFFFFF);
+            WorkbenchUi.text(g, font, fit(str(f, "label", ""), box[0] - 6 - lx), lx, y + 4, kind.equals("disable") ? 0xC8C8C8 : 0xFFFFFF);
             boolean overLabel = mouseY >= y && mouseY < y + fixH && mouseX >= tx && mouseX < box[0];
             Tip writes = new Tip().title(str(f, "label", ""), DataWorkbenchNames.fixColor(kind)).note(DataWorkbenchNames.fixHelp(kind), 0xC0C0C0).gap()
                     .note("Writes:", 0x9AA3B0).id(str(f, "json", ""));
@@ -4795,7 +4835,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         if (!stack.isEmpty())
             g.renderItem(stack, margin + 2, top);
 
-        g.drawString(font, fit(stack.isEmpty() ? "Data Workbench" : stack.getHoverName().getString(), titleW - 24),
+        WorkbenchUi.text(g, font, fit(stack.isEmpty() ? "Data Workbench" : stack.getHoverName().getString(), titleW - 24),
                 margin + 22, top + 5, WorkbenchUi.panelText(), false);
         WorkbenchLook.divider(g, margin, contentTop - 7, width - margin * 2);
 
@@ -4830,8 +4870,8 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         List<FormattedCharSequence> lines = font.split(Component.literal(line), Math.max(60, statusW));
 
         for (int i = 0; i < Math.min(2, lines.size()); i++)
-            g.drawString(font, lines.get(i), px, height - 26 + i * 10,
-                    statusOk ? WorkbenchUi.panelGood() : WorkbenchUi.panelError(), false);
+            WorkbenchUi.text(g, font, lines.get(i), px, height - 26 + i * 10,
+                    WorkbenchUi.statusColor(line, statusOk), false);
 
         if (grid != null && FoxKit.POPOVERS.open(this) == null)
             grid.renderHover(g, mouseX, mouseY);
@@ -4857,11 +4897,11 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
 
         for (int i = 0; i < visible && i + scroll < lines.size(); i++) {
             Line l = lines.get(i + scroll);
-            g.drawString(font, fit(l.text, pw - l.indent), px + l.indent, contentTop + i * lineH, l.color, false);
+            WorkbenchUi.text(g, font, fit(l.text, pw - l.indent), px + l.indent, contentTop + i * lineH, l.color, false);
         }
 
         if (lines.size() > visible)
-            g.drawString(font, (scroll + 1) + "-" + Math.min(lines.size(), scroll + visible) + "/" + lines.size(),
+            WorkbenchUi.text(g, font, (scroll + 1) + "-" + Math.min(lines.size(), scroll + visible) + "/" + lines.size(),
                     px + pw - 50, contentBottom - 9, 0xFF9EA6BC, false);
     }
 
@@ -4958,36 +4998,36 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         JsonObject b = botany();
 
         if (data == null) {
-            g.drawString(font, waiting ? "Loading..." : "Nothing inspected yet.", px, contentTop, WorkbenchUi.panelMuted(), false);
+            WorkbenchUi.text(g, font, waiting ? "Loading..." : "Nothing inspected yet.", px, contentTop, WorkbenchUi.panelMuted(), false);
             return;
         }
 
         if (b == null || base == null) {
-            g.drawString(font, "Botany Pots is not installed on the server.", px, contentTop, WorkbenchUi.panelError(), false);
+            WorkbenchUi.text(g, font, "Botany Pots is not installed on the server.", px, contentTop, WorkbenchUi.panelError(), false);
             return;
         }
 
         int x = px, y = contentTop + 5;
         int labelCol = WorkbenchUi.panelText();
-        g.drawString(font, "Block", x, y, labelCol, false);
+        WorkbenchUi.text(g, font, "Block", x, y, labelCol, false);
         y += ROW;
-        g.drawString(font, "Soil", x, y, labelCol, false);
+        WorkbenchUi.text(g, font, "Soil", x, y, labelCol, false);
         y += ROW;
-        g.drawString(font, "Grow s", x, y, labelCol, false);
-        g.drawString(font, "Light", x + 44 + 44, y, labelCol, false);
-        g.drawString(font, "Yield", x + 44 + 110, y, labelCol, false);
+        WorkbenchUi.text(g, font, "Grow s", x, y, labelCol, false);
+        WorkbenchUi.text(g, font, "Light", x + 44 + 44, y, labelCol, false);
+        WorkbenchUi.text(g, font, "Yield", x + 44 + 110, y, labelCol, false);
         y += ROW;
-        g.drawString(font, "Drops", x, y, labelCol, false);
+        WorkbenchUi.text(g, font, "Drops", x, y, labelCol, false);
         y += ROW;
 
         if (drops == Drops.LIST) {
-            g.drawString(font, "Item", x, y - 1, WorkbenchUi.panelMuted(), false);
-            g.drawString(font, "Count", x + leftW - 78, y - 1, WorkbenchUi.panelMuted(), false);
-            g.drawString(font, "Chance", x + leftW - 44, y - 1, WorkbenchUi.panelMuted(), false);
+            WorkbenchUi.text(g, font, "Item", x, y - 1, WorkbenchUi.panelMuted(), false);
+            WorkbenchUi.text(g, font, "Count", x + leftW - 78, y - 1, WorkbenchUi.panelMuted(), false);
+            WorkbenchUi.text(g, font, "Chance", x + leftW - 44, y - 1, WorkbenchUi.panelMuted(), false);
             y += DROP_HEAD + ROW * shownDropRows();
         }
 
-        g.drawString(font, "Save to", x, y, labelCol, false);
+        WorkbenchUi.text(g, font, "Save to", x, y, labelCol, false);
 
         // Right column: what the crop is now, where it saves, drops preview.
         int rx = px + leftW + 10, rw = pw - leftW - 10;
@@ -5057,7 +5097,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         infoScroll = Math.max(0, Math.min(infoScroll, wrapped.size() - visible));
 
         for (int i = 0; i < visible && i + infoScroll < wrapped.size(); i++)
-            g.drawString(font, wrapped.get(i + infoScroll), rx, iy + i * 10, colors.get(i + infoScroll));
+            WorkbenchUi.text(g, font, wrapped.get(i + infoScroll), rx, iy + i * 10, colors.get(i + infoScroll));
     }
 
     @Override
@@ -5387,6 +5427,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         int barH = count > 0 ? 22 : 0;
         gridSearch = new KitEditBox(WorkbenchLook::theme, font, x, contentTop, w, 18, Component.literal("Search items"));
         gridSearch.setMaxLength(100);
+        SearchWords.of(gridSearch, WorkbenchItemGrid::names);
         gridSearch.setValue(WorkbenchItemGrid.query());
         gridSearch.setHint(Component.literal("name @mod #tag"));
         addRenderableWidget(gridSearch);
@@ -5635,12 +5676,12 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
 
     private void drawHeader(GuiGraphics g, Placed p, int x, int w, String right, int mouseX, int mouseY, String list) {
         boolean over = mouseX >= x && mouseX < x + w && mouseY >= p.y && mouseY < p.y + p.h;
-        g.fill(x - 1, p.y, x + w + 1, p.y + p.h - 1, over ? 0x704A5A70 : 0x60303A4A);
-        g.fill(x - 1, p.y + p.h - 1, x + w + 1, p.y + p.h, 0x40FFFFFF);
+        WorkbenchUi.fill(g, x - 1, p.y, x + w + 1, p.y + p.h - 1, over ? 0x704A5A70 : 0x60303A4A);
+        WorkbenchUi.fill(g, x - 1, p.y + p.h - 1, x + w + 1, p.y + p.h, 0x40FFFFFF);
         String arrow = folded.contains(list + p.entry.key) ? "▸ " : "▾ ";
         int rw = font.width(right);
-        g.drawString(font, fit(arrow + p.entry.title, w - rw - 10), x + 2, p.y + 3, 0xFFFFFF);
-        g.drawString(font, right, x + w - rw - 2, p.y + 3, 0xA0A8B8);
+        WorkbenchUi.text(g, font, fit(arrow + p.entry.title, w - rw - 10), x + 2, p.y + 3, 0xFFFFFF);
+        WorkbenchUi.text(g, font, right, x + w - rw - 2, p.y + 3, 0xA0A8B8);
     }
 
     /** A small coloured tag right-aligned at {@code right}; returns its left edge. */
@@ -5659,6 +5700,11 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
     }
 
     // ---- helpers ----
+
+    /** What the last save said is about another tab or item. */
+    private void clearStatus() {
+        setStatus("", true);
+    }
 
     private void setStatus(String text, boolean ok) {
         status = text;

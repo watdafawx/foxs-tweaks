@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
+import dev.watdafawx.foxstweaks.client.search.SearchWords;
 import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitEditBox;
 import io.github.watdafawx.foxui.PlainEditBox;
@@ -120,6 +121,30 @@ public final class SearchAssistCheck {
         EditBox filter = box(mc, "Filter", heard);
         filter.setValue("ingto");
         check("'filter' label counts as search", "ingot".equals(last(heard)), "listener got " + last(heard));
+        List<String> jobs = List.of("Stonemason", "Tool Smith", "minecraft:weapon_smith", "Wandering Trader");
+        heard.clear();
+        EditBox own = SearchWords.of(box(mc, "Search jobs", heard), () -> jobs);
+        own.setValue("sto");
+        check("own list completes from itself", "nemason".equals(field(own, "suggestion")), "suggestion " + field(own, "suggestion"));
+        own.setValue("tool sm");
+        check("own list completes a whole name", "ith".equals(field(own, "suggestion")), "suggestion " + field(own, "suggestion"));
+        own.setValue("weap");
+        check("own list completes a word of an id", "on".equals(field(own, "suggestion")), "suggestion " + field(own, "suggestion"));
+        own.setValue("diam");
+        check("own list suggests nothing it does not hold", field(own, "suggestion") == null, "suggestion " + field(own, "suggestion"));
+        own.setValue("diamnod");
+        check("own list corrects to nothing it does not hold", "diamnod".equals(last(heard)) && field(own, "foxstweaks$didYouMean") == null, "listener got " + last(heard));
+        own.setValue("tradre");
+        check("own list corrects from itself", "trader".equals(last(heard)), "listener got " + last(heard));
+
+        heard.clear();
+        EditBox paged = SearchWords.paged(box(mc, "Search pages", heard), "check", () -> jobs);
+        paged.setValue("tradre");
+        check("paged list only offers the correction", "tradre".equals(last(heard)) && "trader".equals(field(paged, "foxstweaks$didYouMean")),
+                "listener got " + last(heard) + ", offered " + field(paged, "foxstweaks$didYouMean"));
+        paged.setValue("diamond");
+        check("paged list leaves a real word alone", field(paged, "foxstweaks$didYouMean") == null, "" + field(paged, "foxstweaks$didYouMean"));
+
     }
 
     /** One search box of each kind on a real screen, driven by real input: which of them show the "Did you mean" line, and how often. */

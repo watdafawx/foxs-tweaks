@@ -30,6 +30,67 @@ public final class WorkbenchUi {
     private WorkbenchUi() {
     }
 
+    /**
+     * Text of the workbench's own panes. Its colours are picked for the dark wells; on the light theme's wells each one is
+     * darkened until it reads, and loses the shadow that would smear it.
+     */
+    public static int text(GuiGraphics g, Font font, String s, int x, int y, int color, boolean shadow) {
+        return g.drawString(font, s, x, y, ink(color), shadow && !WorkbenchLook.light());
+    }
+
+    public static int text(GuiGraphics g, Font font, String s, int x, int y, int color) {
+        return text(g, font, s, x, y, color, true);
+    }
+
+    public static int text(GuiGraphics g, Font font, Component s, int x, int y, int color, boolean shadow) {
+        return g.drawString(font, s, x, y, ink(color), shadow && !WorkbenchLook.light());
+    }
+
+    public static int text(GuiGraphics g, Font font, Component s, int x, int y, int color) {
+        return text(g, font, s, x, y, color, true);
+    }
+
+    public static int text(GuiGraphics g, Font font, FormattedCharSequence s, int x, int y, int color, boolean shadow) {
+        return g.drawString(font, s, x, y, ink(color), shadow && !WorkbenchLook.light());
+    }
+
+    public static int text(GuiGraphics g, Font font, FormattedCharSequence s, int x, int y, int color) {
+        return text(g, font, s, x, y, color, true);
+    }
+
+    /** {@code color} as it is drawn on the workbench. Measured against the panel, which is darker than the light wells. */
+    public static int ink(int color) {
+        return WorkbenchLook.light() ? GuiKitTheme.ensureContrast(0xFF000000 | color, WorkbenchLook.theme().panelBg, 4.6) : color;
+    }
+
+    /** A row, header or bar of a pane: the light theme shades where the dark one lightens. */
+    public static void fill(GuiGraphics g, int x1, int y1, int x2, int y2, int color) {
+        g.fill(x1, y1, x2, y2, WorkbenchLook.light() ? shade(color) : color);
+    }
+
+    private static int shade(int color) {
+        int alpha = color >>> 24, r = color >> 16 & 0xFF, gr = color >> 8 & 0xFF, b = color & 0xFF;
+
+        if ((color & 0xFFFFFF) == 0xFFFFFF)
+            return alpha * 11 / 20 << 24;
+
+        if (Math.max(r, Math.max(gr, b)) >= 0x60)
+            return color;
+
+        if (alpha < 0xFF)
+            return alpha * 2 / 5 << 24 | color & 0xFFFFFF;
+
+        return 0xFF000000 | 255 - r * 3 / 5 << 16 | 255 - gr * 3 / 5 << 8 | 255 - b * 3 / 5;
+    }
+
+    /** The colour of the status line: a save that went through but does nothing, or comes with a warning, is not green. */
+    public static int statusColor(String status, boolean ok) {
+        if (!ok)
+            return panelError();
+
+        return status.contains("Warning:") || status.contains("wins over it") ? panelWarn() : panelGood();
+    }
+
     /** Primary text on the outer workbench panel (WCAG AA checked against both Light and Dark kit skins). */
     public static int panelText() {
         return WorkbenchLook.current() == WorkbenchLook.VANILLA ? WorkbenchLook.theme().text : 0xFFFFFFFF;

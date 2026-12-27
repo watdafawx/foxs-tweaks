@@ -105,6 +105,7 @@
     "DhFlowDirectionMixin",
     "DhUnchangedChunkMixin",
     "EditBoxSearchAssistMixin",
+    "EditBoxSelectionAccessor",
     "EmiCraftablesScanMixin",
     "EmiSlimItemStackMixin",
     "EmiSlimListIngredientMixin",

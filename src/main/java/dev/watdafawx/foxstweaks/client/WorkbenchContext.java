@@ -115,11 +115,11 @@ final class WorkbenchContext extends AbstractWidget {
             boolean over = mouseX >= getX() && mouseX < getX() + width && mouseY >= y - 1 && mouseY < y + ROW - 1;
 
             if (over && l.open != null) {
-                g.fill(getX() + 1, y - 1, getX() + width - 1, y + ROW - 1, 0x30FFFFFF);
+                WorkbenchUi.fill(g, getX() + 1, y - 1, getX() + width - 1, y + ROW - 1, 0x30FFFFFF);
                 hovered = l;
             }
 
-            g.drawString(font, WorkbenchUi.fit(font, l.text, width - 8), getX() + (l.heading ? 4 : 8), y,
+            WorkbenchUi.text(g, font, WorkbenchUi.fit(font, l.text, width - 8), getX() + (l.heading ? 4 : 8), y,
                     l.heading ? 0xFFFFD060 : l.open != null ? 0xFFEAEFF7 : 0xFF9EA6BC, false);
         }
     }
