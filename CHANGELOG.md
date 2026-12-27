@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.172.0
+
+- Item Magnet and Magnetar: calmer, clearer screens. Settings are tick boxes with a name instead of pictures: everything on the General
+  tab, Send to AE2, Overflow, Destroy and Protect, and on the Magnetar Collect, Block magnets, Collect XP and Void extra.
+- The tabs show real items at full size, which follow your resource pack, and tools are plain one-colour signs. "Exact" is a word now.
+- The redstone button of the Magnetar and the Magnet Blocker shows gunpowder (ignored), a torch that is off (low) or lit (high), or a
+  repeater (pulse).
+
 ## 1.171.0
 
 - Magnetar: collects experience. The new Experience tab switches it on, shows how much it holds (up to 2,147,483,647 XP), and lists every

@@ -8,6 +8,8 @@ import dev.watdafawx.foxstweaks.magnet.MagnetBlocker;
 import dev.watdafawx.foxstweaks.magnet.MagnetNetwork;
 import dev.watdafawx.foxstweaks.magnet.MagnetZones;
 import io.github.watdafawx.foxui.GuiKitTheme;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -106,13 +108,13 @@ final class AreaEditor {
                 settings.ownerPasses()));
     }
 
-    /** The picture of the redstone mode. */
-    String redstoneIcon() {
+    /** The redstone mode as most tech mods show it: with the game's own items. */
+    ItemButton.Art redstoneArt() {
         return switch (settings.redstone()) {
-            case IGNORED -> "ignore";
-            case LOW -> "low";
-            case HIGH -> "high";
-            case PULSE -> "pulse";
+            case IGNORED -> ItemButton.item(new ItemStack(Items.GUNPOWDER));
+            case LOW -> ItemButton.sprite("block/redstone_torch_off", 3);
+            case HIGH -> ItemButton.sprite("block/redstone_torch", 3);
+            case PULSE -> ItemButton.item(new ItemStack(Items.REPEATER));
         };
     }
 

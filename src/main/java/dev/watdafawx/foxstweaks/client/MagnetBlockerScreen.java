@@ -352,17 +352,22 @@ public class MagnetBlockerScreen extends Screen implements KitScaled {
 
         for (Icon icon : icons) {
             var button = icon.button();
-            String name = icon.name() != null ? icon.name() : area.redstoneIcon();
             // The icons are white: tinted like the button's label, and moved with it when the face is pressed.
             boolean lit = Boolean.TRUE.equals(selected.get(button));
             int ink = KitButton.labelColor(theme, button, lit);
             int press = theme.buttonTextYOffset(button.active, KitButton.isHot(button)) + 1;
+            if (icon.name() == null) {
+                g.setColor(1, 1, 1, 1);
+                area.redstoneArt().draw(g, button.getX() + 2 + (icon.size() == 16 ? 2 : 1), button.getY() + (button.getHeight() - 12) / 2 + press - 1, ink);
+                continue;
+            }
+
             g.setColor((ink >> 16 & 255) / 255F, (ink >> 8 & 255) / 255F, (ink & 255) / 255F, 1);
             // Square buttons show the whole 16x16 icon; text buttons its middle 12x12.
             int size = icon.size();
             int crop = (16 - size) / 2;
             int inset = size == 16 ? 2 : 3;
-            g.blit(ResourceLocation.fromNamespaceAndPath(FoxsTweaks.MODID, "textures/gui/magnet_blocker/" + name + ".png"),
+            g.blit(ResourceLocation.fromNamespaceAndPath(FoxsTweaks.MODID, "textures/gui/magnet_blocker/" + icon.name() + ".png"),
                     button.getX() + inset, button.getY() + (button.getHeight() - size) / 2 + press - 1, crop, crop, size, size, 16, 16);
         }
 

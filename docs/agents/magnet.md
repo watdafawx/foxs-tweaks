@@ -112,10 +112,12 @@ keep their previous destinations. `me` selects ME for a rule or the rest, `fallb
 margins) and as tall as the tab needs, at most 236 so they fit the smallest GUI size. `init()` first works out the height, then
 places the window. Its top is the same for all tabs (`MagnetScreen.place`), so tab buttons do not move.
 
-- **Buttons are pictures** (`ItemButton`), as in Just Dire Things, LaserIO, Ender IO and the like: 18 px, name + state + explanation in the
-  tooltip (`fits` fails on a button without one). `toggles` = lit while on, red slash while off; `litWhile` = one of a choice. Pictures
-  are items, `ItemButton.Icon` (`textures/gui/filter_icons.png`, drawn by `tools/filter-icons/make.py`), `mono` (the white blocker icons)
-  or a `glyph`. Do not bring back wide text buttons.
+- **A setting is a tick box with a name, a tool is a sign** (`ItemButton`). Settings: `toggles(...).tick(label, width)`, on a line of their own
+  (short names in `foxstweaks.magnet.short.*` / `*.short`, the full name and the explanation in the tooltip; `fits` fails on a button without one).
+  Tools: `mono`, white 12 px signs in `textures/gui/magnet_blocker` drawn in the label's colour (new ones in `tools/filter-icons/make.py`), lit while on, no slash.
+  Tabs (`tab(open)`, 20 px high) and things that are items use `item(stack)` at 16 px, never scaled. Where no picture is understood: `word`.
+  Do not bring back a coloured picture per setting: 18 such icon sets were tried and none was liked.
+- **Redstone mode** (`AreaEditor#redstoneArt`): gunpowder, unlit torch, lit torch, repeater, as in Modular Routers, LaserIO and Refined Storage.
 - **Names:** `ItemButton.titled(screen, title)` puts the hovered button's name in the window title, so pictures can be learned without
   waiting for a tooltip.
 - **Tool buttons of a list** stand at the start of its header line: `panel.tools(count)`, `FilterPanel.TOOL` px apart.

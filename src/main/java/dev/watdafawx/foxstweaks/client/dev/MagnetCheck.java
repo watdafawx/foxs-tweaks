@@ -848,6 +848,11 @@ public final class MagnetCheck {
         });
         hover("tip-3-own-magnet", null, 2);
         hover("tip-4-mark", "foxstweaks.magnet_blocker.mark", 0);
+        for (int i = 1; i <= 4; i++) {
+            int press = i;
+            step(3, mc -> ((MagnetBlockerScreen) mc.screen).devRedstone());
+            step(6, mc -> shot("blocker-redstone-" + press));
+        }
     }
 
     /** Clicks the no-pickup-delay switch, leaving the mouse on it. */
@@ -1950,6 +1955,11 @@ public final class MagnetCheck {
             check("magnetar: numbers step, type and clamp", d.enabled() && d.size().getX() == 8 && d.size().getY() == 11
                     && d.offset().getY() == 0, d.toString());
         });
+        // Once through the redstone modes and back, a picture of each.
+        for (int i = 0; i < 4; i++) {
+            step(3, mc -> filters(mc).devRedstone());
+            step(6, mc -> shot("magnetar-redstone-" + filters(mc).devRedstoneMode()));
+        }
         step(3, mc -> click(mc, "foxstweaks.magnetar.more"));
         step(3, mc -> clickIn(mc, say("magnet_blocker.preset.small")));
         step(3, mc -> dev.watdafawx.foxstweaks.client.kit.FoxKit.POPOVERS.click(mc.screen, 2, 2));

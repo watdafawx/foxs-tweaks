@@ -8,6 +8,7 @@ import org.jetbrains.annotations.Nullable;
 import dev.watdafawx.foxstweaks.FoxsTweaks;
 import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitButton;
+import io.github.watdafawx.foxui.KitCheckbox;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -16,15 +17,16 @@ import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * An 18 px high button that shows a small picture instead of its label, as tech mods do. The label is what the narrator
- * reads and the first line of the tooltip, which every such button must have ({@link #explain}). A switch is lit while on
- * and struck through while off.
+ * An 18 px high button that shows a small picture instead of its label, as tech mods do, or a tick box with a short name
+ * for a setting ({@link #tick}). The label is what the narrator reads and the first line of the tooltip, which every such
+ * button must have ({@link #explain}). A switch is lit while on.
  */
 class ItemButton extends KitButton {
-    static final int SIZE = 18, ICON = 12;
+    static final int SIZE = 18, ICON = 12, TAB = 20;
     private static final ResourceLocation SHEET = ResourceLocation.fromNamespaceAndPath(FoxsTweaks.MODID, "textures/gui/filter_icons.png");
 
     /** A {@value #ICON} px square picture. */
@@ -45,7 +47,7 @@ class ItemButton extends KitButton {
 
     /** The columns of filter_icons.png, which tools/filter-icons/make.py draws. */
     enum Icon implements Art {
-        WHITELIST, BLACKLIST, HUD, OVERFLOW, AROUND, OUTLINES, TRASH, SHAPE, OUT, OUT_BROKEN, OFF, GROUND;
+        OUT, OUT_BROKEN, OFF, GROUND;
 
         @Override
         public void draw(GuiGraphics g, int x, int y, int color) {
@@ -53,8 +55,23 @@ class ItemButton extends KitButton {
         }
     }
 
+    /** The item at its own 16 px, so that no pixel of it is scaled: around the {@value #ICON} px and one lower. */
     static Art item(ItemStack stack) {
-        return (g, x, y, color) -> draw(g, stack, x, y);
+        return (g, x, y, color) -> g.renderItem(stack, x - 2, y - 1);
+    }
+
+    /** A 16 px picture of the block atlas, moved up by that much: a torch stands on the bottom of its texture. */
+    static Art sprite(String name, int up) {
+        return (g, x, y, color) -> g.blit(x - 2, y - 1 - up, 0, 16, 16, Minecraft.getInstance().getTextureAtlas(InventoryMenu.BLOCK_ATLAS)
+                .apply(ResourceLocation.withDefaultNamespace(name)));
+    }
+
+    /** A short word where no picture says it; the button must be wide enough. */
+    static Art word(Component text) {
+        return (g, x, y, color) -> {
+            var font = Minecraft.getInstance().font;
+            g.drawString(font, text, x + (ICON - font.width(text) + 1) / 2, y + 2, color, false);
+        };
     }
 
     /** A sign such as # in the colour of a label. */
@@ -101,6 +118,8 @@ class ItemButton extends KitButton {
     private @Nullable Supplier<Component> tip;
     /** A short name beside the picture; the whole width is the button then. */
     private @Nullable Component label;
+    /** Drawn as a tick box rather than a key. */
+    private boolean box;
 
     ItemButton(Supplier<GuiKitTheme> theme, int x, int y, int w, Art art, Component name, Runnable press) {
         super(theme, x, y, w, SIZE, name, b -> press.run());
@@ -141,6 +160,20 @@ class ItemButton extends KitButton {
         return this;
     }
 
+    /** A setting: a tick box with a short name, over that width. */
+    ItemButton tick(Component label, int width) {
+        box = true;
+        setWidth(width);
+        return label(label);
+    }
+
+    /** One of the window's tabs, tall enough for a whole item. */
+    ItemButton tab(boolean open) {
+        setHeight(TAB);
+        setSelected(open);
+        return this;
+    }
+
     /** For client/dev/MagnetCheck: whether the short name does not fit. */
     boolean devLabelCut() {
         return label != null && Minecraft.getInstance().font.width(label) > width - SIZE - 2;
@@ -172,8 +205,11 @@ class ItemButton extends KitButton {
         // Only the key is drawn as a button, the name beside it belongs to it all the same.
         int whole = width;
         width = label == null ? whole : SIZE;
-        super.renderWidget(g, mouseX, mouseY, partialTick);
-        if (!active) {
+        if (box)
+            KitCheckbox.paint(g, theme(), getX() + 2, getY() + 2, on != null && on.getAsBoolean(), isHot(this), active);
+        else
+            super.renderWidget(g, mouseX, mouseY, partialTick);
+        if (!active && !box) {
             // The kit's disabled key is as bright as the window, and the picture on it would stay in full colour.
             g.pose().pushPose();
             g.pose().translate(0, 0, 250);
@@ -184,21 +220,11 @@ class ItemButton extends KitButton {
 
         if (label != null)
             GuiKitTheme.drawClippedText(g, Minecraft.getInstance().font, label, getX() + SIZE + 2, getX() + width, getY() + 5,
-                    on == null || on.getAsBoolean() ? theme().text : theme().muted, false);
+                    active && (on == null || on.getAsBoolean()) ? theme().text : theme().muted, false);
     }
 
     @Override
     protected void renderLabel(GuiGraphics g, int color, int yOff) {
-        Art shown = on == null || on.getAsBoolean() ? art : art.under(Icon.OFF);
-        shown.draw(g, getX() + (width - ICON) / 2, getY() + 3 + yOff, color);
-    }
-
-    /** The item at three quarters size, which stays clear of the button's bevel. */
-    static void draw(GuiGraphics g, ItemStack stack, float x, float y) {
-        g.pose().pushPose();
-        g.pose().translate(x, y, 0);
-        g.pose().scale(0.75F, 0.75F, 0.75F);
-        g.renderItem(stack, 0, 0);
-        g.pose().popPose();
+        art.draw(g, getX() + (width - ICON) / 2, getY() + 3 + yOff, color);
     }
 }

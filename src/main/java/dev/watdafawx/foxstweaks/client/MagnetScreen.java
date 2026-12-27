@@ -6,7 +6,6 @@ import java.util.function.Supplier;
 
 import dev.watdafawx.foxstweaks.FoxsTweaksItems;
 import dev.watdafawx.foxstweaks.client.kit.FoxKit;
-import dev.watdafawx.foxstweaks.magnet.MagnetBlocks;
 import dev.watdafawx.foxstweaks.magnet.MagnetNetwork;
 import dev.watdafawx.foxstweaks.magnet.MagnetSettings;
 import dev.watdafawx.foxstweaks.magnet.MagnetZones;
@@ -24,7 +23,6 @@ import io.github.watdafawx.foxui.KitSlider;
 import io.github.watdafawx.foxui.KitSprites;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -48,7 +46,7 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
     /** Every tab starts where a window this tall would, so the tab buttons stay put when the height changes. */
     private static final int NOMINAL_H = 186;
     /** Below the title and the tabs. */
-    private static final int BODY = 44;
+    static final int BODY = 46;
     private static final int ZONE_ROWS = 6, ZONE_H = 20, ZONE_LIST = 22;
 
     public enum Tab {
@@ -64,6 +62,8 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
     private List<MagnetZones.Zone> zones;
     private final FilterPanel panel = new FilterPanel(this, this::theme, this::rebuildWidgets);
     private int left, top, h = NOMINAL_H;
+    /** Where the open list's own part starts: under the tab's settings, which have a line of their own. */
+    private int above;
     /** Shows the network's state, which arrives while the screen is open. */
     private ItemButton aeSwitch;
     /** Where the help line or the zone list starts. */
@@ -122,7 +122,8 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
         // The height first: the panel's follows from the room under what the tab puts above it. An open entry is a page of
         // its own, without the tab's switches.
         boolean entry = listTab() && panel.editing() >= 0;
-        panel.tools(tab == Tab.PICKUP ? 1 : tab == Tab.AE2 ? 3 : 2);
+        panel.tools(tab == Tab.VOID ? 0 : 1);
+        above = BODY + (entry || tab == Tab.PICKUP ? 0 : SWITCH_H);
         switch (tab) {
             case PICKUP -> panel.describe(settings.pickup().whitelist() ? "white" : "black", () -> false);
             case AE2 -> panel.describe(settings.ae().whitelist() ? "white" : "black", () -> !settings.flags().get(6));
@@ -139,15 +140,15 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
                     settings.ae().whitelist() ? "amount.stay" : null);
             case VOID -> plan(() -> settings.voids(), r -> settings.withVoids(r), "amount.keep");
         };
-        h = BODY + body + MARGIN;
+        h = (listTab() ? above : BODY) + body + MARGIN;
         top = place(height, h);
 
         int x = left + MARGIN;
-        ItemStack[] tabIcons = {new ItemStack(FoxsTweaksItems.ITEM_MAGNET.get()), new ItemStack(Items.HOPPER), aeIcon(),
-                new ItemStack(Items.LAVA_BUCKET), new ItemStack(MagnetBlocks.MAGNET_BLOCKER_ITEM.get())};
+        ItemStack[] tabIcons = {new ItemStack(FoxsTweaksItems.ITEM_MAGNET.get()), new ItemStack(Items.CHEST), aeItem("wireless_terminal"),
+                new ItemStack(Items.LAVA_BUCKET), new ItemStack(Items.BARRIER)};
         for (Tab t : Tab.values()) {
             addRenderableWidget(new ItemButton(this::theme, x + t.ordinal() * 33, top + 22, 30, ItemButton.item(tabIcons[t.ordinal()]),
-                    name(t), () -> show(t))).explain(() -> Component.translatable(key(t) + ".tip")).setSelected(t == tab);
+                    name(t), () -> show(t))).explain(() -> Component.translatable(key(t) + ".tip")).tab(t == tab);
         }
 
         KitDisplayMenu display = new KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, this::theme, mode -> {
@@ -163,22 +164,22 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
                 case GENERAL -> initGeneral(x, y);
                 case PICKUP -> mode(x, y, "pickup", settings.pickup(), f -> settings.withPickup(f));
                 case AE2 -> {
-                    mode(x, y, "ae", settings.ae(), f -> settings.withAe(f));
-                    aeSwitch = flag(x + FilterPanel.TOOL, y, 6, "ae_on", ItemButton.item(aeIcon()));
+                    mode(x, y + SWITCH_H, "ae", settings.ae(), f -> settings.withAe(f));
+                    aeSwitch = flag(x, y, 90, 6, "ae_on");
                     aeSwitch.explain(() -> Component.empty().append(Component.translatable("foxstweaks.magnet.ae_on.tip")).append("\n")
                             .append(Component.translatable("foxstweaks.magnet.ae.status" + ae).withStyle(LINK_TEXT[ae])).append(". ")
                             .append(Component.translatable("foxstweaks.magnet.ae.status" + ae + ".tip")));
-                    flag(x + 2 * FilterPanel.TOOL, y, 7, "ae_overflow", ItemButton.Icon.OVERFLOW);
+                    flag(x + 90, y, 72, 7, "ae_overflow");
                 }
                 case VOID -> {
-                    flag(x, y, 8, "void_on", ItemButton.item(new ItemStack(Items.LAVA_BUCKET)));
-                    flag(x + FilterPanel.TOOL, y, 9, "protect", ItemButton.item(new ItemStack(Items.NAME_TAG)));
+                    flag(x, y, SWITCH_W, 8, "void_on");
+                    flag(x + SWITCH_W, y, SWITCH_W, 9, "protect");
                 }
                 case ZONES -> initZones(x, y);
             }
 
         if (listTab())
-            panel.place(x, y);
+            panel.place(x, top + above);
     }
 
     /** The top of a window that tall: where the usual one starts, unless it would leave the screen at the bottom. */
@@ -222,8 +223,12 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
     }
 
     static ItemStack aeIcon() {
-        Item cell = BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("ae2", "item_storage_cell_1k"));
-        return new ItemStack(cell == Items.AIR ? Items.ENDER_CHEST : cell);
+        return aeItem("item_storage_cell_1k");
+    }
+
+    private static ItemStack aeItem(String name) {
+        Item item = BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("ae2", name));
+        return new ItemStack(item == Items.AIR ? Items.ENDER_CHEST : item);
     }
 
     private static final ChatFormatting[] LINK_TEXT = {ChatFormatting.GRAY, ChatFormatting.RED, ChatFormatting.GOLD, ChatFormatting.GREEN};
@@ -234,9 +239,11 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
         return Component.translatable("foxstweaks.magnet.ae.short" + ae).withColor(color & 0xFFFFFF);
     }
 
-    private ItemButton flag(int x, int y, int bit, String key, ItemButton.Art art) {
-        return addRenderableWidget(new ItemButton(this::theme, x, y, art, "foxstweaks.magnet." + key,
-                () -> change(settings.withFlags(settings.flags().toggled(bit))))).toggles(() -> settings.flags().get(bit));
+    /** A setting: a tick box with a short name. */
+    private ItemButton flag(int x, int y, int w, int bit, String key) {
+        return addRenderableWidget(new ItemButton(this::theme, x, y, ItemButton.word(Component.empty()), "foxstweaks.magnet." + key,
+                () -> change(settings.withFlags(settings.flags().toggled(bit))))).toggles(() -> settings.flags().get(bit))
+                .tick(Component.translatable("foxstweaks.magnet.short." + key), w);
     }
 
     /** White or black sheet of paper: only the list, or all but the list. */
@@ -249,11 +256,11 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
     }
 
     static ItemButton listMode(Supplier<GuiKitTheme> theme, int x, int y, String key, boolean white, Runnable flip) {
-        return new ItemButton(theme, x, y, white ? ItemButton.Icon.WHITELIST : ItemButton.Icon.BLACKLIST,
+        return new ItemButton(theme, x, y, ItemButton.mono(white ? "whitelist" : "blacklist"),
                 key + (white ? ".white" : ".black"), flip);
     }
 
-    /** The place of the n-th switch: two columns, each a picture and a short name. */
+    /** The place of the n-th switch: two columns. */
     private static int column(int x, int n) {
         return x + n % 2 * SWITCH_W;
     }
@@ -263,11 +270,12 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
     private void initGeneral(int x, int y) {
         String[] keys = {"enabled", "instant", "no_delay", "follow", "xp", "sneak", "own"};
         int[] bits = {0, 1, 10, 2, 3, 4, 5};
-        Item[] art = {FoxsTweaksItems.ITEM_MAGNET.get(), Items.ENDER_PEARL, Items.CLOCK, Items.CHEST, Items.EXPERIENCE_BOTTLE, Items.LEATHER_BOOTS, Items.DROPPER};
         for (int i = 0; i < keys.length; i++)
-            wide(flag(column(x, i), y + i / 2 * SWITCH_H, bits[i], keys[i], ItemButton.item(new ItemStack(art[i]))), keys[i]);
-        wide(addRenderableWidget(new ItemButton(this::theme, column(x, keys.length), y + keys.length / 2 * SWITCH_H, ItemButton.Icon.HUD,
-                "foxstweaks.magnet.hud.edit", () -> minecraft.setScreen(new MagnetHudScreen(this)))), "hud");
+            flag(column(x, i), y + i / 2 * SWITCH_H, SWITCH_W, bits[i], keys[i]);
+        var hud = addRenderableWidget(new ItemButton(this::theme, column(x, keys.length), y + keys.length / 2 * SWITCH_H, ItemButton.mono("more"),
+                "foxstweaks.magnet.hud.edit", () -> minecraft.setScreen(new MagnetHudScreen(this))));
+        hud.setWidth(SWITCH_W);
+        hud.label(Component.translatable("foxstweaks.magnet.short.hud"));
 
         Tips.tip(addRenderableWidget(new KitSlider(this::theme, x, y + 82, FilterPanel.WIDTH, 18,
                 Component.translatable("foxstweaks.magnet.range").getString(), 1, maxRange,
@@ -275,13 +283,8 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
         textY = y + 104;
     }
 
-    private static void wide(ItemButton button, String key) {
-        button.setWidth(SWITCH_W);
-        button.label(Component.translatable("foxstweaks.magnet.short." + key));
-    }
-
     private int plan(Supplier<List<Rule>> rules, Function<List<Rule>, MagnetSettings> apply, String amount) {
-        return panel.plan(BODY, rules, r -> change(apply.apply(r)), amount, "foxstweaks.magnet.list_help");
+        return panel.plan(above, rules, r -> change(apply.apply(r)), amount, "foxstweaks.magnet.list_help");
     }
 
     private MagnetZones.Zone aroundMe() {
@@ -339,7 +342,7 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
             return;
         }
 
-        around = addRenderableWidget(new ItemButton(this::theme, x, y, ItemButton.Icon.AROUND, "foxstweaks.magnet.zone.around",
+        around = addRenderableWidget(new ItemButton(this::theme, x, y, ItemButton.mono("around"), "foxstweaks.magnet.zone.around",
                 () -> reach.toggle(around, KitPopover.Side.BELOW, width, height))).litWhile(() -> reach.isOpen());
         reach = new KitPopover(this::theme, 120, 0).title(Component.translatable("foxstweaks.magnet.zone.around"));
         Tips.tip(reach.add(new KitSlider(this::theme, 0, 0, 120, 18, Component.translatable("foxstweaks.magnet.zone.radius").getString(),
@@ -366,7 +369,7 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
     }
 
     private void outlines(int x, int y) {
-        addRenderableWidget(new ItemButton(this::theme, x, y, ItemButton.Icon.OUTLINES, "foxstweaks.magnet.zone.show",
+        addRenderableWidget(new ItemButton(this::theme, x, y, ItemButton.mono("outlines"), "foxstweaks.magnet.zone.show",
                 () -> MagnetClient.showOutlines = !MagnetClient.showOutlines)).toggles(() -> MagnetClient.showOutlines);
     }
 
@@ -387,19 +390,19 @@ public class MagnetScreen extends Screen implements KitScaled, GhostFilters {
         name.setEditable(mine);
         addRenderableWidget(name);
 
-        addRenderableWidget(new ItemButton(this::theme, x + 144, y, ItemButton.Icon.TRASH, "foxstweaks.magnet.zone.remove", () -> {
+        addRenderableWidget(new ItemButton(this::theme, x + 144, y, ItemButton.mono("trash"), "foxstweaks.magnet.zone.remove", () -> {
             drop(zone);
             rebuildWidgets();
         })).active = removable(zone);
 
         int row = y + 21;
-        addRenderableWidget(new ItemButton(this::theme, x, row, ItemButton.Icon.SHAPE, "foxstweaks.magnet.zone.adjust",
+        addRenderableWidget(new ItemButton(this::theme, x, row, ItemButton.mono("adjust"), "foxstweaks.magnet.zone.adjust",
                 () -> ZoneAdjuster.start(zone, shaped -> {
                     if (shaped != null)
                         put(zone, shaped);
                     minecraft.setScreen(this);
                 }))).active = mine;
-        addRenderableWidget(new ItemButton(this::theme, x + 20, row, ItemButton.item(new ItemStack(Items.PLAYER_HEAD)),
+        addRenderableWidget(new ItemButton(this::theme, x + 20, row, ItemButton.mono("everyone"),
                 "foxstweaks.magnet.zone.everyone", () -> put(zone, zone.forEveryone(!zone.everyone()))))
                 .toggles(() -> zone != null && zone.everyone()).active = mine;
         outlines(x + 144, row);

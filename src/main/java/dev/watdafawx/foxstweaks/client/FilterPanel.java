@@ -149,6 +149,8 @@ public final class FilterPanel {
     }
 
     static final int TOOL = ItemButton.SIZE + 2;
+    /** The one button of an entry's page that is a word: no picture for "the same data" was ever understood. */
+    private static final int EXACT_W = 38;
 
     /**
      * Takes the list to show and works out what fits {@code offset} below the window's top.
@@ -292,7 +294,7 @@ public final class FilterPanel {
             rebuild.run();
         }));
         Tips.tip(back, "foxstweaks.filter.done");
-        tool(x + WIDTH - 18, row, ItemButton.Icon.TRASH, "remove", () -> {
+        tool(x + WIDTH - 18, row, ItemButton.mono("trash"), "remove", () -> {
             remove(index);
             rebuild.run();
         });
@@ -331,7 +333,7 @@ public final class FilterPanel {
                 .setSelected(rule.by() == Rule.By.ANY);
 
         // What narrows it, apart at the right end; lit while it does.
-        int right = x + WIDTH + 2 - 3 * TOOL;
+        int right = x + WIDTH - 2 * TOOL - EXACT_W;
         ItemButton.Art book = ItemButton.item(new ItemStack(Items.ENCHANTED_BOOK));
         tool(right, row, rule.enchanted() == Rule.Tri.NO ? book.under(ItemButton.Icon.OFF) : book, "enchanted." + rule.enchanted().ordinal(),
                 () -> update(r -> r.enchanted(Rule.Tri.values()[(rule.enchanted().ordinal() + 1) % 3])))
@@ -351,9 +353,10 @@ public final class FilterPanel {
                 })).explain(() -> text("durability.tip")).setSelected(rule.durability() != 0);
 
         ItemStack held = carried(rule.item());
-        var exact = tool(right + 2 * TOOL, row, ItemButton.item(new ItemStack(Items.COMPARATOR)),
+        var exact = tool(right + 2 * TOOL, row, ItemButton.word(text("data.short")),
                 rule.data().isPresent() ? "data.exact" : "data.any",
                 () -> update(r -> r.exact(rule.data().isPresent() ? Optional.empty() : Optional.of(held.getComponentsPatch()))));
+        exact.setWidth(EXACT_W);
         exact.explain(() -> text("data.tip"));
         exact.active = rule.data().isPresent() || !held.isEmpty();
         exact.setSelected(rule.data().isPresent());
