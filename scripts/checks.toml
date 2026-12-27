@@ -97,6 +97,8 @@ files = ["tagpattern/**", "client/tagpattern/**", "mixin/TagPatternProviderMixin
 files = ["client/compat/Ipn*", "mixin/Ipn*", "client/dev/IpnSidebarCheck.java"]
 [lnetCheck]
 files = ["lnet/**", "client/lnet/**"]
+[wiresShot]
+files = ["client/wires/*"]
 [variantCrafterCheck]
 files = ["ae2variant/**"]
 [infuserCheck]
