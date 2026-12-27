@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.175.0
+
+- Wires and AE2: link the Wire Tool to your ME network. Right-click an ME Wireless Access Point with it, or put it in the access point's slot
+  like a wireless terminal. Shift+right-click an access point to unlink. The tooltip says what it is linked to. Range and power work as for
+  a wireless terminal.
+- With a linked Wire Tool, Wire Nodes and Wire Upgrades you don't carry come out of the ME storage. If there are none, they are autocrafted
+  and put on by themselves when done, also if you log out in between. If something is in the way by then, the item stays in the ME storage
+  and you are told why. Left-click the block to call a crafting Wire Node off.
+- Wire Nodes and upgrades you take off go into the ME storage when your inventory is full.
+- New wire option "Craft when out", for item and fluid wires from an ME storage: keeps the amount you choose in the target and autocrafts
+  what the storage lacks. The chart says when it is crafting, and what is wrong when it cannot: no pattern, which ingredient is missing,
+  no crafting CPU. It needs a list of items or fluids; tags are filled up but not crafted.
+- Server config: "Start AE2 autocrafting" (section wires) switches the crafting off.
+- Update the server and all players together: wires of 1.174.0 and 1.175.0 don't understand each other.
+
 ## 1.174.0
 
 - Wires, a logistics system of our own. Wire chests, tanks and machines right in the world with the Wire Tool, or on a chart.

@@ -71,7 +71,6 @@ final class WireCrafts extends SavedData {
 
         if (!wire.equals(entry.wire)) {
             entry.wire = wire;
-            entry.failed = null;
             entry.wait = 0;
             entry.pause = FIRST;
         }
@@ -104,6 +103,10 @@ final class WireCrafts extends SavedData {
                 entry.job = entry.craft.job();
                 setDirty();
             }
+
+            // While it only works out whether it can now, the last answer stands: else a problem would blink with every try.
+            if (state == MeCraft.State.CALCULATING && entry.failed != null)
+                return entry.failed;
 
             entry.failed = null;
             return new Answer(Status.CRAFTING, null);

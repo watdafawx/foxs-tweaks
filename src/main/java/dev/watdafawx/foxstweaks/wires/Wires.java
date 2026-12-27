@@ -30,6 +30,9 @@ public final class Wires {
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.wireWorldShot"))
             dev.watdafawx.foxstweaks.client.dev.WireWorldShot.install();
 
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.wiresMeShot"))
+            dev.watdafawx.foxstweaks.client.dev.WiresMeShot.install();
+
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.wiresGuest"))
             dev.watdafawx.foxstweaks.client.dev.WiresGuest.install();
     }

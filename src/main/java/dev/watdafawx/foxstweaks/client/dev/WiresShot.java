@@ -704,7 +704,7 @@ public final class WiresShot {
         });
     }
 
-    private static AbstractWidget level(Minecraft mc, Tier tier) {
+    static AbstractWidget level(Minecraft mc, Tier tier) {
         return (AbstractWidget) screen(mc).devLevels().childWidgets().get(tier.ordinal());
     }
 
@@ -1331,7 +1331,7 @@ public final class WiresShot {
 
     // ---- what is on screen
 
-    private static WiresScreen screen(Minecraft mc) {
+    static WiresScreen screen(Minecraft mc) {
         return (WiresScreen) mc.screen;
     }
 
@@ -1349,6 +1349,12 @@ public final class WiresShot {
     }
 
     private static void fits(Minecraft mc, String where) {
+        var wrong = wrong(mc);
+        check(where + ": all on screen, nothing overlaps", wrong.isEmpty(), String.join("; ", wrong));
+    }
+
+    /** What of the chart overlaps, is cut off or lies off the screen. */
+    static List<String> wrong(Minecraft mc) {
         record Area(String name, int x, int y, int w, int h) {
         }
 
@@ -1374,10 +1380,10 @@ public final class WiresShot {
                     wrong.add("overlap: " + a + " and " + b);
         }
 
-        check(where + ": all on screen, nothing overlaps", wrong.isEmpty(), String.join("; ", wrong));
+        return wrong;
     }
 
-    private static double[] centre(AbstractWidget w) {
+    static double[] centre(AbstractWidget w) {
         return new double[] { w.getX() + w.getWidth() / 2.0, w.getY() + w.getHeight() / 2.0 };
     }
 
@@ -1437,7 +1443,7 @@ public final class WiresShot {
         method.invoke(mc.mouseHandler, mc.getWindow().getWindow(), button, down ? 1 : 0, 0);
     }
 
-    private static void click(Minecraft mc, double[] point) throws Exception {
+    static void click(Minecraft mc, double[] point) throws Exception {
         at(mc, point);
         press(mc, 0, true);
         press(mc, 0, false);
@@ -1457,7 +1463,7 @@ public final class WiresShot {
     }
 
     /** Both events of each letter, as a keyboard sends them: a key bound to the letter must not act. */
-    private static void type(Minecraft mc, String text) throws Exception {
+    static void type(Minecraft mc, String text) throws Exception {
         var method = net.minecraft.client.KeyboardHandler.class.getDeclaredMethod("charTyped", long.class, int.class, int.class);
         method.setAccessible(true);
 

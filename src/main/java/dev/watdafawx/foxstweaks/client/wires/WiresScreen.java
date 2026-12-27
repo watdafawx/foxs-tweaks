@@ -765,8 +765,10 @@ public final class WiresScreen extends Screen implements KitScaled {
     private void wirePanel(Wire wire) {
         labels.clear();
         var crafts = WireLook.canCraft(graph(), wire) || wire.craft() > 0;
-        // Nine or ten rows, the slots and what is above them.
-        row = Mth.clamp((panelBottom - panelY - 44 - WireSlots.Filter.ROWS * WireSlots.CELL - 5) / (crafts ? 10 : 9), 17, 23);
+        var room = panelBottom - panelY - 44 - WireSlots.Filter.ROWS * WireSlots.CELL - 5;
+        // No room for a tenth row: kind and speed share one, without their names.
+        var tight = crafts && room < 10 * 18;
+        row = Mth.clamp(room / (crafts && !tight ? 10 : 9), 17, 23);
         final int ROW = row;
         var x = sideX + LABEL_W;
         var w = SIDE_W - LABEL_W;
@@ -776,8 +778,10 @@ public final class WiresScreen extends Screen implements KitScaled {
         // The title and the status line are drawn in render: they change without a new panel.
         var y = panelY + 44;
 
-        label(y, "carries");
-        var kinds = new KitDropdown<>(() -> theme, FoxKit.POPOVERS, w, 16, Kind.usable(), wire.kind(), k -> WireLook.text("kind." + WireLook.lower(k)), kind -> {
+        if (!tight)
+            label(y, "carries");
+
+        var kinds = new KitDropdown<>(() -> theme, FoxKit.POPOVERS, tight ? 72 : w, 16, Kind.usable(), wire.kind(), k -> WireLook.text("kind." + WireLook.lower(k)), kind -> {
             var from = graph().boxes().get(wire.from());
             var taken = route(from, graph().boxes().get(wire.to()), kind);
 
@@ -789,20 +793,28 @@ public final class WiresScreen extends Screen implements KitScaled {
 
             stale = true;
         });
-        kinds.setPosition(x, y);
+        kinds.setPosition(tight ? sideX : x, y);
         kindChoice = side(kinds, "carries");
-        y += ROW;
 
-        label(y, "level");
+        if (!tight) {
+            y += ROW;
+            label(y, "level");
+        }
+
+        var levelX = tight ? sideX + 76 : x;
         var tier = WireLook.tier(data, wire);
         var fromNetwork = data.info().tier() != Tier.BASIC && data.info().tier().compareTo(wire.tier()) >= 0;
         var about = Component.empty().append(WireLook.text(fromNetwork ? "level.of_network" : "level.tip")).append("\n").append(tier.rate(wire.kind()).copy().withStyle(ChatFormatting.GRAY));
-        levelButton = side(levels.button(x, y - 1, 82, tier, wire.tier(), List.of(wire.kind()), 1, about, chosen -> {
+        levelButton = side(levels.button(levelX, y - 1, 82, tier, wire.tier(), List.of(wire.kind()), 1, about, chosen -> {
             // Not shown before the server has taken the items.
             send(WireEdit.upgrade(wire.id(), chosen));
             clearNote();
         }), null);
-        labels.add(new Label(x + 87, y + 5, WireLook.speed(tier, wire.kind()), false));
+        var speed = WireLook.speed(tier, wire.kind());
+
+        if (levelX + 86 + font.width(speed) <= sideX + SIDE_W)
+            labels.add(new Label(levelX + 86, y + 5, speed, false));
+
         y += ROW;
 
         if (wire.kind().filterable()) {
@@ -1716,6 +1728,10 @@ public final class WiresScreen extends Screen implements KitScaled {
 
     public AbstractWidget devKind() {
         return kindChoice;
+    }
+
+    public AbstractWidget devCraft() {
+        return craftSwitch;
     }
 
     public AbstractWidget devLevel() {

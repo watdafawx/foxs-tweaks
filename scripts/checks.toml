@@ -100,6 +100,9 @@ files = ["lnet/**", "client/lnet/**"]
 [wireWorldShot]
 # Wiring in the world: clicks of the Wire Tool, the lines, the state line.
 files = ["client/wires/WireHandClient.java", "client/wires/WireLines.java", "client/wires/node/**", "wires/WireHand.java", "wires/WireView.java", "wires/node/WireToolItem.java", "wires/node/WireNodeEvents.java"]
+[wiresMeShot]
+# With AE2 and real clicks: the link, a node from the ME storage and a crafted one, a wire that keeps a chest stocked.
+files = ["wires/me/**", "client/wires/WiresScreen.java", "client/wires/WireLook.java", "dev/MeWorkshop.java"]
 [wiresShot]
 # The whole way too: nodes, chart, engine. WireGraph for the places of boxes.
 files = ["client/wires/Wire[!HL]*.java", "client/wires/WireLa*.java", "client/wires/WireLook.java", "client/wires/WireLevels.java", "client/wires/ChemicalIcon.java", "client/wires/WireHighlight.java", "client/wires/node/**", "wires/WireGraph.java", "wires/WireNetwork.java", "wires/WireHub.java", "wires/WireManage.java", "wires/WireSnapshot.java", "client/dev/WiresGuest.java"]
@@ -294,3 +297,7 @@ files = ["wires/node/**", "dev/WireNodesCheck.java"]
 
 [wiresCheck]
 files = ["wires/engine/**", "wires/carry/**", "wires/*.java", "dev/WiresCheck.java", "dev/WireNetsCheck.java", "dev/WireHandCheck.java", "dev/WireLevelsCheck.java", "dev/ScriptedPlayer.java"]
+
+[wiresMeCheck]
+# The linked Wire Tool, nodes and upgrades from the ME storage or autocrafted, wires that craft; every way that can fail.
+files = ["wires/me/**", "wires/engine/WireCrafts.java", "wires/engine/MePort.java", "wires/engine/Route.java", "wires/WireHand.java", "wires/WireManage.java", "wires/node/WireNodeEntity.java", "wires/node/WireNodePlacement.java", "dev/WireMeCheck.java", "dev/MeWorkshop.java", "dev/ScriptedPlayer.java"]

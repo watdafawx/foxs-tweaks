@@ -122,7 +122,34 @@ second time, and a wire with nothing to do waits longer each time. `WireLevelsCh
 `Endpoint` caches sided capabilities. `MePort` uses powered ME operations and requires an allow list to export.
 `Transit` saves rejected inserts that cannot return to their source and retries once per second.
 
+## AE2 (`wires/me/`, `engine/WireCrafts`)
+`MeLink` is the only door: it has no AE2 types and says "no link" without AE2. Behind it are `MeReach` (link, range, storage) and `MeJob`
+(a crafting job), which nothing else may name; `MePort` in the engine makes `MeJob`s too. `MeStore` and `MeCraft` are their AE2-free sides.
+
+- **Link:** `GlobalPos` of an access point in the component `wire_tool_link`, set by AE2's `GridLinkables` (the slot) or a click
+  (`MeLink#click`). In reach = any active access point of that grid in the player's dimension within its range, as for a wireless terminal;
+  a quantum bridge makes one grid. AEInfinityBooster's cards count (`MagnetAe2#boosted`).
+- **Orders hold no items.** AE2 jobs are submitted without a requester, as a terminal does: AE2 runs them alone, over restarts too, and puts
+  everything into the ME storage. `WireOrders` only waits for the end and then pays from the storage with the same code as a click
+  (`WireHand#deliver`, `WireManage#deliver`), after asking all rights again, the claim event included. So an order may be dropped at any
+  moment and nothing is lost. Never let an order carry a stack.
+- An order is saved once its job runs (by AE2's crafting id). Unstarted ones end at logout. Busy CPUs: waits up to 5 minutes. A left click on
+  the block cancels the order, not the job.
+- `WireManage#pay` takes from the ME storage first, then the inventory: only the storage can give less than it showed.
+- **Craft when out** (`Wire#craft`, 0 = off): `Route#craft` counts all targets (all must be loaded), and `offer` moves no more than the stock.
+  `WireCrafts` has one job per network, wire and id, kept outside `Route` because routes are rebuilt with every change of the chart. After
+  a failure it waits 200 ticks, doubling to 6000 (missing, cancelled), or 40 to 100 (no pattern, no CPU, busy); a change of the wire resets that.
+- Wire jobs use `CRAFT_LESS`: with ingredients for a part, that part is made.
+- Crafting CPUs of addons (AdvancedAE) have no id we can read: their orders and jobs work, but are not recognised after a restart. The items
+  are in the ME storage then, and a wire may order once more.
+- The storage list of AE2 lags a tick: ask with a simulated `extract` when it matters.
+- A block entity is null when asked for off the server thread: make the `IActionSource` before a plan starts.
+
 ## Checks
+- `runWiresMeCheck` (headless, `run-wires-me/`: AE2, GuideME): `dev/WireMeCheck` on a real network from `dev/MeWorkshop`, whose "machine" is a chest
+  that works only when told, so a job hangs as long as a case needs. Every failure with a count of all items, and a real reload of the chunk
+  and our files with jobs running. The last report line is `done`.
+- `runWiresMeShot` (on rig, `run-wires-me-world/`: AE2, GuideME, Iris, Sodium): link, node from ME, crafted node, stocked chest, real clicks.
 - `runWiresCheck` (headless, `run-wires/`): the engine, then `WireNetsCheck`: access rules, forged packets, several players at once, FTB
   Teams, links and every way they break, another dimension, saving. Its players are `ScriptedPlayer`s: logged in for real, with
   a connection that ends in memory. `run-wires/mods`: AE2, GuideME, FTB Teams, FTB Library, Architectury.
@@ -163,7 +190,7 @@ panel shows one thing at a time. Keep it that way: no wire labels on the overvie
   *returns*: a bent arrow on the box, drawn dashed only with "Show every wire" or while pointing at the box. A wire over several
   columns gets a free lane in between, so arranged lines run under no box. Boxes without wires lie in rows below.
 - `WireFocus` has its own zoom: where the chart is narrower than 400 GUI pixels it is drawn smaller, in whole screen pixels.
-- Only `FULL`, `UNLOADED` and `PAUSED` are problems (`WireLook#problem`); nothing else gets a colour on the overview.
+- Only `FULL`, `UNLOADED`, `PAUSED` and the failures of crafting (`NO_PATTERN`, `MISSING`, `NO_CPU`, `CANCELLED`) are problems (`WireLook#problem`); nothing else gets a colour on the overview.
 - Levels show in three places: the Speed button of a wire (`WireLevels`), the one in the network's settings, and arrow heads on the lanes up close, one per level.
   The overview stays without them.
 - Zoom has fixed steps so that a font pixel is a whole number of screen pixels. Below that, boxes show only their icon.

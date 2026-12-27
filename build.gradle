@@ -770,6 +770,14 @@ neoForge {
             systemProperty 'foxstweaks.wireWorldShot', 'true'
         }
 
+        // Dev-only check and screenshots of the Wire Tool with AE2 and of wires that craft (client/dev/WiresMeShot), on rig.
+        // run-wires-me-world/mods: AE2, GuideME, Iris, Sodium. Writes foxstweaks-wires-me-world-check.txt.
+        wiresMeShot {
+            client()
+            gameDirectory = file('run-wires-me-world')
+            systemProperty 'foxstweaks.wiresMeShot', 'true'
+        }
+
         // The same check's machine survey against every AE2 addon at once (run-accel-all/mods).
         accelDump {
             server()
