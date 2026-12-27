@@ -162,10 +162,10 @@ public class WireNodeEntity extends Entity {
             return;
 
         ResourceLocation blockId = BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock());
-        boolean storageNet = WireNodePlacement.isAe2Interface(blockId);
 
-        if (!blockId.equals(ref.block()) || storageNet != ref.storageNetwork()) {
-            graph.putNode(new NodeRef(ref.id(), ref.dimension(), ref.pos(), ref.face(), blockId, storageNet));
+        // Only for another block: on the same interface the switch in the chart is the player's.
+        if (!blockId.equals(ref.block())) {
+            graph.putNode(new NodeRef(ref.id(), ref.dimension(), ref.pos(), ref.face(), blockId, WireNodePlacement.isAe2Interface(blockId)));
             store.setDirty();
         }
     }

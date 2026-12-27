@@ -2,6 +2,8 @@ package dev.watdafawx.foxstweaks.client.wires;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -18,7 +20,7 @@ import dev.watdafawx.foxstweaks.wires.Wire;
 import dev.watdafawx.foxstweaks.wires.WireGraph;
 import dev.watdafawx.foxstweaks.wires.WireSnapshot;
 import io.github.watdafawx.foxui.GuiKitTheme;
-import net.minecraft.Util;
+import io.github.watdafawx.foxui.KitSprites;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -28,31 +30,28 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * The drawing half of the chart: where boxes and wires are, how they look, and what is under the mouse. Positions of
+ * The overview: every box in columns by flow, one line per pair of boxes, and what is under the mouse. Positions of
  * boxes are chart units; at zoom 1 a unit is a GUI pixel. The view is kept while the game runs, so the chart reopens
  * where the player left it.
  */
 final class WireChart {
     static final int BOX_W = 128, BOX_H = 30;
-    private static final int PORT = 7, GRID = 32;
+    private static final int PORT = 7;
     /** What the chart lies on. The wire colours only tell apart on a dark ground, so the light theme gets one too. */
-    private static final int GROUND = 0xFF242833, PULL = 0xFFFFCA69, PORT_COLOR = 0xFF6EFF92;
+    private static final int GROUND = 0xFF242833, PORT_COLOR = 0xFF6EFF92;
+    /** A wire that is being pulled, and what it would reach. */
+    static final int PULL = 0xFFFFCA69;
     private static final int[] KIND = { 0xFF6BD4FF, 0xFFD79BFF, 0xFFFFC071 };
 
     private static double panX, panY, zoom, lastScale;
     private static int lastW, lastH;
 
-    /** One wire as drawn: its line as x,y pairs in chart units, and the middle of its label once placed. */
-    private static final class Line {
-        final Wire wire;
-        final float[] points;
-        float labelX, labelY, labelW;
-
-        Line(Wire wire, float[] points) {
-            this.wire = wire;
-            this.points = points;
-        }
+    /** All wires from one box to another, drawn as one line of x,y pairs in chart units. {@code back}: against the flow. */
+    record Line(int from, int to, List<Wire> wires, float[] points, boolean back) {
     }
+
+    /** Bent arrow of a box that also sends something back. */
+    private static final String[] BACK = { "...#.....", "..##.....", ".#######.", "..##...##", "...#....#", ".......##", ".....###." };
 
     /** Boxes being dragged, and by how much; they are not saved until the mouse is let go. */
     Set<Integer> moving = Set.of();
@@ -61,6 +60,13 @@ final class WireChart {
     private final Font font = Minecraft.getInstance().font;
     private final int[] kindColors = new int[KIND.length];
     private final List<Line> lines = new ArrayList<>();
+    /** The worst that is wrong with what a box gets, and with what it sends back. */
+    private final Map<Integer, Status> stuck = new HashMap<>(), stuckBack = new HashMap<>();
+    private final Set<Integer> returning = new HashSet<>();
+    /** Also draws the wires that run backwards. */
+    boolean all;
+    private WireLayout layout;
+    private Object layoutKey;
     private GuiKitTheme theme;
     private WireSnapshot data;
     private int ground, quiet, warn, bad;
@@ -96,6 +102,27 @@ final class WireChart {
 
     void data(WireSnapshot value) {
         data = value;
+        arrange();
+    }
+
+    /** After every change of the graph, before anything asks where a box is. */
+    private void arrange() {
+        var key = WireLayout.key(graph());
+
+        if (key.equals(layoutKey))
+            return;
+
+        layoutKey = key;
+        layout = new WireLayout(graph());
+    }
+
+    /** Runs against the flow, so the overview only hints at it. */
+    boolean isReturn(Wire wire) {
+        return layout.isReturn(wire.from(), wire.to());
+    }
+
+    boolean hasReturns() {
+        return graph().wires().values().stream().anyMatch(this::isReturn);
     }
 
     private WireGraph graph() {
@@ -126,7 +153,7 @@ final class WireChart {
     // ---- the view
 
     /** Zoom steps at which one font pixel is a whole number of screen pixels, so text stays sharp; two smaller ones for big charts. */
-    private static List<Double> levels() {
+    static List<Double> levels() {
         var scale = Math.max(1, (int) Minecraft.getInstance().getWindow().getGuiScale());
         List<Double> levels = new ArrayList<>(List.of(0.25 / scale, 0.5 / scale));
 
@@ -167,10 +194,10 @@ final class WireChart {
         double minX = Double.MAX_VALUE, minY = Double.MAX_VALUE, maxX = -Double.MAX_VALUE, maxY = -Double.MAX_VALUE;
 
         for (var box : graph().boxes().values()) {
-            minX = Math.min(minX, box.x() - 10);
-            minY = Math.min(minY, box.y() - 14);
-            maxX = Math.max(maxX, box.x() + BOX_W + 10);
-            maxY = Math.max(maxY, box.y() + BOX_H + 28);
+            minX = Math.min(minX, layout.x(box) - 14);
+            minY = Math.min(minY, layout.y(box) - 14);
+            maxX = Math.max(maxX, layout.x(box) + BOX_W + 14);
+            maxY = Math.max(maxY, layout.y(box) + BOX_H + 14);
         }
 
         var levels = levels();
@@ -219,15 +246,16 @@ final class WireChart {
     }
 
     float boxX(Box box) {
-        return (float) (box.x() + (moving.contains(box.id()) ? moveX : 0));
+        return (float) (layout.x(box) + (moving.contains(box.id()) ? moveX : 0));
     }
 
     float boxY(Box box) {
-        return (float) (box.y() + (moving.contains(box.id()) ? moveY : 0));
+        return (float) (layout.y(box) + (moving.contains(box.id()) ? moveY : 0));
     }
 
     private boolean visible(Box box) {
-        return screenX(box.x() + BOX_W) > x && screenX(box.x()) < x + w && screenY(box.y() + BOX_H) > y && screenY(box.y()) < y + h;
+        double left = boxX(box), top = boxY(box);
+        return screenX(left + BOX_W) > x && screenX(left) < x + w && screenY(top + BOX_H) > y && screenY(top) < y + h;
     }
 
     // ---- what is under the mouse
@@ -258,22 +286,22 @@ final class WireChart {
         return found;
     }
 
-    /** As of the last frame. */
+    /** The line under the mouse, as of the last frame. */
     @Nullable
-    Wire wireAt(double mouseX, double mouseY) {
+    Line lineAt(double mouseX, double mouseY) {
         double cx = chartX(mouseX), cy = chartY(mouseY), best = 5 / zoom;
-        Wire found = null;
+        Line found = null;
 
         for (var line : lines) {
-            if (line.labelW > 0 && Math.abs(cx - line.labelX) <= line.labelW / 2 && Math.abs(cy - line.labelY) <= 6)
-                return line.wire;
+            if (line.back && !all)
+                continue;
 
             for (var i = 0; i + 3 < line.points.length; i += 2) {
                 var distance = distance(cx, cy, line.points[i], line.points[i + 1], line.points[i + 2], line.points[i + 3]);
 
                 if (distance < best) {
                     best = distance;
-                    found = line.wire;
+                    found = line;
                 }
             }
         }
@@ -291,13 +319,34 @@ final class WireChart {
         double left = chartX(Math.min(x1, x2)), right = chartX(Math.max(x1, x2));
         double top = chartY(Math.min(y1, y2)), bottom = chartY(Math.max(y1, y2));
         return graph().boxes().values().stream()
-                .filter(b -> b.x() < right && b.x() + BOX_W > left && b.y() < bottom && b.y() + BOX_H > top).map(Box::id).toList();
+                .filter(b -> boxX(b) < right && boxX(b) + BOX_W > left && boxY(b) < bottom && boxY(b) + BOX_H > top).map(Box::id).toList();
     }
 
-    /** Screen position of a wire's label, or null when it has none this frame. */
-    double @Nullable [] labelAt(int wire) {
-        return lines.stream().filter(l -> l.wire.id() == wire && l.labelW > 0).findFirst()
-                .map(l -> new double[] { screenX(l.labelX), screenY(l.labelY) }).orElse(null);
+    /** Screen position of the middle of the line between two boxes, or null when none is drawn. */
+    double @Nullable [] lineMiddle(int from, int to) {
+        return lines.stream().filter(l -> l.from == from && l.to == to && (all || !l.back)).findFirst().map(l -> {
+            var at = along(l.points, 0.5);
+            return new double[] { screenX(at[0]), screenY(at[1]) };
+        }).orElse(null);
+    }
+
+    /** Drawn lines that run under a box they do not belong to. For the check. */
+    List<String> crossings() {
+        List<String> found = new ArrayList<>();
+
+        for (var line : lines)
+            for (var box : graph().boxes().values()) {
+                if (line.back || box.id() == line.from || box.id() == line.to)
+                    continue;
+
+                for (var i = 0; i < line.points.length; i += 2)
+                    if (line.points[i] > boxX(box) && line.points[i] < boxX(box) + BOX_W && line.points[i + 1] > boxY(box) && line.points[i + 1] < boxY(box) + BOX_H) {
+                        found.add(line.from + " to " + line.to + " under " + box.id());
+                        break;
+                    }
+            }
+
+        return found;
     }
 
     // ---- lines
@@ -310,18 +359,31 @@ final class WireChart {
         }
     }
 
-    /** @param lane which of several wires between the same two boxes this is, so they do not lie on each other */
-    private float[] route(Box from, Box to, int lane) {
+    private static void sweep(List<Float> into, double x1, double y1, double x2, double y2) {
+        var middle = (x1 + x2) / 2;
+        curve(into, x1, y1, middle, y1, middle, y2, x2, y2, 24);
+    }
+
+    private float[] route(Box from, Box to, boolean back) {
         double x1 = boxX(from) + BOX_W, y1 = boxY(from) + BOX_H / 2.0, x2 = boxX(to), y2 = boxY(to) + BOX_H / 2.0;
         List<Float> points = new ArrayList<>();
 
-        if (x2 > x1 + 16) {
-            var bend = Math.max(28, (x2 - x1) / 2);
-            var bulge = lane * 22;
-            curve(points, x1, y1, x1 + bend, y1 + bulge, x2 - bend, y2 + bulge, x2, y2, 24);
+        if (back && x2 + BOX_W + 16 < x1 - BOX_W) {
+            // Below the way there, or the two would lie on each other.
+            sweep(points, x1 - BOX_W, y1 + 9, x2 + BOX_W, y2 + 9);
+        } else if (x2 > x1 + 16) {
+            double atX = x1, atY = y1;
+
+            for (var pass : layout.passes(from, to)) {
+                sweep(points, atX, atY, pass[0], pass[1]);
+                atX = pass[0] + BOX_W;
+                atY = pass[1];
+            }
+
+            sweep(points, atX, atY, x2, y2);
         } else {
-            // A way back runs below both boxes.
-            var low = Math.max(y1, y2) + BOX_H / 2.0 + 12 + lane * 13;
+            // The player put the target left of the source: around both boxes.
+            var low = Math.max(y1, y2) + BOX_H / 2.0 + 12;
             curve(points, x1, y1, x1 + 34, y1, x1 + 28, low, x1 - 16, low, 12);
             curve(points, x2 + 16, low, x2 - 28, low, x2 - 34, y2, x2, y2, 12);
         }
@@ -336,22 +398,40 @@ final class WireChart {
 
     private void layoutLines() {
         lines.clear();
-        Map<Long, Integer> lanes = new HashMap<>();
+        stuck.clear();
+        stuckBack.clear();
+        returning.clear();
+        Map<Long, List<Wire>> pairs = new LinkedHashMap<>();
 
-        for (var wire : graph().wires().values()) {
-            var from = graph().boxes().get(wire.from());
-            var to = graph().boxes().get(wire.to());
+        for (var wire : graph().wires().values())
+            if (graph().boxes().containsKey(wire.from()) && graph().boxes().containsKey(wire.to()))
+                pairs.computeIfAbsent(WireLayout.pair(wire.from(), wire.to()), k -> new ArrayList<>()).add(wire);
 
-            if (from == null || to == null)
-                continue;
+        for (var wires : pairs.values()) {
+            int from = wires.getFirst().from(), to = wires.getFirst().to();
+            var back = layout.isReturn(from, to);
+            var points = route(graph().boxes().get(from), graph().boxes().get(to), back);
+            var line = new Line(from, to, wires, points, back);
+            var wrong = problem(line);
 
-            var lane = lanes.merge((long) wire.from() << 32 | wire.to(), 1, Integer::sum) - 1;
-            var points = route(from, to, lane);
-            var line = new Line(wire, points);
+            if (back)
+                returning.add(from);
+
+            if (wrong != null)
+                (back ? stuckBack : stuck).merge(back ? from : to, wrong, WireChart::worse);
 
             if (onScreen(points))
                 lines.add(line);
         }
+    }
+
+    private static Status worse(Status a, Status b) {
+        return a == Status.UNLOADED ? a : b;
+    }
+
+    /** What is wrong on a line, or null. */
+    private @Nullable Status problem(Line line) {
+        return line.wires.stream().map(w -> WireLook.status(data.status(), w)).filter(WireLook::problem).reduce(WireChart::worse).orElse(null);
     }
 
     private boolean onScreen(float[] points) {
@@ -376,7 +456,7 @@ final class WireChart {
     }
 
     /** A line of any slope; {@code fill} only does upright rectangles. */
-    private static void stroke(GuiGraphics g, float[] points, float width, int color) {
+    static void stroke(GuiGraphics g, float[] points, float width, int color) {
         var matrix = g.pose().last().pose();
         var buffer = g.bufferSource().getBuffer(RenderType.gui());
         var half = width / 2;
@@ -401,32 +481,66 @@ final class WireChart {
         }
     }
 
+    /** Every other few units of a line. */
+    static void dashes(GuiGraphics g, float[] points, float width, int color) {
+        final float on = 6, step = 11;
+        var done = 0F;
+
+        for (var i = 0; i + 3 < points.length; i += 2) {
+            float ax = points[i], ay = points[i + 1], dx = points[i + 2] - ax, dy = points[i + 3] - ay;
+            var length = (float) Math.hypot(dx, dy);
+
+            for (var at = 0F; at < length;) {
+                var phase = (done + at) % step;
+                var next = Math.min(length, at + (phase < on ? on - phase : step - phase) + 0.01F);
+
+                if (phase < on)
+                    stroke(g, new float[] { ax + dx * at / length, ay + dy * at / length, ax + dx * next / length, ay + dy * next / length }, width, color);
+
+                at = next;
+            }
+
+            done += length;
+        }
+    }
+
+    /** An arrow head whose tip is there; {@code way} is 1 to the right and -1 to the left. */
+    static void arrow(GuiGraphics g, float tipX, float tipY, int way, int color) {
+        for (var i = 0; i < 5; i++)
+            stroke(g, new float[] { tipX - way * i, tipY - 0.8F * i - 0.6F, tipX - way * i, tipY + 0.8F * i + 0.6F }, 1.2F, color);
+    }
+
     // ---- drawing
 
     /** Mixed into the ground instead of see-through: the pieces of a line overlap, which would show as beads. */
-    private int faded(int color, float strength) {
+    int faded(int color, float strength) {
         return FastColor.ARGB32.lerp(strength, ground, color) | 0xFF000000;
     }
 
+    int ground() {
+        return ground;
+    }
+
     /**
-     * @param hot    the wire pointed at here or in the route list; the others step back
-     * @param wiring the box a new wire is being pulled from, or null
+     * @param hotBox  the box pointed at: its lines stand out, those that run backwards included; -1 for none
+     * @param lit     the wire pointed at in the panel, or the one being edited; -1 for none
+     * @param wiring  the box a new wire is being pulled from, or null
+     * @param towards the wire runs from the mouse to that box
      */
-    void render(GuiGraphics g, int mouseX, int mouseY, Set<Integer> selected, int selectedWire, int hot, @Nullable Box wiring) {
+    void render(GuiGraphics g, int mouseX, int mouseY, Set<Integer> selected, int hotBox, int lit, @Nullable Box wiring, boolean towards) {
         theme.drawInsetFrame(g, x, y, w, h, ground);
         g.enableScissor(x, y, x + w, y + h);
         layoutLines();
         g.pose().pushPose();
         g.pose().translate(originX(), originY(), 0);
         g.pose().scale((float) zoom, (float) zoom, 1);
-        grid(g);
 
         for (var front : new boolean[] { false, true })
             for (var line : lines) {
-                var lit = line.wire.id() == hot || line.wire.id() == selectedWire;
+                var hot = line.from == hotBox || line.to == hotBox || line.wires.stream().anyMatch(w -> w.id() == lit);
 
-                if (lit == front)
-                    line(g, line, lit, hot >= 0 && line.wire.id() != hot);
+                if (hot == front && (hot || all || !line.back))
+                    line(g, line, hot, !hot && (hotBox >= 0 || lit >= 0));
             }
 
         g.flush();
@@ -447,11 +561,8 @@ final class WireChart {
 
         clearDepth(g);
 
-        if (readable())
-            labels(g, drawn, selectedWire, hot);
-
         if (wiring != null) {
-            float x1 = boxX(wiring) + BOX_W, y1 = boxY(wiring) + BOX_H / 2F;
+            float x1 = boxX(wiring) + (towards ? 0 : BOX_W), y1 = boxY(wiring) + BOX_H / 2F;
             stroke(g, new float[] { x1, y1, (float) chartX(mouseX), (float) chartY(mouseY) }, (float) (2 / zoom), PULL);
         }
 
@@ -460,7 +571,7 @@ final class WireChart {
         g.disableScissor();
     }
 
-    private static void clearDepth(GuiGraphics g) {
+    static void clearDepth(GuiGraphics g) {
         g.flush();
         RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
     }
@@ -470,141 +581,87 @@ final class WireChart {
         return zoom * Minecraft.getInstance().getWindow().getGuiScale() >= 0.99;
     }
 
-    private void grid(GuiGraphics g) {
-        if (GRID * zoom < 10)
-            return;
+    private void line(GuiGraphics g, Line line, boolean hot, boolean dim) {
+        var wrong = problem(line);
+        var off = line.wires.stream().noneMatch(Wire::enabled);
+        var strength = dim ? 0.2F : hot ? 1 : wrong != null ? 0.9F : line.back || off ? 0.4F : 0.6F;
+        var color = faded(wrong != null ? color(wrong) : quiet, strength);
+        var width = (float) ((hot ? 2.4 : 1.6) / Math.sqrt(Math.min(1, zoom)));
 
-        var dot = faded(quiet, 0.3F);
+        if (line.back || off)
+            dashes(g, line.points, width, color);
+        else
+            stroke(g, line.points, width, color);
 
-        for (var gx = Mth.floor(chartX(x) / GRID) * GRID; gx < chartX(x + w); gx += GRID)
-            for (var gy = Mth.floor(chartY(y) / GRID) * GRID; gy < chartY(y + h); gy += GRID)
-                g.fill(gx, gy, gx + 1, gy + 1, dot);
-    }
-
-    private void line(GuiGraphics g, Line line, boolean lit, boolean dim) {
-        var status = WireLook.status(data.status(), line.wire);
-        var color = faded(status == Status.OFF ? quiet : color(line.wire.kind()), dim ? 0.18F : lit ? 1 : 0.75F);
-        stroke(g, line.points, (float) ((lit ? 3 : 1.6) / zoom), color);
-
-        // The arrow head, at the box it feeds.
         var n = line.points.length;
-        float endX = line.points[n - 2], endY = line.points[n - 1];
-
-        for (var i = 0; i < 5; i++)
-            stroke(g, new float[] { endX - 2 - i, endY - 0.8F * i - 0.6F, endX - 2 - i, endY + 0.8F * i + 0.6F }, 1.2F, color);
-
-        if (status != Status.MOVING || dim)
-            return;
-
-        for (var i = 0; i < 3; i++) {
-            var at = along(line.points, (Util.getMillis() % 2400 / 2400.0 + i / 3.0) % 1);
-            stroke(g, new float[] { at[0] - 2, at[1], at[0] + 2, at[1] }, 4, 0xFFFFFFFF);
-        }
-    }
-
-    private void labels(GuiGraphics g, List<Box> boxes, int selectedWire, int hot) {
-        List<float[]> taken = new ArrayList<>();
-        boxes.forEach(b -> taken.add(new float[] { boxX(b) + BOX_W / 2F, boxY(b) + BOX_H / 2F, BOX_W / 2F, BOX_H / 2F }));
-
-        for (var line : lines) {
-            var wire = line.wire;
-            var dim = hot >= 0 && wire.id() != hot;
-            var lit = wire.id() == hot || wire.id() == selectedWire;
-            var status = WireLook.status(data.status(), wire);
-            var what = cut(WireLook.what(wire).getString() + (wire.keep() > 0 ? " *" : ""), 92);
-            var why = WireLook.speaks(status) ? " " + WireLook.text("status." + WireLook.lower(status)).getString() : "";
-            var width = font.width(what) + font.width(why) + 6;
-            place(line, width, taken);
-
-            if (dim)
-                continue;
-
-            int left = Math.round(line.labelX - width / 2F), top = Math.round(line.labelY) - 6;
-            var color = status == Status.OFF ? quiet : color(wire.kind());
-            g.fill(left, top, left + width, top + 12, lit ? color : faded(color, 0.6F));
-            g.fill(left + 1, top + 1, left + width - 1, top + 11, ground);
-            g.drawString(font, what, left + 3, top + 2, color, false);
-            g.drawString(font, why, left + 3 + font.width(what), top + 2, color(status), false);
-        }
-    }
-
-    private static final double[] SPOTS = { 0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82 };
-    private static final int[] SHIFTS = { 0, -14, 14, -28, 28 };
-
-    /** Puts the label on its line, near the middle, where it covers no box and no other label if there is such a place. */
-    private void place(Line line, int width, List<float[]> taken) {
-        var best = Float.MAX_VALUE;
-
-        // On the line if at all possible, else right above or below it.
-        for (var i = 0; i < SPOTS.length * SHIFTS.length; i++) {
-            var at = along(line.points, SPOTS[i % SPOTS.length]);
-            at[1] += SHIFTS[i / SPOTS.length];
-            // Out of the view is as bad as covered.
-            var covered = 12 * (Math.max(0, (float) chartX(x) + width / 2F - at[0]) + Math.max(0, at[0] + width / 2F - (float) chartX(x + w)));
-
-            for (var other : taken) {
-                var overX = width / 2F + other[2] + 2 - Math.abs(at[0] - other[0]);
-                var overY = 6 + other[3] + 1 - Math.abs(at[1] - other[1]);
-
-                if (overX > 0 && overY > 0)
-                    covered += Math.min(overX, width) * Math.min(overY, 12);
-            }
-
-            if (covered < best) {
-                best = covered;
-                line.labelX = at[0];
-                line.labelY = at[1];
-            }
-
-            if (covered == 0)
-                break;
-        }
-
-        line.labelW = width;
-        taken.add(new float[] { line.labelX, line.labelY, width / 2F, 6 });
+        arrow(g, line.points[n - 2], line.points[n - 1], line.points[n - 2] >= line.points[n - 4] ? 1 : -1, color);
     }
 
     private void box(GuiGraphics g, Box box, boolean selected, boolean target, boolean portHot) {
         var graph = graph();
         g.pose().pushPose();
         g.pose().translate(boxX(box), boxY(box), 0);
-        var edge = target ? PULL : selected ? theme.rowSelBorder : quiet;
+        var edge = target ? PULL : selected ? theme.rowSelBorder : faded(quiet, 0.75F);
 
         // A group looks like a small pile.
         if (box.nodes().size() > 1) {
-            g.fill(4, -4, BOX_W + 4, BOX_H - 4, edge);
-            g.fill(5, -3, BOX_W + 3, BOX_H - 5, ground);
+            g.fill(3, -3, BOX_W + 3, BOX_H - 3, edge);
+            g.fill(4, -2, BOX_W + 2, BOX_H - 4, ground);
         }
 
         g.fill(0, 0, BOX_W, BOX_H, edge);
         var inset = selected || target ? 2 : 1;
         g.fill(inset, inset, BOX_W - inset, BOX_H - inset, selected ? theme.rowSelBg : theme.rowBg);
-        port(g, 0, 5, ground, edge);
         port(g, BOX_W, portHot ? PORT + 2 : PORT, portHot ? PULL : PORT_COLOR, ground);
-        g.pose().pushPose();
-        // Items are drawn 150 in front; kept near their box, so lines and labels can go over them.
-        g.pose().translate(0, 0, -130);
-        ItemStack icon = WireLook.icon(graph, box);
-
-        if (!icon.isEmpty())
-            g.renderItem(icon, 7, 7);
-
-        g.pose().popPose();
         var text = selected ? theme.rowSelText : theme.rowText;
-
-        if (icon.isEmpty())
-            g.drawString(font, "?", 12, 11, text, false);
+        icon(g, WireLook.icon(graph, box), 7, 7, text);
 
         if (readable()) {
-            var gone = box.nodes().stream().filter(data.unloaded()::contains).count();
+            var gone = data.unloaded().stream().filter(box.nodes()::contains).count();
             var small = gone == 0 ? WireLook.subtitle(graph, box) : box.nodes().size() == 1 ? WireLook.text("unloaded")
                     : WireLook.text("unloaded.some", gone, box.nodes().size());
             var smallColor = selected ? theme.rowSelText : gone > 0 ? GuiKitTheme.ensureContrast(bad, theme.rowBg, 4.5) : theme.rowMuted;
+            var back = returning.contains(box.id());
             g.drawString(font, cut(WireLook.title(graph, box).getString(), BOX_W - 36), 27, 6, text, false);
-            g.drawString(font, cut(small.getString(), BOX_W - 36), 27, 17, smallColor, false);
+            g.drawString(font, cut(small.getString(), BOX_W - (back ? 50 : 36)), 27, 17, smallColor, false);
+
+            if (back) {
+                var wrong = stuckBack.get(box.id());
+                back(g, BOX_W - 18, 17, wrong != null ? GuiKitTheme.ensureContrast(color(wrong), theme.rowBg, 4.5) : selected ? theme.rowSelText : backColor());
+            }
+        }
+
+        // What does not arrive shows at the box that waits for it; what does not come back, at the one that sends it.
+        var wrong = stuck.get(box.id());
+        wrong = wrong == null ? stuckBack.get(box.id()) : wrong;
+
+        if (wrong != null) {
+            g.fill(BOX_W - 6, -5, BOX_W + 4, 5, ground);
+            g.fill(BOX_W - 5, -4, BOX_W + 3, 4, color(wrong));
         }
 
         g.pose().popPose();
+    }
+
+    /** Items are drawn 150 in front; kept near their box, so lines and labels can go over them. */
+    void icon(GuiGraphics g, ItemStack icon, int left, int top, int text) {
+        if (icon.isEmpty()) {
+            g.drawString(font, "?", left + 5, top + 4, text, false);
+            return;
+        }
+
+        g.pose().pushPose();
+        g.pose().translate(0, 0, -130);
+        g.renderItem(icon, left, top);
+        g.pose().popPose();
+    }
+
+    int backColor() {
+        return GuiKitTheme.ensureContrast(KIND[0], theme.rowBg, 4.5);
+    }
+
+    static void back(GuiGraphics g, int left, int top, int color) {
+        KitSprites.drawMask(g, BACK, left, top, color);
     }
 
     private static void port(GuiGraphics g, int centre, int size, int fill, int edge) {

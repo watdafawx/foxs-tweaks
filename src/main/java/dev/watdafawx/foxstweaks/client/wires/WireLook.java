@@ -120,6 +120,11 @@ final class WireLook {
         return status != Status.IDLE && status != Status.MOVING;
     }
 
+    /** Nothing gets through, and only the player can change that. */
+    static boolean problem(Status status) {
+        return status == Status.FULL || status == Status.UNLOADED;
+    }
+
     /** What a wire carries, in a few words. */
     static Component what(Wire wire) {
         if (wire.kind() == Kind.ENERGY || wire.filter().isEmpty())

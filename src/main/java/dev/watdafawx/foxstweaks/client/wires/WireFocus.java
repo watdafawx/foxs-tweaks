@@ -1,0 +1,388 @@
+package dev.watdafawx.foxstweaks.client.wires;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import org.jetbrains.annotations.Nullable;
+
+import dev.watdafawx.foxstweaks.wires.Box;
+import dev.watdafawx.foxstweaks.wires.Status;
+import dev.watdafawx.foxstweaks.wires.Wire;
+import dev.watdafawx.foxstweaks.wires.WireSnapshot;
+import io.github.watdafawx.foxui.GuiKitTheme;
+import io.github.watdafawx.foxui.KitScrollbar;
+import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.util.Mth;
+
+/**
+ * One box up close: what comes in on its left, what it sends out on its right, a straight lane for every wire. Drawn in
+ * its own units, which are smaller than GUI pixels where the chart is narrow (large GUI scales).
+ */
+final class WireFocus {
+    private static final int PITCH = 42, BOX_H = 32, HEAD = 26, FOOT = 30, PAD = 12, MIN_W = 400;
+
+    private record Lane(Wire wire, Box other, boolean in, int middle) {
+    }
+
+    private final Font font = Minecraft.getInstance().font;
+    private final WireChart chart;
+    private final List<Lane> lanes = new ArrayList<>();
+    /** What does not fit, and how far down it is; left, then right. */
+    private final int[] hidden = new int[2], scroll = new int[2];
+    private GuiKitTheme theme;
+    private WireSnapshot data;
+    private Box box;
+    private double zoom = 1;
+    private int x, y, w, h, wide, high, hubW, boxW, hubTop, hubBottom;
+
+    WireFocus(WireChart chart) {
+        this.chart = chart;
+    }
+
+    void area(int left, int top, int width, int height) {
+        x = left;
+        y = top;
+        w = width;
+        h = height;
+        var scale = Minecraft.getInstance().getWindow().getGuiScale();
+        var levels = WireChart.levels().stream().filter(l -> l <= 1 && l * scale >= 0.99).toList();
+        zoom = levels.stream().filter(l -> width / l >= MIN_W).max(Double::compare).orElse(levels.getFirst());
+        wide = (int) (w / zoom);
+        high = (int) (h / zoom);
+        hubW = Mth.clamp(wide * 17 / 100, 72, 120);
+        boxW = Mth.clamp(wide * 22 / 100, 96, 128);
+    }
+
+    void show(GuiKitTheme theme, WireSnapshot data, Box box) {
+        if (this.box == null || this.box.id() != box.id())
+            scroll[0] = scroll[1] = 0;
+
+        this.theme = theme;
+        this.data = data;
+        this.box = box;
+        place();
+    }
+
+    private void place() {
+        lanes.clear();
+        var tallest = 0;
+
+        for (var in : new boolean[] { true, false }) {
+            // Wires of the same neighbour lie next to each other.
+            Map<Integer, List<Wire>> near = new LinkedHashMap<>();
+
+            for (var wire : data.graph().wires().values())
+                if ((in ? wire.to() : wire.from()) == box.id())
+                    near.computeIfAbsent(in ? wire.from() : wire.to(), k -> new ArrayList<>()).add(wire);
+
+            // From top to bottom as on the overview.
+            var wires = near.entrySet().stream().sorted(Comparator.comparingDouble(e -> chart.boxY(data.graph().boxes().get(e.getKey()))))
+                    .flatMap(e -> e.getValue().stream()).toList();
+            int side = in ? 0 : 1, room = bottom() - HEAD, height = wires.size() * PITCH;
+            hidden[side] = Math.max(0, height - room);
+            scroll[side] = Mth.clamp(scroll[side], 0, hidden[side]);
+            tallest = Math.max(tallest, height);
+            var at = HEAD + Math.max(0, (room - height) / 2) - scroll[side];
+
+            for (var wire : wires) {
+                lanes.add(new Lane(wire, data.graph().boxes().get(in ? wire.from() : wire.to()), in, at + PITCH / 2));
+                at += PITCH;
+            }
+        }
+
+        var hub = Math.min(bottom() - HEAD, Math.max(tallest - PITCH + BOX_H, 104));
+        hubTop = (HEAD + bottom() - hub) / 2;
+        hubBottom = hubTop + hub;
+    }
+
+    private int bottom() {
+        return high - FOOT;
+    }
+
+    private int hubX() {
+        return (wide - hubW) / 2;
+    }
+
+    private int boxX(Lane lane) {
+        return lane.in ? PAD : wide - PAD - boxW;
+    }
+
+    private int laneX(Lane lane) {
+        return lane.in ? PAD + boxW : hubX() + hubW;
+    }
+
+    private int laneW() {
+        return hubX() - PAD - boxW;
+    }
+
+    private Component addText(boolean in) {
+        return WireLook.text(in ? "wire_from" : "wire_to");
+    }
+
+    private int addW(boolean in) {
+        return font.width(addText(in)) + 16;
+    }
+
+    private int addX(boolean in) {
+        return in ? PAD : wide - PAD - addW(false);
+    }
+
+    // ---- what is under the mouse
+
+    private double localX(double screenX) {
+        return (screenX - x) / zoom;
+    }
+
+    private double localY(double screenY) {
+        return (screenY - y) / zoom;
+    }
+
+    private double[] screen(double localX, double localY) {
+        return new double[] { x + localX * zoom, y + localY * zoom };
+    }
+
+    private boolean inRows(double localY) {
+        return localY >= HEAD && localY < bottom();
+    }
+
+    @Nullable
+    Box boxAt(double mouseX, double mouseY) {
+        double lx = localX(mouseX), ly = localY(mouseY);
+
+        if (lx >= hubX() && lx < hubX() + hubW && ly >= hubTop && ly < hubBottom)
+            return box;
+
+        return !inRows(ly) ? null : lanes.stream().filter(l -> lx >= boxX(l) && lx < boxX(l) + boxW && Math.abs(ly - l.middle) <= BOX_H / 2.0)
+                .map(Lane::other).findFirst().orElse(null);
+    }
+
+    @Nullable
+    Wire wireAt(double mouseX, double mouseY) {
+        double lx = localX(mouseX), ly = localY(mouseY);
+        return !inRows(ly) ? null : lanes.stream().filter(l -> lx >= laneX(l) && lx < laneX(l) + laneW() && Math.abs(ly - l.middle) < PITCH / 2.0)
+                .map(Lane::wire).findFirst().orElse(null);
+    }
+
+    /** Over "Wire from" (true) or "Wire to" (false), or neither. */
+    @Nullable
+    Boolean addAt(double mouseX, double mouseY) {
+        double lx = localX(mouseX), ly = localY(mouseY);
+
+        if (ly < high - 24 || ly >= high - 6)
+            return null;
+
+        for (var in : new boolean[] { true, false })
+            if (lx >= addX(in) && lx < addX(in) + addW(in))
+                return in;
+
+        return null;
+    }
+
+    /** The side whose scrollbar is here: 0 left, 1 right, -1 none. */
+    int barAt(double mouseX, double mouseY) {
+        double lx = localX(mouseX);
+        var side = lx < PAD ? 0 : lx >= wide - PAD ? 1 : -1;
+        return side >= 0 && hidden[side] > 0 && inRows(localY(mouseY)) ? side : -1;
+    }
+
+    void scrollTo(int side, double mouseY) {
+        double span = bottom() - HEAD - KitScrollbar.THUMB_H;
+        scroll[side] = (int) Math.round(hidden[side] * Mth.clamp((localY(mouseY) - HEAD - KitScrollbar.THUMB_H / 2.0) / span, 0, 1));
+        place();
+    }
+
+    void wheel(double mouseX, int steps) {
+        scroll[localX(mouseX) < wide / 2.0 ? 0 : 1] -= steps * PITCH;
+        place();
+    }
+
+    // ---- drawing
+
+    void render(GuiGraphics g, int mouseX, int mouseY, Set<Integer> selected, int selectedWire, @Nullable Box pulling) {
+        theme.drawInsetFrame(g, x, y, w, h, chart.ground());
+        g.pose().pushPose();
+        g.pose().translate(x, y, 0);
+        g.pose().scale((float) zoom, (float) zoom, 1);
+        heading(g, true);
+        heading(g, false);
+
+        for (var in : new boolean[] { true, false }) {
+            var hot = pulling == null && Boolean.valueOf(in).equals(addAt(mouseX, mouseY));
+            theme.drawButtonBg(g, addX(in), high - 24, addW(in), 18, true, hot);
+            g.drawString(font, addText(in), addX(in) + 8, theme.buttonTextY(high - 24, 18, true, hot), hot ? theme.btnHoverText : theme.btnText, false);
+        }
+
+        g.flush();
+        g.enableScissor(x, y + (int) (HEAD * zoom), x + w, y + (int) (bottom() * zoom));
+        var target = boxAt(mouseX, mouseY);
+        var hotWire = pulling == null ? wireAt(mouseX, mouseY) : null;
+
+        for (var lane : lanes) {
+            if (lane.middle < HEAD - PITCH || lane.middle > bottom() + PITCH)
+                continue;
+
+            lane(g, lane, lane.wire.id() == selectedWire, hotWire == lane.wire);
+            neighbour(g, lane, selected.contains(lane.other.id()), target != null && target.id() == lane.other.id(), pulling != null && target != pulling);
+        }
+
+        hub(g, selected.contains(box.id()), pulling != null && target == box && pulling != box);
+
+        for (var side = 0; side < 2; side++)
+            if (hidden[side] > 0) {
+                var track = bottom() - HEAD;
+                KitScrollbar.paint(g, theme, side == 0 ? 2 : wide - 2 - KitScrollbar.SMALL_W, HEAD, KitScrollbar.SMALL_W, track,
+                        HEAD + (track - KitScrollbar.THUMB_H) * scroll[side] / hidden[side], true, false);
+            }
+
+        WireChart.clearDepth(g);
+
+        if (pulling != null)
+            WireChart.stroke(g, new float[] { (float) pullX, (float) pullY, (float) localX(mouseX), (float) localY(mouseY) }, (float) (2 / zoom), WireChart.PULL);
+
+        g.flush();
+        g.disableScissor();
+        g.pose().popPose();
+    }
+
+    private double pullX, pullY;
+
+    void pullFrom(double mouseX, double mouseY) {
+        pullX = localX(mouseX);
+        pullY = localY(mouseY);
+    }
+
+    private void heading(GuiGraphics g, boolean in) {
+        var count = lanes.stream().filter(l -> l.in == in).count();
+        var text = WireLook.text(count == 0 ? in ? "in.none" : "out.none" : in ? "in" : "out", count);
+        g.drawString(font, text, in ? PAD : wide - PAD - font.width(text), 10, chart.quiet(), false);
+    }
+
+    private void lane(GuiGraphics g, Lane lane, boolean selected, boolean hot) {
+        var status = WireLook.status(data.status(), lane.wire);
+        var off = status == Status.OFF;
+        var color = off ? chart.quiet() : chart.color(lane.wire.kind());
+        int left = laneX(lane), width = laneW(), middle = lane.middle;
+
+        if (selected || hot)
+            g.fill(left, middle - 17, left + width, middle + 17, chart.faded(color, selected ? 0.24F : 0.12F));
+
+        var points = new float[] { left + 4, middle, left + width - 5, middle };
+
+        if (off || status == Status.UNLOADED)
+            WireChart.dashes(g, points, 1.6F, color);
+        else
+            WireChart.stroke(g, points, selected ? 2.6F : 1.6F, color);
+
+        WireChart.arrow(g, left + width - 4, middle, 1, color);
+
+        if (status == Status.MOVING) {
+            var at = left + 6 + (width - 16) * (Util.getMillis() % 1800 / 1800F);
+            WireChart.stroke(g, new float[] { at - 2, middle, at + 2, middle }, 4, 0xFFFFFFFF);
+        }
+
+        g.flush();
+        centred(g, WireLook.what(lane.wire).getString(), left, width, middle - 13, color);
+
+        if (WireLook.speaks(status))
+            centred(g, WireLook.text(status == Status.NOTHING_TO_MOVE ? "lane.idle" : "status." + WireLook.lower(status)).getString(), left, width, middle + 6, chart.color(status));
+    }
+
+    private void centred(GuiGraphics g, String text, int left, int width, int top, int color) {
+        var fits = chart.cut(text, width - 4);
+        g.drawString(font, fits, left + (width - font.width(fits)) / 2, top, color, false);
+    }
+
+    private void neighbour(GuiGraphics g, Lane lane, boolean selected, boolean hot, boolean target) {
+        var graph = data.graph();
+        int left = boxX(lane), top = lane.middle - BOX_H / 2, room = boxW - 30;
+        var edge = hot && target ? WireChart.PULL : selected ? theme.rowSelBorder : hot ? chart.quiet() : chart.faded(chart.quiet(), 0.6F);
+        g.fill(left, top, left + boxW, top + BOX_H, edge);
+        g.fill(left + 1, top + 1, left + boxW - 1, top + BOX_H - 1, selected ? theme.rowSelBg : hot ? theme.rowHoverBg : theme.rowBg);
+        var text = selected ? theme.rowSelText : theme.rowText;
+        chart.icon(g, WireLook.icon(graph, lane.other), left + 6, top + 8, text);
+        var name = WireLook.title(graph, lane.other).getString();
+        var gone = lane.other.nodes().stream().anyMatch(data.unloaded()::contains);
+
+        if (font.width(name) <= room || gone) {
+            var small = gone ? WireLook.text("unloaded") : WireLook.subtitle(graph, lane.other);
+            g.drawString(font, chart.cut(name, room), left + 27, top + 7, text, false);
+            g.drawString(font, chart.cut(small.getString(), room), left + 27, top + 18,
+                    selected ? theme.rowSelText : gone ? chart.rowColor(Status.UNLOADED) : theme.rowMuted, false);
+            return;
+        }
+
+        // A long name is worth more than the small line.
+        var first = font.plainSubstrByWidth(name, room);
+        var space = first.lastIndexOf(' ');
+        first = space > 0 ? first.substring(0, space) : first;
+        g.drawString(font, first, left + 27, top + 7, text, false);
+        g.drawString(font, chart.cut(name.substring(first.length()).strip(), room), left + 27, top + 18, text, false);
+    }
+
+    private void hub(GuiGraphics g, boolean selected, boolean target) {
+        var graph = data.graph();
+        int left = hubX(), middle = left + hubW / 2;
+        g.fill(left, hubTop, left + hubW, hubBottom, target ? WireChart.PULL : selected ? theme.rowSelBorder : chart.quiet());
+        g.fill(left + 2, hubTop + 2, left + hubW - 2, hubBottom - 2, theme.rowBg);
+        var gone = box.nodes().stream().filter(data.unloaded()::contains).count();
+        var name = lines(WireLook.title(graph, box), 3);
+        var small = lines(gone == 0 ? WireLook.subtitle(graph, box) : box.nodes().size() == 1 ? WireLook.text("unloaded")
+                : WireLook.text("unloaded.some", gone, box.nodes().size()), 2);
+        var at = (hubTop + hubBottom - 32 - 8 - 10 * name.size() - 4 - 10 * small.size()) / 2;
+        var icon = WireLook.icon(graph, box);
+        g.pose().pushPose();
+        g.pose().translate(middle - 16, at, 0);
+        g.pose().scale(2, 2, 1);
+        chart.icon(g, icon, 0, 0, theme.rowText);
+        g.pose().popPose();
+        at += 40;
+
+        for (var line : name) {
+            g.drawString(font, line, middle - font.width(line) / 2, at, theme.rowText, false);
+            at += 10;
+        }
+
+        at += 4;
+
+        for (var line : small) {
+            g.drawString(font, line, middle - font.width(line) / 2, at, gone > 0 ? chart.rowColor(Status.UNLOADED) : theme.rowMuted, false);
+            at += 10;
+        }
+    }
+
+    private List<FormattedCharSequence> lines(Component text, int most) {
+        var lines = font.split(text, hubW - 10);
+        return lines.subList(0, Math.min(most, lines.size()));
+    }
+
+    // ---- for the check
+
+    double[] hubAt() {
+        return screen(hubX() + hubW / 2.0, (hubTop + hubBottom) / 2.0);
+    }
+
+    double[] addPlace(boolean in) {
+        return screen(addX(in) + 10, high - 15);
+    }
+
+    double @Nullable [] laneAt(int wire) {
+        return lanes.stream().filter(l -> l.wire.id() == wire && inRows(l.middle)).findFirst().map(l -> screen(laneX(l) + laneW() / 2.0, l.middle)).orElse(null);
+    }
+
+    double @Nullable [] boxOf(int wire) {
+        return lanes.stream().filter(l -> l.wire.id() == wire && inRows(l.middle)).findFirst().map(l -> screen(boxX(l) + boxW / 2.0, l.middle)).orElse(null);
+    }
+
+    int laneRoom() {
+        return laneW();
+    }
+}

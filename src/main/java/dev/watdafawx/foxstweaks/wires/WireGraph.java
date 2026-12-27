@@ -17,6 +17,8 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 public final class WireGraph {
     public static final int MAX_NODES = 1000, MAX_WIRES = 1000, NAME_LENGTH = 32;
     private static final int COLUMNS = 5, CELL_W = 180, CELL_H = 64;
+    /** The x and y of a box without a place of its own. */
+    public static final int NOWHERE = 16;
 
     public static final Codec<WireGraph> CODEC = RecordCodecBuilder.create(i -> i.group(
             NodeRef.CODEC.listOf().fieldOf("nodes").forGetter(g -> List.copyOf(g.nodes.values())),
@@ -39,6 +41,12 @@ public final class WireGraph {
         boxes.forEach(b -> this.boxes.put(b.id(), b));
         wires.forEach(w -> this.wires.put(w.id(), w));
         this.nextId = nextId;
+    }
+
+    /** False for a box that still lies where {@link #addNode} or {@link #ungroup} left it: the chart finds those a place itself. */
+    public static boolean placedByHand(Box box) {
+        int x = box.x() - NOWHERE, y = box.y() - NOWHERE;
+        return x < 0 || y < 0 || x % CELL_W != 0 || y % CELL_H != 0 || x / CELL_W >= COLUMNS;
     }
 
     public Map<UUID, NodeRef> nodes() {
@@ -70,7 +78,7 @@ public final class WireGraph {
 
             var slot = boxes.size();
             var id = nextId++;
-            boxes.put(id, new Box(id, "", List.of(node.id()), 16 + slot % COLUMNS * CELL_W, 16 + slot / COLUMNS * CELL_H, ""));
+            boxes.put(id, new Box(id, "", List.of(node.id()), NOWHERE + slot % COLUMNS * CELL_W, NOWHERE + slot / COLUMNS * CELL_H, ""));
         }
 
         nodes.put(node.id(), node);
@@ -185,10 +193,11 @@ public final class WireGraph {
             return;
 
         var parts = new ArrayList<Integer>();
-        var row = 0;
 
         for (var node : group.nodes()) {
-            var part = new Box(nextId++, "", List.of(node), group.x(), group.y() + row++ * CELL_H, "");
+            // The first one takes the group's place; the others have none yet.
+            var first = parts.isEmpty();
+            var part = new Box(nextId++, "", List.of(node), first ? group.x() : NOWHERE, first ? group.y() : NOWHERE, "");
             boxes.put(part.id(), part);
             parts.add(part.id());
         }

@@ -3,6 +3,7 @@ package dev.watdafawx.foxstweaks.client.dev;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 
@@ -21,6 +22,9 @@ import dev.watdafawx.foxstweaks.wires.Wire;
 import dev.watdafawx.foxstweaks.wires.WireGraph;
 import dev.watdafawx.foxstweaks.wires.WireNetwork;
 import dev.watdafawx.foxstweaks.wires.WireStore;
+import dev.watdafawx.foxstweaks.wires.node.WireNodeEntity;
+import dev.watdafawx.foxstweaks.wires.node.WireNodePlacement;
+import dev.watdafawx.foxstweaks.wires.node.WireNodes;
 import io.github.watdafawx.foxui.GuiKitTheme;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
@@ -32,6 +36,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Container;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -39,6 +44,8 @@ import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
@@ -46,8 +53,9 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
- * Dev-only check of the wiring chart; {@code build.bat runWiresShot} (game dir {@code run-wires-gui/}). Seeds the server's
- * store with a base, then works the chart with real mouse and key events and compares with what the server saved. Writes
+ * Dev-only check of the wiring chart; {@code build.bat runWiresShot} (game dir {@code run-wires-gui/}). Builds a base
+ * of real blocks and nodes, then works the chart with real mouse and key events and compares with what the server saved; the
+ * statuses are the engine's own. Last it places two nodes by hand, wires them in the chart and watches items arrive. Writes
  * {@code foxstweaks-wires-shot-check.txt} and quits. Needs no other mod; with AE2 it also shows that mod's skin.
  */
 public final class WiresShot {
@@ -58,7 +66,9 @@ public final class WiresShot {
     private static boolean requested, finished;
     private static int next, wait = 60, failures;
     private static double[] seen;
-    private static int mob, crop, store, furnaces, crusherA, crusherB, east;
+    private static int mob, crop, store, furnaces, crusherA, crusherB, east, face, sorter;
+    private static UUID faceNode;
+    private static BlockPos base, from, to;
 
     private interface Action {
         void run(Minecraft mc) throws Exception;
@@ -89,6 +99,7 @@ public final class WiresShot {
         if (!requested && mc.getOverlay() == null && (mc.screen instanceof TitleScreen || mc.screen instanceof AccessibilityOnboardingScreen)) {
             requested = true;
             mc.options.getSoundSourceOptionInstance(net.minecraft.sounds.SoundSource.MASTER).set(0.0);
+            mc.getWindow().setWindowed(1920, 1080);
             scale(mc, 3);
             var rules = new GameRules();
             rules.getRule(GameRules.RULE_DOMOBSPAWNING).set(false, null);
@@ -122,17 +133,38 @@ public final class WiresShot {
     // ---- the script
 
     private static void script() {
-        step(20, mc -> server(mc, WiresShot::seed));
+        step(40, mc -> server(mc, WiresShot::seed));
         step(20, mc -> PacketDistributor.sendToServer(new WireNetwork.Request(true)));
         step(5, mc -> {
             check("the snapshot opens the chart", mc.screen instanceof WiresScreen, String.valueOf(mc.screen));
-            GuiKitTheme.Mode mode = GuiKitTheme.Mode.DARK;
-            FoxKit.PREFS.saveThemeMode(mode);
+            FoxKit.PREFS.saveThemeMode(GuiKitTheme.Mode.DARK);
             FoxKit.PREFS.saveGlass(false);
             mc.resizeDisplay();
             away(mc);
         });
+
+        // ---- the overview
         shot("a1-overview", true);
+        step(1, mc -> {
+            check("the client has its own copy of the graph", screen(mc).devData().graph() != WireStore.get(mc.getSingleplayerServer()).graph(mc.player.getUUID()), "same object");
+            double a = screen(mc).devPlace(mob)[0], b = screen(mc).devPlace(store)[0], c = screen(mc).devPlace(furnaces)[0];
+            check("boxes lie in columns by flow", a < b && b < c && screen(mc).devPlace(crop)[0] == a && screen(mc).devPlace(crusherB)[0] == c && screen(mc).devPlace(east)[0] == c, a + " " + b + " " + c);
+            check("wires that run back are not drawn", screen(mc).devLine(store, furnaces) != null && screen(mc).devLine(furnaces, store) == null, "drawn");
+            check("a full target and an unloaded one need attention", screen(mc).devTroubles() == 2, statuses(mc));
+            tidyLook(mc, "overview");
+        });
+        step(3, mc -> click(mc, centre(widget(mc, "foxstweaks.wires.gui.show_all"))));
+        step(2, mc -> {
+            check("Show every wire draws them", screen(mc).devLine(furnaces, store) != null, "not drawn");
+            away(mc);
+        });
+        shot("a2-every-wire", true);
+        step(3, mc -> click(mc, centre(widget(mc, "foxstweaks.wires.gui.show_all"))));
+        step(2, mc -> {
+            check("and hides them again", screen(mc).devLine(furnaces, store) == null, "drawn");
+            at(mc, screen(mc).devBox(store, false));
+        });
+        shot("a3-pointing-at-a-box", false);
 
         // ---- a wire by dragging from port to box
         step(3, mc -> {
@@ -148,7 +180,11 @@ public final class WiresShot {
             away(mc);
         });
         saved("dragging port to box makes a wire on the server", g -> wire(g, mob, crusherA, Kind.ITEM) != null);
-        step(2, mc -> check("the new wire is selected", wireOf(mc, mob, crusherA) != null && screen(mc).devWire() == wireOf(mc, mob, crusherA).id(), "" + screen(mc).devWire()));
+        step(2, mc -> {
+            check("the new wire is selected", wireOf(mc, mob, crusherA) != null && screen(mc).devWire() == wireOf(mc, mob, crusherA).id(), "" + screen(mc).devWire());
+            check("the overview stays, for the next wire", screen(mc).devFocus() < 0, "" + screen(mc).devFocus());
+            tidyLook(mc, "a wire past a column");
+        });
         shot("b2-new-wire", true);
 
         // ---- its filter: from the inventory and typed
@@ -176,21 +212,39 @@ public final class WiresShot {
         shot("b4-filter-typo", true);
         step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
         step(2, mc -> {
-            check("Escape in a field only leaves the field", mc.screen instanceof WiresScreen, String.valueOf(mc.screen));
+            check("Escape in a field only leaves the field", mc.screen instanceof WiresScreen && screen(mc).devWire() >= 0, String.valueOf(mc.screen));
             click(mc, centre(screen(mc).devField("keep")));
         });
         step(2, mc -> type(mc, "2x56"));
-        step(12, mc -> click(mc, screen(mc).devLabel(wireOf(mc, store, furnaces).id())));
+        step(12, mc -> click(mc, centre(starting(mc, "\u2190"))));
         saved("leaving the keep field saves it, digits only", g -> wire(g, mob, crusherA, Kind.ITEM).keep() == 256);
-
-        // ---- a wire that is stuck, its sides
         step(2, mc -> {
-            check("clicking a wire selects it", screen(mc).devWire() == wireOf(mc, store, furnaces).id(), "" + screen(mc).devWire());
+            check("the wire panel leads back to its box", screen(mc).devFocus() == mob && screen(mc).devWire() < 0, screen(mc).devFocus() + ", " + screen(mc).devWire());
+            key(mc, GLFW.GLFW_KEY_ESCAPE);
+        });
+        step(2, mc -> check("Escape goes from a box to the overview", mc.screen instanceof WiresScreen && screen(mc).devFocus() < 0, String.valueOf(mc.screen)));
+
+        // ---- one box up close
+        step(3, mc -> click(mc, screen(mc).devBox(store, false)));
+        step(3, mc -> {
+            check("clicking a box shows it up close", screen(mc).devFocus() == store && screen(mc).devSelected().equals(Set.of(store)), "" + screen(mc).devFocus());
+            var graph = screen(mc).devData().graph();
+            var wrong = graph.wires().values().stream().filter(w -> w.from() == store || w.to() == store).filter(w -> {
+                var lane = screen(mc).devLane(w.id());
+                return lane == null || lane[0] < screen(mc).devHub()[0] != (w.to() == store) || Math.abs(lane[1] - screen(mc).devNeighbour(w.id())[1]) > 0.5;
+            }).toList();
+            check("every wire has a straight lane, left what comes in, right what goes out", wrong.isEmpty(), wrong.toString());
             away(mc);
         });
-        shot("c1-full-wire", true);
+        shot("c1-box-up-close", true);
+        step(4, mc -> click(mc, screen(mc).devLane(wireOf(mc, store, furnaces).id())));
+        step(2, mc -> {
+            check("clicking a lane edits that wire", screen(mc).devWire() == wireOf(mc, store, furnaces).id() && screen(mc).devFocus() == store, "" + screen(mc).devWire());
+            away(mc);
+        });
+        shot("c2-full-wire", true);
         step(4, mc -> click(mc, centre(screen(mc).devFromSide())));
-        shot("c2-side-list", false);
+        shot("c3-side-list", false);
         step(4, mc -> {
             var list = FoxKit.POPOVERS.open(mc.screen);
             check("the side button opens a list", list != null, "none");
@@ -198,61 +252,142 @@ public final class WiresShot {
         });
         step(10, mc -> away(mc));
         saved("a side is saved", g -> wire(g, store, furnaces, Kind.ITEM).fromSide().equals(java.util.Optional.of(Direction.DOWN)));
-
         step(12, mc -> click(mc, plus(centre(widget(mc, "foxstweaks.wires.gui.enabled")), -6, 0)));
         saved("a wire is switched off", g -> !wire(g, store, furnaces, Kind.ITEM).enabled());
         step(4, mc -> away(mc));
         shot("c4-switched-off", true);
-        step(12, mc -> click(mc, plus(centre(widget(mc, "foxstweaks.wires.gui.enabled")), -6, 0)));
+        step(25, mc -> click(mc, plus(centre(widget(mc, "foxstweaks.wires.gui.enabled")), -6, 0)));
         saved("and on again", g -> wire(g, store, furnaces, Kind.ITEM).enabled());
+        step(3, mc -> click(mc, screen(mc).devNeighbour(wireOf(mc, store, furnaces).id())));
+        step(2, mc -> {
+            check("clicking a neighbour goes to that box", screen(mc).devFocus() == furnaces && screen(mc).devWire() < 0, "" + screen(mc).devFocus());
+            click(mc, plus(screen(mc).devHub(), 0, 31 - screen(mc).devHub()[1]));
+        });
+        step(2, mc -> {
+            check("clicking empty space goes back to the overview", screen(mc).devFocus() < 0, "" + screen(mc).devFocus());
+            click(mc, screen(mc).devLine(store, furnaces));
+        });
+        step(2, mc -> {
+            check("clicking a line opens its wire up close", screen(mc).devFocus() == store && screen(mc).devWire() == wireOf(mc, store, furnaces).id(), screen(mc).devFocus() + ", " + screen(mc).devWire());
+            click(mc, centre(widget(mc, "foxstweaks.wires.gui.back")));
+        });
+        step(2, mc -> {
+            check("so does the Overview button", screen(mc).devFocus() < 0 && screen(mc).devSelected().isEmpty(), "" + screen(mc).devFocus());
+            at(mc, screen(mc).devTrouble(0));
+        });
+        step(2, mc -> check("pointing at a problem lights its wire", screen(mc).devHot() >= 0, "" + screen(mc).devHot()));
+        shot("c5-problem-hover", false);
+        step(2, mc -> {
+            var hot = screen(mc).devHot();
+            click(mc, screen(mc).devTrouble(0));
+            check("clicking a problem opens its wire", hot >= 0 && screen(mc).devWire() == hot && screen(mc).devFocus() >= 0, hot + ", " + screen(mc).devWire());
+        });
 
-        // ---- routes
-        step(4, mc -> at(mc, screen(mc).devRoute(0)));
-        step(1, mc -> check("pointing at a route lights its wire", screen(mc).devHot() == first(mc).id(), "" + screen(mc).devHot()));
-        shot("c3-route-hover", false);
-        step(4, mc -> click(mc, screen(mc).devRoute(0)));
-        step(1, mc -> check("clicking a route selects it", screen(mc).devWire() == first(mc).id(), "" + screen(mc).devWire()));
-
-        // ---- moving a box
+        // ---- wiring from up close
+        step(2, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
+        step(2, mc -> click(mc, screen(mc).devBox(crop, false)));
+        step(2, mc -> click(mc, screen(mc).devAdd(false)));
+        step(2, mc -> {
+            check("Wire to asks for the other box", screen(mc).devPicking(), "no");
+            at(mc, screen(mc).devBox(furnaces, false));
+        });
+        shot("c6-choosing-a-target", true);
+        step(2, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
+        step(2, mc -> {
+            check("Escape there goes back to the box", !screen(mc).devPicking() && screen(mc).devFocus() == crop, "" + screen(mc).devFocus());
+            click(mc, screen(mc).devAdd(true));
+        });
+        step(12, mc -> click(mc, screen(mc).devBox(mob, false)));
+        saved("Wire from makes a wire into the box", g -> wire(g, mob, crop, Kind.ITEM) != null);
+        step(2, mc -> {
+            check("and shows it up close", screen(mc).devFocus() == crop && screen(mc).devWire() == wireOf(mc, mob, crop).id(), "" + screen(mc).devFocus());
+            key(mc, GLFW.GLFW_KEY_DELETE);
+        });
         step(3, mc -> {
+            at(mc, screen(mc).devHub());
+            press(mc, 0, true);
+        });
+        step(3, mc -> at(mc, screen(mc).devNeighbour(wireOf(mc, crop, store).id())));
+        shot("c7-pulling-up-close", false);
+        step(12, mc -> press(mc, 0, false));
+        saved("Delete removed the wire; a box dragged onto its neighbour adds the next kind",
+                g -> wire(g, mob, crop, Kind.ITEM) == null && wire(g, crop, store, Kind.FLUID) != null);
+        step(12, mc -> key(mc, GLFW.GLFW_KEY_DELETE));
+        saved("Delete takes it away again", g -> wire(g, crop, store, Kind.FLUID) == null && wire(g, crop, store, Kind.ITEM) != null);
+        step(3, mc -> {
+            WiresScreen.devShift = true;
+            click(mc, screen(mc).devNeighbour(wireOf(mc, crop, store).id()));
+            WiresScreen.devShift = false;
+        });
+        step(2, mc -> {
+            check("Shift+click up close picks a neighbour too", screen(mc).devSelected().equals(Set.of(crop, store)), "" + screen(mc).devSelected());
+            key(mc, GLFW.GLFW_KEY_ESCAPE);
+        });
+
+        // ---- boxes the player moves stay there
+        step(3, mc -> {
+            seen = screen(mc).devPlace(mob);
             at(mc, screen(mc).devBox(crop, false));
             press(mc, 0, true);
         });
         step(3, mc -> at(mc, near(mc, crop, 5, 20)));
+        step(1, mc -> press(mc, 0, false));
         step(12, mc -> {
-            at(mc, near(mc, crop, 0, 45));
+            check("moving a box does not open it", screen(mc).devFocus() < 0, "" + screen(mc).devFocus());
+            check("problems do not blink after a change", screen(mc).devTroubles() == 2, statuses(mc));
+        });
+        saved("a dragged box is saved, the others are not", g -> g.boxes().values().stream().filter(WireGraph::placedByHand).map(Box::id).toList().equals(List.of(crop)));
+        step(1, mc -> {
+            placed = screen(mc).devPlace(crop);
+            check("the others stay", screen(mc).devPlace(mob)[0] == seen[0] && screen(mc).devPlace(mob)[1] == seen[1], "moved");
+            key(mc, GLFW.GLFW_KEY_ESCAPE);
+        });
+        step(20, mc -> {
+            check("Escape on the overview closes the chart", mc.screen == null, String.valueOf(mc.screen));
+            server(mc, WiresShot::newcomer);
+        });
+        step(15, mc -> PacketDistributor.sendToServer(new WireNetwork.Request(true)));
+        step(1, mc -> {
+            check("a new box and a new visit leave it there", same(screen(mc).devPlace(crop), placed), screen(mc).devPlace(crop)[0] + ", " + screen(mc).devPlace(crop)[1]);
+            tidyLook(mc, "a moved box and a new one");
+            away(mc);
+        });
+        shot("d1-moved-box", true);
+        step(12, mc -> click(mc, centre(widget(mc, "foxstweaks.wires.gui.tidy"))));
+        saved("Tidy arranges every box", g -> g.boxes().values().stream().noneMatch(WireGraph::placedByHand));
+        step(2, mc -> {
+            check("also the one that was moved", !same(screen(mc).devPlace(crop), placed), "still there");
+            tidyLook(mc, "after Tidy");
+            away(mc);
+        });
+        shot("d2-tidied", true);
+        step(12, mc -> click(mc, centre(widget(mc, "foxstweaks.wires.gui.untidy"))));
+        saved("Undo tidy puts it back", g -> g.boxes().get(crop).x() == (int) placed[0] && g.boxes().get(crop).y() == (int) placed[1]);
+        step(12, mc -> click(mc, centre(widget(mc, "foxstweaks.wires.gui.tidy"))));
+
+        // ---- the rectangle, Shift+click, then group
+        step(3, mc -> {
+            at(mc, near(mc, crusherA, 82, -24));
+            press(mc, 0, true);
+        });
+        step(4, mc -> at(mc, near(mc, crusherA, 20, 5)));
+        shot("d3-rectangle", false);
+        step(3, mc -> {
+            at(mc, near(mc, crusherA, 20, 5));
             press(mc, 0, false);
         });
-        saved("a dragged box is moved once let go", g -> g.boxes().get(crop).y() > 100 && g.boxes().get(crop).x() == 0);
-        shot("d1-lone-box", true);
-
-        // ---- shift click, then the rectangle, then group
-        step(3, mc -> click(mc, screen(mc).devBox(crusherA, false)));
+        step(2, mc -> check("a rectangle selects what it touches", screen(mc).devSelected().equals(Set.of(crusherA)) && screen(mc).devFocus() < 0, "" + screen(mc).devSelected()));
         step(3, mc -> {
             WiresScreen.devShift = true;
             click(mc, screen(mc).devBox(crusherB, false));
             WiresScreen.devShift = false;
-        });
-        step(2, mc -> check("Shift+click adds a box", screen(mc).devSelected().equals(java.util.Set.of(crusherA, crusherB)), "" + screen(mc).devSelected()));
-        // From above East storage, clear of every wire: pressed on a wire it would select that instead.
-        step(3, mc -> {
-            at(mc, near(mc, crusherB, -120, 40));
-            press(mc, 0, true);
-        });
-        step(2, mc -> check("pressing on empty space selects nothing", screen(mc).devSelected().isEmpty() && screen(mc).devWire() < 0, "" + screen(mc).devSelected()));
-        step(4, mc -> at(mc, near(mc, crusherA, 10, 0)));
-        shot("d2-rectangle", false);
-        step(3, mc -> {
-            at(mc, near(mc, crusherA, 10, 0));
-            press(mc, 0, false);
             away(mc);
         });
-        step(2, mc -> check("a rectangle selects what it touches", screen(mc).devSelected().equals(java.util.Set.of(crusherA, crusherB)), "" + screen(mc).devSelected()));
-        shot("d3-two-picked", true);
+        step(2, mc -> check("Shift+click adds a box", screen(mc).devSelected().equals(Set.of(crusherA, crusherB)), "" + screen(mc).devSelected()));
+        shot("d4-two-picked", true);
         step(12, mc -> key(mc, GLFW.GLFW_KEY_G));
         saved("G groups them and keeps one wire each way", g -> g.boxes().values().stream().filter(b -> b.nodes().size() == 2 && b.id() > east)
                 .anyMatch(b -> wire(g, store, b.id(), Kind.ITEM) != null && wire(g, b.id(), store, Kind.ITEM) != null));
-        shot("d4-grouped", true);
 
         // ---- rename
         step(2, mc -> click(mc, centre(screen(mc).devField("name"))));
@@ -265,30 +400,36 @@ public final class WiresShot {
         step(12, mc -> key(mc, GLFW.GLFW_KEY_ENTER));
         saved("a group is renamed, letters that are keys included", g -> g.boxes().values().stream().anyMatch(b -> b.name().equals("Grinders g")));
         step(3, mc -> away(mc));
-        shot("d5-renamed", true);
+        shot("d5-grouped-and-renamed", true);
 
         // ---- groups of different blocks, AE2 interface
         step(5, mc -> click(mc, screen(mc).devBox(store, false)));
-        step(2, mc -> away(mc));
+        step(12, mc -> click(mc, centre(widget(mc, "block.minecraft.shulker_box"))));
+        saved("a mixed group takes the chosen icon", g -> g.boxes().get(store).icon().equals("minecraft:shulker_box"));
+        step(3, mc -> away(mc));
         shot("e1-mixed-group", true);
-        step(12, mc -> click(mc, centre(widget(mc, "block.minecraft.ender_chest"))));
-        saved("a mixed group takes the chosen icon", g -> g.boxes().get(store).icon().equals("minecraft:ender_chest"));
-        step(5, mc -> click(mc, screen(mc).devBox(east, false)));
-        step(2, mc -> away(mc));
-        shot("e2-interface", true);
-        step(12, mc -> click(mc, centre(widget(mc, "foxstweaks.wires.gui.storage"))));
-        saved("the storage network switch is saved", g -> g.nodes().get(g.boxes().get(east).nodes().getFirst()).storageNetwork());
+        step(2, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
 
-        // ---- delete a wire, undo a group
-        step(3, mc -> click(mc, screen(mc).devRoute(0)));
-        step(3, mc -> click(mc, screen(mc).devLabel(wireOf(mc, store, furnaces).id())));
-        step(12, mc -> key(mc, GLFW.GLFW_KEY_DELETE));
-        saved("Delete removes the wire", g -> wire(g, store, furnaces, Kind.ITEM) == null);
+        if (net.neoforged.fml.ModList.get().isLoaded("ae2")) {
+            step(5, mc -> click(mc, screen(mc).devBox(face, false)));
+            step(2, mc -> away(mc));
+            shot("e2-interface", true);
+            step(45, mc -> click(mc, plus(corner(widget(mc, "foxstweaks.wires.gui.storage")), 0, -3)));
+            saved("the storage network switch stays off, the node does not undo it", g -> !g.nodes().get(faceNode).storageNetwork());
+            step(2, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
+        }
+
+        // ---- undo a group
         step(3, mc -> click(mc, screen(mc).devBox(furnaces, false)));
         step(12, mc -> click(mc, centre(widget(mc, "foxstweaks.wires.gui.ungroup"))));
         saved("Ungroup gives every node its own box", g -> !g.boxes().containsKey(furnaces) && g.boxes().values().stream().filter(b -> b.nodes().size() == 1).count() >= 5);
+        step(3, mc -> {
+            check("and shows the overview", screen(mc).devFocus() < 0, "" + screen(mc).devFocus());
+            tidyLook(mc, "after ungrouping");
+            click(mc, centre(widget(mc, "foxstweaks.wires.gui.fit")));
+        });
 
-        // ---- the view, the other themes and sizes
+        // ---- the view
         step(3, mc -> {
             seen = screen(mc).devBox(mob, false);
             at(mc, seen);
@@ -302,54 +443,145 @@ public final class WiresShot {
             var now = screen(mc).devBox(mob, false);
             check("the right button moves the view", Math.abs(now[0] - seen[0] - 40) < 1 && Math.abs(now[1] - seen[1] - 30) < 1, now[0] - seen[0] + ", " + (now[1] - seen[1]));
         });
-        step(4, mc -> click(mc, centre(widget(mc, "foxstweaks.wires.gui.fit"))));
-        step(2, mc -> away(mc));
-        shot("f1-fit-after-ungroup", true);
         step(3, mc -> {
             at(mc, new double[] { 200, 150 });
             scroll(mc, 1);
             scroll(mc, 1);
         });
-        shot("f2-zoomed-in", true);
-        step(3, mc -> click(mc, centre(widget(mc, "foxstweaks.wires.gui.fit"))));
-        step(3, mc -> click(mc, screen(mc).devRoute(0)));
-        step(4, mc -> {
-            FoxKit.PREFS.saveThemeMode(GuiKitTheme.Mode.LIGHT);
-            mc.resizeDisplay();
-            away(mc);
-        });
-        shot("g1-light", true);
-        step(4, mc -> {
-            FoxKit.PREFS.saveThemeMode(GuiKitTheme.Mode.DARK);
-            FoxKit.PREFS.saveGlass(true);
-            mc.resizeDisplay();
-        });
-        shot("g2-glass", true);
-        step(5, mc -> {
-            FoxKit.PREFS.saveGlass(false);
-            scale(mc, 4);
-            away(mc);
-        });
-        shot("h1-scale-4", true);
-        step(5, mc -> {
-            scale(mc, 2);
-            away(mc);
-        });
-        shot("h2-scale-2", true);
+        shot("f1-zoomed-in", true);
+
+        // ---- a long chain with a loop, and a box with many wires
+        step(5, mc -> server(mc, WiresShot::more));
+        step(25, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
+        step(10, mc -> PacketDistributor.sendToServer(new WireNetwork.Request(true)));
         step(3, mc -> {
+            click(mc, centre(widget(mc, "foxstweaks.wires.gui.fit")));
+            away(mc);
+        });
+        step(2, mc -> tidyLook(mc, "a chain of six with a loop, and a box that feeds fourteen"));
+        shot("f2-big-base", true);
+        step(3, mc -> click(mc, screen(mc).devBox(sorter, false)));
+        step(3, mc -> {
+            var last = screen(mc).devData().graph().wires().values().stream().filter(w -> w.from() == sorter).toList().getLast().id();
+            check("many wires do not all fit", screen(mc).devLane(last) == null, "all shown");
+            at(mc, plus(screen(mc).devHub(), 90, 0));
+            for (var i = 0; i < 20; i++)
+                scroll(mc, -1);
+            seen = new double[] { last };
+        });
+        step(2, mc -> check("the wheel reaches the last one", screen(mc).devLane((int) seen[0]) != null, "not shown"));
+        shot("f3-many-wires", true);
+
+        // ---- every size and theme
+        step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
+        step(5, mc -> server(mc, WiresShot::fewer));
+        step(25, mc -> {
+        });
+
+        for (var scale : new int[] { 4, 3, 2 })
+            for (var look : List.of("dark", "light", "glass")) {
+                step(3, mc -> {
+                    FoxKit.PREFS.saveThemeMode(look.equals("light") ? GuiKitTheme.Mode.LIGHT : GuiKitTheme.Mode.DARK);
+                    FoxKit.PREFS.saveGlass(look.equals("glass"));
+                    scale(mc, scale);
+                    away(mc);
+                });
+                step(2, mc -> tidyLook(mc, "scale " + scale));
+                shot("g-scale" + scale + "-" + look + "-1-overview", true);
+                step(2, mc -> click(mc, screen(mc).devBox(store, false)));
+                step(2, mc -> away(mc));
+                shot("g-scale" + scale + "-" + look + "-2-box", true);
+                step(2, mc -> {
+                    var lane = screen(mc).devData().graph().wires().values().stream().filter(w -> w.from() == store && !w.filter().isEmpty() && screen(mc).devLane(w.id()) != null).findFirst().orElseThrow();
+                    click(mc, screen(mc).devLane(lane.id()));
+                });
+                step(2, mc -> away(mc));
+                shot("g-scale" + scale + "-" + look + "-3-wire", true);
+                step(2, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
+            }
+
+        step(5, mc -> {
+            FoxKit.PREFS.saveThemeMode(GuiKitTheme.Mode.DARK);
+            FoxKit.PREFS.saveGlass(false);
             scale(mc, 3);
-            click(mc, screen(mc).devBox(crop, false));
         });
+
+        // ---- the whole way: nodes put on blocks by hand, a wire from the chart, items that move
+        step(10, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
+        step(30, mc -> server(mc, WiresShot::twoBarrels));
+        step(5, mc -> look(mc, from));
+        step(10, mc -> use(mc));
+        step(5, mc -> look(mc, to));
+        step(10, mc -> use(mc));
+        step(1, mc -> server(mc, (graph, player) -> check("the node item puts nodes on both barrels",
+                graph.nodes().values().stream().map(NodeRef::pos).collect(java.util.stream.Collectors.toSet()).equals(Set.of(from, to)), graph.nodes().values().toString())));
+        step(10, mc -> look(mc, from.offset(2, 0, 0)));
+        step(1, mc -> check("shaders are on, if Iris is there", shaders(), "off"));
+        shot("h1-node-frames", false);
+        step(3, mc -> mc.player.getInventory().selected = 1);
+        step(10, mc -> use(mc));
+        step(5, mc -> {
+            check("the wire tool opens the chart", mc.screen instanceof WiresScreen, String.valueOf(mc.screen));
+            mob = boxAt(mc, from);
+            store = boxAt(mc, to);
+            at(mc, screen(mc).devBox(mob, true));
+            press(mc, 0, true);
+        });
+        step(2, mc -> at(mc, screen(mc).devBox(store, false)));
+        step(45, mc -> press(mc, 0, false));
+        step(3, mc -> server(mc, (graph, player) -> {
+            int left = count(player, from), arrived = count(player, to);
+            check("a wire made in the chart moves items, none lost", arrived > 0 && left > 0 && left + arrived == 27 * 64, left + " + " + arrived);
+        }));
+        step(3, mc -> {
+            check("the chart says so", screen(mc).devData().status().get(wireOf(mc, mob, store).id()) == Status.MOVING, statuses(mc));
+            click(mc, screen(mc).devBox(mob, false));
+        });
+        step(3, mc -> away(mc));
+        shot("h2-moving", true);
         step(3, mc -> click(mc, centre(widget(mc, "foxstweaks.wires.gui.show"))));
-        step(2, mc -> {
-            check("Show closes the chart", mc.screen == null, String.valueOf(mc.screen));
-            server(mc, (graph, player) -> List.copyOf(graph.nodes().keySet()).forEach(graph::removeNode));
+        step(8, mc -> {
+            check("Show closes the chart and marks the block", mc.screen == null && dev.watdafawx.foxstweaks.client.wires.WireHighlight.isHighlighted(mc.level.dimension().location(), from), String.valueOf(mc.screen));
+            look(mc, from.offset(2, 0, 0));
         });
-        step(20, mc -> PacketDistributor.sendToServer(new WireNetwork.Request(true)));
+        shot("h3-show-in-world", false);
+
+        // ---- nothing left
+        step(25, mc -> server(mc, (graph, player) -> clear(player)));
+        step(10, mc -> PacketDistributor.sendToServer(new WireNetwork.Request(true)));
         step(3, mc -> away(mc));
         shot("i1-empty", true);
         step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
-        step(1, mc -> check("Escape closes the chart", mc.screen == null, String.valueOf(mc.screen)));
+        step(1, mc -> check("Escape closes the empty chart", mc.screen == null, String.valueOf(mc.screen)));
+    }
+
+    private static double[] placed;
+
+    private static boolean same(double[] a, double[] b) {
+        return Math.abs(a[0] - b[0]) < 1.01 && Math.abs(a[1] - b[1]) < 1.01;
+    }
+
+    /** No box on another, no line under a box. */
+    private static void tidyLook(Minecraft mc, String where) {
+        var mess = screen(mc).devMess();
+        check(where + ": no box covers a box or a wire", mess.isEmpty(), mess.toString());
+    }
+
+    private static String statuses(Minecraft mc) {
+        return screen(mc).devData().status() + " of " + screen(mc).devData().graph().wires().values();
+    }
+
+    private static int boxAt(Minecraft mc, BlockPos pos) {
+        var graph = screen(mc).devData().graph();
+        return graph.boxOf(graph.nodes().values().stream().filter(n -> n.pos().equals(pos)).findFirst().orElseThrow().id()).id();
+    }
+
+    private static boolean shaders() throws Exception {
+        if (!net.neoforged.fml.ModList.get().isLoaded("iris"))
+            return true;
+
+        var api = Class.forName("net.irisshaders.iris.api.v0.IrisApi");
+        return (boolean) api.getMethod("isShaderPackInUse").invoke(api.getMethod("getInstance").invoke(null));
     }
 
     /** A picture, and with it that nothing overlaps or leaves the screen. */
@@ -371,14 +603,37 @@ public final class WiresShot {
     // ---- the base
 
     private static void seed(WireGraph graph, ServerPlayer player) {
-        var at = player.blockPosition();
-        mob = box(graph, "Mob farms", 0, 0, at, "minecraft:hopper", "minecraft:hopper", "minecraft:hopper");
-        crop = box(graph, "", 0, 70, at.offset(4, 0, 9), "minecraft:composter");
-        store = box(graph, "Storage", 210, 60, at.offset(1, 0, 3), "minecraft:barrel", "minecraft:barrel", "minecraft:chest", "minecraft:ender_chest");
-        furnaces = box(graph, "Iron machines", 440, 0, at.offset(9, 0, 3), "minecraft:furnace", "minecraft:furnace", "minecraft:furnace");
-        crusherA = box(graph, "Crusher A", 440, 90, at.offset(12, 0, 3), "minecraft:stonecutter");
-        crusherB = box(graph, "", 440, 134, at.offset(14, 0, 3), "minecraft:grindstone");
-        east = box(graph, "East storage", 440, 200, at.offset(9000, 0, 0), "ae2:interface");
+        // Slow enough that the storage lasts for the whole check.
+        dev.watdafawx.foxstweaks.ServerConfig.WIRES_ITEMS_PER_OP.set(1);
+        player.serverLevel().setDayTime(5000);
+        base = player.blockPosition().offset(0, 0, 6);
+        mob = box(player, "Mob farms", 0, Blocks.HOPPER, Blocks.HOPPER, Blocks.HOPPER);
+        crop = box(player, "", 4, Blocks.COMPOSTER);
+        store = box(player, "Storage", 6, Blocks.BARREL, Blocks.BARREL, Blocks.CHEST, Blocks.SHULKER_BOX);
+        furnaces = box(player, "Iron machines", 11, Blocks.FURNACE, Blocks.FURNACE, Blocks.FURNACE);
+        crusherA = box(player, "Crusher A", 15, Blocks.DROPPER);
+        crusherB = box(player, "", 17, Blocks.DISPENSER);
+        var far = new NodeRef(UUID.randomUUID(), ResourceLocation.withDefaultNamespace("overworld"), base.offset(9000, 0, 0), Direction.UP,
+                ResourceLocation.withDefaultNamespace("barrel"), false);
+        graph.addNode(far);
+        east = graph.boxOf(far.id()).id();
+        graph.putBox(graph.boxes().get(east).withName("East storage"));
+
+        for (var i = 0; i < 3; i++) {
+            fill(player, i, 0, new ItemStack(Items.ROTTEN_FLESH, 64), 5);
+            // Full, and never lit: cobblestone is no fuel.
+            fill(player, 11 + i, 0, new ItemStack(Items.RAW_IRON, 64), 1);
+            fill(player, 11 + i, 1, new ItemStack(Items.COBBLESTONE, 64), 1);
+        }
+
+        fill(player, 6, 0, new ItemStack(Items.COBBLESTONE, 64), 6);
+        fill(player, 7, 0, new ItemStack(Items.RAW_IRON, 64), 6);
+
+        if (net.neoforged.fml.ModList.get().isLoaded("ae2")) {
+            face = box(player, "", 20, net.minecraft.core.registries.BuiltInRegistries.BLOCK.get(ResourceLocation.parse("ae2:interface")));
+            faceNode = graph.boxes().get(face).nodes().getFirst();
+        }
+
         graph.addWire(mob, store, Kind.ITEM);
         graph.addWire(crop, store, Kind.ITEM);
         change(graph, graph.addWire(store, furnaces, Kind.ITEM), List.of("minecraft:raw_iron", "minecraft:coal", "#c:ores"), 64, 3);
@@ -388,30 +643,114 @@ public final class WiresShot {
         graph.addWire(furnaces, store, Kind.ITEM);
         graph.addWire(crusherA, store, Kind.ITEM);
         graph.addWire(crusherB, store, Kind.ITEM);
+        change(graph, graph.addWire(store, east, Kind.ITEM), List.of("minecraft:raw_iron"), 0, 0);
         change(graph, graph.addWire(store, east, Kind.FLUID), List.of("minecraft:lava"), 0, 0);
-        var status = WireStore.get(player.server).status(player.getUUID());
-        status.put(wire(graph, mob, store, Kind.ITEM).id(), Status.MOVING);
-        status.put(wire(graph, crop, store, Kind.ITEM).id(), Status.NOTHING_TO_MOVE);
-        status.put(wire(graph, store, furnaces, Kind.ITEM).id(), Status.FULL);
-        status.put(wire(graph, store, east, Kind.FLUID).id(), Status.UNLOADED);
         player.getInventory().setItem(0, new ItemStack(Items.COBBLESTONE, 64));
         player.getInventory().setItem(1, new ItemStack(Items.LAVA_BUCKET));
         player.getInventory().setItem(9, new ItemStack(Items.RAW_IRON, 12));
     }
 
-    private static int box(WireGraph graph, String name, int x, int y, BlockPos at, String... blocks) {
-        List<UUID> nodes = new ArrayList<>();
+    /** Places the blocks in a row, each with a real node, and makes one box of them. */
+    private static int box(ServerPlayer player, String name, int at, Block... blocks) {
+        var graph = WireStore.get(player.server).graph(player.getUUID());
+        List<Integer> parts = new ArrayList<>();
 
-        for (var i = 0; i < blocks.length; i++) {
-            var node = new NodeRef(UUID.randomUUID(), ResourceLocation.withDefaultNamespace("overworld"), at.offset(i, 0, 0), Direction.UP,
-                    ResourceLocation.parse(blocks[i]), false);
-            graph.addNode(node);
-            nodes.add(node.id());
+        for (var block : blocks) {
+            var pos = base.offset(at++, 0, 0);
+            player.serverLevel().setBlockAndUpdate(pos, block.defaultBlockState());
+            var result = WireNodePlacement.place(player.serverLevel(), pos, Direction.UP, player.getUUID());
+
+            if (result != WireNodePlacement.Result.OK)
+                throw new IllegalStateException(block + ": " + result);
+
+            parts.add(graph.boxOf(WireNodePlacement.findAt(player.serverLevel(), pos).getUUID()).id());
         }
 
-        Box made = blocks.length > 1 ? graph.group(nodes.stream().map(n -> graph.boxOf(n).id()).toList(), name) : graph.boxOf(nodes.getFirst()).withName(name);
-        graph.putBox(made.at(x, y));
-        return made.id();
+        if (parts.size() > 1)
+            return graph.group(parts, name).id();
+
+        graph.putBox(graph.boxes().get(parts.getFirst()).withName(name));
+        return parts.getFirst();
+    }
+
+    private static void fill(ServerPlayer player, int at, int slot, ItemStack stack, int stacks) {
+        var container = (Container) player.serverLevel().getBlockEntity(base.offset(at, 0, 0));
+
+        for (var i = 0; i < stacks; i++)
+            container.setItem(slot + i, stack.copy());
+    }
+
+    private static int count(ServerPlayer player, BlockPos pos) {
+        return ((Container) player.serverLevel().getBlockEntity(pos)).countItem(Items.COBBLESTONE);
+    }
+
+    private static void newcomer(WireGraph graph, ServerPlayer player) {
+        box(player, "", 22, Blocks.CHEST);
+    }
+
+    private static final List<UUID> EXTRA = new ArrayList<>();
+
+    private static int ghost(WireGraph graph, String name, String block) {
+        var node = new NodeRef(UUID.randomUUID(), ResourceLocation.withDefaultNamespace("overworld"), base.offset(EXTRA.size(), 0, 5), Direction.UP,
+                ResourceLocation.withDefaultNamespace(block), false);
+        graph.addNode(node);
+        EXTRA.add(node.id());
+        var box = graph.boxOf(node.id());
+        graph.putBox(box.withName(name));
+        return box.id();
+    }
+
+    private static void more(WireGraph graph, ServerPlayer player) {
+        var chain = new ArrayList<Integer>();
+
+        for (var i = 1; i <= 6; i++)
+            chain.add(ghost(graph, "Step " + i, "blast_furnace"));
+
+        for (var i = 1; i < 6; i++)
+            graph.addWire(chain.get(i - 1), chain.get(i), Kind.ITEM);
+
+        // Back into the chain, and past most of it.
+        graph.addWire(chain.get(5), chain.get(1), Kind.ITEM);
+        graph.addWire(chain.get(0), chain.get(4), Kind.ENERGY);
+        sorter = ghost(graph, "Sorter", "barrel");
+        graph.addWire(store, sorter, Kind.ITEM);
+
+        for (var i = 1; i <= 14; i++)
+            graph.addWire(sorter, ghost(graph, "Bin " + i, "chest"), Kind.ITEM);
+    }
+
+    private static void fewer(WireGraph graph, ServerPlayer player) {
+        EXTRA.forEach(graph::removeNode);
+    }
+
+    private static void clear(ServerPlayer player) {
+        var graph = WireStore.get(player.server).graph(player.getUUID());
+        player.serverLevel().getEntitiesOfClass(WireNodeEntity.class, new net.minecraft.world.phys.AABB(base).inflate(40)).forEach(n -> n.discard());
+        List.copyOf(graph.nodes().keySet()).forEach(graph::removeNode);
+    }
+
+    private static void twoBarrels(WireGraph graph, ServerPlayer player) {
+        clear(player);
+
+        for (var i = 0; i < 24; i++) {
+            // Emptied first, or everything would lie on the ground in the picture.
+            if (player.serverLevel().getBlockEntity(base.offset(i, 0, 0)) instanceof Container container)
+                container.clearContent();
+
+            player.serverLevel().setBlockAndUpdate(base.offset(i, 0, 0), Blocks.AIR.defaultBlockState());
+        }
+
+        dev.watdafawx.foxstweaks.ServerConfig.WIRES_ITEMS_PER_OP.set(64);
+        from = base.offset(-2, 0, -3);
+        to = base.offset(2, 0, -3);
+        player.serverLevel().setBlockAndUpdate(from, Blocks.BARREL.defaultBlockState());
+        player.serverLevel().setBlockAndUpdate(to, Blocks.BARREL.defaultBlockState());
+
+        for (var i = 0; i < 27; i++)
+            ((Container) player.serverLevel().getBlockEntity(from)).setItem(i, new ItemStack(Items.COBBLESTONE, 64));
+
+        player.getInventory().setItem(0, new ItemStack(WireNodes.WIRE_NODE_ITEM.get(), 2));
+        player.getInventory().setItem(1, new ItemStack(WireNodes.WIRE_TOOL_ITEM.get()));
     }
 
     private static void change(WireGraph graph, Wire w, List<String> filter, long keep, int priority) {
@@ -424,10 +763,6 @@ public final class WiresShot {
 
     private static Wire wireOf(Minecraft mc, int from, int to) {
         return wire(screen(mc).devData().graph(), from, to, Kind.ITEM);
-    }
-
-    private static Wire first(Minecraft mc) {
-        return screen(mc).devData().graph().wires().values().iterator().next();
     }
 
     private interface OnServer {
@@ -462,6 +797,10 @@ public final class WiresShot {
         return widgets(mc).stream().filter(w -> w.getMessage().getString().equals(name)).findFirst().orElseThrow(() -> new IllegalStateException("no " + key));
     }
 
+    private static AbstractWidget starting(Minecraft mc, String text) {
+        return widgets(mc).stream().filter(w -> w.getMessage().getString().startsWith(text)).findFirst().orElseThrow(() -> new IllegalStateException("no " + text));
+    }
+
     private static void fits(Minecraft mc, String where) {
         record Area(String name, int x, int y, int w, int h) {
         }
@@ -471,7 +810,7 @@ public final class WiresShot {
         widgets(mc).forEach(w -> areas.add(new Area(w.getMessage().getString(), w.getX(), w.getY(), w.getWidth(), w.getHeight())));
         screen(mc).devAreas().forEach(a -> areas.add(new Area("area", a[0], a[1], a[2], a[3])));
 
-        if (widgets(mc).size() < 5)
+        if (widgets(mc).size() < 2)
             wrong.add("only " + widgets(mc).size() + " widgets");
 
         for (var i = 0; i < areas.size(); i++) {
@@ -532,6 +871,17 @@ public final class WiresShot {
     /** Where it points at nothing. */
     private static void away(Minecraft mc) throws Exception {
         at(mc, new double[] { 3, 3 });
+    }
+
+    /** Turns to a block from where the player stands. */
+    private static void look(Minecraft mc, BlockPos pos) {
+        mc.player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, net.minecraft.world.phys.Vec3.atCenterOf(pos));
+    }
+
+    /** A right click in the world. */
+    private static void use(Minecraft mc) throws Exception {
+        press(mc, 1, true);
+        press(mc, 1, false);
     }
 
     private static void press(Minecraft mc, int button, boolean down) throws Exception {
