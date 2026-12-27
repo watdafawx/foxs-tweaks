@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.174.0
+
+- Wires, a logistics system of our own. Right-click a chest, tank or machine with a Wire Node, then open the chart with the Wire Tool.
+- Drag from one box to another to move items, fluids or power. No channels: only wired boxes exchange anything.
+- Each wire has a filter (items or tags), a keep amount, a priority, a way of sharing and block sides. Boxes can be grouped and named.
+- The chart shows the factory from left to right and marks only problems. Click a box to see what comes in and what goes out.
+- Works with AE2: a node on an ME Interface can use the whole storage network.
+
 ## 1.173.0
 
 - Removed the Magnet Blocker block; the Magnetar does its job. Blockers you already placed turn into Magnetars that only block magnets,
