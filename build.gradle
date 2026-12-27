@@ -834,6 +834,15 @@ neoForge {
             systemProperty 'foxstweaks.rainShieldCheck', 'true'
         }
 
+        // Dev-only headless check of Wire Nodes (dev/WireNodesCheck): game dir run-wire-nodes/ (no other mods),
+        // writes run-wire-nodes/foxstweaks-wire-nodes-check.txt and stops.
+        wireNodesCheck {
+            server()
+            gameDirectory = file('run-wire-nodes')
+            systemProperty 'foxstweaks.wireNodesCheck', 'true'
+            programArgument '--nogui'
+        }
+
         // Dev-only check of Create contraption holograms (client/dev/CreateHologramCheck): flat world,
         // builds a rotating mechanical bearing contraption with holograms, proves auto-capture, live
         // rotation transform, and disassembly back to rotated world pos/yaw. Put Create jar in run-create/mods.
