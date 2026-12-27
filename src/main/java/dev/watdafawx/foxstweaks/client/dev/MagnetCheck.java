@@ -16,13 +16,12 @@ import com.mojang.logging.LogUtils;
 import dev.watdafawx.foxstweaks.FoxsTweaksComponents;
 import dev.watdafawx.foxstweaks.FoxsTweaksItems;
 import dev.watdafawx.foxstweaks.client.MagnetBlockerPicker;
-import dev.watdafawx.foxstweaks.client.MagnetBlockerScreen;
 import dev.watdafawx.foxstweaks.client.MagnetHud;
 import dev.watdafawx.foxstweaks.client.MagnetHudScreen;
 import dev.watdafawx.foxstweaks.ClientConfig;
 import dev.watdafawx.foxstweaks.client.MagnetScreen;
 import dev.watdafawx.foxstweaks.magnet.MagnetBlocker;
-import dev.watdafawx.foxstweaks.magnet.MagnetBlockerBlock;
+import dev.watdafawx.foxstweaks.magnet.ItemCollectorBlockEntity;
 import dev.watdafawx.foxstweaks.magnet.MagnetHeadBlockEntity;
 import net.minecraft.util.Mth;
 import dev.watdafawx.foxstweaks.magnet.MagnetBlocks;
@@ -305,132 +304,50 @@ public final class MagnetCheck {
             var curios = top.theillusivec4.curios.api.CuriosApi.getCuriosInventory(p);
             curios.ifPresent(inv -> inv.setEquippedCurio("charm", 0, new ItemStack(FoxsTweaksItems.ITEM_MAGNET.get())));
             post = home.offset(6, 0, 0);
-            p.level().setBlockAndUpdate(post, MagnetBlocks.MAGNET_BLOCKER.get().defaultBlockState());
+            p.level().setBlockAndUpdate(post, MagnetBlocks.ITEM_COLLECTOR.get().defaultBlockState());
             field(p, d -> new MagnetBlocker(d.at(), p.getUUID(), "Dev", new Vec3i(7, 5, 7), Vec3i.ZERO, MagnetBlocker.Shape.BOX, true, MagnetBlocker.Redstone.LOW, false, false, true,
                     false));
         });
         onServer(5, p -> drop(p, Items.APPLE, 3, 8));
-        onServer(40, p -> check("blocker: item in the field stays", onGround(p, Items.APPLE) == 3, "ground " + onGround(p, Items.APPLE)));
+        onServer(40, p -> check("blocking: item in the field stays", onGround(p, Items.APPLE) == 3, "ground " + onGround(p, Items.APPLE)));
         onServer(2, p -> p.level().setBlockAndUpdate(post.south(), Blocks.REDSTONE_BLOCK.defaultBlockState()));
         onServer(40, p -> {
-            check("blocker: redstone switches it off", count(p, Items.APPLE) == 3, "has " + count(p, Items.APPLE));
-            check("blocker: block goes dark", !p.level().getBlockState(post).getValue(MagnetBlockerBlock.ACTIVE), "still lit");
+            check("blocking: redstone switches it off", count(p, Items.APPLE) == 3, "has " + count(p, Items.APPLE));
+            check("blocking: block goes dark", !p.level().getBlockState(post).getValue(dev.watdafawx.foxstweaks.magnet.ItemCollectorBlock.ACTIVE), "still lit");
             p.level().setBlockAndUpdate(post.south(), Blocks.AIR.defaultBlockState());
             reset(p);
             field(p, d -> d.switches(true, MagnetBlocker.Redstone.LOW, true));
             drop(p, Items.APPLE, 2, 8);
         });
         onServer(40, p -> {
-            check("blocker: the owner's magnet may pass", count(p, Items.APPLE) == 2, "has " + count(p, Items.APPLE));
+            check("blocking: the owner's magnet may pass", count(p, Items.APPLE) == 2, "has " + count(p, Items.APPLE));
             reset(p);
             field(p, d -> d.shaped(MagnetBlocker.Shape.SPHERE).switches(true, MagnetBlocker.Redstone.LOW, false));
             drop(p, Items.APPLE, 1, 8);
             drop(p, Items.BONE, 1, 2);
         });
         onServer(30, p -> {
-            check("blocker: sphere covers inside, not beyond", onGround(p, Items.APPLE) == 1 && count(p, Items.BONE) == 1,
+            check("blocking: sphere covers inside, not beyond", onGround(p, Items.APPLE) == 1 && count(p, Items.BONE) == 1,
                     "apple ground " + onGround(p, Items.APPLE) + " bones " + count(p, Items.BONE));
             reset(p);
             field(p, d -> d.shaped(MagnetBlocker.Shape.BOX).area(new Vec3i(3, 5, 7), new Vec3i(4, 0, 0)));
             drop(p, Items.APPLE, 1, 9);
             drop(p, Items.BONE, 1, 6);
         });
-        step(5, mc -> {
-            mc.player.setYRot(-70);
-            mc.player.setXRot(25);
-        });
-        // The block's real right-click, then the screen's own Box/Cylinder/Sphere button.
         onServer(30, p -> {
-            check("blocker: offset moves the field", onGround(p, Items.APPLE) == 1 && count(p, Items.BONE) == 1,
+            check("blocking: offset moves the field", onGround(p, Items.APPLE) == 1 && count(p, Items.BONE) == 1,
                     "apple ground " + onGround(p, Items.APPLE) + " bones " + count(p, Items.BONE));
-            MagnetNetwork.openMagnetBlocker(p, post);
-        });
-        step(20, mc -> {
-            check("blocker screen opens", mc.screen instanceof MagnetBlockerScreen, "screen " + mc.screen);
-            shot("magnet-8-blocker");
-        });
-        step(5, mc -> {
-            shot("magnet-8a-blocker-simple");
-            press(mc, "More options...");
-        });
-        step(5, mc -> mc.screen.children().stream()
-                .filter(c -> c instanceof Button b && b.getMessage().getString().strip().equals("Cylinder")).map(c -> (Button) c)
-                .findFirst().ifPresent(Button::onPress));
-        onServer(20, p -> check("blocker: screen change reaches the server",
-                MagnetBlockerBlock.settings(p.serverLevel(), post).shape() == MagnetBlocker.Shape.CYLINDER,
-                MagnetBlockerBlock.settings(p.serverLevel(), post).shape().name()));
-        step(5, mc -> {
-            var screen = (MagnetBlockerScreen) mc.screen;
-            screen.devSteppers();
-        });
-        onServer(20, p -> {
-            MagnetBlocker d = MagnetBlockerBlock.settings(p.serverLevel(), post);
-            check("blocker: fine controls step, type and clamp",
-                    d.size().equals(new Vec3i(4, 11, 129)) && d.offset().equals(new Vec3i(4, -2, 0)), d.size() + " " + d.offset());
-        });
-        step(10, mc -> shot("magnet-8b-blocker-fine"));
-        // Marking two corners from the simple screen.
-        step(2, mc -> ((MagnetBlockerScreen) mc.screen).devSimple());
-        // The redstone button cycles low, high, ignored; high without a signal holds the field off.
-        step(3, mc -> ((MagnetBlockerScreen) mc.screen).devRedstone());
-        onServer(10, p -> {
-            MagnetBlocker d = MagnetBlockerBlock.settings(p.serverLevel(), post);
-            check("blocker: redstone high needs a signal", d.redstone() == MagnetBlocker.Redstone.HIGH && !d.active(),
-                    d.redstone() + " active " + d.active());
-        });
-        step(5, mc -> {
-            shot("magnet-8e-blocker-high");
-            ((MagnetBlockerScreen) mc.screen).devRedstone();
-        });
-        // Past pulse to ignored.
-        step(3, mc -> ((MagnetBlockerScreen) mc.screen).devRedstone());
-        onServer(10, p -> {
-            MagnetBlocker d = MagnetBlockerBlock.settings(p.serverLevel(), post);
-            check("blocker: redstone ignored is always on", d.redstone() == MagnetBlocker.Redstone.IGNORED && d.active(),
-                    d.redstone() + " active " + d.active());
-        });
-        // Dragged by an empty spot of its title, then put back with a right click.
-        step(3, mc -> {
-            var screen = (MagnetBlockerScreen) mc.screen;
-            int home = screen.devLeft();
-            double y = (screen.height - 202) / 2.0 + 10;
-            screen.mouseClicked(home + 100, y, 1);
-            screen.mouseClicked(home + 100, y, 0);
-            screen.mouseDragged(home + 160, y + 6, 0, 60, 6);
-            screen.mouseReleased(home + 160, y + 6, 0);
-            check("blocker: the panel drags", screen.devLeft() == home + 60, "left " + screen.devLeft() + " from " + home);
-            screen.mouseClicked(screen.devLeft() + 100, y + 6, 1);
-            check("blocker: right click puts it back", screen.devLeft() == 8, "left " + screen.devLeft());
-        });
-        step(3, mc -> press(mc, "Mark it in the world"));
-        step(5, mc -> {
-            check("blocker: marking closes the screen", mc.screen == null, "screen " + mc.screen);
-            MagnetBlockerPicker.corner(post.offset(-3, -1, -2));
-            shot("magnet-8d-blocker-marking");
-            MagnetBlockerPicker.corner(post.offset(5, -1, 4));
-        });
-        onServer(10, p -> {
-            MagnetBlocker d = MagnetBlockerBlock.settings(p.serverLevel(), post);
-            var box = d.bounds();
-            check("blocker: two corners set the area",
-                    box.minX == post.getX() - 3 && box.maxX == post.getX() + 6 && box.minZ == post.getZ() - 2
-                            && box.maxZ == post.getZ() + 5 && box.minY == post.getY() - 1 && d.size().getY() == 11,
-                    box + " " + d.size());
         });
         // Pictures with a field worth looking at: a box standing on the floor, then a dome.
-        step(2, mc -> mc.setScreen(null));
         onServer(5, p -> {
             reset(p);
             p.getInventory().clearContent();
             field(p, d -> d.shaped(MagnetBlocker.Shape.BOX).area(new Vec3i(11, 5, 9), new Vec3i(1, 2, 0)));
             drop(p, Items.DIAMOND, 1, 8);
             drop(p, Items.APPLE, 1, 9);
-            MagnetNetwork.openMagnetBlocker(p, post);
         });
-        step(30, mc -> shot("magnet-8c-blocker-box"));
         step(5, mc -> {
-            dev.watdafawx.foxstweaks.client.MagnetClient.devPin(((MagnetBlockerScreen) mc.screen).settings());
-            mc.setScreen(null);
+            dev.watdafawx.foxstweaks.client.MagnetClient.devPin(serverArea(mc));
             mc.options.hideGui = true;
         });
         onServer(5, p -> {
@@ -439,45 +356,39 @@ public final class MagnetCheck {
             p.teleportTo(p.serverLevel(), home.getX() - 4.0, home.getY() + 4.0, home.getZ() + 11.0, -132, 20);
         });
         step(30, mc -> shot("magnet-9-field"));
-        onServer(5, p -> p.teleportTo(p.serverLevel(), home.getX() + 4.2, home.getY() + 0.6, home.getZ() + 2.4, -131, 34));
-        step(30, mc -> shot("magnet-9b-block"));
-        // The sign straight on (it faces north as placed here).
         onServer(5, p -> p.teleportTo(p.serverLevel(), post.getX() + 0.5, post.getY() + 0.0, post.getZ() - 1.6, 0, 26));
-        step(30, mc -> shot("magnet-9d-front"));
-        step(10, mc -> {
+        step(40, mc -> {
             var head = (MagnetHeadBlockEntity) mc.level.getBlockEntity(post);
             float off = head == null ? 999 : Math.abs(Mth.wrapDegrees(head.yaw - head.yawTowards(mc.player.getEyePosition())));
-            check("blocker: the magnet turns to the player", off < 8, "off by " + off);
+            check("blocking: the magnet turns to the player", off < 8, "off by " + off);
         });
-        onServer(5, p -> p.teleportTo(p.serverLevel(), post.getX() + 2.4, post.getY() + 0.0, post.getZ() - 1.4, 60, 28));
-        step(40, mc -> shot("magnet-9e-turned"));
         // A pulse flips it.
         onServer(2, p -> field(p, d -> d.switches(true, MagnetBlocker.Redstone.PULSE, false)));
         onServer(3, p -> p.level().setBlockAndUpdate(post.south(), Blocks.REDSTONE_BLOCK.defaultBlockState()));
         onServer(5, p -> {
-            check("blocker: a pulse switches it off", !MagnetBlockerBlock.settings(p.serverLevel(), post).enabled(), "still on");
+            check("blocking: a pulse switches it off", !blocking(p).area().enabled(), "still on");
             p.level().setBlockAndUpdate(post.south(), Blocks.AIR.defaultBlockState());
         });
         onServer(3, p -> p.level().setBlockAndUpdate(post.south(), Blocks.REDSTONE_BLOCK.defaultBlockState()));
         onServer(5, p -> {
-            check("blocker: the next pulse switches it on", MagnetBlockerBlock.settings(p.serverLevel(), post).enabled(), "off");
+            check("blocking: the next pulse switches it on", blocking(p).area().enabled(), "off");
             p.level().setBlockAndUpdate(post.south(), Blocks.AIR.defaultBlockState());
         });
         onServer(5, p -> {
             field(p, d -> d.shaped(MagnetBlocker.Shape.SPHERE).area(new Vec3i(11, 11, 11), Vec3i.ZERO));
             p.teleportTo(p.serverLevel(), home.getX() - 6.0, home.getY() + 6.0, home.getZ() + 12.0, -131, 22);
         });
-        step(5, mc -> dev.watdafawx.foxstweaks.client.MagnetClient.devPin(
-                MagnetBlockerBlock.settings(mc.getSingleplayerServer().getLevel(mc.level.dimension()), post)));
+        step(5, mc -> dev.watdafawx.foxstweaks.client.MagnetClient.devPin(serverArea(mc)));
         step(30, mc -> {
             shot("magnet-9c-sphere");
             mc.options.hideGui = false;
         });
         onServer(2, p -> {
             p.level().setBlockAndUpdate(post, Blocks.AIR.defaultBlockState());
-            check("blocker: breaking it removes the field", !MagnetZones.get(p.server).blocked(p.level(),
+            check("blocking: breaking it removes the field", !MagnetZones.get(p.server).blocked(p.level(),
                     post.offset(2, 0, 0).getCenter(), p.getUUID()), "still blocked");
         });
+        oldBlockerSteps();
         collectorSteps();
         magnetarSteps();
         xpSteps();
@@ -657,7 +568,7 @@ public final class MagnetCheck {
             top.theillusivec4.curios.api.CuriosApi.getCuriosInventory(p)
                     .ifPresent(inv -> inv.setEquippedCurio("charm", 0, ItemStack.EMPTY));
             post = home.offset(6, 0, 0);
-            p.level().setBlockAndUpdate(post, MagnetBlocks.MAGNET_BLOCKER.get().defaultBlockState());
+            p.level().setBlockAndUpdate(post, MagnetBlocks.ITEM_COLLECTOR.get().defaultBlockState());
             field(p, d -> new MagnetBlocker(d.at(), p.getUUID(), "Dev", new Vec3i(7, 5, 7), Vec3i.ZERO,
                     MagnetBlocker.Shape.BOX, true, MagnetBlocker.Redstone.IGNORED, true, false, true, false));
         });
@@ -819,10 +730,7 @@ public final class MagnetCheck {
             reset(p);
             top.theillusivec4.curios.api.CuriosApi.getCuriosInventory(p).ifPresent(
                     inv -> inv.setEquippedCurio("charm", 0, new ItemStack(FoxsTweaksItems.ITEM_MAGNET.get())));
-            post = home.offset(3, 0, 80);
             p.teleportTo(home.getX() + 0.5, home.getY(), home.getZ() + 80.5);
-            p.level().setBlockAndUpdate(post, MagnetBlocks.MAGNET_BLOCKER.get().defaultBlockState());
-            field(p, d -> d.owned(p.getUUID(), "Dev"));
         });
         onServer(10, p -> MagnetNetwork.sendState(p, true, false));
         step(15, mc -> menu(mc).show(MagnetScreen.Tab.GENERAL));
@@ -841,18 +749,6 @@ public final class MagnetCheck {
         step(3, mc -> menu(mc).show(MagnetScreen.Tab.AE2));
         hover("tip-2c-ae-switch", "foxstweaks.magnet.ae_on", 0);
         step(3, mc -> mc.setScreen(null));
-        onServer(5, p -> MagnetNetwork.openMagnetBlocker(p, post));
-        step(15, mc -> {
-            if (mc.screen instanceof MagnetBlockerScreen screen)
-                screen.devSimple();
-        });
-        hover("tip-3-own-magnet", null, 2);
-        hover("tip-4-mark", "foxstweaks.magnet_blocker.mark", 0);
-        for (int i = 1; i <= 4; i++) {
-            int press = i;
-            step(3, mc -> ((MagnetBlockerScreen) mc.screen).devRedstone());
-            step(6, mc -> shot("blocker-redstone-" + press));
-        }
     }
 
     /** Clicks the no-pickup-delay switch, leaving the mouse on it. */
@@ -1513,8 +1409,7 @@ public final class MagnetCheck {
                     .getTooltipLines(net.minecraft.world.item.Item.TooltipContext.of(p.level()), p,
                             net.minecraft.world.item.TooltipFlag.NORMAL)
                     .stream().map(c -> c.getString()).toList().toString();
-            check("magnetar: the tooltip names both old blocks", tip.contains("Item Collector") && tip.contains("Magnet Blocker")
-                    && tip.contains("demagnetizer"), tip);
+            check("magnetar: the tooltip has the words people search for", tip.contains("Item collector") && tip.contains("demagnetizer"), tip);
             p.teleportTo(p.serverLevel(), bin.getX() + 0.5, bin.getY() + 1, bin.getZ() + 4.5, 180, 25);
         });
         onServer(10, p -> MagnetNetwork.openMagnetBlocker(p, bin.above()));
@@ -1572,7 +1467,52 @@ public final class MagnetCheck {
     }
 
     private static void field(ServerPlayer p, Function<MagnetBlocker, MagnetBlocker> change) {
-        MagnetBlockerBlock.apply(p.serverLevel(), change.apply(MagnetBlockerBlock.settings(p.serverLevel(), post)));
+        blocking(p).setArea(change.apply(blocking(p).area()));
+    }
+
+    /** The Magnetar at {@code post}, which only blocks. */
+    private static ItemCollectorBlockEntity blocking(ServerPlayer p) {
+        return (ItemCollectorBlockEntity) p.level().getBlockEntity(post);
+    }
+
+    private static MagnetBlocker serverArea(Minecraft mc) {
+        return MagnetZones.get(mc.getSingleplayerServer()).blocker(GlobalPos.of(mc.level.dimension(), post));
+    }
+
+    /** What a world with a Magnet Blocker (removed in 1.173.0) holds: its id in the chunk and in items, its settings in the zones. */
+    private static void oldBlockerSteps() {
+        onServer(5, p -> {
+            var ops = p.registryAccess().createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE);
+            var saved = new net.minecraft.nbt.CompoundTag();
+            saved.putString("Name", "foxstweaks:magnet_blocker");
+            var lit = new net.minecraft.nbt.CompoundTag();
+            lit.putString("lit", "true");
+            saved.put("Properties", lit);
+            var state = net.minecraft.world.level.block.state.BlockState.CODEC.parse(ops, saved).getOrThrow();
+            check("old blocker: the block loads as a Magnetar", state.is(MagnetBlocks.ITEM_COLLECTOR.get()), state.toString());
+
+            var item = new net.minecraft.nbt.CompoundTag();
+            item.putString("id", "foxstweaks:magnet_blocker");
+            item.putInt("count", 3);
+            ItemStack stack = ItemStack.parseOptional(p.registryAccess(), item);
+            check("old blocker: the item loads as a Magnetar", stack.is(MagnetBlocks.ITEM_COLLECTOR_ITEM.get()) && stack.getCount() == 3,
+                    stack.toString());
+
+            var entity = new net.minecraft.nbt.CompoundTag();
+            entity.putString("id", "foxstweaks:magnet_blocker");
+            var loaded = net.minecraft.world.level.block.entity.BlockEntity.loadStatic(post, state, entity, p.registryAccess());
+            check("old blocker: its block entity loads", loaded instanceof ItemCollectorBlockEntity, String.valueOf(loaded));
+
+            MagnetZones.get(p.server).put(MagnetBlocker.placed(GlobalPos.of(p.level().dimension(), post), false).owned(p.getUUID(), "Dev")
+                    .area(new Vec3i(5, 3, 7), new Vec3i(1, 0, 0)));
+            p.level().setBlock(post, state, 3);
+        });
+        onServer(5, p -> {
+            MagnetBlocker area = blocking(p).area();
+            check("old blocker: keeps its area and owner, and only blocks", area.size().equals(new Vec3i(5, 3, 7)) && area.magnets()
+                    && !area.collects() && area.owner().equals(p.getUUID()) && !blocking(p).xp().settings().collects(), area.toString());
+            p.level().setBlockAndUpdate(post, Blocks.AIR.defaultBlockState());
+        });
     }
 
     /** The filter screen's inventory, driven by the mouse as a player would. */
@@ -1922,7 +1862,7 @@ public final class MagnetCheck {
         });
     }
 
-    /** The Magnetar's Area tab does what the old blocker's two screens do: buttons, numbers, pictures, moving the window. */
+    /** The Magnetar's Area tab buttons, numbers, pictures, moving the window. */
     private static void areaSteps() {
         step(3, mc -> filters(mc).devArea());
         for (String key : List.of("magnetar.more", "magnetar.own", "magnet_blocker.preset.small", "magnet_blocker.shape.sphere"))

@@ -12,10 +12,6 @@
     {
       "id": "foxstweaks:item_collector",
       "required": false
-    },
-    {
-      "id": "foxstweaks:magnet_blocker",
-      "required": false
     }
   ]
 }

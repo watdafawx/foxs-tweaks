@@ -19,24 +19,18 @@ import net.minecraft.world.phys.Vec3;
  * A block with a magnet on top that turns to watch something, drawn by the client's renderer. The turning is a servo:
  * it speeds up, slows down and overshoots a touch. Only the client keeps these angles.
  */
-public class MagnetHeadBlockEntity extends BlockEntity {
+public abstract class MagnetHeadBlockEntity extends BlockEntity {
     private static final double WATCH = 16;
 
     public float yaw, lastYaw;
     private float speed;
-
-    public MagnetHeadBlockEntity(BlockPos pos, BlockState state) {
-        this(MagnetBlocks.HEAD.get(), pos, state);
-    }
 
     protected MagnetHeadBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) {
         super(type, pos, state);
     }
 
     /** Which way the magnet's own "up" points. */
-    public Direction up() {
-        return Direction.UP;
-    }
+    public abstract Direction up();
 
     /** The turn that stands the model on this block's mounting. */
     public Quaternionf mount() {

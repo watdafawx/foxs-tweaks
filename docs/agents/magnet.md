@@ -39,25 +39,21 @@ rules every change follows. Read that first.
   silently: recheck with `javap`. "My own magnet works here" only covers our magnet: the tag cannot name an exception.
   Our magnet and collector treat only a tag without our mark as foreign (`MagnetHold.foreign`).
   Server config `magnetBlockerStopsOtherMods`.
-- **Tooltips:** a button's explanation is its label's lang key plus `.tip` (`client/Tips`; the blocker screen's `text()`
-  applies the collector's wording). `MagnetCheck` lists buttons without one in its report.
-- **Magnet Blocker** (block `foxstweaks:magnet_blocker`): its settings are a `MagnetBlocker` record kept in
-  `MagnetZones` keyed by position, not in a block entity, so it works with its chunk unloaded. The field is `size`
+- **Tooltips:** a button's explanation is its label's lang key plus `.tip` (`client/Tips`; `MagnetarScreen#text`
+  picks the wording). `MagnetCheck` lists buttons without one in its report.
+- **Magnetar** (block `foxstweaks:item_collector`, classes `ItemCollector*`) blocks magnets, collects, or both: the area record's
+  `magnets` / `collects`. New ones do both; areas saved before the modes only collect. The area is a `MagnetBlocker` record in the
+  block entity; while it blocks, `zone()` keeps a copy in `MagnetZones`, so blocking works with its chunk unloaded. The field is `size`
   (blocks per axis) moved by `offset`; `MagnetBlocker.low` says where it starts (an even size reaches one further up),
   and cylinder/sphere are the ellipses that fill that box. A save goes through `edited`, which clamps and keeps position
   and owner; only the owner or an op may save, from up to three times the maximum range away (corner marking).
-  `lit` is "field active". Redstone is ignored/low/high, or pulse (a rising edge flips `enabled`, in `neighborChanged`).
-  Icons are white 16x16 tinted like the button label (`art/magnet_blocker/mono_*`, not in git); text buttons show their middle 12x12. `MagnetBlockerScreen` has a simple and a "More options" layout (both draggable, `KitWindowDrag`); `MagnetBlockerPicker` turns
-  two right-clicked corners into size and offset. The world drawing is in `MagnetClient` (`surface` faces, then `wire`
-  edges). Textures, models and blockstate are written by `art/magnet_blocker/make.py` (not in git). The block model
-  is only the base: the magnet on it is `block/magnet_blocker_head(_off)`, drawn by `MagnetHeadRenderer` and turned
-  toward the nearest player by `MagnetHeadBlockEntity` (client only, holds still when not `lit`). The full model
-  `block/magnet_blocker` is for the item.
-- **Magnetar** = the Item Collector plus blocking (same ids and classes: `item_collector`, `ItemCollector*`). The area
-  record's `magnets` / `collects` pick the modes. Blocking is an entry in `MagnetZones` that the block entity keeps in
-  step (`zone()`); areas saved before the modes only collect. New ones do both. The `magnet_blocker` block still works
-  but has no recipe (old one + hopper makes a Magnetar). `HintItem` tooltips name the old blocks for item search.
-  A pulse collects once, or toggles `enabled` when not collecting.
+  `lit` is "active and doing something". Redstone is ignored/low/high, or pulse (collects once, or flips `enabled` when not collecting).
+  `MagnetBlockerPicker` turns two right-clicked corners into size and offset. The world drawing is in `MagnetClient` (`surface` faces,
+  then `wire` edges). Models are written by `art/magnet_blocker/make.py` (not in git): `block/magnet_blocker_base` is the still foot,
+  `block/item_collector_head(_off)` the magnet, drawn by `MagnetHeadRenderer` and turned by `MagnetHeadBlockEntity` (client only).
+- **The Magnet Blocker block is gone** (1.173.0); only its name lives on in classes, language keys and pictures. `MagnetBlocks` has registry
+  aliases from `magnet_blocker` to the Magnetar, and `ItemCollectorBlockEntity#adopt` takes the old settings out of `MagnetZones`,
+  the only place they were. Keep both: worlds still hold the old id.
 - **Collecting** (`ItemCollectorBlock` + `ItemCollectorBlockEntity`): `facing`
   points at the inventory it is mounted on; drops go straight into that item handler, nothing is stored. Its area is a
   `MagnetBlocker` record kept in the block entity (same screen, picker and world drawing; wording overrides are
@@ -121,8 +117,7 @@ places the window. Its top is the same for all tabs (`MagnetScreen.place`), so t
 - **Names:** `ItemButton.titled(screen, title)` puts the hovered button's name in the window title, so pictures can be learned without
   waiting for a tooltip.
 - **Tool buttons of a list** stand at the start of its header line: `panel.tools(count)`, `FilterPanel.TOOL` px apart.
-- **Magnetar:** one window; the Area tab holds mode, steppers, marking and shaping in the world, with shape, presets and the owner's magnet in a popover, through `AreaEditor`, which the
-  old Magnet Blocker's screen shares. `MagnetBlockerScreen.of(state)` picks the screen. Centred, can be dragged.
+- **Magnetar:** one window; the Area tab holds mode, steppers, marking and shaping in the world, with shape, presets and the owner's magnet in a popover, through `AreaEditor`. Centred, can be dragged.
 - **Set once = popover:** what is rarely changed sits in a `KitPopover` behind one picture button (`MagnetarScreen#opener`; the reach of "Zone
   around me"). Popover widgets do not rebuild the screen, so buttons behind it must read `area.settings` when pressed, not a copy from `init`.
   `init()` calls `POPOVERS.forget(this)`; the panel gets no mouse position while one is open. `MagnetCheck#popoverFits` checks them.

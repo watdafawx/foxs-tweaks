@@ -399,11 +399,11 @@ public final class ServerConfig {
             .define("magnetWorksInInventory", false);
 
     public static final ModConfigSpec.IntValue MAGNET_BLOCKER_MAX_RANGE = BUILDER
-            .comment("Largest radius and height a Magnet Blocker block's field can be set to.")
+            .comment("Largest radius and height a Magnetar's area can be set to.")
             .defineInRange("magnetBlockerMaxRange", 64, 1, 256);
 
     public static final ModConfigSpec.BooleanValue MAGNET_BLOCKS_OTHERS = BUILDER
-            .comment("Magnet Blockers (and zones that stop everyone) also stop other mods' magnets.")
+            .comment("Magnetars that block magnets (and zones that stop everyone) also stop other mods' magnets.")
             .define("magnetBlockerStopsOtherMods", true);
 
     public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> MAGNETAR_XP_RATES = BUILDER

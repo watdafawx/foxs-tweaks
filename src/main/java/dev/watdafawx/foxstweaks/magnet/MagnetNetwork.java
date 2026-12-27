@@ -184,12 +184,9 @@ public final class MagnetNetwork {
         return d.owner().equals(MagnetBlocker.NOBODY) || d.owner().equals(player.getUUID()) || player.hasPermissions(2);
     }
 
-    /** The settings of the blocker or collector there, or null. */
+    /** The settings of the Magnetar there, or null. */
     private static MagnetBlocker areaAt(ServerLevel level, BlockPos pos) {
-        if (level.getBlockEntity(pos) instanceof ItemCollectorBlockEntity collector)
-            return collector.area();
-
-        return level.getBlockState(pos).getBlock() instanceof MagnetBlockerBlock ? MagnetBlockerBlock.settings(level, pos) : null;
+        return level.getBlockEntity(pos) instanceof ItemCollectorBlockEntity collector ? collector.area() : null;
     }
 
     private static boolean inReach(ServerPlayer player, BlockPos pos) {
@@ -212,8 +209,6 @@ public final class MagnetNetwork {
 
         if (level.getBlockEntity(pos) instanceof ItemCollectorBlockEntity collector)
             collector.setArea(next);
-        else
-            MagnetBlockerBlock.apply(level, next);
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {

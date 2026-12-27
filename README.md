@@ -170,13 +170,13 @@ Pulls dropped items (and XP) to you. Wear it in the **charm** slot with Curios, 
 - **No-go zones** so it leaves your farms alone.
 - **No pickup delay** (the clock beside Instant pickup) if you want items the instant it reaches them, thrown ones too.
 - **Magnetar:** one block that keeps magnets out of an area you choose (other mods' magnets too), collects the drops
-  there into the chest it sits on, or both. It was the Item Collector and the Magnet Blocker.
+  there into the chest it sits on, or both.
 
 ![Item Magnet menu](docs/screenshots/item-magnet.png)
 
 | Magnetar: blocking | Magnetar: collecting |
 | --- | --- |
-| ![Magnet Blocker area](docs/screenshots/magnet-blocker.png) | ![Item Collector](docs/screenshots/item-collector.png) |
+| ![Magnetar blocking magnets](docs/screenshots/magnetar-blocking.png) | ![Magnetar collecting](docs/screenshots/magnetar-collecting.png) |
 
 ## Apotheosis gear
 

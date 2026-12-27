@@ -11,7 +11,7 @@ import net.minecraft.world.level.block.Block;
 
 /**
  * A block item that says what it does: the {@code .1} and {@code .2} lines of its key. Item searches read tooltips, so
- * the Magnetar is found by the names of the two blocks it replaced.
+ * the Magnetar is found by what other mods call such blocks.
  */
 class HintItem extends BlockItem {
     private final String key;

@@ -68,7 +68,7 @@ public final class MagnetClient {
 
     public static void receive(MagnetNetwork.MagnetBlockerState state) {
         if (state.open())
-            Minecraft.getInstance().setScreen(MagnetBlockerScreen.of(state));
+            Minecraft.getInstance().setScreen(new MagnetarScreen(state));
     }
 
     @SubscribeEvent
@@ -98,7 +98,6 @@ public final class MagnetClient {
         // The area being set: in its screen, or by the two corners being marked.
         MagnetBlocker marking = MagnetBlockerPicker.preview();
         MagnetBlocker editing = marking != null ? marking
-                : mc.screen instanceof MagnetBlockerScreen screen ? screen.settings()
                 : mc.screen instanceof MagnetarScreen screen ? screen.settings() : null;
 
         // The zones too, while their tab is open or one is being marked.
@@ -167,7 +166,7 @@ public final class MagnetClient {
             return false;
 
         var block = mc.level.getBlockState(d.at().pos());
-        if (block.is(MagnetBlocks.MAGNET_BLOCKER.get()) || block.is(MagnetBlocks.ITEM_COLLECTOR.get()))
+        if (block.is(MagnetBlocks.ITEM_COLLECTOR.get()))
             return true;
 
         if (mc.level.isLoaded(d.at().pos()))

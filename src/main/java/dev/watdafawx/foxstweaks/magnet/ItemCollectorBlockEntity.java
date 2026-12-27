@@ -395,10 +395,22 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
 
         if (!level.isClientSide) {
             LOADED.computeIfAbsent(level, l -> new LinkedHashSet<>()).add(this);
+            adopt();
             zone();
             if (ae != null)
                 ae.create(this);
         }
+    }
+
+    /** A Magnet Blocker placed before 1.173.0 kept its settings only in {@link MagnetZones}: it goes on blocking there, and no more. */
+    private void adopt() {
+        if (area != null)
+            return;
+
+        MagnetBlocker old = MagnetZones.get(level.getServer()).blocker(GlobalPos.of(level.dimension(), worldPosition));
+
+        if (old != null)
+            setArea(old.modes(true, false));
     }
 
     private void forget() {

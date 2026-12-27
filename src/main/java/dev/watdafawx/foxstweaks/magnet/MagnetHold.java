@@ -17,7 +17,7 @@ import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 
 /**
- * Holds what lies in a Magnet Blocker's field (or a zone that stops everyone) against other mods' magnets. Most of them
+ * Holds what lies in a Magnetar's field (or a zone that stops everyone) against other mods' magnets. Most of them
  * honour the {@code PreventRemoteMovement} tag (Simple Magnets, Draconic Evolution, Sophisticated, Actually Additions,
  * ...); those that do not are filtered by {@code mixin/OtherMagnetsMixin}. Machines that read
  * {@code AllowMachineRemoteMovement} (belts, block-mounted collectors) still may move the item.

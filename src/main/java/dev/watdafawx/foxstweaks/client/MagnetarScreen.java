@@ -136,7 +136,7 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
         return area.settings;
     }
 
-    /** The old blocks' wording: a collector's where it has its own, a blocker's otherwise. */
+    /** Wording: {@code item_collector}'s where it has its own, {@code magnet_blocker}'s (its area and redstone) otherwise. */
     private String text(String key) {
         boolean ofMode = key.equals("status.active");
         // What the area is for follows the modes.

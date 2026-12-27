@@ -11,7 +11,6 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.Sheets;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.resources.model.ModelResourceLocation;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -24,19 +23,16 @@ import net.neoforged.neoforge.client.model.data.ModelData;
 
 /** Draws the turning magnet on top of the still foot, which is an ordinary block model. */
 public class MagnetHeadRenderer<T extends MagnetHeadBlockEntity> implements BlockEntityRenderer<T> {
-    private static final String[] BLOCKS = {"magnet_blocker", "item_collector"};
-
-    private static ModelResourceLocation head(String block, boolean lit) {
+    private static ModelResourceLocation head(boolean lit) {
         return ModelResourceLocation.standalone(ResourceLocation.fromNamespaceAndPath(FoxsTweaks.MODID,
-                "block/" + block + "_head" + (lit ? "" : "_off")));
+                "block/item_collector_head" + (lit ? "" : "_off")));
     }
 
     @Override
     public void render(T entity, float partialTick, PoseStack pose, MultiBufferSource buffers, int light, int overlay) {
         BlockState state = entity.getBlockState();
         Minecraft mc = Minecraft.getInstance();
-        var model = mc.getModelManager().getModel(head(BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath(),
-                state.getValue(BlockStateProperties.LIT)));
+        var model = mc.getModelManager().getModel(head(state.getValue(BlockStateProperties.LIT)));
 
         pose.pushPose();
         pose.translate(0.5, 0.5, 0.5);
@@ -53,16 +49,13 @@ public class MagnetHeadRenderer<T extends MagnetHeadBlockEntity> implements Bloc
     public static final class Setup {
         @SubscribeEvent
         public static void onRenderers(EntityRenderersEvent.RegisterRenderers event) {
-            event.registerBlockEntityRenderer(MagnetBlocks.HEAD.get(), context -> new MagnetHeadRenderer<>());
             event.registerBlockEntityRenderer(MagnetBlocks.COLLECTOR.get(), context -> new MagnetHeadRenderer<>());
         }
 
         @SubscribeEvent
         public static void onModels(ModelEvent.RegisterAdditional event) {
-            for (String block : BLOCKS) {
-                event.register(head(block, true));
-                event.register(head(block, false));
-            }
+            event.register(head(true));
+            event.register(head(false));
         }
     }
 }

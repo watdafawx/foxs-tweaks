@@ -23,7 +23,7 @@ import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
- * Sets a Magnet Blocker's area from two corners right-clicked in the world. The clicked blocks give width and depth; the
+ * Sets a Magnetar's area from two corners right-clicked in the world. The clicked blocks give width and depth; the
  * height stays as it was, stretched if the corners are further apart than that. The magnet's zones are marked the same way.
  */
 @EventBusSubscriber(modid = FoxsTweaks.MODID, value = Dist.CLIENT)
@@ -146,7 +146,7 @@ public final class MagnetBlockerPicker {
         var reopen = new MagnetNetwork.MagnetBlockerState(true, next, picking.canEdit(), picking.maxRange());
         picking = null;
         mc.player.displayClientMessage(Component.empty(), true);
-        mc.setScreen(MagnetBlockerScreen.of(reopen));
+        mc.setScreen(new MagnetarScreen(reopen));
     }
 
     @SubscribeEvent
