@@ -135,7 +135,8 @@ public class WireNodeEntity extends Entity {
         if (!serverLevel.isLoaded(attached))
             return;
 
-        if (serverLevel.isEmptyBlock(attached) || !WireNodePlacement.hasCapability(serverLevel, attached)) {
+        // Only a gone block: a machine may drop its storage for a while (an unformed multiblock) and keeps its node.
+        if (serverLevel.isEmptyBlock(attached)) {
             removeAndDrop(null);
             return;
         }
