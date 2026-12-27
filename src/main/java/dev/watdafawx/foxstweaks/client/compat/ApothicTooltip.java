@@ -426,7 +426,7 @@ public final class ApothicTooltip {
     }
 
     public static int height(Font font, List<Either<FormattedText, TooltipComponent>> elements) {
-        int height = 0;
+        int height = 2; // vanilla's gap under the first line
 
         for (var element : elements)
             height += element.right().orElse(null) instanceof SocketTooltipRenderer.SocketComponent socket

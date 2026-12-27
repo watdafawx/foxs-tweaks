@@ -14,7 +14,8 @@
 - Settings show words instead of names like WINDOW_TOP, and the effects options say "Inventory" where they mean that panel.
   Filters say Include and Exclude. The wands and the hologram list lost their jargon.
 - The Effects look screen lights the look in use; the hologram list and sky mask screens are no longer dimmed twice.
-- Affix panel: long lines wrap instead of running off the screen.
+- Affix panel: long lines wrap instead of running off the screen. A panel taller than the screen is drawn smaller until it fits. It lists a disabled affix once, not twice.
+- Spawn Ward and Rain Shield: the small map shows the ground without FTB Chunks too.
 - Data Workbench: the column about an item updates when you save, and the removal rules text no longer runs under the cog.
 - Search boxes in our own screens only suggest and correct to words that are in the list you are searching.
 - Data Workbench: the light theme covers the lists and panes too, not just the frame. Market prices name the item when a recipe

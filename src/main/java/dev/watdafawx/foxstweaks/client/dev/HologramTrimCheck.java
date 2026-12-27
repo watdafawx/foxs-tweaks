@@ -116,9 +116,9 @@ public final class HologramTrimCheck {
             guiScale(2);
             HologramEditorPrefs.setGuiScale(0);
             onServer(player -> {
-                player.server.getCommands().performPrefixedCommand(
-                        player.createCommandSourceStack().withPermission(4),
-                        "foxstweaks hologram edit " + hologramId);
+                // Opened as a new hologram, the way the wand does: the "edit" command skips the start cards.
+                Holograms.list(player.serverLevel()).stream().filter(s -> s.id().equals(hologramId)).findFirst()
+                        .ifPresent(s -> dev.watdafawx.foxstweaks.hologram.HologramNetwork.openEditor(player, s, true));
                 return null;
             });
         });

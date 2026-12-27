@@ -180,7 +180,21 @@ public final class ToggleShot {
             p.getInventory().setItem(p.getInventory().selected == 8 ? 0 : 8, p.getMainHandItem().copy());
             return null;
         }));
+        affixPanelShots("affix-panel");
 
+        // Far more lines than a screen holds at a large GUI scale.
+        add(2, () -> onServer(p -> {
+            var huge = ApothicTestGear.decorate(p, p.getMainHandItem().copy(), 16).stack();
+
+            p.getInventory().setItem(p.getInventory().selected, huge);
+            p.getInventory().setItem(p.getInventory().selected == 8 ? 0 : 8, huge.copy());
+            return null;
+        }));
+        affixPanelShots("affix-huge");
+        add(2, () -> FoxsTweaksKeys.devAffixInfoHeld = false);
+    }
+
+    private static void affixPanelShots(String prefix) {
         for (int scale : new int[] { 2, 3, 4 }) {
             add(10, () -> {
                 var mc = Minecraft.getInstance();
@@ -192,7 +206,7 @@ public final class ToggleShot {
             });
 
             for (boolean last : new boolean[] { false, true }) {
-                String name = "affix-panel-scale" + scale + (last ? "-right" : "-left");
+                String name = prefix + "-scale" + scale + (last ? "-right" : "-left");
 
                 add(6, () -> {
                     AffixTooltipHandler.lastPanel = null;
@@ -205,13 +219,14 @@ public final class ToggleShot {
                 add(6, () -> {
                     int[] panel = AffixTooltipHandler.lastPanel;
 
-                    check(name + " is on the screen", panel != null && panel[0] >= 0 && panel[0] + panel[1] <= panel[2], java.util.Arrays.toString(panel));
+                    check(name + " is on the screen", panel != null && panel[0] >= 0 && panel[0] + panel[1] <= panel[2]
+                            && panel[3] >= 0 && panel[3] + panel[4] <= panel[5], java.util.Arrays.toString(panel));
+                    check(name + " draws only the lines it measured", AffixTooltipHandler.devDrawnLines == AffixTooltipHandler.devMeasuredLines,
+                            AffixTooltipHandler.devMeasuredLines + " measured, " + AffixTooltipHandler.devDrawnLines + " drawn");
                     shot(name + ".png");
                 });
             }
         }
-
-        add(2, () -> FoxsTweaksKeys.devAffixInfoHeld = false);
     }
 
     private static ItemStack enchanted(ServerPlayer p, ItemStack stack, List<ResourceKey<Enchantment>> keys) {

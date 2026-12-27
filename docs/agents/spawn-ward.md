@@ -79,6 +79,9 @@ dev check calls with a `FakePlayer`.
 
 ### Chunk areas
 
+The mini map (`WardMapScreen.preview`) draws `Ground`, colours read from the loaded chunks and kept for 2 s, with FTB
+Chunks tiles on top when that mod is there.
+
 `client/WardMapScreen` opens from the mini map or Edit chunks. Wheel zooms at the pointer, right or middle drag pans.
 Drag replaces, Shift adds, Ctrl removes, and double-click toggles one chunk. Undo/redo keep 64 area edits.
 Select all and Expand include only whole chunks inside the horizontal block limit. Use area returns to the draft.

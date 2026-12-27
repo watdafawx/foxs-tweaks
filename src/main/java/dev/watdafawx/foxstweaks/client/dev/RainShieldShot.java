@@ -190,6 +190,8 @@ public final class RainShieldShot {
         add(20, () -> {
             check("the Rain Shield screen opened", Minecraft.getInstance().screen instanceof SpawnWardScreen,
                     String.valueOf(Minecraft.getInstance().screen));
+            check("the small map shows the ground", dev.watdafawx.foxstweaks.client.WardMapScreen.devGround() > 0.9F,
+                    "covered " + dev.watdafawx.foxstweaks.client.WardMapScreen.devGround());
             shot("rain-shield-gui.png");
             check("held shield shows its preview before Off",
                     dev.watdafawx.foxstweaks.client.SpawnWardOutline.visible(WARD), "");

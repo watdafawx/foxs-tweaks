@@ -40,6 +40,7 @@
   "foxstweaks.research.autosolve.free": "Costs no experience.",
   "foxstweaks.research.autosolve.locked": "This constellation is already complete.",
   "foxstweaks.affix_panel.caption": "Fox's Tweaks - Affix Info",
+  "foxstweaks.affix_panel.more": "... %s more lines",
   "foxstweaks.toggle.title": "Toggle Enchantments & Affixes",
   "foxstweaks.toggle.enchantments": "Enchantments",
   "foxstweaks.toggle.affixes": "Affixes",

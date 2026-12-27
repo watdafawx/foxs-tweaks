@@ -368,6 +368,64 @@ public final class WardMapScreen extends Screen {
         }
     }
 
+    /** The ground under the small map, read from the loaded chunks: the only terrain without FTB Chunks, and what fills its unexplored tiles. */
+    private static final class Ground {
+        /** Chunks load while the screen is open, so the colours are read again this often. */
+        private static final long KEEP_MS = 2000;
+
+        private static net.minecraft.client.multiplayer.ClientLevel level;
+        private static BlockPos at;
+        private static int span, cells;
+        private static long readAt;
+        private static int[] colours = {};
+
+        static void draw(GuiGraphics g, View view, BlockPos pos, int size, int newSpan) {
+            var now = Minecraft.getInstance().level;
+            if (now == null) return;
+            int step = Math.max(1,newSpan/16);
+            // The map shows a little more than the span on each side.
+            int half = (int)Math.ceil(size/2./view.scale/step)+1;
+            int x0 = (Math.floorDiv(pos.getX(),step)-half)*step, z0 = (Math.floorDiv(pos.getZ(),step)-half)*step;
+            long time = net.minecraft.Util.getMillis();
+            if (level != now || !pos.equals(at) || span != newSpan || cells != half*2+1 || time-readAt > KEEP_MS) {
+                level = now; at = pos.immutable(); span = newSpan; cells = half*2+1; readAt = time;
+                read(x0,z0,step);
+            }
+            for (int j = 0; j < cells; j++)
+                for (int i = 0; i < cells; i++) {
+                    int c = colours[j*cells+i];
+                    if (c != 0) g.fill(view.u(x0+i*step),view.v(z0+j*step),view.u(x0+(i+1)*step),view.v(z0+(j+1)*step),c);
+                }
+        }
+
+        private static void read(int x0, int z0, int step) {
+            colours = new int[cells*cells];
+            var p = new BlockPos.MutableBlockPos();
+            for (int i = 0; i < cells; i++) {
+                int north = Integer.MIN_VALUE;
+                for (int j = 0; j < cells; j++) {
+                    int x = x0+i*step, z = z0+j*step;
+                    var chunk = level.getChunkSource().getChunkNow(x>>4,z>>4);
+                    if (chunk == null) { north = Integer.MIN_VALUE; continue; }
+                    int y = chunk.getHeight(Heightmap.Types.WORLD_SURFACE,x&15,z&15), rgb = 0;
+                    // Glass and the like have no map colour: show what is under them.
+                    for (int b = y; b > y-8 && b >= level.getMinBuildHeight() && rgb == 0; b--)
+                        rgb = chunk.getBlockState(p.set(x,b,z)).getMapColor(level,p).col;
+                    // Shaded against the ground to the north like a vanilla map, and darkened so the box and grid stay readable.
+                    int shade = north == Integer.MIN_VALUE || y == north ? 66 : y > north ? 78 : 54;
+                    north = y;
+                    if (rgb != 0)
+                        colours[j*cells+i] = 0xff000000 | (rgb>>16&255)*shade/100<<16 | (rgb>>8&255)*shade/100<<8 | (rgb&255)*shade/100;
+                }
+            }
+        }
+    }
+
+    /** Dev checks: how much of the small map shows ground, 0 to 1. */
+    public static float devGround() {
+        return Ground.colours.length == 0 ? 0 : (float)java.util.Arrays.stream(Ground.colours).filter(c -> c != 0).count()/Ground.colours.length;
+    }
+
     static void preview(GuiGraphics g, Font font, SpawnWardScreen.Draft d, int x,int y,int size,int[] b) {
         BlockPos p = d.start.pos();
         int reach = Math.max(Math.max(p.getX()-b[0],b[1]-p.getX()),Math.max(p.getZ()-b[4],b[5]-p.getZ()));
@@ -376,6 +434,7 @@ public final class WardMapScreen extends Screen {
         double scale = (size-12.)/(2*span+1);
         View view = new View(x+size/2,y+size/2,p.getX()+.5,p.getZ()+.5,scale);
         g.enableScissor(x,y,x+size,y+size);
+        Ground.draw(g,view,p,size,span);
         if (FTB) {
             for (int a = (p.getX()-span)>>9; a <= (p.getX()+span)>>9; a++)
                 for (int c = (p.getZ()-span)>>9; c <= (p.getZ()+span)>>9; c++) {

@@ -4,6 +4,7 @@ import dev.watdafawx.foxstweaks.Config;
 import dev.watdafawx.foxstweaks.FoxsTweaks;
 import com.mojang.datafixers.util.Either;
 import dev.watdafawx.foxstweaks.client.compat.ApothicTooltip;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -20,6 +21,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderTooltipEvent;
 import org.joml.Vector2ic;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -57,8 +59,11 @@ public class AffixTooltipHandler {
     /** Narrower than this a wrapped panel is a column of single words, so it goes below or above instead. */
     private static final int MIN_WRAP = 120;
 
-    /** Left edge, width and screen width of the last panel drawn, for the dev check. */
+    /** Left edge, width, screen width, top, height and screen height of the last panel drawn, for the dev check. */
     public static int[] lastPanel;
+
+    /** Elements the last panel was measured with, and how many reached the tooltip, for the dev check: they must be equal. */
+    public static int devMeasuredLines, devDrawnLines;
 
     /**
      * Drawing a tooltip fires this same event again, so without this the first hover would recurse
@@ -106,29 +111,95 @@ public class AffixTooltipHandler {
                 event.getX(), event.getY(),
                 mainWidth, mainHeight);
 
-        int width = ApothicTooltip.width(font, elements);
+        Panel panel = fit(event, elements, anchor, mainWidth, mainHeight);
+
+        lastPanel = new int[]{panel.x, panel.drawnWidth(font), event.getScreenWidth(), panel.y, panel.drawnHeight(font), event.getScreenHeight()};
+        draw(event, panel, stack);
+    }
+
+    /** Where the panel goes and how much smaller than the GUI scale it is drawn. */
+    private record Panel(List<Either<FormattedText, TooltipComponent>> elements, int x, int y, float scale) {
+        int drawnWidth(Font font) {
+            return Math.round(ApothicTooltip.width(font, this.elements) * this.scale);
+        }
+
+        int drawnHeight(Font font) {
+            return Math.round(ApothicTooltip.height(font, this.elements) * this.scale);
+        }
+    }
+
+    /**
+     * The biggest panel that fits. An item with very many affixes is taller than the screen at a large GUI scale, so
+     * the panel then goes down in whole screen pixels per GUI pixel, which keeps the font sharp. What does not fit
+     * even at the smallest size is cut, and the last line says how much is missing.
+     */
+    private static Panel fit(RenderTooltipEvent.Pre event, List<Either<FormattedText, TooltipComponent>> elements,
+                             Vector2ic anchor, int mainWidth, int mainHeight) {
+        Font font = event.getFont();
+        int gui = Math.max(1, (int) Minecraft.getInstance().getWindow().getGuiScale());
+        int room = event.getScreenHeight() - 2 * EDGE;
+        Panel overlapping = null;
+        Panel panel = null;
+
+        for (int pixels = gui; pixels >= 1; pixels--) {
+            panel = place(event, elements, anchor, mainWidth, mainHeight, pixels / (float) gui);
+
+            if (panel.drawnHeight(font) > room)
+                continue;
+
+            boolean beside = panel.x >= anchor.x() + mainWidth || panel.x + panel.drawnWidth(font) <= anchor.x();
+            boolean clear = beside || panel.y >= anchor.y() + mainHeight || panel.y + panel.drawnHeight(font) <= anchor.y();
+
+            if (clear)
+                return panel;
+
+            if (overlapping == null)
+                overlapping = panel;
+        }
+
+        // Nothing leaves the main tooltip free: cover part of it at the most readable size.
+        if (overlapping != null)
+            return overlapping;
+
+        var kept = new ArrayList<>(panel.elements);
+        int cut = 0;
+
+        while (kept.size() > 1 && (ApothicTooltip.height(font, kept) + 10) * panel.scale > room) {
+            kept.removeLast();
+            cut++;
+        }
+
+        kept.add(Either.left(Component.translatable("foxstweaks.affix_panel.more", cut).withStyle(ChatFormatting.GRAY)));
+        return new Panel(kept, panel.x, EDGE, panel.scale);
+    }
+
+    /** Beside the main tooltip, or below or above it when both sides are too narrow to read, at one size. */
+    private static Panel place(RenderTooltipEvent.Pre event, List<Either<FormattedText, TooltipComponent>> elements,
+                               Vector2ic anchor, int mainWidth, int mainHeight, float scale) {
+        Font font = event.getFont();
+        int screenWidth = event.getScreenWidth();
+        int width = Math.round(ApothicTooltip.width(font, elements) * scale);
         int x = anchor.x() + mainWidth + GAP;
         int y = anchor.y();
-        int right = event.getScreenWidth() - FRAME - x;
+        int right = screenWidth - FRAME - x;
         int left = anchor.x() - FRAME - GAP - EDGE;
 
         // Flip to the left of the main tooltip rather than letting the positioner shove the panel
         // back inside the screen, where it would land on top of the tooltip it belongs to. When it fits
         // on neither side, wrap it into the wider one; when both are too narrow to read, go below or above.
         if (width > right) {
-            if (width > left && Math.max(left, right) < MIN_WRAP) {
-                int room = event.getScreenWidth() - 2 * FRAME;
-                elements = ApothicTooltip.wrap(font, elements, room);
-                width = ApothicTooltip.width(font, elements);
-                int height = ApothicTooltip.height(font, elements);
+            if (width > left && Math.max(left, right) < MIN_WRAP * scale) {
+                elements = wrap(font, elements, screenWidth - 2 * FRAME, scale, screenWidth);
+                width = Math.round(ApothicTooltip.width(font, elements) * scale);
+                int height = Math.round(ApothicTooltip.height(font, elements) * scale);
                 int below = y + mainHeight + FRAME;
 
-                x = Math.max(EDGE, Math.min(anchor.x(), event.getScreenWidth() - width - FRAME));
-                y = below + height + EDGE <= event.getScreenHeight() ? below : Math.max(EDGE, y - height - FRAME);
+                x = Math.max(EDGE, Math.min(anchor.x(), screenWidth - width - FRAME));
+                y = below + height + EDGE <= event.getScreenHeight() ? below : y - height - FRAME;
             } else {
                 if (width > left) {
-                    elements = ApothicTooltip.wrap(font, elements, Math.max(left, right));
-                    width = ApothicTooltip.width(font, elements);
+                    elements = wrap(font, elements, Math.max(left, right), scale, screenWidth);
+                    width = Math.round(ApothicTooltip.width(font, elements) * scale);
                 }
 
                 if (width > right)
@@ -136,17 +207,38 @@ public class AffixTooltipHandler {
             }
         }
 
-        lastPanel = new int[]{x, width, event.getScreenWidth()};
+        int height = Math.round(ApothicTooltip.height(font, elements) * scale);
 
+        return new Panel(elements, x, Math.max(EDGE, Math.min(y, event.getScreenHeight() - height - EDGE)), scale);
+    }
+
+    /** Wraps to {@code room} on the screen. Never wider than the screen unscaled, or NeoForge would wrap the lines again. */
+    private static List<Either<FormattedText, TooltipComponent>> wrap(Font font, List<Either<FormattedText, TooltipComponent>> elements,
+                                                                     int room, float scale, int screenWidth) {
+        return ApothicTooltip.wrap(font, elements, Math.min((int) (room / scale), screenWidth - 2 * FRAME));
+    }
+
+    private static void draw(RenderTooltipEvent.Pre event, Panel panel, ItemStack stack) {
+        var graphics = event.getGraphics();
+        // The positioner works in unscaled pixels and pushes a panel taller than the screen up by this much.
+        int pushed = Math.max(0, ApothicTooltip.height(event.getFont(), panel.elements) + 3 - event.getScreenHeight());
+
+        devMeasuredLines = panel.elements.size();
         rendering = true;
+        graphics.pose().pushPose();
 
         try {
-            event.getGraphics().renderComponentTooltipFromElements(
-                    font, elements,
-                    x - POSITIONER_X_OFFSET,
-                    y + POSITIONER_Y_OFFSET,
-                    stack);
+            if (panel.scale == 1F) {
+                graphics.renderComponentTooltipFromElements(event.getFont(), panel.elements,
+                        panel.x - POSITIONER_X_OFFSET, panel.y + POSITIONER_Y_OFFSET, stack);
+            } else {
+                graphics.pose().translate(panel.x, panel.y + pushed * panel.scale, 0);
+                graphics.pose().scale(panel.scale, panel.scale, 1);
+                graphics.renderComponentTooltipFromElements(event.getFont(), panel.elements,
+                        -POSITIONER_X_OFFSET, POSITIONER_Y_OFFSET, stack);
+            }
         } finally {
+            graphics.pose().popPose();
             rendering = false;
         }
     }
@@ -164,8 +256,13 @@ public class AffixTooltipHandler {
     public static void onGatherComponents(RenderTooltipEvent.GatherComponents event) {
         ItemStack stack = event.getItemStack();
 
-        if (stack.isEmpty())
+        // The panel lists its disabled affixes itself, and counted its height without a second copy of them.
+        if (stack.isEmpty() || rendering) {
+            if (rendering)
+                devDrawnLines = event.getTooltipElements().size();
+
             return;
+        }
 
         List<Either<FormattedText, TooltipComponent>> elements = event.getTooltipElements();
 

@@ -13,6 +13,11 @@ finished tooltip's exact geometry so the panel can sit flush against its edge.
 NeoForge 1.21.1 has **no** `RenderTooltipEvent.Post`; only `Pre`, `Color` and `GatherComponents`
 exist, and none of the others know the final position. Do not go looking for one.
 
+`fit` tries the panel at the full GUI scale first, then one screen pixel per GUI pixel smaller each time (steps of
+`1 / guiScale` keep the font sharp) until it is shorter than the screen and clear of the main tooltip. If no size is
+clear, the biggest that fits covers part of the tooltip; past the smallest size lines are cut and counted. A scaled
+panel is drawn from (0, 0) under a scaled pose because the vanilla positioner clamps in unscaled pixels (`pushed`).
+
 Two traps:
 
 - **Re-entrancy.** Rendering a tooltip fires the same event again. The `rendering` flag is what stops
