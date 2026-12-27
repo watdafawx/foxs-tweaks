@@ -50,45 +50,61 @@ import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
- * The player's whole wiring as one chart: boxes are nodes or groups, a line is a route. Every change is made here at once
- * and sent to the server, whose next snapshot replaces what is shown.
+ * The player's wiring. The overview shows every box and which feeds which; a click on a box shows that one with its wires.
+ * The side panel holds one thing at a time: what needs attention, a box, or a wire. Every change is made here at once and
+ * sent to the server, whose next snapshot replaces what is shown.
  */
 public final class WiresScreen extends Screen implements KitScaled {
     private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(FoxKit.PREFS, "wires", 600, 330);
-    private static final int PAD = 6, BAR = 26, SIDE_W = 192, NOTE_H = 14, ROW = 20, ROUTE_H = 24, MEMBER_H = 20;
+    private static final int PAD = 6, BAR = 26, SIDE_W = 192, NOTE_H = 14, ROW = 20, TROUBLE_H = 28, MEMBER_H = 20;
     /** How long an unanswered change keeps older snapshots off the screen. */
     private static final int ANSWER_TICKS = 60;
 
     private enum Drag {
-        NONE, PAN, BAND, MOVE, CONNECT
+        NONE, PAN, BAND, MOVE, CONNECT, SCROLL
     }
 
     /** A text field and what happens with it once the player is done typing. */
     private record Field(String name, KitEditBox box, String before, Consumer<String> commit) {
     }
 
+    /** The other end of a new wire is being chosen on the overview. {@code in}: the wire comes from there. */
+    private record Pick(int box, boolean in) {
+    }
+
+    /** Kept while the game runs, like the view. */
+    private static boolean showAll;
+
     private final WireChart chart = new WireChart();
+    private final WireFocus focusView = new WireFocus(chart);
     private final Map<String, Field> fields = new HashMap<>();
     private final Set<Integer> selected = new LinkedHashSet<>();
     private GuiKitTheme theme = FoxKit.PREFS.loadTheme();
     private WireSnapshot data;
     private Component note = WireLook.text("note.start");
-    private int selectedWire = -1, hotRoute = -1;
+    /** The box shown up close, or -1 for the overview. */
+    private int focus = -1;
+    private int selectedWire = -1, hotTrouble = -1;
+    private @Nullable Pick picking;
+    /** Where the boxes were that Tidy took from their place. */
+    private Map<Integer, int[]> untidy = Map.of();
     private int ticks, awaiting, lastSent = -ANSWER_TICKS;
 
     private Drag drag = Drag.NONE;
     private int dragButton;
     private double startX, startY, lastX, lastY;
     private boolean dragged;
-    private @Nullable Box wiring;
+    private @Nullable Box wiring, pressed;
+    private int scrolling;
 
     private KitDisplayMenu display;
-    private KitButton group, ungroup, delete;
-    private KitScrollbar routeBar, memberBar;
+    private KitScrollbar troubleBar, memberBar;
     private KitDropdown<Optional<Direction>> fromSide;
     private WireSlots.Filter slots;
     private KitPopover picker;
-    private int sideX, panelY, panelBottom, membersY, membersH, routesY, routesH, routeScroll, memberScroll;
+    private int sideX, panelY, panelBottom, membersY, membersH, troubleY, troubleH, memberScroll;
+    /** Row height of the wire panel: lower where the screen is. */
+    private int row = ROW;
     /** What the side panel was built from; it is built again only when that changed. */
     private Object builtFrom;
     private boolean stale;
@@ -108,9 +124,21 @@ public final class WiresScreen extends Screen implements KitScaled {
         if (awaiting > 0 && ticks - lastSent < ANSWER_TICKS)
             return;
 
+        // Idle only says that the engine has not looked yet since the last change. What was true before still is, or every
+        // edit would make all problems blink.
+        for (var wire : snapshot.graph().wires().values())
+            if (snapshot.status().get(wire.id()) == Status.IDLE && wire.equals(graph().wires().get(wire.id())) && data.status().containsKey(wire.id()))
+                snapshot.status().put(wire.id(), data.status().get(wire.id()));
+
         data = snapshot;
         chart.data(snapshot);
         selected.retainAll(graph().boxes().keySet());
+
+        if (picking != null && !graph().boxes().containsKey(picking.box))
+            picking = null;
+
+        if (focus >= 0 && !graph().boxes().containsKey(focus))
+            focus = -1;
 
         if (!graph().wires().containsKey(selectedWire))
             selectedWire = -1;
@@ -132,7 +160,15 @@ public final class WiresScreen extends Screen implements KitScaled {
         return selected.size() == 1 ? graph().boxes().get(selected.iterator().next()) : null;
     }
 
+    private boolean overview() {
+        return focus < 0 || picking != null;
+    }
+
     private Object source() {
+        return List.of(focus, picking == null ? "" : picking, shown());
+    }
+
+    private Object shown() {
         var wire = wire();
         var box = box();
 
@@ -154,6 +190,7 @@ public final class WiresScreen extends Screen implements KitScaled {
     /** Applies a change here and on the server. */
     private void edit(WireEdit edit) {
         edit.apply(graph());
+        chart.data(data);
 
         if (!connected())
             return;
@@ -187,19 +224,60 @@ public final class WiresScreen extends Screen implements KitScaled {
     }
 
     private void selectWire(int id) {
-        selected.clear();
-        selectedWire = id;
-        note = WireLook.text("note.start");
-        stale = true;
+        select(focus < 0 ? List.of() : List.of(focus), id);
     }
 
     private void selectBoxes(List<Integer> ids) {
-        selectedWire = -1;
+        select(ids, -1);
+    }
+
+    private void select(List<Integer> boxes, int wire) {
         selected.clear();
-        selected.addAll(ids);
+        selected.addAll(boxes);
+        selectedWire = wire;
         memberScroll = 0;
-        note = WireLook.text("note.start");
+        note = startNote();
         stale = true;
+    }
+
+    private Component startNote() {
+        return WireLook.text(focus < 0 ? "note.start" : "note.focus");
+    }
+
+    private void focusOn(int box) {
+        focus = box;
+        picking = null;
+        selectBoxes(List.of(box));
+    }
+
+    /** Shows a wire where it can be read: up close at one of its ends. */
+    private void openWire(Wire wire) {
+        if (focus != wire.from() && focus != wire.to())
+            focus = wire.from();
+
+        picking = null;
+        selectWire(wire.id());
+    }
+
+    private void toOverview() {
+        focus = -1;
+        picking = null;
+        selectBoxes(List.of());
+    }
+
+    private void pick(boolean in) {
+        picking = new Pick(focus, in);
+        selectWire(-1);
+        note = WireLook.text("note.pick");
+    }
+
+    private void toggle(Box box) {
+        List<Integer> ids = new ArrayList<>(selected);
+
+        if (!ids.remove((Integer) box.id()))
+            ids.add(box.id());
+
+        selectBoxes(ids);
     }
 
     // ---- actions
@@ -216,8 +294,12 @@ public final class WiresScreen extends Screen implements KitScaled {
         edit(WireEdit.group(List.copyOf(selected), name));
         var merged = graph().boxOf(node);
 
-        if (merged != null)
-            selectBoxes(List.of(merged.id()));
+        if (merged != null) {
+            if (focus >= 0 && !graph().boxes().containsKey(focus))
+                focus = merged.id();
+
+            selectBoxes(List.of(focus >= 0 ? focus : merged.id()));
+        }
 
         note = WireLook.text(graph().wires().size() < before ? "note.grouped_wires" : "note.grouped");
     }
@@ -229,7 +311,7 @@ public final class WiresScreen extends Screen implements KitScaled {
             return;
 
         edit(WireEdit.ungroup(box.id()));
-        selectBoxes(List.of());
+        toOverview();
         note = WireLook.text("note.ungrouped");
     }
 
@@ -260,7 +342,11 @@ public final class WiresScreen extends Screen implements KitScaled {
             var made = route(from, to, kind);
 
             if (made != null) {
-                selectWire(made.id());
+                if (focus >= 0)
+                    openWire(made);
+                else
+                    selectWire(made.id());
+
                 note = WireLook.text(kind == Kind.ITEM ? "note.wired" : "note.wired_more", WireLook.text("kind." + WireLook.lower(kind)));
             }
 
@@ -272,6 +358,24 @@ public final class WiresScreen extends Screen implements KitScaled {
 
     private @Nullable Wire route(Box from, Box to, Kind kind) {
         return graph().wires().values().stream().filter(w -> w.from() == from.id() && w.to() == to.id() && w.kind() == kind).findFirst().orElse(null);
+    }
+
+    /** Every box goes where the flow puts it, those the player moved too; pressed again, those go back. */
+    private void tidy() {
+        if (!untidy.isEmpty()) {
+            untidy.forEach((id, at) -> edit(WireEdit.move(id, at[0], at[1])));
+            untidy = Map.of();
+            note = WireLook.text("note.untidied");
+        } else {
+            Map<Integer, int[]> before = new HashMap<>();
+            graph().boxes().values().stream().filter(WireGraph::placedByHand).forEach(b -> before.put(b.id(), new int[] { b.x(), b.y() }));
+            before.keySet().forEach(id -> edit(WireEdit.move(id, WireGraph.NOWHERE, WireGraph.NOWHERE)));
+            untidy = before;
+            note = WireLook.text(before.isEmpty() ? "note.tidy_already" : "note.tidied");
+        }
+
+        chart.fit();
+        stale = true;
     }
 
     private void show(NodeRef node) {
@@ -313,16 +417,30 @@ public final class WiresScreen extends Screen implements KitScaled {
         fields.clear();
         stale = false;
         builtFrom = source();
-        routeBar = memberBar = null;
+        troubleBar = memberBar = null;
         fromSide = null;
         slots = null;
         picker = null;
 
         var x = PAD + 6 + font.width(title) + 10;
-        group = bar(x, "group", this::group);
-        ungroup = bar(group.getX() + group.getWidth() + 3, "ungroup", this::ungroup);
-        delete = bar(ungroup.getX() + ungroup.getWidth() + 3, "delete", this::delete);
-        bar(delete.getX() + delete.getWidth() + 10, "fit", chart::fit);
+
+        if (overview()) {
+            if (picking != null)
+                bar(x, "cancel", this::cancelPick);
+            else {
+                x = after(bar(x, untidy.isEmpty() ? "tidy" : "untidy", this::tidy));
+                var all = bar(x, "show_all", () -> {
+                    showAll = !showAll;
+                    stale = true;
+                });
+                all.setSelected(showAll);
+                bar(after(all), "fit", chart::fit);
+            }
+        } else {
+            bar(x, "back", this::toOverview);
+        }
+
+        chart.all = showAll;
         display = new KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, () -> theme, mode -> {
             FoxKit.PREFS.saveThemeMode(mode);
             retheme();
@@ -331,30 +449,19 @@ public final class WiresScreen extends Screen implements KitScaled {
 
         sideX = width - PAD - 4 - SIDE_W;
         chart.area(PAD + 4, BAR, sideX - PAD - 12, height - BAR - NOTE_H - PAD);
+        focusView.area(PAD + 4, BAR, sideX - PAD - 12, height - BAR - NOTE_H - PAD);
         panelY = BAR;
         panelBottom = height - PAD - 4;
-        membersH = 0;
-        int y;
+        membersH = troubleH = 0;
 
         if (wire() != null)
-            y = wirePanel(wire());
+            wirePanel(wire());
         else if (box() != null)
-            y = boxPanel(box());
+            boxPanel(box());
         else if (selected.size() > 1)
-            y = groupPanel();
+            groupPanel();
         else
-            y = panelY;
-
-        // The routes take what is left; when that is not even one row, they wait until nothing is selected.
-        routesY = y + 14;
-        routesH = panelBottom - routesY;
-
-        if (routesH >= ROUTE_H) {
-            routeBar = addRenderableWidget(new KitScrollbar(() -> theme, sideX + SIDE_W - KitScrollbar.SMALL_W, routesY, routesH, true, v -> routeScroll = v));
-            routeBar.setRange(0, Math.max(0, graph().wires().size() * ROUTE_H - routesH), ROUTE_H);
-        } else {
-            routesH = 0;
-        }
+            overviewPanel();
 
         var again = typing == null ? null : fields.get(typing.name);
 
@@ -381,6 +488,15 @@ public final class WiresScreen extends Screen implements KitScaled {
         var button = new KitButton(() -> theme, x, PAD, font.width(label) + 14, 16, label, b -> action.run());
         button.setTooltip(tip(key));
         return addRenderableWidget(button);
+    }
+
+    private static int after(KitButton button) {
+        return button.getX() + button.getWidth() + 4;
+    }
+
+    private void cancelPick() {
+        picking = null;
+        selectWire(-1);
     }
 
     private static Tooltip tip(String key) {
@@ -419,12 +535,27 @@ public final class WiresScreen extends Screen implements KitScaled {
 
     private static final int LABEL_W = 44;
 
-    private int wirePanel(Wire wire) {
+    private void overviewPanel() {
         labels.clear();
+        labels.add(new Label(sideX, panelY + 2, WireLook.text("attention"), true));
+        troubleY = panelY + 16;
+        troubleH = panelBottom - troubleY - 34;
+        troubleBar = addRenderableWidget(new KitScrollbar(() -> theme, sideX + SIDE_W - KitScrollbar.SMALL_W, troubleY, troubleH, true, v -> {
+        }));
+    }
+
+    private void wirePanel(Wire wire) {
+        labels.clear();
+        // Eight rows, the slots and what is above them.
+        row = Mth.clamp((panelBottom - panelY - 44 - WireSlots.Filter.ROWS * WireSlots.CELL - 5) / 8, 18, 23);
+        final int ROW = row;
         var x = sideX + LABEL_W;
         var w = SIDE_W - LABEL_W;
+        var home = focus >= 0 ? focus : wire.from();
+        var back = Component.literal("\u2190 ").append(name(home));
+        side(new KitButton(() -> theme, sideX, panelY, Math.min(SIDE_W, font.width(back) + 14), 16, back, b -> focusOn(home)), "back_to_box");
         // The title and the status line are drawn in render: they change without a new panel.
-        var y = panelY + 24;
+        var y = panelY + 44;
 
         label(y, "carries");
         side(new KitSegmentedControl(() -> theme, x, y, w, 16, names("kind", Kind.values()), wire.kind().ordinal(), i -> {
@@ -483,7 +614,6 @@ public final class WiresScreen extends Screen implements KitScaled {
                 on -> setWire(v -> with(v, v.split(), on, v.fromSide(), v.toSide()))), "enabled");
         var text = WireLook.text("delete_wire");
         side(new KitButton(() -> theme, sideX + SIDE_W - font.width(text) - 14, y, font.width(text) + 14, 16, text, b -> delete()), null);
-        return y + ROW;
     }
 
     private Wire wireOrNone() {
@@ -506,7 +636,7 @@ public final class WiresScreen extends Screen implements KitScaled {
         picker.open(slots, KitPopover.Side.LEFT, width, height);
     }
 
-    private int boxPanel(Box box) {
+    private void boxPanel(Box box) {
         labels.clear();
         var nodes = WireLook.members(graph(), box);
         var blocks = WireLook.blocks(graph(), box);
@@ -550,7 +680,7 @@ public final class WiresScreen extends Screen implements KitScaled {
         labels.add(new Label(sideX, y, nodes.size() == 1 ? WireLook.text("node") : WireLook.text("nodes", nodes.size()), true));
         membersY = y + 12;
         List<Object> rows = memberRows(nodes);
-        var most = Math.max(2 * MEMBER_H, (panelBottom - membersY) * (nodes.size() > 1 ? 6 : 10) / 10 / MEMBER_H * MEMBER_H);
+        var most = Math.max(MEMBER_H, (panelBottom - membersY - 22) / MEMBER_H * MEMBER_H);
         membersH = Math.min(rows.size() * MEMBER_H, most);
         var fit = membersH / MEMBER_H;
         var room = SIDE_W;
@@ -583,7 +713,14 @@ public final class WiresScreen extends Screen implements KitScaled {
                 }), "storage");
         }
 
-        return membersY + membersH + 6;
+        var wired = graph().wires().values().stream().anyMatch(w -> w.from() == box.id() || w.to() == box.id());
+        var bottom = panelBottom - 16;
+
+        if (nodes.size() > 1)
+            side(new KitButton(() -> theme, sideX, bottom, font.width(WireLook.text("ungroup")) + 14, 16, WireLook.text("ungroup"), b -> ungroup()), "ungroup");
+
+        var text = WireLook.text("remove_wires");
+        side(new KitButton(() -> theme, sideX + SIDE_W - font.width(text) - 14, bottom, font.width(text) + 14, 16, text, b -> delete()), "remove_wires").active = wired;
     }
 
     /** The second row of an AE2 interface: what a wire at it means. */
@@ -603,7 +740,7 @@ public final class WiresScreen extends Screen implements KitScaled {
         return rows;
     }
 
-    private int groupPanel() {
+    private void groupPanel() {
         labels.clear();
         labels.add(new Label(sideX, panelY + 2, WireLook.text("picked", selected.size()), true));
         var y = panelY + 16;
@@ -613,7 +750,6 @@ public final class WiresScreen extends Screen implements KitScaled {
         y += ROW;
         var button = side(new KitButton(() -> theme, sideX + LABEL_W, y, SIDE_W - LABEL_W, 16, WireLook.text("group"), b -> group()), "group");
         button.setPrimary(true);
-        return y + ROW + 2;
     }
 
     // ---- drawing
@@ -629,12 +765,6 @@ public final class WiresScreen extends Screen implements KitScaled {
         theme.drawPanel(g, 2, 2, width - 4, height - 4);
         g.drawString(font, title, PAD + 4, PAD + 4, theme.text, false);
 
-        var count = WireLook.text("count", graph().nodes().size(), graph().wires().size());
-        var countX = width - PAD - 30 - font.width(count);
-
-        if (countX > delete.getX() + delete.getWidth() + 50)
-            g.drawString(font, count, countX, PAD + 4, theme.muted, false);
-
         g.drawString(font, noteThatFits(sideX - PAD - 16), PAD + 4, height - PAD - 11, theme.muted, false);
     }
 
@@ -649,17 +779,25 @@ public final class WiresScreen extends Screen implements KitScaled {
         if (theme.glass != FoxKit.PREFS.glass())
             retheme();
 
-        group.active = selected.size() > 1;
-        ungroup.active = box() != null && box().nodes().size() > 1;
-        delete.active = wire() != null || !selected.isEmpty();
         super.render(g, mouseX, mouseY, partialTick);
 
         var over = drag == Drag.NONE && !popover;
-        var hoverBox = over && chart.inside(mouseX, mouseY) ? chart.boxAt(mouseX, mouseY) : null;
-        var hoverWire = over && hoverBox == null && chart.inside(mouseX, mouseY) && chart.portAt(mouseX, mouseY) == null ? chart.wireAt(mouseX, mouseY) : null;
-        hotRoute = over ? routeAt(mouseX, mouseY) : -1;
-        chart.render(g, over || drag == Drag.CONNECT ? mouseX : -1000, over || drag == Drag.CONNECT ? mouseY : -1000, selected, selectedWire, hotRoute,
-                drag == Drag.CONNECT ? wiring : null);
+        var inside = over && chart.inside(mouseX, mouseY);
+        var hoverBox = inside ? overview() ? chart.boxAt(mouseX, mouseY) : focusView.boxAt(mouseX, mouseY) : null;
+        var hoverLine = inside && hoverBox == null && overview() && picking == null && chart.portAt(mouseX, mouseY) == null ? chart.lineAt(mouseX, mouseY) : null;
+        var hoverWire = inside && !overview() ? focusView.wireAt(mouseX, mouseY) : null;
+        hotTrouble = over ? troubleAt(mouseX, mouseY) : -1;
+        int atX = over || drag == Drag.CONNECT ? mouseX : -1000, atY = over || drag == Drag.CONNECT ? mouseY : -1000;
+        var pulling = drag == Drag.CONNECT && (dragged || overview()) ? wiring : null;
+
+        if (overview()) {
+            var source = picking != null ? graph().boxes().get(picking.box) : pulling;
+            var lit = hotTrouble >= 0 ? hotTrouble : hoverLine != null ? hoverLine.wires().getFirst().id() : selectedWire;
+            chart.render(g, atX, atY, selected, source == null && hoverBox != null ? hoverBox.id() : -1, lit, source, picking != null && picking.in);
+        } else {
+            focusView.show(theme, data, graph().boxes().get(focus));
+            focusView.render(g, atX, atY, selected, selectedWire, pulling);
+        }
 
         if (drag == Drag.BAND && dragged)
             band(g, mouseX, mouseY);
@@ -667,13 +805,18 @@ public final class WiresScreen extends Screen implements KitScaled {
         if (graph().boxes().isEmpty())
             empty(g);
 
+        if (picking != null)
+            banner(g);
+
         panel(g);
-        routes(g, mouseX, mouseY);
+        trouble(g);
 
         if (hoverBox != null)
             setTooltipForNextRenderPass(about(hoverBox));
         else if (hoverWire != null)
-            setTooltipForNextRenderPass(about(hoverWire));
+            setTooltipForNextRenderPass(about(List.of(hoverWire)));
+        else if (hoverLine != null)
+            setTooltipForNextRenderPass(about(hoverLine.wires()));
     }
 
     private void empty(GuiGraphics g) {
@@ -684,6 +827,14 @@ public final class WiresScreen extends Screen implements KitScaled {
             g.drawString(font, line, (sideX - font.width(line)) / 2, y, chart.quiet(), false);
             y += 11;
         }
+    }
+
+    /** What a click means while the other end of a wire is chosen. */
+    private void banner(GuiGraphics g) {
+        var text = chart.cut(WireLook.text(picking.in ? "pick_from" : "pick_to", name(picking.box)).getString(), sideX - PAD - 36);
+        int wide = font.width(text) + 16, left = PAD + 4 + (sideX - PAD - 12 - wide) / 2;
+        theme.drawOverlayBox(g, left, BAR + 5, wide, 18);
+        g.drawString(font, text, left + 8, BAR + 10, theme.overlayText, false);
     }
 
     private void band(GuiGraphics g, int mouseX, int mouseY) {
@@ -705,17 +856,14 @@ public final class WiresScreen extends Screen implements KitScaled {
     private void panel(GuiGraphics g) {
         var wire = wire();
 
-        if (wire == null && selected.isEmpty())
-            return;
-
         for (var label : labels)
             g.drawString(font, label.text, label.x, label.y, label.title ? theme.text : theme.muted, false);
 
         if (wire != null) {
             var status = WireLook.status(data.status(), wire);
-            g.drawString(font, chart.cut(between(wire), SIDE_W), sideX, panelY + 1, theme.text, false);
+            g.drawString(font, chart.cut(between(wire), SIDE_W), sideX, panelY + 21, theme.text, false);
             var color = status == Status.MOVING ? theme.accentGreen : status == Status.FULL ? theme.accentGold : status == Status.UNLOADED ? theme.error : theme.muted;
-            g.drawString(font, chart.cut(WireLook.text("now." + WireLook.lower(status)).getString(), SIDE_W), sideX, panelY + 12, color, false);
+            g.drawString(font, chart.cut(WireLook.text("now." + WireLook.lower(status)).getString(), SIDE_W), sideX, panelY + 32, color, false);
         } else if (box() != null) {
             members(g, WireLook.members(graph(), box()));
         }
@@ -743,47 +891,57 @@ public final class WiresScreen extends Screen implements KitScaled {
         }
     }
 
-    /** The wire of the route row under the mouse, or -1. */
-    private int routeAt(double mouseX, double mouseY) {
-        if (routesH <= 0 || mouseX < sideX || mouseX >= sideX + SIDE_W - KitScrollbar.SMALL_W - 2 || mouseY < routesY || mouseY >= routesY + routesH)
+    private List<Wire> troubles() {
+        return graph().wires().values().stream().filter(w -> WireLook.problem(WireLook.status(data.status(), w))).toList();
+    }
+
+    /** The wire of the row under the mouse, or -1. */
+    private int troubleAt(double mouseX, double mouseY) {
+        if (troubleH <= 0 || mouseX < sideX || mouseX >= sideX + troubleW() || mouseY < troubleY || mouseY >= troubleY + troubleH)
             return -1;
 
-        var index = (int) (mouseY - routesY + routeScroll) / ROUTE_H;
-        var wires = List.copyOf(graph().wires().values());
+        var index = (int) (mouseY - troubleY + troubleBar.value()) / TROUBLE_H;
+        var wires = troubles();
         return index < wires.size() ? wires.get(index).id() : -1;
     }
 
-    private void routes(GuiGraphics g, int mouseX, int mouseY) {
-        if (routesH <= 0)
+    private int troubleW() {
+        return troubleBar.visible ? SIDE_W - KitScrollbar.SMALL_W - 3 : SIDE_W;
+    }
+
+    private void trouble(GuiGraphics g) {
+        if (troubleH <= 0)
             return;
 
-        routeBar.setRange(0, Math.max(0, graph().wires().size() * ROUTE_H - routesH), ROUTE_H);
-        routeScroll = routeBar.value();
-        g.drawString(font, WireLook.text("routes"), sideX, routesY - 11, theme.text, false);
-        var w = SIDE_W - KitScrollbar.SMALL_W - 3;
-        theme.drawInsetFrame(g, sideX, routesY, w, routesH, theme.wellBg);
-        g.enableScissor(sideX, routesY, sideX + w, routesY + routesH);
+        var wires = troubles();
+        troubleBar.setRange(0, Math.max(0, wires.size() * TROUBLE_H - troubleH), TROUBLE_H);
+        troubleBar.visible = troubleBar.scrollable();
+        var w = troubleW();
+        g.enableScissor(sideX, troubleY, sideX + w, troubleY + troubleH);
 
-        if (graph().wires().isEmpty())
-            g.drawString(font, chart.cut(WireLook.text("routes.none").getString(), w - 8), sideX + 4, routesY + 6, theme.rowMuted, false);
+        if (wires.isEmpty())
+            g.drawString(font, WireLook.text(graph().wires().isEmpty() ? "no_wires" : "all_good"), sideX, troubleY + 4, theme.muted, false);
 
-        var y = routesY - routeScroll;
+        var y = troubleY - troubleBar.value();
 
-        for (var wire : graph().wires().values()) {
-            if (y + ROUTE_H > routesY && y < routesY + routesH) {
-                var on = wire.id() == selectedWire;
-                var status = WireLook.status(data.status(), wire);
-                theme.drawRow(g, sideX, y, w, ROUTE_H - 1, wire.id() == hotRoute, on);
-                g.fill(sideX, y, sideX + 3, y + ROUTE_H - 1, chart.color(wire.kind()));
-                g.drawString(font, chart.cut(between(wire), w - 10), sideX + 7, y + 3, on ? theme.rowSelText : theme.rowText, false);
-                g.drawString(font, chart.cut(line(wire, status), w - 10), sideX + 7, y + 13,
-                        on ? theme.rowSelText : chart.rowColor(status), false);
-            }
-
-            y += ROUTE_H;
+        for (var wire : wires) {
+            var status = WireLook.status(data.status(), wire);
+            theme.drawRow(g, sideX, y, w, TROUBLE_H - 3, wire.id() == hotTrouble, false);
+            g.fill(sideX, y, sideX + 3, y + TROUBLE_H - 3, chart.color(status));
+            g.drawString(font, chart.cut(between(wire), w - 14), sideX + 8, y + 4, theme.rowText, false);
+            g.drawString(font, chart.cut(WireLook.text("status." + WireLook.lower(status)).getString() + " \u00b7 " + WireLook.what(wire).getString(), w - 14), sideX + 8, y + 14, chart.rowColor(status), false);
+            y += TROUBLE_H;
         }
 
         g.disableScissor();
+        theme.drawDivider(g, sideX, panelBottom - 28, SIDE_W);
+        g.drawString(font, WireLook.text("count", graph().nodes().size(), graph().wires().size()), sideX, panelBottom - 21, theme.muted, false);
+
+        if (!chart.hasReturns())
+            return;
+
+        WireChart.back(g, sideX, panelBottom - 9, GuiKitTheme.ensureContrast(theme.accentBlue, theme.panelBg, 4.5));
+        g.drawString(font, WireLook.text("returns"), sideX + 13, panelBottom - 9, theme.muted, false);
     }
 
     /** What a route carries and how, on one line; what is wrong with it comes first. */
@@ -813,18 +971,36 @@ public final class WiresScreen extends Screen implements KitScaled {
         if (nodes.size() > 8)
             lines.add(WireLook.text("more", nodes.size() - 8).withStyle(ChatFormatting.DARK_GRAY));
 
-        return lines.stream().map(Component::getVisualOrderText).toList();
+        // The marks on the box in words.
+        for (var wire : graph().wires().values()) {
+            var status = WireLook.status(data.status(), wire);
+
+            if (wire.from() == box.id() && chart.isReturn(wire))
+                lines.add(WireLook.text("returns_to", name(wire.to())).withStyle(ChatFormatting.AQUA));
+
+            if (WireLook.problem(status) && (wire.to() == box.id() || wire.from() == box.id() && chart.isReturn(wire)))
+                lines.add(Component.literal(between(wire) + ": ").append(WireLook.text("status." + WireLook.lower(status)))
+                        .withStyle(status == Status.FULL ? ChatFormatting.GOLD : ChatFormatting.RED));
+
+            if (lines.size() > 16)
+                break;
+        }
+
+        return lines.stream().distinct().map(Component::getVisualOrderText).toList();
     }
 
-    private List<FormattedCharSequence> about(Wire wire) {
-        List<Component> lines = new ArrayList<>(List.of(Component.literal(between(wire))));
-        var status = WireLook.status(data.status(), wire);
-        lines.add(Component.literal(line(wire, Status.IDLE)).withStyle(ChatFormatting.GRAY));
+    private List<FormattedCharSequence> about(List<Wire> wires) {
+        List<Component> lines = new ArrayList<>(List.of(Component.literal(between(wires.getFirst()))));
 
-        if (wire.filter().size() > 1)
-            lines.add(Component.literal(WireLook.joined(wire.kind(), wire.filter(), 5)).withStyle(ChatFormatting.GRAY));
+        for (var wire : wires) {
+            var status = WireLook.status(data.status(), wire);
+            lines.add(Component.empty().append(WireLook.text("kind." + WireLook.lower(wire.kind()))).append(" \u00b7 ").append(line(wire, status))
+                    .withStyle(status == Status.FULL ? ChatFormatting.GOLD : status == Status.UNLOADED ? ChatFormatting.RED : ChatFormatting.GRAY));
 
-        lines.add(WireLook.text("now." + WireLook.lower(status)).withStyle(ChatFormatting.GRAY));
+            if (wires.size() == 1 && wire.filter().size() > 1)
+                lines.add(Component.literal(WireLook.joined(wire.kind(), wire.filter(), 5)).withStyle(ChatFormatting.GRAY));
+        }
+
         return lines.stream().map(Component::getVisualOrderText).toList();
     }
 
@@ -870,10 +1046,10 @@ public final class WiresScreen extends Screen implements KitScaled {
             return true;
         }
 
-        var route = routeAt(mouseX, mouseY);
+        var trouble = troubleAt(mouseX, mouseY);
 
-        if (route >= 0 && button == 0) {
-            selectWire(route);
+        if (trouble >= 0 && button == 0) {
+            openWire(graph().wires().get(trouble));
             return true;
         }
 
@@ -887,29 +1063,53 @@ public final class WiresScreen extends Screen implements KitScaled {
         dragged = false;
 
         if (button == 1 || button == 2) {
-            drag = Drag.PAN;
+            if (overview())
+                drag = Drag.PAN;
+
             return;
         }
 
         if (button != 0)
             return;
 
+        if (picking != null)
+            pickAt(mouseX, mouseY);
+        else if (focus >= 0)
+            pressFocus(mouseX, mouseY);
+        else
+            pressOverview(mouseX, mouseY);
+    }
+
+    private void pickAt(double mouseX, double mouseY) {
+        var end = chart.boxAt(mouseX, mouseY);
+        var box = graph().boxes().get(picking.box);
+        var in = picking.in;
+
+        if (end != null && end.id() == box.id())
+            return;
+
+        cancelPick();
+
+        if (end != null)
+            connect(in ? end : box, in ? box : end);
+    }
+
+    private void pressOverview(double mouseX, double mouseY) {
         var port = chart.portAt(mouseX, mouseY);
-        var box = chart.boxAt(mouseX, mouseY);
+        pressed = chart.boxAt(mouseX, mouseY);
+        var line = chart.lineAt(mouseX, mouseY);
 
         if (port != null) {
             wiring = port;
             drag = Drag.CONNECT;
-        } else if (box != null) {
-            pressBox(box);
+        } else if (pressed != null) {
+            if (shift())
+                toggle(pressed);
+            else
+                drag = Drag.MOVE;
+        } else if (line != null) {
+            openWire(line.wires().stream().filter(w -> WireLook.problem(WireLook.status(data.status(), w))).findFirst().orElse(line.wires().getFirst()));
         } else {
-            var wire = chart.wireAt(mouseX, mouseY);
-
-            if (wire != null) {
-                selectWire(wire.id());
-                return;
-            }
-
             if (!shift())
                 selectBoxes(List.of());
 
@@ -917,21 +1117,28 @@ public final class WiresScreen extends Screen implements KitScaled {
         }
     }
 
-    private void pressBox(Box box) {
-        if (shift()) {
-            List<Integer> ids = new ArrayList<>(selected);
+    private void pressFocus(double mouseX, double mouseY) {
+        var box = focusView.boxAt(mouseX, mouseY);
+        var wire = focusView.wireAt(mouseX, mouseY);
+        var add = focusView.addAt(mouseX, mouseY);
+        scrolling = focusView.barAt(mouseX, mouseY);
 
-            if (!ids.remove((Integer) box.id()))
-                ids.add(box.id());
-
-            selectBoxes(ids);
-            return;
+        if (scrolling >= 0) {
+            drag = Drag.SCROLL;
+            focusView.scrollTo(scrolling, mouseY);
+        } else if (add != null) {
+            pick(add);
+        } else if (box != null && shift()) {
+            toggle(box);
+        } else if (box != null) {
+            wiring = box;
+            focusView.pullFrom(mouseX, mouseY);
+            drag = Drag.CONNECT;
+        } else if (wire != null) {
+            openWire(wire);
+        } else {
+            toOverview();
         }
-
-        if (!selected.contains(box.id()))
-            selectBoxes(List.of(box.id()));
-
-        drag = Drag.MOVE;
     }
 
     private void dragTo(double mouseX, double mouseY) {
@@ -944,9 +1151,11 @@ public final class WiresScreen extends Screen implements KitScaled {
         if (drag == Drag.PAN) {
             chart.pan(mouseX - lastX, mouseY - lastY);
         } else if (drag == Drag.MOVE) {
-            chart.moving = Set.copyOf(selected);
+            chart.moving = selected.contains(pressed.id()) ? Set.copyOf(selected) : Set.of(pressed.id());
             chart.moveX = chart.chartX(mouseX) - chart.chartX(startX);
             chart.moveY = chart.chartY(mouseY) - chart.chartY(startY);
+        } else if (drag == Drag.SCROLL) {
+            focusView.scrollTo(scrolling, mouseY);
         }
 
         lastX = mouseX;
@@ -973,31 +1182,55 @@ public final class WiresScreen extends Screen implements KitScaled {
         dragTo(mouseX, mouseY);
         var was = drag;
         var from = wiring;
+        var moved = moved();
         stopDrag();
 
         if (was == Drag.CONNECT && from != null) {
             // The box may have changed or gone while the line was pulled.
             var source = graph().boxes().get(from.id());
-            var target = chart.inside(mouseX, mouseY) ? chart.boxAt(mouseX, mouseY) : null;
+            var target = !chart.inside(mouseX, mouseY) ? null : focus < 0 ? chart.boxAt(mouseX, mouseY) : focusView.boxAt(mouseX, mouseY);
 
-            if (source != null && target != null && target.id() != source.id())
+            // A click on a box up close goes to that one; dragged onto another one it makes a wire.
+            if (focus >= 0 && !dragged && source != null)
+                focusOn(source.id());
+            else if (source != null && target != null && target.id() != source.id())
                 connect(source, target);
         } else if (was == Drag.BAND && dragged) {
             Set<Integer> ids = new LinkedHashSet<>(selected);
             ids.addAll(chart.boxesIn(startX, startY, mouseX, mouseY));
             selectBoxes(List.copyOf(ids));
         } else if (was == Drag.MOVE && dragged) {
-            for (var id : List.copyOf(selected)) {
-                var box = graph().boxes().get(id);
+            moved.forEach((id, at) -> edit(WireEdit.move(id, at[0], at[1])));
 
-                if (box != null)
-                    edit(WireEdit.move(id, (int) Math.round(box.x() + chart.moveX), (int) Math.round(box.y() + chart.moveY)));
+            if (!untidy.isEmpty()) {
+                untidy = Map.of();
+                stale = true;
             }
 
-            builtFrom = source();
+            builtFrom = stale ? builtFrom : source();
+        } else if (was == Drag.MOVE && graph().boxes().containsKey(pressed.id())) {
+            focusOn(pressed.id());
         }
 
         return true;
+    }
+
+    /** Where the dragged boxes are now. */
+    private Map<Integer, int[]> moved() {
+        Map<Integer, int[]> places = new HashMap<>();
+
+        for (var id : chart.moving) {
+            var box = graph().boxes().get(id);
+
+            if (box == null)
+                continue;
+
+            var at = box.at(Math.round(chart.boxX(box)), Math.round(chart.boxY(box)));
+            // Dropped exactly on a spot that means "has no place": one unit beside it.
+            places.put(id, new int[] { WireGraph.placedByHand(at) ? at.x() : at.x() + 1, at.y() });
+        }
+
+        return places;
     }
 
     private void stopDrag() {
@@ -1009,14 +1242,18 @@ public final class WiresScreen extends Screen implements KitScaled {
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         if (chart.inside(mouseX, mouseY)) {
-            if (drag == Drag.NONE && scrollY != 0)
-                chart.zoom(scrollY > 0 ? 1 : -1, mouseX, mouseY);
+            var step = scrollY > 0 ? 1 : -1;
+
+            if (drag == Drag.NONE && scrollY != 0 && overview())
+                chart.zoom(step, mouseX, mouseY);
+            else if (drag == Drag.NONE && scrollY != 0)
+                focusView.wheel(mouseX, step);
 
             return true;
         }
 
-        if (routeBar != null && mouseX >= sideX && mouseY >= routesY)
-            return routeBar.scroll(scrollY);
+        if (troubleBar != null && mouseX >= sideX && mouseY >= troubleY)
+            return troubleBar.scroll(scrollY);
 
         if (memberBar != null && mouseX >= sideX && mouseY >= membersY && mouseY < membersY + membersH)
             return memberBar.scroll(scrollY);
@@ -1045,8 +1282,14 @@ public final class WiresScreen extends Screen implements KitScaled {
             return true;
         }
 
-        if (key == GLFW.GLFW_KEY_ESCAPE && drag != Drag.NONE) {
-            stopDrag();
+        if (key == GLFW.GLFW_KEY_ESCAPE && (drag != Drag.NONE || picking != null || focus >= 0 || selectedWire >= 0 || !selected.isEmpty())) {
+            if (drag != Drag.NONE)
+                stopDrag();
+            else if (picking != null)
+                cancelPick();
+            else
+                toOverview();
+
             return true;
         }
 
@@ -1110,7 +1353,15 @@ public final class WiresScreen extends Screen implements KitScaled {
     }
 
     public int devHot() {
-        return hotRoute;
+        return hotTrouble;
+    }
+
+    public int devFocus() {
+        return focus;
+    }
+
+    public boolean devPicking() {
+        return picking != null;
     }
 
     public KitDisplayMenu devDisplay() {
@@ -1133,36 +1384,76 @@ public final class WiresScreen extends Screen implements KitScaled {
         return picker;
     }
 
-    /** The middle of a box, or its right port. */
+    /** The middle of a box on the overview, or its right port. */
     public double[] devBox(int id, boolean port) {
         var box = graph().boxes().get(id);
-        return new double[] { chart.screenX(box.x() + (port ? WireChart.BOX_W : WireChart.BOX_W / 2.0)), chart.screenY(box.y() + WireChart.BOX_H / 2.0) };
+        return new double[] { chart.screenX(chart.boxX(box) + (port ? WireChart.BOX_W : WireChart.BOX_W / 2.0)), chart.screenY(chart.boxY(box) + WireChart.BOX_H / 2.0) };
     }
 
-    public double @Nullable [] devLabel(int wire) {
-        return chart.labelAt(wire);
+    /** Where a box lies on the chart, in chart units. */
+    public double[] devPlace(int id) {
+        var box = graph().boxes().get(id);
+        return new double[] { chart.boxX(box), chart.boxY(box) };
     }
 
-    public double[] devRoute(int row) {
-        return new double[] { sideX + 40, routesY + row * ROUTE_H + 8 - routeScroll };
+    /** The middle of the line between two boxes on the overview, or null when none is drawn. */
+    public double @Nullable [] devLine(int from, int to) {
+        return chart.lineMiddle(from, to);
     }
 
-    /** x, y, width, height of what is drawn without a widget: the chart and the routes. */
+    /** Up close: the lane of a wire, the box at its far end, the box in the middle, and the buttons for a new wire. Null when scrolled away. */
+    public double @Nullable [] devLane(int wire) {
+        return focusView.laneAt(wire);
+    }
+
+    public double @Nullable [] devNeighbour(int wire) {
+        return focusView.boxOf(wire);
+    }
+
+    public double[] devHub() {
+        return focusView.hubAt();
+    }
+
+    public double[] devAdd(boolean in) {
+        return focusView.addPlace(in);
+    }
+
+    public double[] devTrouble(int row) {
+        return new double[] { sideX + 40, troubleY + row * TROUBLE_H + 10 - troubleBar.value() };
+    }
+
+    public int devTroubles() {
+        return troubles().size();
+    }
+
+    /** x, y, width, height of what is drawn without a widget: the chart and the problems. */
     public List<int[]> devAreas() {
         List<int[]> areas = new ArrayList<>(List.of(new int[] { PAD + 4, BAR, sideX - PAD - 12, height - BAR - NOTE_H - PAD }));
 
-        if (routesH > 0)
-            areas.add(new int[] { sideX, routesY - 11, SIDE_W - KitScrollbar.SMALL_W - 2, routesH + 11 });
+        if (troubleH > 0) {
+            areas.add(new int[] { sideX, troubleY, troubleW(), troubleH });
+            areas.add(new int[] { sideX, panelBottom - 28, SIDE_W, 28 });
+        }
 
         return areas;
+    }
+
+    /** Boxes of the overview that cover each other, and lines that run under a box, none of them placed by the player. */
+    public List<String> devMess() {
+        List<String> wrong = new ArrayList<>(overview() ? chart.crossings() : List.of());
+        var boxes = List.copyOf(graph().boxes().values());
+
+        for (var i = 0; i < boxes.size(); i++)
+            for (var other : boxes.subList(i + 1, boxes.size()))
+                if (Math.abs(chart.boxX(boxes.get(i)) - chart.boxX(other)) < WireChart.BOX_W && Math.abs(chart.boxY(boxes.get(i)) - chart.boxY(other)) < WireChart.BOX_H)
+                    wrong.add("box " + boxes.get(i).id() + " on " + other.id());
+
+        return wrong;
     }
 
     /** Labels of the side panel that run into a widget or out of the panel. */
     public List<String> devLabelsCut() {
         List<String> wrong = new ArrayList<>();
-
-        if (wire() == null && selected.isEmpty())
-            return wrong;
 
         for (var label : labels) {
             var right = label.x + font.width(label.text);
