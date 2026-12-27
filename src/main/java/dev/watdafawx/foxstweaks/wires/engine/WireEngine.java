@@ -1,8 +1,10 @@
 package dev.watdafawx.foxstweaks.wires.engine;
 
 import java.util.*;
+import java.util.stream.Stream;
 import dev.watdafawx.foxstweaks.ServerConfig;
 import dev.watdafawx.foxstweaks.wires.*;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.*;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -15,7 +17,11 @@ import net.neoforged.neoforge.fluids.FluidStack;
 
 public final class WireEngine {
     private static final Map<UUID, Plan> plans = new HashMap<>();
-    private record Plan(WireGraph graph, int revision, List<Group> groups) {}
+    /**
+     * @param remotes   the boxes of linked networks its wires use
+     * @param elsewhere how those were when the plan was made, see {@link #elsewhere}
+     */
+    private record Plan(WireGraph graph, int revision, List<Group> groups, List<Box.Remote> remotes, List<Object> elsewhere) {}
 
     private record Source(int box, Kind kind) {}
     private static final class Group {
@@ -33,29 +39,36 @@ public final class WireEngine {
         var store = WireStore.get(server);
         int now = server.getTickCount();
         if (now % 20 == 0) Transit.get(server).retry(server);
-        plans.keySet().retainAll(store.graphs().keySet());
-        store.graphs().forEach((owner, graph) -> {
-            var plan = plans.get(owner);
-            var status = store.status(owner);
-            if (plan == null || plan.graph != graph || plan.revision != graph.revision()) {
+        plans.keySet().removeIf(id -> store.net(id) == null);
+        store.nets().forEach(net -> {
+            var graph = net.graph;
+            var plan = plans.get(net.id);
+            var status = store.status(net.id);
+            if (plan == null || plan.graph != graph || plan.revision != graph.revision()
+                    || !plan.elsewhere.equals(elsewhere(server, net, plan.remotes))) {
                 status.clear();
                 var groups = new LinkedHashMap<Source, Group>();
                 for (var w : graph.wires().values()) {
                     status.put(w.id(), w.enabled() ? Status.IDLE : Status.OFF);
-                    if (w.enabled()) groups.computeIfAbsent(new Source(w.from(), w.kind()), k -> new Group())
-                            .routes.add(new Route(graph, w));
+                    if (!w.enabled()) continue;
+                    var from = nodes(server, net, w.from());
+                    var to = nodes(server, net, w.to());
+                    if (from == null || to == null) status.put(w.id(), Status.PAUSED);
+                    else groups.computeIfAbsent(new Source(w.from(), w.kind()), k -> new Group()).routes.add(new Route(w, from, to));
                 }
                 for (var group : groups.values())
                     group.routes.sort(Comparator.comparingInt((Route r) -> r.wire.priority()).reversed());
-                plan = new Plan(graph, graph.revision(), List.copyOf(groups.values()));
-                plans.put(owner, plan);
+                var remotes = graph.wires().values().stream().flatMap(w -> Stream.of(w.from(), w.to())).distinct()
+                        .flatMap(box -> graph.boxes().get(box).remote().stream()).toList();
+                plan = new Plan(graph, graph.revision(), List.copyOf(groups.values()), remotes, elsewhere(server, net, remotes));
+                plans.put(net.id, plan);
             }
             // Back off the entire group together so lower priorities never jump a sleeping route.
             for (var group : plan.groups) {
                 if (now < group.next) continue;
                 var wire = group.routes.getFirst().wire;
                 int interval = wire.kind() == Kind.ENERGY ? 1 : ServerConfig.WIRES_TICKS_PER_OP.get();
-                if (Math.floorMod(now + owner.hashCode() + wire.from(), interval) != 0) continue;
+                if (Math.floorMod(now + net.id.hashCode() + wire.from(), interval) != 0) continue;
                 boolean moved = false;
                 for (var route : group.routes) {
                     var result = route.move(server);
@@ -66,6 +79,29 @@ public final class WireEngine {
                 group.next = now + Math.max(interval, group.delay);
             }
         });
+    }
+
+    /** What a plan depends on outside its own graph: whether each link holds, and the other graph. */
+    private static List<Object> elsewhere(MinecraftServer server, WireNet net, List<Box.Remote> remotes) {
+        if (remotes.isEmpty()) return List.of();
+        var now = new ArrayList<Object>();
+        for (var remote : remotes) {
+            var state = WireAccess.link(server, net, remote);
+            now.add(state);
+            if (state == LinkState.OK) now.add(WireStore.get(server).net(remote.network()).graph.revision());
+        }
+        return now;
+    }
+
+    /** The nodes behind a box, those of another network included. Null when that one may not be used now. */
+    private static List<NodeRef> nodes(MinecraftServer server, WireNet net, int id) {
+        var box = net.graph.boxes().get(id);
+        if (box.remote().isEmpty()) return box.nodes().stream().map(net.graph.nodes()::get).toList();
+        var remote = box.remote().get();
+        if (WireAccess.link(server, net, remote) != LinkState.OK) return null;
+        var there = WireStore.get(server).net(remote.network()).graph;
+        return remote.boxes().stream().map(there.boxes()::get).filter(Objects::nonNull)
+                .flatMap(b -> b.nodes().stream()).map(there.nodes()::get).toList();
     }
 
     static boolean matches(Wire wire, Object stack) {
@@ -88,15 +124,14 @@ public final class WireEngine {
         final List<Endpoint> sources, targets;
         int cursor;
 
-        Route(WireGraph graph, Wire wire) {
+        Route(Wire wire, List<NodeRef> from, List<NodeRef> to) {
             this.wire = wire;
-            sources = endpoints(graph, wire.from(), true);
-            targets = endpoints(graph, wire.to(), false);
+            sources = endpoints(from, wire.fromSide());
+            targets = endpoints(to, wire.toSide());
         }
 
-        List<Endpoint> endpoints(WireGraph graph, int box, boolean source) {
-            return graph.boxes().get(box).nodes().stream().map(graph.nodes()::get)
-                    .map(n -> new Endpoint(n, wire.kind(), source ? wire.fromSide() : wire.toSide())).toList();
+        List<Endpoint> endpoints(List<NodeRef> nodes, Optional<Direction> side) {
+            return nodes.stream().map(n -> new Endpoint(n, wire.kind(), side)).toList();
         }
 
         Status move(MinecraftServer server) {

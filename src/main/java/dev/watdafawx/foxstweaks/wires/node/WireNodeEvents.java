@@ -13,13 +13,21 @@ public final class WireNodeEvents {
     private WireNodeEvents() {
     }
 
-    /** Lets right-clicking a chest/machine with the node item or wire tool act on the node instead of opening its GUI. */
-    @SubscribeEvent
+    /**
+     * Lets right-clicking a chest/machine with the node item or wire tool act on the node instead of opening its GUI. A claim mod
+     * cancels the click before this, or only forbids using the block: then nobody wires it either.
+     */
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
         var stack = event.getItemStack();
 
-        if (stack.getItem() instanceof WireNodeItem || stack.getItem() instanceof WireToolItem)
-            event.setUseBlock(TriState.FALSE);
+        if (!(stack.getItem() instanceof WireNodeItem) && !(stack.getItem() instanceof WireToolItem))
+            return;
+
+        if (event.getUseBlock() == TriState.FALSE)
+            event.setUseItem(TriState.FALSE);
+
+        event.setUseBlock(TriState.FALSE);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)

@@ -137,6 +137,13 @@ public class FoxsTweaksKeys {
             InputConstants.UNKNOWN.getValue(),
             CATEGORY);
 
+    /** Steps through when Wire Node frames show: always, while holding a wire item, never. Unbound by default. */
+    public static final KeyMapping WIRE_FRAMES = new KeyMapping(
+            "key." + FoxsTweaks.MODID + ".wire_frames",
+            InputConstants.Type.KEYSYM,
+            InputConstants.UNKNOWN.getValue(),
+            CATEGORY);
+
     @SubscribeEvent
     public static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
         event.register(OPEN_DATA_WORKBENCH);
@@ -155,6 +162,7 @@ public class FoxsTweaksKeys {
         event.register(TERRAFORM_UNDO);
         event.register(MAGNET);
         event.register(EFFECTS_SHOW_ALL);
+        event.register(WIRE_FRAMES);
     }
 
     /**

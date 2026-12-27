@@ -1,17 +1,20 @@
 package dev.watdafawx.foxstweaks.wires.node;
 
-import java.util.UUID;
 
 import org.jetbrains.annotations.Nullable;
 
 import dev.watdafawx.foxstweaks.wires.NodeRef;
+import dev.watdafawx.foxstweaks.wires.WireNet;
 import dev.watdafawx.foxstweaks.wires.WireStore;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BaseContainerBlockEntity;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.capabilities.Capabilities;
 
@@ -68,6 +71,15 @@ public final class WireNodePlacement {
         return null;
     }
 
+    /**
+     * Whether a player may put a node there: spawn protection, adventure mode and locked containers. Claims cancel the click itself,
+     * see {@link WireNodeEvents}.
+     */
+    public static boolean mayUse(ServerLevel level, Player player, BlockPos pos, Direction face, ItemStack stack) {
+        return level.mayInteract(player, pos) && player.mayUseItemAt(pos, face, stack)
+                && (!(level.getBlockEntity(pos) instanceof BaseContainerBlockEntity container) || container.canOpen(player));
+    }
+
     public static Result validate(ServerLevel level, BlockPos pos) {
         if (level.isEmptyBlock(pos))
             return Result.AIR;
@@ -82,10 +94,11 @@ public final class WireNodePlacement {
     }
 
     /**
-     * Validates and places a wire node on {@code pos}, recording its {@link NodeRef} in {@code owner}'s graph.
+     * Validates and places a wire node on {@code pos}, recording its {@link NodeRef} in that network. Whether a player may use the
+     * block is asked in {@link #mayUse}.
      * Returns {@link Result#OK} on success.
      */
-    public static Result place(ServerLevel level, BlockPos pos, Direction face, UUID owner) {
+    public static Result place(ServerLevel level, BlockPos pos, Direction face, WireNet net) {
         var check = validate(level, pos);
 
         if (check != Result.OK)
@@ -98,7 +111,7 @@ public final class WireNodePlacement {
 
         entity.setPos(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
         entity.setAttachedPos(pos);
-        entity.setOwnerUuid(owner);
+        entity.setNetwork(net.id);
         entity.setFace(face);
 
         var blockId = BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock());
@@ -111,7 +124,7 @@ public final class WireNodePlacement {
                 isAe2Interface(blockId));
 
         var store = WireStore.get(level.getServer());
-        var graph = store.graph(owner);
+        var graph = net.graph;
 
         if (!graph.addNode(ref))
             return Result.LIMIT_REACHED;

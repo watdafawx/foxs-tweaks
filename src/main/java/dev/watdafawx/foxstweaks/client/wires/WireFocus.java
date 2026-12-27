@@ -277,7 +277,7 @@ final class WireFocus {
 
         var points = new float[] { left + 4, middle, left + width - 5, middle };
 
-        if (off || status == Status.UNLOADED)
+        if (off || status == Status.UNLOADED || status == Status.PAUSED)
             WireChart.dashes(g, points, 1.6F, color);
         else
             WireChart.stroke(g, points, selected ? 2.6F : 1.6F, color);
@@ -307,12 +307,18 @@ final class WireFocus {
         var edge = hot && target ? WireChart.PULL : selected ? theme.rowSelBorder : hot ? chart.quiet() : chart.faded(chart.quiet(), 0.6F);
         g.fill(left, top, left + boxW, top + BOX_H, edge);
         g.fill(left + 1, top + 1, left + boxW - 1, top + BOX_H - 1, selected ? theme.rowSelBg : hot ? theme.rowHoverBg : theme.rowBg);
+        var linked = WireLook.linked(graph, lane.other);
+
+        if (linked != null)
+            g.fill(left + 1, top + 1, left + 5, top + BOX_H - 1, WireLook.color(linked.color(), chart.ground()));
+
         var text = selected ? theme.rowSelText : theme.rowText;
         chart.icon(g, WireLook.icon(graph, lane.other), left + 6, top + 8, text);
         var name = WireLook.title(graph, lane.other).getString();
         var gone = lane.other.nodes().stream().anyMatch(data.unloaded()::contains);
 
-        if (font.width(name) <= room || gone) {
+        // Where it is from matters more than the end of a long name.
+        if (font.width(name) <= room || gone || linked != null) {
             var small = gone ? WireLook.text("unloaded") : WireLook.subtitle(graph, lane.other);
             g.drawString(font, chart.cut(name, room), left + 27, top + 7, text, false);
             g.drawString(font, chart.cut(small.getString(), room), left + 27, top + 18,
@@ -333,6 +339,11 @@ final class WireFocus {
         int left = hubX(), middle = left + hubW / 2;
         g.fill(left, hubTop, left + hubW, hubBottom, target ? WireChart.PULL : selected ? theme.rowSelBorder : chart.quiet());
         g.fill(left + 2, hubTop + 2, left + hubW - 2, hubBottom - 2, theme.rowBg);
+        var linked = WireLook.linked(graph, box);
+
+        if (linked != null)
+            g.fill(left + 2, hubTop + 2, left + hubW - 2, hubTop + 6, WireLook.color(linked.color(), chart.ground()));
+
         var gone = box.nodes().stream().filter(data.unloaded()::contains).count();
         var name = lines(WireLook.title(graph, box), 3);
         var small = lines(gone == 0 ? WireLook.subtitle(graph, box) : box.nodes().size() == 1 ? WireLook.text("unloaded")

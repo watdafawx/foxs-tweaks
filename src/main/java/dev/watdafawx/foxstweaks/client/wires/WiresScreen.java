@@ -8,23 +8,30 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
+import dev.watdafawx.foxstweaks.client.FoxsTweaksKeys;
 import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import dev.watdafawx.foxstweaks.wires.Box;
 import dev.watdafawx.foxstweaks.wires.Kind;
+import dev.watdafawx.foxstweaks.wires.LinkState;
+import dev.watdafawx.foxstweaks.wires.Linked;
 import dev.watdafawx.foxstweaks.wires.NodeRef;
 import dev.watdafawx.foxstweaks.wires.Split;
 import dev.watdafawx.foxstweaks.wires.Status;
 import dev.watdafawx.foxstweaks.wires.Wire;
 import dev.watdafawx.foxstweaks.wires.WireEdit;
 import dev.watdafawx.foxstweaks.wires.WireGraph;
+import dev.watdafawx.foxstweaks.wires.WireManage;
 import dev.watdafawx.foxstweaks.wires.WireNetwork;
 import dev.watdafawx.foxstweaks.wires.WireSnapshot;
+import dev.watdafawx.foxstweaks.wires.node.WireNodes;
 import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitButton;
 import io.github.watdafawx.foxui.KitDisplayMenu;
@@ -47,12 +54,13 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
- * The player's wiring. The overview shows every box and which feeds which; a click on a box shows that one with its wires.
- * The side panel holds one thing at a time: what needs attention, a box, or a wire. Every change is made here at once and
- * sent to the server, whose next snapshot replaces what is shown.
+ * One network's wiring, for everyone who may edit it. The overview shows every box and which feeds which; a click on a box shows that one with its wires.
+ * The side panel holds one thing at a time: what needs attention, a box, a wire, or the network itself. Every change is made here at once and
+ * sent to the server, whose next snapshot, also after a change of someone else, replaces what is shown.
  */
 public final class WiresScreen extends Screen implements KitScaled {
     private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(FoxKit.PREFS, "wires", 600, 330);
@@ -88,7 +96,20 @@ public final class WiresScreen extends Screen implements KitScaled {
     private @Nullable Pick picking;
     /** Where the boxes were that Tidy took from their place. */
     private Map<Integer, int[]> untidy = Map.of();
-    private int ticks, awaiting, lastSent = -ANSWER_TICKS;
+    /** Counts the changes sent, over all charts: the server never takes a number back. */
+    private static int sent;
+    /** Snapshots older than this change are not shown. */
+    private int waitFor;
+    private int ticks, lastSent = -ANSWER_TICKS;
+    /** Came in while the mouse held something. */
+    private @Nullable WireSnapshot held;
+    /** The network to ask for, or null while the server makes one. */
+    private @Nullable UUID wanted;
+    /** The side panel shows the network. */
+    private boolean settings;
+    private final WireNetPanel netPanel = new WireNetPanel(this);
+    private KitButton networkButton, framesButton;
+    private @Nullable KitPopover networkMenu;
 
     private Drag drag = Drag.NONE;
     private int dragButton;
@@ -112,17 +133,27 @@ public final class WiresScreen extends Screen implements KitScaled {
     WiresScreen(WireSnapshot data) {
         super(WireLook.text("title"));
         this.data = data;
+        wanted = data.info().id();
         chart.data(data);
     }
 
     // ---- data
 
     void update(WireSnapshot snapshot) {
-        awaiting = Math.max(0, awaiting - 1);
-
-        // Sent before the server saw the newest change here: showing it would undo that for a moment.
-        if (awaiting > 0 && ticks - lastSent < ANSWER_TICKS)
+        // It could take what the mouse holds out of the player's hand.
+        if (drag != Drag.NONE) {
+            held = snapshot;
             return;
+        }
+
+        // Taken before the server saw the newest change here: showing it would undo that for a moment.
+        if (snapshot.ack() < waitFor && ticks - lastSent < ANSWER_TICKS)
+            return;
+
+        if (!snapshot.info().id().equals(data.info().id())) {
+            enter(snapshot);
+            return;
+        }
 
         // Idle only says that the engine has not looked yet since the last change. What was true before still is, or every
         // edit would make all problems blink.
@@ -130,8 +161,14 @@ public final class WiresScreen extends Screen implements KitScaled {
             if (snapshot.status().get(wire.id()) == Status.IDLE && wire.equals(graph().wires().get(wire.id())) && data.status().containsKey(wire.id()))
                 snapshot.status().put(wire.id(), data.status().get(wire.id()));
 
+        var first = graph().boxes().isEmpty();
         data = snapshot;
         chart.data(snapshot);
+
+        // Nothing was there to look at, so the view is nowhere in particular.
+        if (first)
+            chart.fit();
+
         selected.retainAll(graph().boxes().keySet());
 
         if (picking != null && !graph().boxes().containsKey(picking.box))
@@ -145,6 +182,59 @@ public final class WiresScreen extends Screen implements KitScaled {
 
         if (!source().equals(builtFrom))
             stale = true;
+    }
+
+    /** Shows another network: chosen, just made, or because the last one is out of reach. */
+    private void enter(WireSnapshot snapshot) {
+        var made = wanted == null;
+        data = snapshot;
+        wanted = snapshot.info().id();
+        chart.data(snapshot);
+        chart.fit();
+        untidy = Map.of();
+        var popover = FoxKit.POPOVERS.open(this);
+
+        if (popover != null)
+            popover.close();
+
+        toOverview();
+
+        if (made) {
+            openSettings();
+            note = WireLook.text("note.network_made");
+        }
+    }
+
+    WireSnapshot data() {
+        return data;
+    }
+
+    GuiKitTheme theme() {
+        return theme;
+    }
+
+    UUID me() {
+        return minecraft.player.getUUID();
+    }
+
+    String cut(String text, int room) {
+        return chart.cut(text, room);
+    }
+
+    void rebuild() {
+        stale = true;
+    }
+
+    void clearNote() {
+        note = startNote();
+    }
+
+    void notice(Component text) {
+        note = text;
+    }
+
+    void boxes(UUID network, Map<Integer, Linked> boxes) {
+        netPanel.boxes(network, boxes);
     }
 
     private WireGraph graph() {
@@ -165,7 +255,7 @@ public final class WiresScreen extends Screen implements KitScaled {
     }
 
     private Object source() {
-        return List.of(focus, picking == null ? "" : picking, shown());
+        return List.of(focus, picking == null ? "" : picking, data.info().name(), data.info().color(), settings ? List.of(data.info(), netPanel.state()) : shown());
     }
 
     private Object shown() {
@@ -177,7 +267,8 @@ public final class WiresScreen extends Screen implements KitScaled {
 
         if (box != null) {
             var nodes = WireLook.members(graph(), box);
-            return List.of(box, nodes, nodes.stream().map(n -> data.unloaded().contains(n.id())).toList());
+            var linked = WireLook.linked(graph(), box);
+            return List.of(box, nodes, nodes.stream().map(n -> data.unloaded().contains(n.id())).toList(), linked == null ? "" : linked);
         }
 
         return List.copyOf(selected);
@@ -188,16 +279,61 @@ public final class WiresScreen extends Screen implements KitScaled {
     }
 
     /** Applies a change here and on the server. */
-    private void edit(WireEdit edit) {
+    void edit(WireEdit edit) {
         edit.apply(graph());
         chart.data(data);
 
         if (!connected())
             return;
 
-        PacketDistributor.sendToServer(new WireNetwork.Edit(edit));
-        awaiting++;
+        PacketDistributor.sendToServer(new WireNetwork.Edit(data.info().id(), number(), edit));
+    }
+
+    /** For the next change: what the server sends from before it is not shown. */
+    private int number() {
         lastSent = ticks;
+        waitFor = ++sent;
+        return sent;
+    }
+
+    /** Asks the server to change the network itself; the answer is a snapshot, and a message when it refuses. */
+    void manage(WireManage.Op op, String text, @Nullable UUID other, boolean on) {
+        if (!connected())
+            return;
+
+        // Asking for the old one before the new one is here would go back to it.
+        if (op == WireManage.Op.CREATE)
+            wanted = null;
+
+        PacketDistributor.sendToServer(new WireNetwork.Manage(data.info().id(), number(), op, text, Optional.ofNullable(other), on));
+    }
+
+    private void switchTo(UUID network) {
+        if (!connected() || network.equals(data.info().id()))
+            return;
+
+        wanted = network;
+        PacketDistributor.sendToServer(new WireNetwork.Request(WireNetwork.Look.KEEP, Optional.of(network), number()));
+    }
+
+    private void openSettings() {
+        select(List.of(), -1);
+        settings = true;
+        netPanel.open(WireNetPanel.Tab.NETWORK);
+    }
+
+    private void networkMenu(KitButton button) {
+        networkMenu = WireNetPanel.menu(this, WiresClient.networks(), data.info().id(), n -> switchTo(n.id()));
+        var y = WiresClient.networks().size() * 20 + 4;
+        networkMenu.add(new KitButton(() -> theme, 0, 0, 76, 18, WireLook.text("new_network"), b -> {
+            networkMenu.close();
+            manage(WireManage.Op.CREATE, "", null, false);
+        }), 0, y).setTooltip(tip("new_network"));
+        networkMenu.add(new KitButton(() -> theme, 0, 0, 76, 18, WireLook.text("settings"), b -> {
+            networkMenu.close();
+            openSettings();
+        }), 80, y).setTooltip(tip("settings"));
+        networkMenu.open(button, KitPopover.Side.BELOW, width, height);
     }
 
     /** Changes the selected wire's settings. Its panel shows them already, so it stays as it is. */
@@ -236,6 +372,7 @@ public final class WiresScreen extends Screen implements KitScaled {
         selected.addAll(boxes);
         selectedWire = wire;
         memberScroll = 0;
+        settings = false;
         note = startNote();
         stale = true;
     }
@@ -286,7 +423,14 @@ public final class WiresScreen extends Screen implements KitScaled {
         if (selected.size() < 2)
             return;
 
-        var parts = selected.stream().map(graph().boxes()::get).toList();
+        // Boxes of another network are not this one's to group.
+        var parts = selected.stream().map(graph().boxes()::get).filter(b -> b.remote().isEmpty()).toList();
+
+        if (parts.size() < 2) {
+            note = WireLook.text("note.group_linked");
+            return;
+        }
+
         var typed = fields.containsKey("group") ? fields.get("group").box.getValue().strip() : "";
         var name = !typed.isEmpty() ? typed : parts.stream().map(Box::name).filter(n -> !n.isEmpty()).findFirst().orElse("");
         var node = parts.getFirst().nodes().getFirst();
@@ -333,6 +477,15 @@ public final class WiresScreen extends Screen implements KitScaled {
     }
 
     private void connect(Box from, Box to) {
+        for (var end : List.of(from, to)) {
+            var linked = WireLook.linked(graph(), end);
+
+            if (linked != null && (linked.state() != LinkState.OK || !linked.access())) {
+                note = WireLook.text(linked.access() ? "link." + WireLook.lower(linked.state()) : "note.not_yours", linked.networkName());
+                return;
+            }
+        }
+
         // A second pull between the same boxes means another kind: the first route is there already.
         for (var kind : Kind.values()) {
             if (route(from, to, kind) != null)
@@ -422,7 +575,12 @@ public final class WiresScreen extends Screen implements KitScaled {
         slots = null;
         picker = null;
 
-        var x = PAD + 6 + font.width(title) + 10;
+        var info = data.info();
+        var name = Component.literal(info.name());
+        networkButton = addRenderableWidget(new WireNetPanel.MarkedButton(() -> theme, PAD + 2, PAD, Math.min(font.width(name), 116) + 33, 16, name,
+                info.color().getTextureDiffuseColor(), ItemStack.EMPTY, b -> networkMenu((KitButton) b)).opensMenu());
+        networkButton.setTooltip(tip("network"));
+        var x = after(networkButton) + 6;
 
         if (overview()) {
             if (picking != null)
@@ -447,6 +605,12 @@ public final class WiresScreen extends Screen implements KitScaled {
         }, SCALE);
         addRenderableWidget(display.trigger(width - PAD - 22, PAD, 16));
 
+        framesButton = icon(width - PAD - 44, PAD, this::framesIcon, b -> {
+            note = WiresClient.nextFrames();
+            framesTip();
+        });
+        framesTip();
+
         sideX = width - PAD - 4 - SIDE_W;
         chart.area(PAD + 4, BAR, sideX - PAD - 12, height - BAR - NOTE_H - PAD);
         focusView.area(PAD + 4, BAR, sideX - PAD - 12, height - BAR - NOTE_H - PAD);
@@ -454,7 +618,11 @@ public final class WiresScreen extends Screen implements KitScaled {
         panelBottom = height - PAD - 4;
         membersH = troubleH = 0;
 
-        if (wire() != null)
+        labels.clear();
+
+        if (settings)
+            netPanel.build(sideX, panelY, panelBottom, SIDE_W);
+        else if (wire() != null)
             wirePanel(wire());
         else if (box() != null)
             boxPanel(box());
@@ -483,6 +651,39 @@ public final class WiresScreen extends Screen implements KitScaled {
         chart.theme(theme);
     }
 
+    /** A small button with an item instead of text. */
+    private KitButton icon(int x, int y, Supplier<ItemStack> item, Consumer<KitButton> action) {
+        return addRenderableWidget(new KitButton(() -> theme, x, y, 18, 16, Component.empty(), b -> action.accept((KitButton) b)) {
+            @Override
+            protected void renderLabel(GuiGraphics g, int color, int yOff) {
+                g.pose().pushPose();
+                g.pose().translate(getX() + 3, getY() + 2 + yOff, 0);
+                g.pose().scale(0.75F, 0.75F, 1);
+                g.renderItem(item.get(), 0, 0);
+                g.pose().popPose();
+            }
+        });
+    }
+
+    /** An open eye shows frames, a closed one does not, the tool only while it is in hand. */
+    private ItemStack framesIcon() {
+        return switch (WiresClient.frames()) {
+            case ALWAYS -> new ItemStack(Items.ENDER_EYE);
+            case HOLDING -> new ItemStack(WireNodes.WIRE_TOOL_ITEM.get());
+            case NEVER -> new ItemStack(Items.ENDER_PEARL);
+        };
+    }
+
+    private void framesTip() {
+        var tip = Component.empty().append(WiresClient.framesText()).append("\n").append(WireLook.text("frames.tip").withStyle(ChatFormatting.GRAY));
+
+        if (!FoxsTweaksKeys.WIRE_FRAMES.isUnbound())
+            tip.append("\n").append(WireLook.text("frames.key", FoxsTweaksKeys.WIRE_FRAMES.getTranslatedKeyMessage()).withStyle(ChatFormatting.GRAY));
+
+        framesButton.setMessage(WiresClient.framesText());
+        framesButton.setTooltip(Tooltip.create(tip));
+    }
+
     private KitButton bar(int x, String key, Runnable action) {
         var label = WireLook.text(key);
         var button = new KitButton(() -> theme, x, PAD, font.width(label) + 14, 16, label, b -> action.run());
@@ -503,14 +704,14 @@ public final class WiresScreen extends Screen implements KitScaled {
         return Tooltip.create(WireLook.text(key + ".tip"));
     }
 
-    private <T extends AbstractWidget> T side(T widget, @Nullable String tip) {
+    <T extends AbstractWidget> T side(T widget, @Nullable String tip) {
         if (tip != null)
             widget.setTooltip(tip(tip));
 
         return addRenderableWidget(widget);
     }
 
-    private KitEditBox field(String name, int x, int y, int w, String value, int length, Consumer<String> commit) {
+    KitEditBox field(String name, int x, int y, int w, String value, int length, Consumer<String> commit) {
         var box = new KitEditBox(() -> theme, font, x, y, w, 16, WireLook.text(name));
         box.setMaxLength(length);
         box.setValue(value);
@@ -528,6 +729,10 @@ public final class WiresScreen extends Screen implements KitScaled {
     }
 
     private final List<Label> labels = new ArrayList<>();
+
+    void label(int x, int y, Component text, boolean title) {
+        labels.add(new Label(x, y, text, title));
+    }
 
     private void label(int y, String key) {
         labels.add(new Label(sideX, y + 5, WireLook.text(key), false));
@@ -641,6 +846,13 @@ public final class WiresScreen extends Screen implements KitScaled {
         var nodes = WireLook.members(graph(), box);
         var blocks = WireLook.blocks(graph(), box);
         var y = panelY;
+        var linked = WireLook.linked(graph(), box);
+
+        if (linked != null) {
+            linkedPanel(box, linked, nodes);
+            return;
+        }
+
         label(y, "name");
         field("name", sideX + LABEL_W, y, SIDE_W - LABEL_W, box.name(), WireGraph.NAME_LENGTH, name -> {
             edit(WireEdit.rename(box.id(), name));
@@ -679,7 +891,52 @@ public final class WiresScreen extends Screen implements KitScaled {
 
         labels.add(new Label(sideX, y, nodes.size() == 1 ? WireLook.text("node") : WireLook.text("nodes", nodes.size()), true));
         membersY = y + 12;
-        List<Object> rows = memberRows(nodes);
+        memberButtons(nodes, true);
+
+        var wired = graph().wires().values().stream().anyMatch(w -> w.from() == box.id() || w.to() == box.id());
+        var bottom = panelBottom - 16;
+
+        if (nodes.size() > 1)
+            side(new KitButton(() -> theme, sideX, bottom, font.width(WireLook.text("ungroup")) + 14, 16, WireLook.text("ungroup"), b -> ungroup()), "ungroup");
+
+        var text = WireLook.text("remove_wires");
+        side(new KitButton(() -> theme, sideX + SIDE_W - font.width(text) - 14, bottom, font.width(text) + 14, 16, text, b -> delete()), "remove_wires").active = wired;
+    }
+
+    /** A box of another network: what it is and where it is changed. */
+    private void linkedPanel(Box box, Linked linked, List<NodeRef> nodes) {
+        labels.add(new Label(sideX, panelY + 2, Component.literal(chart.cut(WireLook.title(graph(), box).getString(), SIDE_W)), true));
+        labels.add(new Label(sideX + 8, panelY + 15, Component.literal(chart.cut(WireLook.text("from", linked.networkName()).getString(), SIDE_W - 8)), false));
+        var y = panelY + 30;
+
+        // Drawn in render, over as many lines as it needs.
+        if (linked.state() != LinkState.OK || !linked.access())
+            y += font.split(linkedText(linked), SIDE_W).size() * 10 + 6;
+
+        labels.add(new Label(sideX, y, linked.count() == 1 ? WireLook.text("node") : WireLook.text("nodes", linked.count()), true));
+        membersY = y + 12;
+        memberButtons(nodes, false);
+        var bottom = panelBottom - 16;
+        var remove = WireLook.text("remove_linked");
+        side(new KitButton(() -> theme, sideX + SIDE_W - font.width(remove) - 14, bottom, font.width(remove) + 14, 16, remove, b -> {
+            edit(WireEdit.removeLinked(box.id()));
+            toOverview();
+            note = WireLook.text("note.linked_removed");
+        }), "remove_linked");
+
+        if (linked.access()) {
+            var open = WireLook.text("open_network");
+            side(new KitButton(() -> theme, sideX, bottom, font.width(open) + 14, 16, open, b -> switchTo(linked.network())), "open_network");
+        }
+    }
+
+    private static Component linkedText(Linked linked) {
+        return linked.state() != LinkState.OK ? WireLook.text("link." + WireLook.lower(linked.state()), linked.networkName()) : WireLook.text("note.not_yours", linked.networkName());
+    }
+
+    /** The buttons in the rows of nodes; {@link #members} draws the rest. */
+    private void memberButtons(List<NodeRef> nodes, boolean own) {
+        List<Object> rows = memberRows(nodes, own);
         var most = Math.max(MEMBER_H, (panelBottom - membersY - 22) / MEMBER_H * MEMBER_H);
         membersH = Math.min(rows.size() * MEMBER_H, most);
         var fit = membersH / MEMBER_H;
@@ -704,36 +961,34 @@ public final class WiresScreen extends Screen implements KitScaled {
         for (var i = 0; i < fit; i++) {
             var rowY = membersY + i * MEMBER_H;
 
-            if (rows.get(memberScroll + i) instanceof NodeRef node)
-                side(new KitButton(() -> theme, sideX + room - font.width(show) - 12, rowY + 2, font.width(show) + 12, 16, show, b -> show(node)), "show");
-            else if (rows.get(memberScroll + i) instanceof Storage storage)
+            if (rows.get(memberScroll + i) instanceof NodeRef node) {
+                var left = sideX + room - font.width(show) - 12;
+                side(new KitButton(() -> theme, left, rowY + 2, font.width(show) + 12, 16, show, b -> show(node)), "show");
+
+                if (own)
+                    icon(left - 20, rowY + 2, () -> new ItemStack(node.hidden() ? Items.ENDER_PEARL : Items.ENDER_EYE), b -> {
+                        edit(WireEdit.hide(node.id(), !node.hidden()));
+                        stale = true;
+                    }).setTooltip(tip(node.hidden() ? "hidden" : "visible"));
+            } else if (rows.get(memberScroll + i) instanceof Storage storage)
                 side(new KitSwitch(() -> theme, sideX + 20, rowY + 3, WireLook.text("storage"), storage.node.storageNetwork(), on -> {
                     edit(WireEdit.storage(storage.node.id(), on));
                     stale = true;
                 }), "storage");
         }
-
-        var wired = graph().wires().values().stream().anyMatch(w -> w.from() == box.id() || w.to() == box.id());
-        var bottom = panelBottom - 16;
-
-        if (nodes.size() > 1)
-            side(new KitButton(() -> theme, sideX, bottom, font.width(WireLook.text("ungroup")) + 14, 16, WireLook.text("ungroup"), b -> ungroup()), "ungroup");
-
-        var text = WireLook.text("remove_wires");
-        side(new KitButton(() -> theme, sideX + SIDE_W - font.width(text) - 14, bottom, font.width(text) + 14, 16, text, b -> delete()), "remove_wires").active = wired;
     }
 
     /** The second row of an AE2 interface: what a wire at it means. */
     private record Storage(NodeRef node) {
     }
 
-    private static List<Object> memberRows(List<NodeRef> nodes) {
+    private static List<Object> memberRows(List<NodeRef> nodes, boolean own) {
         List<Object> rows = new ArrayList<>();
 
         for (var node : nodes) {
             rows.add(node);
 
-            if (WireLook.isInterface(node))
+            if (own && WireLook.isInterface(node))
                 rows.add(new Storage(node));
         }
 
@@ -763,9 +1018,11 @@ public final class WiresScreen extends Screen implements KitScaled {
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         g.fill(0, 0, width, height, theme.backdropFill);
         theme.drawPanel(g, 2, 2, width - 4, height - 4);
-        g.drawString(font, title, PAD + 4, PAD + 4, theme.text, false);
-
         g.drawString(font, noteThatFits(sideX - PAD - 16), PAD + 4, height - PAD - 11, theme.muted, false);
+
+        // Its rows lie under the buttons in them.
+        if (settings)
+            netPanel.render(g);
     }
 
     @Override
@@ -775,6 +1032,10 @@ public final class WiresScreen extends Screen implements KitScaled {
         // A popover hangs on a widget of the panel, so the panel waits until it is closed.
         if (stale && !popover)
             rebuildWidgets();
+
+        // The button that opened it would show its tooltip on top.
+        if (popover && !typing())
+            setFocused(null);
 
         if (theme.glass != FoxKit.PREFS.glass())
             retheme();
@@ -862,15 +1123,30 @@ public final class WiresScreen extends Screen implements KitScaled {
         if (wire != null) {
             var status = WireLook.status(data.status(), wire);
             g.drawString(font, chart.cut(between(wire), SIDE_W), sideX, panelY + 21, theme.text, false);
-            var color = status == Status.MOVING ? theme.accentGreen : status == Status.FULL ? theme.accentGold : status == Status.UNLOADED ? theme.error : theme.muted;
-            g.drawString(font, chart.cut(WireLook.text("now." + WireLook.lower(status)).getString(), SIDE_W), sideX, panelY + 32, color, false);
+            var color = status == Status.MOVING ? theme.accentGreen : status == Status.FULL ? theme.accentGold : WireLook.problem(status) ? theme.error : theme.muted;
+            g.drawString(font, chart.cut(WireLook.now(graph(), wire, status).getString(), SIDE_W), sideX, panelY + 32, color, false);
         } else if (box() != null) {
-            members(g, WireLook.members(graph(), box()));
+            var linked = WireLook.linked(graph(), box());
+
+            if (linked != null) {
+                g.fill(sideX, panelY + 14, sideX + 4, panelY + 24, WireLook.color(linked.color(), theme.panelBg));
+
+                if (linked.state() != LinkState.OK || !linked.access()) {
+                    var y = panelY + 30;
+
+                    for (var line : font.split(linkedText(linked), SIDE_W)) {
+                        g.drawString(font, line, sideX, y, linked.state() != LinkState.OK ? theme.error : theme.muted, false);
+                        y += 10;
+                    }
+                }
+            }
+
+            members(g, WireLook.members(graph(), box()), linked == null);
         }
     }
 
-    private void members(GuiGraphics g, List<NodeRef> nodes) {
-        var rows = memberRows(nodes);
+    private void members(GuiGraphics g, List<NodeRef> nodes, boolean own) {
+        var rows = memberRows(nodes, own);
 
         for (var i = 0; i < membersH / MEMBER_H && memberScroll + i < rows.size(); i++) {
             if (!(rows.get(memberScroll + i) instanceof NodeRef node))
@@ -886,7 +1162,7 @@ public final class WiresScreen extends Screen implements KitScaled {
 
             var gone = data.unloaded().contains(node.id());
             var text = gone ? WireLook.place(node).getString() + " " + WireLook.text("unloaded").getString() : WireLook.place(node).getString();
-            var room = SIDE_W - 20 - font.width(WireLook.text("show")) - 16 - (memberBar == null ? 0 : KitScrollbar.SMALL_W + 2);
+            var room = SIDE_W - 20 - font.width(WireLook.text("show")) - 16 - (own ? 20 : 0) - (memberBar == null ? 0 : KitScrollbar.SMALL_W + 2);
             g.drawString(font, chart.cut(text, room), sideX + 20, y + 6, gone ? theme.error : theme.text, false);
         }
     }
@@ -965,6 +1241,15 @@ public final class WiresScreen extends Screen implements KitScaled {
     private List<FormattedCharSequence> about(Box box) {
         List<Component> lines = new ArrayList<>(List.of(WireLook.title(graph(), box)));
         var nodes = WireLook.members(graph(), box);
+        var linked = WireLook.linked(graph(), box);
+
+        if (linked != null) {
+            lines.add(WireLook.text("from", linked.networkName()).withStyle(s -> s.withColor(linked.color().getTextColor())));
+
+            if (linked.state() != LinkState.OK || !linked.access())
+                lines.add(linkedText(linked).copy().withStyle(linked.state() != LinkState.OK ? ChatFormatting.RED : ChatFormatting.GRAY));
+        }
+
         nodes.stream().limit(8).forEach(n -> lines.add(Component.empty().append(WireLook.blockName(n.block())).append(" \u00b7 ").append(WireLook.place(n))
                 .withStyle(data.unloaded().contains(n.id()) ? ChatFormatting.RED : ChatFormatting.GRAY)));
 
@@ -995,7 +1280,7 @@ public final class WiresScreen extends Screen implements KitScaled {
         for (var wire : wires) {
             var status = WireLook.status(data.status(), wire);
             lines.add(Component.empty().append(WireLook.text("kind." + WireLook.lower(wire.kind()))).append(" \u00b7 ").append(line(wire, status))
-                    .withStyle(status == Status.FULL ? ChatFormatting.GOLD : status == Status.UNLOADED ? ChatFormatting.RED : ChatFormatting.GRAY));
+                    .withStyle(status == Status.FULL ? ChatFormatting.GOLD : WireLook.problem(status) ? ChatFormatting.RED : ChatFormatting.GRAY));
 
             if (wires.size() == 1 && wire.filter().size() > 1)
                 lines.add(Component.literal(WireLook.joined(wire.kind(), wire.filter(), 5)).withStyle(ChatFormatting.GRAY));
@@ -1255,6 +1540,9 @@ public final class WiresScreen extends Screen implements KitScaled {
         if (troubleBar != null && mouseX >= sideX && mouseY >= troubleY)
             return troubleBar.scroll(scrollY);
 
+        if (settings && netPanel.scroll(mouseX, mouseY, scrollY))
+            return true;
+
         if (memberBar != null && mouseX >= sideX && mouseY >= membersY && mouseY < membersY + membersH)
             return memberBar.scroll(scrollY);
 
@@ -1282,7 +1570,7 @@ public final class WiresScreen extends Screen implements KitScaled {
             return true;
         }
 
-        if (key == GLFW.GLFW_KEY_ESCAPE && (drag != Drag.NONE || picking != null || focus >= 0 || selectedWire >= 0 || !selected.isEmpty())) {
+        if (key == GLFW.GLFW_KEY_ESCAPE && (drag != Drag.NONE || picking != null || focus >= 0 || settings || selectedWire >= 0 || !selected.isEmpty())) {
             if (drag != Drag.NONE)
                 stopDrag();
             else if (picking != null)
@@ -1313,11 +1601,26 @@ public final class WiresScreen extends Screen implements KitScaled {
 
     @Override
     public void tick() {
-        // Not while something is held: the answer could take it out of the player's hand.
-        if (++ticks % 20 == 0 && drag == Drag.NONE && connected()) {
-            PacketDistributor.sendToServer(new WireNetwork.Request(false));
-            awaiting++;
+        // Says that the chart is still open, and fetches what the wires are doing.
+        if (++ticks % 20 == 0 && connected())
+            PacketDistributor.sendToServer(new WireNetwork.Request(WireNetwork.Look.KEEP, Optional.ofNullable(wanted), sent));
+
+        if (held != null && drag == Drag.NONE) {
+            var late = held;
+            held = null;
+            update(late);
         }
+
+        if (settings)
+            netPanel.tick();
+    }
+
+    @Override
+    public void removed() {
+        if (connected())
+            PacketDistributor.sendToServer(new WireNetwork.Request(WireNetwork.Look.CLOSE, Optional.empty(), sent));
+
+        super.removed();
     }
 
     @Override
@@ -1354,6 +1657,34 @@ public final class WiresScreen extends Screen implements KitScaled {
 
     public int devHot() {
         return hotTrouble;
+    }
+
+    public AbstractWidget devNetwork() {
+        return networkButton;
+    }
+
+    public AbstractWidget devFrames() {
+        return framesButton;
+    }
+
+    public @Nullable KitPopover devMenu() {
+        return networkMenu;
+    }
+
+    public @Nullable KitPopover devNetPopover() {
+        return netPanel.devPopover();
+    }
+
+    public @Nullable AbstractWidget devBoxesButton(UUID network) {
+        return netPanel.devBoxes(network).orElse(null);
+    }
+
+    public boolean devSettings() {
+        return settings;
+    }
+
+    public Component devNote() {
+        return note;
     }
 
     public int devFocus() {

@@ -16,13 +16,16 @@ import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.energy.EnergyStorage;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
+/** Dev-only headless check of the wire engine, {@code runWiresCheck}; {@link WireNetsCheck} then checks sharing and links. */
 public final class WiresCheck {
     private final UUID owner = UUID.randomUUID();
     private final List<String> report = new ArrayList<>();
     private final BlockPos base = new BlockPos(1, 240, 1);
     private ServerLevel level;
     private WireStore store;
+    private WireNet net;
     private WireGraph graph;
+    private WireNetsCheck nets;
     private int ticks, a, b, c, d, network;
     private Wire last;
 
@@ -81,6 +84,7 @@ public final class WiresCheck {
     private void tick(ServerTickEvent.Post event) {
         var server = event.getServer();
         try {
+            if (nets != null && nets.tick()) return;
             if (ticks++ == 0) {
                 level = server.overworld();
                 store = WireStore.get(server);
@@ -88,18 +92,22 @@ public final class WiresCheck {
                 level.getChunk(0, 0);
                 if (ModList.get().isLoaded("ae2")) Network.setup(level, base.south(4));
             }
-            if (ticks % 30 != 1) return;
+            if (nets == null && ticks % 30 != 1) return;
             int step = ticks / 30;
-            if (step > 0) verify(step - 1);
-            if (step < 19) {
-                setup(step);
+            if (nets == null) {
+                if (step > 0) verify(step - 1);
+                if (step < 19) setup(step);
+                else {
+                    store.delete(net);
+                    nets = new WireNetsCheck(level, report);
+                }
                 return;
             }
         } catch (Throwable error) {
             error.printStackTrace();
             report.add("FAIL " + error);
         }
-        store.graphs().remove(owner);
+        if (net != null) store.delete(net);
         level.setChunkForced(0, 0, false);
         try {
             Files.write(Path.of("foxstweaks-wires-check.txt"), report);
@@ -111,8 +119,9 @@ public final class WiresCheck {
     }
 
     private void setup(int step) {
-        graph = new WireGraph();
-        store.graphs().put(owner, graph);
+        if (net != null) store.delete(net);
+        net = store.create(owner, "Check", "Check");
+        graph = net.graph;
         a = place(0, Blocks.CHEST);
         b = place(1, Blocks.CHEST);
         c = place(2, Blocks.CHEST);
@@ -183,7 +192,7 @@ public final class WiresCheck {
 
     private void verify(int step) {
         int x = logs(0), y = logs(1), z = logs(2);
-        var status = store.status(owner);
+        var status = store.status(net.id);
         switch (step) {
             case 0 -> check("chest to chest", x == 0 && y == 12);
             case 1, 2, 3 -> check(List.of("allow", "deny", "tag").get(step - 1),

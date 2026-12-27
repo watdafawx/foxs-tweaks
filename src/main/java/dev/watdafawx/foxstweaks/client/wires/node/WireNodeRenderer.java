@@ -5,8 +5,8 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 
 import dev.watdafawx.foxstweaks.client.compat.IrisShadowPass;
 import dev.watdafawx.foxstweaks.client.wires.WireHighlight;
+import dev.watdafawx.foxstweaks.client.wires.WiresClient;
 import dev.watdafawx.foxstweaks.wires.node.WireNodeEntity;
-import dev.watdafawx.foxstweaks.wires.node.WireNodes;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -16,15 +16,14 @@ import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.shapes.CollisionContext;
 
 /**
  * Draws a 12-edge 3D frame around the attached block's bounds using a tinted vanilla block texture
  * ({@code entityCutoutNoCull}, fullbright) so it stays crisp and artifact-free under Vanilla, Sodium and Iris shaders.
- * Visible only while the player holds the Wire Tool or Wire Node item (or while the node is highlighted), up to 48 blocks.
+ * In its network's colour, when {@link WiresClient#showsFrame} says so (or while the node is highlighted), up to 48 blocks. The server
+ * only sends the nodes of networks the player may edit.
  */
 public class WireNodeRenderer extends EntityRenderer<WireNodeEntity> {
     private static final ResourceLocation FRAME_TEXTURE =
@@ -32,7 +31,6 @@ public class WireNodeRenderer extends EntityRenderer<WireNodeEntity> {
     private static final double MAX_DIST_SQ = 48.0 * 48.0;
     private static final float INFLATE = 0.004F;
     private static final float THICKNESS = 0.036F;
-    private static final int COLOR_NORMAL = 0xFF38D4E8;
     private static final int COLOR_HIGHLIGHT = 0xFFFFC845;
 
     public WireNodeRenderer(EntityRendererProvider.Context context) {
@@ -58,25 +56,16 @@ public class WireNodeRenderer extends EntityRenderer<WireNodeEntity> {
         var attached = entity.attachedPos();
         boolean highlighted = WireHighlight.isHighlighted(level.dimension().location(), attached);
 
-        if (!highlighted && !holdingWireItem(player))
+        var network = WiresClient.network(entity.network());
+
+        // Without an entry the list of networks is still on its way.
+        if (!highlighted && (network == null || !WiresClient.showsFrame(player, entity.frameHidden())))
             return;
 
         var bounds = blockLocalBounds(entity, attached);
-        int color = highlighted ? COLOR_HIGHLIGHT : COLOR_NORMAL;
+        int color = highlighted ? COLOR_HIGHLIGHT : network.color().getTextureDiffuseColor();
         var consumer = buffer.getBuffer(RenderType.entityCutoutNoCull(FRAME_TEXTURE));
         emitFrame(poseStack.last(), consumer, bounds, color);
-    }
-
-    private static boolean holdingWireItem(Player player) {
-        return isWireItem(player.getMainHandItem()) || isWireItem(player.getOffhandItem());
-    }
-
-    private static boolean isWireItem(ItemStack stack) {
-        if (stack.isEmpty())
-            return false;
-
-        var item = stack.getItem();
-        return item == WireNodes.WIRE_TOOL_ITEM.get() || item == WireNodes.WIRE_NODE_ITEM.get();
     }
 
     private static AABB blockLocalBounds(WireNodeEntity entity, BlockPos pos) {

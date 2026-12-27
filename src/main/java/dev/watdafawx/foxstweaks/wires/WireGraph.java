@@ -1,21 +1,23 @@
 package dev.watdafawx.foxstweaks.wires;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 /**
- * One player's whole wiring: their nodes, the boxes they sit in and the wires between boxes. There are no networks
- * and no channels. Invariant: every node is in exactly one box, and every wire joins two different existing boxes.
+ * The wiring of one {@link WireNet}: its nodes, the boxes they sit in and the wires between boxes. Invariant: every node is in
+ * exactly one box, and every wire joins two different existing boxes. A box of a linked network ({@link Box#remote}) has no nodes.
  */
 public final class WireGraph {
-    public static final int MAX_NODES = 1000, MAX_WIRES = 1000, NAME_LENGTH = 32;
+    public static final int MAX_NODES = 1000, MAX_WIRES = 1000, MAX_LINKED = 200, NAME_LENGTH = 32;
     private static final int COLUMNS = 5, CELL_W = 180, CELL_H = 64;
     /** The x and y of a box without a place of its own. */
     public static final int NOWHERE = 16;
@@ -30,7 +32,10 @@ public final class WireGraph {
     private final Map<UUID, NodeRef> nodes = new LinkedHashMap<>();
     private final Map<Integer, Box> boxes = new LinkedHashMap<>();
     private final Map<Integer, Wire> wires = new LinkedHashMap<>();
-    private int nextId = 1;
+    private final Map<Integer, List<Integer>> replaced = new HashMap<>();
+    /** Client side: what the boxes of linked networks look like. See {@link WireSnapshot}. */
+    private Map<Integer, Linked> linked = Map.of();
+    private int nextId = 1, seed;
     private int revision;
 
     public WireGraph() {
@@ -41,6 +46,45 @@ public final class WireGraph {
         boxes.forEach(b -> this.boxes.put(b.id(), b));
         wires.forEach(w -> this.wires.put(w.id(), w));
         this.nextId = nextId;
+    }
+
+    /** For sending: a packet is written on another thread, while this one goes on changing. */
+    public WireGraph copy() {
+        return new WireGraph(List.copyOf(nodes.values()), List.copyOf(boxes.values()), List.copyOf(wires.values()), nextId);
+    }
+
+    public Map<Integer, Linked> linked() {
+        return linked;
+    }
+
+    public void linked(Map<Integer, Linked> value) {
+        linked = value;
+    }
+
+    /**
+     * The next new ids are counted from here. The chart sends one with each edit, so that a wire it already shows gets the same id
+     * on the server, also when someone else added one a moment before.
+     */
+    void seed(int value) {
+        // The counted ids of nodes stay far below.
+        seed = value == 0 ? 0 : 0x20000000 | value & 0x1FFFFFFF;
+    }
+
+    private int newId() {
+        int id;
+
+        do
+            id = seed != 0 ? seed++ : nextId++;
+        while (boxes.containsKey(id) || wires.containsKey(id));
+
+        return id;
+    }
+
+    /** Which boxes took the place of which, since this was last asked: other networks may show them. */
+    Map<Integer, List<Integer>> takeReplaced() {
+        var taken = Map.copyOf(replaced);
+        replaced.clear();
+        return taken;
     }
 
     /** False for a box that still lies where {@link #addNode} or {@link #ungroup} left it: the chart finds those a place itself. */
@@ -77,7 +121,7 @@ public final class WireGraph {
                 return false;
 
             var slot = boxes.size();
-            var id = nextId++;
+            var id = newId();
             boxes.put(id, new Box(id, "", List.of(node.id()), NOWHERE + slot % COLUMNS * CELL_W, NOWHERE + slot / COLUMNS * CELL_H, ""));
         }
 
@@ -122,7 +166,7 @@ public final class WireGraph {
         if (from == to || !boxes.containsKey(from) || !boxes.containsKey(to) || wires.size() >= MAX_WIRES || find(from, to, kind) != null)
             return null;
 
-        var wire = Wire.create(nextId++, from, to, kind);
+        var wire = Wire.create(newId(), from, to, kind);
         wires.put(wire.id(), wire);
         revision++;
         return wire;
@@ -158,7 +202,8 @@ public final class WireGraph {
      * (the first wire wins where two become the same route), and wires between members are dropped.
      */
     public Box group(List<Integer> ids, String name) {
-        var members = ids.stream().distinct().map(boxes::get).filter(java.util.Objects::nonNull).toList();
+        // A box of another network belongs to that one; it cannot be mixed with nodes of this one.
+        var members = ids.stream().distinct().map(boxes::get).filter(b -> b != null && b.remote().isEmpty()).toList();
 
         if (members.size() < 2)
             return null;
@@ -166,7 +211,13 @@ public final class WireGraph {
         var inside = new LinkedHashSet<UUID>();
         members.forEach(b -> inside.addAll(b.nodes()));
         var first = members.getFirst();
-        var merged = new Box(nextId++, name, List.copyOf(inside), first.x(), first.y(), first.icon());
+        var merged = new Box(newId(), name, List.copyOf(inside), first.x(), first.y(), first.icon());
+        members.forEach(b -> replaced.put(b.id(), List.of(merged.id())));
+        merge(members, merged);
+        return merged;
+    }
+
+    private void merge(List<Box> members, Box merged) {
         var gone = members.stream().map(Box::id).collect(java.util.stream.Collectors.toSet());
         var old = List.copyOf(wires.values());
         boxes.keySet().removeAll(gone);
@@ -182,7 +233,64 @@ public final class WireGraph {
         }
 
         revision++;
-        return merged;
+    }
+
+    // ---- boxes of linked networks
+
+    /** Adds a box that stands for one of another network, or returns null when it is there already or the chart is full. */
+    public Box addLinked(UUID network, Box there) {
+        var shown = boxes.values().stream().filter(b -> b.remote().isPresent()).toList();
+
+        if (shown.size() >= MAX_LINKED || shown.stream().map(b -> b.remote().get()).anyMatch(r -> r.network().equals(network) && r.boxes().contains(there.id())))
+            return null;
+
+        var box = new Box(newId(), there.name(), List.of(), NOWHERE, NOWHERE, there.icon(), Optional.of(new Box.Remote(network, List.of(there.id()))));
+        boxes.put(box.id(), box);
+        revision++;
+        return box;
+    }
+
+    /** Takes a box of another network off this chart, with its wires here. */
+    public void removeLinked(int id) {
+        var box = boxes.get(id);
+
+        if (box == null || box.remote().isEmpty())
+            return;
+
+        boxes.remove(id);
+        wires.values().removeIf(w -> w.from() == id || w.to() == id);
+        revision++;
+    }
+
+    /** The other network grouped or ungrouped: its boxes here follow. Two that became the same one are joined, as there. */
+    boolean relink(UUID network, Map<Integer, List<Integer>> changes) {
+        var changed = false;
+
+        for (var box : List.copyOf(boxes.values())) {
+            var remote = box.remote().filter(r -> r.network().equals(network) && r.boxes().stream().anyMatch(changes::containsKey)).orElse(null);
+
+            if (remote == null)
+                continue;
+
+            var now = remote.boxes().stream().flatMap(b -> changes.getOrDefault(b, List.of(b)).stream()).distinct().toList();
+            var moved = box.withRemote(new Box.Remote(network, now));
+            var twin = boxes.values().stream().filter(b -> b.id() != box.id() && b.remote().filter(r -> r.network().equals(network)
+                    && r.boxes().stream().anyMatch(now::contains)).isPresent()).findFirst().orElse(null);
+
+            if (twin == null) {
+                boxes.put(box.id(), moved);
+            } else {
+                var all = new LinkedHashSet<>(twin.remote().get().boxes());
+                all.addAll(now);
+                // Keeps the id of the one that was there first: the chart may have it open.
+                merge(List.of(twin, moved), twin.withRemote(new Box.Remote(network, List.copyOf(all))));
+            }
+
+            changed = true;
+            revision++;
+        }
+
+        return changed;
     }
 
     /** Gives every node of a group its own box again, each with a copy of the group's wires. */
@@ -197,12 +305,13 @@ public final class WireGraph {
         for (var node : group.nodes()) {
             // The first one takes the group's place; the others have none yet.
             var first = parts.isEmpty();
-            var part = new Box(nextId++, "", List.of(node), first ? group.x() : NOWHERE, first ? group.y() : NOWHERE, "");
+            var part = new Box(newId(), "", List.of(node), first ? group.x() : NOWHERE, first ? group.y() : NOWHERE, "");
             boxes.put(part.id(), part);
             parts.add(part.id());
         }
 
         boxes.remove(id);
+        replaced.put(id, List.copyOf(parts));
 
         for (var wire : List.copyOf(wires.values())) {
             if (wire.from() != id && wire.to() != id)
@@ -214,7 +323,7 @@ public final class WireGraph {
                 if (wires.size() >= MAX_WIRES)
                     break;
 
-                var copy = wire.withEnds(nextId++, wire.from() == id ? part : wire.from(), wire.to() == id ? part : wire.to());
+                var copy = wire.withEnds(newId(), wire.from() == id ? part : wire.from(), wire.to() == id ? part : wire.to());
                 wires.put(copy.id(), copy);
             }
         }

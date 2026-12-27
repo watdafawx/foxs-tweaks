@@ -46,6 +46,10 @@ public record Wire(int id, int from, int to, Kind kind, List<String> filter, boo
         return new Wire(id, from, to, kind, List.of(), false, 0, 0, Split.PRIORITY, true, Optional.empty(), Optional.empty());
     }
 
+    public Wire switchedOff() {
+        return new Wire(id, from, to, kind, filter, deny, keep, priority, split, false, fromSide, toSide);
+    }
+
     public Wire withEnds(int newId, int newFrom, int newTo) {
         return new Wire(newId, newFrom, newTo, kind, filter, deny, keep, priority, split, enabled, fromSide, toSide);
     }

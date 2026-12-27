@@ -189,6 +189,30 @@ public final class ClientConfig {
         BUILDER.pop();
     }
 
+    // ---- wires ----
+    /** When the frames of wire nodes show on their blocks. */
+    public enum WireFrames implements net.neoforged.neoforge.common.TranslatableEnum {
+        ALWAYS, HOLDING, NEVER;
+
+        @Override
+        public net.minecraft.network.chat.Component getTranslatedName() {
+            return net.minecraft.network.chat.Component.translatable("foxstweaks.option.wire_frames." + name().toLowerCase(java.util.Locale.ROOT));
+        }
+    }
+
+    static {
+        BUILDER.push("wires");
+    }
+
+    public static final ModConfigSpec.EnumValue<WireFrames> WIRE_FRAMES = BUILDER
+            .comment("When the coloured frames of Wire Nodes show on their blocks. HOLDING: while you hold a Wire Tool or Wire Node.",
+                    "The eye button in the wiring chart and a key change this.")
+            .defineEnum("wiresNodeFrames", WireFrames.HOLDING);
+
+    static {
+        BUILDER.pop();
+    }
+
     // ---- ravenShelf ----
     static {
         BUILDER.push("ravenShelf");

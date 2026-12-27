@@ -136,14 +136,14 @@ final class WireChart {
     int color(Status status) {
         return switch (status) {
             case FULL -> warn;
-            case UNLOADED -> bad;
+            case UNLOADED, PAUSED -> bad;
             default -> quiet;
         };
     }
 
     /** The same on a list row, which is light in the light theme. */
     int rowColor(Status status) {
-        return status == Status.FULL || status == Status.UNLOADED ? GuiKitTheme.ensureContrast(color(status), theme.rowBg, 4.5) : theme.rowMuted;
+        return WireLook.problem(status) ? GuiKitTheme.ensureContrast(color(status), theme.rowBg, 4.5) : theme.rowMuted;
     }
 
     int quiet() {
@@ -426,7 +426,7 @@ final class WireChart {
     }
 
     private static Status worse(Status a, Status b) {
-        return a == Status.UNLOADED ? a : b;
+        return a == Status.FULL ? b : a;
     }
 
     /** What is wrong on a line, or null. */
@@ -601,10 +601,12 @@ final class WireChart {
         var graph = graph();
         g.pose().pushPose();
         g.pose().translate(boxX(box), boxY(box), 0);
-        var edge = target ? PULL : selected ? theme.rowSelBorder : faded(quiet, 0.75F);
+        var linked = WireLook.linked(graph, box);
+        var edge = target ? PULL : selected ? theme.rowSelBorder : linked != null ? WireLook.color(linked.color(), ground) : faded(quiet, 0.75F);
+        var size = WireLook.size(graph, box);
 
         // A group looks like a small pile.
-        if (box.nodes().size() > 1) {
+        if (size > 1) {
             g.fill(3, -3, BOX_W + 3, BOX_H - 3, edge);
             g.fill(4, -2, BOX_W + 2, BOX_H - 4, ground);
         }
@@ -612,14 +614,19 @@ final class WireChart {
         g.fill(0, 0, BOX_W, BOX_H, edge);
         var inset = selected || target ? 2 : 1;
         g.fill(inset, inset, BOX_W - inset, BOX_H - inset, selected ? theme.rowSelBg : theme.rowBg);
+
+        // Of another network: in that one's colour.
+        if (linked != null)
+            g.fill(1, 1, 5, BOX_H - 1, WireLook.color(linked.color(), ground));
+
         port(g, BOX_W, portHot ? PORT + 2 : PORT, portHot ? PULL : PORT_COLOR, ground);
         var text = selected ? theme.rowSelText : theme.rowText;
         icon(g, WireLook.icon(graph, box), 7, 7, text);
 
         if (readable()) {
-            var gone = data.unloaded().stream().filter(box.nodes()::contains).count();
-            var small = gone == 0 ? WireLook.subtitle(graph, box) : box.nodes().size() == 1 ? WireLook.text("unloaded")
-                    : WireLook.text("unloaded.some", gone, box.nodes().size());
+            var gone = linked != null ? 0 : data.unloaded().stream().filter(box.nodes()::contains).count();
+            var small = gone == 0 ? WireLook.subtitle(graph, box) : size == 1 ? WireLook.text("unloaded")
+                    : WireLook.text("unloaded.some", gone, size);
             var smallColor = selected ? theme.rowSelText : gone > 0 ? GuiKitTheme.ensureContrast(bad, theme.rowBg, 4.5) : theme.rowMuted;
             var back = returning.contains(box.id());
             g.drawString(font, cut(WireLook.title(graph, box).getString(), BOX_W - 36), 27, 6, text, false);
