@@ -22,5 +22,10 @@ node to a block, never copy its code or art. No new textures: reuse vanilla (or 
 | Moving items, fluids, power; AE2 | `wires/engine/` (AE2 types only in classes loaded behind `isLoaded("ae2")`) |
 | The chart screen | `client/wires/` |
 
+## Engine
+`WireEngine` rebuilds routes on graph revision changes. Source boxes share a tick phase so priority order holds.
+`Endpoint` caches sided capabilities. `MePort` uses powered ME operations and requires an allow list to export.
+`Transit` saves rejected inserts that cannot return to their source and retries once per second.
+
 ## Checks
 `build.bat runWiresCheck` (headless, engine, `foxstweaks-wires-check.txt`), `build.bat runWiresShot` (chart, on rig).

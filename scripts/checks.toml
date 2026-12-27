@@ -279,3 +279,6 @@ files = []
 files = []
 [hologramSimpleKCheck.lines]
 "client/HologramCreatorScreen.java" = "[bB]lueprint|[sS]hortcutSheet"
+
+[wiresCheck]
+files = ["wires/engine/**", "dev/WiresCheck.java", "wires/WireGraph.java", "wires/WireStore.java", "wires/Wire.java"]
