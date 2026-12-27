@@ -4,9 +4,6 @@
 
 - Removed the Magnet Blocker block; the Magnetar does its job. Blockers you already placed turn into Magnetars that only block magnets,
   with the same area, owner and redstone mode, and Magnet Blocker items turn into Magnetars.
-
-## 1.172.0
-
 - Item Magnet and Magnetar: calmer, clearer screens. Settings are tick boxes with a name instead of pictures: everything on the General
   tab, Send to AE2, Overflow, Destroy and Protect, and on the Magnetar Collect, Block magnets, Collect XP and Void extra.
 - The tabs show real items at full size, which follow your resource pack, and tools are plain one-colour signs. "Exact" is a word now.
