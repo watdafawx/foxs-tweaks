@@ -1,0 +1,25 @@
+package dev.watdafawx.foxstweaks.wires;
+
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.loading.FMLEnvironment;
+
+/** Fox's wiring: nodes on blocks, joined by wires drawn on a chart. See docs/agents/wires.md. */
+public final class Wires {
+    public static void init(IEventBus modBus) {
+        modBus.addListener(WireNetwork::register);
+        dev.watdafawx.foxstweaks.wires.node.WireNodes.init(modBus);
+        dev.watdafawx.foxstweaks.wires.engine.WireEngine.init();
+
+        if (FMLEnvironment.dist.isClient())
+            dev.watdafawx.foxstweaks.client.wires.WiresClient.init(modBus);
+
+        if (!FMLEnvironment.production && Boolean.getBoolean("foxstweaks.wiresCheck"))
+            dev.watdafawx.foxstweaks.dev.WiresCheck.install();
+
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.wiresShot"))
+            dev.watdafawx.foxstweaks.client.dev.WiresShot.install();
+    }
+
+    private Wires() {
+    }
+}

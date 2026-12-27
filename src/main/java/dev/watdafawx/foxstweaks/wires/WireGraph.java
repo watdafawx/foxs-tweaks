@@ -1,0 +1,215 @@
+package dev.watdafawx.foxstweaks.wires;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+
+/**
+ * One player's whole wiring: their nodes, the boxes they sit in and the wires between boxes. There are no networks
+ * and no channels. Invariant: every node is in exactly one box, and every wire joins two different existing boxes.
+ */
+public final class WireGraph {
+    public static final int MAX_NODES = 1000, MAX_WIRES = 1000, NAME_LENGTH = 32;
+    private static final int COLUMNS = 5, CELL_W = 180, CELL_H = 64;
+
+    public static final Codec<WireGraph> CODEC = RecordCodecBuilder.create(i -> i.group(
+            NodeRef.CODEC.listOf().fieldOf("nodes").forGetter(g -> List.copyOf(g.nodes.values())),
+            Box.CODEC.listOf().fieldOf("boxes").forGetter(g -> List.copyOf(g.boxes.values())),
+            Wire.CODEC.listOf().fieldOf("wires").forGetter(g -> List.copyOf(g.wires.values())),
+            Codec.INT.fieldOf("nextId").forGetter(g -> g.nextId))
+            .apply(i, WireGraph::new));
+
+    private final Map<UUID, NodeRef> nodes = new LinkedHashMap<>();
+    private final Map<Integer, Box> boxes = new LinkedHashMap<>();
+    private final Map<Integer, Wire> wires = new LinkedHashMap<>();
+    private int nextId = 1;
+    private int revision;
+
+    public WireGraph() {
+    }
+
+    private WireGraph(List<NodeRef> nodes, List<Box> boxes, List<Wire> wires, int nextId) {
+        nodes.forEach(n -> this.nodes.put(n.id(), n));
+        boxes.forEach(b -> this.boxes.put(b.id(), b));
+        wires.forEach(w -> this.wires.put(w.id(), w));
+        this.nextId = nextId;
+    }
+
+    public Map<UUID, NodeRef> nodes() {
+        return nodes;
+    }
+
+    public Map<Integer, Box> boxes() {
+        return boxes;
+    }
+
+    public Map<Integer, Wire> wires() {
+        return wires;
+    }
+
+    /** Goes up on every change; the engine rebuilds what it caches when it differs. Not saved. */
+    public int revision() {
+        return revision;
+    }
+
+    public Box boxOf(UUID node) {
+        return boxes.values().stream().filter(b -> b.nodes().contains(node)).findFirst().orElse(null);
+    }
+
+    /** A new node gets its own box; a node that is already known only has its data refreshed. */
+    public boolean addNode(NodeRef node) {
+        if (!nodes.containsKey(node.id())) {
+            if (nodes.size() >= MAX_NODES)
+                return false;
+
+            var slot = boxes.size();
+            var id = nextId++;
+            boxes.put(id, new Box(id, "", List.of(node.id()), 16 + slot % COLUMNS * CELL_W, 16 + slot / COLUMNS * CELL_H, ""));
+        }
+
+        nodes.put(node.id(), node);
+        revision++;
+        return true;
+    }
+
+    public void removeNode(UUID node) {
+        if (nodes.remove(node) == null)
+            return;
+
+        var box = boxOf(node);
+
+        if (box != null) {
+            var rest = new ArrayList<>(box.nodes());
+            rest.remove(node);
+
+            if (rest.isEmpty()) {
+                boxes.remove(box.id());
+                wires.values().removeIf(w -> w.from() == box.id() || w.to() == box.id());
+            } else {
+                boxes.put(box.id(), box.withNodes(rest));
+            }
+        }
+
+        revision++;
+    }
+
+    public void putNode(NodeRef node) {
+        if (nodes.replace(node.id(), node) != null)
+            revision++;
+    }
+
+    public void putBox(Box box) {
+        if (boxes.replace(box.id(), box) != null)
+            revision++;
+    }
+
+    /** Adds a wire, or returns null when a box is missing, both ends are one box, or that route already exists. */
+    public Wire addWire(int from, int to, Kind kind) {
+        if (from == to || !boxes.containsKey(from) || !boxes.containsKey(to) || wires.size() >= MAX_WIRES || find(from, to, kind) != null)
+            return null;
+
+        var wire = Wire.create(nextId++, from, to, kind);
+        wires.put(wire.id(), wire);
+        revision++;
+        return wire;
+    }
+
+    /** Replaces a wire's settings; its ends stay as they are. */
+    public void updateWire(Wire changed) {
+        var old = wires.get(changed.id());
+
+        if (old == null)
+            return;
+
+        var same = find(old.from(), old.to(), changed.kind());
+
+        if (same != null && same.id() != old.id())
+            return;
+
+        wires.put(old.id(), changed.withEnds(old.id(), old.from(), old.to()));
+        revision++;
+    }
+
+    public void removeWire(int id) {
+        if (wires.remove(id) != null)
+            revision++;
+    }
+
+    private Wire find(int from, int to, Kind kind) {
+        return wires.values().stream().filter(w -> w.from() == from && w.to() == to && w.kind() == kind).findFirst().orElse(null);
+    }
+
+    /**
+     * Puts several boxes into one. The first one named keeps its place; the group takes over every member's wires
+     * (the first wire wins where two become the same route), and wires between members are dropped.
+     */
+    public Box group(List<Integer> ids, String name) {
+        var members = ids.stream().distinct().map(boxes::get).filter(java.util.Objects::nonNull).toList();
+
+        if (members.size() < 2)
+            return null;
+
+        var inside = new LinkedHashSet<UUID>();
+        members.forEach(b -> inside.addAll(b.nodes()));
+        var first = members.getFirst();
+        var merged = new Box(nextId++, name, List.copyOf(inside), first.x(), first.y(), first.icon());
+        var gone = members.stream().map(Box::id).collect(java.util.stream.Collectors.toSet());
+        var old = List.copyOf(wires.values());
+        boxes.keySet().removeAll(gone);
+        boxes.put(merged.id(), merged);
+        wires.clear();
+
+        for (var wire : old) {
+            var from = gone.contains(wire.from()) ? merged.id() : wire.from();
+            var to = gone.contains(wire.to()) ? merged.id() : wire.to();
+
+            if (from != to && find(from, to, wire.kind()) == null)
+                wires.put(wire.id(), wire.withEnds(wire.id(), from, to));
+        }
+
+        revision++;
+        return merged;
+    }
+
+    /** Gives every node of a group its own box again, each with a copy of the group's wires. */
+    public void ungroup(int id) {
+        var group = boxes.get(id);
+
+        if (group == null || group.nodes().size() < 2)
+            return;
+
+        var parts = new ArrayList<Integer>();
+        var row = 0;
+
+        for (var node : group.nodes()) {
+            var part = new Box(nextId++, "", List.of(node), group.x(), group.y() + row++ * CELL_H, "");
+            boxes.put(part.id(), part);
+            parts.add(part.id());
+        }
+
+        boxes.remove(id);
+
+        for (var wire : List.copyOf(wires.values())) {
+            if (wire.from() != id && wire.to() != id)
+                continue;
+
+            wires.remove(wire.id());
+
+            for (var part : parts) {
+                if (wires.size() >= MAX_WIRES)
+                    break;
+
+                var copy = wire.withEnds(nextId++, wire.from() == id ? part : wire.from(), wire.to() == id ? part : wire.to());
+                wires.put(copy.id(), copy);
+            }
+        }
+
+        revision++;
+    }
+}

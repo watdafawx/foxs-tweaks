@@ -451,6 +451,30 @@ public final class ServerConfig {
 
     static { BUILDER.pop(); }
 
+    static {
+        BUILDER.push("wires");
+    }
+
+    public static final ModConfigSpec.IntValue WIRES_ITEMS_PER_OP = BUILDER
+            .comment("Most items one wire moves in one operation.")
+            .defineInRange("wiresItemsPerOperation", 64, 1, 100000);
+
+    public static final ModConfigSpec.IntValue WIRES_TICKS_PER_OP = BUILDER
+            .comment("Ticks between two operations of a wire. Power moves every tick.")
+            .defineInRange("wiresTicksPerOperation", 10, 1, 1200);
+
+    public static final ModConfigSpec.IntValue WIRES_FLUID_PER_OP = BUILDER
+            .comment("Most fluid, in mB, one wire moves in one operation.")
+            .defineInRange("wiresFluidPerOperation", 8000, 1, 100000000);
+
+    public static final ModConfigSpec.IntValue WIRES_ENERGY_PER_TICK = BUILDER
+            .comment("Most power, in FE, one wire moves in one tick.")
+            .defineInRange("wiresEnergyPerTick", 100000, 1, Integer.MAX_VALUE);
+
+    static {
+        BUILDER.pop();
+    }
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 
     /** False before a world's server config is read (main menu, datapack loading); callers fall back to the defaults. */

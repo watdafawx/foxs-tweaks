@@ -738,6 +738,22 @@ neoForge {
             programArgument '--nogui'
         }
 
+        // Dev-only headless check of the wire engine (dev/WiresCheck). run-wires/mods: AE2 and GuideME.
+        // Writes foxstweaks-wires-check.txt and stops the server.
+        wiresCheck {
+            server()
+            gameDirectory = file('run-wires')
+            systemProperty 'foxstweaks.wiresCheck', 'true'
+            programArgument '--nogui'
+        }
+
+        // Dev-only check and screenshots of the wiring chart (client/dev/WiresShot), on rig.
+        wiresShot {
+            client()
+            gameDirectory = file('run-wires-gui')
+            systemProperty 'foxstweaks.wiresShot', 'true'
+        }
+
         // The same check's machine survey against every AE2 addon at once (run-accel-all/mods).
         accelDump {
             server()

@@ -71,6 +71,8 @@ public class FoxsTweaks {
         FoxsTweaksItems.init(modBus);
         dev.watdafawx.foxstweaks.magnet.MagnetBlocks.init(modBus);
 
+        dev.watdafawx.foxstweaks.wires.Wires.init(modBus);
+
         // Overworld copy: datapack dimension + portals made of a vanilla frame block and vanilla portal blocks.
         dev.watdafawx.foxstweaks.dimension.OverworldCopyEvents.init(modBus);
 
