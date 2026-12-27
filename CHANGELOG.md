@@ -7,6 +7,13 @@
 - Each wire has a filter (items or tags), a keep amount, a priority, a way of sharing and block sides. Boxes can be grouped and named.
 - The chart shows the factory from left to right and marks only problems. Click a box to see what comes in and what goes out.
 - Works with AE2: a node on an ME Interface can use the whole storage network.
+- Made for playing together: wiring lives in named networks. Invite friends, or let your FTB team or everyone on the server edit one, and
+  you all see each other's changes while the chart is open. You get your first network by itself; the button at the top left switches,
+  makes and changes them. New Wire Nodes join the network you used last, and the Wire Tool on a node opens the network it belongs to.
+- Networks exchange nothing until you link them. Then you can add boxes of the other network to your chart and wire them; they carry its
+  colour and name. If the link ends, those wires pause and say why, and no items are lost.
+- Node frames have the colour of their network, and only players who can edit it see them. Show them always, while you hold a wire item,
+  or never (button in the chart, or a key you can set), and hide single nodes in their box panel.
 
 ## 1.173.0
 

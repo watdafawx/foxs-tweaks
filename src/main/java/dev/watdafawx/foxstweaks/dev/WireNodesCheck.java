@@ -39,7 +39,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
  * Dev-only headless check of wire nodes ({@code -Dfoxstweaks.wireNodesCheck=true}, {@code runWireNodesCheck},
  * game dir {@code run-wire-nodes/}, no other mods). Verifies capability validation, one-node-per-block,
  * graph recording, NBT persistence, block swap refresh, block break/missing drop, sneak-use wire tool removal
- * (owner/op check), {@code /kill} cleanup, and unload preservation. Report: {@code foxstweaks-wire-nodes-check.txt}.
+ * (member check), claims, locked chests, {@code /kill} cleanup, and unload preservation. Report: {@code foxstweaks-wire-nodes-check.txt}.
  */
 @EventBusSubscriber(modid = FoxsTweaks.MODID)
 public final class WireNodesCheck {
@@ -89,7 +89,10 @@ public final class WireNodesCheck {
         var owner = FakePlayerFactory.get(level, new GameProfile(UUID.randomUUID(), "WireOwner"));
         var other = FakePlayerFactory.get(level, new GameProfile(UUID.randomUUID(), "WireOther"));
         var store = WireStore.get(level.getServer());
-        var graph = store.graph(owner.getUUID());
+        // Networks too.
+        List.copyOf(store.nets()).forEach(store::delete);
+        var net = store.current(owner);
+        var graph = net.graph;
 
         // The world is kept between runs: nodes left by the last one would block placement.
         level.getEntitiesOfClass(WireNodeEntity.class, new net.minecraft.world.phys.AABB(0, 60, 0, 16, 80, 16)).forEach(n -> n.discard());
@@ -100,6 +103,9 @@ public final class WireNodesCheck {
         BlockPos killPos = new BlockPos(10, 70, 4);
         BlockPos unloadPos = new BlockPos(12, 70, 4);
 
+        BlockPos lockPos = new BlockPos(4, 70, 8);
+        BlockPos claimPos = new BlockPos(6, 70, 8);
+        level.setBlockAndUpdate(claimPos, Blocks.CHEST.defaultBlockState());
         level.setBlockAndUpdate(stonePos, Blocks.STONE.defaultBlockState());
         level.setBlockAndUpdate(chestPos, Blocks.CHEST.defaultBlockState());
         level.setBlockAndUpdate(barrelPos, Blocks.BARREL.defaultBlockState());
@@ -130,7 +136,7 @@ public final class WireNodesCheck {
                         && chestRef.face() == Direction.NORTH
                         && chestRef.block().equals(ResourceLocation.withDefaultNamespace("chest"))
                         && !chestRef.storageNetwork()
-                        && owner.getUUID().equals(chestNode.ownerUuid()));
+                        && net.id.equals(chestNode.network()));
 
         // 4. Second placement on same block rejected
         var dupRes = stoneStack.useOn(hit(level, owner, chestPos, Direction.UP));
@@ -142,9 +148,9 @@ public final class WireNodesCheck {
         chestNode.saveWithoutId(nbt);
         var reloaded = WireNodes.WIRE_NODE_ENTITY.get().create(level);
         reloaded.load(nbt);
-        check(out, "entity NBT preserves pos, owner, face",
+        check(out, "entity NBT preserves pos, network, face",
                 reloaded.attachedPos().equals(chestPos)
-                        && owner.getUUID().equals(reloaded.ownerUuid())
+                        && net.id.equals(reloaded.network())
                         && reloaded.face() == Direction.NORTH);
 
         // 6. Block changed to another capability block refreshes NodeRef.block after 20 ticks
@@ -164,7 +170,7 @@ public final class WireNodesCheck {
                         && hasDroppedWireNode(level, chestPos));
 
         // 8. Sneak-use of wire tool: non-owner denied, owner removes node and receives item
-        var placeBarrel = WireNodePlacement.place(level, barrelPos, Direction.UP, owner.getUUID());
+        var placeBarrel = WireNodePlacement.place(level, barrelPos, Direction.UP, net);
         var barrelNode = WireNodePlacement.findAt(level, barrelPos);
         check(out, "barrel node placed for tool test",
                 placeBarrel == WireNodePlacement.Result.OK && barrelNode != null);
@@ -187,19 +193,85 @@ public final class WireNodesCheck {
                 remRes == InteractionResult.CONSUME && barrelNode.isRemoved()
                         && !graph.nodes().containsKey(barrelNode.getUUID()) && ownerGotNode);
 
+        // 8b. Someone invited may take it off, gets the item, and new nodes join the network used last
+        WireNodePlacement.place(level, barrelPos, Direction.UP, net);
+        var shared = WireNodePlacement.findAt(level, barrelPos);
+        check(out, "a stranger's client is not told of the node", !shared.broadcastToPlayer(other) && shared.broadcastToPlayer(owner));
+        net.members.put(other.getUUID(), "WireOther");
+        net.touch();
+        check(out, "a member's is", shared.broadcastToPlayer(other));
+        other.getInventory().clearContent();
+        other.setItemInHand(InteractionHand.MAIN_HAND, toolOther);
+        check(out, "a member takes it off", toolOther.useOn(hit(level, other, barrelPos, Direction.UP)) == InteractionResult.CONSUME && shared.isRemoved()
+                && other.getInventory().countItem(WireNodes.WIRE_NODE_ITEM.get()) == 1);
+        other.setShiftKeyDown(false);
+        store.use(other, net);
+        var otherStack = new ItemStack(WireNodes.WIRE_NODE_ITEM.get(), 2);
+        other.setItemInHand(InteractionHand.MAIN_HAND, otherStack);
+        check(out, "a member's new node joins the shared network", otherStack.useOn(hit(level, other, barrelPos, Direction.UP)) == InteractionResult.CONSUME
+                && net.id.equals(WireNodePlacement.findAt(level, barrelPos).network()));
+
+        // 8c. Hidden frame, set in the chart, reaches the entity
+        var hiddenNode = WireNodePlacement.findAt(level, barrelPos);
+        store.apply(net, dev.watdafawx.foxstweaks.wires.WireEdit.hide(hiddenNode.getUUID(), true));
+        tickEntity(hiddenNode, 5);
+        check(out, "the hide switch reaches the node", hiddenNode.frameHidden());
+
+        // 8d. A locked chest and a click a claim mod cancelled
+        var lock = new CompoundTag();
+        lock.putString("Lock", "secret");
+        level.setBlockAndUpdate(lockPos, Blocks.CHEST.defaultBlockState());
+        level.getBlockEntity(lockPos).loadWithComponents(lock, level.registryAccess());
+        check(out, "no node on a locked chest", otherStack.useOn(hit(level, other, lockPos, Direction.UP)) == InteractionResult.FAIL && otherStack.getCount() == 1
+                && WireNodePlacement.findAt(level, lockPos) == null);
+
+        for (var claim : ClaimKind.values()) {
+            denies = claim;
+            other.gameMode.useItemOn(other, level, otherStack, InteractionHand.MAIN_HAND, new BlockHitResult(Vec3.atCenterOf(claimPos), Direction.UP, claimPos, false));
+            check(out, "no node where a claim forbids it: " + claim, WireNodePlacement.findAt(level, claimPos) == null && otherStack.getCount() == 1);
+        }
+
+        denies = null;
+        other.gameMode.useItemOn(other, level, otherStack, InteractionHand.MAIN_HAND, new BlockHitResult(Vec3.atCenterOf(claimPos), Direction.UP, claimPos, false));
+        check(out, "and one where nothing does", WireNodePlacement.findAt(level, claimPos) != null);
+
         // 9. /kill removes from graph (no stale entry)
-        WireNodePlacement.place(level, killPos, Direction.UP, owner.getUUID());
+        WireNodePlacement.place(level, killPos, Direction.UP, net);
         var killNode = WireNodePlacement.findAt(level, killPos);
         killNode.kill();
         check(out, "/kill removes node from graph",
                 killNode.isRemoved() && !graph.nodes().containsKey(killNode.getUUID()));
 
+        // 9b. Its network is deleted: the node comes off and drops, once
+        var gone = store.create(owner.getUUID(), "WireOwner", "Gone");
+        clearDrops(level, killPos);
+        WireNodePlacement.place(level, killPos, Direction.UP, gone);
+        var orphan = WireNodePlacement.findAt(level, killPos);
+        store.delete(gone);
+        tickEntity(orphan, 20);
+        check(out, "a node whose network was deleted drops", orphan.isRemoved() && hasDroppedWireNode(level, killPos));
+
         // 10. Unload removal reason does NOT remove from graph
-        WireNodePlacement.place(level, unloadPos, Direction.UP, owner.getUUID());
+        WireNodePlacement.place(level, unloadPos, Direction.UP, net);
         var unloadNode = WireNodePlacement.findAt(level, unloadPos);
         unloadNode.remove(Entity.RemovalReason.UNLOADED_TO_CHUNK);
         check(out, "chunk unload keeps node in graph",
                 graph.nodes().containsKey(unloadNode.getUUID()));
+    }
+
+    /** How a claim mod may say no. */
+    private enum ClaimKind {
+        CANCELS, DENIES_BLOCK
+    }
+
+    private static ClaimKind denies;
+
+    @SubscribeEvent
+    public static void onUse(net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.RightClickBlock event) {
+        if (denies == ClaimKind.CANCELS)
+            event.setCanceled(true);
+        else if (denies == ClaimKind.DENIES_BLOCK)
+            event.setUseBlock(net.neoforged.neoforge.common.util.TriState.FALSE);
     }
 
     private static UseOnContext hit(ServerLevel level, net.minecraft.world.entity.player.Player player,

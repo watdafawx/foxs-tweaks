@@ -7,6 +7,7 @@ import java.util.UUID;
 import org.jetbrains.annotations.Nullable;
 
 import dev.watdafawx.foxstweaks.wires.NodeRef;
+import dev.watdafawx.foxstweaks.wires.WireAccess;
 import dev.watdafawx.foxstweaks.wires.WireStore;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -33,15 +34,17 @@ import net.minecraft.world.phys.Vec3;
 
 /**
  * Invisible, non-physical anchor entity pinned to a block that has an item, fluid or energy capability.
- * Its UUID is the {@link NodeRef#id()} in its owner's {@link dev.watdafawx.foxstweaks.wires.WireGraph}.
+ * Its UUID is the {@link NodeRef#id()} in the graph of its {@link dev.watdafawx.foxstweaks.wires.WireNet}.
  */
 public class WireNodeEntity extends Entity {
     private static final EntityDataAccessor<BlockPos> ATTACHED_POS =
             SynchedEntityData.defineId(WireNodeEntity.class, EntityDataSerializers.BLOCK_POS);
-    private static final EntityDataAccessor<Optional<UUID>> OWNER_UUID =
+    private static final EntityDataAccessor<Optional<UUID>> NETWORK =
             SynchedEntityData.defineId(WireNodeEntity.class, EntityDataSerializers.OPTIONAL_UUID);
     private static final EntityDataAccessor<Direction> FACE =
             SynchedEntityData.defineId(WireNodeEntity.class, EntityDataSerializers.DIRECTION);
+    private static final EntityDataAccessor<Boolean> FRAME_HIDDEN =
+            SynchedEntityData.defineId(WireNodeEntity.class, EntityDataSerializers.BOOLEAN);
 
     private boolean dropped;
 
@@ -54,8 +57,9 @@ public class WireNodeEntity extends Entity {
     @Override
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         builder.define(ATTACHED_POS, BlockPos.ZERO);
-        builder.define(OWNER_UUID, Optional.empty());
+        builder.define(NETWORK, Optional.empty());
         builder.define(FACE, Direction.UP);
+        builder.define(FRAME_HIDDEN, false);
     }
 
     @Override
@@ -63,10 +67,8 @@ public class WireNodeEntity extends Entity {
         if (tag.contains("AttachedPos"))
             setAttachedPos(BlockPos.of(tag.getLong("AttachedPos")));
 
-        if (tag.hasUUID("Owner"))
-            setOwnerUuid(tag.getUUID("Owner"));
-        else
-            setOwnerUuid(null);
+        if (tag.hasUUID("Network"))
+            setNetwork(tag.getUUID("Network"));
 
         if (tag.contains("Face")) {
             var dir = Direction.byName(tag.getString("Face"));
@@ -77,10 +79,10 @@ public class WireNodeEntity extends Entity {
     @Override
     protected void addAdditionalSaveData(CompoundTag tag) {
         tag.putLong("AttachedPos", attachedPos().asLong());
-        var owner = ownerUuid();
+        var network = network();
 
-        if (owner != null)
-            tag.putUUID("Owner", owner);
+        if (network != null)
+            tag.putUUID("Network", network);
 
         tag.putString("Face", face().getSerializedName());
     }
@@ -93,13 +95,14 @@ public class WireNodeEntity extends Entity {
         this.entityData.set(ATTACHED_POS, pos.immutable());
     }
 
+    /** The {@link dev.watdafawx.foxstweaks.wires.WireNet} it belongs to. */
     @Nullable
-    public UUID ownerUuid() {
-        return this.entityData.get(OWNER_UUID).orElse(null);
+    public UUID network() {
+        return this.entityData.get(NETWORK).orElse(null);
     }
 
-    public void setOwnerUuid(@Nullable UUID owner) {
-        this.entityData.set(OWNER_UUID, Optional.ofNullable(owner));
+    public void setNetwork(@Nullable UUID network) {
+        this.entityData.set(NETWORK, Optional.ofNullable(network));
     }
 
     public Direction face() {
@@ -110,9 +113,21 @@ public class WireNodeEntity extends Entity {
         this.entityData.set(FACE, face);
     }
 
-    public boolean canRemove(Player player) {
-        var owner = ownerUuid();
-        return owner == null || owner.equals(player.getUUID()) || player.hasPermissions(2);
+    /** Its frame shows only while a wire item is held. A copy of {@link NodeRef#hidden}, for the clients. */
+    public boolean frameHidden() {
+        return this.entityData.get(FRAME_HIDDEN);
+    }
+
+    /** Whoever may edit the network may take its nodes off. */
+    public boolean canEdit(ServerPlayer player) {
+        var net = WireStore.get(player.server).net(network());
+        return net == null || WireAccess.canEdit(net, player);
+    }
+
+    /** Clients only get the nodes their player may edit, so nobody can find out where the others are. */
+    @Override
+    public boolean broadcastToPlayer(ServerPlayer player) {
+        return canEdit(player);
     }
 
     @Override
@@ -129,6 +144,11 @@ public class WireNodeEntity extends Entity {
         if (this.distanceToSqr(anchor) > 0.001)
             this.setPos(anchor);
 
+        var ref = ref(serverLevel);
+
+        if (ref != null && ref.hidden() != frameHidden())
+            this.entityData.set(FRAME_HIDDEN, ref.hidden());
+
         if (this.tickCount % 20 != 0)
             return;
 
@@ -141,37 +161,51 @@ public class WireNodeEntity extends Entity {
             return;
         }
 
+        var store = WireStore.get(serverLevel.getServer());
+        var net = store.net(network());
+
+        // The network was deleted while this chunk was not loaded.
+        if (net == null) {
+            if (store.complete())
+                removeAndDrop(null);
+
+            return;
+        }
+
         refreshBlockRef(serverLevel, attached);
+    }
+
+    @Nullable
+    private NodeRef ref(ServerLevel level) {
+        var net = WireStore.get(level.getServer()).net(network());
+        return net == null ? null : net.graph.nodes().get(this.getUUID());
     }
 
     /** Updates {@link NodeRef#block()} (and storageNetwork flag) if the attached block was swapped for another valid one. */
     private void refreshBlockRef(ServerLevel level, BlockPos pos) {
         var store = WireStore.get(level.getServer());
-        var owner = ownerUuid();
+        var ref = ref(level);
 
-        if (owner == null)
-            owner = store.ownerOf(this.getUUID());
-
-        if (owner == null)
+        // Saved with its chunk, but the server stopped before its network was: back into it.
+        if (ref == null) {
+            var blockId = BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock());
+            store.net(network()).graph.addNode(new NodeRef(this.getUUID(), level.dimension().location(), pos, face(), blockId, false));
+            store.setDirty();
             return;
-
-        var graph = store.graph(owner);
-        var ref = graph.nodes().get(this.getUUID());
-
-        if (ref == null)
-            return;
+        }
 
         ResourceLocation blockId = BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock());
 
         // Only for another block: on the same interface the switch in the chart is the player's.
         if (!blockId.equals(ref.block())) {
-            graph.putNode(new NodeRef(ref.id(), ref.dimension(), ref.pos(), ref.face(), blockId, WireNodePlacement.isAe2Interface(blockId)));
+            store.net(network()).graph
+                    .putNode(new NodeRef(ref.id(), ref.dimension(), ref.pos(), ref.face(), blockId, WireNodePlacement.isAe2Interface(blockId), ref.hidden()));
             store.setDirty();
         }
     }
 
     /**
-     * Removes this node from the world and its owner's graph, dropping or giving the node item once.
+     * Removes this node from the world and its network, dropping or giving the node item once.
      *
      * @param receiver if non-null, tries to place the item into their inventory (skipped in creative);
      *                 if null, pops the item into the world at the attached block position.
@@ -204,18 +238,10 @@ public class WireNodeEntity extends Entity {
 
     private void removeFromGraph(ServerLevel level) {
         var store = WireStore.get(level.getServer());
-        var owner = ownerUuid();
+        var net = store.net(network());
 
-        if (owner == null)
-            owner = store.ownerOf(this.getUUID());
-
-        if (owner == null)
-            return;
-
-        var graph = store.graph(owner);
-
-        if (graph.nodes().containsKey(this.getUUID())) {
-            graph.removeNode(this.getUUID());
+        if (net != null && net.graph.nodes().containsKey(this.getUUID())) {
+            net.graph.removeNode(this.getUUID());
             store.setDirty();
         }
     }

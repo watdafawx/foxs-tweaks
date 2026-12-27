@@ -43,7 +43,7 @@ public final class ConfigScreenCheck {
 
     private static final List<String> COMMON_SECTIONS = List.of(
             "relics", "world", "apotheosis", "storage", "performance", "integrations", "misc", "holograms");
-    private static final List<String> SERVER_SECTIONS = List.of("portal", "performance", "spawnAnchors", "holograms", "media", "assets", "spawnWard", "rainShield", "terraform", "dataWorkbench", "entityMonitor", "infuser", "ravenShelf", "magnet", "tagPatterns");
+    private static final List<String> SERVER_SECTIONS = List.of("portal", "performance", "spawnAnchors", "holograms", "media", "assets", "spawnWard", "rainShield", "terraform", "dataWorkbench", "entityMonitor", "infuser", "ravenShelf", "magnet", "tagPatterns", "wires");
 
     private record Step(int waitTicks, Runnable run) {
     }

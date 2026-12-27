@@ -13,10 +13,13 @@ import org.jetbrains.annotations.Nullable;
 
 import dev.watdafawx.foxstweaks.wires.Box;
 import dev.watdafawx.foxstweaks.wires.Kind;
+import dev.watdafawx.foxstweaks.wires.LinkState;
+import dev.watdafawx.foxstweaks.wires.Linked;
 import dev.watdafawx.foxstweaks.wires.NodeRef;
 import dev.watdafawx.foxstweaks.wires.Status;
 import dev.watdafawx.foxstweaks.wires.Wire;
 import dev.watdafawx.foxstweaks.wires.WireGraph;
+import io.github.watdafawx.foxui.GuiKitTheme;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -25,6 +28,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
+import net.minecraft.world.item.DyeColor;
+import net.minecraft.world.item.DyeItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.material.Fluids;
@@ -46,7 +51,23 @@ final class WireLook {
 
     // ---- boxes
 
+    /** What stands behind a box of another network, or null for one of this network. */
+    static @Nullable Linked linked(WireGraph graph, Box box) {
+        return box.remote().isEmpty() ? null : graph.linked().get(box.id());
+    }
+
+    /** How many nodes a box has, also where the player may not know which. */
+    static int size(WireGraph graph, Box box) {
+        var linked = linked(graph, box);
+        return linked != null ? linked.count() : box.nodes().size();
+    }
+
     static List<NodeRef> members(WireGraph graph, Box box) {
+        var linked = linked(graph, box);
+
+        if (linked != null)
+            return linked.nodes();
+
         return box.nodes().stream().map(graph.nodes()::get).filter(Objects::nonNull).toList();
     }
 
@@ -70,7 +91,9 @@ final class WireLook {
     }
 
     static ItemStack icon(WireGraph graph, Box box) {
-        var chosen = box.icon().isEmpty() ? null : ResourceLocation.tryParse(box.icon());
+        var linked = linked(graph, box);
+        var icon = linked != null ? linked.icon() : box.icon();
+        var chosen = icon.isEmpty() ? null : ResourceLocation.tryParse(icon);
 
         if (chosen != null && BuiltInRegistries.ITEM.containsKey(chosen))
             return new ItemStack(BuiltInRegistries.ITEM.get(chosen));
@@ -79,8 +102,15 @@ final class WireLook {
     }
 
     static Component title(WireGraph graph, Box box) {
-        if (!box.name().isEmpty())
-            return Component.literal(box.name());
+        var linked = linked(graph, box);
+        var name = linked != null ? linked.name() : box.name();
+
+        if (!name.isEmpty())
+            return Component.literal(name);
+
+        // Of another network: its block may be all that is known.
+        if (box.remote().isPresent())
+            return java.util.Optional.ofNullable(ResourceLocation.tryParse(linked != null ? linked.icon() : box.icon())).map(WireLook::blockName).orElse(Component.literal("?"));
 
         var blocks = blocks(graph, box);
         return blocks.isEmpty() ? Component.literal("?") : blockName(blocks.getFirst());
@@ -88,6 +118,11 @@ final class WireLook {
 
     /** The line under the title: how many of what, or where a lone node is. */
     static Component subtitle(WireGraph graph, Box box) {
+        var linked = linked(graph, box);
+
+        if (linked != null)
+            return text("from", linked.networkName());
+
         var nodes = members(graph, box);
         var blocks = blocks(graph, box);
 
@@ -122,7 +157,31 @@ final class WireLook {
 
     /** Nothing gets through, and only the player can change that. */
     static boolean problem(Status status) {
-        return status == Status.FULL || status == Status.UNLOADED;
+        return status == Status.FULL || status == Status.UNLOADED || status == Status.PAUSED;
+    }
+
+    /** What a wire is doing, for its panel; for a paused one why. */
+    static Component now(WireGraph graph, Wire wire, Status status) {
+        if (status == Status.PAUSED)
+            for (var end : List.of(wire.from(), wire.to())) {
+                var linked = graph.linked().get(end);
+
+                if (linked != null && linked.state() != LinkState.OK)
+                    return text("now.paused_why", linked.networkName(), text("link.short." + lower(linked.state())));
+            }
+
+        return text("now." + lower(status));
+    }
+
+    // ---- networks
+
+    /** The colour of a network, readable on that ground. */
+    static int color(DyeColor color, int ground) {
+        return GuiKitTheme.ensureContrast(color.getTextureDiffuseColor() | 0xFF000000, ground, 2);
+    }
+
+    static ItemStack dye(DyeColor color) {
+        return new ItemStack(DyeItem.byColor(color));
     }
 
     /** What a wire carries, in a few words. */

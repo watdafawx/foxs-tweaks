@@ -11,7 +11,9 @@ import org.lwjgl.glfw.GLFW;
 
 import com.mojang.logging.LogUtils;
 
+import dev.watdafawx.foxstweaks.ClientConfig;
 import dev.watdafawx.foxstweaks.client.kit.FoxKit;
+import dev.watdafawx.foxstweaks.client.wires.WiresClient;
 import dev.watdafawx.foxstweaks.client.wires.WiresScreen;
 import dev.watdafawx.foxstweaks.wires.Box;
 import dev.watdafawx.foxstweaks.wires.Kind;
@@ -20,6 +22,7 @@ import dev.watdafawx.foxstweaks.wires.Split;
 import dev.watdafawx.foxstweaks.wires.Status;
 import dev.watdafawx.foxstweaks.wires.Wire;
 import dev.watdafawx.foxstweaks.wires.WireGraph;
+import dev.watdafawx.foxstweaks.wires.WireNet;
 import dev.watdafawx.foxstweaks.wires.WireNetwork;
 import dev.watdafawx.foxstweaks.wires.WireStore;
 import dev.watdafawx.foxstweaks.wires.node.WireNodeEntity;
@@ -104,8 +107,9 @@ public final class WiresShot {
             var rules = new GameRules();
             rules.getRule(GameRules.RULE_DOMOBSPAWNING).set(false, null);
             rules.getRule(GameRules.RULE_DAYLIGHT).set(false, null);
+            // No cheats: they make the host an operator, who may edit every network.
             mc.createWorldOpenFlows().createFreshLevel("wires_" + System.currentTimeMillis(),
-                    new LevelSettings("wires", GameType.CREATIVE, false, Difficulty.PEACEFUL, true, rules, WorldDataConfiguration.DEFAULT),
+                    new LevelSettings("wires", GameType.CREATIVE, false, Difficulty.PEACEFUL, false, rules, WorldDataConfiguration.DEFAULT),
                     new WorldOptions(1L, false, false),
                     access -> access.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.FLAT).value().createWorldDimensions(),
                     mc.screen);
@@ -133,8 +137,10 @@ public final class WiresShot {
     // ---- the script
 
     private static void script() {
+        // Takes a minute to start, so early; it joins when it is told to.
+        step(1, mc -> WiresGuest.launch(mc));
         step(40, mc -> server(mc, WiresShot::seed));
-        step(20, mc -> PacketDistributor.sendToServer(new WireNetwork.Request(true)));
+        step(20, mc -> openChart());
         step(5, mc -> {
             check("the snapshot opens the chart", mc.screen instanceof WiresScreen, String.valueOf(mc.screen));
             FoxKit.PREFS.saveThemeMode(GuiKitTheme.Mode.DARK);
@@ -146,7 +152,7 @@ public final class WiresShot {
         // ---- the overview
         shot("a1-overview", true);
         step(1, mc -> {
-            check("the client has its own copy of the graph", screen(mc).devData().graph() != WireStore.get(mc.getSingleplayerServer()).graph(mc.player.getUUID()), "same object");
+            check("the client has its own copy of the graph", screen(mc).devData().graph() != WireStore.get(mc.getSingleplayerServer()).net(screen(mc).devData().info().id()).graph, "same object");
             double a = screen(mc).devPlace(mob)[0], b = screen(mc).devPlace(store)[0], c = screen(mc).devPlace(furnaces)[0];
             check("boxes lie in columns by flow", a < b && b < c && screen(mc).devPlace(crop)[0] == a && screen(mc).devPlace(crusherB)[0] == c && screen(mc).devPlace(east)[0] == c, a + " " + b + " " + c);
             check("wires that run back are not drawn", screen(mc).devLine(store, furnaces) != null && screen(mc).devLine(furnaces, store) == null, "drawn");
@@ -346,7 +352,7 @@ public final class WiresShot {
             check("Escape on the overview closes the chart", mc.screen == null, String.valueOf(mc.screen));
             server(mc, WiresShot::newcomer);
         });
-        step(15, mc -> PacketDistributor.sendToServer(new WireNetwork.Request(true)));
+        step(15, mc -> openChart());
         step(1, mc -> {
             check("a new box and a new visit leave it there", same(screen(mc).devPlace(crop), placed), screen(mc).devPlace(crop)[0] + ", " + screen(mc).devPlace(crop)[1]);
             tidyLook(mc, "a moved box and a new one");
@@ -386,7 +392,7 @@ public final class WiresShot {
         step(2, mc -> check("Shift+click adds a box", screen(mc).devSelected().equals(Set.of(crusherA, crusherB)), "" + screen(mc).devSelected()));
         shot("d4-two-picked", true);
         step(12, mc -> key(mc, GLFW.GLFW_KEY_G));
-        saved("G groups them and keeps one wire each way", g -> g.boxes().values().stream().filter(b -> b.nodes().size() == 2 && b.id() > east)
+        saved("G groups them and keeps one wire each way", g -> g.boxes().values().stream().filter(b -> b.nodes().size() == 2)
                 .anyMatch(b -> wire(g, store, b.id(), Kind.ITEM) != null && wire(g, b.id(), store, Kind.ITEM) != null));
 
         // ---- rename
@@ -453,7 +459,7 @@ public final class WiresShot {
         // ---- a long chain with a loop, and a box with many wires
         step(5, mc -> server(mc, WiresShot::more));
         step(25, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
-        step(10, mc -> PacketDistributor.sendToServer(new WireNetwork.Request(true)));
+        step(10, mc -> openChart());
         step(3, mc -> {
             click(mc, centre(widget(mc, "foxstweaks.wires.gui.fit")));
             away(mc);
@@ -548,11 +554,344 @@ public final class WiresShot {
 
         // ---- nothing left
         step(25, mc -> server(mc, (graph, player) -> clear(player)));
-        step(10, mc -> PacketDistributor.sendToServer(new WireNetwork.Request(true)));
+        step(10, mc -> openChart());
         step(3, mc -> away(mc));
         shot("i1-empty", true);
         step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
         step(1, mc -> check("Escape closes the empty chart", mc.screen == null, String.valueOf(mc.screen)));
+        networks();
+    }
+
+    // ---- networks: several, linked, with a friend
+
+    private static BlockPos mid;
+    private static int linked, own;
+
+    private static void networks() {
+        step(30, mc -> server(mc, WiresShot::friends));
+        step(10, mc -> openChart());
+        step(5, mc -> click(mc, centre(screen(mc).devNetwork())));
+        step(2, mc -> check("the network button lists both networks", screen(mc).devMenu() != null && screen(mc).devMenu().isOpen()
+                && screen(mc).devMenu().childWidgets().size() == 4, "no menu"));
+        shot("n1-network-menu", false);
+        step(1, mc -> click(mc, centre(child(screen(mc).devMenu(), "Mia's base"))));
+        until("a click there switches to it", 40, mc -> screen(mc).devData().info().name().equals("Mia's base"));
+        step(3, mc -> {
+            check("its own boxes show", screen(mc).devData().graph().boxes().size() == 1 && !screen(mc).devData().info().manage(), statuses(mc));
+            away(mc);
+        });
+        shot("n2-friends-network", true);
+
+        // ---- a new one, named and coloured
+        step(3, mc -> click(mc, centre(screen(mc).devNetwork())));
+        step(1, mc -> click(mc, centre(child(screen(mc).devMenu(), "+ New"))));
+        until("New makes a network and shows its settings", 40, mc -> screen(mc).devSettings() && screen(mc).devData().info().manage()
+                && screen(mc).devData().graph().nodes().isEmpty());
+        step(2, mc -> click(mc, centre(screen(mc).devField("network_name"))));
+        step(2, mc -> {
+            key(mc, GLFW.GLFW_KEY_END);
+
+            for (var i = 0; i < 32; i++)
+                key(mc, GLFW.GLFW_KEY_BACKSPACE);
+
+            type(mc, "Factory");
+        });
+        step(10, mc -> key(mc, GLFW.GLFW_KEY_ENTER));
+        step(10, mc -> click(mc, centre(widget(mc, "color.minecraft.lime"))));
+        network("name and colour are saved, new nodes will join it", (net, player) -> net.name().equals("Factory") && net.color().getName().equals("lime")
+                && net.owner.equals(player.getUUID()));
+        step(2, mc -> away(mc));
+        shot("n3-settings-network", true);
+
+        // ---- who may edit
+        step(3, mc -> click(mc, third(widget(mc, "foxstweaks.wires.gui.tab.network", 0), 1)));
+        step(2, mc -> away(mc));
+        shot("n4-settings-players", true);
+        step(10, mc -> click(mc, plus(corner(widget(mc, "foxstweaks.wires.gui.everyone")), 0, -3)));
+        network("the switch for everyone is saved", (net, player) -> net.everyone());
+        step(10, mc -> click(mc, plus(corner(widget(mc, "foxstweaks.wires.gui.everyone")), 0, -3)));
+        network("and off again", (net, player) -> !net.everyone());
+
+        if (net.neoforged.fml.ModList.get().isLoaded("ftbteams")) {
+            step(10, mc -> click(mc, plus(corner(widget(mc, "foxstweaks.wires.gui.team")), 0, -3)));
+            network("so is the one for the FTB team", (net, player) -> net.team());
+            step(10, mc -> click(mc, plus(corner(widget(mc, "foxstweaks.wires.gui.team")), 0, -3)));
+        }
+
+        step(2, mc -> click(mc, centre(widget(mc, "foxstweaks.wires.gui.invite"))));
+        step(1, mc -> check("alone there is nobody to invite", screen(mc).devNote().getString().equals(text("note.nobody")), screen(mc).devNote().getString()));
+
+        // ---- a link and a box from over there
+        step(3, mc -> click(mc, third(widget(mc, "foxstweaks.wires.gui.tab.network", 0), 2)));
+        step(2, mc -> away(mc));
+        shot("n5-settings-links", true);
+        step(2, mc -> click(mc, centre(widget(mc, "foxstweaks.wires.gui.link"))));
+        shot("n6-choose-a-network", false);
+        step(1, mc -> click(mc, centre(child(screen(mc).devNetPopover(), "Mia's base"))));
+        until("linking goes on to its boxes", 40, mc -> screen(mc).devNetPopover().isOpen() && child(screen(mc).devNetPopover(), "Ores") != null);
+        shot("n7-choose-boxes", false);
+        step(10, mc -> click(mc, centre(child(screen(mc).devNetPopover(), "Ores"))));
+        network("the box is on the chart", (net, player) -> net.links.size() == 1 && net.graph.boxes().values().stream().filter(x -> x.remote().isPresent()).count() == 1);
+        step(5, mc -> {
+            screen(mc).devNetPopover().close();
+            away(mc);
+        });
+        shot("n8-linked", true);
+
+        // ---- nodes put down now join it; a wire across
+        step(20, mc -> server(mc, (graph, player) -> {
+            for (var pos : List.of(from, mid))
+                WireNodePlacement.place(player.serverLevel(), pos, Direction.UP, WireStore.get(player.server).current(player));
+
+            graph.putBox(graph.boxOf(WireNodePlacement.findAt(player.serverLevel(), from).getUUID()).withName("Miner"));
+        }));
+        step(3, mc -> {
+            var graph = screen(mc).devData().graph();
+            check("the open chart shows nodes that were just put down", graph.nodes().size() == 2, graph.nodes().toString());
+            own = boxAt(mc, from);
+            store = boxAt(mc, mid);
+            linked = graph.linked().keySet().iterator().next();
+            key(mc, GLFW.GLFW_KEY_ESCAPE);
+        });
+        step(2, mc -> click(mc, centre(widget(mc, "foxstweaks.wires.gui.fit"))));
+        step(2, mc -> {
+            check("Escape leaves the settings", !screen(mc).devSettings() && mc.screen instanceof WiresScreen, "still");
+            at(mc, screen(mc).devBox(own, true));
+            press(mc, 0, true);
+        });
+        step(2, mc -> at(mc, screen(mc).devBox(linked, false)));
+        step(25, mc -> press(mc, 0, false));
+        step(3, mc -> server(mc, (graph, player) -> {
+            int left = count(player, from), arrived = count(player, to);
+            check("a wire to a linked box moves items, none lost", arrived > 0 && left + arrived == 27 * 64, left + " + " + arrived);
+        }));
+        step(3, mc -> away(mc));
+        shot("n9-wire-across", true);
+        step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
+        step(3, mc -> {
+            tidyLook(mc, "with a linked box");
+            at(mc, screen(mc).devBox(linked, false));
+        });
+        shot("n10-linked-overview", true);
+        step(3, mc -> click(mc, screen(mc).devBox(linked, false)));
+        step(2, mc -> away(mc));
+        shot("n11-linked-box", true);
+        step(20, mc -> server(mc, (graph, player) -> {
+            // Mia takes the player off.
+            var mia = WireStore.get(player.server).nets().stream().filter(n -> n.name().equals("Mia's base")).findFirst().orElseThrow();
+            mia.members.clear();
+            mia.touch();
+        }));
+        step(2, mc -> {
+            check("losing access there pauses the wire", screen(mc).devData().status().values().contains(Status.PAUSED), statuses(mc));
+            away(mc);
+        });
+        shot("n12-paused-box", true);
+        step(2, mc -> click(mc, screen(mc).devLane(wireOf(mc, own, linked).id())));
+        step(2, mc -> away(mc));
+        shot("n13-paused-wire", true);
+        step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
+        step(2, mc -> check("and it needs attention", screen(mc).devTroubles() == 1, statuses(mc)));
+        shot("n14-paused-overview", true);
+
+        for (var scale : new int[] { 4, 2, 3 })
+            for (var tab = 0; tab < 3; tab++) {
+                var at = tab;
+                step(3, mc -> {
+                    if (at == 0) {
+                        FoxKit.PREFS.saveThemeMode(scale == 2 ? GuiKitTheme.Mode.LIGHT : GuiKitTheme.Mode.DARK);
+                        scale(mc, scale);
+                    }
+                });
+
+                if (tab == 0) {
+                    step(2, mc -> click(mc, centre(screen(mc).devNetwork())));
+                    shot("p-scale" + scale + "-0-menu", false);
+                    step(3, mc -> click(mc, centre(child(screen(mc).devMenu(), "Settings"))));
+                }
+
+                step(3, mc -> click(mc, third(widget(mc, "foxstweaks.wires.gui.tab.network", 0), at)));
+                step(2, mc -> away(mc));
+                shot("p-scale" + scale + "-" + (tab + 1), true);
+            }
+
+        step(3, mc -> FoxKit.PREFS.saveThemeMode(GuiKitTheme.Mode.DARK));
+        friend();
+        frames();
+        delete();
+    }
+
+    /** A second client, with a player of its own. See {@link WiresGuest} for its half. */
+    private static void friend() {
+        step(1, mc -> WiresGuest.letIn(mc));
+        until("a friend joins from a second client", 2400, mc -> mc.getSingleplayerServer().getPlayerCount() == 2);
+        until("their client was asked what it sees", 1200, mc -> WiresGuest.reached(mc, 1));
+        step(3, mc -> click(mc, third(widget(mc, "foxstweaks.wires.gui.tab.network", 0), 1)));
+        step(3, mc -> click(mc, centre(widget(mc, "foxstweaks.wires.gui.invite"))));
+        shot("q1-invite", false);
+        step(10, mc -> click(mc, centre(child(screen(mc).devNetPopover(), "Friend"))));
+        network("a click invites them", (net, player) -> net.members.containsValue("Friend"));
+        step(2, mc -> away(mc));
+        shot("q2-invited", true);
+        until("their wire shows on this chart by itself", 1200, mc -> wireOf(mc, own, store) != null);
+        step(3, mc -> away(mc));
+        shot("q3-friends-wire", true);
+        step(3, mc -> click(mc, third(widget(mc, "foxstweaks.wires.gui.tab.network", 0), 0)));
+        step(3, mc -> click(mc, centre(screen(mc).devField("network_name"))));
+        step(2, mc -> {
+            key(mc, GLFW.GLFW_KEY_END);
+            type(mc, " two");
+        });
+        step(5, mc -> key(mc, GLFW.GLFW_KEY_ENTER));
+        until("they saw the new name", 600, mc -> WiresGuest.reached(mc, 2));
+        step(3, mc -> click(mc, third(widget(mc, "foxstweaks.wires.gui.tab.network", 0), 1)));
+        step(10, mc -> click(mc, centre(widget(mc, "foxstweaks.wires.gui.remove_member"))));
+        network("Remove takes them off", (net, player) -> net.members.isEmpty());
+        until("the friend's client is done", 1200, mc -> WiresGuest.reached(mc, 3));
+        step(5, mc -> {
+            for (var line : WiresGuest.report(mc))
+                check("friend: " + line.substring(5), line.startsWith("PASS"), "see above");
+        });
+    }
+
+    /** The three settings for frames on blocks, and the switch of one node. */
+    private static void frames() {
+        step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
+        step(3, mc -> click(mc, screen(mc).devBox(own, false)));
+        step(3, mc -> away(mc));
+        shot("r0-node-switch", true);
+        step(15, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
+        step(3, mc -> {
+            check("frames show while holding, to begin with", WiresClient.frames() == ClientConfig.WireFrames.HOLDING, "" + WiresClient.frames());
+            click(mc, centre(screen(mc).devFrames()));
+        });
+        step(3, mc -> check("the button in the chart steps on", WiresClient.frames() == ClientConfig.WireFrames.NEVER, "" + WiresClient.frames()));
+        step(3, mc -> away(mc));
+        shot("r1-never-in-chart", true);
+        step(10, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
+        step(20, mc -> {
+            mc.options.hideGui = false;
+            mc.player.getInventory().selected = 1;
+            look(mc, mid);
+        });
+        shot("r2-never-with-tool", false);
+        step(2, mc -> {
+            dev.watdafawx.foxstweaks.client.FoxsTweaksKeys.WIRE_FRAMES.setKey(com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_F13));
+            net.minecraft.client.KeyMapping.resetMapping();
+            key(mc, GLFW.GLFW_KEY_F13);
+        });
+        step(20, mc -> {
+            check("the key steps on too", WiresClient.frames() == ClientConfig.WireFrames.ALWAYS, "" + WiresClient.frames());
+            mc.player.getInventory().selected = 5;
+        });
+        shot("r3-always-empty-hand", false);
+        step(20, mc -> server(mc, (graph, player) -> WireStore.get(player.server).apply(WireStore.get(player.server).current(player),
+                dev.watdafawx.foxstweaks.wires.WireEdit.hide(WireNodePlacement.findAt(player.serverLevel(), from).getUUID(), true))));
+        step(1, mc -> check("the hidden node knows it", nodes(mc).stream().filter(WireNodeEntity::frameHidden).map(WireNodeEntity::attachedPos).toList().equals(List.of(from)), "" + nodes(mc)));
+        shot("r4-always-left-one-hidden", false);
+        step(20, mc -> mc.player.getInventory().selected = 1);
+        shot("r5-hidden-one-with-tool", false);
+        step(2, mc -> key(mc, GLFW.GLFW_KEY_F13));
+        step(20, mc -> {
+            check("and round again", WiresClient.frames() == ClientConfig.WireFrames.HOLDING, "" + WiresClient.frames());
+            mc.player.getInventory().selected = 5;
+        });
+        shot("r6-holding-empty-hand", false);
+        step(20, mc -> mc.player.getInventory().selected = 1);
+        shot("r7-holding-with-tool", false);
+        step(20, mc -> {
+            look(mc, from);
+            use(mc);
+        });
+        step(3, mc -> check("the tool on a node opens the chart of its network", mc.screen instanceof WiresScreen && screen(mc).devData().info().name().startsWith("Factory"), "" + mc.screen));
+    }
+
+    private static void delete() {
+        step(2, mc -> click(mc, centre(screen(mc).devNetwork())));
+        step(3, mc -> click(mc, centre(child(screen(mc).devMenu(), "Settings"))));
+        step(3, mc -> click(mc, centre(widget(mc, "foxstweaks.wires.gui.delete_network"))));
+        step(3, mc -> {
+            check("Delete asks first", screen(mc).devData().info().name().startsWith("Factory"), "gone");
+            away(mc);
+        });
+        shot("s1-delete-asks", true);
+        step(2, mc -> click(mc, centre(widget(mc, "foxstweaks.wires.gui.sure"))));
+        until("then the chart goes to another network", 60, mc -> !screen(mc).devData().info().name().startsWith("Factory"));
+        step(3, mc -> server(mc, (graph, player) -> check("and its nodes came off", WireNodePlacement.findAt(player.serverLevel(), from) == null
+                && WireNodePlacement.findAt(player.serverLevel(), mid) == null && count(player, from) + count(player, to) + count(player, mid) == 27 * 64,
+                count(player, from) + " + " + count(player, to) + " + " + count(player, mid))));
+        shot("s2-after-delete", true);
+        step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
+    }
+
+    private static void friends(WireGraph graph, ServerPlayer player) {
+        twoBarrels(graph, player);
+        mid = base.offset(0, 0, -3);
+        player.serverLevel().setBlockAndUpdate(mid, Blocks.BARREL.defaultBlockState());
+        ((Container) player.serverLevel().getBlockEntity(to)).clearContent();
+        var all = WireStore.get(player.server);
+        var mia = all.create(UUID.nameUUIDFromBytes("Mia".getBytes()), "Mia", "Mia's base");
+        mia.members.put(player.getUUID(), player.getGameProfile().getName());
+        mia.touch();
+        WireNodePlacement.place(player.serverLevel(), to, Direction.UP, mia);
+        mia.graph.putBox(mia.graph.boxes().values().iterator().next().withName("Ores"));
+    }
+
+    static List<WireNodeEntity> nodes(Minecraft mc) {
+        List<WireNodeEntity> found = new ArrayList<>();
+        mc.level.entitiesForRendering().forEach(e -> {
+            if (e instanceof WireNodeEntity node)
+                found.add(node);
+        });
+        return found;
+    }
+
+    private static String text(String key) {
+        return net.minecraft.client.resources.language.I18n.get("foxstweaks.wires.gui." + key);
+    }
+
+    private static AbstractWidget child(io.github.watdafawx.foxui.KitPopover popover, String start) {
+        return popover.childWidgets().stream().filter(w -> w.getMessage().getString().startsWith(start)).findFirst().orElse(null);
+    }
+
+    /** One of the three tabs of the settings. */
+    private static double[] third(AbstractWidget tabs, int i) {
+        return new double[] { tabs.getX() + tabs.getWidth() * (i * 2 + 1) / 6.0, tabs.getY() + 8 };
+    }
+
+    /** The tabs have no text of their own; they are the widest control on top of the panel. */
+    private static AbstractWidget widget(Minecraft mc, String key, int nth) {
+        return widgets(mc).stream().filter(w -> w instanceof io.github.watdafawx.foxui.KitSegmentedControl).skip(nth).findFirst().orElseThrow(() -> new IllegalStateException("no " + key));
+    }
+
+    private interface OnNetwork {
+        boolean test(WireNet net, ServerPlayer player);
+    }
+
+    /** Asks the server about the network the player used last. */
+    private static void network(String name, OnNetwork test) {
+        step(5, mc -> server(mc, (graph, player) -> {
+            var net = WireStore.get(player.server).current(player);
+            check(name, test.test(net, player), net.name() + " " + net.members + " " + net.graph.boxes());
+        }));
+    }
+
+    /** Waits for something, then goes on in any case. */
+    private static void until(String name, int ticks, Predicate<Minecraft> done) {
+        var left = new int[] { ticks };
+        step(1, mc -> {
+            var ok = done.test(mc);
+
+            if (ok || left[0]-- <= 0)
+                check(name, ok, "not after " + ticks + " ticks");
+            else
+                next--;
+        });
+    }
+
+    /** What the wire tool in the air asks for. */
+    private static void openChart() {
+        PacketDistributor.sendToServer(new WireNetwork.Request(WireNetwork.Look.OPEN, java.util.Optional.empty(), 0));
     }
 
     private static double[] placed;
@@ -652,13 +991,13 @@ public final class WiresShot {
 
     /** Places the blocks in a row, each with a real node, and makes one box of them. */
     private static int box(ServerPlayer player, String name, int at, Block... blocks) {
-        var graph = WireStore.get(player.server).graph(player.getUUID());
+        var graph = WireStore.get(player.server).current(player).graph;
         List<Integer> parts = new ArrayList<>();
 
         for (var block : blocks) {
             var pos = base.offset(at++, 0, 0);
             player.serverLevel().setBlockAndUpdate(pos, block.defaultBlockState());
-            var result = WireNodePlacement.place(player.serverLevel(), pos, Direction.UP, player.getUUID());
+            var result = WireNodePlacement.place(player.serverLevel(), pos, Direction.UP, WireStore.get(player.server).current(player));
 
             if (result != WireNodePlacement.Result.OK)
                 throw new IllegalStateException(block + ": " + result);
@@ -724,7 +1063,7 @@ public final class WiresShot {
     }
 
     private static void clear(ServerPlayer player) {
-        var graph = WireStore.get(player.server).graph(player.getUUID());
+        var graph = WireStore.get(player.server).current(player).graph;
         player.serverLevel().getEntitiesOfClass(WireNodeEntity.class, new net.minecraft.world.phys.AABB(base).inflate(40)).forEach(n -> n.discard());
         List.copyOf(graph.nodes().keySet()).forEach(graph::removeNode);
     }
@@ -774,7 +1113,7 @@ public final class WiresShot {
         server.execute(() -> {
             try {
                 var player = server.getPlayerList().getPlayers().getFirst();
-                task.run(WireStore.get(server).graph(player.getUUID()), player);
+                task.run(WireStore.get(server).current(player).graph, player);
             } catch (Throwable t) {
                 LOG.error("wires check: server task failed", t);
                 check("server task", false, t.toString());
@@ -860,7 +1199,7 @@ public final class WiresShot {
         mc.resizeDisplay();
     }
 
-    private static void at(Minecraft mc, double[] point) throws Exception {
+    static void at(Minecraft mc, double[] point) throws Exception {
         var window = mc.getWindow();
         var method = net.minecraft.client.MouseHandler.class.getDeclaredMethod("onMove", long.class, double.class, double.class);
         method.setAccessible(true);
@@ -869,7 +1208,7 @@ public final class WiresShot {
     }
 
     /** Where it points at nothing. */
-    private static void away(Minecraft mc) throws Exception {
+    static void away(Minecraft mc) throws Exception {
         at(mc, new double[] { 3, 3 });
     }
 
@@ -884,7 +1223,7 @@ public final class WiresShot {
         press(mc, 1, false);
     }
 
-    private static void press(Minecraft mc, int button, boolean down) throws Exception {
+    static void press(Minecraft mc, int button, boolean down) throws Exception {
         var method = net.minecraft.client.MouseHandler.class.getDeclaredMethod("onPress", long.class, int.class, int.class, int.class);
         method.setAccessible(true);
         method.invoke(mc.mouseHandler, mc.getWindow().getWindow(), button, down ? 1 : 0, 0);

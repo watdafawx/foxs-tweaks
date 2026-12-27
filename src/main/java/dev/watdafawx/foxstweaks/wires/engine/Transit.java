@@ -4,9 +4,12 @@ import java.util.*;
 import dev.watdafawx.foxstweaks.wires.*;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.*;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.neoforged.neoforge.fluids.FluidStack;
 
@@ -30,6 +33,15 @@ final class Transit extends SavedData {
         while (it.hasNext()) {
             var p = it.next();
             if (!p.target.open(server)) continue;
+            // The block it was for is gone, so nothing will ever take it: into the world with it.
+            var world = server.getLevel(ResourceKey.create(Registries.DIMENSION, p.target.node.dimension()));
+            if (p.stack instanceof ItemStack item && world.isEmptyBlock(p.target.node.pos())) {
+                for (int left = p.count; left > 0; left -= item.getMaxStackSize())
+                    Block.popResource(world, p.target.node.pos(), item.copyWithCount(Math.min(left, item.getMaxStackSize())));
+                it.remove();
+                setDirty();
+                continue;
+            }
             int sent = p.target.put(p.stack, p.count, false);
             if (sent <= 0) continue;
             if (sent == p.count) it.remove();

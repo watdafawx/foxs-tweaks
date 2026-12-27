@@ -3,14 +3,24 @@ package dev.watdafawx.foxstweaks.wires;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 import net.minecraft.core.UUIDUtil;
+import net.minecraft.util.Mth;
 
-/** One change the chart asks for. Applied on the server to the sender's own graph only. */
-public record WireEdit(Op op, int a, int b, List<Integer> boxes, String text, Optional<Wire> wire, Optional<UUID> node) {
+/**
+ * One change of a chart. The chart applies it to its copy at once; the server asks {@link WireAccess} and does the same.
+ *
+ * @param node a node, or for {@code ADD_LINKED} a network
+ * @param seed where ids for what this makes are counted from, see {@link WireGraph#seed}
+ */
+public record WireEdit(Op op, int a, int b, List<Integer> boxes, String text, Optional<Wire> wire, Optional<UUID> node, int seed) {
+    /** Far more than any chart needs, but the layout can still count with it. */
+    private static final int FAR = 100000, FILTER_LENGTH = 256;
+
     public enum Op {
         /** box a to (x = b, y = boxes[0]). */
         MOVE,
@@ -29,7 +39,13 @@ public record WireEdit(Op op, int a, int b, List<Integer> boxes, String text, Op
         /** box a. */
         UNGROUP,
         /** node, storage network on when a == 1. */
-        STORAGE
+        STORAGE,
+        /** node, frame hidden on its block when a == 1. */
+        HIDE,
+        /** box a of the linked network given as node. Only the server can do it. */
+        ADD_LINKED,
+        /** box a, which is of a linked network. */
+        REMOVE_LINKED
     }
 
     public static final Codec<WireEdit> CODEC = RecordCodecBuilder.create(i -> i.group(
@@ -39,11 +55,16 @@ public record WireEdit(Op op, int a, int b, List<Integer> boxes, String text, Op
             Codec.INT.listOf().fieldOf("boxes").forGetter(WireEdit::boxes),
             Codec.STRING.fieldOf("text").forGetter(WireEdit::text),
             Wire.CODEC.optionalFieldOf("wire").forGetter(WireEdit::wire),
-            UUIDUtil.STRING_CODEC.optionalFieldOf("node").forGetter(WireEdit::node))
+            UUIDUtil.STRING_CODEC.optionalFieldOf("node").forGetter(WireEdit::node),
+            Codec.INT.optionalFieldOf("seed", 0).forGetter(WireEdit::seed))
             .apply(i, WireEdit::new));
 
+    private static int newSeed() {
+        return ThreadLocalRandom.current().nextInt(1, Integer.MAX_VALUE);
+    }
+
     private static WireEdit of(Op op, int a, int b, List<Integer> boxes, String text) {
-        return new WireEdit(op, a, b, boxes, text, Optional.empty(), Optional.empty());
+        return new WireEdit(op, a, b, boxes, text, Optional.empty(), Optional.empty(), newSeed());
     }
 
     public static WireEdit move(int box, int x, int y) {
@@ -63,7 +84,7 @@ public record WireEdit(Op op, int a, int b, List<Integer> boxes, String text, Op
     }
 
     public static WireEdit update(Wire wire) {
-        return new WireEdit(Op.UPDATE, wire.id(), 0, List.of(), "", Optional.of(wire), Optional.empty());
+        return new WireEdit(Op.UPDATE, wire.id(), 0, List.of(), "", Optional.of(wire), Optional.empty(), 0);
     }
 
     public static WireEdit disconnect(int wire) {
@@ -79,24 +100,43 @@ public record WireEdit(Op op, int a, int b, List<Integer> boxes, String text, Op
     }
 
     public static WireEdit storage(UUID node, boolean on) {
-        return new WireEdit(Op.STORAGE, on ? 1 : 0, 0, List.of(), "", Optional.empty(), Optional.of(node));
+        return new WireEdit(Op.STORAGE, on ? 1 : 0, 0, List.of(), "", Optional.empty(), Optional.of(node), 0);
+    }
+
+    public static WireEdit hide(UUID node, boolean on) {
+        return new WireEdit(Op.HIDE, on ? 1 : 0, 0, List.of(), "", Optional.empty(), Optional.of(node), 0);
+    }
+
+    public static WireEdit addLinked(UUID network, int box) {
+        return new WireEdit(Op.ADD_LINKED, box, 0, List.of(), "", Optional.empty(), Optional.of(network), newSeed());
+    }
+
+    public static WireEdit removeLinked(int box) {
+        return of(Op.REMOVE_LINKED, box, 0, List.of(), "");
+    }
+
+    /** Never trusted: a changed client can send any wire. */
+    private static Wire sane(Wire w) {
+        return new Wire(w.id(), w.from(), w.to(), w.kind(), w.filter().stream().filter(f -> f.length() <= FILTER_LENGTH).toList(), w.deny(), w.keep(),
+                Mth.clamp(w.priority(), -999, 999), w.split(), w.enabled(), w.fromSide(), w.toSide());
     }
 
     public void apply(WireGraph graph) {
         var box = graph.boxes().get(a);
-        var name = text.length() > WireGraph.NAME_LENGTH ? text.substring(0, WireGraph.NAME_LENGTH) : text;
+        var name = WireNet.clean(text, WireGraph.NAME_LENGTH);
+        graph.seed(seed);
 
         switch (op) {
             case MOVE -> {
                 if (box != null && !boxes.isEmpty())
-                    graph.putBox(box.at(b, boxes.getFirst()));
+                    graph.putBox(box.at(Mth.clamp(b, -FAR, FAR), Mth.clamp(boxes.getFirst(), -FAR, FAR)));
             }
             case RENAME -> {
-                if (box != null)
-                    graph.putBox(box.withName(name.strip()));
+                if (box != null && box.remote().isEmpty())
+                    graph.putBox(box.withName(name));
             }
             case ICON -> {
-                if (box != null && text.length() < 128)
+                if (box != null && box.remote().isEmpty() && text.length() < 128)
                     graph.putBox(box.withIcon(text));
             }
             case CONNECT -> {
@@ -105,11 +145,18 @@ public record WireEdit(Op op, int a, int b, List<Integer> boxes, String text, Op
                         graph.addWire(a, b, kind);
                 }
             }
-            case UPDATE -> wire.ifPresent(graph::updateWire);
+            case UPDATE -> wire.map(WireEdit::sane).ifPresent(graph::updateWire);
             case DISCONNECT -> graph.removeWire(a);
-            case GROUP -> graph.group(boxes, name.strip());
+            case GROUP -> graph.group(boxes, name);
             case UNGROUP -> graph.ungroup(a);
             case STORAGE -> node.map(graph.nodes()::get).ifPresent(n -> graph.putNode(n.withStorageNetwork(a == 1)));
+            case HIDE -> node.map(graph.nodes()::get).ifPresent(n -> graph.putNode(n.withHidden(a == 1)));
+            case REMOVE_LINKED -> graph.removeLinked(a);
+            // Needs the other network, which the chart does not have: WireNetwork does it.
+            case ADD_LINKED -> {
+            }
         }
+
+        graph.seed(0);
     }
 }

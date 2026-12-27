@@ -3,6 +3,7 @@ package dev.watdafawx.foxstweaks.wires.node;
 import java.util.List;
 
 import dev.watdafawx.foxstweaks.wires.WireNetwork;
+import dev.watdafawx.foxstweaks.wires.WireStore;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -19,8 +20,8 @@ import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 
 /**
- * Opens the wiring chart when used on air or any block; sneak-use on a block with a node removes that node
- * (owner or op only).
+ * Opens the wiring chart: on a block with a node that node's network, anywhere else the one used last. Sneak-use on a block with a
+ * node removes that node, for anyone who may edit its network.
  */
 public class WireToolItem extends Item {
     public WireToolItem(Properties properties) {
@@ -30,7 +31,7 @@ public class WireToolItem extends Item {
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         if (!level.isClientSide() && player instanceof ServerPlayer serverPlayer)
-            WireNetwork.send(serverPlayer, true);
+            WireNetwork.open(serverPlayer, null);
 
         return InteractionResultHolder.sidedSuccess(player.getItemInHand(hand), level.isClientSide());
     }
@@ -45,31 +46,27 @@ public class WireToolItem extends Item {
 
         var pos = context.getClickedPos();
 
-        if (player.isShiftKeyDown()) {
-            var node = WireNodePlacement.findAt(level, pos);
+        if (level.isClientSide())
+            return InteractionResult.SUCCESS;
 
-            if (node != null) {
-                if (level.isClientSide())
-                    return InteractionResult.SUCCESS;
+        if (!(player instanceof ServerPlayer serverPlayer))
+            return InteractionResult.FAIL;
 
-                if (!(player instanceof ServerPlayer serverPlayer))
-                    return InteractionResult.FAIL;
+        var node = WireNodePlacement.findAt(level, pos);
 
-                if (!node.canRemove(serverPlayer)) {
-                    serverPlayer.displayClientMessage(Component.translatable("foxstweaks.wires.not_owner"), true);
-                    return InteractionResult.FAIL;
-                }
-
-                node.removeAndDrop(serverPlayer);
-                level.playSound(null, pos, SoundEvents.COPPER_BREAK, SoundSource.BLOCKS, 0.9F, 1.15F);
-                return InteractionResult.CONSUME;
-            }
+        if (node != null && !node.canEdit(serverPlayer)) {
+            serverPlayer.displayClientMessage(Component.translatable("foxstweaks.wires.not_yours"), true);
+            return InteractionResult.FAIL;
         }
 
-        if (!level.isClientSide() && player instanceof ServerPlayer serverPlayer)
-            WireNetwork.send(serverPlayer, true);
+        if (node != null && player.isShiftKeyDown()) {
+            node.removeAndDrop(serverPlayer);
+            level.playSound(null, pos, SoundEvents.COPPER_BREAK, SoundSource.BLOCKS, 0.9F, 1.15F);
+            return InteractionResult.CONSUME;
+        }
 
-        return InteractionResult.sidedSuccess(level.isClientSide());
+        WireNetwork.open(serverPlayer, node == null ? null : WireStore.get(serverPlayer.server).net(node.network()));
+        return InteractionResult.CONSUME;
     }
 
     @Override
