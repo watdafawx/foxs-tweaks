@@ -1,0 +1,46 @@
+package dev.watdafawx.foxstweaks.wires.node;
+
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.common.util.TriState;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.neoforged.neoforge.event.level.BlockEvent;
+
+/** World event handlers for wire nodes: immediate cleanup on block break and bypassing container GUIs on use. */
+public final class WireNodeEvents {
+    private WireNodeEvents() {
+    }
+
+    /** Lets right-clicking a chest/machine with the node item or wire tool act on the node instead of opening its GUI. */
+    @SubscribeEvent
+    public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
+        var stack = event.getItemStack();
+
+        if (stack.getItem() instanceof WireNodeItem || stack.getItem() instanceof WireToolItem)
+            event.setUseBlock(TriState.FALSE);
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onBlockBreak(BlockEvent.BreakEvent event) {
+        if (event.isCanceled() || event.getLevel().isClientSide()
+                || !(event.getLevel() instanceof ServerLevel serverLevel)) {
+            return;
+        }
+
+        // Fake players sometimes fire probe BreakEvents; if a block really breaks, the entity's 20-tick check cleans up.
+        if (event.getPlayer() != null && event.getPlayer().isFakePlayer())
+            return;
+
+        var node = WireNodePlacement.findAt(serverLevel, event.getPos());
+
+        if (node == null)
+            return;
+
+        if (event.getPlayer() instanceof ServerPlayer player && player.hasInfiniteMaterials())
+            node.discard();
+        else
+            node.removeAndDrop(null);
+    }
+}

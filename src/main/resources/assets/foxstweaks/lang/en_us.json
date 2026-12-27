@@ -1356,5 +1356,17 @@
   "foxstweaks.effects.filters.mode.tip": "Click: shown, hidden until running out, or never. Any level.",
   "foxstweaks.effects.filters.empty": "Nothing yet: search for an effect above.",
   "foxstweaks.effects.filters.none": "No effect matches.",
-  "foxstweaks.effects.filters.done": "Done"
+  "foxstweaks.effects.filters.done": "Done",
+  "entity.foxstweaks.wire_node": "Wire Node",
+  "item.foxstweaks.wire_node": "Wire Node",
+  "item.foxstweaks.wire_tool": "Wire Tool",
+  "foxstweaks.wires.node.tip": "Right-click a chest, tank or machine to attach a wire node.",
+  "foxstweaks.wires.tool.tip": "Right-click to open the wiring chart.",
+  "foxstweaks.wires.tool.tip_sneak": "Sneak-right-click a block to remove its wire node.",
+  "foxstweaks.wires.no_capability": "This block has no item, fluid or power storage.",
+  "foxstweaks.wires.already_exists": "This block already has a wire node.",
+  "foxstweaks.wires.limit_reached": "Maximum number of wire nodes reached.",
+  "foxstweaks.wires.not_owner": "That wire node belongs to another player.",
+  "foxstweaks.wires.highlight": "Wire node at %s, %s, %s",
+  "foxstweaks.wires.highlight_dim": "Wire node at %s, %s, %s (%s)"
 }
