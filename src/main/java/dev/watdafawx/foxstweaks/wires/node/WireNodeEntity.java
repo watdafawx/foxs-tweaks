@@ -8,6 +8,7 @@ import org.jetbrains.annotations.Nullable;
 
 import dev.watdafawx.foxstweaks.wires.NodeRef;
 import dev.watdafawx.foxstweaks.wires.WireAccess;
+import dev.watdafawx.foxstweaks.wires.me.MeLink;
 import dev.watdafawx.foxstweaks.wires.WireStore;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -222,7 +223,12 @@ public class WireNodeEntity extends Entity {
             var drop = new ItemStack(WireNodes.WIRE_NODE_ITEM.get());
 
             if (receiver != null) {
-                if (!receiver.hasInfiniteMaterials() && !receiver.getInventory().add(drop))
+                if (!receiver.hasInfiniteMaterials())
+                    MeLink.store(receiver, drop);
+                else
+                    drop.setCount(0);
+
+                if (!drop.isEmpty())
                     Block.popResource(serverLevel, attachedPos(), drop);
             } else {
                 Block.popResource(serverLevel, attachedPos(), drop);
@@ -254,7 +260,7 @@ public class WireNodeEntity extends Entity {
                 if (receiver == null)
                     Containers.dropItemStack(level, getX(), getY() + 0.5, getZ(), refund);
                 else
-                    receiver.getInventory().placeItemBackInInventory(refund);
+                    MeLink.give(receiver, refund);
             });
             store.setDirty();
         }

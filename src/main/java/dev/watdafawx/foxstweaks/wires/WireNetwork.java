@@ -178,7 +178,7 @@ public final class WireNetwork {
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("1").optional();
+        var registrar = event.registrar("2").optional();
         toServer(registrar, Request.TYPE, Request.CODEC, WireNetwork::handle);
         toServer(registrar, Edit.TYPE, Edit.CODEC, WireNetwork::handle);
         toServer(registrar, Manage.TYPE, Manage.CODEC, WireNetwork::handle);
@@ -251,7 +251,7 @@ public final class WireNetwork {
         WireHub.keep(player, number);
     }
 
-    static void tell(ServerPlayer player, Component text) {
+    public static void tell(ServerPlayer player, Component text) {
         send(player, new Notice(text));
     }
 

@@ -1,5 +1,6 @@
 package dev.watdafawx.foxstweaks.wires;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
@@ -8,6 +9,8 @@ import java.util.UUID;
 import org.jetbrains.annotations.Nullable;
 
 import dev.watdafawx.foxstweaks.ServerConfig;
+import dev.watdafawx.foxstweaks.wires.me.MeLink;
+import dev.watdafawx.foxstweaks.wires.me.WireOrders;
 import dev.watdafawx.foxstweaks.wires.node.WireNodeEntity;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -15,6 +18,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.DyeColor;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 
 /** What a player does with a network rather than inside its graph. Runs on the server; every right is asked here. */
 public final class WireManage {
@@ -111,14 +116,10 @@ public final class WireManage {
                     if (tier == null || tier == net.tier())
                         return null;
 
-                    var paid = pay(player, tier, ServerConfig.WIRES_NETWORK_UPGRADE_COST.get());
+                    var goal = WireOrders.Goal.upgrade(-1, tier);
 
-                    if (paid == null)
-                        return text("needs_upgrades", ServerConfig.WIRES_NETWORK_UPGRADE_COST.get(), tier.icon().getHoverName());
-
-                    var before = net.upgrade();
-                    net.upgrade(paid);
-                    before.ifPresent(u -> WireStore.give(player, List.of(u)));
+                    if (!putOn(player, net, goal))
+                        return ask(player, net, goal);
                 } else if (op == Op.DELETE) {
                     delete(player, net);
                 } else {
@@ -237,15 +238,8 @@ public final class WireManage {
                 if (refused != null)
                     return refused;
 
-                var paid = pay(player, tier, 1);
-
-                if (paid == null)
-                    return text("needs_upgrade", tier.icon().getHoverName());
-
-                net.graph.upgrade(wire.id(), paid);
-                WireStore.give(player, net.graph.takeRefunds());
-                store.setDirty();
-                return null;
+                var goal = WireOrders.Goal.upgrade(wire.id(), tier);
+                return putOn(player, net, goal) ? null : ask(player, net, goal);
             }
             case ADD_LINKED -> {
                 var other = store.net(edit.node().orElse(null));
@@ -276,8 +270,98 @@ public final class WireManage {
         return null;
     }
 
+    private static int cost(WireOrders.Goal goal) {
+        return goal.wire() == -1 ? ServerConfig.WIRES_NETWORK_UPGRADE_COST.get() : 1;
+    }
+
+    /** Pays for a level and puts it on a wire or the network; what was there comes back. The rights were asked. False: they cannot pay. */
+    private static boolean putOn(ServerPlayer player, WireNet net, WireOrders.Goal goal) {
+        var paid = pay(player, goal.tier(), cost(goal));
+
+        if (paid == null)
+            return false;
+
+        // One that was ordered for this place is not needed there any more.
+        WireOrders.cancel(player, net.id, goal);
+
+        if (goal.wire() == -1) {
+            var before = net.upgrade();
+            net.upgrade(paid);
+            before.ifPresent(u -> WireStore.give(player, List.of(u)));
+        } else {
+            net.graph.upgrade(goal.wire(), paid);
+            WireStore.give(player, net.graph.takeRefunds());
+        }
+
+        WireStore.get(player.server).setDirty();
+        return true;
+    }
+
+    /** Has the ME network of the player's Wire Tool craft what is missing. Returns what to tell them. */
+    private static Component ask(ServerPlayer player, WireNet net, WireOrders.Goal goal) {
+        var tier = goal.tier();
+        var cost = cost(goal);
+        var lacks = goal.wire() == -1 ? text("needs_upgrades", cost, tier.icon().getHoverName()) : text("needs_upgrade", tier.icon().getHoverName());
+        var there = inInventory(player, tier) + inStorage(MeLink.find(player), tier);
+        return WireOrders.ask(player, items(tier), (int) Math.max(1, cost - there), net, goal, WireOrders.Then.NOTHING, lacks);
+    }
+
+    /** What was ordered for a wire or the network is crafted: puts it on, if that player still may. */
+    public static WireOrders.Result deliver(ServerPlayer player, WireNet net, WireOrders.Goal goal) {
+        var whole = goal.wire() == -1;
+        var wire = net.graph.wires().get(goal.wire());
+
+        if (!WireAccess.canEdit(net, player))
+            return WireOrders.Result.no(text("no_access", net.name()));
+
+        if (whole && !WireAccess.canManage(net, player))
+            return WireOrders.Result.no(text("owner_only", net.ownerName));
+
+        if (!whole && wire == null)
+            return WireOrders.Result.no(MeLink.text("wire_gone"));
+
+        if ((whole ? net.tier() : wire.tier()) == goal.tier())
+            return WireOrders.Result.no(text("hand.tier.has", goal.tier().title()));
+
+        if (!whole) {
+            var refused = usable(player, net, wire.from());
+            refused = refused == null ? usable(player, net, wire.to()) : refused;
+
+            if (refused != null)
+                return WireOrders.Result.no(refused);
+        }
+
+        // Forgets the order as well, which is what called this.
+        if (!putOn(player, net, goal))
+            return WireOrders.Result.notThere();
+
+        WireNetwork.tell(player, MeLink.text(whole ? "upgraded_all" : "upgraded", goal.tier().icon().getHoverName(), net.name()));
+        return WireOrders.Result.DONE;
+    }
+
+    /** The items that give a level and exist here, ours first. */
+    private static List<Item> items(Tier tier) {
+        return tier.items().stream().flatMap(id -> BuiltInRegistries.ITEM.getOptional(id).stream()).toList();
+    }
+
+    private static int inInventory(ServerPlayer player, Tier tier) {
+        var inventory = player.getInventory();
+        var there = 0;
+
+        for (var i = 0; i < inventory.getContainerSize(); i++)
+            if (Tier.of(inventory.getItem(i)) == tier)
+                there += inventory.getItem(i).getCount();
+
+        return there;
+    }
+
+    private static long inStorage(@Nullable MeLink.Found me, Tier tier) {
+        return me == null || me.store() == null ? 0 : items(tier).stream().mapToLong(me.store()::count).sum();
+    }
+
     /**
-     * Takes the items for a level out of a player's inventory, all or none. In creative it costs nothing, and nothing comes back.
+     * Takes the items for a level out of a player's inventory, and what is missing there out of the ME storage their Wire Tool is linked to.
+     * All or none. In creative it costs nothing, and nothing comes back.
      *
      * @return null when they do not have them; empty for {@code BASIC}, which needs none
      */
@@ -291,15 +375,35 @@ public final class WireManage {
         if (player.hasInfiniteMaterials())
             return Optional.of(new Upgrade(tier, paid));
 
-        var inventory = player.getInventory();
-        var there = 0;
+        var there = inInventory(player, tier);
+        var rest = Math.max(0, count - there);
+        var me = rest == 0 ? null : MeLink.find(player);
 
-        for (var i = 0; i < inventory.getContainerSize(); i++)
-            if (Tier.of(inventory.getItem(i)) == tier)
-                there += inventory.getItem(i).getCount();
-
-        if (there < count)
+        if (inStorage(me, tier) < rest)
             return null;
+
+        // From the storage first: it can give less than it shows, and then nothing has happened yet.
+        if (rest > 0) {
+            var taken = new ArrayList<ItemStack>();
+
+            for (var item : items(tier)) {
+                var got = rest == 0 ? 0 : me.store().take(item, rest);
+                rest -= got;
+
+                if (got > 0)
+                    taken.add(new ItemStack(item, got));
+            }
+
+            if (rest > 0) {
+                taken.forEach(stack -> MeLink.give(player, stack));
+                return null;
+            }
+
+            taken.forEach(stack -> paid.merge(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), stack.getCount(), Integer::sum));
+            count = Math.min(count, there);
+        }
+
+        var inventory = player.getInventory();
 
         for (var i = 0; i < inventory.getContainerSize() && count > 0; i++) {
             var stack = inventory.getItem(i);

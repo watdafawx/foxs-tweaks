@@ -124,6 +124,7 @@ public final class WiresScreen extends Screen implements KitScaled {
     private KitDropdown<Optional<Direction>> fromSide;
     private KitDropdown<Kind> kindChoice;
     private KitButton levelButton;
+    private KitSwitch craftSwitch;
     private final WireLevels levels = new WireLevels(this);
     private WireSlots.Filter slots;
     private KitPopover picker;
@@ -360,11 +361,11 @@ public final class WiresScreen extends Screen implements KitScaled {
     }
 
     private static Wire with(Wire w, Kind kind, List<String> filter, boolean deny, long keep, int priority) {
-        return new Wire(w.id(), w.from(), w.to(), kind, filter, deny, keep, priority, w.split(), w.enabled(), w.fromSide(), w.toSide(), w.upgrade());
+        return new Wire(w.id(), w.from(), w.to(), kind, filter, deny, keep, priority, w.split(), w.enabled(), w.fromSide(), w.toSide(), w.upgrade(), kind == w.kind() ? w.craft() : 0);
     }
 
     private static Wire with(Wire w, Split split, boolean enabled, Optional<Direction> fromSide, Optional<Direction> toSide) {
-        return new Wire(w.id(), w.from(), w.to(), w.kind(), w.filter(), w.deny(), w.keep(), w.priority(), split, enabled, fromSide, toSide, w.upgrade());
+        return new Wire(w.id(), w.from(), w.to(), w.kind(), w.filter(), w.deny(), w.keep(), w.priority(), split, enabled, fromSide, toSide, w.upgrade(), w.craft());
     }
 
     private void setFilter(List<String> filter) {
@@ -763,8 +764,9 @@ public final class WiresScreen extends Screen implements KitScaled {
 
     private void wirePanel(Wire wire) {
         labels.clear();
-        // Nine rows, the slots and what is above them.
-        row = Mth.clamp((panelBottom - panelY - 44 - WireSlots.Filter.ROWS * WireSlots.CELL - 5) / 9, 18, 23);
+        var crafts = WireLook.canCraft(graph(), wire) || wire.craft() > 0;
+        // Nine or ten rows, the slots and what is above them.
+        row = Mth.clamp((panelBottom - panelY - 44 - WireSlots.Filter.ROWS * WireSlots.CELL - 5) / (crafts ? 10 : 9), 17, 23);
         final int ROW = row;
         var x = sideX + LABEL_W;
         var w = SIDE_W - LABEL_W;
@@ -805,7 +807,11 @@ public final class WiresScreen extends Screen implements KitScaled {
 
         if (wire.kind().filterable()) {
             side(new KitSegmentedControl(() -> theme, sideX, y, SIDE_W, 16, List.of(WireLook.text("allow"), WireLook.text("deny")), wire.deny() ? 1 : 0,
-                    i -> setWire(v -> with(v, v.kind(), v.filter(), i == 1, v.keep(), v.priority()))), "mode");
+                    i -> {
+                        setWire(v -> with(v, v.kind(), v.filter(), i == 1, v.keep(), v.priority()));
+                        // Crafting needs a list of what.
+                        stale |= crafts;
+                    }), "mode");
             y += ROW;
             slots = side(new WireSlots.Filter(() -> theme, sideX + (SIDE_W - WireSlots.Filter.COLUMNS * WireSlots.CELL) / 2, y, this::wireOrNone, this::setFilter, this::openPicker), null);
             y += slots.getHeight() + 3;
@@ -823,6 +829,24 @@ public final class WiresScreen extends Screen implements KitScaled {
         keep.setPlaceholder(Component.literal("0"));
         labels.add(new Label(x + 63, y + 5, WireLook.text("keep.where." + WireLook.lower(wire.kind())), false));
         y += ROW;
+
+        if (crafts) {
+            var unit = wire.kind() == Kind.FLUID ? 1000 : 64;
+            craftSwitch = side(new KitSwitch(() -> theme, sideX, y + 2, WireLook.text("craft"), wire.craft() > 0, on -> {
+                setWire(v -> v.withCraft(on ? unit : 0));
+                stale = true;
+            }), wire.deny() ? "craft.denied" : "craft");
+            craftSwitch.active = !wire.deny();
+            var amount = field("craft", sideX + SIDE_W - 58, y, 58, wire.craft() == 0 ? "" : Long.toString(wire.craft()), 7, typed -> {
+                var stock = typed.isEmpty() ? 0 : Long.parseLong(typed);
+                setWire(v -> v.withCraft(stock));
+                stale = true;
+            });
+            amount.setFilter(t -> t.chars().allMatch(c -> c >= '0' && c <= '9'));
+            amount.setPlaceholder(WireLook.text("craft.off"));
+            amount.active = !wire.deny();
+            y += ROW;
+        }
 
         label(y, "split");
         side(new KitSegmentedControl(() -> theme, x, y, w, 16, names("split", Split.values()), wire.split().ordinal(),
@@ -1149,7 +1173,7 @@ public final class WiresScreen extends Screen implements KitScaled {
             var status = WireLook.status(data.status(), wire);
             g.drawString(font, chart.cut(between(wire), SIDE_W), sideX, panelY + 21, theme.text, false);
             var color = status == Status.MOVING ? theme.accentGreen : status == Status.FULL ? theme.accentGold : WireLook.problem(status) ? theme.error : theme.muted;
-            g.drawString(font, chart.cut(WireLook.now(graph(), wire, status).getString(), SIDE_W), sideX, panelY + 32, color, false);
+            g.drawString(font, chart.cut(WireLook.now(data, wire, status).getString(), SIDE_W), sideX, panelY + 32, color, false);
         } else if (box() != null) {
             var linked = WireLook.linked(graph(), box());
 
@@ -1230,7 +1254,7 @@ public final class WiresScreen extends Screen implements KitScaled {
             theme.drawRow(g, sideX, y, w, TROUBLE_H - 3, wire.id() == hotTrouble, false);
             g.fill(sideX, y, sideX + 3, y + TROUBLE_H - 3, chart.color(status));
             g.drawString(font, chart.cut(between(wire), w - 14), sideX + 8, y + 4, theme.rowText, false);
-            g.drawString(font, chart.cut(WireLook.text("status." + WireLook.lower(status)).getString() + " \u00b7 " + WireLook.what(wire).getString(), w - 14), sideX + 8, y + 14, chart.rowColor(status), false);
+            g.drawString(font, chart.cut(WireLook.briefly(data, wire, status).getString() + " \u00b7 " + WireLook.what(wire).getString(), w - 14), sideX + 8, y + 14, chart.rowColor(status), false);
             y += TROUBLE_H;
         }
 
@@ -1250,12 +1274,15 @@ public final class WiresScreen extends Screen implements KitScaled {
         var text = new StringBuilder();
 
         if (WireLook.speaks(status))
-            text.append(WireLook.text("status." + WireLook.lower(status)).getString()).append(" \u00b7 ");
+            text.append(WireLook.briefly(data, wire, status).getString()).append(" \u00b7 ");
 
         text.append(WireLook.what(wire).getString());
 
         if (wire.keep() > 0)
             text.append(" \u00b7 ").append(WireLook.text("route.keep", wire.keep()).getString());
+
+        if (wire.crafts())
+            text.append(" \u00b7 ").append(WireLook.text("route.craft", wire.craft()).getString());
 
         if (wire.priority() != 0)
             text.append(" \u00b7 ").append(WireLook.text("route.priority", wire.priority()).getString());
@@ -1292,7 +1319,7 @@ public final class WiresScreen extends Screen implements KitScaled {
                 lines.add(WireLook.text("returns_to", name(wire.to())).withStyle(ChatFormatting.AQUA));
 
             if (WireLook.problem(status) && (wire.to() == box.id() || wire.from() == box.id() && chart.isReturn(wire)))
-                lines.add(Component.literal(between(wire) + ": ").append(WireLook.text("status." + WireLook.lower(status)))
+                lines.add(Component.literal(between(wire) + ": ").append(WireLook.briefly(data, wire, status))
                         .withStyle(status == Status.FULL ? ChatFormatting.GOLD : ChatFormatting.RED));
 
             if (lines.size() > 16)

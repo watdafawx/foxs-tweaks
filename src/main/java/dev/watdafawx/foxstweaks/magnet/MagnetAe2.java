@@ -32,7 +32,7 @@ import net.neoforged.fml.ModList;
  * The ME side. The magnet links like a wireless terminal (in a Wireless Access Point's link slot). Only reached behind an
  * {@code ae2} mod-loaded check.
  */
-final class MagnetAe2 {
+public final class MagnetAe2 {
     private MagnetAe2() {
     }
 
@@ -194,7 +194,7 @@ final class MagnetAe2 {
      * AEInfinityBooster's cards in the access point. It only patches the terminal's signal check, not
      * {@code getRange()}, so the magnet has to read the card itself.
      */
-    static boolean boosted(net.minecraft.world.level.Level level, IWirelessAccessPoint point) {
+    public static boolean boosted(net.minecraft.world.level.Level level, IWirelessAccessPoint point) {
         if (!(point instanceof WirelessAccessPointBlockEntity block))
             return false;
 

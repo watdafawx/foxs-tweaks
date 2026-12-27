@@ -36,6 +36,11 @@ public enum Kind {
         return this != ENERGY && this != SOURCE;
     }
 
+    /** AE2 crafts it. */
+    public boolean craftable() {
+        return this == ITEM || this == FLUID;
+    }
+
     public static List<Kind> usable() {
         if (usable == null)
             usable = Stream.of(values()).filter(k -> k.mod.isEmpty() || ModList.get().isLoaded(k.mod)).toList();

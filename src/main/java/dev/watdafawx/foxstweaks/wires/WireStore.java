@@ -13,6 +13,7 @@ import org.jetbrains.annotations.Nullable;
 
 import com.mojang.logging.LogUtils;
 
+import dev.watdafawx.foxstweaks.wires.me.MeLink;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -36,6 +37,7 @@ public final class WireStore extends SavedData {
     /** The network each player used last: the one their wire items put nodes into. */
     private final Map<UUID, UUID> current = new HashMap<>();
     private final Map<UUID, Map<Integer, Status>> status = new HashMap<>();
+    private final Map<UUID, Map<Integer, Component>> missing = new HashMap<>();
     /** Data that could not be read. Written back as it was, so nothing is lost for good. */
     private final List<Tag> unread = new java.util.ArrayList<>();
     /** Upgrades to give back to players who had no hand in it, or are not here: see {@link #owe}. */
@@ -94,6 +96,7 @@ public final class WireStore extends SavedData {
         net.upgrade().ifPresent(u -> owe(net.owner, List.of(u)));
         nets.remove(net.id);
         status.remove(net.id);
+        missing.remove(net.id);
         current.values().removeIf(net.id::equals);
         setDirty();
     }
@@ -178,15 +181,19 @@ public final class WireStore extends SavedData {
         }
     }
 
-    /** Into the inventory, and what does not fit on the ground before them. */
     static void give(ServerPlayer player, List<Upgrade> upgrades) {
         for (var upgrade : upgrades)
-            upgrade.refund().forEach(player.getInventory()::placeItemBackInInventory);
+            upgrade.refund().forEach(stack -> MeLink.give(player, stack));
     }
 
     /** What the engine last saw, per wire id. Written by the engine, read for the chart. */
     public Map<Integer, Status> status(UUID network) {
         return status.computeIfAbsent(network, id -> new HashMap<>());
+    }
+
+    /** What is missing, of wires whose status is {@link Status#MISSING}. */
+    public Map<Integer, Component> missing(UUID network) {
+        return missing.computeIfAbsent(network, id -> new HashMap<>());
     }
 
     private static WireStore load(CompoundTag tag, HolderLookup.Provider registries) {

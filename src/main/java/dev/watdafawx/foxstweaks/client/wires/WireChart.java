@@ -137,7 +137,7 @@ final class WireChart {
     int color(Status status) {
         return switch (status) {
             case FULL -> warn;
-            case UNLOADED, PAUSED -> bad;
+            case UNLOADED, PAUSED, NO_PATTERN, MISSING, NO_CPU, CANCELLED -> bad;
             default -> quiet;
         };
     }

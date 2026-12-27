@@ -3,6 +3,7 @@ package dev.watdafawx.foxstweaks.wires.engine;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -10,6 +11,7 @@ import dev.watdafawx.foxstweaks.wires.Kind;
 import dev.watdafawx.foxstweaks.wires.NodeRef;
 import dev.watdafawx.foxstweaks.wires.carry.Carrier;
 import dev.watdafawx.foxstweaks.wires.carry.Store;
+import dev.watdafawx.foxstweaks.wires.me.MeCraft;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
@@ -28,6 +30,14 @@ final class Endpoint {
 
         /** Looks up what the filter names, as {@link Store#at}. */
         void look(Filter filter, int now);
+
+        /** How much of the plain item or fluid is in there right now, also when {@link #look} does not know it yet. */
+        long stored(Object type);
+
+        MeCraft craft(Object type, long amount);
+
+        /** The job with that id, started before the last restart. */
+        MeCraft resume(Object type, UUID job);
     }
 
     /** One side of the block. Its handler rarely changes, so the store around it is kept. */

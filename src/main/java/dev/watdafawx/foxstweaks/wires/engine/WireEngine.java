@@ -20,10 +20,12 @@ import dev.watdafawx.foxstweaks.wires.WireAccess;
 import dev.watdafawx.foxstweaks.wires.WireGraph;
 import dev.watdafawx.foxstweaks.wires.WireNet;
 import dev.watdafawx.foxstweaks.wires.WireStore;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.TagsUpdatedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 /** Moves things along the wires of every network. What each network needs for that is worked out once, see {@link Plan}. */
@@ -55,6 +57,7 @@ public final class WireEngine {
 
     public static void init() {
         NeoForge.EVENT_BUS.addListener(WireEngine::tick);
+        NeoForge.EVENT_BUS.addListener((ServerStoppingEvent event) -> WireCrafts.get(event.getServer()).stop());
         NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> plans.clear());
         // The filters remember what a tag held.
         NeoForge.EVENT_BUS.addListener((TagsUpdatedEvent event) -> stale = true);
@@ -68,6 +71,7 @@ public final class WireEngine {
         if (now % 20 == 0) {
             Transit.get(server).retry(server);
             store.payOwed(server);
+            WireCrafts.get(server).tidy(store);
         }
 
         if (stale) {
@@ -87,7 +91,7 @@ public final class WireEngine {
             }
 
             for (var group : plan.groups)
-                run(server, group, store.status(net.id), now);
+                run(server, group, store.status(net.id), store.missing(net.id), now);
         }
     }
 
@@ -95,7 +99,7 @@ public final class WireEngine {
      * Each wire works in its own rhythm, and one with nothing to do sleeps longer and longer. A lower priority must not get ahead of a
      * sleeping one, though: whenever a wire is up, so are all before it.
      */
-    private static void run(MinecraftServer server, Group group, Map<Integer, Status> status, int now) {
+    private static void run(MinecraftServer server, Group group, Map<Integer, Status> status, Map<Integer, Component> missing, int now) {
         var routes = group.routes;
         var last = routes.size() - 1;
 
@@ -115,6 +119,12 @@ public final class WireEngine {
                 status.put(route.wire.id(), result);
             }
 
+            if (!Objects.equals(route.missing, route.told)) {
+                route.told = route.missing;
+                missing.put(route.wire.id(), route.missing);
+                missing.values().removeIf(Objects::isNull);
+            }
+
             route.delay = result == Status.MOVING ? 1 : Math.min(LONGEST, route.delay * 2);
             route.wake = now + route.delay;
         }
@@ -131,6 +141,7 @@ public final class WireEngine {
         var status = WireStore.get(server).status(net.id);
         var groups = new LinkedHashMap<Source, List<Route>>();
         status.clear();
+        WireStore.get(server).missing(net.id).clear();
 
         for (var wire : graph.wires().values()) {
             // Its mod is not installed now.
@@ -149,7 +160,7 @@ public final class WireEngine {
                 status.put(wire.id(), Status.PAUSED);
             else
                 groups.computeIfAbsent(new Source(wire.from(), wire.kind()), k -> new ArrayList<>())
-                        .add(new Route(wire, wire.tier().max(net.tier()), from, to));
+                        .add(new Route(net.id, wire, wire.tier().max(net.tier()), from, to));
         }
 
         groups.values().forEach(routes -> routes.sort(Comparator.comparingInt((Route r) -> r.wire.priority()).reversed()));

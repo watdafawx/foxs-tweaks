@@ -463,6 +463,10 @@ public final class ServerConfig {
             .comment("How many upgrades of a level it takes to upgrade a whole network.")
             .defineInRange("wiresNetworkUpgradeCost", 1, 1, 576);
 
+    public static final ModConfigSpec.BooleanValue WIRES_AUTOCRAFT = BUILDER
+            .comment("Let wires and the Wire Tool start AE2 autocrafting. Off: they only use what is in the ME storage.")
+            .define("wiresAutocraft", true);
+
     /** What one level of a wire does. */
     public record WireTier(ModConfigSpec.IntValue ticks, Map<Kind, ModConfigSpec.IntValue> amounts) {
     }

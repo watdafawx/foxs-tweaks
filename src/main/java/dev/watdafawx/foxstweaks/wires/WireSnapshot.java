@@ -12,16 +12,20 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 import net.minecraft.core.UUIDUtil;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.world.item.DyeColor;
 
 /**
  * What the chart draws: one network, its graph, the nodes whose chunk is not loaded and what each wire is doing. Boxes of linked
  * networks are described in {@link WireGraph#linked()}.
  *
+ * @param missing what is missing for crafting, by wire
  * @param open the chart should open; false only refreshes one already open
  * @param ack  the last change of this player that is in here, see {@link WireNetwork}
  */
-public record WireSnapshot(Info info, WireGraph graph, Set<UUID> unloaded, Map<Integer, Status> status, boolean open, int ack) {
+public record WireSnapshot(Info info, WireGraph graph, Set<UUID> unloaded, Map<Integer, Status> status, Map<Integer, Component> missing, boolean open,
+        int ack) {
     /**
      * A link of the shown network.
      *
@@ -75,11 +79,12 @@ public record WireSnapshot(Info info, WireGraph graph, Set<UUID> unloaded, Map<I
             Codec.unboundedMap(NUMBER, Linked.CODEC).fieldOf("linked").forGetter(s -> s.graph.linked()),
             UUIDUtil.STRING_CODEC.listOf().fieldOf("unloaded").forGetter(s -> List.copyOf(s.unloaded)),
             Codec.unboundedMap(NUMBER, Codec.STRING.xmap(Status::valueOf, Status::name)).fieldOf("status").forGetter(WireSnapshot::status),
+            Codec.unboundedMap(NUMBER, ComponentSerialization.CODEC).fieldOf("missing").forGetter(WireSnapshot::missing),
             Codec.BOOL.fieldOf("open").forGetter(WireSnapshot::open),
             Codec.INT.fieldOf("ack").forGetter(WireSnapshot::ack))
-            .apply(i, (info, graph, linked, unloaded, status, open, ack) -> {
+            .apply(i, (info, graph, linked, unloaded, status, missing, open, ack) -> {
                 graph.linked(linked);
-                return new WireSnapshot(info, graph, new HashSet<>(unloaded), new HashMap<>(status), open, ack);
+                return new WireSnapshot(info, graph, new HashSet<>(unloaded), new HashMap<>(status), new HashMap<>(missing), open, ack);
             }));
 
     /** Taken now, for that player. */
@@ -104,7 +109,7 @@ public record WireSnapshot(Info info, WireGraph graph, Set<UUID> unloaded, Map<I
         }).toList();
         var info = new Info(net.id, net.name(), net.color(), net.owner, net.ownerName, Map.copyOf(net.members), net.everyone(), net.team(),
                 WireAccess.teams(), WireAccess.canManage(net, player), links, store.usersOf(net.id).stream().map(user).toList(), net.tier());
-        return new WireSnapshot(info, graph, unloaded, new HashMap<>(store.status(net.id)), open, ack);
+        return new WireSnapshot(info, graph, unloaded, new HashMap<>(store.status(net.id)), new HashMap<>(store.missing(net.id)), open, ack);
     }
 
     static boolean loaded(net.minecraft.server.MinecraftServer server, NodeRef node) {

@@ -14,17 +14,23 @@ import java.util.UUID;
 import org.jetbrains.annotations.Nullable;
 
 import dev.watdafawx.foxstweaks.wires.carry.Carrier;
+import dev.watdafawx.foxstweaks.wires.me.MeLink;
+import dev.watdafawx.foxstweaks.wires.me.MeStore;
+import dev.watdafawx.foxstweaks.wires.me.WireOrders;
 import dev.watdafawx.foxstweaks.wires.node.WireNodeEntity;
 import dev.watdafawx.foxstweaks.wires.node.WireNodePlacement;
 import dev.watdafawx.foxstweaks.wires.node.WireNodeItem;
+import dev.watdafawx.foxstweaks.wires.node.WireNodes;
 import dev.watdafawx.foxstweaks.wires.node.WireToolItem;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -34,8 +40,11 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 
 /**
@@ -46,6 +55,11 @@ import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 public final class WireHand {
     /** Names of filter entries in a message. */
     private static final int NAMES = 3;
+
+    /** What a click that placed a node goes on to do. */
+    public enum Next {
+        NOTHING, HOLD, LINK
+    }
 
     /** @param can what it could carry when it was taken: asked again unless its chunk is not loaded */
     private record Held(UUID net, NodeRef node, boolean sends, Can can) {
@@ -148,6 +162,11 @@ public final class WireHand {
     /** A right click on a block. The claim mods had their say before this. */
     public static InteractionResult block(ServerPlayer player, BlockPos pos, Direction face, ItemStack tool, InteractionHand hand) {
         var level = player.serverLevel();
+        var access = MeLink.click(player, pos, face, tool);
+
+        if (access != null)
+            return access;
+
         var node = WireNodePlacement.findAt(level, pos);
 
         if (node != null && !node.canEdit(player)) {
@@ -177,7 +196,7 @@ public final class WireHand {
             return InteractionResult.CONSUME;
         }
 
-        var placed = place(player, pos, face, tool, null);
+        var placed = place(player, pos, face, tool, null, WireOrders.Then.NOTHING);
 
         if (placed == null)
             return InteractionResult.FAIL;
@@ -190,7 +209,8 @@ public final class WireHand {
     private static InteractionResult take(ServerPlayer player, BlockPos pos, Direction face, ItemStack tool, @Nullable WireNodeEntity node, @Nullable WireNet there,
             @Nullable WireView.Held mine) {
         if (node == null) {
-            node = place(player, pos, face, tool, mine == null ? null : WireStore.get(player.server).net(mine.network()));
+            node = place(player, pos, face, tool, mine == null ? null : WireStore.get(player.server).net(mine.network()),
+                    new WireOrders.Then(Next.HOLD, ItemStack.EMPTY));
 
             if (node == null)
                 return InteractionResult.FAIL;
@@ -227,7 +247,8 @@ public final class WireHand {
         var node = WireNodePlacement.findAt(level, pos);
 
         if (node == null) {
-            say(player, text("no_node"));
+            var ordered = WireOrders.cancel(player, null, WireOrders.Goal.node(GlobalPos.of(level.dimension(), pos), face));
+            say(player, ordered == null ? text("no_node") : MeLink.text("cancelled", ordered));
             return;
         }
 
@@ -249,16 +270,133 @@ public final class WireHand {
         say(player, message);
     }
 
-    /** Puts a node there, paid with a Wire Node from anywhere in the inventory. Null when it was refused; the player knows why then. */
-    private static @Nullable WireNodeEntity place(ServerPlayer player, BlockPos pos, Direction face, ItemStack tool, @Nullable WireNet into) {
-        var refused = WireNodePlacement.put(player, pos, face, tool, nodeItems(player), into);
+    /**
+     * Puts a node there, paid with a Wire Node from anywhere in the inventory, else from the ME storage the tool is linked to. Null when that
+     * was refused, or when the node must be crafted first: the player was told, and {@link #deliver} goes on with {@code then}.
+     */
+    private static @Nullable WireNodeEntity place(ServerPlayer player, BlockPos pos, Direction face, ItemStack tool, @Nullable WireNet into, WireOrders.Then then) {
+        var mine = nodeItems(player);
+        var refused = !mine.isEmpty() || player.hasInfiniteMaterials() || !MeLink.linked(player) ? WireNodePlacement.put(player, pos, face, tool, mine, into)
+                : fromStorage(player, pos, face, tool, into, then);
 
-        if (refused != null) {
-            say(player, bad(refused));
-            return null;
+        if (refused == null)
+            return WireNodePlacement.findAt(player.serverLevel(), pos);
+
+        // A wait is no refusal.
+        say(player, refused.getContents() instanceof TranslatableContents t && WAITS.contains(t.getKey()) ? refused : bad(refused));
+        return null;
+    }
+
+    private static final Set<String> WAITS = Set.of("foxstweaks.wires.me.crafting", "foxstweaks.wires.me.queued", "foxstweaks.wires.me.already");
+
+    /** Returns why there is no node there now, or null. */
+    private static @Nullable Component fromStorage(ServerPlayer player, BlockPos pos, Direction face, ItemStack tool, @Nullable WireNet into, WireOrders.Then then) {
+        var refused = WireNodePlacement.refusal(player, pos, face, tool, means(player));
+
+        if (refused != null)
+            return refused;
+
+        var net = into != null ? into : WireStore.get(player.server).current(player);
+
+        if (!WireAccess.canEdit(net, player))
+            return Component.translatable("foxstweaks.wires.no_access", net.name());
+
+        var found = MeLink.find(player);
+
+        if (found != null && found.store() != null) {
+            var result = pay(player, found.store(), pos, face, tool, net);
+
+            if (!result.retry())
+                return result.refused();
         }
 
-        return WireNodePlacement.findAt(player.serverLevel(), pos);
+        return WireOrders.ask(player, List.of(WireNodes.WIRE_NODE_ITEM.get()), 1, net, WireOrders.Goal.node(GlobalPos.of(player.level().dimension(), pos), face), then,
+                Component.translatable("foxstweaks.wires.no_node_item"));
+    }
+
+    /** Takes a Wire Node out of the storage and puts it on the block. One that cannot be placed after all goes back. */
+    private static WireOrders.Result pay(ServerPlayer player, MeStore store, BlockPos pos, Direction face, ItemStack tool, WireNet net) {
+        var paid = new ItemStack(WireNodes.WIRE_NODE_ITEM.get(), store.take(WireNodes.WIRE_NODE_ITEM.get(), 1));
+
+        if (paid.isEmpty())
+            return WireOrders.Result.notThere();
+
+        try {
+            var refused = WireNodePlacement.put(player, pos, face, tool, paid, net);
+            return refused == null ? WireOrders.Result.DONE : WireOrders.Result.no(refused);
+        } finally {
+            // Used up when it was placed, except in creative.
+            paid.shrink(store.put(paid));
+
+            if (!paid.isEmpty())
+                MeLink.give(player, paid);
+        }
+    }
+
+    /**
+     * A Wire Node ordered for that block is crafted. Everything is asked again, as if the player clicked now: the block, the claim and their
+     * rights may have changed.
+     */
+    public static WireOrders.Result deliver(ServerPlayer player, MeStore store, GlobalPos at, Direction face, WireNet net, WireOrders.Then then) {
+        var level = player.serverLevel();
+        var pos = at.pos();
+
+        if (level.dimension() != at.dimension())
+            return WireOrders.Result.no(MeLink.text("other_dimension"));
+
+        if (!level.isLoaded(pos))
+            return WireOrders.Result.no(MeLink.text("not_loaded"));
+
+        var tool = MeLink.tool(player);
+        tool = tool.isEmpty() ? new ItemStack(WireNodes.WIRE_TOOL_ITEM.get()) : tool;
+
+        if (!clickAllowed(player, pos, face, tool))
+            return WireOrders.Result.no(text("not_allowed"));
+
+        var refused = WireNodePlacement.refusal(player, pos, face, tool, new ItemStack(WireNodes.WIRE_NODE_ITEM.get()));
+
+        if (refused != null)
+            return WireOrders.Result.no(refused);
+
+        if (!WireAccess.canEdit(net, player))
+            return WireOrders.Result.no(Component.translatable("foxstweaks.wires.no_access", net.name()));
+
+        var result = pay(player, store, pos, face, tool, net);
+
+        if (result != WireOrders.Result.DONE)
+            return result;
+
+        var node = WireNodePlacement.findAt(level, pos);
+        var mine = held(player);
+        WireNetwork.tell(player, MeLink.text("placed", title(net, node.getUUID()), net.name()));
+
+        // Only while the player still holds what they held then: else the link would be a surprise.
+        if (then.next() == Next.LINK && mine != null && mine.network().equals(net.id)) {
+            link(player, pos, face, tool, then.only(), node, net);
+        } else if (then.next() == Next.HOLD && mine == null) {
+            hold(player, net, net.graph.nodes().get(node.getUUID()), true);
+            say(player, text("taken.sends", title(net, node.getUUID())));
+        }
+
+        return WireOrders.Result.DONE;
+    }
+
+    /** What claim mods say to a click with the tool there, also while the player holds something else. */
+    private static boolean clickAllowed(ServerPlayer player, BlockPos pos, Direction face, ItemStack tool) {
+        var click = new PlayerInteractEvent.RightClickBlock(player, InteractionHand.MAIN_HAND, pos, new BlockHitResult(Vec3.atCenterOf(pos), face, pos, false)) {
+            @Override
+            public ItemStack getItemStack() {
+                return tool;
+            }
+        };
+        NeoForge.EVENT_BUS.post(click);
+        return !click.isCanceled() && !click.getUseItem().isFalse();
+    }
+
+    /** What a node could be paid with: an own one, or with a linked tool one that stands for what the storage may have. */
+    private static ItemStack means(ServerPlayer player) {
+        var mine = nodeItems(player);
+        return mine.isEmpty() && MeLink.linked(player) ? new ItemStack(WireNodes.WIRE_NODE_ITEM.get()) : mine;
     }
 
     private static ItemStack nodeItems(ServerPlayer player) {
@@ -294,7 +432,7 @@ public final class WireHand {
 
         // Everything that can go wrong is asked before a node is placed: a refused link must not leave one behind.
         if (node == null) {
-            var refused = WireNodePlacement.refusal(player, pos, face, tool, nodeItems(player));
+            var refused = WireNodePlacement.refusal(player, pos, face, tool, means(player));
 
             if (refused != null)
                 return no(player, refused);
@@ -324,7 +462,7 @@ public final class WireHand {
         }
 
         if (node == null) {
-            node = place(player, pos, face, tool, net);
+            node = place(player, pos, face, tool, net, new WireOrders.Then(Next.LINK, only.copy()));
 
             if (node == null)
                 return InteractionResult.FAIL;
@@ -432,7 +570,7 @@ public final class WireHand {
     }
 
     private static Wire filtered(Wire w, List<String> filter) {
-        return new Wire(w.id(), w.from(), w.to(), w.kind(), filter, false, w.keep(), w.priority(), w.split(), w.enabled(), w.fromSide(), w.toSide(), w.upgrade());
+        return new Wire(w.id(), w.from(), w.to(), w.kind(), filter, false, w.keep(), w.priority(), w.split(), w.enabled(), w.fromSide(), w.toSide(), w.upgrade(), w.craft());
     }
 
     /** "Barrel sends items to Chest, only Iron Ingot". */

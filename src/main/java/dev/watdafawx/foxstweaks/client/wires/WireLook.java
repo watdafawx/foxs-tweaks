@@ -22,6 +22,7 @@ import dev.watdafawx.foxstweaks.wires.Wire;
 import dev.watdafawx.foxstweaks.wires.WireGraph;
 import dev.watdafawx.foxstweaks.wires.WireSnapshot;
 import dev.watdafawx.foxstweaks.wires.carry.Carrier;
+import dev.watdafawx.foxstweaks.wires.me.MeLink;
 import io.github.watdafawx.foxui.GuiKitTheme;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -159,11 +160,30 @@ final class WireLook {
 
     /** Nothing gets through, and only the player can change that. */
     static boolean problem(Status status) {
-        return status == Status.FULL || status == Status.UNLOADED || status == Status.PAUSED;
+        return switch (status) {
+            case FULL, UNLOADED, PAUSED, NO_PATTERN, MISSING, NO_CPU, CANCELLED -> true;
+            default -> false;
+        };
+    }
+
+    /** The same in a word or two, for lines and lists. */
+    static Component briefly(WireSnapshot data, Wire wire, Status status) {
+        return status == Status.MISSING && data.missing().containsKey(wire.id()) ? text("status.missing_what", data.missing().get(wire.id())) : text("status." + lower(status));
+    }
+
+    /** Whether its source is an ME storage, which can craft what it lacks. */
+    static boolean canCraft(WireGraph graph, Wire wire) {
+        var from = graph.boxes().get(wire.from());
+        return wire.kind().craftable() && MeLink.AE2 && from != null && members(graph, from).stream().anyMatch(NodeRef::storageNetwork);
     }
 
     /** What a wire is doing, for its panel; for a paused one why. */
-    static Component now(WireGraph graph, Wire wire, Status status) {
+    static Component now(WireSnapshot data, Wire wire, Status status) {
+        var graph = data.graph();
+
+        if (status == Status.MISSING && data.missing().containsKey(wire.id()))
+            return text("now.missing_what", data.missing().get(wire.id()));
+
         if (status == Status.PAUSED)
             for (var end : List.of(wire.from(), wire.to())) {
                 var linked = graph.linked().get(end);

@@ -8,6 +8,7 @@ import org.jetbrains.annotations.Nullable;
 import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import dev.watdafawx.foxstweaks.wires.Kind;
 import dev.watdafawx.foxstweaks.wires.Tier;
+import dev.watdafawx.foxstweaks.wires.me.MeLink;
 import io.github.watdafawx.foxui.KitButton;
 import io.github.watdafawx.foxui.KitPopover;
 import net.minecraft.ChatFormatting;
@@ -62,6 +63,9 @@ final class WireLevels {
             } else if (!player.hasInfiniteMaterials()) {
                 var have = player.getInventory().items.stream().filter(s -> Tier.of(s) == tier).mapToInt(s -> s.getCount()).sum();
                 tip.append("\n").append(WireLook.text("level.cost", cost, tier.icon().getHoverName(), have).withStyle(have < cost ? ChatFormatting.RED : ChatFormatting.WHITE));
+
+                if (have < cost && MeLink.linked(player))
+                    tip.append("\n").append(WireLook.text("level.me").withStyle(ChatFormatting.GREEN));
             }
 
             var row = new WireNetPanel.MarkedButton(screen::theme, 0, 0, MENU_W, 18, tier.title(), WireLook.color(tier), tier.icon(), b -> {

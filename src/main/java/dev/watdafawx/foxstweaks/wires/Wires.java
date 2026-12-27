@@ -10,6 +10,8 @@ public final class Wires {
         WireHub.init();
         WireHand.init();
         WireView.init();
+        modBus.addListener((net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent event) -> event.enqueueWork(dev.watdafawx.foxstweaks.wires.me.MeLink::register));
+        dev.watdafawx.foxstweaks.wires.me.WireOrders.init();
         dev.watdafawx.foxstweaks.wires.node.WireNodes.init(modBus);
         dev.watdafawx.foxstweaks.wires.engine.WireEngine.init();
 
@@ -18,6 +20,9 @@ public final class Wires {
 
         if (!FMLEnvironment.production && Boolean.getBoolean("foxstweaks.wiresCheck"))
             dev.watdafawx.foxstweaks.dev.WiresCheck.install();
+
+        if (!FMLEnvironment.production && Boolean.getBoolean("foxstweaks.wiresMeCheck"))
+            dev.watdafawx.foxstweaks.dev.WireMeCheck.install();
 
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.wiresShot"))
             dev.watdafawx.foxstweaks.client.dev.WiresShot.install();

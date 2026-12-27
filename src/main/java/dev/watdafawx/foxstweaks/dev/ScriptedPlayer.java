@@ -14,6 +14,8 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.BundlePacket;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.common.ClientboundKeepAlivePacket;
+import net.minecraft.network.protocol.common.ServerboundKeepAlivePacket;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
@@ -24,7 +26,8 @@ import net.neoforged.neoforge.network.registration.NetworkRegistry;
 
 /**
  * For headless checks: a player the server really logged in, in its player list, with a connection that ends in memory instead of at
- * a client. What the server sends can be read back. The game drops it after about 15 seconds, as nobody answers its pings.
+ * a client. What the server sends can be read back. The game drops it after about 15 seconds, as nobody answers its
+ * pings, unless {@link #stay} is called every tick.
  */
 final class ScriptedPlayer {
     final ServerPlayer player;
@@ -62,8 +65,20 @@ final class ScriptedPlayer {
             bundle.subPackets().forEach(this::add);
         else if (message instanceof ClientboundCustomPayloadPacket custom)
             received.add(custom.payload());
-        else if (message instanceof ClientboundAddEntityPacket || message instanceof ClientboundSystemChatPacket)
+        else if (message instanceof ClientboundAddEntityPacket || message instanceof ClientboundSystemChatPacket || message instanceof ClientboundKeepAlivePacket)
             received.add(message);
+    }
+
+    /** Answers the pings that came in. */
+    void stay() {
+        drain();
+        received.removeIf(message -> {
+            if (!(message instanceof ClientboundKeepAlivePacket ping))
+                return false;
+
+            player.connection.handleKeepAlive(new ServerboundKeepAlivePacket(ping.getId()));
+            return true;
+        });
     }
 
     /** What came in of that type since this was last asked, oldest first. */

@@ -88,6 +88,13 @@ public final class FoxsTweaksComponents {
                     .networkSynchronized(net.minecraft.network.codec.ByteBufCodecs.VAR_INT)
                     .build());
 
+    /** The Wireless Access Point a Wire Tool is linked to, see {@link dev.watdafawx.foxstweaks.wires.me.MeLink}. */
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<net.minecraft.core.GlobalPos>> WIRE_TOOL_LINK =
+            COMPONENTS.register("wire_tool_link", () -> DataComponentType.<net.minecraft.core.GlobalPos>builder()
+                    .persistent(net.minecraft.core.GlobalPos.CODEC)
+                    .networkSynchronized(net.minecraft.core.GlobalPos.STREAM_CODEC)
+                    .build());
+
     /** The Wireless Access Point a magnet is linked to. */
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<net.minecraft.core.GlobalPos>> MAGNET_LINK =
             COMPONENTS.register("magnet_link", () -> DataComponentType.<net.minecraft.core.GlobalPos>builder()

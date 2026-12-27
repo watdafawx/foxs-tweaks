@@ -747,6 +747,15 @@ neoForge {
             programArgument '--nogui'
         }
 
+        // Dev-only headless check of wires and AE2: the linked Wire Tool, nodes and upgrades from the ME storage and by autocrafting,
+        // wires that craft (dev/WireMeCheck). run-wires-me/mods: AE2 and GuideME. Writes foxstweaks-wires-me-check.txt and stops.
+        wiresMeCheck {
+            server()
+            gameDirectory = file('run-wires-me')
+            systemProperty 'foxstweaks.wiresMeCheck', 'true'
+            programArgument '--nogui'
+        }
+
         // Dev-only check and screenshots of the wiring chart (client/dev/WiresShot), on rig.
         wiresShot {
             client()

@@ -2,6 +2,7 @@ package dev.watdafawx.foxstweaks.wires.engine;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.Set;
 
 import org.jetbrains.annotations.Nullable;
@@ -9,6 +10,7 @@ import org.jetbrains.annotations.Nullable;
 import appeng.api.config.Actionable;
 import appeng.api.config.FuzzyMode;
 import appeng.api.networking.IGrid;
+import appeng.api.networking.crafting.CalculationStrategy;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.AEKey;
 import appeng.api.storage.StorageHelper;
@@ -16,6 +18,8 @@ import appeng.blockentity.misc.InterfaceBlockEntity;
 import dev.watdafawx.foxstweaks.wires.Kind;
 import dev.watdafawx.foxstweaks.wires.NodeRef;
 import dev.watdafawx.foxstweaks.wires.carry.Carrier;
+import dev.watdafawx.foxstweaks.wires.me.MeCraft;
+import dev.watdafawx.foxstweaks.wires.me.MeJob;
 import net.minecraft.server.level.ServerLevel;
 
 /** The storage behind an AE2 interface. Only loaded with AE2. */
@@ -24,6 +28,7 @@ final class MePort implements Endpoint.Network {
     private static final int KEEP = 10;
 
     private final IGrid grid;
+    private final InterfaceBlockEntity machine;
     private final IActionSource source;
     private final Kind kind;
     private final MeKeys keys;
@@ -32,9 +37,10 @@ final class MePort implements Endpoint.Network {
     private Filter looked;
     private int since;
 
-    private MePort(IGrid grid, IActionSource source, Kind kind, MeKeys keys) {
+    private MePort(IGrid grid, InterfaceBlockEntity machine, Kind kind, MeKeys keys) {
         this.grid = grid;
-        this.source = source;
+        this.machine = machine;
+        source = IActionSource.ofMachine(machine);
         this.kind = kind;
         this.keys = keys;
     }
@@ -44,13 +50,13 @@ final class MePort implements Endpoint.Network {
             return null;
 
         var grid = be.getMainNode().getGrid();
-        var machine = last instanceof MePort old ? old.source.machine().orElse(null) : null;
+        var machine = last instanceof MePort old ? old.machine : null;
 
         if (last != null && last.grid() == grid && machine == be)
             return last;
 
         var keys = MeKeys.of(kind);
-        return keys == null ? null : new MePort(grid, IActionSource.ofMachine(be), kind, keys);
+        return keys == null ? null : new MePort(grid, be, kind, keys);
     }
 
     @Override
@@ -91,6 +97,30 @@ final class MePort implements Endpoint.Network {
                 }
             }
         }
+    }
+
+    @Override
+    public long stored(Object type) {
+        return grid.getStorageService().getInventory().extract(keys.key(Carrier.of(kind).of(type)), Long.MAX_VALUE, Actionable.SIMULATE, source);
+    }
+
+    @Override
+    public MeCraft craft(Object type, long amount) {
+        return job(type, amount, null);
+    }
+
+    @Override
+    public MeCraft resume(Object type, UUID job) {
+        return job(type, 1, job);
+    }
+
+    private MeCraft job(Object type, long amount, @Nullable UUID job) {
+        var plain = keys.key(Carrier.of(kind).of(type));
+        // A pattern may make it with components, which the filter lets through as well.
+        var key = grid.getCraftingService().isCraftable(plain) ? plain
+                : grid.getCraftingService().getFuzzyCraftable(plain, k -> k.getPrimaryKey() == plain.getPrimaryKey());
+        return new MeJob(() -> machine.isRemoved() ? null : machine.getMainNode().getGrid(), machine.getLevel(), key == null ? plain : key, amount, source,
+                CalculationStrategy.CRAFT_LESS, job);
     }
 
     @Override

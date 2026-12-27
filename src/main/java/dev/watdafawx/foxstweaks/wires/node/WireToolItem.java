@@ -3,6 +3,7 @@ package dev.watdafawx.foxstweaks.wires.node;
 import java.util.List;
 
 import dev.watdafawx.foxstweaks.wires.WireHand;
+import dev.watdafawx.foxstweaks.wires.me.MeLink;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -58,5 +59,10 @@ public class WireToolItem extends Item {
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
         for (var line : List.of("add", "hold", "link", "kind", "filter", "upgrade", "remove", "chart"))
             tooltip.add(Component.translatable("foxstweaks.wires.tool.tip." + line).withStyle(ChatFormatting.GRAY));
+
+        var link = MeLink.tip(stack);
+
+        if (link != null)
+            tooltip.add(link);
     }
 }
