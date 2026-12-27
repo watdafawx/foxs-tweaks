@@ -1,46 +1,127 @@
 package dev.watdafawx.foxstweaks.wires.engine;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+
+import org.jetbrains.annotations.Nullable;
+
 import appeng.api.config.Actionable;
+import appeng.api.config.FuzzyMode;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.security.IActionSource;
-import appeng.api.stacks.*;
+import appeng.api.stacks.AEKey;
 import appeng.api.storage.StorageHelper;
 import appeng.blockentity.misc.InterfaceBlockEntity;
-import dev.watdafawx.foxstweaks.wires.*;
+import dev.watdafawx.foxstweaks.wires.Kind;
+import dev.watdafawx.foxstweaks.wires.NodeRef;
+import dev.watdafawx.foxstweaks.wires.carry.Carrier;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.fluids.FluidStack;
 
-record MePort(IGrid grid, IActionSource source) implements Endpoint.Network {
-    static Endpoint.Network open(ServerLevel world, NodeRef node) {
-        if (!(world.getBlockEntity(node.pos()) instanceof InterfaceBlockEntity be)
-                || !be.getMainNode().isActive()) return null;
-        return new MePort(be.getMainNode().getGrid(), IActionSource.ofMachine(be));
+/** The storage behind an AE2 interface. Only loaded with AE2. */
+final class MePort implements Endpoint.Network {
+    /** How long a list of what is stored is good for. Each entry is asked for its real amount anyway. */
+    private static final int KEEP = 10;
+
+    private final IGrid grid;
+    private final IActionSource source;
+    private final Kind kind;
+    private final MeKeys keys;
+    private final List<AEKey> found = new ArrayList<>();
+    private final List<Object> whats = new ArrayList<>();
+    private Filter looked;
+    private int since;
+
+    private MePort(IGrid grid, IActionSource source, Kind kind, MeKeys keys) {
+        this.grid = grid;
+        this.source = source;
+        this.kind = kind;
+        this.keys = keys;
     }
 
-    public void offers(Endpoint endpoint, List<Endpoint.Offer> out, Wire wire) {
-        if (wire.deny() || wire.filter().isEmpty()) return;
-        var storage = grid.getStorageService();
-        var contents = wire.keep() > 0 ? storage.getInventory().getAvailableStacks() : storage.getCachedInventory();
-        for (var entry : contents) {
-            if (entry.getLongValue() <= 0) continue;
-            Object stack = switch (entry.getKey()) {
-                case AEItemKey i when wire.kind() == Kind.ITEM -> i.toStack(1);
-                case AEFluidKey f when wire.kind() == Kind.FLUID -> f.toStack(1);
-                default -> null;
-            };
-            if (stack != null && WireEngine.matches(wire, stack))
-                out.add(new Endpoint.Offer(endpoint, grid, 0, stack, entry.getLongValue()));
+    static @Nullable Endpoint.Network open(ServerLevel world, NodeRef node, Kind kind, @Nullable Endpoint.Network last) {
+        if (!(world.getBlockEntity(node.pos()) instanceof InterfaceBlockEntity be) || !be.getMainNode().isActive())
+            return null;
+
+        var grid = be.getMainNode().getGrid();
+        var machine = last instanceof MePort old ? old.source.machine().orElse(null) : null;
+
+        if (last != null && last.grid() == grid && machine == be)
+            return last;
+
+        var keys = MeKeys.of(kind);
+        return keys == null ? null : new MePort(grid, IActionSource.ofMachine(be), kind, keys);
+    }
+
+    @Override
+    public Object grid() {
+        return grid;
+    }
+
+    @Override
+    public void look(Filter filter, int now) {
+        if (looked == filter && !found.isEmpty() && now - since < KEEP)
+            return;
+
+        looked = filter;
+        since = now;
+        found.clear();
+        whats.clear();
+        var carrier = Carrier.of(kind);
+        // Everything there is would be the whole storage: only what a list names. Source is one thing, that needs no list.
+        var named = kind.filterable() ? filter.named() : Set.<Object>of(kind);
+
+        if (named == null)
+            return;
+
+        var stored = grid.getStorageService().getCachedInventory();
+
+        for (var type : named) {
+            var key = keys.key(carrier.of(type));
+
+            if (key == null)
+                continue;
+
+            for (var entry : stored.findFuzzy(key, FuzzyMode.IGNORE_ALL)) {
+                var what = entry.getLongValue() > 0 ? keys.what(entry.getKey()) : null;
+
+                if (what != null) {
+                    found.add(entry.getKey());
+                    whats.add(what);
+                }
+            }
         }
     }
 
-    public int transfer(Object stack, int amount, boolean simulate, boolean extract) {
-        AEKey key = stack instanceof ItemStack i ? AEItemKey.of(i) : AEFluidKey.of((FluidStack) stack);
-        var mode = simulate ? Actionable.SIMULATE : Actionable.MODULATE;
-        var inventory = grid.getStorageService().getInventory();
-        return (int) (extract
-                ? StorageHelper.poweredExtraction(grid.getEnergyService(), inventory, key, amount, source, mode)
-                : StorageHelper.poweredInsert(grid.getEnergyService(), inventory, key, amount, source, mode));
+    @Override
+    public int slots() {
+        return found.size();
+    }
+
+    @Override
+    public Object at(int slot) {
+        return whats.get(slot);
+    }
+
+    @Override
+    public long amount(int slot) {
+        return grid.getStorageService().getInventory().extract(found.get(slot), Long.MAX_VALUE, Actionable.SIMULATE, source);
+    }
+
+    @Override
+    public int take(int slot, Object what, int amount, boolean simulate) {
+        return (int) StorageHelper.poweredExtraction(grid.getEnergyService(), grid.getStorageService().getInventory(), found.get(slot), amount, source,
+                mode(simulate));
+    }
+
+    @Override
+    public int put(Object what, int amount, boolean simulate) {
+        var key = keys.key(what);
+        return key == null ? 0
+                : (int) StorageHelper.poweredInsert(grid.getEnergyService(), grid.getStorageService().getInventory(), key, amount, source, mode(simulate));
+    }
+
+    private static Actionable mode(boolean simulate) {
+        return simulate ? Actionable.SIMULATE : Actionable.MODULATE;
     }
 }

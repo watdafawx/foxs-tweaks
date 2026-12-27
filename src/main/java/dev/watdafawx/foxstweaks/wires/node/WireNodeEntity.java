@@ -19,6 +19,7 @@ import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Containers;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.Entity;
@@ -33,7 +34,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Invisible, non-physical anchor entity pinned to a block that has an item, fluid or energy capability.
+ * Invisible, non-physical anchor entity pinned to a block that holds something a wire can carry.
  * Its UUID is the {@link NodeRef#id()} in the graph of its {@link dev.watdafawx.foxstweaks.wires.WireNet}.
  */
 public class WireNodeEntity extends Entity {
@@ -47,6 +48,9 @@ public class WireNodeEntity extends Entity {
             SynchedEntityData.defineId(WireNodeEntity.class, EntityDataSerializers.BOOLEAN);
 
     private boolean dropped;
+    /** Who takes it off and gets what was in it. */
+    @Nullable
+    private ServerPlayer receiver;
 
     public WireNodeEntity(EntityType<? extends WireNodeEntity> type, Level level) {
         super(type, level);
@@ -211,6 +215,8 @@ public class WireNodeEntity extends Entity {
      *                 if null, pops the item into the world at the attached block position.
      */
     public void removeAndDrop(@Nullable ServerPlayer receiver) {
+        this.receiver = receiver;
+
         if (!dropped && this.level() instanceof ServerLevel serverLevel) {
             dropped = true;
             var drop = new ItemStack(WireNodes.WIRE_NODE_ITEM.get());
@@ -242,6 +248,14 @@ public class WireNodeEntity extends Entity {
 
         if (net != null && net.graph.nodes().containsKey(this.getUUID())) {
             net.graph.removeNode(this.getUUID());
+            // The upgrades of the wires that ended here.
+            net.graph.takeRefunds().stream().flatMap(u -> u.refund().stream()).forEach(refund -> {
+                // Not Block.popResource: with the game rule doTileDrops off that would destroy them.
+                if (receiver == null)
+                    Containers.dropItemStack(level, getX(), getY() + 0.5, getZ(), refund);
+                else
+                    receiver.getInventory().placeItemBackInInventory(refund);
+            });
             store.setDirty();
         }
     }

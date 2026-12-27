@@ -17,9 +17,10 @@ import net.minecraft.core.Direction;
  * @param priority wires leaving one box run highest first
  * @param fromSide block face taken from; empty picks one that works
  * @param toSide   block face put into; empty picks one that works
+ * @param upgrade  the level put on this wire. Only {@link WireGraph#upgrade} changes it, never a chart's new settings: it is paid for
  */
 public record Wire(int id, int from, int to, Kind kind, List<String> filter, boolean deny, long keep, int priority,
-        Split split, boolean enabled, Optional<Direction> fromSide, Optional<Direction> toSide) {
+        Split split, boolean enabled, Optional<Direction> fromSide, Optional<Direction> toSide, Optional<Upgrade> upgrade) {
     public static final int MAX_FILTER = 64;
 
     public static final Codec<Wire> CODEC = RecordCodecBuilder.create(i -> i.group(
@@ -34,7 +35,8 @@ public record Wire(int id, int from, int to, Kind kind, List<String> filter, boo
             Split.CODEC.optionalFieldOf("split", Split.PRIORITY).forGetter(Wire::split),
             Codec.BOOL.optionalFieldOf("enabled", true).forGetter(Wire::enabled),
             Direction.CODEC.optionalFieldOf("fromSide").forGetter(Wire::fromSide),
-            Direction.CODEC.optionalFieldOf("toSide").forGetter(Wire::toSide))
+            Direction.CODEC.optionalFieldOf("toSide").forGetter(Wire::toSide),
+            Upgrade.CODEC.optionalFieldOf("upgrade").forGetter(Wire::upgrade))
             .apply(i, Wire::new));
 
     public Wire {
@@ -42,15 +44,30 @@ public record Wire(int id, int from, int to, Kind kind, List<String> filter, boo
         keep = Math.max(0, keep);
     }
 
+    /** Without a say about the upgrade: the wire it replaces keeps its own. */
+    public Wire(int id, int from, int to, Kind kind, List<String> filter, boolean deny, long keep, int priority, Split split, boolean enabled,
+            Optional<Direction> fromSide, Optional<Direction> toSide) {
+        this(id, from, to, kind, filter, deny, keep, priority, split, enabled, fromSide, toSide, Optional.empty());
+    }
+
     public static Wire create(int id, int from, int to, Kind kind) {
         return new Wire(id, from, to, kind, List.of(), false, 0, 0, Split.PRIORITY, true, Optional.empty(), Optional.empty());
     }
 
     public Wire switchedOff() {
-        return new Wire(id, from, to, kind, filter, deny, keep, priority, split, false, fromSide, toSide);
+        return new Wire(id, from, to, kind, filter, deny, keep, priority, split, false, fromSide, toSide, upgrade);
     }
 
     public Wire withEnds(int newId, int newFrom, int newTo) {
-        return new Wire(newId, newFrom, newTo, kind, filter, deny, keep, priority, split, enabled, fromSide, toSide);
+        return new Wire(newId, newFrom, newTo, kind, filter, deny, keep, priority, split, enabled, fromSide, toSide, upgrade);
+    }
+
+    public Wire withUpgrade(Optional<Upgrade> value) {
+        return new Wire(id, from, to, kind, filter, deny, keep, priority, split, enabled, fromSide, toSide, value);
+    }
+
+    /** Its own level. That of the network may be higher. */
+    public Tier tier() {
+        return upgrade.map(Upgrade::tier).orElse(Tier.BASIC);
     }
 }

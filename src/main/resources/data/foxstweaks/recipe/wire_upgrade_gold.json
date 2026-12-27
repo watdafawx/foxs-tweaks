@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "RGR",
+    "GUG",
+    "RGR"
+  ],
+  "key": {
+    "R": {
+      "item": "minecraft:redstone"
+    },
+    "G": {
+      "item": "minecraft:gold_ingot"
+    },
+    "U": {
+      "item": "foxstweaks:wire_upgrade_iron"
+    }
+  },
+  "result": {
+    "id": "foxstweaks:wire_upgrade_gold",
+    "count": 1
+  }
+}

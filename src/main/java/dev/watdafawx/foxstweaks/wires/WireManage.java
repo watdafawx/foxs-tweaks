@@ -1,11 +1,15 @@
 package dev.watdafawx.foxstweaks.wires;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.jetbrains.annotations.Nullable;
 
+import dev.watdafawx.foxstweaks.ServerConfig;
 import dev.watdafawx.foxstweaks.wires.node.WireNodeEntity;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
@@ -38,7 +42,9 @@ public final class WireManage {
         /** other: a linked network. Its boxes leave this chart. */
         UNLINK,
         /** other: a network that uses boxes of this one. They stay on its chart, but their wires stop. */
-        CUT
+        CUT,
+        /** level text for the whole network, {@code BASIC} to take it off. */
+        UPGRADE
     }
 
     private static Component text(String key, Object... args) {
@@ -90,7 +96,7 @@ public final class WireManage {
                 if (color != null)
                     net.color(color);
             }
-            case EVERYONE, TEAM, ADD_MEMBER, DELETE -> {
+            case EVERYONE, TEAM, ADD_MEMBER, DELETE, UPGRADE -> {
                 if (!manage)
                     return text("owner_only", net.ownerName);
 
@@ -98,6 +104,21 @@ public final class WireManage {
                     net.everyone(on);
                 } else if (op == Op.TEAM) {
                     net.team(on);
+                } else if (op == Op.UPGRADE) {
+                    // Only the owner: otherwise anyone who may edit could walk off with what it cost.
+                    var tier = Tier.byName(typed);
+
+                    if (tier == null || tier == net.tier())
+                        return null;
+
+                    var paid = pay(player, tier, ServerConfig.WIRES_NETWORK_UPGRADE_COST.get());
+
+                    if (paid == null)
+                        return text("needs_upgrades", ServerConfig.WIRES_NETWORK_UPGRADE_COST.get(), tier.icon().getHoverName());
+
+                    var before = net.upgrade();
+                    net.upgrade(paid);
+                    before.ifPresent(u -> WireStore.give(player, List.of(u)));
                 } else if (op == Op.DELETE) {
                     delete(player, net);
                 } else {
@@ -145,6 +166,7 @@ public final class WireManage {
                 net.links.remove(other);
                 net.graph.boxes().values().stream().filter(b -> b.remote().filter(r -> r.network().equals(other)).isPresent()).map(Box::id).toList()
                         .forEach(net.graph::removeLinked);
+                WireStore.give(player, net.graph.takeRefunds());
                 net.touch();
             }
             case CUT -> {
@@ -166,6 +188,15 @@ public final class WireManage {
             return text("no_access", net.name());
 
         var store = WireStore.get(player.server);
+        var touched = switch (edit.op()) {
+            case UPDATE -> edit.wire().map(Wire::id).orElse(0);
+            case DISCONNECT, UPGRADE -> edit.a();
+            default -> 0;
+        };
+
+        // No chart shows it, and it is to be there when its mod is back.
+        if (net.graph.wires().get(touched) instanceof Wire wire && !wire.kind().available())
+            return null;
 
         switch (edit.op()) {
             case CONNECT -> {
@@ -192,6 +223,30 @@ public final class WireManage {
                     edit = WireEdit.update(old.switchedOff());
                 }
             }
+            case UPGRADE -> {
+                var wire = net.graph.wires().get(edit.a());
+                var tier = Tier.byName(edit.text());
+
+                if (wire == null || tier == null || tier == wire.tier())
+                    return null;
+
+                // Taking it off is always allowed, as is removing the wire.
+                var refused = tier == Tier.BASIC ? null : usable(player, net, wire.from());
+                refused = refused == null && tier != Tier.BASIC ? usable(player, net, wire.to()) : refused;
+
+                if (refused != null)
+                    return refused;
+
+                var paid = pay(player, tier, 1);
+
+                if (paid == null)
+                    return text("needs_upgrade", tier.icon().getHoverName());
+
+                net.graph.upgrade(wire.id(), paid);
+                WireStore.give(player, net.graph.takeRefunds());
+                store.setDirty();
+                return null;
+            }
             case ADD_LINKED -> {
                 var other = store.net(edit.node().orElse(null));
 
@@ -217,12 +272,54 @@ public final class WireManage {
         }
 
         store.apply(net, edit);
+        WireStore.give(player, net.graph.takeRefunds());
         return null;
+    }
+
+    /**
+     * Takes the items for a level out of a player's inventory, all or none. In creative it costs nothing, and nothing comes back.
+     *
+     * @return null when they do not have them; empty for {@code BASIC}, which needs none
+     */
+    @SuppressWarnings("OptionalAssignedToNull")
+    private static @Nullable Optional<Upgrade> pay(ServerPlayer player, Tier tier, int count) {
+        if (tier == Tier.BASIC)
+            return Optional.empty();
+
+        var paid = new HashMap<String, Integer>();
+
+        if (player.hasInfiniteMaterials())
+            return Optional.of(new Upgrade(tier, paid));
+
+        var inventory = player.getInventory();
+        var there = 0;
+
+        for (var i = 0; i < inventory.getContainerSize(); i++)
+            if (Tier.of(inventory.getItem(i)) == tier)
+                there += inventory.getItem(i).getCount();
+
+        if (there < count)
+            return null;
+
+        for (var i = 0; i < inventory.getContainerSize() && count > 0; i++) {
+            var stack = inventory.getItem(i);
+
+            if (Tier.of(stack) != tier)
+                continue;
+
+            var taken = Math.min(count, stack.getCount());
+            paid.merge(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), taken, Integer::sum);
+            stack.shrink(taken);
+            count -= taken;
+        }
+
+        inventory.setChanged();
+        return Optional.of(new Upgrade(tier, paid));
     }
 
     /** A box of another network may only be wired by someone who may edit that network too. Null when it may. */
     private static @Nullable Component usable(ServerPlayer player, WireNet net, int id) {
-        var remote = java.util.Optional.ofNullable(net.graph.boxes().get(id)).flatMap(Box::remote).orElse(null);
+        var remote = Optional.ofNullable(net.graph.boxes().get(id)).flatMap(Box::remote).orElse(null);
 
         if (remote == null)
             return null;

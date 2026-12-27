@@ -4,7 +4,9 @@ Scope: `wires/*`, `client/wires/*`, `dev/Wire*Check`, `dev/ScriptedPlayer`, `cli
 [AGENTS.md](../../AGENTS.md).
 
 Our own wiring system, written from scratch. Logistics Networks is All Rights Reserved: follow how it attaches a
-node to a block, never copy its code or art. No new textures: reuse vanilla (or an installed mod's) icons.
+node to a block, never copy its code or art. The items' textures are our own, drawn by `tools/wires/icons.py` (change the script and
+run it, never the PNGs: `uv run --no-project --with pillow python tools/wires/icons.py [preview.png]`); in the chart use vanilla's or an
+installed mod's icons.
 
 ## Model (`wires/`)
 - `WireNet` is a network: id, name, dye colour, owner, members, the switches `everyone` and `team`, links, and its own `WireGraph`.
@@ -14,10 +16,36 @@ node to a block, never copy its code or art. No new textures: reuse vanilla (or 
 - A player without a network gets "<name>'s network" the first time one is needed. One who was invited before that starts in the network
   they were invited to instead.
 - **Node** (`NodeRef`): an entity pinned to a block; its UUID is the node id. **Box**: one node or a named group.
-  **Wire**: box to box, one `Kind` (item, fluid, energy). It moves only between those two boxes.
+  **Wire**: box to box, one `Kind` (item, fluid, energy, chemical, source) and one `Tier`. It moves only between those two boxes.
 - `WireGraph` keeps the invariants: every node in exactly one box, wires join two existing boxes.
 - The engine reads graphs and writes `Status` per wire into `WireStore#status`.
 - Server limits are in `ServerConfig` section `wires`.
+
+## Kinds (`Kind`, `wires/carry/`)
+- A `Carrier` is all the engine, the filters, saving and the chart know about a kind: capability, identity, name, icon, what an item in
+  the hand stands for. `Store` is one side of a block. A new kind needs a `Carrier`, a colour in `WireChart.KIND`, a column in `ServerConfig`.
+- Chemicals need Mekanism, Source needs Ars Nouveau. Their types are only in classes `Carrier` creates once the mod is there, `client/wires/ChemicalIcon`
+  and `engine/MeKeys` (which also asks for Applied Mekanistics / Ars Energistique). `Kind#usable` is what the player may see and choose.
+- Wires of an absent kind stay in the save with filter and upgrade; no edit, chart or engine touches them (`runWireNodesCheck`).
+- Source has one type, so no filter list, and leaves an ME storage without one. Everything else needs an allow list there.
+- Sides: a block may show its contents on a side that gives nothing (Mekanism's input sides). `Route#from` goes on to the next side until
+  one *gives*; do not stop at the first that shows something.
+
+## Speed levels (`Tier`, `Upgrade`, `WireManage`)
+- Basic, iron, gold, diamond, netherite; numbers in `ServerConfig.WIRE_TIERS` (`wiresBasic` ... `wiresNetherite`), Logistics Networks' defaults.
+  Power moves every tick at every level, as in Logistics Networks, whose guide says that energy ignores the delay.
+- A wire has one level, a network one that all its wires get at least: the higher counts (`WireNet#tier`). Across a link it is the network
+  the wire belongs to, never the other one.
+- `Upgrade` is the level plus the item paid for it, so exactly that comes back: ours, or Logistics Networks' (by id, `Tier#of`), or nothing
+  when it was put on in creative.
+- Everyone who may edit can put upgrades on wires, and whoever takes one off, replaces it or deletes the wire gets it. The network's level is for
+  `canManage`. What comes off when a network is deleted goes to its owner; offline it waits in `WireStore` ("owed").
+- Every way a wire disappears goes through `WireGraph` and leaves its upgrade in a list which `WireManage` hands out. Grouping keeps the higher of two
+  and returns the other; ungrouping leaves the upgrade on one of the wires. Do not remove wires around it.
+- A client says which level, never which item or how many. The server takes the items first, then changes the graph; the chart does not
+  predict this edit but waits for the snapshot.
+- With the wrench: an upgrade in the off hand goes onto the link instead of a filter. One that would not be better than what the wire or its
+  network has is refused, not used up.
 
 ## Sharing (`WireAccess`, `WireManage`, `WireHub`)
 - `WireAccess` decides everything, on the server, for every packet: `canEdit` (owner, member, everyone switch, the owner's FTB team, or
@@ -59,13 +87,13 @@ key `wire_frames` (unbound). `NodeRef#hidden` hides one node's frame for everyon
 | right while holding | wire between the held and the clicked one, node placed first if needed, in the held node's network |
 | right, air | lets go, or opens the chart |
 | left, node | takes it off. The tool breaks no blocks at all (`canAttackBlock`), so a long press can't take the chest too |
-| Shift+scroll | kind: auto, items, fluids, power |
+| Shift+scroll | kind: auto, items, fluids, power, and chemicals, Source where their mod is there |
 
 - The server keeps who holds what (`WireHand#held`); a client sends only the game's own click packets and `WireView.Choose`. Everything
   that can refuse a link is asked before a node is placed. Graph changes go through `WireManage#edit`, like the chart's.
 - Placing for the item and the tool is one method, `WireNodePlacement#put` (`refusal` asks without doing it).
 - The left click comes in as `LeftClickBlock`, which the game posts **before** it looks at reach and spawn protection: `WireHand#remove` asks itself.
-- Auto takes the first kind both have (items first) and never adds a second wire to a pair; a chosen kind does. The same pair again adds the
+- Auto takes the first kind both have (what the block is for before a tank's bucket slots, then items first) and never adds a second wire to a pair; a chosen kind does. The same pair again adds the
   off-hand item to its filter. Wire Nodes and the tool in the off hand are no filter.
 - Between networks: the wire goes into the network that links the other one, the held node's first; the box is added there when missing.
 - The kind belongs to the client (only told to the server) and both start with Auto at login: no echo that could undo a fast scroll.
@@ -73,7 +101,7 @@ key `wire_frames` (unbound). `NodeRef#hidden` hides one node's frame for everyon
 - The line above the action bar (`WireHandClient#state`) is always there with the tool in hand; results are plain action bar messages.
 - `WireView` sends links and the held node only to players with the tool in hand, only for the network they work with (the held node's), only
   points in their dimension, and those of a linked network only with access to it. Resent when `WireHub#stamp` changes.
-- `WireLines`: line per wire in the colour of the chart's `KIND`, dots run in flow direction, standing dots: switched off or paused. Nodes of
+- `WireLines`: line per wire in the colour of the chart's `KIND`, dots run in flow direction, one more in a row for each level up; standing dots: switched off or paused. Nodes of
   a group get one line each to the nearest on the other side. Lines fade from 20 to 56 blocks, at most 160; with a node held or aimed at,
   the others step back. Drawn twice: faintly through blocks, then depth tested. Not tied to the frames setting.
   The IN / OUT labels are projected onto the screen and drawn with the HUD (shader packs darken text drawn in the world); one that would cover a
@@ -83,11 +111,14 @@ key `wire_frames` (unbound). `NodeRef#hidden` hides one node's frame for everyon
 | Part | Where |
 |---|---|
 | Node entity, items, placing and removing, world look | `wires/node/`, `client/wires/node/`, `client/wires/WireHighlight` |
-| Moving items, fluids, power; AE2 | `wires/engine/` (AE2 types only in classes loaded behind `isLoaded("ae2")`) |
+| What can be moved, per kind | `wires/carry/` |
+| Moving it; AE2 | `wires/engine/` (AE2 types only in classes loaded behind `isLoaded("ae2")`) |
 | The chart screen | `client/wires/` |
 
 ## Engine
 `WireEngine` rebuilds routes on graph revision changes. Source boxes share a tick phase so priority order holds.
+A netherite wire works every tick, so an operation keeps its lists, goes through slots only as far as it needs, offers what was refused once no
+second time, and a wire with nothing to do waits longer each time. `WireLevelsCheck#load` measures 392 of them.
 `Endpoint` caches sided capabilities. `MePort` uses powered ME operations and requires an allow list to export.
 `Transit` saves rejected inserts that cannot return to their source and retries once per second.
 
@@ -95,7 +126,11 @@ key `wire_frames` (unbound). `NodeRef#hidden` hides one node's frame for everyon
 - `runWiresCheck` (headless, `run-wires/`): the engine, then `WireNetsCheck`: access rules, forged packets, several players at once, FTB
   Teams, links and every way they break, another dimension, saving. Its players are `ScriptedPlayer`s: logged in for real, with
   a connection that ends in memory. `run-wires/mods`: AE2, GuideME, FTB Teams, FTB Library, Architectury.
-- `runWireNodesCheck` (headless, `run-wire-nodes/`, no mods, so also that nothing needs FTB Teams): placing, claims, locks, taking off.
+  `WireLevelsCheck` is the last part: every level's rate for every kind, upgrades (every way on and off, forged packets, Logistics
+  Networks' items), real Mekanism tanks, Ars jars, ME storage for both, the load. Also in the folder: Mekanism, Ars Nouveau, geckolib,
+  Curios (9.5.1; newer ones need a newer NeoForge), Applied Mekanistics, Ars Energistique, Logistics Networks. A server that crashes while loading leaves no
+  report, and the check then says PASS: look at the date of `foxstweaks-wires-check.txt`.
+- `runWireNodesCheck` (headless, `run-wire-nodes/`, no mods, so also that nothing needs FTB Teams, Mekanism, Ars or AE2, and that saved wires of absent kinds survive): placing, claims, locks, taking off.
 - `WireHandCheck` runs as the last part of `runWiresCheck`: every click through `ServerPlayerGameMode`, claims, access, forged packets, two networks.
 - `runWireWorldShot` (on rig, `run-wires-world/`, Iris + Sodium): a survival player builds a factory with real clicks; pictures of each step,
   of 60 links, at night, behind a wall. Also leaves frames `clip1-*` (linking) and `clip2-*` (dots): `tools/wires/clip.py` makes GIFs of them.
@@ -129,11 +164,13 @@ panel shows one thing at a time. Keep it that way: no wire labels on the overvie
   columns gets a free lane in between, so arranged lines run under no box. Boxes without wires lie in rows below.
 - `WireFocus` has its own zoom: where the chart is narrower than 400 GUI pixels it is drawn smaller, in whole screen pixels.
 - Only `FULL`, `UNLOADED` and `PAUSED` are problems (`WireLook#problem`); nothing else gets a colour on the overview.
+- Levels show in three places: the Speed button of a wire (`WireLevels`), the one in the network's settings, and arrow heads on the lanes up close, one per level.
+  The overview stays without them.
 - Zoom has fixed steps so that a font pixel is a whole number of screen pixels. Below that, boxes show only their icon.
 - The ground is dark in the light theme too: the wire colours cannot be told apart on light grey.
 - Items are drawn near their box in depth and the depth buffer is cleared between boxes that overlap; without it a covered item shines through.
 - JEI and EMI do not show here: the chart fills the screen, so their list has no room. The filter takes stacks from the inventory picker, or typed ids and `#tags`.
-- A second wire between the same two boxes is of the next free kind (item, fluid, energy).
+- A second wire between the same two boxes is of the next free kind both can hold.
 - `WireNodeEntity` refreshes a node's block only when the block changed: it must not reset the storage network switch.
-- `run-wires-gui/mods`: Iris, Sodium 0.8.13, AE2 + GuideME for the interface row and the AE2 skin, and FTB Teams + FTB Library + Architectury for the team switch; shaders as in AGENTS.md.
+- `run-wires-gui/mods`: Iris, Sodium 0.8.13, AE2 + GuideME for the interface row and the AE2 skin, FTB Teams + FTB Library + Architectury for the team switch, and the mods of the other kinds as in `run-wires`; shaders as in AGENTS.md.
   The check runs at 1920x1080, builds a base of real blocks and nodes, and uses the engine's own statuses.

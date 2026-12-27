@@ -2,6 +2,7 @@ package dev.watdafawx.foxstweaks.dev;
 
 import java.nio.file.*;
 import java.util.*;
+import dev.watdafawx.foxstweaks.ServerConfig;
 import dev.watdafawx.foxstweaks.wires.*;
 import net.minecraft.core.*;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -16,7 +17,7 @@ import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.energy.EnergyStorage;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
-/** Dev-only headless check of the wire engine, {@code runWiresCheck}; {@link WireNetsCheck} then checks sharing and links, {@link WireHandCheck} the Wire Tool. */
+/** Dev-only headless check of the wire engine, {@code runWiresCheck}; {@link WireNetsCheck} then checks sharing and links, {@link WireHandCheck} the Wire Tool, {@link WireLevelsCheck} chemicals, Source and levels. */
 public final class WiresCheck {
     private final UUID owner = UUID.randomUUID();
     private final List<String> report = new ArrayList<>();
@@ -27,6 +28,7 @@ public final class WiresCheck {
     private WireGraph graph;
     private WireNetsCheck nets;
     private WireHandCheck hand;
+    private WireLevelsCheck levels;
     private int ticks, a, b, c, d, network;
     private Wire last;
 
@@ -38,8 +40,16 @@ public final class WiresCheck {
                 .addListener((RegisterCapabilitiesEvent event) -> {
                     event.registerBlock(Capabilities.EnergyStorage.BLOCK, (l, p, s, be, side) -> battery, Blocks.REDSTONE_BLOCK);
                     event.registerBlock(Capabilities.EnergyStorage.BLOCK, (l, p, s, be, side) -> receiver, Blocks.IRON_BLOCK);
+                    WireLevelsCheck.register(event);
                 });
         NeoForge.EVENT_BUS.addListener(new WiresCheck()::tick);
+    }
+
+    /** What a wire without an upgrade moves: fast, so that no step has to wait for it, or as it comes. */
+    public static void rates(boolean fast) {
+        var basic = ServerConfig.WIRE_TIERS.get(dev.watdafawx.foxstweaks.wires.Tier.BASIC);
+        basic.ticks().set(fast ? 10 : basic.ticks().getDefault());
+        basic.amounts().forEach((kind, amount) -> amount.set(!fast ? amount.getDefault() : kind == Kind.ITEM ? 64 : kind == Kind.ENERGY ? 100000 : 4000));
     }
 
     private BlockPos pos(int i) {
@@ -87,9 +97,12 @@ public final class WiresCheck {
         try {
             if (nets != null && hand == null && nets.tick()) return;
             if (nets != null && hand == null) hand = new WireHandCheck(level, report);
-            if (hand != null && hand.tick()) return;
+            if (hand != null && levels == null && hand.tick()) return;
+            if (hand != null && levels == null) levels = new WireLevelsCheck(level, report);
+            if (levels != null && levels.tick()) return;
             if (ticks++ == 0) {
                 level = server.overworld();
+                rates(true);
                 store = WireStore.get(server);
                 level.setChunkForced(0, 0, true);
                 level.getChunk(0, 0);

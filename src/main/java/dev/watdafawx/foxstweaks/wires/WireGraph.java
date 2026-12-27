@@ -33,6 +33,7 @@ public final class WireGraph {
     private final Map<Integer, Box> boxes = new LinkedHashMap<>();
     private final Map<Integer, Wire> wires = new LinkedHashMap<>();
     private final Map<Integer, List<Integer>> replaced = new HashMap<>();
+    private final List<Upgrade> refunds = new ArrayList<>();
     /** Client side: what the boxes of linked networks look like. See {@link WireSnapshot}. */
     private Map<Integer, Linked> linked = Map.of();
     private int nextId = 1, seed;
@@ -48,9 +49,13 @@ public final class WireGraph {
         this.nextId = nextId;
     }
 
-    /** For sending: a packet is written on another thread, while this one goes on changing. */
+    /**
+     * For sending: a packet is written on another thread, while this one goes on changing. Without the wires of a mod that is not
+     * installed, which a chart could not name.
+     */
     public WireGraph copy() {
-        return new WireGraph(List.copyOf(nodes.values()), List.copyOf(boxes.values()), List.copyOf(wires.values()), nextId);
+        return new WireGraph(List.copyOf(nodes.values()), List.copyOf(boxes.values()), wires.values().stream().filter(w -> w.kind().available()).toList(),
+                nextId);
     }
 
     public Map<Integer, Linked> linked() {
@@ -84,6 +89,13 @@ public final class WireGraph {
     Map<Integer, List<Integer>> takeReplaced() {
         var taken = Map.copyOf(replaced);
         replaced.clear();
+        return taken;
+    }
+
+    /** The upgrades of wires that are gone, since this was last asked. Whoever changed the graph must give them back. */
+    public List<Upgrade> takeRefunds() {
+        var taken = List.copyOf(refunds);
+        refunds.clear();
         return taken;
     }
 
@@ -142,13 +154,19 @@ public final class WireGraph {
 
             if (rest.isEmpty()) {
                 boxes.remove(box.id());
-                wires.values().removeIf(w -> w.from() == box.id() || w.to() == box.id());
+                dropWires(box.id());
             } else {
                 boxes.put(box.id(), box.withNodes(rest));
             }
         }
 
         revision++;
+    }
+
+    private void dropWires(int box) {
+        for (var wire : List.copyOf(wires.values()))
+            if (wire.from() == box || wire.to() == box)
+                removeWire(wire.id());
     }
 
     public void putNode(NodeRef node) {
@@ -172,7 +190,7 @@ public final class WireGraph {
         return wire;
     }
 
-    /** Replaces a wire's settings; its ends stay as they are. */
+    /** Replaces a wire's settings; its ends and its upgrade stay as they are. */
     public void updateWire(Wire changed) {
         var old = wires.get(changed.id());
 
@@ -184,13 +202,30 @@ public final class WireGraph {
         if (same != null && same.id() != old.id())
             return;
 
-        wires.put(old.id(), changed.withEnds(old.id(), old.from(), old.to()));
+        wires.put(old.id(), changed.withEnds(old.id(), old.from(), old.to()).withUpgrade(old.upgrade()));
         revision++;
     }
 
     public void removeWire(int id) {
-        if (wires.remove(id) != null)
-            revision++;
+        var gone = wires.remove(id);
+
+        if (gone == null)
+            return;
+
+        gone.upgrade().ifPresent(refunds::add);
+        revision++;
+    }
+
+    /** Puts a level on a wire, or takes it off. The one it had is given back like that of a removed wire. */
+    public void upgrade(int id, Optional<Upgrade> upgrade) {
+        var wire = wires.get(id);
+
+        if (wire == null)
+            return;
+
+        wire.upgrade().ifPresent(refunds::add);
+        wires.put(id, wire.withUpgrade(upgrade));
+        revision++;
     }
 
     private Wire find(int from, int to, Kind kind) {
@@ -199,7 +234,7 @@ public final class WireGraph {
 
     /**
      * Puts several boxes into one. The first one named keeps its place; the group takes over every member's wires
-     * (the first wire wins where two become the same route), and wires between members are dropped.
+     * (the first wire wins where two become the same route, with the higher level of the two), and wires between members are dropped.
      */
     public Box group(List<Integer> ids, String name) {
         // A box of another network belongs to that one; it cannot be mixed with nodes of this one.
@@ -228,8 +263,16 @@ public final class WireGraph {
             var from = gone.contains(wire.from()) ? merged.id() : wire.from();
             var to = gone.contains(wire.to()) ? merged.id() : wire.to();
 
-            if (from != to && find(from, to, wire.kind()) == null)
+            var same = from == to ? null : find(from, to, wire.kind());
+
+            if (from != to && same == null) {
                 wires.put(wire.id(), wire.withEnds(wire.id(), from, to));
+            } else if (same != null && wire.tier().compareTo(same.tier()) > 0) {
+                same.upgrade().ifPresent(refunds::add);
+                wires.put(same.id(), same.withUpgrade(wire.upgrade()));
+            } else {
+                wire.upgrade().ifPresent(refunds::add);
+            }
         }
 
         revision++;
@@ -258,7 +301,7 @@ public final class WireGraph {
             return;
 
         boxes.remove(id);
-        wires.values().removeIf(w -> w.from() == id || w.to() == id);
+        dropWires(id);
         revision++;
     }
 
@@ -293,7 +336,7 @@ public final class WireGraph {
         return changed;
     }
 
-    /** Gives every node of a group its own box again, each with a copy of the group's wires. */
+    /** Gives every node of a group its own box again, each with a copy of the group's wires. An upgrade stays on the first copy. */
     public void ungroup(int id) {
         var group = boxes.get(id);
 
@@ -318,14 +361,18 @@ public final class WireGraph {
                 continue;
 
             wires.remove(wire.id());
+            var upgrade = wire.upgrade();
 
             for (var part : parts) {
                 if (wires.size() >= MAX_WIRES)
                     break;
 
                 var copy = wire.withEnds(newId(), wire.from() == id ? part : wire.from(), wire.to() == id ? part : wire.to());
-                wires.put(copy.id(), copy);
+                wires.put(copy.id(), copy.withUpgrade(upgrade));
+                upgrade = Optional.empty();
             }
+
+            upgrade.ifPresent(refunds::add);
         }
 
         revision++;

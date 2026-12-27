@@ -9,6 +9,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 
 import dev.watdafawx.foxstweaks.FoxsTweaks;
 import dev.watdafawx.foxstweaks.wires.Kind;
+import dev.watdafawx.foxstweaks.wires.Tier;
 import dev.watdafawx.foxstweaks.wires.WireNetwork;
 import dev.watdafawx.foxstweaks.wires.WireView;
 import dev.watdafawx.foxstweaks.wires.node.WireNodeItem;
@@ -106,8 +107,9 @@ public final class WireHandClient {
                 || !Minecraft.getInstance().getConnection().hasChannel(WireView.Choose.TYPE))
             return;
 
-        var at = Math.floorMod((kind == null ? 0 : kind.ordinal() + 1) + (way < 0 ? 1 : -1), Kind.values().length + 1);
-        kind = at == 0 ? null : Kind.values()[at - 1];
+        var all = Kind.usable();
+        var at = Math.floorMod(all.indexOf(kind) + 1 + (way < 0 ? 1 : -1), all.size() + 1);
+        kind = at == 0 ? null : all.get(at - 1);
         PacketDistributor.sendToServer(new WireView.Choose(Optional.ofNullable(kind)));
         event.setCanceled(true);
     }
@@ -146,7 +148,11 @@ public final class WireHandClient {
                 : text("word." + WireLook.lower(kind)).withStyle(s -> s.withColor(WireChart.KIND[kind.ordinal()]))).withStyle(ChatFormatting.WHITE));
         var only = mc.player.getMainHandItem().getItem() instanceof WireToolItem ? mc.player.getOffhandItem() : ItemStack.EMPTY;
 
-        if (held != null && kind != Kind.ENERGY && !only.isEmpty() && !(only.getItem() instanceof WireNodeItem))
+        var tier = Tier.of(only);
+
+        if (held != null && tier != null)
+            line.append(dot()).append(text("state.tier", tier.title()).withStyle(s -> s.withColor(WireLook.color(tier))));
+        else if (held != null && (kind == null || kind.filterable()) && !only.isEmpty() && !(only.getItem() instanceof WireNodeItem))
             line.append(dot()).append(text("state.only", only.getHoverName()).withStyle(ChatFormatting.WHITE));
 
         return line;

@@ -3,15 +3,20 @@
 ## 1.174.0
 
 - Wires, a logistics system of our own. Wire chests, tanks and machines right in the world with the Wire Tool, or on a chart.
+- Wires carry items, fluids and power, Mekanism chemicals, and Ars Nouveau Source. Each shows up only when its mod is installed.
 - Wire Tool: right-click a block to add it (costs a Wire Node). Shift+right-click it to hold it: it sends to the blocks you click next; once
-  more and it takes from them; once more lets go. Shift+scroll picks items, fluids or power, and an item in your off hand becomes the filter.
+  more and it takes from them; once more lets go. Shift+scroll picks what the link carries, and an item in your off hand becomes the filter.
   Left-click takes a Wire Node off again and never breaks the block. Right-click the air to let go, or to open the chart.
 - With the Wire Tool in hand you see the links as coloured lines with dots running the way things go, IN and OUT on every block, a
   preview of the next link, and a line above the hotbar with network, held block, direction and kind.
-- Drag from one box to another to move items, fluids or power. No channels: only wired boxes exchange anything.
+- Drag from one box to another to wire them. No channels: only wired boxes exchange anything.
 - Each wire has a filter (items or tags), a keep amount, a priority, a way of sharing and block sides. Boxes can be grouped and named.
+- Speed levels, as fast as those of Logistics Networks: craft Iron, Gold, Diamond and Netherite Wire Upgrades and put one on a wire, or one on a
+  whole network so that every wire in it gets at least that speed. Choose it in the chart, or hold an upgrade in your off hand while linking.
+  Take it off or delete the wire and you get it back. Upgrades of Logistics Networks fit too. No upgrade is needed for other dimensions.
+- The numbers of every level and the price for a network are in the server config, section "wires".
 - The chart shows the factory from left to right and marks only problems. Click a box to see what comes in and what goes out.
-- Works with AE2: a node on an ME Interface can use the whole storage network.
+- Works with AE2: a node on an ME Interface can use the whole storage network, with Applied Mekanistics and Ars Energistique also for chemicals and Source.
 - Made for playing together: wiring lives in named networks. Invite friends, or let your FTB team or everyone on the server edit one, and
   you all see each other's changes while the chart is open. You get your first network by itself; the button at the top left switches,
   makes and changes them. New Wire Nodes join the network you used last. Right-click one with the Wire Tool to open its network.

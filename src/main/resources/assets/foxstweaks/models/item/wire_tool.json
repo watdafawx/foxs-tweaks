@@ -1,6 +1,18 @@
 {
-  "parent": "minecraft:item/generated",
+  "parent": "minecraft:item/handheld",
   "textures": {
-    "layer0": "minecraft:item/recovery_compass_16"
+    "layer0": "foxstweaks:item/wire_tool"
+  },
+  "display": {
+    "firstperson_righthand": {
+      "rotation": [ 0, -90, 25 ],
+      "translation": [ 0, 3.6, 0.5 ],
+      "scale": [ 0.52, 0.52, 0.52 ]
+    },
+    "firstperson_lefthand": {
+      "rotation": [ 0, 90, -25 ],
+      "translation": [ 0, 3.6, 0.5 ],
+      "scale": [ 0.52, 0.52, 0.52 ]
+    }
   }
 }

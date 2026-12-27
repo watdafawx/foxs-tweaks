@@ -2,6 +2,8 @@ package dev.watdafawx.foxstweaks.dev;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
+import java.util.Optional;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -9,6 +11,12 @@ import java.util.UUID;
 import com.mojang.authlib.GameProfile;
 
 import dev.watdafawx.foxstweaks.FoxsTweaks;
+import dev.watdafawx.foxstweaks.wires.Kind;
+import dev.watdafawx.foxstweaks.wires.Tier;
+import dev.watdafawx.foxstweaks.wires.Upgrade;
+import dev.watdafawx.foxstweaks.wires.WireEdit;
+import dev.watdafawx.foxstweaks.wires.WireManage;
+import dev.watdafawx.foxstweaks.wires.WireNet;
 import dev.watdafawx.foxstweaks.wires.WireStore;
 import dev.watdafawx.foxstweaks.wires.node.WireNodeEntity;
 import dev.watdafawx.foxstweaks.wires.node.WireNodePlacement;
@@ -16,6 +24,7 @@ import dev.watdafawx.foxstweaks.wires.node.WireNodes;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
@@ -249,12 +258,50 @@ public final class WireNodesCheck {
         tickEntity(orphan, 20);
         check(out, "a node whose network was deleted drops", orphan.isRemoved() && hasDroppedWireNode(level, killPos));
 
+        absent(level, owner, out);
+
         // 10. Unload removal reason does NOT remove from graph
         WireNodePlacement.place(level, unloadPos, Direction.UP, net);
         var unloadNode = WireNodePlacement.findAt(level, unloadPos);
         unloadNode.remove(Entity.RemovalReason.UNLOADED_TO_CHUNK);
         check(out, "chunk unload keeps node in graph",
                 graph.nodes().containsKey(unloadNode.getUUID()));
+    }
+
+    /** Mekanism and Ars Nouveau are not here: their kinds are never offered, and saved wires of them wait for their return. */
+    private static void absent(ServerLevel level, net.minecraft.server.level.ServerPlayer owner, List<String> out) {
+        check(out, "without Mekanism and Ars Nouveau there are three kinds", Kind.usable().equals(List.of(Kind.ITEM, Kind.FLUID, Kind.ENERGY)));
+        var store = WireStore.get(level.getServer());
+        var net = store.create(owner.getUUID(), "WireOwner", "Absent");
+        var ids = new java.util.ArrayList<Integer>();
+
+        for (var x = 4; x <= 6; x += 2) {
+            var id = UUID.randomUUID();
+            net.graph.addNode(new dev.watdafawx.foxstweaks.wires.NodeRef(id, level.dimension().location(), new BlockPos(x, 74, 4), Direction.UP, ResourceLocation.withDefaultNamespace("chest"), false));
+            ids.add(net.graph.boxOf(id).id());
+        }
+
+        net.graph.addWire(ids.get(0), ids.get(1), Kind.ITEM);
+
+        for (var kind : List.of(Kind.CHEMICAL, Kind.SOURCE)) {
+            var made = net.graph.addWire(ids.get(0), ids.get(1), kind);
+            net.graph.upgrade(made.id(), Optional.of(new Upgrade(Tier.GOLD, Map.of("logisticsnetworks:gold_upgrade", 1))));
+        }
+
+        var ops = NbtOps.INSTANCE;
+        var tag = WireNet.CODEC.encodeStart(ops, net).getOrThrow();
+        var loaded = WireNet.CODEC.parse(ops, tag).getOrThrow();
+        check(out, "saved wires of absent mods load and save as they were", loaded.graph.wires().equals(net.graph.wires()) && WireNet.CODEC.encodeStart(ops, loaded).getOrThrow().equals(tag));
+        var chemical = net.graph.wires().values().stream().filter(w -> w.kind() == Kind.CHEMICAL).findFirst().orElseThrow();
+
+        for (var edit : List.of(WireEdit.disconnect(chemical.id()), WireEdit.upgrade(chemical.id(), Tier.BASIC), WireEdit.update(chemical.switchedOff()),
+                WireEdit.connect(ids.get(1), ids.get(0), Kind.CHEMICAL)))
+            WireManage.edit(owner, net, edit);
+
+        check(out, "nothing a player sends touches them", net.graph.wires().size() == 3 && net.graph.wires().get(chemical.id()).equals(chemical));
+        check(out, "and no chart shows them", net.graph.copy().wires().size() == 1);
+        store.delete(net);
+        check(out, "an upgrade whose mod is gone comes back as ours", new Upgrade(Tier.GOLD, Map.of("logisticsnetworks:gold_upgrade", 1)).refund().getFirst().is(Tier.GOLD.icon().getItem()));
     }
 
     /** How a claim mod may say no. */

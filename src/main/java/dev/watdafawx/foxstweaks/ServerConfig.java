@@ -1,8 +1,12 @@
 package dev.watdafawx.foxstweaks;
 
+import dev.watdafawx.foxstweaks.wires.Kind;
+import dev.watdafawx.foxstweaks.wires.Tier;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Per-world settings, written to {@code <world>/serverconfig/foxstweaks-server.toml} (defaults copied from
@@ -455,21 +459,38 @@ public final class ServerConfig {
         BUILDER.push("wires");
     }
 
-    public static final ModConfigSpec.IntValue WIRES_ITEMS_PER_OP = BUILDER
-            .comment("Most items one wire moves in one operation.")
-            .defineInRange("wiresItemsPerOperation", 64, 1, 100000);
+    public static final ModConfigSpec.IntValue WIRES_NETWORK_UPGRADE_COST = BUILDER
+            .comment("How many upgrades of a level it takes to upgrade a whole network.")
+            .defineInRange("wiresNetworkUpgradeCost", 1, 1, 576);
 
-    public static final ModConfigSpec.IntValue WIRES_TICKS_PER_OP = BUILDER
-            .comment("Ticks between two operations of a wire. Power moves every tick.")
-            .defineInRange("wiresTicksPerOperation", 10, 1, 1200);
+    /** What one level of a wire does. */
+    public record WireTier(ModConfigSpec.IntValue ticks, Map<Kind, ModConfigSpec.IntValue> amounts) {
+    }
 
-    public static final ModConfigSpec.IntValue WIRES_FLUID_PER_OP = BUILDER
-            .comment("Most fluid, in mB, one wire moves in one operation.")
-            .defineInRange("wiresFluidPerOperation", 8000, 1, 100000000);
+    /** The defaults are those of Logistics Networks. Power is an int in NeoForge, so its highest level is the most one call can move. */
+    public static final Map<Tier, WireTier> WIRE_TIERS = new EnumMap<>(Map.of(
+            Tier.BASIC, wireTier("wiresBasic", 20, 16, 1000, 2000, 500, 500),
+            Tier.IRON, wireTier("wiresIron", 10, 32, 10000, 10000, 1000, 1000),
+            Tier.GOLD, wireTier("wiresGold", 5, 64, 100000, 50000, 5000, 5000),
+            Tier.DIAMOND, wireTier("wiresDiamond", 1, 256, 1000000, 250000, 20000, 20000),
+            Tier.NETHERITE, wireTier("wiresNetherite", 1, 10000, 2100000000, Integer.MAX_VALUE, 1000000, 1000000)));
 
-    public static final ModConfigSpec.IntValue WIRES_ENERGY_PER_TICK = BUILDER
-            .comment("Most power, in FE, one wire moves in one tick.")
-            .defineInRange("wiresEnergyPerTick", 100000, 1, Integer.MAX_VALUE);
+    private static WireTier wireTier(String section, int ticks, int items, int fluid, int energy, int chemicals, int source) {
+        BUILDER.push(section);
+        var tier = new WireTier(BUILDER.comment("Ticks between two operations of a wire. Power moves every tick at every level.")
+                .defineInRange("wireTicks", ticks, 1, 1200), new EnumMap<>(Map.of(
+                        Kind.ITEM, wireAmount("wireItems", "items", items),
+                        Kind.FLUID, wireAmount("wireFluid", "fluid, in mB,", fluid),
+                        Kind.ENERGY, wireAmount("wireEnergy", "power, in FE,", energy),
+                        Kind.CHEMICAL, wireAmount("wireChemicals", "of a Mekanism chemical, in mB,", chemicals),
+                        Kind.SOURCE, wireAmount("wireSource", "Ars Nouveau Source", source))));
+        BUILDER.pop();
+        return tier;
+    }
+
+    private static ModConfigSpec.IntValue wireAmount(String key, String what, int amount) {
+        return BUILDER.comment("Most " + what + " one wire moves in one operation.").defineInRange(key, amount, 1, Integer.MAX_VALUE);
+    }
 
     static {
         BUILDER.pop();

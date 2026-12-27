@@ -1,0 +1,6 @@
+{
+  "parent": "foxstweaks:item/wire_part",
+  "textures": {
+    "layer0": "foxstweaks:item/wire_upgrade_gold"
+  }
+}

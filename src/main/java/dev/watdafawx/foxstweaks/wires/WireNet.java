@@ -2,6 +2,7 @@ package dev.watdafawx.foxstweaks.wires;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import com.mojang.serialization.Codec;
@@ -33,7 +34,7 @@ public final class WireNet {
                 .apply(i, Link::new));
     }
 
-    static final Codec<WireNet> CODEC = RecordCodecBuilder.create(i -> i.group(
+    public static final Codec<WireNet> CODEC = RecordCodecBuilder.create(i -> i.group(
             UUIDUtil.STRING_CODEC.fieldOf("id").forGetter(n -> n.id),
             Codec.STRING.fieldOf("name").forGetter(n -> n.name),
             DyeColor.CODEC.fieldOf("color").forGetter(n -> n.color),
@@ -43,7 +44,8 @@ public final class WireNet {
             Codec.BOOL.fieldOf("everyone").forGetter(n -> n.everyone),
             Codec.BOOL.optionalFieldOf("team", false).forGetter(n -> n.team),
             Codec.unboundedMap(UUIDUtil.STRING_CODEC, Link.CODEC).fieldOf("links").forGetter(n -> n.links),
-            WireGraph.CODEC.fieldOf("graph").forGetter(n -> n.graph))
+            WireGraph.CODEC.fieldOf("graph").forGetter(n -> n.graph),
+            Upgrade.CODEC.optionalFieldOf("upgrade").forGetter(n -> n.upgrade))
             .apply(i, WireNet::new));
 
     public final UUID id, owner;
@@ -55,14 +57,15 @@ public final class WireNet {
     private String name;
     private DyeColor color;
     private boolean everyone, team;
+    private Optional<Upgrade> upgrade;
     private int revision;
 
     WireNet(UUID id, String name, DyeColor color, UUID owner, String ownerName) {
-        this(id, name, color, owner, ownerName, Map.of(), false, false, Map.of(), new WireGraph());
+        this(id, name, color, owner, ownerName, Map.of(), false, false, Map.of(), new WireGraph(), Optional.empty());
     }
 
     private WireNet(UUID id, String name, DyeColor color, UUID owner, String ownerName, Map<UUID, String> members, boolean everyone, boolean team,
-            Map<UUID, Link> links, WireGraph graph) {
+            Map<UUID, Link> links, WireGraph graph, Optional<Upgrade> upgrade) {
         this.id = id;
         this.name = name;
         this.color = color;
@@ -73,6 +76,7 @@ public final class WireNet {
         this.team = team;
         this.links.putAll(links);
         this.graph = graph;
+        this.upgrade = upgrade;
     }
 
     /** What a player typed, without formatting codes and not longer than allowed. */
@@ -116,6 +120,22 @@ public final class WireNet {
 
     public void team(boolean value) {
         team = value;
+        touch();
+    }
+
+    /** The level put on the whole network. */
+    public Optional<Upgrade> upgrade() {
+        return upgrade;
+    }
+
+    /** Every wire kept in this network has at least this level, also one to a box of another network. */
+    public Tier tier() {
+        return upgrade.map(Upgrade::tier).orElse(Tier.BASIC);
+    }
+
+    /** The items are the caller's business, see {@link WireManage}. */
+    void upgrade(Optional<Upgrade> value) {
+        upgrade = value;
         touch();
     }
 

@@ -49,11 +49,11 @@ public final class WireLines {
     private static final double FULL = 20, GONE = 56, LABELS = 20;
     private static final int MOST = 160, MOST_LABELS = 40, PAIRED = 128;
     private static final float QUIET = 0.16F, HIDDEN = 0.22F;
-    /** Blocks per second, and between two dots. */
-    private static final double SPEED = 1.5, GAP = 1.6;
+    /** Blocks per second, between two trains of dots, and between the dots of one. */
+    private static final double SPEED = 1.5, GAP = 1.6, NEXT = 0.17;
 
-    /** A line in the world, cut into straight pieces. {@code at}: how far along each point is. */
-    private record Strand(int from, int to, Kind kind, boolean running, Vec3[] points, double[] at, AABB box) {
+    /** A line in the world, cut into straight pieces. {@code at}: how far along each point is; {@code train}: dots that run together. */
+    private record Strand(int from, int to, Kind kind, boolean running, int train, Vec3[] points, double[] at, AABB box) {
         double length() {
             return at[at.length - 1];
         }
@@ -112,13 +112,13 @@ public final class WireLines {
             for (var a : from) {
                 var b = nearest(a, to);
                 reached.add(b.pos());
-                all.add(strand(a.pos(), a.face(), b.pos(), b.face(), line.kind(), line.running(), line.from(), line.to()));
+                all.add(strand(a.pos(), a.face(), b.pos(), b.face(), line.kind(), line.running(), 1 + line.tier().ordinal(), line.from(), line.to()));
             }
 
             for (var b : to)
                 if (!reached.contains(b.pos())) {
                     var a = nearest(b, from);
-                    all.add(strand(a.pos(), a.face(), b.pos(), b.face(), line.kind(), line.running(), line.from(), line.to()));
+                    all.add(strand(a.pos(), a.face(), b.pos(), b.face(), line.kind(), line.running(), 1 + line.tier().ordinal(), line.from(), line.to()));
                 }
         }
 
@@ -158,14 +158,14 @@ public final class WireLines {
         return Vec3.atCenterOf(pos).add(Vec3.atLowerCornerOf(face.getNormal()).scale(0.52));
     }
 
-    private static Strand strand(BlockPos from, Direction fromFace, BlockPos to, Direction toFace, @Nullable Kind kind, boolean running, int fromBox, int toBox) {
+    private static Strand strand(BlockPos from, Direction fromFace, BlockPos to, Direction toFace, @Nullable Kind kind, boolean running, int train, int fromBox, int toBox) {
         Vec3 a = anchor(from, fromFace), b = anchor(to, toFace), way = b.subtract(a);
         var length = way.length();
         var out = Mth.clamp(length * 0.3, 0.25, 1.6);
         // To the right of its own direction, so there and back are two lines; each kind a little further out.
         var side = way.cross(new Vec3(0, 1, 0));
         side = side.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : side.normalize();
-        var shift = side.scale(0.14 + 0.16 * (kind == null ? 0 : kind.ordinal())).add(0, 0.15 + length * 0.05, 0);
+        var shift = side.scale(0.14 + 0.13 * (kind == null ? 0 : kind.ordinal())).add(0, 0.15 + length * 0.05, 0);
         var c = a.add(Vec3.atLowerCornerOf(fromFace.getNormal()).scale(out)).add(shift);
         var d = b.add(Vec3.atLowerCornerOf(toFace.getNormal()).scale(out)).add(shift);
         var pieces = Mth.clamp((int) (length * 2.5), 10, 28);
@@ -180,7 +180,7 @@ public final class WireLines {
             box = box.minmax(new AABB(line[i], line[i]));
         }
 
-        return new Strand(fromBox, toBox, kind, running, line, at, box.inflate(0.3));
+        return new Strand(fromBox, toBox, kind, running, train, line, at, box.inflate(0.3));
     }
 
     // ---- drawing
@@ -221,8 +221,8 @@ public final class WireLines {
         if (held != null && hit != null && !hit.getBlockPos().equals(held.pos()) && !linked(boxAt(held.pos()), boxAt(hit.getBlockPos()), held.sends())) {
             var there = points.get(hit.getBlockPos());
             var face = there == null ? hit.getDirection() : there.face();
-            preview = held.sends() ? strand(held.pos(), held.face(), hit.getBlockPos(), face, WireHandClient.kind(), true, 0, 0)
-                    : strand(hit.getBlockPos(), face, held.pos(), held.face(), WireHandClient.kind(), true, 0, 0);
+            preview = held.sends() ? strand(held.pos(), held.face(), hit.getBlockPos(), face, WireHandClient.kind(), true, 1, 0, 0)
+                    : strand(hit.getBlockPos(), face, held.pos(), held.face(), WireHandClient.kind(), true, 1, 0, 0);
         }
 
         var pose = event.getPoseStack();
@@ -413,8 +413,12 @@ public final class WireLines {
                     piece(a, b, turn, turn, size * (3 - k) / 4, size * (4 - k) / 4, bright, strong * (3 - k) / 4, strong * (4 - k) / 4);
                 }
 
-                disc(head, size * 1.35, 0x10131C, strong * 0.6F);
-                disc(head, size, bright, strong);
+                // One more dot for each level, smaller towards the end.
+                for (var k = Math.min(s.train - 1, (int) (at / NEXT)); k >= 0; k--) {
+                    var centre = k == 0 ? head : s.along(at - k * NEXT).subtract(eye);
+                    disc(centre, size * (1 - 0.07 * k) * 1.35, 0x10131C, strong * 0.6F);
+                    disc(centre, size * (1 - 0.07 * k), bright, strong);
+                }
             }
         }
 

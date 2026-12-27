@@ -12,7 +12,10 @@ import com.mojang.logging.LogUtils;
 import dev.watdafawx.foxstweaks.client.wires.WireHandClient;
 import dev.watdafawx.foxstweaks.client.wires.WireLines;
 import dev.watdafawx.foxstweaks.client.wires.WiresScreen;
+import dev.watdafawx.foxstweaks.dev.WireLevelsCheck;
+import dev.watdafawx.foxstweaks.dev.WiresCheck;
 import dev.watdafawx.foxstweaks.wires.Kind;
+import dev.watdafawx.foxstweaks.wires.Tier;
 import dev.watdafawx.foxstweaks.wires.WireEdit;
 import dev.watdafawx.foxstweaks.wires.WireNet;
 import dev.watdafawx.foxstweaks.wires.WireStore;
@@ -281,7 +284,7 @@ public final class WireWorldShot {
 
         // ---- Shift+scroll
         shift(true);
-        for (var kind : List.of("items", "fluids", "power", "auto")) {
+        for (var kind : MORE ? List.of("items", "fluids", "power", "chemicals", "Source", "auto") : List.of("items", "fluids", "power", "auto")) {
             step(3, mc -> WiresShot.scroll(mc, -1));
             says("Shift+scroll: " + kind, "carries " + kind);
 
@@ -347,7 +350,92 @@ public final class WireWorldShot {
         step(6, mc -> mc.player.getInventory().selected = 5);
         step(1, mc -> check("without the tool no lines", WireLines.devDrawn() == 0 && WireHandClient.state() == null, "" + WireLines.devDrawn()));
         shot("w19-empty-hand");
+
+        if (MORE)
+            levels();
+
         clips();
+    }
+
+    private static final boolean MORE = net.neoforged.fml.ModList.get().isLoaded("mekanism") && net.neoforged.fml.ModList.get().isLoaded("ars_nouveau");
+
+    // ---- chemicals, Source and upgrades
+
+    private static void levels() {
+        step(30, mc -> {
+            mc.player.getInventory().selected = 0;
+            server(mc, WireWorldShot::six);
+        });
+        walk(() -> sourceA);
+        shiftRight();
+        walk(() -> targetA);
+        shot("x1-chemical-preview");
+        right(8);
+        message("Auto links two tanks for chemicals", "Elite Chemical Tank sends chemicals to Elite Chemical Tank.");
+        step(6, mc -> gaze = mc.player.getEyePosition().add(0, 4, 3));
+        right(6);
+        walk(() -> sourceB);
+        shiftRight();
+        walk(() -> targetB);
+        right(8);
+        message("and two jars for Source", "Source Jar sends Source to Source Jar.");
+        shot("x2-source-link");
+        step(6, mc -> gaze = mc.player.getEyePosition().add(0, 4, 3));
+        right(6);
+
+        // ---- an upgrade in the off hand
+        step(6, mc -> server(mc, (level, player, net) -> player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Tier.DIAMOND.icon().getItem(), 2))));
+        walk(() -> store);
+        shiftRight();
+        walk(() -> spare);
+        says("the line shows the upgrade to be, no filter", "upgrade to Diamond");
+        shot("x3-preview-with-upgrade");
+        right(8);
+        message("linking puts it on", "Chest sends items to Barrel. Now Diamond");
+        shot("x4-upgraded-link");
+        step(3, mc -> server(mc, (level, player, net) -> check("one upgrade paid, the wire has it and no filter", player.getOffhandItem().getCount() == 1
+                && net.graph.wires().values().stream().anyMatch(w -> w.kind() == Kind.ITEM && w.tier() == Tier.DIAMOND && w.filter().isEmpty()), player.getOffhandItem() + " " + net.graph.wires().values())));
+        right(8);
+        message("a second one is not wasted", "Chest sends items to Barrel. It already has Diamond.");
+        step(6, mc -> server(mc, (level, player, net) -> player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Tier.GOLD.icon().getItem()))));
+        step(6, mc -> gaze = mc.player.getEyePosition().add(0, 4, 3));
+        right(6);
+        walk(() -> sourceA);
+        shiftRight();
+        walk(() -> targetA);
+        right(8);
+        message("a link that is there gets it too", "Elite Chemical Tank sends chemicals to Elite Chemical Tank. Now Gold.");
+        step(6, mc -> gaze = mc.player.getEyePosition().add(0, 4, 3));
+        right(6);
+        step(3, mc -> server(mc, (level, player, net) -> check("tanks and jars pass it on, none lost",
+                WireLevelsCheck.tankHolds(level, targetA) > 0 && WireLevelsCheck.tankHolds(level, sourceA) + WireLevelsCheck.tankHolds(level, targetA) == 900_000
+                        && WireLevelsCheck.jarHolds(level, targetB) > 0 && WireLevelsCheck.jarHolds(level, sourceB) + WireLevelsCheck.jarHolds(level, targetB) == 10_000,
+                WireLevelsCheck.tankHolds(level, targetA) + ", " + WireLevelsCheck.jarHolds(level, targetB))));
+        view("x5-three-kinds", () -> new Vec3(base.getX() + 0.5, base.getY() + 3.2, base.getZ() - 1.5), () -> Vec3.atCenterOf(store));
+        view("x6-diamond-close", () -> new Vec3(base.getX() + 0.5, base.getY() + 1.4, base.getZ() + 5.2), () -> new Vec3(base.getX() + 0.5, base.getY() + 0.6, base.getZ() + 8.5));
+        step(10, mc -> server(mc, (level, player, net) -> {
+            player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+            player.setGameMode(GameType.SURVIVAL);
+        }));
+    }
+
+    private static void six(ServerLevel level, ServerPlayer player, WireNet net) {
+        clear(level, net);
+        WiresCheck.rates(false);
+        player.setGameMode(GameType.SURVIVAL);
+        sourceA = base.offset(-3, 0, 3);
+        targetA = base.offset(3, 0, 3);
+        sourceB = base.offset(-3, 0, 6);
+        targetB = base.offset(3, 0, 6);
+        store = base.offset(-3, 0, 9);
+        spare = base.offset(3, 0, 9);
+        WireLevelsCheck.tank(level, sourceA, 900_000);
+        WireLevelsCheck.tank(level, targetA, 0);
+        WireLevelsCheck.jar(level, sourceB, 10_000);
+        WireLevelsCheck.jar(level, targetB, 0);
+        set(level, store, Blocks.CHEST);
+        set(level, spare, Blocks.BARREL);
+        fill(level, store, Items.COBBLESTONE, 0, 27);
     }
 
     // ---- frames for a clip
@@ -439,6 +527,7 @@ public final class WireWorldShot {
     }
 
     private static void build(ServerLevel level, ServerPlayer player, WireNet none) {
+        WiresCheck.rates(true);
         level.setDayTime(5000);
         base = player.blockPosition();
         sourceA = base.offset(-4, 0, 3);
@@ -508,6 +597,7 @@ public final class WireWorldShot {
 
     /** All within reach of one spot. */
     private static void small(ServerLevel level, ServerPlayer player, WireNet net) {
+        WiresCheck.rates(true);
         clear(level, net);
         sourceA = base.offset(-3, 0, 2);
         store = base.offset(0, 0, 4);

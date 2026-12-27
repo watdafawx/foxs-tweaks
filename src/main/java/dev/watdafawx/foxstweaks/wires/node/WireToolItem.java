@@ -56,7 +56,7 @@ public class WireToolItem extends Item {
 
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
-        for (var line : List.of("add", "hold", "link", "kind", "filter", "remove", "chart"))
+        for (var line : List.of("add", "hold", "link", "kind", "filter", "upgrade", "remove", "chart"))
             tooltip.add(Component.translatable("foxstweaks.wires.tool.tip." + line).withStyle(ChatFormatting.GRAY));
     }
 }

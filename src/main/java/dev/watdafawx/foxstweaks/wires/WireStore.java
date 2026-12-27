@@ -38,6 +38,8 @@ public final class WireStore extends SavedData {
     private final Map<UUID, Map<Integer, Status>> status = new HashMap<>();
     /** Data that could not be read. Written back as it was, so nothing is lost for good. */
     private final List<Tag> unread = new java.util.ArrayList<>();
+    /** Upgrades to give back to players who had no hand in it, or are not here: see {@link #owe}. */
+    private final Map<UUID, List<Upgrade>> owed = new HashMap<>();
 
     public static WireStore get(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(FACTORY, NAME);
@@ -83,8 +85,13 @@ public final class WireStore extends SavedData {
         return net;
     }
 
-    /** Forgets a network. Its nodes notice by themselves, also those that are not loaded now. */
+    /**
+     * Forgets a network. Its nodes notice by themselves, also those that are not loaded now. Its upgrades go to its owner, whoever
+     * deleted it.
+     */
     public void delete(WireNet net) {
+        net.graph.wires().values().forEach(wire -> wire.upgrade().ifPresent(u -> owe(net.owner, List.of(u))));
+        net.upgrade().ifPresent(u -> owe(net.owner, List.of(u)));
         nets.remove(net.id);
         status.remove(net.id);
         current.values().removeIf(net.id::equals);
@@ -131,9 +138,50 @@ public final class WireStore extends SavedData {
         var changes = net.graph.takeReplaced();
 
         if (!changes.isEmpty())
-            nets.values().stream().filter(n -> n != net).forEach(n -> n.graph.relink(net.id, changes));
+            for (var other : nets.values())
+                if (other != net && other.graph.relink(net.id, changes))
+                    // Not for the one who grouped over here: they were never theirs.
+                    owe(other.owner, other.graph.takeRefunds());
 
         setDirty();
+    }
+
+    /** They get the items as soon as they are on the server, within a second when they are now. */
+    public void owe(UUID player, List<Upgrade> upgrades) {
+        var paid = upgrades.stream().filter(u -> !u.paid().isEmpty()).toList();
+
+        if (paid.isEmpty())
+            return;
+
+        owed.computeIfAbsent(player, id -> new java.util.ArrayList<>()).addAll(paid);
+        setDirty();
+    }
+
+    /** What is owed to a player who is not here yet, for the dev checks. */
+    public List<Upgrade> owedTo(UUID player) {
+        return List.copyOf(owed.getOrDefault(player, List.of()));
+    }
+
+    public void payOwed(MinecraftServer server) {
+        if (owed.isEmpty())
+            return;
+
+        for (var id : List.copyOf(owed.keySet())) {
+            var player = server.getPlayerList().getPlayer(id);
+
+            // What a dead player gets would be lost.
+            if (player == null || !player.isAlive())
+                continue;
+
+            give(player, owed.remove(id));
+            setDirty();
+        }
+    }
+
+    /** Into the inventory, and what does not fit on the ground before them. */
+    static void give(ServerPlayer player, List<Upgrade> upgrades) {
+        for (var upgrade : upgrades)
+            upgrade.refund().forEach(player.getInventory()::placeItemBackInInventory);
     }
 
     /** What the engine last saw, per wire id. Written by the engine, read for the chart. */
@@ -150,6 +198,12 @@ public final class WireStore extends SavedData {
                 store.unread.add(saved);
             });
 
+        for (var entry : tag.getList("owed", Tag.TAG_COMPOUND)) {
+            var row = (CompoundTag) entry;
+            Upgrade.CODEC.listOf().parse(NbtOps.INSTANCE, row.get("upgrades")).ifSuccess(list -> store.owe(row.getUUID("player"), list))
+                    .ifError(error -> LogUtils.getLogger().error("Wires: owed upgrades could not be read: {}", error.message()));
+        }
+
         var last = tag.getCompound("current");
 
         for (var player : last.getAllKeys())
@@ -164,6 +218,14 @@ public final class WireStore extends SavedData {
         nets.values().forEach(net -> list.add(WireNet.CODEC.encodeStart(NbtOps.INSTANCE, net).getOrThrow()));
         list.addAll(unread);
         tag.put("networks", list);
+        var debts = new ListTag();
+        owed.forEach((player, upgrades) -> {
+            var row = new CompoundTag();
+            row.putUUID("player", player);
+            row.put("upgrades", Upgrade.CODEC.listOf().encodeStart(NbtOps.INSTANCE, upgrades).getOrThrow());
+            debts.add(row);
+        });
+        tag.put("owed", debts);
         var last = new CompoundTag();
         current.forEach((player, net) -> last.putUUID(player.toString(), net));
         tag.put("current", last);
