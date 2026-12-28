@@ -70,9 +70,10 @@ final class MagnetShow {
         return ((MagnetScreen) mc.screen).devPanel();
     }
 
-    private static double[] at(Minecraft mc, String key) {
-        String label = I18n.get("foxstweaks." + key);
-        for (var c : mc.screen.children())
+    private static double[] at(Minecraft mc, String key, Object... args) {
+        String label = I18n.get("foxstweaks." + key, args);
+        var popover = FoxKit.POPOVERS.open(mc.screen);
+        for (var c : popover == null ? mc.screen.children() : popover.childWidgets())
             if (c instanceof AbstractWidget w && w.getMessage().getString().equals(label))
                 return new double[] {w.getX() + w.getWidth() / 2.0, w.getY() + w.getHeight() / 2.0};
         throw new IllegalStateException("no " + label);
@@ -96,8 +97,12 @@ final class MagnetShow {
         go(place);
         step(1, mc -> {
             frame(mc, 160, button + 1);
-            mc.screen.mouseClicked(mx, my, button);
-            mc.screen.mouseReleased(mx, my, button);
+            if (button == 0) {
+                FoxKit.POPOVERS.click(mc.screen, mx, my);
+            } else {
+                mc.screen.mouseClicked(mx, my, button);
+                mc.screen.mouseReleased(mx, my, button);
+            }
         });
         hold(ms);
     }
@@ -134,7 +139,9 @@ final class MagnetShow {
         MagnetCheck.onServer(2, p -> MagnetNetwork.sendState(p, true, false));
         step(8, mc -> {
             TagBusCheck.mouseTo(mc, 1, 1);
-            panel(mc).devPick(filter);
+            panel(mc).devOpen(-1);
+            if (filter >= 0)
+                panel(mc).devOpen(filter);
         });
     }
 
@@ -242,10 +249,12 @@ final class MagnetShow {
         }, 8, 900);
         MagnetCheck.onServer(1, p -> p.getInventory().setItem(1, new ItemStack(Items.COBBLESTONE, 30)));
 
-        open(0);
+        open(-1);
         say("Six slots. Each slot is one filter: some items, and what happens to them.");
         hold(2800);
-        say("Click an item in your inventory to put it in the slot.");
+        say("Click a slot to open it.");
+        press(mc -> panel(mc).devFilter(0), 0, 1300);
+        say("Click items in your inventory to put them in.");
         press(mc -> panel(mc).devSlot(1), 0, 1300);
         say("Take: it comes to you.");
         press("filter.do.take", 1300);
@@ -266,18 +275,23 @@ final class MagnetShow {
         say("...64 stay with you, the rest is gone.");
         hold(2200);
 
-        open(1);
-        say("A filter can also be a tag or a whole mod. Click the next slot...");
+        open(-1);
+        say("One filter can mix items, tags and whole mods. Open the next slot...");
         press(mc -> panel(mc).devFilter(1), 0, 900);
-        press("filter.empty", 900);
-        say("...and type #c:ingots for all ingots, or @create for a mod.");
-        step(2, mc -> panel(mc).devTyping("#c:ingots"));
-        hold(1500);
+        press(mc -> panel(mc).devSlot(4), 0, 1100);
+        say("...and click an entry for more choices.");
+        press(mc -> panel(mc).devEntry(0), 0, 2200);
+        say("All ingots, instead of only iron.");
+        press(mc -> at(mc, "filter.all_of", "#c:ingots"), 0, 1800);
+        say("Or type a #tag or @mod. This one is for everything from AE2.");
+        step(2, mc -> panel(mc).devTyping("@ae2"));
+        hold(1300);
         press(mc -> {
             double[] at = at(mc, "filter.add_hint");
             return new double[] {at[0] + 78, at[1]};
-        }, 0, 1300);
-        step(2, mc -> panel(mc).devWhat(false));
+        }, 0, 1500);
+        say("A right click takes an entry out again.");
+        press(mc -> panel(mc).devEntry(1), 1, 1300);
         say("Send all of them to AE2.");
         press("filter.do.ae2", 1500);
         watch(p -> {
@@ -289,7 +303,7 @@ final class MagnetShow {
         terminal(2400);
 
         say("Drag a filter to change the order: the first one that matches decides.");
-        open(2);
+        open(-1);
         hold(700);
         drag(mc -> panel(mc).devFilter(1), mc -> panel(mc).devFilter(0), 1500);
         say("Right-click a slot to pause it. It keeps its items, but is ignored.");
@@ -302,7 +316,7 @@ final class MagnetShow {
 
         open(-1);
         say("Rest: what happens to everything that is in no filter.");
-        hold(2000);
+        press("filter.rest", 2000);
         say("Set it to Leave, and only your filters are picked up.");
         press("filter.do.leave", 1600);
         watch(p -> {
@@ -320,9 +334,9 @@ final class MagnetShow {
                 if (p.getInventory().getItem(i).isEmpty())
                     p.getInventory().setItem(i, new ItemStack(i % 3 == 0 ? Items.STONE_BRICKS : i % 3 == 1 ? Items.OAK_LOG : Items.GLASS, 64));
         });
-        open(-2);
+        open(-1);
         say("Full: what happens when your inventory has no room.");
-        hold(2000);
+        press("filter.full", 2000);
         say("Leave it on the ground, or send it to AE2...");
         press("filter.do.ae2", 1500);
         watch(p -> {
@@ -331,7 +345,11 @@ final class MagnetShow {
         }, 10, 500);
         say("...so nothing is lost.");
         terminal(2400);
-        open(-2);
+        open(-1);
+        step(2, mc -> {
+            double[] at = at(mc, "filter.full");
+            FoxKit.POPOVERS.click(mc.screen, at[0], at[1]);
+        });
         say("Or void it. With the tick on, named and enchanted items are spared.");
         press("filter.do.void", 2600);
         watch(p -> {

@@ -138,11 +138,6 @@ public record Rule(String item, By by, String value, String name, Tri enchanted,
         return new Rule(item, by, value, name, enchanted, durability, data, next);
     }
 
-    /** This entry, narrowed by the conditions of another one. */
-    public Rule narrowedLike(Rule other) {
-        return named(other.name).enchanted(other.enchanted).worn(other.durability);
-    }
-
     /** What it matches, whatever item stands for it in the list. */
     public boolean same(Rule other) {
         return by == other.by && (by == By.ITEM ? item.equals(other.item) : value.equals(other.value)) && name.equals(other.name)

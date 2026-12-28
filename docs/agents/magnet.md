@@ -118,12 +118,19 @@ back on break. The active AP must be loaded. Same dimension has unlimited range,
 ## Layout of the magnet's and the Magnetar's window
 
 Both extend `MagnetWindow`: 176 px wide like the inventory screen, a title with the look menu and the power button, and a `KitRail` of pages at
-the right. The first page is `FilterPanel` (`WIDTH` 162 = nine slots, 7 px margins, `HEIGHT` 214, at most 236 to fit the smallest GUI size). All pages start at the
+the right. The first page is `FilterPanel` (`WIDTH` 162 = nine slots, 7 px margins, `HEIGHT` 231 with a slot open, at most 236 to fit the smallest GUI size). All pages start at the
 same height (`MagnetWindow.place`), so the rail does not move.
 
-- **Filter page:** one row of six slots, then Rest and Full, below it what the selected one does, then the inventory, which never moves or goes
-  away: a click adds that item to the selected filter. A slot shows its first entry and a mark for its action. Dragging reorders, right click
-  pauses. Arrows appear only with more than six filters (old settings). "What" opens the entries of a filter and the line for `#tag`, `@mod` or an id.
+- **Front page:** the six slots (picture and badge), Rest and Full, two lines of help. A slot opens when the button comes up over it, as dragging
+  reorders; right click pauses. Arrows appear only with more than six filters (old settings). Rest and Full open a popover (`openRest`, `openFull`).
+- **Slot page** (`FilterPanel#open`, 231 tall): Back, Pause and Clear in the title line (no room there for the look menu and the power button), the actions,
+  the amount and a Magnetar's side, a line that is a tick box (Void, old settings), a warning, a refusal or a hint, a 9x3 grid of entries, the
+  line for `#tag`, `@mod`, an id or `*`, the inventory. Nothing moves when the action changes. More than 27 entries scroll by the wheel or the
+  thin bar in the margin. A new filter without entries lives only while its page is open (`tidy`); the server drops empty ones too.
+- **Entry menu** (`openMenu`): `Rule#item` keeps the example item, so an entry can go from item to tag to mod and back with its conditions. A typed
+  tag or mod has no example and only offers itself. At most five tags in sight, with a bar of their own, so Conditions and Remove stay
+  on screen. It opens to the side with more room; on 320x240 long tag names slide to and fro in their row.
+  **Conditions belong to one entry** (`openConditions`); a new entry does not take over those of the others.
 - **A setting is a tick box with a name** (`MagnetWindow#tick`), **a choice is a row of words** (`TextButton`), **a tool is a sign** (`ItemButton`).
   Each has an explanation under its language key plus `.tip`; `fits` fails on one without.
   Tools: `mono`, white 12 px signs in `textures/gui/magnet_blocker` drawn in the label's colour (new ones in `tools/filter-icons/make.py`), lit while on, no slash.
@@ -145,11 +152,11 @@ same height (`MagnetWindow.place`), so the rail does not move.
 - **Numbers** are `Stepper`s: typed or stepped. Leaving the filter, the page or the window commits what was typed.
 - **XP side:** `SidePopover` greys out a block that does not take the fluid (`takesFluid`), items-only chests included.
 - **Not usable** buttons are drawn under a veil by `ItemButton`; vanilla's own disabled look did not show on the light theme.
-- **Text** drawn by hand goes through `drawClippedText`, labels must fit their button: `MagnetCheck#fits` fails on a cut label, an
+- **Text** drawn by hand goes through `drawClippedText`, labels must fit their button and lines their place (`FilterPanel#words`): `MagnetCheck#fits` fails on a cut label, an
   overlap or anything outside the window, for every tab in light, AE2 darkmode, GUI scale 4 and 320x240.
 
 ## JEI and EMI
 
 `MagnetScreen` and `MagnetarScreen` are plain screens, which both viewers skip unless registered: they implement
 `client/GhostFilters`, and `client/compat/TagBusJeiPlugin` / `TagBusEmiPlugin` show the list beside them and drop items on the
-filter slots. The drag and typing steps in `MagnetCheck` run only with a JEI or EMI jar in `run-magnet/mods` (never both).
+grid of an open slot, or on a slot of the row. The drag and typing steps in `MagnetCheck` run only with a JEI or EMI jar in `run-magnet/mods` (never both).

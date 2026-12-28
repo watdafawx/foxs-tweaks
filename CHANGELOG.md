@@ -2,10 +2,15 @@
 
 ## 1.177.0
 
-- New screens for the Item Magnet and the Magnetar. There is one row of six filter slots. Each holds items, tags or whole mods and does one
-  thing: Take, AE2, Void or Leave. The Magnetar says Store instead of Take and can pick a side for it.
+- New screens for the Item Magnet and the Magnetar. There is one row of six filter slots. Click a slot to open it. Each filter holds items,
+  tags and whole mods, mixed as you like, and does one thing: Take, AE2, Void or Leave. The Magnetar says Store instead of Take and can pick
+  a side for it.
 - The first filter that matches decides. Drag a filter to change the order, right-click it to pause it. A paused filter keeps its items.
-- Click an item in your inventory, shown in the same window, to put it in the selected filter. Dragging from JEI or EMI works too.
+- In an open slot, click an item in your inventory to put it in the filter. Dragging from JEI or EMI works too, and so does typing a #tag or @mod.
+  There is room for 54 entries; scroll to see more than 27.
+- Click an entry to choose what it stands for: only this item, everything with one of its tags, or its whole mod. You can change it back any
+  time. Right-click removes it.
+- Each entry has its own conditions: name, enchanted, durability and exact data.
 - With AE2 and Void you choose how many to keep on you, with Take where to stop.
 - Rest says what happens to everything that is in no filter. It can never be Void.
 - Full says what happens when there is no room: leave it, send it to AE2 or void it. Void only deletes when the storage is really full, never
@@ -15,8 +20,8 @@
 - Fixed: Jade called the Magnetar's tank empty while it held experience. It now shows the amount, also before you pick a fluid, and pipes can
   pull it. Nothing is sent anywhere until you pick a fluid.
 - Your magnets and Magnetars keep doing what they did. Their old lists become filters; if that makes more than six, the row gets pages.
-- Removed: the Include, Exclude and Off lists, the separate Void and AE2 lists, priorities (the order of the row replaces them) and the big
-  unfolded filter grid. Clicking your items in the magnet's window no longer moves them.
+- Removed: the Include, Exclude and Off lists, the separate Void and AE2 lists, and priorities (the order of the row replaces them).
+  Clicking your items in the magnet's window no longer moves them.
 
 ## 1.176.1
 

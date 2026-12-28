@@ -1,5 +1,6 @@
 package dev.watdafawx.foxstweaks.client;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -19,6 +20,7 @@ import io.github.watdafawx.foxui.KitSprites;
 import io.github.watdafawx.foxui.KitWindowDrag;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -29,8 +31,8 @@ import net.minecraft.world.item.Items;
 
 /**
  * The window of the magnet and of the Magnetar: as wide as the inventory screen, a title with the look menu and the on/off
- * button, and a rail of pages at its right side. The first page is the {@link FilterPanel}; every page starts at the same
- * height, so the rail stays put.
+ * button, and a rail of pages at its right side. The first page is the {@link FilterPanel}, where a slot opens a taller page
+ * with buttons of its own in the title line. Every page starts at the same height, so the rail stays put.
  */
 public abstract class MagnetWindow extends Screen implements KitScaled, GhostFilters, FilterPanel.Host {
     static final int W = 176, MARGIN = 7, BODY = 23, WIDTH = FilterPanel.WIDTH;
@@ -80,7 +82,7 @@ public abstract class MagnetWindow extends Screen implements KitScaled, GhostFil
         // Laid out anew, also without the screen event that does this.
         FoxKit.POPOVERS.forget(this);
 
-        h = filtering() ? FilterPanel.HEIGHT : BODY + page() + MARGIN;
+        h = filtering() ? panel.height() : BODY + page() + MARGIN;
         left = (width - TOTAL) / 2;
         top = place(height, h);
         if (move != null) {
@@ -90,6 +92,11 @@ public abstract class MagnetWindow extends Screen implements KitScaled, GhostFil
 
         rail = new KitRail(this::theme, KitRail.Orientation.VERTICAL, left + W + 1, top + BODY - 2, RAIL, KitRail.Edge.LEFT);
         initTabs();
+
+        if (filtering() && panel.inSlot()) {
+            panel.place(left + MARGIN, top);
+            return;
+        }
 
         var power = addRenderableWidget(new ItemButton(this::theme, left + W - MARGIN - 16, top + 3, 16, ItemButton.mono("power"),
                 Component.translatable("foxstweaks.magnet.power"), () -> {
@@ -177,7 +184,7 @@ public abstract class MagnetWindow extends Screen implements KitScaled, GhostFil
 
         Component notice = filtering() ? panel.notice() : null;
         Component line = notice != null ? notice : filtering() && panel.title() != null ? panel.title() : heading();
-        int end = 38 + titleEnd() + (filtering() && notice == null && panel.pages() > 1 && panel.title() == null ? 34 : 0);
+        int end = filtering() ? panel.titleEnd() : 38 + titleEnd();
         GuiKitTheme.drawClippedText(g, font, line, left + MARGIN + 1 + (filtering() ? panel.titleInset() : titleInset()),
                 left + W - MARGIN - end, top + 8, notice != null ? theme.error : theme.text, false);
 
@@ -241,6 +248,11 @@ public abstract class MagnetWindow extends Screen implements KitScaled, GhostFil
     }
 
     @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY) || filtering() && panel.scrolled(mouseX, mouseY, scrollY);
+    }
+
+    @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
         if (move != null)
             move.release();
@@ -269,7 +281,7 @@ public abstract class MagnetWindow extends Screen implements KitScaled, GhostFil
 
     @Override
     public void removed() {
-        panel.close();
+        panel.leave();
     }
 
     @Override
@@ -293,10 +305,16 @@ public abstract class MagnetWindow extends Screen implements KitScaled, GhostFil
         return panel;
     }
 
-    /** Words that do not fit their button or tick box. */
+    /** Words that do not fit their button, tick box or line, here and in the open popover. */
     public List<String> devCut() {
-        return children().stream().filter(c -> c instanceof TextButton b && b.devCut()
-                || c instanceof KitCheckbox k && font.width(k.getMessage()) + KitCheckbox.SIZE + 4 > k.getWidth())
-                .map(c -> ((net.minecraft.client.gui.components.AbstractWidget) c).getMessage().getString()).toList();
+        List<GuiEventListener> all = new ArrayList<>(children());
+        var popover = FoxKit.POPOVERS.open(this);
+        if (popover != null)
+            all.addAll(popover.childWidgets());
+        List<String> cut = new ArrayList<>(filtering() ? panel.devCut() : List.of());
+        for (var c : all)
+            if (c instanceof TextButton b && b.devCut() || c instanceof KitCheckbox k && font.width(k.getMessage()) + KitCheckbox.SIZE + 4 > k.getWidth())
+                cut.add(((net.minecraft.client.gui.components.AbstractWidget) c).getMessage().getString());
+        return cut;
     }
 }
