@@ -98,6 +98,7 @@ key `wire_frames` (unbound). `NodeRef#hidden` hides one node's frame for everyon
 - **Collect / Send to** is the exception: for blocks too far apart to pull across. The server keeps it (`WireHand#held`), `WireView` ends it when the
   tool leaves the inventory. Switching slots or dimensions keeps it. The banner returns with the tool.
   Click floor or air to stop. Shift-right-click uses the block (except an ME access point, which still unlinks the tool).
+  With the Wire Tool in hand, `WaystoneWireToolMixin` skips Waystones' Shift-to-edit action so the destination list opens.
 - `WireLinks#link` makes one link. Everything that can refuse it is asked before a node is placed: a refused link leaves none behind.
 - Filter on a block changes all of its wires of the first kind that takes a filter.
 - **`WireUndo`**: per player the last 20 moves, each a list of `Act`s, until logout. Undoing does the opposite through the same doors as the
