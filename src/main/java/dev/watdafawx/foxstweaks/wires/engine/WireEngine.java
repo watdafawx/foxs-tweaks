@@ -56,9 +56,9 @@ public final class WireEngine {
 
     private static final Map<UUID, Map<Integer, Trace>> traces = new HashMap<>();
 
-    /** Null for a wire that never ran since the server started. */
-    public static @Nullable Trace trace(UUID network, int wire) {
-        return traces.getOrDefault(network, Map.of()).get(wire);
+    /** By wire. Without those that never ran since the server started. */
+    public static Map<Integer, Trace> traces(UUID network) {
+        return traces.getOrDefault(network, Map.of());
     }
 
     private record Source(int box, Kind kind) {

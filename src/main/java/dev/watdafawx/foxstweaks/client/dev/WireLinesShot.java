@@ -2,6 +2,7 @@ package dev.watdafawx.foxstweaks.client.dev;
 
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -62,7 +63,9 @@ public final class WireLinesShot {
     private static Vec3 feet, gaze;
     private static String film;
     private static int frame;
-    private static long frames, since, framesThen;
+    private static long frames, since;
+    /** Walks and looks about a little. */
+    private static boolean sway;
 
     private interface Action {
         void run(Minecraft mc) throws Exception;
@@ -113,8 +116,9 @@ public final class WireLinesShot {
             mc.player.getAbilities().flying = true;
             mc.player.onUpdateAbilities();
             mc.player.setDeltaMovement(Vec3.ZERO);
-            mc.player.setPos(feet);
-            var way = gaze.subtract(mc.player.getEyePosition());
+            var turn = sway ? mc.level.getGameTime() * 0.05 : 0;
+            mc.player.setPos(feet.add(Math.sin(turn) * 3, 0, Math.sin(turn * 0.7) * 1.5));
+            var way = gaze.add(Math.sin(turn * 1.3) * 4, 0, 0).subtract(mc.player.getEyePosition());
             mc.player.setYRot((float) Math.toDegrees(Math.atan2(-way.x, way.z)));
             mc.player.setXRot((float) -Math.toDegrees(Math.atan2(way.y, way.horizontalDistance())));
         }
@@ -233,18 +237,29 @@ public final class WireLinesShot {
         scene.show();
     }
 
-    /** 160 links between 80 blocks, a few of them stuck. */
-    private static void many() {
+    /** Half as many blocks as links, in a grid as wide as it gets. Five links in 160 are stuck. */
+    private static int wide(int links) {
+        return links == 160 ? 10 : links < 160 ? 5 : 25;
+    }
+
+    private static BlockPos place(int node, int links) {
+        var wide = wide(links);
+        return base.offset(node % wide * 3 - wide * 3 / 2 + 1, 0, 4 + node / wide * 3);
+    }
+
+    private static void many(int links) {
         var scene = new Scene();
+        int nodes = links / 2, wide = wide(links);
 
-        for (var z = 0; z < 8; z++)
-            for (var x = 0; x < 10; x++)
-                scene.node(x * 3 - 14, 4 + z * 3, Direction.UP);
+        for (var i = 0; i < nodes; i++) {
+            var at = place(i, links).subtract(base);
+            scene.node(at.getX(), at.getZ(), Direction.UP);
+        }
 
-        for (var i = 0; i < 160; i++) {
-            int from = i % 80, to = (from + (i < 80 ? 1 : 12) + i % 3 * 10) % 80;
+        for (var i = 0; i < links; i++) {
+            int from = i % nodes, to = (from + (i < nodes ? 1 : wide + 2) + i % 3 * wide) % nodes, j = i % 160;
             var kind = Kind.values()[i % 6];
-            scene.link(from + 1, to + 1, kind, i == 33 || i == 121 ? Status.FULL : i == 60 ? Status.MISSING : i % 4 == 3 ? Status.NOTHING_TO_MOVE : Status.MOVING, cargo(kind), Tier.BASIC);
+            scene.link(from + 1, to + 1, kind, j == 33 || j == 121 ? Status.FULL : j == 60 ? Status.MISSING : i % 4 == 3 ? Status.NOTHING_TO_MOVE : Status.MOVING, cargo(kind), Tier.BASIC);
         }
 
         scene.show();
@@ -299,6 +314,12 @@ public final class WireLinesShot {
             });
         });
         step(20, mc -> mc.player.getInventory().selected = 0);
+
+        if (Boolean.getBoolean("foxstweaks.wireLinesCost")) {
+            look(0, 7, -3, 0, 0, 12);
+            costs();
+            return;
+        }
 
         for (var style : ClientConfig.WireLineStyle.values()) {
             var name = style == GLOW ? "glow" : "classic";
@@ -421,20 +442,22 @@ public final class WireLinesShot {
         step(2, mc -> mc.options.keyShift.setDown(true));
         step(30, mc -> {
             looks(GLOW, true, false, false, true, false);
-            many();
+            many(160);
         });
-        cost("without the tool", mc -> mc.player.getInventory().selected = 5);
-        cost("Classic", mc -> {
+        step(20, mc -> {
             mc.player.getInventory().selected = 0;
             plain(CLASSIC);
         });
         step(1, mc -> check("all 160 are drawn", WireLines.devDrawn() == 160, "" + WireLines.devDrawn()));
         shot("l9-160-classic");
-        cost("Glow", mc -> looks(GLOW, true, false, true, true, false));
+        step(12, mc -> looks(GLOW, true, false, true, true, false));
         shot("l9-160-glow");
-        cost("Glow with every extra", mc -> looks(GLOW, true, true, true, true, true));
-        cost("Classic again", mc -> plain(CLASSIC));
-        cost("without the tool again", mc -> mc.player.getInventory().selected = 5);
+        costs();
+        step(20, mc -> {
+            blocksLater(1);
+            many(160);
+        });
+        look(0, 7, -3, 0, 0, 12);
         step(2, mc -> {
             mc.player.getInventory().selected = 0;
             looks(GLOW, true, false, true, true, false);
@@ -469,19 +492,71 @@ public final class WireLinesShot {
         shot("l5-" + name);
     }
 
-    /** Waits until it settled, then looks for two seconds. */
-    private static void cost(String name, Action set) {
-        step(16, set);
-        step(40, mc -> {
-            WireLines.devCost();
-            framesThen = frames;
-            since = System.nanoTime();
-        });
-        step(1, mc -> {
-            var each = (System.nanoTime() - since) / 1e6 / Math.max(1, frames - framesThen);
-            REPORT.add("INFO 160 links, %s: %.2f ms per frame (%.0f fps), of that %.2f ms for the lines on the processor".formatted(name, each, 1000 / each, WireLines.devCost()));
-            LOG.info("Wire lines check: {}", REPORT.getLast());
-        });
+    private static void blocksLater(int scene) {
+        var server = Minecraft.getInstance().getSingleplayerServer();
+        server.execute(() -> blocks(server.overworld(), scene));
+    }
+
+    private record Setting(String name, Runnable set) {
+    }
+
+    private static final List<Setting> SETTINGS = List.of(new Setting("without the tool", () -> Minecraft.getInstance().player.getInventory().selected = 5),
+            new Setting("Classic", () -> plain(CLASSIC)), new Setting("Classic, every extra", () -> looks(CLASSIC, true, true, true, true, true)),
+            new Setting("Glow, as delivered", () -> looks(GLOW, true, false, true, true, false)), new Setting("Glow, every extra", () -> looks(GLOW, true, true, true, true, true)));
+    private static final int ROUNDS = 4;
+
+    /** What they cost, from few to very many, while the camera moves as a player's does. */
+    private static void costs() {
+        for (var links : Arrays.stream(System.getProperty("foxstweaks.wireLinks", "40,160,500,1000").split(",")).mapToInt(Integer::parseInt).toArray()) {
+            step(30, mc -> {
+                WireLinesCost.install();
+                blocksLater(links);
+                many(links);
+                sway = true;
+                mc.options.keyShift.setDown(true);
+            });
+
+            for (var round = 0; round < ROUNDS; round++)
+                for (var setting : SETTINGS) {
+                    step(5, mc -> {
+                        WireLinesCost.stop();
+                        mc.player.getInventory().selected = 0;
+                        setting.set.run();
+                    });
+                    step(14, mc -> WireLinesCost.start(setting.name));
+                }
+
+            step(1, mc -> {
+                WireLinesCost.stop();
+                WireLinesCost.report(links + " links").forEach(WireLinesShot::info);
+                mc.player.getInventory().selected = 0;
+            });
+
+            // The crosshair finds links now.
+            step(5, mc -> mc.options.keyShift.setDown(false));
+            step(20, mc -> WireLinesCost.start("Glow, pointing"));
+            step(1, mc -> {
+                WireLinesCost.stop();
+                WireLinesCost.report(links + " links").forEach(WireLinesShot::info);
+                mc.options.keyShift.setDown(true);
+            });
+
+            if (Boolean.getBoolean("foxstweaks.wireLinesProfile"))
+                for (var style : new Setting[] { SETTINGS.get(1), SETTINGS.get(3) }) {
+                    step(4, mc -> style.set.run());
+                    step(80, mc -> WireLinesCost.record());
+                    step(1, mc -> WireLinesCost.recorded(links + " links, " + style.name).forEach(WireLinesShot::info));
+                }
+
+            shot("l12-" + links + "-moving");
+        }
+
+        step(1, mc -> sway = false);
+    }
+
+    private static void info(String line) {
+        REPORT.add(line);
+        LOG.info("Wire lines check: PASS measured: {}", line);
     }
 
     private static void until(String name, java.util.function.Predicate<Minecraft> done) {
@@ -516,8 +591,8 @@ public final class WireLinesShot {
     }
 
     private static void blocks(net.minecraft.server.level.ServerLevel level, int scene) {
-        for (var x = -16; x <= 16; x++)
-            for (var z = 2; z < 30; z++)
+        for (var x = -40; x <= 40; x++)
+            for (var z = 2; z < 66; z++)
                 level.setBlockAndUpdate(base.offset(x, 0, z), Blocks.AIR.defaultBlockState());
 
         for (var i = 0; scene == 0 && i < 6; i++) {
@@ -526,7 +601,10 @@ public final class WireLinesShot {
         }
 
         for (var i = 0; scene == 1 && i < 80; i++)
-            level.setBlockAndUpdate(base.offset(i % 10 * 3 - 14, 0, 4 + i / 10 * 3), FROM[i % 6].defaultBlockState());
+            level.setBlockAndUpdate(place(i, 160), FROM[i % 6].defaultBlockState());
+
+        for (var i = 0; scene > 1 && i < scene / 2; i++)
+            level.setBlockAndUpdate(place(i, scene), FROM[i % 6].defaultBlockState());
     }
 
     private static void film(boolean on, String name) {

@@ -110,7 +110,7 @@ key `wire_frames` (unbound). `NodeRef#hidden` hides one node's frame for everyon
 - The line above the action bar (`WireHandClient#state`) is always there with the tool in hand and says what the buttons do now.
 - `WireView` sends links only to players with the tool in hand, only for the network they work with, only
   points in their dimension, and those of a linked network only with access to it. Resent when `WireHub#stamp` changes. What a wire is at
-  (`Doing`: status, cargo, what it lacks) goes separately as `States`, only for wires where it changed. `MOVING` is held for 24 ticks after the last
+  (`Doing`: status, cargo, what it lacks) goes separately as `States` every 4 ticks, only for wires where it changed. `MOVING` is held for 24 ticks after the last
   thing moved (`WireEngine.Trace`: the engine's status only says how the last try went) and the cargo stays for 40, so slow or mixed wires neither
   flicker nor send all the time.
 - `WireLines`: which links, how strong, the labels, the link under the crosshair (`aimed`, up to 16 blocks, not through blocks, not with Shift). Nodes
@@ -119,7 +119,18 @@ key `wire_frames` (unbound). `NodeRef#hidden` hides one node's frame for everyon
 - `WireCurve`: the way of a link, once per change. The bezier handles lie exactly on the face normals and the lane to the side is `sin^2(pi t)`: anything
   else in the handles bends the line right at the block. Cut until a piece turns less than 6 degrees.
 - Light adds up to white, and white says nothing about the kind: links that meet at one block share their light (`WireLines.share`).
-- `WirePen`: draws them in five batches (seen through blocks, dark edges, light, tokens, pictures). Two styles, `classic` and `glow`. **State never
+- **What it costs** (`WireInk`, `WireBuffers`, `WirePen#ready`): this runs in every frame, so make no objects, streams or boxed numbers in `render`.
+  The line itself, its halo and dashes stay on the graphics card (a `Shelf`, one place per `Link`) and any choice of them is one multi draw. A flat
+  line that faces the camera is made anew when the camera moved a fifth of its distance to the line's own straight, at most 24 a frame; at once when
+  the link looks different (loud, rich, state). What changes for a whole line, how far it stands back, its beat and flicker (8 phases), is the tint
+  of the draw (`ColorModulator`), so aiming about builds nothing. What runs along it (comets, dots, strands, rings, signs) is written anew each frame,
+  straight into memory: the game's `BufferBuilder` with Iris on it took more than half of the time before. Only what is on the screen is written, with
+  fewer corners the smaller it is.
+- Only vanilla's `position_color` and `position_tex_color` shaders: Iris replaces those, and leaves out a mod's own unless the player allows it.
+- Under Complementary every pixel of a glow runs the whole pack's lighting. Light is cut off where it is less than 1/512 (`WirePen#reach`).
+- A strand (`WireLines.Strand`) is kept from one `Links` packet to the next while its way is the same: curves are only worked out for new ones.
+- 10 seconds after the tool was put away the graphics card is cleared.
+- `WirePen`: draws them in five layers (seen through blocks, dark edges, light, tokens, pictures). Two styles, `classic` and `glow`. **State never
   uses the colour of a kind**: moving = bright, strands and comets; waiting = thin, hollow tokens; stuck = flickers, white `!` at the end with the problem, never
   faded; crafting = turning ring; off, paused, not loaded = dashes. From 40 links on the healthy ones step back and lose the small things.
 - **Soft edges need a texture.** Complementary passes the vertex colour flat, so corners of different alpha show as saw teeth. Light is dimmed in its
@@ -202,7 +213,9 @@ second time, and a wire with nothing to do waits longer each time. `WireLevelsCh
   mouse: held, moved, scrolled, let go. Five furnaces in one pull, one within a tick, each menu, Undo, Collect far away, a lever and a lamp, the items in
   hand. Leaves frames `clip1-*` (the pull) and `clip2-*` (the menu of a link): `tools/wires/clip.py` makes GIFs of them.
 - `runWireLinesShot` (on rig, same folder `run-wires-world/`): how links look. The links are made up (`WireLines#devShow`): every kind and state in both styles,
-  each extra alone, the Lines menu with real clicks, 160 links with frame times (`INFO` lines in the report), night. `clip3-*` Glow, `clip4-*` a new link.
+  each extra alone, the Lines menu with real clicks, 160 links, night. Then what 40, 160, 500 and 1000 links cost (`WireLinesCost`, `INFO` lines): the settings take
+  turns in short pieces, so load on rig hits all alike; compare medians, and only with the "without the tool" row of the same run. `-PwireCost` runs only this
+  part, `-PwireLinks=160` only that many, `-PwireProfile` adds where time and garbage come from. `clip3-*` Glow, `clip4-*` a new link.
 - `runWiresShot` (on rig, `run-wires-gui/`): the chart with real clicks, the settings, links, frames in the world. It also starts a
   second client (`WiresGuest`, folder `run-wires-gui/guest`) that joins as a real second player, is invited, wires, and is taken off.
 

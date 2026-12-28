@@ -3,6 +3,11 @@
 ## 1.176.1
 
 - Item Magnet and Magnetar: what was called Destroy is now called Void, and the Experience switch is Void overflow.
+- Links in the world cost far less FPS while you hold the Wire Tool, in both styles, with and without shaders. A network with
+  a thousand links takes less from each frame now than one with 160 did. They look the same as before.
+- Aiming at links, the labels on blocks and the line above the action bar are cheaper too, and changing one link in a big network no longer works
+  out all the others again.
+- The server sends what links are at half as often, with the same information. Without the Wire Tool in hand nothing is sent or drawn.
 
 ## 1.176.0
 

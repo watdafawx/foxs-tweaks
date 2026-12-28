@@ -775,6 +775,10 @@ neoForge {
             client()
             gameDirectory = file('run-wires-world')
             systemProperty 'foxstweaks.wireLinesShot', 'true'
+            // -PwireCost: only what they cost, not the pictures. -PwireProfile: and where the time goes.
+            if (project.hasProperty('wireCost')) systemProperty 'foxstweaks.wireLinesCost', 'true'
+            if (project.hasProperty('wireLinks')) systemProperty 'foxstweaks.wireLinks', project.property('wireLinks')
+            if (project.hasProperty('wireProfile')) systemProperty 'foxstweaks.wireLinesProfile', 'true'
         }
 
         // Dev-only check and screenshots of the Wire Tool with AE2 and of wires that craft (client/dev/WiresMeShot), on rig.

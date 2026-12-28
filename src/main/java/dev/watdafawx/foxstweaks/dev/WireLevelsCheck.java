@@ -33,6 +33,7 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket.Action;
 import net.minecraft.resources.ResourceLocation;
@@ -62,6 +63,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.items.IItemHandler;
+import net.neoforged.neoforge.network.connection.ConnectionType;
 
 /**
  * The part of {@link WiresCheck} about chemicals, Source and levels: real tanks and jars, ME storage for both, what each level moves,
@@ -1160,8 +1162,65 @@ public final class WireLevelsCheck {
             check("392 busy ones fit into a tick", cost[2] - cost[0] < 30_000_000, cost[2] - cost[0]);
             check("and lose or double nothing", items == 98 * 27 * 64, items + " of " + 98 * 27 * 64);
 
+            // ---- a player who looks at a thousand
+            fresh();
+            anna = new ScriptedPlayer(server, "Anna");
+            anna.player.setNoGravity(true);
+            anna.player.setPos(8, 232, 8);
+            store.use(anna.player, net);
+            boxes.clear();
+
+            for (var i = 0; i < 196; i++)
+                boxes.add(node(new BlockPos(1 + i % 14, 221, 1 + i / 14), false));
+
+            for (var i = 0; i < 1000; i++)
+                wire(boxes.get(i % 196), boxes.get((i + 1 + i / 196) % 196), Kind.ITEM, Tier.BASIC);
+
+            anna.player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+            took.clear();
+        });
+
+        for (var i = 0; i < 6; i++) {
+            var tool = i % 2 == 1;
+            step(20, () -> anna.player.setItemInHand(InteractionHand.MAIN_HAND, tool ? new ItemStack(WireNodes.WIRE_TOOL_ITEM.get()) : ItemStack.EMPTY));
+            step(100, () -> {
+                took.clear();
+                anna.stay();
+                anna.forget();
+            });
+            step(1, () -> {
+                // Not the median here: the work is not the same in every tick.
+                took.sort(null);
+                seen[tool ? 1 : 0] += took.stream().limit(took.size() * 9L / 10).mapToLong(t -> t).sum() / (took.size() * 9L / 10) / 3;
+                anna.stay();
+                var states = anna.take(WireView.States.class);
+
+                for (var packet : states)
+                    seen[2] += bytes(packet);
+
+                seen[3] += states.size();
+
+                if (!tool)
+                    check("without the tool nothing of a thousand wires is sent", states.isEmpty(), states.size());
+            });
+        }
+
+        step(1, () -> {
+            anna.leave();
+            report.add(String.format("note: 1000 wires, ms per tick: nobody looks %.3f, one player with the Wire Tool %.3f; in 15 seconds %d packets of %d bytes on average", seen[0] / 1e6, seen[1] / 1e6, seen[3],
+                    seen[2] / Math.max(1, seen[3])));
+            check("looking at a thousand wires costs the server next to nothing", seen[1] - seen[0] < 500_000, seen[1] - seen[0]);
+
             for (var i = 0; i < 196; i++)
                 level.setBlockAndUpdate(new BlockPos(1 + i % 14, 221, 1 + i / 14), Blocks.AIR.defaultBlockState());
         });
+    }
+
+    private final long[] seen = new long[4];
+
+    private int bytes(WireView.States packet) {
+        var buffer = new RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(), level.registryAccess(), ConnectionType.NEOFORGE);
+        WireView.States.CODEC.encode(buffer, packet);
+        return buffer.readableBytes();
     }
 }
