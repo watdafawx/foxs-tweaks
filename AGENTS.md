@@ -53,7 +53,7 @@ keep feature detail out of this file.
 | Bookshelf of the Raven (one adjustable Apothic bookshelf with its effects) | `raven/`, `client/raven/`, `client/dev/RavenShelf*`, `tools/raven-shelf/` | [raven-shelf.md](docs/agents/raven-shelf.md) |
 | Effects (status effects as a ring and countdowns, on the HUD and beside inventories) | `client/effects/`, `client/FoxConfigSection`, `client/compat/Effects*`, `client/compat/FtbMinimapArea`, `client/dev/EffectsCheck*` | [effects.md](docs/agents/effects.md) |
 | Checks without a window (server behaviour on FOX), how to move one | `dev/{ServerSteps,ScriptedPlayer,CheckReport}`, `headlessChecks` in `build.gradle` | [headless-checks.md](docs/agents/headless-checks.md) |
-| Live reload: changed screen code swapped into an open client | `tools/live*`, `client/dev/LiveReload` | [live-reload.md](docs/agents/live-reload.md) |
+| Live reload and mocks: any screen, a new design included, in an open client on rig that shows every save | `tools/live*`, `client/dev/Live*`, `client/dev/ExampleMock` | [live-reload.md](docs/agents/live-reload.md) |
 
 Features not in the table (overworld copy, IPN sidebar, settings screen, stale mixin guard, Bedrock Ores fix) are
 fully described in this file.

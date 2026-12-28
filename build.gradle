@@ -190,12 +190,13 @@ neoForge {
             gameDirectory = file('run-magnet')
             systemProperty 'foxstweaks.magnetUi', 'show'
         }
-        // No check: stays open on a screen while tools/live.ps1 swaps changed code into it (docs/agents/live-reload.md).
-        magnetLive {
+        // No check: stays open on a screen while tools/live.ps1 swaps changed code into it (docs/agents/live-reload.md). Any run-* folder
+        // will do: its mods decide which screens can open.
+        live {
             client()
-            gameDirectory = file('run-magnet')
-            systemProperty 'foxstweaks.magnetUi', "live-${findProperty('screen') ?: 'magnet'}"
-            jvmArguments.addAll('-XX:+AllowEnhancedClassRedefinition', '-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=127.0.0.1:5005')
+            gameDirectory = file(findProperty('liveDir') ?: 'run-magnet')
+            systemProperty 'foxstweaks.live', "${findProperty('livePort') ?: 5006}"
+            jvmArguments.addAll('-XX:+AllowEnhancedClassRedefinition', '-XX:TieredStopAtLevel=1', "-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=127.0.0.1:${findProperty('liveDebug') ?: 5005}")
         }
 
         // Dev-only check of the Effects ring, cards and inventory panel (client/dev/EffectsCheck). The same check in four
@@ -1288,7 +1289,7 @@ jar {
 }
 
 // tools/live.ps1: only the JetBrains Runtime can swap in classes with new methods and lambdas.
-tasks.matching { it.name == 'runMagnetLive' }.configureEach {
+tasks.matching { it.name == 'runLive' }.configureEach {
     javaLauncher = javaToolchains.launcherFor {
         languageVersion = JavaLanguageVersion.of(21)
         vendor = JvmVendorSpec.matching('JetBrains')

@@ -457,6 +457,10 @@ public class FoxsTweaks {
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && System.getProperty("foxstweaks.magnetUi") != null)
             dev.watdafawx.foxstweaks.client.dev.MagnetUi.install();
 
+        // Dev-only: stays open on a screen while tools/live.ps1 swaps changed code into it.
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && System.getProperty("foxstweaks.live") != null)
+            dev.watdafawx.foxstweaks.client.dev.LiveReload.install();
+
         // Dev-only end-to-end check of the Tick Monitor; `build.bat runTickMonitorCheck`.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.tickMonitorCheck"))
             dev.watdafawx.foxstweaks.client.dev.TickMonitorCheck.install();

@@ -2,9 +2,6 @@ package dev.watdafawx.foxstweaks.client.dev;
 
 import static dev.watdafawx.foxstweaks.dev.MagnetWorld.*;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -39,19 +36,11 @@ import net.minecraft.client.gui.screens.AccessibilityOnboardingScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.Difficulty;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.level.GameRules;
-import net.minecraft.world.level.GameType;
-import net.minecraft.world.level.LevelSettings;
-import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.levelgen.WorldOptions;
-import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.common.NeoForge;
 
@@ -63,7 +52,7 @@ import net.neoforged.neoforge.common.NeoForge;
  */
 public final class MagnetUi {
     private static final Logger LOG = LogUtils.getLogger();
-    /** The part of this window's run: magnet, magnetar, show or live-* (build.gradle). */
+    /** The part of this window's run: magnet, magnetar or show (build.gradle). */
     private static final String PART = System.getProperty("foxstweaks.magnetUi", "");
 
     private record Step(int ticks, Consumer<Minecraft> action) {
@@ -89,12 +78,6 @@ public final class MagnetUi {
     public static void install() {
         onServer(1, MagnetWorld::begin);
 
-        if (PART.startsWith("live-")) {
-            live(PART.equals("live-magnetar"));
-            NeoForge.EVENT_BUS.addListener(MagnetUi::onTick);
-            return;
-        }
-
         if (PART.equals("show")) {
             MagnetShow.steps();
         } else {
@@ -110,31 +93,8 @@ public final class MagnetUi {
         NeoForge.EVENT_BUS.addListener(MagnetUi::onTick);
     }
 
-    /** For tools/live.ps1: one of the two screens with something in it, and there it stays. */
-    private static void live(boolean magnetar) {
-        onServer(20, MagnetUi::furnish);
-        onServer(5, p -> {
-            var filters = List.of(of(Action.VOID, 64, "#c:cobblestones"), of(Action.TAKE, 32, "minecraft:torch", "minecraft:diamond"), of(Action.AE2, 0, "@ae2").paused(true));
-            set(p, s -> s.withFilters(FilterList.MAGNET.withFilters(filters)));
-            collector(p).setFilters(FilterList.MAGNETAR.withFilters(filters));
-            if (magnetar)
-                p.teleportTo(p.serverLevel(), bin.getX() + 0.5, bin.getY() + 1, bin.getZ() + 4.5, 180, 25);
-        });
-        Consumer<ServerPlayer> open = p -> {
-            if (magnetar)
-                MagnetNetwork.openMagnetBlocker(p, bin.above());
-            else
-                MagnetNetwork.sendState(p, true, false);
-        };
-        onServer(20, open);
-        step(20, mc -> LiveReload.install(() -> {
-            var server = mc.getSingleplayerServer();
-            server.execute(() -> open.accept(server.getPlayerList().getPlayers().getFirst()));
-        }));
-    }
-
     /** Things to carry, a chest with a Magnetar on it, and zones. */
-    private static void furnish(ServerPlayer p) {
+    static void furnish(ServerPlayer p) {
         var bag = p.getInventory();
         var items = List.of(Items.DIAMOND_PICKAXE, Items.COBBLESTONE, Items.TORCH, Items.CHEST, Items.IRON_INGOT, Items.BREAD);
         for (int i = 0; i < 24; i++)
@@ -618,7 +578,7 @@ public final class MagnetUi {
         if (!worldRequested && mc.getOverlay() == null
                 && (mc.screen instanceof TitleScreen || mc.screen instanceof AccessibilityOnboardingScreen)) {
             worldRequested = true;
-            createWorld(mc);
+            DevWorld.create(mc, "foxstweaks-magnet-check");
         }
 
         if (mc.player == null || mc.getSingleplayerServer() == null || index >= STEPS.size() || mc.getOverlay() != null || --wait > 0)
@@ -636,23 +596,6 @@ public final class MagnetUi {
 
         if (index < STEPS.size())
             wait = STEPS.get(index).ticks();
-    }
-
-    static void createWorld(Minecraft mc) {
-        var world = "foxstweaks-magnet-check";
-        Path dir = mc.gameDirectory.toPath().resolve("saves").resolve(world);
-        if (Files.exists(dir)) {
-            try (var walk = Files.walk(dir)) {
-                walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
-            } catch (IOException ignored) {
-            }
-        }
-        var rules = new GameRules();
-        rules.getRule(GameRules.RULE_DOMOBSPAWNING).set(false, null);
-        var settings = new LevelSettings(world, GameType.CREATIVE, false, Difficulty.PEACEFUL, true, rules, WorldDataConfiguration.DEFAULT);
-        mc.createWorldOpenFlows().createFreshLevel(world, settings, new WorldOptions(0L, false, false),
-                access -> access.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.FLAT).value().createWorldDimensions(),
-                new TitleScreen());
     }
 
     static MagnetBlocker serverArea(Minecraft mc) {

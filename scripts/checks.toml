@@ -41,7 +41,7 @@ files = ["client/datawb/Recipe*", "client/datawb/ItemPicker*", "client/datawb/St
 # --- world blocks and items
 # The screens (on rig): only what is drawn and clicked. What a filter or a Magnetar does is in the two headless checks below.
 [magnetUiCheck]
-files = ["client/MagnetScreen.java", "client/MagnetHud.java", "client/MagnetHudScreen.java", "client/MagnetClient.java", "client/MagnetBlockerPicker.java", "client/ZoneAdjuster.java", "client/Tips.java", "client/dev/MagnetUi.java", "client/MagnetWindow.java", "client/FilterPanel.java", "client/TextButton.java", "client/ItemButton.java", "client/Stepper.java", "client/GhostFilters.java"]
+files = ["client/MagnetScreen.java", "client/MagnetHud.java", "client/MagnetHudScreen.java", "client/MagnetClient.java", "client/MagnetBlockerPicker.java", "client/ZoneAdjuster.java", "client/Tips.java", "client/dev/DevWorld.java", "client/dev/MagnetUi.java", "client/MagnetWindow.java", "client/FilterPanel.java", "client/TextButton.java", "client/ItemButton.java", "client/Stepper.java", "client/GhostFilters.java"]
 [magnetarUiCheck]
 files = ["client/MagnetarScreen.java", "client/OutputsPanel.java", "client/AreaEditor.java", "client/MagnetHeadRenderer.java", "magnet/MagnetHeadBlockEntity.java", "client/dev/MagnetUi.java", "client/MagnetWindow.java", "client/FilterPanel.java", "client/TextButton.java", "client/ItemButton.java", "client/Stepper.java"]
 [magnetarUiCheck.lines]
@@ -54,8 +54,8 @@ files = ["magnet/**", "mixin/OtherMagnetsMixin.java", "dev/MagnetWorld.java", "d
 [magnetCheck.lines]
 "FoxsTweaks.java" = "[mM]agnet"
 [magnetRulesCheck]
-# MagnetShow (a demo) and LiveReload (tools/live.ps1) are no checks: this is the cheapest run that at least compiles them.
-files = ["magnet/FilterList.java", "magnet/MagnetFilter.java", "magnet/Rule.java", "magnet/OldFilters.java", "magnet/Outputs.java", "magnet/MagnetSettings.java", "magnet/MagnetHandler.java", "magnet/MagnetNetwork.java", "magnet/MagnetAe2.java", "magnet/CollectorXp.java", "magnet/LevelPoints.java", "magnet/ItemCollectorBlockEntity.java", "dev/MagnetWorld.java", "dev/ServerSteps.java", "client/dev/MagnetShow.java", "client/dev/LiveReload.java"]
+# MagnetShow (a demo) and what tools/live.ps1 opens are no checks: this is the cheapest run that at least compiles them.
+files = ["magnet/FilterList.java", "magnet/MagnetFilter.java", "magnet/Rule.java", "magnet/OldFilters.java", "magnet/Outputs.java", "magnet/MagnetSettings.java", "magnet/MagnetHandler.java", "magnet/MagnetNetwork.java", "magnet/MagnetAe2.java", "magnet/CollectorXp.java", "magnet/LevelPoints.java", "magnet/ItemCollectorBlockEntity.java", "dev/MagnetWorld.java", "dev/ServerSteps.java", "client/dev/MagnetShow.java", "client/dev/LiveReload.java", "client/dev/LiveScreens.java", "client/dev/ExampleMock.java", "client/dev/MagnetLive.java"]
 # What the Quantum Crafter orders, headless, half a minute; beside other AE2 addons; and that it stands aside for AdvancedAE Addon.
 [quantumCrafterCheck]
 files = ["quantum/**", "mixin/QuantumCrafterMixin.java", "dev/QuantumCrafterCheck.java", "dev/MeWorkshop.java", "dev/ServerSteps.java", "dev/CheckReport.java"]
