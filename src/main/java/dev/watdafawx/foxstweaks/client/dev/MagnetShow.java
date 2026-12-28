@@ -111,6 +111,20 @@ final class MagnetShow {
         press(mc -> at(mc, key), 0, ms);
     }
 
+    /** A button whose label ends with what is chosen, clicked until that is so. */
+    private static void turn(String key, String choice, int times, int ms) {
+        Place place = mc -> {
+            String start = I18n.get("foxstweaks." + key, "");
+            for (var c : mc.screen.children())
+                if (c instanceof AbstractWidget w && w.getMessage().getString().startsWith(start))
+                    return new double[] {w.getX() + w.getWidth() / 2.0, w.getY() + w.getHeight() / 2.0};
+            throw new IllegalStateException("no " + start);
+        };
+        for (int i = 0; i < times; i++)
+            press(place, 0, i == times - 1 ? ms : 700);
+        step(1, mc -> at(mc, key, I18n.get("foxstweaks." + choice)));
+    }
+
     /** With the button held from one place to another. */
     private static void drag(Place from, Place to, int ms) {
         go(from);
@@ -250,7 +264,7 @@ final class MagnetShow {
         MagnetCheck.onServer(1, p -> p.getInventory().setItem(1, new ItemStack(Items.COBBLESTONE, 30)));
 
         open(-1);
-        say("Six slots. Each slot is one filter: some items, and what happens to them.");
+        say("Nine slots. Each slot is one filter: some items, and what happens to them.");
         hold(2800);
         say("Click a slot to open it.");
         press(mc -> panel(mc).devFilter(0), 0, 1300);
@@ -288,7 +302,7 @@ final class MagnetShow {
         hold(1300);
         press(mc -> {
             double[] at = at(mc, "filter.add_hint");
-            return new double[] {at[0] + 78, at[1]};
+            return new double[] {at[0] + 54, at[1]};
         }, 0, 1500);
         say("A right click takes an entry out again.");
         press(mc -> panel(mc).devEntry(1), 1, 1300);
@@ -315,10 +329,10 @@ final class MagnetShow {
         }, 10, 2000);
 
         open(-1);
-        say("Rest: what happens to everything that is in no filter.");
-        press("filter.rest", 2000);
-        say("Set it to Leave, and only your filters are picked up.");
-        press("filter.do.leave", 1600);
+        say("Others: what happens to everything that is in no filter.");
+        hold(2000);
+        say("Click it to Leave, and only your filters are picked up.");
+        turn("filter.rest", "filter.do.leave", 2, 1600);
         watch(p -> {
             drop(p, Items.DIRT, 16, -2, 5);
             drop(p, Items.IRON_INGOT, 8, 0, 6);
@@ -335,10 +349,10 @@ final class MagnetShow {
                     p.getInventory().setItem(i, new ItemStack(i % 3 == 0 ? Items.STONE_BRICKS : i % 3 == 1 ? Items.OAK_LOG : Items.GLASS, 64));
         });
         open(-1);
-        say("Full: what happens when your inventory has no room.");
-        press("filter.full", 2000);
+        say("No room: what happens when your inventory is full.");
+        hold(2000);
         say("Leave it on the ground, or send it to AE2...");
-        press("filter.do.ae2", 1500);
+        turn("filter.full", "filter.do.ae2", 1, 1500);
         watch(p -> {
             drop(p, Items.ENDER_PEARL, 5, -2, 5);
             drop(p, Items.EMERALD, 9, 2, 6);
@@ -346,12 +360,8 @@ final class MagnetShow {
         say("...so nothing is lost.");
         terminal(2400);
         open(-1);
-        step(2, mc -> {
-            double[] at = at(mc, "filter.full");
-            FoxKit.POPOVERS.click(mc.screen, at[0], at[1]);
-        });
-        say("Or void it. With the tick on, named and enchanted items are spared.");
-        press("filter.do.void", 2600);
+        say("Or void it. With the sword lit, named and enchanted items are spared.");
+        turn("filter.full", "filter.do.void", 1, 2600);
         watch(p -> {
             drop(p, Items.DIRT, 16, -2, 5);
             drop(p, Items.GRAVEL, 16, 0, 6);

@@ -195,10 +195,9 @@ public final class TagBusEmiPlugin implements EmiPlugin {
                 if (panel == null || ingredient.getEmiStacks().isEmpty())
                     return false;
 
-                int[] a = panel.dropArea();
                 ItemStack stack = ingredient.getEmiStacks().get(0).getItemStack();
 
-                if (stack.isEmpty() || !new Bounds(a[0], a[1], a[2], a[3]).contains(x, y))
+                if (stack.isEmpty() || panel.dropAreas().stream().noneMatch(a -> new Bounds(a[0], a[1], a[2], a[3]).contains(x, y)))
                     return false;
 
                 panel.drop(stack);
@@ -212,9 +211,10 @@ public final class TagBusEmiPlugin implements EmiPlugin {
                 if (panel == null)
                     return;
 
-                int[] a = panel.dropArea();
-                boolean over = new Bounds(a[0], a[1], a[2], a[3]).contains(mouseX, mouseY);
-                g.fill(a[0], a[1], a[0] + a[2], a[1] + a[3], over ? 0x5040A0FF : 0x2840A0FF);
+                for (int[] a : panel.dropAreas()) {
+                    boolean over = new Bounds(a[0], a[1], a[2], a[3]).contains(mouseX, mouseY);
+                    g.fill(a[0], a[1], a[0] + a[2], a[1] + a[3], over ? 0x5040A0FF : 0x2840A0FF);
+                }
             }
         });
     }

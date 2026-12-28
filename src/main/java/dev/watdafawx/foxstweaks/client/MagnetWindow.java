@@ -2,46 +2,48 @@ package dev.watdafawx.foxstweaks.client;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Consumer;
-import java.util.function.Supplier;
+import java.util.function.BooleanSupplier;
 
 import org.jetbrains.annotations.Nullable;
 
 import dev.watdafawx.foxstweaks.client.kit.FoxKit;
+import dev.watdafawx.foxstweaks.magnet.MagnetNetwork;
 import io.github.watdafawx.foxui.GuiKitTheme;
-import io.github.watdafawx.foxui.KitCheckbox;
 import io.github.watdafawx.foxui.KitDisplayMenu;
 import io.github.watdafawx.foxui.KitEditBox;
-import io.github.watdafawx.foxui.KitIconButton;
-import io.github.watdafawx.foxui.KitRail;
-import io.github.watdafawx.foxui.KitRailButton;
 import io.github.watdafawx.foxui.KitScaled;
-import io.github.watdafawx.foxui.KitSprites;
 import io.github.watdafawx.foxui.KitWindowDrag;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 /**
- * The window of the magnet and of the Magnetar: as wide as the inventory screen, a title with the look menu and the on/off
- * button, and a rail of pages at its right side. The first page is the {@link FilterPanel}, where a slot opens a taller page
- * with buttons of its own in the title line. Every page starts at the same height, so the rail stays put.
+ * The window of the magnet and of the Magnetar: as wide as the inventory screen and all on one page. Its title line has a dot
+ * for the AE2 link, the look menu, the on/off button and one that opens the device's own panel at the right. A filter opens
+ * in a panel at the left ({@link FilterPanel}). Where the screen is too narrow for both, one takes the other's place.
  */
 public abstract class MagnetWindow extends Screen implements KitScaled, GhostFilters, FilterPanel.Host {
-    static final int W = 176, MARGIN = 7, BODY = 23, WIDTH = FilterPanel.WIDTH;
-    private static final int RAIL = 24, TOTAL = W + RAIL + 1;
+    static final int W = 176, MARGIN = 7, WIDTH = FilterPanel.WIDTH;
+    /** The panel at the right, and the room its content has. */
+    static final int SIDE_W = 108, SIDE_INNER = SIDE_W - 2 * MARGIN;
+    /** From here on both panels fit. */
+    static final int BOTH = 430;
+    private static final int LEFT = FilterPanel.PANEL_W + FilterPanel.GAP, RIGHT = SIDE_W + FilterPanel.GAP;
+    /** Of {@link MagnetNetwork}'s AE2 states. */
+    private static final int[] LINK = {0, 0xFF8C8F9B, 0xFFF0B63C, 0xFF5FD66A};
 
     final FilterPanel panel = new FilterPanel(this, this::theme, this::rebuildWidgets, this);
     GuiKitTheme theme = FoxKit.PREFS.loadTheme();
-    int left, top, h;
-    private KitRail rail;
+    int left, top;
+    /** Whether the panel at the right is open. */
+    boolean side;
     /** Null for a window that stays where it is. */
     private final @Nullable KitWindowDrag move;
 
@@ -54,21 +56,32 @@ public abstract class MagnetWindow extends Screen implements KitScaled, GhostFil
         return theme;
     }
 
-    /** Whether the page with the filters is open. */
-    abstract boolean filtering();
-
-    /** The world is watched on this page, so it is neither dimmed nor blurred. */
+    /** The world is watched, so it is neither dimmed nor blurred. */
     abstract boolean watching();
 
-    /** Height of the open page under the title, unless it is the filters. */
-    abstract int page();
+    abstract int height();
 
-    /** Adds the open page's widgets at that place, unless it is the filters. */
-    abstract void initPage(int x, int y);
+    /** Height of the panel at the right. */
+    abstract int sideHeight();
 
-    abstract void initTabs();
+    /** Adds what is above the filters. */
+    abstract void initWindow(int x, int y);
 
-    abstract Component heading();
+    /** Adds the panel's widgets; x is its content's left edge, y the window's top. */
+    abstract void initSide(int x, int y);
+
+    abstract void drawWindow(GuiGraphics g, int x, int y);
+
+    abstract void drawSide(GuiGraphics g, int x, int y);
+
+    /** In front of the widgets; the mouse is nowhere while a popover is open. */
+    void overWindow(GuiGraphics g, int x, int y, int mouseX, int mouseY) {
+    }
+
+    /** What opens the panel at the right: its picture and its language key, explained by the same with {@code .tip}. */
+    abstract ItemStack sideIcon();
+
+    abstract String sideKey();
 
     abstract boolean on();
 
@@ -76,97 +89,95 @@ public abstract class MagnetWindow extends Screen implements KitScaled, GhostFil
 
     abstract Component powerTip();
 
+    /** What the title says when pointed at. */
+    abstract List<Component> about();
+
+    /** Something is wrong that the title should show. */
+    boolean trouble() {
+        return false;
+    }
+
+    Component heading() {
+        return title;
+    }
+
     @Override
     protected void init() {
         theme = FoxKit.PREFS.loadTheme();
         // Laid out anew, also without the screen event that does this.
         FoxKit.POPOVERS.forget(this);
 
-        h = filtering() ? panel.height() : BODY + page() + MARGIN;
-        left = (width - TOTAL) / 2;
-        top = place(height, h);
-        if (move != null) {
-            left = move.x(left, TOTAL, width);
-            top = move.y(top, h, height);
-        }
+        if (side && panel.isOpen() && width < BOTH)
+            side = false;
 
-        rail = new KitRail(this::theme, KitRail.Orientation.VERTICAL, left + W + 1, top + BODY - 2, RAIL, KitRail.Edge.LEFT);
-        initTabs();
+        int home = (width - W) / 2;
+        left = move == null ? home : move.x(home, W, width);
+        top = move == null ? homeY() : move.y(homeY(), height(), height);
+        // Moved over as far as an open panel needs.
+        int least = panel.isOpen() ? LEFT : 0;
+        left = Mth.clamp(left, least, Math.max(least, width - W - (side ? RIGHT : 0)));
 
-        if (filtering() && panel.inSlot()) {
-            panel.place(left + MARGIN, top);
-            return;
-        }
-
-        var power = addRenderableWidget(new ItemButton(this::theme, left + W - MARGIN - 16, top + 3, 16, ItemButton.mono("power"),
-                Component.translatable("foxstweaks.magnet.power"), () -> {
-                    power();
-                    rebuildWidgets();
-                }));
-        power.explain(this::powerTip).toggles(this::on).setHeight(16);
-        power.active = editable();
         addRenderableWidget(new KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, this::theme, mode -> {
             FoxKit.PREFS.saveThemeMode(mode);
             rebuildWidgets();
-        }, scaleBinding()).trigger(left + W - MARGIN - 34, top + 3));
+        }, scaleBinding()).trigger(left + 117, top + 3));
 
-        if (filtering())
-            panel.place(left + MARGIN, top);
-        else
-            initPage(left + MARGIN, top + BODY);
+        var power = addRenderableWidget(new ItemButton(this::theme, left + 135, top + 3, 16, ItemButton.mono("power"),
+                Component.translatable("foxstweaks.magnet.power"), () -> {
+                    power();
+                    rebuildWidgets();
+                })).square(16);
+        power.explain(this::powerTip).toggles(this::on);
+        power.active = editable();
+
+        addRenderableWidget(new ItemButton(this::theme, left + 153, top + 3, ItemButton.item(sideIcon()), sideKey(), this::toggleSide))
+                .square(16).litWhile(() -> side);
+
+        initWindow(left + MARGIN, top);
+        panel.place(left + MARGIN, top);
+        if (side)
+            initSide(left + W + FilterPanel.GAP + MARGIN, top);
     }
 
-    boolean editable() {
+    private int homeY() {
+        return Math.max(0, (height - height()) / 2);
+    }
+
+    void toggleSide() {
+        side = !side;
+        if (side && width < BOTH)
+            panel.close();
+        rebuildWidgets();
+    }
+
+    @Override
+    public void opening() {
+        if (width < BOTH)
+            side = false;
+    }
+
+    @Override
+    public boolean editable() {
         return true;
     }
 
-    /** The top of a window that tall: where the tallest one starts, unless it would leave the screen at the bottom. */
-    static int place(int screenH, int windowH) {
-        return Math.max(0, Math.min((screenH - FilterPanel.HEIGHT) / 2, screenH - windowH - 2));
-    }
-
-    /** A page in the rail, named by a language key and explained by the same with {@code .tip}. */
-    KitRailButton tab(ItemStack icon, String key, boolean open, Runnable show) {
-        Component name = Component.translatable(key);
-        return addRenderableWidget(rail.add(KitRailButton.item(this::theme, 0, 0, 0, 0, icon, name,
-                Component.empty().append(name).append("\n").append(Component.translatable(key + ".tip").withStyle(net.minecraft.ChatFormatting.GRAY)),
-                b -> show.run()), 20).setSelected(open));
-    }
-
-    /** A setting: a tick box with a few words. */
-    KitCheckbox tick(int x, int y, int w, String key, boolean on, Consumer<Boolean> set) {
-        var box = addRenderableWidget(new KitCheckbox(this::theme, x, y, Component.translatable(key), on, set));
-        box.setWidth(Math.min(box.getWidth(), w));
-        box.setTooltip(Tooltip.create(Component.translatable(key + ".tip")));
-        return box;
+    /** A switch in the row of icons, {@code i} from the left: its picture says what, its tooltip the rest. */
+    ItemButton icon(int i, int y, ItemButton.Art art, String key, @Nullable BooleanSupplier on, Runnable press) {
+        var b = addRenderableWidget(new ItemButton(this::theme, left + MARGIN + Math.round(i * (WIDTH - 19) / 7F), y, art, key, press)).square(19);
+        if (on != null)
+            b.toggles(on);
+        b.active = editable();
+        return b;
     }
 
     TextButton button(int x, int y, int w, String key, Runnable press) {
-        return addRenderableWidget(new TextButton(this::theme, x, y, w, Component.translatable(key), press))
+        return addRenderableWidget(new TextButton(this::theme, x, y, w, Component.translatable(key), press)).tall(15).tight()
                 .tip(() -> Component.translatable(key + ".tip"));
-    }
-
-    /** The way back from a page that belongs to another. */
-    void back(Runnable go) {
-        addRenderableWidget(new KitIconButton(this::theme, left + MARGIN, top + 4, 15, KitSprites.Icon.ARROW_LEFT,
-                Component.translatable("foxstweaks.filter.done"), b -> {
-                    go.run();
-                    rebuildWidgets();
-                }));
     }
 
     static ItemStack aeIcon() {
         Item item = BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("ae2", "item_storage_cell_1k"));
         return new ItemStack(item == Items.AIR ? Items.ENDER_CHEST : item);
-    }
-
-    /** Room the open page's own buttons take at the start and the end of the title line. */
-    int titleInset() {
-        return panel.titleInset();
-    }
-
-    int titleEnd() {
-        return 0;
     }
 
     @Override
@@ -179,26 +190,26 @@ public abstract class MagnetWindow extends Screen implements KitScaled, GhostFil
         if (!watching())
             g.fill(0, 0, width, height, 0x68000000);
 
-        theme.drawPanel(g, left, top, W, h);
-        rail.render(g);
+        theme.drawPanel(g, left, top, W, height());
+        Component notice = panel.notice();
+        GuiKitTheme.drawClippedText(g, font, notice != null ? notice : heading(), left + 8, left + 115, top + 7,
+                notice != null || trouble() ? theme.error : theme.text, false);
+        if (notice == null && ae() != MagnetNetwork.NO_AE2) {
+            g.fill(dotX(), top + 8, dotX() + 5, top + 13, 0xFF101114);
+            g.fill(dotX() + 1, top + 9, dotX() + 4, top + 12, LINK[ae()]);
+        }
 
-        Component notice = filtering() ? panel.notice() : null;
-        Component line = notice != null ? notice : filtering() && panel.title() != null ? panel.title() : heading();
-        int end = filtering() ? panel.titleEnd() : 38 + titleEnd();
-        GuiKitTheme.drawClippedText(g, font, line, left + MARGIN + 1 + (filtering() ? panel.titleInset() : titleInset()),
-                left + W - MARGIN - end, top + 8, notice != null ? theme.error : theme.text, false);
+        drawWindow(g, left + MARGIN, top);
+        panel.drawSlots(g, height());
 
-        if (filtering())
-            panel.drawSlots(g);
-        else
-            drawPage(g, left + MARGIN, top + BODY);
+        if (side) {
+            theme.drawPanel(g, left + W + FilterPanel.GAP, top, SIDE_W, sideHeight());
+            drawSide(g, left + W + FilterPanel.GAP + MARGIN, top);
+        }
     }
 
-    void drawPage(GuiGraphics g, int x, int y) {
-    }
-
-    /** In front of the widgets; the mouse is nowhere while a popover is open. */
-    void overPage(GuiGraphics g, int x, int y, int mouseX, int mouseY) {
+    private int dotX() {
+        return left + 13 + font.width(heading());
     }
 
     @Override
@@ -208,10 +219,15 @@ public abstract class MagnetWindow extends Screen implements KitScaled, GhostFil
         if (FoxKit.POPOVERS.open(this) != null)
             mouseX = mouseY = -1;
 
-        if (filtering())
-            panel.render(g, font, mouseX, mouseY);
-        else
-            overPage(g, left + MARGIN, top + BODY, mouseX, mouseY);
+        panel.render(g, font, mouseX, mouseY, side && magnetar());
+        overWindow(g, left + MARGIN, top, mouseX, mouseY);
+
+        if (panel.notice() != null || mouseY < top + 4 || mouseY >= top + 17 || mouseX < left + 6)
+            return;
+        if (mouseX < dotX() - 3)
+            g.renderComponentTooltip(font, about(), mouseX, mouseY);
+        else if (mouseX < dotX() + 8 && ae() != MagnetNetwork.NO_AE2)
+            g.renderTooltip(font, font.split(network(), 170), mouseX, mouseY);
     }
 
     @Override
@@ -221,11 +237,11 @@ public abstract class MagnetWindow extends Screen implements KitScaled, GhostFil
 
         // A number being typed is taken once it is left.
         setFocused(null);
-        if (filtering() ? panel.clicked(mouseX, mouseY, button) : clickedPage(mouseX, mouseY, button))
+        if (panel.clicked(mouseX, mouseY, button))
             return true;
 
         // Anywhere else on the window moves it; a right click puts it back.
-        if (move == null || !move.press(mouseX, mouseY, button, left, top, W, h))
+        if (move == null || !move.press(mouseX, mouseY, button, left, top, W, height()))
             return false;
 
         if (button == 1)
@@ -233,30 +249,26 @@ public abstract class MagnetWindow extends Screen implements KitScaled, GhostFil
         return true;
     }
 
-    boolean clickedPage(double mouseX, double mouseY, int button) {
-        return false;
-    }
-
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
         if (move == null || !move.held())
             return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
 
-        if (move.drag(mouseX, mouseY, (width - TOTAL) / 2, place(height, h), TOTAL, h, width, height))
+        if (move.drag(mouseX, mouseY, (width - W) / 2, homeY(), W, height(), width, height))
             rebuildWidgets();
         return true;
     }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY) || filtering() && panel.scrolled(mouseX, mouseY, scrollY);
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY) || panel.scrolled(mouseX, mouseY, scrollY);
     }
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
         if (move != null)
             move.release();
-        return filtering() && panel.released(mouseX, mouseY) || super.mouseReleased(mouseX, mouseY, button);
+        return panel.released(mouseX, mouseY) || super.mouseReleased(mouseX, mouseY, button);
     }
 
     /** Keys other than the inventory's that close the window. */
@@ -266,11 +278,18 @@ public abstract class MagnetWindow extends Screen implements KitScaled, GhostFil
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        // An open popover has the first say about Escape.
-        if (FoxKit.POPOVERS.open(this) == null && filtering() && panel.keyPressed(keyCode))
-            return true;
+        // An open popover has the first say about Escape, then the panels.
+        boolean typing = getFocused() instanceof Stepper s && s.typing();
+        if (FoxKit.POPOVERS.open(this) == null) {
+            if (panel.keyPressed(keyCode))
+                return true;
+            if (keyCode == 256 && side && !typing) {
+                toggleSide();
+                return true;
+            }
+        }
 
-        if (keyCode != 256 && !(getFocused() instanceof KitEditBox) && !(getFocused() instanceof Stepper s && s.typing())
+        if (keyCode != 256 && !(getFocused() instanceof KitEditBox) && !typing
                 && (closes(keyCode, scanCode) || minecraft.options.keyInventory.matches(keyCode, scanCode))) {
             onClose();
             return true;
@@ -286,12 +305,13 @@ public abstract class MagnetWindow extends Screen implements KitScaled, GhostFil
 
     @Override
     public FilterPanel ghostPanel() {
-        return filtering() ? panel : null;
+        return panel;
     }
 
     @Override
     public int[] panelBounds() {
-        return new int[] {left, top, TOTAL, h};
+        int from = left - (panel.isOpen() ? LEFT : 0);
+        return new int[] {from, top, left + W + (side ? RIGHT : 0) - from, height()};
     }
 
     @Override
@@ -305,15 +325,34 @@ public abstract class MagnetWindow extends Screen implements KitScaled, GhostFil
         return panel;
     }
 
-    /** Words that do not fit their button, tick box or line, here and in the open popover. */
+    public void devSide(boolean open) {
+        if (side != open)
+            toggleSide();
+    }
+
+    public boolean devSideOpen() {
+        return side;
+    }
+
+    /** Each panel on show as x, y, width, height: the window, the filter's, the one at the right. */
+    public List<int[]> devPanels() {
+        List<int[]> all = new ArrayList<>(List.of(new int[] {left, top, W, height()}));
+        if (panel.isOpen())
+            all.add(new int[] {left - LEFT, top, FilterPanel.PANEL_W, height()});
+        if (side)
+            all.add(new int[] {left + W + FilterPanel.GAP, top, SIDE_W, sideHeight()});
+        return all;
+    }
+
+    /** Words that do not fit their button or line, here and in the open popover. */
     public List<String> devCut() {
         List<GuiEventListener> all = new ArrayList<>(children());
         var popover = FoxKit.POPOVERS.open(this);
         if (popover != null)
             all.addAll(popover.childWidgets());
-        List<String> cut = new ArrayList<>(filtering() ? panel.devCut() : List.of());
+        List<String> cut = new ArrayList<>(panel.devCut());
         for (var c : all)
-            if (c instanceof TextButton b && b.devCut() || c instanceof KitCheckbox k && font.width(k.getMessage()) + KitCheckbox.SIZE + 4 > k.getWidth())
+            if (c instanceof TextButton b && b.devCut() || c instanceof ItemButton i && i.devLabelCut())
                 cut.add(((net.minecraft.client.gui.components.AbstractWidget) c).getMessage().getString());
         return cut;
     }

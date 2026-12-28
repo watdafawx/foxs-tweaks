@@ -24,6 +24,7 @@ import dev.watdafawx.foxstweaks.magnet.MagnetHandler;
 import dev.watdafawx.foxstweaks.magnet.MagnetNetwork;
 import dev.watdafawx.foxstweaks.magnet.MagnetSettings;
 import dev.watdafawx.foxstweaks.magnet.OldFilters;
+import dev.watdafawx.foxstweaks.magnet.Outputs;
 import dev.watdafawx.foxstweaks.magnet.Rule;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -52,7 +53,7 @@ import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
- * The part of {@link MagnetCheck} about what the filters of 1.177.0 decide: order, pausing, Rest and Full, what voiding must
+ * The part of {@link MagnetCheck} about what the filters of 1.177.0 decide: order, pausing, Others and No room, what voiding must
  * never delete, that settings from before do the same as they did (against the old rules, written out again here), and moving
  * levels in and out of a Magnetar.
  */
@@ -85,6 +86,8 @@ final class MagnetRulesCheck {
             oldMagnets(p);
             oldMagnetars(p);
         });
+        MagnetCheck.onServer(1, MagnetRulesCheck::oldXp);
+        MagnetCheck.onServer(1, p -> outputs());
         magnetSteps();
         magnetarSteps();
         xpSteps();
@@ -166,6 +169,74 @@ final class MagnetRulesCheck {
         } catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
             check("old settings: the fixtures parse", false, e.toString());
         }
+    }
+
+    /** Where 1.176.0 sent the XP: every side, the block it is mounted on, the network, nowhere. */
+    private static void oldXp(ServerPlayer p) {
+        var ops = p.registryAccess().createSerializationContext(NbtOps.INSTANCE);
+        var liquid = Optional.of(ResourceLocation.parse("sophisticatedcore:xp_still"));
+        String fluid = "fluid:\"sophisticatedcore:xp_still\"";
+        Map<String, CollectorXp.Settings> old = new java.util.LinkedHashMap<>();
+        old.put("{}", CollectorXp.Settings.NONE);
+        old.put("{collects:1b,voids:0b}", new CollectorXp.Settings(true, false, Optional.empty(), Optional.empty()));
+        old.put("{collects:1b,voids:1b," + fluid + "}", new CollectorXp.Settings(true, true, liquid, Optional.of(Dest.MOUNTED)));
+        old.put("{collects:1b,voids:1b," + fluid + ",me:1b}", new CollectorXp.Settings(true, true, liquid, Optional.of(Dest.ME)));
+        old.put("{collects:1b,voids:1b," + fluid + ",side:\"west\",me:1b}", new CollectorXp.Settings(true, true, liquid, Optional.of(Dest.ME)));
+        for (Direction side : Direction.values())
+            old.put("{collects:0b,voids:1b," + fluid + ",side:\"" + side.getSerializedName() + "\"}",
+                    new CollectorXp.Settings(false, true, liquid, Optional.of(Dest.of(side))));
+
+        old.forEach((saved, expected) -> {
+            try {
+                var now = CollectorXp.Settings.CODEC.parse(ops, TagParser.parseTag(saved)).getOrThrow();
+                var again = CollectorXp.Settings.CODEC.parse(ops, CollectorXp.Settings.CODEC.encodeStart(ops, now).getOrThrow()).getOrThrow();
+                check("old settings: XP of " + saved, now.equals(expected) && again.equals(now), now + ", again " + again);
+            } catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
+                check("old settings: the XP fixture parses", false, e.toString());
+            }
+        });
+        var stays = CollectorXp.Settings.NONE.as(liquid);
+        var again = CollectorXp.Settings.CODEC.parse(ops, CollectorXp.Settings.CODEC.encodeStart(ops, stays).getOrThrow()).getOrThrow();
+        check("settings: XP with a fluid and no face stays without one", again.equals(stays), again.toString());
+    }
+
+    /** What clicks on the faces of the Outputs panel do. */
+    private static void outputs() {
+        MagnetFilter stone = of(Action.TAKE, 7, "minecraft:stone").to(Dest.MOUNTED), rest = TAKE.to(Dest.MOUNTED);
+        var fluid = ResourceLocation.parse("sophisticatedcore:xp_still");
+        var start = new Outputs(FilterList.MAGNETAR.withFilters(List.of(stone)).withRest(rest), CollectorXp.Settings.NONE, Direction.DOWN, true);
+
+        for (Dest face : Dest.values()) {
+            if (face == Dest.AUTO || face == Dest.MOUNTED)
+                continue;
+
+            var now = start;
+            List<String> seen = new ArrayList<>();
+            int turns = face == Dest.ME ? 4 : 5;
+            for (int i = 0; i < turns; i++) {
+                now = now.clicked(face, 0, start, fluid);
+                seen.add(now.on(face, 0, now.choices(face, 0, true)).toString());
+            }
+            check("outputs: clicks go through " + face + " and leave all as it was", now.equals(start) && seen.equals(face == Dest.ME
+                    ? List.of("[FILTER]", "[OTHERS]", "[FILTER, OTHERS]", "[]")
+                    : List.of("[FILTER]", "[OTHERS]", "[XP]", "[FILTER, OTHERS, XP]", "[]")), seen + " " + now);
+        }
+
+        var east = start.clicked(Dest.EAST, 0, start, fluid);
+        var west = east.clicked(Dest.WEST, 0, east, fluid);
+        check("outputs: a filter has one face, and keeps its number", east.filtersOn(Dest.EAST).equals(List.of(0)) && west.filtersOn(Dest.EAST).isEmpty()
+                && west.filtersOn(Dest.WEST).equals(List.of(0)) && west.filters().filters().getFirst().equals(stone.to(Dest.WEST)), west.toString());
+
+        var trash = new Outputs(start.filters().withFilters(List.of(of(Action.VOID, 0, "minecraft:stone"))).withRest(LEAVE), start.xp(), Direction.DOWN, true);
+        check("outputs: what is not stored anywhere has no face", trash.choices(Dest.EAST, 0, true).equals(List.of(Outputs.Kind.XP))
+                && trash.choices(Dest.EAST, 0, false).isEmpty() && trash.clicked(Dest.EAST, 0, trash, null).equals(trash), trash.toString());
+        var keeps = new Outputs(start.filters().withFilters(List.of(of(Action.VOID, 64, "minecraft:stone"))), start.xp(), Direction.DOWN, true);
+        check("outputs: a void filter that keeps some stays one", keeps.clicked(Dest.EAST, 0, keeps, fluid).filters().filters().getFirst()
+                .equals(of(Action.VOID, 64, "minecraft:stone").to(Dest.EAST)), keeps.toString());
+        var auto = new Outputs(FilterList.MAGNETAR, start.xp(), Direction.DOWN, true);
+        check("outputs: Others that choose by themselves are on AE2 while it is linked", auto.face(auto.filters().rest()) == Dest.ME
+                && new Outputs(FilterList.MAGNETAR, start.xp(), Direction.DOWN, false).face(auto.filters().rest()) == null, "elsewhere");
+        check("filters: there are nine slots", FilterList.SLOTS == 9, FilterList.SLOTS + "");
     }
 
     private static final int ROUNDS = 6000;
@@ -823,7 +894,7 @@ final class MagnetRulesCheck {
         // A tank beside it gets nothing while no fluid is picked.
         p.level().setBlockAndUpdate(chest.above().east(),
                 BuiltInRegistries.BLOCK.get(ResourceLocation.parse("pneumaticcraft:small_tank")).defaultBlockState());
-        star(p).setXp(CollectorXp.Settings.NONE.to(Optional.of(Direction.EAST), false));
+        star(p).setXp(CollectorXp.Settings.NONE.to(Optional.of(Dest.EAST)));
     }
 
     private static boolean emptied(ServerPlayer p, net.neoforged.neoforge.fluids.capability.IFluidHandler tank) {

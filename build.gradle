@@ -181,12 +181,18 @@ neoForge {
             systemProperty 'foxstweaks.magnetCheck', 'true'
             systemProperty 'foxstweaks.magnetPart', 'show'
         }
-        // Its screens only, none of what the magnet does: for work on the look.
+        // The screens only, none of what the magnet does: the magnet's own and the Magnetar's, which can run side by side.
         magnetUiCheck {
             client()
             gameDirectory = file('run-magnet')
             systemProperty 'foxstweaks.magnetCheck', 'true'
             systemProperty 'foxstweaks.magnetPart', 'gui'
+        }
+        magnetarUiCheck {
+            client()
+            gameDirectory = file('run-magnet')
+            systemProperty 'foxstweaks.magnetCheck', 'true'
+            systemProperty 'foxstweaks.magnetPart', 'star'
         }
 
         // Dev-only check of the Effects ring, cards and inventory panel (client/dev/EffectsCheck). The same check in four

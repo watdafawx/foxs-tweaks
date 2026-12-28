@@ -77,12 +77,10 @@ public final class TagBusJeiPlugin implements IModPlugin {
                 if (panel == null || !(ingredient.getIngredient() instanceof ItemStack))
                     return List.of();
 
-                int[] a = panel.dropArea();
-                Rect2i area = new Rect2i(a[0], a[1], a[2], a[3]);
-                return List.of(new Target<I>() {
+                return panel.dropAreas().stream().<Target<I>>map(a -> new Target<I>() {
                     @Override
                     public Rect2i getArea() {
-                        return area;
+                        return new Rect2i(a[0], a[1], a[2], a[3]);
                     }
 
                     @Override
@@ -90,7 +88,7 @@ public final class TagBusJeiPlugin implements IModPlugin {
                         if (dropped instanceof ItemStack s)
                             panel.drop(s);
                     }
-                });
+                }).toList();
             }
 
             @Override

@@ -8,8 +8,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.function.Consumer;
-import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
@@ -24,7 +22,6 @@ import dev.watdafawx.foxstweaks.magnet.MagnetFilter.Action;
 import dev.watdafawx.foxstweaks.magnet.MagnetFilter.Dest;
 import dev.watdafawx.foxstweaks.magnet.Rule;
 import io.github.watdafawx.foxui.GuiKitTheme;
-import io.github.watdafawx.foxui.KitCheckbox;
 import io.github.watdafawx.foxui.KitEditBox;
 import io.github.watdafawx.foxui.KitIconButton;
 import io.github.watdafawx.foxui.KitPopover;
@@ -49,32 +46,31 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 /**
- * The filters of the magnet and the Magnetar. The front page is one row of filter slots with a badge for what each does, and
- * Rest and Full. A slot opens into a page of its own: what the filter does, a grid of its entries (items, tags and mods,
- * mixed), a line for typing one, and the player's inventory, whose items go into the grid with a click. Nothing in the
- * inventory moves: a click only puts the item's name on the filter. A click on an entry opens a menu that turns it into a tag
- * or a mod of that item, sets its conditions or removes it.
+ * The filters of the magnet and the Magnetar, over two places. In the window: one row of filter slots with a badge for what
+ * each does, the buttons for everything else (Others) and for a full inventory (No room), and the player's inventory. In a
+ * panel to its left, the open filter: what it does, a grid of its entries (items, tags and mods, mixed) and a line for typing
+ * one. Nothing in the inventory moves: a click, a Shift-click or a drag only puts the item's name on a filter. A click on an
+ * entry opens a menu that turns it into a tag or a mod of that item, sets its conditions or removes it.
  *
  * <p>{@link #place} adds the widgets, {@link #drawSlots} what is behind them and {@link #render} what is in front.
  */
 public final class FilterPanel {
-    public static final int WIDTH = 162;
-    /** The whole window's height with a slot's page on it, which is the tallest there is, and with the row of slots. */
-    static final int HEIGHT = 231;
-    private static final int FRONT = 88;
-    /** Where the parts start in the window: the row, then those of a slot's page. */
-    private static final int SLOTS = 23, VERBS = 22, AMOUNT = 40, NOTE = 58, GRID = 74, TYPED = 130, INVENTORY = 149, HOTBAR = 57;
-    private static final int REST_X = 110, FULL_X = 137, WORD_W = 25, PAUSE_W = 38, CLEAR_W = 34;
-    private static final int COLUMNS = 9, ROWS = 3;
-    /** Picked in place of an entry: whose popover is open. */
-    private static final int REST = -1, FULL = -2;
-    private static final int POPOVER = 154, MENU = 126, MENU_TAGS = 5, LINE = 17;
+    /** The content of the window, and the whole panel beside it. */
+    public static final int WIDTH = 162, PANEL_W = 122;
+    /** Between the window and a panel. */
+    static final int GAP = 2;
+    private static final int COLUMNS = 6, ROWS = 6, INNER = COLUMNS * 18;
+    /** Where the parts start in the panel. */
+    private static final int VERBS = 20, AMOUNT = 38, GRID = 57, TYPED = 170;
+    /** Below the row of slots. */
+    private static final int BADGE = 19, CHOICES = 32, HOTBAR = 56;
+    private static final int MENU = 126, MENU_TAGS = 5, LINE = 17;
     /** Entries one filter takes from the screen; an older one may hold more. */
     private static final int MOST = 54;
     private static final int[] DURABILITY = {0, Rule.UNUSED, 10, 25, 50};
-    private static final int GREEN = 0xFF5FB84F, BLUE = 0xFF38B9D2, AMBER = 0xFFD9A43B, RED = 0xFFE0573A, GREY = 0xFF9C9EAA, INK = 0xFF101114;
+    static final int GREEN = 0xFF5FB84F, BLUE = 0xFF38B9D2, AMBER = 0xFFD9A43B, RED = 0xFFE0573A, GREY = 0xFF9C9EAA, INK = 0xFF101114;
 
-    /** The device behind the page. */
+    /** The device behind the filters. */
     interface Host {
         FilterList filters();
 
@@ -82,36 +78,26 @@ public final class FilterPanel {
 
         boolean magnetar();
 
+        /** Whether this player may change anything. */
+        boolean editable();
+
         /** One of {@link dev.watdafawx.foxstweaks.magnet.MagnetNetwork}'s AE2 states. */
         int ae();
 
         /** Whether the network can be reached, and what to do about it if not. */
         Component network();
 
-        /** Below the choice for a full inventory: a magnet's "follow", a Magnetar's "use the chest". */
-        boolean leftovers();
+        /** Where the row of slots and the inventory start in the window. */
+        int row();
 
-        void leftovers(boolean on);
+        int inventory();
 
-        /** A Magnetar only: what stands there, and the page to pick another place. */
-        default ItemButton.Art picture(Dest dest) {
-            return ItemButton.mono("box");
-        }
+        /** Before the panel opens: another one may have to make room. */
+        void opening();
 
+        /** A Magnetar only: what stands there. */
         default Component place(Dest dest) {
             return Component.empty();
-        }
-
-        /** The same in a word, for a small button. */
-        default Component shortPlace(Dest dest) {
-            return Component.empty();
-        }
-
-        default String letter(Dest dest) {
-            return "";
-        }
-
-        default void pickPlace(AbstractWidget anchor, Component title, Supplier<Dest> now, boolean auto, boolean network, Consumer<Dest> set) {
         }
     }
 
@@ -119,8 +105,9 @@ public final class FilterPanel {
     private final Supplier<GuiKitTheme> theme;
     private final Runnable rebuild;
     private final Host host;
-    private int x, y;
-    /** The six slots on show, and the filter whose page is open. */
+    /** The window's content and the panel's. */
+    private int x, y, px;
+    /** The slots on show, and the filter that is or was open. */
     private int page, picked;
     private boolean open;
     /** First row of entries in sight. */
@@ -129,8 +116,7 @@ public final class FilterPanel {
     /** What is written in it, kept while the page is laid out anew. */
     private String line = "";
     private @Nullable Stepper number;
-    private TextButton rest, full;
-    /** The open menu of an entry, or of Rest or Full, and which of them. */
+    /** The open menu of an entry, and of which. */
     private @Nullable KitPopover popover;
     private int popoverOf;
     private @Nullable Component notice;
@@ -167,9 +153,9 @@ public final class FilterPanel {
         return host.filters().filters();
     }
 
-    /** The one whose page is open. */
+    /** The one that is open. */
     private @Nullable MagnetFilter filter() {
-        return picked < list().size() ? list().get(picked) : null;
+        return open && picked < list().size() ? list().get(picked) : null;
     }
 
     private static boolean empty(@Nullable MagnetFilter filter) {
@@ -183,17 +169,21 @@ public final class FilterPanel {
         rebuild.run();
     }
 
-    private void changeRest(UnaryOperator<MagnetFilter> how) {
-        host.save(host.filters().withRest(how.apply(host.filters().rest())));
-        rest.refresh();
-    }
-
     private void commit() {
         if (number != null)
             number.commit();
     }
 
-    /** Back to the row, for when another tab is shown. */
+    boolean isOpen() {
+        return open;
+    }
+
+    /** The filter the Outputs panel is about: the open one, or the last that was. */
+    int selected() {
+        return picked;
+    }
+
+    /** Puts the panel away. */
     void close() {
         commit();
         open = false;
@@ -201,7 +191,7 @@ public final class FilterPanel {
         tidy();
     }
 
-    /** The window goes away, maybe only while JEI shows a recipe: a slot's page is still there afterwards. */
+    /** The window goes away, maybe only while JEI shows a recipe: the panel is still there afterwards. */
     void leave() {
         commit();
         if (empty(filter()))
@@ -209,21 +199,29 @@ public final class FilterPanel {
         tidy();
     }
 
-    /** A filter without entries is only kept while its page is open. */
+    /** A filter without entries is only kept while it is open. */
     private void tidy() {
-        List<MagnetFilter> kept = list().stream().filter(f -> !f.rules().isEmpty()).toList();
-        if (kept.size() == list().size())
+        if (!host.editable() || list().stream().noneMatch(f -> f.rules().isEmpty()))
             return;
 
-        picked -= (int) list().stream().limit(picked).filter(f -> f.rules().isEmpty()).count();
-        host.save(host.filters().withFilters(kept));
+        picked = moved(picked);
+        host.save(host.filters().withFilters(list().stream().filter(f -> !f.rules().isEmpty()).toList()));
     }
 
-    /** Shows a slot's page; an empty slot becomes a new filter, the one after the last. */
+    /** Which number a filter has once the empty ones are gone. */
+    private int moved(int index) {
+        return index - (int) list().stream().limit(index).filter(f -> f.rules().isEmpty()).count();
+    }
+
+    /** Opens a slot; an empty one becomes a new filter, the one after the last. */
     private void open(int index) {
-        if (index >= list().size())
+        host.opening();
+        int next = moved(index);
+        close();
+        if (next >= list().size())
             host.save(host.filters().with(list().size(), MagnetFilter.of(Action.TAKE)));
-        picked = Math.min(index, list().size() - 1);
+        picked = Math.min(next, list().size() - 1);
+        page = picked / FilterList.SLOTS;
         open = true;
         scroll = 0;
         line = "";
@@ -247,9 +245,14 @@ public final class FilterPanel {
 
     private void move(int from, int to) {
         List<MagnetFilter> next = new ArrayList<>(list());
-        MagnetFilter moved = next.remove(from);
+        MagnetFilter moved = next.remove(from), shown = picked < list().size() ? list().get(picked) : null;
         next.add(Math.min(to, next.size()), moved);
+        // The open one stays the open one.
+        for (int i = 0; i < next.size(); i++)
+            if (next.get(i) == shown)
+                picked = i;
         host.save(host.filters().withFilters(next));
+        rebuild.run();
     }
 
     private void pause(int index) {
@@ -269,10 +272,10 @@ public final class FilterPanel {
         scroll = Math.min(scroll, lastRow());
     }
 
-    /** Adds an entry to the picked filter, or makes one of it in an empty slot. */
-    private boolean add(Rule rule) {
-        MagnetFilter f = filter() == null ? MagnetFilter.of(Action.TAKE) : filter();
-        picked = Math.min(picked, list().size());
+    /** Adds an entry to that filter, or makes one of it in an empty slot. */
+    private boolean add(int index, Rule rule) {
+        index = Math.min(index, list().size());
+        MagnetFilter f = index < list().size() ? list().get(index) : MagnetFilter.of(Action.TAKE);
 
         if (f.rules().size() >= MOST) {
             say(text("refused.full"));
@@ -286,9 +289,10 @@ public final class FilterPanel {
 
         List<Rule> rules = new ArrayList<>(f.rules());
         rules.add(rule);
-        host.save(host.filters().with(picked, f.withRules(rules)));
+        host.save(host.filters().with(index, f.withRules(rules)));
         // Where it went is in sight.
-        scroll = lastRow();
+        if (open && index == picked)
+            scroll = lastRow();
         return true;
     }
 
@@ -323,11 +327,11 @@ public final class FilterPanel {
         if (rule == null)
             say(text("refused.invalid"));
         typed.setInvalid(rule == null);
-        if (rule != null && add(rule))
+        if (rule != null && add(picked, rule))
             typed.setValue("");
     }
 
-    /** Shown for a moment: in place of the window's title, or over the line above the grid. */
+    /** Shown for a moment over the title of the panel, or of the window without it. */
     private void say(Component why) {
         notice = why;
         noticeUntil = Util.getMillis() + 3000;
@@ -337,36 +341,10 @@ public final class FilterPanel {
         return notice != null && Util.getMillis() < noticeUntil ? notice : null;
     }
 
-    // ---- the title line ----
-
+    /** What to say in place of the window's title. */
     @Nullable
     Component notice() {
         return open ? null : news();
-    }
-
-    /** The page's own title, or null for the window's. */
-    @Nullable
-    Component title() {
-        return open ? text("slot", picked + 1) : null;
-    }
-
-    /** Room taken at the start of the title line. */
-    int titleInset() {
-        return open ? 19 : 0;
-    }
-
-    /** And at its end. */
-    int titleEnd() {
-        return open ? PAUSE_W + CLEAR_W + 4 : 38 + (pages() > 1 && notice() == null ? 34 : 0);
-    }
-
-    /** Whether a slot's page is open, whose title line has no room for the window's own buttons. */
-    boolean inSlot() {
-        return open;
-    }
-
-    int height() {
-        return open ? HEIGHT : FRONT;
     }
 
     // ---- layout ----
@@ -379,20 +357,11 @@ public final class FilterPanel {
         return new TextButton(theme, bx, by, w, label, press);
     }
 
-    private KitCheckbox tick(int bx, int by, int w, String key, boolean on, Consumer<Boolean> set) {
-        var box = new KitCheckbox(theme, bx, by, text(key), on, value -> {
-            commit();
-            set.accept(value);
-        });
-        box.setWidth(Math.min(box.getWidth(), w));
-        box.setTooltip(Tooltip.create(text(key + ".tip")));
-        return box;
-    }
-
-    /** @param left the content's left edge, {@code top} the window's top */
+    /** @param left the left edge of the window's content, {@code top} the top of the window and the panel */
     void place(int left, int top) {
         x = left;
         y = top;
+        px = left - 7 - GAP - PANEL_W + 7;
         typed = null;
         number = null;
         dragged = taken = -1;
@@ -401,37 +370,70 @@ public final class FilterPanel {
         cut.clear();
 
         // The filter may be gone since, a Magnetar's by another player.
-        if (open && filter() == null)
+        if (open && picked >= list().size())
             open = false;
 
-        page = open ? picked / FilterList.SLOTS : Math.min(page, pages() - 1);
+        page = Math.min(page, pages() - 1);
+        placeWindow();
         if (open)
-            placeSlot();
-        else
-            placeFront();
+            placePanel();
     }
 
     int pages() {
         return Math.max(1, (list().size() + FilterList.SLOTS - 1) / FilterList.SLOTS);
     }
 
-    private void placeFront() {
+    private void placeWindow() {
         // Only for settings from before 1.177.0 that made more than fit.
         if (pages() > 1) {
-            var back = widget(new KitIconButton(theme, x + WIDTH - 69, y + 4, 15, KitSprites.Icon.ARROW_LEFT, text("page.back"), b -> turn(-1)));
-            var on = widget(new KitIconButton(theme, x + WIDTH - 53, y + 4, 15, KitSprites.Icon.ARROW_RIGHT, text("page.on"), b -> turn(1)));
+            var back = widget(new KitIconButton(theme, x + 78, y + 3, 15, KitSprites.Icon.ARROW_LEFT, text("page.back"), b -> turn(-1)));
+            var on = widget(new KitIconButton(theme, x + 93, y + 3, 15, KitSprites.Icon.ARROW_RIGHT, text("page.on"), b -> turn(1)));
             back.active = page > 0;
             on.active = page < pages() - 1;
         }
 
-        rest = widget(button(x + REST_X, y + SLOTS, WORD_W, text("rest"), this::openRest)).tall(18).tight().litWhile(() -> shows(REST))
-                .tip(() -> text("rest.tip").append("\n").append(does(host.filters().rest(), true).withStyle(ChatFormatting.GRAY)));
-        full = widget(button(x + FULL_X, y + SLOTS, WORD_W, text("full"), this::openFull)).tall(18).tight().litWhile(() -> shows(FULL))
-                .tip(() -> text("full.tip").append("\n").append(text(own("full." + name(host.filters().full()))).withStyle(ChatFormatting.GRAY)));
+        int by = y + host.row() + CHOICES;
+        var rest = widget(new TextButton(theme, x, by, 80, () -> text("rest", text(verb(shown(host.filters().rest()), true))), () -> {
+            Action now = shown(host.filters().rest()), next = next(List.of(Action.TAKE, Action.AE2, Action.LEAVE), now);
+            MagnetFilter turned = host.filters().rest().act(next);
+            host.save(host.filters().withRest(turned.to() == Dest.AUTO ? turned.to(Dest.MOUNTED) : turned));
+        })).tall(15).tight().under(() -> color(shown(host.filters().rest()))).tip(() -> {
+            MagnetFilter now = host.filters().rest();
+            var tip = text("rest.tip").append("\n").append(does(now, true).withStyle(ChatFormatting.GRAY));
+            if (now.still())
+                tip.append("\n").append(text("still").withStyle(ChatFormatting.GRAY));
+            if (shown(now) == Action.AE2)
+                tip.append("\n").append(host.network());
+            return tip.append("\n").append(text("cycle").withStyle(ChatFormatting.DARK_GRAY));
+        });
+        var full = widget(new TextButton(theme, x + 82, by, 80, () -> text("full", text(verb(full(), true))),
+                () -> host.save(host.filters().withFull(Full.valueOf(next(List.of(Action.LEAVE, Action.AE2, Action.VOID), full()).name())))))
+                .tall(15).tight().under(() -> color(full())).tip(() -> text(own("full.title")).append("\n")
+                        .append(text(own("full." + name(full())) + ".tip").withStyle(ChatFormatting.GRAY))
+                        .append("\n").append(text("cycle").withStyle(ChatFormatting.DARK_GRAY)));
+        rest.active = full.active = host.editable();
+    }
+
+    private Action full() {
+        return Action.valueOf(host.filters().full().name());
+    }
+
+    /** What the rest does as the player sees it: a Magnetar that chooses by itself is on AE2 while it is linked. */
+    private Action shown(MagnetFilter rest) {
+        return host.magnetar() && rest.action() == Action.TAKE && rest.to() == Dest.AUTO && host.ae() > 1 ? Action.AE2 : rest.action();
+    }
+
+    /** The one after it that can be had here. */
+    private Action next(List<Action> all, Action now) {
+        Action next = now;
+        do {
+            next = all.get((all.indexOf(next) + 1) % all.size());
+        } while (!usable(next));
+        return next;
     }
 
     private void turn(int by) {
-        page += by;
+        page = Math.clamp(page + by, 0, pages() - 1);
         rebuild.run();
     }
 
@@ -439,51 +441,51 @@ public final class FilterPanel {
         return e.name().toLowerCase(Locale.ROOT);
     }
 
-    private void placeSlot() {
+    private void placePanel() {
         MagnetFilter f = filter();
 
-        widget(new KitIconButton(theme, x, y + 4, 15, KitSprites.Icon.ARROW_LEFT, text("done"), b -> back()));
-        widget(button(x + WIDTH - CLEAR_W, y + 3, CLEAR_W, text("clear"), this::clear)).tip(() -> text("clear.tip"));
-        widget(button(x + WIDTH - CLEAR_W - PAUSE_W - 1, y + 3, PAUSE_W, text("pause"), () -> pause(picked)))
-                .litWhile(() -> filter() != null && filter().paused()).tip(() -> text("pause.tip"));
-
-        verbs(x, y + VERBS, WIDTH, List.of(Action.values()), f::action, this::why, next -> change(m -> m.act(next))).forEach(this::widget);
-        placeAmount(y + AMOUNT, f);
-
+        icon(px + INNER - 16, "trash", "clear", this::clear);
+        icon(px + INNER - 33, "pause", "pause", () -> pause(picked)).litWhile(() -> filter() != null && filter().paused());
         if (f.still())
-            widget(tick(x, y + NOTE, WIDTH, "still", true, on -> change(m -> m.still(on))));
-        else if (f.action() == Action.VOID)
-            widget(protect(x, y + NOTE, WIDTH));
+            icon(px + INNER - 50, "walk", "still", () -> change(m -> m.still(false))).litWhile(() -> true);
 
-        typed = new KitEditBox(theme, Minecraft.getInstance().font, x, y + TYPED, WIDTH - 18, 16, text("add_hint")).setPlaceholder(text("add_hint"));
+        placeVerbs(f);
+        placeAmount(f);
+
+        typed = new KitEditBox(theme, Minecraft.getInstance().font, px, y + TYPED, INNER - 17, 16, text("add_hint")).setPlaceholder(text("add_hint"));
         typed.setMaxLength(128);
         typed.setValue(line);
         typed.setResponder(value -> line = value);
         typed.setTooltip(Tooltip.create(text("add_hint.tip")));
         widget(typed);
-        widget(button(x + WIDTH - 16, y + TYPED, 16, Component.literal("+"), this::addTyped)).tip(() -> text("add.tip"));
+        widget(button(px + INNER - 16, y + TYPED, 16, Component.literal("+"), this::addTyped)).tip(() -> text("add.tip"));
     }
 
-    /** A row of the things that can happen, the chosen one lit. */
-    private List<TextButton> verbs(int bx, int by, int w, List<Action> all, Supplier<Action> now, Function<Action, Component> tip,
-            Consumer<Action> set) {
-        int each = w / all.size();
-        List<TextButton> row = new ArrayList<>();
+    private ItemButton icon(int bx, String art, String key, Runnable press) {
+        return widget(new ItemButton(theme, bx, y + 3, ItemButton.mono(art), "foxstweaks.filter." + key, press).square(16));
+    }
 
-        for (int i = 0; i < all.size(); i++) {
-            Action action = all.get(i);
-            boolean last = i == all.size() - 1;
-            var b = button(bx + i * each, by, last ? w - i * each : each - 1, text(verb(action)), () -> set.accept(action))
-                    .litWhile(() -> action == now.get()).line(color(action)).tip(() -> usable(action) ? tip.apply(action) : why(action));
+    /** The things that can happen, the chosen one lit: each as wide as its word and an equal share of what is left. */
+    private void placeVerbs(MagnetFilter f) {
+        Action[] all = Action.values();
+        Font font = Minecraft.getInstance().font;
+        int spare = INNER - (all.length - 1), at = px;
+        for (Action action : all)
+            spare -= font.width(text(verb(action, false)));
+
+        for (int i = 0; i < all.length; i++) {
+            Action action = all[i];
+            int w = font.width(text(verb(action, false))) + spare / all.length + (i < spare % all.length ? 1 : 0);
+            var b = widget(button(at, y + VERBS, w, text(verb(action, false)), () -> change(m -> m.act(action)))).tall(15).tight()
+                    .litWhile(() -> filter() != null && filter().action() == action).under(() -> color(action)).tip(() -> why(action));
             b.active = usable(action);
-            row.add(b);
+            at += w + 1;
         }
-
-        return row;
     }
 
-    private String verb(Action action) {
-        return "do." + (action == Action.TAKE && host.magnetar() ? "store" : name(action));
+    /** What happens as a word. Of a Magnetar's filter LEAVE is Skip, of the two buttons in the window it is Leave. */
+    private String verb(Action action, boolean window) {
+        return "do." + (!host.magnetar() ? name(action) : action == Action.TAKE ? "store" : action == Action.LEAVE && !window ? "skip" : name(action));
     }
 
     private boolean usable(Action action) {
@@ -491,9 +493,15 @@ public final class FilterPanel {
     }
 
     private Component why(Action action) {
-        return action == Action.VOID && !usable(action) ? text("do.void.off")
-                : action == Action.AE2 && !usable(action) ? text("do.ae2.none") : action != Action.AE2 ? text(own("do." + name(action)) + ".tip")
-                : text(own("do.ae2") + ".tip").append("\n").append(host.network());
+        if (!usable(action))
+            return text(action == Action.VOID ? "do.void.off" : "do.ae2.none");
+
+        var tip = text(own("do." + name(action)) + ".tip");
+        if (action == Action.AE2)
+            tip.append("\n").append(host.network());
+        else if (host.magnetar() && action == Action.TAKE && filter() != null)
+            tip.append("\n").append(text("place", host.place(filter().to())).withStyle(ChatFormatting.GRAY));
+        return tip;
     }
 
     private static int color(Action action) {
@@ -505,48 +513,26 @@ public final class FilterPanel {
         };
     }
 
-    private void placeAmount(int z, MagnetFilter f) {
+    /** What the number of a filter means. */
+    private String amount(MagnetFilter f) {
         boolean star = host.magnetar();
+        return star && f.action() == Action.VOID ? "keep.star" : f.action() == Action.TAKE || star ? "stop" : "keep";
+    }
 
+    private void placeAmount(MagnetFilter f) {
         if (f.action() == Action.LEAVE)
             return;
 
-        boolean sided = star && f.action() != Action.AE2;
-        int wide = !sided ? 78 : f.action() == Action.VOID ? 60 : 66;
-        if (sided) {
-            int from = f.action() == Action.VOID ? 38 : 0;
-            var self = new TextButton[1];
-            self[0] = widget(destination(x + from, z, WIDTH - wide - 2 - from, () -> filter() == null ? f : filter(), () -> host.pickPlace(self[0],
-                    text("slot", picked + 1), () -> filter() == null ? f.to() : filter().to(), false, f.action() == Action.VOID && host.ae() > 0,
-                    to -> change(m -> m.to(to)))));
-        }
-
-        String key = star && f.action() == Action.VOID ? "keep.star" : f.action() == Action.TAKE || star ? "stop" + (star ? ".star" : ".me")
-                : f.action() == Action.AE2 ? "keep.ae2" : "keep.me";
-        int index = picked;
-        number = widget(new Stepper(theme, x + WIDTH - wide, z, wide, 0, MagnetFilter.MAX_AMOUNT,
+        boolean star = host.magnetar();
+        String label = amount(f), tip = !label.equals("keep") ? label.equals("stop") ? own("stop") : label : f.action() == Action.AE2 ? "keep.ae2" : "keep.me";
+        int index = picked, wide = Math.min(64, INNER - Minecraft.getInstance().font.width(text(label)) - 3);
+        number = widget(new Stepper(theme, px + INNER - wide, y + AMOUNT, wide, 0, MagnetFilter.MAX_AMOUNT,
                 () -> index < list().size() ? list().get(index).amount() : 0, value -> {
                     // A number left half typed is taken late: by then this filter may be gone.
                     if (index < list().size() && list().get(index).action() == f.action())
                         host.save(host.filters().with(index, list().get(index).counted(value)));
-                }).shift(() -> 64).none(text(key.startsWith("stop") ? "stop.none" : "keep.none")));
-        number.setTooltip(Tooltip.create(text(key + ".tip").append("\n").append(text("number.tip").withStyle(ChatFormatting.GRAY))));
-    }
-
-    /** The button that shows where a Magnetar puts it. */
-    private TextButton destination(int bx, int by, int w, Supplier<MagnetFilter> now, Runnable press) {
-        return new TextButton(theme, bx, by, w, () -> w < 100 ? host.shortPlace(now.get().to()) : host.place(now.get().to()), press)
-                .icon(() -> host.picture(now.get().to())).mayCut()
-                .tip(() -> {
-                    var tip = Component.empty().append(host.place(now.get().to())).append("\n").append(text("place.tip").withStyle(ChatFormatting.GRAY));
-                    for (Dest next : now.get().spill())
-                        tip.append("\n").append(text("spill", host.place(next)).withStyle(ChatFormatting.GRAY));
-                    return tip;
-                });
-    }
-
-    private KitCheckbox protect(int bx, int by, int w) {
-        return tick(bx, by, w, "protect", host.filters().protect(), on -> host.save(host.filters().withProtect(on)));
+                }).shift(() -> 64).compact(16));
+        number.setTooltip(Tooltip.create(text(tip + ".tip").append("\n").append(text("number.tip").withStyle(ChatFormatting.GRAY))));
     }
 
     // ---- popovers ----
@@ -566,48 +552,6 @@ public final class FilterPanel {
         popoverOf = of;
         popover = new KitPopover(theme, w, h).title(title).attach(FoxKit.POPOVERS, screen);
         return popover;
-    }
-
-    private void openRest() {
-        MagnetFilter now = host.filters().rest();
-        boolean sided = host.magnetar() && now.action() == Action.TAKE, off = now.action() == Action.AE2 && offline() != null;
-        var pop = popover(REST, text("rest.title"), POPOVER, 30).content((g, t, font, px, py, w, h, mx, my) -> {
-            if (!sided)
-                words(g, font, off ? offline() : text(own("rest." + name(now.action()))), px + 1, px + w, py + 21, off ? t.accentGold : t.text);
-        });
-
-        verbs(0, 0, POPOVER, List.of(Action.TAKE, Action.AE2, Action.LEAVE), now::action, this::why, next -> {
-            changeRest(m -> m.act(next));
-            openRest();
-        }).forEach(b -> pop.add(b, b.getX(), b.getY()));
-        if (sided)
-            pop.add(destination(0, 0, POPOVER, () -> host.filters().rest(), () -> {
-                shut();
-                host.pickPlace(rest, text("rest.title"), () -> host.filters().rest().to(), true, false, to -> {
-                    changeRest(m -> m.to(to));
-                    // Back to where it was picked from.
-                    openRest();
-                });
-            }), 0, 19);
-        if (now.still())
-            pop.add(tick(0, 0, POPOVER, "still", true, on -> changeRest(m -> m.still(on))), 0, 37);
-        pop.open(rest, KitPopover.Side.BELOW, screen.width, screen.height);
-    }
-
-    private void openFull() {
-        var pop = popover(FULL, text(own("full.title")), POPOVER, 0);
-        Full now = host.filters().full();
-
-        verbs(0, 0, POPOVER, List.of(Action.LEAVE, Action.AE2, Action.VOID), () -> Action.valueOf(now.name()),
-                like -> text(own("full." + name(like)) + ".tip"), next -> {
-                    host.save(host.filters().withFull(Full.valueOf(next.name())));
-                    full.refresh();
-                    openFull();
-                }).forEach(b -> pop.add(b, b.getX(), b.getY()));
-        pop.add(tick(0, 0, POPOVER, host.magnetar() ? "chest" : "follow", host.leftovers(), host::leftovers), 0, 20);
-        if (now == Full.VOID)
-            pop.add(protect(0, 0, POPOVER), 0, 36);
-        pop.open(full, KitPopover.Side.BELOW, screen.width, screen.height);
     }
 
     /** Beside an entry, as wide as its longest line if there is that much room. */
@@ -837,11 +781,11 @@ public final class FilterPanel {
 
     /** Where an inventory index is drawn: main rows first, the hotbar last and set apart, as in any inventory. */
     private int slotY(int index) {
-        return y + INVENTORY + (index < 9 ? HOTBAR : (index - 9) / 9 * 18);
+        return y + host.inventory() + (index < 9 ? HOTBAR : (index - 9) / 9 * 18);
     }
 
     private int cellX(int entry) {
-        return x + entry % COLUMNS * 18;
+        return px + entry % COLUMNS * 18;
     }
 
     private int cellY(int entry) {
@@ -859,15 +803,11 @@ public final class FilterPanel {
 
     /** The number of the filter whose slot is there, also of an empty one; -1 for none. */
     private int filterAt(double mx, double my) {
-        if (open || !in(mx, my, x, y + SLOTS, FilterList.SLOTS * 18, 29))
-            return -1;
-
-        int index = page * FilterList.SLOTS + (int) (mx - x) / 18;
-        return index < Math.max(list().size(), FilterList.SLOTS) ? index : -1;
+        return in(mx, my, x, y + host.row(), WIDTH, BADGE + 10) ? page * FilterList.SLOTS + (int) (mx - x) / 18 : -1;
     }
 
     private int invSlotAt(double mx, double my) {
-        for (int i = 0; open && i < 36; i++)
+        for (int i = 0; i < 36; i++)
             if (in(mx, my, slotX(i), slotY(i), 18, 18))
                 return i;
 
@@ -875,46 +815,53 @@ public final class FilterPanel {
     }
 
     private boolean inGrid(double mx, double my) {
-        return open && in(mx, my, x, y + GRID, WIDTH, ROWS * 18);
+        return open && in(mx, my, px, y + GRID, INNER, ROWS * 18);
     }
 
     private int entryAt(double mx, double my) {
         if (!inGrid(mx, my))
             return -1;
 
-        int index = ((int) (my - y - GRID) / 18 + scroll) * COLUMNS + (int) (mx - x) / 18;
+        int index = ((int) (my - y - GRID) / 18 + scroll) * COLUMNS + (int) (mx - px) / 18;
         return index < rules().size() ? index : -1;
     }
 
-    void drawSlots(GuiGraphics g) {
-        GuiKitTheme t = theme.get();
-
-        if (!open) {
-            for (int i = 0; i < FilterList.SLOTS; i++)
-                KitSprites.drawSlot(g, t, x + i * 18, y + SLOTS);
-            return;
-        }
-
-        for (int i = 0; i < 36; i++)
-            KitSprites.drawSlot(g, t, slotX(i), slotY(i));
-        for (int i = 0; i < ROWS * COLUMNS; i++)
-            KitSprites.drawSlot(g, t, x + i % COLUMNS * 18, y + GRID + i / COLUMNS * 18);
+    /** Whether that point is on the panel beside the window. */
+    boolean covers(double mx, double my, int height) {
+        return open && in(mx, my, px - 7, y, PANEL_W, height);
     }
 
-    void render(GuiGraphics g, Font font, int mouseX, int mouseY) {
+    void drawSlots(GuiGraphics g, int height) {
+        GuiKitTheme t = theme.get();
+
+        for (int i = 0; i < FilterList.SLOTS; i++)
+            KitSprites.drawSlot(g, t, x + i * 18, y + host.row());
+        for (int i = 0; i < 36; i++)
+            KitSprites.drawSlot(g, t, slotX(i), slotY(i));
+
+        if (!open)
+            return;
+
+        t.drawPanel(g, px - 7, y, PANEL_W, height);
+        for (int i = 0; i < ROWS * COLUMNS; i++)
+            KitSprites.drawSlot(g, t, px + i % COLUMNS * 18, y + GRID + i / COLUMNS * 18);
+    }
+
+    /** @param pointing whether the Outputs panel is about the selected filter, which is framed then */
+    void render(GuiGraphics g, Font font, int mouseX, int mouseY, boolean pointing) {
         this.mouseX = mouseX;
         this.mouseY = mouseY;
 
         List<Component> lines = new ArrayList<>();
-        if (open)
-            renderSlot(g, font, lines);
-        else
-            renderRow(g, font, lines);
+        renderRow(g, font, lines, pointing);
+        renderInventory(g, font, lines);
+        if (filter() != null)
+            renderPanel(g, font, filter(), lines);
 
         if ((dragged >= 0 || taken >= 0) && Math.hypot(mouseX - fromX, mouseY - fromY) > 4 && mouseX >= 0) {
             g.pose().pushPose();
             g.pose().translate(0, 0, 300);
-            if (dragged >= 0 && dragged < list().size())
+            if (dragged >= 0 && dragged < list().size() && !empty(list().get(dragged)))
                 picture(g, font, list().get(dragged), mouseX - 8, mouseY - 8);
             else if (taken >= 0)
                 g.renderItem(Minecraft.getInstance().player.getInventory().getItem(taken), mouseX - 8, mouseY - 8);
@@ -931,7 +878,7 @@ public final class FilterPanel {
         GuiKitTheme.drawClippedText(g, font, line, from, to, at, color, false);
     }
 
-    private void describe(MagnetFilter f, List<Component> lines) {
+    private void describe(int index, MagnetFilter f, List<Component> lines) {
         for (Rule rule : f.rules().stream().limit(6).toList()) {
             lines.add(title(rule));
             List<Component> narrow = new ArrayList<>();
@@ -941,70 +888,60 @@ public final class FilterPanel {
         if (f.rules().size() > 6)
             lines.add(text("and_more", f.rules().size() - 6));
         lines.add(does(f, false).withStyle(s -> s.withColor(color(f.action()) & 0xFFFFFF)));
+        for (Dest next : f.spill())
+            lines.add(text("spill", host.place(next)).withStyle(ChatFormatting.GRAY));
+        if (f.action() == Action.AE2 && offline() != null)
+            lines.add(offline().copy().withStyle(ChatFormatting.GOLD));
         if (f.still())
             lines.add(text("still").withStyle(ChatFormatting.GRAY));
         if (f.paused())
             lines.add(text("paused").withStyle(ChatFormatting.GOLD));
-        lines.add(text("slot_help").withStyle(ChatFormatting.DARK_GRAY));
+        if (host.editable()) {
+            lines.add(text(open && index == picked ? "slot_help.open" : "slot_help").withStyle(ChatFormatting.DARK_GRAY));
+            lines.add(text("slot_help.order").withStyle(ChatFormatting.DARK_GRAY));
+        }
     }
 
-    private void renderRow(GuiGraphics g, Font font, List<Component> lines) {
+    private void renderRow(GuiGraphics g, Font font, List<Component> lines, boolean pointing) {
         GuiKitTheme t = theme.get();
         List<MagnetFilter> all = list();
-        int over = filterAt(mouseX, mouseY);
+        int over = filterAt(mouseX, mouseY), sy = y + host.row() + 1;
 
         for (int i = 0; i < FilterList.SLOTS; i++) {
-            int index = page * FilterList.SLOTS + i, sx = x + i * 18 + 1, sy = y + SLOTS + 1;
+            int index = page * FilterList.SLOTS + i, sx = x + i * 18 + 1;
             MagnetFilter f = index < all.size() ? all.get(index) : null;
 
+            if (index == picked && (open || pointing && f != null))
+                g.renderOutline(sx - 1, sy - 1, 18, 18, t.btnSelectedBg | 0xFF000000);
             if (index == over)
                 g.fill(sx, sy, sx + 16, sy + 16, 0x50FFFFFF);
             if (!empty(f)) {
                 picture(g, font, f, sx, sy);
-                glyph(g, font, sx - 1, y + SLOTS + 19, 17, f.paused() ? Action.LEAVE : f.action(), f.to(), f.paused());
-            } else if (index < FilterList.SLOTS) {
+                badge(g, font, sx, sy - 1 + BADGE, f);
+            } else {
                 g.fill(sx + 5, sy + 7, sx + 11, sy + 9, 0x70FFFFFF);
                 g.fill(sx + 7, sy + 5, sx + 9, sy + 11, 0x70FFFFFF);
             }
         }
 
-        MagnetFilter other = host.filters().rest();
-        glyph(g, font, x + REST_X, y + SLOTS + 19, WORD_W, other.action(), other.to(), false);
-        glyph(g, font, x + FULL_X, y + SLOTS + 19, WORD_W, Action.valueOf(host.filters().full().name()), Dest.MOUNTED, false);
-
-        words(g, font, text("front.1"), x + 1, x + WIDTH, y + 59, t.muted);
-        words(g, font, text("front.2"), x + 1, x + WIDTH, y + 70, t.muted);
-
         if (over >= 0 && over < all.size() && !empty(all.get(over))) {
-            describe(all.get(over), lines);
+            describe(over, all.get(over), lines);
         } else if (over >= 0) {
             lines.add(text("empty"));
             lines.add(text("empty.tip").withStyle(ChatFormatting.GRAY));
         }
     }
 
-    private void renderSlot(GuiGraphics g, Font font, List<Component> lines) {
+    private void renderInventory(GuiGraphics g, Font font, List<Component> lines) {
         GuiKitTheme t = theme.get();
         MagnetFilter f = filter();
-        if (f == null)
-            return;
-
-        boolean star = host.magnetar();
-        if (f.action() == Action.LEAVE)
-            words(g, font, text(own("leave.note")), x + 1, x + WIDTH, y + AMOUNT + 4, t.muted);
-        else if (!star || f.action() != Action.TAKE)
-            words(g, font, text(f.action() == Action.TAKE || star && f.action() == Action.AE2 ? "stop" : star ? "keep.in" : "keep"), x + 1,
-                    x + WIDTH - 80, y + AMOUNT + 4, t.text);
-
-        renderNote(g, font, t, f);
-        renderGrid(g, font, t, f, lines);
-
-        // Lit: the filter covers it.
         var items = Minecraft.getInstance().player.getInventory();
+
         for (int i = 0; i < 36; i++) {
             ItemStack stack = items.getItem(i);
             int sx = slotX(i) + 1, sy = slotY(i) + 1;
-            if (!stack.isEmpty() && f.matches(stack)) {
+            // Lit: the open filter covers it.
+            if (f != null && !stack.isEmpty() && f.matches(stack)) {
                 g.fill(sx - 1, sy - 1, sx + 17, sy + 17, t.btnSelectedBg | 0xFF000000);
                 g.fill(sx, sy, sx + 16, sy + 16, t.dark ? 0xFF3B5468 : 0xFF7FA6C4);
             }
@@ -1013,46 +950,43 @@ public final class FilterPanel {
         }
 
         int slot = invSlotAt(mouseX, mouseY);
-        if (slot >= 0) {
-            AbstractContainerScreen.renderSlotHighlight(g, slotX(slot) + 1, slotY(slot) + 1, 0);
-            ItemStack stack = items.getItem(slot);
-            if (!stack.isEmpty()) {
-                lines.add(stack.getHoverName());
-                lines.add(text(entryOf(f, stack) >= 0 ? "inventory.out" : "inventory.in").withStyle(ChatFormatting.GRAY));
-            }
-        }
+        if (slot < 0)
+            return;
+
+        AbstractContainerScreen.renderSlotHighlight(g, slotX(slot) + 1, slotY(slot) + 1, 0);
+        ItemStack stack = items.getItem(slot);
+        if (stack.isEmpty())
+            return;
+
+        lines.add(stack.getHoverName());
+        if (host.editable())
+            lines.add(text(f == null ? "inventory" : entryOf(f, stack) >= 0 ? "inventory.out" : "inventory.in").withStyle(ChatFormatting.GRAY));
     }
 
-    /** The line over the grid, where some filters have a tick box: what was refused, what is wrong, or what to do. */
-    private void renderNote(GuiGraphics g, Font font, GuiKitTheme t, MagnetFilter f) {
-        int at = y + NOTE + 3;
+    private void renderPanel(GuiGraphics g, Font font, MagnetFilter f, List<Component> lines) {
+        GuiKitTheme t = theme.get();
 
+        words(g, font, text("slot", picked + 1), px + 1, px + INNER - (f.still() ? 52 : 35), y + 7, t.text);
         if (news() != null) {
+            // Over the title line and its buttons, for the moment it is there.
             g.pose().pushPose();
             g.pose().translate(0, 0, 250);
-            g.fill(x, y + NOTE, x + WIDTH, y + NOTE + 14, t.panelBg | 0xFF000000);
-            words(g, font, news(), x + 1, x + WIDTH, at, t.error);
+            g.fill(px - 1, y + 3, px + INNER + 1, y + 19, t.panelBg | 0xFF000000);
+            words(g, font, news(), px + 1, px + INNER, y + 7, t.error);
             g.pose().popPose();
-            return;
         }
 
-        if (f.still() || f.action() == Action.VOID)
-            return;
-
-        if (f.action() == Action.AE2 && offline() != null)
-            words(g, font, offline(), x + 1, x + WIDTH, at, t.accentGold);
-        else if (lastRow() > 0)
-            words(g, font, text("shown", scroll * COLUMNS + 1, Math.min(f.rules().size(), (scroll + ROWS) * COLUMNS), f.rules().size()), x + 1,
-                    x + WIDTH, at, t.muted);
+        if (f.action() == Action.LEAVE)
+            words(g, font, text(own("does.leave")), px + 1, px + INNER, y + AMOUNT + 4, t.muted);
         else
-            words(g, font, text(empty(f) ? "hint.empty" : "hint"), x + 1, x + WIDTH, at, t.muted);
+            words(g, font, text(amount(f)), px + 1, number.getX(), y + AMOUNT + 4, t.text);
+        renderGrid(g, font, t, f, lines);
     }
 
     private void renderGrid(GuiGraphics g, Font font, GuiKitTheme t, MagnetFilter f, List<Component> lines) {
         if (sliding && mouseY >= 0)
             scroll = Math.clamp(Math.round((mouseY - y - GRID - thumb() / 2.0) / (ROWS * 18 - thumb()) * lastRow()), 0, lastRow());
 
-        int over = entryAt(mouseX, mouseY);
         for (int i = scroll * COLUMNS; i < Math.min(f.rules().size(), (scroll + ROWS) * COLUMNS); i++) {
             int sx = cellX(i) + 1, sy = cellY(i) + 1;
             if (shows(i))
@@ -1062,20 +996,22 @@ public final class FilterPanel {
         }
 
         if (lastRow() > 0) {
-            // In the margin, as the nine columns take the whole width; the wheel does the same.
-            int bx = x + WIDTH + 1, by = y + GRID, tall = ROWS * 18;
+            // In the margin, as the six columns take the whole width; the wheel does the same.
+            int bx = px + INNER + 1, by = y + GRID, tall = ROWS * 18;
             int from = by + Math.round((tall - thumb()) * (float) scroll / lastRow());
             g.fill(bx, by, bx + 3, by + tall, t.scrollTrack | 0xFF000000);
             g.fill(bx, from, bx + 3, from + thumb(), sliding || onBar(mouseX, mouseY) ? t.btnHoverText | 0xFF000000 : t.accentBlue);
         }
 
-        if (over < 0)
-            return;
-
-        AbstractContainerScreen.renderSlotHighlight(g, cellX(over) + 1, cellY(over) + 1, 0);
-        lines.add(title(f.rules().get(over)));
-        conditions(f.rules().get(over), lines);
-        lines.add(text("entry_help").withStyle(ChatFormatting.DARK_GRAY));
+        int over = entryAt(mouseX, mouseY);
+        if (over >= 0) {
+            AbstractContainerScreen.renderSlotHighlight(g, cellX(over) + 1, cellY(over) + 1, 0);
+            lines.add(title(f.rules().get(over)));
+            conditions(f.rules().get(over), lines);
+            lines.add(text("entry_help").withStyle(ChatFormatting.DARK_GRAY));
+        } else if (inGrid(mouseX, mouseY) && f.rules().isEmpty()) {
+            lines.add(text("hint.empty").withStyle(ChatFormatting.GRAY));
+        }
     }
 
     private int thumb() {
@@ -1083,7 +1019,7 @@ public final class FilterPanel {
     }
 
     private boolean onBar(double mx, double my) {
-        return open && lastRow() > 0 && in(mx, my, x + WIDTH, y + GRID, 6, ROWS * 18);
+        return open && lastRow() > 0 && in(mx, my, px + INNER, y + GRID, 6, ROWS * 18);
     }
 
     /** What an AE2 filter does while the network is out of reach, null while it is not. */
@@ -1136,20 +1072,18 @@ public final class FilterPanel {
         g.pose().popPose();
     }
 
-    /** What happens, as a coloured sign: an arrow or a side's letter, ME (amber while it cannot be reached), a cross, a dash. */
-    private void glyph(GuiGraphics g, Font font, int gx, int gy, int w, Action action, Dest to, boolean paused) {
-        boolean star = host.magnetar();
-        boolean auto = star && action == Action.TAKE && to == Dest.AUTO && host.ae() > 1;
-        boolean network = action == Action.AE2 || auto;
-        int face = network ? host.ae() == 3 ? BLUE : AMBER : color(action), cx = gx + w / 2;
+    /** What happens, as a coloured sign: an arrow, ME (amber while it cannot be reached), a cross, a dash; two bars while paused. */
+    private void badge(GuiGraphics g, Font font, int gx, int gy, MagnetFilter f) {
+        Action action = f.paused() ? Action.LEAVE : f.action();
+        int face = action == Action.AE2 && host.ae() != 3 ? AMBER : color(action), cx = gx + 8;
 
-        g.fill(gx, gy, gx + w, gy + 10, 0xFF0D0D11);
-        g.fill(gx + 1, gy, gx + w - 1, gy + 9, face);
+        g.fill(gx, gy, gx + 16, gy + 10, 0xFF0D0D11);
+        g.fill(gx + 1, gy, gx + 15, gy + 9, face);
 
-        if (paused) {
+        if (f.paused()) {
             g.fill(cx - 2, gy + 1, cx, gy + 8, INK);
             g.fill(cx + 1, gy + 1, cx + 3, gy + 8, INK);
-        } else if (network) {
+        } else if (action == Action.AE2) {
             g.drawString(font, "ME", cx - 5, gy + 1, INK, false);
         } else if (action == Action.VOID) {
             for (int i = 0; i < 5; i++) {
@@ -1158,9 +1092,6 @@ public final class FilterPanel {
             }
         } else if (action == Action.LEAVE) {
             g.fill(cx - 3, gy + 4, cx + 3, gy + 6, INK);
-        } else if (star) {
-            String letter = host.letter(to);
-            g.drawString(font, letter, cx - font.width(letter) / 2, gy + 1, INK, false);
         } else {
             g.fill(cx - 1, gy + 1, cx + 1, gy + 4, INK);
             for (int i = 0; i < 3; i++)
@@ -1181,22 +1112,31 @@ public final class FilterPanel {
         return -1;
     }
 
-    /** Puts an item of the inventory into the open filter, or takes it out again. */
-    public void clickInventory(int slot) {
+    /**
+     * An item of the inventory was clicked. With a filter open it goes in, or out again; with Shift it only ever goes in: into
+     * the open filter, else into the first empty slot.
+     */
+    public void clickInventory(int slot, boolean shift) {
         ItemStack stack = Minecraft.getInstance().player.getInventory().getItem(slot);
-        if (stack.isEmpty())
+        if (stack.isEmpty() || !host.editable())
             return;
 
         commit();
         int there = entryOf(filter(), stack);
-        if (there >= 0)
+        if (filter() != null && there >= 0 && !shift)
             take(there);
-        else
-            addItem(stack);
+        else if (filter() != null)
+            addItem(picked, stack);
+        else if (!shift)
+            say(text("hint.row"));
+        else if (list().size() == pages() * FilterList.SLOTS)
+            say(text("refused.slots"));
+        else if (addItem(list().size(), stack))
+            page = (list().size() - 1) / FilterList.SLOTS;
     }
 
-    private void addItem(ItemStack stack) {
-        add(Rule.of(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString()));
+    private boolean addItem(int index, ItemStack stack) {
+        return add(index, Rule.of(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString()));
     }
 
     boolean clicked(double mx, double my, int button) {
@@ -1207,6 +1147,9 @@ public final class FilterPanel {
 
         if (button > 1)
             return false;
+
+        if (!host.editable())
+            return index >= 0 || slot >= 0;
 
         if (index >= 0) {
             // A slot opens when the button comes up again, as it may be dragged until then.
@@ -1238,7 +1181,7 @@ public final class FilterPanel {
         return true;
     }
 
-    /** Lets go: a filter where it was opens, on another slot it takes that place; an item where it was, or on the grid, goes in. */
+    /** Lets go: a filter where it was opens or closes, on another slot it takes that place; an item where it was, on a filter's slot or on the grid goes in. */
     boolean released(double mx, double my) {
         int filter = dragged, slot = taken, over = filterAt(mx, my);
         boolean slid = sliding;
@@ -1246,7 +1189,9 @@ public final class FilterPanel {
         sliding = false;
 
         if (filter >= 0) {
-            if (over == filter)
+            if (over == filter && open && filter == picked)
+                back();
+            else if (over == filter)
                 open(filter);
             else if (over >= 0 && filter < list().size())
                 move(filter, over);
@@ -1256,14 +1201,19 @@ public final class FilterPanel {
         if (slot < 0)
             return slid;
 
-        if (inGrid(mx, my))
+        if (over >= 0 || inGrid(mx, my))
             dropAt(Minecraft.getInstance().player.getInventory().getItem(slot), mx, my);
         else if (invSlotAt(mx, my) == slot)
-            clickInventory(slot);
+            clickInventory(slot, Screen.hasShiftDown());
         return true;
     }
 
     boolean scrolled(double mx, double my, double by) {
+        if (by != 0 && pages() > 1 && filterAt(mx, my) >= 0) {
+            turn(-(int) Math.signum(by));
+            return true;
+        }
+
         if (by == 0 || lastRow() == 0 || !inGrid(mx, my) && !onBar(mx, my))
             return false;
 
@@ -1271,9 +1221,10 @@ public final class FilterPanel {
         return true;
     }
 
-    /** x, y, width, height of where an item dragged out of JEI or EMI may be let go: the grid, or the row of slots. */
-    public int[] dropArea() {
-        return open ? new int[] {x, y + GRID, WIDTH, ROWS * 18} : new int[] {x, y + SLOTS, FilterList.SLOTS * 18, 18};
+    /** Where an item dragged out of JEI or EMI may be let go, each as x, y, width, height: the row of slots, and the grid. */
+    public List<int[]> dropAreas() {
+        int[] row = {x, y + host.row(), WIDTH, 18};
+        return !host.editable() ? List.of() : open ? List.of(row, new int[] {px, y + GRID, INNER, ROWS * 18}) : List.of(row);
     }
 
     /** An item let go over the grid goes into the open filter, over a slot into that one. */
@@ -1285,21 +1236,16 @@ public final class FilterPanel {
     }
 
     void dropAt(ItemStack stack, double mx, double my) {
-        if (stack.isEmpty())
+        int over = filterAt(mx, my);
+        if (stack.isEmpty() || over < 0 && !inGrid(mx, my))
             return;
 
         commit();
-        if (!open) {
-            int over = filterAt(mx, my);
-            if (over < 0)
-                return;
-            picked = Math.min(over, list().size());
-        }
-
-        if (entryOf(filter(), stack) < 0)
-            addItem(stack);
-        else
+        int index = over < 0 ? picked : Math.min(over, list().size());
+        if (index < list().size() && entryOf(list().get(index), stack) >= 0)
             say(text("refused.listed"));
+        else
+            addItem(index, stack);
     }
 
     boolean keyPressed(int keyCode) {
@@ -1308,7 +1254,7 @@ public final class FilterPanel {
             return true;
         }
 
-        // Escape leads back to the row first.
+        // Escape puts the panel away first.
         if (open && keyCode == 256 && !(screen.getFocused() instanceof Stepper s && s.typing())) {
             back();
             return true;
@@ -1324,34 +1270,35 @@ public final class FilterPanel {
     }
 
     public double[] devFilter(int index) {
-        return new double[] {x + index % FilterList.SLOTS * 18 + 9, y + SLOTS + 9};
+        return new double[] {x + index % FilterList.SLOTS * 18 + 9, y + host.row() + 9};
     }
 
     public double[] devEntry(int index) {
         return new double[] {cellX(index) + 9, cellY(index) + 9};
     }
 
-    /** The filter slots, or the grid and the inventory, each as x, y, width, height. */
+    /** The row, the inventory and the open panel's grid, each as x, y, width, height. */
     public List<int[]> devAreas() {
-        return !open ? List.of(new int[] {x, y + SLOTS, FilterList.SLOTS * 18, 29})
-                : List.of(new int[] {x, y + GRID, WIDTH, ROWS * 18}, new int[] {x, y + INVENTORY, WIDTH, 54},
-                        new int[] {x, y + INVENTORY + HOTBAR, WIDTH, 18});
+        List<int[]> all = new ArrayList<>(List.of(new int[] {x, y + host.row(), WIDTH, BADGE + 10},
+                new int[] {x, y + host.inventory(), WIDTH, 54}, new int[] {x, y + host.inventory() + HOTBAR, WIDTH, 18}));
+        if (open)
+            all.add(new int[] {px, y + GRID, INNER, ROWS * 18});
+        return all;
     }
 
     Set<String> devCut() {
         return cut;
     }
 
-    /** Opens the page of a filter by number, the row with -1. */
+    /** Opens a filter by number, closes the panel with -1. */
     public void devOpen(int index) {
-        close();
         if (index >= 0)
             open(index);
         else
-            rebuild.run();
+            back();
     }
 
-    /** The number of the open filter, -1 for the row. */
+    /** The number of the open filter, -1 for none. */
     public int devOpened() {
         return open ? picked : -1;
     }

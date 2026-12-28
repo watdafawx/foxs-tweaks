@@ -20,7 +20,7 @@ import net.minecraft.util.Mth;
  * lets it be typed.
  */
 final class Stepper extends AbstractWidget {
-    private static final int BUTTON = 12;
+    private int button = 12;
     private final Supplier<GuiKitTheme> theme;
     private final int min, max;
     private final IntSupplier value;
@@ -28,8 +28,6 @@ final class Stepper extends AbstractWidget {
     String typed;
     /** Stands in for the number, which then cannot be typed. */
     private String caption;
-    /** Written instead of 0. */
-    private Component none;
     private IntSupplier shift = () -> 5;
 
     Stepper(Supplier<GuiKitTheme> theme, int x, int y, int width, int min, int max, IntSupplier value, IntConsumer set) {
@@ -46,8 +44,10 @@ final class Stepper extends AbstractWidget {
         return this;
     }
 
-    Stepper none(Component none) {
-        this.none = none;
+    /** For tight places: narrower buttons, and that high. */
+    Stepper compact(int height) {
+        button = 10;
+        setHeight(height);
         return this;
     }
 
@@ -78,9 +78,9 @@ final class Stepper extends AbstractWidget {
 
     @Override
     public void onClick(double mouseX, double mouseY) {
-        if (mouseX < getX() + BUTTON)
+        if (mouseX < getX() + button)
             nudge(-step());
-        else if (mouseX >= getX() + width - BUTTON)
+        else if (mouseX >= getX() + width - button)
             nudge(step());
         else if (caption == null)
             typed = "";
@@ -133,23 +133,28 @@ final class Stepper extends AbstractWidget {
     protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         var font = Minecraft.getInstance().font;
         var t = theme.get();
-        t.drawFieldBg(g, getX() + BUTTON, getY(), width - BUTTON * 2, height, active, typed != null);
+        t.drawFieldBg(g, getX() + button, getY(), width - button * 2, height, active, typed != null);
 
         for (int side = 0; side < 2; side++) {
-            int bx = side == 0 ? getX() : getX() + width - BUTTON;
-            boolean hover = active && mouseX >= bx && mouseX < bx + BUTTON && mouseY >= getY() && mouseY < getY() + height;
-            t.drawButtonBg(g, bx, getY(), BUTTON, height, active, hover);
+            int bx = side == 0 ? getX() : getX() + width - button;
+            boolean hover = active && mouseX >= bx && mouseX < bx + button && mouseY >= getY() && mouseY < getY() + height;
+            t.drawButtonBg(g, bx, getY(), button, height, active, hover);
             // Drawn, not typed: the font's own - is too thin to find on the key.
             int ink = !active ? t.btnDisabledText : hover ? t.btnHoverText : t.btnText;
-            int cx = bx + BUTTON / 2, cy = t.buttonTextY(getY(), height, active, hover) + 3;
+            int cx = bx + button / 2, cy = t.buttonTextY(getY(), height, active, hover) + 3;
             g.fill(cx - 3, cy, cx + 3, cy + 2, ink);
             if (side == 1)
                 g.fill(cx - 1, cy - 2, cx + 1, cy + 4, ink);
         }
 
-        String shown = caption != null ? caption : typed == null ? none != null && value.getAsInt() == 0 ? none.getString()
-                : Integer.toString(value.getAsInt())
+        int room = width - button * 2 - 2;
+        String shown = caption != null ? caption : typed == null ? Integer.toString(value.getAsInt())
                 : typed + (System.currentTimeMillis() / 500 % 2 == 0 ? "_" : " ");
+        // Too long for its place: the end of what is typed, or the number in thousands.
+        while (font.width(shown) > room && typed != null)
+            shown = shown.substring(1);
+        if (font.width(shown) > room && caption == null)
+            shown = value.getAsInt() % 1_000_000 == 0 ? value.getAsInt() / 1_000_000 + "M" : value.getAsInt() / 1000 + "k";
         g.drawString(font, shown, getX() + (width - font.width(shown)) / 2, t.centredTextY(getY(), height) + 1,
                 active ? t.fieldText : t.fieldDisabledText, false);
     }

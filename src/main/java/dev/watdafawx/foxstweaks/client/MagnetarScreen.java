@@ -1,10 +1,12 @@
 package dev.watdafawx.foxstweaks.client;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
-import java.util.function.Consumer;
 import java.util.function.Supplier;
+
+import org.jetbrains.annotations.Nullable;
 
 import dev.watdafawx.foxstweaks.FoxsTweaksItems;
 import dev.watdafawx.foxstweaks.ServerConfig;
@@ -15,17 +17,16 @@ import dev.watdafawx.foxstweaks.magnet.ItemCollectorBlock;
 import dev.watdafawx.foxstweaks.magnet.ItemCollectorBlockEntity;
 import dev.watdafawx.foxstweaks.magnet.LevelPoints;
 import dev.watdafawx.foxstweaks.magnet.MagnetBlocker;
+import dev.watdafawx.foxstweaks.magnet.MagnetFilter.Action;
 import dev.watdafawx.foxstweaks.magnet.MagnetFilter.Dest;
 import dev.watdafawx.foxstweaks.magnet.MagnetNetwork;
-import io.github.watdafawx.foxui.GuiKitTheme;
-import io.github.watdafawx.foxui.KitCheckbox;
+import dev.watdafawx.foxstweaks.magnet.Outputs;
 import io.github.watdafawx.foxui.KitPopover;
 import io.github.watdafawx.foxui.KitScaleBinding;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.BlockPos;
@@ -33,6 +34,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.Vec3i;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -44,36 +46,31 @@ import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
- * The Magnetar's window: its filters, the area it works in, and its experience. Every change is sent at once. It can be
- * dragged aside to see the area in the world.
+ * The Magnetar's window: the area it works in, its experience and its filters, with where everything goes in the panel at the
+ * right. Every change is sent at once. It can be dragged aside to see the area in the world.
  */
-public class MagnetarScreen extends MagnetWindow {
+public class MagnetarScreen extends MagnetWindow implements OutputsPanel.Host {
     private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(FoxKit.PREFS, "collector", 320, 240);
     private static final boolean AE = ModList.get().isLoaded("ae2");
-    private static final int XP_COLOR = 0xFF5FA82E;
+    private static final int H = 236, XP_COLOR = 0xFF5FA82E;
+    /** Parts of the window: the switches, the experience. Parts of the panel: the net, what is below it. */
+    private static final int ICONS = 49, XP_AT = 76, NET = 20, LEGEND = 101, HINT = 124, BUTTONS = 136;
     /** Fluids in a row of the popover. */
     private static final int FLUIDS = 7;
 
-    private enum Tab {
-        FILTERS, AREA, XP
-    }
-
-    private static Tab open = Tab.FILTERS;
     private final AreaEditor area;
-    /** The Area page's own page with the exact numbers. */
-    private boolean numbers;
+    private final OutputsPanel net = new OutputsPanel(this::theme, this);
     private FilterList filters = FilterList.MAGNETAR;
     private CollectorXp.Settings xp = CollectorXp.Settings.NONE;
     private final List<Fluid> fluids = CollectorXp.fluids();
     private TextButton store, retrieve;
+    private ItemButton shape;
+    /** The area was changed with this window open: it is worth seeing. */
+    private boolean shaping;
 
     MagnetarScreen(MagnetNetwork.MagnetBlockerState state) {
         super(Component.translatable("block.foxstweaks.item_collector"), FoxKit.windowDrag("magnetar"));
-        area = new AreaEditor(state, this::theme, this::text);
-
-        // Someone else's: only what the area shows is theirs to see.
-        if (!area.canEdit)
-            open = Tab.AREA;
+        area = new AreaEditor(state, this::theme);
 
         if (collector() != null) {
             filters = collector().filters();
@@ -81,19 +78,12 @@ public class MagnetarScreen extends MagnetWindow {
         }
     }
 
-    private ItemCollectorBlockEntity collector() {
+    private @Nullable ItemCollectorBlockEntity collector() {
         return Minecraft.getInstance().level.getBlockEntity(area.settings.at().pos()) instanceof ItemCollectorBlockEntity c ? c : null;
     }
 
     MagnetBlocker settings() {
         return area.settings;
-    }
-
-    private void show(Tab next) {
-        panel.close();
-        numbers = false;
-        open = next;
-        rebuildWidgets();
     }
 
     /** Wording: {@code item_collector}'s where it has its own, {@code magnet_blocker}'s (its area and redstone) otherwise. */
@@ -109,55 +99,66 @@ public class MagnetarScreen extends MagnetWindow {
 
     // ---- the window ----
 
-    @Override
-    boolean filtering() {
-        return open == Tab.FILTERS;
-    }
-
-    /** The area is outlined in the world while its page is open. */
+    /** The area is outlined in the world all along, and in plain sight once it is being changed. */
     @Override
     boolean watching() {
-        return open == Tab.AREA;
+        return shaping || area.pinned();
     }
 
     @Override
-    boolean editable() {
+    public boolean editable() {
         return area.canEdit;
     }
 
     @Override
-    int page() {
-        return open == Tab.XP ? 117 : numbers ? 85 : 135;
+    int height() {
+        return H;
     }
 
     @Override
-    void initTabs() {
-        ItemStack[] icons = {new ItemStack(Items.CHEST), new ItemStack(FoxsTweaksItems.ITEM_MAGNET.get()), new ItemStack(Items.EXPERIENCE_BOTTLE)};
-        for (Tab t : Tab.values())
-            tab(icons[t.ordinal()], "foxstweaks.magnetar.tab." + t.name().toLowerCase(Locale.ROOT), t == open, () -> show(t))
-                    .active = t == Tab.AREA || area.canEdit;
+    int sideHeight() {
+        return H;
     }
 
     @Override
-    void initPage(int x, int y) {
-        if (open == Tab.XP)
-            initXp(x, y);
-        else if (numbers)
-            initNumbers(x, y);
-        else
-            initArea(x, y);
+    public int row() {
+        return 104;
     }
 
+    @Override
+    public int inventory() {
+        return 155;
+    }
+
+    @Override
+    ItemStack sideIcon() {
+        return new ItemStack(Items.BARREL);
+    }
+
+    @Override
+    String sideKey() {
+        return "foxstweaks.outputs";
+    }
+
+    /** Someone else's says whose. */
     @Override
     Component heading() {
-        if (open == Tab.FILTERS)
-            return on() ? title : Component.translatable("foxstweaks.magnet.title.off", title);
-        return Component.translatable("foxstweaks.magnetar." + (numbers ? "numbers" : "tab." + open.name().toLowerCase(Locale.ROOT)));
+        return area.canEdit ? title : Component.translatable("foxstweaks.magnet_blocker.read_only", area.settings.ownerName());
     }
 
     @Override
-    int titleInset() {
-        return numbers ? 19 : 0;
+    boolean trouble() {
+        return area.settings.enabled() && idle();
+    }
+
+    @Override
+    List<Component> about() {
+        List<Component> lines = new ArrayList<>(List.of(title,
+                working().copy().withStyle(area.settings.active() && !idle() ? ChatFormatting.GREEN : ChatFormatting.RED)));
+        if (!area.settings.ownerName().isEmpty())
+            lines.add(Component.translatable("foxstweaks.magnet_blocker.owner", area.settings.ownerName()).withStyle(ChatFormatting.GRAY));
+        lines.add(Component.translatable("foxstweaks.magnetar.drag").withStyle(ChatFormatting.DARK_GRAY));
+        return lines;
     }
 
     @Override
@@ -172,12 +173,87 @@ public class MagnetarScreen extends MagnetWindow {
 
     @Override
     Component powerTip() {
-        return Component.translatable("foxstweaks.magnetar.power.tip");
+        return Component.empty().append(Component.translatable("foxstweaks.magnetar.power.tip")).append("\n").append(working());
     }
 
     @Override
     public KitScaleBinding scaleBinding() {
         return SCALE;
+    }
+
+    @Override
+    void initWindow(int x, int y) {
+        area.steppers(this::addRenderableWidget, x, y + 20);
+
+        MagnetBlocker now = area.settings;
+        int at = y + ICONS;
+        icon(0, at, ItemButton.item(new ItemStack(Items.CHEST)), "foxstweaks.magnetar.collects", () -> area.settings.collects(),
+                () -> area(area.settings.modes(area.settings.magnets(), !area.settings.collects())));
+        icon(1, at, ItemButton.item(new ItemStack(Items.BARRIER)), "foxstweaks.magnetar.magnets", () -> area.settings.magnets(),
+                () -> area(area.settings.modes(!area.settings.magnets(), area.settings.collects())));
+        // Only means something while magnets are stopped.
+        icon(2, at, ItemButton.item(new ItemStack(FoxsTweaksItems.ITEM_MAGNET.get())), "foxstweaks.magnetar.own", () -> area.settings.ownerPasses(),
+                () -> area(area.settings.switches(area.settings.enabled(), area.settings.redstone(), !area.settings.ownerPasses())))
+                .active = area.canEdit && now.magnets();
+
+        String form = now.shape().name().toLowerCase(Locale.ROOT), key = "foxstweaks.magnetar.shape." + form;
+        shape = icon(3, at, ItemButton.mono(form), key, null, () -> {
+            shaping = true;
+            area.nextShape();
+            rebuildWidgets();
+        }).explain(() -> Component.empty().append(Component.translatable(key + ".tip")).append("\n").append(Component.translatable("foxstweaks.magnetar.shape.more")));
+        icon(4, at, ItemButton.mono("outlines"), "foxstweaks.magnetar.outline", area::pinned, area::togglePin).active = true;
+        icon(5, at, ItemButton.mono("mark"), "foxstweaks.magnetar.mark", null, area::markCorners);
+        icon(6, at, ItemButton.mono("adjust"), "foxstweaks.magnet.zone.adjust", null, () -> area.shapeInWorld(() -> minecraft.setScreen(this)));
+        icon(7, at, area.redstoneArt(), "foxstweaks.magnetar.redstone." + now.redstone().name().toLowerCase(Locale.ROOT), null, () -> {
+            area.nextRedstone();
+            rebuildWidgets();
+        });
+
+        var collect = addRenderableWidget(new ItemButton(this::theme, x, y + XP_AT, ItemButton.item(new ItemStack(Items.EXPERIENCE_BOTTLE)),
+                "foxstweaks.magnetar.xp.collect", () -> saveXp(xp.collecting(!xp.collects())))).square(20).toggles(() -> xp.collects());
+        collect.active = area.canEdit;
+        store = button(x + 22, y + XP_AT + 10, 69, "foxstweaks.magnetar.xp.store", () -> move(true)).tall(11);
+        retrieve = button(x + 93, y + XP_AT + 10, 69, "foxstweaks.magnetar.xp.retrieve", () -> move(false)).tall(11);
+    }
+
+    @Override
+    void drawWindow(GuiGraphics g, int x, int y) {
+        area.labels(g, x, y + 20);
+        theme.drawDivider(g, x, y + 71, WIDTH);
+        theme.drawDivider(g, x, y + 100, WIDTH);
+        drawXp(g, x + 22, y + XP_AT, WIDTH - 22);
+    }
+
+    @Override
+    void overWindow(GuiGraphics g, int x, int y, int mouseX, int mouseY) {
+        if (mouseX < x + 22 || mouseX >= x + WIDTH || mouseY < y + XP_AT || mouseY >= y + XP_AT + 9)
+            return;
+
+        int points = points();
+        g.renderComponentTooltip(font, List.of(Component.translatable("foxstweaks.magnetar.xp.amount", String.format("%,d", points),
+                String.format("%,d", LevelPoints.level(points))), xpState().copy().withStyle(xpFine() ? ChatFormatting.GRAY : ChatFormatting.RED)), mouseX, mouseY);
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button == 1 && FoxKit.POPOVERS.open(this) == null && shape.active && shape.isMouseOver(mouseX, mouseY)) {
+            pickSize();
+            return true;
+        }
+        if (super.mouseClicked(mouseX, mouseY, button)) {
+            shaping |= getFocused() instanceof Stepper s && area.owns(s);
+            return true;
+        }
+        return false;
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        MagnetBlocker was = area.settings;
+        boolean done = super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+        shaping |= !was.equals(area.settings);
+        return done;
     }
 
     // ---- filters ----
@@ -213,174 +289,159 @@ public class MagnetarScreen extends MagnetWindow {
 
     @Override
     public Component network() {
-        return meLabel(status()).copy().withStyle(ae() == MagnetNetwork.ONLINE ? ChatFormatting.GREEN : ChatFormatting.RED);
-    }
-
-    @Override
-    public boolean leftovers() {
-        return filters.chest();
-    }
-
-    @Override
-    public void leftovers(boolean on) {
-        save(filters.withChest(on));
-    }
-
-    private static Component meLabel(String key) {
-        return Component.translatable("foxstweaks.item_collector.me." + key);
+        return Component.translatable("foxstweaks.item_collector.me." + status())
+                .withStyle(ae() == MagnetNetwork.ONLINE ? ChatFormatting.GREEN : ChatFormatting.RED);
     }
 
     private Direction mounted() {
-        BlockPos pos = area.settings.at().pos();
-        var state = minecraft.level.getBlockState(pos);
+        var state = minecraft.level.getBlockState(area.settings.at().pos());
         return state.hasProperty(ItemCollectorBlock.FACING) ? state.getValue(ItemCollectorBlock.FACING) : Direction.DOWN;
     }
 
-    private ItemStack neighbour(Direction side) {
-        BlockPos pos = area.settings.at().pos().relative(side);
-        return new ItemStack(minecraft.level.getBlockState(pos).getBlock());
-    }
-
-    private static Component sideName(Direction side) {
-        return Component.translatable("foxstweaks.item_collector.side." + side.getSerializedName());
-    }
-
-    private Component blockName(Direction side) {
-        return minecraft.level.getBlockState(area.settings.at().pos().relative(side)).getBlock().getName();
-    }
-
-    private boolean toNetwork(Dest dest) {
-        return dest == Dest.ME || dest == Dest.AUTO && ae() > MagnetNetwork.UNLINKED;
-    }
-
     @Override
-    public ItemButton.Art picture(Dest dest) {
-        ItemStack block = toNetwork(dest) ? aeIcon() : neighbour(dest.side(mounted()));
-        return block.isEmpty() ? ItemButton.mono("box") : ItemButton.item(block);
+    public Component blockName(Direction side) {
+        return minecraft.level.getBlockState(area.settings.at().pos().relative(side)).getBlock().getName();
     }
 
     @Override
     public Component place(Dest dest) {
+        if (dest == Dest.ME || dest == Dest.AUTO && ae() > MagnetNetwork.UNLINKED)
+            return Component.translatable("foxstweaks.item_collector.me.network");
+
         Direction side = dest.side(mounted());
-        Component name = toNetwork(dest) ? meLabel("network") : Component.empty().append(sideName(side)).append(": ").append(blockName(side));
-        return dest == Dest.AUTO ? Component.translatable("foxstweaks.sides.auto", name) : name;
+        return Component.empty().append(Component.translatable("foxstweaks.item_collector.side." + side.getSerializedName())).append(": ")
+                .append(blockName(side));
+    }
+
+    // ---- outputs ----
+
+    @Override
+    public Outputs outputs() {
+        return new Outputs(filters, xp, mounted(), ae() > MagnetNetwork.UNLINKED);
     }
 
     @Override
-    public Component shortPlace(Dest dest) {
-        return toNetwork(dest) ? Component.literal("AE2") : sideName(dest.side(mounted()));
+    public void save(Outputs next) {
+        if (!next.filters().equals(filters))
+            save(next.filters());
+        if (!next.xp().equals(xp))
+            saveXp(next.xp());
     }
 
     @Override
-    public String letter(Dest dest) {
-        return Component.translatable("foxstweaks.sides.letter." + dest.side(mounted()).getSerializedName()).getString();
+    public int selected() {
+        return panel.selected();
     }
 
-    private static Component mountedNote(Direction side, Direction mounted) {
-        return side == mounted ? Component.translatable("foxstweaks.sides.mounted").withStyle(ChatFormatting.GRAY) : null;
-    }
-
-    /** The mounted block is stored as such, so it stays right wherever the Magnetar is put. */
     @Override
-    public void pickPlace(AbstractWidget anchor, Component title, Supplier<Dest> now, boolean auto, boolean network, Consumer<Dest> set) {
-        var sides = new SidePopover(this::theme, title, () -> place(now.get()), auto || network)
-                .sides(this::neighbour, this::blockName, this::takesItems, () -> now.get() == Dest.AUTO || now.get() == Dest.ME ? null
-                        : now.get().side(mounted()), side -> mountedNote(side, mounted()), side -> set.accept(side == mounted() ? Dest.MOUNTED : Dest.of(side)));
-
-        if (network)
-            sides.extra(0, MagnetWindow::aeIcon, meLabel("network"), this::network, () -> now.get() == Dest.ME, () -> set.accept(Dest.ME));
-        if (auto)
-            sides.extra(0, () -> new ItemStack(Items.COMPASS), Component.translatable("foxstweaks.sides.auto.short"),
-                    () -> Component.translatable("foxstweaks.sides.auto.tip"), () -> now.get() == Dest.AUTO, () -> set.accept(Dest.AUTO));
-
-        sides.popover().attach(FoxKit.POPOVERS, this).open(anchor, KitPopover.Side.BELOW, width, height);
+    public @Nullable ResourceLocation fluid() {
+        return fluids.isEmpty() ? null : BuiltInRegistries.FLUID.getKey(fluids.getFirst());
     }
 
-    /** A modded inventory may only answer on the server, so anything with a block entity can be picked. */
-    private boolean takesItems(Direction side) {
+    @Override
+    public ItemStack picture(Dest face) {
+        return face == Dest.ME ? aeIcon()
+                : new ItemStack(minecraft.level.getBlockState(area.settings.at().pos().relative(face.side(mounted()))).getBlock());
+    }
+
+    /** A modded block may only answer on the server, so one with a block entity counts, unless it is known to hold only the other. */
+    @Override
+    public boolean takes(Direction side, boolean fluid) {
         BlockPos pos = area.settings.at().pos().relative(side);
-        return minecraft.level.getCapability(Capabilities.ItemHandler.BLOCK, pos, side.getOpposite()) != null
-                || minecraft.level.getBlockEntity(pos) != null;
+        boolean items = minecraft.level.getCapability(Capabilities.ItemHandler.BLOCK, pos, side.getOpposite()) != null;
+        boolean tank = minecraft.level.getCapability(Capabilities.FluidHandler.BLOCK, pos, side.getOpposite()) != null;
+        return fluid ? tank || !items && minecraft.level.getBlockEntity(pos) != null : items || minecraft.level.getBlockEntity(pos) != null;
+    }
+
+    @Override
+    void initSide(int x, int y) {
+        net.place(this::addRenderableWidget, x + (SIDE_INNER - OutputsPanel.NET) / 2, y + NET, AE);
+
+        int at = y + BUTTONS;
+        var extra = addRenderableWidget(new TextButton(this::theme, x, at, SIDE_INNER, () -> Component.translatable("foxstweaks.magnetar.xp.extra."
+                + (voidsXp() ? "void" : "keep")), () -> saveXp(xp.voiding(!xp.voids())))).tall(15).tight()
+                .tip(() -> Component.translatable("foxstweaks.magnetar.xp.extra." + (voidsXp() ? "void" : "keep") + ".tip"));
+        extra.active = area.canEdit && ServerConfig.magnetAllowVoid();
+
+        var as = new TextButton[1];
+        as[0] = addRenderableWidget(new TextButton(this::theme, x, at + 17, SIDE_INNER, () -> fluids.isEmpty() ? Component.translatable("foxstweaks.magnetar.xp.no_fluids")
+                : Component.translatable("foxstweaks.magnetar.xp.fluid", sent() == null ? Component.translatable("foxstweaks.magnetar.xp.fluid.none") : fluidName(sent())),
+                () -> pickFluid(as[0]))).tall(15).tight().mayCut().tip(() -> Component.translatable(fluids.isEmpty() ? "foxstweaks.magnetar.xp.no_fluids.tip"
+                        : "foxstweaks.magnetar.xp.as.tip"));
+        as[0].active = area.canEdit && !fluids.isEmpty();
+
+        // For every filter at once, and with AE2 about where things go.
+        choice(x, at + 35, "protect", () -> filters.protect(), () -> save(filters.withProtect(!filters.protect())), Items.DIAMOND_SWORD);
+        if (AE)
+            choice(x, at + 54, "chest", () -> filters.chest(), () -> save(filters.withChest(!filters.chest())), Items.CHEST);
+    }
+
+    private void choice(int x, int y, String key, java.util.function.BooleanSupplier on, Runnable flip, net.minecraft.world.item.Item item) {
+        addRenderableWidget(new ItemButton(this::theme, x, y, ItemButton.item(new ItemStack(item)), "foxstweaks.filter." + key, flip).toggles(on)
+                .label(Component.translatable("foxstweaks.filter." + key + ".short"), SIDE_INNER)).active = area.canEdit;
+    }
+
+    @Override
+    void drawSide(GuiGraphics g, int x, int y) {
+        g.drawString(font, Component.translatable("foxstweaks.outputs"), x + 1, y + 7, theme.text, false);
+        net.legend(g, font, x + 1, y + LEGEND);
+        g.drawString(font, Component.translatable("foxstweaks.outputs.cycle"), x + 1, y + HINT, theme.muted, false);
+
+        int at = y + BUTTONS + (AE ? 74 : 55);
+        for (var row : font.split(xpState(), SIDE_INNER)) {
+            if (at + 8 <= y + H - 5)
+                g.drawString(font, row, x + 1, at, xpFine() ? theme.muted : theme.error, false);
+            at += 9;
+        }
     }
 
     // ---- area ----
 
-    private void area(Supplier<MagnetBlocker> next) {
-        area.change(next.get());
+    private void area(MagnetBlocker next) {
+        area.change(next);
         rebuildWidgets();
     }
 
-    private KitCheckbox areaTick(int x, int y, int w, String key, boolean on, Supplier<MagnetBlocker> next) {
-        var box = tick(x, y, w, key, on, now -> area(next));
-        box.active = area.canEdit;
-        return box;
-    }
-
-    private void initArea(int x, int y) {
-        // What is shown; a press starts from the settings of that moment.
-        MagnetBlocker now = area.settings;
-        areaTick(x, y, WIDTH, "foxstweaks.magnetar.collects", now.collects(), () -> area.settings.modes(area.settings.magnets(), !now.collects()));
-        areaTick(x, y + 15, WIDTH, "foxstweaks.magnetar.magnets", now.magnets(), () -> area.settings.modes(!now.magnets(), area.settings.collects()));
-        // Only means something while magnets are blocked.
-        areaTick(x + 12, y + 30, WIDTH - 12, "foxstweaks.magnetar.own", now.ownerPasses(),
-                () -> area.settings.switches(area.settings.enabled(), area.settings.redstone(), !now.ownerPasses())).active = area.canEdit && now.magnets();
-
-        button(x, y + 48, WIDTH, "foxstweaks.magnet.zone.adjust", () -> area.shapeInWorld(() -> minecraft.setScreen(this))).active = area.canEdit;
-        button(x, y + 66, 80, "foxstweaks.magnetar.mark", area::markCorners).active = area.canEdit;
-        Vec3i size = now.size();
-        var sized = addRenderableWidget(new TextButton(this::theme, x + 82, y + 66, 80,
-                Component.literal(size.getX() + " x " + size.getY() + " x " + size.getZ()), () -> {
-                    numbers = true;
-                    rebuildWidgets();
-                })).more().tip(() -> Component.translatable("foxstweaks.magnetar.numbers.tip"));
-        sized.active = area.canEdit;
-
-        String shape = "foxstweaks.magnetar.shape." + now.shape().name().toLowerCase(Locale.ROOT);
-        var shapes = addRenderableWidget(new TextButton(this::theme, x, y + 84, 80, Component.translatable(shape),
-                () -> area(() -> area.settings.shaped(MagnetBlocker.Shape.values()[(now.shape().ordinal() + (Screen.hasShiftDown() ? 2 : 1)) % 3]))))
-                .tip(() -> Component.translatable(shape + ".tip"));
-        shapes.active = area.canEdit;
-        tick(x + 84, y + 85, 78, "foxstweaks.magnetar.outline", area.pinned(), on -> area.togglePin());
-
-        String redstone = "foxstweaks.magnetar.redstone." + now.redstone().name().toLowerCase(Locale.ROOT);
-        addRenderableWidget(new TextButton(this::theme, x, y + 105, WIDTH, Component.translatable(redstone), () -> {
-            area.nextRedstone();
-            rebuildWidgets();
-        }).tall(18).icon(area::redstoneArt).tip(() -> Component.translatable(redstone + ".tip"))).active = area.canEdit;
-    }
-
-    private void initNumbers(int x, int y) {
-        back(() -> numbers = false);
-
-        int third = WIDTH / 3;
+    /** Ready-made sizes and places, on a right click on the shape. */
+    private void pickSize() {
+        var popover = new KitPopover(this::theme, 150, 0).title(Component.translatable("foxstweaks.magnetar.numbers"));
         for (int i = 0; i < 3; i++) {
             Vec3i size = AreaEditor.SIZES[i];
-            preset(x + i * third, y, third - (i < 2 ? 1 : 0), "preset." + AreaEditor.SIZE_NAMES[i], () -> area.sized(size))
-                    .litWhile(() -> area.sized(size).equals(area.settings));
+            preset(popover, i, 0, "preset." + AreaEditor.SIZE_NAMES[i], () -> area.sized(size)).litWhile(() -> area.sized(size).equals(area.settings));
         }
-
-        area.steppers(this::addRenderableWidget, x, y + 30, WIDTH, 26);
-        preset(x, y + 69, third - 1, "preset.square", area::square);
-        preset(x + third, y + 69, third - 1, "preset.centre", area::centred);
-        preset(x + 2 * third, y + 69, third, "preset.above", area::onFloor);
+        preset(popover, 0, 1, "preset.square", area::square);
+        preset(popover, 1, 1, "preset.centre", area::centred);
+        preset(popover, 2, 1, "preset.above", area::onFloor);
+        popover.attach(FoxKit.POPOVERS, this).open(shape, KitPopover.Side.BELOW, width, height);
     }
 
-    private TextButton preset(int x, int y, int w, String key, Supplier<MagnetBlocker> next) {
-        return button(x, y, w, text(key), () -> area(next));
+    private TextButton preset(KitPopover popover, int column, int row, String key, Supplier<MagnetBlocker> next) {
+        String at = "foxstweaks.magnet_blocker." + key;
+        return popover.add(new TextButton(this::theme, 0, 0, 49, Component.translatable(at), () -> {
+            shaping = true;
+            area.change(next.get());
+        }).tight().tip(() -> Component.translatable(at + ".tip")), column * 50 + column / 2, row * 18);
+    }
+
+    /** Nothing comes of it as it is set, though it is on. */
+    private boolean idle() {
+        MagnetBlocker now = area.settings;
+        return now.active() && (!now.magnets() && !now.collects() && !xp.collects() || nowhere());
+    }
+
+    private boolean nowhere() {
+        return area.settings.collects() && ae() < MagnetNetwork.OFFLINE && filters.filters().isEmpty() && filters.rest().action() != Action.LEAVE
+                && !takes(filters.rest().to().side(mounted()), false);
     }
 
     /** What it is doing, or why it does nothing. */
     private Component working() {
         MagnetBlocker now = area.settings;
 
-        if (!area.canEdit)
-            return Component.translatable(text("read_only"), now.ownerName());
-
         if (!now.magnets() && !now.collects() && now.active())
             return Component.translatable("foxstweaks.magnetar." + (xp.collects() ? "xp.only" : "idle"));
 
-        if (now.collects() && now.active() && ae() < MagnetNetwork.OFFLINE && filters.filters().isEmpty()
-                && !takesItems(filters.rest().to().side(mounted())))
+        if (now.active() && nowhere())
             return Component.translatable("foxstweaks.magnetar." + (now.magnets() ? "both." : "") + "no_inventory");
 
         return Component.translatable(text("status." + (!now.enabled() ? "off" : now.active() ? "active"
@@ -392,32 +453,14 @@ public class MagnetarScreen extends MagnetWindow {
     private void saveXp(CollectorXp.Settings next) {
         xp = next;
         PacketDistributor.sendToServer(new MagnetNetwork.CollectorXpSave(area.settings.at().pos(), xp));
-        rebuildWidgets();
     }
 
-    private void initXp(int x, int y) {
-        tick(x, y, WIDTH, "foxstweaks.magnetar.xp.collect", xp.collects(), on -> saveXp(xp.collecting(on)));
-        tick(x, y + 15, WIDTH, "foxstweaks.magnetar.xp.void", xp.voids(), on -> saveXp(xp.voiding(on))).active = ServerConfig.magnetAllowVoid();
+    private boolean voidsXp() {
+        return xp.voids() && ServerConfig.magnetAllowVoid();
+    }
 
-        store = button(x, y + 50, 80, "foxstweaks.magnetar.xp.store", () -> move(true));
-        retrieve = button(x + 82, y + 50, 80, "foxstweaks.magnetar.xp.retrieve", () -> move(false));
-
-        var to = new TextButton[1];
-        to[0] = addRenderableWidget(new TextButton(this::theme, x, y + 69, WIDTH, () -> Component.translatable("foxstweaks.magnetar.xp.to", xpTarget()),
-                () -> pickTank(to[0]))).tall(18).icon(() -> {
-                    ItemStack block = xp.me() ? aeIcon() : takesFluid(xpSide()) ? neighbour(xpSide()) : ItemStack.EMPTY;
-                    return block.isEmpty() ? ItemButton.mono("box") : ItemButton.item(block);
-                }).mayCut().tip(() -> Component.empty().append(xpTarget()).append("\n")
-                        .append(Component.translatable("foxstweaks.magnetar.xp.sides.tip").withStyle(ChatFormatting.GRAY)));
-
-        Fluid sent = sent();
-        var as = new TextButton[1];
-        as[0] = addRenderableWidget(new TextButton(this::theme, x, y + 88, WIDTH, fluids.isEmpty() ? Component.translatable("foxstweaks.magnetar.xp.no_fluids")
-                : sent == null ? Component.translatable("foxstweaks.magnetar.xp.unsent")
-                : Component.translatable("foxstweaks.magnetar.xp.as", fluidName(sent)), () -> pickFluid(as[0]))).tall(18)
-                .icon(() -> sent == null ? ItemButton.item(new ItemStack(Items.BARRIER)) : fluidArt(sent)).mayCut()
-                .tip(() -> Component.translatable(fluids.isEmpty() ? "foxstweaks.magnetar.xp.no_fluids" : "foxstweaks.magnetar.xp.as.tip"));
-        as[0].active = !fluids.isEmpty();
+    private int points() {
+        return collector() == null ? 0 : collector().xp().points();
     }
 
     private void move(boolean in) {
@@ -425,18 +468,7 @@ public class MagnetarScreen extends MagnetWindow {
                 Screen.hasControlDown() ? MagnetNetwork.CollectorXpMove.ALL : Screen.hasShiftDown() ? 10 : 1));
     }
 
-    private void pickTank(AbstractWidget anchor) {
-        var sides = new SidePopover(this::theme, Component.translatable("foxstweaks.magnetar.xp.sides"), this::xpTarget, AE)
-                .sides(this::neighbour, this::blockName, this::takesFluid, () -> xp.me() || !takesFluid(xpSide()) ? null : xpSide(),
-                        side -> mountedNote(side, mounted()),
-                        side -> saveXp(xp.to(side == mounted() ? Optional.empty() : Optional.of(side), false)));
-        if (AE)
-            sides.extra(0, MagnetWindow::aeIcon, meLabel("network"), this::network, () -> xp.me(), () -> saveXp(xp.to(Optional.empty(), true)));
-
-        sides.popover().attach(FoxKit.POPOVERS, this).open(anchor, KitPopover.Side.ABOVE, width, height);
-    }
-
-    /** Every XP fluid there is, and none of them. */
+    /** Every XP fluid there is, none of them, and the network, which is no face for XP but took it before 1.177.0. */
     private void pickFluid(AbstractWidget anchor) {
         var popover = new KitPopover(this::theme, FLUIDS * 18, 0).title(Component.translatable("foxstweaks.magnetar.xp.pick")).maxContentHeight(108);
         popover.add(new ItemButton(this::theme, 0, 0, ItemButton.item(new ItemStack(Items.BARRIER)), "foxstweaks.magnetar.xp.unsent",
@@ -452,12 +484,18 @@ public class MagnetarScreen extends MagnetWindow {
                     .explain(() -> Component.empty().append(Component.literal(modName(id.getNamespace())).withStyle(ChatFormatting.BLUE))
                             .append("\n").append(Component.translatable("foxstweaks.magnetar.xp.rate", CollectorXp.rate(fluid))));
         }
+        if (AE)
+            popover.add(new ItemButton(this::theme, 0, 0, ItemButton.item(aeIcon()), "foxstweaks.magnetar.xp.me", () -> {
+                boolean on = xp.to().equals(Optional.of(Dest.ME));
+                saveXp(on ? xp.to(Optional.empty()) : xp.to(Optional.of(Dest.ME)).as(xp.fluid().isPresent() ? xp.fluid() : Optional.ofNullable(fluid())));
+            }).toggles(() -> xp.to().equals(Optional.of(Dest.ME))).label(Component.translatable("foxstweaks.magnetar.xp.me"), FLUIDS * 18),
+                    0, (fluids.size() / FLUIDS + 1) * 18 + 2);
 
         popover.attach(FoxKit.POPOVERS, this).open(anchor, KitPopover.Side.ABOVE, width, height);
     }
 
     /** The fluid that was picked, or null. */
-    private Fluid sent() {
+    private @Nullable Fluid sent() {
         return fluids.stream().filter(f -> xp.fluid().equals(Optional.of(BuiltInRegistries.FLUID.getKey(f)))).findFirst().orElse(null);
     }
 
@@ -479,96 +517,55 @@ public class MagnetarScreen extends MagnetWindow {
         };
     }
 
-    private Direction xpSide() {
-        return xp.side().orElse(mounted());
-    }
-
-    private Component xpTarget() {
-        return xp.me() ? meLabel("network") : !takesFluid(xpSide()) ? Component.translatable("foxstweaks.magnetar.xp.sides.none")
-                : Component.empty().append(sideName(xpSide())).append(": ").append(blockName(xpSide()));
-    }
-
-    /** A modded tank may only answer on the server, so of the rest only what is known to hold items is left out. */
-    private boolean takesFluid(Direction side) {
-        BlockPos pos = area.settings.at().pos().relative(side);
-        return minecraft.level.getCapability(Capabilities.FluidHandler.BLOCK, pos, side.getOpposite()) != null
-                || minecraft.level.getBlockEntity(pos) != null
-                && minecraft.level.getCapability(Capabilities.ItemHandler.BLOCK, pos, side.getOpposite()) == null;
-    }
-
-    /** For client/dev/MagnetCheck: which line the page showed last. */
-    public String devXpState = "";
-
-    private void drawXp(GuiGraphics g, int x, int y) {
-        var collector = collector();
-        int points = collector == null ? 0 : collector.xp().points();
-        boolean full = collector != null && collector.xp().full();
-        int bar = y + 33;
-
-        store.active = !full && (minecraft.player.experienceLevel > 0 || minecraft.player.experienceProgress > 0);
-        retrieve.active = points > 0;
-
-        g.fill(x, bar, x + WIDTH, bar + 14, theme.dark ? 0xFF08080C : 0xFF3C3D4A);
-        g.fill(x + 1, bar + 1, x + WIDTH - 1, bar + 13, 0xFF1B1D22);
-        // How far into the level, as the game's own bar: against all it can hold it would never move.
-        int level = LevelPoints.level(points);
-        double part = (points - LevelPoints.total(level)) / (double) (LevelPoints.total(level + 1) - LevelPoints.total(level));
-        g.fill(x + 1, bar + 1, x + 1 + (int) (part * (WIDTH - 2)), bar + 13, XP_COLOR);
-        Component amount = Component.translatable("foxstweaks.magnetar.xp.amount", String.format("%,d", points), String.format("%,d", level));
-        g.drawString(font, amount, x + (WIDTH - font.width(amount)) / 2, bar + 3, 0xFFFFFFFF, false);
-
+    /** What becomes of the orbs and of what is stored. */
+    private String xpDoes() {
         MagnetBlocker now = area.settings;
-        Fluid fluid = sent();
-        String state = !now.enabled() ? "off" : !now.active() ? "waits"
+        var collector = collector();
+        boolean sends = sent() != null && xp.to().isPresent();
+        return !now.enabled() ? "off" : !now.active() ? "waits"
                 // What becomes of the orbs comes before why nothing leaves.
-                : xp.collects() && full ? xp.voids() && ServerConfig.magnetAllowVoid() ? "voiding" : "full"
-                : fluid != null && collector != null && collector.xp().stuck() ? "stuck"
-                : !xp.collects() ? "idle" : fluid == null ? "stores" : "active";
-        devXpState = state;
-        GuiKitTheme.drawClippedText(g, font, Component.translatable("foxstweaks.magnetar.xp.state." + state), x, x + WIDTH,
-                y + 109, state.equals("active") || state.equals("stores") ? theme.accentBlue : theme.error, false);
+                : xp.collects() && collector != null && collector.xp().full() ? voidsXp() ? "voiding" : "full"
+                : sends && collector != null && collector.xp().stuck() ? "stuck"
+                : !xp.collects() ? "idle" : sends ? "active" : "stores";
     }
 
-    // ---- drawing ----
-
-    @Override
-    void drawPage(GuiGraphics g, int x, int y) {
-        if (open == Tab.XP) {
-            drawXp(g, x, y);
-        } else if (numbers) {
-            area.labels(g, x, y + 30, WIDTH, 26);
-        } else {
-            GuiKitTheme.drawClippedText(g, font, working(), x, x + WIDTH, y + 127,
-                    area.settings.active() && area.canEdit ? theme.accentBlue : theme.error, false);
-        }
+    private Component xpState() {
+        return Component.translatable("foxstweaks.magnetar.xp.state." + xpDoes());
     }
 
-    @Override
-    void overPage(GuiGraphics g, int x, int y, int mouseX, int mouseY) {
-        if (open == Tab.AREA && !numbers && !area.settings.ownerName().isEmpty() && mouseX >= x && mouseX < x + WIDTH && mouseY >= y + 125
-                && mouseY < y + 136)
-            g.renderTooltip(font, Component.translatable(text("owner"), area.settings.ownerName()), mouseX, mouseY);
+    private boolean xpFine() {
+        return switch (xpDoes()) {
+            case "active", "stores", "idle" -> true;
+            default -> false;
+        };
+    }
+
+    private void drawXp(GuiGraphics g, int x, int y, int w) {
+        int points = points(), level = LevelPoints.level(points);
+        boolean full = collector() != null && collector().xp().full();
+        store.active = area.canEdit && !full && (minecraft.player.experienceLevel > 0 || minecraft.player.experienceProgress > 0);
+        retrieve.active = area.canEdit && points > 0;
+
+        g.fill(x, y, x + w, y + 9, theme.dark ? 0xFF08080C : 0xFF3C3D4A);
+        // How far into the level, as the game's own bar: against all it can hold it would never move.
+        double part = (points - LevelPoints.total(level)) / (double) (LevelPoints.total(level + 1) - LevelPoints.total(level));
+        g.fill(x + 1, y + 1, x + 1 + (int) (part * (w - 2)), y + 8, XP_COLOR);
+        Component line = Component.translatable("foxstweaks.magnetar.xp.level", String.format("%,d", level));
+        g.drawString(font, line, x + (w - font.width(line)) / 2, y + 1, xp.collects() && !xpFine() ? 0xFFFF8080 : 0xFFFFFFFF, false);
     }
 
     // ---- hooks for client/dev/MagnetCheck ----
-
-    /** Opens a page: filters, area, xp. */
-    public void devShow(String tab) {
-        show(Tab.valueOf(tab.toUpperCase(Locale.ROOT)));
-    }
-
-    public void devNumbers() {
-        numbers = true;
-        rebuildWidgets();
-    }
 
     public void devSteppers() {
         area.devSteppers();
     }
 
+    public void devSizes() {
+        pickSize();
+    }
+
     public void devModes(boolean magnets, boolean collects) {
-        area.change(area.settings.modes(magnets, collects));
-        rebuildWidgets();
+        area(area.settings.modes(magnets, collects));
     }
 
     public String devRedstoneMode() {
@@ -579,7 +576,17 @@ public class MagnetarScreen extends MagnetWindow {
         return xp;
     }
 
-    public void devClickInventory(int slot) {
-        panel.clickInventory(slot);
+    /** What becomes of the experience: off, waits, voiding, full, stuck, idle, active, stores. */
+    public String devXpState() {
+        return xpDoes();
+    }
+
+    /** What is on a face of the net, such as "1 O XP". */
+    public String devOn(Dest face) {
+        return net.devOn(face);
+    }
+
+    public String devWorking() {
+        return working().getString();
     }
 }

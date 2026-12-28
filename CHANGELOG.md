@@ -2,24 +2,28 @@
 
 ## 1.177.0
 
-- New screens for the Item Magnet and the Magnetar. There is one row of six filter slots. Click a slot to open it. Each filter holds items,
-  tags and whole mods, mixed as you like, and does one thing: Take, AE2, Void or Leave. The Magnetar says Store instead of Take and can pick
-  a side for it.
+- New screens for the Item Magnet and the Magnetar: everything on one page. One row of nine filter slots, switches as pictures that say what they
+  do when you point at them, and your inventory below. Click a slot and the filter opens beside the window. Each filter holds items,
+  tags and whole mods, mixed as you like, and does one thing: Take, AE2, Void or Leave. On the Magnetar these are Store, AE2, Void and Skip.
 - The first filter that matches decides. Drag a filter to change the order, right-click it to pause it. A paused filter keeps its items.
-- In an open slot, click an item in your inventory to put it in the filter. Dragging from JEI or EMI works too, and so does typing a #tag or @mod.
-  There is room for 54 entries; scroll to see more than 27.
+- Drag an item from your inventory onto a slot, or Shift-click it to start a new filter. With a filter open, a click puts an item in and another one
+  takes it out. Dragging from JEI or EMI works too, and so does typing a #tag or @mod. There is room for 54 entries; scroll to see more than 36.
 - Click an entry to choose what it stands for: only this item, everything with one of its tags, or its whole mod. You can change it back any
   time. Right-click removes it.
 - Each entry has its own conditions: name, enchanted, durability and exact data.
 - With AE2 and Void you choose how many to keep on you, with Take where to stop.
-- Rest says what happens to everything that is in no filter. It can never be Void.
-- Full says what happens when there is no room: leave it, send it to AE2 or void it. Void only deletes when the storage is really full, never
+- Others says what happens to everything that is in no filter. It can never be Void.
+- No room says what happens when it does not fit: leave it, send it to AE2 or void it. Void only deletes when the storage is really full, never
   because AE2 is offline or the chest is gone. It spares named and enchanted items if you want. The magnet also
   spares anything a player threw.
-- Magnetar: store your own levels in it and take them back. Click for 1 level, Shift for 10, Ctrl for all. The page shows how much is stored.
+- Magnetar: the barrel in its title opens Outputs, the block unfolded with AE2 beside it. Click a face to choose what goes there: the selected
+  filter, Others, XP or all of them. What has no face goes into the block it sits on, and XP stays in the Magnetar.
+- Magnetar: store your own levels in it and take them back. Click for 1 level, Shift for 10, Ctrl for all. A bar shows how much is stored.
+- The barrier in the magnet's title opens your no-magnet zones. On a wide enough screen both panels stay open together.
+- A dot beside the title says whether AE2 is linked (green), not linked (gray) or offline (gold).
 - Fixed: Jade called the Magnetar's tank empty while it held experience. It now shows the amount, also before you pick a fluid, and pipes can
   pull it. Nothing is sent anywhere until you pick a fluid.
-- Your magnets and Magnetars keep doing what they did. Their old lists become filters; if that makes more than six, the row gets pages.
+- Your magnets and Magnetars keep doing what they did. Their old lists become filters; if that makes more than nine, the row gets pages.
 - Removed: the Include, Exclude and Off lists, the separate Void and AE2 lists, and priorities (the order of the row replaces them).
   Clicking your items in the magnet's window no longer moves them.
 

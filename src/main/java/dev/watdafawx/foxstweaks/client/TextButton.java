@@ -1,6 +1,7 @@
 package dev.watdafawx.foxstweaks.client;
 
 import java.util.function.BooleanSupplier;
+import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
 import org.jetbrains.annotations.Nullable;
@@ -19,8 +20,9 @@ class TextButton extends KitButton {
     private @Nullable Supplier<Component> text, tip;
     private @Nullable Supplier<ItemButton.Art> icon;
     private @Nullable BooleanSupplier lit;
+    private @Nullable IntSupplier line;
     private boolean left, more, mayCut;
-    private int line, pad = 3;
+    private int pad = 3;
 
     TextButton(Supplier<GuiKitTheme> theme, int x, int y, int w, Component text, Runnable press) {
         super(theme, x, y, w, HEIGHT, text, b -> press.run());
@@ -62,6 +64,12 @@ class TextButton extends KitButton {
         return this;
     }
 
+    /** Room before the word for something else. */
+    TextButton indent(int by) {
+        pad = by;
+        return this;
+    }
+
     TextButton tall(int height) {
         setHeight(height);
         return this;
@@ -72,8 +80,8 @@ class TextButton extends KitButton {
         return this;
     }
 
-    /** The colour of the line under it while it is the one chosen. */
-    TextButton line(int color) {
+    /** The colour of the line under the word. */
+    TextButton under(IntSupplier color) {
         line = color;
         return this;
     }
@@ -115,8 +123,8 @@ class TextButton extends KitButton {
 
         super.renderWidget(g, mouseX, mouseY, partialTick);
 
-        if (line != 0 && isSelected())
-            g.fill(getX() + 1, getY() + height - 3, getX() + width - 1, getY() + height - 1, line);
+        if (line != null && active)
+            g.fill(getX() + 1, getY() + height - 3, getX() + width - 1, getY() + height - 1, line.getAsInt());
         if (!active && icon != null) {
             g.pose().pushPose();
             g.pose().translate(0, 0, 250);

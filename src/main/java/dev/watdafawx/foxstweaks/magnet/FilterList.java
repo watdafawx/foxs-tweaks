@@ -18,7 +18,7 @@ import net.minecraft.world.item.ItemStack;
  */
 public record FilterList(List<MagnetFilter> filters, MagnetFilter rest, Full full, boolean protect, boolean chest) {
     /** Slots in the row. More filters only come from settings made before 1.177.0, which are never thrown away. */
-    public static final int SLOTS = 6;
+    public static final int SLOTS = 9;
     static final int MAX_FILTERS = 1024, MAX_RULES = 2048;
 
     public enum Full {

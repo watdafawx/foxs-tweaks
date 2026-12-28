@@ -1,7 +1,9 @@
 package dev.watdafawx.foxstweaks.magnet;
 
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 import org.jetbrains.annotations.NotNull;
@@ -11,6 +13,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 import dev.watdafawx.foxstweaks.FoxsTweaks;
 import dev.watdafawx.foxstweaks.ServerConfig;
+import dev.watdafawx.foxstweaks.magnet.MagnetFilter.Dest;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -43,31 +46,46 @@ public final class CollectorXp {
     /** As much as an int counts, like Just Dire Things' Experience Holder. */
     private static final int CAPACITY = Integer.MAX_VALUE;
 
-    /** {@code side} empty is the block it is mounted on, {@code fluid} empty: nothing is sent anywhere. */
-    public record Settings(boolean collects, boolean voids, Optional<ResourceLocation> fluid, Optional<Direction> side, boolean me) {
-        public static final Settings NONE = new Settings(false, true, Optional.empty(), Optional.empty(), false);
+    /**
+     * {@code to} is where it is sent, empty: it stays stored. {@code fluid} empty: nothing is sent anywhere either.
+     */
+    public record Settings(boolean collects, boolean voids, Optional<ResourceLocation> fluid, Optional<Dest> to) {
+        public static final Settings NONE = new Settings(false, true, Optional.empty(), Optional.empty());
+        private static final String STAYS = "none";
         public static final Codec<Settings> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.BOOL.optionalFieldOf("collects", false).forGetter(Settings::collects),
                 Codec.BOOL.optionalFieldOf("voids", true).forGetter(Settings::voids),
                 ResourceLocation.CODEC.optionalFieldOf("fluid").forGetter(Settings::fluid),
-                Direction.CODEC.optionalFieldOf("side").forGetter(Settings::side),
-                Codec.BOOL.optionalFieldOf("me", false).forGetter(Settings::me)
-        ).apply(i, Settings::new));
+                Codec.STRING.optionalFieldOf("to", "").forGetter(s -> s.to().map(d -> d.name().toLowerCase(Locale.ROOT)).orElse(STAYS)),
+                // Only read: how it was saved before 1.177.0.
+                Direction.CODEC.optionalFieldOf("side").forGetter(s -> Optional.empty()),
+                Codec.BOOL.optionalFieldOf("me", false).forGetter(s -> false)
+        ).apply(i, (collects, voids, fluid, to, side, me) -> new Settings(collects, voids, fluid,
+                to.isEmpty() ? old(fluid, side, me) : dest(to))));
+
+        /** A side was optional and meant the block it is mounted on without one, which only mattered once a fluid was picked. */
+        private static Optional<Dest> old(Optional<ResourceLocation> fluid, Optional<Direction> side, boolean me) {
+            return me ? Optional.of(Dest.ME) : side.isPresent() ? side.map(Dest::of) : fluid.map(f -> Dest.MOUNTED);
+        }
+
+        private static Optional<Dest> dest(String name) {
+            return Arrays.stream(Dest.values()).filter(d -> d != Dest.AUTO && d.name().equalsIgnoreCase(name)).findFirst();
+        }
 
         public Settings collecting(boolean on) {
-            return new Settings(on, voids, fluid, side, me);
+            return new Settings(on, voids, fluid, to);
         }
 
         public Settings voiding(boolean on) {
-            return new Settings(collects, on, fluid, side, me);
+            return new Settings(collects, on, fluid, to);
         }
 
         public Settings as(Optional<ResourceLocation> next) {
-            return new Settings(collects, voids, next, side, me);
+            return new Settings(collects, voids, next, to);
         }
 
-        public Settings to(Optional<Direction> next, boolean network) {
-            return new Settings(collects, voids, fluid, next, network);
+        public Settings to(Optional<Dest> next) {
+            return new Settings(collects, voids, fluid, next);
         }
     }
 
@@ -199,20 +217,20 @@ public final class CollectorXp {
 
     private void push(ServerLevel level) {
         stuck = false;
-        if (picked() == Fluids.EMPTY)
+        if (picked() == Fluids.EMPTY || settings.to().isEmpty())
             return;
 
         FluidStack out = available();
         if (out.isEmpty())
             return;
 
-        if (settings.me()) {
+        if (settings.to().get() == Dest.ME) {
             if (owner.ae != null)
                 spend(owner.ae.resolve(owner).insert(out.getFluid(), out.getAmount()));
             return;
         }
 
-        Direction side = settings.side().orElse(owner.mounted());
+        Direction side = settings.to().get().side(owner.mounted());
         int i = side.ordinal();
         if (targets[i] == null)
             targets[i] = BlockCapabilityCache.create(Capabilities.FluidHandler.BLOCK, level,

@@ -40,7 +40,9 @@ files = ["client/datawb/Recipe*", "client/datawb/ItemPicker*", "client/datawb/St
 
 # --- world blocks and items
 [magnetUiCheck]
-files = ["client/Magnet*", "client/dev/MagnetCheck.java", "client/FilterPanel.java", "client/TextButton.java", "client/SidePopover.java", "client/ItemButton.java", "client/AreaEditor.java", "client/ZoneAdjuster.java", "client/Stepper.java", "client/GhostFilters.java"]
+files = ["client/Magnet*", "client/dev/MagnetCheck.java", "client/FilterPanel.java", "client/TextButton.java", "client/ItemButton.java", "client/ZoneAdjuster.java", "client/Stepper.java", "client/GhostFilters.java"]
+[magnetarUiCheck]
+files = ["client/MagnetarScreen.java", "client/MagnetWindow.java", "client/OutputsPanel.java", "client/AreaEditor.java", "client/FilterPanel.java", "client/dev/MagnetCheck.java", "client/TextButton.java", "client/ItemButton.java", "client/Stepper.java", "magnet/Outputs.java"]
 [magnetCheck]
 files = ["magnet/**", "mixin/OtherMagnetsMixin.java", "client/dev/MagnetCheck.java"]
 [magnetRulesCheck]
