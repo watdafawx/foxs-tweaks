@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.176.1
+
+- Item Magnet and Magnetar: what was called Destroy is now called Void, and the Experience switch is Void overflow.
+
 ## 1.176.0
 
 - New controls for the Wire Tool. Hold right on a block, pull to another one and let go: they are linked, first to last, with the Wire Nodes they

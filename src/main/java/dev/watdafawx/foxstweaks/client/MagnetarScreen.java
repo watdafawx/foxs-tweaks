@@ -387,10 +387,10 @@ public class MagnetarScreen extends Screen implements KitScaled, GhostFilters {
     private void initXp(int x, int y) {
         addRenderableWidget(new ItemButton(this::theme, x, y, ItemButton.word(Component.empty()),
                 "foxstweaks.magnetar.xp.collect", () -> saveXp(xp.collecting(!xp.collects())))).toggles(() -> xp.collects())
-                .tick(Component.translatable("foxstweaks.magnetar.xp.collect"), 86);
-        addRenderableWidget(new ItemButton(this::theme, x + 86, y, ItemButton.word(Component.empty()),
+                .tick(Component.translatable("foxstweaks.magnetar.xp.collect"), 72);
+        addRenderableWidget(new ItemButton(this::theme, x + 72, y, ItemButton.word(Component.empty()),
                 "foxstweaks.magnetar.xp.void", () -> saveXp(xp.voiding(!xp.voids())))).toggles(() -> xp.voids())
-                .tick(Component.translatable("foxstweaks.magnetar.xp.void.short"), 76)
+                .tick(Component.translatable("foxstweaks.magnetar.xp.void.short"), 90)
                 .active = ServerConfig.magnetAllowVoid();
 
         var sides = new SidePopover(this::theme, Component.translatable("foxstweaks.magnetar.xp.sides"), this::xpTarget, AE)
