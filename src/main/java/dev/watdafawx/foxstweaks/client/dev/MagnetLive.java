@@ -3,8 +3,10 @@ package dev.watdafawx.foxstweaks.client.dev;
 import static dev.watdafawx.foxstweaks.dev.MagnetWorld.*;
 
 import java.util.List;
+import java.util.Optional;
 
 import dev.watdafawx.foxstweaks.dev.MagnetWorld;
+import dev.watdafawx.foxstweaks.magnet.CollectorXp;
 import dev.watdafawx.foxstweaks.magnet.FilterList;
 import dev.watdafawx.foxstweaks.magnet.MagnetFilter.Action;
 import dev.watdafawx.foxstweaks.magnet.MagnetNetwork;
@@ -40,5 +42,8 @@ final class MagnetLive {
                 of(Action.AE2, 0, "@ae2").paused(true));
         set(p, s -> s.withFilters(FilterList.MAGNET.withFilters(filters)));
         collector(p).setFilters(FilterList.MAGNETAR.withFilters(filters));
+        // Some levels stored, so that the bar and Retrieve have something to show.
+        collector(p).setXp(new CollectorXp.Settings(true, false, Optional.empty(), Optional.empty()));
+        collector(p).xp().stored(500_000);
     }
 }
