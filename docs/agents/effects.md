@@ -16,7 +16,9 @@ works on any server. Call it "Effects", never "Auras". Off switch: `effectsEnabl
   Ours is its own layer above, because map mods shift the vanilla one. The inventory list is `RenderInventoryMobEffects`, cancelled.
 - **Panel** (`EffectsPanel`): drawn in `ContainerScreenEvent.Render.Foreground`, clicked through `ScreenEvent` at HIGH; there are
   no widgets. `layout` is the one source of positions, for drawing, clicks, JEI and EMI. It hangs from the nearest screen or window edge
-  (`effectsPanelAnchorX/Y` plus an offset), which is how it survives resizes. `effectsPanelColumns` 0 = by itself.
+  (`effectsPanelAnchorX/Y` plus an offset), which is how it survives resizes. `effectsPanelColumns` 0 = automatic.
+  Manual width keeps the whole columns plus `effectsPanelExtra` GUI pixels (zero for old saves). Tiles are centred,
+  cards fill the width. Moving or resizing above or below the inventory snaps a near match to its left edge and width.
 - **Looks** (`EffectsLook` + eight `Look*` classes, enum `ClientConfig.EffectsStyle`): `effectsHudLook` and `effectsPanelLook` are separate,
   default Medallion, picked in `EffectsLookScreen` (live preview from `EffectsSample`; hovering previews, a click sets). A look only draws: what is a countdown, where things hang and
   what a click does is the same for all. On the HUD, offsets count from the screen edge (`Hud.x/y`), so a look never asks which side it is on;

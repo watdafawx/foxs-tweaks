@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Wire Tool: Collect and Send to survive hotbar changes. Shift-right-click a waystone or teleport pad to use it mid-link.
+- Resize the Effects panel one pixel at a time. Above or below the inventory, it snaps to the inventory’s width and left edge.
 
 ## 1.178.2
 

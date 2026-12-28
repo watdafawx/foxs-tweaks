@@ -1279,6 +1279,7 @@
   "foxstweaks.configuration.effectsPanelX": "Inventory: offset X",
   "foxstweaks.configuration.effectsPanelY": "Inventory: offset Y",
   "foxstweaks.configuration.effectsPanelColumns": "Inventory: icons per row",
+  "foxstweaks.configuration.effectsPanelExtra": "Inventory: extra width in pixels",
   "foxstweaks.configuration.effectsPanelHeight": "Inventory: max. height",
   "foxstweaks.configuration.effectsPinned": "Pinned effects",
   "foxstweaks.configuration.effectsHidden": "Hidden effects",

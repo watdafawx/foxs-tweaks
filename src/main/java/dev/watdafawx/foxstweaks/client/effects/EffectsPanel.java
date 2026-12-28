@@ -161,24 +161,23 @@ public final class EffectsPanel {
         return columns * TILE + 2 * PAD;
     }
 
-    private static int columns(EffectRenderingInventoryScreen<?> screen) {
+    private static int panelWidth(EffectRenderingInventoryScreen<?> screen) {
         int set = ClientConfig.EFFECTS_PANEL_COLUMNS.get();
-        int most = Math.max(1, (screen.width - 4 - 2 * PAD) / TILE);
 
         if (set > 0)
-            return Math.min(set, most);
+            return Math.max(width(1), Math.min(screen.width - 4, width(set) + ClientConfig.EFFECTS_PANEL_EXTRA.get()));
 
         var mods = ModList.get();
         boolean list = mods.isLoaded("jei") || mods.isLoaded("emi") || mods.isLoaded("roughlyenoughitems");
         // An item list needs about five columns of its own to stay up, so leave it those.
         int space = screen.width - (screen.getGuiLeft() + screen.getXSize() + 2) - 2 - (list ? 100 : 0);
-        return Mth.clamp((space - 2 * PAD) / TILE, list ? 2 : 1, WIDEST);
+        return width(Mth.clamp((space - 2 * PAD) / TILE, list ? 2 : 1, WIDEST));
     }
 
     public static Layout layout(EffectRenderingInventoryScreen<?> screen) {
-        int columns = columns(screen), w = width(columns);
+        int w = panelWidth(screen);
         List<Cell> cells = new ArrayList<>();
-        int full = place(EffectsLook.panel(), columns, EffectsClient.kept(false), EffectsClient.countdowns(false), cells);
+        int full = place(EffectsLook.panel(), w, EffectsClient.kept(false), EffectsClient.countdowns(false), cells);
         int limit = ClientConfig.EFFECTS_PANEL_HEIGHT.get();
         int h = Math.min(full, screen.height - 4);
 
@@ -201,12 +200,13 @@ public final class EffectsPanel {
     }
 
     /** Fills {@code cells}, relative to the panel, and returns how high all of it is. */
-    private static int place(EffectsLook look, int columns, List<Entry> kept, List<Entry> timed, List<Cell> cells) {
+    private static int place(EffectsLook look, int w, List<Entry> kept, List<Entry> timed, List<Cell> cells) {
+        int columns = (w - 2 * PAD) / TILE, inset = (w - columns * TILE) / 2;
         boolean cards = columns >= CARD_COLUMNS;
         int y = TITLE, row = look.rowHeight();
 
         for (int i = 0; i < kept.size(); i++)
-            cells.add(new Cell(kept.get(i), PAD + i % columns * TILE, y + i / columns * TILE, TILE, TILE, false));
+            cells.add(new Cell(kept.get(i), inset + i % columns * TILE, y + i / columns * TILE, TILE, TILE, false));
 
         y += Mth.positiveCeilDiv(kept.size(), columns) * TILE;
 
@@ -214,8 +214,8 @@ public final class EffectsPanel {
             y += 3;
 
         for (int i = 0; i < timed.size(); i++)
-            cells.add(cards ? new Cell(timed.get(i), PAD, y + i * (row + 1), columns * TILE, row, true)
-                    : new Cell(timed.get(i), PAD + i % columns * TILE, y + i / columns * TILE, TILE, TILE, false));
+            cells.add(cards ? new Cell(timed.get(i), PAD, y + i * (row + 1), w - 2 * PAD, row, true)
+                    : new Cell(timed.get(i), inset + i % columns * TILE, y + i / columns * TILE, TILE, TILE, false));
 
         if (!timed.isEmpty())
             y += cards ? timed.size() * (row + 1) - 1 : Mth.positiveCeilDiv(timed.size(), columns) * TILE;
@@ -268,6 +268,7 @@ public final class EffectsPanel {
         ClientConfig.EFFECTS_PANEL_X.set(0);
         ClientConfig.EFFECTS_PANEL_Y.set(0);
         ClientConfig.EFFECTS_PANEL_COLUMNS.set(0);
+        ClientConfig.EFFECTS_PANEL_EXTRA.set(0);
         ClientConfig.EFFECTS_PANEL_HEIGHT.set(0);
         ClientConfig.SPEC.save();
     }
@@ -304,7 +305,7 @@ public final class EffectsPanel {
     /** The panel with made-up effects, its middle at {@code x}, {@code y}; for the look picker. */
     static void sample(GuiGraphics g, GuiKitTheme theme, EffectsLook look, Motion motion, int x, int y, int columns, List<Entry> kept, List<Entry> timed) {
         List<Cell> cells = new ArrayList<>();
-        int w = width(columns), h = place(look, columns, kept, timed, cells);
+        int w = width(columns), h = place(look, w, kept, timed, cells);
         paint(g, theme, look, motion, at(x - w / 2, y - h / 2, w, h, h, cells), 0, false, false, null, List.of(), null);
     }
 
@@ -532,30 +533,44 @@ public final class EffectsPanel {
         }
     }
 
+    private static void setWidth(int w) {
+        ClientConfig.EFFECTS_PANEL_COLUMNS.set((w - 2 * PAD) / TILE);
+        ClientConfig.EFFECTS_PANEL_EXTRA.set((w - 2 * PAD) % TILE);
+    }
+
     private static void drag(EffectRenderingInventoryScreen<?> screen, double mx, double my) {
         var at = layout(screen);
+        int left = screen.getGuiLeft(), top = screen.getGuiTop(), right = left + screen.getXSize(), bottom = top + screen.getYSize();
+        int x = at.x, y = at.y, w = at.w, h = at.h;
 
         if (hold == Hold.MOVE) {
-            int left = screen.getGuiLeft(), top = screen.getGuiTop(), right = left + screen.getXSize(), bottom = top + screen.getYSize();
-            int x = snap((int) Math.round(mx - grabX), 2, screen.width - at.w - 2, left - at.w - 2, right + 2, left, right - at.w);
-            int y = snap((int) Math.round(my - grabY), 2, screen.height - at.h - 2, top, bottom - at.h, bottom + 2, top - at.h - 2);
-            hang(screen, x, y, at.w, at.h);
+            x = snap((int) Math.round(mx - grabX), 2, screen.width - w - 2, left - w - 2, right + 2, left, right - w);
+            y = snap((int) Math.round(my - grabY), 2, screen.height - h - 2, top, bottom - h, bottom + 2, top - h - 2);
         }
         else if (hold == Hold.SIZE) {
-            int columns = Mth.clamp(Math.round((float) (mx - grabX - at.x - 2 * PAD) / TILE), 1,
-                    Math.min(16, Math.max(1, (screen.width - at.x - 2 * PAD) / TILE)));
-            int h = Math.max(TITLE + TILE + PAD, (int) Math.round(my - grabY - at.y));
-            ClientConfig.EFFECTS_PANEL_COLUMNS.set(columns);
-            ClientConfig.EFFECTS_PANEL_HEIGHT.set(0);
-            int full = layout(screen).full;
-
-            // Pulled past the last row: no limit, so there is never an empty foot and new effects get their room.
-            if (h < full - 4)
-                ClientConfig.EFFECTS_PANEL_HEIGHT.set(Math.min(2000, h));
-
-            // The top left corner is what stays, even when the panel hangs from an edge on the other side.
-            hang(screen, at.x, at.y, width(columns), layout(screen).h);
+            int maxWidth = Math.min(width(16), screen.width - Math.max(x, 4));
+            w = Mth.clamp((int) Math.round(mx - grabX - x), width(1), Math.max(width(1), maxWidth));
+            h = Mth.clamp((int) Math.round(my - grabY - y), TITLE + TILE + PAD, 2000);
         }
+        else
+            return;
+
+        if ((y + h <= top || y >= bottom) && Math.abs(x - left) < SNAP && Math.abs(w - screen.getXSize()) < SNAP
+                && screen.getXSize() >= width(1) && screen.getXSize() <= Math.min(width(16), screen.width - 4)) {
+            x = left;
+            w = screen.getXSize();
+        }
+
+        if (hold == Hold.SIZE || w != at.w) {
+            setWidth(w);
+            // Pulled past the last row: allow the panel to grow with new effects.
+            if (hold == Hold.SIZE)
+                ClientConfig.EFFECTS_PANEL_HEIGHT.set(h < layout(screen).full ? h : 0);
+
+            h = layout(screen).h;
+        }
+
+        hang(screen, x, y, w, h);
     }
 
     static int snap(int at, int... edges) {
