@@ -59,7 +59,7 @@ public final class MagnetHandler {
     private static boolean handing;
     /** The magnet whose drops are being handed over; spares the pickup event a lookup per drop. */
     private static Active current;
-    /** For client/dev/MagnetCheck, which times Instant with and without this. */
+    /** For dev/MagnetCheck, which times Instant with and without this. */
     public static boolean devCatch = true;
 
     private record Active(ServerPlayer player, ItemStack magnet, MagnetSettings settings, AABB box) {

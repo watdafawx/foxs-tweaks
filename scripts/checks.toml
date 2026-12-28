@@ -39,14 +39,23 @@ files = ["client/datawb/Loot*", "datawb/feature/Loot*", "client/LootNames.java"]
 files = ["client/datawb/Recipe*", "client/datawb/ItemPicker*", "client/datawb/Studio*", "client/datawb/RemovalRules*", "datawb/Recipe*", "client/compat/RecipeStudioJei.java"]
 
 # --- world blocks and items
+# The screens (on rig): only what is drawn and clicked. What a filter or a Magnetar does is in the two headless checks below.
 [magnetUiCheck]
-files = ["client/Magnet*", "client/dev/MagnetCheck.java", "client/FilterPanel.java", "client/TextButton.java", "client/ItemButton.java", "client/ZoneAdjuster.java", "client/Stepper.java", "client/GhostFilters.java"]
+files = ["client/MagnetScreen.java", "client/MagnetHud.java", "client/MagnetHudScreen.java", "client/MagnetClient.java", "client/MagnetBlockerPicker.java", "client/ZoneAdjuster.java", "client/Tips.java", "client/dev/MagnetUi.java", "client/MagnetWindow.java", "client/FilterPanel.java", "client/TextButton.java", "client/ItemButton.java", "client/Stepper.java", "client/GhostFilters.java"]
 [magnetarUiCheck]
-files = ["client/MagnetarScreen.java", "client/MagnetWindow.java", "client/OutputsPanel.java", "client/AreaEditor.java", "client/FilterPanel.java", "client/dev/MagnetCheck.java", "client/TextButton.java", "client/ItemButton.java", "client/Stepper.java", "magnet/Outputs.java"]
+files = ["client/MagnetarScreen.java", "client/OutputsPanel.java", "client/AreaEditor.java", "client/MagnetHeadRenderer.java", "magnet/MagnetHeadBlockEntity.java", "client/dev/MagnetUi.java", "client/MagnetWindow.java", "client/FilterPanel.java", "client/TextButton.java", "client/ItemButton.java", "client/Stepper.java"]
+[magnetarUiCheck.lines]
+# The buffer's number arriving on the client.
+"magnet/CollectorXp.java" = "void told\\("
+"magnet/MagnetNetwork.java" = "collector\\.xp\\(\\)\\.told"
+# Headless, half a minute each. Shared helpers (dev/MagnetWorld, dev/ServerSteps) count as theirs, not as the screens'.
 [magnetCheck]
-files = ["magnet/**", "mixin/OtherMagnetsMixin.java", "client/dev/MagnetCheck.java"]
+files = ["magnet/**", "mixin/OtherMagnetsMixin.java", "dev/MagnetWorld.java", "dev/ServerSteps.java", "dev/CheckReport.java"]
+[magnetCheck.lines]
+"FoxsTweaks.java" = "[mM]agnet"
 [magnetRulesCheck]
-files = ["magnet/**", "client/dev/MagnetRulesCheck.java"]
+# MagnetShow is a demo and no check: this is the cheapest run that at least compiles it.
+files = ["magnet/FilterList.java", "magnet/MagnetFilter.java", "magnet/Rule.java", "magnet/OldFilters.java", "magnet/Outputs.java", "magnet/MagnetSettings.java", "magnet/MagnetHandler.java", "magnet/MagnetNetwork.java", "magnet/MagnetAe2.java", "magnet/CollectorXp.java", "magnet/LevelPoints.java", "magnet/ItemCollectorBlockEntity.java", "dev/MagnetWorld.java", "dev/ServerSteps.java", "client/dev/MagnetShow.java"]
 [terraformCheck]
 files = ["terraform/**", "client/terraform/**", "mixin/TerraformUndoKeyMixin.java"]
 [shrinkCheck]

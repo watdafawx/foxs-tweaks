@@ -435,9 +435,15 @@ public class FoxsTweaks {
                 && Boolean.getBoolean("foxstweaks.variantCrafterCheck") && ModList.get().isLoaded("ae2"))
             dev.watdafawx.foxstweaks.ae2variant.client.dev.VariantCrafterCheck.install();
 
-        // Dev-only check of the item magnet; `build.bat runMagnetCheck` sets the property.
-        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.magnetCheck"))
-            dev.watdafawx.foxstweaks.client.dev.MagnetCheck.install();
+        // Dev-only headless checks of the item magnet and the Magnetar; `runMagnetCheck` and `runMagnetRulesCheck` set the properties.
+        if (!FMLEnvironment.production && Boolean.getBoolean("foxstweaks.magnetCheck"))
+            dev.watdafawx.foxstweaks.dev.MagnetCheck.install();
+        if (!FMLEnvironment.production && Boolean.getBoolean("foxstweaks.magnetRulesCheck"))
+            dev.watdafawx.foxstweaks.dev.MagnetRulesCheck.install();
+
+        // Dev-only checks of their screens; `runMagnetUiCheck`, `runMagnetarUiCheck` and `runMagnetFilterShow` say which.
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && System.getProperty("foxstweaks.magnetUi") != null)
+            dev.watdafawx.foxstweaks.client.dev.MagnetUi.install();
 
         // Dev-only end-to-end check of the Tick Monitor; `build.bat runTickMonitorCheck`.
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.tickMonitorCheck"))

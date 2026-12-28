@@ -10,6 +10,7 @@ import dev.watdafawx.foxstweaks.FoxsTweaksComponents;
 import dev.watdafawx.foxstweaks.client.FilterPanel;
 import dev.watdafawx.foxstweaks.client.MagnetScreen;
 import dev.watdafawx.foxstweaks.client.kit.FoxKit;
+import dev.watdafawx.foxstweaks.dev.MagnetWorld;
 import dev.watdafawx.foxstweaks.magnet.FilterList;
 import dev.watdafawx.foxstweaks.magnet.MagnetHandler;
 import dev.watdafawx.foxstweaks.magnet.MagnetNetwork;
@@ -46,7 +47,7 @@ final class MagnetShow {
     }
 
     private static void step(int ticks, Consumer<Minecraft> action) {
-        MagnetCheck.step(ticks, action);
+        MagnetUi.step(ticks, action);
     }
 
     private static void say(String next) {
@@ -150,7 +151,7 @@ final class MagnetShow {
     }
 
     private static void open(int filter) {
-        MagnetCheck.onServer(2, p -> MagnetNetwork.sendState(p, true, false));
+        MagnetUi.onServer(2, p -> MagnetNetwork.sendState(p, true, false));
         step(8, mc -> {
             TagBusCheck.mouseTo(mc, 1, 1);
             panel(mc).devOpen(-1);
@@ -168,14 +169,14 @@ final class MagnetShow {
     /** Out of the menu: the drops lie there for a second, then the magnet does what it was set to. */
     private static void watch(Consumer<ServerPlayer> drops, int frames, int last) {
         step(2, mc -> mc.setScreen(null));
-        MagnetCheck.onServer(4, p -> {
+        MagnetUi.onServer(4, p -> {
             clear(p);
             // Settings are kept off for a moment so that the start can be seen.
-            MagnetCheck.set(p, s -> s.withFlags(s.flags().toggled(MagnetSettings.Flags.ENABLED)));
+            MagnetWorld.set(p, s -> s.withFlags(s.flags().toggled(MagnetSettings.Flags.ENABLED)));
             drops.accept(p);
         });
         step(12, mc -> frame(mc, 1500, 0));
-        MagnetCheck.onServer(1, p -> MagnetCheck.set(p, s -> s.withFlags(s.flags().toggled(MagnetSettings.Flags.ENABLED))));
+        MagnetUi.onServer(1, p -> MagnetWorld.set(p, s -> s.withFlags(s.flags().toggled(MagnetSettings.Flags.ENABLED))));
         for (int i = 0; i < frames; i++)
             step(2, mc -> frame(mc, 100, 0));
         step(14, mc -> frame(mc, last, 0));
@@ -187,8 +188,8 @@ final class MagnetShow {
 
     /** The network's contents in AE2's own terminal. */
     private static void terminal(int ms) {
-        MagnetCheck.onServer(2, p -> {
-            var host = appeng.api.parts.PartHelper.getPartHost(p.level(), MagnetCheck.wap.offset(-2, 0, 0));
+        MagnetUi.onServer(2, p -> {
+            var host = appeng.api.parts.PartHelper.getPartHost(p.level(), MagnetWorld.wap.offset(-2, 0, 0));
             appeng.menu.MenuOpener.open(appeng.menu.me.common.MEStorageMenu.TYPE, p,
                     appeng.menu.locator.MenuLocators.forPart((appeng.parts.AEBasePart) host.getPart(Direction.WEST)));
         });
@@ -205,14 +206,14 @@ final class MagnetShow {
 
     /** With Jade in the mods folder: what it says about a Magnetar with experience in it and no fluid picked. */
     private static void jade() {
-        MagnetCheck.onServer(5, p -> {
-            BlockPos at = MagnetCheck.home.offset(6, 0, 6);
+        MagnetUi.onServer(5, p -> {
+            BlockPos at = MagnetWorld.home.offset(6, 0, 6);
             p.level().setBlockAndUpdate(at, net.minecraft.world.level.block.Blocks.CHEST.defaultBlockState());
             p.level().setBlockAndUpdate(at.above(), dev.watdafawx.foxstweaks.magnet.MagnetBlocks.ITEM_COLLECTOR.get().defaultBlockState());
             ((dev.watdafawx.foxstweaks.magnet.ItemCollectorBlockEntity) p.level().getBlockEntity(at.above())).xp().stored(107_000);
             p.teleportTo(p.serverLevel(), at.getX() + 0.5, at.getY(), at.getZ() + 3.5, 180, 4);
         });
-        step(60, mc -> MagnetCheck.shot("magnetar-jade"));
+        step(60, mc -> MagnetUi.shot("magnetar-jade"));
     }
 
     static void steps() {
@@ -221,12 +222,12 @@ final class MagnetShow {
             return;
         }
 
-        MagnetCheck.onServer(5, p -> {
-            MagnetCheck.buildNetwork(p);
-            var host = appeng.api.parts.PartHelper.placePartHost(p, p.level(), MagnetCheck.wap.offset(-2, 0, 0));
-            host.addPart((appeng.api.parts.IPartItem<?>) MagnetCheck.ae("fluix_glass_cable"), null, p);
-            host.addPart((appeng.api.parts.IPartItem<?>) MagnetCheck.ae("terminal"), Direction.WEST, p);
-            stage = MagnetCheck.home.offset(3, 0, 8);
+        MagnetUi.onServer(5, p -> {
+            MagnetWorld.buildNetwork(p);
+            var host = appeng.api.parts.PartHelper.placePartHost(p, p.level(), MagnetWorld.wap.offset(-2, 0, 0));
+            host.addPart((appeng.api.parts.IPartItem<?>) MagnetWorld.ae("fluix_glass_cable"), null, p);
+            host.addPart((appeng.api.parts.IPartItem<?>) MagnetWorld.ae("terminal"), Direction.WEST, p);
+            stage = MagnetWorld.home.offset(3, 0, 8);
             p.teleportTo(p.serverLevel(), stage.getX() + 0.5, stage.getY(), stage.getZ() + 0.5, 0, 22);
             p.serverLevel().setDayTime(3000);
             p.serverLevel().getGameRules().getRule(net.minecraft.world.level.GameRules.RULE_DAYLIGHT).set(false, p.server);
@@ -239,8 +240,8 @@ final class MagnetShow {
             bag.setItem(3, new ItemStack(Items.ROTTEN_FLESH, 3));
             bag.setItem(4, new ItemStack(Items.IRON_INGOT, 5));
             bag.setItem(5, new ItemStack(Items.BREAD, 12));
-            MagnetHandler.findEquipped(p).set(FoxsTweaksComponents.MAGNET_LINK.get(), GlobalPos.of(p.level().dimension(), MagnetCheck.wap));
-            MagnetCheck.set(p, s -> MagnetSettings.DEFAULT);
+            MagnetHandler.findEquipped(p).set(FoxsTweaksComponents.MAGNET_LINK.get(), GlobalPos.of(p.level().dimension(), MagnetWorld.wap));
+            MagnetWorld.set(p, s -> MagnetSettings.DEFAULT);
         });
         step(3, mc -> {
             FoxKit.PREFS.saveThemeMode(GuiKitTheme.Mode.DARK);
@@ -261,7 +262,7 @@ final class MagnetShow {
             drop(p, Items.DIAMOND, 2, 0, 6);
             drop(p, Items.IRON_INGOT, 8, 2, 5);
         }, 8, 900);
-        MagnetCheck.onServer(1, p -> p.getInventory().setItem(1, new ItemStack(Items.COBBLESTONE, 30)));
+        MagnetUi.onServer(1, p -> p.getInventory().setItem(1, new ItemStack(Items.COBBLESTONE, 30)));
 
         open(-1);
         say("Nine slots. Each slot is one filter: some items, and what happens to them.");
@@ -341,12 +342,12 @@ final class MagnetShow {
             drop(p, Items.IRON_INGOT, 8, 0, 6);
             drop(p, Items.GRAVEL, 9, 2, 5);
         }, 10, 1600);
-        MagnetCheck.onServer(1, p -> MagnetCheck.set(p, s -> s.withFilters(s.filters().withRest(FilterList.MAGNET.rest()))));
+        MagnetUi.onServer(1, p -> MagnetWorld.set(p, s -> s.withFilters(s.filters().withRest(FilterList.MAGNET.rest()))));
 
-        MagnetCheck.onServer(2, p -> {
+        MagnetUi.onServer(2, p -> {
             clear(p);
             // So that what is left stays where it can be seen, not behind the player.
-            MagnetCheck.set(p, s -> s.withFlags(s.flags().toggled(MagnetSettings.Flags.FOLLOW)));
+            MagnetWorld.set(p, s -> s.withFlags(s.flags().toggled(MagnetSettings.Flags.FOLLOW)));
             for (int i = 0; i < 36; i++)
                 if (p.getInventory().getItem(i).isEmpty())
                     p.getInventory().setItem(i, new ItemStack(i % 3 == 0 ? Items.STONE_BRICKS : i % 3 == 1 ? Items.OAK_LOG : Items.GLASS, 64));
@@ -376,7 +377,7 @@ final class MagnetShow {
             p.level().addFreshEntity(e);
         }, 12, 2200);
 
-        MagnetCheck.onServer(2, p -> MagnetCheck.info("ends with " + MagnetHandler.findEquipped(p).get(FoxsTweaksComponents.MAGNET.get()).filters()));
+        MagnetUi.onServer(2, p -> MagnetWorld.info("ends with " + MagnetHandler.findEquipped(p).get(FoxsTweaksComponents.MAGNET.get()).filters()));
         step(5, mc -> {
             try {
                 Files.write(mc.gameDirectory.toPath().resolve("foxstweaks-magnet-show-report.txt"), LINES);

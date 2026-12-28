@@ -158,41 +158,37 @@ neoForge {
             systemProperty 'foxstweaks.attributeDialCheck', 'true'
         }
 
-        // Dev-only check of the item magnet (client/dev/MagnetCheck): charm slot, pulling, filters, zones, void, AE2,
-        // menu screenshots. curios, ae2 and guideme in run-magnet/mods. Writes run-magnet/foxstweaks-magnet-check.txt.
+        // Dev-only headless checks of the item magnet and the Magnetar (dev/MagnetCheck, dev/MagnetRulesCheck): what they do, and what
+        // filters decide, settings from before 1.177.0, levels. Their folder is made from run-magnet/mods, see "headlessChecks" below.
         magnetCheck {
-            client()
-            gameDirectory = file('run-magnet')
+            server()
+            gameDirectory = file('run-magnet-server')
             systemProperty 'foxstweaks.magnetCheck', 'true'
-            systemProperty 'foxstweaks.magnetPart', 'game'
+            programArgument '--nogui'
         }
-        // What its filters decide, that settings from before 1.177.0 do the same, and levels in and out of a Magnetar
-        // (client/dev/MagnetRulesCheck).
         magnetRulesCheck {
+            server()
+            gameDirectory = file('run-magnet-server')
+            systemProperty 'foxstweaks.magnetRulesCheck', 'true'
+            programArgument '--nogui'
+        }
+        // Their screens, on rig (client/dev/MagnetUiCheck, MagnetarUiCheck): they can run side by side. curios, ae2, guideme, iris and
+        // sodium in run-magnet/mods. Each writes run-magnet/foxstweaks-magnet-ui-<magnet|magnetar>.txt.
+        magnetUiCheck {
             client()
             gameDirectory = file('run-magnet')
-            systemProperty 'foxstweaks.magnetCheck', 'true'
-            systemProperty 'foxstweaks.magnetPart', 'rules'
+            systemProperty 'foxstweaks.magnetUi', 'magnet'
+        }
+        magnetarUiCheck {
+            client()
+            gameDirectory = file('run-magnet')
+            systemProperty 'foxstweaks.magnetUi', 'magnetar'
         }
         // No check: plays through what the filters do and takes the pictures for a GIF of it (client/dev/MagnetShow).
         magnetFilterShow {
             client()
             gameDirectory = file('run-magnet')
-            systemProperty 'foxstweaks.magnetCheck', 'true'
-            systemProperty 'foxstweaks.magnetPart', 'show'
-        }
-        // The screens only, none of what the magnet does: the magnet's own and the Magnetar's, which can run side by side.
-        magnetUiCheck {
-            client()
-            gameDirectory = file('run-magnet')
-            systemProperty 'foxstweaks.magnetCheck', 'true'
-            systemProperty 'foxstweaks.magnetPart', 'gui'
-        }
-        magnetarUiCheck {
-            client()
-            gameDirectory = file('run-magnet')
-            systemProperty 'foxstweaks.magnetCheck', 'true'
-            systemProperty 'foxstweaks.magnetPart', 'star'
+            systemProperty 'foxstweaks.magnetUi', 'show'
         }
 
         // Dev-only check of the Effects ring, cards and inventory panel (client/dev/EffectsCheck). The same check in four
@@ -1242,6 +1238,36 @@ jar {
 ['runAccelAll': 'run-accel-all', 'runAccelCheck': 'run-accel'].each { name, dir ->
     tasks.matching { it.name == name }.configureEach {
         doFirst { delete "${dir}/accelworld" }
+    }
+}
+
+// Headless checks that share a client's mods (docs/agents/headless-checks.md): the server's folder gets that client's mods without those
+// that need a window, a new flat world and a free port, and the run fails unless its report ends with "ALL PASS".
+def headlessChecks = [
+        magnetCheck     : [mods: 'run-magnet/mods', dir: 'run-magnet-server', report: 'foxstweaks-magnet-check.txt'],
+        magnetRulesCheck: [mods: 'run-magnet/mods', dir: 'run-magnet-server', report: 'foxstweaks-magnet-rules-check.txt'],
+]
+headlessChecks.each { name, check ->
+    tasks.matching { it.name == "run${name.capitalize()}" }.configureEach {
+        doFirst {
+            if (!file(check.mods).directory)
+                throw new GradleException("${check.mods} is missing: copy it from the main checkout")
+            project.sync {
+                from check.mods
+                into "${check.dir}/mods"
+                exclude 'iris-*', 'sodium-*'
+            }
+            project.delete "${check.dir}/world", "${check.dir}/${check.report}"
+            file("${check.dir}/server.properties").text = ['level-type=minecraft\\:flat', 'level-seed=0', 'generate-structures=false', 'difficulty=peaceful',
+                    'online-mode=false', 'spawn-protection=0', 'server-port=0', 'sync-chunk-writes=false'].join('\n')
+        }
+        doLast {
+            def report = file("${check.dir}/${check.report}")
+            def lines = report.exists() ? report.readLines('UTF-8') : []
+            println "${check.report}: ${lines.count { it.startsWith('PASS ') }} PASS lines, FAIL lines: ${lines.count { it.startsWith('FAIL ') }}"
+            if (!lines || !(lines.last() ==~ /ALL PASS|\d+ FAILURE.*/))
+                throw new GradleException("${check.report} has no end: the server stopped before the check did")
+        }
     }
 }
 

@@ -1,4 +1,6 @@
-package dev.watdafawx.foxstweaks.client.dev;
+package dev.watdafawx.foxstweaks.dev;
+
+import static dev.watdafawx.foxstweaks.dev.MagnetWorld.*;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -7,7 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
-import java.util.stream.Stream;
 
 import dev.watdafawx.foxstweaks.FoxsTweaksComponents;
 import dev.watdafawx.foxstweaks.ServerConfig;
@@ -50,35 +51,19 @@ import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
-import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
- * The part of {@link MagnetCheck} about what the filters of 1.177.0 decide: order, pausing, Others and No room, what voiding must
- * never delete, that settings from before do the same as they did (against the old rules, written out again here), and moving
- * levels in and out of a Magnetar.
+ * Dev-only headless check of what the filters of 1.177.0 decide, {@code runMagnetRulesCheck}: order, pausing, Others and No room, what
+ * voiding must never delete, that settings from before do the same as they did (against the old rules, written out again here), and moving
+ * levels in and out of a Magnetar. Same mods as {@link MagnetCheck}. Writes {@code run-magnet-server/foxstweaks-magnet-rules-check.txt}.
  */
-final class MagnetRulesCheck {
+public final class MagnetRulesCheck {
+    private static final ServerSteps STEPS = new ServerSteps(MagnetWorld.REPORT, "foxstweaks-magnet-rules-check.txt");
     private static final MagnetFilter LEAVE = MagnetFilter.of(Action.LEAVE), TAKE = MagnetFilter.of(Action.TAKE);
     /** A Magnetar and the chest under it, away from everything else. */
     private static BlockPos chest;
 
     private MagnetRulesCheck() {
-    }
-
-    static FilterList row(MagnetFilter... filters) {
-        return FilterList.MAGNET.withFilters(List.of(filters));
-    }
-
-    static MagnetFilter of(Action action, int amount, String... typed) {
-        return MagnetFilter.of(action, Stream.of(typed).map(Rule::parse).toArray(Rule[]::new)).counted(amount);
-    }
-
-    /** The same filter with a number for each entry. */
-    static MagnetFilter numbers(MagnetFilter filter, int... each) {
-        List<Rule> rules = new ArrayList<>(filter.rules());
-        for (int i = 0; i < each.length; i++)
-            rules.set(i, rules.get(i).counted(each[i]));
-        return filter.withRules(rules);
     }
 
     private static boolean pulls(MagnetFilter filter, ItemStack stack, int carried) {
@@ -91,18 +76,23 @@ final class MagnetRulesCheck {
         return stack;
     }
 
-    static void steps() {
-        MagnetCheck.onServer(5, p -> {
+    public static void install() {
+        STEPS.then(1, MagnetWorld::begin);
+        STEPS.then(5, MagnetWorld::buildNetwork);
+        STEPS.then(80, p -> {
+        });
+        STEPS.then(5, p -> {
             picks();
             fixtures(p);
             oldMagnets(p);
             oldMagnetars(p);
         });
-        MagnetCheck.onServer(1, MagnetRulesCheck::oldXp);
-        MagnetCheck.onServer(1, p -> outputs());
+        STEPS.then(1, MagnetRulesCheck::oldXp);
+        STEPS.then(1, p -> outputs());
         magnetSteps();
         magnetarSteps();
         xpSteps();
+        STEPS.start();
     }
 
     // ---- what decides ----
@@ -279,7 +269,7 @@ final class MagnetRulesCheck {
 
         List<ItemStack> all = new ArrayList<>();
         for (Item item : List.of(Items.COBBLESTONE, Items.STONE, Items.DIAMOND, Items.IRON_INGOT, Items.GOLD_INGOT, Items.IRON_SWORD,
-                Items.DIAMOND_SWORD, Items.OAK_LOG, Items.OAK_PLANKS, MagnetCheck.ae("certus_quartz_crystal"), MagnetCheck.ae("fluix_crystal")))
+                Items.DIAMOND_SWORD, Items.OAK_LOG, Items.OAK_PLANKS, ae("certus_quartz_crystal"), ae("fluix_crystal")))
             all.add(new ItemStack(item, Math.min(32, item.getDefaultMaxStackSize())));
 
         var sharp = p.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.SHARPNESS);
@@ -459,7 +449,7 @@ final class MagnetRulesCheck {
     // ---- a real magnet ----
 
     private static void set(ServerPlayer p, FilterList filters) {
-        MagnetCheck.set(p, s -> s.withFilters(filters));
+        MagnetWorld.set(p, s -> s.withFilters(filters));
     }
 
     private static void link(ServerPlayer p, BlockPos at) {
@@ -471,125 +461,125 @@ final class MagnetRulesCheck {
 
     private static void magnetSteps() {
         BlockPos[] was = new BlockPos[1];
-        MagnetCheck.onServer(5, p -> {
-            MagnetCheck.reset(p);
+        STEPS.then(5, p -> {
+            reset(p);
             // Beside the network, away from the Magnetars of the steps before.
-            was[0] = MagnetCheck.home;
-            p.teleportTo(MagnetCheck.home.getX() + 0.5, MagnetCheck.home.getY(), MagnetCheck.home.getZ() + 0.5);
+            was[0] = home;
+            p.teleportTo(home.getX() + 0.5, home.getY(), home.getZ() + 0.5);
             var drive = drive(p);
             for (int i = 0; i < drive.getSlots(); i++)
                 drive.extractItem(i, 1, false);
-            drive.insertItem(0, new ItemStack(MagnetCheck.ae("item_storage_cell_1k")), false);
+            drive.insertItem(0, new ItemStack(ae("item_storage_cell_1k")), false);
             MagnetHandler.findEquipped(p).set(FoxsTweaksComponents.MAGNET.get(), MagnetSettings.DEFAULT.withFlags(
                     MagnetSettings.DEFAULT.flags().toggled(MagnetSettings.Flags.IGNORE_OWN)));
-            link(p, MagnetCheck.wap);
+            link(p, wap);
         });
         // A mod's four filters on real drops, in the order they are in.
-        MagnetCheck.onServer(20, p -> {
+        STEPS.then(20, p -> {
             set(p, row(of(Action.VOID, 10, "minecraft:cobblestone"), of(Action.AE2, 6, "#c:gems/diamond"),
                     of(Action.LEAVE, 0, "minecraft:sand"), of(Action.TAKE, 20, "@minecraft")).withRest(LEAVE));
-            MagnetCheck.drop(p, Items.COBBLESTONE, 30, 5);
-            MagnetCheck.drop(p, Items.DIAMOND, 20, 5);
-            MagnetCheck.drop(p, Items.SAND, 3, 5);
-            MagnetCheck.drop(p, Items.COAL, 20, 5);
-            MagnetCheck.drop(p, MagnetCheck.ae("certus_quartz_crystal"), 2, 5);
+            drop(p, Items.COBBLESTONE, 30, 5);
+            drop(p, Items.DIAMOND, 20, 5);
+            drop(p, Items.SAND, 3, 5);
+            drop(p, Items.COAL, 20, 5);
+            drop(p, ae("certus_quartz_crystal"), 2, 5);
         });
-        MagnetCheck.onServer(50, p -> {
-            check("magnet: Void keeps what it should on me", MagnetCheck.count(p, Items.COBBLESTONE) == 10
-                    && MagnetCheck.onGround(p, Items.COBBLESTONE) == 0, "has " + MagnetCheck.count(p, Items.COBBLESTONE));
-            check("magnet: AE2 keeps 6 on me and sends the rest", MagnetCheck.count(p, Items.DIAMOND) == 6
-                    && MagnetCheck.inNetwork(p, Items.DIAMOND) == 14, MagnetCheck.count(p, Items.DIAMOND) + " and "
-                    + MagnetCheck.inNetwork(p, Items.DIAMOND));
-            check("magnet: Leave leaves it", MagnetCheck.onGround(p, Items.SAND) == 3, "ground " + MagnetCheck.onGround(p, Items.SAND));
-            check("magnet: Rest set to Leave leaves what no filter matches", MagnetCheck.onGround(p, MagnetCheck.ae("certus_quartz_crystal")) == 2, "gone");
-            MagnetCheck.drop(p, Items.COAL, 5, 5);
+        STEPS.then(50, p -> {
+            check("magnet: Void keeps what it should on me", count(p, Items.COBBLESTONE) == 10
+                    && onGround(p, Items.COBBLESTONE) == 0, "has " + count(p, Items.COBBLESTONE));
+            check("magnet: AE2 keeps 6 on me and sends the rest", count(p, Items.DIAMOND) == 6
+                    && inNetwork(p, Items.DIAMOND) == 14, count(p, Items.DIAMOND) + " and "
+                    + inNetwork(p, Items.DIAMOND));
+            check("magnet: Leave leaves it", onGround(p, Items.SAND) == 3, "ground " + onGround(p, Items.SAND));
+            check("magnet: Rest set to Leave leaves what no filter matches", onGround(p, ae("certus_quartz_crystal")) == 2, "gone");
+            drop(p, Items.COAL, 5, 5);
         });
-        MagnetCheck.onServer(40, p -> {
-            check("magnet: Take stops at 20", MagnetCheck.count(p, Items.COAL) == 20 && MagnetCheck.onGround(p, Items.COAL) == 5,
-                    "has " + MagnetCheck.count(p, Items.COAL));
+        STEPS.then(40, p -> {
+            check("magnet: Take stops at 20", count(p, Items.COAL) == 20 && onGround(p, Items.COAL) == 5,
+                    "has " + count(p, Items.COAL));
             // The same with the void filter paused: the next one that matches takes over.
-            MagnetCheck.reset(p);
+            reset(p);
             set(p, row(of(Action.VOID, 0, "minecraft:cobblestone").paused(true)));
-            MagnetCheck.drop(p, Items.COBBLESTONE, 9, 5);
+            drop(p, Items.COBBLESTONE, 9, 5);
         });
-        MagnetCheck.onServer(40, p -> {
-            check("magnet: a paused void filter voids nothing", MagnetCheck.count(p, Items.COBBLESTONE) == 9, "has " + MagnetCheck.count(p, Items.COBBLESTONE));
-            MagnetCheck.reset(p);
-            MagnetCheck.fill(p);
+        STEPS.then(40, p -> {
+            check("magnet: a paused void filter voids nothing", count(p, Items.COBBLESTONE) == 9, "has " + count(p, Items.COBBLESTONE));
+            reset(p);
+            fill(p);
             set(p, FilterList.MAGNET.withFull(Full.VOID));
-            MagnetCheck.drop(p, Items.FLINT, 5, 5);
-            var keep = new net.minecraft.world.entity.item.ItemEntity(p.level(), MagnetCheck.home.getX() + 4.5, MagnetCheck.home.getY() + 0.3,
-                    MagnetCheck.home.getZ() + 0.5, named(Items.CLAY_BALL, 2), 0, 0, 0);
+            drop(p, Items.FLINT, 5, 5);
+            var keep = new net.minecraft.world.entity.item.ItemEntity(p.level(), home.getX() + 4.5, home.getY() + 0.3,
+                    home.getZ() + 0.5, named(Items.CLAY_BALL, 2), 0, 0, 0);
             p.level().addFreshEntity(keep);
-            MagnetCheck.thrown(p, Items.APPLE, 2, 3);
+            thrown(p, Items.APPLE, 2, 3);
         });
-        MagnetCheck.onServer(80, p -> {
-            check("full magnet, Full is Void: what does not fit is gone", MagnetCheck.onGround(p, Items.FLINT) == 0, "ground "
-                    + MagnetCheck.onGround(p, Items.FLINT));
-            check("full magnet, Full is Void: a named item is spared", MagnetCheck.onGround(p, Items.CLAY_BALL) == 2, "gone");
-            check("full magnet, Full is Void: what a player threw is spared", MagnetCheck.onGround(p, Items.APPLE) == 2, "gone");
+        STEPS.then(80, p -> {
+            check("full magnet, Full is Void: what does not fit is gone", onGround(p, Items.FLINT) == 0, "ground "
+                    + onGround(p, Items.FLINT));
+            check("full magnet, Full is Void: a named item is spared", onGround(p, Items.CLAY_BALL) == 2, "gone");
+            check("full magnet, Full is Void: what a player threw is spared", onGround(p, Items.APPLE) == 2, "gone");
             entitiesGone(p);
             // Leave: not even with Full set to Void.
             set(p, row(of(Action.LEAVE, 0, "minecraft:flint")).withFull(Full.VOID));
-            MagnetCheck.drop(p, Items.FLINT, 5, 1);
+            drop(p, Items.FLINT, 5, 1);
             p.moveTo(p.getX() + 1, p.getY(), p.getZ());
         });
-        MagnetCheck.onServer(30, p -> {
-            check("full magnet, Full is Void: an item to be left is spared", MagnetCheck.onGround(p, Items.FLINT) == 5, "ground "
-                    + MagnetCheck.onGround(p, Items.FLINT));
+        STEPS.then(30, p -> {
+            check("full magnet, Full is Void: an item to be left is spared", onGround(p, Items.FLINT) == 5, "ground "
+                    + onGround(p, Items.FLINT));
             entitiesGone(p);
-            p.teleportTo(MagnetCheck.home.getX() + 0.5, MagnetCheck.home.getY(), MagnetCheck.home.getZ() + 0.5);
+            p.teleportTo(home.getX() + 0.5, home.getY(), home.getZ() + 0.5);
             // Meant for the network, which is not linked at all.
             link(p, null);
             set(p, row(of(Action.AE2, 0, "minecraft:diamond")).withFull(Full.VOID));
-            MagnetCheck.drop(p, Items.DIAMOND, 3, 4);
+            drop(p, Items.DIAMOND, 3, 4);
         });
-        MagnetCheck.onServer(40, p -> {
-            check("full magnet, Full is Void: kept while AE2 is not linked", MagnetCheck.onGround(p, Items.DIAMOND) == 3, "gone");
+        STEPS.then(40, p -> {
+            check("full magnet, Full is Void: kept while AE2 is not linked", onGround(p, Items.DIAMOND) == 3, "gone");
             // Linked to an access point that is not there, as when it is out of range or without power.
-            link(p, MagnetCheck.wap.above(40));
+            link(p, wap.above(40));
         });
-        MagnetCheck.onServer(40, p -> {
-            check("full magnet, Full is Void: kept while AE2 is offline", MagnetCheck.onGround(p, Items.DIAMOND) == 3, "gone");
+        STEPS.then(40, p -> {
+            check("full magnet, Full is Void: kept while AE2 is offline", onGround(p, Items.DIAMOND) == 3, "gone");
             p.getInventory().clearContent();
         });
-        MagnetCheck.onServer(30, p -> {
-            check("magnet: with AE2 offline its items come to me", MagnetCheck.count(p, Items.DIAMOND) == 3, "has " + MagnetCheck.count(p, Items.DIAMOND));
-            link(p, MagnetCheck.wap);
-            MagnetCheck.fill(p);
+        STEPS.then(30, p -> {
+            check("magnet: with AE2 offline its items come to me", count(p, Items.DIAMOND) == 3, "has " + count(p, Items.DIAMOND));
+            link(p, wap);
+            fill(p);
             // Now the network is there, and full to the last item.
             var storage = grid(p).getStorageService().getInventory();
             for (Item item : List.of(Items.EMERALD, Items.DIAMOND))
                 storage.insert(appeng.api.stacks.AEItemKey.of(item), 1_000_000, appeng.api.config.Actionable.MODULATE,
                         appeng.api.networking.security.IActionSource.empty());
-            MagnetCheck.drop(p, Items.LAPIS_LAZULI, 6, 4);
+            drop(p, Items.LAPIS_LAZULI, 6, 4);
             set(p, row(of(Action.AE2, 0, "minecraft:diamond", "minecraft:lapis_lazuli")).withFull(Full.VOID));
         });
-        MagnetCheck.onServer(30, p -> MagnetCheck.drop(p, Items.DIAMOND, 6, 4));
-        MagnetCheck.onServer(40, p -> {
-            check("full magnet, Full is Void: gone once AE2 is really full of it", MagnetCheck.onGround(p, Items.DIAMOND) == 0, "ground "
-                    + MagnetCheck.onGround(p, Items.DIAMOND));
-            check("full magnet, Full is Void: an item the network never held is spared", MagnetCheck.onGround(p, Items.LAPIS_LAZULI) == 6, "gone");
+        STEPS.then(30, p -> drop(p, Items.DIAMOND, 6, 4));
+        STEPS.then(40, p -> {
+            check("full magnet, Full is Void: gone once AE2 is really full of it", onGround(p, Items.DIAMOND) == 0, "ground "
+                    + onGround(p, Items.DIAMOND));
+            check("full magnet, Full is Void: an item the network never held is spared", onGround(p, Items.LAPIS_LAZULI) == 6, "gone");
             entitiesGone(p);
             ServerConfig.MAGNET_ALLOW_VOID.set(false);
             set(p, row(of(Action.VOID, 0, "minecraft:cobblestone")).withFull(Full.VOID));
-            MagnetCheck.drop(p, Items.FLINT, 5, 4);
-            MagnetCheck.drop(p, Items.COBBLESTONE, 5, 4);
+            drop(p, Items.FLINT, 5, 4);
+            drop(p, Items.COBBLESTONE, 5, 4);
         });
-        MagnetCheck.onServer(40, p -> {
-            check("magnet: with voiding forbidden nothing is deleted", MagnetCheck.onGround(p, Items.FLINT) == 5
-                    && MagnetCheck.onGround(p, Items.COBBLESTONE) == 5, "ground " + MagnetCheck.onGround(p, Items.FLINT) + " "
-                    + MagnetCheck.onGround(p, Items.COBBLESTONE));
+        STEPS.then(40, p -> {
+            check("magnet: with voiding forbidden nothing is deleted", onGround(p, Items.FLINT) == 5
+                    && onGround(p, Items.COBBLESTONE) == 5, "ground " + onGround(p, Items.FLINT) + " "
+                    + onGround(p, Items.COBBLESTONE));
             ServerConfig.MAGNET_ALLOW_VOID.set(true);
-            MagnetCheck.reset(p);
+            reset(p);
             set(p, FilterList.MAGNET);
             link(p, null);
             // Settings sent by a client are put in order before they are used.
             MagnetHandler.findEquipped(p).set(FoxsTweaksComponents.MAGNET.get(), MagnetSettings.DEFAULT);
         });
-        MagnetCheck.step(5, mc -> PacketDistributor.sendToServer(new MagnetNetwork.Save(false, MagnetSettings.DEFAULT.withRange(9999)
-                .withFilters(FilterList.MAGNET.withRest(MagnetFilter.of(Action.VOID))))));
-        MagnetCheck.onServer(10, p -> {
+        STEPS.send(5, () -> new MagnetNetwork.Save(false, MagnetSettings.DEFAULT.withRange(9999)
+                .withFilters(FilterList.MAGNET.withRest(MagnetFilter.of(Action.VOID)))));
+        STEPS.then(10, p -> {
             var s = MagnetHandler.findEquipped(p).get(FoxsTweaksComponents.MAGNET.get());
             check("magnet: a client cannot send a Rest that voids, or any range", s.filters().rest().action() == Action.LEAVE && s.range() == 32, s.toString());
             MagnetHandler.findEquipped(p).set(FoxsTweaksComponents.MAGNET.get(), MagnetSettings.DEFAULT.withFlags(
@@ -598,16 +588,16 @@ final class MagnetRulesCheck {
     }
 
     private static void entitiesGone(ServerPlayer p) {
-        p.serverLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, new AABB(MagnetCheck.home).inflate(40))
+        p.serverLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, new AABB(home).inflate(40))
                 .forEach(net.minecraft.world.entity.Entity::discard);
     }
 
     private static net.neoforged.neoforge.items.IItemHandler drive(ServerPlayer p) {
-        return p.serverLevel().getCapability(Capabilities.ItemHandler.BLOCK, MagnetCheck.wap.below(2), null);
+        return p.serverLevel().getCapability(Capabilities.ItemHandler.BLOCK, wap.below(2), null);
     }
 
     private static appeng.api.networking.IGrid grid(ServerPlayer p) {
-        return ((appeng.api.implementations.blockentities.IWirelessAccessPoint) p.level().getBlockEntity(MagnetCheck.wap)).getGrid();
+        return ((appeng.api.implementations.blockentities.IWirelessAccessPoint) p.level().getBlockEntity(wap)).getGrid();
     }
 
     // ---- a real Magnetar ----
@@ -642,55 +632,55 @@ final class MagnetRulesCheck {
     }
 
     private static void magnetarSteps() {
-        MagnetCheck.onServer(5, p -> {
-            chest = MagnetCheck.home.offset(0, 0, 60);
+        STEPS.then(5, p -> {
+            chest = home.offset(0, 0, 60);
             p.teleportTo(p.serverLevel(), chest.getX() + 0.5, chest.getY(), chest.getZ() + 9.5, 180, 10);
             p.level().setBlockAndUpdate(chest, Blocks.CHEST.defaultBlockState());
             p.level().setBlockAndUpdate(chest.above(), MagnetBlocks.ITEM_COLLECTOR.get().defaultBlockState());
         });
-        MagnetCheck.onServer(10, p -> {
+        STEPS.then(10, p -> {
             brim(p);
             star(p).setFilters(FilterList.MAGNETAR.withFull(Full.VOID));
             put(p, new ItemStack(Items.FLINT, 5));
             put(p, named(Items.CLAY_BALL, 2));
         });
-        MagnetCheck.onServer(30, p -> {
+        STEPS.then(30, p -> {
             check("Magnetar, Full is Void: gone when the chest is full", lies(p, Items.FLINT) == 0, "ground " + lies(p, Items.FLINT));
             check("Magnetar, Full is Void: a named item is spared", lies(p, Items.CLAY_BALL) == 2, "gone");
             clear(p);
             p.level().setBlockAndUpdate(chest, Blocks.AIR.defaultBlockState());
             put(p, new ItemStack(Items.FLINT, 5));
         });
-        MagnetCheck.onServer(30, p -> {
+        STEPS.then(30, p -> {
             check("Magnetar, Full is Void: kept while the chest is gone", lies(p, Items.FLINT) == 5, "ground " + lies(p, Items.FLINT));
             // To void it outright it needs no chest.
             star(p).setFilters(FilterList.MAGNETAR.withFilters(List.of(of(Action.VOID, 0, "minecraft:flint"))));
         });
-        MagnetCheck.onServer(30, p -> {
+        STEPS.then(30, p -> {
             check("Magnetar: a void filter works without a chest", lies(p, Items.FLINT) == 0, "ground " + lies(p, Items.FLINT));
             p.level().setBlockAndUpdate(chest, Blocks.CHEST.defaultBlockState());
             brim(p);
             // Linked, but to nothing that answers: the network is offline.
             var stack = new ItemStack(MagnetBlocks.ITEM_COLLECTOR_ITEM.get());
-            appeng.api.features.GridLinkables.get(stack.getItem()).link(stack, GlobalPos.of(p.level().dimension(), MagnetCheck.wap.above(40)));
+            appeng.api.features.GridLinkables.get(stack.getItem()).link(stack, GlobalPos.of(p.level().dimension(), wap.above(40)));
             star(p).applyComponentsFromItemStack(stack);
         });
         for (boolean fallback : new boolean[] {false, true}) {
-            MagnetCheck.onServer(30, p -> {
+            STEPS.then(30, p -> {
                 star(p).setFilters(FilterList.MAGNETAR.withFilters(List.of(of(Action.AE2, 0, "minecraft:diamond"))).withFull(Full.VOID).withChest(fallback));
                 put(p, new ItemStack(Items.DIAMOND, 5));
             });
-            MagnetCheck.onServer(30, p -> {
+            STEPS.then(30, p -> {
                 check("Magnetar, Full is Void: kept while AE2 is offline" + (fallback ? ", with the chest full as well" : ""),
                         star(p).status().equals("offline") && lies(p, Items.DIAMOND) == 5, star(p).status() + " ground " + lies(p, Items.DIAMOND));
                 clear(p);
             });
         }
-        MagnetCheck.onServer(5, p -> {
+        STEPS.then(5, p -> {
             ((Container) p.level().getBlockEntity(chest)).clearContent();
             put(p, new ItemStack(Items.DIAMOND, 5));
         });
-        MagnetCheck.onServer(30, p -> {
+        STEPS.then(30, p -> {
             check("Magnetar: with AE2 offline the chest takes it", stored(p, Items.DIAMOND) == 5, "chest " + stored(p, Items.DIAMOND));
             // Leave wins over a later Store, a paused filter does nothing, and Rest has a side of its own.
             star(p).setFilters(FilterList.MAGNETAR.withFilters(List.of(of(Action.LEAVE, 0, "minecraft:sand"),
@@ -700,7 +690,7 @@ final class MagnetRulesCheck {
             put(p, new ItemStack(Items.GRAVEL, 4));
             put(p, new ItemStack(Items.COAL, 30));
         });
-        MagnetCheck.onServer(30, p -> {
+        STEPS.then(30, p -> {
             check("Magnetar: Leave, a paused void and Store with a stop", lies(p, Items.SAND) == 4 && stored(p, Items.GRAVEL) == 4
                     && stored(p, Items.COAL) == 12 && lies(p, Items.COAL) == 18, "sand " + lies(p, Items.SAND) + " gravel " + stored(p, Items.GRAVEL)
                     + " coal " + stored(p, Items.COAL) + " + " + lies(p, Items.COAL));
@@ -725,7 +715,7 @@ final class MagnetRulesCheck {
 
     private static void xpSteps() {
         long[] sum = new long[1];
-        MagnetCheck.onServer(5, p -> {
+        STEPS.then(5, p -> {
             clear(p);
             star(p).applyComponentsFromItemStack(new ItemStack(MagnetBlocks.ITEM_COLLECTOR_ITEM.get()));
             star(p).setXp(CollectorXp.Settings.NONE);
@@ -733,20 +723,20 @@ final class MagnetRulesCheck {
             sum[0] = points(p);
         });
         move(true, 1);
-        MagnetCheck.onServer(10, p -> check("levels: Store takes one level, the bar stays where it was", p.experienceLevel == 29
+        STEPS.then(10, p -> check("levels: Store takes one level, the bar stays where it was", p.experienceLevel == 29
                 && Math.abs(p.experienceProgress - 0.4F) < 0.02F && points(p) + xp(p).points() == sum[0], state(p)));
         move(true, 10);
-        MagnetCheck.onServer(10, p -> check("levels: with Shift ten more", p.experienceLevel == 19 && points(p) + xp(p).points() == sum[0], state(p)));
+        STEPS.then(10, p -> check("levels: with Shift ten more", p.experienceLevel == 19 && points(p) + xp(p).points() == sum[0], state(p)));
         move(false, 1);
-        MagnetCheck.onServer(10, p -> check("levels: Retrieve gives one back", p.experienceLevel == 20 && points(p) + xp(p).points() == sum[0], state(p)));
+        STEPS.then(10, p -> check("levels: Retrieve gives one back", p.experienceLevel == 20 && points(p) + xp(p).points() == sum[0], state(p)));
         move(true, MagnetNetwork.CollectorXpMove.ALL);
-        MagnetCheck.onServer(10, p -> {
+        STEPS.then(10, p -> {
             check("levels: Ctrl stores all of it", p.experienceLevel == 0 && points(p) == 0 && xp(p).points() == sum[0], state(p));
             check("levels: nothing is pushed or drained by itself", xp(p).settings().equals(CollectorXp.Settings.NONE), xp(p).settings().toString());
         });
         move(true, 1);
         move(false, MagnetNetwork.CollectorXpMove.ALL);
-        MagnetCheck.onServer(10, p -> {
+        STEPS.then(10, p -> {
             check("levels: and gives all of it back, to the point", p.experienceLevel == 30 && points(p) == sum[0] && xp(p).points() == 0, state(p));
             // As little as there is, and as much.
             Random r = new Random(5);
@@ -774,38 +764,38 @@ final class MagnetRulesCheck {
             sum[0] = 500;
         });
         // Not from anywhere, and not on someone else's.
-        MagnetCheck.onServer(5, p -> p.teleportTo(p.serverLevel(), chest.getX() + 0.5, chest.getY(), chest.getZ() + 260.5, 180, 10));
+        STEPS.then(5, p -> p.teleportTo(p.serverLevel(), chest.getX() + 0.5, chest.getY(), chest.getZ() + 260.5, 180, 10));
         move(false, 1);
-        MagnetCheck.onServer(10, p -> {
+        STEPS.then(10, p -> {
             check("levels: out of reach nothing moves", xp(p).points() == 500 && points(p) == 0, state(p));
             p.teleportTo(p.serverLevel(), chest.getX() + 0.5, chest.getY(), chest.getZ() + 9.5, 180, 10);
             star(p).setArea(star(p).area().owned(new java.util.UUID(7, 7), "Someone"));
-            cheats(p, false);
+            operator(p, false);
             check("levels: this player is no operator now", !p.hasPermissions(2), "still one");
         });
         move(false, 1);
-        MagnetCheck.step(2, mc -> PacketDistributor.sendToServer(new MagnetNetwork.CollectorFilters(chest.above(), FilterList.MAGNETAR.withFull(Full.VOID))));
-        MagnetCheck.onServer(10, p -> {
+        STEPS.send(2, () -> new MagnetNetwork.CollectorFilters(chest.above(), FilterList.MAGNETAR.withFull(Full.VOID)));
+        STEPS.then(10, p -> {
             check("levels: someone else's Magnetar gives nothing", xp(p).points() == 500 && points(p) == 0, state(p));
             check("Magnetar: nor can its filters be changed", star(p).filters().full() == Full.LEAVE, star(p).filters().toString());
             star(p).setArea(star(p).area().owned(p.getUUID(), "Dev"));
         });
         move(false, -5);
         move(false, 0);
-        MagnetCheck.onServer(10, p -> check("levels: a made-up number does nothing", xp(p).points() == 500 && points(p) == 0, state(p)));
+        STEPS.then(10, p -> check("levels: a made-up number does nothing", xp(p).points() == 500 && points(p) == 0, state(p)));
         move(false, 1);
-        MagnetCheck.onServer(10, p -> {
+        STEPS.then(10, p -> {
             check("levels: its owner needs no operator rights", p.experienceLevel == 1 && points(p) + xp(p).points() == 500, state(p));
-            cheats(p, true);
+            operator(p, true);
             tank(p);
         });
-        // What the client was told, for the window and for tooltips that ask there.
-        MagnetCheck.step(25, mc -> {
-            var c = (ItemCollectorBlockEntity) mc.level.getBlockEntity(chest.above());
-            var seen = mc.level.getCapability(Capabilities.FluidHandler.BLOCK, chest.above(), Direction.UP);
-            check("tank: the client sees the same amount", c.xp().points() == 107_000_000 && seen.getFluidInTank(0).getAmount() == 107_000_000L * CollectorXp.rate(c.xp().fluid()), c.xp().points() + " " + seen.getFluidInTank(0));
+        // For the window and for tooltips that ask the client. What it does with it is in MagnetarUiCheck.
+        STEPS.then(25, p -> {
+            var told = STEPS.told(MagnetNetwork.CollectorXpState.class);
+            check("tank: the client is told the same amount", !told.isEmpty() && told.getLast().pos().equals(chest.above())
+                    && told.getLast().points() == 107_000_000, told.isEmpty() ? "nothing" : told.getLast().toString());
         });
-        MagnetCheck.onServer(5, p -> {
+        STEPS.then(5, p -> {
             var beside = p.serverLevel().getCapability(Capabilities.FluidHandler.BLOCK, chest.above().east(), Direction.WEST);
             check("tank: nothing is sent anywhere until a fluid is picked", beside.getFluidInTank(0).isEmpty() && xp(p).points() == 107_000_000,
                     beside.getFluidInTank(0).toString());
@@ -822,27 +812,20 @@ final class MagnetRulesCheck {
 
     /** As the button does: through the server's own look at who asks. */
     private static void move(boolean store, int levels) {
-        MagnetCheck.step(5, mc -> PacketDistributor.sendToServer(new MagnetNetwork.CollectorXpMove(chest.above(), store, levels)));
+        STEPS.send(5, () -> new MagnetNetwork.CollectorXpMove(chest.above(), store, levels));
     }
 
-    /** The owner of a single-player world is an operator only while its cheats are on. */
-    private static void cheats(ServerPlayer p, boolean on) {
-        try {
-            var field = net.minecraft.world.level.storage.PrimaryLevelData.class.getDeclaredField("settings");
-            field.setAccessible(true);
-            var data = p.server.getWorldData();
-            var s = (net.minecraft.world.level.LevelSettings) field.get(data);
-            field.set(data, new net.minecraft.world.level.LevelSettings(s.levelName(), s.gameType(), s.hardcore(), s.difficulty(), on, s.gameRules(),
-                    s.getDataConfiguration()));
-        } catch (ReflectiveOperationException e) {
-            check("cheats can be switched", false, e.toString());
-        }
+    private static void operator(ServerPlayer p, boolean on) {
+        if (on)
+            p.server.getPlayerList().op(p.getGameProfile());
+        else
+            p.server.getPlayerList().deop(p.getGameProfile());
     }
 
     /** The buffer as pipes and Jade see it, with no fluid picked: something is in there, and it can be pulled for what it is worth. */
     private static void tank(ServerPlayer p) {
         var fluids = CollectorXp.fluids();
-        MagnetCheck.info("xp fluids: " + fluids.stream().map(f -> BuiltInRegistries.FLUID.getKey(f) + " " + CollectorXp.rate(f)).toList());
+        info("xp fluids: " + fluids.stream().map(f -> BuiltInRegistries.FLUID.getKey(f) + " " + CollectorXp.rate(f)).toList());
         star(p).setXp(CollectorXp.Settings.NONE);
         var tank = p.serverLevel().getCapability(Capabilities.FluidHandler.BLOCK, chest.above(), Direction.UP);
         Fluid first = fluids.getFirst();
@@ -931,9 +914,5 @@ final class MagnetRulesCheck {
     private static boolean emptied(ServerPlayer p, net.neoforged.neoforge.fluids.capability.IFluidHandler tank) {
         xp(p).stored(0);
         return tank.getFluidInTank(0).isEmpty();
-    }
-
-    private static void check(String name, boolean ok, String why) {
-        MagnetCheck.check(name, ok, why);
     }
 }
