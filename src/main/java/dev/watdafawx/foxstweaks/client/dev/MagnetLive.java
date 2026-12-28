@@ -24,6 +24,8 @@ final class MagnetLive {
 
     static void magnetar(ServerPlayer p) {
         furnish(p);
+        // So that + has something to put in.
+        p.setExperienceLevels(12);
         p.teleportTo(p.serverLevel(), bin.getX() + 0.5, bin.getY() + 1, bin.getZ() + 4.5, 180, 25);
     }
 

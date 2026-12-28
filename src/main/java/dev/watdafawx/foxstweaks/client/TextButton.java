@@ -1,7 +1,6 @@
 package dev.watdafawx.foxstweaks.client;
 
 import java.util.function.BooleanSupplier;
-import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
 import org.jetbrains.annotations.Nullable;
@@ -13,16 +12,20 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
 
-/** A button with a word on it: a small picture before it, a ">" after it when it opens something, a coloured line under it. */
+/**
+ * A button with a word on it: a small picture before it, a ">" after it when it opens something. Nothing is drawn along its edges: the lower
+ * ones are what gives it its bevel (gui-kit/README.md, "Selection").
+ */
 class TextButton extends KitButton {
     static final int HEIGHT = 16;
 
     private @Nullable Supplier<Component> text, tip;
     private @Nullable Supplier<ItemButton.Art> icon;
     private @Nullable BooleanSupplier lit;
-    private @Nullable IntSupplier line;
     private boolean left, more, mayCut;
     private int pad = 3;
+    /** 1 draws a + instead of the word, -1 a -; the word still names it. */
+    private int sign;
 
     TextButton(Supplier<GuiKitTheme> theme, int x, int y, int w, Component text, Runnable press) {
         super(theme, x, y, w, HEIGHT, text, b -> press.run());
@@ -70,6 +73,12 @@ class TextButton extends KitButton {
         return this;
     }
 
+    /** A square key with + or - on it, as a {@link Stepper} has. */
+    TextButton sign(boolean plus) {
+        sign = plus ? 1 : -1;
+        return this;
+    }
+
     TextButton tall(int height) {
         setHeight(height);
         return this;
@@ -77,12 +86,6 @@ class TextButton extends KitButton {
 
     TextButton litWhile(BooleanSupplier lit) {
         this.lit = lit;
-        return this;
-    }
-
-    /** The colour of the line under the word. */
-    TextButton under(IntSupplier color) {
-        line = color;
         return this;
     }
 
@@ -101,7 +104,7 @@ class TextButton extends KitButton {
 
     /** For client/dev/MagnetCheck: whether the word is cut off. */
     boolean devCut() {
-        return !mayCut && Minecraft.getInstance().font.width(getMessage()) > room();
+        return sign == 0 && !mayCut && Minecraft.getInstance().font.width(getMessage()) > room();
     }
 
     private int room() {
@@ -123,8 +126,6 @@ class TextButton extends KitButton {
 
         super.renderWidget(g, mouseX, mouseY, partialTick);
 
-        if (line != null && active)
-            g.fill(getX() + 1, getY() + height - 3, getX() + width - 1, getY() + height - 1, line.getAsInt());
         if (!active && icon != null) {
             g.pose().pushPose();
             g.pose().translate(0, 0, 250);
@@ -135,6 +136,20 @@ class TextButton extends KitButton {
 
     @Override
     protected void renderLabel(GuiGraphics g, int color, int yOff) {
+        if (sign != 0) {
+            // Drawn, not typed: the font's own - is too thin to find on the key.
+            int cx = getX() + width / 2, cy = getY() + height / 2 - 1 + yOff;
+            // Green puts in, red takes out, readable on whatever face the resource pack gives the key.
+            if (active) {
+                GuiKitTheme t = theme();
+                color = GuiKitTheme.ensureContrast(sign > 0 ? t.accentGreen : t.error, isHovered() ? t.btnHoverBg : t.btnBg, 4.5);
+            }
+            g.fill(cx - 3, cy, cx + 3, cy + 2, color);
+            if (sign > 0)
+                g.fill(cx - 1, cy - 2, cx + 1, cy + 4, color);
+            return;
+        }
+
         var font = Minecraft.getInstance().font;
         int y = getY() + (height - 7) / 2 + yOff, from = getX() + pad;
 

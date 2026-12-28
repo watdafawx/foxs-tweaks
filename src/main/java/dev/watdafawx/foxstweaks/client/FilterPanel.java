@@ -414,7 +414,7 @@ public final class FilterPanel {
             Action now = shown(host.filters().rest()), next = next(List.of(Action.TAKE, Action.AE2, Action.LEAVE), now);
             MagnetFilter turned = host.filters().rest().act(next);
             host.save(host.filters().withRest(turned.to() == Dest.AUTO ? turned.to(Dest.MOUNTED) : turned));
-        })).tall(15).tight().under(() -> color(shown(host.filters().rest()))).tip(() -> {
+        })).tall(15).tight().tip(() -> {
             MagnetFilter now = host.filters().rest();
             var tip = text("rest.tip").append("\n").append(does(now).withStyle(ChatFormatting.GRAY));
             if (now.still())
@@ -425,7 +425,7 @@ public final class FilterPanel {
         });
         var full = widget(new TextButton(theme, x + 82, by, 80, () -> text("full", text(verb(full(), true))),
                 () -> host.save(host.filters().withFull(Full.valueOf(next(List.of(Action.LEAVE, Action.AE2, Action.VOID), full()).name())))))
-                .tall(15).tight().under(() -> color(full())).tip(() -> text(own("full.title")).append("\n")
+                .tall(15).tight().tip(() -> text(own("full.title")).append("\n")
                         .append(text(own("full." + name(full())) + ".tip").withStyle(ChatFormatting.GRAY))
                         .append("\n").append(text("cycle").withStyle(ChatFormatting.DARK_GRAY)));
         rest.active = full.active = host.editable();
@@ -494,7 +494,7 @@ public final class FilterPanel {
             Action action = all[i];
             int w = font.width(text(verb(action, false))) + spare / all.length + (i < spare % all.length ? 1 : 0);
             var b = widget(button(at, y + VERBS, w, text(verb(action, false)), () -> change(m -> m.act(action)))).tall(15).tight()
-                    .litWhile(() -> filter() != null && filter().action() == action).under(() -> color(action)).tip(() -> why(action));
+                    .litWhile(() -> filter() != null && filter().action() == action).tip(() -> why(action));
             b.active = usable(action);
             at += w + 1;
         }

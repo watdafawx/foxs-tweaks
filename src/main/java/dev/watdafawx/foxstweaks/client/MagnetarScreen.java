@@ -213,8 +213,9 @@ public class MagnetarScreen extends MagnetWindow implements OutputsPanel.Host {
         var collect = addRenderableWidget(new ItemButton(this::theme, x, y + XP_AT, ItemButton.item(new ItemStack(Items.EXPERIENCE_BOTTLE)),
                 "foxstweaks.magnetar.xp.collect", () -> saveXp(xp.collecting(!xp.collects())))).square(20).toggles(() -> xp.collects());
         collect.active = area.canEdit;
-        store = button(x + 22, y + XP_AT + 10, 69, "foxstweaks.magnetar.xp.store", () -> move(true)).tall(11);
-        retrieve = button(x + 93, y + XP_AT + 10, 69, "foxstweaks.magnetar.xp.retrieve", () -> move(false)).tall(11);
+        // Either side of the bar: - takes levels out of the Magnetar, + puts them in.
+        retrieve = button(x + 22, y + XP_AT, 20, "foxstweaks.magnetar.xp.retrieve", () -> move(false)).sign(false).tall(20);
+        store = button(x + WIDTH - 20, y + XP_AT, 20, "foxstweaks.magnetar.xp.store", () -> move(true)).sign(true).tall(20);
     }
 
     @Override
@@ -222,12 +223,12 @@ public class MagnetarScreen extends MagnetWindow implements OutputsPanel.Host {
         area.labels(g, x, y + 20);
         theme.drawDivider(g, x, y + 71, WIDTH);
         theme.drawDivider(g, x, y + 100, WIDTH);
-        drawXp(g, x + 22, y + XP_AT, WIDTH - 22);
+        drawXp(g, x + 44, y + XP_AT, WIDTH - 66);
     }
 
     @Override
     void overWindow(GuiGraphics g, int x, int y, int mouseX, int mouseY) {
-        if (mouseX < x + 22 || mouseX >= x + WIDTH || mouseY < y + XP_AT || mouseY >= y + XP_AT + 9)
+        if (mouseX < x + 44 || mouseX >= x + WIDTH - 22 || mouseY < y + XP_AT || mouseY >= y + XP_AT + 20)
             return;
 
         int points = points();
@@ -546,12 +547,12 @@ public class MagnetarScreen extends MagnetWindow implements OutputsPanel.Host {
         store.active = area.canEdit && !full && (minecraft.player.experienceLevel > 0 || minecraft.player.experienceProgress > 0);
         retrieve.active = area.canEdit && points > 0;
 
-        g.fill(x, y, x + w, y + 9, theme.dark ? 0xFF08080C : 0xFF3C3D4A);
+        g.fill(x, y, x + w, y + 20, theme.dark ? 0xFF08080C : 0xFF3C3D4A);
         // How far into the level, as the game's own bar: against all it can hold it would never move.
         double part = (points - LevelPoints.total(level)) / (double) (LevelPoints.total(level + 1) - LevelPoints.total(level));
-        g.fill(x + 1, y + 1, x + 1 + (int) (part * (w - 2)), y + 8, XP_COLOR);
+        g.fill(x + 1, y + 1, x + 1 + (int) (part * (w - 2)), y + 19, XP_COLOR);
         Component line = Component.translatable("foxstweaks.magnetar.xp.level", String.format("%,d", level));
-        g.drawString(font, line, x + (w - font.width(line)) / 2, y + 1, xp.collects() && !xpFine() ? 0xFFFF8080 : 0xFFFFFFFF, false);
+        g.drawString(font, line, x + (w - font.width(line)) / 2, y + 6, xp.collects() && !xpFine() ? 0xFFFF8080 : 0xFFFFFFFF, false);
     }
 
     // ---- hooks for client/dev/MagnetCheck ----

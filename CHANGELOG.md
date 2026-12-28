@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.178.2
+
+- Item Magnet and Magnetar: no more coloured line under the buttons, so they keep their bevel.
+- Magnetar: Store and Retrieve are now a + and a - key either side of the XP bar.
+
 ## 1.178.1
 
 - Quantum Crafter with a Crafting Card: the switches under the patterns sit below the rail instead of being covered by it.
