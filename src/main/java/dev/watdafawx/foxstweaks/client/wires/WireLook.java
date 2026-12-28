@@ -137,6 +137,22 @@ final class WireLook {
         return nodes.isEmpty() ? Component.empty() : place(nodes.getFirst());
     }
 
+    static Component dimension(ResourceLocation id) {
+        return Component.translatableWithFallback(id.toLanguageKey(id.getNamespace().equals("minecraft") ? KEY + "dimension" : "dimension"), id.toString());
+    }
+
+    static Component crossing(WireView.Line line, ResourceLocation id, boolean sends) {
+        var doing = line.doing();
+        var key = !line.kind().moves() && doing.status() == Status.MOVING ? "signal"
+                : !line.kind().moves() && doing.status() == Status.NOTHING_TO_MOVE ? "no_signal" : lower(doing.status());
+        var state = switch (doing.status()) {
+            case FULL -> text("full_or_refused");
+            case MOVING, IDLE -> text("now." + key);
+            default -> text("status." + key);
+        };
+        return text(sends ? "to_dimension" : "from_dimension", dimension(id)).append("  ·  ").append(state.withStyle(ChatFormatting.WHITE));
+    }
+
     /** Position, and the dimension when the player is in another one. */
     static Component place(NodeRef node) {
         var pos = node.pos().toShortString();

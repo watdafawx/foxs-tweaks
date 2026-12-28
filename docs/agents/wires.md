@@ -142,6 +142,10 @@ key `wire_frames` (unbound). `NodeRef#hidden` hides one node's frame for everyon
 - Style and extras: `ClientConfig`, section wires; the page `LINES` of the menu writes them.
   The IN / OUT labels are projected onto the screen and drawn with the HUD (shader packs darken text drawn in the world); one that would cover a
   nearer one is left out.
+- Cross-dimension prototype: `Links.away` carries only dimension ids by accessible box. Each local end gets a short strand to a
+  camera-facing portal. The HUD caption uses the same `Doing` as the strand, including changes in `States`. The chart puts the
+  dimension before the coordinates or unloaded notice. `runWireLinesShot -PwirePortals` on rig takes only pictures, with
+  simulated sending and receiving views side by side in both line styles.
 
 ## Redstone (`Kind.REDSTONE`, `engine/WireSignals`)
 A signal is a state, nothing travels: no `Carrier`, no rate, no upgrade, no filter (`Kind#moves` is false; `Kind#moving` are the others). Later plans:

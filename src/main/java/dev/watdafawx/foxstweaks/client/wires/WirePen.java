@@ -807,6 +807,24 @@ final class WirePen {
         return Math.min(0.5, link.curve.length() * 0.25);
     }
 
+    /** A dark aperture and two travelling arcs, batched with the ordinary tokens. */
+    void portal(Link link, boolean sends) {
+        var alpha = place(link.curve, sends ? link.curve.length() : 0) * link.alpha;
+        if (alpha <= 0)
+            return;
+
+        disc(over, 0.235, INK, alpha);
+        disc(over, 0.202, link.color, alpha);
+        disc(over, 0.166, DARK, alpha);
+        if (link.rich) {
+            double turn = link.mood == Mood.MOVING ? time * (sends ? 2 : -2) : 0;
+            for (int i = 0; i < 8; i++) {
+                double a = turn + (i / 4) * Math.PI + (i % 4) * 0.36;
+                arc(0.138, 0.112, a, a + 0.37, link.color, alpha);
+            }
+        }
+    }
+
     /** White signs: never the colour of a kind, and never faded. */
     private void marks(Link link) {
         var length = link.curve.length();

@@ -22,6 +22,7 @@ import dev.watdafawx.foxstweaks.wires.WireSnapshot;
 import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitSprites;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.RenderType;
@@ -628,9 +629,21 @@ final class WireChart {
             var gone = linked != null ? 0 : data.unloaded().stream().filter(box.nodes()::contains).count();
             var small = gone == 0 ? WireLook.subtitle(graph, box) : size == 1 ? WireLook.text("unloaded")
                     : WireLook.text("unloaded.some", gone, size);
+            var title = WireLook.title(graph, box).getString();
+            var level = Minecraft.getInstance().level;
+            for (var node : WireLook.members(graph, box))
+                if (level != null && !node.dimension().equals(level.dimension().location())) {
+                    if (gone > 0) {
+                        title = WireLook.dimension(node.dimension()).getString() + " · " + title;
+                        break;
+                    }
+                    var detail = size == 1 && linked == null ? Component.literal(node.pos().toShortString()) : small;
+                    small = WireLook.dimension(node.dimension()).copy().append(" · ").append(detail);
+                    break;
+                }
             var smallColor = selected ? theme.rowSelText : gone > 0 ? GuiKitTheme.ensureContrast(bad, theme.rowBg, 4.5) : theme.rowMuted;
             var back = returning.contains(box.id());
-            g.drawString(font, cut(WireLook.title(graph, box).getString(), BOX_W - 36), 27, 6, text, false);
+            g.drawString(font, cut(title, BOX_W - 36), 27, 6, text, false);
             g.drawString(font, cut(small.getString(), BOX_W - (back ? 50 : 36)), 27, 17, smallColor, false);
 
             if (back) {

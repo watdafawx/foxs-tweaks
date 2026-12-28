@@ -97,12 +97,17 @@ public final class WireView {
     }
 
     /** @param network whose links these are */
-    public record Links(Optional<UUID> network, List<Point> points, List<Line> lines) implements CustomPacketPayload {
+    public record Links(Optional<UUID> network, List<Point> points, List<Line> lines, Map<Integer, List<ResourceLocation>> away) implements CustomPacketPayload {
+        public Links(Optional<UUID> network, List<Point> points, List<Line> lines) {
+            this(network, points, lines, Map.of());
+        }
+
         public static final Links NONE = new Links(Optional.empty(), List.of(), List.of());
         public static final Type<Links> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(FoxsTweaks.MODID, "wires_links"));
         public static final StreamCodec<RegistryFriendlyByteBuf, Links> CODEC = StreamCodec.composite(ByteBufCodecs.optional(UUIDUtil.STREAM_CODEC), Links::network,
                 Point.CODEC.apply(ByteBufCodecs.list()), Links::points,
-                Line.CODEC.apply(ByteBufCodecs.list()), Links::lines, Links::new);
+                Line.CODEC.apply(ByteBufCodecs.list()), Links::lines,
+                ByteBufCodecs.map(HashMap::new, ByteBufCodecs.VAR_INT, ResourceLocation.STREAM_CODEC.apply(ByteBufCodecs.list())), Links::away, Links::new);
 
         @Override
         public Type<Links> type() {
@@ -277,19 +282,25 @@ public final class WireView {
         var store = WireStore.get(player.server);
         var points = new ArrayList<Point>();
         var here = new HashSet<Integer>();
+        var away = new HashMap<Integer, List<ResourceLocation>>();
 
         for (var box : net.graph.boxes().values())
             for (var node : nodes(net, box, player))
                 if (node.dimension().equals(dimension)) {
                     points.add(new Point(node.pos(), node.face(), box.id()));
                     here.add(box.id());
+                } else {
+                    // Same access check as local points. Never send remote positions or load chunks.
+                    var dimensions = away.computeIfAbsent(box.id(), id -> new ArrayList<>());
+                    if (!dimensions.contains(node.dimension()))
+                        dimensions.add(node.dimension());
                 }
 
         var look = new Look(player.server, store, net, last);
         var lines = net.graph.wires().values().stream().filter(w -> w.kind().available() && (here.contains(w.from()) || here.contains(w.to())))
                 .map(w -> new Line(w.id(), w.from(), w.to(), w.kind(), w.kind().moves() ? w.tier().max(net.tier()) : Tier.BASIC, look.at(w, null))).toList();
         lines.forEach(line -> last.doing.put(line.id(), line.doing()));
-        return new Links(Optional.of(net.id), List.copyOf(points), lines);
+        return new Links(Optional.of(net.id), List.copyOf(points), lines, away);
     }
 
     /** The nodes of a box as far as that player may know them: those of another network only with access there. */

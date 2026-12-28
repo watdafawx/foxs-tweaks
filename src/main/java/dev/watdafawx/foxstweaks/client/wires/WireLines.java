@@ -27,6 +27,7 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.level.ClipContext;
@@ -66,6 +67,10 @@ public final class WireLines {
         /** The air right in front of the side it leaves from, and of the one it arrives at. */
         final long start, end;
         WireView.Line line;
+        Vec3 portal;
+        ResourceLocation dimension;
+        boolean sends;
+        Word caption;
         /** When it was made, by the clock of {@link Util#getMillis}. 0 for one that was there when the network was first shown. */
         long born;
         // This frame.
@@ -87,6 +92,10 @@ public final class WireLines {
         void set(WireView.Line line) {
             this.line = line;
             link.mood = mood(line);
+            if (dimension != null) {
+                var text = WireLook.crossing(line, dimension, sends);
+                caption = new Word(text.getVisualOrderText(), Minecraft.getInstance().font.width(text), link.color & 0xFFFFFF);
+            }
             link.train = 1 + line.tier().ordinal();
         }
     }
@@ -194,6 +203,7 @@ public final class WireLines {
         ways = new HashMap<>();
         byWire = new HashMap<>();
         var all = new ArrayList<Strand>();
+        var lanes = new HashMap<BlockPos, Integer>();
 
         for (var line : value.lines()) {
             senders.add(line.from());
@@ -201,21 +211,25 @@ public final class WireLines {
             var from = first(boxes.getOrDefault(line.from(), List.of()));
             var to = first(boxes.getOrDefault(line.to(), List.of()));
 
-            if (from.isEmpty() || to.isEmpty())
-                continue;
-
             var mine = new ArrayList<Strand>();
-            var reached = new HashSet<BlockPos>();
+            crossings(mine, from, line, true, lanes);
+            crossings(mine, to, line, false, lanes);
+            if (!from.isEmpty() && !to.isEmpty()) {
+                var reached = new HashSet<BlockPos>();
 
-            for (var a : from) {
-                var b = nearest(a, to);
-                reached.add(b.pos());
-                mine.add(strand(a, b, line, older));
+                for (var a : from) {
+                    var b = nearest(a, to);
+                    reached.add(b.pos());
+                    mine.add(strand(a, b, line, older));
+                }
+
+                for (var b : to)
+                    if (!reached.contains(b.pos()))
+                        mine.add(strand(nearest(b, from), b, line, older));
             }
 
-            for (var b : to)
-                if (!reached.contains(b.pos()))
-                    mine.add(strand(nearest(b, from), b, line, older));
+            if (mine.isEmpty())
+                continue;
 
             // The age is that of the wire, not of a line that found another way.
             var known = before.containsKey(line.id());
@@ -246,6 +260,30 @@ public final class WireLines {
                 byWire.getOrDefault(id, List.of()).forEach(s -> s.set(line));
         });
         behind = true;
+    }
+
+    private static void crossings(List<Strand> mine, List<WireView.Point> local, WireView.Line line, boolean sends, Map<BlockPos, Integer> lanes) {
+        int count = 0;
+        for (var id : links.away().getOrDefault(sends ? line.to() : line.from(), List.of()))
+            for (var point : local) {
+                if (++count > PAIRED)
+                    return;
+
+                var normal = out(point.face());
+                var start = anchor(point.pos(), point.face());
+                int lane = lanes.merge(point.pos(), 1, Integer::sum) - 1;
+                double offset = (lane % 2 == 0 ? 1 : -1) * (0.58 + lane % 6 / 2 * 0.65);
+                var end = start.add(normal.scale(normal.y == 0 ? 0.85 : 1.12))
+                        .add(normal.x == 0 ? offset : 0, normal.y == 0 ? 0.9 : 0, normal.x == 0 ? 0 : offset);
+                var path = sends ? WireCurve.of(start, normal, end, Vec3.ZERO, 0.12)
+                        : WireCurve.of(end, Vec3.ZERO, start, normal, 0.12);
+                var s = new Strand(line, point.pos(), path);
+                s.portal = end;
+                s.dimension = id;
+                s.sends = sends;
+                s.set(line);
+                mine.add(s);
+            }
     }
 
     /** The one from before if nothing about its way is new: in a big network each click changes one of a thousand. */
@@ -283,7 +321,7 @@ public final class WireLines {
 
     static WireView.Links links() {
         if (behind) {
-            links = new WireView.Links(links.network(), links.points(), links.lines().stream().map(l -> lines.get(l.id())).toList());
+            links = new WireView.Links(links.network(), links.points(), links.lines().stream().map(l -> lines.get(l.id())).toList(), links.away());
             behind = false;
         }
 
@@ -579,7 +617,10 @@ public final class WireLines {
             var s = shown[i];
             draw(s.link, glow);
 
-            if (pulses != null && s.link.mood == WirePen.Mood.MOVING && s.distance < RICH)
+            if (s.portal != null)
+                pen.portal(s.link, s.sends);
+
+            if (pulses != null && !s.sends && s.link.mood == WirePen.Mood.MOVING && s.distance < RICH)
                 pulses.merge(s.target, new Pulse(s.link.color, pen.arrived(s.link, glow) * s.link.alpha), (a, b) -> a.strength > b.strength ? a : b);
         }
 
@@ -796,6 +837,19 @@ public final class WireLines {
         named(eye);
         int width = mc.getWindow().getGuiScaledWidth(), height = mc.getWindow().getGuiScaledHeight();
 
+        for (var i = 0; i < drawn && labelCount < MOST_LABELS; i++) {
+            var s = shown[i];
+            if (s.portal == null || s.distance >= LABELS)
+                continue;
+
+            var p = s.portal;
+            view.transform(spot.set((float) (p.x - eye.x), (float) (p.y - eye.y), (float) (p.z - eye.z), 1));
+            if (spot.w > 0.05F && Math.abs(spot.x) < spot.w && Math.abs(spot.y) < spot.w) {
+                float lift = 9 + 0.13F * Math.abs(view.m11()) * height / spot.w;
+                label(s.caption, width, height, s.distance, s.loud || focus.isEmpty(), lift);
+            }
+        }
+
         for (var i = 0; i < namedCount && labelCount < MOST_LABELS; i++) {
             var point = named[i];
             var pos = point.pos();
@@ -822,23 +876,41 @@ public final class WireLines {
             boolean out = senders.contains(point.box()), in = receivers.contains(point.box());
             var far = Math.sqrt(x * x + y * y + z * z);
 
-            if (labels[labelCount] == null)
-                labels[labelCount] = new Label();
+            label(word(mc, out && in ? 0 : out ? 1 : 2), width, height, far, focus.isEmpty() || focus.contains(point.box()), 0);
+        }
+    }
 
-            var label = labels[labelCount];
-            label.word = word(mc, out && in ? 0 : out ? 1 : 2);
-            label.x = (spot.x / spot.w + 1) / 2 * width;
-            label.y = (1 - spot.y / spot.w) / 2 * height;
-            label.size = far < 9 ? 1 : 0.67F;
-            label.alpha = (float) Mth.clamp((LABELS - far) / 6, 0, 1) * (focus.isEmpty() || focus.contains(point.box()) ? 1 : 0.5F);
-            // Text with less than that is drawn at full strength by the game.
-            var fits = label.alpha > 0.1F;
+    private static void label(Word word, int width, int height, double far, boolean strong, float lift) {
+        if (labels[labelCount] == null)
+            labels[labelCount] = new Label();
 
-            for (var k = 0; fits && k < labelCount; k++)
-                fits = !labels[k].meets(label);
+        var label = labels[labelCount];
+        label.word = word;
+        label.x = (spot.x / spot.w + 1) / 2 * width;
+        label.y = (1 - spot.y / spot.w) / 2 * height - lift;
+        label.size = far < 9 ? 1 : 0.67F;
+        label.alpha = (float) Mth.clamp((LABELS - far) / 6, 0, 1) * (strong ? 1 : 0.5F);
+        // Text with less than that is drawn at full strength by the game.
+        var fits = label.alpha > 0.1F;
 
-            if (fits)
+        if (!fits)
+            return;
+
+        // Keep both ends readable when nearby captions meet. Node labels yield as before.
+        if (lift > 0) {
+            var half = (word.width / 2 + 3) * label.size;
+            label.x = Mth.clamp(label.x, half, width - half);
+            label.y = Math.max(7, label.y);
+        }
+
+        for (var row = 0; row < (lift > 0 ? 3 : 1) && label.y >= 6; row++, label.y -= 13) {
+            int k = 0;
+            while (k < labelCount && !labels[k].meets(label))
+                k++;
+            if (k == labelCount) {
                 labelCount++;
+                return;
+            }
         }
     }
 

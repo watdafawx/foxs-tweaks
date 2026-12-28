@@ -4,7 +4,9 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import org.lwjgl.glfw.GLFW;
@@ -16,7 +18,13 @@ import dev.watdafawx.foxstweaks.ClientConfig;
 import dev.watdafawx.foxstweaks.client.wires.WireHandClient;
 import dev.watdafawx.foxstweaks.client.wires.WireLines;
 import dev.watdafawx.foxstweaks.client.wires.WireWheelScreen;
+import dev.watdafawx.foxstweaks.client.wires.WiresScreen;
 import dev.watdafawx.foxstweaks.wires.Kind;
+import dev.watdafawx.foxstweaks.wires.NodeRef;
+import dev.watdafawx.foxstweaks.wires.WireGraph;
+import dev.watdafawx.foxstweaks.wires.WireSnapshot;
+import net.minecraft.world.item.DyeColor;
+import net.minecraft.world.level.Level;
 import dev.watdafawx.foxstweaks.wires.Status;
 import dev.watdafawx.foxstweaks.wires.Tier;
 import dev.watdafawx.foxstweaks.wires.WireView;
@@ -77,7 +85,10 @@ public final class WireLinesShot {
     public static void install() {
         NeoForge.EVENT_BUS.addListener(WireLinesShot::onTick);
         NeoForge.EVENT_BUS.addListener((RenderFrameEvent.Post event) -> frames++);
-        script();
+        if (Boolean.getBoolean("foxstweaks.wirePortals"))
+            portals();
+        else
+            script();
     }
 
     private static void step(int ticks, Action action) {
@@ -297,6 +308,55 @@ public final class WireLinesShot {
     }
 
     private static final ClientConfig.WireLineStyle GLOW = ClientConfig.WireLineStyle.GLOW, CLASSIC = ClientConfig.WireLineStyle.CLASSIC;
+
+    /** Screenshot fixture. Each pair shows the two client views of one link side by side. */
+    private static void portals() {
+        step(40, mc -> {
+            base = mc.player.blockPosition();
+            mc.getSingleplayerServer().execute(() -> {
+                var player = mc.getSingleplayerServer().getPlayerList().getPlayers().getFirst();
+                var level = player.serverLevel();
+                level.setDayTime(5000);
+                player.getInventory().setItem(0, new ItemStack(WireNodes.WIRE_TOOL_ITEM.get()));
+                player.getInventory().selected = 0;
+                level.setBlockAndUpdate(base.offset(2, 0, 4), Blocks.BARREL.defaultBlockState());
+                level.setBlockAndUpdate(base.offset(-2, 0, 4), Blocks.CHEST.defaultBlockState());
+            });
+        });
+        look(0, 1.1, -0.3, 0, 1.25, 4);
+        for (var style : List.of(GLOW, CLASSIC))
+            for (var status : List.of(Status.MOVING, Status.FULL)) {
+                var name = "portal-" + style.name() + "-" + status.name();
+                step(22, mc -> {
+                    looks(style, true, false, true, true, false);
+                    var scene = new Scene();
+                    var a = scene.node(2, 4, Direction.UP);
+                    var b = scene.node(-2, 4, Direction.UP);
+                    scene.link(a, 3, Kind.ITEM, status, "minecraft:iron_ingot", Tier.BASIC);
+                    scene.link(4, b, Kind.ITEM, status, "minecraft:iron_ingot", Tier.BASIC);
+                    WireLines.devShow(new WireView.Links(Optional.of(NET), scene.points, scene.lines,
+                            Map.of(3, List.of(Level.NETHER.location()), 4, List.of(Level.OVERWORLD.location()))));
+                });
+                shot(name);
+                if (status == Status.MOVING) {
+                    step(32, mc -> film(true, name));
+                    step(2, mc -> film(false, name));
+                }
+            }
+        step(12, mc -> {
+            var graph = new WireGraph();
+            var a = UUID.randomUUID();
+            var b = UUID.randomUUID();
+            graph.addNode(new NodeRef(a, Level.OVERWORLD.location(), base, Direction.UP, Blocks.BARREL.builtInRegistryHolder().key().location(), false, false));
+            graph.addNode(new NodeRef(b, Level.NETHER.location(), base, Direction.UP, Blocks.CHEST.builtInRegistryHolder().key().location(), false, false));
+            var wire = graph.addWire(graph.boxOf(a).id(), graph.boxOf(b).id(), Kind.ITEM);
+            var info = new WireSnapshot.Info(NET, "Workshop", DyeColor.CYAN, mc.player.getUUID(), "Dev", Map.of(), false, false, false, true, List.of(), List.of(), Tier.BASIC);
+            mc.setScreen(new WiresScreen(new WireSnapshot(info, graph, Set.of(b), Map.of(wire.id(), Status.UNLOADED), Map.of(), true, 0)));
+        });
+        step(4, mc -> WiresShot.at(mc, new double[] { 40, 60 }));
+        shot("portal-chart");
+        step(12, mc -> mc.setScreen(null));
+    }
 
     private static void script() {
         step(30, mc -> {

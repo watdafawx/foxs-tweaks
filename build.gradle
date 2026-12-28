@@ -839,6 +839,7 @@ neoForge {
             gameDirectory = file('run-wires-world')
             systemProperty 'foxstweaks.wireLinesShot', 'true'
             // -PwireCost: only what they cost, not the pictures. -PwireProfile: and where the time goes.
+            if (project.hasProperty('wirePortals')) systemProperty 'foxstweaks.wirePortals', 'true'
             if (project.hasProperty('wireCost')) systemProperty 'foxstweaks.wireLinesCost', 'true'
             if (project.hasProperty('wireLinks')) systemProperty 'foxstweaks.wireLinks', project.property('wireLinks')
             if (project.hasProperty('wireProfile')) systemProperty 'foxstweaks.wireLinesProfile', 'true'
