@@ -28,10 +28,7 @@
 - Your magnets and Magnetars keep doing what they did. Their old lists become filters; if that makes more than nine, the row gets pages.
 - Removed: the Include, Exclude and Off lists, the separate Void and AE2 lists, and priorities (the order of the row replaces them).
   Clicking your items in the magnet's window no longer moves them.
-
-## 1.176.1
-
-- Item Magnet and Magnetar: what was called Destroy is now called Void, and the Experience switch is Void overflow.
+- What was called Destroy on the magnet and the Magnetar is now called Void.
 - Links in the world cost far less FPS while you hold the Wire Tool, in both styles, with and without shaders. A network with
   a thousand links takes less from each frame now than one with 160 did. They look the same as before.
 - Aiming at links, the labels on blocks and the line above the action bar are cheaper too, and changing one link in a big network no longer works
