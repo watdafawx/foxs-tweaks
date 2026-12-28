@@ -73,6 +73,18 @@ final class MagnetRulesCheck {
         return MagnetFilter.of(action, Stream.of(typed).map(Rule::parse).toArray(Rule[]::new)).counted(amount);
     }
 
+    /** The same filter with a number for each entry. */
+    static MagnetFilter numbers(MagnetFilter filter, int... each) {
+        List<Rule> rules = new ArrayList<>(filter.rules());
+        for (int i = 0; i < each.length; i++)
+            rules.set(i, rules.get(i).counted(each[i]));
+        return filter.withRules(rules);
+    }
+
+    private static boolean pulls(MagnetFilter filter, ItemStack stack, int carried) {
+        return filter.pulls() && (filter.most(stack) == 0 || carried < filter.most(stack));
+    }
+
     private static ItemStack named(Item item, int count) {
         ItemStack stack = new ItemStack(item, count);
         stack.set(DataComponents.CUSTOM_NAME, Component.literal("Keepsake"));
@@ -119,7 +131,16 @@ final class MagnetRulesCheck {
             many.add(of(Action.TAKE, -5 - i, "minecraft:stone"));
         var cut = FilterList.MAGNET.withFilters(many).sanitised();
         check("rules: a client cannot send endless filters or amounts below 0", cut.filters().size() <= 1024
-                && cut.filters().stream().allMatch(f -> f.amount() == 0), cut.filters().size() + "");
+                && cut.filters().stream().allMatch(f -> f.rules().stream().allMatch(r -> r.amount() == 0)), cut.filters().size() + "");
+
+        // The tag first: the item in it still goes by its own number, and what has none is not held back by another's.
+        var each = numbers(of(Action.TAKE, 0, "#minecraft:logs", "minecraft:oak_log", "minecraft:bone"), 64, 256, 0);
+        check("numbers: every entry has its own", each.amount(new ItemStack(Items.BIRCH_LOG)) == 64 && each.amount(new ItemStack(Items.OAK_LOG)) == 256
+                && each.amount(new ItemStack(Items.BONE)) == 0 && each.most(new ItemStack(Items.OAK_LOG)) == 256, each.toString());
+        check("numbers: they stay when it does something else", each.act(Action.LEAVE).act(Action.VOID).amount(new ItemStack(Items.OAK_LOG)) == 256
+                && !each.act(Action.LEAVE).pulls() && each.act(Action.VOID).most(new ItemStack(Items.OAK_LOG)) == 0, each.act(Action.VOID).toString());
+        check("numbers: a void filter stores something as soon as one entry keeps some", each.act(Action.VOID).stores()
+                && !each.counted(0).act(Action.VOID).stores(), "not so");
     }
 
     // ---- settings from before 1.177.0 ----
@@ -155,6 +176,16 @@ final class MagnetRulesCheck {
                     of(Action.VOID, 0, "minecraft:gravel"), of(Action.AE2, 0, "minecraft:diamond"),
                     of(Action.TAKE, 0, "minecraft:stick").to(Dest.EAST))) && f.rest().action() == Action.TAKE
                     && f.rest().to() == Dest.MOUNTED && !f.protect() && !f.chest() && f.full() == Full.LEAVE, f.toString());
+
+            // Different numbers are no reason for another filter, unless the first of two entries for an item is the wider one.
+            s = MagnetSettings.CODEC.parse(ops, TagParser.parseTag("{flags:557,range:8,pickup:{whitelist:1b,rules:["
+                    + "{item:\"minecraft:sand\",by:\"item\",amount:64},{item:\"minecraft:diamond\",by:\"item\"},{item:\"minecraft:bone\",by:\"item\",amount:5},"
+                    + "{item:\"\",by:\"tag\",value:\"minecraft:logs\",amount:32},{item:\"minecraft:oak_log\",by:\"item\",amount:7}]},"
+                    + "ae:{whitelist:1b,rules:[]},voids:[]}")).getOrThrow();
+            check("old settings: each item keeps its own number in one filter", s.filters().filters().equals(List.of(
+                    numbers(of(Action.TAKE, 0, "minecraft:sand", "minecraft:diamond", "minecraft:bone", "#minecraft:logs"), 64, 0, 5, 32),
+                    of(Action.TAKE, 7, "minecraft:oak_log"))) && s.filters().pick(new ItemStack(Items.OAK_LOG), true).amount(new ItemStack(Items.OAK_LOG)) == 32,
+                    s.filters().toString());
 
             var fresh = MagnetSettings.CODEC.parse(ops, TagParser.parseTag("{flags:557,range:8,pickup:{whitelist:0b,rules:[]},"
                     + "ae:{whitelist:1b,rules:[]},voids:[]}")).getOrThrow();
@@ -347,17 +378,17 @@ final class MagnetRulesCheck {
                         sent = Math.max(0, count - Math.max(0, amount(ae, stack) - carried));
 
                     MagnetFilter f = now.pick(stack, mayVoid);
-                    int stays = Math.max(0, f.amount() - carried), goneNow = 0, sentNow = 0;
+                    int stays = Math.max(0, f.amount(stack) - carried), goneNow = 0, sentNow = 0;
                     if (f.action() == Action.VOID)
                         goneNow = count - Math.min(count, stays);
                     else if (f.action() == Action.AE2)
                         sentNow = Math.max(0, count - stays);
 
                     compared++;
-                    if (pulled != f.pulls(carried) || gone != goneNow || sent != sentNow || over != (now.full() == Full.AE2)) {
+                    if (pulled != pulls(f, stack, carried) || gone != goneNow || sent != sentNow || over != (now.full() == Full.AE2)) {
                         wrong++;
                         if (example.isEmpty())
-                            example = stack + " carried " + carried + ": pulled " + pulled + "/" + f.pulls(carried) + " void " + gone + "/" + goneNow
+                            example = stack + " carried " + carried + ": pulled " + pulled + "/" + pulls(f, stack, carried) + " void " + gone + "/" + goneNow
                                     + " ae " + sent + "/" + sentNow + "\n  pickup " + pickup + "\n  ae " + aeOn + " " + ae + "\n  voids " + voidOn + " " + voids
                                     + "\n  now " + now;
                     }
@@ -408,7 +439,7 @@ final class MagnetRulesCheck {
                     var to = f.dests().stream().map(d -> d == Dest.ME || d == Dest.AUTO && linked ? Optional.<Direction>empty()
                             : Optional.of(d.side(mounted))).distinct().toList();
                     String is = f.action() == Action.LEAVE ? "leave" : f.action() == Action.VOID
-                            ? "void " + f.amount() + (f.amount() > 0 ? to : "") : "store " + f.amount() + to;
+                            ? "void " + f.amount(stack) + (f.amount(stack) > 0 ? to : "") : "store " + f.amount(stack) + to;
 
                     compared++;
                     if (!was.equals(is)) {

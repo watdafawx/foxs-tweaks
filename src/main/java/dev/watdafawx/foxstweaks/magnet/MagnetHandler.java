@@ -357,8 +357,12 @@ public final class MagnetHandler {
     }
 
     private static boolean pulls(ServerPlayer player, MagnetFilter filter, ItemStack stack) {
-        // Counting what is carried is the slow part, so only for a filter that would pull it at all.
-        return filter.pulls(0) && filter.pulls(filter.amount() + filter.limit() == 0 ? 0 : carried(player, stack));
+        if (!filter.pulls())
+            return false;
+
+        // Counting what is carried is the slow part, so only where there is a number to compare it with.
+        int most = filter.most(stack);
+        return most == 0 || carried(player, stack) < most;
     }
 
     /** Whether taking an item the magnet wants would do anything with it right now. */
@@ -456,10 +460,10 @@ public final class MagnetHandler {
         boolean voids = filter.action() == Action.VOID;
 
         if (voids)
-            stack.setCount(Math.min(stack.getCount(), Math.max(0, filter.amount() - carried(player, stack))));
+            stack.setCount(Math.min(stack.getCount(), Math.max(0, filter.amount(stack) - carried(player, stack))));
         else if (filter.action() == Action.AE2 && ae2(player, magnet)) {
             // The amount stays with the player; only what is over it goes to the network.
-            int stays = Math.max(0, filter.amount() - carried(player, stack));
+            int stays = Math.max(0, filter.amount(stack) - carried(player, stack));
             if (stack.getCount() > stays)
                 stack.shrink(MagnetAe2.insert(player, magnet, stack, stack.getCount() - stays));
         }

@@ -13,8 +13,11 @@ rules every change follows. Read that first.
   The stack must be shrunk **in place**: vanilla already holds that object, and `setItem` with a copy would duplicate.
 - **Filters** (`FilterList`, shared with the Magnetar): a list of `MagnetFilter`s, `rest` and `full`. **The first filter that is not paused and
   matches decides** (`FilterList#pick`), there is no priority. A filter holds up to a page of `Rule`s (item, tag, mod or any, narrowed by name,
-  enchanted, durability, exact components) and one `Action`: TAKE, AE2, VOID or LEAVE. `amount` is "stop at" for TAKE and "keep on me" for AE2
-  and VOID, counted over the whole inventory; `most` and `still` ("only what I walk over") exist only for migrated settings that need them.
+  enchanted, durability, exact components) and one `Action`: TAKE, AE2, VOID or LEAVE. **The number belongs to the entry** (`Rule#amount`, 0 is
+  none; a filter has none): "stop at" for TAKE, "keep" for AE2 and VOID; on a Magnetar AE2 stops too. It is counted per kind of item over the whole
+  inventory, so a tag with 64 means 64 of each. If several entries of a filter match an item, the narrowest sets its number (`Rule#breadth`: item, tag,
+  mod, any; with conditions before without), then the first: entries cannot be reordered. Always ask `MagnetFilter#amount(stack)` or `#most(stack)`.
+  The numbers survive a change of the action. `Rule#limit` and `still` ("only what I walk over") exist only for migrated settings that need them.
   A void filter that may not void an item (`magnetAllowVoid` off, `protect` and a changed item) is passed over, so the filters after it decide.
   `rest` is never VOID: `FilterList#sanitised` turns it into LEAVE whatever a client sends.
 - **`full`** (No room on screen; `rest` is Others) is one choice (LEAVE, AE2, VOID), so AE2 and Void overflow can never both be on. Void deletes only when the target is reachable and
@@ -22,7 +25,8 @@ rules every change follows. Read that first.
   `protect` is on. The magnet (not the Magnetar) also spares what a player threw. A network counts as full only for an item it already holds (`MagnetAe2.full`, `CollectorAe2.Output.full`):
   refusing a new kind of item may just mean that no cell is partitioned for it.
 - **Old settings** (`OldFilters`): what was saved before 1.177.0 (lists with modes, void list, AE2 list, priorities, overflow switches) becomes a
-  `FilterList` that does the same. Entries with the same action, amount, conditions and side share a filter. No entry is dropped: more than
+  `FilterList` that does the same. Entries with the same action, conditions and side share a filter, each with its own number. Only where
+  the first of two entries for an item was the wider one and their numbers differ (`outranks`) do they stay in two. No entry is dropped: more than
   `FilterList.SLOTS` filters are paged. `MagnetRulesCheck` compares 6000 random old magnets and 6000 old Magnetars with an evaluator of the old
   rules; change neither without the other.
 - **Pickup delay:** instant zeroes it on drops with no thrower; the `noDelay` flag (bit 10) zeroes it on anything
@@ -127,7 +131,7 @@ one closes the other (`toggleSide`, `opening`). The window moves over as far as 
 
 - **Title line:** name (points at status and owner), the AE2 dot (green linked, gray not linked, gold offline, none without AE2), look menu, power,
   the button of the right panel. A refusal ("Already in there") stands over the title for three seconds. The arrows for more than nine filters
-  (old settings only) are here too; the wheel over the row does the same.
+  (old settings only) are here too; the wheel over them or the row does the same, except over a slot with one entry (see Numbers).
 - **Switches are pictures** (`MagnetWindow#icon`), lit while on, each with a name and an explanation (`<key>` and `<key>.tip`): real items through
   `item(stack)` at 16 px, never scaled, or `mono`, white 12 px signs in `textures/gui/magnet_blocker` drawn in the label's colour (new ones
   in `tools/filter-icons/make.py`). Choices with words are `TextButton`s; Others and No room go to the next choice on a click.
@@ -135,10 +139,10 @@ one closes the other (`toggleSide`, `opening`). The window moves over as far as 
   again closes it; right click pauses. The nine slots stand apart from the inventory by the two buttons, which is what keeps them from looking
   like more inventory slots. Inventory: Shift-click adds to the open filter or makes a new one, a drag goes into the slot or grid it ends on, a plain
   click only does something with a filter open.
-- **Filter panel:** Pause and Clear, the action, the amount, a 6x6 grid (more than 36 entries scroll by the wheel or the thin bar in the margin), the
-  line for `#tag`, `@mod`, an id or `*`. Two footprints beside Pause: "only what I walk over", from old settings. Nothing moves when the action
+- **Filter panel:** Pause and Clear, the action, a grid six wide and as tall as the window allows (magnet 7 rows, Magnetar 9, which is all 54; more
+  scroll by the thin bar in the margin, or the wheel over it or an empty cell), the line for `#tag`, `@mod`, an id or `*`. Two footprints beside Pause: "only what I walk over", from old settings. Nothing moves when the action
   changes. A new filter without entries lives only while its panel is open (`tidy`); the server drops empty ones too.
-- **Entry menu** (`openMenu`): `Rule#item` keeps the example item, so an entry can go from item to tag to mod and back with its conditions. A typed
+- **Entry menu** (`openMenu`): its number first (not for LEAVE). `Rule#item` keeps the example item, so an entry can go from item to tag to mod and back with its conditions. A typed
   tag or mod has no example and only offers itself. At most five tags in sight, with a bar of their own, so Conditions and Remove stay
   on screen. It opens to the side with more room; on 320x240 long tag names slide to and fro in their row.
   **Conditions belong to one entry** (`openConditions`); a new entry does not take over those of the others.
@@ -155,7 +159,11 @@ one closes the other (`toggleSide`, `opening`). The window moves over as far as 
   a change is remove + add (`MagnetScreen#put`), only for own zones in the current dimension; `awaited` counts the answers.
 - **Areas are shaped in the world** (`ZoneAdjuster`, for zones and the Magnetar): look at a side, scroll. A zone map and the Magnetar's
   drawings from above and from the side were dropped: a diagram says less than the box itself.
-- **Numbers** are `Stepper`s: typed or stepped. Leaving the filter or the window commits what was typed.
+- **Numbers** are `Stepper`s: typed or stepped. Leaving the menu, the filter or the window commits what was typed, so whatever a menu's button does
+  must start from the entry as it is then, not from the one the menu was opened with.
+- **An entry's number** is drawn on it in yellow, in thousands from 1000 on (`FilterPanel#count`), also in the row if it is a filter's only one. The wheel
+  over an entry sets it, or over a slot with one entry (`scrolled`): 1, Shift 16, Ctrl 64, to the next multiple (`Stepper#counted`, shared with the
+  menu's - and +). Shift may arrive as a sideways wheel, so go through `Stepper#wheel`. Checks hold no keys: `FilterPanel.devHold`.
 - **Popover** widgets do not rebuild the screen, so buttons behind it must read `area.settings` when pressed, not a copy from `init`.
   `init()` calls `POPOVERS.forget(this)`; the panels get no mouse position while one is open. `MagnetCheck#popoverFits` checks them.
 - **Not usable** buttons are drawn under a veil by `ItemButton`; vanilla's own disabled look did not show on the light theme.

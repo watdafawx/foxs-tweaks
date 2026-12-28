@@ -27,16 +27,11 @@ public record Outputs(FilterList filters, CollectorXp.Settings xp, Direction mou
 
     /** The face of a filter, or of Others; null while it has none, also because nothing of it is stored. */
     public @Nullable Dest face(MagnetFilter filter) {
-        if (!stores(filter))
+        if (!filter.stores())
             return null;
         if (filter.action() == Action.AE2)
             return Dest.ME;
         return filter.to() == Dest.AUTO ? linked ? Dest.ME : null : filter.to() == Dest.MOUNTED ? null : filter.to();
-    }
-
-    /** Whether any of what it matches ends up somewhere. */
-    public static boolean stores(MagnetFilter filter) {
-        return filter.action() != Action.LEAVE && (filter.action() != Action.VOID || filter.amount() > 0);
     }
 
     public @Nullable Dest xpFace() {
@@ -60,9 +55,9 @@ public record Outputs(FilterList filters, CollectorXp.Settings xp, Direction mou
     public List<Kind> choices(Dest face, int index, boolean fluids) {
         List<Kind> all = new ArrayList<>();
         MagnetFilter filter = selected(index);
-        if (filter != null && stores(filter))
+        if (filter != null && filter.stores())
             all.add(Kind.FILTER);
-        if (stores(filters.rest()))
+        if (filters.rest().stores())
             all.add(Kind.OTHERS);
         if (face != Dest.ME && fluids)
             all.add(Kind.XP);
@@ -120,7 +115,6 @@ public record Outputs(FilterList filters, CollectorXp.Settings xp, Direction mou
         if (filter.action() == Action.VOID)
             return filter.to(face);
 
-        return face == Dest.ME ? filter.act(Action.AE2).counted(filter.amount())
-                : filter.act(Action.TAKE).counted(filter.amount()).to(face);
+        return face == Dest.ME ? filter.act(Action.AE2) : filter.act(Action.TAKE).to(face);
     }
 }

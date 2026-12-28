@@ -50,7 +50,8 @@ import net.minecraft.world.item.Items;
  * each does, the buttons for everything else (Others) and for a full inventory (No room), and the player's inventory. In a
  * panel to its left, the open filter: what it does, a grid of its entries (items, tags and mods, mixed) and a line for typing
  * one. Nothing in the inventory moves: a click, a Shift-click or a drag only puts the item's name on a filter. A click on an
- * entry opens a menu that turns it into a tag or a mod of that item, sets its conditions or removes it.
+ * entry opens a menu that sets its number and its conditions, turns it into a tag or a mod of that item or removes it. The wheel over
+ * an entry sets its number too.
  *
  * <p>{@link #place} adds the widgets, {@link #drawSlots} what is behind them and {@link #render} what is in front.
  */
@@ -59,9 +60,9 @@ public final class FilterPanel {
     public static final int WIDTH = 162, PANEL_W = 122;
     /** Between the window and a panel. */
     static final int GAP = 2;
-    private static final int COLUMNS = 6, ROWS = 6, INNER = COLUMNS * 18;
+    private static final int COLUMNS = 6, INNER = COLUMNS * 18;
     /** Where the parts start in the panel. */
-    private static final int VERBS = 20, AMOUNT = 38, GRID = 57, TYPED = 170;
+    private static final int VERBS = 20, GRID = 39;
     /** Below the row of slots. */
     private static final int BADGE = 19, CHOICES = 32, HOTBAR = 56;
     private static final int MENU = 126, MENU_TAGS = 5, LINE = 17;
@@ -107,6 +108,8 @@ public final class FilterPanel {
     private final Host host;
     /** The window's content and the panel's. */
     private int x, y, px;
+    /** Rows of entries in sight, as many as the panel has room for, and the line for typing one below them. */
+    private int rows, typedAt;
     /** The slots on show, and the filter that is or was open. */
     private int page, picked;
     private boolean open;
@@ -302,10 +305,10 @@ public final class FilterPanel {
         save(rules);
     }
 
-    /** Swaps an entry for another, unless that is in the filter already: then one of them is enough. */
-    private void turn(int index, Rule next) {
+    /** Lets an entry stand for something else, unless that is in the filter already: then one of them is enough. */
+    private void turn(int index, Rule.By by, String value) {
         List<Rule> rules = new ArrayList<>(rules());
-        rules.remove(index);
+        Rule next = rules.remove(index).matching(by, value);
         if (rules.stream().anyMatch(r -> r.same(next)))
             say(text("refused.listed"));
         else
@@ -317,6 +320,18 @@ public final class FilterPanel {
         List<Rule> rules = new ArrayList<>(rules());
         rules.set(index, how.apply(rules.get(index)));
         save(rules);
+    }
+
+    /** The wheel over an entry: up or down from its number, 0 is none. False if there is nothing to count. */
+    private boolean count(int filter, int entry, int way) {
+        MagnetFilter f = list().get(filter);
+        if (!host.editable() || f.action() == Action.LEAVE)
+            return false;
+
+        List<Rule> rules = new ArrayList<>(f.rules());
+        rules.set(entry, rules.get(entry).counted(Stepper.counted(rules.get(entry).amount(), way)));
+        host.save(host.filters().with(filter, f.withRules(rules)));
+        return true;
     }
 
     private void addTyped() {
@@ -357,10 +372,12 @@ public final class FilterPanel {
         return new TextButton(theme, bx, by, w, label, press);
     }
 
-    /** @param left the left edge of the window's content, {@code top} the top of the window and the panel */
-    void place(int left, int top) {
+    /** @param left the left edge of the window's content, {@code top} the top of the window and the panel, {@code height} of both */
+    void place(int left, int top, int height) {
         x = left;
         y = top;
+        typedAt = height - 25;
+        rows = (typedAt - GRID) / 18;
         px = left - 7 - GAP - PANEL_W + 7;
         typed = null;
         number = null;
@@ -399,7 +416,7 @@ public final class FilterPanel {
             host.save(host.filters().withRest(turned.to() == Dest.AUTO ? turned.to(Dest.MOUNTED) : turned));
         })).tall(15).tight().under(() -> color(shown(host.filters().rest()))).tip(() -> {
             MagnetFilter now = host.filters().rest();
-            var tip = text("rest.tip").append("\n").append(does(now, true).withStyle(ChatFormatting.GRAY));
+            var tip = text("rest.tip").append("\n").append(does(now).withStyle(ChatFormatting.GRAY));
             if (now.still())
                 tip.append("\n").append(text("still").withStyle(ChatFormatting.GRAY));
             if (shown(now) == Action.AE2)
@@ -450,15 +467,15 @@ public final class FilterPanel {
             icon(px + INNER - 50, "walk", "still", () -> change(m -> m.still(false))).litWhile(() -> true);
 
         placeVerbs(f);
-        placeAmount(f);
+        scroll = Math.min(scroll, lastRow());
 
-        typed = new KitEditBox(theme, Minecraft.getInstance().font, px, y + TYPED, INNER - 17, 16, text("add_hint")).setPlaceholder(text("add_hint"));
+        typed = new KitEditBox(theme, Minecraft.getInstance().font, px, y + typedAt, INNER - 17, 16, text("add_hint")).setPlaceholder(text("add_hint"));
         typed.setMaxLength(128);
         typed.setValue(line);
         typed.setResponder(value -> line = value);
         typed.setTooltip(Tooltip.create(text("add_hint.tip")));
         widget(typed);
-        widget(button(px + INNER - 16, y + TYPED, 16, Component.literal("+"), this::addTyped)).tip(() -> text("add.tip"));
+        widget(button(px + INNER - 16, y + typedAt, 16, Component.literal("+"), this::addTyped)).tip(() -> text("add.tip"));
     }
 
     private ItemButton icon(int bx, String art, String key, Runnable press) {
@@ -513,26 +530,23 @@ public final class FilterPanel {
         };
     }
 
-    /** What the number of a filter means. */
-    private String amount(MagnetFilter f) {
-        boolean star = host.magnetar();
-        return star && f.action() == Action.VOID ? "keep.star" : f.action() == Action.TAKE || star ? "stop" : "keep";
+    /** What the number of an entry means, the end of a language key: where to stop, or how many to keep where. */
+    private String meaning(Action action) {
+        return action == Action.VOID ? own("keep") : action == Action.AE2 && !host.magnetar() ? "keep.ae2" : own("stop");
     }
 
-    private void placeAmount(MagnetFilter f) {
-        if (f.action() == Action.LEAVE)
-            return;
-
-        boolean star = host.magnetar();
-        String label = amount(f), tip = !label.equals("keep") ? label.equals("stop") ? own("stop") : label : f.action() == Action.AE2 ? "keep.ae2" : "keep.me";
-        int index = picked, wide = Math.min(64, INNER - Minecraft.getInstance().font.width(text(label)) - 3);
-        number = widget(new Stepper(theme, px + INNER - wide, y + AMOUNT, wide, 0, MagnetFilter.MAX_AMOUNT,
-                () -> index < list().size() ? list().get(index).amount() : 0, value -> {
-                    // A number left half typed is taken late: by then this filter may be gone.
-                    if (index < list().size() && list().get(index).action() == f.action())
-                        host.save(host.filters().with(index, list().get(index).counted(value)));
-                }).shift(() -> 64).compact(16));
-        number.setTooltip(Tooltip.create(text(tip + ".tip").append("\n").append(text("number.tip").withStyle(ChatFormatting.GRAY))));
+    /** The first row of an entry's menu. */
+    private void addNumber(KitPopover pop, int index, Rule rule, int w) {
+        Action action = filter().action();
+        int of = picked;
+        Component label = text(meaning(action).startsWith("keep") ? "keep" : "stop");
+        pop.content((g, t, font, cx, cy, cw, ch, mx, my) -> words(g, font, label, cx + 1, cx + w - 66, cy + 4, t.text));
+        number = pop.add(new Stepper(theme, 0, 0, 64, 0, Rule.MAX_AMOUNT, () -> index < rules().size() ? rules().get(index).amount() : 0, value -> {
+            // A number left half typed is taken late: by then this entry may be gone.
+            if (picked == of && index < rules().size() && rules().get(index).same(rule))
+                narrow(index, r -> r.counted(value));
+        }).counting().compact(16), w - 64, 0);
+        number.setTooltip(Tooltip.create(text(meaning(action) + ".tip").append("\n").append(text("number.tip").withStyle(ChatFormatting.GRAY))));
     }
 
     // ---- popovers ----
@@ -589,8 +603,12 @@ public final class FilterPanel {
         var pop = popover(index, title, w, 0);
         int z = 0;
 
+        if (filter().action() != Action.LEAVE) {
+            addNumber(pop, index, rule, w);
+            z += LINE + 3;
+        }
         if (!rule.item().isEmpty()) {
-            pop.add(choice(w, text("by.item"), text("by.item.tip"), rule.by() == Rule.By.ITEM, () -> turn(index, rule.matching(Rule.By.ITEM, ""))), 0, z);
+            pop.add(choice(w, text("by.item"), text("by.item.tip"), rule.by() == Rule.By.ITEM, () -> turn(index, Rule.By.ITEM, "")), 0, z);
             z += LINE;
         }
         if (rule.by() == Rule.By.ANY) {
@@ -610,7 +628,7 @@ public final class FilterPanel {
             Supplier<String> tag = () -> tags.get(first[0] + at);
             rows.add(pop.add(new TextButton(theme, 0, 0, w - bar, () -> text("all_of", "#" + tag.get()), () -> {
                 shut();
-                turn(index, rule.matching(Rule.By.TAG, tag.get()));
+                turn(index, Rule.By.TAG, tag.get());
             }) {
                 @Override
                 public boolean mouseScrolled(double mx, double my, double sx, double sy) {
@@ -628,12 +646,12 @@ public final class FilterPanel {
 
         for (String mod : mods) {
             pop.add(choice(w, text("all_of", "@" + mod), Component.literal("@" + mod).append("\n").append(text("by.mod.tip").withStyle(ChatFormatting.GRAY)),
-                    rule.by() == Rule.By.MOD && rule.value().equals(mod), () -> turn(index, rule.matching(Rule.By.MOD, mod))), 0, z);
+                    rule.by() == Rule.By.MOD && rule.value().equals(mod), () -> turn(index, Rule.By.MOD, mod)), 0, z);
             z += LINE;
         }
 
         z += 3;
-        pop.add(button(0, 0, w, text("conditions"), () -> openConditions(index)).left().more().litWhile(() -> narrowed(rule)).tip(() -> {
+        pop.add(button(0, 0, w, text("conditions"), () -> openConditions(index)).left().more().litWhile(rule::narrowed).tip(() -> {
             List<Component> set = new ArrayList<>();
             conditions(rule, set);
             var tip = text("conditions.tip");
@@ -737,11 +755,6 @@ public final class FilterPanel {
         };
     }
 
-    private static boolean narrowed(Rule rule) {
-        return !rule.name().isEmpty() || rule.enchanted() != Rule.Tri.EITHER || rule.durability() != 0 || rule.data().isPresent()
-                || rule.also().isPresent();
-    }
-
     private static void conditions(Rule rule, List<Component> lines) {
         if (!rule.name().isEmpty())
             lines.add(text("named", rule.name()));
@@ -758,18 +771,23 @@ public final class FilterPanel {
     }
 
     /** One line about what happens to it. */
-    private MutableComponent does(MagnetFilter f, boolean rest) {
+    private MutableComponent does(MagnetFilter f) {
         boolean star = host.magnetar();
-        MutableComponent line = switch (f.action()) {
+        return switch (f.action()) {
             case TAKE -> star ? text("does.store", host.place(f.to())) : text("does.take");
             case AE2 -> text(host.ae() == 3 || host.ae() == 0 ? "does.ae2" : star ? "does.ae2.star.off" : "does.ae2.me.off");
-            case VOID -> text(f.amount() > 0 ? "does.void.rest" : "does.void");
+            case VOID -> text("does.void");
             case LEAVE -> text(star ? "does.leave.star" : "does.leave.me");
         };
-        if (!rest && f.amount() > 0)
-            line.append(", ").append(text(f.action() == Action.TAKE || star && f.action() == Action.AE2 ? "does.stop" : "does.keep", f.amount()));
-        if (f.limit() > 0)
-            line.append(", ").append(text("does.stop", f.limit()));
+    }
+
+    /** What stands for the number of an entry in the filter's own tooltip, after its name; nothing without one. */
+    private Component brief(Action action, Rule rule) {
+        var line = Component.empty().withStyle(ChatFormatting.YELLOW);
+        if (action != Action.LEAVE && rule.amount() > 0)
+            line.append(", ").append(text(meaning(action).startsWith("keep") ? "does.keep" : "does.stop", rule.amount()));
+        if (action != Action.LEAVE && rule.limit() > 0)
+            line.append(", ").append(text("does.stop", rule.limit()));
         return line;
     }
 
@@ -794,7 +812,7 @@ public final class FilterPanel {
 
     /** The furthest the grid scrolls. */
     private int lastRow() {
-        return Math.max(0, (rules().size() + COLUMNS - 1) / COLUMNS - ROWS);
+        return Math.max(0, (rules().size() + COLUMNS - 1) / COLUMNS - rows);
     }
 
     private static boolean in(double mx, double my, int x, int y, int w, int h) {
@@ -815,7 +833,7 @@ public final class FilterPanel {
     }
 
     private boolean inGrid(double mx, double my) {
-        return open && in(mx, my, px, y + GRID, INNER, ROWS * 18);
+        return open && in(mx, my, px, y + GRID, INNER, rows * 18);
     }
 
     private int entryAt(double mx, double my) {
@@ -843,7 +861,7 @@ public final class FilterPanel {
             return;
 
         t.drawPanel(g, px - 7, y, PANEL_W, height);
-        for (int i = 0; i < ROWS * COLUMNS; i++)
+        for (int i = 0; i < rows * COLUMNS; i++)
             KitSprites.drawSlot(g, t, px + i % COLUMNS * 18, y + GRID + i / COLUMNS * 18);
     }
 
@@ -880,14 +898,14 @@ public final class FilterPanel {
 
     private void describe(int index, MagnetFilter f, List<Component> lines) {
         for (Rule rule : f.rules().stream().limit(6).toList()) {
-            lines.add(title(rule));
+            lines.add(Component.empty().append(title(rule)).append(brief(f.action(), rule)));
             List<Component> narrow = new ArrayList<>();
             conditions(rule, narrow);
             narrow.forEach(c -> lines.add(Component.literal("  ").append(c).withStyle(ChatFormatting.AQUA)));
         }
         if (f.rules().size() > 6)
             lines.add(text("and_more", f.rules().size() - 6));
-        lines.add(does(f, false).withStyle(s -> s.withColor(color(f.action()) & 0xFFFFFF)));
+        lines.add(does(f).withStyle(s -> s.withColor(color(f.action()) & 0xFFFFFF)));
         for (Dest next : f.spill())
             lines.add(text("spill", host.place(next)).withStyle(ChatFormatting.GRAY));
         if (f.action() == Action.AE2 && offline() != null)
@@ -899,6 +917,8 @@ public final class FilterPanel {
         if (host.editable()) {
             lines.add(text(open && index == picked ? "slot_help.open" : "slot_help").withStyle(ChatFormatting.DARK_GRAY));
             lines.add(text("slot_help.order").withStyle(ChatFormatting.DARK_GRAY));
+            if (f.rules().size() == 1 && f.action() != Action.LEAVE)
+                lines.add(text("wheel").withStyle(ChatFormatting.DARK_GRAY));
         }
     }
 
@@ -976,28 +996,25 @@ public final class FilterPanel {
             g.pose().popPose();
         }
 
-        if (f.action() == Action.LEAVE)
-            words(g, font, text(own("does.leave")), px + 1, px + INNER, y + AMOUNT + 4, t.muted);
-        else
-            words(g, font, text(amount(f)), px + 1, number.getX(), y + AMOUNT + 4, t.text);
         renderGrid(g, font, t, f, lines);
     }
 
     private void renderGrid(GuiGraphics g, Font font, GuiKitTheme t, MagnetFilter f, List<Component> lines) {
         if (sliding && mouseY >= 0)
-            scroll = Math.clamp(Math.round((mouseY - y - GRID - thumb() / 2.0) / (ROWS * 18 - thumb()) * lastRow()), 0, lastRow());
+            scroll = Math.clamp(Math.round((mouseY - y - GRID - thumb() / 2.0) / (rows * 18 - thumb()) * lastRow()), 0, lastRow());
 
-        for (int i = scroll * COLUMNS; i < Math.min(f.rules().size(), (scroll + ROWS) * COLUMNS); i++) {
+        for (int i = scroll * COLUMNS; i < Math.min(f.rules().size(), (scroll + rows) * COLUMNS); i++) {
             int sx = cellX(i) + 1, sy = cellY(i) + 1;
             if (shows(i))
                 g.fill(sx - 1, sy - 1, sx + 17, sy + 17, t.btnSelectedBg | 0xFF000000);
             g.renderItem(icon(f.rules().get(i)), sx, sy);
             mark(g, font, f.rules().get(i), sx, sy);
+            count(g, font, f, f.rules().get(i), sx, sy);
         }
 
         if (lastRow() > 0) {
             // In the margin, as the six columns take the whole width; the wheel does the same.
-            int bx = px + INNER + 1, by = y + GRID, tall = ROWS * 18;
+            int bx = px + INNER + 1, by = y + GRID, tall = rows * 18;
             int from = by + Math.round((tall - thumb()) * (float) scroll / lastRow());
             g.fill(bx, by, bx + 3, by + tall, t.scrollTrack | 0xFF000000);
             g.fill(bx, from, bx + 3, from + thumb(), sliding || onBar(mouseX, mouseY) ? t.btnHoverText | 0xFF000000 : t.accentBlue);
@@ -1006,20 +1023,33 @@ public final class FilterPanel {
         int over = entryAt(mouseX, mouseY);
         if (over >= 0) {
             AbstractContainerScreen.renderSlotHighlight(g, cellX(over) + 1, cellY(over) + 1, 0);
+            // Again, over the highlight: this is the number the wheel is turning.
+            count(g, font, f, f.rules().get(over), cellX(over) + 1, cellY(over) + 1);
             lines.add(title(f.rules().get(over)));
             conditions(f.rules().get(over), lines);
-            lines.add(text("entry_help").withStyle(ChatFormatting.DARK_GRAY));
+            if (f.action() != Action.LEAVE) {
+                Rule rule = f.rules().get(over);
+                if (rule.amount() > 0)
+                    lines.add(text("number." + meaning(f.action()), rule.amount()).withStyle(ChatFormatting.YELLOW));
+                if (rule.limit() > 0)
+                    lines.add(text("number.stop.me", rule.limit()).withStyle(ChatFormatting.YELLOW));
+            }
+            if (host.editable()) {
+                lines.add(text("entry_help").withStyle(ChatFormatting.DARK_GRAY));
+                if (f.action() != Action.LEAVE)
+                    lines.add(text("wheel").withStyle(ChatFormatting.DARK_GRAY));
+            }
         } else if (inGrid(mouseX, mouseY) && f.rules().isEmpty()) {
             lines.add(text("hint.empty").withStyle(ChatFormatting.GRAY));
         }
     }
 
     private int thumb() {
-        return Math.max(10, ROWS * 18 * ROWS / (lastRow() + ROWS));
+        return Math.max(10, rows * 18 * rows / (lastRow() + rows));
     }
 
     private boolean onBar(double mx, double my) {
-        return open && lastRow() > 0 && in(mx, my, px + INNER, y + GRID, 6, ROWS * 18);
+        return open && lastRow() > 0 && in(mx, my, px + INNER, y + GRID, 6, rows * 18);
     }
 
     /** What an AE2 filter does while the network is out of reach, null while it is not. */
@@ -1037,6 +1067,7 @@ public final class FilterPanel {
 
         if (rules.size() == 1) {
             g.renderItem(icon(rules.getFirst()), sx, sy);
+            count(g, font, f, rules.getFirst(), sx, sy);
         } else {
             for (int i = 0; i < Math.min(rules.size(), rules.size() > 4 ? 3 : 4); i++) {
                 g.pose().pushPose();
@@ -1062,12 +1093,31 @@ public final class FilterPanel {
         }
     }
 
+    /** The number of an entry where a stack has its count, in yellow; one too long for the slot in thousands. */
+    private void count(GuiGraphics g, Font font, MagnetFilter f, Rule rule, int sx, int sy) {
+        if (rule.amount() == 0 || f.action() == Action.LEAVE)
+            return;
+
+        String number = Stepper.brief(rule.amount());
+        float scale = Math.min(1, 18F / font.width(number));
+        g.pose().pushPose();
+        g.pose().translate(sx + 17, sy + 17, 200);
+        g.pose().scale(scale, scale, 1);
+        // Outlined, as yellow alone is lost on the light theme's slots.
+        int from = -font.width(number);
+        for (int[] off : new int[][] {{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {1, 1}})
+            g.drawString(font, number, from + off[0], -8 + off[1], INK, false);
+        g.pose().translate(0, 0, 1);
+        g.drawString(font, number, from, -8, 0xFFFFD75E, false);
+        g.pose().popPose();
+    }
+
     private void mark(GuiGraphics g, Font font, Rule rule, int sx, int sy) {
         g.pose().pushPose();
         g.pose().translate(0, 0, 200);
         String sign = rule.by() == Rule.By.TAG ? "#" : rule.by() == Rule.By.MOD ? "@" : rule.by() == Rule.By.ANY ? "*" : "";
         g.drawString(font, sign, sx, sy, 0xFFFFD54A, true);
-        if (narrowed(rule))
+        if (rule.narrowed())
             g.fill(sx + 12, sy, sx + 16, sy + 4, 0xFF40E0FF);
         g.pose().popPose();
     }
@@ -1208,23 +1258,32 @@ public final class FilterPanel {
         return true;
     }
 
-    boolean scrolled(double mx, double my, double by) {
-        if (by != 0 && pages() > 1 && filterAt(mx, my) >= 0) {
-            turn(-(int) Math.signum(by));
+    /** The wheel over an entry, or over a slot with only one, sets its number; elsewhere on the row or the grid it scrolls. */
+    boolean scrolled(double mx, double my, int way) {
+        if (way == 0)
+            return false;
+
+        int slot = filterAt(mx, my), entry = entryAt(mx, my);
+        if (slot >= 0 && slot < list().size() && list().get(slot).rules().size() == 1 && count(slot, 0, way)
+                || entry >= 0 && count(picked, entry, way))
+            return true;
+
+        if (pages() > 1 && (slot >= 0 || in(mx, my, x + 78, y + 3, 30, 16))) {
+            turn(-way);
             return true;
         }
 
-        if (by == 0 || lastRow() == 0 || !inGrid(mx, my) && !onBar(mx, my))
+        if (lastRow() == 0 || !inGrid(mx, my) && !onBar(mx, my))
             return false;
 
-        scroll = Math.clamp(scroll - (int) Math.signum(by), 0, lastRow());
+        scroll = Math.clamp(scroll - way, 0, lastRow());
         return true;
     }
 
     /** Where an item dragged out of JEI or EMI may be let go, each as x, y, width, height: the row of slots, and the grid. */
     public List<int[]> dropAreas() {
         int[] row = {x, y + host.row(), WIDTH, 18};
-        return !host.editable() ? List.of() : open ? List.of(row, new int[] {px, y + GRID, INNER, ROWS * 18}) : List.of(row);
+        return !host.editable() ? List.of() : open ? List.of(row, new int[] {px, y + GRID, INNER, rows * 18}) : List.of(row);
     }
 
     /** An item let go over the grid goes into the open filter, over a slot into that one. */
@@ -1282,7 +1341,7 @@ public final class FilterPanel {
         List<int[]> all = new ArrayList<>(List.of(new int[] {x, y + host.row(), WIDTH, BADGE + 10},
                 new int[] {x, y + host.inventory(), WIDTH, 54}, new int[] {x, y + host.inventory() + HOTBAR, WIDTH, 18}));
         if (open)
-            all.add(new int[] {px, y + GRID, INNER, ROWS * 18});
+            all.add(new int[] {px, y + GRID, INNER, rows * 18});
         return all;
     }
 
@@ -1321,7 +1380,27 @@ public final class FilterPanel {
         addTyped();
     }
 
-    /** Digits typed and not taken yet. */
+    public int devRows() {
+        return rows;
+    }
+
+    /** As if Shift (16) or Ctrl (64) was held, 0 for neither. */
+    public static void devHold(int by) {
+        Stepper.devBy = by;
+    }
+
+    /** The -, the number and the + in the open menu of an entry. */
+    public double[][] devStepper() {
+        double cy = number.getY() + 8;
+        return new double[][] {{number.getX() + 5, cy}, {number.getX() + 32, cy}, {number.getX() + 59, cy}};
+    }
+
+    /** The bar beside the grid. */
+    public double[] devBar() {
+        return new double[] {px + INNER + 2, y + GRID + 9};
+    }
+
+    /** Digits typed into the open menu of an entry, and not taken yet. */
     public void devHalf(String digits) {
         number.typed = digits;
     }

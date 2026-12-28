@@ -229,7 +229,8 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
             return true;
 
         for (MagnetFilter filter : filters.filters())
-            if (!filter.paused() && (filter.action() == Action.VOID && filter.amount() == 0 || reaches(filter)))
+            if (!filter.paused() && (filter.action() == Action.VOID && filter.rules().stream().anyMatch(r -> r.amount() == 0)
+                    || reaches(filter)))
                 return true;
 
         return false;
@@ -265,8 +266,11 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
         if (filter.action() == Action.LEAVE)
             return;
 
+        // How many may be in there: a void filter keeps that many and destroys the rest; any other just stops.
+        int limit = filter.amount(stack);
+
         // What is kept has to go somewhere; without that it needs no inventory at all.
-        if (voids && filter.amount() == 0) {
+        if (voids && limit == 0) {
             grabbed(item.position());
             item.discard();
             return;
@@ -313,8 +317,6 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
             return;
 
         int count = stack.getCount();
-        // How many may still go in: a void filter keeps that many and destroys the rest; any other just stops.
-        int limit = filter.amount();
         int room = count;
         if (limit > 0) {
             long present = held(into, stack);

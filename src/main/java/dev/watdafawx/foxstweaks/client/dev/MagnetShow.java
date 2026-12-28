@@ -278,9 +278,12 @@ final class MagnetShow {
         press("filter.do.leave", 1300);
         say("Void: it is deleted.");
         press("filter.do.void", 1300);
-        say("With \"Keep on me\" you keep that many, and only the rest is deleted.");
+        say("Every entry can have a number: with \"Keep\" you keep that many, and only the rest is deleted.");
+        press(mc -> panel(mc).devEntry(0), 0, 900);
         step(2, mc -> panel(mc).devNumber("64"));
-        hold(2400);
+        hold(1500);
+        step(2, mc -> FoxKit.POPOVERS.click(mc.screen, 2, 2));
+        hold(900);
         say("You have 30 cobblestone. 96 more drop...");
         watch(p -> {
             for (int i = 0; i < 6; i++)

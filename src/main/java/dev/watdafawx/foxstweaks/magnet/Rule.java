@@ -20,10 +20,16 @@ import net.minecraft.world.item.ItemStack;
  * {@code durability} ({@link #UNUSED}, or "less than N percent left") and {@code data} (exactly these components).
  * {@code also} is a second rule the item has to match as well: only settings from before 1.177.0 make one, where two
  * lists together decided ({@link OldFilters}).
+ *
+ * <p>{@code amount} is counted for each kind of item and depends on what the filter does, 0 is none.
+ * {@link MagnetFilter.Action#TAKE}: stop once that many are there. {@link MagnetFilter.Action#VOID}: how many to keep.
+ * {@link MagnetFilter.Action#AE2}: on a magnet how many stay in the inventory, on a Magnetar where to stop. {@code limit} stops a
+ * magnet pulling an AE2 or void item while that many are carried; like {@code also} it only comes from settings made before
+ * 1.177.0, and setting an amount clears it.
  */
 public record Rule(String item, By by, String value, String name, Tri enchanted, int durability,
-        Optional<DataComponentPatch> data, Optional<Rule> also) {
-    public static final int UNUSED = -1;
+        Optional<DataComponentPatch> data, Optional<Rule> also, int amount, int limit) {
+    public static final int UNUSED = -1, MAX_AMOUNT = 1_000_000;
 
     public enum By {
         ITEM, TAG, MOD, ANY
@@ -51,12 +57,14 @@ public record Rule(String item, By by, String value, String name, Tri enchanted,
             named(Tri.class).optionalFieldOf("enchanted", Tri.EITHER).forGetter(Rule::enchanted),
             Codec.INT.optionalFieldOf("durability", 0).forGetter(Rule::durability),
             DataComponentPatch.CODEC.optionalFieldOf("data").forGetter(Rule::data),
-            self.optionalFieldOf("also").forGetter(Rule::also)
+            self.optionalFieldOf("also").forGetter(Rule::also),
+            Codec.INT.optionalFieldOf("amount", 0).forGetter(Rule::amount),
+            Codec.INT.optionalFieldOf("limit", 0).forGetter(Rule::limit)
     ).apply(i, Rule::new)));
     public static final Codec<Rule> CODEC = MAP_CODEC.codec();
 
     public static Rule of(String itemId) {
-        return new Rule(itemId, By.ITEM, "", "", Tri.EITHER, 0, Optional.empty(), Optional.empty());
+        return new Rule(itemId, By.ITEM, "", "", Tri.EITHER, 0, Optional.empty(), Optional.empty(), 0, 0);
     }
 
     /** A typed line: {@code mod:item}, {@code #tag}, {@code @mod} or {@code *} (any item). Null if it is none of these. */
@@ -115,30 +123,48 @@ public record Rule(String item, By by, String value, String name, Tri enchanted,
     }
 
     public Rule matching(By next, String nextValue) {
-        return new Rule(item, next, nextValue, name, enchanted, durability, data, also);
+        return new Rule(item, next, nextValue, name, enchanted, durability, data, also, amount, limit);
     }
 
     public Rule named(String next) {
-        return new Rule(item, by, value, next, enchanted, durability, data, also);
+        return new Rule(item, by, value, next, enchanted, durability, data, also, amount, limit);
     }
 
     public Rule enchanted(Tri next) {
-        return new Rule(item, by, value, name, next, durability, data, also);
+        return new Rule(item, by, value, name, next, durability, data, also, amount, limit);
     }
 
     public Rule worn(int next) {
-        return new Rule(item, by, value, name, enchanted, next, data, also);
+        return new Rule(item, by, value, name, enchanted, next, data, also, amount, limit);
     }
 
     public Rule exact(Optional<DataComponentPatch> next) {
-        return new Rule(item, by, value, name, enchanted, durability, next, also);
+        return new Rule(item, by, value, name, enchanted, durability, next, also, amount, limit);
     }
 
     Rule also(Optional<Rule> next) {
-        return new Rule(item, by, value, name, enchanted, durability, data, next);
+        return new Rule(item, by, value, name, enchanted, durability, data, next, amount, limit);
     }
 
-    /** What it matches, whatever item stands for it in the list. */
+    public Rule counted(int next) {
+        return new Rule(item, by, value, name, enchanted, durability, data, also, Math.clamp(next, 0, MAX_AMOUNT), 0);
+    }
+
+    Rule limited(int next) {
+        return new Rule(item, by, value, name, enchanted, durability, data, also, amount, next);
+    }
+
+    /** Whether it has conditions beyond which item it is. */
+    public boolean narrowed() {
+        return !name.isEmpty() || enchanted != Tri.EITHER || durability != 0 || data.isPresent() || also.isPresent();
+    }
+
+    /** Of a filter's entries that match an item the one with the least sets the number: an item before its tag, a tag before a mod. */
+    int breadth() {
+        return by.ordinal() * 2 + (narrowed() ? 0 : 1);
+    }
+
+    /** What it matches, whatever item stands for it in the list and whatever its number. */
     public boolean same(Rule other) {
         return by == other.by && (by == By.ITEM ? item.equals(other.item) : value.equals(other.value)) && name.equals(other.name)
                 && enchanted == other.enchanted && durability == other.durability && data.equals(other.data)
@@ -161,6 +187,7 @@ public record Rule(String item, By by, String value, String name, Tri enchanted,
             return null;
 
         return new Rule(item, by, value, name.length() > 64 ? name.substring(0, 64) : name, enchanted,
-                Math.clamp(durability, UNUSED, 100), data, Optional.ofNullable(more));
+                Math.clamp(durability, UNUSED, 100), data, Optional.ofNullable(more),
+                Math.clamp(amount, 0, MAX_AMOUNT), Math.clamp(limit, 0, MAX_AMOUNT));
     }
 }

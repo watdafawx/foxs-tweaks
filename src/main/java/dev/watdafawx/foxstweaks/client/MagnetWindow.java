@@ -134,7 +134,7 @@ public abstract class MagnetWindow extends Screen implements KitScaled, GhostFil
                 .square(16).litWhile(() -> side);
 
         initWindow(left + MARGIN, top);
-        panel.place(left + MARGIN, top);
+        panel.place(left + MARGIN, top, height());
         if (side)
             initSide(left + W + FilterPanel.GAP + MARGIN, top);
     }
@@ -261,7 +261,7 @@ public abstract class MagnetWindow extends Screen implements KitScaled, GhostFil
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY) || panel.scrolled(mouseX, mouseY, scrollY);
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY) || panel.scrolled(mouseX, mouseY, Stepper.wheel(scrollX, scrollY));
     }
 
     @Override

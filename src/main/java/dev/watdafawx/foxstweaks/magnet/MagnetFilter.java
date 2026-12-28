@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
+import org.jetbrains.annotations.Nullable;
+
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
@@ -13,18 +15,13 @@ import net.minecraft.world.item.ItemStack;
 /**
  * One slot of the filter row: what it matches and the one thing that happens to it.
  *
- * <p>{@code amount} depends on the action, 0 is none. {@link Action#TAKE}: stop once that many are there. {@link Action#VOID}:
- * how many to keep. {@link Action#AE2}: on a magnet how many stay in the inventory, on a Magnetar where to stop.
+ * <p>How many to stop at or to keep is up to each entry ({@link Rule#amount()}).
  *
- * <p>{@code to} is where a Magnetar puts it. The last three only come from settings made before 1.177.0, so those go on
- * working as they did ({@link OldFilters}): {@code spill} are further destinations once {@code to} is full, {@code still}
- * leaves the item where it lies and only acts on what the player walks over, and {@code limit} stops a magnet pulling an
- * AE2 or void item while that many are carried. Changing the action or the amount in the screen clears them.
+ * <p>{@code to} is where a Magnetar puts it. {@code spill} and {@code still} only come from settings made before 1.177.0, so
+ * those go on working as they did ({@link OldFilters}): further destinations once {@code to} is full, and leaving the item where
+ * it lies to act only on what the player walks over. Changing the action in the screen clears them.
  */
-public record MagnetFilter(List<Rule> rules, Action action, int amount, Dest to, List<Dest> spill, boolean paused, boolean still,
-        int limit) {
-    public static final int MAX_AMOUNT = 1_000_000;
-
+public record MagnetFilter(List<Rule> rules, Action action, Dest to, List<Dest> spill, boolean paused, boolean still) {
     /** {@code TAKE} is Take on a magnet and Store on a Magnetar. */
     public enum Action {
         TAKE, AE2, VOID, LEAVE
@@ -47,16 +44,14 @@ public record MagnetFilter(List<Rule> rules, Action action, int amount, Dest to,
     public static final Codec<MagnetFilter> CODEC = RecordCodecBuilder.create(i -> i.group(
             Rule.CODEC.listOf().optionalFieldOf("rules", List.of()).forGetter(MagnetFilter::rules),
             Rule.named(Action.class).fieldOf("action").forGetter(MagnetFilter::action),
-            Codec.INT.optionalFieldOf("amount", 0).forGetter(MagnetFilter::amount),
             Rule.named(Dest.class).optionalFieldOf("to", Dest.MOUNTED).forGetter(MagnetFilter::to),
             Rule.named(Dest.class).listOf().optionalFieldOf("spill", List.of()).forGetter(MagnetFilter::spill),
             Codec.BOOL.optionalFieldOf("paused", false).forGetter(MagnetFilter::paused),
-            Codec.BOOL.optionalFieldOf("still", false).forGetter(MagnetFilter::still),
-            Codec.INT.optionalFieldOf("limit", 0).forGetter(MagnetFilter::limit)
+            Codec.BOOL.optionalFieldOf("still", false).forGetter(MagnetFilter::still)
     ).apply(i, MagnetFilter::new));
 
     public static MagnetFilter of(Action action, Rule... rules) {
-        return new MagnetFilter(List.of(rules), action, 0, Dest.MOUNTED, List.of(), false, false, 0);
+        return new MagnetFilter(List.of(rules), action, Dest.MOUNTED, List.of(), false, false);
     }
 
     public boolean matches(ItemStack stack) {
@@ -67,10 +62,40 @@ public record MagnetFilter(List<Rule> rules, Action action, int amount, Dest to,
         return false;
     }
 
-    /** Whether a magnet draws in what this matches while the player carries that many of it. */
-    public boolean pulls(int carried) {
-        int most = action == Action.TAKE ? amount : limit;
-        return action != Action.LEAVE && !still && (most == 0 || carried < most);
+    /** The entry whose number counts for this item: the narrowest that matches, of several the first. */
+    private @Nullable Rule numbered(ItemStack stack) {
+        // Matching them all is only worth it if there is a number.
+        if (rules.stream().noneMatch(r -> r.amount() + r.limit() > 0))
+            return null;
+
+        Rule best = null;
+        for (Rule rule : rules)
+            if ((best == null || rule.breadth() < best.breadth()) && rule.matches(stack))
+                best = rule;
+
+        return best;
+    }
+
+    /** How many of this item to stop at or to keep, 0 for no number. */
+    public int amount(ItemStack stack) {
+        Rule rule = numbered(stack);
+        return rule == null ? 0 : rule.amount();
+    }
+
+    /** Whether a magnet draws in anything at all of what this matches. */
+    public boolean pulls() {
+        return action != Action.LEAVE && !still;
+    }
+
+    /** How many of this item the player may carry before a magnet stops drawing it in, 0 for no end. */
+    public int most(ItemStack stack) {
+        Rule rule = numbered(stack);
+        return rule == null ? 0 : action == Action.TAKE ? rule.amount() : rule.limit();
+    }
+
+    /** Whether any of what it matches ends up somewhere: not left lying, and not all of it voided. */
+    public boolean stores() {
+        return action != Action.LEAVE && (action != Action.VOID || rules.stream().anyMatch(r -> r.amount() > 0));
     }
 
     /** Where a Magnetar puts it, first choice first. */
@@ -81,35 +106,33 @@ public record MagnetFilter(List<Rule> rules, Action action, int amount, Dest to,
     }
 
     public MagnetFilter withRules(List<Rule> next) {
-        return new MagnetFilter(List.copyOf(next), action, amount, to, spill, paused, still, limit);
+        return new MagnetFilter(List.copyOf(next), action, to, spill, paused, still);
     }
 
+    /** The numbers stay: 64 to stop at become 64 to keep, and Leave has no use for them until it is something else again. */
     public MagnetFilter act(Action next) {
-        return next == action ? this : new MagnetFilter(rules, next, 0, to, List.of(), paused, false, 0);
+        return next == action ? this : new MagnetFilter(rules.stream().map(r -> r.limited(0)).toList(), next, to, List.of(), paused, false);
     }
 
+    /** The same number for every entry. */
     public MagnetFilter counted(int next) {
-        return new MagnetFilter(rules, action, Math.clamp(next, 0, MAX_AMOUNT), to, spill, paused, still, 0);
+        return withRules(rules.stream().map(r -> r.counted(next)).toList());
     }
 
     public MagnetFilter to(Dest next) {
-        return new MagnetFilter(rules, action, amount, next, List.of(), paused, still, limit);
+        return new MagnetFilter(rules, action, next, List.of(), paused, still);
     }
 
     public MagnetFilter spilling(List<Dest> next) {
-        return new MagnetFilter(rules, action, amount, to, List.copyOf(next), paused, still, limit);
+        return new MagnetFilter(rules, action, to, List.copyOf(next), paused, still);
     }
 
     public MagnetFilter paused(boolean next) {
-        return new MagnetFilter(rules, action, amount, to, spill, next, still, limit);
+        return new MagnetFilter(rules, action, to, spill, next, still);
     }
 
     public MagnetFilter still(boolean next) {
-        return new MagnetFilter(rules, action, amount, to, spill, paused, next, limit);
-    }
-
-    public MagnetFilter limited(int next) {
-        return new MagnetFilter(rules, action, amount, to, spill, paused, still, next);
+        return new MagnetFilter(rules, action, to, spill, paused, next);
     }
 
     /** Everything but the entries is the same. */
@@ -119,9 +142,7 @@ public record MagnetFilter(List<Rule> rules, Action action, int amount, Dest to,
 
     /** Server-side bounds for what a client sends. */
     MagnetFilter sanitised(int mostRules) {
-        return new MagnetFilter(rules.stream().limit(mostRules).map(Rule::sanitised).filter(Objects::nonNull).toList(), action,
-                action == Action.LEAVE ? 0 : Math.clamp(amount, 0, MAX_AMOUNT), to,
-                spill.stream().distinct().filter(d -> d != (action == Action.AE2 ? Dest.ME : to)).limit(7).toList(), paused, still,
-                action == Action.TAKE || action == Action.LEAVE ? 0 : Math.clamp(limit, 0, MAX_AMOUNT));
+        return new MagnetFilter(rules.stream().limit(mostRules).map(Rule::sanitised).filter(Objects::nonNull).toList(), action, to,
+                spill.stream().distinct().filter(d -> d != (action == Action.AE2 ? Dest.ME : to)).limit(7).toList(), paused, still);
     }
 }

@@ -16,8 +16,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 
 /**
- * A number with - and + either side. Click: 1, Shift: 5 (or {@link #shift}), Ctrl: 10; the wheel does the same; clicking the number
- * lets it be typed.
+ * A number with - and + either side. Click: 1, Shift: 5, Ctrl: 10, or as {@link #counting} says; the wheel does the same; clicking
+ * the number lets it be typed.
  */
 final class Stepper extends AbstractWidget {
     private int button = 12;
@@ -28,7 +28,9 @@ final class Stepper extends AbstractWidget {
     String typed;
     /** Stands in for the number, which then cannot be typed. */
     private String caption;
-    private IntSupplier shift = () -> 5;
+    private boolean counting;
+    /** For client/dev/MagnetCheck, which cannot hold a key: the step of {@link #counted}, 0 for what the keyboard says. */
+    static int devBy;
 
     Stepper(Supplier<GuiKitTheme> theme, int x, int y, int width, int min, int max, IntSupplier value, IntConsumer set) {
         super(x, y, width, 16, Component.empty());
@@ -51,18 +53,30 @@ final class Stepper extends AbstractWidget {
         return this;
     }
 
-    /** What a click with Shift held adds. */
-    Stepper shift(IntSupplier shift) {
-        this.shift = shift;
+    /** It counts items: Shift goes to the next multiple of 16, Ctrl to that of 64. */
+    Stepper counting() {
+        counting = true;
         return this;
+    }
+
+    /** The next number of items up or down from there, with Shift and Ctrl as they are held. From 5, Shift leads to 16 and not 21. */
+    static int counted(int from, int way) {
+        int by = devBy > 0 ? devBy : Screen.hasControlDown() ? 64 : Screen.hasShiftDown() ? 16 : 1;
+        return way > 0 ? (Math.floorDiv(from, by) + 1) * by : (Math.ceilDiv(from, by) - 1) * by;
+    }
+
+    /** Which way the wheel was turned; Shift makes it a sideways one on some systems. */
+    static int wheel(double scrollX, double scrollY) {
+        return (int) Math.signum(scrollY != 0 ? scrollY : scrollX);
     }
 
     boolean typing() {
         return typed != null;
     }
 
-    private int step() {
-        return Screen.hasControlDown() ? 10 : Screen.hasShiftDown() ? shift.getAsInt() : 1;
+    private void step(int way) {
+        nudge(counting ? counted(value.getAsInt(), way) - value.getAsInt()
+                : way * (Screen.hasControlDown() ? 10 : Screen.hasShiftDown() ? 5 : 1));
     }
 
     void nudge(int by) {
@@ -76,25 +90,29 @@ final class Stepper extends AbstractWidget {
         typed = null;
     }
 
+    /** In thousands or millions. */
+    static String brief(int number) {
+        return number >= 1_000_000 ? number / 1_000_000 + "M" : number >= 1000 ? number / 1000 + "k" : Integer.toString(number);
+    }
+
     @Override
     public void onClick(double mouseX, double mouseY) {
         if (mouseX < getX() + button)
-            nudge(-step());
+            step(-1);
         else if (mouseX >= getX() + width - button)
-            nudge(step());
+            step(1);
         else if (caption == null)
             typed = "";
     }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        // Shift turns the wheel sideways on some systems.
-        double amount = scrollY != 0 ? scrollY : scrollX;
+        int way = wheel(scrollX, scrollY);
 
-        if (!active || !isMouseOver(mouseX, mouseY) || amount == 0)
+        if (!active || !isMouseOver(mouseX, mouseY) || way == 0)
             return false;
 
-        nudge((int) Math.signum(amount) * step());
+        step(way);
         return true;
     }
 
@@ -154,7 +172,7 @@ final class Stepper extends AbstractWidget {
         while (font.width(shown) > room && typed != null)
             shown = shown.substring(1);
         if (font.width(shown) > room && caption == null)
-            shown = value.getAsInt() % 1_000_000 == 0 ? value.getAsInt() / 1_000_000 + "M" : value.getAsInt() / 1000 + "k";
+            shown = brief(value.getAsInt());
         g.drawString(font, shown, getX() + (width - font.width(shown)) / 2, t.centredTextY(getY(), height) + 1,
                 active ? t.fieldText : t.fieldDisabledText, false);
     }

@@ -15,6 +15,7 @@ import com.mojang.logging.LogUtils;
 
 import dev.watdafawx.foxstweaks.FoxsTweaksComponents;
 import dev.watdafawx.foxstweaks.FoxsTweaksItems;
+import dev.watdafawx.foxstweaks.client.FilterPanel;
 import dev.watdafawx.foxstweaks.client.MagnetBlockerPicker;
 import dev.watdafawx.foxstweaks.client.MagnetHud;
 import dev.watdafawx.foxstweaks.client.MagnetHudScreen;
@@ -1499,9 +1500,11 @@ public final class MagnetCheck {
         onServer(5, p -> check("filters: an action chosen before the first entry is kept, and an item can be dragged onto the grid", server(p).equals(
                 row(of(Action.TAKE, 0, "minecraft:bone"), of(Action.VOID, 0, "minecraft:cobblestone")))
                 && p.getInventory().getItem(0).getCount() == 12, server(p).toString()));
+        step(2, mc -> mouse(mc, menu(mc).devPanel().devEntry(0), menu(mc).devPanel().devEntry(0), 0));
         step(2, mc -> {
             menu(mc).devPanel().devNumber("64");
             shot("filters-void-keep");
+            FoxKit.POPOVERS.click(mc.screen, 2, 2);
         });
         onServer(5, p -> check("filters: its action and amount", server(p).filters().get(1).equals(of(Action.VOID, 64, "minecraft:cobblestone")),
                 server(p).toString()));
@@ -1574,10 +1577,11 @@ public final class MagnetCheck {
         // A number half typed when the page is left.
         step(2, mc -> {
             menu(mc).devPanel().devOpen(0);
+            mouse(mc, menu(mc).devPanel().devEntry(0), menu(mc).devPanel().devEntry(0), 0);
             menu(mc).devPanel().devHalf("77");
             menu(mc).devPanel().devOpen(-1);
         });
-        onServer(5, p -> check("filters: a typed number is kept when the panel is closed", server(p).filters().getFirst().amount() == 77, server(p).toString()));
+        onServer(5, p -> check("filters: a typed number is kept when the panel is closed", server(p).filters().getFirst().rules().getFirst().amount() == 77, server(p).toString()));
         step(2, mc -> {
             menu(mc).devPanel().devOpen(0);
             click(mc, "foxstweaks.filter.clear");
@@ -1591,22 +1595,105 @@ public final class MagnetCheck {
         });
         onServer(5, p -> check("filters: one cleared, and one that was emptied is gone", server(p).filters().size() == 1
                 && server(p).filters().getFirst().rules().size() == 2, server(p).toString()));
-        // More than the grid shows: the wheel leads to the rest.
+        wheelSteps();
+        // More than the grid shows: the wheel on the bar leads to the rest.
         onServer(2, p -> {
             set(p, s -> s.withFilters(row(full())));
             MagnetNetwork.sendState(p, true, false);
         });
         step(10, mc -> {
             menu(mc).devPanel().devOpen(0);
-            double[] at = menu(mc).devPanel().devEntry(0);
+            double[] at = menu(mc).devPanel().devEntry(0), bar = menu(mc).devPanel().devBar();
+            mc.screen.mouseScrolled(at[0], at[1], 0, -1);
+            check("filters: the wheel over an entry does not scroll", menu(mc).devPanel().devScroll() == 0, "row " + menu(mc).devPanel().devScroll());
             for (int i = 0; i < 9; i++)
-                mc.screen.mouseScrolled(at[0], at[1], 0, -1);
-            check("filters: the wheel scrolls to the last entries", menu(mc).devPanel().devScroll() == 3, "row " + menu(mc).devPanel().devScroll());
+                mc.screen.mouseScrolled(bar[0], bar[1], 0, -1);
+            check("filters: on the bar it scrolls to the last entries", menu(mc).devPanel().devScroll() == 2, "row " + menu(mc).devPanel().devScroll());
             mouse(mc, menu(mc).devPanel().devEntry(53), menu(mc).devPanel().devEntry(53), 1);
         });
         onServer(5, p -> check("filters: and a right click there takes out that one", server(p).filters().getFirst().rules()
                 .equals(full().rules().subList(0, 53)), server(p).toString()));
         step(2, mc -> menu(mc).devPanel().devOpen(-1));
+    }
+
+    /** The number of an entry as the screen has it. */
+    private static int number(Minecraft mc, int filter, int entry) {
+        return menu(mc).devSettings().filters().filters().get(filter).rules().get(entry).amount();
+    }
+
+    /** The wheel over that place, sideways or not, as if the key for that step was held. */
+    private static void wheel(Minecraft mc, double[] at, int by, int way, boolean sideways) {
+        FilterPanel.devHold(by == 1 ? 0 : by);
+        mc.screen.mouseScrolled(at[0], at[1], sideways ? way : 0, sideways ? 0 : way);
+        FilterPanel.devHold(0);
+    }
+
+    /** The wheel sets numbers: over an entry, over a slot with one entry, and in the entry's menu; - and + take the same steps. */
+    private static void wheelSteps() {
+        onServer(2, p -> {
+            set(p, s -> s.withFilters(row(MagnetRulesCheck.numbers(of(Action.TAKE, 0, "minecraft:bone", "minecraft:cobblestone"), 5, 0),
+                    of(Action.VOID, 0, "minecraft:torch"), of(Action.LEAVE, 3, "minecraft:stick"))));
+            MagnetNetwork.sendState(p, true, false);
+        });
+        step(10, mc -> {
+            menu(mc).devPanel().devOpen(0);
+            double[] bone = menu(mc).devPanel().devEntry(0);
+            List<Integer> seen = new ArrayList<>();
+            // Shift comes as a sideways wheel on some systems.
+            for (int[] turn : new int[][] {{1, 1, 0}, {1, -1, 0}, {16, 1, 1}, {64, 1, 0}, {1, 1, 0}, {16, -1, 1}, {16, -1, 0}, {64, -1, 0}, {1, -1, 0}}) {
+                wheel(mc, bone, turn[0], turn[1], turn[2] == 1);
+                seen.add(number(mc, 0, 0));
+            }
+            check("wheel: steps of 1, and to the next 16 or 64, down to none", seen.equals(List.of(6, 5, 16, 64, 65, 64, 48, 0, 0)), seen.toString());
+            check("wheel: only the entry under it", number(mc, 0, 1) == 0, "cobblestone " + number(mc, 0, 1));
+            for (int i = 0; i < 3; i++)
+                wheel(mc, bone, 64, 1, false);
+            var was = menu(mc).devSettings().filters();
+            wheel(mc, menu(mc).devPanel().devEntry(9), 1, 1, false);
+            wheel(mc, menu(mc).devPanel().devFilter(0), 1, 1, false);
+            wheel(mc, menu(mc).devPanel().devFilter(2), 1, 1, false);
+            wheel(mc, menu(mc).devPanel().devFilter(5), 1, 1, false);
+            check("wheel: nothing over an empty cell, an empty slot, one with two entries or a filter that leaves", menu(mc).devSettings().filters().equals(was),
+                    menu(mc).devSettings().filters().toString());
+            wheel(mc, menu(mc).devPanel().devFilter(1), 16, 1, true);
+            check("wheel: over a slot with one entry it is that one's number", number(mc, 1, 0) == 16, number(mc, 1, 0) + "");
+            TagBusCheck.mouseTo(mc, bone[0], bone[1]);
+        });
+        onServer(10, p -> check("wheel: the server has the numbers", server(p).equals(row(
+                MagnetRulesCheck.numbers(of(Action.TAKE, 0, "minecraft:bone", "minecraft:cobblestone"), 192, 0), of(Action.VOID, 16, "minecraft:torch"),
+                of(Action.LEAVE, 3, "minecraft:stick"))), server(p).toString()));
+        step(5, mc -> {
+            shot("wheel-entry");
+            TagBusCheck.mouseTo(mc, 1, 1);
+            mouse(mc, menu(mc).devPanel().devEntry(1), menu(mc).devPanel().devEntry(1), 0);
+        });
+        step(3, mc -> {
+            double[][] at = menu(mc).devPanel().devStepper();
+            List<Integer> seen = new ArrayList<>();
+            for (int[] press : new int[][] {{1, 2}, {16, 2}, {64, 2}, {16, 0}, {1, 0}, {64, 0}}) {
+                FilterPanel.devHold(press[0] == 1 ? 0 : press[0]);
+                FoxKit.POPOVERS.click(mc.screen, at[press[1]][0], at[press[1]][1]);
+                seen.add(number(mc, 0, 1));
+            }
+            FilterPanel.devHold(16);
+            FoxKit.POPOVERS.open(mc.screen).mouseScrolled(at[1][0], at[1][1], 1, 0);
+            seen.add(number(mc, 0, 1));
+            FilterPanel.devHold(0);
+            check("menu: - and + and the wheel take the same steps", seen.equals(List.of(1, 16, 64, 48, 47, 0, 16)), seen.toString());
+            // Typed and not confirmed, then turned into its tag: both count.
+            menu(mc).devPanel().devHalf("99");
+            clickIn(mc, say("filter.all_of", "#c:cobblestones"));
+        });
+        onServer(5, p -> check("menu: a number typed last goes along when the entry becomes its tag", server(p).filters().getFirst().rules().get(1)
+                .equals(Rule.of("minecraft:cobblestone").matching(Rule.By.TAG, "c:cobblestones").counted(99)), server(p).toString()));
+        step(2, mc -> menu(mc).devPanel().devOpen(2));
+        step(3, mc -> mouse(mc, menu(mc).devPanel().devEntry(0), menu(mc).devPanel().devEntry(0), 0));
+        step(3, mc -> {
+            shot("entry-menu-leave");
+            check("menu: no number where nothing is counted", FoxKit.POPOVERS.open(mc.screen).childWidgets().stream()
+                    .noneMatch(w -> w.getClass().getSimpleName().equals("Stepper")), "there is one");
+            FoxKit.POPOVERS.click(mc.screen, 2, 2);
+        });
     }
 
     private static List<Rule> entries(ServerPlayer p) {
@@ -1729,7 +1816,8 @@ public final class MagnetCheck {
         onServer(80, p -> {
             before = MagnetHandler.findEquipped(p).get(FoxsTweaksComponents.MAGNET.get());
             MagnetHandler.findEquipped(p).set(FoxsTweaksComponents.MAGNET_LINK.get(), GlobalPos.of(p.level().dimension(), wap));
-            set(p, s -> s.withRange(12).withFilters(row(of(Action.VOID, 64, "#c:cobblestones"), of(Action.AE2, 0, "#c:ingots", "#c:gems", "#c:raw_materials"),
+            set(p, s -> s.withRange(12).withFilters(row(of(Action.VOID, 64, "#c:cobblestones"),
+                    MagnetRulesCheck.numbers(of(Action.AE2, 0, "#c:ingots", "#c:gems", "#c:raw_materials", "minecraft:redstone", "minecraft:coal"), 64, 0, 0, 256, 1500),
                     of(Action.TAKE, 32, "minecraft:torch"), of(Action.LEAVE, 0, "minecraft:rotten_flesh", "minecraft:poisonous_potato"),
                     of(Action.AE2, 0, "@ae2").paused(true)).withFull(FilterList.Full.AE2)));
             noZones(p);
@@ -1778,6 +1866,7 @@ public final class MagnetCheck {
         step(10, mc -> fits(name + "magnet-main"));
         step(2, mc -> menu(mc).devPanel().devOpen(1));
         step(5, mc -> fits(name + "magnet-filter"));
+        entryShots(name + "magnet", mc -> menu(mc).devPanel());
         step(2, mc -> menu(mc).devSide(true));
         step(5, mc -> fits(name + "magnet-both-panels"));
         step(2, mc -> menu(mc).devPanel().devOpen(-1));
@@ -1804,10 +1893,24 @@ public final class MagnetCheck {
         });
     }
 
+    /** What an entry of the open filter says, and its menu. */
+    private static void entryShots(String name, Function<Minecraft, FilterPanel> panel) {
+        step(3, mc -> TagBusCheck.mouseTo(mc, panel.apply(mc).devEntry(0)[0], panel.apply(mc).devEntry(0)[1]));
+        step(10, mc -> {
+            shot(name + "-entry-tooltip");
+            TagBusCheck.mouseTo(mc, 1, 1);
+            mouse(mc, panel.apply(mc).devEntry(0), panel.apply(mc).devEntry(0), 0);
+        });
+        step(5, mc -> {
+            popoverFits(name + "-entry-menu");
+            FoxKit.POPOVERS.click(mc.screen, 2, 2);
+        });
+    }
+
     private static void galleryMagnetar(String name) {
         onServer(5, p -> {
             p.teleportTo(p.serverLevel(), bin.getX() + 0.5, bin.getY() + 1, bin.getZ() + 5.5, 180, 20);
-            collector(p).setFilters(star(of(Action.TAKE, 0, "minecraft:diamond", "minecraft:emerald").to(Dest.EAST), of(Action.AE2, 0, "#c:ingots"),
+            collector(p).setFilters(star(MagnetRulesCheck.numbers(of(Action.TAKE, 0, "minecraft:diamond", "minecraft:emerald"), 1024, 0).to(Dest.EAST), of(Action.AE2, 0, "#c:ingots"),
                     of(Action.VOID, 256, "#c:cobblestones").to(Dest.MOUNTED), of(Action.LEAVE, 0, "@ae2"))
                     .withRest(MagnetFilter.of(Action.TAKE).to(Dest.DOWN)));
             collector(p).setXp(collector(p).xp().settings().collecting(true).as(Optional.of(ResourceLocation.parse("sophisticatedcore:xp_still")))
@@ -1818,6 +1921,7 @@ public final class MagnetCheck {
         step(20, mc -> fits(name + "magnetar-main"));
         step(2, mc -> filters(mc).devPanel().devOpen(0));
         step(5, mc -> fits(name + "magnetar-filter"));
+        entryShots(name + "magnetar", mc -> filters(mc).devPanel());
         step(2, mc -> filters(mc).devSide(true));
         step(5, mc -> fits(name + "magnetar-both-panels"));
         step(2, mc -> filters(mc).devPanel().devOpen(-1));
@@ -1870,8 +1974,8 @@ public final class MagnetCheck {
 
     /** One of each kind, for the looks: an item with an amount, a tag, a void one that keeps some, a paused mod, an old one, a full one. */
     private static List<MagnetFilter> kinds() {
-        return List.of(of(Action.TAKE, 256, "minecraft:cobblestone", "minecraft:diamond_pickaxe"), of(Action.AE2, 64, "#c:ingots"),
-                of(Action.VOID, 1024, "minecraft:rotten_flesh"),
+        return List.of(MagnetRulesCheck.numbers(of(Action.TAKE, 0, "minecraft:cobblestone", "minecraft:diamond_pickaxe"), 256, 1), of(Action.AE2, 64, "#c:ingots"),
+                of(Action.VOID, 100_000, "minecraft:rotten_flesh"),
                 MagnetFilter.of(Action.LEAVE, Rule.parse("@minecraft").named("Keepsake").enchanted(Rule.Tri.YES)).paused(true),
                 of(Action.AE2, 0, "minecraft:diamond", "minecraft:emerald", "minecraft:coal").still(true), full());
     }
@@ -1945,7 +2049,7 @@ public final class MagnetCheck {
     }
 
     /** The window of either device with the six {@link #kinds}, the panel of each, and the menu of entries in the corners of the grid. */
-    private static void panelSteps(String name, Function<Minecraft, dev.watdafawx.foxstweaks.client.FilterPanel> panel) {
+    private static void panelSteps(String name, Function<Minecraft, FilterPanel> panel) {
         step(2, mc -> panel.apply(mc).devOpen(-1));
         step(4, mc -> fits(name + "-front"));
         for (int i = 0; i < 6; i++) {
@@ -1953,13 +2057,17 @@ public final class MagnetCheck {
             step(2, mc -> panel.apply(mc).devOpen(index));
             step(4, mc -> fits(name + "-filter-" + (index + 1)));
         }
-        // The last one is full, and has entries in every column.
-        for (int i : new int[] {0, 5, 30, 35}) {
-            step(2, mc -> mouse(mc, panel.apply(mc).devEntry(i), panel.apply(mc).devEntry(i), 0));
-            step(4, mc -> popoverFits(name + "-menu-" + i));
+        // The last one is full, and has entries in every corner.
+        for (int i = 0; i < 4; i++) {
+            int corner = i;
+            step(2, mc -> {
+                double[] at = panel.apply(mc).devEntry(corner % 2 * 5 + corner / 2 * (panel.apply(mc).devRows() - 1) * 6);
+                mouse(mc, at, at, 0);
+            });
+            step(4, mc -> popoverFits(name + "-menu-" + corner));
             step(2, mc -> clickIn(mc, say("filter.conditions")));
             step(4, mc -> {
-                popoverFits(name + "-conditions-" + i);
+                popoverFits(name + "-conditions-" + corner);
                 FoxKit.POPOVERS.click(mc.screen, 2, 2);
             });
         }

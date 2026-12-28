@@ -7,11 +7,13 @@
   tags and whole mods, mixed as you like, and does one thing: Take, AE2, Void or Leave. On the Magnetar these are Store, AE2, Void and Skip.
 - The first filter that matches decides. Drag a filter to change the order, right-click it to pause it. A paused filter keeps its items.
 - Drag an item from your inventory onto a slot, or Shift-click it to start a new filter. With a filter open, a click puts an item in and another one
-  takes it out. Dragging from JEI or EMI works too, and so does typing a #tag or @mod. There is room for 54 entries; scroll to see more than 36.
+  takes it out. Dragging from JEI or EMI works too, and so does typing a #tag or @mod. There is room for 54 entries.
 - Click an entry to choose what it stands for: only this item, everything with one of its tags, or its whole mod. You can change it back any
   time. Right-click removes it.
 - Each entry has its own conditions: name, enchanted, durability and exact data.
-- With AE2 and Void you choose how many to keep on you, with Take where to stop.
+- Each entry can have its own number: with Take where to stop, with AE2 and Void how many to keep. It is shown in yellow on the entry and counted
+  for each kind of item, so 64 for a tag means 64 of each. Turn the mouse wheel over an entry to set it, or over a slot that holds just one:
+  1 at a time, with Shift to the next 16, with Ctrl to the next 64. 0 is no number. You can also type it in the entry's menu.
 - Others says what happens to everything that is in no filter. It can never be Void.
 - No room says what happens when it does not fit: leave it, send it to AE2 or void it. Void only deletes when the storage is really full, never
   because AE2 is offline or the chest is gone. It spares named and enchanted items if you want. The magnet also
