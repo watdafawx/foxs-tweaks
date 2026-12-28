@@ -13,6 +13,7 @@ import dev.watdafawx.foxstweaks.quantum.CrafterStatus;
 import dev.watdafawx.foxstweaks.quantum.QuantumCrafters;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
@@ -32,6 +33,8 @@ import net.neoforged.neoforge.common.NeoForge;
 public final class QuantumCrafterClient {
     /** Above a slot's item and its count, below a dragged item and tooltips. */
     private static final int Z = 300;
+    /** How far below its slot AdvancedAE has a pattern's switch, and how much lower it goes under the rail. */
+    private static final int SWITCH = 18, LOWER = 2;
 
     /** Ticks, for everything that moves; by the wall clock, so that it runs on in a paused game. A check sets both. */
     public static LongSupplier clock = () -> Util.getMillis() / 50;
@@ -49,6 +52,7 @@ public final class QuantumCrafterClient {
         // With the background, so that AE2's buttons plug into the rail and the items lie on it.
         NeoForge.EVENT_BUS.addListener((ContainerScreenEvent.Render.Background event) -> {
             var bays = bays(event.getContainerScreen());
+            switches(event.getContainerScreen(), !bays.isEmpty());
 
             if (!bays.isEmpty())
                 QuantumRack.below(event.getGuiGraphics(), bays, clock.getAsLong());
@@ -85,6 +89,23 @@ public final class QuantumCrafterClient {
         }
 
         return all;
+    }
+
+    /**
+     * AdvancedAE's switch of each pattern sits right under its slot, where the rail and its lamps are: it moves below them, and back when the
+     * card is taken out. Before the buttons are drawn, every frame, as AE2 puts them back whenever the window changes.
+     */
+    private static void switches(AbstractContainerScreen<?> screen, boolean lower) {
+        if (!screen.getClass().getSimpleName().equals("QuantumCrafterScreen") || !(screen.getMenu() instanceof AEBaseMenu menu))
+            return;
+
+        for (var slot : menu.getSlots(SlotSemantics.MACHINE_INPUT)) {
+            int x = screen.getGuiLeft() + slot.x + 1, y = screen.getGuiTop() + slot.y + SWITCH;
+
+            for (var child : screen.children())
+                if (child instanceof AbstractWidget widget && widget.getX() == x && (widget.getY() == y || widget.getY() == y + LOWER))
+                    widget.setY(lower ? y + LOWER : y);
+        }
     }
 
     private static void tooltip(RenderTooltipEvent.GatherComponents event) {

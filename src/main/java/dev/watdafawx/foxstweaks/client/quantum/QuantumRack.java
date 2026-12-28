@@ -15,7 +15,7 @@ import net.minecraft.world.inventory.Slot;
 final class QuantumRack {
     private static final int RACK = 0xFF2A2838, EDGE = 0xFF413F54;
     private static final int HEIGHT = 23, PITCH = 18, FRAME = 18, AROUND = 4 * (FRAME - 1);
-    /** AdvancedAE's screen, for the plain slot and the light line below slots, in the colours of the player's resource pack. */
+    /** AdvancedAE's screen, for the plain slot, in the colours of the player's resource pack. */
     private static final ResourceLocation SCREEN = ResourceLocation.parse("ae2:textures/guis/quantum_crafter.png");
     /** How much of the slot's face covers the item of a pattern that is off. */
     private static final int FADED = 0x8C000000;
@@ -47,12 +47,6 @@ final class QuantumRack {
 
         for (var bay : bays)
             picture(graphics, bay, t);
-
-        // The line of light below a slot, from below AdvancedAE's first one.
-        var first = bays.getFirst().slot;
-
-        for (var rail : rails)
-            graphics.blit(SCREEN, rail.x, rail.y + HEIGHT, rail.width, 1, first.x, first.y + 16, 16, 1, 256, 256);
 
         graphics.drawManaged(() -> bays.forEach(bay -> lights(graphics, bay, t)));
     }

@@ -380,7 +380,7 @@ public final class QuantumCrafterUiCheck {
         return new double[] { slot(mc, slot).getX() + 8, slot(mc, slot).getY() + 8 };
     }
 
-    /** The frames stay clear of each other and of every button, and all six upgrade slots are on the screen. */
+    /** The frames stay clear of each other, the rail down to its lower edge clear of every button (a switch draws below its top), and all six upgrade slots are on the screen. */
     private static void layout(Minecraft mc) {
         var wrong = new ArrayList<String>();
         var screen = (AbstractContainerScreen<?>) mc.screen;
@@ -390,7 +390,7 @@ public final class QuantumCrafterUiCheck {
 
             for (var child : screen.children())
                 if (child instanceof AbstractWidget w && w.visible && w.getX() < here.getX() + 17 && w.getX() + w.getWidth() > here.getX() - 1
-                        && w.getY() < here.getY() + 17 && w.getY() + w.getHeight() > here.getY() - 1)
+                        && w.getY() < here.getY() + 20 && w.getY() + w.getHeight() > here.getY() - 1)
                     wrong.add("slot " + i + " under " + w.getClass().getSimpleName() + " at " + w.getX() + "," + w.getY());
 
             for (var other = i + 1; other < SHOWN.size(); other++)

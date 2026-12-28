@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.178.1
+
+- Quantum Crafter with a Crafting Card: the switches under the patterns sit below the rail instead of being covered by it.
+
 ## 1.178.0
 
 - The Quantum Crafter (AdvancedAE) takes AE2's Crafting Card, in a new sixth upgrade slot. With the card it has AE2 craft whatever its patterns are
