@@ -135,7 +135,7 @@ public final class WiresScreen extends Screen implements KitScaled {
     private Object builtFrom;
     private boolean stale;
 
-    public WiresScreen(WireSnapshot data) {
+    WiresScreen(WireSnapshot data) {
         super(WireLook.text("title"));
         this.data = data;
         wanted = data.info().id();

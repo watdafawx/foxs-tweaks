@@ -876,16 +876,14 @@ public final class WiresShot {
         step(3, mc -> click(mc, screen(mc).devBox(linked, false)));
         step(2, mc -> away(mc));
         shot("n11-linked-box", true);
-        step(20, mc -> server(mc, (graph, player) -> {
+        step(1, mc -> server(mc, (graph, player) -> {
             // Mia takes the player off.
             var mia = WireStore.get(player.server).nets().stream().filter(n -> n.name().equals("Mia's base")).findFirst().orElseThrow();
             mia.members.clear();
             mia.touch();
         }));
-        step(2, mc -> {
-            check("losing access there pauses the wire", screen(mc).devData().status().values().contains(Status.PAUSED), statuses(mc));
-            away(mc);
-        });
+        until("losing access there pauses the wire", 100, mc -> screen(mc).devData().status().values().contains(Status.PAUSED));
+        step(2, mc -> away(mc));
         shot("n12-paused-box", true);
         step(2, mc -> click(mc, screen(mc).devLane(wireOf(mc, own, linked).id())));
         step(2, mc -> away(mc));

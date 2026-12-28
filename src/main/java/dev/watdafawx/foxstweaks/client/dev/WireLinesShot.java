@@ -4,9 +4,7 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 import org.lwjgl.glfw.GLFW;
@@ -18,16 +16,13 @@ import dev.watdafawx.foxstweaks.ClientConfig;
 import dev.watdafawx.foxstweaks.client.wires.WireHandClient;
 import dev.watdafawx.foxstweaks.client.wires.WireLines;
 import dev.watdafawx.foxstweaks.client.wires.WireWheelScreen;
-import dev.watdafawx.foxstweaks.client.wires.WiresScreen;
 import dev.watdafawx.foxstweaks.wires.Kind;
-import dev.watdafawx.foxstweaks.wires.NodeRef;
-import dev.watdafawx.foxstweaks.wires.WireGraph;
-import dev.watdafawx.foxstweaks.wires.WireSnapshot;
-import net.minecraft.world.item.DyeColor;
-import net.minecraft.world.level.Level;
 import dev.watdafawx.foxstweaks.wires.Status;
 import dev.watdafawx.foxstweaks.wires.Tier;
+import dev.watdafawx.foxstweaks.wires.WireNet;
+import dev.watdafawx.foxstweaks.wires.WireStore;
 import dev.watdafawx.foxstweaks.wires.WireView;
+import dev.watdafawx.foxstweaks.wires.node.WireNodePlacement;
 import dev.watdafawx.foxstweaks.wires.node.WireNodes;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -38,11 +33,15 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.Container;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.block.Block;
@@ -309,53 +308,82 @@ public final class WireLinesShot {
 
     private static final ClientConfig.WireLineStyle GLOW = ClientConfig.WireLineStyle.GLOW, CLASSIC = ClientConfig.WireLineStyle.CLASSIC;
 
-    /** Screenshot fixture. Each pair shows the two client views of one link side by side. */
+    /** -PwirePortals: the same two real wires from both ends, before and after filling the targets. */
     private static void portals() {
-        step(40, mc -> {
-            base = mc.player.blockPosition();
-            mc.getSingleplayerServer().execute(() -> {
-                var player = mc.getSingleplayerServer().getPlayerList().getPlayers().getFirst();
-                var level = player.serverLevel();
-                level.setDayTime(5000);
+        var start = new BlockPos(8, -60, 8);
+        var nether = new BlockPos(8, 72, 8);
+        var near = start.offset(96, 0, 0);
+        var far = near.offset(256, 0, 0);
+        step(60, mc -> {
+            var server = mc.getSingleplayerServer();
+            server.execute(() -> {
+                var player = server.getPlayerList().getPlayers().getFirst();
+                var net = WireStore.get(server).current(player);
+                var home = server.overworld();
+                home.setDayTime(5000);
+                var other = server.getLevel(Level.NETHER);
+                net.graph.addWire(endpoint(home, start, net, true), endpoint(other, nether, net, false), Kind.ITEM);
+                net.graph.addWire(endpoint(home, near, net, true), endpoint(home, far, net, false), Kind.ITEM);
                 player.getInventory().setItem(0, new ItemStack(WireNodes.WIRE_TOOL_ITEM.get()));
                 player.getInventory().selected = 0;
-                level.setBlockAndUpdate(base.offset(2, 0, 4), Blocks.BARREL.defaultBlockState());
-                level.setBlockAndUpdate(base.offset(-2, 0, 4), Blocks.CHEST.defaultBlockState());
             });
         });
-        look(0, 1.1, -0.3, 0, 1.25, 4);
-        for (var style : List.of(GLOW, CLASSIC))
-            for (var status : List.of(Status.MOVING, Status.FULL)) {
-                var name = "portal-" + style.name() + "-" + status.name();
-                step(22, mc -> {
-                    looks(style, true, false, true, true, false);
-                    var scene = new Scene();
-                    var a = scene.node(2, 4, Direction.UP);
-                    var b = scene.node(-2, 4, Direction.UP);
-                    scene.link(a, 3, Kind.ITEM, status, "minecraft:iron_ingot", Tier.BASIC);
-                    scene.link(4, b, Kind.ITEM, status, "minecraft:iron_ingot", Tier.BASIC);
-                    WireLines.devShow(new WireView.Links(Optional.of(NET), scene.points, scene.lines,
-                            Map.of(3, List.of(Level.NETHER.location()), 4, List.of(Level.OVERWORLD.location()))));
+        for (var status : List.of(Status.MOVING, Status.FULL)) {
+            if (status == Status.FULL)
+                step(48, mc -> {
+                    var server = mc.getSingleplayerServer();
+                    server.execute(() -> {
+                        fill(server.getLevel(Level.NETHER), nether);
+                        fill(server.overworld(), far);
+                    });
                 });
-                shot(name);
-                if (status == Status.MOVING) {
-                    step(32, mc -> film(true, name));
-                    step(2, mc -> film(false, name));
-                }
-            }
-        step(12, mc -> {
-            var graph = new WireGraph();
-            var a = UUID.randomUUID();
-            var b = UUID.randomUUID();
-            graph.addNode(new NodeRef(a, Level.OVERWORLD.location(), base, Direction.UP, Blocks.BARREL.builtInRegistryHolder().key().location(), false, false));
-            graph.addNode(new NodeRef(b, Level.NETHER.location(), base, Direction.UP, Blocks.CHEST.builtInRegistryHolder().key().location(), false, false));
-            var wire = graph.addWire(graph.boxOf(a).id(), graph.boxOf(b).id(), Kind.ITEM);
-            var info = new WireSnapshot.Info(NET, "Workshop", DyeColor.CYAN, mc.player.getUUID(), "Dev", Map.of(), false, false, false, true, List.of(), List.of(), Tier.BASIC);
-            mc.setScreen(new WiresScreen(new WireSnapshot(info, graph, Set.of(b), Map.of(wire.id(), Status.UNLOADED), Map.of(), true, 0)));
+            visit(start, false, "dimension-out", status);
+            visit(nether, true, "dimension-in", status);
+            visit(near, false, "distance-out", status);
+            visit(far, false, "distance-in", status);
+        }
+    }
+
+    private static int endpoint(ServerLevel level, BlockPos pos, WireNet net, boolean sends) {
+        level.setChunkForced(pos.getX() >> 4, pos.getZ() >> 4, true);
+        level.getChunkAt(pos);
+        if (level.dimension() == Level.NETHER) {
+            for (var p : BlockPos.betweenClosed(pos.offset(-6, -1, -6), pos.offset(6, 6, 6)))
+                level.setBlockAndUpdate(p, (p.getY() < pos.getY() ? Blocks.NETHERRACK : Blocks.AIR).defaultBlockState());
+            for (var x : new int[] { -3, 3 })
+                level.setBlockAndUpdate(pos.offset(x, 0, 2), Blocks.SHROOMLIGHT.defaultBlockState());
+        }
+        level.setBlockAndUpdate(pos, (sends ? Blocks.BARREL : Blocks.CHEST).defaultBlockState());
+        if (sends)
+            fill(level, pos);
+        var result = WireNodePlacement.place(level, pos, Direction.UP, net);
+        if (result != WireNodePlacement.Result.OK)
+            throw new IllegalStateException(pos + ": " + result);
+        // A newly forced chunk can accept the node before its entity lookup is live.
+        var node = net.graph.nodes().values().stream().filter(n -> n.dimension().equals(level.dimension().location()) && n.pos().equals(pos)).findFirst().orElseThrow();
+        return net.graph.boxOf(node.id()).id();
+    }
+
+    private static void fill(ServerLevel level, BlockPos pos) {
+        var inventory = (Container) level.getBlockEntity(pos);
+        for (int slot = 0; slot < inventory.getContainerSize(); slot++)
+            inventory.setItem(slot, new ItemStack(Items.IRON_INGOT, 64));
+    }
+
+    private static void visit(BlockPos pos, boolean nether, String name, Status status) {
+        step(55, mc -> {
+            var server = mc.getSingleplayerServer();
+            server.execute(() -> server.getPlayerList().getPlayers().getFirst().teleportTo(
+                    server.getLevel(nether ? Level.NETHER : Level.OVERWORLD), pos.getX() + 1.6, pos.getY(), pos.getZ() - 3.1, 16, 10));
         });
-        step(4, mc -> WiresShot.at(mc, new double[] { 40, 60 }));
-        shot("portal-chart");
-        step(12, mc -> mc.setScreen(null));
+        step(5, mc -> {
+            var links = WireLines.devLinks();
+            var point = links.points().stream().filter(p -> p.pos().equals(pos)).findFirst().orElseThrow();
+            var line = links.lines().stream().filter(l -> l.from() == point.box() || l.to() == point.box()).findFirst().orElseThrow();
+            check(name + " " + status, line.doing().status() == status && WireLines.devDrawn() > 0
+                    && (mc.level.dimension() == Level.NETHER) == nether && pos.closerToCenterThan(mc.player.position(), 6), line.toString());
+        });
+        shot(name + "-" + status.name());
     }
 
     private static void script() {

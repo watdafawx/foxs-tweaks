@@ -550,8 +550,13 @@ public final class WireWorldShot {
         step(4, mc -> check("(sending)", WireHandClient.banner() != null && WireHandClient.banner().getString().startsWith("SENDING from Barrel"), "" + WireHandClient.banner()));
         shot("w16-sending");
         step(6, mc -> mc.player.getInventory().selected = 5);
+        step(1, mc -> check("another slot hides the banner", WireHandClient.banner() == null, "" + WireHandClient.banner()));
         step(6, mc -> mc.player.getInventory().selected = 0);
-        step(1, mc -> check("putting the tool away ends it", WireHandClient.banner() == null, "" + WireHandClient.banner()));
+        step(1, mc -> check("selecting the tool resumes sending", WireHandClient.banner() != null
+                && WireHandClient.banner().getString().startsWith("SENDING from Barrel"), "" + WireHandClient.banner()));
+        look(6, 1, () -> Vec3.atCenterOf(far).add(2.5, -0.5, -0.5));
+        click(6);
+        message("a click on the floor ends sending", "No longer sending from Barrel.");
         ask("one link of it", net -> linked(net, far, store, Kind.ITEM) && net.graph.wires().size() == 6);
 
         // ---- redstone

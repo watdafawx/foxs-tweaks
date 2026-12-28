@@ -27,7 +27,6 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.level.ClipContext;
@@ -68,7 +67,10 @@ public final class WireLines {
         final long start, end;
         WireView.Line line;
         Vec3 portal;
-        ResourceLocation dimension;
+        Component destination;
+        WireView.Point a, b;
+        Strand outgoing, incoming;
+        boolean split;
         boolean sends;
         Word caption;
         /** When it was made, by the clock of {@link Util#getMillis}. 0 for one that was there when the network was first shown. */
@@ -92,11 +94,15 @@ public final class WireLines {
         void set(WireView.Line line) {
             this.line = line;
             link.mood = mood(line);
-            if (dimension != null) {
-                var text = WireLook.crossing(line, dimension, sends);
+            if (destination != null) {
+                var text = WireLook.crossing(line, destination, sends);
                 caption = new Word(text.getVisualOrderText(), Minecraft.getInstance().font.width(text), link.color & 0xFFFFFF);
             }
             link.train = 1 + line.tier().ordinal();
+            if (outgoing != null) {
+                outgoing.set(line);
+                incoming.set(line);
+            }
         }
     }
 
@@ -220,12 +226,12 @@ public final class WireLines {
                 for (var a : from) {
                     var b = nearest(a, to);
                     reached.add(b.pos());
-                    mine.add(strand(a, b, line, older));
+                    connect(mine, a, b, line, older, lanes);
                 }
 
                 for (var b : to)
                     if (!reached.contains(b.pos()))
-                        mine.add(strand(nearest(b, from), b, line, older));
+                        connect(mine, nearest(b, from), b, line, older, lanes);
             }
 
             if (mine.isEmpty())
@@ -269,25 +275,40 @@ public final class WireLines {
                 if (++count > PAIRED)
                     return;
 
-                var normal = out(point.face());
-                var start = anchor(point.pos(), point.face());
-                int lane = lanes.merge(point.pos(), 1, Integer::sum) - 1;
-                double offset = (lane % 2 == 0 ? 1 : -1) * (0.58 + lane % 6 / 2 * 0.65);
-                var end = start.add(normal.scale(normal.y == 0 ? 0.85 : 1.12))
-                        .add(normal.x == 0 ? offset : 0, normal.y == 0 ? 0.9 : 0, normal.x == 0 ? 0 : offset);
-                var path = sends ? WireCurve.of(start, normal, end, Vec3.ZERO, 0.12)
-                        : WireCurve.of(end, Vec3.ZERO, start, normal, 0.12);
-                var s = new Strand(line, point.pos(), path);
-                s.portal = end;
-                s.dimension = id;
-                s.sends = sends;
-                s.set(line);
-                mine.add(s);
+                mine.add(portal(point, line, sends, WireLook.dimension(id), lanes.merge(point.pos(), 1, Integer::sum) - 1));
             }
     }
 
+    private static Strand portal(WireView.Point point, WireView.Line line, boolean sends, Component destination, int lane) {
+        var normal = out(point.face());
+        var start = anchor(point.pos(), point.face());
+        double offset = (lane % 2 == 0 ? 1 : -1) * (0.58 + lane % 6 / 2 * 0.65);
+        var end = start.add(normal.scale(normal.y == 0 ? 0.85 : 1.12))
+                .add(normal.x == 0 ? offset : 0, normal.y == 0 ? 0.9 : 0, normal.x == 0 ? 0 : offset);
+        var path = sends ? WireCurve.of(start, normal, end, Vec3.ZERO, 0.12)
+                : WireCurve.of(end, Vec3.ZERO, start, normal, 0.12);
+        var s = new Strand(line, point.pos(), path);
+        s.portal = end;
+        s.destination = destination;
+        s.sends = sends;
+        s.set(line);
+        return s;
+    }
+
+    private static Strand distant(WireView.Point point, WireView.Point other, WireView.Line line, boolean sends, int lane) {
+        return portal(point, line, sends, Component.literal(other.pos().toShortString()), lane);
+    }
+
     /** The one from before if nothing about its way is new: in a big network each click changes one of a thousand. */
-    private static Strand strand(WireView.Point from, WireView.Point to, WireView.Line line, Map<Way, Strand> older) {
+    private static void connect(List<Strand> mine, WireView.Point from, WireView.Point to, WireView.Line line, Map<Way, Strand> older,
+            Map<BlockPos, Integer> lanes) {
+        // No camera can see both. Never subdivide a curve across thousands of blocks.
+        if (from.pos().distSqr(to.pos()) >= Mth.square(2 * WirePen.GONE)) {
+            mine.add(distant(from, to, line, true, lanes.merge(from.pos(), 1, Integer::sum) - 1));
+            mine.add(distant(to, from, line, false, lanes.merge(to.pos(), 1, Integer::sum) - 1));
+            return;
+        }
+
         var way = new Way(line.id(), line.from(), line.to(), line.kind(), from.pos(), from.face(), to.pos(), to.face());
         var strand = older.get(way);
 
@@ -296,8 +317,10 @@ public final class WireLines {
         else
             strand.set(line);
 
+        strand.a = from;
+        strand.b = to;
         ways.put(way, strand);
-        return strand;
+        mine.add(strand);
     }
 
     /** There and back are two lines, and each kind goes a little further out. */
@@ -587,17 +610,21 @@ public final class WireLines {
         var many = drawn > MANY;
         var usual = glow && many ? MASS : USUAL;
         boolean cargo = ClientConfig.WIRE_LINE_CARGO.get(), motion = ClientConfig.WIRE_LINE_MOTION.get(), snap = ClientConfig.WIRE_LINE_SNAP.get(), pulse = ClientConfig.WIRE_LINE_PULSE.get();
-        pen.begin(event.getPoseStack().last().pose(), event.getProjectionMatrix(), camera, time, glow, QUIET, usual);
+        boolean portals = false;
+        for (int i = 0; !portals && i < drawn; i++)
+            portals = shown[i].portal != null;
+        pen.begin(event.getPoseStack().last().pose(), event.getProjectionMatrix(), camera, time, glow || portals, QUIET, usual);
 
         for (var i = 0; i < drawn; i++) {
             var s = shown[i];
             var link = s.link;
+            link.glow = glow || s.portal != null;
             link.loud = s.loud;
             link.rich = i < MOST_RICH && (s.loud || !many && s.distance < RICH);
             link.alpha = focus.isEmpty() ? usual : s.loud ? 1 : QUIET;
 
             // What needs the player stays in sight, whatever else they look at.
-            if (glow && link.mood.stuck())
+            if (link.glow && link.mood.stuck())
                 link.alpha = Math.max(link.alpha, WirePen.STUCK);
 
             link.motion = motion;
@@ -615,13 +642,13 @@ public final class WireLines {
         // The loud ones last, on top.
         for (var i = drawn - 1; i >= 0; i--) {
             var s = shown[i];
-            draw(s.link, glow);
+            draw(s.link, s.link.glow);
 
             if (s.portal != null)
                 pen.portal(s.link, s.sends);
 
             if (pulses != null && !s.sends && s.link.mood == WirePen.Mood.MOVING && s.distance < RICH)
-                pulses.merge(s.target, new Pulse(s.link.color, pen.arrived(s.link, glow) * s.link.alpha), (a, b) -> a.strength > b.strength ? a : b);
+                pulses.merge(s.target, new Pulse(s.link.color, pen.arrived(s.link, s.link.glow) * s.link.alpha), (a, b) -> a.strength > b.strength ? a : b);
         }
 
         var frames = 0.75F + 0.25F * Mth.sin((float) (time * 5));
@@ -690,37 +717,62 @@ public final class WireLines {
         return true;
     }
 
+    private static long checkedChunks;
+
     /** Finds the strands that can be seen from about here. */
     private static void close(Vec3 eye) {
         var room = 2;
 
-        if (closeVersion == version && Mth.square(eye.x - closeX) + Mth.square(eye.y - closeY) + Mth.square(eye.z - closeZ) < room * room)
+        var level = Minecraft.getInstance().level;
+        long now = level.getGameTime();
+        if (closeVersion == version && now - checkedChunks < 10 && Mth.square(eye.x - closeX) + Mth.square(eye.y - closeY) + Mth.square(eye.z - closeZ) < room * room)
             return;
 
+        checkedChunks = now;
         closeVersion = version;
         closeX = eye.x;
         closeY = eye.y;
         closeZ = eye.z;
 
-        if (close.length < strands.length) {
-            close = new Strand[strands.length];
-            shown = new Strand[strands.length];
-            order = new long[strands.length];
-            around = new float[strands.length * 4];
+        if (close.length < strands.length * 2) {
+            close = new Strand[strands.length * 2];
+            shown = new Strand[strands.length * 2];
+            order = new long[strands.length * 2];
+            around = new float[strands.length * 8];
         }
 
         closeCount = 0;
 
-        for (var s : strands)
-            if (s.curve.box.distanceToSqr(eye) < (WirePen.GONE + room) * (WirePen.GONE + room))
-            {
-                var box = s.curve.box;
-                around[closeCount * 4] = (float) (box.minX + box.maxX) / 2;
-                around[closeCount * 4 + 1] = (float) (box.minY + box.maxY) / 2;
-                around[closeCount * 4 + 2] = (float) (box.minZ + box.maxZ) / 2;
-                around[closeCount * 4 + 3] = (float) Math.sqrt(Mth.square(box.getXsize()) + Mth.square(box.getYsize()) + Mth.square(box.getZsize())) / 2;
-                close[closeCount++] = s;
+        for (var s : strands) {
+            if (s.curve.box.distanceToSqr(eye) >= Mth.square(WirePen.GONE + room))
+                continue;
+
+            if (s.a != null && !devOwn) {
+                // Restore eight blocks inside the fade limit so walking along the boundary cannot flap.
+                var reach = s.split ? WirePen.GONE - 8 : WirePen.GONE;
+                s.split = !s.a.pos().closerToCenterThan(eye, reach) || !s.b.pos().closerToCenterThan(eye, reach)
+                        || !level.hasChunkAt(s.a.pos()) || !level.hasChunkAt(s.b.pos());
+                if (s.split) {
+                    if (s.outgoing == null) {
+                        s.outgoing = distant(s.a, s.b, s.line, true, 0);
+                        s.incoming = distant(s.b, s.a, s.line, false, 0);
+                    }
+                    nearby(s.outgoing);
+                    nearby(s.incoming);
+                    continue;
+                }
             }
+            nearby(s);
+        }
+    }
+
+    private static void nearby(Strand s) {
+        var box = s.curve.box;
+        around[closeCount * 4] = (float) (box.minX + box.maxX) / 2;
+        around[closeCount * 4 + 1] = (float) (box.minY + box.maxY) / 2;
+        around[closeCount * 4 + 2] = (float) (box.minZ + box.maxZ) / 2;
+        around[closeCount * 4 + 3] = (float) Math.sqrt(Mth.square(box.getXsize()) + Mth.square(box.getYsize()) + Mth.square(box.getZsize())) / 2;
+        close[closeCount++] = s;
     }
 
     /** Which ones are drawn, the most important first: {@link #shown}, {@link #drawn}. And how many of them {@link #meet} at a block. */

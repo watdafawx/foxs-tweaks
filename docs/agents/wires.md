@@ -142,10 +142,11 @@ key `wire_frames` (unbound). `NodeRef#hidden` hides one node's frame for everyon
 - Style and extras: `ClientConfig`, section wires; the page `LINES` of the menu writes them.
   The IN / OUT labels are projected onto the screen and drawn with the HUD (shader packs darken text drawn in the world); one that would cover a
   nearer one is left out.
-- Cross-dimension prototype: `Links.away` carries only dimension ids by accessible box. Each local end gets a short strand to a
-  camera-facing portal. The HUD caption uses the same `Doing` as the strand, including changes in `States`. The chart puts the
-  dimension before the coordinates or unloaded notice. `runWireLinesShot -PwirePortals` on rig takes only pictures, with
-  simulated sending and receiving views side by side in both line styles.
+- Portals use Glow even with Classic selected for ordinary links. `Links.away` sends dimension ids by accessible box, never remote
+  coordinates. Captions use the same `Doing` and `States` as the wire. The chart shows the remote dimension even if the chunk is unloaded.
+- Same dimension: `WireLines.close` checks the client chunks when the camera moves two blocks or every ten ticks. If a chunk is missing or
+  either end reaches `WirePen.GONE` (56 blocks), two short strands replace the long one. Both ends must be back within 48 blocks to
+  restore it. At least 112 blocks apart, only the portal strands are built. Each caption names the other block by its coordinates.
 
 ## Redstone (`Kind.REDSTONE`, `engine/WireSignals`)
 A signal is a state, nothing travels: no `Carrier`, no rate, no upgrade, no filter (`Kind#moves` is false; `Kind#moving` are the others). Later plans:
@@ -218,6 +219,8 @@ second time, and a wire with nothing to do waits longer each time. `WireLevelsCh
 - `runWireWorldShot` (on rig, `run-wires-world/`, Iris + Sodium; AE2, GuideME, Mekanism, Applied Mekanistics, Ars Nouveau, Arseng, geckolib and Curios for their kinds): a survival player with a real
   mouse: held, moved, scrolled, let go. Five furnaces in one pull, one within a tick, each menu, Undo, Collect far away, a lever and a lamp, the items in
   hand. Leaves frames `clip1-*` (the pull) and `clip2-*` (the menu of a link): `tools/wires/clip.py` makes GIFs of them.
+- `runWireLinesShot -PwirePortals` (on rig with Iris and Sodium): real forced chunks, barrels feeding chests across dimensions and
+  256 blocks apart in the Overworld. Checks received state and screenshots both ends moving and with the targets full.
 - `runWireLinesShot` (on rig, same folder `run-wires-world/`): how links look. The links are made up (`WireLines#devShow`): every kind and state in both styles,
   each extra alone, the Lines menu with real clicks, 160 links, night. Then what 40, 160, 500 and 1000 links cost (`WireLinesCost`, `INFO` lines): the settings take
   turns in short pieces, so load on rig hits all alike; compare medians, and only with the "without the tool" row of the same run. `-PwireCost` runs only this

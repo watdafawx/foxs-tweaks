@@ -72,7 +72,7 @@ final class WirePen {
         /** How much it stands back, 1 for not at all. What is stuck keeps its mark in full. */
         float alpha;
         /** Loud: it is what the player looks at. Rich: worth the small things, strands, rings, pictures. Motion: each kind moves in its own way. */
-        boolean loud, rich, motion;
+        boolean loud, rich, motion, glow;
         /** Dots that run together, one more for each speed level. */
         int train = 1;
         /** Rides along instead of the dots, or null. */
@@ -223,7 +223,7 @@ final class WirePen {
         if (restless(link))
             return true;
 
-        var look = (((link.color * 31 + link.mood.ordinal()) * 31 + link.kind.ordinal()) << 3) + (link.loud ? 4 : 0) + (link.rich ? 2 : 0) + (glow ? 1 : 0);
+        var look = (((link.color * 31 + link.mood.ordinal()) * 31 + link.kind.ordinal()) << 3) + (link.loud ? 4 : 0) + (link.rich ? 2 : 0) + (link.glow ? 1 : 0);
         var there = link.plainAge == plainShelf.age && link.softAge == softShelf.age && link.look == look;
 
         if (there) {
@@ -296,12 +296,12 @@ final class WirePen {
         share = link.share;
         beside = Float.MAX_VALUE;
 
-        if (glow && link.mood == Mood.OFF) {
+        if (link.glow && link.mood == Mood.OFF) {
             dashes(link, link.loud ? 1.25F : 1, 1, lineBase, lineThrough);
         } else {
             whole(link.curve, link.rich ? 1 : 2);
 
-            if (glow)
+            if (link.glow)
                 beam(link, 1, 1, 1, lineBase, link.mood.stuck() ? lineFlick : lineBase, lineThrough, lineHalo, lineShine);
             else
                 line(link, 1, lineBase, lineThrough);
