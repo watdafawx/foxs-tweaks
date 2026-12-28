@@ -1,6 +1,7 @@
 package dev.watdafawx.foxstweaks.client.wires;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
 
 import org.jetbrains.annotations.Nullable;
@@ -21,6 +22,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.neoforged.bus.api.IEventBus;
@@ -262,6 +264,29 @@ public final class WireHandClient {
         return player == null || !WireView.holdsTool(player) ? null : hand.held().map(h -> text(h.sends() ? "banner.sends" : "banner.takes", h.name())).orElse(null);
     }
 
+    private static List<FormattedCharSequence> said = List.of();
+    private static long saidIn;
+    private static int saidWidth;
+    private static @Nullable Object saidOf, saidAt;
+
+    /** {@link #state} in lines. Putting it together takes longer than drawing it, so it is only done once a tick, and when the crosshair finds something else. */
+    private static List<FormattedCharSequence> said(Minecraft mc, int width) {
+        var now = mc.level.getGameTime();
+        var of = WireLines.aimedLine();
+        var hit = aimed();
+        var at = hit == null ? null : hit.getBlockPos();
+
+        if (said.isEmpty() || saidIn != now || saidWidth != width || saidOf != of || !java.util.Objects.equals(saidAt, at) || WirePull.going() != null) {
+            said = mc.font.split(state(), Math.max(100, width - 16));
+            saidIn = now;
+            saidWidth = width;
+            saidOf = of;
+            saidAt = at;
+        }
+
+        return said;
+    }
+
     private static void draw(GuiGraphics g, DeltaTracker delta) {
         var mc = Minecraft.getInstance();
 
@@ -287,7 +312,7 @@ public final class WireHandClient {
             return;
 
         // One line above the action bar, wherever hearts and armour push that.
-        var lines = mc.font.split(state(), Math.max(100, g.guiWidth() - 16));
+        var lines = said(mc, g.guiWidth());
         var y = g.guiHeight() - Math.max(Math.max(mc.gui.leftHeight, mc.gui.rightHeight) + 9, 68) - 4 - 13;
 
         for (var i = lines.size() - 1; i >= 0; i--, y -= 11) {

@@ -41,10 +41,20 @@ final class WireCurve {
         return at[at.length - 1];
     }
 
+    /** Where the last answer was: the next question is nearly always about a place close by. */
+    private int near;
+
     /** The point after which that distance lies, never the last one. */
     int piece(double distance) {
-        var found = Arrays.binarySearch(at, distance);
-        return Mth.clamp(found >= 0 ? found : -found - 2, 0, at.length - 2);
+        var i = near;
+
+        while (i < at.length - 2 && at[i + 1] <= distance)
+            i++;
+
+        while (i > 0 && at[i] > distance)
+            i--;
+
+        return near = i;
     }
 
     Vec3 along(double distance) {

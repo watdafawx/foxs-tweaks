@@ -39,6 +39,8 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 public final class WireView {
     /** Often enough to feel immediate after a click. */
     private static final int EVERY = 2;
+    /** The same for what the wires are at. In a big network something always changes: half as many packets with twice as much in each are cheaper. */
+    private static final int STATES = 4;
     /** In ticks: how long a wire counts as moving after it did, and how long the picture of what it moves stays the same. */
     private static final int HOLD = 24, CARGO = 40;
 
@@ -182,7 +184,8 @@ public final class WireView {
         Object stamp = net == null ? List.of() : List.of(net.id, dimension, WireHub.stamp(net, player));
 
         if (stamp.equals(last.stamp)) {
-            if (net != null)
+            // Not all players in the same tick.
+            if (net != null && (player.server.getTickCount() / EVERY + player.getId()) % (STATES / EVERY) == 0)
                 states(player, last, store, net);
 
             return;
@@ -196,42 +199,67 @@ public final class WireView {
 
     /** Only what changed: in a big network something always does. */
     private static void states(ServerPlayer player, Seen last, WireStore store, WireNet net) {
-        var changed = new HashMap<Integer, Doing>();
+        Map<Integer, Doing> changed = null;
+        var look = new Look(player.server, store, net, last);
 
         for (var before : last.doing.entrySet()) {
             var wire = net.graph.wires().get(before.getKey());
-            var now = wire == null ? null : doing(player.server, store, net, wire, last);
+            var now = wire == null ? null : look.at(wire, before.getValue());
 
-            if (now != null && !now.equals(before.getValue())) {
+            if (now != null && now != before.getValue()) {
                 before.setValue(now);
+
+                if (changed == null)
+                    changed = new HashMap<>();
+
                 changed.put(wire.id(), now);
             }
         }
 
-        if (!changed.isEmpty())
+        if (changed != null)
             WireNetwork.send(player, new States(net.id, changed));
     }
 
-    private static Doing doing(MinecraftServer server, WireStore store, WireNet net, Wire wire, Seen last) {
-        var now = server.getTickCount();
-        var status = wire.enabled() ? store.status(net.id).getOrDefault(wire.id(), Status.IDLE) : Status.OFF;
-        var trace = WireEngine.trace(net.id, wire.id());
+    /** What the wires of a network are at, for one player in one tick. */
+    private static final class Look {
+        private final int now;
+        private final Seen last;
+        private final Map<Integer, Status> status;
+        private final Map<Integer, Component> missing;
+        private final Map<Integer, WireEngine.Trace> traces;
 
-        if (trace != null && now - trace.at < HOLD && status != Status.OFF && status != Status.PAUSED)
-            status = Status.MOVING;
-
-        var before = last.doing.get(wire.id());
-        var cargo = trace != null && !trace.cargo.isEmpty() ? trace.cargo : wire.kind().filterable() && !wire.deny() && !wire.filter().isEmpty() ? wire.filter().getFirst() : "";
-
-        // A wire that empties a full chest moves something else every time.
-        if (before != null && !cargo.equals(before.cargo)) {
-            if (now - last.since.getOrDefault(wire.id(), now - CARGO) < CARGO)
-                cargo = before.cargo;
-            else
-                last.since.put(wire.id(), now);
+        Look(MinecraftServer server, WireStore store, WireNet net, Seen last) {
+            now = server.getTickCount();
+            this.last = last;
+            status = store.status(net.id);
+            missing = store.missing(net.id);
+            traces = WireEngine.traces(net.id);
         }
 
-        return new Doing(status, cargo, status == Status.MISSING ? Optional.ofNullable(store.missing(net.id).get(wire.id())) : Optional.empty());
+        /** @return {@code before} itself when nothing changed */
+        Doing at(Wire wire, @Nullable Doing before) {
+            var status = wire.enabled() ? this.status.getOrDefault(wire.id(), Status.IDLE) : Status.OFF;
+            var trace = traces.get(wire.id());
+
+            if (trace != null && now - trace.at < HOLD && status != Status.OFF && status != Status.PAUSED)
+                status = Status.MOVING;
+
+            var cargo = trace != null && !trace.cargo.isEmpty() ? trace.cargo : wire.kind().filterable() && !wire.deny() && !wire.filter().isEmpty() ? wire.filter().getFirst() : "";
+
+            // A wire that empties a full chest moves something else every time.
+            if (before != null && !cargo.equals(before.cargo)) {
+                if (now - last.since.getOrDefault(wire.id(), now - CARGO) < CARGO)
+                    cargo = before.cargo;
+                else
+                    last.since.put(wire.id(), now);
+            }
+
+            if (before != null && status == before.status && status != Status.MISSING && cargo.equals(before.cargo))
+                return before;
+
+            var next = new Doing(status, cargo, status == Status.MISSING ? Optional.ofNullable(missing.get(wire.id())) : Optional.empty());
+            return next.equals(before) ? before : next;
+        }
     }
 
     private static void hand(ServerPlayer player, Seen last, @Nullable Held held) {
@@ -256,8 +284,9 @@ public final class WireView {
                     here.add(box.id());
                 }
 
+        var look = new Look(player.server, store, net, last);
         var lines = net.graph.wires().values().stream().filter(w -> w.kind().available() && (here.contains(w.from()) || here.contains(w.to())))
-                .map(w -> new Line(w.id(), w.from(), w.to(), w.kind(), w.kind().moves() ? w.tier().max(net.tier()) : Tier.BASIC, doing(player.server, store, net, w, last))).toList();
+                .map(w -> new Line(w.id(), w.from(), w.to(), w.kind(), w.kind().moves() ? w.tier().max(net.tier()) : Tier.BASIC, look.at(w, null))).toList();
         lines.forEach(line -> last.doing.put(line.id(), line.doing()));
         return new Links(Optional.of(net.id), List.copyOf(points), lines);
     }

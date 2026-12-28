@@ -1,19 +1,15 @@
 package dev.watdafawx.foxstweaks.client.wires;
 
-import java.util.function.Supplier;
-
 import org.jetbrains.annotations.Nullable;
+import org.joml.FrustumIntersection;
 import org.joml.Matrix4f;
 
+import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.platform.GlStateManager.DestFactor;
 import com.mojang.blaze3d.platform.GlStateManager.SourceFactor;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
-import com.mojang.blaze3d.vertex.ByteBufferBuilder;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.VertexFormat;
 
 import dev.watdafawx.foxstweaks.wires.Kind;
 import net.minecraft.client.Camera;
@@ -27,11 +23,15 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Draws the links in the world: flat shapes that face the camera, in one draw per {@link Layer}, however many there are. The bloom of a
+ * Draws the links in the world: flat shapes that face the camera, in a few draws, however many there are. The bloom of a
  * shader pack is not needed for the glow and not relied on.
  *
  * <p>Soft edges come from a texture and never from corners of different strength: Complementary, and others, give a whole face the colour
  * of one of its corners. For the same reason light is dimmed in its colour and not in its alpha, which packs cut off when it is low.
+ *
+ * <p>The line itself stays on the graphics card ({@link #build}). A flat line that faces the camera changes only when the camera has moved, and little
+ * when it moved little, so it is made anew when that would show. How much it stands back, its beat and its flicker are one factor for the whole line and
+ * go in as the tint of a draw. What runs along it is new in every frame. No objects are made while drawing.
  */
 final class WirePen {
     /** Further than {@link #GONE} nothing is drawn, from {@link #FULL} on it fades. */
@@ -42,12 +42,10 @@ final class WirePen {
     /** Blocks per second, and between two dots of the same train. */
     private static final double SPEED = 1.5, NEXT = 0.17;
     private static final int POINTS = 700;
-
-    /** In the order they are drawn. */
-    private enum Layer {
-        /** Seen through blocks. */
-        THROUGH, UNDER, GLOW, OVER, PICTURES
-    }
+    /** So many lines a frame are made anew only because the camera has moved. The others wait for the next frame. */
+    private static final int FRESH = 24;
+    /** From there the corners are counted anew: their numbers have too few digits far away. */
+    private static final double FAR = 256;
 
     /** How a link is doing, as the picture shows it. */
     enum Mood {
@@ -62,103 +60,381 @@ final class WirePen {
         }
     }
 
-    /**
-     * One link to draw.
-     *
-     * @param alpha  how much it stands back, 1 for not at all. What is stuck keeps its mark in full
-     * @param loud   it is what the player looks at
-     * @param rich   worth the small things: strands, rings, pictures
-     * @param train  dots that run together, one more for each speed level
-     * @param cargo  rides along instead of the dots, or null
-     * @param motion each kind moves in its own way
-     * @param age    seconds since it was made
-     * @param share  how much of its light it gives, less where several meet: light adds up to white, and then no colour is left to read
-     */
-    record Link(WireCurve curve, Kind kind, int color, Mood mood, float alpha, boolean loud, boolean rich, int train, WireCargo.@Nullable Picture cargo, boolean motion, double age, int seed, float share) {
+    /** One link to draw. It lives as long as the link, with what the graphics card has of it. */
+    static final class Link {
+        final WireCurve curve;
+        /** Only planned: never the same for two frames. */
+        final boolean planned;
+        final int seed;
+        Kind kind;
+        int color;
+        Mood mood;
+        /** How much it stands back, 1 for not at all. What is stuck keeps its mark in full. */
+        float alpha;
+        /** Loud: it is what the player looks at. Rich: worth the small things, strands, rings, pictures. Motion: each kind moves in its own way. */
+        boolean loud, rich, motion;
+        /** Dots that run together, one more for each speed level. */
+        int train = 1;
+        /** Rides along instead of the dots, or null. */
+        WireCargo.@Nullable Picture cargo;
+        /** Seconds since it was made. */
+        double age = 1000;
+        /** How much of its light it gives, less where several meet: light adds up to white, and then no colour is left to read. */
+        float share = 1;
+
+        // What is on the shelves, and what it was made for.
+        private int plainAge, softAge, plainAt = -1, plainRoom, softAt = -1, softRoom, base, flick, through, halo, shine, look;
+        private double eyeX, eyeY, eyeZ;
+        private float slack, sharing, trimmed;
+
+        Link(WireCurve curve, Kind kind, int color, int seed, boolean planned) {
+            this.curve = curve;
+            this.kind = kind;
+            this.color = color;
+            this.seed = seed;
+            this.planned = planned;
+        }
     }
 
     /** How long a new link takes to reach its end, and the flash there. */
     static final double SHOT = 0.35, FLASH = 0.45;
 
-    private final Matrix4f pose;
-    private final Vec3 eye;
-    private final double time;
-    private final float ux, uy, uz, lx, ly, lz;
-    private final BufferBuilder[] into = new BufferBuilder[Layer.values().length];
-    private static final ByteBufferBuilder[] memory = new ByteBufferBuilder[Layer.values().length];
+    // ---- this frame
+
+    private final Matrix4f view = new Matrix4f();
+    private Vec3 eye = Vec3.ZERO;
+    private @Nullable Vec3 origin;
+    private double time;
+    /** The camera as seen from the origin; up and to the left of it; how many pixels wide something is that is as wide as it is far away. */
+    private float ox, oy, oz, ux, uy, uz, lx, ly, lz, pixels;
+    private boolean glow;
+    private int fresh;
+    /** What the camera sees, from where it is. */
+    private final FrustumIntersection sight = new FrustumIntersection();
+    private final Matrix4f around = new Matrix4f();
+
+    /** New in every frame. */
+    private final WireInk through = new WireInk(false), under = new WireInk(false), over = new WireInk(false), light = new WireInk(true), pictures = new WireInk(true);
+    private final WireBuffers.Stream plain = new WireBuffers.Stream(false, through, under, over), soft = new WireBuffers.Stream(true, light, pictures);
+
+    /** The parts of one line that stand still. */
+    private final WireInk lineBase = new WireInk(false), lineFlick = new WireInk(false), lineThrough = new WireInk(false), lineHalo = new WireInk(true), lineShine = new WireInk(true);
+    private final WireBuffers.Shelf plainShelf = new WireBuffers.Shelf(false, 1 << 17), softShelf = new WireBuffers.Shelf(true, 1 << 16);
+
+    /** How far lines stand back, the loudest last, on top. */
+    private static final int LEVELS = 4, PHASES = 8;
+    /** What needs the player never stands back further. */
+    static final float STUCK = 0.7F;
+    private final float[] levels = new float[LEVELS];
+    private final WireBuffers.Pick[] bases = picks(LEVELS), throughs = picks(LEVELS), flicks = picks(LEVELS * PHASES), steady = picks(LEVELS), beats = picks(LEVELS * PHASES), flashes = picks(LEVELS * PHASES);
+
+    private static WireBuffers.Pick[] picks(int count) {
+        var all = new WireBuffers.Pick[count];
+        java.util.Arrays.setAll(all, i -> new WireBuffers.Pick());
+        return all;
+    }
 
     // The piece of a curve that is being drawn, seen from the camera: points, the way across each, half a line's width and the fading there.
     private static final float[] px = new float[POINTS], py = new float[POINTS], pz = new float[POINTS], sx = new float[POINTS], sy = new float[POINTS], sz = new float[POINTS],
             half = new float[POINTS], fade = new float[POINTS], run = new float[POINTS];
     private int n;
     private float share = 1;
+    /** How near the camera comes to the straight lines along the pieces at hand: the nearer, the sooner a step turns them. */
+    private float beside;
 
-    WirePen(Matrix4f pose, Camera camera, double time) {
-        this.pose = pose;
+    /** Before {@link #sees} is asked. */
+    void look(Matrix4f pose, Matrix4f projection, Vec3 eye) {
+        this.eye = eye;
+        sight.set(around.set(projection).mul(RenderSystem.getModelViewMatrix()).mul(pose), false);
+    }
+
+    /** Whether something that big can be on the screen. */
+    boolean sees(float x, float y, float z, float size) {
+        return sight.testSphere((float) (x - eye.x), (float) (y - eye.y), (float) (z - eye.z), size);
+    }
+
+    /** @param quiet how much the lines stand back that the player does not look at, and {@code usual} while they look at none */
+    void begin(Matrix4f pose, Matrix4f projection, Camera camera, double time, boolean glow, float quiet, float usual) {
         this.time = time;
+        this.glow = glow;
         eye = camera.getPosition();
+
+        if (origin == null || origin.distanceToSqr(eye) > FAR * FAR) {
+            origin = Vec3.atLowerCornerOf(camera.getBlockPosition());
+            plainShelf.clear();
+            softShelf.clear();
+        }
+
+        ox = (float) (eye.x - origin.x);
+        oy = (float) (eye.y - origin.y);
+        oz = (float) (eye.z - origin.z);
+        view.set(RenderSystem.getModelViewMatrix()).mul(pose).translate(-ox, -oy, -oz);
+        pixels = projection.m11() * net.minecraft.client.Minecraft.getInstance().getWindow().getHeight() / 2;
         ux = camera.getUpVector().x;
         uy = camera.getUpVector().y;
         uz = camera.getUpVector().z;
         lx = camera.getLeftVector().x;
         ly = camera.getLeftVector().y;
         lz = camera.getLeftVector().z;
-    }
 
-    private BufferBuilder buffer(Layer layer) {
-        var i = layer.ordinal();
-
-        if (into[i] == null) {
-            if (memory[i] == null)
-                memory[i] = new ByteBufferBuilder(1 << 18);
-
-            into[i] = new BufferBuilder(memory[i], VertexFormat.Mode.QUADS, layer == Layer.PICTURES || layer == Layer.GLOW ? DefaultVertexFormat.POSITION_TEX_COLOR : DefaultVertexFormat.POSITION_COLOR);
+        for (var i = 0; i < ROUND.length; i++) {
+            RX[i] = -lx * ROUND[i][0] + ux * ROUND[i][1];
+            RY[i] = -ly * ROUND[i][0] + uy * ROUND[i][1];
+            RZ[i] = -lz * ROUND[i][0] + uz * ROUND[i][1];
         }
 
-        return into[i];
+        levels[0] = quiet;
+        levels[1] = usual;
+        levels[2] = STUCK;
+        levels[3] = 1;
+        fresh = FRESH;
+
+        for (var ink : new WireInk[] { through, under, over, light, pictures })
+            ink.clear();
+
+        for (var all : new WireBuffers.Pick[][] { bases, throughs, flicks, steady, beats, flashes })
+            for (var pick : all)
+                pick.clear();
+    }
+
+    /** For the light with its colour {@code strong}: how far from its middle it can still be told from nothing, 1 for its rim. Every pixel of it goes through the whole shader pack. */
+    private static float reach(float strong) {
+        return strong <= LEAST ? 0 : 1 - (float) Math.pow(LEAST / strong, 1 / 1.4);
+    }
+
+    private static final float LEAST = 1 / 512F;
+
+    private int level(Link link) {
+        return link.alpha >= 1 ? 3 : link.alpha == levels[1] ? 1 : link.alpha == levels[0] ? 0 : 2;
+    }
+
+    /** Whether the line itself is another one in every frame. */
+    private static boolean restless(Link link) {
+        return link.planned || link.age < SHOT || link.motion && link.rich && link.mood.live() && (link.kind == Kind.ENERGY || link.kind == Kind.FLUID);
+    }
+
+    /**
+     * Makes sure that the graphics card has the line as it looks now, or nearly so: asked for all that will be drawn, the most important first, before any
+     * is drawn.
+     *
+     * @return false when the shelves were full: all have to be asked for once more
+     */
+    boolean ready(Link link) {
+        if (restless(link))
+            return true;
+
+        var look = (((link.color * 31 + link.mood.ordinal()) * 31 + link.kind.ordinal()) << 3) + (link.loud ? 4 : 0) + (link.rich ? 2 : 0) + (glow ? 1 : 0);
+        var there = link.plainAge == plainShelf.age && link.softAge == softShelf.age && link.look == look;
+
+        if (there) {
+            double x = eye.x - link.eyeX, y = eye.y - link.eyeY, z = eye.z - link.eyeZ;
+
+            if (x * x + y * y + z * z < link.slack * link.slack && Math.abs(link.share - link.sharing) <= 0.06F * link.sharing && link.alpha <= link.trimmed || fresh-- <= 0)
+                return true;
+        }
+
+        if (link.plainAge != plainShelf.age)
+            link.plainAt = -1;
+
+        if (link.softAge != softShelf.age)
+            link.softAt = -1;
+
+        build(link);
+        link.look = look;
+        link.eyeX = eye.x;
+        link.eyeY = eye.y;
+        link.eyeZ = eye.z;
+        link.slack = Mth.clamp(beside * 0.2F, 0.04F, 0.5F);
+        link.sharing = link.share;
+        link.trimmed = link.alpha;
+        link.base = lineBase.count;
+        link.flick = lineFlick.count;
+        link.through = lineThrough.count;
+        link.halo = lineHalo.count;
+        link.shine = lineShine.count;
+        // One piece of the shelf for all of them.
+        lineBase.append(lineFlick);
+        lineBase.append(lineThrough);
+        lineHalo.append(lineShine);
+
+        if (lineBase.count > 0) {
+            var at = plainShelf.put(lineBase, link.plainAt, link.plainRoom);
+
+            if (at < 0)
+                return false;
+
+            if (at != link.plainAt)
+                link.plainRoom = lineBase.count;
+
+            link.plainAt = at;
+        }
+
+        if (lineHalo.count > 0) {
+            var at = softShelf.put(lineHalo, link.softAt, link.softRoom);
+
+            if (at < 0)
+                return false;
+
+            if (at != link.softAt)
+                link.softRoom = lineHalo.count;
+
+            link.softAt = at;
+        }
+
+        link.plainAge = plainShelf.age;
+        link.softAge = softShelf.age;
+        return true;
+    }
+
+    /** The line at full strength: the rest is done by the tint. */
+    private void build(Link link) {
+        lineBase.clear();
+        lineFlick.clear();
+        lineThrough.clear();
+        lineHalo.clear();
+        lineShine.clear();
+        share = link.share;
+        beside = Float.MAX_VALUE;
+
+        if (glow && link.mood == Mood.OFF) {
+            dashes(link, link.loud ? 1.25F : 1, 1, lineBase, lineThrough);
+        } else {
+            whole(link.curve, link.rich ? 1 : 2);
+
+            if (glow)
+                beam(link, 1, 1, 1, lineBase, link.mood.stuck() ? lineFlick : lineBase, lineThrough, lineHalo, lineShine);
+            else
+                line(link, 1, lineBase, lineThrough);
+        }
+
+        share = 1;
+    }
+
+    /** Takes the line from the shelves. */
+    private void take(Link link) {
+        int level = level(link), phase = level * PHASES + (link.seed & PHASES - 1);
+        bases[level].add(link.plainAt, link.base);
+        flicks[phase].add(link.plainAt + link.base, link.flick);
+        throughs[level].add(link.plainAt + link.base + link.flick, link.through);
+
+        if (link.mood.stuck()) {
+            flashes[phase].add(link.softAt, link.halo + link.shine);
+        } else {
+            (link.mood.live() ? beats[phase] : steady[level]).add(link.softAt, link.halo);
+            steady[level].add(link.softAt + link.halo, link.shine);
+        }
+    }
+
+    private float flicker(int seed) {
+        return (float) (0.55 + 0.45 * Math.abs(Math.sin(time * 11 + seed) * Math.sin(time * 4.3 + seed)));
+    }
+
+    private float beat(int seed) {
+        return (float) (1 + 0.12 * Math.sin(time * 5.5 + seed));
     }
 
     /** Puts all of it on the screen. */
     void finish() {
+        plain.send();
+        soft.send();
         RenderSystem.enableBlend();
         RenderSystem.depthMask(false);
         RenderSystem.disableCull();
 
-        for (var layer : Layer.values()) {
-            var mesh = into[layer.ordinal()] == null ? null : into[layer.ordinal()].build();
+        // Seen through blocks, then the edges and lines.
+        RenderSystem.blendFuncSeparate(SourceFactor.SRC_ALPHA, DestFactor.ONE_MINUS_SRC_ALPHA, SourceFactor.ZERO, DestFactor.ONE);
+        RenderSystem.disableDepthTest();
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+        var shader = WireBuffers.use(view);
+        level(shader, plainShelf, throughs, false);
+        WireBuffers.tint(shader, 1, 1);
+        plain.draw(0);
+        RenderSystem.enableDepthTest();
+        level(shader, plainShelf, bases, false);
 
-            if (mesh == null)
-                continue;
+        for (var i = 0; i < flicks.length; i++)
+            if (!flicks[i].isEmpty()) {
+                WireBuffers.tint(shader, 1, levels[i / PHASES] * flicker(i % PHASES));
+                plainShelf.draw(flicks[i]);
+            }
 
-            if (layer == Layer.THROUGH)
-                RenderSystem.disableDepthTest();
-            else
-                RenderSystem.enableDepthTest();
+        WireBuffers.tint(shader, 1, 1);
+        plain.draw(1);
+        WireBuffers.done(shader);
 
-            RenderSystem.blendFuncSeparate(SourceFactor.SRC_ALPHA, layer == Layer.GLOW ? DestFactor.ONE : DestFactor.ONE_MINUS_SRC_ALPHA, SourceFactor.ZERO, DestFactor.ONE);
-            Supplier<ShaderInstance> shader = layer == Layer.PICTURES || layer == Layer.GLOW ? GameRenderer::getPositionTexColorShader : GameRenderer::getPositionColorShader;
-            RenderSystem.setShader(shader);
+        if (glow || light.count > 0) {
+            RenderSystem.blendFuncSeparate(SourceFactor.SRC_ALPHA, DestFactor.ONE, SourceFactor.ZERO, DestFactor.ONE);
+            RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
+            RenderSystem.setShaderTexture(0, light());
+            shader = WireBuffers.use(view);
+            level(shader, softShelf, steady, true);
 
-            if (layer == Layer.PICTURES)
-                RenderSystem.setShaderTexture(0, TextureAtlas.LOCATION_BLOCKS);
-            else if (layer == Layer.GLOW)
-                RenderSystem.setShaderTexture(0, light());
+            for (var i = 0; i < beats.length; i++) {
+                if (!beats[i].isEmpty()) {
+                    WireBuffers.tint(shader, levels[i / PHASES] * beat(i % PHASES), 1);
+                    softShelf.draw(beats[i]);
+                }
 
-            BufferUploader.drawWithShader(mesh);
+                if (!flashes[i].isEmpty()) {
+                    WireBuffers.tint(shader, levels[i / PHASES] * flicker(i % PHASES), 1);
+                    softShelf.draw(flashes[i]);
+                }
+            }
+
+            WireBuffers.tint(shader, 1, 1);
+            soft.draw(0);
+            WireBuffers.done(shader);
         }
 
-        RenderSystem.enableDepthTest();
+        RenderSystem.blendFuncSeparate(SourceFactor.SRC_ALPHA, DestFactor.ONE_MINUS_SRC_ALPHA, SourceFactor.ZERO, DestFactor.ONE);
+
+        if (over.count > 0) {
+            RenderSystem.setShader(GameRenderer::getPositionColorShader);
+            shader = WireBuffers.use(view);
+            plain.draw(2);
+            WireBuffers.done(shader);
+        }
+
+        if (pictures.count > 0) {
+            RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
+            RenderSystem.setShaderTexture(0, TextureAtlas.LOCATION_BLOCKS);
+            shader = WireBuffers.use(view);
+            soft.draw(1);
+            WireBuffers.done(shader);
+        }
+
+        BufferUploader.invalidate();
+        GlStateManager._glBindVertexArray(0);
+        GlStateManager._glBindBuffer(org.lwjgl.opengl.GL15C.GL_ARRAY_BUFFER, 0);
         RenderSystem.enableCull();
         RenderSystem.depthMask(true);
         RenderSystem.disableBlend();
         RenderSystem.defaultBlendFunc();
     }
 
-    private static @Nullable DynamicTexture light;
+    private void level(ShaderInstance shader, WireBuffers.Shelf shelf, WireBuffers.Pick[] picks, boolean light) {
+        for (var i = 0; i < LEVELS; i++)
+            if (!picks[i].isEmpty()) {
+                WireBuffers.tint(shader, light ? levels[i] : 1, light ? 1 : levels[i]);
+                shelf.draw(picks[i]);
+            }
+    }
+
+    /** Gives back what it has on the graphics card. It can be used again. */
+    void free() {
+        for (var store : new WireBuffers.Shelf[] { plainShelf, softShelf })
+            store.free();
+
+        plain.free();
+        soft.free();
+        origin = null;
+    }
+
+    private static @Nullable DynamicTexture lamp;
 
     /** A round light, white in its middle and black at its rim. */
     private static int light() {
-        if (light == null) {
+        if (lamp == null) {
             var size = 64;
             var image = new NativeImage(size, size, false);
 
@@ -169,11 +445,11 @@ final class WirePen {
                     image.setPixelRGBA(x, y, 0xFF000000 | grey << 16 | grey << 8 | grey);
                 }
 
-            light = new DynamicTexture(image);
-            light.setFilter(true, false);
+            lamp = new DynamicTexture(image);
+            lamp.setFilter(true, false);
         }
 
-        return light.getId();
+        return lamp.getId();
     }
 
     // ---- a link, today's look
@@ -183,12 +459,15 @@ final class WirePen {
         var length = curve.length();
         var shown = grown(link, length);
         var thick = link.loud ? 1.4F : 1;
-        var live = link.mood != Mood.OFF && (link.kind.moves() || link.mood == Mood.MOVING);
+        var live = flows(link);
         var alpha = link.alpha * (live ? 1 : 0.45F);
-        body(link, 0, shown);
-        ribbon(Layer.UNDER, thick * 2, INK, alpha * 0.45F, false);
-        ribbon(Layer.UNDER, thick, link.color, alpha * 0.75F, false);
-        ribbon(Layer.THROUGH, thick, link.color, alpha * 0.75F * HIDDEN, false);
+
+        if (restless(link)) {
+            body(link, 0, shown);
+            line(link, link.alpha, under, through);
+        } else {
+            take(link);
+        }
 
         if (shown < length)
             return;
@@ -201,11 +480,16 @@ final class WirePen {
 
         for (var i = 0; i < count; i++) {
             var at = start + i * gap;
-            var size = (0.05 + far(curve, at) * 0.0022) * (0.75 + 0.25 * thick);
+
+            if (!seen(curve, at))
+                continue;
+
+            var far = far(curve, at);
+            var size = (0.05 + far * 0.0022) * (0.75 + 0.25 * thick);
 
             // The tail points back, so the direction shows in a still picture too.
-            path(curve, Math.max(0, at - 0.55), at, 0.14);
-            ribbon(Layer.UNDER, (float) (size / half[n - 1]), bright, alpha * 0.8F, true);
+            path(curve, Math.max(0, at - 0.55), at, far < 12 ? 0.14 : 0.28);
+            ribbon(under, (float) (size / half[n - 1]), bright, alpha * 0.8F, true);
 
             if (link.cargo != null && link.rich) {
                 picture(link, at, alpha, false);
@@ -215,11 +499,23 @@ final class WirePen {
             // One more dot for each level, smaller towards the end.
             for (var k = Math.min(link.train - 1, (int) (at / NEXT)); k >= 0; k--) {
                 var strong = place(curve, at - k * NEXT) * alpha;
-                disc(Layer.OVER, size * (1 - 0.07 * k) * 1.35, INK, strong * 0.6F);
-                disc(Layer.OVER, size * (1 - 0.07 * k), bright, strong);
-                disc(Layer.THROUGH, size * (1 - 0.07 * k), bright, strong * HIDDEN);
+                disc(over, size * (1 - 0.07 * k) * 1.35, INK, strong * 0.6F);
+                disc(over, size * (1 - 0.07 * k), bright, strong);
+                disc(through, size * (1 - 0.07 * k), bright, strong * HIDDEN);
             }
         }
+    }
+
+    private static boolean flows(Link link) {
+        return link.mood != Mood.OFF && (link.kind.moves() || link.mood == Mood.MOVING);
+    }
+
+    private void line(Link link, float alpha, WireInk under, WireInk through) {
+        var thick = link.loud ? 1.4F : 1;
+        alpha *= flows(link) ? 1 : 0.45F;
+        ribbon(under, thick * 2, INK, alpha * 0.45F, false);
+        ribbon(under, thick, link.color, alpha * 0.75F, false);
+        ribbon(through, thick, link.color, alpha * 0.75F * HIDDEN, false);
     }
 
     // ---- a link that glows
@@ -238,27 +534,21 @@ final class WirePen {
         var shown = grown(link, length);
         var alpha = link.alpha;
         var wide = link.loud ? 1.25F : 1;
-        var flick = mood.stuck() ? (float) (0.55 + 0.45 * Math.abs(Math.sin(time * 11 + link.seed) * Math.sin(time * 4.3 + link.seed))) : 1;
+        var flick = mood.stuck() ? flicker(link.seed) : 1;
 
-        if (mood == Mood.OFF) {
-            dashes(link, wide, alpha);
+        if (restless(link)) {
+            if (mood == Mood.OFF) {
+                dashes(link, wide, alpha, under, through);
+            } else {
+                body(link, 0, shown);
+                beam(link, alpha, flick, mood.live() ? beat(link.seed) : 1, under, under, through, light, light);
+            }
         } else {
-            var core = (mood.live() ? 1.15F : mood == Mood.WAITING ? 0.6F : 0.8F) * wide;
-            // Where many cross, their light adds up.
-            var light = link.rich ? 1 : 0.3F;
-            var beat = mood.live() ? (float) (1 + 0.12 * Math.sin(time * 5.5 + link.seed)) : 1;
-            body(link, 0, shown);
-            ribbon(Layer.UNDER, core * 2.1F, DARK, alpha * 0.5F, false);
-            ribbon(Layer.UNDER, core, color, alpha * (mood == Mood.WAITING ? 0.55F : 0.9F) * flick, false);
-            ribbon(Layer.THROUGH, core, color, alpha * HIDDEN, false);
-            halo(core * (mood == Mood.WAITING ? 5 : 8 * beat), full(color), alpha * light * (mood == Mood.WAITING ? 0.22F : 0.55F * flick));
-
-            if (mood != Mood.WAITING)
-                ribbon(Layer.GLOW, core * 0.3F, WHITE, alpha * 0.4F * flick, false);
-
-            if (mood.live() && link.rich && shown == length)
-                twist(curve, color, alpha * 0.8F);
+            take(link);
         }
+
+        if (mood.live() && link.rich && shown == length)
+            twist(curve, color, alpha * 0.8F);
 
         if (shown < length) {
             place(curve, shown);
@@ -281,6 +571,21 @@ final class WirePen {
         marks(link);
     }
 
+    /** The line itself: dark edges, its colour, the light around it. */
+    private void beam(Link link, float alpha, float flick, float beat, WireInk edge, WireInk core, WireInk through, WireInk halo, WireInk shine) {
+        var waits = link.mood == Mood.WAITING;
+        var wide = (link.mood.live() ? 1.15F : waits ? 0.6F : 0.8F) * (link.loud ? 1.25F : 1);
+        ribbon(edge, wide * 2.1F, DARK, alpha * 0.5F, false);
+        ribbon(core, wide, link.color, alpha * (waits ? 0.55F : 0.9F) * flick, false);
+        ribbon(through, wide, link.color, alpha * HIDDEN, false);
+        // Where many cross, their light adds up.
+        var strong = (link.rich ? 1 : 0.3F) * (waits ? 0.22F : 0.55F * flick * beat);
+        soft(halo, wide * (waits ? 5 : 8), full(link.color), alpha * strong, false, 1.12F * link.alpha * strong);
+
+        if (!waits)
+            ribbon(shine, wide * 0.3F, WHITE, alpha * 0.4F * flick, false);
+    }
+
     /** The whole line up to there, or as far as a new one has come. */
     private void body(Link link, double from, double to) {
         var motion = link.motion && link.mood.live() && link.rich;
@@ -289,10 +594,18 @@ final class WirePen {
             path(link.curve, from, to, 0.13);
             // Jumps ten times a second.
             var turn = (long) (time * 11);
-            displace(i -> (hash(i + link.seed * 31L + turn * 7919) - 0.5F) * 0.16F);
+
+            for (var i = 1; i < n - 1; i++)
+                displace(i, (hash(i + link.seed * 31L + turn * 7919) - 0.5F) * 0.16F);
+
+            across();
         } else if (motion && link.kind == Kind.FLUID) {
             path(link.curve, from, to, 0.1);
-            displace(i -> (float) Math.sin(run[i] * 6 - time * 6) * 0.05F);
+
+            for (var i = 1; i < n - 1; i++)
+                displace(i, (float) Math.sin(run[i] * 6 - time * 6) * 0.05F);
+
+            across();
         } else if (from <= 0 && to >= link.curve.length()) {
             whole(link.curve, link.rich ? 1 : 2);
         } else {
@@ -333,9 +646,13 @@ final class WirePen {
 
         for (var i = 0; i < count; i++) {
             var at = start + i * gap;
-            path(link.curve, Math.max(0, at - (link.rich ? 0.9 : 0.6)), at, link.rich ? 0.12 : 0.3);
+
+            if (!seen(link.curve, at))
+                continue;
+
+            path(link.curve, Math.max(0, at - (link.rich ? 0.9 : 0.6)), at, !link.rich ? 0.3 : far(link.curve, at) < 10 ? 0.12 : 0.225);
             var size = token(link.curve, at);
-            fan(Layer.GLOW, (float) (size * 2.4 / half[n - 1]), full(link.color), alpha * (link.rich ? 0.75F : 0.25F));
+            soft(light, (float) (size * 2.4 / half[n - 1]), full(link.color), alpha * (link.rich ? 0.75F : 0.25F), true);
             var strong = place(link.curve, at) * alpha;
             glare(size * 4.5, full(link.color), strong * (link.rich ? 0.65F : 0.2F));
 
@@ -343,14 +660,14 @@ final class WirePen {
                 picture(link, at, alpha, false);
             } else {
                 shape(link.kind, size, link.color, strong, false);
-                disc(Layer.THROUGH, size * 0.8, link.color, strong * HIDDEN);
+                disc(through, size * 0.8, link.color, strong * HIDDEN);
             }
 
             if (link.rich)
                 for (var k = 1; k < link.train && at - size - k * NEXT > 0; k++) {
                     var faint = place(link.curve, at - size - k * NEXT) * alpha;
-                    disc(Layer.OVER, size * 0.42, INK, faint * 0.6F);
-                    disc(Layer.OVER, size * 0.3, WHITE, faint);
+                    disc(over, size * 0.42, INK, faint * 0.6F);
+                    disc(over, size * 0.3, WHITE, faint);
                 }
         }
     }
@@ -387,6 +704,9 @@ final class WirePen {
         for (var i = 0; i < count; i++) {
             var at = (i + 0.5) * length / count;
 
+            if (!seen(link.curve, at))
+                continue;
+
             if (link.cargo != null)
                 picture(link, at, alpha, true);
             else
@@ -394,32 +714,36 @@ final class WirePen {
         }
     }
 
-    private void dashes(Link link, float wide, float alpha) {
+    private void dashes(Link link, float wide, float alpha, WireInk under, WireInk through) {
         var length = link.curve.length();
         var count = Math.max(2, (int) Math.round(length / (link.rich ? 0.36 : 0.8)));
 
         for (var i = 0; i < count; i++) {
             path(link.curve, i * length / count, (i + 0.5) * length / count, 0.2);
-            ribbon(Layer.UNDER, wide * 1.7F, DARK, alpha * 0.45F, false);
-            ribbon(Layer.UNDER, wide * 0.8F, link.color, alpha * 0.65F, false);
-            ribbon(Layer.THROUGH, wide * 0.8F, link.color, alpha * 0.65F * HIDDEN, false);
+            ribbon(under, wide * 1.7F, DARK, alpha * 0.45F, false);
+            ribbon(under, wide * 0.8F, link.color, alpha * 0.65F, false);
+            ribbon(through, wide * 0.8F, link.color, alpha * 0.65F * HIDDEN, false);
         }
     }
 
     /** Two thin strands around the beam. */
     private void twist(WireCurve curve, int color, float alpha) {
-        path(curve, 0, curve.length(), 0.11);
+        path(curve, 0, curve.length(), far(curve, curve.length() / 2) < 10 ? 0.11 : 0.2);
+        light.room((n - 1) * 8);
+        var length = (float) curve.length();
+        float before = 0, wideBefore = half[0] * 0.3F;
+        var toneBefore = tone(color, alpha * fade[0]);
 
-        for (var side = -1; side <= 1; side += 2)
-            for (var i = 1; i < n; i++) {
-                float a = turn(i - 1, side, curve), b = turn(i, side, curve);
-                piece(buffer(Layer.GLOW), i - 1, i, a - half[i - 1] * 0.3F, a + half[i - 1] * 0.3F, b - half[i] * 0.3F, b + half[i] * 0.3F, tone(Layer.GLOW, color, alpha * fade[i - 1]),
-                        tone(Layer.GLOW, color, alpha * fade[i]), false);
-            }
-    }
-
-    private float turn(int i, int side, WireCurve curve) {
-        return side * (float) (Math.sin(run[i] * 5.2 - time * 7) * Math.sin(Math.PI * Mth.clamp(run[i] / curve.length(), 0, 1))) * (0.055F + half[i] * 0.9F);
+        for (var i = 1; i < n; i++) {
+            var turn = Mth.sin((float) ((run[i] * 5.2 - time * 7) % Mth.TWO_PI)) * Mth.sin(Mth.PI * Math.min(1, run[i] / length)) * (0.055F + half[i] * 0.9F);
+            var wide = half[i] * 0.3F;
+            var tone = tone(color, alpha * fade[i]);
+            piece(light, i - 1, i, before - wideBefore, before + wideBefore, turn - wide, turn + wide, toneBefore, tone, 0);
+            piece(light, i - 1, i, -before - wideBefore, -before + wideBefore, -turn - wide, -turn + wide, toneBefore, tone, 0);
+            before = turn;
+            wideBefore = wide;
+            toneBefore = tone;
+        }
     }
 
     /** A ring where it leaves and one where it arrives; while it works they go out from the first and into the last. */
@@ -427,7 +751,8 @@ final class WirePen {
         var live = link.mood.live();
         var steady = alpha * (link.mood == Mood.WAITING ? 0.4F : 0.9F);
 
-        for (var last : new boolean[] { false, true }) {
+        for (var end = 0; end < 2; end++) {
+            var last = end == 1;
             var out = last ? link.curve.toOut : link.curve.fromOut;
 
             if (out.equals(Vec3.ZERO))
@@ -473,8 +798,8 @@ final class WirePen {
         var length = curve.length();
         var size = token(curve, length) * 1.25;
         path(curve, Math.max(0, length - size * 1.7), length, size);
-        fan(Layer.OVER, (float) (size * 1.3 / half[n - 1]), INK, alpha * 0.8F, true);
-        fan(Layer.OVER, (float) (size * 0.8 / half[n - 1]), color, alpha, true);
+        head((float) (size * 1.3 / half[n - 1]), INK, alpha * 0.8F);
+        head((float) (size * 0.8 / half[n - 1]), color, alpha);
     }
 
     /** How far from its end the sign of a stuck link is. */
@@ -513,8 +838,9 @@ final class WirePen {
         var strong = place(link.curve, at) * (problem ? 1 : link.alpha);
         var size = token(link.curve, at) * (problem ? 1.7 : 1.3);
 
-        for (var layer : new Layer[] { Layer.THROUGH, Layer.OVER }) {
-            var a = layer == Layer.THROUGH ? strong * (problem ? 0.6F : HIDDEN) : strong;
+        for (var i = 0; i < 2; i++) {
+            var layer = i == 0 ? through : over;
+            var a = i == 0 ? strong * (problem ? 0.6F : HIDDEN) : strong;
             rect(layer, -size * 1.18, -size * 1.18, size * 1.18, size * 1.18, WHITE, a);
             rect(layer, -size, -size, size, size, INK, a);
 
@@ -531,18 +857,18 @@ final class WirePen {
     private void picture(Link link, double at, float alpha, boolean still) {
         var strong = place(link.curve, at) * alpha;
         var size = (0.15 + far(link.curve, at) * 0.0065) * (link.loud ? 1.2 : 1) * (still ? 0.8 : 1);
-        disc(Layer.OVER, size * 0.86, link.color, strong * (still ? 0.5F : 0.95F));
-        disc(Layer.OVER, size * 0.76, INK, strong * 0.95F);
-        disc(Layer.THROUGH, size * 0.7, link.color, strong * HIDDEN);
+        disc(over, size * 0.86, link.color, strong * (still ? 0.5F : 0.95F));
+        disc(over, size * 0.76, INK, strong * 0.95F);
+        disc(through, size * 0.7, link.color, strong * HIDDEN);
         var corners = link.cargo.corners();
-        var buffer = buffer(Layer.PICTURES);
         var wide = size * 1.15;
+        var strength = (int) (Mth.clamp(strong * (still ? 0.6F : 1), 0, 1) * 255) << 24;
+        pictures.room(corners.length / 4);
 
         for (var i = 0; i < corners.length; i += 4) {
             float x = (float) (-corners[i] * wide), y = (float) (corners[i + 1] * wide);
             var color = link.cargo.colors()[i / 16];
-            buffer.addVertex(pose, cx + lx * x + ux * y, cy + ly * x + uy * y, cz + lz * x + uz * y).setUv(corners[i + 2], corners[i + 3])
-                    .setColor(FastColor.ARGB32.color((int) (Mth.clamp(strong * (still ? 0.6F : 1), 0, 1) * 255), color & 0xFFFFFF));
+            pictures.add(cx + lx * x + ux * y, cy + ly * x + uy * y, cz + lz * x + uz * y, corners[i + 2], corners[i + 3], WireInk.color(strength | color & 0xFFFFFF));
         }
     }
 
@@ -550,21 +876,18 @@ final class WirePen {
 
     /** The twelve edges of a box, thick enough to be seen beside a node's own frame, and its sides tinted. */
     void frame(AABB box, int color, float alpha) {
-        box(Layer.OVER, box, color, alpha, 0.16F, 1.8F);
-        box(Layer.THROUGH, box, color, alpha * HIDDEN, 0.16F, 1.8F);
+        box(over, false, box, color, alpha, 0.16F, 1.8F);
+        box(through, false, box, color, alpha * HIDDEN, 0.16F, 1.8F);
     }
 
     /** Something has arrived in it. */
     void pulse(AABB box, int color, float alpha) {
-        box(Layer.GLOW, box.inflate(0.02), color, alpha, 0.5F, 2.2F);
-        box(Layer.OVER, box.inflate(0.02), WHITE, alpha * 0.7F, 0, 1.2F);
+        box(light, true, box.inflate(0.02), color, alpha, 0.5F, 2.2F);
+        box(over, false, box.inflate(0.02), WHITE, alpha * 0.7F, 0, 1.2F);
     }
 
-    private void box(Layer layer, AABB box, int color, float alpha, float sides, float wide) {
-        var buffer = buffer(layer);
-        var x = new float[8];
-        var y = new float[8];
-        var z = new float[8];
+    private void box(WireInk layer, boolean lights, AABB box, int color, float alpha, float sides, float wide) {
+        float[] x = bx, y = by, z = bz;
 
         for (var i = 0; i < 8; i++) {
             x[i] = (float) (((i & 1) == 0 ? box.minX : box.maxX) - eye.x);
@@ -572,10 +895,14 @@ final class WirePen {
             z[i] = (float) (((i & 4) == 0 ? box.minZ : box.maxZ) - eye.z);
         }
 
-        if (sides > 0)
+        if (sides > 0) {
+            var tint = lights ? tone(color, alpha * sides) : argb(color, alpha * sides);
+            layer.room(24);
+
             for (var side : SIDES)
                 for (var corner : side)
-                    buffer.addVertex(pose, x[corner], y[corner], z[corner]).setUv(0.5F, 0.5F).setColor(tone(layer, color, alpha * sides));
+                    layer.add(ox + x[corner], oy + y[corner], oz + z[corner], 0.5F, 0.5F, tint);
+        }
 
         for (var i = 0; i < 8; i++)
             for (var bit = 1; bit < 8; bit <<= 1)
@@ -596,6 +923,7 @@ final class WirePen {
                 }
     }
 
+    private static final float[] bx = new float[8], by = new float[8], bz = new float[8];
     private static final int[][] SIDES = { { 0, 1, 3, 2 }, { 4, 5, 7, 6 }, { 0, 1, 5, 4 }, { 2, 3, 7, 6 }, { 0, 2, 6, 4 }, { 1, 3, 7, 5 } };
 
     // ---- the piece of a curve at hand
@@ -616,6 +944,14 @@ final class WirePen {
     private double far(WireCurve curve, double at) {
         var i = curve.piece(at);
         return c(curve.x[i] - eye.x, curve.y[i] - eye.y, curve.z[i] - eye.z);
+    }
+
+    /** Whether something small there can be seen at all. */
+    private boolean seen(WireCurve curve, double at) {
+        var i = curve.piece(at);
+        float x = (float) (curve.x[i] - eye.x), y = (float) (curve.y[i] - eye.y), z = (float) (curve.z[i] - eye.z);
+        // As big as the longest piece of a line with the longest tail.
+        return x * x + y * y + z * z < (GONE + 1) * (GONE + 1) && sight.testSphere(x, y, z, 1.8F);
     }
 
     private double token(WireCurve curve, double at) {
@@ -662,20 +998,12 @@ final class WirePen {
         across();
     }
 
-    private interface Aside {
-        float at(int i);
-    }
-
-    /** Moves the points sideways, not at the two ends. */
-    private void displace(Aside aside) {
-        for (var i = 1; i < n - 1; i++) {
-            var way = aside.at(i) * Math.min(1, Math.min(i, n - 1 - i) / 4F);
-            px[i] += sx[i] * way;
-            py[i] += sy[i] * way;
-            pz[i] += sz[i] * way;
-        }
-
-        across();
+    /** Moves a point sideways, less close to the two ends. */
+    private void displace(int i, float way) {
+        way *= Math.min(1, Math.min(i, n - 1 - i) / 4F);
+        px[i] += sx[i] * way;
+        py[i] += sy[i] * way;
+        pz[i] += sz[i] * way;
     }
 
     /** The same hue with less white in it: light adds up to white soon enough. */
@@ -700,6 +1028,7 @@ final class WirePen {
 
             // Straight at the camera there is none.
             if (length < 1e-6F) {
+                beside = 0;
                 sx[i] = i == 0 ? lx : sx[i - 1];
                 sy[i] = i == 0 ? ly : sy[i - 1];
                 sz[i] = i == 0 ? lz : sz[i - 1];
@@ -714,6 +1043,7 @@ final class WirePen {
                 grow = both < 1e-6F ? 1 : 1 / Math.max(0.5F, (ox * tx + oy * ty + oz * tz) / both);
             }
 
+            beside = Math.min(beside, length / (float) Math.sqrt(tx * tx + ty * ty + tz * tz));
             sx[i] = x / length * grow;
             sy[i] = y / length * grow;
             sz[i] = z / length * grow;
@@ -721,87 +1051,91 @@ final class WirePen {
     }
 
     private static int argb(int color, float alpha) {
-        return FastColor.ARGB32.color((int) (Mth.clamp(alpha, 0, 1) * 255), color & 0xFFFFFF);
+        return WireInk.color((int) (Mth.clamp(alpha, 0, 1) * 255) << 24 | color & 0xFFFFFF);
     }
 
-    private int tone(Layer layer, int color, float alpha) {
-        if (layer != Layer.GLOW)
-            return argb(color, alpha);
-
+    /** Light of that strength. */
+    private int tone(int color, float alpha) {
         alpha = Mth.clamp(alpha, 0, 1) * share;
-        return FastColor.ARGB32.color(255, (int) (FastColor.ARGB32.red(color) * alpha), (int) (FastColor.ARGB32.green(color) * alpha), (int) (FastColor.ARGB32.blue(color) * alpha));
+        return WireInk.color(FastColor.ARGB32.color(255, (int) (FastColor.ARGB32.red(color) * alpha), (int) (FastColor.ARGB32.green(color) * alpha), (int) (FastColor.ARGB32.blue(color) * alpha)));
     }
 
-    /** @param v across the light, 0.5 for its middle. Layers without a texture leave it out by themselves. */
-    private void vertex(BufferBuilder buffer, int i, float aside, int color, float v) {
-        buffer.addVertex(pose, px[i] + sx[i] * aside, py[i] + sy[i] * aside, pz[i] + sz[i] * aside).setUv(0.5F, v).setColor(color);
+    /** @param v across the light, 0.5 for its middle. What has no texture leaves it out */
+    private void vertex(WireInk into, int i, float aside, int color, float v) {
+        into.add(ox + px[i] + sx[i] * aside, oy + py[i] + sy[i] * aside, oz + pz[i] + sz[i] * aside, 0.5F, v, color);
     }
 
-    private void piece(BufferBuilder buffer, int a, int b, float a0, float a1, float b0, float b1, int ca, int cb, boolean soft) {
-        vertex(buffer, a, a0, ca, soft ? 0 : 0.5F);
-        vertex(buffer, a, a1, ca, soft ? 1 : 0.5F);
-        vertex(buffer, b, b1, cb, soft ? 1 : 0.5F);
-        vertex(buffer, b, b0, cb, soft ? 0 : 0.5F);
+    private void piece(WireInk into, int a, int b, float a0, float a1, float b0, float b1, int ca, int cb, float reach) {
+        vertex(into, a, a0, ca, 0.5F - reach / 2);
+        vertex(into, a, a1, ca, 0.5F + reach / 2);
+        vertex(into, b, b1, cb, 0.5F + reach / 2);
+        vertex(into, b, b0, cb, 0.5F - reach / 2);
     }
 
     /** @param tail narrow and faint at its beginning */
-    private void ribbon(Layer layer, float wide, int color, float alpha, boolean tail) {
-        if (alpha <= 0.004F)
-            return;
-
-        var buffer = buffer(layer);
-
-        for (var i = 1; i < n; i++) {
-            float ta = tail ? (i - 1F) / (n - 1) : 1, tb = tail ? (float) i / (n - 1) : 1;
-            float a = half[i - 1] * wide * ta, b = half[i] * wide * tb;
-            piece(buffer, i - 1, i, -a, a, -b, b, tone(layer, color, alpha * fade[i - 1] * ta), tone(layer, color, alpha * fade[i] * tb), false);
-        }
+    private void ribbon(WireInk into, float wide, int color, float alpha, boolean tail) {
+        strip(into, wide, color, alpha, tail, 0);
     }
 
     /** Light around the line: bright in its middle, nothing at its edges. */
-    private void halo(float wide, int color, float alpha) {
-        soft(wide, color, alpha, false);
+    private void soft(WireInk into, float wide, int color, float alpha, boolean tail) {
+        soft(into, wide, color, alpha, tail, alpha);
     }
 
-    /** The same for the tail of a comet. */
-    private void fan(Layer layer, float wide, int color, float alpha) {
-        soft(wide, color, alpha, true);
+    /** @param most how strong it can get */
+    private void soft(WireInk into, float wide, int color, float alpha, boolean tail, float most) {
+        var reach = reach(most * share);
+
+        if (reach > 0)
+            strip(into, wide * reach, color, alpha, tail, reach);
     }
 
-    /** Wide at its beginning, a tip at its end. */
-    private void fan(Layer layer, float wide, int color, float alpha, boolean head) {
-        var buffer = buffer(layer);
-        int last = n - 1, c = argb(color, alpha * fade[last]);
-        vertex(buffer, 0, -half[0] * wide, c, 0.5F);
-        vertex(buffer, 0, half[0] * wide, c, 0.5F);
-        vertex(buffer, last, 0, c, 0.5F);
-        vertex(buffer, last, 0, c, 0.5F);
-    }
-
-    private void soft(float wide, int color, float alpha, boolean tail) {
+    private void strip(WireInk into, float wide, int color, float alpha, boolean tail, float reach) {
         if (alpha <= 0.004F)
             return;
 
-        var buffer = buffer(Layer.GLOW);
+        into.room((n - 1) * 4);
+        var lights = into.stride == WireInk.TEXTURED;
+        var before = tail ? 0 : half[0] * wide;
+        var toneBefore = shade(lights, color, tail ? 0 : alpha * fade[0]);
 
         for (var i = 1; i < n; i++) {
-            float ta = tail ? (i - 1F) / (n - 1) : 1, tb = tail ? (float) i / (n - 1) : 1;
-            float a = half[i - 1] * wide * ta, b = half[i] * wide * tb;
-            piece(buffer, i - 1, i, -a, a, -b, b, tone(Layer.GLOW, color, alpha * fade[i - 1] * ta), tone(Layer.GLOW, color, alpha * fade[i] * tb), true);
+            var part = tail ? (float) i / (n - 1) : 1;
+            var now = half[i] * wide * part;
+            var tone = shade(lights, color, alpha * fade[i] * part);
+            piece(into, i - 1, i, -before, before, -now, now, toneBefore, tone, reach);
+            before = now;
+            toneBefore = tone;
         }
+    }
+
+    private int shade(boolean lights, int color, float alpha) {
+        return lights ? tone(color, alpha) : argb(color, alpha);
+    }
+
+    /** Wide at its beginning, a tip at its end. */
+    private void head(float wide, int color, float alpha) {
+        int last = n - 1, c = argb(color, alpha * fade[last]);
+        over.room(4);
+        vertex(over, 0, -half[0] * wide, c, 0.5F);
+        vertex(over, 0, half[0] * wide, c, 0.5F);
+        vertex(over, last, 0, c, 0.5F);
+        vertex(over, last, 0, c, 0.5F);
     }
 
     // ---- shapes around one point
 
-    private float cx, cy, cz;
+    /** The point as seen from the origin, and how far it is from the camera. */
+    private float cx, cy, cz, away;
 
     /** Goes there. Returns how much is left of a colour at that distance. */
     private float place(WireCurve curve, double at) {
         n = 0;
         point(curve, at);
-        cx = px[0];
-        cy = py[0];
-        cz = pz[0];
+        away = (float) c(px[0], py[0], pz[0]);
+        cx = ox + px[0];
+        cy = oy + py[0];
+        cz = oz + pz[0];
         return fade[0];
     }
 
@@ -812,14 +1146,14 @@ final class WirePen {
     }
 
     /** That far to the right and up from the point, on the screen. */
-    private void corner(BufferBuilder buffer, double right, double up, int color) {
+    private void corner(WireInk into, double right, double up, int color) {
         float r = (float) -right, u = (float) up;
-        buffer.addVertex(pose, cx + lx * r + ux * u, cy + ly * r + uy * u, cz + lz * r + uz * u).setColor(color);
+        into.add(cx + lx * r + ux * u, cy + ly * r + uy * u, cz + lz * r + uz * u, 0, 0, color);
     }
 
-    private void rect(Layer layer, double x0, double y0, double x1, double y1, int color, float alpha) {
-        var buffer = buffer(layer);
+    private void rect(WireInk buffer, double x0, double y0, double x1, double y1, int color, float alpha) {
         var c = argb(color, alpha);
+        buffer.room(4);
         corner(buffer, x0, y0, c);
         corner(buffer, x1, y0, c);
         corner(buffer, x1, y1, c);
@@ -827,41 +1161,58 @@ final class WirePen {
     }
 
     private static final float[] COS = new float[13], SIN = new float[13];
+    /** A circle of twelve corners, one of eight, one of six, and the same turned to the camera of this frame. */
+    private static final float[][] ROUND = new float[26][2];
+    private static final float[] RX = new float[26], RY = new float[26], RZ = new float[26];
 
     static {
         for (var i = 0; i < 13; i++) {
             COS[i] = (float) Math.cos(i * Math.PI / 6);
             SIN[i] = (float) Math.sin(i * Math.PI / 6);
         }
+
+        for (var i = 0; i < 26; i++) {
+            var angle = i < 12 ? i * Math.PI / 6 : i < 20 ? (i - 12) * Math.PI / 4 : (i - 20) * Math.PI / 3;
+            ROUND[i] = new float[] { (float) Math.cos(angle), (float) Math.sin(angle) };
+        }
     }
 
-    private void disc(Layer layer, double size, int color, float alpha) {
-        var buffer = buffer(layer);
+    /** With as many corners as can be seen at its size on the screen. */
+    private void disc(WireInk into, double size, int color, float alpha) {
         var c = argb(color, alpha);
+        var s = (float) size;
+        var seen = s * pixels / Math.max(away, 0.1F);
+        int first = seen > 7 ? 0 : seen > 2.5F ? 12 : 20, corners = first == 0 ? 12 : first == 12 ? 8 : 6;
+        into.room(corners * 2 - 4);
 
-        for (var i = 0; i < 12; i += 2) {
-            corner(buffer, 0, 0, c);
-
-            for (var k = i; k <= i + 2; k++)
-                corner(buffer, COS[k] * size, SIN[k] * size, c);
-        }
+        for (var i = 1; i < corners - 1; i += 2)
+            for (var k = 0; k < 4; k++) {
+                var at = first + (k == 0 ? 0 : i + k - 1) % corners;
+                into.add(cx + RX[at] * s, cy + RY[at] * s, cz + RZ[at] * s, 0, 0, c);
+            }
     }
 
     /** A soft light. */
     private void glare(double size, int color, float alpha) {
-        var buffer = buffer(Layer.GLOW);
-        var c = tone(Layer.GLOW, color, alpha);
+        var reach = reach(alpha * share);
+
+        if (reach <= 0)
+            return;
+
+        var c = tone(color, alpha);
+        light.room(4);
 
         for (var i = 0; i < 4; i++) {
-            int u = i == 1 || i == 2 ? 1 : 0, v = i / 2;
+            float u = i == 1 || i == 2 ? 0.5F + reach / 2 : 0.5F - reach / 2, v = i / 2 == 1 ? 0.5F + reach / 2 : 0.5F - reach / 2;
             float x = (float) ((1 - u * 2) * size), y = (float) ((v * 2 - 1) * size);
-            buffer.addVertex(pose, cx + lx * x + ux * y, cy + ly * x + uy * y, cz + lz * x + uz * y).setUv(u, v).setColor(c);
+            light.add(cx + lx * x + ux * y, cy + ly * x + uy * y, cz + lz * x + uz * y, u, v, c);
         }
     }
 
     private void arc(double outer, double inner, double from, double to, int color, float alpha) {
-        var buffer = buffer(Layer.OVER);
+        var buffer = over;
         var c = argb(color, alpha);
+        buffer.room(4);
         corner(buffer, Math.cos(from) * inner, Math.sin(from) * inner, c);
         corner(buffer, Math.cos(from) * outer, Math.sin(from) * outer, c);
         corner(buffer, Math.cos(to) * outer, Math.sin(to) * outer, c);
@@ -870,16 +1221,19 @@ final class WirePen {
 
     /** Lies on the side of a block. */
     private void ring(Vec3 out, double radius, double thick, int color, float alpha) {
-        var buffer = buffer(Layer.GLOW);
-        var c = tone(Layer.GLOW, color, alpha);
+        var c = tone(color, alpha);
+        // Six corners do where it is only a few pixels wide.
+        var step = radius * pixels / Math.max(away, 0.1F) > 9 ? 1 : 2;
         // A block's side always lies along two axes.
         float ax = out.x != 0 ? 0 : 1, ay = out.x != 0 ? 1 : 0, by = out.z != 0 ? 1 : 0, bz = out.z != 0 ? 0 : 1;
 
-        for (var i = 0; i < 12; i++)
+        light.room(48);
+
+        for (var i = 0; i < 12; i += step)
             for (var corner = 0; corner < 4; corner++) {
-                var k = corner == 0 || corner == 1 ? i : i + 1;
+                var k = corner == 0 || corner == 1 ? i : i + step;
                 var r = (float) (corner == 0 || corner == 3 ? radius - thick : radius + thick);
-                buffer.addVertex(pose, cx + ax * COS[k] * r, cy + (ay * COS[k] + by * SIN[k]) * r, cz + bz * SIN[k] * r).setUv(0.5F, 0.5F).setColor(c);
+                light.add(cx + ax * COS[k] * r, cy + (ay * COS[k] + by * SIN[k]) * r, cz + bz * SIN[k] * r, 0.5F, 0.5F, c);
             }
     }
 
@@ -900,13 +1254,15 @@ final class WirePen {
 
     /** Grown outwards by the same everywhere rather than scaled, or the thin arms of a cross would keep a thin edge. */
     private void shape(Kind kind, double size, double grow, int color, float alpha) {
-        var buffer = buffer(Layer.OVER);
+        var buffer = over;
         var c = argb(color, alpha);
         var more = (float) Math.max(0, grow - 1);
         size *= Math.min(1, grow);
 
         for (var part : SHAPES[kind.ordinal()]) {
             float mx = (part[0] + part[2] + part[4] + part[6]) / 4, my = (part[1] + part[3] + part[5] + part[7]) / 4;
+
+            buffer.room(4);
 
             for (var i = 0; i < 8; i += 2)
                 corner(buffer, (part[i] + Math.signum(part[i] - mx) * more * 0.8F) * size, (part[i + 1] + Math.signum(part[i + 1] - my) * more * 0.8F) * size, c);

@@ -2,6 +2,8 @@ package dev.watdafawx.foxstweaks.client.wires;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -12,6 +14,7 @@ import org.joml.Vector3f;
 import com.mojang.blaze3d.vertex.PoseStack;
 
 import dev.watdafawx.foxstweaks.wires.Kind;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.texture.TextureAtlas;
@@ -39,27 +42,38 @@ final class WireCargo {
     }
 
     private static final Map<Object, Picture> known = new IdentityHashMap<>();
+    /** What each entry of a filter stands for, so that no text is read in every frame. A tag shows its members in turn. */
+    private static final Map<Kind, Map<String, Shown>> entries = new EnumMap<>(Kind.class);
     /** Another one after resources were loaded anew: then the pictures are out of date. */
     private static @Nullable BakedModel era;
+
+    private record Shown(@Nullable Picture picture, long until) {
+    }
 
     /** @param entry an id or a tag, as in a filter. Null when it has no picture */
     static @Nullable Picture of(Kind kind, String entry) {
         if (entry.isEmpty() || !kind.filterable())
             return null;
 
-        var type = WireLook.entryType(kind, entry);
-
-        if (type == null)
-            return null;
-
         var now = Minecraft.getInstance().getModelManager().getMissingModel();
 
         if (now != era) {
             known.clear();
+            entries.clear();
             era = now;
         }
 
-        return known.computeIfAbsent(type, t -> kind == Kind.CHEMICAL ? ChemicalIcon.picture(t) : t instanceof Fluid fluid ? fluid(fluid) : item((Item) t));
+        var all = entries.computeIfAbsent(kind, k -> new HashMap<>());
+        var shown = all.get(entry);
+
+        if (shown == null || shown.until < Util.getMillis()) {
+            var type = WireLook.entryType(kind, entry);
+            var picture = type == null ? null : known.computeIfAbsent(type, t -> kind == Kind.CHEMICAL ? ChemicalIcon.picture(t) : t instanceof Fluid fluid ? fluid(fluid) : item((Item) t));
+            shown = new Shown(picture, entry.startsWith("#") ? (Util.getMillis() / 1000 + 1) * 1000 - 1 : Long.MAX_VALUE);
+            all.put(entry, shown);
+        }
+
+        return shown.picture;
     }
 
     private static Picture fluid(Fluid fluid) {

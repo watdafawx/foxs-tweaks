@@ -187,6 +187,7 @@ final class WireLinesCost {
     static void record() {
         recording = new Recording();
         recording.enable("jdk.ExecutionSample").withPeriod(Duration.ofMillis(1));
+        recording.enable("jdk.ObjectAllocationSample").with("throttle", "2000/s");
         recording.start();
     }
 
@@ -198,9 +199,21 @@ final class WireLinesCost {
         recording.close();
         var ours = new HashMap<String, Integer>();
         var inner = new HashMap<String, Integer>();
-        int all = 0, found = 0;
+        var garbage = new HashMap<String, Integer>();
+        int all = 0, found = 0, made = 0;
 
         for (var event : RecordingFile.readAllEvents(file)) {
+            if (event.getEventType().getName().equals("jdk.ObjectAllocationSample") && event.getThread() != null && "Render thread".equals(event.getThread().getJavaName()) && event.getStackTrace() != null) {
+                var frames = event.getStackTrace().getFrames();
+                var own = frames.stream().filter(f -> f.getMethod().getType().getName().contains(".client.wires.Wire")).findFirst();
+
+                if (own.isPresent()) {
+                    var size = (int) (event.getLong("weight") / 64);
+                    made += size;
+                    garbage.merge(name(own.get()) + ">" + name(frames.getFirst()), size, Integer::sum);
+                }
+            }
+
             if (!event.getEventType().getName().equals("jdk.ExecutionSample") || !rendering(event) || event.getStackTrace() == null)
                 continue;
 
@@ -221,6 +234,7 @@ final class WireLinesCost {
         lines.add("INFO profile of %s: %d of %d samples of the render thread are in the lines".formatted(title, found, all));
         lines.add("INFO   ours:  " + top(ours, found));
         lines.add("INFO   inner: " + top(inner, found));
+        lines.add("INFO   garbage: " + top(garbage, made));
         return lines;
     }
 

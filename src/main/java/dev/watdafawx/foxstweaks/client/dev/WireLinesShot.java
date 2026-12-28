@@ -2,6 +2,7 @@ package dev.watdafawx.foxstweaks.client.dev;
 
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -506,7 +507,7 @@ public final class WireLinesShot {
 
     /** What they cost, from few to very many, while the camera moves as a player's does. */
     private static void costs() {
-        for (var links : new int[] { 40, 160, 500, 1000 }) {
+        for (var links : Arrays.stream(System.getProperty("foxstweaks.wireLinks", "40,160,500,1000").split(",")).mapToInt(Integer::parseInt).toArray()) {
             step(30, mc -> {
                 WireLinesCost.install();
                 blocksLater(links);

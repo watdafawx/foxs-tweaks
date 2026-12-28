@@ -21,6 +21,7 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.HopperBlock;
@@ -385,7 +386,9 @@ final class WireSignalsCheck {
             level.setChunkForced(FAR, FAR, true);
             level.getChunk(FAR, FAR);
         });
-        await("the lamp goes off once it is loaded again", 200, () -> level.hasChunk(FAR, FAR) && !lit(there));
+        // Until then the game lets no lamp there go off, whoever tells it to. It takes a while when a player has just left and hundreds of chunks go.
+        await("(the entities of its chunk load)", 6000, () -> level.hasChunk(FAR, FAR) && level.areEntitiesLoaded(ChunkPos.asLong(FAR, FAR)));
+        await("the lamp goes off once it is loaded again", 200, () -> !lit(there));
         step(1, () -> level.setChunkForced(FAR, FAR, false));
     }
 
