@@ -365,6 +365,10 @@ public final class ClientConfig {
             .comment("Icons in a row of the inventory panel. 0: as many as fit. Dragging the panel's corner sets this.")
             .defineInRange("effectsPanelColumns", 0, 0, 16);
 
+    public static final ModConfigSpec.IntValue EFFECTS_PANEL_EXTRA = BUILDER
+            .comment("Extra pixels beyond the last whole icon column. Ignored for automatic width.")
+            .defineInRange("effectsPanelExtra", 0, 0, 21);
+
     public static final ModConfigSpec.IntValue EFFECTS_PANEL_HEIGHT = BUILDER
             .comment("Greatest height of the inventory panel, in GUI pixels; it scrolls beyond that. 0: no limit.")
             .defineInRange("effectsPanelHeight", 0, 0, 2000);

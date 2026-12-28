@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Resize the Effects panel one pixel at a time. Above or below the inventory, it snaps to the inventory’s width and left edge.
+
 ## 1.178.2
 
 - Item Magnet and Magnetar: no more coloured line under the buttons, so they keep their bevel.

@@ -373,11 +373,11 @@ public final class EffectsCheck {
             RealInput.press(at.x() + at.w() - 2, at.y() + at.h() - 2);
         });
         add(1, () -> RealInput.drag(before.getX() + 40, before.getY() + before.getHeight()));
-        add(1, () -> RealInput.drag(before.getX() + 3 * 22 + 8, before.getY() + 130));
-        add(2, () -> RealInput.release(before.getX() + 3 * 22 + 8, before.getY() + 130));
+        add(1, () -> RealInput.drag(before.getX() + 79, before.getY() + 130));
+        add(2, () -> RealInput.release(before.getX() + 79, before.getY() + 130));
         add(8, () -> {
             var at = layout();
-            check("the corner resizes and the icons wrap", ClientConfig.EFFECTS_PANEL_COLUMNS.get() == 3 && at.w() == 76
+            check("the corner resizes and the icons wrap", ClientConfig.EFFECTS_PANEL_COLUMNS.get() == 3 && at.w() == 81
                     && at.cells().get(0).y() != at.cells().get(3).y(), "columns " + ClientConfig.EFFECTS_PANEL_COLUMNS.get() + " w " + at.w());
             check("the top left corner stays while resizing", at.x() == before.getX() && at.y() == before.getY(), at.x() + "," + at.y() + " / " + rect(before));
             RealInput.move(4, 4);
@@ -387,7 +387,7 @@ public final class EffectsCheck {
             Minecraft.getInstance().screen.onClose();
         });
         add(5, () -> {
-            check("place and size are in the config file", file().contains("effectsPanelColumns = 3")
+            check("place and size are in the config file", file().contains("effectsPanelColumns = 3") && file().contains("effectsPanelExtra = 5")
                     && !file().contains("effectsPanelAnchorX = \"AUTO\""), "");
             Minecraft.getInstance().setScreen(new InventoryScreen(Minecraft.getInstance().player));
         });
@@ -399,6 +399,51 @@ public final class EffectsCheck {
         add(10, () -> {
             panel("moved panel at GUI scale 2", false);
             shot("inventory-moved-scale2");
+            var at = layout();
+            RealInput.press(at.x() + at.w() - 2, at.y() + at.h() - 2);
+        });
+        // MouseHandler discards the first move after a GUI scale change.
+        add(1, () -> RealInput.drag(layout().x() + 120, layout().y() + 80));
+        add(2, () -> RealInput.drag(layout().x() + 171, layout().y() + 64));
+        add(2, () -> {
+            var at = layout();
+            RealInput.release(at.x() + at.w() - 2, at.y() + at.h() - 2);
+            check("pixel width and height", at.w() == 173 && at.h() == 66, at.w() + "x" + at.h());
+            RealInput.press(at.x() + 8, at.y() + 8);
+        });
+        add(2, () -> {
+            var screen = (InventoryScreen) Minecraft.getInstance().screen;
+            RealInput.drag(screen.getGuiLeft() + 10, screen.getGuiTop() - layout().h() + 6);
+        });
+        add(2, () -> RealInput.release(layout().x() + 8, layout().y() + 8));
+        add(10, () -> {
+            var screen = (InventoryScreen) Minecraft.getInstance().screen;
+            var at = layout();
+            check("panel fits above the inventory", at.x() == screen.getGuiLeft() && at.w() == screen.getXSize()
+                    && at.y() + at.h() <= screen.getGuiTop(), at.x() + "," + at.y() + " width " + at.w());
+            shot("inventory-above");
+        });
+        add(2, () -> RealInput.press(layout().x() + 8, layout().y() + 8));
+        add(2, () -> {
+            var screen = (InventoryScreen) Minecraft.getInstance().screen;
+            RealInput.drag(screen.getGuiLeft() + 8, screen.getGuiTop() + screen.getYSize() + 10);
+        });
+        add(2, () -> RealInput.release(layout().x() + 8, layout().y() + 8));
+        add(2, () -> {
+            var at = layout();
+            RealInput.press(at.x() + at.w() - 2, at.y() + at.h() - 2);
+        });
+        add(1, () -> RealInput.drag(layout().x() + 155, layout().y() + 64));
+        add(2, () -> RealInput.drag(layout().x() + 177, layout().y() + 64));
+        add(2, () -> RealInput.release(layout().x() + 177, layout().y() + 64));
+        add(8, () -> {
+            var screen = (InventoryScreen) Minecraft.getInstance().screen;
+            var at = layout();
+            check("corner snaps below the inventory", at.x() == screen.getGuiLeft() && at.w() == screen.getXSize()
+                    && at.y() >= screen.getGuiTop() + screen.getYSize(), at.x() + "," + at.y() + " width " + at.w());
+            shot("inventory-below");
+        });
+        add(3, () -> {
             var at = layout();
             RealInput.rightClick(at.x() + 8, at.y() + 6);
             RealInput.move(4, 4);
@@ -841,6 +886,7 @@ public final class EffectsCheck {
         ClientConfig.EFFECTS_PANEL_X.set(0);
         ClientConfig.EFFECTS_PANEL_Y.set(0);
         ClientConfig.EFFECTS_PANEL_COLUMNS.set(0);
+        ClientConfig.EFFECTS_PANEL_EXTRA.set(0);
         ClientConfig.EFFECTS_PANEL_HEIGHT.set(0);
         ClientConfig.EFFECTS_PINNED.set(List.of());
         ClientConfig.EFFECTS_HIDDEN.set(List.of());
