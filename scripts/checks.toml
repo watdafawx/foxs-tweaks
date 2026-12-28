@@ -54,8 +54,8 @@ files = ["magnet/**", "mixin/OtherMagnetsMixin.java", "dev/MagnetWorld.java", "d
 [magnetCheck.lines]
 "FoxsTweaks.java" = "[mM]agnet"
 [magnetRulesCheck]
-# MagnetShow is a demo and no check: this is the cheapest run that at least compiles it.
-files = ["magnet/FilterList.java", "magnet/MagnetFilter.java", "magnet/Rule.java", "magnet/OldFilters.java", "magnet/Outputs.java", "magnet/MagnetSettings.java", "magnet/MagnetHandler.java", "magnet/MagnetNetwork.java", "magnet/MagnetAe2.java", "magnet/CollectorXp.java", "magnet/LevelPoints.java", "magnet/ItemCollectorBlockEntity.java", "dev/MagnetWorld.java", "dev/ServerSteps.java", "client/dev/MagnetShow.java"]
+# MagnetShow (a demo) and LiveReload (tools/live.ps1) are no checks: this is the cheapest run that at least compiles them.
+files = ["magnet/FilterList.java", "magnet/MagnetFilter.java", "magnet/Rule.java", "magnet/OldFilters.java", "magnet/Outputs.java", "magnet/MagnetSettings.java", "magnet/MagnetHandler.java", "magnet/MagnetNetwork.java", "magnet/MagnetAe2.java", "magnet/CollectorXp.java", "magnet/LevelPoints.java", "magnet/ItemCollectorBlockEntity.java", "dev/MagnetWorld.java", "dev/ServerSteps.java", "client/dev/MagnetShow.java", "client/dev/LiveReload.java"]
 [terraformCheck]
 files = ["terraform/**", "client/terraform/**", "mixin/TerraformUndoKeyMixin.java"]
 [shrinkCheck]

@@ -1,6 +1,6 @@
 # Item Magnet
 
-Scope: `magnet/*`, `client/Magnet{Window,Client,Screen,Hud,HudScreen}`, `client/{MagnetarScreen,OutputsPanel,AreaEditor,Stepper,TextButton,FilterPanel,ItemButton,ZoneAdjuster}`, `client/MagnetBlockerPicker`, `client/dev/Magnet{Check,RulesCheck,Show}`. Split out of [AGENTS.md](../../AGENTS.md), which holds the
+Scope: `magnet/*`, `client/Magnet{Window,Client,Screen,Hud,HudScreen}`, `client/{MagnetarScreen,OutputsPanel,AreaEditor,Stepper,TextButton,FilterPanel,ItemButton,ZoneAdjuster}`, `client/MagnetBlockerPicker`, `dev/Magnet{World,Check,RulesCheck}`, `client/dev/{MagnetUi,MagnetUiCheck,MagnetarUiCheck,MagnetShow}`. Split out of [AGENTS.md](../../AGENTS.md), which holds the
 rules every change follows. Read that first.
 
 - **Item** `foxstweaks:item_magnet`, Curios `charm` slot (`data/curios/tags/item/charm.json`,
@@ -56,7 +56,7 @@ rules every change follows. Read that first.
   Our magnet and collector treat only a tag without our mark as foreign (`MagnetHold.foreign`).
   Server config `magnetBlockerStopsOtherMods`.
 - **Tooltips:** a button's explanation is its label's lang key plus `.tip` (`client/Tips`; `MagnetarScreen#text`
-  picks the wording). `MagnetCheck` lists buttons without one in its report.
+  picks the wording). `MagnetUi` lists buttons without one in its report.
 - **Magnetar** (block `foxstweaks:item_collector`, classes `ItemCollector*`) blocks magnets, collects, or both: the area record's
   `magnets` / `collects`. New ones do both; areas saved before the modes only collect. The area is a `MagnetBlocker` record in the
   block entity; while it blocks, `zone()` keeps a copy in `MagnetZones`, so blocking works with its chunk unloaded. The field is `size`
@@ -85,14 +85,16 @@ rules every change follows. Read that first.
   the player do not count). Position is a `MagnetHudSpot` plus offsets; a drag re-hangs it from the nearest spot.
   `gui/magnet_hud.png` is frame 0 of the item art without its spark.
 - **Art:** `textures/item/magnet{,_off}.png`; the off model is picked by the `foxstweaks:off` item property.
-- **Check:** `build.bat runMagnetCheck` on rig (game dir `run-magnet/`: curios, ae2, guideme, iris + sodium; for the  booster card steps `aeinfinitybooster`; for the XP steps
-  sophisticatedcore and pneumaticcraft; for the other-magnet
-  steps also Simple Magnets + supermartijn642 core/config lib, Draconic Evolution + BrandonsCore + CodeChickenLib, Artifacts). Writes
-  `foxstweaks-magnet-check.txt`. `resourcepacks/AE2-darkmode-1.4.zip` for the dark shots. Four runs, side by side:
-  `runMagnetUiCheck` (the magnet's window and panels, filters by mouse, zones, tooltips, the HUD editor), `runMagnetarUiCheck` (the Magnetar's window,
-  Outputs, levels, area), `runMagnetRulesCheck` (which filter decides, Others, No room, old settings, what a click on a face does, levels, the
-  experience tank) and `runMagnetCheck` (everything else the magnet does). An access point only connects on its back,
+- **Check:** four, picked by checks.py. Without a window on FOX ([headless-checks.md](headless-checks.md), `run-magnet-server/`, mods copied from
+  `run-magnet/mods`): `magnetCheck` (what magnet and Magnetar do, zones, AE2, XP, the HUD's state) and `magnetRulesCheck` (which filter decides,
+  Others, No room, old settings, what a click on a face does, levels, the tank). On rig (`run-magnet/`): `magnetUiCheck` (the magnet's window and
+  panels, filters by mouse, zones, tooltips, the HUD editor) and `magnetarUiCheck` (the Magnetar's window, Outputs, levels, area).
+  Reports: `foxstweaks-magnet{,-rules,-ui,ar-ui}-check.txt`. Shared: `dev/MagnetWorld` (world, network, filters), `client/dev/MagnetUi` (screens).
+  `run-magnet/mods`: curios, ae2, guideme, iris + sodium; for the booster card steps `aeinfinitybooster`; for the XP steps sophisticatedcore and
+  pneumaticcraft; for the other-magnet steps Simple Magnets + supermartijn642 core/config lib, Draconic Evolution + BrandonsCore +
+  CodeChickenLib, Artifacts. `resourcepacks/AE2-darkmode-1.4.zip` for the dark shots. An access point only connects on its back,
   so the test network is a shell around it. The pictures named `show-*` are both screens as someone would have set them up.
+- **Changing the look:** `tools/live.ps1` swaps changed screen code into an open client, see [live-reload.md](live-reload.md).
 - **Demo:** `runMagnetFilterShow` plays the filters through (`MagnetShow`); `tools/magnet-gif.py` makes a GIF with captions and a mouse of its pictures.
 
 **Magnetar output:** a TAKE filter may carry a side (a neighbour of the Magnetar), `rest` too; none = the block it is mounted on; `Dest.AUTO` (only
@@ -165,13 +167,13 @@ one closes the other (`toggleSide`, `opening`). The window moves over as far as 
   over an entry sets it, or over a slot with one entry (`scrolled`): 1, Shift 16, Ctrl 64, to the next multiple (`Stepper#counted`, shared with the
   menu's - and +). Shift may arrive as a sideways wheel, so go through `Stepper#wheel`. Checks hold no keys: `FilterPanel.devHold`.
 - **Popover** widgets do not rebuild the screen, so buttons behind it must read `area.settings` when pressed, not a copy from `init`.
-  `init()` calls `POPOVERS.forget(this)`; the panels get no mouse position while one is open. `MagnetCheck#popoverFits` checks them.
+  `init()` calls `POPOVERS.forget(this)`; the panels get no mouse position while one is open. `MagnetUi#popoverFits` checks them.
 - **Not usable** buttons are drawn under a veil by `ItemButton`; vanilla's own disabled look did not show on the light theme.
-- **Text** drawn by hand goes through `drawClippedText`, labels must fit their button and lines their place (`FilterPanel#words`): `MagnetCheck#fits` fails on
+- **Text** drawn by hand goes through `drawClippedText`, labels must fit their button and lines their place (`FilterPanel#words`): `MagnetUi#fits` fails on
   a cut label, a missing tooltip, an overlap or anything outside its panel, in light, AE2 darkmode, GUI scale 4 and 320x240.
 
 ## JEI and EMI
 
 `MagnetScreen` and `MagnetarScreen` are plain screens, which both viewers skip unless registered: they implement
 `client/GhostFilters`, and `client/compat/TagBusJeiPlugin` / `TagBusEmiPlugin` show the list beside them and drop items on the
-grid of the open filter, or on a slot of the row. The drag and typing steps in `MagnetCheck` run only with a JEI or EMI jar in `run-magnet/mods` (never both).
+grid of the open filter, or on a slot of the row. The drag and typing steps (`MagnetUi#viewerDrag`) run only with a JEI or EMI jar in `run-magnet/mods` (never both).

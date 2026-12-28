@@ -63,7 +63,7 @@ import net.neoforged.neoforge.common.NeoForge;
  */
 public final class MagnetUi {
     private static final Logger LOG = LogUtils.getLogger();
-    /** The part of this window's run: magnet, magnetar or show (build.gradle). */
+    /** The part of this window's run: magnet, magnetar, show or live-* (build.gradle). */
     private static final String PART = System.getProperty("foxstweaks.magnetUi", "");
 
     private record Step(int ticks, Consumer<Minecraft> action) {
@@ -89,6 +89,12 @@ public final class MagnetUi {
     public static void install() {
         onServer(1, MagnetWorld::begin);
 
+        if (PART.startsWith("live-")) {
+            live(PART.equals("live-magnetar"));
+            NeoForge.EVENT_BUS.addListener(MagnetUi::onTick);
+            return;
+        }
+
         if (PART.equals("show")) {
             MagnetShow.steps();
         } else {
@@ -102,6 +108,29 @@ public final class MagnetUi {
 
         step(10, MagnetUi::finish);
         NeoForge.EVENT_BUS.addListener(MagnetUi::onTick);
+    }
+
+    /** For tools/live.ps1: one of the two screens with something in it, and there it stays. */
+    private static void live(boolean magnetar) {
+        onServer(20, MagnetUi::furnish);
+        onServer(5, p -> {
+            var filters = List.of(of(Action.VOID, 64, "#c:cobblestones"), of(Action.TAKE, 32, "minecraft:torch", "minecraft:diamond"), of(Action.AE2, 0, "@ae2").paused(true));
+            set(p, s -> s.withFilters(FilterList.MAGNET.withFilters(filters)));
+            collector(p).setFilters(FilterList.MAGNETAR.withFilters(filters));
+            if (magnetar)
+                p.teleportTo(p.serverLevel(), bin.getX() + 0.5, bin.getY() + 1, bin.getZ() + 4.5, 180, 25);
+        });
+        Consumer<ServerPlayer> open = p -> {
+            if (magnetar)
+                MagnetNetwork.openMagnetBlocker(p, bin.above());
+            else
+                MagnetNetwork.sendState(p, true, false);
+        };
+        onServer(20, open);
+        step(20, mc -> LiveReload.install(() -> {
+            var server = mc.getSingleplayerServer();
+            server.execute(() -> open.accept(server.getPlayerList().getPlayers().getFirst()));
+        }));
     }
 
     /** Things to carry, a chest with a Magnetar on it, and zones. */
@@ -577,7 +606,7 @@ public final class MagnetUi {
     }
 
     static void finish(Minecraft mc) {
-        REPORT.write(mc.gameDirectory.toPath().resolve("foxstweaks-magnet-ui-" + PART + ".txt"));
+        REPORT.write(mc.gameDirectory.toPath().resolve("foxstweaks-" + PART + "-ui-check.txt"));
         mc.stop();
     }
 

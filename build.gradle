@@ -173,7 +173,7 @@ neoForge {
             programArgument '--nogui'
         }
         // Their screens, on rig (client/dev/MagnetUiCheck, MagnetarUiCheck): they can run side by side. curios, ae2, guideme, iris and
-        // sodium in run-magnet/mods. Each writes run-magnet/foxstweaks-magnet-ui-<magnet|magnetar>.txt.
+        // sodium in run-magnet/mods. Each writes run-magnet/foxstweaks-<magnet|magnetar>-ui-check.txt.
         magnetUiCheck {
             client()
             gameDirectory = file('run-magnet')
@@ -189,6 +189,13 @@ neoForge {
             client()
             gameDirectory = file('run-magnet')
             systemProperty 'foxstweaks.magnetUi', 'show'
+        }
+        // No check: stays open on a screen while tools/live.ps1 swaps changed code into it (docs/agents/live-reload.md).
+        magnetLive {
+            client()
+            gameDirectory = file('run-magnet')
+            systemProperty 'foxstweaks.magnetUi', "live-${findProperty('screen') ?: 'magnet'}"
+            jvmArguments.addAll('-XX:+AllowEnhancedClassRedefinition', '-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=127.0.0.1:5005')
         }
 
         // Dev-only check of the Effects ring, cards and inventory panel (client/dev/EffectsCheck). The same check in four
@@ -1239,6 +1246,18 @@ jar {
     tasks.matching { it.name == name }.configureEach {
         doFirst { delete "${dir}/accelworld" }
     }
+}
+
+// tools/live.ps1: only the JetBrains Runtime can swap in classes with new methods and lambdas.
+tasks.matching { it.name == 'runMagnetLive' }.configureEach {
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(21)
+        vendor = JvmVendorSpec.matching('JetBrains')
+    }
+}
+tasks.register('liveClasspath') {
+    dependsOn 'classes'
+    doLast { file('build/live').mkdirs(); file('build/live/classpath.txt').text = sourceSets.main.compileClasspath.asPath }
 }
 
 // Headless checks that share a client's mods (docs/agents/headless-checks.md): the server's folder gets that client's mods without those

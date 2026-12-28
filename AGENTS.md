@@ -39,7 +39,7 @@ keep feature detail out of this file.
 | Data Workbench: plug-in tabs (Loot, Trades, Tooltips) | `datawb/feature/`, `client/datawb/` | [workbench-loot.md](docs/agents/workbench-loot.md), [workbench-trades.md](docs/agents/workbench-trades.md), [workbench-tooltips.md](docs/agents/workbench-tooltips.md) |
 | Data Workbench: visual recipe editor, removal rules | `client/datawb/{Recipe*,ItemPicker*,Studio*}`, `datawb/Recipe{Slots,Rules}`, `client/compat/RecipeStudioJei` | [workbench-recipes.md](docs/agents/workbench-recipes.md) |
 | Variant Crafter (AE2 machine: block variants as autocrafting patterns), no doc yet | `ae2variant/` | read the class comments |
-| Item Magnet (charm slot; filters, AE2, void, no-go zones, Magnetar block) | `magnet/`, `client/Magnet*`, `client/{FilterPanel,OutputsPanel,ItemButton,TextButton,AreaEditor,ZoneAdjuster,Stepper}`, `client/dev/Magnet*`, `tools/magnet-gif.py`, `tools/filter-icons/` | [magnet.md](docs/agents/magnet.md) |
+| Item Magnet (charm slot; filters, AE2, void, no-go zones, Magnetar block) | `magnet/`, `client/Magnet*`, `client/{FilterPanel,OutputsPanel,ItemButton,TextButton,AreaEditor,ZoneAdjuster,Stepper}`, `dev/Magnet*`, `client/dev/Magnet*`, `tools/magnet-gif.py`, `tools/filter-icons/` | [magnet.md](docs/agents/magnet.md) |
 | Attribute Dial | `attribute/`, `client/AttributeDial*` | [attribute-dial.md](docs/agents/attribute-dial.md) |
 | Tick Monitor (Overview, Entities, Block Entities, Chunks, Locate/Tp highlight, Kill) | `entitymon/`, `mixin/ServerLevelEntityTime*`, `mixin/LevelBlockEntityTime*`, `client/EntityMonitor*`, `client/TickMonitorHighlight`, `client/dev/TickMonitorCheck` | [entity-monitor.md](docs/agents/entity-monitor.md) |
 | Large Toolbox (copy of Create's Toolbox: 16 compartments, circle/rows views, lid animation, hotbar equip wheel) | `toolbox/`, `client/toolbox/`, `client/dev/LargeToolboxCheck` | [large-toolbox.md](docs/agents/large-toolbox.md) |
@@ -51,6 +51,8 @@ keep feature detail out of this file.
 | Enchanting Infuser x Apothic Enchanting (infusion mode, stat sliders, JEI/EMI fill), Mekanism tools enchantable | `infuser/`, `compat/InfuserApoth*`, `client/infuser/`, `client/compat/Infuser*`, `mixin/Infuser*`, `mixin/MekanismEnchantable*`, `client/dev/InfuserCheck*` | [infuser-apothic.md](docs/agents/infuser-apothic.md) |
 | Bookshelf of the Raven (one adjustable Apothic bookshelf with its effects) | `raven/`, `client/raven/`, `client/dev/RavenShelf*`, `tools/raven-shelf/` | [raven-shelf.md](docs/agents/raven-shelf.md) |
 | Effects (status effects as a ring and countdowns, on the HUD and beside inventories) | `client/effects/`, `client/FoxConfigSection`, `client/compat/Effects*`, `client/compat/FtbMinimapArea`, `client/dev/EffectsCheck*` | [effects.md](docs/agents/effects.md) |
+| Checks without a window (server behaviour on FOX), how to move one | `dev/{ServerSteps,ScriptedPlayer,CheckReport}`, `headlessChecks` in `build.gradle` | [headless-checks.md](docs/agents/headless-checks.md) |
+| Live reload: changed screen code swapped into an open client | `tools/live*`, `client/dev/LiveReload` | [live-reload.md](docs/agents/live-reload.md) |
 
 Features not in the table (overworld copy, IPN sidebar, settings screen, stale mixin guard, Bedrock Ores fix) are
 fully described in this file.
@@ -364,7 +366,8 @@ runs, other machines or subagents. Whoever edits it runs
   check overwrite each other's report.
 - New in-game checks copy the pattern in `.claude/skills/neoforge-ingame-selftest/SKILL.md` (dev-only
   class behind a system property, own `run-*/` dir, PASS/FAIL text report, screenshots, quits at the
-  end) and get their own run config + section here.
+  end) and get their own run config + section here. **What the server does is checked without a window**, only screens and
+  drawing need a client: [headless-checks.md](docs/agents/headless-checks.md).
 - A `run*` task ends with an error when a `foxstweaks-*.txt` report written during it holds a FAIL line (`build.gradle`); use
   `--continue` to run several checks in one go.
 - In-game GUI checks assert that our widgets are on screen and overlap neither each other nor the host window
