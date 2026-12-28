@@ -167,9 +167,10 @@ public final class WireView {
         for (var player : List.copyOf(event.getServer().getPlayerList().getPlayers()))
             if (holdsTool(player))
                 update(player);
-            else if (seen.containsKey(player.getUUID())) {
+            else if (WireHand.hasHeld(player.getUUID())
+                    && player.getInventory().items.stream().noneMatch(stack -> stack.is(WireNodes.WIRE_TOOL_ITEM.get()))) {
                 WireHand.stop(player.getUUID());
-                hand(player, seen.get(player.getUUID()), null);
+                hand(player, seen.computeIfAbsent(player.getUUID(), id -> new Seen()), null);
             }
     }
 

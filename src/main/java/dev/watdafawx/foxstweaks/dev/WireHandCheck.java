@@ -45,6 +45,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
@@ -598,6 +599,17 @@ final class WireHandCheck {
             var hands = anna.take(WireView.Hand.class);
             var hand = hands.isEmpty() ? null : hands.getLast();
             check("the client is told, for its banner", hand != null && hand.held().filter(h -> h.pos().equals(pos(12)) && !h.sends() && h.network().equals(net.id)).isPresent(), hands);
+            anna.player.setShiftKeyDown(true);
+            right(anna, 13);
+            check("Shift-click opens the chest without wiring it", anna.player.containerMenu != anna.player.inventoryMenu && node(13) == null, anna.player.containerMenu);
+            anna.player.closeContainer();
+            anna.player.setShiftKeyDown(false);
+            anna.player.getInventory().selected = (anna.player.getInventory().selected + 1) % 9;
+            anna.player.teleportTo(server.getLevel(Level.NETHER), 0, 100, 0, 0, 0);
+        });
+        step(4, () -> {
+            anna.player.teleportTo(level, pos(12).getX(), pos(12).getY() + 1, pos(12).getZ(), 0, 0);
+            anna.player.getInventory().selected = (anna.player.getInventory().selected + 8) % 9;
             var said = right(anna, 13);
             check("each click links one block", said.startsWith("hand.links") && wire(13, 12, Kind.ITEM) != null, said);
             right(anna, 14);

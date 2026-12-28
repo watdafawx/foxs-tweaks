@@ -58,7 +58,7 @@ final class WirePull {
         this.hand = hand;
         start = WireHandClient.aimed();
         over = start;
-        line = WireLines.aimed();
+        line = start != null && mc.player.isShiftKeyDown() ? null : WireLines.aimed();
         sort = start == null ? null : mc.level.getBlockState(start.getBlockPos()).getBlock();
         eye = mc.player.getEyePosition();
         yaw = mc.player.getYRot();

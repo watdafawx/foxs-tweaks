@@ -24,6 +24,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 
 /** An ME network as a player with a linked Wire Tool reaches it. Only loaded with AE2, through {@link MeLink}. */
 final class MeReach implements MeStore {
@@ -58,7 +59,7 @@ final class MeReach implements MeStore {
         });
     }
 
-    static boolean isAccessPoint(ServerLevel level, BlockPos pos) {
+    static boolean isAccessPoint(Level level, BlockPos pos) {
         return level.getBlockEntity(pos) instanceof IWirelessAccessPoint;
     }
 

@@ -114,6 +114,10 @@ public final class WireHand {
         return new WireView.Held(net.id, node.dimension(), node.pos(), node.face(), WireLinks.title(net, node.id()), mine.sends);
     }
 
+    static boolean hasHeld(UUID player) {
+        return held.containsKey(player);
+    }
+
     static void stop(UUID player) {
         held.remove(player);
         chosen.remove(player);
@@ -172,6 +176,10 @@ public final class WireHand {
 
         if (access != null)
             return access;
+
+        // A block that passed on a Shift-click must not start a link or cancel one.
+        if (player.isShiftKeyDown())
+            return InteractionResult.PASS;
 
         if (WireNodePlacement.findAt(level, pos) == null && !WireNodePlacement.suits(level, pos)) {
             air(player);

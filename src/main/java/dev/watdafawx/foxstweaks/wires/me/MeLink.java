@@ -22,6 +22,7 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.neoforged.fml.ModList;
 
 /**
@@ -91,9 +92,13 @@ public final class MeLink {
         return MeReach.resume(server, link, item, amount, job);
     }
 
+    public static boolean isAccessPoint(Level level, BlockPos pos) {
+        return AE2 && MeReach.isAccessPoint(level, pos);
+    }
+
     /** A right click with the tool on an access point links it, a Shift click takes the link off. Null for any other block. */
     public static @Nullable InteractionResult click(ServerPlayer player, BlockPos pos, Direction face, ItemStack tool) {
-        if (!AE2 || !MeReach.isAccessPoint(player.serverLevel(), pos))
+        if (!isAccessPoint(player.serverLevel(), pos))
             return null;
 
         if (!WireNodePlacement.mayUse(player.serverLevel(), player, pos, face, tool)) {

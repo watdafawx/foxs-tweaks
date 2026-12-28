@@ -1,6 +1,7 @@
 package dev.watdafawx.foxstweaks.wires.node;
 
 import dev.watdafawx.foxstweaks.wires.WireHand;
+import dev.watdafawx.foxstweaks.wires.me.MeLink;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
@@ -35,7 +36,13 @@ public final class WireNodeEvents {
                 player.displayClientMessage(Component.translatable("foxstweaks.wires.hand.not_allowed").withStyle(ChatFormatting.RED), true);
         }
 
-        event.setUseBlock(TriState.FALSE);
+        // Shift-click uses the block, except where it already unlinks the tool. Leave useItem alone:
+        // a Shift-drag also posts this event to check claims for each block.
+        if (!event.getUseBlock().isFalse() && stack.getItem() instanceof WireToolItem && event.getEntity().isShiftKeyDown()
+                && !MeLink.isAccessPoint(event.getLevel(), event.getPos()))
+            event.setUseBlock(TriState.TRUE);
+        else
+            event.setUseBlock(TriState.FALSE);
     }
 
     /** On both sides: the client would start to break the block. Not reached when a claim mod cancelled the click. */

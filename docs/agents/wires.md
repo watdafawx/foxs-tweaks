@@ -96,7 +96,8 @@ key `wire_frames` (unbound). `NodeRef#hidden` hides one node's frame for everyon
   `mayUseItemAt`, the claim event, the node's network. What fails is counted and the rest is linked.
 - A block nobody would link (`WireNodePlacement#suits`: no storage, no redstone, no block entity) counts as floor.
 - **Collect / Send to** is the exception: for blocks too far apart to pull across. The server keeps it (`WireHand#held`), `WireView` ends it when the
-  tool leaves the hand, the floor and the air end it, and the banner stays up as long as it lasts.
+  tool leaves the inventory. Switching slots or dimensions keeps it. The banner returns with the tool.
+  Click floor or air to stop. Shift-right-click uses the block (except an ME access point, which still unlinks the tool).
 - `WireLinks#link` makes one link. Everything that can refuse it is asked before a node is placed: a refused link leaves none behind.
 - Filter on a block changes all of its wires of the first kind that takes a filter.
 - **`WireUndo`**: per player the last 20 moves, each a list of `Act`s, until logout. Undoing does the opposite through the same doors as the

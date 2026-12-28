@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Wire Tool: Collect and Send to survive hotbar changes. Shift-right-click a waystone or teleport pad to use it mid-link.
+
 ## 1.178.2
 
 - Item Magnet and Magnetar: no more coloured line under the buttons, so they keep their bevel.
