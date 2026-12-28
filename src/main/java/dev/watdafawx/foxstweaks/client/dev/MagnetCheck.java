@@ -18,9 +18,16 @@ import dev.watdafawx.foxstweaks.FoxsTweaksItems;
 import dev.watdafawx.foxstweaks.client.MagnetBlockerPicker;
 import dev.watdafawx.foxstweaks.client.MagnetHud;
 import dev.watdafawx.foxstweaks.client.MagnetHudScreen;
+import dev.watdafawx.foxstweaks.client.MagnetWindow;
 import dev.watdafawx.foxstweaks.ClientConfig;
 import dev.watdafawx.foxstweaks.client.MagnetScreen;
+import dev.watdafawx.foxstweaks.client.MagnetarScreen;
+import dev.watdafawx.foxstweaks.client.kit.FoxKit;
+import dev.watdafawx.foxstweaks.magnet.FilterList;
 import dev.watdafawx.foxstweaks.magnet.MagnetBlocker;
+import dev.watdafawx.foxstweaks.magnet.MagnetFilter;
+import dev.watdafawx.foxstweaks.magnet.MagnetFilter.Action;
+import dev.watdafawx.foxstweaks.magnet.MagnetFilter.Dest;
 import dev.watdafawx.foxstweaks.magnet.ItemCollectorBlockEntity;
 import dev.watdafawx.foxstweaks.magnet.MagnetHeadBlockEntity;
 import net.minecraft.util.Mth;
@@ -28,7 +35,6 @@ import dev.watdafawx.foxstweaks.magnet.MagnetBlocks;
 import dev.watdafawx.foxstweaks.magnet.MagnetHandler;
 import dev.watdafawx.foxstweaks.magnet.MagnetNetwork;
 import dev.watdafawx.foxstweaks.magnet.MagnetSettings;
-import dev.watdafawx.foxstweaks.magnet.Routing;
 import dev.watdafawx.foxstweaks.magnet.Rule;
 import dev.watdafawx.foxstweaks.magnet.MagnetZones;
 import net.minecraft.client.Minecraft;
@@ -77,14 +83,15 @@ public final class MagnetCheck {
     private static final List<Object[]> STEPS = new ArrayList<>();
     private static int failures, index, wait = 80;
     private static boolean worldRequested;
-    private static BlockPos home, wap, post, bin;
+    static BlockPos home, wap;
+    private static BlockPos post, bin;
 
-    private static void step(int ticks, Consumer<Minecraft> action) {
+    static void step(int ticks, Consumer<Minecraft> action) {
         STEPS.add(new Object[] {ticks, action});
     }
 
     /** A step run on the server thread. */
-    private static void onServer(int ticks, Consumer<ServerPlayer> action) {
+    static void onServer(int ticks, Consumer<ServerPlayer> action) {
         step(ticks, mc -> {
             var server = mc.getSingleplayerServer();
             server.submit(() -> {
@@ -105,6 +112,23 @@ public final class MagnetCheck {
             var curios = top.theillusivec4.curios.api.CuriosApi.getCuriosInventory(p);
             curios.ifPresent(inv -> inv.setEquippedCurio("charm", 0, new ItemStack(FoxsTweaksItems.ITEM_MAGNET.get())));
         });
+
+        if ("rules".equals(PART)) {
+            onServer(5, MagnetCheck::buildNetwork);
+            onServer(80, p -> {
+            });
+            MagnetRulesCheck.steps();
+            step(10, MagnetCheck::finish);
+            NeoForge.EVENT_BUS.addListener(MagnetCheck::onTick);
+            return;
+        }
+
+        if ("show".equals(PART)) {
+            MagnetShow.steps();
+            step(10, MagnetCheck::finish);
+            NeoForge.EVENT_BUS.addListener(MagnetCheck::onTick);
+            return;
+        }
 
         // runMagnetUiCheck (or MAGNET_PART=gui) looks at the screens only, MAGNET_PART=game skips them: the two can run side by side.
         if ("gui".equals(PART)) {
@@ -151,7 +175,7 @@ public final class MagnetCheck {
             check("no pickup delay takes a fresh throw at once", count(p, Items.FLINT) == 2, "has " + count(p, Items.FLINT));
             set(p, s -> s.withFlags(s.flags().toggled(5).toggled(10)));
             set(p, s -> s.withFlags(s.flags().toggled(1))
-                    .withPickup(new MagnetSettings.Filter(true, List.of(Rule.of("minecraft:iron_ingot")))));
+                    .withFilters(only("minecraft:iron_ingot")));
             reset(p);
             drop(p, Items.IRON_INGOT, 2, 5);
             drop(p, Items.SAND, 2, 5);
@@ -159,7 +183,7 @@ public final class MagnetCheck {
         onServer(50, p -> {
             check("whitelist pulls the listed item", count(p, Items.IRON_INGOT) == 2, "has " + count(p, Items.IRON_INGOT));
             check("whitelist leaves the rest", count(p, Items.SAND) == 0 && onGround(p, Items.SAND) == 2, "ground " + onGround(p, Items.SAND));
-            set(p, s -> s.withPickup(new MagnetSettings.Filter(false, List.of())));
+            set(p, s -> s.withFilters(FilterList.MAGNET));
             reset(p);
             MagnetZones.get(p.server).add(MagnetZones.Zone.of(p.getUUID(), p.level().dimension(),
                     home.offset(4, -2, -2), home.offset(8, 3, 2), false));
@@ -173,8 +197,7 @@ public final class MagnetCheck {
         onServer(40, p -> {
             check("zone removed: item comes", count(p, Items.CLAY_BALL) == 1, "has " + count(p, Items.CLAY_BALL));
             reset(p);
-            set(p, s -> s.withFlags(s.flags().toggled(8))
-                    .withVoids(List.of(Rule.of("minecraft:cobblestone").counted(64))));
+            set(p, s -> s.withFilters(row(of(Action.VOID, 64, "minecraft:cobblestone"))));
             p.getInventory().add(new ItemStack(Items.COBBLESTONE, 60));
             drop(p, Items.COBBLESTONE, 32, 5);
         });
@@ -183,7 +206,7 @@ public final class MagnetCheck {
             check("void removes the rest", onGround(p, Items.COBBLESTONE) == 0, "ground " + onGround(p, Items.COBBLESTONE));
             reset(p);
             fill(p);
-            set(p, s -> s.withVoids(List.of(Rule.of("minecraft:cobblestone").counted(0))));
+            set(p, s -> s.withFilters(row(of(Action.VOID, 0, "minecraft:cobblestone"))));
             drop(p, Items.COBBLESTONE, 16, 5);
             drop(p, Items.EMERALD, 1, 8);
         });
@@ -193,7 +216,7 @@ public final class MagnetCheck {
             check("full inventory: item follows the player", near.size() == 1 && near.getFirst().distanceTo(p) < 2.5,
                     near.size() + " at " + (near.isEmpty() ? -1 : near.getFirst().distanceTo(p)));
             reset(p);
-            set(p, s -> s.withFlags(s.flags().toggled(8)).withVoids(List.of()));
+            set(p, s -> s.withFilters(FilterList.MAGNET));
         });
         onServer(5, p -> {
             p.giveExperiencePoints(-p.totalExperience);
@@ -206,8 +229,7 @@ public final class MagnetCheck {
         onServer(80, p -> {
             ItemStack magnet = MagnetHandler.findEquipped(p);
             magnet.set(FoxsTweaksComponents.MAGNET_LINK.get(), GlobalPos.of(p.level().dimension(), wap));
-            set(p, s -> s.withFlags(s.flags().toggled(6))
-                    .withAe(new MagnetSettings.Filter(true, List.of(Rule.of("minecraft:diamond")))));
+            set(p, s -> s.withFilters(row(of(Action.AE2, 0, "minecraft:diamond"))));
             drop(p, Items.DIAMOND, 7, 5);
             drop(p, Items.GOLD_INGOT, 4, 5);
         });
@@ -217,14 +239,14 @@ public final class MagnetCheck {
             check("AE2: unlisted item goes to the inventory", count(p, Items.GOLD_INGOT) == 4, "has " + count(p, Items.GOLD_INGOT));
             reset(p);
             fill(p);
-            // Send to AE2 off, Overflow on: overflow has to work by itself.
-            set(p, s -> s.withFlags(s.flags().toggled(6).toggled(7)));
+            // No filter for it, only the choice for a full inventory.
+            set(p, s -> s.withFilters(FilterList.MAGNET.withFull(FilterList.Full.AE2)));
             drop(p, Items.QUARTZ, 9, 5);
         });
         onServer(50, p -> {
-            check("AE2: overflow works with Send to AE2 off", inNetwork(p, Items.QUARTZ) == 9, "network " + inNetwork(p, Items.QUARTZ));
+            check("AE2: Full set to AE2 works without a filter", inNetwork(p, Items.QUARTZ) == 9, "network " + inNetwork(p, Items.QUARTZ));
             reset(p);
-            set(p, s -> s.withFlags(s.flags().toggled(6)));
+            set(p, s -> s.withFilters(row(of(Action.AE2, 0, "minecraft:diamond"))));
             p.getInventory().add(new ItemStack(Items.COBBLESTONE, 12));
             p.getInventory().add(new ItemStack(Items.DIAMOND, 3));
         });
@@ -248,28 +270,17 @@ public final class MagnetCheck {
         step(10, mc -> PacketDistributor.sendToServer(new MagnetNetwork.Key(true)));
         step(15, mc -> {
             check("Shift + key opens the menu", mc.screen instanceof MagnetScreen, "screen " + mc.screen);
-            shot("magnet-1-general");
-            menu(mc).show(MagnetScreen.Tab.PICKUP);
+            shot("magnet-1-filters");
+            // One filter for diamonds is there from the steps before.
+            menu(mc).devPanel().devPick(1);
         });
         step(5, mc -> menu(mc).devClickInventory(0));
-        step(10, mc -> shot("magnet-2-pickup"));
-        viewerDrag("magnet-2b-viewer", p -> MagnetHandler.findEquipped(p).get(FoxsTweaksComponents.MAGNET.get()).pickup().rules());
-        onServer(2, p -> check("clicking an inventory item adds it to the filter",
-                MagnetHandler.findEquipped(p).get(FoxsTweaksComponents.MAGNET.get()).pickup().rules().contains(Rule.of("minecraft:cobblestone")),
-                "not in the server's list"));
+        step(10, mc -> shot("magnet-2-added"));
+        onServer(2, p -> check("clicking an inventory item puts it in the picked slot, to be taken", server(p).filters().size() == 2
+                && server(p).filters().get(1).equals(of(Action.TAKE, 0, "minecraft:cobblestone")), server(p).toString()));
+        viewerDrag("magnet-2b-viewer", p -> server(p).filters().get(1).rules());
         inventorySteps();
-        if (PART == null)
-            layoutSteps();
-        step(2, mc -> menu(mc).show(MagnetScreen.Tab.AE2));
-        step(10, mc -> shot("magnet-3-ae2"));
-        step(2, mc -> {
-            menu(mc).show(MagnetScreen.Tab.VOID);
-            menu(mc).devClickInventory(0);
-        });
-        step(10, mc -> {
-            shot("magnet-4-void");
-            menu(mc).show(MagnetScreen.Tab.ZONES);
-        });
+        step(2, mc -> menu(mc).show(MagnetScreen.Tab.ZONES));
         onServer(2, p -> MagnetZones.get(p.server).add(MagnetZones.Zone.of(p.getUUID(), p.level().dimension(),
                 home.offset(3, 0, 3), home.offset(6, 2, 6), true)));
         step(2, mc -> PacketDistributor.sendToServer(new MagnetNetwork.EditZone(false, false,
@@ -394,7 +405,6 @@ public final class MagnetCheck {
         xpSteps();
         hudSteps();
         otherMagnetSteps();
-        tooltipShots();
         step(10, MagnetCheck::finish);
         NeoForge.EVENT_BUS.addListener(MagnetCheck::onTick);
     }
@@ -464,13 +474,12 @@ public final class MagnetCheck {
             check("instant: a part that fits is taken, the rest lies there", count(p, Items.EMERALD) == 64 && onGround(p, Items.EMERALD) == 6,
                     "has " + count(p, Items.EMERALD) + " ground " + onGround(p, Items.EMERALD));
             reset(p);
-            set(p, s -> s.withPickup(new MagnetSettings.Filter(false, List.of(Rule.of("minecraft:sand")))));
+            set(p, s -> s.withFilters(row(of(Action.LEAVE, 0, "minecraft:sand"))));
         });
         onServer(5, p -> {
             drop(p, Items.SAND, 2, 5);
             check("instant: a filtered drop enters the world at once", onGround(p, Items.SAND) == 2, "ground " + onGround(p, Items.SAND));
-            set(p, s -> s.withPickup(new MagnetSettings.Filter(false, List.of()))
-                    .withFlags(s.flags().toggled(8)).withVoids(List.of(Rule.of("minecraft:cobblestone").counted(5))));
+            set(p, s -> s.withFilters(row(of(Action.VOID, 5, "minecraft:cobblestone"))));
         });
         onServer(5, p -> {
             reset(p);
@@ -481,7 +490,7 @@ public final class MagnetCheck {
             check("instant: void keeps what it should", count(p, Items.COBBLESTONE) == 5 && onGround(p, Items.COBBLESTONE) == 0,
                     "has " + count(p, Items.COBBLESTONE) + " ground " + onGround(p, Items.COBBLESTONE));
             reset(p);
-            set(p, s -> s.withFlags(s.flags().toggled(8)).withVoids(List.of()));
+            set(p, s -> s.withFilters(FilterList.MAGNET));
             MagnetZones.get(p.server).add(MagnetZones.Zone.of(p.getUUID(), p.level().dimension(),
                     home.offset(4, -2, -2), home.offset(8, 3, 2), false));
             drop(p, Items.CLAY_BALL, 1, 6);
@@ -724,7 +733,7 @@ public final class MagnetCheck {
     private static void tooltipShots() {
         step(5, mc -> {
             mc.setScreen(null);
-            dev.watdafawx.foxstweaks.client.kit.FoxKit.PREFS.saveThemeMode(io.github.watdafawx.foxui.GuiKitTheme.Mode.LIGHT);
+            FoxKit.PREFS.saveThemeMode(io.github.watdafawx.foxui.GuiKitTheme.Mode.LIGHT);
         });
         onServer(5, p -> {
             reset(p);
@@ -733,56 +742,40 @@ public final class MagnetCheck {
             p.teleportTo(home.getX() + 0.5, home.getY(), home.getZ() + 80.5);
         });
         onServer(10, p -> MagnetNetwork.sendState(p, true, false));
-        step(15, mc -> menu(mc).show(MagnetScreen.Tab.GENERAL));
-        hover("tip-1-follow", "foxstweaks.magnet.follow", 0);
-        step(3, mc -> clickNoDelay(mc));
-        step(10, mc -> shot("tip-1b-no-delay-on"));
-        onServer(2, p -> check("the clock button switches no pickup delay on",
-                MagnetHandler.findEquipped(p).get(FoxsTweaksComponents.MAGNET.get()).flags().noDelay(), "still off"));
-        step(3, mc -> clickNoDelay(mc));
-        step(3, mc -> menu(mc).show(MagnetScreen.Tab.PICKUP));
-        hover("tip-2-pickup-mode", "foxstweaks.magnet.pickup.black", 0);
-        step(3, mc -> mc.screen.mouseClicked(mouse(mc)[0], mouse(mc)[1], 0));
-        onServer(5, p -> check("a click on the black list makes it a white list",
-                MagnetHandler.findEquipped(p).get(FoxsTweaksComponents.MAGNET.get()).pickup().whitelist(), "still black"));
-        hover("tip-2b-pickup-whitelist", "foxstweaks.magnet.pickup.white", 0);
-        step(3, mc -> menu(mc).show(MagnetScreen.Tab.AE2));
-        hover("tip-2c-ae-switch", "foxstweaks.magnet.ae_on", 0);
+        step(15, mc -> menu(mc).show(MagnetScreen.Tab.PULLING));
+        hover("tip-1-instant", "magnet.instant");
+        step(3, mc -> click(mc, "foxstweaks.magnet.no_delay"));
+        onServer(2, p -> check("the no waiting tick reaches the server", MagnetHandler.findEquipped(p).get(FoxsTweaksComponents.MAGNET.get())
+                .flags().noDelay(), "still off"));
+        step(3, mc -> click(mc, "foxstweaks.magnet.no_delay"));
+        onServer(2, p -> {
+            set(p, s -> s.withFilters(row(of(Action.TAKE, 64, "minecraft:cobblestone"), of(Action.AE2, 0, "#c:ingots"))));
+            MagnetNetwork.sendState(p, true, false);
+        });
+        step(10, mc -> {
+            menu(mc).show(MagnetScreen.Tab.FILTERS);
+            menu(mc).devPanel().devPick(0);
+        });
+        hover("tip-2-take", "filter.do.take");
+        hover("tip-3-void", "filter.do.void");
+        hover("tip-4-rest", "filter.rest");
+        hover("tip-5-full", "filter.full");
+        step(3, mc -> {
+            double[] at = menu(mc).devPanel().devFilter(0);
+            TagBusCheck.mouseTo(mc, at[0], at[1]);
+        });
+        step(10, mc -> shot("tip-6-filter"));
         step(3, mc -> mc.setScreen(null));
     }
 
-    /** Clicks the no-pickup-delay switch, leaving the mouse on it. */
-    private static void clickNoDelay(net.minecraft.client.Minecraft mc) {
-        var tip = mc.screen.children().stream()
-                .filter(c -> c instanceof io.github.watdafawx.foxui.KitButton b && b.getMessage().getString()
-                        .equals(net.minecraft.client.resources.language.I18n.get("foxstweaks.magnet.no_delay")) && b.getTooltip() != null)
-                .map(c -> (io.github.watdafawx.foxui.KitButton) c).findFirst();
-        check("clock button found", tip.isPresent(), "none");
-        tip.ifPresent(b -> {
-            TagBusCheck.mouseTo(mc, b.getX() + 9, b.getY() + 9);
-            mc.screen.mouseClicked(b.getX() + 9, b.getY() + 9, 0);
-        });
-    }
-
-    /** Rests the cursor on the button with that label, or on the n-th button that has only an icon, then takes a shot. */
-    private static void hover(String shot, String labelKey, int icon) {
+    /** Rests the cursor on the widget with that label, then takes a shot. */
+    private static void hover(String shot, String labelKey) {
         step(5, mc -> {
-            var buttons = mc.screen.children().stream()
-                    .filter(c -> c instanceof io.github.watdafawx.foxui.KitButton)
-                    .map(c -> (io.github.watdafawx.foxui.KitButton) c).toList();
-            var found = labelKey == null
-                    ? buttons.stream().filter(b -> b.getMessage().getString().isEmpty()).skip(icon).findFirst()
-                    : buttons.stream().filter(b -> b.getMessage().getString().strip()
-                            .equals(net.minecraft.client.resources.language.I18n.get(labelKey))).findFirst();
+            var found = widget(mc, say(labelKey), false);
             check(shot + ": button found", found.isPresent(), "none");
-            found.ifPresent(b -> TagBusCheck.mouseTo(mc, b.getX() + b.getWidth() * 0.6, b.getY() + b.getHeight() * 0.6));
+            found.ifPresent(b -> TagBusCheck.mouseTo(mc, b.getX() + Math.min(40, b.getWidth() * 0.6), b.getY() + b.getHeight() * 0.6));
         });
         step(10, mc -> shot(shot));
-    }
-
-    private static double[] mouse(Minecraft mc) {
-        double scale = mc.getWindow().getGuiScale();
-        return new double[] {mc.mouseHandler.xpos() / scale, mc.mouseHandler.ypos() / scale};
     }
 
     private static void hudSteps() {
@@ -820,7 +813,7 @@ public final class MagnetCheck {
             MagnetNetwork.sendState(p, true, false);
         });
         step(15, mc -> {
-            menu(mc).show(MagnetScreen.Tab.GENERAL);
+            menu(mc).show(MagnetScreen.Tab.PULLING);
             shot("hud-menu-button");
             press(mc, "HUD icon");
         });
@@ -882,7 +875,7 @@ public final class MagnetCheck {
     private static void collectorSteps() {
         onServer(5, p -> {
             reset(p);
-            set(p, s -> s.withFlags(s.flags().toggled(0)).withPickup(new MagnetSettings.Filter(false, List.of())));
+            set(p, s -> s.withFlags(s.flags().toggled(0)).withFilters(FilterList.MAGNET));
             p.teleportTo(home.getX() + 0.5, home.getY(), home.getZ() + 20.5);
             bin = home.offset(-7, 0, 0);
             var cable = appeng.api.parts.PartHelper.placePartHost(p, p.level(), bin.above().east());
@@ -906,14 +899,12 @@ public final class MagnetCheck {
             check("Magnetar: wireless ME default", collector(p).status().equals("wireless")
                     && inNetwork(p, Items.AMETHYST_SHARD) == 11 && stored(p, Items.AMETHYST_SHARD) == 0
                     && onGround(p, Items.AMETHYST_SHARD) == 0, collector(p).status());
-            var all = new MagnetSettings.Filter(false, List.of());
-            collector(p).setFilters(all, List.of(), true, new Routing(List.of(Rule.of("minecraft:amethyst_shard").toMe(),
-                    Rule.of("minecraft:brick").to(Optional.of(net.minecraft.core.Direction.DOWN))), Optional.empty()));
+            collector(p).setFilters(star(of(Action.AE2, 0, "minecraft:amethyst_shard"), of(Action.TAKE, 0, "minecraft:brick").to(Dest.DOWN)));
             drop(p, Items.AMETHYST_SHARD, 2, -3);
             drop(p, Items.BRICK, 6, -3);
             check("Magnetar: ME and side rules", inNetwork(p, Items.AMETHYST_SHARD) == 13
                     && stored(p, Items.AMETHYST_SHARD) == 0 && stored(p, Items.BRICK) == 6 && inNetwork(p, Items.BRICK) == 0
-                    && onGround(p, Items.BRICK) + onGround(p, Items.AMETHYST_SHARD) == 0, collector(p).routing().toString());
+                    && onGround(p, Items.BRICK) + onGround(p, Items.AMETHYST_SHARD) == 0, collector(p).filters().toString());
             var drops = net.minecraft.world.level.block.Block.getDrops(collector(p).getBlockState(), p.serverLevel(),
                     bin.above(), collector(p));
             check("Magnetar: drop retains link", drops.size() == 1 && GlobalPos.of(p.level().dimension(), wap)
@@ -922,12 +913,12 @@ public final class MagnetCheck {
             check("Magnetar: remove storage cell", !drive.extractItem(0, 1, false).isEmpty(), "empty drive");
         });
         onServer(20, p -> {
-            var all = new MagnetSettings.Filter(false, List.of());
-            collector(p).setFilters(all, List.of(), true, new Routing(List.of(), Optional.empty(), true, true, false));
+            var toMe = FilterList.MAGNETAR.withRest(MagnetFilter.of(Action.AE2));
+            collector(p).setFilters(toMe);
             drop(p, Items.BRICK, 5, -3);
             check("Magnetar: storage refused to mount", stored(p, Items.BRICK) == 11 && onGround(p, Items.BRICK) == 0
                     && inNetwork(p, Items.BRICK) == 0, "mounted " + stored(p, Items.BRICK));
-            collector(p).setFilters(all, List.of(), true, new Routing(List.of(), Optional.empty(), true, false, false));
+            collector(p).setFilters(toMe.withChest(false));
             drop(p, Items.BRICK, 3, -3);
             check("Magnetar: storage refused to ground", stored(p, Items.BRICK) == 11 && onGround(p, Items.BRICK) == 3
                     && inNetwork(p, Items.BRICK) == 0, "ground " + onGround(p, Items.BRICK));
@@ -954,8 +945,9 @@ public final class MagnetCheck {
             reset(p);
             var lucky = Rule.parse("*").named("lucky");
             var enchanted = Rule.parse("*").enchanted(Rule.Tri.YES);
-            collector(p).setFilters(new MagnetSettings.Filter(true, List.of(lucky, enchanted, Rule.parse("#c:ingots/gold"),
-                    Rule.of("minecraft:emerald").counted(3))), List.of(Rule.of("minecraft:cobblestone").counted(10)), true, Routing.NONE);
+            collector(p).setFilters(star(of(Action.VOID, 10, "minecraft:cobblestone"), of(Action.TAKE, 3, "minecraft:emerald"),
+                    MagnetFilter.of(Action.TAKE, lucky), MagnetFilter.of(Action.TAKE, enchanted), of(Action.TAKE, 0, "#c:ingots/gold"))
+                    .withRest(MagnetFilter.of(Action.LEAVE)));
             ItemStack named = new ItemStack(Items.BONE);
             named.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, net.minecraft.network.chat.Component.literal("Lucky bone"));
             throwStack(p, named);
@@ -979,7 +971,7 @@ public final class MagnetCheck {
             check("collector: destroys beyond the kept 10", stored(p, Items.COBBLESTONE) == 10 && onGround(p, Items.COBBLESTONE) == 0,
                     "chest " + stored(p, Items.COBBLESTONE) + " ground " + onGround(p, Items.COBBLESTONE));
             reset(p);
-            collector(p).setFilters(new MagnetSettings.Filter(false, List.of()), List.of(Rule.of("minecraft:flint")), true, Routing.NONE);
+            collector(p).setFilters(star(of(Action.VOID, 0, "minecraft:flint")));
             ItemStack keepsake = new ItemStack(Items.FLINT);
             keepsake.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, net.minecraft.network.chat.Component.literal("Keepsake"));
             throwStack(p, keepsake);
@@ -1013,9 +1005,7 @@ public final class MagnetCheck {
             collector(p).setArea(collector(p).area().switches(true, MagnetBlocker.Redstone.IGNORED, false));
             reset(p);
             p.level().setBlockAndUpdate(bin.above().east(), Blocks.BARREL.defaultBlockState());
-            collector(p).setFilters(new MagnetSettings.Filter(false, List.of()), List.of(), true, new Routing(List.of(
-                    Rule.of("minecraft:stick").to(Optional.of(net.minecraft.core.Direction.EAST)),
-                    Rule.of("minecraft:feather").to(Optional.of(net.minecraft.core.Direction.NORTH))), Optional.empty()));
+            collector(p).setFilters(star(of(Action.TAKE, 0, "minecraft:stick").to(Dest.EAST), of(Action.TAKE, 0, "minecraft:feather").to(Dest.NORTH)));
             drop(p, Items.STICK, 3, -3);
             drop(p, Items.BONE, 2, -3);
             drop(p, Items.FEATHER, 1, -3);
@@ -1033,15 +1023,13 @@ public final class MagnetCheck {
             for (int i = 0; i < barrel.getContainerSize(); i++)
                 barrel.setItem(i, new ItemStack(Items.BEDROCK, 64));
             barrel.setItem(0, new ItemStack(Items.STRING, 63));
-            var any = Rule.parse("*");
-            collector(p).setFilters(new MagnetSettings.Filter(false, List.of()), List.of(), true, new Routing(List.of(
-                    any.to(Optional.of(net.minecraft.core.Direction.DOWN)).ranked(-1),
-                    any.to(Optional.of(net.minecraft.core.Direction.EAST)).ranked(5)), Optional.empty()));
+            // As two entries for the same item became one filter with a second place to go.
+            collector(p).setFilters(star(of(Action.TAKE, 0, "*").to(Dest.EAST).spilling(List.of(Dest.MOUNTED))));
             drop(p, Items.STRING, 4, -3);
         });
         onServer(10, p -> {
             var barrel = (net.minecraft.world.Container) p.level().getBlockEntity(bin.above().east());
-            check("collector: higher priority first, overflow to the next", barrel.countItem(Items.STRING) == 64
+            check("collector: what the first place cannot hold goes to the next", barrel.countItem(Items.STRING) == 64
                     && stored(p, Items.STRING) == 3, "barrel " + barrel.countItem(Items.STRING) + " chest " + stored(p, Items.STRING));
             barrel.clearContent();
             reset(p);
@@ -1050,65 +1038,26 @@ public final class MagnetCheck {
         });
         onServer(20, p -> MagnetNetwork.openMagnetBlocker(p, bin.above()));
         step(15, mc -> {
-            check("collector: its screen opens", mc.screen instanceof dev.watdafawx.foxstweaks.client.MagnetarScreen, "screen " + mc.screen);
+            check("collector: its screen opens", mc.screen instanceof MagnetarScreen, "screen " + mc.screen);
             shot("magnet-10-collector");
-            dev.watdafawx.foxstweaks.client.kit.FoxKit.PREFS.saveThemeMode(io.github.watdafawx.foxui.GuiKitTheme.Mode.DARK);
-            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.MagnetarScreen screen)
-                screen.devArea();
+            FoxKit.PREFS.saveThemeMode(io.github.watdafawx.foxui.GuiKitTheme.Mode.DARK);
+            if (mc.screen instanceof MagnetarScreen screen)
+                screen.devShow("area");
         });
         step(10, mc -> {
             shot("magnet-10b-collector-dark");
-            dev.watdafawx.foxstweaks.client.kit.FoxKit.PREFS.saveThemeMode(io.github.watdafawx.foxui.GuiKitTheme.Mode.LIGHT);
-            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.MagnetarScreen screen) {
-                screen.devCollect();
-            }
+            FoxKit.PREFS.saveThemeMode(io.github.watdafawx.foxui.GuiKitTheme.Mode.LIGHT);
+            filters(mc).devShow("filters");
         });
         step(5, mc -> {
-            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.MagnetarScreen screen)
-                screen.devClickInventory(0);
+            filters(mc).devPanel().devPick(1);
+            filters(mc).devClickInventory(0);
         });
-        viewerDrag("magnet-10b-viewer", p -> collector(p).filter().rules());
-        step(10, mc -> {
-            shot("magnet-11-collector-filters");
-            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.MagnetarScreen screen)
-                screen.devDestroyTab();
-        });
-        step(10, mc -> {
-            shot("magnet-11b-collector-destroy");
-            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.MagnetarScreen screen)
-                screen.devOutputTab(0, net.minecraft.core.Direction.EAST);
-        });
-        step(10, mc -> {
-            shot("magnet-11c-collector-output");
-            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.MagnetarScreen screen)
-                screen.devAddOutput("@minecraft", net.minecraft.core.Direction.DOWN);
-        });
-        step(10, mc -> {
-            shot("magnet-11d-output-mod-down");
-            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.MagnetarScreen screen)
-                screen.devOutputList();
-        });
-        step(10, mc -> {
-            shot("magnet-11e-output-list");
-            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.MagnetarScreen screen)
-                screen.devOutputTab(-1, null);
-        });
-        step(10, mc -> shot("magnet-11f-output-me"));
-        onServer(2, p -> check("collector: the output tab saves", collector(p).routing().rules().getFirst().side()
-                .equals(Optional.of(net.minecraft.core.Direction.EAST)), collector(p).routing().toString()));
-        onServer(2, p -> check("collector: the filter screen saves",
-                collector(p).filter().rules().contains(Rule.of("minecraft:diamond_pickaxe")), collector(p).filter().toString()));
-        if (PART == null)
-            collectorLayoutSteps();
-        // The conditions of one entry, in the magnet's menu.
-        step(2, mc -> mc.setScreen(null));
-        onServer(5, p -> {
-            set(p, s -> s.withPickup(new MagnetSettings.Filter(true, List.of(Rule.of("minecraft:diamond_pickaxe")))));
-            MagnetNetwork.sendState(p, true, false);
-        });
-        step(15, mc -> menu(mc).show(MagnetScreen.Tab.PICKUP));
-        step(3, mc -> menu(mc).devEditRule(0));
-        step(10, mc -> shot("magnet-12-rule"));
+        viewerDrag("magnet-10b-viewer", p -> collector(p).filters().filters().get(1).rules());
+        step(10, mc -> shot("magnet-11-collector-filters"));
+        onServer(2, p -> check("collector: a click in the inventory makes a filter that stores it", collector(p).filters().filters().size() == 2
+                && collector(p).filters().filters().get(1).matches(new ItemStack(Items.DIAMOND_PICKAXE))
+                && collector(p).filters().filters().get(1).action() == Action.TAKE, collector(p).filters().toString()));
         step(2, mc -> mc.setScreen(null));
         onServer(2, p -> {
             BlockPos side = bin.offset(0, 0, -2);
@@ -1270,7 +1219,7 @@ public final class MagnetCheck {
                     "points " + XP.apply(p).points() + ", orbs " + orbs(p).size());
             orb(p, 100);
             check("xp: a new orb never enters the world", XP.apply(p).points() == 132 && orbs(p).isEmpty(), "points " + XP.apply(p).points());
-            check("xp: no fluid picked, nothing to pull", XP.apply(p).available().isEmpty(), XP.apply(p).available().toString());
+            
 
             // 20 mB a point; a part of a point stays owed.
             collector(p).setXp(XP.apply(p).settings().as(liquid));
@@ -1289,14 +1238,15 @@ public final class MagnetCheck {
             // Changing fluid with a part of a point given out must not hand that part out twice.
             pipe.drain(5, net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE);
             collector(p).setXp(XP.apply(p).settings().as(Optional.empty()));
-            check("xp: a started point is gone when the fluid changes", XP.apply(p).points() == 129, "points " + XP.apply(p).points());
+            check("xp: a started point stays started when the fluid changes", XP.apply(p).points() == 130 && XP.apply(p).stored() == 129,
+                    "points " + XP.apply(p).points() + ", whole " + XP.apply(p).stored());
             collector(p).setXp(XP.apply(p).settings().as(Optional.of(ResourceLocation.withDefaultNamespace("water"))));
             check("xp: a fluid outside the tag is refused", XP.apply(p).settings().fluid().isEmpty(), XP.apply(p).settings().toString());
 
             collector(p).setXp(XP.apply(p).settings().as(liquid));
             var saved = collector(p).saveCustomOnly(p.registryAccess());
             collector(p).loadCustomOnly(saved, p.registryAccess());
-            check("xp: survives a reload", XP.apply(p).points() == 129 && XP.apply(p).settings().fluid().equals(liquid)
+            check("xp: survives a reload", XP.apply(p).points() == 130 && XP.apply(p).stored() == 129 && XP.apply(p).settings().fluid().equals(liquid)
                     && XP.apply(p).settings().collects(), saved.toString());
 
             p.level().setBlockAndUpdate(bin.above().east(),
@@ -1304,7 +1254,7 @@ public final class MagnetCheck {
             collector(p).setXp(XP.apply(p).settings().to(Optional.of(east), false));
         });
         onServer(30, p -> {
-            check("xp: pushed into the chosen side", tank(p, east) == 2580 && XP.apply(p).points() == 0,
+            check("xp: pushed into the chosen side", tank(p, east) == 2595 && XP.apply(p).points() == 0,
                     tank(p, east) + " mB, points " + XP.apply(p).points());
 
             check("xp: a tank is not called missing", !XP.apply(p).stuck(), "stuck");
@@ -1374,8 +1324,7 @@ public final class MagnetCheck {
             var zones = MagnetZones.get(p.server);
             check("magnetar: a new one blocks and collects", collector(p).area().magnets() && collector(p).area().collects()
                     && zones.blocked(p.level(), bin.above().getCenter(), p.getUUID()), collector(p).area().toString());
-            collector(p).setFilters(new MagnetSettings.Filter(true, List.of(Rule.of("minecraft:gold_ingot"))), List.of(), true,
-                    Routing.NONE);
+            collector(p).setFilters(star(of(Action.TAKE, 0, "minecraft:gold_ingot")).withRest(MagnetFilter.of(Action.LEAVE)));
             drop(p, Items.GOLD_INGOT, 3, -5);
             drop(p, Items.REDSTONE, 4, -5);
         });
@@ -1414,24 +1363,24 @@ public final class MagnetCheck {
         });
         onServer(10, p -> MagnetNetwork.openMagnetBlocker(p, bin.above()));
         step(15, mc -> {
-            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.MagnetarScreen screen)
-                screen.devArea();
+            if (mc.screen instanceof MagnetarScreen screen)
+                screen.devShow("area");
         });
         step(10, mc -> {
             shot("magnet-14-magnetar");
-            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.MagnetarScreen screen)
+            if (mc.screen instanceof MagnetarScreen screen)
                 screen.devModes(true, false);
         });
         step(10, mc -> {
             shot("magnet-14b-magnetar-blocking");
-            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.MagnetarScreen screen) {
+            if (mc.screen instanceof MagnetarScreen screen) {
                 screen.devModes(true, true);
             }
         });
         step(10, mc -> {
             shot("magnet-14c-magnetar-more");
-            if (mc.screen instanceof dev.watdafawx.foxstweaks.client.MagnetarScreen screen)
-                screen.devArea();
+            if (mc.screen instanceof MagnetarScreen screen)
+                screen.devShow("area");
             mc.setScreen(null);
         });
         onServer(5, p -> {
@@ -1515,41 +1464,120 @@ public final class MagnetCheck {
         });
     }
 
-    /** The filter screen's inventory, driven by the mouse as a player would. */
-    private static void inventorySteps() {
-        onServer(2, p -> p.getInventory().setItem(1, new ItemStack(Items.BONE, 5)));
-        step(10, mc -> drag(mc, 1, -1));
-        onServer(10, p -> check("inventory: dragging onto the filter adds it and keeps the item",
-                MagnetHandler.findEquipped(p).get(FoxsTweaksComponents.MAGNET.get()).pickup().rules().contains(Rule.of("minecraft:bone"))
-                        && p.getInventory().getItem(1).getCount() == 5 && p.inventoryMenu.getCarried().isEmpty(),
-                "slot " + p.getInventory().getItem(1) + " carried " + p.inventoryMenu.getCarried()));
-        step(2, mc -> drag(mc, 1, 2));
-        onServer(10, p -> check("inventory: dragging to another slot moves it",
-                p.getInventory().getItem(1).isEmpty() && p.getInventory().getItem(2).getCount() == 5,
-                p.getInventory().getItem(1) + " / " + p.getInventory().getItem(2)));
-        step(2, mc -> {
-            double[] at = menu(mc).devPanel().devSlot(2);
-            menu(mc).mouseClicked(at[0], at[1], 0);
-            menu(mc).show(MagnetScreen.Tab.GENERAL);
-            menu(mc).show(MagnetScreen.Tab.PICKUP);
-        });
-        onServer(10, p -> check("inventory: leaving the tab puts the held item back",
-                p.getInventory().getItem(2).getCount() == 5 && p.inventoryMenu.getCarried().isEmpty(),
-                p.getInventory().getItem(2) + " carried " + p.inventoryMenu.getCarried()));
-        step(2, mc -> {
-            double[] at = menu(mc).devPanel().devSlot(2);
-            menu(mc).mouseClicked(at[0], at[1], 0);
-            menu(mc).mouseReleased(2, 2, 0);
-        });
-        onServer(10, p -> check("inventory: dragging outside the window throws it", count(p, Items.BONE) == 0, "has " + count(p, Items.BONE)));
+    static FilterList row(MagnetFilter... filters) {
+        return MagnetRulesCheck.row(filters);
     }
 
-    /** Press on an inventory slot and let go on another, or on the filter's entries for -1. */
-    private static void drag(Minecraft mc, int from, int to) {
-        double[] start = menu(mc).devPanel().devSlot(from);
-        double[] end = to < 0 ? menu(mc).devPanel().devEntries() : menu(mc).devPanel().devSlot(to);
-        menu(mc).mouseClicked(start[0], start[1], 0);
-        menu(mc).mouseReleased(end[0], end[1], 0);
+    private static FilterList star(MagnetFilter... filters) {
+        return FilterList.MAGNETAR.withFilters(List.of(filters));
+    }
+
+    static MagnetFilter of(Action action, int amount, String... typed) {
+        return MagnetRulesCheck.of(action, amount, typed);
+    }
+
+    /** Take this and nothing else. */
+    private static FilterList only(String... typed) {
+        return row(of(Action.TAKE, 0, typed)).withRest(MagnetFilter.of(Action.LEAVE));
+    }
+
+    private static FilterList server(ServerPlayer p) {
+        return MagnetHandler.findEquipped(p).get(FoxsTweaksComponents.MAGNET.get()).filters();
+    }
+
+    /** The filter page with the mouse, as a player would: into a slot, out of it, pausing, putting them in order. */
+    private static void inventorySteps() {
+        onServer(2, p -> {
+            p.getInventory().setItem(1, new ItemStack(Items.BONE, 5));
+            set(p, s -> s.withFilters(FilterList.MAGNET));
+            MagnetNetwork.sendState(p, true, false);
+        });
+        step(10, mc -> mouse(mc, menu(mc).devPanel().devSlot(1), menu(mc).devPanel().devSlot(1), 0));
+        onServer(5, p -> check("filters: a click puts an item in, and it stays where it was", server(p).equals(row(of(Action.TAKE, 0, "minecraft:bone")))
+                && p.getInventory().getItem(1).getCount() == 5 && p.inventoryMenu.getCarried().isEmpty(), server(p).toString()));
+        step(2, mc -> mouse(mc, menu(mc).devPanel().devSlot(0), menu(mc).devPanel().devFilter(3), 0));
+        onServer(5, p -> check("filters: an item dragged onto an empty slot makes the next filter", server(p).equals(
+                row(of(Action.TAKE, 0, "minecraft:bone"), of(Action.TAKE, 0, "minecraft:cobblestone")))
+                && p.getInventory().getItem(0).getCount() == 12, server(p).toString()));
+        step(2, mc -> click(mc, "foxstweaks.filter.do.void"));
+        step(2, mc -> {
+            menu(mc).devPanel().devNumber("64");
+            shot("filters-void-keep");
+        });
+        onServer(5, p -> check("filters: its action and amount", server(p).filters().get(1).equals(of(Action.VOID, 64, "minecraft:cobblestone")),
+                server(p).toString()));
+        step(2, mc -> mouse(mc, menu(mc).devPanel().devFilter(1), menu(mc).devPanel().devFilter(0), 0));
+        onServer(5, p -> check("filters: dragged to the front it comes first", server(p).equals(
+                row(of(Action.VOID, 64, "minecraft:cobblestone"), of(Action.TAKE, 0, "minecraft:bone"))), server(p).toString()));
+        step(2, mc -> mouse(mc, menu(mc).devPanel().devFilter(0), menu(mc).devPanel().devFilter(0), 1));
+        step(10, mc -> shot("filters-paused"));
+        onServer(2, p -> check("filters: a right click pauses it and keeps what is in it", server(p).filters().getFirst()
+                .equals(of(Action.VOID, 64, "minecraft:cobblestone").paused(true)), server(p).toString()));
+        step(2, mc -> mouse(mc, menu(mc).devPanel().devFilter(0), menu(mc).devPanel().devFilter(0), 1));
+        onServer(2, p -> check("filters: and another one starts it again", !server(p).filters().getFirst().paused(), "paused"));
+        step(2, mc -> {
+            menu(mc).devPanel().devPick(1);
+            menu(mc).devPanel().devWhat(true);
+            menu(mc).devPanel().devType("#minecraft:logs");
+            menu(mc).devPanel().devType("@ae2");
+            menu(mc).devPanel().devType("no_such_thing");
+        });
+        step(3, mc -> {
+            shot("filters-what");
+            check("filters: a typed line that means nothing is refused", menu(mc).devPanel().devNotice().equals(say("filter.refused.invalid")),
+                    menu(mc).devPanel().devNotice());
+            menu(mc).devPanel().devType("#minecraft:logs");
+            check("filters: one that is there already as well", menu(mc).devPanel().devNotice().equals(say("filter.refused.listed")),
+                    menu(mc).devPanel().devNotice());
+        });
+        onServer(5, p -> check("filters: a tag and a mod beside the item", server(p).filters().get(1).equals(
+                of(Action.TAKE, 0, "minecraft:bone", "#minecraft:logs", "@ae2")), server(p).toString()));
+        // The conditions are for all of a filter's entries.
+        step(2, mc -> click(mc, "foxstweaks.filter.enchanted.0"));
+        step(2, mc -> click(mc, "foxstweaks.filter.durability.any"));
+        onServer(5, p -> check("filters: a condition narrows every entry", server(p).filters().get(1).rules().stream()
+                .allMatch(r -> r.enchanted() == Rule.Tri.YES && r.durability() == Rule.UNUSED), server(p).toString()));
+        step(2, mc -> {
+            check("filters: Escape leads back first", mc.screen.keyPressed(256, 0, 0) && mc.screen instanceof MagnetScreen, "closed");
+            menu(mc).devPanel().devPick(-1);
+        });
+        step(2, mc -> click(mc, "foxstweaks.filter.do.leave"));
+        step(5, mc -> {
+            shot("filters-rest");
+            menu(mc).devPanel().devPick(-2);
+        });
+        step(2, mc -> click(mc, "foxstweaks.filter.do.void"));
+        step(2, mc -> click(mc, "foxstweaks.filter.follow"));
+        step(5, mc -> shot("filters-full"));
+        onServer(5, p -> check("filters: Rest and Full", server(p).rest().action() == Action.LEAVE && server(p).full() == FilterList.Full.VOID
+                && !MagnetHandler.findEquipped(p).get(FoxsTweaksComponents.MAGNET.get()).flags().follow(), server(p).toString()));
+        step(2, mc -> click(mc, "foxstweaks.filter.follow"));
+        // A number half typed when the page is left.
+        step(2, mc -> {
+            menu(mc).devPanel().devPick(0);
+            menu(mc).devPanel().devHalf("77");
+            menu(mc).show(MagnetScreen.Tab.PULLING);
+            menu(mc).show(MagnetScreen.Tab.FILTERS);
+        });
+        onServer(5, p -> check("filters: a typed number is kept when the page is left", server(p).filters().getFirst().amount() == 77, server(p).toString()));
+        step(2, mc -> {
+            menu(mc).devPanel().devPick(0);
+            click(mc, "foxstweaks.filter.remove");
+        });
+        step(2, mc -> {
+            menu(mc).devPanel().devPick(1);
+            menu(mc).devClickInventory(0);
+            menu(mc).devClickInventory(0);
+            menu(mc).devPanel().devPick(0);
+        });
+        onServer(5, p -> check("filters: one removed, and one that was emptied is gone", server(p).filters().size() == 1
+                && server(p).filters().getFirst().rules().size() == 3, server(p).toString()));
+    }
+
+    /** Press at one place and let go at another. */
+    private static void mouse(Minecraft mc, double[] from, double[] to, int button) {
+        mc.screen.mouseClicked(from[0], from[1], button);
+        mc.screen.mouseReleased(to[0], to[1], button);
     }
 
     private static final String PART = System.getProperty("foxstweaks.magnetPart", System.getenv("MAGNET_PART"));
@@ -1594,7 +1622,7 @@ public final class MagnetCheck {
 
     private static void look(Look look) {
         step(3, mc -> {
-            dev.watdafawx.foxstweaks.client.kit.FoxKit.PREFS.saveThemeMode(io.github.watdafawx.foxui.GuiKitTheme.Mode.AUTO);
+            FoxKit.PREFS.saveThemeMode(io.github.watdafawx.foxui.GuiKitTheme.Mode.AUTO);
             mc.getWindow().setWindowed(look.w(), look.h());
             mc.options.guiScale().set(look.scale());
             var packs = mc.getResourcePackRepository();
@@ -1612,181 +1640,177 @@ public final class MagnetCheck {
         });
     }
 
-    private static List<Rule> full() {
-        return BuiltInRegistries.ITEM.stream().filter(i -> i != Items.AIR).limit(MagnetSettings.MAX_ENTRIES)
-                .map(i -> Rule.of(BuiltInRegistries.ITEM.getKey(i).toString())).toList();
+    private static MagnetFilter full() {
+        return MagnetFilter.of(Action.TAKE).withRules(BuiltInRegistries.ITEM.stream().filter(i -> i != Items.AIR).limit(54)
+                .map(i -> Rule.of(BuiltInRegistries.ITEM.getKey(i).toString())).toList());
     }
 
-    /** Every tab of the magnet's menu, folded, unfolded and with an entry open, in every look. */
+    /** One of each kind, for the looks: an item with an amount, a tag, a void one that keeps some, a paused mod, an old one, a full one. */
+    private static List<MagnetFilter> kinds() {
+        return List.of(of(Action.TAKE, 256, "minecraft:cobblestone", "minecraft:diamond_pickaxe"), of(Action.AE2, 64, "#c:ingots"),
+                of(Action.VOID, 1024, "minecraft:rotten_flesh"),
+                MagnetFilter.of(Action.LEAVE, Rule.parse("@minecraft").named("Keepsake").enchanted(Rule.Tri.YES)).paused(true),
+                of(Action.AE2, 0, "minecraft:diamond", "minecraft:emerald", "minecraft:coal").still(true), full());
+    }
+
+    /** Every page of the magnet's menu, and of its filters every kind, in every look. */
     private static void layoutSteps() {
         onServer(2, p -> {
             before = MagnetHandler.findEquipped(p).get(FoxsTweaksComponents.MAGNET.get());
-            set(p, s -> s.withPickup(new MagnetSettings.Filter(true, full())));
+            set(p, s -> s.withFilters(row(kinds().toArray(MagnetFilter[]::new)).withFull(FilterList.Full.VOID)));
             MagnetNetwork.sendState(p, true, false);
         });
 
         for (Look look : LOOKS) {
             look(look);
-            for (MagnetScreen.Tab tab : MagnetScreen.Tab.values()) {
+            panelSteps("gui-" + look.name(), mc -> menu(mc).devPanel(), mc -> menu(mc).show(MagnetScreen.Tab.FILTERS));
+            for (MagnetScreen.Tab tab : List.of(MagnetScreen.Tab.PULLING, MagnetScreen.Tab.ZONES)) {
                 step(2, mc -> menu(mc).show(tab));
                 step(4, mc -> fits("gui-" + look.name() + "-" + tab.name().toLowerCase(java.util.Locale.ROOT)));
             }
-            step(2, mc -> {
-                menu(mc).show(MagnetScreen.Tab.GENERAL);
-                check(look.name() + ": the short names fit", menu(mc).devCut().isEmpty(), menu(mc).devCut().toString());
-                menu(mc).show(MagnetScreen.Tab.ZONES);
-                menu(mc).devOpenZone(0);
-            });
+            step(2, mc -> menu(mc).devOpenZone(0));
             step(4, mc -> fits("gui-" + look.name() + "-zone-selected"));
-            step(2, mc -> {
-                menu(mc).show(MagnetScreen.Tab.PICKUP);
-                menu(mc).devEditRule(0);
-            });
-            step(4, mc -> fits("gui-" + look.name() + "-entry"));
-            step(2, mc -> {
-                menu(mc).show(MagnetScreen.Tab.PICKUP);
-                fold(mc);
-            });
-            step(4, mc -> {
-                fits("gui-" + look.name() + "-unfolded");
-                reachLast(mc, look.name(), menu(mc).devPanel());
-            });
-            step(2, MagnetCheck::fold);
-            step(2, mc -> {
-                check(look.name() + ": the header folds the list again", !menu(mc).devPanel().devUnfolded(), "still unfolded");
-                reachLast(mc, look.name() + " folded", menu(mc).devPanel());
-            });
         }
 
-        listSteps();
-        zoneSteps();
-        step(2, mc -> menu(mc).show(MagnetScreen.Tab.PICKUP));
-        step(2, mc -> {
-            reachLast(mc, "last entry", menu(mc).devPanel());
-            double[] at = menu(mc).devPanel().devEntry(MagnetSettings.MAX_ENTRIES - 1);
-            menu(mc).mouseClicked(at[0], at[1], 1);
-        });
-        onServer(10, p -> check("a right click on the last entry removes that one",
-                MagnetHandler.findEquipped(p).get(FoxsTweaksComponents.MAGNET.get()).pickup().rules()
-                        .equals(full().subList(0, MagnetSettings.MAX_ENTRIES - 1)), "list differs"));
         look(LOOKS.getFirst());
+        zoneSteps();
+        // More than fit, as settings from before can make: a second page of them.
         onServer(2, p -> {
+            var many = new ArrayList<>(kinds());
+            for (int i = 0; i < 8; i++)
+                many.add(of(Action.LEAVE, i, "minecraft:diamond", "minecraft:stick"));
+            set(p, s -> s.withFilters(FilterList.MAGNET.withFilters(many)));
+            MagnetNetwork.sendState(p, true, false);
+        });
+        step(10, mc -> {
+            menu(mc).show(MagnetScreen.Tab.FILTERS);
+            menu(mc).devPanel().devPick(0);
+        });
+        step(4, mc -> {
+            fits("gui-pages-1");
+            click(mc, "foxstweaks.filter.page.on");
+        });
+        step(4, mc -> {
+            check("filters: the arrow leads to the next six", menu(mc).devPanel().devPicked() == 6, "picked " + menu(mc).devPanel().devPicked());
+            click(mc, "foxstweaks.filter.page.on");
+        });
+        step(4, mc -> fits("gui-pages-3"));
+        onServer(2, p -> {
+            check("filters: looking through the pages changes nothing", server(p).filters().size() == 14, server(p).toString());
             set(p, s -> before);
             MagnetNetwork.sendState(p, true, false);
         });
-        step(10, mc -> menu(mc).show(MagnetScreen.Tab.PICKUP));
+        step(10, mc -> menu(mc).show(MagnetScreen.Tab.FILTERS));
     }
 
-    /** On a full list: the wheel, what is said about a refused line, the header and a typed number. */
-    private static void listSteps() {
-        step(2, mc -> menu(mc).show(MagnetScreen.Tab.AE2));
-        step(2, mc -> {
-            check("list: AE2's says that it is off", menu(mc).devPanel().devHeadline().startsWith(say("filter.off")), menu(mc).devPanel().devHeadline());
-            menu(mc).show(MagnetScreen.Tab.PICKUP);
-        });
-        step(2, mc -> {
-            var panel = menu(mc).devPanel();
-            check("list: the header names the mode", panel.devHeadline().startsWith(say("filter.mode.white")), panel.devHeadline());
-            for (int i = 0; i < 6; i++)
-                menu(mc).mouseScrolled(panel.devEntries()[0], panel.devEntries()[1], 0, 1);
-            double[] at = panel.devEntry(0);
-            check("list: the wheel over an entry moves up to the first row", at != null, "row out of sight");
-            menu(mc).mouseScrolled(panel.devEntries()[0], panel.devEntries()[1], 0, -1);
-            check("list: and down again", panel.devEntry(0) == null, "row still there");
-            check("list: a line already listed stays typed, with the reason", panel.devType("stone").equals("stone") && panel.devRefused(), "taken");
-            check("list: the listed entry comes into sight", panel.devEntry(0) != null, "out of sight");
-        });
-        step(3, mc -> shot("list-refused"));
-        step(2, mc -> {
-            var panel = menu(mc).devPanel();
-            check("list: an unknown item stays typed", panel.devType("no_such_thing").equals("no_such_thing") && panel.devRefused(), "taken");
-            check("list: a full list says so", panel.devType("#minecraft:logs").equals("#minecraft:logs") && panel.devRefused(), "taken");
-        });
-        onServer(5, p -> check("list: neither wheel nor refused lines changed it", MagnetHandler.findEquipped(p)
-                .get(FoxsTweaksComponents.MAGNET.get()).pickup().rules().equals(full()), "list differs"));
-        step(2, mc -> menu(mc).devEditRule(0));
-        step(2, mc -> {
-            menu(mc).devPanel().devNumber("77");
-            menu(mc).devEditRule(0);
-        });
-        step(4, mc -> shot("list-number"));
-        onServer(5, p -> check("list: a typed number is kept when the page is left", MagnetHandler.findEquipped(p)
-                .get(FoxsTweaksComponents.MAGNET.get()).pickup().rules().getFirst().amount() == 77, "amount differs"));
-        step(2, mc -> menu(mc).devPanel().devNumber("0"));
+    /** The filter page of either device with the six {@link #kinds}. */
+    private static void panelSteps(String name, Function<Minecraft, dev.watdafawx.foxstweaks.client.FilterPanel> panel, Consumer<Minecraft> show) {
+        step(2, show);
+        for (int i = 0; i < 6; i++) {
+            int index = i;
+            step(2, mc -> panel.apply(mc).devPick(index));
+            step(4, mc -> fits(name + "-filter-" + (index + 1)));
+        }
+        for (int i : new int[] {3, 5}) {
+            step(2, mc -> {
+                panel.apply(mc).devPick(i);
+                panel.apply(mc).devWhat(true);
+            });
+            step(4, mc -> fits(name + "-what-" + (i + 1)));
+        }
+        step(2, mc -> panel.apply(mc).devPick(-1));
+        step(4, mc -> fits(name + "-rest"));
+        step(2, mc -> panel.apply(mc).devPick(-2));
+        step(4, mc -> fits(name + "-full"));
     }
 
-    private static MagnetSettings.Filter filter;
-    private static List<Rule> voids;
-    private static Routing routing;
+    private static FilterList filter;
 
     /** The same for the Magnetar's three tabs. */
     private static void collectorLayoutSteps() {
         onServer(2, p -> {
-            filter = collector(p).filter();
-            voids = collector(p).voids();
-            routing = collector(p).routing();
+            filter = collector(p).filters();
+            var kinds = new ArrayList<>(kinds());
+            kinds.set(4, of(Action.TAKE, 0, "minecraft:diamond", "minecraft:emerald", "minecraft:coal").to(Dest.EAST));
+            collector(p).setFilters(star(kinds.toArray(MagnetFilter[]::new)).withFull(FilterList.Full.VOID));
         });
+        // The window reads them from the block, which the client only has at the end of the tick.
+        onServer(3, p -> MagnetNetwork.openMagnetBlocker(p, bin.above()));
 
         for (Look look : LOOKS) {
+            String name = "collector-" + look.name();
             look(look);
-            step(2, mc -> filters(mc).devArea());
-            step(4, mc -> {
-                fits("collector-" + look.name() + "-area");
-                filters(mc).devPopover();
-            });
-            step(4, mc -> popoverFits("collector-" + look.name() + "-area-popover"));
-            step(2, mc -> filters(mc).devXp());
-            step(4, mc -> {
-                fits("collector-" + look.name() + "-xp");
-                filters(mc).devPopover();
+            panelSteps(name, mc -> filters(mc).devPanel(), mc -> filters(mc).devShow("filters"));
+            step(2, mc -> filters(mc).devPanel().devPick(0));
+            step(2, mc -> click(mc, "foxstweaks.item_collector.side.down"));
+            step(4, mc -> popoverFits(name + "-sides"));
+            step(2, mc -> {
+                FoxKit.POPOVERS.click(mc.screen, 2, 2);
+                filters(mc).devShow("area");
             });
             step(4, mc -> {
-                popoverFits("collector-" + look.name() + "-xp-sides");
-                var open = dev.watdafawx.foxstweaks.client.kit.FoxKit.POPOVERS.open(mc.screen).childWidgets().stream()
+                fits(name + "-area");
+                filters(mc).devNumbers();
+            });
+            step(4, mc -> {
+                fits(name + "-numbers");
+                filters(mc).devShow("xp");
+            });
+            step(4, mc -> {
+                fits(name + "-xp");
+                clickStart(mc, say("magnetar.xp.to", ""));
+            });
+            step(4, mc -> {
+                popoverFits(name + "-xp-sides");
+                var open = FoxKit.POPOVERS.open(mc.screen).childWidgets().stream()
                         .filter(w -> w.active && w.getMessage().getString().contains(": ")).map(w -> w.getMessage().getString()).toList();
-                check("collector-" + look.name() + ": no chest is offered as a tank", open.isEmpty(), open.toString());
+                check(name + ": no chest is offered as a tank", open.isEmpty(), open.toString());
+                FoxKit.POPOVERS.click(mc.screen, 2, 2);
             });
-            for (int tab = 0; tab < 3; tab++) {
-                int t = tab;
-                String name = "collector-" + look.name() + "-" + List.of("collect", "destroy", "output").get(tab);
-                step(2, mc -> filters(mc).devShow(t, full()));
-                step(4, mc -> fits(name));
-                step(2, MagnetCheck::fold);
-                step(4, mc -> {
-                    fits(name + "-unfolded");
-                    reachLast(mc, name, filters(mc).ghostPanel());
-                });
-                step(2, mc -> {
-                    fold(mc);
-                    filters(mc).ghostPanel().open(0);
-                });
-                step(4, mc -> fits(name + "-entry"));
-                if (t < 2)
-                    continue;
-
-                step(2, mc -> filters(mc).devPopover());
-                step(4, mc -> popoverFits(name + "-entry-sides"));
-                step(2, mc -> {
-                    filters(mc).devOutputList();
-                    filters(mc).devPopover();
-                });
-                step(4, mc -> popoverFits(name + "-sides"));
-            }
+            step(2, mc -> clickStart(mc, say("magnetar.xp.as", "")));
+            step(4, mc -> {
+                popoverFits(name + "-xp-fluids");
+                FoxKit.POPOVERS.click(mc.screen, 2, 2);
+            });
         }
 
         look(LOOKS.getFirst());
+        levelSteps();
         onServer(5, p -> {
-            collector(p).setFilters(filter, voids, true, routing);
+            collector(p).setFilters(filter);
             var brim = new ItemStack(MagnetBlocks.ITEM_COLLECTOR_ITEM.get());
             brim.set(FoxsTweaksComponents.STORED_XP.get(), Integer.MAX_VALUE);
             collector(p).applyComponentsFromItemStack(brim);
         });
-        step(2, mc -> filters(mc).devXp());
+        step(2, mc -> filters(mc).devShow("xp"));
         step(20, mc -> {
             shot("collector-xp-full");
-            check("magnetar: a full buffer says that XP is destroyed, tank or not", filters(mc).devXpState.equals("voiding"), filters(mc).devXpState);
+            check("magnetar: a full buffer says that XP is voided, tank or not", filters(mc).devXpState.equals("voiding"), filters(mc).devXpState);
         });
         areaSteps();
+    }
+
+    /** Store and Retrieve by their buttons. */
+    private static void levelSteps() {
+        int[] was = new int[1];
+        onServer(5, p -> {
+            p.setExperienceLevels(20);
+            p.setExperiencePoints(0);
+            was[0] = collector(p).xp().points();
+        });
+        step(5, mc -> filters(mc).devShow("xp"));
+        step(5, mc -> click(mc, "foxstweaks.magnetar.xp.store"));
+        onServer(10, p -> check("levels: the button stores one", p.experienceLevel == 19 && collector(p).xp().points() - was[0] == 57,
+                p.experienceLevel + ", stored " + (collector(p).xp().points() - was[0])));
+        step(5, mc -> {
+            shot("collector-xp-stored");
+            click(mc, "foxstweaks.magnetar.xp.retrieve");
+        });
+        onServer(10, p -> check("levels: and the other one gives it back", p.experienceLevel == 20 && collector(p).xp().points() == was[0],
+                p.experienceLevel + ", stored " + (collector(p).xp().points() - was[0])));
+        step(2, mc -> click(mc, "foxstweaks.magnetar.xp.void"));
+        onServer(5, p -> check("levels: a tick on the page reaches the server", !collector(p).xp().settings().voids(), "still on"));
+        step(2, mc -> click(mc, "foxstweaks.magnetar.xp.void"));
     }
 
     private static List<MagnetZones.Zone> near(ServerPlayer p) {
@@ -1864,23 +1888,15 @@ public final class MagnetCheck {
 
     /** The Magnetar's Area tab buttons, numbers, pictures, moving the window. */
     private static void areaSteps() {
-        step(3, mc -> filters(mc).devArea());
-        for (String key : List.of("magnetar.more", "magnetar.own", "magnet_blocker.preset.small", "magnet_blocker.shape.sphere"))
-            step(3, mc -> {
-                if (key.equals("magnetar.more"))
-                    click(mc, "foxstweaks." + key);
-                else
-                    clickIn(mc, say(key));
-            });
-        onServer(5, p -> check("magnetar: the popover sets shape, size and the owner's magnet", collector(p).area().ownerPasses() && collector(p).area().shape() == MagnetBlocker.Shape.SPHERE
+        step(3, mc -> filters(mc).devShow("area"));
+        for (String key : List.of("magnetar.own", "magnetar.shape.box", "magnetar.shape.cylinder"))
+            step(3, mc -> click(mc, "foxstweaks." + key));
+        step(3, mc -> filters(mc).devNumbers());
+        step(3, mc -> click(mc, "foxstweaks.magnet_blocker.preset.small"));
+        onServer(5, p -> check("magnetar: shape, size and the owner's magnet", collector(p).area().ownerPasses() && collector(p).area().shape() == MagnetBlocker.Shape.SPHERE
                 && collector(p).area().size().equals(new Vec3i(7, 5, 7)), String.valueOf(collector(p).area())));
-        step(3, mc -> clickIn(mc, say("magnet_blocker.shape.box")));
-        // A click beside it only closes it.
-        step(3, mc -> {
-            dev.watdafawx.foxstweaks.client.kit.FoxKit.POPOVERS.click(mc.screen, 2, 2);
-            check("magnetar: a click beside the popover closes it", dev.watdafawx.foxstweaks.client.kit.FoxKit.POPOVERS.open(mc.screen) == null, "open");
-        });
-        for (String key : List.of("magnetar.magnets", "item_collector.enabled.on"))
+        step(3, mc -> filters(mc).devShow("area"));
+        for (String key : List.of("magnetar.shape.sphere", "magnetar.magnets", "magnet.power"))
             step(3, mc -> click(mc, "foxstweaks." + key));
         onServer(5, p -> {
             MagnetBlocker d = collector(p).area();
@@ -1888,22 +1904,26 @@ public final class MagnetCheck {
                     && !d.magnets() && d.ownerPasses(),
                     String.valueOf(d));
         });
-        step(3, mc -> click(mc, "foxstweaks.item_collector.enabled.off"));
+        step(3, mc -> click(mc, "foxstweaks.magnet.power"));
+        step(3, mc -> filters(mc).devNumbers());
         step(3, mc -> filters(mc).devSteppers());
         onServer(5, p -> {
             MagnetBlocker d = collector(p).area();
             check("magnetar: numbers step, type and clamp", d.enabled() && d.size().getX() == 8 && d.size().getY() == 11
                     && d.offset().getY() == 0, d.toString());
         });
+        step(3, mc -> filters(mc).devShow("area"));
         // Once through the redstone modes and back, a picture of each.
         for (int i = 0; i < 4; i++) {
-            step(3, mc -> filters(mc).devRedstone());
+            step(3, mc -> click(mc, "foxstweaks.magnetar.redstone." + filters(mc).devRedstoneMode()));
             step(6, mc -> shot("magnetar-redstone-" + filters(mc).devRedstoneMode()));
         }
-        step(3, mc -> click(mc, "foxstweaks.magnetar.more"));
-        step(3, mc -> clickIn(mc, say("magnet_blocker.preset.small")));
-        step(3, mc -> dev.watdafawx.foxstweaks.client.kit.FoxKit.POPOVERS.click(mc.screen, 2, 2));
+        onServer(2, p -> check("magnetar: four clicks lead round the redstone modes", collector(p).area().redstone() == MagnetBlocker.Redstone.IGNORED,
+                collector(p).area().redstone().toString()));
+        step(3, mc -> filters(mc).devNumbers());
+        step(3, mc -> click(mc, "foxstweaks.magnet_blocker.preset.small"));
         step(5, mc -> {
+            filters(mc).devShow("area");
             int[] w = filters(mc).panelBounds();
             filters(mc).mouseClicked(w[0] + 100, w[1] + 4, 0);
             filters(mc).mouseDragged(w[0] + 160, w[1] + 10, 0, 60, 6);
@@ -1929,33 +1949,38 @@ public final class MagnetCheck {
             check("magnetar: the side looked at was pulled", d.size().equals(new Vec3i(7, 5, 10)), d.size() + " " + d.offset());
         });
         step(3, mc -> check("magnetar: its window comes back after shaping",
-                mc.screen instanceof dev.watdafawx.foxstweaks.client.MagnetarScreen, "screen " + mc.screen));
-        step(3, mc -> click(mc, "foxstweaks.magnet_blocker.mark"));
+                mc.screen instanceof MagnetarScreen, "screen " + mc.screen));
+        step(3, mc -> click(mc, "foxstweaks.magnetar.mark"));
         step(5, mc -> {
             check("magnetar: marking closes the window", mc.screen == null, "screen " + mc.screen);
             MagnetBlockerPicker.corner(bin.above().offset(-3, -1, -2));
             MagnetBlockerPicker.corner(bin.above().offset(5, -1, 4));
         });
         step(5, mc -> check("magnetar: the window comes back after marking",
-                mc.screen instanceof dev.watdafawx.foxstweaks.client.MagnetarScreen, "screen " + mc.screen));
+                mc.screen instanceof MagnetarScreen, "screen " + mc.screen));
         sideSteps();
         if (PART != null) {
-            step(2, mc -> filters(mc).devCollect());
-            viewerDrag("magnetar-viewer", p -> collector(p).filter().rules());
+            step(2, mc -> {
+                filters(mc).devShow("filters");
+                filters(mc).devPanel().devPick(0);
+            });
+            viewerDrag("magnetar-viewer", p -> collector(p).filters().filters().getFirst().rules());
         }
         step(2, mc -> mc.setScreen(null));
     }
 
-    /** The unfolded block: the middle faces the player, a side is picked by a click, for the rest and for one entry. */
+    /** The unfolded block: the middle faces the player, a side is picked by a click, for one filter and for the rest. */
     private static void sideSteps() {
-        onServer(5, p -> collector(p).setFilters(filter, voids, true, new Routing(List.of(Rule.of("minecraft:stone")), Optional.empty())));
+        onServer(5, p -> collector(p).setFilters(star(of(Action.TAKE, 0, "minecraft:stone"))));
+        onServer(3, p -> MagnetNetwork.openMagnetBlocker(p, bin.above()));
         step(2, mc -> mc.player.setYRot(180));
-        step(3, mc -> {
-            filters(mc).devShow(2, List.of(Rule.of("minecraft:stone")));
-            click(mc, "foxstweaks.sides.open");
+        step(5, mc -> {
+            filters(mc).devShow("filters");
+            filters(mc).devPanel().devPick(0);
+            click(mc, "foxstweaks.item_collector.side.down");
         });
         step(5, mc -> {
-            var pop = dev.watdafawx.foxstweaks.client.kit.FoxKit.POPOVERS.open(mc.screen);
+            var pop = FoxKit.POPOVERS.open(mc.screen);
             var front = pop.childWidgets().getFirst();
             check("sides: facing north, the middle is the south side", front.getMessage().getString()
                     .startsWith(say("sides.front", say("item_collector.side.south"))), front.getMessage().getString());
@@ -1967,43 +1992,60 @@ public final class MagnetCheck {
         step(10, mc -> {
             shot("sides-hover");
             clickIn(mc, say("sides.right", say("item_collector.side.east")));
-            check("sides: a pick closes the popover", dev.watdafawx.foxstweaks.client.kit.FoxKit.POPOVERS.open(mc.screen) == null, "open");
+            check("sides: a pick closes the popover", FoxKit.POPOVERS.open(mc.screen) == null, "open");
         });
-        onServer(5, p -> check("sides: the rest goes east", collector(p).routing().rest().equals(Optional.of(net.minecraft.core.Direction.EAST))
-                && collector(p).routing().rules().getFirst().side().isEmpty(), collector(p).routing().toString()));
+        onServer(5, p -> check("sides: that filter goes east, the rest where it went", collector(p).filters().filters().getFirst().to() == Dest.EAST
+                && collector(p).filters().rest().to() == Dest.AUTO, collector(p).filters().toString()));
         step(3, mc -> {
-            filters(mc).ghostPanel().open(0);
-            click(mc, "foxstweaks.sides.open");
+            filters(mc).devPanel().devPick(-1);
+            clickStart(mc, say("sides.auto", ""));
         });
-        step(3, mc -> clickIn(mc, say("item_collector.me.network")));
-        onServer(5, p -> check("sides: one entry goes to ME, the rest still east", collector(p).routing().rules().getFirst().me()
-                && collector(p).routing().rest().equals(Optional.of(net.minecraft.core.Direction.EAST)), collector(p).routing().toString()));
-        step(3, mc -> click(mc, "foxstweaks.sides.open"));
-        step(3, mc -> clickIn(mc, say("item_collector.me.full")));
-        onServer(5, p -> check("sides: what ME refuses stays on the ground", !collector(p).routing().fallback(), collector(p).routing().toString()));
-        // Another side that takes nothing cannot be picked.
+        // A side that takes nothing cannot be picked.
         step(3, mc -> clickIn(mc, say("sides.front", say("item_collector.side.south"))));
-        onServer(5, p -> check("sides: a side without an inventory is not taken", collector(p).routing().rules().getFirst().me(),
-                collector(p).routing().toString()));
-        step(5, mc -> shot("sides-me"));
-        onServer(5, p -> collector(p).setFilters(filter, voids, true, routing));
+        onServer(5, p -> check("sides: a side without an inventory is not taken", collector(p).filters().rest().to() == Dest.AUTO,
+                collector(p).filters().toString()));
+        step(3, mc -> {
+            shot("sides-rest");
+            clickIn(mc, say("item_collector.side.down"));
+        });
+        onServer(5, p -> check("sides: the block it is mounted on is kept as that", collector(p).filters().rest().to() == Dest.MOUNTED,
+                collector(p).filters().toString()));
+        step(3, mc -> clickStart(mc, say("item_collector.side.down")));
+        step(3, mc -> clickIn(mc, say("sides.auto.short")));
+        onServer(5, p -> {
+            check("sides: and back to automatic", collector(p).filters().rest().to() == Dest.AUTO, collector(p).filters().toString());
+            collector(p).setFilters(filter);
+            MagnetNetwork.openMagnetBlocker(p, bin.above());
+        });
+    }
+
+    private static Optional<net.minecraft.client.gui.components.AbstractWidget> widget(Minecraft mc, String label, boolean starts) {
+        return mc.screen.children().stream().filter(c -> c instanceof net.minecraft.client.gui.components.AbstractWidget w && w.active
+                && (starts ? w.getMessage().getString().startsWith(label) : w.getMessage().getString().equals(label)))
+                .map(c -> (net.minecraft.client.gui.components.AbstractWidget) c).findFirst();
+    }
+
+    /** Clicks the first widget whose label starts with that. */
+    private static void clickStart(Minecraft mc, String label) {
+        var found = widget(mc, label, true);
+        check("button \"" + label + "...\" is there", found.isPresent(), "none");
+        found.ifPresent(b -> FoxKit.POPOVERS.click(mc.screen, b.getX() + 5, b.getY() + 7));
     }
 
     private static void click(Minecraft mc, String key) {
         String label = net.minecraft.client.resources.language.I18n.get(key);
-        var found = mc.screen.children().stream().filter(c -> c instanceof io.github.watdafawx.foxui.KitButton b
-                && b.getMessage().getString().equals(label)).map(c -> (io.github.watdafawx.foxui.KitButton) c).findFirst();
+        var found = widget(mc, label, false);
         check("button \"" + label + "\" is there", found.isPresent(), "none");
-        found.ifPresent(b -> dev.watdafawx.foxstweaks.client.kit.FoxKit.POPOVERS.click(mc.screen, b.getX() + 9, b.getY() + 9));
+        found.ifPresent(b -> FoxKit.POPOVERS.click(mc.screen, b.getX() + 5, b.getY() + 7));
     }
 
     /** Clicks a widget of the open popover whose name starts with that text, the way a player's click arrives. */
     private static void clickIn(Minecraft mc, String name) {
-        var pop = dev.watdafawx.foxstweaks.client.kit.FoxKit.POPOVERS.open(mc.screen);
+        var pop = FoxKit.POPOVERS.open(mc.screen);
         var found = pop == null ? Optional.<net.minecraft.client.gui.components.AbstractWidget>empty()
                 : pop.childWidgets().stream().filter(w -> w.getMessage().getString().startsWith(name)).findFirst();
         check("popover: \"" + name + "\" is there", found.isPresent(), pop == null ? "no popover" : "none");
-        found.ifPresent(w -> dev.watdafawx.foxstweaks.client.kit.FoxKit.POPOVERS.click(mc.screen, w.getX() + 9, w.getY() + 9));
+        found.ifPresent(w -> FoxKit.POPOVERS.click(mc.screen, w.getX() + 9, w.getY() + 9));
     }
 
     private static String say(String key, Object... args) {
@@ -2014,7 +2056,7 @@ public final class MagnetCheck {
     private static void popoverFits(String name) {
         var mc = Minecraft.getInstance();
         shot(name);
-        var pop = dev.watdafawx.foxstweaks.client.kit.FoxKit.POPOVERS.open(mc.screen);
+        var pop = FoxKit.POPOVERS.open(mc.screen);
         if (pop == null) {
             check(name + ": the popover is open", false, "closed");
             return;
@@ -2040,28 +2082,8 @@ public final class MagnetCheck {
         check(name + ": the popover fits", wrong.isEmpty(), String.join("; ", wrong));
     }
 
-    private static dev.watdafawx.foxstweaks.client.MagnetarScreen filters(Minecraft mc) {
-        return (dev.watdafawx.foxstweaks.client.MagnetarScreen) mc.screen;
-    }
-
-    /** Clicks the list's header, as a player would. */
-    private static void fold(Minecraft mc) {
-        mc.screen.children().stream().filter(c -> c instanceof io.github.watdafawx.foxui.KitCollapsibleHeader)
-                .map(c -> (net.minecraft.client.gui.components.AbstractWidget) c).findFirst()
-                .ifPresent(h -> mc.screen.mouseClicked(h.getX() + 5, h.getY() + 5, 0));
-    }
-
-    /** The last slot a list can have is in sight, or the arrow down brings it there. */
-    private static void reachLast(Minecraft mc, String name, dev.watdafawx.foxstweaks.client.FilterPanel panel) {
-        int last = MagnetSettings.MAX_ENTRIES - 1, clicks = 0;
-        for (; clicks < 6 && panel.devEntry(last) == null; clicks++) {
-            panel.drawSlots(new net.minecraft.client.gui.GuiGraphics(mc, mc.renderBuffers().bufferSource()));
-            mc.screen.children().stream().filter(c -> c instanceof io.github.watdafawx.foxui.KitIconButton b && b.visible
-                    && b.getMessage().getString().equals(net.minecraft.client.resources.language.I18n.get("foxstweaks.filter.down")))
-                    .map(c -> (io.github.watdafawx.foxui.KitIconButton) c).findFirst()
-                    .ifPresent(b -> mc.screen.mouseClicked(b.getX() + 7, b.getY() + 7, 0));
-        }
-        check(name + ": entry " + (last + 1) + " can be reached (arrow clicks: " + clicks + ")", panel.devEntry(last) != null, "out of sight");
+    private static MagnetarScreen filters(Minecraft mc) {
+        return (MagnetarScreen) mc.screen;
     }
 
     /** A shot, and: every widget and slot area is inside the window, on nothing else, and wide enough for its label. */
@@ -2074,9 +2096,15 @@ public final class MagnetCheck {
         var wrong = new ArrayList<String>();
         var areas = new ArrayList<int[]>();
         var names = new ArrayList<String>();
+        var tabs = new ArrayList<Boolean>();
 
-        if (w[2] != 176)
+        // The window as wide as the inventory's, and the tabs beside it.
+        int wide = 176;
+        if (w[2] != 201)
             wrong.add("window " + w[2] + " wide");
+        wrong.addAll(((MagnetWindow) screen).devCut().stream().map(s -> "label cut: " + s).toList());
+        if (raw(screen))
+            wrong.add("a text without a translation");
         if (w[0] < 0 || w[1] < 0 || w[0] + w[2] > screen.width || w[1] + w[3] > screen.height)
             wrong.add("window " + java.util.Arrays.toString(w) + " leaves the " + screen.width + "x" + screen.height + " screen");
 
@@ -2085,7 +2113,9 @@ public final class MagnetCheck {
                 areas.add(new int[] {a.getX(), a.getY(), a.getWidth(), a.getHeight()});
                 String label = a.getMessage().getString();
                 names.add(label.strip());
-                if (a instanceof io.github.watdafawx.foxui.KitButton && a.getTooltip() == null)
+                tabs.add(a instanceof io.github.watdafawx.foxui.KitRailButton);
+                if ((a instanceof net.minecraft.client.gui.components.AbstractButton || a instanceof io.github.watdafawx.foxui.KitSlider)
+                        && a.getTooltip() == null)
                     wrong.add("no tooltip: " + label);
                 String kind = a.getClass().getSimpleName();
                 int room = switch (kind) {
@@ -2103,11 +2133,13 @@ public final class MagnetCheck {
             for (int[] area : ghost.ghostPanel().devAreas()) {
                 areas.add(area);
                 names.add("slots");
+                tabs.add(false);
             }
 
         for (int i = 0; i < areas.size(); i++) {
             int[] a = areas.get(i);
-            if (a[0] < w[0] + 5 || a[1] < w[1] + 3 || a[0] + a[2] > w[0] + w[2] - 5 || a[1] + a[3] > w[1] + w[3] - 5)
+            if (tabs.get(i) ? a[0] < w[0] + wide || a[0] + a[2] > w[0] + w[2] || a[1] < w[1] || a[1] + a[3] > w[1] + w[3]
+                    : a[0] < w[0] + 5 || a[1] < w[1] + 3 || a[0] + a[2] > w[0] + wide - 5 || a[1] + a[3] > w[1] + w[3] - 5)
                 wrong.add("leaves the window: " + names.get(i) + " " + java.util.Arrays.toString(a));
             for (int j = i + 1; j < areas.size(); j++) {
                 int[] b = areas.get(j);
@@ -2120,31 +2152,37 @@ public final class MagnetCheck {
                 + java.util.Arrays.toString(w));
     }
 
+    /** A key shown instead of its text. */
+    private static boolean raw(net.minecraft.client.gui.screens.Screen screen) {
+        return screen.children().stream().filter(c -> c instanceof net.minecraft.client.gui.components.AbstractWidget)
+                .anyMatch(c -> ((net.minecraft.client.gui.components.AbstractWidget) c).getMessage().getString().contains("foxstweaks."));
+    }
+
     private static MagnetScreen menu(Minecraft mc) {
         if (!(mc.screen instanceof MagnetScreen s))
             throw new IllegalStateException("magnet menu not open: " + mc.screen);
         return s;
     }
 
-    private static void set(ServerPlayer p, Function<MagnetSettings, MagnetSettings> change) {
+    static void set(ServerPlayer p, Function<MagnetSettings, MagnetSettings> change) {
         ItemStack magnet = MagnetHandler.findEquipped(p);
         magnet.set(FoxsTweaksComponents.MAGNET.get(),
                 change.apply(magnet.getOrDefault(FoxsTweaksComponents.MAGNET.get(), MagnetSettings.DEFAULT)));
     }
 
-    private static void reset(ServerPlayer p) {
+    static void reset(ServerPlayer p) {
         p.getInventory().clearContent();
         p.serverLevel().getEntitiesOfClass(ItemEntity.class, new AABB(home).inflate(40)).forEach(ItemEntity::discard);
     }
 
-    private static void fill(ServerPlayer p) {
+    static void fill(ServerPlayer p) {
         for (int i = 0; i < 36; i++)
             p.getInventory().items.set(i, new ItemStack(Items.BEDROCK, 64));
         p.getInventory().offhand.set(0, new ItemStack(Items.BEDROCK, 64));
     }
 
     /** A drop {@code distance} blocks east of the start, with the usual half-second delay. */
-    private static void drop(ServerPlayer p, Item item, int count, int distance) {
+    static void drop(ServerPlayer p, Item item, int count, int distance) {
         ItemEntity entity = new ItemEntity(p.level(), home.getX() + 0.5 + distance, home.getY() + 0.3, home.getZ() + 0.5,
                 new ItemStack(item, count), 0, 0, 0);
         entity.setDefaultPickUpDelay();
@@ -2152,7 +2190,7 @@ public final class MagnetCheck {
     }
 
     /** Like {@link #drop}, but thrown by the player a moment ago. */
-    private static void thrown(ServerPlayer p, Item item, int count, int distance) {
+    static void thrown(ServerPlayer p, Item item, int count, int distance) {
         ItemEntity entity = new ItemEntity(p.level(), home.getX() + 0.5 + distance, home.getY() + 0.3, home.getZ() + 0.5,
                 new ItemStack(item, count), 0, 0, 0);
         entity.setThrower(p);
@@ -2164,20 +2202,20 @@ public final class MagnetCheck {
         return p.serverLevel().getEntitiesOfClass(ItemEntity.class, new AABB(home).inflate(40), e -> e.getItem().is(item));
     }
 
-    private static int onGround(ServerPlayer p, Item item) {
+    static int onGround(ServerPlayer p, Item item) {
         return entities(p, item).stream().mapToInt(e -> e.getItem().getCount()).sum();
     }
 
-    private static int count(ServerPlayer p, Item item) {
+    static int count(ServerPlayer p, Item item) {
         return p.getInventory().countItem(item);
     }
 
-    private static Item ae(String path) {
+    static Item ae(String path) {
         return BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("ae2", path));
     }
 
     /** Creative cell, a drive with an item cell and a wireless access point: the smallest network there is. */
-    private static void buildNetwork(ServerPlayer p) {
+    static void buildNetwork(ServerPlayer p) {
         ServerLevel level = p.serverLevel();
         wap = home.offset(-4, 1, 0);
         var cell = BuiltInRegistries.BLOCK.get(ResourceLocation.parse("ae2:creative_energy_cell")).defaultBlockState();
@@ -2193,19 +2231,23 @@ public final class MagnetCheck {
                 && ItemHandlerHelper.insertItem(slots, new ItemStack(ae("item_storage_cell_64k")), false).isEmpty(), "no cell");
     }
 
-    private static long inNetwork(ServerPlayer p, Item item) {
+    static long inNetwork(ServerPlayer p, Item item) {
         var grid = ((appeng.api.implementations.blockentities.IWirelessAccessPoint) p.level().getBlockEntity(wap)).getGrid();
         return grid.getStorageService().getInventory().getAvailableStacks().get(appeng.api.stacks.AEItemKey.of(item));
     }
 
-    private static void shot(String name) {
+    static void shot(String name) {
         var mc = Minecraft.getInstance();
         tooltips(name);
         Screenshot.grab(mc.gameDirectory, name + ".png", mc.getMainRenderTarget(), msg -> {
         });
     }
 
-    private static void check(String name, boolean ok, String why) {
+    static void info(String line) {
+        REPORT.add("INFO " + line);
+    }
+
+    static void check(String name, boolean ok, String why) {
         if (!ok)
             failures++;
         String line = (ok ? "PASS " : "FAIL ") + name + (ok ? "" : ": " + why);

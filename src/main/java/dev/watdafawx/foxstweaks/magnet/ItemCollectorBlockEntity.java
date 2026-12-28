@@ -13,6 +13,9 @@ import org.jetbrains.annotations.Nullable;
 import dev.watdafawx.foxstweaks.FoxsTweaks;
 import dev.watdafawx.foxstweaks.FoxsTweaksComponents;
 import dev.watdafawx.foxstweaks.ServerConfig;
+import dev.watdafawx.foxstweaks.magnet.FilterList.Full;
+import dev.watdafawx.foxstweaks.magnet.MagnetFilter.Action;
+import dev.watdafawx.foxstweaks.magnet.MagnetFilter.Dest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.GlobalPos;
@@ -38,10 +41,10 @@ import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.items.ItemHandlerHelper;
 
 /**
- * The Item Collector: drops in its area go straight into the inventory it is mounted on, or whichever neighbour its
- * {@link Routing} names, with nothing stored in between. A block or mob drop is taken as it joins the level and never exists in the world; other new items are noted
+ * The Magnetar: drops in its area go straight into the inventory it is mounted on, or wherever its {@link FilterList}
+ * sends them, with nothing stored in between. A block or mob drop is taken as it joins the level and never exists in the world; other new items are noted
  * then and taken on the next tick. A sweep every few ticks catches the ones that move in, and slows down while the
- * inventory is full. What the named neighbours cannot take stays on the ground; it never goes anywhere else.
+ * inventory is full. What cannot be taken stays on the ground, unless {@link FilterList.Full} says otherwise.
  */
 public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
     static final int SWEEP = 8, FULL_SWEEP = 20;
@@ -52,10 +55,7 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
     private static final Map<Level, Set<ItemCollectorBlockEntity>> LOADED = new HashMap<>();
 
     private @Nullable MagnetBlocker area;
-    private MagnetSettings.Filter filter = new MagnetSettings.Filter(false, List.of());
-    private List<Rule> voids = List.of();
-    /** Never destroy a named, enchanted or otherwise changed item. */
-    private boolean protect = true;
+    private FilterList filters = FilterList.MAGNETAR;
     final CollectorAe2 ae = net.neoforged.fml.ModList.get().isLoaded("ae2") ? new CollectorAe2(this) : null;
     private String status = "unlinked";
 
@@ -63,7 +63,6 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
         return status;
     }
 
-    private Routing routing = Routing.NONE;
     private final CollectorXp xp = new CollectorXp(this);
 
     private final List<ItemEntity> noticed = new ArrayList<>();
@@ -85,20 +84,8 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
         return area != null ? area : MagnetBlocker.placed(GlobalPos.of(level.dimension(), worldPosition), false).modes(true, true);
     }
 
-    public MagnetSettings.Filter filter() {
-        return filter;
-    }
-
-    public List<Rule> voids() {
-        return voids;
-    }
-
-    public boolean protect() {
-        return protect;
-    }
-
-    public Routing routing() {
-        return routing;
+    public FilterList filters() {
+        return filters;
     }
 
     public void setArea(MagnetBlocker next) {
@@ -129,11 +116,8 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
             zones.removeMagnetBlocker(area().at());
     }
 
-    public void setFilters(MagnetSettings.Filter collect, List<Rule> trash, boolean keepSpecial, Routing outputs) {
-        filter = collect.sanitised();
-        voids = MagnetSettings.trim(trash);
-        protect = keepSpecial;
-        routing = outputs.sanitised();
+    public void setFilters(FilterList next) {
+        filters = next.sanitised();
         changed();
     }
 
@@ -236,15 +220,24 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
         return targets[i].getCapability();
     }
 
-    /** Whether any side something is sent to has an inventory. */
+    /** Whether anything could be done with an item: somewhere to put it, or a filter that destroys some outright. */
     private boolean connected() {
-        if (ae != null && !ae.resolve(this).status().equals("unlinked"))
-            return true;
-        if (target(routing.rest().orElse(mounted())) != null)
+        if (ae != null && !status.equals("unlinked"))
             return true;
 
-        for (Rule rule : routing.rules())
-            if (target(rule.side().orElse(mounted())) != null)
+        if (target(mounted()) != null || reaches(filters.rest()))
+            return true;
+
+        for (MagnetFilter filter : filters.filters())
+            if (!filter.paused() && (filter.action() == Action.VOID && filter.amount() == 0 || reaches(filter)))
+                return true;
+
+        return false;
+    }
+
+    private boolean reaches(MagnetFilter filter) {
+        for (Dest dest : filter.dests())
+            if (target(dest.side(mounted())) != null)
                 return true;
 
         return false;
@@ -265,44 +258,65 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
 
     private void take(ItemEntity item, boolean skipFull) {
         ItemStack stack = item.getItem();
+        boolean mayVoid = ServerConfig.magnetAllowVoid();
+        MagnetFilter filter = filters.pick(stack, mayVoid);
+        boolean voids = filter.action() == Action.VOID;
+
+        if (filter.action() == Action.LEAVE)
+            return;
+
+        // What is kept has to go somewhere; without that it needs no inventory at all.
+        if (voids && filter.amount() == 0) {
+            grabbed(item.position());
+            item.discard();
+            return;
+        }
+
         List<IItemHandler> into = new ArrayList<>();
         List<Direction> sides = new ArrayList<>();
-        boolean open = false;
+        boolean open = false, missing = false;
 
         var output = ae == null ? null : ae.resolve(this);
-        var routes = routing.sides(stack, mounted(), output != null && !output.status().equals("unlinked"));
+        boolean linked = output != null && !output.status().equals("unlinked");
+        List<Dest> dests = new ArrayList<>();
+        for (Dest dest : filter.dests()) {
+            Dest at = dest == Dest.AUTO ? linked ? Dest.ME : Dest.MOUNTED : dest;
+            if (at != Dest.ME && at != Dest.MOUNTED && at.side(mounted()) == mounted())
+                at = Dest.MOUNTED;
+            if (!dests.contains(at))
+                dests.add(at);
+        }
+
         int network = -1;
-        for (var route : routes) {
-            if (route.isEmpty() && output != null) {
+        for (Dest dest : dests) {
+            if (dest == Dest.ME && output != null) {
                 network = into.size();
                 open = true;
-                if (!routing.fallback() || routes.contains(java.util.Optional.of(mounted())))
+                missing |= output.grid() == null;
+                if (!filters.chest() || dests.contains(Dest.MOUNTED))
                     continue;
             }
-            Direction side = route.orElse(mounted());
+
+            Direction side = dest.side(mounted());
             IItemHandler handler = target(side);
 
             if (handler != null) {
                 into.add(handler);
                 sides.add(side);
                 open |= (full & 1 << side.ordinal()) == 0;
-            }
+            } else if (dest != Dest.ME)
+                missing = true;
         }
 
-        if ((network < 0 && into.isEmpty()) || (skipFull && !open))
+        // A side that was full is not asked again for every new drop, unless something is to be done about it being full.
+        if (network < 0 && into.isEmpty() || skipFull && !open && filters.full() == Full.LEAVE)
             return;
 
         int count = stack.getCount();
-        boolean kept = protect && !stack.getComponentsPatch().isEmpty();
-        Rule trash = ServerConfig.magnetAllowVoid() && !kept ? MagnetSettings.first(voids, stack) : null;
-
-        if (trash == null && !filter.passes(stack))
-            return;
-
-        // How many may still go in: a void rule keeps that many and destroys the rest; a collect rule just stops.
-        int limit = trash != null ? trash.amount() : filter.amount(stack);
+        // How many may still go in: a void filter keeps that many and destroys the rest; any other just stops.
+        int limit = filter.amount();
         int room = count;
-        if (trash != null || limit > 0) {
+        if (limit > 0) {
             long present = held(into, stack);
             if (network >= 0)
                 present += output.held(stack);
@@ -322,10 +336,16 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
                 full |= 1 << sides.get(i).ordinal();
         }
 
-        int stored = room - rest.getCount();
+        if (!rest.isEmpty() && filters.full() == Full.AE2 && network < 0 && output != null)
+            rest.shrink(output.insert(rest));
+        else if (!rest.isEmpty() && filters.full() == Full.VOID && mayVoid && !filters.spares(stack) && !missing
+                && (network < 0 || output.full(rest)) && full(into, rest))
+            rest = ItemStack.EMPTY;
+
+        int gone = room - rest.getCount();
 
         // Over the kept amount goes; what was to be kept but did not fit stays on the ground.
-        int left = trash != null ? room - stored : count - stored;
+        int left = voids ? room - gone : count - gone;
 
         if (left == count)
             return;
@@ -336,6 +356,28 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
             item.discard();
         else
             item.setItem(stack.copyWithCount(left));
+    }
+
+    /**
+     * Whether the inventories, which just refused the item, are full, and not merely closed to it: every slot that would
+     * hold it has something in it, and there is such a slot.
+     */
+    private static boolean full(List<IItemHandler> inventories, ItemStack stack) {
+        for (IItemHandler inventory : inventories) {
+            boolean fits = false;
+
+            for (int i = 0; i < inventory.getSlots(); i++)
+                if (inventory.isItemValid(i, stack)) {
+                    if (inventory.getStackInSlot(i).isEmpty())
+                        return false;
+                    fits = true;
+                }
+
+            if (!fits)
+                return false;
+        }
+
+        return true;
     }
 
     private static int held(List<IItemHandler> inventories, ItemStack stack) {
@@ -456,10 +498,7 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
         if (area != null)
             MagnetBlocker.CODEC.encodeStart(ops, area).result().ifPresent(v -> tag.put("area", v));
 
-        MagnetSettings.Filter.CODEC.encodeStart(ops, filter).result().ifPresent(v -> tag.put("filter", v));
-        Rule.CODEC.listOf().encodeStart(ops, voids).result().ifPresent(v -> tag.put("voids", v));
-        tag.putBoolean("protect", protect);
-        Routing.CODEC.encodeStart(ops, routing).result().ifPresent(v -> tag.put("routing", v));
+        FilterList.CODEC.encodeStart(ops, filters).result().ifPresent(v -> tag.put("filters", v));
         tag.put("xp", xp.save());
     }
 
@@ -478,18 +517,16 @@ public class ItemCollectorBlockEntity extends MagnetHeadBlockEntity {
             MagnetBlocker.CODEC.parse(ops, saved).result()
                     .ifPresent(v -> area = ((CompoundTag) saved).contains("magnets") ? v : v.modes(false, true));
 
-        if (tag.contains("filter"))
-            MagnetSettings.Filter.CODEC.parse(ops, tag.get("filter")).result().ifPresent(v -> filter = v);
-
-        if (tag.contains("voids"))
-            Rule.CODEC.listOf().parse(ops, tag.get("voids")).result().ifPresent(v -> voids = v);
-
-        protect = !tag.contains("protect") || tag.getBoolean("protect");
+        if (tag.contains("filters"))
+            FilterList.CODEC.parse(ops, tag.get("filters")).result().ifPresent(v -> filters = v);
+        else if (tag.contains("filter") || tag.contains("voids") || tag.contains("routing"))
+            filters = OldFilters.magnetar(
+                    OldFilters.Filter.CODEC.parse(ops, tag.getCompound("filter")).result().orElse(new OldFilters.Filter(false, List.of())),
+                    OldFilters.Entry.CODEC.listOf().parse(ops, tag.getList("voids", Tag.TAG_COMPOUND)).result().orElse(List.of()),
+                    !tag.contains("protect") || tag.getBoolean("protect"),
+                    OldFilters.Routing.CODEC.parse(ops, tag.getCompound("routing")).result().orElse(OldFilters.Routing.NONE), mounted());
 
         xp.load(tag.getCompound("xp"));
-
-        if (tag.contains("routing"))
-            Routing.CODEC.parse(ops, tag.get("routing")).result().ifPresent(v -> routing = v);
     }
 
     @Override

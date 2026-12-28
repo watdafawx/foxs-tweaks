@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.177.0
+
+- New screens for the Item Magnet and the Magnetar. There is one row of six filter slots. Each holds items, tags or whole mods and does one
+  thing: Take, AE2, Void or Leave. The Magnetar says Store instead of Take and can pick a side for it.
+- The first filter that matches decides. Drag a filter to change the order, right-click it to pause it. A paused filter keeps its items.
+- Click an item in your inventory, shown in the same window, to put it in the selected filter. Dragging from JEI or EMI works too.
+- With AE2 and Void you choose how many to keep on you, with Take where to stop.
+- Rest says what happens to everything that is in no filter. It can never be Void.
+- Full says what happens when there is no room: leave it, send it to AE2 or void it. Void only deletes when the storage is really full, never
+  because AE2 is offline or the chest is gone. It spares named and enchanted items if you want. The magnet also
+  spares anything a player threw.
+- Magnetar: store your own levels in it and take them back. Click for 1 level, Shift for 10, Ctrl for all. The page shows how much is stored.
+- Fixed: Jade called the Magnetar's tank empty while it held experience. It now shows the amount, also before you pick a fluid, and pipes can
+  pull it. Nothing is sent anywhere until you pick a fluid.
+- Your magnets and Magnetars keep doing what they did. Their old lists become filters; if that makes more than six, the row gets pages.
+- Removed: the Include, Exclude and Off lists, the separate Void and AE2 lists, priorities (the order of the row replaces them) and the big
+  unfolded filter grid. Clicking your items in the magnet's window no longer moves them.
+
 ## 1.176.1
 
 - Item Magnet and Magnetar: what was called Destroy is now called Void, and the Experience switch is Void overflow.

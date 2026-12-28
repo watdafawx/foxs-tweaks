@@ -118,7 +118,7 @@ final class AreaEditor {
         int widest = maxRange * 2 + 1;
         var fitted = new Vec3i(Math.min(size.getX(), widest), Math.min(size.getY(), widest), Math.min(size.getZ(), widest));
 
-        return settings.shaped(MagnetBlocker.Shape.BOX).area(fitted, new Vec3i(0, (fitted.getY() - 1) / 2, 0));
+        return settings.area(fitted, new Vec3i(0, (fitted.getY() - 1) / 2, 0));
     }
 
     MagnetBlocker centred() {

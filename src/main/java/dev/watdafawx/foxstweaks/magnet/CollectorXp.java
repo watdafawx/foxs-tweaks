@@ -43,7 +43,7 @@ public final class CollectorXp {
     /** As much as an int counts, like Just Dire Things' Experience Holder. */
     private static final int CAPACITY = Integer.MAX_VALUE;
 
-    /** {@code side} empty is the block it is mounted on, as in {@link Routing}. */
+    /** {@code side} empty is the block it is mounted on, {@code fluid} empty: nothing is sent anywhere. */
     public record Settings(boolean collects, boolean voids, Optional<ResourceLocation> fluid, Optional<Direction> side, boolean me) {
         public static final Settings NONE = new Settings(false, true, Optional.empty(), Optional.empty(), false);
         public static final Codec<Settings> CODEC = RecordCodecBuilder.create(i -> i.group(
@@ -74,8 +74,8 @@ public final class CollectorXp {
     private final ItemCollectorBlockEntity owner;
     private Settings settings = Settings.NONE;
     private int points;
-    /** Fluid already given out of the next point, always less than {@link #rate}. */
-    private int drawn;
+    /** Fluid already given out of the next point, and the {@link #rate} it went out at. */
+    private int drawn, drawnRate = DEFAULT_RATE;
     /** The last orb did not fit. */
     private boolean full;
     /** There is fluid to send, but nothing at the chosen side takes any. */
@@ -99,7 +99,7 @@ public final class CollectorXp {
         return points;
     }
 
-    /** The picked fluid, as much as the buffer can give. */
+    /** What the tank shows and pipes get, as much as the buffer can give; empty when the pack has no XP fluid. */
     public FluidStack available() {
         return tank.getFluidInTank(0);
     }
@@ -133,18 +133,19 @@ public final class CollectorXp {
         return DEFAULT_RATE;
     }
 
-    private Fluid fluid() {
+    /** The picked fluid; nothing else is ever sent anywhere. */
+    private Fluid picked() {
         Fluid fluid = settings.fluid().map(BuiltInRegistries.FLUID::get).orElse(Fluids.EMPTY);
         return fluid.is(FLUIDS) ? fluid : Fluids.EMPTY;
     }
 
-    void set(Settings next) {
-        // A point that was partly given out as the old fluid cannot be finished in another.
-        if (drawn > 0 && !next.fluid().equals(settings.fluid())) {
-            drawn = 0;
-            points--;
-        }
+    /** What the buffer is as a fluid: the picked one, else the first there is, so pipes and tooltips see that it holds something. */
+    public Fluid fluid() {
+        Fluid fluid = picked();
+        return fluid != Fluids.EMPTY ? fluid : fluids().stream().findFirst().orElse(Fluids.EMPTY);
+    }
 
+    void set(Settings next) {
         settings = next.fluid().map(BuiltInRegistries.FLUID::get).filter(f -> f.is(FLUIDS)).isPresent() ? next : next.as(Optional.empty());
         wait = 0;
         full = false;
@@ -197,8 +198,11 @@ public final class CollectorXp {
     }
 
     private void push(ServerLevel level) {
-        FluidStack out = available();
         stuck = false;
+        if (picked() == Fluids.EMPTY)
+            return;
+
+        FluidStack out = available();
         if (out.isEmpty())
             return;
 
@@ -225,10 +229,15 @@ public final class CollectorXp {
         return XpOrbs.points(orb);
     }
 
-    /** Millibuckets the buffer can give as the picked fluid. */
+    /** Millibuckets the buffer can give. */
     private int amount() {
         Fluid fluid = fluid();
-        return fluid == Fluids.EMPTY ? 0 : (int) Math.min((long) points * rate(fluid) - drawn, Integer.MAX_VALUE);
+        return fluid == Fluids.EMPTY ? 0 : (int) Math.clamp((long) points * rate(fluid) - owed(rate(fluid)), 0, Integer.MAX_VALUE);
+    }
+
+    /** What is already gone of the next point, at another fluid's rate. Rounded up, so changing fluids never makes any. */
+    private long owed(int rate) {
+        return drawnRate == rate ? drawn : ((long) drawn * rate + drawnRate - 1) / drawnRate;
     }
 
     private void spend(int amount) {
@@ -236,20 +245,44 @@ public final class CollectorXp {
             return;
 
         int rate = rate(fluid());
-        long total = (long) drawn + amount;
+        long total = owed(rate) + amount;
         drawn = (int) (total % rate);
+        drawnRate = rate;
         full = false;
         add((int) -(total / rate));
     }
 
-    /** Whole points, for the item of a broken block. */
-    int stored() {
+    /** Whole points: what a broken block's item and a player can take. */
+    public int stored() {
         return drawn > 0 ? points - 1 : points;
     }
 
-    void stored(int now) {
+    public void stored(int now) {
         points = now;
         drawn = 0;
+    }
+
+    /**
+     * Moves levels between the player and the buffer: {@code levels} of them, keeping how far the bar is, or as much as
+     * there is. Counted in points, so none are made or lost. At level 0 it is what the bar holds.
+     */
+    public void move(ServerPlayer player, boolean store, int levels) {
+        if (player.experienceLevel > LevelPoints.MOST)
+            return;
+
+        long have = LevelPoints.of(player.experienceLevel, player.experienceProgress);
+        long to = levels == Integer.MAX_VALUE ? store ? 0 : Long.MAX_VALUE
+                : LevelPoints.of(Math.clamp(player.experienceLevel + (store ? -1L : 1L) * levels, 0, LevelPoints.MOST),
+                store && player.experienceLevel == 0 ? 0 : player.experienceProgress);
+        int moved = (int) (store ? Math.min(have - to, CAPACITY - points) : Math.min(to - have, stored()));
+
+        if (moved <= 0)
+            return;
+
+        full = false;
+        add(store ? moved : -moved);
+        LevelPoints.set(player, store ? have - moved : have + moved);
+        tell(player);
     }
 
     /** The number only goes to players near enough to have the window open, never as a block update. */
@@ -279,21 +312,25 @@ public final class CollectorXp {
         Settings.CODEC.encodeStart(NbtOps.INSTANCE, settings).result().ifPresent(v -> tag.put("settings", v));
         tag.putInt("points", points);
         tag.putInt("drawn", drawn);
+        tag.putInt("drawnRate", drawnRate);
         return tag;
     }
 
     void load(CompoundTag tag) {
         settings = Settings.CODEC.parse(NbtOps.INSTANCE, tag.getCompound("settings")).result().orElse(Settings.NONE);
         points = Math.max(0, tag.getInt("points"));
-        // Rates may have changed since; and nothing can be owed out of an empty buffer.
-        drawn = points == 0 ? 0 : Math.clamp(tag.getInt("drawn"), 0, 999);
+        // Saved before 1.177.0 without its rate: that of the fluid that was picked.
+        drawnRate = tag.contains("drawnRate") ? Math.clamp(tag.getInt("drawnRate"), 1, 1000)
+                : picked() == Fluids.EMPTY ? DEFAULT_RATE : rate(picked());
+        // Nothing can be owed out of an empty buffer.
+        drawn = points == 0 ? 0 : Math.clamp(tag.getInt("drawn"), 0, drawnRate - 1);
     }
 
-    /** What pipes see: a tank of the picked fluid that can only be emptied. */
+    /** What pipes and tooltips see: a tank of {@link #fluid} that can only be emptied, or none without an XP fluid. */
     final IFluidHandler tank = new IFluidHandler() {
         @Override
         public int getTanks() {
-            return 1;
+            return fluid() == Fluids.EMPTY ? 0 : 1;
         }
 
         @Override

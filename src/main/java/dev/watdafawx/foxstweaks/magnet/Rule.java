@@ -4,9 +4,10 @@ import java.util.Locale;
 import java.util.Optional;
 
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
+import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
-import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponentPatch;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -14,18 +15,15 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * One line of a filter. {@code by} says what is matched: {@code item} itself, the tag or mod named in {@code value}, or
- * any item. The other conditions narrow it: {@code name} (part of the shown name), {@code enchanted}, {@code durability}
- * ({@link #UNUSED}, or "less than N percent left") and {@code data} (exactly these components). {@code amount} is what
- * the list using the rule makes of a count: a limit, or how many to keep; 0 is none. {@code side} and {@code priority}
- * (higher first) are only for an Item Collector's {@link Routing}.
+ * One entry of a {@link MagnetFilter}. {@code by} says what is matched: {@code item} itself, the tag or mod named in
+ * {@code value}, or any item. The other conditions narrow it: {@code name} (part of the shown name), {@code enchanted},
+ * {@code durability} ({@link #UNUSED}, or "less than N percent left") and {@code data} (exactly these components).
+ * {@code also} is a second rule the item has to match as well: only settings from before 1.177.0 make one, where two
+ * lists together decided ({@link OldFilters}).
  */
 public record Rule(String item, By by, String value, String name, Tri enchanted, int durability,
-        Optional<DataComponentPatch> data, int amount,
-        Optional<Direction> side, int priority, boolean me) {
+        Optional<DataComponentPatch> data, Optional<Rule> also) {
     public static final int UNUSED = -1;
-    public static final int MAX_AMOUNT = 1_000_000;
-    public static final int MAX_PRIORITY = 999;
 
     public enum By {
         ITEM, TAG, MOD, ANY
@@ -35,11 +33,17 @@ public record Rule(String item, By by, String value, String name, Tri enchanted,
         EITHER, YES, NO
     }
 
-    private static <E extends Enum<E>> Codec<E> named(Class<E> type) {
-        return Codec.STRING.xmap(s -> Enum.valueOf(type, s.toUpperCase(Locale.ROOT)), e -> e.name().toLowerCase(Locale.ROOT));
+    static <E extends Enum<E>> Codec<E> named(Class<E> type) {
+        return Codec.STRING.comapFlatMap(s -> {
+            for (E e : type.getEnumConstants())
+                if (e.name().equalsIgnoreCase(s))
+                    return DataResult.success(e);
+
+            return DataResult.error(() -> "Not a " + type.getSimpleName() + ": " + s);
+        }, e -> e.name().toLowerCase(Locale.ROOT));
     }
 
-    public static final Codec<Rule> CODEC = RecordCodecBuilder.create(i -> i.group(
+    static final MapCodec<Rule> MAP_CODEC = MapCodec.recursive("rule", self -> RecordCodecBuilder.mapCodec(i -> i.group(
             Codec.STRING.optionalFieldOf("item", "").forGetter(Rule::item),
             named(By.class).fieldOf("by").forGetter(Rule::by),
             Codec.STRING.optionalFieldOf("value", "").forGetter(Rule::value),
@@ -47,14 +51,12 @@ public record Rule(String item, By by, String value, String name, Tri enchanted,
             named(Tri.class).optionalFieldOf("enchanted", Tri.EITHER).forGetter(Rule::enchanted),
             Codec.INT.optionalFieldOf("durability", 0).forGetter(Rule::durability),
             DataComponentPatch.CODEC.optionalFieldOf("data").forGetter(Rule::data),
-            Codec.INT.optionalFieldOf("amount", 0).forGetter(Rule::amount),
-            Direction.CODEC.optionalFieldOf("side").forGetter(Rule::side),
-            Codec.INT.optionalFieldOf("priority", 0).forGetter(Rule::priority),
-            Codec.BOOL.optionalFieldOf("me", false).forGetter(Rule::me)
-    ).apply(i, Rule::new));
+            self.optionalFieldOf("also").forGetter(Rule::also)
+    ).apply(i, Rule::new)));
+    public static final Codec<Rule> CODEC = MAP_CODEC.codec();
 
     public static Rule of(String itemId) {
-        return new Rule(itemId, By.ITEM, "", "", Tri.EITHER, 0, Optional.empty(), 0, Optional.empty(), 0, false);
+        return new Rule(itemId, By.ITEM, "", "", Tri.EITHER, 0, Optional.empty(), Optional.empty());
     }
 
     /** A typed line: {@code mod:item}, {@code #tag}, {@code @mod} or {@code *} (any item). Null if it is none of these. */
@@ -109,53 +111,61 @@ public record Rule(String item, By by, String value, String name, Tri enchanted,
                 || (stack.getMaxDamage() - stack.getDamageValue()) * 100L >= (long) durability * stack.getMaxDamage()))
             return false;
 
-        return data.isEmpty() || stack.getComponentsPatch().equals(data.get());
+        return (data.isEmpty() || stack.getComponentsPatch().equals(data.get())) && (also.isEmpty() || also.get().matches(stack));
     }
 
     public Rule matching(By next, String nextValue) {
-        return new Rule(item, next, nextValue, name, enchanted, durability, data, amount, side, priority, me);
+        return new Rule(item, next, nextValue, name, enchanted, durability, data, also);
     }
 
     public Rule named(String next) {
-        return new Rule(item, by, value, next, enchanted, durability, data, amount, side, priority, me);
+        return new Rule(item, by, value, next, enchanted, durability, data, also);
     }
 
     public Rule enchanted(Tri next) {
-        return new Rule(item, by, value, name, next, durability, data, amount, side, priority, me);
+        return new Rule(item, by, value, name, next, durability, data, also);
     }
 
     public Rule worn(int next) {
-        return new Rule(item, by, value, name, enchanted, next, data, amount, side, priority, me);
+        return new Rule(item, by, value, name, enchanted, next, data, also);
     }
 
     public Rule exact(Optional<DataComponentPatch> next) {
-        return new Rule(item, by, value, name, enchanted, durability, next, amount, side, priority, me);
+        return new Rule(item, by, value, name, enchanted, durability, next, also);
     }
 
-    public Rule counted(int next) {
-        return new Rule(item, by, value, name, enchanted, durability, data, Math.clamp(next, 0, MAX_AMOUNT), side, priority, me);
+    Rule also(Optional<Rule> next) {
+        return new Rule(item, by, value, name, enchanted, durability, data, next);
     }
 
-    public Rule to(Optional<Direction> next) {
-        return new Rule(item, by, value, name, enchanted, durability, data, amount, next, priority, false);
+    /** This entry, narrowed by the conditions of another one. */
+    public Rule narrowedLike(Rule other) {
+        return named(other.name).enchanted(other.enchanted).worn(other.durability);
     }
 
-    public Rule toMe() {
-        return new Rule(item, by, value, name, enchanted, durability, data, amount, Optional.empty(), priority, true);
+    /** What it matches, whatever item stands for it in the list. */
+    public boolean same(Rule other) {
+        return by == other.by && (by == By.ITEM ? item.equals(other.item) : value.equals(other.value)) && name.equals(other.name)
+                && enchanted == other.enchanted && durability == other.durability && data.equals(other.data)
+                && (also.isEmpty() ? other.also.isEmpty() : other.also.isPresent() && also.get().same(other.also.get()));
     }
 
-    public Rule ranked(int next) {
-        return new Rule(item, by, value, name, enchanted, durability, data, amount, side,
-                Math.clamp(next, -MAX_PRIORITY, MAX_PRIORITY), me);
-    }
-
-    /** Server-side bounds for what a client sends; null for a line that is too long to keep. */
+    /** Server-side bounds for what a client sends; null for an entry that is too long to keep. */
     Rule sanitised() {
+        return sanitised(8);
+    }
+
+    private Rule sanitised(int depth) {
         if (item.length() > 128 || value.length() > 128)
             return null;
 
+        Rule more = also.isEmpty() ? null : depth == 0 ? null : also.get().sanitised(depth - 1);
+
+        // Without its second half it would match more than it did.
+        if (also.isPresent() && more == null)
+            return null;
+
         return new Rule(item, by, value, name.length() > 64 ? name.substring(0, 64) : name, enchanted,
-                Math.clamp(durability, UNUSED, 100), data, Math.clamp(amount, 0, MAX_AMOUNT), side,
-                Math.clamp(priority, -MAX_PRIORITY, MAX_PRIORITY), me);
+                Math.clamp(durability, UNUSED, 100), data, Optional.ofNullable(more));
     }
 }

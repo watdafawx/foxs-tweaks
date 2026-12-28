@@ -15,6 +15,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -122,16 +123,12 @@ public final class MagnetNetwork {
         }
     }
 
-    /** An Item Collector's filters, from its screen. Its area travels with {@link MagnetBlockerSave}. */
-    public record CollectorFilters(BlockPos pos, MagnetSettings.Filter collect, List<Rule> voids, boolean protect,
-            Routing routing) implements CustomPacketPayload {
+    /** A Magnetar's filters, from its screen. Its area travels with {@link MagnetBlockerSave}. */
+    public record CollectorFilters(BlockPos pos, FilterList filters) implements CustomPacketPayload {
         public static final Type<CollectorFilters> TYPE = MagnetNetwork.type("collector_filters");
         public static final StreamCodec<RegistryFriendlyByteBuf, CollectorFilters> CODEC = StreamCodec.composite(
                 BlockPos.STREAM_CODEC, CollectorFilters::pos,
-                ByteBufCodecs.fromCodecWithRegistries(MagnetSettings.Filter.CODEC), CollectorFilters::collect,
-                ByteBufCodecs.fromCodecWithRegistries(Rule.CODEC.listOf()), CollectorFilters::voids,
-                ByteBufCodecs.BOOL, CollectorFilters::protect,
-                ByteBufCodecs.fromCodecWithRegistries(Routing.CODEC), CollectorFilters::routing, CollectorFilters::new);
+                ByteBufCodecs.fromCodecWithRegistries(FilterList.CODEC), CollectorFilters::filters, CollectorFilters::new);
 
         @Override
         public Type<CollectorFilters> type() {
@@ -147,6 +144,20 @@ public final class MagnetNetwork {
 
         @Override
         public Type<CollectorXpSave> type() {
+            return TYPE;
+        }
+    }
+
+    /** The sender's own levels into the Magnetar ({@code store}) or back; {@link #ALL} is everything. */
+    public record CollectorXpMove(BlockPos pos, boolean store, int levels) implements CustomPacketPayload {
+        public static final int ALL = Integer.MAX_VALUE;
+        public static final Type<CollectorXpMove> TYPE = MagnetNetwork.type("collector_xp_move");
+        public static final StreamCodec<ByteBuf, CollectorXpMove> CODEC = StreamCodec.composite(
+                BlockPos.STREAM_CODEC, CollectorXpMove::pos, ByteBufCodecs.BOOL, CollectorXpMove::store,
+                ByteBufCodecs.VAR_INT, CollectorXpMove::levels, CollectorXpMove::new);
+
+        @Override
+        public Type<CollectorXpMove> type() {
             return TYPE;
         }
     }
@@ -193,6 +204,13 @@ public final class MagnetNetwork {
         return player.serverLevel().isLoaded(pos) && pos.closerToCenterThan(player.position(), ServerConfig.magnetBlockerMaxRange() * 3 + 8);
     }
 
+    /** The Magnetar there, if this player may change it; else null. */
+    private static ItemCollectorBlockEntity editable(Player sender, BlockPos pos) {
+        return sender instanceof ServerPlayer player && inReach(player, pos)
+                && player.serverLevel().getBlockEntity(pos) instanceof ItemCollectorBlockEntity collector
+                && canEdit(player, collector.area()) ? collector : null;
+    }
+
     private static void saveMagnetBlocker(ServerPlayer player, MagnetBlocker edit) {
         BlockPos pos = edit.at().pos();
         ServerLevel level = player.serverLevel();
@@ -212,7 +230,7 @@ public final class MagnetNetwork {
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("1").optional();
+        var registrar = event.registrar("2").optional();
 
         registrar.playToServer(Key.TYPE, Key.CODEC, (payload, context) -> context.enqueueWork(() -> {
             if (!(context.player() instanceof ServerPlayer player))
@@ -254,17 +272,21 @@ public final class MagnetNetwork {
         }));
 
         registrar.playToServer(CollectorFilters.TYPE, CollectorFilters.CODEC, (payload, context) -> context.enqueueWork(() -> {
-            if (context.player() instanceof ServerPlayer player && inReach(player, payload.pos())
-                    && player.serverLevel().getBlockEntity(payload.pos()) instanceof ItemCollectorBlockEntity collector
-                    && canEdit(player, collector.area()))
-                collector.setFilters(payload.collect(), payload.voids(), payload.protect(), payload.routing());
+            ItemCollectorBlockEntity collector = editable(context.player(), payload.pos());
+            if (collector != null)
+                collector.setFilters(payload.filters());
         }));
 
         registrar.playToServer(CollectorXpSave.TYPE, CollectorXpSave.CODEC, (payload, context) -> context.enqueueWork(() -> {
-            if (context.player() instanceof ServerPlayer player && inReach(player, payload.pos())
-                    && player.serverLevel().getBlockEntity(payload.pos()) instanceof ItemCollectorBlockEntity collector
-                    && canEdit(player, collector.area()))
+            ItemCollectorBlockEntity collector = editable(context.player(), payload.pos());
+            if (collector != null)
                 collector.setXp(payload.settings());
+        }));
+
+        registrar.playToServer(CollectorXpMove.TYPE, CollectorXpMove.CODEC, (payload, context) -> context.enqueueWork(() -> {
+            ItemCollectorBlockEntity collector = editable(context.player(), payload.pos());
+            if (collector != null && payload.levels() > 0 && context.player().isAlive() && !context.player().isSpectator())
+                collector.xp().move((ServerPlayer) context.player(), payload.store(), payload.levels());
         }));
 
         registrar.playToClient(CollectorXpState.TYPE, CollectorXpState.CODEC, (payload, context) -> context.enqueueWork(() -> {

@@ -9,6 +9,8 @@ import java.util.UUID;
 import dev.watdafawx.foxstweaks.FoxsTweaks;
 import dev.watdafawx.foxstweaks.FoxsTweaksComponents;
 import dev.watdafawx.foxstweaks.ServerConfig;
+import dev.watdafawx.foxstweaks.magnet.FilterList.Full;
+import dev.watdafawx.foxstweaks.magnet.MagnetFilter.Action;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -160,7 +162,7 @@ public final class MagnetHandler {
                 && !zones.blocked(item.level(), item.position(), player.getUUID()));
 
         for (ItemEntity item : items) {
-            if (!s.flags().follow() && !canTake(player, magnet, s, item.getItem()))
+            if (!s.flags().follow() && !canTake(player, magnet, s, item))
                 continue;
 
             // Block and mob drops wait half a second by default. A thrown item keeps its delay unless asked not to,
@@ -245,7 +247,7 @@ public final class MagnetHandler {
             return false;
 
         return entity instanceof ItemEntity item
-                ? wanted(player, a.settings(), item) && canTake(player, a.magnet(), a.settings(), item.getItem())
+                ? wanted(player, a.settings(), item) && canTake(player, a.magnet(), a.settings(), item)
                 : a.settings().flags().xp();
     }
 
@@ -347,13 +349,39 @@ public final class MagnetHandler {
                 && !MagnetHold.foreign(item)
                 && (item.target == null || item.target.equals(player.getUUID()))
                 && !(s.flags().ignoreOwn() && player.getUUID().equals(item.thrower))
-                && s.pickup().passes(item.getItem())
-                && (s.pickup().amount(item.getItem()) == 0 || carried(player, item.getItem()) < s.pickup().amount(item.getItem()));
+                && pulls(player, pick(s, item.getItem()), item.getItem());
     }
 
-    private static boolean canTake(ServerPlayer player, ItemStack magnet, MagnetSettings s, ItemStack stack) {
-        return s.flags().voidOn() && MagnetSettings.first(s.voids(), stack) != null || room(player, stack) > 0 || routesToAe(player, magnet, s, stack)
-                || s.flags().aeOverflow() && ae2(player, magnet) && MagnetAe2.online(player, magnet);
+    private static MagnetFilter pick(MagnetSettings s, ItemStack stack) {
+        return s.filters().pick(stack, ServerConfig.magnetAllowVoid());
+    }
+
+    private static boolean pulls(ServerPlayer player, MagnetFilter filter, ItemStack stack) {
+        // Counting what is carried is the slow part, so only for a filter that would pull it at all.
+        return filter.pulls(0) && filter.pulls(filter.amount() + filter.limit() == 0 ? 0 : carried(player, stack));
+    }
+
+    /** Whether taking an item the magnet wants would do anything with it right now. */
+    private static boolean canTake(ServerPlayer player, ItemStack magnet, MagnetSettings s, ItemEntity item) {
+        ItemStack stack = item.getItem();
+        MagnetFilter filter = pick(s, stack);
+
+        return filter.action() == Action.VOID || room(player, stack) > 0
+                || filter.action() == Action.AE2 && ae2(player, magnet)
+                || s.filters().full() == Full.AE2 && ae2(player, magnet) && MagnetAe2.online(player, magnet)
+                || overflows(player, magnet, s, filter, item);
+    }
+
+    /**
+     * Whether what there is no room for may be destroyed: only what the magnet itself brings, never something a player threw,
+     * and an item meant for the network only while the network is there and really full.
+     */
+    private static boolean overflows(ServerPlayer player, ItemStack magnet, MagnetSettings s, MagnetFilter filter, ItemEntity item) {
+        ItemStack stack = item.getItem();
+
+        return s.filters().full() == Full.VOID && ServerConfig.magnetAllowVoid() && !s.filters().spares(stack) && item.thrower == null
+                && pulls(player, filter, stack)
+                && (filter.action() != Action.AE2 || ae2(player, magnet) && MagnetAe2.full(player, magnet, stack));
     }
 
     private static void pull(ServerPlayer player, Entity entity) {
@@ -371,11 +399,6 @@ public final class MagnetHandler {
 
     private static boolean ae2(ServerPlayer player, ItemStack magnet) {
         return ModList.get().isLoaded("ae2") && MagnetAe2.linked(player, magnet);
-    }
-
-    private static boolean routesToAe(ServerPlayer player, ItemStack magnet, MagnetSettings s, ItemStack stack) {
-        // Whitelist: listed items go to the network. Blacklist: listed items stay in the inventory.
-        return s.flags().aeOn() && s.ae().passes(stack) && ae2(player, magnet);
     }
 
     /** How many of the stack the main inventory and offhand can still hold. */
@@ -429,24 +452,25 @@ public final class MagnetHandler {
         ItemStack stack = item.getItem();
         int original = stack.getCount();
         ItemStack kind = stack.copy();
-        boolean special = !stack.getComponentsPatch().isEmpty();
-        Rule rule = s.flags().voidOn() && ServerConfig.magnetAllowVoid() && !(s.flags().protect() && special)
-                ? MagnetSettings.first(s.voids(), stack) : null;
+        MagnetFilter filter = pick(s, stack);
+        boolean voids = filter.action() == Action.VOID;
 
-        if (rule != null)
-            stack.setCount(Math.min(stack.getCount(), Math.max(0, rule.amount() - carried(player, stack))));
-
-        // A void rule's "keep" is what stays in the inventory, so those never go to the network.
-        if (rule == null && !stack.isEmpty()) {
-            if (routesToAe(player, magnet, s, stack)) {
-                // A listed amount stays with the player; only what is over it goes to the network.
-                int stays = Math.max(0, s.ae().amount(stack) - carried(player, stack));
-                if (stack.getCount() > stays)
-                    stack.shrink(MagnetAe2.insert(player, magnet, stack, stack.getCount() - stays));
-            }
-            else if (s.flags().aeOverflow() && ae2(player, magnet))
-                stack.shrink(MagnetAe2.insert(player, magnet, stack, stack.getCount() - room(player, stack)));
+        if (voids)
+            stack.setCount(Math.min(stack.getCount(), Math.max(0, filter.amount() - carried(player, stack))));
+        else if (filter.action() == Action.AE2 && ae2(player, magnet)) {
+            // The amount stays with the player; only what is over it goes to the network.
+            int stays = Math.max(0, filter.amount() - carried(player, stack));
+            if (stack.getCount() > stays)
+                stack.shrink(MagnetAe2.insert(player, magnet, stack, stack.getCount() - stays));
         }
+
+        int over = stack.getCount() - room(player, stack);
+
+        // What a void filter keeps is meant for the inventory, so that never goes to the network.
+        if (over > 0 && !voids && s.filters().full() == Full.AE2 && ae2(player, magnet))
+            stack.shrink(MagnetAe2.insert(player, magnet, stack, over));
+        else if (over > 0 && overflows(player, magnet, s, filter, item))
+            stack.shrink(over);
 
         int consumed = original - stack.getCount();
 

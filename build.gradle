@@ -166,6 +166,21 @@ neoForge {
             systemProperty 'foxstweaks.magnetCheck', 'true'
             systemProperty 'foxstweaks.magnetPart', 'game'
         }
+        // What its filters decide, that settings from before 1.177.0 do the same, and levels in and out of a Magnetar
+        // (client/dev/MagnetRulesCheck).
+        magnetRulesCheck {
+            client()
+            gameDirectory = file('run-magnet')
+            systemProperty 'foxstweaks.magnetCheck', 'true'
+            systemProperty 'foxstweaks.magnetPart', 'rules'
+        }
+        // No check: plays through what the filters do and takes the pictures for a GIF of it (client/dev/MagnetShow).
+        magnetFilterShow {
+            client()
+            gameDirectory = file('run-magnet')
+            systemProperty 'foxstweaks.magnetCheck', 'true'
+            systemProperty 'foxstweaks.magnetPart', 'show'
+        }
         // Its screens only, none of what the magnet does: for work on the look.
         magnetUiCheck {
             client()

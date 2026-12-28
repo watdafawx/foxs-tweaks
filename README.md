@@ -166,7 +166,8 @@ Like Create's Toolbox, but with **16 compartments** instead of 8. Comes in all 1
 Pulls dropped items (and XP) to you. Wear it in the **charm** slot with Curios, or just carry it.
 
 - **Right-click** for the menu, **Sneak + right-click** to turn it on or off.
-- **Filter** what it picks up, **destroy** junk automatically, or send pickups straight to **AE2**.
+- **Filters:** six slots. Each holds items, tags or whole mods and does one thing: take, send to **AE2**, **void** or leave alone.
+  The first one that matches decides. Rest and Full say what happens to everything else and when you have no room.
 - **No-go zones** so it leaves your farms alone.
 - **No pickup delay** (the clock beside Instant pickup) if you want items the instant it reaches them, thrown ones too.
 - **Magnetar:** one block that keeps magnets out of an area you choose (other mods' magnets too), collects the drops

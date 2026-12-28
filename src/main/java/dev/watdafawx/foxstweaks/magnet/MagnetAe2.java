@@ -9,9 +9,11 @@ import appeng.api.features.GridLinkables;
 import appeng.api.features.IGridLinkableHandler;
 import appeng.api.implementations.blockentities.IWirelessAccessPoint;
 import appeng.api.networking.IGrid;
+import appeng.api.networking.IGridNode;
 import appeng.api.networking.security.IActionHost;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.AEItemKey;
+import appeng.api.storage.IStorageProvider;
 import appeng.api.storage.StorageHelper;
 import appeng.blockentity.networking.WirelessAccessPointBlockEntity;
 import appeng.helpers.WirelessTerminalMenuHost;
@@ -210,6 +212,31 @@ public final class MagnetAe2 {
     /** True when items can be sent right now. */
     static boolean online(ServerPlayer player, ItemStack magnet) {
         return link(player, magnet) != null;
+    }
+
+    /** Whether the network can be reached and has no room left for this item. */
+    static boolean full(ServerPlayer player, ItemStack magnet, ItemStack stack) {
+        Link link = link(player, magnet);
+        return link != null && full(link.grid(), stack, IActionSource.ofPlayer(player, link.access()));
+    }
+
+    /**
+     * No room for one more of an item the network has already, so it is not a matter of what its cells accept, with every
+     * drive and storage bus of it running. An item it does not have yet never counts: that may be a filter, not a full cell.
+     */
+    static boolean full(IGrid grid, ItemStack stack, IActionSource source) {
+        AEItemKey key = AEItemKey.of(stack);
+        var storage = grid.getStorageService();
+
+        if (key == null || storage.getInventory().insert(key, 1, Actionable.SIMULATE, source) > 0
+                || storage.getCachedInventory().get(key) <= 0)
+            return false;
+
+        for (IGridNode node : grid.getNodes())
+            if (node.getService(IStorageProvider.class) != null && !node.isActive())
+                return false;
+
+        return true;
     }
 
     /** Puts as much of the stack as the network takes into it and returns that count; the stack is not changed. */

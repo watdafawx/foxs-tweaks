@@ -1,6 +1,6 @@
 # Item Magnet
 
-Scope: `magnet/*`, `client/Magnet{Client,Screen,Hud,HudScreen}`, `client/{MagnetarScreen,AreaEditor,Stepper,SidePopover,FilterPanel,ItemButton,ZoneAdjuster}`, `client/MagnetBlocker{Screen,Picker}`, `client/dev/MagnetCheck`. Split out of [AGENTS.md](../../AGENTS.md), which holds the
+Scope: `magnet/*`, `client/Magnet{Window,Client,Screen,Hud,HudScreen}`, `client/{MagnetarScreen,AreaEditor,Stepper,TextButton,SidePopover,FilterPanel,ItemButton,ZoneAdjuster}`, `client/MagnetBlocker{Screen,Picker}`, `client/dev/Magnet{Check,RulesCheck,Show}`. Split out of [AGENTS.md](../../AGENTS.md), which holds the
 rules every change follows. Read that first.
 
 - **Item** `foxstweaks:item_magnet`, Curios `charm` slot (`data/curios/tags/item/charm.json`,
@@ -11,8 +11,20 @@ rules every change follows. Read that first.
 - **Two halves** (`MagnetHandler`): the player tick only *moves* items (and calls `playerTouch` for instant pickup); where a
   stack goes (void, ME, inventory) is decided on `ItemEntityPickupEvent.Pre`, so walked-over items follow the same rules.
   The stack must be shrunk **in place**: vanilla already holds that object, and `setItem` with a copy would duplicate.
-- **Void** `keep` counts that item in the whole inventory. A rule'd item never goes to the network. "Keep named/enchanted"
-  skips any stack with a component patch.
+- **Filters** (`FilterList`, shared with the Magnetar): a list of `MagnetFilter`s, `rest` and `full`. **The first filter that is not paused and
+  matches decides** (`FilterList#pick`), there is no priority. A filter holds up to a page of `Rule`s (item, tag, mod or any, narrowed by name,
+  enchanted, durability, exact components) and one `Action`: TAKE, AE2, VOID or LEAVE. `amount` is "stop at" for TAKE and "keep on me" for AE2
+  and VOID, counted over the whole inventory; `most` and `still` ("only what I walk over") exist only for migrated settings that need them.
+  A void filter that may not void an item (`magnetAllowVoid` off, `protect` and a changed item) is passed over, so the filters after it decide.
+  `rest` is never VOID: `FilterList#sanitised` turns it into LEAVE whatever a client sends.
+- **Full** is one choice (LEAVE, AE2, VOID), so AE2 and Void overflow can never both be on. Void deletes only when the target is reachable and
+  really full: never while AE2 is offline or unlinked, never when the block a Magnetar fills is gone, and never a changed item while
+  `protect` is on. The magnet (not the Magnetar) also spares what a player threw. A network counts as full only for an item it already holds (`MagnetAe2.full`, `CollectorAe2.Output.full`):
+  refusing a new kind of item may just mean that no cell is partitioned for it.
+- **Old settings** (`OldFilters`): what was saved before 1.177.0 (lists with modes, void list, AE2 list, priorities, overflow switches) becomes a
+  `FilterList` that does the same. Entries with the same action, amount, conditions and side share a filter. No entry is dropped: more than
+  `FilterList.SLOTS` filters are paged. `MagnetRulesCheck` compares 6000 random old magnets and 6000 old Magnetars with an evaluator of the old
+  rules; change neither without the other.
 - **Pickup delay:** instant zeroes it on drops with no thrower; the `noDelay` flag (bit 10) zeroes it on anything
   wanted, throws included, with or without instant. Both are gated by `magnetAllowInstant`; 32767 is never touched.
 - **Instant catches drops at spawn** (`MagnetHandler.onSpawn`, called from the Magnetar's `Drops.onJoin`, which goes first): a drop with
@@ -27,7 +39,7 @@ rules every change follows. Read that first.
   link is cached per player per tick. A carried terminal on that network is asked first (`getMenuHost().getLinkStatus()`), so its range add-ons count.
   Without one, `magnetAeNeedsRange` requires an active access point of that network in range, or one holding an AEInfinityBooster
   card (read by item id: that mod only patches the terminal signal, not `getRange()`).
-  "Send to AE2" (`aeOn`) governs the list only; Overflow is independent of it.
+  An AE2 filter while the network is offline: the item goes into the inventory.
 - **Zones** (`MagnetZones`, SavedData on the overworld): a box per owner, optionally for everyone. A magnet does nothing when
   the player is inside, and ignores items inside.
 - **Other mods' magnets** (`MagnetHold`): items and XP orbs inside an active blocker or an everyone-zone get
@@ -60,11 +72,8 @@ rules every change follows. Read that first.
   `foxstweaks.item_collector.*`). At `EntityJoinLevelEvent` a block or mob drop (pickup delay 10, no thrower) is
   inserted right away and the join cancelled, so it never exists; anything else is queued for the next tick, because
   `/give`'s leftover is made fake only after joining and a container spill (delay 0) must not refill a breaking chest. a sweep every 8 ticks (20 when full) catches
-  items that move in. Pickup delay is ignored except 32767 and `PreventRemoteMovement`. `MagnetarScreen` edits
-  the filter, destroy list and keep named/enchanted switch (`CollectorFilters` payload). The magnet on top looks at what it last took (block event).
-- **Filters** (`Rule`, shared by the magnet and collector; `client/FilterPanel` draws them): item, tag, mod or any,
-  narrowed by name, enchanted, durability and exact components. `amount` means "stop at" in a whitelist, "keep in
-  inventory" for AE2, "keep" in void/destroy lists.
+  items that move in. Pickup delay is ignored except 32767 and `PreventRemoteMovement`. `MagnetarScreen` sends
+  the whole `FilterList` (`CollectorFilters` payload). The magnet on top looks at what it last took (block event).
 - **Menu:** `MagnetNetwork`; key `key.foxstweaks.magnet` (unbound) toggles, with Shift opens. Right-click the held magnet
   opens it, sneak + right-click toggles. No container menu: filters are filled from a drawn copy of the inventory.
 - **HUD icon** (`client/MagnetHud`, `MagnetHudScreen` = drag editor, ClientConfig `magnetHud`): the server sends
@@ -75,48 +84,54 @@ rules every change follows. Read that first.
 - **Check:** `build.bat runMagnetCheck` on rig (game dir `run-magnet/`: curios, ae2, guideme, iris + sodium; for the  booster card steps `aeinfinitybooster`; for the XP steps
   sophisticatedcore and pneumaticcraft; for the other-magnet
   steps also Simple Magnets + supermartijn642 core/config lib, Draconic Evolution + BrandonsCore + CodeChickenLib, Artifacts). Writes
-  `foxstweaks-magnet-check.txt`. `resourcepacks/AE2-darkmode-1.4.zip` for the dark shots. **For work on the look run
-  `build.bat runMagnetUiCheck`**: every screen, tab and tooltip, zones and the HUD editor, none of what the magnet does. `runMagnetCheck`
-  leaves the screens to it; the two run side by side. An access point only connects on its back, so the test network is a shell around it.
+  `foxstweaks-magnet-check.txt`. `resourcepacks/AE2-darkmode-1.4.zip` for the dark shots. Three runs, side by side:
+  `runMagnetUiCheck` (every screen, tab, popover and tooltip, zones, the HUD editor), `runMagnetRulesCheck` (which filter decides, Rest, Full,
+  old settings, levels, the experience tank) and `runMagnetCheck` (everything else the magnet does). An access point only connects on its back,
+  so the test network is a shell around it.
+- **Demo:** `runMagnetFilterShow` plays the filters through (`MagnetShow`); `tools/magnet-gif.py` makes a GIF with captions and a mouse of its pictures.
 
-Output routing (`magnet/Routing`, Output tab of `MagnetarScreen`): each rule may carry a `side` (a neighbour of
-the collector); unmatched items use `rest`; empty = the mounted block. All matching rules are tried, highest
-`Rule.priority` first (list order between equals); what none can take stays on the ground.
+**Magnetar output:** a TAKE filter may carry a side (a neighbour of the Magnetar), `rest` too; none = the block it is mounted on; `Dest.AUTO` (only
+`rest`) = ME while connected or linked, else the mounted block. `chest` sends what was meant for ME into the mounted block while ME cannot take it.
 
-**Experience** (`CollectorXp`, `XpOrbs`, tab XP of `MagnetarScreen`): independent of `collects`, off by default. Orbs are taken at
+**Experience** (`CollectorXp`, `XpOrbs`, `LevelPoints`, tab XP of `MagnetarScreen`): independent of `collects`, off by default. Orbs are taken at
 `EntityJoinLevelEvent` or by a sweep into a buffer of *points*; `drawn` is the fluid already given out of the next point, so pulls smaller
-than a point neither lose nor make XP. Changing the fluid drops a started point. Offered fluids = sources in our fluid tag
+than a point neither lose nor make XP. `drawnRate` is the rate it went out at: with another fluid it is converted, rounded up (`owed`).
+The tank always says what it holds: the picked fluid, else the first offered one (`fluid()`), so Jade and pipes see it. **Pushing uses
+`picked()` only**: nothing leaves on its own until a fluid is chosen. Without an XP fluid in the pack it has no tank. Fluid amounts are ints,
+so a store worth more than 2,147,483 buckets reports that. Offered fluids = sources in our fluid tag
 `foxstweaks:experience` (`#c:experience`, `#c:xpjuice`, and Create Enchantment Industry's, which is in neither). Rates: 20 mB a
 point unless listed in `magnetarXpRates`; there is no common API for them, check the mod's code before adding a default.
 Clumps keeps an orb's worth in its own map, `value * count` is wrong with it: always go through `XpOrbs`. It is reached by
 reflection and is not in `run-magnet/mods`: put it there and run the check again after touching orbs.
 Broken, the points stay in the item as `foxstweaks:stored_xp` (implicit component + loot table); its settings do not. The buffer's
 number goes out as `CollectorXpState` to players near it, not as a block update.
+**Store and Retrieve** (`CollectorXpMove`, `CollectorXp#move`): only the player who pressed, who must be allowed to save this Magnetar. Levels
+are counted in points on both sides, keeping how far the bar is; `LevelPoints` must agree with vanilla's `getXpNeededForNextLevel`.
 
 With AE2, Magnetar exposes a one-channel in-world node through the conditional capability in `CollectorAe2`.
 Placement already accepts any face. A powered cable takes precedence over the wireless link. Link the block item
 in a Wireless Access Point. Vanilla block components retain `magnet_link` on placement and the loot table copies it
 back on break. The active AP must be loaded. Same dimension has unlimited range, cross-dimension needs a Dimension Card.
-Default routing follows ME when connected or linked. Explicit sides override this. Old routes with rules or a side
-keep their previous destinations. `me` selects ME for a rule or the rest, `fallback` enables mounted overflow.
 `StorageHelper.poweredInsert` accounts for energy and returns the accepted count. Only that count leaves the stack.
 `MagnetCheck` exercises both connections, link drops, mixed routing and overflow when storage refuses items.
 
 ## Layout of the magnet's and the Magnetar's window
 
-`MagnetScreen` and `MagnetarScreen` are 176 px wide like the inventory screen (`FilterPanel.WIDTH` 162 = nine slots, 7 px
-margins) and as tall as the tab needs, at most 236 so they fit the smallest GUI size. `init()` first works out the height, then
-places the window. Its top is the same for all tabs (`MagnetScreen.place`), so tab buttons do not move.
+Both extend `MagnetWindow`: 176 px wide like the inventory screen, a title with the look menu and the power button, and a `KitRail` of pages at
+the right. The first page is `FilterPanel` (`WIDTH` 162 = nine slots, 7 px margins, `HEIGHT` 214, at most 236 to fit the smallest GUI size). All pages start at the
+same height (`MagnetWindow.place`), so the rail does not move.
 
-- **A setting is a tick box with a name, a tool is a sign** (`ItemButton`). Settings: `toggles(...).tick(label, width)`, on a line of their own
-  (short names in `foxstweaks.magnet.short.*` / `*.short`, the full name and the explanation in the tooltip; `fits` fails on a button without one).
+- **Filter page:** one row of six slots, then Rest and Full, below it what the selected one does, then the inventory, which never moves or goes
+  away: a click adds that item to the selected filter. A slot shows its first entry and a mark for its action. Dragging reorders, right click
+  pauses. Arrows appear only with more than six filters (old settings). "What" opens the entries of a filter and the line for `#tag`, `@mod` or an id.
+- **A setting is a tick box with a name** (`MagnetWindow#tick`), **a choice is a row of words** (`TextButton`), **a tool is a sign** (`ItemButton`).
+  Each has an explanation under its language key plus `.tip`; `fits` fails on one without.
   Tools: `mono`, white 12 px signs in `textures/gui/magnet_blocker` drawn in the label's colour (new ones in `tools/filter-icons/make.py`), lit while on, no slash.
-  Tabs (`tab(open)`, 20 px high) and things that are items use `item(stack)` at 16 px, never scaled. Where no picture is understood: `word`.
+  Things that are items use `item(stack)` at 16 px, never scaled. Where no picture is understood: `word`.
   Do not bring back a coloured picture per setting: 18 such icon sets were tried and none was liked.
 - **Redstone mode** (`AreaEditor#redstoneArt`): gunpowder, unlit torch, lit torch, repeater, as in Modular Routers, LaserIO and Refined Storage.
 - **Names:** `ItemButton.titled(screen, title)` puts the hovered button's name in the window title, so pictures can be learned without
   waiting for a tooltip.
-- **Tool buttons of a list** stand at the start of its header line: `panel.tools(count)`, `FilterPanel.TOOL` px apart.
 - **Magnetar:** one window; the Area tab holds mode, steppers, marking and shaping in the world, with shape, presets and the owner's magnet in a popover, through `AreaEditor`. Centred, can be dragged.
 - **Set once = popover:** what is rarely changed sits in a `KitPopover` behind one picture button (`MagnetarScreen#opener`; the reach of "Zone
   around me"). Popover widgets do not rebuild the screen, so buttons behind it must read `area.settings` when pressed, not a copy from `init`.
@@ -127,18 +142,9 @@ places the window. Its top is the same for all tabs (`MagnetScreen.place`), so t
   a change is remove + add (`MagnetScreen#put`), only for own zones in the current dimension; `awaited` counts the answers.
 - **Areas are shaped in the world** (`ZoneAdjuster`, for zones and the Magnetar): look at a side, scroll. A zone map and the Magnetar's
   drawings from above and from the side were dropped: a diagram says less than the box itself. Only the old blocker still has them.
-- **Filter grid:** one row of nine, unfolded to all `MAX_ENTRIES` by its header (`FilterPanel.unfolded`, kept while the game runs). Rows that do
-  not fit are reached with the arrows in the header or the wheel, which only ever scrolls. If fewer than
-  `FEW_ROWS` rows fit above the inventory, the unfolded grid takes the inventory's place. The pattern is Logistics Networks'
-  `FilterScreen`: 176 px, nine a row, the window grows by whole rows, an entry's settings are a page with a back button.
-- **Header** (`FilterPanel.headline`): Include, Exclude or Off and the count; an Off list is drawn faded. A line that cannot be added stays in
-  the field with the reason (`refuse`). On a Destroy or Void list no number means all of it, so no 0 is drawn.
-- **Amount and priority** are `Stepper`s on the entry's page: typed or stepped. Leaving the page commits what was typed (`commit`).
-- **Output tab:** its own row says where everything else goes, and entries carry their side's letter.
+- **Numbers** are `Stepper`s: typed or stepped. Leaving the filter, the page or the window commits what was typed.
 - **XP side:** `SidePopover` greys out a block that does not take the fluid (`takesFluid`), items-only chests included.
 - **Not usable** buttons are drawn under a veil by `ItemButton`; vanilla's own disabled look did not show on the light theme.
-- **Open entry:** replaces the tab's switches, the field and the inventory; only the Output tab keeps its side button, on the line of the list's header.
-- **Inventory:** `slotX`/`slotY` are the only place that knows where an inventory index is drawn (hotbar 4 px apart).
 - **Text** drawn by hand goes through `drawClippedText`, labels must fit their button: `MagnetCheck#fits` fails on a cut label, an
   overlap or anything outside the window, for every tab in light, AE2 darkmode, GUI scale 4 and 320x240.
 
@@ -146,4 +152,4 @@ places the window. Its top is the same for all tabs (`MagnetScreen.place`), so t
 
 `MagnetScreen` and `MagnetarScreen` are plain screens, which both viewers skip unless registered: they implement
 `client/GhostFilters`, and `client/compat/TagBusJeiPlugin` / `TagBusEmiPlugin` show the list beside them and drop items on the
-entry slots. The drag and typing steps in `MagnetCheck` run only with a JEI or EMI jar in `run-magnet/mods` (never both).
+filter slots. The drag and typing steps in `MagnetCheck` run only with a JEI or EMI jar in `run-magnet/mods` (never both).

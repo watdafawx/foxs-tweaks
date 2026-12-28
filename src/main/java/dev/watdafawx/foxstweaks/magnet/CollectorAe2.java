@@ -62,6 +62,11 @@ final class CollectorAe2 {
                     appeng.api.stacks.AEFluidKey.of(fluid), amount, IActionSource.ofMachine(host), Actionable.MODULATE);
         }
 
+        /** Reachable, and really without room for this item. */
+        boolean full(ItemStack stack) {
+            return grid != null && MagnetAe2.full(grid, stack, IActionSource.ofMachine(host));
+        }
+
         long held(ItemStack stack) {
             return grid == null ? 0 : grid.getStorageService().getInventory().getAvailableStacks().get(AEItemKey.of(stack));
         }
