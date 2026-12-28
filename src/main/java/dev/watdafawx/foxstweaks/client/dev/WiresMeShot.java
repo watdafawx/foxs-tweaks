@@ -81,6 +81,7 @@ public final class WiresMeShot {
 
     public static void install() {
         NeoForge.EVENT_BUS.addListener(WiresMeShot::onTick);
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.RenderFrameEvent.Post event) -> WiresShot.frames++);
         script();
     }
 
@@ -112,7 +113,7 @@ public final class WiresMeShot {
                     access -> access.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.FLAT).value().createWorldDimensions(), mc.screen);
         }
 
-        if (mc.player == null || mc.level == null)
+        if (mc.player == null || mc.level == null || next == 0 && !WiresShot.sized(mc))
             return;
 
         if (gaze != null) {
@@ -167,13 +168,19 @@ public final class WiresMeShot {
 
         // ---- a node out of the storage, and one by crafting
         walk(() -> chestA);
-        step(6, WiresShot::use);
+        step(1, WiresShot::use);
+        client("the menu opens", 100, mc -> mc.screen instanceof dev.watdafawx.foxstweaks.client.wires.WireWheelScreen);
+        step(10, mc -> WiresShot.pick(mc, "Collect"));
         step(1, mc -> server(mc, (level, player, net) -> check("a Wire Node out of the ME storage", WireNodePlacement.findAt(level, chestA) != null
                 && me.count(WireNodes.WIRE_NODE_ITEM.get()) == 0 && player.getInventory().countItem(WireNodes.WIRE_NODE_ITEM.get()) == 0, "" + me.count(WireNodes.WIRE_NODE_ITEM.get()))));
         shot("m03-node-from-me");
+        sky();
+        step(6, WiresShot::use);
         walk(() -> chestB);
-        step(4, WiresShot::use);
-        message("none left: it is crafted", "Crafting: Wire Node. It is put on when done.");
+        step(1, WiresShot::use);
+        client("the menu opens", 100, mc -> mc.screen instanceof dev.watdafawx.foxstweaks.client.wires.WireWheelScreen);
+        step(4, mc -> WiresShot.pick(mc, "Collect"));
+        message("none left: it is crafted", "Crafting: Wire Node. It is put on when done. Then choose it again.");
         shot("m04-crafting-a-node");
         until("and put on when done", 400, (level, player, net) -> WireNodePlacement.findAt(level, chestB) != null);
         step(4, mc -> {
@@ -185,16 +192,22 @@ public final class WiresMeShot {
 
         // ---- the storage into the chest, by clicks
         walk(() -> me.face);
-        shift(true);
-        step(4, WiresShot::use);
-        shift(false);
+        step(1, WiresShot::use);
+        client("the menu opens", 100, mc -> mc.screen instanceof dev.watdafawx.foxstweaks.client.wires.WireWheelScreen);
+        step(8, mc -> WiresShot.pick(mc, "Send to"));
         walk(() -> chestB);
         step(6, WiresShot::use);
         message("the ME network sends to the chest", "ME Interface sends items to Chest.");
         shot("m06-linked-to-the-chest");
-        step(6, mc -> gaze = mc.player.getEyePosition().add(0, 4, -3));
+        sky();
         step(6, WiresShot::use);
-        step(10, WiresShot::use);
+        message("a click into the air ends it", "No longer sending from ME Interface.");
+        step(1, WiresShot::use);
+        client("the menu opens", 100, mc -> mc.screen instanceof dev.watdafawx.foxstweaks.client.wires.WireWheelScreen);
+        step(6, mc -> WiresShot.pick(mc, "ME link"));
+        shot("m06b-me-link");
+        step(6, mc -> WiresShot.key(mc, GLFW.GLFW_KEY_BACKSPACE));
+        step(10, mc -> WiresShot.pick(mc, "Chart"));
         step(4, mc -> {
             check("the chart opens", mc.screen instanceof WiresScreen, String.valueOf(mc.screen));
             var wire = WiresShot.screen(mc).devData().graph().wires().values().iterator().next();
@@ -261,7 +274,11 @@ public final class WiresMeShot {
         // ---- off again
         walk(() -> me.point);
         shift(true);
-        step(4, WiresShot::use);
+        settle();
+        step(1, WiresShot::use);
+        settle();
+        step(4, mc -> {
+        });
         shift(false);
         message("Shift+click takes the link off", "No longer linked to an ME storage.");
         shot("m17-unlinked");
@@ -310,6 +327,23 @@ public final class WiresMeShot {
             var at = to.get();
             gaze = Vec3.atCenterOf(at);
             server(mc, (level, player, net) -> player.connection.teleport(at.getX() + 0.5, at.getY(), at.getZ() + 3.3, player.getYRot(), player.getXRot()));
+        });
+    }
+
+    private static void sky() {
+        step(6, mc -> gaze = mc.player.getEyePosition().add(0, 4, -3));
+    }
+
+    /** Until some frames were drawn: the frame acts on the button, and Shift has to be down then. */
+    private static void settle() {
+        var until = new long[1];
+        step(2, mc -> until[0] = 0);
+        step(1, mc -> {
+            if (until[0] == 0)
+                until[0] = WiresShot.frames + 4;
+
+            if (WiresShot.frames < until[0])
+                next--;
         });
     }
 

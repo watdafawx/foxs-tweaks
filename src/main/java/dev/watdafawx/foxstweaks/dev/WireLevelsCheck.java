@@ -22,6 +22,7 @@ import dev.watdafawx.foxstweaks.wires.WireManage.Op;
 import dev.watdafawx.foxstweaks.wires.WireNet;
 import dev.watdafawx.foxstweaks.wires.WireNetwork;
 import dev.watdafawx.foxstweaks.wires.WireStore;
+import dev.watdafawx.foxstweaks.wires.WireWheel;
 import dev.watdafawx.foxstweaks.wires.WireView;
 import dev.watdafawx.foxstweaks.wires.node.WireNodeEntity;
 import dev.watdafawx.foxstweaks.wires.node.WireNodePlacement;
@@ -462,7 +463,7 @@ public final class WireLevelsCheck {
         step(0, () -> check("shared evenly between two", Mek.amount(level, pos(1)) == 1500 && Mek.amount(level, pos(2)) == 1500, Mek.amount(level, pos(1)) + " + " + Mek.amount(level, pos(2))));
         step(1, () -> {
             check("a tank is for chemicals only", WireNodePlacement.kinds(level, pos(3)).contains(Kind.CHEMICAL), WireNodePlacement.kinds(level, pos(3)));
-            clicks(20, Mek.tank(), Kind.CHEMICAL, Mek.held("hydrogen"), "mekanism:hydrogen");
+            pulls(20, Mek.tank(), Kind.CHEMICAL);
         });
 
         if (ModList.get().isLoaded("appmek"))
@@ -590,7 +591,7 @@ public final class WireLevelsCheck {
         step(1, () -> {
             check("a full jar stops it, nothing is lost", Ars.amount(level, pos(0)) == 7000 && Ars.amount(level, pos(1)) == 10000 && status(w[0]) == Status.FULL,
                     Ars.amount(level, pos(0)) + " + " + Ars.amount(level, pos(1)) + " " + status(w[0]));
-            clicks(20, Ars.jar(), Kind.SOURCE, new ItemStack(Items.STICK), null);
+            pulls(20, Ars.jar(), Kind.SOURCE);
         });
 
         if (ModList.get().isLoaded("arseng"))
@@ -774,16 +775,21 @@ public final class WireLevelsCheck {
         text.getSiblings().forEach(s -> keys(s, into));
     }
 
-    private String click(ScriptedPlayer who, BlockPos pos, boolean shift) {
-        who.player.setPos(Vec3.atCenterOf(pos).add(0, 1, 0));
-        who.player.setShiftKeyDown(shift);
+    private String pull(ScriptedPlayer who, BlockPos from, BlockPos to) {
+        who.player.setPos(Vec3.atCenterOf(from).add(0, 1, 0));
         who.forget();
-        who.player.gameMode.useItemOn(who.player, level, who.player.getMainHandItem(), InteractionHand.MAIN_HAND, new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false));
+        WireHand.handle(who.player, new WireWheel.Pull(List.of(new WireWheel.Spot(from, Direction.UP)), new WireWheel.Spot(to, Direction.UP), false, Optional.empty()));
         return said(who);
     }
 
-    /** Links two of that block with the tool, which must find the kind itself, with something in the off hand. */
-    private void clicks(int i, Block block, Kind kind, ItemStack offHand, String entry) {
+    private String faster(ScriptedPlayer who, Wire wire, Tier tier) {
+        who.forget();
+        WireHand.handle(who.player, new WireWheel.Act(new WireWheel.Target.Link(net.id, wire.id()), WireWheel.Action.FASTER, tier.name()));
+        return said(who);
+    }
+
+    /** Links two of that block with one pull, which must find the kind itself. */
+    private void pulls(int i, Block block, Kind kind) {
         anna = new ScriptedPlayer(server, "Anna");
         anna.player.setGameMode(GameType.SURVIVAL);
         anna.player.setNoGravity(true);
@@ -795,12 +801,9 @@ public final class WireLevelsCheck {
         anna.player.getInventory().clearContent();
         anna.player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(WireNodes.WIRE_TOOL_ITEM.get()));
         anna.player.getInventory().setItem(20, new ItemStack(WireNodes.WIRE_NODE_ITEM.get(), 4));
-        anna.player.setItemInHand(InteractionHand.OFF_HAND, offHand);
-        WireHand.handle(anna.player, new WireView.Choose(Optional.empty()));
-        var first = click(anna, pos(i), true);
-        var second = click(anna, pos(i + 1), false);
+        var said = pull(anna, pos(i), pos(i + 1));
         var made = net.graph.wires().values().stream().findFirst().orElse(null);
-        check("the tool links " + kind + " by itself", made != null && made.kind() == kind && made.filter().equals(entry == null ? List.of() : List.of(entry)), first + second + made);
+        check("the tool links " + kind + " by itself", made != null && made.kind() == kind, said + made);
         anna.player.getInventory().clearContent();
         anna.leave();
         level.getEntitiesOfClass(WireNodeEntity.class, new AABB(pos(i)).inflate(3)).forEach(n -> n.discard());
@@ -1038,25 +1041,15 @@ public final class WireLevelsCheck {
             anna.player.getInventory().selected = 8;
             anna.player.getInventory().setItem(8, new ItemStack(WireNodes.WIRE_TOOL_ITEM.get()));
             anna.player.getInventory().setItem(20, new ItemStack(WireNodes.WIRE_NODE_ITEM.get(), 4));
-            anna.player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(item(Tier.GOLD), 2));
-            var before = net.graph.wires().size();
-            click(anna, pos(21), true);
-            var said = click(anna, pos(22), false);
+            pull(anna, pos(21), pos(22));
             var made = net.graph.wires().values().stream().reduce((x, y) -> y).orElseThrow();
-            var gold = anna.player.getInventory().countItem(item(Tier.GOLD));
-            check("an upgrade in the off hand upgrades the new link and is no filter", net.graph.wires().size() == before + 1 && made.tier() == Tier.GOLD && made.filter().isEmpty()
-                    && gold == 11 && said.contains("hand.tier.now"), said + made + gold);
-            said = click(anna, pos(22), false);
-            check("the same again is not wasted", anna.player.getInventory().countItem(item(Tier.GOLD)) == 11 && said.contains("hand.tier.has"), said);
-            anna.player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(item(Tier.IRON)));
-            click(anna, pos(22), false);
-            check("nor swapped for a worse one", tier(made.id()) == Tier.GOLD, tier(made.id()));
-            anna.player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(item(Tier.DIAMOND)));
-            said = click(anna, pos(22), false);
-            check("a better one replaces it, the old comes back", tier(made.id()) == Tier.DIAMOND && anna.player.getInventory().countItem(item(Tier.GOLD)) == 10
-                    && anna.player.getInventory().countItem(item(Tier.DIAMOND)) == 0, said
-                            + anna.player.getInventory().countItem(item(Tier.GOLD)));
-            anna.player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+            var said = faster(anna, made, Tier.GOLD);
+            check("Faster in the menu upgrades a link", tier(made.id()) == Tier.GOLD && has(anna, Tier.GOLD) == 9 && said.contains("hand.tier.now"), said + has(anna, Tier.GOLD));
+            faster(anna, made, Tier.GOLD);
+            check("the same again is not wasted", has(anna, Tier.GOLD) == 9 && tier(made.id()) == Tier.GOLD, has(anna, Tier.GOLD));
+            give(anna, Tier.DIAMOND, 1);
+            said = faster(anna, made, Tier.DIAMOND);
+            check("a better one replaces it, the old comes back", tier(made.id()) == Tier.DIAMOND && has(anna, Tier.GOLD) == 10 && has(anna, Tier.DIAMOND) == 0, said + has(anna, Tier.GOLD));
             anna.player.gameMode.handleBlockBreakAction(pos(22), Action.START_DESTROY_BLOCK, Direction.UP, 320, 0);
             check("taking the node off returns the upgrade of its wire", !net.graph.wires().containsKey(made.id()) && anna.player.getInventory().countItem(item(Tier.DIAMOND)) == 1,
                     anna.player.getInventory().countItem(item(Tier.DIAMOND)));

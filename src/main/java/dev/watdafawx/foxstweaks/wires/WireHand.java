@@ -348,12 +348,13 @@ public final class WireHand {
             }
         }
 
-        Component many1 = made.isEmpty() ? null : made.size() == 1 ? made.getFirst().name() : text("many", made.size());
+        var single = made.size() == 1;
+        Component many1 = made.isEmpty() ? null : single ? made.getFirst().name() : text("many", made.size());
         WireUndo.remember(player, step, made.isEmpty() ? text("undo.node", one.name()) : text("undo.links", back ? one.name() : many1, back ? many1 : one.name()));
         var message = Component.empty();
 
         if (last != null) {
-            var sentence = WireLinks.sentence(last.wire(), back ? one.name() : many1, back ? many1 : one.name());
+            var sentence = WireLinks.sentence(last.wire(), back ? one.name() : single ? many1 : text("many.each", made.size()), back ? many1 : one.name());
             message.append(last.made() || made.size() > 1 ? sentence : text(last.wire().enabled() ? "already" : "already_off", sentence)).append(last.extra());
             // The lines the player looks at are those of this network.
             WireStore.get(player.server).use(player, last.host());

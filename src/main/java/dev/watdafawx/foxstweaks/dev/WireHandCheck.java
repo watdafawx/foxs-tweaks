@@ -4,8 +4,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 import dev.watdafawx.foxstweaks.wires.Kind;
+import dev.watdafawx.foxstweaks.wires.Tier;
 import dev.watdafawx.foxstweaks.wires.Wire;
 import dev.watdafawx.foxstweaks.wires.WireEdit;
 import dev.watdafawx.foxstweaks.wires.WireHand;
@@ -14,6 +16,11 @@ import dev.watdafawx.foxstweaks.wires.WireNet;
 import dev.watdafawx.foxstweaks.wires.WireNetwork;
 import dev.watdafawx.foxstweaks.wires.WireStore;
 import dev.watdafawx.foxstweaks.wires.WireView;
+import dev.watdafawx.foxstweaks.wires.WireWheel;
+import dev.watdafawx.foxstweaks.wires.WireWheel.Act;
+import dev.watdafawx.foxstweaks.wires.WireWheel.Pull;
+import dev.watdafawx.foxstweaks.wires.WireWheel.Spot;
+import dev.watdafawx.foxstweaks.wires.WireWheel.Target;
 import dev.watdafawx.foxstweaks.wires.node.WireNodeEntity;
 import dev.watdafawx.foxstweaks.wires.node.WireNodePlacement;
 import dev.watdafawx.foxstweaks.wires.node.WireNodes;
@@ -31,6 +38,8 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -44,8 +53,9 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 
 /**
- * The part of {@link WiresCheck} about wiring in the world: every click of the Wire Tool through the game's own handlers for clicks, who
- * may do it, and what a client is told. Its power blocks are the ones {@link WiresCheck} gives storage.
+ * The part of {@link WiresCheck} about wiring in the world: clicks of the Wire Tool through the game's own handlers, what a client sends for
+ * a pull and from the round menu, forged ones too, who may do it, what can be undone, and that no Wire Node or upgrade is lost or made up.
+ * Its power blocks are the ones {@link WiresCheck} gives storage.
  */
 final class WireHandCheck {
     private record Step(int ticks, Runnable action) {
@@ -157,18 +167,38 @@ final class WireHandCheck {
             who.player.getInventory().setItem(20, new ItemStack(WireNodes.WIRE_NODE_ITEM.get(), nodes));
     }
 
-    private int nodes(ScriptedPlayer who) {
-        return who.player.getInventory().countItem(WireNodes.WIRE_NODE_ITEM.get());
+    private static int has(ScriptedPlayer who, Item item) {
+        return who.player.getInventory().countItem(item);
     }
 
-    private void stand(ScriptedPlayer who, int i, boolean shift) {
+    private int nodes(ScriptedPlayer who) {
+        return has(who, WireNodes.WIRE_NODE_ITEM.get());
+    }
+
+    /** All there are of an item, in inventories and on the ground. */
+    private int loose(Item item) {
+        return has(anna, item) + has(ben, item) + level.getEntitiesOfClass(ItemEntity.class, area()).stream().filter(e -> e.getItem().is(item)).mapToInt(e -> e.getItem().getCount()).sum();
+    }
+
+    private static AABB area() {
+        return new AABB(-10, 225, -10, 30, 250, 30);
+    }
+
+    private int allNodes() {
+        return loose(WireNodes.WIRE_NODE_ITEM.get()) + level.getEntitiesOfClass(WireNodeEntity.class, area()).size();
+    }
+
+    private static void reach(ScriptedPlayer who, double blocks) {
+        who.player.getAttribute(Attributes.BLOCK_INTERACTION_RANGE).setBaseValue(blocks);
+    }
+
+    private void stand(ScriptedPlayer who, int i) {
         who.player.setPos(Vec3.atCenterOf(pos(i)).add(0, 1, 0));
-        who.player.setShiftKeyDown(shift);
         who.forget();
     }
 
-    private String right(ScriptedPlayer who, int i, boolean shift) {
-        stand(who, i, shift);
+    private String right(ScriptedPlayer who, int i) {
+        stand(who, i);
         who.player.gameMode.useItemOn(who.player, level, who.player.getMainHandItem(), InteractionHand.MAIN_HAND,
                 new BlockHitResult(Vec3.atCenterOf(pos(i)), Direction.UP, pos(i), false));
         return said(who);
@@ -176,33 +206,71 @@ final class WireHandCheck {
 
     private String air(ScriptedPlayer who) {
         who.forget();
-        who.player.setShiftKeyDown(false);
         who.player.gameMode.useItem(who.player, level, who.player.getMainHandItem(), InteractionHand.MAIN_HAND);
         return said(who);
     }
 
     private String left(ScriptedPlayer who, int i) {
-        stand(who, i, false);
+        stand(who, i);
         who.player.gameMode.handleBlockBreakAction(pos(i), Action.START_DESTROY_BLOCK, Direction.UP, level.getMaxBuildHeight(), 0);
         return said(who);
+    }
+
+    private static Spot spot(int i) {
+        return new Spot(pos(i), Direction.UP);
+    }
+
+    private static List<Integer> many(int... blocks) {
+        return IntStream.of(blocks).boxed().toList();
+    }
+
+    private String pull(ScriptedPlayer who, List<Integer> from, int to, boolean flipped, Kind kind) {
+        who.forget();
+        WireHand.handle(who.player, ScriptedPlayer.sent(Pull.CODEC, new Pull(from.stream().map(WireHandCheck::spot).toList(), spot(to), flipped, Optional.ofNullable(kind))));
+        return said(who);
+    }
+
+    private String pull(ScriptedPlayer who, int from, int to) {
+        return pull(who, List.of(from), to, false, null);
+    }
+
+    private String act(ScriptedPlayer who, Target target, WireWheel.Action action, String text) {
+        who.forget();
+        WireHand.handle(who.player, ScriptedPlayer.sent(Act.CODEC, new Act(target, action, text)));
+        return said(who);
+    }
+
+    private String act(ScriptedPlayer who, int block, WireWheel.Action action, String text) {
+        return act(who, new Target.Block(spot(block)), action, text);
+    }
+
+    private String act(ScriptedPlayer who, Wire wire, WireWheel.Action action, String text) {
+        return act(who, new Target.Link(net.id, wire.id()), action, text);
+    }
+
+    private String undo(ScriptedPlayer who) {
+        return act(who, new Target.Floor(), WireWheel.Action.UNDO, "");
+    }
+
+    /** The menu that came in last, or null. */
+    private static WireWheel.Menu menu(ScriptedPlayer who) {
+        var all = who.take(WireWheel.Menu.class);
+        return all.isEmpty() ? null : all.getLast();
     }
 
     private void choose(ScriptedPlayer who, Kind kind) {
         WireHand.handle(who.player, ScriptedPlayer.sent(WireView.Choose.CODEC, new WireView.Choose(Optional.ofNullable(kind))));
     }
 
-    private void only(ScriptedPlayer who, Item item) {
-        who.player.setItemInHand(InteractionHand.OFF_HAND, item == null ? ItemStack.EMPTY : new ItemStack(item));
-    }
-
     /** The keys of what the action bar said last, with those of its parts and values. */
     private static String said(ScriptedPlayer who) {
         var all = who.take(ClientboundSystemChatPacket.class).stream().filter(ClientboundSystemChatPacket::overlay).toList();
+        return all.isEmpty() ? "" : keys(all.getLast().content());
+    }
+
+    private static String keys(Component text) {
         var keys = new StringBuilder();
-
-        if (!all.isEmpty())
-            keys(all.getLast().content(), keys);
-
+        keys(text, keys);
         return keys.toString().replace("foxstweaks.wires.", "");
     }
 
@@ -223,21 +291,28 @@ final class WireHandCheck {
     private void script() {
         step(2, () -> {
             List.copyOf(store.nets()).forEach(store::delete);
-            level.getEntitiesOfClass(WireNodeEntity.class, new AABB(0, 230, 0, 16, 242, 16)).forEach(n -> n.discard());
+            level.getEntitiesOfClass(WireNodeEntity.class, area()).forEach(n -> n.discard());
+            level.getEntitiesOfClass(ItemEntity.class, area()).forEach(n -> n.discard());
             anna = new ScriptedPlayer(server, "Anna");
             ben = new ScriptedPlayer(server, "Ben");
-            anna.player.setGameMode(GameType.SURVIVAL);
-            ben.player.setGameMode(GameType.SURVIVAL);
-            anna.player.setNoGravity(true);
-            ben.player.setNoGravity(true);
+
+            for (var who : List.of(anna, ben)) {
+                who.player.setGameMode(GameType.SURVIVAL);
+                who.player.setNoGravity(true);
+                // So that a pull across the field does not have to be walked. Reach has its own checks.
+                reach(who, 20);
+            }
         });
         factory();
-        placing();
-        holding();
-        filters();
+        refusals();
+        forged();
+        menus();
+        lines();
+        mode();
         kinds();
         groups();
         removing();
+        undoing();
         strangers();
         across();
         step(1, () -> {
@@ -251,129 +326,310 @@ final class WireHandCheck {
         });
     }
 
-    /** Two sources, one storage, two targets, with clicks alone. */
+    /** Two sources, one storage, two targets, with two pulls. */
     private void factory() {
         step(40, () -> {
-            for (var i = 0; i < 5; i++)
+            for (var i = 0; i < 6; i++)
                 chest(i, i < 2 ? 64 : 0);
 
             equip(anna, 6);
-            var first = right(anna, 2, true);
+            stand(anna, 2);
+            var first = pull(anna, many(0, 1), 2, false, null);
             net = store.currentOf(anna.player);
-            check("Shift on a block without a node puts one there and holds it", first.startsWith("hand.taken.sends") && net != null && nodes(anna) == 5
-                    && net.id.equals(node(2).network()), first);
-            right(anna, 2, true);
-            right(anna, 0, false);
-            right(anna, 1, false);
-            right(anna, 2, true);
-            right(anna, 2, true);
-            right(anna, 3, false);
-            var last = right(anna, 4, false);
-            check("linking says what sends what where", last.startsWith("hand.links ") && last.contains("hand.word.item"), last);
-            check("one wire each, in the chosen direction", net.graph.wires().size() == 4 && wire(0, 2, Kind.ITEM) != null && wire(1, 2, Kind.ITEM) != null
-                    && wire(2, 3, Kind.ITEM) != null && wire(2, 4, Kind.ITEM) != null && nodes(anna) == 1, net.graph.wires().values());
+            check("a pull over two blocks into a third links both", first.startsWith("hand.links ") && first.contains("hand.many") && first.contains("hand.word.item")
+                    && wire(0, 2, Kind.ITEM) != null && wire(1, 2, Kind.ITEM) != null && net.graph.wires().size() == 2, first);
+            check("with a node on each, one item each", nodes(anna) == 3 && allNodes() == 6 && net.id.equals(node(2).network()), nodes(anna) + " " + allNodes());
+            var back = pull(anna, many(3, 4), 2, true, null);
+            check("flipped: the last one feeds the others", back.startsWith("hand.links ") && wire(2, 3, Kind.ITEM) != null && wire(2, 4, Kind.ITEM) != null
+                    && net.graph.wires().size() == 4 && nodes(anna) == 1, back);
+            anna.forget();
         });
         step(1, () -> {
             var total = logs(0) + logs(1) + logs(2) + logs(3) + logs(4);
             check("two sources, a storage and two targets work without the chart", logs(0) + logs(1) == 0 && logs(3) + logs(4) > 0 && total == 128,
                     logs(0) + " " + logs(1) + " " + logs(2) + " " + logs(3) + " " + logs(4));
-            check("clicking the air lets go", air(anna).startsWith("hand.let_go") && !anna.take(WireNetwork.Snapshot.class).stream().anyMatch(s -> s.data().open()), "");
-            anna.forget();
-            air(anna);
+            check("nothing stays switched on after a pull", anna.take(WireView.Hand.class).stream().allMatch(h -> h.held().isEmpty()), "held");
+            right(anna, 5);
+            check("so the next click links nothing and places nothing", net.graph.wires().size() == 4 && node(5) == null && nodes(anna) == 1, net.graph.wires().values());
+            var again = pull(anna, 0, 2);
+            check("the same link again is not doubled", again.startsWith("hand.already ") && net.graph.wires().size() == 4, again);
+            var loop = pull(anna, 3, 2);
+            check("a loop is made, with a warning", loop.contains("hand.loop") && wire(3, 2, Kind.ITEM) != null, loop);
         });
-        step(1, () -> check("and with nothing held opens the chart", anna.take(WireNetwork.Snapshot.class).stream().anyMatch(s -> s.data().open()), "no snapshot"));
     }
 
-    private void placing() {
+    private void refusals() {
         step(1, () -> {
-            chest(5, 0);
             block(6, Blocks.STONE);
-            equip(anna, 2);
-            var said = right(anna, 5, false);
-            check("a right click puts a node down and pays one", said.startsWith("placed") && node(5) != null && nodes(anna) == 1, said);
-            check("none on a block without storage", right(anna, 6, false).startsWith("no_capability") && node(6) == null && nodes(anna) == 1, "" + node(6));
             chest(7, 0);
+            chest(8, 0);
+            equip(anna, 1);
+            var said = pull(anna, 6, 5);
+            check("none from a block without storage, and no node is left behind", said.startsWith("no_capability") && node(5) == null && node(6) == null && nodes(anna) == 1, said);
+            said = pull(anna, 7, 5);
+            check("two are needed: said before one is placed", said.startsWith("hand.need_nodes") && node(5) == null && node(7) == null && nodes(anna) == 1, said);
             equip(anna, 0);
-            check("none without the item", right(anna, 7, false).startsWith("no_node_item") && node(7) == null, "" + node(7));
+            said = pull(anna, 7, 2);
+            check("none without the item", said.startsWith("no_node_item") && node(7) == null, said);
             anna.player.setGameMode(GameType.CREATIVE);
-            check("free in creative", right(anna, 7, false).startsWith("placed") && node(7) != null, "" + node(7));
+            said = pull(anna, 7, 5);
+            check("free in creative", said.startsWith("hand.links") && wire(7, 5, Kind.ITEM) != null, said);
             anna.player.setGameMode(GameType.SURVIVAL);
             equip(anna, 5);
-            chest(8, 0);
             var lock = new CompoundTag();
             lock.putString("Lock", "secret");
             level.getBlockEntity(pos(8)).loadWithComponents(lock, level.registryAccess());
-            check("none on a locked chest", right(anna, 8, false).startsWith("hand.not_allowed") && right(anna, 8, true).startsWith("hand.not_allowed") && node(8) == null
-                    && nodes(anna) == 5, "" + node(8));
+            check("none on a locked chest", pull(anna, 8, 5).startsWith("hand.not_allowed") && pull(anna, 5, 8).startsWith("hand.not_allowed") && node(8) == null && nodes(anna) == 5,
+                    "" + node(8));
             chest(9, 0);
+            said = pull(anna, many(9, 6, 8), 5, false, null);
+            check("what can't be linked does not stop the others, and is counted", said.contains("hand.links ") && said.contains("hand.some_failed") && wire(9, 5, Kind.ITEM) != null
+                    && nodes(anna) == 4 && node(6) == null && node(8) == null, said);
+            chest(10, 0);
             claimed = true;
-            right(anna, 9, false);
-            right(anna, 9, true);
-            left(anna, 5);
+            check("nothing where a claim forbids it", harmless(() -> {
+                pull(anna, 10, 5);
+                pull(anna, 5, 10);
+                right(anna, 10);
+                left(anna, 5);
+                act(anna, 5, WireWheel.Action.REMOVE, "");
+                act(anna, 10, WireWheel.Action.COLLECT, "");
+                act(anna, 5, WireWheel.Action.SEND, "");
+                act(anna, 5, WireWheel.Action.FILTER, "minecraft:stick");
+            }) && node(10) == null && node(5) != null && nodes(anna) == 4, "changed");
             claimed = false;
-            check("nothing where a claim forbids it", node(9) == null && node(5) != null && nodes(anna) == 5, node(9) + " " + node(5));
             anna.player.setGameMode(GameType.ADVENTURE);
-            right(anna, 9, false);
-            left(anna, 5);
-            check("nothing in adventure mode", node(9) == null && node(5) != null, node(9) + " " + node(5));
+            check("nothing in adventure mode", harmless(() -> {
+                pull(anna, 10, 5);
+                left(anna, 5);
+                act(anna, 5, WireWheel.Action.REMOVE, "");
+            }) && node(10) == null && node(5) != null, node(10) + " " + node(5));
+            anna.player.setGameMode(GameType.SPECTATOR);
+            check("nor as a spectator", harmless(() -> {
+                pull(anna, 10, 5);
+                act(anna, 5, WireWheel.Action.REMOVE, "");
+            }) && node(10) == null && node(5) != null, node(10) + " " + node(5));
             anna.player.setGameMode(GameType.SURVIVAL);
+            anna.player.setNoGravity(true);
         });
     }
 
-    private void holding() {
+    /** What no honest client sends. */
+    private void forged() {
+        step(1, () -> {
+            stand(anna, 5);
+            reach(anna, 4.5);
+            var said = new String[3];
+            check("blocks out of reach", harmless(() -> {
+                anna.player.setPos(Vec3.atCenterOf(pos(5)).add(0, 12, 0));
+                said[0] = pull(anna, 10, 5);
+                said[1] = act(anna, 5, WireWheel.Action.REMOVE, "");
+                said[2] = act(anna, 10, WireWheel.Action.COLLECT, "");
+            }) && node(5) != null && node(10) == null && List.of(said).stream().allMatch(s -> s.startsWith("hand.too_far")), List.of(said));
+            check("nor a left click from far", harmless(() -> {
+                anna.player.setPos(Vec3.atCenterOf(pos(5)).add(0, 40, 0));
+                anna.player.gameMode.handleBlockBreakAction(pos(5), Action.START_DESTROY_BLOCK, Direction.UP, level.getMaxBuildHeight(), 0);
+            }) && node(5) != null, "gone");
+            reach(anna, 20);
+            stand(anna, 5);
+            check("a block that is not loaded", harmless(() -> {
+                WireHand.handle(anna.player, new Pull(List.of(new Spot(new BlockPos(9000, 236, 9000), Direction.UP)), spot(5), false, Optional.empty()));
+                WireHand.handle(anna.player, new Act(new Target.Block(new Spot(new BlockPos(9000, 236, 9000), Direction.UP)), WireWheel.Action.COLLECT, ""));
+            }) && !level.isLoaded(new BlockPos(9000, 236, 9000)), "changed");
+            check("a pull from nothing", harmless(() -> pull(anna, List.of(), 5, false, null)), "changed");
+            check("a pull from a block to itself", harmless(() -> pull(anna, 5, 5)), "changed");
+            var before = net.graph.wires().size();
+            pull(anna, many(10, 10, 10, 5), 5, false, null);
+            check("the same block again and again counts once", net.graph.wires().size() == before + 1 && nodes(anna) == 3 && allNodes() == nodes(anna) + placedNodes(), nodes(anna));
+            var tooMany = new ArrayList<Spot>();
+
+            for (var i = 0; i <= WireWheel.MOST; i++)
+                tooMany.add(spot(0));
+
+            var refused = false;
+
+            try {
+                ScriptedPlayer.sent(Pull.CODEC, new Pull(tooMany, spot(5), false, Optional.empty()));
+            } catch (RuntimeException e) {
+                refused = true;
+            }
+
+            check("more blocks than a pull may have are not even read", refused, "read");
+            anna.player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+            check("without the tool in hand nothing works", harmless(() -> {
+                pull(anna, 5, 2);
+                act(anna, 5, WireWheel.Action.REMOVE, "");
+                act(anna, 5, WireWheel.Action.COLLECT, "");
+                act(anna, wire(10, 5, Kind.ITEM), WireWheel.Action.REMOVE, "");
+                undo(anna);
+            }) && node(5) != null, "changed");
+            anna.player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(WireNodes.WIRE_TOOL_ITEM.get()));
+            check("wires that don't exist, other actions than the menu has for it, nonsense as text", harmless(() -> {
+                act(anna, new Target.Link(net.id, 99999), WireWheel.Action.REMOVE, "");
+                act(anna, new Target.Link(UUID.randomUUID(), 1), WireWheel.Action.REMOVE, "");
+                act(anna, wire(10, 5, Kind.ITEM), WireWheel.Action.COLLECT, "");
+                act(anna, wire(10, 5, Kind.ITEM), WireWheel.Action.CARRIES, "NONSENSE");
+                act(anna, wire(10, 5, Kind.ITEM), WireWheel.Action.FASTER, "NONSENSE");
+                act(anna, wire(10, 5, Kind.ITEM), WireWheel.Action.FILTER, "not an id");
+                act(anna, wire(10, 5, Kind.ITEM), WireWheel.Action.FILTER, "minecraft:no_such_item");
+                act(anna, new Target.Floor(), WireWheel.Action.NETWORK, "nonsense");
+                act(anna, new Target.Floor(), WireWheel.Action.REMOVE, "");
+            }), "changed");
+            air(anna);
+
+            for (var number : new int[] { -1, Kind.values().length + 1, 99, Integer.MAX_VALUE }) {
+                var buffer = Unpooled.buffer();
+                VarInt.write(buffer, number);
+                check("a kind that does not exist reads as Auto: " + number, WireView.Choose.CODEC.decode(buffer).kind().isEmpty(), "");
+            }
+        });
+    }
+
+    private int placedNodes() {
+        return level.getEntitiesOfClass(WireNodeEntity.class, area()).size();
+    }
+
+    private void menus() {
+        step(1, () -> {
+            chest(11, 0);
+            right(anna, 11);
+            var menu = menu(anna);
+            check("a click on a block opens its menu, and puts no node there", menu != null && menu.target().equals(new Target.Block(spot(11))) && menu.about().isPresent()
+                    && !menu.about().get().node() && node(11) == null && nodes(anna) == 3, menu);
+            right(anna, 5);
+            menu = menu(anna);
+            check("with a node it says how it is linked", menu != null && menu.about().filter(a -> a.node() && a.links() == 3 && a.filters() == 3 && a.kind().filter(k -> k == Kind.ITEM).isPresent()).isPresent(),
+                    menu);
+            air(anna);
+            menu = menu(anna);
+            check("a click on the air opens the one of the network, with what Undo would do", menu != null && menu.target() instanceof Target.Floor && menu.undo().isPresent(), menu);
+            right(anna, 6);
+            menu = menu(anna);
+            check("so does one on a block nothing can be linked to", menu != null && menu.target() instanceof Target.Floor, menu);
+            check("no chart opened by itself", anna.take(WireNetwork.Snapshot.class).stream().noneMatch(s -> s.data().open()), "open");
+            act(anna, new Target.Floor(), WireWheel.Action.CHART, "");
+        });
+        step(1, () -> {
+            check("Chart opens it", anna.take(WireNetwork.Snapshot.class).stream().anyMatch(s -> s.data().open()), "no snapshot");
+            var second = store.create(anna.id(), "Anna", "Second");
+            act(anna, new Target.Floor(), WireWheel.Action.NETWORK, second.id.toString());
+            check("Network switches", store.currentOf(anna.player) == second, store.currentOf(anna.player).name());
+            var theirs = store.create(ben.id(), "Ben", "Bens");
+            var said = act(anna, new Target.Floor(), WireWheel.Action.NETWORK, theirs.id.toString());
+            check("not to one of someone else, which is not told apart from none", store.currentOf(anna.player) == second && said.startsWith("gone"), said);
+            store.delete(second);
+            store.delete(theirs);
+            store.use(anna.player, net);
+        });
+    }
+
+    private void lines() {
+        step(1, () -> {
+            var id = wire(10, 5, Kind.ITEM).id();
+            act(anna, wire(10, 5, Kind.ITEM), WireWheel.Action.OPEN, "");
+            var menu = menu(anna);
+            check("the menu of a link: what it can carry, and its upgrades", menu != null && menu.stock().size() == Tier.UPGRADES.size() && menu.about().filter(a -> a.kinds().contains(Kind.ITEM)
+                    && a.kinds().contains(Kind.REDSTONE) && !a.kinds().contains(Kind.FLUID)).isPresent(), menu);
+            act(anna, wire(10, 5, Kind.ITEM), WireWheel.Action.FILTER, "minecraft:iron_ingot");
+            act(anna, wire(10, 5, Kind.ITEM), WireWheel.Action.FILTER, "minecraft:gold_ingot");
+            menu = menu(anna);
+            check("Filter puts items into the list", wire(10, 5, Kind.ITEM).filter().equals(List.of("minecraft:iron_ingot", "minecraft:gold_ingot")) && !wire(10, 5, Kind.ITEM).deny()
+                    && menu != null && menu.about().get().filter().size() == 2, wire(10, 5, Kind.ITEM));
+            act(anna, wire(10, 5, Kind.ITEM), WireWheel.Action.FILTER, "minecraft:iron_ingot");
+            check("the same again takes one out", wire(10, 5, Kind.ITEM).filter().equals(List.of("minecraft:gold_ingot")), wire(10, 5, Kind.ITEM));
+            var said = act(anna, wire(10, 5, Kind.ITEM), WireWheel.Action.CARRIES, "FLUID");
+            check("Carries: not what the blocks have no storage for", said.startsWith("hand.nothing_shared") && net.graph.wires().get(id).kind() == Kind.ITEM, said);
+
+            var gold = Tier.GOLD.icon().getItem();
+            anna.player.getInventory().setItem(21, new ItemStack(gold, 1));
+            said = act(anna, wire(10, 5, Kind.ITEM), WireWheel.Action.FASTER, "GOLD");
+            check("Faster takes the upgrade out of the inventory", wire(10, 5, Kind.ITEM).tier() == Tier.GOLD && has(anna, gold) == 0 && said.startsWith("hand.tier.now"), said);
+            said = act(anna, wire(10, 5, Kind.ITEM), WireWheel.Action.FASTER, "DIAMOND");
+            check("one they don't have: said, nothing changes", wire(10, 5, Kind.ITEM).tier() == Tier.GOLD && said.contains("needs_upgrade") && loose(gold) == 0, said);
+            said = act(anna, wire(10, 5, Kind.ITEM), WireWheel.Action.CARRIES, "REDSTONE");
+            check("changed to redstone: no speed, no filter, and the upgrade is back", net.graph.wires().get(id).kind() == Kind.REDSTONE && net.graph.wires().get(id).tier() == Tier.BASIC
+                    && net.graph.wires().get(id).filter().isEmpty() && has(anna, gold) == 1, said + net.graph.wires().get(id));
+            act(anna, net.graph.wires().get(id), WireWheel.Action.FASTER, "GOLD");
+            check("a signal takes no upgrade", net.graph.wires().get(id).tier() == Tier.BASIC && has(anna, gold) == 1, net.graph.wires().get(id));
+            undo(anna);
+            check("Undo brings back kind, filter and upgrade together", net.graph.wires().get(id).kind() == Kind.ITEM && net.graph.wires().get(id).tier() == Tier.GOLD
+                    && net.graph.wires().get(id).filter().equals(List.of("minecraft:gold_ingot")) && loose(gold) == 0, net.graph.wires().get(id));
+            undo(anna);
+            check("then the upgrade", net.graph.wires().get(id).tier() == Tier.BASIC && has(anna, gold) == 1, net.graph.wires().get(id));
+            undo(anna);
+            undo(anna);
+            undo(anna);
+            check("then the filter, step by step", net.graph.wires().get(id).filter().isEmpty(), net.graph.wires().get(id));
+            act(anna, wire(10, 5, Kind.ITEM), WireWheel.Action.FASTER, "GOLD");
+            act(anna, wire(10, 5, Kind.ITEM), WireWheel.Action.FILTER, "minecraft:stick");
+            said = act(anna, wire(10, 5, Kind.ITEM), WireWheel.Action.REMOVE, "");
+            check("Remove takes only the link and gives its upgrade back", said.startsWith("hand.unlinked") && wire(10, 5, Kind.ITEM) == null && node(10) != null && has(anna, gold) == 1, said);
+            undo(anna);
+            check("Undo: with filter and upgrade, paid again", wire(10, 5, Kind.ITEM) != null && wire(10, 5, Kind.ITEM).tier() == Tier.GOLD && loose(gold) == 0
+                    && wire(10, 5, Kind.ITEM).filter().equals(List.of("minecraft:stick")), wire(10, 5, Kind.ITEM));
+            act(anna, wire(10, 5, Kind.ITEM), WireWheel.Action.REMOVE, "");
+            anna.player.getInventory().setItem(21, ItemStack.EMPTY);
+            anna.player.getInventory().clearOrCountMatchingItems(s -> s.is(gold), -1, anna.player.inventoryMenu.getCraftSlots());
+            said = undo(anna);
+            check("without the upgrade the link comes back plain, and it is said", wire(10, 5, Kind.ITEM) != null && wire(10, 5, Kind.ITEM).tier() == Tier.BASIC && loose(gold) == 0
+                    && said.contains("undo.partly") && said.contains("no_upgrade"), said);
+            act(anna, 5, WireWheel.Action.FILTER, "minecraft:coal");
+            check("Filter of a block is that of all its links", net.graph.wires().values().stream().filter(w -> w.from() == box(5) || w.to() == box(5))
+                    .allMatch(w -> w.filter().contains("minecraft:coal")), net.graph.wires().values());
+            undo(anna);
+            check("and one step to undo", net.graph.wires().values().stream().noneMatch(w -> w.filter().contains("minecraft:coal")), net.graph.wires().values());
+        });
+    }
+
+    private void mode() {
         step(3, () -> {
-            var one = right(anna, 5, true);
-            var two = right(anna, 5, true);
-            var three = right(anna, 5, true);
-            check("Shift: sends, takes, let go", one.startsWith("hand.taken.sends") && two.startsWith("hand.taken.takes") && three.startsWith("hand.let_go"),
-                    one + two + three);
-            right(anna, 5, true);
+            equip(anna, 9);
+            chest(12, 0);
+            chest(13, 0);
+            chest(14, 0);
+            store.use(anna.player, net);
+            stand(anna, 12);
+            act(anna, 12, WireWheel.Action.COLLECT, "");
+            check("Collect puts a node there and links nothing yet", node(12) != null && nodes(anna) == 8 && net.graph.boxOf(node(12).getUUID()) != null, nodes(anna));
+        });
+        step(3, () -> {
+            var hands = anna.take(WireView.Hand.class);
+            var hand = hands.isEmpty() ? null : hands.getLast();
+            check("the client is told, for its banner", hand != null && hand.held().filter(h -> h.pos().equals(pos(12)) && !h.sends() && h.network().equals(net.id)).isPresent(), hands);
+            var said = right(anna, 13);
+            check("each click links one block", said.startsWith("hand.links") && wire(13, 12, Kind.ITEM) != null, said);
+            right(anna, 14);
+            check("and the next", wire(14, 12, Kind.ITEM) != null && nodes(anna) == 6, net.graph.wires().values());
+            check("not the block itself", harmless(() -> check("and it says so", right(anna, 12).startsWith("hand.itself"), "")), "changed");
+            said = air(anna);
+            check("a click on the floor ends it", said.startsWith("hand.stopped.takes") && menu(anna) == null, said);
+            right(anna, 5);
+            check("then clicks open menus again", menu(anna) != null && wire(5, 12, Kind.ITEM) == null, "");
+            act(anna, 12, WireWheel.Action.SEND, "");
+            said = right(anna, 5);
+            check("Send to: the other way", wire(12, 5, Kind.ITEM) != null, said);
+            anna.player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
             anna.forget();
         });
         step(3, () -> {
-            right(anna, 5, true);
         });
-        step(1, () -> {
+        step(3, () -> {
             var hands = anna.take(WireView.Hand.class);
-            var hand = hands.isEmpty() ? null : hands.getLast();
-            check("the client learns what is held", hand != null && hand.held().filter(h -> h.pos().equals(pos(5)) && !h.sends() && h.network().equals(net.id)).isPresent(), hands);
-            check("a node is not linked to itself", harmless(() -> check("and says so", right(anna, 5, false).startsWith("hand.itself"), "")), "changed");
-            right(anna, 5, true);
-            // Back: 3 already gets from 2.
-            right(anna, 3, true);
-            var before = net.graph.wires().size();
-            var loop = right(anna, 2, false);
-            check("a loop is made, with a warning", loop.contains("hand.loop") && wire(3, 2, Kind.ITEM) != null && net.graph.wires().size() == before + 1, loop);
-            var again = right(anna, 2, false);
-            check("the same link again is not doubled", again.startsWith("hand.already ") && net.graph.wires().size() == before + 1, again);
-            var other = right(anna, 7, false);
-            check("a link that closes none has no warning", !other.contains("loop") && wire(3, 7, Kind.ITEM) != null, other);
-            net.graph.removeNode(node(3).getUUID());
-            node(3).discard();
-            check("a held node that is gone is let go, nothing is linked", harmless(() -> right(anna, 5, false)), net.graph.wires().values());
-            check("the next click acts as with nothing held", store.net(net.id) == net && !air(anna).startsWith("hand.let_go"), "");
+            check("putting the tool away ends it", !hands.isEmpty() && hands.getLast().held().isEmpty(), hands);
+            anna.player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(WireNodes.WIRE_TOOL_ITEM.get()));
         });
-    }
-
-    private void filters() {
-        step(1, () -> {
-            chest(10, 0);
-            chest(11, 0);
-            equip(anna, 9);
-            only(anna, Items.IRON_INGOT);
-            right(anna, 10, true);
-            var said = right(anna, 11, false);
-            check("the off hand becomes the filter and is kept", said.contains("hand.links.only") && wire(10, 11, Kind.ITEM).filter().equals(List.of("minecraft:iron_ingot"))
-                    && !wire(10, 11, Kind.ITEM).deny() && anna.player.getOffhandItem().is(Items.IRON_INGOT), said);
-            only(anna, Items.GOLD_INGOT);
-            said = right(anna, 11, false);
-            check("another item joins it", said.startsWith("hand.filter_changed") && wire(10, 11, Kind.ITEM).filter().equals(List.of("minecraft:iron_ingot", "minecraft:gold_ingot")),
-                    said);
-            only(anna, WireNodes.WIRE_NODE_ITEM.get());
-            right(anna, 5, false);
-            check("spare Wire Nodes in the off hand are no filter", wire(10, 5, Kind.ITEM).filter().isEmpty(), wire(10, 5, Kind.ITEM));
-            only(anna, null);
-            air(anna);
+        step(3, () -> {
+            var before = net.graph.wires().size();
+            right(anna, 2);
+            check("also after it is taken out again", net.graph.wires().size() == before && menu(anna) != null, "linked");
+            act(anna, 13, WireWheel.Action.SEND, "");
+            net.graph.removeNode(node(13).getUUID());
+            node(13).discard();
+            check("a block that is gone ends it, nothing is linked", harmless(() -> right(anna, 5)), net.graph.wires().values());
+            check("and it stays off", !air(anna).startsWith("hand.stopped"), "");
+            act(anna, 12, WireWheel.Action.SEND, "");
+            var said = left(anna, 12);
+            check("so does taking its node off", said.startsWith("hand.removed") && !air(anna).startsWith("hand.stopped"), said);
         });
     }
 
@@ -384,34 +640,39 @@ final class WireHandCheck {
             block(14, Blocks.WATER_CAULDRON);
             block(15, Blocks.CAULDRON);
             chest(16, 0);
+            block(17, Blocks.REDSTONE_LAMP);
+            block(18, Blocks.LEVER);
             equip(anna, 9);
-            right(anna, 12, true);
-            var paid = nodes(anna);
-            var said = right(anna, 16, false);
-            check("nothing in common: refused, and no node is left behind", said.startsWith("hand.nothing_shared") && node(16) == null && nodes(anna) == paid, said);
-            right(anna, 13, false);
+            stand(anna, 14);
+            var said = pull(anna, 12, 16);
+            check("nothing in common: refused, and no node is left behind", said.startsWith("hand.nothing_shared") && node(12) == null && node(16) == null && nodes(anna) == 9, said);
+            pull(anna, 12, 13);
             check("Auto finds power", wire(12, 13, Kind.ENERGY) != null, net.graph.wires().values());
-            right(anna, 14, true);
-            only(anna, Items.WATER_BUCKET);
-            right(anna, 15, false);
-            check("Auto finds fluids, a bucket names one", wire(14, 15, Kind.FLUID) != null && wire(14, 15, Kind.FLUID).filter().equals(List.of("minecraft:water")),
-                    net.graph.wires().values());
-            only(anna, null);
-            choose(anna, Kind.FLUID);
-            right(anna, 5, true);
-            said = right(anna, 16, false);
-            check("a chosen kind the block has no storage for is refused", said.startsWith("hand.no_kind") && node(16) == null, said);
-            choose(anna, Kind.ITEM);
-            right(anna, 16, false);
+            pull(anna, 14, 15);
+            check("Auto finds fluids", wire(14, 15, Kind.FLUID) != null, net.graph.wires().values());
+            var paid = nodes(anna);
+            said = pull(anna, List.of(5), 16, false, Kind.FLUID);
+            check("a chosen kind the block has no storage for is refused", said.startsWith("hand.no_kind") && node(16) == null && nodes(anna) == paid, said);
+            pull(anna, List.of(5), 16, false, Kind.ITEM);
             check("the chosen kind is used", wire(5, 16, Kind.ITEM) != null, net.graph.wires().values());
-            choose(anna, null);
-            air(anna);
+            said = pull(anna, 18, 17);
+            check("Auto never makes redstone", node(17) == null && node(18) == null && net.graph.wires().values().stream().noneMatch(w -> w.kind() == Kind.REDSTONE), said);
+            said = pull(anna, List.of(18), 17, false, Kind.REDSTONE);
+            check("chosen, it links a lever with a lamp", wire(18, 17, Kind.REDSTONE) != null && said.contains("hand.word.redstone"), said);
+            pull(anna, List.of(12), 13, false, Kind.REDSTONE);
+            check("beside another kind between the same two", wire(12, 13, Kind.REDSTONE) != null && wire(12, 13, Kind.ENERGY) != null, net.graph.wires().values());
 
-            for (var forged : new int[] { -1, Kind.values().length + 1, 99, Integer.MAX_VALUE }) {
-                var buffer = Unpooled.buffer();
-                VarInt.write(buffer, forged);
-                check("a kind that does not exist reads as Auto: " + forged, WireView.Choose.CODEC.decode(buffer).kind().isEmpty(), "");
-            }
+            stand(anna, 5);
+            act(anna, 5, WireWheel.Action.SEND, "");
+            choose(anna, Kind.REDSTONE);
+            right(anna, 13);
+            check("what is chosen while sending is used for each", wire(5, 13, Kind.REDSTONE) != null, net.graph.wires().values());
+            air(anna);
+            choose(anna, Kind.REDSTONE);
+            act(anna, 2, WireWheel.Action.SEND, "");
+            right(anna, 16);
+            check("and forgotten afterwards", wire(2, 16, Kind.ITEM) != null && wire(2, 16, Kind.REDSTONE) == null, net.graph.wires().values());
+            air(anna);
         });
     }
 
@@ -419,29 +680,30 @@ final class WireHandCheck {
         step(1, () -> {
             for (var i = 20; i < 24; i++) {
                 chest(i, 0);
-                right(anna, i, false);
+                WireNodePlacement.place(level, pos(i), Direction.UP, net);
             }
 
             store.apply(net, WireEdit.group(List.of(box(20), box(21)), "Pair"));
-            right(anna, 20, true);
-            var same = right(anna, 21, false);
+            stand(anna, 21);
+            var same = pull(anna, 20, 21);
             check("two of one group are not linked", same.startsWith("hand.same_group"), same);
-            var said = right(anna, 22, false);
+            var said = pull(anna, 20, 22);
             check("a link of one node is that of its group, and says so", said.contains("hand.group") && wire(21, 22, Kind.ITEM) != null, said);
-            right(anna, 21, true);
-            check("the other node of the group finds the same link", right(anna, 22, false).startsWith("hand.already "), net.graph.wires().values());
-            air(anna);
+            check("the other node of the group finds the same link", pull(anna, 21, 22).startsWith("hand.already "), net.graph.wires().values());
+            left(anna, 21);
+            check("a node of a group goes alone", node(21) == null && net.graph.boxOf(node(20).getUUID()).nodes().size() == 1 && wire(20, 22, Kind.ITEM) != null, net.graph.boxes().values());
+            undo(anna);
+            check("and comes back into the group", node(21) != null && net.graph.boxOf(node(20).getUUID()).nodes().size() == 2 && box(20) == box(21)
+                    && net.graph.boxOf(node(20).getUUID()).name().equals("Pair"), net.graph.boxes().values());
         });
     }
 
     private void removing() {
         step(1, () -> {
             equip(anna, 0);
-            right(anna, 23, true);
             var said = left(anna, 23);
             check("a left click takes the node off, not the block", said.startsWith("hand.removed ") && node(23) == null && nodes(anna) == 1
                     && level.getBlockState(pos(23)).is(Blocks.CHEST), said);
-            check("which was held: let go", !air(anna).startsWith("hand.let_go"), "");
             check("the next left click finds none", left(anna, 23).startsWith("hand.no_node"), "");
             anna.player.setGameMode(GameType.CREATIVE);
 
@@ -452,60 +714,150 @@ final class WireHandCheck {
             anna.player.gameMode.destroyBlock(pos(23));
             check("not even a changed client breaks it with the tool", level.getBlockState(pos(23)).is(Blocks.CHEST), level.getBlockState(pos(23)));
             anna.player.setGameMode(GameType.SURVIVAL);
-            anna.player.setPos(Vec3.atCenterOf(pos(22)).add(0, 40, 0));
-            anna.player.gameMode.handleBlockBreakAction(pos(22), Action.START_DESTROY_BLOCK, Direction.UP, level.getMaxBuildHeight(), 0);
-            check("not from far away", node(22) != null, "gone");
+        });
+    }
+
+    private void undoing() {
+        step(1, () -> {
+            for (var i = 25; i < 30; i++)
+                chest(i, 0);
+
+            // With enough of everything, so that no step has to wait for an item.
+            equip(anna, 64);
+
+            for (var i = 0; i < 50 && !undo(anna).startsWith("hand.undo.nothing"); i++);
+
+            check("everything can be undone to the end", undo(anna).startsWith("hand.undo.nothing"), undo(anna));
+            equip(anna, 3);
+            stand(anna, 27);
+            var all = allNodes();
+            var before = net.graph.wires().size();
+            pull(anna, many(25, 26), 27, false, null);
+            check("(a pull of two)", nodes(anna) == 0 && wire(25, 27, Kind.ITEM) != null && wire(26, 27, Kind.ITEM) != null, "");
+            var said = undo(anna);
+            check("Undo takes back a whole pull: links, nodes, and the items are back", said.startsWith("hand.undo.done") && nodes(anna) == 3 && node(25) == null && node(26) == null
+                    && node(27) == null && allNodes() == all, said + allNodes());
+            check("nothing is left of it", net.graph.wires().size() == before, net.graph.wires().size());
+            check("once more: nothing to undo, nothing made up", undo(anna).startsWith("hand.undo.nothing") && allNodes() == all, allNodes());
+
+            // ---- a node with all that hangs on it
+            pull(anna, many(25, 26), 27, false, null);
+            var gold = Tier.GOLD.icon().getItem();
+            anna.player.getInventory().setItem(22, new ItemStack(gold, 1));
+            act(anna, wire(25, 27, Kind.ITEM), WireWheel.Action.FASTER, "GOLD");
+            act(anna, wire(25, 27, Kind.ITEM), WireWheel.Action.FILTER, "minecraft:stick");
+            store.apply(net, WireEdit.rename(box(27), "Store"));
+            left(anna, 27);
+            check("(taken off: links gone, upgrade and node in the inventory)", node(27) == null && has(anna, gold) == 1 && nodes(anna) == 1, has(anna, gold) + " " + nodes(anna));
+            said = undo(anna);
+            var back = wire(25, 27, Kind.ITEM);
+            check("Undo puts the node back with its links, filter, upgrade and name", said.startsWith("hand.undo.done") && back != null && wire(26, 27, Kind.ITEM) != null
+                    && back.tier() == Tier.GOLD && back.filter().equals(List.of("minecraft:stick")) && net.graph.boxOf(node(27).getUUID()).name().equals("Store")
+                    && nodes(anna) == 0 && loose(gold) == 0 && allNodes() == all, said + back);
+
+            // ---- without what it takes
+            left(anna, 27);
+            var spare = anna.player.getInventory().items.stream().filter(s -> s.is(WireNodes.WIRE_NODE_ITEM.get())).findFirst().orElseThrow();
+            spare.shrink(1);
+            said = undo(anna);
+            check("no Wire Node: refused", said.startsWith("no_node_item") && node(27) == null, said);
+            anna.player.getInventory().setItem(20, new ItemStack(WireNodes.WIRE_NODE_ITEM.get()));
+            said = undo(anna);
+            check("and possible once there is one", said.startsWith("hand.undo.done") && node(27) != null && wire(25, 27, Kind.ITEM) != null && nodes(anna) == 0, said);
+            reach(anna, 4.5);
+            left(anna, 27);
+            anna.player.setPos(Vec3.atCenterOf(pos(27)).add(0, 30, 0));
+            said = undo(anna);
+            check("from where they are now", node(27) != null && nodes(anna) == 0 && allNodes() == all, said);
+            reach(anna, 20);
+
+            // ---- others built on it
+            chest(28, 0);
+            chest(29, 0);
+            equip(anna, 2);
+            stand(anna, 28);
+            pull(anna, 28, 29);
+            net.graph.addWire(box(29), box(25), Kind.ITEM);
+            said = undo(anna);
+            check("a node others use by now stays", said.contains("undo.in_use") && node(29) != null && node(28) == null && wire(29, 25, Kind.ITEM) != null && nodes(anna) == 1, said);
+
+            // ---- lost rights
+            net.members.put(ben.id(), "Ben");
+            net.touch();
+            store.use(ben.player, net);
+            equip(ben, 1);
+            stand(ben, 28);
+            pull(ben, 28, 29);
+            check("(a member links)", wire(28, 29, Kind.ITEM) != null, "");
+            net.members.clear();
+            net.touch();
+            check("no Undo in a network they lost", harmless(() -> undo(ben)) && node(28) != null && nodes(ben) == 0, nodes(ben));
+            net.members.put(ben.id(), "Ben");
+            net.touch();
+            left(ben, 28);
+            claimed = true;
+            check("nor where a claim forbids it", harmless(() -> undo(ben)) && node(28) == null && nodes(ben) == 1, nodes(ben));
+            claimed = false;
+            net.members.clear();
+            net.touch();
+            chest(28, 0);
+            equip(ben, 0);
         });
     }
 
     private void strangers() {
         step(3, () -> {
+            stand(anna, 21);
+            pull(anna, 20, 22);
             equip(ben, 5);
-            stand(ben, 22, false);
+            stand(ben, 22);
             ben.forget();
         });
         step(1, () -> {
             var links = ben.take(WireView.Links.class);
             check("a stranger with the tool is sent nothing of it", links.stream().allMatch(l -> l.points().isEmpty() && l.lines().isEmpty()), links);
-            check("a stranger can't hold, open or remove", harmless(() -> check("and is told", right(ben, 22, true).startsWith("not_yours") && right(ben, 22, false).startsWith("not_yours")
-                    && left(ben, 22).startsWith("not_yours"), "")) && node(22) != null, "changed");
+            var wire = wire(20, 22, Kind.ITEM);
+            check("a stranger can do nothing to it", harmless(() -> {
+                check("and is told", right(ben, 22).startsWith("not_yours") && left(ben, 22).startsWith("not_yours") && pull(ben, 22, 16).startsWith("not_yours")
+                        && act(ben, 22, WireWheel.Action.SEND, "").startsWith("not_yours") && act(ben, 22, WireWheel.Action.REMOVE, "").startsWith("not_yours"), "");
+                check("nor learn of a wire", act(ben, wire, WireWheel.Action.OPEN, "").equals(act(ben, new Target.Link(net.id, 99999), WireWheel.Action.OPEN, "")) && menu(ben) == null, "");
+                act(ben, wire, WireWheel.Action.REMOVE, "");
+                act(ben, wire, WireWheel.Action.FILTER, "minecraft:stick");
+                act(ben, wire, WireWheel.Action.CARRIES, "REDSTONE");
+            }) && node(22) != null && nodes(ben) == 5, "changed");
             net.members.put(ben.id(), "Ben");
             net.touch();
             store.use(ben.player, net);
         });
         step(3, () -> ben.forget());
-        step(4, () -> {
-            check("a member can", right(ben, 22, true).startsWith("hand.taken.sends"), "");
-        });
+        step(4, () -> act(ben, 22, WireWheel.Action.SEND, ""));
         step(1, () -> {
             var known = ben.take(WireView.Hand.class);
-            check("and is told what they hold", !known.isEmpty() && known.getLast().held().isPresent(), known);
+            check("a member can, and is told", !known.isEmpty() && known.getLast().held().isPresent(), known);
             net.members.clear();
             net.touch();
             chest(24, 0);
-            var said = right(ben, 24, false);
-            check("access lost while holding: let go, no link in that network", !net.graph.nodes().containsKey(node(24) == null ? UUID.randomUUID() : node(24).getUUID())
-                    && net.graph.wires().values().stream().noneMatch(w -> w.from() == box(22)), said);
+            var said = right(ben, 24);
+            check("access lost meanwhile: it ends, no link in that network", net.graph.wires().values().stream().noneMatch(w -> w.from() == box(22)) && node(24) == null, said);
         });
         step(3, () -> ben.forget());
         step(3, () -> {
-            right(anna, 22, true);
             equip(anna, 5);
-            right(anna, 5, false);
+            stand(anna, 22);
+            pull(anna, 22, 5);
         });
         step(1, () -> {
-            check("changes of the network don't reach them any more", ben.take(WireView.Links.class).isEmpty(), "sent");
+            check("changes of the network don't reach them any more", ben.take(WireView.Links.class).stream().allMatch(l -> l.points().isEmpty() && l.lines().isEmpty()), "sent");
             var mine = anna.take(WireView.Links.class);
-            check("its owner sees them at once", !mine.isEmpty() && mine.getLast().lines().stream().anyMatch(l -> l.from() == box(22) && l.to() == box(5) && l.running())
+            check("its owner sees them at once", !mine.isEmpty() && mine.getLast().network().filter(net.id::equals).isPresent()
+                    && mine.getLast().lines().stream().anyMatch(l -> l.from() == box(22) && l.to() == box(5) && l.running())
                     && mine.getLast().points().stream().anyMatch(p -> p.pos().equals(pos(5)) && p.box() == box(5)), mine.size());
             check("the packet arrives as it was", !mine.isEmpty() && ScriptedPlayer.sent(WireView.Links.CODEC, mine.getLast()).equals(mine.getLast()), "");
-            air(anna);
             anna.player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
             store.apply(net, WireEdit.disconnect(wire(22, 5, Kind.ITEM).id()));
             anna.forget();
         });
-        step(3, () -> {
-        });
+        step(3, () -> anna.forget());
         step(1, () -> check("without the tool nothing is sent", anna.take(WireView.Links.class).isEmpty(), "sent"));
     }
 
@@ -514,20 +866,27 @@ final class WireHandCheck {
             equip(anna, 5);
             var other = store.create(anna.id(), "Anna", "Other");
             chest(25, 0);
+
+            if (node(25) != null)
+                node(25).discard();
+
             WireNodePlacement.place(level, pos(25), Direction.UP, other);
-            right(anna, 22, true);
-            check("networks that are not linked exchange nothing", harmless(() -> check("and it says so", right(anna, 25, false).startsWith("hand.not_linked"), "")), "changed");
+            stand(anna, 22);
+            check("networks that are not linked exchange nothing", harmless(() -> check("and it says so", pull(anna, 22, 25).startsWith("hand.not_linked"), "")), "changed");
             WireManage.run(anna.player, net.id, WireManage.Op.LINK, "", other.id, false);
-            var said = right(anna, 25, false);
+            var said = pull(anna, 22, 25);
             var boxes = net.graph.boxes().values().stream().filter(b -> b.remote().isPresent()).toList();
             check("linked ones do, with the box on the chart", said.startsWith("hand.links ") && boxes.size() == 1
                     && net.graph.wires().values().stream().anyMatch(w -> w.from() == box(22) && w.to() == boxes.getFirst().id()), said);
-            var again = right(anna, 25, false);
+            var again = pull(anna, 22, 25);
             check("again: still one box and one wire", again.startsWith("hand.already ") && net.graph.boxes().values().stream().filter(b -> b.remote().isPresent()).count() == 1, again);
-            right(anna, 25, true);
-            var back = right(anna, 22, false);
+            var back = pull(anna, 25, 22);
             check("from the other side it uses the same link", back.contains("hand.loop") && other.graph.wires().isEmpty()
                     && net.graph.wires().values().stream().anyMatch(w -> w.from() == boxes.getFirst().id() && w.to() == box(22)), back);
+            undo(anna);
+            undo(anna);
+            check("Undo takes the box of the other network off the chart again", net.graph.boxes().values().stream().noneMatch(b -> b.remote().isPresent())
+                    && node(25) != null && node(22) != null, net.graph.boxes().values());
         });
     }
 }

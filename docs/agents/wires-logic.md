@@ -1,13 +1,13 @@
-# Wires: redstone and logic (spec, not built yet)
+# Wires: redstone (built) and logic (spec, not built)
 
-Build after the AE2 work (1.175.0). Approved by the user: the Redstone wire kind. The conditions and gates below are
-proposals until the user confirms them.
+The redstone wire kind is built since 1.176.0; how it works is in [wires.md](wires.md#redstone-kindredstone-enginewiresignals). The conditions and gates
+below are proposals until the user confirms them: do not build them before.
 
-## Redstone wire kind (approved)
+## Redstone wire kind (approved, built)
 
 - A sixth wire kind. Reads the redstone signal at the source block, powers the target block with the same strength (0-15).
 - Many into one target: the strongest wins. One source may feed many targets.
-- Chosen under "Carries" (or shift+scroll). "Auto" never picks it.
+- Chosen under "Carries" (or by scrolling while pulling). "Auto" never picks it.
 - Nodes are entities, so powering the target needs a hook into the game's signal lookup, with block updates on change only.
 - Loaded chunks only. Two wires feeding each other must not latch themselves on (check in the in-game test).
 

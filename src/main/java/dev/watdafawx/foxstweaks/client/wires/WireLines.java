@@ -215,6 +215,15 @@ public final class WireLines {
         return drawn;
     }
 
+    /** The middle of a link, where the crosshair can point at it. Null when none is drawn. */
+    public static @Nullable Vec3 devMiddle(int wire) {
+        return strands.stream().filter(s -> s.wire == wire).findFirst().map(s -> s.along(s.length() / 2)).orElse(null);
+    }
+
+    public static @Nullable Integer devAimed() {
+        return aimed == null ? null : aimed.id();
+    }
+
     public static WireView.Links devLinks() {
         return links;
     }
@@ -281,7 +290,8 @@ public final class WireLines {
         var focus = new HashSet<Integer>();
         var pull = WirePull.going();
 
-        if (pull == null && mc.screen == null)
+        // With Shift the crosshair goes past the lines, to a block they hang in front of.
+        if (pull == null && mc.screen == null && !mc.player.isShiftKeyDown())
             aimed = find(mc, mc.player.getEyePosition(event.getPartialTick().getGameTimeDeltaPartialTick(false)), new Vec3(camera.getLookVector()));
 
         var one = aimed;

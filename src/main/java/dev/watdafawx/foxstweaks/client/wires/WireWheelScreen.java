@@ -1,9 +1,11 @@
 package dev.watdafawx.foxstweaks.client.wires;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.function.Supplier;
+import java.util.stream.IntStream;
 
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
@@ -12,6 +14,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.Tesselator;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 
 import dev.watdafawx.foxstweaks.client.kit.FoxKit;
@@ -28,6 +31,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -37,8 +41,10 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * shows ({@link WireWheel.Menu}) and does what is chosen. Some choices lead to a second ring or a small panel; the middle goes back.
  */
 public final class WireWheelScreen extends Screen {
-    private static final int HOT = 0xFFFFD45E, HOT_TEXT = 0xFF15171C, BUTTON = 0xFF3A3E48, OFF = 0xFF24272E, GROUND = 0xD20E1013;
-    /** How many buttons a ring holds before it needs a second page. */
+    private static final int HOT = 0xFFFFD45E, HOT_TEXT = 0xFF15171C, WEDGE = 0xF0333843, OFF = 0xE01B1D23, OFF_TEXT = 0xFF767C8A;
+    /** From the inner to the outer edge of the ring, and between two wedges. */
+    private static final int THICK = 60, GAP = 3;
+    /** How many wedges a ring has before it needs a second page. */
     private static final int MOST = 8;
 
     private enum Page {
@@ -46,7 +52,7 @@ public final class WireWheelScreen extends Screen {
     }
 
     /**
-     * One button of a ring.
+     * One wedge of the ring.
      *
      * @param off   why it does nothing now, or null
      * @param color its text, 0 for the usual one
@@ -59,6 +65,8 @@ public final class WireWheelScreen extends Screen {
     private Page page = Page.MAIN;
     private int turn;
     private List<Choice> choices = List.of();
+    /** The names, broken into lines that fit their wedges. */
+    private List<List<FormattedCharSequence>> labels = List.of();
     private int hot = -1;
 
     private WireWheelScreen(WireWheel.Menu menu) {
@@ -92,6 +100,8 @@ public final class WireWheelScreen extends Screen {
             case NETWORK -> networks();
             default -> List.of();
         };
+
+        labels = IntStream.range(0, choices.size()).mapToObj(this::label).toList();
 
         if (page == Page.FILTER)
             filter();
@@ -230,12 +240,13 @@ public final class WireWheelScreen extends Screen {
 
     // ---- the ring
 
-    private int radius() {
-        return choices.size() <= 4 ? 58 : 58 + (choices.size() - 4) * 7;
+    /** As large as its wedges need, and as the texts above and below leave room for. */
+    private int outer() {
+        return Math.min(choices.size() <= 4 ? 90 : choices.size() <= 6 ? 98 : 106, height / 2 - 34);
     }
 
-    private int button() {
-        return choices.size() <= 6 ? 25 : 23;
+    private int inner() {
+        return outer() - THICK;
     }
 
     private int centreX() {
@@ -246,23 +257,75 @@ public final class WireWheelScreen extends Screen {
         return height / 2;
     }
 
+    /** Where the middle of a wedge points, in radians. The first one is at the top. */
+    private double angle(int i) {
+        return Math.PI * 2 * i / Math.max(1, choices.size()) - Math.PI / 2;
+    }
+
     private int[] at(int i) {
-        var angle = Math.PI * 2 * i / Math.max(1, choices.size()) - Math.PI / 2;
-        return new int[] { centreX() + (int) Math.round(Math.cos(angle) * radius()), centreY() + (int) Math.round(Math.sin(angle) * radius()) };
+        var middle = (inner() + outer()) / 2.0 + 1;
+        return new int[] { centreX() + (int) Math.round(Math.cos(angle(i)) * middle), centreY() + (int) Math.round(Math.sin(angle(i)) * middle) };
     }
 
-    private int inner() {
-        return radius() - button() - 5;
-    }
-
-    /** By direction, so the button need not be hit exactly. */
+    /** By direction, so a wedge need not be hit exactly. */
     private int choiceAt(double mouseX, double mouseY) {
         double dx = mouseX - centreX(), dy = mouseY - centreY(), far = Math.hypot(dx, dy);
 
-        if (choices.isEmpty() || far < inner() || far > radius() + button() + 14)
+        if (choices.isEmpty() || far < inner() || far > outer() + 14)
             return -1;
 
         return Math.floorMod((int) Math.round((Math.atan2(dy, dx) + Math.PI / 2) / (Math.PI * 2) * choices.size()), choices.size());
+    }
+
+    /** Whether a box of that size around the middle of a wedge stays inside it. */
+    private boolean fits(int i, double boxWidth, double boxHeight) {
+        var half = Math.PI / choices.size();
+
+        for (var corner = 0; corner < 4; corner++) {
+            var dx = at(i)[0] - centreX() + (corner % 2 == 0 ? -1 : 1) * boxWidth / 2;
+            var dy = at(i)[1] - centreY() + (corner < 2 ? -1 : 1) * boxHeight / 2;
+            var far = Math.hypot(dx, dy);
+
+            if (far < inner() + 2 || far > outer() - 2)
+                return false;
+
+            var off = Math.abs(Math.IEEEremainder(Math.atan2(dy, dx) - angle(i), Math.PI * 2));
+
+            // How far it is from the edge between two wedges, as a length.
+            if (choices.size() > 1 && off < Math.PI / 2 + half && far * Math.sin(half - off) < GAP / 2.0 + 1)
+                return false;
+        }
+
+        return true;
+    }
+
+    private static int labelHeight(boolean icon, int rows) {
+        return rows * 10 - 2 + (icon ? 17 : 0);
+    }
+
+    /** The name in as few lines as fit, else cut short. */
+    private List<FormattedCharSequence> label(int i) {
+        var choice = choices.get(i);
+        var icon = !choice.icon().isEmpty();
+
+        for (var rows = 1; rows <= (icon ? 2 : 3); rows++)
+            for (var room = 96; room >= 24; room -= 4) {
+                var lines = font.split(choice.name(), room);
+
+                // A word that is too long is broken in the middle by the game: only when nothing else is left.
+                if (lines.size() <= rows && words(choice.name(), room) && fits(i, lines.stream().mapToInt(font::width).max().orElse(0), labelHeight(icon, rows)))
+                    return lines;
+            }
+
+        for (var room = 96; room > 12; room -= 2)
+            if (fits(i, Math.min(room, font.width(choice.name())), labelHeight(icon, 1)))
+                return List.of(cut(choice.name(), room).getVisualOrderText());
+
+        return List.of(cut(choice.name(), 24).getVisualOrderText());
+    }
+
+    private boolean words(Component text, int room) {
+        return Arrays.stream(text.getString().split(" ")).allMatch(word -> font.width(word) <= room);
     }
 
     @Override
@@ -295,17 +358,18 @@ public final class WireWheelScreen extends Screen {
 
         hot = choiceAt(mouseX, mouseY);
         g.flush();
-        disc(g, centreX(), centreY(), inner(), radius() + button() + 5, GROUND);
+
+        for (var i = 0; i < choices.size(); i++) {
+            var choice = choices.get(i);
+            var lit = i == hot && choice.off() == null;
+            wedge(g, i, inner(), outer(), lit ? HOT : choice.off() != null && !choice.set() ? OFF : WEDGE);
+
+            if (choice.set())
+                wedge(g, i, outer() - 4, outer(), lit ? HOT_TEXT : HOT);
+        }
 
         for (var i = 0; i < choices.size(); i++)
-            if (choices.get(i).set())
-                disc(g, at(i)[0], at(i)[1], 0, button() + 2, HOT);
-
-        for (var i = 0; i < choices.size(); i++)
-            disc(g, at(i)[0], at(i)[1], 0, button(), choices.get(i).off() != null ? OFF : i == hot ? HOT : BUTTON);
-
-        for (var i = 0; i < choices.size(); i++)
-            draw(g, choices.get(i), at(i), i == hot);
+            draw(g, choices.get(i), labels.get(i), at(i), i == hot && choices.get(i).off() == null);
 
         if (page != Page.MAIN) {
             var over = Math.hypot(mouseX - centreX(), mouseY - centreY()) < inner();
@@ -315,33 +379,31 @@ public final class WireWheelScreen extends Screen {
         // Above the ring what it is about, below it what the one under the mouse does.
         var about = menu.about().orElse(null);
         var current = WiresClient.current();
-        var head = about != null ? List.of(about.title(), about.detail()) : List.<Component>of(current == null ? text("no_network") : Component.literal(current.name())
-                .withStyle(s -> s.withColor(current.color().getTextColor())));
+        var head = about != null ? List.of(about.title(), about.detail()) : List.<Component>of(current == null ? text("no_network") : Component.literal(current.name()));
         var lines = head.size() * 10 + 8;
-        box(g, theme, Math.max(2, centreY() - radius() - button() - 12 - lines), head);
+        box(g, theme, Math.max(2, centreY() - outer() - 5 - lines), head);
 
         if (hot >= 0) {
             var choice = choices.get(hot);
-            box(g, theme, Math.min(height - 34, centreY() + radius() + button() + 11), List.of(choice.off() != null ? choice.off() : choice.tip()));
+            box(g, theme, centreY() + outer() + 5, List.of(choice.off() != null ? choice.off() : choice.tip()));
         }
     }
 
-    private void draw(GuiGraphics g, Choice choice, int[] at, boolean over) {
-        var color = choice.off() != null ? 0xFF767C8A : over ? HOT_TEXT : choice.color() != 0 ? choice.color() : 0xFFFFFFFF;
+    private void draw(GuiGraphics g, Choice choice, List<FormattedCharSequence> label, int[] at, boolean lit) {
+        var color = choice.off() != null && !choice.set() ? OFF_TEXT : lit ? HOT_TEXT : choice.color() != 0 ? choice.color() : 0xFFFFFFFF;
         var icon = !choice.icon().isEmpty();
+        var y = at[1] - labelHeight(icon, label.size()) / 2;
 
         if (icon) {
-            g.renderItem(choice.icon(), at[0] - 8, at[1] - 15);
-            g.renderItemDecorations(font, choice.icon(), at[0] - 8, at[1] - 15, choice.count());
+            g.renderItem(choice.icon(), at[0] - 8, y);
+            g.renderItemDecorations(font, choice.icon(), at[0] - 8, y, choice.count());
+            y += 18;
         }
 
-        var room = button() * 2 - 6;
-        var words = font.split(choice.name(), room);
-        var rows = Math.min(icon ? 1 : 2, words.size());
-        var y = icon ? at[1] + 5 : at[1] - rows * 5 + 1;
-
-        for (var i = 0; i < rows; i++)
-            g.drawString(font, words.get(i), at[0] - font.width(words.get(i)) / 2, y + i * 10, color, false);
+        for (var line : label) {
+            g.drawString(font, line, at[0] - font.width(line) / 2, y, color, false);
+            y += 10;
+        }
     }
 
     private Component cut(Component text, int room) {
@@ -350,7 +412,7 @@ public final class WireWheelScreen extends Screen {
 
     private void box(GuiGraphics g, GuiKitTheme theme, int y, List<Component> texts) {
         var most = Math.min(width - 20, 300);
-        var lines = new ArrayList<net.minecraft.util.FormattedCharSequence>();
+        var lines = new ArrayList<FormattedCharSequence>();
         var firsts = new HashSet<Integer>();
 
         for (var text : texts) {
@@ -368,33 +430,53 @@ public final class WireWheelScreen extends Screen {
             g.drawString(font, lines.get(i), (width - font.width(lines.get(i))) / 2, y + 5 + i * 10, firsts.contains(i) && texts.size() > 1 ? theme.overlayAccent : theme.overlayText, false);
     }
 
-    /** A ring, or a disc from 0. Its rim fades over one pixel, or it would look jagged. */
-    private static void disc(GuiGraphics g, int x, int y, float inner, float outer, int color) {
-        band(g, x, y, inner, outer - 0.5F, color, color);
-        band(g, x, y, outer - 0.5F, outer + 0.5F, color, color & 0xFFFFFF);
-
-        if (inner > 0)
-            band(g, x, y, inner - 1, inner, color & 0xFFFFFF, color);
-    }
-
-    private static void band(GuiGraphics g, int x, int y, float inner, float outer, int in, int out) {
-        var steps = 72;
-        var pose = g.pose().last().pose();
+    /** A piece of the ring. The gap to the next one is as wide outside as inside. Its rim fades over a screen pixel, or it would look jagged. */
+    private void wedge(GuiGraphics g, int i, float inner, float outer, int color) {
+        var fade = 1 / (float) minecraft.getWindow().getGuiScale();
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.disableCull();
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
+        var clear = color & 0xFFFFFF;
+        band(g, i, inner, outer, color, color);
+        band(g, i, outer, outer + fade, color, clear);
+        band(g, i, inner - fade, inner, clear, color);
+
+        if (choices.size() > 1)
+            for (var side : new int[] { -1, 1 }) {
+                var buffer = Tesselator.getInstance().begin(VertexFormat.Mode.TRIANGLE_STRIP, DefaultVertexFormat.POSITION_COLOR);
+                point(g, buffer, i, inner, side, 0, color);
+                point(g, buffer, i, inner, side, fade, clear);
+                point(g, buffer, i, outer, side, 0, color);
+                point(g, buffer, i, outer, side, fade, clear);
+                BufferUploader.drawWithShader(buffer.buildOrThrow());
+            }
+
+        RenderSystem.enableCull();
+        RenderSystem.disableBlend();
+    }
+
+    private void band(GuiGraphics g, int i, float inner, float outer, int in, int out) {
+        var steps = Math.max(8, 96 / choices.size());
         var buffer = Tesselator.getInstance().begin(VertexFormat.Mode.TRIANGLE_STRIP, DefaultVertexFormat.POSITION_COLOR);
 
-        for (var i = 0; i <= steps; i++) {
-            float angle = Mth.TWO_PI * i / steps, cos = Mth.cos(angle), sin = Mth.sin(angle);
-            buffer.addVertex(pose, x + cos * inner, y + sin * inner, 0).setColor(in);
-            buffer.addVertex(pose, x + cos * outer, y + sin * outer, 0).setColor(out);
+        for (var step = 0; step <= steps; step++) {
+            var t = step * 2F / steps - 1;
+            point(g, buffer, i, inner, t, 0, in);
+            point(g, buffer, i, outer, t, 0, out);
         }
 
         BufferUploader.drawWithShader(buffer.buildOrThrow());
-        RenderSystem.enableCull();
-        RenderSystem.disableBlend();
+    }
+
+    /**
+     * @param across from -1, where the wedge begins, to 1, where it ends
+     * @param beyond so far out of it, sideways
+     */
+    private void point(GuiGraphics g, VertexConsumer buffer, int i, float radius, float across, float beyond, int color) {
+        var gap = choices.size() > 1 ? GAP / 2.0 - beyond : 0;
+        var angle = angle(i) + across * (Math.PI / choices.size() - Math.asin(Math.min(1, gap / radius)));
+        buffer.addVertex(g.pose().last().pose(), (float) (centreX() + Math.cos(angle) * radius), (float) (centreY() + Math.sin(angle) * radius), 0).setColor(color);
     }
 
     // ---- input
@@ -464,6 +546,27 @@ public final class WireWheelScreen extends Screen {
                 return at(i);
 
         return null;
+    }
+
+    /** Where the filter panel shows that inventory slot, or null while it is not open. */
+    public int @Nullable [] devSlot(int slot) {
+        var index = Math.floorMod(slot - 9, 36);
+        return page != Page.FILTER ? null
+                : new int[] { panelX() + 8 + index % 9 * WireSlots.CELL + WireSlots.CELL / 2, panelY() + 36 + index / 9 * WireSlots.CELL + WireSlots.CELL / 2 };
+    }
+
+    /** What does not fit: labels that had to be cut, and texts off the screen. */
+    public List<String> devWrong() {
+        var wrong = new ArrayList<String>();
+
+        for (var i = 0; i < choices.size(); i++) {
+            var lines = labels.get(i);
+
+            if (!fits(i, lines.stream().mapToInt(font::width).max().orElse(0), labelHeight(!choices.get(i).icon().isEmpty(), lines.size())) || lines.size() == 1 && font.width(lines.getFirst()) < font.width(choices.get(i).name()))
+                wrong.add(choices.get(i).name().getString());
+        }
+
+        return wrong;
     }
 
     public WireWheel.Menu devMenu() {

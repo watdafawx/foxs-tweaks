@@ -4,8 +4,8 @@ Scope: `wires/*`, `client/wires/*`, `dev/Wire*Check`, `dev/ScriptedPlayer`, `cli
 [AGENTS.md](../../AGENTS.md).
 
 Our own wiring system, written from scratch. Logistics Networks is All Rights Reserved: follow how it attaches a
-node to a block, never copy its code or art. The items' textures are our own, drawn by `tools/wires/icons.py` (change the script and
-run it, never the PNGs: `uv run --no-project --with pillow python tools/wires/icons.py [preview.png]`); in the chart use vanilla's or an
+node to a block, never copy its code or art. The items' textures are our own: `tools/wires/icons.py` makes the animated PNGs from the drawings in
+`tools/wires/svg` (change those and run it, never the PNGs: `uv run --no-project --with pillow python tools/wires/icons.py [preview.png]`); in the chart use vanilla's or an
 installed mod's icons.
 
 ## Model (`wires/`)
@@ -16,7 +16,7 @@ installed mod's icons.
 - A player without a network gets "<name>'s network" the first time one is needed. One who was invited before that starts in the network
   they were invited to instead.
 - **Node** (`NodeRef`): an entity pinned to a block; its UUID is the node id. **Box**: one node or a named group.
-  **Wire**: box to box, one `Kind` (item, fluid, energy, chemical, source) and one `Tier`. It moves only between those two boxes.
+  **Wire**: box to box, one `Kind` (item, fluid, energy, chemical, source, redstone) and one `Tier`. It moves only between those two boxes.
 - `WireGraph` keeps the invariants: every node in exactly one box, wires join two existing boxes.
 - The engine reads graphs and writes `Status` per wire into `WireStore#status`.
 - Server limits are in `ServerConfig` section `wires`.
@@ -44,8 +44,7 @@ installed mod's icons.
   and returns the other; ungrouping leaves the upgrade on one of the wires. Do not remove wires around it.
 - A client says which level, never which item or how many. The server takes the items first, then changes the graph; the chart does not
   predict this edit but waits for the snapshot.
-- With the wrench: an upgrade in the off hand goes onto the link instead of a filter. One that would not be better than what the wire or its
-  network has is refused, not used up.
+- With the wrench: "Faster" in the menu of a link. One that would not be better than what the network has is refused, not used up.
 
 ## Sharing (`WireAccess`, `WireManage`, `WireHub`)
 - `WireAccess` decides everything, on the server, for every packet: `canEdit` (owner, member, everyone switch, the owner's FTB team, or
@@ -76,36 +75,61 @@ installed mod's icons.
 `ClientConfig.WIRE_FRAMES`: always, while holding a wire item (default), never. Changed by the button beside the display menu and the
 key `wire_frames` (unbound). `NodeRef#hidden` hides one node's frame for everyone who holds no wire item. The rule is `WiresClient#showsFrame`.
 
-## Wiring in the world: the Wire Tool (`WireHand`, `WireView`, client: `WireHandClient`, `WireLines`)
+## Wiring in the world: the Wire Tool (`WireHand`, `WireLinks`, `WireWheel`, `WireUndo`, `WireView`; client: `WirePull`, `WireWheelScreen`, `WireHandClient`, `WireLines`)
 **A node has no in/out mode. Direction belongs to the wire.** The labels IN / OUT on a node are only read from its wires.
+**Nothing stays switched on**, with one exception that shows a banner. Players found "held" states confusing; do not bring them back.
 
-| Click | Does |
+| Move | Does |
 |---|---|
-| right, block with storage | puts a node there, in the player's network; costs a Wire Node from anywhere in the inventory |
-| right, node, nothing held | opens the chart of its network |
-| Shift+right, node | holds it as "sends to"; again "takes from"; again lets go. On a block without a node it places one first |
-| right while holding | wire between the held and the clicked one, node placed first if needed, in the held node's network |
-| right, air | lets go, or opens the chart |
-| left, node | takes it off. The tool breaks no blocks at all (`canAttackBlock`), so a long press can't take the chest too |
-| Shift+scroll | kind: auto, items, fluids, power, and chemicals, Source where their mod is there |
+| hold right on a block, let go on another | one link, from the first to the last. Nodes are placed as needed (inventory, then ME) |
+| ... over more blocks of the same sort | each of them is linked to the last one; Shift: any block |
+| ... tap left meanwhile / scroll | turns it round / picks what it carries, for this pull only |
+| ... let go over the floor or the air | nothing |
+| click right on a block, a link, the floor or air | the round menu for that |
+| click left on a link / a block | takes the link off / the node with its links. The tool breaks no blocks at all (`canAttackBlock`) |
 
-- The server keeps who holds what (`WireHand#held`); a client sends only the game's own click packets and `WireView.Choose`. Everything
-  that can refuse a link is asked before a node is placed. Graph changes go through `WireManage#edit`, like the chart's.
+- The game repeats a held right button and tells no one about its release, so `WirePull` watches it every frame. It looks along the whole way of
+  the crosshair since the last frame in steps of 1.5 degrees: a fast turn passes several blocks in one frame. On the same block, or shorter
+  than 150 ms with a still hand, it was a click, which then goes out as the game's own packet (so claim mods see it).
+- `WireWheel` has the packets: `Pull` (at most 64 blocks), `Act` (a choice in the menu; also a click on a line, which the server cannot see) and
+  `Menu` (what the menu shows). A pull is asked about block by block like a click there (`WireHand#clicked`): reach, loaded, `mayInteract`,
+  `mayUseItemAt`, the claim event, the node's network. What fails is counted and the rest is linked.
+- A block nobody would link (`WireNodePlacement#suits`: no storage, no redstone, no block entity) counts as floor.
+- **Collect / Send to** is the exception: for blocks too far apart to pull across. The server keeps it (`WireHand#held`), `WireView` ends it when the
+  tool leaves the hand, the floor and the air end it, and the banner stays up as long as it lasts.
+- `WireLinks#link` makes one link. Everything that can refuse it is asked before a node is placed: a refused link leaves none behind.
+- Filter on a block changes all of its wires of the first kind that takes a filter.
+- **`WireUndo`**: per player the last 20 moves, each a list of `Act`s, until logout. Undoing does the opposite through the same doors as the
+  move (`WireManage#edit`, `putBack`, `removeAndDrop`), rights asked again, so items are paid and returned as always and nothing can be made up. A
+  step that lacks a Wire Node or is too far away stays for another try; one that others built on leaves that alone.
 - Placing for the item and the tool is one method, `WireNodePlacement#put` (`refusal` asks without doing it).
 - The left click comes in as `LeftClickBlock`, which the game posts **before** it looks at reach and spawn protection: `WireHand#remove` asks itself.
-- Auto takes the first kind both have (what the block is for before a tank's bucket slots, then items first) and never adds a second wire to a pair; a chosen kind does. The same pair again adds the
-  off-hand item to its filter. Wire Nodes and the tool in the off hand are no filter.
-- Between networks: the wire goes into the network that links the other one, the held node's first; the box is added there when missing.
-- The kind belongs to the client (only told to the server) and both start with Auto at login: no echo that could undo a fast scroll.
-- `WireHandClient` lets a held mouse button act once: the game repeats it every few ticks, which would place and then open the chart.
-- The line above the action bar (`WireHandClient#state`) is always there with the tool in hand; results are plain action bar messages.
-- `WireView` sends links and the held node only to players with the tool in hand, only for the network they work with (the held node's), only
+- Auto takes the first kind both have (what the block is for before a tank's bucket slots, then items first) and never adds a second wire to a pair; a
+  chosen kind does. Never redstone.
+- Between networks: the wire goes into the network that links the other one, the source's first; the box is added there when missing.
+- The line above the action bar (`WireHandClient#state`) is always there with the tool in hand and says what the buttons do now.
+- `WireView` sends links only to players with the tool in hand, only for the network they work with, only
   points in their dimension, and those of a linked network only with access to it. Resent when `WireHub#stamp` changes.
-- `WireLines`: line per wire in the colour of the chart's `KIND`, dots run in flow direction, one more in a row for each level up; standing dots: switched off or paused. Nodes of
-  a group get one line each to the nearest on the other side. Lines fade from 20 to 56 blocks, at most 160; with a node held or aimed at,
-  the others step back. Drawn twice: faintly through blocks, then depth tested. Not tied to the frames setting.
+- `WireLines`: line per wire in the colour of the chart's `KIND`, dots run in flow direction, one more in a row for each level up; standing dots: switched off, paused, or no
+  signal. Nodes of a group get one line each to the nearest on the other side. Lines fade from 20 to 56 blocks, at most 160; with a node or
+  link aimed at, the others step back. Drawn twice: faintly through blocks, then depth tested. Not tied to the frames setting.
+  It also finds the link under the crosshair (`aimed`, up to 16 blocks, not through blocks).
   The IN / OUT labels are projected onto the screen and drawn with the HUD (shader packs darken text drawn in the world); one that would cover a
-  nearer one is left out. No preview line over a link that already exists.
+  nearer one is left out.
+
+## Redstone (`Kind.REDSTONE`, `engine/WireSignals`)
+A signal is a state, nothing travels: no `Carrier`, no rate, no upgrade, no filter (`Kind#moves` is false; `Kind#moving` are the others). Later plans:
+[wires-logic.md](wires-logic.md); `WireSignals.Link#gives` is where a condition would go.
+
+- Each tick: read each source without what wires give it (`without`), spread from the strongest down, tell a target (`neighborChanged`) only when its
+  strength or its block changed. As everything is worked out anew from real sources, wires that feed each other go off with them. A loop through real
+  components (a repeater, or dust that runs from a target back to its source) can hold itself, as in vanilla.
+- `SignalGetterWireMixin` adds the strength to `SignalGetter#getSignal`: who asks a neighbour for a signal is itself the block behind the direction it
+  names. `RedStoneWireBlockWireMixin` does the same for Lithium's own dust code. Only the target itself is powered, not what lies behind it.
+- Torches, repeaters, levers and the like give only their own signal; dust and other blocks pass on what a wire gives them.
+- Only where the game ticks blocks (`runs`). Not merely "loaded": `getBlockState` renews a chunk's load ticket, so a look each tick would keep it
+  loaded for good.
+- What each block was told last is saved (`foxstweaks_wire_signals`): a target that was not loaded when its wire went hears of it later.
 
 ## Folders
 | Part | Where |
@@ -134,7 +158,7 @@ second time, and a wire with nothing to do waits longer each time. `WireLevelsCh
   (`WireHand#deliver`, `WireManage#deliver`), after asking all rights again, the claim event included. So an order may be dropped at any
   moment and nothing is lost. Never let an order carry a stack.
 - An order is saved once its job runs (by AE2's crafting id). Unstarted ones end at logout. Busy CPUs: waits up to 5 minutes. A left click on
-  the block cancels the order, not the job.
+  the block or Undo cancels the order, not the job. An order remembers the links it was for (`Then`); whichever node comes last makes them.
 - `WireManage#pay` takes from the ME storage first, then the inventory: only the storage can give less than it showed.
 - **Craft when out** (`Wire#craft`, 0 = off): `Route#craft` counts all targets (all must be loaded), and `offer` moves no more than the stock.
   `WireCrafts` has one job per network, wire and id, kept outside `Route` because routes are rebuilt with every change of the chart. After
@@ -153,14 +177,17 @@ second time, and a wire with nothing to do waits longer each time. `WireLevelsCh
 - `runWiresCheck` (headless, `run-wires/`): the engine, then `WireNetsCheck`: access rules, forged packets, several players at once, FTB
   Teams, links and every way they break, another dimension, saving. Its players are `ScriptedPlayer`s: logged in for real, with
   a connection that ends in memory. `run-wires/mods`: AE2, GuideME, FTB Teams, FTB Library, Architectury.
-  `WireLevelsCheck` is the last part: every level's rate for every kind, upgrades (every way on and off, forged packets, Logistics
+  `WireLevelsCheck`: every level's rate for every kind, upgrades (every way on and off, forged packets, Logistics
   Networks' items), real Mekanism tanks, Ars jars, ME storage for both, the load. Also in the folder: Mekanism, Ars Nouveau, geckolib,
   Curios (9.5.1; newer ones need a newer NeoForge), Applied Mekanistics, Ars Energistique, Logistics Networks. A server that crashes while loading leaves no
   report, and the check then says PASS: look at the date of `foxstweaks-wires-check.txt`.
 - `runWireNodesCheck` (headless, `run-wire-nodes/`, no mods, so also that nothing needs FTB Teams, Mekanism, Ars or AE2, and that saved wires of absent kinds survive): placing, claims, locks, taking off.
-- `WireHandCheck` runs as the last part of `runWiresCheck`: every click through `ServerPlayerGameMode`, claims, access, forged packets, two networks.
-- `runWireWorldShot` (on rig, `run-wires-world/`, Iris + Sodium): a survival player builds a factory with real clicks; pictures of each step,
-  of 60 links, at night, behind a wall. Also leaves frames `clip1-*` (linking) and `clip2-*` (dots): `tools/wires/clip.py` makes GIFs of them.
+- `WireHandCheck` is a part of `runWiresCheck`: clicks through `ServerPlayerGameMode`, pulls and menu choices as packets, forged ones, claims, access, Undo with a
+  count of all items, two networks. `WireSignalsCheck` is the last one: redstone strengths, loops, everything that can be taken away, chunks, a restart.
+  It runs at 100 ticks a second and takes about a minute.
+- `runWireWorldShot` (on rig, `run-wires-world/`, Iris + Sodium; Mekanism, Ars Nouveau, geckolib and Curios for their kinds): a survival player with a real
+  mouse: held, moved, scrolled, let go. Five furnaces in one pull, one within a tick, each menu, Undo, Collect far away, a lever and a lamp, the items in
+  hand. Leaves frames `clip1-*` (the pull) and `clip2-*` (the menu of a link): `tools/wires/clip.py` makes GIFs of them.
 - `runWiresShot` (on rig, `run-wires-gui/`): the chart with real clicks, the settings, links, frames in the world. It also starts a
   second client (`WiresGuest`, folder `run-wires-gui/guest`) that joins as a real second player, is invited, wires, and is taken off.
 

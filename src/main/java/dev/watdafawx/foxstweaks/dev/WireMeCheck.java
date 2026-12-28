@@ -22,9 +22,11 @@ import dev.watdafawx.foxstweaks.wires.Upgrade;
 import dev.watdafawx.foxstweaks.wires.Wire;
 import dev.watdafawx.foxstweaks.wires.WireEdit;
 import dev.watdafawx.foxstweaks.wires.WireManage.Op;
+import dev.watdafawx.foxstweaks.wires.WireHand;
 import dev.watdafawx.foxstweaks.wires.WireNet;
 import dev.watdafawx.foxstweaks.wires.WireNetwork;
 import dev.watdafawx.foxstweaks.wires.WireStore;
+import dev.watdafawx.foxstweaks.wires.WireWheel;
 import dev.watdafawx.foxstweaks.wires.me.MeLink;
 import dev.watdafawx.foxstweaks.wires.me.WireOrders;
 import dev.watdafawx.foxstweaks.wires.node.WireNodeEntity;
@@ -247,8 +249,33 @@ public final class WireMeCheck {
         return said(who);
     }
 
+    /** A node on that block and nothing else: "Collect" of the menu, and out of it again. Returns what was said to the first. */
+    private String put(ScriptedPlayer who, BlockPos pos) {
+        who.player.setPos(Vec3.atCenterOf(pos).add(0, 1, 0));
+        who.player.setShiftKeyDown(false);
+        said(who);
+        WireHand.handle(who.player, new WireWheel.Act(new WireWheel.Target.Block(new WireWheel.Spot(pos, Direction.UP)), WireWheel.Action.COLLECT, ""));
+        var said = said(who);
+        who.player.gameMode.useItem(who.player, level, who.player.getMainHandItem(), InteractionHand.MAIN_HAND);
+        said(who);
+        return said;
+    }
+
     private String right(int i) {
-        return right(anna, pos(i), false);
+        return put(anna, pos(i));
+    }
+
+    private String undo() {
+        said(anna);
+        WireHand.handle(anna.player, new WireWheel.Act(new WireWheel.Target.Floor(), WireWheel.Action.UNDO, ""));
+        return said(anna);
+    }
+
+    private String pull(int from, int to, Kind kind) {
+        anna.player.setPos(Vec3.atCenterOf(pos(from)).add(0, 1, 0));
+        said(anna);
+        WireHand.handle(anna.player, new WireWheel.Pull(List.of(new WireWheel.Spot(pos(from), Direction.UP)), new WireWheel.Spot(pos(to), Direction.UP), false, Optional.ofNullable(kind)));
+        return said(anna);
     }
 
     private String left(int i) {
@@ -448,7 +475,7 @@ public final class WireMeCheck {
         act(() -> {
             equip(anna, true, 1);
             var said = right(0);
-            check("a node from the inventory first", said.startsWith("hand.placed") || said.startsWith("placed"), said);
+            check("a node from the inventory first", said.isEmpty(), said);
             check("which leaves the storage alone", node(0) != null && has(anna, nodeItem) == 0 && me.count(nodeItem) == 5, me.count(nodeItem));
             said = right(1);
             check("then from the storage", node(1) != null && me.count(nodeItem) == 4 && has(anna, nodeItem) == 0, said);
@@ -517,25 +544,41 @@ public final class WireMeCheck {
             me.hold(Items.COBBLESTONE, 2);
         });
         await(null, 40, () -> me.knows(nodeItem), () -> "no pattern");
-        act(() -> right(anna, pos(4), true));
-        await(null, 200, () -> me.pushed(Items.COBBLESTONE) == 1, () -> me.pushed(Items.COBBLESTONE));
-        act(() -> me.work(Items.COBBLESTONE, nodeItem));
-        await("Shift: placed and held", 200, () -> node(4) != null && heard.contains("hand.taken.sends"), () -> heard);
         act(() -> {
-            anna.player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.IRON_INGOT));
-            var said = right(5);
-            check("linking to a block without a node orders one", said.startsWith("me.crafting "), said);
-            // What is in the hand when it is done is not what was meant.
-            anna.player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+            var said = pull(4, 5, Kind.ITEM);
+            check("a pull between two blocks without nodes orders both", said.startsWith("me.crafting ") && orders() == 2 && node(4) == null && node(5) == null, said + orders());
         });
-        await(null, 200, () -> me.pushed(Items.COBBLESTONE) == 1, () -> me.pushed(Items.COBBLESTONE));
+        await(null, 300, () -> me.pushed(Items.COBBLESTONE) == 2, () -> me.pushed(Items.COBBLESTONE));
         act(() -> me.work(Items.COBBLESTONE, nodeItem));
-        await("and then links it, with the filter of then", 200, () -> node(5) != null && net.graph.wires().values().stream().anyMatch(w -> w.from() == box(4) && w.to() == box(5)
-                && w.filter().equals(List.of("minecraft:iron_ingot"))), () -> net.graph.wires().values());
+        await("both are placed", 300, () -> node(4) != null && node(5) != null && orders() == 0, () -> orders() + " " + me.count(nodeItem));
+        await("and then linked, once", 40, () -> net.graph.wires().values().stream().filter(w -> w.from() == box(4) && w.to() == box(5) && w.kind() == Kind.ITEM).count() == 1,
+                () -> net.graph.wires().values());
         act(() -> {
-            // Let go.
-            anna.player.setShiftKeyDown(false);
-            anna.player.gameMode.useItem(anna.player, level, anna.player.getMainHandItem(), InteractionHand.MAIN_HAND);
+            bare();
+            me.patterns(nodePattern());
+            me.hold(Items.COBBLESTONE, 2);
+        });
+        await(null, 40, () -> me.knows(nodeItem), () -> "no pattern");
+        act(() -> {
+            pull(4, 5, null);
+            check("(ordered)", orders() == 2, orders());
+            undo();
+            check("Undo calls orders of a pull off", orders() == 0, orders());
+        });
+        pause(40);
+        act(() -> {
+            me.work(Items.COBBLESTONE, nodeItem);
+        });
+        pause(40);
+        act(() -> check("and nothing is placed afterwards", node(4) == null && node(5) == null && net.graph.wires().isEmpty(), node(4) + " " + net.graph.wires().values()));
+        act(() -> {
+            bare();
+            equip(anna, true, 0);
+            me.hold(nodeItem, 2);
+            pull(4, 5, null);
+            check("from the storage at once", node(4) != null && node(5) != null && net.graph.wires().size() == 1 && me.count(nodeItem) == 0, me.count(nodeItem));
+            undo();
+            check("Undo of that loses none", node(4) == null && node(5) == null && has(anna, nodeItem) + me.count(nodeItem) == 2, has(anna, nodeItem) + " " + me.count(nodeItem));
         });
     }
 
@@ -683,7 +726,7 @@ public final class WireMeCheck {
             net.members.put(ben.id(), "Ben");
             equip(ben, false, 1);
             store.use(ben.player, net);
-            right(ben, pos(10), false);
+            put(ben, pos(10));
             check("someone else placed one meanwhile", node(10) != null, "no");
             me.work(Items.COBBLESTONE, nodeItem);
         });
@@ -951,7 +994,7 @@ public final class WireMeCheck {
         act(() -> {
             bare();
             equip(anna, true, 2);
-            right(anna, me.face, false);
+            put(anna, me.face);
             right(14);
             var from = net.graph.boxOf(node(me.face).getUUID()).id();
             check("a node on an interface is an ME storage", net.graph.nodes().get(node(me.face).getUUID()).storageNetwork(), "");

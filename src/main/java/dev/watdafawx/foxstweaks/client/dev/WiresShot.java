@@ -118,7 +118,7 @@ public final class WiresShot {
                     mc.screen);
         }
 
-        if (mc.player == null || mc.level == null || --wait > 0)
+        if (mc.player == null || mc.level == null || next == 0 && !sized(mc) || --wait > 0)
             return;
 
         try {
@@ -529,10 +529,10 @@ public final class WiresShot {
         shot("h1-node-frames", false);
         step(3, mc -> {
             mc.player.getInventory().selected = 1;
-            // Into the air: on a block without storage the tool only says so.
             mc.player.setXRot(-60);
         });
         step(10, mc -> use(mc));
+        step(10, mc -> pick(mc, "Chart"));
         step(5, mc -> {
             check("the wire tool opens the chart", mc.screen instanceof WiresScreen, String.valueOf(mc.screen));
             mob = boxAt(mc, from);
@@ -1003,7 +1003,13 @@ public final class WiresShot {
             look(mc, from);
             use(mc);
         });
-        step(3, mc -> check("the tool on a node opens the chart of its network", mc.screen instanceof WiresScreen && screen(mc).devData().info().name().startsWith("Factory"), "" + mc.screen));
+        step(3, mc -> check("the tool on a node opens its menu", mc.screen instanceof dev.watdafawx.foxstweaks.client.wires.WireWheelScreen wheel
+                && wheel.devMenu().about().filter(a -> a.node()).isPresent(), "" + mc.screen));
+        step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
+        step(6, mc -> mc.player.setXRot(-60));
+        step(10, mc -> use(mc));
+        step(10, mc -> pick(mc, "Chart"));
+        step(3, mc -> check("and the one on the air the chart of the network in use", mc.screen instanceof WiresScreen && screen(mc).devData().info().name().startsWith("Factory"), "" + mc.screen));
     }
 
     private static void delete() {
@@ -1408,6 +1414,26 @@ public final class WiresShot {
 
     // ---- real input, through the handlers GLFW itself calls
 
+    /** Drawn so far, for the checks that wait for some. */
+    static long frames;
+
+    /** Whether the window has the size the pictures are made for. On rig it does not always follow the first time it is told. */
+    static boolean sized(Minecraft mc) {
+        var window = mc.getWindow();
+        var target = mc.getMainRenderTarget();
+
+        if (window.getWidth() == 1920 && window.getHeight() == 1080 && target.width == 1920 && target.height == 1080)
+            return true;
+
+        if (mc.level != null && mc.level.getGameTime() % 10 == 0) {
+            window.setWindowed(1920, 1080);
+            mc.resizeDisplay();
+        }
+
+        // After a minute the checks say what is wrong with it.
+        return mc.level != null && mc.level.getGameTime() > 1200;
+    }
+
     static void scale(Minecraft mc, int scale) {
         mc.options.guiScale().set(scale);
         mc.resizeDisplay();
@@ -1429,6 +1455,16 @@ public final class WiresShot {
     /** Turns to a block from where the player stands. */
     static void look(Minecraft mc, BlockPos pos) {
         mc.player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, net.minecraft.world.phys.Vec3.atCenterOf(pos));
+    }
+
+    /** Clicks a button of the Wire Tool's round menu. */
+    static void pick(Minecraft mc, String name) throws Exception {
+        var at = mc.screen instanceof dev.watdafawx.foxstweaks.client.wires.WireWheelScreen wheel ? wheel.devAt(name) : null;
+
+        if (at == null)
+            throw new IllegalStateException("no button " + name + " in " + mc.screen);
+
+        click(mc, new double[] { at[0], at[1] });
     }
 
     /** A right click in the world. */

@@ -1464,6 +1464,7 @@
   "foxstweaks.wires.hand.too_far": "Too far away. Click right on one block and choose Collect or Send to, then walk to the others.",
   "foxstweaks.wires.hand.need_nodes": "You need %s Wire Nodes in your inventory.",
   "foxstweaks.wires.hand.many": "%s blocks",
+  "foxstweaks.wires.hand.many.each": "Each of %s blocks",
   "foxstweaks.wires.hand.some_failed": "%s not linked: %s",
   "foxstweaks.wires.hand.unlinked": "Link removed: %s",
   "foxstweaks.wires.hand.choose_again": "Then choose it again.",

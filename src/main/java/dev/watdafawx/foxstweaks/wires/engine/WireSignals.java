@@ -29,8 +29,10 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.SignalGetter;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.RedStoneWireBlock;
 import net.minecraft.world.level.saveddata.SavedData;
@@ -82,6 +84,8 @@ public final class WireSignals extends SavedData {
         /** It gives on what wires give it: everything but blocks with a signal of their own, such as a torch or a repeater. */
         boolean passes;
         int signal, power;
+        /** What stood there when it was last told. Another block in its place knows nothing of the power that has not changed. */
+        Block told;
 
         Spot(GlobalPos at) {
             this.at = at;
@@ -205,10 +209,18 @@ public final class WireSignals extends SavedData {
         return GlobalPos.of(ResourceKey.create(Registries.DIMENSION, node.dimension()), node.pos());
     }
 
+    /**
+     * Whether the game lets blocks there act. Merely loaded is not enough: looking at a block asks the game for its chunk, which then stays
+     * loaded a little longer, so what looks every tick would hold it for good. That kind of loaded does not count here.
+     */
+    private static boolean runs(ServerLevel level, BlockPos pos) {
+        return level.shouldTickBlocksAt(ChunkPos.asLong(pos)) && level.isAreaLoaded(pos, AROUND);
+    }
+
     private static void read(MinecraftServer server) {
         for (var spot : spots) {
             var level = server.getLevel(spot.at.dimension());
-            spot.loaded = level != null && level.isAreaLoaded(spot.at.pos(), AROUND);
+            spot.loaded = level != null && runs(level, spot.at.pos());
             spot.power = 0;
             spot.signal = 0;
             spot.passes = false;
@@ -324,8 +336,15 @@ public final class WireSignals extends SavedData {
             if (ends != null)
                 ends.put(spot.at, spot);
 
-            if (spot.loaded && set(spot.at, spot.power))
+            if (!spot.loaded)
+                continue;
+
+            var block = server.getLevel(spot.at.dimension()).getBlockState(spot.at.pos()).getBlock();
+
+            if (set(spot.at, spot.power) || spot.power > 0 && block != spot.told)
                 news.add(spot.at);
+
+            spot.told = block;
         }
 
         if (ends != null) {
@@ -338,7 +357,7 @@ public final class WireSignals extends SavedData {
                     if (ends.containsKey(at))
                         continue;
 
-                    if (server.getLevel(level) != null && server.getLevel(level).isAreaLoaded(at.pos(), AROUND)) {
+                    if (server.getLevel(level) != null && runs(server.getLevel(level), at.pos())) {
                         set(at, 0);
                         news.add(at);
                     } else {

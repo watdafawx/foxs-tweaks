@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.176.0
+
+- New controls for the Wire Tool. Hold right on a block, pull to another one and let go: they are linked, first to last, with the Wire Nodes they
+  need. Pull across several blocks of the same sort to link them all at once, five furnaces into a chest for example; with Shift any block
+  counts. While pulling, tap left to turn the direction round and scroll to pick what it carries. Letting go over the floor does nothing.
+- Click right for a small round menu. On a block: Collect, Send to, Filter, Remove. On a link: Filter, Faster, Carries, Remove. On the floor or
+  in the air: Undo, Network, Chart and, with AE2, ME link. Left-click a link or a block to take it off.
+- Nothing stays switched on after a link any more. Only Collect and Send to do, for blocks that are too far apart to pull across; a yellow
+  banner says so until you click the floor or put the tool away.
+- Undo takes back your last moves with the Wire Tool, up to 20, and gives back or takes what they cost.
+- The filter is picked from your inventory and the upgrade from a list. Holding them in the off hand, Shift+right-click to hold a block and Shift+scroll are gone.
+- New kind of wire: redstone. It powers the target as strongly as the source is powered, also far away or in another dimension. The strongest
+  of several wins, and one source can feed many. Pick it under Carries or by scrolling while you pull.
+- New animated high-tech item art for the Wire Tool, the Wire Node and the four wire upgrades.
+- Update the server and all players together: the wires of older versions don't understand this one.
+
 ## 1.175.0
 
 - Wires and AE2: link the Wire Tool to your ME network. Right-click an ME Wireless Access Point with it, or put it in the access point's slot

@@ -17,7 +17,7 @@ import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.energy.EnergyStorage;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
-/** Dev-only headless check of the wire engine, {@code runWiresCheck}; {@link WireNetsCheck} then checks sharing and links, {@link WireHandCheck} the Wire Tool, {@link WireLevelsCheck} chemicals, Source and levels. */
+/** Dev-only headless check of the wire engine, {@code runWiresCheck}; {@link WireNetsCheck} then checks sharing and links, {@link WireHandCheck} the Wire Tool, {@link WireLevelsCheck} chemicals, Source and levels, {@link WireSignalsCheck} redstone. */
 public final class WiresCheck {
     private final UUID owner = UUID.randomUUID();
     private final List<String> report = new ArrayList<>();
@@ -29,6 +29,7 @@ public final class WiresCheck {
     private WireNetsCheck nets;
     private WireHandCheck hand;
     private WireLevelsCheck levels;
+    private WireSignalsCheck signals;
     private int ticks, a, b, c, d, network;
     private Wire last;
 
@@ -99,9 +100,17 @@ public final class WiresCheck {
             if (nets != null && hand == null) hand = new WireHandCheck(level, report);
             if (hand != null && levels == null && hand.tick()) return;
             if (hand != null && levels == null) levels = new WireLevelsCheck(level, report);
-            if (levels != null && levels.tick()) return;
+            if (levels != null && signals == null && levels.tick()) return;
+            if (levels != null && signals == null) {
+                // The load test leaves thousands of items: a tick takes seconds with them, and minutes when the next run loads this world.
+                level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, new net.minecraft.world.phys.AABB(-64, -64, -64, 80, 320, 80)).forEach(e -> e.discard());
+                signals = new WireSignalsCheck(level, report);
+            }
+            if (signals != null && signals.tick()) return;
             if (ticks++ == 0) {
                 level = server.overworld();
+                // All waits are counted in ticks, and nothing here needs real time.
+                server.tickRateManager().setTickRate(100);
                 rates(true);
                 store = WireStore.get(server);
                 level.setChunkForced(0, 0, true);

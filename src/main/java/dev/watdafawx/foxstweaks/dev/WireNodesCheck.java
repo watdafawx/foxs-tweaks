@@ -270,7 +270,7 @@ public final class WireNodesCheck {
 
     /** Mekanism and Ars Nouveau are not here: their kinds are never offered, and saved wires of them wait for their return. */
     private static void absent(ServerLevel level, net.minecraft.server.level.ServerPlayer owner, List<String> out) {
-        check(out, "without Mekanism and Ars Nouveau there are three kinds", Kind.usable().equals(List.of(Kind.ITEM, Kind.FLUID, Kind.ENERGY)));
+        check(out, "without Mekanism and Ars Nouveau there are three kinds and redstone", Kind.usable().equals(List.of(Kind.ITEM, Kind.FLUID, Kind.ENERGY, Kind.REDSTONE)));
         var store = WireStore.get(level.getServer());
         var net = store.create(owner.getUUID(), "WireOwner", "Absent");
         var ids = new java.util.ArrayList<Integer>();
