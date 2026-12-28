@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -12,6 +13,7 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 import dev.watdafawx.foxstweaks.ServerConfig;
+import dev.watdafawx.foxstweaks.wires.Kind;
 import dev.watdafawx.foxstweaks.wires.Tier;
 import dev.watdafawx.foxstweaks.wires.WireHand;
 import dev.watdafawx.foxstweaks.wires.WireManage;
@@ -77,9 +79,20 @@ public final class WireOrders extends SavedData {
         }
     }
 
-    /** What the player meant to do with the node next. Forgotten when they log out, like the node in their hand. */
-    public record Then(WireHand.Next next, ItemStack only) {
-        public static final Then NOTHING = new Then(WireHand.Next.NOTHING, ItemStack.EMPTY);
+    /** The links a node was ordered for. Forgotten when the player logs out. */
+    public record Then(List<Link> links) {
+        public static final Then NOTHING = new Then(List.of());
+
+        /**
+         * @param other its other end, which may still be waiting for a node too
+         * @param sends the ordered node feeds the other one
+         */
+        public record Link(GlobalPos other, Direction face, boolean sends, Optional<Kind> kind) {
+        }
+
+        private Then and(Then more) {
+            return new Then(Stream.concat(links.stream(), more.links.stream()).distinct().toList());
+        }
     }
 
     private enum Phase {
@@ -178,8 +191,11 @@ public final class WireOrders extends SavedData {
         var mine = all.orders.stream().filter(o -> o.player.equals(player.getUUID())).toList();
         var same = mine.stream().filter(o -> o.net.equals(net.id) && o.goal.samePlace(goal)).findFirst().orElse(null);
 
-        if (same != null && same.goal.tier() == goal.tier())
+        // One node serves every link that was meant to end there.
+        if (same != null && same.goal.tier() == goal.tier()) {
+            same.then = same.then.and(then);
             return MeLink.text("already", same.name());
+        }
 
         if (same == null && mine.size() >= MOST)
             return MeLink.text("too_many");

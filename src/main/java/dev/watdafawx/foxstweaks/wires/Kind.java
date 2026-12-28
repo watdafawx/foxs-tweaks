@@ -12,10 +12,10 @@ import net.neoforged.fml.ModList;
  * go through {@link #usable()}, not {@link #values()}, for anything a player sees. New kinds go last, packets count them.
  */
 public enum Kind {
-    ITEM, FLUID, ENERGY, CHEMICAL("mekanism"), SOURCE("ars_nouveau");
+    ITEM, FLUID, ENERGY, CHEMICAL("mekanism"), SOURCE("ars_nouveau"), REDSTONE;
 
     public static final Codec<Kind> CODEC = Codec.STRING.xmap(Kind::valueOf, Kind::name);
-    private static List<Kind> usable;
+    private static List<Kind> usable, moving;
 
     private final String mod;
 
@@ -31,9 +31,17 @@ public enum Kind {
         return usable().contains(this);
     }
 
+    /**
+     * Something leaves one block and is in the other afterwards, so there is a {@link dev.watdafawx.foxstweaks.wires.carry.Carrier} with
+     * amounts, speeds and storages. A redstone signal is only there or not: {@link dev.watdafawx.foxstweaks.wires.engine.WireSignals}.
+     */
+    public boolean moves() {
+        return this != REDSTONE;
+    }
+
     /** There are several of it, so a filter can name some. Power and Source are only one thing. */
     public boolean filterable() {
-        return this != ENERGY && this != SOURCE;
+        return this == ITEM || this == FLUID || this == CHEMICAL;
     }
 
     /** AE2 crafts it. */
@@ -46,5 +54,13 @@ public enum Kind {
             usable = Stream.of(values()).filter(k -> k.mod.isEmpty() || ModList.get().isLoaded(k.mod)).toList();
 
         return usable;
+    }
+
+    /** The usable ones that {@link #moves() move}: what a storage can hold, and what Auto chooses from. */
+    public static List<Kind> moving() {
+        if (moving == null)
+            moving = usable().stream().filter(Kind::moves).toList();
+
+        return moving;
     }
 }

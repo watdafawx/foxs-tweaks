@@ -9,11 +9,14 @@ public final class Wires {
         modBus.addListener(WireNetwork::register);
         WireHub.init();
         WireHand.init();
+        WireUndo.init();
         WireView.init();
         modBus.addListener((net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent event) -> event.enqueueWork(dev.watdafawx.foxstweaks.wires.me.MeLink::register));
         dev.watdafawx.foxstweaks.wires.me.WireOrders.init();
         dev.watdafawx.foxstweaks.wires.node.WireNodes.init(modBus);
         dev.watdafawx.foxstweaks.wires.engine.WireEngine.init();
+        // After it: it forgets the statuses when a graph changes.
+        dev.watdafawx.foxstweaks.wires.engine.WireSignals.init();
 
         if (FMLEnvironment.dist.isClient())
             dev.watdafawx.foxstweaks.client.wires.WiresClient.init(modBus);

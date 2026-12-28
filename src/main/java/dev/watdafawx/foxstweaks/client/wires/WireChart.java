@@ -42,7 +42,7 @@ final class WireChart {
     /** A wire that is being pulled, and what it would reach. */
     static final int PULL = 0xFFFFCA69;
     /** The colours of {@link Kind}, also in the world. */
-    static final int[] KIND = { 0xFF6BD4FF, 0xFFD79BFF, 0xFFFFC071, 0xFFC4E858, 0xFFFF86B6 };
+    static final int[] KIND = { 0xFF6BD4FF, 0xFFD79BFF, 0xFFFFC071, 0xFFC4E858, 0xFFFF86B6, 0xFFFF5A4A };
 
     private static double panX, panY, zoom, lastScale;
     private static int lastW, lastH;

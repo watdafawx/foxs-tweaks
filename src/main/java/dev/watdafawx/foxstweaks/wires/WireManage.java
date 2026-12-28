@@ -297,6 +297,34 @@ public final class WireManage {
         return true;
     }
 
+    /** For taking back that an upgrade came off: like putting it on, but nothing is crafted for it. Returns why not, or null. */
+    static @Nullable Component putBack(ServerPlayer player, WireNet net, int id, Tier tier) {
+        var wire = net.graph.wires().get(id);
+
+        if (wire == null || wire.tier() == tier)
+            return null;
+
+        if (!WireAccess.canEdit(net, player))
+            return text("no_access", net.name());
+
+        var refused = usable(player, net, wire.from());
+        refused = refused == null ? usable(player, net, wire.to()) : refused;
+
+        if (refused != null)
+            return refused;
+
+        return putOn(player, net, WireOrders.Goal.upgrade(id, tier)) ? null : text("hand.undo.no_upgrade", tier.icon().getHoverName());
+    }
+
+    /** How many upgrades of a level that player can use now, and whether the ME network would craft one. */
+    static WireWheel.Stock stock(ServerPlayer player, @Nullable MeLink.Found me, Tier tier) {
+        if (player.hasInfiniteMaterials())
+            return new WireWheel.Stock(-1, false);
+
+        var craft = ServerConfig.WIRES_AUTOCRAFT.get() && me != null && me.store() != null && items(tier).stream().anyMatch(me.store()::craftable);
+        return new WireWheel.Stock((int) Math.min(Integer.MAX_VALUE, inInventory(player, tier) + inStorage(me, tier)), craft);
+    }
+
     /** Has the ME network of the player's Wire Tool craft what is missing. Returns what to tell them. */
     private static Component ask(ServerPlayer player, WireNet net, WireOrders.Goal goal) {
         var tier = goal.tier();

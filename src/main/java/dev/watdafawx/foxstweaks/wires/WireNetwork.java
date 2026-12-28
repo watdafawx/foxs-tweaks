@@ -49,6 +49,9 @@ public final class WireNetwork {
     public static Consumer<WireView.Hand> onHand = hand -> {
     };
 
+    public static Consumer<WireWheel.Menu> onMenu = menu -> {
+    };
+
     public enum Look {
         /** Refresh what is on screen. */
         KEEP, OPEN, CLOSE
@@ -178,12 +181,15 @@ public final class WireNetwork {
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("2").optional();
+        var registrar = event.registrar("3").optional();
         toServer(registrar, Request.TYPE, Request.CODEC, WireNetwork::handle);
         toServer(registrar, Edit.TYPE, Edit.CODEC, WireNetwork::handle);
         toServer(registrar, Manage.TYPE, Manage.CODEC, WireNetwork::handle);
         toServer(registrar, Browse.TYPE, Browse.CODEC, WireNetwork::handle);
         toServer(registrar, WireView.Choose.TYPE, WireView.Choose.CODEC, WireHand::handle);
+        toServer(registrar, WireWheel.Pull.TYPE, WireWheel.Pull.CODEC, WireHand::handle);
+        toServer(registrar, WireWheel.Act.TYPE, WireWheel.Act.CODEC, WireHand::handle);
+        registrar.playToClient(WireWheel.Menu.TYPE, WireWheel.Menu.CODEC, (payload, context) -> context.enqueueWork(() -> onMenu.accept(payload)));
         registrar.playToClient(WireView.Links.TYPE, WireView.Links.CODEC, (payload, context) -> context.enqueueWork(() -> onLinks.accept(payload)));
         registrar.playToClient(WireView.Hand.TYPE, WireView.Hand.CODEC, (payload, context) -> context.enqueueWork(() -> onHand.accept(payload)));
         registrar.playToClient(Snapshot.TYPE, Snapshot.CODEC, (payload, context) -> context.enqueueWork(() -> onSnapshot.accept(payload.data())));

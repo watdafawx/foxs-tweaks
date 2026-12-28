@@ -357,7 +357,7 @@ public final class WireLevelsCheck {
                 var i = tier.ordinal();
                 boxes[i] = new int[] { place(i, GIVES), place(7 + i, TAKES) };
 
-                for (var kind : Kind.usable())
+                for (var kind : Kind.moving())
                     wire(boxes[i][0], boxes[i][1], kind, tier);
             }
         });
@@ -365,7 +365,7 @@ public final class WireLevelsCheck {
         step(39, got::clear);
         step(0, () -> {
             for (var tier : Tier.values())
-                for (var kind : Kind.usable()) {
+                for (var kind : Kind.moving()) {
                     var expected = 40L / tier.ticks(kind) * tier.amount(kind);
                     var moved = got.getOrDefault(pos(7 + tier.ordinal()), Map.of()).getOrDefault(kind, 0L);
                     check(tier.lower() + " " + kind.name().toLowerCase() + ": " + expected + " in 40 ticks", moved == expected, moved);

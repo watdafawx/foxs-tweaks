@@ -49,7 +49,8 @@ public final class WireNodePlacement {
         return AE2_INTERFACE.equals(blockId);
     }
 
-    public static boolean hasCapability(ServerLevel level, BlockPos pos) {
+    /** Whether the block there stores something a wire could move. Also right on a client, as far as the block shows it there. */
+    public static boolean hasCapability(Level level, BlockPos pos) {
         if (level.isEmptyBlock(pos))
             return false;
 
@@ -58,12 +59,26 @@ public final class WireNodePlacement {
         if (isAe2Interface(blockId))
             return true;
 
-        for (var kind : Kind.usable())
+        for (var kind : Kind.moving())
             for (var side : SIDES)
                 if (level.getCapability(Carrier.of(kind).capability(), pos, side) != null)
                     return true;
 
         return false;
+    }
+
+    /** What blocks that do something with a redstone signal call the states it changes. Nothing else tells them from a plain block. */
+    private static final Set<String> SIGNAL_STATES = Set.of("powered", "power", "lit", "triggered", "enabled", "extended", "unstable", "open", "crafting");
+
+    /** Whether the block there looks as if it gives or follows a redstone signal. */
+    public static boolean signals(Level level, BlockPos pos) {
+        var state = level.getBlockState(pos);
+        return state.isSignalSource() || state.getProperties().stream().anyMatch(p -> SIGNAL_STATES.contains(p.getName()));
+    }
+
+    /** Whether anyone would want a node there. Everything else is the floor: a click on it is one on nothing. */
+    public static boolean suits(Level level, BlockPos pos) {
+        return hasCapability(level, pos) || signals(level, pos) || !level.isEmptyBlock(pos) && level.getBlockEntity(pos) != null;
     }
 
     /** What a wire could move into or out of the block there. The engine only works through the six sides. */
@@ -73,7 +88,7 @@ public final class WireNodePlacement {
         if (isAe2Interface(BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock())))
             kinds.addAll(stored());
 
-        for (var kind : Kind.usable())
+        for (var kind : Kind.moving())
             for (var side : Direction.values())
                 if (level.getCapability(Carrier.of(kind).capability(), pos, side) != null)
                     kinds.add(kind);
@@ -135,13 +150,18 @@ public final class WireNodePlacement {
     }
 
     public static Result validate(ServerLevel level, BlockPos pos) {
+        return validate(level, pos, false);
+    }
+
+    /** @param signal for a redstone wire: any block will do, some machines show in no way that they listen */
+    public static Result validate(ServerLevel level, BlockPos pos, boolean signal) {
         if (level.isEmptyBlock(pos))
             return Result.AIR;
 
         if (findAt(level, pos) != null)
             return Result.ALREADY_EXISTS;
 
-        if (!hasCapability(level, pos))
+        if (!signal && !hasCapability(level, pos) && !signals(level, pos))
             return Result.NO_CAPABILITY;
 
         return Result.OK;
@@ -152,12 +172,13 @@ public final class WireNodePlacement {
      *
      * @param with  what they click with
      * @param nodes the Wire Nodes it is paid with
+     * @param signal see {@link #validate(ServerLevel, BlockPos, boolean)}
      */
-    public static @Nullable Component refusal(ServerPlayer player, BlockPos pos, Direction face, ItemStack with, ItemStack nodes) {
+    public static @Nullable Component refusal(ServerPlayer player, BlockPos pos, Direction face, ItemStack with, ItemStack nodes, boolean signal) {
         if (!mayUse(player.serverLevel(), player, pos, face, with))
             return Component.translatable("foxstweaks.wires.hand.not_allowed");
 
-        var refused = says(validate(player.serverLevel(), pos));
+        var refused = says(validate(player.serverLevel(), pos, signal));
         return refused != null || player.hasInfiniteMaterials() || !nodes.isEmpty() ? refused : Component.translatable("foxstweaks.wires.no_node_item");
     }
 
@@ -178,8 +199,12 @@ public final class WireNodePlacement {
      * @return why not, or null when it is done
      */
     public static @Nullable Component put(ServerPlayer player, BlockPos pos, Direction face, ItemStack with, ItemStack nodes, @Nullable WireNet into) {
+        return put(player, pos, face, with, nodes, into, false);
+    }
+
+    public static @Nullable Component put(ServerPlayer player, BlockPos pos, Direction face, ItemStack with, ItemStack nodes, @Nullable WireNet into, boolean signal) {
         // Asked first, so that a failed try does not make a player their first network.
-        var refused = refusal(player, pos, face, with, nodes);
+        var refused = refusal(player, pos, face, with, nodes, signal);
 
         if (refused != null)
             return refused;
@@ -190,7 +215,7 @@ public final class WireNodePlacement {
         if (!WireAccess.canEdit(net, player))
             return Component.translatable("foxstweaks.wires.no_access", net.name());
 
-        refused = says(place(level, pos, face, net));
+        refused = says(place(level, pos, face, net, signal));
 
         if (refused != null)
             return refused;
@@ -208,7 +233,11 @@ public final class WireNodePlacement {
      * Returns {@link Result#OK} on success.
      */
     public static Result place(ServerLevel level, BlockPos pos, Direction face, WireNet net) {
-        var check = validate(level, pos);
+        return place(level, pos, face, net, false);
+    }
+
+    private static Result place(ServerLevel level, BlockPos pos, Direction face, WireNet net, boolean signal) {
+        var check = validate(level, pos, signal);
 
         if (check != Result.OK)
             return check;

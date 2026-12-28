@@ -188,8 +188,8 @@ final class WireNetPanel {
         y += 50;
         screen.label(x, y + 5, WireLook.text("level"), false);
         var tip = Component.empty().append(WireLook.text(info.manage() ? "level.network.tip" : "owner_only.tip")).append("\n")
-                .append(WireLevels.rates(info.tier(), Kind.usable()));
-        levelButton = screen.side(screen.levels().button(x + 44, y, w - 44, info.tier(), info.tier(), Kind.usable(), ServerConfig.WIRES_NETWORK_UPGRADE_COST.get(), tip,
+                .append(WireLevels.rates(info.tier(), Kind.moving()));
+        levelButton = screen.side(screen.levels().button(x + 44, y, w - 44, info.tier(), info.tier(), Kind.moving(), ServerConfig.WIRES_NETWORK_UPGRADE_COST.get(), tip,
                 tier -> manage(WireManage.Op.UPGRADE, tier.name(), null, false)), null);
         levelButton.active = info.manage();
         y += ROW + 6;

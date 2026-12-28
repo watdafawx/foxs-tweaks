@@ -9,20 +9,18 @@ import com.mojang.blaze3d.platform.InputConstants;
 
 import dev.watdafawx.foxstweaks.FoxsTweaks;
 import dev.watdafawx.foxstweaks.wires.Kind;
-import dev.watdafawx.foxstweaks.wires.Tier;
 import dev.watdafawx.foxstweaks.wires.WireNetwork;
 import dev.watdafawx.foxstweaks.wires.WireView;
-import dev.watdafawx.foxstweaks.wires.node.WireNodeItem;
+import dev.watdafawx.foxstweaks.wires.WireWheel;
 import dev.watdafawx.foxstweaks.wires.node.WireToolItem;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.DeltaTracker;
-import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.neoforged.bus.api.IEventBus;
@@ -30,29 +28,41 @@ import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
- * The Wire Tool in the player's hand: Shift+scroll, one action per press of a button, and the line above the action bar that always says
- * which network, which held node, which direction and which kind. Results of clicks come from the server as action bar messages.
+ * The Wire Tool in the player's hand. The right button belongs to {@link WirePull}, the left one takes off what the crosshair is on, a link
+ * or a node, once per press. Below the crosshair a line says what is there and what the buttons do; while the tool collects or sends, a
+ * banner says so. Results come from the server as action bar messages.
  */
 public final class WireHandClient {
+    private static final int BANNER = 0xFFFFD45E, BANNER_TEXT = 0xFF15171C;
+
     private static WireView.Hand hand = new WireView.Hand(Optional.empty());
-    /** Only this side changes it; the server is told. Null: Auto. */
+    /** What the links made while collecting or sending carry. Only this side changes it; the server is told. Null: Auto. */
     private static @Nullable Kind kind;
-    /** Set by a press of the button. The game repeats a held button, which would place, open the chart, or turn the direction again. */
+    /** Set by a press of the button. The game repeats a held one. */
     private static boolean freshUse, freshAttack;
 
     static void init(IEventBus modBus) {
-        WireNetwork.onHand = value -> hand = value;
+        WireNetwork.onHand = value -> {
+            // The server starts with Auto as well.
+            if (value.held().isEmpty() || hand.held().isEmpty())
+                kind = null;
+
+            hand = value;
+        };
         WireNetwork.onLinks = WireLines::receive;
+        WireNetwork.onMenu = WireWheelScreen::receive;
         modBus.addListener((RegisterGuiLayersEvent event) -> event.registerAbove(VanillaGuiLayers.OVERLAY_MESSAGE,
                 ResourceLocation.fromNamespaceAndPath(FoxsTweaks.MODID, "wire_tool"), WireHandClient::draw));
         NeoForge.EVENT_BUS.addListener(WireLines::render);
         NeoForge.EVENT_BUS.addListener(WireHandClient::scroll);
         NeoForge.EVENT_BUS.addListener(WireHandClient::click);
+        NeoForge.EVENT_BUS.addListener((RenderFrameEvent.Pre event) -> WirePull.frame(event.getPartialTick().getGameTimeDeltaPartialTick(false)));
         NeoForge.EVENT_BUS.addListener((InputEvent.MouseButton.Pre event) -> {
             if (event.getAction() == InputConstants.PRESS)
                 pressed(InputConstants.Type.MOUSE.getOrCreate(event.getButton()));
@@ -70,6 +80,7 @@ public final class WireHandClient {
         NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> {
             hand = new WireView.Hand(Optional.empty());
             kind = null;
+            WirePull.cancel();
             WireLines.receive(WireView.Links.NONE);
         });
     }
@@ -77,41 +88,70 @@ public final class WireHandClient {
     private static void pressed(InputConstants.Key key) {
         var options = Minecraft.getInstance().options;
         freshUse |= options.keyUse.getKey().equals(key);
-        freshAttack |= options.keyAttack.getKey().equals(key);
+
+        if (!options.keyAttack.getKey().equals(key))
+            return;
+
+        // Here and not with the click, which the game leaves out for a moment after a miss.
+        if (WirePull.holding())
+            WirePull.turnRound();
+        else
+            freshAttack = true;
     }
 
     private static void click(InputEvent.InteractionKeyMappingTriggered event) {
-        var player = Minecraft.getInstance().player;
+        var mc = Minecraft.getInstance();
 
-        if (player == null || !(player.getItemInHand(event.getHand()).getItem() instanceof WireToolItem) || !event.isUseItem() && !event.isAttack())
+        if (mc.player == null || mc.player.isSpectator() || !(mc.player.getItemInHand(event.getHand()).getItem() instanceof WireToolItem) || !event.isUseItem() && !event.isAttack())
             return;
 
-        if (event.isUseItem() ? freshUse : freshAttack) {
-            if (event.isUseItem())
-                freshUse = false;
-            else
+        if (event.isAttack()) {
+            var line = freshAttack && !WirePull.holding() ? WireLines.aimed() : null;
+
+            // On a node's block the game's own click goes to the server, on anything alive too.
+            if (freshAttack && !WirePull.holding() && line == null && mc.hitResult != null && mc.hitResult.getType() != HitResult.Type.MISS) {
                 freshAttack = false;
+                return;
+            }
 
-            return;
+            if (line != null) {
+                PacketDistributor.sendToServer(new WireWheel.Act(line, WireWheel.Action.REMOVE, ""));
+                mc.player.swing(event.getHand());
+            }
+
+            freshAttack = false;
+        } else {
+            if (freshUse && !WirePull.holding())
+                WirePull.press(event.getHand());
+
+            freshUse = false;
         }
 
         event.setSwingHand(false);
         event.setCanceled(true);
     }
 
+    /** While pulling, and while collecting or sending, the wheel picks what the link carries. Else it is the hotbar's. */
     private static void scroll(InputEvent.MouseScrollingEvent event) {
-        var player = Minecraft.getInstance().player;
         var way = event.getScrollDeltaY() != 0 ? event.getScrollDeltaY() : event.getScrollDeltaX();
+        var player = Minecraft.getInstance().player;
+        var pulls = WirePull.holding();
 
-        if (player == null || way == 0 || player.isSpectator() || !player.isShiftKeyDown() || !(player.getMainHandItem().getItem() instanceof WireToolItem)
-                || !Minecraft.getInstance().getConnection().hasChannel(WireView.Choose.TYPE))
+        if (player == null || way == 0 || !pulls && (hand.held().isEmpty() || !WireView.holdsTool(player)))
             return;
 
-        var all = Kind.usable();
-        var at = Math.floorMod(all.indexOf(kind) + 1 + (way < 0 ? 1 : -1), all.size() + 1);
-        kind = at == 0 ? null : all.get(at - 1);
-        PacketDistributor.sendToServer(new WireView.Choose(Optional.ofNullable(kind)));
         event.setCanceled(true);
+        var all = Kind.usable();
+        var at = Math.floorMod(all.indexOf(pulls ? WirePull.kind() : kind) + 1 + (way < 0 ? 1 : -1), all.size() + 1);
+        var next = at == 0 ? null : all.get(at - 1);
+
+        if (pulls) {
+            WirePull.kind(next);
+            return;
+        }
+
+        kind = next;
+        PacketDistributor.sendToServer(new WireView.Choose(Optional.ofNullable(kind)));
     }
 
     static Optional<WireView.Held> held() {
@@ -133,43 +173,66 @@ public final class WireHandClient {
         return Component.translatable("foxstweaks.wires.hand." + key, args);
     }
 
-    /** The whole state in one line, or null without the tool in hand. */
+    private static Component carries(@Nullable Kind what) {
+        return text("state.kind", what == null ? text("word.auto") : word(what)).withStyle(ChatFormatting.WHITE);
+    }
+
+    private static Component word(Kind what) {
+        return text("word." + WireLook.lower(what)).withStyle(s -> s.withColor(WireChart.KIND[what.ordinal()]));
+    }
+
+    private static Component name(BlockPos pos) {
+        return Minecraft.getInstance().level.getBlockState(pos).getBlock().getName();
+    }
+
+    /** What is under the crosshair and what the buttons do now, or null without the tool in hand. */
     public static @Nullable Component state() {
         var mc = Minecraft.getInstance();
 
         if (mc.player == null || !WireView.holdsTool(mc.player))
             return null;
 
+        var pull = WirePull.going();
+
+        if (pull != null)
+            return pulling(pull);
+
         var held = hand.held().orElse(null);
         var net = held != null ? WiresClient.network(held.network()) : WiresClient.current();
         var line = net == null ? text("no_network") : Component.literal(net.name()).withStyle(s -> s.withColor(net.color().getTextColor()));
-        line.append(dot()).append(held == null ? aimedText() : text(held.sends() ? "state.sends" : "state.takes", held.name()).withStyle(s -> s.withColor(WireChart.PULL)));
-        line.append(dot()).append(text("state.kind", kind == null ? text("word.auto")
-                : text("word." + WireLook.lower(kind)).withStyle(s -> s.withColor(WireChart.KIND[kind.ordinal()]))).withStyle(ChatFormatting.WHITE));
-        var only = mc.player.getMainHandItem().getItem() instanceof WireToolItem ? mc.player.getOffhandItem() : ItemStack.EMPTY;
 
-        var tier = Tier.of(only);
+        if (held != null)
+            return line.append(dot()).append(carries(kind)).append(dot()).append(text("hint.scroll").withStyle(ChatFormatting.GRAY));
 
-        if (held != null && tier != null)
-            line.append(dot()).append(text("state.tier", tier.title()).withStyle(s -> s.withColor(WireLook.color(tier))));
-        else if (held != null && (kind == null || kind.filterable()) && !only.isEmpty() && !(only.getItem() instanceof WireNodeItem))
-            line.append(dot()).append(text("state.only", only.getHoverName()).withStyle(ChatFormatting.WHITE));
+        var link = WireLines.aimedLine();
 
-        return line;
+        if (link != null)
+            return line.append(dot()).append(text("aimed.link", word(link.kind())).withStyle(ChatFormatting.WHITE)).append(dot()).append(text("hint.link").withStyle(ChatFormatting.GRAY));
+
+        var hit = aimed();
+        var box = hit == null ? null : WireLines.boxAt(hit.getBlockPos());
+
+        if (box != null)
+            line.append(dot()).append(aimedText(box));
+
+        return line.append(dot()).append(text(box != null ? "hint.node" : "hint").withStyle(ChatFormatting.GRAY));
+    }
+
+    private static Component pulling(WirePull pull) {
+        var from = pull.from();
+        var to = pull.target();
+        var many = from.isEmpty() ? text("nothing") : from.size() == 1 ? name(from.getFirst().pos()) : text("state.many", from.size(), name(from.getFirst().pos()));
+        var other = to == null ? text("nothing") : name(to.getBlockPos());
+        return text("state.pull", pull.flipped() ? other : many, pull.flipped() ? many : other).withStyle(s -> s.withColor(WireChart.PULL)).append(dot()).append(carries(pull.carries()))
+                .append(dot()).append(text("hint.pull").withStyle(ChatFormatting.GRAY));
     }
 
     private static Component dot() {
         return Component.literal(" \u00b7 ").withStyle(ChatFormatting.GRAY);
     }
 
-    /** With nothing held: what the node under the crosshair does. */
-    private static Component aimedText() {
-        var hit = aimed();
-        var box = hit == null ? null : WireLines.boxAt(hit.getBlockPos());
-
-        if (box == null)
-            return text("state.none").withStyle(ChatFormatting.WHITE);
-
+    /** What the node under the crosshair does. */
+    private static Component aimedText(int box) {
         var to = new HashSet<Integer>();
         var from = new HashSet<Integer>();
 
@@ -185,18 +248,38 @@ public final class WireHandClient {
         return (key.equals("aimed.in") ? text(key, from.size()) : text(key, to.size(), from.size())).withStyle(ChatFormatting.WHITE);
     }
 
+    /** What the banner says, or null while the tool neither collects nor sends. */
+    public static @Nullable Component banner() {
+        var player = Minecraft.getInstance().player;
+        return player == null || !WireView.holdsTool(player) ? null : hand.held().map(h -> text(h.sends() ? "banner.sends" : "banner.takes", h.name())).orElse(null);
+    }
+
     private static void draw(GuiGraphics g, DeltaTracker delta) {
         var mc = Minecraft.getInstance();
-        var state = mc.screen instanceof WiresScreen ? null : state();
 
-        if (state != null)
-            WireLines.drawLabels(g);
+        if (mc.screen instanceof WiresScreen || mc.player == null || !WireView.holdsTool(mc.player))
+            return;
 
-        if (state == null)
+        WireLines.drawLabels(g);
+        var banner = banner();
+
+        if (banner != null) {
+            var lines = mc.font.split(banner, Math.max(100, g.guiWidth() - 40));
+            var width = lines.stream().mapToInt(mc.font::width).max().orElse(0) + 20;
+            int x = (g.guiWidth() - width) / 2, y = 22, height = lines.size() * 10 + 10;
+            g.fill(x - 1, y - 1, x + width + 1, y + height + 1, BANNER_TEXT);
+            g.fill(x, y, x + width, y + height, BANNER);
+
+            for (var i = 0; i < lines.size(); i++)
+                g.drawString(mc.font, lines.get(i), (g.guiWidth() - mc.font.width(lines.get(i))) / 2, y + 6 + i * 10, BANNER_TEXT, false);
+        }
+
+        // The wheel says all of it itself.
+        if (mc.screen instanceof WireWheelScreen)
             return;
 
         // One line above the action bar, wherever hearts and armour push that.
-        var lines = mc.font.split(state, Math.max(100, g.guiWidth() - 16));
+        var lines = mc.font.split(state(), Math.max(100, g.guiWidth() - 16));
         var y = g.guiHeight() - Math.max(Math.max(mc.gui.leftHeight, mc.gui.rightHeight) + 9, 68) - 4 - 13;
 
         for (var i = lines.size() - 1; i >= 0; i--, y -= 11) {

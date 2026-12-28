@@ -1,14 +1,12 @@
 package dev.watdafawx.foxstweaks.wires;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.jetbrains.annotations.Nullable;
@@ -17,23 +15,16 @@ import dev.watdafawx.foxstweaks.wires.carry.Carrier;
 import dev.watdafawx.foxstweaks.wires.me.MeLink;
 import dev.watdafawx.foxstweaks.wires.me.MeStore;
 import dev.watdafawx.foxstweaks.wires.me.WireOrders;
-import dev.watdafawx.foxstweaks.wires.node.WireNodeEntity;
 import dev.watdafawx.foxstweaks.wires.node.WireNodePlacement;
-import dev.watdafawx.foxstweaks.wires.node.WireNodeItem;
 import dev.watdafawx.foxstweaks.wires.node.WireNodes;
-import dev.watdafawx.foxstweaks.wires.node.WireToolItem;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.GlobalPos;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.network.chat.contents.TranslatableContents;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -48,54 +39,30 @@ import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 
 /**
- * Wiring in the world with the Wire Tool. The server keeps which node each player holds and in which direction, so a client can only
- * click; every change of a graph goes through {@link WireManage#edit}, like one made on the chart. A node has no direction of its own:
- * the direction is that of the wire.
+ * Wiring in the world with the Wire Tool. Two moves: a pull from block to block makes links, a click opens the round menu. A pull comes
+ * from the client, which alone sees where a held button goes, so every block in it is asked about as if it were clicked. Every change of
+ * a graph goes through {@link WireManage#edit}, like one made on the chart. A node has no direction of its own: the direction is that of
+ * the wire.
+ *
+ * <p>Nothing stays switched on, with one exception: "Collect" and "Send to", for blocks too far apart to pull across. The server keeps who
+ * does that, the client shows it for as long as it lasts, and it ends when the tool leaves the hand.
  */
 public final class WireHand {
-    /** Names of filter entries in a message. */
-    private static final int NAMES = 3;
-
-    /** What a click that placed a node goes on to do. */
-    public enum Next {
-        NOTHING, HOLD, LINK
-    }
-
     /** @param can what it could carry when it was taken: asked again unless its chunk is not loaded */
-    private record Held(UUID net, NodeRef node, boolean sends, Can can) {
-    }
-
-    /**
-     * @param all  what a block can carry
-     * @param main what it is for, see {@link WireNodePlacement#purpose}: Auto looks at this first
-     */
-    private record Can(Set<Kind> all, Set<Kind> main) {
-        static @Nullable Kind auto(Can a, Can b) {
-            var both = first(a.main, b.main);
-            return both != null ? both : first(a.all, b.all);
-        }
-
-        private static @Nullable Kind first(Set<Kind> a, Set<Kind> b) {
-            return Kind.usable().stream().filter(k -> a.contains(k) && b.contains(k)).findFirst().orElse(null);
-        }
+    private record Held(UUID net, NodeRef node, boolean sends, WireLinks.Can can) {
     }
 
     private static final Map<UUID, Held> held = new HashMap<>();
+    /** What the links made that way carry, when it is not left to them. */
     private static final Map<UUID, Kind> chosen = new HashMap<>();
 
     static void init() {
-        // The client starts with Auto as well, so both must forget.
-        NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedInEvent event) -> forget(event.getEntity().getUUID()));
-        NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedOutEvent event) -> forget(event.getEntity().getUUID()));
+        NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedInEvent event) -> stop(event.getEntity().getUUID()));
+        NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedOutEvent event) -> stop(event.getEntity().getUUID()));
         NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> {
             held.clear();
             chosen.clear();
         });
-    }
-
-    private static void forget(UUID player) {
-        held.remove(player);
-        chosen.remove(player);
     }
 
     static MutableComponent text(String key, Object... args) {
@@ -106,20 +73,29 @@ public final class WireHand {
         player.displayClientMessage(text, true);
     }
 
-    private static Component bad(Component text) {
+    static Component bad(Component text) {
         return text.copy().withStyle(ChatFormatting.RED);
     }
 
-    // ---- what is held
+    static String lower(Kind kind) {
+        return kind.name().toLowerCase(Locale.ROOT);
+    }
+
+    static ItemStack tool(ServerPlayer player) {
+        var tool = MeLink.tool(player);
+        return tool.isEmpty() ? new ItemStack(WireNodes.WIRE_TOOL_ITEM.get()) : tool;
+    }
+
+    // ---- collecting and sending
 
     public static void handle(ServerPlayer player, WireView.Choose payload) {
-        if (payload.kind().isPresent())
+        if (payload.kind().isPresent() && held.containsKey(player.getUUID()))
             chosen.put(player.getUUID(), payload.kind().get());
         else
             chosen.remove(player.getUUID());
     }
 
-    /** The node that player holds, or null. One that is gone or out of reach by now is let go. */
+    /** The node that player collects into or sends from, or null. It ends by itself when that is gone or out of reach by now. */
     static @Nullable WireView.Held held(ServerPlayer player) {
         var mine = held.get(player.getUUID());
 
@@ -130,18 +106,51 @@ public final class WireHand {
         var node = net == null ? null : net.graph.nodes().get(mine.node.id());
 
         if (node == null || !WireAccess.canEdit(net, player)) {
-            held.remove(player.getUUID());
+            stop(player.getUUID());
             say(player, bad(text("lost")));
             return null;
         }
 
-        return new WireView.Held(net.id, node.dimension(), node.pos(), node.face(), title(net, node.id()), mine.sends);
+        return new WireView.Held(net.id, node.dimension(), node.pos(), node.face(), WireLinks.title(net, node.id()), mine.sends);
     }
 
-    private static void hold(ServerPlayer player, WireNet net, NodeRef node, boolean sends) {
-        held.put(player.getUUID(), new Held(net.id, node, sends, can(player.server, net, net.graph.boxOf(node.id()))));
+    static void stop(UUID player) {
+        held.remove(player);
+        chosen.remove(player);
+    }
+
+    private static void start(ServerPlayer player, WireWheel.Spot spot, boolean sends) {
+        var tool = tool(player);
+        var end = clicked(player, tool, spot);
+
+        if (end == null)
+            return;
+
+        var level = player.serverLevel();
+        var step = new WireUndo.Step();
+
+        if (end.node() == null) {
+            var put = WireLinks.put(player, level, end.at(), spot.face(), tool, null, false, WireOrders.Then.NOTHING, step);
+            WireUndo.remember(player, step, text("undo.node", end.name()));
+
+            if (put.node() == null) {
+                say(player, put.waits() ? Component.empty().append(put.why()).append(" ").append(text("choose_again")) : bad(put.why()));
+                return;
+            }
+
+            end = WireLinks.end(player, level, spot, new Component[1]);
+        }
+
+        stop(player.getUUID());
+        held.put(player.getUUID(), new Held(end.net().id, end.node(), sends, end.can()));
         // What is placed next belongs beside it.
-        WireStore.get(player.server).use(player, net);
+        WireStore.get(player.server).use(player, end.net());
+        level.playSound(null, spot.pos(), SoundEvents.TRIPWIRE_CLICK_ON, SoundSource.BLOCKS, 0.4F, sends ? 1.5F : 1.2F);
+    }
+
+    private static void stopped(ServerPlayer player, WireView.Held mine) {
+        stop(player.getUUID());
+        say(player, text(mine.sends() ? "stopped.sends" : "stopped.takes", mine.name()));
     }
 
     // ---- clicks
@@ -150,91 +159,46 @@ public final class WireHand {
     public static void air(ServerPlayer player) {
         var mine = held(player);
 
-        if (mine == null) {
-            WireNetwork.open(player, null);
-            return;
-        }
-
-        held.remove(player.getUUID());
-        say(player, text("let_go", mine.name()));
+        if (mine != null)
+            stopped(player, mine);
+        else
+            menu(player, new WireWheel.Target.Floor());
     }
 
     /** A right click on a block. The claim mods had their say before this. */
-    public static InteractionResult block(ServerPlayer player, BlockPos pos, Direction face, ItemStack tool, InteractionHand hand) {
+    public static InteractionResult block(ServerPlayer player, BlockPos pos, Direction face, ItemStack tool) {
         var level = player.serverLevel();
         var access = MeLink.click(player, pos, face, tool);
 
         if (access != null)
             return access;
 
-        var node = WireNodePlacement.findAt(level, pos);
-
-        if (node != null && !node.canEdit(player)) {
-            say(player, bad(Component.translatable("foxstweaks.wires.not_yours")));
-            return InteractionResult.FAIL;
-        }
-
-        var store = WireStore.get(player.server);
-        var there = node == null ? null : store.net(node.network());
-
-        // Its network was deleted, or did not know it yet; the node sorts that out itself within a second.
-        if (node != null && (there == null || !there.graph.nodes().containsKey(node.getUUID()))) {
-            say(player, bad(Component.translatable("foxstweaks.wires.gone")));
-            return InteractionResult.FAIL;
-        }
-
-        var mine = held(player);
-
-        if (player.isShiftKeyDown())
-            return take(player, pos, face, tool, node, there, mine);
-
-        if (mine != null)
-            return link(player, pos, face, tool, hand == InteractionHand.MAIN_HAND ? player.getOffhandItem() : ItemStack.EMPTY, node, there);
-
-        if (node != null) {
-            WireNetwork.open(player, there);
+        if (WireNodePlacement.findAt(level, pos) == null && !WireNodePlacement.suits(level, pos)) {
+            air(player);
             return InteractionResult.CONSUME;
         }
 
-        var placed = place(player, pos, face, tool, null, WireOrders.Then.NOTHING);
+        var spot = new WireWheel.Spot(pos.immutable(), face);
+        var mine = held(player);
 
-        if (placed == null)
+        if (mine == null)
+            return menu(player, new WireWheel.Target.Block(spot)) ? InteractionResult.CONSUME : InteractionResult.FAIL;
+
+        var refused = new Component[1];
+        var there = WireLinks.end(player, level, spot, refused);
+
+        if (there == null) {
+            say(player, bad(refused[0]));
             return InteractionResult.FAIL;
-
-        say(player, Component.translatable("foxstweaks.wires.placed", store.net(placed.network()).name()));
-        return InteractionResult.CONSUME;
-    }
-
-    /** Shift: holds the node to send from, then to take into, then lets go. */
-    private static InteractionResult take(ServerPlayer player, BlockPos pos, Direction face, ItemStack tool, @Nullable WireNodeEntity node, @Nullable WireNet there,
-            @Nullable WireView.Held mine) {
-        if (node == null) {
-            node = place(player, pos, face, tool, mine == null ? null : WireStore.get(player.server).net(mine.network()),
-                    new WireOrders.Then(Next.HOLD, ItemStack.EMPTY));
-
-            if (node == null)
-                return InteractionResult.FAIL;
-
-            there = WireStore.get(player.server).net(node.network());
         }
 
-        var before = held.get(player.getUUID());
-        var same = mine != null && before.node.id().equals(node.getUUID());
-        var name = title(there, node.getUUID());
-
-        if (same && !mine.sends()) {
-            held.remove(player.getUUID());
-            say(player, text("let_go", name));
-        } else {
-            hold(player, there, there.graph.nodes().get(node.getUUID()), !same);
-            say(player, text(same ? "taken.takes" : "taken.sends", name));
-        }
-
-        player.serverLevel().playSound(null, pos, SoundEvents.TRIPWIRE_CLICK_ON, SoundSource.BLOCKS, 0.4F, same ? 1.2F : 1.5F);
-        return InteractionResult.CONSUME;
+        var held = WireHand.held.get(player.getUUID());
+        var net = WireStore.get(player.server).net(held.net);
+        var here = WireLinks.end(player.server, net, net.graph.nodes().get(held.node.id()), held.can);
+        return link(player, tool, List.of(there), here, held.sends, chosen.get(player.getUUID())) ? InteractionResult.CONSUME : InteractionResult.FAIL;
     }
 
-    /** A left click on a block. */
+    /** A left click on a block, or "Remove" in its menu. */
     public static void remove(ServerPlayer player, BlockPos pos, Direction face) {
         var level = player.serverLevel();
 
@@ -259,78 +223,153 @@ public final class WireHand {
 
         var net = WireStore.get(player.server).net(node.network());
         var known = net != null && net.graph.nodes().containsKey(node.getUUID());
-        var message = known ? text("removed", title(net, node.getUUID()), net.name()) : text("removed.lone");
+        var name = known ? WireLinks.title(net, node.getUUID()) : null;
+        var message = known ? text("removed", name, net.name()) : text("removed.lone");
+        var step = new WireUndo.Step();
+
+        if (known) {
+            var ref = net.graph.nodes().get(node.getUUID());
+            var box = net.graph.boxOf(node.getUUID());
+
+            if (box.nodes().size() == 1)
+                net.graph.wires().values().stream().filter(w -> w.kind().available() && (w.from() == box.id() || w.to() == box.id()))
+                        .forEach(w -> step.add(new WireUndo.Unlinked(net.id, w, WireUndo.End.of(net, w.from()), WireUndo.End.of(net, w.to()))));
+
+            var rest = box.nodes().stream().filter(id -> !id.equals(ref.id())).map(net.graph.nodes()::get).map(WireLinks::place).toList();
+            step.add(new WireUndo.TakenOff(net.id, ref, box, new WireUndo.End(box.id(), rest)));
+        }
+
         var mine = held.get(player.getUUID());
 
         if (mine != null && mine.node.id().equals(node.getUUID()))
-            held.remove(player.getUUID());
+            stop(player.getUUID());
 
         node.removeAndDrop(player);
+        WireUndo.remember(player, step, text("undo.removed", name == null ? "" : name));
         level.playSound(null, pos, SoundEvents.COPPER_BREAK, SoundSource.BLOCKS, 0.9F, 1.15F);
         say(player, message);
     }
 
-    /**
-     * Puts a node there, paid with a Wire Node from anywhere in the inventory, else from the ME storage the tool is linked to. Null when that
-     * was refused, or when the node must be crafted first: the player was told, and {@link #deliver} goes on with {@code then}.
-     */
-    private static @Nullable WireNodeEntity place(ServerPlayer player, BlockPos pos, Direction face, ItemStack tool, @Nullable WireNet into, WireOrders.Then then) {
-        var mine = nodeItems(player);
-        var refused = !mine.isEmpty() || player.hasInfiniteMaterials() || !MeLink.linked(player) ? WireNodePlacement.put(player, pos, face, tool, mine, into)
-                : fromStorage(player, pos, face, tool, into, then);
+    // ---- a pull
 
-        if (refused == null)
-            return WireNodePlacement.findAt(player.serverLevel(), pos);
+    public static void handle(ServerPlayer player, WireWheel.Pull pull) {
+        if (!acts(player) || pull.from().isEmpty())
+            return;
 
-        // A wait is no refusal.
-        say(player, refused.getContents() instanceof TranslatableContents t && WAITS.contains(t.getKey()) ? refused : bad(refused));
-        return null;
+        var tool = tool(player);
+        var to = clicked(player, tool, pull.to());
+
+        if (to == null)
+            return;
+
+        var from = new ArrayList<WireLinks.End>();
+        var seen = new HashSet<>(List.of(pull.to().pos()));
+
+        for (var spot : pull.from()) {
+            var end = seen.add(spot.pos()) ? clicked(player, tool, spot) : null;
+
+            if (end != null)
+                from.add(end);
+        }
+
+        link(player, tool, from, to, pull.flipped(), pull.kind().orElse(null));
     }
 
-    private static final Set<String> WAITS = Set.of("foxstweaks.wires.me.crafting", "foxstweaks.wires.me.queued", "foxstweaks.wires.me.already");
+    /** The tool is in their hand and they could click with it. */
+    private static boolean acts(ServerPlayer player) {
+        return player.isAlive() && !player.isSpectator() && WireView.holdsTool(player);
+    }
 
-    /** Returns why there is no node there now, or null. */
-    private static @Nullable Component fromStorage(ServerPlayer player, BlockPos pos, Direction face, ItemStack tool, @Nullable WireNet into, WireOrders.Then then) {
-        var refused = WireNodePlacement.refusal(player, pos, face, tool, means(player));
+    /** The block there, if that player could click it now. Else they are told why not. */
+    private static @Nullable WireLinks.End clicked(ServerPlayer player, ItemStack tool, WireWheel.Spot spot) {
+        var level = player.serverLevel();
+        var refused = new Component[1];
+        WireLinks.End end = null;
+
+        if (!player.canInteractWithBlock(spot.pos(), 1) || !level.isLoaded(spot.pos()))
+            refused[0] = text("too_far");
+        else if (level.isEmptyBlock(spot.pos()))
+            refused[0] = Component.translatable("foxstweaks.wires.no_capability");
+        else if (!mayTouch(player, level, spot.pos(), spot.face()) || !clickAllowed(player, spot.pos(), spot.face(), tool))
+            refused[0] = text("not_allowed");
+        else
+            end = WireLinks.end(player, level, spot, refused);
+
+        if (end == null)
+            say(player, bad(refused[0]));
+
+        return end;
+    }
+
+    /** What the game and claims through its own events say about using the block. */
+    static boolean mayTouch(ServerPlayer player, ServerLevel level, BlockPos pos, Direction face) {
+        return level == player.level() && level.mayInteract(player, pos) && player.mayUseItemAt(pos, face, tool(player));
+    }
+
+    /** What claim mods say to a click with the tool there, also while the player holds something else. */
+    static boolean clickAllowed(ServerPlayer player, BlockPos pos, Direction face, ItemStack tool) {
+        var click = new PlayerInteractEvent.RightClickBlock(player, InteractionHand.MAIN_HAND, pos, new BlockHitResult(Vec3.atCenterOf(pos), face, pos, false)) {
+            @Override
+            public ItemStack getItemStack() {
+                return tool;
+            }
+        };
+        NeoForge.EVENT_BUS.post(click);
+        return !click.isCanceled() && !click.getUseItem().isFalse();
+    }
+
+    /**
+     * Links several blocks with one and says how it went.
+     *
+     * @param back the one feeds the many
+     */
+    private static boolean link(ServerPlayer player, ItemStack tool, List<WireLinks.End> many, WireLinks.End one, boolean back, @Nullable Kind kind) {
+        var step = new WireUndo.Step();
+        var made = new ArrayList<WireLinks.End>();
+        WireLinks.Result last = null;
+        Component refused = null, waits = null;
+        var failed = 0;
+
+        for (var each : many) {
+            // The first link gave it a node.
+            if (one.node() == null && !made.isEmpty())
+                one = WireLinks.end(player, player.serverLevel(), new WireWheel.Spot(one.at().pos(), one.face()), new Component[1]);
+
+            var result = back ? WireLinks.link(player, tool, one, each, kind, step) : WireLinks.link(player, tool, each, one, kind, step);
+
+            if (result.waits()) {
+                waits = result.refused();
+            } else if (result.refused() != null) {
+                refused = refused == null ? result.refused() : refused;
+                failed++;
+            } else {
+                last = result;
+                made.add(each);
+            }
+        }
+
+        Component many1 = made.isEmpty() ? null : made.size() == 1 ? made.getFirst().name() : text("many", made.size());
+        WireUndo.remember(player, step, made.isEmpty() ? text("undo.node", one.name()) : text("undo.links", back ? one.name() : many1, back ? many1 : one.name()));
+        var message = Component.empty();
+
+        if (last != null) {
+            var sentence = WireLinks.sentence(last.wire(), back ? one.name() : many1, back ? many1 : one.name());
+            message.append(last.made() || made.size() > 1 ? sentence : text(last.wire().enabled() ? "already" : "already_off", sentence)).append(last.extra());
+            // The lines the player looks at are those of this network.
+            WireStore.get(player.server).use(player, last.host());
+            player.serverLevel().playSound(null, player.blockPosition(), SoundEvents.TRIPWIRE_CLICK_ON, SoundSource.BLOCKS, 0.5F, 1.8F);
+        }
+
+        if (waits != null)
+            message.append(message.getSiblings().isEmpty() ? "" : " ").append(waits);
 
         if (refused != null)
-            return refused;
+            message.append(message.getSiblings().isEmpty() ? "" : " ").append(bad(many.size() == 1 ? refused : text("some_failed", failed, refused)));
 
-        var net = into != null ? into : WireStore.get(player.server).current(player);
+        if (!message.getSiblings().isEmpty())
+            say(player, message);
 
-        if (!WireAccess.canEdit(net, player))
-            return Component.translatable("foxstweaks.wires.no_access", net.name());
-
-        var found = MeLink.find(player);
-
-        if (found != null && found.store() != null) {
-            var result = pay(player, found.store(), pos, face, tool, net);
-
-            if (!result.retry())
-                return result.refused();
-        }
-
-        return WireOrders.ask(player, List.of(WireNodes.WIRE_NODE_ITEM.get()), 1, net, WireOrders.Goal.node(GlobalPos.of(player.level().dimension(), pos), face), then,
-                Component.translatable("foxstweaks.wires.no_node_item"));
-    }
-
-    /** Takes a Wire Node out of the storage and puts it on the block. One that cannot be placed after all goes back. */
-    private static WireOrders.Result pay(ServerPlayer player, MeStore store, BlockPos pos, Direction face, ItemStack tool, WireNet net) {
-        var paid = new ItemStack(WireNodes.WIRE_NODE_ITEM.get(), store.take(WireNodes.WIRE_NODE_ITEM.get(), 1));
-
-        if (paid.isEmpty())
-            return WireOrders.Result.notThere();
-
-        try {
-            var refused = WireNodePlacement.put(player, pos, face, tool, paid, net);
-            return refused == null ? WireOrders.Result.DONE : WireOrders.Result.no(refused);
-        } finally {
-            // Used up when it was placed, except in creative.
-            paid.shrink(store.put(paid));
-
-            if (!paid.isEmpty())
-                MeLink.give(player, paid);
-        }
+        return last != null || waits != null;
     }
 
     /**
@@ -347,13 +386,13 @@ public final class WireHand {
         if (!level.isLoaded(pos))
             return WireOrders.Result.no(MeLink.text("not_loaded"));
 
-        var tool = MeLink.tool(player);
-        tool = tool.isEmpty() ? new ItemStack(WireNodes.WIRE_TOOL_ITEM.get()) : tool;
+        var tool = tool(player);
 
         if (!clickAllowed(player, pos, face, tool))
             return WireOrders.Result.no(text("not_allowed"));
 
-        var refused = WireNodePlacement.refusal(player, pos, face, tool, new ItemStack(WireNodes.WIRE_NODE_ITEM.get()));
+        var signal = then.links().stream().anyMatch(l -> l.kind().filter(k -> !k.moves()).isPresent());
+        var refused = WireNodePlacement.refusal(player, pos, face, tool, new ItemStack(WireNodes.WIRE_NODE_ITEM.get()), signal);
 
         if (refused != null)
             return WireOrders.Result.no(refused);
@@ -361,389 +400,329 @@ public final class WireHand {
         if (!WireAccess.canEdit(net, player))
             return WireOrders.Result.no(Component.translatable("foxstweaks.wires.no_access", net.name()));
 
-        var result = pay(player, store, pos, face, tool, net);
+        var result = WireLinks.pay(player, store, at, face, tool, net, signal);
 
         if (result != WireOrders.Result.DONE)
             return result;
 
-        var node = WireNodePlacement.findAt(level, pos);
-        var mine = held(player);
-        WireNetwork.tell(player, MeLink.text("placed", title(net, node.getUUID()), net.name()));
+        var node = net.graph.nodes().get(WireNodePlacement.findAt(level, pos).getUUID());
+        var name = WireLinks.title(net, node.id());
+        var step = new WireUndo.Step();
+        step.add(new WireUndo.Placed(at, face, node.id()));
+        WireNetwork.tell(player, MeLink.text("placed", name, net.name()));
 
-        // Only while the player still holds what they held then: else the link would be a surprise.
-        if (then.next() == Next.LINK && mine != null && mine.network().equals(net.id)) {
-            link(player, pos, face, tool, then.only(), node, net);
-        } else if (then.next() == Next.HOLD && mine == null) {
-            hold(player, net, net.graph.nodes().get(node.getUUID()), true);
-            say(player, text("taken.sends", title(net, node.getUUID())));
+        for (var link : then.links()) {
+            var there = link.other().dimension() == level.dimension() && level.isLoaded(link.other().pos())
+                    ? WireLinks.end(player, level, new WireWheel.Spot(link.other().pos(), link.face()), new Component[1]) : null;
+
+            // Its node may be crafted later than this one, and then makes the link.
+            if (there == null || there.node() == null)
+                continue;
+
+            var here = WireLinks.end(player.server, net, node, null);
+            var made = WireLinks.link(player, tool, link.sends() ? here : there, link.sends() ? there : here, link.kind().orElse(null), step);
+            WireNetwork.tell(player, made.refused() != null ? bad(made.refused())
+                    : WireLinks.sentence(made.wire(), link.sends() ? name : there.name(), link.sends() ? there.name() : name).append(made.extra()));
         }
 
+        WireUndo.remember(player, step, text("undo.node", name));
         return WireOrders.Result.DONE;
     }
 
-    /** What claim mods say to a click with the tool there, also while the player holds something else. */
-    private static boolean clickAllowed(ServerPlayer player, BlockPos pos, Direction face, ItemStack tool) {
-        var click = new PlayerInteractEvent.RightClickBlock(player, InteractionHand.MAIN_HAND, pos, new BlockHitResult(Vec3.atCenterOf(pos), face, pos, false)) {
-            @Override
-            public ItemStack getItemStack() {
-                return tool;
+    // ---- the round menu
+
+    /** Shows the menu for that, or refreshes it. False after telling the player why not. */
+    private static boolean menu(ServerPlayer player, WireWheel.Target target) {
+        var store = WireStore.get(player.server);
+        Component[] refused = new Component[1];
+        WireWheel.About about = null;
+        List<WireWheel.Stock> stock = List.of();
+        var net = store.currentOf(player);
+
+        switch (target) {
+            case WireWheel.Target.Floor floor -> {
             }
-        };
-        NeoForge.EVENT_BUS.post(click);
-        return !click.isCanceled() && !click.getUseItem().isFalse();
-    }
-
-    /** What a node could be paid with: an own one, or with a linked tool one that stands for what the storage may have. */
-    private static ItemStack means(ServerPlayer player) {
-        var mine = nodeItems(player);
-        return mine.isEmpty() && MeLink.linked(player) ? new ItemStack(WireNodes.WIRE_NODE_ITEM.get()) : mine;
-    }
-
-    private static ItemStack nodeItems(ServerPlayer player) {
-        var inventory = player.getInventory();
-
-        for (var i = 0; i < inventory.getContainerSize(); i++)
-            if (inventory.getItem(i).getItem() instanceof WireNodeItem)
-                return inventory.getItem(i);
-
-        return ItemStack.EMPTY;
-    }
-
-    // ---- links
-
-    /** Where a wire between two boxes is kept: in one of their networks, which may know the other box only as a linked one. */
-    private record Place(WireNet host, int from, int to) {
-    }
-
-    private static InteractionResult link(ServerPlayer player, BlockPos pos, Direction face, ItemStack tool, ItemStack only, @Nullable WireNodeEntity node,
-            @Nullable WireNet there) {
-        var server = player.server;
-        var level = player.serverLevel();
-        var mine = held.get(player.getUUID());
-        var net = WireStore.get(server).net(mine.net);
-        var myBox = net.graph.boxOf(mine.node.id());
-
-        if (node != null && there == net) {
-            var box = net.graph.boxOf(node.getUUID());
-
-            if (box.id() == myBox.id())
-                return no(player, box.nodes().size() > 1 && !node.getUUID().equals(mine.node.id()) ? text("same_group") : text("itself"));
-        }
-
-        // Everything that can go wrong is asked before a node is placed: a refused link must not leave one behind.
-        if (node == null) {
-            var refused = WireNodePlacement.refusal(player, pos, face, tool, means(player));
-
-            if (refused != null)
-                return no(player, refused);
-        }
-
-        if (node != null && there != net && hosts(server, net, there).isEmpty())
-            return no(player, text("not_linked", net.name(), there.name()));
-
-        var mineCan = can(server, net, myBox);
-        mineCan = mineCan.all.isEmpty() ? mine.can : mineCan;
-        var otherCan = node != null ? can(server, there, there.graph.boxOf(node.getUUID()))
-                : new Can(WireNodePlacement.kinds(level, pos), WireNodePlacement.purpose(level, pos));
-        var myName = title(net, mine.node.id());
-        var otherName = node != null ? title(there, node.getUUID()) : blockName(BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock()));
-        var kind = chosen.get(player.getUUID());
-
-        if (kind != null && !(mineCan.all.contains(kind) && otherCan.all.contains(kind)))
-            return no(player, text("no_kind", mineCan.all.contains(kind) ? otherName : myName, text("word." + lower(kind))));
-
-        var auto = kind == null;
-
-        if (auto) {
-            kind = Can.auto(mineCan, otherCan);
-
-            if (kind == null)
-                return no(player, text("nothing_shared", myName, otherName));
-        }
-
-        if (node == null) {
-            node = place(player, pos, face, tool, net, new WireOrders.Then(Next.LINK, only.copy()));
-
-            if (node == null)
-                return InteractionResult.FAIL;
-
-            there = net;
-        }
-
-        var target = there.graph.boxOf(node.getUUID());
-        var old = existing(server, net, myBox, there, target, mine.sends, kind, auto);
-        var from = mine.sends ? myName : otherName;
-        var to = mine.sends ? otherName : myName;
-
-        if (old != null)
-            return again(player, old.getKey(), old.getValue(), only, from, to);
-
-        // A box added for this wire goes again when the wire cannot be made.
-        var added = new ArrayList<Integer>();
-        var refused = new Component[1];
-        var place = there == net ? new Place(net, mine.sends ? myBox.id() : target.id(), mine.sends ? target.id() : myBox.id())
-                : across(player, net, myBox, there, target, mine.sends, added, refused);
-
-        if (place == null)
-            return no(player, refused[0] != null ? refused[0] : text("full"));
-
-        var loop = reaches(place.host.graph, place.to, place.from, kind);
-        refused[0] = WireManage.edit(player, place.host, WireEdit.connect(place.from, place.to, kind));
-        var wire = find(place.host.graph, place.from, place.to, kind);
-
-        if (wire == null) {
-            added.forEach(place.host.graph::removeLinked);
-            return no(player, refused[0] != null ? refused[0] : text("full"));
-        }
-
-        var message = Component.empty();
-        var entry = entry(kind, only);
-
-        if (entry != null) {
-            wire = filtered(wire, List.of(entry));
-            WireManage.edit(player, place.host, WireEdit.update(wire));
-        }
-
-        message.append(sentence(wire, from, to));
-        var tier = Tier.of(only);
-
-        if (tier != null)
-            message.append(" ").append(upgrade(player, place.host, wire, tier));
-
-        if ((kind == Kind.FLUID || kind == Kind.CHEMICAL) && entry == null && filters(only))
-            message.append(" ").append(text("no_" + lower(kind) + "_inside", only.getHoverName()).withStyle(ChatFormatting.YELLOW));
-
-        if (loop)
-            message.append(" ").append(text("loop").withStyle(ChatFormatting.YELLOW));
-
-        // The engine takes from a storage network only what a list names.
-        if (wire.filter().isEmpty() && kind.filterable() && storage(mine.sends ? net : there, mine.sends ? myBox : target))
-            message.append(" ").append(text("needs_filter").withStyle(ChatFormatting.YELLOW));
-
-        level.playSound(null, pos, SoundEvents.TRIPWIRE_CLICK_ON, SoundSource.BLOCKS, 0.5F, 1.8F);
-        say(player, message);
-        return InteractionResult.CONSUME;
-    }
-
-    private static InteractionResult no(ServerPlayer player, Component why) {
-        say(player, bad(why));
-        return InteractionResult.FAIL;
-    }
-
-    /** Puts the level from the off hand on a wire, unless that would only waste it. Returns what to tell the player. */
-    private static Component upgrade(ServerPlayer player, WireNet host, Wire wire, Tier tier) {
-        if (host.tier().compareTo(tier) >= 0)
-            return text("tier.network", host.tier().title()).withStyle(ChatFormatting.YELLOW);
-
-        if (wire.tier().compareTo(tier) >= 0)
-            return text("tier.has", wire.tier().title()).withStyle(ChatFormatting.YELLOW);
-
-        var refused = WireManage.edit(player, host, WireEdit.upgrade(wire.id(), tier));
-        return refused != null ? bad(refused) : text("tier.now", tier.title()).withStyle(ChatFormatting.GREEN);
-    }
-
-    /** That pair is wired already: nothing is doubled, but an item in the off hand joins the filter, or an upgrade makes it faster. */
-    private static InteractionResult again(ServerPlayer player, WireNet host, Wire wire, ItemStack only, Component from, Component to) {
-        var tier = Tier.of(only);
-
-        if (tier != null) {
-            say(player, Component.empty().append(sentence(wire, from, to)).append(" ").append(upgrade(player, host, wire, tier)));
-            return InteractionResult.CONSUME;
-        }
-
-        var entry = entry(wire.kind(), only);
-        var add = entry != null && !wire.deny() && !wire.filter().contains(entry) && wire.filter().size() < Wire.MAX_FILTER;
-
-        if (add) {
-            var list = new ArrayList<>(wire.filter());
-            list.add(entry);
-            var refused = WireManage.edit(player, host, WireEdit.update(filtered(wire, list)));
-
-            if (refused != null)
-                return no(player, refused);
-
-            wire = host.graph.wires().get(wire.id());
-        }
-
-        say(player, text(add ? "filter_changed" : wire.enabled() ? "already" : "already_off", sentence(wire, from, to)));
-        return InteractionResult.CONSUME;
-    }
-
-    private static Wire filtered(Wire w, List<String> filter) {
-        return new Wire(w.id(), w.from(), w.to(), w.kind(), filter, false, w.keep(), w.priority(), w.split(), w.enabled(), w.fromSide(), w.toSide(), w.upgrade(), w.craft());
-    }
-
-    /** "Barrel sends items to Chest, only Iron Ingot". */
-    private static MutableComponent sentence(Wire wire, Component from, Component to) {
-        var what = text("word." + lower(wire.kind()));
-
-        if (wire.filter().isEmpty() || !wire.kind().filterable())
-            return text("links", from, what, to);
-
-        var names = Component.empty();
-
-        for (var entry : wire.filter().subList(0, Math.min(NAMES, wire.filter().size())))
-            names.append(names.getSiblings().isEmpty() ? "" : ", ").append(entryName(wire.kind(), entry));
-
-        if (wire.filter().size() > NAMES)
-            names.append(" ").append(text("more", wire.filter().size() - NAMES));
-
-        return text(wire.deny() ? "links.but" : "links.only", from, what, to, names);
-    }
-
-    /** Whether the off hand holds something meant as a filter; spare Wire Nodes and upgrades are not. */
-    private static boolean filters(ItemStack stack) {
-        return !stack.isEmpty() && !(stack.getItem() instanceof WireNodeItem) && !(stack.getItem() instanceof WireToolItem)
-                && Tier.of(stack) == null;
-    }
-
-    private static @Nullable String entry(Kind kind, ItemStack stack) {
-        if (!filters(stack) || !kind.filterable())
-            return null;
-
-        var type = Carrier.of(kind).named(stack);
-        return type == null ? null : Carrier.of(kind).id(type);
-    }
-
-    private static Component entryName(Kind kind, String entry) {
-        var type = entry.startsWith("#") ? null : Carrier.of(kind).byId(ResourceLocation.tryParse(entry));
-        return type == null ? Component.literal(entry) : Carrier.of(kind).name(type);
-    }
-
-    // ---- between two networks
-
-    /** Which of the two may use boxes of the other: there a wire between them can be. */
-    private static List<WireNet> hosts(MinecraftServer server, WireNet net, WireNet there) {
-        var hosts = new ArrayList<WireNet>();
-
-        if (WireAccess.link(server, net, there.id) == LinkState.OK)
-            hosts.add(net);
-
-        if (WireAccess.link(server, there, net.id) == LinkState.OK)
-            hosts.add(there);
-
-        return hosts;
-    }
-
-    /** The box that stands for one of another network, or null. */
-    private static @Nullable Box stands(WireNet host, WireNet other, Box box) {
-        return host.graph.boxes().values().stream()
-                .filter(b -> b.remote().filter(r -> r.network().equals(other.id) && r.boxes().contains(box.id())).isPresent()).findFirst().orElse(null);
-    }
-
-    private static @Nullable Place across(ServerPlayer player, WireNet net, Box myBox, WireNet there, Box target, boolean sends, List<Integer> added,
-            Component[] refused) {
-        var host = hosts(player.server, net, there).getFirst();
-        var other = host == net ? there : net;
-        var foreign = host == net ? target : myBox;
-        var shown = stands(host, other, foreign);
-
-        if (shown == null) {
-            refused[0] = WireManage.edit(player, host, WireEdit.addLinked(other.id, foreign.id()));
-            shown = stands(host, other, foreign);
-
-            if (shown == null)
-                return null;
-
-            added.add(shown.id());
-        }
-
-        int me = host == net ? myBox.id() : shown.id(), they = host == net ? shown.id() : target.id();
-        return new Place(host, sends ? me : they, sends ? they : me);
-    }
-
-    /** The wire that is there already in that direction. With Auto, one of another kind counts too: Auto never adds a second. */
-    private static @Nullable Map.Entry<WireNet, Wire> existing(MinecraftServer server, WireNet net, Box myBox, WireNet there, Box target, boolean sends, Kind kind,
-            boolean auto) {
-        Map.Entry<WireNet, Wire> found = null;
-
-        for (var host : there == net ? List.of(net) : hosts(server, net, there)) {
-            var me = host == net ? myBox : stands(host, net, myBox);
-            var they = host == there ? target : stands(host, there, target);
-
-            if (me == null || they == null)
-                continue;
-
-            for (var wire : host.graph.wires().values())
-                if (wire.from() == (sends ? me : they).id() && wire.to() == (sends ? they : me).id()) {
-                    if (wire.kind() == kind)
-                        return Map.entry(host, wire);
-
-                    if (auto && found == null)
-                        found = Map.entry(host, wire);
+            case WireWheel.Target.Block block -> {
+                var end = WireLinks.end(player, player.serverLevel(), block.at(), refused);
+
+                if (end == null) {
+                    say(player, bad(refused[0]));
+                    return false;
                 }
-        }
 
-        return found;
-    }
+                net = end.net() != null ? end.net() : net;
+                about = about(end);
+            }
+            case WireWheel.Target.Link link -> {
+                net = store.net(link.network());
+                var wire = wire(player, link);
 
-    private static @Nullable Wire find(WireGraph graph, int from, int to, Kind kind) {
-        return graph.wires().values().stream().filter(w -> w.from() == from && w.to() == to && w.kind() == kind).findFirst().orElse(null);
-    }
+                if (wire == null)
+                    return false;
 
-    /** Whether something can already travel from one box to the other over wires of that kind. */
-    private static boolean reaches(WireGraph graph, int from, int to, Kind kind) {
-        var seen = new HashSet<Integer>(Set.of(from));
-        var open = new ArrayDeque<Integer>(seen);
-
-        while (!open.isEmpty()) {
-            int box = open.poll();
-
-            if (box == to)
-                return true;
-
-            for (var wire : graph.wires().values())
-                if (wire.from() == box && wire.kind() == kind && wire.enabled() && seen.add(wire.to()))
-                    open.add(wire.to());
-        }
-
-        return false;
-    }
-
-    // ---- boxes
-
-    /** The nodes of a box, for one of another network those of the boxes it stands for: ask that network's graph for them. */
-    static List<UUID> nodes(WireNet of, Box box) {
-        if (box.remote().isEmpty())
-            return box.nodes();
-
-        return box.remote().get().boxes().stream().map(of.graph.boxes()::get).filter(java.util.Objects::nonNull).flatMap(b -> b.nodes().stream()).toList();
-    }
-
-    /** What the loaded blocks of a box can hold. */
-    private static Can can(MinecraftServer server, WireNet net, Box box) {
-        var can = new Can(EnumSet.noneOf(Kind.class), EnumSet.noneOf(Kind.class));
-
-        for (var id : box.nodes()) {
-            var node = net.graph.nodes().get(id);
-            var level = server.getLevel(ResourceKey.create(Registries.DIMENSION, node.dimension()));
-
-            if (can.main.size() < Kind.usable().size() && level != null && level.isLoaded(node.pos())) {
-                can.all.addAll(WireNodePlacement.kinds(level, node.pos()));
-                can.main.addAll(WireNodePlacement.purpose(level, node.pos()));
+                var me = MeLink.find(player);
+                stock = Tier.UPGRADES.stream().map(tier -> WireManage.stock(player, me, tier)).toList();
+                about = about(player, net, wire);
             }
         }
 
-        return can;
+        WireNetwork.send(player, new WireWheel.Menu(target, Optional.ofNullable(about), stock, net == null ? Tier.BASIC : net.tier(), Optional.ofNullable(WireUndo.next(player)),
+                Optional.ofNullable(MeLink.state(player))));
+        return true;
     }
 
-    private static boolean storage(WireNet net, Box box) {
-        return box.nodes().stream().map(net.graph.nodes()::get).anyMatch(NodeRef::storageNetwork);
+    /** The wire, if that player may change it. Else they are told. */
+    private static @Nullable Wire wire(ServerPlayer player, WireWheel.Target.Link link) {
+        var net = WireStore.get(player.server).net(link.network());
+        var wire = net == null ? null : net.graph.wires().get(link.wire());
+
+        // Before anything about it is told: not even that it exists.
+        if (net == null || !WireAccess.canEdit(net, player) || wire == null || !wire.kind().available()) {
+            say(player, bad(MeLink.text("wire_gone")));
+            return null;
+        }
+
+        return wire;
     }
 
-    private static Component blockName(ResourceLocation block) {
-        return BuiltInRegistries.BLOCK.getOptional(block).map(b -> (Component) b.getName()).orElseGet(() -> Component.literal(block.toString()));
+    private static WireWheel.About about(WireLinks.End end) {
+        if (end.node() == null)
+            return new WireWheel.About(end.name(), text("menu.no_node"), false, 0, 0, Optional.empty(), List.of(), List.of(), false, Tier.BASIC);
+
+        var wires = wires(end.net(), end.box());
+        var out = wires.stream().filter(w -> w.from() == end.box().id()).count();
+        var filtered = wires.stream().filter(w -> w.kind().filterable()).toList();
+        var kind = filtered.isEmpty() ? null : filtered.getFirst().kind();
+        var same = filtered.stream().filter(w -> w.kind() == kind).toList();
+        var filter = same.isEmpty() ? List.<String>of() : same.getFirst().filter().stream().filter(f -> same.stream().allMatch(w -> w.filter().contains(f))).toList();
+        var detail = wires.isEmpty() ? text("aimed.none") : out == 0 ? text("aimed.in", wires.size()) : out == wires.size() ? text("aimed.out", out) : text("aimed.both", out, wires.size() - out);
+        return new WireWheel.About(end.name(), text("menu.in", end.net().name(), detail), true, wires.size(), same.size(), Optional.ofNullable(kind), List.of(), filter,
+                !same.isEmpty() && same.stream().allMatch(Wire::deny), Tier.BASIC);
     }
 
-    /** What a node is called: the name of its box, or its block. A group says so, as what happens to one happens to all. */
-    private static Component title(WireNet net, UUID node) {
-        var box = net.graph.boxOf(node);
-        var name = box.name().isEmpty() ? blockName(net.graph.nodes().get(node).block()) : Component.literal(box.name());
-        return box.nodes().size() > 1 ? text("group", name, box.nodes().size()) : name;
+    private static WireWheel.About about(ServerPlayer player, WireNet net, Wire wire) {
+        var from = WireLinks.title(player.server, net, wire.from());
+        var to = WireLinks.title(player.server, net, wire.to());
+        var detail = Component.empty().append(WireLinks.word(wire.kind()));
+
+        if (!wire.filter().isEmpty() && wire.kind().filterable())
+            detail.append(" \u00b7 ").append(text(wire.deny() ? "menu.but" : "menu.only", WireLinks.names(wire.kind(), wire.filter())));
+
+        if (wire.kind().moves() && wire.tier().max(net.tier()) != Tier.BASIC)
+            detail.append(" \u00b7 ").append(text("menu.speed", wire.tier().max(net.tier()).title()));
+
+        if (!wire.enabled())
+            detail.append(" \u00b7 ").append(Component.translatable("foxstweaks.wires.gui.status.off"));
+
+        return new WireWheel.About(text("menu.link", from, to), detail, true, 1, wire.kind().filterable() ? 1 : 0, Optional.of(wire.kind()), kinds(player, net, wire), wire.filter(),
+                wire.deny(), wire.tier());
     }
 
-    static String lower(Kind kind) {
-        return kind.name().toLowerCase(Locale.ROOT);
+    /** What a link could carry. Everything while neither block can be asked. */
+    private static List<Kind> kinds(ServerPlayer player, WireNet net, Wire wire) {
+        var from = WireLinks.can(player.server, net, net.graph.boxes().get(wire.from()));
+        var to = WireLinks.can(player.server, net, net.graph.boxes().get(wire.to()));
+        return Kind.usable().stream().filter(k -> k == wire.kind() || (from.all().isEmpty() || from.carries(k)) && (to.all().isEmpty() || to.carries(k))).toList();
+    }
+
+    private static List<Wire> wires(WireNet net, Box box) {
+        return net.graph.wires().values().stream().filter(w -> w.kind().available() && (w.from() == box.id() || w.to() == box.id())).toList();
+    }
+
+    public static void handle(ServerPlayer player, WireWheel.Act act) {
+        if (!acts(player))
+            return;
+
+        switch (act.target()) {
+            case WireWheel.Target.Floor floor -> floor(player, act);
+            case WireWheel.Target.Block block -> block(player, block, act);
+            case WireWheel.Target.Link link -> {
+                var wire = wire(player, link);
+
+                if (wire != null)
+                    line(player, link, WireStore.get(player.server).net(link.network()), wire, act);
+            }
+        }
+    }
+
+    private static void floor(ServerPlayer player, WireWheel.Act act) {
+        switch (act.action()) {
+            case OPEN -> menu(player, act.target());
+            case UNDO -> {
+                say(player, WireUndo.undo(player));
+                player.serverLevel().playSound(null, player.blockPosition(), SoundEvents.TRIPWIRE_CLICK_OFF, SoundSource.BLOCKS, 0.5F, 1.2F);
+            }
+            case CHART -> WireNetwork.open(player, null);
+            case NETWORK -> {
+                var store = WireStore.get(player.server);
+                var net = store.nets().stream().filter(n -> n.id.toString().equals(act.text())).findFirst().orElse(null);
+
+                if (net == null || !WireAccess.canEdit(net, player)) {
+                    say(player, bad(Component.translatable("foxstweaks.wires.gone")));
+                    return;
+                }
+
+                store.use(player, net);
+                say(player, Component.translatable("foxstweaks.wires.carries", net.name()));
+            }
+            default -> {
+            }
+        }
+    }
+
+    private static void block(ServerPlayer player, WireWheel.Target.Block block, WireWheel.Act act) {
+        var spot = block.at();
+
+        switch (act.action()) {
+            case COLLECT, SEND -> start(player, spot, act.action() == WireWheel.Action.SEND);
+            case REMOVE, FILTER -> {
+                var end = clicked(player, tool(player), spot);
+
+                if (end == null)
+                    return;
+
+                if (act.action() == WireWheel.Action.REMOVE)
+                    remove(player, spot.pos(), spot.face());
+                else if (end.node() != null)
+                    filter(player, end.net(), wires(end.net(), end.box()), act);
+            }
+            default -> {
+            }
+        }
+    }
+
+    private static void line(ServerPlayer player, WireWheel.Target.Link link, WireNet net, Wire wire, WireWheel.Act act) {
+        var from = WireLinks.title(player.server, net, wire.from());
+        var to = WireLinks.title(player.server, net, wire.to());
+        var name = text("menu.link", from, to);
+        var step = new WireUndo.Step();
+
+        switch (act.action()) {
+            case OPEN -> menu(player, link);
+            case FILTER -> filter(player, net, List.of(wire), act);
+            case REMOVE -> {
+                step.add(new WireUndo.Unlinked(net.id, wire, WireUndo.End.of(net, wire.from()), WireUndo.End.of(net, wire.to())));
+                var refused = WireManage.edit(player, net, WireEdit.disconnect(wire.id()));
+
+                if (refused != null) {
+                    say(player, bad(refused));
+                    return;
+                }
+
+                WireUndo.remember(player, step, text("undo.unlinked", name));
+                player.serverLevel().playSound(null, player.blockPosition(), SoundEvents.TRIPWIRE_CLICK_OFF, SoundSource.BLOCKS, 0.5F, 1.2F);
+                say(player, text("unlinked", name));
+            }
+            case CARRIES -> {
+                var kind = Kind.usable().stream().filter(k -> k.name().equals(act.text())).findFirst().orElse(null);
+
+                if (kind == null || kind == wire.kind())
+                    return;
+
+                if (!kinds(player, net, wire).contains(kind)) {
+                    say(player, bad(text("nothing_shared", from, to)));
+                    return;
+                }
+
+                if (WireLinks.find(net.graph, wire.from(), wire.to(), kind) != null) {
+                    say(player, bad(Component.translatable("foxstweaks.wires.gui.note.kind_taken")));
+                    return;
+                }
+
+                var now = new Wire(wire.id(), wire.from(), wire.to(), kind, List.of(), false, 0, wire.priority(), wire.split(), wire.enabled(), wire.fromSide(), wire.toSide());
+
+                if (!change(player, net, wire, now, step))
+                    return;
+
+                // A signal has no speed: what was paid for it comes back.
+                if (!kind.moves() && wire.tier() != Tier.BASIC && WireManage.edit(player, net, WireEdit.upgrade(wire.id(), Tier.BASIC)) == null)
+                    step.add(new WireUndo.Upgraded(net.id, wire.id(), wire.tier(), Tier.BASIC));
+
+                WireUndo.remember(player, step, text("undo.kind", name));
+                say(player, WireLinks.sentence(net.graph.wires().get(wire.id()), from, to));
+            }
+            case FASTER -> {
+                var tier = Tier.byName(act.text());
+
+                if (tier == null || tier == wire.tier() || !wire.kind().moves())
+                    return;
+
+                // Only wasted: the network does that much for all of its wires.
+                if (tier != Tier.BASIC && net.tier().compareTo(tier) >= 0) {
+                    say(player, text("tier.network", net.tier().title()).withStyle(ChatFormatting.YELLOW));
+                    return;
+                }
+
+                var refused = WireManage.edit(player, net, WireEdit.upgrade(wire.id(), tier));
+
+                if (refused != null) {
+                    var waits = WireLinks.waits(refused);
+
+                    if (waits)
+                        step.add(new WireUndo.Ordered(net.id, WireOrders.Goal.upgrade(wire.id(), tier)));
+
+                    WireUndo.remember(player, step, text("undo.speed", name));
+                    say(player, waits ? refused : bad(refused));
+                    return;
+                }
+
+                step.add(new WireUndo.Upgraded(net.id, wire.id(), wire.tier(), tier));
+                WireUndo.remember(player, step, text("undo.speed", name));
+                player.serverLevel().playSound(null, player.blockPosition(), SoundEvents.TRIPWIRE_CLICK_ON, SoundSource.BLOCKS, 0.5F, 1.8F);
+                say(player, text("tier.now", tier.title()).withStyle(ChatFormatting.GREEN));
+            }
+            default -> {
+            }
+        }
+    }
+
+    /** Puts an entry into the lists of those wires, or takes it out when all of them have it. The menu stays open and shows it. */
+    private static void filter(ServerPlayer player, WireNet net, List<Wire> wires, WireWheel.Act act) {
+        var first = wires.stream().filter(w -> w.kind().filterable()).findFirst().orElse(null);
+
+        if (first == null)
+            return;
+
+        var same = wires.stream().filter(w -> w.kind() == first.kind()).toList();
+        var entry = act.text();
+        var there = same.stream().allMatch(w -> w.filter().contains(entry));
+        var id = ResourceLocation.tryParse(entry);
+
+        if (!entry.isEmpty() && !there && (id == null || Carrier.of(first.kind()).byId(id) == null))
+            return;
+
+        var step = new WireUndo.Step();
+
+        for (var wire : same) {
+            var list = new ArrayList<>(entry.isEmpty() ? List.<String>of() : wire.filter());
+
+            if (there)
+                list.remove(entry);
+            else if (!entry.isEmpty() && !list.contains(entry))
+                list.add(entry);
+
+            // An empty list lets everything through whichever way it is read.
+            var now = new Wire(wire.id(), wire.from(), wire.to(), wire.kind(), list, wire.deny() && !list.isEmpty(), wire.keep(), wire.priority(), wire.split(), wire.enabled(),
+                    wire.fromSide(), wire.toSide(), wire.upgrade(), wire.craft());
+
+            if (list.size() > Wire.MAX_FILTER || !now.equals(wire) && !change(player, net, wire, now, step))
+                break;
+        }
+
+        WireUndo.remember(player, step, text("undo.filter"));
+        menu(player, act.target());
+    }
+
+    private static boolean change(ServerPlayer player, WireNet net, Wire before, Wire now, WireUndo.Step step) {
+        var refused = WireManage.edit(player, net, WireEdit.update(now));
+
+        if (refused != null) {
+            say(player, bad(refused));
+            return false;
+        }
+
+        step.add(new WireUndo.Changed(net.id, before, net.graph.wires().get(before.id())));
+        return true;
     }
 
     private WireHand() {

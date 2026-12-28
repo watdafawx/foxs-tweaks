@@ -79,7 +79,7 @@ public interface Carrier {
 
     Map<Kind, Carrier> KNOWN = new EnumMap<>(Kind.class);
 
-    /** Only for a kind that is available. */
+    /** Only for a kind that is available and {@link Kind#moves() moves}. */
     static Carrier of(Kind kind) {
         // The client and an integrated server both ask.
         synchronized (KNOWN) {
@@ -89,6 +89,7 @@ public interface Carrier {
                 case ENERGY -> new Energy();
                 case CHEMICAL -> new Chemicals();
                 case SOURCE -> new Source();
+                case REDSTONE -> throw new IllegalArgumentException("a signal is not carried");
             });
         }
     }

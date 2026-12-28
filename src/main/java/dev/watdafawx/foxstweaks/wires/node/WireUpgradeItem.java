@@ -28,7 +28,7 @@ public class WireUpgradeItem extends Item {
         if (!ServerConfig.SPEC.isLoaded())
             return;
 
-        for (var kind : Kind.usable())
+        for (var kind : Kind.moving())
             tooltip.add(tier.rate(kind).copy().withStyle(ChatFormatting.DARK_AQUA));
 
         tooltip.add(Component.translatable("foxstweaks.wires.upgrade.tip.network", ServerConfig.WIRES_NETWORK_UPGRADE_COST.get()).withStyle(ChatFormatting.GRAY));

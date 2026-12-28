@@ -113,6 +113,20 @@ public final class MeLink {
         return InteractionResult.CONSUME;
     }
 
+    /** For the round menu: how the link of the player's tool is, and how to make one. Null without AE2. */
+    public static @Nullable Component state(ServerPlayer player) {
+        if (!AE2)
+            return null;
+
+        var link = link(player);
+
+        if (link == null)
+            return text("tip.none");
+
+        var why = at(player, link).why();
+        return why == null ? text("menu.works", link.pos().toShortString()) : why;
+    }
+
     /** The line of the tooltip about the link, or null without AE2. */
     public static @Nullable Component tip(ItemStack tool) {
         if (!AE2)

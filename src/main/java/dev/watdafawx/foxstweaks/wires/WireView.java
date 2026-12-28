@@ -9,6 +9,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import org.jetbrains.annotations.Nullable;
+
 import dev.watdafawx.foxstweaks.FoxsTweaks;
 import dev.watdafawx.foxstweaks.wires.node.WireNodes;
 import io.netty.buffer.ByteBuf;
@@ -43,6 +45,11 @@ public final class WireView {
                 ByteBufCodecs.VAR_INT, Point::box, Point::new);
     }
 
+    /** What a link is to carry; empty: what both ends support. */
+    static final StreamCodec<ByteBuf, Optional<Kind>> KIND = ByteBufCodecs.VAR_INT.map(
+            i -> i < 1 || i > Kind.values().length ? Optional.empty() : Optional.of(Kind.values()[i - 1]).filter(Kind::available),
+            kind -> kind.map(k -> k.ordinal() + 1).orElse(0));
+
     /** One wire. An end in another dimension, or one the player may not know, has no points. Not running: switched off or paused. The level is the one that counts. */
     public record Line(int id, int from, int to, Kind kind, boolean running, Tier tier) {
         static final StreamCodec<ByteBuf, Line> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Line::id, ByteBufCodecs.VAR_INT, Line::from,
@@ -51,10 +58,12 @@ public final class WireView {
                 ByteBufCodecs.idMapper(i -> Tier.values()[Math.floorMod(i, Tier.values().length)], Tier::ordinal), Line::tier, Line::new);
     }
 
-    public record Links(List<Point> points, List<Line> lines) implements CustomPacketPayload {
-        public static final Links NONE = new Links(List.of(), List.of());
+    /** @param network whose links these are */
+    public record Links(Optional<UUID> network, List<Point> points, List<Line> lines) implements CustomPacketPayload {
+        public static final Links NONE = new Links(Optional.empty(), List.of(), List.of());
         public static final Type<Links> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(FoxsTweaks.MODID, "wires_links"));
-        public static final StreamCodec<ByteBuf, Links> CODEC = StreamCodec.composite(Point.CODEC.apply(ByteBufCodecs.list()), Links::points,
+        public static final StreamCodec<ByteBuf, Links> CODEC = StreamCodec.composite(ByteBufCodecs.optional(UUIDUtil.STREAM_CODEC), Links::network,
+                Point.CODEC.apply(ByteBufCodecs.list()), Links::points,
                 Line.CODEC.apply(ByteBufCodecs.list()), Links::lines, Links::new);
 
         @Override
@@ -63,7 +72,7 @@ public final class WireView {
         }
     }
 
-    /** The node a player holds. {@code sends}: blocks clicked next receive from it, else they feed it. */
+    /** The node a player collects into or sends from. {@code sends}: blocks clicked next receive from it, else they feed it. */
     public record Held(UUID network, ResourceLocation dimension, BlockPos pos, Direction face, Component name, boolean sends) {
         static final StreamCodec<RegistryFriendlyByteBuf, Held> CODEC = StreamCodec.composite(UUIDUtil.STREAM_CODEC, Held::network,
                 ResourceLocation.STREAM_CODEC, Held::dimension, BlockPos.STREAM_CODEC, Held::pos, Direction.STREAM_CODEC, Held::face,
@@ -80,12 +89,10 @@ public final class WireView {
         }
     }
 
-    /** From the client: what the next links carry. Empty: what both ends support. */
+    /** From the client, while it collects or sends: what the next links carry. */
     public record Choose(Optional<Kind> kind) implements CustomPacketPayload {
         public static final Type<Choose> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(FoxsTweaks.MODID, "wires_choose"));
-        public static final StreamCodec<ByteBuf, Choose> CODEC = ByteBufCodecs.VAR_INT.map(
-                i -> new Choose(i < 1 || i > Kind.values().length ? Optional.empty() : Optional.of(Kind.values()[i - 1]).filter(Kind::available)),
-                c -> c.kind().map(k -> k.ordinal() + 1).orElse(0));
+        public static final StreamCodec<ByteBuf, Choose> CODEC = KIND.map(Choose::new, Choose::kind);
 
         @Override
         public Type<Choose> type() {
@@ -119,17 +126,16 @@ public final class WireView {
         for (var player : List.copyOf(event.getServer().getPlayerList().getPlayers()))
             if (holdsTool(player))
                 update(player);
+            else if (seen.containsKey(player.getUUID())) {
+                WireHand.stop(player.getUUID());
+                hand(player, seen.get(player.getUUID()), null);
+            }
     }
 
     private static void update(ServerPlayer player) {
         var last = seen.computeIfAbsent(player.getUUID(), id -> new Seen());
         var held = WireHand.held(player);
-        var hand = new Hand(Optional.ofNullable(held));
-
-        if (!hand.equals(last.hand)) {
-            last.hand = hand;
-            WireNetwork.send(player, hand);
-        }
+        hand(player, last, held);
 
         var store = WireStore.get(player.server);
         var net = held != null ? store.net(held.network()) : store.currentOf(player);
@@ -144,12 +150,23 @@ public final class WireView {
         WireNetwork.send(player, net == null ? Links.NONE : links(net, player, dimension, still));
     }
 
+    private static void hand(ServerPlayer player, Seen last, @Nullable Held held) {
+        var hand = new Hand(Optional.ofNullable(held));
+
+        if (hand.equals(last.hand))
+            return;
+
+        last.hand = hand;
+        WireNetwork.send(player, hand);
+    }
+
+    /** A signal wire runs while there is a signal. */
     private static Set<Integer> stopped(WireStore store, WireNet net) {
         var status = store.status(net.id);
         var still = new HashSet<Integer>();
 
         for (var wire : net.graph.wires().values())
-            if (!wire.enabled() || status.get(wire.id()) == Status.PAUSED)
+            if (!wire.enabled() || status.get(wire.id()) == Status.PAUSED || !wire.kind().moves() && status.get(wire.id()) != Status.MOVING)
                 still.add(wire.id());
 
         return still;
@@ -167,8 +184,8 @@ public final class WireView {
                 }
 
         var lines = net.graph.wires().values().stream().filter(w -> w.kind().available() && (here.contains(w.from()) || here.contains(w.to())))
-                .map(w -> new Line(w.id(), w.from(), w.to(), w.kind(), !still.contains(w.id()), w.tier().max(net.tier()))).toList();
-        return new Links(List.copyOf(points), lines);
+                .map(w -> new Line(w.id(), w.from(), w.to(), w.kind(), !still.contains(w.id()), w.kind().moves() ? w.tier().max(net.tier()) : Tier.BASIC)).toList();
+        return new Links(Optional.of(net.id), List.copyOf(points), lines);
     }
 
     /** The nodes of a box as far as that player may know them: those of another network only with access there. */
@@ -183,7 +200,7 @@ public final class WireView {
         }
 
         var there = from;
-        return WireHand.nodes(there, box).stream().map(there.graph.nodes()::get).filter(java.util.Objects::nonNull).toList();
+        return WireLinks.nodes(there, box).stream().map(there.graph.nodes()::get).filter(java.util.Objects::nonNull).toList();
     }
 
     private WireView() {

@@ -168,6 +168,9 @@ final class WireLook {
 
     /** The same in a word or two, for lines and lists. */
     static Component briefly(WireSnapshot data, Wire wire, Status status) {
+        if (!wire.kind().moves() && status == Status.NOTHING_TO_MOVE)
+            return text("status.no_signal");
+
         return status == Status.MISSING && data.missing().containsKey(wire.id()) ? text("status.missing_what", data.missing().get(wire.id())) : text("status." + lower(status));
     }
 
@@ -180,6 +183,9 @@ final class WireLook {
     /** What a wire is doing, for its panel; for a paused one why. */
     static Component now(WireSnapshot data, Wire wire, Status status) {
         var graph = data.graph();
+
+        if (!wire.kind().moves() && (status == Status.MOVING || status == Status.NOTHING_TO_MOVE))
+            return text(status == Status.MOVING ? "now.signal" : "now.no_signal");
 
         if (status == Status.MISSING && data.missing().containsKey(wire.id()))
             return text("now.missing_what", data.missing().get(wire.id()));
@@ -210,7 +216,7 @@ final class WireLook {
 
     /** The level a wire runs at: its own or that of its network, whichever is higher. */
     static Tier tier(WireSnapshot data, Wire wire) {
-        return wire.tier().max(data.info().tier());
+        return wire.kind().moves() ? wire.tier().max(data.info().tier()) : Tier.BASIC;
     }
 
     static int color(Tier tier) {

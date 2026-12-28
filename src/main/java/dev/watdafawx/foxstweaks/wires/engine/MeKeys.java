@@ -22,7 +22,7 @@ interface MeKeys {
         return switch (kind) {
             case ITEM -> new Items();
             case FLUID -> new Fluids();
-            case ENERGY -> null;
+            case ENERGY, REDSTONE -> null;
             case CHEMICAL -> ModList.get().isLoaded("appmek") ? new MeChemicals() : null;
             case SOURCE -> ModList.get().isLoaded("arseng") ? new MeSource() : null;
         };

@@ -796,6 +796,19 @@ public final class WiresScreen extends Screen implements KitScaled {
         kinds.setPosition(tight ? sideX : x, y);
         kindChoice = side(kinds, "carries");
 
+        // A signal is there or not: no speed, no amounts, no sharing out.
+        if (!wire.kind().moves()) {
+            y += ROW + 4;
+
+            for (var part : font.getSplitter().splitLines(WireLook.text("signal.about"), SIDE_W, net.minecraft.network.chat.Style.EMPTY)) {
+                labels.add(new Label(sideX, y, Component.literal(part.getString()), false));
+                y += 10;
+            }
+
+            switches(wire, y + 6);
+            return;
+        }
+
         if (!tight) {
             y += ROW;
             label(y, "level");
@@ -874,8 +887,10 @@ public final class WiresScreen extends Screen implements KitScaled {
         fromSide = sideChoice(x, y, (w - 14) / 2, wire.fromSide(), s -> setWire(v -> with(v, v.split(), v.enabled(), s, v.toSide())), "from_side");
         labels.add(new Label(x + (w - 14) / 2 + 4, y + 5, Component.literal("\u2192"), false));
         sideChoice(x + w - (w - 14) / 2, y, (w - 14) / 2, wire.toSide(), s -> setWire(v -> with(v, v.split(), v.enabled(), v.fromSide(), s)), "to_side");
-        y += ROW;
+        switches(wire, y + ROW);
+    }
 
+    private void switches(Wire wire, int y) {
         side(new KitSwitch(() -> theme, sideX, y + 2, WireLook.text("enabled"), wire.enabled(),
                 on -> setWire(v -> with(v, v.split(), on, v.fromSide(), v.toSide()))), "enabled");
         var text = WireLook.text("delete_wire");

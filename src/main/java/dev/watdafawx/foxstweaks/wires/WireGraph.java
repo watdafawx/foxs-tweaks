@@ -92,6 +92,12 @@ public final class WireGraph {
         return taken;
     }
 
+    /** A box was put back under a new number: whoever takes {@link #takeReplaced} follows it. */
+    void returned(int old, int now) {
+        if (!boxes.containsKey(old))
+            replaced.put(old, List.of(now));
+    }
+
     /** The upgrades of wires that are gone, since this was last asked. Whoever changed the graph must give them back. */
     public List<Upgrade> takeRefunds() {
         var taken = List.copyOf(refunds);

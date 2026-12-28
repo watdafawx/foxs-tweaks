@@ -24,6 +24,8 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import dev.watdafawx.foxstweaks.client.compat.IrisShadowPass;
 import dev.watdafawx.foxstweaks.wires.Kind;
 import dev.watdafawx.foxstweaks.wires.WireView;
+import dev.watdafawx.foxstweaks.wires.WireWheel;
+import dev.watdafawx.foxstweaks.wires.node.WireNodePlacement;
 import net.minecraft.Util;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
@@ -34,7 +36,9 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 
@@ -53,7 +57,7 @@ public final class WireLines {
     private static final double SPEED = 1.5, GAP = 1.6, NEXT = 0.17;
 
     /** A line in the world, cut into straight pieces. {@code at}: how far along each point is; {@code train}: dots that run together. */
-    private record Strand(int from, int to, Kind kind, boolean running, int train, Vec3[] points, double[] at, AABB box) {
+    private record Strand(int wire, int from, int to, Kind kind, boolean running, int train, Vec3[] points, double[] at, AABB box) {
         double length() {
             return at[at.length - 1];
         }
@@ -68,7 +72,12 @@ public final class WireLines {
         }
     }
 
+    /** How far a line can be clicked from. */
+    private static final double REACH = 16;
+
     private static WireView.Links links = WireView.Links.NONE;
+    /** The link under the crosshair, or null. Looked for every frame. */
+    private static @Nullable WireView.Line aimed;
     private static List<Strand> strands = List.of();
     private static Map<BlockPos, WireView.Point> points = Map.of();
     private static Set<Integer> senders = Set.of(), receivers = Set.of();
@@ -112,17 +121,22 @@ public final class WireLines {
             for (var a : from) {
                 var b = nearest(a, to);
                 reached.add(b.pos());
-                all.add(strand(a.pos(), a.face(), b.pos(), b.face(), line.kind(), line.running(), 1 + line.tier().ordinal(), line.from(), line.to()));
+                all.add(strand(a, b, line));
             }
 
             for (var b : to)
                 if (!reached.contains(b.pos())) {
                     var a = nearest(b, from);
-                    all.add(strand(a.pos(), a.face(), b.pos(), b.face(), line.kind(), line.running(), 1 + line.tier().ordinal(), line.from(), line.to()));
+                    all.add(strand(a, b, line));
                 }
         }
 
         strands = all;
+    }
+
+    private static Strand strand(WireView.Point from, WireView.Point to, WireView.Line line) {
+        return strand(anchor(from.pos(), from.face()), out(from.face()), anchor(to.pos(), to.face()), out(to.face()), line.kind(), line.running(), 1 + line.tier().ordinal(),
+                line.id(), line.from(), line.to());
     }
 
     private static List<WireView.Point> first(List<WireView.Point> all) {
@@ -135,6 +149,59 @@ public final class WireLines {
 
     static WireView.Links links() {
         return links;
+    }
+
+    static @Nullable WireView.Line aimedLine() {
+        return aimed;
+    }
+
+    static @Nullable WireWheel.Target.Link aimed() {
+        return aimed == null || links.network().isEmpty() ? null : new WireWheel.Target.Link(links.network().get(), aimed.id());
+    }
+
+    /**
+     * The link the crosshair is on. A little beside it counts too, more so far away. Not close to its ends: there the player means the
+     * block. And not behind anything.
+     */
+    private static @Nullable WireView.Line find(Minecraft mc, Vec3 eye, Vec3 look) {
+        Strand best = null;
+        var close = 1.0;
+        var spot = Vec3.ZERO;
+
+        for (var s : strands) {
+            if (s.box.distanceToSqr(eye) > REACH * REACH)
+                continue;
+
+            var length = s.length();
+            var ends = Math.min(0.45, length * 0.3);
+
+            for (var d = ends; d <= length - ends; d += 0.08) {
+                var at = s.along(d);
+                var far = at.subtract(eye).dot(look);
+
+                if (far < 0.3 || far > REACH)
+                    continue;
+
+                var beside = at.distanceTo(eye.add(look.scale(far))) / (0.06 + far * 0.014);
+
+                if (beside < close) {
+                    close = beside;
+                    best = s;
+                    spot = at;
+                }
+            }
+        }
+
+        if (best == null)
+            return null;
+
+        var hit = mc.level.clip(new ClipContext(eye, spot, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, mc.player));
+
+        if (hit.getType() == HitResult.Type.BLOCK && hit.getLocation().distanceToSqr(spot) > 0.04)
+            return null;
+
+        var wire = best.wire;
+        return links.lines().stream().filter(l -> l.id() == wire).findFirst().orElse(null);
     }
 
     /** The box of the node there, or null. */
@@ -158,16 +225,26 @@ public final class WireLines {
         return Vec3.atCenterOf(pos).add(Vec3.atLowerCornerOf(face.getNormal()).scale(0.52));
     }
 
-    private static Strand strand(BlockPos from, Direction fromFace, BlockPos to, Direction toFace, @Nullable Kind kind, boolean running, int train, int fromBox, int toBox) {
-        Vec3 a = anchor(from, fromFace), b = anchor(to, toFace), way = b.subtract(a);
+    private static Vec3 out(Direction face) {
+        return Vec3.atLowerCornerOf(face.getNormal());
+    }
+
+    /** One that is only planned. */
+    private static Strand preview(Vec3 a, Vec3 fromOut, Vec3 b, Vec3 toOut, @Nullable Kind kind) {
+        return strand(a, fromOut, b, toOut, kind, true, 1, 0, 0, 0);
+    }
+
+    /** @param fromOut the way it leaves its block, as {@code toOut} for the other end */
+    private static Strand strand(Vec3 a, Vec3 fromOut, Vec3 b, Vec3 toOut, @Nullable Kind kind, boolean running, int train, int wire, int fromBox, int toBox) {
+        var way = b.subtract(a);
         var length = way.length();
         var out = Mth.clamp(length * 0.3, 0.25, 1.6);
         // To the right of its own direction, so there and back are two lines; each kind a little further out.
         var side = way.cross(new Vec3(0, 1, 0));
         side = side.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : side.normalize();
         var shift = side.scale(0.14 + 0.13 * (kind == null ? 0 : kind.ordinal())).add(0, 0.15 + length * 0.05, 0);
-        var c = a.add(Vec3.atLowerCornerOf(fromFace.getNormal()).scale(out)).add(shift);
-        var d = b.add(Vec3.atLowerCornerOf(toFace.getNormal()).scale(out)).add(shift);
+        var c = a.add(fromOut.scale(out)).add(shift);
+        var d = b.add(toOut.scale(out)).add(shift);
         var pieces = Mth.clamp((int) (length * 2.5), 10, 28);
         var line = new Vec3[pieces + 1];
         var at = new double[pieces + 1];
@@ -180,7 +257,7 @@ public final class WireLines {
             box = box.minmax(new AABB(line[i], line[i]));
         }
 
-        return new Strand(fromBox, toBox, kind, running, train, line, at, box.inflate(0.3));
+        return new Strand(wire, fromBox, toBox, kind, running, train, line, at, box.inflate(0.3));
     }
 
     // ---- drawing
@@ -192,6 +269,7 @@ public final class WireLines {
         var mc = Minecraft.getInstance();
         drawn = 0;
         labels = List.of();
+        aimed = null;
 
         if (mc.level == null || mc.player == null || !WireView.holdsTool(mc.player))
             return;
@@ -201,29 +279,61 @@ public final class WireLines {
         var held = WireHandClient.held().filter(h -> h.dimension().equals(mc.level.dimension().location())).orElse(null);
         var hit = WireHandClient.aimed();
         var focus = new HashSet<Integer>();
+        var pull = WirePull.going();
+
+        if (pull == null && mc.screen == null)
+            aimed = find(mc, mc.player.getEyePosition(event.getPartialTick().getGameTimeDeltaPartialTick(false)), new Vec3(camera.getLookVector()));
+
+        var one = aimed;
 
         if (held != null && boxAt(held.pos()) != null)
             focus.add(boxAt(held.pos()));
 
-        if (hit != null && boxAt(hit.getBlockPos()) != null)
+        if (one == null && hit != null && boxAt(hit.getBlockPos()) != null)
             focus.add(boxAt(hit.getBlockPos()));
+
+        if (one != null)
+            focus.addAll(List.of(one.from(), one.to()));
+
+        if (pull != null)
+            pull.from().stream().map(spot -> boxAt(spot.pos())).filter(java.util.Objects::nonNull).forEach(focus::add);
 
         record Shown(Strand strand, boolean loud, double distance) {
         }
 
         var shown = strands.stream().filter(s -> event.getFrustum().isVisible(s.box))
-                .map(s -> new Shown(s, focus.contains(s.from) || focus.contains(s.to), Math.sqrt(s.box.distanceToSqr(eye)))).filter(s -> s.distance < GONE)
+                .map(s -> new Shown(s, one != null ? s.wire == one.id() : focus.contains(s.from) || focus.contains(s.to), Math.sqrt(s.box.distanceToSqr(eye)))).filter(s -> s.distance < GONE)
                 .sorted(Comparator.comparing((Shown s) -> !s.loud).thenComparingDouble(s -> s.distance)).limit(MOST).toList();
         drawn = shown.size();
-        Strand preview = null;
+        var previews = new ArrayList<Strand>();
+        var marked = new ArrayList<BlockPos>();
 
         // Not over a link that is there: its own colour says what it carries.
-        if (held != null && hit != null && !hit.getBlockPos().equals(held.pos()) && !linked(boxAt(held.pos()), boxAt(hit.getBlockPos()), held.sends())) {
+        if (held != null && pull == null && hit != null && (boxAt(hit.getBlockPos()) != null || WireNodePlacement.suits(mc.level, hit.getBlockPos())) && !hit.getBlockPos().equals(held.pos()) && !linked(boxAt(held.pos()), boxAt(hit.getBlockPos()), held.sends())) {
             var there = points.get(hit.getBlockPos());
             var face = there == null ? hit.getDirection() : there.face();
-            preview = held.sends() ? strand(held.pos(), held.face(), hit.getBlockPos(), face, WireHandClient.kind(), true, 1, 0, 0)
-                    : strand(hit.getBlockPos(), face, held.pos(), held.face(), WireHandClient.kind(), true, 1, 0, 0);
+            Vec3 a = anchor(held.pos(), held.face()), b = anchor(hit.getBlockPos(), face);
+            previews.add(held.sends() ? preview(a, out(held.face()), b, out(face), WireHandClient.kind()) : preview(b, out(face), a, out(held.face()), WireHandClient.kind()));
         }
+
+        if (pull != null) {
+            var to = pull.target();
+            // Loose, it hangs in front of the crosshair.
+            var end = to == null ? pull.tip() : anchor(to.getBlockPos(), to.getDirection());
+            var endOut = to == null ? Vec3.ZERO : out(to.getDirection());
+
+            for (var spot : pull.from()) {
+                var start = anchor(spot.pos(), spot.face());
+                marked.add(spot.pos());
+                previews.add(pull.flipped() ? preview(end, endOut, start, out(spot.face()), pull.carries()) : preview(start, out(spot.face()), end, endOut, pull.carries()));
+            }
+
+            if (to != null)
+                marked.add(to.getBlockPos());
+        }
+
+        if (held != null)
+            marked.add(held.pos());
 
         var pose = event.getPoseStack();
         var time = Util.getMillis() / 1000.0;
@@ -250,11 +360,11 @@ public final class WireLines {
                         s.loud ? 1.4F : 1, true, time);
             }
 
-            if (preview != null)
+            for (var preview : previews)
                 pen.strand(preview, preview.kind == null ? WireChart.PULL : WireChart.KIND[preview.kind.ordinal()], 0.95F, 1.3F, false, time);
 
-            if (held != null)
-                pen.frame(shape(mc, held.pos()), WireChart.PULL, 0.75F + 0.25F * Mth.sin((float) (time * 5)));
+            for (var pos : marked)
+                pen.frame(shape(mc, pos), WireChart.PULL, 0.75F + 0.25F * Mth.sin((float) (time * 5)));
 
             var mesh = pen.buffer.build();
 

@@ -19,7 +19,10 @@ import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 
-/** The wrench: places, links and removes nodes in the world, and opens the chart. What a click does is in {@link WireHand}. */
+/**
+ * The wrench. Its right button is watched by the client ({@code WireHandClient}): only a click arrives here, as soon as the button is let
+ * go. What that does is in {@link WireHand}.
+ */
 public class WireToolItem extends Item {
     public WireToolItem(Properties properties) {
         super(properties);
@@ -46,7 +49,7 @@ public class WireToolItem extends Item {
         if (!(player instanceof ServerPlayer serverPlayer))
             return InteractionResult.FAIL;
 
-        return WireHand.block(serverPlayer, context.getClickedPos(), context.getClickedFace(), context.getItemInHand(), context.getHand());
+        return WireHand.block(serverPlayer, context.getClickedPos(), context.getClickedFace(), context.getItemInHand());
     }
 
     /** Its left click takes nodes off. A second one, or a button held too long, must not take the chest with it. */
@@ -57,7 +60,7 @@ public class WireToolItem extends Item {
 
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
-        for (var line : List.of("add", "hold", "link", "kind", "filter", "upgrade", "remove", "chart"))
+        for (var line : List.of("pull", "many", "turn", "click", "remove"))
             tooltip.add(Component.translatable("foxstweaks.wires.tool.tip." + line).withStyle(ChatFormatting.GRAY));
 
         var link = MeLink.tip(stack);

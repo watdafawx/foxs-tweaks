@@ -93,7 +93,7 @@ final class Transit extends SavedData {
     }
 
     private static @Nullable Pending read(CompoundTag row, HolderLookup.Provider registries) {
-        var kind = Kind.usable().stream().filter(k -> k.name().equals(row.getString("kind"))).findFirst();
+        var kind = Kind.moving().stream().filter(k -> k.name().equals(row.getString("kind"))).findFirst();
         var node = NodeRef.CODEC.parse(NbtOps.INSTANCE, row.get("node")).result();
 
         if (kind.isEmpty() || node.isEmpty())

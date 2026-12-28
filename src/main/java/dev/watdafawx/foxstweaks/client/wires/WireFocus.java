@@ -292,7 +292,7 @@ final class WireFocus {
 
         // As many arrow heads as steps up, so it reads without knowing the colours.
         var tier = WireLook.tier(data, lane.wire);
-        var says = WireLook.speaks(status) ? (status == Status.NOTHING_TO_MOVE ? WireLook.text("lane.idle") : WireLook.briefly(data, lane.wire, status)).getString() : "";
+        var says = WireLook.speaks(status) ? (status == Status.NOTHING_TO_MOVE && lane.wire.kind().moves() ? WireLook.text("lane.idle") : WireLook.briefly(data, lane.wire, status)).getString() : "";
         var heads = tier == Tier.BASIC ? 0 : 10 + tier.ordinal() * 5;
 
         // Beside the status, or not at all: what is wrong matters more than how fast it would be.

@@ -150,7 +150,8 @@ public final class WireEngine {
 
             status.put(wire.id(), wire.enabled() ? Status.IDLE : Status.OFF);
 
-            if (!wire.enabled())
+            // A signal is not moved: WireSignals says how those are.
+            if (!wire.enabled() || !wire.kind().moves())
                 continue;
 
             var from = nodes(server, net, wire.from());
@@ -172,7 +173,7 @@ public final class WireEngine {
     }
 
     /** What a plan depends on outside its own graph: whether each link holds, and the other graph. */
-    private static List<Object> elsewhere(MinecraftServer server, WireNet net, List<Box.Remote> remotes) {
+    static List<Object> elsewhere(MinecraftServer server, WireNet net, List<Box.Remote> remotes) {
         if (remotes.isEmpty())
             return List.of();
 
@@ -190,7 +191,7 @@ public final class WireEngine {
     }
 
     /** The nodes behind a box, those of another network included. Null when that one may not be used now. */
-    private static List<NodeRef> nodes(MinecraftServer server, WireNet net, int id) {
+    static List<NodeRef> nodes(MinecraftServer server, WireNet net, int id) {
         var box = net.graph.boxes().get(id);
 
         if (box.remote().isEmpty())
