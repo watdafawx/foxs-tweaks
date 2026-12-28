@@ -1,140 +1,123 @@
-"""Draws the item icons of Wires and one enlarged preview of all of them:
+"""Turns the item drawings in tools/wires/svg into the animated 32x32 item textures of Wires, and a preview of them:
 
   uv run --with pillow python tools/wires/icons.py [preview.png]
 
-Every icon is drawn here, pixel by pixel: one letter is one colour of PALETTE, a dot is nothing. Light comes from the top left, outlines
-are dark blue, and cyan is what the current runs through.
+The drawings are flat polygons on a 32x32 grid, so they are drawn straight onto that grid (a pixel takes the colour at its centre): no
+downscaling, no soft edges. The animation is read from the drawing: class "rN" lights a part up for half a turn, each with its own
+delay; in the node, class "holo" bobs and "lit" glows.
 """
+import re
 import sys
+import xml.etree.ElementTree as ET
+from math import hypot
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image
 
-OUT = Path(__file__).parents[2] / "src/main/resources/assets/foxstweaks/textures/item"
-
-PALETTE = {
-    "k": "151b2b",  # outline
-    "d": "39445c", "s": "5f6f8c", "m": "8fa1bd", "l": "c3d1e4", "w": "f3f8ff",  # steel
-    "n": "0d5a72", "c": "17a8c9", "C": "4fe3f7", "W": "d3fcff",  # cyan
-    "r": "2c3247", "R": "434c68",  # the grip
-}
-
-# An open-ended wrench: jaw at the top right, a grip with a cyan inlay at the bottom left.
-TOOL = """
-.........kkk....
-........kwlk....
-.......kwlk.....
-.......klmk...kk
-.......klmmk.kwk
-.......kmlmmkllk
-.......kClmmmmsk
-......kCWCmmmsk.
-.....kRkCcsssk..
-....kRrkkckkk...
-...kRckRkk......
-..kRckrk........
-.kRckrk.........
-kRRkrk..........
-krrrk...........
-.kkk............
-"""
-
-# A socket on a small plate, with two wire stubs.
-NODE = """
-................
-.....kkkkkk.....
-...kkwlllmmkk...
-..kwllmmmmmssk..
-..klmkkkkkksdk..
-.kwlkncccccnksk.
-.klmknCCCCcnksk.
-.klmkcCWWCcnksk.
-.klmkcCWWCcnkdk.
-.klmkcCCCCcnkdk.
-.kmmkncccnnnkdk.
-..kmskkkkkkddk..
-..kmsssssddddk..
-...kkssddddkk...
-.....kkkkkk.....
-................
-"""
-
-# A plug-in module: a frame in the metal of its level, a ramp for the speed, contacts below.
-UPGRADE = """
-................
-...kkkkkkkkkk...
-..k5444444443k..
-..k4333333332k..
-..k43kkkkkk32k..
-..k43k....k32k..
-..k43k....k32k..
-..k43k....k32k..
-..k43k....k32k..
-..k43k....k32k..
-..k43kkkkkk32k..
-..k3222222221k..
-..k2111111111k..
-...kkCkCCkCkk...
-....kckcckck....
-.....k.kk.k.....
-"""
-
-# Dark to light.
-METALS = {
-    "iron": ("6c717c", "949aa6", "bcc2cc", "dfe3ea", "ffffff"),
-    "gold": ("96591a", "c98a20", "efba35", "ffdc63", "fff6bd"),
-    "diamond": ("117a7c", "21a9a6", "43d6cd", "8bf3e8", "e2fffb"),
-    "netherite": ("2b2529", "433a40", "5e5158", "85747d", "b39da8"),
-}
-
-# What the window of a module shows: a ramp of four steps, one more of them lit for every level.
-RAMP = ("...3", "..23", ".123", "0123", "0123")
+HERE = Path(__file__).parent
+OUT = HERE.parents[1] / "src/main/resources/assets/foxstweaks/textures/item"
+NAMES = ["wire_tool", "wire_node"] + [f"wire_upgrade_{t}" for t in ("iron", "gold", "diamond", "netherite")]
+FRAME_TICKS = 2
 
 
-def draw(rows, palette):
-    icon = Image.new("RGBA", (16, 16))
-    lines = rows.strip("\n").split("\n")
-    assert len(lines) == 16 and all(len(line) == 16 for line in lines), [len(line) for line in lines]
-    for y, line in enumerate(lines):
-        for x, letter in enumerate(line):
-            if letter != ".":
-                icon.putpixel((x, y), tuple(bytes.fromhex(palette[letter])) + (255,))
-    return icon
+def inside(x, y, points):
+    hit = False
+    for (ax, ay), (bx, by) in zip(points, points[1:] + points[:1]):
+        if (ay > y) != (by > y) and x < ax + (y - ay) / (by - ay) * (bx - ax):
+            hit = not hit
+    return hit
 
 
-def upgrade(level):
-    lines = UPGRADE.strip("\n").split("\n")
-    lit = list(METALS).index(level)
-    for y, row in enumerate(RAMP):
-        window = ""
-        for step in row:
-            top = step != "." and (y == 0 or step not in RAMP[y - 1])
-            window += "k" if step == "." else "n" if int(step) > lit else "W" if top else "C"
-        lines[5 + y] = lines[5 + y].replace("....", window)
-    return draw("\n".join(lines), PALETTE | {str(i + 1): c for i, c in enumerate(METALS[level])})
+def distance(x, y, points):
+    best = 99.0
+    for (ax, ay), (bx, by) in zip(points, points[1:] + points[:1]):
+        dx, dy = bx - ax, by - ay
+        t = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy or 1)))
+        best = min(best, hypot(x - ax - t * dx, y - ay - t * dy))
+    return best
+
+
+def rgb(colour):
+    return tuple(bytes.fromhex(colour[1:]))
+
+
+def paint(image, points, colour, alpha, stroke=None, width=0.0):
+    for py in range(32):
+        for px in range(32):
+            x, y = px + 0.501, py + 0.502
+            use = colour if inside(x, y, points) else None
+            if stroke and distance(x, y, points) <= width / 2:
+                use = stroke
+            if use is None:
+                continue
+            old = image.getpixel((px, py))
+            new = rgb(use)
+            mix = alpha if old[3] else 1.0
+            if old[3] == 0 and alpha < 0.5:
+                continue
+            image.putpixel((px, py), tuple(round(o + (n - o) * mix) for o, n in zip(old[:3], new)) + (255,))
+
+
+def pulse(phase):
+    """Up over the first quarter of a turn, down over the second, dark for the rest."""
+    return phase * 4 if phase < 0.25 else max(0.0, 2 - phase * 4)
+
+
+def frame(root, delays, turn, t):
+    image = Image.new("RGBA", (32, 32))
+
+    def walk(node, dx, dy, scale, alpha):
+        classes = node.get("class", "").split()
+        for name in classes:
+            if name in delays:
+                alpha *= pulse(((t + delays[name]) % turn) / turn)
+        if "holo" in classes and 0.25 <= t / turn < 0.75:
+            dy -= 1
+        if "lit" in classes:
+            alpha *= 1 - abs(2 * t / turn - 1)
+        move = node.get("transform", "")
+        if found := re.search(r"translate\(([-\d.]+)[ ,]+([-\d.]+)\)", move):
+            dx, dy = dx + float(found[1]) * scale, dy + float(found[2]) * scale
+        if found := re.search(r"scale\(([-\d.]+)\)", move):
+            scale *= float(found[1])
+        if node.tag.endswith("polygon") and alpha > 0.01:
+            points = [(dx + float(x) * scale, dy + float(y) * scale) for x, y in (p.split(",") for p in node.get("points").split())]
+            paint(image, points, node.get("fill"), alpha, node.get("stroke"), float(node.get("stroke-width", 0)) * scale)
+        for child in node:
+            walk(child, dx, dy, scale, alpha)
+
+    walk(root, 0.0, 0.0, 1.0, 1.0)
+    return image
+
+
+def render(name):
+    text = (HERE / "svg" / f"{name}.svg").read_text(encoding="utf-8")
+    turn = float(re.search(r"animation:\s*[\w-]+\s+([\d.]+)s", text)[1])
+    delays = {cls: float(seconds) for cls, seconds in re.findall(r"\.(r\d)\s*\{\s*animation-delay:\s*-([\d.]+)s", text)}
+    count = round(turn * 20 / FRAME_TICKS)
+    root = ET.fromstring(text)
+    return [frame(root, delays, turn, i * turn / count) for i in range(count)]
 
 
 def main():
-    icons = {"wire_tool": draw(TOOL, PALETTE), "wire_node": draw(NODE, PALETTE)}
-    icons |= {f"wire_upgrade_{level}": upgrade(level) for level in METALS}
-    for name, icon in icons.items():
-        icon.save(OUT / f"{name}.png")
+    all_frames = {name: render(name) for name in NAMES}
+    for name, frames in all_frames.items():
+        strip = Image.new("RGBA", (32, 32 * len(frames)))
+        for i, image in enumerate(frames):
+            strip.paste(image, (0, 32 * i))
+        strip.save(OUT / f"{name}.png")
+        (OUT / f"{name}.png.mcmeta").write_text('{"animation": {"frametime": %d}}\n' % FRAME_TICKS, encoding="utf-8")
 
     if len(sys.argv) < 2:
         return
 
-    # Large, and at the sizes an inventory shows them in.
-    size, gap = 16 * 12, 24
-    sheet = Image.new("RGB", (len(icons) * (size + gap) + gap, size + gap * 3 + 48), "#8b8b8b")
-    pen = ImageDraw.Draw(sheet)
-    for i, icon in enumerate(icons.values()):
-        x = gap + i * (size + gap)
-        pen.rectangle((x - 6, gap - 6, x + size + 5, gap + size + 5), fill="#6f6f6f" if i % 2 else "#373a45")
-        big = icon.resize((size, size), Image.NEAREST)
-        sheet.paste(big, (x, gap), big)
-        for at, scale in ((x, 3), (x + 64, 2), (x + 112, 1)):
-            small = icon.resize((16 * scale, 16 * scale), Image.NEAREST)
-            sheet.paste(small, (at, gap * 2 + size), small)
+    # Three moments of each, large and at inventory size, on slot grey.
+    sheet = Image.new("RGB", (6 * 280 + 20, 3 * 280 + 80), "#8b8b8b")
+    for column, frames in enumerate(all_frames.values()):
+        for row in range(3):
+            big = frames[row * len(frames) // 8].resize((256, 256), Image.NEAREST)
+            sheet.paste(big, (20 + column * 280, 20 + row * 280), big)
+        sheet.paste(frames[0], (20 + column * 280, 860), frames[0])
     sheet.save(sys.argv[1])
 
 

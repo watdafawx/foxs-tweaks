@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="Wire Tool">
+<title>Wire Tool</title>
+<style>
+.opus_s4_wire_tool .run { opacity: 0; animation: opus_s4_wire_tool-run 2.4s linear infinite; }
+@keyframes opus_s4_wire_tool-run { 0% { opacity: 0; } 25% { opacity: 1; } 50%, 100% { opacity: 0; } }
+.opus_s4_wire_tool .r1 { animation-delay: -2.40s; }
+.opus_s4_wire_tool .r2 { animation-delay: -1.80s; }
+.opus_s4_wire_tool .r3 { animation-delay: -1.20s; }
+@media (prefers-reduced-motion: reduce) { .opus_s4_wire_tool * { animation: none !important; } }
+</style>
+<g class="opus_s4_wire_tool">
+<polygon points="2,27 2,25 11.5,15.5 16.5,20.5 7,30 5,30" fill="#121826" stroke="#121826" stroke-width="2" stroke-linejoin="miter" stroke-miterlimit="3"/>
+<polygon points="2,27 2,25 11.5,15.5 14,18 3.5,28.5" fill="#4a566c"/>
+<polygon points="3.5,28.5 14,18 16.5,20.5 7,30 5,30" fill="#2c3548"/>
+<polygon points="5,22 6.5,20.5 11.5,25.5 10,27" fill="#35d6ff"/>
+<polygon points="14,12 20.5,5.5 26.5,11.5 20,18" fill="#121826"/>
+<polygon points="10,17 10,10 18,2 21,2 22.5,3.5 15,11 15,14 16.5,15.5 12.5,19.5" fill="#121826" stroke="#121826" stroke-width="2" stroke-linejoin="miter" stroke-miterlimit="3"/>
+<polygon points="15,22 22,22 30,14 30,11 28.5,9.5 21,17 18,17 16.5,15.5 12.5,19.5" fill="#121826" stroke="#121826" stroke-width="2" stroke-linejoin="miter" stroke-miterlimit="3"/>
+<polygon points="10,17 10,10 18,2 21,2 22.5,3.5 15,11 15,14 16.5,15.5 12.5,19.5" fill="#ffffff"/>
+<polygon points="15,22 22,22 30,14 30,11 28.5,9.5 21,17 18,17 16.5,15.5 12.5,19.5" fill="#cdd8e6"/>
+<polygon points="15,22 22,22 30,14 30,11 21,20 15,20" fill="#8c9bb0"/>
+<polygon points="15,11 16.5,9.5 22.5,15.5 21,17" fill="#1d7fa6"/>
+<polygon points="18,8 19.5,6.5 25.5,12.5 24,14" fill="#1d7fa6"/>
+<g class="run r1"><polygon points="5,22 6.5,20.5 11.5,25.5 10,27" fill="#ffffff"/></g>
+<g class="run r2"><polygon points="15,11 16.5,9.5 22.5,15.5 21,17" fill="#c9f7ff"/></g>
+<g class="run r3"><polygon points="18,8 19.5,6.5 25.5,12.5 24,14" fill="#c9f7ff"/></g>
+</g>
+</svg>
