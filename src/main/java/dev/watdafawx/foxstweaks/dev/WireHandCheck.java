@@ -9,6 +9,7 @@ import java.util.stream.IntStream;
 import dev.watdafawx.foxstweaks.wires.Kind;
 import dev.watdafawx.foxstweaks.wires.Tier;
 import dev.watdafawx.foxstweaks.wires.Wire;
+import dev.watdafawx.foxstweaks.wires.Status;
 import dev.watdafawx.foxstweaks.wires.WireEdit;
 import dev.watdafawx.foxstweaks.wires.WireHand;
 import dev.watdafawx.foxstweaks.wires.WireManage;
@@ -315,13 +316,14 @@ final class WireHandCheck {
         undoing();
         strangers();
         across();
+        telling();
         step(1, () -> {
             claimed = false;
             anna.leave();
             ben.leave();
             List.copyOf(store.nets()).forEach(store::delete);
 
-            for (var i = 0; i < 36; i++)
+            for (var i = 0; i < 42; i++)
                 block(i, Blocks.AIR);
         });
     }
@@ -852,13 +854,106 @@ final class WireHandCheck {
             check("its owner sees them at once", !mine.isEmpty() && mine.getLast().network().filter(net.id::equals).isPresent()
                     && mine.getLast().lines().stream().anyMatch(l -> l.from() == box(22) && l.to() == box(5) && l.running())
                     && mine.getLast().points().stream().anyMatch(p -> p.pos().equals(pos(5)) && p.box() == box(5)), mine.size());
-            check("the packet arrives as it was", !mine.isEmpty() && ScriptedPlayer.sent(WireView.Links.CODEC, mine.getLast()).equals(mine.getLast()), "");
+            check("the packet arrives as it was", !mine.isEmpty() && anna.arrives(WireView.Links.CODEC, mine.getLast()).equals(mine.getLast()), "");
             anna.player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
             store.apply(net, WireEdit.disconnect(wire(22, 5, Kind.ITEM).id()));
             anna.forget();
         });
         step(3, () -> anna.forget());
         step(1, () -> check("without the tool nothing is sent", anna.take(WireView.Links.class).isEmpty(), "sent"));
+    }
+
+    // ---- what the lines in the world are told
+
+    private final java.util.Map<Integer, WireView.Doing> told = new java.util.HashMap<>();
+
+    private List<WireView.States> told(ScriptedPlayer who) {
+        for (var links : who.take(WireView.Links.class)) {
+            told.clear();
+            links.lines().forEach(l -> told.put(l.id(), l.doing()));
+        }
+
+        var states = who.take(WireView.States.class);
+        states.forEach(s -> told.putAll(who.arrives(WireView.States.CODEC, s).wires()));
+        return states;
+    }
+
+    private WireView.Doing doing(int from, int to) {
+        return told.get(wire(from, to, Kind.ITEM).id());
+    }
+
+    private void telling() {
+        step(3, () -> {
+            equip(anna, 5);
+            chest(40, 0);
+            chest(41, 0);
+            told.clear();
+            pull(anna, 40, 41);
+        });
+        step(60, () -> {
+            told(anna);
+            check("a new link comes with what it is at", doing(40, 41) != null && doing(40, 41).cargo().isEmpty(), told);
+        });
+        step(30, () -> {
+            told(anna);
+            check("an empty source waits", doing(40, 41).status() == Status.NOTHING_TO_MOVE, told);
+            ((Container) level.getBlockEntity(pos(40))).setItem(0, new ItemStack(Items.OAK_LOG, 1));
+        });
+        // One log moves in a single tick; the engine looks at most every 40 ticks.
+        var saw = new boolean[1];
+
+        for (var i = 0; i < 40; i++)
+            step(1, () -> {
+                told(anna);
+                saw[0] |= doing(40, 41).status() == Status.MOVING;
+            });
+
+        step(1, () -> check("one log on its way is seen as moving, with its picture", saw[0] && logs(41) == 1 && doing(40, 41).cargo().equals("minecraft:oak_log"), told));
+        step(60, () -> {
+        });
+        step(1, () -> {
+            told(anna);
+            check("and is over soon after", doing(40, 41).status() == Status.NOTHING_TO_MOVE && doing(40, 41).cargo().equals("minecraft:oak_log"), told);
+            var from = (Container) level.getBlockEntity(pos(40));
+
+            for (var slot = 0; slot < 27; slot++)
+                from.setItem(slot, new ItemStack(slot % 2 == 0 ? Items.OAK_LOG : Items.STONE, 64));
+        });
+        step(60, () -> told(anna));
+        var sent = new int[1];
+        var cargos = new java.util.HashSet<String>();
+
+        // Each step is two ticks.
+        for (var i = 0; i < 60; i++)
+            step(1, () -> {
+                sent[0] += (int) told(anna).stream().filter(s -> s.wires().containsKey(wire(40, 41, Kind.ITEM).id())).count();
+                cargos.add(doing(40, 41).cargo());
+            });
+
+        step(1, () -> {
+            check("while it works it stays moving", doing(40, 41).status() == Status.MOVING, told);
+            check("few packets, however much moves", sent[0] <= 1 + 120 / 40, sent[0] + " " + cargos);
+            var to = (Container) level.getBlockEntity(pos(41));
+
+            for (var slot = 0; slot < 27; slot++)
+                to.setItem(slot, new ItemStack(Items.DIRT, 64));
+        });
+        step(90, () -> {
+        });
+        step(1, () -> {
+            told(anna);
+            check("a full target is told", doing(40, 41).status() == Status.FULL, told);
+            store.apply(net, WireEdit.update(wire(40, 41, Kind.ITEM).switchedOff()));
+        });
+        step(6, () -> {
+        });
+        step(1, () -> {
+            told(anna);
+            check("and one switched off", doing(40, 41).status() == Status.OFF, told);
+            store.apply(net, WireEdit.disconnect(wire(40, 41, Kind.ITEM).id()));
+            chest(40, 0);
+            chest(41, 0);
+        });
     }
 
     private void across() {

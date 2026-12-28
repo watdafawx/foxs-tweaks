@@ -362,7 +362,7 @@ public final class WireWorldShot {
 
         // ---- Undo, then the same in one jerk of the mouse
         click(8);
-        wheel("a click on the floor opens the menu of the network", WITH_AE2 ? new String[] { "Undo", "Network", "Chart", "ME link" } : new String[] { "Undo", "Network", "Chart" });
+        wheel("a click on the floor opens the menu of the network", WITH_AE2 ? new String[] { "Undo", "Network", "Chart", "Lines", "ME link" } : new String[] { "Undo", "Network", "Chart", "Lines" });
         hover("Undo");
         shot("w04-menu-floor");
         pick("Undo");
@@ -433,7 +433,8 @@ public final class WireWorldShot {
         press(1, false, 6);
         shift(false);
         ask("furnace and chest into the barrel", net -> linked(net, furnace(4), spare, Kind.ITEM) && linked(net, store, spare, Kind.ITEM));
-        look(6, 1, WireWorldShot::floor);
+        // Where no link hangs over it.
+        look(6, 1, () -> new Vec3(base.getX() + 0.5, base.getY(), base.getZ() - 1));
         click(8);
         pick("Undo");
 

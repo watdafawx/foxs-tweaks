@@ -401,6 +401,52 @@ public final class ClientConfig {
         BUILDER.pop();
     }
 
+    // ---- wires ----
+    public enum WireLineStyle implements net.neoforged.neoforge.common.TranslatableEnum {
+        GLOW,
+        CLASSIC;
+
+        @Override
+        public net.minecraft.network.chat.Component getTranslatedName() {
+            return net.minecraft.network.chat.Component.translatable("foxstweaks.wires.wheel.lines." + name().toLowerCase(java.util.Locale.ROOT));
+        }
+    }
+
+    static {
+        BUILDER.push("wires");
+    }
+
+    public static final ModConfigSpec.EnumValue<WireLineStyle> WIRE_LINE_STYLE = BUILDER
+            .comment(
+                    "How links look in the world while the Wire Tool is in hand. GLOW: beams of light, with signs for what is",
+                    "wrong. CLASSIC: plain lines with dots. The Wire Tool's menu (click right on the floor, Lines) sets this",
+                    "and the switches below.")
+            .defineEnum("wireLineStyle", WireLineStyle.GLOW);
+
+    public static final ModConfigSpec.BooleanValue WIRE_LINE_CARGO = BUILDER
+            .comment("The item or fluid that a link moves rides along its line.")
+            .define("wireLineCargo", true);
+
+    public static final ModConfigSpec.BooleanValue WIRE_LINE_MOTION = BUILDER
+            .comment("Each kind moves in its own way: power crackles, fluids slosh, items tick along.")
+            .define("wireLineMotion", false);
+
+    public static final ModConfigSpec.BooleanValue WIRE_LINE_SNAP = BUILDER
+            .comment("A new link shoots out of its first block and flashes as it reaches the other.")
+            .define("wireLineSnap", true);
+
+    public static final ModConfigSpec.BooleanValue WIRE_LINE_CHAIN = BUILDER
+            .comment("Aiming at a block lights everything that feeds it and that it feeds, however far, and dims the rest.")
+            .define("wireLineChain", true);
+
+    public static final ModConfigSpec.BooleanValue WIRE_LINE_PULSE = BUILDER
+            .comment("A block lights up whenever something arrives in it.")
+            .define("wireLinePulse", false);
+
+    static {
+        BUILDER.pop();
+    }
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 
     private ClientConfig() {

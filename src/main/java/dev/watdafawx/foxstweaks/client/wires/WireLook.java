@@ -21,9 +21,11 @@ import dev.watdafawx.foxstweaks.wires.Tier;
 import dev.watdafawx.foxstweaks.wires.Wire;
 import dev.watdafawx.foxstweaks.wires.WireGraph;
 import dev.watdafawx.foxstweaks.wires.WireSnapshot;
+import dev.watdafawx.foxstweaks.wires.WireView;
 import dev.watdafawx.foxstweaks.wires.carry.Carrier;
 import dev.watdafawx.foxstweaks.wires.me.MeLink;
 import io.github.watdafawx.foxui.GuiKitTheme;
+import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -201,6 +203,17 @@ final class WireLook {
         return text("now." + lower(status));
     }
 
+    /** The same for a line in the world, white when the player has to do something about it. Null while all is well. */
+    static @Nullable Component now(WireView.Line line) {
+        var status = line.doing().status();
+
+        if (!speaks(status) || !line.kind().moves() && status == Status.NOTHING_TO_MOVE)
+            return !line.kind().moves() && status == Status.NOTHING_TO_MOVE ? text("now.no_signal").withStyle(ChatFormatting.GRAY) : null;
+
+        var says = line.doing().why().map(why -> text("now.missing_what", why)).orElseGet(() -> text("now." + lower(status)));
+        return problem(status) ? Component.literal("! ").append(says).withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD) : says.withStyle(ChatFormatting.GRAY);
+    }
+
     // ---- networks
 
     /** The colour of a network, readable on that ground. */
@@ -262,7 +275,7 @@ final class WireLook {
     }
 
     /** The item, fluid or chemical an entry names, for a tag its members in turn. Null when there is no such thing. */
-    private static @Nullable Object entryType(Kind kind, String entry) {
+    static @Nullable Object entryType(Kind kind, String entry) {
         var tag = entry.startsWith("#");
         var id = ResourceLocation.tryParse(tag ? entry.substring(1) : entry);
 

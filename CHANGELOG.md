@@ -13,6 +13,12 @@
 - The filter is picked from your inventory and the upgrade from a list. Holding them in the off hand, Shift+right-click to hold a block and Shift+scroll are gone.
 - New kind of wire: redstone. It powers the target as strongly as the source is powered, also far away or in another dimension. The strongest
   of several wins, and one source can feed many. Pick it under Carries or by scrolling while you pull.
+- Links look different in the world: smooth beams that glow. Moving links light up, waiting ones are thin, switched-off ones dashed. A white !
+  sits at the end where something is wrong, a full target for example; aim at the link and the text says what. Each kind has its own shape.
+- Click right on the floor and choose Lines to change that. Glow or Classic, and one switch each for: the item or fluid riding along (Cargo), each
+  kind moving in its own way (Motion), new links shooting out (Snap), the whole chain lighting up when you aim at a block (Chain), and
+  blocks lighting up when something arrives (Pulse). The same settings are in the client config, section wires.
+- Hold Shift to click a block that a link hangs in front of.
 - New animated high-tech item art for the Wire Tool, the Wire Node and the four wire upgrades.
 - Update the server and all players together: the wires of older versions don't understand this one.
 

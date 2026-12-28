@@ -95,6 +95,18 @@ final class ScriptedPlayer {
         received.clear();
     }
 
+    /** The same for one with texts in it. */
+    <T extends CustomPacketPayload> T arrives(StreamCodec<net.minecraft.network.RegistryFriendlyByteBuf, T> codec, T payload) {
+        var buffer = new net.minecraft.network.RegistryFriendlyByteBuf(Unpooled.buffer(), player.registryAccess(), net.neoforged.neoforge.network.connection.ConnectionType.NEOFORGE);
+        codec.encode(buffer, payload);
+        var read = codec.decode(buffer);
+
+        if (buffer.isReadable())
+            throw new IllegalStateException("not all read of " + payload);
+
+        return read;
+    }
+
     /** As it arrives after the way through the network. */
     static <T extends CustomPacketPayload> T sent(StreamCodec<ByteBuf, T> codec, T payload) {
         var buffer = Unpooled.buffer();

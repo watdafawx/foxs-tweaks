@@ -14,6 +14,11 @@ final class ChemicalIcon {
         g.blit(x, y, 0, 16, 16, sprite, (tint >> 16 & 0xFF) / 255F, (tint >> 8 & 0xFF) / 255F, (tint & 0xFF) / 255F, 1);
     }
 
+    static WireCargo.Picture picture(Object type) {
+        var chemical = (Chemical) type;
+        return WireCargo.flat(WireCargo.sprite(chemical.getIcon()), chemical.getTint() | 0xFF000000);
+    }
+
     private ChemicalIcon() {
     }
 }

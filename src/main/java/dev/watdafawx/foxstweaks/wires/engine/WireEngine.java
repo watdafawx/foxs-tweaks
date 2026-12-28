@@ -10,6 +10,8 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Stream;
 
+import org.jetbrains.annotations.Nullable;
+
 import dev.watdafawx.foxstweaks.wires.Box;
 import dev.watdafawx.foxstweaks.wires.Kind;
 import dev.watdafawx.foxstweaks.wires.LinkState;
@@ -44,6 +46,21 @@ public final class WireEngine {
     private record Plan(WireGraph graph, int revision, Tier tier, List<Group> groups, List<Box.Remote> remotes, List<Object> elsewhere) {
     }
 
+    /** When a wire moved something last, and what: its {@link Status} only says how the last try went. For what players see in the world. */
+    public static final class Trace {
+        public int at = -1000;
+        /** An id. Empty for a kind that is only one thing. */
+        public String cargo = "";
+        Object type;
+    }
+
+    private static final Map<UUID, Map<Integer, Trace>> traces = new HashMap<>();
+
+    /** Null for a wire that never ran since the server started. */
+    public static @Nullable Trace trace(UUID network, int wire) {
+        return traces.getOrDefault(network, Map.of()).get(wire);
+    }
+
     private record Source(int box, Kind kind) {
     }
 
@@ -58,7 +75,10 @@ public final class WireEngine {
     public static void init() {
         NeoForge.EVENT_BUS.addListener(WireEngine::tick);
         NeoForge.EVENT_BUS.addListener((ServerStoppingEvent event) -> WireCrafts.get(event.getServer()).stop());
-        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> plans.clear());
+        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> {
+            plans.clear();
+            traces.clear();
+        });
         // The filters remember what a tag held.
         NeoForge.EVENT_BUS.addListener((TagsUpdatedEvent event) -> stale = true);
     }
@@ -80,6 +100,7 @@ public final class WireEngine {
         }
 
         plans.keySet().removeIf(id -> store.net(id) == null);
+        traces.keySet().retainAll(plans.keySet());
 
         for (var net : store.nets()) {
             var plan = plans.get(net.id);
@@ -140,6 +161,8 @@ public final class WireEngine {
         var graph = net.graph;
         var status = WireStore.get(server).status(net.id);
         var groups = new LinkedHashMap<Source, List<Route>>();
+        var moved = traces.computeIfAbsent(net.id, id -> new HashMap<>());
+        moved.keySet().retainAll(graph.wires().keySet());
         status.clear();
         WireStore.get(server).missing(net.id).clear();
 
@@ -161,7 +184,7 @@ public final class WireEngine {
                 status.put(wire.id(), Status.PAUSED);
             else
                 groups.computeIfAbsent(new Source(wire.from(), wire.kind()), k -> new ArrayList<>())
-                        .add(new Route(net.id, wire, wire.tier().max(net.tier()), from, to));
+                        .add(new Route(net.id, wire, wire.tier().max(net.tier()), from, to, moved.computeIfAbsent(wire.id(), id -> new Trace())));
         }
 
         groups.values().forEach(routes -> routes.sort(Comparator.comparingInt((Route r) -> r.wire.priority()).reversed()));

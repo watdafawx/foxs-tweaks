@@ -17,6 +17,7 @@ import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 
+import dev.watdafawx.foxstweaks.ClientConfig;
 import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import dev.watdafawx.foxstweaks.wires.Kind;
 import dev.watdafawx.foxstweaks.wires.Tier;
@@ -34,6 +35,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
@@ -48,7 +50,7 @@ public final class WireWheelScreen extends Screen {
     private static final int MOST = 8;
 
     private enum Page {
-        MAIN, FILTER, FASTER, CARRIES, NETWORK, ME
+        MAIN, FILTER, FASTER, CARRIES, NETWORK, LINES, ME
     }
 
     /**
@@ -98,6 +100,7 @@ public final class WireWheelScreen extends Screen {
             case FASTER -> faster();
             case CARRIES -> carries();
             case NETWORK -> networks();
+            case LINES -> lines();
             default -> List.of();
         };
 
@@ -137,7 +140,7 @@ public final class WireWheelScreen extends Screen {
             var all = new ArrayList<>(List.of(
                     new Choice(text("undo"), menu.undo().<Component>map(what -> text("undo.tip", what)).orElse(text("undo.none")), menu.undo().isEmpty() ? text("undo.none") : null,
                             ItemStack.EMPTY, "", 0, false, act(Action.UNDO, "")),
-                    plain("network", null, () -> open(Page.NETWORK)), plain("chart", null, act(Action.CHART, ""))));
+                    plain("network", null, () -> open(Page.NETWORK)), plain("chart", null, act(Action.CHART, "")), plain("lines", null, () -> open(Page.LINES))));
 
             if (menu.me().isPresent())
                 all.add(plain("me", null, () -> open(Page.ME)));
@@ -204,6 +207,35 @@ public final class WireWheelScreen extends Screen {
             }));
 
         return ring;
+    }
+
+    /** How links look on this side. Stays open: the world behind it shows each choice at once. */
+    private List<Choice> lines() {
+        var all = new ArrayList<Choice>();
+
+        for (var style : ClientConfig.WireLineStyle.values()) {
+            var set = ClientConfig.WIRE_LINE_STYLE.get() == style;
+            all.add(new Choice(style.getTranslatedName(), text("lines." + WireLook.lower(style) + ".tip"), set ? text("lines.set") : null, ItemStack.EMPTY, "", 0, set, () -> {
+                ClientConfig.WIRE_LINE_STYLE.set(style);
+                ClientConfig.WIRE_LINE_STYLE.save();
+                rebuildWidgets();
+            }));
+        }
+
+        toggle(all, "cargo", ClientConfig.WIRE_LINE_CARGO);
+        toggle(all, "motion", ClientConfig.WIRE_LINE_MOTION);
+        toggle(all, "snap", ClientConfig.WIRE_LINE_SNAP);
+        toggle(all, "chain", ClientConfig.WIRE_LINE_CHAIN);
+        toggle(all, "pulse", ClientConfig.WIRE_LINE_PULSE);
+        return all;
+    }
+
+    private void toggle(List<Choice> into, String key, ModConfigSpec.BooleanValue value) {
+        into.add(new Choice(text("lines." + key), text(value.get() ? "lines.on" : "lines.off", text("lines." + key + ".tip")), null, ItemStack.EMPTY, "", 0, value.get(), () -> {
+            value.set(!value.get());
+            value.save();
+            rebuildWidgets();
+        }));
     }
 
     // ---- the filter: the player's inventory, not a ring

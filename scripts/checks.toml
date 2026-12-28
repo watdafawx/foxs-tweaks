@@ -100,6 +100,9 @@ files = ["lnet/**", "client/lnet/**"]
 [wireWorldShot]
 # Wiring in the world: pulls and the round menu of the Wire Tool, the lines, the banner, redstone.
 files = ["client/wires/WireHandClient.java", "client/wires/WireLines.java", "client/wires/WirePull.java", "client/wires/WireWheelScreen.java", "client/wires/node/**", "wires/WireHand.java", "wires/WireWheel.java", "wires/WireView.java", "wires/node/WireToolItem.java", "wires/node/WireNodeEvents.java"]
+[wireLinesShot]
+# How links look: both styles, every state and extra, the Lines menu, frame times with 160 of them.
+files = ["client/wires/WireLines.java", "client/wires/WirePen.java", "client/wires/WireCurve.java", "client/wires/WireCargo.java", "client/wires/ChemicalIcon.java", "client/dev/WireLinesShot.java"]
 [wiresMeShot]
 # With AE2 and real clicks: the link, a node from the ME storage and a crafted one, a wire that keeps a chest stocked.
 files = ["wires/me/**", "client/wires/WiresScreen.java", "client/wires/WireLook.java", "dev/MeWorkshop.java"]

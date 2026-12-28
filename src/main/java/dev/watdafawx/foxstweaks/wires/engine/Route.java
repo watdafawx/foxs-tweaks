@@ -40,6 +40,7 @@ final class Route {
     private final Filter filter;
     private final List<Endpoint> sources, targets;
     private final UUID net;
+    private final WireEngine.Trace trace;
     /** What it keeps a stock of by id, for "craft when out". Tags only move: crafting every member of one is never what is meant. */
     private final Map<Object, String> stocks = new LinkedHashMap<>();
     /** Where the turns are, for round robin and what an even share leaves over. */
@@ -57,7 +58,8 @@ final class Route {
     private int limit, moved, start;
     private boolean unloaded, found, available, gave;
 
-    Route(UUID net, Wire wire, Tier tier, List<NodeRef> from, List<NodeRef> to) {
+    Route(UUID net, Wire wire, Tier tier, List<NodeRef> from, List<NodeRef> to, WireEngine.Trace trace) {
+        this.trace = trace;
         this.net = net;
         this.wire = wire;
         this.tier = tier;
@@ -339,6 +341,10 @@ final class Route {
             }
 
             moved += sent;
+
+            if (sent > 0)
+                left(type);
+
             amount -= taken;
 
             if (wire.keep() > 0 || wire.crafts())
@@ -368,6 +374,16 @@ final class Route {
             refused.computeIfAbsent(type, t -> new ArrayList<>()).add(what);
 
         return true;
+    }
+
+    private void left(Object type) {
+        trace.at = server.getTickCount();
+
+        // The fastest wires come here every tick, nearly always with the same.
+        if (trace.type != type && wire.kind().filterable()) {
+            trace.type = type;
+            trace.cargo = carrier.id(type);
+        }
     }
 
     private boolean wasRefused(Object type, Object what) {

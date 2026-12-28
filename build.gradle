@@ -770,6 +770,13 @@ neoForge {
             systemProperty 'foxstweaks.wireWorldShot', 'true'
         }
 
+        // Dev-only pictures and frame times of how links look in the world (client/dev/WireLinesShot), on rig. Same mods as above.
+        wireLinesShot {
+            client()
+            gameDirectory = file('run-wires-world')
+            systemProperty 'foxstweaks.wireLinesShot', 'true'
+        }
+
         // Dev-only check and screenshots of the Wire Tool with AE2 and of wires that craft (client/dev/WiresMeShot), on rig.
         // run-wires-me-world/mods: AE2, GuideME, Iris, Sodium. Writes foxstweaks-wires-me-world-check.txt.
         wiresMeShot {

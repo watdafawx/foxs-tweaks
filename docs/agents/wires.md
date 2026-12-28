@@ -75,7 +75,7 @@ installed mod's icons.
 `ClientConfig.WIRE_FRAMES`: always, while holding a wire item (default), never. Changed by the button beside the display menu and the
 key `wire_frames` (unbound). `NodeRef#hidden` hides one node's frame for everyone who holds no wire item. The rule is `WiresClient#showsFrame`.
 
-## Wiring in the world: the Wire Tool (`WireHand`, `WireLinks`, `WireWheel`, `WireUndo`, `WireView`; client: `WirePull`, `WireWheelScreen`, `WireHandClient`, `WireLines`)
+## Wiring in the world: the Wire Tool (`WireHand`, `WireLinks`, `WireWheel`, `WireUndo`, `WireView`; client: `WirePull`, `WireWheelScreen`, `WireHandClient`, `WireLines`, `WirePen`)
 **A node has no in/out mode. Direction belongs to the wire.** The labels IN / OUT on a node are only read from its wires.
 **Nothing stays switched on**, with one exception that shows a banner. Players found "held" states confusing; do not bring them back.
 
@@ -109,11 +109,23 @@ key `wire_frames` (unbound). `NodeRef#hidden` hides one node's frame for everyon
 - Between networks: the wire goes into the network that links the other one, the source's first; the box is added there when missing.
 - The line above the action bar (`WireHandClient#state`) is always there with the tool in hand and says what the buttons do now.
 - `WireView` sends links only to players with the tool in hand, only for the network they work with, only
-  points in their dimension, and those of a linked network only with access to it. Resent when `WireHub#stamp` changes.
-- `WireLines`: line per wire in the colour of the chart's `KIND`, dots run in flow direction, one more in a row for each level up; standing dots: switched off, paused, or no
-  signal. Nodes of a group get one line each to the nearest on the other side. Lines fade from 20 to 56 blocks, at most 160; with a node or
-  link aimed at, the others step back. Drawn twice: faintly through blocks, then depth tested. Not tied to the frames setting.
-  It also finds the link under the crosshair (`aimed`, up to 16 blocks, not through blocks).
+  points in their dimension, and those of a linked network only with access to it. Resent when `WireHub#stamp` changes. What a wire is at
+  (`Doing`: status, cargo, what it lacks) goes separately as `States`, only for wires where it changed. `MOVING` is held for 24 ticks after the last
+  thing moved (`WireEngine.Trace`: the engine's status only says how the last try went) and the cargo stays for 40, so slow or mixed wires neither
+  flicker nor send all the time.
+- `WireLines`: which links, how strong, the labels, the link under the crosshair (`aimed`, up to 16 blocks, not through blocks, not with Shift). Nodes
+  of a group get one line each to the nearest on the other side. Lines fade from 20 to 56 blocks, at most 160. With a node or link aimed at, the
+  others step back. Not tied to the frames setting.
+- `WireCurve`: the way of a link, once per change. The bezier handles lie exactly on the face normals and the lane to the side is `sin^2(pi t)`: anything
+  else in the handles bends the line right at the block. Cut until a piece turns less than 6 degrees.
+- `WirePen`: draws them in five batches (seen through blocks, dark edges, light, tokens, pictures). Two styles, `classic` and `glow`. **State never
+  uses the colour of a kind**: moving = bright, strands and comets; waiting = thin, hollow tokens; stuck = flickers, white `!` at the end with the problem, never
+  faded; crafting = turning ring; off, paused, not loaded = dashes. From 40 links on the healthy ones step back and lose the small things.
+- **Soft edges need a texture.** Complementary passes the vertex colour flat, so corners of different alpha show as saw teeth. Light is dimmed in its
+  colour, not its alpha.
+- `WireCargo`: an item as in the inventory, as flat faces of the block atlas, so shader packs don't light it and all of them are one draw. Items with a
+  renderer of their own (chests) show their particle texture.
+- Style and extras: `ClientConfig`, section wires; the page `LINES` of the menu writes them.
   The IN / OUT labels are projected onto the screen and drawn with the HUD (shader packs darken text drawn in the world); one that would cover a
   nearer one is left out.
 
@@ -185,9 +197,11 @@ second time, and a wire with nothing to do waits longer each time. `WireLevelsCh
 - `WireHandCheck` is a part of `runWiresCheck`: clicks through `ServerPlayerGameMode`, pulls and menu choices as packets, forged ones, claims, access, Undo with a
   count of all items, two networks. `WireSignalsCheck` is the last one: redstone strengths, loops, everything that can be taken away, chunks, a restart.
   It runs at 100 ticks a second and takes about a minute.
-- `runWireWorldShot` (on rig, `run-wires-world/`, Iris + Sodium; Mekanism, Ars Nouveau, geckolib and Curios for their kinds): a survival player with a real
+- `runWireWorldShot` (on rig, `run-wires-world/`, Iris + Sodium; AE2, GuideME, Mekanism, Applied Mekanistics, Ars Nouveau, Arseng, geckolib and Curios for their kinds): a survival player with a real
   mouse: held, moved, scrolled, let go. Five furnaces in one pull, one within a tick, each menu, Undo, Collect far away, a lever and a lamp, the items in
   hand. Leaves frames `clip1-*` (the pull) and `clip2-*` (the menu of a link): `tools/wires/clip.py` makes GIFs of them.
+- `runWireLinesShot` (on rig, same folder `run-wires-world/`): how links look. The links are made up (`WireLines#devShow`): every kind and state in both styles,
+  each extra alone, the Lines menu with real clicks, 160 links with frame times (`INFO` lines in the report), night. `clip3-*` Glow, `clip4-*` a new link.
 - `runWiresShot` (on rig, `run-wires-gui/`): the chart with real clicks, the settings, links, frames in the world. It also starts a
   second client (`WiresGuest`, folder `run-wires-gui/guest`) that joins as a real second player, is invited, wires, and is taken off.
 

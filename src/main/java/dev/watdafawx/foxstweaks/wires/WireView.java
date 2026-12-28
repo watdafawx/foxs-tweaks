@@ -6,12 +6,12 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 import org.jetbrains.annotations.Nullable;
 
 import dev.watdafawx.foxstweaks.FoxsTweaks;
+import dev.watdafawx.foxstweaks.wires.engine.WireEngine;
 import dev.watdafawx.foxstweaks.wires.node.WireNodes;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.core.BlockPos;
@@ -24,6 +24,7 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.common.NeoForge;
@@ -38,6 +39,8 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 public final class WireView {
     /** Often enough to feel immediate after a click. */
     private static final int EVERY = 2;
+    /** In ticks: how long a wire counts as moving after it did, and how long the picture of what it moves stays the same. */
+    private static final int HOLD = 24, CARGO = 40;
 
     /** One node: the side it was put on, and its box. */
     public record Point(BlockPos pos, Direction face, int box) {
@@ -50,19 +53,52 @@ public final class WireView {
             i -> i < 1 || i > Kind.values().length ? Optional.empty() : Optional.of(Kind.values()[i - 1]).filter(Kind::available),
             kind -> kind.map(k -> k.ordinal() + 1).orElse(0));
 
-    /** One wire. An end in another dimension, or one the player may not know, has no points. Not running: switched off or paused. The level is the one that counts. */
-    public record Line(int id, int from, int to, Kind kind, boolean running, Tier tier) {
-        static final StreamCodec<ByteBuf, Line> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Line::id, ByteBufCodecs.VAR_INT, Line::from,
+    /**
+     * What a wire is at now.
+     *
+     * @param status {@link Status#MOVING} stays for a second after the last thing moved, or a slow wire would flicker
+     * @param cargo  the last thing it moved, else what its filter names first: an id or a tag, empty for neither
+     * @param why    what it lacks for crafting
+     */
+    public record Doing(Status status, String cargo, Optional<Component> why) {
+        static final StreamCodec<RegistryFriendlyByteBuf, Doing> CODEC = StreamCodec.composite(
+                ByteBufCodecs.idMapper(i -> Status.values()[Math.floorMod(i, Status.values().length)], Status::ordinal), Doing::status,
+                ByteBufCodecs.STRING_UTF8, Doing::cargo, ByteBufCodecs.optional(ComponentSerialization.TRUSTED_STREAM_CODEC), Doing::why, Doing::new);
+    }
+
+    /** One wire. An end in another dimension, or one the player may not know, has no points. The level is the one that counts. */
+    public record Line(int id, int from, int to, Kind kind, Tier tier, Doing doing) {
+        static final StreamCodec<RegistryFriendlyByteBuf, Line> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Line::id, ByteBufCodecs.VAR_INT, Line::from,
                 ByteBufCodecs.VAR_INT, Line::to, ByteBufCodecs.idMapper(i -> Kind.values()[Math.floorMod(i, Kind.values().length)], Kind::ordinal), Line::kind,
-                ByteBufCodecs.BOOL, Line::running,
-                ByteBufCodecs.idMapper(i -> Tier.values()[Math.floorMod(i, Tier.values().length)], Tier::ordinal), Line::tier, Line::new);
+                ByteBufCodecs.idMapper(i -> Tier.values()[Math.floorMod(i, Tier.values().length)], Tier::ordinal), Line::tier, Doing.CODEC, Line::doing, Line::new);
+
+        /** Not switched off or paused; a redstone wire runs while there is a signal. */
+        public boolean running() {
+            return doing.status != Status.OFF && doing.status != Status.PAUSED && (kind.moves() || doing.status == Status.MOVING);
+        }
+
+        public Line with(Doing now) {
+            return new Line(id, from, to, kind, tier, now);
+        }
+    }
+
+    /** What some of the wires of that network are at now. The rest did not change. */
+    public record States(UUID network, Map<Integer, Doing> wires) implements CustomPacketPayload {
+        public static final Type<States> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(FoxsTweaks.MODID, "wires_states"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, States> CODEC = StreamCodec.composite(UUIDUtil.STREAM_CODEC, States::network,
+                ByteBufCodecs.map(HashMap::new, ByteBufCodecs.VAR_INT, Doing.CODEC), States::wires, States::new);
+
+        @Override
+        public Type<States> type() {
+            return TYPE;
+        }
     }
 
     /** @param network whose links these are */
     public record Links(Optional<UUID> network, List<Point> points, List<Line> lines) implements CustomPacketPayload {
         public static final Links NONE = new Links(Optional.empty(), List.of(), List.of());
         public static final Type<Links> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(FoxsTweaks.MODID, "wires_links"));
-        public static final StreamCodec<ByteBuf, Links> CODEC = StreamCodec.composite(ByteBufCodecs.optional(UUIDUtil.STREAM_CODEC), Links::network,
+        public static final StreamCodec<RegistryFriendlyByteBuf, Links> CODEC = StreamCodec.composite(ByteBufCodecs.optional(UUIDUtil.STREAM_CODEC), Links::network,
                 Point.CODEC.apply(ByteBufCodecs.list()), Links::points,
                 Line.CODEC.apply(ByteBufCodecs.list()), Links::lines, Links::new);
 
@@ -104,6 +140,9 @@ public final class WireView {
     private static final class Seen {
         Object stamp;
         Hand hand = new Hand(Optional.empty());
+        /** By wire: what the client believes, and since when it shows that cargo. */
+        final Map<Integer, Doing> doing = new HashMap<>();
+        final Map<Integer, Integer> since = new HashMap<>();
     }
 
     private static final Map<UUID, Seen> seen = new HashMap<>();
@@ -140,14 +179,59 @@ public final class WireView {
         var store = WireStore.get(player.server);
         var net = held != null ? store.net(held.network()) : store.currentOf(player);
         var dimension = player.level().dimension().location();
-        var still = net == null ? Set.<Integer>of() : stopped(store, net);
-        Object stamp = net == null ? List.of() : List.of(net.id, dimension, still, WireHub.stamp(net, player));
+        Object stamp = net == null ? List.of() : List.of(net.id, dimension, WireHub.stamp(net, player));
 
-        if (stamp.equals(last.stamp))
+        if (stamp.equals(last.stamp)) {
+            if (net != null)
+                states(player, last, store, net);
+
             return;
+        }
 
         last.stamp = stamp;
-        WireNetwork.send(player, net == null ? Links.NONE : links(net, player, dimension, still));
+        last.doing.clear();
+        last.since.clear();
+        WireNetwork.send(player, net == null ? Links.NONE : links(net, player, dimension, last));
+    }
+
+    /** Only what changed: in a big network something always does. */
+    private static void states(ServerPlayer player, Seen last, WireStore store, WireNet net) {
+        var changed = new HashMap<Integer, Doing>();
+
+        for (var before : last.doing.entrySet()) {
+            var wire = net.graph.wires().get(before.getKey());
+            var now = wire == null ? null : doing(player.server, store, net, wire, last);
+
+            if (now != null && !now.equals(before.getValue())) {
+                before.setValue(now);
+                changed.put(wire.id(), now);
+            }
+        }
+
+        if (!changed.isEmpty())
+            WireNetwork.send(player, new States(net.id, changed));
+    }
+
+    private static Doing doing(MinecraftServer server, WireStore store, WireNet net, Wire wire, Seen last) {
+        var now = server.getTickCount();
+        var status = wire.enabled() ? store.status(net.id).getOrDefault(wire.id(), Status.IDLE) : Status.OFF;
+        var trace = WireEngine.trace(net.id, wire.id());
+
+        if (trace != null && now - trace.at < HOLD && status != Status.OFF && status != Status.PAUSED)
+            status = Status.MOVING;
+
+        var before = last.doing.get(wire.id());
+        var cargo = trace != null && !trace.cargo.isEmpty() ? trace.cargo : wire.kind().filterable() && !wire.deny() && !wire.filter().isEmpty() ? wire.filter().getFirst() : "";
+
+        // A wire that empties a full chest moves something else every time.
+        if (before != null && !cargo.equals(before.cargo)) {
+            if (now - last.since.getOrDefault(wire.id(), now - CARGO) < CARGO)
+                cargo = before.cargo;
+            else
+                last.since.put(wire.id(), now);
+        }
+
+        return new Doing(status, cargo, status == Status.MISSING ? Optional.ofNullable(store.missing(net.id).get(wire.id())) : Optional.empty());
     }
 
     private static void hand(ServerPlayer player, Seen last, @Nullable Held held) {
@@ -160,19 +244,8 @@ public final class WireView {
         WireNetwork.send(player, hand);
     }
 
-    /** A signal wire runs while there is a signal. */
-    private static Set<Integer> stopped(WireStore store, WireNet net) {
-        var status = store.status(net.id);
-        var still = new HashSet<Integer>();
-
-        for (var wire : net.graph.wires().values())
-            if (!wire.enabled() || status.get(wire.id()) == Status.PAUSED || !wire.kind().moves() && status.get(wire.id()) != Status.MOVING)
-                still.add(wire.id());
-
-        return still;
-    }
-
-    private static Links links(WireNet net, ServerPlayer player, ResourceLocation dimension, Set<Integer> still) {
+    private static Links links(WireNet net, ServerPlayer player, ResourceLocation dimension, Seen last) {
+        var store = WireStore.get(player.server);
         var points = new ArrayList<Point>();
         var here = new HashSet<Integer>();
 
@@ -184,7 +257,8 @@ public final class WireView {
                 }
 
         var lines = net.graph.wires().values().stream().filter(w -> w.kind().available() && (here.contains(w.from()) || here.contains(w.to())))
-                .map(w -> new Line(w.id(), w.from(), w.to(), w.kind(), !still.contains(w.id()), w.kind().moves() ? w.tier().max(net.tier()) : Tier.BASIC)).toList();
+                .map(w -> new Line(w.id(), w.from(), w.to(), w.kind(), w.kind().moves() ? w.tier().max(net.tier()) : Tier.BASIC, doing(player.server, store, net, w, last))).toList();
+        lines.forEach(line -> last.doing.put(line.id(), line.doing()));
         return new Links(Optional.of(net.id), List.copyOf(points), lines);
     }
 

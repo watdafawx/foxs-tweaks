@@ -56,6 +56,7 @@ public final class WireHandClient {
             hand = value;
         };
         WireNetwork.onLinks = WireLines::receive;
+        WireNetwork.onStates = WireLines::receive;
         WireNetwork.onMenu = WireWheelScreen::receive;
         modBus.addListener((RegisterGuiLayersEvent event) -> event.registerAbove(VanillaGuiLayers.OVERLAY_MESSAGE,
                 ResourceLocation.fromNamespaceAndPath(FoxsTweaks.MODID, "wire_tool"), WireHandClient::draw));
@@ -206,8 +207,15 @@ public final class WireHandClient {
 
         var link = WireLines.aimedLine();
 
-        if (link != null)
-            return line.append(dot()).append(text("aimed.link", word(link.kind())).withStyle(ChatFormatting.WHITE)).append(dot()).append(text("hint.link").withStyle(ChatFormatting.GRAY));
+        if (link != null) {
+            line.append(dot()).append(text("aimed.link", word(link.kind())).withStyle(ChatFormatting.WHITE));
+            var says = WireLook.now(link);
+
+            if (says != null)
+                line.append(dot()).append(says);
+
+            return line.append(dot()).append(text("hint.link").withStyle(ChatFormatting.GRAY));
+        }
 
         var hit = aimed();
         var box = hit == null ? null : WireLines.boxAt(hit.getBlockPos());

@@ -12,15 +12,7 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
 
-import com.mojang.blaze3d.platform.GlStateManager.DestFactor;
-import com.mojang.blaze3d.platform.GlStateManager.SourceFactor;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.BufferUploader;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.Tesselator;
-import com.mojang.blaze3d.vertex.VertexFormat;
-
+import dev.watdafawx.foxstweaks.ClientConfig;
 import dev.watdafawx.foxstweaks.client.compat.IrisShadowPass;
 import dev.watdafawx.foxstweaks.wires.Kind;
 import dev.watdafawx.foxstweaks.wires.WireView;
@@ -30,11 +22,9 @@ import net.minecraft.Util;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
@@ -44,57 +34,78 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 
 /**
  * The links of the network in the world while the Wire Tool is in hand: curved lines from the clicked side of one block to that of the
- * other, in the colour of their kind, with dots that run the way things go. Same stage and Iris shadow guard as {@link WireHighlight}.
+ * other, in the colour of their kind, moving the way things go. Same stage and Iris shadow guard as {@link WireHighlight}. {@link WirePen}
+ * draws them, in one of two styles; the player chooses that and the extras in the menu of the Wire Tool.
  *
  * <p>To stay readable: lines fade out with distance, at most {@link #MOST} are drawn, and as soon as a node is held or pointed at, its
  * links stand out and the others step back. Groups get one line per node, to the nearest one on the other side, not all pairs.
  */
 public final class WireLines {
-    private static final double FULL = 20, GONE = 56, LABELS = 20;
-    private static final int MOST = 160, MOST_LABELS = 40, PAIRED = 128;
-    private static final float QUIET = 0.16F, HIDDEN = 0.22F;
-    /** Blocks per second, between two trains of dots, and between the dots of one. */
-    private static final double SPEED = 1.5, GAP = 1.6, NEXT = 0.17;
+    private static final double LABELS = 20, RICH = 24;
+    /** From {@code MANY} on, what works steps back so that what does not is found, and only what is close gets the small things. */
+    private static final int MOST = 160, MANY = 40, MOST_LABELS = 40, PAIRED = 128;
+    private static final float QUIET = 0.16F, MASS = 0.35F;
 
-    /** A line in the world, cut into straight pieces. {@code at}: how far along each point is; {@code train}: dots that run together. */
-    private record Strand(int wire, int from, int to, Kind kind, boolean running, int train, Vec3[] points, double[] at, AABB box) {
-        double length() {
-            return at[at.length - 1];
-        }
-
-        Vec3 along(double distance) {
-            var i = 1;
-
-            while (i < at.length - 1 && at[i] < distance)
-                i++;
-
-            return points[i - 1].lerp(points[i], Mth.clamp((distance - at[i - 1]) / Math.max(1e-6, at[i] - at[i - 1]), 0, 1));
-        }
+    /** A line in the world. {@code to} is the block that receives. */
+    private record Strand(int wire, int from, int to, BlockPos target, WireCurve curve) {
     }
 
     /** How far a line can be clicked from. */
     private static final double REACH = 16;
 
     private static WireView.Links links = WireView.Links.NONE;
+    private static Map<Integer, WireView.Line> lines = Map.of();
+    /** When new links were made, by the clock of {@link Util#getMillis}. Those that were there when the network was first shown are not new. */
+    private static final Map<Integer, Long> born = new HashMap<>();
+    private static boolean shownBefore;
+    private static @Nullable net.minecraft.resources.ResourceLocation shownIn;
     /** The link under the crosshair, or null. Looked for every frame. */
     private static @Nullable WireView.Line aimed;
     private static List<Strand> strands = List.of();
     private static Map<BlockPos, WireView.Point> points = Map.of();
     private static Set<Integer> senders = Set.of(), receivers = Set.of();
     private static int drawn;
+    /** For the check: what drawing cost so far on this side, and how often. */
+    private static long nanos, times;
     /** What nodes do, with the place on the screen: drawn with the HUD, since shaders darken text in the world. */
     private static List<Label> labels = List.of();
 
-    private record Label(Component text, int color, float x, float y, float size, float alpha) {
+    private record Label(Component text, int width, int color, float x, float y, float size, float alpha) {
         /** Whether it would cover part of the other one. */
-        boolean meets(Label other, Minecraft mc) {
-            return Math.abs(x - other.x) < (mc.font.width(text) * size + mc.font.width(other.text) * other.size) / 2 + 6
+        boolean meets(Label other) {
+            return Math.abs(x - other.x) < (width * size + other.width * other.size) / 2 + 6
                     && Math.abs(y - other.y) < (size + other.size) * 5.5F + 1;
         }
     }
 
+    /** For pictures: shows these, whatever the server says from now on. */
+    public static void devShow(WireView.Links value) {
+        devOwn = false;
+        receive(value);
+        devOwn = true;
+    }
+
+    private static boolean devOwn;
+
     static void receive(WireView.Links value) {
+        if (devOwn)
+            return;
+
+        var level = Minecraft.getInstance().level;
+        var here = level == null ? null : level.dimension().location();
+        // A first network comes with its first links.
+        var goesOn = shownBefore && java.util.Objects.equals(shownIn, here) && (links.network().isEmpty() || links.network().equals(value.network()));
+        born.keySet().removeIf(id -> value.lines().stream().noneMatch(l -> l.id() == id));
+
+        for (var line : value.lines())
+            if (goesOn && !lines.containsKey(line.id()))
+                born.put(line.id(), Util.getMillis());
+
+        shownBefore = here != null;
+        shownIn = here;
         links = value;
+        lines = new HashMap<>();
+        value.lines().forEach(line -> lines.put(line.id(), line));
         points = new HashMap<>();
         senders = new HashSet<>();
         receivers = new HashSet<>();
@@ -134,9 +145,21 @@ public final class WireLines {
         strands = all;
     }
 
+    static void receive(WireView.States value) {
+        if (devOwn || !links.network().equals(java.util.Optional.of(value.network())))
+            return;
+
+        value.wires().forEach((id, now) -> lines.computeIfPresent(id, (i, line) -> line.with(now)));
+        links = new WireView.Links(links.network(), links.points(), links.lines().stream().map(l -> lines.get(l.id())).toList());
+    }
+
     private static Strand strand(WireView.Point from, WireView.Point to, WireView.Line line) {
-        return strand(anchor(from.pos(), from.face()), out(from.face()), anchor(to.pos(), to.face()), out(to.face()), line.kind(), line.running(), 1 + line.tier().ordinal(),
-                line.id(), line.from(), line.to());
+        return new Strand(line.id(), line.from(), line.to(), to.pos(), curve(anchor(from.pos(), from.face()), out(from.face()), anchor(to.pos(), to.face()), out(to.face()), line.kind()));
+    }
+
+    /** There and back are two lines, and each kind goes a little further out. */
+    private static WireCurve curve(Vec3 a, Vec3 fromOut, Vec3 b, Vec3 toOut, @Nullable Kind kind) {
+        return WireCurve.of(a, fromOut, b, toOut, 0.14 + 0.13 * (kind == null ? 0 : kind.ordinal()));
     }
 
     private static List<WireView.Point> first(List<WireView.Point> all) {
@@ -165,29 +188,35 @@ public final class WireLines {
      */
     private static @Nullable WireView.Line find(Minecraft mc, Vec3 eye, Vec3 look) {
         Strand best = null;
-        var close = 1.0;
-        var spot = Vec3.ZERO;
+        double close = 1, spotAt = 0;
 
         for (var s : strands) {
-            if (s.box.distanceToSqr(eye) > REACH * REACH)
+            var c = s.curve;
+
+            if (c.box.distanceToSqr(eye) > REACH * REACH)
                 continue;
 
-            var length = s.length();
+            var length = c.length();
             var ends = Math.min(0.45, length * 0.3);
+            var i = 0;
 
             for (var d = ends; d <= length - ends; d += 0.08) {
-                var at = s.along(d);
-                var far = at.subtract(eye).dot(look);
+                while (i < c.at.length - 2 && c.at[i + 1] < d)
+                    i++;
+
+                var t = (d - c.at[i]) / Math.max(1e-6, c.at[i + 1] - c.at[i]);
+                double x = Mth.lerp(t, c.x[i], c.x[i + 1]) - eye.x, y = Mth.lerp(t, c.y[i], c.y[i + 1]) - eye.y, z = Mth.lerp(t, c.z[i], c.z[i + 1]) - eye.z;
+                var far = x * look.x + y * look.y + z * look.z;
 
                 if (far < 0.3 || far > REACH)
                     continue;
 
-                var beside = at.distanceTo(eye.add(look.scale(far))) / (0.06 + far * 0.014);
+                var beside = Math.sqrt(Math.max(0, x * x + y * y + z * z - far * far)) / (0.06 + far * 0.014);
 
                 if (beside < close) {
                     close = beside;
                     best = s;
-                    spot = at;
+                    spotAt = d;
                 }
             }
         }
@@ -195,13 +224,13 @@ public final class WireLines {
         if (best == null)
             return null;
 
+        var spot = best.curve.along(spotAt);
         var hit = mc.level.clip(new ClipContext(eye, spot, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, mc.player));
 
         if (hit.getType() == HitResult.Type.BLOCK && hit.getLocation().distanceToSqr(spot) > 0.04)
             return null;
 
-        var wire = best.wire;
-        return links.lines().stream().filter(l -> l.id() == wire).findFirst().orElse(null);
+        return lines.get(best.wire);
     }
 
     /** The box of the node there, or null. */
@@ -217,7 +246,7 @@ public final class WireLines {
 
     /** The middle of a link, where the crosshair can point at it. Null when none is drawn. */
     public static @Nullable Vec3 devMiddle(int wire) {
-        return strands.stream().filter(s -> s.wire == wire).findFirst().map(s -> s.along(s.length() / 2)).orElse(null);
+        return strands.stream().filter(s -> s.wire == wire).findFirst().map(s -> s.curve.along(s.curve.length() / 2)).orElse(null);
     }
 
     public static @Nullable Integer devAimed() {
@@ -226,6 +255,13 @@ public final class WireLines {
 
     public static WireView.Links devLinks() {
         return links;
+    }
+
+    /** Milliseconds per frame this took on the processor since the last call. */
+    public static double devCost() {
+        var cost = times == 0 ? 0 : nanos / 1e6 / times;
+        nanos = times = 0;
+        return cost;
     }
 
     // ---- shape
@@ -238,38 +274,45 @@ public final class WireLines {
         return Vec3.atLowerCornerOf(face.getNormal());
     }
 
-    /** One that is only planned. */
-    private static Strand preview(Vec3 a, Vec3 fromOut, Vec3 b, Vec3 toOut, @Nullable Kind kind) {
-        return strand(a, fromOut, b, toOut, kind, true, 1, 0, 0, 0);
+    // ---- drawing
+
+    private static WirePen.Mood mood(WireView.Line line) {
+        return switch (line.doing().status()) {
+            case MOVING -> WirePen.Mood.MOVING;
+            case CRAFTING, CPU_BUSY -> WirePen.Mood.CRAFTING;
+            case FULL -> WirePen.Mood.FULL;
+            case NO_PATTERN, MISSING, NO_CPU, CANCELLED -> WirePen.Mood.NO_CRAFT;
+            case OFF, PAUSED, UNLOADED -> WirePen.Mood.OFF;
+            case IDLE, NOTHING_TO_MOVE, STOCKED -> WirePen.Mood.WAITING;
+        };
     }
 
-    /** @param fromOut the way it leaves its block, as {@code toOut} for the other end */
-    private static Strand strand(Vec3 a, Vec3 fromOut, Vec3 b, Vec3 toOut, @Nullable Kind kind, boolean running, int train, int wire, int fromBox, int toBox) {
-        var way = b.subtract(a);
-        var length = way.length();
-        var out = Mth.clamp(length * 0.3, 0.25, 1.6);
-        // To the right of its own direction, so there and back are two lines; each kind a little further out.
-        var side = way.cross(new Vec3(0, 1, 0));
-        side = side.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : side.normalize();
-        var shift = side.scale(0.14 + 0.13 * (kind == null ? 0 : kind.ordinal())).add(0, 0.15 + length * 0.05, 0);
-        var c = a.add(fromOut.scale(out)).add(shift);
-        var d = b.add(toOut.scale(out)).add(shift);
-        var pieces = Mth.clamp((int) (length * 2.5), 10, 28);
-        var line = new Vec3[pieces + 1];
-        var at = new double[pieces + 1];
-        var box = new AABB(a, b);
+    /** Everything that gets to that box and everything that comes from there, over as many links as it takes. */
+    private static Set<Integer> chain(int box) {
+        var found = new HashSet<Integer>();
 
-        for (var i = 0; i <= pieces; i++) {
-            double t = i / (double) pieces, u = 1 - t;
-            line[i] = a.scale(u * u * u).add(c.scale(3 * u * u * t)).add(d.scale(3 * u * t * t)).add(b.scale(t * t * t));
-            at[i] = i == 0 ? 0 : at[i - 1] + line[i].distanceTo(line[i - 1]);
-            box = box.minmax(new AABB(line[i], line[i]));
+        for (var down : new boolean[] { true, false }) {
+            var reached = new HashSet<>(Set.of(box));
+
+            for (var grown = true; grown;) {
+                grown = false;
+
+                for (var line : links.lines())
+                    if (reached.contains(down ? line.from() : line.to())) {
+                        found.add(line.id());
+                        grown |= reached.add(down ? line.to() : line.from());
+                    }
+            }
         }
 
-        return new Strand(wire, fromBox, toBox, kind, running, train, line, at, box.inflate(0.3));
+        return found;
     }
 
-    // ---- drawing
+    /** One that is only planned. */
+    private static WirePen.Link preview(Vec3 a, Vec3 fromOut, Vec3 b, Vec3 toOut, @Nullable Kind kind) {
+        return new WirePen.Link(curve(a, fromOut, b, toOut, kind), kind == null ? Kind.ITEM : kind, kind == null ? WireChart.PULL : WireChart.KIND[kind.ordinal()], WirePen.Mood.MOVING,
+                0.95F, true, true, 1, null, false, 1000, 0);
+    }
 
     static void render(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS || IrisShadowPass.active())
@@ -283,6 +326,7 @@ public final class WireLines {
         if (mc.level == null || mc.player == null || !WireView.holdsTool(mc.player))
             return;
 
+        var began = System.nanoTime();
         var camera = event.getCamera();
         var eye = camera.getPosition();
         var held = WireHandClient.held().filter(h -> h.dimension().equals(mc.level.dimension().location())).orElse(null);
@@ -308,14 +352,20 @@ public final class WireLines {
         if (pull != null)
             pull.from().stream().map(spot -> boxAt(spot.pos())).filter(java.util.Objects::nonNull).forEach(focus::add);
 
+        var chain = ClientConfig.WIRE_LINE_CHAIN.get() && one == null && held == null && pull == null && !focus.isEmpty() ? chain(focus.iterator().next()) : null;
+
+        // Their labels are part of the chain too.
+        if (chain != null)
+            chain.forEach(id -> focus.addAll(List.of(lines.get(id).from(), lines.get(id).to())));
+
         record Shown(Strand strand, boolean loud, double distance) {
         }
 
-        var shown = strands.stream().filter(s -> event.getFrustum().isVisible(s.box))
-                .map(s -> new Shown(s, one != null ? s.wire == one.id() : focus.contains(s.from) || focus.contains(s.to), Math.sqrt(s.box.distanceToSqr(eye)))).filter(s -> s.distance < GONE)
+        var shown = strands.stream().filter(s -> event.getFrustum().isVisible(s.curve.box))
+                .map(s -> new Shown(s, one != null ? s.wire == one.id() : chain != null ? chain.contains(s.wire) : focus.contains(s.from) || focus.contains(s.to), Math.sqrt(s.curve.box.distanceToSqr(eye)))).filter(s -> s.distance < WirePen.GONE)
                 .sorted(Comparator.comparing((Shown s) -> !s.loud).thenComparingDouble(s -> s.distance)).limit(MOST).toList();
         drawn = shown.size();
-        var previews = new ArrayList<Strand>();
+        var previews = new ArrayList<WirePen.Link>();
         var marked = new ArrayList<BlockPos>();
 
         // Not over a link that is there: its own colour says what it carries.
@@ -345,48 +395,61 @@ public final class WireLines {
         if (held != null)
             marked.add(held.pos());
 
-        var pose = event.getPoseStack();
         var time = Util.getMillis() / 1000.0;
-        RenderSystem.enableBlend();
-        RenderSystem.blendFuncSeparate(SourceFactor.SRC_ALPHA, DestFactor.ONE_MINUS_SRC_ALPHA, SourceFactor.ZERO, DestFactor.ONE);
-        RenderSystem.depthMask(false);
-        RenderSystem.disableCull();
-        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+        var pen = new WirePen(event.getPoseStack().last().pose(), camera, time);
+        var glow = ClientConfig.WIRE_LINE_STYLE.get() == ClientConfig.WireLineStyle.GLOW;
+        var many = shown.size() > MANY;
+        var pulses = new HashMap<BlockPos, Pulse>();
 
-        // First what blocks hide, faintly, then what is in sight.
-        for (var through : new boolean[] { true, false }) {
-            if (through)
-                RenderSystem.disableDepthTest();
+        // The loud ones last, on top.
+        for (var i = shown.size() - 1; i >= 0; i--) {
+            var s = shown.get(i);
+            var line = lines.get(s.strand.wire);
+            var link = link(line, s.strand.curve, s.loud, s.loud || !many && s.distance < RICH, focus.isEmpty() ? glow && many ? MASS : 0.85F : s.loud ? 1 : QUIET, glow);
+
+            if (glow)
+                pen.glow(link);
             else
-                RenderSystem.enableDepthTest();
+                pen.classic(link);
 
-            var pen = new Pen(Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR), pose.last().pose(), camera,
-                    through ? HIDDEN : 1);
-
-            // The loud ones last, on top.
-            for (var i = shown.size() - 1; i >= 0; i--) {
-                var s = shown.get(i);
-                pen.strand(s.strand, WireChart.KIND[s.strand.kind.ordinal()], (focus.isEmpty() ? 0.85F : s.loud ? 1 : QUIET) * (s.strand.running ? 1 : 0.45F),
-                        s.loud ? 1.4F : 1, true, time);
-            }
-
-            for (var preview : previews)
-                pen.strand(preview, preview.kind == null ? WireChart.PULL : WireChart.KIND[preview.kind.ordinal()], 0.95F, 1.3F, false, time);
-
-            for (var pos : marked)
-                pen.frame(shape(mc, pos), WireChart.PULL, 0.75F + 0.25F * Mth.sin((float) (time * 5)));
-
-            var mesh = pen.buffer.build();
-
-            if (mesh != null)
-                BufferUploader.drawWithShader(mesh);
+            if (ClientConfig.WIRE_LINE_PULSE.get() && link.mood() == WirePen.Mood.MOVING && s.distance < RICH)
+                pulses.merge(s.strand.target, new Pulse(link.color(), pen.arrived(link, glow) * link.alpha()), (a, b) -> a.strength > b.strength ? a : b);
         }
 
-        RenderSystem.enableCull();
-        RenderSystem.depthMask(true);
-        RenderSystem.disableBlend();
-        RenderSystem.defaultBlendFunc();
+        for (var preview : previews)
+            if (glow)
+                pen.glow(preview);
+            else
+                pen.classic(preview);
+
+        pulses.forEach((pos, pulse) -> {
+            if (pulse.strength > 0.01F)
+                pen.pulse(shape(mc, pos), pulse.color, pulse.strength);
+        });
+
+        for (var pos : marked)
+            pen.frame(shape(mc, pos), WireChart.PULL, 0.75F + 0.25F * Mth.sin((float) (time * 5)));
+
+        pen.finish();
         labels = labels(mc, new Matrix4f(event.getProjectionMatrix()).mul(event.getModelViewMatrix()), camera, focus);
+        nanos += System.nanoTime() - began;
+        times++;
+    }
+
+    private record Pulse(int color, float strength) {
+    }
+
+    private static WirePen.Link link(WireView.Line line, WireCurve curve, boolean loud, boolean rich, float alpha, boolean glow) {
+        var mood = mood(line);
+
+        // What needs the player stays in sight, whatever else they look at.
+        if (glow && mood.stuck())
+            alpha = Math.max(alpha, 0.7F);
+
+        var made = born.get(line.id());
+        var age = made == null || !ClientConfig.WIRE_LINE_SNAP.get() ? 1000 : (Util.getMillis() - made) / 1000.0;
+        var cargo = rich && ClientConfig.WIRE_LINE_CARGO.get() ? WireCargo.of(line.kind(), line.doing().cargo()) : null;
+        return new WirePen.Link(curve, line.kind(), WireChart.KIND[line.kind().ordinal()], mood, alpha, loud, rich, 1 + line.tier().ordinal(), cargo, ClientConfig.WIRE_LINE_MOTION.get(), age, line.id());
     }
 
     private static boolean linked(@Nullable Integer held, @Nullable Integer other, boolean sends) {
@@ -424,11 +487,11 @@ public final class WireLines {
             boolean out = senders.contains(point.box()), in = receivers.contains(point.box());
             var text = Component.translatable("foxstweaks.wires.hand.label." + (out && in ? "both" : out ? "out" : "in"));
             var strength = (float) Mth.clamp((LABELS - at.length()) / 6, 0, 1) * (focus.isEmpty() || focus.contains(point.box()) ? 1 : 0.5F);
-            var label = new Label(text, out && in ? 0xFFFFFF : out ? 0x8CFFA6 : 0x9FD8FF, (spot.x / spot.w + 1) / 2 * mc.getWindow().getGuiScaledWidth(),
+            var label = new Label(text, mc.font.width(text), out && in ? 0xFFFFFF : out ? 0x8CFFA6 : 0x9FD8FF, (spot.x / spot.w + 1) / 2 * mc.getWindow().getGuiScaledWidth(),
                     (1 - spot.y / spot.w) / 2 * mc.getWindow().getGuiScaledHeight(), at.length() < 9 ? 1 : 0.67F, strength);
 
             // Text with less than that is drawn at full strength by the game.
-            if (strength > 0.1F && all.stream().noneMatch(l -> l.meets(label, mc)))
+            if (strength > 0.1F && all.stream().noneMatch(l -> l.meets(label)))
                 all.add(label);
         }
 
@@ -439,7 +502,7 @@ public final class WireLines {
         var font = Minecraft.getInstance().font;
 
         for (var label : labels) {
-            var half = font.width(label.text) / 2;
+            var half = label.width / 2;
             var alpha = (int) (label.alpha * 255) << 24;
             g.pose().pushPose();
             g.pose().translate(label.x, label.y, 0);
@@ -447,129 +510,6 @@ public final class WireLines {
             g.fill(-half - 3, -6, half + 3, 6, (int) (label.alpha * 0xB0) << 24 | 0x10131C);
             g.drawString(font, label.text, -half, -4, alpha | label.color, false);
             g.pose().popPose();
-        }
-    }
-
-    /** Puts flat shapes that face the camera into one buffer. */
-    private static final class Pen {
-        final BufferBuilder buffer;
-        private final Matrix4f pose;
-        private final Vec3 eye;
-        private final float strength;
-        private final Vec3 up, left;
-
-        Pen(BufferBuilder buffer, Matrix4f pose, Camera camera, float strength) {
-            this.buffer = buffer;
-            this.pose = pose;
-            this.eye = camera.getPosition();
-            this.strength = strength;
-            this.up = new Vec3(camera.getUpVector());
-            this.left = new Vec3(camera.getLeftVector());
-        }
-
-        private void vertex(Vec3 p, int color, float alpha) {
-            buffer.addVertex(pose, (float) p.x, (float) p.y, (float) p.z)
-                    .setColor(FastColor.ARGB32.color((int) (Mth.clamp(alpha * strength, 0, 1) * 255), color & 0xFFFFFF));
-        }
-
-        private static float fade(Vec3 p) {
-            return (float) Mth.clamp((GONE - p.length()) / (GONE - FULL), 0, 1);
-        }
-
-        /** Half as wide as a line looks good there: not thinner than about a pixel far away. */
-        private static double width(Vec3 p) {
-            return 0.016 + p.length() * 0.0011;
-        }
-
-        private static Vec3 across(Vec3 a, Vec3 b) {
-            var side = b.subtract(a).cross(a.add(b));
-            return side.lengthSqr() < 1e-10 ? Vec3.ZERO : side.normalize();
-        }
-
-        private void piece(Vec3 a, Vec3 b, Vec3 sideA, Vec3 sideB, double widthA, double widthB, int color, float alphaA, float alphaB) {
-            vertex(a.add(sideA.scale(widthA)), color, alphaA);
-            vertex(a.subtract(sideA.scale(widthA)), color, alphaA);
-            vertex(b.subtract(sideB.scale(widthB)), color, alphaB);
-            vertex(b.add(sideB.scale(widthB)), color, alphaB);
-        }
-
-        void strand(Strand s, int color, float alpha, float thick, boolean fades, double time) {
-            var n = s.points.length;
-            var p = new Vec3[n];
-            var side = new Vec3[n];
-
-            for (var i = 0; i < n; i++)
-                p[i] = s.points[i].subtract(eye);
-
-            for (var i = 0; i < n; i++)
-                side[i] = across(p[Math.max(0, i - 1)], p[Math.min(n - 1, i + 1)]);
-
-            // A dark edge first: a bright line alone is lost before a bright sky.
-            for (var edge : new boolean[] { true, false })
-                for (var i = 1; i < n; i++) {
-                    float a = alpha * (fades ? fade(p[i - 1]) : 1), b = alpha * (fades ? fade(p[i]) : 1);
-                    double wa = width(p[i - 1]) * thick * (edge ? 2 : 1), wb = width(p[i]) * thick * (edge ? 2 : 1);
-                    piece(p[i - 1], p[i], side[i - 1], side[i], wa, wb, edge ? 0x10131C : color, a * (edge ? 0.45F : 0.75F), b * (edge ? 0.45F : 0.75F));
-                }
-
-            var bright = FastColor.ARGB32.lerp(0.55F, color, 0xFFFFFFFF);
-            var length = s.length();
-            var count = Math.max(1, (int) Math.round(length / GAP));
-            var gap = length / count;
-            // Stopped links keep their dots, but they stand.
-            var start = s.running ? time * SPEED % gap : gap / 2;
-
-            for (var i = 0; i < count; i++) {
-                var at = start + i * gap;
-                var head = s.along(at).subtract(eye);
-                var strong = alpha * (fades ? fade(head) : 1);
-                var size = (0.05 + head.length() * 0.0022) * (0.75 + 0.25 * thick);
-                var tail = Math.min(at, 0.55);
-
-                // The tail points back, so the direction shows in a still picture too.
-                for (var k = 0; k < 4; k++) {
-                    Vec3 a = s.along(at - tail * (k + 1) / 4).subtract(eye), b = s.along(at - tail * k / 4).subtract(eye);
-                    var turn = across(a, b);
-                    piece(a, b, turn, turn, size * (3 - k) / 4, size * (4 - k) / 4, bright, strong * (3 - k) / 4, strong * (4 - k) / 4);
-                }
-
-                // One more dot for each level, smaller towards the end.
-                for (var k = Math.min(s.train - 1, (int) (at / NEXT)); k >= 0; k--) {
-                    var centre = k == 0 ? head : s.along(at - k * NEXT).subtract(eye);
-                    disc(centre, size * (1 - 0.07 * k) * 1.35, 0x10131C, strong * 0.6F);
-                    disc(centre, size * (1 - 0.07 * k), bright, strong);
-                }
-            }
-        }
-
-        private void disc(Vec3 centre, double size, int color, float alpha) {
-            var rim = new Vec3[8];
-
-            for (var i = 0; i < 8; i++)
-                rim[i] = centre.add(left.scale(Math.cos(i * Math.PI / 4) * size)).add(up.scale(Math.sin(i * Math.PI / 4) * size));
-
-            for (var i = 0; i < 6; i += 2)
-                for (var corner : new int[] { 0, i + 1, i + 2, (i + 3) % 8 })
-                    vertex(rim[corner], color, alpha);
-        }
-
-        /** The twelve edges of a box, thick enough to be seen beside a node's own frame, and its sides tinted. */
-        void frame(AABB box, int color, float alpha) {
-            var c = new Vec3[8];
-
-            for (var i = 0; i < 8; i++)
-                c[i] = new Vec3((i & 1) == 0 ? box.minX : box.maxX, (i & 2) == 0 ? box.minY : box.maxY, (i & 4) == 0 ? box.minZ : box.maxZ).subtract(eye);
-
-            for (var side : new int[][] { { 0, 1, 3, 2 }, { 4, 5, 7, 6 }, { 0, 1, 5, 4 }, { 2, 3, 7, 6 }, { 0, 2, 6, 4 }, { 1, 3, 7, 5 } })
-                for (var corner : side)
-                    vertex(c[corner], color, alpha * 0.16F);
-
-            for (var i = 0; i < 8; i++)
-                for (var bit = 1; bit < 8; bit <<= 1)
-                    if ((i & bit) == 0) {
-                        var side = across(c[i], c[i | bit]);
-                        piece(c[i], c[i | bit], side, side, width(c[i]) * 1.8, width(c[i | bit]) * 1.8, color, alpha, alpha);
-                    }
         }
     }
 
