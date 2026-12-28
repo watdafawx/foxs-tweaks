@@ -72,8 +72,9 @@ final class WirePen {
      * @param cargo  rides along instead of the dots, or null
      * @param motion each kind moves in its own way
      * @param age    seconds since it was made
+     * @param share  how much of its light it gives, less where several meet: light adds up to white, and then no colour is left to read
      */
-    record Link(WireCurve curve, Kind kind, int color, Mood mood, float alpha, boolean loud, boolean rich, int train, WireCargo.@Nullable Picture cargo, boolean motion, double age, int seed) {
+    record Link(WireCurve curve, Kind kind, int color, Mood mood, float alpha, boolean loud, boolean rich, int train, WireCargo.@Nullable Picture cargo, boolean motion, double age, int seed, float share) {
     }
 
     /** How long a new link takes to reach its end, and the flash there. */
@@ -90,6 +91,7 @@ final class WirePen {
     private static final float[] px = new float[POINTS], py = new float[POINTS], pz = new float[POINTS], sx = new float[POINTS], sy = new float[POINTS], sz = new float[POINTS],
             half = new float[POINTS], fade = new float[POINTS], run = new float[POINTS];
     private int n;
+    private float share = 1;
 
     WirePen(Matrix4f pose, Camera camera, double time) {
         this.pose = pose;
@@ -223,6 +225,12 @@ final class WirePen {
     // ---- a link that glows
 
     void glow(Link link) {
+        share = link.share;
+        glowing(link);
+        share = 1;
+    }
+
+    private void glowing(Link link) {
         var curve = link.curve;
         var color = link.color;
         var mood = link.mood;
@@ -716,11 +724,11 @@ final class WirePen {
         return FastColor.ARGB32.color((int) (Mth.clamp(alpha, 0, 1) * 255), color & 0xFFFFFF);
     }
 
-    private static int tone(Layer layer, int color, float alpha) {
+    private int tone(Layer layer, int color, float alpha) {
         if (layer != Layer.GLOW)
             return argb(color, alpha);
 
-        alpha = Mth.clamp(alpha, 0, 1);
+        alpha = Mth.clamp(alpha, 0, 1) * share;
         return FastColor.ARGB32.color(255, (int) (FastColor.ARGB32.red(color) * alpha), (int) (FastColor.ARGB32.green(color) * alpha), (int) (FastColor.ARGB32.blue(color) * alpha));
     }
 

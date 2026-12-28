@@ -309,9 +309,9 @@ public final class WireLines {
     }
 
     /** One that is only planned. */
-    private static WirePen.Link preview(Vec3 a, Vec3 fromOut, Vec3 b, Vec3 toOut, @Nullable Kind kind) {
+    private static WirePen.Link preview(Vec3 a, Vec3 fromOut, Vec3 b, Vec3 toOut, @Nullable Kind kind, float share) {
         return new WirePen.Link(curve(a, fromOut, b, toOut, kind), kind == null ? Kind.ITEM : kind, kind == null ? WireChart.PULL : WireChart.KIND[kind.ordinal()], WirePen.Mood.MOVING,
-                0.95F, true, true, 1, null, false, 1000, 0);
+                0.95F, true, true, 1, null, false, 1000, 0, share);
     }
 
     static void render(RenderLevelStageEvent event) {
@@ -373,7 +373,7 @@ public final class WireLines {
             var there = points.get(hit.getBlockPos());
             var face = there == null ? hit.getDirection() : there.face();
             Vec3 a = anchor(held.pos(), held.face()), b = anchor(hit.getBlockPos(), face);
-            previews.add(held.sends() ? preview(a, out(held.face()), b, out(face), WireHandClient.kind()) : preview(b, out(face), a, out(held.face()), WireHandClient.kind()));
+            previews.add(held.sends() ? preview(a, out(held.face()), b, out(face), WireHandClient.kind(), 1) : preview(b, out(face), a, out(held.face()), WireHandClient.kind(), 1));
         }
 
         if (pull != null) {
@@ -385,7 +385,7 @@ public final class WireLines {
             for (var spot : pull.from()) {
                 var start = anchor(spot.pos(), spot.face());
                 marked.add(spot.pos());
-                previews.add(pull.flipped() ? preview(end, endOut, start, out(spot.face()), pull.carries()) : preview(start, out(spot.face()), end, endOut, pull.carries()));
+                previews.add(pull.flipped() ? preview(end, endOut, start, out(spot.face()), pull.carries(), share(pull.from().size())) : preview(start, out(spot.face()), end, endOut, pull.carries(), share(pull.from().size())));
             }
 
             if (to != null)
@@ -400,12 +400,22 @@ public final class WireLines {
         var glow = ClientConfig.WIRE_LINE_STYLE.get() == ClientConfig.WireLineStyle.GLOW;
         var many = shown.size() > MANY;
         var pulses = new HashMap<BlockPos, Pulse>();
+        // Not those that stand back: they hardly shine.
+        var meet = new HashMap<BlockPos, Integer>();
+
+        for (var s : shown)
+            if (focus.isEmpty() || s.loud) {
+                for (var end : ends(s.strand.curve))
+                    meet.merge(end, 1, Integer::sum);
+            }
+
 
         // The loud ones last, on top.
         for (var i = shown.size() - 1; i >= 0; i--) {
             var s = shown.get(i);
             var line = lines.get(s.strand.wire);
-            var link = link(line, s.strand.curve, s.loud, s.loud || !many && s.distance < RICH, focus.isEmpty() ? glow && many ? MASS : 0.85F : s.loud ? 1 : QUIET, glow);
+            var link = link(line, s.strand.curve, s.loud, s.loud || !many && s.distance < RICH, focus.isEmpty() ? glow && many ? MASS : 0.85F : s.loud ? 1 : QUIET, glow,
+                    share(ends(s.strand.curve).stream().mapToInt(end -> meet.getOrDefault(end, 1)).max().orElse(1)));
 
             if (glow)
                 pen.glow(link);
@@ -439,7 +449,7 @@ public final class WireLines {
     private record Pulse(int color, float strength) {
     }
 
-    private static WirePen.Link link(WireView.Line line, WireCurve curve, boolean loud, boolean rich, float alpha, boolean glow) {
+    private static WirePen.Link link(WireView.Line line, WireCurve curve, boolean loud, boolean rich, float alpha, boolean glow, float share) {
         var mood = mood(line);
 
         // What needs the player stays in sight, whatever else they look at.
@@ -449,7 +459,17 @@ public final class WireLines {
         var made = born.get(line.id());
         var age = made == null || !ClientConfig.WIRE_LINE_SNAP.get() ? 1000 : (Util.getMillis() - made) / 1000.0;
         var cargo = rich && ClientConfig.WIRE_LINE_CARGO.get() ? WireCargo.of(line.kind(), line.doing().cargo()) : null;
-        return new WirePen.Link(curve, line.kind(), WireChart.KIND[line.kind().ordinal()], mood, alpha, loud, rich, 1 + line.tier().ordinal(), cargo, ClientConfig.WIRE_LINE_MOTION.get(), age, line.id());
+        return new WirePen.Link(curve, line.kind(), WireChart.KIND[line.kind().ordinal()], mood, alpha, loud, rich, 1 + line.tier().ordinal(), cargo, ClientConfig.WIRE_LINE_MOTION.get(), age, line.id(), share);
+    }
+
+    /** The air right in front of the side it leaves from, and of the one it arrives at. */
+    private static List<BlockPos> ends(WireCurve curve) {
+        return List.of(BlockPos.containing(curve.along(0)), BlockPos.containing(curve.along(curve.length())));
+    }
+
+    /** How much of its light each of that many links gives that meet at one block. */
+    private static float share(int links) {
+        return (float) Math.max(0.15, Math.pow(links, -0.75));
     }
 
     private static boolean linked(@Nullable Integer held, @Nullable Integer other, boolean sends) {

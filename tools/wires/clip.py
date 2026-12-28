@@ -18,7 +18,8 @@ few = pictures[:: max(1, len(pictures) // 8)]
 strip = Image.new("RGB", (few[0].width, few[0].height * len(few)))
 for i, picture in enumerate(few):
     strip.paste(picture, (0, i * picture.height))
-palette = strip.quantize(255)
+# By coverage, not by count: small bright lines would lose their colour to the grass.
+palette = strip.quantize(255, method=Image.Quantize.MAXCOVERAGE)
 frames = [p.quantize(palette=palette, dither=Image.Dither.NONE) for p in pictures]
 frames[0].save(out, save_all=True, append_images=frames[1:], duration=50 * step, loop=0, optimize=False)
 print(out, len(frames), "frames", Path(out).stat().st_size // 1024, "KB")

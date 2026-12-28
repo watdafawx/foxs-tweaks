@@ -118,6 +118,7 @@ key `wire_frames` (unbound). `NodeRef#hidden` hides one node's frame for everyon
   others step back. Not tied to the frames setting.
 - `WireCurve`: the way of a link, once per change. The bezier handles lie exactly on the face normals and the lane to the side is `sin^2(pi t)`: anything
   else in the handles bends the line right at the block. Cut until a piece turns less than 6 degrees.
+- Light adds up to white, and white says nothing about the kind: links that meet at one block share their light (`WireLines.share`).
 - `WirePen`: draws them in five batches (seen through blocks, dark edges, light, tokens, pictures). Two styles, `classic` and `glow`. **State never
   uses the colour of a kind**: moving = bright, strands and comets; waiting = thin, hollow tokens; stuck = flickers, white `!` at the end with the problem, never
   faded; crafting = turning ring; off, paused, not loaded = dashes. From 40 links on the healthy ones step back and lose the small things.
