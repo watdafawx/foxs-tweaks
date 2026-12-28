@@ -27,6 +27,8 @@ public final class QuantumTooltip implements ClientTooltipComponent {
     /** Vanilla puts what follows the first line so far below it, of which it counts only the line itself. */
     private static final int BELOW_NAME = 12, NAME_HEIGHT = 10;
     private static final int ROW = 18, SMALL = 11, LINES = 5, ACROSS = 9;
+    /** From one icon to the next: wider than a slot, or a long count runs into its neighbour's. */
+    private static final int PITCH = 20;
 
     /** What the event carries. */
     public record Content(Component name, CrafterStatus status) implements TooltipComponent {
@@ -139,7 +141,7 @@ public final class QuantumTooltip implements ClientTooltipComponent {
     @Override
     public int getWidth(Font font) {
         var width = Math.max(font.width(content.name), 19 + font.width(headline));
-        width = Math.max(width, Math.min(uses.size(), ACROSS) * ROW - 1);
+        width = Math.max(width, Math.min(uses.size(), ACROSS) * PITCH - (PITCH - ROW + 1));
 
         for (var row : rows)
             width = Math.max(width, 20 + font.width(row.name) + 10 + font.width(row.amount));
@@ -187,7 +189,7 @@ public final class QuantumTooltip implements ClientTooltipComponent {
         }
 
         for (var i = 0; i < uses.size(); i++)
-            use(graphics, font, uses.get(i), x + i % ACROSS * ROW, y + i / ACROSS * ROW);
+            use(graphics, font, uses.get(i), x + i % ACROSS * PITCH, y + i / ACROSS * ROW);
 
         y += icons();
 
