@@ -18,6 +18,8 @@ magnet checks take about a minute together, where each took minutes on rig, and 
    `Boolean.getBoolean("foxstweaks.<name>")`. `dev/MagnetRulesCheck` is a short example.
 2. Steps through `ServerSteps`:
    - `then(ticks, player -> ...)`: do or look at something that many ticks after the step before. Never wait by time: the server sprints.
+   - `until(name, most, () -> so, () -> found)`: goes on as soon as something is so, at the latest after `most` ticks. Without a name it only
+     reports a failure. Use a method reference only on what exists when the steps are planned.
    - `send(ticks, () -> payload)`: what the client would send, through its bytes and the server's own handler, so the codec and the
      permission checks run too. Do not call the handler yourself.
    - `told(Payload.class)`: the last one the server sent to the player, read back from its bytes.

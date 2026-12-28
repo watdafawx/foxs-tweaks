@@ -125,6 +125,18 @@ public class FoxsTweaks {
         if (ModList.get().isLoaded("ae2"))
             dev.watdafawx.foxstweaks.ae2variant.Ae2VariantIntegration.init(modBus);
 
+        // AE2's Crafting Card in AdvancedAE's Quantum Crafter. The mixin on the crafter only loads with it.
+        if (ModList.get().isLoaded("advanced_ae")) {
+            dev.watdafawx.foxstweaks.quantum.QuantumCrafters.init(modBus);
+
+            if (FMLEnvironment.dist.isClient())
+                dev.watdafawx.foxstweaks.client.quantum.QuantumCrafterClient.install();
+            if (!FMLEnvironment.production && System.getProperty("foxstweaks.quantumCrafterCheck") != null)
+                dev.watdafawx.foxstweaks.dev.QuantumCrafterCheck.install(System.getProperty("foxstweaks.quantumCrafterCheck"));
+            if (!FMLEnvironment.production && FMLEnvironment.dist.isClient() && Boolean.getBoolean("foxstweaks.quantumCrafterUiCheck"))
+                dev.watdafawx.foxstweaks.client.dev.QuantumCrafterUiCheck.install();
+        }
+
         // Large Toolbox: Create's toolbox with sixteen compartments and a circle/rows screen. Needs Create's art; imports none of its classes.
         if (ModList.get().isLoaded("create"))
             dev.watdafawx.foxstweaks.toolbox.LargeToolbox.init(modBus);

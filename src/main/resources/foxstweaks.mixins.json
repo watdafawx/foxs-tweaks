@@ -58,6 +58,7 @@
     "Ae2ProviderCardQuickMoveMixin",
     "OmniUpgradesMixin",
     "NeoEcoOverclockMixin",
+    "QuantumCrafterMixin",
     "LevelBlockEntityTimeMixin",
     "LevelParticleSuppressMixin",
     "LevelRainShieldMixin",

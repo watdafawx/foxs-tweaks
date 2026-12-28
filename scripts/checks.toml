@@ -56,6 +56,19 @@ files = ["magnet/**", "mixin/OtherMagnetsMixin.java", "dev/MagnetWorld.java", "d
 [magnetRulesCheck]
 # MagnetShow (a demo) and LiveReload (tools/live.ps1) are no checks: this is the cheapest run that at least compiles them.
 files = ["magnet/FilterList.java", "magnet/MagnetFilter.java", "magnet/Rule.java", "magnet/OldFilters.java", "magnet/Outputs.java", "magnet/MagnetSettings.java", "magnet/MagnetHandler.java", "magnet/MagnetNetwork.java", "magnet/MagnetAe2.java", "magnet/CollectorXp.java", "magnet/LevelPoints.java", "magnet/ItemCollectorBlockEntity.java", "dev/MagnetWorld.java", "dev/ServerSteps.java", "client/dev/MagnetShow.java", "client/dev/LiveReload.java"]
+# What the Quantum Crafter orders, headless, half a minute; beside other AE2 addons; and that it stands aside for AdvancedAE Addon.
+[quantumCrafterCheck]
+files = ["quantum/**", "mixin/QuantumCrafterMixin.java", "dev/QuantumCrafterCheck.java", "dev/MeWorkshop.java", "dev/ServerSteps.java", "dev/CheckReport.java"]
+variants = ["quantumCrafterPacksCheck", "quantumCrafterAddonCheck"]
+[quantumCrafterCheck.lines]
+"FoxsTweaks.java" = "[qQ]uantum"
+[quantumCrafterPacksCheck]
+files = ["mixin/QuantumCrafterMixin.java", "quantum/QuantumCrafters.java"]
+[quantumCrafterAddonCheck]
+files = ["mixin/QuantumCrafterMixin.java", "quantum/QuantumCrafters.java"]
+# Its screen, on rig.
+[quantumCrafterUiCheck]
+files = ["client/quantum/**", "quantum/CrafterStatus.java", "client/dev/QuantumCrafterUiCheck.java"]
 [terraformCheck]
 files = ["terraform/**", "client/terraform/**", "mixin/TerraformUndoKeyMixin.java"]
 [shrinkCheck]

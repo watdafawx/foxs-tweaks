@@ -762,6 +762,36 @@ neoForge {
             programArgument '--nogui'
         }
 
+        // Dev-only headless checks of the Crafting Card in AdvancedAE's Quantum Crafter (dev/QuantumCrafterCheck). Their folders are made
+        // from the mods folders below, see "headlessChecks". run-quantum/mods: AE2, GuideME, AdvancedAE, geckolib (and Iris, Sodium for the
+        // screenshots). run-quantum-packs/mods: also InsaneAE, MEGA Cells, Cloth Config, AE2 Overclocked, Omnisequence, Applied Enhancements,
+        // ExtendedAE, Glodium, ldlib2. run-quantum-addon/mods: the first four and AdvancedAE Addon.
+        quantumCrafterCheck {
+            server()
+            gameDirectory = file('run-quantum-server')
+            systemProperty 'foxstweaks.quantumCrafterCheck', 'alone'
+            programArgument '--nogui'
+        }
+        quantumCrafterPacksCheck {
+            server()
+            gameDirectory = file('run-quantum-packs-server')
+            systemProperty 'foxstweaks.quantumCrafterCheck', 'packs'
+            programArgument '--nogui'
+        }
+        quantumCrafterAddonCheck {
+            server()
+            gameDirectory = file('run-quantum-addon-server')
+            systemProperty 'foxstweaks.quantumCrafterCheck', 'addon'
+            programArgument '--nogui'
+        }
+
+        // What its screen shows (client/dev/QuantumCrafterUiCheck), on rig. Writes foxstweaks-quantum-crafter-ui-check.txt and pictures.
+        quantumCrafterUiCheck {
+            client()
+            gameDirectory = file('run-quantum')
+            systemProperty 'foxstweaks.quantumCrafterUiCheck', 'true'
+        }
+
         // Dev-only headless check of the wire engine (dev/WiresCheck). run-wires/mods: AE2 and GuideME.
         // Writes foxstweaks-wires-check.txt and stops the server.
         wiresCheck {
@@ -1152,6 +1182,7 @@ dependencies {
     compileOnly "maven.modrinth:shatterbyte-lib:${octolib_version}" // OctoLib; "shatterbyte-lib" is its Modrinth slug.
     compileOnly "maven.modrinth:vics-point-blank:${pointblank_version}"
     compileOnly "maven.modrinth:ae2:${ae2_version}"
+    compileOnly "maven.modrinth:advancedae:${advancedae_version}"
     compileOnly "curse.maven:logisticsnetworks-1448257:${logisticsnetworks_file}"
     compileOnly "maven.modrinth:emi:${emi_version}"
     compileOnly "maven.modrinth:just-enough-effect-descriptions-jeed:${jeed_version}"
@@ -1265,6 +1296,9 @@ tasks.register('liveClasspath') {
 def headlessChecks = [
         magnetCheck     : [mods: 'run-magnet/mods', dir: 'run-magnet-server', report: 'foxstweaks-magnet-check.txt'],
         magnetRulesCheck: [mods: 'run-magnet/mods', dir: 'run-magnet-server', report: 'foxstweaks-magnet-rules-check.txt'],
+        quantumCrafterCheck     : [mods: 'run-quantum/mods', dir: 'run-quantum-server', report: 'foxstweaks-quantum-crafter-check.txt'],
+        quantumCrafterPacksCheck: [mods: 'run-quantum-packs/mods', dir: 'run-quantum-packs-server', report: 'foxstweaks-quantum-crafter-check.txt'],
+        quantumCrafterAddonCheck: [mods: 'run-quantum-addon/mods', dir: 'run-quantum-addon-server', report: 'foxstweaks-quantum-crafter-check.txt'],
 ]
 headlessChecks.each { name, check ->
     tasks.matching { it.name == "run${name.capitalize()}" }.configureEach {

@@ -3,6 +3,7 @@ package dev.watdafawx.foxstweaks.dev;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -35,7 +36,8 @@ final class ServerSteps {
     /** Chunks around the player that must tick before the first step. */
     private static final int READY = 6;
 
-    private record Step(int ticks, Consumer<ServerPlayer> action) {
+    /** With {@code until} it is over as soon as that is so, at the latest after {@code ticks}, and says so in the report if it has a name. */
+    private record Step(int ticks, Consumer<ServerPlayer> action, BooleanSupplier until, String name, Supplier<Object> found) {
     }
 
     private final CheckReport report;
@@ -52,7 +54,13 @@ final class ServerSteps {
 
     /** Something to do or look at, that many ticks after the step before. */
     void then(int ticks, Consumer<ServerPlayer> action) {
-        steps.add(new Step(ticks, action));
+        steps.add(new Step(ticks, action, null, null, null));
+    }
+
+    /** Waits until something is so, for no more ticks than that; {@code found} says what was so instead. Without a name it only reports a failure. */
+    void until(String name, int most, BooleanSupplier until, Supplier<Object> found) {
+        steps.add(new Step(most, p -> {
+        }, until, name, found));
     }
 
     /** What the player's client sends, through the bytes it travels as and the server's own handler. */
@@ -123,16 +131,30 @@ final class ServerSteps {
             who.player.server.tickRateManager().requestGameToSprint(Integer.MAX_VALUE);
         }
 
-        if (--wait > 0)
+        var current = steps.get(next);
+        var last = --wait <= 0;
+
+        if (!last && current.until() == null)
             return;
 
-        int step = next++;
+        int step = next;
         try {
-            steps.get(step).action().accept(who.player);
+            if (current.until() != null) {
+                var so = current.until().getAsBoolean();
+
+                if (!so && !last)
+                    return;
+                if (!so || current.name() != null)
+                    report.check(current.name() == null ? "step " + step + " got there" : current.name(), so, String.valueOf(current.found().get()));
+            }
+
+            current.action().accept(who.player);
         } catch (Throwable t) {
             LOG.error("Step {}", step, t);
             report.check("step " + step + " without exception", false, t.toString());
         }
+
+        next++;
 
         if (next < steps.size()) {
             wait = steps.get(next).ticks();

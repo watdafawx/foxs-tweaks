@@ -48,6 +48,7 @@ keep feature detail out of this file.
 | Wires: Fox's own nodes on blocks in named networks (shared with members, an FTB team or everyone; linkable), boxes/groups and wires on a chart, its own engine for items, fluids, power, Mekanism chemicals, Ars Source and redstone signals, speed upgrades, AE2 (linked Wire Tool, autocrafting), wiring in the world with the Wire Tool | `wires/`, `client/wires/`, `mixin/SignalGetterWire*`, `mixin/RedStoneWireBlock*`, `dev/Wire*Check`, `dev/MeWorkshop`, `dev/ScriptedPlayer`, `client/dev/Wires{Shot,Guest,MeShot}`, `client/dev/Wire{World,Lines}Shot` | [wires.md](docs/agents/wires.md) (planned conditions and gates: [wires-logic.md](docs/agents/wires-logic.md)) |
 | Logistics Networks: flow picture, node screen line | `lnet/`, `client/lnet/`, `client/dev/LnetCheck` | [logistics-networks.md](docs/agents/logistics-networks.md) |
 | Tag Pattern (one AE2 encoded pattern that stands for every item of a tag) | `tagpattern/`, `client/tagpattern/`, `mixin/TagPatternProvider*`, `client/dev/TagPatternCheck` | [tag-pattern.md](docs/agents/tag-pattern.md) |
+| Quantum Crafter (AdvancedAE) with AE2's Crafting Card: orders missing ingredients, status per pattern | `quantum/`, `client/quantum/`, `mixin/QuantumCrafter*`, `dev/QuantumCrafterCheck`, `client/dev/QuantumCrafterUiCheck` | [quantum-crafter.md](docs/agents/quantum-crafter.md) |
 | Enchanting Infuser x Apothic Enchanting (infusion mode, stat sliders, JEI/EMI fill), Mekanism tools enchantable | `infuser/`, `compat/InfuserApoth*`, `client/infuser/`, `client/compat/Infuser*`, `mixin/Infuser*`, `mixin/MekanismEnchantable*`, `client/dev/InfuserCheck*` | [infuser-apothic.md](docs/agents/infuser-apothic.md) |
 | Bookshelf of the Raven (one adjustable Apothic bookshelf with its effects) | `raven/`, `client/raven/`, `client/dev/RavenShelf*`, `tools/raven-shelf/` | [raven-shelf.md](docs/agents/raven-shelf.md) |
 | Effects (status effects as a ring and countdowns, on the HUD and beside inventories) | `client/effects/`, `client/FoxConfigSection`, `client/compat/Effects*`, `client/compat/FtbMinimapArea`, `client/dev/EffectsCheck*` | [effects.md](docs/agents/effects.md) |
@@ -225,6 +226,8 @@ quality-of-life features sharing a jar, among them:
 
 40. **Effects** - `client/effects/*`: replaces vanilla's status effect list and HUD icons. What gear keeps refreshing becomes one ring,
     what really ends gets a countdown. Eight looks, chosen separately for HUD and inventory. Client only. See [Effects](docs/agents/effects.md).
+
+41. **Quantum Crafter card** - `quantum/*`: AdvancedAE's Quantum Crafter takes AE2's Crafting Card and orders what its patterns are short of. See [Quantum Crafter](docs/agents/quantum-crafter.md).
 
 **Every parent mod is optional.** The mod must load and behave correctly with either, both, or
 neither installed. This is the single most important invariant in the codebase — see

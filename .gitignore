@@ -26,6 +26,7 @@ run-search/
 run-search-*/
 run-ae/
 run-tagpattern/
+run-quantum*/
 run-lnet/
 run-ipn/
 run-tagcard/

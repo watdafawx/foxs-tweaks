@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.178.0
+
+- The Quantum Crafter (AdvancedAE) takes AE2's Crafting Card, in a new sixth upgrade slot. With the card it has AE2 craft whatever its patterns are
+  short of and carries on by itself, for all nine patterns at once. Without the card it works as before.
+- An ingredient that has no recipe, like a farmed nether star, does not hold up the rest: the other ingredients for one batch are made ready, and it
+  crafts as the farmed item arrives.
+- It respects the minimum you keep and the limit of each pattern, uses any substitute that can be crafted, and never takes a product apart to make
+  the same product again. Patterns that need the same ingredient take turns.
+- Each pattern shows what it is doing: crafting, waiting on AE2 for what and how many, no recipe for what, no free crafting CPU, limit
+  reached or switched off. Point at it to read it. Shift shows the pattern itself.
+- Crafting jobs survive a restart, and end when you take the card out or break the crafter.
+- Setting "Crafting Card in the Quantum Crafter", on by default. If AdvancedAE Addon is installed, its own version of this is used.
+
 ## 1.177.0
 
 - New screens for the Item Magnet and the Magnetar: everything on one page. One row of nine filter slots, switches as pictures that say what they

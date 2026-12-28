@@ -891,6 +891,15 @@ public final class Config {
                     java.util.List.of("ae2:matter_cannon", "ae2:vibration_chamber"),
                     () -> "somemod:some_machine", o -> o instanceof String);
 
+    public static final ModConfigSpec.BooleanValue QUANTUM_CRAFTER_CRAFTING_CARD = BUILDER
+            .comment(
+                    "AdvancedAE's Quantum Crafter takes AE2's Crafting Card, in a sixth upgrade slot: it then has your network",
+                    "craft whatever its patterns are short of, and shows what each pattern is waiting for. Without the card it",
+                    "works as before. Stands aside when AdvancedAE Addon, which does the same, is installed. Server-side for the",
+                    "crafting, both sides for the slot and the display. Needs AdvancedAE. Switching it off cancels its crafting",
+                    "jobs; switching it on takes effect on the next game start.")
+            .define("quantumCrafterCraftingCard", true);
+
     public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> INSANE_AE_BOOST_CLASSES = BUILDER
             .comment(
                     "Machines whose speed InsaneAE's acceleration cards should multiply by ticking them more than once",
