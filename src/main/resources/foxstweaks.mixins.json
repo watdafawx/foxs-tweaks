@@ -15,6 +15,7 @@
     "RedStoneWireBlockInvoker",
     "RedStoneWireBlockWireMixin",
     "SignalGetterWireMixin",
+    "WaystoneWireToolMixin",
     "TagPatternProviderMixin",
     "Ae2TagCardCellMixin",
     "Ae2TagCardExportBusMixin",
