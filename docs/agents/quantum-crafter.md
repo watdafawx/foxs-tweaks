@@ -34,21 +34,33 @@ are short of from the network's crafting CPUs and crafts on by itself. Without t
 - **Omnisequence** (`molecularmanipulator`): locked recipes are asked for through `RecipeLocks`, so nothing is ordered for them.
 - **InsaneAE** only changes the speed.
 
-## Status display (`QuantumCrafterClient`)
-Payload `foxstweaks:quantum_crafter_status`, optional, sent to a player with the screen open when something changed. Each pattern slot gets a
-frame and corner mark, and a tooltip in place of the pattern's own (Shift shows that one). Approved mock: `art/quantum-crafter/`.
+## Status display (`client/quantum/`)
+Payload `foxstweaks:quantum_crafter_status`, optional, sent to a player with the screen open when something changed; what `items`, `a` and `b`
+mean per state is in `CrafterStatus`. Approved mock, numbers and all: `art/quantum-crafter/rack/` in the main checkout (untracked;
+`mock.html#t=47&h=1` freezes it at tick 47 with slot 1 hovered). Change the look there first.
 
-| Colour, mark | States |
-|---|---|
-| green `>` | crafting |
-| teal `~` | waiting on AE2: what and how many |
-| red `!` | no recipe, missing for the plan, loop, minimum, locked |
-| amber `?` | no free CPU, job stopped: seconds to the next try |
-| grey `=` | stock limit, no room, redstone, offline |
-| faded, no mark | switched off |
+| `RackLook` | States | Look |
+|---|---|---|
+| CRAFT, purple | crafting | the block's running face, two lights go round, lamps fill |
+| WAIT, blue | waiting on AE2 | light climbs both sides |
+| BAD, red | no recipe, missing for the plan, loop, minimum, locked | broken blinking frame, dead circuit, no middle lamp |
+| CPU, amber | no free CPU, job stopped | slow pulse, lamps count down to the next try |
+| LIMIT, green | stock limit | all lit, still |
+| OFF | switched off, redstone, no room, offline | dark lamps, faded item |
+| EMPTY | no pattern, or one the crafter cannot use (red, as AdvancedAE does) | plain slot |
+
+- `QuantumRack` draws rail, faces and lights in `ContainerScreenEvent.Render.Background`: above AE2's panel, below its buttons and the items. Only
+  the fade of an OFF item comes after the items. It follows the slots' places, one rail per run of slots side by side.
+- AdvancedAE marks an unusable pattern in its own background, which the rail covers, so INVALID draws that mark again.
+- `RackTextures` makes the moving pictures from the installed AdvancedAE and AE2 block textures, again after a resource reload. No textures of ours.
+- `QuantumTooltip`: the name stays a vanilla line for other mods, the rest is one component. The thin line is have / need of an ingredient, never
+  the progress of a craft: AE2 does not tell. Shift shows the pattern's own tooltip.
+- `drawManaged` around the little rectangles: outside of it each one is a draw call.
 
 ## Checks
 - `quantumCrafterCheck` (headless, `run-quantum/mods`): every rule on a real network, counting items. `quantumCrafterPacksCheck` the same beside
   the other addons, with a locked recipe; `quantumCrafterAddonCheck` that we stand aside. Mod lists: comment in `build.gradle`.
-- `quantumCrafterUiCheck` (rig, shaders): nine patterns in nine states, frames by pixel, all tooltips.
+- `quantumCrafterUiCheck` (rig, shaders): every state, all tooltips; frame and lamp colours against those read off the mock at the same tick
+  (`QuantumCrafterClient.clock`), what moves and what stands still. Locked, unusable and more than five ingredients are told to the client by the
+  check. `quantumCrafterPacksUiCheck` the same beside InsaneAE, ExtendedAE, Omnisequence, JEI and EMI. Shift is simulated (`shift`).
 - A sprinting server never unloads chunks: the save step stops the sprint and waits until the old block entity is removed.

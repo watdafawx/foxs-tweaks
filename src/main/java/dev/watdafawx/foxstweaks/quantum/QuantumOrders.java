@@ -88,8 +88,8 @@ public final class QuantumOrders implements ICraftingRequester {
     private record For(int slot, AEKey what) {
     }
 
-    /** Why something was not ordered. Stays after {@code until} until an order goes through, so that the status does not flicker. */
-    private record Refusal(State why, @Nullable AEKey culprit, long amount, long until, int tries) {
+    /** Why something was not ordered, and for MISSING how much of the culprit the plan had and needed. Stays after {@code until} until an order goes through, so that the status does not flicker. */
+    private record Refusal(State why, @Nullable AEKey culprit, long have, long need, long until, int tries) {
     }
 
     private final AENetworkedPoweredBlockEntity be;
@@ -307,8 +307,10 @@ public final class QuantumOrders implements ICraftingRequester {
     }
 
     private CrafterStatus look(int slot, long now) {
-        if (crafter.foxstweaks$patterns().getStackInSlot(slot).isEmpty() || !crafter.foxstweaks$valid(slot))
+        if (crafter.foxstweaks$patterns().getStackInSlot(slot).isEmpty())
             return CrafterStatus.NONE;
+        if (!crafter.foxstweaks$valid(slot))
+            return CrafterStatus.of(State.INVALID);
         if (!crafter.foxstweaks$enabled(slot))
             return CrafterStatus.of(State.OFF);
 
@@ -333,7 +335,7 @@ public final class QuantumOrders implements ICraftingRequester {
             batch = Math.min(batch, (job.limitMaxOutput - have) / perCraft);
 
             if (batch <= 0)
-                return CrafterStatus.of(State.LIMIT, have, job.limitMaxOutput);
+                return CrafterStatus.of(State.LIMIT, List.of(new Item(output.what(), have, job.limitMaxOutput)));
         }
 
         if (!crafter.foxstweaks$hasRoom(job))
@@ -342,16 +344,19 @@ public final class QuantumOrders implements ICraftingRequester {
         var taken = new KeyCounter();
         var waiting = new ArrayList<Item>();
         var noRecipe = new ArrayList<Item>();
+        var uses = new ArrayList<Item>();
         var shortNow = new HashSet<AEKey>();
         For hard = null, soft = null;
-        AEKey loop = null;
+        Item loop = null, refused = null;
 
         for (var input : job.pattern.getInputs()) {
             var min = job.minimumInputToKeep(input);
             var ready = Arrays.stream(input.getPossibleInputs()).filter(v -> crafts(slot, job, input, v, min, taken) > 0).findFirst();
 
             if (ready.isPresent()) {
-                taken.add(ready.get().what(), need(job, input, ready.get(), 1));
+                var takes = need(job, input, ready.get(), 1);
+                taken.add(ready.get().what(), takes);
+                uses.add(new Item(ready.get().what(), takes, 0));
                 continue;
             }
 
@@ -359,18 +364,19 @@ public final class QuantumOrders implements ICraftingRequester {
 
             if (heldBack.isPresent()) {
                 blocked |= 1 << slot;
-                loop = heldBack.get().what();
+                loop = progress(job, input, heldBack.get(), min);
                 continue;
             }
 
             Order running = null;
-            GenericStack next = null, known = null;
+            GenericStack ordered = null, next = null, known = null;
 
             for (var variant : input.getPossibleInputs()) {
                 var order = order(variant.what());
 
                 if (order != null && !refused(slot, variant.what(), now)) {
                     running = order;
+                    ordered = variant;
                     break;
                 }
 
@@ -383,12 +389,12 @@ public final class QuantumOrders implements ICraftingRequester {
             }
 
             if (running == null && known == null) {
-                var first = input.getPossibleInputs()[0];
-                noRecipe.add(new Item(first.what(), stored(first.what(), min + need(job, input, first, 1)), min + need(job, input, first, 1)));
+                noRecipe.add(progress(job, input, input.getPossibleInputs()[0], min));
                 continue;
             }
 
-            var what = running != null ? running.what : (next != null ? next : known).what();
+            var chosen = ordered != null ? ordered : next != null ? next : known;
+            var what = chosen.what();
             var amount = running != null ? running.left : 0;
 
             if (running == null && next != null) {
@@ -404,14 +410,17 @@ public final class QuantumOrders implements ICraftingRequester {
             }
 
             shortNow.add(what);
+            uses.add(new Item(what, need(job, input, chosen, 1), 0));
             var why = running != null && running.link != null ? null : refusalFor(slot, what);
 
             if (why == null)
                 waiting.add(new Item(what, amount, 0));
             else if (refusals.get(why).why() == State.NO_CPU || refusals.get(why).why() == State.STOPPED)
                 soft = why;
-            else
+            else {
                 hard = why;
+                refused = progress(job, input, chosen, min);
+            }
         }
 
         // What waits for something AE2 will not bring must not hold up the others.
@@ -425,32 +434,51 @@ public final class QuantumOrders implements ICraftingRequester {
             return CrafterStatus.of(State.NO_RECIPE, noRecipe);
 
         if (loop != null)
-            return CrafterStatus.of(State.LOOP, List.of(new Item(loop, 0, 0), new Item(output.what(), 0, 0)));
+            return CrafterStatus.of(State.LOOP, List.of(loop, new Item(output.what(), 0, 0)));
 
         if (hard != null) {
             var why = refusals.get(hard);
-            var ingredient = new Item(hard.what(), why.amount(), 0);
 
             if (why.culprit() == null)
-                return CrafterStatus.of(State.NO_RECIPE, List.of(new Item(hard.what(), 0, 1)));
+                return CrafterStatus.of(State.NO_RECIPE, List.of(refused));
 
-            return CrafterStatus.of(why.why(), why.why() == State.MISSING ? List.of(new Item(why.culprit(), 0, 0), ingredient)
-                    : List.of(ingredient, new Item(why.culprit(), 0, 0)));
+            return CrafterStatus.of(why.why(), switch (why.why()) {
+                case MISSING -> List.of(new Item(why.culprit(), why.have(), why.need()), refused);
+                case MINIMUM -> List.of(refused, new Item(why.culprit(), minimum(job, why.culprit()), 0));
+                default -> List.of(refused, new Item(why.culprit(), 0, 0));
+            });
         }
 
         // Deliveries come in small lots: it is still crafting between two of them.
         if (now - crafted[slot] <= LOOK * 2L)
-            return CrafterStatus.of(State.CRAFTING);
+            return CrafterStatus.of(State.CRAFTING, uses);
         if (!waiting.isEmpty())
             return CrafterStatus.of(State.WAITING, waiting);
         if (soft != null)
-            return CrafterStatus.of(refusals.get(soft).why(), Math.max(1, (refusals.get(soft).until() - now + 19) / 20), 0);
+            return CrafterStatus.of(refusals.get(soft).why(), Math.max(1, (refusals.get(soft).until() - now + 19) / 20), WAIT / 20);
 
         // Everything is there, so if the crafter still would not, another mod forbids it.
         asking = true;
         var most = crafter.foxstweaks$most(job);
         asking = false;
-        return CrafterStatus.of(most > 0 ? State.CRAFTING : State.LOCKED);
+        return most > 0 ? CrafterStatus.of(State.CRAFTING, uses) : CrafterStatus.of(State.LOCKED);
+    }
+
+    /** What there is of an ingredient, and what there must be for one craft. */
+    private Item progress(CraftingJob job, IInput input, GenericStack variant, long min) {
+        var target = min + need(job, input, variant, 1);
+        return new Item(variant.what(), stored(variant.what(), target), target);
+    }
+
+    /** What a pattern keeps of an ingredient. */
+    private static long minimum(CraftingJob job, AEKey what) {
+        long most = 0;
+
+        for (var input : job.pattern.getInputs())
+            if (Arrays.stream(input.getPossibleInputs()).anyMatch(variant -> variant.what().equals(what)))
+                most = Math.max(most, job.minimumInputToKeep(input));
+
+        return most;
     }
 
     /** A pattern that is switched on and can be crafted. */
@@ -531,13 +559,17 @@ public final class QuantumOrders implements ICraftingRequester {
         return own != null && now < own.until() || any != null && now < any.until();
     }
 
-    private void refuse(int slot, AEKey what, State why, @Nullable AEKey culprit, long amount, long now) {
+    private void refuse(int slot, AEKey what, State why, @Nullable AEKey culprit, long now) {
+        refuse(slot, what, why, culprit, 0, 0, now);
+    }
+
+    private void refuse(int slot, AEKey what, State why, @Nullable AEKey culprit, long have, long need, long now) {
         var key = new For(slot, what);
         var before = refusals.get(key);
         var tries = before == null || before.why() != why ? 0 : before.tries() + 1;
         // A CPU or a cancelled job may be free again any time; a plan that failed fails again until the player does something.
         var wait = why == State.NO_CPU || why == State.STOPPED ? WAIT : Math.min(LONGEST, WAIT << Math.min(tries, 8));
-        refusals.put(key, new Refusal(why, culprit, amount, now + wait, tries));
+        refusals.put(key, new Refusal(why, culprit, have, need, now + wait, tries));
         again = true;
     }
 
@@ -594,14 +626,16 @@ public final class QuantumOrders implements ICraftingRequester {
             } catch (Exception e) {
                 LOG.debug("Quantum Crafter at {}: no plan for {}", be.getBlockPos(), order.what, e);
                 orders.remove(order);
-                refuse(ALL, order.what, State.STOPPED, null, 0, now);
+                refuse(ALL, order.what, State.STOPPED, null, now);
                 continue;
             }
 
             if (plan.simulation()) {
                 orders.remove(order);
                 var missing = plan.missingItems().getFirstKey();
-                refuse(ALL, order.what, State.MISSING, missing, order.left, now);
+                var have = missing == null ? 0 : plan.usedItems().get(missing);
+                var lacking = missing == null ? 0 : plan.missingItems().get(missing);
+                refuse(ALL, order.what, State.MISSING, missing, have, have + lacking, now);
                 continue;
             }
 
@@ -628,13 +662,13 @@ public final class QuantumOrders implements ICraftingRequester {
             var size = smaller.getOrDefault(order.what, 0);
 
             if (result.errorCode() == CraftingSubmitErrorCode.MISSING_INGREDIENT)
-                refuse(ALL, order.what, State.STOPPED, null, 0, now);
+                refuse(ALL, order.what, State.STOPPED, null, now);
             else if (result.errorDetail() instanceof UnsuitableCpus cpus && cpus.tooSmall() > 0 && cpus.busy() == 0 && BATCH >> size > 1) {
                 smaller.put(order.what, size + 1);
                 again = true;
             } else {
                 tight = true;
-                refuse(ALL, order.what, State.NO_CPU, null, 0, now);
+                refuse(ALL, order.what, State.NO_CPU, null, now);
             }
         }
     }
@@ -653,7 +687,7 @@ public final class QuantumOrders implements ICraftingRequester {
 
             if (consumes(plan, output)) {
                 if (asked) {
-                    refuse(slot, order.what, State.LOOP, output, order.left, now);
+                    refuse(slot, order.what, State.LOOP, output, now);
                     fine = false;
                 } else {
                     order.undoing |= 1 << slot;
@@ -662,7 +696,7 @@ public final class QuantumOrders implements ICraftingRequester {
                 var kept = belowMinimum(job, plan);
 
                 if (kept != null) {
-                    refuse(slot, order.what, State.MINIMUM, kept, order.left, now);
+                    refuse(slot, order.what, State.MINIMUM, kept, now);
                     fine = false;
                 }
             }
@@ -742,10 +776,10 @@ public final class QuantumOrders implements ICraftingRequester {
                 smaller.computeIfPresent(order.what, (what, size) -> size > 1 ? size - 1 : null);
             else
                 // By the player, or because its CPU is gone: do not start it again at once.
-                refuse(ALL, order.what, State.STOPPED, null, 0, now);
+                refuse(ALL, order.what, State.STOPPED, null, now);
 
             // A CPU is free. The others try now, by turn, before this pattern has it again.
-            refusals.replaceAll((key, why) -> why.why() != State.NO_CPU ? why : new Refusal(why.why(), why.culprit(), why.amount(), now, why.tries()));
+            refusals.replaceAll((key, why) -> why.why() != State.NO_CPU ? why : new Refusal(why.why(), why.culprit(), why.have(), why.need(), now, why.tries()));
             be.saveChanges();
             return;
         }

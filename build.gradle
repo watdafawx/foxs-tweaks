@@ -792,6 +792,14 @@ neoForge {
             systemProperty 'foxstweaks.quantumCrafterUiCheck', 'true'
         }
 
+        // The same screen beside InsaneAE, ExtendedAE and the other addons, JEI and EMI. run-quantum-packs-ui/mods: those of run-quantum-packs,
+        // JEI, EMI, Iris, Sodium.
+        quantumCrafterPacksUiCheck {
+            client()
+            gameDirectory = file('run-quantum-packs-ui')
+            systemProperty 'foxstweaks.quantumCrafterUiCheck', 'true'
+        }
+
         // Dev-only headless check of the wire engine (dev/WiresCheck). run-wires/mods: AE2 and GuideME.
         // Writes foxstweaks-wires-check.txt and stops the server.
         wiresCheck {

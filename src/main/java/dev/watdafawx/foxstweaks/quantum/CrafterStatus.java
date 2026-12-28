@@ -11,26 +11,29 @@ import net.minecraft.network.codec.StreamCodec;
 public record CrafterStatus(State state, List<Item> items, long a, long b) {
     /** Order is what the packet carries. */
     public enum State {
-        /** No pattern, or one the crafter itself marks as unusable. */
+        /** No pattern. */
         NONE,
+        /** items: a is what one craft takes of it. */
         CRAFTING,
         /** items: what AE2 still has to deliver. */
         WAITING,
         /** items: a is what there is of it, b what one craft needs. */
         NO_RECIPE,
-        /** items: what AE2 cannot get, then the ingredient that needs it. */
+        /** items: what AE2 cannot get, a of the b its plan needs, then the ingredient that is made of it. */
         MISSING,
-        /** items: the ingredient, then this pattern's own output, from which alone AE2 could make it. */
+        /** items: the ingredient, a of b as with NO_RECIPE, then this pattern's own output, from which alone AE2 could make it. */
         LOOP,
-        /** items: the ingredient, then what making it would take below its minimum. */
+        /** items: the ingredient, a of b as with NO_RECIPE, then what making it would take below its minimum, which is a. */
         MINIMUM,
-        /** a: seconds until the next try. */
+        /** a: seconds until the next try, b: how many it waits in all. */
         NO_CPU,
-        /** a: seconds until the next try. */
+        /** a and b as with NO_CPU. */
         STOPPED,
-        /** a of b. */
+        /** items: the product, a of b. */
         LIMIT,
-        OFF, REDSTONE, FULL, LOCKED, OFFLINE;
+        OFF, REDSTONE, FULL, LOCKED, OFFLINE,
+        /** A pattern the crafter itself marks as unusable. */
+        INVALID;
 
         private static final State[] ALL = values();
     }

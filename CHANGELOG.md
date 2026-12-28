@@ -8,8 +8,11 @@
   crafts as the farmed item arrives.
 - It respects the minimum you keep and the limit of each pattern, uses any substitute that can be crafted, and never takes a product apart to make
   the same product again. Patterns that need the same ingredient take turns.
-- Each pattern shows what it is doing: crafting, waiting on AE2 for what and how many, no recipe for what, no free crafting CPU, limit
-  reached or switched off. Point at it to read it. Shift shows the pattern itself.
+- The nine patterns sit in a dark rail, and each lights up with what it is doing, in its own colour and motion: crafting runs like the crafter's
+  own face, waiting on AE2 climbs up the sides, no recipe is a broken red frame, no free crafting CPU counts down to the next try, stock limit
+  reached is lit and still. Switched off, stopped by redstone, no room or offline is dark and faded.
+- Point at a pattern to read it: what AE2 still has to bring, how much there is of what is needed, or what one craft takes. Shift shows the
+  pattern itself.
 - Crafting jobs survive a restart, and end when you take the card out or break the crafter.
 - Setting "Crafting Card in the Quantum Crafter", on by default. If AdvancedAE Addon is installed, its own version of this is used.
 

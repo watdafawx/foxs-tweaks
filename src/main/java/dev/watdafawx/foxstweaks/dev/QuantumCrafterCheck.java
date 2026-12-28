@@ -304,10 +304,13 @@ public final class QuantumCrafterCheck {
             pattern(0, pickaxe(), 64);
         });
         until("AE2 is asked for both ingredients of 64 pickaxes at once", 60, () -> is(0, State.WAITING) && status(0).items().size() == 2);
+        until("while it crafts it names what one pickaxe takes", 2000, () -> is(0, State.CRAFTING) && status(0).items().size() == 2
+                && status(0).items().containsAll(List.of(new CrafterStatus.Item(AEItemKey.of(Items.IRON_INGOT), 3, 0), new CrafterStatus.Item(AEItemKey.of(Items.STICK), 2, 0))));
         until("64 pickaxes from raw iron and logs", 6000, () -> me.count(Items.IRON_PICKAXE) == 64);
         look(300, "one job per ingredient, no more than the limit needs, nothing left over", () -> jobs.size() == 2 && me.count(Items.IRON_INGOT) == 0 && me.count(Items.STICK) == 0
                 && me.count(Items.RAW_IRON) == 108 && me.count(Items.OAK_LOG) == 16);
-        look(1, "stock limit reached, 64 of 64", () -> is(0, State.LIMIT) && status(0).a() == 64 && status(0).b() == 64);
+        look(1, "stock limit reached, 64 of 64", () -> is(0, State.LIMIT)
+                && status(0).items().equals(List.of(new CrafterStatus.Item(AEItemKey.of(Items.IRON_PICKAXE), 64, 64))));
         s.then(1, p -> grid().getStorageService().getInventory().extract(AEItemKey.of(Items.IRON_PICKAXE), 10, Actionable.MODULATE, IActionSource.empty()));
         until("ten taken out are made again", 3000, () -> me.count(Items.IRON_PICKAXE) == 64);
         look(100, "from exactly what ten need", () -> jobs.size() == 4 && me.count(Items.RAW_IRON) == 78 && me.count(Items.IRON_INGOT) == 0);
@@ -353,7 +356,8 @@ public final class QuantumCrafterCheck {
             pattern(0, pickaxe(), 10);
             keep(0, Items.STICK, 64);
         });
-        until("AE2 may not use up what the pattern keeps", 200, () -> is(0, State.MINIMUM));
+        until("AE2 may not use up what the pattern keeps", 200, () -> is(0, State.MINIMUM)
+                && status(0).items().equals(List.of(new CrafterStatus.Item(AEItemKey.of(Items.IRON_INGOT), 0, 3), new CrafterStatus.Item(AEItemKey.of(Items.STICK), 64, 0))));
         look(300, "and does not", () -> jobs.isEmpty() && me.count(Items.STICK) == 70);
 
         fresh("failed plan", () -> new ItemStack[] {from(Items.RAW_IRON, Items.IRON_INGOT)}, Items.STICK, 1000);
@@ -361,7 +365,7 @@ public final class QuantumCrafterCheck {
             machine.put(Items.RAW_IRON, new Made(Items.IRON_INGOT, 1));
             pattern(0, pickaxe(), 0);
         });
-        until("names what AE2 has no recipe for", 200, () -> is(0, State.MISSING) && status(0).items().getFirst().what().equals(AEItemKey.of(Items.RAW_IRON)));
+        until("names what AE2 has no recipe for", 200, () -> is(0, State.MISSING) && status(0).items().getFirst().equals(new CrafterStatus.Item(AEItemKey.of(Items.RAW_IRON), 0, 192)));
         look(1100, "tries again ever less often", () -> plans >= 2 && plans <= 4 && jobs.isEmpty() && is(0, State.MISSING));
         s.then(1, p -> put(Items.RAW_IRON, 30));
         until("and carries on once it is there", 1300, () -> me.count(Items.IRON_PICKAXE) == 10);
@@ -373,7 +377,7 @@ public final class QuantumCrafterCheck {
             machine.put(Items.COBBLESTONE, new Made(Items.COAL, 1));
             pattern(0, torch(), 0);
         });
-        until("no free crafting CPU, with the seconds to go", 200, () -> is(0, State.NO_CPU) && status(0).a() >= 1 && status(0).a() <= 10);
+        until("no free crafting CPU, with the seconds to go", 200, () -> is(0, State.NO_CPU) && status(0).a() >= 1 && status(0).a() <= 10 && status(0).b() == 10);
         look(500, "asks again every ten seconds, not every tick", () -> plans >= 2 && plans <= 5 && jobs.isEmpty());
         s.then(1, p -> me.cancelJobs());
         until("carries on when one is free", 2000, () -> me.count(Items.TORCH) >= 256);
@@ -396,7 +400,7 @@ public final class QuantumCrafterCheck {
             machine.put(Items.IRON_BLOCK, new Made(Items.IRON_INGOT, 9));
             pattern(0, block(), 0);
         });
-        until("does not take blocks apart to make blocks", 200, () -> is(0, State.LOOP) && status(0).items().getLast().what().equals(AEItemKey.of(Items.IRON_BLOCK)));
+        until("does not take blocks apart to make blocks", 200, () -> is(0, State.LOOP) && status(0).items().getFirst().equals(new CrafterStatus.Item(AEItemKey.of(Items.IRON_INGOT), 0, 9)) && status(0).items().getLast().what().equals(AEItemKey.of(Items.IRON_BLOCK)));
         look(700, "nor later", () -> jobs.isEmpty() && me.count(Items.IRON_BLOCK) == 10);
         s.then(1, p -> pattern(1, pickaxe(), 6));
         until("another pattern may have ingots made of them", 2000, () -> me.count(Items.IRON_PICKAXE) == 6);

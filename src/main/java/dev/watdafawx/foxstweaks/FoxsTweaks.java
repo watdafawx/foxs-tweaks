@@ -130,7 +130,7 @@ public class FoxsTweaks {
             dev.watdafawx.foxstweaks.quantum.QuantumCrafters.init(modBus);
 
             if (FMLEnvironment.dist.isClient())
-                dev.watdafawx.foxstweaks.client.quantum.QuantumCrafterClient.install();
+                dev.watdafawx.foxstweaks.client.quantum.QuantumCrafterClient.install(modBus);
             if (!FMLEnvironment.production && System.getProperty("foxstweaks.quantumCrafterCheck") != null)
                 dev.watdafawx.foxstweaks.dev.QuantumCrafterCheck.install(System.getProperty("foxstweaks.quantumCrafterCheck"));
             if (!FMLEnvironment.production && FMLEnvironment.dist.isClient() && Boolean.getBoolean("foxstweaks.quantumCrafterUiCheck"))
