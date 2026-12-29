@@ -469,7 +469,7 @@ public final class WireWorldShot {
         step(12, mc -> {
         });
         click(12);
-        wheel("a click on a link opens its menu", "Filter", "Faster", "Carries", "Remove");
+        wheel("a click on a link opens its menu", "Filter", "Faster", "Carries", "Reverse", "Remove");
         hover("Faster");
         hover("Carries");
         hover("Filter");

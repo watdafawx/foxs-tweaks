@@ -154,8 +154,14 @@ public final class WireWheelScreen extends Screen {
             return List.of(plain("collect", null, act(Action.COLLECT, "")), plain("send", null, act(Action.SEND, "")), filter,
                     plain("remove", about.node() ? null : text("remove.none"), act(Action.REMOVE, "")));
 
-        return List.of(filter, plain("faster", about.kind().filter(Kind::moves).isPresent() ? null : text("faster.no_need"), () -> open(Page.FASTER)),
-                plain("carries", null, () -> open(Page.CARRIES)), plain("unlink", null, act(Action.REMOVE, "")));
+        var ring = new ArrayList<>(List.of(filter, plain("faster", about.kind().filter(Kind::moves).isPresent() ? null : text("faster.no_need"), () -> open(Page.FASTER)),
+                plain("carries", null, () -> open(Page.CARRIES)), plain("reverse", null, act(Action.REVERSE, ""))));
+
+        if (about.links() > 1)
+            ring.add(plain("reverse_all", null, act(Action.REVERSE_ALL, "")));
+
+        ring.add(plain("unlink", null, act(Action.REMOVE, "")));
+        return ring;
     }
 
     private List<Choice> faster() {

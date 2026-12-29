@@ -224,6 +224,23 @@ public final class WireManage {
                     edit = WireEdit.update(old.switchedOff());
                 }
             }
+            case REVERSE -> {
+                for (var id : edit.boxes()) {
+                    var wire = net.graph.wires().get(id);
+
+                    if (wire == null)
+                        continue;
+
+                    var refused = usable(player, net, wire.from());
+                    refused = refused == null ? usable(player, net, wire.to()) : refused;
+
+                    if (refused != null)
+                        return refused;
+                }
+
+                if (!net.graph.canReverse(edit.boxes()))
+                    return text("gui.note.reverse_taken");
+            }
             case UPGRADE -> {
                 var wire = net.graph.wires().get(edit.a());
                 var tier = Tier.byName(edit.text());

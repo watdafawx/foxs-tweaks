@@ -89,7 +89,11 @@ public final class WireWheel {
         UNDO,
         /** text: the id of the network to work with. */
         NETWORK,
-        CHART
+        CHART,
+        /** Turns the link round. */
+        REVERSE,
+        /** Turns every link between the same two boxes round. */
+        REVERSE_ALL
     }
 
     /** From the client: a pull. Every one of {@code from} feeds {@code to}, or gets from it when flipped. No kind: what both ends support. */
@@ -126,7 +130,7 @@ public final class WireWheel {
      * What the menu shows about a block or a link.
      *
      * @param node   whether there is a Wire Node; for a link always
-     * @param links  how many wires it is about, and how many of them take a filter
+     * @param links  how many wires it is about (for a link: all between its two boxes), and how many of them take a filter
      * @param kind   what those carry, for the filter's entries: of the first one that takes a filter
      * @param kinds  what a link could carry
      * @param filter the entries that are in every one of those wires

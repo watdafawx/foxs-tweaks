@@ -523,7 +523,7 @@ public final class WireHand {
         if (!wire.enabled())
             detail.append(" \u00b7 ").append(Component.translatable("foxstweaks.wires.gui.status.off"));
 
-        return new WireWheel.About(text("menu.link", from, to), detail, true, 1, wire.kind().filterable() ? 1 : 0, Optional.of(wire.kind()), kinds(player, net, wire), wire.filter(),
+        return new WireWheel.About(text("menu.link", from, to), detail, true, net.graph.between(wire.from(), wire.to()).size(), wire.kind().filterable() ? 1 : 0, Optional.of(wire.kind()), kinds(player, net, wire), wire.filter(),
                 wire.deny(), wire.tier());
     }
 
@@ -621,6 +621,26 @@ public final class WireHand {
                 WireUndo.remember(player, step, text("undo.unlinked", name));
                 player.serverLevel().playSound(null, player.blockPosition(), SoundEvents.TRIPWIRE_CLICK_OFF, SoundSource.BLOCKS, 0.5F, 1.2F);
                 say(player, text("unlinked", name));
+            }
+            case REVERSE, REVERSE_ALL -> {
+                var ids = act.action() == WireWheel.Action.REVERSE ? List.of(wire.id()) : net.graph.between(wire.from(), wire.to());
+                var before = ids.stream().map(net.graph.wires()::get).filter(w -> w.kind().available()).toList();
+                var refused = WireManage.edit(player, net, WireEdit.reverse(ids));
+
+                if (refused != null) {
+                    say(player, bad(refused));
+                    return;
+                }
+
+                step.add(new WireUndo.Reversed(net.id, before));
+                WireUndo.remember(player, step, text("undo.reversed", name));
+                player.serverLevel().playSound(null, player.blockPosition(), SoundEvents.TRIPWIRE_CLICK_ON, SoundSource.BLOCKS, 0.5F, 1.4F);
+                var message = before.size() == 1 ? WireLinks.sentence(net.graph.wires().get(wire.id()), to, from) : text("reversed", before.size(), to, from);
+
+                if (before.stream().anyMatch(w -> w.craft() > 0))
+                    message.append(" ").append(text("reversed.craft").withStyle(ChatFormatting.YELLOW));
+
+                say(player, message);
             }
             case CARRIES -> {
                 var kind = Kind.usable().stream().filter(k -> k.name().equals(act.text())).findFirst().orElse(null);

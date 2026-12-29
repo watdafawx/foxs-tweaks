@@ -283,6 +283,35 @@ final class WireUndo {
         }
     }
 
+    /** @param before the wires as they were, turned round together */
+    record Reversed(UUID net, List<Wire> before) implements Act {
+        @Override
+        public @Nullable Component undo(ServerPlayer player) {
+            var net = network(player, this.net);
+            var left = net == null ? List.<Wire>of() : before.stream().filter(w -> net.graph.wires().containsKey(w.id())).toList();
+
+            if (left.isEmpty())
+                return null;
+
+            for (var wire : left) {
+                var is = net.graph.wires().get(wire.id());
+
+                // Its level has a step of its own.
+                if (!is.withUpgrade(wire.upgrade()).equals(wire.reversed()))
+                    return WireHand.text("undo.changed");
+            }
+
+            var refused = WireManage.edit(player, net, WireEdit.reverse(left.stream().map(Wire::id).toList()));
+
+            // Turning round switched crafting off.
+            for (var wire : left)
+                if (refused == null && wire.craft() > 0)
+                    refused = WireManage.edit(player, net, WireEdit.update(wire));
+
+            return refused;
+        }
+    }
+
     record Upgraded(UUID net, int wire, Tier before, Tier after) implements Act {
         @Override
         public @Nullable Component undo(ServerPlayer player) {

@@ -67,6 +67,14 @@ public record Wire(int id, int from, int to, Kind kind, List<String> filter, boo
         return new Wire(newId, newFrom, newTo, kind, filter, deny, keep, priority, split, enabled, fromSide, toSide, upgrade, craft);
     }
 
+    /**
+     * The other way round. Each block keeps the face it was used on; filter, level and the rest stay. Crafting a stock goes off: it would
+     * start to fill the other box.
+     */
+    public Wire reversed() {
+        return new Wire(id, to, from, kind, filter, deny, keep, priority, split, enabled, toSide, fromSide, upgrade, 0);
+    }
+
     public Wire withUpgrade(Optional<Upgrade> value) {
         return new Wire(id, from, to, kind, filter, deny, keep, priority, split, enabled, fromSide, toSide, value, craft);
     }

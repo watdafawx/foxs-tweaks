@@ -496,6 +496,18 @@ public final class WiresScreen extends Screen implements KitScaled {
         note = WireLook.text("note.box_wires_deleted");
     }
 
+    private void reverse(List<Integer> wires) {
+        if (!graph().canReverse(wires)) {
+            note = WireLook.text("note.reverse_taken");
+            return;
+        }
+
+        var crafts = wires.stream().map(graph().wires()::get).anyMatch(w -> w.craft() > 0);
+        edit(WireEdit.reverse(wires));
+        note = WireLook.text(crafts ? "note.reversed_craft" : "note.reversed");
+        stale = true;
+    }
+
     private void connect(Box from, Box to) {
         for (var end : List.of(from, to)) {
             var linked = WireLook.linked(graph(), end);
@@ -933,6 +945,15 @@ public final class WiresScreen extends Screen implements KitScaled {
     private void switches(Wire wire, int y) {
         side(new KitSwitch(() -> theme, sideX, y + 2, WireLook.text("enabled"), wire.enabled(),
                 on -> setWire(v -> with(v, v.split(), on, v.fromSide(), v.toSide()))), "enabled");
+        var pair = graph().between(wire.from(), wire.to());
+        var turn = sideX + 40;
+        side(new KitButton(() -> theme, turn, y, 18, 16, Component.literal("\u21C4"), b -> reverse(List.of(wire.id()))), "reverse");
+
+        if (pair.size() > 1) {
+            var all = WireLook.text("reverse_all");
+            side(new KitButton(() -> theme, turn + 20, y, font.width(all) + 10, 16, all, b -> reverse(graph().between(wire.from(), wire.to()))), "reverse_all");
+        }
+
         var text = WireLook.text("delete_wire");
         side(new KitButton(() -> theme, sideX + SIDE_W - 6 - font.width(text) - 14, y, font.width(text) + 14, 16, text, b -> delete()), null);
     }

@@ -543,6 +543,21 @@ final class WireHandCheck {
             var said = act(anna, wire(10, 5, Kind.ITEM), WireWheel.Action.CARRIES, "FLUID");
             check("Carries: not what the blocks have no storage for", said.startsWith("hand.nothing_shared") && net.graph.wires().get(id).kind() == Kind.ITEM, said);
 
+            var before = wire(10, 5, Kind.ITEM);
+            act(anna, before, WireWheel.Action.REVERSE, "");
+            check("Reverse turns the link round and keeps its filter", net.graph.wires().get(id).equals(before.reversed()), net.graph.wires().get(id));
+            undo(anna);
+            check("Undo turns it back", net.graph.wires().get(id).equals(before), net.graph.wires().get(id));
+            store.apply(net, WireEdit.connect(before.to(), before.from(), Kind.ITEM));
+            var other = wire(5, 10, Kind.ITEM);
+            said = act(anna, before, WireWheel.Action.REVERSE, "");
+            check("not onto a wire of its kind the other way", net.graph.wires().get(id).equals(before) && said.contains("reverse_taken"), said);
+            act(anna, before, WireWheel.Action.REVERSE_ALL, "");
+            check("Reverse all swaps both", net.graph.wires().get(id).equals(before.reversed()) && net.graph.wires().get(other.id()).equals(other.reversed()), net.graph.wires().values());
+            undo(anna);
+            check("and Undo both", net.graph.wires().get(id).equals(before) && net.graph.wires().get(other.id()).equals(other), net.graph.wires().values());
+            store.apply(net, WireEdit.disconnect(other.id()));
+
             var gold = Tier.GOLD.icon().getItem();
             anna.player.getInventory().setItem(21, new ItemStack(gold, 1));
             said = act(anna, wire(10, 5, Kind.ITEM), WireWheel.Action.FASTER, "GOLD");

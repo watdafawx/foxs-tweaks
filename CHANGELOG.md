@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.181.0
+
+- Wires: turn a link round without making it again. "Reverse" is in the Wire Tool's menu of a link and on a selected wire in the chart;
+  "Reverse all" turns every wire between the same two boxes. Filter and upgrade stay. Keeping a stock by autocrafting is switched off by it.
+
 ## 1.180.0
 
 - Wires: the chart is a window now. Drag its bottom right corner to resize it; it opens again at that size.

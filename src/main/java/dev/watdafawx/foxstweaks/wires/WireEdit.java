@@ -48,7 +48,9 @@ public record WireEdit(Op op, int a, int b, List<Integer> boxes, String text, Op
         /** box a, which is of a linked network. */
         REMOVE_LINKED,
         /** wire id a gets level text, {@code BASIC} to take it off. The server takes and gives the items: {@link WireManage#edit}. */
-        UPGRADE
+        UPGRADE,
+        /** wires whose ids are in boxes: their ends swap, all or none. */
+        REVERSE
     }
 
     public static final Codec<WireEdit> CODEC = RecordCodecBuilder.create(i -> i.group(
@@ -122,6 +124,10 @@ public record WireEdit(Op op, int a, int b, List<Integer> boxes, String text, Op
         return of(Op.UPGRADE, wire, 0, List.of(), tier.name());
     }
 
+    public static WireEdit reverse(List<Integer> wires) {
+        return of(Op.REVERSE, 0, 0, wires, "");
+    }
+
     /** Never trusted: a changed client can send any wire. */
     private static Wire sane(Wire w) {
         return new Wire(w.id(), w.from(), w.to(), w.kind(), w.filter().stream().filter(f -> f.length() <= FILTER_LENGTH).toList(), w.deny(), w.keep(),
@@ -159,6 +165,7 @@ public record WireEdit(Op op, int a, int b, List<Integer> boxes, String text, Op
             case STORAGE -> node.map(graph.nodes()::get).ifPresent(n -> graph.putNode(n.withStorageNetwork(a == 1)));
             case HIDE -> node.map(graph.nodes()::get).ifPresent(n -> graph.putNode(n.withHidden(a == 1)));
             case REMOVE_LINKED -> graph.removeLinked(a);
+            case REVERSE -> graph.reverse(boxes);
             case UPGRADE -> {
                 var tier = Tier.byName(text);
 

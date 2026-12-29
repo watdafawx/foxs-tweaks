@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.Objects;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -210,6 +211,31 @@ public final class WireGraph {
 
         wires.put(old.id(), changed.withEnds(old.id(), old.from(), old.to()).withUpgrade(old.upgrade()));
         revision++;
+    }
+
+    /** The wires between two boxes, whichever way they point, of kinds that are there. */
+    public List<Integer> between(int a, int b) {
+        return wires.values().stream().filter(w -> w.kind().available() && (w.from() == a && w.to() == b || w.from() == b && w.to() == a)).map(Wire::id).toList();
+    }
+
+    /** Whether none of those would become the second wire of its kind the same way. */
+    public boolean canReverse(List<Integer> ids) {
+        return ids.stream().map(wires::get).filter(Objects::nonNull).allMatch(w -> {
+            var there = find(w.to(), w.from(), w.kind());
+            return there == null || ids.contains(there.id());
+        });
+    }
+
+    /** Turns those wires round, all of them or none. */
+    public void reverse(List<Integer> ids) {
+        if (!canReverse(ids))
+            return;
+
+        for (var id : new LinkedHashSet<>(ids))
+            if (wires.get(id) instanceof Wire wire && wire.kind().available()) {
+                wires.put(id, wire.reversed());
+                revision++;
+            }
     }
 
     public void removeWire(int id) {
