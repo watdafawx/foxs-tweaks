@@ -257,7 +257,6 @@ public final class WiresMeShot {
         step(10, mc -> WiresShot.scale(mc, 3));
 
         // ---- an upgrade that is crafted
-        step(3, mc -> WiresShot.click(mc, WiresShot.centre(WiresShot.screen(mc).devLevel())));
         step(16, mc -> WiresShot.at(mc, WiresShot.centre(WiresShot.level(mc, Tier.IRON))));
         shot("m13-level-list");
         step(6, mc -> WiresShot.click(mc, WiresShot.centre(WiresShot.level(mc, Tier.IRON))));

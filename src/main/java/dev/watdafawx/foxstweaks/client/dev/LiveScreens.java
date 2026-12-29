@@ -40,7 +40,8 @@ final class LiveScreens {
                 mock("example-empty", "the same with nothing in it", () -> new ExampleMock(ExampleMock.empty(), m -> {
                 })),
                 served("magnet", "the Item Magnet", List.of("curios", "ae2"), MagnetLive::magnet, p -> MagnetNetwork.sendState(p, true, false)),
-                served("magnetar", "the Magnetar", List.of("curios", "ae2"), MagnetLive::magnetar, MagnetLive::openMagnetar));
+                served("magnetar", "the Magnetar", List.of("curios", "ae2"), MagnetLive::magnetar, MagnetLive::openMagnetar),
+                served("wires", "the wiring chart", List.of(), WiresLive::base, WiresLive::open));
     }
 
     /** A screen that gets all it shows through its constructor. */

@@ -225,8 +225,9 @@ second time, and a wire with nothing to do waits longer each time. `WireLevelsCh
   each extra alone, the Lines menu with real clicks, 160 links, night. Then what 40, 160, 500 and 1000 links cost (`WireLinesCost`, `INFO` lines): the settings take
   turns in short pieces, so load on rig hits all alike; compare medians, and only with the "without the tool" row of the same run. `-PwireCost` runs only this
   part, `-PwireLinks=160` only that many, `-PwireProfile` adds where time and garbage come from. `clip3-*` Glow, `clip4-*` a new link.
-- `runWiresShot` (on rig, `run-wires-gui/`): the chart with real clicks, the settings, links, frames in the world. It also starts a
+- `runWiresShot` (on rig, `run-wires-gui/`): the chart with real clicks, the panel, tabs, resizing, links, frames in the world, 400 wires (`WiresScreen#devCost`, ms a frame). It also starts a
   second client (`WiresGuest`, folder `run-wires-gui/guest`) that joins as a real second player, is invited, wires, and is taken off.
+- To work on its look: `tools\live.ps1 -Start -Screen wires -Dir run-wires-gui` ([live-reload.md](live-reload.md)); sample data in `client/dev/WiresLive`.
 
 ## The chart (`client/wires/`)
 Made to stay calm with many wires: the overview shows only which box feeds which, one box up close shows its wires, the side
@@ -234,12 +235,18 @@ panel shows one thing at a time. Keep it that way: no wire labels on the overvie
 
 - `WiresClient` receives snapshots, `WiresScreen` is input and side panel, `WireChart` the overview (drawing, view, hit tests),
   `WireLayout` where its boxes lie, `WireFocus` one box up close, `WireLook` names and icons, `WireSlots` the filter grid and
-  the inventory picker.
+  the inventory picker, `WireNetTabs` the networks along the top, `WireLevels` the row of five speed keys, `WirePath` the curve of one wire.
+- A centred window. Its corner is dragged to resize it (`resizeTo`, at least 440 x 240); the size is in `ClientConfig` (`wiresChartWidth`,
+  `wiresChartHeight`), and is only cut to the screen when shown, never saved that way.
 - State is `focus` (box up close, -1 = overview), `selected` (boxes), `selectedWire`, and `picking` (the other end of a new wire
-  is being chosen on the overview). Panel: the network's settings (`settings`), else wire,
-  else one box, else several boxes, else "Needs attention".
-- The network button at the top left shows name and colour and opens the menu (switch, new, settings). `WireNetPanel` is the settings panel:
-  Network, Players, Links. Everything about sharing stays in there, off the chart.
+  is being chosen on the overview). Panel: wire, else one box, else several boxes, else the network (`showsNetwork`).
+- `WireNetPanel` is that last one: Network, Players, Links. Everything about sharing stays in there, off the chart. Its Network tab ends with the
+  stuck wires; the button with "!" and their number in the title row is there whatever the panel shows, and each click goes to the next one.
+- Buttons lie on the chart's bottom left, the legend on its bottom right (`WireChart#legend`: only what this network has). `STRIP` keeps "Fit" off them.
+- On the overview all wires between two boxes are one line (`Line`), with a strand per kind that moves or is stuck. Moving = dashes in the
+  colour of the kind, stuck = colour of the problem and a "!", else grey. The statuses come once a second, so `moving` holds on for 2.5 s,
+  or slow wires would blink. Lines are laid out once (`layoutLines`) and drawn inside `drawManaged`: `GuiGraphics#fill` flushes each time otherwise.
+- The port on a box's right is hollow when nothing leaves it, but always there: a new wire is dragged from it.
 - Boxes of a linked network have a strip in its colour and "from <network>"; `WireLook#linked` has what is known about them.
 - An edit is applied to the local graph and sent (`edit`). Snapshots from before it (`ack`) are skipped, or they would undo the
   newest change for a moment; what comes in during a drag waits until the mouse is released. The engine forgets all statuses on
@@ -251,16 +258,16 @@ panel shows one thing at a time. Keep it that way: no wire labels on the overvie
   back (until the next drag, or until the chart closes).
 - `WireLayout`: flow order (sources first, sinks last; in a loop the box already fed with the most connections goes next), then
   each box one column right of what feeds it, columns ordered and levelled by their neighbours. Wires against that order are
-  *returns*: a bent arrow on the box, drawn dashed only with "Show every wire" or while pointing at the box. A wire over several
+  *returns*: a bent arrow on the box, drawn only with "All wires" or while pointing at the box. A wire over several
   columns gets a free lane in between, so arranged lines run under no box. Boxes without wires lie in rows below.
 - `WireFocus` has its own zoom: where the chart is narrower than 400 GUI pixels it is drawn smaller, in whole screen pixels.
-- Only `FULL`, `UNLOADED`, `PAUSED` and the failures of crafting (`NO_PATTERN`, `MISSING`, `NO_CPU`, `CANCELLED`) are problems (`WireLook#problem`); nothing else gets a colour on the overview.
-- Levels show in three places: the Speed button of a wire (`WireLevels`), the one in the network's settings, and arrow heads on the lanes up close, one per level.
+- Only `FULL`, `UNLOADED`, `PAUSED` and the failures of crafting (`NO_PATTERN`, `MISSING`, `NO_CPU`, `CANCELLED`) are problems (`WireLook#problem`); beside them only what moves gets a colour on the overview.
+- Levels show in three places: the row of a wire (`WireLevels`), the one in the network's panel, and arrow heads on the lanes up close, one per level.
   The overview stays without them.
 - Zoom has fixed steps so that a font pixel is a whole number of screen pixels. Below that, boxes show only their icon.
 - The ground is dark in the light theme too: the wire colours cannot be told apart on light grey.
 - Items are drawn near their box in depth and the depth buffer is cleared between boxes that overlap; without it a covered item shines through.
-- JEI and EMI do not show here: the chart fills the screen, so their list has no room. The filter takes stacks from the inventory picker, or typed ids and `#tags`.
+- JEI and EMI do not show here: it is no container screen. The filter takes stacks from the inventory picker, or typed ids and `#tags`.
 - A second wire between the same two boxes is of the next free kind both can hold.
 - `WireNodeEntity` refreshes a node's block only when the block changed: it must not reset the storage network switch.
 - `run-wires-gui/mods`: Iris, Sodium 0.8.13, AE2 + GuideME for the interface row and the AE2 skin, FTB Teams + FTB Library + Architectury for the team switch, and the mods of the other kinds as in `run-wires`; shaders as in AGENTS.md.

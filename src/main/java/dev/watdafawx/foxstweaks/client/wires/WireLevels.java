@@ -1,43 +1,27 @@
 package dev.watdafawx.foxstweaks.client.wires;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
 import org.jetbrains.annotations.Nullable;
 
-import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import dev.watdafawx.foxstweaks.wires.Kind;
 import dev.watdafawx.foxstweaks.wires.Tier;
 import dev.watdafawx.foxstweaks.wires.me.MeLink;
 import io.github.watdafawx.foxui.KitButton;
-import io.github.watdafawx.foxui.KitPopover;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
 
-/** Choosing the speed level of a wire or a whole network: a button with the level it has, and a list with what each one moves and costs. */
+/** Choosing the speed level of a wire or a whole network: a row of all five, whose tooltips say what each one moves and costs. */
 final class WireLevels {
-    private static final int ROW = 20, MENU_W = 148;
-
     private final WiresScreen screen;
-    private @Nullable KitPopover menu;
 
     WireLevels(WiresScreen screen) {
         this.screen = screen;
-    }
-
-    /**
-     * @param shown the level on the button
-     * @param own   the level that was put there, marked in the list
-     * @param kinds whose numbers the tooltips give
-     * @param cost  how many items a level takes
-     */
-    KitButton button(int x, int y, int w, Tier shown, Tier own, List<Kind> kinds, int cost, Component tip, Consumer<Tier> pick) {
-        var button = new WireNetPanel.MarkedButton(screen::theme, x, y, w, 18, shown.title(), WireLook.color(shown), shown.icon(), b -> open((KitButton) b, own, kinds, cost, pick))
-                .opensMenu();
-        button.setTooltip(Tooltip.create(tip));
-        return button;
     }
 
     static Component rates(Tier tier, List<Kind> kinds) {
@@ -49,42 +33,61 @@ final class WireLevels {
         return text;
     }
 
-    private void open(KitButton at, Tier own, List<Kind> kinds, int cost, Consumer<Tier> pick) {
-        menu = new KitPopover(screen::theme, MENU_W, Tier.values().length * ROW - 2).attach(FoxKit.POPOVERS, screen);
-        var player = Minecraft.getInstance().player;
+    /**
+     * @param own   the level that was put there, which is lit
+     * @param kinds whose numbers the tooltips give
+     * @param cost  how many items a level takes
+     * @param about said with the level that is on it
+     * @param why   why the player may not change it, or null
+     */
+    List<KitButton> row(int x, int y, int w, int h, int gap, Tier own, List<Kind> kinds, int cost, Component about, @Nullable Component why, Consumer<Tier> pick) {
+        List<KitButton> keys = new ArrayList<>();
+        var count = Tier.values().length;
+        var wide = (w - gap * (count - 1)) / count;
 
         for (var tier : Tier.values()) {
-            var tip = Component.empty().append(tier.title()).append("\n").append(rates(tier, kinds));
-
-            if (tier == own && tier != Tier.BASIC) {
-                tip.append("\n").append(WireLook.text("level.here"));
-            } else if (tier == Tier.BASIC) {
-                tip.append("\n").append(WireLook.text(own == tier ? "level.none" : "level.take_off"));
-            } else if (!player.hasInfiniteMaterials()) {
-                var have = player.getInventory().items.stream().filter(s -> Tier.of(s) == tier).mapToInt(s -> s.getCount()).sum();
-                tip.append("\n").append(WireLook.text("level.cost", cost, tier.icon().getHoverName(), have).withStyle(have < cost ? ChatFormatting.RED : ChatFormatting.WHITE));
-
-                if (have < cost && MeLink.linked(player))
-                    tip.append("\n").append(WireLook.text("level.me").withStyle(ChatFormatting.GREEN));
-            }
-
-            var row = new WireNetPanel.MarkedButton(screen::theme, 0, 0, MENU_W, 18, tier.title(), WireLook.color(tier), tier.icon(), b -> {
-                menu.close();
-
+            var icon = tier.icon();
+            var key = new KitButton(screen::theme, x + tier.ordinal() * (wide + gap), y, wide, h, tier.title(), b -> {
                 if (tier != own)
                     pick.accept(tier);
-            });
-            row.setSelected(tier == own);
-            row.setTooltip(Tooltip.create(tip));
-            menu.add(row, 0, tier.ordinal() * ROW);
+            }) {
+                @Override
+                protected void renderLabel(GuiGraphics g, int color, int yOff) {
+                    if (icon.isEmpty())
+                        g.fill(getX() + width / 2 - 3, getY() + height / 2 - 1 + yOff, getX() + width / 2 + 3, getY() + height / 2 + yOff, color);
+                    else
+                        g.renderItem(icon, getX() + (width - 16) / 2, getY() + (height - 16) / 2 + yOff);
+                }
+            };
+            key.setSelected(tier == own);
+            key.active = why == null;
+            key.setTooltip(Tooltip.create(why == null ? tip(tier, own, kinds, cost, about)
+                    : Component.empty().append(tier.title()).append("\n").append(rates(tier, kinds)).append("\n").append(why)));
+            keys.add(screen.side(key, null));
         }
 
-        menu.open(at, KitPopover.Side.BELOW, screen.width, screen.height);
+        return keys;
     }
 
-    // ---- for the check
+    private static Component tip(Tier tier, Tier own, List<Kind> kinds, int cost, Component about) {
+        var player = Minecraft.getInstance().player;
+        var tip = Component.empty().append(tier.title()).append("\n").append(rates(tier, kinds));
 
-    @Nullable KitPopover menu() {
-        return menu != null && menu.isOpen() ? menu : null;
+        if (tier == own)
+            return tip.append("\n").append(WireLook.text(tier == Tier.BASIC ? "level.none" : "level.here")).append("\n").append(about.copy().withStyle(ChatFormatting.GRAY));
+
+        if (tier == Tier.BASIC)
+            return tip.append("\n").append(WireLook.text("level.take_off"));
+
+        if (player.hasInfiniteMaterials())
+            return tip;
+
+        var have = player.getInventory().items.stream().filter(s -> Tier.of(s) == tier).mapToInt(s -> s.getCount()).sum();
+        tip.append("\n").append(WireLook.text("level.cost", cost, tier.icon().getHoverName(), have).withStyle(have < cost ? ChatFormatting.RED : ChatFormatting.WHITE));
+
+        if (have < cost && MeLink.linked(player))
+            tip.append("\n").append(WireLook.text("level.me").withStyle(ChatFormatting.GREEN));
+
+        return tip;
     }
 }

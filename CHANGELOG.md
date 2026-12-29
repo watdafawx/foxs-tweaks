@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Wires: the chart is a window now. Drag its bottom right corner to resize it; it opens again at that size.
+- Wires: your networks are tabs along the top, with a + for a new one. With more than fit, use the arrows or the mouse wheel.
+- Wires: the five speed levels are a row of buttons, for a wire and for the whole network, instead of a list.
+- Wires: name, frame colour, speed, players and links of a network show whenever nothing is selected. Stuck wires are listed below, and a
+  warning button at the top counts them; click it to go from one to the next.
+- Wires: new look for the chart. Wires that are moving something run in the colour of what they carry, quiet ones are grey, stuck ones have a
+  "!". A legend in the corner says what the colours mean. Tidy, All wires and Fit are on the chart itself.
+
 ## 1.179.0
 
 - Wire Tool: distant and cross-dimension links show a glowing portal at each end, the other end’s coordinates or dimension, and the live transfer status. The chart keeps the remote dimension visible even when a node is unloaded.

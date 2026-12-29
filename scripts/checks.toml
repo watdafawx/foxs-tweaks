@@ -137,7 +137,7 @@ files = ["client/wires/WireLines.java", "client/wires/WirePen.java", "client/wir
 files = ["wires/me/**", "client/wires/WiresScreen.java", "client/wires/WireLook.java", "dev/MeWorkshop.java"]
 [wiresShot]
 # The whole way too: nodes, chart, engine. WireGraph for the places of boxes.
-files = ["client/dev/WiresShot.java", "client/wires/Wire[!HLPW]*.java", "client/wires/WireLa*.java", "client/wires/WireLook.java", "client/wires/WireLevels.java", "client/wires/ChemicalIcon.java", "client/wires/WireHighlight.java", "client/wires/node/**", "wires/WireGraph.java", "wires/WireNetwork.java", "wires/WireHub.java", "wires/WireManage.java", "wires/WireSnapshot.java", "client/dev/WiresGuest.java"]
+files = ["client/dev/WiresShot.java", "client/dev/WiresLive.java", "client/wires/WirePath.java", "client/wires/Wire[!HLPW]*.java", "client/wires/WireLa*.java", "client/wires/WireLook.java", "client/wires/WireLevels.java", "client/wires/ChemicalIcon.java", "client/wires/WireHighlight.java", "client/wires/node/**", "wires/WireGraph.java", "wires/WireNetwork.java", "wires/WireHub.java", "wires/WireManage.java", "wires/WireSnapshot.java", "client/dev/WiresGuest.java"]
 [wiresShot.lines]
 "client/FoxsTweaksKeys.java" = "WIRE_FRAMES"
 [variantCrafterCheck]

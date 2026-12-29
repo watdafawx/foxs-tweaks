@@ -45,7 +45,7 @@ final class WireNetPanel {
         NETWORK, PEOPLE, LINKS
     }
 
-    private static final int ROW = 20, LINE_H = 26, MENU_W = 156, MENU_H = 18;
+    private static final int ROW = 20, MENU_W = 156, MENU_H = 18;
 
     /** @param color a strip on the left, or 0; {@code buttons} from right to left */
     private record Line(int color, Component name, Component small, boolean bad, List<LineButton> buttons) {
@@ -65,13 +65,6 @@ final class WireNetPanel {
             this.icon = icon;
         }
 
-        private boolean menu;
-
-        MarkedButton opensMenu() {
-            menu = true;
-            return this;
-        }
-
         @Override
         protected void renderLabel(GuiGraphics g, int text, int yOff) {
             var top = getY() + yOff;
@@ -83,11 +76,8 @@ final class WireNetPanel {
                 g.renderItem(icon, getX() + 2, top + height / 2 - 8);
             }
 
-            GuiKitTheme.drawClippedText(g, Minecraft.getInstance().font, getMessage(), getX() + (icon.isEmpty() ? 17 : 21), getX() + width - (menu ? 14 : 4),
+            GuiKitTheme.drawClippedText(g, Minecraft.getInstance().font, getMessage(), getX() + (icon.isEmpty() ? 17 : 21), getX() + width - 3,
                     top + (height - 7) / 2, text, false);
-
-            for (var i = 0; menu && i < 3; i++)
-                g.fill(getX() + width - 11 + i, top + height / 2 - 1 + i, getX() + width - 6 - i, top + height / 2 + i, text);
         }
     }
 
@@ -96,7 +86,9 @@ final class WireNetPanel {
     private int scroll;
     /** Delete was pressed once. */
     private boolean sure;
-    private int x, w, listY, listH, warnY;
+    private int x, w, listY, listH, warnY, ownerY;
+    /** How high a row of the list is: links have their buttons below their name. */
+    private int lineH = 26;
     private List<Line> lines = List.of();
     private @Nullable KitScrollbar bar;
     private final Map<UUID, KitButton> boxButtons = new HashMap<>();
@@ -104,7 +96,7 @@ final class WireNetPanel {
     private @Nullable UUID boxesOf;
     private Map<Integer, Linked> boxes = Map.of();
     private @Nullable KitPopover popover;
-    private KitButton levelButton;
+    private List<KitButton> levels = List.of();
 
     WireNetPanel(WiresScreen screen) {
         this.screen = screen;
@@ -116,8 +108,13 @@ final class WireNetPanel {
         sure = false;
     }
 
-    KitButton devLevel() {
-        return levelButton;
+    /** Takes back a "delete" that was not confirmed. */
+    void calm() {
+        sure = false;
+    }
+
+    List<KitButton> devLevels() {
+        return levels;
     }
 
     /** What the panel depends on besides the snapshot. */
@@ -148,13 +145,14 @@ final class WireNetPanel {
     void build(int left, int top, int bottom, int wide) {
         x = left;
         w = wide;
-        listH = warnY = 0;
+        listH = warnY = ownerY = 0;
+        lineH = tab == Tab.LINKS ? 42 : 26;
         lines = List.of();
         bar = null;
         boxButtons.clear();
         var tabs = java.util.Arrays.stream(Tab.values()).<Component>map(t -> WireLook.text("tab." + WireLook.lower(t))).toList();
         screen.side(new KitSegmentedControl(screen::theme, x, top, w, 16, tabs, tab.ordinal(), i -> go(Tab.values()[i])), null);
-        var y = top + 24;
+        var y = top + 20;
 
         switch (tab) {
             case NETWORK -> network(y, bottom);
@@ -165,35 +163,37 @@ final class WireNetPanel {
 
     private void network(int y, int bottom) {
         var info = info();
-        screen.label(x, y + 5, WireLook.text("name"), false);
-        screen.field("network_name", x + 44, y, w - 44, info.name(), WireNet.NAME_LENGTH, name -> manage(WireManage.Op.RENAME, name, null, false));
-        y += ROW + 4;
+        screen.field("network_name", x, y, w, info.name(), WireNet.NAME_LENGTH, name -> manage(WireManage.Op.RENAME, name, null, false));
+        y += 19;
         screen.label(x, y, WireLook.text("color"), false);
-        y += 12;
+        y += 10;
 
         for (var color : DyeColor.values()) {
             var icon = WireLook.dye(color);
             var name = Component.translatable("color.minecraft." + color.getName());
-            var key = new KitButton(screen::theme, x + color.ordinal() % 8 * 24, y + color.ordinal() / 8 * 22, 20, 20, name,
+            var key = new KitButton(screen::theme, x + color.ordinal() % 8 * 19, y + color.ordinal() / 8 * 19, 18, 18, name,
                     b -> manage(WireManage.Op.COLOR, color.getName(), null, false)) {
                 @Override
                 protected void renderLabel(GuiGraphics g, int text, int yOff) {
-                    g.renderItem(icon, getX() + 2, getY() + 1 + yOff);
+                    g.renderItem(icon, getX() + 1, getY() + yOff);
                 }
             };
             key.setSelected(color == info.color());
             screen.side(key, null).setTooltip(Tooltip.create(name));
         }
 
-        y += 50;
-        screen.label(x, y + 5, WireLook.text("level"), false);
-        var tip = Component.empty().append(WireLook.text(info.manage() ? "level.network.tip" : "owner_only.tip")).append("\n")
-                .append(WireLevels.rates(info.tier(), Kind.moving()));
-        levelButton = screen.side(screen.levels().button(x + 44, y, w - 44, info.tier(), info.tier(), Kind.moving(), ServerConfig.WIRES_NETWORK_UPGRADE_COST.get(), tip,
-                tier -> manage(WireManage.Op.UPGRADE, tier.name(), null, false)), null);
-        levelButton.active = info.manage();
-        y += ROW + 6;
-        screen.label(x, y, Component.literal(screen.cut(WireLook.text("owner", info.ownerName()).getString(), w)), false);
+        y += 41;
+        screen.label(x, y, WireLook.text("level.title", info.tier().title()), true);
+        y += 10;
+        levels = screen.levels().row(x, y, w, 20, 3, info.tier(), Kind.moving(), ServerConfig.WIRES_NETWORK_UPGRADE_COST.get(), WireLook.text("level.network.tip"),
+                info.manage() ? null : WireLook.text("owner_only.tip"), tier -> manage(WireManage.Op.UPGRADE, tier.name(), null, false));
+        y += 23;
+        screen.label(x, y, Component.literal(screen.cut(info.tier().rate(Kind.ITEM).getString(), w)), false);
+        ownerY = y + 15;
+
+        // The question takes the place of the list.
+        if (!sure)
+            screen.troubleArea(ownerY + 11, bottom - 18);
 
         if (!info.manage() && !info.members().containsKey(screen.me()))
             return;
@@ -314,7 +314,7 @@ final class WireNetPanel {
             return;
         }
 
-        popover = menu(screen, free, null, n -> {
+        popover = menu(screen, free, n -> {
             manage(WireManage.Op.LINK, "", n.id(), true);
             // The next thing anyone does with a link.
             browse(n.id());
@@ -378,7 +378,7 @@ final class WireNetPanel {
     }
 
     /** A menu of networks, each with its colour. */
-    static KitPopover menu(WiresScreen screen, List<Networks.Entry> networks, @Nullable UUID current, Consumer<Networks.Entry> pick) {
+    private static KitPopover menu(WiresScreen screen, List<Networks.Entry> networks, Consumer<Networks.Entry> pick) {
         var popover = new KitPopover(screen::theme, MENU_W, 0).maxContentHeight(200).attach(FoxKit.POPOVERS, screen);
         var y = 0;
 
@@ -388,7 +388,6 @@ final class WireNetPanel {
                 popover.close();
                 pick.accept(net);
             }), 0, y);
-            item.setSelected(net.id().equals(current));
             item.setTooltip(Tooltip.create(net.operator() ? WireLook.text("network.operator", net.name(), net.owner()) : WireLook.text("network.of", net.name(), net.owner())));
             y += MENU_H + 2;
         }
@@ -399,8 +398,8 @@ final class WireNetPanel {
     private void list(List<Line> all, int y, int bottom) {
         lines = all;
         listY = y;
-        listH = Math.min(all.size(), (bottom - y) / LINE_H) * LINE_H;
-        var fit = listH / LINE_H;
+        listH = Math.min(all.size(), (bottom - y) / lineH) * lineH;
+        var fit = listH / lineH;
         scroll = Mth.clamp(scroll, 0, all.size() - fit);
         var room = w;
 
@@ -421,7 +420,7 @@ final class WireNetPanel {
                 var text = WireLook.text(button.key);
                 var wide = font().width(text) + 10;
                 right -= wide;
-                var made = screen.side(new KitButton(screen::theme, right, listY + i * LINE_H + 4, wide, 16, text, b -> button.action.accept((KitButton) b)), button.key);
+                var made = screen.side(new KitButton(screen::theme, right, listY + i * lineH + (lineH > 26 ? 22 : 4), wide, 16, text, b -> button.action.accept((KitButton) b)), button.key);
                 right -= 3;
 
                 if (button.boxesOf != null)
@@ -440,15 +439,15 @@ final class WireNetPanel {
         var theme = screen.theme();
         var room = w - (bar == null ? 0 : KitScrollbar.SMALL_W + 3);
 
-        for (var i = 0; i < listH / LINE_H && scroll + i < lines.size(); i++) {
+        for (var i = 0; i < listH / lineH && scroll + i < lines.size(); i++) {
             var line = lines.get(scroll + i);
-            var y = listY + i * LINE_H;
-            theme.drawRow(g, x, y, room, LINE_H - 2, false, false);
+            var y = listY + i * lineH;
+            theme.drawRow(g, x, y, room, lineH - 2, false, false);
 
             if (line.color != 0)
-                g.fill(x + 1, y + 1, x + 4, y + LINE_H - 3, line.color);
+                g.fill(x + 1, y + 1, x + 4, y + lineH - 3, line.color);
 
-            var wide = room - 12 - line.buttons.stream().mapToInt(b -> font().width(WireLook.text(b.key)) + 13).sum();
+            var wide = room - 12 - (lineH > 26 ? 0 : 1) * line.buttons.stream().mapToInt(b -> font().width(WireLook.text(b.key)) + 13).sum();
             g.drawString(font(), screen.cut(line.name.getString(), wide), x + 8, y + 4, theme.rowText, false);
             g.drawString(font(), screen.cut(line.small.getString(), wide), x + 8, y + 14,
                     GuiKitTheme.ensureContrast(line.bad ? theme.error : theme.muted, theme.rowBg, 4.5), false);
@@ -456,6 +455,15 @@ final class WireNetPanel {
 
         if (tab == Tab.LINKS && lines.isEmpty())
             wrapped(g, WireLook.text("links.none"), warnY, theme.muted);
+
+        if (tab == Tab.NETWORK) {
+            theme.drawDivider(g, x, ownerY - 5, w);
+            var graph = screen.data().graph();
+            var count = WireLook.text("count", graph.nodes().size(), graph.wires().size()).getString();
+            var counted = screen.chart().smallWidth(count, 1);
+            g.drawString(font(), screen.cut(WireLook.text("owner", info().ownerName()).getString(), w - counted - 4), x, ownerY, theme.muted, false);
+            screen.chart().small(g, count, x + w - counted, ownerY + 1, counted + 1, theme.muted, 1);
+        }
 
         if (tab == Tab.NETWORK && sure) {
             var text = info().manage() ? WireLook.text("sure.delete", screen.data().graph().nodes().size()) : WireLook.text("sure.leave");

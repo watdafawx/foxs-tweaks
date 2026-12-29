@@ -21,7 +21,7 @@ import dev.watdafawx.foxstweaks.wires.WireGraph;
  * overview leaves out. Works in chart units, see {@link WireChart}.
  */
 final class WireLayout {
-    private static final int GAP_X = 52, GAP_Y = 22, STEP_X = WireChart.BOX_W + GAP_X;
+    private static final int GAP_X = 36, GAP_Y = 18, STEP_X = WireChart.BOX_W + GAP_X;
     /** The height kept free where a wire passes a column on its way to a later one. */
     private static final int PASS_H = 4;
 

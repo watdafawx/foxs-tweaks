@@ -208,6 +208,12 @@ public final class ClientConfig {
             .comment("When the coloured frames of Wire Nodes show on their blocks. HOLDING: while you hold a Wire Tool or Wire Node.",
                     "The eye button in the wiring chart and a key change this.")
             .defineEnum("wiresNodeFrames", WireFrames.HOLDING);
+    public static final ModConfigSpec.IntValue WIRES_CHART_WIDTH = BUILDER
+            .comment("Width of the wiring chart's window; drag its corner to change it")
+            .defineInRange("wiresChartWidth", 548, 320, 3840);
+    public static final ModConfigSpec.IntValue WIRES_CHART_HEIGHT = BUILDER
+            .comment("Height of the wiring chart's window; drag its corner to change it")
+            .defineInRange("wiresChartHeight", 272, 200, 2160);
 
     static {
         BUILDER.pop();

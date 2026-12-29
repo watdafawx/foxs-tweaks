@@ -154,6 +154,7 @@ public final class WiresShot {
 
         // ---- the overview
         shot("a1-overview", true);
+        window();
         step(1, mc -> {
             check("the client has its own copy of the graph", screen(mc).devData().graph() != WireStore.get(mc.getSingleplayerServer()).net(screen(mc).devData().info().id()).graph, "same object");
             double a = screen(mc).devPlace(mob)[0], b = screen(mc).devPlace(store)[0], c = screen(mc).devPlace(furnaces)[0];
@@ -270,7 +271,7 @@ public final class WiresShot {
         step(3, mc -> click(mc, screen(mc).devNeighbour(wireOf(mc, store, furnaces).id())));
         step(2, mc -> {
             check("clicking a neighbour goes to that box", screen(mc).devFocus() == furnaces && screen(mc).devWire() < 0, "" + screen(mc).devFocus());
-            click(mc, plus(screen(mc).devHub(), 0, 31 - screen(mc).devHub()[1]));
+            click(mc, screen(mc).devEmpty());
         });
         step(2, mc -> {
             check("clicking empty space goes back to the overview", screen(mc).devFocus() < 0, "" + screen(mc).devFocus());
@@ -291,6 +292,12 @@ public final class WiresShot {
             click(mc, screen(mc).devTrouble(0));
             check("clicking a problem opens its wire", hot >= 0 && screen(mc).devWire() == hot && screen(mc).devFocus() >= 0, hot + ", " + screen(mc).devWire());
         });
+
+        step(2, mc -> {
+            seen = new double[] { screen(mc).devWire() };
+            click(mc, centre(screen(mc).devAlarm()));
+        });
+        step(2, mc -> check("the warning above goes on to the next problem", screen(mc).devWire() >= 0 && screen(mc).devWire() != (int) seen[0], "" + screen(mc).devWire()));
 
         // ---- wiring from up close
         step(2, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
@@ -376,7 +383,7 @@ public final class WiresShot {
 
         // ---- the rectangle, Shift+click, then group
         step(3, mc -> {
-            at(mc, near(mc, crusherA, 82, -24));
+            at(mc, near(mc, crusherA, 53, -24));
             press(mc, 0, true);
         });
         step(4, mc -> at(mc, near(mc, crusherA, 20, 5)));
@@ -604,9 +611,8 @@ public final class WiresShot {
         step(3, mc -> FoxKit.POPOVERS.open(mc.screen).close());
 
         // ---- an upgrade for one wire
-        step(3, mc -> click(mc, centre(screen(mc).devLevel())));
         step(2, mc -> {
-            check("the speed button lists the five levels", screen(mc).devLevels() != null && screen(mc).devLevels().childWidgets().size() == 5, "" + screen(mc).devLevels());
+            check("the five levels are a row", screen(mc).devLevels().size() == 5 && screen(mc).devLevels().get(0).isSelected(), "" + screen(mc).devLevels());
             at(mc, centre(level(mc, Tier.GOLD)));
         });
         step(15, mc -> {
@@ -615,24 +621,20 @@ public final class WiresShot {
         step(12, mc -> click(mc, centre(level(mc, Tier.GOLD))));
         step(3, mc -> away(mc));
         upgrades("a gold upgrade goes onto the wire", Tier.GOLD, 0, net -> net.graph.wires().get(chemicalWire).tier() == Tier.GOLD);
+        step(1, mc -> check("and its key is lit", screen(mc).devLevels().get(Tier.GOLD.ordinal()).isSelected() && !screen(mc).devLevels().get(0).isSelected(), "not lit"));
         shot("t4-gold-wire", true);
-        step(3, mc -> click(mc, centre(screen(mc).devLevel())));
         step(12, mc -> click(mc, centre(level(mc, Tier.IRON))));
         upgrades("one the player lacks changes nothing", Tier.GOLD, 0, net -> net.graph.wires().get(chemicalWire).tier() == Tier.GOLD);
         step(3, mc -> away(mc));
         shot("t5-none-left", true);
-        step(3, mc -> click(mc, centre(screen(mc).devLevel())));
         step(12, mc -> click(mc, centre(level(mc, Tier.BASIC))));
         upgrades("taken off, it comes back", Tier.GOLD, 1, net -> net.graph.wires().get(chemicalWire).tier() == Tier.BASIC);
-        step(3, mc -> click(mc, centre(screen(mc).devLevel())));
         step(12, mc -> click(mc, centre(level(mc, Tier.GOLD))));
 
         // ---- one for the network
-        step(3, mc -> click(mc, centre(screen(mc).devNetwork())));
-        step(3, mc -> click(mc, centre(child(screen(mc).devMenu(), "Settings"))));
+        step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
         step(3, mc -> away(mc));
         shot("t6-network-basic", true);
-        step(3, mc -> click(mc, centre(screen(mc).devLevel())));
         step(2, mc -> at(mc, centre(level(mc, Tier.IRON))));
         step(15, mc -> {
         });
@@ -641,7 +643,6 @@ public final class WiresShot {
         step(3, mc -> away(mc));
         upgrades("one diamond upgrade speeds up the network", Tier.DIAMOND, 0, net -> net.tier() == Tier.DIAMOND);
         shot("t8-network-diamond", true);
-        step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
         step(3, mc -> click(mc, centre(widget(mc, "foxstweaks.wires.gui.fit"))));
         step(3, mc -> away(mc));
         shot("t9-upgraded-overview", true);
@@ -657,12 +658,8 @@ public final class WiresShot {
                     WireLevelsCheck.tankHolds(level, base.offset(3, 0, 0)) + ", " + WireLevelsCheck.jarHolds(level, base.offset(3, 0, 2)));
         }));
         step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
-        step(3, mc -> click(mc, centre(screen(mc).devNetwork())));
-        step(3, mc -> click(mc, centre(child(screen(mc).devMenu(), "Settings"))));
-        step(3, mc -> click(mc, centre(screen(mc).devLevel())));
         step(12, mc -> click(mc, centre(level(mc, Tier.BASIC))));
         upgrades("the network's comes back too", Tier.DIAMOND, 1, net -> net.tier() == Tier.BASIC);
-        step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
         step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
 
         // ---- the items
@@ -705,7 +702,7 @@ public final class WiresShot {
     }
 
     static AbstractWidget level(Minecraft mc, Tier tier) {
-        return (AbstractWidget) screen(mc).devLevels().childWidgets().get(tier.ordinal());
+        return screen(mc).devLevels().get(tier.ordinal());
     }
 
     private static Wire wireBy(Minecraft mc, int id) {
@@ -770,11 +767,9 @@ public final class WiresShot {
     private static void networks() {
         step(30, mc -> server(mc, WiresShot::friends));
         step(10, mc -> openChart());
-        step(5, mc -> click(mc, centre(screen(mc).devNetwork())));
-        step(2, mc -> check("the network button lists both networks", screen(mc).devMenu() != null && screen(mc).devMenu().isOpen()
-                && screen(mc).devMenu().childWidgets().size() == 4, "no menu"));
-        shot("n1-network-menu", false);
-        step(1, mc -> click(mc, centre(child(screen(mc).devMenu(), "Mia's base"))));
+        step(5, mc -> check("both networks have a tab", screen(mc).devTabs() == 2 && screen(mc).devTab("Mia's base") != null, "" + screen(mc).devTabs()));
+        shot("n1-network-tabs", true);
+        step(1, mc -> click(mc, centre(screen(mc).devTab("Mia's base"))));
         until("a click there switches to it", 40, mc -> screen(mc).devData().info().name().equals("Mia's base"));
         step(3, mc -> {
             check("its own boxes show", screen(mc).devData().graph().boxes().size() == 1 && !screen(mc).devData().info().manage(), statuses(mc));
@@ -783,9 +778,8 @@ public final class WiresShot {
         shot("n2-friends-network", true);
 
         // ---- a new one, named and coloured
-        step(3, mc -> click(mc, centre(screen(mc).devNetwork())));
-        step(1, mc -> click(mc, centre(child(screen(mc).devMenu(), "+ New"))));
-        until("New makes a network and shows its settings", 40, mc -> screen(mc).devSettings() && screen(mc).devData().info().manage()
+        step(1, mc -> click(mc, centre(starting(mc, "+"))));
+        until("the plus makes a network and shows its panel", 40, mc -> screen(mc).devSettings() && screen(mc).devData().info().manage()
                 && screen(mc).devData().graph().nodes().isEmpty());
         step(2, mc -> click(mc, centre(screen(mc).devField("network_name"))));
         step(2, mc -> {
@@ -851,11 +845,9 @@ public final class WiresShot {
             own = boxAt(mc, from);
             store = boxAt(mc, mid);
             linked = graph.linked().keySet().iterator().next();
-            key(mc, GLFW.GLFW_KEY_ESCAPE);
         });
         step(2, mc -> click(mc, centre(widget(mc, "foxstweaks.wires.gui.fit"))));
         step(2, mc -> {
-            check("Escape leaves the settings", !screen(mc).devSettings() && mc.screen instanceof WiresScreen, "still");
             at(mc, screen(mc).devBox(own, true));
             press(mc, 0, true);
         });
@@ -901,12 +893,6 @@ public final class WiresShot {
                         scale(mc, scale);
                     }
                 });
-
-                if (tab == 0) {
-                    step(2, mc -> click(mc, centre(screen(mc).devNetwork())));
-                    shot("p-scale" + scale + "-0-menu", false);
-                    step(3, mc -> click(mc, centre(child(screen(mc).devMenu(), "Settings"))));
-                }
 
                 step(3, mc -> click(mc, third(widget(mc, "foxstweaks.wires.gui.tab.network", 0), at)));
                 step(2, mc -> away(mc));
@@ -954,7 +940,6 @@ public final class WiresShot {
 
     /** The three settings for frames on blocks, and the switch of one node. */
     private static void frames() {
-        step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
         step(3, mc -> click(mc, screen(mc).devBox(own, false)));
         step(3, mc -> away(mc));
         shot("r0-node-switch", true);
@@ -1011,8 +996,6 @@ public final class WiresShot {
     }
 
     private static void delete() {
-        step(2, mc -> click(mc, centre(screen(mc).devNetwork())));
-        step(3, mc -> click(mc, centre(child(screen(mc).devMenu(), "Settings"))));
         step(3, mc -> click(mc, centre(widget(mc, "foxstweaks.wires.gui.delete_network"))));
         step(3, mc -> {
             check("Delete asks first", screen(mc).devData().info().name().startsWith("Factory"), "gone");
@@ -1025,7 +1008,134 @@ public final class WiresShot {
                 && WireNodePlacement.findAt(player.serverLevel(), mid) == null && count(player, from) + count(player, to) + count(player, mid) == 27 * 64,
                 count(player, from) + " + " + count(player, to) + " + " + count(player, mid))));
         shot("s2-after-delete", true);
+        crowd();
         step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
+    }
+
+    // ---- the window
+
+    private static int[] size;
+
+    private static void dragGrip(double x, double y) {
+        step(3, mc -> {
+            seen = screen(mc).devGrip();
+            at(mc, seen);
+            press(mc, 0, true);
+        });
+        step(3, mc -> at(mc, plus(seen, x / 2, y / 2)));
+        step(3, mc -> at(mc, plus(seen, x, y)));
+        step(3, mc -> {
+            press(mc, 0, false);
+            away(mc);
+        });
+    }
+
+    /** Its corner is dragged: larger, as far as the screen goes, as small as it gets, and what it was is remembered. */
+    private static void window() {
+        step(1, mc -> {
+            size = screen(mc).devWindow();
+            check("a window in the middle of the screen, not all of it", size[2] == ClientConfig.WIRES_CHART_WIDTH.getDefault() && size[3] == ClientConfig.WIRES_CHART_HEIGHT.getDefault()
+                    && Math.abs(size[0] * 2 + size[2] - mc.screen.width) < 2 && Math.abs(size[1] * 2 + size[3] - mc.screen.height) < 2, java.util.Arrays.toString(size));
+        });
+        dragGrip(20, 25);
+        step(2, mc -> {
+            var now = screen(mc).devWindow();
+            check("dragging the corner makes it larger", Math.abs(now[2] - size[2] - 40) <= 2 && Math.abs(now[3] - size[3] - 50) <= 2, java.util.Arrays.toString(now));
+            size = now;
+            tidyLook(mc, "larger");
+        });
+        shot("w1-larger", true);
+        step(5, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
+        step(10, mc -> openChart());
+        step(2, mc -> check("it opens as it was left", java.util.Arrays.equals(size, screen(mc).devWindow()), java.util.Arrays.toString(screen(mc).devWindow())));
+        dragGrip(300, 300);
+        step(2, mc -> {
+            var now = screen(mc).devWindow();
+            check("it never leaves the screen", now[2] == mc.screen.width - 4 && now[3] == mc.screen.height - 4, java.util.Arrays.toString(now));
+        });
+        shot("w2-largest", true);
+        dragGrip(-300, -300);
+        step(2, mc -> {
+            var now = screen(mc).devWindow();
+            check("nor gets too small to use", now[2] == 440 && now[3] == 240, java.util.Arrays.toString(now));
+        });
+        shot("w3-smallest", true);
+        step(2, mc -> click(mc, screen(mc).devBox(store, false)));
+        step(2, mc -> away(mc));
+        shot("w4-smallest-box", true);
+        step(2, mc -> click(mc, screen(mc).devLane(wireOf(mc, store, furnaces).id())));
+        step(2, mc -> away(mc));
+        shot("w5-smallest-wire", true);
+        step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
+        step(3, mc -> {
+            ClientConfig.WIRES_CHART_WIDTH.set(ClientConfig.WIRES_CHART_WIDTH.getDefault());
+            ClientConfig.WIRES_CHART_HEIGHT.set(ClientConfig.WIRES_CHART_HEIGHT.getDefault());
+            mc.resizeDisplay();
+            away(mc);
+        });
+    }
+
+    /** More networks than there is room for, and more wires than anyone wants to look at. */
+    private static void crowd() {
+        step(20, mc -> server(mc, (graph, player) -> {
+            for (var i = 1; i <= 12; i++)
+                WireStore.get(player.server).create(player.getUUID(), player.getGameProfile().getName(), "Network number " + i);
+        }));
+        until("new networks show up in the open chart", 60, mc -> screen(mc).devTabs() > 3);
+        step(2, mc -> check("not all of them fit", screen(mc).devTabs() < 12 && screen(mc).devTab("Network number 12") == null, "" + screen(mc).devTabs()));
+        shot("v1-many-tabs", true);
+        step(3, mc -> click(mc, centre(starting(mc, ">"))));
+        step(2, mc -> check("the arrow moves them on", screen(mc).devTab("Network number 12") == null && starting(mc, "<").active, "did not"));
+        step(3, mc -> {
+            at(mc, centre(starting(mc, ">")));
+
+            for (var i = 0; i < 12; i++)
+                scroll(mc, -1);
+        });
+        step(3, mc -> {
+            check("and the wheel as far as the last", screen(mc).devTab("Network number 12") != null && !starting(mc, ">").active, "did not");
+            click(mc, centre(screen(mc).devTab("Network number 12")));
+        });
+        until("a click on that opens it", 60, mc -> screen(mc).devData().info().name().equals("Network number 12"));
+        step(2, mc -> {
+            check("its tab stays where it is", screen(mc).devTab("Network number 12") != null, "scrolled away");
+            away(mc);
+        });
+        shot("v2-last-tab", true);
+        step(20, mc -> server(mc, (graph, player) -> {
+            base = player.blockPosition().offset(0, 0, 6);
+            var boxes = new ArrayList<Integer>();
+
+            for (var i = 0; i < 120; i++)
+                boxes.add(ghost(graph, "Machine " + i, i % 3 == 0 ? "barrel" : "furnace"));
+
+            for (var i = 0; i < 400; i++)
+                graph.addWire(boxes.get(i % 40), boxes.get(40 + (i % 40 * 2 + i / 40) % 80), Kind.usable().get(i / 40 % 3));
+        }));
+        until("120 boxes arrive", 60, mc -> screen(mc).devData().graph().boxes().size() == 120);
+        step(5, mc -> click(mc, centre(widget(mc, "foxstweaks.wires.gui.fit"))));
+        step(3, mc -> away(mc));
+        shot("v3-400-wires", true);
+        cost("400 wires, all in view");
+        step(3, mc -> {
+            var chart = screen(mc).devChart();
+            at(mc, new double[] { chart[0] + chart[2] / 2.0, chart[1] + 60 });
+
+            for (var i = 0; i < 4; i++)
+                scroll(mc, 1);
+        });
+        step(3, mc -> away(mc));
+        shot("v4-400-wires-closer", true);
+        cost("400 wires, closer");
+    }
+
+    private static void cost(String what) {
+        step(60, mc -> WiresScreen.devCost());
+        step(1, mc -> {
+            var took = WiresScreen.devCost();
+            REPORT.add("INFO " + what + ": " + String.format(java.util.Locale.ROOT, "%.2f ms a frame", took));
+            check(what + " do not eat the frame", took < 8, took + " ms");
+        });
     }
 
     private static void friends(WireGraph graph, ServerPlayer player) {
@@ -1357,7 +1467,7 @@ public final class WiresShot {
         check(where + ": all on screen, nothing overlaps", wrong.isEmpty(), String.join("; ", wrong));
     }
 
-    /** What of the chart overlaps, is cut off or lies off the screen. */
+    /** What of the chart overlaps, is cut off or lies out of its window. */
     static List<String> wrong(Minecraft mc) {
         record Area(String name, int x, int y, int w, int h) {
         }
@@ -1365,10 +1475,21 @@ public final class WiresShot {
         List<Area> areas = new ArrayList<>();
         List<String> wrong = new ArrayList<>(screen(mc).devLabelsCut());
         widgets(mc).forEach(w -> areas.add(new Area(w.getMessage().getString(), w.getX(), w.getY(), w.getWidth(), w.getHeight())));
+        var widgets = areas.size();
         screen(mc).devAreas().forEach(a -> areas.add(new Area("area", a[0], a[1], a[2], a[3])));
+        int[] window = screen(mc).devWindow(), chart = screen(mc).devChart();
 
-        if (widgets(mc).size() < 2)
-            wrong.add("only " + widgets(mc).size() + " widgets");
+        if (window[0] < 0 || window[1] < 0 || window[0] + window[2] > mc.screen.width || window[1] + window[3] > mc.screen.height)
+            wrong.add("the window leaves the screen: " + java.util.Arrays.toString(window));
+
+        if (widgets < 5)
+            wrong.add("only " + widgets + " widgets");
+
+        // Buttons lie on the chart or beside it, never across its edge.
+        for (var a : areas)
+            if (a.x < chart[0] + chart[2] && chart[0] < a.x + a.w && a.y < chart[1] + chart[3] && chart[1] < a.y + a.h
+                    && (a.x < chart[0] || a.y < chart[1] || a.x + a.w > chart[0] + chart[2] || a.y + a.h > chart[1] + chart[3]))
+                wrong.add("across the chart's edge: " + a);
 
         for (var i = 0; i < areas.size(); i++) {
             var a = areas.get(i);
@@ -1376,8 +1497,8 @@ public final class WiresShot {
             if (a.name.startsWith("foxstweaks."))
                 wrong.add("no text for " + a.name);
 
-            if (a.w <= 0 || a.h <= 0 || a.x < 0 || a.y < 0 || a.x + a.w > mc.screen.width || a.y + a.h > mc.screen.height)
-                wrong.add("off screen: " + a);
+            if (a.w <= 0 || a.h <= 0 || a.x < window[0] + 3 || a.y < window[1] + 3 || a.x + a.w > window[0] + window[2] - 3 || a.y + a.h > window[1] + window[3] - 3)
+                wrong.add("out of the window: " + a);
 
             for (var b : areas.subList(i + 1, areas.size()))
                 if (a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h)
@@ -1402,7 +1523,7 @@ public final class WiresShot {
     /** That many chart units from the middle of a box, whatever the zoom. */
     private static double[] near(Minecraft mc, int box, double x, double y) {
         double[] middle = screen(mc).devBox(box, false), port = screen(mc).devBox(box, true);
-        var zoom = (port[0] - middle[0]) / 64;
+        var zoom = (port[0] - middle[0]) / 48;
         return plus(middle, x * zoom, y * zoom);
     }
 
@@ -1438,6 +1559,8 @@ public final class WiresShot {
     }
 
     static void at(Minecraft mc, double[] point) throws Exception {
+        // A second client beside this one takes the focus when it starts, and without that nothing is dragged.
+        mc.setWindowActive(true);
         var window = mc.getWindow();
         var method = net.minecraft.client.MouseHandler.class.getDeclaredMethod("onMove", long.class, double.class, double.class);
         method.setAccessible(true);

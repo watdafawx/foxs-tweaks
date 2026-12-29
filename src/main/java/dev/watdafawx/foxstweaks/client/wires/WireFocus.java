@@ -133,8 +133,9 @@ final class WireFocus {
         return font.width(addText(in)) + 16;
     }
 
+    /** Below the box in the middle, each on the side its wire will be on; the corners are the screen's. */
     private int addX(boolean in) {
-        return in ? PAD : wide - PAD - addW(false);
+        return in ? wide / 2 - 3 - addW(true) : wide / 2 + 3;
     }
 
     // ---- what is under the mouse
@@ -209,7 +210,7 @@ final class WireFocus {
     // ---- drawing
 
     void render(GuiGraphics g, int mouseX, int mouseY, Set<Integer> selected, int selectedWire, @Nullable Box pulling) {
-        theme.drawInsetFrame(g, x, y, w, h, chart.ground());
+        WireChart.canvas(g, x, y, w, h, x + w / 2.0, y + h / 2.0, 12);
         g.pose().pushPose();
         g.pose().translate(x, y, 0);
         g.pose().scale((float) zoom, (float) zoom, 1);
@@ -237,6 +238,13 @@ final class WireFocus {
 
         hub(g, selected.contains(box.id()), pulling != null && target == box && pulling != box);
 
+        for (var lane : lanes)
+            if (lane.middle > HEAD - PITCH && lane.middle < bottom() + PITCH) {
+                var ink = ink(lane.wire);
+                WireChart.port(g, laneX(lane), lane.middle, 0, ink, true);
+                WireChart.port(g, laneX(lane) + laneW(), lane.middle, 0, ink, true);
+            }
+
         for (var side = 0; side < 2; side++)
             if (hidden[side] > 0) {
                 var track = bottom() - HEAD;
@@ -247,7 +255,7 @@ final class WireFocus {
         WireChart.clearDepth(g);
 
         if (pulling != null)
-            WireChart.stroke(g, new float[] { (float) pullX, (float) pullY, (float) localX(mouseX), (float) localY(mouseY) }, (float) (2 / zoom), WireChart.PULL);
+            new WirePath((float) pullX, (float) pullY, (float) localX(mouseX), (float) localY(mouseY)).ribbon(g, (float) (2 / zoom), 0, WireChart.PULL);
 
         g.flush();
         g.disableScissor();
@@ -264,31 +272,33 @@ final class WireFocus {
     private void heading(GuiGraphics g, boolean in) {
         var count = lanes.stream().filter(l -> l.in == in).count();
         var text = WireLook.text(count == 0 ? in ? "in.none" : "out.none" : in ? "in" : "out", count);
-        g.drawString(font, text, in ? PAD : wide - PAD - font.width(text), 10, chart.quiet(), false);
+        g.drawString(font, text, in ? PAD : wide - PAD - font.width(text), 10, WireChart.quiet(), false);
     }
 
     private void lane(GuiGraphics g, Lane lane, boolean selected, boolean hot) {
         var status = WireLook.status(data.status(), lane.wire);
         var off = status == Status.OFF;
-        var color = off ? chart.quiet() : chart.color(lane.wire.kind());
+        var color = off ? WireChart.quiet() : WireChart.color(lane.wire.kind());
         int left = laneX(lane), width = laneW(), middle = lane.middle;
 
-        if (selected || hot)
-            g.fill(left, middle - 17, left + width, middle + 17, chart.faded(color, selected ? 0.24F : 0.12F));
+        var moving = chart.moving(lane.wire);
+        var ink = ink(lane.wire);
 
-        var points = new float[] { left + 4, middle, left + width - 5, middle };
+        if (selected || hot)
+            g.fill(left, middle - 17, left + width, middle + 17, WireChart.faded(color, selected ? 0.24F : 0.12F));
+
+        var path = new WirePath(left + 3, middle, left + width - 7, middle);
+        var thick = (ink == WireChart.IDLE ? 1 : 2) + (selected ? 1 : 0);
 
         if (off || status == Status.UNLOADED || status == Status.PAUSED)
-            WireChart.dashes(g, points, 1.6F, color);
+            path.dashes(g, thick, 0, 6, 11, 0, ink);
         else
-            WireChart.stroke(g, points, selected ? 2.6F : 1.6F, color);
+            path.ribbon(g, thick, 0, ink);
 
-        WireChart.arrow(g, left + width - 4, middle, 1, color);
+        if (moving)
+            path.dashes(g, thick, 0, 6, 16, WireChart.beat() * 16, WireChart.bright(ink));
 
-        if (status == Status.MOVING) {
-            var at = left + 6 + (width - 16) * (Util.getMillis() % 1800 / 1800F);
-            WireChart.stroke(g, new float[] { at - 2, middle, at + 2, middle }, 4, 0xFFFFFFFF);
-        }
+        WireChart.arrow(g, left + width - 4, middle, 1, ink);
 
         // As many arrow heads as steps up, so it reads without knowing the colours.
         var tier = WireLook.tier(data, lane.wire);
@@ -300,13 +310,19 @@ final class WireFocus {
             heads = 0;
 
         for (var i = 0; heads > 0 && i < tier.ordinal(); i++)
-            WireChart.arrow(g, left + 12 + i * 5, middle + 11, 1, off ? chart.quiet() : WireLook.color(tier));
+            WireChart.arrow(g, left + 12 + i * 5, middle + 11, 1, off ? WireChart.quiet() : WireLook.color(tier));
 
         g.flush();
         centred(g, WireLook.what(lane.wire).getString(), left, width, middle - 13, color);
 
         if (!says.isEmpty())
-            centred(g, says, left + heads, width - heads, middle + 6, chart.color(status));
+            centred(g, says, left + heads, width - heads, middle + 6, WireChart.color(status));
+    }
+
+    /** The kind is written in its colour above the lane; the line itself only has it while something runs. */
+    private int ink(Wire wire) {
+        var status = WireLook.status(data.status(), wire);
+        return WireLook.problem(status) ? WireChart.color(status) : chart.moving(wire) || status == Status.CRAFTING ? WireChart.color(wire.kind()) : WireChart.IDLE;
     }
 
     private void centred(GuiGraphics g, String text, int left, int width, int top, int color) {
@@ -317,25 +333,22 @@ final class WireFocus {
     private void neighbour(GuiGraphics g, Lane lane, boolean selected, boolean hot, boolean target) {
         var graph = data.graph();
         int left = boxX(lane), top = lane.middle - BOX_H / 2, room = boxW - 30;
-        var edge = hot && target ? WireChart.PULL : selected ? theme.rowSelBorder : hot ? chart.quiet() : chart.faded(chart.quiet(), 0.6F);
-        g.fill(left, top, left + boxW, top + BOX_H, edge);
-        g.fill(left + 1, top + 1, left + boxW - 1, top + BOX_H - 1, selected ? theme.rowSelBg : hot ? theme.rowHoverBg : theme.rowBg);
         var linked = WireLook.linked(graph, lane.other);
-
-        if (linked != null)
-            g.fill(left + 1, top + 1, left + 5, top + BOX_H - 1, WireLook.color(linked.color(), chart.ground()));
-
-        var text = selected ? theme.rowSelText : theme.rowText;
-        chart.icon(g, WireLook.icon(graph, lane.other), left + 6, top + 8, text);
+        var edge = hot && target ? WireChart.PULL : selected ? WireChart.CARD_PICKED_EDGE : hot ? WireChart.quiet()
+                : linked != null ? WireLook.color(linked.color(), WireChart.GROUND) : WireChart.CARD_EDGE;
+        var stripe = linked != null ? WireLook.color(linked.color(), WireChart.GROUND) : chart.moving(lane.wire) ? WireChart.color(lane.wire.kind()) : WireChart.IDLE;
+        WireChart.card(g, left, top, boxW, BOX_H, edge, selected, WireLook.size(graph, lane.other) > 1, stripe, linked != null);
+        g.fill(left + 5, top + 7, left + 23, top + 25, 0xFF15161F);
+        chart.icon(g, WireLook.icon(graph, lane.other), left + 6, top + 8, WireChart.CARD_TEXT);
         var name = WireLook.title(graph, lane.other).getString();
         var gone = lane.other.nodes().stream().anyMatch(data.unloaded()::contains);
 
         // Where it is from matters more than the end of a long name.
         if (font.width(name) <= room || gone || linked != null) {
             var small = gone ? WireLook.text("unloaded") : WireLook.subtitle(graph, lane.other);
-            g.drawString(font, chart.cut(name, room), left + 27, top + 7, text, false);
+            g.drawString(font, chart.cut(name, room), left + 27, top + 7, WireChart.CARD_TEXT, false);
             g.drawString(font, chart.cut(small.getString(), room), left + 27, top + 18,
-                    selected ? theme.rowSelText : gone ? chart.rowColor(Status.UNLOADED) : theme.rowMuted, false);
+                    gone ? WireChart.color(Status.UNLOADED) : selected ? WireChart.CARD_TEXT : WireChart.CARD_MUTED, false);
             return;
         }
 
@@ -343,19 +356,19 @@ final class WireFocus {
         var first = font.plainSubstrByWidth(name, room);
         var space = first.lastIndexOf(' ');
         first = space > 0 ? first.substring(0, space) : first;
-        g.drawString(font, first, left + 27, top + 7, text, false);
-        g.drawString(font, chart.cut(name.substring(first.length()).strip(), room), left + 27, top + 18, text, false);
+        g.drawString(font, first, left + 27, top + 7, WireChart.CARD_TEXT, false);
+        g.drawString(font, chart.cut(name.substring(first.length()).strip(), room), left + 27, top + 18, WireChart.CARD_TEXT, false);
     }
 
     private void hub(GuiGraphics g, boolean selected, boolean target) {
         var graph = data.graph();
         int left = hubX(), middle = left + hubW / 2;
-        g.fill(left, hubTop, left + hubW, hubBottom, target ? WireChart.PULL : selected ? theme.rowSelBorder : chart.quiet());
-        g.fill(left + 2, hubTop + 2, left + hubW - 2, hubBottom - 2, theme.rowBg);
         var linked = WireLook.linked(graph, box);
+        var edge = target ? WireChart.PULL : selected ? WireChart.CARD_PICKED_EDGE : WireChart.quiet();
+        WireChart.card(g, left, hubTop, hubW, hubBottom - hubTop, edge, false, WireLook.size(graph, box) > 1, WireChart.CARD, false);
 
         if (linked != null)
-            g.fill(left + 2, hubTop + 2, left + hubW - 2, hubTop + 6, WireLook.color(linked.color(), chart.ground()));
+            g.fill(left + 2, hubTop + 1, left + hubW - 2, hubTop + 5, WireLook.color(linked.color(), WireChart.GROUND));
 
         var gone = box.nodes().stream().filter(data.unloaded()::contains).count();
         var name = lines(WireLook.title(graph, box), 3);
@@ -366,19 +379,19 @@ final class WireFocus {
         g.pose().pushPose();
         g.pose().translate(middle - 16, at, 0);
         g.pose().scale(2, 2, 1);
-        chart.icon(g, icon, 0, 0, theme.rowText);
+        chart.icon(g, icon, 0, 0, WireChart.CARD_TEXT);
         g.pose().popPose();
         at += 40;
 
         for (var line : name) {
-            g.drawString(font, line, middle - font.width(line) / 2, at, theme.rowText, false);
+            g.drawString(font, line, middle - font.width(line) / 2, at, WireChart.CARD_TEXT, false);
             at += 10;
         }
 
         at += 4;
 
         for (var line : small) {
-            g.drawString(font, line, middle - font.width(line) / 2, at, gone > 0 ? chart.rowColor(Status.UNLOADED) : theme.rowMuted, false);
+            g.drawString(font, line, middle - font.width(line) / 2, at, gone > 0 ? WireChart.color(Status.UNLOADED) : WireChart.CARD_MUTED, false);
             at += 10;
         }
     }
@@ -392,6 +405,11 @@ final class WireFocus {
 
     double[] hubAt() {
         return screen(hubX() + hubW / 2.0, (hubTop + hubBottom) / 2.0);
+    }
+
+    /** A spot where nothing is. */
+    double[] emptyAt() {
+        return screen(wide / 2.0, 8);
     }
 
     double[] addPlace(boolean in) {

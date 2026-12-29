@@ -30,7 +30,12 @@ public final class WiresClient {
 
     public static void init(IEventBus modBus) {
         WireNetwork.onSnapshot = WiresClient::receive;
-        WireNetwork.onNetworks = value -> networks = value;
+        WireNetwork.onNetworks = value -> {
+            networks = value;
+
+            if (Minecraft.getInstance().screen instanceof WiresScreen screen)
+                screen.networksChanged();
+        };
         WireNetwork.onNotice = WiresClient::notice;
         WireHandClient.init(modBus);
         WireNetwork.onBoxes = (network, boxes) -> {

@@ -90,15 +90,17 @@ abstract class WireSlots extends AbstractWidget {
 
     /** What a wire's filter lists. A click on an entry takes it out; the free cell behind the last one adds. */
     static final class Filter extends WireSlots {
-        static final int COLUMNS = 10, ROWS = 2;
+        static final int COLUMNS = 8;
 
+        private final int rows;
         private final Supplier<Wire> wire;
         private final Consumer<List<String>> change;
         private final Runnable add;
         private int scroll;
 
-        Filter(Supplier<GuiKitTheme> theme, int x, int y, Supplier<Wire> wire, Consumer<List<String>> change, Runnable add) {
-            super(theme, x, y, COLUMNS, ROWS, WireLook.text("filter"));
+        Filter(Supplier<GuiKitTheme> theme, int x, int y, int rows, Supplier<Wire> wire, Consumer<List<String>> change, Runnable add) {
+            super(theme, x, y, COLUMNS, rows, WireLook.text("filter"));
+            this.rows = rows;
             this.wire = wire;
             this.change = change;
             this.add = add;
@@ -106,7 +108,7 @@ abstract class WireSlots extends AbstractWidget {
 
         private int first() {
             // One row more than the entries fill, so there is always a cell to add with.
-            var most = Math.max(0, wire.get().filter().size() / COLUMNS + 1 - ROWS);
+            var most = Math.max(0, wire.get().filter().size() / COLUMNS + 1 - rows);
             scroll = Mth.clamp(scroll, 0, most);
             return scroll * COLUMNS;
         }
