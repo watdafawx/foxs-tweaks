@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.180.0
 
 - Wires: the chart is a window now. Drag its bottom right corner to resize it; it opens again at that size.
 - Wires: your networks are tabs along the top, with a + for a new one. With more than fit, use the arrows or the mouse wheel.
@@ -9,6 +9,7 @@
   warning button at the top counts them; click it to go from one to the next.
 - Wires: new look for the chart. Wires that are moving something run in the colour of what they carry, quiet ones are grey, stuck ones have a
   "!". A legend in the corner says what the colours mean. Tidy, All wires and Fit are on the chart itself.
+- The Hologram Creator's colour picker now comes from Fox UI 1.8.0, so other screens can use it. It looks and works as before.
 
 ## 1.179.0
 

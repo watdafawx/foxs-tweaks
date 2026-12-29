@@ -17,6 +17,7 @@ To take a new Fox UI version:
 5. Fix any API changes in `client/kit/FoxKit` and the screens, bump `mod_version`, and note the Fox UI version in the CHANGELOG.
 
 Wider changes to a widget's look belong in Fox UI, not here; screens pick them up on the next sync.
+- `KitColorPicker.java` (Fox UI 1.8.0): colour wheel, brightness, hex field, optional Mix and typeable hue / saturation / brightness. A widget for any screen or `KitPopover`; an immediate-mode screen calls `draw(g, x, y, host)` and supplies hit boxes and slider rows, as the Hologram Creator's colour popover does.
 - `GuiKitTheme.java`: skin resolution (`AE2_TEXTURES` / `PROCEDURAL_LIGHT` / `PROCEDURAL_DARK`), AE2 palette & surface pixel sampling, WCAG AA contrast solver, reusable `PillColors` presets, and panel/overlay/button/field/divider/inset/pill/scrollbar drawing helpers.
 - `KitButton.java`: beveled button with WCAG contrast, zero drop shadow, `isHovered()` hover state, keyboard-only focus ring, optional crosshair icon, optional `selected`/`primary` accent, and optional scroll-wheel handler.
 - `KitToggleButton.java`: left-aligned label + right-aligned 12 px backlit status pill (`ON`/`OFF` or custom on/off words, optional `warnWhenOff` border).
