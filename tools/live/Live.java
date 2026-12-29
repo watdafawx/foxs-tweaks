@@ -12,6 +12,8 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URI;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,7 +30,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -58,6 +60,7 @@ import org.objectweb.asm.FieldVisitor;
 import org.objectweb.asm.Handle;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.tree.ClassNode;
 
 import com.sun.jdi.Bootstrap;
 import com.sun.jdi.ReferenceType;
@@ -114,15 +117,19 @@ public class Live {
     /** What the client runs, by class name with slashes; and the sources as of the last look. */
     private final Map<String, byte[]> known = new HashMap<>();
     private final Map<Path, String> texts = new HashMap<>();
-    /** Why the client needs a restart; and by reason, what it was like at the start: put back, the reason is gone. */
-    private final Set<String> restart = new LinkedHashSet<>();
+    /** Why the client needs a restart, by what does; and by the same, what it was like at the start: put back, the reason is gone. */
+    private final Map<String, String> restart = new LinkedHashMap<>();
     private final Map<String, String> atStart = new HashMap<>();
     private final List<Result> untold = new ArrayList<>();
+    /** By class: methods and fields that were removed since the start, but that the client keeps. */
+    private final Map<String, Map<String, Object>> kept = new HashMap<>();
     private String picture = "none yet";
     private int number;
 
     private final JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
     private StandardJavaFileManager files;
+    /** What the mod is compiled against. */
+    private ClassLoader library;
     private VirtualMachine vm;
 
     private Live(String[] args) {
@@ -269,10 +276,12 @@ public class Live {
                 if (file.startsWith(sources)) {
                     if (Files.exists(file))
                         java.add(file);
+                    else
+                        gone(slashes(sources.relativize(file)).replaceAll("\\.java$", ""));
                 } else if (resources.relativize(file).startsWith("assets") && resources.relativize(file).getNameCount() > 2)
                     assets.put("resources/main/" + slashes(resources.relativize(file)), Files.exists(file) ? Files.readAllBytes(file) : null);
                 else
-                    restart.add(slashes(resources.relativize(file)) + " is only read at the start");
+                    restart.put(file.toString(), slashes(resources.relativize(file)) + " is only read at the start");
             }
 
             var classes = java.isEmpty() ? new Changes() : changes(java);
@@ -282,16 +291,14 @@ public class Live {
             long loaded = System.currentTimeMillis();
 
             if (!classes.bytes.isEmpty()) {
-                var sent = new TreeMap<String, byte[]>();
-                classes.bytes.forEach((name, bytes) -> sent.put("classes/java/main/" + name + ".class", bytes));
                 blanked = classes.reopen || classes.fresh;
-                game.ask("classes", blanked ? "blank" : "", sent);
+                game.ask("classes", blanked ? "blank" : "", paths(classes.bytes));
                 notes.add(swap(classes));
-                classes.bytes.forEach((name, bytes) -> {
-                    known.put(name, bytes);
-                    write(overlay.resolve(name + ".class"), bytes);
-                });
+                keep(classes.bytes);
+                again(classes, notes);
             }
+            if (!classes.mixins.isEmpty())
+                mixins(classes, notes);
             for (Path file : pending.keySet()) {
                 if (file.startsWith(sources) && Files.exists(file))
                     texts.put(file, read(file));
@@ -302,7 +309,7 @@ public class Live {
             }
             pending.clear();
 
-            if (classes.bytes.isEmpty() && assets.isEmpty()) {
+            if (classes.bytes.isEmpty() && classes.mixins.isEmpty() && assets.isEmpty()) {
                 tell(true, what + ": nothing the client runs has changed" + restarts() + "\n  " + picture);
                 return;
             }
@@ -310,7 +317,7 @@ public class Live {
             var result = show(classes.fresh ? "open" : classes.reopen ? "reopen" : "layout", "", what + " (" + String.join(", ", notes)
                     + (classes.fresh ? ", opened anew with new sample data" : classes.reopen ? ", opened anew" : "") + ")", at,
                     "noticed " + (start - at) + ", " + (java.isEmpty() ? "" : "compiled " + (compiled - start) + ", ") + (assets.isEmpty() ? "" : "reloaded " + (loaded - compiled) + ", ")
-                            + (classes.bytes.isEmpty() ? "" : "swapped " + (swapped - loaded) + ", "));
+                            + (classes.bytes.isEmpty() && classes.mixins.isEmpty() ? "" : "swapped " + (swapped - loaded) + ", "));
             tell(result.ok(), result.text());
         } catch (Failed e) {
             tell(false, what + "\n" + e.getMessage() + "\n  The client still shows: " + picture);
@@ -326,21 +333,94 @@ public class Live {
     }
 
     private static class Changes {
-        final Map<String, byte[]> bytes = new TreeMap<>();
+        final Map<String, byte[]> bytes = new TreeMap<>(), mixins = new TreeMap<>();
+        /** What the client gets in place of the above, where something has to run again. */
+        final Map<String, byte[]> sent = new HashMap<>();
         /** Objects that exist lack something a new one gets; the sample data itself changed. */
         boolean reopen, fresh;
-        /** By class: what the client only reads once, if it has that class loaded. */
+        /** By class: what the client only does once, if it has that class loaded. */
         final Map<String, List<Once>> once = new HashMap<>();
+        final List<Again> again = new ArrayList<>();
+        final Set<String> loaded = new HashSet<>();
     }
 
-    private record Once(String reason, String was, String now) {
+    /** @param what identifies it, so that a later change of the same replaces it */
+    private record Once(String what, String reason, String was, String now) {
+    }
+
+    /** What LiveReload runs again after the swap, and what is true if it cannot. */
+    private record Again(String type, String command, String done, List<Once> otherwise) {
     }
 
     private void note(Once once) {
-        if (atStart.computeIfAbsent(once.reason(), r -> once.was()).equals(once.now()))
-            restart.remove(once.reason());
+        if (atStart.computeIfAbsent(once.what(), r -> once.was()).equals(once.now()))
+            restart.remove(once.what());
         else
-            restart.add(once.reason());
+            restart.put(once.what(), once.reason());
+    }
+
+    /** The source of a class was deleted: nobody uses it by name any more, but what registered itself is still at work. */
+    private void gone(String name) {
+        byte[] bytes = known.remove(name);
+        // It was new since the start, and never took effect.
+        if (restart.remove("mixin " + name + " kind") != null | restart.remove("listeners " + name) != null) {
+            atStart.remove("mixin " + name + " kind");
+            return;
+        }
+        if (bytes != null && (Shape.of(bytes).mixin || parts(bytes).subscriber))
+            restart.put("gone " + name, simple(name) + " was deleted but is still at work");
+    }
+
+    private static Map<String, byte[]> paths(Map<String, byte[]> classes) {
+        var paths = new TreeMap<String, byte[]>();
+        classes.forEach((name, bytes) -> paths.put("classes/java/main/" + name + ".class", bytes));
+        return paths;
+    }
+
+    private void keep(Map<String, byte[]> classes) {
+        classes.forEach((name, bytes) -> {
+            known.put(name, bytes);
+            write(overlay.resolve(name + ".class"), bytes);
+        });
+    }
+
+    private void again(Changes classes, List<String> notes) throws IOException {
+        for (var again : classes.again) {
+            if (!classes.loaded.contains(again.type()))
+                continue;
+
+            var reply = game.send(again.command(), again.type().replace('/', '.'), Map.of());
+            if (reply.ok()) {
+                notes.add(again.done());
+                again.otherwise().forEach(o -> {
+                    restart.remove(o.what());
+                    atStart.remove(o.what());
+                });
+            } else
+                for (var o : again.otherwise())
+                    note(new Once(o.what(), o.reason() + " (" + reply.text().lines().findFirst().orElse("") + ")", o.was(), o.now()));
+        }
+    }
+
+    /** Mixins are not swapped themselves: the game puts them into the classes they change anew. */
+    private void mixins(Changes classes, List<String> notes) throws IOException, Failed {
+        for (var mixin : classes.mixins.entrySet()) {
+            String name = mixin.getKey(), simple = simple(name);
+            classes.once.getOrDefault(name, List.of()).forEach(this::note);
+            String itself = "mixin " + name + " itself";
+            if (restart.keySet().stream().anyMatch(r -> r.startsWith("mixin " + name + " ") && !r.equals(itself)))
+                notes.add(simple + " not applied");
+            else {
+                var reply = game.ask("mixin", name.replace('/', '.'), paths(Map.of(name, mixin.getValue())));
+                boolean refused = reply.text().startsWith("restart ");
+                if (refused)
+                    restart.put(itself, simple + ": " + reply.text().substring(8));
+                else
+                    restart.remove(itself);
+                notes.add(simple + " " + (refused ? "not applied" : reply.text()));
+            }
+            keep(Map.of(name, mixin.getValue()));
+        }
     }
 
     /** Compiles, together with the files that use a changed constant or signature. */
@@ -361,36 +441,166 @@ public class Live {
         if (round.addAll(users))
             out = compile(round);
 
+        compiled = out;
         var changes = new Changes();
         for (var c : out.entrySet()) {
-            byte[] before = known.get(c.getKey());
-            if (Arrays.equals(before, c.getValue()))
+            String name = c.getKey(), simple = simple(name);
+            byte[] before = known.get(name), bytes = before == null || Arrays.equals(before, c.getValue()) ? c.getValue() : Parts.keepLambdas(before, c.getValue(), kept.getOrDefault(name, Map.of()).values());
+            if (Arrays.equals(before, bytes))
                 continue;
 
-            String name = c.getKey(), simple = name.substring(name.lastIndexOf('/') + 1);
-            var now = Shape.of(c.getValue());
-            if (now.mixin) {
-                note(new Once(simple + " is a mixin", before == null ? "" : text(before), text(c.getValue())));
-                known.put(name, c.getValue());
+            var now = Shape.of(bytes);
+            var was = before == null ? null : Shape.of(before);
+            String outer = name.contains("$") ? name.substring(0, name.indexOf('$')) : name;
+            if (now.mixin || known.containsKey(outer) && Shape.of(known.get(outer)).mixin) {
+                changes.mixins.put(name, bytes);
+                var once = new ArrayList<Once>();
+                Parts old = before == null ? null : parts(before), parts = parts(bytes);
+                // Also for one that is to be put back: then this is what takes the reason away.
+                if (before == null || !now.mixin || now.contract)
+                    once.add(new Once("mixin " + name + " kind", simple + (before == null ? " is a new mixin" : now.mixin ? " is an accessor" : " belongs to a mixin"),
+                            before == null ? "" : text(before), text(bytes)));
+                else {
+                    once.add(new Once("mixin " + name + " constructor", "objects that exist lack what " + simple + " adds to them", was.constructors, now.constructors));
+                    once.add(new Once("mixin " + name + " static", simple + " sets static fields", all(old), all(parts)));
+                }
+                changes.once.put(name, once);
                 continue;
             }
-            changes.bytes.put(name, c.getValue());
-            if (simple.matches("(LiveScreens|\\w*Live)(\\$.*)?"))
+            changes.bytes.put(name, bytes);
+            if (simple.matches("(LiveScreens|\\w*Live)(\\..*)?"))
                 changes.fresh = true;
-            if (before == null)
+            if (before == null) {
+                if (parts(bytes).subscriber)
+                    restart.put("listeners " + name, simple + " is a new @EventBusSubscriber");
                 continue;
+            }
 
-            var was = Shape.of(before);
             if (!was.objects().equals(now.objects()))
                 changes.reopen = true;
-            var once = new ArrayList<Once>();
-            if (!was.initialiser.equals(now.initialiser))
-                once.add(new Once("static fields of " + simple + " keep the values they had", was.initialiser, now.initialiser));
-            if (now.mod && !was.objects().equals(now.objects()))
-                once.add(new Once(simple + " registers things only at the start", was.objects(), now.objects()));
-            changes.once.put(name, once);
+            Parts.keep(before, bytes, kept.computeIfAbsent(name, n -> new TreeMap<>()));
+            again(changes, name, parts(before), parts(bytes));
         }
+        // The open screen may hold the old values.
+        changes.reopen |= changes.again.stream().anyMatch(a -> a.command().equals("values"));
         return changes;
+    }
+
+    private static String simple(String name) {
+        return name.substring(name.lastIndexOf('/') + 1).replace('$', '.');
+    }
+
+    private static String all(Parts parts) {
+        return parts.fields.values().stream().map(Parts::text).collect(Collectors.joining()) + Parts.text(parts.effects);
+    }
+
+    private Parts parts(byte[] bytes) {
+        return new Parts(bytes, this::once);
+    }
+
+    private final Map<String, Boolean> onces = new HashMap<>();
+
+    /** Whether a method that takes this runs while the game starts. The configuration's events come again. */
+    private boolean once(String type) {
+        if (type.equals("net/neoforged/bus/api/IEventBus") || type.endsWith("/PayloadRegistrar"))
+            return true;
+        if (!type.contains("/event/") && !type.contains("Event") || type.contains("ModConfigEvent"))
+            return false;
+        return onces.computeIfAbsent(type, t -> {
+            try {
+                return Class.forName("net.neoforged.fml.event.IModBusEvent", false, library).isAssignableFrom(Class.forName(t.replace('/', '.'), false, library));
+            } catch (ClassNotFoundException | LinkageError e) {
+                return false;
+            }
+        });
+    }
+
+    /** What of a class that changed has already run in the client: repeated if that does no harm, else it needs a restart. */
+    private void again(Changes changes, String name, Parts was, Parts now) {
+        String simple = simple(name);
+        var once = changes.once.computeIfAbsent(name, n -> new ArrayList<>());
+
+        // ---- static fields: those that are set differently, and those of the same class made from them
+        var fields = new java.util.LinkedHashSet<String>();
+        now.fields.forEach((field, how) -> {
+            if (!was.fields.containsKey(field) || !Parts.text(was.fields.get(field)).equals(Parts.text(how)))
+                fields.add(field);
+        });
+        for (boolean more = true; more;)
+            more = fields.addAll(now.fields.entrySet().stream().filter(f -> f.getValue().stream().flatMap(s -> s.code().stream()).anyMatch(i ->
+                    i instanceof org.objectweb.asm.tree.FieldInsnNode g && g.getOpcode() == Opcodes.GETSTATIC && g.owner.equals(name) && fields.contains(g.name)))
+                    .map(Map.Entry::getKey).toList());
+
+        var values = new ArrayList<Parts.Statement>();
+        var otherwise = new ArrayList<Once>();
+        for (String field : now.fields.keySet()) {
+            if (!fields.contains(field))
+                continue;
+
+            var how = now.fields.get(field);
+            var before = was.fields.get(field);
+            String harm = now.harm(how, before == null, this::tree);
+            var keeps = new Once("field " + name + "." + field, simple + "." + field + " keeps the value it had" + (harm == null ? "" : ": it " + harm),
+                    before == null ? "" : Parts.text(before), Parts.text(how) + (before != null && Parts.text(before).equals(Parts.text(how)) ? " anew" : ""));
+            if (harm == null) {
+                values.addAll(how);
+                otherwise.add(keeps);
+            } else
+                once.add(keeps);
+        }
+        if (!values.isEmpty()) {
+            var set = fields.stream().filter(f -> otherwise.stream().anyMatch(o -> o.what().endsWith("." + f))).toList();
+            changes.again.add(new Again(name, "values", "set " + set.stream().map(f -> simple + "." + f).collect(Collectors.joining(", ")), otherwise));
+            // Someone else may have made theirs from the old value.
+            for (var other : known.entrySet())
+                if (!other.getKey().equals(name) && text(other.getValue()).contains(name)) {
+                    var made = parts(other.getValue()).reads;
+                    set.stream().filter(f -> made.contains(name + "." + f)).forEach(f -> changes.once.computeIfAbsent(name, n -> new ArrayList<>())
+                            .add(new Once("reads " + other.getKey() + " " + name + "." + f, simple(other.getKey()) + " used the old " + simple + "." + f + " when it was loaded or at the start",
+                                    Parts.text(was.fields.getOrDefault(f, List.of())), Parts.text(now.fields.get(f)))));
+                }
+        }
+        String effects = Parts.text(was.effects), effectsNow = Parts.text(now.effects);
+        if (!effects.equals(effectsNow))
+            once.add(new Once("static " + name, "static { } of " + simple + " does not run again", effects, effectsNow));
+
+        // ---- what runs at the start
+        now.startup.forEach((method, code) -> {
+            if (was.startup.containsKey(method) && !was.startup.get(method).equals(code))
+                once.add(new Once("start " + name + "." + method, simple + "." + method.replaceAll("\\(.*", "()") + " only runs at the start", was.startup.get(method), code));
+        });
+
+        // ---- listeners
+        var listeners = new ArrayList<Parts.Statement>();
+        if (!was.listening().equals(now.listening())) {
+            var keeps = new Once("listeners " + name, "listeners that " + simple + " adds are as they were", was.listening(), now.listening());
+            // A method that added none before may not have run at all; and one that now asks first would have to be asked.
+            if (was.listeners.keySet().containsAll(now.listeners.keySet()) && was.asks.equals(now.asks)) {
+                now.listeners.values().forEach(listeners::addAll);
+                changes.again.add(new Again(name, "listeners " + was.listeners.values().stream().mapToInt(List::size).sum(), "listeners of " + simple + " added anew", List.of(keeps)));
+            } else
+                once.add(keeps);
+        }
+        if (!was.subscribed.equals(now.subscribed))
+            changes.again.add(new Again(name, "subscribe", "@SubscribeEvent of " + simple + " registered anew",
+                    List.of(new Once("subscribed " + name, "@SubscribeEvent methods of " + simple + " are as they were", was.subscribed.toString(), now.subscribed.toString()))));
+
+        var kept = this.kept.get(name).values();
+        if (!values.isEmpty() || !listeners.isEmpty() || !kept.isEmpty())
+            changes.sent.put(name, Parts.rerun(changes.bytes.get(name), values, listeners, kept));
+    }
+
+    /** What this batch compiled to: newer than what is known. */
+    private Map<String, byte[]> compiled = Map.of();
+
+    private ClassNode tree(String name) {
+        byte[] bytes = compiled.getOrDefault(name, known.get(name));
+        if (bytes == null)
+            return null;
+
+        var node = new ClassNode();
+        new ClassReader(bytes).accept(node, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        return node;
     }
 
     private static String text(byte[] bytes) {
@@ -428,10 +638,13 @@ public class Live {
                 if (vm == null)
                     attach();
                 Map<ReferenceType, byte[]> loaded = new HashMap<>();
-                classes.bytes.forEach((name, bytes) -> vm.classesByName(name.replace('/', '.')).forEach(type -> loaded.put(type, bytes)));
+                classes.bytes.forEach((name, bytes) -> vm.classesByName(name.replace('/', '.')).forEach(type -> loaded.put(type, classes.sent.getOrDefault(name, bytes))));
                 if (!loaded.isEmpty())
                     vm.redefineClasses(loaded);
-                loaded.keySet().forEach(type -> classes.once.getOrDefault(type.name().replace('.', '/'), List.of()).forEach(this::note));
+                loaded.keySet().forEach(type -> {
+                    classes.loaded.add(type.name().replace('.', '/'));
+                    classes.once.getOrDefault(type.name().replace('.', '/'), List.of()).forEach(this::note);
+                });
                 int fresh = classes.bytes.size() - loaded.size();
                 return loaded.size() + (loaded.size() == 1 ? " class swapped" : " classes swapped") + (fresh > 0 ? ", " + fresh + " not loaded yet" : "");
             } catch (VMDisconnectedException | IOException e) {
@@ -476,7 +689,7 @@ public class Live {
     }
 
     private String restarts() {
-        return restart.isEmpty() ? "" : "\n  RESTART NEEDED to see all of it (live.ps1 -Start): " + String.join("; ", restart);
+        return restart.isEmpty() ? "" : "\n  RESTART NEEDED to see all of it (live.ps1 -Start): " + String.join("; ", restart.values());
     }
 
     private void tell(boolean ok, String text) {
@@ -563,6 +776,10 @@ public class Live {
         for (String jar : Files.readString(live.resolve("classpath.txt")).strip().split(Pattern.quote(File.pathSeparator)))
             path.add(Path.of(jar));
         files.setLocationFromPaths(StandardLocation.CLASS_PATH, path);
+        var urls = new ArrayList<URL>();
+        for (Path p : path.subList(2, path.size()))
+            urls.add(p.toUri().toURL());
+        library = new URLClassLoader(urls.toArray(URL[]::new), ClassLoader.getPlatformClassLoader());
         // Opens the jars and gets the compiler going, so that the first save is not the slow one.
         var some = texts.keySet().stream().filter(f -> f.toString().endsWith("Screen.java")).sorted().limit(12).toList();
         for (int i = 0; i < 3; i++)
@@ -723,14 +940,15 @@ public class Live {
 
     // ---- classes ----
 
-    /** What of a class matters to objects that exist, to its static fields and to classes compiled against it. */
+    /** What of a class matters to objects that exist and to classes compiled against it. {@link Parts} has what runs only once. */
     private static class Shape extends ClassVisitor {
-        boolean mixin, mod;
+        /** Whether it is a mixin; whether it is an interface. */
+        boolean mixin, contract;
         private String parents;
         /** By name and type: access and value, for what other classes can see. */
         private final Map<String, String> seen = new TreeMap<>();
         private final Set<String> instance = new HashSet<>();
-        private String constructors = "", initialiser = "";
+        private String constructors = "";
 
         private Shape() {
             super(Opcodes.ASM9);
@@ -754,13 +972,13 @@ public class Live {
 
         @Override
         public void visit(int version, int access, String name, String signature, String parent, String[] interfaces) {
+            contract = (access & Opcodes.ACC_INTERFACE) != 0;
             parents = parent + Arrays.toString(interfaces) + (access & ~Opcodes.ACC_SUPER);
         }
 
         @Override
         public AnnotationVisitor visitAnnotation(String type, boolean visible) {
             mixin |= type.equals("Lorg/spongepowered/asm/mixin/Mixin;");
-            mod |= type.equals("Lnet/neoforged/fml/common/Mod;");
             return null;
         }
 
@@ -777,7 +995,7 @@ public class Live {
         public MethodVisitor visitMethod(int access, String name, String type, String signature, String[] thrown) {
             if ((access & (Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC)) == 0 && !name.equals("<clinit>"))
                 seen.put(name + type, ((access & Opcodes.ACC_ABSTRACT) != 0 ? "abstract " : "") + access + " " + signature + Arrays.toString(thrown));
-            if (!name.startsWith("<"))
+            if (!name.equals("<init>"))
                 return null;
 
             var alone = new ClassWriter(0);
@@ -794,11 +1012,7 @@ public class Live {
                 public void visitEnd() {
                     super.visitEnd();
                     alone.visitEnd();
-                    String code = Arrays.toString(alone.toByteArray());
-                    if (name.equals("<clinit>"))
-                        initialiser = code;
-                    else
-                        constructors += type + code;
+                    constructors += type + Arrays.toString(alone.toByteArray());
                 }
             };
         }

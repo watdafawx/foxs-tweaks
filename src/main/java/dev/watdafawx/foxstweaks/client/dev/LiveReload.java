@@ -90,6 +90,7 @@ public final class LiveReload {
         NeoForge.EVENT_BUS.addListener((RenderFrameEvent.Post e) -> frame(Minecraft.getInstance()));
         NeoForge.EVENT_BUS.addListener((ToastAddEvent e) -> e.setCanceled(true));
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, LiveReload::draw);
+        LiveMixins.install();
     }
 
     // ---- the socket ----
@@ -199,7 +200,8 @@ public final class LiveReload {
     }
 
     private static void handle(Minecraft mc, Request request) throws IOException {
-        switch (request.command()) {
+        String[] words = request.command().split(" ");
+        switch (words[0]) {
             case "hello" -> request.done(true, current);
             case "list" -> request.done(true, LiveScreens.all().stream().map(e -> "%-16s %s%s".formatted(e.name(), e.about(),
                     e.missing().isEmpty() ? "" : " (not here: needs " + String.join(", ", e.missing()) + ")")).collect(Collectors.joining("\n")));
@@ -209,6 +211,14 @@ public final class LiveReload {
                 if (request.argument().equals("blank"))
                     blank(mc, "");
                 request.done(true, "");
+            }
+            // What the class itself does only once: see LiveAgain.
+            case "values", "listeners", "subscribe" -> request.done(true, LiveAgain.run(words, request.argument()));
+            case "mixin" -> {
+                String did = LiveMixins.apply(request.argument(), request.files().values().iterator().next());
+                if (!did.startsWith("restart "))
+                    write(mc, request.files());
+                request.done(true, did);
             }
             case "assets" -> assets(mc, request);
             case "layout" -> {

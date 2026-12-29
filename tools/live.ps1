@@ -28,8 +28,8 @@ function Stop-Watcher {
 }
 
 function Start-Watcher {
-    $asm = (Get-Content "$live\classpath.txt" -Raw).Trim() -split ';' | Where-Object { $_ -match '[\\/]asm-\d[^\\/]*\.jar$' } | Select-Object -First 1
-    & "$($jdk.FullName)\bin\javac.exe" -nowarn '-XDignore.symbol.file' -cp $asm -d "$live\watcher" "$PSScriptRoot\live\Live.java" | Write-Host
+    $asm = ((Get-Content "$live\classpath.txt" -Raw).Trim() -split ';' | Where-Object { $_ -match '[\\/]asm(-tree|-analysis|-util)?-\d[^\\/]*\.jar$' }) -join ';'
+    & "$($jdk.FullName)\bin\javac.exe" -nowarn '-XDignore.symbol.file' -cp $asm -d "$live\watcher" "$PSScriptRoot\live\Live.java" "$PSScriptRoot\live\Parts.java" | Write-Host
     if ($LASTEXITCODE) { exit 1 }
     # It writes its own log: with its output redirected here it would inherit ours, and whoever reads that would wait for as long as it runs.
     $watcher = Start-Process "$($jdk.FullName)\bin\java.exe" -WindowStyle Hidden -PassThru -ArgumentList '-Xmx1g', '-cp', "`"$live\watcher;$asm`"", 'Live',

@@ -1295,6 +1295,9 @@ tasks.matching { it.name == 'runLive' }.configureEach {
         languageVersion = JavaLanguageVersion.of(21)
         vendor = JvmVendorSpec.matching('JetBrains')
     }
+    // Mixin's own agent: makes Mixin keep the original code of what it changes, and lets client/dev/LiveMixins swap classes.
+    def mixin = sourceSets.main.compileClasspath.filter { it.name.startsWith('sponge-mixin-') }
+    jvmArgumentProviders.add({ ["-javaagent:${mixin.singleFile}"] } as CommandLineArgumentProvider)
 }
 tasks.register('liveClasspath') {
     dependsOn 'classes'

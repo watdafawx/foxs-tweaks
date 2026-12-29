@@ -1,6 +1,6 @@
 # Live reload: work on a screen in the running game
 
-Scope: `tools/live.ps1`, `tools/live/Live.java`, `client/dev/{LiveReload,LiveScreens,ExampleMock,MagnetLive,WiresLive,DevWorld}`, the `live` run and
+Scope: `tools/live.ps1`, `tools/live/{Live,Parts}.java`, `client/dev/{LiveReload,LiveAgain,LiveMixins,LiveScreens,ExampleMock,MagnetLive,WiresLive,DevWorld}`, the `live` run and
 `liveClasspath` task in `build.gradle`. Split out of [AGENTS.md](../../AGENTS.md).
 
 One dev client stays open on rig, on a screen. **Saving a file is all it takes**: a watcher on FOX compiles it, swaps it into the client and saves
@@ -33,7 +33,7 @@ pwsh -NoProfile -File tools\live.ps1 -Stop                     :: when done: end
 1. Write it as the screen that will ship: `client/<Feature>Screen.java`, with Fox UI widgets ([gui-kit.md](gui-kit.md)). All it shows comes in
    through the constructor as a record, all changes go out through a `Consumer`. Copy `client/dev/ExampleMock` for the shape. No world, packet or
    block entity in it yet.
-2. Give it sample data in a static **method** (a static field would not be swapped), as awkward as real data gets: long names, full stacks, more rows
+2. Give it sample data in a static **method** (a static field is not always set anew), as awkward as real data gets: long names, full stacks, more rows
    than fit, and one `empty`. After changing the sample itself: `-Reopen` (the open screen has the old one).
 3. Add a line per state to `LiveScreens.all()` and save. No restart:
    ```java
@@ -58,12 +58,40 @@ opens the screen anew with new data by itself. `needs` are the mods without whic
 | A constant or signature that other files use | those files are found by name and compiled along |
 | Texts (`lang/`) and `textures/gui/` outside `sprites/` | shown, half a second |
 | Any other file in `assets/` | shown, 3 to 4 s: everything is reloaded, as with F3+T |
-| Values of static fields, `static final` objects included | `RESTART NEEDED` |
-| Mixins, the mod's constructor, `data/`, `META-INF/` | `RESTART NEEDED` |
+| Body of a mixin's injector, new injectors, `@Unique` methods and fields without a value, other `@At` | shown: applied anew to all loaded targets |
+| Static fields, `static final` objects included, made of harmless parts (below) | set anew, with those of the same class made from them; the screen is opened anew |
+| `NeoForge.EVENT_BUS.addListener(...)` added, changed or removed next to others in the same method | the class' listeners are taken off the bus and added anew, none twice |
+| `@SubscribeEvent` methods for the game's bus added, changed or removed | the class is registered anew |
+| Bodies of listeners and packet handlers | shown |
+| Other static fields: `new KeyMapping`, registry entries, collections that had content, enum constants, `static { }` | `RESTART NEEDED`, with the field |
+| Methods that take the mod's bus or one of its events: registering keys, packets, layers, renderers | `RESTART NEEDED`, with the method |
+| New mixin class, accessor or invoker, other target class or priority, new `@Unique` field with a value, static fields in a mixin | `RESTART NEEDED` |
+| New `@EventBusSubscriber` class, one deleted, a mixin deleted | `RESTART NEEDED` |
+| `data/`, `META-INF/`, `foxstweaks.mixins.json` | `RESTART NEEDED` |
 
-Not noticed, restart by yourself: listeners and registrations added in a method that only runs at the start, access transformers, `build.gradle`, a
-new version of Fox UI. A screen that throws while it is laid out or drawn is replaced by the error and comes back with the next save; one that
-throws in `tick()` or on a click still ends the client.
+Not noticed, restart by yourself:
+- what an `install()` or `init()` without a listener or the mod's bus in it does, and what JEI or EMI plugins register
+- a static field whose own line is the same but that calls a method which changed
+- objects made from an old static value, other than the open screen
+- access transformers, `build.gradle`, a new version of Fox UI
+
+A screen that throws while it is laid out or drawn is replaced by the error and comes back with the next save; one that throws in `tick()` or on
+a click still ends the client, and so does a listener or mixin that throws.
+
+### How the parts that run once are done
+
+- **Mixins** (`client/dev/LiveMixins`). The run has Mixin's own jar as `-javaagent`, which sets `mixin.hotSwap`: Mixin then keeps the original code of
+  every target. The agent cannot do more here: it sits in the JVM's class path, while the game uses the copy in FML's module, with fields of its own.
+  So LiveMixins takes the agent's `Instrumentation`, has the game's Mixin read the changed mixin, applies all mixins of the target to the original
+  again and swaps the result. `FAILED`, and the old one stays, if Mixin refuses it or an injector that found its place before (or a new one) finds
+  none: `require = 0` would hide that otherwise.
+- **Static fields** (`tools/live/Parts`). The initialiser is cut into statements. A changed one is added to the class as a method and run after the swap,
+  if it has no condition in it and only calls what makes a value: `List.of`, `ResourceLocation`, `Component`, joml, records, our own static methods that
+  do the same (`HARMLESS`). Where another class read the old value when it was loaded, it says `RESTART NEEDED` for that one.
+- **Listeners** (`client/dev/LiveAgain`). Only if exactly as many of the class' listeners are on the bus as its old code adds. A listener behind an `if`
+  or one that takes a variable along is left alone, with `RESTART NEEDED`.
+- Lambdas keep their compiled names over a swap, and removed static or private methods stay in the client: what still points to them would run the wrong
+  one or end the game.
 
 The pointer is parked in the corner whenever a screen is opened, so nothing shows a tooltip. Daylight and weather stand still.
 
@@ -76,7 +104,17 @@ The pointer is parked in the corner whenever a screen is opened, so nothing show
 | `example` | 0.88 s | 1.1 s |
 | `magnetar` | 0.99 s | 1.03 s |
 
-The tool before this took 3 to 4.5 s per command. Of the 0.9 s about 0.08 are waiting for more saves, 0.2 compiling, 0.3 swapping and 0.3 to 0.45 the
+2026-12-29, `example`, the same way, before and after mixins, static fields and listeners were added:
+
+| | median | slowest | edits |
+|---|---|---|---|
+| a number, before | 0.88 s | 1.25 s | 12 |
+| a number, after | 0.87 s | 0.97 s | 12 |
+| body of a mixin | 0.89 s | 0.96 s | 8 |
+| a static value | 0.93 s | 1.0 s | 8 |
+| a listener | 0.95 s | 1.05 s | 8 |
+
+Ordinary code and a mixin in one save are two swaps, about 0.3 s more. The tool before this took 3 to 4.5 s per command. Of the 0.9 s about 0.08 are waiting for more saves, 0.2 compiling, 0.3 swapping and 0.3 to 0.45 the
 picture. A swap walks the whole heap, hence the short view distance; a constant that many files use takes about 2 s. The run stops at the first
 compiler tier (`TieredStopAtLevel=1`), as a swap throws compiled code away: do not measure frame rates in it.
 
