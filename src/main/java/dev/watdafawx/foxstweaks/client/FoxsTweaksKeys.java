@@ -144,6 +144,23 @@ public class FoxsTweaksKeys {
             InputConstants.UNKNOWN.getValue(),
             CATEGORY);
 
+    /** Held while pulling a link with the Wire Tool: the touching blocks of the same sort come along. */
+    public static final KeyMapping WIRE_GROUP = new KeyMapping(
+            "key." + FoxsTweaks.MODID + ".wire_group",
+            InputConstants.Type.KEYSYM,
+            GLFW.GLFW_KEY_LEFT_CONTROL,
+            CATEGORY);
+
+    /** Held while pulling: every block of the same sort nearby comes along. */
+    public static final KeyMapping WIRE_AREA = new KeyMapping(
+            "key." + FoxsTweaks.MODID + ".wire_area",
+            InputConstants.Type.KEYSYM,
+            GLFW.GLFW_KEY_LEFT_ALT,
+            CATEGORY);
+
+    /** Dev checks hold the two Wire Tool keys with these. */
+    public static boolean devWireGroupHeld, devWireAreaHeld;
+
     @SubscribeEvent
     public static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
         event.register(OPEN_DATA_WORKBENCH);
@@ -163,6 +180,8 @@ public class FoxsTweaksKeys {
         event.register(MAGNET);
         event.register(EFFECTS_SHOW_ALL);
         event.register(WIRE_FRAMES);
+        event.register(WIRE_GROUP);
+        event.register(WIRE_AREA);
     }
 
     /**
@@ -175,10 +194,12 @@ public class FoxsTweaksKeys {
     public static boolean devAffixInfoHeld;
 
     public static boolean isShowAffixInfoHeld() {
-        if (devAffixInfoHeld)
-            return true;
+        return devAffixInfoHeld || isHeld(SHOW_AFFIX_INFO);
+    }
 
-        InputConstants.Key key = SHOW_AFFIX_INFO.getKey();
+    /** Asks the device, so it does not matter what else is bound to that key. */
+    public static boolean isHeld(KeyMapping mapping) {
+        InputConstants.Key key = mapping.getKey();
 
         if (key.getValue() == InputConstants.UNKNOWN.getValue())
             return false;

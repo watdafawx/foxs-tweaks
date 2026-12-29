@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.stream.Stream;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -265,7 +266,11 @@ public final class WireHand {
             return;
 
         var tool = tool(player);
-        var to = clicked(player, tool, pull.to());
+        var level = player.serverLevel();
+        // A group reaches past the arm: from each block of it that can be touched, more of its sort follow.
+        var near = Stream.concat(Stream.of(pull.to()), pull.from().stream()).map(WireWheel.Spot::pos)
+                .filter(pos -> player.canInteractWithBlock(pos, 1) && level.isLoaded(pos)).toList();
+        var to = clicked(player, tool, pull.to(), near);
 
         if (to == null)
             return;
@@ -274,7 +279,7 @@ public final class WireHand {
         var seen = new HashSet<>(List.of(pull.to().pos()));
 
         for (var spot : pull.from()) {
-            var end = seen.add(spot.pos()) ? clicked(player, tool, spot) : null;
+            var end = seen.add(spot.pos()) ? clicked(player, tool, spot, near) : null;
 
             if (end != null)
                 from.add(end);
@@ -290,11 +295,17 @@ public final class WireHand {
 
     /** The block there, if that player could click it now. Else they are told why not. */
     private static @Nullable WireLinks.End clicked(ServerPlayer player, ItemStack tool, WireWheel.Spot spot) {
+        return clicked(player, tool, spot, List.of());
+    }
+
+    /** @param near blocks within reach: one of the same sort as one of them, not far from it, counts as within reach */
+    private static @Nullable WireLinks.End clicked(ServerPlayer player, ItemStack tool, WireWheel.Spot spot, List<BlockPos> near) {
         var level = player.serverLevel();
         var refused = new Component[1];
         WireLinks.End end = null;
 
-        if (!player.canInteractWithBlock(spot.pos(), 1) || !level.isLoaded(spot.pos()))
+        if (!level.isLoaded(spot.pos()) || !player.canInteractWithBlock(spot.pos(), 1) && near.stream().noneMatch(pos -> pos.distSqr(spot.pos()) <= WireWheel.GROUP_REACH * WireWheel.GROUP_REACH
+                && level.getBlockState(pos).is(level.getBlockState(spot.pos()).getBlock())))
             refused[0] = text("too_far");
         else if (level.isEmptyBlock(spot.pos()))
             refused[0] = Component.translatable("foxstweaks.wires.no_capability");

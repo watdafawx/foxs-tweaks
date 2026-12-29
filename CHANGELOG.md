@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.182.0
+
+- Wire Tool: hold Ctrl while pulling a link and every touching block of the same sort comes along, such as a row of furnaces; hold Alt for all of
+  them within 8 blocks. Works from the row to a chest and from a chest to the row. Up to 64 blocks. Both keys can be changed under Controls.
+- Wires: with Applied Flux, "Use storage network" on an ME Interface now also moves power stored in ME cells.
+
 ## 1.181.0
 
 - Wires: turn a link round without making it again. "Reverse" is in the Wire Tool's menu of a link and on a selected wire in the chart;

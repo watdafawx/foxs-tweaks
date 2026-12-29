@@ -10,7 +10,7 @@ import net.minecraft.world.item.ItemStack;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.fluids.FluidStack;
 
-/** How AE2 names what a kind of wire carries. Chemicals and Source need an addon each, whose classes are only named in {@link #of}. */
+/** How AE2 names what a kind of wire carries. Chemicals, Source and power need an addon each, whose classes are only named in {@link #of}. */
 interface MeKeys {
     @Nullable AEKey key(Object what);
 
@@ -22,7 +22,8 @@ interface MeKeys {
         return switch (kind) {
             case ITEM -> new Items();
             case FLUID -> new Fluids();
-            case ENERGY, REDSTONE -> null;
+            case ENERGY -> ModList.get().isLoaded("appflux") ? new MeFlux() : null;
+            case REDSTONE -> null;
             case CHEMICAL -> ModList.get().isLoaded("appmek") ? new MeChemicals() : null;
             case SOURCE -> ModList.get().isLoaded("arseng") ? new MeSource() : null;
         };

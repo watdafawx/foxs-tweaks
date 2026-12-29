@@ -176,12 +176,12 @@ final class WirePull {
             return;
         }
 
-        var to = target();
+        var ends = ends();
 
-        if (to == null || !counts(start.getBlockPos()) || from().isEmpty())
+        if (ends.one() == null || !counts(start.getBlockPos()) || ends.many().isEmpty())
             return;
 
-        PacketDistributor.sendToServer(new WireWheel.Pull(from(), new WireWheel.Spot(to.getBlockPos(), to.getDirection()), flipped, Optional.ofNullable(kind)));
+        PacketDistributor.sendToServer(new WireWheel.Pull(ends.many(), ends.one(), ends.back(), Optional.ofNullable(kind)));
         mc.player.swing(hand);
     }
 
@@ -192,12 +192,49 @@ final class WirePull {
         return start != null && over != null && counts(over.getBlockPos()) ? over : null;
     }
 
-    List<WireWheel.Spot> from() {
-        return marks.entrySet().stream().filter(e -> over == null || !e.getKey().equals(over.getBlockPos())).map(e -> new WireWheel.Spot(e.getKey(), e.getValue())).toList();
+    /**
+     * What would be linked if the button were let go now.
+     *
+     * @param one  the single block at the other end, or null while there is none
+     * @param back the one feeds the many
+     */
+    record Ends(List<WireWheel.Spot> many, @Nullable WireWheel.Spot one, boolean back) {
     }
 
-    boolean flipped() {
-        return flipped;
+    /** With a group key held the larger side brings its group: from a chest to a row of furnaces as well as the other way. */
+    Ends ends() {
+        var mc = Minecraft.getInstance();
+        var mode = WireGroups.held();
+        var to = target();
+
+        if (start == null)
+            return new Ends(List.of(), null, flipped);
+
+        var mine = new LinkedHashMap<>(WireGroups.with(mc.level, marks, mode));
+
+        if (to == null) {
+            if (over != null)
+                mine.remove(over.getBlockPos());
+
+            return new Ends(spots(mine), null, flipped);
+        }
+
+        var at = to.getBlockPos().immutable();
+        var there = mine.containsKey(at) ? Map.of(at, to.getDirection()) : new LinkedHashMap<>(WireGroups.with(mc.level, Map.of(at, to.getDirection()), mode));
+        mine.remove(at);
+
+        if (there.size() > mine.size()) {
+            var first = spots(marks).getFirst();
+            var theirs = new LinkedHashMap<>(there);
+            theirs.remove(first.pos());
+            return new Ends(spots(theirs), first, !flipped);
+        }
+
+        return new Ends(spots(mine), new WireWheel.Spot(at, to.getDirection()), flipped);
+    }
+
+    private static List<WireWheel.Spot> spots(Map<BlockPos, Direction> of) {
+        return of.entrySet().stream().map(e -> new WireWheel.Spot(e.getKey(), e.getValue())).toList();
     }
 
     @Nullable Kind carries() {

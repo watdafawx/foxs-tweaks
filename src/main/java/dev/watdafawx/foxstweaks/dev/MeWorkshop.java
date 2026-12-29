@@ -161,6 +161,20 @@ public final class MeWorkshop {
             storage.extract(key, there - amount, Actionable.MODULATE, IActionSource.empty());
     }
 
+    // ---- power, with Applied Flux
+
+    public void fluxCell() {
+        ((DriveBlockEntity) level.getBlockEntity(drive)).getInternalInventory().addItems(MeFluxCells.cell());
+    }
+
+    public void holdPower(long amount) {
+        grid().getStorageService().getInventory().insert(MeFluxCells.key(), amount - storedPower(), Actionable.MODULATE, IActionSource.empty());
+    }
+
+    public long storedPower() {
+        return grid().getStorageService().getInventory().extract(MeFluxCells.key(), Long.MAX_VALUE, Actionable.SIMULATE, IActionSource.empty());
+    }
+
     // ---- jobs
 
     /** How much of that the running jobs still wait for. */

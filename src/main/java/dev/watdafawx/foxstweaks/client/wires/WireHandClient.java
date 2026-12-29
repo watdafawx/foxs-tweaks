@@ -8,6 +8,7 @@ import org.jetbrains.annotations.Nullable;
 
 import com.mojang.blaze3d.platform.InputConstants;
 
+import dev.watdafawx.foxstweaks.client.FoxsTweaksKeys;
 import dev.watdafawx.foxstweaks.FoxsTweaks;
 import dev.watdafawx.foxstweaks.wires.Kind;
 import dev.watdafawx.foxstweaks.wires.WireNetwork;
@@ -229,12 +230,14 @@ public final class WireHandClient {
     }
 
     private static Component pulling(WirePull pull) {
-        var from = pull.from();
-        var to = pull.target();
+        var ends = pull.ends();
+        var from = ends.many();
+        var to = ends.one();
         var many = from.isEmpty() ? text("nothing") : from.size() == 1 ? name(from.getFirst().pos()) : text("state.many", from.size(), name(from.getFirst().pos()));
-        var other = to == null ? text("nothing") : name(to.getBlockPos());
-        return text("state.pull", pull.flipped() ? other : many, pull.flipped() ? many : other).withStyle(s -> s.withColor(WireChart.PULL)).append(dot()).append(carries(pull.carries()))
-                .append(dot()).append(text("hint.pull").withStyle(ChatFormatting.GRAY));
+        var other = to == null ? text("nothing") : name(to.pos());
+        return text("state.pull", ends.back() ? other : many, ends.back() ? many : other).withStyle(s -> s.withColor(WireChart.PULL)).append(dot()).append(carries(pull.carries()))
+                .append(dot())
+                .append(text("hint.pull", FoxsTweaksKeys.WIRE_GROUP.getTranslatedKeyMessage(), FoxsTweaksKeys.WIRE_AREA.getTranslatedKeyMessage()).withStyle(ChatFormatting.GRAY));
     }
 
     private static Component dot() {

@@ -1202,6 +1202,7 @@ dependencies {
     compileOnly "maven.modrinth:mekanism:${mekanism_version}"
     compileOnly "maven.modrinth:applied-mekanistics:${appmek_version}"
     compileOnly "maven.modrinth:ars-energistique:${arseng_version}"
+    compileOnly "curse.maven:applied-flux-965012:${appflux_file}"
     compileOnly "maven.modrinth:botany-pots:${botanypots_version}"
     compileOnly "dev.shadowsoffire:HostileNeuralNetworks:${minecraft_version}-${hnn_version}"
     // Inventory Profiles Next (Kotlin) + its library. kotlin-stdlib only so javac can see the Kotlin

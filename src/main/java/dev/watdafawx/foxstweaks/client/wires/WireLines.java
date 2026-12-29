@@ -593,7 +593,7 @@ public final class WireLines {
         }
 
         if (pull != null)
-            for (var spot : pull.from())
+            for (var spot : pull.ends().many())
                 focus(spot.pos());
 
         var chained = ClientConfig.WIRE_LINE_CHAIN.get() && one == null && held == null && pull == null && !focus.isEmpty();
@@ -666,25 +666,26 @@ public final class WireLines {
         }
 
         if (pull != null) {
-            var to = pull.target();
+            var ends = pull.ends();
+            var to = ends.one();
             // Loose, it hangs in front of the crosshair.
-            var end = to == null ? pull.tip() : anchor(to.getBlockPos(), to.getDirection());
-            var endOut = to == null ? Vec3.ZERO : out(to.getDirection());
+            var end = to == null ? pull.tip() : anchor(to.pos(), to.face());
+            var endOut = to == null ? Vec3.ZERO : out(to.face());
 
-            for (var spot : pull.from()) {
+            for (var spot : ends.many()) {
                 var start = anchor(spot.pos(), spot.face());
 
-                if (pull.flipped())
-                    preview(end, endOut, start, out(spot.face()), pull.carries(), share(pull.from().size()), glow);
+                if (ends.back())
+                    preview(end, endOut, start, out(spot.face()), pull.carries(), share(ends.many().size()), glow);
                 else
-                    preview(start, out(spot.face()), end, endOut, pull.carries(), share(pull.from().size()), glow);
+                    preview(start, out(spot.face()), end, endOut, pull.carries(), share(ends.many().size()), glow);
             }
 
-            for (var spot : pull.from())
+            for (var spot : ends.many())
                 pen.frame(shape(mc, spot.pos()), WireChart.PULL, frames);
 
             if (to != null)
-                pen.frame(shape(mc, to.getBlockPos()), WireChart.PULL, frames);
+                pen.frame(shape(mc, to.pos()), WireChart.PULL, frames);
         }
 
         if (pulses != null)

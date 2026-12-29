@@ -77,6 +77,10 @@ key `wire_frames` (unbound). `NodeRef#hidden` hides one node's frame for everyon
 
 ## Wiring in the world: the Wire Tool (`WireHand`, `WireLinks`, `WireWheel`, `WireUndo`, `WireView`; client: `WirePull`, `WireWheelScreen`, `WireHandClient`, `WireLines`, `WirePen`)
 **A node has no in/out mode. Direction belongs to the wire.** The labels IN / OUT on a node are only read from its wires.
+**Group pulls** (`client/wires/WireGroups`): while the `wire_group` / `wire_area` key is held, `WirePull#ends` adds the touching / nearby blocks of
+the same sort to whichever end has more. The server lets such a block be out of reach if one of its sort in the pull is within reach and at most
+`WireWheel.GROUP_REACH` away; rights and claims are asked per block as before. Power in ME storage needs Applied Flux (`engine/MeFlux`).
+
 **Reverse** (`WireEdit.Op.REVERSE`, `WireGraph#reverse`) swaps the ends of the wires it names, all or none: the Wire Tool's link menu and the
 chart's wire panel, one wire or every wire between the same two boxes. Sides swap with the ends; a craft stock is switched off, or it would fill the other box.
 **Nothing stays switched on**, with one exception that shows a banner. Players found "held" states confusing; do not bring them back.

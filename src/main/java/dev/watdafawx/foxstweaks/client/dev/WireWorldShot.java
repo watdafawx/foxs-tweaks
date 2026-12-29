@@ -9,6 +9,7 @@ import org.lwjgl.glfw.GLFW;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.logging.LogUtils;
 
+import dev.watdafawx.foxstweaks.client.FoxsTweaksKeys;
 import dev.watdafawx.foxstweaks.client.wires.WireHandClient;
 import dev.watdafawx.foxstweaks.client.wires.WireLines;
 import dev.watdafawx.foxstweaks.client.wires.WireWheelScreen;
@@ -370,6 +371,22 @@ public final class WireWorldShot {
         noWheel("and the menu is closed");
         step(3, mc -> server(mc, (level, player, net) -> check("all links and nodes are gone, all Wire Nodes back", net.graph.wires().isEmpty() && net.graph.nodes().isEmpty()
                 && player.getInventory().countItem(WireNodes.WIRE_NODE_ITEM.get()) == 32, net.graph.nodes().size() + " " + player.getInventory().countItem(WireNodes.WIRE_NODE_ITEM.get()))));
+        // ---- one furnace with the group key: the row comes along
+        look(6, 1, mid(() -> furnace(0)));
+        step(1, mc -> FoxsTweaksKeys.devWireGroupHeld = true);
+        press(1, true, 4);
+        look(20, 0.2, mid(() -> store));
+        says("with the key held the touching furnaces come along", "5 \u00d7 Furnace \u2192 Chest");
+        shot("w04b-group");
+        press(1, false, 5);
+        step(1, mc -> FoxsTweaksKeys.devWireGroupHeld = false);
+        message("and are all linked", "Each of 5 blocks sends items to Chest.");
+        step(3, mc -> server(mc, (level, player, net) -> check("five links from one furnace", net.graph.wires().size() == 5, "" + net.graph.wires().size())));
+        look(20, 0.2, WireWorldShot::floor);
+        click(8);
+        pick("Undo");
+        step(3, mc -> server(mc, (level, player, net) -> check("undone", net.graph.wires().isEmpty(), "" + net.graph.wires().size())));
+
         look(6, 1, mid(() -> furnace(0)));
         press(1, true, 4);
         look(2, 1, mid(() -> furnace(4)));

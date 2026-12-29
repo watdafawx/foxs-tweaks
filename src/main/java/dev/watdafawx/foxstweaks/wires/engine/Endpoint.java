@@ -92,7 +92,8 @@ final class Endpoint {
         if (world == null || !world.hasChunkAt(node.pos()))
             return false;
 
-        if (node.storageNetwork() && kind != Kind.ENERGY) {
+        // Without an addon ME storage holds no power: the block is asked itself then.
+        if (node.storageNetwork() && (kind != Kind.ENERGY || APPFLUX)) {
             me = AE2 ? MePort.open(world, node, kind, me) : null;
 
             if (me != null)
@@ -155,5 +156,5 @@ final class Endpoint {
         return 0;
     }
 
-    private static final boolean AE2 = ModList.get().isLoaded("ae2");
+    private static final boolean AE2 = ModList.get().isLoaded("ae2"), APPFLUX = ModList.get().isLoaded("appflux");
 }

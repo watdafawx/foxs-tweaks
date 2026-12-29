@@ -127,6 +127,9 @@ public final class WireNodePlacement {
         if (Kind.SOURCE.available() && ModList.get().isLoaded("arseng"))
             kinds.add(Kind.SOURCE);
 
+        if (ModList.get().isLoaded("appflux"))
+            kinds.add(Kind.ENERGY);
+
         return kinds;
     }
 

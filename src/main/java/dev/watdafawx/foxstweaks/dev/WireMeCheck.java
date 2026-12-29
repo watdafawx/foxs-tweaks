@@ -1,5 +1,7 @@
 package dev.watdafawx.foxstweaks.dev;
 
+import net.neoforged.fml.ModList;
+import appeng.core.definitions.AEBlocks;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -388,6 +390,10 @@ public final class WireMeCheck {
         craftingFails();
         craftingRestart();
         fluids();
+
+        if (ModList.get().isLoaded("appflux"))
+            flux();
+
         act(() -> {
             List.copyOf(store.nets()).forEach(store::delete);
             check("no message lacks its text", heard.stream().noneMatch(k -> k.contains("UNTRANSLATED")), heard);
@@ -1177,6 +1183,19 @@ public final class WireMeCheck {
         });
         await("and stocks the chest when it is done", 200, () -> chest(14).countItem(Items.BRICK) == 10 && status() == Status.STOCKED && me.busy() == 0 && clay() == 50,
                 () -> clay() + " " + status());
+    }
+
+    private void flux() {
+        act(() -> {
+            me.fluxCell();
+            block(17, AEBlocks.ENERGY_ACCEPTOR.block());
+            equip(anna, true, 1);
+            right(17);
+            me.holdPower(1_000_000);
+            wire = net.graph.addWire(net.graph.boxOf(node(me.face).getUUID()).id(), box(17), Kind.ENERGY).id();
+        });
+        await("power leaves an ME storage with Applied Flux", 100, () -> me.storedPower() < 1_000_000, () -> me.storedPower() + " " + status());
+        act(() -> store.apply(net, WireEdit.disconnect(wire)));
     }
 
     private void fluids() {

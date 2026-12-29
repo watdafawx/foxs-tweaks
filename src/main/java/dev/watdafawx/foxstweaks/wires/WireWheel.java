@@ -26,6 +26,8 @@ import net.minecraft.util.ByIdMap;
 public final class WireWheel {
     /** Blocks in one pull. */
     public static final int MOST = 64;
+    /** How far from a block within reach others of its sort may be and still be part of a pull. */
+    public static final int GROUP_REACH = 16;
     private static final int TEXT = 256;
 
     public record Spot(BlockPos pos, Direction face) {
