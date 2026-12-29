@@ -7,7 +7,6 @@ import dev.watdafawx.foxstweaks.client.search.SearchWords;
 import dev.watdafawx.foxstweaks.hologram.HologramSkybox;
 import dev.watdafawx.foxstweaks.hologram.HologramSkyMask;
 
-import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
 import dev.watdafawx.foxstweaks.hologram.HologramAudioMod;
 import dev.watdafawx.foxstweaks.hologram.HologramCrop;
@@ -28,10 +27,10 @@ import dev.watdafawx.foxstweaks.hologram.HologramTimeline;
 import dev.watdafawx.foxstweaks.hologram.HologramTimelineEval;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import io.github.watdafawx.foxui.KitColorPicker;
 import io.github.watdafawx.foxui.PlainEditBox;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -91,9 +90,6 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
     };
 
     private static final int ROW = 14;
-    private static final int WHEEL = 64;
-    private static final ResourceLocation WHEEL_TEX = ResourceLocation.fromNamespaceAndPath("foxstweaks", "creator_wheel");
-    private static boolean wheelReady;
 
     private static final HologramEffect.Type[] FX_TILES = {
             HologramEffect.Type.SCANLINE, HologramEffect.Type.GLITCH, HologramEffect.Type.PULSE,
@@ -326,7 +322,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
     private void openNumber(String key, String label, Num num) {
         if (renaming())
             commitRename();
-        this.hexBox.setFocused(false);
+        this.picker.hexBox().setFocused(false);
         this.textBox.setFocused(false);
         this.numKey = key;
         this.numLabel = label;
@@ -360,14 +356,12 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
             return;
         if (!n.noUndo())
             this.editor.creatorPushUndo();
-        this.hsvTyped = false;
+        int before = this.picker.hsvEdits();
         n.apply().accept(c);
         // A typed hue/saturation/brightness keeps the HSV the wheel shows: rebuilding it from the RGB loses the hue
         // at brightness 0 and the hue at saturation 0 (grey has none).
-        if (this.hsvTyped)
-            this.hsvTyped = false;
-        else
-            this.hsvSource = -1;
+        if (this.picker.hsvEdits() == before)
+            this.picker.resync();
         if (Math.abs(c - v) > 1.0E-9)
             toast(label + " limited to " + trimNumber(c));
     }
@@ -411,12 +405,15 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
     private long lastRowClickMs;
     /** Which gradient stop the wheel edits: 0 bottom, 1 top. */
     private int gradStop;
-    private float hue, sat = 1.0F, val = 1.0F;
-    /** The colour the HSV fields were last synced from, so an outside change (undo, look) re-syncs them. */
-    private int hsvSource = -1;
-    /** Set by a typed hue/saturation/brightness so {@link #commitNumber} leaves the wheel's HSV alone. */
-    private boolean hsvTyped;
-    private EditBox hexBox;
+    /** Wheel, hex, mix and HSV of the colour popover; the Creator hands it its hit boxes and sliders. */
+    private final KitColorPicker picker = new KitColorPicker(HologramUi::theme, Minecraft.getInstance().font)
+            .style(this::pickerStyle)
+            .onChange(c -> pickerWrite(c))
+            .onEditStart(this::pickerEditStart)
+            .onClose(() -> this.colourPop = false);
+    /** Where the picker's colour goes: the target of the colour control drawn this frame. */
+    private java.util.function.IntConsumer pickerTarget = c -> {
+    };
     private static final long DELETE_ARM_MS = 3000L;
     private long deleteArmedUntil;
     /** The part and the effect stack last copied here; kept across screens so a copy can go to another hologram. */
@@ -446,7 +443,6 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
     /** What the popover edits, re-recorded every frame by the colour control that is drawn; null = none is. */
     @Nullable private ColourTarget colourTarget;
     private int colourPopX, colourPopY, colourPopW, colourPopH;
-    private static final int COLOUR_POP_W = 178;
 
     /** @param effIdx the TINT/GRADIENT effect whose Mix the popover also edits, or -1 for a plain colour setting */
     private record ColourTarget(int rgb, java.util.function.IntConsumer write, int effIdx, int anchorY) {
@@ -524,12 +520,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
         this.panelBottom = this.height - 8;
         this.panelTop = 26;
 
-        this.hexBox = new PlainEditBox(this.font, 0, 0, 50, 10, Component.literal("hex")).setShadowless(true);
-        this.hexBox.setBordered(false);
-        this.hexBox.setMaxLength(7);
-        this.hexBox.setTextColor(TEXT);
-        this.hexBox.visible = false;
-        addRenderableWidget(this.hexBox);
+        addRenderableWidget(this.picker.newHexBox(this.font));
         this.textBox = new PlainEditBox(this.font, 0, 0, 50, 10, Component.literal("text")).setShadowless(true);
         this.textBox.setBordered(false);
         this.textBox.setMaxLength(HologramText.MAX_TEXT);
@@ -583,7 +574,6 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
         this.tlBox = null;
         this.tlBoxField = -1;
         tlEnsureBox();
-        ensureWheelTexture();
     }
 
     /** "Discard your changes?" is up; it is modal. */
@@ -872,7 +862,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
     }
 
     private boolean textFocused() {
-        return this.hexBox.isFocused() || this.textBox.isFocused() || this.groupBox.isFocused() || this.fontSearch.isFocused()
+        return this.picker.hexBox().isFocused() || this.textBox.isFocused() || this.groupBox.isFocused() || this.fontSearch.isFocused()
                 || this.lookSearch.isFocused() || this.fxSearch.isFocused() || this.numberBox.isFocused() || (this.tlBox != null && this.tlBox.isFocused());
     }
 
@@ -915,7 +905,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
         this.editor.creatorGizmoClip(this::gizmoCovered);
         this.panelTop = 26;
         HologramCamera.setAnchor(this.editor.creatorTargetCenter());
-        HologramCamera.setMovementBlocked(this.hexBox.isFocused() || this.textBox.isFocused() || this.groupBox.isFocused()
+        HologramCamera.setMovementBlocked(this.picker.hexBox().isFocused() || this.textBox.isFocused() || this.groupBox.isFocused()
                 || this.numberBox.isFocused() || (this.tlBox != null && this.tlBox.isFocused()) || this.activeDrag != null
                 || this.editor.creatorGizmoDragging() || insidePanels(mx, my) || modalUp() || this.lookSearch.isFocused()
                 || this.fontSearch.isFocused() || this.fxSearch.isFocused());
@@ -1188,7 +1178,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
         renderColourPopover(g, mx, my);
         renderBarMenu(g, mx, my);
         renderCtxMenu(g, mx, my);
-        this.hexBox.visible = this.hexVisible;
+        this.picker.hexBox().visible = this.hexVisible;
         this.textBox.visible = this.textVisible;
         this.groupBox.visible = this.groupBoxShown;
         this.fontSearch.visible = this.fontSearchShown;
@@ -1315,7 +1305,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
             this.editor.creatorToggleLayerSelection(i);
         else
             this.editor.creatorSelectLayer(i);
-        this.hsvSource = -1;
+        this.picker.resync();
         return true;
     }
 
@@ -1475,12 +1465,12 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
         } else {
             x += button(g, mx, my, x, y, barW(barLabel("Undo", compact), compact), 15, barLabel("Undo", compact), false, this.editor.creatorCanUndo(), () -> {
                 this.editor.undo();
-                this.hsvSource = -1;
+                this.picker.resync();
             }).w + 2;
             hits.get(hits.size() - 1).tooltip = "Undo (Ctrl+Z)";
             x += button(g, mx, my, x, y, barW(barLabel("Redo", compact), compact), 15, barLabel("Redo", compact), false, this.editor.creatorCanRedo(), () -> {
                 this.editor.redo();
-                this.hsvSource = -1;
+                this.picker.resync();
             }).w + (compact ? 6 : 8);
             hits.get(hits.size() - 1).tooltip = "Redo (Ctrl+Y)";
             HologramGizmo.Mode[] modes = { HologramGizmo.Mode.MOVE, HologramGizmo.Mode.ROTATE, HologramGizmo.Mode.SCALE };
@@ -1840,7 +1830,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
                 removable ? "Remove " + what + " (Ctrl+Z brings it back)" : "Remove: a hologram needs at least one part", () -> {
                     this.editor.creatorRemoveSelection(li);
                     this.expanded = -1;
-                    this.hsvSource = -1;
+                    this.picker.resync();
                     toast("Removed " + what + " (Ctrl+Z to undo)");
                 }));
         this.ctxMenu = items;
@@ -2731,7 +2721,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
             // Shift or Ctrl adds the group to the selection (or takes it out); the handles and edits then reach all of it.
             if (this.groupDragMulti) {
                 this.editor.creatorToggleGroupSelection(gid);
-                this.hsvSource = -1;
+                this.picker.resync();
                 return;
             }
             long now = System.currentTimeMillis();
@@ -2743,7 +2733,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
             if (!gid.equals(this.editor.creatorSelectedGroup()))
                 simpleDrawer = true;
             this.editor.creatorSelectGroup(gid);
-            this.hsvSource = -1;
+            this.picker.resync();
         };
         row.noUndo = true;
         row.drag = (ax, ay) -> {
@@ -2905,7 +2895,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
                     this.editor.creatorToggleLayerSelection(li);
                 else if (!this.partDragKeep)
                     this.editor.creatorSelectLayer(li);
-                this.hsvSource = -1;
+                this.picker.resync();
                 return;
             }
             if (!this.partDragMulti && Math.abs(ay - this.partDragY0) > 3.0)
@@ -3166,7 +3156,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
         this.groupBox.setValue(name);
         this.groupBox.moveCursorToEnd(false);
         this.groupBox.setHighlightPos(0);
-        this.hexBox.setFocused(false);
+        this.picker.hexBox().setFocused(false);
         this.textBox.setFocused(false);
         setFocused(this.groupBox);
         this.groupBox.setFocused(true);
@@ -7126,7 +7116,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
                 Hit sh = hit(s == 0 ? x : x + w - 44, y + 9, 44, 11);
                 sh.click = () -> {
                     this.gradStop = fs;
-                    this.hsvSource = -1;
+                    this.picker.resync();
                 };
                 sh.tooltip = s == 0 ? "Bottom colour" : "Top colour";
             }
@@ -7138,7 +7128,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
             swap.click = () -> {
                 this.editor.creatorPushUndo();
                 updateEffect(fEffIdx, e -> e.withColor(e.color2()).withColor2(e.color()));
-                this.hsvSource = -1;
+                this.picker.resync();
             };
             swap.tooltip = "Swap top and bottom";
             y += 23;
@@ -7161,7 +7151,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
             h.click = () -> {
                 this.editor.creatorPushUndo();
                 updateEffect(fEffIdx, e -> stop == 1 ? e.withColor2(c) : e.withColor(c));
-                this.hsvSource = -1;
+                this.picker.resync();
             };
         }
         return y + sw + 4;
@@ -7187,7 +7177,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
         Hit hit = hit(x, y, w, h);
         hit.click = () -> {
             this.colourPop = !this.colourPop;
-            this.hsvSource = -1;
+            this.picker.resync();
         };
         hit.noUndo = true;
         hit.tooltip = "More colour: wheel, hex, hue, saturation and brightness";
@@ -7202,12 +7192,18 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
         }
         List<HologramEffect> effects = target.effIdx() < 0 ? List.of() : this.editor.creatorEffects();
         HologramEffect eff = target.effIdx() >= 0 && target.effIdx() < effects.size() ? effects.get(target.effIdx()) : null;
-        int current = target.rgb();
-        java.util.function.IntConsumer write = target.write();
-        syncHsv(current);
+        this.pickerTarget = target.write();
+        this.picker.setColor(target.rgb());
+        if (eff != null) {
+            int idx = target.effIdx();
+            this.picker.setMix(() -> mixOf(idx, eff), v -> updateEffect(idx, e -> e.withStrength((float) v)),
+                    "How strongly the colour replaces the block's own");
+        } else {
+            this.picker.clearMix();
+        }
 
-        int pw = COLOUR_POP_W;
-        int ph = 18 + WHEEL + 6 + ROW * (eff == null ? 3 : 4) + 8;
+        int pw = KitColorPicker.WIDTH;
+        int ph = this.picker.getHeight();
         int px = Math.max(2, this.rightX - pw - 4);
         int py = Mth.clamp(target.anchorY() - 4, this.panelTop, Math.max(this.panelTop, this.height - ph - 4));
         this.colourPopX = px;
@@ -7217,162 +7213,56 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
         // what is under the popover can't be seen, so it must not take clicks, wheel or tooltips either
         this.hits.removeIf(h -> h.x < px + pw && h.x + h.w > px && h.y < py + ph && h.y + h.h > py);
         g.flush();
-        g.fill(px, py, px + pw, py + ph, WELL);
-        outline(g, px, py, pw, ph, PANEL_BORDER);
         noteFit("colour popover", px, px + pw, 0, this.width);
-
-        int x = px + 6;
-        int w = pw - 12;
-        g.drawString(this.font, "Colour", x, py + 5, TEXT, false);
-        g.drawString(this.font, "×", px + pw - 11, py + 5, MUTED, false);
-        Hit close = hit(px + pw - 15, py + 2, 13, 13);
-        close.click = () -> this.colourPop = false;
-        close.noUndo = true;
-        close.tooltip = "Close colour (Esc)";
-        int y = py + 18;
-
-        // wheel
-        int wx = x;
-        int wy = y;
-        RenderSystem.enableBlend();
-        RenderSystem.setShaderColor(Math.max(this.val, 0.04F), Math.max(this.val, 0.04F), Math.max(this.val, 0.04F), 1.0F);
-        g.blit(WHEEL_TEX, wx, wy, WHEEL, WHEEL, 0, 0, 128, 128, 128, 128);
-        RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
-        float ang = this.hue * Mth.TWO_PI;
-        int kx = wx + WHEEL / 2 + Math.round(Mth.cos(ang) * this.sat * (WHEEL / 2 - 1));
-        int ky = wy + WHEEL / 2 - Math.round(Mth.sin(ang) * this.sat * (WHEEL / 2 - 1));
-        outline(g, kx - 3, ky - 3, 7, 7, 0xFF000000);
-        outline(g, kx - 2, ky - 2, 5, 5, 0xFFFFFFFF);
-        Hit wheelHit = hit(wx, wy, WHEEL, WHEEL);
-        wheelHit.drag = (ax, ay) -> {
-            double dx = ax - (wx + WHEEL / 2.0);
-            double dy = (wy + WHEEL / 2.0) - ay;
-            double r = Math.min(1.0, Math.sqrt(dx * dx + dy * dy) / (WHEEL / 2.0));
-            double a = Math.atan2(dy, dx);
-            setHsv(write, (float) ((a / (Math.PI * 2) + 1.0) % 1.0), (float) r, this.val);
-            this.hsvTyped = false;
-        };
-        wheelHit.tooltip = "Hue and saturation";
-
-        // value bar (vertical)
-        int vx = wx + WHEEL + 5;
-        int top = Mth.hsvToRgb(this.hue, this.sat, 1.0F) | 0xFF000000;
-        g.fillGradient(vx, wy, vx + 7, wy + WHEEL, top, 0xFF000000);
-        outline(g, vx - 1, wy - 1, 9, WHEEL + 2, hair(0x40));
-        int vk = wy + Math.round((1.0F - this.val) * (WHEEL - 1));
-        g.fill(vx - 2, vk - 1, vx + 9, vk + 1, 0xFFFFFFFF);
-        Hit valHit = hit(vx - 2, wy, 11, WHEEL);
-        valHit.drag = (ax, ay) -> {
-            setHsv(write, this.hue, this.sat, Mth.clamp((float) (1.0 - (ay - wy) / (WHEEL - 1)), 0.0F, 1.0F));
-            this.hsvTyped = false;
-        };
-        valHit.tooltip = "Brightness";
-
-        // right of the wheel: swatch and hex field
-        int rx = vx + 14;
-        int rw = x + w - rx;
-        g.fill(rx, wy, rx + rw, wy + 40, current | 0xFF000000);
-        outline(g, rx - 1, wy - 1, rw + 2, 42, hair(0x40));
-        int ry = wy + 50;
-        g.drawString(this.font, "#", rx, ry + 1, MUTED, false);
-        g.fill(rx + 7, ry - 1, rx + rw, ry + 10, SURFACE);
         this.hexVisible = true;
-        this.hexBox.setX(rx + 9);
-        this.hexBox.setY(ry + 1);
-        this.hexBox.setWidth(rw - 10);
-        // silence the last frame's responder first: setValue would call it with this frame's colour
-        this.hexBox.setResponder(text -> {
-        });
-        if (!this.hexBox.isFocused())
-            this.hexBox.setValue(String.format(Locale.ROOT, "%06X", current & 0xFFFFFF));
-        this.hexBox.setResponder(text -> {
-            if (text.length() == 6) {
-                try {
-                    int c = Integer.parseInt(text, 16);
-                    if (c != (current & 0xFFFFFF)) {
-                        this.editor.creatorPushUndo();
-                        write.accept(c);
-                        this.hsvSource = -1;
-                    }
-                } catch (NumberFormatException ignored) {
-                    // not hex yet: keep typing
+        this.picker.draw(g, px, py, new KitColorPicker.Host() {
+            @Override
+            public void area(int x, int y, int w, int h, String tooltip, @Nullable Runnable click,
+                             @Nullable KitColorPicker.Drag drag) {
+                Hit hit = hit(x, y, w, h);
+                hit.tooltip = tooltip;
+                if (click != null) {
+                    hit.click = click;
+                    hit.noUndo = true;
                 }
+                if (drag != null)
+                    hit.drag = drag::at;
+            }
+
+            @Override
+            public int slider(GuiGraphics gg, int x, int y, int w, KitColorPicker.Slider s) {
+                if (s.row() != KitColorPicker.Row.MIX)
+                    noteSliderFit(s.label(), s.value(), x, w);
+                return HologramCreatorScreen.this.slider(gg, mx, my, x, y, w, s.label(), s.value(), s.fraction(), ACCENT,
+                        false, s.set(), s.wheel(), s.tooltip(), new Num(s.min(), s.max(), s.number(), s.apply()));
             }
         });
-        y = wy + WHEEL + 6;
+    }
 
-        if (eff != null) {
-            int idx = target.effIdx();
-            y = slider(g, mx, my, x, y, w, "Mix", Math.round(eff.strength() * 100) + "%", eff.strength(), ACCENT, false,
-                    v -> updateEffect(idx, e -> e.withStrength((float) v)),
-                    d -> updateEffect(idx, e -> e.withStrength(Mth.clamp(e.strength() + (float) d * wheelStep(0.05F), 0.0F, 1.0F))),
-                    "How strongly the colour replaces the block's own",
-                    new Num(0, 100, Math.round(eff.strength() * 100), nv -> updateEffect(idx, e -> e.withStrength((float) nv / 100.0F))));
-        }
-        // Exact hue / saturation / brightness: the wheel is a drag, these three can also be typed (double-click or
-        // right-click the value). They edit the same HSV the wheel does.
-        int hDeg = Math.round(this.hue * 360.0F) % 360;
-        noteSliderFit("Hue", hDeg + "°", x, w);
-        noteSliderFit("Sat", Math.round(this.sat * 100.0F) + "%", x, w);
-        noteSliderFit("Bright", Math.round(this.val * 100.0F) + "%", x, w);
-        y = slider(g, mx, my, x, y, w, "Hue", hDeg + "°", this.hue, ACCENT, false,
-                v -> setHsv(write, (float) v, this.sat, this.val),
-                d -> setHsv(write, (this.hue + (float) d * wheelStep(0.02F) + 1.0F) % 1.0F, this.sat, this.val),
-                "Hue: the colour's place on the wheel. Drag or scroll.",
-                new Num(0, 360, hDeg, nv -> setHsv(write, (float) (nv / 360.0) % 1.0F, this.sat, this.val)));
-        int sPct = Math.round(this.sat * 100.0F);
-        y = slider(g, mx, my, x, y, w, "Sat", sPct + "%", this.sat, ACCENT, false,
-                v -> setHsv(write, this.hue, (float) v, this.val),
-                d -> setHsv(write, this.hue, Mth.clamp(this.sat + (float) d * wheelStep(0.02F), 0.0F, 1.0F), this.val),
-                "Saturation: 0 is grey, 100 is the purest colour. Drag or scroll.",
-                new Num(0, 100, sPct, nv -> setHsv(write, this.hue, (float) nv / 100.0F, this.val)));
-        int bPct = Math.round(this.val * 100.0F);
-        slider(g, mx, my, x, y, w, "Bright", bPct + "%", this.val, ACCENT, false,
-                v -> setHsv(write, this.hue, this.sat, (float) v),
-                d -> setHsv(write, this.hue, this.sat, Mth.clamp(this.val + (float) d * wheelStep(0.02F), 0.0F, 1.0F)),
-                "Brightness: 0 is black, 100 is full. Drag or scroll.",
-                new Num(0, 100, bPct, nv -> setHsv(write, this.hue, this.sat, (float) nv / 100.0F)));
+    /** The effect's strength as it is now: several wheel notches can arrive between two frames. */
+    private double mixOf(int idx, HologramEffect drawn) {
+        List<HologramEffect> effects = this.editor.creatorEffects();
+        return (idx < effects.size() ? effects.get(idx) : drawn).strength();
+    }
+
+    /** The picker in the editor's own palette and font, like the panels around it. */
+    private KitColorPicker.Style pickerStyle() {
+        return new KitColorPicker.Style(this.font, WELL, PANEL_BORDER, SURFACE, TEXT, MUTED, TEXT_RGB, ACCENT);
+    }
+
+    private void pickerWrite(int rgb) {
+        this.pickerTarget.accept(rgb);
+    }
+
+    /** Only the hex field asks: drags, the wheel and typed numbers go through the screen's own hits, which record undo. */
+    private void pickerEditStart() {
+        this.editor.creatorPushUndo();
     }
 
     /** The slider row keeps room for its bar (label + value + 9 px); recorded for the dev check only. */
     private void noteSliderFit(String label, String value, int x, int w) {
         int labelW = Math.max(34, this.font.width(label) + 6);
         noteFit("slider " + label, x, x + labelW + this.font.width(value) + 6 + 9, x, x + w);
-    }
-
-    private void setHsv(java.util.function.IntConsumer write, float h, float s, float v) {
-        this.hue = h;
-        this.sat = s;
-        this.val = v;
-        this.hsvTyped = true;
-        int rgb = Mth.hsvToRgb(h, s, v) & 0xFFFFFF;
-        this.hsvSource = rgb;
-        write.accept(rgb);
-    }
-
-    private void syncHsv(int rgb) {
-        if (rgb == this.hsvSource)
-            return;
-        this.hsvSource = rgb;
-        float r = (rgb >> 16 & 0xFF) / 255.0F;
-        float gg = (rgb >> 8 & 0xFF) / 255.0F;
-        float b = (rgb & 0xFF) / 255.0F;
-        float max = Math.max(r, Math.max(gg, b));
-        float min = Math.min(r, Math.min(gg, b));
-        float d = max - min;
-        this.val = max;
-        this.sat = max <= 0.0F ? 0.0F : d / max;
-        if (d <= 0.0F) {
-            return; // grey: keep the hue the user last had, so dragging saturation back up stays on it
-        }
-        float h;
-        if (max == r)
-            h = ((gg - b) / d) % 6.0F;
-        else if (max == gg)
-            h = (b - r) / d + 2.0F;
-        else
-            h = (r - gg) / d + 4.0F;
-        this.hue = ((h / 6.0F) + 1.0F) % 1.0F;
     }
 
     private void setColourMode(int mode) {
@@ -7396,7 +7286,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
         this.editor.creatorPushUndo();
         this.editor.creatorSetEffects(effects);
         this.gradStop = 0;
-        this.hsvSource = -1;
+        this.picker.resync();
     }
 
     // ---- FX / motion tiles ----
@@ -7533,7 +7423,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
             this.editor.creatorSetEffects(new ArrayList<>(stackClip.subList(0, Math.min(stackClip.size(), HologramSpec.MAX_EFFECTS))),
                     HologramMultiEdit.Effects.ALL);
             this.expanded = -1;
-            this.hsvSource = -1;
+            this.picker.resync();
             toast("Pasted stack");
         }).tooltip = "Paste stack: replace this part's effects with the copied ones (undo brings them back)";
         y += ROW + 3;
@@ -7909,7 +7799,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
             next = next.subList(0, HologramSpec.MAX_EFFECTS);
         this.editor.creatorPushUndo();
         this.editor.creatorSetEffects(next, HologramMultiEdit.Effects.FX);
-        this.hsvSource = -1;
+        this.picker.resync();
         this.gradStop = 0;
         toast(look.fx.isEmpty() ? "Look cleared" : "Applied " + look.name);
     }
@@ -7918,7 +7808,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
     private void applySaved(HologramEditorPrefs.Look look) {
         this.editor.creatorPushUndo();
         this.editor.creatorSetEffects(look.effects(), HologramMultiEdit.Effects.ALL);
-        this.hsvSource = -1;
+        this.picker.resync();
         this.gradStop = 0;
         toast("Applied " + look.name());
     }
@@ -8146,7 +8036,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
         }
         if (this.fontSearch.visible && this.fontSearch.isMouseOver(mx, my)) {
             this.textBox.setFocused(false);
-            this.hexBox.setFocused(false);
+            this.picker.hexBox().setFocused(false);
             setFocused(this.fontSearch);
             this.fontSearch.setFocused(true);
             return super.mouseClicked(mx, my, button);
@@ -8157,7 +8047,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
         }
         if (this.lookSearch.visible && this.lookSearch.isMouseOver(mx, my)) {
             this.textBox.setFocused(false);
-            this.hexBox.setFocused(false);
+            this.picker.hexBox().setFocused(false);
             setFocused(this.lookSearch);
             this.lookSearch.setFocused(true);
             return super.mouseClicked(mx, my, button);
@@ -8166,20 +8056,20 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
             this.lookSearch.setFocused(false);
             setFocused(null);
         }
-        if (this.hexBox.visible && this.hexBox.isMouseOver(mx, my)) {
+        if (this.picker.hexBox().visible && this.picker.hexBox().isMouseOver(mx, my)) {
             this.textBox.setFocused(false);
-            setFocused(this.hexBox);
-            this.hexBox.setFocused(true);
+            setFocused(this.picker.hexBox());
+            this.picker.hexBox().setFocused(true);
             return super.mouseClicked(mx, my, button);
         }
         if (this.textBox.visible && this.textBox.isMouseOver(mx, my)) {
-            this.hexBox.setFocused(false);
+            this.picker.hexBox().setFocused(false);
             setFocused(this.textBox);
             this.textBox.setFocused(true);
             return super.mouseClicked(mx, my, button);
         }
-        if (this.hexBox.isFocused() || this.textBox.isFocused()) {
-            this.hexBox.setFocused(false);
+        if (this.picker.hexBox().isFocused() || this.textBox.isFocused()) {
+            this.picker.hexBox().setFocused(false);
             this.textBox.setFocused(false);
             setFocused(null);
         }
@@ -8427,7 +8317,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
             openShortcuts(); // "?" on layouts where it is Shift + the slash key; charTyped covers the others
             return true;
         }
-        if (key == GLFW.GLFW_KEY_F2 && !this.confirmDiscard && !this.textBox.isFocused() && !this.hexBox.isFocused()
+        if (key == GLFW.GLFW_KEY_F2 && !this.confirmDiscard && !this.textBox.isFocused() && !this.picker.hexBox().isFocused()
                 && !this.fontSearch.isFocused() && !this.lookSearch.isFocused()) {
             // F2 names the selected group or part in place, like a file manager.
             String gid = this.editor.creatorSelectedGroup();
@@ -8522,10 +8412,10 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
             }
         }
         if (key == GLFW.GLFW_KEY_ESCAPE && this.colourPop) {
-            if (this.hexBox.isFocused()) {
-                this.hexBox.setFocused(false);
+            if (this.picker.hexBox().isFocused()) {
+                this.picker.hexBox().setFocused(false);
                 setFocused(null);
-                this.hsvSource = -1;
+                this.picker.resync();
             } else
                 this.colourPop = false;
             return true;
@@ -8556,11 +8446,11 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
             }
             return super.keyPressed(key, scan, mods);
         }
-        if (this.hexBox.isFocused()) {
+        if (this.picker.hexBox().isFocused()) {
             if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER || key == GLFW.GLFW_KEY_ESCAPE) {
-                this.hexBox.setFocused(false);
+                this.picker.hexBox().setFocused(false);
                 setFocused(null);
-                this.hsvSource = -1;
+                this.picker.resync();
                 return true;
             }
             return super.keyPressed(key, scan, mods);
@@ -8583,12 +8473,12 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
                 this.editor.redo();
             else
                 this.editor.undo();
-            this.hsvSource = -1;
+            this.picker.resync();
             return true;
         }
         if (key == GLFW.GLFW_KEY_Y && hasControlDown()) {
             this.editor.redo();
-            this.hsvSource = -1;
+            this.picker.resync();
             return true;
         }
         if (key == GLFW.GLFW_KEY_F) {
@@ -8604,7 +8494,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
                     String removed = layers.get(sel).shortName();
                     this.editor.creatorRemoveSelection(sel);
                     this.expanded = -1;
-                    this.hsvSource = -1;
+                    this.picker.resync();
                     toast("Removed " + removed);
                 } else {
                     toast("Can't remove the last part");
@@ -8731,7 +8621,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
                             : Mth.clamp(sel + dir, 0, layers.size() - 1);
                     this.editor.creatorSelectLayer(next);
                     this.expanded = -1;
-                    this.hsvSource = -1;
+                    this.picker.resync();
                 }
                 return true;
             }
@@ -10364,7 +10254,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
                     this.editor.creatorSelectGroup(id);
                 else
                     this.editor.creatorSelectLayer(li);
-                this.hsvSource = -1;
+                this.picker.resync();
             };
             if (sub)
                 tlSubRow(g, mx, my, tl, row, x, y, labelW, laneX, laneW, select);
@@ -12259,32 +12149,6 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
                 | Math.round(ab + (bb - ab) * t);
     }
 
-    /** A 128px hue/saturation disc at full value; brightness is applied with the shader colour when drawn. */
-    private static void ensureWheelTexture() {
-        if (wheelReady)
-            return;
-        NativeImage img = new NativeImage(128, 128, true);
-        for (int py = 0; py < 128; py++) {
-            for (int px = 0; px < 128; px++) {
-                double dx = px + 0.5 - 64.0;
-                double dy = 64.0 - (py + 0.5);
-                double r = Math.sqrt(dx * dx + dy * dy) / 64.0;
-                if (r > 1.0) {
-                    img.setPixelRGBA(px, py, 0);
-                    continue;
-                }
-                float h = (float) ((Math.atan2(dy, dx) / (Math.PI * 2) + 1.0) % 1.0);
-                int rgb = Mth.hsvToRgb(h, (float) r, 1.0F);
-                // Soft 1px edge so the disc doesn't look jagged at GUI scale 2.
-                int a = r > 0.985 ? (int) (255 * (1.0 - r) / 0.015) : 255;
-                int red = rgb >> 16 & 0xFF, green = rgb >> 8 & 0xFF, blue = rgb & 0xFF;
-                img.setPixelRGBA(px, py, (a << 24) | (blue << 16) | (green << 8) | red); // ABGR
-            }
-        }
-        Minecraft.getInstance().getTextureManager().register(WHEEL_TEX, new DynamicTexture(img));
-        wheelReady = true;
-    }
-
     // ---------------------------------------------------------------- dev-check hooks
 
     /** The editor behind this screen, for dev checks. */
@@ -13024,7 +12888,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
     /** Dev checks: open or close the colour popover; it closes by itself next frame when no colour control is drawn. */
     public void devColourPopover(boolean open) {
         this.colourPop = open;
-        this.hsvSource = -1;
+        this.picker.resync();
     }
 
     public boolean devColourPopoverOpen() {
@@ -13033,7 +12897,7 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
 
     /** Dev checks: the colour wheel's current hue (0..1), saturation and brightness. */
     public float[] devHsv() {
-        return new float[] { this.hue, this.sat, this.val };
+        return new float[] { this.picker.hue(), this.picker.saturation(), this.picker.brightness() };
     }
 
     /** Dev checks: left-click an empty spot of the inspector panel (no control there), through the real mouse path. */

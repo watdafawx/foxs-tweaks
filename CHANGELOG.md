@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.180.0
+
+- The Hologram Creator's colour picker now comes from Fox UI 1.8.0, so other screens can use it. It looks and works as before.
+
 ## 1.179.0
 
 - Wire Tool: distant and cross-dimension links show a glowing portal at each end, the other end’s coordinates or dimension, and the live transfer status. The chart keeps the remote dimension visible even when a node is unloaded.
