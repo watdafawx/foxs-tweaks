@@ -328,7 +328,7 @@ files = []
 files = ["wires/node/**", "dev/WireNodesCheck.java"]
 
 [wiresCheck]
-files = ["wires/engine/**", "wires/carry/**", "wires/*.java", "dev/WiresCheck.java", "dev/WireNetsCheck.java", "dev/WireHandCheck.java", "dev/WireLevelsCheck.java", "dev/WireSignalsCheck.java", "dev/ScriptedPlayer.java", "mixin/SignalGetterWireMixin.java", "mixin/RedStoneWireBlock*.java"]
+files = ["wires/engine/**", "wires/carry/**", "wires/*.java", "dev/WiresCheck.java", "mixin/WaystoneWireToolMixin.java", "dev/WireNetsCheck.java", "dev/WireHandCheck.java", "dev/WireLevelsCheck.java", "dev/WireSignalsCheck.java", "dev/ScriptedPlayer.java", "mixin/SignalGetterWireMixin.java", "mixin/RedStoneWireBlock*.java"]
 
 [wiresMeCheck]
 # The linked Wire Tool, nodes and upgrades from the ME storage or autocrafted, wires that craft; every way that can fail.

@@ -1,14 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.179.0
 
 - Wire Tool: distant and cross-dimension links show a glowing portal at each end, the other end’s coordinates or dimension, and the live transfer status. The chart keeps the remote dimension visible even when a node is unloaded.
-
 - Wire Tool: Collect and Send to survive hotbar changes. Shift-right-click a waystone or teleport pad to use it mid-link.
 - Resize the Effects panel one pixel at a time. Above or below the inventory, it snaps to the inventory’s width and left edge.
-
-## 1.178.2
-
 - Item Magnet and Magnetar: no more coloured line under the buttons, so they keep their bevel.
 - Magnetar: Store and Retrieve are now a + and a - key either side of the XP bar.
 
