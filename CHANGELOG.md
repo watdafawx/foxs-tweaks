@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.188.0
+
+- Wires: click a wire in the chart and its settings open in a window over it, with your inventory beside them. Everything takes one line, tooltips explain the rest.
+- Wires have six filters, each a list of items, `#tags` and now `@mods`. Click something in your inventory to filter it. Wires you have keep their filter.
+- "Keep in source" and "Stock in target" can be set for each entry of a filter too. For a tag or a mod the amount counts for each of its items; an item listed itself goes before its tag.
+- Batch and Delay: set how much a wire sends at once and how often, up to what its upgrade can do. Wires you have stay as fast as they were. Another upgrade resets both.
+- Reverse and Reverse all now swap Keep and Stock, so every amount stays with its block. Before, the stock was switched off.
+- Netherite wires move 137,438,953,408 RF per tick, as in Logistics Networks. A server config with the old default (2147483647) gets the new number by itself.
+- "Stock in target" now works for all kinds with a filter and takes up to 10T; AE2 is asked for at most a million at once. Tags and mods are filled up but never crafted.
+- Server and clients both need this version for wires.
+
 ## 1.187.0
 
 - Wires cost the server less, most of all with big storages, with one wire for many machines and with full targets. All wires together now use at most

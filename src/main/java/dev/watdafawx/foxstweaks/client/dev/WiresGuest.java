@@ -177,7 +177,7 @@ public final class WiresGuest {
     }
 
     private static WiresScreen screen(Minecraft mc) {
-        return (WiresScreen) mc.screen;
+        return WiresShot.screen(mc);
     }
 
     private static void shot(String name) {

@@ -75,6 +75,11 @@ public interface Carrier {
         return all.getTagOrEmpty(TagKey.create(all.key(), tag));
     }
 
+    /** Of a mod, or whatever else has that namespace. */
+    default Iterable<Object> inMod(String namespace) {
+        return registry().keySet().stream().filter(id -> id.getNamespace().equals(namespace)).sorted().map(this::byId).map(Object.class::cast)::iterator;
+    }
+
     // ---- which there are
 
     Map<Kind, Carrier> KNOWN = new EnumMap<>(Kind.class);

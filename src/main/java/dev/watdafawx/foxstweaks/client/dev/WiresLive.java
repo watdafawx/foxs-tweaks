@@ -57,7 +57,7 @@ final class WiresLive {
         store.create(p.getUUID(), p.getGameProfile().getName(), "Ore processing").color(DyeColor.ORANGE);
         store.create(p.getUUID(), p.getGameProfile().getName(), "Infusion").color(DyeColor.LIGHT_BLUE);
         // Slowly, so that it goes on for as long as someone looks.
-        ServerConfig.WIRE_TIERS.get(Tier.BASIC).amounts().get(Kind.ITEM).set(1);
+        ServerConfig.WIRE_TIERS.get(Tier.BASIC).amounts().get(Kind.ITEM).set(1L);
 
         var graph = net.graph;
         int ores = box(p, net, "", 0, Blocks.BARREL), coal = box(p, net, "Coal", 2, Blocks.CHEST), lamp = box(p, net, "", 4, Blocks.LEVER);

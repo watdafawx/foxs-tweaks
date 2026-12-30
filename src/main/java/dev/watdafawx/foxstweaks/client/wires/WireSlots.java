@@ -7,9 +7,9 @@ import java.util.function.Supplier;
 
 import dev.watdafawx.foxstweaks.wires.Kind;
 import dev.watdafawx.foxstweaks.wires.Wire;
+import dev.watdafawx.foxstweaks.wires.WireFilter;
 import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitSprites;
-import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -19,7 +19,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 
-/** A grid of item cells: the filter of a wire, or the player's inventory to pick from. Clicking a cell reports its number. */
+/** A grid of item cells: the player's inventory to pick from. Clicking a cell reports its number. */
 abstract class WireSlots extends AbstractWidget {
     static final int CELL = 18;
 
@@ -95,92 +95,6 @@ abstract class WireSlots extends AbstractWidget {
         defaultButtonNarrationText(output);
     }
 
-    /** What a wire's filter lists. A click on an entry takes it out; the free cell behind the last one adds. */
-    static final class Filter extends WireSlots {
-        static final int COLUMNS = 8;
-
-        private final int rows;
-        private final Supplier<Wire> wire;
-        private final Consumer<List<String>> change;
-        private final Runnable add;
-        private int scroll;
-
-        Filter(Supplier<GuiKitTheme> theme, int x, int y, int rows, Supplier<Wire> wire, Consumer<List<String>> change, Runnable add) {
-            super(theme, x, y, COLUMNS, rows, WireLook.text("filter"));
-            this.rows = rows;
-            this.wire = wire;
-            this.change = change;
-            this.add = add;
-        }
-
-        private int first() {
-            // One row more than the entries fill, so there is always a cell to add with.
-            var most = Math.max(0, wire.get().filter().size() / COLUMNS + 1 - rows);
-            scroll = Mth.clamp(scroll, 0, most);
-            return scroll * COLUMNS;
-        }
-
-        /** An empty list is only the cell to add with, and what it means beside it. */
-        @Override
-        boolean drawn(int index) {
-            return index == 0 || !wire.get().filter().isEmpty();
-        }
-
-        @Override
-        void cell(GuiGraphics g, int index, int cellX, int cellY) {
-            var at = first() + index;
-            var filter = wire.get().filter();
-            var font = Minecraft.getInstance().font;
-
-            if (at == filter.size())
-                g.drawString(font, "+", cellX + 6, cellY + 4, theme.get().fieldHint, false);
-
-            if (filter.isEmpty() && index == 0)
-                g.drawString(font, WireLook.text("filter.empty"), cellX + CELL + 4, cellY + 4, theme.get().muted, false);
-
-            if (at >= filter.size())
-                return;
-
-            var known = WireLook.entryIcon(g, wire.get().kind(), filter.get(at), cellX, cellY);
-
-            if (!known || filter.get(at).startsWith("#"))
-                overlay(g, () -> g.drawString(font, known ? "#" : "?", cellX + 1, cellY + 8, 0xFFFFFFFF, true));
-        }
-
-        @Override
-        Component tip(int index) {
-            var at = first() + index;
-            var filter = wire.get().filter();
-
-            if (at >= filter.size())
-                return WireLook.text("filter.add");
-
-            return Component.empty().append(WireLook.entryName(wire.get().kind(), filter.get(at))).append("\n")
-                    .append(WireLook.text("filter.remove").withStyle(ChatFormatting.GRAY));
-        }
-
-        @Override
-        void click(int index) {
-            var at = first() + index;
-            var filter = wire.get().filter();
-
-            if (at >= filter.size()) {
-                add.run();
-                return;
-            }
-
-            List<String> less = new ArrayList<>(filter);
-            less.remove(at);
-            change.accept(less);
-        }
-
-        @Override
-        public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-            scroll -= (int) Math.signum(scrollY);
-            return true;
-        }
-    }
-
     /** The player's inventory: a click puts what a cell holds into the filter, another takes it out again. */
     static final class Inventory extends WireSlots {
         private final Supplier<Wire> wire;
@@ -238,7 +152,7 @@ abstract class WireSlots extends AbstractWidget {
 
             List<String> filter = new ArrayList<>(wire.get().filter());
 
-            if (!filter.remove(entry) && filter.size() < Wire.MAX_FILTER)
+            if (!filter.remove(entry) && filter.size() < WireFilter.SLOTS * WireFilter.ENTRIES)
                 filter.add(entry);
 
             change.accept(filter);

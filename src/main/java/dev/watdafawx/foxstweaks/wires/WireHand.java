@@ -653,7 +653,7 @@ public final class WireHand {
                 player.serverLevel().playSound(null, player.blockPosition(), SoundEvents.TRIPWIRE_CLICK_ON, SoundSource.BLOCKS, 0.5F, 1.4F);
                 var message = before.size() == 1 ? WireLinks.sentence(net.graph.wires().get(wire.id()), to, from) : text("reversed", before.size(), to, from);
 
-                if (before.stream().anyMatch(w -> w.craft() > 0))
+                if (before.stream().anyMatch(Wire::swaps))
                     message.append(" ").append(text("reversed.craft").withStyle(ChatFormatting.YELLOW));
 
                 say(player, message);
@@ -674,14 +674,12 @@ public final class WireHand {
                     return;
                 }
 
-                var now = new Wire(wire.id(), wire.from(), wire.to(), kind, List.of(), false, 0, wire.priority(), wire.split(), wire.enabled(), wire.fromSide(), wire.toSide());
-
-                if (!change(player, net, wire, now, step))
+                if (!change(player, net, wire, wire.withKind(kind), step))
                     return;
 
                 // A signal has no speed: what was paid for it comes back.
                 if (!kind.moves() && wire.tier() != Tier.BASIC && WireManage.edit(player, net, WireEdit.upgrade(wire.id(), Tier.BASIC)) == null)
-                    step.add(new WireUndo.Upgraded(net.id, wire.id(), wire.tier(), Tier.BASIC));
+                    step.add(new WireUndo.Upgraded(net.id, wire.withKind(kind), Tier.BASIC));
 
                 WireUndo.remember(player, step, text("undo.kind", name));
                 say(player, WireLinks.sentence(net.graph.wires().get(wire.id()), from, to));
@@ -723,7 +721,7 @@ public final class WireHand {
                     return;
                 }
 
-                step.add(new WireUndo.Upgraded(net.id, wire.id(), wire.tier(), tier));
+                step.add(new WireUndo.Upgraded(net.id, wire, tier));
                 WireUndo.remember(player, step, text("undo.speed", name));
                 player.serverLevel().playSound(null, player.blockPosition(), SoundEvents.TRIPWIRE_CLICK_ON, SoundSource.BLOCKS, 0.5F, 1.8F);
                 say(player, text("tier.now", tier.title()).withStyle(ChatFormatting.GREEN));
@@ -751,18 +749,11 @@ public final class WireHand {
         var step = new WireUndo.Step();
 
         for (var wire : same) {
-            var list = new ArrayList<>(entry.isEmpty() ? List.<String>of() : wire.filter());
-
-            if (there)
-                list.remove(entry);
-            else if (!entry.isEmpty() && !list.contains(entry))
-                list.add(entry);
-
+            var next = entry.isEmpty() ? WireFilter.NONE : there ? wire.filters().minus(entry) : wire.filters().plus(entry);
             // An empty list lets everything through whichever way it is read.
-            var now = new Wire(wire.id(), wire.from(), wire.to(), wire.kind(), list, wire.deny() && !list.isEmpty(), wire.keep(), wire.priority(), wire.split(), wire.enabled(),
-                    wire.fromSide(), wire.toSide(), wire.upgrade(), wire.craft(), wire.boost());
+            var now = wire.withFilter(next, wire.deny() && !next.isEmpty());
 
-            if (list.size() > Wire.MAX_FILTER || !now.equals(wire) && !change(player, net, wire, now, step))
+            if (!now.equals(wire) && !change(player, net, wire, now, step))
                 break;
         }
 

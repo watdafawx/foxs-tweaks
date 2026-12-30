@@ -30,6 +30,7 @@ public final class WiresCheck {
     private WireHandCheck hand;
     private WireLevelsCheck levels;
     private WireSignalsCheck signals;
+    private WireSettingsCheck settings;
     private int ticks, a, b, c, d, network;
     private Wire last;
 
@@ -50,7 +51,7 @@ public final class WiresCheck {
     public static void rates(boolean fast) {
         var basic = ServerConfig.WIRE_TIERS.get(dev.watdafawx.foxstweaks.wires.Tier.BASIC);
         basic.ticks().set(fast ? 10 : basic.ticks().getDefault());
-        basic.amounts().forEach((kind, amount) -> amount.set(!fast ? amount.getDefault() : kind == Kind.ITEM ? 64 : kind == Kind.ENERGY ? 100000 : 4000));
+        basic.amounts().forEach((kind, amount) -> amount.set(!fast ? amount.getDefault() : kind == Kind.ITEM ? 64L : kind == Kind.ENERGY ? 100000L : 4000L));
     }
 
     private BlockPos pos(int i) {
@@ -111,7 +112,9 @@ public final class WiresCheck {
                 level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, new net.minecraft.world.phys.AABB(-64, -64, -64, 80, 320, 80)).forEach(e -> e.discard());
                 signals = new WireSignalsCheck(level, report);
             }
-            if (signals != null && signals.tick()) return;
+            if (signals != null && settings == null && signals.tick()) return;
+            if (signals != null && settings == null) settings = new WireSettingsCheck(level, report);
+            if (settings != null && settings.tick()) return;
             if (ticks++ == 0) {
                 level = server.overworld();
                 // All waits are counted in ticks, and nothing here needs real time.

@@ -255,7 +255,7 @@ public final class WireGraph {
         revision++;
     }
 
-    /** Puts a level on a wire, or takes it off. The one it had is given back like that of a removed wire. */
+    /** Puts a level on a wire, or takes it off. The one it had is given back like that of a removed wire. It then goes as fast as it can. */
     public void upgrade(int id, Optional<Upgrade> upgrade) {
         var wire = wires.get(id);
 
@@ -263,7 +263,7 @@ public final class WireGraph {
             return;
 
         wire.upgrade().ifPresent(refunds::add);
-        wires.put(id, wire.withUpgrade(upgrade));
+        wires.put(id, wire.withUpgrade(upgrade).withPace(WirePace.FULL));
         revision++;
     }
 

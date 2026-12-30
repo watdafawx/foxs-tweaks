@@ -215,18 +215,22 @@ public final class WiresMeShot {
         });
 
         // ---- craft when out
-        step(3, mc -> WiresShot.click(mc, WiresShot.centre(WiresShot.screen(mc).devField("filter"))));
+        step(3, mc -> WiresShot.click(mc, WiresShot.window(mc).devFilter(0)));
+        step(3, mc -> WiresShot.click(mc, WiresShot.part(mc, "typed")));
         step(2, mc -> WiresShot.type(mc, "minecraft:oak_planks"));
         step(6, mc -> WiresShot.key(mc, GLFW.GLFW_KEY_ENTER));
         step(3, mc -> WiresShot.away(mc));
-        fits("m07-wire-panel");
-        shot("m07-wire-panel");
-        step(3, mc -> WiresShot.at(mc, WiresShot.centre(WiresShot.screen(mc).devCraft())));
+        fits("m07-filter");
+        shot("m07-filter");
+        step(3, mc -> WiresShot.key(mc, GLFW.GLFW_KEY_ESCAPE));
+        step(3, mc -> WiresShot.at(mc, WiresShot.part(mc, "stock")));
         step(20, mc -> {
         });
-        shot("m08-craft-tooltip");
-        step(6, mc -> WiresShot.click(mc, WiresShot.centre(WiresShot.screen(mc).devCraft())));
-        step(1, mc -> server(mc, (level, player, net) -> check("the switch starts with a stack", net.graph.wires().values().iterator().next().craft() == 64, "" + net.graph.wires().values())));
+        shot("m08-stock-tooltip");
+        step(6, mc -> WiresShot.click(mc, WiresShot.part(mc, "stock")));
+        step(2, mc -> WiresShot.type(mc, "64"));
+        step(6, mc -> WiresShot.key(mc, GLFW.GLFW_KEY_ENTER));
+        step(1, mc -> server(mc, (level, player, net) -> check("a stock of a stack", net.graph.wires().values().iterator().next().craft() == 64, "" + net.graph.wires().values())));
         step(3, mc -> WiresShot.away(mc));
         client("the chart says it is crafting", 200, mc -> status(mc) == Status.CRAFTING);
         fits("m09-crafting");
@@ -242,8 +246,8 @@ public final class WiresMeShot {
 
         // ---- another amount, and nothing to make it from
         step(2, mc -> server(mc, (level, player, net) -> me.hold(Items.OAK_LOG, 0)));
-        step(3, mc -> WiresShot.click(mc, WiresShot.centre(WiresShot.screen(mc).devField("craft"))));
-        step(2, mc -> WiresShot.screen(mc).devField("craft").setValue(""));
+        step(3, mc -> WiresShot.click(mc, WiresShot.part(mc, "stock")));
+        step(2, mc -> ((io.github.watdafawx.foxui.KitEditBox) WiresShot.window(mc).dev("stock")).setValue(""));
         step(2, mc -> WiresShot.type(mc, "128"));
         step(6, mc -> WiresShot.key(mc, GLFW.GLFW_KEY_ENTER));
         step(3, mc -> WiresShot.away(mc));
@@ -257,14 +261,18 @@ public final class WiresMeShot {
         step(10, mc -> WiresShot.scale(mc, 3));
 
         // ---- an upgrade that is crafted
-        step(16, mc -> WiresShot.at(mc, WiresShot.centre(WiresShot.level(mc, Tier.IRON))));
-        shot("m13-level-list");
-        step(6, mc -> WiresShot.click(mc, WiresShot.centre(WiresShot.level(mc, Tier.IRON))));
+        step(3, mc -> WiresShot.click(mc, WiresShot.part(mc, "upgrade")));
+        client("the list says it can be crafted", 60, mc -> WiresShot.window(mc).devUpgrades() != null && WiresShot.window(mc).devUpgrades().isOpen()
+                && WiresShot.upgrade(mc, Tier.IRON).active && !WiresShot.upgrade(mc, Tier.GOLD).active);
+        step(16, mc -> WiresShot.at(mc, WiresShot.centre(WiresShot.upgrade(mc, Tier.IRON))));
+        shot("m13-upgrade-list");
+        step(6, mc -> WiresShot.click(mc, WiresShot.centre(WiresShot.upgrade(mc, Tier.IRON))));
         shot("m14-crafting-an-upgrade");
         until("an upgrade picked in the chart is crafted and put on", 400, (level, player, net) -> net.graph.wires().values().iterator().next().tier() == Tier.IRON);
         client("a faster wire still says what is missing", 100, mc -> status(mc) == Status.MISSING);
         step(6, mc -> WiresShot.away(mc));
         shot("m15-upgraded");
+        step(3, mc -> WiresShot.key(mc, GLFW.GLFW_KEY_ESCAPE));
         step(3, mc -> WiresShot.key(mc, GLFW.GLFW_KEY_ESCAPE));
         fits("m16-overview");
         shot("m16-overview");
@@ -284,7 +292,8 @@ public final class WiresMeShot {
     }
 
     private static Status status(Minecraft mc) {
-        return mc.screen instanceof WiresScreen screen ? screen.devData().status().values().stream().findFirst().orElse(null) : null;
+        return mc.screen instanceof WiresScreen || mc.screen instanceof dev.watdafawx.foxstweaks.client.wires.WireSettingsScreen
+                ? WiresShot.screen(mc).devData().status().values().stream().findFirst().orElse(null) : null;
     }
 
     private static int planks(ServerLevel level) {

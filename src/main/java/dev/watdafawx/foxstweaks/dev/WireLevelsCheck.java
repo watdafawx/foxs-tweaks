@@ -1024,8 +1024,7 @@ public final class WireLevelsCheck {
             // ---- packets of a changed client
             var old = net.graph.wires().get(w[0]);
             var rich = Optional.of(new Upgrade(Tier.NETHERITE, Map.of("minecraft:netherite_block", 64)));
-            check("a wire that says it is upgraded is not", harmless(() -> edit(ben, net, WireEdit.update(new Wire(old.id(), old.from(), old.to(), old.kind(), old.filter(), old.deny(),
-                    old.keep(), old.priority(), old.split(), old.enabled(), old.fromSide(), old.toSide(), rich, old.craft(), old.boost())))), net.graph.wires().get(w[0]));
+            check("a wire that says it is upgraded is not", harmless(() -> edit(ben, net, WireEdit.update(old.withUpgrade(rich)))), net.graph.wires().get(w[0]));
             check("no item, no upgrade", harmless(() -> edit(ben, net, WireEdit.upgrade(w[0], Tier.DIAMOND))) && notices(ben).contains("needs_upgrade"), net.graph.wires().get(w[0]));
             check("a stranger cannot, nor take one off", harmless(() -> {
                 edit(cara, net, WireEdit.upgrade(w[0], Tier.NETHERITE));
