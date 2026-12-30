@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.187.0
+
+- Wires cost the server less, most of all with big storages, with one wire for many machines and with full targets. All wires together now use at most
+  20 ms of a tick; what does not fit goes first in the next one (`wiresTickBudget` in the server settings, 0 for no limit).
+
 ## 1.186.0
 
 - AE2 crafting times: the list of CPUs shows how long each of them still needs, or that it is stuck. Also with AdvancedAE's and NeoECO's CPUs

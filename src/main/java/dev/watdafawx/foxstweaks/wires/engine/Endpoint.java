@@ -1,7 +1,9 @@
 package dev.watdafawx.foxstweaks.wires.engine;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -51,6 +53,10 @@ final class Endpoint {
         }
     }
 
+    /** Of one type: what was refused, and how much of it. */
+    private record Refusal(Object what, int amount) {
+    }
+
     final NodeRef node;
     final Kind kind;
     final Optional<Direction> side;
@@ -58,6 +64,8 @@ final class Endpoint {
     private final Carrier carrier;
     private final List<Side> sides = new ArrayList<>();
     private final List<Store> stores = new ArrayList<>();
+    /** By type, in this operation: a hundred full machines are not asked again for each stack. */
+    private final Map<Object, Refusal> refusals = new IdentityHashMap<>();
     private ServerLevel level;
     @Nullable Network me;
     /** From below a furnace shows its result first, then the bucket and the fuel, which are to stay. */
@@ -89,6 +97,10 @@ final class Endpoint {
         var world = level(server);
         stores.clear();
 
+        // Clearing an empty one is not free.
+        if (!refusals.isEmpty())
+            refusals.clear();
+
         if (world == null || !world.hasChunkAt(node.pos()))
             return false;
 
@@ -113,20 +125,27 @@ final class Endpoint {
                     sides.add(new Side(BlockCapabilityCache.create(carrier.capability(), world, node.pos(), face)));
         }
 
-        furnace = kind == Kind.ITEM && side.isEmpty() && world.getBlockEntity(node.pos()) instanceof AbstractFurnaceBlockEntity;
+        var changed = false;
 
         for (var i = 0; i < sides.size(); i++) {
             var side = sides.get(i);
             var handler = side.cache.getCapability();
 
             if (handler != side.handler) {
+                changed = true;
                 side.handler = handler;
                 side.store = handler == null ? null : carrier.store(handler);
             }
 
-            if (handler != null && !seen(handler, i))
+            if (handler != null && !seen(handler, i)) {
+                side.store.begin();
                 stores.add(side.store);
+            }
         }
+
+        // Another block entity has other handlers.
+        if (changed)
+            furnace = kind == Kind.ITEM && side.isEmpty() && world.getBlockEntity(node.pos()) instanceof AbstractFurnaceBlockEntity;
 
         return true;
     }
@@ -146,13 +165,25 @@ final class Endpoint {
     }
 
     int put(Object what, int amount, boolean simulate) {
+        var type = carrier.type(what);
+        var refused = refusals.get(type);
+
+        // More may still fit: a cauldron takes a bucket or nothing.
+        if (refused != null && amount <= refused.amount && carrier.same(refused.what, what))
+            return 0;
+
         for (var i = 0; i < stores.size(); i++) {
             var accepted = stores.get(i).put(what, amount, simulate);
 
-            if (accepted > 0)
+            if (accepted > 0) {
+                if (!simulate)
+                    refusals.clear();
+
                 return accepted;
+            }
         }
 
+        refusals.put(type, new Refusal(what, amount));
         return 0;
     }
 

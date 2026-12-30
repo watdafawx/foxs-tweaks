@@ -467,6 +467,11 @@ public final class ServerConfig {
             .comment("Let wires and the Wire Tool start AE2 autocrafting. Off: they only use what is in the ME storage.")
             .define("wiresAutocraft", true);
 
+    public static final ModConfigSpec.IntValue WIRES_TICK_BUDGET = BUILDER
+            .comment("The most milliseconds of a tick that all wires together may use. Those that found no time are the first in the next tick, so huge "
+                    + "setups become slower instead of the server. 0: no limit.")
+            .defineInRange("wiresTickBudget", 20, 0, 1000);
+
     /** What one level of a wire does. */
     public record WireTier(ModConfigSpec.IntValue ticks, Map<Kind, ModConfigSpec.IntValue> amounts) {
     }

@@ -192,7 +192,15 @@ Check: `runWireSoulsCheck` (headless). Pictures: `runWireSoulsShot` (on rig, sha
 ## Engine
 `WireEngine` rebuilds routes on graph revision changes. Source boxes share a tick phase so priority order holds.
 A netherite wire works every tick, so an operation keeps its lists, goes through slots only as far as it needs, offers what was refused once no
-second time, and a wire with nothing to do waits longer each time. `WireLevelsCheck#load` measures 392 of them.
+second time, and a wire with nothing to do waits longer each time. `WireLevelsCheck#load` measures 392 of them; big modded setups: "Benchmark" below.
+
+- What one operation learns, it keeps until its end, never longer: `Endpoint#put` which type a block refused (a hundred full machines are not asked
+  again for each stack), `Items.Slots` which slots at the start are done with. Both hold only for as much or less than was refused (a cauldron takes a
+  bucket or nothing). Putting in must end in the same slots as NeoForge's `insertItemStacked`: `WireLevelsCheck#slots` compares them at random.
+- **Budget** (`wiresTickBudget`, 20 ms): the groups there is no time left for go into `WireEngine.queue` and are the first in the next tick, longest
+  waiting first. In list order instead, some never got a turn. One group is never cut: priority order holds inside it.
+- **Do not spread sleeping wires over the ticks.** They wake together, which looks like a spike worth removing, but in a chain of blocks each wire then
+  waits for the next one to wake: tried, and the 392 wires of `load` went from 99 moving to 5.
 `Endpoint` caches sided capabilities. `MePort` uses powered ME operations and requires an allow list to export.
 `Transit` saves rejected inserts that cannot return to their source and retries once per second.
 
@@ -218,6 +226,19 @@ second time, and a wire with nothing to do waits longer each time. `WireLevelsCh
   are in the ME storage then, and a wire may order once more.
 - The storage list of AE2 lags a tick: ask with a simulated `extract` when it matters.
 - A block entity is null when asked for off the server thread: make the `IActionSource` before a plan starts.
+
+## Benchmark (`runWireBench`, `dev/WireBench`)
+Headless, on FOX, not a check: how long the engine takes in barrels, 2000-slot inventories, Mekanism ore lines and halls, AE2 inscribers, wires by tag
+from 2000 types, power and fluid. About 2 minutes. Mods in `run-wires-bench/mods`: AE2, GuideME, Mekanism. `-PbenchOnly=<regex>` runs some of the setups,
+`-PbenchTicks=<n>` measures longer. Writes `run-wires-bench/wire-bench.txt` and `wires.jfr` (`jfr print --events jdk.ExecutionSample wires.jfr`).
+
+- "engine" is `WireEngine` alone. Compare medians, and p99 where most ticks have nothing to do; "alloc" hardly depends on what else the computer does.
+  Compare versions back to back, each twice: other builds change the times by a third.
+- A line with DEAD moved less than its setup has to, so its time says nothing. What killed setups before: a Mekanism machine placed with `setBlock` has
+  every side switched off (the sides come from the item: `applyComponentsFromItemStack`); slow machines need speed upgrades and a long start; an ME network without
+  a controller has 8 channels; a cell holds 63 types.
+- Most of what is left when wires are busy is `BlockEntity#setChanged` (comparators), twice per stack, and Mekanism looking up its slots for each side:
+  a wire with its side set costs a third of one on Auto.
 
 ## Checks
 - `runWiresMeCheck` (headless, `run-wires-me/`: AE2, GuideME): `dev/WireMeCheck` on a real network from `dev/MeWorkshop`, whose "machine" is a chest

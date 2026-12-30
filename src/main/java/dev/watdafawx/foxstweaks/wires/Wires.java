@@ -14,7 +14,16 @@ public final class Wires {
         modBus.addListener((net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent event) -> event.enqueueWork(dev.watdafawx.foxstweaks.wires.me.MeLink::register));
         dev.watdafawx.foxstweaks.wires.me.WireOrders.init();
         dev.watdafawx.foxstweaks.wires.node.WireNodes.init(modBus);
+        var bench = !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.wireBench");
+
+        if (bench)
+            dev.watdafawx.foxstweaks.dev.WireBench.before(modBus);
+
         dev.watdafawx.foxstweaks.wires.engine.WireEngine.init();
+
+        if (bench)
+            dev.watdafawx.foxstweaks.dev.WireBench.after();
+
         // After it: it forgets the statuses when a graph changes.
         dev.watdafawx.foxstweaks.wires.engine.WireSignals.init();
 
