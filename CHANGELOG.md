@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.184.1
+
+- Wires chart: a wire's filter says "Whitelist" and "Blacklist".
+
 ## 1.184.0
 
 - Wires chart: "+" beside "Carries" adds another wire of the same kind between the same two, for other sides and with its own filter, such as ore into the
