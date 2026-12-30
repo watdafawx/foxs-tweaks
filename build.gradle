@@ -850,6 +850,19 @@ neoForge {
             programArgument '--nogui'
         }
 
+        // Dev-only, not a check: how long the wires take per tick in big modded setups (dev/WireBench). run-wires-bench/mods: AE2, GuideME,
+        // Mekanism. Writes wire-bench.txt and stops; a Java flight recording of it lands beside it.
+        wireBench {
+            server()
+            gameDirectory = file('run-wires-bench')
+            systemProperty 'foxstweaks.wireBench', 'true'
+            // -PbenchOnly=<regex>: only those setups; -PbenchTicks=<n>: how many ticks each is measured.
+            systemProperty 'foxstweaks.wireBench.only', providers.gradleProperty('benchOnly').getOrElse('')
+            systemProperty 'foxstweaks.wireBench.ticks', providers.gradleProperty('benchTicks').getOrElse('400')
+            jvmArgument '-XX:StartFlightRecording=settings=profile,filename=wires.jfr,dumponexit=true'
+            programArgument '--nogui'
+        }
+
         // Dev-only headless check of soul wires (dev/WireSoulsCheck). run-wires-souls/mods: Industrial Foregoing, Titanium, Industrial Foregoing Souls,
         // AE2, GuideME, Soulplied Energistics, AppliedSoul. Writes foxstweaks-wire-souls-check.txt and stops the server.
         wireSoulsCheck {
@@ -1341,6 +1354,11 @@ jar {
                 'Implementation-Vendor' : mod_authors
         ])
     }
+}
+
+// Forced chunks and networks of a run that was stopped would be measured too.
+tasks.matching { it.name == 'runWireBench' }.configureEach {
+    doFirst { delete 'run-wires-bench/world', 'run-wires-bench/wire-bench.txt' }
 }
 
 // A world left from the last run keeps its cards and items, which the check would count as its own.
