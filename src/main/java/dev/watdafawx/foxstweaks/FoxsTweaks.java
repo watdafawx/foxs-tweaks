@@ -110,6 +110,18 @@ public class FoxsTweaks {
             dev.watdafawx.foxstweaks.tagpattern.TagPatterns.init(modBus);
         }
 
+        // Crafting times: watches AE2's autocrafting through a grid service, shows it beside AE2's screens. No mixins.
+        if (ModList.get().isLoaded("ae2")) {
+            dev.watdafawx.foxstweaks.crafttime.CraftTimes.init(modBus);
+
+            if (FMLEnvironment.dist.isClient())
+                dev.watdafawx.foxstweaks.client.crafttime.CraftTimesClient.init();
+            if (!FMLEnvironment.production && Boolean.getBoolean("foxstweaks.craftTimesCheck"))
+                dev.watdafawx.foxstweaks.dev.CraftTimesCheck.install();
+            if (!FMLEnvironment.production && FMLEnvironment.dist.isClient() && Boolean.getBoolean("foxstweaks.craftTimesShot"))
+                dev.watdafawx.foxstweaks.client.dev.CraftTimesShot.install();
+        }
+
         // Fox's screens on top of Logistics Networks: what goes where. Its types stay behind this check.
         if (ModList.get().isLoaded("logisticsnetworks")) {
             dev.watdafawx.foxstweaks.lnet.LnetNetwork.init(modBus);
