@@ -801,6 +801,46 @@ neoForge {
             systemProperty 'foxstweaks.quantumCrafterUiCheck', 'true'
         }
 
+        // Dev-only headless checks of the AE2 crafting times (dev/CraftTimesCheck). Their folders are made from the mods folders below, see
+        // "headlessChecks". run-craft-times/mods: AE2, GuideME (and Iris, Sodium for the screenshots). run-craft-times-tnp/mods and -atm/mods:
+        // the jars out of the packs TNP Limitless 8 and ATM10 that touch AE2's crafting, and what those need (docs/agents/crafting-times.md).
+        craftTimesCheck {
+            server()
+            gameDirectory = file('run-craft-times-server')
+            systemProperty 'foxstweaks.craftTimesCheck', 'true'
+            programArgument '--nogui'
+        }
+        craftTimesTnpCheck {
+            server()
+            gameDirectory = file('run-craft-times-tnp-server')
+            systemProperty 'foxstweaks.craftTimesCheck', 'true'
+            programArgument '--nogui'
+        }
+        craftTimesAtmCheck {
+            server()
+            gameDirectory = file('run-craft-times-atm-server')
+            systemProperty 'foxstweaks.craftTimesCheck', 'true'
+            programArgument '--nogui'
+        }
+
+        // The panel and the outlines (client/dev/CraftTimesShot), on rig. Writes foxstweaks-craft-times-shot.txt and pictures. The other two:
+        // the same beside the packs' addons, with EMI (TNP) and JEI (ATM10).
+        craftTimesShot {
+            client()
+            gameDirectory = file('run-craft-times')
+            systemProperty 'foxstweaks.craftTimesShot', 'true'
+        }
+        craftTimesTnpShot {
+            client()
+            gameDirectory = file('run-craft-times-tnp')
+            systemProperty 'foxstweaks.craftTimesShot', 'true'
+        }
+        craftTimesAtmShot {
+            client()
+            gameDirectory = file('run-craft-times-atm')
+            systemProperty 'foxstweaks.craftTimesShot', 'true'
+        }
+
         // Dev-only headless check of the wire engine (dev/WiresCheck). run-wires/mods: AE2 and GuideME.
         // Writes foxstweaks-wires-check.txt and stops the server.
         wiresCheck {
@@ -1310,6 +1350,9 @@ tasks.register('liveClasspath') {
 def headlessChecks = [
         magnetCheck     : [mods: 'run-magnet/mods', dir: 'run-magnet-server', report: 'foxstweaks-magnet-check.txt'],
         magnetRulesCheck: [mods: 'run-magnet/mods', dir: 'run-magnet-server', report: 'foxstweaks-magnet-rules-check.txt'],
+        craftTimesCheck: [mods: 'run-craft-times/mods', dir: 'run-craft-times-server', report: 'foxstweaks-craft-times-check.txt'],
+        craftTimesTnpCheck: [mods: 'run-craft-times-tnp/mods', dir: 'run-craft-times-tnp-server', report: 'foxstweaks-craft-times-check.txt'],
+        craftTimesAtmCheck: [mods: 'run-craft-times-atm/mods', dir: 'run-craft-times-atm-server', report: 'foxstweaks-craft-times-check.txt'],
         quantumCrafterCheck     : [mods: 'run-quantum/mods', dir: 'run-quantum-server', report: 'foxstweaks-quantum-crafter-check.txt'],
         quantumCrafterPacksCheck: [mods: 'run-quantum-packs/mods', dir: 'run-quantum-packs-server', report: 'foxstweaks-quantum-crafter-check.txt'],
         quantumCrafterAddonCheck: [mods: 'run-quantum-addon/mods', dir: 'run-quantum-addon-server', report: 'foxstweaks-quantum-crafter-check.txt'],

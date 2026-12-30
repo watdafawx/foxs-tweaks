@@ -900,6 +900,13 @@ public final class Config {
                     "jobs; switching it on takes effect on the next game start.")
             .define("quantumCrafterCraftingCard", true);
 
+    public static final ModConfigSpec.BooleanValue CRAFTING_TIMES = BUILDER
+            .comment(
+                    "A panel beside AE2's crafting plan and crafting status: how long the job takes, which items take longest,",
+                    "what holds an item up, and where the pattern providers for it are. Times are learned from what your",
+                    "network crafts. Needs AE2, on the server and the client. It only looks at AE2 and changes nothing in it.")
+            .define("craftingTimes", true);
+
     public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> INSANE_AE_BOOST_CLASSES = BUILDER
             .comment(
                     "Machines whose speed InsaneAE's acceleration cards should multiply by ticking them more than once",
