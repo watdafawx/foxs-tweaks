@@ -32,6 +32,8 @@ final class Route {
     final Tier tier;
     /** When to try again after finding nothing to do, and how long to wait then. */
     int wake, delay = 1;
+    /** It was its turn, but there was no time left in that tick. */
+    boolean late;
     Status last;
     /** What is missing for crafting, and the same as it was last told. */
     @Nullable Component missing, told;
@@ -136,10 +138,11 @@ final class Route {
 
     /** Sided views may show the same slots or different ones: of each type, what the fullest view shows. */
     private void count(Endpoint source, Map<Object, Long> totals, boolean out) {
-        Map<Object, Long> most = new HashMap<>();
+        var single = source.stores().size() == 1;
+        Map<Object, Long> most = single ? totals : new HashMap<>();
 
         for (var store : source.stores()) {
-            Map<Object, Long> view = new HashMap<>();
+            Map<Object, Long> view = single ? totals : new HashMap<>();
 
             for (int i = 0, slots = out ? slots(source, store) : store.slots(); i < slots; i++) {
                 var what = store.at(i);
@@ -149,6 +152,9 @@ final class Route {
 
                 view.merge(carrier.type(what), store.amount(i), Long::sum);
             }
+
+            if (single)
+                return;
 
             view.forEach((type, amount) -> most.merge(type, amount, Math::max));
 
@@ -232,7 +238,16 @@ final class Route {
         for (var store : source.stores()) {
             gave = false;
 
-            for (var i = 0; i < slots(source, store); i++) {
+            // Asking for their number is not free either, and only what was taken can have changed it.
+            for (int i = 0, slots = slots(source, store), had = moved; i < slots; i++) {
+                if (had != moved) {
+                    had = moved;
+                    slots = slots(source, store);
+
+                    if (i >= slots)
+                        break;
+                }
+
                 // One slot of a drawer holds thousands but gives a stack at a time. Power and tanks set their own limit per call.
                 for (var before = -1; before != moved;) {
                     before = moved;

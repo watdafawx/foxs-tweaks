@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Wires cost the server less, most of all with big storages, with one wire for many machines and with full targets. All wires together now use at most
+  20 ms of a tick; what does not fit goes first in the next one (`wiresTickBudget` in the server settings, 0 for no limit).
+
 ## 1.185.1
 
 - AE2 crafting times: the buttons keep clear of the frame around them.

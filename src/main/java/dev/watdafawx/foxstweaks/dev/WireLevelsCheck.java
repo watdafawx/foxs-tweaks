@@ -24,16 +24,19 @@ import dev.watdafawx.foxstweaks.wires.WireNetwork;
 import dev.watdafawx.foxstweaks.wires.WireStore;
 import dev.watdafawx.foxstweaks.wires.WireWheel;
 import dev.watdafawx.foxstweaks.wires.WireView;
+import dev.watdafawx.foxstweaks.wires.carry.Carrier;
 import dev.watdafawx.foxstweaks.wires.node.WireNodeEntity;
 import dev.watdafawx.foxstweaks.wires.node.WireNodePlacement;
 import dev.watdafawx.foxstweaks.wires.node.WireNodes;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket.Action;
 import net.minecraft.resources.ResourceLocation;
@@ -63,6 +66,8 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.items.IItemHandler;
+import net.neoforged.neoforge.items.ItemHandlerHelper;
+import net.neoforged.neoforge.items.ItemStackHandler;
 import net.neoforged.neoforge.network.connection.ConnectionType;
 
 /**
@@ -342,11 +347,96 @@ public final class WireLevelsCheck {
         else
             step(0, () -> report.add("note: no Ars Nouveau, Source not checked"));
 
+        step(1, this::slots);
         load();
         step(1, () -> {
             List.copyOf(store.nets()).forEach(store::delete);
             store.owedTo(anna.id());
         });
+    }
+
+    /** The store of an inventory remembers which slots are done with. It has to put everything where NeoForge's own way would. */
+    private void slots() {
+        var random = new java.util.Random(1);
+        var carrier = Carrier.of(Kind.ITEM);
+        var named = new ItemStack(Items.DIRT);
+        named.set(DataComponents.CUSTOM_NAME, Component.literal("other"));
+        var kinds = List.of(new ItemStack(Items.DIRT), named, new ItemStack(Items.STONE), new ItemStack(Items.ENDER_PEARL), new ItemStack(Items.IRON_SWORD),
+                new ItemStack(Items.OAK_LOG));
+        String wrong = null;
+
+        for (var round = 0; round < 3000 && wrong == null; round++) {
+            var size = random.nextInt(12);
+            var limits = random.ints(size, 1, 100).toArray();
+            var takes = random.ints(size, 0, 1 << kinds.size()).map(bits -> random.nextInt(3) == 0 ? bits : -1).toArray();
+            var ours = new Picky(size, limits, takes, kinds);
+            var theirs = new Picky(size, limits, takes, kinds);
+
+            for (var i = 0; i < size; i++)
+                if (random.nextBoolean()) {
+                    var kind = kinds.get(random.nextInt(kinds.size()));
+                    var stack = kind.copyWithCount(1 + random.nextInt(kind.getMaxStackSize()));
+                    ours.setStackInSlot(i, stack.copy());
+                    theirs.setStackInSlot(i, stack.copy());
+                }
+
+            var slots = carrier.store(ours);
+
+            for (var i = 0; i < 40 && wrong == null; i++) {
+                // Between two operations others take things out.
+                if (i % 10 == 0) {
+                    slots.begin();
+
+                    if (size > 0) {
+                        var slot = random.nextInt(size);
+                        ours.setStackInSlot(slot, ItemStack.EMPTY);
+                        theirs.setStackInSlot(slot, ItemStack.EMPTY);
+                    }
+                }
+
+                var kind = kinds.get(random.nextInt(kinds.size()));
+                var amount = 1 + random.nextInt(kind.getMaxStackSize());
+                var simulate = random.nextBoolean();
+                var put = slots.put(kind, amount, simulate);
+                var expected = amount - ItemHandlerHelper.insertItemStacked(theirs, kind.copyWithCount(amount), simulate).getCount();
+                var same = put == expected;
+
+                for (var s = 0; s < size; s++)
+                    same &= ItemStack.matches(ours.getStackInSlot(s), theirs.getStackInSlot(s));
+
+                if (!same)
+                    wrong = "round " + round + ", put " + i + ": " + put + " instead of " + expected + " of " + amount + " " + kind;
+            }
+        }
+
+        check("items go into the same slots as with NeoForge's own way", wrong == null, wrong);
+    }
+
+    /** Each slot with a limit of its own and items it does not take. */
+    private static final class Picky extends ItemStackHandler {
+        private final int[] limits, takes;
+        private final List<ItemStack> kinds;
+
+        Picky(int size, int[] limits, int[] takes, List<ItemStack> kinds) {
+            super(size);
+            this.limits = limits;
+            this.takes = takes;
+            this.kinds = kinds;
+        }
+
+        @Override
+        public int getSlotLimit(int slot) {
+            return limits[slot];
+        }
+
+        @Override
+        public boolean isItemValid(int slot, ItemStack stack) {
+            for (var i = 0; i < kinds.size(); i++)
+                if (ItemStack.isSameItemSameComponents(kinds.get(i), stack))
+                    return (takes[slot] >> i & 1) != 0;
+
+            return false;
+        }
     }
 
     // ---- what each level moves
@@ -765,12 +855,12 @@ public final class WireLevelsCheck {
         return text.toString();
     }
 
-    private static void keys(net.minecraft.network.chat.Component text, StringBuilder into) {
+    private static void keys(Component text, StringBuilder into) {
         if (text.getContents() instanceof TranslatableContents t) {
             into.append(t.getKey()).append(' ');
 
             for (var arg : t.getArgs())
-                if (arg instanceof net.minecraft.network.chat.Component c)
+                if (arg instanceof Component c)
                     keys(c, into);
         }
 

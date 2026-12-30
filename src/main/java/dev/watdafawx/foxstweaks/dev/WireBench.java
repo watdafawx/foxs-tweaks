@@ -8,6 +8,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 import dev.watdafawx.foxstweaks.wires.Kind;
 import dev.watdafawx.foxstweaks.wires.Split;
@@ -84,6 +86,8 @@ public final class WireBench {
     private boolean over;
     /** Outside the clock, every tick: keeps sources full and empties what arrived. */
     private Runnable every;
+    private Supplier<String> note = () -> "";
+    private BooleanSupplier fair = () -> true;
 
     /** Right before and right after {@code WireEngine#init}, so that only the engine is between the two. */
     public static void before(IEventBus modBus) {
@@ -198,7 +202,7 @@ public final class WireBench {
     private void report() {
         var s = scenarios.get(scenario);
         var rate = (double) moved / MEASURE;
-        var works = rate >= s.atLeast && rate <= s.atMost;
+        var works = rate >= s.atLeast && rate <= s.atMost && fair.getAsBoolean();
         var status = new java.util.EnumMap<Status, Integer>(Status.class);
         nets.forEach(n -> store.status(n.id).values().forEach(v -> status.merge(v, 1, Integer::sum)));
         works &= nets.isEmpty() == s.name.equals("nothing") && status.isEmpty() == nets.isEmpty();
@@ -207,7 +211,7 @@ public final class WireBench {
             dead++;
 
         lines.add(String.format(Locale.ROOT, "%-5s%-56s engine %s | alloc %8.1f KB | whole tick %s | moved/tick %10.2f | %s", works ? "" : "DEAD", s.name, stats(engine),
-                alloc / 1024.0 / MEASURE, stats(whole), rate, status));
+                alloc / 1024.0 / MEASURE, stats(whole), rate, status) + note.get());
     }
 
     /** The median is what to compare: the average has the ticks in which something else had the processor. */
@@ -231,6 +235,8 @@ public final class WireBench {
         for (var n : new int[] { 100, 500 })
             add("barrels: " + n + " busy wires, one item", 200, n * 1700, () -> barrels(n, 1, Load.BUSY));
 
+        // More than a tick has room for: what the budget (wiresTickBudget) is for. Nobody may go short for good.
+        add("barrels: 1500 busy wires, over the budget", 200, 400 * 1700, () -> barrels(1500, 1, Load.BUSY));
         add("barrels: 500 busy wires, 27 items", 200, 500 * 1700, () -> barrels(500, 1, Load.MIXED));
         add("barrels: 1500 wires, an item every 20 ticks", 200, 500 / 20.0 * 0.9, () -> barrels(500, 3, Load.TRICKLE));
         add("barrels: 3000 idle wires, sources empty", 200, 0, () -> barrels(1000, 3, Load.EMPTY));
@@ -280,6 +286,8 @@ public final class WireBench {
 
     private void clear() {
         every = null;
+        note = () -> "";
+        fair = () -> true;
         nets.forEach(store::delete);
         nets.clear();
         net = null;
@@ -438,6 +446,14 @@ public final class WireBench {
                             Optional.empty(), Optional.empty(), wire.upgrade(), 0, 0));
         }
 
+        var got = new long[pairs];
+
+        if (load == Load.BUSY) {
+            fair = () -> Arrays.stream(got).min().orElse(0) > 0;
+            note = () -> String.format(Locale.ROOT, " | a target got %.0f to %.0f a tick", (double) Arrays.stream(got).min().orElse(0) / MEASURE,
+                    (double) Arrays.stream(got).max().orElse(0) / MEASURE);
+        }
+
         every = () -> {
             if (load == Load.BUSY)
                 from.forEach(p -> full(p, Items.COBBLESTONE));
@@ -454,7 +470,11 @@ public final class WireBench {
             }
 
             if (load != Load.FULL)
-                to.forEach(this::drain);
+                for (var i = 0; i < pairs; i++) {
+                    var had = moved;
+                    drain(to.get(i));
+                    got[i] = ticks == 200 ? 0 : got[i] + moved - had;
+                }
             else if (to.stream().anyMatch(p -> !((Container) level.getBlockEntity(p)).getItem(0).is(Items.DIAMOND)))
                 moved++;
         };

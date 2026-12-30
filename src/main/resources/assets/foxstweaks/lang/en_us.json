@@ -1177,6 +1177,7 @@
   "foxstweaks.configuration.wiresChartHeight": "Wiring chart: height",
   "foxstweaks.configuration.wiresNetworkUpgradeCost": "Upgrades for a whole network",
   "foxstweaks.configuration.wiresAutocraft": "Start AE2 autocrafting",
+  "foxstweaks.configuration.wiresTickBudget": "Milliseconds a tick for wires",
   "foxstweaks.configuration.wiresBasic": "Speed without an upgrade",
   "foxstweaks.configuration.wiresIron": "Speed: Iron",
   "foxstweaks.configuration.wiresGold": "Speed: Gold",

@@ -1,5 +1,6 @@
 package dev.watdafawx.foxstweaks.wires.engine;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -12,6 +13,7 @@ import java.util.stream.Stream;
 
 import org.jetbrains.annotations.Nullable;
 
+import dev.watdafawx.foxstweaks.ServerConfig;
 import dev.watdafawx.foxstweaks.wires.Box;
 import dev.watdafawx.foxstweaks.wires.Kind;
 import dev.watdafawx.foxstweaks.wires.LinkState;
@@ -35,8 +37,15 @@ public final class WireEngine {
     /** The longest pause of a wire that has nothing to do. */
     private static final int LONGEST = 40;
 
-    private static final Map<UUID, Plan> plans = new HashMap<>();
+    private static final Map<UUID, Plan> plans = new LinkedHashMap<>();
     private static volatile boolean stale;
+    /** Those there was no time left for, longest waiting first. */
+    private static final ArrayDeque<Late> queue = new ArrayDeque<>();
+
+    /** @param plan when that network has another one by now, this is over */
+    private record Late(UUID net, Plan plan, Group group) {
+    }
+
 
     /**
      * @param tier      the level of the whole network when the plan was made
@@ -69,7 +78,18 @@ public final class WireEngine {
      *
      * @param phase so that not every network works in the same tick
      */
-    private record Group(List<Route> routes, int phase) {
+    private static final class Group {
+        final List<Route> routes;
+        final int phase;
+        /** It is in {@link #queue}. */
+        boolean late;
+        /** The tick it worked in last after having been late: once is enough. */
+        int ran = -1;
+
+        Group(List<Route> routes, int phase) {
+            this.routes = routes;
+            this.phase = phase;
+        }
     }
 
     public static void init() {
@@ -78,6 +98,7 @@ public final class WireEngine {
         NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> {
             plans.clear();
             traces.clear();
+            queue.clear();
         });
         // The filters remember what a tag held.
         NeoForge.EVENT_BUS.addListener((TagsUpdatedEvent event) -> stale = true);
@@ -110,22 +131,68 @@ public final class WireEngine {
                 plan = plan(server, net);
                 plans.put(net.id, plan);
             }
+        }
 
-            for (var group : plan.groups)
-                run(server, group, store.status(net.id), store.missing(net.id), now);
+        var budget = ServerConfig.WIRES_TICK_BUDGET.get() * 1_000_000L;
+        var end = System.nanoTime() + (budget == 0 ? Long.MAX_VALUE / 2 : budget);
+
+        // Those that had to wait go first and in the order they came, or some would never get their turn.
+        while (!queue.isEmpty() && System.nanoTime() <= end) {
+            var late = queue.poll();
+
+            if (plans.get(late.net) != late.plan)
+                continue;
+
+            late.group.late = false;
+            run(server, late.group, last(late.group, now), store.status(late.net), store.missing(late.net), now);
+            late.group.ran = now;
+        }
+
+        for (var entry : plans.entrySet()) {
+            var status = store.status(entry.getKey());
+            var missing = store.missing(entry.getKey());
+
+            for (var group : entry.getValue().groups) {
+                if (group.late || group.ran == now)
+                    continue;
+
+                var last = last(group, now);
+
+                if (last < 0)
+                    continue;
+
+                if (System.nanoTime() <= end) {
+                    run(server, group, last, status, missing, now);
+                    continue;
+                }
+
+                group.late = true;
+                queue.add(new Late(entry.getKey(), entry.getValue(), group));
+
+                for (var route : group.routes.subList(0, last + 1))
+                    route.late = due(route, group, now);
+            }
         }
     }
 
     /**
      * Each wire works in its own rhythm, and one with nothing to do sleeps longer and longer. A lower priority must not get ahead of a
      * sleeping one, though: whenever a wire is up, so are all before it.
+     *
+     * @return the last wire that is up now, or -1
      */
-    private static void run(MinecraftServer server, Group group, Map<Integer, Status> status, Map<Integer, Component> missing, int now) {
+    private static int last(Group group, int now) {
         var routes = group.routes;
         var last = routes.size() - 1;
 
         while (last >= 0 && !(now >= routes.get(last).wake && due(routes.get(last), group, now)))
             last--;
+
+        return last;
+    }
+
+    private static void run(MinecraftServer server, Group group, int last, Map<Integer, Status> status, Map<Integer, Component> missing, int now) {
+        var routes = group.routes;
 
         for (var i = 0; i <= last; i++) {
             var route = routes.get(i);
@@ -133,6 +200,7 @@ public final class WireEngine {
             if (!due(route, group, now))
                 continue;
 
+            route.late = false;
             var result = route.move(server);
 
             if (result != route.last) {
@@ -146,6 +214,8 @@ public final class WireEngine {
                 missing.values().removeIf(Objects::isNull);
             }
 
+            // Do not spread the sleepers over the ticks: in a chain of blocks each wire would then wait for the next one to wake, one after the
+            // other, where now all go on in the same tick. When they are too many for one tick, the budget spreads them.
             route.delay = result == Status.MOVING ? 1 : Math.min(LONGEST, route.delay * 2);
             route.wake = now + route.delay;
         }
@@ -154,7 +224,7 @@ public final class WireEngine {
     /** By the clock and not since the last time: changing a wire over and over must not make it faster. */
     private static boolean due(Route route, Group group, int now) {
         var interval = route.interval();
-        return interval == 1 || Math.floorMod(now + group.phase, interval) == 0;
+        return interval == 1 || route.late || Math.floorMod(now + group.phase, interval) == 0;
     }
 
     private static Plan plan(MinecraftServer server, WireNet net) {

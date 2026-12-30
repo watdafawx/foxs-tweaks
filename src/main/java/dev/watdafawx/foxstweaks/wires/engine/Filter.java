@@ -16,6 +16,7 @@ final class Filter {
     private final boolean all, deny;
     private final Set<Object> types = new LinkedHashSet<>();
     private final Set<ResourceLocation> tags = new HashSet<>();
+    private Set<Object> named;
     private final Map<Object, Boolean> known = new IdentityHashMap<>();
 
     Filter(Wire wire, Carrier carrier) {
@@ -46,8 +47,11 @@ final class Filter {
         if (all || deny)
             return null;
 
-        var named = new LinkedHashSet<>(types);
-        tags.forEach(tag -> carrier.inTag(tag).forEach(holder -> named.add(holder.value())));
+        if (named == null) {
+            named = new LinkedHashSet<>(types);
+            tags.forEach(tag -> carrier.inTag(tag).forEach(holder -> named.add(holder.value())));
+        }
+
         return named;
     }
 }
