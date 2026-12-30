@@ -1,6 +1,7 @@
 package dev.watdafawx.foxstweaks.crafttime;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -41,7 +42,7 @@ public final class GridTimes implements IGridService, IGridServiceProvider {
     private static final String ID = "foxstweaks_crafting_times";
     /** All networks together stop looking for this tick after so long. */
     private static final long BUDGET = 1_500_000;
-    private static final int MOST_LINES = 400, MOST_SPOTS = 256;
+    private static final int MOST_LINES = 400, MOST_SPOTS = 256, MOST_MAKING = 4, SUM = 20;
     private static long budgetTick, spent;
 
     private static final class Row {
@@ -57,6 +58,9 @@ public final class GridTimes implements IGridService, IGridServiceProvider {
         long amount, began, looked, next, modified;
         boolean suspended, partial, quiet;
         Map<AEKey, Row> rows = new HashMap<>();
+        /** For the CPU list and the hints: read again at most every {@link #SUM} ticks, however many ask. */
+        Hints.@Nullable Sum sum;
+        long summed;
         /** For each item, those of its ingredients that are part of the job too. Looked up once, when somebody asks. */
         Map<AEKey, Set<AEKey>> needs;
     }
@@ -489,6 +493,44 @@ public final class GridTimes implements IGridService, IGridServiceProvider {
         var span = new Span(start + one, Math.max(start + own, last + one));
         spans.put(key, span);
         return span;
+    }
+
+    /** Of the CPUs with these numbers, those that work. Reads the ones first that were not for longest, and not all if that takes too long. */
+    List<Hints.Cpu> cpus(MinecraftServer server, Map<ICraftingCPU, Integer> serials) {
+        var start = System.nanoTime();
+        var cpus = new ArrayList<Hints.Cpu>();
+
+        for (var cpu : serials.keySet().stream().filter(jobs::containsKey).sorted(Comparator.comparingLong(c -> jobs.get(c).summed)).toList())
+            if (sum(server, cpu, System.nanoTime() - start < BUDGET) instanceof Hints.Sum sum)
+                cpus.add(new Hints.Cpu(serials.get(cpu), sum));
+
+        cpus.sort(Comparator.comparingInt(Hints.Cpu::serial));
+        return cpus;
+    }
+
+    private Hints.@Nullable Sum sum(MinecraftServer server, ICraftingCPU cpu, boolean fresh) {
+        var job = jobs.get(cpu);
+        var now = now(server);
+
+        if (fresh && (job.sum == null || now >= job.summed + SUM || now < job.summed) && report(server, 0, cpu) instanceof Report report) {
+            job.sum = new Hints.Sum(report.total(), report.unknown(), report.state());
+            job.summed = now;
+        }
+        return job.sum;
+    }
+
+    Hints.Item known(MinecraftServer server, AEKey key) {
+        var net = learned(server);
+        var learned = net.items.get(key);
+        var last = net.jobs.get(key);
+        var making = new ArrayList<Hints.Making>();
+        var start = System.nanoTime();
+
+        for (var e : jobs.entrySet())
+            if (making.size() < MOST_MAKING && key.equals(e.getValue().product) && sum(server, e.getKey(), System.nanoTime() - start < BUDGET) instanceof Hints.Sum sum)
+                making.add(new Hints.Making(e.getValue().amount, sum));
+
+        return new Hints.Item(key, learned == null ? 0 : learned.first(), learned == null ? -1 : learned.each(), last == null ? 0 : last.amount(), last == null ? 0 : last.ticks(), making);
     }
 
     void forget(MinecraftServer server, AEKey key) {

@@ -26,12 +26,15 @@ import appeng.api.util.AEColor;
 import appeng.blockentity.misc.InterfaceBlockEntity;
 import appeng.core.definitions.AEParts;
 import appeng.menu.MenuOpener;
+import appeng.menu.locator.MenuHostLocator;
 import appeng.menu.locator.MenuLocators;
 import appeng.menu.me.crafting.CraftConfirmMenu;
 import appeng.menu.me.crafting.CraftingStatusMenu;
+import appeng.menu.me.items.CraftingTermMenu;
 import appeng.parts.AEBasePart;
 import dev.watdafawx.foxstweaks.Config;
 import dev.watdafawx.foxstweaks.crafttime.Guard;
+import dev.watdafawx.foxstweaks.crafttime.Hints;
 import dev.watdafawx.foxstweaks.crafttime.Report;
 import dev.watdafawx.foxstweaks.crafttime.Report.Click;
 import dev.watdafawx.foxstweaks.crafttime.Report.Line;
@@ -39,11 +42,9 @@ import dev.watdafawx.foxstweaks.crafttime.Report.Spots;
 import dev.watdafawx.foxstweaks.crafttime.Report.State;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.NbtAccounter;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
@@ -66,7 +67,7 @@ import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
  */
 public final class CraftTimesCheck {
     private static final int CHUNK = 40;
-    private static final BlockPos BASE = new BlockPos(CHUNK * 16 + 6, 100, CHUNK * 16 + 6), CABLE = BASE.south(), CORE = BASE.west(2), ECO = BASE.north(5);
+    private static final BlockPos BASE = new BlockPos(CHUNK * 16 + 6, 100, CHUNK * 16 + 6), CABLE = BASE.south(), CORE = BASE.west(2), ECO = BASE.north(5), REQUESTER = BASE.above(3);
     private static final AEKey GOLD = AEItemKey.of(Items.GOLD_INGOT), CLOCK = AEItemKey.of(Items.CLOCK), LAVA = AEFluidKey.of(Fluids.LAVA),
             EGG = AEItemKey.of(Items.EGG);
 
@@ -77,6 +78,8 @@ public final class CraftTimesCheck {
     private AEBasePart terminal;
     private Report told;
     private Spots spots;
+    private Hints.Cpus cpus;
+    private Hints.Known known;
     /** A provider that is nowhere in the world and is busy when told. */
     private IManagedGridNode nowhere;
     private boolean occupied;
@@ -121,6 +124,10 @@ public final class CraftTimesCheck {
         trouble();
         nowhere();
         keys();
+        terminal();
+
+        if (ModList.get().isLoaded("merequester"))
+            requester();
 
         if (quantum) {
             s.then(1, p -> {
@@ -128,13 +135,13 @@ public final class CraftTimesCheck {
                 me.cpus(false);
                 me.hold(Items.GOLD_INGOT, 0);
                 // The smallest one: a core in a shell.
-                for (var pos : BlockPos.betweenClosed(CORE.offset(-1, -1, -1), CORE.offset(1, 1, 1)))
-                    level.setBlockAndUpdate(pos, BuiltInRegistries.BLOCK.get(ResourceLocation.parse("advanced_ae:quantum_" + (pos.equals(CORE) ? "core" : "structure"))).defaultBlockState());
+                AddonMachines.quantum(level, CORE, true);
             });
             s.until("AdvancedAE's quantum computer is the only CPU", 400, () -> grid().getCraftingService().getCpus().stream()
                     .anyMatch(c -> c.getClass().getName().startsWith("net.pedroksl")) && grid().getCraftingService().getCpus().stream()
                     .noneMatch(c -> c.getClass().getName().startsWith("appeng")), () -> "" + grid().getCraftingService().getCpus());
             job("AdvancedAE's CPU", false);
+            own();
         }
 
         if (ModList.get().isLoaded("neoecoae")) {
@@ -142,8 +149,8 @@ public final class CraftTimesCheck {
                 me.cancelJobs();
                 me.cpus(false);
                 me.hold(Items.GOLD_INGOT, 0);
-                for (var pos : BlockPos.betweenClosed(CORE.offset(-1, -1, -1), CORE.offset(1, 1, 1)))
-                    level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
+                if (quantum)
+                    AddonMachines.quantum(level, CORE, false);
 
                 NeoEcoCpu.build(level, ECO, p);
             });
@@ -188,10 +195,16 @@ public final class CraftTimesCheck {
         start(cpu);
         s.until(cpu + ": all gold is being made and the clocks wait for it", 200, () -> line(GOLD) != null && line(GOLD).state() == State.WORKING && count(Items.RAW_GOLD) == 8
                 && line(CLOCK).state() == State.AFTER && line(CLOCK).why().equals(Optional.of(GOLD)), () -> told);
-        s.then(60, p -> give(Items.RAW_GOLD, GOLD, 1));
+        s.then(60, p -> {
+            report.check(cpu + ": the list of CPUs says how long, for the busy one alone", cpus != null && cpus.menu() == told.menu() && cpus.cpus().size() == 1
+                    && cpus.cpus().getFirst().sum().state() == State.WORKING && cpus.cpus().getFirst().serial() > 0 && (unknownYet ? cpus.cpus().getFirst().sum().total() == -1
+                    : cpus.cpus().getFirst().sum().total() > 60), "" + cpus);
+            give(Items.RAW_GOLD, GOLD, 1);
+        });
         s.until(cpu + ": then the clocks", 200, () -> line(GOLD) == null && line(CLOCK) != null && line(CLOCK).state() == State.WORKING && count(Items.GOLD_INGOT) == 8, () -> told);
         s.then(100, p -> give(Items.GOLD_INGOT, CLOCK, 0.5));
         s.until(cpu + ": when it is done the screen has nothing to show", 200, () -> !told.plan() && told.lines().isEmpty(), () -> told);
+        s.until(cpu + ": nor has the list of CPUs", 60, () -> cpus.cpus().isEmpty(), () -> cpus);
 
         order(CLOCK, 4);
         s.then(1, p -> {
@@ -219,6 +232,7 @@ public final class CraftTimesCheck {
         click(Click.What.SHOW_STUCK, null);
         s.until("nothing is held up yet", 10, () -> spots != null && spots.fresh() && spots.spots().isEmpty(), () -> spots);
         s.until("nothing comes out for long: held up, and at the top", 1500, () -> told.lines().getFirst().state() == State.SLOW && told.lines().getFirst().what().equals(GOLD), () -> told);
+        s.until("the list of CPUs says it is stuck", 60, () -> cpus.cpus().size() == 1 && cpus.cpus().getFirst().sum().state() == State.SLOW, () -> cpus);
         click(Click.What.SHOW_STUCK, null);
         s.until("what is held up is outlined", 10, () -> spots != null && spots.fresh() && spots.spots().size() == 1 && spots.spots().getFirst().state() == State.SLOW, () -> spots);
         s.then(1, p -> spots = null);
@@ -344,6 +358,76 @@ public final class CraftTimesCheck {
         return made;
     }
 
+    /** What a terminal asks about the item under the mouse. */
+    private void terminal() {
+        ask(CraftingTermMenu.TYPE, () -> MenuLocators.forPart(terminal), () -> List.of(CLOCK, GOLD, EGG));
+        s.until("a terminal is told how long things take", 40, () -> known != null && known.items().size() == 3, () -> known);
+        s.then(1, p -> {
+            var clock = item(CLOCK);
+            report.info("terminal: " + known);
+            report.check("one clock and many", clock.ticks(1) > 0 && clock.ticks(64) > clock.ticks(1) * 10 && clock.lastAmount() == 4 && clock.lastTicks() > 100 && clock.making().isEmpty(), "" + clock);
+            report.check("and of what was never made that nothing is known", item(EGG).ticks(1) == -1 && item(EGG).lastTicks() == 0, "" + item(EGG));
+        });
+        s.then(1, p -> known = null);
+        s.send(1, () -> new Hints.Ask(-5, List.of(CLOCK)));
+        s.then(10, p -> report.check("a question from another screen gets no answer", known == null, "" + known));
+
+        order(CLOCK, 4);
+        start("for the terminal");
+        ask(CraftingTermMenu.TYPE, () -> MenuLocators.forPart(terminal), () -> List.of(CLOCK, GOLD));
+        s.until("a terminal is told what is being made, and when it is done", 40, () -> known != null && item(CLOCK).making().size() == 1 && item(CLOCK).making().getFirst().amount() == 4
+                && item(CLOCK).making().getFirst().sum().total() > 0 && item(GOLD).making().isEmpty(), () -> known);
+        s.then(1, p -> {
+            me.cancelJobs();
+            chest().clearContent();
+            p.closeContainer();
+        });
+    }
+
+    private void requester() {
+        s.then(1, p -> AddonMachines.requester(level, REQUESTER));
+        s.until(null, 100, () -> AddonMachines.joined(level, REQUESTER), () -> "no node");
+        s.then(1, p -> {
+            AddonMachines.join(level, REQUESTER, ((InterfaceBlockEntity) level.getBlockEntity(me.face)).getMainNode().getNode());
+            me.hold(Items.GOLD_INGOT, 0);
+            AddonMachines.request(level, REQUESTER, 0, GOLD, 100, 6);
+        });
+        s.until("ME Requester orders", 400, () -> count(Items.RAW_GOLD) == 6, () -> "" + count(Items.RAW_GOLD));
+        ask(null, () -> MenuLocators.forBlockEntity(level.getBlockEntity(REQUESTER)), () -> List.of(GOLD));
+        s.until("ME Requester's screen is told when it is done", 40, () -> known != null && item(GOLD).making().size() == 1 && item(GOLD).making().getFirst().amount() == 6
+                && item(GOLD).making().getFirst().sum().total() > 0 && item(GOLD).ticks(6) > 0, () -> known);
+        s.then(1, p -> {
+            p.closeContainer();
+            level.setBlockAndUpdate(REQUESTER, Blocks.AIR.defaultBlockState());
+            me.cancelJobs();
+            chest().clearContent();
+        });
+        s.until(null, 200, () -> me.busy() == 0, () -> "still busy");
+        s.then(5, p -> me.hold(Items.GOLD_INGOT, 0));
+    }
+
+    /** AdvancedAE's computer has a screen of its own, a copy of AE2's status. */
+    private void own() {
+        order(CLOCK, 4);
+        start("AdvancedAE's own screen");
+        s.then(1, p -> {
+            cpus = null;
+            s.told(Hints.Cpus.class);
+            MenuOpener.open(AddonMachines.quantumMenu(), p, MenuLocators.forBlockEntity(level.getBlockEntity(CORE)));
+        });
+        s.until("AdvancedAE's own screen has the time of its CPU", 60, () -> cpus != null && cpus.cpus().size() == 1 && cpus.cpus().getFirst().sum().total() > 0, () -> cpus);
+        s.then(1, p -> {
+            for (var cpu : List.copyOf(grid().getCraftingService().getCpus()))
+                if (cpu.isBusy())
+                    cpu.cancelJob();
+
+            chest().clearContent();
+            p.closeContainer();
+        });
+        s.then(5, p -> {
+        });
+    }
+
     private void off() {
         s.then(1, p -> {
             Config.CRAFTING_TIMES.set(false);
@@ -421,6 +505,23 @@ public final class CraftTimesCheck {
         s.send(1, () -> new Click(told.menu(), what, Optional.ofNullable(key)));
     }
 
+    /** Opens a screen and asks from it. */
+    private void ask(MenuType<?> menu, java.util.function.Supplier<MenuHostLocator> at, java.util.function.Supplier<List<AEKey>> keys) {
+        var id = new int[1];
+        s.then(1, p -> {
+            // Null: ME Requester's, which is not registered yet when this is planned.
+            MenuOpener.open(menu == null ? AddonMachines.requesterMenu() : menu, p, at.get());
+            id[0] = p.containerMenu.containerId;
+            s.told(Hints.Known.class);
+            known = null;
+        });
+        s.send(1, () -> new Hints.Ask(id[0], keys.get()));
+    }
+
+    private Hints.Item item(AEKey key) {
+        return known.items().stream().filter(i -> i.what().equals(key)).findFirst().orElseThrow();
+    }
+
     private Line line(AEKey key) {
         return told == null ? null : told.lines().stream().filter(l -> l.what().equals(key)).findFirst().orElse(null);
     }
@@ -428,6 +529,10 @@ public final class CraftTimesCheck {
     private void news() {
         for (var r : s.told(Report.class))
             told = r;
+        for (var r : s.told(Hints.Cpus.class))
+            cpus = r;
+        for (var r : s.told(Hints.Known.class))
+            known = r;
         for (var r : s.told(Spots.class))
             spots = r;
     }

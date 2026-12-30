@@ -61,7 +61,7 @@ public final class CraftTimesCells {
     }
 
     /** Where AE2's tooltip was drawn this frame: left, top, bottom. */
-    private static int @Nullable [] theirs;
+    static int @Nullable [] theirs;
     private static boolean ours, pressed;
 
     private CraftTimesCells() {
@@ -82,12 +82,13 @@ public final class CraftTimesCells {
             g.pose().popPose();
         }));
         bus.addListener(EventPriority.LOWEST, (RenderTooltipEvent.Pre e) -> {
-            if (!ours && CraftTimesBar.shown(Minecraft.getInstance().screen))
+            if (!ours && (Minecraft.getInstance().screen instanceof AEBaseScreen<?> || CraftTimesBar.shown(Minecraft.getInstance().screen)
+                    || !CraftTimesHints.boxes(Minecraft.getInstance().screen).isEmpty()))
                 Guard.run(Guard.Part.CELLS, () -> theirs = place(e));
         });
         bus.addListener((ScreenEvent.Render.Post e) -> Guard.run(Guard.Part.CELLS, () -> {
             if (under(e.getScreen(), e.getMouseX(), e.getMouseY()) instanceof Cell cell && theirs != null)
-                tooltip(e.getScreen(), e.getGuiGraphics(), cell.line, theirs);
+                tooltip(e.getScreen(), e.getGuiGraphics(), words(cell.line), theirs);
         }));
         bus.addListener(EventPriority.NORMAL, false, ScreenEvent.MouseButtonPressed.Pre.class, e -> Guard.run(Guard.Part.CELLS, () -> {
             // With Shift it is ExtendedAE Plus' click.
@@ -174,21 +175,25 @@ public final class CraftTimesCells {
 
     // ---- drawing
 
-    private static int ink(Screen screen) {
+    static int ink(Screen screen) {
         return screen instanceof AEBaseScreen<?> ae ? ae.getStyle().getColor(PaletteColor.DEFAULT_TEXT_COLOR).toARGB() | 0xFF000000 : 0xFF413F54;
     }
 
     /** In the letters AE2 uses there, below the icon, where it writes nothing itself. */
     private static void draw(GuiGraphics g, Cell cell, int ink) {
-        var font = Minecraft.getInstance().font;
         var line = cell.line;
         var stuck = line.state().stuck();
         // No number on a stuck one: it would be read as the time left.
         var text = stuck ? Component.translatable("foxstweaks.crafttime.stuck").getString() : line.ticks() < 0 ? "?" : CraftTimesClient.time(line.ticks());
-        var w = font.width(text) / 2F;
+        label(g, text, cell.row ? cell.x + 27 : cell.x + cell.w - 1, cell.y + cell.h, !cell.row, stuck, ink);
+    }
+
+    /** Half as high as other text. {@code x} is where it ends, or where it starts. */
+    static void label(GuiGraphics g, String text, int x, int bottom, boolean ends, boolean stuck, int ink) {
+        var font = Minecraft.getInstance().font;
         g.pose().pushPose();
         // Over the icon, under every tooltip.
-        g.pose().translate(cell.row ? cell.x + 27 : cell.x + cell.w - 1 - w, cell.y + cell.h - 4.5F, 200);
+        g.pose().translate(ends ? x - font.width(text) / 2F : x, bottom - 4.5F, 200);
         g.pose().scale(0.5F, 0.5F, 1);
 
         // The icon behind it can have any colour. AE2's ink is light with a dark resource pack.
@@ -212,10 +217,11 @@ public final class CraftTimesCells {
         return new int[] {at.x() + Math.round(pose.m30()), at.y() + Math.round(pose.m31()), at.y() + Math.round(pose.m31()) + h};
     }
 
-    private static void tooltip(Screen screen, GuiGraphics g, Line line, int[] by) {
+    /** Below AE2's own tooltip, or above it if there is no room. */
+    static void tooltip(Screen screen, GuiGraphics g, List<Component> words, int[] by) {
         var font = Minecraft.getInstance().font;
         var text = new ArrayList<FormattedCharSequence>();
-        for (var part : words(line))
+        for (var part : words)
             text.addAll(font.split(part, 220));
 
         int h = text.size() * 10, below = by[2] + 9;

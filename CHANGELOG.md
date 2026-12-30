@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.186.0
+
+- AE2 crafting times: the list of CPUs shows how long each of them still needs, or that it is stuck. Also with AdvancedAE's and NeoECO's CPUs
+  and on their own screens.
+- AE2 crafting times: point at something craftable in a terminal to see how long one and 64 of it take, how long the last order took, and
+  what is being made of it now. Nothing is shown for what the network never made.
+- AE2 crafting times: ME Requester's rows show how long an order still needs or that it is stuck. Point at the item for the time of a batch.
+
 ## 1.185.1
 
 - AE2 crafting times: the buttons keep clear of the frame around them.

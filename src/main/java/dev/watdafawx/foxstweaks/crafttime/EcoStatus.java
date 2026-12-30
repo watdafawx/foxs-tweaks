@@ -2,10 +2,11 @@ package dev.watdafawx.foxstweaks.crafttime;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 import appeng.api.networking.IGrid;
@@ -21,8 +22,8 @@ import org.jetbrains.annotations.Nullable;
 public final class EcoStatus {
     private static final String MENU = "com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerMenu", GUI = "cn.dancingsnow.neoecoae.gui.computation.";
     private static final Map<AbstractContainerMenu, Object> PANELS = new WeakHashMap<>();
-    private static final Map<String, Field> FIELDS = new HashMap<>();
-    private static final Map<String, Method> METHODS = new HashMap<>();
+    private static final Map<String, Field> FIELDS = new ConcurrentHashMap<>();
+    private static final Map<String, Method> METHODS = new ConcurrentHashMap<>();
 
     private EcoStatus() {
     }
@@ -52,6 +53,17 @@ public final class EcoStatus {
         var cpu = new ICraftingCPU[1];
         Guard.run(Guard.Part.ADDONS, () -> cpu[0] = (ICraftingCPU) call(get(get(panel, "server"), "selection"), "selected"));
         return cpu[0];
+    }
+
+    /** On the server: all CPUs, with the numbers its list has for them. */
+    static Map<ICraftingCPU, Integer> cpus(Object panel) {
+        var cpus = new LinkedHashMap<ICraftingCPU, Integer>();
+        Guard.run(Guard.Part.ADDONS, () -> {
+            var selection = get(get(panel, "server"), "selection");
+            for (var cpu : (List<?>) get(selection, "entries"))
+                cpus.put((ICraftingCPU) cpu, (Integer) call(selection, "serial", cpu));
+        });
+        return cpus;
     }
 
     /** On the server. */

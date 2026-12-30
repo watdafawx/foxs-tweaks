@@ -220,9 +220,9 @@ public final class CraftTimesBar {
 
     private static Component total(Report report) {
         // No number while nothing moves: it would stand still or lie.
-        if (report.suspended())
+        if (report.state() == State.SUSPENDED)
             return Component.translatable("foxstweaks.crafttime.state.suspended");
-        if (stuck(report) > 0 && report.lines().stream().noneMatch(l -> l.state() == State.WORKING))
+        if (report.state() == State.SLOW)
             return Component.translatable("foxstweaks.crafttime.stuck");
         if (report.total() < 0)
             return Component.translatable("foxstweaks.crafttime.learning");

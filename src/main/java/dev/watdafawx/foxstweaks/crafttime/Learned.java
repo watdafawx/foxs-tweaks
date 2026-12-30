@@ -38,6 +38,11 @@ public final class Learned {
         return Math.max(first, left * ticks / amount);
     }
 
+    /** On average, once it runs. */
+    double each() {
+        return ticks / amount;
+    }
+
     double first() {
         return first == 0 ? ticks / times : first;
     }

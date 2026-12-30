@@ -28,8 +28,8 @@ import org.joml.Vector3f;
  */
 final class CraftTimesAddons {
     private static final String ECO_PLAN = "cn.dancingsnow.neoecoae.client.gui.crafting.ECOCraftConfirmScreen", AELIS_PLAN = "com.appliedenhancements.client.plan.AelisCraftConfirmScreen";
-    /** NeoECO's status: where its items start, and where the lower part of its window, the one below AE2's boxes, is. */
-    private static final int ECO_X = 105, ECO_Y = 27, ECO_LOWER = 95, ECO_LOWER_W = 237;
+    /** NeoECO's status: where its items and its CPUs start, and where the lower part of its window, the one below AE2's boxes, is. */
+    private static final int ECO_X = 105, ECO_CPU_X = 11, ECO_Y = 27, ECO_LOWER = 95, ECO_LOWER_W = 237;
     /** Applied Enhancements' list. */
     private static final int AELIS_X = 14, AELIS_Y = 108, AELIS_H = 22;
 
@@ -109,6 +109,28 @@ final class CraftTimesAddons {
             if (item != null && lines.get((AEKey) EcoStatus.call(item, "key")) instanceof Line line && EcoStatus.call(ui, "hitTestAtScreen", at.x + x + 33, at.y + y + 11) == items)
                 cells.add(new Cell(Math.round(at.x) + x, Math.round(at.y) + y, line));
         }
+    }
+
+    interface EcoCpu {
+        void at(int serial, int x, int y);
+    }
+
+    /** The CPUs in NeoECO's list that can be seen, and the corners of their boxes. */
+    static void ecoCpus(AbstractContainerMenu menu, Object panel, EcoCpu each) {
+        Guard.run(Guard.Part.ADDONS, () -> {
+            if (!(at(menu, panel) instanceof Vector3f at))
+                return;
+
+            Object ui = EcoStatus.get(menu, "modularUI"), page = EcoStatus.get(panel, "cpuPage"), list = EcoStatus.get(panel, "cpuHit");
+
+            for (int i = 0, rows = (int) EcoStatus.get(panel, "rows"); i < (int) EcoStatus.call(page, "size"); i++) {
+                int row = (int) EcoStatus.call(page, "row", i), y = ECO_Y + row * (CraftTimesCells.H + 1);
+
+                // It keeps some above and below what is shown.
+                if (row >= 0 && row < rows && EcoStatus.call(ui, "hitTestAtScreen", at.x + ECO_CPU_X + 33, at.y + y + 11) == list)
+                    each.at((int) EcoStatus.call(EcoStatus.call(page, "get", i), "serial"), Math.round(at.x) + ECO_CPU_X, Math.round(at.y) + y);
+            }
+        });
     }
 
     /** The lower part of NeoECO's status window, and how far up the window goes. */

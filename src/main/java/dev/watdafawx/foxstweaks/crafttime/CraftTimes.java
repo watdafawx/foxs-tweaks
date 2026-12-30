@@ -20,6 +20,7 @@ import appeng.api.stacks.AEKey;
 import appeng.menu.AEBaseMenu;
 import appeng.menu.me.crafting.CraftConfirmMenu;
 import appeng.menu.me.crafting.CraftingCPUMenu;
+import appeng.menu.me.crafting.CraftingStatusMenu;
 import dev.watdafawx.foxstweaks.Config;
 import dev.watdafawx.foxstweaks.crafttime.Report.Click;
 import dev.watdafawx.foxstweaks.crafttime.Report.Line;
@@ -47,19 +48,27 @@ public final class CraftTimes {
     /** Ticks the outlines stay. */
     private static final int SHOWN = 20 * 60;
 
+    /** AdvancedAE's screen of its own computer, a copy of AE2's status. */
+    private static final String QUANTUM = "net.pedroksl.advanced_ae.gui.quantumcomputer.QuantumComputerMenu";
+
     /** What a player has outlined. Without a CPU it came from a plan. */
     private record Watch(GridTimes grid, @Nullable ICraftingCPU cpu, Click click, int until) {
     }
 
     /** What an open screen was told last: a plan hardly changes. */
     private static final Map<AbstractContainerMenu, Report> TOLD = new WeakHashMap<>();
+    private static final Map<AbstractContainerMenu, Hints.Cpus> TOLD_CPUS = new WeakHashMap<>();
     private static final Map<UUID, Watch> WATCHES = new HashMap<>();
     /** Where a kind of menu keeps its CPU or its network: the addons add their own fields to AE2's menus. */
     private static final Map<Class<?>, Map<Class<?>, List<Field>>> FIELDS = new HashMap<>();
-    /** The client's side of the two packets it gets. */
+    /** The client's side of the packets it gets. */
     private static Consumer<Report> onReport = r -> {
     };
     private static Consumer<Spots> onSpots = s -> {
+    };
+    private static Consumer<Hints.Cpus> onCpus = c -> {
+    };
+    private static Consumer<Hints.Known> onKnown = k -> {
     };
 
     private CraftTimes() {
@@ -81,10 +90,21 @@ public final class CraftTimes {
         onSpots = spots;
     }
 
+    public static void clientHints(Consumer<Hints.Cpus> cpus, Consumer<Hints.Known> known) {
+        onCpus = cpus;
+        onKnown = known;
+    }
+
     private static void register(RegisterPayloadHandlersEvent event) {
         var registrar = event.registrar("1").optional();
         registrar.playToClient(Report.TYPE, Report.CODEC, (payload, context) -> onReport.accept(payload));
         registrar.playToClient(Spots.TYPE, Spots.CODEC, (payload, context) -> onSpots.accept(payload));
+        registrar.playToClient(Hints.Cpus.TYPE, Hints.Cpus.CODEC, (payload, context) -> onCpus.accept(payload));
+        registrar.playToClient(Hints.Known.TYPE, Hints.Known.CODEC, (payload, context) -> onKnown.accept(payload));
+        registrar.playToServer(Hints.Ask.TYPE, Hints.Ask.CODEC, (payload, context) -> {
+            if (context.player() instanceof ServerPlayer player)
+                Guard.run(Guard.Part.HINTS, () -> answer(player, payload));
+        });
         registrar.playToServer(Click.TYPE, Click.CODEC, (payload, context) -> {
             if (context.player() instanceof ServerPlayer player)
                 Guard.run(Guard.Part.SPOTS, () -> click(player, payload));
@@ -101,6 +121,19 @@ public final class CraftTimes {
 
                 if (report != null && !report.equals(TOLD.put(menu, report)))
                     PacketDistributor.sendToPlayer(player, report);
+            });
+
+        if (turn % REPORT == 0 && Config.CRAFTING_TIMES.get() && player.connection.hasChannel(Hints.Cpus.TYPE))
+            Guard.run(Guard.Part.CPUS, () -> {
+                var serials = serials(menu);
+                var times = serials.isEmpty() ? null : times(menu);
+
+                if (times == null)
+                    return;
+
+                var cpus = new Hints.Cpus(menu.containerId, times.cpus(player.server, serials));
+                if (!cpus.equals(TOLD_CPUS.put(menu, cpus)))
+                    PacketDistributor.sendToPlayer(player, cpus);
             });
 
         if (turn % REFRESH == 0 && WATCHES.get(player.getUUID()) instanceof Watch watch)
@@ -149,6 +182,24 @@ public final class CraftTimes {
             return EcoStatus.cpu(panel);
 
         return menu instanceof CraftingCPUMenu ae ? find(ae, ICraftingCPU.class) : null;
+    }
+
+    /** The CPUs in the list at the left of the status, with the numbers they have there. Empty for a screen without such a list. */
+    @SuppressWarnings("unchecked")
+    private static Map<ICraftingCPU, Integer> serials(AbstractContainerMenu menu) {
+        if (EcoStatus.panel(menu) instanceof Object panel)
+            return EcoStatus.cpus(panel);
+
+        return menu instanceof CraftingStatusMenu || menu.getClass().getName().equals(QUANTUM) ? (Map<ICraftingCPU, Integer>) EcoStatus.get(menu, "cpuSerialMap") : Map.of();
+    }
+
+    private static void answer(ServerPlayer player, Hints.Ask ask) {
+        var menu = player.containerMenu;
+
+        if (!Config.CRAFTING_TIMES.get() || menu.containerId != ask.menu() || !(menu instanceof AEBaseMenu) || !menu.stillValid(player) || !player.connection.hasChannel(Hints.Known.TYPE))
+            return;
+        if (times(menu) instanceof GridTimes times)
+            PacketDistributor.sendToPlayer(player, new Hints.Known(menu.containerId, ask.keys().stream().map(key -> times.known(player.server, key)).toList()));
     }
 
     private static @Nullable GridTimes times(AbstractContainerMenu any) {

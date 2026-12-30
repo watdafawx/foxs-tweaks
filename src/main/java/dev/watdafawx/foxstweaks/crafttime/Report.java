@@ -80,6 +80,14 @@ public record Report(int menu, boolean plan, boolean suspended, long total, int 
         return TYPE;
     }
 
+    /** All of it in one word: SUSPENDED, SLOW when something is stuck and nothing moves, else WORKING. */
+    public State state() {
+        if (suspended)
+            return State.SUSPENDED;
+
+        return lines.stream().anyMatch(l -> l.state().stuck()) && lines.stream().noneMatch(l -> l.state() == State.WORKING) ? State.SLOW : State.WORKING;
+    }
+
     /** A pattern provider to outline. */
     public record Spot(ResourceLocation level, BlockPos pos, AEKey what, State state) {
         static final StreamCodec<RegistryFriendlyByteBuf, Spot> CODEC = StreamCodec.composite(ResourceLocation.STREAM_CODEC, Spot::level,
