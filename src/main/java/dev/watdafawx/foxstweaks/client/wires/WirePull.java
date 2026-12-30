@@ -3,6 +3,7 @@ package dev.watdafawx.foxstweaks.client.wires;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import java.util.Optional;
 
 import org.jetbrains.annotations.Nullable;
@@ -86,6 +87,11 @@ final class WirePull {
         return now != null && now.start != null && now.counts(now.start.getBlockPos()) && !now.click() ? now : null;
     }
 
+    static boolean souls() {
+        var level = Minecraft.getInstance().level;
+        return now != null && level != null && Stream.of(now.start, now.over).anyMatch(hit -> hit != null && WireNodePlacement.givesSouls(level, hit.getBlockPos()));
+    }
+
     static void turnRound() {
         if (now != null)
             now.flipped ^= true;
@@ -154,7 +160,7 @@ final class WirePull {
     /** Whether it can be an end. The rest is floor, unless the player insists on powering just that block. */
     private boolean counts(BlockPos pos) {
         var mc = Minecraft.getInstance();
-        return WireLines.boxAt(pos) != null || WireNodePlacement.suits(mc.level, pos) || kind == Kind.REDSTONE && mc.options.keyShift.isDown() && !mc.level.isEmptyBlock(pos);
+        return WireLines.boxAt(pos) != null || WireNodePlacement.suits(mc.level, pos) || kind != null && !kind.moves() && mc.options.keyShift.isDown() && !mc.level.isEmptyBlock(pos);
     }
 
     private boolean click() {

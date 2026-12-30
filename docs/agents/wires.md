@@ -168,6 +168,19 @@ A signal is a state, nothing travels: no `Carrier`, no rate, no upgrade, no filt
   loaded for good.
 - What each block was told last is saved (`foxstweaks_wire_signals`): a target that was not loaded when its wire went hears of it later.
 
+## Soul (`Kind.SOUL`, `engine/WireSouls`, `engine/MeSouls`)
+
+Only with Industrial Foregoing Souls; `WireSouls` and `MeSouls` name its classes, so nothing may load them without the check in `Wires`.
+It moves nothing (`Kind.moves()` is false, so sites that mean redstone must ask for `REDSTONE`). `Wire.boost` (1 to 6) is how many Soul Surges it
+works as on **each** block at its end; values come from IF Souls' config. Cost as a surge: one soul each, good for `SOUL_TIME` ticks, per wire and
+block, kept across edits (else editing would be free) but not across restarts. Raising the number charges the difference. Surges facing a block and
+all soul wires to it share a cap of 6; ME Soul Card's lock is taken reflectively (**untested**: it needs a newer NeoForge than the dev client).
+Souls come from any block with IF's soul capability (Soul Laser Base, an ME Interface that stocks them through Soulplied) or, with "Use storage
+network", straight from ME storage. Auto picks Soul when the start is a Soul Laser Base. Any block may be the end, as for redstone.
+The look follows the mod's own: teal bars like the surges' animated texture (`WirePen.bars`), and the `sculk_soul` particles its pipes spawn,
+drifting along the line (`WireLines.wisps`). Level sync to the client: `WireView.Doing.cargo` holds the number.
+Check: `runWireSoulsCheck` (headless). Pictures: `runWireSoulsShot` (on rig, shaders).
+
 ## Folders
 | Part | Where |
 |---|---|

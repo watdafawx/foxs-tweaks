@@ -90,6 +90,7 @@ public interface Carrier {
                 case CHEMICAL -> new Chemicals();
                 case SOURCE -> new Source();
                 case REDSTONE -> throw new IllegalArgumentException("a signal is not carried");
+                case SOUL -> throw new IllegalArgumentException("souls are used up, not carried");
             });
         }
     }

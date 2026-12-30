@@ -27,6 +27,8 @@ import dev.watdafawx.foxstweaks.wires.WireWheel.Action;
 import dev.watdafawx.foxstweaks.wires.WireWheel.Target;
 import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitButton;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -154,7 +156,9 @@ public final class WireWheelScreen extends Screen {
             return List.of(plain("collect", null, act(Action.COLLECT, "")), plain("send", null, act(Action.SEND, "")), filter,
                     plain("remove", about.node() ? null : text("remove.none"), act(Action.REMOVE, "")));
 
-        var ring = new ArrayList<>(List.of(filter, plain("faster", about.kind().filter(Kind::moves).isPresent() ? null : text("faster.no_need"), () -> open(Page.FASTER)),
+        var speed = about.kind().filter(k -> k == Kind.SOUL).isPresent() ? plain("surges", null, () -> open(Page.FASTER))
+                : plain("faster", about.kind().filter(Kind::moves).isPresent() ? null : text("faster.no_need"), () -> open(Page.FASTER));
+        var ring = new ArrayList<>(List.of(filter, speed,
                 plain("carries", null, () -> open(Page.CARRIES)), plain("reverse", null, act(Action.REVERSE, ""))));
 
         if (about.links() > 1)
@@ -168,6 +172,16 @@ public final class WireWheelScreen extends Screen {
         var about = menu.about().orElseThrow();
         var kind = about.kind().orElse(Kind.ITEM);
         var all = new ArrayList<Choice>();
+
+        if (kind == Kind.SOUL) {
+            var surge = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("industrialforegoingsouls", "soul_surge")));
+
+            for (var n = 1; n <= Wire.MAX_BOOST; n++)
+                all.add(new Choice(text(n == 1 ? "boost.name.one" : "boost.name", n), text(n == 1 ? "boost.cost.one" : "boost.cost", n), n == about.boost() ? text("faster.set") : null, surge, Integer.toString(n),
+                        WireChart.KIND[kind.ordinal()], n == about.boost(), act(Action.FASTER, Integer.toString(n))));
+
+            return all;
+        }
 
         for (var i = 0; i < Tier.UPGRADES.size(); i++) {
             var tier = Tier.UPGRADES.get(i);
@@ -186,7 +200,7 @@ public final class WireWheelScreen extends Screen {
 
     private List<Choice> carries() {
         var about = menu.about().orElseThrow();
-        return about.kinds().stream().map(kind -> new Choice(WireLook.text("kind." + WireLook.lower(kind)), text("carries." + (kind.moves() ? "moves" : "signal")),
+        return about.kinds().stream().map(kind -> new Choice(WireLook.text("kind." + WireLook.lower(kind)), text("carries." + (kind.moves() ? "moves" : kind == Kind.SOUL ? "soul" : "signal")),
                 about.kind().filter(kind::equals).isPresent() ? text("carries.set") : null, ItemStack.EMPTY, "", WireChart.KIND[kind.ordinal()],
                 about.kind().filter(kind::equals).isPresent(), act(Action.CARRIES, kind.name()))).toList();
     }

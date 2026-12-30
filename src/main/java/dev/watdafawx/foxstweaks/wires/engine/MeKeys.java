@@ -23,7 +23,8 @@ interface MeKeys {
             case ITEM -> new Items();
             case FLUID -> new Fluids();
             case ENERGY -> ModList.get().isLoaded("appflux") ? new MeFlux() : null;
-            case REDSTONE -> null;
+            // A soul wire moves nothing: WireSouls takes its souls itself.
+            case REDSTONE, SOUL -> null;
             case CHEMICAL -> ModList.get().isLoaded("appmek") ? new MeChemicals() : null;
             case SOURCE -> ModList.get().isLoaded("arseng") ? new MeSource() : null;
         };

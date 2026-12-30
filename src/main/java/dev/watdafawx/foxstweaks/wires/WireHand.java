@@ -18,6 +18,7 @@ import dev.watdafawx.foxstweaks.wires.me.MeStore;
 import dev.watdafawx.foxstweaks.wires.me.WireOrders;
 import dev.watdafawx.foxstweaks.wires.node.WireNodePlacement;
 import dev.watdafawx.foxstweaks.wires.node.WireNodes;
+import net.minecraft.util.Mth;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -507,7 +508,7 @@ public final class WireHand {
 
     private static WireWheel.About about(WireLinks.End end) {
         if (end.node() == null)
-            return new WireWheel.About(end.name(), text("menu.no_node"), false, 0, 0, Optional.empty(), List.of(), List.of(), false, Tier.BASIC);
+            return new WireWheel.About(end.name(), text("menu.no_node"), false, 0, 0, Optional.empty(), List.of(), List.of(), false, Tier.BASIC, 1);
 
         var wires = wires(end.net(), end.box());
         var out = wires.stream().filter(w -> w.from() == end.box().id()).count();
@@ -517,7 +518,7 @@ public final class WireHand {
         var filter = same.isEmpty() ? List.<String>of() : same.getFirst().filter().stream().filter(f -> same.stream().allMatch(w -> w.filter().contains(f))).toList();
         var detail = wires.isEmpty() ? text("aimed.none") : out == 0 ? text("aimed.in", wires.size()) : out == wires.size() ? text("aimed.out", out) : text("aimed.both", out, wires.size() - out);
         return new WireWheel.About(end.name(), text("menu.in", end.net().name(), detail), true, wires.size(), same.size(), Optional.ofNullable(kind), List.of(), filter,
-                !same.isEmpty() && same.stream().allMatch(Wire::deny), Tier.BASIC);
+                !same.isEmpty() && same.stream().allMatch(Wire::deny), Tier.BASIC, 1);
     }
 
     private static WireWheel.About about(ServerPlayer player, WireNet net, Wire wire) {
@@ -528,6 +529,9 @@ public final class WireHand {
         if (!wire.filter().isEmpty() && wire.kind().filterable())
             detail.append(" \u00b7 ").append(text(wire.deny() ? "menu.but" : "menu.only", WireLinks.names(wire.kind(), wire.filter())));
 
+        if (wire.kind() == Kind.SOUL)
+            detail.append(" \u00b7 ").append(text(wire.boost() == 1 ? "menu.boost.one" : "menu.boost", wire.boost()));
+
         if (wire.kind().moves() && wire.tier().max(net.tier()) != Tier.BASIC)
             detail.append(" \u00b7 ").append(text("menu.speed", wire.tier().max(net.tier()).title()));
 
@@ -535,14 +539,15 @@ public final class WireHand {
             detail.append(" \u00b7 ").append(Component.translatable("foxstweaks.wires.gui.status.off"));
 
         return new WireWheel.About(text("menu.link", from, to), detail, true, net.graph.between(wire.from(), wire.to()).size(), wire.kind().filterable() ? 1 : 0, Optional.of(wire.kind()), kinds(player, net, wire), wire.filter(),
-                wire.deny(), wire.tier());
+                wire.deny(), wire.tier(), wire.boost());
     }
 
     /** What a link could carry. Everything while neither block can be asked. */
     private static List<Kind> kinds(ServerPlayer player, WireNet net, Wire wire) {
         var from = WireLinks.can(player.server, net, net.graph.boxes().get(wire.from()));
         var to = WireLinks.can(player.server, net, net.graph.boxes().get(wire.to()));
-        return Kind.usable().stream().filter(k -> k == wire.kind() || (from.all().isEmpty() || from.carries(k)) && (to.all().isEmpty() || to.carries(k))).toList();
+        return Kind.usable().stream().filter(k -> k == wire.kind() || (from.all().isEmpty() || from.carries(k)) && (to.all().isEmpty() || to.carries(k))
+                && (k != Kind.SOUL || from.all().contains(k))).toList();
     }
 
     private static List<Wire> wires(WireNet net, Box box) {
@@ -682,6 +687,18 @@ public final class WireHand {
                 say(player, WireLinks.sentence(net.graph.wires().get(wire.id()), from, to));
             }
             case FASTER -> {
+                // A soul wire has no levels: the same page sets as how many surges it works.
+                if (wire.kind() == Kind.SOUL) {
+                    var level = Mth.clamp(act.text().length() == 1 ? act.text().charAt(0) - '0' : 0, 0, Wire.MAX_BOOST);
+
+                    if (level == 0 || level == wire.boost() || !change(player, net, wire, wire.withBoost(level), step))
+                        return;
+
+                    WireUndo.remember(player, step, text("undo.speed", name));
+                    say(player, text(level == 1 ? "boost.now.one" : "boost.now", level).withStyle(ChatFormatting.GREEN));
+                    return;
+                }
+
                 var tier = Tier.byName(act.text());
 
                 if (tier == null || tier == wire.tier() || !wire.kind().moves())
@@ -743,7 +760,7 @@ public final class WireHand {
 
             // An empty list lets everything through whichever way it is read.
             var now = new Wire(wire.id(), wire.from(), wire.to(), wire.kind(), list, wire.deny() && !list.isEmpty(), wire.keep(), wire.priority(), wire.split(), wire.enabled(),
-                    wire.fromSide(), wire.toSide(), wire.upgrade(), wire.craft());
+                    wire.fromSide(), wire.toSide(), wire.upgrade(), wire.craft(), wire.boost());
 
             if (list.size() > Wire.MAX_FILTER || !now.equals(wire) && !change(player, net, wire, now, step))
                 break;

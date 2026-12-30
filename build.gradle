@@ -810,6 +810,15 @@ neoForge {
             programArgument '--nogui'
         }
 
+        // Dev-only headless check of soul wires (dev/WireSoulsCheck). run-wires-souls/mods: Industrial Foregoing, Titanium, Industrial Foregoing Souls,
+        // AE2, GuideME, Soulplied Energistics, AppliedSoul. Writes foxstweaks-wire-souls-check.txt and stops the server.
+        wireSoulsCheck {
+            server()
+            gameDirectory = file('run-wires-souls')
+            systemProperty 'foxstweaks.wireSoulsCheck', 'true'
+            programArgument '--nogui'
+        }
+
         // Dev-only headless check of wires and AE2: the linked Wire Tool, nodes and upgrades from the ME storage and by autocrafting,
         // wires that craft (dev/WireMeCheck). run-wires-me/mods: AE2 and GuideME. Writes foxstweaks-wires-me-check.txt and stops.
         wiresMeCheck {
@@ -843,6 +852,14 @@ neoForge {
             if (project.hasProperty('wireCost')) systemProperty 'foxstweaks.wireLinesCost', 'true'
             if (project.hasProperty('wireLinks')) systemProperty 'foxstweaks.wireLinks', project.property('wireLinks')
             if (project.hasProperty('wireProfile')) systemProperty 'foxstweaks.wireLinesProfile', 'true'
+        }
+
+        // Dev-only pictures of soul wires beside Industrial Foregoing Souls' own pipes and surges, their wheel page and chart panel
+        // (client/dev/WireSoulsShot), on rig. run-wires-world/mods: also Industrial Foregoing, Titanium and Industrial Foregoing Souls.
+        wireSoulsShot {
+            client()
+            gameDirectory = file('run-wires-world')
+            systemProperty 'foxstweaks.wireSoulsShot', 'true'
         }
 
         // Dev-only check and screenshots of the Wire Tool with AE2 and of wires that craft (client/dev/WiresMeShot), on rig.
@@ -1203,6 +1220,9 @@ dependencies {
     compileOnly "maven.modrinth:applied-mekanistics:${appmek_version}"
     compileOnly "maven.modrinth:ars-energistique:${arseng_version}"
     compileOnly "curse.maven:applied-flux-965012:${appflux_file}"
+    compileOnly "curse.maven:industrial-foregoing-souls-904394:${ifsouls_file}"
+    compileOnly "curse.maven:titanium-287342:${titanium_file}"
+    compileOnly "curse.maven:soulplied-energistics-1143614:${soulplied_file}"
     compileOnly "maven.modrinth:botany-pots:${botanypots_version}"
     compileOnly "dev.shadowsoffire:HostileNeuralNetworks:${minecraft_version}-${hnn_version}"
     // Inventory Profiles Next (Kotlin) + its library. kotlin-stdlib only so javac can see the Kotlin

@@ -250,7 +250,7 @@ public final class WireView {
             if (trace != null && now - trace.at < HOLD && status != Status.OFF && status != Status.PAUSED)
                 status = Status.MOVING;
 
-            var cargo = trace != null && !trace.cargo.isEmpty() ? trace.cargo : wire.kind().filterable() && !wire.deny() && !wire.filter().isEmpty() ? wire.filter().getFirst() : "";
+            var cargo = wire.kind() == Kind.SOUL ? Integer.toString(wire.boost()) : trace != null && !trace.cargo.isEmpty() ? trace.cargo : wire.kind().filterable() && !wire.deny() && !wire.filter().isEmpty() ? wire.filter().getFirst() : "";
 
             // A wire that empties a full chest moves something else every time.
             if (before != null && !cargo.equals(before.cargo)) {

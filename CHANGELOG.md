@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.183.0
+
+- Wires: soul wires, with Industrial Foregoing Souls. Link a Soul Laser Base to a machine or crop and it is sped up as by 1 to 6 Soul Surges, at the
+  same cost: one soul per surge every 15 seconds. Set the number with "Surges" in the Wire Tool's menu or in the chart. Surges already beside a
+  block count towards the 6. With Soulplied Energistics the souls can also come from ME storage.
+- Wires chart: a new side panel for a wire. Both ends and the status have their own lines, settings are grouped, On, Reverse and Delete stay at the
+  bottom, and "Carries" asks before it clears a filter. Reverse asks which wires when there is more than one between two boxes.
+
 ## 1.182.0
 
 - Wire Tool: hold Ctrl while pulling a link and every touching block of the same sort comes along, such as a row of furnaces; hold Alt for all of

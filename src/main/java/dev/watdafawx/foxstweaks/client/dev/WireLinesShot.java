@@ -208,7 +208,8 @@ public final class WireLinesShot {
     private static void kinds() {
         var scene = new Scene();
 
-        for (var kind : Kind.values()) {
+        // Six places: soul wires have their own pictures, see WireSoulsShot.
+        for (var kind : List.of(Kind.ITEM, Kind.FLUID, Kind.ENERGY, Kind.CHEMICAL, Kind.SOURCE, Kind.REDSTONE)) {
             var at = SIX[kind.ordinal()];
             var from = scene.node(at[0], at[1], Direction.UP);
             var to = scene.node(at[0] + 4, at[1], kind == Kind.ENERGY ? Direction.WEST : Direction.UP);

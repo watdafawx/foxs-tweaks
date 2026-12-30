@@ -145,7 +145,8 @@ public final class WireHandClient {
             return;
 
         event.setCanceled(true);
-        var all = Kind.usable();
+        // A pull offers souls only when one of its ends has some.
+        var all = Kind.usable().stream().filter(k -> !pulls || k != Kind.SOUL || WirePull.souls()).toList();
         var at = Math.floorMod(all.indexOf(pulls ? WirePull.kind() : kind) + 1 + (way < 0 ? 1 : -1), all.size() + 1);
         var next = at == 0 ? null : all.get(at - 1);
 

@@ -264,7 +264,9 @@ final class WireLinks {
         if (from.node != null && to.node != null && from.net == to.net && from.box().id() == to.box().id())
             return Result.no(from.box().nodes().size() > 1 ? WireHand.text("same_group") : WireHand.text("itself"));
 
-        var signal = chosen != null && !chosen.moves();
+        // From a Soul Laser Base the obvious thing is its souls.
+        var souls = chosen == null && from.can.all.contains(Kind.SOUL);
+        var signal = souls || chosen != null && !chosen.moves();
         var lacks = 0;
 
         for (var end : List.of(from, to)) {
@@ -284,10 +286,13 @@ final class WireLinks {
         if (from.node != null && to.node != null && from.net != to.net && hosts(player.server, from.net, to.net).isEmpty())
             return Result.no(WireHand.text("not_linked", from.net.name(), to.net.name()));
 
+        if (chosen == Kind.SOUL && !from.can.all.contains(Kind.SOUL))
+            return Result.no(WireHand.text("no_kind", from.name, word(chosen)));
+
         if (chosen != null && !(from.can.carries(chosen) && to.can.carries(chosen)))
             return Result.no(WireHand.text("no_kind", from.can.carries(chosen) ? to.name : from.name, word(chosen)));
 
-        var kind = chosen != null ? chosen : Can.auto(from.can, to.can);
+        var kind = chosen != null ? chosen : souls ? Kind.SOUL : Can.auto(from.can, to.can);
 
         if (kind == null)
             return Result.no(WireHand.text(from.can.all.isEmpty() || to.can.all.isEmpty() ? "nothing_stored" : "nothing_shared", from.name, to.name));

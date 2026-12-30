@@ -12,7 +12,7 @@ import net.neoforged.fml.ModList;
  * go through {@link #usable()}, not {@link #values()}, for anything a player sees. New kinds go last, packets count them.
  */
 public enum Kind {
-    ITEM, FLUID, ENERGY, CHEMICAL("mekanism"), SOURCE("ars_nouveau"), REDSTONE;
+    ITEM, FLUID, ENERGY, CHEMICAL("mekanism"), SOURCE("ars_nouveau"), REDSTONE, SOUL("industrialforegoingsouls");
 
     public static final Codec<Kind> CODEC = Codec.STRING.xmap(Kind::valueOf, Kind::name);
     private static List<Kind> usable, moving;
@@ -34,9 +34,10 @@ public enum Kind {
     /**
      * Something leaves one block and is in the other afterwards, so there is a {@link dev.watdafawx.foxstweaks.wires.carry.Carrier} with
      * amounts, speeds and storages. A redstone signal is only there or not: {@link dev.watdafawx.foxstweaks.wires.engine.WireSignals}.
+     * A soul wire uses up souls at its start to speed up the block at its end: {@link dev.watdafawx.foxstweaks.wires.engine.WireSouls}.
      */
     public boolean moves() {
-        return this != REDSTONE;
+        return this != REDSTONE && this != SOUL;
     }
 
     /** There are several of it, so a filter can name some. Power and Source are only one thing. */

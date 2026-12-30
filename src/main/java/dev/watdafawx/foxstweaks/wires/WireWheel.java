@@ -137,9 +137,10 @@ public final class WireWheel {
      * @param kinds  what a link could carry
      * @param filter the entries that are in every one of those wires
      * @param tier   the wire's own level
+     * @param boost  a soul wire: as how many Soul Surges it works
      */
     public record About(Component title, Component detail, boolean node, int links, int filters, Optional<Kind> kind, List<Kind> kinds, List<String> filter, boolean deny,
-            Tier tier) {
+            Tier tier, int boost) {
         static final StreamCodec<RegistryFriendlyByteBuf, About> CODEC = StreamCodec.ofMember(About::write, About::read);
 
         private void write(RegistryFriendlyByteBuf buffer) {
@@ -153,12 +154,13 @@ public final class WireWheel {
             buffer.writeCollection(filter, (b, f) -> b.writeUtf(f));
             buffer.writeBoolean(deny);
             buffer.writeEnum(tier);
+            buffer.writeVarInt(boost);
         }
 
         private static About read(RegistryFriendlyByteBuf buffer) {
             return new About(ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buffer), ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buffer), buffer.readBoolean(),
                     buffer.readVarInt(), buffer.readVarInt(), WireView.KIND.decode(buffer), buffer.readList(b -> b.readEnum(Kind.class)),
-                    buffer.readList(b -> b.readUtf()), buffer.readBoolean(), buffer.readEnum(Tier.class));
+                    buffer.readList(b -> b.readUtf()), buffer.readBoolean(), buffer.readEnum(Tier.class), buffer.readVarInt());
         }
     }
 

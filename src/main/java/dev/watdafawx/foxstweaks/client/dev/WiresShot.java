@@ -609,6 +609,25 @@ public final class WiresShot {
         step(3, mc -> away(mc));
         shot("t2-kind-list", false);
         step(3, mc -> FoxKit.POPOVERS.open(mc.screen).close());
+        step(3, mc -> {
+            screen(mc).devAskKind(Kind.FLUID);
+        });
+        step(3, mc -> {
+            check("another kind asks first", FoxKit.POPOVERS.open(mc.screen) != null, "no popover");
+            away(mc);
+        });
+        shot("t1b-ask-kind", false);
+        step(3, mc -> FoxKit.POPOVERS.open(mc.screen).close());
+        step(3, mc -> {
+            check("asking changes nothing", screen(mc).devWire() == chemicalWire && !screen(mc).devData().graph().wires().get(chemicalWire).filter().isEmpty(), "wiped");
+            screen(mc).devAskReverse();
+        });
+        step(3, mc -> {
+            check("Reverse asks which wires", FoxKit.POPOVERS.open(mc.screen) != null, "no popover");
+            away(mc);
+        });
+        shot("t1c-ask-reverse", false);
+        step(3, mc -> FoxKit.POPOVERS.open(mc.screen).close());
 
         // ---- an upgrade for one wire
         step(2, mc -> {

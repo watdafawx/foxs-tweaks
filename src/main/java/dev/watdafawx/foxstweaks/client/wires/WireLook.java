@@ -141,11 +141,23 @@ final class WireLook {
         return Component.translatableWithFallback(id.toLanguageKey(id.getNamespace().equals("minecraft") ? KEY + "dimension" : "dimension"), id.toString());
     }
 
+    /**
+     * What a wire that moves nothing says for that status, instead of what one that moves does. Null where they say the same.
+     */
+    private static @Nullable String still(Kind kind, Status status) {
+        return switch (status) {
+            case MOVING -> kind == Kind.REDSTONE ? "signal" : kind == Kind.SOUL ? "soul" : null;
+            case NOTHING_TO_MOVE -> kind == Kind.REDSTONE ? "no_signal" : kind == Kind.SOUL ? "no_souls" : null;
+            case FULL -> kind == Kind.SOUL ? "no_speedup" : null;
+            default -> null;
+        };
+    }
+
     static Component crossing(WireView.Line line, Component destination, boolean sends) {
         var doing = line.doing();
-        var key = !line.kind().moves() && doing.status() == Status.MOVING ? "signal"
-                : !line.kind().moves() && doing.status() == Status.NOTHING_TO_MOVE ? "no_signal" : lower(doing.status());
-        var state = switch (doing.status()) {
+        var own = still(line.kind(), doing.status());
+        var key = own != null ? own : lower(doing.status());
+        var state = own != null ? text("now." + own) : switch (doing.status()) {
             case FULL -> text("full_or_refused");
             case MOVING, IDLE -> text("now." + key);
             default -> text("status." + key);
@@ -186,8 +198,10 @@ final class WireLook {
 
     /** The same in a word or two, for lines and lists. */
     static Component briefly(WireSnapshot data, Wire wire, Status status) {
-        if (!wire.kind().moves() && status == Status.NOTHING_TO_MOVE)
-            return text("status.no_signal");
+        var own = still(wire.kind(), status);
+
+        if (own != null && !own.equals("signal"))
+            return text("status." + own);
 
         return status == Status.MISSING && data.missing().containsKey(wire.id()) ? text("status.missing_what", data.missing().get(wire.id())) : text("status." + lower(status));
     }
@@ -202,8 +216,10 @@ final class WireLook {
     static Component now(WireSnapshot data, Wire wire, Status status) {
         var graph = data.graph();
 
-        if (!wire.kind().moves() && (status == Status.MOVING || status == Status.NOTHING_TO_MOVE))
-            return text(status == Status.MOVING ? "now.signal" : "now.no_signal");
+        var own = still(wire.kind(), status);
+
+        if (own != null)
+            return text("now." + own);
 
         if (status == Status.MISSING && data.missing().containsKey(wire.id()))
             return text("now.missing_what", data.missing().get(wire.id()));
@@ -223,10 +239,11 @@ final class WireLook {
     static @Nullable Component now(WireView.Line line) {
         var status = line.doing().status();
 
-        if (!speaks(status) || !line.kind().moves() && status == Status.NOTHING_TO_MOVE)
-            return !line.kind().moves() && status == Status.NOTHING_TO_MOVE ? text("now.no_signal").withStyle(ChatFormatting.GRAY) : null;
+        if (!speaks(status))
+            return null;
 
-        var says = line.doing().why().map(why -> text("now.missing_what", why)).orElseGet(() -> text("now." + lower(status)));
+        var own = still(line.kind(), status);
+        var says = line.doing().why().map(why -> text("now.missing_what", why)).orElseGet(() -> text("now." + (own != null ? own : lower(status))));
         return problem(status) ? Component.literal("! ").append(says).withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD) : says.withStyle(ChatFormatting.GRAY);
     }
 

@@ -19,10 +19,13 @@ import net.minecraft.core.Direction;
  * @param toSide   block face put into; empty picks one that works
  * @param upgrade  the level put on this wire. Only {@link WireGraph#upgrade} changes it, never a chart's new settings: it is paid for
  * @param craft    keep this many of each thing in the target box as a whole and no more, and have AE2 craft what its storage lacks; 0: off
+ * @param boost    a soul wire: as how many Soul Surges it works on each block, 1 to {@link #MAX_BOOST}
  */
 public record Wire(int id, int from, int to, Kind kind, List<String> filter, boolean deny, long keep, int priority,
-        Split split, boolean enabled, Optional<Direction> fromSide, Optional<Direction> toSide, Optional<Upgrade> upgrade, long craft) {
+        Split split, boolean enabled, Optional<Direction> fromSide, Optional<Direction> toSide, Optional<Upgrade> upgrade, long craft, int boost) {
     public static final int MAX_FILTER = 64;
+    /** A block has six sides for surges. */
+    public static final int MAX_BOOST = 6;
     /** What it has crafted is in CPUs and storage of the player: a slip of the finger must not fill those. */
     public static final long MAX_CRAFT = 1_000_000;
 
@@ -40,19 +43,21 @@ public record Wire(int id, int from, int to, Kind kind, List<String> filter, boo
             Direction.CODEC.optionalFieldOf("fromSide").forGetter(Wire::fromSide),
             Direction.CODEC.optionalFieldOf("toSide").forGetter(Wire::toSide),
             Upgrade.CODEC.optionalFieldOf("upgrade").forGetter(Wire::upgrade),
-            Codec.LONG.optionalFieldOf("craft", 0L).forGetter(Wire::craft))
+            Codec.LONG.optionalFieldOf("craft", 0L).forGetter(Wire::craft),
+            Codec.INT.optionalFieldOf("boost", 1).forGetter(Wire::boost))
             .apply(i, Wire::new));
 
     public Wire {
         filter = List.copyOf(filter.size() > MAX_FILTER ? filter.subList(0, MAX_FILTER) : filter);
         keep = Math.max(0, keep);
         craft = kind.craftable() ? Math.clamp(craft, 0, MAX_CRAFT) : 0;
+        boost = Math.clamp(boost, 1, MAX_BOOST);
     }
 
     /** Without a say about the upgrade: the wire it replaces keeps its own. Crafts nothing. */
     public Wire(int id, int from, int to, Kind kind, List<String> filter, boolean deny, long keep, int priority, Split split, boolean enabled,
             Optional<Direction> fromSide, Optional<Direction> toSide) {
-        this(id, from, to, kind, filter, deny, keep, priority, split, enabled, fromSide, toSide, Optional.empty(), 0);
+        this(id, from, to, kind, filter, deny, keep, priority, split, enabled, fromSide, toSide, Optional.empty(), 0, 1);
     }
 
     public static Wire create(int id, int from, int to, Kind kind) {
@@ -60,11 +65,11 @@ public record Wire(int id, int from, int to, Kind kind, List<String> filter, boo
     }
 
     public Wire switchedOff() {
-        return new Wire(id, from, to, kind, filter, deny, keep, priority, split, false, fromSide, toSide, upgrade, craft);
+        return new Wire(id, from, to, kind, filter, deny, keep, priority, split, false, fromSide, toSide, upgrade, craft, boost);
     }
 
     public Wire withEnds(int newId, int newFrom, int newTo) {
-        return new Wire(newId, newFrom, newTo, kind, filter, deny, keep, priority, split, enabled, fromSide, toSide, upgrade, craft);
+        return new Wire(newId, newFrom, newTo, kind, filter, deny, keep, priority, split, enabled, fromSide, toSide, upgrade, craft, boost);
     }
 
     /**
@@ -72,15 +77,19 @@ public record Wire(int id, int from, int to, Kind kind, List<String> filter, boo
      * start to fill the other box.
      */
     public Wire reversed() {
-        return new Wire(id, to, from, kind, filter, deny, keep, priority, split, enabled, toSide, fromSide, upgrade, 0);
+        return new Wire(id, to, from, kind, filter, deny, keep, priority, split, enabled, toSide, fromSide, upgrade, 0, boost);
     }
 
     public Wire withUpgrade(Optional<Upgrade> value) {
-        return new Wire(id, from, to, kind, filter, deny, keep, priority, split, enabled, fromSide, toSide, value, craft);
+        return new Wire(id, from, to, kind, filter, deny, keep, priority, split, enabled, fromSide, toSide, value, craft, boost);
     }
 
     public Wire withCraft(long amount) {
-        return new Wire(id, from, to, kind, filter, deny, keep, priority, split, enabled, fromSide, toSide, upgrade, amount);
+        return new Wire(id, from, to, kind, filter, deny, keep, priority, split, enabled, fromSide, toSide, upgrade, amount, boost);
+    }
+
+    public Wire withBoost(int level) {
+        return new Wire(id, from, to, kind, filter, deny, keep, priority, split, enabled, fromSide, toSide, upgrade, craft, level);
     }
 
     /** Whether it keeps a stock. That needs a list of what: "everything but" would craft whatever the network can. */

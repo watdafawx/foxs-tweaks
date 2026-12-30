@@ -1,5 +1,6 @@
 package dev.watdafawx.foxstweaks.client.dev;
 
+import dev.watdafawx.foxstweaks.wires.Kind;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -41,7 +42,13 @@ final class LiveScreens {
                 })),
                 served("magnet", "the Item Magnet", List.of("curios", "ae2"), MagnetLive::magnet, p -> MagnetNetwork.sendState(p, true, false)),
                 served("magnetar", "the Magnetar", List.of("curios", "ae2"), MagnetLive::magnetar, MagnetLive::openMagnetar),
-                served("wires", "the wiring chart", List.of(), WiresLive::base, WiresLive::open));
+                served("wires", "the wiring chart", List.of(), WiresLive::base, WiresLive::open),
+                wire("item", Kind.ITEM), wire("fluid", Kind.FLUID), wire("power", Kind.ENERGY), wire("chemical", Kind.CHEMICAL), wire("source", Kind.SOURCE),
+                wire("redstone", Kind.REDSTONE), wire("soul", Kind.SOUL));
+    }
+
+    private static Entry wire(String name, Kind kind) {
+        return served("wires-" + name, "the wiring chart with the panel of a " + name + " wire", List.of(), WiresLive::base, p -> WiresLive.panel(p, kind));
     }
 
     /** A screen that gets all it shows through its constructor. */

@@ -638,7 +638,42 @@ final class WirePen {
         return (float) Math.max(0, 1 - stepped(link, time * SPEED) % gap / SPEED / 0.45);
     }
 
+    /**
+     * A soul wire runs as the surges of Industrial Foregoing Souls look: short teal bars that travel and flicker, one in a train for each surge it
+     * works as. The wisps of their pipes are real particles, see {@link WireLines}.
+     */
+    private void bars(Link link, float wide, float alpha) {
+        var length = link.curve.length();
+        var count = Math.max(1, (int) Math.round(length / 1.6));
+        var gap = length / count;
+        var start = time * SPEED % gap;
+        var turn = (long) (time * 5);
+
+        for (var i = 0; i < count; i++)
+            for (var k = 0; k < link.train; k++) {
+                var at = start + i * gap - k * 0.17;
+
+                if (at < 0.12 || !seen(link.curve, at))
+                    continue;
+
+                var lit = hash(link.seed * 31L + i * 97 + k * 13 + turn * 7919);
+                var color = lit > 0.6F ? 0xFF8CF6FF : lit > 0.3F ? 0xFF29DFEB : 0xFF0FA3A8;
+                var strong = place(link.curve, at) * alpha;
+                path(link.curve, at - 0.11, at, 0.11);
+                ribbon(over, wide * 2.3F, color, alpha * 0.95F, false);
+                ribbon(through, wide * 2.3F, color, alpha * HIDDEN, false);
+
+                if (link.rich)
+                    glare(token(link.curve, at) * 2.6, full(color), strong * 0.3F);
+            }
+    }
+
     private void comets(Link link, float wide, float alpha) {
+        if (link.kind == Kind.SOUL) {
+            bars(link, wide, alpha);
+            return;
+        }
+
         var length = link.curve.length();
         var count = Math.max(1, (int) Math.round(length / (link.rich ? 2.2 : 3.5)));
         var gap = length / count;
@@ -1262,7 +1297,8 @@ final class WirePen {
             { { 0.3F, 1.4F, -0.85F, -0.2F, -0.05F, -0.2F, 0.05F, 0.3F }, { -0.05F, -0.2F, -0.3F, -1.4F, 0.85F, 0.3F, 0.05F, 0.3F } },
             { { 0, 1.1F, -1, -0.8F, 1, -0.8F, 1, -0.8F } },
             { { 0, 1.35F, -0.78F, 0, 0, -1.35F, 0.78F, 0 } },
-            { { -0.35F, -1.1F, 0.35F, -1.1F, 0.35F, 1.1F, -0.35F, 1.1F }, { -1.1F, -0.35F, -0.35F, -0.35F, -0.35F, 0.35F, -1.1F, 0.35F }, { 0.35F, -0.35F, 1.1F, -0.35F, 1.1F, 0.35F, 0.35F, 0.35F } } };
+            { { -0.35F, -1.1F, 0.35F, -1.1F, 0.35F, 1.1F, -0.35F, 1.1F }, { -1.1F, -0.35F, -0.35F, -0.35F, -0.35F, 0.35F, -1.1F, 0.35F }, { 0.35F, -0.35F, 1.1F, -0.35F, 1.1F, 0.35F, 0.35F, 0.35F } },
+            { { 0, 1.35F, 0.7F, 0.45F, 0, -0.35F, -0.7F, 0.45F }, { -0.3F, -0.1F, 0.25F, -0.2F, -0.1F, -1.35F, -0.5F, -0.95F } } };
 
     private void shape(Kind kind, double size, int color, float alpha, boolean hollow) {
         shape(kind, size, 1.55, INK, alpha * 0.85F);

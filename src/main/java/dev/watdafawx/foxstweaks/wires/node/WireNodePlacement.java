@@ -93,7 +93,20 @@ public final class WireNodePlacement {
                 if (level.getCapability(Carrier.of(kind).capability(), pos, side) != null)
                     kinds.add(kind);
 
+        // Not moved and not a signal: only what has souls can start such a wire.
+        if (givesSouls(level, pos))
+            kinds.add(Kind.SOUL);
+
         return kinds;
+    }
+
+    /** A Soul Laser Base, or with Soulplied Energistics the storage behind an ME Interface. Also right on a client. */
+    public static boolean givesSouls(Level level, BlockPos pos) {
+        if (!Kind.SOUL.available())
+            return false;
+
+        var id = BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock());
+        return id.toString().equals("industrialforegoingsouls:soul_laser_base") || isAe2Interface(id) && ModList.get().isLoaded("soulplied_energistics");
     }
 
     /**

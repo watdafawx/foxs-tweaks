@@ -988,7 +988,7 @@ public final class WireMeCheck {
     }
 
     private Wire with(Wire w, List<String> filter, boolean deny, long craft) {
-        return new Wire(w.id(), w.from(), w.to(), w.kind(), filter, deny, w.keep(), w.priority(), w.split(), w.enabled(), w.fromSide(), w.toSide(), w.upgrade(), craft);
+        return new Wire(w.id(), w.from(), w.to(), w.kind(), filter, deny, w.keep(), w.priority(), w.split(), w.enabled(), w.fromSide(), w.toSide(), w.upgrade(), craft, w.boost());
     }
 
     /** All bricks and what they are made of, wherever. */
@@ -1216,7 +1216,7 @@ public final class WireMeCheck {
         act(() -> {
             check("no second bucket", me.count(Items.ICE) == 4 && me.count(Fluids.WATER) == 0 && me.busy() == 0, me.count(Items.ICE));
             var energy = new Wire(1, 1, 2, Kind.ENERGY, List.of("minecraft:brick"), false, 0, 0, dev.watdafawx.foxstweaks.wires.Split.PRIORITY, true, Optional.empty(), Optional.empty(),
-                    Optional.empty(), 10);
+                    Optional.empty(), 10, 1);
             check("power is never crafted", !energy.crafts() || !energy.kind().craftable(), energy);
         });
     }

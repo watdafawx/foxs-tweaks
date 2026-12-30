@@ -5,6 +5,9 @@ import java.util.List;
 import java.util.Optional;
 
 import dev.watdafawx.foxstweaks.ServerConfig;
+import dev.watdafawx.foxstweaks.client.wires.WiresScreen;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.common.NeoForge;
 import dev.watdafawx.foxstweaks.wires.Kind;
 import dev.watdafawx.foxstweaks.wires.Tier;
 import dev.watdafawx.foxstweaks.wires.WireNet;
@@ -13,8 +16,11 @@ import dev.watdafawx.foxstweaks.wires.WireStore;
 import dev.watdafawx.foxstweaks.wires.node.WireNodeEntity;
 import dev.watdafawx.foxstweaks.wires.node.WireNodePlacement;
 import dev.watdafawx.foxstweaks.wires.node.WireNodes;
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
 import net.minecraft.world.item.DyeColor;
@@ -78,6 +84,40 @@ final class WiresLive {
         graph.addWire(store1, chest, Kind.ITEM);
         graph.addWire(furnaces, store1, Kind.ITEM);
         graph.addWire(lamp, light, Kind.REDSTONE);
+
+        // One of every other kind the installed mods allow, so that each has a panel to look at.
+        for (var kind : List.of(Kind.ENERGY, Kind.CHEMICAL, Kind.SOURCE))
+            if (kind.available())
+                graph.addWire(ores, furnaces, kind);
+
+        if (Kind.SOUL.available()) {
+            var souls = box(p, net, "", 21, BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath("industrialforegoingsouls", "soul_laser_base")));
+            graph.updateWire(graph.addWire(souls, furnaces, Kind.SOUL).withBoost(3));
+        }
+    }
+
+    /** The panel of one wire: the client picks it once the chart has arrived. */
+    private static Kind wanted;
+    private static boolean listening;
+    /** How long to keep picking it: a late copy of the old sample can still arrive and drop the choice. */
+    private static int ticks;
+
+    static void panel(ServerPlayer p, Kind kind) {
+        wanted = kind;
+        ticks = 40;
+
+        if (!listening) {
+            listening = true;
+            NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> {
+                if (ticks > 0 && Minecraft.getInstance().screen instanceof WiresScreen screen && screen.devWire() < 0) {
+                    screen.devShow(wanted);
+                }
+
+                ticks--;
+            });
+        }
+
+        open(p);
     }
 
     static void open(ServerPlayer p) {

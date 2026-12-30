@@ -36,6 +36,10 @@ abstract class WireSlots extends AbstractWidget {
 
     abstract void cell(GuiGraphics g, int index, int cellX, int cellY);
 
+    boolean drawn(int index) {
+        return true;
+    }
+
     /** Null when there is nothing to say about that cell. */
     abstract Component tip(int index);
 
@@ -51,6 +55,9 @@ abstract class WireSlots extends AbstractWidget {
         var over = isHovered() ? cellAt(mouseX, mouseY) : -1;
 
         for (var i = 0; i < columns * rows; i++) {
+            if (!drawn(i))
+                continue;
+
             int cellX = getX() + i % columns * CELL, cellY = getY() + i / columns * CELL;
             KitSprites.drawSlot(g, theme.get(), cellX, cellY);
             cell(g, i, cellX + 1, cellY + 1);
@@ -113,6 +120,12 @@ abstract class WireSlots extends AbstractWidget {
             return scroll * COLUMNS;
         }
 
+        /** An empty list is only the cell to add with, and what it means beside it. */
+        @Override
+        boolean drawn(int index) {
+            return index == 0 || !wire.get().filter().isEmpty();
+        }
+
         @Override
         void cell(GuiGraphics g, int index, int cellX, int cellY) {
             var at = first() + index;
@@ -121,6 +134,9 @@ abstract class WireSlots extends AbstractWidget {
 
             if (at == filter.size())
                 g.drawString(font, "+", cellX + 6, cellY + 4, theme.get().fieldHint, false);
+
+            if (filter.isEmpty() && index == 0)
+                g.drawString(font, WireLook.text("filter.empty"), cellX + CELL + 4, cellY + 4, theme.get().muted, false);
 
             if (at >= filter.size())
                 return;

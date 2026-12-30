@@ -18,11 +18,18 @@ public final class Wires {
         // After it: it forgets the statuses when a graph changes.
         dev.watdafawx.foxstweaks.wires.engine.WireSignals.init();
 
+        // Its classes name those of Industrial Foregoing Souls.
+        if (Kind.SOUL.available())
+            dev.watdafawx.foxstweaks.wires.engine.WireSouls.init();
+
         if (FMLEnvironment.dist.isClient())
             dev.watdafawx.foxstweaks.client.wires.WiresClient.init(modBus);
 
         if (!FMLEnvironment.production && Boolean.getBoolean("foxstweaks.wiresCheck"))
             dev.watdafawx.foxstweaks.dev.WiresCheck.install();
+
+        if (!FMLEnvironment.production && Boolean.getBoolean("foxstweaks.wireSoulsCheck"))
+            dev.watdafawx.foxstweaks.dev.WireSoulsCheck.install();
 
         if (!FMLEnvironment.production && Boolean.getBoolean("foxstweaks.wiresMeCheck"))
             dev.watdafawx.foxstweaks.dev.WireMeCheck.install();
@@ -35,6 +42,9 @@ public final class Wires {
 
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.wireLinesShot"))
             dev.watdafawx.foxstweaks.client.dev.WireLinesShot.install();
+
+        if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.wireSoulsShot"))
+            dev.watdafawx.foxstweaks.client.dev.WireSoulsShot.install();
 
         if (FMLEnvironment.dist.isClient() && !FMLEnvironment.production && Boolean.getBoolean("foxstweaks.wiresMeShot"))
             dev.watdafawx.foxstweaks.client.dev.WiresMeShot.install();

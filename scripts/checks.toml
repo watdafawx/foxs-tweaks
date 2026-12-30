@@ -330,6 +330,12 @@ files = ["wires/node/**", "dev/WireNodesCheck.java"]
 [wiresCheck]
 files = ["wires/engine/**", "wires/carry/**", "wires/*.java", "dev/WiresCheck.java", "mixin/WaystoneWireToolMixin.java", "dev/WireNetsCheck.java", "dev/WireHandCheck.java", "dev/WireLevelsCheck.java", "dev/WireSignalsCheck.java", "dev/ScriptedPlayer.java", "mixin/SignalGetterWireMixin.java", "mixin/RedStoneWireBlock*.java"]
 
+[wireSoulsCheck]
+files = ["wires/engine/WireSouls.java", "wires/engine/MeSouls.java", "dev/WireSoulsCheck.java"]
+
+[wireSoulsShot]
+files = ["client/dev/WireSoulsShot.java"]
+
 [wiresMeCheck]
 # The linked Wire Tool, nodes and upgrades from the ME storage or autocrafted, wires that craft; every way that can fail.
 files = ["wires/me/**", "wires/engine/WireCrafts.java", "wires/engine/MePort.java", "wires/engine/Route.java", "wires/WireHand.java", "wires/WireLinks.java", "wires/WireUndo.java", "wires/WireManage.java", "wires/node/WireNodeEntity.java", "wires/node/WireNodePlacement.java", "dev/WireMeCheck.java", "dev/MeWorkshop.java", "dev/ScriptedPlayer.java"]

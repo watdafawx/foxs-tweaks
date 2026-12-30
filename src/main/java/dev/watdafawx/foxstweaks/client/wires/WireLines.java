@@ -19,6 +19,8 @@ import dev.watdafawx.foxstweaks.wires.WireWheel;
 import dev.watdafawx.foxstweaks.wires.node.WireNodePlacement;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.Util;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
@@ -99,6 +101,10 @@ public final class WireLines {
                 caption = new Word(text.getVisualOrderText(), Minecraft.getInstance().font.width(text), link.color & 0xFFFFFF);
             }
             link.train = 1 + line.tier().ordinal();
+
+            // A soul wire has no level: what it sends is how many surges it works as.
+            if (line.kind() == Kind.SOUL && line.doing().cargo().length() == 1)
+                link.train = Math.max(1, line.doing().cargo().charAt(0) - '0');
             if (outgoing != null) {
                 outgoing.set(line);
                 incoming.set(line);
@@ -544,6 +550,23 @@ public final class WireLines {
             pen.classic(link);
     }
 
+    /** When wisps were last let out. */
+    private static double wisped;
+
+    /** The sculk souls that drift through the soul pipes of Industrial Foregoing Souls, along a soul wire: more the more surges it works as. */
+    private static void wisps(ClientLevel level, WirePen.Link link, double passed) {
+        var random = level.random;
+        var length = link.curve.length();
+
+        if (random.nextDouble() >= passed * link.train * Math.min(length, 8) * 0.3)
+            return;
+
+        var at = random.nextDouble() * length;
+        var from = link.curve.along(at);
+        var way = link.curve.along(Math.min(length, at + 0.2)).subtract(from).normalize().scale(1 / 12.0);
+        level.addParticle(ParticleTypes.SCULK_SOUL, from.x, from.y, from.z, way.x, way.y, way.z);
+    }
+
     static void render(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS || IrisShadowPass.active())
             return;
@@ -606,6 +629,8 @@ public final class WireLines {
 
         choose(event, eye, one, chained);
         var time = Util.getMillis() / 1000.0;
+        var passed = Math.clamp(time - wisped, 0, 0.1);
+        wisped = time;
         var glow = ClientConfig.WIRE_LINE_STYLE.get() == ClientConfig.WireLineStyle.GLOW;
         var many = drawn > MANY;
         var usual = glow && many ? MASS : USUAL;
@@ -631,6 +656,9 @@ public final class WireLines {
             link.age = s.born == 0 || !snap ? 1000 : (Util.getMillis() - s.born) / 1000.0;
             link.cargo = link.rich && cargo ? WireCargo.of(link.kind, s.line.doing().cargo()) : null;
             link.share = share(Math.max(1, Math.max(meet.get(s.start), meet.get(s.end))));
+
+            if (link.kind == Kind.SOUL && link.rich && link.mood.live() && !mc.isPaused())
+                wisps(mc.level, link, passed);
         }
 
         // Once more for those that were there when it got full.
