@@ -442,8 +442,7 @@ public final class WireBench {
 
             if (load == Load.KEEP)
                 for (var wire : List.copyOf(net.graph.wires().values()))
-                    net.graph.updateWire(new Wire(wire.id(), wire.from(), wire.to(), wire.kind(), wire.filter(), false, 32, 0, Split.PRIORITY, true,
-                            Optional.empty(), Optional.empty(), wire.upgrade(), 0, 0));
+                    net.graph.updateWire(wire.withKeep(32).withPriority(0));
         }
 
         var got = new long[pairs];

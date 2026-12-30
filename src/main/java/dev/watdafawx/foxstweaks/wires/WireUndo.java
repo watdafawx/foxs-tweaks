@@ -301,22 +301,16 @@ final class WireUndo {
                     return WireHand.text("undo.changed");
             }
 
-            var refused = WireManage.edit(player, net, WireEdit.reverse(left.stream().map(Wire::id).toList()));
-
-            // Turning round switched crafting off.
-            for (var wire : left)
-                if (refused == null && wire.craft() > 0)
-                    refused = WireManage.edit(player, net, WireEdit.update(wire));
-
-            return refused;
+            return WireManage.edit(player, net, WireEdit.reverse(left.stream().map(Wire::id).toList()));
         }
     }
 
-    record Upgraded(UUID net, int wire, Tier before, Tier after) implements Act {
+    /** @param before the wire as it was: another level makes it forget its pace */
+    record Upgraded(UUID net, Wire before, Tier after) implements Act {
         @Override
         public @Nullable Component undo(ServerPlayer player) {
             var net = network(player, this.net);
-            var is = net == null ? null : net.graph.wires().get(wire);
+            var is = net == null ? null : net.graph.wires().get(before.id());
 
             if (is == null)
                 return null;
@@ -324,7 +318,17 @@ final class WireUndo {
             if (is.tier() != after)
                 return WireHand.text("undo.changed");
 
-            return before == Tier.BASIC ? WireManage.edit(player, net, WireEdit.upgrade(wire, Tier.BASIC)) : WireManage.putBack(player, net, wire, before);
+            // Set since then: that is not to be lost.
+            if (!is.pace().equals(WirePace.FULL))
+                return WireHand.text("undo.changed");
+
+            var refused = before.tier() == Tier.BASIC ? WireManage.edit(player, net, WireEdit.upgrade(before.id(), Tier.BASIC))
+                    : WireManage.putBack(player, net, before.id(), before.tier());
+
+            if (refused == null && !before.pace().equals(WirePace.FULL))
+                refused = WireManage.edit(player, net, WireEdit.update(net.graph.wires().get(before.id()).withPace(before.pace())));
+
+            return refused;
         }
     }
 

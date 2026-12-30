@@ -16,7 +16,7 @@ from PIL import Image
 
 HERE = Path(__file__).parent
 OUT = HERE.parents[1] / "src/main/resources/assets/foxstweaks/textures/item"
-NAMES = ["wire_tool", "wire_node"] + [f"wire_upgrade_{t}" for t in ("iron", "gold", "diamond", "netherite")]
+NAMES = ["wire_tool", "wire_node"] + [f"wire_upgrade_{t}" for t in ("basic", "iron", "gold", "diamond", "netherite")]
 FRAME_TICKS = 2
 
 
@@ -112,7 +112,7 @@ def main():
         return
 
     # Three moments of each, large and at inventory size, on slot grey.
-    sheet = Image.new("RGB", (6 * 280 + 20, 3 * 280 + 80), "#8b8b8b")
+    sheet = Image.new("RGB", (len(NAMES) * 280 + 20, 3 * 280 + 80), "#8b8b8b")
     for column, frames in enumerate(all_frames.values()):
         for row in range(3):
             big = frames[row * len(frames) // 8].resize((256, 256), Image.NEAREST)

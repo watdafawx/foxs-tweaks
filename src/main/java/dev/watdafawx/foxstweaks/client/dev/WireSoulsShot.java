@@ -8,7 +8,7 @@ import com.mojang.logging.LogUtils;
 
 import dev.watdafawx.foxstweaks.client.wires.WireLines;
 import dev.watdafawx.foxstweaks.client.wires.WireWheelScreen;
-import dev.watdafawx.foxstweaks.client.wires.WiresScreen;
+import dev.watdafawx.foxstweaks.client.wires.WireSettingsScreen;
 import dev.watdafawx.foxstweaks.wires.Kind;
 import dev.watdafawx.foxstweaks.wires.Wire;
 import dev.watdafawx.foxstweaks.wires.WireNetwork;
@@ -47,7 +47,7 @@ import net.neoforged.neoforge.common.NeoForge;
 /**
  * Dev-only pictures of soul wires beside what their look follows, the pipes and surges of Industrial Foregoing Souls; {@code build.bat
  * runWireSoulsShot} (game dir {@code run-wires-world/}, on rig, with Iris). Three wires from a Soul Laser Base to three furnaces at 1, 3 and 6
- * surges and one item wire. Then their round menu and the panel in the chart, with real clicks. Writes {@code foxstweaks-wire-souls-shot.txt}.
+ * surges and one item wire. Then their round menu and the window over the chart, with real clicks. Writes {@code foxstweaks-wire-souls-shot.txt}.
  */
 public final class WireSoulsShot {
     private static final List<Step> STEPS = new ArrayList<>();
@@ -196,7 +196,7 @@ public final class WireSoulsShot {
             check("the chart shows the wire", line != null, BOXES[0] + " to " + BOXES[2]);
             WiresShot.click(mc, line);
         });
-        step(20, mc -> check("its panel", WiresShot.screen(mc).devWire() == WIRES[1] && WiresScreen.class.isInstance(mc.screen), WiresShot.screen(mc).devWire()));
+        step(20, mc -> check("its window", WiresShot.screen(mc).devWire() == WIRES[1] && mc.screen instanceof WireSettingsScreen window && window.devMess().isEmpty(), WiresShot.screen(mc).devWire()));
         shot("w7-chart", 1);
         step(10, mc -> check("nothing on top of anything else", WiresShot.screen(mc).devMess().isEmpty(), WiresShot.screen(mc).devMess()));
     }

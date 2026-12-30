@@ -158,10 +158,10 @@ files = ["client/dev/WireWorldShot.java", "client/wires/WireHandClient.java", "c
 files = ["client/wires/WireLines.java", "client/wires/WirePen.java", "client/wires/WireInk.java", "client/wires/WireBuffers.java", "client/dev/WireLinesCost.java", "client/wires/WireCurve.java", "client/wires/WireCargo.java", "client/wires/ChemicalIcon.java", "client/dev/WireLinesShot.java"]
 [wiresMeShot]
 # With AE2 and real clicks: the link, a node from the ME storage and a crafted one, a wire that keeps a chest stocked.
-files = ["wires/me/**", "client/wires/WiresScreen.java", "client/wires/WireLook.java", "dev/MeWorkshop.java"]
+files = ["wires/me/**", "client/wires/WiresScreen.java", "client/wires/WireSettingsScreen.java", "client/wires/WireUpgradeMenu.java", "client/wires/WireLook.java", "client/dev/WiresMeShot.java", "dev/MeWorkshop.java"]
 [wiresShot]
 # The whole way too: nodes, chart, engine. WireGraph for the places of boxes.
-files = ["client/dev/WiresShot.java", "client/dev/WiresLive.java", "client/wires/WirePath.java", "client/wires/Wire[!HLPW]*.java", "client/wires/WireLa*.java", "client/wires/WireLook.java", "client/wires/WireLevels.java", "client/wires/ChemicalIcon.java", "client/wires/WireHighlight.java", "client/wires/node/**", "wires/WireGraph.java", "wires/WireNetwork.java", "wires/WireHub.java", "wires/WireManage.java", "wires/WireSnapshot.java", "client/dev/WiresGuest.java"]
+files = ["client/dev/WiresShot.java", "client/dev/WiresLive.java", "client/wires/WirePath.java", "client/wires/Wire[!HLPW]*.java", "client/wires/WireLa*.java", "client/wires/WireLook.java", "client/wires/WireLevels.java", "client/wires/AmountText.java", "client/wires/ChemicalIcon.java", "client/wires/WireHighlight.java", "client/wires/node/**", "wires/WireGraph.java", "wires/WireNetwork.java", "wires/WireHub.java", "wires/WireManage.java", "wires/WireSnapshot.java", "client/dev/WiresGuest.java"]
 [wiresShot.lines]
 "client/FoxsTweaksKeys.java" = "WIRE_FRAMES"
 [variantCrafterCheck]
@@ -352,7 +352,7 @@ files = []
 files = ["wires/node/**", "dev/WireNodesCheck.java"]
 
 [wiresCheck]
-files = ["wires/engine/**", "wires/carry/**", "wires/*.java", "dev/WiresCheck.java", "mixin/WaystoneWireToolMixin.java", "dev/WireNetsCheck.java", "dev/WireHandCheck.java", "dev/WireLevelsCheck.java", "dev/WireSignalsCheck.java", "dev/ScriptedPlayer.java", "mixin/SignalGetterWireMixin.java", "mixin/RedStoneWireBlock*.java"]
+files = ["wires/engine/**", "wires/carry/**", "wires/*.java", "dev/WiresCheck.java", "mixin/WaystoneWireToolMixin.java", "dev/WireNetsCheck.java", "dev/WireHandCheck.java", "dev/WireLevelsCheck.java", "dev/WireSignalsCheck.java", "dev/WireSettingsCheck.java", "dev/ScriptedPlayer.java", "mixin/SignalGetterWireMixin.java", "mixin/RedStoneWireBlock*.java"]
 
 [wireSoulsCheck]
 files = ["wires/engine/WireSouls.java", "wires/engine/MeSouls.java", "dev/WireSoulsCheck.java"]

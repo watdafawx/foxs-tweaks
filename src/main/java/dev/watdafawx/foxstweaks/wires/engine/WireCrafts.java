@@ -16,11 +16,12 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.saveddata.SavedData;
 
 /**
- * What wires with "craft when out" have ordered from AE2: at most one job per wire and thing. Kept apart from the {@link Route}s, which are
+ * What wires that stock their target have ordered from AE2: at most one job per wire and thing. Kept apart from the {@link Route}s, which are
  * made anew on every change of a chart, and saved, so that neither that nor a restart orders anything twice. The items themselves are never
  * here: AE2 puts them into its storage, and the wire takes them from there like any others.
  */
@@ -149,7 +150,7 @@ final class WireCrafts extends SavedData {
             var net = store.net(e.getKey().net);
             var wire = net == null ? null : net.graph.wires().get(e.getKey().wire);
 
-            if (wire != null && wire.crafts() && wire.filter().contains(e.getKey().type))
+            if (wire != null && stocks(wire, e.getKey().type))
                 return false;
 
             if (e.getValue().craft != null)
@@ -158,6 +159,10 @@ final class WireCrafts extends SavedData {
             return true;
         }))
             setDirty();
+    }
+
+    private static boolean stocks(Wire wire, String type) {
+        return wire.filters().slots().stream().anyMatch(s -> s.stream().anyMatch(e -> wire.stock(e) > 0 && ResourceLocation.tryParse(e.id()) instanceof ResourceLocation id && id.toString().equals(type)));
     }
 
     /** What is still being worked out would keep a thread of AE2 waiting. */

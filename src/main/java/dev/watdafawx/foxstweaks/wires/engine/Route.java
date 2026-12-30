@@ -10,6 +10,7 @@ import java.util.UUID;
 
 import org.jetbrains.annotations.Nullable;
 
+import dev.watdafawx.foxstweaks.ServerConfig;
 import dev.watdafawx.foxstweaks.wires.Kind;
 import dev.watdafawx.foxstweaks.wires.NodeRef;
 import dev.watdafawx.foxstweaks.wires.Split;
@@ -20,7 +21,6 @@ import dev.watdafawx.foxstweaks.wires.carry.Carrier;
 import dev.watdafawx.foxstweaks.wires.carry.Store;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 
 /**
@@ -43,8 +43,12 @@ final class Route {
     private final List<Endpoint> sources, targets;
     private final UUID net;
     private final WireEngine.Trace trace;
-    /** What it keeps a stock of by id, for "craft when out". Tags only move: crafting every member of one is never what is meant. */
+    /** What it keeps a stock of by id. That is crafted; tags and mods only move: crafting every member of one is never what is meant. */
     private final Map<Object, String> stocks = new LinkedHashMap<>();
+    /** Whether what is there has to be counted, for Keep or Stock. Most wires have neither, and are asked for every slot every tick. */
+    private final boolean counts;
+    /** More power than one call can move: it takes several. */
+    private final boolean huge;
     /** Where the turns are, for round robin and what an even share leaves over. */
     private int cursor;
 
@@ -57,8 +61,9 @@ final class Route {
     private final Map<Object, List<Object>> refused = new HashMap<>();
     private MinecraftServer server;
     private Endpoint turn;
-    private int limit, moved, start;
-    private boolean unloaded, found, available, gave;
+    private long limit, moved;
+    private int start, calls;
+    private boolean unloaded, found, available, gave, enough;
 
     Route(UUID net, Wire wire, Tier tier, List<NodeRef> from, List<NodeRef> to, WireEngine.Trace trace) {
         this.trace = trace;
@@ -72,10 +77,11 @@ final class Route {
         endpoints(from, wire.fromSide()).stream().filter(e -> sources.stream().noneMatch(e::sameBlock)).forEach(sources::add);
         targets = endpoints(to, wire.toSide());
 
-        if (wire.crafts())
-            for (var entry : wire.filter())
-                if (carrier.byId(ResourceLocation.tryParse(entry)) instanceof Object type)
-                    stocks.put(type, entry);
+        for (var type : filter.stocked())
+            stocks.put(type, carrier.id(type));
+
+        counts = filter.keeps || filter.stocks;
+        huge = wire.kind() == Kind.ENERGY && wire.pace().batch(tier, wire.kind()) > Integer.MAX_VALUE;
     }
 
     private List<Endpoint> endpoints(List<NodeRef> nodes, Optional<Direction> side) {
@@ -83,14 +89,14 @@ final class Route {
     }
 
     int interval() {
-        return tier.ticks(wire.kind());
+        return wire.pace().delay(tier, wire.kind());
     }
 
     Status move(MinecraftServer server) {
         this.server = server;
-        limit = tier.amount(wire.kind());
-        moved = 0;
-        unloaded = found = available = false;
+        limit = wire.pace().batch(tier, wire.kind());
+        moved = calls = 0;
+        unloaded = found = available = enough = false;
         turn = null;
         open.clear();
         loaded.clear();
@@ -108,21 +114,20 @@ final class Route {
             }
         }
 
-        if (wire.keep() > 0 || wire.crafts())
-            for (var source : open)
-                count(source, totals, true);
+        if (counts)
+            total();
 
         missing = null;
 
         // How much is there already is only known with all of it in sight.
-        if (wire.crafts() && !stock())
+        if (filter.stocks && !stock())
             return Status.UNLOADED;
 
         for (var source : open)
             if (!from(source))
                 break;
 
-        var crafting = wire.crafts() ? craft() : null;
+        var crafting = filter.stocks ? craft() : null;
 
         if (moved > 0)
             return Status.MOVING;
@@ -133,7 +138,15 @@ final class Route {
         if (crafting != null)
             return crafting;
 
-        return available ? Status.FULL : Status.NOTHING_TO_MOVE;
+        return available ? Status.FULL : enough && stocks.isEmpty() ? Status.STOCKED : Status.NOTHING_TO_MOVE;
+    }
+
+    /** Counts what the sources have. */
+    private void total() {
+        totals.clear();
+
+        for (var source : open)
+            count(source, totals, true);
     }
 
     /** Sided views may show the same slots or different ones: of each type, what the fullest view shows. */
@@ -147,7 +160,13 @@ final class Route {
             for (int i = 0, slots = out ? slots(source, store) : store.slots(); i < slots; i++) {
                 var what = store.at(i);
 
-                if (what == null || !filter.allows(carrier.type(what)))
+                if (what == null)
+                    continue;
+
+                var rule = filter.rule(carrier.type(what));
+
+                // The rest is not asked for.
+                if (!rule.allowed() || rule.stock() == 0 && (!out || rule.keep() == 0))
                     continue;
 
                 view.merge(carrier.type(what), store.amount(i), Long::sum);
@@ -165,7 +184,7 @@ final class Route {
         most.forEach((type, amount) -> totals.merge(type, amount, Long::sum));
     }
 
-    // ---- craft when out
+    // ---- stock in target
 
     /** Counts what the targets have. False when one of them is not loaded. */
     private boolean stock() {
@@ -203,15 +222,16 @@ final class Route {
 
         for (var entry : stocks.entrySet()) {
             var type = entry.getKey();
-            var lacks = wire.craft() - stocked.getOrDefault(type, 0L);
+            var rule = filter.rule(type);
+            var lacks = rule.stock() - stocked.getOrDefault(type, 0L);
             full &= lacks <= 0;
 
-            if (source == null)
+            if (source == null || !wire.kind().craftable())
                 continue;
 
             // Not only what was listed: what was crafted a moment ago is not in the list yet.
             var there = Math.max(totals.getOrDefault(type, 0L), source.me.stored(type));
-            var order = lacks <= 0 || !fits(source, carrier.of(type), (int) Math.min(lacks, Integer.MAX_VALUE)) ? 0 : lacks + wire.keep() - there;
+            var order = lacks <= 0 || !fits(source, carrier.of(type), (int) Math.min(lacks, Integer.MAX_VALUE)) ? 0 : Math.min(Wire.MAX_ORDER, lacks + rule.keep() - there);
             var answer = crafts.want(source.me, new WireCrafts.Key(net, wire.id(), entry.getValue()), wire, type, order, server.getTickCount());
 
             // What a player has to see to goes before what is under way.
@@ -239,7 +259,9 @@ final class Route {
             gave = false;
 
             // Asking for their number is not free either, and only what was taken can have changed it.
-            for (int i = 0, slots = slots(source, store), had = moved; i < slots; i++) {
+            var had = moved;
+
+            for (int i = 0, slots = slots(source, store); i < slots; i++) {
                 if (had != moved) {
                     had = moved;
                     slots = slots(source, store);
@@ -249,7 +271,7 @@ final class Route {
                 }
 
                 // One slot of a drawer holds thousands but gives a stack at a time. Power and tanks set their own limit per call.
-                for (var before = -1; before != moved;) {
+                for (var before = -1L; before != moved;) {
                     before = moved;
                     var what = store.at(i);
 
@@ -259,7 +281,10 @@ final class Route {
                     if (!targets() || !offer(source, store, i, what))
                         return false;
 
-                    if (wire.kind() != Kind.ITEM)
+                    if (wire.kind() == Kind.ITEM)
+                        continue;
+
+                    if (!huge || !again())
                         break;
                 }
             }
@@ -271,6 +296,15 @@ final class Route {
         }
 
         return true;
+    }
+
+    /** Whether a call for power may be followed by another. */
+    private boolean again() {
+        // It may show no more than an int of what it has, so what is left is only known by asking again.
+        if (filter.keeps)
+            total();
+
+        return ++calls < ServerConfig.WIRES_POWER_CALLS;
     }
 
     /** Looks at the targets once there is something for them. False when none is loaded. */
@@ -299,17 +333,14 @@ final class Route {
             return true;
         }
 
-        var surplus = wire.keep() > 0 ? totals.getOrDefault(type, 0L) - wire.keep() : Long.MAX_VALUE;
-
-        if (wire.crafts())
-            surplus = Math.min(surplus, wire.craft() - stocked.getOrDefault(type, 0L));
+        var surplus = counts ? surplus(type) : Long.MAX_VALUE;
 
         if (surplus <= 0)
             return true;
 
         // The one in the slot changes while it is taken from.
         var what = carrier.copy(there);
-        var amount = store.take(slot, what, (int) Math.min(surplus, limit - moved), true);
+        var amount = store.take(slot, what, (int) Math.min(Integer.MAX_VALUE, Math.min(surplus, limit - moved)), true);
 
         if (amount <= 0)
             return true;
@@ -362,12 +393,8 @@ final class Route {
 
             amount -= taken;
 
-            if (wire.keep() > 0 || wire.crafts())
-                totals.merge(type, -(long) taken, Long::sum);
-
-            // With what is still on its way: it was meant for that target.
-            if (wire.crafts())
-                stocked.merge(type, (long) taken, Long::sum);
+            if (counts)
+                took(type, taken);
 
             if (wire.split() != Split.PRIORITY && sent > 0)
                 cursor = (loaded.indexOf(dest) + 1) % loaded.size();
@@ -389,6 +416,27 @@ final class Route {
             refused.computeIfAbsent(type, t -> new ArrayList<>()).add(what);
 
         return true;
+    }
+
+    /** How much of that may still go. */
+    private long surplus(Object type) {
+        var rule = filter.rule(type);
+        var surplus = rule.keep() > 0 ? totals.getOrDefault(type, 0L) - rule.keep() : Long.MAX_VALUE;
+
+        if (rule.stock() == 0)
+            return surplus;
+
+        var lacks = rule.stock() - stocked.getOrDefault(type, 0L);
+        enough |= lacks <= 0;
+        return Math.min(surplus, lacks);
+    }
+
+    private void took(Object type, long amount) {
+        totals.merge(type, -amount, Long::sum);
+
+        // With what is still on its way: it was meant for that target.
+        if (filter.rule(type).stock() > 0)
+            stocked.merge(type, amount, Long::sum);
     }
 
     private void left(Object type) {

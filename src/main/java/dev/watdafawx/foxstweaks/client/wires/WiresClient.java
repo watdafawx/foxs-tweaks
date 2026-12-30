@@ -33,14 +33,18 @@ public final class WiresClient {
         WireNetwork.onNetworks = value -> {
             networks = value;
 
-            if (Minecraft.getInstance().screen instanceof WiresScreen screen)
+            if (chart() instanceof WiresScreen screen)
                 screen.networksChanged();
         };
         WireNetwork.onNotice = WiresClient::notice;
         WireHandClient.init(modBus);
         WireNetwork.onBoxes = (network, boxes) -> {
-            if (Minecraft.getInstance().screen instanceof WiresScreen screen)
+            if (chart() instanceof WiresScreen screen)
                 screen.boxes(network, boxes);
+        };
+        WireNetwork.onStored = levels -> {
+            if (chart() instanceof WiresScreen screen)
+                screen.stored(levels);
         };
         NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> networks = new Networks(List.of(), Optional.empty()));
         NeoForge.EVENT_BUS.addListener(WiresClient::tooltip);
@@ -51,10 +55,19 @@ public final class WiresClient {
         });
     }
 
+    /** The open chart, also below the window with a wire's settings. */
+    static @Nullable WiresScreen chart() {
+        return switch (Minecraft.getInstance().screen) {
+            case WiresScreen chart -> chart;
+            case WireSettingsScreen settings -> settings.devChart();
+            case null, default -> null;
+        };
+    }
+
     private static void receive(WireSnapshot snapshot) {
         var mc = Minecraft.getInstance();
 
-        if (mc.screen instanceof WiresScreen screen)
+        if (chart() instanceof WiresScreen screen)
             screen.update(snapshot);
         else if (snapshot.open())
             mc.setScreen(new WiresScreen(snapshot));
@@ -63,7 +76,7 @@ public final class WiresClient {
     private static void notice(Component text) {
         var mc = Minecraft.getInstance();
 
-        if (mc.screen instanceof WiresScreen screen)
+        if (chart() instanceof WiresScreen screen)
             screen.notice(text);
         else if (mc.player != null)
             mc.player.displayClientMessage(text, true);

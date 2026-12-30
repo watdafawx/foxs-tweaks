@@ -69,7 +69,7 @@ final class WireCargo {
         if (shown == null || shown.until < Util.getMillis()) {
             var type = WireLook.entryType(kind, entry);
             var picture = type == null ? null : known.computeIfAbsent(type, t -> kind == Kind.CHEMICAL ? ChemicalIcon.picture(t) : t instanceof Fluid fluid ? fluid(fluid) : item((Item) t));
-            shown = new Shown(picture, entry.startsWith("#") ? (Util.getMillis() / 1000 + 1) * 1000 - 1 : Long.MAX_VALUE);
+            shown = new Shown(picture, entry.startsWith("#") || entry.startsWith("@") ? (Util.getMillis() / 1000 + 1) * 1000 - 1 : Long.MAX_VALUE);
             all.put(entry, shown);
         }
 

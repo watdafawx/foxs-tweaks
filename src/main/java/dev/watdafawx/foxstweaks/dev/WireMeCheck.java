@@ -22,7 +22,9 @@ import dev.watdafawx.foxstweaks.wires.Status;
 import dev.watdafawx.foxstweaks.wires.Tier;
 import dev.watdafawx.foxstweaks.wires.Upgrade;
 import dev.watdafawx.foxstweaks.wires.Wire;
+import dev.watdafawx.foxstweaks.wires.WireAmounts;
 import dev.watdafawx.foxstweaks.wires.WireEdit;
+import dev.watdafawx.foxstweaks.wires.WireFilter;
 import dev.watdafawx.foxstweaks.wires.WireManage.Op;
 import dev.watdafawx.foxstweaks.wires.WireHand;
 import dev.watdafawx.foxstweaks.wires.WireNet;
@@ -990,7 +992,7 @@ public final class WireMeCheck {
     }
 
     private Wire with(Wire w, List<String> filter, boolean deny, long craft) {
-        return new Wire(w.id(), w.from(), w.to(), w.kind(), filter, deny, w.keep(), w.priority(), w.split(), w.enabled(), w.fromSide(), w.toSide(), w.upgrade(), craft, w.boost());
+        return w.withFilter(WireFilter.of(filter), deny).withCraft(craft);
     }
 
     /** All bricks and what they are made of, wherever. */
@@ -1088,9 +1090,28 @@ public final class WireMeCheck {
             check("not for a chest without room", me.busy() == 0, me.busy());
             chest(14).clearContent();
             set(w -> with(w, List.of("minecraft:brick"), false, Long.MAX_VALUE));
-            check("no senseless amounts", net.graph.wires().get(wire).craft() <= Wire.MAX_CRAFT, net.graph.wires().get(wire).craft());
+            check("no senseless amounts", net.graph.wires().get(wire).craft() <= WireAmounts.MOST, net.graph.wires().get(wire).craft());
             set(w -> with(w, List.of("minecraft:brick"), false, -5));
             check("nor negative ones", net.graph.wires().get(wire).craft() == 0, net.graph.wires().get(wire).craft());
+        });
+
+        // ---- amounts of the entries
+        act(() -> {
+            me.hold(Items.BRICK, 0);
+            me.hold(Items.CLAY_BALL, 50);
+            me.hold(Items.OAK_PLANKS, 10);
+            set(w -> w.withCraft(40).withFilter(new WireFilter(List.of(List.of(new WireFilter.Entry("#minecraft:planks", WireFilter.Entry.UNSET, 3)),
+                    List.of(new WireFilter.Entry("minecraft:brick", 2, 6)))), false));
+        });
+        await("an entry's own amounts are what is ordered: its stock, and what it keeps in the storage", 200, () -> me.awaited(Items.BRICK) == 8 && me.pushed(Items.CLAY_BALL) == 8,
+                () -> me.awaited(Items.BRICK) + " " + status());
+        act(() -> me.work(Items.CLAY_BALL, Items.BRICK));
+        await("and what arrives", 200, () -> chest(14).countItem(Items.BRICK) == 6 && me.count(Items.BRICK) == 2 && status() == Status.STOCKED, () -> chest(14).countItem(Items.BRICK) + " " + status());
+        act(() -> check("a tag's goes for what it covers", chest(14).countItem(Items.OAK_PLANKS) == 3 && me.count(Items.OAK_PLANKS) == 7 && me.busy() == 0, chest(14).countItem(Items.OAK_PLANKS)));
+        act(() -> {
+            set(w -> with(w, List.of("minecraft:brick"), false, 0));
+            chest(14).clearContent();
+            me.hold(Items.OAK_PLANKS, 0);
         });
     }
 
@@ -1217,8 +1238,8 @@ public final class WireMeCheck {
         pause(40);
         act(() -> {
             check("no second bucket", me.count(Items.ICE) == 4 && me.count(Fluids.WATER) == 0 && me.busy() == 0, me.count(Items.ICE));
-            var energy = new Wire(1, 1, 2, Kind.ENERGY, List.of("minecraft:brick"), false, 0, 0, dev.watdafawx.foxstweaks.wires.Split.PRIORITY, true, Optional.empty(), Optional.empty(),
-                    Optional.empty(), 10, 1);
+            var energy = new Wire(1, 1, 2, Kind.ENERGY, List.of("minecraft:brick"), false, 0, 0, dev.watdafawx.foxstweaks.wires.Split.PRIORITY, true, Optional.empty(), Optional.empty())
+                    .withCraft(10);
             check("power is never crafted", !energy.crafts() || !energy.kind().craftable(), energy);
         });
     }

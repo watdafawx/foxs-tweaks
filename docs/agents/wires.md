@@ -27,6 +27,11 @@ installed mod's icons.
 - Chemicals need Mekanism, Source needs Ars Nouveau. Their types are only in classes `Carrier` creates once the mod is there, `client/wires/ChemicalIcon`
   and `engine/MeKeys` (which also asks for Applied Mekanistics / Ars Energistique). `Kind#usable` is what the player may see and choose.
 - Wires of an absent kind stay in the save with filter and upgrade; no edit, chart or engine touches them (`runWireNodesCheck`).
+- **Filters** (`WireFilter`): up to six slots, each a list of up to 64 entries: ids, `#tags`, `@mods`. One whitelist or blacklist for the wire. The slots only
+  keep order. In the engine (`engine/Filter`) a thing goes by the entry that names it itself, wherever that is, else by the first tag or mod that
+  covers it. A wire with one slot and no own amounts is saved as before 1.188.0 (`filter`), else as `filters`; both load.
+- **Keep and Stock** (`WireAmounts`; in a wire `keep` and `craft`): "Keep in source" and "Stock in target", 0 = off, up to 10T. An entry may have its own,
+  -1 = the wire's; of a tag or a mod they are for *each* thing in it. Stock needs a whitelist with entries (`Wire#canStock`); without, it is saved and does nothing.
 - Source has one type, so no filter list, and leaves an ME storage without one. Everything else needs an allow list there.
 - Sides: a block may show its contents on a side that gives nothing (Mekanism's input sides). `Route#from` goes on to the next side until
   one *gives*; do not stop at the first that shows something.
@@ -34,6 +39,10 @@ installed mod's icons.
 ## Speed levels (`Tier`, `Upgrade`, `WireManage`)
 - Basic, iron, gold, diamond, netherite; numbers in `ServerConfig.WIRE_TIERS` (`wiresBasic` ... `wiresNetherite`), Logistics Networks' defaults.
   Power moves every tick at every level, as in Logistics Networks, whose guide says that energy ignores the delay.
+- Netherite power is 137,438,953,408 FE an operation, 64 calls of an int each (`ServerConfig.WIRES_POWER_CALLS`): `Route#from` calls again until nothing moves. The old
+  default 2147483647 in a config file is read as the new one (`Tier#amount`), other numbers stay.
+- **Batch and Delay** (`WirePace`): a wire can be set slower than its level. 0 = what the level does, so wires from before stay as they were and one at full pace gets
+  faster with the network. Another upgrade resets both. The server and the engine limit them to the level; a longer delay is not made up for by more at once.
 - A wire has one level, a network one that all its wires get at least: the higher counts (`WireNet#tier`). Across a link it is the network
   the wire belongs to, never the other one.
 - `Upgrade` is the level plus the item paid for it, so exactly that comes back: ours, or Logistics Networks' (by id, `Tier#of`), or nothing
@@ -82,7 +91,9 @@ the same sort to whichever end has more. The server lets such a block be out of 
 `WireWheel.GROUP_REACH` away; rights and claims are asked per block as before. Power in ME storage needs Applied Flux (`engine/MeFlux`).
 
 **Reverse** (`WireEdit.Op.REVERSE`, `WireGraph#reverse`) swaps the ends of the wires it names, all or none: the Wire Tool's link menu and the
-chart's wire panel, one wire or every wire between the same two boxes. Sides swap with the ends; a craft stock is switched off, or it would fill the other box.
+window of a wire, one wire or every wire between the same two boxes. Sides swap with the ends. **Keep and Stock swap too**, of the wire and of each entry, "like the wire"
+included: every number stays with its block. `WireAmounts#reversed` alone decides that. Twice is exactly the same wire again, so both have the same range and only a
+single order to AE2 is limited (`Wire.MAX_ORDER`). Where Stock can mean nothing (blacklist, no filter, power, Source) the numbers stay where they are.
 **Nothing stays switched on**, with one exception that shows a banner. Players found "held" states confusing; do not bring them back.
 
 | Move | Does |
@@ -218,7 +229,8 @@ second time, and a wire with nothing to do waits longer each time. `WireLevelsCh
 - An order is saved once its job runs (by AE2's crafting id). Unstarted ones end at logout. Busy CPUs: waits up to 5 minutes. A left click on
   the block or Undo cancels the order, not the job. An order remembers the links it was for (`Then`); whichever node comes last makes them.
 - `WireManage#pay` takes from the ME storage first, then the inventory: only the storage can give less than it showed.
-- **Craft when out** (`Wire#craft`, 0 = off): `Route#craft` counts all targets (all must be loaded), and `offer` moves no more than the stock.
+- **Stock in target**: `Route#craft` counts all targets (all must be loaded), and `offer` moves no more than the stock. What an entry names by id is crafted, with
+  that entry's own amounts; tags and mods are only filled up, as nobody means to craft every member. One order is a million at most.
   `WireCrafts` has one job per network, wire and id, kept outside `Route` because routes are rebuilt with every change of the chart. After
   a failure it waits 200 ticks, doubling to 6000 (missing, cancelled), or 40 to 100 (no pattern, no CPU, busy); a change of the wire resets that.
 - Wire jobs use `CRAFT_LESS`: with ingredients for a part, that part is made.
@@ -255,7 +267,8 @@ from 2000 types, power and fluid. About 2 minutes. Mods in `run-wires-bench/mods
 - `runWireNodesCheck` (headless, `run-wire-nodes/`, no mods, so also that nothing needs FTB Teams, Mekanism, Ars or AE2, and that saved wires of absent kinds survive): placing, claims, locks, taking off.
 - `WireHandCheck` is a part of `runWiresCheck`: clicks through `ServerPlayerGameMode`, pulls and menu choices as packets, forged ones, claims, access, Undo with a
   count of all items, two networks. `WireSignalsCheck` is the last one: redstone strengths, loops, everything that can be taken away, chunks, a restart.
-  It runs at 100 ticks a second and takes about a minute.
+  It runs at 100 ticks a second and takes about a minute. After it `WireSettingsCheck`: what the window of a wire sets, saves of 1.187.0, Reverse twice for every kind,
+  what a changed client could send.
 - `runWireWorldShot` (on rig, `run-wires-world/`, Iris + Sodium; AE2, GuideME, Mekanism, Applied Mekanistics, Ars Nouveau, Arseng, geckolib and Curios for their kinds): a survival player with a real
   mouse: held, moved, scrolled, let go. Five furnaces in one pull, one within a tick, each menu, Undo, Collect far away, a lever and a lamp, the items in
   hand. Leaves frames `clip1-*` (the pull) and `clip2-*` (the menu of a link): `tools/wires/clip.py` makes GIFs of them.
@@ -265,21 +278,27 @@ from 2000 types, power and fluid. About 2 minutes. Mods in `run-wires-bench/mods
   each extra alone, the Lines menu with real clicks, 160 links, night. Then what 40, 160, 500 and 1000 links cost (`WireLinesCost`, `INFO` lines): the settings take
   turns in short pieces, so load on rig hits all alike; compare medians, and only with the "without the tool" row of the same run. `-PwireCost` runs only this
   part, `-PwireLinks=160` only that many, `-PwireProfile` adds where time and garbage come from. `clip3-*` Glow, `clip4-*` a new link.
-- `runWiresShot` (on rig, `run-wires-gui/`): the chart with real clicks, the panel, tabs, resizing, links, frames in the world, 400 wires (`WiresScreen#devCost`, ms a frame). It also starts a
+- `runWiresShot` (on rig, `run-wires-gui/`): the chart with real clicks, the window of a wire, tabs, resizing, links, frames in the world, 400 wires (`WiresScreen#devCost`, ms a frame). It also starts a
   second client (`WiresGuest`, folder `run-wires-gui/guest`) that joins as a real second player, is invited, wires, and is taken off.
 - To work on its look: `tools\live.ps1 -Start -Screen wires -Dir run-wires-gui` ([live-reload.md](live-reload.md)); sample data in `client/dev/WiresLive`.
 
 ## The chart (`client/wires/`)
-Made to stay calm with many wires: the overview shows only which box feeds which, one box up close shows its wires, the side
-panel shows one thing at a time. Keep it that way: no wire labels on the overview, no full list of wires.
+Made to stay calm with many wires: the overview shows only which box feeds which, one box up close shows its wires, a window over the chart
+what one wire does, the side panel one thing at a time. Keep it that way: no wire labels on the overview, no full list of wires.
 
 - `WiresClient` receives snapshots, `WiresScreen` is input and side panel, `WireChart` the overview (drawing, view, hit tests),
-  `WireLayout` where its boxes lie, `WireFocus` one box up close, `WireLook` names and icons, `WireSlots` the filter grid and
-  the inventory picker, `WireNetTabs` the networks along the top, `WireLevels` the row of five speed keys, `WirePath` the curve of one wire.
+  `WireLayout` where its boxes lie, `WireFocus` one box up close, `WireLook` names and icons, `WireNetTabs` the networks along the top, `WireLevels` the network's row of five speed keys, `WirePath` the curve of one wire.
 - A centred window. Its corner is dragged to resize it (`resizeTo`, at least 440 x 240); the size is in `ClientConfig` (`wiresChartWidth`,
   `wiresChartHeight`), and is only cut to the screen when shown, never saved that way.
 - State is `focus` (box up close, -1 = overview), `selected` (boxes), `selectedWire`, and `picking` (the other end of a new wire
-  is being chosen on the overview). Panel: wire, else one box, else several boxes, else the network (`showsNetwork`).
+  is being chosen on the overview). Panel: one box, else several boxes, else the network (`showsNetwork`).
+- **The window of a wire** (`WireSettingsScreen`, with `WireStepper`, `WireUpgradeMenu`, `AmountText`) is a GUI layer over `WiresScreen`, which stays in sight, ticks on and keeps the
+  data. It opens whenever a wire is chosen (a line, a lane, a problem, a new wire). A click beside it or Escape goes back; Escape first drops a typed amount, then closes the open filter.
+  - **One line and one height for every setting**, also in the panel of a filter. What does not fit is a tooltip: the status row has the rate alone while things move, else a word or
+    two (`gui.short.*`, at most 80 pixels) with the whole reason in its tooltip. The right column is exactly an inventory wide. `devMess` checks all of it.
+  - Between the two boxes: a tab per wire, "+ Add". Amounts are stored when their field is left (Enter, a click elsewhere, closing), never while typing.
+  - A click on something in the inventory makes a filter of it, or puts it into the open one and out again. An entry with own amounts has a strip below its icon.
+  - What the ME storage has of the upgrades is asked for while the list is open (`WireNetwork.AskStored`).
 - `WireNetPanel` is that last one: Network, Players, Links. Everything about sharing stays in there, off the chart. Its Network tab ends with the
   stuck wires; the button with "!" and their number in the title row is there whatever the panel shows, and each click goes to the next one.
 - Buttons lie on the chart's bottom left, the legend on its bottom right (`WireChart#legend`: only what this network has). `STRIP` keeps "Fit" off them.
@@ -302,12 +321,12 @@ panel shows one thing at a time. Keep it that way: no wire labels on the overvie
   columns gets a free lane in between, so arranged lines run under no box. Boxes without wires lie in rows below.
 - `WireFocus` has its own zoom: where the chart is narrower than 400 GUI pixels it is drawn smaller, in whole screen pixels.
 - Only `FULL`, `UNLOADED`, `PAUSED` and the failures of crafting (`NO_PATTERN`, `MISSING`, `NO_CPU`, `CANCELLED`) are problems (`WireLook#problem`); beside them only what moves gets a colour on the overview.
-- Levels show in three places: the row of a wire (`WireLevels`), the one in the network's panel, and arrow heads on the lanes up close, one per level.
+- Levels show in three places: the window of a wire, the row in the network's panel, and arrow heads on the lanes up close, one per level.
   The overview stays without them.
 - Zoom has fixed steps so that a font pixel is a whole number of screen pixels. Below that, boxes show only their icon.
 - The ground is dark in the light theme too: the wire colours cannot be told apart on light grey.
 - Items are drawn near their box in depth and the depth buffer is cleared between boxes that overlap; without it a covered item shines through.
-- JEI and EMI do not show here: it is no container screen. The filter takes stacks from the inventory picker, or typed ids and `#tags`.
+- JEI and EMI do not show here: it is no container screen. A filter takes stacks from the inventory in the window, or typed ids, `#tags` and `@mods`.
 - A second wire between the same two boxes is of the next free kind both can hold.
 - `WireNodeEntity` refreshes a node's block only when the block changed: it must not reset the storage network switch.
 - `run-wires-gui/mods`: Iris, Sodium 0.8.13, AE2 + GuideME for the interface row and the AE2 skin, FTB Teams + FTB Library + Architectury for the team switch, and the mods of the other kinds as in `run-wires`; shaders as in AGENTS.md.

@@ -14,6 +14,7 @@ import com.mojang.logging.LogUtils;
 import dev.watdafawx.foxstweaks.ClientConfig;
 import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import dev.watdafawx.foxstweaks.client.wires.WiresClient;
+import dev.watdafawx.foxstweaks.client.wires.WireSettingsScreen;
 import dev.watdafawx.foxstweaks.client.wires.WiresScreen;
 import dev.watdafawx.foxstweaks.dev.WireLevelsCheck;
 import dev.watdafawx.foxstweaks.dev.WiresCheck;
@@ -99,7 +100,7 @@ public final class WiresShot {
             return;
 
         mc.options.pauseOnLostFocus = false;
-        // Recipe and advancement toasts would hide the side panel in the pictures.
+        // Recipe and advancement toasts would hide what is at the right in the pictures.
         mc.getToasts().clear();
 
         if (!requested && mc.getOverlay() == null && (mc.screen instanceof TitleScreen || mc.screen instanceof AccessibilityOnboardingScreen)) {
@@ -197,41 +198,96 @@ public final class WiresShot {
         });
         shot("b2-new-wire", true);
 
-        // ---- its filter: from the inventory and typed
-        step(4, mc -> click(mc, corner(screen(mc).devSlots())));
+        // ---- its window: filters from the inventory and typed
         step(4, mc -> {
-            var picker = screen(mc).devPicker();
-            check("a free filter cell opens the inventory picker", picker != null && picker.isOpen(), String.valueOf(picker));
-            var grid = picker.childWidgets().getFirst();
-            click(mc, new double[] { grid.getX() + 9, grid.getY() + 3 * 18 + 9 });
+            check("the new wire opens its window over the chart", window(mc).devWire() == wireOf(mc, mob, crusherA).id(), String.valueOf(mc.screen));
+            check("no filter is open to begin with", window(mc).devOpen() < 0, "" + window(mc).devOpen());
+            click(mc, window(mc).devInventory(0));
         });
-        shot("b3-inventory-picker", false);
-        step(12, mc -> {
-            screen(mc).devPicker().close();
+        step(2, mc -> {
+            check("a click in the inventory makes a filter and opens it", window(mc).devOpen() == 0, "" + window(mc).devOpen());
             away(mc);
         });
+        shot("b3-filter-from-inventory", true);
         saved("a stack of the inventory goes into the filter", g -> wire(g, mob, crusherA, Kind.ITEM).filter().equals(List.of("minecraft:cobblestone")));
-        step(2, mc -> click(mc, centre(screen(mc).devField("filter"))));
+        step(2, mc -> click(mc, part(mc, "typed")));
         step(2, mc -> type(mc, "#c:ingots"));
         step(12, mc -> key(mc, GLFW.GLFW_KEY_ENTER));
         step(2, mc -> type(mc, "no_such_thing"));
         step(12, mc -> key(mc, GLFW.GLFW_KEY_ENTER));
         saved("a typed tag goes into the filter, a typo does not",
                 g -> wire(g, mob, crusherA, Kind.ITEM).filter().equals(List.of("minecraft:cobblestone", "#c:ingots")));
-        step(2, mc -> check("a typo is marked", screen(mc).devField("filter").isInvalid(), "not marked"));
+        step(2, mc -> check("a typo is marked", ((io.github.watdafawx.foxui.KitEditBox) window(mc).dev("typed")).isInvalid(), "not marked"));
         shot("b4-filter-typo", true);
+
+        // ---- amounts of one entry
+        step(3, mc -> click(mc, window(mc).devEntry(1)));
+        step(2, mc -> click(mc, part(mc, "own_keep")));
+        step(2, mc -> type(mc, "1.5k"));
+        step(12, mc -> click(mc, part(mc, "own_stock")));
+        step(2, mc -> type(mc, "256"));
+        step(12, mc -> key(mc, GLFW.GLFW_KEY_ENTER));
+        saved("each entry has amounts of its own", g -> wire(g, mob, crusherA, Kind.ITEM).filters().slots().getFirst().get(1)
+                .equals(new dev.watdafawx.foxstweaks.wires.WireFilter.Entry("#c:ingots", 1500, 256)));
+        step(3, mc -> away(mc));
+        shot("b5-own-amounts", true);
+        step(3, mc -> at(mc, window(mc).devFilter(0)));
+        shot("b6-filter-tooltip", false);
         step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
         step(2, mc -> {
-            check("Escape in a field only leaves the field", mc.screen instanceof WiresScreen && screen(mc).devWire() >= 0, String.valueOf(mc.screen));
-            click(mc, centre(screen(mc).devField("keep")));
+            check("Escape closes the open filter first", mc.screen instanceof WireSettingsScreen && window(mc).devOpen() < 0, String.valueOf(mc.screen));
+            click(mc, window(mc).devInventory(9));
+        });
+        step(2, mc -> {
+            check("the next stack makes the next filter", window(mc).devOpen() == 1, "" + window(mc).devOpen());
+            click(mc, window(mc).devInventory(9));
+        });
+        saved("and a second click takes it out again", g -> wire(g, mob, crusherA, Kind.ITEM).filters().slots().size() == 1);
+        step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
+
+        // ---- keep and stock
+        step(2, mc -> click(mc, part(mc, "keep")));
+        step(2, mc -> type(mc, "2x5"));
+        step(5, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
+        step(2, mc -> {
+            check("Escape in an amount drops what was typed", mc.screen instanceof WireSettingsScreen && wireOf(mc, mob, crusherA).keep() == 0, "" + wireOf(mc, mob, crusherA));
+            click(mc, part(mc, "keep"));
         });
         step(2, mc -> type(mc, "2x56"));
-        step(12, mc -> click(mc, centre(starting(mc, "\u2190"))));
+        step(12, mc -> click(mc, part(mc, "stock")));
         saved("leaving the keep field saves it, digits only", g -> wire(g, mob, crusherA, Kind.ITEM).keep() == 256);
-        step(2, mc -> {
-            check("the wire panel leads back to its box", screen(mc).devFocus() == mob && screen(mc).devWire() < 0, screen(mc).devFocus() + ", " + screen(mc).devWire());
-            key(mc, GLFW.GLFW_KEY_ESCAPE);
+        step(2, mc -> type(mc, "10k"));
+        step(12, mc -> key(mc, GLFW.GLFW_KEY_ENTER));
+        saved("the stock is written short", g -> wire(g, mob, crusherA, Kind.ITEM).craft() == 10_000);
+
+        // ---- batch and delay
+        step(1, mc -> at(mc, part(mc, "delay")));
+        step(12, mc -> scroll(mc, 1));
+        saved("the wheel over the delay makes it longer", g -> wire(g, mob, crusherA, Kind.ITEM).pace().delay() == Tier.BASIC.ticks(Kind.ITEM) + 1);
+        step(12, mc -> scroll(mc, -1));
+        saved("back at the shortest it is not set at all", g -> wire(g, mob, crusherA, Kind.ITEM).pace().delay() == 0);
+        step(20, mc -> at(mc, part(mc, "batch")));
+        shot("b7-batch-tooltip", false);
+        step(20, mc -> at(mc, part(mc, "keep")));
+        shot("b8-keep-tooltip", false);
+
+        // ---- the other way round
+        step(12, mc -> click(mc, part(mc, "reverse")));
+        saved("Reverse swaps keep and stock, for each entry too", g -> {
+            var back = wire(g, crusherA, mob, Kind.ITEM);
+            return back != null && back.keep() == 10_000 && back.craft() == 256 && back.filters().slots().getFirst().get(1).keep() == 256
+                    && back.filters().slots().getFirst().get(1).stock() == 1500 && back.filters().slots().getFirst().getFirst().keep() < 0;
         });
+        step(3, mc -> away(mc));
+        shot("b9-reversed", true);
+        step(12, mc -> click(mc, part(mc, "reverse")));
+        saved("twice is as before", g -> wire(g, mob, crusherA, Kind.ITEM) != null && wire(g, mob, crusherA, Kind.ITEM).keep() == 256 && wire(g, mob, crusherA, Kind.ITEM).craft() == 10_000);
+        step(3, mc -> click(mc, new double[] { 3, 3 }));
+        step(2, mc -> {
+            check("a click beside the window goes back to the chart", mc.screen instanceof WiresScreen && screen(mc).devFocus() < 0 && screen(mc).devWire() < 0, String.valueOf(mc.screen));
+            click(mc, screen(mc).devBox(mob, false));
+        });
+        step(2, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
         step(2, mc -> check("Escape goes from a box to the overview", mc.screen instanceof WiresScreen && screen(mc).devFocus() < 0, String.valueOf(mc.screen)));
 
         // ---- one box up close
@@ -253,7 +309,14 @@ public final class WiresShot {
             away(mc);
         });
         shot("c2-full-wire", true);
-        step(4, mc -> click(mc, centre(screen(mc).devFromSide())));
+        step(3, mc -> click(mc, part(mc, "tab1")));
+        step(2, mc -> {
+            check("a tab shows the other wire between the two", window(mc).devWire() == wire(screen(mc).devData().graph(), store, furnaces, Kind.ENERGY).id(), "" + window(mc).devWire());
+            away(mc);
+        });
+        shot("c2b-power-wire", true);
+        step(3, mc -> click(mc, part(mc, "tab0")));
+        step(4, mc -> click(mc, part(mc, "from_side")));
         shot("c3-side-list", false);
         step(4, mc -> {
             var list = FoxKit.POPOVERS.open(mc.screen);
@@ -261,14 +324,18 @@ public final class WiresShot {
             click(mc, centre(list.childWidgets().get(1)));
         });
         step(10, mc -> away(mc));
-        saved("a side is saved", g -> wire(g, store, furnaces, Kind.ITEM).fromSide().equals(java.util.Optional.of(Direction.DOWN)));
-        step(12, mc -> click(mc, plus(centre(widget(mc, "foxstweaks.wires.gui.enabled")), -6, 0)));
+        saved("a side is saved", g -> wire(g, store, furnaces, Kind.ITEM).fromSide().equals(java.util.Optional.of(Direction.UP)));
+        step(12, mc -> click(mc, part(mc, "enabled")));
         saved("a wire is switched off", g -> !wire(g, store, furnaces, Kind.ITEM).enabled());
         step(4, mc -> away(mc));
         shot("c4-switched-off", true);
-        step(25, mc -> click(mc, plus(centre(widget(mc, "foxstweaks.wires.gui.enabled")), -6, 0)));
+        step(25, mc -> click(mc, part(mc, "enabled")));
         saved("and on again", g -> wire(g, store, furnaces, Kind.ITEM).enabled());
-        step(3, mc -> click(mc, screen(mc).devNeighbour(wireOf(mc, store, furnaces).id())));
+        step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
+        step(3, mc -> {
+            check("Escape goes from the window to the box", mc.screen instanceof WiresScreen && screen(mc).devFocus() == store && screen(mc).devWire() < 0, String.valueOf(mc.screen));
+            click(mc, screen(mc).devNeighbour(wireOf(mc, store, furnaces).id()));
+        });
         step(2, mc -> {
             check("clicking a neighbour goes to that box", screen(mc).devFocus() == furnaces && screen(mc).devWire() < 0, "" + screen(mc).devFocus());
             click(mc, screen(mc).devEmpty());
@@ -279,6 +346,7 @@ public final class WiresShot {
         });
         step(2, mc -> {
             check("clicking a line opens its wire up close", screen(mc).devFocus() == store && screen(mc).devWire() == wireOf(mc, store, furnaces).id(), screen(mc).devFocus() + ", " + screen(mc).devWire());
+            key(mc, GLFW.GLFW_KEY_ESCAPE);
             click(mc, centre(widget(mc, "foxstweaks.wires.gui.back")));
         });
         step(2, mc -> {
@@ -295,11 +363,13 @@ public final class WiresShot {
 
         step(2, mc -> {
             seen = new double[] { screen(mc).devWire() };
+            key(mc, GLFW.GLFW_KEY_ESCAPE);
             click(mc, centre(screen(mc).devAlarm()));
         });
         step(2, mc -> check("the warning above goes on to the next problem", screen(mc).devWire() >= 0 && screen(mc).devWire() != (int) seen[0], "" + screen(mc).devWire()));
 
         // ---- wiring from up close
+        step(2, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
         step(2, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
         step(2, mc -> click(mc, screen(mc).devBox(crop, false)));
         step(2, mc -> click(mc, screen(mc).devAdd(false)));
@@ -319,7 +389,12 @@ public final class WiresShot {
             check("and shows it up close", screen(mc).devFocus() == crop && screen(mc).devWire() == wireOf(mc, mob, crop).id(), "" + screen(mc).devFocus());
             key(mc, GLFW.GLFW_KEY_DELETE);
         });
+        step(2, mc -> {
+            check("Delete asks first", wireOf(mc, mob, crop) != null && window(mc).dev("delete").getMessage().getString().equals(text("wire.sure")), "did not");
+            key(mc, GLFW.GLFW_KEY_DELETE);
+        });
         step(3, mc -> {
+            check("without another wire there the window closes", mc.screen instanceof WiresScreen, String.valueOf(mc.screen));
             at(mc, screen(mc).devHub());
             press(mc, 0, true);
         });
@@ -328,8 +403,13 @@ public final class WiresShot {
         step(12, mc -> press(mc, 0, false));
         saved("Delete removed the wire; a box dragged onto its neighbour adds the next kind",
                 g -> wire(g, mob, crop, Kind.ITEM) == null && wire(g, crop, store, Kind.FLUID) != null);
+        step(2, mc -> key(mc, GLFW.GLFW_KEY_DELETE));
         step(12, mc -> key(mc, GLFW.GLFW_KEY_DELETE));
         saved("Delete takes it away again", g -> wire(g, crop, store, Kind.FLUID) == null && wire(g, crop, store, Kind.ITEM) != null);
+        step(3, mc -> {
+            check("and shows the other wire there", window(mc).devWire() == wireOf(mc, crop, store).id(), "" + window(mc).devWire());
+            key(mc, GLFW.GLFW_KEY_ESCAPE);
+        });
         step(3, mc -> {
             WiresScreen.devShift = true;
             click(mc, screen(mc).devNeighbour(wireOf(mc, crop, store).id()));
@@ -513,6 +593,11 @@ public final class WiresShot {
                 });
                 step(2, mc -> away(mc));
                 shot("g-scale" + scale + "-" + look + "-3-wire", true);
+                step(2, mc -> click(mc, window(mc).devFilter(0)));
+                step(2, mc -> away(mc));
+                shot("g-scale" + scale + "-" + look + "-4-filter", true);
+                step(2, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
+                step(2, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
                 step(2, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
             }
 
@@ -555,8 +640,11 @@ public final class WiresShot {
         }));
         step(3, mc -> {
             check("the chart says so", screen(mc).devData().status().get(wireOf(mc, mob, store).id()) == Status.MOVING, statuses(mc));
-            click(mc, screen(mc).devBox(mob, false));
+            away(mc);
         });
+        shot("h2a-window-moving", true);
+        step(2, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
+        step(2, mc -> click(mc, screen(mc).devBox(mob, false)));
         step(3, mc -> away(mc));
         shot("h2-moving", true);
         step(3, mc -> click(mc, centre(widget(mc, "foxstweaks.wires.gui.show"))));
@@ -597,70 +685,74 @@ public final class WiresShot {
         step(3, mc -> click(mc, screen(mc).devLine(wireBy(mc, chemicalWire).from(), wireBy(mc, chemicalWire).to())));
         step(2, mc -> {
             check("a click opens the chemical wire", screen(mc).devWire() == chemicalWire, "" + screen(mc).devWire());
-            click(mc, centre(screen(mc).devField("filter")));
+            click(mc, window(mc).devFilter(0));
         });
+        step(2, mc -> click(mc, part(mc, "typed")));
         step(2, mc -> type(mc, "mekanism:hydrogen"));
         step(12, mc -> key(mc, GLFW.GLFW_KEY_ENTER));
         saved("a chemical goes into the filter", g -> g.wires().get(chemicalWire).filter().equals(List.of("mekanism:hydrogen")));
-        step(3, mc -> {
-            key(mc, GLFW.GLFW_KEY_ESCAPE);
-            click(mc, centre(screen(mc).devKind()));
-        });
+        step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
+        step(3, mc -> click(mc, part(mc, "carries")));
         step(3, mc -> away(mc));
         shot("t2-kind-list", false);
-        step(3, mc -> FoxKit.POPOVERS.open(mc.screen).close());
+        step(3, mc -> click(mc, centre(child(FoxKit.POPOVERS.open(mc.screen), text("kind.fluid")))));
         step(3, mc -> {
-            screen(mc).devAskKind(Kind.FLUID);
-        });
-        step(3, mc -> {
-            check("another kind asks first", FoxKit.POPOVERS.open(mc.screen) != null, "no popover");
+            check("another kind asks first", child(FoxKit.POPOVERS.open(mc.screen), text("change")) != null, "no question");
             away(mc);
         });
         shot("t1b-ask-kind", false);
-        step(3, mc -> FoxKit.POPOVERS.open(mc.screen).close());
-        step(3, mc -> {
-            check("asking changes nothing", screen(mc).devWire() == chemicalWire && !screen(mc).devData().graph().wires().get(chemicalWire).filter().isEmpty(), "wiped");
-            screen(mc).devAskReverse();
-        });
-        step(3, mc -> {
-            check("Reverse asks which wires", FoxKit.POPOVERS.open(mc.screen) != null, "no popover");
-            away(mc);
-        });
-        shot("t1c-ask-reverse", false);
-        step(3, mc -> FoxKit.POPOVERS.open(mc.screen).close());
+        step(3, mc -> click(mc, centre(child(FoxKit.POPOVERS.open(mc.screen), text("cancel")))));
+        step(3, mc -> check("asking changes nothing", screen(mc).devWire() == chemicalWire && !screen(mc).devData().graph().wires().get(chemicalWire).filter().isEmpty(), "wiped"));
+        // One of redstone, which has no speed and no filters.
+        step(3, mc -> click(mc, part(mc, "add")));
+        step(3, mc -> click(mc, centre(child(FoxKit.POPOVERS.open(mc.screen), text("kind.redstone")))));
+        step(60, mc -> away(mc));
+        shot("t1d-redstone-wire", true);
+        step(2, mc -> click(mc, part(mc, "delete")));
+        step(3, mc -> click(mc, part(mc, "delete")));
         // A second wire of the kind for another side, and away with it again.
-        step(3, mc -> click(mc, centre(screen(mc).devAnother())));
+        step(3, mc -> click(mc, part(mc, "add")));
+        shot("t1c-add-list", false);
+        step(3, mc -> click(mc, centre(child(FoxKit.POPOVERS.open(mc.screen), text("kind.chemical")))));
         step(12, mc -> {
             var wire = screen(mc).devData().graph().wires().get(screen(mc).devWire());
-            check("+ makes a second wire for another side", wire != null && wire.id() != chemicalWire && wire.kind() == Kind.CHEMICAL && wire.toSide().isPresent(), "" + wire);
+            check("+ Add makes a second wire for another side", wire != null && wire.id() != chemicalWire && wire.kind() == Kind.CHEMICAL && wire.toSide().isPresent(), "" + wire);
             away(mc);
         });
         shot("t2b-second-wire", true);
-        step(3, mc -> screen(mc).devDelete());
-        step(6, mc -> screen(mc).devShow(Kind.CHEMICAL));
+        step(2, mc -> click(mc, part(mc, "delete")));
+        step(3, mc -> click(mc, part(mc, "delete")));
+        step(6, mc -> check("deleting it shows the first again", window(mc).devWire() == chemicalWire, "" + window(mc).devWire()));
 
         // ---- an upgrade for one wire
+        step(3, mc -> click(mc, part(mc, "upgrade")));
+        until("the list of upgrades opens", 40, mc -> window(mc).devUpgrades() != null && window(mc).devUpgrades().isOpen());
         step(2, mc -> {
-            check("the five levels are a row", screen(mc).devLevels().size() == 5 && screen(mc).devLevels().get(0).isSelected(), "" + screen(mc).devLevels());
-            at(mc, centre(level(mc, Tier.GOLD)));
+            check("the five levels, two of them within reach", window(mc).devUpgrades().childWidgets().size() == 5 && upgrade(mc, Tier.GOLD).active && !upgrade(mc, Tier.IRON).active, "");
+            at(mc, centre(upgrade(mc, Tier.GOLD)));
         });
         step(15, mc -> {
         });
-        shot("t3-level-list", false);
-        step(12, mc -> click(mc, centre(level(mc, Tier.GOLD))));
+        shot("t3-upgrade-list", false);
+        step(12, mc -> click(mc, centre(upgrade(mc, Tier.GOLD))));
         step(3, mc -> away(mc));
         upgrades("a gold upgrade goes onto the wire", Tier.GOLD, 0, net -> net.graph.wires().get(chemicalWire).tier() == Tier.GOLD);
-        step(1, mc -> check("and its key is lit", screen(mc).devLevels().get(Tier.GOLD.ordinal()).isSelected() && !screen(mc).devLevels().get(0).isSelected(), "not lit"));
         shot("t4-gold-wire", true);
-        step(12, mc -> click(mc, centre(level(mc, Tier.IRON))));
-        upgrades("one the player lacks changes nothing", Tier.GOLD, 0, net -> net.graph.wires().get(chemicalWire).tier() == Tier.GOLD);
-        step(3, mc -> away(mc));
-        shot("t5-none-left", true);
-        step(12, mc -> click(mc, centre(level(mc, Tier.BASIC))));
+        step(3, mc -> click(mc, part(mc, "upgrade")));
+        step(12, mc -> click(mc, centre(upgrade(mc, Tier.IRON))));
+        upgrades("one the player lacks cannot be chosen", Tier.GOLD, 0, net -> net.graph.wires().get(chemicalWire).tier() == Tier.GOLD);
+        step(12, mc -> click(mc, centre(upgrade(mc, Tier.BASIC))));
         upgrades("taken off, it comes back", Tier.GOLD, 1, net -> net.graph.wires().get(chemicalWire).tier() == Tier.BASIC);
-        step(12, mc -> click(mc, centre(level(mc, Tier.GOLD))));
+        step(3, mc -> click(mc, part(mc, "upgrade")));
+        step(12, mc -> click(mc, centre(upgrade(mc, Tier.GOLD))));
+
+        step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
+        step(3, mc -> screen(mc).devShow(Kind.SOURCE));
+        step(3, mc -> away(mc));
+        shot("t5-source-wire", true);
 
         // ---- one for the network
+        step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
         step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
         step(3, mc -> away(mc));
         shot("t6-network-basic", true);
@@ -686,6 +778,7 @@ public final class WiresShot {
                     && WireLevelsCheck.jarHolds(level, base.offset(0, 0, 2)) + WireLevelsCheck.jarHolds(level, base.offset(3, 0, 2)) == 10_000,
                     WireLevelsCheck.tankHolds(level, base.offset(3, 0, 0)) + ", " + WireLevelsCheck.jarHolds(level, base.offset(3, 0, 2)));
         }));
+        step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
         step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
         step(12, mc -> click(mc, centre(level(mc, Tier.BASIC))));
         upgrades("the network's comes back too", Tier.DIAMOND, 1, net -> net.tier() == Tier.BASIC);
@@ -730,6 +823,12 @@ public final class WiresShot {
         });
     }
 
+    /** An entry of the open list of upgrades. */
+    static AbstractWidget upgrade(Minecraft mc, Tier tier) {
+        return window(mc).devUpgrades().childWidgets().get(tier.ordinal());
+    }
+
+    /** The network's. */
     static AbstractWidget level(Minecraft mc, Tier tier) {
         return screen(mc).devLevels().get(tier.ordinal());
     }
@@ -909,6 +1008,7 @@ public final class WiresShot {
         step(2, mc -> click(mc, screen(mc).devLane(wireOf(mc, own, linked).id())));
         step(2, mc -> away(mc));
         shot("n13-paused-wire", true);
+        step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
         step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
         step(2, mc -> check("and it needs attention", screen(mc).devTroubles() == 1, statuses(mc)));
         shot("n14-paused-overview", true);
@@ -1095,6 +1195,7 @@ public final class WiresShot {
         step(2, mc -> click(mc, screen(mc).devLane(wireOf(mc, store, furnaces).id())));
         step(2, mc -> away(mc));
         shot("w5-smallest-wire", true);
+        step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
         step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
         step(3, mc -> {
             ClientConfig.WIRES_CHART_WIDTH.set(ClientConfig.WIRES_CHART_WIDTH.getDefault());
@@ -1289,7 +1390,7 @@ public final class WiresShot {
         WiresCheck.rates(true);
 
         if (slow)
-            dev.watdafawx.foxstweaks.ServerConfig.WIRE_TIERS.get(Tier.BASIC).amounts().get(Kind.ITEM).set(1);
+            dev.watdafawx.foxstweaks.ServerConfig.WIRE_TIERS.get(Tier.BASIC).amounts().get(Kind.ITEM).set(1L);
     }
 
     private static void seed(WireGraph graph, ServerPlayer player) {
@@ -1326,7 +1427,7 @@ public final class WiresShot {
 
         graph.addWire(mob, store, Kind.ITEM);
         graph.addWire(crop, store, Kind.ITEM);
-        change(graph, graph.addWire(store, furnaces, Kind.ITEM), List.of("minecraft:raw_iron", "minecraft:coal", "#c:ores"), 64, 3);
+        change(graph, graph.addWire(store, furnaces, Kind.ITEM), List.of("minecraft:raw_iron", "minecraft:coal", "#c:ores", "minecraft:raw_gold", "minecraft:raw_copper", "minecraft:charcoal", "@ae2"), 64, 3);
         graph.addWire(store, furnaces, Kind.ENERGY);
         change(graph, graph.addWire(store, crusherA, Kind.ITEM), List.of("minecraft:cobblestone"), 0, 0);
         change(graph, graph.addWire(store, crusherB, Kind.ITEM), List.of("minecraft:cobblestone"), 0, 0);
@@ -1474,8 +1575,23 @@ public final class WiresShot {
 
     // ---- what is on screen
 
+    /** The chart, also with a wire's window over it. */
     static WiresScreen screen(Minecraft mc) {
-        return (WiresScreen) mc.screen;
+        return mc.screen instanceof WireSettingsScreen window ? window.devChart() : (WiresScreen) mc.screen;
+    }
+
+    static WireSettingsScreen window(Minecraft mc) {
+        return (WireSettingsScreen) mc.screen;
+    }
+
+    /** The middle of what sets that in the window. */
+    static double[] part(Minecraft mc, String name) {
+        var widget = window(mc).dev(name);
+
+        if (widget == null)
+            throw new IllegalStateException("no " + name + " in the window");
+
+        return centre(widget);
     }
 
     private static List<AbstractWidget> widgets(Minecraft mc) {
@@ -1498,6 +1614,12 @@ public final class WiresShot {
 
     /** What of the chart overlaps, is cut off or lies out of its window. */
     static List<String> wrong(Minecraft mc) {
+        if (mc.screen instanceof WireSettingsScreen window) {
+            List<String> wrong = new ArrayList<>(window.devMess());
+            window.devAll().values().stream().map(w -> w.getMessage().getString()).filter(s -> s.startsWith("foxstweaks.")).forEach(s -> wrong.add("no text for " + s));
+            return wrong;
+        }
+
         record Area(String name, int x, int y, int w, int h) {
         }
 

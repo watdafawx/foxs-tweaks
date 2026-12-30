@@ -83,8 +83,10 @@ public enum Tier {
                 Component.translatable("foxstweaks.wires.unit." + kind.name().toLowerCase(Locale.ROOT)), ticks);
     }
 
-    /** The most one operation moves. */
-    public int amount(Kind kind) {
-        return ServerConfig.WIRE_TIERS.get(this).amounts().get(kind).get();
+    /** The most one operation moves. Of power that can be more than one call of it can, all else is an int. */
+    public long amount(Kind kind) {
+        long amount = ServerConfig.WIRE_TIERS.get(this).amounts().get(kind).get();
+        // It was the default when that was the end of it, so it is in the config of everyone who never changed it.
+        return this == NETHERITE && kind == Kind.ENERGY && amount == Integer.MAX_VALUE ? ServerConfig.WIRES_MOST_POWER : amount;
     }
 }

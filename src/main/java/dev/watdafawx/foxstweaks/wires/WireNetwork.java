@@ -13,6 +13,7 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 import dev.watdafawx.foxstweaks.FoxsTweaks;
+import dev.watdafawx.foxstweaks.wires.me.MeLink;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.nbt.NbtAccounter;
@@ -51,6 +52,8 @@ public final class WireNetwork {
     public static Consumer<WireView.Hand> onHand = hand -> {
     };
 
+    public static Consumer<List<WireWheel.Stock>> onStored = levels -> {
+    };
     public static Consumer<WireWheel.Menu> onMenu = menu -> {
     };
 
@@ -130,6 +133,28 @@ public final class WireNetwork {
         }
     }
 
+    /** Asks what the ME storage the player's Wire Tool is linked to has of the upgrades. */
+    public record AskStored() implements CustomPacketPayload {
+        public static final Type<AskStored> TYPE = named("wires_ask_stored");
+        public static final StreamCodec<ByteBuf, AskStored> CODEC = StreamCodec.unit(new AskStored());
+
+        @Override
+        public Type<AskStored> type() {
+            return TYPE;
+        }
+    }
+
+    /** One of each of {@link Tier#UPGRADES}. */
+    public record Stored(List<WireWheel.Stock> levels) implements CustomPacketPayload {
+        public static final Type<Stored> TYPE = named("wires_stored");
+        public static final StreamCodec<ByteBuf, Stored> CODEC = WireWheel.Stock.CODEC.apply(ByteBufCodecs.list()).map(Stored::new, Stored::levels);
+
+        @Override
+        public Type<Stored> type() {
+            return TYPE;
+        }
+    }
+
     public record Snapshot(WireSnapshot data) implements CustomPacketPayload {
         public static final Type<Snapshot> TYPE = named("wires_snapshot");
         public static final StreamCodec<ByteBuf, Snapshot> CODEC = big(WireSnapshot.CODEC).map(Snapshot::new, Snapshot::data);
@@ -183,11 +208,12 @@ public final class WireNetwork {
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("3").optional();
+        var registrar = event.registrar("4").optional();
         toServer(registrar, Request.TYPE, Request.CODEC, WireNetwork::handle);
         toServer(registrar, Edit.TYPE, Edit.CODEC, WireNetwork::handle);
         toServer(registrar, Manage.TYPE, Manage.CODEC, WireNetwork::handle);
         toServer(registrar, Browse.TYPE, Browse.CODEC, WireNetwork::handle);
+        toServer(registrar, AskStored.TYPE, AskStored.CODEC, WireNetwork::handle);
         toServer(registrar, WireView.Choose.TYPE, WireView.Choose.CODEC, WireHand::handle);
         toServer(registrar, WireWheel.Pull.TYPE, WireWheel.Pull.CODEC, WireHand::handle);
         toServer(registrar, WireWheel.Act.TYPE, WireWheel.Act.CODEC, WireHand::handle);
@@ -198,6 +224,7 @@ public final class WireNetwork {
         registrar.playToClient(Snapshot.TYPE, Snapshot.CODEC, (payload, context) -> context.enqueueWork(() -> onSnapshot.accept(payload.data())));
         registrar.playToClient(Networks.TYPE, Networks.CODEC, (payload, context) -> context.enqueueWork(() -> onNetworks.accept(payload)));
         registrar.playToClient(Boxes.TYPE, Boxes.CODEC, (payload, context) -> context.enqueueWork(() -> onBoxes.accept(payload.network(), payload.boxes())));
+        registrar.playToClient(Stored.TYPE, Stored.CODEC, (payload, context) -> context.enqueueWork(() -> onStored.accept(payload.levels())));
         registrar.playToClient(Notice.TYPE, Notice.CODEC, (payload, context) -> context.enqueueWork(() -> onNotice.accept(payload.text())));
     }
 
@@ -251,6 +278,11 @@ public final class WireNetwork {
 
         if (net != null && WireAccess.canEdit(net, player))
             send(player, new Boxes(net.id, WireSnapshot.boxes(net)));
+    }
+
+    public static void handle(ServerPlayer player, AskStored payload) {
+        var me = MeLink.find(player);
+        send(player, new Stored(Tier.UPGRADES.stream().map(tier -> WireManage.stored(me, tier)).toList()));
     }
 
     private static void answer(ServerPlayer player, int number, @Nullable Component refused) {

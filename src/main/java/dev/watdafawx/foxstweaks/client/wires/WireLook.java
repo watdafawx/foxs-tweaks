@@ -1,6 +1,7 @@
 package dev.watdafawx.foxstweaks.client.wires;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -212,7 +213,13 @@ final class WireLook {
         return wire.kind().craftable() && MeLink.AE2 && from != null && members(graph, from).stream().anyMatch(NodeRef::storageNetwork);
     }
 
-    /** What a wire is doing, for its panel; for a paused one why. */
+    /** The same short enough to stand beside a switch; {@link #now(WireSnapshot, Wire, Status)} has all of it. */
+    static Component shortly(Kind kind, Status status) {
+        var own = still(kind, status);
+        return text("short." + (own != null ? own : lower(status)));
+    }
+
+    /** What a wire is doing, for its settings; for a paused one why. */
     static Component now(WireSnapshot data, Wire wire, Status status) {
         var graph = data.graph();
 
@@ -294,6 +301,11 @@ final class WireLook {
         return String.format(Locale.ROOT, value < 10 && value != Math.rint(value) ? "%.1f" : "%.0f", value) + units[unit];
     }
 
+    /** Behind an amount: " mB". */
+    static String unit(Kind kind) {
+        return text("unit." + lower(kind)).getString();
+    }
+
     // ---- filter entries
 
     /** What a wire carries, in a few words. */
@@ -307,26 +319,45 @@ final class WireLook {
         return wire.deny() ? text("all_but", entries) : entries;
     }
 
-    /** The item, fluid or chemical an entry names, for a tag its members in turn. Null when there is no such thing. */
+    /** All of a mod: the registry is long, and does not change while the game runs. */
+    private static final Map<String, List<Object>> MODS = new HashMap<>();
+
+    /** The items, fluids or chemicals an entry stands for; none when there is no such thing. */
+    static List<Object> members(Kind kind, String entry) {
+        var carrier = Carrier.of(kind);
+
+        if (entry.startsWith("@"))
+            return MODS.computeIfAbsent(kind + entry, k -> {
+                var all = new ArrayList<>();
+                carrier.inMod(entry.substring(1)).forEach(all::add);
+                return List.copyOf(all);
+            });
+
+        if (!entry.startsWith("#"))
+            return carrier.byId(ResourceLocation.tryParse(entry)) instanceof Object type ? List.of(type) : List.of();
+
+        var id = ResourceLocation.tryParse(entry.substring(1));
+        var all = new ArrayList<>();
+
+        if (id != null)
+            carrier.inTag(id).forEach(h -> all.add(h.value()));
+
+        return all;
+    }
+
+    /** What an entry names, for a tag or a mod its members in turn. Null when there is no such thing. */
     static @Nullable Object entryType(Kind kind, String entry) {
-        var tag = entry.startsWith("#");
-        var id = ResourceLocation.tryParse(tag ? entry.substring(1) : entry);
-
-        if (id == null || !tag)
-            return id == null ? null : Carrier.of(kind).byId(id);
-
-        var members = new ArrayList<Object>();
-        Carrier.of(kind).inTag(id).forEach(h -> members.add(h.value()));
-        return members.isEmpty() ? null : members.get((int) (Util.getMillis() / 1000 % members.size()));
+        var all = members(kind, entry);
+        return all.isEmpty() ? null : all.get((int) (Util.getMillis() / 1000 % all.size()));
     }
 
     /** Draws the item, the bucket of a fluid or the look of a chemical. False when there is nothing to draw. */
     static boolean entryIcon(GuiGraphics g, Kind kind, String entry, int x, int y) {
         var type = entryType(kind, entry);
+        return type != null && typeIcon(g, kind, type, x, y);
+    }
 
-        if (type == null)
-            return false;
-
+    static boolean typeIcon(GuiGraphics g, Kind kind, Object type, int x, int y) {
         if (kind == Kind.CHEMICAL) {
             ChemicalIcon.draw(g, type, x, y);
             return true;
@@ -342,13 +373,17 @@ final class WireLook {
     }
 
     static Component entryName(Kind kind, String entry) {
-        var type = entry.startsWith("#") ? null : entryType(kind, entry);
+        var type = entry.startsWith("#") || entry.startsWith("@") ? null : entryType(kind, entry);
         return type == null ? Component.literal(entry) : Carrier.of(kind).name(type);
     }
 
     /** What the player typed as a filter entry, or null when there is no such thing or tag: a typo would block the wire. */
     static @Nullable String parse(Kind kind, String typed) {
         var text = typed.strip().toLowerCase(Locale.ROOT);
+
+        if (text.startsWith("@"))
+            return ResourceLocation.isValidNamespace(text.substring(1)) && !members(kind, text).isEmpty() ? text : null;
+
         var tag = text.startsWith("#");
         var id = ResourceLocation.tryParse(tag ? text.substring(1) : text);
 

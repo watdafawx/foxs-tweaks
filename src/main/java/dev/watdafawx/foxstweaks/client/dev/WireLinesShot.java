@@ -437,7 +437,7 @@ public final class WireLinesShot {
             });
             step(1, mc -> {
                 var says = String.valueOf(WireHandClient.state() == null ? null : WireHandClient.state().getString());
-                check("aimed at, it says what is wrong: " + STATES[at], says.contains(at == 2 ? "! Target is full or refuses it" : "! Missing for crafting: Oak Log"), says);
+                check("aimed at, it says what is wrong: " + STATES[at], says.contains(at == 2 ? "! Target full or refusing" : "! Missing for crafting: Oak Log"), says);
             });
             shot("l4-aimed-" + (at == 2 ? "full" : "missing"));
         }

@@ -222,6 +222,10 @@ public final class WireManage {
 
                     // Stopping it is always allowed, and nothing else with it.
                     edit = WireEdit.update(old.switchedOff());
+                } else {
+                    // The chart does not send more than the level can do. Someone else may have taken it off in the meantime.
+                    var now = edit.wire().get();
+                    edit = WireEdit.update(now.withPace(now.pace().at(old.tier().max(net.tier()), now.kind())));
                 }
             }
             case REVERSE -> {
@@ -338,8 +342,14 @@ public final class WireManage {
         if (player.hasInfiniteMaterials())
             return new WireWheel.Stock(-1, false);
 
+        var stored = stored(me, tier);
+        return new WireWheel.Stock((int) Math.min(Integer.MAX_VALUE, (long) inInventory(player, tier) + stored.count()), stored.craftable());
+    }
+
+    /** The same of the ME storage alone. */
+    static WireWheel.Stock stored(@Nullable MeLink.Found me, Tier tier) {
         var craft = ServerConfig.WIRES_AUTOCRAFT.get() && me != null && me.store() != null && items(tier).stream().anyMatch(me.store()::craftable);
-        return new WireWheel.Stock((int) Math.min(Integer.MAX_VALUE, inInventory(player, tier) + inStorage(me, tier)), craft);
+        return new WireWheel.Stock((int) Math.min(Integer.MAX_VALUE, inStorage(me, tier)), craft);
     }
 
     /** Has the ME network of the player's Wire Tool craft what is missing. Returns what to tell them. */
