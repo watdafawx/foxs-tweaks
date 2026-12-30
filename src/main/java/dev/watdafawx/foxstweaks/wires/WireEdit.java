@@ -9,6 +9,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
+import net.minecraft.core.Direction;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.util.Mth;
 
@@ -88,6 +89,11 @@ public record WireEdit(Op op, int a, int b, List<Integer> boxes, String text, Op
         return of(Op.CONNECT, from, to, List.of(), kind.name());
     }
 
+    /** A wire with its sides from the start, beside one that uses others. */
+    public static WireEdit connect(int from, int to, Kind kind, Optional<Direction> fromSide, Optional<Direction> toSide) {
+        return new WireEdit(Op.CONNECT, from, to, List.of(), kind.name(), Optional.of(Wire.create(0, from, to, kind).withSides(fromSide, toSide)), Optional.empty(), newSeed());
+    }
+
     public static WireEdit update(Wire wire) {
         return new WireEdit(Op.UPDATE, wire.id(), 0, List.of(), "", Optional.of(wire), Optional.empty(), 0);
     }
@@ -155,7 +161,7 @@ public record WireEdit(Op op, int a, int b, List<Integer> boxes, String text, Op
             case CONNECT -> {
                 for (var kind : Kind.usable()) {
                     if (kind.name().equals(text))
-                        graph.addWire(a, b, kind);
+                        graph.addWire(a, b, kind, wire.flatMap(Wire::fromSide), wire.flatMap(Wire::toSide));
                 }
             }
             case UPDATE -> wire.filter(w -> w.kind().available()).map(WireEdit::sane).ifPresent(graph::updateWire);

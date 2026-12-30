@@ -479,6 +479,8 @@ public final class WireMeCheck {
 
     private void fromInventoryAndStorage() {
         act(() -> {
+            // The world is kept between runs, and what an earlier one dropped would be counted.
+            level.getEntitiesOfClass(ItemEntity.class, new AABB(base).inflate(40)).forEach(e -> e.discard());
             equip(anna, true, 1);
             var said = right(0);
             check("a node from the inventory first", said.isEmpty(), said);

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.184.0
+
+- Wires chart: "+" beside "Carries" adds another wire of the same kind between the same two, for other sides and with its own filter, such as ore into the
+  top of a furnace and coal into its side.
+
 ## 1.183.0
 
 - Wires: soul wires, with Industrial Foregoing Souls. Link a Soul Laser Base to a machine or crop and it is sped up as by 1 to 6 Soul Surges, at the

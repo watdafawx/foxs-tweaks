@@ -89,6 +89,11 @@ public final class WiresCheck {
                 enabled, Optional.empty(), Optional.empty()));
     }
 
+    private void sided(int from, int to, String item, Direction side) {
+        var wire = graph.addWire(from, to, Kind.ITEM, Optional.empty(), Optional.of(side));
+        graph.updateWire(new Wire(wire.id(), from, to, Kind.ITEM, List.of(item), false, 0, 0, Split.PRIORITY, true, Optional.empty(), Optional.of(side)));
+    }
+
     private void check(String name, boolean ok) {
         report.add((ok ? "PASS " : "FAIL ") + name);
     }
@@ -121,7 +126,7 @@ public final class WiresCheck {
             int step = ticks / 30;
             if (nets == null) {
                 if (step > 0) verify(step - 1);
-                if (step < 19) setup(step);
+                if (step < 20) setup(step);
                 else {
                     store.delete(net);
                     nets = new WireNetsCheck(level, report);
@@ -212,6 +217,15 @@ public final class WiresCheck {
                         false, 0, 0, Split.PRIORITY, true, Optional.empty(), Optional.empty()));
             }
             case 18 -> graph.addWire(place(4, Blocks.REDSTONE_BLOCK), place(5, Blocks.IRON_BLOCK), Kind.ENERGY);
+            case 19 -> {
+                // Two item wires between the same two, each with its own filter and side of the furnace.
+                chest(0).setItem(1, new ItemStack(Items.RAW_IRON, 4));
+                chest(0).setItem(2, new ItemStack(Items.COAL, 4));
+                int furnace = place(4, Blocks.FURNACE);
+                sided(a, furnace, "minecraft:raw_iron", Direction.UP);
+                sided(a, furnace, "minecraft:coal", Direction.NORTH);
+                check("no third on the same sides", graph.addWire(a, furnace, Kind.ITEM, Optional.empty(), Optional.of(Direction.UP)) == null);
+            }
         }
     }
 
@@ -244,6 +258,8 @@ public final class WiresCheck {
             case 16 -> check("ME fluid insert", level.getBlockState(pos(4)).is(Blocks.CAULDRON));
             case 17 -> check("ME fluid extract by tag", level.getBlockState(pos(5)).is(Blocks.WATER_CAULDRON)
                     && level.getBlockState(pos(5)).getValue(LayeredCauldronBlock.LEVEL) == 3);
+            case 19 -> check("a filter for each side", chest(4).getItem(0).is(Items.RAW_IRON) && chest(4).getItem(1).is(Items.COAL)
+                    && logs(4) == 0 && x == 12);
             case 18 -> check("energy every tick", battery.getEnergyStored() == 0 && receiver.getEnergyStored() == 500000);
             case 15 -> check("ME extract", y == 12 && Network.count(level, base.south(4)) == 0);
         }

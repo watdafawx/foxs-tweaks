@@ -80,6 +80,10 @@ public record Wire(int id, int from, int to, Kind kind, List<String> filter, boo
         return new Wire(id, to, from, kind, filter, deny, keep, priority, split, enabled, toSide, fromSide, upgrade, 0, boost);
     }
 
+    public Wire withSides(Optional<Direction> source, Optional<Direction> target) {
+        return new Wire(id, from, to, kind, filter, deny, keep, priority, split, enabled, source, target, upgrade, craft, boost);
+    }
+
     public Wire withUpgrade(Optional<Upgrade> value) {
         return new Wire(id, from, to, kind, filter, deny, keep, priority, split, enabled, fromSide, toSide, value, craft, boost);
     }

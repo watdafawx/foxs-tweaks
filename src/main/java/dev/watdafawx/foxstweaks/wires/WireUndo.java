@@ -204,11 +204,11 @@ final class WireUndo {
             if (from == null || to == null)
                 return WireHand.text("undo.end_gone");
 
-            if (WireLinks.find(net.graph, from.id(), to.id(), wire.kind()) != null)
+            if (net.graph.find(from.id(), to.id(), wire.kind(), wire.fromSide(), wire.toSide()) != null)
                 return null;
 
-            var refused = WireManage.edit(player, net, WireEdit.connect(from.id(), to.id(), wire.kind()));
-            var again = WireLinks.find(net.graph, from.id(), to.id(), wire.kind());
+            var refused = WireManage.edit(player, net, WireEdit.connect(from.id(), to.id(), wire.kind(), wire.fromSide(), wire.toSide()));
+            var again = net.graph.find(from.id(), to.id(), wire.kind(), wire.fromSide(), wire.toSide());
 
             if (again == null)
                 return refused != null ? refused : WireHand.text("full");

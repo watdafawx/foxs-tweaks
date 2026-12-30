@@ -628,6 +628,16 @@ public final class WiresShot {
         });
         shot("t1c-ask-reverse", false);
         step(3, mc -> FoxKit.POPOVERS.open(mc.screen).close());
+        // A second wire of the kind for another side, and away with it again.
+        step(3, mc -> click(mc, centre(screen(mc).devAnother())));
+        step(12, mc -> {
+            var wire = screen(mc).devData().graph().wires().get(screen(mc).devWire());
+            check("+ makes a second wire for another side", wire != null && wire.id() != chemicalWire && wire.kind() == Kind.CHEMICAL && wire.toSide().isPresent(), "" + wire);
+            away(mc);
+        });
+        shot("t2b-second-wire", true);
+        step(3, mc -> screen(mc).devDelete());
+        step(6, mc -> screen(mc).devShow(Kind.CHEMICAL));
 
         // ---- an upgrade for one wire
         step(2, mc -> {

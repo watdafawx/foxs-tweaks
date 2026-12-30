@@ -133,7 +133,7 @@ public final class WiresScreen extends Screen implements KitScaled {
     private KitScrollbar troubleBar, memberBar;
     private KitDropdown<Optional<Direction>> fromSide;
     private KitDropdown<Kind> kindChoice;
-    private KitButton reverseKey;
+    private KitButton reverseKey, anotherKey;
     private List<KitButton> levelKeys = List.of();
     private KitSwitch craftSwitch;
     private final WireLevels levels = new WireLevels(this);
@@ -867,7 +867,9 @@ public final class WiresScreen extends Screen implements KitScaled {
         var y = panelY + (fit.tall ? 32 : 22);
         label(y, "carries");
 
-        var kinds = new KitDropdown<>(() -> theme, FoxKit.POPOVERS, w, 16, Kind.usable(), wire.kind(), k -> WireLook.text("kind." + WireLook.lower(k)), kind -> {
+        // What has a filter can be told apart by it, so it may have another wire for other sides.
+        var twin = wire.kind().filterable() ? 18 : 0;
+        var kinds = new KitDropdown<>(() -> theme, FoxKit.POPOVERS, w - twin, 16, Kind.usable(), wire.kind(), k -> WireLook.text("kind." + WireLook.lower(k)), kind -> {
             var from = graph().boxes().get(wire.from());
             var taken = route(from, graph().boxes().get(wire.to()), kind);
 
@@ -883,6 +885,10 @@ public final class WiresScreen extends Screen implements KitScaled {
         });
         kinds.setPosition(x, y);
         kindChoice = side(kinds, "carries");
+
+        if (twin > 0)
+            anotherKey = side(new KitButton(() -> theme, sideX + SIDE_W - 16, y, 16, 16, Component.literal("+"), b -> another(wire)), "another");
+
         levelKeys = List.of();
         y += ROW;
 
@@ -994,9 +1000,9 @@ public final class WiresScreen extends Screen implements KitScaled {
         label(y, "sides");
         // Its names are longer than the label.
         int half = (SIDE_W - 32 - 12) / 2, first = sideX + 32;
-        fromSide = sideChoice(first, y, half, wire.fromSide(), s -> setWire(v -> with(v, v.split(), v.enabled(), s, v.toSide())), "from_side");
+        fromSide = sideChoice(first, y, half, wire.fromSide(), s -> setSides(wire, s, wire.toSide()), "from_side");
         labels.add(new Label(first + half + 3, y + 5, Component.literal("\u2192"), false));
-        sideChoice(first + half + 12, y, half, wire.toSide(), s -> setWire(v -> with(v, v.split(), v.enabled(), v.fromSide(), s)), "to_side");
+        sideChoice(first + half + 12, y, half, wire.toSide(), s -> setSides(wire, wire.fromSide(), s), "to_side");
         switches(wire, fit);
     }
 
@@ -1006,6 +1012,32 @@ public final class WiresScreen extends Screen implements KitScaled {
             dividers.add(y);
 
         return y + fit.gap;
+    }
+
+    /** A second wire of the same kind, with sides no other one uses. Its filter goes first. */
+    private void another(Wire wire) {
+        for (var side : List.of(Direction.UP, Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST, Direction.DOWN)) {
+            var target = Optional.of(side);
+
+            if (graph().find(wire.from(), wire.to(), wire.kind(), wire.fromSide(), target) != null)
+                continue;
+
+            edit(WireEdit.connect(wire.from(), wire.to(), wire.kind(), wire.fromSide(), target));
+
+            if (graph().find(wire.from(), wire.to(), wire.kind(), wire.fromSide(), target) instanceof Wire made) {
+                edit(WireEdit.update(with(made, made.kind(), made.filter(), made.deny(), made.keep(), Math.min(999, wire.priority() + 1))));
+                openWire(made);
+                note = WireLook.text("note.another");
+                stale = true;
+            }
+
+            return;
+        }
+    }
+
+    /** An end of a wire by name, with its side when one is chosen. */
+    private String end(int box, Optional<Direction> side) {
+        return name(box).getString() + side.map(s -> ", " + WireLook.text("side." + WireLook.lower(s)).getString().toLowerCase(java.util.Locale.ROOT)).orElse("");
     }
 
     private void changeKind(Kind kind) {
@@ -1040,6 +1072,17 @@ public final class WiresScreen extends Screen implements KitScaled {
     }
 
     /** The bottom row, which every kind has in the same place. */
+    private void setSides(Wire wire, Optional<Direction> source, Optional<Direction> target) {
+        var there = graph().find(wire.from(), wire.to(), wire.kind(), source, target);
+
+        if (there != null && there.id() != wire.id())
+            note = WireLook.text("note.sides_taken");
+        else
+            setWire(v -> with(v, v.split(), v.enabled(), source, target));
+
+        stale = true;
+    }
+
     private void switches(Wire wire, Fit fit) {
         var y = panelBottom - 16;
 
@@ -1415,8 +1458,8 @@ public final class WiresScreen extends Screen implements KitScaled {
             var color = status == Status.MOVING ? theme.accentGreen : status == Status.FULL ? theme.accentGold : WireLook.problem(status) ? theme.error : theme.muted;
 
             if (tallHead) {
-                g.drawString(font, chart.cut(name(wire.from()).getString(), SIDE_W - 20), sideX + 20, panelY, theme.text, false);
-                g.drawString(font, chart.cut("\u2192 " + name(wire.to()).getString(), SIDE_W - 20), sideX + 20, panelY + 10, theme.text, false);
+                g.drawString(font, chart.cut(end(wire.from(), wire.fromSide()), SIDE_W - 20), sideX + 20, panelY, theme.text, false);
+                g.drawString(font, chart.cut("\u2192 " + end(wire.to(), wire.toSide()), SIDE_W - 20), sideX + 20, panelY + 10, theme.text, false);
                 g.drawString(font, chart.cut(now.getString(), SIDE_W), sideX, panelY + 21, color, false);
             } else {
                 g.drawString(font, chart.cut(between(wire), SIDE_W - 20), sideX + 20, panelY, theme.text, false);
@@ -1425,7 +1468,7 @@ public final class WiresScreen extends Screen implements KitScaled {
 
             // In full, for where the panel is too narrow for it.
             if (mouseX >= sideX + 20 && mouseX < sideX + SIDE_W && mouseY >= panelY && mouseY < panelY + (tallHead ? 30 : 20) && FoxKit.POPOVERS.open(this) == null)
-                setTooltipForNextRenderPass(font.split(Component.literal(between(wire) + "\n").append(now), 220));
+                setTooltipForNextRenderPass(font.split(Component.literal(end(wire.from(), wire.fromSide()) + " \u2192 " + end(wire.to(), wire.toSide()) + "\n").append(now), 220));
         } else if (box() != null) {
             var linked = WireLook.linked(graph(), box());
 
@@ -1532,6 +1575,9 @@ public final class WiresScreen extends Screen implements KitScaled {
             text.append(WireLook.briefly(data, wire, status).getString()).append(" \u00b7 ");
 
         text.append(WireLook.what(wire).getString());
+
+        if (wire.toSide().isPresent())
+            text.append(" \u00b7 ").append(WireLook.text("side." + WireLook.lower(wire.toSide().get())).getString());
 
         if (wire.keep() > 0)
             text.append(" \u00b7 ").append(WireLook.text("route.keep", wire.keep()).getString());
@@ -2019,6 +2065,15 @@ public final class WiresScreen extends Screen implements KitScaled {
     /** As picking it from the list does for a wire with something set up. */
     public void devAskKind(Kind kind) {
         confirmKind(kind);
+    }
+
+    /** As the Delete button under the wire's settings. */
+    public void devDelete() {
+        delete();
+    }
+
+    public AbstractWidget devAnother() {
+        return anotherKey;
     }
 
     public AbstractWidget devKind() {

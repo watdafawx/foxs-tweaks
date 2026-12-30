@@ -10,6 +10,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import net.minecraft.core.Direction;
+
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
@@ -188,10 +190,15 @@ public final class WireGraph {
 
     /** Adds a wire, or returns null when a box is missing, both ends are one box, or that route already exists. */
     public Wire addWire(int from, int to, Kind kind) {
-        if (from == to || !boxes.containsKey(from) || !boxes.containsKey(to) || wires.size() >= MAX_WIRES || find(from, to, kind) != null)
+        return addWire(from, to, kind, Optional.empty(), Optional.empty());
+    }
+
+    /** Two boxes may have several wires of one kind as long as no two of them use the same sides. */
+    public Wire addWire(int from, int to, Kind kind, Optional<Direction> fromSide, Optional<Direction> toSide) {
+        if (from == to || !boxes.containsKey(from) || !boxes.containsKey(to) || wires.size() >= MAX_WIRES || find(from, to, kind, fromSide, toSide) != null)
             return null;
 
-        var wire = Wire.create(newId(), from, to, kind);
+        var wire = Wire.create(newId(), from, to, kind).withSides(fromSide, toSide);
         wires.put(wire.id(), wire);
         revision++;
         return wire;
@@ -204,7 +211,7 @@ public final class WireGraph {
         if (old == null)
             return;
 
-        var same = find(old.from(), old.to(), changed.kind());
+        var same = find(old.from(), old.to(), changed.kind(), changed.fromSide(), changed.toSide());
 
         if (same != null && same.id() != old.id())
             return;
@@ -221,7 +228,7 @@ public final class WireGraph {
     /** Whether none of those would become the second wire of its kind the same way. */
     public boolean canReverse(List<Integer> ids) {
         return ids.stream().map(wires::get).filter(Objects::nonNull).allMatch(w -> {
-            var there = find(w.to(), w.from(), w.kind());
+            var there = find(w.to(), w.from(), w.kind(), w.toSide(), w.fromSide());
             return there == null || ids.contains(there.id());
         });
     }
@@ -260,8 +267,10 @@ public final class WireGraph {
         revision++;
     }
 
-    private Wire find(int from, int to, Kind kind) {
-        return wires.values().stream().filter(w -> w.from() == from && w.to() == to && w.kind() == kind).findFirst().orElse(null);
+    /** The one wire of that kind between those two boxes with those sides, or null. */
+    public Wire find(int from, int to, Kind kind, Optional<Direction> fromSide, Optional<Direction> toSide) {
+        return wires.values().stream().filter(w -> w.from() == from && w.to() == to && w.kind() == kind && w.fromSide().equals(fromSide) && w.toSide().equals(toSide))
+                .findFirst().orElse(null);
     }
 
     /**
@@ -295,7 +304,7 @@ public final class WireGraph {
             var from = gone.contains(wire.from()) ? merged.id() : wire.from();
             var to = gone.contains(wire.to()) ? merged.id() : wire.to();
 
-            var same = from == to ? null : find(from, to, wire.kind());
+            var same = from == to ? null : find(from, to, wire.kind(), wire.fromSide(), wire.toSide());
 
             if (from != to && same == null) {
                 wires.put(wire.id(), wire.withEnds(wire.id(), from, to));
