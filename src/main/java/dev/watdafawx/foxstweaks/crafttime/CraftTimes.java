@@ -26,6 +26,7 @@ import dev.watdafawx.foxstweaks.crafttime.Report.Line;
 import dev.watdafawx.foxstweaks.crafttime.Report.Spots;
 import dev.watdafawx.foxstweaks.crafttime.Report.State;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.common.NeoForge;
@@ -51,7 +52,7 @@ public final class CraftTimes {
     }
 
     /** What an open screen was told last: a plan hardly changes. */
-    private static final Map<AEBaseMenu, Report> TOLD = new WeakHashMap<>();
+    private static final Map<AbstractContainerMenu, Report> TOLD = new WeakHashMap<>();
     private static final Map<UUID, Watch> WATCHES = new HashMap<>();
     /** Where a kind of menu keeps its CPU or its network: the addons add their own fields to AE2's menus. */
     private static final Map<Class<?>, Map<Class<?>, List<Field>>> FIELDS = new HashMap<>();
@@ -92,8 +93,9 @@ public final class CraftTimes {
 
     private static void tick(ServerPlayer player) {
         var turn = player.tickCount;
+        var menu = player.containerMenu;
 
-        if (player.containerMenu instanceof AEBaseMenu menu && turn % REPORT == 0 && Config.CRAFTING_TIMES.get() && player.connection.hasChannel(Report.TYPE))
+        if (turn % REPORT == 0 && (menu instanceof AEBaseMenu || EcoStatus.panel(menu) != null) && Config.CRAFTING_TIMES.get() && player.connection.hasChannel(Report.TYPE))
             Guard.run(Guard.Part.REPORT, () -> {
                 var report = report(player, menu);
 
@@ -112,17 +114,17 @@ public final class CraftTimes {
 
     // ---- what is on the player's screen
 
-    private static @Nullable Report report(ServerPlayer player, AEBaseMenu menu) {
+    private static @Nullable Report report(ServerPlayer player, AbstractContainerMenu menu) {
         if (menu instanceof CraftConfirmMenu confirm) {
             var plan = plan(confirm);
             var times = times(menu);
             return plan == null || times == null ? null : times.report(player.server, menu.containerId, plan, find(confirm, AEKey.class));
         }
 
-        if (!(menu instanceof CraftingCPUMenu))
+        if (!(menu instanceof CraftingCPUMenu) && EcoStatus.panel(menu) == null)
             return null;
 
-        var cpu = find(menu, ICraftingCPU.class);
+        var cpu = cpu(menu);
         var times = times(menu);
         var report = cpu == null || times == null ? null : times.report(player.server, menu.containerId, cpu);
         // Nothing going on is news too: the panel goes.
@@ -142,7 +144,19 @@ public final class CraftTimes {
         return made;
     }
 
-    private static @Nullable GridTimes times(AEBaseMenu menu) {
+    private static @Nullable ICraftingCPU cpu(AbstractContainerMenu menu) {
+        if (EcoStatus.panel(menu) instanceof Object panel)
+            return EcoStatus.cpu(panel);
+
+        return menu instanceof CraftingCPUMenu ae ? find(ae, ICraftingCPU.class) : null;
+    }
+
+    private static @Nullable GridTimes times(AbstractContainerMenu any) {
+        if (!(any instanceof AEBaseMenu menu)) {
+            var grid = EcoStatus.panel(any) instanceof Object panel ? EcoStatus.grid(panel) : null;
+            return grid == null ? null : grid.getService(GridTimes.class);
+        }
+
         var grid = menu.getTarget() instanceof IActionHost host && host.getActionableNode() != null ? host.getActionableNode().getGrid() : null;
 
         if (grid == null)
@@ -183,8 +197,9 @@ public final class CraftTimes {
             return;
         }
 
-        if (!Config.CRAFTING_TIMES.get() || !(player.containerMenu instanceof AEBaseMenu menu) || menu.containerId != click.menu() || !menu.stillValid(player)
-                || !(menu instanceof CraftConfirmMenu) && !(menu instanceof CraftingCPUMenu))
+        var menu = player.containerMenu;
+        if (!Config.CRAFTING_TIMES.get() || menu.containerId != click.menu() || !menu.stillValid(player)
+                || !(menu instanceof CraftConfirmMenu) && !(menu instanceof CraftingCPUMenu) && EcoStatus.panel(menu) == null)
             return;
 
         var times = times(menu);
@@ -196,7 +211,7 @@ public final class CraftTimes {
             return;
         }
 
-        var cpu = menu instanceof CraftingCPUMenu ? find(menu, ICraftingCPU.class) : null;
+        var cpu = cpu(menu);
         var watch = new Watch(times, cpu, click, player.server.getTickCount() + SHOWN);
         WATCHES.put(player.getUUID(), watch);
         show(player, watch, true);

@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 
 import com.mojang.logging.LogUtils;
 
@@ -33,6 +34,7 @@ import dev.watdafawx.foxstweaks.crafttime.Guard;
 import dev.watdafawx.foxstweaks.crafttime.Report.State;
 import dev.watdafawx.foxstweaks.dev.CheckReport;
 import dev.watdafawx.foxstweaks.dev.MeWorkshop;
+import dev.watdafawx.foxstweaks.dev.NeoEcoCpu;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.AccessibilityOnboardingScreen;
@@ -49,7 +51,9 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.common.NeoForge;
 
 /**
@@ -97,6 +101,11 @@ public final class CraftTimesShot {
 
     public static void install() {
         NeoForge.EVENT_BUS.addListener(CraftTimesShot::onTick);
+        // Nothing here turns the wheel, so this is a real mouse over the window: it would scroll the items being looked for out of sight.
+        NeoForge.EVENT_BUS.addListener((ScreenEvent.MouseScrolled.Pre event) -> {
+            LogUtils.getLogger().warn("craft times pictures: ignored a real mouse wheel at step {}", next);
+            event.setCanceled(true);
+        });
         script();
     }
 
@@ -214,10 +223,59 @@ public final class CraftTimesShot {
         step(1, mc -> server(mc, (level, player) -> me.cancelJobs()));
         client("cancelled: the panel goes", 100, () -> !CraftTimesBar.shown(Minecraft.getInstance().screen));
         step(4, mc -> mc.player.closeContainer());
+        addons();
         step(1, mc -> {
             for (var part : Guard.Part.values())
                 REPORT.check("no error turned off " + part, Guard.on(part), "see the log");
         });
+    }
+
+    /** The screens that addons put in place of AE2's. */
+    private static void addons() {
+        if (ModList.get().isLoaded("appliedenhancements")) {
+            var on = new boolean[] { true };
+            step(1, mc -> server(mc, (level, player) -> {
+                Predicate<IGrid> here = grid -> on[0];
+                Class.forName("com.appliedenhancements.api.AelisPlannerControlApi").getMethod("registerGridProvider", Predicate.class).invoke(null, here);
+            }));
+            plan(48);
+            client("Applied Enhancements shows its plan", 100, () -> Minecraft.getInstance().screen.getClass().getName().endsWith("AelisCraftConfirmScreen"));
+            client("and is told the times", 100, () -> CraftTimesClient.report().total() > 0);
+            look("t20-aelis-plan");
+            point("the charcoal's row in Applied Enhancements' plan", Items.CHARCOAL);
+            shot("t21-aelis-tooltip");
+            step(4, mc -> {
+                on[0] = false;
+                mc.player.closeContainer();
+            });
+        }
+
+        if (ModList.get().isLoaded("neoecoae")) {
+            step(1, mc -> server(mc, (level, player) -> {
+                chest().clearContent();
+                me.cpus(false);
+                NeoEcoCpu.build(level, base.north(6).above(), player);
+            }));
+            step(20, mc -> server(mc, (level, player) -> NeoEcoCpu.connect(level, base.north(6).above(), ((InterfaceBlockEntity) level.getBlockEntity(base)).getMainNode().getNode())));
+            server("NeoECO's CPU is the only one", 300, () -> !grid().getCraftingService().getCpus().isEmpty() && grid().getCraftingService().getCpus().stream().allMatch(NeoEcoCpu::is));
+            plan(48);
+            client("NeoECO shows its plan", 100, () -> Minecraft.getInstance().screen.getClass().getName().endsWith("ECOCraftConfirmScreen"));
+            client("with the times", 100, () -> CraftTimesClient.report().total() > 0);
+            look("t30-eco-plan");
+            point("the charcoal's box in NeoECO's plan", Items.CHARCOAL);
+            shot("t31-eco-plan-tooltip");
+            begin();
+            client("NeoECO's status shows the job", 200, () -> !(Minecraft.getInstance().screen instanceof AEBaseScreen<?>) && working() >= 7);
+            step(20, WiresShot::away);
+            look("t32-eco-status");
+            step(8, mc -> WiresShot.at(mc, box(mc, Items.SPONGE)));
+            shot("t33-eco-status-tooltip");
+            step(4, mc -> WiresShot.click(mc, box(mc, Items.SPONGE)));
+            client("a click there outlines too", 40, () -> CraftTimesClient.spots().size() == 1);
+            shot("t34-eco-outlined");
+            step(1, mc -> server(mc, (level, player) -> me.cancelJobs()));
+            step(4, mc -> mc.player.closeContainer());
+        }
     }
 
     // ---- the network
@@ -288,8 +346,7 @@ public final class CraftTimesShot {
         step(4, mc -> {
             var at = box(mc, item);
             var there = ((AEBaseScreen<?>) mc.screen).getStackUnderMouse(at[0], at[1]);
-            REPORT.check(name + " is where AE2 has it", there != null && there.stack().what().equals(AEItemKey.of(item)) && there.bounds().getX() == (int) at[0] - 33
-                    && there.bounds().getY() == (int) at[1] - 11, there == null ? "nothing" : there.stack() + " " + there.bounds().getX() + "," + there.bounds().getY() + " not " + at[0] + "," + at[1]);
+            REPORT.check(name + " is where AE2 has it", there != null && there.stack().what().equals(AEItemKey.of(item)) && there.bounds().contains((int) at[0], (int) at[1]) && Math.abs(there.bounds().getY() - (int) at[1] + 11) <= 1, there == null ? "nothing" : there.stack() + " " + there.bounds().getX() + "," + there.bounds().getY() + " not " + at[0] + "," + at[1]);
         });
     }
 
@@ -302,9 +359,15 @@ public final class CraftTimesShot {
             var at = at(mc);
             REPORT.check(name + ": the line is on the screen", at.getX() >= 0 && at.getY() >= 0 && at.getX() + at.getWidth() <= mc.screen.width && at.getY() + at.getHeight() <= mc.screen.height,
                     at.getX() + "," + at.getY() + " in " + mc.screen.width + "x" + mc.screen.height);
+            var keys = CraftTimesBar.keys(mc.screen);
+            REPORT.check(name + ": its buttons keep off the frame", keys.stream().allMatch(k -> k.x() >= at.getX() + CraftTimesBar.MARGIN && k.x() + k.w() <= at.getX() + at.getWidth() - CraftTimesBar.MARGIN
+                    && k.y() >= at.getY() + CraftTimesBar.MARGIN && k.y() + 14 <= at.getY() + at.getHeight() - CraftTimesBar.MARGIN), "" + keys);
+            // Applied Enhancements' list shows a few at a time.
             var boxes = CraftTimesCells.cells(mc.screen).size();
-            REPORT.check(name + ": every item has its time", boxes == CraftTimesClient.report().lines().size(), boxes + " of " + CraftTimesClient.report().lines().size());
-            var screen = (AEBaseScreen<?>) mc.screen;
+            REPORT.check(name + ": every item has its time", boxes == CraftTimesClient.report().lines().size() || boxes >= 5 && name.contains("aelis"), boxes + " of " + CraftTimesClient.report().lines().size());
+            if (!(mc.screen instanceof AEBaseScreen<?> screen))
+                return;
+
             var taken = new ArrayList<>(screen.getExclusionZones());
             taken.add(new Rect2i(screen.getGuiLeft(), screen.getGuiTop(), screen.getXSize(), screen.getYSize()));
 

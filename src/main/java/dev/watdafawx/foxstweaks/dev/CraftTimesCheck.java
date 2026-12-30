@@ -61,12 +61,12 @@ import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
 /**
  * Dev-only headless check of the crafting times ({@code crafttime/}): a real network whose machine works when told to, and what the server
  * tells the open plan and status screens. {@code runCraftTimesCheck} with AE2 alone; {@code runCraftTimesTnpCheck} and
- * {@code runCraftTimesAtmCheck} beside the AE2 addons of those two packs, also with AdvancedAE's CPU, power and chemicals. Writes
+ * {@code runCraftTimesAtmCheck} beside the AE2 addons of those two packs, also with AdvancedAE's and NeoECO's CPUs, power and chemicals. Writes
  * {@code foxstweaks-craft-times-check.txt}.
  */
 public final class CraftTimesCheck {
     private static final int CHUNK = 40;
-    private static final BlockPos BASE = new BlockPos(CHUNK * 16 + 6, 100, CHUNK * 16 + 6), CABLE = BASE.south(), CORE = BASE.west(2);
+    private static final BlockPos BASE = new BlockPos(CHUNK * 16 + 6, 100, CHUNK * 16 + 6), CABLE = BASE.south(), CORE = BASE.west(2), ECO = BASE.north(5);
     private static final AEKey GOLD = AEItemKey.of(Items.GOLD_INGOT), CLOCK = AEItemKey.of(Items.CLOCK), LAVA = AEFluidKey.of(Fluids.LAVA),
             EGG = AEItemKey.of(Items.EGG);
 
@@ -135,6 +135,22 @@ public final class CraftTimesCheck {
                     .anyMatch(c -> c.getClass().getName().startsWith("net.pedroksl")) && grid().getCraftingService().getCpus().stream()
                     .noneMatch(c -> c.getClass().getName().startsWith("appeng")), () -> "" + grid().getCraftingService().getCpus());
             job("AdvancedAE's CPU", false);
+        }
+
+        if (ModList.get().isLoaded("neoecoae")) {
+            s.then(1, p -> {
+                me.cancelJobs();
+                me.cpus(false);
+                me.hold(Items.GOLD_INGOT, 0);
+                for (var pos : BlockPos.betweenClosed(CORE.offset(-1, -1, -1), CORE.offset(1, 1, 1)))
+                    level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
+
+                NeoEcoCpu.build(level, ECO, p);
+            });
+            s.then(20, p -> NeoEcoCpu.connect(level, ECO, ((InterfaceBlockEntity) level.getBlockEntity(me.face)).getMainNode().getNode()));
+            s.until("NeoECO's computation system is the only CPU", 400, () -> !grid().getCraftingService().getCpus().isEmpty()
+                    && grid().getCraftingService().getCpus().stream().allMatch(NeoEcoCpu::is), () -> "" + grid().getCraftingService().getCpus());
+            job("NeoECO's CPU", false);
         }
 
         off();

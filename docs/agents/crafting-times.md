@@ -24,8 +24,11 @@ fatal even in a config that says `"required": false`. Packs with dozens of AE2 a
   that throws, is left alone and shows nothing.
 - Pattern providers are found as `ICraftingProvider` node services, so every addon's count.
 - Client: screen events only, no widget of ours in AE2's screen. `CraftTimesCells` works out which box holds what from the menu's list, the scroll
-  bar and the table's own numbers (private fields, read by reflection). A screen an addon put in AE2's place (NeoECO's, Applied Enhancements')
-  has other boxes and only gets the line under it.
+  bar and the table's own numbers (private fields, read by reflection).
+- Addons that put their own screen in AE2's place are read by name in `CraftTimesAddons`, guarded as `ADDONS`: NeoECO's plan
+  (`ECOCraftConfirmScreen`, used once one of its hosts is in the network) and Applied Enhancements' plan (`AelisCraftConfirmScreen`, its list, not its
+  tree). **NeoECO's status is no AE2 menu at all** but an LDLib one, for every CPU of a network with a NeoECO host: `EcoStatus` finds its panel, on the
+  server the picked CPU, on the client the items. An unknown subclass of AE2's screens is taken for AE2's own.
 - `Guard`: every entry point runs through it. The first error of a part (`LinkageError` too) is logged and turns off that part, until the game
   restarts. Everything else goes on.
 
@@ -39,16 +42,18 @@ fatal even in a config that says `"required": false`. Packs with dozens of AE2 a
   cancelled one. So: job gone from its CPU and not cancelled = done. A CPU that vanished with its job still in it was unloaded.
 - Big jobs are looked at less often, not at all while `getLastModifiedOnTick` stands still, and all networks share 1.5 ms per tick.
 - Total (`GridTimes#total`): items that wait for each other one after the other, the rest side by side. Not a sum.
-- Not learned: a job that starts and ends between two looks. Not outlined: a provider that is nowhere in the world.
+- Not learned: a job that starts and ends within one tick: AE2 is looked at once per tick. Not outlined: a provider that is nowhere in the world.
 
 ## Looks
+Buttons on the line keep `MARGIN` from its edge, so that they stay off the frame's bevel as AE2's do. If the window is as tall as the screen the line is
+at its left.
 The times use AE2's own text colour (`PaletteColor.DEFAULT_TEXT_COLOR`), the line the Fox UI theme, so both follow the AE2 Darkmode resource pack.
 World labels are drawn on the HUD at the projected position: in the world shader packs tint them.
 
 ## Checks
 - `craftTimesCheck` (headless): learning, plan, every state, clicks, fluids, saving, `Guard`. `run-craft-times/mods`: AE2, GuideME, Iris, Sodium.
 - `craftTimesTnpCheck`, `craftTimesAtmCheck`: the same beside the AE2 addons of TNP Limitless 8 and ATM10 (AE Crafting Tracker among them), on
-  the packs' NeoForge 21.1.268 (`-Pneo_version`), also on AdvancedAE's quantum computer and with Applied Flux power and Mekanism chemicals.
+  the packs' NeoForge 21.1.268 (`-Pneo_version`), also on AdvancedAE's quantum computer, on NeoECO's computation system (`dev/NeoEcoCpu` has NeoECO build it) and with Applied Flux power and Mekanism chemicals.
   `run-craft-times-tnp/mods`, `run-craft-times-atm/mods`: every jar of the pack that touches AE2's crafting, with what it needs, plus Iris and Sodium 0.8.13.
 - `craftTimesShot` and `craftTimesTnpShot` (EMI) / `craftTimesAtmShot` (JEI, AE2 Darkmode) on rig: pictures, that each time is in the box AE2
-  has the item in, that nothing is covered. Not covered: Ctrl+Alt+click with real keys (the check sends its packet).
+  has the item in, that nothing is covered; beside the packs' mods also the screens of NeoECO and Applied Enhancements. Not covered: Ctrl+Alt+click with real keys (the check sends its packet).

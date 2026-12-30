@@ -6,8 +6,9 @@
   the window. The times are learned from what your network makes, so the first craft of an item has none yet.
 - An item that is stuck says so in red. Point at it for the reason: nothing comes out, an ingredient or a pattern is missing, or no power.
 - Click an item to outline its pattern providers in the world, through walls. "Show machines" and "Show ... stuck" do it for all at once.
-- Works with AdvancedAE's quantum computer, fluids, Mekanism chemicals and Applied Flux power, and next to AE Crafting Tracker. It only watches AE2
-  and changes nothing in it. Off switch: "AE2 crafting times" in the settings.
+- Works with AdvancedAE's quantum computer, NeoECO's computation system and its own screens, Applied Enhancements' plan, fluids, Mekanism
+  chemicals and Applied Flux power, and next to AE Crafting Tracker. It only watches AE2 and changes nothing in it. Off switch: "AE2
+  crafting times" in the settings.
 
 ## 1.182.0
 

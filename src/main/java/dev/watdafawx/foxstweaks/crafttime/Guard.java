@@ -13,7 +13,7 @@ import com.mojang.logging.LogUtils;
  */
 public final class Guard {
     public enum Part {
-        LEARN, REPORT, SPOTS, PANEL, CELLS, WORLD
+        LEARN, REPORT, SPOTS, PANEL, CELLS, WORLD, ADDONS
     }
 
     private static final Logger LOG = LogUtils.getLogger();
