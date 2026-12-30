@@ -5,6 +5,7 @@ import java.util.List;
 
 import appeng.client.gui.AEBaseScreen;
 import dev.watdafawx.foxstweaks.client.kit.FoxKit;
+import dev.watdafawx.foxstweaks.crafttime.EcoStatus;
 import dev.watdafawx.foxstweaks.crafttime.Guard;
 import dev.watdafawx.foxstweaks.crafttime.Report;
 import dev.watdafawx.foxstweaks.crafttime.Report.Click;
@@ -16,6 +17,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
@@ -31,8 +33,9 @@ import org.joml.Vector2i;
  * the single items are in {@link CraftTimesCells}. Drawn and clicked through screen events: AE2's screen gets no widget.
  */
 public final class CraftTimesBar {
-    public static final int H = 20;
-    private static final int GAP = 2, PAD = 6, NOTED = 5000;
+    /** The frame's bevel is 3 wide and 4 at the bottom; the buttons keep 3 more from it, as AE2's do. */
+    public static final int H = 27, MARGIN = 6;
+    private static final int GAP = 2, PAD = 7, BETWEEN = 4, NARROWEST = 110, NOTED = 5000;
 
     private static GuiKitTheme theme;
     private static boolean pressed;
@@ -57,11 +60,11 @@ public final class CraftTimesBar {
             note = null;
         });
         bus.addListener((ScreenEvent.Render.Post e) -> Guard.run(Guard.Part.PANEL, () -> {
-            if (shown(e.getScreen()))
+            if (area(e.getScreen()) != null)
                 render(e.getScreen(), e.getGuiGraphics(), e.getMouseX(), e.getMouseY());
         }));
         bus.addListener(EventPriority.HIGH, false, ScreenEvent.MouseButtonPressed.Pre.class, e -> Guard.run(Guard.Part.PANEL, () -> {
-            if (!shown(e.getScreen()) || !has(area(e.getScreen()), e.getMouseX(), e.getMouseY()))
+            if (area(e.getScreen()) == null || !has(area(e.getScreen()), e.getMouseX(), e.getMouseY()))
                 return;
 
             pressed = true;
@@ -94,8 +97,8 @@ public final class CraftTimesBar {
 
     public static boolean shown(Screen screen) {
         var report = CraftTimesClient.report;
-        return Guard.on(Guard.Part.PANEL) && report != null && !report.lines().isEmpty() && screen instanceof AEBaseScreen<?> ae
-                && ae.getMenu().containerId == report.menu();
+        return Guard.on(Guard.Part.PANEL) && report != null && !report.lines().isEmpty() && screen instanceof AbstractContainerScreen<?> s
+                && s.getMenu().containerId == report.menu() && (s instanceof AEBaseScreen<?> || EcoStatus.panel(s.getMenu()) != null);
     }
 
     /** Also what JEI and EMI keep free. Null when there is no bar. */
@@ -103,7 +106,11 @@ public final class CraftTimesBar {
         if (!shown(screen))
             return null;
 
-        var ae = (AEBaseScreen<?>) screen;
+        // NeoECO's status, which is no AE2 screen.
+        if (!(screen instanceof AEBaseScreen<?> ae))
+            return CraftTimesAddons.window(((AbstractContainerScreen<?>) screen).getMenu()) instanceof Rect2i r ? beside(screen, r.getX(), r.getWidth(), r.getY(), r.getY() + r.getHeight())
+                    : null;
+
         int left = ae.getGuiLeft(), w = Math.min(ae.getXSize(), screen.width), above = ae.getGuiTop(), below = above + ae.getYSize();
 
         // What AE2 and its addons hang on the window.
@@ -112,6 +119,17 @@ public final class CraftTimesBar {
                 above = Math.min(above, zone.getY());
                 below = Math.max(below, zone.getY() + zone.getHeight());
             }
+
+        return beside(screen, left, w, above, below);
+    }
+
+    /** Under a window; above it, or at its left, if there is no room. */
+    private static Rect2i beside(Screen screen, int left, int w, int above, int below) {
+        // As tall as the screen, as Applied Enhancements' plan is.
+        if (below + GAP + H > screen.height && above - GAP - H < 0 && left - 2 * GAP >= NARROWEST) {
+            var narrow = Math.min(w, left - 2 * GAP);
+            return new Rect2i(left - GAP - narrow, above, narrow, H);
+        }
 
         var y = below + GAP + H <= screen.height ? below + GAP : above - GAP - H >= 0 ? above - GAP - H : screen.height - H;
         return new Rect2i(Math.max(0, Math.min(left, screen.width - w)), y, w, H);
@@ -127,16 +145,16 @@ public final class CraftTimesBar {
         var font = Minecraft.getInstance().font;
         var report = CraftTimesClient.report;
         var keys = new ArrayList<Key>();
-        var right = at.getX() + at.getWidth() - 3;
+        var right = at.getX() + at.getWidth() - MARGIN;
 
         if (!CraftTimesClient.spots.isEmpty())
-            add(keys, font, right, at.getY() + 3, Component.translatable("foxstweaks.crafttime.hide"), Click.What.HIDE, false);
+            add(keys, font, right, at.getY() + MARGIN, Component.translatable("foxstweaks.crafttime.hide"), Click.What.HIDE, false);
         else if (!report.plan()) {
             var stuck = stuck(report);
-            right = add(keys, font, right, at.getY() + 3, Component.translatable("foxstweaks.crafttime.show_working"), Click.What.SHOW_WORKING, false);
+            right = add(keys, font, right, at.getY() + MARGIN, Component.translatable("foxstweaks.crafttime.show_working"), Click.What.SHOW_WORKING, false);
 
             if (stuck > 0)
-                add(keys, font, right, at.getY() + 3, Component.translatable("foxstweaks.crafttime.show_stuck", stuck), Click.What.SHOW_STUCK, true);
+                add(keys, font, right, at.getY() + MARGIN, Component.translatable("foxstweaks.crafttime.show_stuck", stuck), Click.What.SHOW_STUCK, true);
         }
 
         return keys;
@@ -145,7 +163,7 @@ public final class CraftTimesBar {
     private static int add(List<Key> keys, Font font, int right, int y, Component text, Click.What what, boolean urgent) {
         var w = font.width(text) + 10;
         keys.add(new Key(right - w, y, w, text, what, urgent));
-        return right - w - 2;
+        return right - w - BETWEEN;
     }
 
     private static long stuck(Report report) {
@@ -168,7 +186,7 @@ public final class CraftTimesBar {
         var report = CraftTimesClient.report;
         var keys = keys(screen);
         var room = (keys.isEmpty() ? at.getX() + at.getWidth() : keys.getLast().x) - at.getX() - 2 * PAD;
-        var y = at.getY() + 6;
+        var y = at.getY() + 9;
         theme.drawPanel(g, at.getX(), at.getY(), at.getWidth(), H);
 
         if (note != null && Util.getMillis() - notedAt < NOTED)

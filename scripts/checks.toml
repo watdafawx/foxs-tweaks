@@ -58,7 +58,7 @@ files = ["magnet/**", "mixin/OtherMagnetsMixin.java", "dev/MagnetWorld.java", "d
 files = ["magnet/FilterList.java", "magnet/MagnetFilter.java", "magnet/Rule.java", "magnet/OldFilters.java", "magnet/Outputs.java", "magnet/MagnetSettings.java", "magnet/MagnetHandler.java", "magnet/MagnetNetwork.java", "magnet/MagnetAe2.java", "magnet/CollectorXp.java", "magnet/LevelPoints.java", "magnet/ItemCollectorBlockEntity.java", "dev/MagnetWorld.java", "dev/ServerSteps.java", "client/dev/MagnetShow.java", "client/dev/LiveReload.java", "client/dev/LiveAgain.java", "client/dev/LiveMixins.java", "client/dev/LiveScreens.java", "client/dev/ExampleMock.java", "client/dev/MagnetLive.java"]
 # AE2 crafting times: what the server learns and tells, headless; with AE2 alone, then beside the AE2 addons of two packs.
 [craftTimesCheck]
-files = ["crafttime/**", "dev/CraftTimesCheck.java"]
+files = ["crafttime/**", "dev/CraftTimesCheck.java", "dev/NeoEcoCpu.java"]
 variants = ["craftTimesTnpCheck", "craftTimesAtmCheck"]
 [craftTimesCheck.lines]
 "FoxsTweaks.java" = "[cC]raftTimes|crafttime"
@@ -66,20 +66,20 @@ variants = ["craftTimesTnpCheck", "craftTimesAtmCheck"]
 # The packs' NeoForge: some of their addons do not start on ours.
 [craftTimesTnpCheck]
 args = "-Pneo_version=21.1.268"
-files = ["crafttime/CpuReader.java", "crafttime/GridTimes.java", "crafttime/CraftTimes.java"]
+files = ["crafttime/CpuReader.java", "crafttime/GridTimes.java", "crafttime/CraftTimes.java", "crafttime/EcoStatus.java", "dev/NeoEcoCpu.java"]
 [craftTimesAtmCheck]
 args = "-Pneo_version=21.1.268"
-files = ["crafttime/CpuReader.java", "crafttime/GridTimes.java", "crafttime/CraftTimes.java"]
+files = ["crafttime/CpuReader.java", "crafttime/GridTimes.java", "crafttime/CraftTimes.java", "crafttime/EcoStatus.java", "dev/NeoEcoCpu.java"]
 # The panel and the outlines, on rig.
 [craftTimesShot]
 files = ["client/crafttime/**", "client/dev/CraftTimesShot.java"]
 variants = ["craftTimesTnpShot", "craftTimesAtmShot"]
 [craftTimesTnpShot]
 args = "-Pneo_version=21.1.268"
-files = ["client/crafttime/CraftTimesBar.java", "client/crafttime/CraftTimesCells.java", "client/compat/CraftTimesEmiPlugin.java"]
+files = ["client/crafttime/CraftTimesBar.java", "client/crafttime/CraftTimesCells.java", "client/crafttime/CraftTimesAddons.java", "crafttime/EcoStatus.java", "client/compat/CraftTimesEmiPlugin.java"]
 [craftTimesAtmShot]
 args = "-Pneo_version=21.1.268"
-files = ["client/crafttime/CraftTimesBar.java", "client/crafttime/CraftTimesCells.java", "client/compat/CraftTimesJeiPlugin.java"]
+files = ["client/crafttime/CraftTimesBar.java", "client/crafttime/CraftTimesCells.java", "client/crafttime/CraftTimesAddons.java", "crafttime/EcoStatus.java", "client/compat/CraftTimesJeiPlugin.java"]
 # What the Quantum Crafter orders, headless, half a minute; beside other AE2 addons; and that it stands aside for AdvancedAE Addon.
 [quantumCrafterCheck]
 files = ["quantum/**", "mixin/QuantumCrafterMixin.java", "dev/QuantumCrafterCheck.java", "dev/MeWorkshop.java", "dev/ServerSteps.java", "dev/CheckReport.java"]

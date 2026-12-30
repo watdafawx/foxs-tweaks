@@ -41,17 +41,22 @@ import org.joml.Vector2i;
 /**
  * The time under each item in the boxes of AE2's crafting plan and status, more of it below AE2's own tooltip, and a click that outlines
  * the item's pattern providers. AE2's table is only read, never changed: which box holds what is worked out from the list and the scroll
- * bar as the table itself does. A screen that an addon put in place of AE2's has other boxes and gets only the {@link CraftTimesBar}.
+ * bar as the table itself does. The screens that NeoECO and Applied Enhancements put in place of AE2's are read by {@link CraftTimesAddons}.
  */
 public final class CraftTimesCells {
     /** AE2's table: three columns of boxes with a line between them. */
-    private static final int W = 67, H = 22, COLUMNS = 3;
+    static final int W = 67, H = 22, COLUMNS = 3;
     private static final Map<String, Field> FIELDS = new HashMap<>();
 
     /** A box on the screen that holds something with a time. */
-    public record Cell(int x, int y, Line line) {
+    public record Cell(int x, int y, int w, int h, boolean row, Line line) {
+        /** One of AE2's boxes, with the icon at its right. */
+        Cell(int x, int y, Line line) {
+            this(x, y, W, H, false, line);
+        }
+
         boolean has(double mx, double my) {
-            return mx >= x && my >= y && mx < x + W && my < y + H;
+            return mx >= x && my >= y && mx < x + w && my < y + h;
         }
     }
 
@@ -72,12 +77,12 @@ public final class CraftTimesCells {
             g.pose().translate(-e.getContainerScreen().getGuiLeft(), -e.getContainerScreen().getGuiTop(), 0);
 
             for (var cell : cells(e.getContainerScreen()))
-                draw(g, cell, ((AEBaseScreen<?>) e.getContainerScreen()).getStyle().getColor(PaletteColor.DEFAULT_TEXT_COLOR).toARGB() | 0xFF000000);
+                draw(g, cell, ink(e.getContainerScreen()));
 
             g.pose().popPose();
         }));
         bus.addListener(EventPriority.LOWEST, (RenderTooltipEvent.Pre e) -> {
-            if (!ours && Minecraft.getInstance().screen instanceof AEBaseScreen<?>)
+            if (!ours && CraftTimesBar.shown(Minecraft.getInstance().screen))
                 Guard.run(Guard.Part.CELLS, () -> theirs = place(e));
         });
         bus.addListener((ScreenEvent.Render.Post e) -> Guard.run(Guard.Part.CELLS, () -> {
@@ -86,7 +91,7 @@ public final class CraftTimesCells {
         }));
         bus.addListener(EventPriority.NORMAL, false, ScreenEvent.MouseButtonPressed.Pre.class, e -> Guard.run(Guard.Part.CELLS, () -> {
             // With Shift it is ExtendedAE Plus' click.
-            if (e.getButton() == 0 && !Screen.hasShiftDown() && free(e.getScreen(), e.getMouseX(), e.getMouseY())
+            if (e.getButton() == 0 && !Screen.hasShiftDown() && (!(e.getScreen() instanceof AEBaseScreen<?>) || free(e.getScreen(), e.getMouseX(), e.getMouseY()))
                     && under(e.getScreen(), e.getMouseX(), e.getMouseY()) instanceof Cell cell) {
                 click(cell.line.what());
                 pressed = true;
@@ -107,10 +112,14 @@ public final class CraftTimesCells {
         if (!CraftTimesBar.shown(screen) || !Guard.on(Guard.Part.CELLS))
             return List.of();
 
-        Class<?> type = screen instanceof CraftingCPUScreen<?> ? CraftingCPUScreen.class : screen instanceof CraftConfirmScreen ? CraftConfirmScreen.class : null;
         var lines = new HashMap<AEKey, Line>();
         for (var line : CraftTimesClient.report.lines())
             lines.put(line.what(), line);
+
+        if (CraftTimesAddons.is(screen))
+            return CraftTimesAddons.cells(screen, lines);
+
+        Class<?> type = screen instanceof CraftingCPUScreen<?> ? CraftingCPUScreen.class : screen instanceof CraftConfirmScreen ? CraftConfirmScreen.class : null;
 
         try {
             if (type == null || !(field(type, "table").get(screen) instanceof AbstractTableRenderer<?> table) || !(field(type, "scrollbar").get(screen) instanceof Scrollbar bar))
@@ -132,7 +141,7 @@ public final class CraftTimesCells {
         }
     }
 
-    private static List<AEKey> keys(AEBaseScreen<?> screen) throws ReflectiveOperationException {
+    static List<AEKey> keys(AEBaseScreen<?> screen) throws ReflectiveOperationException {
         if (screen.getMenu() instanceof CraftConfirmMenu menu)
             return menu.getPlan() == null ? List.of() : menu.getPlan().getEntries().stream().map(CraftingPlanSummaryEntry::getWhat).toList();
 
@@ -165,6 +174,10 @@ public final class CraftTimesCells {
 
     // ---- drawing
 
+    private static int ink(Screen screen) {
+        return screen instanceof AEBaseScreen<?> ae ? ae.getStyle().getColor(PaletteColor.DEFAULT_TEXT_COLOR).toARGB() | 0xFF000000 : 0xFF413F54;
+    }
+
     /** In the letters AE2 uses there, below the icon, where it writes nothing itself. */
     private static void draw(GuiGraphics g, Cell cell, int ink) {
         var font = Minecraft.getInstance().font;
@@ -175,7 +188,7 @@ public final class CraftTimesCells {
         var w = font.width(text) / 2F;
         g.pose().pushPose();
         // Over the icon, under every tooltip.
-        g.pose().translate(cell.x + W - 1 - w, cell.y + H - 4.5F, 200);
+        g.pose().translate(cell.row ? cell.x + 27 : cell.x + cell.w - 1 - w, cell.y + cell.h - 4.5F, 200);
         g.pose().scale(0.5F, 0.5F, 1);
 
         // The icon behind it can have any colour. AE2's ink is light with a dark resource pack.
