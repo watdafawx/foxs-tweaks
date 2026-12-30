@@ -42,6 +42,7 @@ public final class CraftTimesClient {
         });
         CraftTimesBar.init();
         CraftTimesCells.init();
+        CraftTimesHints.init();
         CraftTimesWorld.init();
     }
 

@@ -20,18 +20,23 @@ import appeng.api.stacks.GenericStack;
 import appeng.api.util.AEColor;
 import appeng.blockentity.misc.InterfaceBlockEntity;
 import appeng.client.gui.AEBaseScreen;
+import appeng.client.gui.me.common.MEStorageScreen;
+import appeng.client.gui.me.common.RepoSlot;
 import appeng.core.definitions.AEParts;
 import appeng.menu.MenuOpener;
 import appeng.menu.locator.MenuLocators;
 import appeng.menu.me.crafting.CraftConfirmMenu;
 import appeng.menu.me.crafting.CraftingStatusMenu;
+import appeng.menu.me.items.CraftingTermMenu;
 import appeng.parts.AEBasePart;
 import dev.watdafawx.foxstweaks.client.crafttime.CraftTimesBar;
 import dev.watdafawx.foxstweaks.client.crafttime.CraftTimesCells;
 import dev.watdafawx.foxstweaks.client.crafttime.CraftTimesClient;
+import dev.watdafawx.foxstweaks.client.crafttime.CraftTimesHints;
 import dev.watdafawx.foxstweaks.client.crafttime.CraftTimesWorld;
 import dev.watdafawx.foxstweaks.crafttime.Guard;
 import dev.watdafawx.foxstweaks.crafttime.Report.State;
+import dev.watdafawx.foxstweaks.dev.AddonMachines;
 import dev.watdafawx.foxstweaks.dev.CheckReport;
 import dev.watdafawx.foxstweaks.dev.MeWorkshop;
 import dev.watdafawx.foxstweaks.dev.NeoEcoCpu;
@@ -223,11 +228,142 @@ public final class CraftTimesShot {
         step(1, mc -> server(mc, (level, player) -> me.cancelJobs()));
         client("cancelled: the panel goes", 100, () -> !CraftTimesBar.shown(Minecraft.getInstance().screen));
         step(4, mc -> mc.player.closeContainer());
+        hints();
         addons();
         step(1, mc -> {
             for (var part : Guard.Part.values())
                 REPORT.check("no error turned off " + part, Guard.on(part), "see the log");
         });
+    }
+
+    /** The times beside a job's own items: in the list of CPUs, in a terminal and in ME Requester. */
+    private static void hints() {
+        step(1, mc -> server(mc, (level, player) -> chest().clearContent()));
+        plan(48);
+        begin();
+        plan(AEItemKey.of(Items.SPONGE), 200);
+        begin();
+        client("both CPUs have a time", 100, () -> texts().size() == 2 && texts().stream().allMatch(t -> t.matches("\\d.*")));
+        step(10, WiresShot::away);
+        look("t40-cpus");
+        step(4, mc -> {
+            var at = CraftTimesHints.boxes(mc.screen).get(1).at();
+            WiresShot.at(mc, new double[] { at.getX() + 20, at.getY() + 11 });
+        });
+        shot("t41-cpu-tooltip");
+        step(4, mc -> {
+            var at = CraftTimesHints.boxes(mc.screen).get(1).at();
+            WiresShot.click(mc, new double[] { at.getX() + 20, at.getY() + 11 });
+        });
+        client("a click on a CPU still selects it", 60, () -> CraftTimesClient.report().lines().size() == 1);
+        step(1, mc -> server(mc, (level, player) -> level.getServer().tickRateManager().requestGameToSprint(1500)));
+        client("both are stuck after long", 2500, () -> CraftTimesHints.boxes(Minecraft.getInstance().screen).stream().filter(CraftTimesHints.Box::stuck).count() == 2);
+        step(10, WiresShot::away);
+        shot("t42-cpus-stuck");
+
+        // A terminal, while both jobs are there.
+        open(CraftingTermMenu.TYPE, player -> {
+        });
+        client("the terminal lists what can be made", 100, () -> slot(Items.REDSTONE_LAMP) != null && slot(Items.CLAY_BALL) != null);
+        step(4, mc -> WiresShot.at(mc, slot(Items.IRON_INGOT)));
+        client("the terminal knows how long iron takes", 100, () -> CraftTimesHints.boxes(Minecraft.getInstance().screen).size() == 1);
+        shot("t43-terminal");
+        step(4, mc -> WiresShot.at(mc, slot(Items.SPONGE)));
+        client("and that sponges are being made", 100, () -> CraftTimesHints.known(AEItemKey.of(Items.SPONGE)) != null && !CraftTimesHints.known(AEItemKey.of(Items.SPONGE)).making().isEmpty());
+        shot("t44-terminal-making");
+        step(10, mc -> WiresShot.at(mc, slot(Items.CLAY_BALL)));
+        step(10, mc -> REPORT.check("nothing is said of what cannot be crafted", CraftTimesHints.boxes(mc.screen).isEmpty(), "" + CraftTimesHints.boxes(mc.screen)));
+        step(4, mc -> mc.player.closeContainer());
+        step(1, mc -> server(mc, (level, player) -> {
+            me.cancelJobs();
+            chest().clearContent();
+        }));
+
+        if (ModList.get().isLoaded("merequester")) {
+            step(5, mc -> server(mc, (level, player) -> AddonMachines.requester(level, base.above(3))));
+            server("the requester stands", 100, () -> AddonMachines.joined((ServerLevel) terminal.getLevel(), base.above(3)));
+            step(1, mc -> server(mc, (level, player) -> {
+                AddonMachines.join(level, base.above(3), ((InterfaceBlockEntity) level.getBlockEntity(base)).getMainNode().getNode());
+                me.hold(Items.IRON_INGOT, 0);
+                me.hold(Items.GLASS, 500);
+                AddonMachines.request(level, base.above(3), 0, AEItemKey.of(Items.IRON_INGOT), 1000, 64);
+                AddonMachines.request(level, base.above(3), 1, AEItemKey.of(Items.GLASS), 100, 32);
+                AddonMachines.request(level, base.above(3), 2, AEItemKey.of(Items.DIAMOND), 10, 1);
+            }));
+            server("ME Requester orders iron", 400, () -> chest().countItem(Items.RAW_IRON) == 64);
+            step(5, mc -> server(mc, (level, player) -> MenuOpener.open(AddonMachines.requesterMenu(), player, MenuLocators.forBlockEntity(level.getBlockEntity(base.above(3))))));
+            client("ME Requester's rows are known", 100, () -> CraftTimesHints.boxes(Minecraft.getInstance().screen).size() == 6 && texts().size() == 1);
+            step(4, WiresShot::away);
+            shot("t45-requester");
+            row(0, "t46-requester-making");
+            row(1, "t47-requester-idle");
+            step(4, mc -> mc.player.closeContainer());
+            step(5, mc -> server(mc, (level, player) -> {
+                level.setBlockAndUpdate(base.above(3), net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
+                me.cancelJobs();
+                chest().clearContent();
+            }));
+        }
+
+        if (ModList.get().isLoaded("advanced_ae")) {
+            step(5, mc -> server(mc, (level, player) -> {
+                me.cpus(false);
+                AddonMachines.quantum(level, base.west(2).above(), true);
+            }));
+            server("AdvancedAE's computer is the only CPU", 300, () -> !grid().getCraftingService().getCpus().isEmpty()
+                    && grid().getCraftingService().getCpus().stream().noneMatch(c -> c.getClass().getName().startsWith("appeng")));
+            plan(48);
+            begin();
+            step(5, mc -> server(mc, (level, player) -> MenuOpener.open(AddonMachines.quantumMenu(), player, MenuLocators.forBlockEntity(level.getBlockEntity(base.west(2).above())))));
+            client("AdvancedAE's own screen has the time of its CPU", 100, () -> texts().size() == 1);
+            step(10, WiresShot::away);
+            look("t48-quantum");
+            step(5, mc -> server(mc, (level, player) -> {
+                for (var cpu : List.copyOf(grid().getCraftingService().getCpus()))
+                    cpu.cancelJob();
+            }));
+            // Later: AE2 Traffic Monitor crashes when what moved items is gone in the same tick.
+            step(10, mc -> server(mc, (level, player) -> {
+                AddonMachines.quantum(level, base.west(2).above(), false);
+                me.cpus(true);
+                chest().clearContent();
+            }));
+            step(4, mc -> mc.player.closeContainer());
+        }
+
+        // What the jobs left behind need not be made again: the next plans would be shorter.
+        step(10, mc -> server(mc, (level, player) -> MADE.values().forEach(made -> me.hold(((AEItemKey) made).getItem(), 0))));
+    }
+
+    /** What is written on the screen beside the items of a job. */
+    private static List<String> texts() {
+        return CraftTimesHints.boxes(Minecraft.getInstance().screen).stream().map(CraftTimesHints.Box::text).filter(java.util.Objects::nonNull).toList();
+    }
+
+    /** Points at the item in one of ME Requester's rows. */
+    private static void row(int nth, String name) {
+        step(4, mc -> {
+            var at = CraftTimesHints.boxes(mc.screen).get(nth * 2).at();
+            WiresShot.at(mc, new double[] { at.getX() + 9, at.getY() + 9 });
+        });
+        step(4, mc -> {
+            var at = CraftTimesHints.boxes(mc.screen).get(nth * 2).at();
+            var slot = ((AEBaseScreen<?>) mc.screen).getSlotUnderMouse();
+            REPORT.check(name + ": the slot is where the time is", slot != null && at.contains(((AEBaseScreen<?>) mc.screen).getGuiLeft() + slot.x + 8, ((AEBaseScreen<?>) mc.screen).getGuiTop() + slot.y + 8), "" + slot);
+        });
+        shot(name);
+    }
+
+    /** The middle of an item in the open terminal. */
+    private static double[] slot(Item item) {
+        if (!(Minecraft.getInstance().screen instanceof MEStorageScreen<?> screen))
+            return null;
+
+        for (var slot : screen.getMenu().slots)
+            if (slot instanceof RepoSlot repo && repo.getEntry() != null && AEItemKey.of(item).equals(repo.getEntry().getWhat()))
+                return new double[] { screen.getGuiLeft() + slot.x + 8, screen.getGuiTop() + slot.y + 8 };
+
+        return null;
     }
 
     /** The screens that addons put in place of AE2's. */
@@ -267,7 +403,13 @@ public final class CraftTimesShot {
             begin();
             client("NeoECO's status shows the job", 200, () -> !(Minecraft.getInstance().screen instanceof AEBaseScreen<?>) && working() >= 7);
             step(20, WiresShot::away);
+            client("and NeoECO's list of CPUs has its time", 60, () -> texts().size() == 1);
             look("t32-eco-status");
+            step(4, mc -> {
+                var at = CraftTimesHints.boxes(mc.screen).getFirst().at();
+                WiresShot.at(mc, new double[] { at.getX() + 20, at.getY() + 11 });
+            });
+            shot("t35-eco-cpu-tooltip");
             step(8, mc -> WiresShot.at(mc, box(mc, Items.SPONGE)));
             shot("t33-eco-status-tooltip");
             step(4, mc -> WiresShot.click(mc, box(mc, Items.SPONGE)));
@@ -299,7 +441,11 @@ public final class CraftTimesShot {
     }
 
     private static void plan(int amount) {
-        open(CraftConfirmMenu.TYPE, player -> ((CraftConfirmMenu) player.containerMenu).planJob(LAMP, amount, CalculationStrategy.REPORT_MISSING_ITEMS));
+        plan(LAMP, amount);
+    }
+
+    private static void plan(AEKey what, int amount) {
+        open(CraftConfirmMenu.TYPE, player -> ((CraftConfirmMenu) player.containerMenu).planJob(what, amount, CalculationStrategy.REPORT_MISSING_ITEMS));
         client("the plan for " + amount + " shows the panel", 200, () -> CraftTimesBar.shown(Minecraft.getInstance().screen) && CraftTimesClient.report().plan());
     }
 
