@@ -111,7 +111,7 @@ public final class RitualLines {
         var level = Minecraft.getInstance().level;
 
         if (level != null && ClientConfig.RITUAL_EFFECTS.get() && ClientConfig.RITUAL_SOUND.get())
-            level.playLocalSound(at, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 1.2F, 1.1F, false);
+            level.playLocalSound(at, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 1.2F * ClientConfig.RITUAL_SOUND_VOLUME.get().floatValue(), 1.1F, false);
     }
 
     /** The first free air over a machine: a provider or a whole ME setup may stand on it. */

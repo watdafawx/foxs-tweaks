@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.191.1
+
+- Ritual autocrafting: the finish chime has a volume setting (`ritualFinishSoundVolume`, up to 4 times as loud).
+
 ## 1.191.0
 
 - AE2 autocrafting on ritual altars: put a pattern provider against the altar and encode the recipe as a processing pattern, in any order. No buffer

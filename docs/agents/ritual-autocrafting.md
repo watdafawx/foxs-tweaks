@@ -115,6 +115,6 @@ there the batch waits. Marked: natural altar, Ara Vitae, hellfire forge, Tabula 
 `RitualShow` (optional payload, players within 56 blocks) tells clients of a ritual: RUNNING or STUCK (waiting for as long as the player is told after),
 DONE or FAILED, and REFUSED with the blocks in the way (sent with each telling of a refusal; only for "occupied" are blocks around the machine that
 hold something marked too, a best guess). `client/wires/RitualLines` draws them; flat colours only, see the class comment. Settings: client
-`ritualEffects`, `ritualStyle`, `ritualStuckWarning`, `ritualOutputPreview`, `ritualRefusalMarks`, `ritualFinishBurst`, `ritualFinishSound`.
+`ritualEffects`, `ritualStyle`, `ritualStuckWarning`, `ritualOutputPreview`, `ritualRefusalMarks`, `ritualFinishBurst`, `ritualFinishSound`, `ritualFinishSoundVolume`.
 `runRitualShot` (`run-ritual-shot`, needs AE2, Mystical Agriculture, shaders) films a refusal and a craft; the stuck look there is sent by hand,
 the infusion altar has nothing to run out of. Frames are `screenshots/film-*.png`, joined with ffmpeg.

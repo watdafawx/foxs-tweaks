@@ -13,6 +13,7 @@
   "foxstweaks.configuration.ritualRefusalMarks": "Ritual refusal marks",
   "foxstweaks.configuration.ritualFinishBurst": "Ritual finish flash",
   "foxstweaks.configuration.ritualFinishSound": "Ritual finish sound",
+  "foxstweaks.configuration.ritualFinishSoundVolume": "Ritual finish sound volume",
   "foxstweaks.configuration.logisticsNetworks": "Logistics Networks",
   "foxstweaks.configuration.lnetFoxsUi": "Fox's UI for Logistics Networks",
   "foxstweaks.lnet.channel": "Channel %s",

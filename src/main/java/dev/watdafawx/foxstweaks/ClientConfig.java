@@ -225,6 +225,10 @@ public final class ClientConfig {
             .comment("A chime when a craft is done.")
             .define("ritualFinishSound", true);
 
+    public static final ModConfigSpec.DoubleValue RITUAL_SOUND_VOLUME = BUILDER
+            .comment("How loud that chime is, times its normal level. It is a quiet sound: 4 is as loud as it goes.")
+            .defineInRange("ritualFinishSoundVolume", 1.0, 0.0, 4.0);
+
     static {
         BUILDER.pop();
     }
