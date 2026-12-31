@@ -84,6 +84,15 @@ files = ["client/crafttime/CraftTimesBar.java", "client/crafttime/CraftTimesCell
 [craftTimesAtmShot]
 args = "-Pneo_version=21.1.268"
 files = ["client/crafttime/CraftTimesBar.java", "client/crafttime/CraftTimesCells.java", "client/crafttime/CraftTimesAddons.java", "client/crafttime/CraftTimesHints.java", "crafttime/EcoStatus.java", "client/compat/CraftTimesJeiPlugin.java"]
+# Pattern providers on the ritual machines of 14 mods, headless, a minute; and that nothing of it needs any of them.
+[ritualCheck]
+files = ["ritual/**", "mixin/RitualBatchMixin.java", "dev/RitualCheck.java", "dev/ritual/**", "dev/MeWorkshop.java", "dev/ServerSteps.java", "dev/CheckReport.java"]
+[ritualCheck.lines]
+"FoxsTweaks.java" = "[rR]itual"
+[ritualNoneCheck]
+files = ["ritual/Rituals.java", "dev/RitualCheck.java"]
+[ritualNoneCheck.lines]
+"FoxsTweaks.java" = "[rR]itual"
 # What the Quantum Crafter orders, headless, half a minute; beside other AE2 addons; and that it stands aside for AdvancedAE Addon.
 [quantumCrafterCheck]
 files = ["quantum/**", "mixin/QuantumCrafterMixin.java", "dev/QuantumCrafterCheck.java", "dev/MeWorkshop.java", "dev/ServerSteps.java", "dev/CheckReport.java"]

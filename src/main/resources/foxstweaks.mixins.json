@@ -17,6 +17,7 @@
     "SignalGetterWireMixin",
     "WaystoneWireToolMixin",
     "TagPatternProviderMixin",
+    "RitualBatchMixin",
     "Ae2TagCardCellMixin",
     "Ae2TagCardExportBusMixin",
     "Ae2TagCardIoBusInvoker",

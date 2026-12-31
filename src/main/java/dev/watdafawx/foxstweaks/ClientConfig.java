@@ -189,6 +189,46 @@ public final class ClientConfig {
         BUILDER.pop();
     }
 
+    static {
+        BUILDER.push("ritualEffects");
+    }
+
+    public static final ModConfigSpec.BooleanValue RITUAL_EFFECTS = BUILDER
+            .comment("Effects on a ritual that a pattern provider is running through Fox's Tweaks.")
+            .define("ritualEffects", true);
+
+    public enum RitualStyle {
+        CIRCLE, CUBES, SCAN, ORBIT, ALL
+    }
+
+    public static final ModConfigSpec.EnumValue<RitualStyle> RITUAL_STYLE = BUILDER
+            .comment("How such a ritual looks: a circle on the ground, data cubes from the provider, a scan over the blocks, motes in orbit, or all four.")
+            .defineEnum("ritualStyle", RitualStyle.CIRCLE);
+
+    public static final ModConfigSpec.BooleanValue RITUAL_STUCK = BUILDER
+            .comment("The effect turns red while a ritual is waiting for something and cannot go on.")
+            .define("ritualStuckWarning", true);
+
+    public static final ModConfigSpec.BooleanValue RITUAL_OUTPUT = BUILDER
+            .comment("A small copy of what is being made floats over the machine.")
+            .define("ritualOutputPreview", true);
+
+    public static final ModConfigSpec.BooleanValue RITUAL_REFUSALS = BUILDER
+            .comment("Red marks on a machine, and on what is in the way, while it goes on refusing a pattern.")
+            .define("ritualRefusalMarks", true);
+
+    public static final ModConfigSpec.BooleanValue RITUAL_BURST = BUILDER
+            .comment("A short flash over the machine when a craft is done.")
+            .define("ritualFinishBurst", true);
+
+    public static final ModConfigSpec.BooleanValue RITUAL_SOUND = BUILDER
+            .comment("A chime when a craft is done.")
+            .define("ritualFinishSound", true);
+
+    static {
+        BUILDER.pop();
+    }
+
     // ---- wires ----
     /** When the frames of wire nodes show on their blocks. */
     public enum WireFrames implements net.neoforged.neoforge.common.TranslatableEnum {

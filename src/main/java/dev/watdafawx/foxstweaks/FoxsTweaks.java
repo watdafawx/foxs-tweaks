@@ -125,6 +125,9 @@ public class FoxsTweaks {
                 dev.watdafawx.foxstweaks.dev.CraftTimesCheck.install();
             if (!FMLEnvironment.production && FMLEnvironment.dist.isClient() && Boolean.getBoolean("foxstweaks.craftTimesShot"))
                 dev.watdafawx.foxstweaks.client.dev.CraftTimesShot.install();
+
+            if (!FMLEnvironment.production && FMLEnvironment.dist.isClient() && Boolean.getBoolean("foxstweaks.ritualShot"))
+                dev.watdafawx.foxstweaks.client.dev.RitualShot.install();
         }
 
         // Fox's screens on top of Logistics Networks: what goes where. Its types stay behind this check.
@@ -141,6 +144,14 @@ public class FoxsTweaks {
         // ME Variant Crafter (AE2 block-variant autocrafting). Only loads AE2 classes when AE2 is installed.
         if (ModList.get().isLoaded("ae2"))
             dev.watdafawx.foxstweaks.ae2variant.Ae2VariantIntegration.init(modBus);
+
+        // Pattern providers craft on ritual altars.
+        if (ModList.get().isLoaded("ae2")) {
+            dev.watdafawx.foxstweaks.ritual.Rituals.init(modBus);
+
+            if (!FMLEnvironment.production && Boolean.getBoolean("foxstweaks.ritualCheck"))
+                dev.watdafawx.foxstweaks.dev.RitualCheck.install();
+        }
 
         // AE2's Crafting Card in AdvancedAE's Quantum Crafter. The mixin on the crafter only loads with it.
         if (ModList.get().isLoaded("advanced_ae")) {
