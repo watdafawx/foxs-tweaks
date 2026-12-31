@@ -38,8 +38,8 @@ import dev.watdafawx.foxstweaks.Config;
 /**
  * Keeps structures from generating into each other (see {@link OverlapResolver} for who yields).
  *
- * <p>Changes world generation, so each world remembers whether it was new when this first saw it: new worlds get it,
- * existing ones do not, unless the config forces it either way. Stands down when another overlap mod is installed.
+ * <p>Changes world generation. On for every world by default (generated chunks are never touched). Each world also
+ * remembers whether it was new when this first saw it, for the AUTO mode. Stands down when another overlap mod is installed.
  */
 public final class StructureOverlap {
     public enum Mode {

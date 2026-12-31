@@ -219,7 +219,7 @@ A fresh copy of the Overworld to mine and explore. Build a portal like a Nether 
 
 ## Structures that don't clash
 
-In new worlds, structures no longer generate into each other: of two that would, one is left out (small ones give way to large ones, underground ones to both), or moved aside if you turn that on. The same seed always gives the same result. Existing worlds stay as they are unless you force it in the config. It does nothing if another overlap mod is installed.
+Structures no longer generate into each other: of two that would, one is left out (small ones give way to large ones, underground ones to both), or moved aside if you turn that on. The same seed always gives the same result. Already generated chunks are not touched, so in an existing world a new structure may clip an old one at the edge of explored terrain. It does nothing if another overlap mod is installed.
 
 ## Mob & Chunk Loader
 

@@ -233,7 +233,7 @@ quality-of-life features sharing a jar, among them:
 
 42. **Crafting times** - `crafttime/*`, `client/crafttime/*`: how long each item and the whole job takes, on AE2's own crafting screens, and what holds it up. Only watches, no mixins. See [Crafting times](docs/agents/crafting-times.md).
 
-43. **Structure overlap fix** - `structures/*`: of two structures that would clash, one is left out (or moved). On for new worlds. See
+43. **Structure overlap fix** - `structures/*`: of two structures that would clash, one is left out (or moved). On by default. See
     [Structure overlap fix](docs/agents/structure-overlap.md).
 
 **Every parent mod is optional.** The mod must load and behave correctly with either, both, or

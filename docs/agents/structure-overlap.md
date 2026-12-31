@@ -4,7 +4,7 @@ Scope: `structures/`, `mixin/StructureOverlap*`, `dev/StructureOverlapCheck`. Sp
 rules every change follows.
 
 Keeps structures from generating into each other. Config, common `world` section: `structureOverlapFix` (AUTO / ON / OFF) and
-`structureOverlapMoving` (off). AUTO is on for worlds created with it: at the overworld's `LevelEvent.Load`, before any chunk,
+`structureOverlapMoving` (off). ON is the default, existing worlds included (generated chunks are never touched). AUTO is on only for worlds created with it: at the overworld's `LevelEvent.Load`, before any chunk,
 `overworldData().isInitialized()` is still false for a new world, and the answer is kept in the world
 (`data/foxstweaks_structure_overlap.dat`). Server side only, vanilla classes only.
 
