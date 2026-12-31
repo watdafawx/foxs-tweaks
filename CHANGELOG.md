@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- AE2 autocrafting on ritual altars now works with Malum: spirit altar (spirits and stand items come with the pattern, several crafts at once too), spirit
+  crucible (the impetus stays in it), runic workbench and weeping well.
+
 ## 1.191.0
 
 - AE2 autocrafting on ritual altars: put a pattern provider against the altar and encode the recipe as a processing pattern, in any order. No buffer

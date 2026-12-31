@@ -103,6 +103,7 @@ public final class Rituals {
         with("draconicevolution", () -> DraconicRituals.register(event));
         with("astralsorcery", () -> AstralRituals.register(event));
         with("theurgy", () -> TheurgyRituals.register(event));
+        with("malum", () -> MalumRituals.register(event));
     }
 
     private static void with(String mod, Runnable register) {

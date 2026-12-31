@@ -1,7 +1,7 @@
 # Ritual autocrafting: AE2 pattern providers on ritual machines
 
 Scope: `ritual/`, `mixin/RitualBatchMixin`, `dev/RitualCheck`, `dev/ritual/`. Read [AGENTS.md](../../AGENTS.md) first. Built against the mod versions of ATM10 8.8
-(`gradle.properties`) and AE2 19.2.20.
+(`gradle.properties`) and AE2 19.2.20; Malum 1.8.2 as in TNP Limitless 8.
 
 ## What it does
 A pattern provider (block or cable part) that touches a ritual machine hands it a whole processing pattern: any order, fewer items than
@@ -58,12 +58,15 @@ there the batch waits. Marked: natural altar, Ara Vitae, hellfire forge, Tabula 
 | EvilCraft | blood infuser, environmental and sanguinary accumulator | blood, tier; weather, and a rest between two |
 | Reliquary | alkahestry altar, apothecary mortar, apothecary cauldron | exactly the redstone it costs, day, open sky (no provider on top); heat, three vials, water or a bucket of it |
 | Astral Sorcery | altars, focus relays, starlight infuser | tier, relays, night, starlight, focus, fluid |
+| Malum | spirit altar, spirit crucible (its lower block), runic workbench, weeping well (the conduit in its middle) | empty item stands or pedestals; crucible: its impetus lies in it for good; the workbench needs no player |
 
 ### Not possible
 - **Results that are no item, or not known beforehand:** Occultism's summoning, familiar, upgrade and resurrection rituals, spirits with a
   random name; Roots' engraved sword with bark modifiers; MA Plus' black hole.
 - **The result is one of its own ingredients:** AE2 plans no job for it. MA Plus seed copies, Ars warp scroll copies.
 - **Neo Vitae's alchemy array:** the block is used up by each craft, so nothing is left for a provider to touch.
+- **Malum's others:** soul binding gives an effect, no item; what the repair pylon gives back depends on the worn item; the totem's transmutation
+  changes blocks in the world.
 - **Not rituals**, they have slots and work with a provider or pipes as they are, or are used by hand: Theurgy's athanor, Aether's altar (a
   furnace), Ice and Fire's dragon forge, Oritech, Iron's Spells' cauldron, Cataclysm's Altar of Amethyst (one item, one recipe, no item
   access). Mahou Tsukai's circles have no recipes in its data. Mystical Agradditions brings recipes, no machine. Ars Ocultas' altar only feeds Occultism's bowl.
@@ -86,6 +89,14 @@ there the batch waits. Marked: natural altar, Ara Vitae, hellfire forge, Tabula 
 - **MA Plus** starts its grand ritual in the altar's own tick and the altar is empty from then on: `begun` is set in that tick, not at the next look.
 - **The tree ritual** gives up without a word when the ring or the trunk has a gap. Only the saved `recipe` of a wooden stand says that it runs. A
   stand is not needed in the second half.
+- **Malum's altar** takes items from every stand, pedestal, crucible and workbench within 4 blocks (3 up and down) and goes for the recipe that uses the
+  most of what it finds. So a plan is refused while one of its items lies in reach, or something that makes another recipe of it, and stands in reach of
+  another altar at work are left alone. What it has taken is inside it until the end: it throws that out when it loses its recipe, but not when it lost
+  it in a restart (`Altar#run` takes it out then).
+- **Malum's crucible** does not look for its recipe after a restart until something in it changes: `Crucible#run` makes it look. A provider on its upper half
+  only fills the slots.
+- **Malum's workbench and well** forget in a restart what they work on (the workbench even fails to load). The job holds the real items and they get copies.
+- Malum's altar and crucible go on while there is enough, so a pattern of several crafts is a ritual there, not a [batch](#batches).
 - **Occultism's result** appears in the exact middle of the bowl, or in an empty bowl that hangs up to 3 above it. An interrupted ritual drops what
   it has used in the bowl's own block. Only that is caught, and no more than was used.
 - **Forbidden & Arcanus destroys** the pedestal items of a ritual that is interrupted and only gives back the main item. That is the mod.
@@ -104,7 +115,7 @@ there the batch waits. Marked: natural altar, Ara Vitae, hellfire forge, Tabula 
 - AdvancedAE is not in `run-ritual/mods`: that the batch mixin gets into its provider was looked at once, in the exported class (1.6.12).
 - `ritualNoneCheck` (`run-ritual-none/mods`, AE2 and GuideME only): nothing is registered, nothing crashes.
 - `run-ritual/mods`: AE2, GuideME, the mods above with Mystical Agradditions, and their libraries: Cucumber, Patchouli, SmartBrainLib,
-  Architectury, Cloth Config, Curios **9.5.1** (9.6.1 needs a newer NeoForge than the dev one), Cyclops Core, GeckoLib, Modonomicon,
+  Lodestone (Malum's), Architectury, Cloth Config, Curios **9.5.1** (9.6.1 needs a newer NeoForge than the dev one), Cyclops Core, GeckoLib, Modonomicon,
   ObserverLib, Brandon's Core, CodeChicken Lib, PolyLib, Valhelsia Core.
 - Seen red: without the taking of leftovers, the look for things in the way and `goesOn`; with jobs not saved. The cases under "what goes
   wrong" failed before their fix, except: the forge without its provider and a promised bucket that does come back (both were fine), an adapter

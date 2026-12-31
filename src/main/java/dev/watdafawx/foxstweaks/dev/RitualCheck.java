@@ -10,6 +10,7 @@ import appeng.api.AECapabilities;
 import dev.watdafawx.foxstweaks.dev.ritual.ArsRigs;
 import dev.watdafawx.foxstweaks.dev.ritual.AstralRigs;
 import dev.watdafawx.foxstweaks.dev.ritual.BloodRigs;
+import dev.watdafawx.foxstweaks.dev.ritual.MalumRigs;
 import dev.watdafawx.foxstweaks.dev.ritual.MysticalPlusRigs;
 import dev.watdafawx.foxstweaks.dev.ritual.MysticalRigs;
 import dev.watdafawx.foxstweaks.dev.ritual.NatureRigs;
@@ -45,7 +46,7 @@ public final class RitualCheck {
     }
 
     /** By mod, so that none of these classes loads without its mod. */
-    private static Map<String, Supplier<List<RitualRig>>> rigs() {
+    public static Map<String, Supplier<List<RitualRig>>> rigs() {
         var all = new LinkedHashMap<String, Supplier<List<RitualRig>>>();
         all.put("mysticalagriculture", () -> MysticalRigs.all());
         all.put("mysticalagricultureplus", () -> MysticalPlusRigs.all());
@@ -61,6 +62,7 @@ public final class RitualCheck {
         all.put("forbidden_arcanus", () -> List.of(new OccultRigs.HephaestusForge()));
         all.put("rootsclassic", () -> PotionRigs.Roots.all());
         all.put("reliquary", () -> PotionRigs.Reliquary.all());
+        all.put("malum", () -> MalumRigs.all());
         all.put(NIGHT, () -> AstralRigs.all());
         return all;
     }
