@@ -132,7 +132,7 @@ public final class Rituals {
                 player.displayClientMessage(line, true);
     }
 
-    private static void refused(ServerLevel level, BlockPos pos, Component why) {
+    private static void refused(ServerLevel level, BlockPos pos, Direction side, Component why) {
         var now = level.getGameTime();
         var before = REFUSED.get(GlobalPos.of(level.dimension(), pos));
         // Several crafting CPUs may offer in one tick, and one that has other patterns too not in each.
@@ -142,10 +142,34 @@ public final class Rituals {
 
         if (now - told >= TELL) {
             tell(level, pos, why);
+            mark(level, pos, side, why);
             told = now;
         }
 
         REFUSED.put(GlobalPos.of(level.dimension(), pos.immutable()), new Refusal(why, since, now, told));
+    }
+
+    /** Shows where the trouble is: the machine, and when something lies in the way, the blocks around it that hold something. */
+    private static void mark(ServerLevel level, BlockPos pos, Direction side, Component why) {
+        List<BlockPos> blocks = new ArrayList<>();
+        blocks.add(pos.immutable());
+        var ritual = of(level.getBlockEntity(pos));
+
+        if (ritual != null && why == Ritual.OCCUPIED)
+            for (var at : BlockPos.betweenClosed(pos.offset(-4, -2, -4), pos.offset(4, 2, 4))) {
+                var block = at.equals(pos) || RitualJobs.used(level, at) ? null : level.getBlockEntity(at);
+
+                try {
+                    var items = block == null ? null : ritual.inventory(block);
+
+                    if (items != null && !Ritual.free(items))
+                        blocks.add(at.immutable());
+                } catch (Exception | LinkageError e) {
+                    LOG.debug("No mark at {}", at, e);
+                }
+            }
+
+        RitualShow.send(level, new RitualShow(pos.immutable(), pos.relative(side), blocks, RitualShow.State.REFUSED, ItemStack.EMPTY));
     }
 
     /** What stops the machine at that place, or null. */
@@ -195,7 +219,7 @@ public final class Rituals {
 
             // AE2 offers it again every tick, and going through all recipes that often is dear.
             if (before != null && before.no() != null && level.getGameTime() < before.until()) {
-                refused(level, pos, before.no());
+                refused(level, pos, side, before.no());
                 return false;
             }
 
@@ -204,7 +228,7 @@ public final class Rituals {
             for (var counter : offered)
                 for (var entry : counter)
                     if (!add(inputs, entry.getKey(), entry.getLongValue()))
-                        return refuse(asked, pattern, Ritual.text("only_items"));
+                        return refuse(asked, pattern, side, Ritual.text("only_items"));
 
             var wanted = wanted(pattern, 1);
             var plan = plan(inputs, wanted);
@@ -214,16 +238,16 @@ public final class Rituals {
                 no = Ritual.OCCUPIED;
 
             if (no != null)
-                return refuse(asked, pattern, no);
+                return refuse(asked, pattern, side, no);
 
             REFUSED.remove(GlobalPos.of(level.dimension(), pos));
             RitualJobs.begin(level, pos, side, of(block), plan, wanted);
             return true;
         }
 
-        private boolean refuse(Map<IPatternDetails, Asked> asked, IPatternDetails pattern, Component no) {
+        private boolean refuse(Map<IPatternDetails, Asked> asked, IPatternDetails pattern, Direction side, Component no) {
             asked.put(pattern, new Asked(no, false, level.getGameTime() + AGAIN));
-            refused(level, block.getBlockPos(), no);
+            refused(level, block.getBlockPos(), side, no);
             return false;
         }
 

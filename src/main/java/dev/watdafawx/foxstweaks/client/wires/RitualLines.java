@@ -12,6 +12,7 @@ import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.math.Axis;
 
 import dev.watdafawx.foxstweaks.ClientConfig;
 import dev.watdafawx.foxstweaks.client.compat.IrisShadowPass;
@@ -19,7 +20,12 @@ import dev.watdafawx.foxstweaks.ritual.RitualShow;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -34,7 +40,8 @@ import net.neoforged.neoforge.common.NeoForge;
  */
 public final class RitualLines {
     /** In milliseconds: without word for that long it is gone; the way out lasts that long. */
-    private static final long QUIET = 1_500, HOME = 1_200;
+    private static final long QUIET = 1_500, HOME = 1_200, REFUSED = 2_500, BURST = 900;
+    private static final int RED = 0xFF2418;
     private static final int GOLD = 0xFFAE12, BRIGHT = 0xFFD75A, DARK = 0x10131C, CYAN = 0x1FC4F0;
     private static final int[] DATA = { 0xA45CFF, 0x7E3BE0, 0x55259E };
 
@@ -45,7 +52,15 @@ public final class RitualLines {
         RitualShow ritual;
     }
 
+    private static final class Mark {
+        long heard;
+        RitualShow ritual;
+    }
+
     private static final Map<BlockPos, Show> shows = new HashMap<>();
+    private static final Map<BlockPos, Mark> marks = new HashMap<>();
+    /** While a stuck or refused one is drawn, everything but the dark edges is red. */
+    private static boolean alarm;
 
     private static BufferBuilder buffer;
     private static Matrix4f pose;
@@ -53,28 +68,92 @@ public final class RitualLines {
 
     static {
         NeoForge.EVENT_BUS.addListener(RitualLines::render);
-        NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> shows.clear());
+        NeoForge.EVENT_BUS.addListener(RitualLines::preview);
+        NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> {
+            shows.clear();
+            marks.clear();
+        });
     }
 
     private RitualLines() {
     }
 
     public static void receive(RitualShow ritual) {
+        if (ritual.state() == RitualShow.State.REFUSED) {
+            var mark = marks.computeIfAbsent(ritual.machine(), at -> new Mark());
+            mark.heard = Util.getMillis();
+            mark.ritual = ritual;
+            return;
+        }
+
+        marks.remove(ritual.machine());
+        var done = ritual.state() == RitualShow.State.DONE || ritual.state() == RitualShow.State.FAILED;
         var show = shows.get(ritual.machine());
 
         // Another one on the same machine starts anew.
-        if (show == null || show.done && !ritual.done() || !show.ritual.places().equals(ritual.places()) && !ritual.done()) {
+        if (show == null || show.done && !done || !show.ritual.places().equals(ritual.places()) && !done) {
             show = new Show();
             shows.put(ritual.machine(), show);
         }
 
-        show.ritual = ritual;
-
         // When it is done the clock of the way out runs from the first word of it.
         if (!show.done) {
+            show.ritual = ritual;
             show.heard = Util.getMillis();
-            show.done = ritual.done();
+            show.done = done;
+
+            if (ritual.state() == RitualShow.State.DONE)
+                chime(ritual.machine());
         }
+    }
+
+    private static void chime(BlockPos at) {
+        var level = Minecraft.getInstance().level;
+
+        if (level != null && ClientConfig.RITUAL_EFFECTS.get() && ClientConfig.RITUAL_SOUND.get())
+            level.playLocalSound(at, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 1.2F, 1.1F, false);
+    }
+
+    /** The first free air over a machine: a provider or a whole ME setup may stand on it. */
+    private static BlockPos clear(BlockPos machine) {
+        var level = Minecraft.getInstance().level;
+        var above = machine.above();
+
+        for (var i = 0; i < 3 && !level.getBlockState(above).isAir(); i++)
+            above = above.above();
+
+        return above;
+    }
+
+    /** A small bobbing copy of what is being made, facing the player, in the free air over the machine. */
+    private static void preview(RenderLevelStageEvent event) {
+        var mc = Minecraft.getInstance();
+
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES || IrisShadowPass.active() || shows.isEmpty() || mc.level == null
+                || !ClientConfig.RITUAL_EFFECTS.get() || !ClientConfig.RITUAL_OUTPUT.get())
+            return;
+
+        var camera = event.getCamera().getPosition();
+        var poses = event.getPoseStack();
+        var buffers = mc.renderBuffers().bufferSource();
+        var turn = Util.getMillis() % 7_200 / 20F;
+
+        for (var show : shows.values()) {
+            if (show.done || show.ritual.output().isEmpty())
+                continue;
+
+            var above = clear(show.ritual.machine());
+
+            poses.pushPose();
+            poses.translate(above.getX() + 0.5 - camera.x, above.getY() + 0.45 + Math.sin(turn * Mth.DEG_TO_RAD * 3) * 0.06 - camera.y, above.getZ() + 0.5 - camera.z);
+            poses.mulPose(event.getCamera().rotation());
+            poses.mulPose(Axis.YP.rotationDegrees(180));
+            poses.scale(0.9F, 0.9F, 0.9F);
+            mc.getItemRenderer().renderStatic(show.ritual.output(), ItemDisplayContext.FIXED, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, poses, buffers, mc.level, 0);
+            poses.popPose();
+        }
+
+        buffers.endBatch();
     }
 
     private static AABB box(BlockPos pos) {
@@ -90,7 +169,9 @@ public final class RitualLines {
         var now = Util.getMillis();
         shows.values().removeIf(show -> now - show.heard > (show.done ? HOME : QUIET));
 
-        if (shows.isEmpty() || Minecraft.getInstance().level == null || !ClientConfig.RITUAL_EFFECTS.get())
+        marks.values().removeIf(mark -> now - mark.heard > REFUSED);
+
+        if (shows.isEmpty() && marks.isEmpty() || Minecraft.getInstance().level == null || !ClientConfig.RITUAL_EFFECTS.get())
             return;
 
         var style = ClientConfig.RITUAL_STYLE.get();
@@ -105,6 +186,11 @@ public final class RitualLines {
             var out = show.done ? Mth.clamp((now - show.heard) / (float) HOME, 0, 1) : 0;
             var in = Mth.clamp((now - show.born) / 400F, 0, 1);
             var fade = in * (show.done ? 1 - out * out : 1);
+            alarm = show.ritual.state() == RitualShow.State.STUCK && ClientConfig.RITUAL_STUCK.get();
+
+            // A slow beat, so that it is seen to be wrong and not only another colour.
+            if (alarm)
+                fade *= 0.65F + 0.35F * Mth.sin((float) (time * 4));
 
             if (all || style == ClientConfig.RitualStyle.CIRCLE)
                 circle(show, time, fade);
@@ -117,7 +203,16 @@ public final class RitualLines {
 
             if (all || style == ClientConfig.RitualStyle.ORBIT)
                 orbit(show, time, fade, out);
+
+            alarm = false;
+
+            if (show.ritual.state() == RitualShow.State.DONE && ClientConfig.RITUAL_BURST.get())
+                burst(show, Mth.clamp((now - show.heard) / (float) BURST, 0, 1));
         }
+
+        if (ClientConfig.RITUAL_REFUSALS.get())
+            for (var mark : marks.values())
+                refusal(mark.ritual, 0.85F + 0.15F * Mth.sin((float) (time * 5)));
 
         var mesh = buffer.build();
         buffer = null;
@@ -257,6 +352,59 @@ public final class RitualLines {
             }
     }
 
+    /** A ring running out over the ground past the circle, and sparks up from over the machine, once. */
+    private static void burst(Show show, float at) {
+        if (at >= 1)
+            return;
+
+        var ring = ring(show);
+        var floor = ring.stream().mapToDouble(pos -> pos.getY()).min().orElse(show.ritual.machine().getY()) + 0.03;
+        var middle = middle(show);
+        var left = 1 - at * at;
+        var reach = 0.3 + at * (radius(show, ring) + 1.5);
+        var ground = new Vec3(middle.x, floor, middle.z);
+        arc(ground, reach, 0, Mth.TWO_PI, 0.7 * left, DARK, 0.35F * left);
+        arc(ground, reach, 0, Mth.TWO_PI, 0.5 * left, BRIGHT, left);
+
+        var from = Vec3.atCenterOf(clear(show.ritual.machine()));
+
+        for (var i = 0; i < 16; i++) {
+            var a = i * Mth.TWO_PI / 16;
+            cube(ground(from, at * 2.2, a).add(0, Math.sin(at * Math.PI) * (0.7 + i % 3 * 0.35), 0), 0.28 * left, BRIGHT, left);
+        }
+    }
+
+    /** What is in the way filled and framed in red, and a large exclamation mark in the free air over the machine. */
+    private static void refusal(RitualShow ritual, float beat) {
+        for (var pos : ritual.places()) {
+            var box = box(pos).inflate(0.09);
+            brackets(box, RED, beat);
+
+            // And the whole outline: corners alone are small from a few blocks away.
+            for (var i = 0; i < 8; i++)
+                for (var bit = 1; bit < 8; bit <<= 1)
+                    if ((i & bit) == 0)
+                        line(corner(box, i), corner(box, i | bit), 0.055, RED, beat);
+
+            tint(box, RED, 0.45F * beat);
+        }
+
+        var over = Vec3.atCenterOf(clear(ritual.machine())).add(0, 0.55, 0);
+        // A dark plate behind, turned to the player like the bars themselves.
+        line(over.add(0, -0.55, 0), over.add(0, 0.75, 0), 0.5, DARK, 0.85F);
+        line(over.add(0, -0.05, 0), over.add(0, 0.62, 0), 0.22, RED, beat);
+        line(over.add(0, -0.42, 0), over.add(0, -0.2, 0), 0.22, RED, beat);
+    }
+
+    private static void tint(AABB box, int color, float alpha) {
+        for (var f : FACES)
+            quad(corner(box, f[0]), corner(box, f[1]), corner(box, f[2]), corner(box, f[3]), color, alpha);
+    }
+
+    private static Vec3 corner(AABB box, int i) {
+        return new Vec3((i & 1) == 0 ? box.minX : box.maxX, (i & 2) == 0 ? box.minY : box.maxY, (i & 4) == 0 ? box.minZ : box.maxZ);
+    }
+
     // ---- shapes
 
     private static Vec3 ground(Vec3 at, double radius, double angle) {
@@ -329,6 +477,11 @@ public final class RitualLines {
     private static void quad(Vec3 a, Vec3 b, Vec3 c, Vec3 d, int color, float alpha) {
         if (alpha <= 0.02F)
             return;
+
+        if (alarm && color != DARK) {
+            var most = Math.max(color >> 16 & 255, Math.max(color >> 8 & 255, color & 255));
+            color = most << 16 | most / 6 << 8 | most / 8;
+        }
 
         var argb = (int) (Mth.clamp(alpha, 0, 1) * 255) << 24 | color;
 

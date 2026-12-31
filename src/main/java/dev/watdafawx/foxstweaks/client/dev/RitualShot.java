@@ -2,10 +2,11 @@ package dev.watdafawx.foxstweaks.client.dev;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.Future;
 import java.util.function.BooleanSupplier;
 
+import com.blakebr0.cucumber.tileentity.BaseInventoryTileEntity;
+import com.blakebr0.mysticalagriculture.tileentity.InfusionAltarTileEntity;
 import com.mojang.logging.LogUtils;
 
 import appeng.api.config.Actionable;
@@ -24,11 +25,12 @@ import appeng.menu.MenuOpener;
 import appeng.menu.locator.MenuLocators;
 import appeng.menu.me.items.CraftingTermMenu;
 import appeng.parts.AEBasePart;
-import dev.watdafawx.foxstweaks.ClientConfig;
+import dev.watdafawx.foxstweaks.client.wires.RitualLines;
 import dev.watdafawx.foxstweaks.dev.CheckReport;
 import dev.watdafawx.foxstweaks.dev.MeWorkshop;
 import dev.watdafawx.foxstweaks.dev.ritual.MysticalRigs;
 import dev.watdafawx.foxstweaks.dev.ritual.RitualRig;
+import dev.watdafawx.foxstweaks.ritual.RitualShow;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.AccessibilityOnboardingScreen;
@@ -39,6 +41,8 @@ import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
@@ -115,6 +119,23 @@ public final class RitualShot {
         });
     }
 
+    /** Puts that on the first pedestal of the altar. */
+    private static void junk(ServerLevel level, ItemStack what) {
+        var at = ((InfusionAltarTileEntity) level.getBlockEntity(altar)).getPedestalPositions().getFirst();
+        ((BaseInventoryTileEntity) level.getBlockEntity(at)).getInventory().setStackInSlot(0, what);
+    }
+
+    private static void film(String what, int frames) {
+        for (var i = 0; i < frames; i++) {
+            var name = "film-" + what + "-" + String.format("%03d", i) + ".png";
+            step(1, () -> {
+                var mc = Minecraft.getInstance();
+                Screenshot.grab(mc.gameDirectory, name, mc.getMainRenderTarget(), m -> {
+                });
+            });
+        }
+    }
+
     private static IGrid grid() {
         return me == null || !(Minecraft.getInstance().getSingleplayerServer().overworld().getBlockEntity(me.face) instanceof InterfaceBlockEntity be) ? null : be.getMainNode().getGrid();
     }
@@ -163,41 +184,38 @@ public final class RitualShot {
         until("AE2 knows the pattern", 200, () -> grid().getCraftingService().isCraftable(AEItemKey.of(wanted.out())));
         view(4.5, 5, 6.5);
         shot("r1-before");
-        // One craft for each look, a frame each tick, to make a film of.
-        for (var style : ClientConfig.RitualStyle.values()) {
+        // Something left on a pedestal first, so that the altar refuses; then it is taken away and the craft runs to its end.
+        server(10, (level, player) -> {
+            var storage = grid().getStorageService().getInventory();
+            wanted.in().forEach(in -> storage.insert(AEItemKey.of(in), in.getCount(), Actionable.MODULATE, IActionSource.empty()));
+            had = stored();
+            junk(level, new ItemStack(Items.COBBLESTONE));
+            var self = IActionSource.ofMachine((InterfaceBlockEntity) level.getBlockEntity(me.face));
+            plan = grid().getCraftingService().beginCraftingCalculation(level, () -> self, AEItemKey.of(wanted.out()), wanted.out().getCount(), CalculationStrategy.REPORT_MISSING_ITEMS);
+        });
+        until("AE2 plans it", 1000, () -> plan != null && plan.isDone());
+        server(1, (level, player) -> {
+            var self = IActionSource.ofMachine((InterfaceBlockEntity) level.getBlockEntity(me.face));
+            var sent = grid().getCraftingService().submitJob(plan.get(), null, null, false, self);
+            REPORT.check("AE2 starts the job", sent.successful(), String.valueOf(sent.errorCode()));
+        });
+        film("refused", 80);
+        server(1, (level, player) -> junk(level, ItemStack.EMPTY));
+        film("craft", 170);
+        until("the result is back in the network", 1500, () -> stored() > had);
+        step(40, () -> {
+        });
+        // The look of a stuck one, sent to the client by hand: the infusion altar has nothing to run out of.
+        for (var i = 0; i < 40; i++)
             step(1, () -> {
-                ClientConfig.RITUAL_STYLE.set(style);
-                plan = null;
+                var level = Minecraft.getInstance().level;
+                var places = new ArrayList<>(((InfusionAltarTileEntity) level.getBlockEntity(altar)).getPedestalPositions().stream().filter(at -> level.getBlockEntity(at) != null).toList());
+                places.add(altar);
+                RitualLines.receive(new RitualShow(altar, altar.above(), places, RitualShow.State.STUCK, wanted.out().copyWithCount(1)));
             });
-            server(5, (level, player) -> {
-                var storage = grid().getStorageService().getInventory();
-                wanted.in().forEach(in -> storage.insert(AEItemKey.of(in), in.getCount(), Actionable.MODULATE, IActionSource.empty()));
-                had = stored();
-                var self = IActionSource.ofMachine((InterfaceBlockEntity) level.getBlockEntity(me.face));
-                plan = grid().getCraftingService().beginCraftingCalculation(level, () -> self, AEItemKey.of(wanted.out()), wanted.out().getCount(), CalculationStrategy.REPORT_MISSING_ITEMS);
-            });
-            until("AE2 plans it for " + style, 1000, () -> plan != null && plan.isDone());
-            server(1, (level, player) -> {
-                var self = IActionSource.ofMachine((InterfaceBlockEntity) level.getBlockEntity(me.face));
-                var sent = grid().getCraftingService().submitJob(plan.get(), null, null, false, self);
-                REPORT.check("AE2 starts the job for " + style, sent.successful(), String.valueOf(sent.errorCode()));
-            });
-            step(12, () -> {
-            });
-
-            for (var i = 0; i < 80; i++) {
-                var name = "film-" + style.name().toLowerCase(Locale.ROOT) + "-" + String.format("%03d", i) + ".png";
-                step(1, () -> {
-                    var mc = Minecraft.getInstance();
-                    Screenshot.grab(mc.gameDirectory, name, mc.getMainRenderTarget(), m -> {
-                    });
-                });
-            }
-
-            until("the result of " + style + " is back in the network", 1500, () -> stored() > had);
-            step(40, () -> {
-            });
-        }
+        shot("r6-stuck");
+        step(60, () -> {
+        });
 
         server(5, (level, player) -> {
             player.connection.teleport(me.face.getX() + 0.5, me.face.getY() - 1, me.face.getZ() + 3.5, 180, 0);

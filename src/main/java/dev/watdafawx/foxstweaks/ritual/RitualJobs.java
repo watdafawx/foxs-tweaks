@@ -31,7 +31,7 @@ final class RitualJobs extends SavedData {
     /** Looks at a ritual whose items are gone although it does nothing, before it is given up: five seconds. */
     private static final int LOST = 20;
     /** Looks before the player is told what it waits for, and between two tellings: two seconds. */
-    private static final int TELL = 8;
+    static final int TELL = 8;
     private static final String NAME = "foxstweaks_rituals";
 
     private final Map<BlockPos, RitualJob> jobs = new LinkedHashMap<>();
@@ -40,6 +40,10 @@ final class RitualJobs extends SavedData {
 
     private static RitualJobs of(ServerLevel level) {
         return level.getDataStorage().computeIfAbsent(new Factory<>(RitualJobs::new, (tag, registries) -> load(level, tag, registries)), NAME);
+    }
+
+    static boolean used(ServerLevel level, BlockPos pos) {
+        return of(level).jobs.values().stream().anyMatch(job -> job.uses(pos));
     }
 
     static @Nullable RitualJob at(ServerLevel level, BlockPos pos) {
@@ -172,6 +176,8 @@ final class RitualJobs extends SavedData {
 
             if (made == null && goesOn(job, ritual))
                 return false;
+
+            job.made = made != null;
 
             if (made != null)
                 made.stream().filter(stack -> !stack.isEmpty()).forEach(job.back::add);

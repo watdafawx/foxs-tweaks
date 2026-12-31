@@ -109,3 +109,12 @@ there the batch waits. Marked: natural altar, Ara Vitae, hellfire forge, Tabula 
 - Seen red: without the taking of leftovers, the look for things in the way and `goesOn`; with jobs not saved. The cases under "what goes
   wrong" failed before their fix, except: the forge without its provider and a promised bucket that does come back (both were fine), an adapter
   that throws in `plan` (not run alone; `run` took the server down), and two written with the fix (`set` throws halfway, a batch during a ritual).
+
+## Effects
+
+`RitualShow` (optional payload, players within 56 blocks) tells clients of a ritual: RUNNING or STUCK (waiting for as long as the player is told after),
+DONE or FAILED, and REFUSED with the blocks in the way (sent with each telling of a refusal; only for "occupied" are blocks around the machine that
+hold something marked too, a best guess). `client/wires/RitualLines` draws them; flat colours only, see the class comment. Settings: client
+`ritualEffects`, `ritualStyle`, `ritualStuckWarning`, `ritualOutputPreview`, `ritualRefusalMarks`, `ritualFinishBurst`, `ritualFinishSound`.
+`runRitualShot` (`run-ritual-shot`, needs AE2, Mystical Agriculture, shaders) films a refusal and a craft; the stuck look there is sent by hand,
+the infusion altar has nothing to run out of. Frames are `screenshots/film-*.png`, joined with ffmpeg.

@@ -6,6 +6,9 @@
   chest, no filters, and it does not matter if the recipe uses fewer pedestals than you have. The result comes back into the provider.
 - Works with Mystical Agriculture and MA Plus, Ars Nouveau, Actually Additions, Powah, Draconic Evolution, Nature's Aura, Neo Vitae, Occultism,
   Theurgy, Forbidden & Arcanus, Roots Classic, EvilCraft, Reliquary and Astral Sorcery.
+- A craft of ours is marked in the world: a ritual circle, data cubes, a scan, motes in orbit, or all four (`ritualStyle`). It turns red when it is
+  stuck, the item being made floats over the machine, a flash and a chime end it, and a machine that refuses a pattern shows what is in the way.
+  Each of these has its own client setting, and `ritualEffects` turns off all of them.
 - Something missing (power, Source, blood, night, a pedestal)? It is shown over your hotbar near the altar and in the Pattern Access Terminal.
 - Whatever goes wrong, a broken pedestal, altar or provider, a restart, a second provider on the same pedestals, every item ends up in the network, in
   its block or on the floor, once. Items that players put or throw there are left alone.

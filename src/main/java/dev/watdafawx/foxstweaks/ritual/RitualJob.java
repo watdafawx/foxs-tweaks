@@ -46,6 +46,8 @@ final class RitualJob {
     int looks, polls, lost;
     /** For machines that forget in a restart that they have begun: that it has. */
     boolean begun;
+    /** Not saved: the machine made what was asked, which the finishing effect is for. */
+    boolean made;
     /** Not saved: it was seen under way since the server started. */
     boolean resumed;
     /** Not saved: the machine as it was seen last, null after a restart and while its chunk is not loaded. */
