@@ -76,7 +76,9 @@ public final class ServerConfig {
     }
 
     public static final ModConfigSpec.BooleanValue SPAWN_ANCHORS_ENABLED = BUILDER
-            .comment("Allow virtual spawn anchors (/foxstweaks anchor add|remove|list|tp) that force-load chunks, run random ticks (Dreadful Dirt, crops), activate spawners, and prevent mob despawning.")
+            .comment(
+                    "Let Mob & Chunk Loaders work: they keep chunks loaded, run random ticks (crops, Dreadful",
+                    "Dirt), keep spawners active and stop mobs despawning. Also set up with /foxstweaks anchor.")
             .define("spawnAnchorsEnabled", true);
 
     public static final ModConfigSpec.IntValue SPAWN_ANCHORS_MAX_RADIUS = BUILDER
@@ -107,9 +109,10 @@ public final class ServerConfig {
 
     public static final ModConfigSpec.BooleanValue HOLOGRAMS_ENABLED = BUILDER
             .comment(
-                    "Allow the Hologram Wand to place holograms. Holograms are decoration only: a block shape drawn",
-                    "at a spot, with no collision, no light, no ticking and nothing to break.",
-                    "Turn this off to remove the feature without removing the mod.")
+                    "Allow the Hologram Wand. Holograms are decoration only: no collision and nothing to break",
+                    "(light parts can give light).",
+                    "",
+                    "Off: holograms can no longer be placed or edited.")
             .define("hologramsEnabled", true);
 
     public static final ModConfigSpec.IntValue HOLOGRAMS_MAX_PER_DIMENSION = BUILDER
@@ -166,8 +169,8 @@ public final class ServerConfig {
 
     public static final ModConfigSpec.IntValue HOLOGRAM_TIMELINE_MAX_TRACKS = BUILDER
             .comment(
-                    "Maximum number of keyframe tracks in one hologram's timeline (one track = one animated property",
-                    "of one layer or group). Specs over the cap are refused when saved, from the editor.")
+                    "Most keyframe tracks in one hologram's timeline (one track animates one property of one",
+                    "layer or group). A hologram over the limit cannot be saved.")
             .defineInRange("hologramTimelineMaxTracks", 64, 0, 256);
 
     public static final ModConfigSpec.IntValue HOLOGRAM_TIMELINE_MAX_KEYS = BUILDER
@@ -177,20 +180,18 @@ public final class ServerConfig {
 
     public static final ModConfigSpec.IntValue HOLOGRAM_IMAGE_MAX_LAYERS = BUILDER
             .comment(
-                    "Maximum number of image layers (pictures, GIFs, videos from the asset store) in one hologram.",
-                    "Each visible image layer is one textured quad per frame plus one texture upload per animation frame.")
+                    "Most picture layers (pictures, GIFs, videos and skybox panoramas) in one hologram. Each",
+                    "costs some frame time.")
             .defineInRange("hologramImageMaxLayers", 8, 0, 16);
 
     public static final ModConfigSpec.IntValue HOLOGRAM_AUDIO_MAX_PER_VALUE = BUILDER
             .comment(
-                    "Maximum number of audio modulations stacked on one hologram value (one effect parameter, or one",
-                    "property of one layer or group). Specs over the cap are refused when saved. 0 turns music",
-                    "reactive holograms off for new saves.")
+                    "Most music reactions stacked on one hologram value. A hologram over the limit cannot be",
+                    "saved. 0: no new music-reactive holograms can be saved.")
             .defineInRange("hologramAudioMaxPerValue", 4, 0, 8);
 
     public static final ModConfigSpec.IntValue HOLOGRAM_AUDIO_MAX_PER_HOLOGRAM = BUILDER
-            .comment(
-                    "Maximum number of audio modulations in one hologram, over every effect, layer and group.")
+            .comment("Most music reactions in one hologram, counting every effect, layer and group.")
             .defineInRange("hologramAudioMaxPerHologram", 64, 0, 256);
 
     static {
@@ -200,9 +201,10 @@ public final class ServerConfig {
 
     public static final ModConfigSpec.BooleanValue MEDIA_FFMPEG_ENABLED = BUILDER
             .comment(
-                    "Allow turning an uploaded video into a frame sequence (JPEG frames) for hologram images.",
-                    "The work is done by a separate ffmpeg process, never in the game's own threads.",
-                    "Turn this off to remove the feature without removing the mod.")
+                    "Let the server convert uploaded videos (also WebP and AVIF pictures) into hologram frames",
+                    "with ffmpeg, a separate program that must be installed on the server.",
+                    "",
+                    "Off: the server refuses video uploads.")
             .define("mediaFfmpegEnabled", true);
 
     public static final ModConfigSpec.ConfigValue<String> MEDIA_FFMPEG_PATH = BUILDER
@@ -226,22 +228,26 @@ public final class ServerConfig {
     static { BUILDER.push("assets"); }
 
     public static final ModConfigSpec.IntValue ASSET_MAX_FILE_MB = BUILDER
-            .comment("Maximum uploaded file and canonical asset size, in MB.")
+            .comment(
+                    "Largest picture upload, and largest size any stored picture, animation or model may have, in",
+                    "MB.")
             .defineInRange("assetMaxFileMb", 2, 1, 64);
 
     public static final ModConfigSpec.IntValue ASSET_MAX_WORLD_MB = BUILDER
             .comment("Maximum stored asset quota per world, in MB.")
             .defineInRange("assetMaxWorldMb", 200, 1, 4096);
-    public static final ModConfigSpec.BooleanValue ASSET_UPLOAD_EVERYONE = BUILDER.comment("Allow everyone to upload; otherwise operators only.").define("assetUploadEveryone", false);
+    public static final ModConfigSpec.BooleanValue ASSET_UPLOAD_EVERYONE = BUILDER.comment("Let every player upload pictures, videos and models for holograms. Off: only operators.").define("assetUploadEveryone", false);
     public static final ModConfigSpec.BooleanValue HOLOGRAM_ALLOW_EXTERNAL_URLS = BUILDER
             .comment("Allow hologram image/video layers (via WATERMeDIA) and 3D model layers to stream directly from http(s) URLs without uploading through the server.")
             .define("hologramAllowExternalUrls", true);
 
-    public static final ModConfigSpec.IntValue ASSET_MAX_DIMENSION = BUILDER.comment("Larger images are downscaled preserving aspect ratio.").defineInRange("assetMaxDimension", 256, 16, 1024);
+    public static final ModConfigSpec.IntValue ASSET_MAX_DIMENSION = BUILDER.comment(
+                    "Longest side of a stored picture, in pixels. Larger pictures are scaled down, keeping their",
+                    "shape.").defineInRange("assetMaxDimension", 256, 16, 1024);
 
-    public static final ModConfigSpec.IntValue ASSET_MAX_FPS = BUILDER.comment("Maximum animation frames per second.").defineInRange("assetMaxFps", 15, 1, 30);
+    public static final ModConfigSpec.IntValue ASSET_MAX_FPS = BUILDER.comment("Most frames per second of an animation. Faster GIF frames are slowed to this.").defineInRange("assetMaxFps", 15, 1, 30);
 
-    public static final ModConfigSpec.IntValue ASSET_MAX_SECONDS = BUILDER.comment("Maximum animation duration in seconds.").defineInRange("assetMaxSeconds", 10, 1, 30);
+    public static final ModConfigSpec.IntValue ASSET_MAX_SECONDS = BUILDER.comment("Longest animation, in seconds. A longer GIF is refused; a video is cut to this length.").defineInRange("assetMaxSeconds", 10, 1, 30);
 
     public static final ModConfigSpec.IntValue ASSET_MAX_PER_PLAYER = BUILDER.comment("Maximum assets owned by each player.").defineInRange("assetMaxPerPlayer", 100, 1, 10000);
     static {
@@ -374,7 +380,7 @@ public final class ServerConfig {
             .define("infuserMoreEnchantments", true);
 
     public static final ModConfigSpec.BooleanValue INFUSER_CURSES = BUILDER
-            .comment("With infuserMoreEnchantments: offer curses too.")
+            .comment("Also offer curses, when Infuser: All Table Enchantments is on.")
             .define("infuserCurses", false);
 
     static {
@@ -391,7 +397,9 @@ public final class ServerConfig {
             .define("magnetAllowInstant", true);
 
     public static final ModConfigSpec.BooleanValue MAGNET_ALLOW_VOID = BUILDER
-            .comment("Allow the magnet's void filter to delete picked-up items.")
+            .comment(
+                    "Allow magnets and Magnetars to destroy things: the void filter, destroying what does not",
+                    "fit, and a full Magnetar destroying extra experience.")
             .define("magnetAllowVoid", true);
 
     public static final ModConfigSpec.BooleanValue MAGNET_AE_NEEDS_RANGE = BUILDER
