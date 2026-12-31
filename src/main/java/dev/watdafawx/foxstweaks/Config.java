@@ -129,6 +129,25 @@ public final class Config {
                     "after changing it. Anything built in the copy stays on disk.")
             .define("overworldCopy", true);
 
+    public static final ModConfigSpec.EnumValue<dev.watdafawx.foxstweaks.structures.StructureOverlap.Mode> STRUCTURE_OVERLAP_FIX = BUILDER
+            .comment(
+                    "Keep structures from generating into each other. Of two that would clash, one is left out:",
+                    "large surface structures win over small ones, small ones over underground ones. Which one",
+                    "depends only on the world seed, not on where you explore first. One-block decorations are",
+                    "ignored. Changes world generation, so:",
+                    "AUTO: on for worlds created with it, off for worlds that already existed (each world",
+                    "remembers). ON / OFF: force it for every world, existing ones too.",
+                    "Stands down when Overlapless, Structurify or another overlap mod is installed.",
+                    "Server side. Takes effect on the next world load.")
+            .defineEnum("structureOverlapFix", dev.watdafawx.foxstweaks.structures.StructureOverlap.Mode.AUTO);
+
+    public static final ModConfigSpec.BooleanValue STRUCTURE_OVERLAP_MOVING = BUILDER
+            .comment(
+                    "With structureOverlapFix, try to move the structure that loses up to 64 blocks instead of",
+                    "leaving it out. It is generated again at the new spot, so biome and height are checked there.",
+                    "Off by default: not yet checked in game for floating or buried buildings.")
+            .define("structureOverlapMoving", false);
+
     static {
         BUILDER.pop();
     }

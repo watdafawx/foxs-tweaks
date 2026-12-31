@@ -19,6 +19,7 @@ keep feature detail out of this file.
 | TACZ ammo box, attachment numbers, model fast path | `tacz/AmmoBoxResetHandler`, `mixin/Tacz*`, `client/compat/TaczBedrockQuads` | [tacz.md](docs/agents/tacz.md) |
 | Small client patches (EZActions, GuideME, Sophisticated render cache, Hats, Iris search, TrashSlot, Functional Storage drawer culling, Distant Horizons refresh and streak fix, Ad Astra radio end of stream, JEI memory) | `client/DhRefreshQueue`, `client/compat/DistantHorizons*`, `mixin/AdAstraRadio*`, `client/compat/Jei*`, `mixin/Jei*`, `mixin/MineColonies*`, `mixin/*Dh*`, `mixin/IconPicker*`, `mixin/GuideMe*`, `mixin/BackpackRenderInfo*`, `mixin/Hats*`, `client/compat/Iris*`, `mixin/Iris*`, `mixin/TrashSlot*`, `client/compat/DrawerDisplayCulling`, `mixin/FunctionalStorage*` | [client-tweaks.md](docs/agents/client-tweaks.md) |
 | Server/perf patches (Scroll Shelf, Fauna, mekmm, Grilling, Transmog, Architectury, Curios cache, GPUShift, Lootr vs Chickens, Taverns rumor, ExtendedAE Plus super machine cards + InsaneAE boost) | `compat/ScrollShelf*`, `compat/FaunaRoost*`, `compat/Mekmm*`, `mixin/Grilling*`, `mixin/SkewerRecipes*`, `mixin/Transmog*`, `mixin/Architectury*`, `mixin/CuriosCache*`, `mixin/GpuShift*`, `mixin/Chickens*`, `mixin/LootRoll*`, `mixin/AdventurersGuild*`, `compat/SuperMachineCards`, `compat/InsaneAeBoost`, `mixin/InsaneAe*` | [server-perf.md](docs/agents/server-perf.md) |
+| Structure overlap fix (structures do not generate into each other, seed-only priority, optional moving) | `structures/`, `mixin/StructureOverlap*`, `dev/StructureOverlapCheck` | [structure-overlap.md](docs/agents/structure-overlap.md) |
 | TorchMaster (and other spawn blockers) vs Fauna Engine creatures (Book of Dragons) | `compat/FaunaSpawnCheck`, `mixin/FaunaSpawnerSpawnCheck*`, `mixin/TorchmasterFaunaList*`, `dev/FaunaTorchCheck` | [fauna-spawns.md](docs/agents/fauna-spawns.md) |
 | Spawn Ward (a Mega Torch + Dread Lamp block over a player-chosen box) | `spawnward/`, `client/SpawnWard*`, `client/dev/SpawnWard*Check` | [spawn-ward.md](docs/agents/spawn-ward.md) (GUI look: [gui-kit.md](docs/agents/gui-kit.md)) |
 | Rain Shield (a block that stops rain, snow and optionally lightning over a chosen box; shares the Spawn Ward's screen) | `spawnward/Rain*`, `mixin/*RainShield*`, `client/RainShieldClient`, `client/dev/RainShieldShot`, `dev/RainShieldCheck` | [rain-shield.md](docs/agents/rain-shield.md) (+ [spawn-ward.md](docs/agents/spawn-ward.md)) |
@@ -231,6 +232,9 @@ quality-of-life features sharing a jar, among them:
 41. **Quantum Crafter card** - `quantum/*`: AdvancedAE's Quantum Crafter takes AE2's Crafting Card and orders what its patterns are short of. See [Quantum Crafter](docs/agents/quantum-crafter.md).
 
 42. **Crafting times** - `crafttime/*`, `client/crafttime/*`: how long each item and the whole job takes, on AE2's own crafting screens, and what holds it up. Only watches, no mixins. See [Crafting times](docs/agents/crafting-times.md).
+
+43. **Structure overlap fix** - `structures/*`: of two structures that would clash, one is left out (or moved). On for new worlds. See
+    [Structure overlap fix](docs/agents/structure-overlap.md).
 
 **Every parent mod is optional.** The mod must load and behave correctly with either, both, or
 neither installed. This is the single most important invariant in the codebase — see

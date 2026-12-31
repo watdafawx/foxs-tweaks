@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.189.0
+
+- New worlds: structures no longer generate into each other. Of two that would clash one is left out, large surface structures before small
+  ones, small ones before underground ones. The same seed always gives the same result. Existing worlds are not changed (`structureOverlapFix`
+  forces it on or off). `structureOverlapMoving` (off) tries to move the loser up to 64 blocks instead.
+- Stands down when Overlapless, Structurify or another overlap mod is installed.
+
 ## 1.188.0
 
 - Wires: click a wire in the chart and its settings open in a window over it, with your inventory beside them. Everything takes one line, tooltips explain the rest.

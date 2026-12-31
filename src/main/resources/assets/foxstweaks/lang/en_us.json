@@ -154,6 +154,8 @@
   "foxstweaks.configuration.overworldCopyInstantTeleport": "Overworld Copy Instant Teleport",
   "foxstweaks.configuration.overworldCopyFlatSurface": "Overworld Copy Flat Surface",
   "foxstweaks.configuration.overworldCopyPortalDye": "Overworld Copy Portal Dye",
+  "foxstweaks.configuration.structureOverlapFix": "Structure Overlap Fix",
+  "foxstweaks.configuration.structureOverlapMoving": "Move Overlapping Structures",
   "foxstweaks.configuration.affixTooltipPanel": "Affix Tooltip Panel",
   "foxstweaks.configuration.affixToggleGui": "Affix Toggle GUI",
   "foxstweaks.configuration.enchantToggle": "Enchant Toggle",

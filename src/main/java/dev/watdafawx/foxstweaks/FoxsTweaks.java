@@ -73,6 +73,11 @@ public class FoxsTweaks {
 
         dev.watdafawx.foxstweaks.wires.Wires.init(modBus);
 
+        // Structures that do not generate into each other. Vanilla classes only; off unless the world wants it.
+        dev.watdafawx.foxstweaks.structures.StructureOverlap.init();
+        if (!FMLEnvironment.production && Boolean.getBoolean("foxstweaks.structureOverlapCheck"))
+            dev.watdafawx.foxstweaks.dev.StructureOverlapCheck.install();
+
         // Overworld copy: datapack dimension + portals made of a vanilla frame block and vanilla portal blocks.
         dev.watdafawx.foxstweaks.dimension.OverworldCopyEvents.init(modBus);
 

@@ -767,6 +767,14 @@ neoForge {
         // from the mods folders below, see "headlessChecks". run-quantum/mods: AE2, GuideME, AdvancedAE, geckolib (and Iris, Sodium for the
         // screenshots). run-quantum-packs/mods: also InsaneAE, MEGA Cells, Cloth Config, AE2 Overclocked, Omnisequence, Applied Enhancements,
         // ExtendedAE, Glodium, ldlib2. run-quantum-addon/mods: the first four and AdvancedAE Addon.
+        // Headless check of the structure overlap fix in a new vanilla world (dev/StructureOverlapCheck). Writes
+        // run-structures-server/foxstweaks-structure-overlap-check.txt. No extra mods.
+        structureOverlapCheck {
+            server()
+            gameDirectory = file('run-structures-server')
+            systemProperty 'foxstweaks.structureOverlapCheck', 'true'
+            programArgument '--nogui'
+        }
         quantumCrafterCheck {
             server()
             gameDirectory = file('run-quantum-server')
@@ -1386,6 +1394,9 @@ tasks.register('liveClasspath') {
 // Headless checks that share a client's mods (docs/agents/headless-checks.md): the server's folder gets that client's mods without those
 // that need a window, a new flat world and a free port, and the run fails unless its report ends with "ALL PASS".
 def headlessChecks = [
+        // no mods folder to copy, and a normal world with structures instead of the flat one
+        structureOverlapCheck: [mods: null, dir: 'run-structures-server', report: 'foxstweaks-structure-overlap-check.txt',
+                world: ['level-type=minecraft\\:normal', 'level-seed=12345', 'generate-structures=true']],
         magnetCheck     : [mods: 'run-magnet/mods', dir: 'run-magnet-server', report: 'foxstweaks-magnet-check.txt'],
         magnetRulesCheck: [mods: 'run-magnet/mods', dir: 'run-magnet-server', report: 'foxstweaks-magnet-rules-check.txt'],
         craftTimesCheck: [mods: 'run-craft-times/mods', dir: 'run-craft-times-server', report: 'foxstweaks-craft-times-check.txt'],
@@ -1398,16 +1409,20 @@ def headlessChecks = [
 headlessChecks.each { name, check ->
     tasks.matching { it.name == "run${name.capitalize()}" }.configureEach {
         doFirst {
-            if (!file(check.mods).directory)
-                throw new GradleException("${check.mods} is missing: copy it from the main checkout")
-            project.sync {
-                from check.mods
-                into "${check.dir}/mods"
-                exclude 'iris-*', 'sodium-*'
+            if (check.mods) {
+                if (!file(check.mods).directory)
+                    throw new GradleException("${check.mods} is missing: copy it from the main checkout")
+                project.sync {
+                    from check.mods
+                    into "${check.dir}/mods"
+                    exclude 'iris-*', 'sodium-*'
+                }
             }
+            project.mkdir check.dir
             project.delete "${check.dir}/world", "${check.dir}/${check.report}"
-            file("${check.dir}/server.properties").text = ['level-type=minecraft\\:flat', 'level-seed=0', 'generate-structures=false', 'difficulty=peaceful',
-                    'online-mode=false', 'spawn-protection=0', 'server-port=0', 'sync-chunk-writes=false'].join('\n')
+            def world = check.world ?: ['level-type=minecraft\\:flat', 'level-seed=0', 'generate-structures=false']
+            file("${check.dir}/server.properties").text = (world + ['difficulty=peaceful',
+                    'online-mode=false', 'spawn-protection=0', 'server-port=0', 'sync-chunk-writes=false']).join('\n')
         }
         doLast {
             def report = file("${check.dir}/${check.report}")

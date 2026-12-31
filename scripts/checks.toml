@@ -5,6 +5,10 @@
 code = ["src/main/java/dev/watdafawx/foxstweaks/"]
 watched = ["src/main", "gradle/fox-ui"]
 
+# --- world generation
+[structureOverlapCheck]
+files = ["structures/**", "mixin/StructureOverlap*", "dev/StructureOverlapCheck.java"]
+
 # --- search, tooltips, small screens
 [searchAssistCheck]
 files = ["client/search/**", "mixin/EditBoxSearchAssistMixin.java", "mixin/WidgetDidYouMeanMixin.java"]

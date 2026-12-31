@@ -217,6 +217,10 @@ A fresh copy of the Overworld to mine and explore. Build a portal like a Nether 
 
 ![A dyed portal](docs/screenshots/overworld-copy-portal.png)
 
+## Structures that don't clash
+
+In new worlds, structures no longer generate into each other: of two that would, one is left out (small ones give way to large ones, underground ones to both), or moved aside if you turn that on. The same seed always gives the same result. Existing worlds stay as they are unless you force it in the config. It does nothing if another overlap mod is installed.
+
 ## Mob & Chunk Loader
 
 Keeps your farm running while you're away: the area stays loaded, crops grow, spawners work and mobs don't vanish.
