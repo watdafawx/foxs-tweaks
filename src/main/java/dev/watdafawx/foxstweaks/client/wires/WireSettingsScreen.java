@@ -1,6 +1,7 @@
 package dev.watdafawx.foxstweaks.client.wires;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -19,6 +20,7 @@ import java.util.stream.Stream;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
+import dev.watdafawx.foxstweaks.ClientConfig;
 import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import dev.watdafawx.foxstweaks.wires.Kind;
 import dev.watdafawx.foxstweaks.wires.Split;
@@ -44,6 +46,7 @@ import io.github.watdafawx.foxui.KitScaled;
 import io.github.watdafawx.foxui.KitSegmentedControl;
 import io.github.watdafawx.foxui.KitSprites;
 import io.github.watdafawx.foxui.KitSwitch;
+import net.neoforged.fml.ModList;
 import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
@@ -54,6 +57,10 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.core.registries.BuiltInRegistries;
+import dev.watdafawx.foxstweaks.wires.NodeRef;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.util.FormattedCharSequence;
@@ -64,7 +71,8 @@ import net.minecraft.world.item.Items;
 /**
  * The settings of one wire, in a window over the chart ({@link WiresScreen}), which stays in sight and keeps the data: this screen is a layer on
  * top of it. Two columns: what the wire does at the left, its filters and the inventory at the right, that one exactly as wide as an
- * inventory. An open filter is a panel beside the window, so that nothing in the inventory moves.
+ * inventory. An open filter, or the block of an end for picking its side ({@link WireSideView}), is a panel beside the window, so that
+ * nothing in the inventory moves.
  *
  * <p>Keep it to one line and one height for every setting. What does not fit goes into a tooltip.
  */
@@ -105,6 +113,9 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
     private final Map<String, AbstractWidget> named = new LinkedHashMap<>();
     /** The filter in the panel, -1 for none. One more than there are: a new one, not there before it has an entry. */
     private int open = -1;
+    /** The end whose block is in that panel instead: 0 the source, 1 the target, -1 none. */
+    private int picking = -1;
+    private final WireSideView.Motion motion = new WireSideView.Motion();
     /** The entry of it whose amounts are in the panel. */
     private @Nullable String picked;
     private int scroll, rows, nameY;
@@ -282,6 +293,9 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
         if (!filters)
             open = -1;
 
+        if (!wire.kind().moves())
+            picking = -1;
+
         open = Math.min(open, Math.min(filters().slots().size(), WireFilter.SLOTS - 1));
 
         // Heights first, as the window is centred.
@@ -294,7 +308,7 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
                 INVENTORY + 11 + (filters ? 0 : wire.kind().moves() ? upgrade + 6 : 6));
         tall = 7 + headH + 9 + tabRows * ROW - 1 + 10 + bodyH + PAD;
 
-        left = Math.max((width - W) / 2, open >= 0 ? EDGE + PANEL_W + 2 : 0);
+        left = Math.max((width - W) / 2, beside() ? EDGE + PANEL_W + 2 : 0);
         left = Math.max(0, Math.min(left, width - W - EDGE));
         top = Math.max(0, (height - tall) / 2);
         lx = left + PAD;
@@ -319,6 +333,8 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
 
         if (open >= 0)
             addFilter(wire);
+        else if (picking >= 0)
+            addPicker();
     }
 
     /** Someone else's change must not take what is being typed, nor store it half. */
@@ -529,8 +545,8 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
             return;
 
         label(2, "sides", WireLook.text("sides.tip"));
-        put("from_side", new SideChoice(wire.fromSide(), s -> sides(s, wire().toSide())), lx + AT, y + 2 * ROW, WireLook.text("from_side.tip"));
-        put("to_side", new SideChoice(wire.toSide(), s -> sides(wire().fromSide(), s)), lx + LEFT_W - HALF, y + 2 * ROW, WireLook.text("to_side.tip"));
+        put("from_side", sideKey(0), lx + AT, y + 2 * ROW, WireLook.text(whole(0) ? "side.whole.tip" : "from_side.tip"));
+        put("to_side", sideKey(1), lx + LEFT_W - HALF, y + 2 * ROW, WireLook.text(whole(1) ? "side.whole.tip" : "to_side.tip"));
 
         label(4, "split", WireLook.text("split.tip"));
         put("split", new KitDropdown<>(this::theme, FoxKit.POPOVERS, CONTROL, 16, List.of(Split.values()), wire.split(), s -> WireLook.text("split." + WireLook.lower(s)),
@@ -562,24 +578,174 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
         }
     }
 
-    /** A dropdown narrow enough for two of them and an arrow in the width of one. */
-    private final class SideChoice extends KitDropdown<Optional<Direction>> {
-        private static final List<Optional<Direction>> ALL = Stream.concat(Stream.of(Optional.<Direction>empty()),
-                Stream.of(Direction.UP, Direction.DOWN, Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST).map(Optional::of)).toList();
+    // ---- the sides
 
-        SideChoice(Optional<Direction> side, Consumer<Optional<Direction>> pick) {
-            super(WireSettingsScreen.this::theme, FoxKit.POPOVERS, HALF, 16, ALL, side,
-                    d -> d.map(s -> WireLook.text("side." + WireLook.lower(s))).orElseGet(() -> WireLook.text("side.auto")), pick);
+    private static Component side(Optional<Direction> side) {
+        return side.map(d -> WireLook.text("side." + WireLook.lower(d))).orElseGet(() -> WireLook.text("side.auto"));
+    }
+
+    private Optional<Direction> side(int end) {
+        return end == 0 ? wire().fromSide() : wire().toSide();
+    }
+
+    private KitButton sideKey(int end) {
+        return key(HALF, 16, whole(end) ? WireLook.text("side.whole.key") : side(side(end)), () -> openPicker(picking == end ? -1 : end)).setSelected(picking == end);
+    }
+
+    /** An end on an AE2 interface that stands for its whole network: sides change nothing there, as the engine asks the grid itself. */
+    private boolean whole(int end) {
+        var box = graph().boxes().get(end == 0 ? from : to);
+
+        if (box == null || box.nodes().isEmpty() || wire().kind() == Kind.ENERGY && !ModList.get().isLoaded("appflux"))
+            return false;
+
+        return box.nodes().stream().map(graph().nodes()::get).allMatch(node -> node != null && node.storageNetwork());
+    }
+
+    private void openPicker(int end) {
+        if (end >= 0 && end != picking) {
+            motion.appear();
+            var node = node(end);
+            var to = WireSideView.toPlayer(node == null ? null : node.pos());
+
+            // A picked side is what is wanted in view, else the block as the player sees it.
+            if (side(end).isPresent())
+                motion.look(side(end).get());
+            else if (to != null)
+                motion.lookFrom(to.x, to.z);
         }
 
-        @Override
-        protected void renderLabel(GuiGraphics g, int color, int yOff) {
-            g.drawString(font, getMessage(), getX() + 3, getY() + 4 + yOff, color, false);
-            int x = getX() + width - 7, y = getY() + 6 + yOff;
+        picking = end;
 
-            for (var i = 0; i < 3; i++)
-                g.fill(x + i, y + i, x + 5 - i, y + i + 1, color);
+        if (end >= 0) {
+            open = -1;
+            line = "";
         }
+
+        rebuildWidgets();
+    }
+
+    private void pickSide(Optional<Direction> side) {
+        if (whole(picking))
+            return;
+
+        motion.look(side.orElse(null));
+
+        if (picking == 0)
+            sides(side, wire().toSide());
+        else
+            sides(wire().fromSide(), side);
+    }
+
+    /** Null for a box of a linked network, or one whose blocks this player is not told. */
+    private @Nullable NodeRef node(int end) {
+        var box = graph().boxes().get(end == 0 ? from : to);
+        return box == null || box.nodes().isEmpty() ? null : graph().nodes().get(box.nodes().getFirst());
+    }
+
+    /** The block of an end as it stands in the world, or as it comes when it is not loaded here. */
+    private WireSideView.End end() {
+        var end = picking;
+        var wire = wire();
+        var node = node(end);
+        var level = minecraft.level;
+        var here = node != null && level != null && level.dimension().location().equals(node.dimension()) && level.isLoaded(node.pos());
+        var state = here ? level.getBlockState(node.pos())
+                : node != null ? BuiltInRegistries.BLOCK.get(node.block()).defaultBlockState() : Blocks.STONE.defaultBlockState();
+
+        if (state.isAir())
+            state = BuiltInRegistries.BLOCK.get(node.block()).defaultBlockState();
+
+        Map<Direction, BlockState> around = new EnumMap<>(Direction.class);
+
+        if (here)
+            for (var face : Direction.values())
+                around.put(face, level.getBlockState(node.pos().relative(face)));
+
+        return new WireSideView.End(state, here ? node.pos() : null, around, side(end), end == 0, flow(end), face -> taken(end, face),
+                node == null ? null : node.face(), whole(end));
+    }
+
+    /** How the wires of that end's box use each of its faces, this one among them. */
+    private Map<Direction, Integer> flow(int end) {
+        var box = end == 0 ? from : to;
+        Map<Direction, Integer> flow = new EnumMap<>(Direction.class);
+
+        for (var other : graph().wires().values()) {
+            if (!other.kind().moves())
+                continue;
+
+            if (other.from() == box)
+                other.fromSide().ifPresent(face -> flow.merge(face, WireSideView.OUT, (a, b) -> a | b));
+
+            if (other.to() == box)
+                other.toSide().ifPresent(face -> flow.merge(face, WireSideView.IN, (a, b) -> a | b));
+        }
+
+        return flow;
+    }
+
+    private boolean taken(int end, Direction face) {
+        var wire = wire();
+        var there = graph().find(from, to, wire.kind(), end == 0 ? Optional.of(face) : wire.fromSide(), end == 0 ? wire.toSide() : Optional.of(face));
+        return there != null && there.id() != id;
+    }
+
+    private void addPicker() {
+        int px = panelX(), auto = top + tall - PAD - 16, keys = auto - 19, view = top + 38;
+        put("end", new KitSegmentedControl(this::theme, 0, 0, INNER, 16, List.of(WireLook.text("side.from"), WireLook.text("side.to")), picking,
+                this::openPicker), px, top + 7, null);
+        put("view", new WireSideView(INNER, keys - 14 - view, this::end, motion, face -> pickSide(Optional.of(face))), px, view, null);
+        put("around", aroundKey(), px + INNER - 16, view + 2,
+                WireLook.text("side.around." + (ClientConfig.WIRES_SIDE_NEIGHBOURS.get() ? "on" : "off")));
+        var i = 0;
+        var whole = whole(picking);
+
+        for (var face : Direction.values()) {
+            var key = key(INNER / 6, 16, WireLook.text("side.key." + WireLook.lower(face)), () -> pickSide(Optional.of(face)))
+                    .setSelected(!whole && side(picking).filter(face::equals).isPresent());
+            key.active = !whole;
+            put("face_" + WireLook.lower(face), key, px + i++ * (INNER / 6), keys, WireLook.text("side." + WireLook.lower(face)));
+        }
+
+        var any = key(INNER, 16, WireLook.text(whole ? "side.whole" : "side.auto"), () -> pickSide(Optional.empty()))
+                .setSelected(whole || side(picking).isEmpty());
+        any.active = !whole;
+        put("face_auto", any, px, auto, WireLook.text(whole ? "side.whole.tip" : "side.auto.tip"));
+    }
+
+    private static final String[] EYE = { "..#####..", ".#.....#.", "#..###..#", ".#.###.#.", "..#####.." };
+
+    /** Shows or hides the blocks around the one in view: an eye, struck through while they are hidden. */
+    private KitButton aroundKey() {
+        var on = ClientConfig.WIRES_SIDE_NEIGHBOURS.get();
+        var key = new KitButton(this::theme, 0, 0, 14, 13, Component.empty(), b -> {
+            ClientConfig.WIRES_SIDE_NEIGHBOURS.set(!on);
+            ClientConfig.WIRES_SIDE_NEIGHBOURS.save();
+            rebuildWidgets();
+        }) {
+            @Override
+            protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+                // It lies on the preview, so in front of all that is drawn there.
+                g.pose().pushPose();
+                g.pose().translate(0, 0, 280);
+                super.renderWidget(g, mouseX, mouseY, partialTick);
+                var color = theme().text | 0xFF000000;
+                int x = getX() + 2, y = getY() + 3;
+
+                for (var row = 0; row < EYE.length; row++)
+                    for (var column = 0; column < EYE[row].length(); column++)
+                        if (EYE[row].charAt(column) == '#')
+                            g.fill(x + column, y + row, x + column + 1, y + row + 1, color);
+
+                if (!on)
+                    for (var i = 0; i < 7; i++)
+                        g.fill(x + 1 + i, y + 5 - i, x + 2 + i, y + 6 - i, color);
+
+                g.pose().popPose();
+            }
+        };
+        return key.setSelected(on);
     }
 
     /** Another kind drops what was set up for this one, so it asks first. */
@@ -855,6 +1021,11 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
 
     // ---- the open filter
 
+    /** Whether the panel beside the window is there. */
+    private boolean beside() {
+        return open >= 0 || picking >= 0;
+    }
+
     private int panelX() {
         return left - 2 - PANEL_W + 7;
     }
@@ -943,6 +1114,7 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
 
     private void close() {
         open = -1;
+        picking = -1;
         line = "";
         rebuildWidgets();
     }
@@ -950,6 +1122,7 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
     private void openFilter(int index) {
         var next = index == open ? -1 : Math.min(index, filters().slots().size());
         open = next;
+        picking = -1;
         line = "";
         picked = null;
         scroll = 0;
@@ -1109,8 +1282,13 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
         g.fill(0, 0, width, height, 0x60000000);
         panel(g, left, W);
 
-        if (open >= 0)
+        if (beside())
             panel(g, panelX() - 7, PANEL_W);
+
+        if (picking >= 0) {
+            var name = chart.cut(name(picking == 0).getString(), INNER);
+            g.drawString(font, name, panelX() + (INNER - font.width(name)) / 2, top + 27, theme.text, false);
+        }
 
         for (var label : labels)
             g.drawString(font, label.text, label.x, label.y + 5, theme.text, false);
@@ -1226,7 +1404,25 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
         if (theme.glass != FoxKit.PREFS.glass())
             theme = FoxKit.PREFS.loadTheme();
 
+        if (picking >= 0) {
+            Direction pointed = null;
+
+            for (var face : Direction.values()) {
+                var key = named.get("face_" + WireLook.lower(face));
+
+                if (key != null && key.isHovered())
+                    pointed = face;
+            }
+
+            motion.preview(popover ? null : pointed);
+        }
+
         super.render(g, mouseX, mouseY, partialTick);
+
+        if (picking >= 0 && named.get("view") instanceof WireSideView view) {
+            var caption = chart.cut(view.caption().getString(), INNER);
+            g.drawString(font, caption, panelX() + (INNER - font.width(caption)) / 2, view.getY() + view.getHeight() + 3, theme.text, false);
+        }
 
         if (popover)
             mouseX = mouseY = -1;
@@ -1242,6 +1438,13 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
 
         if (!lines.isEmpty())
             g.renderComponentTooltip(font, lines, mouseX, mouseY);
+
+        if (named.get("view") instanceof WireSideView view && view.isHovered()) {
+            var about = view.tip(mouseX, mouseY);
+
+            if (!about.isEmpty())
+                g.renderComponentTooltip(font, about, mouseX, mouseY);
+        }
 
         var tip = tipAt(mouseX, mouseY);
 
@@ -1465,7 +1668,7 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
             }
         } else if (slot >= 0 && wire().kind().filterable() && !stack(slot).isEmpty()) {
             take(stack(slot));
-        } else if (!in(mx, my, left, top, W, tall) && !(open >= 0 && in(mx, my, panelX() - 7, top, PANEL_W, tall))) {
+        } else if (!in(mx, my, left, top, W, tall) && !(beside() && in(mx, my, panelX() - 7, top, PANEL_W, tall))) {
             // Beside the window: back to the chart.
             onClose();
         }
@@ -1504,7 +1707,7 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
             return true;
         }
 
-        if (key == GLFW.GLFW_KEY_ESCAPE && open >= 0) {
+        if (key == GLFW.GLFW_KEY_ESCAPE && beside()) {
             close();
             return true;
         }
@@ -1568,6 +1771,18 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
         return open;
     }
 
+    /** Opens the block of an end, with a face picked or none, for the live preview. */
+    public void devPick(int end, @Nullable Direction face) {
+        openPicker(end);
+
+        if (face != null)
+            pickSide(Optional.of(face));
+    }
+
+    public int devPicking() {
+        return picking;
+    }
+
     public @Nullable KitPopover devUpgrades() {
         return upgrades;
     }
@@ -1587,7 +1802,7 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
 
     /** x, y, width and height of the window, with the panel of an open filter. */
     public int[] devWindow() {
-        var start = open >= 0 ? panelX() - 7 : left;
+        var start = beside() ? panelX() - 7 : left;
         return new int[] { start, top, left + W - start, tall };
     }
 
@@ -1605,7 +1820,9 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
                 wrong.add(one.getMessage().getString() + " leaves the window");
 
             for (var other : all)
-                if (one != other && one.getX() < other.getX() + other.getWidth() && other.getX() < one.getX() + one.getWidth() && one.getY() < other.getY() + other.getHeight()
+                // The eye lies on the block's view on purpose.
+                if (one != other && !(one instanceof WireSideView && other == named.get("around") || other instanceof WireSideView && one == named.get("around"))
+                        && one.getX() < other.getX() + other.getWidth() && other.getX() < one.getX() + one.getWidth() && one.getY() < other.getY() + other.getHeight()
                         && other.getY() < one.getY() + one.getHeight())
                     wrong.add(one.getMessage().getString() + " on " + other.getMessage().getString());
 

@@ -3,12 +3,17 @@ package dev.watdafawx.foxstweaks.client.dev;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
+
+import org.jetbrains.annotations.Nullable;
 
 import dev.watdafawx.foxstweaks.ServerConfig;
+import dev.watdafawx.foxstweaks.client.wires.WireSettingsScreen;
 import dev.watdafawx.foxstweaks.client.wires.WiresScreen;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import dev.watdafawx.foxstweaks.wires.Kind;
+import dev.watdafawx.foxstweaks.wires.NodeRef;
 import dev.watdafawx.foxstweaks.wires.Tier;
 import dev.watdafawx.foxstweaks.wires.WireNet;
 import dev.watdafawx.foxstweaks.wires.WireNetwork;
@@ -118,6 +123,51 @@ final class WiresLive {
         }
 
         open(p);
+    }
+
+    /** The panel of the item wire with the block of one of its ends open. */
+    static void sides(ServerPlayer p, int end, @Nullable Direction face, boolean alone, boolean me) {
+        var done = new boolean[1];
+        var until = System.currentTimeMillis() + 8000;
+        Consumer<ClientTickEvent.Post> open = event -> {
+            if (!done[0] && System.currentTimeMillis() < until && Minecraft.getInstance().screen instanceof WireSettingsScreen window) {
+                done[0] = true;
+                window.devPick(end, face);
+            }
+        };
+        NeoForge.EVENT_BUS.addListener(open);
+        surroundings(p, alone);
+
+        // The source barrel becomes an ME Interface that stands for its network.
+        if (me) {
+            p.serverLevel().setBlockAndUpdate(home, BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath("ae2", "interface")).defaultBlockState());
+            var graph = WireStore.get(p.server).current(p).graph;
+            var node = graph.nodes().get(WireNodePlacement.findAt(p.serverLevel(), home).getUUID());
+            graph.putNode(new NodeRef(node.id(), node.dimension(), node.pos(), node.face(), ResourceLocation.fromNamespaceAndPath("ae2", "interface"), true));
+        }
+
+        panel(p, Kind.ITEM);
+    }
+
+    /** Neighbours round the first barrel, and wires that use its faces each way, so that the side view has something to show. */
+    private static void surroundings(ServerPlayer p, boolean alone) {
+        var level = p.serverLevel();
+        level.setBlockAndUpdate(home.north(), Blocks.FURNACE.defaultBlockState());
+        level.setBlockAndUpdate(home.west(), Blocks.CRAFTING_TABLE.defaultBlockState());
+        level.setBlockAndUpdate(home.south(), Blocks.BOOKSHELF.defaultBlockState());
+        level.setBlockAndUpdate(home.below(), Blocks.STONE_BRICKS.defaultBlockState());
+
+        if (alone)
+            for (var at : List.of(home.north(), home.west(), home.south(), home.below()))
+                level.setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
+        var graph = WireStore.get(p.server).current(p).graph;
+        var ores = graph.boxOf(WireNodePlacement.findAt(level, home).getUUID()).id();
+        var coal = graph.boxOf(WireNodePlacement.findAt(level, home.offset(2, 0, 0)).getUUID()).id();
+        // In on the north, both ways on the east.
+        graph.updateWire(graph.addWire(coal, ores, Kind.ITEM).withSides(Optional.empty(), Optional.of(Direction.NORTH)));
+        graph.updateWire(graph.addWire(coal, ores, Kind.ENERGY).withSides(Optional.empty(), Optional.of(Direction.EAST)));
+        var store = graph.boxOf(WireNodePlacement.findAt(level, home.offset(8, 0, 0)).getUUID()).id();
+        graph.updateWire(graph.addWire(ores, store, Kind.FLUID).withSides(Optional.of(Direction.EAST), Optional.empty()));
     }
 
     static void open(ServerPlayer p) {

@@ -310,6 +310,9 @@ what one wire does, the side panel one thing at a time. Keep it that way: no wir
 - An edit is applied to the local graph and sent (`edit`). Snapshots from before it (`ack`) are skipped, or they would undo the
   newest change for a moment; what comes in during a drag waits until the mouse is released. The engine forgets all statuses on
   a change, so `update` keeps the last known one while a wire reads `IDLE`.
+- Side picking is `WireSideView` in the panel beside the window (`picking`): the view is remade with every change of the wire, so what moves lives in its
+  `Motion`, which the screen keeps. The eye on it is a screen button lying on the view, which ignores that corner. An end whose box is all storage
+  nodes is `whole`: the engine asks the grid and never a face (power without AppFlux still does), so no side is offered. Live screens: `wires-sides*`.
 - The side panel is rebuilt only when what it shows changed (`source`), never while a popover is open; text being typed survives it.
 - **Places of boxes.** A box still on the spot `WireGraph#addNode` gave it (`WireGraph#placedByHand` is false) is arranged by
   `WireLayout`; its place is worked out on the client and never saved. Dragging a box saves its place and only its own. Tidy

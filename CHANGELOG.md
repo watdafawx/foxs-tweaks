@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.190.0
+
+- Wires: picking a side now shows the block in 3D. Click a face to take from it or put into it; drag to turn it. Each face says its direction, and Front or
+  Back where the block has one. Colours and gliding arrows show which faces the box's wires take from, put into, or both.
+- The eye in its corner shows the blocks around it as faint ghosts (off by default).
+- An end that stands for a whole AE2 network says "Network", as sides do nothing there.
+
 ## 1.189.2
 
 - ae2helpers: the import card no longer takes away ExtendedAE Plus's upgrade slots or covers them. Its slot now sits below the other upgrade slots.

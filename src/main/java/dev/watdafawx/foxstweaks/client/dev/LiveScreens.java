@@ -44,7 +44,15 @@ final class LiveScreens {
                 served("magnetar", "the Magnetar", List.of("curios", "ae2"), MagnetLive::magnetar, MagnetLive::openMagnetar),
                 served("wires", "the wiring chart", List.of(), WiresLive::base, WiresLive::open),
                 wire("item", Kind.ITEM), wire("fluid", Kind.FLUID), wire("power", Kind.ENERGY), wire("chemical", Kind.CHEMICAL), wire("source", Kind.SOURCE),
-                wire("redstone", Kind.REDSTONE), wire("soul", Kind.SOUL));
+                wire("redstone", Kind.REDSTONE), wire("soul", Kind.SOUL),
+                sides("wires-sides", 0, null, false), sides("wires-sides-picked", 0, net.minecraft.core.Direction.UP, false),
+                sides("wires-sides-alone", 0, null, true),
+                sides("wires-sides-me", 0, null, false));
+    }
+
+    private static Entry sides(String name, int end, net.minecraft.core.Direction face, boolean alone) {
+        var me = name.endsWith("-me");
+        return served(name, "the block of an end of a wire, for picking its side", List.of(), WiresLive::base, p -> WiresLive.sides(p, end, face, alone, me));
     }
 
     private static Entry wire(String name, Kind kind) {

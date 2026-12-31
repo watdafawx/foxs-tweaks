@@ -317,14 +317,31 @@ public final class WiresShot {
         shot("c2b-power-wire", true);
         step(3, mc -> click(mc, part(mc, "tab0")));
         step(4, mc -> click(mc, part(mc, "from_side")));
-        shot("c3-side-list", false);
-        step(4, mc -> {
-            var list = FoxKit.POPOVERS.open(mc.screen);
-            check("the side button opens a list", list != null, "none");
-            click(mc, centre(list.childWidgets().get(1)));
+        step(12, mc -> {
+            check("the side button shows the block beside the window", window(mc).devPicking() == 0 && window(mc).dev("view") != null, "" + window(mc).devPicking());
+            away(mc);
         });
+        shot("c3-side-auto", true);
+        step(4, mc -> click(mc, part(mc, "face_up")));
+        step(12, mc -> away(mc));
+        shot("c3b-side-picked", false);
+        var around = new boolean[1];
+        step(3, mc -> {
+            around[0] = ClientConfig.WIRES_SIDE_NEIGHBOURS.get();
+            click(mc, part(mc, "around"));
+        });
+        step(12, mc -> {
+            check("the eye on the block's view turns the neighbours on and off, the side staying open",
+                    ClientConfig.WIRES_SIDE_NEIGHBOURS.get() != around[0] && window(mc).devPicking() == 0, "" + window(mc).devPicking());
+            away(mc);
+        });
+        shot("c3c-neighbours", false);
+        step(3, mc -> click(mc, part(mc, "around")));
+        step(3, mc -> check("and back", ClientConfig.WIRES_SIDE_NEIGHBOURS.get() == around[0], ""));
         step(10, mc -> away(mc));
         saved("a side is saved", g -> wire(g, store, furnaces, Kind.ITEM).fromSide().equals(java.util.Optional.of(Direction.UP)));
+        step(3, mc -> click(mc, part(mc, "from_side")));
+        step(3, mc -> check("the side button closes it again", window(mc).devPicking() < 0, "" + window(mc).devPicking()));
         step(12, mc -> click(mc, part(mc, "enabled")));
         saved("a wire is switched off", g -> !wire(g, store, furnaces, Kind.ITEM).enabled());
         step(4, mc -> away(mc));

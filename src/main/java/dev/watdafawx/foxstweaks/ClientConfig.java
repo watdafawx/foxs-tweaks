@@ -214,6 +214,9 @@ public final class ClientConfig {
     public static final ModConfigSpec.IntValue WIRES_CHART_HEIGHT = BUILDER
             .comment("Height of the wiring chart's window; drag its corner to change it")
             .defineInRange("wiresChartHeight", 272, 200, 2160);
+    public static final ModConfigSpec.BooleanValue WIRES_SIDE_NEIGHBOURS = BUILDER
+            .comment("Show the blocks around as faint ghosts when picking a wire's side; the small icon in that view toggles it")
+            .define("wiresSideNeighbours", false);
 
     static {
         BUILDER.pop();
