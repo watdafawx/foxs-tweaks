@@ -737,6 +737,21 @@ neoForge {
             systemProperty 'foxstweaks.configCheck', 'true'
         }
 
+        // Headless: every config value is on Fox's own settings screen exactly once (dev/SettingsCheck). No extra mods.
+        settingsCheck {
+            server()
+            gameDirectory = file('run-settings-server')
+            systemProperty 'foxstweaks.settingsCheck', 'true'
+            programArgument '--nogui'
+        }
+        // Dev-only pictures of that screen (client/dev/SettingsShot), and whether a click reaches the right file. run-settings/mods: as many
+        // supported mods as there are, with Iris and Sodium; see docs/agents/settings-screen.md.
+        settingsShot {
+            client()
+            gameDirectory = file('run-settings')
+            systemProperty 'foxstweaks.settingsShot', 'true'
+        }
+
         // Dev-only check + screenshots of the ME Variant Crafter (ae2variant/client/dev/VariantCrafterCheck):
         // report + screenshots land in run-variant/. Put AE2 + guideme + variant mods in run-variant/mods.
         variantCrafterCheck {
@@ -1449,6 +1464,7 @@ def headlessChecks = [
         // no mods folder to copy, and a normal world with structures instead of the flat one
         structureOverlapCheck: [mods: null, dir: 'run-structures-server', report: 'foxstweaks-structure-overlap-check.txt',
                 world: ['level-type=minecraft\\:normal', 'level-seed=12345', 'generate-structures=true']],
+        settingsCheck   : [mods: null, dir: 'run-settings-server', report: 'foxstweaks-settings-check.txt'],
         magnetCheck     : [mods: 'run-magnet/mods', dir: 'run-magnet-server', report: 'foxstweaks-magnet-check.txt'],
         magnetRulesCheck: [mods: 'run-magnet/mods', dir: 'run-magnet-server', report: 'foxstweaks-magnet-rules-check.txt'],
         craftTimesCheck: [mods: 'run-craft-times/mods', dir: 'run-craft-times-server', report: 'foxstweaks-craft-times-check.txt'],

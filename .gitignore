@@ -64,6 +64,9 @@ run-hologram-simple-j/
 run-hologram-simple-k/
 run-hologram-tabs/
 run-config/
+run-settings/
+run-settings-server/
+run-settings-pictures/
 run-wires/
 run-wires-gui/
 run-wires-me/

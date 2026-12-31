@@ -50,7 +50,7 @@ public final class EffectsHud {
     }
 
     /** The side of the square, in screen GUI pixels. */
-    static int size() {
+    public static int size() {
         return Math.round(EffectsLook.hud().size() * scale());
     }
 
@@ -89,11 +89,11 @@ public final class EffectsHud {
         return beside > width / 2 ? Math.min(corner, beside) : MARGIN;
     }
 
-    static int baseX(EffectsHudSpot spot, int width, int size) {
+    public static int baseX(EffectsHudSpot spot, int width, int size) {
         return (spot.ordinal() - 1) % 3 * (width - size) / 2;
     }
 
-    static int baseY(EffectsHudSpot spot, int height, int size) {
+    public static int baseY(EffectsHudSpot spot, int height, int size) {
         return (spot.ordinal() - 1) / 3 * (height - size) / 2;
     }
 

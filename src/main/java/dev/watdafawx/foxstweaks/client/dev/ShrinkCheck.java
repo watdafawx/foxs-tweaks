@@ -33,7 +33,6 @@ import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.gui.ConfigurationScreen;
 import net.neoforged.neoforge.common.NeoForge;
 
 /**
@@ -191,8 +190,7 @@ public final class ShrinkCheck {
         });
         STEPS.add(mc -> {
             // One config file: NeoForge skips the file list and opens its section screen directly.
-            check("settings key opens config screen", mc.screen instanceof ConfigurationScreen
-                    || mc.screen instanceof ConfigurationScreen.ConfigurationSectionScreen, "screen " + mc.screen);
+            check("settings key opens config screen", mc.screen instanceof dev.watdafawx.foxstweaks.client.settings.SettingsScreen, "screen " + mc.screen);
             check("labels translated", mc.screen != null && !mc.screen.getTitle().getString().contains("foxstweaks."),
                     "title " + (mc.screen == null ? null : mc.screen.getTitle().getString()));
             shot("foxstweaks-config-screen.png");

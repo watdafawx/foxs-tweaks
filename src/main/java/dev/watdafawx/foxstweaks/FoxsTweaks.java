@@ -102,6 +102,10 @@ public class FoxsTweaks {
         // Settings screen (Mods list "Config" button + hotkey).
         if (FMLEnvironment.dist.isClient())
             dev.watdafawx.foxstweaks.client.ConfigScreenKeys.registerScreen(container);
+        if (!FMLEnvironment.production && Boolean.getBoolean("foxstweaks.settingsCheck"))
+            dev.watdafawx.foxstweaks.dev.SettingsCheck.install();
+        if (!FMLEnvironment.production && FMLEnvironment.dist.isClient() && Boolean.getBoolean("foxstweaks.settingsShot"))
+            dev.watdafawx.foxstweaks.client.dev.SettingsShot.install();
 
         if (TemporalPouchNetwork.isAvailable())
             modBus.addListener((FMLCommonSetupEvent event) -> event.enqueueWork(TemporalPouchCurio::register));
