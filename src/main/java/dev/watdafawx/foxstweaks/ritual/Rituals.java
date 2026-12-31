@@ -103,6 +103,7 @@ public final class Rituals {
         with("draconicevolution", () -> DraconicRituals.register(event));
         with("astralsorcery", () -> AstralRituals.register(event));
         with("theurgy", () -> TheurgyRituals.register(event));
+        with("malum", () -> MalumRituals.register(event));
     }
 
     private static void with(String mod, Runnable register) {
@@ -169,7 +170,7 @@ public final class Rituals {
                 }
             }
 
-        RitualShow.send(level, new RitualShow(pos.immutable(), pos.relative(side), blocks, RitualShow.State.REFUSED, ItemStack.EMPTY));
+        RitualShow.send(level, new RitualShow(pos.immutable(), pos.immutable(), pos.relative(side), blocks, RitualShow.State.REFUSED, ItemStack.EMPTY));
     }
 
     /** What stops the machine at that place, or null. */

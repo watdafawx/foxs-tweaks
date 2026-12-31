@@ -128,6 +128,8 @@ public class FoxsTweaks {
 
             if (!FMLEnvironment.production && FMLEnvironment.dist.isClient() && Boolean.getBoolean("foxstweaks.ritualShot"))
                 dev.watdafawx.foxstweaks.client.dev.RitualShot.install();
+            if (!FMLEnvironment.production && FMLEnvironment.dist.isClient() && Boolean.getBoolean("foxstweaks.ritualModsShot"))
+                dev.watdafawx.foxstweaks.client.dev.RitualModsShot.install();
         }
 
         // Fox's screens on top of Logistics Networks: what goes where. Its types stay behind this check.

@@ -853,6 +853,14 @@ neoForge {
             gameDirectory = file('run-ritual-shot')
             systemProperty 'foxstweaks.ritualShot', 'true'
         }
+        // One craft on every machine of ritualCheck in a real client with shaders, on rig (client/dev/RitualModsShot). Its folder is put together
+        // from run-ritual/mods and run-ritual-shot. -PritualOnly=mod+mod: only these.
+        ritualModsShot {
+            client()
+            gameDirectory = file('run-ritual-mods-shot')
+            systemProperty 'foxstweaks.ritualModsShot', 'true'
+            systemProperty 'foxstweaks.ritualModsShot.only', providers.gradleProperty('ritualOnly').getOrElse('')
+        }
         craftTimesShot {
             client()
             gameDirectory = file('run-craft-times')
@@ -1312,6 +1320,8 @@ dependencies {
     compileOnly "curse.maven:roots-classic-295780:${rootsclassic_file}"
     compileOnly "curse.maven:reliquary-reincarnations-241319:${reliquary_file}"
     compileOnly "curse.maven:astral-sorcery-241721:${astralsorcery_file}"
+    compileOnly "maven.modrinth:malum:${malum_version}"
+    compileOnly "maven.modrinth:lodestonelib:${lodestone_version}"
     compileOnly "maven.modrinth:advancedae:${advancedae_version}"
     compileOnly "curse.maven:logisticsnetworks-1448257:${logisticsnetworks_file}"
     compileOnly "maven.modrinth:emi:${emi_version}"
@@ -1475,6 +1485,27 @@ headlessChecks.each { name, check ->
             if (!lines || !(lines.last() ==~ /ALL PASS|\d+ FAILURE.*/))
                 throw new GradleException("${check.report} has no end: the server stopped before the check did")
         }
+    }
+}
+
+tasks.matching { it.name == 'runRitualModsShot' }.configureEach {
+    doFirst {
+        ['run-ritual/mods', 'run-ritual-shot/mods', 'run-ritual-shot/shaderpacks'].each {
+            if (!file(it).directory)
+                throw new GradleException("$it is missing: copy it from the main checkout")
+        }
+        project.sync {
+            from 'run-ritual/mods'
+            from('run-ritual-shot/mods') { include 'iris-*', 'sodium-*' }
+            into 'run-ritual-mods-shot/mods'
+        }
+        project.copy {
+            from('run-ritual-shot') { include 'config/iris.properties', 'options.txt', 'shaderpacks/**' }
+            into 'run-ritual-mods-shot'
+        }
+        // Sodium and CodeChicken Lib each wait for a class the other is loading, when mods are loaded side by side.
+        file('run-ritual-mods-shot/config/fml.toml').text = 'maxThreads = 1\n'
+        delete fileTree('run-ritual-mods-shot/screenshots'), 'run-ritual-mods-shot/foxstweaks-ritual-mods-shot.txt'
     }
 }
 

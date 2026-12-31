@@ -136,6 +136,11 @@ public interface Ritual {
     default void watch(RitualJob job) {
     }
 
+    /** What its pedestals stand around, where that is not the machine the provider touches. Only the effects need it. */
+    default BlockPos centre(RitualJob job) {
+        return job.pos;
+    }
+
     /**
      * Its own slots are all a craft needs. Then a pattern of several crafts at once, which is no ritual, has always worked there: AE2 fills the
      * slots and a pipe takes out what is made. Such a pattern is left to AE2.

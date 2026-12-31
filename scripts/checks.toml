@@ -84,15 +84,19 @@ files = ["client/crafttime/CraftTimesBar.java", "client/crafttime/CraftTimesCell
 [craftTimesAtmShot]
 args = "-Pneo_version=21.1.268"
 files = ["client/crafttime/CraftTimesBar.java", "client/crafttime/CraftTimesCells.java", "client/crafttime/CraftTimesAddons.java", "client/crafttime/CraftTimesHints.java", "crafttime/EcoStatus.java", "client/compat/CraftTimesJeiPlugin.java"]
-# Pattern providers on the ritual machines of 14 mods, headless, a minute; and that nothing of it needs any of them.
+# Pattern providers on the ritual machines of 15 mods, headless, a minute; and that nothing of it needs any of them.
 [ritualCheck]
-files = ["ritual/**", "mixin/RitualBatchMixin.java", "dev/RitualCheck.java", "dev/ritual/**", "dev/MeWorkshop.java", "dev/ServerSteps.java", "dev/CheckReport.java"]
+files = ["ritual/**", "mixin/RitualBatchMixin.java", "mixin/HephaestusForgeUpdateMixin.java", "dev/RitualCheck.java", "dev/ritual/**", "dev/MeWorkshop.java", "dev/ServerSteps.java", "dev/CheckReport.java"]
 [ritualCheck.lines]
 "FoxsTweaks.java" = "[rR]itual"
 [ritualNoneCheck]
 files = ["ritual/Rituals.java", "dev/RitualCheck.java"]
 [ritualNoneCheck.lines]
 "FoxsTweaks.java" = "[rR]itual"
+# The effects on screen, on rig: a ring, a filled square and a machine by itself. Look at the pictures. Without args: all mods, seven minutes.
+[ritualModsShot]
+files = ["client/wires/RitualLines.java", "ritual/RitualShow.java", "client/dev/RitualModsShot.java"]
+args = "-PritualOnly=mysticalagricultureplus+malum"
 # What the Quantum Crafter orders, headless, half a minute; beside other AE2 addons; and that it stands aside for AdvancedAE Addon.
 [quantumCrafterCheck]
 files = ["quantum/**", "mixin/QuantumCrafterMixin.java", "dev/QuantumCrafterCheck.java", "dev/MeWorkshop.java", "dev/ServerSteps.java", "dev/CheckReport.java"]

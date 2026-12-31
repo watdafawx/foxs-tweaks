@@ -316,6 +316,11 @@ final class NatureRituals {
             return job.olderThan(recipe.time * 2 + 200) ? STRUCTURE : null;
         }
 
+        @Override
+        public BlockPos centre(RitualJob job) {
+            return job.places.getFirst().pos();
+        }
+
         /** While a stand counts the time. A tree alone means nothing: with a gap in the ring or the trunk the mod has given it up. */
         @Override
         public boolean working(RitualJob job) {

@@ -211,7 +211,7 @@ public final class RitualShot {
                 var level = Minecraft.getInstance().level;
                 var places = new ArrayList<>(((InfusionAltarTileEntity) level.getBlockEntity(altar)).getPedestalPositions().stream().filter(at -> level.getBlockEntity(at) != null).toList());
                 places.add(altar);
-                RitualLines.receive(new RitualShow(altar, altar.above(), places, RitualShow.State.STUCK, wanted.out().copyWithCount(1)));
+                RitualLines.receive(new RitualShow(altar, altar, altar.above(), places, RitualShow.State.STUCK, wanted.out().copyWithCount(1)));
             });
         shot("r6-stuck");
         step(60, () -> {

@@ -77,6 +77,11 @@ public final class RitualLane {
     private boolean fed = true;
     /** What is made is taken out of the machine's slots, as a pipe beside it would. */
     private boolean piped;
+    /** For {@link #show}: the place is not cleared before, and nothing is ordered before {@link #go}. */
+    private boolean showing;
+    public boolean go, ordered;
+    /** What was not as it should be so far. */
+    public int failures;
     RitualFault fault;
     private String said;
     /** The block that was broken, which lies there as well. */
@@ -151,6 +156,7 @@ public final class RitualLane {
             step.action().run();
         } catch (Throwable t) {
             com.mojang.logging.LogUtils.getLogger().error("{}", name(), t);
+            failures++;
             report.check(name() + ": no exception", false, t.toString());
             steps.remove(step);
             waited = 0;
@@ -163,6 +169,7 @@ public final class RitualLane {
     }
 
     private void say(String what, boolean ok, Supplier<Object> found) {
+        failures += ok ? 0 : 1;
         report.check(name() + ": " + what, ok, String.valueOf(found.get()));
     }
 
@@ -180,6 +187,17 @@ public final class RitualLane {
         next.more(this);
     }
 
+    /** One craft in a world with ground, for {@code client/dev/RitualModsShot}: this lane has nothing else to do. */
+    public void show(RitualRig next) {
+        showing = true;
+        craft(next, "", next, false, false);
+    }
+
+    /** The machine and what belongs to it, once it is built. */
+    public List<BlockPos> built() {
+        return pos == null || level.getBlockState(pos).isAir() ? List.of() : Stream.concat(Stream.of(pos), blocks().stream().map(BlockEntity::getBlockPos)).distinct().toList();
+    }
+
     /** A provider that is a part on a cable, over the machine. */
     public void addPart(RitualRig next) {
         opens(() -> report.info("--- " + next.name + ", from a provider on a cable"));
@@ -187,7 +205,7 @@ public final class RitualLane {
     }
 
     private void craft(RitualRig next, String how, RitualRig same, boolean reload, boolean part) {
-        order(next, part, !reload && !part, false);
+        order(next, part, !reload && !part && !showing, false);
 
         if (reload) {
             until(null, 400, () -> !jobs().isEmpty(), () -> "no job for it, " + state());
@@ -230,7 +248,10 @@ public final class RitualLane {
                 fault.close();
 
             fault = null;
-            clear();
+
+            if (!showing)
+                clear();
+
             rig = next;
             pos = provider.relative(next.side());
             me.build();
@@ -245,7 +266,7 @@ public final class RitualLane {
 
             next.build(level, pos);
         });
-        until(null, 400, () -> grid() != null && grid().getCraftingService().getCpus().size() == 2 && me.busy() == 0 && host() != null && host().getLogic().getGrid() == grid()
+        until(null, 400, () -> (!showing || go) && grid() != null && grid().getCraftingService().getCpus().size() == 2 && me.busy() == 0 && host() != null && host().getLogic().getGrid() == grid()
                 && ((InterfaceBlockEntity) level.getBlockEntity(me.face)).getMainNode().isActive(), () -> "no network");
         then(10, () -> {
             wanted = next.wanted(level);
@@ -276,6 +297,8 @@ public final class RitualLane {
 
                 if (!answer.successful())
                     throw new IllegalStateException("AE2 refuses: " + answer.errorCode() + ", missing " + plan.get().missingItems().keySet());
+
+                ordered = true;
             } catch (java.util.concurrent.ExecutionException | InterruptedException e) {
                 throw new IllegalStateException(e);
             }
@@ -412,7 +435,7 @@ public final class RitualLane {
         return level;
     }
 
-    BlockPos pos() {
+    public BlockPos pos() {
         return pos;
     }
 
@@ -683,7 +706,11 @@ public final class RitualLane {
             var tag = block.saveWithFullMetadata(level.registryAccess());
             var at = block.getBlockPos();
             level.removeBlockEntity(at);
-            level.setBlockEntity(BlockEntity.loadStatic(at, level.getBlockState(at), tag, level.registryAccess()));
+            var read = BlockEntity.loadStatic(at, level.getBlockState(at), tag, level.registryAccess());
+
+            // A mod that fails to read its own data gets a new, empty block entity, as in a chunk that is loaded.
+            if (read != null)
+                level.setBlockEntity(read);
         }
 
         // Reads them at once, or the other lanes would find none for the rest of this tick.

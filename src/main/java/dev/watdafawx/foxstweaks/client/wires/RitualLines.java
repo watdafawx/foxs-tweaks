@@ -234,18 +234,35 @@ public final class RitualLines {
 
     // ---- where things are
 
-    /** The pedestals: everything the ritual uses but the altar itself. */
+    /** The pedestals: everything the ritual uses but what is in the middle. */
+    private static List<BlockPos> pedestals(Show show) {
+        return show.ritual.places().stream().filter(pos -> !pos.equals(show.ritual.centre())).toList();
+    }
+
+    /** The pedestals, or none when they are all far away on one side: a circle through those would be about the empty ground. */
     private static List<BlockPos> ring(Show show) {
-        return show.ritual.places().stream().filter(pos -> !pos.equals(show.ritual.machine())).toList();
+        var all = pedestals(show);
+        var middle = middle(show);
+        var x = all.stream().mapToDouble(pos -> pos.getX() + 0.5 - middle.x).average().orElse(0);
+        var z = all.stream().mapToDouble(pos -> pos.getZ() + 0.5 - middle.z).average().orElse(0);
+        return Math.hypot(x, z) > 4 ? List.of() : all;
     }
 
     private static Vec3 middle(Show show) {
-        return Vec3.atBottomCenterOf(show.ritual.machine());
+        return Vec3.atBottomCenterOf(show.ritual.centre());
     }
 
+    /**
+     * Through the pedestals when they stand in a circle. Outside all of them when they fill a square or stand right at
+     * the machine: a circle between them is hidden by them.
+     */
     private static double radius(Show show, List<BlockPos> ring) {
+        if (ring.isEmpty())
+            return 1.6;
+
         var middle = middle(show);
-        return ring.isEmpty() ? 1.6 : ring.stream().mapToDouble(pos -> Math.hypot(pos.getX() + 0.5 - middle.x, pos.getZ() + 0.5 - middle.z)).average().orElse(1.6);
+        var far = ring.stream().mapToDouble(pos -> Math.hypot(pos.getX() + 0.5 - middle.x, pos.getZ() + 0.5 - middle.z)).summaryStatistics();
+        return far.getMax() - far.getMin() < 1 && far.getAverage() >= 1.9 ? far.getAverage() : far.getMax() + 0.85;
     }
 
     private static Vec3 top(BlockPos pos) {
@@ -266,13 +283,17 @@ public final class RitualLines {
         edged(at, radius + 0.45, 0.055, 0.6F * fade);
         edged(at, 1.35, 0.065, 0.75F * fade);
 
+        if (ring.isEmpty())
+            for (var pos : pedestals(show))
+                edged(Vec3.atBottomCenterOf(pos).add(0, 0.015, 0), 0.8, 0.065, 0.75F * fade);
+
         var head = time * 1.6;
         arc(at, radius, head, show.done ? Mth.TWO_PI : Mth.HALF_PI, 0.24, DARK, 0.45F * fade);
         arc(at, radius, head, show.done ? Mth.TWO_PI : Mth.HALF_PI, 0.17, BRIGHT, fade);
 
         for (var i = 0; i < 24; i++) {
             var a = i * Mth.TWO_PI / 24 + time * 0.25;
-            var c = ground(at, radius + 0.22, a);
+            var c = ground(stepped(at, ground(at, radius + 0.22, a)), radius + 0.22, a);
             var right = c.add(0.08, 0, 0);
             var back = c.add(0, 0, -0.08);
             var left = c.add(-0.08, 0, 0);
@@ -296,7 +317,7 @@ public final class RitualLines {
     /** Little cubes stepping from the provider to each pedestal, back again when the craft is done. */
     private static void cubes(Show show, double time, float fade) {
         var from = top(show.ritual.provider());
-        var ring = ring(show);
+        var ring = pedestals(show);
 
         for (var i = 0; i < ring.size(); i++) {
             var to = top(ring.get(i)).add(0, 0.3, 0);
@@ -411,12 +432,20 @@ public final class RitualLines {
         return at.add(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
     }
 
+    /** {@code at}, one block higher where the circle would run through a raised edge around the machine. A wall it does not climb. */
+    private static Vec3 stepped(Vec3 at, Vec3 on) {
+        var level = Minecraft.getInstance().level;
+        var pos = BlockPos.containing(on);
+        return level.getBlockState(pos).isCollisionShapeFullBlock(level, pos) && !level.getBlockState(pos.above()).isCollisionShapeFullBlock(level, pos.above()) ? at.add(0, 1, 0) : at;
+    }
+
     private static void arc(Vec3 at, double radius, double from, double sweep, double wide, int color, float alpha) {
         var pieces = Math.max(8, (int) (sweep * radius * 4));
 
         for (var i = 0; i < pieces; i++) {
             double a = from + sweep * i / pieces, b = from + sweep * (i + 1) / pieces;
-            quad(ground(at, radius - wide / 2, a), ground(at, radius + wide / 2, a), ground(at, radius + wide / 2, b), ground(at, radius - wide / 2, b), color, alpha);
+            var on = stepped(at, ground(at, radius, (a + b) / 2));
+            quad(ground(on, radius - wide / 2, a), ground(on, radius + wide / 2, a), ground(on, radius + wide / 2, b), ground(on, radius - wide / 2, b), color, alpha);
         }
     }
 

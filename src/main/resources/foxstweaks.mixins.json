@@ -18,6 +18,7 @@
     "WaystoneWireToolMixin",
     "TagPatternProviderMixin",
     "RitualBatchMixin",
+    "HephaestusForgeUpdateMixin",
     "Ae2TagCardCellMixin",
     "Ae2TagCardExportBusMixin",
     "Ae2TagCardIoBusInvoker",
