@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- AE2 autocrafting on ritual altars: put a pattern provider against the altar and encode the recipe as a processing pattern, in any order. No buffer
+  chest, no filters, and it does not matter if the recipe uses fewer pedestals than you have. The result comes back into the provider.
+- Works with Mystical Agriculture and MA Plus, Ars Nouveau, Actually Additions, Powah, Draconic Evolution, Nature's Aura, Neo Vitae, Occultism,
+  Theurgy, Forbidden & Arcanus, Roots Classic, EvilCraft, Reliquary and Astral Sorcery.
+- Something missing (power, Source, blood, night, a pedestal)? It is shown over your hotbar near the altar and in the Pattern Access Terminal.
+- Only the server needs it (`ritualAutocrafting`, on by default). It stands aside for Magic/Ritual Automation.
+
 ## 1.189.2
 
 - ae2helpers: the import card no longer takes away ExtendedAE Plus's upgrade slots or covers them. Its slot now sits below the other upgrade slots.
