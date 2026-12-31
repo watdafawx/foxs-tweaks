@@ -482,16 +482,16 @@ public final class SettingsCatalogue {
         needs("Enchanting Infuser", "enchantinginfuser",
                 "infuserApothic", "infuserStatCap", "infuserLapisCost", "infuserMoreEnchantments", "infuserCurses");
         when(When.GAME,
-                "voxelShapeDedup", "hatsFieldLookupCache", "superMachineCards", "superMachineCardsSkip",
+                "voxelShapeDedup", "superMachineCards", "superMachineCardsSkip",
                 "universalAccelerationCards", "universalAccelerationCardsSkip", "quantumCrafterCraftingCard",
                 "insaneAeBoostClasses");
         when(When.WORLD,
                 "ascensionCompat", "ancientReforgingCompat", "ragnarokAncientReforging", "overworldCopy", "structureOverlapFix",
-                "structureOverlapMoving", "jeiMemoryFix");
+                "structureOverlapMoving", "jeiMemoryFix", "ae2VariantCustomTags");
         when(When.EMI,
                 "emiShareTagLists", "emiInternPatches");
         when(When.RESOURCES,
-                "bakedQuadVertexDedup", "staticSpriteMipRelease");
+                "bakedQuadVertexDedup", "staticSpriteMipRelease", "taczFastModelRender");
         scope(Scope.YOU,
                 "autoSolveButton", "relicRightClickOpen", "relicParticleToggle", "hideRelicWings", "hideRelicPostEffects",
                 "hideAllRelicParticles", "affixTooltipPanel", "jeiMemoryFix", "bakedQuadVertexDedup", "staticSpriteMipRelease",

@@ -13,24 +13,20 @@ public final class Config {
 
     public static final ModConfigSpec.BooleanValue AUTO_SOLVE_ON_PICKUP = BUILDER
             .comment(
-                    "Complete a relic's constellation research automatically, so its abilities are never",
-                    "gated behind the star puzzle. Applies when a relic is picked up, and to any relic",
-                    "already carried (so relics given in creative or taken from a chest are covered too).",
+                    "Finish a relic's constellation research (the star puzzle) for you, for every relic you pick",
+                    "up or carry in your inventory, armor or offhand.",
                     "",
-                    "This only clears the research gate. Ability unlocks still cost relic levels and upgrade",
-                    "points exactly as they normally do - no progression is skipped.",
-                    "",
-                    "Turn this off to solve constellations manually with the auto-solve button instead.")
+                    "Only the research is skipped. Relic levels and upgrade points are needed as usual. Turn off",
+                    "to solve constellations yourself, with the Auto Solve Button if you like.")
             .define("autoSolveOnPickup", true);
 
     public static final ModConfigSpec.BooleanValue AUTO_SOLVE_BUTTON = BUILDER
             .comment(
-                    "Show the auto-solve button next to the hint button on Relics' research screen. Clicking",
-                    "it draws the correct constellation for you, exactly as if you had dragged the stars",
-                    "yourself (no experience cost).",
+                    "Show an auto-solve button next to the hint button on Relics' research screen. Clicking it",
+                    "draws the correct constellation for you, as if you had dragged the stars yourself (no",
+                    "experience cost).",
                     "",
-                    "Client-side only. Independent of autoSolveOnPickup - turn that off and leave this on to",
-                    "solve on demand, or turn this off to hide the button entirely.")
+                    "Works with or without Auto Solve On Pickup.")
             .define("autoSolveButton", true);
 
     public static final ModConfigSpec.BooleanValue RELIC_RIGHT_CLICK_OPEN = BUILDER
@@ -45,14 +41,13 @@ public final class Config {
 
     public static final ModConfigSpec.BooleanValue RELIC_AUTO_LEVEL = BUILDER
             .comment(
-                    "Let a relic level up one chosen ability by itself. Open an ability's screen and click the",
-                    "arrow button to mark it; from then on, whenever you carry that relic (inventory or Curios)",
-                    "and have enough experience and upgrade points, the ability is upgraded for you. It costs",
-                    "exactly what a manual upgrade costs - nothing is skipped, and a relic with no chosen",
-                    "ability is never touched.",
+                    "Let relics upgrade the abilities you mark, by themselves. Open an ability's screen and click",
+                    "the star button to mark it; you can mark several. While you carry the relic (inventory or",
+                    "Curios) and have the experience and upgrade points, it is upgraded at the normal cost. A",
+                    "relic with nothing marked is never touched.",
                     "",
-                    "Server-side: the server needs this mod, and the client needs it for the button.",
-                    "Only on Relics older than 0.12.14, which removed ability upgrades; does nothing there.")
+                    "The server needs Fox's Tweaks, and you need it for the button. Only for Relics older than",
+                    "0.12.14, which removed ability upgrades.")
             .define("relicAutoLevel", true);
 
     public static final ModConfigSpec.IntValue RELIC_AUTO_LEVEL_MIN_XP = BUILDER
@@ -64,30 +59,27 @@ public final class Config {
 
     public static final ModConfigSpec.BooleanValue RELIC_AUTO_UNLOCK = BUILDER
             .comment(
-                    "Unlock relic abilities automatically. Relics makes you click each ability card five times",
-                    "once it is researched and the relic's level is high enough; with this on, every carried relic",
-                    "(inventory or Curios) gets its ready abilities unlocked for you. Free, like the clicks.",
+                    "Unlock relic abilities for you, instead of clicking each ability card, once it is researched",
+                    "and the relic's level is high enough. Works for every relic you carry (inventory or Curios)",
+                    "and costs nothing, like the clicks.",
                     "",
-                    "Applies to all relics, independent of relicAutoLevel. Server-side.")
+                    "Works with or without Relic Auto Level.")
             .define("relicAutoUnlock", true);
 
     public static final ModConfigSpec.BooleanValue RELIC_AUTO_RANKUP = BUILDER
             .comment(
-                    "Rank a relic up automatically once it reaches its maximum level. Only applies to relics",
-                    "with an auto-level ability chosen (see relicAutoLevel), and only once that ability can",
-                    "take no more upgrades. Note that ranking up resets every ability level and upgrade point",
-                    "to zero - that is how Relics' ranks work - after which auto-level starts again.")
+                    "Rank a relic up by itself once every ability you marked for auto-level is fully upgraded and",
+                    "the relic can rank up. Ranking up resets ability levels and upgrade points to zero (that is",
+                    "how Relics' ranks work); auto-level then starts again.")
             .define("relicAutoRankup", true);
 
     public static final ModConfigSpec.BooleanValue RELIC_PARTICLE_TOGGLE = BUILDER
             .comment(
-                    "Add a 'Show relic effects' checkbox to Relics' Relic Options tab (right below",
-                    "'Show visual effects for flawless relics'). Turning it off suppresses particles, wings/halo",
-                    "(Ring of the Seven Deadly Sins), screen shaders, and sky overlays from that relic while worn",
-                    "without changing any of its abilities or stats.",
+                    "Add a 'Show relic effects' checkbox to a relic's Relic Options in Relics. Unticked, that",
+                    "relic shows no particles, wings, halo, screen shaders or sky effects while you wear it. Its",
+                    "abilities and stats stay the same.",
                     "",
-                    "Both sides need this mod for server-spawned curioTick particles; wings, shaders, sky overlays,",
-                    "and client-spawned particles stop with the client alone.")
+                    "Hiding particles the server sends needs Fox's Tweaks on the server too.")
             .define("relicParticleToggle", true);
 
     public static final ModConfigSpec.BooleanValue HIDE_RELIC_WINGS = BUILDER
@@ -104,8 +96,8 @@ public final class Config {
 
     public static final ModConfigSpec.BooleanValue HIDE_ALL_RELIC_PARTICLES = BUILDER
             .comment(
-                    "Hide all Relics particles globally on the client (Relics S2CSpawnParticle packets and",
-                    "Relics' own particle types). Client-side only; works on any server.")
+                    "Hide all of Relics' particles, from every player and relic. Only for you; works on any",
+                    "server.")
             .define("hideAllRelicParticles", false);
 
     static {
@@ -119,14 +111,12 @@ public final class Config {
 
     public static final ModConfigSpec.BooleanValue OVERWORLD_COPY = BUILDER
             .comment(
-                    "Adds a second, default overworld (foxstweaks:overworld_copy): vanilla noise settings, the",
-                    "vanilla overworld dimension type and the standard overworld biomes, so everything vanilla",
-                    "and other mods do to a normal overworld still generates there even when the main",
-                    "overworld uses a custom world type. Reached through a portal (frame, instant teleport,",
-                    "flat surface and dye are per-world settings in serverconfig/foxstweaks-server.toml).",
+                    "Add a second overworld, reached through your own portal. It generates like a normal",
+                    "overworld, even when the main overworld uses a custom world type. The portal's frame and",
+                    "behavior are set per world under Portal.",
                     "",
-                    "Off: the portals stop working and the dimension is not loaded. Restart the world/server",
-                    "after changing it. Anything built in the copy stays on disk.")
+                    "Off: the portals stop working and the dimension is not loaded. Takes effect after restarting",
+                    "the world or server. Anything built there stays on disk.")
             .define("overworldCopy", true);
 
     public static final ModConfigSpec.EnumValue<dev.watdafawx.foxstweaks.structures.StructureOverlap.Mode> STRUCTURE_OVERLAP_FIX = BUILDER
@@ -144,8 +134,9 @@ public final class Config {
 
     public static final ModConfigSpec.BooleanValue STRUCTURE_OVERLAP_MOVING = BUILDER
             .comment(
-                    "With structureOverlapFix, try to move the structure that loses up to 64 blocks instead of",
-                    "leaving it out. It is generated again at the new spot, so biome and height are checked there.",
+                    "With Structure Overlap Fix on, move the structure that would lose up to 64 blocks instead of",
+                    "leaving it out. Biome and height are checked at the new spot.",
+                    "",
                     "Off by default: not yet checked in game for floating or buried buildings.")
             .define("structureOverlapMoving", false);
 
@@ -169,87 +160,74 @@ public final class Config {
 
     public static final ModConfigSpec.BooleanValue AFFIX_TOGGLE_GUI = BUILDER
             .comment(
-                    "Let the 'toggle affixes' key (unbound by default - set it under Controls) open the held",
-                    "item's own tooltip as a clickable overlay: hover an affix line and click to disable or",
-                    "re-enable it. Works for any item, not just the handful Apotheosis itself lets you toggle",
-                    "(mining radius, etc). A disabled affix is actually removed from the item (so it truly",
-                    "stops applying, including effects this mod never touches) and kept so it can be put back",
-                    "exactly as it was; it still shows on the tooltip as a red X line.",
+                    "Let the Toggle Enchantments & Affixes key (not bound by default) open an item's tooltip as a",
+                    "clickable list: click an affix to switch it off or on again. Works for any item. A",
+                    "switched-off affix really stops working, can be put back exactly as it was, and shows on the",
+                    "tooltip with a red X.",
                     "",
-                    "The server needs this mod for a toggle to actually take effect; the client needs it too",
-                    "for the key and overlay to exist at all.")
+                    "The server and you both need Fox's Tweaks.")
             .define("affixToggleGui", true);
 
     public static final ModConfigSpec.BooleanValue ENCHANT_TOGGLE = BUILDER
             .comment(
-                    "Let the toggle key (and the per-slot keys) switch individual enchantments on the held or",
-                    "worn item off and back on, from the same clickable tooltip overlay the affix toggle uses.",
-                    "A disabled enchantment is actually removed from the item and kept so it can be put back at",
-                    "its exact level; it still shows on the tooltip as a red X line.",
+                    "Let the Toggle Enchantments & Affixes keys switch single enchantments on a held or worn item",
+                    "off and on again, in the same clickable list as affixes. A switched-off enchantment really",
+                    "stops working, comes back at its exact level, and shows on the tooltip with a red X.",
                     "",
-                    "The server needs this mod for a toggle to take effect; the client needs it for the keys.")
+                    "The server and you both need Fox's Tweaks.")
             .define("enchantToggle", true);
 
     public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> ENCHANT_TOGGLE_BLACKLIST = BUILDER
             .comment(
-                    "Enchantments that cannot be toggled off. Curses stay on by default - switching off Curse of",
-                    "Binding would let a cursed piece be taken off, which is a free cheat rather than a convenience.")
+                    "Enchantments that cannot be switched off (enchantment ids). Curses of Binding and Vanishing",
+                    "are listed by default: switching off Binding would let you take off a cursed piece for free.")
             .defineListAllowEmpty("enchantToggleBlacklist",
                     java.util.List.of("minecraft:binding_curse", "minecraft:vanishing_curse"),
                     () -> "minecraft:binding_curse", o -> o instanceof String);
 
     public static final ModConfigSpec.BooleanValue GUN_DAMAGE_SCALING = BUILDER
             .comment(
-                    "Scale gun damage up with the held gun's Apothic Ascension rarity. A gun's damage is fixed by",
-                    "its gun pack (TACZ) or its own base stat (Point Blank) and only gains a few flat points",
-                    "from affixes, so it falls far behind Ascension's mobs, whose health and armor are tuned",
-                    "for melee gear. Guns of Ascension's rarities get a damage multiplier; every other rarity",
-                    "is untouched.",
+                    "Make guns of Apothic Ascension's rarities deal more damage, so they keep up with Ascension's",
+                    "mobs. Other rarities are not changed. Works for bullets fired by players with TACZ",
+                    "(including Ragnarok's) and Vic's Point Blank guns.",
                     "",
-                    "Applies to bullet hits fired by players - TACZ (including Ragnarok's fire/ice and",
-                    "armor-piercing parts) and Vic's Point Blank alike. The multiplier climbs from Legendary",
-                    "to Apotheotic on the same curve the affix extrapolation uses, reaching",
-                    "gunDamageMaxMultiplier at Apotheotic.",
-                    "",
-                    "Server-side: the server needs this mod, clients do not.")
+                    "The bonus grows from Legendary to Apotheotic, where it reaches Gun Damage Max Multiplier.",
+                    "Server-side.")
             .define("gunDamageScaling", true);
 
     public static final ModConfigSpec.DoubleValue GUN_DAMAGE_MAX_MULTIPLIER = BUILDER
             .comment(
-                    "Damage multiplier a gun reaches at Apotheotic, Ascension's top rarity (see gunDamageScaling).",
-                    "Lower rarities get a share of it, e.g. Legendary is about 12% of the way from 1x to this.",
-                    "A heuristic starting point: tune it against the mobs you actually fight.")
+                    "How many times normal damage a gun deals at Apotheotic, Ascension's top rarity, with Gun",
+                    "Damage Scaling on. Lower rarities get a share: Legendary is about 12% of the way from 1x to",
+                    "this.")
             .defineInRange("gunDamageMaxMultiplier", 20.0, 1.0, 1000.0);
 
     public static final ModConfigSpec.BooleanValue ASCENSION_COMPAT = BUILDER
             .comment(
-                    "Make third-party Apotheosis affixes (Apothic Compats, Iron's Apothic, Fallen Gems,",
-                    "Ragnarok, ...) available at Apothic Ascension's rarities. Apothic Ascension only ships",
-                    "values for Apotheosis' own affixes, so every other affix silently vanishes above Mythic.",
+                    "Let other mods' Apotheosis affixes (Apothic Compats, Iron's Apothic, Fallen Gems, Ragnarok",
+                    "and more) appear on Apothic Ascension's rarities. Without this they vanish above Mythic.",
+                    "Their values are worked out from each affix's own top tier.",
                     "",
-                    "Values for the new rarities are extrapolated from each affix's own top tier on the same",
-                    "curve Ascension uses. Server-side: the server needs this mod, clients do not.")
+                    "Server-side. Takes effect when the world loads again or after /reload.")
             .define("ascensionCompat", true);
 
     public static final ModConfigSpec.BooleanValue ANCIENT_REFORGING_COMPAT = BUILDER
             .comment(
-                    "Make third-party Apotheosis affixes (Apothic Point Blank, Apothic Compats, Iron's Apothic,",
-                    "...) available at Ancient Reforging's Ancient rarity. An affix only exists at rarities it",
-                    "lists a value for, so a weapon reforged at the Ancient Reforging table comes out with no",
-                    "affixes of these packs at all ('no affixes available' in the log).",
+                    "Let other mods' Apotheosis affixes (Apothic Point Blank, Apothic Compats, Iron's Apothic and",
+                    "more) appear on Ancient Reforging's Ancient rarity. Without this, reforging to Ancient can",
+                    "give none of them. They get the values of Ascension's Legendary; affixes that already",
+                    "support Ancient are left alone.",
                     "",
-                    "Ancient sits level with Apothic Ascension's Legendary, so it gets the values extrapolated",
-                    "for Legendary, from each affix's own top tier. Affixes that already list Ancient (or get",
-                    "it from ragnarokAncientReforging) are left alone. Works without Apothic Ascension.",
-                    "Server-side, like ascensionCompat.")
+                    "Works without Apothic Ascension. Server-side. Takes effect when the world loads again or",
+                    "after /reload.")
             .define("ancientReforgingCompat", true);
 
     public static final ModConfigSpec.BooleanValue RAGNAROK_ANCIENT_REFORGING = BUILDER
             .comment(
-                    "Let Apotheosis Modern Ragnarok's gun affixes roll at Ancient Reforging's Ancient rarity.",
-                    "Ragnarok's affixes only know its own Ancient rarity, so a gun reforged at the Ancient",
-                    "Reforging table would otherwise come out with no affixes at all. The values are",
-                    "Ragnarok's own Ancient values, copied across. Server-side, like ascensionCompat.")
+                    "Let Apotheosis Modern Ragnarok's gun affixes appear on Ancient Reforging's Ancient rarity,",
+                    "with Ragnarok's own Ancient values. Without this, such a gun comes out with no affixes.",
+                    "",
+                    "Server-side. Takes effect when the world loads again or after /reload.")
             .define("ragnarokAncientReforging", true);
 
     static {
@@ -263,43 +241,35 @@ public final class Config {
 
     public static final ModConfigSpec.BooleanValue PRINTER_NEARBY_STORAGE = BUILDER
             .comment(
-                    "Let Vic's Point Blank's weapon printer take a recipe's ingredients from storage near the",
-                    "printer, not just from the crafting player's pockets - the way Ars Nouveau's scribe's",
-                    "table does. Chests, barrels and any block with an item inventory work, and so does Applied",
-                    "Energistics 2: an ME Interface with nothing configured serves anything in its network,",
-                    "with no setup (ExtendedAE and other addons' interfaces included). A configured interface",
-                    "offers only the items it is set to stock.",
+                    "Let Point Blank's weapon printer use ingredients from storage near it, after your own",
+                    "inventory. Chests, barrels, other item containers and Applied Energistics 2 work: an ME",
+                    "Interface with nothing configured offers its whole network, a configured one only what it",
+                    "stocks.",
                     "",
-                    "The player's own inventory is always used first. Point Blank enables its Craft button on",
-                    "the client, from the player's own inventory, so the server also tells the client what is",
-                    "nearby while the printer is open. The server needs this mod for the craft to work; the",
-                    "client needs it too for the Craft button to enable (a client without it can still join).")
+                    "The server needs Fox's Tweaks; you need it too for the Craft button to light up.")
             .define("printerNearbyStorage", true);
 
     public static final ModConfigSpec.IntValue PRINTER_STORAGE_RANGE = BUILDER
             .comment(
-                    "How far from the printer to look for storage, in blocks (see printerNearbyStorage).",
-                    "Vertically it looks at most 2 blocks up and down. Ars Nouveau uses 6.")
+                    "How many blocks around the printer to look for storage. Up and down it looks at most 2",
+                    "blocks.")
             .defineInRange("printerStorageRange", 6, 1, 16);
 
     public static final ModConfigSpec.BooleanValue TACZ_WORKBENCH_NEARBY_STORAGE = BUILDER
             .comment(
-                    "Let TACZ's gunsmith table take a recipe's ingredients from storage near the table, not",
-                    "just from the crafting player's pockets - the same idea as printerNearbyStorage, for",
-                    "every gun pack's own workbench (they all share TACZ's own table block). Chests, barrels",
-                    "and any block with an item inventory work, and so does Applied Energistics 2 (see",
-                    "printerNearbyStorage's comment for how ME Interfaces behave).",
+                    "Let TACZ's gunsmith table (every gun pack's workbench) use ingredients from storage near it,",
+                    "after your own inventory. Chests, barrels, other item containers and Applied Energistics 2",
+                    "work: an ME Interface with nothing configured offers its whole network, a configured one",
+                    "only what it stocks.",
                     "",
-                    "The player's own inventory is always used first. The table's own per-ingredient count",
-                    "display is also topped up with nearby stock, so it stops showing 'not enough' for",
-                    "something the craft would actually accept. The server needs this mod for the craft to",
-                    "work; the client needs it too for that display to be accurate (a client without it can",
-                    "still join - the display just goes back to pockets-only).")
+                    "The server needs Fox's Tweaks; you need it too for the table's counts to include nearby",
+                    "items.")
             .define("taczWorkbenchNearbyStorage", true);
 
     public static final ModConfigSpec.IntValue TACZ_WORKBENCH_STORAGE_RANGE = BUILDER
-            .comment("How far from the table to look for storage, in blocks (see taczWorkbenchNearbyStorage).",
-                    "Vertically it looks at most 2 blocks up and down.")
+            .comment(
+                    "How many blocks around the gunsmith table to look for storage. Up and down it looks at most",
+                    "2 blocks.")
             .defineInRange("taczWorkbenchStorageRange", 6, 1, 16);
 
     public static final ModConfigSpec.BooleanValue AMMO_BOX_RESET = BUILDER
@@ -330,43 +300,40 @@ public final class Config {
 
     public static final ModConfigSpec.BooleanValue VOXEL_SHAPE_DEDUP = BUILDER
             .comment(
-                    "Deduplicates identical VoxelShapes (ArrayVoxelShape, SliceShape, SubShape, BitSetDiscreteVoxelShape,",
-                    "and coordinate lists) and BlockStateBase$Cache instances during startup, then releases the interning",
-                    "pools once the title screen opens (or the server starts). Saves ~189 MiB on large modpacks even",
-                    "alongside FerriteCore. Requires restart to take effect.")
+                    "Save memory by keeping identical block shapes only once (about 190 MB on a large modpack).",
+                    "",
+                    "Takes effect after a restart.")
             .define("voxelShapeDedup", true);
 
     public static final ModConfigSpec.BooleanValue BAKED_QUAD_VERTEX_DEDUP = BUILDER
             .comment(
-                    "Interns identical BakedQuad vertex int[] arrays in a pure-Java weak canonical pool.",
-                    "Saves ~125-155 MiB on large modpacks with zero native code. Client-side.")
+                    "Save memory by keeping identical block and item model data only once (about 125 to 155 MB on",
+                    "a large modpack).",
+                    "",
+                    "Takes effect after a resource reload (F3+T).")
             .define("bakedQuadVertexDedup", true);
 
     public static final ModConfigSpec.BooleanValue OWO_DERIVED_COMPONENT_UNWRAP = BUILDER
             .comment(
-                    "When owo-lib is installed, skips wrapping ItemStacks in DerivedComponentMap + duplicate",
-                    "PatchedDataComponentMap for Item subclasses that do not override deriveStackComponents.",
-                    "Any mod that actually overrides deriveStackComponents keeps full owo-lib behavior.",
-                    "Saves ~130 MiB on large modpacks.")
+                    "Save memory with owo-lib installed, by skipping its extra per-stack data for items that do",
+                    "not use it (about 130 MB on a large modpack). Items that use it work as before.")
             .define("owoDerivedComponentUnwrap", true);
 
     public static final ModConfigSpec.BooleanValue STATIC_SPRITE_MIP_RELEASE = BUILDER
             .comment(
-                    "After each TextureAtlas uploads to the GPU, closes CPU-side mipmap images above level 0 for",
-                    "non-animated (static) sprites. Mip level 0 (originalImage) is kept completely untouched so",
-                    "Distant Horizons and shader packs can read pixels safely. Saves ~111 MiB off-heap + ~15 MiB heap.",
-                    "Client-side.")
+                    "Save memory by dropping the main-memory copies of the smaller versions of still textures",
+                    "once the graphics card has them (about 125 MB on a large modpack).",
+                    "",
+                    "Takes effect after a resource reload (F3+T).")
             .define("staticSpriteMipRelease", true);
 
     public static final ModConfigSpec.BooleanValue PERF_TAB_OVERLAY = BUILDER
             .comment(
-                    "Show two live performance cards (Server Performance & Client Performance) directly below",
-                    "the Tab player list: TPS (5s/10s/1m/5m/15m), tick durations (min/med/p95/max ms), CPU,",
-                    "heap & GC, loaded chunks/entities, per-dimension tick times, client FPS (with 1% low),",
-                    "frame times, client CPU/GPU/heap and ping. Zero network traffic while Tab is closed.",
+                    "Show performance cards for the server and for your own game while you hold Tab: TPS, tick",
+                    "times, CPU, memory, loaded chunks and entities, FPS, frame times and ping. Hold Shift too",
+                    "for more detail. Nothing is sent while Tab is up.",
                     "",
-                    "Client-side display toggle. Needs Fox's Tweaks on the server for the Server card; on a",
-                    "vanilla server only the Client card is shown.")
+                    "The server card needs Fox's Tweaks on the server.")
             .define("perfTabOverlay", true);
 
     public static final ModConfigSpec.BooleanValue PERF_MINI_HUD = BUILDER
@@ -379,16 +346,11 @@ public final class Config {
 
     public static final ModConfigSpec.ConfigValue<String> PERF_OVERLAY_PLACEMENT = BUILDER
             .comment(
-                    "Where the Tab performance cards go.",
+                    "Where the Tab performance cards go. bottomCenter (default): a compact bar above the hotbar.",
+                    "topLeft, topCenter, topRight, bottomLeft, bottomRight: that corner or edge. flank: left and",
+                    "right of the player list, or centered below it when they do not fit.",
                     "",
-                    "flank (default): the Server card left of the player list and the Client card right of it,",
-                    "falling back to centred below the list when it is too wide to fit beside it.",
-                    "",
-                    "topLeft / topCenter / topRight / bottomLeft / bottomCenter / bottomRight: pin the overlay to",
-                    "that edge or corner, ignoring the player list entirely. 'bottomCenter' (default) docks a",
-                    "compact horizontal bar cleanly above the hotbar so it never shifts when players join or leave.",
-                    "",
-                    "Client-side only.")
+                    "Can also be changed with the Move Performance Overlay key.")
             // Arrays.asList, not List.of: ModConfigSpec tests a missing key with null, and List.of's
             // immutable contains(null) throws instead of returning false.
             .defineInList("perfOverlayPlacement", "bottomCenter",
@@ -396,21 +358,19 @@ public final class Config {
                             "bottomLeft", "bottomRight"));
 
     public static final ModConfigSpec.IntValue PERF_OVERLAY_GUI_SCALE = BUILDER
-            .comment(
-                    "GUI scale for the Tab performance overlay, separate from the game's GUI scale.",
-                    "0 = follow the game's GUI scale (linked by default). 1-4 = fixed scale.")
+            .comment("GUI scale of the performance cards and mini-HUD. 0: the same as the game's. 1 to 4: fixed.")
             .defineInRange("perfOverlayGuiScale", 0, 0, 4);
 
     public static final ModConfigSpec.IntValue PERF_OVERLAY_OFFSET_X = BUILDER
             .comment(
-                    "Pixels to nudge the Tab performance cards horizontally, on top of perfOverlayPlacement.",
-                    "Positive is right. Ignored in 'flank' mode, where the player list decides the position.")
+                    "Move the performance cards sideways from their place, in GUI pixels; positive is right. Not",
+                    "used with flank placement.")
             .defineInRange("perfOverlayOffsetX", 0, -2000, 2000);
 
     public static final ModConfigSpec.IntValue PERF_OVERLAY_OFFSET_Y = BUILDER
             .comment(
-                    "Pixels to nudge the Tab performance cards vertically, on top of perfOverlayPlacement.",
-                    "Positive is down. Ignored in 'flank' mode.")
+                    "Move the performance cards up or down from their place, in GUI pixels; positive is down. Not",
+                    "used with flank placement.")
             .defineInRange("perfOverlayOffsetY", 0, -2000, 2000);
 
     public static final ModConfigSpec.BooleanValue PERF_OVERLAY_SERVER_CARD = BUILDER
@@ -482,12 +442,10 @@ public final class Config {
 
     public static final ModConfigSpec.BooleanValue HATS_FIELD_LOOKUP_CACHE = BUILDER
             .comment(
-                    "Stop Hats' Fresh Animations compatibility from throwing thousands of NoSuchFieldExceptions",
-                    "per frame. It looks up a model part's name by reflection and a missing field is an exception",
-                    "each time, even when Fresh Animations is not installed. This remembers each lookup,",
-                    "including the misses, and only reads the live value afterwards.",
+                    "Stop Hats' Fresh Animations support from wasting frame time: it failed the same lookup",
+                    "thousands of times a frame, even without Fresh Animations. Each lookup is now remembered.",
                     "",
-                    "Client-side only. Does nothing without Hats. Needs a restart.")
+                    "Only for you. Does nothing without Hats.")
             .define("hatsFieldLookupCache", true);
 
     public static final ModConfigSpec.BooleanValue GRILLING_SKEWER_CACHE = BUILDER
@@ -512,20 +470,16 @@ public final class Config {
 
     public static final ModConfigSpec.BooleanValue SCROLL_SHELF_CACHE = BUILDER
             .comment(
-                    "Cache Iron's Spellbooks Scroll Shelf's available-scrolls list until the shelf changes.",
-                    "Without this, every getStackInSlot() call rebuilds the entire scroll list from scratch,",
-                    "making pipe/Logistics Networks stacked insertions O(N^2) and causing 300ms-1.25s stalls.",
+                    "Stop server stalls when pipes or Logistics Networks move items into an Iron's Spellbooks",
+                    "Scroll Shelf, by remembering the shelf's scroll list until it changes.",
                     "",
                     "Server-side. Does nothing without Scroll Shelf.")
             .define("scrollShelfCache", true);
 
     public static final ModConfigSpec.BooleanValue FAUNA_ROOST_CACHE = BUILDER
             .comment(
-                    "Remember which roosts are near a chunk for Fauna Engine's near_roost spawn condition.",
-                    "Without this, every spawn rule and special rescans the whole point-of-interest area around",
-                    "the candidate position (96 blocks by default) on every spawn attempt, about 5% of server",
-                    "time in a spark profile. The list is kept for 2 seconds, so a roost placed just now may",
-                    "not count until then.",
+                    "Make Fauna Engine's spawning cheaper (about 5% of server time in one test) by remembering",
+                    "where roosts are for 2 seconds. A roost you just placed may take that long to count.",
                     "",
                     "Server-side. Does nothing without Fauna Engine.")
             .define("faunaRoostCache", true);
@@ -554,31 +508,26 @@ public final class Config {
 
     public static final ModConfigSpec.BooleanValue ARCHITECTURY_FAST_EVENTS = BUILDER
             .comment(
-                    "Make Architectury's events call their listeners directly. For every listener of every",
-                    "event, Architectury looked the method up again through reflection (MethodHandles",
-                    "unreflect) and invoked it the slowest way; with many Architectury mods that was a few",
-                    "percent of both client frame time and server tick time.",
+                    "Make Architectury pass events to other mods directly, without looking each one up again",
+                    "every time. Saves a few percent of frame and tick time with many Architectury mods.",
                     "",
                     "Both sides. Does nothing without Architectury.")
             .define("architecturyFastEvents", true);
 
     public static final ModConfigSpec.BooleanValue CURIOS_CACHE_HANDLER_FIX = BUILDER
             .comment(
-                    "Let Curios Performance Fix's client cache actually hit. Its cache is rebuilt whenever it",
-                    "is asked through a different Curios inventory object, but Curios hands out a new one on",
-                    "every lookup, so most lookups rebuilt it. This reuses one inventory object per entity",
-                    "for up to a second (the same refresh window the cache itself uses).",
+                    "Make Curios Performance Fix's cache work: it was thrown away on most lookups, and is now",
+                    "kept for up to a second.",
                     "",
-                    "Client-side only. Does nothing without Curios Performance Fix.")
+                    "Only for you. Does nothing without Curios Performance Fix.")
             .define("curiosCacheHandlerFix", true);
 
     public static final ModConfigSpec.BooleanValue GPUSHIFT_CLASSIFIER_CACHE = BUILDER
             .comment(
-                    "Remember GPUShift's particle category per particle type. It worked the category out",
-                    "again for every particle spawned, lower-casing class names up the class hierarchy each",
-                    "time; the answer never changes for a given particle class.",
+                    "Make GPUShift remember what kind each particle is, instead of working it out for every",
+                    "particle.",
                     "",
-                    "Client-side only. Does nothing without GPUShift.")
+                    "Only for you. Does nothing without GPUShift.")
             .define("gpushiftClassifierCache", true);
 
     public static final ModConfigSpec.BooleanValue AE2_EMI_QUICK_FILL = BUILDER
@@ -594,13 +543,10 @@ public final class Config {
 
     public static final ModConfigSpec.BooleanValue DRAWER_DISPLAY_CULLING = BUILDER
             .comment(
-                    "Skip drawing Functional Storage drawer displays (items, counts, upgrades, fluids) when the",
-                    "drawer is outside the active camera view or its front face points away from the camera.",
-                    "With Sodium, block entities are culled only by 16x16x16 chunk section, so drawers behind",
-                    "the camera in the same or a grazing section still render all of their items and upgrades.",
+                    "Stop drawing the items and counts on Functional Storage drawers that are off screen or face",
+                    "away from you. The drawers themselves, lighting and use are not changed.",
                     "",
-                    "Drawer blocks, lighting and interactions are untouched. Client-side only. Does nothing",
-                    "without Functional Storage.")
+                    "Only for you. Does nothing without Functional Storage.")
             .define("drawerDisplayCulling", true);
 
     static {
@@ -689,12 +635,12 @@ public final class Config {
 
     public static final ModConfigSpec.BooleanValue SHRINK_HOTKEY = BUILDER
             .comment(
-                    "Let the 'Toggle Shrink' key (Controls, unbound by default) use a Shrink 'Shrinking Device' from",
-                    "your hands, its own Curios slot or your inventory. Press it to shrink or unshrink the mob or",
-                    "player you are looking at (within reach), or yourself when you look at nothing; same power",
-                    "cost and scale as using the device. Shift + the key opens Shrink's own device menu (scale).",
+                    "Let the Toggle Shrink key (not bound by default) use a Shrinking Device from your hands, its",
+                    "Curios slot or your inventory. It shrinks or restores the mob or player you look at (within",
+                    "reach), or yourself when you look at none, at the device's normal cost. Shift + the key",
+                    "opens the device's menu.",
                     "",
-                    "Needs Fox's Tweaks on the server too. Does nothing without Shrink.")
+                    "The server needs Fox's Tweaks too. Does nothing without Shrink.")
             .define("shrinkHotkey", true);
 
     public static final ModConfigSpec.BooleanValue TEMPORAL_POUCH_CURIO = BUILDER
@@ -769,17 +715,19 @@ public final class Config {
 
     public static final ModConfigSpec.BooleanValue EXTRA_HNN_SOURCE = BUILDER
             .comment(
-                    "As hostileNetworksSource, for ExtraHNN's Ultimate Simulation Chamber and Simulation Modeling",
-                    "machine. A merged data model counts one death per mob in it; the chamber tier's drop",
-                    "multiplier does not add deaths.",
+                    "Feed Ars Nouveau's Vitalic Sourcelink from ExtraHNN's Ultimate Simulation Chamber and",
+                    "Simulation Modeling machine. Each finished simulation counts as one death (200 source) per",
+                    "mob in the data model; the chamber's drop multiplier adds none. A sourcelink within 15",
+                    "blocks collects it.",
                     "",
                     "Server-side. Does nothing without Ars Nouveau and ExtraHNN.")
             .define("extraHnnSource", true);
 
     public static final ModConfigSpec.BooleanValue HNI_SOURCE = BUILDER
             .comment(
-                    "As hostileNetworksSource, for Hostile Neural Industrialization's Modern Industrialization",
-                    "sim chambers (single-block and multiblock): each finished recipe counts as one death.",
+                    "Feed Ars Nouveau's Vitalic Sourcelink from Hostile Neural Industrialization's simulation",
+                    "chambers, single-block and multiblock. Each finished recipe counts as one death (200",
+                    "source). A sourcelink within 15 blocks collects it.",
                     "",
                     "Server-side. Does nothing without Ars Nouveau and Hostile Neural Industrialization.")
             .define("hostileNeuralIndustrializationSource", true);
@@ -829,34 +777,32 @@ public final class Config {
 
     public static final ModConfigSpec.BooleanValue SEARCH_ASSIST_AUTOCORRECT = BUILDER
             .comment(
-                    "Also give the search box's listener the corrected text, so a misspelled word still finds the",
-                    "item. What you typed stays in the box; the \"Did you mean\" line shows what was searched.",
-                    "Only works for boxes that react to typing (most do); boxes that read their text on their own",
-                    "just show the suggestion. Needs searchAssist.",
+                    "Search for the corrected word when you misspell one. The box keeps what you typed, and the",
+                    "'Did you mean' line shows what was searched. Some boxes can only show the suggestion.",
                     "",
-                    "Client-side only.")
+                    "Needs Search Box Assist.")
             .define("searchAssistAutocorrect", true);
 
     public static final ModConfigSpec.BooleanValue SEARCH_ASSIST_CONTEXT = BUILDER
             .comment(
-                    "In an AE2 terminal, suggest and correct to what the network holds first (items in stock, then",
-                    "items it can auto-craft) before the whole game's names. Needs searchAssist and AE2.",
+                    "In an AE2 terminal, suggest what your network holds first (items in stock, then items it can",
+                    "craft).",
                     "",
-                    "Client-side only.")
+                    "Needs Search Box Assist and AE2.")
             .define("searchAssistContext", true);
 
     public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> SEARCH_ASSIST_EXTRA_BOXES = BUILDER
             .comment(
-                    "Text boxes searchAssist should treat as search boxes although nothing in them says so. Each",
-                    "entry is a piece of the box's class name or its screen's class name or a parent of it (case-insensitive).",
-                    "Default: AE2's terminal screens (MEStorageScreen), whose search field is not labelled.")
+                    "Text boxes to treat as search boxes although nothing in them says so. Each entry is part of",
+                    "the class name of the box or of its screen (capitals do not matter). AE2's terminals are",
+                    "listed by default.")
             .defineListAllowEmpty("searchAssistExtraBoxes", java.util.List.of("MEStorageScreen"),
                     () -> "SomeSearchField", o -> o instanceof String);
 
     public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> SEARCH_ASSIST_SKIP_BOXES = BUILDER
             .comment(
-                    "Search boxes searchAssist must leave alone (same matching as searchAssistExtraBoxes), e.g.",
-                    "a box whose search syntax the suggestions get wrong.")
+                    "Search boxes to leave alone, written like the Extra Boxes entries. Use it where the",
+                    "suggestions get in the way. The shader pack screen is listed by default.")
             .defineListAllowEmpty("searchAssistSkipBoxes", java.util.List.of("ShaderPackScreen"),
                     () -> "SomeSearchField", o -> o instanceof String);
 
@@ -873,28 +819,28 @@ public final class Config {
 
     public static final ModConfigSpec.BooleanValue TAG_BUS_EDITOR = BUILDER
             .comment(
-                    "An \"Editor\" button on ExtendedAE's Tag Storage Bus and Tag Export Bus screens. It opens a large",
-                    "filter editor: coloured syntax, red underlines on mistakes, tag autocomplete with member counts,",
-                    "terms as chips, a live preview of what the filter matches, undo/redo, and dropping an item from",
-                    "JEI, EMI or your inventory to pick its tags. It saves through the bus screen's own boxes.",
+                    "Better filtering on ExtendedAE's Tag Storage Bus and Tag Export Bus: filter slots you can",
+                    "drop items into (scroll to pick a tag), and an Editor button that opens a large filter",
+                    "editor with tag completion, mistake highlighting, a preview of matches and undo.",
                     "",
-                    "Client-side only. Needs ExtendedAE.")
+                    "Only for you. Needs ExtendedAE.")
             .define("tagBusEditor", true);
 
     public static final ModConfigSpec.BooleanValue SUPER_MACHINE_CARDS = BUILDER
             .comment(
-                    "ExtendedAE Plus' Super Crystal Assembler and Super Circuit Cutter accept every upgrade card the",
-                    "ExtendedAE Crystal Assembler / Circuit Cutter accept (same max counts), e.g. InsaneAE's",
-                    "acceleration cards, minus superMachineCardsSkip.",
+                    "Let ExtendedAE Plus' Super Crystal Assembler and Super Circuit Cutter take every upgrade",
+                    "card the normal ExtendedAE machines take, such as InsaneAE's acceleration cards, except the",
+                    "cards you list to skip.",
                     "",
-                    "Needs ExtendedAE Plus. Takes effect on the next game start.")
+                    "Needs ExtendedAE Plus. Takes effect after a restart.")
             .define("superMachineCards", true);
 
     public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> SUPER_MACHINE_CARDS_SKIP = BUILDER
             .comment(
-                    "Cards superMachineCards does not copy (item ids). Default: AE2 Overclocked's parallel and overclock",
-                    "cards, which only work through code written for the ExtendedAE machines and do nothing in the",
-                    "super ones.")
+                    "Cards not copied to the super machines (item ids). AE2 Overclocked's parallel and overclock",
+                    "cards are listed by default, because they do nothing there.",
+                    "",
+                    "Takes effect after a restart.")
             .defineListAllowEmpty("superMachineCardsSkip", java.util.List.of(
                             "ae2_overclocked:parallel_card", "ae2_overclocked:parallel_card_8x",
                             "ae2_overclocked:parallel_card_64x", "ae2_overclocked:parallel_card_1024x",
@@ -903,18 +849,20 @@ public final class Config {
 
     public static final ModConfigSpec.BooleanValue UNIVERSAL_ACCEL_CARDS = BUILDER
             .comment(
-                    "A machine that takes AE2's Acceleration Card, from any addon, also takes InsaneAE's acceleration",
-                    "cards (blocks also AE2 Overclocked's capacity and super energy cards), and InsaneAE's cards speed it",
-                    "up by ticking it more than once per tick. Only machines that get faster this way take them: not",
-                    "storage cells, generators or machines that do not run on the AE network tick. Server-side. Needs",
-                    "AE2. Takes effect on the next game start.")
+                    "Let AE2 machines from any addon that take AE2's Acceleration Card also take InsaneAE's",
+                    "acceleration cards, which speed them up. Machine blocks also take AE2 Overclocked's capacity",
+                    "and super energy cards. Not for storage cells, generators or machines that do not get faster",
+                    "this way.",
+                    "",
+                    "Server-side. Needs AE2. Takes effect after a restart.")
             .define("universalAccelerationCards", true);
 
     public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> ACCEL_CARDS_SKIP = BUILDER
             .comment(
-                    "Machines universalAccelerationCards leaves alone (item ids), e.g. one that misbehaves when ticked",
-                    "extra. Takes effect on the next game start. Default: the handheld Matter Cannon (not a machine) and the",
-                    "Vibration Chamber (a generator: extra ticks would burn its fuel that much faster).")
+                    "Machines that get no extra acceleration cards (item ids). The Matter Cannon (not a machine)",
+                    "and the Vibration Chamber (a generator that would burn fuel faster) are listed by default.",
+                    "",
+                    "Takes effect after a restart.")
             .defineListAllowEmpty("universalAccelerationCardsSkip",
                     java.util.List.of("ae2:matter_cannon", "ae2:vibration_chamber"),
                     () -> "somemod:some_machine", o -> o instanceof String);
@@ -937,12 +885,11 @@ public final class Config {
 
     public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> INSANE_AE_BOOST_CLASSES = BUILDER
             .comment(
-                    "Machines whose speed InsaneAE's acceleration cards should multiply by ticking them more than once",
-                    "per tick (InsaneAE does that only for its own list: Inscriber, Reaction Chamber). Each entry is a",
-                    "block entity class name, full or simple; parent classes match too. The burst is capped by",
-                    "InsaneAE's machineTickBurst. InsaneAE remembers the answer per class, so edits need a restart.",
+                    "More machines that InsaneAE's acceleration cards should speed up, by their block entity",
+                    "class name (full or short). With universal acceleration cards on, most machines are sped up",
+                    "anyway. InsaneAE's machineTickBurst sets the limit.",
                     "",
-                    "Server-side. Needs InsaneAE.")
+                    "Server-side. Needs InsaneAE. Takes effect after a restart.")
             .defineListAllowEmpty("insaneAeBoostClasses", java.util.List.of(
                             "com.extendedae_plus.content.crystal.SuperCrystalAssemblerBlockEntity",
                             "com.extendedae_plus.content.cutter.SuperCircuitCutterBlockEntity"),
@@ -967,17 +914,19 @@ public final class Config {
     }
 
     public static final ModConfigSpec.IntValue DEBUG_LOG_LOOT_ROLLS = BUILDER            .comment(
-                    "Debugging aid, off by default. When above 0, logs a stack trace for each of the first N",
-                    "times a chest/barrel (any RandomizableContainer) rolls its loot table with no player",
-                    "opening it - i.e. some mod read its contents. Used to find what fills structure loot",
-                    "before Lootr can convert it. Look for 'Loot rolled without a player' in latest.log.")
+                    "Debugging aid, 0 (off) by default. Above 0, the log records the first N times a chest or",
+                    "barrel fills from its loot table, who opened it (or 'no player') and what code caused it.",
+                    "Use it to find which mod fills structure chests before Lootr can convert them. Search",
+                    "latest.log for 'Loot rolled'.")
             .defineInRange("debugLogLootRolls", 0, 0, 1000);
 
     public static final ModConfigSpec.BooleanValue ATTRIBUTE_DIAL = BUILDER
             .comment(
-                    "Attribute dial: a screen (inventory button or the 'Attribute Dial' key) that turns any of your own",
-                    "attributes down to 0-100% of what your gear gives you, e.g. a 200 block reach you do not want.",
-                    "Gear is untouched; the dial is one extra multiplier. Off removes every dial on the server.")
+                    "The Attribute Dial: a screen (inventory button or the Attribute Dial key) that turns your",
+                    "own attributes down from what your gear gives, as far as the normal value without gear. For",
+                    "example a 200 block reach you do not want. Your gear is not changed.",
+                    "",
+                    "Off: no dial has any effect; your settings are kept.")
             .define("attributeDial", true);
 
     public static final ModConfigSpec.BooleanValue NO_PAUSE_ON_FOCUS_LOSS = BUILDER
@@ -991,8 +940,10 @@ public final class Config {
 
     public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> AE2_VARIANT_CUSTOM_TAGS = BUILDER
             .comment(
-                    "Extra item tag patterns for the ME Variant Crafter (requires AE2). Each matching item tag is",
-                    "treated as a 1:1 block-variant group. Supports trailing '*' wildcards, e.g. 'mymod:variants/*'.")
+                    "More item tags for the ME Variant Crafter: the items of each matching tag count as variants",
+                    "of one block. A '*' at the end matches any ending, e.g. 'mymod:variants/*'.",
+                    "",
+                    "Needs AE2. Takes effect when the world loads again or after /reload.")
             .defineListAllowEmpty(
                     "ae2VariantCustomTags",
                     java.util.List.of(),
@@ -1010,29 +961,27 @@ public final class Config {
 
     public static final ModConfigSpec.IntValue HOLOGRAM_RENDER_CAP = BUILDER
             .comment(
-                    "Client-side ceiling on how far away a hologram is drawn, in blocks. A hologram's own range",
-                    "sets the distance the player wants; this caps every one of them at once, so a big display",
-                    "can be made cheaper without editing each hologram.")
+                    "The farthest any hologram is drawn for you, in blocks. Lower it to make large displays",
+                    "cheaper; each hologram's own range still applies below this.")
             .defineInRange("hologramRenderCap", 256, 16, 1024);
 
     public static final ModConfigSpec.DoubleValue HOLOGRAMS_RENDER_DISTANCE_SCALE = BUILDER
             .comment(
-                    "How much a hologram's range grows with its size. 0 = off (range is the same at every size),",
-                    "1 = range multiplied by the hologram's size (root size x its largest part), 0.5 = half of that.",
-                    "Only grows the range of holograms bigger than 1x; still capped by hologramRenderCap.")
+                    "Let holograms bigger than normal size be seen from farther away. 0: off. 1: range times the",
+                    "hologram's size; values between give part of that. Never beyond Hologram Render Cap.")
             .defineInRange("hologramsRenderDistanceScale", 0.0, 0.0, 1.0);
 
     public static final ModConfigSpec.BooleanValue HOLOGRAM_SCREEN_FX_WITH_SHADERS = BUILDER
             .comment(
-                    "Draw hologram screen effects (gravity lens, shockwave, heat haze) while an Iris shader pack is on.",
-                    "They bend the pack's finished picture. Turn off if a pack shows artifacts around them.")
+                    "Keep hologram screen effects (gravity lens, shockwave, heat haze) and Fake light glow on",
+                    "while an Iris shader pack is on. Turn off if a pack shows glitches around them.")
             .define("hologramScreenFxWithShaders", true);
 
     public static final ModConfigSpec.BooleanValue HOLOGRAM_FAKE_LIGHTS = BUILDER
             .comment(
-                    "Draw the soft glow of hologram parts set to Fake light on nearby surfaces. It is a screen effect",
-                    "that lights what you see within the part's radius; it changes no real light and cannot stop mobs",
-                    "spawning. Turn off if it costs frames or a shader pack shows artifacts.")
+                    "Draw the soft glow of hologram parts set to Fake light on nearby surfaces. It is only",
+                    "visual: it gives no real light and does not stop mobs spawning. Turn off if it costs frames",
+                    "or a shader pack shows glitches.")
             .define("hologramFakeLights", true);
 
     static {

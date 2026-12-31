@@ -40,22 +40,20 @@ public final class ClientConfig {
 
     public static final ModConfigSpec.EnumValue<SpawnWardThemeMode> SPAWN_WARD_THEME = BUILDER
             .comment(
-                    "Theme for the Spawn Ward screen. AUTO follows the active AE2 / resource pack look",
-                    "(or vanilla when AE2 is not installed). LIGHT and DARK force a light or dark look.",
-                    "The small icon button in the top-right corner of the Spawn Ward screen cycles this.")
+                    "Light or dark look for Fox's own screens. AUTO follows AE2 or your resource pack (vanilla",
+                    "without AE2). A screen's cog menu changes this too.")
             .defineEnum("spawnWardTheme", SpawnWardThemeMode.AUTO);
 
     public static final ModConfigSpec.IntValue SPAWN_WARD_GUI_SCALE = BUILDER
             .comment(
-                    "GUI scale for the Spawn Ward screen, independent of the game's GUI scale.",
-                    "0 follows the game's setting, -1 picks Auto (largest scale that fits comfortably),",
-                    "and 1-6 pins a fixed scale.")
+                    "GUI scale of the Spawn Ward and Rain Shield screen. 0: the game's setting. -1: the largest",
+                    "that fits. 1 to 6: fixed.")
             .defineInRange("spawnWardGuiScale", 0, -1, 6);
 
     public static final ModConfigSpec.BooleanValue GUI_GLASS = BUILDER
             .comment(
-                    "Draw every Fox UI screen of this mod as translucent frosted glass, light or dark per the theme.",
-                    "The Glass switch in each screen's cog menu flips this.")
+                    "Draw Fox's own screens as see-through frosted glass. The Glass switch in a screen's cog menu",
+                    "changes this too.")
             .define("guiGlass", false);
 
     public static final ModConfigSpec.IntValue GUI_GLASS_BLUR = BUILDER
@@ -194,7 +192,9 @@ public final class ClientConfig {
     }
 
     public static final ModConfigSpec.BooleanValue RITUAL_EFFECTS = BUILDER
-            .comment("Effects on a ritual that a pattern provider is running through Fox's Tweaks.")
+            .comment(
+                    "Show effects on rituals that a pattern provider is running. Off also silences the finish",
+                    "chime.")
             .define("ritualEffects", true);
 
     public enum RitualStyle {
@@ -249,8 +249,9 @@ public final class ClientConfig {
     }
 
     public static final ModConfigSpec.EnumValue<WireFrames> WIRE_FRAMES = BUILDER
-            .comment("When the coloured frames of Wire Nodes show on their blocks. HOLDING: while you hold a Wire Tool or Wire Node.",
-                    "The eye button in the wiring chart and a key change this.")
+            .comment(
+                    "When the colored frames of Wire Nodes show on their blocks. HOLDING: while you hold a Wire",
+                    "Tool or Wire Node. The eye button in the wiring chart, or its key, changes this.")
             .defineEnum("wiresNodeFrames", WireFrames.HOLDING);
     public static final ModConfigSpec.IntValue WIRES_CHART_WIDTH = BUILDER
             .comment("Width of the wiring chart's window; drag its corner to change it")
@@ -387,11 +388,15 @@ public final class ClientConfig {
             .defineEnum("effectsHudSpot", EffectsHudSpot.AUTO);
 
     public static final ModConfigSpec.IntValue EFFECTS_HUD_X = BUILDER
-            .comment("Sideways offset of the effects HUD from its spot, in GUI pixels.")
+            .comment(
+                    "Sideways offset of the effects HUD from its spot, in GUI pixels. Not used while the spot is",
+                    "automatic.")
             .defineInRange("effectsHudX", 0, -4000, 4000);
 
     public static final ModConfigSpec.IntValue EFFECTS_HUD_Y = BUILDER
-            .comment("Vertical offset of the effects HUD from its spot, in GUI pixels.")
+            .comment(
+                    "Vertical offset of the effects HUD from its spot, in GUI pixels. Not used while the spot is",
+                    "automatic.")
             .defineInRange("effectsHudY", 0, -4000, 4000);
 
     public static final ModConfigSpec.IntValue EFFECTS_HUD_SCALE = BUILDER
@@ -407,7 +412,9 @@ public final class ClientConfig {
             .defineEnum("effectsPanelAnchorY", EffectsPanelY.WINDOW_TOP);
 
     public static final ModConfigSpec.IntValue EFFECTS_PANEL_X = BUILDER
-            .comment("Sideways offset of the inventory panel, in GUI pixels.")
+            .comment(
+                    "Sideways offset of the inventory panel, in GUI pixels. Not used while its sideways anchor is",
+                    "automatic.")
             .defineInRange("effectsPanelX", 0, -4000, 4000);
 
     public static final ModConfigSpec.IntValue EFFECTS_PANEL_Y = BUILDER
@@ -427,23 +434,34 @@ public final class ClientConfig {
             .defineInRange("effectsPanelHeight", 0, 0, 2000);
 
     public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> EFFECTS_PINNED = BUILDER
-            .comment("Effects shown with their icon beside the ring. Click one in the inventory panel to pin it.")
+            .comment(
+                    "Effects pinned to the HUD: one your gear keeps up shows its icon beside the ring, a timed",
+                    "one is listed before other helpful ones. Click an effect in the inventory panel to pin or",
+                    "unpin it.")
             .defineListAllowEmpty("effectsPinned", java.util.List.of(), () -> "minecraft:luck", o -> o instanceof String);
 
     public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> EFFECTS_HIDDEN = BUILDER
-            .comment("Effects left off the HUD until they run out. Right-click one in the inventory panel to change it.")
+            .comment(
+                    "Effects left off the HUD until they are about to run out. Right-click an effect in the",
+                    "inventory panel to change it. Harmful effects always show.")
             .defineListAllowEmpty("effectsHidden", java.util.List.of(), () -> "minecraft:luck", o -> o instanceof String);
 
     public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> EFFECTS_HUD_NEVER = BUILDER
-            .comment("Effects never shown on the HUD, at any level.")
+            .comment(
+                    "Effects never shown on the HUD. Right-click an effect in the inventory panel to change it.",
+                    "Harmful effects always show.")
             .defineListAllowEmpty("effectsHudNever", java.util.List.of(), () -> "minecraft:luck", o -> o instanceof String);
 
     public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> EFFECTS_PANEL_HIDDEN = BUILDER
-            .comment("Effects left out of the inventory panel until they run out.")
+            .comment(
+                    "Effects left out of the inventory panel until they are about to run out. Ctrl + right-click",
+                    "an effect in the panel to change it.")
             .defineListAllowEmpty("effectsPanelHidden", java.util.List.of(), () -> "minecraft:luck", o -> o instanceof String);
 
     public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> EFFECTS_PANEL_NEVER = BUILDER
-            .comment("Effects never shown in the inventory panel, at any level.")
+            .comment(
+                    "Effects never shown in the inventory panel. Ctrl + right-click an effect in the panel to",
+                    "change it.")
             .defineListAllowEmpty("effectsPanelNever", java.util.List.of(), () -> "minecraft:luck", o -> o instanceof String);
 
     public static final ModConfigSpec.BooleanValue EFFECTS_HUD_INFINITE = BUILDER
