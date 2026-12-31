@@ -1,7 +1,9 @@
 package dev.watdafawx.foxstweaks.client;
 
 import dev.watdafawx.foxstweaks.FoxsTweaks;
+import dev.watdafawx.foxstweaks.client.settings.SettingsScreen;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModContainer;
@@ -12,9 +14,9 @@ import net.neoforged.neoforge.client.gui.ConfigurationScreen;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 
 /**
- * Fox's Tweaks settings screen: NeoForge's generated {@link ConfigurationScreen} over our config, reachable from the
- * Mods list "Config" button and from {@link FoxsTweaksKeys#OPEN_CONFIG}. Labels come from
- * {@code foxstweaks.configuration.<key>} in the lang file; tooltips fall back to each value's config comment.
+ * What the Mods list "Config" button and {@link FoxsTweaksKeys#OPEN_CONFIG} open: {@link SettingsScreen}. NeoForge's generated
+ * {@link ConfigurationScreen} over the same files is still there ({@link #generated}), one press away in its display menu. Labels of
+ * both come from {@code foxstweaks.configuration.<key>} in the lang file; help falls back to each value's config comment.
  */
 @EventBusSubscriber(modid = FoxsTweaks.MODID, value = Dist.CLIENT)
 public class ConfigScreenKeys {
@@ -23,7 +25,13 @@ public class ConfigScreenKeys {
         container.registerExtensionPoint(IConfigScreenFactory.class, ConfigScreenKeys::create);
     }
 
-    private static ConfigurationScreen create(ModContainer container, net.minecraft.client.gui.screens.Screen parent) {
+    private static Screen create(ModContainer container, Screen parent) {
+        return new SettingsScreen(parent);
+    }
+
+    /** NeoForge's own screen, a plain list of every value. */
+    public static Screen generated(Screen parent) {
+        var container = ModList.get().getModContainerById(FoxsTweaks.MODID).orElseThrow();
         return new ConfigurationScreen(container, parent, FoxConfigSection::new);
     }
 
@@ -35,8 +43,7 @@ public class ConfigScreenKeys {
             if (mc.screen != null)
                 continue;
 
-            ModList.get().getModContainerById(FoxsTweaks.MODID)
-                    .ifPresent(container -> mc.setScreen(create(container, null)));
+            mc.setScreen(new SettingsScreen(null));
         }
     }
 }

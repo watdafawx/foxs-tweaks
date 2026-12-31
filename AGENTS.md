@@ -54,6 +54,7 @@ keep feature detail out of this file.
 | Ritual autocrafting (AE2 pattern providers craft on the altars and ritual machines of 15 mods) | `ritual/`, `mixin/RitualBatchMixin`, `mixin/HephaestusForgeUpdateMixin`, `dev/RitualCheck`, `dev/ritual/`, `client/dev/Ritual*Shot` | [ritual-autocrafting.md](docs/agents/ritual-autocrafting.md) |
 | Enchanting Infuser x Apothic Enchanting (infusion mode, stat sliders, JEI/EMI fill), Mekanism tools enchantable | `infuser/`, `compat/InfuserApoth*`, `client/infuser/`, `client/compat/Infuser*`, `mixin/Infuser*`, `mixin/MekanismEnchantable*`, `client/dev/InfuserCheck*` | [infuser-apothic.md](docs/agents/infuser-apothic.md) |
 | Bookshelf of the Raven (one adjustable Apothic bookshelf with its effects) | `raven/`, `client/raven/`, `client/dev/RavenShelf*`, `tools/raven-shelf/` | [raven-shelf.md](docs/agents/raven-shelf.md) |
+| Settings screen (Fox's own config screen: catalogue of every config value, search, HUD position picker) | `client/settings/`, `client/ConfigScreenKeys`, `dev/SettingsCheck`, `client/dev/SettingsShot` | [settings-screen.md](docs/agents/settings-screen.md) |
 | Effects (status effects as a ring and countdowns, on the HUD and beside inventories) | `client/effects/`, `client/FoxConfigSection`, `client/compat/Effects*`, `client/compat/FtbMinimapArea`, `client/dev/EffectsCheck*` | [effects.md](docs/agents/effects.md) |
 | Checks without a window (server behaviour on FOX), how to move one | `dev/{ServerSteps,ScriptedPlayer,CheckReport}`, `headlessChecks` in `build.gradle` | [headless-checks.md](docs/agents/headless-checks.md) |
 | Live reload and mocks: any screen, a new design included, in an open client on rig that shows every save | `tools/live*`, `client/dev/Live*`, `client/dev/ExampleMock` | [live-reload.md](docs/agents/live-reload.md) |
@@ -149,7 +150,9 @@ quality-of-life features sharing a jar, among them:
     [Kaleidoscope Grilling skewer cache](docs/agents/server-perf.md#kaleidoscope-grilling-skewer-cache-mixingrillingdatamanagermixin-mixinskewerrecipesmixin).
 18. **Shrink hotkey** — `shrink/ShrinkNetwork` + `client/ShrinkKeyHandler`: a key shrinks the looked-at mob/player or
     yourself with a Shrink Shrinking Device from anywhere (inventory, Curios); Shift + key sets its scale. See [Shrink hotkey](docs/agents/shrink.md#shrink-hotkey-shrinkshrinknetwork-clientshrinkkeyhandler).
-19. **Settings screen** — `client/ConfigScreenKeys`: NeoForge's generated config screen, from the Mods list and a key.
+19. **Settings screen** — `client/ConfigScreenKeys`, `client/settings/*`: Fox's own config screen, from the Mods list and a key, with
+    NeoForge's generated one behind its cog menu. **Every new config value also needs a line in `SettingsCatalogue`** (`runSettingsCheck`
+    fails otherwise); see [Settings screen](docs/agents/settings-screen.md). What follows is about the generated screen and the files.
     **Every new config key needs a `foxstweaks.configuration.<key>` label in `en_us.json`**, or the screen shows the
     raw key. Tooltips fall back to the value's `.comment(...)`.
     **Both config files are grouped into sections** (`BUILDER.push(...)` in `push`/`pop` static initializers), which

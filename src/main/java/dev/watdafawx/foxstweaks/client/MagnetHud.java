@@ -79,7 +79,7 @@ public final class MagnetHud {
         return ClientConfig.MAGNET_HUD_SCALE.get() / 100F;
     }
 
-    static int baseX(MagnetHudSpot spot, int width, int size) {
+    public static int baseX(MagnetHudSpot spot, int width, int size) {
         return switch (spot) {
             case LEFT_OF_HOTBAR -> width / 2 - 91 - 4 - size - (offhandOnLeft(true) ? 29 : 0);
             case RIGHT_OF_HOTBAR -> width / 2 + 91 + 4 + (offhandOnLeft(false) ? 29 : 0) + attackIndicatorWidth();
@@ -89,7 +89,7 @@ public final class MagnetHud {
         };
     }
 
-    static int baseY(MagnetHudSpot spot, int height, int size) {
+    public static int baseY(MagnetHudSpot spot, int height, int size) {
         return switch (spot) {
             case LEFT_OF_HOTBAR, RIGHT_OF_HOTBAR -> height - size - 1;
             case ABOVE_HOTBAR -> height - size - 62;
