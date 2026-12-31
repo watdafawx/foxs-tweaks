@@ -7,6 +7,7 @@
   "foxstweaks.lnet.rename": "Name",
   "foxstweaks.lnet.rename_tip": "right-click to name",
   "foxstweaks.configuration.ritualEffects": "Ritual effects",
+  "foxstweaks.configuration.ritualStyle": "Ritual effect style",
   "foxstweaks.configuration.logisticsNetworks": "Logistics Networks",
   "foxstweaks.configuration.lnetFoxsUi": "Fox's UI for Logistics Networks",
   "foxstweaks.lnet.channel": "Channel %s",

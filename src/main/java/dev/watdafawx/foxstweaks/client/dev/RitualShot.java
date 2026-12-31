@@ -2,6 +2,7 @@ package dev.watdafawx.foxstweaks.client.dev;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.Future;
 import java.util.function.BooleanSupplier;
 
@@ -23,6 +24,7 @@ import appeng.menu.MenuOpener;
 import appeng.menu.locator.MenuLocators;
 import appeng.menu.me.items.CraftingTermMenu;
 import appeng.parts.AEBasePart;
+import dev.watdafawx.foxstweaks.ClientConfig;
 import dev.watdafawx.foxstweaks.dev.CheckReport;
 import dev.watdafawx.foxstweaks.dev.MeWorkshop;
 import dev.watdafawx.foxstweaks.dev.ritual.MysticalRigs;
@@ -63,6 +65,7 @@ public final class RitualShot {
     private static RitualRig.Wanted wanted;
     private static volatile Future<ICraftingPlan> plan;
     private static volatile boolean answer;
+    private static volatile long had;
     private static volatile Vec3 gaze;
 
     private RitualShot() {
@@ -160,26 +163,42 @@ public final class RitualShot {
         until("AE2 knows the pattern", 200, () -> grid().getCraftingService().isCraftable(AEItemKey.of(wanted.out())));
         view(4.5, 5, 6.5);
         shot("r1-before");
-        server(5, (level, player) -> {
-            var self = IActionSource.ofMachine((InterfaceBlockEntity) level.getBlockEntity(me.face));
-            plan = grid().getCraftingService().beginCraftingCalculation(level, () -> self, AEItemKey.of(wanted.out()), wanted.out().getCount(), CalculationStrategy.REPORT_MISSING_ITEMS);
-        });
-        until("AE2 plans it", 1000, () -> plan != null && plan.isDone());
-        server(1, (level, player) -> {
-            var self = IActionSource.ofMachine((InterfaceBlockEntity) level.getBlockEntity(me.face));
-            var sent = grid().getCraftingService().submitJob(plan.get(), null, null, false, self);
-            REPORT.check("AE2 starts the job", sent.successful(), String.valueOf(sent.errorCode()));
-        });
-        step(30, () -> {
-        });
-        shot("r2-crafting");
-        step(30, () -> {
-        });
-        shot("r3-crafting-later");
-        until("the result is back in the network", 1500, () -> stored() == wanted.out().getCount());
-        step(40, () -> {
-        });
-        shot("r4-after");
+        // One craft for each look, a frame each tick, to make a film of.
+        for (var style : ClientConfig.RitualStyle.values()) {
+            step(1, () -> {
+                ClientConfig.RITUAL_STYLE.set(style);
+                plan = null;
+            });
+            server(5, (level, player) -> {
+                var storage = grid().getStorageService().getInventory();
+                wanted.in().forEach(in -> storage.insert(AEItemKey.of(in), in.getCount(), Actionable.MODULATE, IActionSource.empty()));
+                had = stored();
+                var self = IActionSource.ofMachine((InterfaceBlockEntity) level.getBlockEntity(me.face));
+                plan = grid().getCraftingService().beginCraftingCalculation(level, () -> self, AEItemKey.of(wanted.out()), wanted.out().getCount(), CalculationStrategy.REPORT_MISSING_ITEMS);
+            });
+            until("AE2 plans it for " + style, 1000, () -> plan != null && plan.isDone());
+            server(1, (level, player) -> {
+                var self = IActionSource.ofMachine((InterfaceBlockEntity) level.getBlockEntity(me.face));
+                var sent = grid().getCraftingService().submitJob(plan.get(), null, null, false, self);
+                REPORT.check("AE2 starts the job for " + style, sent.successful(), String.valueOf(sent.errorCode()));
+            });
+            step(12, () -> {
+            });
+
+            for (var i = 0; i < 80; i++) {
+                var name = "film-" + style.name().toLowerCase(Locale.ROOT) + "-" + String.format("%03d", i) + ".png";
+                step(1, () -> {
+                    var mc = Minecraft.getInstance();
+                    Screenshot.grab(mc.gameDirectory, name, mc.getMainRenderTarget(), m -> {
+                    });
+                });
+            }
+
+            until("the result of " + style + " is back in the network", 1500, () -> stored() > had);
+            step(40, () -> {
+            });
+        }
+
         server(5, (level, player) -> {
             player.connection.teleport(me.face.getX() + 0.5, me.face.getY() - 1, me.face.getZ() + 3.5, 180, 0);
             MenuOpener.open(CraftingTermMenu.TYPE, player, MenuLocators.forPart(terminal));
@@ -203,12 +222,12 @@ public final class RitualShot {
         if (!requested && mc.getOverlay() == null && (mc.screen instanceof TitleScreen || mc.screen instanceof AccessibilityOnboardingScreen)) {
             requested = true;
             mc.options.getSoundSourceOptionInstance(SoundSource.MASTER).set(0.0);
-            mc.getWindow().setWindowed(1920, 1080);
-            WiresShot.scale(mc, 3);
+            mc.getWindow().setWindowed(1280, 720);
+            WiresShot.scale(mc, 2);
             DevWorld.create(mc, "ritual");
         }
 
-        if (mc.player == null || mc.level == null || next == 0 && !WiresShot.sized(mc))
+        if (mc.player == null || mc.level == null || next == 0 && mc.getMainRenderTarget().width != 1280)
             return;
 
         if (gaze != null)

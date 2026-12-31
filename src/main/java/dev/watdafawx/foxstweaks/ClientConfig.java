@@ -194,8 +194,16 @@ public final class ClientConfig {
     }
 
     public static final ModConfigSpec.BooleanValue RITUAL_EFFECTS = BUILDER
-            .comment("Gold lines and a blink on a ritual that a pattern provider is running through Fox's Tweaks.")
+            .comment("Effects on a ritual that a pattern provider is running through Fox's Tweaks.")
             .define("ritualEffects", true);
+
+    public enum RitualStyle {
+        CIRCLE, CUBES, SCAN, ORBIT, ALL
+    }
+
+    public static final ModConfigSpec.EnumValue<RitualStyle> RITUAL_STYLE = BUILDER
+            .comment("How such a ritual looks: a circle on the ground, data cubes from the provider, a scan over the blocks, motes in orbit, or all four.")
+            .defineEnum("ritualStyle", RitualStyle.CIRCLE);
 
     static {
         BUILDER.pop();
