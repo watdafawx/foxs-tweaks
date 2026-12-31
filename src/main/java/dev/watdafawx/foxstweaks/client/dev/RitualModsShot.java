@@ -190,7 +190,7 @@ public final class RitualModsShot {
         }
 
         var middle = new Vec3((x0 + x1) / 2, (y0 + machine.y) / 2, (z0 + z1) / 2);
-        var reach = Math.max(1.8, Math.max(x1 - x0, z1 - z0) / 2);
+        var reach = Math.clamp(Math.max(x1 - x0, z1 - z0) / 2, 1.8, 5.5);
         List<Vec3> seen = new ArrayList<>(built.stream().map(BlockPos::getCenter).toList());
 
         for (var i = 0; i < 16; i++)

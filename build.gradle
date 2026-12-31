@@ -1503,6 +1503,8 @@ tasks.matching { it.name == 'runRitualModsShot' }.configureEach {
             from('run-ritual-shot') { include 'config/iris.properties', 'options.txt', 'shaderpacks/**' }
             into 'run-ritual-mods-shot'
         }
+        // Sodium and CodeChicken Lib each wait for a class the other is loading, when mods are loaded side by side.
+        file('run-ritual-mods-shot/config/fml.toml').text = 'maxThreads = 1\n'
         delete fileTree('run-ritual-mods-shot/screenshots'), 'run-ritual-mods-shot/foxstweaks-ritual-mods-shot.txt'
     }
 }

@@ -205,7 +205,7 @@ public final class RitualLane {
     }
 
     private void craft(RitualRig next, String how, RitualRig same, boolean reload, boolean part) {
-        order(next, part, !reload && !part, false);
+        order(next, part, !reload && !part && !showing, false);
 
         if (reload) {
             until(null, 400, () -> !jobs().isEmpty(), () -> "no job for it, " + state());

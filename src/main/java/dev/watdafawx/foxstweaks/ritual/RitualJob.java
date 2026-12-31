@@ -58,6 +58,8 @@ final class RitualJob {
     boolean failed;
     /** Not saved: looks since it last caught something. */
     int calm;
+    /** Not saved: the middle of its pedestals, for the effects. */
+    private @Nullable BlockPos centre;
     /** What it waits for, not saved: it is found out again. */
     @Nullable Component waiting;
 
@@ -67,6 +69,20 @@ final class RitualJob {
         this.provider = provider;
         this.recipe = recipe;
         this.wanted = wanted;
+    }
+
+    /** Asked once, while the machine is there. */
+    BlockPos centre() {
+        var ritual = centre != null || broken || failed ? null : Rituals.of(machine());
+
+        if (ritual != null)
+            try {
+                centre = ritual.centre(this).immutable();
+            } catch (Exception | LinkageError e) {
+                centre = pos;
+            }
+
+        return centre == null ? pos : centre;
     }
 
     @Nullable BlockEntity machine() {

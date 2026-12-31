@@ -170,7 +170,7 @@ public final class Rituals {
                 }
             }
 
-        RitualShow.send(level, new RitualShow(pos.immutable(), pos.relative(side), blocks, RitualShow.State.REFUSED, ItemStack.EMPTY));
+        RitualShow.send(level, new RitualShow(pos.immutable(), pos.immutable(), pos.relative(side), blocks, RitualShow.State.REFUSED, ItemStack.EMPTY));
     }
 
     /** What stops the machine at that place, or null. */

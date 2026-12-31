@@ -1,6 +1,6 @@
 # Ritual autocrafting: AE2 pattern providers on ritual machines
 
-Scope: `ritual/`, `mixin/RitualBatchMixin`, `dev/RitualCheck`, `dev/ritual/`. Read [AGENTS.md](../../AGENTS.md) first. Built against the mod versions of ATM10 8.8
+Scope: `ritual/`, `mixin/RitualBatchMixin`, `mixin/HephaestusForgeUpdateMixin`, `dev/RitualCheck`, `dev/ritual/`. Read [AGENTS.md](../../AGENTS.md) first. Built against the mod versions of ATM10 8.8
 (`gradle.properties`) and AE2 19.2.20; Malum 1.8.2 as in TNP Limitless 8.
 
 ## What it does
@@ -100,6 +100,8 @@ there the batch waits. Marked: natural altar, Ara Vitae, hellfire forge, Tabula 
 - **Occultism's result** appears in the exact middle of the bowl, or in an empty bowl that hangs up to 3 above it. An interrupted ritual drops what
   it has used in the bowl's own block. Only that is caught, and no more than was used.
 - **Forbidden & Arcanus destroys** the pedestal items of a ritual that is interrupted and only gives back the main item. That is the mod.
+- **Forbidden & Arcanus disconnected players** near the forge when a craft of ours was done: it sends the running ritual along, the client keeps it and
+  later fails it without a position. `HephaestusForgeUpdateMixin` leaves it out of the update. Only a client shows this (`runRitualModsShot`).
 - **Nature's Aura and Roots** drop what is in a block only when a player breaks it.
 - A provider that touches another inventory too puts there what the machine refuses. That is AE2; the provider should touch only the machine.
 
@@ -129,3 +131,14 @@ hold something marked too, a best guess). `client/wires/RitualLines` draws them;
 `ritualEffects`, `ritualStyle`, `ritualStuckWarning`, `ritualOutputPreview`, `ritualRefusalMarks`, `ritualFinishBurst`, `ritualFinishSound`.
 `runRitualShot` (`run-ritual-shot`, needs AE2, Mystical Agriculture, shaders) films a refusal and a craft; the stuck look there is sent by hand,
 the infusion altar has nothing to run out of. Frames are `screenshots/film-*.png`, joined with ffmpeg.
+
+The circle goes around `Ritual#centre`: the machine, unless the pedestals stand around another block (the tree ritual's sapling, Theurgy's target
+pedestal). It runs through the pedestals when they are about equally far away, and outside all of them when they fill a square or stand right at the
+machine, where they would hide it. It steps up onto an edge one block high (the marble around an Astral altar). When the pedestals are all far away on
+one side (Occultism allows 8 blocks), the circle is only as large as around a machine without any, and each pedestal gets a small ring.
+
+`runRitualModsShot` (`run-ritual-mods-shot`, on rig, about seven minutes; `-PritualOnly=malum+powah` for some mods) builds every machine of `ritualCheck`
+on the ground with its network, orders one craft and takes pictures 6, 14, 30, 60 and 100 ticks in: `screenshots/NN-<machine>-TTT.png`. The report says
+`ON SCREEN` per machine once the result is in the network; whether the effect looks right is for you to see. Gradle fills its folder from
+`run-ritual/mods` and the shaders of `run-ritual-shot`. FML loads with one thread there (`fml.toml`): CodeChicken Lib and Sodium wait for each other's
+classes otherwise, and the game hangs while loading.

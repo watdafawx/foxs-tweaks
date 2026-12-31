@@ -120,6 +120,12 @@ final class TheurgyRituals implements Ritual {
     }
 
     @Override
+    public BlockPos centre(RitualJob job) {
+        var target = Array.of(job.level, job.pos).target();
+        return target == null ? job.pos : target;
+    }
+
+    @Override
     public @Nullable List<ItemStack> result(RitualJob job) {
         var from = Array.of(job.level, job.pos).result();
         return from == null ? null : job.takeOut(this, from, 0);

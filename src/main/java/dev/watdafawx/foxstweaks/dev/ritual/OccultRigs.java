@@ -52,13 +52,10 @@ public final class OccultRigs {
 
             recipe(level).getPentacle().place(level, pos, Rotation.NONE);
             put(level, pos, "occultism:golden_sacrificial_bowl");
-            var bowls = 0;
 
-            for (var at : BlockPos.betweenClosed(pos.offset(-7, 0, -7), pos.offset(7, 0, 7)))
-                if (bowls < 8 && level.getBlockState(at).isAir()) {
-                    put(level, at.immutable(), block("occultism:sacrificial_bowl").defaultBlockState().setValue(BlockStateProperties.FACING, Direction.UP));
-                    bowls++;
-                }
+            // Around the pentacle.
+            for (var at : ring(BlockPos.ZERO, 1))
+                put(level, pos.offset(at.multiply(at.getX() == 0 || at.getZ() == 0 ? 7 : 5)), block("occultism:sacrificial_bowl").defaultBlockState().setValue(BlockStateProperties.FACING, Direction.UP));
         }
 
         @Override
