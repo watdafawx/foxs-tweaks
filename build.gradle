@@ -848,6 +848,11 @@ neoForge {
 
         // The panel and the outlines (client/dev/CraftTimesShot), on rig. Writes foxstweaks-craft-times-shot.txt and pictures. The other two:
         // the same beside the packs' addons, with EMI (TNP) and JEI (ATM10).
+        ritualShot {
+            client()
+            gameDirectory = file('run-ritual-shot')
+            systemProperty 'foxstweaks.ritualShot', 'true'
+        }
         craftTimesShot {
             client()
             gameDirectory = file('run-craft-times')

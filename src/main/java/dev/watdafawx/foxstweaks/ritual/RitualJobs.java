@@ -56,6 +56,7 @@ final class RitualJobs extends SavedData {
             ritual.set(level, place.pos(), place.slot(), place.stack().copy());
 
         job.waiting = ritual.run(job);
+        RitualShow.send(job, false);
     }
 
     static void tick(ServerLevel level) {
@@ -68,13 +69,17 @@ final class RitualJobs extends SavedData {
             // Also while it runs: what the job holds changes hands then.
             data.setDirty();
 
-            if (job.back.isEmpty() && !over(job))
+            if (job.back.isEmpty() && !over(job)) {
+                RitualShow.send(job, false);
                 continue;
+            }
 
             deliver(job);
 
-            if (job.back.isEmpty())
+            if (job.back.isEmpty()) {
                 data.jobs.remove(job.pos);
+                RitualShow.send(job, true);
+            }
         }
     }
 

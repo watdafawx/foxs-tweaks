@@ -125,6 +125,9 @@ public class FoxsTweaks {
                 dev.watdafawx.foxstweaks.dev.CraftTimesCheck.install();
             if (!FMLEnvironment.production && FMLEnvironment.dist.isClient() && Boolean.getBoolean("foxstweaks.craftTimesShot"))
                 dev.watdafawx.foxstweaks.client.dev.CraftTimesShot.install();
+
+            if (!FMLEnvironment.production && FMLEnvironment.dist.isClient() && Boolean.getBoolean("foxstweaks.ritualShot"))
+                dev.watdafawx.foxstweaks.client.dev.RitualShot.install();
         }
 
         // Fox's screens on top of Logistics Networks: what goes where. Its types stay behind this check.

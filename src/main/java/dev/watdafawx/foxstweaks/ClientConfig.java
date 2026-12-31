@@ -189,6 +189,18 @@ public final class ClientConfig {
         BUILDER.pop();
     }
 
+    static {
+        BUILDER.push("ritualEffects");
+    }
+
+    public static final ModConfigSpec.BooleanValue RITUAL_EFFECTS = BUILDER
+            .comment("Gold lines and a blink on a ritual that a pattern provider is running through Fox's Tweaks.")
+            .define("ritualEffects", true);
+
+    static {
+        BUILDER.pop();
+    }
+
     // ---- wires ----
     /** When the frames of wire nodes show on their blocks. */
     public enum WireFrames implements net.neoforged.neoforge.common.TranslatableEnum {

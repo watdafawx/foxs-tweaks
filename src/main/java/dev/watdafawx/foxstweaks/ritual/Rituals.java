@@ -58,6 +58,7 @@ public final class Rituals {
             return;
 
         modBus.addListener(Rituals::capabilities);
+        modBus.addListener(RitualShow::register);
         NeoForge.EVENT_BUS.addListener((LevelTickEvent.Post event) -> {
             if (event.getLevel() instanceof ServerLevel level && level.getGameTime() % RitualJobs.EVERY == 0)
                 RitualJobs.tick(level);
