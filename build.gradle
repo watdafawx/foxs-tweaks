@@ -775,6 +775,21 @@ neoForge {
             systemProperty 'foxstweaks.structureOverlapCheck', 'true'
             programArgument '--nogui'
         }
+        // Headless: pattern providers on the ritual machines of every supported mod (dev/RitualCheck). run-ritual/mods: AE2, GuideME and the
+        // mods in docs/agents/ritual-autocrafting.md, run-ritual-none/mods: AE2 and GuideME. -PritualOnly=mod+mod: only these.
+        ritualCheck {
+            server()
+            gameDirectory = file('run-ritual-server')
+            systemProperty 'foxstweaks.ritualCheck', 'true'
+            systemProperty 'foxstweaks.ritualCheck.only', providers.gradleProperty('ritualOnly').getOrElse('')
+            programArgument '--nogui'
+        }
+        ritualNoneCheck {
+            server()
+            gameDirectory = file('run-ritual-none-server')
+            systemProperty 'foxstweaks.ritualCheck', 'true'
+            programArgument '--nogui'
+        }
         quantumCrafterCheck {
             server()
             gameDirectory = file('run-quantum-server')
@@ -1270,6 +1285,28 @@ dependencies {
     compileOnly "maven.modrinth:shatterbyte-lib:${octolib_version}" // OctoLib; "shatterbyte-lib" is its Modrinth slug.
     compileOnly "maven.modrinth:vics-point-blank:${pointblank_version}"
     compileOnly "maven.modrinth:ae2:${ae2_version}"
+    // Ritual autocrafting: the mods with the machines (ritual/), and libraries of theirs that javac needs for supertypes.
+    compileOnly "maven.modrinth:C95ReXie:${mysticalagriculture_version}" // Mystical Agriculture
+    compileOnly "maven.modrinth:Rw1NrDzF:${cucumber_version}"
+    compileOnly "maven.modrinth:Ta6w7RkG:${mysticalagricultureplus_version}"
+    compileOnly "maven.modrinth:4cJkN3aF:${naturesaura_version}"
+    compileOnly "maven.modrinth:sbJh4AZw:${occultism_version}"
+    compileOnly "maven.modrinth:692GClaE:${modonomicon_version}" // Occultism's pentacles
+    compileOnly "maven.modrinth:rvaW4C93:${neovitae_version}"
+    compileOnly "maven.modrinth:uOVMgoil:${theurgy_version}"
+    compileOnly "maven.modrinth:4K7Q3nqd:${actuallyadditions_version}"
+    compileOnly "maven.modrinth:nBqivi8H:${draconicevolution_version}"
+    compileOnly "maven.modrinth:iFDWVIFV:${brandonscore_version}"
+    compileOnly "maven.modrinth:2gq0ALnz:${codechickenlib_version}"
+    compileOnly "maven.modrinth:KZO4S4DO:${powah_version}"
+    compileOnly "maven.modrinth:8BmcQJ2H:${geckolib_version}"
+    compileOnly "curse.maven:forbidden-arcanus-309858:${forbiddenarcanus_file}"
+    compileOnly "curse.maven:valhelsia-core-416935:${valhelsiacore_file}"
+    compileOnly "curse.maven:evilcraft-74610:${evilcraft_file}"
+    compileOnly "curse.maven:cyclops-core-232758:${cyclopscore_file}"
+    compileOnly "curse.maven:roots-classic-295780:${rootsclassic_file}"
+    compileOnly "curse.maven:reliquary-reincarnations-241319:${reliquary_file}"
+    compileOnly "curse.maven:astral-sorcery-241721:${astralsorcery_file}"
     compileOnly "maven.modrinth:advancedae:${advancedae_version}"
     compileOnly "curse.maven:logisticsnetworks-1448257:${logisticsnetworks_file}"
     compileOnly "maven.modrinth:emi:${emi_version}"
@@ -1402,6 +1439,8 @@ def headlessChecks = [
         craftTimesCheck: [mods: 'run-craft-times/mods', dir: 'run-craft-times-server', report: 'foxstweaks-craft-times-check.txt'],
         craftTimesTnpCheck: [mods: 'run-craft-times-tnp/mods', dir: 'run-craft-times-tnp-server', report: 'foxstweaks-craft-times-check.txt'],
         craftTimesAtmCheck: [mods: 'run-craft-times-atm/mods', dir: 'run-craft-times-atm-server', report: 'foxstweaks-craft-times-check.txt'],
+        ritualCheck             : [mods: 'run-ritual/mods', dir: 'run-ritual-server', report: 'foxstweaks-ritual-check.txt'],
+        ritualNoneCheck         : [mods: 'run-ritual-none/mods', dir: 'run-ritual-none-server', report: 'foxstweaks-ritual-check.txt'],
         quantumCrafterCheck     : [mods: 'run-quantum/mods', dir: 'run-quantum-server', report: 'foxstweaks-quantum-crafter-check.txt'],
         quantumCrafterPacksCheck: [mods: 'run-quantum-packs/mods', dir: 'run-quantum-packs-server', report: 'foxstweaks-quantum-crafter-check.txt'],
         quantumCrafterAddonCheck: [mods: 'run-quantum-addon/mods', dir: 'run-quantum-addon-server', report: 'foxstweaks-quantum-crafter-check.txt'],

@@ -142,6 +142,14 @@ public class FoxsTweaks {
         if (ModList.get().isLoaded("ae2"))
             dev.watdafawx.foxstweaks.ae2variant.Ae2VariantIntegration.init(modBus);
 
+        // Pattern providers craft on ritual altars.
+        if (ModList.get().isLoaded("ae2")) {
+            dev.watdafawx.foxstweaks.ritual.Rituals.init(modBus);
+
+            if (!FMLEnvironment.production && Boolean.getBoolean("foxstweaks.ritualCheck"))
+                dev.watdafawx.foxstweaks.dev.RitualCheck.install();
+        }
+
         // AE2's Crafting Card in AdvancedAE's Quantum Crafter. The mixin on the crafter only loads with it.
         if (ModList.get().isLoaded("advanced_ae")) {
             dev.watdafawx.foxstweaks.quantum.QuantumCrafters.init(modBus);

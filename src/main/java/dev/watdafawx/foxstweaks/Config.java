@@ -612,6 +612,14 @@ public final class Config {
         BUILDER.push("integrations");
     }
 
+    public static final ModConfigSpec.BooleanValue RITUAL_AUTOCRAFTING = BUILDER
+            .comment(
+                    "Let an AE2 pattern provider that touches a ritual altar craft on it: the whole processing",
+                    "pattern in any order, the result comes back into the provider. No buffer chest, no filters.",
+                    "",
+                    "Server-side. Does nothing without AE2, or with Magic/Ritual Automation installed.")
+            .define("ritualAutocrafting", true);
+
     public static final ModConfigSpec.BooleanValue FAUNA_SPAWN_CHECKS = BUILDER
             .comment(
                     "Let spawn blockers stop Fauna Engine creatures (Book of Dragons' dragons). Fauna Engine",
