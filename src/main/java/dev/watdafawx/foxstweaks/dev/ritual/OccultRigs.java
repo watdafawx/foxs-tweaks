@@ -19,18 +19,21 @@ import com.stal111.forbidden_arcanus.core.registry.FARegistries;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.util.FakePlayerFactory;
 
 /** Occultism, Theurgy and Forbidden & Arcanus. Each class only loads when its mod is there. */
 public final class OccultRigs {
     private OccultRigs() {
     }
 
-    public static final class Bowl extends RitualRig {
+    public static class Bowl extends RitualRig {
         public Bowl() {
             super("Occultism golden sacrificial bowl");
         }
@@ -73,6 +76,60 @@ public final class OccultRigs {
         @Override
         public int ticks() {
             return 12000;
+        }
+
+        @Override
+        public void more(RitualLane lane) {
+            lane.begin(this);
+            lane.at(40, lane::removeProvider);
+            lane.settled("without its provider", true, 0);
+
+            lane.begin(this);
+            lane.when(4000, () -> lane.places().stream().skip(1).anyMatch(at -> lane.in(at).isEmpty()));
+            lane.at(1, () -> lane.breaks(lane.places().stream().skip(1).filter(at -> lane.in(at).isEmpty()).findFirst().orElseThrow()));
+            lane.settled("an emptied bowl broken", true, 0);
+
+            // Beside the bowl, over it, and on its edge.
+            List<ItemEntity> dropped = new ArrayList<>();
+            lane.begin(this);
+            lane.at(40, () -> {
+                dropped.clear();
+                var centre = lane.pos().getCenter();
+
+                for (var stack : List.of(lane.wanted().in().getFirst(), lane.wanted().out()))
+                    for (var away : List.of(new Vec3(0.9, 0, 0), new Vec3(0, 1.2, 0), new Vec3(0.55, 0.3, 0.2), new Vec3(0.1, 0.2, 0.1))) {
+                        var item = new ItemEntity(lane.level(), centre.x + away.x, centre.y + away.y, centre.z + away.z, stack.copyWithCount(1), 0, 0, 0);
+
+                        // The last lies where the mod's own things do, but a player threw it.
+                        if (away.y == 0.2)
+                            item.setThrower(FakePlayerFactory.getMinecraft(lane.level()));
+
+                        lane.level().addFreshEntity(item);
+                        dropped.add(item);
+                    }
+            });
+            lane.at(1, () -> {
+                lane.check("what a player drops beside it stays there", dropped.stream().allMatch(ItemEntity::isAlive) && dropped.stream().allMatch(item -> lane.level().getEntity(item.getId()) == item), dropped);
+                dropped.forEach(ItemEntity::discard);
+            });
+            lane.settled("with things dropped beside it", true, 0);
+
+            // The provider is over the bowl, so it hangs over that.
+            var hanging = new Bowl() {
+                @Override
+                public void build(ServerLevel level, BlockPos pos) {
+                    super.build(level, pos);
+                    put(level, pos.above(2), block("occultism:sacrificial_bowl").defaultBlockState().setValue(BlockStateProperties.FACING, Direction.DOWN));
+                }
+
+                @Override
+                public dev.watdafawx.foxstweaks.ritual.Ritual.Place blocker(ServerLevel level, BlockPos pos) {
+                    return new dev.watdafawx.foxstweaks.ritual.Ritual.Place(pos.above(2), 0, new ItemStack(Items.DIRT));
+                }
+            };
+            lane.refusedWith(hanging, "a ritual under a bowl that still has an old result", level -> new dev.watdafawx.foxstweaks.ritual.Ritual.Place(lane.pos().above(2), 0, hanging.wanted(level).out()));
+            lane.begin(hanging);
+            lane.settled("with a bowl hanging over it", true, 0);
         }
     }
 
@@ -201,6 +258,21 @@ public final class OccultRigs {
         @Override
         public int loses(Wanted wanted) {
             return wanted.in().stream().mapToInt(ItemStack::getCount).sum() - 1;
+        }
+
+        @Override
+        public void more(RitualLane lane) {
+            lane.begin(this);
+            lane.at(40, () -> lane.breaks(lane.places().get(1)));
+            lane.settledBut("a pedestal broken", wanted -> loses(wanted));
+
+            lane.begin(this);
+            lane.at(40, () -> lane.put(lane.places().get(1), 0, ItemStack.EMPTY));
+            lane.settledBut("an item taken off a pedestal", wanted -> loses(wanted));
+
+            lane.begin(this);
+            lane.at(20, lane::removeProvider);
+            lane.settled("without its provider", true, 0);
         }
     }
 }

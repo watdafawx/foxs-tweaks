@@ -48,6 +48,11 @@ final class NatureRituals {
             return block instanceof BlockEntityNatureAltar altar ? altar.items : null;
         }
 
+        @Override
+        public boolean batches() {
+            return true;
+        }
+
         private static boolean catalyst(ServerLevel level, BlockPos pos, Predicate<ItemStack> wanted) {
             for (var x = -2; x <= 2; x += 4)
                 for (var z = -2; z <= 2; z += 4)
@@ -59,9 +64,6 @@ final class NatureRituals {
 
         @Override
         public Plan plan(ServerLevel level, BlockPos pos, List<ItemStack> inputs, ItemStack wanted) {
-            if (!Ritual.free(inventory(level.getBlockEntity(pos))))
-                return Plan.no(OCCUPIED);
-
             var singles = Match.singles(inputs);
             var no = NO_RECIPE;
 
@@ -77,6 +79,8 @@ final class NatureRituals {
                     no = Ritual.text("catalyst", recipe.catalyst.getItems().length == 0 ? "?" : recipe.catalyst.getItems()[0].getHoverName());
                 else if (!Multiblocks.ALTAR.isComplete(level, pos))
                     return Plan.no(STRUCTURE);
+                else if (!Ritual.free(inventory(level.getBlockEntity(pos))))
+                    return Plan.no(OCCUPIED);
                 else
                     return Plan.of(holder.id(), List.of(new Place(pos, 0, singles.getFirst())));
             }
@@ -312,9 +316,11 @@ final class NatureRituals {
             return job.olderThan(recipe.time * 2 + 200) ? STRUCTURE : null;
         }
 
+        /** While a stand counts the time. A tree alone means nothing: with a gap in the ring or the trunk the mod has given it up. */
         @Override
         public boolean working(RitualJob job) {
-            return job.level.getBlockState(job.places.getFirst().pos()).is(BlockTags.LOGS);
+            return job.level.getBlockState(job.places.getFirst().pos()).is(BlockTags.LOGS) && job.places.stream().anyMatch(place -> place.slot() != BLOCK
+                    && job.level.getBlockEntity(place.pos()) instanceof BlockEntityWoodStand stand && stand.saveWithoutMetadata(job.level.registryAccess()).contains("recipe"));
         }
 
         @Override

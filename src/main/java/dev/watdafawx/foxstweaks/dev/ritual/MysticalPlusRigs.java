@@ -1,6 +1,7 @@
 package dev.watdafawx.foxstweaks.dev.ritual;
 
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.stream.Stream;
 
 import com.blakebr0.mysticalagriculture.crafting.recipe.InfusionRecipe;
@@ -78,10 +79,57 @@ public final class MysticalPlusRigs {
         public int middle() {
             return 40;
         }
+
+        @Override
+        public void more(RitualLane lane) {
+            if (blocks)
+                return;
+
+            BooleanSupplier begun = () -> lane.running() && lane.places().stream().allMatch(at -> lane.in(at).isEmpty());
+
+            // The mod drops the result then. In one tick, as the job must not take the new altar for the old one after a restart.
+            lane.begin(this);
+            lane.when(1000, begun);
+            lane.at(40, () -> {
+                lane.breaks(lane.pos());
+                put(lane.level(), lane.pos(), "mysticalagriculture:infusion_altar");
+                lane.note("placed again " + lane.now());
+            });
+            lane.at(400, () -> {
+            });
+            lane.settled("the altar broken and placed again", true, 0);
+
+            lane.begin(this);
+            lane.when(1000, () -> {
+                // At once: the job looks at it every five ticks, and before that it knows nothing of the beginning.
+                if (!begun.getAsBoolean())
+                    return false;
+
+                lane.note("begun in tick " + lane.level().getGameTime() % 5 + " of 5");
+                lane.restart();
+                return true;
+            });
+            lane.settled("saved the moment it began", true, 0);
+
+            lane.begin(this);
+            lane.when(1000, begun);
+            lane.at(40, () -> lane.breaks(lane.places().getLast()));
+            lane.settled("an emptied pedestal broken", true, 0);
+
+            BlockPos[] on = new BlockPos[1];
+            lane.begin(this);
+            lane.when(1000, begun);
+            lane.at(40, () -> {
+                on[0] = lane.places().getLast();
+                lane.put(on[0], 0, new ItemStack(Items.NETHERITE_HOE));
+            });
+            lane.settled("an item laid on an emptied pedestal", true, 0);
+            lane.at(1, () -> lane.check("that item is still there", lane.in(on[0]).stream().anyMatch(stack -> stack.is(Items.NETHERITE_HOE)), lane.in(on[0])));
+        }
     }
 
     /** Seeds of power or of a mob in a cage, whose result depends on what was laid down. Those that copy a seed are nothing AE2 could plan. */
-    private static final class Special extends RitualRig {
+    private static class Special extends RitualRig {
         private final boolean cage;
 
         private Special(boolean cage) {
@@ -105,6 +153,25 @@ public final class MysticalPlusRigs {
 
             if (power != null)
                 power.receiveEnergy(Integer.MAX_VALUE, false);
+        }
+
+        @Override
+        public void more(RitualLane lane) {
+            if (!cage || !also().isEmpty())
+                return;
+
+            lane.refused(new Special(true) {
+                @Override
+                public List<ItemStack> also() {
+                    return List.of(new ItemStack(Items.DIAMOND));
+                }
+            }, "a pattern that also promises what this does not make");
+            lane.add(new Special(true) {
+                @Override
+                public List<ItemStack> also() {
+                    return List.of(new ItemStack(Items.BUCKET));
+                }
+            });
         }
 
         @Override

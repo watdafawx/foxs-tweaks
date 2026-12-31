@@ -113,6 +113,16 @@ final class ArcanusRituals implements Ritual {
         return job.machine(HephaestusForgeBlockEntity.class).getRitualManager().isRitualActive();
     }
 
+    /**
+     * When it fails because an item was taken away, the mod throws the main item out and leaves it in the forge as well. The one that was thrown
+     * out is ours by then, so the other goes.
+     */
+    @Override
+    public void watch(RitualJob job) {
+        if (!job.caught.isEmpty() && !working(job) && ItemStack.matches(get(job.level, job.pos, MAIN), job.places.getFirst().stack()))
+            set(job.level, job.pos, MAIN, ItemStack.EMPTY);
+    }
+
     /** A failed ritual throws out the main item; the mod destroys the others. */
     @Override
     public boolean catches(RitualJob job, ItemEntity item) {
@@ -121,6 +131,6 @@ final class ArcanusRituals implements Ritual {
 
     @Override
     public @Nullable List<ItemStack> result(RitualJob job) {
-        return job.madeIfReplaced(this);
+        return job.caught.isEmpty() ? job.madeIfReplaced(this) : List.of();
     }
 }

@@ -86,7 +86,7 @@ args = "-Pneo_version=21.1.268"
 files = ["client/crafttime/CraftTimesBar.java", "client/crafttime/CraftTimesCells.java", "client/crafttime/CraftTimesAddons.java", "client/crafttime/CraftTimesHints.java", "crafttime/EcoStatus.java", "client/compat/CraftTimesJeiPlugin.java"]
 # Pattern providers on the ritual machines of 14 mods, headless, a minute; and that nothing of it needs any of them.
 [ritualCheck]
-files = ["ritual/**", "dev/RitualCheck.java", "dev/ritual/**", "dev/MeWorkshop.java", "dev/ServerSteps.java", "dev/CheckReport.java"]
+files = ["ritual/**", "mixin/RitualBatchMixin.java", "dev/RitualCheck.java", "dev/ritual/**", "dev/MeWorkshop.java", "dev/ServerSteps.java", "dev/CheckReport.java"]
 [ritualCheck.lines]
 "FoxsTweaks.java" = "[rR]itual"
 [ritualNoneCheck]

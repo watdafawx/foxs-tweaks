@@ -155,7 +155,13 @@ final class DraconicRituals implements Ritual {
             if (fit.size() < order.size() - 1)
                 return Plan.no(Ritual.text("injectors", order.size() - 1, recipe.getRecipeTier().getDisplayName()));
 
-            return Plan.ring(holder.id(), pos, CATALYST, fit, order);
+            List<ItemStack> stay = new ArrayList<>();
+
+            for (var i = 0; i < recipe.fusionIngredients().size(); i++)
+                if (!recipe.fusionIngredients().get(i).consume())
+                    stay.add(order.get(1 + i));
+
+            return Plan.ring(holder.id(), pos, CATALYST, fit, order).gives(stay);
         }
 
         return Plan.no(no);

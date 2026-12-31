@@ -198,7 +198,7 @@ final class ReliquaryRituals {
             // The essence first: nothing else goes in before it. The vials last, they are for what comes out.
             List<ItemStack> order = new ArrayList<>(inputs);
             order.sort(java.util.Comparator.comparingInt(stack -> stack.is(Items.WATER_BUCKET) ? 0 : stack.getItem() instanceof PotionEssenceItem ? 1 : vial(stack) ? 3 : 2));
-            return new Plan(List.of(), order, null, null);
+            return new Plan(List.of(), order, null, null).gives(List.of(water > 0 && tag.getShort("liquidLevel") < FULL ? new ItemStack(Items.BUCKET) : ItemStack.EMPTY));
         }
 
         /** As if someone used that one item on it: what they have in hand and pockets afterwards. */

@@ -33,6 +33,11 @@ final class NeoVitaeRituals {
 
     private static final class Altar implements Ritual {
         @Override
+        public boolean batches() {
+            return true;
+        }
+
+        @Override
         public @Nullable IItemHandlerModifiable inventory(BlockEntity block) {
             return block instanceof AraVitaeTile altar ? altar.inv : null;
         }
@@ -40,10 +45,6 @@ final class NeoVitaeRituals {
         @Override
         public Plan plan(ServerLevel level, BlockPos pos, List<ItemStack> inputs, ItemStack wanted) {
             var altar = (AraVitaeTile) level.getBlockEntity(pos);
-
-            if (!Ritual.free(altar.inv))
-                return Plan.no(OCCUPIED);
-
             var singles = Match.singles(inputs);
             var no = NO_RECIPE;
 
@@ -57,6 +58,8 @@ final class NeoVitaeRituals {
                     no = OTHER_RESULT;
                 else if (recipe.getMinTier() > altar.getTier())
                     no = Ritual.text("tier");
+                else if (!Ritual.free(altar.inv))
+                    return Plan.no(OCCUPIED);
                 else
                     return Plan.of(holder.id(), List.of(new Place(pos, 0, singles.getFirst())));
             }
@@ -81,6 +84,11 @@ final class NeoVitaeRituals {
         private static final int INPUTS = 4;
 
         @Override
+        public boolean batches() {
+            return true;
+        }
+
+        @Override
         public @Nullable IItemHandlerModifiable inventory(BlockEntity block) {
             return block instanceof HellfireForgeBlockEntity forge ? forge.inv : null;
         }
@@ -93,9 +101,10 @@ final class NeoVitaeRituals {
             if (singles.size() > INPUTS)
                 return Plan.no(NO_RECIPE);
 
+            var occupied = false;
+
             for (var slot = 0; slot < forge.getSlots(); slot++)
-                if (slot != HellfireForgeBlockEntity.GEM_SLOT && !forge.getStackInSlot(slot).isEmpty())
-                    return Plan.no(OCCUPIED);
+                occupied |= slot != HellfireForgeBlockEntity.GEM_SLOT && !forge.getStackInSlot(slot).isEmpty();
 
             var input = new ForgeInput(singles, forge.getStackInSlot(HellfireForgeBlockEntity.GEM_SLOT), HellfireForgeBlockEntity.GEM_SLOT);
             var no = NO_RECIPE;
@@ -110,6 +119,8 @@ final class NeoVitaeRituals {
                     no = Ritual.text("spiritus");
                 else if (!Match.makes(recipe.assemble(input, level.registryAccess()), wanted))
                     no = OTHER_RESULT;
+                else if (occupied)
+                    return Plan.no(OCCUPIED);
                 else {
                     List<Place> places = new ArrayList<>();
                     singles.forEach(stack -> places.add(new Place(pos, places.size(), stack)));
@@ -135,6 +146,11 @@ final class NeoVitaeRituals {
     /** Two blocks wide; only one half does the work. A tool that is not used up may lie in it for good. */
     private static final class Table implements Ritual {
         @Override
+        public boolean batches() {
+            return true;
+        }
+
+        @Override
         public @Nullable IItemHandlerModifiable inventory(BlockEntity block) {
             return block instanceof TabulaVitaeBlockEntity table ? table.inv : null;
         }
@@ -146,10 +162,14 @@ final class NeoVitaeRituals {
             if (table == null)
                 return Plan.no(STRUCTURE);
 
+            var singles = Match.singles(inputs);
+
+            if (singles.size() > TabulaVitaeBlockEntity.ORB_SLOT)
+                return Plan.no(NO_RECIPE);
+
             if (!table.inv.getStackInSlot(TabulaVitaeBlockEntity.OUTPUT_SLOT).isEmpty())
                 return Plan.no(OCCUPIED);
 
-            var singles = Match.singles(inputs);
             var all = new ArrayList<>(singles);
             List<Integer> free = new ArrayList<>();
 
@@ -160,7 +180,7 @@ final class NeoVitaeRituals {
                     all.add(table.inv.getStackInSlot(slot));
 
             if (singles.size() > free.size())
-                return Plan.no(free.size() < TabulaVitaeBlockEntity.ORB_SLOT ? OCCUPIED : NO_RECIPE);
+                return Plan.no(OCCUPIED);
 
             var no = free.size() < TabulaVitaeBlockEntity.ORB_SLOT ? OCCUPIED : NO_RECIPE;
 
@@ -177,7 +197,7 @@ final class NeoVitaeRituals {
 
                 List<Place> places = new ArrayList<>();
                 singles.forEach(stack -> places.add(new Place(table.getBlockPos(), free.get(places.size()), stack)));
-                return Plan.of(holder.id(), places);
+                return Plan.of(holder.id(), places).gives(singles.stream().map(ItemStack::getCraftingRemainingItem).toList());
             }
 
             return Plan.no(no);

@@ -7,6 +7,9 @@
 - Works with Mystical Agriculture and MA Plus, Ars Nouveau, Actually Additions, Powah, Draconic Evolution, Nature's Aura, Neo Vitae, Occultism,
   Theurgy, Forbidden & Arcanus, Roots Classic, EvilCraft, Reliquary and Astral Sorcery.
 - Something missing (power, Source, blood, night, a pedestal)? It is shown over your hotbar near the altar and in the Pattern Access Terminal.
+- Whatever goes wrong, a broken pedestal, altar or provider, a restart, a second provider on the same pedestals, every item ends up in the network, in
+  its block or on the floor, once. Items that players put or throw there are left alone.
+- Patterns for several crafts at once keep going into the slots of machines that take them (natural altar, Ara Vitae, blood infuser and others).
 - Only the server needs it (`ritualAutocrafting`, on by default). It stands aside for Magic/Ritual Automation.
 
 ## 1.189.2

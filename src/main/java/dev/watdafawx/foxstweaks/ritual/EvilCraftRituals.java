@@ -37,6 +37,11 @@ final class EvilCraftRituals {
         private static final int IN = BlockEntityBloodInfuser.SLOT_INFUSE, OUT = BlockEntityBloodInfuser.SLOT_INFUSE_RESULT;
 
         @Override
+        public boolean batches() {
+            return true;
+        }
+
+        @Override
         public @Nullable IItemHandlerModifiable inventory(BlockEntity block) {
             return block instanceof BlockEntityBloodInfuser infuser ? new InvWrapper(infuser.getInventory()) : null;
         }
@@ -161,6 +166,11 @@ final class EvilCraftRituals {
     /** With slots, tanks of blood around it, and the weather as before. */
     private static final class Sanguinary implements Ritual {
         private static final int IN = BlockEntitySanguinaryEnvironmentalAccumulator.SLOT_ACCUMULATE, OUT = BlockEntitySanguinaryEnvironmentalAccumulator.SLOT_ACCUMULATE_RESULT;
+
+        @Override
+        public boolean batches() {
+            return true;
+        }
 
         @Override
         public @Nullable IItemHandlerModifiable inventory(BlockEntity block) {

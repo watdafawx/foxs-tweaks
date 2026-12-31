@@ -7,12 +7,16 @@ import java.util.List;
 import java.util.Map;
 
 import org.jetbrains.annotations.Nullable;
+import org.slf4j.Logger;
+
+import com.mojang.logging.LogUtils;
 
 import appeng.api.AECapabilities;
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.implementations.blockentities.ICraftingMachine;
 import appeng.api.implementations.blockentities.PatternContainerGroup;
 import appeng.api.stacks.AEItemKey;
+import appeng.api.stacks.AEKey;
 import appeng.api.stacks.KeyCounter;
 import dev.watdafawx.foxstweaks.Config;
 import net.minecraft.ChatFormatting;
@@ -42,13 +46,22 @@ public final class Rituals {
     private static final double NEAR = 16;
     /** AE2 offers a refused pattern again every tick; a player hears of it when it goes on this long, and then again as often. */
     private static final int TELL = 40;
+    /** How long an answer about a pattern holds. */
+    private static final int AGAIN = 15;
+    private static final int MOST = 1024;
+    private static final Logger LOG = LogUtils.getLogger();
 
     /** Why a machine does not take its pattern, since when and until when. Not worth saving. */
     private record Refusal(Component why, long since, long last, long told) {
     }
 
+    /** What was said to a pattern: why not, or that it is a {@link Machine#leaves batch}, and until when that holds. */
+    private record Asked(@Nullable Component no, boolean batch, long until) {
+    }
+
     private static final Map<BlockEntityType<?>, Ritual> KNOWN = new HashMap<>();
     private static final Map<GlobalPos, Refusal> REFUSED = new HashMap<>();
+    private static final Map<GlobalPos, Map<IPatternDetails, Asked>> ASKED = new HashMap<>();
 
     private Rituals() {
     }
@@ -60,7 +73,7 @@ public final class Rituals {
         modBus.addListener(Rituals::capabilities);
         modBus.addListener(RitualShow::register);
         NeoForge.EVENT_BUS.addListener((LevelTickEvent.Post event) -> {
-            if (event.getLevel() instanceof ServerLevel level && level.getGameTime() % RitualJobs.EVERY == 0)
+            if (event.getLevel() instanceof ServerLevel level)
                 RitualJobs.tick(level);
         });
         NeoForge.EVENT_BUS.addListener((EntityJoinLevelEvent event) -> {
@@ -68,7 +81,10 @@ public final class Rituals {
                     && RitualJobs.caught(level, item))
                 event.setCanceled(true);
         });
-        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> REFUSED.clear());
+        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> {
+            REFUSED.clear();
+            ASKED.clear();
+        });
     }
 
     /** Each mod's machines are in a class of their own, which only this loads. No method references: making one loads the class, mod or no mod. */
@@ -96,7 +112,7 @@ public final class Rituals {
 
     static void register(RegisterCapabilitiesEvent event, BlockEntityType<?> type, Ritual ritual) {
         KNOWN.put(type, ritual);
-        event.registerBlockEntity(AECapabilities.CRAFTING_MACHINE, type, (block, side) -> machine(block, ritual));
+        event.registerBlockEntity(AECapabilities.CRAFTING_MACHINE, type, (block, side) -> machine(block));
     }
 
     public static @Nullable Ritual of(@Nullable BlockEntity block) {
@@ -143,58 +159,169 @@ public final class Rituals {
         return refusal != null && refusal.last() - refusal.since() >= TELL && level.getGameTime() - refusal.last() <= 20 ? refusal.why() : null;
     }
 
-    private static @Nullable ICraftingMachine machine(BlockEntity block, Ritual ritual) {
-        if (!(block.getLevel() instanceof ServerLevel level) || !Config.RITUAL_AUTOCRAFTING.get())
+    private static @Nullable ICraftingMachine machine(BlockEntity block) {
+        return block.getLevel() instanceof ServerLevel level && Config.RITUAL_AUTOCRAFTING.get() ? new Machine(level, block) : null;
+    }
+
+    /** A pattern of several crafts for a machine that takes those into its own slots: the provider treats it as any other block, see the mixin. */
+    public static boolean leaves(ICraftingMachine machine, IPatternDetails pattern) {
+        return machine instanceof Machine ritual && ritual.leaves(pattern);
+    }
+
+    private record Machine(ServerLevel level, BlockEntity block) implements ICraftingMachine {
+        /** The Pattern Access Terminal shows this, from anywhere. */
+        @Override
+        public PatternContainerGroup getCraftingMachineInfo() {
+            var state = block.getBlockState();
+            var why = stopped(level, block.getBlockPos());
+            return new PatternContainerGroup(AEItemKey.of(state.getBlock().asItem()), state.getBlock().getName(), why == null ? List.of() : List.of(why));
+        }
+
+        @Override
+        public boolean acceptsPlans() {
+            return true;
+        }
+
+        /** {@code side} is the side of the machine the provider is on. */
+        @Override
+        public boolean pushPattern(IPatternDetails pattern, KeyCounter[] offered, Direction side) {
+            var pos = block.getBlockPos();
+
+            if (RitualJobs.at(level, pos) != null || !(pattern.getOutputs().getFirst().what() instanceof AEItemKey))
+                return false;
+
+            var asked = ASKED.computeIfAbsent(GlobalPos.of(level.dimension(), pos), at -> new HashMap<>());
+            var before = asked.get(pattern);
+
+            // AE2 offers it again every tick, and going through all recipes that often is dear.
+            if (before != null && before.no() != null && level.getGameTime() < before.until()) {
+                refused(level, pos, before.no());
+                return false;
+            }
+
+            List<ItemStack> inputs = new ArrayList<>();
+
+            for (var counter : offered)
+                for (var entry : counter)
+                    if (!add(inputs, entry.getKey(), entry.getLongValue()))
+                        return refuse(asked, pattern, Ritual.text("only_items"));
+
+            var wanted = wanted(pattern, 1);
+            var plan = plan(inputs, wanted);
+            var no = plan.no() == null ? more(pattern, plan) : plan.no();
+
+            if (no == null && RitualJobs.taken(level, pos, plan.places()))
+                no = Ritual.OCCUPIED;
+
+            if (no != null)
+                return refuse(asked, pattern, no);
+
+            REFUSED.remove(GlobalPos.of(level.dimension(), pos));
+            RitualJobs.begin(level, pos, side, of(block), plan, wanted);
+            return true;
+        }
+
+        private boolean refuse(Map<IPatternDetails, Asked> asked, IPatternDetails pattern, Component no) {
+            asked.put(pattern, new Asked(no, false, level.getGameTime() + AGAIN));
+            refused(level, block.getBlockPos(), no);
+            return false;
+        }
+
+        /** An adapter that fails, as after an update of its mod, must not take the server with it. */
+        private Ritual.Plan plan(List<ItemStack> inputs, ItemStack wanted) {
+            try {
+                return of(block).plan(level, block.getBlockPos(), inputs, wanted);
+            } catch (Exception | LinkageError e) {
+                LOG.error("{} at {} cannot be asked for {}", block.getBlockState().getBlock(), block.getBlockPos(), wanted, e);
+                return Ritual.Plan.no(Ritual.text("error"));
+            }
+        }
+
+        private static ItemStack wanted(IPatternDetails pattern, long times) {
+            var first = pattern.getOutputs().getFirst();
+            return ((AEItemKey) first.what()).toStack((int) Math.min(first.amount() / times, MOST));
+        }
+
+        /** AE2 waits for everything a pattern promises, for ever if need be. */
+        private static @Nullable Component more(IPatternDetails pattern, Ritual.Plan plan) {
+            for (var other : pattern.getOutputs().subList(1, pattern.getOutputs().size())) {
+                var back = plan.back().stream().filter(stack -> other.what() instanceof AEItemKey key && key.matches(stack)).mapToLong(ItemStack::getCount).sum();
+
+                if (back < other.amount())
+                    return Ritual.text("also", other.what().getDisplayName());
+            }
+
             return null;
+        }
 
-        return new ICraftingMachine() {
-            /** The Pattern Access Terminal shows this, from anywhere. */
-            @Override
-            public PatternContainerGroup getCraftingMachineInfo() {
-                var state = block.getBlockState();
-                var why = stopped(level, block.getBlockPos());
-                return new PatternContainerGroup(AEItemKey.of(state.getBlock().asItem()), state.getBlock().getName(), why == null ? List.of() : List.of(why));
+        private boolean leaves(IPatternDetails pattern) {
+            // Under way there is a ritual already: then it waits like any other pattern, or their items would get mixed up.
+            if (RitualJobs.at(level, block.getBlockPos()) != null || !of(block).batches() || !(pattern.getOutputs().getFirst().what() instanceof AEItemKey))
+                return false;
+
+            var asked = ASKED.computeIfAbsent(GlobalPos.of(level.dimension(), block.getBlockPos()), at -> new HashMap<>());
+            var before = asked.get(pattern);
+
+            if (before == null || level.getGameTime() >= before.until()) {
+                before = new Asked(null, batch(pattern), level.getGameTime() + AGAIN);
+                asked.put(pattern, before);
             }
 
-            @Override
-            public boolean acceptsPlans() {
-                return true;
+            return before.batch();
+        }
+
+        /** It is no ritual as it is, but a part of it would be. */
+        private boolean batch(IPatternDetails pattern) {
+            var whole = part(pattern, 1);
+
+            if (whole == null || plan(whole, wanted(pattern, 1)).no() != Ritual.NO_RECIPE)
+                return false;
+
+            var most = pattern.getOutputs().getFirst().amount();
+
+            for (var stack : whole)
+                most = Math.min(most, stack.getCount());
+
+            for (var times = 2; times <= most; times++) {
+                var part = pattern.getOutputs().getFirst().amount() % times == 0 ? part(pattern, times) : null;
+
+                if (part == null)
+                    continue;
+
+                var no = plan(part, wanted(pattern, times)).no();
+
+                if (no != Ritual.NO_RECIPE && no != Ritual.OTHER_RESULT)
+                    return true;
             }
 
-            /** {@code side} is the side of the machine the provider is on. */
-            @Override
-            public boolean pushPattern(IPatternDetails pattern, KeyCounter[] offered, Direction side) {
-                var pos = block.getBlockPos();
-                var first = pattern.getOutputs().getFirst();
+            return false;
+        }
 
-                if (RitualJobs.at(level, pos) != null || !(first.what() instanceof AEItemKey item))
-                    return false;
+        /** What goes into it, divided by {@code times}, or null when that does not work out. */
+        private static @Nullable List<ItemStack> part(IPatternDetails pattern, int times) {
+            List<ItemStack> all = new ArrayList<>();
 
-                List<ItemStack> inputs = new ArrayList<>();
+            for (var input : pattern.getInputs()) {
+                var one = input.getPossibleInputs()[0];
 
-                for (var counter : offered)
-                    for (var entry : counter) {
-                        if (!(entry.getKey() instanceof AEItemKey key) || entry.getLongValue() > 1024) {
-                            refused(level, pos, Ritual.text("only_items"));
-                            return false;
-                        }
-
-                        merge(inputs, key.toStack((int) entry.getLongValue()));
-                    }
-
-                var wanted = item.toStack((int) Math.min(first.amount(), 1024));
-                var plan = ritual.plan(level, pos, inputs, wanted);
-
-                if (plan.no() != null) {
-                    refused(level, pos, plan.no());
-                    return false;
-                }
-
-                REFUSED.remove(GlobalPos.of(level.dimension(), pos));
-                RitualJobs.begin(level, pos, side, ritual, plan, wanted);
-                return true;
+                if (!add(all, one.what(), one.amount() * input.getMultiplier()))
+                    return null;
             }
-        };
+
+            if (all.stream().anyMatch(stack -> stack.getCount() % times != 0))
+                return null;
+
+            all.forEach(stack -> stack.setCount(stack.getCount() / times));
+            return all;
+        }
+
+        private static boolean add(List<ItemStack> into, AEKey what, long amount) {
+            if (!(what instanceof AEItemKey key) || amount > MOST)
+                return false;
+
+            merge(into, key.toStack((int) amount));
+            return true;
+        }
     }
 
     private static void merge(List<ItemStack> into, ItemStack stack) {

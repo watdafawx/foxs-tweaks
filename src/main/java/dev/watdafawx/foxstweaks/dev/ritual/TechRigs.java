@@ -94,6 +94,26 @@ public final class TechRigs {
                     one -> one.getIngredients().size() > 2 && exist(one.getIngredients().stream()), name);
             return wanted(firsts(recipe.getIngredients().stream()), recipe.getResultItem());
         }
+
+        /** Not about the orb: what the engine does when an adapter fails, as after an update of its mod, and how often it asks one. */
+        @Override
+        public void more(RitualLane lane) {
+            RitualFault[] fault = new RitualFault[1];
+            lane.refusedAfter(this, "a pattern that is refused", () -> fault[0] = lane.fault());
+            lane.at(1, () -> lane.check("a refused pattern is not planned anew every tick", fault[0].plans > 0 && fault[0].plans <= 15, fault[0].plans + " times in 100 ticks"));
+
+            lane.begin(this);
+            lane.at(10, () -> lane.fault().throwing = "run");
+            lane.settled("an adapter that fails while it runs", false, 0);
+
+            lane.beginAfter(this, () -> {
+                lane.fault().throwing = "set";
+                lane.fault.works = 1;
+            });
+            lane.settled("an adapter that fails while it puts the items down", false, 0);
+
+            lane.refusedAfter(this, "with an adapter that fails", () -> lane.fault().throwing = "plan");
+        }
     }
 
     public static final class Fusion extends RitualRig {

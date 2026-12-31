@@ -78,6 +78,17 @@ public final class PotionRigs {
         public int loses(Wanted wanted) {
             return 4;
         }
+
+        @Override
+        public void more(RitualLane lane) {
+            lane.begin(this);
+            lane.at(40, () -> lane.breaks(lane.places().get(1)));
+            lane.settled("a brazier broken after its incense has burnt", true, 0);
+
+            lane.begin(this);
+            lane.at(40, lane::removeProvider);
+            lane.settled("without its provider", true, 0);
+        }
     }
 
     private static final class RootsMortar extends RitualRig {

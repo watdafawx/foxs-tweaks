@@ -102,6 +102,11 @@ final class ArsRituals {
     /** The items on its pedestals are not used up. They can lie there for good, or come with the pattern and go back afterwards. */
     private static final class Imbuement extends Machine {
         @Override
+        public boolean batches() {
+            return true;
+        }
+
+        @Override
         public void set(ServerLevel level, BlockPos pos, int slot, ItemStack stack) {
             if (level.getBlockEntity(pos) instanceof ImbuementTile tile)
                 tile.setItem(0, stack);
@@ -112,9 +117,6 @@ final class ArsRituals {
         @Override
         public Plan plan(ServerLevel level, BlockPos pos, List<ItemStack> inputs, ItemStack wanted) {
             var tile = (ImbuementTile) level.getBlockEntity(pos);
-
-            if (!tile.getStack().isEmpty())
-                return Plan.no(OCCUPIED);
 
             var singles = Match.singles(inputs);
             var lying = tile.getPedestalItems();
@@ -139,10 +141,12 @@ final class ArsRituals {
 
                     if (!Match.makes(recipe.getResultItem(level.registryAccess()), wanted))
                         no = OTHER_RESULT;
+                    else if (!tile.getStack().isEmpty())
+                        return Plan.no(OCCUPIED);
                     else if (order.size() - 1 > free.size())
                         return Plan.no(Ritual.pedestals(order.size() - 1));
                     else
-                        return Plan.ring(holder.id(), pos, 0, free, order);
+                        return Plan.ring(holder.id(), pos, 0, free, order).gives(order.subList(1, order.size()));
                 }
             }
 

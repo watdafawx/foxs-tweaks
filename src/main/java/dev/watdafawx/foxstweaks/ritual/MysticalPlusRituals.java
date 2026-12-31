@@ -36,17 +36,16 @@ final class MysticalPlusRituals {
      * mods, so an altar that was loaded again knows nothing of the ritual that has emptied it, and everything in it would be gone.
      */
     boolean goesOn(RitualJob job, InfusionAltarTileEntity altar) {
-        var same = job.seen == altar;
-        job.seen = altar;
-
         if (running(altar)) {
-            job.begun = true;
+            job.resumed = true;
             return true;
         }
 
-        if (same || !job.begun)
+        // Only once, after a restart. In the same run of the server it is over when it is over.
+        if (job.resumed || !job.begun)
             return false;
 
+        job.resumed = true;
         altar.setData(ModAttachments.GRAND_RITUAL.get(), new GrandRitualState(1, job.wanted.copy()));
         return true;
     }

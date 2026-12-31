@@ -75,6 +75,11 @@ public final class BloodRigs {
                     one -> one.getMinTier() <= 1 && exists(one.getInput()) && !one.getResult().isEmpty() && one.getInput().getItems()[0].getComponentsPatch().isEmpty(), name);
             return wanted(firsts(Stream.of(recipe.getInput())), recipe.getResult());
         }
+
+        @Override
+        public void more(RitualLane lane) {
+            lane.batch(this, 8);
+        }
     }
 
     private static final class Forge extends RitualRig {
@@ -186,6 +191,11 @@ public final class BloodRigs {
                     one -> one.getInputTier().orElse(0) == 0 && one.getInputIngredient().filter(RitualRig::exists).isPresent() && one.getInputFluid().map(in -> in.getAmount() <= 10000).orElse(false)
                             && one.getInputIngredient().get().getItems()[0].getComponentsPatch().isEmpty(), name);
             return wanted(firsts(recipe.getInputIngredient().stream()), recipe.getOutputItemFirst());
+        }
+
+        @Override
+        public void more(RitualLane lane) {
+            lane.batch(this, 8);
         }
     }
 

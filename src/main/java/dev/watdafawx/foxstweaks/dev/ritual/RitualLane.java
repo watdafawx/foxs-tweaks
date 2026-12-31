@@ -8,7 +8,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Future;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.function.ToIntFunction;
+import java.util.stream.Stream;
 
 import appeng.api.AECapabilities;
 import appeng.api.config.Actionable;
@@ -72,6 +75,9 @@ public final class RitualLane {
     private Future<ICraftingPlan> plan;
     private boolean lost;
     private boolean fed = true;
+    /** What is made is taken out of the machine's slots, as a pipe beside it would. */
+    private boolean piped;
+    RitualFault fault;
     private String said;
     /** The block that was broken, which lies there as well. */
     private ItemStack broken;
@@ -106,6 +112,9 @@ public final class RitualLane {
     public void tick() {
         if (done())
             return;
+
+        if (piped)
+            pipe();
 
         if (rig != null && level.getBlockEntity(pos) != null)
             if (fed)
@@ -167,6 +176,8 @@ public final class RitualLane {
 
         if (next.starves())
             starved(next);
+
+        next.more(this);
     }
 
     /** A provider that is a part on a cable, over the machine. */
@@ -203,9 +214,22 @@ public final class RitualLane {
     }
 
     private void order(RitualRig next, boolean part, boolean block, boolean starve) {
+        order(next, part, block ? level -> next.blocker(level, pos) : null, starve);
+
+        if (block)
+            blocked(next);
+    }
+
+    private void order(RitualRig next, boolean part, Function<ServerLevel, Ritual.Place> there, boolean starve) {
         opens(() -> {
             lost = false;
+            piped = false;
             fed = !starve;
+
+            if (fault != null)
+                fault.close();
+
+            fault = null;
             clear();
             rig = next;
             pos = provider.relative(next.side());
@@ -228,12 +252,12 @@ public final class RitualLane {
             report.info(wanted.out() + " from " + wanted.in());
             var storage = grid().getStorageService().getInventory();
             wanted.in().forEach(stack -> storage.insert(AEItemKey.of(stack), stack.getCount(), Actionable.MODULATE, IActionSource.empty()));
-            host().getLogic().getPatternInv().setItemDirect(0, PatternDetailsHelper.encodeProcessingPattern(wanted.in().stream().map(RitualLane::generic).toList(), List.of(generic(wanted.out()))));
+            host().getLogic().getPatternInv().setItemDirect(0, PatternDetailsHelper.encodeProcessingPattern(wanted.in().stream().map(RitualLane::generic).toList(), Stream.concat(Stream.of(wanted.out()), next.also().stream()).map(RitualLane::generic).toList()));
         });
 
-        if (block)
+        if (there != null)
             then(1, () -> {
-                var in = next.blocker(level, pos);
+                var in = there.apply(level);
 
                 if (in != null)
                     ritual(in.pos()).set(level, in.pos(), in.slot(), in.stack());
@@ -257,21 +281,23 @@ public final class RitualLane {
             }
         });
 
-        if (block)
-            then(100, () -> {
-                var in = next.blocker(level, pos);
+    }
 
-                if (in == null)
-                    return;
+    private void blocked(RitualRig next) {
+        then(100, () -> {
+            var in = next.blocker(level, pos);
 
-                say("with something in the way nothing is taken", jobs().isEmpty() && inMachine().isEmpty(), () -> jobs() + ", " + inMachine());
-                var machine = level.getCapability(AECapabilities.CRAFTING_MACHINE, pos, next.side().getOpposite());
-                var why = machine == null ? List.<net.minecraft.network.chat.Component>of() : machine.getCraftingMachineInfo().tooltip();
-                var line = why.isEmpty() ? "" : why.getFirst().getString();
-                report.info(name() + " says: " + line);
-                say("and the player is told why", why.size() == 1 && !line.isEmpty() && !line.startsWith("foxstweaks."), () -> line);
-                ritual(in.pos()).set(level, in.pos(), in.slot(), ItemStack.EMPTY);
-            });
+            if (in == null)
+                return;
+
+            say("with something in the way nothing is taken", jobs().isEmpty() && inMachine().isEmpty(), () -> jobs() + ", " + inMachine());
+            var machine = level.getCapability(AECapabilities.CRAFTING_MACHINE, pos, next.side().getOpposite());
+            var why = machine == null ? List.<net.minecraft.network.chat.Component>of() : machine.getCraftingMachineInfo().tooltip();
+            var line = why.isEmpty() ? "" : why.getFirst().getString();
+            report.info(name() + " says: " + line);
+            say("and the player is told why", why.size() == 1 && !line.isEmpty() && !line.startsWith("foxstweaks."), () -> line);
+            ritual(in.pos()).set(level, in.pos(), in.slot(), ItemStack.EMPTY);
+        });
     }
 
     /** Without power, blood or what else it needs: it says so, it keeps every item, and it goes on once it has it. */
@@ -339,6 +365,196 @@ public final class RitualLane {
             say("broken in the middle, no item is lost" + (made == 0 && missing > 0 ? " but the " + missing + " that the mod itself destroys" : ""), all && more == 0,
                     () -> gone + " gone; network " + network() + ", machine " + inMachine() + ", lying " + lying() + ", of " + wanted.in());
         });
+    }
+
+    // ---- one thing that goes wrong, for what a rig adds itself in more()
+
+    /** The rig's recipe is ordered and lies in the machine. */
+    void begin(RitualRig next) {
+        order(next, false, false, false);
+        until(null, 400, () -> !jobs().isEmpty(), () -> "no job for it, " + state());
+    }
+
+    /** The same, with {@code first} done before it is ordered. It may be over at once. */
+    void beginAfter(RitualRig next, Runnable first) {
+        order(next, false, level -> {
+            first.run();
+            return null;
+        }, false);
+        then(60, () -> {
+        });
+    }
+
+    /** Whether a pattern of so many crafts at once would be left to AE2 now, to fill the slots. */
+    boolean leaves(int times) {
+        var many = PatternDetailsHelper.encodeProcessingPattern(wanted.in().stream().map(in -> generic(in.copyWithCount(in.getCount() * times))).toList(),
+                List.of(generic(wanted.out().copyWithCount(wanted.out().getCount() * times))));
+        return Rituals.leaves(level.getCapability(AECapabilities.CRAFTING_MACHINE, pos, rig.side().getOpposite()), PatternDetailsHelper.decodePattern(many, level));
+    }
+
+    void at(int ticks, Runnable action) {
+        then(ticks, action);
+    }
+
+    void when(int most, BooleanSupplier so) {
+        until(null, most, so, this::state);
+    }
+
+    void when(String name, int most, BooleanSupplier so) {
+        until(name, most, so, this::state);
+    }
+
+    void check(String what, boolean ok, Object found) {
+        say(what, ok, () -> found);
+    }
+
+    ServerLevel level() {
+        return level;
+    }
+
+    BlockPos pos() {
+        return pos;
+    }
+
+    RitualRig.Wanted wanted() {
+        return wanted;
+    }
+
+    boolean running() {
+        return !jobs().isEmpty();
+    }
+
+    /** Where the job has put things, the machine itself first where it is one of them. */
+    List<BlockPos> places() {
+        return jobs().stream().flatMap(job -> ((CompoundTag) job).getList("places", Tag.TAG_COMPOUND).stream()).map(place -> BlockPos.of(((CompoundTag) place).getLong("pos"))).distinct().toList();
+    }
+
+    List<ItemStack> in(BlockPos at) {
+        List<ItemStack> all = new ArrayList<>();
+
+        if (level.getBlockEntity(at) instanceof BlockEntity block)
+            find(block.saveWithoutMetadata(level.registryAccess()), all);
+
+        return all;
+    }
+
+    void put(BlockPos at, int slot, ItemStack stack) {
+        ritual(at).set(level, at, slot, stack);
+    }
+
+    void breaks(BlockPos at) {
+        var player = FakePlayerFactory.getMinecraft(level);
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.NETHERITE_PICKAXE));
+        broken = new ItemStack(level.getBlockState(at).getBlock());
+        player.gameMode.destroyBlock(at);
+    }
+
+    void removeProvider() {
+        // Its pattern would lie there as well, and that is full of items.
+        host().getLogic().getPatternInv().setItemDirect(0, ItemStack.EMPTY);
+        level.setBlockAndUpdate(provider, Blocks.AIR.defaultBlockState());
+    }
+
+    void note(String line) {
+        report.info(name() + ": " + line);
+    }
+
+    Object now() {
+        return state();
+    }
+
+    void restart() {
+        reload();
+    }
+
+    RitualFault fault() {
+        fault = new RitualFault(level.getBlockEntity(pos));
+        return fault;
+    }
+
+    private long everywhere(ItemStack what) {
+        return stored(what) + count(inMachine(), what) + count(lying(), what) + count(held(), what);
+    }
+
+    /** Once it is over: either what was made is there once and nothing of what it was made from, or all of that is but what the mod destroys. */
+    void settled(String what, boolean made, int loses) {
+        settled(what, made, wanted -> loses);
+    }
+
+    void settledBut(String what, ToIntFunction<RitualRig.Wanted> loses) {
+        settled(what, false, loses);
+    }
+
+    private void settled(String what, boolean made, ToIntFunction<RitualRig.Wanted> loses) {
+        until(what + ": it is over", 12000, () -> jobs().isEmpty(), this::state);
+        then(5, me::cancelJobs);
+        then(20, () -> {
+            var out = everywhere(wanted.out());
+            var over = wanted.in().stream().filter(in -> !in.is(broken == null ? Items.AIR : broken.getItem())).mapToLong(in -> Math.max(0, everywhere(in) - in.getCount())).sum();
+            var there = wanted.in().stream().mapToLong(in -> Math.min(in.getCount(), everywhere(in))).sum();
+            var all = wanted.in().stream().mapToLong(ItemStack::getCount).sum();
+            say(what + ": " + (made ? "the result is there once, and nothing it was made from" : "no item is lost or doubled"),
+                    made ? out == wanted.out().getCount() && there == 0 : out == 0 && over == 0 && all - there <= loses.applyAsInt(wanted),
+                    () -> out + " made, " + there + " of " + all + " ingredients, " + over + " too many; network " + network() + ", machine " + inMachine() + ", lying " + lying());
+        });
+    }
+
+    /** Several crafts in one pattern, on a machine that has always taken those into its slots, with a pipe that takes out what is made. */
+    void batch(RitualRig one, int times) {
+        order(new RitualRig.Batch(one, times), false, false, false);
+        then(1, () -> piped = true);
+        until("a pattern of " + times + " at once still goes into its slots: crafted", 6000, () -> stored(wanted.out()) == wanted.out().getCount() && me.busy() == 0, this::state);
+        then(10, () -> say("and nothing of it is left", inMachine().isEmpty() && lying().isEmpty(), this::state));
+    }
+
+    private void pipe() {
+        var items = level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK, pos, net.minecraft.core.Direction.DOWN);
+
+        for (var i = 0; wanted != null && items != null && i < items.getSlots(); i++)
+            if (ItemStack.isSameItemSameComponents(items.getStackInSlot(i), wanted.out())) {
+                var out = items.extractItem(i, 64, false);
+
+                if (!out.isEmpty())
+                    grid().getStorageService().getInventory().insert(AEItemKey.of(out), out.getCount(), Actionable.MODULATE, IActionSource.empty());
+            }
+    }
+
+    /** A pattern that wants more than the ritual gives is refused with a reason, or AE2 would wait for the rest for ever. */
+    void refused(RitualRig next, String what) {
+        refusedWith(next, what, level -> null);
+    }
+
+    /** With something in the way, and {@code first} done before anything is ordered. */
+    void refusedAfter(RitualRig next, String what, Runnable first) {
+        refusedWith(next, what, level -> {
+            if (fault == null)
+                first.run();
+
+            return next.blocker(level, pos);
+        });
+    }
+
+    /** With something of a player's in the way, which stays there. */
+    void refusedWith(RitualRig next, String what, Function<ServerLevel, Ritual.Place> there) {
+        order(next, false, there, false);
+        then(100, () -> {
+            var in = there.apply(level);
+            say(what + " is not begun", jobs().isEmpty() && inMachine().stream().mapToInt(ItemStack::getCount).sum() == (in == null || ours(List.of(in.stack())).isEmpty() ? 0 : in.stack().getCount()), this::state);
+            say(what + ": the player is told why", !told().isEmpty(), this::state);
+        });
+        then(1, me::cancelJobs);
+    }
+
+    /** The same pattern on another block, as a second provider there would offer it. */
+    boolean push(BlockPos machine) {
+        var to = level.getCapability(AECapabilities.CRAFTING_MACHINE, machine, net.minecraft.core.Direction.UP);
+        var offered = new appeng.api.stacks.KeyCounter();
+        wanted.in().forEach(stack -> offered.add(AEItemKey.of(stack), stack.getCount()));
+        return to.pushPattern(host().getLogic().getAvailablePatterns().getFirst(), new appeng.api.stacks.KeyCounter[] { offered }, net.minecraft.core.Direction.UP);
+    }
+
+    Map<AEItemKey, Long> stored() {
+        return network();
     }
 
     // ---- the network

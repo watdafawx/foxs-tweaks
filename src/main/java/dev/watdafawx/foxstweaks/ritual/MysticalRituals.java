@@ -125,7 +125,7 @@ final class MysticalRituals {
                     else if (order.size() - 1 > pedestals.size())
                         return Plan.no(Ritual.pedestals(order.size() - 1));
                     else
-                        return Plan.ring(holder.id(), altar.getBlockPos(), 0, pedestals, order);
+                        return Plan.ring(holder.id(), altar.getBlockPos(), 0, pedestals, order).gives(recipe.getRemainingItems(input(order)));
                 }
             }
 
@@ -143,6 +143,12 @@ final class MysticalRituals {
                 altar.activate();
 
             return job.olderThan(LONG) ? POWER : null;
+        }
+
+        /** In the very tick: the altar is empty from then on, and the world may be saved in it. */
+        @Override
+        public void watch(RitualJob job) {
+            job.begun |= working(job);
         }
 
         @Override
@@ -223,7 +229,7 @@ final class MysticalRituals {
                     for (var i = 0; i < essences.size(); i++)
                         plan.places().add(new Place(vessels.get(i), 0, essences.get(i)));
 
-                    return plan;
+                    return plan.gives(recipe.getRemainingItems(input(grid)));
                 }
             }
 

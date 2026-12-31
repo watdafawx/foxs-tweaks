@@ -99,6 +99,48 @@ public abstract class RitualRig {
         return 1500;
     }
 
+    /** What the pattern promises besides the result. */
+    public List<ItemStack> also() {
+        return List.of();
+    }
+
+    /** What can only go wrong with this one. */
+    public void more(RitualLane lane) {
+    }
+
+    /** The same machine with a pattern of several crafts. */
+    static final class Batch extends RitualRig {
+        private final RitualRig one;
+        private final int times;
+
+        Batch(RitualRig one, int times) {
+            super(one.name + ", " + times + " at once");
+            this.one = one;
+            this.times = times;
+        }
+
+        @Override
+        public Direction side() {
+            return one.side();
+        }
+
+        @Override
+        public void build(ServerLevel level, BlockPos pos) {
+            one.build(level, pos);
+        }
+
+        @Override
+        public void feed(ServerLevel level, BlockPos pos) {
+            one.feed(level, pos);
+        }
+
+        @Override
+        public Wanted wanted(ServerLevel level) {
+            var single = one.wanted(level);
+            return new Wanted(single.in().stream().map(stack -> stack.copyWithCount(stack.getCount() * times)).toList(), single.out().copyWithCount(single.out().getCount() * times), List.of());
+        }
+    }
+
     // ---- for the rigs
 
     protected static Block block(String id) {

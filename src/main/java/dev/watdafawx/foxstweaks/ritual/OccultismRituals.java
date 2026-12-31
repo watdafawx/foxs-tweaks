@@ -33,6 +33,9 @@ import net.neoforged.neoforge.items.IItemHandlerModifiable;
  * own, have nothing a pattern could ask for. A ritual that wants a sacrifice, or an item used nearby, waits for it with everything in place.
  */
 final class OccultismRituals implements Ritual {
+    /** So far above the golden bowl one can hang. */
+    private static final int HANGS = 3;
+
     static void register(RegisterCapabilitiesEvent event) {
         Rituals.register(event, OccultismBlockEntities.GOLDEN_SACRIFICIAL_BOWL.get(), new OccultismRituals());
     }
@@ -122,6 +125,11 @@ final class OccultismRituals implements Ritual {
             if (bowls.size() < order.size() - 1)
                 return Plan.no(Ritual.text("bowls", order.size() - 1));
 
+            // The result could not be told from what lies in there.
+            for (var up = 1; up <= HANGS; up++)
+                if (hangs(pos.above(up), pos, level) && get(level, pos.above(up), 0) instanceof ItemStack there && !there.isEmpty())
+                    return Plan.no(OCCUPIED);
+
             return Plan.ring(holder.id(), pos, 0, bowls.stream().map(BlockEntity::getBlockPos).toList(), order);
         }
 
@@ -159,16 +167,40 @@ final class OccultismRituals implements Ritual {
         return job.machine(GoldenSacrificialBowlBlockEntity.class).getCurrentRitualRecipe() != null;
     }
 
-    /** The result jumps out of the bowl. So does everything it had used so far when it is interrupted. */
+    /**
+     * The result jumps out of the very middle of the bowl. When it is interrupted everything it had used so far falls into the bowl's own block:
+     * that is only ours as long as it is not lying in its place, nor caught already. What else lies about there is a player's.
+     */
     @Override
     public boolean catches(RitualJob job, ItemEntity item) {
-        return item.position().distanceToSqr(job.pos.getCenter()) < 2
-                && (item.getItem().is(job.wanted.getItem()) || job.places.stream().anyMatch(place -> ItemStack.isSameItemSameComponents(place.stack(), item.getItem())));
+        var middle = job.pos.getBottomCenter();
+        var stack = item.getItem();
+
+        if (!working(job))
+            return false;
+
+        if (stack.is(job.wanted.getItem()) && item.position().distanceToSqr(middle.add(0, 0.75, 0)) < 1.0E-6)
+            return true;
+
+        if (!item.blockPosition().equals(job.pos))
+            return false;
+
+        var used = 0;
+
+        for (var place : job.places)
+            if (ItemStack.isSameItemSameComponents(place.stack(), stack) && !ours(job, place))
+                used++;
+
+        return used - job.caught.stream().filter(one -> ItemStack.isSameItemSameComponents(one, stack)).mapToInt(ItemStack::getCount).sum() >= stack.getCount();
+    }
+
+    private boolean ours(RitualJob job, Place place) {
+        return !job.gone.get(job.places.indexOf(place)) && job.ours(this, place);
     }
 
     @Override
     public @Nullable List<ItemStack> result(RitualJob job) {
-        for (var up = 1; up <= 3; up++)
+        for (var up = 1; up <= HANGS && !working(job) && !job.gone.isEmpty(); up++)
             if (hangs(job.pos.above(up), job.pos, job.level)) {
                 var there = get(job.level, job.pos.above(up), 0);
 

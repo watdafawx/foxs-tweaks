@@ -1,6 +1,7 @@
 package dev.watdafawx.foxstweaks.ritual;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.List;
 
 import org.jetbrains.annotations.Nullable;
@@ -15,6 +16,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -32,6 +34,8 @@ final class RitualJob {
     final ItemStack wanted;
     /** The slots that were filled and with what; what lies there at the end is handed back. */
     final List<Ritual.Place> places = new ArrayList<>();
+    /** Which of the places were seen without our item. What lies there later is somebody else's. */
+    final BitSet gone = new BitSet();
     /** Items the machine gets later. What is left at the end is handed back. */
     final List<ItemStack> held = new ArrayList<>();
     /** What the machine threw into the world. */
@@ -40,9 +44,16 @@ final class RitualJob {
     final List<ItemStack> back = new ArrayList<>();
     /** Not saved: how often it was looked at, since how many looks it waits, and since how many its items are gone although nothing happens. */
     int looks, polls, lost;
-    /** For machines that forget in a restart that they have begun: that it has, and, not saved, the machine that was seen doing it. */
+    /** For machines that forget in a restart that they have begun: that it has. */
     boolean begun;
+    /** Not saved: it was seen under way since the server started. */
+    boolean resumed;
+    /** Not saved: the machine as it was seen last, null after a restart and while its chunk is not loaded. */
     @Nullable BlockEntity seen;
+    /** Its machine is no longer the one it began with, even if another stands there by now. */
+    boolean broken;
+    /** Not saved: its adapter threw an exception, and it is only about giving back the items now. */
+    boolean failed;
     /** Not saved: looks since it last caught something. */
     int calm;
     /** What it waits for, not saved: it is found out again. */
@@ -58,6 +69,42 @@ final class RitualJob {
 
     @Nullable BlockEntity machine() {
         return level.getBlockEntity(pos);
+    }
+
+    /** Every tick: what is no longer ours. A pedestal that is empty now may have an item of a player on it at the next look. */
+    void watch() {
+        if (!level.isLoaded(pos)) {
+            seen = null;
+            return;
+        }
+
+        var machine = machine();
+        broken |= machine == null || seen != null && seen != machine;
+        seen = machine;
+        var ritual = Rituals.of(machine);
+
+        for (var i = 0; i < places.size(); i++) {
+            var place = places.get(i);
+
+            if (broken && place.pos().equals(pos))
+                gone.set(i);
+            else if (ritual != null && !gone.get(i) && level.isLoaded(place.pos()) && !ours(ritual, place))
+                gone.set(i);
+        }
+
+        if (ritual != null && !broken)
+            ritual.watch(this);
+    }
+
+    /** What we put there lies there, or what a craft leaves of it, as a bucket. */
+    boolean ours(Ritual ritual, Ritual.Place place) {
+        var there = ritual.get(level, place.pos(), place.slot());
+        return there != null && !there.isEmpty() && (there.is(place.stack().getItem()) || there.is(place.stack().getCraftingRemainingItem().getItem()));
+    }
+
+    /** The place in the machine, or on a pedestal, belongs to this job until it is over. */
+    boolean uses(BlockPos at) {
+        return pos.equals(at) || places.stream().anyMatch(place -> place.pos().equals(at));
     }
 
     /** The machine as what it should be. Only asked for while it is there. */
@@ -112,7 +159,7 @@ final class RitualJob {
     @Nullable List<ItemStack> madeIfReplaced(Ritual ritual) {
         var place = places.getFirst();
         var there = ritual.get(level, place.pos(), place.slot());
-        return there == null || there.isEmpty() || ItemStack.matches(there, place.stack()) ? null : takeOut(ritual, place.pos(), place.slot());
+        return there == null || !there.is(wanted.getItem()) || ItemStack.matches(there, place.stack()) ? null : takeOut(ritual, place.pos(), place.slot());
     }
 
     /** For machines with a slot for the result. */
@@ -127,37 +174,60 @@ final class RitualJob {
         return List.of(made);
     }
 
+    /** Minecraft refuses to save more than 99 in one stack, with an exception that takes the server down. */
+    private static CompoundTag save(ItemStack stack, HolderLookup.Provider registries) {
+        var much = stack.getCount() > Item.ABSOLUTE_MAX_STACK_SIZE;
+        var tag = (CompoundTag) (much ? stack.copyWithCount(1) : stack).saveOptional(registries);
+
+        if (much)
+            tag.putInt("amount", stack.getCount());
+
+        return tag;
+    }
+
+    private static ItemStack load(CompoundTag tag, HolderLookup.Provider registries) {
+        var stack = ItemStack.parseOptional(registries, tag);
+        return tag.contains("amount") ? stack.copyWithCount(tag.getInt("amount")) : stack;
+    }
+
     private static ListTag save(List<ItemStack> stacks, HolderLookup.Provider registries) {
         var list = new ListTag();
-        stacks.stream().filter(stack -> !stack.isEmpty()).forEach(stack -> list.add(stack.save(registries)));
+        stacks.stream().filter(stack -> !stack.isEmpty()).forEach(stack -> list.add(save(stack, registries)));
         return list;
     }
 
     private static void load(ListTag from, List<ItemStack> into, HolderLookup.Provider registries) {
-        for (var tag : from)
-            ItemStack.parse(registries, tag).ifPresent(into::add);
+        for (var tag : from) {
+            var stack = load((CompoundTag) tag, registries);
+
+            if (!stack.isEmpty())
+                into.add(stack);
+        }
     }
 
     CompoundTag save(HolderLookup.Provider registries) {
         var tag = new CompoundTag();
         tag.putLong("pos", pos.asLong());
         tag.putByte("provider", (byte) provider.get3DDataValue());
-        tag.put("wanted", wanted.saveOptional(registries));
+        tag.put("wanted", save(wanted, registries));
 
         if (recipe != null)
             tag.putString("recipe", recipe.toString());
 
         var list = new ListTag();
 
-        for (var place : places) {
+        for (var i = 0; i < places.size(); i++) {
+            var place = places.get(i);
             var at = new CompoundTag();
             at.putLong("pos", place.pos().asLong());
             at.putInt("slot", place.slot());
-            at.put("stack", place.stack().saveOptional(registries));
+            at.put("stack", save(place.stack(), registries));
+            at.putBoolean("gone", gone.get(i));
             list.add(at);
         }
 
         tag.putBoolean("begun", begun);
+        tag.putBoolean("broken", broken);
         tag.put("places", list);
         tag.put("held", save(held, registries));
         tag.put("caught", save(caught, registries));
@@ -168,13 +238,15 @@ final class RitualJob {
     static RitualJob load(ServerLevel level, CompoundTag tag, HolderLookup.Provider registries) {
         var recipe = tag.contains("recipe") ? ResourceLocation.tryParse(tag.getString("recipe")) : null;
         var job = new RitualJob(level, BlockPos.of(tag.getLong("pos")), Direction.from3DDataValue(tag.getByte("provider")), recipe,
-                ItemStack.parseOptional(registries, tag.getCompound("wanted")));
+                load(tag.getCompound("wanted"), registries));
 
         job.begun = tag.getBoolean("begun");
+        job.broken = tag.getBoolean("broken");
 
         for (var one : tag.getList("places", Tag.TAG_COMPOUND)) {
             var at = (CompoundTag) one;
-            job.places.add(new Ritual.Place(BlockPos.of(at.getLong("pos")), at.getInt("slot"), ItemStack.parseOptional(registries, at.getCompound("stack"))));
+            job.gone.set(job.places.size(), at.getBoolean("gone"));
+            job.places.add(new Ritual.Place(BlockPos.of(at.getLong("pos")), at.getInt("slot"), load(at.getCompound("stack"), registries)));
         }
 
         load(tag.getList("held", Tag.TAG_COMPOUND), job.held, registries);

@@ -32,8 +32,17 @@ public interface Ritual {
      * cannot be done now, for that reason, and nothing is taken.
      *
      * @param recipe what the machine needs to know again after a restart, may be null
+     * @param back what is sure to come back besides the result; a pattern may promise that too, and nothing else
      */
-    record Plan(List<Place> places, List<ItemStack> held, @Nullable ResourceLocation recipe, @Nullable Component no) {
+    record Plan(List<Place> places, List<ItemStack> held, @Nullable ResourceLocation recipe, @Nullable Component no, List<ItemStack> back) {
+        Plan(List<Place> places, List<ItemStack> held, @Nullable ResourceLocation recipe, @Nullable Component no) {
+            this(places, held, recipe, no, List.of());
+        }
+
+        Plan gives(List<ItemStack> back) {
+            return new Plan(places, held, recipe, no, back.stream().filter(stack -> !stack.isEmpty()).toList());
+        }
+
         static Plan of(@Nullable ResourceLocation recipe, List<Place> places) {
             return new Plan(places, List.of(), recipe, null);
         }
@@ -120,6 +129,18 @@ public interface Ritual {
 
     /** The machine has taken items out of their places and is still at it, so that empty places mean nothing. */
     default boolean working(RitualJob job) {
+        return false;
+    }
+
+    /** Every tick, with or without a look at it: for what does not wait for the next one. The machine is there. */
+    default void watch(RitualJob job) {
+    }
+
+    /**
+     * Its own slots are all a craft needs. Then a pattern of several crafts at once, which is no ritual, has always worked there: AE2 fills the
+     * slots and a pipe takes out what is made. Such a pattern is left to AE2.
+     */
+    default boolean batches() {
         return false;
     }
 

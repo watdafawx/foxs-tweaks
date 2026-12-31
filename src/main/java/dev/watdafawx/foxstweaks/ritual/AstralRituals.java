@@ -217,6 +217,11 @@ final class AstralRituals {
     /** One item over twelve blocks of a fluid, some of which it drinks. */
     private static final class Infuser implements Ritual {
         @Override
+        public boolean batches() {
+            return true;
+        }
+
+        @Override
         public @Nullable IItemHandlerModifiable inventory(BlockEntity block) {
             return block instanceof TileInfuser infuser ? infuser.getTileData().getInventory() : null;
         }

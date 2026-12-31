@@ -1988,6 +1988,8 @@
   "foxstweaks.ritual.occupied": "something else is in the way, take it out",
   "foxstweaks.ritual.structure": "the structure around it is not complete",
   "foxstweaks.ritual.other_result": "the pattern's result is not what this makes",
+  "foxstweaks.ritual.also": "the pattern also promises %s, which this does not make",
+  "foxstweaks.ritual.error": "does not work with this version of its mod, see the server log",
   "foxstweaks.ritual.power": "waits for power",
   "foxstweaks.ritual.pedestals": "needs %s pedestals",
   "foxstweaks.ritual.only_items": "the pattern has something that is not an item",

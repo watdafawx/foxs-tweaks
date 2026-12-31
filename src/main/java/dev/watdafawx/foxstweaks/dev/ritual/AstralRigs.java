@@ -81,6 +81,16 @@ public final class AstralRigs {
         public int ticks() {
             return 4000;
         }
+
+        @Override
+        public void more(RitualLane lane) {
+            if (relays)
+                return;
+
+            lane.begin(this);
+            lane.at(20, lane::removeProvider);
+            lane.settled("without its provider", true, 0);
+        }
     }
 
     private static final class Infuser extends RitualRig {
