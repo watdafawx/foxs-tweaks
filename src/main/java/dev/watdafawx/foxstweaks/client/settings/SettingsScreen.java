@@ -258,8 +258,7 @@ public final class SettingsScreen extends Screen implements KitScaled {
         Box entry = Box.row(Size.fill(), Size.fixed(21)).gap(3).align(narrow ? Box.Align.CENTER : Box.Align.START, Box.Align.CENTER);
         entry.padding(Insets.horizontal(2));
         entry.surface((g, x, y, w, h) -> {
-            if (selected || entry.hovered())
-                theme.drawRow(g, x, y, w, h, entry.hovered(), selected);
+            theme.drawRow(g, x, y, w, h, entry.hovered(), selected);
         });
         entry.child(new ItemIcon(this::theme, ItemIcon.stack(icons), 16, 1, false));
         long count = id.equals(CHANGED) ? changes().size() : id.equals(MISSING) ? SettingsCatalogue.settings().stream().filter(s -> !s.usable()).count() : -1;
@@ -267,9 +266,9 @@ public final class SettingsScreen extends Screen implements KitScaled {
         if (narrow)
             entry.tooltip(count < 0 ? name : Component.empty().append(name).append(" (" + count + ")"));
         else {
-            entry.child(LayoutKit.text(name, () -> selected ? theme.rowSelText : wellText()).sizing(Size.expand(), Size.content()));
+            entry.child(LayoutKit.text(name, () -> selected ? theme.rowSelText : theme.rowText).sizing(Size.expand(), Size.content()));
             if (count >= 0)
-                entry.child(LayoutKit.text(Component.literal(Long.toString(count)), () -> selected ? theme.rowSelText : wellMuted()));
+                entry.child(LayoutKit.text(Component.literal(Long.toString(count)), () -> selected ? theme.rowSelText : theme.rowMuted));
         }
 
         entry.onClick((x, y, button) -> {
