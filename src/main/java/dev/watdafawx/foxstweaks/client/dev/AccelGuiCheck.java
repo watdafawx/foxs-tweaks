@@ -38,9 +38,9 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.common.NeoForge;
 
 /**
- * Dev-only GUI check of ae2helpers' card slot inside the upgrade column ({@code build.bat runAccelGuiCheck}, on rig):
+ * Dev-only GUI check of ae2helpers' card slot below the upgrade column ({@code build.bat runAccelGuiCheck}, on rig):
  * opens pattern providers, installs the card with a real shift-click, checks that no two slots overlap, hovers the
- * column for its tooltip and screenshots. Writes {@code foxstweaks-accel-gui-check.txt} and quits.
+ * card slot for its tooltip and screenshots. Writes {@code foxstweaks-accel-gui-check.txt} and quits.
  */
 public final class AccelGuiCheck {
     private static final String CARD = "ae2helpers:result_import_card";
@@ -103,7 +103,8 @@ public final class AccelGuiCheck {
         provider(mc, base.offset(3, 0, 0), "extendedae:ex_pattern_provider", "ex", true);
         provider(mc, base.offset(7, 0, 0), "ae2:pattern_provider", "ae2", true);
         provider(mc, base.offset(11, 0, 0), "neoecoae:large_integrated_working_station_interface", "eco-bus", false);
-        station(mc, base.offset(15, 0, 0));
+        provider(mc, base.offset(15, 0, 0), "insaneae:quantum_cpu", "quantum", false);
+        station(mc, base.offset(19, 0, 0));
     }
 
     private static void provider(Minecraft mc, BlockPos pos, String block, String name, boolean wantsCard) {
@@ -157,18 +158,19 @@ public final class AccelGuiCheck {
                 }).join();
             }
             List<Slot> column = menu.getSlots(SlotSemantics.UPGRADE);
-            long cardSlots = menu.slots.stream().filter(AccelGuiCheck::isCardSlot).count();
+            List<Slot> cardSlots = menu.slots.stream().filter(AccelGuiCheck::isCardSlot).toList();
             if (wantsCard) {
-                check(name + " card slot is in the upgrade column",
-                        cardSlots == 1 && column.stream().anyMatch(AccelGuiCheck::isCardSlot));
+                check(name + " card slot is below the upgrade column", cardSlots.size() == 1
+                        && !column.contains(cardSlots.get(0))
+                        && column.stream().allMatch(s -> s.y < cardSlots.get(0).y));
                 check(name + " card installed by shift-click",
-                        column.stream().anyMatch(s -> isCardSlot(s) && id(s).equals(CARD)));
+                        cardSlots.stream().anyMatch(s -> id(s).equals(CARD)));
             } else {
-                check(name + " has no card slot", cardSlots == 0);
+                check(name + " has no card slot", cardSlots.isEmpty());
             }
             check(name + " no overlapping slots", overlaps(menu) == null);
-            if (!column.isEmpty()) {
-                Slot first = column.get(0);
+            if (!cardSlots.isEmpty()) {
+                Slot first = cardSlots.get(0);
                 TagBusCheck.mouseTo(mc, screen.getGuiLeft() + first.x + 8, screen.getGuiTop() + first.y - 3);
             }
         });

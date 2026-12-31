@@ -23,8 +23,11 @@ The super machine card copy and the InsaneAE tick boost mixin are in [server-per
 ## ae2helpers import card
 - Proposed upstream as Rearth/ae2helpers#13. When the installed ae2helpers has `ae2helpers$expectResults`
   (`Ae2HelpersImports#fixedUpstream`), all of the card fixes here stand aside; once a release has it, delete them.
-- Its slot joins AE2's upgrade column when AppFlux or ExtendedAE Plus is loaded (its own panel overlapped theirs).
-  Hidden on the ECO Large station's pattern bus. It keeps its own inventory, so installed cards survive.
+- Its panel moves below the upgrade column when the two overlap (`client/compat/Ae2HelpersCardPanel`). The slot keeps
+  ae2helpers' own semantic: in `SlotSemantics.UPGRADE` it made ExtendedAE Plus skip its own upgrade slots.
+  No slot on the ECO Large station's pattern bus or InsaneAE's Quantum CPU (`Ae2HelpersImports#neverImports`).
+- An upstream fix that differs from the PR: the panel only moves on a real overlap, and bulk results are only added
+  when ae2helpers did not note the push itself.
 - InsaneAE's `pushPatternBulk` skips `pushPattern`; `Ae2HelpersImports` adds the expected results by reflection.
 - Shift-click into a pattern provider tries upgrade slots first: the return inventory precedes them and AE2
   Overclocked's `quickMoveStack` goes by slot order.
@@ -42,7 +45,7 @@ The super machine card copy and the InsaneAE tick boost mixin are in [server-per
 ## Checks
 - `build.bat runAccelCheck` (headless, FOX): registration, hook detection, station speed and exact input/output counts,
   no power = no output, bulk push. `run-accel/foxstweaks-accel-check.txt`.
-- `build.bat runAccelGuiCheck` (rig, shaders): merged slot, shift-click, no overlapping slots, ECO screens.
+- `build.bat runAccelGuiCheck` (rig, shaders): card slot below the column, shift-click, no overlapping slots, ECO and Quantum CPU screens.
 - `build.bat runAccelAll -Pneo_version=21.1.268` (headless): a real job through every machine that takes the cards, with
   none, turbo and warp, counting every item in and out. `run-accel-all/foxstweaks-accel-all.txt`; `LOSS` or `ERROR` is a
   failure, `UNTESTED` has no job written (essentia buses, Quantum Crafter). `run-accel-all/mods` holds every AE2 addon

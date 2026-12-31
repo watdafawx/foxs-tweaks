@@ -1,6 +1,7 @@
 package dev.watdafawx.foxstweaks.compat;
 
 import java.lang.reflect.Field;
+import java.util.HashMap;
 import java.util.Map;
 
 import appeng.api.crafting.IPatternDetails;
@@ -34,7 +35,27 @@ public final class Ae2HelpersImports {
         return false;
     }
 
-    public static void expect(Object logic, IPatternDetails details, long crafts) {
+    /** Providers that never push into one neighbour, so the card could do nothing there. */
+    public static boolean neverImports(Object logic) {
+        String name = logic.getClass().getName();
+        return name.equals("cn.dancingsnow.neoecoae.blocks.entity.LargeWorkstationPatternProvider")
+                || name.equals("jp.main.taikun.insaneae.quantum.QuantumCpuLogic");
+    }
+
+    /** A copy of the expected results, to tell whether ae2helpers noted a push by itself. */
+    public static Map<?, ?> snapshot(Object logic) {
+        if (broken || !ModList.get().isLoaded("ae2helpers") || fixedUpstream()) {
+            return Map.of();
+        }
+        try {
+            return new HashMap<>((Map<?, ?>) field("ae2helpers$expectedResults").get(logic));
+        } catch (ReflectiveOperationException | ClassCastException e) {
+            // expect() reports it
+            return Map.of();
+        }
+    }
+
+    public static void expect(Object logic, IPatternDetails details, long crafts, Map<?, ?> before) {
         if (crafts <= 0 || broken || !ModList.get().isLoaded("ae2helpers") || fixedUpstream()) {
             return;
         }
@@ -47,6 +68,9 @@ public final class Ae2HelpersImports {
 
             @SuppressWarnings("unchecked")
             Map<AEKey, Long> expected = (Map<AEKey, Long>) field("ae2helpers$expectedResults").get(logic);
+            if (!expected.equals(before)) {
+                return;
+            }
             for (GenericStack output : details.getOutputs()) {
                 expected.merge(output.what(), Math.multiplyExact(output.amount(), crafts), Long::sum);
             }

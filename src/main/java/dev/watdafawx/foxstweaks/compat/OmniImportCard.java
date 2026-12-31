@@ -74,8 +74,7 @@ public final class OmniImportCard {
             return;
         }
         var logic = host.getLogic();
-        // The ECO Large station's bus never pushes into a neighbour, so the card could do nothing there.
-        if (logic.getClass().getName().equals("cn.dancingsnow.neoecoae.blocks.entity.LargeWorkstationPatternProvider")) {
+        if (Ae2HelpersImports.neverImports(logic)) {
             return;
         }
         try {

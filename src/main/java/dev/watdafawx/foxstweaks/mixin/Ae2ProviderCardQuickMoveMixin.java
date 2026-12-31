@@ -1,8 +1,12 @@
 package dev.watdafawx.foxstweaks.mixin;
 
+import java.util.ArrayList;
+
+import appeng.api.upgrades.IUpgradeInventory;
 import appeng.api.upgrades.Upgrades;
 import appeng.menu.SlotSemantics;
 import appeng.menu.implementations.PatternProviderMenu;
+import appeng.menu.slot.AppEngSlot;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.inventory.Slot;
@@ -34,7 +38,15 @@ public abstract class Ae2ProviderCardQuickMoveMixin {
             return;
         }
 
-        for (Slot slot : menu.getSlots(SlotSemantics.UPGRADE)) {
+        // then other upgrade inventories, such as the import card's own slot
+        var slots = new ArrayList<>(menu.getSlots(SlotSemantics.UPGRADE));
+        for (Slot slot : menu.slots) {
+            if (slot instanceof AppEngSlot ae && ae.getInventory() instanceof IUpgradeInventory) {
+                slots.add(slot);
+            }
+        }
+
+        for (Slot slot : slots) {
             if (!slot.hasItem() && slot.mayPlace(stack)) {
                 from.setByPlayer(slot.safeInsert(stack));
                 cir.setReturnValue(ItemStack.EMPTY);

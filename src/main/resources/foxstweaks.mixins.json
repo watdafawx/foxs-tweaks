@@ -90,7 +90,7 @@
   ],
   "client": [
     "AdAstraRadioEofMixin",
-    "Ae2HelpersCardTooltipMixin",
+    "Ae2HelpersCardPanelMixin",
     "JeiTypedStackCacheAccessor",
     "MineColoniesRecipeStacksMixin",
     "ExtendedAeTagBusScreenMixin",

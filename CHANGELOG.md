@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.189.2
+
+- ae2helpers: the import card no longer takes away ExtendedAE Plus's upgrade slots or covers them. Its slot now sits below the other upgrade slots.
+- No import card slot on InsaneAE's Quantum CPU, which never pushes into a neighbour.
+- All of this stands aside once ae2helpers fixes it itself.
+
 ## 1.189.1
 
 - Structures no longer generate into each other. Of two that would clash one is left out, large surface structures before small
